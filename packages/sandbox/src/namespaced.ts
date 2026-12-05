@@ -1,22 +1,5 @@
-/**
- * namespaced.ts -- `Sandbox` seen through a namespace: every sandbox name, drive name, and tag value its caller names is the namespace's own, so a deployment whose store names another deployment's sandboxes never finds, opens, or changes one of them.
- *
- * A Preview runs on a copy of production's database, which names
- * production's sandboxes by the very names production opens them under, and
- * Vercel keeps both deployments' sandboxes in one project. So a Preview
- * that warms, opens, touches, or writes the firewall of an agent's sandbox
- * reaches the sandbox production's runner is at work in. Through a
- * namespace, the name a caller hands in is prefixed on its way to the
- * provider and the prefix taken off what comes back, so the caller speaks
- * the names it always did. Tag values are prefixed alike, so a list by tag
- * finds only the namespace's sandboxes, and production's lists by tag, made
- * with no namespace, never find a Preview's. A snapshot is named by its id,
- * which no namespace changes: a Preview may create a sandbox of its own
- * from one, which leaves the snapshot as it was.
- */
-
 import { Effect, Predicate } from "effect";
-import type { SandboxService } from "./sandbox.js";
+import { EndedSessionsOnDelete, type SandboxService } from "./sandbox.js";
 import type {
   CreatedSandbox,
   DriveOrigin,
@@ -27,7 +10,6 @@ import type {
   SandboxTarget,
 } from "./vocabulary.js";
 
-/** The names, tags, and drives a namespace turns its caller's words into, and back. */
 function namespaceOf(namespace: string) {
   const inner = (name: string) => `${namespace}${name}`;
   const outer = (name: string) => name.slice(namespace.length);
@@ -79,13 +61,17 @@ function namespaceOf(namespace: string) {
   return { inner, holds, tags, target, ask, listed, session };
 }
 
-/**
- * The sandboxes given, as a deployment under the namespace sees them: every
- * call made under the namespace's own names (`namespaceOf`), and a list by
- * tag answering only the namespace's sandboxes.
- */
 export function namespacedSandbox(sandbox: SandboxService, namespace: string): SandboxService {
   const named = namespaceOf(namespace);
+
+  const handedOuter = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.gen(function* () {
+      const hand = yield* EndedSessionsOnDelete;
+
+      return yield* Effect.provideService(effect, EndedSessionsOnDelete, (sessions) =>
+        hand(sessions.map(named.session)),
+      );
+    });
 
   return {
     listTagged: (tag, value) =>
@@ -101,18 +87,20 @@ export function namespacedSandbox(sandbox: SandboxService, namespace: string): S
     driveStands: (name) => sandbox.driveStands(named.inner(name)),
     ownDriveStands: (sandboxName) => sandbox.ownDriveStands(named.inner(sandboxName)),
     resume: (name) => Effect.map(sandbox.resume(named.inner(name)), named.listed),
-    create: (ask) => Effect.map(sandbox.create(named.ask(ask)), named.listed),
+    create: (ask) => handedOuter(Effect.map(sandbox.create(named.ask(ask)), named.listed)),
     getOrCreate: (ask, onCreate) =>
-      Effect.map(
-        sandbox.getOrCreate(
-          named.ask(ask),
-          onCreate === undefined
-            ? undefined
-            : (created: CreatedSandbox) => onCreate(named.listed(created)),
+      handedOuter(
+        Effect.map(
+          sandbox.getOrCreate(
+            named.ask(ask),
+            onCreate === undefined
+              ? undefined
+              : (created: CreatedSandbox) => onCreate(named.listed(created)),
+          ),
+          named.listed,
         ),
-        named.listed,
       ),
-    delete: (name) => sandbox.delete(named.inner(name)),
+    delete: (name) => handedOuter(sandbox.delete(named.inner(name))),
     deleteDrive: (name) => sandbox.deleteDrive(named.inner(name)),
     stop: (target) => sandbox.stop(named.target(target)),
     updateTags: (name, tags) => sandbox.updateTags(named.inner(name), named.tags(tags)),
@@ -132,6 +120,6 @@ export function namespacedSandbox(sandbox: SandboxService, namespace: string): S
     updateNetworkPolicy: (target, policy) =>
       sandbox.updateNetworkPolicy(named.target(target), policy),
     snapshot: (target, expiresAfter) => sandbox.snapshot(named.target(target), expiresAfter),
-    touch: (name) => sandbox.touch(named.inner(name)),
+    touch: (name, bound) => sandbox.touch(named.inner(name), bound),
   };
 }

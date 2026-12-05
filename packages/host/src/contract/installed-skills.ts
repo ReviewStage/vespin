@@ -1,5 +1,6 @@
 import {
   INSTALLED_SKILL_CALL_FAILURE,
+  installedSkillContentFollowParamsSchema,
   installedSkillContentViewSchema,
   installedSkillCreateParamsSchema,
   installedSkillDraftParamsSchema,
@@ -20,19 +21,8 @@ import { ACT } from "@repo/sync";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.js";
 
-/**
- * installed-skills.ts -- Settings' Skills page's asks of the host about the skills the account installs: each plain ask declared, and the live follow beside them.
- *
- * Only a panel draws Settings, so every ask is the panel's alone. A refusal
- * or a defect of the host's is drawn as the skill calls' unanswered
- * failure. A workspace's skills are
- * a live follow, declared once (`live-follow.ts`).
- */
-
-/** What the window draws for a skill ask the host could not answer. */
 const UNANSWERED = { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED } as const;
 
-/** The installed skills' plain asks, each answered by the installed skills' composer. */
 export const INSTALLED_SKILL_ACTS = declaredActs({
   INSTALLED_SKILLS_READ: hostAct({
     input: installedSkillIdParamsSchema,
@@ -100,7 +90,6 @@ export const INSTALLED_SKILL_ACTS = declaredActs({
   }),
 });
 
-/** A workspace's skills, followed for Settings › Skills while it holds them. */
 export const INSTALLED_SKILL_FOLLOWS = liveFollows({
   INSTALLED_SKILLS_FOLLOW: liveFollow({
     slice: LIVE_READ.INSTALLED_SKILLS,
@@ -111,6 +100,17 @@ export const INSTALLED_SKILL_FOLLOWS = liveFollows({
     retry: {
       name: "INSTALLED_SKILLS_RETRY",
       refusal: "Could not read your skills again on this system.",
+    },
+  }),
+  INSTALLED_SKILL_CONTENT_FOLLOW: liveFollow({
+    slice: LIVE_READ.INSTALLED_SKILL_CONTENT,
+    hold: HOLD.WINDOW,
+    key: installedSkillContentFollowParamsSchema,
+    refusal: "Could not follow that skill on this system.",
+    panelOnly: true,
+    retry: {
+      name: "INSTALLED_SKILL_CONTENT_RETRY",
+      refusal: "Could not read that skill again on this system.",
     },
   }),
 });

@@ -1,4 +1,13 @@
 import {
+  CUSTOM_MCP_CALL_FAILURE,
+  customMcpAddParamsSchema,
+  customMcpAddViewSchema,
+  customMcpRemoveParamsSchema,
+  customMcpServersViewSchema,
+  customMcpSignInParamsSchema,
+  customMcpSignInViewSchema,
+} from "@repo/features/custom-mcp-view";
+import {
   INTEGRATION_CALL_FAILURE,
   integrationAccountViewSchema,
   integrationConnectViewSchema,
@@ -13,23 +22,14 @@ import {
   mcpClientsViewSchema,
 } from "@repo/features/mcp-client-view";
 import { ACT } from "@repo/sync";
+import { Schema as EffectSchema } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.js";
 
-/**
- * integrations.ts -- Settings' integration rows: the panel's asks of the host about the account's integrations, each plain ask and live follow declared.
- *
- * Only a panel draws Settings, so every ask is the panel's alone. A refusal
- * or a defect of the host's is drawn as the integration calls' unanswered
- * failure, or the outside MCP clients' for a revoke. Where the integrations stand, each server's
- * tools, and the outside MCP clients are live follows, each declared once
- * (`live-follow.ts`).
- */
-
-/** What the window draws for an integration ask the host could not answer. */
 const UNANSWERED = { failure: INTEGRATION_CALL_FAILURE.UNANSWERED } as const;
 
-/** The integrations' plain asks, each answered by the integrations' composer. */
+const CUSTOM_MCP_UNANSWERED = { failure: CUSTOM_MCP_CALL_FAILURE.UNANSWERED } as const;
+
 export const INTEGRATION_ACTS = declaredActs({
   INTEGRATIONS_CONNECT: hostAct({
     input: integrationProviderParamsSchema,
@@ -63,6 +63,38 @@ export const INTEGRATION_ACTS = declaredActs({
     door: ACT.ROW_WRITE,
     unanswered: UNANSWERED,
   }),
+  CUSTOM_MCP_SERVERS_READ: hostAct({
+    input: EffectSchema.Undefined,
+    output: customMcpServersViewSchema,
+    refusal: "Could not read your MCP servers on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+    unanswered: CUSTOM_MCP_UNANSWERED,
+  }),
+  CUSTOM_MCP_SERVERS_ADD: hostAct({
+    input: customMcpAddParamsSchema,
+    output: customMcpAddViewSchema,
+    refusal: "Could not add that MCP server on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: CUSTOM_MCP_UNANSWERED,
+  }),
+  CUSTOM_MCP_SERVERS_REMOVE: hostAct({
+    input: customMcpRemoveParamsSchema,
+    output: customMcpServersViewSchema,
+    refusal: "Could not remove that MCP server on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: CUSTOM_MCP_UNANSWERED,
+  }),
+  CUSTOM_MCP_SERVERS_SIGN_IN: hostAct({
+    input: customMcpSignInParamsSchema,
+    output: customMcpSignInViewSchema,
+    refusal: "Could not sign in to that MCP server on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: CUSTOM_MCP_UNANSWERED,
+  }),
   MCP_CLIENTS_REVOKE: hostAct({
     input: mcpClientRevokeParamsSchema,
     output: mcpClientsViewSchema,
@@ -73,7 +105,6 @@ export const INTEGRATION_ACTS = declaredActs({
   }),
 });
 
-/** Where the account's integrations stand and the outside MCP clients it allowed, each held once for the account signed in, and each server's tools, by the server, followed while Settings draws them. */
 export const INTEGRATION_FOLLOWS = liveFollows({
   INTEGRATIONS_FOLLOW: liveFollow({
     slice: LIVE_READ.INTEGRATIONS,

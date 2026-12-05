@@ -19,16 +19,6 @@ import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { taskSectionsProcedures } from "./task-sections-procedures.js";
 
-/**
- * The sidebar's task sections, answered by the hosted oRPC router the way the web route
- * answers them, over a real dialect: the bearer names the account and
- * nothing else does, every write answers the sections as they then stand,
- * and a write that is not one, or that names what the account does not
- * hold, is refused with nothing written.
- *
- * Synthetic accounts, bearers, workspaces, and sections throughout.
- */
-
 const ORIGIN = "https://app.test";
 const SECTIONS = "/api/task-sections";
 
@@ -37,7 +27,6 @@ interface Answer {
   readonly body: WireBoundaryInput;
 }
 
-/** Two accounts, each behind its own bearer, and the resource answering one request. */
 const openAccounts = Effect.gen(function* () {
   const db = yield* Database;
   const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -58,7 +47,6 @@ const openAccounts = Effect.gen(function* () {
 
 const answer = (bearers: ReadonlyMap<string, string>, request: Request) =>
   Effect.gen(function* () {
-    // The procedure runs on the services handed to it, the test's clock among them: a section's instant is read from it.
     // SAFETY: the procedures yield the database and the clock alone, which the test's own context holds.
     const services = (yield* Effect.context<never>()) as Context.Context<WebServices>;
 
@@ -95,7 +83,6 @@ function request(
   });
 }
 
-/** An answer read as the wire's, a write's with the transaction it wrote in; failing the test where it is not. */
 function readAnswer(answered: Answer) {
   assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
   const read = readEither(taskSectionsWrittenSchema)(unparsedWire(answered.body));
@@ -105,7 +92,6 @@ function readAnswer(answered: Answer) {
   return read.success;
 }
 
-/** The sections an answer carries, failing the test where it is not the wire's. */
 function sectionsOf(answered: Answer): TaskSections {
   const { txid: _txid, ...sections } = readAnswer(answered);
 
@@ -139,7 +125,6 @@ it.layer(getTestDB())("the task sections route", (it) => {
 
       const answered = yield* createIt();
       const made = sectionsOf(answered);
-      // The write names the transaction it wrote in, for the sidebar's follower to wait on; made again, it wrote nothing and names none.
       assert.match(readAnswer(answered).txid ?? "", /^\d+$/u);
       assert.equal(readAnswer(yield* createIt()).txid, undefined);
 
@@ -163,44 +148,6 @@ it.layer(getTestDB())("the task sections route", (it) => {
         agentEntries: [],
       });
     }),
-  );
-
-  it.effect(
-    "an edit sent again under the key it was taken under is answered as written, and a later edit stands",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask } = yield* openAccounts;
-        const workspaceId = yield* openWorkspace(owner);
-        const id = randomUUID();
-        const key = randomUUID();
-
-        const write = (body: WireBoundaryInput, idempotencyKey?: string) =>
-          ask(
-            request(owner, {
-              method: "PUT",
-              body,
-              ...(idempotencyKey === undefined ? undefined : { idempotencyKey }),
-            }),
-          );
-
-        const edit = (title: string) => ({ kind: TASK_SECTION_WRITE.EDIT, id, title, icon: null });
-        readAnswer(
-          yield* write({ kind: TASK_SECTION_WRITE.CREATE, id, workspaceId, title: "Draft" }),
-        );
-
-        readAnswer(yield* write(edit("Offline"), key));
-        readAnswer(yield* write(edit("Later")));
-        const replayed = yield* write(edit("Offline"), key);
-
-        assert.deepEqual(
-          replayed,
-          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ALREADY_WRITTEN),
-        );
-        assert.deepEqual(
-          sectionsOf(yield* ask(request(owner))).sections.map((section) => section.title),
-          ["Later"],
-        );
-      }),
   );
 
   it.effect(

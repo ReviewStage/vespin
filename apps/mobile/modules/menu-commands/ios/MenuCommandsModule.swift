@@ -1,8 +1,3 @@
-// MenuCommandsModule.swift -- the iPad menu bar as the app's JavaScript reads it: each command pressed, as an event, and what stands in front, which enables and words the commands.
-//
-// A command pressed while nothing listens is dropped, since the screens it
-// would act on are not drawn yet.
-
 import ExpoModulesCore
 import Foundation
 
@@ -30,7 +25,6 @@ public class MenuCommandsModule: Module {
       self.observer = nil
     }
 
-    // What stands in front: its kind, the commands that may act on it, those that read toggled, and the account's workspaces with the chosen one's place.
     Function("setState") {
       (subject: String, enabled: [String], toggled: [String], workspaces: [String], chosenWorkspace: Int)
         -> Void in

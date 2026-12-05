@@ -1,27 +1,21 @@
-// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a bar's subtitle under its title and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls, a list's rows set in from its sides while it keeps its width, a list's least row height, a list's rows held still on the screen as rows land above them, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); when touches land and lift and how long a row's menu took to be built, for JavaScript to time its lag behind the finger (`InputWatch.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
-//
-// Each modifier is a `Record` built from the parameters JavaScript gives
-// (`packages/ui-native/src/interactions.ts`), as @expo/ui's own are, and one
-// that answers sends its event under its own type's name, which is how
-// @expo/ui hands a modifier's event to the listener given beside it. A view
-// handed a modifier this build does not register draws as it would without
-// it, so the JavaScript stands whether or not this module is built in.
-
 import ExpoModulesCore
 import ExpoUI
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// The names the modifiers are registered under, which `interactions.ts` names too.
 private enum ModifierName {
   static let cellFocusRingOff = "vespinCellFocusRingOff"
+  static let prominentInk = "vespinProminentInk"
+  static let fillOffProminence = "vespinFillOffProminence"
   static let columnSubtitle = "vespinColumnSubtitle"
   static let stackSubtitle = "vespinStackSubtitle"
   static let stackScrollEdge = "vespinStackScrollEdge"
   static let sideMargins = "vespinSideMargins"
   static let rowMinHeight = "vespinRowMinHeight"
   static let holdsPlace = "vespinHoldsPlace"
+  static let floatingFieldRoom = "vespinFloatingFieldRoom"
+  static let keepsFieldInView = "vespinKeepsFieldInView"
   static let dragLink = "vespinDragLink"
   static let dropPictures = "vespinDropPictures"
   static let dropLink = "vespinDropLink"
@@ -29,28 +23,34 @@ private enum ModifierName {
   static let rowSwipes = RowSwipesModifier.name
   static let rowHeard = RowHeardModifier.name
   static let headerMenu = HeaderMenuModifier.name
+  static let rowTime = RowTimeModifier.name
   static let all = [
-    cellFocusRingOff, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
-    dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu,
+    cellFocusRingOff, prominentInk, fillOffProminence, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
+    floatingFieldRoom, keepsFieldInView, dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu, rowTime,
   ]
 }
 
-/// How a dropped picture is kept for JavaScript to read: a JPEG at the quality the photo picker reads one at (`use-attached-pictures.ts`).
 private let droppedPictureQuality: CGFloat = 0.7
 
 public final class NativeInteractionsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("NativeInteractions")
 
-    // A tap's lifting and a row's menu being built, timed by the touch watch on every window (`InputWatch.swift`).
     Events(InputWatch.tappedEvent, InputWatch.menuShownEvent)
 
-    // Note that the modifiers are registered as the module is made, before any view draws, as the registry asks, and the touch watch stands on the windows from then on.
     OnCreate {
       InputWatch.module = self
       InputWatch.start()
+      SettledKeyboard.start()
+      EditingField.start()
       ViewModifierRegistry.register(ModifierName.cellFocusRingOff) { params, appContext, _ in
         return try CellFocusRingOffModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.prominentInk) { params, appContext, _ in
+        return try ProminentInkModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.fillOffProminence) { params, appContext, _ in
+        return try FillOffProminenceModifier(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register(ModifierName.columnSubtitle) { params, appContext, _ in
         return try ColumnSubtitleModifier(from: params, appContext: appContext)
@@ -69,6 +69,12 @@ public final class NativeInteractionsModule: Module {
       }
       ViewModifierRegistry.register(ModifierName.holdsPlace) { params, appContext, _ in
         return try HoldsPlaceModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.floatingFieldRoom) { params, appContext, _ in
+        return try FloatingFieldRoomModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.keepsFieldInView) { params, appContext, _ in
+        return try KeepsFieldInViewModifier(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register(ModifierName.dragLink) { params, appContext, _ in
         return try DragLinkModifier(from: params, appContext: appContext)
@@ -91,25 +97,29 @@ public final class NativeInteractionsModule: Module {
       ViewModifierRegistry.register(ModifierName.headerMenu) { params, appContext, eventDispatcher in
         return try HeaderMenuModifier(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
       }
+      ViewModifierRegistry.register(ModifierName.rowTime) { params, appContext, _ in
+        return try RowTimeModifier(from: params, appContext: appContext)
+      }
     }
 
     OnDestroy {
       ModifierName.all.forEach { ViewModifierRegistry.unregister($0) }
     }
 
-    // A view of React Native views that a long press opens UIKit's own menu on, from a menu's tree (`ContextMenuView.swift`).
-    // A zero-size view inside React Native views hosted in SwiftUI, through which a scroll around them cancels their presses (`ScrollCancelsPressesView`).
     View(ScrollCancelsPressesView.self) {}
 
     View(ContextMenuView.self) {
-      Events("onPressPlace")
+      Events("onPressPlace", "onPressPreview")
 
       Prop("menu") { (view: ContextMenuView, menu: String) in
         view.menu = menu
       }
+
+      Prop("corner") { (view: ContextMenuView, corner: Double) in
+        view.corner = CGFloat(corner)
+      }
     }
 
-    // Note that the keyboard is lowered by ending editing in every window of every scene, forced, since a SwiftUI field such as a split view's search, unlike React Native's, has no focus JavaScript can reach, and an action sent to the first responder never reached the search field of a split view's column on an iPad. It answers whether any field let go, and logs it, so a run on the simulator shows whether a pick reached it.
     AsyncFunction("lowerKeyboard") { () -> Bool in
       let windows = UIApplication.shared.connectedScenes
         .compactMap { $0 as? UIWindowScene }
@@ -121,29 +131,12 @@ public final class NativeInteractionsModule: Module {
   }
 }
 
-// MARK: - Focus
-
-/// A row of a `List` whose cell draws no keyboard focus ring, such as a sidebar's, whose selected row already stands on its own fill.
-///
-/// Note that an iPad with a keyboard or a pointer otherwise rings the
-/// selected row of a `List` that keeps a selection, a ring as wide as the
-/// row and drawn over its fill, which iPadOS's own sidebars (Mail, Files)
-/// don't draw. The selection itself still moves with the arrow keys, and the
-/// row's fill shows where it stands.
-///
-/// Note that the ring is UIKit's, the `UICollectionViewCell`'s own
-/// `focusEffect`, which SwiftUI's `focusEffectDisabled()` and
-/// `focusable(false)` never reach, on the list or on its rows (seen on the
-/// iOS 26.5 and 27.2 iPad simulators). So the row carries a probe view that
-/// finds the cell it stands in and clears that effect, leaving the focus
-/// effects of the views inside the row, such as a fold button's, as they are.
 internal struct CellFocusRingOffModifier: ViewModifier, Record {
   func body(content: Content) -> some View {
     content.background(CellFocusEffectOff())
   }
 }
 
-/// The probe a row carries: an empty view that clears its cell's focus effect each time it's placed or redrawn, since a cell is reused for other rows.
 private struct CellFocusEffectOff: UIViewRepresentable {
   func makeUIView(context: Context) -> CellFocusEffectProbe {
     CellFocusEffectProbe()
@@ -170,7 +163,6 @@ private final class CellFocusEffectProbe: UIView {
     clearCellFocusEffect()
   }
 
-  /// Clears the focus effect of the nearest collection view cell above the probe; outside a list it finds none and does nothing.
   func clearCellFocusEffect() {
     var view = superview
     while let current = view, !(current is UICollectionViewCell) {
@@ -180,14 +172,68 @@ private final class CellFocusEffectProbe: UIView {
   }
 }
 
-// MARK: - Subtitle
+internal struct ProminentInkModifier: ViewModifier, Record {
+  @Field var color: UIColor? = nil
+  @Field var secondary: Bool = false
+  @Field var tint: Bool = false
 
-/// A split view column's subtitle under its title, as Mail names its filter under Inbox: SwiftUI's own bar reads `navigationSubtitle`.
-///
-/// Note that the modifier stands on the column whether or not it has a
-/// subtitle, an empty one drawing none, because adding or removing a
-/// modifier changes the column's view type and so redraws everything under
-/// it, the lists a tab keeps behind the one shown among them.
+  func body(content: Content) -> some View {
+    content.modifier(ProminentInk(own: ownInk, tint: tint))
+  }
+
+  private var ownInk: AnyShapeStyle {
+    if secondary { return AnyShapeStyle(HierarchicalShapeStyle.secondary) }
+    return AnyShapeStyle(Color(uiColor: color ?? .label))
+  }
+}
+
+private struct ProminentInk: ViewModifier {
+  let own: AnyShapeStyle
+  let tint: Bool
+  @Environment(\.backgroundProminence) private var prominence
+
+  func body(content: Content) -> some View {
+    let ink = prominence == .increased ? AnyShapeStyle(HierarchicalShapeStyle.primary) : own
+    return content.modifier(InkStanding(ink: ink, tint: tint))
+  }
+}
+
+private struct InkStanding: ViewModifier {
+  let ink: AnyShapeStyle
+  let tint: Bool
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if tint {
+      content.tint(ink)
+    } else {
+      content.foregroundStyle(ink)
+    }
+  }
+}
+
+internal struct FillOffProminenceModifier: ViewModifier, Record {
+  @Field var color: UIColor? = nil
+
+  func body(content: Content) -> some View {
+    content.modifier(FillOffProminence(fill: color.map { Color(uiColor: $0) }))
+  }
+}
+
+private struct FillOffProminence: ViewModifier {
+  let fill: Color?
+  @Environment(\.backgroundProminence) private var prominence
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if let fill, prominence != .increased {
+      content.background(fill, in: Capsule())
+    } else {
+      content
+    }
+  }
+}
+
 internal struct ColumnSubtitleModifier: ViewModifier, Record {
   @Field var subtitle: String = ""
 
@@ -196,29 +242,6 @@ internal struct ColumnSubtitleModifier: ViewModifier, Record {
   }
 }
 
-/// A compact screen's subtitle under the title of the native stack's bar it's pushed under.
-///
-/// Note that react-native-screens draws that bar from its screen's
-/// `UINavigationItem`, which no SwiftUI modifier reaches. So the screen
-/// carries a probe that finds the view controller its navigation controller
-/// holds and sets that item's `subtitle` (iOS 26), clearing it as it leaves
-/// only while it still reads what the probe wrote. A probe with an empty
-/// subtitle that has written nothing touches nothing.
-///
-/// Where `leading`, it also stands the item's title at the bar's leading
-/// edge beside the back button (`UINavigationItem.ItemStyle.editor`), in
-/// the bar's own row. Note that a centered title had nowhere to stand on an
-/// iPad whose tab bar floats in the middle of that row, so UIKit dropped it
-/// with its subtitle into a row of its own over the page's content.
-///
-/// Where it names a `titleMark`, a picture of the asset catalog such as a
-/// Manager's face, it leads `title` with it as the item's attributed title
-/// (iOS 26), the picture standing as tall as the title's line, drawn for the
-/// screen's appearance and again as it changes, `titleGap` points clear of
-/// the words; it clears that title as it clears its subtitle. Where it names
-/// a `titleEmoji`, such as a Manager's emoji face, that emoji on its disc
-/// stands in the picture's place, drawn into the attachment's image as a
-/// row's face draws it.
 internal struct StackSubtitleModifier: ViewModifier, Record {
   @Field var subtitle: String = ""
   @Field var leading: Bool = false
@@ -229,11 +252,13 @@ internal struct StackSubtitleModifier: ViewModifier, Record {
   @Field var titleEmojiFill: String = ""
   @Field var titleEmojiFillDark: String = ""
   @Field var titleEmojiEdge: String = ""
+  @Field var runs: [SubtitleRun] = []
 
   func body(content: Content) -> some View {
     content.background(
       StackSubtitleProbe(
         subtitle: subtitle,
+        inked: inkedSubtitle(),
         leading: leading,
         title: title,
         titleMark: titleMark,
@@ -244,9 +269,24 @@ internal struct StackSubtitleModifier: ViewModifier, Record {
       )
     )
   }
+
+  private func inkedSubtitle() -> AttributedString? {
+    guard runs.contains(where: { $0.color != nil }) else { return nil }
+    var built = AttributedString()
+    for run in runs {
+      var piece = AttributedString(run.text)
+      if let color = run.color { piece.uiKit.foregroundColor = color }
+      built.append(piece)
+    }
+    return built
+  }
 }
 
-/// A Manager's emoji face as a bar's title leads with it: its emoji, its disc's fill in the light and the dark, and the hairline it stands inside in the light, as hex; an empty edge draws none.
+internal struct SubtitleRun: Record {
+  @Field var text: String = ""
+  @Field var color: UIColor? = nil
+}
+
 private struct EmojiTitleFace: Equatable {
   let emoji: String
   let fill: String
@@ -254,13 +294,10 @@ private struct EmojiTitleFace: Equatable {
   let edge: String
 }
 
-/// How thick an emoji face's hairline stands, in points, as every face draws it (`manager-face-look.ts`'s `MANAGER_FACE_EDGE_WIDTH`).
 private let emojiFaceEdgeWidth: CGFloat = 0.5
 
-/// How much of an emoji face's disc its emoji fills, as every face sets it (`manager-face-look.ts`'s `MANAGER_FACE_EMOJI_SCALE`).
 private let emojiFaceScale: CGFloat = 0.62
 
-/// An emoji face drawn into a square of `side` points: its disc in the fill of `traits`' appearance, inside its hairline in the light, its emoji centered on it.
 private func emojiFaceImage(_ face: EmojiTitleFace, side: CGFloat, traits: UITraitCollection) -> UIImage {
   let dark = traits.userInterfaceStyle == .dark
   let fill = UIColor(vespinHex: dark ? face.fillDark : face.fill)
@@ -269,7 +306,6 @@ private func emojiFaceImage(_ face: EmojiTitleFace, side: CGFloat, traits: UITra
   let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
     fill.setFill()
     UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: side, height: side)).fill()
-    // Note that the hairline is stroked inside the disc's edge, so the image keeps its square.
     if !dark, !face.edge.isEmpty {
       UIColor(vespinHex: face.edge).setStroke()
       let ring = UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: side, height: side).insetBy(dx: emojiFaceEdgeWidth / 2, dy: emojiFaceEdgeWidth / 2))
@@ -281,9 +317,9 @@ private func emojiFaceImage(_ face: EmojiTitleFace, side: CGFloat, traits: UITra
   return image.withRenderingMode(.alwaysOriginal)
 }
 
-/// The probe a screen carries: an empty view that writes its subtitle to the stack's item each time it's placed or redrawn.
 private struct StackSubtitleProbe: UIViewRepresentable {
   let subtitle: String
+  let inked: AttributedString?
   let leading: Bool
   let title: String
   let titleMark: String
@@ -298,6 +334,7 @@ private struct StackSubtitleProbe: UIViewRepresentable {
     view.leading = leading
     view.emojiFace = emojiFace
     view.marked = titleMark.isEmpty || title.isEmpty ? nil : (title: title, mark: titleMark, gap: titleGap)
+    view.inked = inked
     view.subtitle = subtitle
   }
 
@@ -307,29 +344,32 @@ private struct StackSubtitleProbe: UIViewRepresentable {
 }
 
 private final class StackSubtitleView: UIView {
-  /// The item this probe wrote to, what it wrote there, and the style it found there before it stood the title at the leading edge, so it clears only its own.
   private weak var item: UINavigationItem?
   private var written: String?
   private var styleFound: UINavigationItem.ItemStyle?
-  /// The attributed title this probe wrote, so it clears only its own.
   private var writtenTitle: AttributedString?
+  private var writtenInked: AttributedString?
 
   var subtitle = "" {
     didSet { write() }
+  }
+
+  var inked: AttributedString? {
+    didSet {
+      if inked != oldValue { write() }
+    }
   }
 
   var leading = false {
     didSet { write() }
   }
 
-  /// The title to lead with a picture, the picture's name in the asset catalog, and the points between them; none for a plain title.
   var marked: (title: String, mark: String, gap: Double)? {
     didSet {
       if marked?.title != oldValue?.title || marked?.mark != oldValue?.mark || marked?.gap != oldValue?.gap { write() }
     }
   }
 
-  /// The emoji face that stands in the picture's place, where the title is a Manager's that wears one.
   var emojiFace: EmojiTitleFace? {
     didSet {
       if emojiFace != oldValue { write() }
@@ -340,7 +380,6 @@ private final class StackSubtitleView: UIView {
     super.init(frame: frame)
     isUserInteractionEnabled = false
     isAccessibilityElement = false
-    // Note that the picture is drawn for one appearance, so the title is written again as light and dark trade places.
     registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: StackSubtitleView, _: UITraitCollection) in
       view.write()
     }
@@ -355,7 +394,6 @@ private final class StackSubtitleView: UIView {
     write()
   }
 
-  /// Clears the subtitle this probe wrote, unless something else has written over it since.
   func clear() {
     if let item, item.subtitle == written {
       item.subtitle = nil
@@ -364,6 +402,10 @@ private final class StackSubtitleView: UIView {
       item.attributedTitle = nil
     }
     writtenTitle = nil
+    if let item, let writtenInked, item.attributedSubtitle == writtenInked {
+      item.attributedSubtitle = nil
+    }
+    writtenInked = nil
     if let item, let styleFound, item.style == .editor {
       item.style = styleFound
     }
@@ -372,7 +414,6 @@ private final class StackSubtitleView: UIView {
     styleFound = nil
   }
 
-  /// Sets the subtitle on the item of the nearest view controller a navigation controller holds, moving off an item it wrote to before.
   private func write() {
     guard window != nil, let held = heldController() else {
       clear()
@@ -386,9 +427,19 @@ private final class StackSubtitleView: UIView {
     held.navigationItem.subtitle = shown
     item = held.navigationItem
     written = shown
+    ink(held.navigationItem, shown: shown)
   }
 
-  /// Leads the item's title with the picture `marked` names, as one attributed title, or takes away the one it wrote once it names none.
+  private func ink(_ held: UINavigationItem, shown: String?) {
+    guard shown != nil, let inked else {
+      if let writtenInked, held.attributedSubtitle == writtenInked { held.attributedSubtitle = nil }
+      writtenInked = nil
+      return
+    }
+    held.attributedSubtitle = inked
+    writtenInked = inked
+  }
+
   private func lead(_ held: UINavigationItem) {
     let font = UIFont.preferredFont(forTextStyle: .headline)
     let side = font.lineHeight
@@ -398,24 +449,20 @@ private final class StackSubtitleView: UIView {
       writtenTitle = nil
       return
     }
-    // Note that the bar's title drops kerning, so the gap is blank canvas on the picture's trailing side.
     let gap = CGFloat(marked.gap)
     let spaced = UIGraphicsImageRenderer(size: CGSize(width: side + gap, height: side)).image { _ in
       picture.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
     }
     let attachment = NSTextAttachment(image: spaced.withRenderingMode(picture.renderingMode))
-    // Note that a bound's origin is measured up from the baseline, so the picture's middle stands on the middle of the title's capitals.
     attachment.bounds = CGRect(x: 0, y: (font.capHeight - side) / 2, width: side + gap, height: side)
-    let built = NSMutableAttributedString(attachment: attachment)
-    built.append(NSAttributedString(string: marked.title))
-    // Note that the item takes Swift's attributed string, so the attachment crosses as UIKit's own attribute, and a title that cannot cross is left plain.
-    guard let title = try? AttributedString(built, including: \.uiKit) else { return }
+    var title = AttributedString("\u{FFFC}")
+    title[AttributeScopes.UIKitAttributes.AttachmentAttribute.self] = attachment
+    title.append(AttributedString(marked.title))
     held.attributedTitle = title
     item = held
     writtenTitle = title
   }
 
-  /// Stands the item's title at the leading edge while `leading`, keeping the style it found to put back, and puts that back once it isn't.
   private func stand(_ held: UINavigationItem) {
     if leading {
       if styleFound == nil { styleFound = held.style }
@@ -427,7 +474,6 @@ private final class StackSubtitleView: UIView {
     }
   }
 
-  /// The view controller above the probe whose parent is a navigation controller: the stack's screen, past the hosting controller standing inside it.
   private func heldController() -> UIViewController? {
     var responder: UIResponder? = next
     while let current = responder {
@@ -440,22 +486,6 @@ private final class StackSubtitleView: UIView {
   }
 }
 
-// MARK: - Scroll edge
-
-/// A list handed to the native stack's bar as the scroll view at its top edge, so a large title collapses into the bar as the list scrolls, as Mail's does.
-///
-/// Note that UIKit finds the scroll view a bar follows only as its screen's
-/// view's first descendant, or by the screen's `contentScrollView(for:)`,
-/// and a `Host`'s list stands inside a hosting controller that is the
-/// screen's child, so the bar never followed it: the large title stood still
-/// while the rows scrolled under it. So the list carries a probe that finds
-/// the scroll view it stands beside and sets it on the screen's controller
-/// (`setContentScrollView(_:for:)`). It acts only for a react-native-screens
-/// screen, so a SwiftUI split view's own columns, which SwiftUI follows
-/// itself, are left as they were: a list's only where the screen stands a
-/// large title, and a page's own scroll (`inline`) on an inline bar too, so
-/// the bar draws the system's scroll edge over what scrolls under it rather
-/// than a thread's words running clear under its buttons' glass.
 internal struct StackScrollEdgeModifier: ViewModifier, Record {
   @Field var inline: Bool = false
 
@@ -464,7 +494,6 @@ internal struct StackScrollEdgeModifier: ViewModifier, Record {
   }
 }
 
-/// The probe a list carries: an empty view behind it that hands the list's scroll view to the stack's screen each time it's placed or laid out.
 private struct StackScrollEdgeProbe: UIViewRepresentable {
   let inline: Bool
 
@@ -479,7 +508,6 @@ private struct StackScrollEdgeProbe: UIViewRepresentable {
 }
 
 private final class StackScrollEdgeView: UIView {
-  /// Whether a screen whose bar stands an inline title takes the scroll too, as a page's own scroll does.
   var inline = false
 
   override init(frame: CGRect) {
@@ -495,7 +523,6 @@ private final class StackScrollEdgeView: UIView {
   override func didMoveToWindow() {
     super.didMoveToWindow()
     handOver()
-    // Note that the list's own scroll view may be placed after its background, so the probe looks again once this pass settles.
     DispatchQueue.main.async { [weak self] in self?.handOver() }
   }
 
@@ -504,20 +531,21 @@ private final class StackScrollEdgeView: UIView {
     handOver()
   }
 
-  /// Sets the scroll view as the top edge's on the screen whose bar follows it, where it isn't already.
   func handOver() {
     guard window != nil, let screen = followingScreen(), let scrollView = nearestScrollView() else { return }
     if screen.contentScrollView(for: .top) === scrollView { return }
     screen.setContentScrollView(scrollView, for: .top)
   }
 
-  /// The react-native-screens screen above the probe, past the hosting controller standing inside it, where its bar stands a large title, or any bar for a page's own scroll.
   private func followingScreen() -> UIViewController? {
     var responder: UIResponder? = next
     while let current = responder {
       if let controller = current as? UIViewController, let stack = controller.parent as? UINavigationController {
         let native = NSStringFromClass(type(of: stack)).hasPrefix("RNS")
-        return native && (inline || controller.navigationItem.largeTitleDisplayMode == .always) ? controller : nil
+        let item = controller.navigationItem
+        let standingSearch = item.searchController != nil && !item.hidesSearchBarWhenScrolling
+        let follows = inline || item.largeTitleDisplayMode == .always || standingSearch
+        return native && follows ? controller : nil
       }
       responder = current.next
     }
@@ -526,12 +554,10 @@ private final class StackScrollEdgeView: UIView {
 }
 
 private extension UIView {
-  /// The scroll view nearest a probe standing behind a list: the first found under the closest of its ancestors that holds one, which is the list it stands behind.
   func nearestScrollView() -> UIScrollView? {
     nearestScrollViews().first
   }
 
-  /// Every scroll view under the closest of the probe's ancestors that holds one, breadth first, none of them inside another, short of the screen's controller.
   func nearestScrollViews() -> [UIScrollView] {
     var ancestor = superview
     while let current = ancestor {
@@ -543,7 +569,6 @@ private extension UIView {
     return []
   }
 
-  /// The scroll views under `view`, breadth first, passing over the probe itself and what each scroll view holds.
   private func scrollViews(under view: UIView) -> [UIScrollView] {
     var found: [UIScrollView] = []
     var queue = view.subviews.filter { $0 !== self }
@@ -559,27 +584,6 @@ private extension UIView {
   }
 }
 
-// MARK: - Scroll cancels presses
-
-/// React Native views hosted in SwiftUI (`RNHostView`) whose presses a scroll cancels, as UIKit cancels every control's touches when a scroll view's pan begins.
-///
-/// Note that React Native's touch handler, the surface root's
-/// `RCTSurfaceTouchHandler`, cancels its touches only for a gesture
-/// recognizer outside the surface (its `canBePreventedByGestureRecognizer`),
-/// and a SwiftUI list or scroll view inside a `Host` stands inside it. Nor
-/// does such a scroll send React Native the scroll events its responders
-/// give way on. So a press begun on hosted views was never canceled by the
-/// list scrolling around them, and fired as the finger lifted over them, which
-/// a drag always does, since the content moves with the finger: a swipe up a
-/// task's page opened its description's editor. The views hold this view,
-/// zero-size and inert, which watches the pan of every scroll view it stands
-/// in and, as one begins, cancels the touches of the touch handlers above it,
-/// as React Native cancels its own (`_cancelTouches`: disabled, then enabled
-/// again), so the presses get a touch cancel and run nothing, whichever press
-/// they are. Note too that it stands among the hosted React Native views
-/// rather than as a SwiftUI modifier on their host, so the SwiftUI around
-/// them, a held message's context menu among it, stands as it would without
-/// it.
 final class ScrollCancelsPressesView: ExpoView {
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -598,16 +602,12 @@ final class ScrollCancelsPressesView: ExpoView {
   }
 }
 
-/// The one watcher a scroll view's pan carries, however many hosted views stand in it, kept with the scroll view itself.
 @MainActor
 private final class ScrollPressCanceler: NSObject {
-  /// The key the watcher is kept under on its scroll view.
   private static var key: UInt8 = 0
 
-  /// Note that React Native's touch handler is found by its class's name, since its header is React Native's own and this module builds against ExpoUI alone.
   private static let touchHandlerClass: AnyClass? = NSClassFromString("RCTSurfaceTouchHandler")
 
-  /// Watches the scroll view's pan where nothing watches it yet.
   static func watch(_ scrollView: UIScrollView) {
     if objc_getAssociatedObject(scrollView, &key) != nil { return }
     let canceler = ScrollPressCanceler()
@@ -615,7 +615,6 @@ private final class ScrollPressCanceler: NSObject {
     objc_setAssociatedObject(scrollView, &key, canceler, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
   }
 
-  /// Cancels the touches of every React Native touch handler above the scroll view holding one, as its pan begins.
   @objc private func panned(_ pan: UIPanGestureRecognizer) {
     guard pan.state == .began, let handlerClass = Self.touchHandlerClass else { return }
     var ancestor = pan.view?.superview
@@ -630,14 +629,6 @@ private final class ScrollPressCanceler: NSObject {
   }
 }
 
-// MARK: - Margins
-
-/// A scroll view's content set in from its sides by `length`, SwiftUI's `contentMargins(_:_:for: .scrollContent)`, while the scroll view keeps its whole width.
-///
-/// Note that a plain list wider than the reading width stands its rows in a
-/// centered column this way rather than in a frame, so a drag, a trackpad or
-/// a pull to refresh in the ground beside the column still scrolls it, as
-/// Mail's and Settings' do; `listSectionMargins` moved no plain list's rows.
 internal struct SideMarginsModifier: ViewModifier, Record {
   @Field var length: CGFloat = 0
 
@@ -646,14 +637,145 @@ internal struct SideMarginsModifier: ViewModifier, Record {
   }
 }
 
-// MARK: - Row height
+internal struct FloatingFieldRoomModifier: ViewModifier, Record {
+  func body(content: Content) -> some View {
+    content.modifier(FloatingFieldRoom())
+  }
+}
 
-/// The least height a list's rows stand at, SwiftUI's `defaultMinListRowHeight`, so a row's own padding sets its height above it.
-///
-/// Note that iOS 26 raised a list's own least row height to about 52 pt,
-/// so a row of one line, whose padding stands it 44 pt tall, stood 52 pt
-/// whatever its padding said. It is only a floor: a row whose words grow
-/// with Dynamic Type grows past it.
+private struct FloatingFieldRoom: ViewModifier {
+  @State private var room: CGFloat = 0
+  @State private var inset: CGFloat = 0
+
+  func body(content: Content) -> some View {
+    content
+      .onGeometryChange(for: CGFloat.self, of: { proxy in proxy.safeAreaInsets.bottom }) { inset = $0 }
+      .contentMargins(.bottom, room, for: .scrollContent)
+      .contentMargins(.bottom, room, for: .scrollIndicators)
+      .background(FloatingFieldRoomProbe(room: $room, inset: inset))
+  }
+}
+
+private struct FloatingFieldRoomProbe: UIViewRepresentable {
+  @Binding var room: CGFloat
+  let inset: CGFloat
+
+  func makeUIView(context: Context) -> FloatingFieldRoomView {
+    FloatingFieldRoomView()
+  }
+
+  func updateUIView(_ view: FloatingFieldRoomView, context: Context) {
+    view.onRoom = { next in
+      if abs(next - room) > 0.5 { room = next }
+    }
+    view.inset = inset
+    view.measure()
+  }
+}
+
+private final class FloatingFieldRoomView: UIView {
+  var onRoom: ((CGFloat) -> Void)?
+  private var keyboard: CGRect?
+  private var told: CGFloat = 0
+  var inset: CGFloat = 0
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    isAccessibilityElement = false
+    keyboard = SettledKeyboard.frame
+    let center = NotificationCenter.default
+    center.addObserver(self, selector: #selector(keyboardSettled(_:)), name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
+    center.addObserver(self, selector: #selector(keyboardSettled(_:)), name: UIResponder.keyboardDidShowNotification, object: nil)
+    center.addObserver(self, selector: #selector(keyboardLowered(_:)), name: UIResponder.keyboardDidHideNotification, object: nil)
+  }
+
+  required init?(coder: NSCoder) {
+    nil
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(self)
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    measure()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    measure()
+  }
+
+  @objc private func keyboardSettled(_ notification: Notification) {
+    keyboard = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+    measure()
+  }
+
+  @objc private func keyboardLowered(_ notification: Notification) {
+    keyboard = nil
+    measure()
+  }
+
+  func measure() {
+    let next = fieldRoom()
+    guard abs(next - told) > 0.5 else { return }
+    told = next
+    DispatchQueue.main.async { [weak self] in self?.onRoom?(next) }
+  }
+
+  private func fieldRoom() -> CGFloat {
+    guard let window, let keyboard, let list = nearestScrollViews().first,
+      let field = EditingField.field as? UISearchTextField, field.isFirstResponder, field.window === window
+    else { return 0 }
+    let screen = window.windowScene?.screen ?? window.screen
+    let keyboardTop = window.convert(keyboard, from: screen.coordinateSpace).minY
+    let listFrame = list.convert(list.bounds, to: nil)
+    let fieldFrame = field.convert(field.bounds, to: nil)
+    let onKeyboard = fieldFrame.maxY <= keyboardTop + 1 && fieldFrame.minY < keyboardTop
+    let overFoot = fieldFrame.midY > listFrame.midY && fieldFrame.minY < listFrame.maxY
+    guard onKeyboard, overFoot else { return 0 }
+    return max(0, listFrame.maxY - inset - fieldFrame.minY)
+  }
+}
+
+enum EditingField {
+  nonisolated(unsafe) private(set) static weak var field: UITextField?
+
+  nonisolated(unsafe) private static var started = false
+
+  static func start() {
+    guard !started else { return }
+    started = true
+    let center = NotificationCenter.default
+    center.addObserver(forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main) { notice in
+      field = notice.object as? UITextField
+    }
+    center.addObserver(forName: UITextField.textDidEndEditingNotification, object: nil, queue: .main) { notice in
+      if notice.object as? UITextField === field { field = nil }
+    }
+  }
+}
+
+enum SettledKeyboard {
+  nonisolated(unsafe) private(set) static var frame: CGRect?
+
+  nonisolated(unsafe) private static var started = false
+
+  static func start() {
+    guard !started else { return }
+    started = true
+    let center = NotificationCenter.default
+    let settled: @Sendable (Notification) -> Void = { notification in
+      frame = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+    }
+    center.addObserver(forName: UIResponder.keyboardDidChangeFrameNotification, object: nil, queue: .main, using: settled)
+    center.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main, using: settled)
+    center.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { _ in frame = nil }
+  }
+}
+
 internal struct RowMinHeightModifier: ViewModifier, Record {
   @Field var height: CGFloat = 0
 
@@ -662,56 +784,74 @@ internal struct RowMinHeightModifier: ViewModifier, Record {
   }
 }
 
-// MARK: - Holding the reader's place
-
-/// A list whose rows stand still on the screen as rows land above them, as Mail's and Slack's do, so the row a thumb is about to tap stays under it.
-///
-/// Note that SwiftUI's own way, `scrollPosition(id:)` over a
-/// `scrollTargetLayout`, holds a `ScrollView`'s lazy stack but never a
-/// `List`, as Apple's engineers answer on the forums, and a `List` is what
-/// draws the rows' swipes, selection and edit mode. Its `UICollectionView`
-/// keeps its offset as rows come above, so every row under the reader slid
-/// down one place with each new one. So the list carries a probe that finds
-/// its collection view and keeps the topmost row on the screen and how far
-/// below the visible top it stands; as the content's size changes, within
-/// the same update that moved the rows, it moves the offset by however far
-/// that row moved, so the rows on the screen stand where they stood.
-/// Scrolled to its very top, the list moves nothing, so a new row shows at
-/// the top as before.
 internal struct HoldsPlaceModifier: ViewModifier, Record {
+  @Field var keys: [String] = []
+  @Field var lead: Int = 0
+  @Field var keyed: Bool = false
+
   func body(content: Content) -> some View {
-    content.background(HoldsPlaceProbe())
+    content.background(HoldsPlaceProbe(rows: keyed ? KeyedRows(keys: keys, lead: lead) : nil))
   }
 }
 
-/// The probe a list carries: an empty view behind it that watches the list's collection view each time it's placed or laid out.
+private struct KeyedRows {
+  let lead: Int
+  let keys: [String]
+  let places: [String: Int]
+
+  var count: Int { keys.count }
+
+  init(keys: [String], lead: Int) {
+    self.lead = lead
+    self.keys = keys
+    places = Dictionary(keys.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+  }
+}
+
+private enum KeptRow {
+  case lead(Int)
+  case key(String)
+  case tail(Int)
+}
+
 private struct HoldsPlaceProbe: UIViewRepresentable {
+  let rows: KeyedRows?
+
   func makeUIView(context: Context) -> HoldsPlaceView {
     HoldsPlaceView()
   }
 
   func updateUIView(_ view: HoldsPlaceView, context: Context) {
+    view.rows = rows
     view.watch()
   }
 }
 
-/// The iOS whose `List` the hold was proven on, a collection view under the probe's closest ancestor; on any other the list scrolls as the system has it.
 private let provenMajorVersion = 27
 
 private final class HoldsPlaceView: UIView {
-  /// The collection view watched, and what watches its offset and its content's size.
   private weak var list: UICollectionView?
   private var watches: [NSKeyValueObservation] = []
-  /// The topmost row on the screen, and how far below the visible top its top stood when last seen.
   private weak var anchor: UICollectionViewCell?
   private var anchorTop: CGFloat = 0
-  /// Whether the offset is being moved here, so the move isn't read as the reader's scroll.
+  var rows: KeyedRows?
+  private var kept: KeptRow?
   private var moving = false
+  private var focusWatches: [NSObjectProtocol] = []
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     isUserInteractionEnabled = false
     isAccessibilityElement = false
+    let center = NotificationCenter.default
+    focusWatches = [
+      UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification,
+      UITextField.textDidBeginEditingNotification, UITextField.textDidEndEditingNotification,
+    ].map { name in
+      center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.mark() }
+      }
+    }
   }
 
   required init?(coder: NSCoder) {
@@ -720,12 +860,12 @@ private final class HoldsPlaceView: UIView {
 
   deinit {
     watches.forEach { $0.invalidate() }
+    focusWatches.forEach { NotificationCenter.default.removeObserver($0) }
   }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
     watch()
-    // Note that the list's own collection view may be placed after its background, so the probe looks again once this pass settles.
     DispatchQueue.main.async { [weak self] in self?.watch() }
   }
 
@@ -734,7 +874,6 @@ private final class HoldsPlaceView: UIView {
     watch()
   }
 
-  /// Watches the list's collection view, where it isn't watched already: only on the iOS it was proven on, and only where exactly one collection view stands beside the probe, so a view tree SwiftUI draws otherwise is left as the system scrolls it.
   func watch() {
     guard window != nil, ProcessInfo.processInfo.operatingSystemVersion.majorVersion == provenMajorVersion else { return }
     let found = nearestScrollViews().compactMap { $0 as? UICollectionView }
@@ -753,35 +892,67 @@ private final class HoldsPlaceView: UIView {
     mark()
   }
 
-  /// The offset at which the list stands at its very top, under its bar.
   private func topOffset(of list: UICollectionView) -> CGFloat {
     -list.adjustedContentInset.top
   }
 
-  /// Keeps the topmost row on the screen and how far below the visible top it stands, as the reader scrolls.
   private func mark() {
     guard !moving, let list else { return }
     let visibleTop = list.contentOffset.y + list.adjustedContentInset.top
-    let top = list.visibleCells
+    let top = focusedRow(in: list) ?? list.visibleCells
       .filter { $0.frame.maxY > visibleTop }
       .min { $0.frame.minY < $1.frame.minY }
     anchor = top
     anchorTop = (top?.frame.minY ?? 0) - list.contentOffset.y
+    kept = top.flatMap { list.indexPath(for: $0) }.flatMap { keptRow(at: $0, in: list) }
   }
 
-  /// Moves the offset by however far the kept row moved as the content's size changed, unless the list stands at its very top, where a row landing above shows.
-  ///
-  /// Note that the row's place is read from the layout, which has already
-  /// placed the update's rows by the time it hands the content's new size,
-  /// and that the offset moves within that same update, so the move rides
-  /// the update's own animation, the rows sliding in place under a still
-  /// screen. The kept row keeps its distance from the top, since it was held
-  /// there, so nothing marks it again until the reader scrolls.
+  private func focusedRow(in list: UICollectionView) -> UICollectionViewCell? {
+    guard let field = UIResponder.vespinFirst() as? UIView, field.isDescendant(of: list) else { return nil }
+    var ancestor = field.superview
+    while let current = ancestor, !(current is UICollectionViewCell) { ancestor = current.superview }
+    guard let cell = ancestor as? UICollectionViewCell, list.visibleCells.contains(cell) else { return nil }
+    return cell
+  }
+
+  private func keyedRows(of list: UICollectionView) -> (rows: KeyedRows, count: Int)? {
+    guard let rows, list.numberOfSections == 1 else { return nil }
+    let count = list.numberOfItems(inSection: 0)
+    guard count >= rows.lead + rows.count else { return nil }
+    return (rows, count)
+  }
+
+  private func keptRow(at path: IndexPath, in list: UICollectionView) -> KeptRow? {
+    guard let keyed = keyedRows(of: list) else { return nil }
+    let (rows, count) = keyed
+    let item = path.item
+    if item < rows.lead { return .lead(item) }
+    if item >= rows.lead + rows.count { return .tail(count - item) }
+    return .key(rows.keys[item - rows.lead])
+  }
+
+  private func place(of row: KeptRow, in list: UICollectionView) -> IndexPath? {
+    guard let keyed = keyedRows(of: list) else { return nil }
+    let (rows, count) = keyed
+    let item: Int?
+    switch row {
+    case .lead(let at): item = at
+    case .key(let key): item = rows.places[key].map { rows.lead + $0 }
+    case .tail(let fromEnd): item = count - fromEnd
+    }
+    guard let item, item >= 0, item < count else { return nil }
+    return IndexPath(item: item, section: 0)
+  }
+
+  private func anchorPlace(in list: UICollectionView) -> IndexPath? {
+    if let kept, keyedRows(of: list) != nil { return place(of: kept, in: list) }
+    return anchor.flatMap { list.indexPath(for: $0) }
+  }
+
   private func hold() {
-    // Note that a list under the reader's finger, or still gliding from it, is theirs to move, so the offset stands as the system has it.
-    guard !moving, let list, let anchor, !list.isTracking, !list.isDragging, !list.isDecelerating else { return }
+    guard !moving, let list, !list.isTracking, !list.isDragging, !list.isDecelerating else { return }
     let top = topOffset(of: list)
-    guard list.contentOffset.y > top + 0.5, let path = list.indexPath(for: anchor),
+    guard list.contentOffset.y > top + 0.5, let path = anchorPlace(in: list),
       let placed = list.collectionViewLayout.layoutAttributesForItem(at: path)
     else { return }
     let moved = placed.frame.minY - (list.contentOffset.y + anchorTop)
@@ -794,9 +965,196 @@ private final class HoldsPlaceView: UIView {
   }
 }
 
-// MARK: - Drag
+internal struct KeepsFieldInViewModifier: ViewModifier, Record {
+  func body(content: Content) -> some View {
+    content.background(KeepsFieldInViewProbe())
+  }
+}
 
-/// A view dragged out as its link, which another app takes as a URL and a place in this one reads back (`DropLinkModifier`).
+private struct KeepsFieldInViewProbe: UIViewRepresentable {
+  func makeUIView(context: Context) -> KeepsFieldInViewView {
+    KeepsFieldInViewView()
+  }
+
+  func updateUIView(_ view: KeepsFieldInViewView, context: Context) {
+    view.watch()
+  }
+}
+
+private let fieldMargin: CGFloat = 8
+
+private extension UIResponder {
+  nonisolated(unsafe) private static weak var answered: UIResponder?
+
+  static func vespinFirst() -> UIResponder? {
+    answered = nil
+    UIApplication.shared.sendAction(#selector(UIResponder.vespinAnswerFirst), to: nil, from: nil, for: nil)
+    return answered
+  }
+
+  @objc private func vespinAnswerFirst() {
+    UIResponder.answered = self
+  }
+}
+
+private final class KeepsFieldInViewView: UIView {
+  private weak var list: UICollectionView?
+  private var watches: [NSKeyValueObservation] = []
+  private var keyboardWatches: [NSObjectProtocol] = []
+  private var keyboard: CGRect?
+  private weak var field: UIView?
+  private var held = false
+  private var fieldRow: CGFloat?
+  private var moving = false
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    isAccessibilityElement = false
+    let center = NotificationCenter.default
+    keyboardWatches = [
+      center.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
+        let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+        MainActor.assumeIsolated { self?.keyboard = frame }
+      },
+      center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.keyboard = nil }
+      },
+      center.addObserver(forName: UIResponder.keyboardDidChangeFrameNotification, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.mark() }
+      },
+    ] + [
+      UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification,
+      UITextField.textDidBeginEditingNotification, UITextField.textDidEndEditingNotification,
+    ].map { name in
+      center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.mark() }
+      }
+    }
+  }
+
+  required init?(coder: NSCoder) {
+    nil
+  }
+
+  deinit {
+    watches.forEach { $0.invalidate() }
+    keyboardWatches.forEach { NotificationCenter.default.removeObserver($0) }
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    watch()
+    DispatchQueue.main.async { [weak self] in self?.watch() }
+  }
+
+  func watch() {
+    guard window != nil else { return }
+    let found = nearestScrollViews().compactMap { $0 as? UICollectionView }
+    guard found.count == 1, let found = found.first else { return }
+    if found === list { return }
+    watches.forEach { $0.invalidate() }
+    list = found
+    watches = [
+      found.observe(\.contentOffset) { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.mark() }
+      },
+      found.observe(\.contentSize) { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.keepNowAndSettled() }
+      },
+    ]
+  }
+
+  private func keepNowAndSettled() {
+    keep(settled: false)
+    DispatchQueue.main.async { [weak self] in self?.keep(settled: true) }
+  }
+
+  private func focusedField(in list: UICollectionView) -> UIView? {
+    guard let field = UIResponder.vespinFirst() as? UIView, field.isDescendant(of: list) else { return nil }
+    return field
+  }
+
+  private func visibleBottom(of list: UICollectionView, around field: CGRect) -> CGFloat {
+    let bottom = list.contentOffset.y + list.bounds.height - list.adjustedContentInset.bottom
+    guard let covering = keyboardFrame(in: list) else { return bottom }
+    let docked = covering.maxY >= list.bounds.maxY - 1 && covering.intersects(list.bounds)
+    guard docked || covering.intersects(field) else { return bottom }
+    return min(bottom, covering.minY)
+  }
+
+  private func keyboardFrame(in list: UICollectionView) -> CGRect? {
+    guard let keyboard, let screen = list.window?.screen else { return nil }
+    return list.convert(keyboard, from: screen.coordinateSpace)
+  }
+
+  private func standing(of field: UIView, in list: UICollectionView) -> (rect: CGRect, row: CGFloat, bottom: CGFloat)? {
+    var ancestor = field.superview
+    while let current = ancestor, !(current is UICollectionViewCell) { ancestor = current.superview }
+    guard let cell = ancestor as? UICollectionViewCell, let path = list.indexPath(for: cell),
+      let row = list.collectionViewLayout.layoutAttributesForItem(at: path)
+    else { return nil }
+    let inCell = field.convert(field.bounds, to: cell)
+    let overFoot = cell.bounds.maxY - inCell.maxY
+    guard overFoot >= 0 else { return nil }
+    let rect = CGRect(
+      x: row.frame.minX + inCell.minX, y: row.frame.maxY - overFoot - inCell.height,
+      width: inCell.width, height: inCell.height)
+    guard rect.minY >= list.contentOffset.y + list.adjustedContentInset.top else { return nil }
+    return (rect, row.frame.height, visibleBottom(of: list, around: rect))
+  }
+
+  private func take(_ focused: UIView?, in list: UICollectionView) {
+    guard focused !== field else { return }
+    field = focused
+    held = focused != nil
+    fieldRow = nil
+    guard let focused, let stands = standing(of: focused, in: list) else { return }
+    fieldRow = stands.row
+  }
+
+  private func mark() {
+    guard !moving, let list else { return }
+    take(focusedField(in: list), in: list)
+    guard let field else { return }
+    if let stands = standing(of: field, in: list), stands.rect.maxY <= stands.bottom {
+      held = true
+    } else if list.isTracking || list.isDragging || list.isDecelerating {
+      held = false
+    }
+  }
+
+  private func keep(settled: Bool) {
+    guard !moving, let list, !list.isTracking, !list.isDragging, !list.isDecelerating else { return }
+    take(focusedField(in: list), in: list)
+    guard let field, let stands = standing(of: field, in: list) else { return }
+    let grew = fieldRow.map { stands.row > $0 + 0.5 } ?? false
+    let under = stands.rect.maxY > stands.bottom
+    if !grew || under || settled { fieldRow = stands.row }
+    guard grew, held, under else { return }
+    let target = stands.bottom - list.contentOffset.y - fieldMargin
+    var moved = stands.rect.maxY - list.contentOffset.y - target
+    let top = -list.adjustedContentInset.top
+    let bottom = max(top, list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
+    let now = list.contentOffset.y
+    var offset = min(max(now + moved, top), bottom)
+    if let covering = keyboardFrame(in: list), stands.rect.intersects(covering.offsetBy(dx: 0, dy: offset - now)) {
+      moved = max(moved, stands.rect.maxY + fieldMargin - covering.minY)
+      offset = min(max(now + moved, top), bottom)
+      if stands.rect.intersects(covering.offsetBy(dx: 0, dy: offset - now)) {
+        let view = list.bounds.height - list.adjustedContentInset.bottom
+        let below = min(max(stands.rect.maxY + fieldMargin - view, top), bottom)
+        if stands.rect.minY >= covering.maxY + below - now { offset = below }
+      }
+    }
+    moving = true
+    list.contentOffset.y = offset
+    moving = false
+    moved = offset - now
+    NSLog("[Vespin] keepsFieldInView moved the offset %.1f pt to keep the focused field over the keyboard", moved)
+  }
+}
+
 internal struct DragLinkModifier: ViewModifier, Record {
   @Field var url: String = ""
 
@@ -809,9 +1167,6 @@ internal struct DragLinkModifier: ViewModifier, Record {
   }
 }
 
-// MARK: - Drop
-
-/// The files kept from one drop, by the place each was dropped in, written from the item providers' own queues.
 private final class DroppedFiles: @unchecked Sendable {
   private let lock = NSLock()
   private var kept: [Int: String] = [:]
@@ -829,7 +1184,6 @@ private final class DroppedFiles: @unchecked Sendable {
   }
 }
 
-/// A dropped picture kept as a JPEG under the app's temporary folder, or nothing where it could not be read as a picture.
 private func keepPicture(at url: URL) -> URL? {
   guard let image = UIImage(contentsOfFile: url.path),
         let jpeg = image.jpegData(compressionQuality: droppedPictureQuality) else {
@@ -846,7 +1200,6 @@ private func keepPicture(at url: URL) -> URL? {
   }
 }
 
-/// Pictures dropped on a view, from Photos, Files, or another app: each kept as a JPEG, then handed to JavaScript together as file addresses, in the order they were dropped, with how many were dropped, so one that could not be kept is said rather than lost.
 internal struct DropPicturesModifier: ViewModifier, Record {
   var eventDispatcher: EventDispatcher?
 
@@ -868,7 +1221,6 @@ internal struct DropPicturesModifier: ViewModifier, Record {
       let group = DispatchGroup()
       for (index, provider) in pictures.enumerated() {
         group.enter()
-        // Note that the file a provider hands over is deleted once its handler returns, so it is copied before then.
         _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
           if let url, let kept = keepPicture(at: url) {
             files.keep(kept.absoluteString, at: index)
@@ -878,7 +1230,6 @@ internal struct DropPicturesModifier: ViewModifier, Record {
       }
       let dropped = pictures.count
       group.notify(queue: .main) {
-        // Note that the event is typed, since a literal mixing a list and a count infers no type of its own.
         let event: [String: Any] = ["uris": files.inOrder(), "dropped": dropped]
         dispatcher?([ModifierName.dropPictures: event])
       }
@@ -887,7 +1238,6 @@ internal struct DropPicturesModifier: ViewModifier, Record {
   }
 }
 
-/// A link dropped on a view, such as a task's row dragged onto a section, handed to JavaScript as its address.
 internal struct DropLinkModifier: ViewModifier, Record {
   var eventDispatcher: EventDispatcher?
 

@@ -6,51 +6,35 @@ import {
   shownRuns,
 } from "@repo/features/automation-list-model";
 import type { AutomationWorkspaceRun } from "@repo/features/automation-wire";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   type ChoiceItem,
   type CountPart,
   EmptyState,
+  ErrorState,
   List,
   STATUS_TONE,
   type StatusTone,
 } from "@repo/ui";
-import { ClockIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { CREATOR, RunRow } from "./automation-runs-panel.js";
-import type { WorkspaceRunsRead } from "./use-automation-runs.js";
+import { EntityGlyph } from "../entities/entity-glyph.js";
+import { unreadShown } from "../failure-report.js";
+import { CREATOR, OlderRunsFoot, RunRow } from "./automation-runs-panel.js";
+import type { OlderWorkspaceRuns, WorkspaceRunsRead } from "./use-automation-runs.js";
 
-/**
- * automation-runs-tab.tsx -- the Automations page's Runs tab: every run of the listed workspace's automations, newest first, each opening its agent.
- *
- * Per the automation agents design, an automation's agent has no
- * place of its own in the sidebar, so this tab is where every one of them
- * is found: the runs of every automation the reader may read, archived
- * agents among them, since archiving takes a run out of the sidebar and
- * never out of reach. Each run is the row an automation's own runs panel
- * draws (`automation-runs-panel.tsx`), its automation named on a line of
- * its own, and the tab narrows them to the runs still working or the ones
- * that failed. A run with nothing of its own to open opens its automation,
- * as the automation's row in the list does. A run that starts stands at
- * the top.
- */
+const OLDER_RUNS_UNREAD_LINE = "The earlier runs could not be read.";
 
-/** The tone a choice's count is drawn in; none for All, which counts nothing. */
 const SHOWN_TONE = {
   [RUNS_SHOWN.ALL]: undefined,
   [RUNS_SHOWN.RUNNING]: STATUS_TONE.WORKING,
   [RUNS_SHOWN.FAILED]: STATUS_TONE.DANGER,
 } as const satisfies Record<RunsShown, StatusTone | undefined>;
 
-/** A count of runs as a choice draws it, in `tone`; none at nothing, as the sidebar's counts leave theirs out. */
 export function runsCount(count: number, tone: StatusTone): readonly CountPart[] | undefined {
   return count === 0 ? undefined : [{ text: String(count), tone }];
 }
 
-/**
- * The choices that narrow the runs, Running and Failed each counting the runs
- * it keeps in its own tone, so the tab says what is working and what failed
- * before either is chosen.
- */
 export function runsShownChoices(
   runs: readonly AutomationWorkspaceRun[],
 ): readonly ChoiceItem<RunsShown>[] {
@@ -65,14 +49,31 @@ export function runsShownChoices(
   });
 }
 
-/** How many of the workspace's runs still have an agent at work, which the sidebar's Automations row and the Runs tab count; none while the runs are unread. */
 export function runningRuns(read: WorkspaceRunsRead): number {
   return read !== undefined && "runs" in read ? shownRuns(read.runs, RUNS_SHOWN.RUNNING).length : 0;
 }
 
-/** The runs the narrowing keeps, in a plain list as an automation's own runs panel draws them, or what the tab says where it keeps none. */
+function OlderRuns({
+  older,
+  oldest,
+}: {
+  older: OlderWorkspaceRuns;
+  oldest: string | undefined;
+}): React.JSX.Element | null {
+  if (older.failed) {
+    return (
+      <ErrorState failure={unreadShown(FAILURE_SURFACE.AUTOMATION_RUNS_READ)} onRetry={older.retry}>
+        {OLDER_RUNS_UNREAD_LINE}
+      </ErrorState>
+    );
+  }
+
+  return older.load === undefined ? null : <OlderRunsFoot key={oldest} onNear={older.load} />;
+}
+
 export function WorkspaceRuns({
   runs,
+  older,
   shown,
   mine,
   now,
@@ -80,22 +81,29 @@ export function WorkspaceRuns({
   onOpenAutomation,
 }: {
   runs: readonly AutomationWorkspaceRun[];
+  older?: OlderWorkspaceRuns | undefined;
   shown: RunsShown;
-  /** Whether the reading account made the automation named, whose keys its runs run on; another's runs name its creator's key. */
   mine: (automationId: string) => boolean;
   now: number;
   onOpenAgent: (agentId: string) => void;
-  /** Opens the automation named, for a run with nothing of its own to open. */
   onOpenAutomation: (automationId: string) => void;
 }): React.JSX.Element {
   const kept = shownRuns(runs, shown);
 
+  const foot =
+    older === undefined || shown !== RUNS_SHOWN.ALL ? null : (
+      <OlderRuns older={older} oldest={runs.at(-1)?.id} />
+    );
+
   if (kept.length === 0)
-    return <EmptyState icon={<ClockIcon />}>{RUNS_SHOWN_NONE[shown]}</EmptyState>;
+    return (
+      <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
+        {RUNS_SHOWN_NONE[shown]}
+      </EmptyState>
+    );
 
   return (
     <div>
-      {/* Note that a run's row here names its automation in its lead, which the row measures as words and cannot mask itself, so the rows stay masked in a screen recording but for the words a row unmasks itself. */}
       <ReplayMask>
         <List label="Runs">
           {kept.map((run) => (
@@ -113,6 +121,7 @@ export function WorkspaceRuns({
           ))}
         </List>
       </ReplayMask>
+      {foot}
     </div>
   );
 }

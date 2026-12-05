@@ -5,7 +5,6 @@ import { ANCHORED_POPOVER_EXAMPLE } from "./examples/anchored-popover";
 import { ANNOUNCER_EXAMPLE } from "./examples/announcer";
 import { APP_ASK_EXAMPLE } from "./examples/app-ask";
 import { APPROVAL_ACTIONS_EXAMPLE } from "./examples/approval-actions";
-import { ARRIVALS_EXAMPLE } from "./examples/arrivals";
 import { ARTWORK_EXAMPLE } from "./examples/artwork";
 import { ATTACHMENT_CHIPS_EXAMPLE } from "./examples/attachment-chips";
 import { AUDIO_PLAYER_EXAMPLE } from "./examples/audio-player";
@@ -62,7 +61,6 @@ import { ERROR_LINES_EXAMPLE } from "./examples/error-lines";
 import { ERROR_STATES_EXAMPLE } from "./examples/error-states";
 import { EVENT_NOTES_EXAMPLE } from "./examples/event-notes";
 import { FACTS_EXAMPLE } from "./examples/facts";
-import { FAILURE_NOTES_EXAMPLE } from "./examples/failure-notes";
 import { FEED_CARDS_EXAMPLE } from "./examples/feed-cards";
 import { FILE_PICKERS_EXAMPLE } from "./examples/file-picker";
 import { FILE_TEXT_EXAMPLE } from "./examples/file-text";
@@ -110,6 +108,9 @@ import { PAGERS_EXAMPLE } from "./examples/pagers";
 import { PAGINATION_EXAMPLE } from "./examples/pagination";
 import { PANE_BARS_EXAMPLE } from "./examples/pane-bars";
 import { PANE_PINS_EXAMPLE } from "./examples/pane-pins";
+import { PERMISSION_COACH_EXAMPLE } from "./examples/permission-coach";
+import { PERMISSION_GUIDE_EXAMPLE } from "./examples/permission-guide";
+import { PERMISSION_ROWS_EXAMPLE } from "./examples/permission-rows";
 import { PICK_OUTLINE_EXAMPLE } from "./examples/pick-outline";
 import { PICTURE_SETS_EXAMPLE } from "./examples/picture-sets";
 import { PICTURE_TILES_EXAMPLE } from "./examples/picture-tiles";
@@ -182,20 +183,11 @@ import { WINDOW_FRAME_EXAMPLE } from "./examples/window-frame";
 import { WRITING_GLYPHS_EXAMPLE } from "./examples/writing-glyphs";
 import { ZOOM_IMAGES_EXAMPLE } from "./examples/zoom-images";
 
-/**
- * examples.ts -- every example the catalog draws, in the order its index lists them.
- *
- * An example is one component, or one family, drawn on synthetic data in
- * each state a reader or a test needs to see. The PR that adds a shared
- * component adds its example here in the same change.
- */
-
 export const EXAMPLES: readonly Example[] = [
   ARTWORK_EXAMPLE,
   ANCHORED_POPOVER_EXAMPLE,
   ANNOUNCER_EXAMPLE,
   APPROVAL_ACTIONS_EXAMPLE,
-  ARRIVALS_EXAMPLE,
   TYPOGRAPHY_EXAMPLE,
   LAYOUT_EXAMPLE,
   WRITING_GLYPHS_EXAMPLE,
@@ -256,7 +248,6 @@ export const EXAMPLES: readonly Example[] = [
   ERROR_LINES_EXAMPLE,
   ERROR_STATES_EXAMPLE,
   FACTS_EXAMPLE,
-  FAILURE_NOTES_EXAMPLE,
   TURN_ENDS_EXAMPLE,
   FILE_PICKERS_EXAMPLE,
   FILE_TEXT_EXAMPLE,
@@ -315,6 +306,9 @@ export const EXAMPLES: readonly Example[] = [
   THUMB_STRIPS_EXAMPLE,
   PAGE_TOOLBAR_EXAMPLE,
   PANE_BARS_EXAMPLE,
+  PERMISSION_COACH_EXAMPLE,
+  PERMISSION_GUIDE_EXAMPLE,
+  PERMISSION_ROWS_EXAMPLE,
   PICTURE_SETS_EXAMPLE,
   PICTURE_TILES_EXAMPLE,
   POPOVER_PANELS_EXAMPLE,

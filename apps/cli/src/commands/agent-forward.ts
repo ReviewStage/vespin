@@ -1,22 +1,3 @@
-/**
- * agent-forward.ts -- `vespin agent forward`: a coding agent's cloud ports served on this machine's `localhost` until Ctrl-C or until its sandbox stops.
- *
- * Each port is forwarded through the tunnel client the desktop forwards
- * with (`@repo/features/port-forward-tunnel`), over Node's loopback listener
- * and relay socket (`@repo/features/node`), under the session's credential;
- * this command only chooses the ports and says how they stand. The ports
- * are the ones named, or the ones the sandbox listens on as the command
- * starts (`agentPorts.list`), each on the same local port, or on `--local`
- * for one. A local port that will not listen, held by another program or
- * not the person's to bind, is refused rather than moved to the next free
- * one, so the address printed is the address asked for.
- *
- * The sandbox's ports are read again every few seconds, as the desktop's
- * forward reads them, until a read says the sandbox stopped; a read that
- * fails for any reason but a lapsed sign-in is no news. Nothing here wakes
- * the sandbox: a stopped one is refused before anything listens.
- */
-
 import { webSocketOrigin } from "@repo/features";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { listenOnLoopbackOverNet, openTerminalSocketOverWs } from "@repo/features/node";
@@ -27,17 +8,14 @@ import { Argument, Command, Flag } from "effect/cli";
 import { answer, CommandFailed, note } from "../output.js";
 import { askService, session } from "../session.js";
 
-/** How often the sandbox is read while forwarding, as the desktop's forward reads it. */
 const LOOK_EVERY = Duration.seconds(3);
 
-/** Whether a port is one the tunnel forwards. */
 function forwardable(port: number): boolean {
   return Number.isInteger(port) && port >= FORWARD_PORT.MIN && port <= FORWARD_PORT.MAX;
 }
 
 const PORT_RANGE = `a port from ${FORWARD_PORT.MIN} to ${FORWARD_PORT.MAX}`;
 
-/** Whether the agent's sandbox still runs: a failed read is no news, but a lapsed sign-in ends the forward, whose tunnels it would refuse. */
 function stillRunning(agentId: string) {
   return Effect.gen(function* () {
     const { hosted } = yield* session;
@@ -51,7 +29,6 @@ function stillRunning(agentId: string) {
   });
 }
 
-/** What a forward says of its ports once each listens, each with what serves it where that was read. */
 function forwardingLines(
   forwards: readonly ForwardedPort[],
   labels: ReadonlyMap<number, string>,

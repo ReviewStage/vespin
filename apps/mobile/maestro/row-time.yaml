@@ -1,0 +1,16 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Inbox"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: row-time-before
+- extendedWaitUntil:
+    visible: "A minute passes with the app left alone"
+    timeout: 65000
+    optional: true
+- takeScreenshot: row-time-after

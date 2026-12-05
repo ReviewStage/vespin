@@ -1,22 +1,35 @@
 import { LANDING_TONE } from "@repo/features/landing-outcome";
+import { APP_HOME_LINK } from "@repo/features/link-home";
 import { ON_THIS_COMPUTER, oauthScopeLines } from "@repo/features/oauth-consent";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { inviteesOf } from "@repo/features/workspace-invitation-wire";
+import { SETUP_AUDIENCE, type SetupAudience, setupSteps } from "@repo/settings";
 import {
+  AccessibilityIcon,
   AuthMark,
   AuthPage,
   AuthStepFoot,
   BUTTON_VARIANT,
   Button,
+  ChoiceList,
+  type ChoiceOption,
   CONSENT_ANSWER,
   ConsentCard,
   EMAIL_CHIP_STATE,
   type EmailChip,
   EmailChipsField,
   FormField,
+  FullDiskAccessIcon,
   MARK_PROVIDER,
+  NotificationsIcon,
+  PERMISSION_STANDING,
+  PermissionMark,
+  PermissionRow,
   ProductMark,
   ProviderButton,
+  ScreenRecordingIcon,
+  SettingsSection,
+  SIGN_IN_UNFINISHED,
   SocialSignInCard,
   TEXT_FIELD_TYPE,
   TextField,
@@ -26,20 +39,14 @@ import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * auth-page.tsx -- the sign-in page with its provider choices, a landing's
- * ringed mark on its way, settled, and failed, with and
- * without its Open link, and a form with an error on a phone's width, each in a
- * frame the size of the screen it stands for, a step of several with its
- * foot, on its first step and on one it can skip, and an MCP client's
- * consent, asking, with Allow out, and failed. Every name and address is made up.
- */
-
-/** The Open link as a page offers it; the catalog goes nowhere. */
 const OPEN_APP = { label: `Open ${PRODUCT_NAME}`, href: "#" } as const;
 
-/** A press the catalog answers with nothing. */
 const IGNORE = () => undefined;
+
+const AUDIENCES: readonly ChoiceOption<SetupAudience>[] = [
+  { value: SETUP_AUDIENCE.ME, label: "Just me" },
+  { value: SETUP_AUDIENCE.TEAM, label: "With my team" },
+];
 
 function Mark(): React.JSX.Element {
   return (
@@ -58,7 +65,83 @@ function ProviderChoices(): React.JSX.Element {
   );
 }
 
-/** Setup's team fields as the step draws them, an address typed wrong among those to invite, left unsent. */
+function WelcomeStep(): React.JSX.Element {
+  const [audience, setAudience] = useState<SetupAudience>(SETUP_AUDIENCE.ME);
+
+  return (
+    <AuthPage
+      mark={<Mark />}
+      exit={{ label: "Sign out", onPress: IGNORE }}
+      title={`Welcome to ${PRODUCT_NAME}`}
+      foot={
+        <AuthStepFoot
+          at={1}
+          total={setupSteps(audience).length}
+          next={{ label: "Continue", onPress: IGNORE }}
+        />
+      }
+    >
+      <ChoiceList
+        legend="Who you'll use it with"
+        options={AUDIENCES}
+        value={[audience]}
+        onChange={([chosen]) => {
+          if (chosen !== undefined) setAudience(chosen);
+        }}
+      />
+    </AuthPage>
+  );
+}
+
+function PermissionsStep(): React.JSX.Element {
+  return (
+    <AuthPage
+      mark={<Mark />}
+      title={`Allow ${PRODUCT_NAME} on this Mac`}
+      description="Each is optional. Change them anytime in Settings › This Mac."
+      foot={
+        <AuthStepFoot
+          at={6}
+          total={6}
+          onBack={IGNORE}
+          next={{ label: "Finish", onPress: IGNORE }}
+        />
+      }
+      exit={{ label: "Sign out", onPress: IGNORE }}
+    >
+      <SettingsSection>
+        <PermissionRow
+          mark={<PermissionMark glyph={<NotificationsIcon />} />}
+          label="Notifications"
+          purpose="To tell you when an agent finishes or a command waits on you."
+          standing={PERMISSION_STANDING.ALLOWED}
+        />
+        <PermissionRow
+          mark={<PermissionMark glyph={<FullDiskAccessIcon />} />}
+          label="Full Disk Access"
+          purpose="To let agents on this Mac open files in protected folders without asking each time."
+          standing={PERMISSION_STANDING.ASK}
+          onGrant={IGNORE}
+        />
+        <PermissionRow
+          mark={<PermissionMark glyph={<ScreenRecordingIcon />} />}
+          label="Screen Recording"
+          purpose="To let agents see the windows of the apps you allow."
+          standing={PERMISSION_STANDING.ASK}
+          onGrant={IGNORE}
+        />
+        <PermissionRow
+          mark={<PermissionMark glyph={<AccessibilityIcon />} />}
+          label="Accessibility"
+          purpose="To let agents click and type in the apps you allow."
+          standing={PERMISSION_STANDING.ASK}
+          onGrant={IGNORE}
+        />
+      </SettingsSection>
+    </AuthPage>
+  );
+}
+
 function TeamFields(): React.JSX.Element {
   const [name, setName] = useState("Acme");
   const [typed, setTyped] = useState("");
@@ -87,10 +170,10 @@ function TeamFields(): React.JSX.Element {
 
   return (
     <>
-      <FormField label="Name">
+      <FormField label="Workspace name">
         {(control) => <TextField field={control} value={name} onChange={setName} />}
       </FormField>
-      <FormField label="Add teammates by email" optional>
+      <FormField label="Invite people" optional>
         {(control) => (
           <EmailChipsField
             field={control}
@@ -143,22 +226,21 @@ function EmailForm(): React.JSX.Element {
 function AuthPages(): React.JSX.Element {
   return (
     <>
-      <CatalogSection id="auth-providers" title="Provider choices">
+      <CatalogSection id="auth-providers" title="Sign-in, GitHub used last, on a Mac">
         <div className="catalog-screen">
-          <AuthPage
-            mark={<Mark />}
+          <SocialSignInCard
             title={`Sign in to ${PRODUCT_NAME}`}
-            footnote={`You can close this window after ${PRODUCT_NAME} confirms the sign-in.`}
-          >
-            <ProviderChoices />
-          </AuthPage>
+            lastUsed={MARK_PROVIDER.GITHUB}
+            macAppLink={APP_HOME_LINK}
+            pending={undefined}
+            onPress={IGNORE}
+          />
         </div>
       </CatalogSection>
       <CatalogSection id="auth-social-card" title="Social sign-in card, opening and failed">
         <div className="catalog-screens">
           <div className="catalog-screen catalog-screen-phone">
             <SocialSignInCard
-              mark={<Mark />}
               title={`${PRODUCT_NAME} admin`}
               pending={undefined}
               onPress={() => undefined}
@@ -166,11 +248,10 @@ function AuthPages(): React.JSX.Element {
           </div>
           <div className="catalog-screen catalog-screen-phone">
             <SocialSignInCard
-              mark={<Mark />}
               title="Sign in to accept your invitation"
               description="Sign in with the account that uses someone@acme-corporation.example."
               pending="github"
-              failed={CATALOG_FAILURE}
+              error={{ words: SIGN_IN_UNFINISHED, failure: CATALOG_FAILURE }}
               onPress={() => undefined}
             />
           </div>
@@ -208,17 +289,13 @@ function AuthPages(): React.JSX.Element {
       >
         <div className="catalog-screens">
           <div className="catalog-screen catalog-screen-phone">
-            <AuthPage
-              mark={<AuthMark />}
-              title={`Continuing to ${PRODUCT_NAME}…`}
-              description="This window will close soon."
-            />
+            <AuthPage mark={<AuthMark />} title="Finishing sign-in…" />
           </div>
           <div className="catalog-screen catalog-screen-phone">
             <AuthPage
               mark={<AuthMark tone={LANDING_TONE.DANGER} />}
-              title={`${PRODUCT_NAME} could not continue`}
-              description="Start sign-in again."
+              title={`${PRODUCT_NAME} could not be reached`}
+              description="Sign in again."
             />
           </div>
         </div>
@@ -260,19 +337,15 @@ function AuthPages(): React.JSX.Element {
       >
         <div className="catalog-screens">
           <div className="catalog-screen catalog-screen-phone">
-            <AuthPage
-              mark={<Mark />}
-              title={`Welcome to ${PRODUCT_NAME}`}
-              foot={<AuthStepFoot at={1} total={4} next={{ label: "Continue", onPress: IGNORE }} />}
-            >
-              <ProviderChoices />
-            </AuthPage>
+            <WelcomeStep />
+          </div>
+          <div className="catalog-screen">
+            <PermissionsStep />
           </div>
           <div className="catalog-screen">
             <AuthPage
               mark={<Mark />}
               title="Connect GitHub"
-              description="Agents work in your repositories and open pull requests."
               foot={<AuthStepFoot at={3} total={4} onBack={IGNORE} onSkip={IGNORE} />}
               exit={{ label: "Sign out", onPress: IGNORE }}
             >
@@ -282,7 +355,7 @@ function AuthPages(): React.JSX.Element {
           <div className="catalog-screen catalog-screen-phone">
             <AuthPage
               mark={<Mark />}
-              title="Create a team workspace"
+              title="New workspace"
               foot={
                 <AuthStepFoot
                   at={2}

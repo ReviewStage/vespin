@@ -18,14 +18,6 @@ import {
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * landing.tsx -- the product's landing: its bar, the one line under its
- * backer's chip beside the copper ball, a feature over its scene, a feature with facts beside its
- * stage, and the close over the site's foot and the wordmark in dots, and the page an unknown
- * address is answered with, each in a frame that scrolls as a document would.
- * Every name and line is made up.
- */
-
 function Bar(): React.JSX.Element {
   return (
     <nav className="catalog-public-banner" aria-label="Site">
@@ -41,7 +33,6 @@ function Bar(): React.JSX.Element {
   );
 }
 
-/** The site's foot: its facts and links in one dotted row, two columns of a control's rows on a phone. */
 function Foot(): React.JSX.Element {
   return (
     <SiteFootLinks
@@ -66,7 +57,7 @@ function Landing(): React.JSX.Element {
       badge={<LandingBackedBy href="https://www.ycombinator.com/companies" />}
       title="The unified workspace for teams and agents."
       lead="Designed to keep every task moving, day and night."
-      actions={<Button variant={BUTTON_VARIANT.PRIMARY}>Download for macOS</Button>}
+      actions={<Button variant={BUTTON_VARIANT.PRIMARY}>Download for Mac</Button>}
       close={{
         title: "Free and open source.",
         lead: "The app and the service behind it are one repository.",

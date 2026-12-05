@@ -42,14 +42,18 @@ builds a control of its own.
   such as an invitation's address), `AuthPage` and `ProviderButton`, `SettingsForm` and its
   rows, with `WordsField` (its `SECRET` look the system's secure field, for a key or
   a token pasted), `AttachRow`, and `MenuPickRow` for a form's words,
-  pictures and choices, `StartPage` for a page that starts work, as a new
-  conversation starts in Messages, ChatGPT and Claude (an empty page over
-  the agent page's own `Composer`, docked on the keyboard, with the + and
-  the `MenuChip` capsule menus in a row under its field inside the same
-  glass, so the keyboard never covers them, each capsule led by the
-  panel's glyph or a model's harness mark, and over the glass, on the
-  page, what the desktop stands over its box, such as New task's
-  repository capsule (`over`)),
+  pictures and choices, `StartPage` for a page that starts work, as Mail starts a message
+  (round 4's New task, Nov 30, 2026: the sheet's bar holding Cancel and a
+  filled Start, which sends the field's words as Send does, `startAsk`;
+  the words on the page itself in the body's type with no glass,
+  `COMPOSER_LOOK.PAGE`'s `ComposerPageField`; and docked on the keyboard,
+  so it never covers them, the + and the `MenuChip` capsule menus in their
+  `DOCK` look, the system's glass capsule, each led by the panel's glyph
+  but the model's, which is its words alone, then Dictate and Talk,
+  `DockedTools`), `ConversationStartPage` for New agent, a draft page
+  pushed over its task as the desktop's New agent tab stands in its task, an
+  empty page over the agent page's own pill (`COMPOSER_LOOK.PILL`), Send
+  starting it,
   `ToggleRow` for a setting or an agent's option, `askForName` (the system's alert a name is
   typed in, its act preferred, for a task and an agent alike), `ScriptRow` (a script read whole in the monospaced
   face),
@@ -79,8 +83,8 @@ builds a control of its own.
   stands as one glass pill (`COMPOSER_LOOK.PILL`, the developer's round 4,
   Nov 27, 2026): an agent's page, a Manager's chat, a thread, a comment's
   reply, and a pull request thread's, `BAR_HEIGHT` tall and `BAR_MARGIN` in
-  from the edges, as Messages stands its field: the +, the field, which grows
-  as its words wrap with the presses on its last line, the model chip on an
+  from the edges, as Messages stands its field: the +, the field, the model
+  chip on an
   agent's own page alone (`trailing`, whose sheet holds the model, effort,
   Fast and the permission mode, each once, a popover from the chip in a
   regular window, `ModelChoicePopover`), Dictate, and
@@ -88,9 +92,14 @@ builds a control of its own.
   a dictation under way standing its strip in Dictate's and the round's
   place (✕, how long it has run, the voice's wave as it is heard, ✓, then
   Transcribing), and a call's presses in the chip's and Dictate's place
-  while a call stands. Its + is one act or a native menu (`ComposerMenu`: an
+  while a call stands, all on one row while its words fit one line; once
+  they wrap, the field stands on a full-width line of its own with that row
+  under it (Dean, Dec 3, 2026), until it is emptied, so the field keeps its
+  place in the view tree, its focus and its caret through the change, and
+  never flips back and forth at the width where its words just fit. Its +
+  is one act or a native menu (`ComposerMenu`: an
   agent's Photos, Machine › and MCP servers, as the desktop's + and Machine
-  chip hold them). A page that composes a new item, New task and the share
+  chip hold them). A page that composes a new item, the share
   page, stands as the desktop's box (`COMPOSER_LOOK.BOX`), its field on top,
   one line until its words wrap, and under it one row of the + and the
   capsules saying where the work runs, then the model chip, Dictate, and
@@ -107,25 +116,44 @@ builds a control of its own.
   page), a cloud agent's ports ("Ports", or "Sharing 3000" in copper while
   one is shared, opening the sheet of its ports), and its queue ("2 queued", opening its `QueuedLines`, with Steer
   and Delete, under the row, held open while one is edited), the row
-  scrolling sideways where it outruns the column and stepping aside while
-  a `/` or an `@` offers its list; and its head, inside the same glass,
+  scrolling sideways where it outruns the column; and its head, inside the same glass,
   holds a thread's open ask (its `ChoiceList`, `StepList`, or
   `AnswerFields`), as the panel's box holds an ask's controls as its body
-  over the field, stepping aside while an `@` offers its list, an agent's
+  over the field, an agent's
   `HeldCallBanner` of a call no row draws, standing while it waits until its
   capsule folds it, and a `HeadNote` ("Sending a message denies the waiting
   approval.", as the panel's box says it over its field while a call waits),
-  each stepping aside while a `/` or an `@` offers its list, the
-  `SkillSuggestions` a `/` offers, the `MentionSuggestions` an `@`
-  offers (the panel's groups and words, each row led by the mark its pill
-  wears, a bare `@` listing Suggested then Browse, a row per kind with
-  iOS's chevron, and a list narrowed to one kind, `@people:`, standing
-  under its crumb, whose ‹ widens it), its `AttachedPictures`, an `EditingLine` with Cancel while the field
+  its `AttachedPictures`, an `EditingLine` with Cancel while the field
   holds a sent message's words to send in its place (the panel's Edit, the field
   taking the keyboard through `focusAsk`), and an `AskNote`. While the
-  agent is archived, `ArchivedBar` stands in the composer's place, in the
-  same glass, saying so beside Unarchive, as the panel's note stands in its
-  box's.
+  agent is archived, the row of capsules over its composer leads with
+  Unarchive (`archivedChip`), named for its act, and Send, worded
+  "Unarchive and send", unarchives it before sending, as the panel's dock
+  bar over its box does.
+- **What an `@` or a `/` offers in a composer** stands in the field's own
+  native list (`PillField`'s `offer`, `offer-tree.ts`, drawn by
+  `OfferList.swift`): the system's plain `List` in UIKit's own popover over
+  the field, built once the field has settled into the keyboard and kept,
+  and opened by the field itself on the keystroke that types the `@` or the
+  `/`, from what a bare `@` or `/` offers, handed over ahead of time, so no
+  JavaScript stands between the key and the list. JavaScript keeps the one
+  matcher of each (`@repo/features/mention-offer`,
+  `@repo/features/skill-mention`) and hands each word's tree, named by its
+  mark (`OFFER_SIGIL`) and the words it answers; the list shows the newest
+  it holds for that mark, and a press acts only on a tree answering the
+  word now typed. An `@`'s list has a `Section` per group under the
+  system's header, its rows the system's buttons, each led by the mark its
+  pill wears, a kind's row ending in Settings' chevron, and a narrowed list
+  (`@people:`) under its way back; a `/`'s is the skills, each by its
+  `/name` over its description, led by the skill's glyph, under the box's
+  own commands where the `/` word is the message's first and the box runs
+  them (`@repo/features/slash-command`'s `matchingCommands`, as the panel's
+  list stands them: `/model`, `/compact`, `/clear`, `/goal`), each command
+  row marked first-word-only (`leading`), which the field leaves out of a
+  tree it stands for a later word; and either takes ↑/↓/Return as its own. Since it floats over the composer, nothing in
+  the composer steps aside for it. A document's field (`DocumentField`)
+  still stands its `MentionSuggestions` in its dock, and a field with no
+  pills its `SkillSuggestions` in its head.
 - **`PillField`** is the one field whose words hold pills: each mention and
   each marker of a held file drawn as the chip it becomes once sent
   (`pill-look.ts`), selected and deleted as one, copied as its Markdown,
@@ -324,7 +352,9 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   is the system's field in its own column, never a lone button over the
   detail, whose bar stays the page's alone. A pushed page shows its path (task › agent, repository › key) small
   and muted in the bar, `PATH_PART` joining it, with the page's own heading
-  under it; a split view's detail column draws the same path in its bar, but
+  under it; on an iPad every pushed page's bar words stand at its leading
+  edge, UIKit's `.editor` style (`TabStack`'s layout), a page with no heading
+  of its own naming itself there, so no page names itself twice; a split view's detail column draws the same path in its bar, but
   for a thread's, which heads the page over its title (`pathInHead`), so the
   column's narrow bar holds the thread's acts and the path's words stand uncut.
   A thread's path opens its task and its agent, as the panel's crumbs do: in a
@@ -480,9 +510,10 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   (`ScopePicker`), so another scope is one tap away. The Inbox's list stands
   its scopes in its ⋯ menu instead, the one shown checked over its other
   acts, as Mail's filter does, the checked one saying which is shown; the
-  Inbox feed (`EXPERIMENT.INBOX_FEED`) stands its lists, Needs you, Unread,
-  and All, as the segmented control under its title, its ⋯ keeping Mark all
-  as read (the developer, Nov 29, 2026). `Chip` is a capsule an act or a choice stands in, such as a
+  Inbox feed stands the panel's views, Inbox with its count and All, as the
+  segmented control under its title, Inbox standing as its Needs you and New
+  sections (`FeedList`'s `sections`), and Mark all as read as the panel's ✓✓
+  in its bar (Dean, Dec 4, 2026). `Chip` is a capsule an act or a choice stands in, such as a
   pull request card's acts; `FieldChip` and `StatusChip` read a task's
   status, priority and assignee, and where handed a `FieldMenu`, open the
   system's pull-down menu of the field's values, as Reminders' fields do.

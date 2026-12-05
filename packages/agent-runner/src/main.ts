@@ -1,13 +1,3 @@
-/**
- * main.ts -- the runner's process: stdin and the environment in, one launch run, and the process's exit code out.
- *
- * Bundled with the SDK into one file (`pnpm --filter @repo/agent-runner
- * build`), which the service uploads to the agent's sandbox and starts there as the
- * agent user (P08). Exit 0 is a launch that ended as the service asked or as the
- * turn did; anything else is one we show as interrupted, and
- * `RUNNER_EXIT.UNCONFIGURED` one whose config line never came.
- */
-
 import { createInterface } from "node:readline";
 import {
   NodeChildProcessSpawner,
@@ -17,6 +7,7 @@ import {
   NodeRuntime,
 } from "@effect/platform-node";
 import { Effect, Exit, Layer, Stream } from "effect";
+import { AGY_MCP_RELAY_ARG, relayBearerOf, relayListedMarkOf, runAgyMcpRelay } from "./agy-mcp.js";
 import { checkoutSnapshotsLive } from "./checkout-snapshot.js";
 import { claudeCodeLive } from "./claude-code.js";
 import { RunnerUnconfigured } from "./launch.js";
@@ -24,8 +15,6 @@ import { RUNNER_END, RUNNER_EXIT } from "./protocol.js";
 import { providerProbeLive } from "./reconnect.js";
 import { runAgent } from "./runner.js";
 
-// Note that the interface is made only as the stream starts, and iterated at
-// once, because readline drops every line it reads before its iterator exists.
 const stdin: AsyncIterable<string> = {
   [Symbol.asyncIterator]: () =>
     createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY })[
@@ -55,21 +44,42 @@ const main = runAgent({ lines: stdinLines, env: process.env }).pipe(
     Layer.mergeAll(
       claudeCodeLive,
       providerProbeLive,
-      // Note that the runner's requests go through undici itself rather than fetch, because fetch gives up
-      // on any answer whose headers take five minutes, and a tool call held for the developer's Allow may
-      // take longer (`mcp-relay.ts`); each read that must end sooner bounds itself.
       NodeHttpClient.layerUndici,
-      // Codex's app-server, spawned as the runner's own child (codex.ts), and git for the
-      // checkout's snapshot before each turn (checkout-snapshot.ts).
       spawner,
       checkoutSnapshotsLive(process.env).pipe(Layer.provide(spawner)),
     ),
   ),
 );
 
-// Note that we exit explicitly, even on success, where `runMain` would leave
-// the process to drain, because stdin, which the service may hold open, would keep
-// it alive after the launch has ended.
-NodeRuntime.runMain(main, {
+const [relayUrl, relayServer, relayToolTimeout] =
+  process.argv[2] === AGY_MCP_RELAY_ARG ? [process.argv[3], process.argv[4], process.argv[5]] : [];
+
+const relay = Effect.gen(function* () {
+  const bearer = relayBearerOf(process.env);
+
+  const toolTimeoutSeconds = Number(relayToolTimeout);
+
+  if (
+    relayUrl === undefined ||
+    relayServer === undefined ||
+    bearer === undefined ||
+    !(toolTimeoutSeconds > 0)
+  ) {
+    return RUNNER_EXIT.UNCONFIGURED;
+  }
+
+  const { Agent, setGlobalDispatcher } = yield* Effect.promise(() => import("undici"));
+  setGlobalDispatcher(new Agent({ headersTimeout: 0, bodyTimeout: 0 }));
+  yield* runAgyMcpRelay(relayUrl, relayServer, toolTimeoutSeconds, bearer, {
+    stdin: process.stdin,
+    stdout: process.stdout,
+    stderr: process.stderr,
+    onListed: relayListedMarkOf(process.env, relayServer),
+  });
+
+  return RUNNER_EXIT.ENDED;
+});
+
+NodeRuntime.runMain(relayUrl === undefined ? main : relay, {
   teardown: (exit) => process.exit(Exit.isSuccess(exit) ? Number(exit.value) : RUNNER_EXIT.FAILED),
 });

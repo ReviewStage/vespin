@@ -1,12 +1,15 @@
-// manager-screens.tsx -- a Manager's overview, pushed from its chat: what it is doing at a glance, the agents it started, and the pull requests they opened, as the desktop's page stands them beside the chat.
-
 import { iosAgentRoute, iosRepositoryPullRequestRoute } from "@repo/features/ios-app-links";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
-import { type ManagerPullRequest, managerOverview } from "@repo/features/manager-overview-model";
+import {
+  MANAGER_OVERVIEW_STANDING,
+  type ManagerPullRequest,
+  managerOverview,
+  managerOverviewStanding,
+} from "@repo/features/manager-overview-model";
 import { agentName } from "@repo/features/model-label";
 import type { PersonAgent } from "@repo/features/person-page-model";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
-import { countWords, readingWords } from "@repo/features/words";
+import { countWords, readFailedWords, readingWords } from "@repo/features/words";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BAR_TITLE,
@@ -23,7 +26,7 @@ import {
 } from "@repo/ui-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo } from "react";
-import { useShownAgent } from "../agents/use-agent.js";
+import { useShownAgentRead } from "../agents/use-agent.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { openInSafari } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -31,7 +34,6 @@ import { useAgentPullRequestsOf, useAgentWindow, useTaskWindow } from "../tasks/
 import { agentLine, useWaiting } from "../tasks/use-tasks.js";
 import { TaskAgentRow, useAgentRowAsk } from "./task-screens.js";
 
-/** What the page and its sections are called, in the desktop overview's words. */
 const OVERVIEW_WORDS = {
   TITLE: "Overview",
   COUNTS: "At a glance",
@@ -39,19 +41,18 @@ const OVERVIEW_WORDS = {
   PULL_REQUESTS: "Pull requests",
   NOTHING_YET: "Nothing started yet",
   NOTHING_YET_HINT: "The agents this Manager starts and the pull requests they open stand here.",
+  READING: readingWords("the Manager"),
+  FAILED: readFailedWords("the Manager"),
 } as const;
 
-/** What stands between the counts in their line. */
 const COUNT_PART = " · ";
 
-/** What the counts line names each count, as the desktop's does. */
 const COUNT_NOUN = {
   WORKING: { one: "agent working", many: "agents working" },
   OPEN: { one: "pull request open", many: "pull requests open" },
   DONE: { one: "done this week", many: "done this week" },
 } as const;
 
-/** The counts line: its agents at work, its pull requests open, and its tasks done this week. */
 function countsWords(overview: ReturnType<typeof managerOverview>): string {
   return [
     countWords(overview.working, COUNT_NOUN.WORKING),
@@ -60,7 +61,6 @@ function countsWords(overview: ReturnType<typeof managerOverview>): string {
   ].join(COUNT_PART);
 }
 
-/** A pull request's row: its state's glyph, its title, and its number at the line's end, a press opening it on its own screen, or on GitHub where its address names no pull request. */
 function PullRequestRow({
   each,
   onOpen,
@@ -81,26 +81,15 @@ function PullRequestRow({
   );
 }
 
-/**
- * A Manager's overview, named by the route's `id`: one line counting its
- * agents at work, its pull requests open, and its tasks done this week, then
- * the agents it started, those at work first, each the row a task's Agents
- * lists, opening its page, and the pull requests they opened, the open ones
- * first, each opening its own screen. Everything is read from what the phone
- * already holds of the task list (`@repo/features/manager-overview-model`),
- * as the desktop's overview reads what its window follows, so it reads
- * nothing of its own. A pull reads the list again.
- */
 export function ManagerOverviewScreen() {
-  const { id = "" } = useLocalSearchParams<{ id: string }>();
+  const { id = "", workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const colors = useColors();
   const now = useMinute();
-  const manager = useShownAgent(id);
-  const workspaceId = manager?.workspaceId;
-  // The agents it started and the tasks they are on, the tasks it made, and their pull requests, each a window of the list rather than the whole of it.
+  const { agent: manager, failed, retry } = useShownAgentRead(id);
   const listedAgents = useAgentWindow({ kind: AGENT_WINDOW.STARTED_BY_AGENT, agentId: id });
+  const workspaceId = manager?.workspaceId ?? workspace;
 
   const workedOn = useMemo(
     () => [...new Set(listedAgents.flatMap(({ taskId }) => (taskId === null ? [] : [taskId])))],
@@ -143,7 +132,6 @@ export function ManagerOverviewScreen() {
   const openPullRequest = ({ pullRequest, agent }: ManagerPullRequest) => {
     const named = pullRequestAddressOf(pullRequest.url);
 
-    // Note that a line whose address names no pull request of GitHub's opens it there, as Safari reads it.
     if (named === undefined) {
       openInSafari(pullRequest.url);
 
@@ -178,28 +166,35 @@ export function ManagerOverviewScreen() {
     />
   );
 
-  if (manager === undefined) {
-    return (
-      <>
-        {bar}
-        <Screen>
-          <EmptyState title={readingWords("the Manager")} symbol={GLYPH.AGENT} loading />
-        </Screen>
-      </>
-    );
-  }
+  const standing = managerOverviewStanding({
+    overview,
+    named: manager !== undefined,
+    failed,
+  });
 
-  const empty = overview.agents.length === 0 && overview.pullRequests.length === 0;
+  const tryAgain = () => {
+    retry();
+    void refreshTasks();
+  };
+
+  const empty =
+    standing === MANAGER_OVERVIEW_STANDING.READING ? (
+      <EmptyState title={OVERVIEW_WORDS.READING} symbol={GLYPH.AGENT} loading />
+    ) : standing === MANAGER_OVERVIEW_STANDING.FAILED ? (
+      <EmptyState title={OVERVIEW_WORDS.FAILED} symbol={GLYPH.FAILED} readFailed retry={tryAgain} />
+    ) : undefined;
 
   return (
     <>
       {bar}
       <Screen>
-        <RowList look={LIST_LOOK.DETAIL} onSelect={open} onRefresh={refreshTasks}>
-          <ListSection title={OVERVIEW_WORDS.COUNTS} footer={countsWords(overview)}>
-            {null}
-          </ListSection>
-          {empty ? (
+        <RowList look={LIST_LOOK.DETAIL} onSelect={open} onRefresh={refreshTasks} empty={empty}>
+          {empty === undefined ? (
+            <ListSection title={OVERVIEW_WORDS.COUNTS} footer={countsWords(overview)}>
+              {null}
+            </ListSection>
+          ) : null}
+          {standing === MANAGER_OVERVIEW_STANDING.NOTHING_YET ? (
             <ListSection footer={OVERVIEW_WORDS.NOTHING_YET_HINT}>
               <EmptyState title={OVERVIEW_WORDS.NOTHING_YET} symbol={GLYPH.AGENT} />
             </ListSection>

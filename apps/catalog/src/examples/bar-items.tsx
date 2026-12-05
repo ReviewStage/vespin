@@ -13,14 +13,6 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * bar-items.tsx -- a phone's bar of places: glyphs over names, the place
- * shown in the accent's ink, counts on their glyphs, short and long, what
- * waits on the reader in the needs-you fill and a tally in the muted one, and a last item that opens a drawer and says
- * whether it stands open; and the phone's floating bar, its places in one
- * pill beside a round action.
- */
-
 const PLACE = { INBOX: "inbox", TASKS: "tasks" } as const;
 
 type Place = (typeof PLACE)[keyof typeof PLACE];
@@ -79,6 +71,9 @@ function FloatingBar(): React.JSX.Element {
         <BarItem icon={<SearchIcon />} onPress={() => setAsked(asked + 1)}>
           Search
         </BarItem>
+        <BarItem icon={<EllipsisIcon />} label="More places" onPress={() => setAsked(asked + 1)}>
+          More
+        </BarItem>
       </BarItems>
       <BarAction icon={<PlusIcon />} label="New task" onPress={() => setAsked(asked + 1)} />
     </nav>
@@ -96,7 +91,7 @@ function BarItemsExample(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="bar-item-floating"
-        title="A phone's floating bar: places in one pill, the one shown on the selection's fill, beside a round action"
+        title="A phone's floating bar: places in one pill, the one shown on the selection's fill, one drawn short and named in full, beside a round action"
       >
         <FloatingBar />
       </CatalogSection>

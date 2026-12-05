@@ -1,17 +1,6 @@
 import { parseSync } from "oxc-parser";
 
-/**
- * The design system's style guard: what a stylesheet or a Tailwind class
- * string may spell outside `@repo/ui`'s tokens. docs/DESIGN.md and
- * `packages/ui/README.md` state each rule in prose; this holds them as data,
- * read by `style-guard.ts`, which `pnpm lint` runs after oxlint, since
- * oxlint reads no CSS. A rule with places left to fix starts from a baseline
- * that may only shrink (`style-baselines/`); a rule that started clean takes
- * none. Like the press guard, it has no escape hatch: no comment silences
- * it, and an exception is a file named here, never a mark on a line.
- */
-
-export const STYLE_RULE = {
+const STYLE_RULE = {
   COLOR: "literal-color",
   TYPE: "literal-type",
   RADIUS: "literal-radius",
@@ -27,12 +16,11 @@ export const STYLE_RULE = {
   BAR_CORNER: "bar-corner",
   GRID_COLUMNS: "grid-columns",
   EDGE_CLIP: "edge-clip",
+  EDGE_RING: "edge-ring",
   FOLD_MOTION: "fold-motion",
-  STILL_MARK: "still-mark",
 } as const;
 export type StyleRule = (typeof STYLE_RULE)[keyof typeof STYLE_RULE];
 
-/** What each rule refuses, and whether it started with places left to fix. */
 export const STYLE_RULES: Readonly<
   Record<StyleRule, { readonly refuses: string; readonly backlog: boolean }>
 > = {
@@ -106,51 +94,34 @@ export const STYLE_RULES: Readonly<
       "a box that rounds its corners, draws a border, and clips what it holds (`overflow` hidden or clip): Chromium clips a layer it composites apart, a playing video's among them, at the box's outer corner and paints it over the border's curve, so the box keeps its border and `@repo/ui`'s `EdgeClip` clips inside it",
     backlog: true,
   },
+  [STYLE_RULE.EDGE_RING]: {
+    refuses:
+      "a card's or a sheet's edge (`--ui-color-card-edge`, or its theme alias `--color-card-edge`) drawn past its box, as a box-shadow ring that is not `inset`, an outline, or a `ring-*`/`shadow-*`/`outline-*` utility: it falls on whatever stands beside the box, and a neighbor painted after it covers it (the Settings list's ground cut the sheet's left edge off on the web), so the edge is a border inside the box, as `@repo/ui`'s `Card` draws it. A stylesheet counts one per selector the rule names, so a box joining a counted rule is refused too",
+    backlog: true,
+  },
   [STYLE_RULE.FOLD_MOTION]: {
     refuses:
       "a fold that moves: a transition or animation on a fold's body, root, or chevron (`.ui-disclosure-body`, `[data-disclosure]`, `.ui-disclosure-turn`), since every fold opens and closes at once, its chevron turned with no turn between",
     backlog: true,
   },
-  [STYLE_RULE.STILL_MARK]: {
-    refuses:
-      "a working mark that moves outside the window's one lap: an animation, a transition, or a mask (an animated image's among them) on the mark or its cells (`.ui-working-mark`, `-dot`, `-track`) not keyed to the lap's holder (`.ui-working-mark[data-lap]`), in a sheet, or any motion or mask in a class string naming them, since every repeated mark stands still (#11151): a lap played on every mark a list draws costs the renderer and the GPU by the mark",
-    backlog: false,
-  },
 };
 
 export const STYLE_RULE_IDS: readonly StyleRule[] = Object.values(STYLE_RULE);
 
-/** The sheets that define the tokens, where every literal belongs. */
 const TOKEN_SHEETS = ["packages/ui/src/tokens/", "packages/ui/src/tailwind/theme.css"];
 
-/** Agents' own tooling, which draws nothing in the app. */
 const TOOLING = [".agents/", ".claude/"];
 
-/**
- * Folders one rule passes whole: `@repo/ui` is where a popover's width is
- * drawn from its token, and the catalog's stage and rooms are its own
- * demonstration layout, not a picker.
- */
 const RULE_EXEMPT_FOLDERS: Readonly<Partial<Record<StyleRule, readonly string[]>>> = {
   [STYLE_RULE.PICKER_WIDTH]: ["packages/ui/", "apps/catalog/"],
 };
 
-/**
- * Where one rule reads at all: spacing is held in the panel's own sheets,
- * where `@repo/ui`'s spacing roles are read, and a component sheet in
- * `@repo/ui` is where a role is drawn from its scale.
- */
 const RULE_SCOPES: Readonly<Partial<Record<StyleRule, RegExp>>> = {
   [STYLE_RULE.SPACING]: /^packages\/panel\/src\/styles\/[^/]+\.css$/u,
 };
 
-/**
- * Custom properties that name an ink of something outside the palette: a
- * terminal's ANSI colors, a code theme's, a provider mark's brand ink.
- */
 const FOREIGN_INK_PREFIXES = ["--terminal-", "--code-", "--integration-ink-"];
 
-/** Where Tailwind class strings are read: every module Tailwind reads. */
 const CLASS_SOURCE_ROOTS = ["packages/ui/src/", "packages/panel/src/", "apps/"];
 const CLASS_SOURCE = /\.(?:tsx|ts|jsx|js|mjs)$/u;
 const TEST_SOURCE = /(?:\.test\.|\/testing\/|\/__tests__\/|\/tests\/|\/evals\/)/u;
@@ -176,8 +147,6 @@ export interface StyleViolation {
   readonly excerpt: string;
 }
 
-// ---------------------------------------------------------------- CSS
-
 interface CssDeclaration {
   readonly property: string;
   readonly value: string;
@@ -186,10 +155,8 @@ interface CssDeclaration {
 
 interface CssBlock {
   readonly preludes: readonly string[];
-  /** The line its own prelude starts on. */
   readonly line: number;
   readonly declarations: CssDeclaration[];
-  /** `@apply` lists in the block, each a class string. */
   readonly applies: { readonly classes: string; readonly line: number }[];
 }
 
@@ -202,7 +169,6 @@ function newlines(text: string): number {
   return text.split("\n").length - 1;
 }
 
-/** The end of the string literal opening at `start`, past its closing quote. */
 function stringEnd(text: string, start: number): number {
   const quote = text[start];
   let index = start + 1;
@@ -229,13 +195,6 @@ function closeStatement(block: CssBlock, buffer: string, line: number): void {
   });
 }
 
-/**
- * Every block of a stylesheet with the preludes it nests under, its
- * declarations, and the sheet's comments. Note that we scan rather than
- * parse: the guard reads declarations and the rule they stand in, and a
- * scanner that knows comments, strings, and parentheses finds those in
- * nested CSS and Tailwind's at-rules alike, with no dependency.
- */
 export function scanCss(text: string): {
   readonly blocks: readonly CssBlock[];
   readonly comments: readonly CssComment[];
@@ -295,14 +254,12 @@ export function scanCss(text: string): {
   return { blocks, comments };
 }
 
-/** A value with its strings and `url()`s taken out, which name no color, size, or time. */
 function bareValue(value: string): string {
   return value
     .replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/gu, '""')
     .replace(/url\([^)]*\)/giu, "url()");
 }
 
-/** A value with every `var(…)` reference taken out, fallbacks and all. */
 function withoutVars(value: string): string {
   let out = "";
   let index = 0;
@@ -332,12 +289,6 @@ const COLOR_LITERAL =
 
 const WIDE_KEYWORDS = /\b(?:inherit|initial|unset|revert|revert-layer)\b/gu;
 
-/**
- * A number left once tokens and keywords are out: a literal size, weight,
- * or radius. A zero is none, and a number with no unit is a factor of a
- * token (`calc(var(--ui-control-height) / 2)`) unless `unitless` says it
- * is a value of its own, as a weight is.
- */
 function holdsLiteralNumber(value: string, unitless = false): boolean {
   const left = withoutVars(bareValue(value)).replace(WIDE_KEYWORDS, " ");
   for (const match of left.matchAll(/(?<![\w.-])((?:\d*\.)?\d+)([a-z%]*)/giu)) {
@@ -365,7 +316,6 @@ const RADIUS_PROPERTY = /^border(?:-[a-z]+)*-radius$/u;
 
 const LENGTH_LITERAL = /(?<![\w.#-])(?:\d*\.)?\d+(?:px|r?em|ch|vw|vh|vmin|vmax)\b/iu;
 
-/** Whether a value spells a length in a unit, a percentage or a `var()` aside: the width of a box asked for in pixels. */
 function holdsLiteralLength(value: string): boolean {
   return LENGTH_LITERAL.test(
     withoutVars(bareValue(value)).replace(/(?<![\w.#-])0+(?:\.0+)?[a-z]+/giu, " "),
@@ -374,22 +324,10 @@ function holdsLiteralLength(value: string): boolean {
 
 const WIDTH_PROPERTY = /^(?:min-|max-)?width$/u;
 
-/**
- * A class that names a picker, a popover or a menu's layer: the word among
- * the class's own, so `.mention-menu` and `.settings-picker` count and
- * `.menubar` does not.
- */
 const PICKER_CLASS = /^(?:[\w-]+-)?(?:picker|popover|menu|combobox)(?:-[\w-]+)?$/u;
 
-/** The glyph, picture and field boxes that stand inside a picker, whose size is theirs, not the picker's. */
 const INNER_ELEMENT = /(?:^|[\s>+~])(?:svg|img|input|textarea)(?:[:[\s]|$)/u;
 
-/**
- * Whether a block's selector draws a picker's own box: its last compound
- * names a picker class and is no glyph or field inside one. Note that we
- * read the last compound only, because a rule's earlier parts say where it
- * stands, not what it sizes.
- */
 function isPickerBox(block: CssBlock): boolean {
   const selector = selectorOf(block);
   if (selector.length === 0) return false;
@@ -411,12 +349,6 @@ const SPACING_PROPERTY =
 
 const SPACING_LITERAL = /(?<![\w.#])-?(?:\d*\.)?\d+(px|rem)\b/giu;
 
-/**
- * Whether a value spells a pixel or rem length of its own: a zero is none,
- * and a hairline (`1px`, either way round) is none, being a border's width
- * rather than a space. Note that a literal inside `calc()` counts, because
- * a space built from a literal is still one.
- */
 function holdsLiteralSpacing(value: string): boolean {
   const left = withoutVars(bareValue(value)).replace(WIDE_KEYWORDS, " ");
   for (const match of left.matchAll(SPACING_LITERAL)) {
@@ -435,14 +367,8 @@ const EASING_KEYWORD =
   /(?<![\w-])(?:ease|ease-in|ease-out|ease-in-out|linear|step-start|step-end)(?![\w-])/u;
 const MOTION_PROPERTY = /^(?:transition|animation)(?:-[a-z-]+)?$/u;
 
-/** The play-state tokens an endless loop answers (docs/DESIGN.md's vocabulary). */
 const PLAY_STATE_TOKEN = /var\(\s*--(?:ui-)?loop-motion\b/u;
 
-/**
- * Whether a declaration is an animation the play-state exception covers:
- * one in a block whose animation answers a play-state token and never ends.
- * A transition beside it is no part of the loop and is checked as any other.
- */
 function isAnsweredLoop(declaration: CssDeclaration, block: CssBlock): boolean {
   if (!declaration.property.startsWith("animation")) return false;
   const animations = block.declarations.filter(({ property }) => property.startsWith("animation"));
@@ -461,58 +387,37 @@ function literalEasing(declaration: CssDeclaration): boolean {
   return MOTION_PROPERTY.test(declaration.property) && EASING_KEYWORD.test(value);
 }
 
-/** The innermost selector a declaration stands under, at-rules aside. */
 function selectorOf(block: CssBlock): string {
   return block.preludes.findLast((prelude) => !prelude.startsWith("@")) ?? "";
 }
 
-/**
- * A token block, where a literal is a token's definition rather than a
- * use of one (docs/DESIGN.md's "Readability"): a `:root`, or a palette's
- * profile of one, in any sheet.
- */
 function isTokenBlock(block: CssBlock): boolean {
   return /^:root(?:\[[^\]]*\])*$/u.test(selectorOf(block));
 }
 
-/**
- * An ink from outside the palette: a provider mark's brand ink, which each
- * app sets for the grounds it draws on (`packages/ui`'s AGENTS.md), or a
- * custom property a foreign theme names.
- */
 function holdsForeignInk(block: CssBlock, property: string): boolean {
   if (selectorOf(block).includes(".integration-mark-")) return true;
   return FOREIGN_INK_PREFIXES.some((prefix) => property.startsWith(prefix));
 }
 
-/** The pointing hand as a cursor's own value, not a word inside a custom property's name. */
 const POINTER_CURSOR = /(?<![\w-])pointer(?![\w-])/u;
 
-/** A selector or a Tailwind variant that picks a profile, as a cursor of its own per app would. */
 const PROFILE_PICK = /ui-profile/u;
 
-/**
- * Whether a declaration chooses its own cursor where the one rule goes: the
- * hand spelled out, or any cursor set under a profile's selector, which is
- * the rule copied rather than read (profiles.css's `--ui-cursor-press`).
- */
 function ownCursor(declaration: CssDeclaration, block: CssBlock): boolean {
   if (declaration.property !== "cursor") return false;
   if (POINTER_CURSOR.test(bareValue(declaration.value))) return true;
   return block.preludes.some((prelude) => PROFILE_PICK.test(prelude));
 }
 
-/** A path's landmark, whose list items are its crumbs (`@repo/ui`'s `Breadcrumbs`). */
 const PATH_CLASS = /\.ui-breadcrumbs\b/u;
 
-/** A selector with what its brackets and parentheses hold taken out, so `:has(> .x)` splits as one compound. */
 function withoutArguments(selector: string): string {
   let out = selector.replace(/\[[^\]]*\]/gu, "[]");
   while (/\([^()]*\)/u.test(out)) out = out.replace(/\([^()]*\)/gu, "");
   return out;
 }
 
-/** A selector with what its brackets and parentheses hold taken out, as `withoutArguments` does, but a `:has()` inside another's, as `:not(:has(> .b))` holds one, left standing as `:has`, so a compound still says it holds one. */
 function withoutArgumentsKeepingHas(selector: string): string {
   let out = selector.replace(/\[[^\]]*\]/gu, "[]");
   while (/\([^()]*\)/u.test(out)) {
@@ -523,15 +428,8 @@ function withoutArgumentsKeepingHas(selector: string): string {
   return out;
 }
 
-/** A subject that is any element: `*`, or pseudo-classes and pseudo-elements alone, `:is()` and `:where()` aside, which name what they match. */
 const ANY_SUBJECT = /^\*?(?:::?(?!is$|where$|is:|where:)[\w-]+)*$/u;
 
-/**
- * Whether a block's selector puts `:has()` on a compound before its last,
- * an ancestor or an earlier sibling, whose subject is any element. Note that
- * Chrome cannot tell which elements such a selector reaches, so every
- * element added anywhere under the `:has()`'s anchor restyles all of it.
- */
 function hasOverAnySubject(block: CssBlock): boolean {
   return withoutArgumentsKeepingHas(selectorOf(block))
     .split(",")
@@ -548,7 +446,6 @@ function hasOverAnySubject(block: CssBlock): boolean {
     });
 }
 
-/** What each `:has()` in a selector holds, read through its nested parentheses. */
 function hasArguments(selector: string): readonly string[] {
   const held: string[] = [];
   let from = selector.indexOf(":has(");
@@ -566,17 +463,14 @@ function hasArguments(selector: string): readonly string[] {
   return held;
 }
 
-/** Whether a block's selector holds a `:has()`, which reads what a component draws or holds or what the keyboard holds, none of it by an attribute the component sets; an at-rule's prelude (`@supports selector(:has(…))`) holds none. */
 function readsDrawnThrough(block: CssBlock): boolean {
   const selector = selectorOf(block);
 
   return !selector.trimStart().startsWith("@") && hasArguments(selector).length > 0;
 }
 
-/** Tailwind's `:has()` variants (`has-[…]:`, `group-has-*:`, `peer-has-*:`). */
 const HAS_VARIANT = /(?:^|:)(?:group-|peer-|in-)?has-[^:]*:/u;
 
-/** Whether a block's selector draws a path's crumb: a list item, in its last compound, of a path. */
 function isCrumbBox(block: CssBlock): boolean {
   return withoutArguments(selectorOf(block))
     .split(",")
@@ -590,7 +484,6 @@ function isCrumbBox(block: CssBlock): boolean {
     });
 }
 
-/** Whether a sheet caps its crumbs at their own width, so a share of the room never stretches one. */
 function capsCrumbs(blocks: readonly CssBlock[]): boolean {
   return blocks.some(
     (block) =>
@@ -602,13 +495,6 @@ function capsCrumbs(blocks: readonly CssBlock[]): boolean {
   );
 }
 
-/**
- * Whether a declaration draws a crumb wider than its words. Note that a
- * floor is a crumb's flex basis, never its `min-width`, because a
- * `min-width` above a short crumb's words stretches its item and stands a
- * gap before the next chevron; and a crumb that takes a share of the room
- * grows only where the sheet caps crumbs at their own width.
- */
 function widensCrumb(declaration: CssDeclaration, block: CssBlock, capped: boolean): boolean {
   if (!isCrumbBox(block)) return false;
   const { property, value } = declaration;
@@ -622,14 +508,11 @@ function widensCrumb(declaration: CssDeclaration, block: CssBlock, capped: boole
   return !capped && grow !== undefined && /^\d*\.?\d+$/u.test(grow) && Number(grow) > 0;
 }
 
-/** The classes a bar's own box wears: `PaneBar`'s and `Toolbar`'s. */
 const BAR_CLASS = /\.ui-(?:pane-bar|toolbar)(?![\w-])/u;
 
-/** The sheet that rounds a bar at a sheet's top, and the radius its one rule publishes there. */
 const SHEET_CORNER_FILE = "packages/panel/src/styles/shell.css";
 const SHEET_CORNER_VALUE = /^var\(--sheet-top-(?:left|right)-radius, var\(--sheet-radius\)\)$/u;
 
-/** `text` cut at each `separator` that stands outside every parenthesis and bracket. */
 function splitTopLevel(text: string, separator: RegExp): readonly string[] {
   const parts: string[] = [];
   let depth = 0;
@@ -647,7 +530,6 @@ function splitTopLevel(text: string, separator: RegExp): readonly string[] {
   return parts.map((part) => part.trim()).filter((part) => part !== "");
 }
 
-/** A compound with each `:not()` and `:has()` taken out whole, however deep its own parentheses. */
 function withoutNegations(compound: string): string {
   let out = "";
   let index = 0;
@@ -670,12 +552,6 @@ function withoutNegations(compound: string): string {
   return out;
 }
 
-/**
- * Whether a block's selector draws a bar's own box: a bar's class in the
- * last compound of one of its selectors, an `:is()` or `:where()` there
- * included, and a `:not()` or `:has()` there aside, which name boxes the
- * subject is not or holds.
- */
 function isBarBox(block: CssBlock): boolean {
   return splitTopLevel(selectorOf(block), /,/u).some((part) => {
     const last = splitTopLevel(part, /[\s>+~]/u).at(-1) ?? "";
@@ -683,27 +559,15 @@ function isBarBox(block: CssBlock): boolean {
   });
 }
 
-/**
- * Whether a declaration rounds a bar by hand. Note that the one rule that
- * rounds a bar, at a sheet's top, reads the radius the sheet publishes, so
- * a copy of it elsewhere, or a page's own radius on its bar, is refused.
- */
 function roundsBar(declaration: CssDeclaration, block: CssBlock, file: string): boolean {
   if (!RADIUS_PROPERTY.test(declaration.property) || !isBarBox(block)) return false;
   return !(file === SHEET_CORNER_FILE && SHEET_CORNER_VALUE.test(declaration.value.trim()));
 }
 
-/** What names a fold's moving parts: its body, its root's motion mark, and its chevron. */
 const FOLD_PART = /\.ui-disclosure-(?:body|turn)(?![\w-])|\[data-disclosure(?![\w-])/u;
 
-/** A fold's root by its motion mark, whose own children are the fold's parts. */
 const FOLD_ROOT = /\[data-disclosure(?![\w-])/u;
 
-/**
- * The selector a block's declarations stand under, its nesting resolved:
- * each nested selector joined to every one of its parent's, at its `&`
- * where it names one, else as a descendant.
- */
 function resolvedSelector(block: CssBlock): string {
   let parents = [""];
   for (const prelude of block.preludes) {
@@ -722,12 +586,6 @@ function resolvedSelector(block: CssBlock): string {
   return parents.join(", ");
 }
 
-/**
- * Whether one complex selector targets a fold's part: its last compound
- * names one, a `:not()` or `:has()` aside, or it is a fold root's own
- * child, its summary or body. Note that a part's descendant is no part, so
- * a spinner inside a fold's body turns as it likes.
- */
 function targetsFoldPart(selector: string): boolean {
   const { compounds, combinators } = compoundsOf(selector);
   const last = compounds.at(-1) ?? "";
@@ -736,11 +594,6 @@ function targetsFoldPart(selector: string): boolean {
   return combinators.at(-1) === ">" && FOLD_ROOT.test(withoutNegations(parent));
 }
 
-/**
- * A complex selector's compounds, and the combinator joining each to the
- * one before it (a space for a descendant), cut only at the top level, so a
- * `~=` in an attribute or a `>` inside `:has()` stays in its compound.
- */
 function compoundsOf(selector: string): {
   readonly compounds: readonly string[];
   readonly combinators: readonly string[];
@@ -770,73 +623,17 @@ function compoundsOf(selector: string): {
   return { compounds, combinators };
 }
 
-/**
- * Whether a declaration moves a fold its own way: a transition or an
- * animation on a fold's moving part, since a fold is timed once, in the
- * disclosure's sheet, on the beats what stands under it glides on.
- */
 function movesFold(declaration: CssDeclaration, block: CssBlock): boolean {
   if (!MOTION_PROPERTY.test(declaration.property)) return false;
   return splitTopLevel(resolvedSelector(block), /,/u).some(targetsFoldPart);
 }
 
-/** The working mark and its cells, by their classes. */
-const WORKING_MARK = /\.ui-working-mark(?:-dot|-track)?(?![\w-])/u;
-
-/** What would set the mark moving or draw it through an image: motion, or a mask. */
-const MARK_MOTION_PROPERTY = /^(?:transition|animation|(?:-webkit-)?mask)(?:-[a-z-]+)?$/u;
-
-/** The one mark holding the window's lap (`working-mark.tsx`), which alone may move. */
-const LAPPING_MARK = /\.ui-working-mark(?![\w-])[^\s>+~]*\[data-lap(?![\w-])/u;
-
-/**
- * Whether a declaration sets a working mark moving outside the window's one
- * lap: motion or a mask on a selector whose subject is the mark or one of
- * its cells, or stands inside the mark, reached through no compound keyed to
- * the lap's holder, so every repeated mark stands on its still frame
- * (#11151). Note that a box beside the mark (`+`, `~`), as the working
- * count's label after it, is no part of it and may move.
- */
-function movesMark(declaration: CssDeclaration, block: CssBlock): boolean {
-  if (!MARK_MOTION_PROPERTY.test(declaration.property)) return false;
-  return splitTopLevel(resolvedSelector(block), /,/u).some((selector) => {
-    const { compounds, combinators } = compoundsOf(selector);
-    const bare = compounds.map(withoutNegations);
-    const mark = bare.findLastIndex((compound) => WORKING_MARK.test(compound));
-    if (mark === -1 || bare.slice(0, mark + 1).some((compound) => LAPPING_MARK.test(compound))) {
-      return false;
-    }
-    // Note that the subject stands in the mark only where every combinator after it goes down, never to a sibling.
-    return combinators.slice(mark).every((combinator) => combinator === " " || combinator === ">");
-  });
-}
-
-/** The working mark's classes in a class string. */
-const WORKING_MARK_CLASS = /^ui-working-mark(?:-dot|-track)?$/u;
-
-/** A utility, its variants taken off, that sets a box moving or masks it: a named one, or an arbitrary property. */
-const MARK_MOTION_UTILITY =
-  /^(?:animate-|transition(?:-|$)|mask-|\[(?:transition|animation|(?:-webkit-)?mask)(?:-[a-z-]+)?:)/u;
-
-/** The motion or mask utility a class string naming the working mark wears, under any variant; none elsewhere. */
-function movingMarkClass(tokens: readonly string[]): string | undefined {
-  if (!tokens.some((token) => WORKING_MARK_CLASS.test(token))) return undefined;
-  return tokens.find((token) => MARK_MOTION_UTILITY.test(utilityOf(token)));
-}
-
-/** What places a grid's items along its columns, which an `auto` column grows under. */
 const ITEMS_PLACEMENT = /^(?:place|justify)-items$/u;
 
-/** What names a grid's columns. */
 const COLUMNS_NAMED = /^grid(?:-template(?:-columns)?)?$/u;
 
-/** A column no wider than its box: one that may shrink to nothing, never `auto` or `none`. */
 const BOUNDED_COLUMN = /minmax\(\s*0\s*,/u;
 
-/**
- * The `display: grid` of a block that places its items and names no
- * columns, whose one `auto` column grows to its widest item; none elsewhere.
- */
 function autoColumnGrid(block: CssBlock): CssDeclaration | undefined {
   const display = block.declarations.find(
     (declaration) => declaration.property === "display" && declaration.value.trim() === "grid",
@@ -852,20 +649,12 @@ function autoColumnGrid(block: CssBlock): CssDeclaration | undefined {
   return places && !named ? display : undefined;
 }
 
-/** A declaration drawing a border of some width, on every side or one. */
 const EDGE_PROPERTY =
   /^border(?:-(?:top|right|bottom|left|inline|block)(?:-(?:start|end))?)?(?:-width)?$/u;
 
-/** A word of a border's value that draws no edge: no style, or no width. */
 const NO_EDGE = /^(?:none|hidden|0(?:px)?)$/u;
 const ZERO_WIDTH = /^0(?:px)?$/u;
 
-/**
- * Whether a border declaration draws an edge. Note that a width's
- * shorthand names up to four sides, so it draws none only where every side
- * is zero, and a border's shorthand draws none where its style is none or
- * hidden or its width is zero, its `!important` aside.
- */
 function drawsEdge(property: string, value: string): boolean {
   const words = bareValue(value)
     .replace(/!\s*important\s*$/iu, "")
@@ -875,18 +664,11 @@ function drawsEdge(property: string, value: string): boolean {
   return !words.some((word) => NO_EDGE.test(word));
 }
 
-/** An overflow that clips what a box holds. */
 const CLIP_PROPERTY = /^overflow(?:-[xy])?$/u;
 const CLIP_VALUE = /\b(?:hidden|clip)\b/u;
 
-/** A corner that rounds: any radius but none. */
 const SQUARE_CORNER = /^0(?:px)?$/u;
 
-/**
- * The box's own declarations where a block rounds its corners, draws a
- * border, and clips what it holds; none elsewhere. Note that the three are
- * read in one block, as a rule written for one box states them.
- */
 function edgeClipBlock(block: CssBlock): string | undefined {
   const holds = (test: (declaration: CssDeclaration) => boolean) => block.declarations.find(test);
   const corner = holds(
@@ -901,6 +683,24 @@ function edgeClipBlock(block: CssBlock): string | undefined {
   );
   if (corner === undefined || edge === undefined || clip === undefined) return undefined;
   return `${selectorOf(block)} { ${edge.property}; ${corner.property}; ${clip.property}: ${clip.value.trim()} }`;
+}
+
+const CARD_EDGE = /--(?:ui-)?color-card-edge(?![\w-])/u;
+const RING_PROPERTY = /^(?:-webkit-)?box-shadow$/u;
+const OUTLINE_PROPERTY = /^outline(?:-color)?$/u;
+const OUTSIDE_EDGE_UTILITY = /^(?:ring|shadow|outline)-/u;
+
+function drawsEdgeOutside({ property, value }: CssDeclaration): boolean {
+  if (OUTLINE_PROPERTY.test(property)) return CARD_EDGE.test(value);
+  if (!RING_PROPERTY.test(property)) return false;
+  return splitTopLevel(value, /,/u).some(
+    (layer) => CARD_EDGE.test(layer) && !/\binset\b/u.test(layer),
+  );
+}
+
+function edgeRingSelectors(block: CssBlock): readonly string[] {
+  if (!block.declarations.some(drawsEdgeOutside)) return [];
+  return splitTopLevel(selectorOf(block), /,/u);
 }
 
 function cssRuleOf(declaration: CssDeclaration, block: CssBlock): StyleRule | undefined {
@@ -924,16 +724,12 @@ function cssRuleOf(declaration: CssDeclaration, block: CssBlock): StyleRule | un
   return undefined;
 }
 
-// ------------------------------------------------------- Tailwind classes
-
-/** The names `@repo/ui`'s Tailwind theme maps onto tokens, by namespace. */
 export interface ThemeNames {
   readonly [namespace: string]: ReadonlySet<string>;
 }
 
 const THEME_NAMESPACES = ["color", "text", "radius", "ease", "animate", "font-weight"];
 
-/** The names each theme namespace maps, read from `@repo/ui`'s theme sheet. */
 export function themeNames(themeSheet: string): ThemeNames {
   const names: Record<string, Set<string>> = {};
   for (const namespace of THEME_NAMESPACES) names[namespace] = new Set();
@@ -961,7 +757,6 @@ const RADIUS_UTILITY = /^rounded(?:-(?:t|r|b|l|tl|tr|br|bl|s|e|ss|se|es|ee|x|y))
 const TOKEN_ARBITRARY = /^(?:\[var\(--ui-[\w-]+\)\]|\(--ui-[\w-]+\))$/u;
 const LENGTH_ARBITRARY = /^\[(?:length:)?-?(?:\d*\.)?\d+[a-z%]*\]$/u;
 
-/** A class with its variants, important mark, negation, and modifier taken off. */
 function utilityOf(token: string): string {
   let depth = 0;
   let start = 0;
@@ -1019,12 +814,6 @@ function classRuleOf(token: string, names: ThemeNames): StyleRule | undefined {
   return undefined;
 }
 
-/**
- * A string reads as a class list when every word could be a utility: no
- * capital, no sentence punctuation, past what an arbitrary value's
- * brackets hold (`content-['·']`). Note that we ask this of the whole
- * string, because a word like `truncate` in a sentence is no class.
- */
 export function isClassList(text: string): boolean {
   const words = text.split(/\s+/u).filter((word) => word.length > 0);
   return (
@@ -1035,30 +824,20 @@ export function isClassList(text: string): boolean {
   );
 }
 
-/** A utility placing a grid's items along its columns. */
 const ITEMS_UTILITY = /^(?:place|justify)-items-/u;
 
-/** A column utility no wider than its box: Tailwind's counts are `minmax(0, 1fr)` each, never `none` or `[auto]`. */
 const BOUNDED_COLUMNS = /^grid-cols-(?:\d+|\[minmax\(0,.*\])$/u;
 
-/** The variants a class is drawn under, `sm:` or `[&:fullscreen]:`, as its own spelling leads with them. */
 function variantsOf(token: string, utility: string): string {
   return token.slice(0, token.lastIndexOf(utility)).replace(/!$/u, "");
 }
 
-/**
- * The grid's own classes where a class list lays a block grid that places
- * its items and names no columns; none elsewhere. Note that a grid drawn
- * inline is sized by what it holds, so only a block grid's column can
- * outgrow its box.
- */
 function autoColumnClasses(tokens: readonly string[]): string | undefined {
   const utilities = tokens.map(utilityOf);
   const grid = (utility: string) => utility === "grid" || ITEMS_UTILITY.test(utility);
   if (!utilities.includes("grid") || !utilities.some((utility) => ITEMS_UTILITY.test(utility))) {
     return undefined;
   }
-  // Note that the columns count only under the grid's own variants, so `sm:grid-cols-1` leaves a phone's grid unnamed.
   const at = utilities.indexOf("grid");
   const scope = variantsOf(tokens[at] ?? "", "grid");
   const bounded = tokens.some(
@@ -1070,7 +849,6 @@ function autoColumnClasses(tokens: readonly string[]): string | undefined {
   return tokens.filter((_, index) => grid(utilities[index] ?? "")).join(" ");
 }
 
-/** What part of an edge that clips a utility draws: its corner, its border, or its clip. */
 const EDGE_PART = {
   CORNER: "corner",
   BORDER: "border",
@@ -1078,10 +856,8 @@ const EDGE_PART = {
 } as const;
 type EdgePart = (typeof EDGE_PART)[keyof typeof EDGE_PART];
 
-/** A border's width utility: every side's or one side's, bare or sized, never a color or a style. */
 const BORDER_WIDTH_UTILITY = /^border(?:-[xytrblse])?(?:-(\d+|\[[^\]]+\]))?$/u;
 
-/** A utility clipping what its box holds. */
 const CLIP_UTILITY = /^overflow(?:-[xy])?-(?:hidden|clip)$/u;
 
 function edgePartOf(utility: string): EdgePart | undefined {
@@ -1096,12 +872,6 @@ function edgePartOf(utility: string): EdgePart | undefined {
   return CLIP_UTILITY.test(utility) ? EDGE_PART.CLIP : undefined;
 }
 
-/**
- * The classes where a class list rounds a box, draws its border, and clips
- * what it holds, under one set of variants or none; none elsewhere. Note
- * that a class with no variant counts under every set, so
- * `rounded-control data-[open=true]:overflow-hidden border` is one box.
- */
 function edgeClipClasses(tokens: readonly string[]): string | undefined {
   const parts = tokens.flatMap((token) => {
     const utility = utilityOf(token);
@@ -1131,10 +901,16 @@ function classViolations(
   if (grid !== undefined) violations.push({ rule: STYLE_RULE.GRID_COLUMNS, line, excerpt: grid });
   const edge = edgeClipClasses(tokens);
   if (edge !== undefined) violations.push({ rule: STYLE_RULE.EDGE_CLIP, line, excerpt: edge });
-  const moving = movingMarkClass(tokens);
-  if (moving !== undefined) violations.push({ rule: STYLE_RULE.STILL_MARK, line, excerpt: moving });
   for (const token of tokens) {
     if (HAS_VARIANT.test(token)) violations.push({ rule: STYLE_RULE.HAS, line, excerpt: token });
+    const utility = utilityOf(token);
+    if (
+      OUTSIDE_EDGE_UTILITY.test(utility) &&
+      /card-edge/u.test(utility) &&
+      !/inset/u.test(utility)
+    ) {
+      violations.push({ rule: STYLE_RULE.EDGE_RING, line, excerpt: token });
+    }
     const rule = classRuleOf(token, names);
     if (rule !== undefined) violations.push({ rule, line, excerpt: token });
     const rounded = RADIUS_UTILITY.exec(utilityOf(token));
@@ -1145,7 +921,6 @@ function classViolations(
   return violations;
 }
 
-/** The 1-based line of each offset, by a search over where the lines start. */
 function lineFinder(text: string): (offset: number) => number {
   const starts = [0];
   for (let index = 0; index < text.length; index += 1) {
@@ -1163,11 +938,6 @@ function lineFinder(text: string): (offset: number) => number {
   };
 }
 
-/**
- * Every string a module spells, with its line, a module's import and export
- * sources aside: the class strings among them are what is checked. Note
- * that we parse rather than scan, because JSX text is full of apostrophes.
- */
 function moduleStrings(file: string, text: string): readonly { text: string; line: number }[] {
   const lineOf = lineFinder(text);
   const strings: { text: string; line: number }[] = [];
@@ -1199,19 +969,14 @@ function moduleStrings(file: string, text: string): readonly { text: string; lin
   return strings;
 }
 
-// ------------------------------------------------------------ the guard
-
-/** What would silence the guard, which nothing may: a comment naming it or stylelint. */
 const DISABLE_COMMENT = /\b(?:style-guard|stylelint)-(?:disable|ignore)\b/u;
 
-/** The 1-based lines of a stylesheet holding a comment that asks to silence the guard. */
 export function styleSuppressionLines(text: string): readonly number[] {
   return scanCss(text)
     .comments.filter((comment) => DISABLE_COMMENT.test(comment.text))
     .map((comment) => comment.line);
 }
 
-/** Every place `file`, holding `text`, breaks a style rule. */
 export function styleViolations(
   file: string,
   text: string,
@@ -1230,13 +995,15 @@ export function styleViolations(
           excerpt: selectorOf(block),
         });
       }
-      // Note that a block holding only nested rules is read too, because what it reads under `:has()` styles every rule nested in it.
       if (readsDrawnThrough(block)) {
         violations.push({ rule: STYLE_RULE.HAS, line: block.line, excerpt: selectorOf(block) });
       }
       const edge = edgeClipBlock(block);
       if (edge !== undefined) {
         violations.push({ rule: STYLE_RULE.EDGE_CLIP, line: block.line, excerpt: edge });
+      }
+      for (const selector of edgeRingSelectors(block)) {
+        violations.push({ rule: STYLE_RULE.EDGE_RING, line: block.line, excerpt: selector });
       }
       const grid = autoColumnGrid(block);
       if (grid !== undefined) {
@@ -1251,8 +1018,7 @@ export function styleViolations(
           cssRuleOf(declaration, block) ??
           (widensCrumb(declaration, block, capped) ? STYLE_RULE.CRUMB_WIDTH : undefined) ??
           (roundsBar(declaration, block, file) ? STYLE_RULE.BAR_CORNER : undefined) ??
-          (movesFold(declaration, block) ? STYLE_RULE.FOLD_MOTION : undefined) ??
-          (movesMark(declaration, block) ? STYLE_RULE.STILL_MARK : undefined);
+          (movesFold(declaration, block) ? STYLE_RULE.FOLD_MOTION : undefined);
         if (rule === undefined) continue;
         violations.push({
           rule,

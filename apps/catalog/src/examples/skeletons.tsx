@@ -1,7 +1,4 @@
 import {
-  AVATAR_OUTLINE,
-  AVATAR_SIZE,
-  AvatarSkeleton,
   GAP,
   Inline,
   PdfPagesSkeleton,
@@ -16,18 +13,8 @@ import {
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * skeletons.tsx -- each shape, lines set in a heading's and the body's type
- * so they stand where those lines will, a list's rows while it is read, and
- * an avatar's disc and a workspace's tile on their way, a PDF while pdf.js opens it in the file viewer, one blank page in the
- * column its pages scroll in, each drawn by a `*Skeleton` component, as
- * every skeleton is.
- */
-
-/** How wide each placeholder member's name stands. */
 const MEMBER_WIDTHS = ["70%", "45%", "60%"] as const;
 
-/** Each shape, its box the catalog's own size for it. */
 function KindsSkeleton(): React.JSX.Element {
   return (
     <Inline gap={GAP.FIELD}>
@@ -38,8 +25,6 @@ function KindsSkeleton(): React.JSX.Element {
         <Skeleton kind={SKELETON_KIND.CONTROL} />
       </span>
       <Skeleton kind={SKELETON_KIND.CIRCLE} />
-      <AvatarSkeleton size={AVATAR_SIZE.ROW} />
-      <AvatarSkeleton size={AVATAR_SIZE.ROW} outline={AVATAR_OUTLINE.TILE} />
       <span className="catalog-skeleton-block">
         <Skeleton kind={SKELETON_KIND.BLOCK} />
       </span>
@@ -47,7 +32,6 @@ function KindsSkeleton(): React.JSX.Element {
   );
 }
 
-/** A description's heading over its lines, each block in the type its words will stand in. */
 function DescriptionSkeleton(): React.JSX.Element {
   return (
     <SkeletonRegion label="Reading the description">
@@ -66,7 +50,6 @@ function DescriptionSkeleton(): React.JSX.Element {
   );
 }
 
-/** A list's rows while it is read, a person's circle before each name. */
 function MembersSkeleton(): React.JSX.Element {
   return (
     <SkeletonRegion label="Reading members">

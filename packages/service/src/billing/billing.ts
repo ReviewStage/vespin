@@ -1,41 +1,49 @@
-/**
- * billing.ts -- a workspace's billing as its owners and admins see it: whether billing is on, set up, and blocked, and the Stripe pages they set it up and manage it on.
- *
- * Every operation is an owner's or admin's (`managedWorkspace`): a workspace
- * the caller is not in is not found, and a member who is neither is not
- * permitted. The status is the one way a client learns whether billing is on
- * (`BILLING_LIVE`, `billing-environment.ts`). Setting billing up and managing
- * it touch Stripe, so both are unavailable while billing is off or the
- * deployment holds no Stripe key; a workspace whose billing is not set up
- * has nothing to manage, which is not found. A refusal of Stripe's is logged
- * by its path and status and answered as an upstream error.
- *
- * Both pages return the member to the app (`deploymentOrigin`), where the
- * Billing page reads the status again: the webhook records the setup
- * (`stripe-webhook-app.ts`), not the return.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
-import { workspaceMonthTotals } from "@repo/database/models/usage-charges";
+import {
+  earliestWorkspaceUsage,
+  workspaceMonthDayTotals,
+  workspaceMonthMemberTotals,
+  workspaceMonthRepositoryTotals,
+  workspaceMonthTopAgents,
+  workspaceMonthTotals,
+} from "@repo/database/models/usage-charges";
+import {
+  workspaceMonthAgentsStarted,
+  workspaceMonthMergedPullRequests,
+} from "@repo/database/models/workspace-activity";
 import { workspaceBilling } from "@repo/database/models/workspace-billing";
+import {
+  type WorkspaceTokenTotal,
+  workspaceMonthTokenTotals,
+} from "@repo/database/models/workspace-token-usage";
 import { billableMicroUsd, INCLUDED_USAGE_MICRO_USD } from "@repo/database/usage-vocabulary";
-import type { BillingSessionAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
-import { Clock, Effect, Option } from "effect";
+import type {
+  BillingActivityAnswer,
+  BillingBreakdownAnswer,
+  BillingDailyUsageAnswer,
+  BillingMemberUsageAnswer,
+  BillingSessionAnswer,
+  BillingStatusAnswer,
+  BillingTokensAnswer,
+} from "@repo/features/billing-wire";
+import { standardModelIdOf } from "@repo/features/models-wire";
+import { managesWorkspace } from "@repo/features/workspace-role";
+import { Clock, Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
-import { managedWorkspace } from "../accounts/workspace-access.js";
+import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
+import { costOfTurns } from "../agents/coder-host/usage.js";
 import { deploymentOrigin } from "../deployment-origin.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { ModelCatalog, type OfferedModel } from "../providers/model-catalog.js";
 import { BillingEnvironment } from "./billing-environment.js";
 import { createPortalSession, createSetupCheckout, type StripeCallFailed } from "./stripe.js";
 
-/** Where Stripe's pages send the member back to: the app. */
 const RETURN_PATH = "/app";
 
-/** Stripe's refusal, logged by its path and status alone, answered as an upstream error. */
 function upstreamRefusal(failure: StripeCallFailed) {
   return Effect.as(
     Effect.logError(
@@ -45,7 +53,6 @@ function upstreamRefusal(failure: StripeCallFailed) {
   ).pipe(Effect.flip);
 }
 
-/** The Stripe key and the address to return to, where billing is on and both are held; unavailable otherwise. */
 const liveStripe = Effect.fn("web/liveStripe")(function* () {
   const { live, stripeSecretKey } = yield* BillingEnvironment;
   const origin = deploymentOrigin();
@@ -57,7 +64,6 @@ const liveStripe = Effect.fn("web/liveStripe")(function* () {
   return { key: stripeSecretKey, returnUrl: `${origin}${RETURN_PATH}` };
 });
 
-/** Whether billing is on, whether the workspace has set it up and is blocked, and what this month's usage stands at against the included allowance. */
 export const billingStatus = Effect.fn("web/billingStatus")(function* (
   userId: string,
   workspaceId: string,
@@ -83,7 +89,258 @@ export const billingStatus = Effect.fn("web/billingStatus")(function* (
   };
 });
 
-/** A Stripe Checkout page in setup mode where the workspace's card is saved. */
+export const billingMemberUsage = Effect.fn("web/billingMemberUsage")(function* (
+  userId: string,
+  workspaceId: string,
+): Effect.fn.Return<
+  BillingMemberUsageAnswer,
+  HostedRefusal,
+  DatabaseServices | BillingEnvironment
+> {
+  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const { live } = yield* BillingEnvironment;
+  const now = yield* Clock.currentTimeMillis;
+
+  const totals = yield* hostedStoreOrUnavailable(
+    workspaceMonthMemberTotals(workspace.id, new Date(now)),
+  );
+
+  return {
+    live,
+    members: managesWorkspace(workspace) ? totals : totals.filter((row) => row.userId === userId),
+  };
+});
+
+function utcMonthName(instant: Date): string {
+  return instant.toISOString().slice(0, 7);
+}
+
+function utcMonthStart(month: string): Date {
+  return new Date(`${month}-01T00:00:00Z`);
+}
+
+function monthsBetween(from: Date, through: Date): readonly string[] {
+  const months: string[] = [];
+
+  for (
+    let at = utcMonthStart(utcMonthName(from));
+    at <= through;
+    at = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1))
+  ) {
+    months.push(utcMonthName(at));
+  }
+
+  return months.toReversed();
+}
+
+export const billingDailyUsage = Effect.fn("web/billingDailyUsage")(function* (
+  userId: string,
+  workspaceId: string,
+  month: string | undefined,
+): Effect.fn.Return<BillingDailyUsageAnswer, HostedRefusal, DatabaseServices | BillingEnvironment> {
+  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const { live } = yield* BillingEnvironment;
+  const now = yield* Clock.currentTimeMillis;
+  const member = managesWorkspace(workspace) ? null : userId;
+  const current = utcMonthName(new Date(now));
+  const read = month ?? current;
+
+  const days = yield* hostedStoreOrUnavailable(
+    workspaceMonthDayTotals(workspace.id, utcMonthStart(read), member),
+  );
+
+  const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceUsage(workspace.id, member));
+  const charged = monthsBetween(earliest ?? new Date(now), new Date(now));
+  const months = [...new Set([...charged, read])].toSorted().toReversed();
+
+  return { live, month: read, months, generatedAt: now, days };
+});
+
+export const billingBreakdown = Effect.fn("web/billingBreakdown")(function* (
+  userId: string,
+  workspaceId: string,
+  month: string | undefined,
+): Effect.fn.Return<BillingBreakdownAnswer, HostedRefusal, DatabaseServices> {
+  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const now = yield* Clock.currentTimeMillis;
+  const member = managesWorkspace(workspace) ? null : userId;
+  const read = month ?? utcMonthName(new Date(now));
+  const start = utcMonthStart(read);
+
+  const repositories = yield* hostedStoreOrUnavailable(
+    workspaceMonthRepositoryTotals(workspace.id, start, member),
+  );
+
+  const agents = yield* hostedStoreOrUnavailable(
+    workspaceMonthTopAgents(workspace.id, start, member),
+  );
+
+  return { month: read, repositories, agents };
+});
+
+type TokenRow = BillingTokensAnswer["rows"][number];
+
+const MICRO_USD_PER_USD = 1_000_000;
+
+function pricedTokenRow(row: WorkspaceTokenTotal, offered: readonly OfferedModel[]): TokenRow {
+  const usage = {
+    inputTokens: row.inputTokens,
+    outputTokens: row.outputTokens,
+    cachedInputTokens: row.cachedInputTokens,
+    reasoningTokens: row.reasoningTokens,
+    cacheWriteTokens: row.cacheWriteTokens,
+  };
+
+  const usd = costOfTurns([{ model: row.model, fastRefused: row.fastRefused, usage }], offered);
+
+  return {
+    userId: row.userId,
+    model: row.model !== null && row.fastRefused ? standardModelIdOf(row.model) : row.model,
+    turns: row.turns,
+    ...usage,
+    listPriceMicroUsd: usd === undefined ? null : Math.round(usd * MICRO_USD_PER_USD),
+  };
+}
+
+function mergedTokenRows(rows: readonly TokenRow[]): readonly TokenRow[] {
+  const merged = new Map<string, Map<string | null, TokenRow>>();
+
+  for (const row of rows) {
+    const ofMember = merged.get(row.userId) ?? new Map<string | null, TokenRow>();
+    const held = ofMember.get(row.model);
+
+    ofMember.set(
+      row.model,
+      held === undefined
+        ? row
+        : {
+            ...row,
+            turns: held.turns + row.turns,
+            inputTokens: held.inputTokens + row.inputTokens,
+            outputTokens: held.outputTokens + row.outputTokens,
+            cachedInputTokens: held.cachedInputTokens + row.cachedInputTokens,
+            cacheWriteTokens: held.cacheWriteTokens + row.cacheWriteTokens,
+            reasoningTokens: held.reasoningTokens + row.reasoningTokens,
+            listPriceMicroUsd:
+              held.listPriceMicroUsd === null || row.listPriceMicroUsd === null
+                ? null
+                : held.listPriceMicroUsd + row.listPriceMicroUsd,
+          },
+    );
+    merged.set(row.userId, ofMember);
+  }
+
+  return [...merged.values()].flatMap((ofMember) => [...ofMember.values()]);
+}
+
+export const billingTokens = Effect.fn("web/billingTokens")(function* (
+  userId: string,
+  workspaceId: string,
+  month: string | undefined,
+): Effect.fn.Return<BillingTokensAnswer, HostedRefusal, DatabaseServices | ModelCatalog> {
+  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const now = yield* Clock.currentTimeMillis;
+  const member = managesWorkspace(workspace) ? null : userId;
+  const read = month ?? utcMonthName(new Date(now));
+  const catalog = yield* ModelCatalog;
+
+  const totals = yield* hostedStoreOrUnavailable(
+    workspaceMonthTokenTotals(workspace.id, utcMonthStart(read), member),
+  );
+
+  const offered = Result.getOrElse(yield* Effect.result(catalog.read), () => []);
+
+  return {
+    month: read,
+    rows: mergedTokenRows(totals.map((row) => pricedTokenRow(row, offered))),
+  };
+});
+
+interface ActivityCounts {
+  agentsStarted: number;
+  pullRequestsMerged: number;
+}
+
+function countsUnder<Key>(totals: Map<Key, ActivityCounts>, key: Key): ActivityCounts {
+  const held = totals.get(key) ?? { agentsStarted: 0, pullRequestsMerged: 0 };
+  totals.set(key, held);
+
+  return held;
+}
+
+export const billingActivity = Effect.fn("web/billingActivity")(function* (
+  userId: string,
+  workspaceId: string,
+  month: string | undefined,
+): Effect.fn.Return<BillingActivityAnswer, HostedRefusal, DatabaseServices> {
+  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const now = yield* Clock.currentTimeMillis;
+  const member = managesWorkspace(workspace) ? null : userId;
+  const read = month ?? utcMonthName(new Date(now));
+  const start = utcMonthStart(read);
+
+  const started = yield* hostedStoreOrUnavailable(
+    workspaceMonthAgentsStarted(workspace.id, start, member),
+  );
+
+  const merged = yield* hostedStoreOrUnavailable(
+    workspaceMonthMergedPullRequests(workspace.id, start, member),
+  );
+
+  const byMember = new Map<string, ActivityCounts>();
+  const byRepository = new Map<string | null, ActivityCounts>();
+  const spelled = new Map<string, string>();
+
+  const repositoryKey = (repository: string | null) => {
+    if (repository === null) return null;
+    const key = repository.toLowerCase();
+
+    if (!spelled.has(key)) spelled.set(key, repository);
+
+    return key;
+  };
+
+  for (const row of started) {
+    countsUnder(byMember, row.userId).agentsStarted += row.agents;
+    countsUnder(byRepository, repositoryKey(row.repository)).agentsStarted += row.agents;
+  }
+
+  const counted = new Map<string, Set<number>>();
+  const countedOf = new Map<string, Map<string, Set<number>>>();
+
+  for (const row of merged) {
+    const key = repositoryKey(row.repository) ?? "";
+    const ofMember = countedOf.get(row.userId) ?? new Map<string, Set<number>>();
+    const memberNumbers = ofMember.get(key) ?? new Set<number>();
+    const numbers = counted.get(key) ?? new Set<number>();
+
+    ofMember.set(key, memberNumbers);
+    countedOf.set(row.userId, ofMember);
+    counted.set(key, numbers);
+
+    if (!memberNumbers.has(row.number)) {
+      memberNumbers.add(row.number);
+      countsUnder(byMember, row.userId).pullRequestsMerged += 1;
+    }
+
+    if (!numbers.has(row.number)) {
+      numbers.add(row.number);
+      countsUnder(byRepository, key).pullRequestsMerged += 1;
+    }
+  }
+
+  return {
+    month: read,
+    agentsStarted: started.reduce((sum, row) => sum + row.agents, 0),
+    pullRequestsMerged: [...counted.values()].reduce((sum, numbers) => sum + numbers.size, 0),
+    members: [...byMember].map(([each, counts]) => ({ userId: each, ...counts })),
+    repositories: [...byRepository].map(([key, counts]) => ({
+      repository: key === null ? null : (spelled.get(key) ?? key),
+      ...counts,
+    })),
+  };
+});
+
 export const billingSetup = Effect.fn("web/billingSetup")(function* (
   userId: string,
   workspaceId: string,
@@ -108,7 +365,6 @@ export const billingSetup = Effect.fn("web/billingSetup")(function* (
   return { url };
 });
 
-/** A Stripe Customer Portal page where the workspace's card is changed and its invoices read. */
 export const billingPortal = Effect.fn("web/billingPortal")(function* (
   userId: string,
   workspaceId: string,

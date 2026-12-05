@@ -1,42 +1,29 @@
-# markdown.yaml -- a task's description holding every piece of Markdown the app draws, shot from its top, at its table, at its end, and its picture full screen.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 ---
-# Launched on the host's Inbox fixture, as `skeleton.yaml` is, so no server is
-# reached; the description is the fixture's task's, which holds every piece
-# (`@repo/host/fixture-inbox`).
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Activity"
+    visible: "Inbox"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
-# Note that the task's row is opened clear of the tab bar (`open-foot-row.yaml`),
-# because on an iPhone it stands at the window's foot, under the floating
-# tab bar, where a tap lands on the bar's glass rather than the row.
+      TAB: Home
 - runFlow:
     file: subflows/open-foot-row.yaml
     env:
       ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
-# Note that the task's page is swiped at its right side rather than scrolled
-# from the screen's center, since a landscape iPad's center falls in the list
-# column beside the task, which never holds its description.
 - repeat:
     while:
       notVisible: "Goal"
     times: 8
     commands:
       - swipe:
-          start: 85%, 70%
-          end: 85%, 35%
+          start: 60%, 70%
+          end: 60%, 35%
       - waitForAnimationToEnd
 - assertVisible: "Goal"
 - takeScreenshot: markdown-top
@@ -46,8 +33,8 @@ appId: dev.vespin.ios
     times: 12
     commands:
       - swipe:
-          start: 85%, 70%
-          end: 85%, 35%
+          start: 60%, 70%
+          end: 60%, 35%
       - waitForAnimationToEnd
 - assertVisible: "Owner"
 - takeScreenshot: markdown-table
@@ -57,15 +44,11 @@ appId: dev.vespin.ios
     times: 20
     commands:
       - swipe:
-          start: 85%, 70%
-          end: 85%, 35%
+          start: 60%, 70%
+          end: 60%, 35%
       - waitForAnimationToEnd
 - assertVisible: "The invite page"
 - takeScreenshot: markdown-end
-# The picture opens full screen in the app's viewer, grown out of its
-# thumbnail, as `inbox.yaml`'s does, whose close button closes it. Note that
-# the button is found by its identifier, since it is the system's own close
-# item, which names itself in the device's language.
 - tapOn: "The invite page"
 - assertVisible:
     id: "picture-viewer-close"

@@ -1,3 +1,4 @@
+import { OPEN_IN_MAC_APP } from "@repo/features/link-open";
 import {
   SOCIAL_PROVIDER,
   SOCIAL_PROVIDER_LABEL,
@@ -5,109 +6,115 @@ import {
 } from "@repo/features/sign-in-provider";
 import { SIGN_IN_FAILURE, SIGN_IN_FAILURE_WORDS } from "@repo/features/words";
 import type { ReactNode } from "react";
-import type { ReportedFailure, Unreported } from "../../reported-failure.js";
-import { ProviderButton } from "../provider-button/provider-button.js";
+import { ProductMark } from "../../marks/product-mark.js";
+import type { ShownError } from "../../reported-failure.js";
+import { said } from "../../said.js";
+import { ProviderButton, type ProviderButtonCancel } from "../provider-button/provider-button.js";
+import { TextLink } from "../text-link/text-link.js";
+import { TEXT_LINK_LOOK } from "../text-link/text-link-look.js";
 import { AuthPage } from "./auth-page.js";
 
-/**
- * social-sign-in.tsx -- the one sign-in card: an AuthPage whose body is a button for every social provider.
- *
- * The card knows nothing of the auth client. A caller hands it which provider
- * is opening, whether the last attempt could not start, and the press that
- * begins one; one opens at a time, so every other choice stands unavailable
- * while one does.
- *
- * It draws nothing of its own: each choice is a `ProviderButton` (shadcn/ui's
- * button beneath), and the card is the AuthPage's, whose body stretches each
- * to the card's inner width.
- */
-
-/** What the card says when a sign-in could not start: the sign-in gate's own sentence for one that did not finish. */
 export const SIGN_IN_UNFINISHED = SIGN_IN_FAILURE_WORDS[SIGN_IN_FAILURE.UNFINISHED];
 
-/**
- * One provider's button: its mark and "Continue with" its name, or the ring
- * while its sign-in is opening, named for the provider it is opening.
- */
-export function SocialProviderButton({
-  provider,
-  pending,
-  onPress,
-}: {
-  provider: SocialProvider;
-  /** The provider whose sign-in is opening, if one is. */
-  pending: SocialProvider | undefined;
-  onPress: () => void;
-}): React.JSX.Element {
-  const label = SOCIAL_PROVIDER_LABEL[provider];
+const EVERY_PROVIDER = Object.values(SOCIAL_PROVIDER);
 
-  return (
-    <ProviderButton
-      provider={provider}
-      name={label}
-      busy={pending === provider}
-      busyLabel={`Opening ${label}`}
-      disabled={pending !== undefined && pending !== provider}
-      onPress={onPress}
-    />
-  );
-}
+const OPENING = (label: string) => `Opening ${label}`;
 
-/** A button for every provider (or just `providers`), one after another, for a container that lays them out. */
 export function SocialSignInChoices({
-  providers = Object.values(SOCIAL_PROVIDER),
+  providers = EVERY_PROVIDER,
   pending,
+  busyLabel = OPENING,
+  held = false,
+  lastUsed,
+  cancel,
   onPress,
 }: {
-  /** The choices offered, in order; every provider where left out. */
-  providers?: readonly SocialProvider[];
-  /** The provider whose sign-in is opening, if one is. */
+  providers?: readonly SocialProvider[] | undefined;
   pending: SocialProvider | undefined;
+  busyLabel?: (label: string) => string;
+  held?: boolean;
+  lastUsed?: SocialProvider | undefined;
+  cancel?: ProviderButtonCancel | undefined;
   onPress: (provider: SocialProvider) => void;
 }): React.JSX.Element {
+  const primary = lastUsed !== undefined && providers.includes(lastUsed) ? lastUsed : providers[0];
+
   return (
     <>
-      {providers.map((provider) => (
-        <SocialProviderButton
-          key={provider}
-          provider={provider}
-          pending={pending}
-          onPress={() => onPress(provider)}
-        />
-      ))}
+      {providers.map((provider) => {
+        const label = SOCIAL_PROVIDER_LABEL[provider];
+
+        return (
+          <ProviderButton
+            key={provider}
+            provider={provider}
+            name={label}
+            primary={primary === provider}
+            lastUsed={lastUsed === provider}
+            busy={pending === provider}
+            busyLabel={busyLabel(label)}
+            cancel={pending === provider ? cancel : undefined}
+            disabled={held || pending !== undefined}
+            onPress={() => onPress(provider)}
+          />
+        );
+      })}
     </>
   );
 }
 
-/** A sign-in card: `title` under `mark`, the provider choices, and the failure when the last one could not start. */
+function SignInMark(): React.JSX.Element {
+  return (
+    <span className="ui-sign-in-mark inline-flex size-auth-mark">
+      <ProductMark fill />
+    </span>
+  );
+}
+
+function footnoteOf(footnote: ReactNode, macAppLink: string | undefined): ReactNode {
+  const link =
+    macAppLink === undefined ? null : (
+      <TextLink href={macAppLink} look={TEXT_LINK_LOOK.UNDERLINED}>
+        {OPEN_IN_MAC_APP}
+      </TextLink>
+    );
+
+  if (!said(footnote)) return link;
+
+  return link === null ? (
+    footnote
+  ) : (
+    <>
+      {footnote}
+      <br />
+      {link}
+    </>
+  );
+}
+
 export function SocialSignInCard({
-  mark,
   title,
   description,
   footnote,
-  pending,
-  failed,
-  onPress,
-}: {
-  mark?: ReactNode;
+  macAppLink,
+  error,
+  ...choices
+}: Parameters<typeof SocialSignInChoices>[0] & {
   title: ReactNode;
   description?: ReactNode;
   footnote?: ReactNode;
-  /** The provider whose sign-in is opening, if one is. */
-  pending: SocialProvider | undefined;
-  /** Why the last sign-in could not start, as the page reports it, or nothing while it has not failed. */
-  failed?: ReportedFailure | Unreported | undefined;
-  onPress: (provider: SocialProvider) => void;
+  macAppLink?: string | undefined;
+  error?: ShownError | undefined;
 }): React.JSX.Element {
   return (
     <AuthPage
-      mark={mark}
+      mark={<SignInMark />}
       title={title}
       description={description}
-      error={failed === undefined ? undefined : { words: SIGN_IN_UNFINISHED, failure: failed }}
-      footnote={footnote}
+      error={error}
+      footnote={footnoteOf(footnote, macAppLink)}
     >
-      <SocialSignInChoices pending={pending} onPress={onPress} />
+      <SocialSignInChoices {...choices} />
     </AuthPage>
   );
 }

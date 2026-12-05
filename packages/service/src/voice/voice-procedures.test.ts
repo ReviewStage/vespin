@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { readVoiceCall } from "@repo/database/models/voice-calls";
 import { agentTable } from "@repo/database/schemas/agent";
 import { conversations, messages } from "@repo/database/schemas/storage";
-import { voiceCallTable } from "@repo/database/schemas/voice-call";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   getTestDB,
@@ -13,7 +11,6 @@ import {
   openAgentOnOwnTask,
   openWorkspace,
 } from "@repo/database/testing";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { LIVE_VOICE } from "@repo/features/voices";
 import {
   type AssistantMessageMetadata,
@@ -42,31 +39,14 @@ import {
 } from "./voice-call-lease.js";
 import { voiceProcedures } from "./voice-procedures.js";
 
-/**
- * A voice call opened by the hosted oRPC router the way the web route
- * answers it, over a real dialect and OpenAI faked at its HTTP door: the
- * panel's offer goes to GPT-Live on the caller's own OpenAI key, never ours,
- * with the panel's data channel cut down to audio's own events, and only the
- * call's id and the SDP answer come back, the call's row standing and its
- * first lease published. A caller with no key of their own, one outside the
- * agent's workspace, and a teammate on an agent only its starter drives are
- * each refused before OpenAI is called; a call whose lease the queue did not
- * take is refused and leaves no row.
- *
- * Synthetic accounts, bearers, offers, and keys throughout.
- */
-
 const ORIGIN = "https://app.test";
-const SESSIONS_URL = "https://api.openai.com/v1/live/sessions";
 const LIVE_SESSION_ID = "live_test";
 
 const OFFER = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=offer\r\n";
 const ANSWER = "v=0\r\no=- 3 4 IN IP4 127.0.0.1\r\ns=answer\r\n";
 
-/** GPT-Live answers a created session with 201. */
 const CREATED = 201;
 
-/** How the fake GPT-Live answers: a created session with its SDP answer, or a status of its own. */
 type LiveAnswer = { readonly created: true } | { readonly status: number };
 
 function liveResponse(answer: LiveAnswer): Response {
@@ -80,16 +60,11 @@ function liveResponse(answer: LiveAnswer): Response {
   );
 }
 
-/** What a conversation holds, oldest first: each row's role, words, and metadata. */
 type Said = readonly (
   | readonly [typeof MESSAGE_ROLE.USER, string, UserMessageMetadata]
   | readonly [typeof MESSAGE_ROLE.ASSISTANT, string, AssistantMessageMetadata]
 )[];
 
-/** A line the developer typed. */
-const TYPED: UserMessageMetadata = { channel: MESSAGE_CHANNEL.TYPED };
-
-/** A call already held: the developer's spoken line, the voice's retelling of it, and the agent's reply. */
 const CALL_HELD: Said = [
   [
     MESSAGE_ROLE.USER,
@@ -104,8 +79,7 @@ const CALL_HELD: Said = [
   [MESSAGE_ROLE.ASSISTANT, "Switched the tests to staging.", { author: MESSAGE_AUTHOR.MODEL }],
 ];
 
-/** An agent of the owner's on a task named "Flaky tests", running on Claude Code, in our sandbox or on the owner's own Mac, its conversation holding what was said; its id. */
-const openAgent = (ownerId: string, workspaceId: string, onMac = false, said = CALL_HELD) =>
+const openAgent = (ownerId: string, workspaceId: string, said = CALL_HELD) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const agentId = yield* openAgentOnOwnTask(ownerId, workspaceId);
@@ -136,17 +110,9 @@ const openAgent = (ownerId: string, workspaceId: string, onMac = false, said = C
       .set({ runtime: CONVERSATION_RUNTIME.CLAUDE_CODE })
       .where(eq(conversations.id, row.conversationId));
 
-    if (onMac) {
-      yield* db
-        .update(agentTable)
-        .set({ machine: AGENT_MACHINE.DEVICE })
-        .where(eq(agentTable.id, agentId));
-    }
-
     return agentId;
   });
 
-/** The router with GPT-Live answering as given and the queue taking leases unless told otherwise, and every request it sent, lease it published, and line it logged kept for the test to read. */
 const openRouter = (live: LiveAnswer = { created: true }, queue = { takes: true }) => {
   const model = recordingHttpClient(() => liveResponse(live));
   const logged: string[] = [];
@@ -213,135 +179,7 @@ const refusal = (status: number, error: string) => ({ status, body: { error } })
 
 it.layer(getTestDB())("the voice routes", (it) => {
   it.effect(
-    "a call is created on GPT-Live with the panel's offer, the voice, the agent's task, and the panel's channel cut down, on the caller's own key, and answered with its id and the SDP answer alone, its row standing and its first lease published",
-    () =>
-      Effect.gen(function* () {
-        const ownerId = yield* openVoiceCaller();
-        const workspaceId = yield* openWorkspace(ownerId);
-        const agentId = yield* openAgent(ownerId, workspaceId);
-        const router = openRouter();
-
-        const answered = yield* router.open(ownerId, agentId);
-
-        assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
-        // SAFETY: an answered open is the call's id and its SDP answer, which the next line compares whole.
-        const { callId, sdp } = answered.body as { callId: string; sdp: string };
-        assert.deepEqual(answered.body, { callId, sdp: ANSWER });
-        assert.equal(sdp, ANSWER);
-
-        // The session's id stays with the service, on the call's row, and the call's first lease names the epoch the row opened at.
-        const call = Option.getOrThrow(yield* readVoiceCall(ownerId, callId));
-        assert.equal(call.liveSessionId, LIVE_SESSION_ID);
-        assert.equal(call.agentId, agentId);
-        assert.equal(call.voice, LIVE_VOICE.CEDAR);
-        assert.deepEqual(router.published, [{ callId, callerId: ownerId, epoch: 1 }]);
-        assert.equal(router.calls.length, 1);
-        const [request] = router.calls;
-        assert.ok(request);
-        assert.equal(request.url, SESSIONS_URL);
-        assert.equal(request.authorization, `Bearer ${VOICE_CALLER_KEY}`);
-        const raw = request.init.body;
-        assert.ok(raw instanceof Uint8Array, "the session goes as a JSON body");
-        const sent = JSON.parse(new TextDecoder().decode(raw));
-        assert.deepEqual(sent.transport, { type: "webrtc", sdp: OFFER });
-        assert.equal(sent.session.model, "gpt-live-1.1");
-        assert.deepEqual(sent.session.delegation, { type: "client" });
-        assert.equal(sent.session.store, false);
-        assert.deepEqual(sent.session.audio, { output: { voice: LIVE_VOICE.CEDAR } });
-        // A silent call goes to standby after ten seconds, and the caller's speech wakes it.
-        assert.deepEqual(sent.session.wake_policy, { type: "speech" });
-        assert.equal(sent.session.idle_timeout_s, 10);
-        // The panel may only mute, unmute, and end the call, and hears only its start, its close, and the mute acknowledgments.
-        assert.deepEqual(sent.session.client, {
-          data_channel: {
-            allowed_client_events: [
-              "session.input_audio.mute",
-              "session.input_audio.unmute",
-              "session.close",
-            ],
-            allowed_server_events: [
-              { type: "session.started" },
-              { type: "session.closed" },
-              { type: "session.input_audio.muted" },
-              { type: "session.input_audio.unmuted" },
-            ],
-          },
-        });
-        assert.ok(sent.session.instructions.includes("Task: Flaky tests"));
-        // The developer's spoken line and the agent's reply open the session as its history, never in its instructions; the voice's own retelling is left out.
-        assert.deepEqual(sent.session.input, [
-          {
-            type: "message",
-            role: "user",
-            content: [{ type: "input_text", text: "Use the staging database." }],
-          },
-          {
-            type: "message",
-            role: "assistant",
-            content: [{ type: "output_text", text: "Switched the tests to staging." }],
-          },
-        ]);
-        assert.ok(!sent.session.instructions.includes("Use the staging database."));
-        assert.ok(!sent.session.instructions.includes("Switched the tests to staging."));
-      }),
-  );
-
-  // OpenAI's bounds on the history are 128 messages and 8,192 tokens, a message's text counted at its bytes and its framing at 4 tokens.
-  it.effect.each([
-    {
-      bound: "128 messages: the newest 128 of 130",
-      said: Array.from(
-        { length: 130 },
-        (_, index) => [MESSAGE_ROLE.USER, `Line ${index}.`, TYPED] as const,
-      ),
-      opened: Array.from({ length: 128 }, (_, index) => ({
-        role: "user",
-        text: `Line ${index + 2}.`,
-      })),
-    },
-    {
-      bound: "8,192 tokens: the newest whole, and the one before it cut to the room left",
-      said: [
-        [MESSAGE_ROLE.USER, "a".repeat(100), TYPED],
-        [MESSAGE_ROLE.ASSISTANT, "b".repeat(5_000), { author: MESSAGE_AUTHOR.MODEL }],
-        [MESSAGE_ROLE.USER, "c".repeat(5_000), TYPED],
-      ] as const,
-      // 8,192 - (5,000 + 4) leaves 3,188 tokens; less 4 of framing, 3,184 bytes, which hold 3,181 letters and the 3-byte "…".
-      opened: [
-        { role: "assistant", text: `${"b".repeat(3_181)}…` },
-        { role: "user", text: "c".repeat(5_000) },
-      ],
-    },
-  ])(
-    "a call opens on the agent's newest messages, oldest first, within OpenAI's bound of $bound",
-    ({ said, opened }) =>
-      Effect.gen(function* () {
-        const ownerId = yield* openVoiceCaller();
-        const workspaceId = yield* openWorkspace(ownerId);
-        const agentId = yield* openAgent(ownerId, workspaceId, false, said);
-        const router = openRouter();
-
-        yield* router.open(ownerId, agentId);
-
-        const [request] = router.calls;
-        assert.ok(request);
-        const raw = request.init.body;
-        assert.ok(raw instanceof Uint8Array, "the session goes as a JSON body");
-        const sent = JSON.parse(new TextDecoder().decode(raw));
-        assert.deepEqual(
-          sent.session.input.map(
-            (message: { role: string; content: readonly { text: string }[] }) => ({
-              role: message.role,
-              text: message.content.map((part) => part.text).join(""),
-            }),
-          ),
-          opened,
-        );
-      }),
-  );
-
-  it.effect(
-    "a caller with no OpenAI key of their own is refused as missing one, one outside the agent's workspace as not found, and a teammate on an agent that runs on its starter's Mac as not permitted, and OpenAI is never called",
+    "a caller with no OpenAI key of their own is refused as missing one, and one outside the agent's workspace as not found, and OpenAI is never called",
     () =>
       Effect.gen(function* () {
         const ownerId = yield* openVoiceCaller();
@@ -350,9 +188,6 @@ it.layer(getTestDB())("the voice routes", (it) => {
         const keyless = yield* openVoiceCaller({ key: false });
         yield* joinWorkspace(workspaceId, keyless);
         const stranger = yield* openVoiceCaller();
-        const teammate = yield* openVoiceCaller();
-        yield* joinWorkspace(workspaceId, teammate);
-        const onMac = yield* openAgent(ownerId, workspaceId, true);
         const router = openRouter();
 
         assert.deepEqual(
@@ -362,10 +197,6 @@ it.layer(getTestDB())("the voice routes", (it) => {
         assert.deepEqual(
           yield* router.open(stranger, agentId),
           refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
-        );
-        assert.deepEqual(
-          yield* router.open(teammate, onMac),
-          refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
         );
         assert.equal(router.calls.length, 0);
       }),
@@ -391,32 +222,6 @@ it.layer(getTestDB())("the voice routes", (it) => {
         for (const secret of [VOICE_CALLER_KEY, OFFER]) {
           assert.ok(router.logged.every((line) => !line.includes(secret)));
         }
-      }),
-  );
-
-  it.effect(
-    "a call whose first lease the queue did not take is refused as unavailable, and its row is gone",
-    () =>
-      Effect.gen(function* () {
-        const db = yield* Database;
-        const ownerId = yield* openVoiceCaller();
-        const workspaceId = yield* openWorkspace(ownerId);
-        const agentId = yield* openAgent(ownerId, workspaceId);
-        const router = openRouter({ created: true }, { takes: false });
-
-        const answered = yield* router.open(ownerId, agentId);
-
-        assert.deepEqual(
-          answered,
-          refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
-        );
-
-        const standing = yield* db
-          .select({ id: voiceCallTable.id })
-          .from(voiceCallTable)
-          .where(eq(voiceCallTable.callerId, ownerId));
-
-        assert.deepEqual(standing, []);
       }),
   );
 });

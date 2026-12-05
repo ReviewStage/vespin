@@ -1,0 +1,46 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7
+      suggestion: "true"
+- extendedWaitUntil:
+    visible: "Suggestion: Ask for the boundary cases"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: suggestion-offered
+- tapOn:
+    text: "Suggestion: Ask for the boundary cases"
+    point: "8%,50%"
+- extendedWaitUntil:
+    visible:
+      text: "List the half-cent boundary cases you tested\\."
+      childOf:
+        id: "composer-field"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: suggestion-drafted
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Fix ledger rounding, Sent"
+    timeout: 10000
+- assertVisible: ".*List the half-cent boundary cases you tested\\..*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: suggestion-sent
+- tapOn:
+    id: "composer-field"
+- inputText: "Add a case for negative amounts too."
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: ".*Add a case for negative amounts too\\..*"
+    timeout: 10000
+- assertVisible: ".*List the half-cent boundary cases you tested\\..*"
+- assertVisible: "Fix ledger rounding, Sent"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: suggestion-then-message

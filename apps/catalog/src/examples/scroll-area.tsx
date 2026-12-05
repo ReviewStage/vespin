@@ -1,4 +1,8 @@
 import {
+  CHOICE_DENSITY,
+  CHOICE_LOOK,
+  CHOICE_SELECT,
+  ChoiceList,
   GAP,
   Inline,
   SCROLL_AXIS,
@@ -7,6 +11,7 @@ import {
   SCROLL_SIZE,
   ScrollArea,
   type ScrollAxis,
+  SettingsSection,
   Stack,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -15,20 +20,10 @@ import {
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * scroll-area.tsx -- a short list as tall as it holds and a long one
- * shrinking to the room; a short page keeping its scroll bar's room beside a
- * long one; a row of columns that scrolls sideways; a table that scrolls both
- * ways; and a pane's body under a pinned bar that holds a swipe past its end
- * beside one that hands it on to the page. Each room is a fixed size so the
- * area has something to scroll.
- */
-
 const ROWS = Array.from({ length: 24 }, (_, index) => `Review pull request #${3600 + index}`);
 
 const COLUMNS = ["Backlog", "Todo", "In progress", "In review", "Done", "Canceled", "Duplicate"];
 
-/** The area's rows, each on a line of its own, inside the caller's padded element. */
 function Rows({ count }: { count: number }): React.JSX.Element {
   return (
     <div className="catalog-scroll-body">
@@ -43,7 +38,6 @@ function Rows({ count }: { count: number }): React.JSX.Element {
   );
 }
 
-/** A row of columns, or a grid of cells, wider than its room, scrolling on `axis`. */
 function Board({ axis }: { axis: ScrollAxis }): React.JSX.Element {
   return (
     <div className="catalog-scroll-room catalog-scroll-room-wide">
@@ -61,9 +55,38 @@ function Board({ axis }: { axis: ScrollAxis }): React.JSX.Element {
   );
 }
 
+function CappedList({ count }: { count: number }): React.JSX.Element {
+  const options = ROWS.slice(0, count).map((row) => ({ value: row, label: row }));
+
+  return (
+    <SettingsSection>
+      <ScrollArea size={SCROLL_SIZE.ROWS}>
+        <ChoiceList
+          legend="Pull requests"
+          options={options}
+          value={[ROWS[0] ?? ""]}
+          select={CHOICE_SELECT.MANY}
+          look={CHOICE_LOOK.ROWS}
+          density={CHOICE_DENSITY.COMPACT}
+          onChange={() => undefined}
+        />
+      </ScrollArea>
+    </SettingsSection>
+  );
+}
+
 function ScrollAreas(): React.JSX.Element {
   return (
     <>
+      <CatalogSection
+        id="scroll-area-rows"
+        title="A list up to six and a half rows, short and long"
+      >
+        <Inline gap={GAP.SECTION}>
+          <CappedList count={3} />
+          <CappedList count={ROWS.length} />
+        </Inline>
+      </CatalogSection>
       <CatalogSection id="scroll-area-content" title="As tall as it holds, shrinking to the room">
         <Inline gap={GAP.SECTION}>
           <div className="catalog-scroll-room">

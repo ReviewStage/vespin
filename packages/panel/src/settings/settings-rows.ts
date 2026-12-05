@@ -3,9 +3,7 @@ import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { workspaceExperimentChoices } from "@repo/host/app-state-reads";
 import {
-  EXPERIMENT,
   type ExperimentChoices,
-  experimentOn,
   experimentsIn,
   HOST_CAPABILITY,
   type HostCapability,
@@ -18,27 +16,11 @@ import {
 import type { AppSettingsView } from "@repo/settings/wire";
 import type { SettingsSearchInput } from "../settings-search.js";
 
-/**
- * settings-rows.ts -- what the settings pages offer, judged without drawing one.
- *
- * Note that this module imports no component, only types and plain functions:
- * the window's shell reads which page shows and which rows stand on every
- * launch, while the pages themselves are one `lazy()` boundary away
- * (`desktop-settings.tsx`), and a static import of a page from the shell would
- * pull every page into the bundle each launch parses.
- */
-
-/** The account's workspaces as the Workspace page reads them: every one it is a member of, and the one the sidebar lists, none before they are read. */
 interface ListedWorkspaces {
   readonly workspaces: readonly Workspace[];
   readonly workspaceId: string | undefined;
 }
 
-/**
- * The capability a page stands on, for each page whose every row is one
- * platform feature's, and nothing for a page that stands everywhere: where
- * the platform does not offer it, the page is not listed, found, or drawn.
- */
 const PAGE_CAPABILITY = {
   [SETTINGS_VIEW.ACCOUNT]: null,
   [SETTINGS_VIEW.PREFERENCES]: null,
@@ -55,17 +37,9 @@ const PAGE_CAPABILITY = {
   [SETTINGS_VIEW.THIS_MAC]: HOST_CAPABILITY.MACHINE_COMMANDS,
   [SETTINGS_VIEW.EXPERIMENTAL]: null,
   [SETTINGS_VIEW.ABOUT]: null,
-  // Each platform's own chords: a browser's tab lists its own for the ones its browser keeps, and none of the Mac app's alone.
   [SETTINGS_VIEW.SHORTCUTS]: null,
 } as const satisfies Record<SettingsView, HostCapability | null>;
 
-/**
- * Whether a page stands on this platform, for the account's experiments, and
- * for billing: the sidebar, the command palette, the search, and the page
- * Settings shows all ask it. Note that Billing stands only where `billing`
- * says so, which is where the service answers that billing is on for a
- * workspace the reader manages, read at runtime (`useBillingShown`).
- */
 export function settingsPageShown(
   view: SettingsView,
   capabilities: readonly HostCapability[],
@@ -81,13 +55,6 @@ export function settingsPageShown(
   );
 }
 
-/**
- * The page Settings shows for the one chosen: that page where the platform
- * and the account's experiments offer it, and Profile in place of one a
- * link or the history turned to that they do not,
- * so the title, the reset, the copied link, and the history all name the
- * page on screen.
- */
 export function shownSettingsView(
   view: SettingsView,
   capabilities: readonly HostCapability[],
@@ -97,14 +64,12 @@ export function shownSettingsView(
   return settingsPageShown(view, capabilities, experiments, billing) ? view : SETTINGS_VIEW.ACCOUNT;
 }
 
-/** The workspace the page shows: the one the sidebar lists, else the first; none before the workspaces are read. */
 export function shownWorkspace(control: ListedWorkspaces): Workspace | undefined {
   return (
     control.workspaces.find((each) => each.id === control.workspaceId) ?? control.workspaces[0]
   );
 }
 
-/** The experiments on where Settings shows a workspace: the account's own, and that workspace's of the workspace's; none of the workspace's while it shows none. */
 export function experimentsShown(
   experiments: ExperimentChoices,
   workspace: Pick<Workspace, "id" | "experiments"> | undefined,
@@ -115,13 +80,6 @@ export function experimentsShown(
   );
 }
 
-/**
- * What the pages currently offer, read afresh each render: every row's own
- * condition is judged from this one record, by the rows the pages draw and by
- * the search corpus alike, so a result never leads to a page without its row.
- * Its settings hold the experiments on where Settings shows (`experimentsShown`).
- * Absent until the settings have arrived.
- */
 export function settingsRowsInput({
   settings,
   account,
@@ -133,7 +91,6 @@ export function settingsRowsInput({
   account: AccountSnapshot;
   capabilities: readonly HostCapability[];
   workspace?: ListedWorkspaces | undefined;
-  /** Whether the Billing page stands for the workspace shown. */
   billing?: boolean;
 }): SettingsSearchInput | undefined {
   if (!settings) return undefined;
@@ -146,11 +103,5 @@ export function settingsRowsInput({
     capabilities,
     workspace: shown,
     billing,
-    // Note that Gemini's key is the member's own, so its row stands where any of the account's workspaces has Gemini on, whichever one Settings shows.
-    geminiKey:
-      accountDrawn &&
-      (workspace?.workspaces ?? []).some((each) =>
-        experimentOn(workspaceExperimentChoices([each], each.id), EXPERIMENT.GEMINI),
-      ),
   };
 }

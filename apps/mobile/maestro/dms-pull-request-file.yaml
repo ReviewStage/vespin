@@ -1,0 +1,46 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Chief of Staff"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Release manager"
+- extendedWaitUntil:
+    visible: "Left before it ships.*"
+    timeout: 15000
+- tapOn: "Overview"
+- extendedWaitUntil:
+    visible: "At a glance"
+    timeout: 10000
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Invite a teammate by email"
+- extendedWaitUntil:
+    visible: "Ready to merge.*"
+    timeout: 15000
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Files changed.*"
+- extendedWaitUntil:
+    visible: "resend.ts"
+    timeout: 15000
+- tapOn: "resend.ts"
+- extendedWaitUntil:
+    visible: ".*fresh expiry.*"
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: dms-pull-request-diff

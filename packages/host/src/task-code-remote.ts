@@ -1,48 +1,17 @@
-/**
- * task-code-remote.ts -- a fenced block colored in a process of its own, asked one at a time, so coloring never holds this process's event loop.
- *
- * Shiki's tokenizer runs synchronously, up to `COLORED_CODE_MAX_CHARS` of
- * code in two themes at a time, and building its highlighter loads every
- * grammar at once; in the process that answers every window's acts, each
- * of those holds every act and push behind it. So the desktop colors in a
- * child process it spawns the first time code is asked for
- * (`task-code-worker.ts` is what that process runs), and this module is the
- * asking side: one queue, one block in flight at a time and answered in the
- * order it was asked, a block whose caller went away before its turn never
- * sent, and a process that died or stalled replaced by the next block's
- * own, its block drawn plain, which a window already draws for a block it
- * could not color. The process is a seam (`process-asking.ts`), so the
- * desktop forks it with Electron's `utilityProcess` and a test with Node's
- * own child process.
- */
 import { type CodeLines, type CodeToken, codeLinesSchema } from "@repo/features/tasks-view";
 import { catchAllButInterrupt } from "@repo/runtime/effect";
 import { Deferred, Duration, Effect, Exit, Option, Queue, Schema, Scope } from "effect";
 import {
-  type AskedProcess,
-  type AskedProcessListeners,
   answerFor,
   type SpawnAskedProcess,
   type StandingProcess,
   spawnInto,
 } from "./process-asking.js";
 
-/**
- * How many blocks wait for the process before a further ask waits for room.
- * Note that a window opening a long transcript asks for each of its blocks
- * at once, so the queue holds a transcript's worth, and an ask past it waits
- * in its own fiber rather than being refused or drawn plain.
- */
 const QUEUED_MAX = 256;
 
-/**
- * How long one block may take in the process before it is drawn plain and the
- * process replaced. The first block of a process waits on the highlighter's
- * build too, which is well under this.
- */
 const COLOR_DEADLINE = Duration.seconds(10);
 
-/** A block sent to the process: its fence's language and its code, under an id its answer carries back. */
 export const taskCodeRequestSchema = Schema.Struct({
   id: Schema.Number,
   language: Schema.String,
@@ -51,50 +20,30 @@ export const taskCodeRequestSchema = Schema.Struct({
 
 export type TaskCodeRequest = typeof taskCodeRequestSchema.Type;
 
-/** What the process answers for a block: the id it was sent under and its lines. */
 export const taskCodeAnswerSchema = Schema.Struct({
   id: Schema.Number,
   lines: codeLinesSchema,
 });
 
-/** A process that colors, as the asking side holds it: a message sent to it, and its end. */
-export type TaskCodeProcess = AskedProcess<typeof taskCodeRequestSchema.Encoded>;
-
-/** What the process's spawner hands what it hears: each message, and the process's exit. */
-export type TaskCodeProcessListeners = AskedProcessListeners;
-
-/** Starts a process that colors, wired to `listeners`; a throw is a process that could not be started. */
 export type SpawnTaskCodeProcess = SpawnAskedProcess<typeof taskCodeRequestSchema.Encoded>;
 
 type Spawned = StandingProcess<typeof taskCodeRequestSchema.Encoded>;
 
-/** A block's coloring as the window's act asks for it. */
 export type ColorCode = (language: string, code: string) => Effect.Effect<CodeLines>;
 
-/** A block asked for and the answer its caller waits on, interrupted where the caller went away. */
 interface Asked {
   readonly language: string;
   readonly code: string;
   readonly answer: Deferred.Deferred<CodeLines>;
 }
 
-/** A block's lines drawn plain, one run a line, as a window draws a block it could not color. */
 export function plainCodeLines(code: string): CodeToken[][] {
   return code.split("\n").map((text) => (text === "" ? [] : [{ text }]));
 }
 
-/** The lines the process answered for `id`, or none where it ended first or answered what it should not. */
 const linesFor = (spawned: Spawned, id: number) =>
   Effect.map(answerFor(spawned.answers, id, taskCodeAnswerSchema), (answer) => answer?.lines);
 
-/**
- * Coloring through a process `spawn` starts the first time a block is asked
- * for and that stands for the life of the scope this runs in, whose close
- * kills it. Note that blocks are sent one at a time rather than all at once,
- * so a caller that goes away while its block waits is never sent, and a
- * process that dies costs the one block it held: that block is drawn plain,
- * and the next block spawns a new process.
- */
 export function taskCodeProcessColoring(
   spawn: SpawnTaskCodeProcess,
 ): Effect.Effect<ColorCode, never, Scope.Scope> {
@@ -104,7 +53,6 @@ export function taskCodeProcessColoring(
     let standing: Spawned | undefined;
     let lastId = 0;
 
-    // The process standing ends, so the next block spawns its own.
     const retire = (spawned: Spawned) =>
       Effect.suspend(() => {
         if (standing === spawned) standing = undefined;
@@ -114,14 +62,12 @@ export function taskCodeProcessColoring(
 
     const colorInProcess = ({ language, code }: Asked) =>
       Effect.gen(function* () {
-        // Note that a process that exited while idle is retired before the block, so the block is colored by its replacement rather than drawn plain.
         if (standing?.exited() === true) yield* retire(standing);
         const spawned = standing ?? (yield* spawnInto(scope, spawn));
         standing = spawned;
         lastId += 1;
         const id = lastId;
 
-        // Note that a send the process refuses, as one already gone may, is answered as its death is.
         const sent = yield* Effect.exit(
           Effect.try(() =>
             spawned.child.send(Schema.encodeSync(taskCodeRequestSchema)({ id, language, code })),
@@ -139,7 +85,6 @@ export function taskCodeProcessColoring(
         return plainCodeLines(code);
       });
 
-    // Note that a block whose caller went away is passed over, and a process that could not be spawned draws its block plain.
     const answerNext = Effect.gen(function* () {
       const next = yield* Queue.take(asked);
 

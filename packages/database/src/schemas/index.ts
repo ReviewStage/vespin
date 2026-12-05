@@ -1,5 +1,3 @@
-// Better Auth owns its generated schema; our own tables can join this
-// aggregate from their own schema modules without being overwritten by it.
 export * from "./account-allowed-command.js";
 
 export * from "./account-provider-key.js";
@@ -46,6 +44,8 @@ export * from "./automation.js";
 
 export * from "./claude-session-entry.js";
 
+export * from "./custom-mcp-server.js";
+
 export * from "./description-comment.js";
 
 export * from "./description-revision.js";
@@ -53,6 +53,8 @@ export * from "./description-revision.js";
 export * from "./device.js";
 
 export * from "./device-agent.js";
+
+export * from "./device-login-limit.js";
 
 export * from "./favorite.js";
 
@@ -126,6 +128,8 @@ export * from "./runner-line.js";
 
 export * from "./sandbox-firewall.js";
 
+export * from "./sandbox-firewall-clone.js";
+
 export * from "./sandbox-owner.js";
 
 export * from "./sandbox-terminal-lease.js";
@@ -175,5 +179,7 @@ export * from "./workspace-sandbox-script-run.js";
 export * from "./workspace-sandbox-size.js";
 
 export * from "./workspace-token-repository.js";
+
+export * from "./workspace-unchecked-app-repository.js";
 
 export * from "./write-receipt.js";

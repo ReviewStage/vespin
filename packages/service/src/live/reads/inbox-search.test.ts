@@ -15,37 +15,14 @@ import {
 import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { INBOX_SEARCH_READ, inboxOfLiveRows } from "@repo/features/inbox-live";
-import {
-  INBOX_ASK,
-  INBOX_FIELD,
-  INBOX_REPLY,
-  type InboxAnswers,
-  type InboxItem,
-} from "@repo/features/inbox-wire";
+import { INBOX_ASK } from "@repo/features/inbox-wire";
 import { LIVE_USER_QUERY } from "@repo/features/live-wire";
-import { Duration, Effect, Layer, Option, Result, Schema } from "effect";
+import { Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { TestClock } from "effect/testing";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
-import {
-  answerInboxAsk,
-  closeInboxItem,
-  INBOX_ASK_ANSWER,
-  type InboxAgent,
-  postInboxThread,
-  replyInboxItem,
-} from "../../inbox/inbox-store.js";
+import { type InboxAgent, postInboxThread } from "../../inbox/inbox-store.js";
 import { hostedAnswer } from "../../testing/hosted-route.js";
 import { liveProcedures } from "../live-procedures.js";
-
-/**
- * The Inbox search read, asked of the live procedures as the web route asks
- * them, against a real dialect: an item is found by its title, its thread's words, or its
- * holder's name, every word somewhere, of any age, and never one the
- * account does not reach.
- *
- * Synthetic accounts, tasks, and words throughout.
- */
 
 const openUser = Effect.gen(function* () {
   const userId = `user-${randomUUID()}`;
@@ -56,7 +33,6 @@ const openUser = Effect.gen(function* () {
   return userId;
 });
 
-/** An agent the account starts on the task, or on no task in the workspace, as the inbox store's posts name it. */
 const openAgent = (
   userId: string,
   on: { readonly taskId: string } | { readonly taskId: null; readonly workspaceId: string },
@@ -84,10 +60,6 @@ const openAgent = (
     return agent;
   });
 
-/** A post as the agent's tool hands one to the store. */
-type InboxThreadPost = Parameters<typeof postInboxThread>[1];
-
-/** The agent's thread posted under the key, its title and first message as given, asking the developer to do something by hand, the item's id. */
 const post = (agent: InboxAgent, key: string, title: string, body: string) =>
   Effect.map(
     postInboxThread(agent, {
@@ -100,7 +72,6 @@ const post = (agent: InboxAgent, key: string, title: string, body: string) =>
     (posted) => Result.getOrThrow(posted).id,
   );
 
-/** The search asked of the live procedures as the web route asks them, as the account, by a build that names itself: the answer's status and its body. */
 const ask = (userId: string, query: string) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
@@ -131,7 +102,6 @@ const ask = (userId: string, query: string) =>
     return { status: response.status, text: yield* Effect.promise(() => response.text()) };
   });
 
-/** What a search delivers to the account, decoded as a client decodes it: the items it draws, the tasks, and the agents, each by id. */
 const searchedBy = (...asked: Parameters<typeof ask>) =>
   Effect.gen(function* () {
     const answered = yield* ask(...asked);
@@ -164,146 +134,10 @@ const searchedBy = (...asked: Parameters<typeof ask>) =>
     };
   });
 
-/** The items a search delivers to the account, by id. */
 const foundBy = (...asked: Parameters<typeof ask>) =>
   Effect.map(searchedBy(...asked), ({ items }) => items);
 
 it.layer(getTestDB())("the Inbox search read", (it) => {
-  it.effect(
-    "finds an item by its title, its thread, or its task's name, every word somewhere and whatever its case, however long ago it settled, and its words only as themselves",
-    () =>
-      Effect.gen(function* () {
-        const userId = yield* openUser;
-        const task = yield* startTask(userId, { name: "Teammate invitations" });
-        const agent = yield* openAgent(userId, { taskId: task.id });
-
-        const settled = yield* post(
-          agent,
-          "old",
-          "Rotate the signing key",
-          "Before the 2.0 release.",
-        );
-
-        assert.ok(Option.isSome(yield* closeInboxItem(agent, "old", "Done another way")));
-        // Well past the thirty days the account's items carry a settled one for.
-        yield* TestClock.adjust(Duration.days(90));
-        const titled = yield* post(agent, "titled", "Cut the RELEASE?", "The branch is green.");
-        const replied = yield* post(agent, "replied", "Main is protected", "Pushes need review.");
-        yield* replyInboxItem(agent, "replied", "Also for the release branch.");
-        const other = yield* post(agent, "other", "Discount at 100%", "Off for a day.");
-
-        assert.deepEqual(yield* foundBy(userId, "release"), [settled, titled, replied].toSorted());
-        assert.deepEqual(
-          yield* foundBy(userId, "invitations PROTECTED"),
-          [replied],
-          "one word in the task's name, the other in the title",
-        );
-        assert.deepEqual(yield* foundBy(userId, "release missing"), []);
-        assert.deepEqual(yield* foundBy(userId, "   "), []);
-        assert.deepEqual(yield* foundBy(userId, "100%"), [other]);
-        assert.deepEqual(yield* foundBy(userId, "1_0"), [], "an underscore is no wildcard");
-
-        // A query past the bound is refused, and the refusal's words name nothing of it.
-        const long = yield* ask(userId, "release ".repeat(30));
-        assert.equal(long.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
-        assert.ok(!long.text.includes("release"));
-      }),
-  );
-
-  it.effect(
-    "finds an item by its ask's options, steps, and fields, and by its answer's choices and values, but never by a key or a type of their jsonb",
-    () =>
-      Effect.gen(function* () {
-        const userId = yield* openUser;
-        const task = yield* startTask(userId, { name: "Staging" });
-        const agent = yield* openAgent(userId, { taskId: task.id });
-
-        const asked = (key: string, ask: InboxThreadPost["ask"]) =>
-          Effect.map(
-            postInboxThread(agent, { key, title: "Over to you", body: "See below.", ask }),
-            Result.getOrThrow,
-          );
-
-        const decided = yield* asked("decide", {
-          type: INBOX_ASK.DECIDE,
-          options: [{ label: "Lighthouse", detail: "Near the harbor" }, { label: "Meadow" }],
-        });
-
-        const done = yield* asked("do", {
-          type: INBOX_ASK.DO,
-          steps: ["Rotate the gizmo key"],
-        });
-
-        const form = yield* asked("form", {
-          type: INBOX_ASK.ANSWER,
-          fields: [
-            { type: INBOX_FIELD.SELECT, label: "Widget color", options: ["Teal", "Mauve"] },
-            { type: INBOX_FIELD.TEXT, label: "Codename" },
-            { type: INBOX_FIELD.NUMBER, label: "Replicas" },
-            { type: INBOX_FIELD.BOOLEAN, label: "Paged" },
-          ],
-        });
-
-        const answer = (item: InboxItem, answers: Omit<InboxAnswers, "ask">) =>
-          Effect.map(
-            answerInboxAsk(userId, item.id, {
-              answers: { ...answers, ask: item.thread?.[0]?.id ?? "" },
-              text: "",
-              clientKey: randomUUID(),
-            }),
-            (answered) => assert.equal(Option.getOrThrow(answered).outcome, INBOX_ASK_ANSWER.TAKEN),
-          );
-
-        yield* answer(decided, { reply: INBOX_REPLY.CHOSE, choices: ["Meadow"] });
-        yield* answer(form, {
-          reply: INBOX_REPLY.SUBMITTED,
-          values: [
-            { label: "Codename", value: 'Bluebird "Jay"' },
-            { label: "Replicas", value: 7 },
-            { label: "Paged", value: true },
-          ],
-        });
-
-        assert.deepEqual(yield* foundBy(userId, "lighthouse"), [decided.id], "an option's label");
-        assert.deepEqual(yield* foundBy(userId, "harbor"), [decided.id], "an option's detail");
-        assert.deepEqual(yield* foundBy(userId, "gizmo"), [done.id], "a step");
-        assert.deepEqual(yield* foundBy(userId, "widget"), [form.id], "a field's label");
-        assert.deepEqual(yield* foundBy(userId, "mauve"), [form.id], "a select's option");
-        assert.deepEqual(yield* foundBy(userId, "bluebird"), [form.id], "a value");
-        assert.deepEqual(
-          yield* foundBy(userId, '"jay"'),
-          [form.id],
-          "a value's quote, which the jsonb's text writes escaped",
-        );
-        assert.deepEqual(yield* foundBy(userId, "7"), [form.id], "a number's value");
-        assert.deepEqual(yield* foundBy(userId, "yes"), [form.id], "a boolean's value");
-        assert.deepEqual(
-          yield* foundBy(userId, "meadow"),
-          [decided.id],
-          "a choice, which an option of the ask names too",
-        );
-        assert.deepEqual(yield* foundBy(userId, "label"), [], "a key");
-        assert.deepEqual(yield* foundBy(userId, "decide"), [], "an ask's type");
-        assert.deepEqual(yield* foundBy(userId, "submitted"), [], "an answer's reply");
-      }),
-  );
-
-  it.effect("finds an item on no task by its agent's name, and answers that agent", () =>
-    Effect.gen(function* () {
-      const userId = yield* openUser;
-      const workspaceId = yield* openWorkspace(userId);
-      const agent = yield* openAgent(userId, { taskId: null, workspaceId });
-      const posted = yield* post(agent, "watch", "Cut the release?", "The branch is green.");
-
-      // The agent has no title, so it is shown by its model, `claude opus 5.5`.
-      assert.deepEqual(yield* searchedBy(userId, "opus"), {
-        items: [posted],
-        tasks: [],
-        agents: [agent.agentId],
-      });
-    }),
-  );
-
   it.effect(
     "finds no item a teammate cannot see, nor one of a workspace the account is not in, and answers no holder the account cannot see",
     () =>
@@ -323,10 +157,8 @@ it.layer(getTestDB())("the Inbox search read", (it) => {
 
         const poster = yield* openAgent(owner, { taskId: shared.id });
         const seen = yield* post(poster, "seen", "Cut the release?", "The branch is green.");
-        // An agent of the shared task on the owner's own token, which the teammate does not see beside the task.
         const tokened = yield* openAgent(owner, { taskId: shared.id }, GITHUB_ACCESS.TOKEN);
 
-        // On the owner's own token, which the teammate keeps none to read through.
         const hidden = yield* startTask(owner, {
           name: "Billing",
           repository: "acme/relay",

@@ -1,38 +1,3 @@
-/**
- * machine-routing.ts -- which machine an agent's terminal command or action on an app goes to, and why none where it can go nowhere.
- *
- * Two rules decide it. First, whose machines count: the owner's always,
- * the task's assignee or, where it has none, its agent's starter
- * (`machineOwnerOf`), and a teammate's only while they follow the task, or
- * the agent itself where it stands on no task, a Manager
- * (`agent-follower-store.ts`), with their "Let agents here use my machines"
- * switch on; a local agent's own machine always counts for that agent. Of those, a machine can take a call
- * where it listened for commands lately and, for a shell command, its
- * command mode is not Never, or, for an action on an app, its switch for
- * apps is not off. A Mac whose app never carried that switch up keeps it on
- * the Mac itself, so an action on an app may go to it and be refused there.
- *
- * Second, which machine: the agent's own pick (`agent.target_device_id`),
- * which a member sets from its composer or a refusal's card; else, for a
- * Manager, the default machine of the member who asked for the turn under
- * way (`turnAsker`), where they let its agents use their machines; else the
- * owner's default machine, as they set it in Settings › Machines
- * (`isDefaultMachine`), read at each call so a change there is followed at
- * once. A turn an automation or an agent opened has no asker, so its calls
- * go to the owner's default. A call names no machine of its own. A machine
- * so chosen that cannot take the call refuses it, rather than moving it to
- * another without a word, and nothing rewrites a pick: a reassignment that leaves one out of
- * reach refuses the next call. A refusal lists the machines that could take
- * it: in words for the model, and as data (`why`, `others`) for the
- * transcript, which says why in its own words and offers each to make the
- * agent's pick.
- *
- * Third, a Mac from before machines claimed commands listens as its
- * account alone, so where the owner's default is out of reach and none of
- * the owner's machines listens as a device but the account does, the call
- * is queued for the account, as it was before.
- */
-
 import { listAgentFollowers } from "@repo/database/models/agent-follower-store";
 import {
   type CommandMachine,
@@ -44,7 +9,7 @@ import { listTaskFollowers } from "@repo/database/models/task-follower-store";
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
 import { turnAsker } from "@repo/database/models/turn-asker";
 import type { ConversationTarget } from "@repo/database/models/writer";
-import type { DevicePlatform } from "@repo/features/device-agent-wire";
+import { DEVICE_PLATFORM, type DevicePlatform } from "@repo/features/device-agent-wire";
 import {
   MACHINE_COMMAND_KIND,
   MACHINE_COMMAND_MODE,
@@ -52,24 +17,19 @@ import {
   type MachineCommandKind,
   type MachineUnreached,
 } from "@repo/features/machine-command-wire";
+import { cleanMachineName } from "@repo/features/machine-name";
 import { MACHINE_REFUSAL_NEXT } from "@repo/features/machine-refusal-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Clock, Duration, Effect, Option } from "effect";
 
-/** How lately a machine must have listened to count as online: one held read, and room for the next to arrive, as `machine-command.ts` counts an account. */
 export const ONLINE_WITHIN = Duration.seconds(45);
 
 export const MACHINE_ROUTE = {
-  /** The call goes to one machine, queued for it alone. */
   MACHINE: "machine",
-  /** The call goes to the account's Macs from before machines claimed commands, queued for none. */
   ACCOUNT: "account",
-  /** The call goes nowhere, and why. */
   REFUSED: "refused",
 } as const;
 
-/** A machine as a call's answer names it: its id and name, and whose it is. */
-// A type rather than an interface, so an answer naming one is a `WireRecord` the model is handed as it stands.
 export type RoutedMachine = {
   readonly id: string;
   readonly name: string;
@@ -82,34 +42,27 @@ export type MachineRoute =
   | {
       readonly kind: typeof MACHINE_ROUTE.REFUSED;
       readonly reason: string;
-      /** Why, as data the transcript says in its own words; `reason` is the model's. */
       readonly why: MachineUnreached;
-      /** The machines that could take the call now, which the transcript offers to make the default. */
       readonly others: readonly RoutedMachine[];
-      /** The machine refused, where the call was meant for one. */
       readonly machine?: RoutedMachine;
     };
 
-/** A machine a call may reach, with whether its owner lets the task's agents use it and whether it listened lately. */
 interface Candidate extends CommandMachine {
   readonly lets: boolean;
   readonly online: boolean;
 }
 
-/** A machine as the panel lists it to be an agent's default: as an answer names it, with its platform, whether its owner lets the task's agents use it, and whether it listened lately. */
 export type ListedMachine = RoutedMachine & {
   readonly platform: DevicePlatform;
   readonly lets: boolean;
   readonly online: boolean;
 };
 
-/** A person whose machines a call may reach, with whether they let the task's agents use them. */
 interface Person {
   readonly userId: string;
   readonly lets: boolean;
 }
 
-/** The followers of the routing's task, or of its Manager where its agent stands on no task, as its owner reads them, each with whether their switch is on; none for neither. */
 function followersOf(routing: MachineRouting) {
   const { userId, taskId, workspaceId, managerId } = routing;
   const none = (): readonly { readonly userId: string; readonly machines: boolean }[] => [];
@@ -125,12 +78,6 @@ function followersOf(routing: MachineRouting) {
   return Effect.succeed(none());
 }
 
-/**
- * The people whose machines the call may reach: the owner, who always
- * lets, each follower of the task or the Manager with whether their switch
- * is on, and a local agent's starter, whose own machine that agent always
- * reaches whatever their switch says (`candidatesOf`).
- */
 function peopleOf(routing: MachineRouting) {
   return Effect.gen(function* () {
     const owner: Person = { userId: routing.userId, lets: true };
@@ -158,7 +105,6 @@ function peopleOf(routing: MachineRouting) {
   });
 }
 
-/** The machines of the people given, each with whether its owner lets the task's agents use it and whether it listened lately. */
 function machinesOfPeople(people: readonly Person[]) {
   return Effect.gen(function* () {
     const lets = new Map(people.map((person) => [person.userId, person.lets]));
@@ -175,7 +121,6 @@ function machinesOfPeople(people: readonly Person[]) {
   });
 }
 
-/** The machines a call made under the routing given may reach, as `machinesOfPeople` reads them, a local agent's own machine let whatever its owner's switch says. */
 function candidatesOf(routing: MachineRouting) {
   return Effect.map(Effect.flatMap(peopleOf(routing), machinesOfPeople), (candidates) =>
     candidates.map((machine) =>
@@ -192,24 +137,20 @@ function routed(machine: CommandMachine): RoutedMachine {
   };
 }
 
-/** A machine as a refusal lists it: its name and its owner's. */
 function listed(machine: CommandMachine): string {
-  return `${machine.name} (${machine.ownerName})`;
+  return `${machine.name} (${machine.ownerName}), id "${machine.id}"`;
 }
 
-/** The machines that could take the call, but the one refused. */
 function othersThan(reachable: readonly CommandMachine[], refused?: CommandMachine) {
   return reachable.filter((machine) => machine.id !== refused?.id);
 }
 
-/** The machines that could take the call, as a refusal ends: named, with who may choose one; a note that there are none otherwise. */
 function othersWords(rest: readonly CommandMachine[]): string {
   if (rest.length === 0) return " No other machine can take it now.";
 
-  return ` It could go to ${rest.map(listed).join("; ")}, once a member makes one this agent's machine from its composer or this call's card.`;
+  return ` It can go to ${rest.map(listed).join("; ")}: pass one's id in \`machine\`, or a member can make one this agent's machine from its composer or this call's card.`;
 }
 
-/** A call refused for the reason given, in the model's words and as data, naming the machines that could take it but the one refused. */
 function refusal(
   why: { readonly code: MachineUnreached; readonly words: string },
   reachable: readonly CommandMachine[],
@@ -226,7 +167,6 @@ function refusal(
   };
 }
 
-/** Why the machine given cannot take a call of the kind given, as data and in the model's words; none where it can. */
 function whyNot(
   machine: Candidate,
   kind: MachineCommandKind,
@@ -252,7 +192,6 @@ function whyNot(
     };
   }
 
-  // Note that a machine whose app never carried its switch up decides on the Mac itself, as before the switch was kept here.
   if (kind === MACHINE_COMMAND_KIND.COMPUTER && machine.computerUse === false) {
     return {
       code: MACHINE_UNREACHED.APPS_OFF,
@@ -263,21 +202,37 @@ function whyNot(
   return undefined;
 }
 
-/** How a call is routed: its kind, whether a Mac of an account listens as its account alone, as one from before machines claimed does, and why it went nowhere where none of the owner's machines could take it. */
+function namedCandidates(candidates: readonly Candidate[], machine: string): readonly Candidate[] {
+  const usable = candidates.filter((candidate) => candidate.lets);
+  const byId = usable.filter((candidate) => candidate.id === machine);
+
+  if (byId.length > 0) return byId;
+  const wanted = cleanMachineName(machine).toLowerCase();
+
+  return usable.filter((candidate) => cleanMachineName(candidate.name).toLowerCase() === wanted);
+}
+
+function unknownMachineWords(machine: string, matched: number): string {
+  const named = JSON.stringify(machine);
+
+  const why =
+    matched === 0
+      ? `no machine this agent may use has the id or name ${named}`
+      : `${matched} machines this agent may use are named ${named}, so name the one you mean by its id`;
+
+  return `Not run: ${why}. Leave \`machine\` out to send it where your calls go by default.`;
+}
+
 export interface RouteAsk {
   readonly kind: MachineCommandKind;
+  readonly machine?: string | undefined;
   readonly accountListening: (userId: string) => TaskStoreEffect<boolean>;
   readonly noMachine: string;
 }
 
-/**
- * Where a call made in the conversation given goes: the agent's pick, else
- * a Manager's asker's default machine, else the owner's, as the module
- * says.
- */
 export function routeOf(
   target: ConversationTarget,
-  { kind, accountListening, noMachine }: RouteAsk,
+  { kind, machine: asked, accountListening, noMachine }: RouteAsk,
 ): TaskStoreEffect<MachineRoute> {
   return Effect.gen(function* () {
     const routing = yield* machineRoutingOf(target);
@@ -293,7 +248,21 @@ export function routeOf(
         : refusal(why, reachable, machine);
     };
 
-    // Note that a pick that cannot take the call refuses it, since moving it to another machine without a word could run it where the developer didn't mean.
+    if (asked !== undefined) {
+      const named = namedCandidates(candidates, asked);
+      const [only] = named;
+
+      if (only !== undefined && named.length === 1) return to(only);
+
+      return refusal(
+        {
+          code: MACHINE_UNREACHED.UNKNOWN_MACHINE,
+          words: unknownMachineWords(asked, named.length),
+        },
+        reachable,
+      );
+    }
+
     if (routing.targetDeviceId !== null) {
       const picked = candidates.find((machine) => machine.id === routing.targetDeviceId);
 
@@ -308,7 +277,16 @@ export function routeOf(
       );
     }
 
-    // Note that the asker's default is passed over only where they don't let the Manager use their machines or have none: one that cannot take the call now refuses it, rather than moving it to the owner's Mac without a word.
+    const own = candidates.find((candidate) => candidate.id === routing.deviceId);
+
+    const ownTakes =
+      own !== undefined &&
+      own.online &&
+      whyNotHere(own) === undefined &&
+      (kind !== MACHINE_COMMAND_KIND.COMPUTER || own.platform === DEVICE_PLATFORM.DARWIN);
+
+    if (own !== undefined && ownTakes) return to(own);
+
     if (routing.managerId !== null) {
       const asker = yield* turnAsker(target);
 
@@ -327,7 +305,6 @@ export function routeOf(
       return to(ownersDefault);
     }
 
-    // A Mac from before machines claimed commands listens as its account alone, and takes what is queued for none.
     const ownersOnline = candidates.some(
       (machine) => machine.userId === routing.userId && machine.online,
     );
@@ -342,7 +319,6 @@ export function routeOf(
   });
 }
 
-/** A machine as a list names it (`ListedMachine`). */
 function listedOf(machine: Candidate): ListedMachine {
   return {
     ...routed(machine),
@@ -352,12 +328,6 @@ function listedOf(machine: Candidate): ListedMachine {
   };
 }
 
-/**
- * The machines a call made in the conversation given may reach by policy,
- * those whose owners let the task's agents use them, online or not, the
- * one that listened last first: what an agent's default machine may be set
- * to, and what the panel lists to pick one from.
- */
 export function defaultMachinesOf(
   target: ConversationTarget,
 ): TaskStoreEffect<readonly ListedMachine[]> {
@@ -368,12 +338,6 @@ export function defaultMachinesOf(
   });
 }
 
-/**
- * The machines of a task's followers, each with whether its owner lets the
- * task's agents use it and whether it listened lately, as a follower's card
- * lists them, read for the account given; none where the account does not
- * reach the task.
- */
 export function followerMachinesOf(
   userId: string,
   taskId: string,

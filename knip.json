@@ -1,7 +1,16 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreDependencies": ["effect", "emojibase-data", "oxlint", "turbo"],
-  "ignoreBinaries": ["afconvert", "iconutil", "ditto", "openssl", "shasum", "tiffutil"],
+  "ignoreBinaries": [
+    "afconvert",
+    "iconutil",
+    "ditto",
+    "openssl",
+    "shasum",
+    "sips",
+    "tiffutil",
+    "xcode-select"
+  ],
   "workspaces": {
     ".": {
       "entry": [
@@ -21,6 +30,8 @@
         "src/utility/stall-watch.ts",
         "src/renderer/index.tsx",
         "src/renderer/call/index.tsx",
+        "src/renderer/permission-guide/index.tsx",
+        "src/renderer/permission-coach/index.tsx",
         "src/renderer/styles/index.css",
         "src/renderer/session-recorder/index.ts",
         "scripts/*.mjs",
@@ -54,10 +65,6 @@
         "@expo-google-fonts/geist-mono"
       ]
     },
-    "apps/e2e": {
-      "entry": ["playwright.config.ts", "specs/**/*.e2e.ts", "server/e2e-server.ts"],
-      "project": ["*.ts", "specs/**", "server/**", "support/**"]
-    },
     "apps/catalog": {
       "project": ["src/**"],
       "ignoreDependencies": ["playwright"]
@@ -66,6 +73,9 @@
       "entry": [
         "server/routes/**/*.ts",
         "server/orpc-route.ts",
+        "server/workflows/workspace-drive-build.ts",
+        "server/workflows/agent-repository-copy.ts",
+        "server/workflows/web-workflow-steps.ts",
         "src/*.tsx",
         "src/app/main.tsx",
         "src/entry-server.tsx",
@@ -112,16 +122,24 @@
     },
     "tools/claude-code-probe": {
       "entry": ["src/sandbox/driver.mjs"],
-      "project": ["src/**", "tests/**"],
+      "project": ["src/**"],
       "ignoreDependencies": ["@anthropic-ai/claude-agent-sdk"]
     },
     "tools/demo-postgres": {
       "entry": ["demo-postgres.ts"],
       "project": ["*.ts"]
     },
+    "tools/manager-switch-check": {
+      "entry": ["src/check.ts"],
+      "project": ["src/**"]
+    },
     "tools/oxlint/vespin": {
       "entry": ["index.ts", "repository-guard.ts"],
       "project": ["**/*.ts"]
+    },
+    "tools/strip-comments": {
+      "entry": ["src/cli.ts", "src/rules.ts", "src/tree-sitter-read.ts"],
+      "project": ["src/**"]
     },
     "tools/polish": {
       "entry": ["polish-shots.ts"],

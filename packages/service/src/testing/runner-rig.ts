@@ -1,11 +1,3 @@
-/**
- * runner-rig.ts -- an agent's runner driven end to end through the service in a test: its launches read as the sandbox fake started them, its events posted to the real events route, and the developer's lines written as a Start writes them.
- *
- * Only the runner, Vercel, and the Mac are faked (`runner-sandbox-fake.ts`);
- * the sessions, the events route, and the store are the service's own.
- * Synthetic accounts, tokens, and ids throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -44,11 +36,9 @@ import {
 export const RIG_ORIGIN = "https://app.test";
 const RIG_SERVICE_HOST = "app.test";
 
-/** The query a runner's URLs name its launch by. */
 const LAUNCH_QUERY = "runnerLaunch";
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 
-/** The deployment's environment: its key ring alone, and nothing of ours to pay or count with. */
 export const RIG_ENVIRONMENT: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
   posthogProjectId: undefined,
@@ -62,7 +52,6 @@ export const RIG_ENVIRONMENT: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
-/** The key ring the environment seals credentials under. */
 export const rigKeyRing = () => {
   const ring = parseKeyRing(Redacted.make(RING));
   assert.ok(Result.isSuccess(ring));
@@ -70,12 +59,10 @@ export const rigKeyRing = () => {
   return ring.success;
 };
 
-/** Events numbered from the one given, as a runner posts them. */
 export const numbered = (from: number, said: readonly unknown[]): readonly RunnerEvent[] =>
   // SAFETY: each message is one the harness or the runner emits, written in its JSON shape.
   said.map((message, index) => ({ sequence: from + index, message }) as RunnerEvent);
 
-/** A launch's runner as a case reads it: how it reaches the events route, where it numbers its events from, the developer's words of each message it is handed, and whether each of those it is handed first was resent. */
 export interface Launched {
   readonly bearer: string;
   readonly launch: number;
@@ -84,22 +71,18 @@ export interface Launched {
   readonly resent: readonly boolean[];
 }
 
-/** The developer's words of a message line, past the turn's own words that lead it. */
 export const wordsOf = (line: InputLine): readonly string[] =>
   line.type === INPUT_LINE.MESSAGE
     ? line.content.slice(1).flatMap((block) => (block.type === "text" ? [block.text] : []))
     : [];
 
-/** Whether a message line was resent to a session that holds it. */
 export const resentOf = (line: InputLine): readonly boolean[] =>
   line.type === INPUT_LINE.MESSAGE ? [line.resent === true] : [];
 
-/** The launch a runner's config names in its URLs. */
 export const launchNamed = (config: RunnerConfig) =>
   Number(new URL(config.eventsUrl).searchParams.get(LAUNCH_QUERY));
 
-/** The lines a sandbox's launch is handed, as the line store hands them. */
-export const sandboxLines = (userId: string, command: FakeCommand) =>
+const sandboxLines = (userId: string, command: FakeCommand) =>
   Effect.gen(function* () {
     const { config } = stdinRead(command, readRunnerConfig);
     assert.ok(command.agentId !== undefined);
@@ -113,7 +96,6 @@ export const sandboxLines = (userId: string, command: FakeCommand) =>
     return read.map((row) => readInputLine(JSON.parse(row.text)));
   });
 
-/** A sandbox's launch as its command was started: its bearer as the firewall swaps it in, and its lines as the line store hands them. */
 export const sandboxLaunch = (
   api: ReturnType<typeof runnerSandboxApi>,
   userId: string,
@@ -136,7 +118,6 @@ export const sandboxLaunch = (
     return launched;
   });
 
-/** The events route over the test's store, its turns handed on to the harnesses given, as a fetch answering its status; past its answer where `after` keeps that work for the case to run, and each turn it settles told `listener`. */
 export const eventsRoute = (
   reached: Layer.Layer<NativeAgentSessions>,
   after: Layer.Layer<AfterResponse> | Layer.Layer<never> = Layer.empty,
@@ -179,14 +160,20 @@ export const eventsRoute = (
       });
   });
 
-/** The developer's line, written awaiting the turn its open queues, as a Start's first line is. */
-export const writtenLine = (agent: Agent, text: string) =>
+export const writtenLine = (agent: Agent, text: string, memberId?: string) =>
   Effect.gen(function* () {
     const clientKey = randomUUID();
     const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
     yield* writer.writeAwaitingLine(
       { userId: agent.userId, conversationId: agent.conversationId },
-      { text, clientKey, sender: { kind: MESSAGE_SENDER.APP } },
+      {
+        text,
+        clientKey,
+        sender:
+          memberId === undefined
+            ? { kind: MESSAGE_SENDER.APP }
+            : { kind: MESSAGE_SENDER.MEMBER, userId: memberId },
+      },
       Effect.succeed(true),
     );
 

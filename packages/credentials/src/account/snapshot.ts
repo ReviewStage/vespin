@@ -1,13 +1,11 @@
+import { SOCIAL_PROVIDER, type SocialProvider } from "@repo/features/sign-in-provider";
 import { SIGN_IN_FAILURE } from "@repo/features/words";
 import type { UnparsedWireValue } from "@repo/wire";
 import { Schema } from "effect";
 
-export const ACCOUNT_PROVIDER = {
-  GOOGLE: "google",
-  GITHUB: "github",
-} as const;
+export const ACCOUNT_PROVIDER = SOCIAL_PROVIDER;
 
-export type AccountProvider = (typeof ACCOUNT_PROVIDER)[keyof typeof ACCOUNT_PROVIDER];
+export type AccountProvider = SocialProvider;
 
 export function isAccountProvider(value: UnparsedWireValue): value is AccountProvider {
   return value === ACCOUNT_PROVIDER.GOOGLE || value === ACCOUNT_PROVIDER.GITHUB;
@@ -19,48 +17,26 @@ export const ACCOUNT_STATUS = {
   SIGNED_IN: "signed-in",
 } as const;
 
-/**
- * An account snapshot as it crosses to a window: what an act that answers the
- * account carries back to the window that asked.
- */
 export const accountSnapshotSchema = Schema.Union([
   Schema.Struct({ status: Schema.Literal(ACCOUNT_STATUS.SIGNED_OUT) }),
   Schema.Struct({ status: Schema.Literal(ACCOUNT_STATUS.SIGNING_IN) }),
   Schema.Struct({
     status: Schema.Literal(ACCOUNT_STATUS.SIGNED_IN),
-    /**
-     * The account's own id, the service's `sub` (`client.ts`'s
-     * `AccountIdentity`), which is how the window tells the signed-in
-     * member's work from a teammate's. Absent for an identity stored
-     * without one, where the window names nobody You.
-     */
     id: Schema.optionalKey(Schema.String),
     email: Schema.String,
     name: Schema.optionalKey(Schema.String),
-    /**
-     * The provider's own avatar for the signed-in user, kept only when it
-     * lives on a host this build pins in the renderer's image policy.
-     */
     pictureUrl: Schema.optionalKey(Schema.String),
     provider: Schema.Literals(Object.values(ACCOUNT_PROVIDER)),
-    /**
-     * True while a maintainer is signed in as the account from the web
-     * (Better Auth's `session.impersonatedBy`), which the web panel draws
-     * its Viewing as banner by; absent everywhere else, the Mac always.
-     */
     impersonated: Schema.optionalKey(Schema.Literal(true)),
   }),
 ]);
 
-/** Renderer-safe identity. OAuth tokens never cross the preload boundary. */
 export type AccountSnapshot = typeof accountSnapshotSchema.Type;
 
-/** The signed-in account's own id, or none while nobody is signed in or the identity stored names none. */
 export function signedInAccountId(account: AccountSnapshot | undefined): string | undefined {
   return account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.id : undefined;
 }
 
-/** A sign-in's answer as it crosses to the window that began it. */
 export const signInAnswerSchema = Schema.Union([
   Schema.Struct({ account: accountSnapshotSchema }),
   Schema.Struct({ failure: Schema.Literals(Object.values(SIGN_IN_FAILURE)) }),

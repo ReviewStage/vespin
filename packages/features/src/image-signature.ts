@@ -1,23 +1,19 @@
 import { INBOX_IMAGE_TYPE, type InboxImageType } from "./inbox-wire.js";
 
-/**
- * image-signature.ts -- what a picture's first bytes say it is: a PNG, a JPEG, or a WebP, or none of the three, and the size its header states.
- *
- * A file's name and a `data:` URL's label say nothing about what the bytes
- * hold, and a picture is served under its type, so every picture the
- * service keeps is sniffed by its signature: an inbox image read from an
- * agent's sandbox (`coder-host/inbox-image.ts`), a workspace's photo
- * (`workspace-wire.ts`), and a picture a tool answered an agent
- * (`browser/browser-tool.ts`) alike. A kept picture's size is read
- * from its header as well, so a reader can hold its place before its bytes
- * arrive.
- */
-
-/** The bytes a signature is read from: WebP's reaches the twelfth. */
 export const SIGNATURE_BYTES = 12;
+
+export const PICTURE_TYPE = {
+  ...INBOX_IMAGE_TYPE,
+  GIF: "image/gif",
+  ICO: "image/x-icon",
+} as const;
+
+export type PictureType = (typeof PICTURE_TYPE)[keyof typeof PICTURE_TYPE];
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 const JPEG_SIGNATURE = [0xff, 0xd8, 0xff] as const;
+const GIF_SIGNATURE = [0x47, 0x49, 0x46, 0x38] as const;
+const ICO_SIGNATURE = [0x00, 0x00, 0x01, 0x00] as const;
 const RIFF = [0x52, 0x49, 0x46, 0x46] as const;
 const WEBP = [0x57, 0x45, 0x42, 0x50] as const;
 
@@ -25,18 +21,32 @@ function startsWith(bytes: Uint8Array, signature: readonly number[], at = 0): bo
   return signature.every((byte, index) => bytes[at + index] === byte);
 }
 
-/** The type the bytes' signature says they are, or nothing for bytes that are none of the three. */
-export function sniffImageType(bytes: Uint8Array): InboxImageType | undefined {
-  if (startsWith(bytes, PNG_SIGNATURE)) return INBOX_IMAGE_TYPE.PNG;
+const INBOX_IMAGE_TYPES: ReadonlySet<string> = new Set(Object.values(INBOX_IMAGE_TYPE));
 
-  if (startsWith(bytes, JPEG_SIGNATURE)) return INBOX_IMAGE_TYPE.JPEG;
+function isInboxImageType(type: PictureType): type is InboxImageType {
+  return INBOX_IMAGE_TYPES.has(type);
+}
 
-  if (startsWith(bytes, RIFF) && startsWith(bytes, WEBP, 8)) return INBOX_IMAGE_TYPE.WEBP;
+export function sniffPictureType(bytes: Uint8Array): PictureType | undefined {
+  if (startsWith(bytes, PNG_SIGNATURE)) return PICTURE_TYPE.PNG;
+
+  if (startsWith(bytes, JPEG_SIGNATURE)) return PICTURE_TYPE.JPEG;
+
+  if (startsWith(bytes, GIF_SIGNATURE)) return PICTURE_TYPE.GIF;
+
+  if (startsWith(bytes, RIFF) && startsWith(bytes, WEBP, 8)) return PICTURE_TYPE.WEBP;
+
+  if (startsWith(bytes, ICO_SIGNATURE)) return PICTURE_TYPE.ICO;
 
   return undefined;
 }
 
-/** A picture's size in pixels, as its header states it. */
+export function sniffImageType(bytes: Uint8Array): InboxImageType | undefined {
+  const type = sniffPictureType(bytes);
+
+  return type !== undefined && isInboxImageType(type) ? type : undefined;
+}
+
 export interface ImageDimensions {
   readonly width: number;
   readonly height: number;
@@ -60,7 +70,6 @@ function littleEndian24(bytes: Uint8Array, at: number): number {
   return littleEndian16(bytes, at) | ((bytes[at + 2] ?? 0) << 16);
 }
 
-/** A PNG's size: the first chunk is always IHDR, its width and height big-endian after its type. */
 function pngDimensions(bytes: Uint8Array): ImageDimensions | undefined {
   if (bytes.length < 24 || !startsWith(bytes, IHDR, 12)) return undefined;
   const width = (bytes[16] ?? 0) * 2 ** 24 + ((bytes[17] ?? 0) << 16) + bigEndian16(bytes, 18);
@@ -69,30 +78,21 @@ function pngDimensions(bytes: Uint8Array): ImageDimensions | undefined {
   return { width, height };
 }
 
-/** Whether a JPEG marker starts a frame, whose header states the size: SOF0 to SOF15, less DHT, JPG, and DAC, which share the range. */
 function isFrameMarker(marker: number): boolean {
   return marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
 }
 
-/** The marker of the segment EXIF stands in, and the bytes its payload opens with. */
 const APP1 = 0xe1;
 const EXIF_HEADER = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00] as const;
 
-/** A TIFF header's byte orders: Intel's little-endian `II`, Motorola's big-endian `MM`. */
 const TIFF_LITTLE_ENDIAN = [0x49, 0x49] as const;
 const TIFF_BIG_ENDIAN = [0x4d, 0x4d] as const;
 
-/** The EXIF tag saying how the stored pixels turn to be seen, and the bytes an IFD entry takes. */
 const ORIENTATION_TAG = 0x0112;
 const IFD_ENTRY_BYTES = 12;
 
-/** The orientations, of EXIF's eight, that turn the stored pixels a quarter, so the picture is seen with its width and height swapped. */
 const QUARTER_TURNS: ReadonlySet<number> = new Set([5, 6, 7, 8]);
 
-/**
- * The orientation an EXIF payload's first IFD states, read from the TIFF
- * header at `tiff`; nothing where it states none or is cut short.
- */
 function exifOrientation(bytes: Uint8Array, tiff: number, end: number): number | undefined {
   const little = startsWith(bytes, TIFF_LITTLE_ENDIAN, tiff);
 
@@ -118,16 +118,6 @@ function exifOrientation(bytes: Uint8Array, tiff: number, end: number): number |
   return undefined;
 }
 
-/**
- * A JPEG's size as it is seen, read from its first frame header. Note that
- * the segments before it are stepped over by their stated lengths rather
- * than scanned for a marker byte, because a thumbnail inside an EXIF
- * segment holds frame markers of its own; and that an EXIF orientation
- * turning the pixels a quarter swaps the frame's width and height, because
- * every browser and image view draws a picture turned as it says, as macOS
- * writes a screenshot of a landscape iPad's simulator: its pixels stood
- * portrait, and its orientation turning them to landscape.
- */
 function jpegDimensions(bytes: Uint8Array): ImageDimensions | undefined {
   let at = 2;
   let orientation: number | undefined;
@@ -136,7 +126,6 @@ function jpegDimensions(bytes: Uint8Array): ImageDimensions | undefined {
     if (bytes[at] !== 0xff) return undefined;
     const marker = bytes[at + 1] ?? 0;
 
-    // A fill byte, or a marker that stands alone with no length after it.
     if (marker === 0xff) {
       at += 1;
       continue;
@@ -158,7 +147,6 @@ function jpegDimensions(bytes: Uint8Array): ImageDimensions | undefined {
 
     const next = at + 2 + bigEndian16(bytes, at + 2);
 
-    // Note that only the first EXIF segment is read, as a browser reads it.
     if (marker === APP1 && orientation === undefined && startsWith(bytes, EXIF_HEADER, at + 4)) {
       orientation = exifOrientation(bytes, at + 4 + EXIF_HEADER.length, next);
     }
@@ -169,7 +157,6 @@ function jpegDimensions(bytes: Uint8Array): ImageDimensions | undefined {
   return undefined;
 }
 
-/** A WebP's size from its first chunk: a lossy frame's, a lossless bitstream's, or the extended canvas's. */
 function webpDimensions(bytes: Uint8Array): ImageDimensions | undefined {
   if (bytes.length < 30) return undefined;
 
@@ -193,7 +180,6 @@ function webpDimensions(bytes: Uint8Array): ImageDimensions | undefined {
   return undefined;
 }
 
-/** The base64 a held picture's size is read from: enough for a JPEG's frame header after a camera's EXIF segment, which runs to 64 KB, four characters to three bytes, so it cuts on a whole group. */
 const SIZE_HEAD_CHARS = 128 * 1024;
 
 const DIMENSIONS_OF = {
@@ -202,7 +188,6 @@ const DIMENSIONS_OF = {
   [INBOX_IMAGE_TYPE.WEBP]: webpDimensions,
 } as const satisfies Record<InboxImageType, (bytes: Uint8Array) => ImageDimensions | undefined>;
 
-/** The size a picture of the given type states in its header; nothing where the header is cut short or states no size. */
 export function imageDimensions(
   bytes: Uint8Array,
   type: InboxImageType,
@@ -215,7 +200,6 @@ export function imageDimensions(
   return dimensions;
 }
 
-/** The size a picture held as base64 states in its header, read from its head alone, so a reader can stand it at its shape before it decodes; nothing where its bytes are no PNG, JPEG, or WebP, or state no size. */
 export function base64PictureSize(base64: string): ImageDimensions | undefined {
   const head = Uint8Array.from(atob(base64.slice(0, SIZE_HEAD_CHARS)), (char) =>
     char.charCodeAt(0),

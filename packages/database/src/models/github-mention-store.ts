@@ -1,3 +1,4 @@
+import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -8,29 +9,11 @@ import { githubInstallation } from "../schemas/github-installation.js";
 import { githubMentionAgent } from "../schemas/github-mention.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
-/**
- * github-mention-store.ts -- who a mention of our GitHub App's bot is from, and the agents such a mention started.
- *
- * A comment that names the App's bot is read as the member who wrote it:
- * the member of the workspace the delivery's installation stands for whose
- * linked GitHub account is the comment's author, by GitHub's own id for it
- * (`githubMentionMember`). An installation stands for exactly one
- * workspace (`github_installation`'s key), and only one GitHub still runs
- * answers (`githubMentionWorkspace`). An agent a mention started is kept with where the comment stood
- * (`recordGitHubMentionAgent`), and its first settled turn claimed once for
- * the reply posted there (`claimGitHubMentionTurn`). Every function is an
- * effect over the ambient `SqlClient`.
- */
-
-/** Better Auth's provider id for a GitHub account row. */
-const GITHUB_PROVIDER_ID = "github";
-
 const MentionPlaceSchema = Schema.Struct({
   repository: Schema.String,
   number: Schema.Number,
 });
 
-/** Where the comment that started an agent stood: the repository as GitHub spelled it, and the issue's or pull request's number. */
 export type GitHubMentionPlace = typeof MentionPlaceSchema.Type;
 
 const findInstallationWorkspace = SqlSchema.findOneOption({
@@ -62,7 +45,7 @@ const findMentionMember = SqlSchema.findOneOption({
         .where(
           and(
             eq(member.organizationId, organizationId),
-            eq(account.providerId, GITHUB_PROVIDER_ID),
+            eq(account.providerId, SOCIAL_PROVIDER.GITHUB),
             eq(account.accountId, githubUserId),
           ),
         )
@@ -112,7 +95,6 @@ const claimMentionTurn = SqlSchema.findOneOption({
     ),
 });
 
-/** The workspace the installation stands for, while GitHub still runs it; nothing for one no workspace connected, or one removed or suspended. */
 export function githubMentionWorkspace(
   installationId: number,
 ): TaskStoreEffect<Option.Option<string>> {
@@ -121,7 +103,6 @@ export function githubMentionWorkspace(
   );
 }
 
-/** The member of the workspace whose linked GitHub account GitHub names by the id given, the latest linked where more than one is; nothing where none is. */
 export function githubMentionMember(
   organizationId: string,
   githubUserId: string,
@@ -131,14 +112,12 @@ export function githubMentionMember(
   );
 }
 
-/** Keeps the agent a mention started, with where the comment stood; one kept already stands. */
 export function recordGitHubMentionAgent(
   started: { readonly agentId: string; readonly userId: string } & GitHubMentionPlace,
 ): TaskStoreEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) => insertMentionAgent({ ...started, now }));
 }
 
-/** Where the agent's first settled turn is posted, claimed for the turn as it is read; nothing for an agent no mention started, or one whose first turn was posted. */
 export function claimGitHubMentionTurn(
   agentId: string,
   turnId: string,

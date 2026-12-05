@@ -1,73 +1,81 @@
-/**
- * sidebar-agents-model.ts -- the sidebar's agents grouped under their Manager: which agents stand while they are open, each under the Manager it works under, and the rest under Other agents.
- *
- * The sidebar lists agents, not tasks. An agent works under the Manager
- * `managerOfAgent` names, its task's, else the one that started it, and
- * stands nested under that Manager's row wherever the row is drawn. One whose
- * Manager is none, or one the reader cannot see (another member's Chief of
- * Staff, an archived Manager), stands under Other agents at the end. Every
- * member sees every agent the live list carries, whoever started it.
- *
- * An agent stands only while it is open (`agentStandsOpen`): at work, waiting
- * on someone, unread, with a pull request open or a draft, or shown. One that
- * finished and holds nothing more of the reader's drops off, as a finished
- * automation run's task drops off the old task list (`finished-runs.ts`);
- * an archived one never stands. An agent the reader pinned or put in one of
- * their sections stands there alone, whatever its state, so it is kept
- * apart from the groups (`apart`). A Manager itself is no agent of a
- * group: its row heads one.
- *
- * DOM-free, so the iOS app's sidebar groups its agents by the same rule.
- */
-
-import { AGENT_STATUS, type AgentSummary } from "./agent-wire.js";
+import { agentAtWork } from "./agent-status.js";
+import { type AgentSummary, type ListedAgent, PULL_REQUEST_STATE } from "./agent-wire.js";
 import { type ManagedAgent, managerOfAgent } from "./manager-of-agent.js";
+import { inPinOrder, type PinPlace } from "./pin-order.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
-import type { TaskSummary } from "./task-wire.js";
-import { isManager } from "./workspace-managers-model.js";
+import type { TaskSection, TaskSections } from "./task-section-wire.js";
+import { sectionedTasks } from "./task-sections-model.js";
+import type { TaskAgentPin, TaskSummary } from "./task-wire.js";
+import {
+  isChiefOfStaff,
+  isManager,
+  type ManagerSort,
+  sortedManagers,
+} from "./workspace-managers-model.js";
 
-/** What of an agent the grouping reads. */
+export const SIDEBAR_AGENT_HEAD = {
+  CHIEF_OF_STAFF: "Chief of Staff",
+  PINNED: "Pinned",
+  MANAGERS: "Managers",
+  OTHER_AGENTS: "Other agents",
+} as const;
+
+export const OTHER_AGENTS_FOLD = "other-agents";
+
+export const OPEN_PULL_REQUEST_STATES: ReadonlySet<string> = new Set([
+  PULL_REQUEST_STATE.OPEN,
+  PULL_REQUEST_STATE.DRAFT,
+]);
+
 export type GroupedAgent = ManagedAgent &
   Pick<
     AgentSummary,
-    "id" | "kind" | "status" | "archivedAt" | "pendingApprovals" | "createdAt" | "runStartedAt"
+    | "id"
+    | "kind"
+    | "status"
+    | "archivedAt"
+    | "pendingApprovals"
+    | "createdAt"
+    | "runStartedAt"
+    | "startedBy"
   > & { readonly settledAt?: number };
 
-/** What else holds a finished agent in the sidebar, as the reader's window knows it. */
+export type GroupedTask = Pick<TaskSummary, "manager" | "assignee">;
+
 export interface AgentHolds {
-  /** Whether the agent reads unread: a Manager's chat, else its task. */
   readonly unread: (agent: GroupedAgent) => boolean;
-  /** The agents with a thread waiting on the reader. */
   readonly waiting: ReadonlySet<string>;
-  /** The agents with a pull request open or a draft. */
   readonly pullRequestOpen: ReadonlySet<string>;
-  /** The agent the window shows, which stands while it does; none while it shows none. */
   readonly shown: string | undefined;
 }
 
-/** The agents grouped: each Manager's agents by its id, and those under none the reader sees. */
 export interface SidebarAgentGroups<Agent> {
   readonly byManager: ReadonlyMap<string, readonly Agent[]>;
   readonly other: readonly Agent[];
 }
 
-/** The statuses an agent works under. */
-const WORKING: ReadonlySet<string> = new Set([AGENT_STATUS.STARTING, AGENT_STATUS.RUNNING]);
-
-/** No agents, the same list each time. */
 const NONE: readonly never[] = [];
 
-/** Newest moved first, by id among those that moved at one instant, so the order never flickers. */
 function newestMovedFirst(a: GroupedAgent, b: GroupedAgent): number {
   return agentLastMovedAt(b) - agentLastMovedAt(a) || a.id.localeCompare(b.id);
 }
 
-/** Whether `agent` stands in the sidebar's groups: unarchived, and at work, waiting, unread, with a pull request open, or shown. */
+function agentIsReaders(
+  agent: GroupedAgent,
+  taskById: ReadonlyMap<string, GroupedTask>,
+  readerId: string | undefined,
+): boolean {
+  if (readerId === undefined) return true;
+  const assignee = agent.taskId === null ? undefined : taskById.get(agent.taskId)?.assignee;
+
+  return (assignee ?? agent.startedBy)?.userId === readerId;
+}
+
 function agentStandsOpen(agent: GroupedAgent, holds: AgentHolds): boolean {
   if (agent.archivedAt !== undefined) return false;
 
   return (
-    WORKING.has(agent.status) ||
+    agentAtWork(agent.status) ||
     (agent.pendingApprovals?.length ?? 0) > 0 ||
     holds.waiting.has(agent.id) ||
     holds.pullRequestOpen.has(agent.id) ||
@@ -76,25 +84,22 @@ function agentStandsOpen(agent: GroupedAgent, holds: AgentHolds): boolean {
   );
 }
 
-/**
- * The agents of `agents` that stand open, each under the Manager it works
- * under where `managerIds` names that Manager one the reader sees, else under
- * Other agents; newest moved first in each. A Manager, and an agent `apart`
- * names (pinned, or in a section), is in no group.
- */
 export function sidebarAgentGroups<Agent extends GroupedAgent>(input: {
   readonly agents: readonly Agent[];
   readonly managerIds: ReadonlySet<string>;
-  readonly taskById: ReadonlyMap<string, Pick<TaskSummary, "manager">>;
+  readonly taskById: ReadonlyMap<string, GroupedTask>;
+  readonly readerId: string | undefined;
   readonly holds: AgentHolds;
   readonly apart: ReadonlySet<string>;
 }): SidebarAgentGroups<Agent> {
-  const { managerIds, taskById, holds, apart } = input;
+  const { managerIds, taskById, readerId, holds, apart } = input;
   const byManager = new Map<string, Agent[]>();
   const other: Agent[] = [];
 
   for (const agent of input.agents) {
-    if (isManager(agent) || apart.has(agent.id) || !agentStandsOpen(agent, holds)) continue;
+    if (isManager(agent) || apart.has(agent.id)) continue;
+
+    if (!agentIsReaders(agent, taskById, readerId) || !agentStandsOpen(agent, holds)) continue;
     const managerId = managerOfAgent(agent, taskById, managerIds);
 
     if (managerId === undefined || !managerIds.has(managerId)) {
@@ -111,4 +116,114 @@ export function sidebarAgentGroups<Agent extends GroupedAgent>(input: {
   for (const group of byManager.values()) group.sort(newestMovedFirst);
 
   return { byManager, other: other.length === 0 ? NONE : other.sort(newestMovedFirst) };
+}
+
+export interface PinnedAgent<Agent = ListedAgent> {
+  readonly agent: Agent;
+  readonly place: PinPlace;
+}
+
+export function pinnedAgentsOf<Agent extends Pick<AgentSummary, "archivedAt">>(
+  pins: readonly TaskAgentPin[],
+  agentOf: (agentId: string) => Agent | undefined,
+): PinnedAgent<Agent>[] {
+  const pinned = pins.flatMap((pin): PinnedAgent<Agent>[] => {
+    const agent = agentOf(pin.agentId);
+
+    return agent === undefined || agent.archivedAt !== undefined
+      ? []
+      : [{ agent, place: { position: pin.pinPosition, at: pin.pinnedAt } }];
+  });
+
+  return inPinOrder(pinned, (each) => each.place);
+}
+
+interface SidebarAgentSection {
+  readonly section: TaskSection;
+  readonly agents: readonly ListedAgent[];
+}
+
+export interface SidebarAgentList extends SidebarAgentGroups<ListedAgent> {
+  readonly chief: ListedAgent | undefined;
+  readonly pinned: readonly ListedAgent[];
+  readonly sections: readonly SidebarAgentSection[];
+  readonly managers: readonly ListedAgent[];
+}
+
+export function sidebarAgentList(input: {
+  readonly workspaceId: string | undefined;
+  readonly agents: readonly ListedAgent[];
+  readonly managers: readonly ListedAgent[];
+  readonly chief: ListedAgent | undefined;
+  readonly pins: readonly TaskAgentPin[];
+  readonly sections: TaskSections;
+  readonly sort: ManagerSort;
+  readonly taskById: ReadonlyMap<string, GroupedTask>;
+  readonly readerId: string | undefined;
+  readonly holds: AgentHolds;
+}): SidebarAgentList {
+  const { agents, chief } = input;
+  const byId = new Map(agents.map((agent) => [agent.id, agent]));
+
+  const pinned = pinnedAgentsOf(input.pins, (agentId) => {
+    const agent = byId.get(agentId);
+
+    return agent === undefined || isChiefOfStaff(agent) ? undefined : agent;
+  }).map(({ agent }) => agent);
+
+  const pinnedIds = new Set(pinned.map((agent) => agent.id));
+
+  const sectioned = sectionedTasks(
+    input.sections,
+    input.workspaceId,
+    [],
+    agents.filter((agent) => !pinnedIds.has(agent.id) && !isChiefOfStaff(agent)),
+  );
+
+  const apart = new Set([...pinnedIds, ...sectioned.agentIds]);
+
+  const managerIds = new Set([
+    ...input.managers.map((manager) => manager.id),
+    ...(chief === undefined ? [] : [chief.id]),
+  ]);
+
+  const groups = sidebarAgentGroups({
+    agents,
+    managerIds,
+    taskById: input.taskById,
+    readerId: input.readerId,
+    holds: input.holds,
+    apart,
+  });
+
+  const managers = sortedManagers(
+    input.managers.filter((manager) => !apart.has(manager.id) && !isChiefOfStaff(manager)),
+    input.sort,
+  );
+
+  return {
+    chief,
+    pinned,
+    sections: sectioned.sections.map((drawn) => ({
+      section: drawn.section,
+      agents: drawn.managers.map(({ agent }) => agent),
+    })),
+    managers,
+    byManager: groups.byManager,
+    other: groups.other,
+  };
+}
+
+export function sidebarAgentsDrawn(list: SidebarAgentList): readonly ListedAgent[] {
+  const tops = [
+    ...(list.chief === undefined ? [] : [list.chief]),
+    ...list.pinned,
+    ...list.sections.flatMap((drawn) => drawn.agents),
+    ...list.managers,
+  ];
+
+  return [
+    ...tops.flatMap((agent) => [agent, ...(list.byManager.get(agent.id) ?? NONE)]),
+    ...list.other,
+  ];
 }

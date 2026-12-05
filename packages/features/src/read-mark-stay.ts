@@ -1,0 +1,72 @@
+import { READ_MARK, type ReadMark, unreadThroughOf } from "./read-mark.js";
+
+export type StayLook = (id: string, readMark: ReadMark) => void;
+
+export interface ReadMarkStay {
+  readonly open: (id: string) => void;
+  readonly moved: (id: string, at: number | undefined) => void;
+  readonly seen: (id: string) => void;
+  readonly holdUnread: (id: string) => () => boolean;
+}
+
+export interface ChatMark {
+  readonly saidAt?: number | undefined;
+  readonly readThrough?: number | undefined;
+  readonly markedUnread?: boolean | undefined;
+}
+
+export interface ChatStay {
+  readonly agentId: string | undefined;
+  readonly newAfter: number | undefined;
+  readonly newOverOwn: boolean;
+}
+
+export function readMarkStay(look: StayLook): ReadMarkStay {
+  let held = false;
+  let shown: { id: string; at: number | undefined } | undefined;
+
+  const quiet = (id: string, readMark: ReadMark) => {
+    if (!held) look(id, readMark);
+  };
+
+  return {
+    open: (id) => {
+      held = false;
+      shown = undefined;
+      look(id, READ_MARK.READ);
+    },
+    moved: (id, at) => {
+      const was = shown;
+      shown = { id, at };
+
+      if (was?.id !== id || was.at === at) return;
+      quiet(id, READ_MARK.SEEN);
+    },
+    seen: (id) => quiet(id, READ_MARK.SEEN),
+    holdUnread: (id) => {
+      const before = held;
+      held = true;
+
+      return () => {
+        held = before;
+
+        if (!before) look(id, READ_MARK.SEEN);
+
+        return before;
+      };
+    },
+  };
+}
+
+export function openedChatStay(agentId: string | undefined, mark: ChatMark | undefined): ChatStay {
+  const marked = mark?.markedUnread === true;
+
+  const said =
+    mark?.saidAt !== undefined && mark.readThrough !== undefined && mark.saidAt > mark.readThrough;
+
+  return { agentId, newAfter: marked || said ? mark?.readThrough : undefined, newOverOwn: marked };
+}
+
+export function unreadChatStay(agentId: string, sentAt: number): ChatStay {
+  return { agentId, newAfter: unreadThroughOf(sentAt), newOverOwn: true };
+}

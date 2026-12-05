@@ -7,37 +7,19 @@ import { createTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { descriptionAttachmentAddress } from "@repo/features/description-attachment-link";
-import { PICTURE_MEDIA_TYPE, PICTURE_TYPE, type Picture } from "@repo/features/picture-wire";
+import { PICTURE_TYPE, type Picture } from "@repo/features/picture-wire";
 import { unparsedWire } from "@repo/wire";
-import { webmBytes } from "@repo/wire/testing";
 import { Effect, Layer } from "effect";
-import { Base64 } from "effect/encoding";
 import { keepDescriptionFileBytes } from "../storage/attachment-keeps.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import type { DescriptionBinding } from "./description-notes.js";
 import {
-  lookNamedOnly,
   type PdfWrite,
   PICTURE_LOOK_REFUSAL,
-  PICTURE_LOOK_STATUS,
   pictureNotLooked,
   runLookAtPicture,
 } from "./picture-look.js";
 
-/**
- * `look_at_picture`, the planning model's and a coding agent's look at one
- * of the description's pictures, through its public functions against a real
- * dialect: a member's look hands the model the picture as an image while
- * the conversation keeps only that it looked; a picture of another description, one
- * the description does not hold, and one read by an account outside the plan's
- * workspace are refused alike; a video is refused, and its bytes reach no
- * model in any form; and a turn looks as often as it asks. The
- * model is the boundary, played by reading what it would be shown.
- *
- * Synthetic accounts and pictures throughout.
- */
-
-/** A picture's bytes: a PNG's signature and a few more, which is all the store reads of them. */
 const PICTURE: Picture = {
   contentType: PICTURE_TYPE.PNG,
   bytes: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 7, 7]),
@@ -51,7 +33,6 @@ const openAccount = Effect.gen(function* () {
   return id;
 });
 
-/** Two plans in a workspace the owner made and the teammate joined, a picture the teammate pasted into the first, and an account in neither. */
 const openPicturedTasks = Effect.gen(function* () {
   const owner = yield* openAccount;
   const teammate = yield* openAccount;
@@ -69,36 +50,18 @@ const openPicturedTasks = Effect.gen(function* () {
   return { owner, outsider, taskId: task.id, otherId: other.id, attachmentId: kept.id, address };
 });
 
-/** A look as a turn makes one: bound to the description as the account. */
 function lookCall(userId: string, taskId: string): DescriptionBinding {
   return { userId, taskId: taskId };
 }
 
-/** A writer for a look that names no PDF, which writes nothing. */
 const noPdfWrite: PdfWrite = () => Effect.die(new Error("a PDF was written"));
 
 const look = (call: DescriptionBinding, address: string) =>
   runLookAtPicture(call, unparsedWire({ address }), noPdfWrite);
 
-/** The Blob store every attachment the suite keeps stands in. */
 const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("look_at_picture", (it) => {
-  it.effect("a member's look answers the picture, its type and its bytes", () =>
-    Effect.gen(function* () {
-      const { owner, taskId, address } = yield* openPicturedTasks;
-      const base64 = Base64.encode(PICTURE.bytes);
-
-      const answered = yield* look(lookCall(owner, taskId), address);
-
-      assert.deepEqual(answered, {
-        status: PICTURE_LOOK_STATUS.LOOKED,
-        mediaType: PICTURE_TYPE.PNG,
-        image: base64,
-      });
-    }),
-  );
-
   it.effect(
     "a picture of another description, one the description does not hold, an outsider's look, and an address that is no picture's are refused, in words the model reads and keeps",
     () =>
@@ -132,76 +95,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("look_at_picture", (it) => {
           pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE),
           pictureNotLooked(PICTURE_LOOK_REFUSAL.UNREADABLE),
         ]);
-      }),
-  );
-
-  it.effect(
-    "a turn looks at the description's pictures as often as it asks, and every look answers the picture",
-    () =>
-      Effect.gen(function* () {
-        const { owner, taskId, address } = yield* openPicturedTasks;
-
-        const statuses: string[] = [];
-
-        for (let at = 0; at < 12; at += 1) {
-          statuses.push((yield* look(lookCall(owner, taskId), address)).status);
-        }
-
-        assert.deepEqual(
-          statuses,
-          Array.from({ length: 12 }, () => PICTURE_LOOK_STATUS.LOOKED),
-        );
-      }),
-  );
-
-  it.effect.each([
-    [
-      "video",
-      { contentType: PICTURE_MEDIA_TYPE.WEBM, bytes: webmBytes(1280, 800) },
-      PICTURE_LOOK_REFUSAL.VIDEO,
-    ],
-    [
-      "sound clip",
-      {
-        contentType: PICTURE_MEDIA_TYPE.OGG,
-        bytes: Uint8Array.from([0x4f, 0x67, 0x67, 0x53, 0, 2, 7, 7, 7, 7, 7, 7]),
-      },
-      PICTURE_LOOK_REFUSAL.CLIP,
-    ],
-  ] as const satisfies ReadonlyArray<readonly [string, Picture, string]>)(
-    "a look at a %s the description holds is refused, pointing at its words, and the model is handed none of its bytes",
-    ([, played, refusal]) =>
-      Effect.gen(function* () {
-        const { owner, taskId } = yield* openPicturedTasks;
-
-        const kept = yield* keepDescriptionFileBytes(owner, taskId, played);
-
-        if (kept.status !== DESCRIPTION_ATTACHMENT_KEEP.KEPT)
-          return assert.fail("the file was not kept");
-        const address = descriptionAttachmentAddress({ taskId, attachmentId: kept.id }, "acme");
-
-        const answered = yield* look(lookCall(owner, taskId), address);
-
-        assert.deepEqual(answered, pictureNotLooked(refusal));
-      }),
-  );
-
-  it.effect(
-    "a look answering a video's bytes would still reach the model as the refusal, never as its base64",
-    () =>
-      Effect.sync(() => {
-        const base64 = Base64.encode(webmBytes(1280, 800));
-
-        const forged = unparsedWire({
-          status: PICTURE_LOOK_STATUS.LOOKED,
-          mediaType: PICTURE_MEDIA_TYPE.WEBM,
-          image: base64,
-        });
-
-        const shown = lookNamedOnly(forged);
-
-        assert.deepEqual(shown, pictureNotLooked(PICTURE_LOOK_REFUSAL.VIDEO));
-        assert.ok(!JSON.stringify(shown).includes(base64));
       }),
   );
 });

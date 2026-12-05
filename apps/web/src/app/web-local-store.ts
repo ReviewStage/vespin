@@ -1,60 +1,46 @@
-/**
- * web-local-store.ts -- the tab's local store of the account's kept reads in IndexedDB: one database per account, each answer written in one transaction, one tab of an account writing under a Web Lock while every other reads, and the database deleted at sign-out.
- *
- * This is the web's backend of the host's local copy
- * (`LocalStoreBackendSeam`, `@repo/host`'s `local-copy.ts`), so a page load
- * draws each kept read, the task list and the Inbox among them, from what
- * the last load kept and asks the service only past its cursor, as the Mac
- * does from SQLite. It keeps what `local-rows.ts` keeps there, in the same
- * shapes: `row` (each kind's synced rows, as JSON), `held` (the keys each
- * read holds, in its order), `cursor` (each read's cursor, as JSON), and
- * `meta` (the schema hash, `keptRowsHash`). Each answer is written in one
- * readwrite transaction over the first three, so a tab closed mid-write
- * leaves the answer before it whole, and a load reads a read's cursor and
- * its rows in one transaction, so they are always one committed answer's.
- *
- * The tab keeps no queues: its waiting writes and the agent messages the
- * service refused stay in memory for the tab's life, as they did before it
- * kept any store, so two tabs never send each other's writes twice.
- *
- * One tab of an account writes: the one that holds the account's Web Lock,
- * asked for once as the store opens and held until it closes. A tab that
- * finds it held reads the store as each of its reads first stands and
- * writes nothing until it is loaded again, even once the writer closes,
- * because its pool hands the store only what moved since the store's rows
- * it loaded, and those may since have moved under the other tab; a load
- * after the writer closed takes the lock and writes on from the rows it
- * loaded itself. A browser with no Web Locks writes nothing, so it never
- * writes beside another tab.
- *
- * The browser keeps only the store of the account signed in now: an open
- * deletes every other account's, so a session that ended with no tab open
- * (signed out from the admin dashboard, which deletes them itself, expired,
- * or ended elsewhere) leaves its copy no longer than the next sign-in.
- *
- * A writer that opens on a schema hash other than its build's clears the
- * kept lists, as SQLite's open does; a reader on another hash loads none,
- * since the writer may be a build of other row shapes. A write that fails,
- * and a database closed or deleted under the tab (a sign-out in another
- * tab, the browser evicting it or the person clearing it) stops the tab's
- * writes until it is loaded again, so what the store holds stays each
- * read's last whole answer, and a load from a closed database answers none,
- * so the read waits on the service's whole answer. A database missing at a
- * load is made again, empty, and every read reads whole once.
- */
+import {
+  HELD_KEPT_CHARACTERS,
+  type HeldKeptStore,
+  type LocalQueues,
+  type LocalStoreBackendSeam,
+} from "@repo/host/effect";
+import {
+  KEPT_ROWS_GENERATION_VALUE,
+  keptRowStands,
+  keptRowsBroken,
+  keptRowsHash,
+  LocalDatabaseFailed,
+  META_KEY,
+} from "@repo/host/local-database";
+import {
+  LOCAL_QUEUE,
+  type LocalQueue,
+  LocalQueueReadFailed,
+  OUTBOX_LAID_BACK_FOR_MS,
+} from "@repo/host/local-queues";
+import type { KeptAnswer, KeptLoad, KeptName, QueuedEntry, RowsStore } from "@repo/sync";
+import { Clock, Effect, Option, Schema } from "effect";
 
-import type { LocalStoreBackendSeam } from "@repo/host/effect";
-import { keptRowsHash, LocalDatabaseFailed, META_KEY } from "@repo/host/local-database";
-import type { KeptAnswer, KeptLoad, KeptName, RowsStore } from "@repo/sync";
-import { Effect } from "effect";
-
-/** What every account's database and lock is named after. */
 const STORE_PREFIX = "vespin.local";
 
-/** The database's version, raised where its stores or indexes change. */
 const DATABASE_VERSION = 1;
 
-/** The object stores, as `local-database.ts` names SQLite's tables. */
+const HELD_DATABASE_VERSION = 1;
+
+const QUEUES_DATABASE_VERSION = 1;
+
+const QUEUE_STORE = {
+  OUTBOX: "outbox",
+  REFUSED: "refused",
+  META: "meta",
+} as const;
+
+const QUEUE_STORES = [QUEUE_STORE.OUTBOX, QUEUE_STORE.REFUSED, QUEUE_STORE.META];
+
+const GENERATION_KEY = "generation";
+
+const OUTBOX_KEY_INDEX = "key";
+
 const STORE = {
   ROW: "row",
   HELD: "held",
@@ -62,31 +48,38 @@ const STORE = {
   META: "meta",
 } as const;
 
-/** The indexes on `held`. */
+const HELD_READ_STORE = "heldRead";
+
+const HELD_GONE_STORE = "heldGone";
+
+const HELD_GONE_KEPT = 1024;
+
+const HELD_GONE_AGE = "age";
+
 const HELD_INDEX = {
-  /** Each read's keys by the row they name, as a let-go asks whether any read still holds one. */
   ROW: "row",
-  /** Each read's keys in its order, as a load and an append read them. */
   ORDER: "order",
 } as const;
 
-/** The workspace a read that names none is kept under. */
+const HELD_STORES = [HELD_READ_STORE, HELD_GONE_STORE];
+
+const HELD_READ_INDEX = {
+  READ_AGE: "readAge",
+  AGE: "age",
+} as const;
+
 const NO_WORKSPACE = "";
 
-/** The stores an answer's write spans. */
 const ANSWER_STORES = [STORE.ROW, STORE.HELD, STORE.CURSOR];
 
-/** The stores a load spans. */
 const LOAD_STORES = [STORE.ROW, STORE.HELD, STORE.CURSOR, STORE.META];
 
-/** A `row` record: a kind's synced row by its key, as its JSON. */
 interface RowRecord {
   readonly kind: string;
   readonly key: string;
   readonly row: string;
 }
 
-/** A `held` record: a key a read holds, at its place in the read's order. */
 interface HeldRecord {
   readonly read: string;
   readonly workspace: string;
@@ -95,20 +88,37 @@ interface HeldRecord {
   readonly position: number;
 }
 
-/** A `cursor` record: a read's cursor, as its JSON, none where it answered none. */
 interface CursorRecord {
   readonly read: string;
   readonly workspace: string;
   readonly cursor: string | null;
 }
 
-/** A `meta` record. */
+interface HeldReadRecord {
+  readonly read: string;
+  readonly key: string;
+  readonly version: number;
+  readonly at: number;
+  readonly size: number;
+  readonly json: string;
+}
+
 interface MetaRecord {
   readonly key: string;
   readonly value: string;
 }
 
-/** The browser's Web Locks, as the store asks for its writer's lock. */
+interface OutboxRecord {
+  readonly name: string;
+  readonly key: string;
+  readonly input: string;
+  readonly at: number;
+}
+
+interface RefusedRecord {
+  readonly entry: string;
+}
+
 export interface TabLocks {
   readonly request: (
     name: string,
@@ -117,38 +127,34 @@ export interface TabLocks {
   ) => Promise<void>;
 }
 
-/** The browser's IndexedDB and Web Locks, as the store is handed them. */
 export interface WebLocalStoreSeam {
   readonly databases: IDBFactory;
   readonly keyRange: typeof IDBKeyRange;
-  /** None where the browser has no Web Locks, so the tab never writes. */
   readonly locks: TabLocks | undefined;
 }
 
-/** One account's open database, and whether this tab writes it. */
 interface Standing {
   readonly database: IDBDatabase;
-  /** Whether this tab holds the account's lock, and its writes have not stopped. */
   writes: boolean;
-  /** Whether the database is still open: closed by a sign-out, the browser, or the scope. */
   open: boolean;
 }
 
-/**
- * The account's database's name, and its lock's. Note that IndexedDB names
- * a database by one string alone, so the account's id is joined to the
- * prefix here and nowhere else.
- */
 function storeName(accountId: string): string {
   return `${STORE_PREFIX}:${accountId}`;
 }
 
-/** Whether `name` is the database of a tab store, of any account. */
+function heldStoreName(accountId: string): string {
+  return `${storeName(accountId)}:held`;
+}
+
+function queuesStoreName(accountId: string): string {
+  return `${storeName(accountId)}:queues`;
+}
+
 function isStoreName(name: string): boolean {
   return name.startsWith(`${STORE_PREFIX}:`);
 }
 
-/** `request`'s result, or its error. */
 function requested<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -156,7 +162,6 @@ function requested<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
-/** Settles once `transaction` commits, or rejects with why it aborted. */
 function committed(transaction: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     transaction.oncomplete = () => resolve();
@@ -165,11 +170,6 @@ function committed(transaction: IDBTransaction): Promise<void> {
   });
 }
 
-/**
- * Runs `step` in a transaction over `stores`, answering its result once the
- * transaction commits; a step that throws aborts it, so nothing it wrote
- * lands.
- */
 async function inTransaction<T>(
   database: IDBDatabase,
   stores: readonly string[],
@@ -178,7 +178,6 @@ async function inTransaction<T>(
 ): Promise<T> {
   const transaction = database.transaction(stores, mode);
   const done = committed(transaction);
-  // Note that an abort while the step still runs is answered through the step or the await below, so the early rejection is marked heard here.
   done.catch(() => undefined);
 
   try {
@@ -187,7 +186,6 @@ async function inTransaction<T>(
 
     return result;
   } catch (cause) {
-    // Note that a transaction already aborted throws on a second abort, and the first cause is the one to answer.
     try {
       transaction.abort();
     } catch {}
@@ -197,31 +195,52 @@ async function inTransaction<T>(
   }
 }
 
-/** Every key `read` in `workspace` holds, in a range over `held` or its order index. */
 function readRange(keyRange: typeof IDBKeyRange, read: string, workspace: string): IDBKeyRange {
-  // Note that an array key sorts after every string and number, so `[read, workspace, []]` bounds every key under the pair.
   return keyRange.bound([read, workspace], [read, workspace, []]);
 }
 
-/** Creates the stores and indexes of a database made new. */
 function upgraded(database: IDBDatabase): void {
   database.createObjectStore(STORE.ROW, { keyPath: ["kind", "key"] });
   const held = database.createObjectStore(STORE.HELD, { keyPath: ["read", "workspace", "key"] });
   held.createIndex(HELD_INDEX.ROW, ["kind", "key"]);
   held.createIndex(HELD_INDEX.ORDER, ["read", "workspace", "position"]);
   database.createObjectStore(STORE.CURSOR, { keyPath: ["read", "workspace"] });
-  database.createObjectStore(STORE.META, { keyPath: "key" });
+  const meta = database.createObjectStore(STORE.META, { keyPath: "key" });
+  const generation: MetaRecord = { key: GENERATION_KEY, value: crypto.randomUUID() };
+  meta.put(generation);
 }
 
-/** Opens `name`, creating it where it stands not. */
-function opened(databases: IDBFactory, name: string): Promise<IDBDatabase> {
-  const request = databases.open(name, DATABASE_VERSION);
-  request.onupgradeneeded = () => upgraded(request.result);
+function heldUpgraded(database: IDBDatabase): void {
+  const heldRead = database.createObjectStore(HELD_READ_STORE, { keyPath: ["read", "key"] });
+  heldRead.createIndex(HELD_READ_INDEX.READ_AGE, ["read", "at"]);
+  heldRead.createIndex(HELD_READ_INDEX.AGE, ["at", "size"]);
+  const gone = database.createObjectStore(HELD_GONE_STORE, { keyPath: ["read", "key"] });
+  gone.createIndex(HELD_GONE_AGE, "at");
+}
+
+function queuesUpgraded(database: IDBDatabase): void {
+  const outbox = database.createObjectStore(QUEUE_STORE.OUTBOX, {
+    keyPath: "seq",
+    autoIncrement: true,
+  });
+
+  outbox.createIndex(OUTBOX_KEY_INDEX, "key", { unique: true });
+  database.createObjectStore(QUEUE_STORE.REFUSED, { keyPath: "seq", autoIncrement: true });
+  database.createObjectStore(QUEUE_STORE.META, { keyPath: "key" });
+}
+
+function opened(
+  databases: IDBFactory,
+  name: string,
+  version: number,
+  upgrade: (database: IDBDatabase) => void,
+): Promise<IDBDatabase> {
+  const request = databases.open(name, version);
+  request.onupgradeneeded = () => upgrade(request.result);
 
   return requested(request);
 }
 
-/** Writes every key `answer`'s read holds in order over what `held` holds of it, answering the keys it no longer holds. */
 async function everyHeldWritten(
   held: IDBObjectStore,
   range: IDBKeyRange,
@@ -245,7 +264,6 @@ async function everyHeldWritten(
   return [...was.keys()].filter((key) => !now.has(key));
 }
 
-/** Writes `appended` after every key `answer`'s read holds, and lets go each key its answer deleted, answering those. */
 async function appendedWritten(
   held: IDBObjectStore,
   range: IDBKeyRange,
@@ -256,7 +274,6 @@ async function appendedWritten(
 
   for (const key of answer.deleted) held.delete([answer.read, workspace, key]);
 
-  // Note that the last place is read after the deletes, as SQLite's `MAX` is, since requests in one transaction run in the order they were made.
   const last = await requested(held.index(HELD_INDEX.ORDER).openCursor(range, "prev"));
   // SAFETY: `held` holds only the records this module puts.
   const after = last === null ? 0 : (last.value as HeldRecord).position + 1;
@@ -276,14 +293,12 @@ async function appendedWritten(
   return answer.deleted;
 }
 
-/** Writes `answer` to `database` in one transaction: its rows, its held keys in order, the rows no read holds any more, and its cursor. */
 function written(
   database: IDBDatabase,
   keyRange: typeof IDBKeyRange,
   answer: KeptAnswer,
 ): Promise<void> {
   const workspace = answer.workspace ?? NO_WORKSPACE;
-  // Note that the JSON is made before the transaction opens, because a value JSON cannot hold throws here and should leave nothing half written.
   const cursor = answer.cursor === undefined ? null : JSON.stringify(answer.cursor);
 
   const rows = answer.upserted.map(
@@ -302,7 +317,6 @@ function written(
 
     for (const record of rows) row.put(record);
 
-    // Note that a key let go deletes its row only once no read holds it, because another read on the kind may stand on it still.
     const letGo = [...new Set([...answer.deleted, ...left])];
 
     const holders = await Promise.all(
@@ -316,7 +330,6 @@ function written(
   });
 }
 
-/** What `database` holds of `name` at `hash`: its rows in held order and its cursor; none where it never answered or was kept at another hash. */
 function loadedFrom(
   database: IDBDatabase,
   keyRange: typeof IDBKeyRange,
@@ -355,7 +368,6 @@ function loadedFrom(
       held.map((record) => requested(row.get([record.kind, record.key]))),
     )) as (RowRecord | undefined)[];
 
-    // Note that each row's JSON is parsed by `JSON.parse` itself, as `local-rows.ts` parses SQLite's, since a load reads thousands of them.
     const rows = records.flatMap((record) =>
       record === undefined ? [] : [JSON.parse(record.row)],
     );
@@ -364,25 +376,418 @@ function loadedFrom(
   });
 }
 
-/** Clears the kept lists where `database` was kept at a schema hash other than `hash`, and keeps `hash`, in one transaction. */
+async function keptRowsUpgraded(transaction: IDBTransaction): Promise<void> {
+  const row = transaction.objectStore(STORE.ROW);
+  const held = transaction.objectStore(STORE.HELD);
+  const cursor = transaction.objectStore(STORE.CURSOR);
+  const standing = new Map<string, Set<string>>();
+
+  // SAFETY: `row` holds only the records this module puts.
+  for (const record of (await requested(row.getAll())) as RowRecord[]) {
+    if (!keptRowStands(record.kind, record.row)) {
+      row.delete([record.kind, record.key]);
+      continue;
+    }
+
+    standing.set(record.kind, (standing.get(record.kind) ?? new Set()).add(record.key));
+  }
+
+  // SAFETY: `held` holds only the records this module puts.
+  for (const record of (await requested(held.getAll())) as HeldRecord[]) {
+    if (standing.get(record.kind)?.has(record.key) !== true)
+      held.delete([record.read, record.workspace, record.key]);
+  }
+
+  // SAFETY: `cursor` holds only the records this module puts.
+  for (const record of (await requested(cursor.getAll())) as CursorRecord[]) {
+    const unread: CursorRecord = { ...record, cursor: null };
+    cursor.put(unread);
+  }
+}
+
 function hashKept(database: IDBDatabase, hash: string): Promise<void> {
   return inTransaction(database, LOAD_STORES, "readwrite", async (transaction) => {
     const meta = transaction.objectStore(STORE.META);
     // SAFETY: `meta` holds only the records this module puts.
     const stored = (await requested(meta.get(META_KEY.SCHEMA_HASH))) as MetaRecord | undefined;
 
-    if (stored?.value === hash) return;
+    // SAFETY: `meta` holds only the records this module puts.
+    const generation = (await requested(meta.get(META_KEY.ROWS_GENERATION))) as
+      | MetaRecord
+      | undefined;
 
-    for (const store of ANSWER_STORES) transaction.objectStore(store).clear();
-    const record: MetaRecord = { key: META_KEY.SCHEMA_HASH, value: hash };
+    if (keptRowsBroken(generation?.value)) {
+      for (const store of ANSWER_STORES) transaction.objectStore(store).clear();
+    } else if (stored?.value !== hash) {
+      await keptRowsUpgraded(transaction);
+    }
+
+    const hashed: MetaRecord = { key: META_KEY.SCHEMA_HASH, value: hash };
+
+    const generated: MetaRecord = {
+      key: META_KEY.ROWS_GENERATION,
+      value: KEPT_ROWS_GENERATION_VALUE,
+    };
+
+    meta.put(hashed);
+    meta.put(generated);
+  });
+}
+
+const decodeMeta = Schema.decodeUnknownOption(
+  Schema.Struct({ key: Schema.String, value: Schema.String }),
+);
+
+function generationKept(database: IDBDatabase): Promise<string> {
+  return inTransaction(database, [STORE.META], "readwrite", async (transaction) => {
+    const meta = transaction.objectStore(STORE.META);
+    const stored = decodeMeta(await requested(meta.get(GENERATION_KEY)));
+
+    if (Option.isSome(stored)) return stored.value.value;
+    const record: MetaRecord = { key: GENERATION_KEY, value: crypto.randomUUID() };
+    meta.put(record);
+
+    return record.value;
+  });
+}
+
+function queuesGenerationKept(database: IDBDatabase, generation: string): Promise<void> {
+  return inTransaction(database, QUEUE_STORES, "readwrite", async (transaction) => {
+    const meta = transaction.objectStore(QUEUE_STORE.META);
+    const stored = decodeMeta(await requested(meta.get(GENERATION_KEY)));
+
+    if (Option.isSome(stored) && stored.value.value === generation) return;
+    transaction.objectStore(QUEUE_STORE.OUTBOX).clear();
+    transaction.objectStore(QUEUE_STORE.REFUSED).clear();
+    const record: MetaRecord = { key: GENERATION_KEY, value: generation };
     meta.put(record);
   });
 }
 
-/**
- * Asks for `name`'s lock if no tab holds it, for as long as the caller's
- * scope stands: whether this tab was granted it.
- */
+function indexKeys(
+  index: IDBIndex,
+  range: IDBKeyRange | null,
+): Promise<readonly { readonly key: IDBValidKey; readonly primaryKey: IDBValidKey }[]> {
+  return new Promise((resolve, reject) => {
+    const keys: { readonly key: IDBValidKey; readonly primaryKey: IDBValidKey }[] = [];
+    const request = index.openKeyCursor(range);
+
+    request.onerror = () => reject(request.error);
+
+    request.onsuccess = () => {
+      const cursor = request.result;
+
+      if (cursor === null) return resolve(keys);
+      keys.push({ key: cursor.key, primaryKey: cursor.primaryKey });
+      cursor.continue();
+    };
+  });
+}
+
+const decodeAge = Schema.decodeUnknownOption(Schema.Tuple([Schema.Number, Schema.Number]));
+
+const decodeGone = Schema.decodeUnknownOption(
+  Schema.Struct({ at: Schema.Number, tab: Schema.String }),
+);
+
+const decodeLoaded = Schema.decodeUnknownOption(
+  Schema.Struct({ version: Schema.Number, json: Schema.String }),
+);
+
+function heldReadWritten(
+  database: IDBDatabase,
+  keyRange: typeof IDBKeyRange,
+  record: HeldReadRecord,
+  bound: { readonly entries: number; readonly characters: number },
+  answeredSince: (gone: { readonly at: number; readonly tab: string }) => boolean,
+): Promise<void> {
+  return inTransaction(database, HELD_STORES, "readwrite", async (transaction) => {
+    const store = transaction.objectStore(HELD_READ_STORE);
+    const age = store.index(HELD_READ_INDEX.AGE);
+    const goneStore = transaction.objectStore(HELD_GONE_STORE);
+    const gone = decodeGone(await requested(goneStore.get([record.read, record.key])));
+
+    if (Option.isSome(gone) && !answeredSince(gone.value)) return;
+
+    if (Option.isSome(gone)) goneStore.delete([record.read, record.key]);
+
+    if (record.size > bound.characters) {
+      store.delete([record.read, record.key]);
+
+      return;
+    }
+
+    const last = await requested(age.openKeyCursor(null, "prev"));
+    const newest = last === null ? Option.none() : decodeAge(last.key);
+
+    store.put(
+      Option.match(newest, {
+        onNone: () => record,
+        onSome: ([at]) => ({ ...record, at: Math.max(record.at, at + 1) }),
+      }),
+    );
+
+    const own = await indexKeys(
+      store.index(HELD_READ_INDEX.READ_AGE),
+      keyRange.bound([record.read], [record.read, []]),
+    );
+
+    for (const { primaryKey } of own.slice(0, Math.max(0, own.length - bound.entries))) {
+      store.delete(primaryKey);
+    }
+
+    let total = 0;
+
+    for (const { key, primaryKey } of (await indexKeys(age, null)).toReversed()) {
+      total += Option.match(decodeAge(key), { onNone: () => 0, onSome: ([, size]) => size });
+
+      if (total > HELD_KEPT_CHARACTERS) store.delete(primaryKey);
+    }
+  });
+}
+
+function heldReadLoaded(
+  database: IDBDatabase,
+  { read, version, key }: { readonly read: string; readonly version: number; readonly key: string },
+): Promise<string | undefined> {
+  return inTransaction(database, [HELD_READ_STORE], "readonly", async (transaction) => {
+    const record = await requested(transaction.objectStore(HELD_READ_STORE).get([read, key]));
+
+    return Option.match(decodeLoaded(record), {
+      onNone: () => undefined,
+      onSome: (loaded) => (loaded.version === version ? loaded.json : undefined),
+    });
+  });
+}
+
+function heldReadDeleted(
+  database: IDBDatabase,
+  { read, key }: { readonly read: string; readonly key: string },
+  gone: { readonly at: number; readonly tab: string },
+): Promise<void> {
+  return inTransaction(database, HELD_STORES, "readwrite", async (transaction) => {
+    transaction.objectStore(HELD_READ_STORE).delete([read, key]);
+    const goneStore = transaction.objectStore(HELD_GONE_STORE);
+    goneStore.put({ read, key, ...gone });
+
+    const aged = await requested(goneStore.index(HELD_GONE_AGE).getAllKeys());
+
+    for (const primaryKey of aged.slice(0, Math.max(0, aged.length - HELD_GONE_KEPT))) {
+      goneStore.delete(primaryKey);
+    }
+  });
+}
+
+function heldTried<A>(step: () => Promise<A>, fallback: A): Effect.Effect<A> {
+  return Effect.tryPromise(step).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`a kept held read was not read or written: ${failure._tag}`),
+        fallback,
+      ),
+    ),
+  );
+}
+
+function tabHeld(
+  standing: Standing,
+  rows: Standing,
+  keyRange: typeof IDBKeyRange,
+  tab: string,
+): HeldKeptStore {
+  const open = () => standing.open && rows.open;
+  const writes = () => standing.writes && open();
+  const loads = new Map<string, Map<string, number>>();
+
+  const loadedAt = (read: string, key: string, at: number) => {
+    const keys = loads.get(read) ?? new Map<string, number>();
+    keys.set(key, at);
+    loads.set(read, keys);
+  };
+
+  return {
+    loaded: (name) =>
+      Effect.flatMap(Clock.currentTimeMillis, (at) => {
+        if (!open()) return Effect.undefined;
+        loadedAt(name.read, name.key, at);
+
+        return heldTried(() => heldReadLoaded(standing.database, name), undefined);
+      }),
+    stored: (name) =>
+      Effect.suspend(() =>
+        open()
+          ? heldTried(() => heldReadLoaded(standing.database, name), undefined)
+          : Effect.undefined,
+      ),
+    kept: (name, json, bound) =>
+      Effect.flatMap(Clock.currentTimeMillis, (at) => {
+        if (!writes()) return Effect.void;
+        const record: HeldReadRecord = { ...name, at, size: json.length, json };
+        const since = loads.get(name.read)?.get(name.key);
+
+        const answeredSince = (gone: { readonly at: number; readonly tab: string }) =>
+          gone.tab === tab || (since !== undefined && since > gone.at);
+
+        return heldTried(
+          () => heldReadWritten(standing.database, keyRange, record, bound, answeredSince),
+          undefined,
+        );
+      }),
+    forgotten: (name) =>
+      Effect.flatMap(Clock.currentTimeMillis, (at) => {
+        if (!open()) return Effect.void;
+
+        return heldTried(() => heldReadDeleted(standing.database, name, { at, tab }), undefined);
+      }),
+  };
+}
+
+const decodeOutbox = Schema.decodeUnknownOption(
+  Schema.Struct({
+    name: Schema.String,
+    key: Schema.String,
+    input: Schema.fromJsonString(Schema.Unknown),
+    at: Schema.Number,
+  }),
+);
+
+const decodeRefused = Schema.decodeUnknownOption(
+  Schema.Struct({ entry: Schema.fromJsonString(Schema.Unknown) }),
+);
+
+const decodeRefusedText = Schema.decodeUnknownOption(Schema.Struct({ entry: Schema.String }));
+
+async function recordsOf(
+  store: IDBObjectStore,
+): Promise<readonly { readonly seq: IDBValidKey; readonly record: unknown }[]> {
+  const [seqs, records] = await Promise.all([
+    requested(store.getAllKeys()),
+    requested(store.getAll()),
+  ]);
+
+  return seqs.flatMap((seq, at) => (at < records.length ? [{ seq, record: records[at] }] : []));
+}
+
+async function outboxAdded(database: IDBDatabase, entry: QueuedEntry, at: number): Promise<void> {
+  const record: OutboxRecord = {
+    name: entry.name,
+    key: entry.key,
+    input: JSON.stringify(entry.input),
+    at,
+  };
+
+  return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
+    const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
+    const kept = await requested(outbox.index(OUTBOX_KEY_INDEX).count(entry.key));
+
+    if (kept === 0) outbox.add(record);
+  });
+}
+
+function outboxRemoved(database: IDBDatabase, key: string): Promise<void> {
+  return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
+    const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
+    const seq = await requested(outbox.index(OUTBOX_KEY_INDEX).getKey(key));
+
+    if (seq !== undefined) outbox.delete(seq);
+  });
+}
+
+function outboxRestored(database: IDBDatabase, since: number): Promise<readonly QueuedEntry[]> {
+  return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
+    const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
+
+    return (await recordsOf(outbox)).flatMap(({ seq, record }) => {
+      const entry = Option.filter(decodeOutbox(record), ({ at }) => at >= since);
+
+      if (Option.isNone(entry)) outbox.delete(seq);
+
+      return Option.match(entry, {
+        onNone: () => [],
+        onSome: ({ name, key, input }) => [{ name, key, input }],
+      });
+    });
+  });
+}
+
+async function refusedWritten(database: IDBDatabase, entries: readonly unknown[]): Promise<void> {
+  const now = new Set(entries.map((entry) => JSON.stringify(entry)));
+
+  return inTransaction(database, [QUEUE_STORE.REFUSED], "readwrite", async (transaction) => {
+    const refused = transaction.objectStore(QUEUE_STORE.REFUSED);
+    const stored = new Set<string>();
+
+    for (const { seq, record } of await recordsOf(refused)) {
+      const text = Option.match(decodeRefusedText(record), {
+        onNone: () => undefined,
+        onSome: ({ entry }) => entry,
+      });
+
+      if (text !== undefined && now.has(text)) stored.add(text);
+      else refused.delete(seq);
+    }
+
+    for (const entry of now) {
+      const record: RefusedRecord = { entry };
+
+      if (!stored.has(entry)) refused.add(record);
+    }
+  });
+}
+
+function refusedRestored(database: IDBDatabase): Promise<readonly unknown[]> {
+  return inTransaction(database, [QUEUE_STORE.REFUSED], "readonly", async (transaction) => {
+    const records = await requested(transaction.objectStore(QUEUE_STORE.REFUSED).getAll());
+
+    return records.flatMap((record) =>
+      Option.match(decodeRefused(record), { onNone: () => [], onSome: ({ entry }) => [entry] }),
+    );
+  });
+}
+
+function tabQueues(standing: Standing, rows: Standing): LocalQueues {
+  const writes = () => standing.writes && standing.open && rows.open;
+  const { database } = standing;
+
+  const written = (queue: LocalQueue, step: () => Promise<void>) =>
+    Effect.suspend(() => {
+      if (!writes()) return Effect.void;
+
+      return Effect.tryPromise(step).pipe(
+        Effect.catch((failure) =>
+          Effect.logWarning(`the local ${queue} was not written: ${failure._tag}`),
+        ),
+      );
+    });
+
+  const read = <A>(queue: LocalQueue, step: () => Promise<readonly A[]>) =>
+    Effect.suspend(() => {
+      if (!writes()) return Effect.succeed<readonly A[]>([]);
+
+      return Effect.tryPromise({
+        try: step,
+        catch: (cause) => new LocalQueueReadFailed({ queue, cause }),
+      });
+    });
+
+  return {
+    outbox: {
+      added: (entry) =>
+        Effect.flatMap(Clock.currentTimeMillis, (at) =>
+          written(LOCAL_QUEUE.OUTBOX, () => outboxAdded(database, entry, at)),
+        ),
+      removed: (entry) => written(LOCAL_QUEUE.OUTBOX, () => outboxRemoved(database, entry.key)),
+      restored: Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        read(LOCAL_QUEUE.OUTBOX, () => outboxRestored(database, now - OUTBOX_LAID_BACK_FOR_MS)),
+      ),
+    },
+    refused: {
+      keep: (entries) => written(LOCAL_QUEUE.REFUSED, () => refusedWritten(database, entries)),
+      kept: read(LOCAL_QUEUE.REFUSED, () => refusedRestored(database)),
+    },
+  };
+}
+
 function writerLock(locks: TabLocks | undefined, name: string) {
   return Effect.acquireRelease(
     Effect.promise(
@@ -406,7 +811,6 @@ function writerLock(locks: TabLocks | undefined, name: string) {
   );
 }
 
-/** The pool's rows store over `standing`, writing only while this tab writes and reading while the database is open. */
 function tabRows(standing: Standing, keyRange: typeof IDBKeyRange, hash: string): RowsStore {
   return {
     answered: (answer) =>
@@ -443,26 +847,59 @@ function tabRows(standing: Standing, keyRange: typeof IDBKeyRange, hash: string)
   };
 }
 
-/**
- * Deletes every account's store this browser keeps but `kept`'s: what a
- * sign-out from a page that runs no host (the admin dashboard) does, and
- * what an open does for every other account's. A delete that fails or
- * waits is left for the next, so this never fails.
- */
 export async function forgetTabStores(databases: IDBFactory, kept?: string): Promise<void> {
-  const keep = kept === undefined ? undefined : storeName(kept);
+  const keep = new Set(
+    kept === undefined ? [] : [storeName(kept), heldStoreName(kept), queuesStoreName(kept)],
+  );
+
   const listed = await databases.databases().catch(() => []);
 
   await Promise.all(
     listed.flatMap(({ name }) =>
-      name !== undefined && name !== keep && isStoreName(name)
+      name !== undefined && !keep.has(name) && isStoreName(name)
         ? [requested(databases.deleteDatabase(name)).catch(() => undefined)]
         : [],
     ),
   );
 }
 
-/** The tab's store of the account's kept reads in IndexedDB, as the host's local copy opens it at sign-in and deletes it at sign-out. */
+function standingOver(database: IDBDatabase, writes: boolean, gone: () => void = () => undefined) {
+  return Effect.gen(function* () {
+    const standing: Standing = { database, writes, open: true };
+
+    database.onversionchange = (event) => {
+      standing.open = false;
+      database.close();
+
+      if (event.newVersion === null) gone();
+    };
+
+    database.onclose = () => {
+      standing.open = false;
+    };
+
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        standing.open = false;
+      }),
+    );
+
+    return standing;
+  });
+}
+
+function openedFor(
+  databases: IDBFactory,
+  name: string,
+  version: number,
+  upgrade: (database: IDBDatabase) => void,
+) {
+  return Effect.acquireRelease(
+    Effect.tryPromise(() => opened(databases, name, version, upgrade)),
+    (open) => Effect.sync(() => open.close()),
+  );
+}
+
 export function webLocalStore({
   databases,
   keyRange,
@@ -475,47 +912,87 @@ export function webLocalStore({
         const name = storeName(accountId);
         const failed = (cause: unknown) => new LocalDatabaseFailed({ accountId, cause });
         const hash = yield* keptRowsHash;
-        // Note that the browser keeps only the store of the account signed in now, so one a session that ended with no tab open left behind goes at the next sign-in; its delete is not waited on, since a tab of that account still open lets it go only as it hears it.
         yield* Effect.sync(() => void forgetTabStores(databases, accountId));
-        // Note that the lock is asked for before the database opens, so a tab writes only rows it loaded after it held the lock.
         const lock = yield* writerLock(locks, name);
 
-        const database = yield* Effect.acquireRelease(
-          Effect.tryPromise({ try: () => opened(databases, name), catch: failed }),
-          (open) => Effect.sync(() => open.close()),
-        );
+        const heldName = heldStoreName(accountId);
+        const queuesName = queuesStoreName(accountId);
 
-        const standing: Standing = { database, writes: lock.granted, open: true };
+        const besideForgotten = () =>
+          Promise.all(
+            [heldName, queuesName].map((beside) =>
+              requested(databases.deleteDatabase(beside)).catch(() => undefined),
+            ),
+          );
 
-        // Note that a sign-out in another tab deletes the database under this one, which must close for the delete to go on, and writes nothing more.
-        database.onversionchange = () => {
-          standing.open = false;
-          database.close();
-        };
+        let made = false;
 
-        database.onclose = () => {
-          standing.open = false;
-        };
+        const database = yield* openedFor(databases, name, DATABASE_VERSION, (fresh) => {
+          made = true;
+          upgraded(fresh);
+        }).pipe(Effect.mapError((failure) => failed(failure.cause)));
 
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            standing.open = false;
-          }),
-        );
+        const standing = yield* standingOver(database, lock.granted, () => void besideForgotten());
+
+        if (made) yield* Effect.promise(besideForgotten);
 
         if (standing.writes) {
           yield* Effect.tryPromise({ try: () => hashKept(database, hash), catch: failed });
         }
 
+        const held = !standing.open
+          ? undefined
+          : yield* openedFor(databases, heldName, HELD_DATABASE_VERSION, heldUpgraded).pipe(
+              Effect.flatMap((opened) => standingOver(opened, lock.granted)),
+              Effect.map((heldStanding) =>
+                tabHeld(heldStanding, standing, keyRange, crypto.randomUUID()),
+              ),
+              Effect.catch((failure) =>
+                Effect.as(
+                  Effect.logWarning(`the held reads' store did not open: ${failure._tag}`),
+                  undefined,
+                ),
+              ),
+            );
+
+        const queues =
+          !standing.writes || !standing.open
+            ? undefined
+            : yield* Effect.tryPromise(() => generationKept(database)).pipe(
+                Effect.flatMap((generation) =>
+                  openedFor(databases, queuesName, QUEUES_DATABASE_VERSION, queuesUpgraded).pipe(
+                    Effect.flatMap((opened) => standingOver(opened, lock.granted)),
+                    Effect.tap((queuesStanding) =>
+                      Effect.tryPromise(() =>
+                        queuesGenerationKept(queuesStanding.database, generation),
+                      ),
+                    ),
+                  ),
+                ),
+                Effect.map((queuesStanding) => tabQueues(queuesStanding, standing)),
+                Effect.catch((failure) =>
+                  Effect.as(
+                    Effect.logWarning(`the queues' store did not open: ${failure._tag}`),
+                    undefined,
+                  ),
+                ),
+              );
+
         return {
           rows: tabRows(standing, keyRange, hash),
-          queues: undefined,
+          held,
+          queues,
           collections: Effect.undefined,
         };
       }),
     forget: (accountId) =>
       Effect.tryPromise({
-        try: () => requested(databases.deleteDatabase(storeName(accountId))),
+        try: () =>
+          Promise.all(
+            [storeName(accountId), heldStoreName(accountId), queuesStoreName(accountId)].map(
+              (name) => requested(databases.deleteDatabase(name)),
+            ),
+          ),
         catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
       }).pipe(Effect.asVoid),
   };

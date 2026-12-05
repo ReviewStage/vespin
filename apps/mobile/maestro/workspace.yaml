@@ -1,69 +1,43 @@
-# workspace.yaml -- the workspace switcher: the chosen workspace named in the Inbox's bar as its one leading button, its list open with every workspace, New workspace, Workspace settings and Admin, then the account opening Settings under who is signed in, another chosen and the Inbox and Tasks following it, and New workspace's sheet.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 ---
-# Launched on the host's Inbox fixture, whose account is in its own
-# workspace and in Relay, a team of six that holds no tasks or threads
-# (`@repo/host/fixture-inbox`), so a switch shows at once and no server is
-# reached.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
-# The switcher leads the bar alone in a compact window and a portrait
-# regular one, with no photo beside it, and heads the sidebar in a landscape
-# iPad's, heard as the workspace and who shares it.
 - runFlow:
-    file: subflows/show-sidebar.yaml
-- assertVisible:
-    id: "workspace-switcher"
+    file: subflows/switcher-shown.yaml
 - waitForAnimationToEnd
 - takeScreenshot: workspace-inbox
 - runFlow:
     file: subflows/switcher.yaml
-# Note that a menu row is heard as its name and who shares it together, so a
-# workspace is found by both.
 - assertVisible: "Relay, 6 members"
 - assertVisible: "Settings"
 - assertVisible: "New workspace"
 - assertVisible: "Workspace settings"
-# The fixture's account is an admin, so Admin stands after Workspace
-# settings, as the panel's switcher offers it.
 - assertVisible: "Admin"
-# The account's row stands under who is signed in, their name and address,
-# as the panel's account menu names them.
 - assertVisible: "(?i)ada lovelace · ada@example\\.com.*"
 - waitForAnimationToEnd
 - takeScreenshot: workspace-menu
-# Relay holds no threads, so the Inbox empties once it is chosen, and Tasks
-# follows the same choice.
 - tapOn: "Relay, 6 members"
-- assertNotVisible: "Recorded the invite flow"
+- assertNotVisible: "Release manager"
 - waitForAnimationToEnd
 - takeScreenshot: workspace-switched
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - assertNotVisible: "Weekly digest email"
-# The choice outlives a relaunch, as the phone keeps it.
 - stopApp
 - launchApp:
     arguments:
       fixture: inbox
-# Note that the relaunched app is waited for by its list's title before the
-# other workspace's thread is asserted gone, because an assertion made at
-# once read SpringBoard's tree, in which the thread was always gone.
 - extendedWaitUntil:
-    visible: "Activity"
+    visible: "Inbox"
     timeout: 30000
-- assertNotVisible: "Recorded the invite flow"
-# New workspace opens its sheet, a team's name and Create.
+- assertNotVisible: "Release manager"
 - runFlow:
     file: subflows/switcher.yaml
 - tapOn: "New workspace"
@@ -71,8 +45,6 @@ appId: dev.vespin.ios
     id: "new-workspace-name"
 - waitForAnimationToEnd
 - takeScreenshot: workspace-new
-# The fixture has no service, so Create is refused: the sheet stays with the
-# name and says why under it, rather than closing.
 - inputText: "Launch crew"
 - tapOn: "Create"
 - assertVisible: "Could not.*"
@@ -80,17 +52,11 @@ appId: dev.vespin.ios
     id: "new-workspace-name"
 - takeScreenshot: workspace-new-refused
 - tapOn: "Cancel"
-# Back to the account's own workspace, whose threads stand again. The Inbox
-# is tapped first, since a wide iPad keeps the Tasks collection picked above
-# and would stand on it after the switch.
 - runFlow:
     file: subflows/switcher.yaml
-# Note that the row is matched with what follows its kind, since it counts
-# the threads waiting there while another workspace is picked ("Personal
-# workspace · 14 waiting").
 - tapOn: "Ada Lovelace, Personal workspace.*"
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Activity
-- assertVisible: "Recorded the invite flow"
+      TAB: Inbox
+- assertVisible: "Release manager"

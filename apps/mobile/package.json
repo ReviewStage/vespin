@@ -1,6 +1,6 @@
 {
   "name": "@repo/mobile",
-  "version": "0.1.0",
+  "version": "0.1.4",
   "private": true,
   "description": "Vespin's iOS app: an Expo shell over the shared client host, drawn SwiftUI-first through @expo/ui",
   "main": "index.ts",
@@ -9,7 +9,7 @@
     "ios": "expo run:ios",
     "prebuild": "expo prebuild --platform ios",
     "start": "expo start",
-    "test:vitest": "vitest run",
+    "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {

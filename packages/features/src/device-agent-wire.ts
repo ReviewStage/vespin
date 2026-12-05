@@ -6,200 +6,78 @@ import { checkoutRestoreSnapshotSchema } from "./checkout-restore.js";
 import { HOST_TARGET } from "./host-release.js";
 import { wireUuidSchema } from "./service-wire.js";
 
-/**
- * device-agent-wire.ts -- the work the service hands a local agent's Mac, as rows the Mac follows, and what the Mac answers.
- *
- * A coding agent whose machine is the starter's Mac (`AGENT_MACHINE`)
- * runs its runner there rather than in a Vercel Sandbox. The service writes
- * the runner's lines (`DEVICE_AGENT_LINE_KIND`) and its tools' requests
- * (`DEVICE_AGENT_REQUEST_KIND`) as rows under the account and the Mac the agent
- * is pinned to (`packages/database/src/schemas/device-agent.ts`); the Mac
- * follows them, as it follows `run_on_mac`'s commands, claims each by its
- * id, and settles or answers it. It runs Claude Code or Codex, each
- * the binary the Mac registered.
- *
- * The Mac's side, under its sign-in token and never a cookie, naming its
- * device id on every call (`contract/device-agents.ts`): it registers on every
- * start, with its name, its home folder, and the Claude Code CLI it bundles,
- * so a new agent's paths follow the account and the CLI follows each app
- * update; it beats its presence while it runs local agents, which is what
- * offers This Mac at Start; it holds a read for its lines and one for its
- * requests, each answered as soon as one waits, claims each by its id, says
- * which step a launch it claimed has reached (`DEVICE_LAUNCH_STEP`), and
- * settles a line or answers a request. Claiming a launch line hands its
- * secrets over once (`deviceAgentLaunchSecretsSchema`): the service opens them
- * from the row's seal and clears the row's copy in the same claim.
- *
- * Every path the service hands out is absolute, under one of the folders
- * the Mac registered for its agents (`deviceAgentLayoutIn`): its worktree
- * under the agent's own folder; the files a message carries under the
- * host's state, so they outlive the OS's clean-up of its temp folder; and
- * what the agent saves for us to read back under the machine's own temp
- * folder.
- */
-
 export const DEVICE_AGENT_BOUNDS = {
-  /**
-   * The most bytes of one file a read answers: a sandbox door's own bound
-   * (`SANDBOX_DOOR_MAX_BYTES`), past every bound a tool holds a file to.
-   */
+  WORKTREE_MS: 25 * 60 * 1000,
   MAX_ANSWER_BYTES: 8 * 1024 * 1024,
-  /** The most characters of diff one answer carries, past the diff script's own bound (`CHECKOUT_DIFF_BOUNDS.MAX_BYTES`). */
   MAX_DIFF_CHARS: 8 * 1024 * 1024,
-  /**
-   * The most milliseconds a diff runs on the Mac before it is answered as
-   * failed, and the service waits on its answer before the request is
-   * withdrawn: one number, so neither gives up on a diff the other is still
-   * at, within the window's own deadline on the read
-   * (`HOSTED_DEADLINE.TURN_CHANGES`).
-   */
   DIFF_WAIT_MS: 60_000,
-  /**
-   * The most bytes of files and their paths, raw, one files line carries:
-   * about 4 MB in base64, so its claim answers under the 4.5 MB a Vercel
-   * function may answer. A file is never split, so one larger goes in a line
-   * alone.
-   */
   MAX_FILES_LINE_BYTES: 3_000_000,
-  /**
-   * The most bytes of payload one read of a Mac's waiting lines lists, well
-   * under the 4.5 MB a Vercel function may answer. A read always lists the
-   * first line waiting, however large, and the Mac reads again for the rest.
-   */
   MAX_LINES_READ_BYTES: 2_000_000,
 } as const;
 
-/** What one line to a local runner is. */
 export const DEVICE_AGENT_LINE_KIND = {
-  /** Start the runner: its checkout, its environment, and its first lines, with the secrets it is launched under. */
   LAUNCH: "launch",
-  /** A line written to the running runner's stdin, such as a developer's message. */
   MESSAGE: "message",
-  /** Stop the runner, killing its process group. */
   STOP: "stop",
-  /** Move the running runner to another model or effort. */
   RETUNE: "retune",
-  /** Files written under the agent's folder, before a later line names them, whether or not a runner runs. */
   FILES: "files",
-  /** Let the agent go: its runner stopped, and its folder, its worktree and everything it wrote there, removed from the device. */
   DISCARD: "discard",
-  /** Put the agent's worktree back to a snapshot its runner took before a turn (`@repo/features/checkout-restore`), settled with the restore's exit code. */
   RESTORE: "restore",
 } as const;
 
 export type DeviceAgentLineKind =
   (typeof DEVICE_AGENT_LINE_KIND)[keyof typeof DEVICE_AGENT_LINE_KIND];
 
-/**
- * Where a host's launch of a local agent stands, as the host reports it on
- * the launch line it claimed (`deviceAgentStepRequestSchema`), in the order
- * a launch passes them, which is the order a report moves the line's step
- * along and never back. The agent's transcript words what it waits on from
- * it until the harness's first event opens its turn, and a launch the host
- * settles unstarted fails its turn in words naming the last step it
- * reported. A step travels as one word of this set and never as free text,
- * so no path, command's output, or credential rides with it.
- */
 export const DEVICE_LAUNCH_STEP = {
-  /** The launch taken and the agent's GitHub token fetched, or, for an agent on the Mac's own GitHub sign-in, that sign-in found to reach its repository. */
   PREPARING: "preparing",
-  /** The agent's repository being made, where its folder holds none. */
   FETCHING: "fetching",
-  /** The agent's folders and Git set up, then the runner, and the harness it runs, Claude Code or Codex, starting. */
   STARTING: "starting",
 } as const;
 
 export type DeviceLaunchStep = (typeof DEVICE_LAUNCH_STEP)[keyof typeof DEVICE_LAUNCH_STEP];
 
-/** A launch's steps in the order a launch passes them. */
 export const DEVICE_LAUNCH_STEPS: readonly DeviceLaunchStep[] = Object.values(DEVICE_LAUNCH_STEP);
 
-/**
- * Why a host settled a launch unstarted, where it knows a reason the
- * transcript words beyond the step it stopped at, as its settle says it
- * (`deviceAgentSettleRequestSchema`). One word of this set, never free text,
- * so nothing the host printed rides with it.
- */
 export const DEVICE_LAUNCH_UNSTARTED = {
-  /** The agent runs on the Mac's own GitHub sign-in, which could not reach its repository. */
   GITHUB_SIGN_IN: "github-sign-in",
 } as const;
 
 export type DeviceLaunchUnstarted =
   (typeof DEVICE_LAUNCH_UNSTARTED)[keyof typeof DEVICE_LAUNCH_UNSTARTED];
 
-/** What one of an agent's tools asks of its Mac. */
 export const DEVICE_AGENT_REQUEST_KIND = {
-  /** Read one file, confined to the agent's worktree and temp folder. */
   READ_FILE: "read_file",
-  /** Diff the agent's worktree between two checkouts its runner recorded, or one and the worktree as it stands (`checkout-diff.ts`). */
   DIFF_CHECKOUT: "diff_checkout",
 } as const;
 
 export type DeviceAgentRequestKind =
   (typeof DEVICE_AGENT_REQUEST_KIND)[keyof typeof DEVICE_AGENT_REQUEST_KIND];
 
-/**
- * What a device's follower takes beyond the lines every follower has taken
- * since the first, which it says on its register, so the service queues a
- * device no line it would not know. A follower that predates a line kind
- * fails its whole held read on one, so a line kind added after the first
- * names the capability it needs (`DEVICE_AGENT_LINE_CAPABILITY`).
- */
 export const DEVICE_CAPABILITY = {
-  /** It takes a discard line (`DEVICE_AGENT_LINE_KIND.DISCARD`). */
   DISCARD: "discard",
-  /**
-   * It launches every agent in a repository on the device's own GitHub
-   * sign-in, asking the service for no token. A follower from before it asks
-   * for a token the service never hands a device, so no agent in a
-   * repository is started on, or launched to, a device without it.
-   */
   GITHUB_SIGN_IN: "github-sign-in",
-  /**
-   * It runs an agent in the permission mode its launch names: the runner its
-   * release bundles reads the config's `permissionMode`. A runner from
-   * before it runs every agent with full access whatever mode it is handed,
-   * so no launch in a mode that asks goes to a device without it.
-   */
   PERMISSION_MODES: "permission-modes",
-  /** It takes a restore line (`DEVICE_AGENT_LINE_KIND.RESTORE`), its bundled runner recording the snapshot such a line puts the worktree back to; a follower from before it settles the line without acting on it. */
   RESTORE_CHECKOUT: "restore-checkout",
-  /** It answers a diff request (`DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT`); a follower from before it would fail its whole requests read on one, so none is queued to a device without it. */
   DIFF_CHECKOUT: "diff-checkout",
+  KEEPS_IDENTITY: "keeps-identity",
+  SCRUBBED_ACCOUNT_CREDENTIALS: "account-credentials",
+  ACCOUNT_CREDENTIALS: "account-credentials-full-access",
 } as const;
 
 export type DeviceCapability = (typeof DEVICE_CAPABILITY)[keyof typeof DEVICE_CAPABILITY];
 
-/** The capability a device must have registered to be queued a line of the kind, for each kind that needs one. */
 export const DEVICE_AGENT_LINE_CAPABILITY: Partial<Record<DeviceAgentLineKind, DeviceCapability>> =
   {
     [DEVICE_AGENT_LINE_KIND.DISCARD]: DEVICE_CAPABILITY.DISCARD,
   };
 
-/**
- * What program a device runs local agents through, as a task's Runs on and
- * the devices offered name it to clients that decode it: every device runs
- * the host program, so the service names each `HOST`, keeps no kind on the
- * device's row, and nothing on the client side draws from it.
- */
 export const DEVICE_KIND = {
-  /** The desktop app, on the Mac its member is signed in at; no device is named it any more. */
   DESKTOP: "desktop",
-  /** The host program, which every device runs. */
   HOST: "host",
 } as const;
 
-/**
- * Where a device stands in setting itself up to run agents, as it registers
- * while it is not ready to take one: a device fetching the pinned agent CLIs
- * the first time, or one whose fetch failed. A device registers with none once it is ready, as every device
- * from before the field does, and only a device with none takes an agent.
- */
 export const DEVICE_SETUP = {
-  /** It is still fetching what its agents run on. */
   PREPARING: "preparing",
-  /** Its fetch failed, for the reason it registered beside it. */
   FAILED: "failed",
 } as const;
 
@@ -207,22 +85,11 @@ export type DeviceSetup = (typeof DEVICE_SETUP)[keyof typeof DEVICE_SETUP];
 
 export const deviceSetupSchema = EffectSchema.Literals(Object.values(DEVICE_SETUP));
 
-/** The most characters of the words a device says its setup failed for. */
 export const DEVICE_SETUP_FAILURE_MAX_CHARS = 200;
 
-/**
- * Where a host stands in updating itself to the newer release a beat's
- * answer named (`deviceAgentBeatAnswerSchema`), as its beats say it: holding
- * the release, checked, until its agents finish, switching to it, or failed.
- * A host beats with none while no update is under way, as every host from
- * before the field does.
- */
 export const HOST_UPDATE = {
-  /** It holds the release, checked, and waits for its agents to finish before it switches. */
   WAITING: "waiting",
-  /** It is switching to the release now. */
   UPDATING: "updating",
-  /** Its update failed, for the reason it beat beside it. */
   FAILED: "failed",
 } as const;
 
@@ -230,10 +97,8 @@ export type HostUpdate = (typeof HOST_UPDATE)[keyof typeof HOST_UPDATE];
 
 export const hostUpdateSchema = EffectSchema.Literals(Object.values(HOST_UPDATE));
 
-/** The most characters of the words a host says its update failed for. */
 export const HOST_UPDATE_FAILURE_MAX_CHARS = 200;
 
-/** A device's operating system, as Node's `platform` of the process names it. */
 export const DEVICE_PLATFORM = {
   DARWIN: "darwin",
   LINUX: "linux",
@@ -241,7 +106,6 @@ export const DEVICE_PLATFORM = {
 
 export type DevicePlatform = (typeof DEVICE_PLATFORM)[keyof typeof DEVICE_PLATFORM];
 
-/** A device's CPU architecture, as Node's `arch` of the process names it. */
 export const DEVICE_ARCH = {
   ARM64: "arm64",
   X64: "x64",
@@ -249,20 +113,8 @@ export const DEVICE_ARCH = {
 
 export type DeviceArch = (typeof DEVICE_ARCH)[keyof typeof DEVICE_ARCH];
 
-/** The most characters of a machine's model as its host reports it. */
 export const DEVICE_MODEL_MAX_CHARS = 200;
 
-/**
- * Which machine a device runs on, as its host reports it at its own
- * enroll, its pairing's start, and every register: a keyed SHA-256 of the
- * OS's own id for the machine, in lower-case hex, never the id itself
- * (`@repo/host/node`'s `machine-identity.ts`), so every install on one
- * machine names the same one and two machines of one name differ; and on a
- * Mac its model as a person reads it ("MacBook Air (M2, 2022)"). Each is
- * absent where the host could not read it, and from a host older than it.
- * Note that the id is held to a digest's shape, so a host that sent the
- * OS's own id by mistake is refused rather than stored.
- */
 export const deviceMachineFields = {
   machineId: EffectSchema.optionalKey(
     EffectSchema.String.check(EffectSchema.isPattern(/^[0-9a-f]{64}$/u)),
@@ -275,11 +127,16 @@ export const deviceMachineFields = {
   ),
 };
 
+export const machineSignUpFields = {
+  name: EffectSchema.String.check(EffectSchema.isMinLength(1), EffectSchema.isMaxLength(200)),
+  platform: EffectSchema.Literals(Object.values(DEVICE_PLATFORM)),
+  arch: EffectSchema.Literals(Object.values(DEVICE_ARCH)),
+};
+
 const deviceMachineSchema = EffectSchema.Struct(deviceMachineFields);
 
 export type DeviceMachine = typeof deviceMachineSchema.Type;
 
-/** A line's payload or a request's arguments: a JSON object whose shape its kind's reader holds. */
 export const deviceAgentObjectSchema = EffectSchema.Record(
   EffectSchema.String,
   EffectSchema.Unknown,
@@ -287,19 +144,12 @@ export const deviceAgentObjectSchema = EffectSchema.Record(
 
 export type DeviceAgentObject = typeof deviceAgentObjectSchema.Type;
 
-/** A diff's answer: how the diff script exited, and what it printed, nothing where it did not exit well. */
 const deviceAgentDiffAnswerSchema = EffectSchema.Struct({
   kind: EffectSchema.Literal(DEVICE_AGENT_REQUEST_KIND.DIFF_CHECKOUT),
   exit: EffectSchema.Int,
   diff: EffectSchema.String.check(EffectSchema.isMaxLength(DEVICE_AGENT_BOUNDS.MAX_DIFF_CHARS)),
 });
 
-/**
- * What the Mac answered a request: a read's file bytes, read one byte past
- * the bound so the caller still sees a file larger than it, or null where
- * the path names no regular file the agent may read; or a diff's exit and
- * what it printed.
- */
 export const deviceAgentAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({
     kind: EffectSchema.Literal(DEVICE_AGENT_REQUEST_KIND.READ_FILE),
@@ -314,66 +164,48 @@ export const deviceAgentAnswerSchema = EffectSchema.Union([
 
 export type DeviceAgentAnswer = typeof deviceAgentAnswerSchema.Type;
 
-/** The folders a Mac keeps its local agents' other things in, each under a folder of the machine's own, one per agent under its id. */
 const DEVICE_AGENT_ROOT = {
-  /** Under the machine's own temp folder: what an agent saves for us to read back, made `0700`. */
   SHARED_FILES: "vespin",
-  /** Under the host's state: the files a message carries, one folder per line, made `0700`. */
   ATTACHMENTS: "attachments",
 } as const;
 
-/** Where a local agent's things stand on a Mac, every path absolute. */
 export interface DeviceAgentLayout {
-  /** The agent's own folder, which holds its worktree alone. */
   readonly folder: string;
   readonly checkoutPath: string;
-  /** The files a message carries, under the host's state. */
   readonly attachments: string;
-  /** What the agent saves for us to read back, under the machine's own temp folder. */
   readonly sharedFiles: string;
 }
 
-/** The folders a Mac registers its agents' things under (`deviceAgentRegisterRequestSchema`), every one absolute. */
 export interface DeviceAgentRoots {
-  /** Every agent's own folder stands in it (`deviceAgentsFolder`). */
   readonly agentsFolder: string;
-  /** Every agent's shared files stand in it (`deviceAgentTempFolder`). */
   readonly tempFolder: string;
-  /** Every agent's attachments stand in it (`deviceAgentAttachmentsFolder`). */
   readonly attachmentsFolder: string;
 }
 
-/** The path given under the folder given, the folder's trailing slashes taken off. */
 function under(parent: string, child: string): string {
   let end = parent.length;
 
-  // Note that the trailing slashes are counted off by hand, because a regular expression anchored at the end runs in quadratic time on a path of many slashes.
   while (end > 1 && parent[end - 1] === "/") end -= 1;
 
   return [parent.slice(0, end), child].join("/");
 }
 
-/** The folder every local agent's folder stands in, under the Mac's home folder given, which its host registers (`agentsFolder`). */
 export function deviceAgentsFolder(home: string): string {
   return under(home, DEVICE_AGENT_FOLDER.ROOT);
 }
 
-/** The folder every local agent's shared files stand in, under the machine's own temp folder given (`os.tmpdir()` as the host sees it), which its host registers (`tempFolder`). */
 export function deviceAgentTempFolder(machineTemp: string): string {
   return under(machineTemp, DEVICE_AGENT_ROOT.SHARED_FILES);
 }
 
-/** The folder every local agent's attachments stand in, under the host's state folder given, which its host registers (`attachmentsFolder`). */
 export function deviceAgentAttachmentsFolder(stateRoot: string): string {
   return under(stateRoot, DEVICE_AGENT_ROOT.ATTACHMENTS);
 }
 
-/** The agent's worktree, under the Mac's home folder given. */
 export function deviceAgentCheckoutPath(home: string, agentId: string): string {
   return [deviceAgentsFolder(home), agentId, DEVICE_AGENT_FOLDER.REPOSITORY].join("/");
 }
 
-/** The agent's folder and its other things, under the folders the Mac registered (`DeviceAgentRoots`). */
 export function deviceAgentLayoutIn(roots: DeviceAgentRoots, agentId: string): DeviceAgentLayout {
   const folder = [roots.agentsFolder, agentId].join("/");
 
@@ -385,63 +217,37 @@ export function deviceAgentLayoutIn(roots: DeviceAgentRoots, agentId: string): D
   };
 }
 
-/** An absolute path on the Mac. */
 const macPath = EffectSchema.String.check(
   EffectSchema.isMinLength(1),
   EffectSchema.makeFilter((path: string) => path.startsWith("/") || "an absolute path"),
 );
 
-/**
- * A launch line's payload: where its worktree goes and what it checks out,
- * the repository as `owner/name` and the branch it starts from, none for an
- * agent with no repository or on the default branch, and who its commits
- * are by, which the device reaches on its own GitHub sign-in. Its environment and
- * its first lines are its secrets, handed over by the claim alone.
- */
 export const deviceAgentLaunchPayloadSchema = EffectSchema.Struct({
   checkoutPath: macPath,
   repository: EffectSchema.NullOr(EffectSchema.String),
   startBranch: EffectSchema.NullOr(EffectSchema.String),
-  /** The first event number of the launch, which the runner's config also carries. */
+  defaultBranch: EffectSchema.optionalKey(EffectSchema.String),
   firstSequence: EffectSchema.Int,
-  /** What the launch was started with, as a one-way digest the service reads back; nothing for the Mac to read. */
   fingerprint: EffectSchema.optionalKey(EffectSchema.String),
-  /**
-   * Who the agent's commits are by, as the service settled it for a cloud
-   * checkout too, which the device sets in the agent's repository before the
-   * runner starts (`checkout-identity.ts`); absent for an agent with no
-   * repository, and from a service before the field, whose launch sets none.
-   */
   identity: EffectSchema.optionalKey(checkoutIdentitySchema),
 });
 
 export type DeviceAgentLaunchPayload = typeof deviceAgentLaunchPayloadSchema.Type;
 
-/** A message or retune line's payload: the text written to the runner's stdin as it stands, newlines and all. */
 export const deviceAgentStdinPayloadSchema = EffectSchema.Struct({ text: EffectSchema.String });
 
-/** One file a files line writes: its absolute path under the agent's folder, its mode, and its bytes in base64. */
 const deviceAgentFileSchema = EffectSchema.Struct({
   path: macPath,
   mode: EffectSchema.Int,
   contents: EffectSchema.Uint8ArrayFromBase64,
 });
 
-/** A files line's payload. */
 export const deviceAgentFilesPayloadSchema = EffectSchema.Struct({
   files: EffectSchema.Array(deviceAgentFileSchema),
 });
 
-/** A restore line's payload: the snapshot the worktree goes back to, as the turn's row keeps it. */
 export const deviceAgentRestorePayloadSchema = checkoutRestoreSnapshotSchema;
 
-/**
- * A launch's secrets, as the claim of its line hands them over once: the
- * runner's environment, every value secret (its bearer and its harness's
- * credential), set on the runner's process alone and never written to a
- * file, an argument, or a log; its first lines, written to its stdin
- * before anything else.
- */
 export const deviceAgentLaunchSecretsSchema = EffectSchema.Struct({
   env: EffectSchema.Record(EffectSchema.String, EffectSchema.String),
   stdin: EffectSchema.String,
@@ -449,18 +255,10 @@ export const deviceAgentLaunchSecretsSchema = EffectSchema.Struct({
 
 export type DeviceAgentLaunchSecrets = typeof deviceAgentLaunchSecretsSchema.Type;
 
-/**
- * A line's kind as the device reads it: any word, one of
- * `DEVICE_AGENT_LINE_KIND` or a kind a newer service added, which the
- * follower settles without acting on, so one line it does not know never
- * fails the read of every line after.
- */
 const lineKind = EffectSchema.String;
 
-/** A request's kind; a list leaves out a request of a kind this build does not know, which it never claims. */
 const requestKind = itemKind(EffectSchema.Literals(Object.values(DEVICE_AGENT_REQUEST_KIND)));
 
-/** One line as the Mac lists it: its id, its agent, its place in the order, its kind, and its payload, which its kind's schema reads. */
 const deviceAgentLineSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   agentId: wireUuidSchema,
@@ -471,7 +269,6 @@ const deviceAgentLineSchema = EffectSchema.Struct({
 
 export type DeviceAgentLine = typeof deviceAgentLineSchema.Type;
 
-/** One request as the Mac lists and claims it: its id, its agent, its kind, and its arguments (`deviceAgentReadArgsSchema`). */
 const deviceAgentRequestSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   agentId: wireUuidSchema,
@@ -481,54 +278,21 @@ const deviceAgentRequestSchema = EffectSchema.Struct({
 
 export type DeviceAgentRequest = typeof deviceAgentRequestSchema.Type;
 
-/** A read request's arguments: the absolute path, and how many bytes to read at most. */
 export const deviceAgentReadArgsSchema = EffectSchema.Struct({
   path: EffectSchema.String,
   maxBytes: EffectSchema.Int,
 });
 
-/** A diff request's arguments: the commit before, and the commit after, or null for the worktree as it stands. */
 export const deviceAgentDiffArgsSchema = EffectSchema.Struct({
   from: EffectSchema.String,
   to: EffectSchema.NullOr(EffectSchema.String),
 });
 
-/** The device a call names, by the id it enrolled under. */
 const deviceField = { deviceId: wireUuidSchema };
 
-/**
- * A register: the Mac's id, its name, its home folder, and the CLI it
- * bundles, both absolute, the Codex binary it runs, absent until it has one,
- * the entry of the Cursor SDK it keeps, absent on a device that keeps none
- * (a Linux host, and a host from before it), which runs no Cursor agent,
- * its platform and architecture, and the capabilities its follower has
- * (`DEVICE_CAPABILITY`), absent for none. The device sends each key only when it names something
- * beyond the default, so a service from before it, which refuses a key it
- * does not know, never sees it from a device that has none. A device names each executable
- * by its path where its agents run: the CLIs it keeps on the device. A device not
- * ready to take an agent yet registers where its setup stands
- * (`DEVICE_SETUP`), and for one that failed, in words of its own naming no
- * secret, why; it names none once ready, so a service from before the
- * field, which refuses it, only misses a device it would never have listed.
- * It names the machine it runs on where it read it (`deviceMachineFields`).
- * It names the folder its own layout puts its agents under
- * (`deviceAgentsFolder`), absolute, so a launch is laid out where the device
- * looks for it whichever build moved `DEVICE_AGENT_FOLDER.ROOT`; a device
- * from before the field names none, and its agents are laid out under its
- * home as this build's root puts them. Note that a device names it on every
- * register, default or not, because only the device knows its own root; so
- * a host build with it ships only after every service takes it. It names
- * the folder its agents' shared files stand in, under the machine's own temp
- * folder (`deviceAgentTempFolder`), and the one their attachments stand in,
- * under its state (`deviceAgentAttachmentsFolder`), neither of which the
- * service could derive from its home; a device from before them is refused
- * until its host is upgraded.
- */
 export const deviceAgentRegisterRequestSchema = EffectSchema.Struct({
   ...deviceField,
-  name: EffectSchema.String.check(EffectSchema.isMinLength(1), EffectSchema.isMaxLength(200)),
-  platform: EffectSchema.Literals(Object.values(DEVICE_PLATFORM)),
-  arch: EffectSchema.Literals(Object.values(DEVICE_ARCH)),
+  ...machineSignUpFields,
   ...deviceMachineFields,
   home: macPath,
   agentsFolder: EffectSchema.optionalKey(macPath),
@@ -551,16 +315,8 @@ export const deviceAgentRegisterRequestSchema = EffectSchema.Struct({
   ),
 });
 
-/** A held read of lines or requests: the device alone. */
 export const deviceAgentDeviceRequestSchema = EffectSchema.Struct(deviceField);
 
-/**
- * A beat: the device, and where its update stands (`HOST_UPDATE`), with why
- * for one that failed, while one is under way. A beat naming no update clears the
- * last one; a host sends the key only while it names one, so a service from
- * before the field, which refuses it, never sees it from a host updating
- * nothing.
- */
 export const deviceAgentBeatRequestSchema = EffectSchema.Struct({
   ...deviceField,
   update: EffectSchema.optionalKey(hostUpdateSchema),
@@ -572,25 +328,12 @@ export const deviceAgentBeatRequestSchema = EffectSchema.Struct({
   ),
 });
 
-/** One line or request claimed by its id. */
 export const deviceAgentClaimRequestSchema = EffectSchema.Struct({
   ...deviceField,
   id: wireUuidSchema,
-  /**
-   * The token the Mac minted for a line's claim and carries on every retry
-   * of it, so a claim whose answer was lost is answered again rather than
-   * refused as taken; absent from a build before the field, whose claim is
-   * taken once, and from a request's claim.
-   */
   claimToken: EffectSchema.optionalKey(wireUuidSchema),
 });
 
-/**
- * A line settled: its id, for a launch line whose runner exited, its exit
- * code, and for one it settled unstarted for a reason it knows, that reason
- * (`DEVICE_LAUNCH_UNSTARTED`). A host sends the reason only where it has
- * one, so a service from before the field never sees it on any other settle.
- */
 export const deviceAgentSettleRequestSchema = EffectSchema.Struct({
   ...deviceField,
   id: wireUuidSchema,
@@ -600,20 +343,12 @@ export const deviceAgentSettleRequestSchema = EffectSchema.Struct({
   ),
 });
 
-/**
- * A launch line's step reported: its id, and where the host's launch of it
- * stands now (`DEVICE_LAUNCH_STEP`). The service keeps it only on a launch
- * line of the device's it claimed and has not settled, and only where it
- * moves the line's step forward, so a report that lands late never takes it
- * back.
- */
 export const deviceAgentStepRequestSchema = EffectSchema.Struct({
   ...deviceField,
   id: wireUuidSchema,
   step: EffectSchema.Literals(DEVICE_LAUNCH_STEPS),
 });
 
-/** A request answered: its id, and the answer of its kind, a read's bytes in base64, or a diff's exit and text. */
 export const deviceAgentAnswerRequestSchema = EffectSchema.Struct({
   ...deviceField,
   id: wireUuidSchema,
@@ -630,21 +365,12 @@ export const deviceAgentAnswerRequestSchema = EffectSchema.Struct({
   ]),
 });
 
-/** That the service kept what the Mac said. */
 export const deviceAgentDoneAnswerSchema = EffectSchema.Struct({
   done: EffectSchema.Literal(true),
 });
 
-/** A tarball's SHA-256, in lower-case hex. */
 const sha256HexSchema = EffectSchema.String.check(EffectSchema.isPattern(/^[0-9a-f]{64}$/u));
 
-/**
- * A release of the host program, as a beat's answer names it (`HostRelease`):
- * its version, and each target's tarball by its SHA-256 in hex, a Mac's
- * absent from a release with no Mac package. No address rides with it,
- * since the host builds each from the version (`hostTarballUrl`), so no
- * answer can send a host to download from elsewhere.
- */
 const deviceAgentReleaseSchema = EffectSchema.Struct({
   version: EffectSchema.String.check(EffectSchema.isMinLength(1), EffectSchema.isMaxLength(32)),
   sha256: EffectSchema.Struct({
@@ -656,58 +382,30 @@ const deviceAgentReleaseSchema = EffectSchema.Struct({
 
 export type DeviceAgentRelease = typeof deviceAgentReleaseSchema.Type;
 
-/**
- * That the service took a beat, and the launches it holds the device to:
- * the ids of its launch lines still unsettled with no stop queued after
- * them, claimed or not, read after the beat was written. The device stops a
- * runner whose launch it does not name and settles a named launch it runs
- * nothing for; a build from before the field ignores it. Where the service
- * publishes a release newer than the version the host called with
- * (`HOST_WIRE.VERSION_HEADER`), it names that release, which a host updates
- * itself to; a host on it or past it is named none, and a build from before
- * the field drops it unread.
- */
 export const deviceAgentBeatAnswerSchema = EffectSchema.Struct({
   done: EffectSchema.Literal(true),
   openLaunches: EffectSchema.Array(wireUuidSchema),
   release: EffectSchema.optionalKey(deviceAgentReleaseSchema),
 });
 
-/**
- * The ids of the account's agents that should still stand on this Mac:
- * those pinned to it and not archived, whatever their task's status. A
- * device removes the folder of any agent of ours it holds that is
- * not named, so the list is what stands rather than a discard it could miss.
- */
 export const deviceAgentLiveAgentsAnswerSchema = EffectSchema.Struct({
   agentIds: EffectSchema.Array(wireUuidSchema),
 });
 
-/** The lines waiting for this Mac, in their order and as far as `MAX_LINES_READ_BYTES` goes, none where none came while the read was held; nothing claimed. */
 export const deviceAgentLinesAnswerSchema = EffectSchema.Struct({
   lines: EffectSchema.Array(deviceAgentLineSchema),
 });
 
-/**
- * A line claimed for this Mac, with a launch line's secrets, opened once;
- * `not-found` where another claim took it, it was settled, or it was
- * withdrawn. A claim asked again under its token is answered the line
- * again, and a launch line as `secretsGone`, since its first claim took
- * them.
- */
 export const deviceAgentLineClaimAnswerSchema = EffectSchema.Struct({
   line: deviceAgentLineSchema,
   secrets: EffectSchema.optionalKey(deviceAgentLaunchSecretsSchema),
   secretsGone: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
-/** The requests waiting for this Mac, oldest first, none where none came while the read was held; nothing claimed. */
 export const deviceAgentRequestsAnswerSchema = EffectSchema.Struct({
-  /** A request of a kind this build does not know is left out, so it is never claimed. */
   requests: arrayReadingKnown(deviceAgentRequestSchema),
 });
 
-/** A request claimed for this Mac; `not-found` where another claim took it or its caller withdrew it. */
 export const deviceAgentRequestClaimAnswerSchema = EffectSchema.Struct({
   request: deviceAgentRequestSchema,
 });

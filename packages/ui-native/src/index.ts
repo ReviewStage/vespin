@@ -1,21 +1,30 @@
-// index.ts -- @repo/ui-native: the iOS app's components over @expo/ui's SwiftUI, its Markdown in React Native views, and the brand's tokens they draw with.
-
 export { useAnnounced, useReduceTransparency } from "./accessibility.js";
 
 export { AccountBarItem, AccountButton, type BarAccount } from "./account-button.js";
 
-export { ArchivedBar, ArchivedNote } from "./agent-end.js";
+export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-row.js";
+
+export { ARCHIVED_SEND_LABEL, archivedChip } from "./agent-end.js";
+
+export {
+  AGENTS_FOLD,
+  AgentTree,
+  type AgentTreeGroup,
+  type AgentTreeTop,
+} from "./agent-tree.js";
 
 export {
   ANSWER_FIELD,
   type AnswerField,
   type AnswerFieldKind,
   AnswerFields,
+  ASK_GLYPH,
   type AskAct,
   AskActs,
   AskNote,
   type AskResolve,
   type AskStep,
+  OpenAskCard,
   ResolvableAsk,
   StepList,
 } from "./ask-card.js";
@@ -95,6 +104,8 @@ export {
 
 export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-names.js";
 
+export { type ChipPullRequestOf, ChipPullRequestsProvider } from "./chip-pull-requests.js";
+
 export { type Choice, ChoiceList, type NoneChoice } from "./choice-list.js";
 
 export { CHOICE_MEDIA, type ChoiceMedia, type ChoiceMediaKind } from "./choice-media.js";
@@ -119,12 +130,15 @@ export {
 export {
   type AttachedPicture,
   AttachedPictures,
+  type ComposerHeadParts,
+  composerHead,
   EditingLine,
   HeadNote,
   type MentionCrumb,
   type MentionSuggestion,
   type MentionSuggestionGroup,
   MentionSuggestions,
+  type SkillOffered,
   type SkillSuggestion,
   SkillSuggestions,
 } from "./composer-head.js";
@@ -138,15 +152,19 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
+export { DIFF_SPLIT_WIDTH, type DiffLineTarget, DiffView } from "./diff-view.js";
+
+export { diffLineText } from "./diff-view-model.js";
+
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
 export {
   type DocumentCommented,
   DocumentField,
   type DocumentFieldHandle,
-  type DocumentFieldOpening,
-  OPENS_AT_START,
 } from "./document-field.js";
+
+export type { DocumentComments } from "./document-field-comments.js";
 
 export { editedBlocks, type FieldLine, fieldLines } from "./document-field-model.js";
 
@@ -161,6 +179,7 @@ export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
 export {
   FailureNoticeBars,
+  FailureNoticeColumn,
   FailureNoticeLayer,
   FailureNoticeProvider,
   type FailureNotices,
@@ -173,8 +192,10 @@ export {
   FeedCard,
   type FeedCardThread,
   FeedList,
+  type FeedListSection,
   FeedNotice,
   type FeedPlaceMark,
+  type FeedReadFailure,
   FeedReplyPress,
   type FeedSwipes,
 } from "./feed-card.js";
@@ -261,9 +282,9 @@ export {
   pictureExtension,
 } from "./keep-model.js";
 
-export { keptMembers, useKept } from "./kept.js";
+export { keptItems, keptMembers, useKept } from "./kept.js";
 
-export { KeyHeardContext } from "./key-heard.js";
+export { type KeyField, KeyHeardContext } from "./key-heard.js";
 
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
@@ -276,6 +297,8 @@ export {
   writeSent,
   writeSettled,
 } from "./latest-writes-model.js";
+
+export { changesSubtitle } from "./line-counts.js";
 
 export {
   ListRow,
@@ -363,6 +386,17 @@ export {
 
 export { NewerAskCard } from "./newer-ask-card.js";
 
+export {
+  type FieldOffer,
+  OFFER_SIGIL,
+  type OfferedWord,
+  type OfferPress,
+  type OfferSource,
+  offerPressed,
+  skillSource,
+  useOfferTrees,
+} from "./offer-tree.js";
+
 export { ServiceReached, useServiceReached } from "./offline-read-model.js";
 
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
@@ -433,6 +467,8 @@ export { ConversationSkeleton, PullRequestHeadSkeleton } from "./pull-request-sk
 
 export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
+export { type QuickAddPending, QuickAddRows } from "./quick-add.js";
+
 export { RemindPickSheet } from "./remind-sheet.js";
 
 export type { MessageReminded } from "./reminder-mark.js";
@@ -470,6 +506,7 @@ export {
   personChoice,
   priorityChoice,
   repositoryChoice,
+  sectionChoice,
   statusChoice,
   taskChoice,
   taskLead,
@@ -486,6 +523,7 @@ export {
   type PreviewMessage,
   previewMessages,
   type RowPreview,
+  syncedPullRequestAt,
   taskPreview,
   threadPreview,
 } from "./row-preview-model.js";
@@ -570,14 +608,15 @@ export {
   SidebarColumn,
   SplitView,
   StackBarMenu,
-  useListColumnWidth,
 } from "./split-view.js";
 
 export {
   type ChipMenu,
   type ChipMenuGroup,
+  ConversationStartPage,
   MENU_CHIP_LOOK,
   MenuChip,
+  START_LAYOUT,
   StartPage,
   ToolChip,
 } from "./start-page.js";
@@ -608,11 +647,13 @@ export {
 } from "./system-asks.js";
 
 export {
+  AddRow,
   AGENT_ROW_STATE,
   AgentRow,
   type AgentRowState,
   FailedReadRow,
   FieldRow,
+  LINK_ROW_LOOK,
   LINK_ROW_TONE,
   LinkRow,
   type LinkRowTone,
@@ -625,6 +666,7 @@ export {
   WORDS_EDGE,
   type WordsEdge,
   WordsRow,
+  WordsRowSkeleton,
 } from "./task-rows.js";
 
 export {
@@ -659,6 +701,9 @@ export { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 
 export {
   AgentTranscript,
+  GAP_STANDING,
+  type GapReads,
+  type GapStanding,
   type MessageItem,
   type OlderPages,
   type TranscriptReveal,
@@ -673,10 +718,12 @@ export {
   delegatedWorker,
   drawnCallIds,
   type EndPress,
+  type GapCursor,
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
   openCuts,
+  ownLinesSince,
   rowsNear,
   type SaidFile,
   type ShownFile,
@@ -690,6 +737,7 @@ export {
   type TranscriptItem,
   type TranscriptToggles,
   toggledAt,
+  transcriptGithubWords,
   transcriptItems,
   transcriptOriginOf,
   withEndLine,
@@ -712,6 +760,8 @@ export {
   useAsyncAction,
 } from "./use-async-action.js";
 
+export { useSideRail } from "./use-side-rail.js";
+
 export { useWindowSizeClass } from "./use-window-size-class.js";
 
 export { Video } from "./video.js";
@@ -726,9 +776,12 @@ export {
   adminAction,
   newWorkspaceAction,
   SWITCHER_LOOK,
+  SWITCHER_SETTINGS,
   type SwitcherAccount,
   type SwitcherAction,
   type SwitcherLook,
+  switcherHeard,
+  switcherLetterGlyph,
   WorkspaceSwitcher,
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,

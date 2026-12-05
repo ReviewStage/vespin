@@ -1,12 +1,5 @@
-# new-agent.yaml -- New agent on a task: its page opened from the task page, the words typed, the model picked in the sheet its capsule under the composer's field opens, and the agent started, its page opened.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 ---
-# Launched on the host's Inbox fixture, as `tasks.yaml` is, whose models are
-# staged and whose Start is answered with a new agent starting
-# (`@repo/host/fixture-inbox`), so nothing reaches a server.
 - launchApp:
     clearState: true
     arguments:
@@ -14,56 +7,35 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
-# Note that the row is reached through `open-row.yaml`, since an iPad's
-# Tasks list is a column beside the page and a scroll at the window's middle
-# never moves it, and the row stands below the column's fold.
+      TAB: Home
 - runFlow:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-# Note that the page is waited for before the scroll, since a scroll that
-# finds nothing yet swipes, and that swipe flung the page past its Agents.
 - assertVisible: "Created by .*"
 - scrollUntilVisible:
     element: "New agent"
     direction: DOWN
 - tapOn: "New agent"
+- assertVisible: "Teammate invitations › New agent"
+- assertNotVisible: "Start"
 - assertVisible: "Ask to make changes"
 - assertVisible: "Opus 5.5.*"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-sheet
 - inputText: "Add a Resend button beside each pending invite."
-# The keyboard is lowered by a drag on the page over the composer
-# (`StartPage`). Note that the drag is made a quarter of the way down the
-# window rather than at its middle, where `lower-keyboard.yaml` drags,
-# because the composer, docked on the keyboard with its row of capsules
-# under its field, now reaches the window's middle on the iPhone, and a drag
-# on it left the keyboard up.
+- waitForAnimationToEnd
+- takeScreenshot: new-agent-typed
 - swipe:
     start: "50%, 25%"
     end: "50%, 15%"
     duration: 400
 - waitForAnimationToEnd
-# The model's capsule says the model alone, "Opus 5.5", the fixture's first
-# model, its effort left to the sheet, and opens the model sheet: Effort and Fast lead it,
-# then the catalog, each model once under its harness, by the panel's name
-# for it ("Sonnet 5.5"); a pick keeps the effort it lists nearest the one
-# shown. Done closes the sheet; a regular window presents it as a popover
-# from the capsule, with no Done, which a tap off it closes.
 - tapOn: "Opus 5.5.*"
 - assertVisible: "Effort"
 - assertVisible: ".*Sonnet 5.5"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-models
-# A pick of GPT-6.1 Sol, which the fixture lists at a fast and an Ultrafast
-# version, stands Speed in Fast's place, as the panel's menu does; Sonnet,
-# which it lists no fast version of, grays Fast out with why. Note that a
-# compact window's sheet, which has Done, is drawn up to its full height
-# first, because at half height GPT-6.1 Sol stands below the iPhone's fold,
-# where the whole tree still counts it visible, and the tap there landed off
-# the sheet and closed it (run 46435564582). It is then scrolled to by what
-# stands on screen, which a short window needs.
 - runFlow:
     when:
       visible: "Done"
@@ -89,7 +61,6 @@ appId: dev.vespin.ios
 - tapOn: ".*Sonnet 5.5"
 - assertVisible: "No fast version of Sonnet 5.5"
 - waitForAnimationToEnd
-# Note that the popover's tap off comes first, so it never follows the sheet's Done and lands on the page behind.
 - runFlow:
     when:
       notVisible: "Done"
@@ -105,6 +76,17 @@ appId: dev.vespin.ios
 - assertVisible: "Sonnet 5.5.*"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-picked
+- tapOn:
+    id: "new-agent-attach"
+- assertVisible: "Photos"
+- assertVisible: "Machine"
+- waitForAnimationToEnd
+- takeScreenshot: new-agent-add
+- runFlow:
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "50%, 40%"
+- assertNotVisible: "Photos"
 - tapOn: "Send"
 - extendedWaitUntil:
     notVisible: "Ask to make changes"

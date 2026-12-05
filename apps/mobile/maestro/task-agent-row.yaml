@@ -1,0 +1,24 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Home
+- assertVisible: "Pinned"
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
+- assertVisible: "Agents"
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "Build teammate invitations"
+- waitForAnimationToEnd
+- takeScreenshot: task-agent-row

@@ -1,28 +1,15 @@
-/**
- * organization-store.ts -- a workspace's members, name, photo, and the workspace itself written to the organization plugin's own rows by the service.
- *
- * Better Auth's organization plugin takes only a session for these writes
- * (`removeMember`, `updateMemberRole`, `leaveOrganization`,
- * `updateOrganization`, and `deleteOrganization` in 1.7.7), so the service,
- * which acts for an account by its OAuth token, writes the same rows here
- * through Drizzle. Each write is the one the plugin's adapter makes: a
- * member's row deleted or given a role, the organization's name or logo
- * changed, and a workspace deleted as the adapter deletes one, its members
- * and invitations and then its row, in one transaction, every other row of
- * the workspace cascading with it.
- *
- * Who may make each write, and what the plugin's hooks did around it, are
- * the caller's to hold (`packages/service/src/accounts/`); this module keeps
- * only the rows.
- */
-
+import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { and, eq } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
+import { agentTable } from "../schemas/agent.js";
 import { invitation, member, organization } from "../schemas/auth.js";
+import { memory } from "../schemas/memory.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 
 export type OrganizationStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -85,7 +72,6 @@ const deleteOrganizationRow = SqlSchema.void({
     Database.use((db) => db.delete(organization).where(eq(organization.id, organizationId))),
 });
 
-/** The account's membership of the workspace ended, whether removed or leaving; nothing where it is not a member. */
 export function removeWorkspaceMember(
   organizationId: string,
   userId: string,
@@ -93,7 +79,6 @@ export function removeWorkspaceMember(
   return deleteMember({ organizationId, userId });
 }
 
-/** The account given the role in the workspace; nothing where it is not a member. */
 export function setWorkspaceMemberRole(
   organizationId: string,
   userId: string,
@@ -102,11 +87,6 @@ export function setWorkspaceMemberRole(
   return updateMemberRole({ organizationId, userId, role });
 }
 
-/**
- * The workspace handed from its owner to the heir: the heir made an owner
- * and the owner an admin, in one transaction, so it is never left with two
- * owners or none.
- */
 export function handOverWorkspace(
   organizationId: string,
   ownerId: string,
@@ -122,7 +102,6 @@ export function handOverWorkspace(
   );
 }
 
-/** The workspace's name changed, its slug left as it was. */
 export function renameWorkspace(
   organizationId: string,
   name: string,
@@ -130,7 +109,6 @@ export function renameWorkspace(
   return updateName({ organizationId, name });
 }
 
-/** The workspace's photo set as the `data:` URL given, or removed with null. */
 export function setWorkspaceLogo(
   organizationId: string,
   logo: string | null,
@@ -138,20 +116,56 @@ export function setWorkspaceLogo(
   return updateLogo({ organizationId, logo });
 }
 
-/**
- * The workspace deleted as the plugin's adapter deletes one in 1.7.7: its
- * members, then its invitations, then its row, in one transaction; every
- * other row naming the workspace cascades with its row. Nothing for a
- * workspace already gone.
- */
-export function deleteWorkspaceRows(organizationId: string): OrganizationStoreEffect<void> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        yield* deleteMembersOf(organizationId);
-        yield* deleteInvitationsOf(organizationId);
-        yield* deleteOrganizationRow(organizationId);
-      }),
+const lockOrganizationRow = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: (organizationId) =>
+    Database.use((db) =>
+      db
+        .select({ id: organization.id })
+        .from(organization)
+        .where(eq(organization.id, organizationId))
+        .for("update"),
     ),
+});
+
+const findChiefOfStaffMemory = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: (organizationId) =>
+    Database.use((db) =>
+      db
+        .select({ id: memory.id })
+        .from(memory)
+        .innerJoin(
+          agentTable,
+          and(
+            eq(agentTable.id, memory.managerId),
+            eq(agentTable.managerRole, MANAGER_ROLE.CHIEF_OF_STAFF),
+          ),
+        )
+        .where(eq(memory.organizationId, organizationId))
+        .limit(1),
+    ),
+});
+
+export function deleteWorkspaceRows(
+  organizationId: string,
+  keepRemembered = false,
+): OrganizationStoreEffect<boolean> {
+  return transactionArmingDueChecks(
+    Effect.gen(function* () {
+      if (keepRemembered) {
+        yield* lockOrganizationRow(organizationId);
+
+        if (Option.isSome(yield* findChiefOfStaffMemory(organizationId))) return false;
+      }
+
+      yield* deleteMembersOf(organizationId);
+      yield* deleteInvitationsOf(organizationId);
+      yield* deletingAttachments(deleteOrganizationRow(organizationId));
+
+      return true;
+    }),
   );
 }

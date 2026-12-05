@@ -1,40 +1,3 @@
-/**
- * slack-install-app.ts -- Add to Slack: the authorize address an install begins at, and the Redirect URL Slack returns the browser to.
- *
- * An owner or admin installs our Slack app into the workspace's Slack with
- * Slack's OAuth v2 (https://docs.slack.dev/authentication/installing-with-oauth/).
- * The hosted procedure (`slack-bot-operations.ts`'s `installSlackBot`) opens
- * an install intent bound to the account and the workspace
- * (`integration-installation-store.ts`) and answers Slack's authorize
- * address, which asks for the bot scopes (`SLACK_BOT_SCOPES`) and carries
- * the intent's state and this route as its `redirect_uri`.
- *
- * `GET /api/slack/oauth/callback` is a browser navigation that carries no
- * bearer. The intent is spent first, whatever Slack sent, so a state
- * replayed, unknown, or expired installs nothing; the account must still be
- * an owner or admin of its workspace, or it lands as not permitted. Slack's
- * `error` lands as not completed: `access_denied` where the person canceled,
- * the one code Slack's guide names for the redirect; any other, an install
- * sent to the Slack workspace's admins for approval among them, is
- * undocumented and logged by its code. Nothing on the address is trusted on
- * its own: the code is exchanged at Slack (`oauth.v2.access`) under our
- * client, with the same `redirect_uri`, for the bot token, and `auth.test` on
- * that token answers the bot's own id, as Bolt's installer reads it. An
- * install into a whole Enterprise Grid org names no team, and is refused as
- * not completed.
- *
- * Slack's guide asks nothing of who approves the install beyond Slack's own
- * check that they may install apps in that Slack workspace, so neither do we:
- * the member who began it must still manage the workspace, and the team is
- * then linked to the workspace (`linkSlackInstallation`) and the bot token
- * sealed beside it (`saveSlackBotToken`), in one transaction.
- *
- * The token and the code are used here and sealed or dropped; neither is
- * logged, and a failure is logged by Slack's error code alone. Whatever
- * happened, the browser lands on the integrations landing page with Slack
- * and one word.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import { INSTALL_INTENT_PROVIDER } from "@repo/database/integration-vocabulary";
 import { spendIntegrationInstallIntent } from "@repo/database/models/integration-installation-store";
@@ -61,6 +24,11 @@ import {
   HttpServerResponse,
 } from "effect/http";
 import { SqlClient } from "effect/sql";
+import {
+  type InstallCallbackSeams,
+  type RefusedLanding,
+  refusedInitiatorLanding,
+} from "../auth/install-initiator.js";
 import type { HostedEnvironment } from "../environment.js";
 import {
   type HostedRefusal,
@@ -71,13 +39,10 @@ import { hostedKeyRing } from "../orpc/base.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { SLACK_BOT_SCOPES, SlackApp, type SlackAppSettings } from "./slack-app.js";
 
-/** Where Slack's authorize page and Web API stand. */
 const SLACK_ORIGIN = "https://slack.com";
 
-/** Slack's authorize page for an app's install. */
 const AUTHORIZE_PATH = "/oauth/v2/authorize";
 
-/** The query the authorize address carries to Slack. */
 const AUTHORIZE_QUERY = {
   CLIENT_ID: "client_id",
   SCOPE: "scope",
@@ -85,14 +50,12 @@ const AUTHORIZE_QUERY = {
   STATE: "state",
 } as const;
 
-/** The query Slack puts on the Redirect URL. */
 const CALLBACK_QUERY = {
   CODE: "code",
   STATE: "state",
   ERROR: "error",
 } as const;
 
-/** The Web API methods an install calls. */
 const SLACK_METHOD = {
   OAUTH_V2_ACCESS: "oauth.v2.access",
   AUTH_TEST: "auth.test",
@@ -100,27 +63,21 @@ const SLACK_METHOD = {
 
 type SlackMethod = (typeof SLACK_METHOD)[keyof typeof SLACK_METHOD];
 
-/** Slack's `error` on the Redirect URL where the person canceled the install. */
 const SLACK_ACCESS_DENIED = "access_denied";
 
-/** Slack's error code as a log line may keep it: a short slug, and nothing shaped like a sentence or a token. */
 const SLACK_CODE_PATTERN = /^[a-z][a-z0-9_]{0,62}$/u;
 
-/** A code as Slack spells one: dotted digits and hex, bounded so nothing long is sent on. */
 const GRANT_CODE = /^[A-Za-z0-9._-]{1,256}$/u;
 
-/** A browser is sent on with 303, so the landing is the GET the page is. */
 const SEE_OTHER = 303;
 
 const SLACK = INTEGRATION_PROVIDER.SLACK;
 
-/** Every Web API answer: whether it succeeded, and its error code where it did not. */
 const AnswerSchema = Schema.Struct({
   ok: Schema.Boolean,
   error: Schema.optionalKey(Schema.String),
 });
 
-/** `oauth.v2.access`'s answer, as far as an install reads it. */
 const AccessSchema = Schema.Struct({
   access_token: Schema.String,
   scope: Schema.String,
@@ -133,10 +90,8 @@ const AccessSchema = Schema.Struct({
 
 type SlackAccess = typeof AccessSchema.Type;
 
-/** `auth.test`'s answer on the bot's token: the bot's own id. */
 const AuthTestSchema = Schema.Struct({ bot_id: Schema.String });
 
-/** Why Slack did not grant an install: it refused, by its error code where it gave one, or did not answer. */
 class SlackInstallFailure extends Data.TaggedError("SlackInstallFailure")<{
   readonly method: SlackMethod;
   readonly answered: boolean;
@@ -147,12 +102,10 @@ class SlackInstallFailure extends Data.TaggedError("SlackInstallFailure")<{
   }
 }
 
-/** Slack's error code where it is one a log line may keep. */
 function codeOf(error: string | undefined): string | undefined {
   return error !== undefined && SLACK_CODE_PATTERN.test(error) ? error : undefined;
 }
 
-/** How a call authenticates: our client by HTTP Basic, as `oauth.v2.access` recommends, or the bot's token as a bearer. */
 type CallAuth = (
   request: HttpClientRequest.HttpClientRequest,
 ) => HttpClientRequest.HttpClientRequest;
@@ -164,11 +117,6 @@ const CALL_AUTH = {
     HttpClientRequest.bearerToken(Redacted.value(token)),
 } as const;
 
-/**
- * One Web API call, a form post as Slack's docs take every method, its
- * answer read as the schema says: an answer that is not ok, or not that
- * shape, is refused; no answer is unanswered.
- */
 function slackCall<A>(
   method: SlackMethod,
   args: Readonly<Record<string, string>>,
@@ -207,12 +155,10 @@ function slackCall<A>(
   });
 }
 
-/** Where Slack returns the browser: this route on the host the install began on. */
 export function slackInstallCallback(origin: string): string {
   return new URL(HOSTED_SERVICE_PATH.SLACK_OAUTH_CALLBACK, origin).toString();
 }
 
-/** Slack's authorize address for our app, asking for the bot scopes, carrying the intent's state and the Redirect URL. */
 export function slackAuthorizeUrl(
   settings: SlackAppSettings,
   state: string,
@@ -227,10 +173,8 @@ export function slackAuthorizeUrl(
   return url.toString();
 }
 
-/** The landing a Slack `error` on the Redirect URL settles on. */
 const landedOnSlackError = Effect.fn("web/slackInstallError")(function* (error: string) {
   if (error === SLACK_ACCESS_DENIED) return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
-  // Note that Slack documents no other code here, an admin approval's included, so each is logged to learn it.
   yield* Effect.logWarning(
     "Slack returned an install with an error",
     codeOf(error) ?? "unreadable",
@@ -239,7 +183,6 @@ const landedOnSlackError = Effect.fn("web/slackInstallError")(function* (error: 
   return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
 });
 
-/** The code exchanged at Slack for the install's grant, under our client and the Redirect URL the authorize address named. */
 function exchangeCode(settings: SlackAppSettings, code: string, redirectUri: string) {
   return slackCall(
     SLACK_METHOD.OAUTH_V2_ACCESS,
@@ -249,7 +192,6 @@ function exchangeCode(settings: SlackAppSettings, code: string, redirectUri: str
   );
 }
 
-/** The team linked to the workspace and the bot token sealed beside it, in one transaction. */
 const keepInstall = Effect.fn("web/slackKeepInstall")(function* (
   userId: string,
   organizationId: string,
@@ -286,11 +228,6 @@ const keepInstall = Effect.fn("web/slackKeepInstall")(function* (
   return yield* hostedStoreOrUnavailable(kept);
 });
 
-/**
- * The grant proven and kept: the code exchanged, the bot's id read, and the
- * install kept; a refusal at Slack lands as not completed, and no answer as
- * unavailable.
- */
 const grantedLanding = Effect.fn("web/slackGrantedLanding")(function* (
   settings: SlackAppSettings,
   userId: string,
@@ -304,7 +241,6 @@ const grantedLanding = Effect.fn("web/slackGrantedLanding")(function* (
 > {
   const access = yield* exchangeCode(settings, code, redirectUri);
 
-  // Note that an org-wide install names no team, which a workspace's bot cannot stand for.
   if (access.team === null || access.is_enterprise_install) {
     yield* Effect.logWarning("Slack returned an org-wide install, which is not kept");
 
@@ -319,15 +255,21 @@ const grantedLanding = Effect.fn("web/slackGrantedLanding")(function* (
   return saved ? INTEGRATION_LANDING_STATUS.CONNECTED : INTEGRATION_LANDING_STATUS.UNAVAILABLE;
 });
 
-/** How an install the browser returned from settled. */
+const REFUSED_LANDING = {
+  notPermitted: INTEGRATION_LANDING_STATUS.NOT_PERMITTED,
+  expired: INTEGRATION_LANDING_STATUS.EXPIRED,
+} as const satisfies RefusedLanding<IntegrationLandingStatus>;
+
 const callbackLanding = Effect.fn("web/slackCallbackLanding")(function* (
-  query: URLSearchParams,
+  seams: InstallCallbackSeams,
+  request: Request,
   redirectUri: string,
 ): Effect.fn.Return<
   IntegrationLandingStatus,
   HostedRefusal,
   DatabaseServices | SlackApp | HttpClient.HttpClient | HostedEnvironment
 > {
+  const query = new URL(request.url).searchParams;
   const state = query.get(CALLBACK_QUERY.STATE);
 
   if (state === null) return INTEGRATION_LANDING_STATUS.EXPIRED;
@@ -341,7 +283,7 @@ const callbackLanding = Effect.fn("web/slackCallbackLanding")(function* (
   const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, organizationId));
 
   if (Option.isNone(workspace) || !managesWorkspace(workspace.value)) {
-    return INTEGRATION_LANDING_STATUS.NOT_PERMITTED;
+    return yield* refusedInitiatorLanding(seams, request, userId, REFUSED_LANDING);
   }
 
   const error = query.get(CALLBACK_QUERY.ERROR);
@@ -362,7 +304,6 @@ const callbackLanding = Effect.fn("web/slackCallbackLanding")(function* (
   const failure = granted.failure;
 
   if (!(failure instanceof SlackInstallFailure)) return yield* Effect.fail(failure);
-  // Note that only the method and Slack's code are logged, never the code or a token.
   yield* Effect.logWarning("Slack did not grant an install", failure.message);
 
   return failure.answered
@@ -370,25 +311,26 @@ const callbackLanding = Effect.fn("web/slackCallbackLanding")(function* (
     : INTEGRATION_LANDING_STATUS.UNAVAILABLE;
 });
 
-/** GET: the Redirect URL. Whatever Slack sent, the browser lands on the page with a word. */
-const callbackEndpoint = Effect.gen(function* () {
-  const request = yield* HttpServerRequest.HttpServerRequest;
-  const web = yield* Effect.orDie(HttpServerRequest.toWeb(request));
-  const url = new URL(web.url);
+const callbackEndpoint = (seams: InstallCallbackSeams) =>
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const web = yield* Effect.orDie(HttpServerRequest.toWeb(request));
+    const url = new URL(web.url);
 
-  const status = yield* callbackLanding(url.searchParams, slackInstallCallback(url.origin)).pipe(
-    Effect.catch(() => Effect.succeed(INTEGRATION_LANDING_STATUS.UNAVAILABLE)),
-  );
+    const status = yield* callbackLanding(seams, web, slackInstallCallback(url.origin)).pipe(
+      Effect.catch(() => Effect.succeed(INTEGRATION_LANDING_STATUS.UNAVAILABLE)),
+    );
 
-  return HttpServerResponse.redirect(integrationLandingPath(SLACK, status), { status: SEE_OTHER });
-});
+    return HttpServerResponse.redirect(integrationLandingPath(SLACK, status), {
+      status: SEE_OTHER,
+    });
+  });
 
-/** The route: the Redirect URL, and the hosted vocabulary's own refusal for any other path. */
-export function slackInstallApp(): WebRoutes<
-  DatabaseServices | SlackApp | HttpClient.HttpClient | HostedEnvironment
-> {
+export function slackInstallApp(
+  seams: InstallCallbackSeams,
+): WebRoutes<DatabaseServices | SlackApp | HttpClient.HttpClient | HostedEnvironment> {
   return Layer.mergeAll(
-    HttpRouter.add(ANY_METHOD, HOSTED_SERVICE_PATH.SLACK_OAUTH_CALLBACK, callbackEndpoint),
+    HttpRouter.add(ANY_METHOD, HOSTED_SERVICE_PATH.SLACK_OAUTH_CALLBACK, callbackEndpoint(seams)),
     hostedNotFoundRoute,
   );
 }

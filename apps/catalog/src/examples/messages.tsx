@@ -1,7 +1,3 @@
-/**
- * messages.tsx -- a chat's bubbles in runs, and a turn of a conversation, the line over a received one naming who sent it and what they did, and the line under every one: when, then its actions, or, where a sent one did not go, Not delivered before when and a red alert beside it, flush with an agent's words where they stand on no bubble, the actions hidden until the pointer rests on the turn or the keyboard is on one of them, and on a touch screen shown by a tap on the turn.
- */
-
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import {
   AVATAR_SIZE,
@@ -30,8 +26,11 @@ import {
   NewMessagesRule,
   REMINDER_MARK_TONE,
   ReminderDue,
+  ReminderGlyph,
   ReminderMark,
   RetryIcon,
+  SlackThreadMark,
+  SlackThreadNote,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
@@ -50,7 +49,6 @@ import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/** The other side's face beside its run, as a Manager's chat stands it: beside the run's last bubble, its room kept beside the others. */
 const MANAGER_AVATAR = (
   <ManagerFace
     face={{ character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE }}
@@ -58,10 +56,8 @@ const MANAGER_AVATAR = (
   />
 );
 
-/** Oct 14, 2026, 3:42 PM, on the viewer's own clock. */
 const SENT_AT = new Date(2026, 9, 14, 15, 42).getTime();
 
-/** A sender as the transcript names one: their face and name, one wash target. */
 const ADA = (
   <InlineRef
     look={INLINE_REF_LOOK.WASH}
@@ -71,10 +67,8 @@ const ADA = (
   />
 );
 
-/** One sender's run of short messages, as a chat stands them together. */
 const RUN = ["Merged this morning.", "It's behind the Invites flag.", "Turning it on Monday."];
 
-/** A turn's Copy, drawn once the turn's first frame has painted or the pointer comes onto it, a box of its size standing in until then. */
 const COPY = (
   <MessageActions>
     <HeldMessageAction>
@@ -166,7 +160,7 @@ function Messages(): React.JSX.Element {
               <MessageFailedMark
                 label="Not delivered"
                 reason="No answer came back."
-                groups={[[{ label: "Retry", icon: <RetryIcon />, onSelect: () => {} }]]}
+                groups={[[{ label: "Try again", icon: <RetryIcon />, onSelect: () => {} }]]}
                 failure={CATALOG_FAILURE}
               />
             </div>
@@ -277,7 +271,7 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="channel-message-reminded"
-        title="A channel's message the reader's reminder came due on: the attention tint, and Reminder over its name with when it was for"
+        title="A channel's message the reader's reminder came due on: the attention tint, and Reminder after its time with when it was for, or the clock alone in the gutter where it continues its sender's run, so it adds no line"
       >
         <div className="catalog-frame">
           <ChannelMessage
@@ -290,6 +284,16 @@ function Messages(): React.JSX.Element {
             <Text>The release notes are drafted; want me to cut the tag tomorrow?</Text>
           </ChannelMessage>
           <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            continues
+            reminded
+            remindedAt={SENT_AT}
+          >
+            <Text>Or I can wait for the changelog.</Text>
+          </ChannelMessage>
+          <ChannelMessage
             avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
             name="Ada Lovelace"
             at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
@@ -300,9 +304,10 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="reminder-mark"
-        title="A reminder as every surface says it: the mark over a message, muted; at a card's head, in the attention ink; without a known time; and the Inbox row's time it comes back at, in the accent's ink"
+        title="A reminder as every surface says it: the clock alone in a run's gutter; the mark after a message's time, muted; at a card's head, in the attention ink; without a known time; and the Inbox row's time it comes back at, in the accent's ink"
       >
         <div className="catalog-frame catalog-stack">
+          <ReminderGlyph />
           <ReminderMark at={SENT_AT} />
           <ReminderMark at={SENT_AT} tone={REMINDER_MARK_TONE.ATTENTION} />
           <ReminderMark />
@@ -311,7 +316,7 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="channel-message-not-sent"
-        title="A channel's message that did not go: its words faded, and under them Not sent with Retry and Delete in words, why on Retry's hint"
+        title="A channel's message that did not go: its words faded, and under them Not sent, why, and Try again and Delete in words"
       >
         <div className="catalog-frame">
           <ChannelMessage
@@ -324,7 +329,7 @@ function Messages(): React.JSX.Element {
                 label="Not sent"
                 reason="No answer came back."
                 acts={[
-                  { label: "Retry", onPress: () => {} },
+                  { label: "Try again", onPress: () => {} },
                   { label: "Delete", onPress: () => {} },
                 ]}
                 failure={CATALOG_FAILURE}
@@ -414,6 +419,34 @@ function Messages(): React.JSX.Element {
           />
           <ThreadRule count={3} mark={{ words: "Answered", tone: STATUS_TONE.NEUTRAL }} />
           <MetaReason reason={{ words: "Reminder", tone: STATUS_TONE.ATTENTION }} />
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="message-slack-thread"
+        title="A thread a Slack thread mirrors: Slack's mark in its root's header, and the line over its reply box saying a reply there is posted to Slack too"
+      >
+        <div className="catalog-frame">
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Release manager"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            mark={<SlackThreadMark />}
+            under={
+              <>
+                <ThreadReplies
+                  count={2}
+                  faces={[
+                    <Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />,
+                  ]}
+                  lastAt={SENT_AT}
+                  onOpen={() => {}}
+                />
+              </>
+            }
+          >
+            <Text>The 0.25 release is cut. Anyone see a blocker before I tag it?</Text>
+          </ChannelMessage>
+          <SlackThreadNote />
         </div>
       </CatalogSection>
     </>

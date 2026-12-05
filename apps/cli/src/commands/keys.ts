@@ -1,18 +1,3 @@
-/**
- * keys.ts -- `vespin keys list`, `set`, `remove`, and `for-agents`: the signed-in member's own Anthropic and OpenAI keys and plans, which pay for their coding agents.
- *
- * A key is a secret, so it only ever goes in: `set` reads it from stdin
- * (`readSecret`), never from an argument a shell keeps in its history, and
- * no answer carries it back. The service's answer names a key's hint, its
- * first and last characters, and this command prints not even that: `list`
- * names each provider, whether it holds a key or a plan, and each one's
- * status and id. Each command is one `account` procedure
- * (`@repo/features/provider-key-wire`), whose answer is the account's keys
- * as they then stand. A plan is the provider's subscription credential, a
- * Claude setup-token or a ChatGPT sign-in; a ChatGPT plan connects through
- * its device login in the app alone, so `set --plan` takes a Claude one.
- */
-
 import { AGENT_RUNTIME } from "@repo/features/agent-wire";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
@@ -31,13 +16,11 @@ import { Argument, Command, Flag } from "effect/cli";
 import { answer, CommandFailed, columns, confirmOrYes, note, readSecret } from "../output.js";
 import { askService, session } from "../session.js";
 
-/** Each provider's plan, the one subscription kind it takes. */
 const PLAN_KIND = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: HARNESS_SPEC[AGENT_RUNTIME.CLAUDE_CODE].plan,
   [PROVIDER_KEY_PROVIDER.OPENAI]: HARNESS_SPEC[AGENT_RUNTIME.CODEX].plan,
 } as const satisfies Record<ModelApiProvider, string>;
 
-/** How each provider's key and plan are named in a sentence. */
 const PROVIDER_WORDS = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
     key: HARNESS_SPEC[AGENT_RUNTIME.CLAUDE_CODE].keyName,
@@ -49,15 +32,18 @@ const PROVIDER_WORDS = {
   },
 } as const satisfies Record<ModelApiProvider, { key: string; plan: string }>;
 
-/** The word for on and off that `for-agents` takes. */
 const SWITCH = { ON: "on", OFF: "off" } as const;
 
-/** Why a save kept nothing, in the words a person reads; never the provider's, which may quote the key. */
 function rejectionWords(provider: ModelApiProvider, plan: boolean, why: ProviderKeyRejection) {
   const name = plan ? PROVIDER_WORDS[provider].plan : PROVIDER_WORDS[provider].key;
 
   switch (why) {
     case PROVIDER_KEY_REJECTION.INVALID:
+    case PROVIDER_KEY_REJECTION.NEEDS_BILLING:
+    case PROVIDER_KEY_REJECTION.OUT_OF_CREDIT:
+    case PROVIDER_KEY_REJECTION.UNRESTRICTED_KEY:
+    case PROVIDER_KEY_REJECTION.LEAKED_KEY:
+    case PROVIDER_KEY_REJECTION.NEEDS_VERIFICATION:
       return plan
         ? "That is not a Claude setup-token. Run claude setup-token and pipe in what it prints."
         : `The provider did not accept this ${name}. Nothing was saved.`;
@@ -70,7 +56,6 @@ function rejectionWords(provider: ModelApiProvider, plan: boolean, why: Provider
   }
 }
 
-/** One stored key or plan as every answer prints it: what it is and how it stands, never the key or its hint. */
 interface Credential {
   readonly kind: string;
   readonly id: string | null;
@@ -79,7 +64,6 @@ interface Credential {
   readonly forAgents: boolean | null;
 }
 
-/** The account's keys and plans by provider, each provider listed whether it holds any or not. */
 function providersJson(keys: ProviderKeysAnswer) {
   return MODEL_API_PROVIDERS.map((provider) => {
     const credentials: Credential[] = [
@@ -99,7 +83,6 @@ function providersJson(keys: ProviderKeysAnswer) {
           id: plan.id,
           status: plan.status,
           label: plan.label ?? null,
-          // Note that a service predating the default answers none, which reads as on.
           forAgents: plan.forAgents ?? true,
         })),
     ];
@@ -108,7 +91,6 @@ function providersJson(keys: ProviderKeysAnswer) {
   });
 }
 
-/** The lines a person reads of the account's keys: each provider, then each key and plan under it. */
 function providersLines(providers: ReturnType<typeof providersJson>): string[] {
   return providers.flatMap(({ provider, set, credentials }) => [
     `${provider}  ${set ? "set" : "not set"}`,
@@ -125,7 +107,6 @@ function providersLines(providers: ReturnType<typeof providersJson>): string[] {
   ]);
 }
 
-/** The account's keys as an answer: the providers, with the ids of those that hold any for `-q`. */
 function keysAnswer(keys: ProviderKeysAnswer, lines?: readonly string[]) {
   const providers = providersJson(keys);
 
@@ -136,7 +117,6 @@ function keysAnswer(keys: ProviderKeysAnswer, lines?: readonly string[]) {
   });
 }
 
-/** Whether the account holds the provider's key (or plan), the one an id names where it names one. */
 function holds(
   keys: ProviderKeysAnswer,
   provider: ModelApiProvider,
@@ -151,7 +131,6 @@ function holds(
   );
 }
 
-/** A usage failure naming the key or plan the account does not hold. */
 function notHeld(provider: ModelApiProvider, plan: boolean, id: string | undefined) {
   const name = plan ? PROVIDER_WORDS[provider].plan : PROVIDER_WORDS[provider].key;
 
@@ -164,7 +143,6 @@ function notHeld(provider: ModelApiProvider, plan: boolean, id: string | undefin
   });
 }
 
-/** The providers whose keys the command keeps; Cursor's key is kept from Settings once its agents are offered. */
 const providerArgument = Argument.Literals("provider", MODEL_API_PROVIDERS).pipe(
   Argument.withDescription("anthropic or openai"),
 );
@@ -335,7 +313,6 @@ const forAgentsCommand = Command.make(
         ...(named === undefined ? undefined : { subscriptionId: named }),
       });
 
-      // Note that a plan the account does not hold changes nothing, and the answer shows it absent.
       if (!holds(set, provider, true, named)) return yield* notHeld(provider, true, named);
       const name = PROVIDER_WORDS[provider].plan;
       yield* keysAnswer(set, [
@@ -357,7 +334,6 @@ const forAgentsCommand = Command.make(
   ]),
 );
 
-/** The keys group: list, set, remove, and for-agents. */
 export const keysCommand = Command.make("keys").pipe(
   Command.withDescription(
     "Your own Anthropic and OpenAI keys and plans: list them, set one from stdin, remove one",

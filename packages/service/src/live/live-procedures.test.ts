@@ -1,17 +1,29 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { addSound } from "@repo/database/models/account-sounds";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
 import { pointBrowserTab, upsertBrowserTab } from "@repo/database/models/agent-browser-tabs";
 import { followAgent } from "@repo/database/models/agent-follower-store";
-import { recordAgentSandboxBooting } from "@repo/database/models/agent-sandboxes";
-import { createAgent, pinAgent } from "@repo/database/models/agent-store";
-import { startDescriptionCommentThread } from "@repo/database/models/description-comments";
-import { notePullRequestsMoved } from "@repo/database/models/github-pull-request-moves";
-import { approveHostPairing, openHostPairing } from "@repo/database/models/host-pairing-store";
+import { createAgent, renameAgent } from "@repo/database/models/agent-store";
+import {
+  actOnDescriptionCommentThread,
+  DESCRIPTION_COMMENT_OUTCOME,
+  type DescriptionCommentOutcome,
+  startDescriptionCommentThread,
+} from "@repo/database/models/description-comments";
+import {
+  notePullRequestsMoved,
+  PULL_REQUEST_MOVE,
+} from "@repo/database/models/github-pull-request-moves";
+import {
+  approveHostPairing,
+  openHostPairing,
+  pollHostPairing,
+} from "@repo/database/models/host-pairing-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
 import {
   type InstalledSkillOwner,
@@ -23,9 +35,9 @@ import {
 } from "@repo/database/models/integration-installation-store";
 import { queueMachineCommand } from "@repo/database/models/machine-command-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
-import { MEMORY_SCOPE, rememberMemory } from "@repo/database/models/memory-store";
+import { rememberMemory } from "@repo/database/models/memory-store";
+import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimChapterGeneration } from "@repo/database/models/pull-request-chapters-store";
-import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { keepRunsOnPick } from "@repo/database/models/runs-on-pick";
 import {
   linkSlackInstallation,
@@ -33,23 +45,32 @@ import {
   writeSlackDefaultRepository,
 } from "@repo/database/models/slack-installation-store";
 import { writePage } from "@repo/database/models/task-pages";
+import { createTask, deleteTask } from "@repo/database/models/task-store";
 import {
-  createTask,
-  createTaskCommitted,
-  deleteTask,
-  updateTask,
-} from "@repo/database/models/task-store";
+  setInstallScript,
+  setRepositorySetup,
+  setRunActions,
+} from "@repo/database/models/workspace-sandbox-script-store";
+import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { user } from "@repo/database/schemas/auth";
-import { memoryRecall } from "@repo/database/schemas/memory";
-import { messages, turns } from "@repo/database/schemas/storage";
+import { attachment } from "@repo/database/schemas/attachment";
+import { member, user } from "@repo/database/schemas/auth";
+import { device } from "@repo/database/schemas/device";
+import { inboxItem } from "@repo/database/schemas/inbox";
+import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { inboxItemSync } from "@repo/database/sync/tables";
 import {
+  acceptInvitation,
   fakeWorkspaceSeams,
   getTestDB,
   joinWorkspace,
+  leaveWorkspace,
+  madeChiefOfStaffInPlace,
+  openChiefOfStaff,
+  openManagerAgent,
   openTaskAgent,
   openWorkspace,
   startTask,
@@ -62,20 +83,23 @@ import {
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
 import { AGENT_ORIGIN_READ, agentOriginOfLive } from "@repo/features/agent-origin-live";
-import { SANDBOX_STATE } from "@repo/features/agent-sandbox-wire";
 import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
-import { AGENT_CURSOR_START, AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { BROWSER_CURSOR_KIND } from "@repo/features/browser-agent-actions";
 import { TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import { CLIENT_HEADER } from "@repo/features/client-identity";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
-import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
+import {
+  DESCRIPTION_COMMENT_ACTION,
+  DESCRIPTION_COMMENT_ACTOR,
+} from "@repo/features/description-comment-wire";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HOSTS_READ, hostsOfLiveRows } from "@repo/features/host-live";
-import { ACCOUNT_INBOX_READ, INBOX_ITEMS_READ, TASK_INBOX_READ } from "@repo/features/inbox-live";
+import { HOST_PAIRING_POLL_STATUS } from "@repo/features/host-wire";
+import { INBOX_ITEMS_READ, INBOX_THREAD_READ, TASK_INBOX_READ } from "@repo/features/inbox-live";
 import { INBOX_ASK } from "@repo/features/inbox-wire";
 import {
   INSTALLED_SKILLS_READ,
@@ -85,13 +109,12 @@ import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/in
 import { INTEGRATION_STATUSES_READ, integrationLiveRowsOf } from "@repo/features/integration-live";
 import { INTEGRATION_PROVIDER, INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import {
-  ACCOUNT_INBOX_ITEMS,
+  INBOX_THREADS,
   LIVE_FIRST_PAGE,
   LIVE_POLL,
   LIVE_POLL_URL,
   LIVE_USER_QUERY,
   liveDigestOf,
-  liveDigestOn,
 } from "@repo/features/live-wire";
 import {
   MACHINE_COMMANDS_READ,
@@ -101,7 +124,7 @@ import { MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
 import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
 import { memoriesOfLiveRows, WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
+import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import {
   PULL_REQUEST_CHAPTERS_READ,
   pullRequestChaptersOfLive,
@@ -111,14 +134,16 @@ import {
   pullRequestMovedOfLive,
   REPOSITORY_PULL_REQUEST_MOVED_READ,
 } from "@repo/features/pull-request-moved-live";
-import { SIDEBAR_READ } from "@repo/features/sidebar-live";
 import { SOUND_CLIP_SLOT, SOUND_CLIP_TYPE } from "@repo/features/sound-clip-wire";
 import { TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import { TASK_LIST_READ } from "@repo/features/task-list-live";
-import { TASK_PAGES_READ } from "@repo/features/task-pages-live";
+import { AGENT_PAGES_READ, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
-import { TASK_STATUS } from "@repo/features/task-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
+import {
+  WORKSPACE_ENVIRONMENT_READ,
+  workspaceVariablesOfLive,
+} from "@repo/features/workspace-environment-live";
 import {
   WORKSPACE_INTEGRATIONS_READ,
   workspaceIntegrationsOfLive,
@@ -127,18 +152,16 @@ import {
   WORKSPACE_INVITATIONS_READ,
   WORKSPACE_MEMBERS_READ,
   WORKSPACES_READ,
+  workspacesOfLiveRows,
 } from "@repo/features/workspace-live";
+import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
+import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import {
-  MESSAGE_ROLE,
-  TURN_ORIGIN,
-  TURN_STATUS,
-  type WireBoundaryInput,
-  type WireRecord,
-} from "@repo/wire";
-import { eq, sql } from "drizzle-orm";
+import { TURN_ORIGIN, TURN_STATUS, type WireBoundaryInput } from "@repo/wire";
+import { and, eq, sql } from "drizzle-orm";
 import {
   Clock,
+  Deferred,
   Duration,
   Effect,
   Fiber,
@@ -151,7 +174,6 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { agentSandboxName } from "../agents/agent-sandbox-open.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -165,7 +187,8 @@ import {
   completeIntegrationSignIn,
 } from "../integrations/integration-store.js";
 import { SlackBot, slackBotOver } from "../slack/slack-bot.js";
-import { clockWatch, Sync, type SyncService } from "../sync/watch.js";
+import type { SyncMoved } from "../sync/live-query.js";
+import { Sync, type SyncService } from "../sync/watch.js";
 import { AGENT_KEY_RING, connectAgentApiKeys } from "../testing/agent-credentials.js";
 import {
   connectWorkspaceGitHub,
@@ -181,37 +204,24 @@ import {
   integrationConnectOf,
 } from "../testing/integration-connect.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
+import { saveWorkspaceVariables } from "../workspace-environment/workspace-environment.js";
 import { FirstPagesHealedAt } from "./live-pages.js";
 import { liveProcedures } from "./live-procedures.js";
-import { pollSealer } from "./poll-sealer.js";
+import { WithheldHealedAt } from "./live-read-binding.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
 import { agentTranscriptRead } from "./reads/agent-transcript.js";
 import { repositoryPullRequestMovedRead } from "./reads/pull-request-moved.js";
-
-/**
- * The reads the desktop follows, answered by the procedure the way the
- * hosted oRPC route answers it: refused without a bearer, and otherwise
- * every part answered polled for the bearer's own account, its rows inline
- * at the poll address; a task's record, pages, Browser tabs, and history
- * for an account that reaches the task and not found for one that does not; a poll past
- * the digest the reader saw held until the rows move; and a plan's inbox,
- * or an agent's, for an account that reaches it and not found for one that
- * does not. Whose rows each statement reads is held by its builder's own
- * tests (`reads/tasks.test.ts`, `reads/task-record.test.ts`, and the rest).
- *
- * Synthetic accounts and bearers throughout, over the test's own database.
- */
+import { taskInboxRead } from "./reads/scope-inbox.js";
+import { workspaceMembersRead } from "./reads/workspace-members.js";
 
 const ORIGIN = "https://app.test";
 const LIVE_INBOX = "/api/live/inbox";
 
-/** A sound clip whose bytes open as a WAV's, its last byte a mark that tells two apart. */
 const clipOf = (mark: number) => ({
   contentType: SOUND_CLIP_TYPE.WAV,
   bytes: new Uint8Array([0x52, 0x49, 0x46, 0x46, 4, 0, 0, 0, 0x57, 0x41, 0x56, 0x45, mark]),
 });
 
-/** A live read's address, naming the account it is for where one is named (`LIVE_USER_QUERY`). */
 function readOf(path: string, forUser: string | undefined): URL {
   const url = new URL(path, ORIGIN);
 
@@ -220,14 +230,12 @@ function readOf(path: string, forUser: string | undefined): URL {
   return url;
 }
 
-/** A deployment that offers every provider but Granola, Notion alone taking several accounts, and asks Connect nothing. */
 const INTEGRATION_CONNECT = integrationConnectOf((provider) => ({
   ...CONNECTOR_ASKED_NOTHING,
   configured: provider !== INTEGRATION_PROVIDER.GRANOLA,
   multipleAccounts: provider === INTEGRATION_PROVIDER.NOTION,
 }));
 
-/** A deployment that holds our Sentry integration, under synthetic settings, and no Slack bot. */
 const SENTRY_HELD_SLACK_NOT = Layer.mergeAll(
   Layer.succeed(
     SentryApp,
@@ -243,13 +251,10 @@ const SENTRY_HELD_SLACK_NOT = Layer.mergeAll(
   Layer.succeed(SlackBot, slackBotOver(undefined)),
 );
 
-/** The procedures answering one request as `bearer`, over the test's database, `INTEGRATION_CONNECT`, and `SENTRY_HELD_SLACK_NOT`. */
 const ask = (options: {
   readonly bearer?: string;
   readonly method?: string;
-  /** The live read asked; the account inbox where left out. */
   readonly path?: string;
-  /** The account the read names; the bearer's own where left out. */
   readonly forUser?: string;
 }) =>
   Effect.gen(function* () {
@@ -287,20 +292,6 @@ const ask = (options: {
     return { status: response.status, body };
   });
 
-/** Whether the transaction `txid` is visible in `snapshot`, as Postgres reads the two. */
-const visibleIn = (txid: string, snapshot: string) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-
-    const [read] = yield* sql.unsafe<{ readonly visible: boolean }>(
-      "select pg_visible_in_snapshot($1::xid8, $2::pg_snapshot) as visible",
-      [txid, snapshot],
-    );
-
-    return read?.visible === true;
-  });
-
-/** A new account, as the store holds one. */
 const openUser = Effect.gen(function* () {
   const db = yield* Database;
   const userId = `user-${randomUUID()}`;
@@ -338,7 +329,6 @@ it.layer(getTestDB())("the account's live reads", (it) => {
         };
 
         yield* queueMachineCommand(dana, shell);
-        // A row of a kind this service no longer queues, as an older build left one waiting.
         const queuedAt = new Date(yield* Clock.currentTimeMillis).toISOString();
         yield* db.execute(
           sql`INSERT INTO machine_command (id, user_id, kind, timeout_seconds, queued_at)
@@ -424,113 +414,26 @@ it.layer(getTestDB())("the account's live reads", (it) => {
         );
       }),
   );
-
-  it.effect("every part of the account inbox is answered polled, each with its rows inline", () =>
-    Effect.gen(function* () {
-      const dana = yield* openUser;
-      // A task started in a workspace Dana is not in, so every part of hers stays empty.
-      const eli = yield* openUser;
-
-      const { txid } = yield* createTaskCommitted(eli, {
-        organizationId: yield* openWorkspace(eli),
-        name: "Teammate invitations",
-      });
-
-      assert.ok(txid !== undefined, "a task started answers the transaction it was written in");
-      const polled = yield* ask({ bearer: dana });
-      assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
-      const answer = Schema.decodeUnknownSync(ACCOUNT_INBOX_READ.answer)(polled.body);
-      assert.equal(answer.url, LIVE_POLL_URL);
-      assert.deepEqual(Object.keys(answer.queries).toSorted(), [
-        "agents",
-        "automations",
-        "failedRuns",
-        "items",
-        "outsideAgents",
-        "outsideTasks",
-        "taskless",
-        "tasks",
-      ]);
-
-      for (const [part, sealed] of Object.entries(answer.queries)) {
-        assert.deepEqual(sealed.rows, [], `${part} holds nothing yet`);
-        assert.ok(
-          sealed.snapshot !== undefined && (yield* visibleIn(txid, sealed.snapshot)),
-          `${part} was read at a snapshot that shows the task's transaction`,
-        );
-      }
-    }),
-  );
-
-  it.effect(
-    "the task list is answered polled as its tasks, its agents, and its tasks' issues, the bearer's tasks among them",
-    () =>
-      Effect.gen(function* () {
-        const dana = yield* openUser;
-        const started = yield* startTask(dana, { name: "Teammate invitations" });
-
-        const answered = yield* ask({ bearer: dana, path: "/api/live/tasks" });
-        assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
-        const answer = Schema.decodeUnknownSync(TASK_LIST_READ.answer)(answered.body);
-        assert.equal(answer.url, LIVE_POLL_URL);
-        assert.deepEqual(Object.keys(answer.queries).toSorted(), ["agents", "issues", "tasks"]);
-
-        const rows = Schema.decodeUnknownSync(TASK_LIST_READ.rows)({
-          tasks: answer.queries.tasks.rows,
-          agents: answer.queries.agents.rows,
-          issues: answer.queries.issues?.rows,
-        });
-
-        assert.deepEqual(
-          rows.tasks.map((task) => task.id),
-          [started.id],
-        );
-      }),
-  );
-
-  it.effect(
-    "a read whose query names an id that spells none answers not found, as its contract declares",
-    () =>
-      Effect.gen(function* () {
-        const dana = yield* openUser;
-
-        for (const path of [
-          "/api/live/task-rows?id=not-a-task",
-          "/api/live/task-relations?id=not-a-task",
-          "/api/live/task-page?workspaceId=acme&beforeId=not-a-task",
-          "/api/live/mac-commands?device=not-a-device",
-        ]) {
-          assert.deepEqual(
-            yield* ask({ bearer: dana, path }),
-            { status: HOSTED_HTTP_STATUS.NOT_FOUND, body: { error: HOSTED_API_ERROR.NOT_FOUND } },
-            path,
-          );
-        }
-      }),
-  );
 });
 
-/** The procedures answering a task's live read as `bearer`, its record's unless `path` names another, over the store. */
 const askTask = (options: {
   readonly bearer: string;
-  /** The account the read names; the bearer's own where left out. */
   readonly forUser?: string;
   readonly taskId?: string;
   readonly path?: string;
-  /** The page of the task a comments read names; the description's own threads where left out. */
   readonly page?: string;
   readonly poll?: boolean;
-  /** The digest the reader last saw, which holds the poll until the rows move past it. */
   readonly after?: string;
-  /** The client the live statements run on; the test's database's own where left out. */
+  readonly sync?: string;
   readonly sql?: SqlClient.SqlClient;
+  readonly hub?: SyncService;
 }) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, options.sql ?? (yield* SqlClient.SqlClient)),
       Layer.succeed(Database, yield* Database),
-      // The test's own clock, so a held poll is moved by `TestClock` rather than waited out.
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
+      options.hub === undefined ? Layer.empty : Layer.succeed(Sync, options.hub),
     );
 
     const procedures = liveProcedures({
@@ -550,6 +453,8 @@ const askTask = (options: {
     if (options.poll === true) url.searchParams.set(LIVE_POLL.QUERY, LIVE_POLL.ON);
 
     if (options.after !== undefined) url.searchParams.set(LIVE_POLL.AFTER, options.after);
+
+    if (options.sync !== undefined) url.searchParams.set(LIVE_POLL.SYNC, options.sync);
 
     const response = yield* hostedAnswer(
       { live: procedures },
@@ -590,6 +495,94 @@ it.layer(getTestDB())("a task's live reads", (it) => {
 
         assert.deepEqual(yield* ask(eli), notFound);
         assert.deepEqual(yield* askTask({ bearer: dana, taskId: "not-a-task" }), notFound);
+      }),
+  );
+
+  it.effect(
+    "a held reader no notice wakes is answered the hold's last reading at its end, and a change made unannounced meanwhile by its next ask at once",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const started = yield* startTask(dana, { name: "Teammate invitations" });
+        const waiting = yield* Queue.unbounded<void>();
+
+        const hub: SyncService = {
+          watch: () =>
+            Effect.succeed({
+              next: Effect.andThen(Queue.offer(waiting, undefined), Effect.never),
+              heardAt: Effect.succeed(Option.none()),
+            }),
+        };
+
+        const ask = (after?: string) =>
+          Effect.map(
+            askTask({
+              bearer: dana,
+              taskId: started.id,
+              poll: true,
+              hub,
+              ...(after === undefined ? undefined : { after }),
+            }),
+            ({ body }) => Schema.decodeUnknownSync(TASK_RECORD_READ.answer)(body).queries,
+          );
+
+        const first = yield* ask();
+        const after = liveDigestOf(first);
+        assert.ok(after !== undefined);
+        const held = yield* Effect.forkChild(ask(after));
+        yield* Queue.take(waiting);
+        const db = yield* Database;
+        const savedAt = new Date(Date.UTC(2026, 11, 4, 10, 30));
+        yield* db.update(task).set({ updatedAt: savedAt }).where(eq(task.id, started.id));
+        yield* TestClock.adjust(Duration.seconds(25));
+        const ended = yield* Fiber.join(held);
+        assert.equal(liveDigestOf(ended), after, "the hold's last reading, unmoved");
+        assert.equal(ended.description.rows, undefined);
+
+        const next = yield* ask(after);
+        assert.deepEqual(next.description.rows, [
+          { taskId: started.id, savedAt: savedAt.getTime() },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "an agent's pages on no task are answered polled to every member of its workspace, a teammate's Chief of Staff's included, and not found for an outsider",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const outsider = yield* openUser;
+        const workspace = yield* openWorkspace(dana);
+        yield* joinWorkspace(workspace, eli);
+        yield* openWorkspace(outsider);
+        const chief = yield* openChiefOfStaff(dana, workspace);
+
+        const shown = Option.getOrThrow(
+          yield* writePage(
+            dana,
+            agentPageOwner(chief.id),
+            { title: "Week ahead", html: "<p>Week</p>" },
+            { kind: PAGE_SHOWER.AGENT, agentId: chief.id },
+          ),
+        );
+
+        const path = "/api/live/agent-pages";
+
+        assert.deepEqual(yield* askTask({ bearer: outsider, taskId: chief.id, path }), {
+          status: HOSTED_HTTP_STATUS.NOT_FOUND,
+          body: { error: HOSTED_API_ERROR.NOT_FOUND },
+        });
+
+        const polled = yield* askTask({ bearer: eli, taskId: chief.id, path });
+        assert.equal(polled.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(polled.body));
+        const rows = Schema.decodeUnknownSync(AGENT_PAGES_READ.answer)(polled.body);
+        assert.deepEqual(
+          Schema.decodeUnknownSync(AGENT_PAGES_READ.rows)({
+            pages: rows.queries.pages.rows,
+          }).pages.map((page) => [page.id, page.title]),
+          [[shown.id, "Week ahead"]],
+        );
       }),
   );
 
@@ -981,302 +974,21 @@ it.layer(getTestDB())("a task's live reads", (it) => {
   );
 });
 
-/** A row a statement answered, column by column. */
-type KeptRow = WireRecord;
-
-/** A member of `members` by a key known only at run time, as the keeping client forwards each one it leaves alone. */
-function memberAt<Member>(
-  members: { readonly [key: PropertyKey]: Member },
-  key: PropertyKey,
-): Member | undefined {
-  return members[key];
-}
-
-/** The database client's members as their own types, which `memberAt` reads with each one unknown. */
-type TypedMembers = { readonly [Key in keyof SqlClient.SqlClient]: SqlClient.SqlClient[Key] };
-
-/**
- * The test's database client, keeping every row a statement run on it as
- * text (`unsafe`, which a poll's sealer reads through) answers, so a test
- * sees what left the database rather than how often it was asked.
- */
-function keepingRows(sql: SqlClient.SqlClient, kept: KeptRow[]): SqlClient.SqlClient {
-  const typed: TypedMembers = sql;
-
-  return new Proxy(sql, {
-    get: (target, key) =>
-      key === "unsafe"
-        ? (text: string, params?: ReadonlyArray<unknown>) =>
-            Effect.tap(target.unsafe<KeptRow>(text, params), (rows) =>
-              Effect.sync(() => kept.push(...rows)),
-            )
-        : memberAt<unknown>(typed, key),
-  });
-}
-
-/** The columns a look at a read's digest answers, none of them the read's own. */
-const LOOK_COLUMNS: ReadonlySet<string> = new Set(["digest", "snapshot"]);
-
-/** The rows kept that carry a column of the read's own, rather than a look's digest and snapshot alone. */
-const rowsOfTheRead = (kept: readonly KeptRow[]) =>
-  kept.filter((row) => Object.keys(row).some((column) => !LOOK_COLUMNS.has(column)));
-
-it.layer(getTestDB())("a held live read's looks", (it) => {
-  const path = "/api/live/task-pages";
-
-  /** One page shown on the task by an agent of its own, so its pages read has a row to carry. */
-  const showPage = (userId: string, task: { readonly id: string; readonly workspaceId: string }) =>
-    Effect.gen(function* () {
-      const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
-
-      return Option.getOrThrow(
-        yield* writePage(
-          userId,
-          taskPageOwner(task.id),
-          { title: "Invite funnel", html: "<p>One</p>" },
-          { kind: PAGE_SHOWER.AGENT, agentId },
-        ),
-      );
-    });
-
-  it.effect(
-    "a poll held over rows that never move carries none of them off the database: it looks at their digests alone to the hold's end, and answers unchanged",
-    () =>
-      Effect.gen(function* () {
-        const dana = yield* openUser;
-        const started = yield* startTask(dana, { name: "Teammate invitations" });
-        yield* showPage(dana, started);
-        const kept: KeptRow[] = [];
-        const sql = keepingRows(yield* SqlClient.SqlClient, kept);
-
-        const first = yield* askTask({ bearer: dana, taskId: started.id, path, sql });
-        const seen = Schema.decodeUnknownSync(TASK_PAGES_READ.answer)(first.body);
-        assert.equal(rowsOfTheRead(kept).length, 1, "a first read carries the page's row");
-        const digest = liveDigestOf(seen.queries);
-        assert.ok(digest !== undefined);
-
-        const looked = kept.length;
-
-        const unchanged = yield* Effect.forkChild(
-          askTask({ bearer: dana, taskId: started.id, path, sql, poll: true, after: digest }),
-        );
-
-        yield* TestClock.adjust(Duration.seconds(25));
-
-        const held = Schema.decodeUnknownSync(TASK_PAGES_READ.answer)(
-          (yield* Fiber.join(unchanged)).body,
-        );
-
-        assert.equal(held.queries.pages.rows, undefined, "unchanged carries no rows");
-        assert.equal(liveDigestOf(held.queries), digest);
-        assert.ok(
-          held.queries.pages.snapshot !== undefined,
-          "unchanged carries its look's snapshot",
-        );
-        const hold = kept.slice(looked);
-        assert.ok(hold.length > 0, "the hold looked at the rows' digests");
-        assert.deepEqual(rowsOfTheRead(hold), [], "no row of the read left the database");
-      }),
-  );
-
-  it.effect(
-    "a poll whose rows moved is answered them with the digest they stand at, so a reader that holds it is held again rather than answered at once",
-    () =>
-      Effect.gen(function* () {
-        const dana = yield* openUser;
-        const started = yield* startTask(dana, { name: "Teammate invitations" });
-
-        const poll = (after: string) =>
-          askTask({ bearer: dana, taskId: started.id, path, poll: true, after });
-
-        const first = yield* askTask({ bearer: dana, taskId: started.id, path });
-
-        const digest = liveDigestOf(
-          Schema.decodeUnknownSync(TASK_PAGES_READ.answer)(first.body).queries,
-        );
-
-        assert.ok(digest !== undefined);
-
-        const moved = yield* Effect.forkChild(poll(digest));
-        yield* TestClock.adjust(Duration.seconds(3));
-        const shown = yield* showPage(dana, started);
-        yield* TestClock.adjust(Duration.seconds(3));
-
-        const answer = Schema.decodeUnknownSync(TASK_PAGES_READ.answer)(
-          (yield* Fiber.join(moved)).body,
-        );
-
-        assert.deepEqual(
-          Schema.decodeUnknownSync(TASK_PAGES_READ.rows)({
-            pages: answer.queries.pages.rows,
-          }).pages.map((page) => [page.id, page.version]),
-          [[shown.id, 1]],
-        );
-        const standing = liveDigestOf(answer.queries);
-        assert.ok(standing !== undefined && standing !== digest);
-
-        const again = yield* Effect.forkChild(poll(standing));
-        yield* TestClock.adjust(Duration.seconds(25));
-
-        const held = Schema.decodeUnknownSync(TASK_PAGES_READ.answer)(
-          (yield* Fiber.join(again)).body,
-        );
-
-        assert.equal(held.queries.pages.rows, undefined, "the rows answered stand at their digest");
-        assert.equal(liveDigestOf(held.queries), standing);
-      }),
-  );
-
-  // As each released build sends it: its schema keeps the parts it knew and strips those it never did.
-  it.effect.each([
-    { build: "v0.22.0", stripped: ["agents", "outsideTasks", "outsideAgents"] },
-    {
-      build: "a build before the tasks outside the list",
-      stripped: ["outsideTasks", "outsideAgents"],
-    },
-  ])(
-    "a part added to the read answers released builds at once: the account inbox is held for $build, which sends where the parts it keeps stand",
-    ({ stripped }) =>
-      Effect.gen(function* () {
-        const dana = yield* openUser;
-        const first = yield* askTask({ bearer: dana });
-
-        const kept = Object.fromEntries(
-          Object.entries(
-            Schema.decodeUnknownSync(ACCOUNT_INBOX_READ.answer)(first.body).queries,
-          ).filter(([part]) => !stripped.includes(part)),
-        );
-
-        const after = liveDigestOf(kept);
-        assert.ok(after !== undefined);
-
-        const unchanged = yield* Effect.forkChild(askTask({ bearer: dana, poll: true, after }));
-        yield* TestClock.adjust(Duration.seconds(25));
-
-        const held = Schema.decodeUnknownSync(ACCOUNT_INBOX_READ.answer)(
-          (yield* Fiber.join(unchanged)).body,
-        );
-
-        assert.deepEqual(
-          Object.values(held.queries).filter((query) => query.rows !== undefined),
-          [],
-          "unchanged carries no rows",
-        );
-      }),
-  );
-});
-
-it.layer(getTestDB())("the account's inbox items' live read", (it) => {
-  it.effect(
-    "a poll held on where the items stand stays held when only the reader's `since` moved past the items it was answered, and is answered once an item's read mark moves",
-    () =>
-      Effect.gen(function* () {
-        const dana = yield* openUser;
-        const task = yield* startTask(dana, { name: "Teammate invitations" });
-
-        const started = yield* createAgent(dana, {
-          taskId: task.id,
-          idempotencyKey: randomUUID(),
-          model: "anthropic/claude-opus-5.5",
-          effort: "high",
-          repository: "acme/relay",
-          descriptionSnapshot: "# Teammate invitations\n",
-          prompt: null,
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-        });
-
-        assert.ok(Option.isSome(started));
-
-        const posted = yield* postInboxThread(
-          { userId: dana, taskId: task.id, agentId: started.value.agent.id },
-          {
-            key: "review",
-            title: "Review the invite flow",
-            body: "It is up.",
-            ask: { type: INBOX_ASK.DO, steps: [] },
-          },
-        );
-
-        const itemsPath = (query: Readonly<Record<string, string>>) =>
-          `/api/live/inbox-items?${new URLSearchParams(query)}`;
-
-        const first = yield* ask({ bearer: dana, path: itemsPath({}) });
-        assert.equal(first.status, HOSTED_HTTP_STATUS.OK);
-        const seen = Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(first.body);
-        assert.equal(seen.queries.items.rows?.length, 1, "the item is carried whole");
-        const after = liveDigestOn(seen.queries, ACCOUNT_INBOX_ITEMS.HELD_ON);
-        assert.ok(after !== undefined);
-
-        // The reader holds every item now, so it asks only for those changed from here on.
-        yield* TestClock.adjust(Duration.seconds(1));
-        const since = String(yield* Clock.currentTimeMillis);
-
-        const poll = yield* Effect.forkChild(
-          ask({
-            bearer: dana,
-            path: itemsPath({ since, [LIVE_POLL.QUERY]: LIVE_POLL.ON, [LIVE_POLL.AFTER]: after }),
-          }),
-        );
-
-        yield* TestClock.adjust(Duration.seconds(25));
-
-        const held = Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(
-          (yield* Fiber.join(poll)).body,
-        );
-
-        assert.equal(held.queries.stamps.rows, undefined, "the poll was held to its end");
-        assert.equal(liveDigestOn(held.queries, ACCOUNT_INBOX_ITEMS.HELD_ON), after);
-
-        // A read mark changes nothing of the item but whether it is unread, which its stamp carries.
-        const itemId = Result.getOrThrow(posted).id;
-        assert.ok((yield* markInboxItemRead(dana, itemId)) !== false);
-
-        const again = yield* Effect.forkChild(
-          ask({
-            bearer: dana,
-            path: itemsPath({ since, [LIVE_POLL.QUERY]: LIVE_POLL.ON, [LIVE_POLL.AFTER]: after }),
-          }),
-        );
-
-        yield* TestClock.adjust(Duration.seconds(25));
-
-        const moved = Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(
-          (yield* Fiber.join(again)).body,
-        );
-
-        assert.deepEqual(
-          moved.queries.stamps.rows === undefined
-            ? undefined
-            : Schema.decodeUnknownSync(INBOX_ITEMS_READ.rows.fields.stamps)(
-                moved.queries.stamps.rows,
-              ).map((stamp) => stamp.unread),
-          [false],
-          "the marked item's stamp is answered",
-        );
-      }),
-  );
-});
-
-/** The procedures answering an agent's transcript's live read as `bearer`, the worker's where `call` names one. */
 const askTranscript = (options: {
   readonly bearer: string;
   readonly agentId: string;
   readonly call?: string;
-  /** The read asked, an agent's transcript where none is named. */
   readonly path?: string;
-  /** The account the read names, the bearer's own where none is named. */
   readonly forUser?: string;
   readonly poll?: boolean;
-  /** The digest the reader last saw, which holds the poll until the rows move past it. */
   readonly after?: string;
-  /** Where the reader holds the newest messages, past which its cursor parts are answered. */
+  readonly sync?: string;
   readonly cursor?: string;
 }) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
-      // The test's own clock, so a held poll is moved by `TestClock` rather than waited out.
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
     );
 
@@ -1362,7 +1074,6 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         assert.deepEqual(idsOf(answer.queries.conversation.rows), [agent.conversationId]);
         assert.deepEqual(idsOf(answer.queries.agent.rows), [agent.id]);
 
-        // Note that the call's conversation is not opened yet, so the worker's reads under it find none, beside its agent.
         const worker = Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(
           (yield* askTranscript({ bearer: owner, agentId: agent.id, call: "call-7" })).body,
         );
@@ -1414,7 +1125,6 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         yield* beginAgentBoot(agent.id, new Date(0), undefined);
         const sql = yield* SqlClient.SqlClient;
 
-        // The boot's statement run as raw SQL for `reader`, the agent's own transcript followed.
         const bootRowsFor = (reader: string) => {
           const statement = Option.getOrThrow(
             agentTranscriptRead.statements({
@@ -1433,142 +1143,6 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
 
         assert.equal((yield* bootRowsFor(teammate)).length, 1);
         assert.deepEqual(yield* bootRowsFor(stranger), []);
-      }),
-  );
-
-  it.effect(
-    "a poll from a host that follows the window's rows, which drops the count of its messages, is held over an idle transcript rather than answered at once",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openUser;
-        const task = yield* startTask(owner, { name: "Teammate invitations" });
-
-        const started = yield* createAgent(owner, {
-          taskId: task.id,
-          idempotencyKey: randomUUID(),
-          model: "anthropic/claude-opus-5.5",
-          effort: "high",
-          repository: "acme/relay",
-          descriptionSnapshot: "# Teammate invitations\n",
-          prompt: null,
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-        });
-
-        assert.ok(Option.isSome(started));
-        const agentId = started.value.agent.id;
-
-        const first = Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(
-          (yield* askTranscript({ bearer: owner, agentId, cursor: AGENT_CURSOR_START })).body,
-        );
-
-        const cursor = first.queries.window.cursor?.next;
-        assert.ok(cursor !== undefined);
-        // As the host sends it (`transcript-follow.ts`'s `followedRead`): its read without the count of its messages.
-        const { messages: _, ...followed } = first.queries;
-        const after = liveDigestOf(followed);
-        assert.ok(after !== undefined);
-
-        const unchanged = yield* Effect.forkChild(
-          askTranscript({ bearer: owner, agentId, poll: true, after, cursor }),
-        );
-
-        yield* TestClock.adjust(Duration.seconds(25));
-
-        const held = Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(
-          (yield* Fiber.join(unchanged)).body,
-        );
-
-        assert.deepEqual(
-          Object.entries(held.queries)
-            .filter(([, query]) => query?.rows !== undefined)
-            .map(([part]) => part),
-          [],
-          "unchanged carries no rows",
-        );
-      }),
-  );
-
-  it.effect(
-    "a poll past the digest the reader saw is held: answered within a beat of a change, and unchanged, with no rows, at the hold's end",
-    () =>
-      Effect.gen(function* () {
-        const dana = yield* openUser;
-        const started = yield* startTask(dana, { name: "Teammate invitations" });
-        const agentId = yield* openTaskAgent(dana, started.workspaceId, started.id);
-        const path = "/api/live/task-pages";
-
-        const poll = (after: string) =>
-          askTask({ bearer: dana, taskId: started.id, path, poll: true, after });
-
-        const first = yield* askTask({ bearer: dana, taskId: started.id, path });
-        const seen = Schema.decodeUnknownSync(TASK_PAGES_READ.answer)(first.body);
-        const digest = liveDigestOf(seen.queries);
-        assert.ok(digest !== undefined);
-
-        const unchanged = yield* Effect.forkChild(poll(digest));
-        yield* TestClock.adjust(Duration.seconds(25));
-
-        const held = Schema.decodeUnknownSync(TASK_PAGES_READ.answer)(
-          (yield* Fiber.join(unchanged)).body,
-        );
-
-        assert.equal(held.queries.pages.rows, undefined, "unchanged carries no rows");
-        assert.equal(liveDigestOf(held.queries), digest);
-
-        const moved = yield* Effect.forkChild(poll(digest));
-        yield* TestClock.adjust(Duration.seconds(3));
-
-        const shown = Option.getOrThrow(
-          yield* writePage(
-            dana,
-            taskPageOwner(started.id),
-            { title: "Invite funnel", html: "<p>One</p>" },
-            { kind: PAGE_SHOWER.AGENT, agentId },
-          ),
-        );
-
-        yield* TestClock.adjust(Duration.seconds(3));
-
-        const answer = Schema.decodeUnknownSync(TASK_PAGES_READ.answer)(
-          (yield* Fiber.join(moved)).body,
-        );
-
-        assert.deepEqual(
-          Schema.decodeUnknownSync(TASK_PAGES_READ.rows)({
-            pages: answer.queries.pages.rows,
-          }).pages.map((page) => [page.id, page.version]),
-          [[shown.id, 1]],
-        );
-        assert.notEqual(liveDigestOf(answer.queries), digest);
-      }),
-  );
-
-  it.effect(
-    "a polled statement's rows in another order digest alike, and a look at its digest alone reads the digest its rows are answered with, none included",
-    () =>
-      Effect.gen(function* () {
-        const sealer = pollSealer(yield* SqlClient.SqlClient);
-
-        const ascending = {
-          sql: "select * from (values (1), (2)) as rows(n) order by n",
-          params: [],
-        };
-
-        const one = yield* sealer.seal(ascending);
-
-        const other = yield* sealer.seal({
-          sql: "select * from (values (1), (2)) as rows(n) order by n desc",
-          params: [],
-        });
-
-        assert.notDeepEqual(one.rows, other.rows);
-        assert.equal(one.digest, other.digest);
-        assert.equal((yield* sealer.digest(ascending)).digest, one.digest);
-
-        const none = { sql: "select * from (values (1)) as rows(n) where n > $1", params: [1] };
-        const empty = yield* sealer.seal(none);
-        assert.deepEqual(empty.rows, []);
-        assert.equal((yield* sealer.digest(none)).digest, empty.digest);
       }),
   );
 
@@ -1595,12 +1169,10 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
   );
 });
 
-/** The procedures answering a plan's or an agent's inbox read as `bearer`, over the store. */
 const askScope = (options: {
   readonly bearer: string;
   readonly path: string;
   readonly id: string;
-  /** The account the read names; the bearer's own unless a test names another. */
   readonly userId?: string;
 }) =>
   Effect.gen(function* () {
@@ -1730,32 +1302,46 @@ it.layer(getTestDB())("the account's workspaces' live read", (it) => {
           status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
           body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
         });
-        // A read started for another account, as a page left open under a changed session asks, is signed out.
         assert.deepEqual(yield* ask({ bearer: dana, forUser: "user-erin", path }), {
           status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
           body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
         });
       }),
   );
-  it.effect("an account with no workspace is answered its first, made by the read", () =>
-    Effect.gen(function* () {
-      const fay = yield* openUser;
-      const path = "/api/live/workspaces";
+  it.effect(
+    "a workspace names who invited the reader to them alone, and no one once the inviter has left",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const [ada, grace, alan] = [yield* openUser, yield* openUser, yield* openUser];
+        yield* db.update(user).set({ name: "Ada" }).where(eq(user.id, ada));
+        const acme = yield* openWorkspace(ada);
+        yield* acceptInvitation(acme, { inviterId: ada, inviteeId: grace });
+        yield* joinWorkspace(acme, alan);
+        const left = yield* openWorkspace(ada);
+        yield* acceptInvitation(left, { inviterId: ada, inviteeId: grace });
+        yield* leaveWorkspace(left, ada);
 
-      const workspaceIds = Effect.map(ask({ bearer: fay, path }), (polled) => {
-        const answer = Schema.decodeUnknownSync(WORKSPACES_READ.answer)(polled.body);
+        const invited = (bearer: string) =>
+          Effect.gen(function* () {
+            const polled = yield* ask({ bearer, path: "/api/live/workspaces" });
+            const { queries } = Schema.decodeUnknownSync(WORKSPACES_READ.answer)(polled.body);
 
-        return Schema.decodeUnknownSync(WORKSPACES_READ.rows)({
-          workspaces: answer.queries.workspaces.rows,
-          installations: answer.queries.installations.rows,
-          experiments: answer.queries.experiments.rows,
-        }).workspaces.map(({ id }) => id);
-      });
+            const rows = Schema.decodeUnknownSync(WORKSPACES_READ.rows)({
+              workspaces: queries.workspaces.rows,
+              installations: queries.installations.rows,
+              experiments: queries.experiments.rows,
+            });
 
-      const first = yield* workspaceIds;
-      assert.equal(first.length, 1);
-      assert.deepEqual(yield* workspaceIds, first, "a second read makes no second workspace");
-    }),
+            return workspacesOfLiveRows(rows).flatMap(({ id, invitedBy }) =>
+              invitedBy === undefined ? [] : [{ id, invitedBy }],
+            );
+          });
+
+        assert.deepEqual(yield* invited(grace), [{ id: acme, invitedBy: { name: "Ada" } }]);
+        assert.deepEqual(yield* invited(alan), []);
+        assert.deepEqual(yield* invited(ada), []);
+      }),
   );
 });
 
@@ -1785,15 +1371,108 @@ it.layer(getTestDB())("a workspace's people's live read", (it) => {
           ).map(({ userId }) => userId),
           [owner],
         );
+        assert.equal(answer.queries.members.sync, undefined);
+        assert.equal(answer.queries.former.sync, undefined);
         assert.deepEqual(yield* ask({ bearer: outsider, path }), {
           status: HOSTED_HTTP_STATUS.NOT_FOUND,
           body: { error: HOSTED_API_ERROR.NOT_FOUND },
         });
-        // A read started for another account is signed out, before the workspace is looked at.
         assert.equal(
           (yield* ask({ bearer: owner, forUser: outsider, path })).status,
           HOSTED_HTTP_STATUS.UNAUTHORIZED,
         );
+      }),
+  );
+
+  it.effect(
+    "a reader past its sync id is answered the member whose role changed, the one who left gone, and nothing of another workspace's",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const ownerId = yield* openUser;
+        const teammateId = yield* openUser;
+        const leaverId = yield* openUser;
+        const otherId = yield* openUser;
+        const workspaceId = yield* openWorkspace(ownerId);
+        const elsewhere = yield* openWorkspace(otherId);
+        yield* joinWorkspace(workspaceId, teammateId);
+        yield* joinWorkspace(workspaceId, leaverId);
+        yield* joinWorkspace(elsewhere, teammateId);
+        const path = `/api/live/workspace-members?workspaceId=${workspaceId}`;
+
+        const membershipOf = (organizationId: string, userId: string) =>
+          Effect.map(
+            db
+              .select({ id: member.id })
+              .from(member)
+              .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId))),
+            ([row]) => row?.id ?? "",
+          );
+
+        const teammateHere = yield* membershipOf(workspaceId, teammateId);
+        const leaverHere = yield* membershipOf(workspaceId, leaverId);
+
+        const askPeople = (sync: string) =>
+          Effect.map(
+            askHeld(ownerId, path, sync),
+            (body) => Schema.decodeUnknownSync(WORKSPACE_MEMBERS_READ.answer)(body).queries,
+          );
+
+        const whole = yield* askPeople("");
+        const past = whole.members.sync?.next;
+        assert.ok(past !== undefined && whole.members.sync?.past === undefined);
+        assert.equal(idsOf(whole.members).length, 3);
+
+        yield* db
+          .update(member)
+          .set({ role: WORKSPACE_ROLE.ADMIN })
+          .where(eq(member.id, teammateHere));
+        yield* leaveWorkspace(workspaceId, leaverId);
+        yield* db
+          .update(member)
+          .set({ role: WORKSPACE_ROLE.ADMIN })
+          .where(eq(member.id, yield* membershipOf(elsewhere, teammateId)));
+        const moved = yield* askPeople(past);
+
+        assert.deepEqual(
+          [idsOf(moved.members), moved.members.gone, idsOf(moved.former), moved.former.gone],
+          [[teammateHere], [leaverHere], [], [teammateId, leaverId].toSorted()],
+        );
+        assert.equal(moved.members.sync?.past, past);
+
+        const newcomerId = yield* openUser;
+        yield* joinWorkspace(workspaceId, newcomerId);
+        const newcomerHere = yield* membershipOf(workspaceId, newcomerId);
+
+        const withheldFrom = (readerId: string) =>
+          Effect.gen(function* () {
+            const sqlClient = yield* SqlClient.SqlClient;
+
+            const statements =
+              workspaceMembersRead.delta?.withheld?.(
+                { userId: readerId, workspaceId },
+                {
+                  keys: (_table, column) => (column === member.id ? [newcomerHere] : []),
+                  topics: () => [newcomerId],
+                  named: () => [],
+                },
+              ) ?? {};
+
+            const ids = (statement: Option.Option<LiveStatement> | undefined) => {
+              const { sql: text, params } = Option.getOrThrow(statement ?? Option.none());
+
+              return Effect.map(
+                sqlClient.unsafe<{ readonly id: string }>(text, [...params]),
+                (rows) => rows.map(({ id }) => id),
+              );
+            };
+
+            return [yield* ids(statements.members), yield* ids(statements.former)];
+          });
+
+        assert.deepEqual(yield* withheldFrom(ownerId), [[], []]);
+        yield* leaveWorkspace(workspaceId, ownerId);
+        assert.deepEqual(yield* withheldFrom(ownerId), [[newcomerHere], [newcomerId]]);
       }),
   );
 
@@ -1939,6 +1618,75 @@ it.layer(getTestDB())("a workspace's integrations live read", (it) => {
   );
 });
 
+it.layer(getTestDB())("a workspace's sandbox moved read", (it) => {
+  it.effect(
+    "a member is answered the size chosen and when each script and run action was last saved, never a script or a command; an outsider is not found, and a read named for another account is signed out",
+    () =>
+      Effect.gen(function* () {
+        const [owner, teammate, outsider] = [yield* openUser, yield* openUser, yield* openUser];
+        const workspaceId = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspaceId, teammate);
+        const elsewhere = yield* openWorkspace(outsider);
+        const savedAt = new Date("2026-12-01T12:00:00.000Z");
+        const secretWords = "only-the-setup-get-answers-this";
+
+        yield* setWorkspaceSandboxVcpus(workspaceId, 8, savedAt);
+        yield* setInstallScript(workspaceId, `echo ${secretWords}`, savedAt);
+        yield* setRepositorySetup(
+          workspaceId,
+          "acme/relay",
+          REPOSITORY_SCRIPT_KIND.SETUP,
+          `echo ${secretWords}`,
+          savedAt,
+        );
+        yield* setRunActions(
+          workspaceId,
+          "acme/relay",
+          [{ label: "Dev", command: `echo ${secretWords}` }],
+          savedAt,
+        );
+        yield* setInstallScript(elsewhere, "echo theirs", savedAt);
+        const path = `/api/live/workspace-sandbox-moved?workspaceId=${workspaceId}`;
+
+        const read = (bearer: string) =>
+          Effect.gen(function* () {
+            const polled = yield* ask({ bearer, path });
+            assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
+            assert.ok(!JSON.stringify(polled.body).includes(secretWords));
+
+            const answer = Schema.decodeUnknownSync(WORKSPACE_SANDBOX_MOVED_READ.answer)(
+              polled.body,
+            );
+
+            return Schema.decodeUnknownSync(WORKSPACE_SANDBOX_MOVED_READ.rows)({
+              size: answer.queries.size.rows,
+              install: answer.queries.install.rows,
+              setups: answer.queries.setups.rows,
+              runActions: answer.queries.runActions.rows,
+            });
+          });
+
+        const rows = yield* read(owner);
+        assert.deepEqual(rows.size, [{ workspaceId, vcpus: 8 }]);
+        assert.deepEqual(rows.install, [{ id: workspaceId, updatedAt: savedAt.getTime() }]);
+        assert.deepEqual(
+          [rows.setups.length, rows.runActions.length],
+          [1, 1],
+          "one setup script and one run action",
+        );
+        assert.deepEqual(yield* read(teammate), rows, "any member reads them, not only a manager");
+        assert.deepEqual(yield* ask({ bearer: outsider, path }), {
+          status: HOSTED_HTTP_STATUS.NOT_FOUND,
+          body: { error: HOSTED_API_ERROR.NOT_FOUND },
+        });
+        assert.equal(
+          (yield* ask({ bearer: owner, forUser: outsider, path })).status,
+          HOSTED_HTTP_STATUS.UNAUTHORIZED,
+        );
+      }),
+  );
+});
+
 it.layer(getTestDB())("a workspace's memories' live read", (it) => {
   it.effect(
     "a member is answered every memory of their workspace polled, named by its keeper and forgettable by its keeper and an owner but no other member; a member of another workspace reads only their own, and is not found asking for this one",
@@ -2012,151 +1760,11 @@ it.layer(getTestDB())("a workspace's memories' live read", (it) => {
         );
       }),
   );
-
-  it.effect(
-    "a read naming a Manager answers that Manager's own memories alone, and the workspace's read none of them",
-    () =>
-      Effect.gen(function* () {
-        const db = yield* Database;
-        const [owner, teammate] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
-
-        for (const id of [owner, teammate]) {
-          yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-        }
-
-        const workspaceId = yield* openWorkspace(owner);
-        yield* joinWorkspace(workspaceId, teammate);
-
-        const managerId = Option.getOrThrow(
-          yield* createAgent(owner, {
-            taskId: null,
-            workspaceId,
-            idempotencyKey: randomUUID(),
-            model: "anthropic/claude-opus-5.5",
-            effort: "high",
-            repository: null,
-            descriptionSnapshot: null,
-            prompt: null,
-            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-            kind: AGENT_KIND.MANAGER,
-          }),
-        ).agent.id;
-
-        yield* rememberMemory(workspaceId, owner, "Deployments go out from main.", undefined);
-        yield* rememberMemory(
-          workspaceId,
-          owner,
-          "Dana wants a digest each Friday.",
-          undefined,
-          undefined,
-          { kind: MEMORY_SCOPE.MANAGER, managerId },
-        );
-
-        const read = (query: string) =>
-          Effect.gen(function* () {
-            const polled = yield* ask({
-              bearer: teammate,
-              path: `/api/live/workspace-memories?workspaceId=${workspaceId}${query}`,
-            });
-
-            assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
-            const answer = Schema.decodeUnknownSync(WORKSPACE_MEMORIES_READ.answer)(polled.body);
-
-            const { memories } = Schema.decodeUnknownSync(WORKSPACE_MEMORIES_READ.rows)({
-              memories: answer.queries.memories.rows,
-            });
-
-            return memoriesOfLiveRows(memories).map((memory) => memory.text);
-          });
-
-        assert.deepEqual(yield* read(""), ["Deployments go out from main."]);
-        assert.deepEqual(yield* read(`&managerId=${managerId}`), [
-          "Dana wants a digest each Friday.",
-        ]);
-      }),
-  );
-
-  it.effect(
-    "a memory names the agent, line, and task its words came from only to a member who may open that task, and counts its recalls over the last thirty days",
-    () =>
-      Effect.gen(function* () {
-        const db = yield* Database;
-        const [keeper, teammate] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
-
-        for (const id of [keeper, teammate]) {
-          yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-        }
-
-        const workspaceId = yield* openWorkspace(keeper);
-        yield* joinWorkspace(workspaceId, teammate);
-
-        const { id: taskId } = yield* createTask(keeper, {
-          organizationId: workspaceId,
-          name: "Flaky tests",
-        });
-
-        const agentId = yield* openTaskAgent(keeper, workspaceId, taskId);
-        const line = randomUUID();
-
-        const kept = yield* rememberMemory(
-          workspaceId,
-          keeper,
-          "Deployments go out from main.",
-          undefined,
-          { agentId, messageId: line },
-        );
-
-        assert.ok("memory" in kept);
-        // Two recalls, one now and one past the window, on the clock the read serves its window from, moved on so neither falls before the epoch.
-        yield* TestClock.adjust(Duration.days(60));
-        const now = yield* Clock.currentTimeMillis;
-        yield* db.insert(memoryRecall).values(
-          [now, now - Duration.toMillis(Duration.days(31))].map((at) => ({
-            organizationId: workspaceId,
-            memoryId: kept.memory.id,
-            recalledAt: new Date(at),
-          })),
-        );
-
-        const read = (bearer: string) =>
-          Effect.gen(function* () {
-            const polled = yield* ask({
-              bearer,
-              path: `/api/live/workspace-memories?workspaceId=${workspaceId}`,
-            });
-
-            assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
-            const answer = Schema.decodeUnknownSync(WORKSPACE_MEMORIES_READ.answer)(polled.body);
-
-            const { memories } = Schema.decodeUnknownSync(WORKSPACE_MEMORIES_READ.rows)({
-              memories: answer.queries.memories.rows,
-            });
-
-            return memoriesOfLiveRows(memories).map((memory) => [
-              memory.source,
-              memory.recalls30d,
-              memory.lastRecalledAt,
-            ]);
-          });
-
-        const shared = yield* read(teammate);
-        // The task moves onto its starter's own GitHub token, which the teammate has none of.
-        yield* db
-          .update(task)
-          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
-          .where(eq(task.id, taskId));
-
-        const source = { agentId, messageId: line, taskId, taskName: "Flaky tests" };
-        assert.deepEqual(shared, [[source, 1, now]]);
-        assert.deepEqual(yield* read(keeper), [[source, 1, now]]);
-        assert.deepEqual(yield* read(teammate), [[null, 1, now]]);
-      }),
-  );
 });
 
 it.layer(getTestDB())("the account's hosts' live read", (it) => {
   it.effect(
-    "the account is answered its own hosts polled, with the install script's address, never a teammate's, a host it removed no more, and one whose box never collected its secret until its pairing lapses",
+    "the account is answered its own hosts polled, with the install script's address, never a teammate's, a host it removed no more, and one whose box never collected its secret until its pairing lapses; past a sync id, held while only a teammate's host moves, and whole once a box collects its secret",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -2184,11 +1792,12 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
 
         yield* enrolled(owner, "fra-03");
         const removed = yield* enrolled(owner, "ams-01");
-        yield* enrolled(teammate, "teammate-box");
+        const teammateBox = yield* enrolled(teammate, "teammate-box");
         yield* removeHost(owner, removed);
         const userCode = randomUUID();
+        const pollSecretHash = `poll-${randomUUID()}`;
         yield* openHostPairing({
-          pollSecretHash: `poll-${randomUUID()}`,
+          pollSecretHash,
           userCode,
           name: "lis-02",
           platform: DEVICE_PLATFORM.LINUX,
@@ -2208,7 +1817,6 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
 
         assert.equal(answer.url, LIVE_POLL_URL);
         assert.equal(answer.installScriptUrl, "https://app.test/install.sh");
-        // Note that a pairing started at the test clock's zero lapses ten minutes on.
         const lapse = 10 * 60_000;
         assert.deepEqual(
           hostsOfLiveRows(hosts, lapse - 1).map((host) => [host.name, host.platform]),
@@ -2220,6 +1828,39 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
         assert.deepEqual(
           hostsOfLiveRows(hosts, lapse).map((host) => host.name),
           ["fra-03"],
+        );
+
+        const askHosts = (sync: string) =>
+          Effect.map(
+            askHeld(owner, "/api/live/hosts", sync),
+            (body) => Schema.decodeUnknownSync(HOSTS_READ.answer)(body).queries.hosts,
+          );
+
+        const whole = yield* askHosts("");
+        const past = whole.sync?.next;
+        assert.ok(past !== undefined && whole.sync?.past === undefined);
+        yield* db.update(device).set({ name: "renamed" }).where(eq(device.id, teammateBox));
+        const quiet = yield* Effect.forkChild(askHosts(past));
+        yield* TestClock.adjust(Duration.seconds(25));
+        const held = yield* Fiber.join(quiet);
+        assert.deepEqual(
+          [held.rows, held.sync?.past],
+          [[], past],
+          "a hold nothing of the account's moved ends with nothing",
+        );
+        const next = held.sync?.next;
+        assert.ok(next !== undefined);
+
+        const collected = yield* pollHostPairing(pollSecretHash, `secret-${randomUUID()}`);
+        assert.equal(collected.status, HOST_PAIRING_POLL_STATUS.APPROVED);
+        const moved = yield* askHosts(next);
+        assert.equal(moved.sync?.past, undefined, "a move answers every host whole");
+        assert.deepEqual(
+          hostsOfLiveRows(
+            Schema.decodeUnknownSync(HOSTS_READ.rows)({ hosts: moved.rows }).hosts,
+            lapse,
+          ).map((host) => host.name),
+          ["fra-03", "lis-02"],
         );
       }),
   );
@@ -2306,47 +1947,15 @@ it.layer(getTestDB())("the installed skills' live read", (it) => {
   );
 });
 
-it.layer(getTestDB())("the account's sidebar's live read", (it) => {
-  it.effect(
-    "the account's sidebar is answered polled as its sections, the tasks in them, and its pins",
-    () =>
-      Effect.gen(function* () {
-        const dana = yield* openUser;
-        const path = "/api/live/sidebar";
-        const polled = yield* ask({ bearer: dana, path });
-        assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
-        const answer = Schema.decodeUnknownSync(SIDEBAR_READ.answer)(polled.body);
-        assert.equal(answer.url, LIVE_POLL_URL);
-        assert.deepEqual(Object.keys(answer.queries).toSorted(), [
-          "agentEntries",
-          "entries",
-          "pins",
-          "sections",
-        ]);
-
-        for (const [part, query] of Object.entries(answer.queries)) {
-          assert.deepEqual(query.rows, [], `${part} holds nothing yet`);
-        }
-
-        assert.equal(
-          (yield* ask({ bearer: dana, forUser: "user-erin", path })).status,
-          HOSTED_HTTP_STATUS.UNAUTHORIZED,
-        );
-      }),
-  );
-});
-
 const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_FULL_NAME = `${RELAY.owner}/${RELAY.name}`;
 
-/** The one installation the chapters' read reaches the repository through. */
 const RELAY_INSTALLATION: InstallationFixture = {
   id: 9_300,
   login: RELAY.owner,
   repositories: [RELAY],
 };
 
-/** A deployment that seals members' API keys under the fixture ring and holds nothing else. */
 const CHAPTERS_ENVIRONMENT: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
   posthogProjectId: undefined,
@@ -2360,7 +1969,6 @@ const CHAPTERS_ENVIRONMENT: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
-/** The procedures answering a pull request's chapters as `bearer`, over the store and GitHub: through an agent, or by the workspace, repository, and number. */
 const askChapters = (options: {
   readonly bearer: string;
   readonly path: string;
@@ -2398,6 +2006,77 @@ const askChapters = (options: {
     return { status: response.status, body };
   });
 
+it.layer(getTestDB())("a workspace's environment variables' live read", (it) => {
+  it.effect(
+    "a member is answered every variable of their workspace, a config's value beside them and never a secret's; an outsider is not found",
+    () =>
+      Effect.gen(function* () {
+        const [owner, teammate, outsider] = [yield* openUser, yield* openUser, yield* openUser];
+        const workspaceId = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspaceId, teammate);
+        yield* openWorkspace(outsider);
+        const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
+        const secretValue = `secret-${randomUUID()}`;
+
+        yield* saveWorkspaceVariables(ring, owner, {
+          workspaceId,
+          secret: true,
+          variables: [{ name: "API_TOKEN", value: secretValue }],
+        });
+
+        yield* saveWorkspaceVariables(ring, owner, {
+          workspaceId,
+          secret: false,
+          variables: [
+            { name: "REGION", value: "us-east-1" },
+            { name: "__proto__", value: "proto-value" },
+          ],
+        });
+
+        const read = (bearer: string) =>
+          askChapters({
+            bearer,
+            path: "/api/live/workspace-environment",
+            query: { workspaceId },
+            github: githubReaching([]),
+          });
+
+        const polled = yield* read(teammate);
+        assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
+        assert.ok(
+          !JSON.stringify(polled.body).includes(secretValue),
+          "no secret's value is answered",
+        );
+        const answer = Schema.decodeUnknownSync(WORKSPACE_ENVIRONMENT_READ.answer)(polled.body);
+
+        const rows = Schema.decodeUnknownSync(WORKSPACE_ENVIRONMENT_READ.rows)({
+          variables: answer.queries.variables.rows,
+        });
+
+        assert.deepEqual(
+          workspaceVariablesOfLive(rows.variables, answer.configs).map(
+            ({ name, secret, value, createdBy }) => ({
+              name,
+              secret,
+              value,
+              by: createdBy?.userId,
+            }),
+          ),
+          [
+            { name: "API_TOKEN", secret: true, value: undefined, by: owner },
+            { name: "REGION", secret: false, value: "us-east-1", by: owner },
+            { name: "__proto__", secret: false, value: "proto-value", by: owner },
+          ],
+        );
+
+        assert.deepEqual(yield* read(outsider), {
+          status: HOSTED_HTTP_STATUS.NOT_FOUND,
+          body: { error: HOSTED_API_ERROR.NOT_FOUND },
+        });
+      }),
+  );
+});
+
 it.layer(getTestDB())("the account's integrations' live read", (it) => {
   it.effect(
     "an account is answered its own rows polled, each where it stands as stored and a sign-in past its window not pending, with the providers it is offered; another account's never, and a read naming another account is signed out",
@@ -2406,7 +2085,6 @@ it.layer(getTestDB())("the account's integrations' live read", (it) => {
         const { LINEAR, NOTION, POSTHOG } = INTEGRATION_PROVIDER;
         const dana = yield* openUser;
         const eli = yield* openUser;
-        // A first sign-in begun sixteen minutes before the read, past its window, never completed; and one begun five minutes before it, within it.
         yield* beginIntegrationSignIn(dana, firstIntegrationAccount(dana, POSTHOG), "state-lapsed");
         yield* TestClock.adjust(Duration.minutes(11));
         yield* beginIntegrationSignIn(dana, firstIntegrationAccount(dana, LINEAR), "state-linear");
@@ -2488,7 +2166,6 @@ it.layer(getTestDB())("a pull request's chapters' live read", (it) => {
           });
 
         yield* claimed(task.workspaceId, owner, "c0ffee1", 1_000);
-        // The stranger's own workspace claims the same pull request later, which no read through the agent may answer.
         yield* claimed(yield* openWorkspace(stranger), stranger, "dec0de2", 2_000);
         const github = githubReaching([RELAY_INSTALLATION]);
 
@@ -2509,7 +2186,6 @@ it.layer(getTestDB())("a pull request's chapters' live read", (it) => {
         const answer = Schema.decodeUnknownSync(PULL_REQUEST_CHAPTERS_READ.answer)(polled.body);
         assert.equal(answer.url, LIVE_POLL_URL);
         const read = pullRequestChaptersOfLive(answer.queries.chapters.rows ?? [], 7, answer);
-        // Read by the repository and number, the pull request answers the same chapters as through the agent.
         const repositoryPolled = yield* askChapters({ bearer: teammate, ...byRepository });
         assert.equal(repositoryPolled.status, HOSTED_HTTP_STATUS.OK);
 
@@ -2572,6 +2248,13 @@ it.layer(getTestDB())("a pull request's move's live read", (it) => {
           repositoryId,
           [{ number: 7, head: { ref: "invitations", sha: "c0ffee1" } }],
           new Date(1_000),
+          PULL_REQUEST_MOVE.OVERVIEW,
+        );
+        yield* notePullRequestsMoved(
+          repositoryId,
+          [{ number: 7 }],
+          new Date(2_000),
+          PULL_REQUEST_MOVE.CHECKS,
         );
 
         const moved = {
@@ -2590,7 +2273,18 @@ it.layer(getTestDB())("a pull request's move's live read", (it) => {
         assert.equal(answer.url, LIVE_POLL_URL);
         assert.deepEqual(
           pullRequestMovedOfLive(answer.queries.moved.rows ?? []),
-          Option.some({ movedAt: 1_000, headSha: "c0ffee1" }),
+          Option.some({ movedAt: 2_000, overviewMovedAt: 1_000, headSha: "c0ffee1" }),
+        );
+
+        const releasedRow = Schema.Struct({
+          number: Schema.Number,
+          headSha: Schema.NullOr(Schema.String),
+          movedAt: Schema.Number,
+        });
+
+        assert.deepEqual(
+          Schema.decodeUnknownSync(Schema.Array(releasedRow))(answer.queries.moved.rows ?? []),
+          [{ number: 7, headSha: "c0ffee1", movedAt: 2_000 }],
         );
         assert.deepEqual(yield* askChapters({ bearer: stranger, ...moved }), {
           status: HOSTED_HTTP_STATUS.NOT_FOUND,
@@ -2613,7 +2307,6 @@ it.layer(getTestDB())("a pull request's move's live read", (it) => {
   );
 });
 
-/** A live read at `path` asked as `bearer`, polled, in delta mode past `sync` where it names one ("" for none yet), on the test's clock and on `hub` where one is named; its answer's body. */
 const askHeld = (
   bearer: string,
   path: string,
@@ -2622,18 +2315,18 @@ const askHeld = (
   paging?: {
     readonly page?: string;
     readonly build?: Readonly<Record<string, string>>;
-    /** The settled id a first page was healed at (`FirstPagesHealedAt`); none, below every id the test's database names. */
     readonly healedAt?: number;
   },
+  withheldHealedAt = 0,
 ) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
-      // The test's own clock, so a held poll is moved by `TestClock` rather than waited out.
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       hub === undefined ? Layer.empty : Layer.succeed(Sync, hub),
       Layer.succeed(FirstPagesHealedAt, paging?.healedAt ?? 0),
+      Layer.succeed(WithheldHealedAt, withheldHealedAt),
     );
 
     const procedures = liveProcedures({
@@ -2659,29 +2352,26 @@ const askHeld = (
       }),
     );
 
-    assert.equal(response.status, HOSTED_HTTP_STATUS.OK);
-    const body: unknown = JSON.parse(yield* Effect.promise(() => response.text()));
+    const text = yield* Effect.promise(() => response.text());
+    assert.equal(response.status, HOSTED_HTTP_STATUS.OK, text);
+    const body: unknown = JSON.parse(text);
 
     return body;
   });
 
-/** The headers of a build that follows no pages, which a read asks as where it names none. */
 const UNPAGED_BUILD = {
   [CLIENT_HEADER.CLIENT]: "desktop/0.47.0",
   [CLIENT_HEADER.API_VERSION]: "11",
 };
 
-/** The headers of a build past every hosted API version, as one that reads pages sends. */
 const PAGED_BUILD = { [CLIENT_HEADER.CLIENT]: "ios/1.0", [CLIENT_HEADER.API_VERSION]: "13" };
 
-/** The task list asked as a reader that follows pages, as `bearer`, past `sync`, from the first page or the page `page` names, its parts decoded. */
 const askTaskPage = (bearer: string, sync: string, page: string = LIVE_FIRST_PAGE) =>
   Effect.map(
     askHeld(bearer, "/api/live/tasks", sync, undefined, { page }),
     (body) => Schema.decodeUnknownSync(TASK_LIST_READ.answer)(body).queries,
   );
 
-/** Tasks of the member's own test workspace, written in one statement, each made at the instant beside its name, so a test stands more than a page of them in a moment; their ids. */
 const writeTasks = (userId: string, made: readonly (readonly [string, Date])[]) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -2704,40 +2394,16 @@ const writeTasks = (userId: string, made: readonly (readonly [string, Date])[]) 
     return { seed: first.id, workspaceId: first.workspaceId, ids: written.map(({ id }) => id) };
   });
 
-/** The task list asked as `bearer`, in delta mode past `sync` where it names one, on `hub` where one is named, its parts decoded. */
 const askTasks = (bearer: string, sync?: string, hub?: SyncService) =>
   Effect.map(
     askHeld(bearer, "/api/live/tasks", sync, hub),
     (body) => Schema.decodeUnknownSync(TASK_LIST_READ.answer)(body).queries,
   );
 
-/**
- * Sync with no hub, each held read's watch waiting on the clock alone, and
- * each wait announced on `looking` once the clock holds it, so a test moves
- * the clock only once the look before it found nothing moved.
- */
-const lookingOn = (looking: Queue.Queue<void>): SyncService => ({
-  watch: (_topics, fallback) => {
-    const watch = clockWatch(fallback);
-
-    return Effect.succeed({
-      ...watch,
-      next: Effect.gen(function* () {
-        const waiting = yield* Effect.forkChild(watch.next, { startImmediately: true });
-        yield* Queue.offer(looking, undefined);
-
-        return yield* Fiber.join(waiting);
-      }),
-    });
-  },
-});
-
-/** Each part's row ids, as a delta answers its rows. */
 // SAFETY: a part's rows are the read's own rows, each keyed by its `id`.
 const idsOf = (part: { readonly rows?: readonly unknown[] }) =>
   (part.rows ?? []).map((row) => (row as { readonly id: string }).id).toSorted();
 
-/** The agent's conversation. */
 const conversationOf = (agentId: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -2750,7 +2416,6 @@ const conversationOf = (agentId: string) =>
     return agent?.conversationId ?? assert.fail("no such agent");
   });
 
-/** A turn of the agent's starting, as the writer opens one. */
 const startTurn = (userId: string, agentId: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -2763,114 +2428,7 @@ const startTurn = (userId: string, agentId: string) =>
     });
   });
 
-/** A message of the developer's to the agent, written as its row alone. */
-const messageWritten = (userId: string, agentId: string) =>
-  Effect.gen(function* () {
-    const db = yield* Database;
-    const now = new Date(yield* Clock.currentTimeMillis);
-    yield* db.insert(messages).values({
-      userId,
-      conversationId: yield* conversationOf(agentId),
-      seq: 1,
-      clientId: randomUUID(),
-      role: MESSAGE_ROLE.USER,
-      parts: [{ type: "text", text: "Rebase on main" }],
-      createdAt: now,
-      placedAt: now,
-    });
-  });
-
-/** The agent's row among a part's rows, as the task list reads it. */
-// SAFETY: a part's rows are the read's own rows, each keyed by its `id`, an agent's carrying its sandbox's state.
-const agentRowOf = (part: { readonly rows?: readonly unknown[] }, agentId: string) =>
-  (part.rows ?? []).find((row) => (row as { readonly id: string }).id === agentId) as
-    | { readonly sandboxOpen?: boolean; readonly sandboxState?: string | null }
-    | undefined;
-
 it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
-  it.effect(
-    "a build that reads pages is answered whole a page at a time, the newest first, and a write between pages arrives past the first page's id",
-    () =>
-      Effect.gen(function* () {
-        const dana = yield* openUser;
-        // Note that the tasks are made after the clock's now, where the store makes its own, and two share each instant, so a page that ends between them reads the second by its id.
-        const base = (yield* Clock.currentTimeMillis) + 86_400_000;
-
-        const made = Array.from(
-          { length: 80 },
-          (_, at) => [`Task ${at}`, new Date(base + Math.floor(at / 2) * 1_000)] as const,
-        );
-
-        const { seed, workspaceId, ids } = yield* writeTasks(dana, made);
-        const agentId = yield* openTaskAgent(dana, workspaceId, seed);
-
-        const first = yield* askTaskPage(dana, "");
-        const at = first.tasks.sync?.next;
-        const page = first.tasks.sync?.page;
-        assert.ok(at !== undefined && page !== undefined);
-        assert.equal(first.tasks.snapshot, undefined);
-        assert.deepEqual(idsOf(first.tasks), ids.toSorted());
-        assert.deepEqual(idsOf(first.agents), []);
-
-        const renamed = ids[0] ?? "";
-        yield* updateTask(dana, renamed, { name: "Renamed between pages" });
-        const last = yield* askTaskPage(dana, "", page);
-        assert.deepEqual(idsOf(last.tasks), [seed]);
-        assert.deepEqual(idsOf(last.agents), [agentId]);
-        assert.equal(last.tasks.sync?.next, at);
-        assert.equal(last.tasks.sync?.page, undefined);
-        assert.equal(last.tasks.snapshot, `${at}:${at}:`);
-
-        const caught = yield* askTasks(dana, at);
-        assert.deepEqual(idsOf(caught.tasks), [renamed]);
-      }),
-  );
-
-  it.effect(
-    "a read that names no page is answered the task list whole in one answer, past a page's length, whatever hosted API version its build sends",
-    () =>
-      Effect.gen(function* () {
-        const dana = yield* openUser;
-        const base = (yield* Clock.currentTimeMillis) + 86_400_000;
-
-        const { seed, ids } = yield* writeTasks(
-          dana,
-          Array.from(
-            { length: 80 },
-            (_, at) => [`Task ${at}`, new Date(base + at * 1_000)] as const,
-          ),
-        );
-
-        const answer = Schema.decodeUnknownSync(TASK_LIST_READ.answer)(
-          yield* askHeld(dana, "/api/live/tasks", "", undefined, { build: PAGED_BUILD }),
-        ).queries;
-
-        assert.equal(answer.tasks.sync?.page, undefined);
-        assert.deepEqual(idsOf(answer.tasks), [seed, ...ids].toSorted());
-      }),
-  );
-
-  it.effect(
-    "a build updated from one answered first pages it never followed, past a sync id it kept from before they stopped, is answered the task list whole",
-    () =>
-      Effect.gen(function* () {
-        const dana = yield* openUser;
-        const kept = yield* startTask(dana, { name: "Teammate invitations" });
-        const past = (yield* askTasks(dana, "")).tasks.sync?.next;
-        assert.ok(past !== undefined);
-
-        const answer = Schema.decodeUnknownSync(TASK_LIST_READ.answer)(
-          yield* askHeld(dana, "/api/live/tasks", past, undefined, {
-            build: PAGED_BUILD,
-            healedAt: Number(past) + 1,
-          }),
-        ).queries;
-
-        assert.equal(answer.tasks.sync?.past, undefined);
-        assert.deepEqual(idsOf(answer.tasks), [kept.id]);
-      }),
-  );
-
   it.effect(
     "a page named by another reader's answer reads the asker's own tasks past it and none of the other's",
     () =>
@@ -2894,6 +2452,63 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         const asked = yield* askTaskPage(erin, "", page);
         assert.deepEqual(idsOf(asked.tasks), [erins.seed, ...erins.ids].toSorted());
         assert.ok(!idsOf(asked.tasks).some((id) => ids.includes(id)));
+      }),
+  );
+
+  it.effect(
+    "a member's Chief of Staff is listed for that member alone, whole and past a sync id",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId } = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(workspaceId, eli);
+        const danas = yield* openChiefOfStaff(dana, workspaceId);
+        const whole = yield* askTasks(dana, "");
+        const past = whole.tasks.sync?.next;
+        assert.ok(past !== undefined);
+
+        const elis = yield* openChiefOfStaff(eli, workspaceId);
+        yield* renameAgent(eli, elis.id, "Eli's own");
+        yield* startTurn(dana, danas.id);
+        yield* startTurn(eli, elis.id);
+        const moved = yield* askTasks(dana, past);
+
+        assert.deepEqual(
+          [idsOf(whole.agents), idsOf(moved.agents), moved.agents.gone],
+          [[danas.id], [danas.id], undefined],
+        );
+      }),
+  );
+
+  it.effect(
+    "a shared Manager a teammate held, made another member's Chief of Staff in place, is let go from the teammate's list once healed",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId } = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(workspaceId, eli);
+        const elis = yield* openManagerAgent(eli, workspaceId);
+        const whole = yield* askTasks(dana, "");
+        const past = whole.agents.sync?.next;
+        assert.ok(past !== undefined && idsOf(whole.agents).includes(elis.id));
+
+        yield* madeChiefOfStaffInPlace(elis.id);
+
+        const asked = yield* Effect.forkChild(
+          askHeld(dana, "/api/live/tasks", past, undefined, undefined, Number(past) + 1),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(25));
+        const answered = yield* Fiber.join(asked);
+        const moved = Schema.decodeUnknownSync(TASK_LIST_READ.answer)(answered).queries;
+
+        assert.deepEqual(
+          [moved.agents.sync?.past, idsOf(moved.agents)],
+          [undefined, []],
+          "answered whole, which lets go every agent it leaves out",
+        );
       }),
   );
 
@@ -2941,165 +2556,14 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         assert.equal(held.tasks.sync?.past, next);
       }),
   );
-
-  it.effect(
-    "a Done task past the live window leaves with its unpin, and its agent with the agent's, each answered gone, and the pin back brings both",
-    () =>
-      Effect.gen(function* () {
-        const dana = yield* openUser;
-        const shipped = yield* startTask(dana, { name: "Old invitations" });
-        const agentId = yield* openTaskAgent(dana, shipped.workspaceId, shipped.id);
-        const db = yield* Database;
-        yield* db
-          .update(task)
-          .set({ status: TASK_STATUS.DONE, updatedAt: new Date(0), completedAt: new Date(0) })
-          .where(eq(task.id, shipped.id));
-        yield* updateTask(dana, shipped.id, { pinned: true });
-        yield* pinAgent(dana, agentId, true);
-        // The list is read years after the rows were written, so the task stands only by its pins.
-        yield* TestClock.setTime(Date.parse("2040-01-01T00:00:00Z"));
-        const whole = yield* askTasks(dana, "");
-        assert.deepEqual(idsOf(whole.tasks), [shipped.id]);
-        assert.deepEqual(idsOf(whole.agents), [agentId]);
-
-        yield* updateTask(dana, shipped.id, { pinned: false });
-        yield* pinAgent(dana, agentId, false);
-        const unpinned = yield* askTasks(dana, whole.tasks.sync?.next);
-        assert.deepEqual(unpinned.tasks.gone, [shipped.id]);
-        assert.deepEqual(unpinned.agents.gone, [agentId]);
-
-        yield* updateTask(dana, shipped.id, { pinned: true });
-        const repinned = yield* askTasks(dana, unpinned.tasks.sync?.next);
-        assert.deepEqual(idsOf(repinned.tasks), [shipped.id]);
-        assert.deepEqual(idsOf(repinned.agents), [agentId]);
-      }),
-  );
-
-  it.effect(
-    "a runtime session claimed moves its agent in the next delta, which reads its sandbox open",
-    () =>
-      Effect.gen(function* () {
-        const dana = yield* openUser;
-        const started = yield* startTask(dana, { name: "Teammate invitations" });
-        const agentId = yield* openTaskAgent(dana, started.workspaceId, started.id);
-        const whole = yield* askTasks(dana, "");
-        const past = whole.agents.sync?.next;
-        assert.ok(past !== undefined);
-        assert.equal(agentRowOf(whole.agents, agentId)?.sandboxOpen, false);
-
-        yield* claimRuntimeSession(
-          { userId: dana, conversationId: yield* conversationOf(agentId) },
-          "session-1",
-          new Date(yield* Clock.currentTimeMillis),
-        );
-        // Note that the hold is let run to its end, so a claim no log row records answers nothing moved rather than holding the test.
-        const asked = yield* Effect.forkChild(askTasks(dana, past));
-        yield* TestClock.adjust(Duration.seconds(25));
-        const moved = yield* Fiber.join(asked);
-
-        assert.deepEqual(idsOf(moved.agents), [agentId]);
-        assert.equal(agentRowOf(moved.agents, agentId)?.sandboxOpen, true);
-      }),
-  );
-
-  it.effect(
-    "a boot of the agent's current sandbox written alone moves its agent in the next delta, which reads it booting",
-    () =>
-      Effect.gen(function* () {
-        const dana = yield* openUser;
-        const started = yield* startTask(dana, { name: "Teammate invitations" });
-        const agentId = yield* openTaskAgent(dana, started.workspaceId, started.id);
-        const now = new Date(yield* Clock.currentTimeMillis);
-        yield* claimRuntimeSession(
-          { userId: dana, conversationId: yield* conversationOf(agentId) },
-          "session-1",
-          now,
-        );
-        const whole = yield* askTasks(dana, "");
-        const past = whole.agents.sync?.next;
-        assert.ok(past !== undefined);
-        assert.equal(agentRowOf(whole.agents, agentId)?.sandboxState, null);
-
-        yield* recordAgentSandboxBooting(agentId, agentSandboxName("session-1"), now);
-        // Note that the hold is let run to its end, so a write no log row records answers nothing moved rather than holding the test.
-        const asked = yield* Effect.forkChild(askTasks(dana, past));
-        yield* TestClock.adjust(Duration.seconds(25));
-        const moved = yield* Fiber.join(asked);
-
-        assert.deepEqual(idsOf(moved.agents), [agentId]);
-        assert.equal(agentRowOf(moved.agents, agentId)?.sandboxState, SANDBOX_STATE.BOOTING);
-      }),
-  );
-
-  it.effect(
-    "another account's message answers no held poll, which answers once a row of the reader's moves, past the reader's own id",
-    () =>
-      Effect.gen(function* () {
-        const dana = yield* openUser;
-        const erin = yield* openUser;
-        // Note that dana's workspace stands first, since the membership that makes it answers her whole.
-        yield* startTask(dana, { name: "Teammate invitations" });
-        const erins = yield* startTask(erin, { name: "Billing" });
-        const erinsAgent = yield* openTaskAgent(erin, erins.workspaceId, erins.id);
-        const past = (yield* askTasks(dana, "")).tasks.sync?.next;
-        assert.ok(past !== undefined);
-        const looking = yield* Queue.unbounded<void>();
-
-        const asked = yield* Effect.forkChild(askTasks(dana, past, lookingOn(looking)), {
-          startImmediately: true,
-        });
-
-        yield* Queue.take(looking);
-
-        yield* messageWritten(erin, erinsAgent);
-        yield* TestClock.adjust(Duration.seconds(1));
-
-        const answered = yield* Effect.raceFirst(
-          Effect.as(Fiber.await(asked), true),
-          Effect.as(Queue.take(looking), false),
-        );
-
-        assert.ok(!answered, "the poll holds past another account's message");
-
-        const added = yield* startTask(dana, { name: "Onboarding" });
-        yield* TestClock.adjust(Duration.seconds(1));
-        const moved = yield* Fiber.join(asked);
-
-        assert.deepEqual(idsOf(moved.tasks), [added.id]);
-        assert.deepEqual(idsOf(moved.agents), []);
-        assert.equal(moved.tasks.sync?.past, past);
-      }),
-  );
-
-  it.effect.each([
-    { case: "past an id below the oldest the log kept", joins: false },
-    { case: "whose membership moved", joins: true },
-  ])("a reader $case is answered whole, with the sync id to ask past next", ({ joins }) =>
-    Effect.gen(function* () {
-      const dana = yield* openUser;
-      const started = yield* startTask(dana, { name: "Teammate invitations" });
-      const past = (yield* askTasks(dana, "")).tasks.sync?.next;
-      assert.ok(past !== undefined);
-
-      if (joins) yield* joinWorkspace(yield* openWorkspace(yield* openUser), dana);
-
-      const answered = yield* askTasks(dana, joins ? past : "1");
-
-      assert.deepEqual(idsOf(answered.tasks), [started.id]);
-      assert.equal(answered.tasks.sync?.past, undefined);
-      assert.ok(answered.tasks.sync?.next !== undefined);
-    }),
-  );
 });
 
-/** The account's inbox items asked as `bearer` in delta mode past `sync` ("" for none yet), its parts decoded. */
 const askItems = (bearer: string, sync: string) =>
   Effect.map(
     askHeld(bearer, "/api/live/inbox-items", sync),
     (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
   );
 
-/** An item of an agent of the member's on a task of theirs, the agent's message opening its thread; the item's id. */
 const openItem = (userId: string) =>
   Effect.gen(function* () {
     const task = yield* startTask(userId, { name: "Teammate invitations" });
@@ -3118,27 +2582,145 @@ const openItem = (userId: string) =>
     return Result.getOrThrow(posted).id;
   });
 
-/** The client keys of a messages part's rows, as the reader's own messages carry them. */
 // SAFETY: a messages part's rows are the read's own rows, each carrying its client key.
 const clientKeysOf = (part: { readonly rows?: readonly unknown[] }) =>
   (part.rows ?? []).map((row) => (row as { readonly clientKey: string | null }).clientKey);
 
+const askPagedItems = (bearer: string, sync: string, apiVersion: string) =>
+  Effect.map(
+    askHeld(
+      bearer,
+      `/api/live/inbox-items?${INBOX_THREADS.QUERY}=${INBOX_THREADS.PAGED}`,
+      sync,
+      undefined,
+      {
+        build: {
+          [CLIENT_HEADER.CLIENT]: "desktop/0.48.0",
+          [CLIENT_HEADER.API_VERSION]: apiVersion,
+        },
+      },
+    ),
+    (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
+  );
+
+// SAFETY: a messages part's rows are the read's own rows, each carrying its words.
+const textsOf = (part: { readonly rows?: readonly unknown[] }) =>
+  (part.rows ?? []).map((row) => (row as { readonly text: string }).text);
+
 it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it) => {
-  it.effect("a build that reads pages is answered each item with its stamp and thread", () =>
+  it.effect(
+    "a reply past the sync id carries the new message alone to a reader paging threads, and the thread whole to a released build",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const task = yield* startTask(dana, { name: "Teammate invitations" });
+        const agentId = yield* openTaskAgent(dana, task.workspaceId, task.id);
+
+        const posted = yield* postInboxThread(
+          { userId: dana, taskId: task.id, agentId },
+          { key: "review", title: "Review the invite flow", body: "It is up." },
+        );
+
+        const itemId = Result.getOrThrow(posted).id;
+
+        for (const text of ["Looking", "Two nits", "Fixed"]) {
+          yield* postInboxMessage(dana, itemId, { text, clientKey: randomUUID() });
+        }
+
+        const current = String(INBOX_THREADS.API_VERSION);
+        const released = String(INBOX_THREADS.API_VERSION - 1);
+        const pagedPast = (yield* askPagedItems(dana, "", current)).stamps.sync?.next;
+        const releasedPast = (yield* askPagedItems(dana, "", released)).stamps.sync?.next;
+        assert.ok(pagedPast !== undefined && releasedPast !== undefined);
+
+        yield* postInboxMessage(dana, itemId, { text: "Shipped", clientKey: randomUUID() });
+        const paged = yield* askPagedItems(dana, pagedPast, current);
+        const whole = yield* askPagedItems(dana, releasedPast, released);
+
+        assert.deepEqual(idsOf(paged.items), [itemId]);
+        assert.deepEqual(textsOf(paged.messages), ["Shipped"]);
+        assert.deepEqual(idsOf(whole.items), [itemId]);
+        assert.deepEqual(textsOf(whole.messages).toSorted(), [
+          "Fixed",
+          "It is up.",
+          "Looking",
+          "Shipped",
+          "Two nits",
+        ]);
+      }),
+  );
+
+  it.effect("a thread's messages are read by none who may not read its item", () =>
     Effect.gen(function* () {
       const dana = yield* openUser;
+      const erin = yield* openUser;
       const itemId = yield* openItem(dana);
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* postInboxMessage(dana, itemId, { text: "On it", clientKey: randomUUID() });
+      const path = "/api/live/inbox-thread";
+      const decoded = Schema.decodeUnknownSync(INBOX_THREAD_READ.answer);
+      const own = yield* askTask({ bearer: dana, taskId: itemId, path });
+      assert.equal(own.status, HOSTED_HTTP_STATUS.OK);
 
-      const answered = Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(
-        yield* askHeld(dana, "/api/live/inbox-items", "", undefined, { page: LIVE_FIRST_PAGE }),
-      ).queries;
+      // SAFETY: a messages part's rows are the read's own rows, each naming its id and when it was said.
+      const said = (decoded(own.body).queries.messages.rows ?? []) as readonly {
+        readonly id: string;
+        readonly createdAt: number;
+      }[];
 
-      assert.deepEqual(idsOf(answered.stamps), [itemId]);
-      assert.deepEqual(idsOf(answered.items), [itemId]);
-      assert.ok(clientKeysOf(answered.messages).length > 0, "the item's thread comes with it");
-      assert.ok(answered.items.sync?.next !== undefined);
-      assert.equal(answered.items.sync?.page, undefined);
+      const [first, reply] = said.toSorted((one, other) => one.createdAt - other.createdAt);
+
+      assert.ok(first !== undefined && reply !== undefined);
+      const below = `${path}?before=${reply.id}`;
+      const older = yield* askTask({ bearer: dana, taskId: itemId, path: below });
+      assert.equal(older.status, HOSTED_HTTP_STATUS.OK);
+      assert.deepEqual(idsOf(decoded(older.body).queries.messages), [first.id]);
+      assert.equal(decoded(older.body).older, false);
+
+      const refused = {
+        status: HOSTED_HTTP_STATUS.NOT_FOUND,
+        body: { error: HOSTED_API_ERROR.NOT_FOUND },
+      };
+
+      assert.deepEqual(yield* askTask({ bearer: erin, taskId: itemId, path }), refused);
+      assert.deepEqual(yield* askTask({ bearer: erin, taskId: itemId, path: below }), refused);
     }),
+  );
+
+  it.effect(
+    "a thread another member's Chief of Staff posts past the reader's sync id is answered neither moved nor gone",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId } = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(workspaceId, eli);
+        const danas = yield* openChiefOfStaff(dana, workspaceId);
+        const own = { key: "review", title: "Review the invite flow", body: "It is up." };
+
+        const posted = yield* postInboxThread(
+          { userId: dana, taskId: null, agentId: danas.id },
+          own,
+        );
+
+        const itemId = Result.getOrThrow(posted).id;
+        const elis = yield* openChiefOfStaff(eli, workspaceId);
+        const whole = yield* askItems(dana, "");
+        const past = whole.stamps.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* postInboxThread(
+          { userId: eli, taskId: null, agentId: elis.id },
+          { key: "standup", title: "Standup notes?", body: "Want them?" },
+        );
+        yield* markInboxItemRead(dana, itemId);
+        const moved = yield* askItems(dana, past);
+
+        assert.deepEqual(
+          [idsOf(moved.stamps), moved.stamps.gone, idsOf(moved.items), moved.items.gone],
+          [[itemId], undefined, [itemId], undefined],
+        );
+      }),
   );
 
   it.effect(
@@ -3160,7 +2742,6 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
 
         yield* withdrawInboxMessage(dana, itemId, clientKey);
         yield* markInboxItemRead(erin, erinsItem);
-        // Note that the hold is let run to its end, so a withdrawal no row the read takes records answers nothing moved rather than holding the test.
         const asked = yield* Effect.forkChild(askItems(dana, past));
         yield* TestClock.adjust(Duration.seconds(25));
         const moved = yield* Fiber.join(asked);
@@ -3170,6 +2751,434 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
         assert.ok(!clientKeysOf(moved.messages).includes(clientKey), "the message is withdrawn");
         assert.ok(clientKeysOf(moved.messages).length > 0, "the item's thread comes whole");
         assert.equal(moved.items.sync?.past, past);
+      }),
+  );
+});
+
+const askComments = (
+  bearer: string,
+  taskId: string,
+  pageId: string,
+  sync?: string,
+  hub?: SyncService,
+) =>
+  Effect.map(
+    askHeld(bearer, `/api/live/task-comments?id=${taskId}&page=${pageId}`, sync, hub),
+    (body) => Schema.decodeUnknownSync(TASK_COMMENTS_READ.answer)(body).queries,
+  );
+
+function commentThreadOf(outcome: DescriptionCommentOutcome) {
+  assert.ok(
+    outcome.status === DESCRIPTION_COMMENT_OUTCOME.DONE && "thread" in outcome.answer,
+    JSON.stringify(outcome),
+  );
+
+  return outcome.answer.thread;
+}
+
+const taskWithPages = (userId: string, titles: readonly string[]) =>
+  Effect.gen(function* () {
+    const started = yield* startTask(userId, { name: "Teammate invitations" });
+    const agentId = yield* openTaskAgent(userId, started.workspaceId, started.id);
+
+    const pages = yield* Effect.forEach(titles, (title) =>
+      Effect.map(
+        writePage(
+          userId,
+          taskPageOwner(started.id),
+          { title, html: "<p>12 sent</p>" },
+          { kind: PAGE_SHOWER.AGENT, agentId },
+        ),
+        (shown) => Option.getOrThrow(shown).id,
+      ),
+    );
+
+    return { taskId: started.id, workspaceId: started.workspaceId, pages };
+  });
+
+const startOnPage = (userId: string, taskId: string, pageId: string, words: string) =>
+  Effect.map(
+    startDescriptionCommentThread({ actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId }, taskId, {
+      clientKey: randomUUID(),
+      page: { id: pageId, version: 1 },
+      words,
+    }),
+    (outcome) => commentThreadOf(outcome).id,
+  );
+
+it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
+  it.effect(
+    "a reader past its sync id is answered the thread a reply moved and a deleted thread gone, nothing of another page's, while one naming no sync id is answered every thread whole as before",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+
+        const {
+          taskId,
+          pages: [shown, other],
+        } = yield* taskWithPages(dana, ["Invite funnel", "Expiry"]);
+
+        assert.ok(shown !== undefined && other !== undefined);
+        const answered = yield* startOnPage(dana, taskId, shown, "Add a chart.");
+        const deleted = yield* startOnPage(dana, taskId, shown, "Drop the footer.");
+
+        const path = "/api/live/task-comments";
+
+        const askReleased = (after?: string) =>
+          Effect.gen(function* () {
+            const asked = yield* askTask({
+              bearer: dana,
+              taskId,
+              path,
+              page: shown,
+              poll: true,
+              ...(after === undefined ? undefined : { after }),
+            });
+
+            assert.equal(asked.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(asked.body));
+            const { queries } = Schema.decodeUnknownSync(TASK_COMMENTS_READ.answer)(asked.body);
+
+            for (const part of Object.values(queries)) {
+              assert.equal(part.sync, undefined, "a released build is answered no sync id");
+              assert.equal(part.gone, undefined, "nor any row gone");
+            }
+
+            return queries;
+          });
+
+        const released = yield* askReleased();
+        assert.deepEqual(idsOf(released.threads), [answered, deleted].toSorted());
+
+        const db = yield* Database;
+
+        const [picture] = yield* db
+          .insert(attachment)
+          .values({
+            taskId,
+            contentType: "image/png",
+            bytes: new Uint8Array([1, 2, 3]),
+            byteCount: 3,
+            createdAt: new Date(),
+          })
+          .returning({ id: attachment.id });
+
+        assert.ok(picture !== undefined);
+        const whole = yield* askComments(dana, taskId, shown, "");
+        assert.deepEqual(idsOf(whole.threads), [answered, deleted].toSorted());
+        const past = whole.threads.sync?.next;
+        assert.ok(past !== undefined && whole.threads.sync?.past === undefined);
+
+        const reply = commentThreadOf(
+          yield* actOnDescriptionCommentThread(
+            { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: dana },
+            taskId,
+            answered,
+            {
+              action: DESCRIPTION_COMMENT_ACTION.REPLY,
+              clientKey: randomUUID(),
+              words: "Weekly, please.",
+            },
+          ),
+        ).entries.at(-1);
+
+        yield* actOnDescriptionCommentThread(
+          { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: dana },
+          taskId,
+          deleted,
+          { action: DESCRIPTION_COMMENT_ACTION.DELETE_THREAD },
+        );
+        const elsewhere = yield* startOnPage(dana, taskId, other, "Seven days?");
+        yield* db.delete(attachment).where(eq(attachment.id, picture.id));
+        const moved = yield* askComments(dana, taskId, shown, past);
+        assert.equal(moved.files.gone, undefined, "no file is answered gone, whosever it was");
+        const releasedAgain = yield* askReleased(liveDigestOf(released));
+        assert.deepEqual(idsOf(releasedAgain.threads), [answered], "answered every thread whole");
+        assert.equal(releasedAgain.entries.rows?.length, 2, "the first comment and the reply");
+
+        assert.equal(moved.threads.sync?.past, past);
+        assert.deepEqual(idsOf(moved.threads), [answered]);
+        assert.deepEqual(idsOf(moved.entries), [reply?.id]);
+        assert.deepEqual(moved.threads.gone, [deleted]);
+        assert.equal(moved.entries.gone?.length, 1, "the deleted thread's one comment is gone");
+        assert.ok(
+          !Object.values(moved).some((part) =>
+            [...idsOf(part), ...(part.gone ?? [])].includes(elsewhere),
+          ),
+        );
+      }),
+  );
+
+  it.effect(
+    "a reader past its sync id who left the workspace, or whom the task's GitHub access shuts out, is refused rather than answered the comments, while the task's owner is answered past its id",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const fay = yield* openUser;
+
+        const {
+          taskId,
+          workspaceId,
+          pages: [shown],
+        } = yield* taskWithPages(dana, ["Invite funnel"]);
+
+        assert.ok(shown !== undefined);
+        yield* joinWorkspace(workspaceId, eli);
+        yield* joinWorkspace(workspaceId, fay);
+        const thread = yield* startOnPage(dana, taskId, shown, "Add a chart.");
+
+        const pastOf = (bearer: string) =>
+          Effect.gen(function* () {
+            const whole = yield* askComments(bearer, taskId, shown, "");
+            assert.deepEqual(idsOf(whole.threads), [thread]);
+
+            return whole.threads.sync?.next ?? assert.fail("no sync id");
+          });
+
+        const danaPast = yield* pastOf(dana);
+        const eliPast = yield* pastOf(eli);
+        const fayPast = yield* pastOf(fay);
+        yield* leaveWorkspace(workspaceId, fay);
+        const db = yield* Database;
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(task.id, taskId));
+        const path = "/api/live/task-comments";
+
+        for (const [bearer, sync] of [
+          [fay, fayPast],
+          [eli, eliPast],
+        ] as const) {
+          assert.deepEqual(
+            yield* askTask({ bearer, taskId, path, page: shown, poll: true, sync }),
+            { status: HOSTED_HTTP_STATUS.NOT_FOUND, body: { error: HOSTED_API_ERROR.NOT_FOUND } },
+          );
+        }
+
+        const owner = yield* Effect.forkChild(askComments(dana, taskId, shown, danaPast));
+        yield* TestClock.adjust(Duration.seconds(25));
+        const kept = yield* Fiber.join(owner);
+        assert.equal(kept.threads.sync?.past, danaPast, "answered past its id, not whole");
+        assert.deepEqual(idsOf(kept.threads), []);
+      }),
+  );
+
+  it.effect(
+    "a held reader whom the task's GitHub access shuts out in the window its threads move is answered whole, with no thread, comment, or id gone",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+
+        const {
+          taskId,
+          workspaceId,
+          pages: [shown],
+        } = yield* taskWithPages(dana, ["Invite funnel"]);
+
+        assert.ok(shown !== undefined);
+        yield* joinWorkspace(workspaceId, eli);
+        const deleted = yield* startOnPage(dana, taskId, shown, "Drop the footer.");
+        const whole = yield* askComments(eli, taskId, shown, "");
+        const past = whole.threads.sync?.next ?? assert.fail("no sync id");
+        const waiting = yield* Queue.unbounded<void>();
+        const wake = yield* Deferred.make<void>();
+
+        const hub: SyncService = {
+          watch: () =>
+            Effect.succeed({
+              next: Effect.andThen(
+                Queue.offer(waiting, undefined),
+                Effect.as(Deferred.await(wake), []),
+              ),
+              heardAt: Effect.succeed(Option.none()),
+            }),
+        };
+
+        const held = yield* Effect.forkChild(askComments(eli, taskId, shown, past, hub));
+        yield* Queue.take(waiting);
+        const db = yield* Database;
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(task.id, taskId));
+        const added = yield* startOnPage(dana, taskId, shown, "Add a chart.");
+
+        yield* actOnDescriptionCommentThread(
+          { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: dana },
+          taskId,
+          deleted,
+          { action: DESCRIPTION_COMMENT_ACTION.DELETE_THREAD },
+        );
+        yield* Deferred.succeed(wake, undefined);
+        const answered = yield* Fiber.join(held);
+
+        assert.equal(answered.threads.sync?.past, undefined, "answered whole");
+
+        for (const part of Object.values(answered)) {
+          assert.deepEqual([...idsOf(part), ...(part.gone ?? [])], [], JSON.stringify(part));
+        }
+
+        assert.ok(!JSON.stringify(answered).includes(added));
+      }),
+  );
+});
+
+const askTaskInbox = (bearer: string, taskId: string, sync: string) =>
+  Effect.map(
+    askHeld(bearer, `/api/live/task-inbox?id=${taskId}`, sync),
+    (body) => Schema.decodeUnknownSync(TASK_INBOX_READ.answer)(body).queries,
+  );
+
+const openThreads = (
+  userId: string,
+  on: { readonly taskId: string; readonly agentId: string },
+  keys: readonly string[],
+) =>
+  Effect.forEach(keys, (key) =>
+    Effect.map(
+      postInboxThread({ userId, ...on }, { key, title: `Thread ${key}`, body: "It is up." }),
+      (posted) => Result.getOrThrow(posted).id,
+    ),
+  );
+
+const waitsOf = (part: { readonly rows?: readonly unknown[] }) =>
+  (part.rows ?? []).map((row) => {
+    // SAFETY: an items part's rows are the read's own rows, each carrying its id and who it waits on.
+    const { id, waitsOn } = row as { readonly id: string; readonly waitsOn?: string };
+
+    return [id, waitsOn];
+  });
+
+const selectedIds = (statement: Option.Option<LiveStatement> | undefined) =>
+  Effect.gen(function* () {
+    assert.ok(statement !== undefined && Option.isSome(statement));
+    const sql = yield* SqlClient.SqlClient;
+
+    const rows = yield* sql.unsafe<{ readonly id: string }>(statement.value.sql, [
+      ...statement.value.params,
+    ]);
+
+    return rows.map((row) => row.id).toSorted();
+  });
+
+const itemsMoved = (ids: readonly string[]): SyncMoved => ({
+  keys: (table) => (table === inboxItemSync ? ids : []),
+  topics: () => [],
+  named: () => [],
+});
+
+it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
+  it.effect(
+    "a build that names no sync id is answered the inbox whole, as before; one past its sync id the item that moved alone, one moved off the task gone, nothing of another task's, and whole once an item is deleted",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const task = yield* startTask(dana, { name: "Teammate invitations" });
+        const other = yield* startTask(dana, { name: "Billing" });
+        const agentId = yield* openTaskAgent(dana, task.workspaceId, task.id);
+
+        const [moving, offTask, standing] = yield* openThreads(dana, { taskId: task.id, agentId }, [
+          "review",
+          "deploy",
+          "standup",
+        ]);
+
+        const elsewhere = yield* openItem(dana);
+        assert.ok(moving !== undefined && offTask !== undefined && standing !== undefined);
+        const withdrawn = randomUUID();
+        yield* postInboxMessage(dana, standing, { text: "Wrong thread", clientKey: withdrawn });
+        yield* postInboxMessage(dana, standing, { text: "On it", clientKey: randomUUID() });
+
+        const released = yield* askScope({
+          bearer: dana,
+          path: "/api/live/task-inbox",
+          id: task.id,
+        });
+
+        assert.equal(released.status, HOSTED_HTTP_STATUS.OK);
+        const whole = Schema.decodeUnknownSync(TASK_INBOX_READ.answer)(released.body).queries;
+        assert.deepEqual(idsOf(whole.items), [moving, offTask, standing].toSorted());
+        assert.equal(whole.items.sync, undefined, "a build from before sync ids is told none");
+
+        const first = yield* askTaskInbox(dana, task.id, "");
+        assert.deepEqual(idsOf(first.items), idsOf(whole.items));
+        const past = first.items.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* postInboxMessage(dana, moving, { text: "On it", clientKey: randomUUID() });
+        const db = yield* Database;
+        yield* db.update(inboxItem).set({ taskId: other.id }).where(eq(inboxItem.id, offTask));
+        yield* markInboxItemRead(dana, elsewhere);
+        const moved = yield* askTaskInbox(dana, task.id, past);
+
+        assert.deepEqual([idsOf(moved.items), moved.items.gone], [[moving], [offTask]]);
+        assert.equal(moved.items.sync?.past, past);
+        const next = moved.items.sync?.next;
+        assert.ok(next !== undefined);
+
+        yield* withdrawInboxMessage(dana, standing, withdrawn);
+        const asked = yield* Effect.forkChild(askTaskInbox(dana, task.id, next));
+        yield* TestClock.adjust(Duration.seconds(25));
+        const unsaid = yield* Fiber.join(asked);
+        assert.ok(idsOf(unsaid.items).includes(standing), "its item comes again");
+        assert.ok(!clientKeysOf(unsaid.messages).includes(withdrawn), "without the message");
+        const after = unsaid.items.sync?.next;
+        assert.ok(after !== undefined);
+
+        yield* db.delete(inboxItem).where(eq(inboxItem.id, moving));
+        const deleted = yield* askTaskInbox(dana, task.id, after);
+
+        assert.deepEqual(
+          [deleted.items.sync?.past, idsOf(deleted.items), deleted.items.gone],
+          [undefined, [standing], undefined],
+          "a deleted item answers the inbox whole, its key named gone to no one",
+        );
+      }),
+  );
+
+  it.effect(
+    "an ask whose addressee leaves the workspace comes again to wait on another; and a member is told no key of an item it does not see or that no longer stands, which answers the read whole",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const invites = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(invites.workspaceId, eli);
+        const agentId = yield* openTaskAgent(dana, invites.workspaceId, invites.id);
+        const [addressed] = yield* openThreads(dana, { taskId: invites.id, agentId }, ["review"]);
+        assert.ok(addressed !== undefined);
+        const db = yield* Database;
+        yield* db.update(inboxItem).set({ addresseeId: eli }).where(eq(inboxItem.id, addressed));
+        const whole = yield* askTaskInbox(dana, invites.id, "");
+        assert.deepEqual(waitsOf(whole.items), [[addressed, eli]]);
+        const past = whole.items.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* leaveWorkspace(invites.workspaceId, eli);
+        const moved = yield* askTaskInbox(dana, invites.id, past);
+        assert.deepEqual(waitsOf(moved.items), [[addressed, dana]]);
+        const deleted = randomUUID();
+
+        const withheld = (reader: string) =>
+          taskInboxRead.delta?.withheld?.(
+            { userId: reader, id: invites.id },
+            itemsMoved([addressed, deleted]),
+          ).items;
+
+        assert.deepEqual(yield* selectedIds(withheld(eli)), [addressed, deleted].toSorted());
+        assert.deepEqual(yield* selectedIds(withheld(dana)), [deleted]);
+
+        assert.deepEqual(
+          yield* selectedIds(
+            taskInboxRead.delta?.lost?.(
+              { userId: dana, id: invites.id },
+              itemsMoved([addressed, deleted]),
+            ),
+          ),
+          [deleted],
+        );
       }),
   );
 });

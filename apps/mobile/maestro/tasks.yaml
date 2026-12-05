@@ -1,19 +1,9 @@
-# tasks.yaml -- the Tasks tab's tree, its empty sections standing as their headers, a group folded, a task marked done by its menu and by its swipe, a row's long press preview and its leading swipe, its menu's Copy link in More copying at once, Rename alert, and Permanently delete question, an agent's preview and swipe, its archive confirmed, the agent then folded under Archived, its page standing Unarchive in the composer's place, and its row's Unarchive bringing it back, its unread mark and the read opening it takes, Mark done asking first while an agent works, a task's Overview with a page opened whole from it, its status changed from its ⋯, the ⋯'s acts with Copy › (Copy description and Copy link) first, New sub-task, and its comment threads with their files and a reply typed, the list in landscape, and its search.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
-# Note that the window is turned back upright however the flow ends, because
-# a run left in landscape fails every flow after it.
 onFlowComplete:
   - setOrientation: PORTRAIT
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Launched on the host's Inbox fixture, as `inbox.yaml` is, so the tree holds
-# the fixture's tasks, pinned, sectioned, and in two repositories, and no
-# server is reached; the fixture takes each status set
-# (`@repo/host/fixture-inbox`), which the list draws at once.
 - launchApp:
     clearState: true
     arguments:
@@ -21,25 +11,32 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - assertVisible: "Pinned"
 - assertVisible: "Weekly digest email"
-# The fixture's two empty sections stand as their headers alone, each with
-# its + (New task in it), as the desktop's sidebar keeps an empty section.
-# Note that the folded Duo's short window stands them below its fold, so a
-# phone's list is drawn down to them (run 46795759643), and back up to
-# Pinned once they are seen, so the rows below are looked for from the
-# list's head, as on a taller phone.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - scrollUntilVisible:
-          element: "New task in Ideas"
+          element:
+            text: "Add task"
+            below: "Ideas"
           direction: DOWN
 - assertVisible: "Experiments"
 - assertVisible: "Ideas"
-- assertVisible: "New task in Ideas"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertVisible:
+          text: "Add task"
+          below: "Ideas"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - assertVisible: "New task in Ideas"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-list
 - runFlow:
@@ -49,18 +46,6 @@ env:
       - scrollUntilVisible:
           element: "Pinned"
           direction: UP
-# A group folds under its header, heard by its title and count (whether it is
-# collapsed or expanded is its value, which Maestro does not match), and
-# opens again. Note that the header's title is pressed, as a child of the
-# header, because the iPad's floating sidebar stands over the header's
-# leading half, where a press at the whole header's middle folded nothing,
-# and the sidebar's own Launch row has no such parent. The group's row is
-# scrolled clear of the tab bar first, and its header with it, since My
-# tasks' own header stands above them and carries the header down to the
-# bar's top edge, where a press opened Inbox. Note that the row is the one
-# looked for rather than the header, because the header's middle stands a
-# hair above the tabs' and so passes for clear of them while the bar covers
-# it.
 - runFlow:
     file: subflows/to-row.yaml
     env:
@@ -69,8 +54,6 @@ env:
     text: "Launch"
     childOf: "Launch, [0-9]+"
 - assertNotVisible: "Launch checklist"
-# Each fold is shot once it has settled, its fold chevron turned a quarter
-# to point at the title, and again once the rows stand back under it.
 - waitForAnimationToEnd
 - takeScreenshot: tasks-list-folded
 - tapOn:
@@ -81,19 +64,6 @@ env:
     timeout: 5000
 - waitForAnimationToEnd
 - takeScreenshot: tasks-list-unfolded
-# A long press offers Done under the row menu's Status, as the panel's row
-# menu does, and a swipe from the trailing edge reveals Mark done; either way
-# the row leaves the list once it is pressed.
-# Note that the menu is waited for by an item only a menu stands, and its
-# Status is taken as the one nearest under its Mark as read or unread,
-# because every row's status ring is heard as Status too, and a tap on
-# Status over the menu went to the first row's ring behind it, which put the
-# menu away (run 46764081866, iPhone and Duo). Neither the last in the tree,
-# which Maestro ranks by place, so a ring under the menu stood last, nor a
-# ring found as its row's child, which went to the row's title (run
-# 46782648274), takes the menu's own.
-# Note too that a row may stand below the fold of a short window, the folded
-# iPhone Duo's, so the list is scrolled to it.
 - runFlow:
     file: subflows/row-menu.yaml
     env:
@@ -103,20 +73,22 @@ env:
 - tapOn:
     text: "Status"
     below: "Mark as (un)?read"
+    rightOf:
+      id: "task-row"
 - tapOn: "Done"
 - assertNotVisible: "Launch checklist"
-# Note that a swipe on a split view's sidebar reads as a tap under Maestro's
-# driver, so a regular window, which stands "No task selected" beside its list,
-# marks the task done from its menu instead.
 - runFlow:
     when:
       notVisible: "No task selected"
     commands:
-      # Note that the row is brought clear of the tab bar first (`to-row.yaml`), because the empty sections the list stands since #10305 put it at the window's foot, where the swipe ran over the tab bar and moved to the Inbox.
       - runFlow:
           file: subflows/to-row.yaml
           env:
             ROW: Usage alerts
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 30%"
+          duration: 800
       - waitForAnimationToEnd
       - swipe:
           from: "Usage alerts"
@@ -134,23 +106,11 @@ env:
       - tapOn:
           text: "Status"
           below: "Mark as (un)?read"
+          rightOf:
+            id: "task-row"
       - tapOn: "Done"
 - assertNotVisible: "Usage alerts"
 - takeScreenshot: tasks-marked-done
-# A long press on a task lifts its preview, its Overview at a glance: its
-# status, key and repository, its name, and its agents, the pinned Weekly
-# digest email's at work. Under it stands the panel's row menu, in the
-# panel's order: Open; Rename and Mark as unread; Status, Priority and
-# Assignee; Unpin on a pinned task and More, which holds the rarer acts;
-# and Permanently delete, the whole menu standing beside the preview on an
-# iPad (STAG-3801).
-# Note that on an iPhone the digest's row is scrolled to the middle of the
-# window and let settle by the subflow that centers it, because a scroll up
-# stops once the row peeks in under the bar and Pinned's header pinned
-# beneath it, where the swipe below opened nothing and the tap meant to
-# close it fell on the header and folded Pinned, so the row menu below found
-# no row. An iPad, whose swipe is left out, reaches the row through
-# `row-menu.yaml`, which draws its list column itself.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -168,16 +128,6 @@ env:
           element: "Weekly digest email"
           direction: UP
       - waitForAnimationToEnd
-# A swipe from the leading edge reveals Unpin, which a full swipe would
-# press at once, so the flow swipes partway across the digest's row, and a
-# tap on the row's own words closes it unpressed. Note that the swipe starts
-# on the row itself rather than at a point of the window, because Pinned
-# stands Managers among its tasks by their pins, Docs manager above the
-# digest, and a point that once fell on the digest's row now falls on his.
-# Note that the row is closed before anything else is pressed, because a row
-# left open takes the next press on the list, the long press below among
-# them, only to close itself; and that a regular window, whose swipes read
-# as taps, is left out.
 - runFlow:
     when:
       notVisible: "No task selected"
@@ -204,16 +154,10 @@ env:
 - scrollUntilVisible:
     element: "Unpin"
     direction: DOWN
-# Note that the menu is scrolled to its last act, which a short window, the
-# iPhone Duo's, stands below its foot.
 - scrollUntilVisible:
     element: "Permanently delete"
     direction: DOWN
 - takeScreenshot: tasks-row-menu
-# Rename asks for the name in the system's alert, opened on the task's name,
-# and Cancel keeps it. Note that the menu is scrolled back up to it first,
-# because the scroll to its foot above moves an iPhone's menu too, which
-# scrolls inside itself now that it is longer than the window (j10407).
 - scrollUntilVisible:
     element: "Rename"
     direction: UP
@@ -223,19 +167,11 @@ env:
 - takeScreenshot: tasks-rename
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-# Permanently delete asks first, in the panel's words, and putting it away keeps the
-# task.
 - runFlow:
     file: subflows/row-menu.yaml
     env:
       ROW: Weekly digest email
       ITEM: Permanently delete
-# Note that the menu is scrolled until its last act stands whole before the
-# tap, because after the steps above a tap on it as soon as the menu showed
-# it closed the menu with no question, even tapped once and waited on for
-# 5 s, while the same steps scrolled first asked every time (jtdel and
-# jndel, Nov 18). The tap is never retried, because a retry once the menu
-# has closed lands behind the question and puts it away.
 - scrollUntilVisible:
     element: "Permanently delete"
     direction: DOWN
@@ -251,9 +187,6 @@ env:
       QUESTION: "Permanently delete task?"
 - waitForAnimationToEnd
 - assertVisible: "Weekly digest email"
-# Copy link, in More, copies the task's address at once, as Safari's and
-# Notes' do, with no share sheet, so the list stands back under the closed
-# menu.
 - runFlow:
     file: subflows/row-menu.yaml
     env:
@@ -269,24 +202,19 @@ env:
     env:
       ROW: Weekly digest email
       ITEM: Mark as unread
-# Mark as unread draws the row's dot.
 - tapOn: "Mark as unread"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-row-unread
-# Done on a task whose agent is at work asks first, as the panel does,
-# and Cancel leaves the task where it stands. Its menu now offers Mark as
-# read, so the unread mark held.
 - runFlow:
     file: subflows/row-menu.yaml
     env:
       ROW: Weekly digest email
       ITEM: Mark as read
-# Note that Done is set from the menu's Status, since the panel's row menu
-# offers Mark done only by the row's swipe. Its Status is taken nearest
-# under Mark as read, as above, clear of the rows' rings.
 - tapOn:
     text: "Status"
     below: "Mark as (un)?read"
+    rightOf:
+      id: "task-row"
 - tapOn: "Done"
 - assertVisible: "Mark as Done?"
 - assertVisible: "Stop agent"
@@ -297,21 +225,13 @@ env:
       QUESTION: "Mark as Done?"
 - waitForAnimationToEnd
 - assertVisible: "Weekly digest email"
-# Opening the task reads it, so its dot is gone once the list shows again.
 - tapOn: "Weekly digest email"
 - assertVisible: "Created by .*"
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - takeScreenshot: tasks-row-read
-# A task opens on its Overview: its path in the bar, its name, its chips, and
-# who created it,
-# its relations, its agents with their pull request, its pages, and its
-# description.
-# Note that the row is reached through `open-row.yaml`, because the
-# fixture's sections stand it below the window's foot, under Launch, past
-# the tab bar on an iPhone.
 - runFlow:
     file: subflows/open-row.yaml
     env:
@@ -320,19 +240,12 @@ env:
 - assertVisible: "Agents"
 - waitForAnimationToEnd
 - takeScreenshot: task-overview
-# A long press on an agent lifts its preview: its tile and name, where it
-# stands with its model and where it runs, its latest step where the app
-# holds its transcript, and its pull request, over Open and Stop, which a
-# swipe from its trailing edge reveals too while it works; once it rests the
-# swipe offers Archive, which asks first. A tap off the preview closes it.
 - runFlow:
     file: subflows/row-menu.yaml
     env:
       ROW: Build teammate invitations
       ITEM: Open
 - takeScreenshot: task-agent-preview
-# Note that the tap lands on the dimmed screen above the preview, which
-# lifts low on the screen under the agent's row.
 - runFlow:
     file: subflows/dismiss.yaml
     env:
@@ -343,20 +256,6 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      # Note that the agent's row is swiped from the row itself, found by its
-      # name, as the resting agent's row is below, because a point a share
-      # of the window down stood on the agent's row on an iPhone but on the
-      # Pages row under it on an iPad, which it opened. An iPad is left out,
-      # as the list's swipes above leave a regular window out, because under
-      # Maestro's driver a swipe in its split view never reveals the row's
-      # acts (vj11188), so the iPad's trailing swipe goes unchecked here;
-      # "No task selected" could not tell it apart, since the Overview
-      # always stands a task picked. The swipe must only
-      # reveal Stop, a working agent's one act, which a full swipe would
-      # run, so Stop is read standing before a tap on the page's plain line,
-      # inside the same list, closes it. It keeps Maestro's own duration, as
-      # the resting agent's swipe below does, since a 900 ms swipe on an
-      # agent's row held long enough on the iPhone to lift its preview.
       - swipe:
           from:
             text: "Build teammate invitations"
@@ -366,18 +265,12 @@ env:
       - takeScreenshot: task-agent-swipe
       - tapOn: "Created by .*"
       - waitForAnimationToEnd
-# Note that the task's page is scrolled by drags inside it on an iPad
-# (`BESIDE`), since a scroll at the window's middle lands on a landscape
-# window's list column beside it, and the page never moved.
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
       ELEMENT: "Goal"
       BESIDE: ${FLOATING_TABS}
 - takeScreenshot: task-description
-# Once the task's heading has scrolled under a pushed page's bar, the bar
-# names the task rather than its path, as the web's bar takes the task's
-# name. Note that an iPad's detail column keeps its path.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -385,17 +278,6 @@ env:
       - assertVisible:
           id: "Teammate invitations"
       - takeScreenshot: task-bar-named
-# A page in its Pages opens whole on the app's own page screen, its ⋯
-# offering Open in browser, and back leads to the Overview. A tap off the
-# menu closes it.
-# Note that the wait is long, because the first web view a freshly booted
-# simulator opens launches WebKit's processes, as `agent.yaml` says; and
-# that the page is scrolled to in short steps until it stands clear under
-# the task's name in the bar (`scroll-to.yaml`'s `BELOW`), because a scroll
-# that stops once it shows leaves it under the bar, where the tap misses it.
-# Note that an iPad's detail column stands its path in the bar as a title of
-# its own, with no bar named for it in the tree, so there the card is
-# scrolled up and then drawn a step further down instead, clear of the bar.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -419,23 +301,13 @@ env:
 - extendedWaitUntil:
     visible: "Invites sent in the staging workspace.*"
     timeout: 90000
-# Note that the page's words are heard only once its loading ground, heard
-# as Loading while it stands, has faded from over them (`SealedPage`), so
-# the shot is taken once it has gone rather than of the ground.
 - extendedWaitUntil:
     notVisible: "Loading"
     timeout: 5000
 - takeScreenshot: task-page
-# Note that the page is pushed over the whole window in every window, on
-# the tab's own stack, so its ⋯ holds Open in browser on an iPad too.
 - tapOn: "More"
 - assertVisible: "Open in browser"
 - takeScreenshot: task-page-menu
-# Note that a menu or popover is put away by a tap off it at a point, through
-# `dismiss.yaml`, because iOS takes everything under it out of the
-# accessibility tree, so no named control behind it can be pressed (#10757's
-# rig run); the flow then asserts it gone and the page as it stood, so a tap
-# that ever lands on a live control fails here.
 - runFlow:
     file: subflows/dismiss.yaml
 - assertNotVisible: "Open in browser"
@@ -448,14 +320,6 @@ env:
     env:
       ELEMENT: "Goal"
       BESIDE: ${FLOATING_TABS}
-# Its status chip opens the menu of statuses, the one it stands at checked,
-# and a pick says at once on the chip. Its priority and assignee chips open
-# theirs the same way; a tap off a menu closes it.
-# Note that the page is scrolled up to the status chip itself by the
-# subflow that centers and settles it, on every device, because a scroll up
-# stops once its element peeks in, where on an iPad "Created by" peeked in
-# under the floating bar with the chips above it, out of sight, and a tap
-# on a list still gliding only stops it and opens no menu.
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
@@ -464,7 +328,10 @@ env:
       BESIDE: ${FLOATING_TABS}
 - tapOn: "Status, .*"
 - takeScreenshot: task-status-menu
-- tapOn: "Todo"
+- tapOn:
+    text: "Todo"
+    rightOf:
+      text: "Status"
 - waitForAnimationToEnd
 - assertVisible: "Status, Todo"
 - takeScreenshot: task-status-set
@@ -482,12 +349,6 @@ env:
     file: subflows/dismiss.yaml
 - assertNotVisible: "No assignee"
 - assertVisible: "Assignee, .*"
-# Its ⋯ holds the panel's acts: Copy, holding Copy description, as the
-# panel's open task's menu leads with it, and Copy link; Open in browser,
-# Rename, New sub-task, and Permanently delete, red and last, which asks
-# first. Note that
-# a regular window's bar stands New sub-task as a glyph beside ⋯ instead
-# (`bar-act.yaml`), so there ⋯ is opened once it is found.
 - runFlow:
     file: subflows/bar-act.yaml
     env:
@@ -502,11 +363,6 @@ env:
 - assertVisible: "Open in browser"
 - assertVisible: "Permanently delete"
 - takeScreenshot: task-more-menu
-# Copy holds Copy description and Copy link in one row of the ⋯, so
-# Permanently delete stays in sight on an iPhone 18 Pro, where Copy
-# description as a row of its own pushed it past the menu's height. Copy link
-# copies at once and puts the menu away, and ⋯ is opened again for
-# Permanently delete.
 - tapOn: "Copy"
 - assertVisible: "Copy description"
 - assertVisible: "Copy link"
@@ -524,8 +380,6 @@ env:
     commands:
       - tapOn: "More"
 - assertVisible: "Permanently delete"
-# Note that the tap is never retried, because a retry once the menu has
-# closed lands behind the question and puts it away.
 - tapOn:
     text: "Permanently delete"
     retryTapIfNoChange: false
@@ -537,9 +391,6 @@ env:
     env:
       QUESTION: "Permanently delete task?"
 - waitForAnimationToEnd
-# Sub-tasks' + offers New sub-task and Link existing task; New sub-task
-# opens New task as a sub-task of it, its repository the task's own; Cancel
-# on a sheet with nothing typed closes it.
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
@@ -548,32 +399,22 @@ env:
 - tapOn: "Add sub-task"
 - assertVisible: "Link existing task"
 - takeScreenshot: task-sub-task-add
-# Note that the bar behind the menu holds New sub-task too, and the menu's
-# is the one just above its Link existing task; Maestro reads the whole
-# tree, the page behind the menu included (`config.yaml`), and takes the
-# first match in the tree's order, the bar's, so the lowest above that item
-# is taken (`index: -1`).
 - tapOn:
     text: "New sub-task"
     above: "Link existing task"
     index: -1
-- assertVisible: "Describe the task"
-# The parent stands over the words as the relation's capsule (since #8903),
-# "Sub-task of · its name".
-- assertVisible: "Sub-task of.*"
-# The keyboard is lowered by a drag on the sheet's page.
-- runFlow:
-    file: subflows/lower-keyboard.yaml
-- takeScreenshot: new-sub-task
-- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- assertNotVisible: "Describe the task"
 - waitForAnimationToEnd
-# Its description's open comment threads stand under it; one opens with its
-# comments and the reply field, a reply typed into it.
-# Note that the scroll may take a minute, because the description's video
-# plays on, holding each swipe ten seconds waiting for the page to settle,
-# and that it is to the thread itself, centered, since a scroll that stops
-# once the Comments header shows leaves it at the window's foot with its
-# threads below it.
+- takeScreenshot: new-sub-task
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible:
+      id: "quick-add-field"
+    timeout: 5000
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
@@ -582,8 +423,6 @@ env:
 - takeScreenshot: task-comments
 - tapOn: "Should an owner be able to resend.*"
 - assertVisible: "Yes: Resend stands beside each expired invite.*"
-# The question's files stand after its words: its screenshot, and its PDF as
-# a chip that names its size once read.
 - assertVisible: "resend-flow.pdf.*"
 - waitForAnimationToEnd
 - takeScreenshot: task-comment-thread
@@ -593,27 +432,18 @@ env:
 - takeScreenshot: task-comment-reply
 - tapOn: "Send"
 - waitForAnimationToEnd
-# The thread stands in the comment sheet over the task, which Close lets go.
 - tapOn: "Close"
 - waitForAnimationToEnd
-# Back on the list, a landscape window stands it as a split view: on an iPad
-# the system's tab sidebar beside the list and the task.
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - assertVisible: "Pinned"
 - setOrientation: LANDSCAPE_LEFT
 - waitForAnimationToEnd
 - takeScreenshot: tasks-wide
 - setOrientation: PORTRAIT
 - waitForAnimationToEnd
-# Last, the search, a round glass button in the bar, finds the workspace's
-# tasks whatever their status, a done one among them, by every word typed. It
-# comes last, since its keyboard stands over the rows. A compact window's
-# search is the list's own Search button, told from the Search tab by where
-# it stands (`list-search.yaml`); a split view's sidebar holds the field
-# itself.
 - runFlow:
     when:
       notVisible: "Search tasks"
@@ -621,9 +451,6 @@ env:
     commands:
       - runFlow:
           file: subflows/list-search.yaml
-# Note that an iPad turned back upright with a task picked folds its list
-# behind the task, as a portrait split view does, so its field is brought
-# back by the system's Show Sidebar in the task's bar (j10407).
 - runFlow:
     when:
       notVisible: "Search tasks"
@@ -636,15 +463,6 @@ env:
 - assertVisible: "Ledger rounding"
 - assertNotVisible: "Weekly digest email"
 - takeScreenshot: tasks-search
-# A resting agent's row offers Archive from its trailing swipe, which asks
-# first, as the agent page's ⋯ does. The search above leaves "Ledger
-# rounding" found, whose agent finished, so its swipe offers Archive where a
-# working agent's offers Open and Stop. Note that the swipe starts on the
-# row, one element whose center is the row's, and keeps Maestro's own
-# duration, because on the iPhone a 900 ms swipe held long enough to start
-# the row's long-press preview and never opened it (jswipe2 and jswipe3,
-# Nov 18). A full swipe only opens the row, since Archive never runs on one,
-# so the flow taps Archive and waits for its ask.
 - tapOn: "Ledger rounding"
 - extendedWaitUntil:
     visible: "Created by .*"
@@ -669,11 +487,6 @@ env:
     env:
       QUESTION: "Archive agent?"
 - assertVisible: "Fix ledger rounding"
-# Confirmed, the archive is taken, as the fixture takes it, and the agent
-# leaves Agents for Archived after them, folded under its header, as the
-# panel's phone Overview folds archived agents. Opened, the fold shows its
-# row, which opens the agent's page and offers Unarchive in Archive's place, which brings it back at once, asking
-# nothing, and Archived goes with its last agent.
 - swipe:
     from:
       text: "Fix ledger rounding"
@@ -695,15 +508,15 @@ env:
 - assertVisible: "Fix ledger rounding"
 - waitForAnimationToEnd
 - takeScreenshot: task-agents-archived
-# Its row opens its page, where the composer gives way to the panel's note
-# that the agent is archived, with Unarchive beside it.
 - tapOn: "Fix ledger rounding"
 - extendedWaitUntil:
-    visible: "This agent is archived"
+    visible:
+      id: "archived-chip"
     timeout: 20000
 - assertVisible:
-    text: "Unarchive"
-    rightOf: "This agent is archived"
+    id: "archived-chip"
+- assertVisible:
+    id: "composer-field"
 - waitForAnimationToEnd
 - takeScreenshot: agent-archived
 - tapOn:

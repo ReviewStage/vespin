@@ -1,12 +1,3 @@
-/**
- * sandbox-reach.ts -- which coding agent's sandbox a member's request reaches, by the Terminal tab's rule, a sandbox or shell that did not answer as the refusal a route answers, and the agent's shells as they stand.
- *
- * Every route that acts in an agent's sandbox for a member, its shells, its
- * resume, and the ports listened on in it, reads the agent through here, so
- * who may reach a sandbox is decided once (`../agent-reach.ts`'s
- * `controlsAgent`).
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, hasRepository, readVisibleAgent } from "@repo/database/models/agent-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
@@ -18,30 +9,20 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
-import { controlsAgent, reachedAgentById } from "../agent-reach.js";
+import { reachedAgentById } from "../agent-reach.js";
 import { AgentSandbox, SHELL_REFUSAL, type ShellRefusal } from "./agent-sandbox.js";
 
-/** The agent a sandbox route reaches: the session its sandbox is tagged with, and the machine it runs on. */
 interface ReachedAgentSession {
   readonly sessionId: string | undefined;
   readonly machine: Agent["machine"];
-  /** The agent itself, for a route that reads more of it, such as its repository's run actions. */
   readonly agent: Agent;
 }
 
-/**
- * The agent the path names, still standing: the session its sandbox is
- * tagged with, or none where the agent has not run yet, and its machine. An archived agent
- * is gone, as its tab is, and one on its starter's own GitHub token gives its
- * sandbox to its starter alone.
- */
 export const reachedAgentSession = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   id: string,
 ): Effect.fn.Return<ReachedAgentSession, HostedRefusal, DatabaseServices> {
   const { agent } = yield* reachedAgentById(userId, id);
-
-  if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
 
@@ -56,13 +37,6 @@ export const reachedAgentSession = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
-/**
- * The agent a relay's connection reaches, the Terminal tab's and the
- * tunnel's: visible to the account, still standing, and given to the account
- * by `controlsAgent`, with a repository, since an agent with none opens no
- * sandbox to reach; and the session its sandbox is tagged with, none before
- * it ran. None where any of that is not so, as a relay closes on no agent.
- */
 export function relayReachedAgent(userId: string, agentId: string) {
   return Effect.gen(function* () {
     const found = yield* readVisibleAgent(userId, agentId);
@@ -70,22 +44,13 @@ export function relayReachedAgent(userId: string, agentId: string) {
     if (Option.isNone(found) || found.value.archivedAt !== null) return Option.none();
     const agent = found.value;
 
-    // Note that a sandbox of an agent on its starter's own GitHub token is its starter's alone.
-    if (!controlsAgent(userId, agent) || !hasRepository(agent)) return Option.none();
+    if (!hasRepository(agent)) return Option.none();
     const [session] = yield* standingSessionsOf(agent.userId, [agent.conversationId]);
 
     return Option.some({ agent, sessionId: session?.sessionId });
   });
 }
 
-/**
- * A sandbox that could not be asked about, as the upstream's refusal a
- * caller may retry, apart from the store's own unavailable, so the tab can
- * say it was the agent's sandbox that did not answer: the sandbox's
- * provider, or a command in a sandbox it answered for. A sandbox whose
- * snapshot is gone is refused as that, since no retry resumes it. The log
- * names the failure in the sandbox's own words.
- */
 export function sandboxOrUpstream<A, R>(
   effect: Effect.Effect<A, SandboxError, R>,
 ): Effect.Effect<A, HostedRefusal, R> {
@@ -101,7 +66,6 @@ export function sandboxOrUpstream<A, R>(
   );
 }
 
-/** Why a shell could not be had, as the refusal a route answers. */
 export function shellRefusal(refusal: ShellRefusal): HostedRefusal {
   if (refusal.kind === SHELL_REFUSAL.NOT_FOUND) return HOSTED_REFUSAL.NOT_FOUND;
 
@@ -110,7 +74,6 @@ export function shellRefusal(refusal: ShellRefusal): HostedRefusal {
     : HOSTED_REFUSAL.SANDBOX_STOPPED;
 }
 
-/** The agent's shells as they stand now, the answer every change of one returns too. */
 export const listedShells = /* @__PURE__ */ Effect.fnUntraced(function* (
   sessionId: string | undefined,
 ) {
@@ -120,14 +83,6 @@ export const listedShells = /* @__PURE__ */ Effect.fnUntraced(function* (
   return yield* sandboxOrUpstream(sandbox.terminals(sessionId));
 });
 
-/**
- * A shell started in the agent's sandbox, the sandbox resumed first where it
- * stopped, as the developer coming back to it expects: a Terminal tab or a
- * run action opened on a sandbox stopped as nothing held it starts it again
- * and opens into a live shell, by the one resume the sandbox's own Resume
- * takes (`AgentSandbox`'s `resume`). A sandbox the resume leaves starting,
- * as one made again on an image still being prepared, is refused as that.
- */
 export const startedWaking = <A, R>(
   sessionId: string,
   start: Effect.Effect<Result.Result<A, ShellRefusal>, SandboxError, R>,

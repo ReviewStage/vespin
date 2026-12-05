@@ -1,29 +1,12 @@
-/**
- * runner-line-store.ts -- the lines the service queues for a cloud agent's runner, read past the runner's cursor and acknowledged as it takes them.
- *
- * Every function is an effect over the ambient `SqlClient`, keyed by the
- * account, so no account queues for, reads, or acknowledges another's
- * agent. A line is queued only for an agent of the account, in a
- * transaction that holds the agent's own advisory lock from before its
- * place is drawn until it commits: the sequence is shared by every agent and
- * holds no lock, so the lock is what keeps one agent's lines committed in
- * their order, whoever writes them and whether or not they hold the agent's
- * runner lease, and a runner that read up to one never passes over a line
- * below it (`../schemas/runner-line.ts`).
- *
- * A launch reads its own lines past its cursor, and beside them the
- * agent's message lines an earlier launch was written but never said it
- * took, so a launch that ended before it took a message hands it to the
- * next, while the turn the message awaits still waits on it. A line acknowledged is never
- * handed again; what an earlier launch was written of any other kind (a
- * stop, a model change, a retire) was that launch's alone, and the next
- * launch drops it as it starts, with the messages none took and none will
- * be handed. A launch's own lines stand whatever their age. A queue drops
- * the agent's lines past their expiry, which no launch would be handed any
- * more.
- */
-
-import { TURN_OPEN, type WireValue, WireValueSchema } from "@repo/wire";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
+import {
+  isUuid,
+  TURN_OPEN,
+  TURN_STATUS,
+  type TurnStatus,
+  type WireValue,
+  WireValueSchema,
+} from "@repo/wire";
 import {
   and,
   asc,
@@ -44,30 +27,16 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import type { SqlError } from "effect/sql/SqlError";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { type RunnerLineFile, runnerLine } from "../schemas/runner-line.js";
-import { messages, turns } from "../schemas/storage.js";
+import { conversations, messages, turns } from "../schemas/storage.js";
 
 type RunnerLineEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-/**
- * How long a line stands before a queue drops it: well past the longest a
- * launch runs and the window an unacknowledged message is handed on in, so
- * nothing a launch could still be handed goes.
- */
 const RUNNER_LINE_EXPIRY = Duration.days(1);
 
-/**
- * The launch a message queued before any launch reads it is written for:
- * one below every launch's first event number, or that number itself for an
- * agent's first launch, so whichever launch runs next is handed it while no
- * launch took it, and takes it over as it queues it again (`queueRunnerLine`).
- */
 export const ANY_LAUNCH = 0;
 
-/** A message line's id as the column holds it: a UUID. */
-const LINE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** One line as a runner reads it: its place in the order, and the line itself. */
 const RunnerLineSchema = Schema.Struct({ seq: Schema.Number, text: Schema.String });
 
 export type RunnerLine = typeof RunnerLineSchema.Type;
@@ -116,10 +85,6 @@ const insertLine = SqlSchema.findAll({
             .from(agentTable)
             .where(and(eq(agentTable.id, agentId), eq(agentTable.userId, userId))),
         )
-        // Note that a send repeated under its key is answered the line it queued first, in its
-        // place. A message queued for whichever launch runs next (launch 0) is taken over by the
-        // launch that queues it again, as a Start's launch does its first message; any other line
-        // keeps its launch, so a repeat rewrites nothing the capture watches and notifies nothing.
         .onConflictDoUpdate({
           target: [runnerLine.agentId, runnerLine.lineId],
           targetWhere: isNotNull(runnerLine.lineId),
@@ -147,18 +112,11 @@ const deleteExpired = SqlSchema.void({
     ),
 });
 
-/**
- * That a message line's developer row still awaits a turn that is open: the
- * turn its send queued or joined, which no failure, end, or Stop has closed
- * (`turn-state.ts`), or, for a line put back untaken (`requeueRunnerLine`),
- * the turn that took it, which a limit cut short and a launch on the next
- * payer goes on with. So a launch is handed a message an earlier launch never
- * took only while its turn still waits on it, and never one whose turn
- * failed, which the developer was told of and resends themselves. Note that
- * a line is stamped taken in the batch that gives its row its turn, so a row
- * with a turn and its line untaken is only ever one put back.
- */
 function awaitsOpenTurn() {
+  return awaitsTurnIn(TURN_OPEN);
+}
+
+function awaitsTurnIn(statuses: readonly TurnStatus[]) {
   return exists(
     queryBuilder
       .select({ id: messages.id })
@@ -168,15 +126,43 @@ function awaitsOpenTurn() {
       .where(
         and(
           eq(agentTable.id, runnerLine.agentId),
-          // Note that a line's id is the uuid its message's client id spells as text.
           sql`${messages.clientId} = ${runnerLine.lineId}::text`,
-          inArray(turns.status, [...TURN_OPEN]),
+          inArray(turns.status, [...statuses]),
         ),
       ),
   );
 }
 
-/** That the agent's row still records the bearer of this digest, which a stop or a newer launch retires. */
+function launchOnAgentMode(launch: number) {
+  const full = AGENT_PERMISSION_MODE.FULL_ACCESS;
+
+  return exists(
+    queryBuilder
+      .select({ id: agentRunnerRecord.agentId })
+      .from(agentRunnerRecord)
+      .innerJoin(agentTable, eq(agentTable.id, agentRunnerRecord.agentId))
+      .innerJoin(
+        conversations,
+        and(
+          eq(conversations.id, agentTable.conversationId),
+          eq(conversations.runtimeSessionId, agentRunnerRecord.sessionId),
+        ),
+      )
+      .where(
+        and(
+          eq(agentRunnerRecord.userId, runnerLine.userId),
+          eq(agentRunnerRecord.agentId, runnerLine.agentId),
+          eq(agentRunnerRecord.firstSequence, launch),
+          sql`coalesce(${agentRunnerRecord.permissionMode}, ${full}) = coalesce(${agentTable.permissionMode}, ${full})`,
+        ),
+      ),
+  );
+}
+
+function reachesInStandingMode(launch: number) {
+  return or(awaitsTurnIn([TURN_STATUS.RUNNING]), launchOnAgentMode(launch));
+}
+
 function bearerStands(runnerTokenHash: string) {
   return exists(
     queryBuilder
@@ -207,12 +193,10 @@ const findLinesPast = SqlSchema.findAll({
           and(
             eq(runnerLine.userId, userId),
             eq(runnerLine.agentId, agentId),
-            // Note that the bearer is read in the same statement as the lines, so a line queued
-            // after its retire committed is never handed to the runner the retire ended.
             runnerTokenHash === undefined ? undefined : bearerStands(runnerTokenHash),
             gt(runnerLine.seq, after),
-            // Note that a message line a launch took is never handed again, whichever launch it was written for.
             or(isNull(runnerLine.lineId), isNull(runnerLine.acceptedAt)),
+            or(isNull(runnerLine.lineId), reachesInStandingMode(launch)),
             or(
               eq(runnerLine.launch, launch),
               and(lt(runnerLine.launch, launch), isNotNull(runnerLine.lineId), awaitsOpenTurn()),
@@ -313,7 +297,6 @@ const writeRequeued = SqlSchema.void({
     Database.use((db) =>
       db
         .update(runnerLine)
-        // The line is resent to a session that already holds it (`MessageLineSchema`'s `resent`).
         .set({
           acceptedAt: null,
           launch: ANY_LAUNCH,
@@ -329,7 +312,6 @@ const writeRequeued = SqlSchema.void({
     ),
 });
 
-/** The files of the agent's message lines no launch took whose turn still waits on them, in the order they were queued. */
 const findWaitingFiles = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   Result: Schema.Struct({ files: Schema.Array(RunnerLineFileSchema) }),
@@ -352,7 +334,6 @@ const findWaitingFiles = SqlSchema.findAll({
     ),
 });
 
-/** The handed state of the agent's newest message line no launch took whose turn still waits on it. */
 const findPendingHanded = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   Result: Schema.Struct({ handed: WireValueSchema }),
@@ -376,13 +357,6 @@ const findPendingHanded = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * The effect run in one transaction that holds the agent's advisory lock
- * from its start until it commits, as every line queued for the agent is
- * (`queueRunnerLine`): no line of the agent's commits while it runs, so what
- * it reads of the agent's lines and turns stands until what it writes is
- * committed.
- */
 export function holdingAgentLines<A, E, R>(
   agentId: string,
   effect: Effect.Effect<A, E, R>,
@@ -394,28 +368,17 @@ export function holdingAgentLines<A, E, R>(
   );
 }
 
-/**
- * Queues one line for the account's agent's runner, written for the launch
- * named by its first event number, under the agent's advisory lock, and
- * drops the agent's lines past their expiry; answers the line's
- * place, the place it was queued at first for a message line queued again
- * under its id, or none where the account holds no such agent.
- */
 export function queueRunnerLine(
   userId: string,
   line: {
     readonly agentId: string;
     readonly launch: number;
     readonly text: string;
-    /** A message line's own id, the send's key; none for any other kind. */
     readonly lineId?: string;
-    /** The files a message line names, which a launch writes before its runner reads it; none where it names none. */
     readonly files?: readonly RunnerLineFile[];
-    /** What the session will have been handed once its runner takes the message line, which its ACCEPTED writes (`acceptRunnerLine`). */
     readonly handed?: WireValue;
   },
 ): RunnerLineEffect<Option.Option<number>> {
-  // Note that the lock is taken before the insert draws its place, so the agent's next line draws a later one.
   return holdingAgentLines(
     line.agentId,
     Effect.gen(function* () {
@@ -439,12 +402,6 @@ export function queueRunnerLine(
   );
 }
 
-/**
- * The account's agent's lines the launch named is handed past its cursor,
- * in order, at most `limit`: those written for the launch, and the message
- * lines an earlier launch was written and never acknowledged whose turn
- * still waits on them (`awaitsOpenTurn`).
- */
 export function runnerLinesPast(
   userId: string,
   agentId: string,
@@ -452,14 +409,12 @@ export function runnerLinesPast(
     readonly launch: number;
     readonly after: number;
     readonly limit: number;
-    /** The digest of the reading runner's bearer, where a runner reads: nothing is handed once the agent's row no longer records it. */
     readonly runnerTokenHash?: string;
   },
 ): RunnerLineEffect<readonly RunnerLine[]> {
   return findLinesPast({ userId, agentId, ...read });
 }
 
-/** When the oldest message line of the account's agent was queued that no launch acknowledged and whose turn still waits on it, which a launch would be handed; none where none stands. */
 export function runnerLineWaitingSince(
   userId: string,
   agentId: string,
@@ -470,21 +425,10 @@ export function runnerLineWaitingSince(
   );
 }
 
-/**
- * The account's agent's lines dropped as a new launch starts, its caller
- * holding the agent's runner lease: every line an earlier launch was
- * written that is no message (a stop, a model change, a retire), which was
- * that launch's alone, and every message no launch took whose turn no longer
- * waits on it, which none will be handed. Note that a launch that applied
- * no event before it ended leaves the next its first event number, so such
- * a line would otherwise read as the new launch's own, which a launch reads
- * whatever its age.
- */
 export function clearRunnerLines(userId: string, agentId: string): RunnerLineEffect<void> {
   return deleteHandedOn({ userId, agentId });
 }
 
-/** The account's agent's message line under its id withdrawn, where no launch took it, as for a launch that failed before its runner could read it, whose send answered failed. */
 export function withdrawRunnerLine(
   userId: string,
   agentId: string,
@@ -493,19 +437,12 @@ export function withdrawRunnerLine(
   return deleteLine({ userId, agentId, lineId });
 }
 
-/**
- * The account's agent's message line under its id stamped acknowledged, as
- * its runner said it took it; nothing where it already was, or none stands.
- * Note that an id no line could carry is passed over before the statement,
- * because a runner names it in an event of its own, and the column would
- * refuse it, failing the batch it came in.
- */
 export function acceptRunnerLine(
   userId: string,
   agentId: string,
   lineId: string,
 ): RunnerLineEffect<Option.Option<WireValue>> {
-  if (!LINE_ID.test(lineId)) return Effect.succeed(Option.none());
+  if (!isUuid(lineId)) return Effect.succeed(Option.none());
 
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
     Effect.map(writeAccepted({ userId, agentId, lineId, now }), (rows) =>
@@ -514,30 +451,16 @@ export function acceptRunnerLine(
   );
 }
 
-/**
- * The account's agent's message line under its id put back as no launch's
- * and untaken, and marked resent, as a turn its plan's limit cut short is
- * handed on to a launch on the next payer (`retry`), whose session already
- * holds it: the line it queues again under the same id
- * then takes the row over for that launch (`insertLine`), which a line taken
- * would otherwise keep from it. Nothing where no such line stands, or the id
- * is none a line could carry.
- */
 export function requeueRunnerLine(
   userId: string,
   agentId: string,
   lineId: string,
 ): RunnerLineEffect<void> {
-  if (!LINE_ID.test(lineId)) return Effect.void;
+  if (!isUuid(lineId)) return Effect.void;
 
   return writeRequeued({ userId, agentId, lineId });
 }
 
-/**
- * The files the account's agent's message lines no launch took name, whose
- * turn still waits on them (`awaitsOpenTurn`), in the order they were
- * queued: what a launch writes into its place before its runner reads them.
- */
 export function waitingRunnerFiles(
   userId: string,
   agentId: string,
@@ -547,12 +470,6 @@ export function waitingRunnerFiles(
   );
 }
 
-/**
- * What the session will have been handed once its runner takes the account's
- * agent's newest message line no launch took whose turn still waits on it;
- * none where no such line carries it. The next line is composed against it,
- * so a line queued behind another hands only what that one does not.
- */
 export function pendingRunnerHanded(
   userId: string,
   agentId: string,

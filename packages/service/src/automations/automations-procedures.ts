@@ -1,12 +1,16 @@
 import {
   AUTOMATION_ACCESS,
   listAutomationRuns,
+  listAutomationRunsBefore,
   listAutomations,
+  listWorkspaceRunsBefore,
   readAutomation,
 } from "@repo/database/models/automation-store";
-import { Effect, Option } from "effect";
+import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
+import { Array as Arr, Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
+import { switchedOffServers } from "../custom-mcp/custom-switches.js";
 import { SERVER_AUTOMATION_SOURCE } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -26,44 +30,14 @@ import {
   summaryOf,
 } from "./automation-writes.js";
 
-/**
- * automations-procedures.ts -- the account's automations: list and make them, change and delete one, run one now, and read its runs.
- *
- * Every procedure resolves the caller (`accountMiddleware`, on the resource
- * so it runs before an input is read) before it touches a row, and the store
- * gates every row on the account being a member of the automation's
- * workspace (`automation-store.ts`), so an automation of a workspace the
- * account is not in, or left, answers as not found. What is
- * written is checked as a Start checks it: a schedule must read (five-field
- * cron in a known zone, no more often than every fifteen minutes, which the
- * desktop checks with the same module before it sends), a model choice must
- * be one the catalog offers the account, and a GitHub trigger must name at
- * least one repository; those checks, and the webhook secret a write mints,
- * are `automation-writes.ts`'s, which the agents' automation tools write
- * through too.
- *
- * "Run now" records a manual firing under the client's key and acts on it
- * at once, through the same guards and the same start a scheduled run
- * takes (`automations/automation-runs.ts`), reaching the agent's sessions as the developer under
- * the request's own bearer; the same key again answers the run it made. A
- * run's agent is summarized with its status as the agent's tab reads it.
- */
-
 export interface AutomationsProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
-/**
- * The automations resource: every procedure to a signed-in caller, resolved
- * on the resource so an unsigned request is refused before its input is
- * read. Each body is held to its contract's `bodyCap`, a "Run now"'s
- * tighter, since it carries its key alone.
- */
 export function automationsProcedures(seams: AutomationsProcedureSeams) {
   const automations = hosted.automations.use(accountMiddleware(seams.resolveUserId));
 
   return {
-    /** The account's automations, or one workspace's; none for a task, on which no automation stands. */
     list: automations.list.effect(function* ({ input, context }) {
       const listed =
         input.taskId === undefined
@@ -77,9 +51,7 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       return { automations: summaries };
     }),
 
-    /** An automation made on a workspace of the account's with the repositories its runs work in. */
     create: automations.create.effect(function* ({ input: made, context: { userId } }) {
-      // Note that the automations page names no machine, so its runs are placed as a Start naming none is.
       const created = yield* createAutomationAs(
         userId,
         made,
@@ -96,7 +68,6 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       };
     }),
 
-    /** One automation as the account reads it. */
     read: automations.read.effect(function* ({ input, context: { userId } }) {
       const id = yield* pathUuid(input.id);
       const standing = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
@@ -106,22 +77,35 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       return { automation: yield* summaryOf(userId, standing.value) };
     }),
 
-    /** One automation changed, answered as it then stands, with a webhook secret the change minted. */
     change: automations.change.effect(function* ({
       input: { params, body: asked },
-      context: { userId },
+      context: { userId, request },
     }) {
       const id = yield* pathUuid(params.id);
       const standing = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
 
       if (Option.isNone(standing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      const { action } = asked;
+
+      const disabledServers =
+        action?.disabledServers === undefined
+          ? undefined
+          : switchedOffServers(
+              request,
+              standing.value.action.disabledServers ?? [],
+              action.disabledServers,
+            );
+
+      if (action?.disabledServers !== undefined && disabledServers === undefined)
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
       const written = yield* changeAutomationAs(
         userId,
         standing.value,
-        asked,
+        action === undefined || disabledServers === undefined
+          ? asked
+          : { ...asked, action: { ...action, disabledServers } },
         SERVER_AUTOMATION_SOURCE.MEMBER,
-        // Note that the automations page names no machine, so the one standing stays.
         undefined,
       );
 
@@ -134,7 +118,6 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       };
     }),
 
-    /** One automation deleted with its history; one the account reads but may not delete is refused as not permitted, not as gone. */
     remove: automations.remove.effect(function* ({ input, context: { userId } }) {
       const id = yield* pathUuid(input.id);
       const standing = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
@@ -146,7 +129,6 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       };
     }),
 
-    /** The automation run now, under the client's key: 201 with the run this call made, 200 with the one the key already made. */
     run: automations.run.effect(function* ({ input, context }) {
       const { userId } = context;
       const id = yield* pathUuid(input.params.id);
@@ -164,7 +146,6 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
         );
       }
 
-      // Note that the run reaches the agent's sessions as this request's caller, whoever made the automation, as a Start does.
       const ran = yield* runAutomationNowAs(userId, automation.value, key, () =>
         routedSessions<TypedTurn>(userId),
       );
@@ -175,7 +156,6 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       };
     }),
 
-    /** The automation's runs, newest first. */
     runs: automations.runs.effect(function* ({ input, context: { userId } }) {
       const id = yield* pathUuid(input.id);
       const automation = yield* hostedStoreOrUnavailable(readAutomation(userId, id));
@@ -183,10 +163,32 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       if (Option.isNone(automation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
       const runs = yield* hostedStoreOrUnavailable(
-        listAutomationRuns(userId, id, AUTOMATION_RUNS_HELD),
+        input.before === undefined
+          ? listAutomationRuns(userId, id, AUTOMATION_RUNS_HELD)
+          : listAutomationRunsBefore(userId, id, input.before, AUTOMATION_RUNS_HELD),
       );
 
       return { runs: yield* runSummaries(userId, runs) };
+    }),
+
+    workspaceRuns: automations.workspaceRuns.effect(function* ({ input, context: { userId } }) {
+      const runs = yield* hostedStoreOrUnavailable(
+        listWorkspaceRunsBefore(
+          userId,
+          input.workspaceId,
+          input.before,
+          AUTOMATION_BOUNDS.WORKSPACE_RUNS_PAGE,
+        ),
+      );
+
+      const summaries = yield* runSummaries(userId, runs);
+
+      return {
+        runs: Arr.zipWith(runs, summaries, (run, summary) => ({
+          ...summary,
+          automation: { id: run.automationId, name: run.automationName },
+        })),
+      };
     }),
   };
 }

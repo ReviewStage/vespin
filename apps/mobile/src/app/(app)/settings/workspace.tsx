@@ -1,5 +1,3 @@
-// workspace.tsx -- Settings' Workspace page for the workspace the app works in: its name, renamed by an owner or admin, and its photo, picked, changed, or removed by one; its members, each opening their own page (`member.tsx`); its invitations, sent by an owner or admin, each opening its own page (`invitation.tsx`); and Leave.
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { ACT_UNREACHED_WORDS, readingWords } from "@repo/features/words";
 import { INVITATION_ROLE } from "@repo/features/workspace-invitation-wire";
@@ -21,6 +19,7 @@ import {
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   ActionRow,
   askForName,
@@ -39,6 +38,7 @@ import {
   Screen,
   SettingsForm,
   useAsyncAction,
+  ValueRow,
   WORDS_KIND,
   WorkspaceRow,
 } from "@repo/ui-native";
@@ -50,34 +50,31 @@ import { GitHubSection } from "../../../github/github-connection.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
+import { useHeld } from "../../../host/use-held.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { refusalOf, useLatestWrites, useWrite } from "../../../use-write.js";
-import { heldPeople } from "../../../workspace-people.js";
+import { heldInvitations, heldMembers } from "../../../workspace-people.js";
 import { pickWorkspacePhoto } from "../../../workspace-photo.js";
 import { selectPhotos, switcherWorkspace } from "../../../workspace-switcher.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-/** The rename's alert: its title and its act, the panel's words. */
 const RENAME_WORDS = {
   ROW: "Rename",
   TITLE: "Rename workspace",
 } as const;
 
-/** The page's questions, named once. */
 const ASKING = {
   LEAVE: "leave",
   TRANSFER: "transfer",
   PHOTO_REMOVE: "photo-remove",
 } as const;
 
-/** What the page asks first, by the act it asks about. */
 type Asking =
   | { readonly kind: typeof ASKING.LEAVE }
   | { readonly kind: typeof ASKING.TRANSFER; readonly member: WorkspaceMember }
   | { readonly kind: typeof ASKING.PHOTO_REMOVE };
 
-/** The leave's question: what goes, and what stays, as the panel names them. */
 function leaveMessage(workspace: Workspace): string {
   return [
     LEAVE_WORDS.LINE,
@@ -112,31 +109,26 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
     acts[ACT_KIND.WORKSPACE_INVITATIONS_FOLLOW]({ workspaceId: id }),
   );
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useCallback(heldPeople(workspaceId), [workspaceId]),
-  });
-
-  const members = held?.members?.rows?.members;
-  const invitations = held?.invitations?.rows;
+  const membersHeld = useHeld(useCallback(heldMembers(workspaceId), [workspaceId]));
+  const invitationsHeld = useHeld(useCallback(heldInvitations(workspaceId), [workspaceId]));
+  const members = heldValue(membersHeld)?.members;
+  const invitations = heldValue(invitationsHeld);
+  const membersFailed = membersHeld.standing === HELD_STANDING.NEVER_FAILED;
+  const invitationsFailed = invitationsHeld.standing === HELD_STANDING.NEVER_FAILED;
   const [asking, setAsking] = useState<Asking | undefined>(undefined);
-  // Note that each refusal says why in place, in the host's words through the one write door, never an error's own text.
   const write = useWrite();
   const rename = useAsyncAction(() => ACT_UNREACHED_WORDS);
-  // Note that each invitation sent goes at once and says a refusal by its own address, since the host draws them as they go and one must not wait on, or hide, another's.
   const invite = useLatestWrites(() => ACT_UNREACHED_WORDS);
   const leave = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const transfer = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const photo = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const hasPhoto = workspace.photoVersion !== undefined && workspace.photoVersion !== null;
 
-  /** Sets the workspace's photo, or removes it for none, saying a refusal under its row. */
   const setPhoto = (next: string | null) =>
     void photo.run(() =>
       refusalOf(write, () => acts[ACT_KIND.WORKSPACE_PHOTO_SET]({ workspaceId, photo: next })),
     );
 
-  /** A photo picked and set, or why the pick cannot be one, said under its row. */
   const pickPhoto = () =>
     void photo.run(() =>
       pickWorkspacePhoto().then((picked) => {
@@ -151,9 +143,7 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
     );
 
   const dismiss = () => setAsking(undefined);
-  // Note that Transfer ownership offers the first admin, as the panel's chooser stands on; another is made owner from their own row.
   const heir = members?.find((member) => member.role === WORKSPACE_ROLE.ADMIN);
-  // Note that an owner with no admin to hand the workspace to has nothing to press here, so why they can't leave is said under Members.
   const ownerAlone = owner && !personal && members !== undefined && heir === undefined;
 
   const openMember = (member: WorkspaceMember) =>
@@ -180,7 +170,7 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
           >
             <WorkspaceRow
               workspace={switcherWorkspace(workspace, false, photos)}
-              role={WORKSPACE_ROLE_WORDS[workspace.role]}
+              line={WORKSPACE_ROLE_WORDS[workspace.role]}
             />
             {manages && !personal ? (
               <ActionRow
@@ -210,7 +200,6 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
               />
             ) : null}
             {manages && hasPhoto ? (
-              // Note that a photo's Replace and Delete stand in one menu, as the panel's Change photo offers them, so no red row sits among the head's; the menu waits while a pick or delete is out, since a second act would be dropped unseen.
               <MenuRow
                 label={PHOTO_WORDS.CHANGE}
                 symbol={GLYPH.IMAGE}
@@ -229,25 +218,25 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
               />
             ) : null}
           </ListSection>
-          {/* Note that GitHub is the managers', as the panel's Settings › Workspace offers it to an owner or an admin alone. */}
           {manages ? <GitHubSection workspaceId={workspaceId} opensPage /> : null}
           <ListSection
             title="Members"
             count={members?.length}
             footer={
-              held?.members?.failed === true
+              membersFailed
                 ? WORKSPACE_READ_FAILED.MEMBERS
                 : ownerAlone
-                  ? LEAVE_WORDS.OWNER_NO_ADMIN
+                  ? members?.length === 1
+                    ? LEAVE_WORDS.OWNER_ALONE_ELSEWHERE
+                    : LEAVE_WORDS.OWNER_NO_ADMIN
                   : undefined
             }
-            footerTone={held?.members?.failed === true ? FOOTER_TONE.READ_FAILED : FOOTER_TONE.NOTE}
+            footerTone={membersFailed ? FOOTER_TONE.READ_FAILED : FOOTER_TONE.NOTE}
           >
-            {members === undefined && held?.members?.failed !== true ? (
+            {membersHeld.standing === HELD_STANDING.NEVER ? (
               <LoadingRow words={readingWords("the members")} />
             ) : null}
             {(members ?? []).map((member) => (
-              // Note that the reader's own row says You where another's says their address, as iOS Settings marks the reader's own card, rather than a badge joined to the name.
               <MemberRow
                 key={member.userId}
                 name={member.name}
@@ -263,13 +252,11 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
               title="Invitations"
               count={invitations?.length}
               footer={
-                held?.invitations?.failed === true
+                invitationsFailed
                   ? WORKSPACE_READ_FAILED.INVITATIONS
                   : invite.said.join(" ") || undefined
               }
-              footerTone={
-                held?.invitations?.failed === true ? FOOTER_TONE.READ_FAILED : FOOTER_TONE.FAILURE
-              }
+              footerTone={invitationsFailed ? FOOTER_TONE.READ_FAILED : FOOTER_TONE.FAILURE}
             >
               <ActionRow
                 label={INVITATION_WORDS.INVITE}
@@ -278,7 +265,6 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
                   askForWords({
                     title: INVITATION_WORDS.INVITE_TITLE(workspace.name),
                     kind: WORDS_KIND.EMAIL,
-                    // Note that only the owner invites an admin, so an admin's alert offers the member's invite alone.
                     acts: owner
                       ? INVITATION_ROLES.map((role) => ({
                           label: INVITATION_WORDS.INVITE_AS(WORKSPACE_ROLE_WORDS[role]),
@@ -293,22 +279,30 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
                   })
                 }
               />
-              {invitations === undefined && held?.invitations?.failed !== true ? (
+              {invitationsHeld.standing === HELD_STANDING.NEVER ? (
                 <LoadingRow words={readingWords("the invitations")} />
               ) : null}
-              {(invitations ?? []).map((invitation) => (
-                <PushRow
-                  key={invitation.id}
-                  label={invitation.email}
-                  goes={PUSH_ROW_GOES.PAGE}
-                  onPress={() =>
-                    router.push({
-                      pathname: SETTINGS_ROUTE.INVITATION,
-                      params: { invitation: invitation.id },
-                    })
-                  }
-                />
-              ))}
+              {(invitations ?? []).map((invitation) =>
+                invitation.sending === true ? (
+                  <ValueRow
+                    key={invitation.id}
+                    label={invitation.email}
+                    value={INVITATION_WORDS.INVITING}
+                  />
+                ) : (
+                  <PushRow
+                    key={invitation.id}
+                    label={invitation.email}
+                    goes={PUSH_ROW_GOES.PAGE}
+                    onPress={() =>
+                      router.push({
+                        pathname: SETTINGS_ROUTE.INVITATION,
+                        params: { invitation: invitation.id },
+                      })
+                    }
+                  />
+                ),
+              )}
             </ListSection>
           ) : null}
           {owner && !personal && heir !== undefined ? (
@@ -337,7 +331,6 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
           )}
         </SettingsForm>
       </Screen>
-      {/* Note that a handover asks in the accent rather than red, as the panel's does, and waits on the workspace's name typed, since only the new owner can give it back. */}
       <ConfirmAsk
         title={transferQuestionTitle(
           workspace.name,
@@ -357,7 +350,6 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
           );
         }}
       />
-      {/* Note that deleting the photo asks in red, as the panel's irreversible acts do, since the photo itself is gone. */}
       <ConfirmAsk
         title={PHOTO_WORDS.DELETE_QUESTION(workspace.name)}
         message={PHOTO_WORDS.DELETE_BODY}

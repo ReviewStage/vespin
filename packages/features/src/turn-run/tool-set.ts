@@ -9,19 +9,8 @@ import { emitJsonSchema, readEither } from "@repo/wire/effect";
 import { type JSONSchema7, jsonSchema, type Tool, tool } from "ai";
 import { Result, type Schema } from "effect";
 
-/**
- * A tool as a reader of stored messages needs it, behind a door of its own
- * because the SDK's `tool()` is a run-time reach the barrel keeps to types
- * alone. A `ToolSet` of these is what a row is held to: every tool under its
- * name, its input read under the wire schema the model was offered, so a part
- * naming a tool this build does not register is refused and a part whose
- * input the schema refuses is refused with it.
- */
-
 function validatedInput(schema: Schema.Codec<unknown, UnparsedWireValue>) {
   return jsonSchema<unknown>(
-    // The wire schema's node is JSON Schema in the strict form a function tool takes; a
-    // round trip is its plain-object form, which is what the SDK's schema type names.
     // SAFETY: `emitJsonSchema` emits one JSON Schema object, so its plain-object form is the SDK's `JSONSchema7`, which `jsonRoundTrip`'s `WireValue` is wider than.
     jsonRoundTrip(emitJsonSchema(schema)) as JSONSchema7,
     {
@@ -45,10 +34,6 @@ function validatedInput(schema: Schema.Codec<unknown, UnparsedWireValue>) {
   );
 }
 
-/**
- * One tool as a stored row is held to it: its words, and its input read under
- * the wire schema the model was offered.
- */
 export function wireValidatedTool(
   description: string,
   inputSchema: Schema.Codec<unknown, UnparsedWireValue>,

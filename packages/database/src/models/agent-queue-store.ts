@@ -1,60 +1,3 @@
-/**
- * agent-queue-store.ts -- a coding agent's queue: the messages members queued behind its running turn, read, written, put in order, and handed on one at a time, and whether it stands paused.
- *
- * What a member reads or writes of the queue is gated by whether they reach
- * the agent (`agentReachableBy`), so no account lists, queues on, edits, puts
- * in order, or resumes another's queue it could not message. What the
- * service does at the agent's turn's end (`claimQueueHead`,
- * `dropQueuedMessage`, `releaseQueuedMessage`, `pauseAgentQueue`) acts for
- * the agent and names no member. A message the hand-off claimed to send is
- * the hand-off's alone: no member's edit, hold, delete, steer, or new order
- * reaches it, and no window lists it, since its line is on its way into the
- * transcript.
- *
- * A queued message is in one of three states, and then gone:
- *
- *   QUEUED   waiting its turn: not `editing`, `claimed_at` null or lapsed.
- *   EDITING  a member is editing it: `editing`, with no time to it. The
- *            hand-off stops at it, sending what stands ahead of it and
- *            nothing past it, until the mark is cleared.
- *   CLAIMED  the hand-off or a member's steer is sending it: `claimed_at`
- *            within the line grace. No window lists it.
- *   (gone)   the row deleted: sent, steered, or deleted.
- *
- * The transitions, and nothing else:
- *
- *   (none)  -> QUEUED   queueAgentMessage, under the id its window minted (a
- *                       repeat under the id is a no-op)
- *   QUEUED  -> EDITING  holdQueuedMessage(held)
- *   EDITING -> QUEUED   holdQueuedMessage(let go: the edit canceled), or
- *                       editQueuedMessage (the edit saved)
- *   QUEUED  -> QUEUED   editQueuedMessage, reorderAgentQueue
- *   QUEUED  -> CLAIMED  claimQueueHead (the hand-off: the head, where it is
- *                       not being edited, the queue unpaused, and nothing
- *                       else stands claimed)
- *   QUEUED | EDITING -> CLAIMED  claimQueuedMessage (a member's steer, with
- *                       the edit's words and files where it steers an edit)
- *   CLAIMED -> (gone)   dropQueuedMessage, once its send answered
- *   CLAIMED -> QUEUED   releaseQueuedMessage (its send refused), or the
- *                       claim lapsing (its send cut off; sent again under
- *                       its id, which answers REPEATED where it went)
- *   QUEUED | EDITING -> (gone)  takeQueuedMessage (a member's delete)
- *
- * A member's change to a CLAIMED message finds no message and changes
- * nothing, which the route answers as not found: it has left the queue. A
- * mark left standing, a window closed mid-edit, holds the queue until any
- * of the windows that may change the queue cancels it from the row.
- *
- * Every write holds the agent's queue lock until it commits, so two changes
- * at once land one after the other, and each that changed anything moves
- * the queue's revision on in the same transaction (`agent_queue.revision`),
- * which wakes every live read of the queue and tells a window that a change
- * it made has landed once a read stands at the revision its answer named. A
- * queue standing empty stands unpaused: a pause is written only over
- * messages, and the last message going takes it with it, so a Stop with
- * nothing queued holds back nothing queued later.
- */
-
 import { randomUUID } from "node:crypto";
 import { HOSTED_API_ERROR, type HostedApiError } from "@repo/features";
 import { BOOT_HOLD, BOOT_PHASE, type BootPhase, bootHold } from "@repo/features/agent-boot";
@@ -72,7 +15,6 @@ import type { AwaitingLineMetadata, LineSender } from "./writer.js";
 
 type AgentQueueEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-/** One file of a queued message as a write hands it to its row (`QueuedFile`). */
 const QueuedFileSchema = Schema.Struct({
   name: Schema.String,
   mediaType: Schema.Literals(Object.values(AGENT_ATTACHMENT_TYPE)),
@@ -80,7 +22,6 @@ const QueuedFileSchema = Schema.Struct({
   id: Schema.String,
 });
 
-/** One queued message as its row keeps it. */
 const QueuedRowSchema = Schema.Struct({
   id: Schema.String,
   userId: Schema.String,
@@ -92,7 +33,6 @@ const QueuedRowSchema = Schema.Struct({
   line: Schema.NullOr(Schema.Unknown),
 });
 
-/** The columns a queued message is read by, as `QueuedRowSchema` decodes them. */
 const ROW_COLUMNS = {
   id: queuedMessage.id,
   userId: queuedMessage.userId,
@@ -104,30 +44,16 @@ const ROW_COLUMNS = {
   line: queuedMessage.line,
 };
 
-/**
- * One file of a queued message: the file as the request carried it, and the
- * id it was minted as it was written, by which a window reads its bytes
- * (`readQueuedFile`). Note that a file an edit saves is minted a new id,
- * so a window that read the file it replaced reads it afresh.
- */
 interface QueuedFile extends AgentAttachment {
   readonly id: string;
 }
 
-/**
- * What a line a send diverted into the queue named beside its words, so the
- * hand-off writes it as it was sent: its sender, what carried it, and the
- * words the servers read where they are not all of its text.
- */
 export interface QueuedLine {
   readonly sender: LineSender;
   readonly metadata?: AwaitingLineMetadata | undefined;
   readonly serverWords?: string | undefined;
-  /** The words what it mentions is read from where they are not all of its text, as a Start's prompt beside a source's replay; empty where it mentions nothing. */
   readonly mentionWords?: string | undefined;
-  /** The caller's lines of a call it is, by the keys they were recorded under, oldest first, which it starts its turn on in place of writing its words again (`writer.ts`'s `AwaitingLineWrite`). */
   readonly adopts?: readonly string[] | undefined;
-  /** The message of a Manager's chat it is, written with its line as the queue hands it on (`writer.ts`'s `AwaitingChatMessage`). */
   readonly chat?:
     | {
         readonly id: string;
@@ -138,7 +64,6 @@ export interface QueuedLine {
     | undefined;
 }
 
-/** One queued message: its id, which its window minted and it goes under, the member who queued it, its words and files, whether a member is editing it, when the hand-off claimed it to send, and, for a line a send diverted while the agent boots, the key it was sent under and what it named beside its words. */
 export interface QueuedMessageRow {
   readonly id: string;
   readonly userId: string;
@@ -150,20 +75,17 @@ export interface QueuedMessageRow {
   readonly line: QueuedLine | undefined;
 }
 
-/** Why a queue stands paused, and what refused a hand-off where one did. */
 interface QueuePauseRow {
   readonly because: QueuePause;
   readonly refusal: HostedApiError | undefined;
 }
 
-/** An agent's queue: its messages in the order they go, its pause where it stands paused, and its revision, 0 before its first change. */
 export interface AgentQueueRead {
   readonly messages: readonly QueuedMessageRow[];
   readonly paused: QueuePauseRow | undefined;
   readonly revision: number;
 }
 
-/** What queueing a message answered: queued, queued already under its id or key (which wrote nothing), or refused because the queue is full. */
 export const QUEUE_OUTCOME = {
   QUEUED: "queued",
   REPEATED: "repeated",
@@ -174,7 +96,6 @@ export type QueueOutcome = (typeof QUEUE_OUTCOME)[keyof typeof QUEUE_OUTCOME];
 
 const PAUSES: readonly QueuePause[] = Object.values(QUEUE_PAUSE);
 
-/** A row as the store reads it, its files as the request carried them. */
 function messageOf(row: typeof QueuedRowSchema.Type): QueuedMessageRow {
   // SAFETY: the column is written only by `filesColumn`, from a queue change's files, which their schema read.
   const attachments = (row.attachments ?? []) as readonly QueuedFile[];
@@ -189,7 +110,6 @@ function messageOf(row: typeof QueuedRowSchema.Type): QueuedMessageRow {
   };
 }
 
-/** The rows no send stands claimed on at `now`: never claimed, or claimed by a send cut off a claim's length ago. */
 function unclaimedAt(now: Date) {
   return or(
     isNull(queuedMessage.claimedAt),
@@ -222,7 +142,6 @@ const findMessages = SqlSchema.findAll({
     ),
 });
 
-/** The queue's own row: its revision, and its pause where it stands paused. */
 const findQueueRow = SqlSchema.findAll({
   Request: Schema.Struct({ agentId: Schema.String }),
   Result: Schema.Struct({
@@ -278,13 +197,11 @@ const insertMessage = SqlSchema.findAll({
           createdAt: now,
           updatedAt: now,
         })
-        // Note that a queue repeated under its id, or a send repeated under its key, keeps the message queued first, in its place.
         .onConflictDoNothing()
         .returning({ id: queuedMessage.id }),
     ),
 });
 
-/** The phase of the agent's first launch, where its boot record stands. */
 const findBootPhase = SqlSchema.findAll({
   Request: Schema.Struct({ agentId: Schema.String }),
   Result: Schema.Struct({ phase: Schema.Literals(Object.values(BOOT_PHASE)) }),
@@ -297,12 +214,6 @@ const findBootPhase = SqlSchema.findAll({
     ),
 });
 
-/** A message written again as an edit saved it, its words and its files, its hold let go. */
-/**
- * A queued line's `line` column with the caller's lines of a call it named
- * taken off (`QueuedLine`'s `adopts`), for an edit of its words: what was
- * said stands as recorded, and the edit is written as a line of its own.
- */
 const withoutAdoptedLines = () => sql`${queuedMessage.line} - 'adopts'`;
 
 const updateEdit = SqlSchema.findAll({
@@ -321,7 +232,6 @@ const updateEdit = SqlSchema.findAll({
         .set({
           text,
           attachments,
-          // An edit's words are no longer the caller's lines a call recorded, so it goes as a line of its own.
           line: withoutAdoptedLines(),
           editing: false,
           updatedAt: now,
@@ -361,11 +271,6 @@ const updateHold = SqlSchema.findAll({
     ),
 });
 
-/**
- * A message claimed to send at `now`, its hold let go and its words and
- * files an edit's where one is given, where no send stands claimed on it
- * already; answers it as claimed.
- */
 const updateClaim = SqlSchema.findAll({
   Request: Schema.Struct({
     agentId: Schema.String,
@@ -406,7 +311,6 @@ const updateClaim = SqlSchema.findAll({
     ),
 });
 
-/** A claimed message let go of, its send refused, so it stands queued in its place again; answers it where it stood claimed. */
 const updateRelease = SqlSchema.findAll({
   Request: Schema.Struct({
     agentId: Schema.String,
@@ -424,7 +328,6 @@ const updateRelease = SqlSchema.findAll({
           and(
             eq(queuedMessage.agentId, agentId),
             eq(queuedMessage.id, messageId),
-            // Note that only the claim that sent it is let go of: one taken again since it lapsed is another send's.
             eq(queuedMessage.claimedAt, claimedAt),
           ),
         )
@@ -454,12 +357,6 @@ const updatePosition = SqlSchema.void({
     ),
 });
 
-/**
- * A message deleted: a member's, only where no send stood claimed on it at
- * `unclaimedAt`; a send's, only under the claim it was sent under
- * (`claimedAt`), so a send that outlived its claim deletes nothing another
- * claim now sends.
- */
 const deleteMessage = SqlSchema.findAll({
   Request: Schema.Struct({
     agentId: Schema.String,
@@ -484,7 +381,6 @@ const deleteMessage = SqlSchema.findAll({
     ),
 });
 
-/** The files of the agent's queued message that holds the file `fileId` names. */
 const findFileHolder = SqlSchema.findAll({
   Request: Schema.Struct({ agentId: Schema.String, fileId: Schema.String }),
   Result: Schema.Struct({ attachments: Schema.NullOr(Schema.Array(Schema.Unknown)) }),
@@ -503,7 +399,6 @@ const findFileHolder = SqlSchema.findAll({
     ),
 });
 
-/** The pause dropped where no message stands queued any more, so an empty queue stands unpaused. */
 const deletePauseIfEmpty = SqlSchema.void({
   Request: Schema.Struct({ agentId: Schema.String }),
   execute: ({ agentId }) =>
@@ -525,7 +420,6 @@ const deletePauseIfEmpty = SqlSchema.void({
     ),
 });
 
-/** The pause dropped, answering it where the queue stood paused. */
 const deletePause = SqlSchema.findAll({
   Request: Schema.Struct({ agentId: Schema.String }),
   Result: Schema.Struct({ agentId: Schema.String }),
@@ -539,11 +433,6 @@ const deletePause = SqlSchema.findAll({
     ),
 });
 
-/**
- * The pause written over the queue's messages, where any stand; a queue
- * already paused keeps the reason it paused for first. Note that a queue
- * with messages has its row already, written by the change that queued them.
- */
 const insertPause = SqlSchema.findAll({
   Request: Schema.Struct({
     agentId: Schema.String,
@@ -572,7 +461,6 @@ const insertPause = SqlSchema.findAll({
     ),
 });
 
-/** The queue's revision moved on by one, writing its row on its first change. */
 const bumpRevision = SqlSchema.void({
   Request: Schema.Struct({ agentId: Schema.String }),
   execute: ({ agentId }) =>
@@ -587,19 +475,10 @@ const bumpRevision = SqlSchema.void({
     ),
 });
 
-/** Whether the account reaches the agent, which every member's read and write of its queue asks first. */
 function reaches(userId: string, agentId: string): AgentQueueEffect<boolean> {
   return Effect.map(findReached({ userId, agentId }), (rows) => rows.length > 0);
 }
 
-/**
- * The agent's queue as it stands, its messages in order, its pause, and its
- * revision, for a caller that already asked whether the reader reaches the
- * agent. Note that the revision is read before the messages, so a read
- * never names a revision newer than the messages it lists, which is all a
- * window drawing its own changes over the queue until it stands at their
- * revision asks.
- */
 export function agentQueueNow(agentId: string): AgentQueueEffect<AgentQueueRead> {
   return Effect.gen(function* () {
     const [row] = yield* findQueueRow({ agentId });
@@ -620,11 +499,6 @@ export function agentQueueNow(agentId: string): AgentQueueEffect<AgentQueueRead>
   });
 }
 
-/**
- * Runs `body` in a transaction holding the agent's queue lock, moving the
- * queue's revision on where `body` says it changed anything, so every write
- * lands one after another and every change wakes the queue's readers.
- */
 export function underAgentQueueLock<A>(
   agentId: string,
   body: AgentQueueEffect<A>,
@@ -644,15 +518,8 @@ export function underAgentQueueLock<A>(
   );
 }
 
-/** Whether a member's change, answered as some of whether it changed anything, did. */
 const changedSome = (answer: Option.Option<boolean>) => Option.getOrElse(answer, () => false);
 
-/**
- * One file of a message queued for the agent, by the id it was minted as;
- * none where no message of this agent's queue holds it. For a caller that
- * already settled the reader may read the agent, as a read of its
- * transcript's queue does (`agentQueueNow`).
- */
 export function readQueuedFile(
   agentId: string,
   fileId: string,
@@ -668,7 +535,6 @@ export function readQueuedFile(
   });
 }
 
-/** The account's agent's queue, or none where the account does not reach the agent. */
 export function readAgentQueue(
   userId: string,
   agentId: string,
@@ -680,12 +546,6 @@ export function readAgentQueue(
   });
 }
 
-/**
- * Queues one message at the end of the agent's queue, as the account's,
- * under the id its window minted (none -> QUEUED); a queue repeated under
- * the id keeps the message it queued first. Answers whether it is queued or
- * the queue was full, or none where the account does not reach the agent.
- */
 export function queueAgentMessage(
   userId: string,
   agentId: string,
@@ -693,7 +553,6 @@ export function queueAgentMessage(
     readonly id: string;
     readonly text: string;
     readonly attachments?: readonly AgentAttachment[] | undefined;
-    /** What it names beside its words where it is not a plain typed message, such as a line spoken on a call (`QueuedLine`). */
     readonly line?: QueuedLine | undefined;
   },
 ): AgentQueueEffect<Option.Option<QueueOutcome>> {
@@ -718,22 +577,10 @@ export function queueAgentMessage(
   );
 }
 
-/**
- * The phase of the agent's first launch, inside a caller's lock, where its
- * boot record stands; none where it has none. What the send diversion and
- * the hand-off both read the one rule by (`bootHold`).
- */
 function bootPhaseInLock(agentId: string): AgentQueueEffect<BootPhase | undefined> {
   return Effect.map(findBootPhase({ agentId }), ([row]) => row?.phase);
 }
 
-/**
- * A line queued at the end of the agent's queue inside a caller's lock, as
- * `userId`'s, under `sendKey` where it was sent under a key of its own, with
- * what it named beside its words; a line repeated under its key keeps the
- * one queued first. Answers whether it is queued, repeated, or the queue
- * was full, and whether it wrote a row.
- */
 export function queueLineInLock(
   agentId: string,
   userId: string,
@@ -770,14 +617,6 @@ export function queueLineInLock(
   });
 }
 
-/**
- * A line sent to the agent queued instead while its machine boots
- * (`bootHold`), under the agent's queue lock, so a send racing the boot's
- * end either finds the boot over or lands before the hand-off reads the
- * queue. Answers whether it was queued or the queue was full; none where no
- * boot holds the agent's lines, and the send goes on as it would. For a
- * caller that already admitted the sender.
- */
 export function queueWhileBooting(
   agentId: string,
   userId: string,
@@ -800,8 +639,6 @@ export function queueWhileBooting(
       const queued = yield* queueLineInLock(agentId, userId, message);
       inserted = queued.inserted;
 
-      // Note that a boot that failed over an empty queue paused nothing, so its first line held pauses it now,
-      // on the queue's row its revision's move writes.
       if (inserted && phase === BOOT_PHASE.FAILED) {
         yield* bumpRevision({ agentId });
         yield* pauseInLock(agentId, QUEUE_PAUSE.BOOT_FAILED);
@@ -813,15 +650,6 @@ export function queueWhileBooting(
   );
 }
 
-/**
- * A line sent to the agent queued instead, whatever holds it, as
- * `queueWhileBooting` queues one while its machine boots: what a send does
- * while a switch to another provider's harness waits on the agent's turn
- * (the service's `coder-host/switch.ts`), so the line reaches the harness
- * the agent switches to once that turn ends. Answers whether it was queued,
- * repeated, or the queue was full. For a caller that already admitted the
- * sender.
- */
 export function queueSentLine(
   agentId: string,
   userId: string,
@@ -846,7 +674,6 @@ export function queueSentLine(
   );
 }
 
-/** The pause written over the queue inside a caller's lock, naming the refusal for a hand-off refused, answering whether it wrote one; a queue already paused keeps the reason it paused for first. */
 export function pauseInLock(
   agentId: string,
   because: QueuePause,
@@ -858,7 +685,6 @@ export function pauseInLock(
   );
 }
 
-/** The queue's pause dropped inside a caller's lock where it stood paused for `because`, answering whether it did. */
 export function resumeInLock(agentId: string, because: QueuePause): AgentQueueEffect<boolean> {
   return Effect.gen(function* () {
     const [row] = yield* findQueueRow({ agentId });
@@ -869,24 +695,23 @@ export function resumeInLock(agentId: string, because: QueuePause): AgentQueueEf
   });
 }
 
-/** Whether the queue holds any message, inside a caller's lock. */
-export function queueHoldsInLock(agentId: string): AgentQueueEffect<boolean> {
-  return Effect.map(findTail({ agentId }), ([tail]) => (tail?.size ?? 0) > 0);
+export function queueHandsOnInLock(agentId: string): AgentQueueEffect<boolean> {
+  return Effect.gen(function* () {
+    const [tail] = yield* findTail({ agentId });
+
+    if ((tail?.size ?? 0) === 0) return false;
+    const [row] = yield* findQueueRow({ agentId });
+
+    return (row?.pausedBecause ?? null) === null;
+  });
 }
 
-/** The files a message keeps as its row writes them, each minted an id: null where it keeps none. */
 function filesColumn(attachments: readonly AgentAttachment[]): readonly QueuedFile[] | null {
   return attachments.length === 0
     ? null
     : attachments.map(({ name, mediaType, data }) => ({ name, mediaType, data, id: randomUUID() }));
 }
 
-/**
- * A queued or edited message written again in its place as an edit saved it,
- * its words and its files, which replace its own, none where `attachments`
- * names none, its mark cleared (EDITING -> QUEUED); answers whether it stood
- * queued and unclaimed, or none where the account does not reach the agent.
- */
 export function editQueuedMessage(
   userId: string,
   agentId: string,
@@ -914,12 +739,6 @@ export function editQueuedMessage(
   );
 }
 
-/**
- * A queued message marked as a member edits it (QUEUED -> EDITING), which
- * stops the hand-off at it, or its mark cleared, its edit canceled
- * (EDITING -> QUEUED). Answers whether it stood unclaimed, or none where the
- * account does not reach the agent.
- */
 export function holdQueuedMessage(
   userId: string,
   agentId: string,
@@ -939,11 +758,6 @@ export function holdQueuedMessage(
   );
 }
 
-/**
- * A queued or edited message deleted by a member (-> gone), the pause going
- * with the last; answers the message where it stood unclaimed, or none
- * where the account does not reach the agent.
- */
 export function takeQueuedMessage(
   userId: string,
   agentId: string,
@@ -970,14 +784,6 @@ export function takeQueuedMessage(
   );
 }
 
-/**
- * A queued or edited message claimed by a member to steer it now (QUEUED |
- * EDITING -> CLAIMED), its words and files the edit's where one is given, so an
- * edit steered goes as one message as the edit has it. Answers the message
- * as claimed where it stood unclaimed, or none where the account does not
- * reach the agent; once sent it is dropped, or released where its send was
- * refused.
- */
 export function claimQueuedMessage(
   userId: string,
   agentId: string,
@@ -1006,25 +812,25 @@ export function claimQueuedMessage(
   );
 }
 
-/**
- * The queue put in a new order: `order` names every message it lists, each
- * once, which is every one but a message being sent. Answers whether it
- * did, false where `order` names other messages than the queue lists now,
- * or none where the account does not reach the agent.
- */
 export function reorderAgentQueue(
   userId: string,
   agentId: string,
   order: readonly string[],
+  unlisted: ReadonlySet<string> = new Set(),
 ): AgentQueueEffect<Option.Option<boolean>> {
   return underAgentQueueLock(
     agentId,
     Effect.gen(function* () {
       if (!(yield* reaches(userId, agentId))) return Option.none();
       const now = yield* DateTime.nowAsDate;
-      // Note that a message claimed to send is in no member's order, as no window lists it.
       const rows = (yield* findMessages({ agentId })).map(messageOf);
-      const standing = new Set(rows.filter((row) => !claimedAt(row, now)).map((row) => row.id));
+      const open = rows.filter((row) => !claimedAt(row, now));
+
+      const isUnlisted = (row: QueuedMessageRow) =>
+        row.sendKey !== undefined && unlisted.has(row.sendKey);
+
+      const kept = open.filter(isUnlisted).map((row) => row.id);
+      const standing = new Set(open.filter((row) => !isUnlisted(row)).map((row) => row.id));
       const named = new Set(order);
 
       const same =
@@ -1034,7 +840,7 @@ export function reorderAgentQueue(
 
       if (!same) return Option.some(false);
 
-      for (const [position, messageId] of order.entries()) {
+      for (const [position, messageId] of [...kept, ...order].entries()) {
         yield* updatePosition({ agentId, messageId, position, now });
       }
 
@@ -1044,7 +850,6 @@ export function reorderAgentQueue(
   );
 }
 
-/** The queue resumed: its pause dropped. Answers whether it stood paused, or none where the account does not reach the agent. */
 export function resumeAgentQueue(
   userId: string,
   agentId: string,
@@ -1060,11 +865,6 @@ export function resumeAgentQueue(
   );
 }
 
-/**
- * The agent's queue paused for `because` where it holds a message, naming
- * the refusal for a hand-off refused; a queue already paused keeps the reason
- * it paused for first, and an empty queue is not paused.
- */
 export function pauseAgentQueue(
   agentId: string,
   because: QueuePause,
@@ -1075,17 +875,10 @@ export function pauseAgentQueue(
   );
 }
 
-/**
- * The message the agent's queue hands on next, claimed to send (QUEUED ->
- * CLAIMED): its head, where no member is editing it, the queue stands
- * unpaused, and no send stands claimed on any of it, so one message goes at
- * a time, in order.
- */
 export function claimQueueHead(agentId: string): AgentQueueEffect<Option.Option<QueuedMessageRow>> {
   return underAgentQueueLock(
     agentId,
     Effect.gen(function* () {
-      // Note that a boot under way holds the queue: its first message goes once the machine is up.
       if (bootHold(yield* bootPhaseInLock(agentId)) === BOOT_HOLD.DIVERT_AND_WAIT) {
         return Option.none();
       }
@@ -1096,7 +889,6 @@ export function claimQueueHead(agentId: string): AgentQueueEffect<Option.Option<
       if (queue.paused !== undefined) return Option.none();
 
       if (queue.messages.some((message) => claimedAt(message, now))) return Option.none();
-      // Note that the hand-off stops at a message being edited rather than passing it, so the queue keeps its order.
       const [head] = queue.messages;
 
       if (head === undefined || head.editing) return Option.none();
@@ -1108,7 +900,6 @@ export function claimQueueHead(agentId: string): AgentQueueEffect<Option.Option<
   );
 }
 
-/** A claimed message let go of under the claim it was sent under, its send refused, so it stands queued in its place again (CLAIMED -> QUEUED). */
 export function releaseQueuedMessage(
   agentId: string,
   message: Pick<QueuedMessageRow, "id" | "claimedAt">,
@@ -1118,7 +909,6 @@ export function releaseQueuedMessage(
   );
 }
 
-/** The release itself, inside a caller's lock, answering whether it let the claim go. */
 function released(
   agentId: string,
   message: Pick<QueuedMessageRow, "id" | "claimedAt">,
@@ -1138,11 +928,6 @@ function released(
   });
 }
 
-/**
- * A claimed message whose send the service refused: let go of under its
- * claim, and the queue paused under the refusal, in one transaction, so no
- * hand-off claims it again between the two (CLAIMED -> QUEUED, paused).
- */
 export function refuseQueuedMessage(
   agentId: string,
   message: Pick<QueuedMessageRow, "id" | "claimedAt">,
@@ -1162,7 +947,6 @@ export function refuseQueuedMessage(
   );
 }
 
-/** Whether a send stands claimed on the message at `now`, one cut off lapsing after a claim's length. */
 export function claimedAt(message: QueuedMessageRow, now: Date): boolean {
   return (
     message.claimedAt !== undefined &&
@@ -1170,7 +954,6 @@ export function claimedAt(message: QueuedMessageRow, now: Date): boolean {
   );
 }
 
-/** A claimed message sent, taken out of the agent's queue under the claim it was sent under (CLAIMED -> gone), the pause going with the last; nothing where that claim stands no longer. */
 export function dropQueuedMessage(
   agentId: string,
   message: Pick<QueuedMessageRow, "id" | "claimedAt">,

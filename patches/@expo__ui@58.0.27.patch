@@ -1,3 +1,162 @@
+diff --git a/build/recycling/useRecycledRows.d.ts b/build/recycling/useRecycledRows.d.ts
+index bb1baea3056d9a9386911f801e3a4c6cb7d6993a..f31100dc4b67a045edfbf75dbd0d350fe3076778 100644
+--- a/build/recycling/useRecycledRows.d.ts
++++ b/build/recycling/useRecycledRows.d.ts
+@@ -9,7 +9,7 @@ export type WindowChangeEvent = {
+ export type RecycledSlotProps = {
+     itemKey: string;
+     index: number;
+-    revision: number;
++    revision?: number;
+     children: ReactElement;
+ };
+ /** Renders one row of the data set. */
+@@ -22,8 +22,10 @@ export type RecycledRows = {
+     itemKeys: string[];
+     /** Increases whenever the data changes, so late native events can be dropped. */
+     revision: number;
+-    /** The pooled rows to mount, one per slot. */
++    /** The pooled rows to mount, one per slot, in the order of their stable slot ids. */
+     rows: ReactElement[];
++    /** Each pooled row's item key, in the rows' order, by which native finds a row's slot. */
++    slotKeys: string[];
+     /** Index of the first item in the pool. */
+     start: number;
+     /** Applies a native window request. */
+@@ -38,8 +40,8 @@ export type RecycledRows = {
+ export declare function useItemKeys<ItemT>(componentName: string, data: readonly ItemT[], keyExtractor: (item: ItemT, index: number) => string): string[];
+ /**
+  * Keeps a fixed pool of rows centered on the range the native list asks for.
+- * Item `index` always renders in slot `index % capacity`, so moving the window
+- * only re-renders the slots whose item changed.
++ * Each item keeps its slot while it stays in the window (patched), so moving the
++ * window or shifting the data only re-renders the slots whose item changed.
+  */
+ export declare function useRecycledRows<ItemT>({ componentName, Slot, data, keyExtractor, renderItem, overscanCount, estimatedItemSize, }: {
+     /** Name used in error messages, for example `List.ForEach`. */
+diff --git a/build/recycling/useRecycledRows.js b/build/recycling/useRecycledRows.js
+index 2c8fc79ac688c99aa27c7c3fafb1be6396872c09..501d140b6dfd82d13cd5c000d2d9c0f11524a2b7 100644
+--- a/build/recycling/useRecycledRows.js
++++ b/build/recycling/useRecycledRows.js
+@@ -1,12 +1,12 @@
+ import { jsx as _jsx } from "react/jsx-runtime";
+ import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+-import { getSlotIndices, getWindow } from './window';
+-// Skip unchanged rows when the window moves.
+-const RecycledRow = /*#__PURE__*/ memo(function RecycledRow({ Slot, item, index, itemKey, revision, renderItem }) {
++import { assignSlotIds, getWindow } from './window';
++// Skip unchanged rows when the window moves. Note that the slot takes no revision (patched): native
++// finds a row's slot by its key, so a data change re-renders only the slots whose item moved.
++const RecycledRow = /*#__PURE__*/ memo(function RecycledRow({ Slot, item, index, itemKey, renderItem }) {
+     return /*#__PURE__*/ _jsx(Slot, {
+         itemKey: itemKey,
+         index: index,
+-        revision: revision,
+         children: renderItem({
+             item,
+             index
+@@ -31,8 +31,11 @@ const RecycledRow = /*#__PURE__*/ memo(function RecycledRow({ Slot, item, index,
+ }
+ /**
+  * Keeps a fixed pool of rows centered on the range the native list asks for.
+- * Item `index` always renders in slot `index % capacity`, so moving the window
+- * only re-renders the slots whose item changed.
++ * Each item keeps its slot while it stays in the window (patched), so moving the
++ * window or shifting the data only re-renders the slots whose item changed. The
++ * slots reach native in the order of their stable ids, so no slot that stayed is
++ * ever moved among its siblings, and native finds a row's slot by its key
++ * (`slotKeys`).
+  */ export function useRecycledRows({ componentName, Slot, data, keyExtractor, renderItem, overscanCount = 10, estimatedItemSize = 64 }) {
+     if (!Number.isSafeInteger(overscanCount) || overscanCount < 0) {
+         throw new Error(`${componentName} overscanCount must be a non-negative integer.`);
+@@ -76,9 +79,22 @@ const RecycledRow = /*#__PURE__*/ memo(function RecycledRow({ Slot, item, index,
+     }, [
+         current.revision
+     ]);
+-    const rows = getSlotIndices(start, capacity).map((index, slot)=>{
++    // Each slot keeps its id while its item stays in the window (patched), however the item's index
++    // or the pool's size moves, so an item that only shifts re-renders nothing; the slots stand in
++    // their ids' order, so React never moves one that stayed, which would detach its native view.
++    const slotIdsRef = useRef(new Map());
++    const windowKeys = itemKeys.slice(start, start + capacity);
++    const slotIds = assignSlotIds(slotIdsRef.current, windowKeys);
++    useLayoutEffect(()=>{
++        slotIdsRef.current = slotIds;
++    });
++    const placed = windowKeys.map((itemKey, offset)=>({
++            itemKey,
++            index: start + offset,
++            id: slotIds.get(itemKey) ?? 0
++        })).sort((one, other)=>one.id - other.id);
++    const rows = placed.map(({ itemKey, index, id })=>{
+         const item = data[index];
+-        const itemKey = itemKeys[index];
+         if (item === undefined || itemKey === undefined) {
+             throw new Error(`${componentName} could not resolve the item at index ${index}.`);
+         }
+@@ -87,14 +103,15 @@ const RecycledRow = /*#__PURE__*/ memo(function RecycledRow({ Slot, item, index,
+             item: item,
+             index: index,
+             itemKey: itemKey,
+-            revision: current.revision,
+             renderItem: renderItem
+-        }, slot);
++        }, id);
+     });
++    const slotKeys = placed.map(({ itemKey })=>itemKey);
+     return {
+         itemKeys,
+         revision: current.revision,
+         rows,
++        slotKeys,
+         start,
+         isCurrentRevision: (revision)=>revision === committedRevision.current,
+         onWindowChange: (event)=>{
+diff --git a/build/recycling/window.d.ts b/build/recycling/window.d.ts
+index 488e6ad9bae69e51fdf0938b2fa56fee4b707113..95f75bec1125839a947f78831f8744eeae03d734 100644
+--- a/build/recycling/window.d.ts
++++ b/build/recycling/window.d.ts
+@@ -3,3 +3,4 @@ export declare function getWindow(count: number, first: number, last: number, ov
+     capacity: number;
+ };
+ export declare function getSlotIndices(start: number, capacity: number): number[];
++export declare function assignSlotIds(previousIds: ReadonlyMap<string, number>, windowKeys: readonly string[]): Map<string, number>;
+diff --git a/build/recycling/window.js b/build/recycling/window.js
+index 173f95d2a8728b66d82702d2bafed393dcb9b5d8..9cad6d319286e50e08cef58f4107b6fd17048f38 100644
+--- a/build/recycling/window.js
++++ b/build/recycling/window.js
+@@ -25,4 +25,31 @@ export function getSlotIndices(start, capacity) {
+     }, (_, slot)=>start + (slot - start % capacity + capacity) % capacity);
+ }
+ 
++/**
++ * Each pooled slot's id, by the key of the item it renders: an item that
++ * stays in the window keeps the id it held, whatever its index and whatever
++ * the pool's size, so one that only shifts, as an item lands above it, or
++ * outlives a pool that shrinks, renders in the same row component; an item
++ * entering the window takes the lowest id no staying item holds.
++ * `previousIds` is each item's id as last committed. (Patched in by the app;
++ * see the patch's note.)
++ */ export function assignSlotIds(previousIds, windowKeys) {
++    const ids = new Map();
++    const taken = new Set();
++    for (const key of windowKeys){
++        const id = previousIds.get(key);
++        if (id === undefined) continue;
++        ids.set(key, id);
++        taken.add(id);
++    }
++    let free = 0;
++    for (const key of windowKeys){
++        if (ids.has(key)) continue;
++        while(taken.has(free))free++;
++        ids.set(key, free);
++        taken.add(free);
++    }
++    return ids;
++}
++
+ //# sourceMappingURL=window.js.map
 diff --git a/build/swift-ui/ContentUnavailableView/index.d.ts b/build/swift-ui/ContentUnavailableView/index.d.ts
 index b542a50431f0a501a81c96d06d8705e745364a81..25de3ea1f08148cf00abb15c275fc2299279821c 100644
 --- a/build/swift-ui/ContentUnavailableView/index.d.ts
@@ -84,6 +243,48 @@ index f1aeaae3b55fd5cb2d30b952c096b086391575a6..df8517b2ddf4e7cec70400cb61330d07
      /**
       * The variable value that alters the symbol's appearance.
       * A number between 0.0 and 1.0.
+diff --git a/build/swift-ui/LazyStackForEach/index.js b/build/swift-ui/LazyStackForEach/index.js
+index e1d2a66186ea873d2e81c0c22a7f28ec031e355c..425345f79627e651ba5ae21c3cbfaa5aff4b1d40 100644
+--- a/build/swift-ui/LazyStackForEach/index.js
++++ b/build/swift-ui/LazyStackForEach/index.js
+@@ -27,7 +27,7 @@ const NativePool = requireNativeView('ExpoUI', 'DataListForEachPoolView');
+             }, itemKeys[index]));
+     }
+     function RecycledForEach({ data, keyExtractor, children: renderItem, overscanCount, estimatedItemSize = 64 }) {
+-        const { itemKeys, revision, rows, onWindowChange } = useRecycledRows({
++        const { itemKeys, revision, rows, slotKeys, onWindowChange } = useRecycledRows({
+             componentName,
+             Slot: NativeSlot,
+             data,
+@@ -43,6 +43,7 @@ const NativePool = requireNativeView('ExpoUI', 'DataListForEachPoolView');
+             estimatedItemSize: estimatedItemSize,
+             onWindowChange: ({ nativeEvent })=>onWindowChange(nativeEvent),
+             children: /*#__PURE__*/ _jsx(NativePool, {
++                slotKeys: slotKeys,
+                 children: rows
+             })
+         });
+diff --git a/build/swift-ui/List/DataListForEach.js b/build/swift-ui/List/DataListForEach.js
+index 7c3291038572bd2cca5d720e1977b1317e64ee7c..ec84ca4c90e2cab088cc291a80781e73ded2b0b5 100644
+--- a/build/swift-ui/List/DataListForEach.js
++++ b/build/swift-ui/List/DataListForEach.js
+@@ -10,7 +10,7 @@ const NativePool = requireNativeView('ExpoUI', 'DataListForEachPoolView');
+  * Rows show placeholders while JS prepares content. Native keys still cover the full data set.
+  * @platform ios
+  */ export function DataListForEach({ data, keyExtractor, children: renderItem, overscanCount, estimatedItemSize = 64, modifiers, onDelete, onMove, ...props }) {
+-    const { itemKeys, revision, rows, onWindowChange, isCurrentRevision } = useRecycledRows({
++    const { itemKeys, revision, rows, slotKeys, onWindowChange, isCurrentRevision } = useRecycledRows({
+         componentName: 'List.ForEach',
+         Slot: NativeSlot,
+         data,
+@@ -38,6 +38,7 @@ const NativePool = requireNativeView('ExpoUI', 'DataListForEachPoolView');
+         estimatedItemSize: estimatedItemSize,
+         onWindowChange: ({ nativeEvent })=>onWindowChange(nativeEvent),
+         children: /*#__PURE__*/ _jsx(NativePool, {
++            slotKeys: slotKeys,
+             children: rows
+         })
+     });
 diff --git a/build/swift-ui/List/index.d.ts b/build/swift-ui/List/index.d.ts
 index 0f3d4634c3fcfb4361000f4266a9ad5be8aa822b..5c014b36ae491a7dc1a5f3aba22a311f02f489c5 100644
 --- a/build/swift-ui/List/index.d.ts
@@ -110,10 +311,17 @@ index 0f3d4634c3fcfb4361000f4266a9ad5be8aa822b..5c014b36ae491a7dc1a5f3aba22a311f
  /**
   * A list component that renders its children using a native SwiftUI `List`.
 diff --git a/build/swift-ui/List/index.js b/build/swift-ui/List/index.js
-index 35e91fc87448e062bc43cec99c3e82a8b2b517b5..9d743fc2bac2e3812a3d59203a38bb5f7072222c 100644
+index 35e91fc87448e062bc43cec99c3e82a8b2b517b5..5dd6fdf102f0f3999347ad37881c0e82d8e6d1f8 100644
 --- a/build/swift-ui/List/index.js
 +++ b/build/swift-ui/List/index.js
-@@ -10,7 +10,8 @@ function transformListProps(props) {
+@@ -1,5 +1,6 @@
+ import { jsx as _jsx } from "react/jsx-runtime";
+ import { requireNativeView } from 'expo';
++import { useRef } from 'react';
+ import { createViewModifierEventListener } from '../modifiers/utils';
+ import { ListForEach } from './ListForEach';
+ export { ListForEach } from './ListForEach';
+@@ -10,15 +11,32 @@ function transformListProps(props) {
          modifiers,
          ...modifiers ? createViewModifierEventListener(modifiers) : undefined,
          ...restProps,
@@ -122,7 +330,49 @@ index 35e91fc87448e062bc43cec99c3e82a8b2b517b5..9d743fc2bac2e3812a3d59203a38bb5f
 +        onEditingChange: ({ nativeEvent: { editing, selection } })=>props?.onEditingChange?.(editing, selection)
      };
  }
++// Whether two selections name the same rows in the same order.
++function sameSelection(a, b) {
++    if (a === b) return true;
++    if (a === undefined || b === undefined || a.length !== b.length) return false;
++    return a.every((value, index)=>value === b[index]);
++}
++// Counts every change of the selection React hands the list, so the native list takes each one, even one that returns to a value it held before (a tapped row handed back and then none) before SwiftUI read the first.
++function useSelectionRevision(selection) {
++    const last = useRef({ selection, revision: 0 });
++    if (!sameSelection(last.current.selection, selection)) {
++        last.current = { selection, revision: last.current.revision + 1 };
++    }
++    return last.current.revision;
++}
  /**
+  * A list component that renders its children using a native SwiftUI `List`.
+  */ export function List(props) {
+     const { children, ...nativeProps } = props;
++    const selectionRevision = useSelectionRevision(nativeProps.selection);
+     return /*#__PURE__*/ _jsx(ListNativeView, {
+         ...transformListProps(nativeProps),
++        selectionRevision,
+         children: children
+     });
+ }
+diff --git a/build/swift-ui/ScrollView/index.d.ts b/build/swift-ui/ScrollView/index.d.ts
+index 9e0ebc2bd9876dc7f5b5f0d9598519012c7eec70..0b1d2cbe5084438c747cbcca3c25096854293f87 100644
+--- a/build/swift-ui/ScrollView/index.d.ts
++++ b/build/swift-ui/ScrollView/index.d.ts
+@@ -22,6 +22,13 @@ export type ScrollGeometry = {
+     contentWidth: number;
+     /** Total height of the scrollable content, in points. */
+     contentHeight: number;
++    /** The insets SwiftUI applies to the content, the safe area and a bar over it included, in points; at its top the list stands at `contentOffsetY === -contentInsets.top`. */
++    contentInsets: {
++        top: number;
++        leading: number;
++        bottom: number;
++        trailing: number;
++    };
+ };
+ export interface ScrollViewProps extends CommonViewModifierProps {
+     children: React.ReactNode;
 diff --git a/build/swift-ui/Toolbar/index.d.ts b/build/swift-ui/Toolbar/index.d.ts
 index aeb1191459d01444aadc4ccbc78d77592347a02b..a338ed8bcff89448528ff11efd8dfb79187e7865 100644
 --- a/build/swift-ui/Toolbar/index.d.ts
@@ -210,6 +460,67 @@ index 56dc559f87456e0b6b86f1b91529d9395d4c6a61..495964269db54444a1344d045cb893a4
      }
    }
  }
+diff --git a/ios/DataListForEachView.swift b/ios/DataListForEachView.swift
+index 54537d46a6cca2858468222db5378de244d3327f..eaf1adca7696b087a7b6e287e4e7e328c1538ad4 100644
+--- a/ios/DataListForEachView.swift
++++ b/ios/DataListForEachView.swift
+@@ -66,7 +66,11 @@ struct DataListForEachItemView: ExpoSwiftUI.View {
+   }
+ }
+ 
+-final class DataListForEachPoolProps: ExpoSwiftUI.ViewProps {}
++final class DataListForEachPoolProps: ExpoSwiftUI.ViewProps {
++  // Each slot's item key, in the slots' order (patched), so a row finds its slot by its key, and
++  // every row reads its slot again when one changes item.
++  @Field var slotKeys: [String] = []
++}
+ 
+ // Holds the recycled slots, so mounting a slot never republishes the list's own props.
+ struct DataListForEachPoolView: ExpoSwiftUI.View {
+@@ -117,13 +121,15 @@ private struct DataListForEachRow: View {
+   @State private var appeared = false
+   @State private var visibilityID = UUID()
+ 
+-  // Slots are the pool's children; JS assigns item `index` to slot `index % count`.
+-  // Reading them here, not in the parent, keeps the row current when the slot count changes.
++  // Slots are the pool's children, each holding the item its key names in `slotKeys` (patched), so
++  // a slot keeps its item as others land above it. Reading them here, not in the parent, keeps the
++  // row current when the slots change.
+   private var slot: DataListForEachItemView? {
+-    guard let slots = poolProps.children, !slots.isEmpty else {
++    guard let slots = poolProps.children, let at = poolProps.slotKeys.firstIndex(of: itemKey),
++      slots.indices.contains(at) else {
+       return nil
+     }
+-    return slots[index % slots.count].childView as? DataListForEachItemView
++    return slots[at].childView as? DataListForEachItemView
+   }
+ 
+   // A `Group`, not a stack, so the row's traits reach `List`.
+@@ -186,8 +192,10 @@ private struct DataListForEachSlotContent: View {
+   // we use this state so swiftui re-layouts when the slot is reused for a different item
+   @State private var showsContent = false
+ 
++  // Note that a slot shows its content wherever it holds the row's item (patched), since it is found
++  // by that item's key, so an item that only shifts never stands as its placeholder.
+   private var matches: Bool {
+-    props.itemKey == itemKey && props.index == index && props.revision == revision
++    props.itemKey == itemKey
+   }
+ 
+   var body: some View {
+@@ -238,8 +246,10 @@ private final class DataListForEachWindow: ObservableObject {
+       return
+     }
+     revision = props.revision
+-    sizes.removeAll()
+     let positions = Dictionary(uniqueKeysWithValues: props.itemKeys.enumerated().map { ($0.element, $0.offset) })
++    // Note that a row still listed keeps the size it was measured at (patched), since sizes are
++    // keyed by item, so a change to the data sizes no placeholder anew but the new rows'.
++    sizes = sizes.filter { positions[$0.key] != nil }
+     appeared = positions.filter { appeared[$0.key] != nil }
+     visibilityTokens = visibilityTokens.filter { positions[$0.key] != nil }
+     lastSent = []
 diff --git a/ios/ImageView.swift b/ios/ImageView.swift
 index 170de73445439a3ba4e5495643ee5f7c3eb332ab..474c462fe54f6aab8eedbc717f8fabdadf6d89b2 100644
 --- a/ios/ImageView.swift
@@ -357,13 +668,15 @@ index 170de73445439a3ba4e5495643ee5f7c3eb332ab..474c462fe54f6aab8eedbc717f8fabda
                let url = URL(string: url),
                let data = try? Data(contentsOf: url),
 diff --git a/ios/ListView.swift b/ios/ListView.swift
-index bb93701e0b8b3e92d0e57490eedd8e0e5048ff7f..6deb490e1bfb0ec626fa760cdffdee49483121bb 100644
+index bb93701e0b8b3e92d0e57490eedd8e0e5048ff7f..5272dd651725a95f1d2436044617be4da519fbf7 100644
 --- a/ios/ListView.swift
 +++ b/ios/ListView.swift
-@@ -5,13 +5,17 @@ import SwiftUI
+@@ -5,13 +5,19 @@ import SwiftUI
  
  final class ListProps: UIBaseViewProps {
    @Field var selection: [Either<String, Double>]?
++  // How many times React changed the selection it hands the list, so a change that returns to an earlier value before SwiftUI reads the props, such as a row handed back and then none in two quick renders, still reaches the list's own selection, which comparing the selection alone would miss.
++  @Field var selectionRevision: Double = 0
 +  // Whether the list stands in edit mode, handed as a binding the system may write, so a two-finger drag down the rows can switch it on as Mail's does; nil leaves edit mode to the environment.
 +  @Field var editing: Bool?
    var onSelectionChange = EventDispatcher()
@@ -378,22 +691,24 @@ index bb93701e0b8b3e92d0e57490eedd8e0e5048ff7f..6deb490e1bfb0ec626fa760cdffdee49
  
    var body: some View {
      list
-@@ -21,7 +25,32 @@ struct ListView: ExpoSwiftUI.View {
+@@ -21,15 +27,40 @@ struct ListView: ExpoSwiftUI.View {
  
    @ViewBuilder
    private var list: some View {
 -    if props.selection != nil {
 +    if props.selection != nil, props.editing != nil {
-+      List(selection: $selection) {
-+        Children()
-+      }
+       List(selection: $selection) {
+         Children()
+       }
 +      .environment(\.editMode, $editMode)
-+      .onAppear {
-+        selection = Self.getHashableSetFromEither(props.selection)
+       .onAppear {
+         selection = Self.getHashableSetFromEither(props.selection)
 +        editMode = props.editing == true ? .active : .inactive
-+      }
-+      .onChange(of: props.selection) { newValue in
-+        selection = Self.getHashableSetFromEither(newValue)
+       }
+-      .onChange(of: props.selection) { newValue in
+-        selection = Self.getHashableSetFromEither(newValue)
++      .onChange(of: props.selectionRevision) { _ in
++        selection = Self.getHashableSetFromEither(props.selection)
 +      }
 +      .onChange(of: props.editing) { newValue in
 +        editMode = newValue == true ? .active : .inactive
@@ -409,10 +724,18 @@ index bb93701e0b8b3e92d0e57490eedd8e0e5048ff7f..6deb490e1bfb0ec626fa760cdffdee49
 +        handleEditingChange(editing: newMode == .active)
 +      }
 +    } else if props.selection != nil {
-       List(selection: $selection) {
-         Children()
++      List(selection: $selection) {
++        Children()
++      }
++      .onAppear {
++        selection = Self.getHashableSetFromEither(props.selection)
++      }
++      .onChange(of: props.selectionRevision) { _ in
++        selection = Self.getHashableSetFromEither(props.selection)
        }
-@@ -53,7 +82,25 @@ struct ListView: ExpoSwiftUI.View {
+       .onChange(of: selection) { newSelection in
+         handleSelectionChange(selection: newSelection)
+@@ -53,7 +84,25 @@ struct ListView: ExpoSwiftUI.View {
        }
        return nil
      }
@@ -510,6 +833,43 @@ index a9e0dac9d371043fa9a99c1b7b6b9a0916dfbd50..a890f4f4ec8e5e27f26b918ca7f87a61
        return font
      }
  
+diff --git a/ios/Modifiers/ScrollObservationModifiers.swift b/ios/Modifiers/ScrollObservationModifiers.swift
+index 46d8585e2886489f2af7d7c8b523769d691e126c..b22aa5687fbbbfe29bab822b92f21265df18def2 100644
+--- a/ios/Modifiers/ScrollObservationModifiers.swift
++++ b/ios/Modifiers/ScrollObservationModifiers.swift
+@@ -79,6 +79,7 @@ internal struct ScrollGeometryPayload: Equatable {
+   let containerHeight: CGFloat
+   let contentWidth: CGFloat
+   let contentHeight: CGFloat
++  let contentInsets: EdgeInsets
+ 
+   var dictionary: [String: Any] {
+     [
+@@ -87,7 +88,13 @@ internal struct ScrollGeometryPayload: Equatable {
+       "containerWidth": containerWidth,
+       "containerHeight": containerHeight,
+       "contentWidth": contentWidth,
+-      "contentHeight": contentHeight
++      "contentHeight": contentHeight,
++      "contentInsets": [
++        "top": contentInsets.top,
++        "leading": contentInsets.leading,
++        "bottom": contentInsets.bottom,
++        "trailing": contentInsets.trailing
++      ]
+     ]
+   }
+ }
+@@ -101,7 +108,8 @@ extension ScrollGeometryPayload {
+       containerWidth: geometry.containerSize.width,
+       containerHeight: geometry.containerSize.height,
+       contentWidth: geometry.contentSize.width,
+-      contentHeight: geometry.contentSize.height
++      contentHeight: geometry.contentSize.height,
++      contentInsets: geometry.contentInsets
+     )
+   }
+ }
 diff --git a/ios/Modifiers/View+ModifierArray.swift b/ios/Modifiers/View+ModifierArray.swift
 index c88003a444c8f5bd75b505cedf1d9abdb4c927e7..36f294f1ddc05b21b8c69665d23c5a00da083df6 100644
 --- a/ios/Modifiers/View+ModifierArray.swift
@@ -534,10 +894,63 @@ index c88003a444c8f5bd75b505cedf1d9abdb4c927e7..36f294f1ddc05b21b8c69665d23c5a00
      }
    }
 diff --git a/ios/Modifiers/ViewModifierRegistry.swift b/ios/Modifiers/ViewModifierRegistry.swift
-index 07a856574df36a69b802bd483caf4e33ae05a976..c5515aa0924c6df2dfba85ac25d6177097e428e5 100644
+index 07a856574df36a69b802bd483caf4e33ae05a976..8954a4e52da3a47852d08bb9942c702efb49cf53 100644
 --- a/ios/Modifiers/ViewModifierRegistry.swift
 +++ b/ios/Modifiers/ViewModifierRegistry.swift
-@@ -1623,7 +1623,8 @@ public class ViewModifierRegistry {
+@@ -927,12 +927,11 @@ internal struct StableViewModifier: ViewModifier {
+   let params: [String: Any]
+   weak var appContext: AppContext?
+   let dispatcher: EventDispatcher
++  // The modifier this place in the view graph last built, which a body run again with the same params and dispatcher reuses.
++  @State private var built = BuiltViewModifier()
+ 
+   func body(content: Content) -> some View {
+-    if let type = params["$type"] as? String,
+-      let appContext,
+-      let factory = ViewModifierRegistry.shared.modifierFactories[type],
+-      let modifier = try? factory(params, appContext, dispatcher) {
++    if let modifier = built.modifier(params: params, appContext: appContext, dispatcher: dispatcher) {
+       content.modifier(AnyViewModifier(modifier))
+     } else {
+       content
+@@ -940,6 +939,36 @@ internal struct StableViewModifier: ViewModifier {
+   }
+ }
+ 
++/**
++ * The modifier a `StableViewModifier` last built, with the params and the dispatcher it was built from.
++ * A modifier is a `Record` read field by field through Mirror and dynamic casts, which every run of the
++ * wrapper's body paid again, each layout pass of a page and each redraw of its view, though its params
++ * had not changed. It is built again only when the params differ by value or the dispatcher is another.
++ */
++private final class BuiltViewModifier {
++  private var params: NSDictionary?
++  private weak var dispatcher: EventDispatcher?
++  private var modifier: (any ViewModifier)?
++
++  func modifier(params: [String: Any], appContext: AppContext?, dispatcher: EventDispatcher) -> (any ViewModifier)? {
++    if let modifier, self.dispatcher === dispatcher, let held = self.params, held.isEqual(to: params) {
++      return modifier
++    }
++    guard let type = params["$type"] as? String,
++      let appContext,
++      let factory = ViewModifierRegistry.shared.modifierFactories[type],
++      let made = try? factory(params, appContext, dispatcher) else {
++      self.params = nil
++      self.modifier = nil
++      return nil
++    }
++    self.params = params as NSDictionary
++    self.dispatcher = dispatcher
++    self.modifier = made
++    return made
++  }
++}
++
+ internal struct AnimationModifier: ViewModifier, Record {
+   @Field var animation: AnimationConfig
+   @Field var animatedValue: Either<Double, Bool>?
+@@ -1623,7 +1652,8 @@ public class ViewModifierRegistry {
      _ type: String,
      to text: Text,
      appContext: AppContext,
@@ -547,7 +960,7 @@ index 07a856574df36a69b802bd483caf4e33ae05a976..c5515aa0924c6df2dfba85ac25d61770
    ) -> Text {
      switch type {
      case "bold":
-@@ -1634,7 +1635,7 @@ public class ViewModifierRegistry {
+@@ -1634,7 +1664,7 @@ public class ViewModifierRegistry {
        return text.monospacedDigit()
      case "font":
        guard let modifier = try? FontModifier(from: params, appContext: appContext) else { return text }

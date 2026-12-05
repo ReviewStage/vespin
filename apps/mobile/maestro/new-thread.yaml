@@ -1,27 +1,16 @@
-# new-thread.yaml -- a thread's box turned to start a new thread with its agent from the composer's +, and back, its line asking for the new thread while it is on.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 ---
-# Launched on the host's Inbox fixture, as `answer.yaml` is, so no server is
-# reached. Nothing is sent: the flow shows the box's two states and the
-# switch that moves between them.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
-# Note that the launch is waited out by the Inbox's first row before the row
-# is scrolled to, since a phone's scroll starts at once and read SpringBoard
-# on a loaded runner (scripts/maestro-launch-waits.mjs).
 - extendedWaitUntil:
-    visible: "Verify the digest's sender domain"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "acceptInvite can add a member twice"
-# Note that the row is tapped again while the Inbox's scopes still stand, the list alone showing them, because a tap right after the list draws, as at launch on the folded Duo, can leave the list in front.
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000004"
 - waitForAnimationToEnd
 - runFlow:
     when:
@@ -30,9 +19,6 @@ appId: dev.vespin.ios
       - tapOn: "acceptInvite can add a member twice"
 - assertVisible: "Reply"
 - waitForAnimationToEnd
-# New thread, from the composer's +: a switch named for the agent, which has
-# the box ask for a new thread, its Send never reading Got it, since the next
-# send starts one rather than settling.
 - tapOn:
     id: "composer-add"
 - assertVisible: "Send as a new thread to.*"
@@ -42,7 +28,6 @@ appId: dev.vespin.ios
 - assertVisible: "Start a new thread"
 - assertNotVisible: "Got it"
 - takeScreenshot: new-thread-box
-# Turning the switch off has the box reply again.
 - tapOn:
     id: "composer-add"
 - tapOn: "Send as a new thread to.*"

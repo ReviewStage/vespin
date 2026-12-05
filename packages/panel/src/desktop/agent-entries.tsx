@@ -1,7 +1,3 @@
-/**
- * agent-entries.tsx -- the task's agents as rows in their tabs' look, which History and ⌘K list them by.
- */
-
 import type { AgentSummary } from "@repo/features/agent-wire";
 import type { EditReader } from "@repo/ui/actor-model";
 import { agentTab, sameTab } from "@repo/ui/tab-strip-model";
@@ -14,18 +10,8 @@ import type { AgentsControl } from "../tasks/use-agents.js";
 import type { MainTabsControl } from "../tasks/use-main-tabs.js";
 import type { AddEntry, HeldTranscripts } from "./strip-tabs.js";
 
-/** The section the task's agents stand under where they are listed among other things, as ⌘K lists them, and the details' way back names. */
-export const AGENTS_SECTION = "Agents";
+const AGENTS_SECTION = "Agents";
 
-/**
- * Each of the task's agents in the order started, or of those given (`listed`), as History lists a closed
- * or an archived one (`agent-history.tsx`) and ⌘K finds it, in its
- * tab's look: its harness's mark wearing where it stands, and at its end
- * what every agent row ends in (`agentSummaryEnd`): a teammate's face where
- * the reader did not start it, then a failure, as its tab does. Picking an agent
- * whose tab is open chooses that tab rather than opening another, as a
- * browser's tab search does.
- */
 export function agentEntries(
   main: Pick<MainTabsControl, "tab" | "onChoose">,
   agents: AgentsControl,
@@ -45,7 +31,6 @@ export function agentEntries(
         replayMasked: true,
       },
       endMark: agentSummaryEnd(agent, directory),
-      // Note that a caller handing what its tabs hold gets the card its tab hangs; ⌘K and the summary hang theirs themselves.
       card:
         held === undefined ? undefined : (
           <AgentTabCard

@@ -1,21 +1,5 @@
 import { Schema } from "effect";
 
-/**
- * checkout-identity.ts -- who a coding agent's commits are by, and the one step that sets it in its checkout, whichever machine the checkout stands on.
- *
- * The service settles the identity once per checkout, through the coding
- * agent's own reads (`packages/service`'s `coder-host/checkout.ts`): the
- * developer's GitHub account, the account a member's own token belongs to,
- * or our GitHub App's bot. A cloud sandbox has it set as its checkout
- * deepens (`repository-shell.ts`'s `setCheckoutIdentity`); a device has it
- * handed on the launch line (`device-agent-wire.ts`) and sets it in the
- * agent's own repository before the runner starts
- * (`@repo/host`'s `compose-local-agents.ts`). Both run this script, in the
- * checkout, with the identity in these variables, so neither splices a name
- * into shell text and the two can never set it differently.
- */
-
-/** A git identity as git takes it: a name and an address. */
 export const checkoutIdentitySchema = Schema.Struct({
   name: Schema.String,
   email: Schema.String,
@@ -23,27 +7,51 @@ export const checkoutIdentitySchema = Schema.Struct({
 
 export type CheckoutIdentity = typeof checkoutIdentitySchema.Type;
 
-/** The variables the script reads the identity from. */
 export const CHECKOUT_IDENTITY_VARIABLE = {
   NAME: "APP_GIT_NAME",
   EMAIL: "APP_GIT_EMAIL",
 } as const;
 
-/**
- * The identity set in the checkout's own config, never a global one, so the
- * agent's commits are by whoever the checkout names wherever git reads them.
- * Run with the checkout as its working directory.
- */
-export const CHECKOUT_IDENTITY_SCRIPT = [
+export const CHECKOUT_IDENTITY_EXIT = {
+  UNSET: 3,
+} as const;
+
+const { NAME, EMAIL } = CHECKOUT_IDENTITY_VARIABLE;
+
+const CONFIG_LOCK_TRIES = 5;
+
+const OWN_CONFIG = [
+  'if [ "$(git rev-parse --path-format=absolute --git-dir)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ]; then',
+  "  own=--local",
+  "else",
+  "  tries=0",
+  '  until [ "$(git config --bool --get extensions.worktreeConfig)" = true ] || git config extensions.worktreeConfig true; do',
+  "    tries=$((tries + 1))",
+  `    if [ "$tries" -ge ${CONFIG_LOCK_TRIES} ]; then exit 1; fi`,
+  "    sleep 1",
+  "  done",
+  "  own=--worktree",
+  "fi",
+];
+
+const SET_HANDED = [
+  `git config "$own" user.name "$${NAME}"`,
+  `git config "$own" user.email "$${EMAIL}"`,
+];
+
+export const CHECKOUT_IDENTITY_SCRIPT = ["set -e", ...OWN_CONFIG, ...SET_HANDED].join("\n");
+
+export const CHECKOUT_IDENTITY_KEPT_SCRIPT = [
   "set -e",
-  `git config user.name "$${CHECKOUT_IDENTITY_VARIABLE.NAME}"`,
-  `git config user.email "$${CHECKOUT_IDENTITY_VARIABLE.EMAIL}"`,
+  ...OWN_CONFIG,
+  'if [ -n "$(git config "$own" --get user.name)" ] && [ -n "$(git config "$own" --get user.email)" ]; then exit 0; fi',
+  `if [ -z "$${EMAIL}" ]; then exit ${CHECKOUT_IDENTITY_EXIT.UNSET}; fi`,
+  ...SET_HANDED,
 ].join("\n");
 
-/** The script's variables for the identity given. */
 export function checkoutIdentityEnv(identity: CheckoutIdentity) {
   return {
-    [CHECKOUT_IDENTITY_VARIABLE.NAME]: identity.name,
-    [CHECKOUT_IDENTITY_VARIABLE.EMAIL]: identity.email,
+    [NAME]: identity.name,
+    [EMAIL]: identity.email,
   } satisfies Readonly<Record<string, string>>;
 }

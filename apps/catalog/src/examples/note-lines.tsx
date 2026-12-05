@@ -14,26 +14,12 @@ import {
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * note-lines.tsx -- the centered line a combobox says where its rows would
- * stand, the same line as a status, and the quiet list line at the start of
- * a room, and the line that stands at a sidebar's rows' inset; a
- * transcript's quiet line, selectable, and its trail led by a glyph and
- * naming the agents that continued it, wrapping in a narrow column; and
- * the trails a coding agent's session leaves: compacted, with and without
- * the tokens it held, started afresh, and moved to a Mac or the cloud; and
- * a turn cut off and carried on, twice in a row, each folding the words the
- * agent was sent.
- */
-
-/** What a carry-on sends the agent, as the service words it. */
 const CARRY_ON_SENT =
   `From ${PRODUCT_NAME}: your previous turn was interrupted before it ended: your run stopped answering before the turn ended. ` +
   "Nothing was sent to you meanwhile. Whatever that turn had under way may be half done: " +
   "check the state of your work first, your files, your branch, and any command or background task it had running, " +
   "then carry on from where it stopped. If it had finished, say so and end your turn.";
 
-/** Nothing happens on a press: the catalog opens nowhere. */
 function press(): void {}
 
 function NoteLines(): React.JSX.Element {
@@ -46,7 +32,7 @@ function NoteLines(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="note-line-status" title="Centered, announced">
         <div className="catalog-frame">
-          <NoteLine status>Reading the task’s agents…</NoteLine>
+          <NoteLine status>Reading the task’s agents</NoteLine>
         </div>
       </CatalogSection>
       <CatalogSection id="note-line-list" title="List">

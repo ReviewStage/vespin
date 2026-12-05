@@ -10,6 +10,7 @@ import {
   agentAttachmentsSchema,
   agentMessagesAnswerSchema,
   applyMessagesPage,
+  base64Bytes,
   DEVICE_STANDING,
   deviceStanding,
 } from "./agent-wire.js";
@@ -65,10 +66,8 @@ test("a device reads as there until it has missed four beats, as offline only on
       deviceStanding({ sinceBeatMs: 50_000, sinceReadMs: 5_000 }, false),
       deviceStanding({ sinceBeatMs: 66_000, sinceReadMs: 5_000 }, false),
       deviceStanding({ sinceBeatMs: 66_000, sinceReadMs: 5_000 }, true),
-      // The read found the beat 50 seconds old, and the window has heard nothing since: a read late or slow, not a device gone.
       deviceStanding({ sinceBeatMs: 50_000 + 31_000, sinceReadMs: 31_000 }, false),
       deviceStanding({ sinceBeatMs: 50_000 + 600_000, sinceReadMs: 600_000 }, false),
-      // A read that found the beat already 66 seconds old, but too long ago to stand.
       deviceStanding({ sinceBeatMs: 66_000 + 40_000, sinceReadMs: 40_000 }, false),
     ],
     [
@@ -82,7 +81,6 @@ test("a device reads as there until it has missed four beats, as offline only on
   );
 });
 
-/** A 1×1 GIF89a's parts, laid out by hand from the GIF spec: its header and screen with a two-color table, one frame with its control extension, and its trailer. */
 const GIF_HEAD = [
   0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
   0xff, 0xff, 0xff,
@@ -111,14 +109,12 @@ test("a message carries a still GIF and refuses an animated one, which no model 
   assert.equal(decode([gifAttachment(1)])._tag, "Some");
   assert.equal(decode([gifAttachment(2)])._tag, "None");
 
-  // A GIF cut off inside its one frame is no still a model can read.
   const cut = btoa(String.fromCharCode(...GIF_HEAD, 0x2c));
   assert.equal(decode([{ name: "cut.gif", mediaType: "image/gif", data: cut }])._tag, "None");
 });
 
 test("a message carries a binary file as a file of any other kind, never as a text file, which must spell UTF-8", () => {
   const decode = Schema.decodeUnknownOption(agentAttachmentsSchema);
-  // A zip's local file header: its signature, then a NUL and a byte no UTF-8 text holds.
   const zip = btoa(String.fromCharCode(0x50, 0x4b, 0x03, 0x04, 0x00, 0xff));
 
   assert.equal(
@@ -126,4 +122,13 @@ test("a message carries a binary file as a file of any other kind, never as a te
     "Some",
   );
   assert.equal(decode([{ name: "notes.zip", mediaType: "text/plain", data: zip }])._tag, "None");
+});
+
+test.each([
+  ["AA==", 1],
+  ["AAA=", 2],
+  ["AAAA", 3],
+  ["AAAAAA", 4],
+])("base64Bytes counts the bytes %j spells, padded or not: %i", (base64, bytes) => {
+  assert.equal(base64Bytes(base64), bytes);
 });

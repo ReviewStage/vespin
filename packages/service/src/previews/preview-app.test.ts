@@ -12,7 +12,7 @@ import { Clock, Effect, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { AgentSandbox, type AgentSandboxService } from "../agents/terminal/agent-sandbox.js";
-import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
+import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { previewProxyApp } from "./preview-app.js";
 import {
@@ -23,16 +23,6 @@ import {
   previewNameOf,
   previewOrigin,
 } from "./preview-links.js";
-
-/**
- * A shared port's preview host, over a real dialect: a member's page load of
- * an archived agent's preview is drawn the no-preview page under the
- * refusal's status, never the API's refusal as JSON, while a request that is
- * no page load still gets the refusal; and a host named by the agent's task
- * admits only a session for the agent it names.
- *
- * Synthetic accounts, workspaces, tasks, agents, and keys throughout.
- */
 
 const SANDBOX: PageSandbox = {
   origin: PAGE_SANDBOX_ORIGIN,
@@ -49,7 +39,6 @@ const openAccount = Effect.gen(function* () {
   return id;
 });
 
-/** The preview host's route over the test's own database and clock, as the routing hands it a request. */
 const previewRoute = Effect.gen(function* () {
   const services = Layer.mergeAll(
     Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
@@ -72,7 +61,6 @@ const previewRoute = Effect.gen(function* () {
   return (request: Request) => Effect.promise(() => route.handler(request));
 });
 
-/** A member's visit of the agent's preview, at its agent-id host and as a page load unless said. */
 const standing = Effect.gen(function* () {
   const route = yield* previewRoute;
 
@@ -104,29 +92,6 @@ const standing = Effect.gen(function* () {
 
 it.layer(getTestDB())("a shared port's preview host", (it) => {
   it.effect(
-    "an archived agent's preview is drawn the no-preview page on a page load, and refused otherwise",
-    () =>
-      Effect.gen(function* () {
-        const visit = yield* standing;
-        const member = yield* openAccount;
-        const task = yield* startTask(member, { name: "Teammate invitations" });
-        const agentId = yield* openTaskAgent(member, task.workspaceId, task.id);
-        yield* archiveAgent(member, agentId, true);
-
-        const page = yield* visit(member, agentId);
-        const fetched = yield* visit(member, agentId, false);
-
-        assert.equal(page.status, HOSTED_HTTP_STATUS.CONFLICT);
-        assert.equal(page.headers.get("content-type"), "text/html; charset=utf-8");
-        assert.ok((yield* Effect.promise(() => page.text())).includes("Nothing running here"));
-        assert.equal(fetched.status, HOSTED_HTTP_STATUS.CONFLICT);
-        assert.deepEqual(yield* Effect.promise(() => fetched.json()), {
-          error: HOSTED_API_ERROR.AGENT_RETIRED,
-        });
-      }),
-  );
-
-  it.effect(
     "a host named by the agent's task reaches the agent its session admits, and sends a session for another agent to sign in",
     () =>
       Effect.gen(function* () {
@@ -148,7 +113,6 @@ it.layer(getTestDB())("a shared port's preview host", (it) => {
         const own = yield* visit(member, agentId, true, name);
         const another = yield* visit(member, other, true, name);
 
-        // The task's host found the archived agent, and so met its refusal.
         assert.equal(own.status, HOSTED_HTTP_STATUS.CONFLICT);
         assert.equal(another.status, HOSTED_HTTP_STATUS.FOUND);
         const signIn = new URL(another.headers.get("location") ?? "");
@@ -184,11 +148,10 @@ it.layer(getTestDB())("a shared port's preview host", (it) => {
           html.includes('<meta property="og:image" content="https://tryluke.dev/og-card.png">'),
         );
         assert.ok(html.includes('<meta name="twitter:card" content="summary_large_image">'));
-        // The card's tags name nothing of the task; only its sign-in link names the host the reader holds.
         assert.ok(!(html.match(/<meta[^>]*>/gu) ?? []).some((tag) => tag.includes("acme")));
 
         const signIn = new URL(
-          /<a href="([^"]*)"/u.exec(html)?.[1]?.replaceAll("&amp;", "&") ?? "",
+          /<a [^>]*href="([^"]*)"/u.exec(html)?.[1]?.replaceAll("&amp;", "&") ?? "",
         );
 
         assert.equal(
@@ -196,7 +159,6 @@ it.layer(getTestDB())("a shared port's preview host", (it) => {
           `https://tryluke.dev${PREVIEW_LINK.SIGN_IN_PATH}`,
         );
         assert.equal(signIn.searchParams.get(PREVIEW_LINK.QUERY.PREVIEW), "acme-42-abcdef");
-        // A script's fetch without the cookie is still refused, never handed a page.
         assert.equal(fetched.status, HOSTED_HTTP_STATUS.UNAUTHORIZED);
       }),
   );

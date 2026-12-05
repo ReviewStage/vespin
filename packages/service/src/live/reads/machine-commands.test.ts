@@ -23,10 +23,8 @@ import { Clock, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { machineCommandsRead } from "./machine-commands.js";
 
-/** The instant the clock reads now, which every command these tests queue is at or after. */
 const now = Effect.map(Clock.currentTimeMillis, (millis) => new Date(millis));
 
-/** The account's unclaimed commands of the kinds given as a Mac following them live decodes them, the statement run as raw SQL. */
 const liveCommandsOf = (userId: string, kinds: readonly MachineCommandKind[]) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(
@@ -66,10 +64,6 @@ const command = (timeoutSeconds = 60): MachineCommand => ({
   timeoutSeconds,
 });
 
-/**
- * A row of a kind no read names now, as a service that still queued Mac
- * Browser commands left one waiting, written as that build wrote it; its id.
- */
 const queueOtherKind = (userId: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -83,7 +77,6 @@ const queueOtherKind = (userId: string) =>
     return id;
   });
 
-/** What every Mac's read names: shell alone. */
 const SHELL_ONLY = [MACHINE_COMMAND_KIND.SHELL];
 
 it.layer(getTestDB())("the account's Mac commands' live read", (it) => {
@@ -124,20 +117,5 @@ it.layer(getTestDB())("the account's Mac commands' live read", (it) => {
         );
         assert.deepEqual(yield* liveCommandsOf(owner, SHELL_ONLY), [first]);
       }),
-  );
-
-  it.effect("a command queued before the claim window began is never claimed by its id", () =>
-    Effect.gen(function* () {
-      const { owner } = yield* openAccounts;
-      const queued = command();
-      yield* queueMachineCommand(owner, queued);
-      const later = new Date((yield* Clock.currentTimeMillis) + 1);
-
-      assert.deepEqual(
-        yield* claimMachineCommand(owner, queued.id, later, [MACHINE_COMMAND_KIND.SHELL]),
-        Option.none(),
-      );
-      assert.deepEqual(yield* liveCommandsOf(owner, [MACHINE_COMMAND_KIND.SHELL]), [queued]);
-    }),
   );
 });

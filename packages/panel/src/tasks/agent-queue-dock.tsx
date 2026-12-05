@@ -35,31 +35,6 @@ import { KeptFileChips, WordFilesOf } from "./agent-pictures.js";
 import { filesBesideWords } from "./file-chips.js";
 import { SentWords } from "./skill-chip.js";
 
-/**
- * agent-queue-dock.tsx -- the messages queued behind an agent's running turn, docked over its message box, under its to-do list and its pull request.
- *
- * One row a message, its words drawn as its bubble draws them once sent
- * (`SentWords`), chips and all, on one line, fading out where they run
- * past it, and its files under them as the bubble draws its own
- * (`KeptFileChips`), an image as its thumbnail, and at its end the face of
- * whoever queued it where that is not the reader (`queuerOf`), as a line
- * someone else sent stands under its sender, leading with the queue's
- * glyph, which gives way to the handle it is dragged by as the row is
- * hovered (`tasks.css`) where another row stands to move it past; on
- * hover, Steer sends it into the turn now, the pencil takes it into the
- * message box to edit (`agent-composer.tsx`), and
- * the trash deletes it, asking first, since nothing brings its words and
- * files back. A message being edited stays in its place, muted, the queue
- * stopping at it, with Cancel on its row in every window that may change
- * the queue, so one left standing by a window gone is canceled from any
- * other. Any member who may message the agent changes every message in
- * it, whoever queued it; a reader who may not finds no press.
- * A queue standing paused says why
- * over its rows, after a Stop in the quiet tone and after a refusal in the
- * danger one, with Resume. Nothing is drawn while none is queued.
- */
-
-/** A queued message's files as a line's chips: each by its name, read by the id the queue names it under where it names one. */
 function queuedFileChips(message: QueuedMessage) {
   return (message.files ?? []).map((file) => ({
     name: file.name,
@@ -69,18 +44,8 @@ function queuedFileChips(message: QueuedMessage) {
   }));
 }
 
-/** Someone the directory names nobody for, whose message it still is not the reader's. */
 const UNNAMED_QUEUER: Actor = { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED };
 
-/**
- * Who queued a message, where it is someone other than the reader: a member
- * by their face, one who left grayed, and anyone else as someone. Nobody for
- * the reader's own, as their own sent line names nobody; for a line that
- * went as an automation, GitHub, or another agent (`from`), whose sender the
- * queue names by name alone; for a row that names no queuer; and while the
- * directory has not read the members, so no face stands in for one it
- * would name.
- */
 function queuerOf(message: QueuedMessage, directory: Directory): Actor | undefined {
   const { queuedBy } = message;
   const { members, readerId, former } = directory;
@@ -98,7 +63,6 @@ function queuerOf(message: QueuedMessage, directory: Directory): Actor | undefin
     : personActor({ userId: queuedBy, name: known.name }, members, readerId, former);
 }
 
-/** What asking to delete a queued message says. */
 const DELETE_QUESTION: DialogQuestion = {
   title: QUEUE_DELETE_QUESTION.TITLE,
   body: QUEUE_DELETE_QUESTION.BODY,
@@ -108,10 +72,8 @@ const DELETE_QUESTION: DialogQuestion = {
   replayUnmasked: true,
 };
 
-/** The dock: the paused header where the queue stands paused, then a row per queued message. */
 export function AgentQueueDock({
   messages,
-  controls,
   paused,
   editing,
   onMove,
@@ -122,26 +84,18 @@ export function AgentQueueDock({
   onResume,
 }: {
   messages: readonly QueuedMessage[];
-  /** Whether the reader may change the queue, every message in it whoever queued it: any member who may message the agent. */
-  controls: boolean;
   paused: QueuePaused | undefined;
-  /** The message the box is editing, by its id; none while none is. */
   editing: string | undefined;
-  /** Gives up the edit of the message on its row, this box's own or one another window left standing. */
   onCancelEdit: (message: QueuedMessage) => void;
   onMove: (from: number, to: number) => void;
-  /** Steers a queued message into the turn under way or as the next; none while the agent's first launch boots, which takes no line until its machine is up. */
   onSteer: ((message: QueuedMessage) => void) | undefined;
-  /** Opens a queued message in the box to be written again; none while the box holds what its words must not join, such as a suggestion's draft. */
   onEdit: ((message: QueuedMessage) => void) | undefined;
-  /** Deletes the message once the dialog's Delete is pressed, answering how that went. */
   onDelete: (message: QueuedMessage) => Promise<ActionResult>;
   onResume: () => void;
 }): React.JSX.Element | null {
   const drag = useRowDrag(onMove, { handle: "[data-queue-handle]" });
   const directory = useMemberDirectory();
   const [doomed, setDoomed] = useState<QueuedMessage>();
-  // The question goes with its message, which a hand-off may send while it is asked.
   const asked = doomed !== undefined && messages.some((message) => message.id === doomed.id);
 
   const confirm = useConfirmDialog(
@@ -153,28 +107,24 @@ export function AgentQueueDock({
   );
 
   if (messages.length === 0) return null;
-  // Note that a lone message has nowhere to move, so it offers no handle.
-  const movable = controls && messages.length > 1;
+  const movable = messages.length > 1;
 
   return (
     <div className={`agent-queue-dock ${COMPOSER_DOCK_CLASS}`}>
-      {/* Note that a first launch's failed boot is said in the empty transcript, whose Retry lifts the pause. */}
       {paused === undefined || paused.because === QUEUE_PAUSE.BOOT_FAILED ? null : (
         <Banner
           look={BANNER_LOOK.INSET}
           tone={paused.because === QUEUE_PAUSE.REFUSED ? STATUS_TONE.DANGER : STATUS_TONE.NEUTRAL}
           glyph={<PauseIcon />}
           actions={
-            controls ? (
-              <Button
-                size={BUTTON_SIZE.COMPACT}
-                variant={BUTTON_VARIANT.QUIET}
-                icon={<PlayIcon />}
-                onClick={onResume}
-              >
-                {QUEUE_WORDS.RESUME}
-              </Button>
-            ) : undefined
+            <Button
+              size={BUTTON_SIZE.COMPACT}
+              variant={BUTTON_VARIANT.QUIET}
+              icon={<PlayIcon />}
+              onClick={onResume}
+            >
+              {QUEUE_WORDS.RESUME}
+            </Button>
           }
         >
           {pausedWords(paused)}
@@ -186,7 +136,6 @@ export function AgentQueueDock({
             const edited = message.id === editing || message.editing === true;
             const queuer = queuerOf(message, directory);
             const files = queuedFileChips(message);
-            // Note that the files the words name stand in them, so a row whose words name every file draws no line of files over them.
             const beside = filesBesideWords(files, message.text);
 
             return (
@@ -212,17 +161,13 @@ export function AgentQueueDock({
                     </OneLine>
                   </WordFilesOf>
                 }
-                attachments={
-                  // Note that the row holds the files the words do not name: one sent before markers, or named in code.
-                  beside.length === 0 ? undefined : <KeptFileChips files={beside} />
-                }
+                attachments={beside.length === 0 ? undefined : <KeptFileChips files={beside} />}
                 attachmentsOpen
                 meta={queuer === undefined ? undefined : <ActorRef actor={queuer} faceOnly />}
                 muted={edited}
                 actionsAt={edited ? LIST_ROW_ACTIONS.ALWAYS : LIST_ROW_ACTIONS.HOVER}
                 actions={
-                  // Note that a reader who may not message the agent may change nothing of its queue.
-                  !controls ? undefined : edited ? (
+                  edited ? (
                     <Button
                       size={BUTTON_SIZE.COMPACT}
                       variant={BUTTON_VARIANT.QUIET}

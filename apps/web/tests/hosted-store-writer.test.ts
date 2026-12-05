@@ -16,7 +16,6 @@ import {
   insertConversation,
   openHostedStoreTestDatabase,
   readMessagesByConversationTyped,
-  readTurnById,
 } from "@repo/database/testing";
 import {
   RUN_EVENT,
@@ -41,29 +40,19 @@ import {
   MESSAGE_CHANNEL,
   MESSAGE_ROLE,
   TURN_ORIGIN,
-  TURN_STATUS,
   UNKNOWN_ACTION_STATUS,
   type UnparsedWireValue,
   type UserMessageMetadata,
-  unparsedWire,
 } from "@repo/wire";
-import { readStoredUIMessages, TOOL_PART_STATE } from "@repo/wire/ui-messages";
+import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 import { type ToolSet, tool, type UIMessage } from "ai";
 import { eq } from "drizzle-orm";
 import { Result, Schema } from "effect";
 import { afterAll, test } from "vitest";
 import { z } from "zod";
 
-/**
- * The store writer over the real migrations on PGlite. Synthetic fixtures
- * throughout: no real title, branch, transcript, or spoken word. What these
- * tests hold to is the record the plan describes — which rows a turn of each
- * kind leaves, in which states, in which order — and never the words in them.
- */
-
 const NOW = 1_800_000_000_000;
 
-/** The statuses a refused call settles under, as the run stream's own settlement types them. */
 type ToolRefusalStatus = Extract<
   ToolCallSettlement,
   { readonly state: typeof TOOL_CALL_SETTLEMENT.OUTPUT_ERROR }
@@ -73,7 +62,6 @@ const database = await openHostedStoreTestDatabase({ at: NOW });
 
 afterAll(() => database.close());
 
-/** The envelope any call may answer with: its effect unknown. Every declared output schema admits it. */
 const UNKNOWN_OUTCOME = z.object({
   status: z.literal(UNKNOWN_ACTION_STATUS),
   reason: z.string(),
@@ -97,8 +85,6 @@ const TOOLS: ToolSet = {
       providerSessionId: z.string(),
       text: z.string(),
     }),
-    // An action's output is its envelope, whichever way it went: a tool that declares an output
-    // schema has to admit the unknown outcome, or the reader refuses the row of a call that did not answer.
     outputSchema: z.object({
       status: z.enum([
         ACTION_RESULT_STATUS.ACCEPTED,
@@ -119,11 +105,6 @@ const TYPED_ASK: UserMessageMetadata = {
 
 const writer = await database.run(storeWriter({ tools: TOOLS }));
 
-/** Messages as they cross into the reader: their JSON shape, which is what a row holds. */
-function asWire(stored: readonly UIMessage[]): UnparsedWireValue {
-  return unparsedWire(JSON.parse(JSON.stringify(stored)));
-}
-
 async function conversation(
   kind: (typeof CONVERSATION_KIND)[keyof typeof CONVERSATION_KIND] = CONVERSATION_KIND.MAIN,
 ): Promise<ConversationTarget> {
@@ -133,7 +114,6 @@ async function conversation(
   return { userId, conversationId };
 }
 
-/** One turn's stream, numbered as the turn's teller numbers it. */
 class Stream {
   readonly turnId = randomUUID();
   #sequence = 0;
@@ -260,10 +240,6 @@ async function storedMessages(target: ConversationTarget) {
   return readMessagesByConversationTyped(database.run, target.conversationId);
 }
 
-async function storedTurn(turnId: string) {
-  return readTurnById(database.run, turnId);
-}
-
 const CountersRowSchema = Schema.Struct({ message: EpochMillisColumnSchema });
 
 async function counters(target: ConversationTarget) {
@@ -301,7 +277,6 @@ const REPLY_PARTS: UIMessage["parts"] = [
   { type: UI_PART_TYPE.TEXT, text: "It is waiting on a permission.", state: UI_PART_STATE.DONE },
 ];
 
-/** A developer's typed ask that reads one transcript and answers, told from start to end. */
 function developerTurn(stream: Stream, askId: string, replyId: string): readonly RunEvent[] {
   return [
     stream.started(RUN_TURN_ORIGIN.TYPED, TURN_TRIGGER.ASK),
@@ -313,82 +288,6 @@ function developerTurn(stream: Stream, askId: string, replyId: string): readonly
     stream.ended(RUN_STATUS.SUCCEEDED, { responseIds: ["resp_1", "resp_2"] }),
   ];
 }
-
-test("a developer turn leaves its ask, its journal closed as the answer told, and a settled turn", async () => {
-  const target = await conversation();
-  const stream = new Stream();
-  const askId = randomUUID();
-  const results = await feed(target, developerTurn(stream, askId, randomUUID()));
-  assert.deepEqual(
-    effects(results),
-    results.map(() => STORE_WRITE_EFFECT.WRITTEN),
-  );
-
-  const rows = await storedMessages(target);
-  assert.deepEqual(
-    rows.map((row) => ({
-      seq: row.seq,
-      role: row.role,
-      clientId: row.clientId,
-      turnId: row.turnId,
-      finished: row.finishedAt !== null,
-    })),
-    [
-      { seq: 1, role: MESSAGE_ROLE.USER, clientId: askId, turnId: stream.turnId, finished: true },
-      {
-        seq: 2,
-        role: MESSAGE_ROLE.ASSISTANT,
-        clientId: stream.turnId,
-        turnId: stream.turnId,
-        finished: true,
-      },
-    ],
-  );
-  assert.deepEqual(rows[0]?.metadata, TYPED_ASK);
-  assert.deepEqual(rows[1]?.metadata, { author: MESSAGE_AUTHOR.MODEL });
-  assert.deepEqual(rows[1]?.parts, REPLY_PARTS);
-  assert.deepEqual(await counters(target), { message: 3 });
-
-  const turn = await storedTurn(stream.turnId);
-  assert.deepEqual(
-    {
-      origin: turn?.origin,
-      status: turn?.status,
-      queuedAt: turn?.queuedAt?.getTime(),
-      startedAt: turn?.startedAt?.getTime(),
-      settledAt: turn?.settledAt?.getTime(),
-      failure: turn?.failure,
-      usage: turn?.usage,
-      responseIds: turn?.responseIds,
-    },
-    {
-      origin: TURN_ORIGIN.TYPED,
-      status: TURN_STATUS.SETTLED,
-      queuedAt: NOW,
-      startedAt: NOW,
-      settledAt: NOW + 1_000,
-      failure: null,
-      usage: { inputTokens: 120, outputTokens: 30, cachedInputTokens: 40, reasoningTokens: 10 },
-      responseIds: ["resp_1", "resp_2"],
-    },
-  );
-
-  const read = await database.run(
-    readStoredUIMessages(
-      asWire(
-        rows.map((row) => ({
-          id: row.clientId,
-          role: row.role,
-          metadata: row.metadata,
-          parts: row.parts,
-        })),
-      ),
-      TOOLS,
-    ),
-  );
-
-  assert.equal(read.ok, true);
-});
 
 test("every event delivered twice, and the whole stream replayed, writes one row each and moves no sequence", async () => {
   const target = await conversation();

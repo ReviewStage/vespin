@@ -1,35 +1,53 @@
-/**
- * use-feed-threads.ts -- the Manager chat threads the Inbox feed lists, kept to one workspace: what the feed draws its Manager threads' cards from and the sidebar's Inbox count counts them from, so the two read the same threads.
- */
-
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
-import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
-import { managerThreadsQuery } from "../live-reads.js";
+import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { useMutation } from "@tanstack/react-query";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { actMutation } from "../act-mutations.js";
+import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useManagerWorkspaces } from "../task-list-collections.js";
 
-/** No Manager thread, before the threads read lands. */
 const NO_THREADS: readonly ManagerThreadView[] = [];
 
-/** The feed's Manager threads, and whether their read is still to land. */
 export interface FeedThreads {
   readonly threads: readonly ManagerThreadView[];
   readonly pending: boolean;
+  readonly older: (() => void) | undefined;
+  readonly olderFailed: boolean;
 }
 
-/**
- * The Manager chat threads the reader is in, of the Managers of
- * `workspaceId`, every workspace's where it names none. Note that the read
- * is the account's, every workspace's, so it is kept to the one the Inbox
- * lists, as its items are.
- */
 export function useFeedThreads(
   readerId: string | undefined,
   workspaceId: string | undefined,
 ): FeedThreads {
-  const read = useQuery(managerThreadsQuery(readerId));
+  const held = useHeld(managerThreadsQuery(readerId));
   const managerWorkspaces = useManagerWorkspaces();
-  const every = read.data?.threads ?? NO_THREADS;
+  const page = heldValue(held);
+  const pending = held.standing === HELD_STANDING.NEVER;
+  const before = page?.before;
+  const every = page?.threads ?? NO_THREADS;
+
+  const asked = useRef<number | undefined>(undefined);
+  const latest = useRef<number | undefined>(undefined);
+  const [failedAt, setFailedAt] = useState<number | undefined>(undefined);
+
+  const { mutate: readOlder } = useMutation({
+    ...actMutation(ACT_KIND.AGENTS_MANAGER_THREADS_OLDER),
+    onSettled: (answer, _error, variables) => {
+      if (variables.before !== latest.current) return;
+      const failed = answer === undefined || "failure" in answer;
+
+      if (failed) asked.current = undefined;
+      setFailedAt(failed ? variables.before : undefined);
+    },
+  });
+
+  const readBefore = useCallback(() => {
+    if (before === undefined || asked.current === before) return;
+    asked.current = before;
+    latest.current = before;
+    readOlder({ before });
+  }, [before, readOlder]);
 
   const threads = useMemo(
     () =>
@@ -39,5 +57,10 @@ export function useFeedThreads(
     [every, managerWorkspaces, workspaceId],
   );
 
-  return { threads, pending: read.isPending };
+  return {
+    threads,
+    pending,
+    older: before === undefined ? undefined : readBefore,
+    olderFailed: before !== undefined && failedAt === before,
+  };
 }

@@ -1,5 +1,3 @@
-// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's least row height, a list's rows held still as rows land above them, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
-
 import {
   createModifier,
   createModifierWithEventListener,
@@ -8,15 +6,18 @@ import {
 import { flow, Option, Schema } from "effect";
 import { ROW_INSET } from "./tokens/space.js";
 
-/** The names the native module registers each modifier under, which its Swift names too. */
 const MODIFIER = {
   CELL_FOCUS_RING_OFF: "vespinCellFocusRingOff",
+  PROMINENT_INK: "vespinProminentInk",
+  FILL_OFF_PROMINENCE: "vespinFillOffProminence",
   COLUMN_SUBTITLE: "vespinColumnSubtitle",
   STACK_SUBTITLE: "vespinStackSubtitle",
   STACK_SCROLL_EDGE: "vespinStackScrollEdge",
   SIDE_MARGINS: "vespinSideMargins",
   ROW_MIN_HEIGHT: "vespinRowMinHeight",
   HOLDS_PLACE: "vespinHoldsPlace",
+  FLOATING_FIELD_ROOM: "vespinFloatingFieldRoom",
+  KEEPS_FIELD_IN_VIEW: "vespinKeepsFieldInView",
   DRAG_LINK: "vespinDragLink",
   DROP_PICTURES: "vespinDropPictures",
   DROP_LINK: "vespinDropLink",
@@ -24,30 +25,40 @@ const MODIFIER = {
   ROW_SWIPES: "vespinRowSwipes",
   ROW_HEARD: "vespinRowHeard",
   HEADER_MENU: "vespinHeaderMenu",
+  ROW_TIME: "vespinRowTime",
 } as const;
 
-/** Which bar a subtitle stands under: a split view column's, SwiftUI's own, or the native stack's a compact screen is pushed under. */
 export const BAR_KIND = { COLUMN: "column", STACK: "stack" } as const;
 
 export type BarKind = (typeof BAR_KIND)[keyof typeof BAR_KIND];
 
-/** A list's row whose cell draws no keyboard focus ring, such as a row of a list that keeps a selection, which its own fill already shows; the views inside the row keep their own focus effects. */
+export function rowTime(at: number): ModifierConfig {
+  return createModifier(MODIFIER.ROW_TIME, { at });
+}
+
 export function cellFocusRingOff(): ModifierConfig {
   return createModifier(MODIFIER.CELL_FOCUS_RING_OFF, {});
 }
 
-/**
- * A bar's subtitle under its title, as Mail names its filter under Inbox:
- * SwiftUI's own, for a split view's column, or the native stack's, for a
- * compact screen, whose bar no SwiftUI modifier reaches. Note that a view
- * takes it whether or not it has a subtitle, an empty one drawing none,
- * since adding or removing a modifier redraws everything under the view.
- */
+export type OwnInk = { readonly color: string } | { readonly secondary: true };
+
+export function prominentInk(
+  own: OwnInk,
+  { tint = false }: { readonly tint?: boolean } = {},
+): ModifierConfig {
+  return createModifier(MODIFIER.PROMINENT_INK, { ...own, tint });
+}
+
+export function fillOffProminence(color: string): ModifierConfig {
+  return createModifier(MODIFIER.FILL_OFF_PROMINENCE, { color });
+}
+
 export function barSubtitle(
   bar: BarKind,
   subtitle: string | undefined,
   leading = false,
   titleMark?: BarTitleMark,
+  inked: readonly InkedWords[] = [],
 ): ModifierConfig {
   if (bar === BAR_KIND.COLUMN)
     return createModifier(MODIFIER.COLUMN_SUBTITLE, { subtitle: subtitle ?? "", leading });
@@ -57,16 +68,19 @@ export function barSubtitle(
     leading,
     title: titleMark?.title ?? "",
     titleMark: titleMark?.asset ?? "",
-    // Mail's gap between a row's mark and its words.
     titleGap: ROW_INSET.GUTTER,
     titleEmoji: titleMark?.emoji?.emoji ?? "",
     titleEmojiFill: titleMark?.emoji?.fill ?? "",
     titleEmojiFillDark: titleMark?.emoji?.fillDark ?? "",
     titleEmojiEdge: titleMark?.emoji?.edge ?? "",
+    runs: inked.map((run) =>
+      run.ink === undefined ? { text: run.words } : { text: run.words, color: run.ink },
+    ),
   });
 }
 
-/** A picture of the asset catalog a stack's bar leads its title with, such as a Manager's face, `ROW_INSET.GUTTER` clear of the title it leads; an emoji on its disc in the picture's place where one is given, such as a Manager's emoji face. */
+export type InkedWords = { readonly words: string; readonly ink?: string | undefined };
+
 export type BarTitleMark = {
   readonly title: string;
   readonly asset: string;
@@ -75,21 +89,11 @@ export type BarTitleMark = {
         readonly emoji: string;
         readonly fill: string;
         readonly fillDark: string;
-        /** The hairline the disc stands inside in the light alone. */
         readonly edge: string;
       }
     | undefined;
 };
 
-/**
- * A list the native stack's bar follows as it scrolls, so a tab root's large
- * title collapses into the bar as Mail's does, which UIKit never finds on
- * its own inside a hosting controller. Note that for a list it acts only
- * under a stack bar standing a large title, so every list may carry it, a
- * pushed page's and a split view's column standing as before; for a page's
- * own scroll (`inline`) it acts under an inline bar too, so the bar draws the
- * system's scroll edge over what scrolls under it.
- */
 export function stackScrollEdge({
   inline = false,
 }: {
@@ -98,49 +102,49 @@ export function stackScrollEdge({
   return createModifier(MODIFIER.STACK_SCROLL_EDGE, { inline });
 }
 
-/** A scroll view's content set in from its sides by `length` points, SwiftUI's `contentMargins` for its scroll content, while the scroll view keeps its whole width, so the ground beside the content still scrolls it. */
 export function sideMargins(length: number): ModifierConfig {
   return createModifier(MODIFIER.SIDE_MARGINS, { length });
 }
 
-/** The least height a list's rows stand at, in points, SwiftUI's `defaultMinListRowHeight`, so a row's own padding sets its height above it; a row whose words grow with Dynamic Type grows past it. */
 export function rowMinHeight(height: number): ModifierConfig {
   return createModifier(MODIFIER.ROW_MIN_HEIGHT, { height });
 }
 
-/**
- * A list whose rows stand still on the screen as rows land above them, as
- * Mail's and Slack's do, so the row a thumb is about to tap stays under it;
- * scrolled to its very top, a new row shows there as before. Note that it is
- * the app's own, since SwiftUI's `scrollPosition(id:)` holds a lazy stack
- * but never a `List`, and it leaves the list as the system scrolls it under
- * the reader's finger, on an iOS it was not proven on, or where it finds no
- * one collection view.
- */
-export function holdsPlace(): ModifierConfig {
-  return createModifier(MODIFIER.HOLDS_PLACE, {});
+export interface KeyedRows {
+  readonly keys: readonly string[];
+  readonly lead: number;
 }
 
-/** A view dragged out as its link: another app takes it as a URL, and a place here that takes a link reads it back. */
+export function holdsPlace(rows?: KeyedRows): ModifierConfig {
+  return createModifier(
+    MODIFIER.HOLDS_PLACE,
+    rows === undefined ? {} : { keys: [...rows.keys], lead: rows.lead, keyed: true },
+  );
+}
+
+export function floatingFieldRoom(): ModifierConfig {
+  return createModifier(MODIFIER.FLOATING_FIELD_ROOM, {});
+}
+
+export function keepsFieldInView(): ModifierConfig {
+  return createModifier(MODIFIER.KEEPS_FIELD_IN_VIEW, {});
+}
+
 export function dragLink(url: string): ModifierConfig {
   return createModifier(MODIFIER.DRAG_LINK, { url });
 }
 
-/** What a drop of pictures sends: the addresses of the files it kept, in the order they were dropped, and how many were dropped, which an older build leaves out. */
 const DroppedPicturesSchema = Schema.Struct({
   uris: Schema.Array(Schema.String),
   dropped: Schema.optionalKey(Schema.Number),
 });
 
-/** What a drop of a link sends: its address. */
 const DroppedLinkSchema = Schema.Struct({ url: Schema.String });
 
-/** What a press in a row's menu or on its swipe sends: the item's place, its group or edge's first, then its place in each menu within. */
 const PressedPlaceSchema = Schema.Struct({ path: Schema.Array(Schema.Number) });
 
 const decodePressedPlace = Schema.decodeUnknownOption(PressedPlaceSchema);
 
-/** What a section header's menu sends: an item's place, as a row's menu sends it, or its fold, the menu button's primary action. */
 const HeaderMenuEventSchema = Schema.Union([
   PressedPlaceSchema,
   Schema.Struct({ fold: Schema.Literal(true) }),
@@ -151,7 +155,6 @@ const decodeHeaderMenuEvent = Schema.decodeUnknownOption(HeaderMenuEventSchema);
 const decodeDroppedPictures = Schema.decodeUnknownOption(DroppedPicturesSchema);
 const decodeDroppedLink = Schema.decodeUnknownOption(DroppedLinkSchema);
 
-/** Pictures dropped on a view, from Photos, Files, or another app, each kept as a JPEG and handed on by its file's address, with how many could not be kept, so the holder can say so; an event of no shape this reads is passed over. */
 export function dropPictures(
   onDrop: (uris: readonly string[], unreadable: number) => void,
 ): ModifierConfig {
@@ -171,7 +174,6 @@ export function dropPictures(
   );
 }
 
-/** A link dropped on a view, such as a task's row dragged onto a section, handed on by its address. */
 export function dropLink(onDrop: (url: string) => void): ModifierConfig {
   return createModifierWithEventListener(
     MODIFIER.DROP_LINK,
@@ -182,18 +184,11 @@ export function dropLink(onDrop: (url: string) => void): ModifierConfig {
   );
 }
 
-/**
- * A row's long press menu, SwiftUI's own, which the native module builds from
- * `menu`, the row's menu tree as JSON (`menuTree`, and its preview's,
- * `previewTree`, where `previewed`), only as a long press opens it, so a row holds no view of
- * an item or a preview nobody opened. A press hands on the place of the item
- * pressed (`menuPressAt`). Note that it stands on the row's content inside
- * its frame, so the menu lifts the row's words as the system's own does.
- */
 export function rowMenu(
   menu: string,
   previewed: boolean,
   onPress: (path: readonly number[]) => void,
+  card = 0,
 ): ModifierConfig {
   return createModifierWithEventListener(
     MODIFIER.ROW_MENU,
@@ -201,17 +196,10 @@ export function rowMenu(
       decodePressedPlace,
       Option.map(({ path }) => onPress(path)),
     ),
-    { menu, previewed },
+    { menu, previewed, card },
   );
 }
 
-/**
- * A row's swipes from either edge, SwiftUI's own swipe actions, which the
- * native module builds from `swipes`, the trees of both edges as JSON
- * (`swipeTree`): a press hands on the place of the item pressed, its edge's
- * first, trailing then leading. Note that it stands on the row's frame, the
- * list's row itself, since a list reads swipes off its row alone.
- */
 export function rowSwipes(
   swipes: string,
   onPress: (path: readonly number[]) => void,
@@ -226,16 +214,6 @@ export function rowSwipes(
   );
 }
 
-/**
- * A row's VoiceOver Actions, the rotor's list a person flicks through, which
- * the native module reads from `menu`, the same tree its long press menu is
- * built from (each node's `heard` words), only while VoiceOver, Switch
- * Control, or a hardware keyboard reads them, so a row's redraw builds
- * nothing for them otherwise. The press of the one run hands on its place
- * in the menu, as the menu's own press does. Note that it stands on the
- * row's frame after the row is made one element, since a view that ignores
- * its children's accessibility offers these and no others.
- */
 export function rowHeard(menu: string, onPress: (path: readonly number[]) => void): ModifierConfig {
   return createModifierWithEventListener(
     MODIFIER.ROW_HEARD,
@@ -247,14 +225,6 @@ export function rowHeard(menu: string, onPress: (path: readonly number[]) => voi
   );
 }
 
-/**
- * A section header's menu: the system's menu button around the header,
- * which the native module builds from `menu`, the header's menu tree as JSON
- * (`menuTree`), only as the menu opens. A tap runs `fold` where one is
- * given, its primary action, and a long press opens the menu; a header with
- * no fold opens it on a tap. A press hands on the place of the item pressed
- * (`menuPressAt`).
- */
 export function headerMenu(
   menu: string,
   onPress: (path: readonly number[]) => void,

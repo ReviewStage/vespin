@@ -1,0 +1,12 @@
+appId: dev.vespin.ios
+---
+- runFlow:
+    when:
+      notVisible: ${ACT}
+    commands:
+      - tapOn:
+          text: "More"
+          rightOf: "Bold"
+      - waitForAnimationToEnd
+- tapOn: ${ACT}
+- waitForAnimationToEnd

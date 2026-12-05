@@ -1,62 +1,3 @@
-/**
- * device-agents-procedures.ts -- a local agent's Mac registers and beats, takes its agents' lines and its tools' requests, and says what came of each; a box pairs with a code.
- *
- * Every procedure but the own enroll and the pairing's reads the device's
- * bearer alone, never a browser's session cookie (`deviceMiddleware`), since
- * a line carries a runner's secrets and an answer is the word of the device
- * that ran it, and names the device's id: the machine's device secret, which
- * acts for its own device alone and answers not found for any other; any
- * other bearer is refused as unauthenticated. The own enroll's bearer is the
- * desktop's sign-in alone (`bearerOnlyMiddleware`, never a browser's cookie,
- * since it mints a credential), and it converts a device the member's account registered in place under its id, or creates one
- * under the account with the name, platform and architecture the enroll
- * sends where the account never registered the id, answering its new
- * secret this once; it answers not found for another account's id, and
- * for an id the account never registered where the enroll sent no
- * machine, and refuses an enroll naming only some of the machine's fields
- * as invalid. A host's every call,
- * the enroll's included, is refused as needing an upgrade where its daemon
- * is below the floor (`auth/device-secret.ts`). Every one but the enroll
- * and the register answers not found where the account holds no such Mac
- * (`agents/device-agent.ts`); a
- * register under an id another account holds writes nothing and answers
- * not found too, and a register naming a capability this service does not
- * know (`DEVICE_CAPABILITY`) is refused as invalid.
- * An own enroll, and a host's first register, which is a paired box's first
- * word naming its machine, fold the account's other Macs on that machine
- * into it (`@repo/database/models/host-store`), and the
- * turns their agents had running are settled lost as a removed host's are;
- * a later register never folds, so two hosts already running never remove
- * each other.
- * A beat keeps where the host's update stands, cleared by one naming none,
- * and answers the release published (`HOST_RELEASE`) where the host's
- * daemon is below it, which the host updates itself to.
- * The live agents' read answers the ids of the account's agents pinned to
- * that Mac and not archived (`GET /api/device-agents/live-agents`), which
- * the Mac keeps and removes everything else of ours it holds against.
- * A held read answers what waits for that Mac (`GET /api/device-agents/lines`,
- * `GET /api/device-agents/requests`), a claim takes one row by its id, a
- * launch line's secrets with it, a line's claim asked again under the
- * token it first carried answers that line again, a step keeps where the
- * Mac's launch of a launch line it claimed and has not settled stands, only
- * ever moved forward, answering not found for any other line, and a settle or an answer keeps what the
- * Mac said of a row it claimed.
- *
- * A box pairs with a code. Its start
- * (`POST /api/device-agents/pairing`) reads no credential, only its
- * daemon's version against the floor (`pairingHostMiddleware`), and is
- * braked per address in this instance, since a start costs little and
- * lapses; it opens a pairing under a fresh code, unavailable where a
- * standing pairing already shows the one minted, and answers the poll
- * secret, answered this once and kept as a hash, the code, and the link
- * on the origin the request reached that opens it. Its poll
- * (`POST /api/device-agents/pairing/poll`) reads the poll secret as its
- * bearer alone (`pollSecretMiddleware`), and answers where the pairing
- * stands (`@repo/database/models/host-pairing-store`): once a member
- * approved it, the host's id and a device secret minted for it, this once,
- * counted as an install as an own enroll is.
- */
-
 import { isIP } from "node:net";
 import { agentBootOf } from "@repo/database/models/agent-boot-store";
 import { readAgent } from "@repo/database/models/agent-store";
@@ -75,9 +16,12 @@ import {
   pollHostPairing,
 } from "@repo/database/models/host-pairing-store";
 import { enrollOwnDevice, hostsOf, registerHost } from "@repo/database/models/host-store";
+import { storeWriter } from "@repo/database/models/writer";
 import {
+  DEVICE_AGENT_BOUNDS,
   DEVICE_LAUNCH_STEP,
   type DeviceAgentRelease,
+  type DeviceLaunchStep,
   type DevicePlatform,
 } from "@repo/features/device-agent-wire";
 import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
@@ -91,6 +35,7 @@ import {
   shownHostUserCode,
 } from "@repo/features/host-wire";
 import { cleanMachineName } from "@repo/features/machine-name";
+import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { Duration, Effect, Option } from "effect";
 import {
   admittedHostVersion,
@@ -120,6 +65,7 @@ import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { bootBecameReady } from "./coder-host/boot.js";
 import { hostWriteCarriedOn } from "./coder-host/carry-on.js";
 import { routedSessions } from "./coder-host/runtime-sessions.js";
+import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import {
   claimedDeviceAgentLine,
   deviceAgentDeviceOf,
@@ -131,29 +77,24 @@ import { removeAccountHost } from "./hosts-procedures.js";
 import { settleLostHostTurns } from "./lost-host-turns.js";
 
 export interface DeviceAgentsProcedureSeams {
-  /** The account behind a desktop's request, read from its bearer alone: the own enroll's caller, and no other procedure's. */
   resolveUserId: UserIdResolver;
 }
 
 const DONE = { done: true } as const;
 
-/** The headers the platform names a request's address in: Vercel sets both and overwrites any a caller sent, so no caller names its own. */
 const ADDRESS_HEADER = {
   REAL_IP: "x-real-ip",
   FORWARDED_FOR: "x-forwarded-for",
 } as const;
 
-/** The brake's key for every start whose address the platform did not name, as on a machine of a developer's own. */
 const UNNAMED_ADDRESS = "unnamed";
 
-/** How many pairings one address may start: ten in ten minutes, a box started again several times over with room to spare. */
 const PAIRING_START_BRAKE = {
   windowMs: 10 * 60 * 1_000,
   maxRequestsPerWindow: 10,
   maxTrackedUsers: 10_000,
 };
 
-/** The address a request came from as the platform named it, or nothing where it named none that reads as one. */
 function requestAddressOf(request: Request): string | undefined {
   const named =
     request.headers.get(ADDRESS_HEADER.REAL_IP) ??
@@ -164,12 +105,10 @@ function requestAddressOf(request: Request): string | undefined {
   return isIP(address) === 0 ? undefined : address;
 }
 
-/** The link that opens the code given on the origin the request reached, so a Preview's box links its own. */
 function connectUrlOf(request: Request, userCode: string): string {
   return new URL(hostConnectPath(userCode), new URL(request.url).origin).href;
 }
 
-/** A pairing opened under a fresh code, answering the code; unavailable where a standing pairing already shows the code minted, and the box starts again. */
 const openedPairing = (opening: Omit<HostPairingOpening, "userCode">) =>
   Effect.gen(function* () {
     const userCode = mintHostUserCode();
@@ -181,11 +120,9 @@ const openedPairing = (opening: Omit<HostPairingOpening, "userCode">) =>
     return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   });
 
-/** The device named, where the caller may act for it (`actsForDevice`); not found otherwise. */
 const ownDevice = (caller: DeviceCaller, deviceId: string) =>
   actsForDevice(caller, deviceId) ? Effect.void : Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-/** The caller's own device, or not found. */
 const followed = (caller: DeviceCaller, deviceId: string) =>
   Effect.gen(function* () {
     yield* ownDevice(caller, deviceId);
@@ -196,11 +133,23 @@ const followed = (caller: DeviceCaller, deviceId: string) =>
     }
   });
 
-/**
- * The agent's Mac started its runner: its first launch's boot made ready
- * under the attempt it stands at, which hands its queue on. Nothing for an
- * agent gone or one with no boot record.
- */
+const STEP_PICKUP_MS: Partial<Record<DeviceLaunchStep, number>> = {
+  [DEVICE_LAUNCH_STEP.FETCHING]: DEVICE_AGENT_BOUNDS.WORKTREE_MS + TURN_DEADLINE.PICKUP_MS,
+  [DEVICE_LAUNCH_STEP.STARTING]: TURN_DEADLINE.PICKUP_MS,
+};
+
+const pickupPushed = (userId: string, agentId: string, step: DeviceLaunchStep) =>
+  Effect.gen(function* () {
+    const within = STEP_PICKUP_MS[step];
+
+    if (within === undefined) return;
+    const agent = yield* readAgent(userId, agentId);
+
+    if (Option.isNone(agent)) return;
+    const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+    yield* writer.pushQueuedPickup({ userId, conversationId: agent.value.conversationId }, within);
+  });
+
 const macRunnerStarted = (userId: string, agentId: string) =>
   Effect.gen(function* () {
     const agent = yield* readAgent(userId, agentId);
@@ -210,15 +159,6 @@ const macRunnerStarted = (userId: string, agentId: string) =>
     yield* bootBecameReady(agent.value, boot.value.attempt);
   });
 
-/**
- * The name a machine gave itself, as a pairing's start keeps it: on one
- * line, with no control or format character but an emoji's joiners
- * (`cleanMachineName`), as a link's words are kept clean; refused as invalid
- * where nothing that draws is left, since a person stands at the terminal to
- * start again. Note that a member approves a pairing over this name, so a
- * line break or a bidi override in it would let a stranger's machine draw
- * itself as theirs.
- */
 const keptMachineName = (name: string) =>
   Effect.gen(function* () {
     const kept = cleanMachineName(name);
@@ -228,19 +168,12 @@ const keptMachineName = (name: string) =>
     return kept;
   });
 
-/**
- * The name a machine already joined to the account keeps on its enroll or
- * register, cleaned as a start's is, or its platform's name where nothing
- * that draws is left, since a refusal there would hold the machine off the
- * account on every call with no one at a terminal to see why.
- */
 const joinedMachineName = (name: string, platform: DevicePlatform): string => {
   const kept = cleanMachineName(name);
 
   return kept === "" ? DEVICE_PLATFORM_NAME[platform] : kept;
 };
 
-/** The machine an own enroll names, all of its name, platform and architecture or none; refused as invalid where it names only some. */
 const enrollingMachine = ({ name, platform, arch }: OwnDeviceEnrollRequest) => {
   if (name !== undefined && platform !== undefined && arch !== undefined) {
     return Effect.succeed({ name: joinedMachineName(name, platform), platform, arch });
@@ -251,11 +184,9 @@ const enrollingMachine = ({ name, platform, arch }: OwnDeviceEnrollRequest) => {
     : Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 };
 
-/** Kept, or not found where the account holds no such row. */
 const keptOrNotFound = (kept: boolean) =>
   kept ? Effect.succeed(DONE) : Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-/** A Mac's register or beat, with its agents' cut-off turns carried on after the answer where it was away past its lease (`coder-host/carry-on.ts`). */
 const hostWrite = <A, E, R>(userId: string, deviceId: string, write: Effect.Effect<A, E, R>) =>
   hostWriteCarriedOn(
     routedSessions,
@@ -265,11 +196,6 @@ const hostWrite = <A, E, R>(userId: string, deviceId: string, write: Effect.Effe
     write,
   );
 
-/**
- * The release a beat names, where one is published and the request's
- * daemon is below it (`HOST_RELEASE`); none otherwise, so a host on it or
- * past it, a Preview's ahead of it among them, is told of nothing.
- */
 function newerReleaseFor(request: Request): DeviceAgentRelease | undefined {
   const version = presentedHostVersion(request);
 
@@ -280,10 +206,8 @@ function newerReleaseFor(request: Request): DeviceAgentRelease | undefined {
   return { version: HOST_RELEASE.VERSION, sha256: HOST_RELEASE.SHA256 };
 }
 
-/** The device-agents resource: the own enroll on the desktop's sign-in, a pairing's start on no credential and its poll on its poll secret, and every other procedure on the device's bearer. */
 export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
   const deviceAgents = hosted.deviceAgents.use(deviceMiddleware());
-  // Note that each caller middleware is used on the resource rather than its procedure, so it refuses before the input is read, as every procedure's does.
   const signedIn = hosted.deviceAgents.use(bearerOnlyMiddleware(seams.resolveUserId));
   const pairing = hosted.deviceAgents.use(pairingHostMiddleware);
   const polling = hosted.deviceAgents.use(pollSecretMiddleware);
@@ -301,7 +225,6 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       const { platform, arch } = input;
       const name = yield* keptMachineName(input.name);
 
-      // Note that the pairing keeps no machine the start named, since the box's first register follows its approve at once and names it again.
       const userCode = yield* openedPairing({
         pollSecretHash: poll.hash,
         name,
@@ -320,7 +243,6 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       };
     }),
     pollPairing: polling.pollPairing.effect(function* ({ context }) {
-      // Note that a secret is minted for every poll, and the store keeps its hash only where it hands the pairing over.
       const minted = mintHostSecret(HOST_WIRE.DEVICE_SECRET_PREFIX);
 
       const polled = yield* hostedStoreOrUnavailable(
@@ -343,7 +265,6 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       const version = yield* admittedHostVersion(presentedHostVersion(context.request));
       const minted = mintHostSecret(HOST_WIRE.DEVICE_SECRET_PREFIX);
       const machine = yield* enrollingMachine(input);
-      // Note that a Mac enrolled before is keyed again here, which is no new install, so it is read first.
       const before = yield* hostedStoreOrUnavailable(hostsOf(userId));
 
       const enrolled = yield* hostedStoreOrUnavailable(
@@ -371,7 +292,6 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
 
       return { deviceId: input.deviceId, deviceSecret: minted.secret };
     }),
-    // Note that a host leaving is removed as Settings › Hosts' Remove removes it, and that it answers done where its host was already gone, since the box deletes its secret either way.
     leave: deviceAgents.leave.effect(function* ({ context, input }) {
       yield* ownDevice(context, input.deviceId);
       yield* removeAccountHost(context.userId, input.deviceId);
@@ -384,7 +304,6 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       const { deviceId, ...device } = input;
       const name = joinedMachineName(device.name, device.platform);
 
-      // Note that a host that restarts registers before its first beat, so the register carries its agents on as the beat does.
       const registered = yield* hostedStoreOrUnavailable(
         hostWrite(userId, deviceId, registerHost(userId, { id: deviceId, ...device, name })),
       );
@@ -404,7 +323,6 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
         ),
       );
 
-      // Note that the launches are read after the beat is written, so a claim the device finished before it sent the beat is among them.
       const openLaunches = yield* hostedStoreOrUnavailable(
         openDeviceAgentLaunches(context.userId, deviceId),
       );
@@ -443,7 +361,6 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
       return claimed.value;
     }),
     lineStep: deviceAgents.lineStep.effect(function* ({ context, input }) {
-      // Note that the step is traced on the request's span, since the working line never words it: a launch's breakdown is read off these spans.
       yield* Effect.annotateCurrentSpan("launchStep", input.step);
       yield* followed(context, input.deviceId);
 
@@ -451,12 +368,16 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
         stepDeviceAgentLaunch(context.userId, input.deviceId, input.id, input.step),
       );
 
-      // A launch starting its runner is the Mac's machine up for the agent's first launch, which hands its queue on:
-      // the lines go on the runner's stdin behind its launch, so the first message reaches it once it runs.
+      if (Option.isSome(stepped) && stepped.value.advanced) {
+        yield* hostedStoreOrUnavailable(
+          pickupPushed(context.userId, stepped.value.agentId, input.step),
+        );
+      }
+
       if (Option.isSome(stepped) && input.step === DEVICE_LAUNCH_STEP.STARTING) {
         yield* afterResponse(
           "a Mac's first launch up",
-          macRunnerStarted(context.userId, stepped.value),
+          macRunnerStarted(context.userId, stepped.value.agentId),
         );
       }
 

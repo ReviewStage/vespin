@@ -1,13 +1,3 @@
-/**
- * workspace.tsx -- one workspace's page: what its row in the Workspaces
- * table counts, the GitHub accounts it installed the App on, and every
- * member, each opening their account's page.
- *
- * It is the step between a workspace and the people in it: the Workspaces
- * table and an account's own list of workspaces open it, and each member
- * opens their account, so a maintainer walks either way without searching.
- */
-
 import type {
   AdminBillingMemberUsage,
   AdminWorkspaceBillingMonth,
@@ -23,6 +13,8 @@ import {
   GAP,
   Inline,
   MARK_PROVIDER,
+  NOT_FOUND_THING,
+  NotFound,
   QuietWords,
   SKELETON_KIND,
   Skeleton,
@@ -43,7 +35,6 @@ import {
 } from "@repo/ui/data-table";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { NOT_FOUND_THING, NotFound } from "../../not-found.js";
 import { AccountCell, AccountCellSkeleton } from "../accounts-table/accounts-table.js";
 import { useAdminDoors } from "../admin-doors.js";
 import { adminWorkspaceQuery, useAdminSignOut } from "../admin-queries.js";
@@ -57,23 +48,18 @@ import { INSTALLATION_LABEL, installationMark } from "../status-words.js";
 
 const WORKSPACE_ERROR = readFailedWords("this workspace");
 
-/** What the page is called until its workspace is read, or where it cannot be. */
 const WORKSPACE_TITLE = ADMIN_PAGE_WORDS[ADMIN_PAGE.WORKSPACE];
 
-/** The masthead's line bone, about the created line's width. */
 const SKELETON_CREATED_WIDTH = "192px";
 
-/** How many members the table's skeleton stands a row for, about a small team's. */
 const MEMBERS_SKELETON_ROWS = 3;
 
-/** The members table's columns by key; a fixed set, so a heading never carries a free string. */
 const MEMBER_COLUMN = {
   ACCOUNT: "account",
   ROLE: "role",
   JOINED: "joined",
 } as const;
 
-/** The week's work, as the Workspaces table counts it, and how many are in it. */
 const WORKSPACE_STATS: readonly StatSpec<AdminWorkspaceDetail>[] = [
   {
     key: "members",
@@ -98,14 +84,12 @@ const WORKSPACE_STATS: readonly StatSpec<AdminWorkspaceDetail>[] = [
   },
 ];
 
-/** How many months and members the usage tables' skeletons stand a row for. */
 const USAGE_SKELETON_ROWS = 2;
 
 const USAGE_MONTHS_LABEL = "Sandbox usage by month";
 
 const USAGE_MEMBERS_LABEL = "This month's sandbox usage by member";
 
-/** The usage tables' columns by key. */
 const USAGE_COLUMN = {
   MONTH: "month",
   MEMBER: "member",
@@ -114,7 +98,6 @@ const USAGE_COLUMN = {
   BILLABLE: "billable",
 } as const;
 
-/** The current month's figures from the usage ledger, and whether the start gate would refuse the workspace now. */
 const USAGE_STATS: readonly StatSpec<AdminWorkspaceDetail>[] = [
   {
     key: "usage",
@@ -161,7 +144,6 @@ const MONTH_COLUMNS = monthColumn.columns([
 
 const usageMemberColumn = createDataTableColumnHelper<AdminBillingMemberUsage>();
 
-/** A usage row's member: their account, the usage that was no member's, or an account since deleted. */
 function UsageMemberCell({
   row,
   onOpenAccount,
@@ -220,7 +202,6 @@ function memberColumns(
   ]);
 }
 
-/** The masthead's frame: the badges line over the created line and the workspace's GitHub accounts. */
 function MastheadFrame({
   created,
   links,
@@ -236,7 +217,6 @@ function MastheadFrame({
   );
 }
 
-/** What the workspace is: whether it is someone's personal one, when it was made, and the GitHub accounts it installed the App on. */
 function Masthead({ detail }: { detail: AdminWorkspaceDetail }): React.JSX.Element {
   const { workspace } = detail;
 
@@ -275,7 +255,6 @@ function Masthead({ detail }: { detail: AdminWorkspaceDetail }): React.JSX.Eleme
   );
 }
 
-/** The masthead while the workspace is read: a bone for its created line. */
 function MastheadSkeleton(): React.JSX.Element {
   return (
     <MastheadFrame
@@ -289,7 +268,6 @@ function MastheadSkeleton(): React.JSX.Element {
   );
 }
 
-/** The page's sections, drawn from `detail` once it is read and as their skeletons until then. */
 function WorkspaceSections({
   detail,
   onOpenAccount,
@@ -404,7 +382,7 @@ export function WorkspaceScreen({
     missing: () =>
       frame(
         <AdminPage title={WORKSPACE_TITLE} back={back} controls={null}>
-          <NotFound thing={NOT_FOUND_THING.WORKSPACE} />
+          <NotFound replayUnmasked thing={NOT_FOUND_THING.WORKSPACE} />
         </AdminPage>,
       ),
     failed: (error) =>

@@ -1,12 +1,3 @@
-/**
- * fixture-ended-agents.ts -- the Inbox fixture's agents whose last turn ended without finishing, so each page ends on its end line: one the account stopped, one failed past what a message mends, which offers Continue in new agent, one failed where a message carries it on, which offers Try again, and one whose first launch failed before it wrote a message, whose end line stands alone.
- *
- * The Inbox fixture stages them on the rounding task, answering each page
- * and laying each transcript where the host holds one
- * (`LIVE_READ.TRANSCRIPT`), but lists them in no task's agents, so every
- * list the fixture stages counts as it did. Every word here is invented.
- */
-
 import {
   AGENT_FAILURE,
   AGENT_SENDER,
@@ -21,7 +12,6 @@ import type { AppTranscript } from "./app-state.js";
 
 const MINUTE = 60_000;
 
-/** The agents' ids, which a fixture run opens each page by (`-agent <id>`). */
 export const FIXTURE_ENDED_AGENT = {
   STOPPED: "d637f97a-b2e3-4f0c-87ce-e3f4051627a1",
   FAILED_CONTINUE: "d637f97a-b2e3-4f0c-87ce-e3f4051627a2",
@@ -31,7 +21,6 @@ export const FIXTURE_ENDED_AGENT = {
 
 type EndedAgentId = (typeof FIXTURE_ENDED_AGENT)[keyof typeof FIXTURE_ENDED_AGENT];
 
-/** The one turn an ended agent ran: how it ended and its id, the line it was sent and what it wrote before it ended, each by its message's id. */
 interface EndedRun {
   readonly turn: TurnStatus;
   readonly turnId: string;
@@ -42,7 +31,6 @@ interface EndedRun {
   readonly wrote: string;
 }
 
-/** One ended agent: its title, where it stands, and its one turn; none for an agent whose first launch failed before any turn opened. */
 interface EndedAgent {
   readonly title: string;
   readonly status: AgentStatus;
@@ -63,7 +51,6 @@ const ENDED: Readonly<Record<EndedAgentId, EndedAgent>> = {
       wrote: "Reading the ledger rows written before March to find the ones with no currency code.",
     },
   },
-  // Note that a conversation too long for the model takes no message again, so only a new agent goes on past it.
   [FIXTURE_ENDED_AGENT.FAILED_CONTINUE]: {
     title: "Reconcile a year of ledger rounding",
     status: AGENT_STATUS.FAILED,
@@ -77,7 +64,6 @@ const ENDED: Readonly<Record<EndedAgentId, EndedAgent>> = {
       wrote: "January through August reconcile to the cent. Reading September's statement next.",
     },
   },
-  // Note that a failed checkout leaves the agent taking messages, so a message carries it on.
   [FIXTURE_ENDED_AGENT.FAILED_RETRY]: {
     title: "Check rounding against the bank feed",
     status: AGENT_STATUS.FAILED,
@@ -91,7 +77,6 @@ const ENDED: Readonly<Record<EndedAgentId, EndedAgent>> = {
       wrote: "Cloning the ledger repository to read this week's rounding.",
     },
   },
-  // Note that an agent whose first launch failed before any turn opened holds no message, so its page is its end line alone, which reads it as never started and offers Continue.
   [FIXTURE_ENDED_AGENT.NEVER_STARTED]: {
     title: "Archive last year's ledger exports",
     status: AGENT_STATUS.FAILED,
@@ -99,10 +84,8 @@ const ENDED: Readonly<Record<EndedAgentId, EndedAgent>> = {
   },
 };
 
-/** The ended agents' ids, in the order their pages are shot. */
 export const FIXTURE_ENDED_AGENT_IDS: readonly EndedAgentId[] = Object.values(FIXTURE_ENDED_AGENT);
 
-/** The ended agent `agentId` as its page reads it, from the fields `base` holds of any fixture agent: its own id and title, and its last turn, ended as it ended, where it ran one. */
 export function fixtureEndedAgent(base: AgentSummary, agentId: EndedAgentId): AgentSummary {
   const { title, status, run } = ENDED[agentId];
   const agent = { ...base, id: agentId, title, status };
@@ -121,7 +104,6 @@ export function fixtureEndedAgent(base: AgentSummary, agentId: EndedAgentId): Ag
   };
 }
 
-/** The ended agent's transcript, its instants counted from `startedAt`: the line `starter` sent it, then its one turn, ended before it finished its work; nothing where it ran no turn. */
 export function fixtureEndedTranscript(
   agentId: EndedAgentId,
   startedAt: number,

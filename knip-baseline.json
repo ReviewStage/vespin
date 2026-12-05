@@ -26,7 +26,6 @@
     "packages/features/src/gif-frames.ts": ["isGif"],
     "packages/features/src/github-login.ts": ["BOT_LOGIN_SUFFIX"],
     "packages/features/src/glyph-wire.ts": ["MAX_GLYPH_CHARS"],
-    "packages/features/src/inbox-digest.ts": ["inboxDigestThread"],
     "packages/features/src/inbox-feed-model.ts": ["feedFailedAgents"],
     "packages/features/src/inbox-list-model.ts": [
       "AGENT_THREADS_WAITING_WORDS",
@@ -100,7 +99,6 @@
       "BLOB_PRESIGN_MAX_SECONDS",
       "BLOB_STORE_ENVIRONMENT"
     ],
-    "packages/service/src/storage/journal-image-move.ts": ["JournalImageReadBackMismatch"],
     "packages/ui-native/src/chat-bubble.tsx": ["CHAT_RUN"],
     "packages/ui-native/src/composer.tsx": ["ADD_LABEL", "AddMenuItems", "AddPress"],
     "packages/ui-native/src/glass-bar.tsx": ["BAR_HEAD_INSET", "BAR_RADIUS"],
@@ -113,7 +111,6 @@
     "apps/mobile/src/screens/inbox-remind.tsx": ["ChatThreadReminder"],
     "apps/mobile/src/tasks/use-comments.ts": ["CommentDeleting", "CommentEditing"],
     "packages/agent-runner/src/mcp-servers.ts": ["McpStartup"],
-    "packages/database/src/models/journal-image-moves.ts": ["JournalImageSettled"],
     "packages/database/src/models/task-store.ts": ["TaskStandingGuard"],
     "packages/database/src/models/workspace-environment-store.ts": ["WorkspaceVariableMember"],
     "packages/database/src/models/writer.ts": ["AwaitingChatMessage"],
@@ -176,7 +173,6 @@
     "packages/panel/src/tasks/inbox-pane.tsx": ["NewThreadRefused"],
     "packages/panel/src/tasks/mac-apps.ts": ["MachineAllowedApps"],
     "packages/panel/src/tasks/no-repositories-banner.tsx": ["GitHubState"],
-    "packages/panel/src/tasks/starter-tasks.ts": ["StarterNeed"],
     "packages/panel/src/tasks/task-mentions.tsx": ["SharedMentions"],
     "packages/panel/src/tasks/use-agent-composer.ts": ["ComposerHeld"],
     "packages/panel/src/tasks/use-agents.ts": [
@@ -205,7 +201,6 @@
     ],
     "packages/service/src/testing/blob-store-fake.ts": ["MemoryBlobObject", "MemoryBlobPresign"],
     "packages/service/src/testing/native-harness-fake.ts": ["HeardCall"],
-    "packages/service/src/testing/scripted-agent-sessions.ts": ["ScriptedStep"],
     "packages/service/src/voice/voice-call-holder.ts": ["VoiceCallObserving"],
     "packages/ui-native/src/keep-model.ts": ["RemoteVideo"],
     "packages/ui-native/src/markdown-model.ts": ["PictureBlock"],

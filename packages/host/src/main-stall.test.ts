@@ -1,51 +1,49 @@
-/**
- * main-stall.test.ts -- a stall's stack as Sentry reads it: oldest first, lines from 1, each frame named by its file, only the app's own frames the app's.
- */
+import { describe, expect, it } from "vitest";
+import { MainSleeps } from "./main-stall.js";
 
-import assert from "node:assert/strict";
-import { test } from "vitest";
-import { stallFrames } from "./main-stall.js";
+const TICKED_BEFORE_SLEEP = 1_000;
+const SUSPENDED_AT = 900;
+const RESUMED_AT = 900_000;
 
-test("the frames main paused in read oldest first, from 1, named by the files they ran from", () => {
-  const scripts = new Map([
-    ["1", "file:///Applications/Vespin.app/Contents/Resources/app.asar/dist/main.js"],
-    ["2", "node:internal/timers"],
-    ["3", "file:///Applications/Vespin.app/Contents/Resources/app.asar/node_modules/x/index.js"],
-  ]);
-
-  const frames = stallFrames(
-    [
-      { functionName: "", location: { scriptId: "3", lineNumber: 4, columnNumber: 0 } },
-      {
-        functionName: "drawTaskList",
-        location: { scriptId: "1", lineNumber: 99, columnNumber: 9 },
-      },
-      { functionName: "listOnTimeout", location: { scriptId: "2", lineNumber: 584 } },
-    ],
-    scripts,
-  );
-
-  assert.deepEqual(frames, [
+describe("MainSleeps", () => {
+  it.each([
     {
-      filename: "node:internal/timers",
-      function: "listOnTimeout",
-      lineno: 585,
-      colno: 1,
-      in_app: false,
+      name: "a stall the Mac slept through, its report handled before main hears it woke",
+      stall: { startedAt: TICKED_BEFORE_SLEEP, endedAt: RESUMED_AT + 50 },
+      events: ["suspend"],
+      slept: true,
     },
     {
-      filename: "/Applications/Vespin.app/Contents/Resources/app.asar/dist/main.js",
-      function: "drawTaskList",
-      lineno: 100,
-      colno: 10,
-      in_app: true,
+      name: "a stall the Mac slept through, its report handled after main hears it woke",
+      stall: { startedAt: TICKED_BEFORE_SLEEP, endedAt: RESUMED_AT + 50 },
+      events: ["suspend", "resume"],
+      slept: true,
     },
     {
-      filename: "/Applications/Vespin.app/Contents/Resources/app.asar/node_modules/x/index.js",
-      function: "<anonymous>",
-      lineno: 5,
-      colno: 1,
-      in_app: false,
+      name: "a stall that began after the Mac woke",
+      stall: { startedAt: RESUMED_AT + 5_000, endedAt: RESUMED_AT + 7_000 },
+      events: ["suspend", "resume"],
+      slept: false,
     },
-  ]);
+    {
+      name: "a stall that ended before the Mac went to sleep, its report handled after it woke",
+      stall: { startedAt: SUSPENDED_AT - 3_000, endedAt: SUSPENDED_AT - 1_000 },
+      events: ["suspend", "resume"],
+      slept: false,
+    },
+    {
+      name: "a stall on a Mac that never slept",
+      stall: { startedAt: TICKED_BEFORE_SLEEP, endedAt: TICKED_BEFORE_SLEEP + 2_000 },
+      events: [],
+      slept: false,
+    },
+  ])("says whether the Mac slept within $name", ({ stall, events, slept }) => {
+    const sleeps = new MainSleeps();
+
+    if (events.includes("suspend")) sleeps.suspended(SUSPENDED_AT);
+
+    if (events.includes("resume")) sleeps.resumed(RESUMED_AT);
+
+    expect(sleeps.sleptWithin(stall)).toBe(slept);
+  });
 });

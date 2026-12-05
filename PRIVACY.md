@@ -124,6 +124,17 @@ log a saved credential or include it in analytics, error reports, or screen
 recordings. We never send one to your devices, except to run an agent on your
 own machine (see Agents on your own machines below).
 
+If you connect your Google AI plan for Gemini agents, we keep the sign-in
+Google's Antigravity CLI wrote as you signed in, sealed the same way, until
+you disconnect the plan or delete your account. When your plan pays for one
+of your agent's turns, we write it into that agent's own sandbox, readable
+only by the sandbox's agent user, for the Antigravity CLI to use and renew
+there. We never use it ourselves. That copy is kept outside the agent's
+checkout and drive, so it goes when the sandbox stops (Section 7 says when).
+The agent's commands run as that user, so they can read it, and what they
+print reaches the agent's model and its transcript. A member of your
+workspace who can open that agent's Terminal can read it there too.
+
 A workspace's owners and admins can save environment variables for the
 workspace, which we store sealed the same way. Each of the workspace's cloud
 agents is handed them as environment variables in its sandbox as it starts a
@@ -144,7 +155,9 @@ for your account, encrypted, and we keep the connection's state and a display
 name. While connected, your agents can read and change whatever your grant at
 that service allows, without asking you first, and everything the service
 answers, which can include other people's messages or credentials it hands
-out, goes to the agent's model and into its transcript. Where you connect more
+out, goes to the agent's model and into its transcript. You can also connect
+your own MCP server. We store its address, keep its credentials encrypted, and
+handle its data like any other integration's. Where you connect more
 than one account at a service, a call your agent makes keeps the display name
 of the account it ran on (which can be an email address), and anyone who can
 open the task sees it beside the call. If your workspace
@@ -185,8 +198,7 @@ token, key, or file contents, that goes too.
 
 ### Apps on your Mac
 
-If you turn on Computer use in Settings › Experimental and allow it in
-Settings › This Mac, agents can see and use apps on your Mac: Vespin asks you the first time an
+Unless you turn computer use off in Settings › This Mac, agents can see and use apps on your Mac: Vespin asks you the first time an
 agent wants each app, and you can answer Allow once, Always allow, or Deny.
 For an app you allow, the agent reads its window's controls and their text and
 a screenshot of the window, and clicks and types in it. The screenshot is sent
@@ -231,7 +243,7 @@ asked.
 The apps you always allow on a Mac are kept with that Mac's settings on our
 servers, by bundle id, with each app's name and icon as the Mac shows them,
 so that `@` in the web app, or on another of your machines, can list them.
-Only you see them, and only while Computer use is on for you.
+Only you see them.
 
 When the web app, the iOS app, or another of your machines draws a mention of
 an app on a Mac, and none of your Macs always allows that app, it may ask one
@@ -239,8 +251,7 @@ of your own Macs for that one app's icon. The Mac answers with the app's icon,
 or that it has no such app; it never sends the list of apps it holds. We keep
 that answer on our servers for your account alone, by the app's bundle id: the
 icon, or that the Mac had no such app, so asking about an app tells us whether
-one of your Macs has it. Only you see it, and only while Computer use is on for
-you. We ask again after a week for an icon, a day for an app your Mac didn't
+one of your Macs has it. Only you see it. We ask again after a week for an icon, a day for an app your Mac didn't
 have, and an hour where no Mac answered, and every answer is deleted with your
 account.
 
@@ -563,14 +574,62 @@ changes you made offline, the words of messages to agents that were not
 delivered, with the names of their files, and **your Inbox's open threads and
 those settled in the last 30 days**: each thread's title, who it waits on, and
 its messages' words and the names of their files (never a file itself), as the
-Inbox last showed them, so it can draw your Inbox at once when it opens. All
+Inbox last showed them, so it can draw your Inbox at once when it opens.
+It also keeps the older threads your Inbox's All showed past those, as far as
+about 192 KB allows in all, and the Done and Canceled tasks Tasks showed past what its list holds, as
+far as about 192 KB allows for each of up to 8 workspaces, with the tasks and
+agents they stand on, so they draw at once too; it lets go of one Vespin no
+longer answers when it reads them again. It
+also keeps the newest messages of the Manager chats and agent transcripts you
+opened most recently, up to 40 of each, as they last showed them, the commands
+and tools an agent ran and what they answered among them, and the Inbox threads
+a Manager asked on those messages, with their messages' words and the names of
+their files; also each of those transcripts' older messages you scrolled back to, as far as
+about 256 KB allows, the agent's status, queue, usage, and cost as it last
+showed them, and the transcripts of the workers you opened most recently, up
+to 20, the same way; up to 40 agents you
+opened that are not in your task list, such as a teammate's or an archived one,
+with each agent's name, task, status, model, and repositories, never the
+automation run that started it; for the tasks you opened most recently, each one's description, up to 40, its description's
+comment threads, up to 40, its pages' titles, up to 40, who saved the newest 50
+versions of its description and when, up to 20, and the comment threads of the pages
+you opened most recently, up to 20; and the newest page of the
+Manager chat threads you are in, each thread's Manager, its first message and
+latest replies, and your read marks and reminders on it; all as they last showed
+them, so one opens at once while the app asks for what changed, and the view choices
+you last made on any device (how Tasks are grouped and filtered, and how
+Managers and DMs are sorted), so those lists stand as you left them from the
+first moment. It also
+keeps your account's settings as last read (your default model, where your
+agents run, your chapters model, your Slack notifications switch, and your
+sounds' names), so New task and New Manager start on your own default at once.
+It keeps, the same way, the runs of the automations and workspaces whose runs
+you opened most recently, up to 20 of each: what fired each run, with the title,
+branch and link of the GitHub event, the first line and link of the Slack
+message, or the title and link of the Sentry issue that fired it, when it fired
+and settled, how it stands, and its agent's title, whether or not it started an
+agent.
+It keeps, the same way, what Settings last showed of your workspaces' memories
+and skills, your machines, and the apps you let in over MCP, so those pages open
+at once too. It also
+keeps the GitHub repositories and App installations each workspace reaches, as
+last read, up to 20 workspaces, so New task and New Manager offer them at once. It also
+keeps the suggestions in agents' replies you saw most recently, up to 200, each
+its label and what it would start or send, so a reply draws them at once. All
 of it is in a local database kept for each account you sign in with,
 `local.sqlite`, which only your user account on the Mac can read. It is not
 encrypted under a key of Vespin's own: like the rest of your files, it is
 protected by your Mac's disk encryption (FileVault) where you turn it on. The
 app deletes it when you sign out. The Vespin iOS app keeps the same database
 on your iPhone, in its own storage, protected by the iPhone's Data
-Protection, and deletes it when you sign out. On the Mac your sign-in tokens
+Protection, and deletes it when you sign out. In it the app also keeps, on the
+Mac as on the iPhone, of the pull requests you opened most recently, up to 20, each one's title,
+description, state, checks, chapters, and conversation (its newest comments,
+reviews, and review threads, with who wrote them) as GitHub last answered
+them, and its changed files
+and their diffs, unless together they come to more than about 256 KB, so one
+opens at once; it lets go of a pull request's copy as soon as
+GitHub or Vespin says you may no longer read it. On the Mac your sign-in tokens
 are kept encrypted under a key in the macOS Keychain. That key stays in the
 Keychain, and a build of Vespin signed by another Apple developer team than
 the one that made it can read it only when you allow it, which macOS asks
@@ -586,12 +645,20 @@ your workspaces' lists and **your Inbox's open threads and those settled in
 the last 30 days**: each thread's title, who it waits on, and its messages'
 words and the names of their files (never a file itself), as the Inbox last
 showed them, so a page load can draw them at once and ask us only for what
-changed. It is in your browser's storage for vespin.dev (IndexedDB), for the
-account signed in. Your browser keeps it as it keeps any site's data, and it
+changed. It keeps there too what the Mac app keeps of the pages you opened
+most recently (the Manager chats and agent transcripts, tasks' descriptions
+and comments, automation runs, your settings, what Settings last showed, and
+the older Inbox threads and settled tasks you scrolled to, up to the same
+counts), and draws them when a page loads. It is in your browser's
+storage for vespin.dev (IndexedDB), for the account signed in. Your browser keeps it as it keeps any site's data, and it
 is not encrypted under a key of Vespin's own. Vespin deletes it when you sign
 out, and when another account signs in to the web app in that browser.
-Changes you made offline and messages to agents that were not delivered are
-held only in the open tab, and are lost when it closes.
+The changes you make offline and your messages to agents that were not delivered
+are kept there too, by the one tab of the account that writes that copy, so
+they outlast a reload of that tab: a change is sent once we answer, and a
+message shows as not sent again. Each is deleted once it is sent or you let
+it go. Otherwise, and in every other tab, they are held only in the open
+tab, and are lost when it closes.
 
 While you write a New task in the Vespin iOS app, the app keeps its words
 on your iPhone or iPad, one draft for each workspace, in the app's own
@@ -601,7 +668,7 @@ them when you sign out. The draft's pictures are held only in the app's
 memory, so they're gone once the app quits. It sends none of it to us
 until you start the task.
 
-Transcripts and pictures you open are held in memory only.
+Pictures you open are held in memory only.
 
 ### Spotlight and Handoff on your iPhone
 
@@ -844,8 +911,11 @@ can also act directly in the app:
 
 The web app uses a session cookie to keep you signed in. vespin.dev uses
 PostHog to count page views, clicks (by what was clicked and where, never the
-words on it), and sign-in steps, and to record its pages, except the sign-in
-pages; recordings mask what you type into fields. Before anything leaves your
+words on it), sign-in steps, and which way into Vespin you choose after
+joining a workspace, and to record its pages, except the sign-in and
+invitation pages; recordings mask what you type into fields. On those pages
+it keeps only the page's address without its query, so never which
+invitation, workspace, or email address it was. Before anything leaves your
 browser, the site removes sign-in codes, tokens, and similar values from every
 address. It collects nothing else, regardless of our PostHog project's
 settings: no errors, console output, network requests, timings, heatmaps,

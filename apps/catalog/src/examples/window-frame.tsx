@@ -13,12 +13,6 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * window-frame.tsx -- the frame a wide window's panel stands on: the
- * workspaces' column of tiles, the one shown ringed and + under them, and the title bar's
- * search, its words muted and its chord at its end, short and cut short.
- */
-
 const WORKSPACES = [
   { id: "workspace-ada", name: "Ada Lovelace" },
   { id: "workspace-relay", name: "Relay" },

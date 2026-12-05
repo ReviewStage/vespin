@@ -1,17 +1,5 @@
-/**
- * fake-agy.ts -- a scripted `agy acp` for the runner's tests: an ACP agent over the spawned process's stdio, answering the runner's requests in STAG-7965's recorded shapes, and keeping what the operating system would have seen.
- *
- * It is a `ChildProcessSpawner`, the door the runner spawns the real process
- * through, so a test sees what the sandbox would: the install script's run
- * (`sudo`), answered with the pinned binary's path, and `agy`'s program,
- * argv, directory and environment, every message the runner wrote to its
- * stdin in order, and the runner's answer to each permission request. Each
- * `session/prompt` plays the next of the script's prompts: its updates, its
- * permission requests one at a time, each waiting on the runner's answer
- * (a refusal ends the turn, as `agy`'s does), and its answer, or, for a
- * prompt that hangs, nothing until the runner's `session/cancel`.
- */
-
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   type Cause,
   Deferred,
@@ -27,18 +15,29 @@ import {
 import * as PlatformError from "effect/PlatformError";
 import { type ChildProcess, ChildProcessSpawner } from "effect/process";
 import { agyPath } from "../agy-install.js";
+import { AGY_RELAY_LISTED_DIR } from "../agy-mcp.js";
 
-/** The id `session/new` answers. */
 export const FAKE_SESSION = "7a8dc184-3080-4a7d-adda-3b6851dc7b50";
 
-/** One permission request a prompt makes, as `agy` writes its `toolCall`. */
+type FakePermissionOption = {
+  readonly optionId: string;
+  readonly name: string;
+  readonly kind: string;
+};
+
 export interface FakePermission {
   readonly toolCall: Schema.Json;
+  readonly options?: readonly FakePermissionOption[];
 }
 
-/** One prompt's play: the updates written first, the permissions asked in order, then its answer, or the error it fails with; or nothing until a cancel where it hangs. */
+const ONE_TIME_OPTIONS: readonly FakePermissionOption[] = [
+  { optionId: "allow", name: "Allow", kind: "allow_once" },
+  { optionId: "deny", name: "Deny", kind: "reject_once" },
+];
+
 export interface FakePrompt {
   readonly updates?: readonly Schema.Json[];
+  readonly signedOut?: boolean;
   readonly permissions?: readonly FakePermission[];
   readonly hang?: boolean;
   readonly error?: { readonly code: number; readonly message: string };
@@ -46,12 +45,36 @@ export interface FakePrompt {
   readonly usage?: Schema.Json;
 }
 
-/** What the agent holds and does: the sessions `session/load` finds and the history it replays, whether prompts take pictures, and its prompts in order. */
 export interface FakeAgyScript {
   readonly sessions?: readonly string[];
+  readonly signedOut?: boolean;
   readonly replay?: readonly Schema.Json[];
   readonly images?: boolean;
+  readonly lists?: boolean;
   readonly prompts: readonly FakePrompt[];
+}
+
+const decodeConfig = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      mcpServers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+    }),
+  ),
+);
+
+function listServers(env: Readonly<Record<string, string | undefined>>): void {
+  const folder = env[AGY_RELAY_LISTED_DIR];
+  const home = env.HOME;
+
+  const path = join(home ?? "", ".gemini", "config", "mcp_config.json");
+
+  if (folder === undefined || home === undefined || !existsSync(path)) return;
+
+  const servers = Option.getOrUndefined(decodeConfig(readFileSync(path, "utf8")))?.mcpServers ?? {};
+
+  for (const server of Object.keys(servers)) {
+    writeFileSync(join(folder, encodeURIComponent(server)), "");
+  }
 }
 
 const MessageSchema = Schema.Struct({
@@ -66,7 +89,6 @@ export type FakeMessage = typeof MessageSchema.Type;
 
 const decodeMessage = Schema.decodeUnknownOption(Schema.fromJsonString(MessageSchema));
 
-/** The answer `initialize` gives, as `agy` 1.5.21 answered it, its auth methods left out. */
 function initializeResult(images: boolean): Schema.Json {
   return {
     protocolVersion: 1,
@@ -79,7 +101,113 @@ function initializeResult(images: boolean): Schema.Json {
   };
 }
 
-/** The usage a prompt answers where its script names none, as STAG-7965 recorded one. */
+const RECORDED_LEVELS = new Map([
+  [
+    "gemini-4-neon",
+    [
+      { value: "low", name: "Low" },
+      { value: "medium", name: "Medium" },
+      { value: "high", name: "High" },
+      { value: "xhigh", name: "Extra" },
+    ],
+  ],
+  [
+    "gemini-3.1-pro",
+    [
+      { value: "low", name: "Low" },
+      { value: "high", name: "High" },
+    ],
+  ],
+]);
+
+const RECORDED_MODELS = [
+  { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+  { value: "gemini-3.1-pro", name: "Gemini 3.1 Pro" },
+];
+
+const RECORDED_MODES = [
+  {
+    value: "default",
+    name: "Default",
+    description: "Ask before edits and commands, per your permission settings.",
+  },
+  {
+    value: "accept-edits",
+    name: "Accept edits",
+    description: "Approve file edits in the workspace without asking.",
+  },
+  { value: "plan", name: "Plan", description: "Plan carefully before executing a task." },
+];
+
+interface Chosen {
+  model: string;
+  thoughtLevel: string;
+  mode: string;
+}
+
+function configOptionsOf(chosen: Chosen): Schema.Json {
+  return [
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue: chosen.model,
+      options: RECORDED_MODELS,
+    },
+    {
+      id: "thought_level",
+      name: "Thinking Level",
+      category: "thought_level",
+      type: "select",
+      currentValue: chosen.thoughtLevel,
+      options: RECORDED_LEVELS.get(chosen.model) ?? [],
+    },
+    {
+      id: "mode",
+      name: "Mode",
+      category: "mode",
+      type: "select",
+      currentValue: chosen.mode,
+      options: RECORDED_MODES,
+    },
+  ];
+}
+
+function chose(chosen: Chosen, configId: string, value: string): string | undefined {
+  switch (configId) {
+    case "model": {
+      const levels = (RECORDED_LEVELS.get(value) ?? []).map((level) => level.value);
+
+      if (levels.length === 0) return `Model "${value}" is not available`;
+      chosen.model = value;
+
+      if (!levels.includes(chosen.thoughtLevel)) chosen.thoughtLevel = levels.at(-1) ?? "";
+
+      return undefined;
+    }
+
+    case "thought_level":
+      if (!(RECORDED_LEVELS.get(chosen.model) ?? []).some((level) => level.value === value)) {
+        return `Thinking level "${value}" is not offered for model "${chosen.model}"`;
+      }
+
+      chosen.thoughtLevel = value;
+
+      return undefined;
+    case "mode":
+      if (!RECORDED_MODES.some((mode) => mode.value === value)) {
+        return "Auto mode is not available: it needs the OS terminal sandbox and may not be rolled out to you yet";
+      }
+
+      chosen.mode = value;
+
+      return undefined;
+    default:
+      return `no config option ${configId}`;
+  }
+}
+
 const RECORDED_USAGE = {
   inputTokens: 234,
   outputTokens: 63,
@@ -89,27 +217,23 @@ const RECORDED_USAGE = {
   totalTokens: 1297,
 };
 
-/** One `agy` process as the operating system saw it. */
 export interface SpawnedAgy {
   readonly program: string;
   readonly args: readonly string[];
   readonly cwd: string | undefined;
   readonly env: Readonly<Record<string, string | undefined>>;
-  /** Every message the runner wrote to its stdin, in order, answers among them. */
   readonly received: FakeMessage[];
   ended: boolean;
 }
 
 const encoder = new TextEncoder();
 
-/** The params of each message of `method` the process received, in order. */
 export function receivedParams(process: SpawnedAgy | undefined, method: string): Schema.Json[] {
   return (process?.received ?? []).flatMap((message) =>
     message.method === method ? [message.params ?? null] : [],
   );
 }
 
-/** A handle whose stdout and stderr are the queues given. */
 function handleOf(
   pid: number,
   stdout: Queue.Queue<Uint8Array, PlatformError.PlatformError | Cause.Done>,
@@ -130,7 +254,6 @@ function handleOf(
   });
 }
 
-/** The install script's run, answered as the pinned binary already kept, or, where it `stalls`, never answered, as a fetch that hangs. */
 function installRun(stalls: boolean) {
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(1),
@@ -147,7 +270,6 @@ function installRun(stalls: boolean) {
   });
 }
 
-/** A spawner that answers the install's run, or stalls it where asked, and plays `scripts[n]` for the n-th `agy` spawned; one past the scripts fails to start. */
 export function fakeAgy(
   scripts: readonly FakeAgyScript[],
   install: { readonly stalls?: boolean } = {},
@@ -192,11 +314,14 @@ export function fakeAgy(
       };
 
       spawned.push(record);
+
+      if (script.lists !== false) listServers(record.env);
       const stdout = yield* Queue.unbounded<Uint8Array, PlatformError.PlatformError | Cause.Done>();
       const answers = new Map<string, Deferred.Deferred<Schema.Json>>();
       let canceled = Deferred.makeUnsafe<void>();
       let prompts = 0;
       let asked = 0;
+      const chosen: Chosen = { model: "gemini-3.1-pro", thoughtLevel: "low", mode: "default" };
 
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
@@ -210,12 +335,12 @@ export function fakeAgy(
       const update = (sessionId: string, value: Schema.Json) =>
         write({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: value } });
 
-      /** Asks one permission and waits for the runner's answer; answers whether it allowed the call. */
       const ask = (sessionId: string, permission: FakePermission) =>
         Effect.gen(function* () {
           asked += 1;
           const id = String(asked);
           const answer = Deferred.makeUnsafe<Schema.Json>();
+          const options = permission.options ?? ONE_TIME_OPTIONS;
           answers.set(id, answer);
           yield* write({
             jsonrpc: "2.0",
@@ -224,24 +349,34 @@ export function fakeAgy(
             params: {
               sessionId,
               toolCall: permission.toolCall,
-              options: [
-                { optionId: "allow", name: "Allow", kind: "allow_once" },
-                { optionId: "deny", name: "Deny", kind: "reject_once" },
-              ],
+              options,
             },
           });
-          const outcome = yield* Deferred.await(answer);
+          const outcome = JSON.stringify(yield* Deferred.await(answer));
 
-          return JSON.stringify(outcome).includes('"optionId":"allow"');
+          return options.some(
+            (option) =>
+              option.kind.startsWith("allow") &&
+              outcome.includes(JSON.stringify({ optionId: option.optionId }).slice(1, -1)),
+          );
         });
 
       const playPrompt = (id: number | string, sessionId: string, prompt: FakePrompt) =>
         Effect.gen(function* () {
           for (const each of prompt.updates ?? []) yield* update(sessionId, each);
 
+          if (prompt.signedOut === true) {
+            yield* write({
+              jsonrpc: "2.0",
+              id,
+              error: { code: -32000, message: "Authentication required" },
+            });
+
+            return;
+          }
+
           for (const permission of prompt.permissions ?? []) {
             if (!(yield* ask(sessionId, permission))) {
-              // Note that a refusal ends `agy`'s whole turn, as STAG-7965 found.
               yield* write({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
 
               return;
@@ -271,6 +406,25 @@ export function fakeAgy(
           });
         });
 
+      const loaded = (id: number | string | undefined, sessionId: string) =>
+        Effect.gen(function* () {
+          if (!(script.sessions ?? []).includes(sessionId)) {
+            return yield* write({
+              jsonrpc: "2.0",
+              id: id ?? 0,
+              error: { code: -32002, message: `Session not found: ${sessionId}` },
+            });
+          }
+
+          for (const each of script.replay ?? []) yield* update(sessionId, each);
+
+          return yield* write({
+            jsonrpc: "2.0",
+            id: id ?? 0,
+            result: { sessionId, configOptions: configOptionsOf(chosen) },
+          });
+        });
+
       const take = (message: FakeMessage) =>
         Effect.gen(function* () {
           record.received.push(message);
@@ -279,7 +433,6 @@ export function fakeAgy(
           if (method === undefined) {
             const answer = answers.get(String(id));
 
-            // Note that a refused request is read as no allow, as `agy` reads it.
             if (answer !== undefined) {
               yield* Deferred.succeed(answer, message.result ?? { error: message.error ?? null });
             }
@@ -298,23 +451,44 @@ export function fakeAgy(
                 result: initializeResult(script.images ?? true),
               });
             case "session/new":
-              return yield* write({
-                jsonrpc: "2.0",
-                id: id ?? 0,
-                result: { sessionId: FAKE_SESSION },
-              });
-            case "session/load": {
-              if (!(script.sessions ?? []).includes(sessionId)) {
+            case "session/load":
+              if (script.signedOut === true) {
                 return yield* write({
                   jsonrpc: "2.0",
                   id: id ?? 0,
-                  error: { code: -32002, message: `Session not found: ${sessionId}` },
+                  error: { code: -32000, message: "Authentication required" },
                 });
               }
 
-              for (const each of script.replay ?? []) yield* update(sessionId, each);
+              if (method === "session/load") return yield* loaded(id, sessionId);
 
-              return yield* write({ jsonrpc: "2.0", id: id ?? 0, result: {} });
+              return yield* write({
+                jsonrpc: "2.0",
+                id: id ?? 0,
+                result: { sessionId: FAKE_SESSION, configOptions: configOptionsOf(chosen) },
+              });
+
+            case "session/set_config_option": {
+              const { configId, value } = params;
+
+              const refused =
+                Predicate.isString(configId) && Predicate.isString(value)
+                  ? chose(chosen, configId, value)
+                  : "configId and value must be strings";
+
+              if (refused !== undefined) {
+                return yield* write({
+                  jsonrpc: "2.0",
+                  id: id ?? 0,
+                  error: { code: -32602, message: refused },
+                });
+              }
+
+              return yield* write({
+                jsonrpc: "2.0",
+                id: id ?? 0,
+                result: { configOptions: configOptionsOf(chosen) },
+              });
             }
 
             case "session/set_model":
@@ -327,7 +501,6 @@ export function fakeAgy(
               const prompt = script.prompts[prompts];
               prompts += 1;
 
-              // A prompt the script did not expect is refused, so a test sees one sent too many.
               if (prompt === undefined) {
                 return yield* write({
                   jsonrpc: "2.0",
@@ -376,7 +549,6 @@ export function fakeAgy(
     layer: Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, ChildProcessSpawner.make(spawn)),
     spawned,
     installs,
-    /** Settles once the install's run is spawned. */
     installing: Deferred.await(installing),
   };
 }

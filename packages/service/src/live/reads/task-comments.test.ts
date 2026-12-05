@@ -13,7 +13,9 @@ import {
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask, saveDescriptionText } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
+import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { taskSync } from "@repo/database/sync/tables";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import { TASK_COMMENTS_READ, threadsOfLiveRows } from "@repo/features/description-comment-live";
@@ -23,10 +25,13 @@ import {
   DESCRIPTION_COMMENT_SCOPE,
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
+import { eq } from "drizzle-orm";
 import { Duration, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import type { SyncMoved } from "../../sync/live-query.js";
 import {
   actOnDescriptionCommentThread,
   startDescriptionCommentThread,
@@ -34,29 +39,14 @@ import {
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { taskCommentsRead } from "./task-comments.js";
 
-/** Which of the task's threads a read follows: the description's own where it names no page, or the page's it names. */
 interface TaskCommentsSubject {
   readonly taskId: string;
   readonly pageId?: string;
 }
 
-/**
- * One subject of a task's comments as a live read answers it, over the
- * real migrations on PGlite: the statements run as raw SQL,
- * their rows decoded and joined as the desktop does, beside
- * `readDescriptionCommentThreads`, the held read a surface read them with. The two
- * agree for the description's own threads and for a page's, as threads are
- * started, answered by a member and an agent, sent to an agent, edited,
- * resolved, reopened, and deleted, files among them, and for an account
- * that does not reach the task.
- *
- * Synthetic accounts, tasks, and words throughout.
- */
-
 const DESCRIPTION_TEXT =
   "## Goal\n\nAn admin invites a teammate by email, and the invite lands as a single-use link that expires in seven days.\n";
 
-/** A new account under `name`, as the store holds one. */
 const openAccount = (name: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -71,7 +61,6 @@ const member = (userId: string): DescriptionCommentWriterRef => ({
   userId,
 });
 
-/** The thread an outcome answered, failing the test where it answered none. */
 function threadOf(outcome: DescriptionCommentOutcome): DescriptionCommentThread {
   assert.ok(
     outcome.status === DESCRIPTION_COMMENT_OUTCOME.DONE && "thread" in outcome.answer,
@@ -81,11 +70,9 @@ function threadOf(outcome: DescriptionCommentOutcome): DescriptionCommentThread 
   return outcome.answer.thread;
 }
 
-/** The statement run as raw SQL. */
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
-/** One subject's threads as a live read answers them to `reader`, as the desktop reads them. */
 const liveThreadsOf = (reader: string, subject: TaskCommentsSubject) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(
@@ -105,7 +92,6 @@ const liveThreadsOf = (reader: string, subject: TaskCommentsSubject) =>
     return threadsOfLiveRows(rows);
   });
 
-/** The Blob store every attachment the suite keeps stands in. */
 const blobs = memoryBlobStore();
 
 it.layer(Layer.merge(getTestDB(), blobs.layer))("a task's comments followed live", (it) => {
@@ -195,7 +181,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a task's comments followed live
           }),
         );
 
-        // Note that these start in the millisecond the description's thread did, so the threads are ordered by their ids.
         const onElement = threadOf(
           yield* startDescriptionCommentThread(member(teammate), taskId, {
             clientKey: randomUUID(),
@@ -276,6 +261,50 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a task's comments followed live
 
         assert.deepEqual(yield* liveThreadsOf(stranger, onPlan), []);
         assert.deepEqual(yield* liveThreadsOf(stranger, onPage), []);
+      }),
+  );
+
+  it.effect(
+    "answers a delta reader whole where the task moved and shut it out, and never where the reader still reaches it or the task did not move",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const teammate = yield* openAccount("Charles Pan");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, teammate);
+
+        const { id: taskId } = yield* createTask(owner, {
+          organizationId: workspace,
+          name: "Invites",
+        });
+
+        const db = yield* Database;
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(task.id, taskId));
+
+        const movedTasks = (ids: readonly string[]): SyncMoved => ({
+          keys: (table) => (table === taskSync ? ids : []),
+          topics: () => [],
+          named: () => [],
+        });
+
+        const lost = (reader: string, moved: SyncMoved) =>
+          Effect.gen(function* () {
+            const statement = taskCommentsRead.delta?.lost?.(
+              { userId: reader, id: taskId, page: "" },
+              moved,
+            );
+
+            if (statement === undefined) return false;
+
+            return (yield* runLive(Option.getOrThrow(statement))).length > 0;
+          });
+
+        assert.equal(yield* lost(teammate, movedTasks([taskId])), true);
+        assert.equal(yield* lost(owner, movedTasks([taskId])), false);
+        assert.equal(yield* lost(teammate, movedTasks([])), false);
       }),
   );
 });

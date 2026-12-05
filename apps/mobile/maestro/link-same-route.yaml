@@ -1,0 +1,32 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7
+- extendedWaitUntil:
+    visible: "Rounding is settled: every total now rounds half-cents to even.*"
+    timeout: 30000
+- assertNotVisible: "Where do totals round today\\?"
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://tasks/agent/70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7?message=fixture-rounding-ask-0"
+- extendedWaitUntil:
+    visible: "Where do totals round today\\?"
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: link-same-route-message
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://tasks/agent/6fc08203-4b7d-4e95-90bd-7c8d9eafb0c6"
+- extendedWaitUntil:
+    visible: "Reading this week's merged pull requests before I write the digest."
+    timeout: 60000
+- assertNotVisible: "Where do totals round today\\?"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: link-same-route-agent

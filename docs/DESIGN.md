@@ -121,7 +121,7 @@ default window (1280) is 1024 at 125%. The desktop can therefore be narrow
 when zoomed, and then draws the phone's layout under a mouse. That is the
 responsive layout doing its job, and the window's least size does not rise
 with zoom. A layout change is checked at the least window at 125%
-and 200% as well as at a phone's width (`desktop/shell-room.test.ts`).
+and 200% as well as at a phone's width.
 
 ## Shared tokens and components
 

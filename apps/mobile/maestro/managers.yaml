@@ -1,14 +1,7 @@
-# managers.yaml -- the workspace's Managers: their section under Pinned, the pinned ones under Pinned among its tasks by their pins and a kept one in its section, the Managers head wearing the Manager's glyph, a Manager's row unread, its long press preview, pinned and unpinned by its leading swipe as a task's row is, New Manager's sheet from the section's +, its press opening its chat (its messages to the account alone, its other words left out, a message's reactions under it and any emoji given from its long press), its face changed in the full-screen face picker from its row's Change face…, its page's ⋯, and its Settings, a character, an emoji, and a Lucide glyph each in the swatch's color, its Settings from the chat's ⋯ and the page listing its repositories, its Overview pushed from the chat's bar (its counts, the agents it started, and their pull request), and Search finding it.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Launched on the host's Inbox fixture, whose workspace has Managers on and
-# holds one, the release Manager, its chat said something the account has
-# not read (`@repo/host/fixture-inbox`); nothing reaches a server.
 - launchApp:
     clearState: true
     arguments:
@@ -16,107 +9,120 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
-- assertVisible: "Managers"
-- assertVisible: "Release manager"
-- assertVisible: "Pinned"
-- waitForAnimationToEnd
-- takeScreenshot: managers-list
-# A Manager the reader pinned stands under Pinned alone, the docs one, and
-# one put in a section stands in that section alone, the triage one in
-# Experiments, each as its Managers row, as the desktop's sidebar places
-# them; the Managers group lists the rest.
-- assertVisible: "Docs manager"
-# Under Pinned the Managers stand among the pinned task by their pins, as
-# the desktop's Pinned mixes them: the docs one, pinned after the digest
-# task, above it, and the alerts one, pinned before it, below.
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Docs manager"
+    timeout: 30000
 - assertVisible:
-    text: "Weekly digest email"
+    text: "Docs manager"
     below:
-      text: "Docs manager"
+      text: "Chief of Staff"
 - assertVisible:
     text: "Alerts manager"
     below:
-      text: "Weekly digest email"
+      text: "Docs manager"
+- assertVisible:
+    text: "Triage manager"
+    below:
+      text: "Alerts manager"
+- assertVisible: "Pinned(, 2)?"
+- assertVisible: "Experiments(, 1)?"
+- assertVisible: "Ideas"
 - waitForAnimationToEnd
-- takeScreenshot: managers-pinned-order
+- takeScreenshot: agents-list
 - scrollUntilVisible:
-    element: "Triage manager"
+    element: "Send the weekly digest"
     direction: DOWN
+- assertVisible: "Managers(, 1)?"
+- assertVisible:
+    text: "Send the weekly digest"
+    below:
+      text: "Release manager"
+- assertVisible: "Build teammate invitations"
 - waitForAnimationToEnd
-- takeScreenshot: managers-placed
-- scrollUntilVisible:
-    element: "Release manager"
-    direction: UP
-- waitForAnimationToEnd
-# Its row's leading swipe reveals Pin, as a task row's does, which stands it
-# under Pinned and leaves the Managers group empty; the same swipe there
-# reveals Unpin, which brings it back. Note that a regular window, whose
-# swipes read as taps under Maestro's driver, is left out.
+- takeScreenshot: agents-list-managers
 - runFlow:
     when:
-      notVisible: "No task selected"
+      true: ${FLOATING_TABS != 'true'}
     commands:
+      - longPressOn:
+          text: "Managers"
+          childOf: "Managers, [0-9]+"
+      - assertVisible: "New Manager"
+      - assertVisible: "New section"
+      - tapOn: "View options"
+      - extendedWaitUntil:
+          visible: "Sort by"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - takeScreenshot: agents-managers-menu
       - runFlow:
-          file: subflows/to-row.yaml
-          env:
-            ROW: Release manager
+          file: subflows/dismiss.yaml
+      - scrollUntilVisible:
+          element: "Docs manager"
+          direction: UP
+      - tapOn: "Pinned(, 2)?"
       - waitForAnimationToEnd
-      - swipe:
-          from: "Release manager"
-          direction: RIGHT
+      - assertNotVisible: "Docs manager"
+      - takeScreenshot: agents-pinned-folded
+      - tapOn: "Pinned(, 2)?"
       - waitForAnimationToEnd
-      - takeScreenshot: managers-swipe-pin
-      # Note that the swipe's Pin is found under the Managers head, since
-      # Pinned's own head, standing above it, wears a pin named Pin too.
+      - assertVisible: "Docs manager"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Home
+- extendedWaitUntil:
+    visible: "Weekly digest email"
+    timeout: 30000
+- assertNotVisible: "Docs manager"
+- assertNotVisible: "Managers"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- extendedWaitUntil:
+    visible: "Docs manager"
+    timeout: 30000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+      notVisible: "No agent selected"
+    commands:
+      - scrollUntilVisible:
+          element: "Release manager"
+          direction: DOWN
+      - longPressOn: "Release manager"
+      - extendedWaitUntil:
+          visible: "Hide agents"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - takeScreenshot: managers-menu-pin
       - tapOn:
           text: "Pin"
-          below: "Managers.*"
+          below: "Hide agents"
+          above: "Copy link"
+      - extendedWaitUntil:
+          visible: "Pinned, 3"
+          timeout: 10000
       - waitForAnimationToEnd
-      - assertVisible: "No Managers yet."
-      # Note that Pinned stands above Managers, so its rows are scrolled back to.
+      - takeScreenshot: managers-pinned
       - scrollUntilVisible:
           element: "Release manager"
           direction: UP
-      - assertVisible:
-          text: "Release manager"
-          below:
-            text: "Pinned"
-      - takeScreenshot: managers-pinned-by-swipe
-      - runFlow:
-          file: subflows/to-row.yaml
-          env:
-            ROW: Release manager
-      - waitForAnimationToEnd
-      - swipe:
-          from: "Release manager"
-          direction: RIGHT
-      - waitForAnimationToEnd
-      - takeScreenshot: managers-swipe-unpin
+      - longPressOn: "Release manager"
+      - extendedWaitUntil:
+          visible: "Unpin"
+          timeout: 10000
       - tapOn: "Unpin"
+      - extendedWaitUntil:
+          visible: "Pinned, 2"
+          timeout: 10000
       - waitForAnimationToEnd
-      - scrollUntilVisible:
-          element: "Release manager"
-          direction: UP
-      - waitForAnimationToEnd
-      - assertNotVisible: "No Managers yet."
-      - assertVisible:
-          text: "Release manager"
-          below: "Managers.*"
-# Its row's long press lifts the panel's Manager card as its preview (its
-# face, name, where it stands with its model, who started it, and its
-# counts), and offers Change face… beside Rename, as the panel's Manager
-# menu offers Change face: the full-screen face picker over the list, the
-# swatch beside its filter choosing the color, and a face tapped changing
-# the face at once and putting the picker away.
-# Note that the flow waits on the menu's Change face…, because the preview is
-# drawn natively from the row's tree and its words reach no accessibility
-# element Maestro reads (the preview stands as one element named "Preview").
-# Note that the row is scrolled into view first, because the pinned and
-# placed Managers above can stand it off screen in a regular window and dark.
+      - takeScreenshot: managers-unpinned
 - scrollUntilVisible:
     element: "Release manager"
-    direction: UP
+    direction: DOWN
 - waitForAnimationToEnd
 - longPressOn: "Release manager"
 - extendedWaitUntil:
@@ -140,14 +146,24 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-list-face
-# The section's + opens New Manager: its name, its face, its repositories,
-# the first picked its checkout, where it runs, and its model; Cancel leaves it.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Agents
+- tapOn: "More"
+- extendedWaitUntil:
+    visible: "Sort by"
+    timeout: 10000
+- takeScreenshot: agents-menu
 - tapOn: "New Manager"
 - extendedWaitUntil:
     visible: "Repositories"
     timeout: 10000
 - inputText: "Launch captain"
-# Note that the Face section stands between the name and the repositories, so Machine may sit under the keyboard until scrolled to.
 - scrollUntilVisible:
     element: "Machine"
 - waitForAnimationToEnd:
@@ -155,30 +171,42 @@ env:
 - takeScreenshot: managers-new
 - tapOn: "Cancel"
 - assertVisible: "Release manager"
-# Its press opens its page on its chat: the two messages it sent the account,
-# and the account's ask, but never the words it wrote to itself.
 - tapOn: "Release manager"
 - extendedWaitUntil:
     visible: "Left before it ships.*"
     timeout: 15000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      DIRECTION: UP
+      PARTIAL: "true"
 - assertVisible: "On it. The invitations agent has its pull request open.*"
 - assertNotVisible: "Reading the invitations task before I answer."
+- assertVisible: "Ship invites without the audit log line\\?"
+- assertVisible: "Ship without it"
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat
-# Under its first answer stand the reactions it was given, a chip to each,
-# heard by who gave it: the account's 👍 beside Grace's, lit, then the
-# Manager's 🎉 and Grace's 👀.
 - assertVisible: "You and Grace Hopper reacted with thumbs up"
 - assertVisible: "Release manager reacted with :tada:"
 - assertVisible: "Grace Hopper reacted with :eyes:"
-# Its long press offers Add reaction, 👍 and 👎 first, then More emoji…,
-# which opens the app's one icon picker over every emoji, Quick reactions
-# leading, searched by an emoji's Unicode name or a name Slack gives it.
 - longPressOn: "On it. The invitations agent has its pull request open.*"
-- tapOn: "Add reaction"
 - assertVisible: "Thumbs down"
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat-add-reaction
+- tapOn: "Thumbs up"
+- extendedWaitUntil:
+    visible: "Grace Hopper reacted with thumbs up"
+    timeout: 10000
+- longPressOn: "On it. The invitations agent has its pull request open.*"
+- assertVisible: "Thumbs up"
+- waitForAnimationToEnd
+- takeScreenshot: managers-chat-quick-row-unreacted
+- tapOn: "Thumbs up"
+- extendedWaitUntil:
+    visible: "You and Grace Hopper reacted with thumbs up"
+    timeout: 10000
+- longPressOn: "On it. The invitations agent has its pull request open.*"
 - tapOn: "More emoji…"
 - extendedWaitUntil:
     visible: "Search emoji"
@@ -186,9 +214,6 @@ env:
 - assertVisible: "Quick reactions"
 - waitForAnimationToEnd
 - takeScreenshot: managers-reaction-picker-open
-# Its bar of categories across the top, the panel's glyphs, scrolls the grid
-# to one, ruled under it, its name standing at the top while its emoji
-# scroll under it; the bar's is the first "Animals & Nature" on screen.
 - tapOn:
     text: "Animals & Nature"
     index: 0
@@ -202,21 +227,24 @@ env:
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: managers-reaction-picker
-# A pick gives the reaction and puts the picker away, its chip standing lit.
 - tapOn: "red heart"
 - extendedWaitUntil:
     visible: "You reacted with :heart:"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat-reacted
-# Its ⋯ offers Change face… beside Settings…, opening the same picker over
-# the page, with the face picked from the row standing alone under Recent.
-# Note that the lone recent face is tapped by its name with no index, at
-# its element's middle, as VoiceOver presses it, which proves the face is
-# its own cell rather than a row-wide element whose middle is empty: the tap
-# picks it and puts the sheet away. Recent's stands above the same face
-# among the characters, so the first match is Recent's.
-- tapOn: "More"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "More"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn:
+          text: "More"
+          index: -1
 - tapOn: "Change face…"
 - extendedWaitUntil:
     visible: "Speech bubble"
@@ -229,9 +257,18 @@ env:
 - extendedWaitUntil:
     notVisible: "Speech bubble"
     timeout: 5000
-# Its ⋯ offers Settings… in Rename's place: its name and model to change,
-# its repositories and machine standing as it was made.
-- tapOn: "More"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "More"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn:
+          text: "More"
+          index: -1
 - tapOn: "Settings…"
 - extendedWaitUntil:
     visible: "Fixed once the Manager is made."
@@ -239,11 +276,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings
-# Its Face row opens the app's one icon picker on Characters, as the
-# desktop's card opens it, the face standing ringed and every character in
-# the swatch's color. The swatch opens the system's menu of the colors,
-# gray first, and a face tapped changes the face in that color at once and
-# puts the picker away.
 - tapOn:
     id: "manager-face"
 - extendedWaitUntil:
@@ -258,18 +290,10 @@ env:
     timeout: 10000
 - takeScreenshot: managers-face-colors
 - tapOn: "Teal"
-# Note that the face standing, the cat picked Pink above, is heard by its
-# whole name in the swatch's color, as VoiceOver hears the one picked, so the
-# cat among the characters is "Teal cat" once Teal is chosen, while Recent's
-# keeps its own "Pink cat".
 - tapOn: "Teal cat"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-face
-# Its Repositories row names its checkout and counts the rest, as the
-# desktop's chip does, and its press lists every one on a page of their own.
-# Note that the row takes a press only once the Manager's own read names both,
-# so the flow waits for it rather than tapping the checkout's plain row.
 - extendedWaitUntil:
     visible:
       id: "manager-repositories"
@@ -283,12 +307,19 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-repositories
-# Note that the back button is named for the page under it, Manager settings, so it is found by its id.
-- tapOn:
-    id: "BackButton"
-# Emoji offers every emoji by category, the bar of categories across its
-# top, and the filter finds one by its name, drawn in the swatch's color
-# once picked, on that color's disc.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn:
+          id: "BackButton"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn:
+          id: "BackButton"
+          index: -1
 - tapOn:
     id: "manager-face"
 - tapOn: "Emoji"
@@ -313,8 +344,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-settings-emoji
-# Icons offers the section picker's Lucide glyphs, Suggested first, each
-# bare in the swatch's ink, and a glyph tapped is the face in that color.
 - tapOn:
     id: "manager-face"
 - tapOn: "Icons"
@@ -334,8 +363,6 @@ env:
     timeout: 5000
 - takeScreenshot: managers-settings-icon
 - tapOn: "Cancel"
-# The bar's Overview opens what the Manager is doing: its counts, the two
-# agents it started, and the pull request the invitations agent opened.
 - tapOn: "Overview"
 - extendedWaitUntil:
     visible: "At a glance"
@@ -347,7 +374,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-overview
-# Search finds it among the agents, by its name.
 - runFlow:
     file: subflows/tab.yaml
     env:
@@ -358,7 +384,7 @@ env:
     commands:
       - tapOn:
           text: "Search"
-          rightOf: "Tasks"
+          rightOf: "Home|Tasks"
 - tapOn: "Search Vespin"
 - inputText: "release manager"
 - extendedWaitUntil:

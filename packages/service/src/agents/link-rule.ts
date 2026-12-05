@@ -1,19 +1,5 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 
-/**
- * link-rule.ts -- the one rule an author is told to name a thing of ours by: its link, built from the id a tool answered, under its workspace's address.
- *
- * A tool answers a thing of ours by its id and its name, never a mention
- * written out, so an answer costs no more than the record it already is,
- * and a thing a tool newly answers is nameable the moment it carries an id.
- * The author writes the mention from them: `[@name](<home>/<kind>/<id>)`,
- * which the app draws as the thing's chip (`@repo/features/link-grammar`).
- * The id alone finds the thing, so a workspace step that has since changed
- * still opens it. A page is the one place named by two ids, since its
- * address stands under the task it was shown on.
- */
-
-/** The rule as an author reads it, under the workspace address given: the coding agent's own, or `<workspace>` spelled out where a caller works across several. */
 export function linkRuleWords(home: string): string {
   return (
     `A thing of ${PRODUCT_NAME}'s a tool answered, an agent, a task, an automation, a member, a ` +
@@ -22,14 +8,14 @@ export function linkRuleWords(home: string): string {
     `name in quotes or a bare id: an agent \`${home}/agent/<agent-id>\`, a task ` +
     `\`${home}/task/<task-id>\`, an automation \`${home}/automation/<automation-id>\`, a member ` +
     `\`${home}/person/<user-id>\`, a thread \`${home}/inbox/<item-id>\`, and a page under the ` +
-    `task it was shown on, \`${home}/task/<task-id>/page/<page-id>\`; such as ` +
+    `task it was shown on, \`${home}/task/<task-id>/page/<page-id>\`, or, for one shown on no ` +
+    `task, under the agent it stands on, \`${home}/agent/<agent-id>/page/<page-id>\`; such as ` +
     `\`[@Nightly triage](${home}/automation/<automation-id>)\`. Write one only once the tool ` +
     "that answers its id has answered, never with a placeholder for the id, so a thing you " +
     "start is linked only in a call after the one that starts it."
   );
 }
 
-/** Why words holding links with a placeholder for an id were not published, after the refusal's lead. */
 export function placeholderLinksWords(targets: readonly string[]): string {
   return (
     `these links hold a placeholder where an id goes, so they lead nowhere: ${targets.map((target) => `\`${target}\``).join(", ")}. ` +

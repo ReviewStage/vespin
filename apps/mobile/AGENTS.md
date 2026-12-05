@@ -86,13 +86,14 @@ Revyl or any other cloud device service, and never dispatch
   then. A draft runs none until it is marked ready for review, unless it
   carries the `simulators` label (a mockup not to merge, which is only ever
   looked at), which runs it on the label and each push after. A pull request
-  that closes, merges, or goes back to draft cancels its run, even one in
-  conflict with `main` (from the base's side, `pull_request_target`, which
-  runs no code of the pull request), and a push by
+  that closes, merges, or goes back to draft cancels its run, but for one
+  closed unmerged while in conflict with `main`, for which GitHub sends no
+  `pull_request` event (`pull_request_target`, which would, is refused on a
+  public repository by GitHub's default Actions policy), and a push by
   a review bot (any bot but `vespin-agent[bot]`, whose pushes are the
   coding agents' work) starts none. A push to `main` runs no flow: it builds
   and keeps the app for pull requests (below), and every flow runs on all
-  three simulators each night at 10:00 UTC on `main` (`schedule`), the one
+  three simulators each night at 10:17 UTC on `main` (`schedule`), the one
   approved run of every flow, so a flow `main` broke shows there. On
   a pull request it runs only the flows the change affects, which
   `scripts/affected-flows.sh` reads from the changed paths: a changed flow
@@ -130,7 +131,7 @@ Revyl or any other cloud device service, and never dispatch
   draws adds its paths to that simulator's in the map. No iOS 26 lane runs
   there: the image has no iOS 26 runtime, and the 26.5 one it downloads has
   failed its first boot, so iOS 26's launches are checked on the Mac mini. Each simulator's flows are split
-  into shards of at most 20, each shard a job of its own on its own runner,
+  into shards of at most 8, each shard a job of its own on its own runner,
   in parallel, and each shard's screenshots are uploaded as an artifact of
   its own, `mobile-screenshots-<simulator slug>-<shard>`, the slug ending in
   its version (`iphone-18-pro-ios-27.2`), kept whether or not the flows
@@ -154,18 +155,35 @@ screenshot is under `debug/<flow>/screenshots/` beside them, with the screen's
 tree at that step under `debug/<flow>/screen-hierarchy/` and Maestro's log
 under `debug/<flow>/logs/`, beside the simulator's own logs for a flow that
 failed; a passed flow's are deleted, since they made the artifact too large
-to upload in time. A failed flow is not run again, so a pass is a
+to upload in time. Where the app's main thread left one of XCTest's queries
+unanswered for 30 seconds, every thread of the app was sampled once for
+that flow, kept as `debug/<flow>/logs/main-thread-busy-sample.txt` whether
+the flow passed or not, and counted in the job's summary. A failed flow is not run again, so a pass is a
 pass, but for one whose failed step read SpringBoard's app switcher
 (`SBSwitcherWindow`) as the screen rather than the app: the script
 reboots the simulator and runs those once more, under
-`<light|dark>/rerun/`, since such a flow never reached the app. The notification flow, whose push Maestro cannot
+`<light|dark>/rerun/`, since such a flow never reached the app. Likewise
+a suite whose Maestro hung (its log five minutes quiet, "Device became
+unreachable", or one flow past 45 minutes) is stopped, the simulator
+rebooted, and the flow it hung in run once more with every flow it never
+reached, under `<light|dark>/after-hang/`; a second hang fails. Each rerun is
+counted in the job's summary. Every other wait is bounded too, so a wedged
+simulator fails in minutes, naming what it waited on, rather than at the
+step's limit hours later: each `xcrun simctl` call but the log stream, and
+the applesimutils call, stops after ten minutes, and the warm-ups and the
+notification flow are watched as the suite is, a Maestro that never writes
+its log counting as quiet. The notification flow, whose push Maestro cannot
 send, runs apart: the script installs the app afresh, lets it notify through
 the applesimutils Maestro installs (Maestro's own `permissions` cannot grant
 notifications), runs `maestro/notification/background.yaml`, pushes
 `ask.apns` with `xcrun simctl push`, and runs `open.yaml`; then does the
 same from a fresh install for `manager.apns`, a Manager's thread on no
 task, with `open-manager.yaml`, its output under
-`<light|dark>/notification/`.
+`<light|dark>/notification/`. Before the flows, as it readies each simulator, the script
+answers the system's "Open in “Vespin”?" once through
+`maestro/warm/link-consent.yaml`, since only a simulator's first link draws
+it, and the link it was asked for reached the app 22 seconds to over a
+minute after Open, while every later link lands in a second or two.
 
 ## The host
 
@@ -291,10 +309,14 @@ group's header in the Tasks list, or onto Pinned or a section in the iPad's side
 an agent's composer or a sheet that starts work are kept as JPEGs and
 attached. A list hands its scroll view to the native stack's bar
 (`stackScrollEdge`), which UIKit never finds inside a `Host`'s hosting
-controller, so a tab root's large title collapses as the list scrolls; every other vertical scroll of SwiftUI's draws through `@repo/ui-native`'s `Scroll`, whose `bar` says whether the bar follows it (`SCROLL_BAR.FOLLOWS` for a page's own, `APART` in a sheet or inside another), which `vespin/scroll-names-bar` holds, and `maestro/large-titles.yaml` scrolls each tab root that lists enough to collapse its title (STAG-6580). A row's long press menu, its preview, and its swipes are SwiftUI's own,
+controller, so a tab root's large title collapses as the list scrolls and a
+search field standing in a page's bar stands over its scroll edge; every other vertical scroll of SwiftUI's draws through `@repo/ui-native`'s `Scroll`, whose `bar` says whether the bar follows it (`SCROLL_BAR.FOLLOWS` for a page's own, `APART` in a sheet or inside another), which `vespin/scroll-names-bar` holds, and `maestro/large-titles.yaml` scrolls each tab root that lists enough to collapse its title (STAG-6580). A row's long press menu, its preview, and its swipes are SwiftUI's own,
 built from the JSON tree the row hands over (`RowMenu.swift`), its menu
 and preview read only as a long press opens them, so a list's rows hold
-none of their views. A view handed a modifier the build does not register draws as it
+none of their views. A row's time ("5m") is said and moved on by
+SwiftUI's own minute timeline (`RowTime.swift`), in `@repo/features/time-format`'s
+words, as are the times in its preview, so no row draws again in JavaScript as
+the minute turns. A view handed a modifier the build does not register draws as it
 would without it. A pointer's hover is the system's own on each button, with
 none added, since an added highlight drew a second platter of glass over a
 button's own on iPadOS 26. No Maestro flow can drag or hover, so these are
@@ -444,9 +466,10 @@ A flow is written one way throughout:
   the compose button leading the detail's bar, as Mail stands compose over
   the message. On an iPad, which stands no tab bar, it leads the first
   content column's bar instead, the list's (or Activity's feed's), whether
-  the sidebar stands or not (STAG-1359), and the page's only while no list
-  stands beside it. A compact window ends each tab root's own bar with it,
-  and the tab bar holds no round + (the developer, Nov 24, 2026).
+  the sidebar stands or not (STAG-1359), and the page's only when no list
+  stands at all, beside the page or over it. A compact window ends each tab
+  root's own bar with it, and the tab bar holds no round + (the developer,
+  Nov 24, 2026).
   The tab bar is `sidebarAdaptable`, so a regular window stands iPadOS's
   own tab sidebar beside each tab's list and detail, as Apple's tab
   guidance has it, and the Tasks list draws Pinned, Following, and the

@@ -1,42 +1,3 @@
-/**
- * seed.ts -- a busy account for the iOS rig, every word invented: the local copy a phone keeps (its task list, its kept Inbox, its workspaces) and the answers the stub sign-in serves under `-busyAccount true` (`apps/mobile/src/host/stub-auth-server.ts`), at a scale.
- *
- * At scale 1 it is the size Charles's and Dean's freezes were measured at
- * (STAG-3917): 3,240 plans, 4,831 agents, 639 Inbox threads (~4.8 MB read
- * whole), 220 of them on open tasks and the other 419 each on an old settled
- * task outside the live list's thirty days, which "what waits" names and the
- * phone reads one by one. Scale 3 triples the plans, agents and threads but
- * keeps the 220 open tasks, so every thread it adds sits on an old task: 1,697
- * read one by one, the 3× the diagnosis measured. Rows are written through the
- * host's own writer, so the copy's schema is the build's, and every answer
- * is checked against the build's own read schemas before it is written.
- *
- * It writes, under `--out`:
- * - `accounts/<account>/local.sqlite`: the local copy, the task list kept at
- *   a sync id and the Inbox to the host's 1 MB cut, as a phone keeps them;
- * - `accounts/<account>/words.sqlite`: the words its kept messages say, as a search reads them;
- * - `accounts/<account>/collections.sqlite`: the Inbox kept on disk whole,
- *   at its sync id, as a phone whose Inbox kind is stored keeps it, and the
- *   task list's plans and agents kept there at the list's sync id, as a
- *   phone whose task list is stored keeps them, so a catch-up launch reads
- *   each past its id rather than whole.
- * - `busy-account/`: the stub's answers. `inbox-whole.json`, the Inbox read
- *   whole; `inbox-pages/<n>.json`, the same read in pages, as a build that
- *   reads pages is answered it; `tasks-delta.json`, the task list past its kept id;
- *   `tasks-whole.json` and `tasks-pages/<n>.json`, the task list read
- *   whole, in one answer and in pages, for a launch from an empty store;
- *   `what-waits.json`, every task holding a thread, and
- *   `what-waits-outside.json`, the same beside the old tasks' rows, as an
- *   ask for them is answered; `task-rows/<id>.json`, each old task read alone; `moving-agents.json` and `inbox-moves.json`,
- *   the rows the stub moves one a second and one every five.
- *
- * The rig copies both into the app's Documents/host/
- * (`apps/mobile/scripts/busy-account.sh`). It is a tool, not a test: nothing
- * is asserted beyond the rows' own decode, and no CI job runs it.
- *
- * Run: pnpm --filter @repo/busy-account seed -- --out /tmp/busy-account --scale 3
- */
-
 import { mkdirSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
@@ -65,7 +26,7 @@ import { workspaceSchema } from "@repo/features/workspace-wire";
 import { openLocalDatabase } from "@repo/host/local-database";
 import { localRows } from "@repo/host/local-rows";
 import { nodeSqliteDriverLayer } from "@repo/host/node";
-import { entityPool } from "@repo/sync";
+import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import type { WireRecord } from "@repo/wire";
 import { Effect, Exit, Layer, Schema, Scope } from "effect";
@@ -77,27 +38,21 @@ import {
   keptWordsIn,
   messageWordsOf,
 } from "../../packages/host/src/kept-words.js";
-import { TASK_LIST_KEEPING, taskListKinds } from "../../packages/host/src/task-list-collections.js";
 import type { AgentRow, PlanRow } from "../../packages/host/src/task-list-rows.js";
 
 const { values: ARGS } = parseArgs({
-  // Note that the `--` a package script's caller may put before its own arguments is left out.
   args: process.argv.slice(2).filter((argument) => argument !== "--"),
   options: {
     out: { type: "string", default: "/tmp/busy-account" },
     scale: { type: "string", default: "1" },
-    // Note that the account is the stub's own (`stub-auth-server.ts`'s `STUB_ACCOUNT.sub`), whose folder the host opens once the stub signs it in.
     account: { type: "string", default: "stub-account" },
   },
 });
 
-/** How many times the measured account's size the seed is. */
 const MULTIPLE = Number(ARGS.scale);
 
-/** The open tasks, the newest, and the threads on them, one each, at every scale; every thread past them sits on an old settled task of its own, outside the live list. */
 const OPEN_HOLDERS = 220;
 
-/** The account's size: at 1, the developer's first whole read's (639 threads at about 4.8 MB) beside a list of Dean's size. */
 const SCALE = {
   PLANS: Math.round(3240 * MULTIPLE),
   AGENTS: Math.round(4831 * MULTIPLE),
@@ -112,7 +67,6 @@ const DAY = 24 * HOUR;
 const WORKSPACE_TEAM = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
 const WORKSPACE_OWN = "6fa459ea-ee8a-4ca4-894e-db77e160355e";
 
-// Note that the reader is the stub's own account (`stub-auth-server.ts`'s `STUB_ACCOUNT.sub`), so the threads that wait on "me" wait on the signed-in reader, as the developer's do.
 const ME = { userId: "stub-account", name: "Ada Lovelace" } as const;
 
 const PEOPLE = [
@@ -141,13 +95,11 @@ const VERBS = ["Fix", "Speed up", "Redesign", "Harden", "Test", "Document", "Rem
 const WORDS =
   "I read through `src/billing/invoice.ts` and the **rounding** rules the description settles. Two of the cases disagree with what the tests expect, so I'd like a decision before I change either: should a partial cent round half up, as the invoice does today, or to even, as the ledger does? Either way I'll add a test for each case and note it in the description.";
 
-/** One Inbox thread the seed writes, and the task it sits on. */
 interface SeededThread {
   readonly item: InboxItem;
   readonly taskId: string;
 }
 
-/** A UUID that names `kind`'s `index`th row, the same on every run. */
 function uuid(kind: number, index: number): string {
   const hex = (kind * 1_000_000 + index).toString(16).padStart(12, "0");
 
@@ -235,7 +187,6 @@ function agentAt(index: number): AgentRow {
   // SAFETY: the seed's rows are built to the wire's shapes, and every one is decoded by the build's own schemas before it is written (`seed`'s checks), so the shape named here is the one the decode confirms.
   return {
     id: uuid(2, index),
-    // Note that an agent holding a thread keeps its task, since the thread is that task's.
     taskId: index % 40 === 39 && index >= OPEN_HOLDERS ? null : uuid(1, plan),
     workspaceId: plan % 9 === 0 ? WORKSPACE_OWN : WORKSPACE_TEAM,
     model: "anthropic/claude-opus-5.5",
@@ -322,7 +273,6 @@ function said(
   } as InboxMessage;
 }
 
-/** The `n`th Inbox item, on the `n`th open plan's first agent, `n` × 40 minutes back. */
 function inboxAt(n: number): SeededThread {
   const old = n >= OPEN_HOLDERS;
   const plan = old ? SCALE.PLANS + (n - OPEN_HOLDERS) : n;
@@ -381,20 +331,10 @@ const WORKSPACES = [
   },
 ];
 
-/**
- * The service's answers a launch reads past its kept rows, written as
- * the bodies the stub serves (`stub-auth-server.ts`, `-busyAccount true`):
- * the Inbox items read whole, as a phone that kept only the first 1 MB of a
- * larger Inbox reads it at every launch, and the task list past the sync id
- * its kept rows were read at, a small delta. The sync ids must match the
- * stub's (`BUSY_SYNC`).
- */
 const BUSY_SYNC = { TASKS_KEPT: 1000, INBOX: 2000 } as const;
 
-/** The Inbox items the host keeps on disk: the first, in its list's order, whose JSON fits in 1 MB (`account-items-follow.ts`'s `KEPT_CHARACTERS`). */
 const KEPT_INBOX_CHARACTERS = 1_000_000;
 
-/** One part of a sealed answer as the service writes it, its rows inline. */
 function sealedPart(name: string, rows: readonly unknown[], sync: { past?: string; next: string }) {
   return {
     capability: "busy-account",
@@ -407,13 +347,6 @@ function sealedPart(name: string, rows: readonly unknown[], sync: { past?: strin
   };
 }
 
-/**
- * Throws unless every part of `body`, an answer `read` encoded, decodes
- * under the read's own rows schema with as many rows as `written` gave it,
- * since a row that fails its own decode is dropped there rather than
- * failing the answer, and a seed that lost one would measure a launch that
- * never happens.
- */
 function checkRows<Encoded>(
   what: string,
   read: {
@@ -442,26 +375,12 @@ function checkRows<Encoded>(
   }
 }
 
-/**
- * How many threads a page of the Inbox's whole answer carries, as the
- * service pages it (`packages/service/src/live/reads/inbox-items.ts`'s
- * `ITEMS_A_PAGE`).
- */
 const INBOX_THREADS_A_PAGE = 25;
 
-/** The Inbox items read answered whole, as the service answers a reader that kept only part of it. */
 function inboxWholeBody(inbox: readonly SeededThread[]): string {
   return inboxBody(inbox, { next: String(BUSY_SYNC.INBOX) });
 }
 
-/**
- * The Inbox's whole answer in pages, as the service answers a build that
- * reads pages: `INBOX_THREADS_A_PAGE` threads a page, the latest changed
- * first, each page naming the next by its number and every page the same
- * sync id, and the last carrying the snapshot that shows every write below
- * it. Note that the page and the snapshot are written onto the encoded
- * body, so a build from before the wire names them still writes them.
- */
 function inboxPageBodies(inbox: readonly SeededThread[]): readonly string[] {
   const newestFirst = inbox.toSorted(
     (one, other) =>
@@ -497,7 +416,6 @@ function inboxPageBodies(inbox: readonly SeededThread[]): readonly string[] {
   });
 }
 
-/** The Inbox items read answering `inbox`'s threads at `sync`, checked as the app reads it. */
 function inboxBody(inbox: readonly SeededThread[], sync: { readonly next: string }): string {
   const stamps = inbox.map(({ item, taskId }) => ({
     id: item.id,
@@ -565,7 +483,6 @@ function inboxBody(inbox: readonly SeededThread[], sync: { readonly next: string
     },
   };
 
-  // Note that the body is checked as the app reads it: every row of every part decodes, and the threads join whole.
   // SAFETY: the seed's rows are built to the wire's shapes, and every one is decoded by the build's own schemas before it is written (`seed`'s checks), so the shape named here is the one the decode confirms.
   const body = Schema.encodeSync(INBOX_ITEMS_READ.answer)(answer as never) as {
     queries: { readonly [part: string]: { readonly rows: string } };
@@ -604,12 +521,10 @@ function inboxBody(inbox: readonly SeededThread[], sync: { readonly next: string
   return JSON.stringify(body);
 }
 
-/** The `k`th old task: done six weeks back and more, outside the live list's thirty days, so only a read of it alone draws it. */
 function oldPlanAt(k: number): PlanRow {
   const plan = planAt(SCALE.PLANS + k);
   const at = NOW - 45 * DAY - k * HOUR;
 
-  // Note that an old task takes a number past the list's own, each its own, since a number under one fails the row's decode and the task would read as gone.
   // SAFETY: the seed's rows are built to the wire's shapes, and every one is decoded by the build's own schemas before it is written (`seed`'s checks), so the shape named here is the one the decode confirms.
   return {
     ...plan,
@@ -620,7 +535,6 @@ function oldPlanAt(k: number): PlanRow {
   } as PlanRow;
 }
 
-/** The `k`th old task's one agent, archived with it, in its task's workspace. */
 function oldAgentAt(k: number): AgentRow {
   const agent = agentAt(SCALE.AGENTS + k);
   const plan = oldPlanAt(k);
@@ -634,13 +548,6 @@ function oldAgentAt(k: number): AgentRow {
   } as AgentRow;
 }
 
-/**
- * "What waits" whole: every task holding a thread, as the account's read of
- * it answers, so each the list does not hold is read alone; and beside it,
- * where `olds` names how many, the rows of the old tasks it names outside
- * the list, each with its agent, as an ask for them is answered
- * (`ACCOUNT_INBOX_OUTSIDE`), so none is read alone.
- */
 function whatWaitsBody(inbox: readonly SeededThread[], olds = 0): string {
   const sync = { next: "1" };
   const byTask = new Map<string, { items: number; updatedAt: number }>();
@@ -694,7 +601,6 @@ function whatWaitsBody(inbox: readonly SeededThread[], olds = 0): string {
   return JSON.stringify(body);
 }
 
-/** One old task read alone, its plan and its agent, as the service answers a read of a task outside the list. */
 function taskRowsBody(k: number): string {
   const sync = { next: "1" };
 
@@ -713,7 +619,6 @@ function taskRowsBody(k: number): string {
   return JSON.stringify(body);
 }
 
-/** The newest agents' rows as the wire writes them, which the stub moves one a second past the kept sync id, as a busy account's turns move. */
 function movingAgentsBody(agents: readonly AgentRow[]): string {
   const sync = { past: "1", next: "2" };
 
@@ -735,14 +640,12 @@ function movingAgentsBody(agents: readonly AgentRow[]): string {
   return body.queries.agents.rows;
 }
 
-/** A hundred Inbox moves as the wire writes them: thread `n` takes a new message, so it moves to the head, each its stamp, item, and message. */
 function inboxMovesBody(inboxBody: string): string {
   // SAFETY: the seed's rows are built to the wire's shapes, and every one is decoded by the build's own schemas before it is written (`seed`'s checks), so the shape named here is the one the decode confirms.
   const encoded = JSON.parse(inboxBody) as {
     queries: { readonly [part: string]: { readonly rows: string } };
   };
 
-  /** The rows of the answer's part `name`, as the wire writes them. */
   const rowsOf = (name: string): readonly WireRecord[] => {
     const part = encoded.queries[name];
 
@@ -771,10 +674,8 @@ function inboxMovesBody(inboxBody: string): string {
   return JSON.stringify(moves);
 }
 
-/** How many plans a page of the task list's whole answer carries, as the service pages it (`packages/service/src/live/reads/tasks.ts`'s `TASKS_A_PAGE`). */
 const TASK_PLANS_A_PAGE = 80;
 
-/** The task list read answering `plans` and `agents` at the kept sync id, checked as the app reads it: every row of every part decodes. */
 function tasksBody(plans: readonly PlanRow[], agents: readonly AgentRow[]): string {
   const sync = { next: String(BUSY_SYNC.TASKS_KEPT) };
 
@@ -795,14 +696,6 @@ function tasksBody(plans: readonly PlanRow[], agents: readonly AgentRow[]): stri
   return JSON.stringify(body);
 }
 
-/**
- * The task list's whole answer in pages, as the service answers a build
- * that reads pages: `TASK_PLANS_A_PAGE` plans a page, the newest first,
- * each with every agent of it, the agents on no plan on the first page,
- * each page naming the next by its number and every page the kept sync id,
- * and the last carrying the snapshot that shows every write below it,
- * written onto the encoded body as the Inbox's pages are.
- */
 function tasksPageBodies(
   plans: readonly PlanRow[],
   agents: readonly AgentRow[],
@@ -844,7 +737,6 @@ function tasksPageBodies(
   });
 }
 
-/** The task list read past its kept sync id: the five newest agents moved, as a busy account's list moves between launches. */
 function tasksDeltaBody(agents: readonly AgentRow[]): string {
   const sync = { past: String(BUSY_SYNC.TASKS_KEPT), next: String(BUSY_SYNC.TASKS_KEPT + 1) };
   const moved = agents.slice(0, 5).map((agent) => ({ ...agent, saidAt: NOW - MINUTE }));
@@ -880,7 +772,6 @@ function tasksDeltaBody(agents: readonly AgentRow[]): string {
   return JSON.stringify(body);
 }
 
-/** The words database over one `node:sqlite` connection, as the phone's driver opens `words.sqlite` (`kept-words.ts`). */
 function nodeWordsDatabase(file: string): KeptWordsDatabase {
   const database = new DatabaseSync(file);
 
@@ -898,12 +789,6 @@ function nodeWordsDatabase(file: string): KeptWordsDatabase {
   };
 }
 
-/**
- * The words every kept message says (`words.sqlite`, beside the stored
- * kinds), written through the host's own writer, as a phone that kept the
- * Inbox whole keeps them, so a launch's search finds its messages before
- * any answer and opens no rebuild of them.
- */
 const keepWords = (file: string, inbox: readonly SeededThread[]) =>
   Effect.promise(async () => {
     const database = nodeWordsDatabase(file);
@@ -912,15 +797,6 @@ const keepWords = (file: string, inbox: readonly SeededThread[]) =>
     await database.close();
   });
 
-/**
- * The account's Inbox kept whole in its database of stored kinds
- * (`collections.sqlite`), at the sync id the stub answers the Inbox past, as
- * the host's stored follow keeps it (`account-items-stored.ts`): written
- * through TanStack DB's own persistence, as the pool keeps a stored kind,
- * since rows written by hand would not be read back. Note that the pool's
- * scope closes before the database does, since its collections' release
- * waits on their writes.
- */
 const keepInboxWhole = (file: string, inbox: readonly SeededThread[]) =>
   Effect.gen(function* () {
     const database = nodeKeptCollections(file);
@@ -934,7 +810,6 @@ const keepInboxWhole = (file: string, inbox: readonly SeededThread[]) =>
           store: { collections: () => ({ keep: database.keep, scope }) },
         });
 
-        // Note that the iPhone keeps the Inbox lean: each thread's row under the kept list, and its messages as a kind of their own, written first as the host writes them (`account-items-stored.ts`).
         const threads = yield* pool.stand(INBOX_THREAD, {
           owns: true,
           kept: KEPT_LIST.INBOX,
@@ -944,6 +819,7 @@ const keepInboxWhole = (file: string, inbox: readonly SeededThread[]) =>
 
         const messages = yield* pool.stand(INBOX_MESSAGE, {
           owns: true,
+          kept: ephemeral(NOT_KEPT.KIND),
           redraw: () => Effect.void,
           confirmation: () => undefined,
         });
@@ -961,60 +837,8 @@ const keepInboxWhole = (file: string, inbox: readonly SeededThread[]) =>
     yield* Effect.promise(() => database.close());
   });
 
-/**
- * The account's task list kept whole in its database of stored kinds
- * (`collections.sqlite`), at the sync id the stub answers the list past, as
- * the host keeps its plans and agents where the phone keeps them on disk
- * (`taskListKinds`, `TASK_LIST_KEEPING.STORED`): written through TanStack
- * DB's own persistence, under the follow's own kept names and cursor
- * (`task-list-collections.ts`), so a catch-up launch reads past that id
- * rather than whole. Note that the pool's scope closes before the database
- * does, since its collections' release waits on their writes.
- */
-const keepTaskListWhole = (
-  file: string,
-  plans: readonly PlanRow[],
-  agents: readonly AgentRow[],
-  cursor: { readonly at: string; readonly taskWorkspaces: readonly string[] },
-) =>
-  Effect.gen(function* () {
-    const database = nodeKeptCollections(file);
-    const scope = yield* Scope.make();
-    const kinds = taskListKinds(TASK_LIST_KEEPING.STORED);
-
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        const pool = yield* entityPool({
-          mintKey: () => "busy-account",
-          replayRefused: Effect.void,
-          store: { collections: () => ({ keep: database.keep, scope }) },
-        });
-
-        const read = {
-          owns: true,
-          redraw: () => Effect.void,
-          confirmation: () => undefined,
-        } as const;
-
-        const kept = yield* pool.stand(kinds.plan, { ...read, kept: KEPT_LIST.TASK_LIST_PLANS });
-
-        const keptAgents = yield* pool.stand(kinds.agent, {
-          ...read,
-          kept: KEPT_LIST.TASK_LIST_AGENTS,
-        });
-
-        yield* kept.answer(plans, { cursor });
-        yield* keptAgents.answer(agents, { cursor });
-      }),
-    );
-
-    yield* Scope.close(scope, Exit.void);
-    yield* Effect.promise(() => database.close());
-  });
-
 const platform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer);
 
-/** Writes the account's local copy, through the host's own writer, and the stub's answers beside it. */
 const seed = Effect.gen(function* () {
   const root = ARGS.out;
   const plans = Array.from({ length: SCALE.PLANS }, (_, index) => planAt(index));
@@ -1026,7 +850,6 @@ const seed = Effect.gen(function* () {
   const inbox = Array.from({ length: SCALE.INBOX }, (_, n) => inboxAt(n));
   const olds = Math.max(0, SCALE.INBOX - OPEN_HOLDERS);
 
-  // Note that the kept Inbox's holders are the list's tasks or an old task's, as the phone keeps either beside the threads it kept.
   const planById = new Map(
     [...plans, ...Array.from({ length: olds }, (_, k) => oldPlanAt(k))].map((plan) => [
       plan.id,
@@ -1034,7 +857,6 @@ const seed = Effect.gen(function* () {
     ]),
   );
 
-  // Note that the host keeps only the first of a large Inbox, in its list's order, within 1 MB, so the seed keeps what the phone keeps.
   const taskOf = new Map(inbox.map(({ item, taskId }) => [item.id, taskId]));
   let keptChars = 0;
 
@@ -1050,7 +872,6 @@ const seed = Effect.gen(function* () {
       return taskId === undefined ? [] : [{ item, taskId }];
     });
 
-  // Note that every row is checked against the shape the service delivers, so the app reads it as a real one.
   Schema.decodeUnknownSync(TASK_LIST_READ.rows)({ tasks: plans, agents, issues: [] });
 
   for (const { item } of inbox) Schema.decodeUnknownSync(inboxItemSchema)(item);
@@ -1061,7 +882,6 @@ const seed = Effect.gen(function* () {
     Effect.gen(function* () {
       const rows = localRows(yield* openLocalDatabase(root, ARGS.account));
 
-      // Note that each write is read back and its rows counted, since the store's writer logs a failed transaction rather than failing, and a seed that kept part of a list would measure a launch that never happens.
       const write = (
         kept: { readonly name: string; readonly kind: string },
         keyed: readonly { readonly key: string; readonly row: unknown }[],
@@ -1095,7 +915,6 @@ const seed = Effect.gen(function* () {
         undefined,
       );
 
-      // Note that the list is kept at a sync id, as the host keeps it, so the first read asks past it (`task-list-collections.ts`'s `taskListKeptSchema`).
       const listKept = {
         at: String(BUSY_SYNC.TASKS_KEPT),
         taskWorkspaces: [WORKSPACE_TEAM, WORKSPACE_OWN],
@@ -1130,11 +949,6 @@ const seed = Effect.gen(function* () {
 
   yield* keepInboxWhole(`${root}/accounts/${ARGS.account}/collections.sqlite`, inbox);
   yield* keepWords(`${root}/accounts/${ARGS.account}/words.sqlite`, inbox);
-
-  yield* keepTaskListWhole(`${root}/accounts/${ARGS.account}/collections.sqlite`, plans, agents, {
-    at: String(BUSY_SYNC.TASKS_KEPT),
-    taskWorkspaces: [WORKSPACE_TEAM, WORKSPACE_OWN],
-  });
 
   const answers = `${root}/busy-account`;
   mkdirSync(`${answers}/task-rows`, { recursive: true });

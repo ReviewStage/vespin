@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { it } from "@effect/vitest";
+import {
+  INBOX_MESSAGE_AUTHOR,
+  type InboxMessage,
+  inboxThreadOlderSlidOn,
+} from "@repo/features/inbox-wire";
+import { Effect } from "effect";
+import type { AppInboxThreadsOlder } from "./app-state.js";
+import { heldThreadsOlder, InboxThreadOlderKey, withThreadPage } from "./inbox-thread-older.js";
+import { heldInMemory, settled } from "./testing/agents-subject.js";
+
+const ON = "workspace-on";
+const ITEM = "6f1c2a4e-1b9d-4c7e-9a52-3d8e0f4b7c11";
+
+function said(createdAt: number): InboxMessage {
+  return {
+    id: `00000000-0000-4000-8000-${String(createdAt).padStart(12, "0")}`,
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    text: `Said at ${createdAt}`,
+    createdAt,
+  };
+}
+
+const START = said(51).id;
+
+it.effect(
+  "a thread's earlier pages read in one launch are drawn at once as the next holds them",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+      const page = { messages: [said(5), said(6)], older: true };
+      const key = new InboxThreadOlderKey({ workspaceId: ON, itemId: ITEM });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const threads = yield* heldThreadsOlder({
+            reachesWorkspace: () => true,
+            gate: () => true,
+            held,
+            tell: () => {},
+          });
+
+          yield* threads.hold(key);
+          yield* settled;
+          threads.paged(key, (rows) => withThreadPage(rows, { before: START }, page));
+        }),
+      );
+
+      let told: AppInboxThreadsOlder = {};
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const threads = yield* heldThreadsOlder({
+            reachesWorkspace: () => true,
+            gate: () => true,
+            held,
+            tell: (slice) => {
+              told = slice;
+            },
+          });
+
+          yield* threads.hold(key);
+          yield* settled;
+
+          assert.deepEqual(told[ON]?.[ITEM]?.rows, {
+            top: START,
+            messages: [said(5), said(6)],
+            next: said(5).id,
+          });
+        }),
+      );
+    }),
+);
+
+it.effect(
+  "a page read as a reply slides the run lands below the pages, a late copy of it lays nothing, and a thread no page was read of keeps nothing",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+      const key = new InboxThreadOlderKey({ workspaceId: ON, itemId: ITEM });
+      const short = new InboxThreadOlderKey({ workspaceId: ON, itemId: said(2).id });
+      let told: AppInboxThreadsOlder = {};
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const threads = yield* heldThreadsOlder({
+            reachesWorkspace: () => true,
+            gate: () => true,
+            held,
+            tell: (slice) => {
+              told = slice;
+            },
+          });
+
+          yield* threads.hold(key);
+          yield* threads.hold(short);
+          yield* settled;
+          const second = { messages: [said(3), said(4)], older: true };
+          const read = { before: said(5).id, continues: START };
+          threads.paged(key, (rows) =>
+            withThreadPage(rows, { before: START }, { messages: [said(5), said(6)], older: true }),
+          );
+          threads.paged(key, (rows) =>
+            inboxThreadOlderSlidOn(rows, { from: START, top: said(52).id, messages: [said(51)] }),
+          );
+          threads.paged(key, (rows) => withThreadPage(rows, read, second));
+          threads.paged(key, (rows) => withThreadPage(rows, read, second));
+
+          assert.deepEqual(told[ON]?.[ITEM]?.rows, {
+            top: said(52).id,
+            messages: [said(3), said(4), said(5), said(6), said(51)],
+            next: said(3).id,
+          });
+        }),
+      );
+
+      assert.equal(held.json("inbox-thread-older", said(2).id), undefined);
+    }),
+);

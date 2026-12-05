@@ -1,15 +1,8 @@
-/**
- * window-surface.ts -- what a window asks of the system it is drawn on: the microphone, the notifications, a mail, focus, a copy of words, rich text, or a picture, a save, and feedback, as procedures.
- *
- * Main answers them itself (`apps/desktop/src/main/ipc/window-surface.ts`),
- * since each reaches Electron or the Mac; a browser tab answers the ones a
- * page can carry and refuses the rest (`apps/web/src/app/web-host.ts`).
- */
-
 import { DESCRIPTION_MARKDOWN_MAX_CHARS } from "@repo/features/description-markdown";
 import { type FeedbackSubmission, feedbackSubmission } from "@repo/features/feedback";
 import { handoffActivitySchema } from "@repo/features/ios-system-activity";
 import { standingCallSchema, voiceCallPressSchema } from "@repo/features/voice-wire";
+import { GUIDED_PERMISSIONS, MAC_PERMISSION } from "@repo/settings/mac-permissions";
 import {
   LID_STATE,
   MICROPHONE_STATUS,
@@ -22,51 +15,26 @@ import { Schema as EffectSchema } from "effect";
 import { actProcedure, exactInput } from "./base.js";
 import { WINDOW_SURFACE_ACT_KIND } from "./kinds.js";
 
-/**
- * Where Contact us > Email writes to: the address the site's footer, the
- * privacy policy, and the security policy all name. Held by whoever answers
- * the act rather than sent by the panel, so the act can open no other
- * address.
- */
 export const CONTACT_MAILTO = "mailto:founders@vespin.dev";
 
-/**
- * The longest text a File tab copies or saves of its file: the service
- * reads a file of a megabyte at most, and its text, a character to a byte
- * at least, is no longer.
- */
 const FILE_TEXT_MAX_CHARS = 1024 * 1024;
 
-/**
- * The longest PNG a picture copies as, in base64: a picture the window
- * shows is a few megabytes at most, and drawn again as a PNG it may grow
- * several times over, so this leaves it room while keeping one copy off
- * the port's whole budget.
- */
 const COPIED_PNG_MAX_CHARS = 64 * 1024 * 1024;
 
-/** A PNG's bytes in base64, as a picture is copied. */
 const pngBase64 = EffectSchema.String.check(
   EffectSchema.makeFilter((value) => value.length > 0),
   EffectSchema.isMaxLength(COPIED_PNG_MAX_CHARS),
   EffectSchema.isPattern(/^[A-Za-z0-9+/]+={0,2}$/u),
 );
 
-/** A text admitted as written, the empty text among it, up to `max` characters. */
 const textUpTo = (max: number) => EffectSchema.String.check(EffectSchema.isMaxLength(max));
 
-/** A file's name as a save offers it: one name, no folder, so the dialog alone says where it goes. */
 const savedFileName = EffectSchema.String.check(
   EffectSchema.makeFilter((value) => value.trim().length > 0),
   EffectSchema.isMaxLength(255),
   EffectSchema.isPattern(/^[^/\\]+$/u),
 );
 
-/**
- * A submission as its own domain's reader admits it (`feedbackSubmission`),
- * carried on as it arrived: the reader is the one
- * statement of its bounds, so it is not restated as a struct here.
- */
 const feedbackSubmissionSchema = EffectSchema.declare(
   (value): value is FeedbackSubmission =>
     // SAFETY: a payload crosses the port as a structured-clone value, which the reader reads whole.
@@ -77,6 +45,14 @@ const microphoneRouteSchema: EffectSchema.Codec<MicrophoneRoute> = EffectSchema.
   defaultTransport: EffectSchema.Literals(Object.values(MICROPHONE_TRANSPORT)),
   lid: EffectSchema.Literals(Object.values(LID_STATE)),
   builtInName: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+const permissionArtSchema = EffectSchema.Struct({
+  appIcon: EffectSchema.String,
+  symbols: EffectSchema.Record(
+    EffectSchema.Literals(Object.values(MAC_PERMISSION)),
+    EffectSchema.String,
+  ),
 });
 
 const feedbackResultSchema = EffectSchema.Struct({
@@ -105,16 +81,27 @@ export const windowSurfaceActsContract = {
   )
     .input(exactInput(EffectSchema.Undefined))
     .output(EffectSchema.Void),
-  [WINDOW_SURFACE_ACT_KIND.SCREEN_RECORDING_OPEN_SETTINGS]: actProcedure(
-    "Could not open the Screen Recording privacy settings.",
+  [WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_REQUEST]: actProcedure(
+    "Could not ask macOS for notifications.",
   )
     .input(exactInput(EffectSchema.Undefined))
     .output(EffectSchema.Void),
-  [WINDOW_SURFACE_ACT_KIND.ACCESSIBILITY_OPEN_SETTINGS]: actProcedure(
-    "Could not open the Accessibility privacy settings.",
+  [WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_OPEN]: actProcedure(
+    "Could not open System Settings for that permission.",
   )
+    .input(
+      exactInput(EffectSchema.Struct({ permission: EffectSchema.Literals(GUIDED_PERMISSIONS) })),
+    )
+    .output(EffectSchema.Void),
+  [WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_CLOSE]: actProcedure("Could not close the guide.")
     .input(exactInput(EffectSchema.Undefined))
     .output(EffectSchema.Void),
+  [WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_DRAG]: actProcedure("Could not start the drag.")
+    .input(exactInput(EffectSchema.Undefined))
+    .output(EffectSchema.Void),
+  [WINDOW_SURFACE_ACT_KIND.PERMISSION_ART]: actProcedure("Could not read the permission icons.")
+    .input(exactInput(EffectSchema.Undefined))
+    .output(permissionArtSchema),
   [WINDOW_SURFACE_ACT_KIND.LOGIN_ITEMS_OPEN_SETTINGS]: actProcedure(
     "Could not open the login items settings.",
   )
@@ -130,9 +117,6 @@ export const windowSurfaceActsContract = {
   )
     .input(exactInput(EffectSchema.Undefined))
     .output(EffectSchema.Void),
-  // A task's whole document and a File tab's whole file are copied through
-  // this act, so it admits the longer of the two the service holds, and an
-  // empty document copies as the empty text it is.
   [WINDOW_SURFACE_ACT_KIND.WINDOW_COPY_TEXT]: actProcedure(
     "Could not copy that to the clipboard on this system.",
   )
@@ -144,17 +128,11 @@ export const windowSurfaceActsContract = {
       ),
     )
     .output(EffectSchema.Void),
-  // A picture the viewer shows, put on the clipboard as a PNG.
   [WINDOW_SURFACE_ACT_KIND.WINDOW_COPY_IMAGE]: actProcedure(
     "Could not copy that picture to the clipboard on this system.",
   )
     .input(exactInput(EffectSchema.Struct({ png: pngBase64 })))
     .output(EffectSchema.Void),
-  // A draft an agent wrote to be sent elsewhere, put on the clipboard as its
-  // HTML and its plain words together, so it pastes into Slack or Mail with
-  // its links and bold and into a plain field as words; and a picture copied
-  // alone from a box's words, its PNG beside them, so it pastes as the picture
-  // where a field takes one.
   [WINDOW_SURFACE_ACT_KIND.WINDOW_COPY_RICH]: actProcedure(
     "Could not copy that to the clipboard on this system.",
   )
@@ -168,8 +146,6 @@ export const windowSurfaceActsContract = {
       ),
     )
     .output(EffectSchema.Void),
-  // A File tab's file, saved where the developer chooses in the system's
-  // save dialog; answers whether it was saved rather than the dialog canceled.
   [WINDOW_SURFACE_ACT_KIND.WINDOW_SAVE_FILE]: actProcedure(
     "Could not save that file on this system.",
   )

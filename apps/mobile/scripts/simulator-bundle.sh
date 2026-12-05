@@ -1,17 +1,4 @@
 #!/usr/bin/env bash
-# simulator-bundle.sh -- put this checkout's JavaScript into a copy of a simulator app built before, naming the copy on its last line.
-#
-# Usage: scripts/simulator-bundle.sh <base .app> <output .app>
-#
-# A JavaScript change needs no native build: Metro bundles the app's
-# JavaScript as Hermes bytecode and writes it, with the images it requires,
-# into the copy of a Release simulator app that `simulator-build.sh` built,
-# as `main.jsbundle` and `assets/`, as Xcode's own bundle phase does
-# (`expo export:embed`). The base must have been built from the same native
-# sources, which `fingerprint.config.js` hashes, or the bundle names a native
-# module the app lacks and the app dies at launch or draws blanks. The copy
-# is signed ad hoc again, keeping the base's entitlements, since the App
-# Group and the Keychain groups are read from them.
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
@@ -20,11 +7,9 @@ if [[ $# -ne 2 ]]; then
 fi
 
 APP_DIRECTORY=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-# Note that a base named through a symlink is resolved, so the copy never writes into the base itself.
 base=$(realpath -- "$1")
 output=$2
 
-# Metro reads the locale as CocoaPods does: a UTF-8 LANG, and no LC_ALL over it.
 unset LC_ALL
 export LANG=en_US.UTF-8
 export EXPO_NO_TELEMETRY=1
@@ -33,7 +18,6 @@ rm -rf "$output"
 cp -R "$base" "$output"
 chmod -R u+w "$output"
 output=$(realpath -- "$output")
-# Note that the base's images are deleted before the export writes the new bundle's, because one the new bundle no longer requires would stay otherwise.
 rm -rf "$output/assets"
 
 cd "$APP_DIRECTORY"

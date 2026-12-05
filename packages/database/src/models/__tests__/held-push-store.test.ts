@@ -1,83 +1,85 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Clock, Effect } from "effect";
+import { Clock, Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
-import { Database } from "../../core/query.js";
-import { user } from "../../schemas/auth.js";
-import { getTestDB, openInboxItem, openTaskAgent, openWorkspace } from "../../testing/index.js";
-import { holdThreadPush, holdTurnPush, takeAbsentHolds } from "../held-push-store.js";
+import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
+import {
+  holdTurnPush,
+  readOverdueHolders,
+  takeAbsentHolds,
+  takeAbsentHoldsOf,
+} from "../held-push-store.js";
 import { stampPresence } from "../presence-store.js";
-import { createTask } from "../task-store.js";
 
-/**
- * Pushes held while a member was at their desk, over a real dialect: holding
- * a thread or an agent again keeps one hold, the newer turn standing for an
- * agent, and the sweep takes only the holds of members last active before
- * the instant it names, each once. Synthetic accounts throughout.
- */
+const WINDOW_MS = Duration.toMillis(Duration.minutes(2));
 
-const openAccount = Effect.gen(function* () {
-  const db = yield* Database;
-  const id = `user-${randomUUID()}`;
-  yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
+const heldFor = (stamp: boolean) =>
+  Effect.gen(function* () {
+    const userId = yield* openAccount;
+    const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
 
-  return id;
-});
+    if (stamp) yield* stampPresence(userId);
+    yield* holdTurnPush(userId, agentId, randomUUID());
 
-it.layer(getTestDB())("the held push store", (it) => {
-  it.effect(
-    "one hold per thread and per agent, taken once its member was last active before the sweep's instant",
-    () =>
-      Effect.gen(function* () {
-        const away = yield* openAccount;
-        const present = yield* openAccount;
-        const workspace = yield* openWorkspace(away);
+    return userId;
+  });
 
-        const { id: task } = yield* createTask(away, {
-          organizationId: workspace,
-          name: "Flaky tests",
-        });
+it.layer(getTestDB())("the held-push sweep's take", (it) => {
+  it.effect("answers each hold with its own member's last activity", () =>
+    Effect.gen(function* () {
+      const first = yield* heldFor(true);
+      yield* TestClock.adjust("1 minute");
+      const second = yield* heldFor(true);
+      const unseen = yield* heldFor(false);
 
-        const agentId = yield* openTaskAgent(away, workspace, task);
-        const itemId = yield* openInboxItem(away, workspace, task, agentId, true);
-        const otherWorkspace = yield* openWorkspace(present);
+      const taken = yield* takeAbsentHolds(new Date(10 * 60_000), 10);
 
-        const { id: otherTask } = yield* createTask(present, {
-          organizationId: otherWorkspace,
-          name: "Flaky tests",
-        });
+      assert.deepEqual(
+        new Map(taken.map((hold) => [hold.userId, hold.lastActiveAt?.getTime() ?? null])),
+        new Map([
+          [first, 0],
+          [second, 60_000],
+          [unseen, null],
+        ]),
+      );
+    }),
+  );
 
-        const otherAgent = yield* openTaskAgent(present, otherWorkspace, otherTask);
+  it.effect("are taken by their own member's timer, never another's", () =>
+    Effect.gen(function* () {
+      const owner = yield* heldFor(true);
+      yield* heldFor(true);
+      yield* TestClock.adjust(Duration.minutes(3));
 
-        const otherItem = yield* openInboxItem(
-          present,
-          otherWorkspace,
-          otherTask,
-          otherAgent,
-          true,
+      const taken = yield* takeAbsentHoldsOf(
+        owner,
+        new Date((yield* Clock.currentTimeMillis) - WINDOW_MS),
+        10,
+      );
+
+      assert.deepEqual(
+        taken.map((hold) => hold.userId),
+        [owner],
+      );
+    }),
+  );
+
+  it.effect("are overdue once their member's absence passed the window and the grace", () =>
+    Effect.gen(function* () {
+      const activeAt = yield* Clock.currentTimeMillis;
+      const owner = yield* heldFor(true);
+      const dueAt = activeAt + WINDOW_MS;
+
+      const overdueBy = (graceEnd: number) =>
+        Effect.map(readOverdueHolders(new Date(graceEnd), WINDOW_MS, 100), (holders) =>
+          holders
+            .filter((holder) => holder.userId === owner)
+            .map((holder) => holder.dueAt.getTime()),
         );
 
-        yield* stampPresence(away);
-        yield* holdThreadPush(away, itemId);
-        yield* holdThreadPush(away, itemId);
-        yield* holdTurnPush(away, agentId, "turn-1");
-        yield* holdTurnPush(away, agentId, "turn-2");
-        yield* holdThreadPush(present, otherItem);
-
-        yield* TestClock.adjust("3 minutes");
-        yield* stampPresence(present);
-        const activeSince = new Date((yield* Clock.currentTimeMillis) - 2 * 60_000);
-
-        const taken = yield* takeAbsentHolds(activeSince, 10);
-        assert.deepEqual(
-          [...taken].sort((a, b) => String(a.turnId).localeCompare(String(b.turnId))),
-          [
-            { userId: away, inboxItemId: null, agentId, turnId: "turn-2" },
-            { userId: away, inboxItemId: itemId, agentId: null, turnId: null },
-          ].sort((a, b) => String(a.turnId).localeCompare(String(b.turnId))),
-        );
-        assert.deepEqual(yield* takeAbsentHolds(activeSince, 10), []);
-      }),
+      assert.deepEqual(yield* overdueBy(dueAt), []);
+      assert.deepEqual(yield* overdueBy(dueAt + 1), [dueAt]);
+    }),
   );
 });

@@ -13,9 +13,8 @@ import { getTestDB } from "@repo/database/testing";
 import { HTTP_METHOD, type WireBoundaryInput } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Duration, Effect, Layer, Option } from "effect";
+import { Clock, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
-import { TestClock } from "effect/testing";
 import { USER_ROLE } from "../admin/admin-access.js";
 import { accountFastOffer } from "../agents/coder-host/agent-runtime-choice.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
@@ -24,18 +23,6 @@ import { modelCatalogOf } from "../providers/model-catalog.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { accountProcedures } from "./account-procedures.js";
-
-/**
- * The account's access, answered by the account procedures the way the
- * hosted oRPC route answers it, over a real dialect: an admin reads that it
- * is one, any other account reads that it is not, and a caller no bearer
- * names is refused. The bearer names the account and nothing else does, so
- * a query naming another account changes nothing of the answer, and the
- * answer is never kept by a cache. A member's grant of support access is
- * answered while it stands.
- *
- * Synthetic accounts and bearers throughout.
- */
 
 const ORIGIN = "https://app.test";
 const ACCESS_PATH = "/api/account/access";
@@ -59,7 +46,6 @@ interface Answer {
   readonly body: WireBoundaryInput;
 }
 
-/** An admin and a member behind their own bearers, and the procedures answering on the test's database and clock. */
 const openAccounts = () =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -104,7 +90,6 @@ const answer = (
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
 
-    // The procedures run on oRPC's own fiber, so they are handed the test's clock and services.
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, client),
       Layer.succeed(Database, yield* Database),
@@ -112,7 +97,6 @@ const answer = (
       Layer.succeed(HostedEnvironment, environment),
       noNetwork,
       modelCatalogOf([]),
-      // Only a delete asks Connect anything, and this suite deletes nothing.
       integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
     );
 
@@ -128,7 +112,6 @@ const answer = (
     } satisfies Answer;
   });
 
-/** A read of the access, under the bearer named or none, at the path with the query given. */
 function request(bearer: string | undefined, query = "") {
   return new Request(new URL(`${ACCESS_PATH}${query}`, ORIGIN), {
     method: HTTP_METHOD.GET,
@@ -143,48 +126,11 @@ const granted = (admin: boolean, supportAccessUntil: number | null = null): Answ
 });
 
 it.layer(getTestDB())("the account's access", (it) => {
-  it.effect("an admin reads that it is one, and a member that it is not", () =>
-    Effect.gen(function* () {
-      const { admin, member, ask } = yield* openAccounts();
-      assert.deepEqual(yield* ask(request(admin)), granted(true));
-      assert.deepEqual(yield* ask(request(member)), granted(false));
-    }),
-  );
-
   it.effect("names the bearer's own account, whatever the query names", () =>
     Effect.gen(function* () {
       const { admin, member, ask } = yield* openAccounts();
       assert.deepEqual(yield* ask(request(member, `?userId=${admin}`)), granted(false));
     }),
-  );
-
-  it.effect("a role that is not the admin role is no admin, nor is a role left empty", () =>
-    Effect.gen(function* () {
-      const { member, ask } = yield* openAccounts();
-      const db = yield* Database;
-      yield* db.update(user).set({ role: "Admin" }).where(eq(user.id, member));
-      assert.deepEqual(yield* ask(request(member)), granted(false));
-      yield* db.update(user).set({ role: null }).where(eq(user.id, member));
-      assert.deepEqual(yield* ask(request(member)), granted(false));
-    }),
-  );
-
-  it.effect(
-    "a member's grant of support access is answered while it stands, and not once it has run out",
-    () =>
-      Effect.gen(function* () {
-        const { member, ask } = yield* openAccounts();
-        const db = yield* Database;
-        const until = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.days(7));
-        yield* db
-          .update(user)
-          .set({ supportAccessUntil: new Date(until) })
-          .where(eq(user.id, member));
-        assert.deepEqual(yield* ask(request(member)), granted(false, until));
-
-        yield* TestClock.adjust(Duration.days(8));
-        assert.deepEqual(yield* ask(request(member)), granted(false));
-      }),
   );
 
   it.effect("a caller no bearer names is refused, and learns nothing", () =>

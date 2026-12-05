@@ -6,14 +6,6 @@ import { TASK_CALL_FAILURE, type TasksPageParams } from "@repo/features/tasks-vi
 import { Effect } from "effect";
 import { pageResponse } from "./page-protocol";
 
-/**
- * The `app-page:` scheme as a frame meets it: the version its address names,
- * served under a policy that leaves the page no network and no reach outside
- * its sandbox, and not found for anything else. A page a coding agent on no
- * task showed is read by the agent's address on the same terms. The service
- * is a table of synthetic versions.
- */
-
 const TASK_ID = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 
 const CHART: PageVersion = {
@@ -24,15 +16,17 @@ const CHART: PageVersion = {
   html: "<!doctype html><script>document.body.textContent = 'sent'</script>",
 };
 
-/** The service as the host reads it for a frame: the one version above, of the one plan. */
+const AGENT_ID = "8e2f4a1b-3c5d-4e6f-9a0b-1c2d3e4f5a6b";
+
 const readPage = (page: TasksPageParams) =>
   Effect.succeed(
-    page.taskId === TASK_ID && page.pageId === CHART.id && page.version === CHART.version
+    ("taskId" in page ? page.taskId === TASK_ID : page.agentId === AGENT_ID) &&
+      page.pageId === CHART.id &&
+      page.version === CHART.version
       ? { page: CHART }
       : { failure: TASK_CALL_FAILURE.UNANSWERED },
   );
 
-/** The policy's directives by name, each with its sources. */
 function directivesOf(response: Response): ReadonlyMap<string, string> {
   const policy = response.headers.get("content-security-policy") ?? "";
 
@@ -60,7 +54,6 @@ it.effect(
       assert.equal(response.headers.get("content-type"), "text/html; charset=utf-8");
       assert.equal(response.headers.get("cache-control"), "no-store");
       assert.equal(response.headers.get("x-content-type-options"), "nosniff");
-      // The find served after the page is `page-find.test.ts`'s.
       assert.ok(
         (yield* Effect.promise(() => response.text())).endsWith(
           CHART.html.slice("<!doctype html>".length),
@@ -76,4 +69,20 @@ it.effect(
       );
       assert.ok(!policy.get("img-src")?.includes("https:"));
     }),
+);
+
+it.effect("a page shown on no task is read on the agent its address names, never on a task", () =>
+  Effect.gen(function* () {
+    const onAgent = yield* pageResponse(
+      pageFrameUrl({ agentId: AGENT_ID, pageId: CHART.id, version: 2 }),
+      readPage,
+    );
+
+    const onTask = yield* pageResponse(
+      pageFrameUrl({ taskId: AGENT_ID, pageId: CHART.id, version: 2 }),
+      readPage,
+    );
+
+    assert.deepEqual([onAgent.status, onTask.status], [200, 404]);
+  }),
 );

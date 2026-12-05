@@ -1,50 +1,52 @@
 import { oauthProviderClient } from "@better-auth/oauth-provider/client";
 import { type SocialProvider, socialProviderFromState } from "@repo/features/sign-in-provider";
-import {
-  AuthMark,
-  AuthPage,
-  SIGN_IN_UNFINISHED,
-  SocialProviderButton,
-  SocialSignInCard,
-} from "@repo/ui";
+import { SIGN_IN_UNFINISHED, SocialSignInCard } from "@repo/ui";
 import { createAuthClient } from "better-auth/react";
 import { useEffect, useRef, useState } from "react";
 import { captureSiteEvent, SITE_EVENT, startSiteAnalytics } from "./analytics";
 import { useSocialSignIn } from "./sign-in-choices";
 import "./styles.css";
-import { previewSignInReturn } from "@repo/features/preview-sign-in";
+import { APP_HOME_LINK } from "@repo/features/link-home";
+import { LINK_PLATFORM } from "@repo/features/link-open";
+import { signInStepReturn } from "@repo/features/preview-sign-in";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { UNREPORTED } from "@repo/ui/reported-failure";
+import { browserLinkPlatform } from "./link-platform";
 import { mountPrerenderedPage } from "./mount-page";
 
-// The provider client forwards the authorization server's signed `oauth_query`
-// through social sign-in, so the new Better Auth session resumes this exact
-// authorization request, the desktop's or another client's, when Google or
-// GitHub returns.
 const authClient = createAuthClient({ plugins: [oauthProviderClient()] });
+
+const AUTHORIZATION_PARAM = "client_id";
 
 function providerHint(): SocialProvider | undefined {
   return socialProviderFromState(new URLSearchParams(window.location.search).get("state"));
 }
 
-/**
- * The page opens on the provider's mark, unbadged while it offers that
- * provider's button, where the desktop's `state` names the provider its card
- * chose, and starts that sign-in at once. An authorization whose `state`
- * names no provider, another client's, opens on the app's mark and offers
- * every provider; either sign-in resumes the authorization, which goes on to
- * consent. It drops the closing note there, since the browser goes on to
- * that client rather than back to the app.
- */
+function useMacAppLink(): string | undefined {
+  const [link, setLink] = useState<string>();
+
+  useEffect(() => {
+    const search = window.location.search;
+
+    const onlySignIn =
+      !new URLSearchParams(search).has(AUTHORIZATION_PARAM) &&
+      signInStepReturn(search) === undefined;
+
+    if (onlySignIn && browserLinkPlatform() === LINK_PLATFORM.MAC) setLink(APP_HOME_LINK);
+  }, []);
+
+  return link;
+}
+
 function SignIn(): React.JSX.Element {
   const [provider] = useState(providerHint);
 
-  const { pending, failed, begin } = useSocialSignIn(authClient, {
-    // Note that a preview's sign-in step sends its browser here and asks to be returned to, so it can go on to the preview.
-    callbackURL: () => previewSignInReturn(window.location.search),
+  const { pending, failed, lastUsed, begin } = useSocialSignIn(authClient, {
+    callbackURL: () => signInStepReturn(window.location.search),
     onBegin: () => captureSiteEvent(SITE_EVENT.SIGN_IN_START),
   });
 
+  const macAppLink = useMacAppLink();
   const startedFromHint = useRef(false);
 
   useEffect(() => {
@@ -53,27 +55,21 @@ function SignIn(): React.JSX.Element {
     begin(provider);
   }, [provider, begin]);
 
-  if (!provider) {
-    return (
-      <SocialSignInCard
-        mark={<AuthMark />}
-        title={`Sign in to ${PRODUCT_NAME}`}
-        pending={pending}
-        failed={failed ? UNREPORTED.NO_REPORTER : undefined}
-        onPress={begin}
-      />
-    );
-  }
-
   return (
-    <AuthPage
-      mark={<AuthMark provider={provider} />}
+    <SocialSignInCard
       title={`Sign in to ${PRODUCT_NAME}`}
       error={failed ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER } : undefined}
-      footnote={`You can close this window after ${PRODUCT_NAME} confirms the sign-in.`}
-    >
-      <SocialProviderButton provider={provider} pending={pending} onPress={() => begin(provider)} />
-    </AuthPage>
+      footnote={
+        provider === undefined
+          ? undefined
+          : `You can close this tab after ${PRODUCT_NAME} confirms the sign-in.`
+      }
+      providers={provider === undefined ? undefined : [provider]}
+      lastUsed={lastUsed}
+      macAppLink={macAppLink}
+      pending={pending}
+      onPress={begin}
+    />
   );
 }
 

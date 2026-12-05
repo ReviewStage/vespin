@@ -1,274 +1,489 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
+  GITHUB_HELD_WORDS,
+  type GitHubHeldElsewhere,
+  githubHeldElsewhere,
+  githubHeldVerb,
+} from "@repo/features/github-held-elsewhere";
+import {
   GITHUB_ACCESS,
   type GitHubAccess,
+  type GitHubRepositoriesAnswer,
   type GitHubRepository,
+  type WorkspaceTokenRepository,
 } from "@repo/features/github-repositories-wire";
-import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { countWords, TERM } from "@repo/features/words";
+import { andList, noMatchWords, readFailedWords, readingWords, TERM } from "@repo/features/words";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  Badge,
   BUTTON_VARIANT,
   Button,
+  CHOICE_BAR_LOOK,
+  CHOICE_DENSITY,
   CHOICE_LOOK,
+  CHOICE_SELECT,
+  ChoiceBar,
   ChoiceList,
   type ChoiceOption,
+  ErrorLine,
   GAP,
   MARK_PROVIDER,
-  PROVIDER_BUTTON_SIZE,
+  NoticeCard,
   ProviderButton,
   ProviderMark,
-  RepositoryLines,
-  SETTINGS_ROW_STATE,
-  SettingsRow,
-  SettingsRowMark,
-  SettingsRowStateLine,
+  RepositoryPicture,
+  SCROLL_SIZE,
+  ScrollArea,
+  SearchField,
+  SettingsLine,
+  SettingsSection,
   Stack,
+  TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
+  WaitingLine,
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  type Mutation,
+  type UseQueryResult,
+  useIsMutating,
+  useMutation,
+  useMutationState,
+  useQuery,
+} from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import type { ActVariables } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
-import { githubTokenQuery, repositoryListsQuery } from "../live-reads.js";
+import {
+  githubTokenQuery,
+  repositoryListsQuery,
+  tokenRepositoriesRetryMutation,
+} from "../live-reads.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { GitHubTokenPaste, useGitHubTokenSave } from "../settings/github-dialog.js";
 import { replayMaskedError } from "../settings/marks.js";
 import {
-  TokenRepositoryPicker,
+  TOKEN_REPOSITORIES_READ,
+  type TokenRepositories,
   useTokenRepositories,
 } from "../settings/workspace-token-repositories.js";
-import { selectAccount, useAppStateSlice } from "../use-app-state.js";
+import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 
-/**
- * setup-github.tsx -- setup's GitHub step: the App installed on the workspace's repositories, or the member's own token, chosen as two cards, then the repositories reached.
- *
- * The App is one trip to GitHub, which also links the member's GitHub
- * (the service keeps the install's user token). The token is made on
- * GitHub's own page and pasted here, in the steps an agent key's paste
- * takes (`GitHubTokenPaste`), then the repositories it may push to are
- * picked, several at once, in a menu that checks each one added. The token
- * stands on its own, needing no GitHub account linked first. The step is
- * done once the workspace reaches a repository, which is read again
- * whenever the window is focused, so a trip finished in the browser lands
- * on its own.
- *
- * Once one is reached the cards give way to GitHub's row as Settings draws
- * an integration's, connected and counting the repositories, with every one
- * of them under it as Settings › Workspace lists an account's
- * (`RepositoryLines`). The row's Add repositories adds through the route the
- * workspace is reached by: back to GitHub's install page, where the App's
- * installation is configured or another account given it, wherever the App
- * reaches one; and with the member's own token, where the token alone
- * reaches them, its checked picker, so a repository is taken back there too.
- */
-
-/** The words of GitHub's row once a repository is reached. */
 const WORDS = {
-  ADD: "Add repositories",
+  TABS: "How agents reach your repositories",
+  APP: "GitHub App",
+  TOKEN: "Personal access token",
+  INSTALL: "Install on GitHub",
   OPENING: "Opening GitHub",
+  WAITING: "Waiting for GitHub",
+  OPEN_AGAIN: "Open GitHub again",
   LIST: "Repositories agents reach",
+  SEARCH: "Search repositories",
+  PRIVATE: "Private",
+  NOT_YOURS: "Added by a teammate",
+  NONE: "No repositories",
+  NO_MATCH: noMatchWords(TERM.REPOSITORY),
+  READING: readingWords(TERM.REPOSITORY.many),
+  NOT_READ: readFailedWords("the repositories"),
 } as const;
 
-/** GitHub's own mark, which leads its row as it leads Settings › Workspace's. */
-const GITHUB_MARK = (
-  <SettingsRowMark>
-    <ProviderMark provider={INTEGRATION_PROVIDER.GITHUB} />
-  </SettingsRowMark>
-);
+interface ListedRepository {
+  readonly fullName: string;
+  readonly private?: boolean | undefined;
+  readonly disabled?: string | undefined;
+}
 
-/** A card's words under its choice, in the caption's muted ink. */
-function CardWords({ children }: { children: React.ReactNode }): React.JSX.Element {
-  return (
-    <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-      {children}
-    </Text>
+interface Checklist {
+  readonly rows: readonly ListedRepository[];
+  readonly checked: readonly string[];
+  readonly empty: string;
+}
+
+function appChecklist(listing: UseQueryResult<GitHubRepositoriesAnswer>): Checklist {
+  const reached = (listing.data?.repositories ?? []).filter(
+    ({ access }) => access !== GITHUB_ACCESS.TOKEN,
   );
+
+  const unchecked = listing.data?.unchecked ?? [];
+  const off = new Set(unchecked.map((one) => one.fullName.toLowerCase()));
+  const byName = new Map<string, GitHubRepository>();
+
+  for (const one of [...reached, ...unchecked]) byName.set(one.fullName.toLowerCase(), one);
+
+  const repositories = [...byName.values()].sort(
+    (one, other) =>
+      other.updatedAt - one.updatedAt ||
+      one.fullName.localeCompare(other.fullName, undefined, { sensitivity: "base" }),
+  );
+
+  return {
+    rows: repositories.map((one) => ({ fullName: one.fullName, private: one.private })),
+    checked: repositories.flatMap((one) =>
+      off.has(one.fullName.toLowerCase()) ? [] : [one.fullName],
+    ),
+    empty: WORDS.NONE,
+  };
 }
 
-/**
- * The route the workspace's repositories are reached through: the App
- * wherever it reaches one, since the App wins, and a row with no access
- * named is the App's, from a service older than tokens.
- */
-function reachedRoute(repositories: readonly GitHubRepository[]): GitHubAccess {
-  const onApp = repositories.some(({ access }) => access !== GITHUB_ACCESS.TOKEN);
-
-  return onApp ? GITHUB_ACCESS.APP : GITHUB_ACCESS.TOKEN;
+function tokenListed(
+  listed: readonly WorkspaceTokenRepository[],
+  onApp: ReadonlySet<string>,
+): readonly WorkspaceTokenRepository[] {
+  return listed.filter((one) => !onApp.has(one.fullName.toLowerCase()));
 }
 
-/** The member's own GitHub token as the host holds it, or none where it is unread, refused, or not saved. */
+function tokenChecklist(
+  listing: UseQueryResult<GitHubRepositoriesAnswer>,
+  tokens: TokenRepositories,
+  onApp: ReadonlySet<string>,
+): Checklist {
+  const listed = tokenListed(tokens.listed, onApp);
+  const held = new Map(listed.map((one) => [one.fullName.toLowerCase(), one]));
+  const byName = new Map<string, GitHubRepository>();
+  const { repositories = [], addable } = listing.data ?? {};
+  const onToken = repositories.filter((one) => one.access === GITHUB_ACCESS.TOKEN);
+
+  for (const one of [...onToken, ...(addable ?? [])]) {
+    const key = one.fullName.toLowerCase();
+
+    if (!onApp.has(key)) byName.set(key, one);
+  }
+
+  const offered = [...byName.values()].sort((one, other) => other.updatedAt - one.updatedAt);
+  const unnamed = listed.filter((one) => !byName.has(one.fullName.toLowerCase()));
+
+  const rows = [...offered, ...unnamed].map((one): ListedRepository => {
+    const mine = held.get(one.fullName.toLowerCase())?.removable !== false;
+
+    return {
+      fullName: one.fullName,
+      private: "private" in one ? one.private : undefined,
+      disabled: mine ? undefined : WORDS.NOT_YOURS,
+    };
+  });
+
+  const empty =
+    listing.data !== undefined ? WORDS.NONE : listing.isError ? WORDS.NOT_READ : WORDS.READING;
+
+  return { rows, checked: listed.map((one) => one.fullName), empty };
+}
+
+function countOf(checked: number): string | undefined {
+  return checked === 0 ? undefined : String(checked);
+}
+
 function useHeldToken(): boolean {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const held = useQuery(githubTokenQuery(accountId));
 
-  // Note that a token read that failed is taken for none, so the card offers a paste rather than waiting.
-  return !held.isError && held.data?.token != null;
+  const token = held.data?.token;
+
+  return !held.isError && token != null && token.sending !== true;
 }
 
-/** The App's card: one press sends the browser to GitHub's install page. */
-function AppRoute({ workspaceId }: { workspaceId: string }): React.JSX.Element {
-  const connectGitHub = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_CONNECT));
-  const refusal = connectGitHub.error?.message;
-  const install = () => connectGitHub.mutate({ workspaceId });
+function useManages(workspaceId: string): boolean {
+  const workspace = useAppStateSlice(selectWorkspaces)?.find(({ id }) => id === workspaceId);
+
+  return workspace === undefined || managesWorkspace(workspace);
+}
+
+type CheckKind =
+  | typeof ACT_KIND.WORKSPACE_APP_REPOSITORY_SET
+  | typeof ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET;
+
+type CheckSent = ActVariables<CheckKind>;
+
+interface CheckStanding {
+  readonly key: string;
+  readonly checked: boolean;
+  readonly pending: boolean;
+  readonly refusal: string | undefined;
+}
+
+interface Checks {
+  readonly refusal: string | undefined;
+  readonly unconfirmed: ReadonlySet<string>;
+  readonly settling: boolean;
+}
+
+function standingOf(
+  mutation: Mutation<unknown, Error, CheckSent>,
+  workspaceId: string,
+): CheckStanding | undefined {
+  const { variables, status, error } = mutation.state;
+
+  if (variables === undefined || variables.workspaceId !== workspaceId) return undefined;
+
+  return {
+    key: variables.repository.toLowerCase(),
+    checked: "checked" in variables ? variables.checked : variables.added,
+    pending: status === "pending",
+    refusal: status === "error" ? error?.message : undefined,
+  };
+}
+
+function useChecks(kind: CheckKind, workspaceId: string): Checks {
+  const sent = useMutationState<CheckStanding | undefined, Mutation<unknown, Error, CheckSent>>({
+    filters: { mutationKey: [kind] },
+    select: (mutation) => standingOf(mutation, workspaceId),
+  });
+
+  const latest = new Map<string, CheckStanding>();
+
+  for (const one of sent) {
+    if (one === undefined) continue;
+    latest.delete(one.key);
+    latest.set(one.key, one);
+  }
+
+  const standing = [...latest.values()];
+  const refused = standing.filter((one) => one.refusal !== undefined);
+
+  return {
+    refusal: refused.at(-1)?.refusal,
+    unconfirmed: new Set(standing.flatMap((one) => (one.pending && one.checked ? [one.key] : []))),
+    settling: standing.some((one) => one.pending),
+  };
+}
+
+function confirmedOf(checked: readonly string[], checks: Checks): number {
+  return checked.filter((one) => !checks.unconfirmed.has(one.toLowerCase())).length;
+}
+
+function namesOf(fullName: string) {
+  const slash = fullName.indexOf("/");
+
+  return { owner: fullName.slice(0, slash), name: fullName.slice(slash + 1) };
+}
+
+function RepositoryChecklist({
+  list,
+  readOnly = false,
+  refusal,
+  onToggle,
+}: {
+  list: Checklist;
+  readOnly?: boolean;
+  refusal: string | undefined;
+  onToggle: (fullName: string, checked: boolean) => void;
+}): React.JSX.Element {
+  const pictures = useRepositoryPictures();
+  const [query, setQuery] = useState("");
+  const sought = query.trim().toLowerCase();
+  const shown = list.rows.filter((one) => one.fullName.toLowerCase().includes(sought));
+
+  const options: readonly ChoiceOption<string>[] = shown.map((one) => {
+    const { owner, name } = namesOf(one.fullName);
+
+    return {
+      value: one.fullName,
+      label: name,
+      mark: <RepositoryPicture repository={one.fullName} pictures={pictures} />,
+      state: <ReplayMask>{owner}</ReplayMask>,
+      after: one.private === true ? <Badge>{WORDS.PRIVATE}</Badge> : undefined,
+      detail: one.disabled,
+      disabled: one.disabled !== undefined,
+      replayMasked: true,
+    };
+  });
+
+  const change = (next: readonly string[]) => {
+    const checked = next.find((one) => !list.checked.includes(one));
+    const unchecked = list.checked.find((one) => !next.includes(one));
+
+    if (checked !== undefined) onToggle(checked, true);
+    else if (unchecked !== undefined) onToggle(unchecked, false);
+  };
+
+  const empty = list.rows.length === 0 ? list.empty : WORDS.NO_MATCH;
 
   return (
+    <Stack gap={GAP.CONTROL}>
+      <SearchField
+        label={WORDS.SEARCH}
+        placeholder={WORDS.SEARCH}
+        value={query}
+        onChange={setQuery}
+      />
+      <SettingsSection>
+        {options.length === 0 ? (
+          <SettingsLine>{empty}</SettingsLine>
+        ) : (
+          <ScrollArea size={SCROLL_SIZE.ROWS}>
+            <ChoiceList
+              legend={WORDS.LIST}
+              options={options}
+              value={list.checked}
+              select={CHOICE_SELECT.MANY}
+              look={CHOICE_LOOK.ROWS}
+              density={CHOICE_DENSITY.COMPACT}
+              readOnly={readOnly}
+              onChange={change}
+            />
+          </ScrollArea>
+        )}
+      </SettingsSection>
+      <ErrorLine
+        error={replayMaskedError(refusedShown(refusal, FAILURE_SURFACE.WORKSPACE_GITHUB))}
+      />
+    </Stack>
+  );
+}
+
+function useHeldElsewhere(workspaceId: string): readonly GitHubHeldElsewhere[] {
+  return githubHeldElsewhere(useAppStateSlice(selectWorkspaces) ?? [], workspaceId);
+}
+
+function HeldElsewhereNotice({ held }: { held: GitHubHeldElsewhere }): React.JSX.Element {
+  return (
+    <NoticeCard
+      glyph={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
+      title={
+        <>
+          <ReplayMask>{andList(held.logins)}</ReplayMask>
+          {githubHeldVerb(held)}
+          <ReplayMask>{held.name}</ReplayMask>
+        </>
+      }
+      line={
+        <>
+          {GITHUB_HELD_WORDS.HELD_LINE.LEAD}
+          <ReplayMask>{held.name}</ReplayMask>
+          {GITHUB_HELD_WORDS.HELD_LINE.TAIL}
+        </>
+      }
+    />
+  );
+}
+
+function HeldElsewhereNotices({
+  held,
+}: {
+  held: readonly GitHubHeldElsewhere[];
+}): React.JSX.Element {
+  return (
     <>
+      {held.map((one) => (
+        <HeldElsewhereNotice key={one.workspaceId} held={one} />
+      ))}
+    </>
+  );
+}
+
+function AppInstall({ workspaceId }: { workspaceId: string }): React.JSX.Element {
+  const held = useHeldElsewhere(workspaceId);
+  const connectGitHub = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_CONNECT));
+  const [opened, setOpened] = useState(false);
+  const refusal = connectGitHub.error?.message;
+
+  const install = () => {
+    void connectGitHub.mutateAsync({ workspaceId }).then(
+      () => setOpened(true),
+      () => undefined,
+    );
+  };
+
+  const error = (
+    <ErrorLine error={replayMaskedError(refusedShown(refusal, FAILURE_SURFACE.WORKSPACE_GITHUB))} />
+  );
+
+  if (opened) {
+    return (
+      <Stack gap={GAP.CONTROL}>
+        <HeldElsewhereNotices held={held} />
+        <WaitingLine>{WORDS.WAITING}</WaitingLine>
+        <Text as={TEXT_ELEMENT.P} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+          {GITHUB_HELD_WORDS.STUCK}
+        </Text>
+        <span className="flex">
+          <Button
+            variant={BUTTON_VARIANT.QUIET}
+            busy={connectGitHub.isPending}
+            busyLabel={WORDS.OPENING}
+            onClick={install}
+          >
+            {WORDS.OPEN_AGAIN}
+          </Button>
+        </span>
+        {error}
+      </Stack>
+    );
+  }
+
+  return (
+    <Stack gap={GAP.CONTROL}>
+      <HeldElsewhereNotices held={held} />
       <ProviderButton
         provider={MARK_PROVIDER.GITHUB}
         name="GitHub"
-        words="Install on GitHub"
-        size={PROVIDER_BUTTON_SIZE.GATE}
+        words={WORDS.INSTALL}
         primary
         busy={connectGitHub.isPending}
         busyLabel={WORDS.OPENING}
         onPress={install}
       />
-      {refusal === undefined ? null : (
-        <CardWords>
-          <ReplayMask>{refusal}</ReplayMask>
-        </CardWords>
-      )}
-    </>
-  );
-}
-
-/** The token's card: a classic token made on GitHub and pasted here, then the repositories it may push to, picked several at once. */
-function TokenRoute({ workspaceId }: { workspaceId: string }): React.JSX.Element {
-  const save = useGitHubTokenSave();
-  const repositories = useTokenRepositories(workspaceId);
-  const [refusal, setRefusal] = useState<string | undefined>(undefined);
-  const held = useHeldToken();
-
-  if (!held) return <GitHubTokenPaste onSave={save} />;
-
-  return (
-    <>
-      <span className="flex">
-        <TokenRepositoryPicker
-          workspaceId={workspaceId}
-          repositories={repositories}
-          onRefused={setRefusal}
-        />
-      </span>
-      {refusal === undefined ? null : (
-        <CardWords>
-          <ReplayMask>{refusal}</ReplayMask>
-        </CardWords>
-      )}
-    </>
-  );
-}
-
-/** Add repositories through the App: GitHub's install page, where the App's installation is configured or another account given it. */
-function AddOnGitHub({
-  workspaceId,
-  onRefused,
-}: {
-  workspaceId: string;
-  onRefused: (refusal: string | undefined) => void;
-}): React.JSX.Element {
-  const connectGitHub = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_CONNECT));
-
-  return (
-    <Button
-      variant={BUTTON_VARIANT.OUTLINE}
-      busy={connectGitHub.isPending}
-      busyLabel={WORDS.OPENING}
-      onClick={() => {
-        onRefused(undefined);
-        connectGitHub.mutate({ workspaceId }, { onError: (refused) => onRefused(refused.message) });
-      }}
-    >
-      {WORDS.ADD}
-    </Button>
-  );
-}
-
-/** Add repositories on the member's own token: its checked picker, which takes one back too. */
-function AddOnToken({
-  workspaceId,
-  onRefused,
-}: {
-  workspaceId: string;
-  onRefused: (refusal: string | undefined) => void;
-}): React.JSX.Element {
-  const repositories = useTokenRepositories(workspaceId);
-
-  return (
-    <TokenRepositoryPicker
-      workspaceId={workspaceId}
-      repositories={repositories}
-      onRefused={onRefused}
-    />
-  );
-}
-
-/**
- * GitHub once the workspace reaches `repositories`: its row, connected and
- * counting them, Add repositories at its end, and every one of them under
- * it, a Token mark on each the token reaches. Note that a workspace reached
- * on a teammate's token alone adds through the App where the member holds no
- * token of their own.
- */
-function ReachedGitHub({
-  workspaceId,
-  repositories,
-}: {
-  workspaceId: string;
-  repositories: readonly GitHubRepository[];
-}): React.JSX.Element {
-  const pictures = useRepositoryPictures();
-  const held = useHeldToken();
-  const onToken = held && reachedRoute(repositories) === GITHUB_ACCESS.TOKEN;
-  // Note that a refusal is held with the route it came from, so it goes once the other route stands.
-  const [refused, setRefused] = useState<{ onToken: boolean; words: string } | undefined>();
-  const refusal = refused?.onToken === onToken ? refused.words : undefined;
-
-  const setRefusal = (words: string | undefined) =>
-    setRefused(words === undefined ? undefined : { onToken, words });
-
-  const lines = repositories.map(({ fullName, access }) => ({
-    repository: fullName,
-    token: access === GITHUB_ACCESS.TOKEN,
-  }));
-
-  return (
-    <Stack gap={GAP.CONTROL}>
-      <SettingsRow
-        leading={GITHUB_MARK}
-        label="GitHub"
-        description={
-          <SettingsRowStateLine state={SETTINGS_ROW_STATE.CONNECTED}>
-            {countWords(repositories.length, TERM.REPOSITORY)}
-          </SettingsRowStateLine>
-        }
-        error={replayMaskedError(refusedShown(refusal, FAILURE_SURFACE.WORKSPACE_GITHUB))}
-      >
-        {() =>
-          onToken ? (
-            <AddOnToken workspaceId={workspaceId} onRefused={setRefusal} />
-          ) : (
-            <AddOnGitHub workspaceId={workspaceId} onRefused={setRefusal} />
-          )
-        }
-      </SettingsRow>
-      <RepositoryLines label={WORDS.LIST} repositories={lines} pictures={pictures} />
+      {error}
     </Stack>
   );
 }
 
-/**
- * Setup's GitHub step for `workspaceId`; `onReached` hears whether the
- * workspace reaches a repository. Note that the host holds the workspace's
- * repositories while the step stands and asks again as the window comes
- * back from the install in the browser and as a token repository is added
- * (`LIVE_READ.REPOSITORY_LISTS`), so the step reads none of its own.
- */
+function AppRepositories({
+  workspaceId,
+  list,
+  checks,
+  onTaken,
+}: {
+  workspaceId: string;
+  list: Checklist;
+  checks: Checks;
+  onTaken: () => void;
+}): React.JSX.Element {
+  const { mutateAsync: setAppRepository } = useMutation(
+    actMutation(ACT_KIND.WORKSPACE_APP_REPOSITORY_SET),
+  );
+
+  const manages = useManages(workspaceId);
+
+  const toggle = (repository: string, checked: boolean) => {
+    setAppRepository({ workspaceId, repository, checked }).then(onTaken, () => undefined);
+  };
+
+  return (
+    <RepositoryChecklist
+      list={list}
+      readOnly={!manages}
+      refusal={checks.refusal}
+      onToggle={toggle}
+    />
+  );
+}
+
+function TokenRepositoriesTab({
+  tokens,
+  list,
+  checks,
+}: {
+  tokens: TokenRepositories;
+  list: Checklist;
+  checks: Checks;
+}): React.JSX.Element {
+  const save = useGitHubTokenSave();
+  const held = useHeldToken();
+
+  if (!held) return <GitHubTokenPaste onSave={save} />;
+
+  const toggle = (repository: string, checked: boolean) => {
+    void tokens.change(repository, checked);
+  };
+
+  return <RepositoryChecklist list={list} refusal={checks.refusal} onToggle={toggle} />;
+}
+
 export function GitHubSetup({
   workspaceId,
   onReached,
@@ -276,43 +491,62 @@ export function GitHubSetup({
   workspaceId: string;
   onReached: (reached: boolean) => void;
 }): React.JSX.Element {
-  const [chosen, setChosen] = useState<GitHubAccess>(GITHUB_ACCESS.APP);
-  const repositories = useQuery(repositoryListsQuery(workspaceId)).data?.repositories;
-  const reached = repositories?.length ?? 0;
-  useEffect(() => onReached(reached > 0), [reached, onReached]);
-  const route = repositories !== undefined && reached > 0 ? reachedRoute(repositories) : chosen;
-  // Note that the reached route becomes the card chosen, so taking the last token repository back draws the token's card rather than the App's.
+  const listing = useQuery(repositoryListsQuery(workspaceId));
+  const tokens = useTokenRepositories(workspaceId);
+  const [chosen, setChosen] = useState<GitHubAccess | undefined>(undefined);
+  const app = appChecklist(listing);
+  const onApp = new Set(app.checked.map((one) => one.toLowerCase()));
+  const token = tokenChecklist(listing, tokens, onApp);
+  const appChecks = useChecks(ACT_KIND.WORKSPACE_APP_REPOSITORY_SET, workspaceId);
+  const tokenChecks = useChecks(ACT_KIND.WORKSPACE_TOKEN_REPOSITORY_SET, workspaceId);
+  const reached = confirmedOf(app.checked, appChecks) + confirmedOf(token.checked, tokenChecks) > 0;
+
+  const rereading =
+    useIsMutating({ mutationKey: tokenRepositoriesRetryMutation().mutationKey }) > 0;
+
+  const holding = appChecks.settling || rereading;
+
   useEffect(() => {
-    if (reached > 0) setChosen(route);
-  }, [reached, route]);
+    if (!holding) onReached(reached);
+  }, [reached, holding, onReached]);
+  const installed = listing.data?.installed === true && app.rows.length > 0;
+  const onTokenAlone = !installed && token.checked.length > 0;
+  const opening = onTokenAlone ? GITHUB_ACCESS.TOKEN : GITHUB_ACCESS.APP;
 
-  if (repositories !== undefined && reached > 0) {
-    return <ReachedGitHub workspaceId={workspaceId} repositories={repositories} />;
-  }
+  const read =
+    (listing.data !== undefined || listing.isError) &&
+    tokens.read !== TOKEN_REPOSITORIES_READ.READING;
 
-  const options: readonly ChoiceOption<GitHubAccess>[] = [
-    {
-      value: GITHUB_ACCESS.APP,
-      label: "GitHub App",
-      badge: "Recommended",
-      below: chosen !== GITHUB_ACCESS.APP ? null : <AppRoute workspaceId={workspaceId} />,
-    },
-    {
-      value: GITHUB_ACCESS.TOKEN,
-      label: "Personal access token",
-      below: chosen !== GITHUB_ACCESS.TOKEN ? null : <TokenRoute workspaceId={workspaceId} />,
-    },
-  ];
+  useEffect(() => {
+    if (read) setChosen((was) => was ?? opening);
+  }, [read, opening]);
+  const tab = chosen ?? opening;
 
   return (
-    <ChoiceList
-      legend="How agents reach your repositories"
-      look={CHOICE_LOOK.CARD}
-      options={options}
-      value={[chosen]}
-      onChange={([picked]) => {
-        if (picked !== undefined) setChosen(picked);
-      }}
-    />
+    <Stack gap={GAP.FIELD}>
+      <ChoiceBar<GitHubAccess>
+        label={WORDS.TABS}
+        items={[
+          { value: GITHUB_ACCESS.APP, label: WORDS.APP, count: countOf(app.checked.length) },
+          { value: GITHUB_ACCESS.TOKEN, label: WORDS.TOKEN, count: countOf(token.checked.length) },
+        ]}
+        value={tab}
+        onChange={setChosen}
+        look={CHOICE_BAR_LOOK.SEGMENTED}
+        stretch
+      />
+      {tab === GITHUB_ACCESS.TOKEN ? (
+        <TokenRepositoriesTab tokens={tokens} list={token} checks={tokenChecks} />
+      ) : installed ? (
+        <AppRepositories
+          workspaceId={workspaceId}
+          list={app}
+          checks={appChecks}
+          onTaken={tokens.retry}
+        />
+      ) : (
+        <AppInstall workspaceId={workspaceId} />
+      )}
+    </Stack>
   );
 }

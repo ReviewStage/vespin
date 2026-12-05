@@ -11,6 +11,7 @@ import {
   serversOnWords,
   switchedServers,
 } from "@repo/features/agent-servers-model";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { connectionHealth } from "@repo/features/integration-health";
 import { SIGN_IN_ACTION } from "@repo/features/integration-sign-in";
 import {
@@ -69,82 +70,39 @@ import {
   useRef,
   useState,
 } from "react";
+import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useIntegrationGrant } from "../integration-grant.js";
 import type { IntegrationStatuses } from "../integration-statuses.js";
 import { useIntegrationTools } from "../integration-tools.js";
 import { revealWithin } from "../scroll-within.js";
+import { CUSTOM_MCP_WORDS } from "../settings/custom-mcp-form.js";
+import {
+  type CustomServerSwitch,
+  customServersFound,
+  customServersOnWords,
+  useCustomServers,
+} from "./custom-servers.js";
 
-/**
- * agent-servers.tsx -- the MCP servers row of an agent box's + menu and an automation's servers field, and the popover both open that lists the servers the agent is handed with a switch for each.
- *
- * The agent box's + opens a menu whose MCP servers row opens the popover
- * beside the menu as its submenu (`serversMenuPanel`, `@repo/ui`'s
- * `MenuPanel`), the menu standing behind it; an automation's form opens the
- * same popover from its field's chip, hung from the chip's trailing edge
- * (`AgentServersButton`, `@repo/ui`'s `AnchoredPopover`). Either way it is
- * a `PopoverPanel`, a menu's, drawn as the searchable menu is: a search
- * field first, then the servers under Connected, which counts how many this
- * agent has on, and Not connected (`agent-servers-model.ts`), each section
- * under `@repo/ui`'s `MenuSection`, and Manage in Settings pinned at the
- * foot. An agent is handed a server's every tool or none, so the popover
- * lists servers alone, never their tools, and our own tools, which no
- * agent can be denied, not at all. A connected server's row ends with this
- * agent's switch, which a press anywhere on the row flips; one whose server
- * answered why it lists no tools says why beside its name and ends with
- * Reconnect; one not connected ends with Connect, which sends the browser
- * to sign in there and then, as Settings does: the row waits on it with a
- * ring after its name, its line said only to a reader and in its title,
- * then Reopen and Cancel, and becomes the switch once the sign-in settles,
- * or says it failed or did not finish and offers Retry
- * (`../integration-sign-in.ts`). What is typed in the field finds servers
- * by name, account, or what they are for. Focus stays in the field, as the
- * searchable menu keeps it: the arrows move one highlight through the rows,
- * and Enter does what a press on the highlighted row does. Where every
- * connection stands is the composer's read (`../integration-statuses.ts`),
- * taken as it is drawn and again when the window is focused, which is how
- * the developer comes back from the browser, so the popover stays open
- * while the window is away. A draft agent keeps its choice until its first
- * message starts it. Escape closes the popover, or, standing as the + menu's
- * submenu, goes back to its row, and stops there so the panel behind stays
- * open; Manage in Settings closes the + menu with it. A second press of the
- * chip, and focus leaving it for another part of the window, close it too.
- * The chip, a row's switch and its Connect, Reopen, Cancel or Retry are
- * `@repo/ui`'s, each pressed without taking the focus from the field.
- */
-
-/** The servers an agent is handed, as the button changes them. */
 export interface AgentServersControl {
-  /** The servers switched off for this agent: the one on its way where one is, else the agent's. */
+  readonly workspaceId: string | undefined;
   readonly disabled: readonly string[];
-  /** Switches the agent's servers, the whole list of those off. */
   readonly onSwitch: (next: readonly string[]) => void;
-  /** Opens Settings on its Integrations page, where a server is disconnected. */
   readonly onOpenSettings: () => void;
 }
 
-/** The provider a server name that parses as none would be drawn as; never reached, since every row's name is minted from a provider. */
 const GITHUB = INTEGRATION_PROVIDER.GITHUB;
 
-/**
- * The servers' list, taller than the searchable menu's, and never taller
- * than the window leaves above the composer once the field and the foot
- * are drawn, so the field stays on screen in the shortest window.
- */
 const SERVERS_SCROLL_CLASS = "flex max-h-servers-list flex-col";
 
-/** What the pinned row at the popover's foot is named, which opens Settings › Integrations. */
 const SERVERS_SETTINGS = "Manage in Settings";
 
-/** What the popover's list says where the deployment offers the account no server at all. */
 const SERVERS_NONE = "No MCP servers available";
 
-/** What the field asks for, and says where nothing matches. */
 const SEARCH = {
   PLACEHOLDER: "Search MCP servers",
   NONE: "No MCP servers match",
 } as const;
 
-/** What a row's buttons can be waiting on: the browser sign-in begun, or the one under way ended. */
 const WORKING_ACT = {
   CONNECT: "connect",
   CANCEL: "cancel",
@@ -152,16 +110,10 @@ const WORKING_ACT = {
 
 type WorkingAct = (typeof WORKING_ACT)[keyof typeof WORKING_ACT];
 
-/**
- * A pointer's press that leaves the focus in the field, so the keys the
- * field hears go on working after a row, a switch, or a button is clicked;
- * Tab still reaches every control, which takes the focus as it should.
- */
 function keepFieldFocus(event: React.MouseEvent): void {
   event.preventDefault();
 }
 
-/** The switch that hands the agent a server or takes it away. */
 function ServerSwitch({
   row,
   servers,
@@ -182,33 +134,18 @@ function ServerSwitch({
   );
 }
 
-/** A server's name in its row, faded where the row cuts it short. */
 function ServerName({ name }: { name: string }): React.JSX.Element {
   return <OneLine className="agent-servers-name flex-initial">{name}</OneLine>;
 }
 
-/**
- * The hint over a row's problem: its whole words where the row cut them,
- * and where the server or the sign-in said words of its own, those after
- * ours, quoted and named, whether cut or not. Note that the row's one line
- * holds our sentence alone, because their words are no sentence of ours.
- */
 function problemHint(problem: string, said: string | undefined): OneLineHint {
   if (said === undefined) return wholeWordsHint(problem);
 
   return (line) => <Tooltip label={`${problem} ${said}`}>{line}</Tooltip>;
 }
 
-/**
- * What a server's row says between its mark and its end: its provider's
- * name, the account's beside it in the muted ink where the row names one,
- * and where its sign-in or its server stands, as the card a mention of the
- * server hangs says them too (`server-card.tsx`).
- */
 function ServerRowWords({ row }: { row: ServerRow }): React.JSX.Element {
   return (
-    // Note that the words stand in a line of their own, because a list row's
-    // title would otherwise clip the reason behind a long name.
     <span className="flex min-w-0 flex-auto items-center gap-icon-gap">
       <ServerName name={INTEGRATION_NAME[row.provider]} />
       {row.accountName !== undefined ? (
@@ -243,13 +180,6 @@ function ServerRowWords({ row }: { row: ServerRow }): React.JSX.Element {
   );
 }
 
-/**
- * Every offered server's row as the popover draws it, from where each
- * connection stands and the servers the agent switched off, each connected
- * server's tools read for as long as the caller is drawn, which says whether
- * its server works: every one's, or only the server named where the caller
- * draws that one alone.
- */
 export function useServerRows(
   statuses: IntegrationStatuses,
   disabled: readonly string[],
@@ -276,7 +206,6 @@ export function useServerRows(
   });
 }
 
-/** The search field at the top of the popover, which holds the focus while it is open. */
 function SearchRow({
   field,
   value,
@@ -291,8 +220,6 @@ function SearchRow({
   onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => void;
 }): React.JSX.Element {
   return (
-    // Note that the field's keys are heard as they bubble out of it, because
-    // the popover steers its rows by keys of its own.
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys are the field's; the box only hears them.
     <div onKeyDown={onKeyDown}>
       <SearchField
@@ -307,7 +234,6 @@ function SearchRow({
   );
 }
 
-/** What the popover's list says in its rows' place. */
 function ServersNote({ words }: { words: string }): React.JSX.Element {
   return (
     <div className="flex min-h-10 items-center justify-center px-list-inset py-tight-gap text-center">
@@ -318,14 +244,8 @@ function ServersNote({ words }: { words: string }): React.JSX.Element {
   );
 }
 
-/** What makes a row the highlighted one, where the pointer coming onto it moves the highlight. */
 const RowHighlight = createContext<(() => void) | undefined>(undefined);
 
-/**
- * The pointer coming onto a row's press makes it the highlighted one, as a
- * menu's highlight follows the pointer. Note that it rides the row's hint
- * slot, the one door to its press's pointer handlers, and raises no words.
- */
 const PointerHighlight: ListRowHint = ({ children }) => {
   const highlight = useContext(RowHighlight);
 
@@ -348,18 +268,13 @@ function ServersPopover({
   onLeave,
   onExited,
 }: {
-  /** Whether it stands; closed, it fades out, then tells its owner it is gone. */
   open: boolean;
   id: string;
   servers: AgentServersControl;
   statuses: IntegrationStatuses;
-  /** Closes the popover, and the menu it stands beside, handing focus back to what opened it. */
   onClose: () => void;
-  /** Escape: back to the menu row that opened it, where it stands as a submenu; the close otherwise. */
   onBack?: (() => void) | undefined;
-  /** Whether its field takes the focus as it opens: not where the pointer resting on the + menu's row opened it, which leaves the keyboard in the menu until the pointer arrives. */
   takesFocus?: boolean | undefined;
-  /** Focus left the popover for `left`; the owner closes unless that is still its own. */
   onLeave: (left: EventTarget | null) => void;
   onExited: () => void;
 }): React.JSX.Element {
@@ -367,6 +282,8 @@ function ServersPopover({
   const list = useRef<HTMLDivElement>(null);
   const rowsId = useId();
   const rows = useServerRows(statuses, servers.disabled);
+  const own = useCustomServers(servers.disabled);
+  const ownServers = own.switches;
 
   const [working, setWorking] = useState<{ server: string; act: WorkingAct } | undefined>(
     undefined,
@@ -378,12 +295,25 @@ function ServersPopover({
 
   const groups = serverGroups(searchServers(rows, query));
 
-  // A row the keys can land on: every row drawn but one whose standing is unread.
   const picks = groups
     .flatMap((group) => group.rows)
     .filter((row) => row.kind !== SERVER_ROW.QUIET);
 
-  const at = Math.min(highlight, Math.max(picks.length - 1, 0));
+  const custom = customServersFound(ownServers, query);
+
+  const before = groups
+    .filter((group) => group.heading !== SERVER_SECTION.NOT_CONNECTED)
+    .flatMap((group) => group.rows)
+    .filter((row) => row.kind !== SERVER_ROW.QUIET).length;
+
+  const placeOf = (pick: number) => (pick < before ? pick : pick + custom.length);
+  const total = picks.length + custom.length;
+  const at = Math.min(highlight, Math.max(total - 1, 0));
+  const ownAt = at - before;
+  const pickAt = at < before ? at : at - custom.length;
+
+  const switchCustom = (server: CustomServerSwitch) =>
+    servers.onSwitch(switchedServers(servers.disabled, server.name, !server.on));
 
   useLayoutEffect(() => {
     const row = document.getElementById(`${rowsId}-${at}`);
@@ -391,24 +321,20 @@ function ServersPopover({
     if (list.current !== null && row !== null) revealWithin(list.current, row);
   }, [at, rowsId]);
 
-  /** A grant begun from the row: the browser opens, and the row waits on the window's return to read it. */
   const connect = (server: string) => {
     setWorking({ server, act: WORKING_ACT.CONNECT });
     void grant.begin(server).then(() => setWorking(undefined));
   };
 
-  /** A sign-in waited on, ended here; a Cancel the service refused leaves it waiting, to press again. */
   const cancel = (server: string) => {
     setWorking({ server, act: WORKING_ACT.CANCEL });
     void statuses.cancelSignIn(server).then(() => setWorking(undefined));
   };
 
-  /** What a press on a row does, as Enter on it does: flip its switch, connect it, or read again; none for a row the keys pass over. */
   const press = (row: ServerRow): (() => void) | undefined => {
     switch (row.kind) {
       case SERVER_ROW.SWITCH:
         return () => servers.onSwitch(switchedServers(servers.disabled, row.connection, !row.on));
-      // Note that a sign-in under way reopens it, its first press, as Retry begins it again.
       case SERVER_ROW.CONNECT:
       case SERVER_ROW.RECONNECT:
       case SERVER_ROW.SIGNING_IN:
@@ -425,29 +351,25 @@ function ServersPopover({
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
-      setHighlight(Math.min(Math.max(at + step, 0), Math.max(picks.length - 1, 0)));
+      setHighlight(Math.min(Math.max(at + step, 0), Math.max(total - 1, 0)));
     } else if (event.key === "Enter") {
-      const row = picks[at];
+      const own = ownAt >= 0 ? custom[ownAt] : undefined;
+      const row = own === undefined ? picks[pickAt] : undefined;
 
-      if (row === undefined) return;
+      if (row === undefined && own === undefined) return;
       event.preventDefault();
-      press(row)?.();
+
+      if (row !== undefined) press(row)?.();
+      else if (own !== undefined) switchCustom(own);
     }
   };
 
-  /** A row's button while its server waits on an act: busy if it started that act, off if the other did. */
   const workingOn = (server: string, mine: WorkingAct, busyLabel: string) => {
     if (working?.server !== server) return {};
 
     return working.act === mine ? { busy: true, busyLabel } : { disabled: true };
   };
 
-  /**
-   * A row's press-only button, which leaves the row's own press alone. Note
-   * that it is a row mark's height in the caption's type, and outlined where
-   * it is the row's act, so it stands at the row's end as its switch does
-   * rather than as words beside the server's.
-   */
   const rowButton = (
     label: string,
     onPress: () => void,
@@ -508,9 +430,9 @@ function ServersPopover({
     }
   };
 
-  /** A server's row: its place among the picks names its id and its highlight, and the pointer coming onto its press moves the highlight there. */
   const serverRow = (row: ServerRow) => {
-    const index = picks.indexOf(row);
+    const pick = picks.indexOf(row);
+    const index = pick < 0 ? pick : placeOf(pick);
 
     return (
       <RowHighlight
@@ -526,12 +448,64 @@ function ServersPopover({
           keepFocus
           tabbable={false}
           onPress={press(row)}
-          // Note that a server's row is followed by its connection, because a server that connects leaves Not connected for Connected and glides across rather than leaving one list and arriving in the other.
           hint={{ Hint: PointerHighlight, label: row.name }}
         />
       </RowHighlight>
     );
   };
+
+  const customRow = (server: CustomServerSwitch, place: number) => {
+    const index = before + place;
+
+    return (
+      <RowHighlight key={server.name} value={index === at ? undefined : () => setHighlight(index)}>
+        <ListRow
+          id={`${rowsId}-${index}`}
+          leading={<EntityGlyph kind={ENTITY_KIND.SERVER} />}
+          title={
+            <span className="flex min-w-0 flex-auto items-center gap-icon-gap">
+              <ReplayMask>
+                <ServerName name={server.name} />
+              </ReplayMask>
+            </span>
+          }
+          actions={
+            <Switch
+              checked={server.on}
+              label={`${server.name} for this agent`}
+              onMouseDown={keepFieldFocus}
+              onChange={(_on, event) => {
+                event.stopPropagation();
+                switchCustom(server);
+              }}
+            />
+          }
+          current={index === at ? LIST_ROW_CURRENT.ITEM : undefined}
+          keepFocus
+          tabbable={false}
+          onPress={() => switchCustom(server)}
+          hint={{ Hint: PointerHighlight, label: server.name }}
+        />
+      </RowHighlight>
+    );
+  };
+
+  const groupList = (group: (typeof groups)[number]) =>
+    group.heading === undefined ? (
+      <List key="unread" label={SERVERS_LABEL} density={LIST_DENSITY.COMPACT}>
+        {group.rows.map(serverRow)}
+      </List>
+    ) : (
+      <MenuSection
+        key={group.heading}
+        heading={group.heading}
+        count={group.heading === SERVER_SECTION.CONNECTED ? serversOnWords(group.rows) : undefined}
+      >
+        <List label={group.heading} density={LIST_DENSITY.COMPACT}>
+          {group.rows.map(serverRow)}
+        </List>
+      </MenuSection>
+    );
 
   return (
     <PopoverPanel
@@ -540,14 +514,11 @@ function ServersPopover({
       look={POPOVER_PANEL_LOOK.MENU}
       title={SERVERS_LABEL}
       takesFocus={takesFocus}
-      // Note that the panel hands the field the focus each time it opens, a reopening while it fades out among them.
       initialFocus={field}
       onDismiss={onBack}
       onLeave={onLeave}
       onExited={onExited}
     >
-      {/* Note that the searchable menu's own class rides a box drawn as its
-          contents, because its rows' highlight is that menu's. */}
       <div className="agent-servers-menu contents">
         <SearchRow
           field={field}
@@ -563,31 +534,40 @@ function ServersPopover({
           <div className={SERVERS_SCROLL_CLASS}>
             <ScrollArea ref={list} size={SCROLL_SIZE.CONTENT}>
               <div className="agent-servers-list p-menu-inset">
-                {rows.length === 0 ? <ServersNote words={SERVERS_NONE} /> : null}
-                {rows.length > 0 && groups.length === 0 ? (
+                {rows.length === 0 && ownServers.length === 0 ? (
+                  <ServersNote words={SERVERS_NONE} />
+                ) : null}
+                {rows.length + ownServers.length > 0 && total === 0 ? (
                   <ServersNote words={SEARCH.NONE} />
                 ) : null}
-                {groups.map((group) =>
-                  group.heading === undefined ? (
-                    <List key="unread" label={SERVERS_LABEL} density={LIST_DENSITY.COMPACT}>
-                      {group.rows.map(serverRow)}
+                {groups
+                  .filter((group) => group.heading !== SERVER_SECTION.NOT_CONNECTED)
+                  .map(groupList)}
+                {own.failed && query === "" ? (
+                  <MenuSection heading={CUSTOM_MCP_WORDS.SECTION}>
+                    <List label={CUSTOM_MCP_WORDS.SECTION} density={LIST_DENSITY.COMPACT}>
+                      <ListRow
+                        title={<ServerName name={CUSTOM_MCP_WORDS.READ_FAILED} />}
+                        actions={rowButton(SERVER_ACTION.RETRY, own.retry)}
+                        keepFocus
+                        tabbable={false}
+                      />
                     </List>
-                  ) : (
-                    <MenuSection
-                      key={group.heading}
-                      heading={group.heading}
-                      count={
-                        group.heading === SERVER_SECTION.CONNECTED
-                          ? serversOnWords(group.rows)
-                          : undefined
-                      }
-                    >
-                      <List label={group.heading} density={LIST_DENSITY.COMPACT}>
-                        {group.rows.map(serverRow)}
-                      </List>
-                    </MenuSection>
-                  ),
+                  </MenuSection>
+                ) : null}
+                {custom.length === 0 ? null : (
+                  <MenuSection
+                    heading={CUSTOM_MCP_WORDS.SECTION}
+                    count={customServersOnWords(custom)}
+                  >
+                    <List label={CUSTOM_MCP_WORDS.SECTION} density={LIST_DENSITY.COMPACT}>
+                      {custom.map(customRow)}
+                    </List>
+                  </MenuSection>
                 )}
+                {groups
+                  .filter((group) => group.heading === SERVER_SECTION.NOT_CONNECTED)
+                  .map(groupList)}
               </div>
             </ScrollArea>
           </div>
@@ -610,7 +590,6 @@ function ServersPopover({
   );
 }
 
-/** The popover as a menu's submenu, drawn while it stands and gone at once as it goes back. */
 function ServersMenuPanel({
   servers,
   statuses,
@@ -620,14 +599,12 @@ function ServersMenuPanel({
 }: {
   servers: AgentServersControl;
   statuses: IntegrationStatuses;
-  /** Whether a press or a key opened it, which takes the keyboard into its field. */
   entered: boolean;
   onBack: () => void;
   onClose: () => void;
 }): React.JSX.Element {
   const id = useId();
 
-  // Note that focus leaving the popover is the menu's to hear, which closes unless it went to the menu itself.
   return (
     <ServersPopover
       open
@@ -643,11 +620,6 @@ function ServersMenuPanel({
   );
 }
 
-/**
- * The + menu's MCP servers row, which opens the popover beside the menu as
- * its submenu: the same popover the chip hangs, Escape on its home going
- * back to the row.
- */
 export function serversMenuPanel(
   servers: AgentServersControl,
   statuses: IntegrationStatuses,
@@ -667,16 +639,13 @@ export function serversMenuPanel(
   };
 }
 
-/** The popover hung from a form's field chip, as an automation's servers are picked. */
 export function AgentServersButton({
   servers,
   statuses,
   face,
 }: {
   servers: AgentServersControl;
-  /** Where every connection stands, as the form around the chip reads it. */
   statuses: IntegrationStatuses;
-  /** What the chip shows, as a Settings picker's field chip draws it, chevron and all. */
   face: React.ReactNode;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
@@ -685,13 +654,10 @@ export function AgentServersButton({
   const faceId = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  // Note that the popover is drawn from its opening until its fade has run, and no longer, because its search, its page and its reads of every server's tools are its own and start afresh each time it opens.
   const [drawn, setDrawn] = useState(open);
 
   if (open && !drawn) setDrawn(true);
 
-  // Note that we hand focus back to the chip, as a menu returns it to its
-  // trigger, because closing takes the focused popover away with it.
   const close = () => {
     setOpen(false);
     trigger.current?.focus();
@@ -699,9 +665,7 @@ export function AgentServersButton({
 
   return (
     <div className="agent-servers relative flex min-w-0" ref={root}>
-      {/* A face is a form's field, at least the column its pickers share. */}
       <VisuallyHidden id={labelId}>{SERVERS_LABEL}</VisuallyHidden>
-      {/* Note that the chip is named by its field's name and then the words its face draws ("None", "+2"), through its own id, because a name that left them out would not match the screen. */}
       <Chip
         ref={trigger}
         look={CHIP_LOOK.FIELD}
@@ -725,7 +689,6 @@ export function AgentServersButton({
             statuses={statuses}
             onClose={close}
             onLeave={(left) => {
-              // The window losing focus is the browser opened for a sign-in, whose outcome the popover waits to read.
               if (!document.hasFocus()) return;
 
               if (!(left instanceof Node && root.current?.contains(left))) setOpen(false);

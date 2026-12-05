@@ -2,18 +2,8 @@ import { GEMINI_GRADIENT, GEMINI_PATH, GEMINI_VIEW_BOX } from "@repo/brand/provi
 import type { ModelProvider } from "@repo/features/models-wire";
 import React, { useId } from "react";
 
-// `tsx` executes imported workspace-package JSX with the classic runtime.
 void React;
 
-/**
- * gemini-spark.tsx -- Gemini's spark, verbatim from Google's product icon, for the two marks that name Gemini; the package's barrel exports neither this file nor its component.
- */
-
-/**
- * Gemini's spark in Google's gradient, the one drawing of it, which
- * `HarnessMark` and `ProviderMark` both draw; its gradient's id is this mark's own, so two
- * marks on a page never share one.
- */
 export function GeminiSpark({
   className,
   provider,

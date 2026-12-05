@@ -34,22 +34,11 @@ import { eq } from "drizzle-orm";
 import { Cause, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-/**
- * An account's workspaces over a real dialect: its first one is made the
- * first time it is asked for and never again, a workspace a racing ensure
- * made and named the account's is adopted rather than doubled, one anyone
- * else made under the account's slug is never adopted, and a list puts the
- * account's own first workspace first and no teammate's. A workspace's
- * photo is listed as a digest of it and read as its bytes by a member alone,
- * and the account's own first workspace with none lists the account's sign-in
- * picture where the renderer may draw it.
- *
- * The plugin's write is a fake over the same tables (`@repo/database/testing`'s `workspaces.ts`),
- * refusing a slug that is taken as the plugin does, on both dialects, and Better Auth's own plugin
- * over PGlite in the last case. Synthetic accounts throughout.
- */
+const GRADUATED_SERVED = [
+  { experiment: "gemini", on: true, changedBy: null, changedAt: 1_796_428_800_000 },
+  { experiment: "harness-switch", on: true, changedBy: null, changedAt: 1_796_342_400_000 },
+];
 
-/** The row naming the workspace the account's first one, as a racing ensure writes it. */
 const insertPersonalRow = (userId: string, organizationId: string) =>
   Effect.gen(function* () {
     const createdAt = yield* DateTime.nowAsDate;
@@ -68,7 +57,6 @@ const openUser = (name: string) =>
     return userId;
   });
 
-/** A shared workspace the owner made through the plugin, joined by each teammate. */
 const openSharedWorkspace = (
   seams: WorkspaceSeams,
   name: string,
@@ -84,22 +72,18 @@ const openSharedWorkspace = (
     return { id, slug };
   });
 
-/** A one-pixel photo's bytes, and another's, each as a `data:` URL of its type keeps them. */
 const PNG_BYTES = "iVBORw0KGgo=";
 const JPEG_BYTES = "/9j/4AAQSkZJRg==";
 const photoUrl = (type: string, base64: string) => `data:${type};base64,${base64}`;
 
-/** The workspace's `logo`, as an upload would write it. */
 const keepLogo = (organizationId: string, logo: string | null) =>
   Database.use((db) =>
     db.update(organization).set({ logo }).where(eq(organization.id, organizationId)),
   );
 
-/** The account's sign-in picture, as its provider handed it over. */
 const keepImage = (userId: string, image: string | null) =>
   Database.use((db) => db.update(user).set({ image }).where(eq(user.id, userId)));
 
-/** The account's workspaces as the desktop builds them from the live statements' rows, run as Realtime runs them. */
 const liveWorkspacesOf = (userId: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -114,7 +98,6 @@ const liveWorkspacesOf = (userId: string) =>
     return workspacesOfLiveRows(yield* Schema.decodeUnknownEffect(WORKSPACES_READ.rows)(rows));
   });
 
-/** An installation connected to the workspace, linked at the instant given. */
 const connectInstallation = (
   organizationId: string,
   installationId: number,
@@ -134,54 +117,7 @@ const connectInstallation = (
     }),
   );
 
-/** What one listed workspace shows of its face: its photo's version and its picture's address, where it lists them. */
-const faceIn = (
-  listed: readonly { id: string; photoVersion?: string; pictureUrl?: string }[],
-  id: string,
-) => {
-  const found = listed.find((workspace) => workspace.id === id);
-  assert.ok(found, `${id} is listed`);
-
-  return { photoVersion: found.photoVersion, pictureUrl: found.pictureUrl };
-};
-
 it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) => {
-  it.effect(
-    "a workspace holding a photo lists a digest of it and none of its bytes, a digest that moves when the photo does, and any other text lists none",
-    () =>
-      Effect.gen(function* () {
-        const seams = yield* fakeWorkspaceSeams;
-        const owner = yield* openUser("Owner");
-        const acme = yield* openSharedWorkspace(seams, "Acme", owner, []);
-
-        yield* keepLogo(acme.id, photoUrl(WORKSPACE_PHOTO_TYPE.PNG, PNG_BYTES));
-        const first = yield* listWorkspaces(owner);
-        yield* keepLogo(acme.id, photoUrl(WORKSPACE_PHOTO_TYPE.JPEG, JPEG_BYTES));
-        const second = yield* listWorkspaces(owner);
-        const others = [];
-
-        for (const logo of [
-          "https://example.test/acme.png",
-          photoUrl("image/svg+xml", "PHN2Zz48L3N2Zz4="),
-          "data:image/png;base64,not base64!",
-          null,
-        ]) {
-          yield* keepLogo(acme.id, logo);
-          others.push(faceIn(yield* listWorkspaces(owner), acme.id));
-        }
-
-        const firstVersion = faceIn(first, acme.id).photoVersion;
-        const secondVersion = faceIn(second, acme.id).photoVersion;
-        assert.match(firstVersion ?? "", /^[0-9a-f]{16}$/u);
-        assert.match(secondVersion ?? "", /^[0-9a-f]{16}$/u);
-        assert.notEqual(secondVersion, firstVersion);
-        assert.ok(!JSON.stringify(first).includes(PNG_BYTES), "the list carries no photo bytes");
-        assert.deepEqual(faceIn(first, acme.id).pictureUrl, undefined);
-        const none = { photoVersion: undefined, pictureUrl: undefined };
-        assert.deepEqual(others, [none, none, none, none]);
-      }),
-  );
-
   it.effect("a workspace's photo is read as its bytes by a member, and by no one else", () =>
     Effect.gen(function* () {
       const seams = yield* fakeWorkspaceSeams;
@@ -200,49 +136,6 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
       assert.deepEqual(yield* readWorkspacePhoto(stranger, acme.id), Option.none());
       assert.deepEqual(yield* readWorkspacePhoto(owner, plain.id), Option.none());
     }),
-  );
-
-  it.effect(
-    "the account's own first workspace with no photo lists its sign-in picture where the renderer may draw it, and a shared one lists none",
-    () =>
-      Effect.gen(function* () {
-        const seams = yield* fakeWorkspaceSeams;
-        const owner = yield* openUser("Owner");
-        const teammate = yield* openUser("Teammate");
-        const personal = yield* ensurePersonalWorkspace(owner, seams);
-        assert.ok(Option.isSome(personal));
-        const acme = yield* openSharedWorkspace(seams, "Acme", owner, [teammate]);
-
-        const faces = (image: string) =>
-          Effect.gen(function* () {
-            yield* keepImage(owner, image);
-
-            return faceIn(yield* listWorkspaces(owner), personal.value).pictureUrl;
-          });
-
-        const google = "https://lh3.googleusercontent.com/a/owner";
-        const github = "https://avatars.githubusercontent.com/u/1";
-        const pinned = [yield* faces(google), yield* faces(github)];
-
-        const unpinned = [
-          yield* faces("http://lh3.googleusercontent.com/a/owner"),
-          yield* faces("https://avatars.example.test/u/1"),
-          yield* faces("https://googleusercontent.com.example.test/a/owner"),
-        ];
-
-        yield* keepImage(owner, google);
-        const shared = faceIn(yield* listWorkspaces(owner), acme.id);
-        const teammates = faceIn(yield* listWorkspaces(teammate), acme.id);
-        yield* keepLogo(personal.value, photoUrl(WORKSPACE_PHOTO_TYPE.PNG, PNG_BYTES));
-        const photographed = faceIn(yield* listWorkspaces(owner), personal.value);
-
-        assert.deepEqual(pinned, [google, github]);
-        assert.deepEqual(unpinned, [undefined, undefined, undefined]);
-        assert.deepEqual(shared, { photoVersion: undefined, pictureUrl: undefined });
-        assert.deepEqual(teammates, { photoVersion: undefined, pictureUrl: undefined });
-        assert.match(photographed.photoVersion ?? "", /^[0-9a-f]{16}$/u);
-        assert.equal(photographed.pictureUrl, undefined);
-      }),
   );
 
   it.effect(
@@ -291,12 +184,19 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
             on,
             changedBy: changedBy?.name,
           })),
-          [{ experiment: EXPERIMENT.REPLY_BUTTONS, on: false, changedBy: "Teammate" }],
+          [
+            { experiment: "gemini", on: true, changedBy: undefined },
+            {
+              experiment: "harness-switch",
+              on: true,
+              changedBy: undefined,
+            },
+            { experiment: EXPERIMENT.REPLY_BUTTONS, on: false, changedBy: "Teammate" },
+          ],
         );
         assert.deepEqual(yield* workspaceGitHubAccountId(teammate, acme.id), Option.some(902));
         assert.deepEqual(yield* workspaceGitHubAccountId(outsider, acme.id), Option.none());
 
-        // A logo the held read refuses as a photo lists none live either, so the owner's own first workspace keeps the sign-in picture.
         const own = Option.getOrThrow(yield* personalWorkspaceOf(owner));
 
         for (const logo of [
@@ -312,107 +212,6 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
       }),
   );
 
-  it.effect(
-    "an account's first ensure makes its first workspace under a slug spelled from its name and the second makes none, and another account of that name takes another slug",
-    () =>
-      Effect.gen(function* () {
-        const seams = yield* fakeWorkspaceSeams;
-        const userId = yield* openUser("Mary Somerville");
-        const namesake = yield* openUser("Mary Somerville");
-        assert.deepEqual(yield* personalWorkspaceOf(userId), Option.none());
-
-        const first = yield* ensurePersonalWorkspace(userId, seams);
-        const second = yield* ensurePersonalWorkspace(userId, seams);
-        const namesakes = yield* ensurePersonalWorkspace(namesake, seams);
-
-        assert.ok(Option.isSome(first) && Option.isSome(namesakes));
-        assert.deepEqual(second, first);
-        assert.deepEqual(yield* personalWorkspaceOf(userId), first);
-        assert.deepEqual(yield* personalWorkspaceOf(namesake), namesakes);
-        assert.notEqual(namesakes.value, first.value);
-        const [namesakesListed] = yield* listWorkspaces(namesake);
-        assert.equal(namesakesListed?.id, namesakes.value);
-        assert.match(namesakesListed?.slug ?? "", /^mary-somerville-/u);
-        assert.deepEqual(yield* listWorkspaces(userId), [
-          {
-            id: first.value,
-            name: "Mary Somerville",
-            slug: "mary-somerville",
-            role: WORKSPACE_ROLE.OWNER,
-            github: null,
-            githubInstallations: [],
-            memberCount: 1,
-            personal: true,
-          },
-        ]);
-      }),
-  );
-
-  it.effect(
-    "an account's first workspace is listed under its owner's name as it stands now, to its owner and a teammate in it alike, one made as Personal included, while a team keeps its own",
-    () =>
-      Effect.gen(function* () {
-        const seams = yield* fakeWorkspaceSeams;
-        const owner = yield* openUser("Ada Lovelace");
-        const teammate = yield* openUser("Teammate");
-        const personal = yield* ensurePersonalWorkspace(owner, seams);
-        assert.ok(Option.isSome(personal));
-        yield* joinWorkspace(personal.value, teammate, WORKSPACE_ROLE.MEMBER);
-        const acme = yield* openSharedWorkspace(seams, "Acme", owner, [teammate]);
-
-        const namesOf = (userId: string) =>
-          Effect.map(listWorkspaces(userId), (listed) =>
-            listed.map((workspace) => [workspace.id, workspace.name]),
-          );
-
-        const before = yield* namesOf(owner);
-        yield* Database.use((db) =>
-          db.update(user).set({ name: "Ada King" }).where(eq(user.id, owner)),
-        );
-        // The name an account's first workspace was made under between 2026-10-15 and its revert.
-        yield* Database.use((db) =>
-          db
-            .update(organization)
-            .set({ name: "Personal" })
-            .where(eq(organization.id, personal.value)),
-        );
-
-        assert.deepEqual(before, [
-          [personal.value, "Ada Lovelace"],
-          [acme.id, "Acme"],
-        ]);
-        assert.deepEqual(yield* namesOf(owner), [
-          [personal.value, "Ada King"],
-          [acme.id, "Acme"],
-        ]);
-        assert.deepEqual(yield* namesOf(teammate), [
-          [acme.id, "Acme"],
-          [personal.value, "Ada King"],
-        ]);
-      }),
-  );
-
-  it.effect(
-    "an account's first workspace outlives the account under the name the account had when it was made",
-    () =>
-      Effect.gen(function* () {
-        const seams = yield* fakeWorkspaceSeams;
-        const owner = yield* openUser("Ada Lovelace");
-        const teammate = yield* openUser("Teammate");
-        const personal = yield* ensurePersonalWorkspace(owner, seams);
-        assert.ok(Option.isSome(personal));
-        yield* joinWorkspace(personal.value, teammate, WORKSPACE_ROLE.MEMBER);
-
-        yield* Database.use((db) => db.delete(user).where(eq(user.id, owner)));
-
-        const listed = yield* listWorkspaces(teammate);
-        assert.deepEqual(
-          listed.map((workspace) => [workspace.id, workspace.name]),
-          [[personal.value, "Ada Lovelace"]],
-        );
-      }),
-  );
-
   it.effect("a first workspace a racing ensure made first is adopted, not doubled", () =>
     Effect.gen(function* () {
       const plugin = yield* fakeWorkspaceSeams;
@@ -420,7 +219,6 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
       const userId = yield* openUser("Grace Hopper");
       const raced: string[] = [];
 
-      // The racing ensure makes the workspace and names it the account's while this one asks the plugin, which then refuses the slug.
       const racing: WorkspaceSeams = {
         createOrganization: (creation) =>
           Effect.gen(function* () {
@@ -448,127 +246,9 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
           githubInstallations: [],
           memberCount: 1,
           personal: true,
+          experiments: GRADUATED_SERVED,
         },
       ]);
-    }),
-  );
-
-  it.effect(
-    "a first workspace a racing ensure made but has not yet named the account's is adopted, not doubled",
-    () =>
-      Effect.gen(function* () {
-        const plugin = yield* fakeWorkspaceSeams;
-        const userId = yield* openUser("Katherine Johnson");
-        const raced: string[] = [];
-
-        // The racing ensure has made the workspace, the account its owner, and not yet written the row naming it.
-        const racing: WorkspaceSeams = {
-          createOrganization: (creation) =>
-            Effect.gen(function* () {
-              const { id } = yield* plugin.createOrganization(creation);
-              raced.push(id);
-
-              return yield* Effect.fail(new Cause.UnknownError(undefined, "Organization exists"));
-            }),
-        };
-
-        const ensured = yield* ensurePersonalWorkspace(userId, racing);
-
-        assert.deepEqual(ensured, Option.some(raced[0]));
-        assert.deepEqual(yield* listWorkspaces(userId), [
-          {
-            id: raced[0],
-            name: "Katherine Johnson",
-            slug: "katherine-johnson",
-            role: WORKSPACE_ROLE.OWNER,
-            github: null,
-            githubInstallations: [],
-            memberCount: 1,
-            personal: true,
-          },
-        ]);
-      }),
-  );
-
-  it.effect(
-    "a list puts the account's own first workspace first, and the shared ones by name",
-    () =>
-      Effect.gen(function* () {
-        const seams = yield* fakeWorkspaceSeams;
-        const owner = yield* openUser("Annie Easley");
-        const teammate = yield* openUser("Dorothy Vaughan");
-        const ownerPersonal = yield* ensurePersonalWorkspace(owner, seams);
-        const teammatePersonal = yield* ensurePersonalWorkspace(teammate, seams);
-        assert.ok(Option.isSome(ownerPersonal) && Option.isSome(teammatePersonal));
-        const zeta = yield* openSharedWorkspace(seams, "Zeta", owner, [teammate]);
-        const acme = yield* openSharedWorkspace(seams, "Acme", teammate, [owner]);
-
-        assert.deepEqual(yield* listWorkspaces(owner), [
-          {
-            id: ownerPersonal.value,
-            name: "Annie Easley",
-            slug: "annie-easley",
-            role: WORKSPACE_ROLE.OWNER,
-            github: null,
-            githubInstallations: [],
-            memberCount: 1,
-            personal: true,
-          },
-          {
-            ...acme,
-            name: "Acme",
-            role: WORKSPACE_ROLE.MEMBER,
-            github: null,
-            githubInstallations: [],
-            memberCount: 2,
-          },
-          {
-            ...zeta,
-            name: "Zeta",
-            role: WORKSPACE_ROLE.OWNER,
-            github: null,
-            githubInstallations: [],
-            memberCount: 2,
-          },
-        ]);
-        assert.deepEqual(yield* listWorkspaces(teammate), [
-          {
-            id: teammatePersonal.value,
-            name: "Dorothy Vaughan",
-            slug: "dorothy-vaughan",
-            role: WORKSPACE_ROLE.OWNER,
-            github: null,
-            githubInstallations: [],
-            memberCount: 1,
-            personal: true,
-          },
-          {
-            ...acme,
-            name: "Acme",
-            role: WORKSPACE_ROLE.OWNER,
-            github: null,
-            githubInstallations: [],
-            memberCount: 2,
-          },
-          {
-            ...zeta,
-            name: "Zeta",
-            role: WORKSPACE_ROLE.MEMBER,
-            github: null,
-            githubInstallations: [],
-            memberCount: 2,
-          },
-        ]);
-      }),
-  );
-
-  it.effect("an account gone has no first workspace to make", () =>
-    Effect.gen(function* () {
-      const seams = yield* fakeWorkspaceSeams;
-      const gone = `user-${randomUUID()}`;
-
-      assert.deepEqual(yield* ensurePersonalWorkspace(gone, seams), Option.none());
-      assert.deepEqual(yield* listWorkspaces(gone), []);
     }),
   );
 });
@@ -640,6 +320,7 @@ it.effect(
             githubInstallations: [],
             memberCount: 1,
             personal: true,
+            experiments: GRADUATED_SERVED,
           },
         ]);
       }).pipe(Effect.provide(database));

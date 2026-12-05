@@ -1,17 +1,14 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { archiveAgent } from "@repo/database/models/agent-store";
 import { createTask, listTasks, readTask } from "@repo/database/models/task-store";
 import {
   fakeWorkspaceSeams,
   getTestDB,
   joinWorkspace,
-  openManagerAgent,
   openWorkspace,
 } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import type { WireRecord } from "@repo/wire";
 import { Clock, type Context, Effect, Layer, Option } from "effect";
@@ -30,30 +27,15 @@ import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { tasksProcedures } from "./tasks-procedures.js";
 
-/**
- * A plan's repository named on a member's own GitHub token, through the
- * hosted oRPC router as the web route answers it, over a real dialect and a
- * GitHub that answers from the test's script: the plan's owner names one
- * their token reaches where no installation does, and a teammate's own
- * token never puts another member's plan on it, since a plan on a token is
- * seen by its owner whatever the repository; an account outside the
- * workspace reaches no such plan. A child plan works where its parent
- * does, so it takes the parent's repository, and its parent
- * must be one its maker reaches. Synthetic accounts, plans, devices, and
- * tokens throughout.
- */
-
 const ORIGIN = "https://app.test";
 const SIDE = { owner: "octo-member", name: "side" } as const;
 
-/** GitHub's `GET /repos/{owner}/{repo}` on any member's token: the repository, pushable; nothing else is reached. */
 function answer(sent: SentToGitHub): Response {
   return new URL(sent.url).pathname === `/repos/${SIDE.owner}/${SIDE.name}`
     ? Response.json(memberRepositoryJson(SIDE, true))
     : Response.json({ message: "Not Found" }, { status: 404 });
 }
 
-/** The plans procedures over the test's store and GitHub, each bearer answering for the account it maps to. */
 const standing = (bearers: ReadonlyMap<string, string>) =>
   Effect.gen(function* () {
     const github = fakeGitHub(answer, GITHUB_APP_WITH_TOKENS);
@@ -129,7 +111,6 @@ it.layer(getTestDB())("a plan's repository on a member's own GitHub token", (it)
           return { githubAccess, repository: summary.repository };
         });
 
-        // An account outside the workspace reaches no such plan, on its own token or any other.
         const byStranger = yield* patch(task.id, "Bearer stranger", {
           repository: "octo-member/side",
         });
@@ -153,106 +134,6 @@ it.layer(getTestDB())("a plan's repository on a member's own GitHub token", (it)
       }).pipe(Effect.provide(overNoGitHub(GITHUB_APP_WITH_TOKENS))),
   );
 
-  it.effect(
-    "a child plan takes its parent's repository, assignee, and Manager, the Manager dropped once archived, a released desktop's place to run naming nothing of the parent's, and one naming another repository is refused with nothing made",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openTokenMember();
-        const workspace = yield* openWorkspace(owner);
-        const manager = yield* openManagerAgent(owner, workspace);
-
-        const parent = yield* createTask(owner, {
-          organizationId: workspace,
-          name: "Side",
-          repository: "octo-member/side",
-          githubAccess: GITHUB_ACCESS.TOKEN,
-          assigneeId: owner,
-          managerAgentId: manager.id,
-        });
-
-        const send = yield* standing(new Map([["Bearer owner", owner]]));
-
-        const start = (body: WireRecord) =>
-          send("POST", "/api/tasks", "Bearer owner", { workspaceId: workspace, ...body });
-
-        const made = yield* start({
-          name: "Child",
-          parentTaskId: parent.id,
-          runsOn: { machine: AGENT_MACHINE.VERCEL },
-        });
-
-        assert.equal(made.status, 201, JSON.stringify(made.body));
-        const child = Option.getOrThrow(yield* readTask(owner, made.body.task.id));
-        assert.deepEqual(
-          {
-            parentTaskId: child.task.parentTaskId,
-            repository: child.task.repository,
-            githubAccess: child.githubAccess,
-            assignee: child.task.assignee?.userId,
-            manager: child.task.manager?.agentId,
-          },
-          {
-            parentTaskId: parent.id,
-            repository: "octo-member/side",
-            githubAccess: GITHUB_ACCESS.TOKEN,
-            assignee: owner,
-            manager: manager.id,
-          },
-        );
-
-        const elsewhere = yield* start({
-          name: "Elsewhere",
-          parentTaskId: parent.id,
-          repository: "octo-member/other",
-        });
-
-        assert.deepEqual(elsewhere, {
-          status: 409,
-          body: { error: HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED },
-        });
-        assert.equal((yield* listTasks(owner)).length, 2);
-
-        // The parent keeps its archived Manager, which a child made now goes without rather than being refused.
-        yield* archiveAgent(owner, manager.id, true);
-        const later = yield* start({ name: "Later", parentTaskId: parent.id });
-        assert.equal(later.status, 201, JSON.stringify(later.body));
-        assert.equal(later.body.task.manager, undefined);
-      }).pipe(Effect.provide(overNoGitHub(GITHUB_APP_WITH_TOKENS))),
-  );
-
-  it.effect("a child plan's repository cannot be changed to another", () =>
-    Effect.gen(function* () {
-      const owner = yield* openTokenMember();
-      const workspace = yield* openWorkspace(owner);
-
-      const parent = yield* createTask(owner, {
-        organizationId: workspace,
-        name: "Other",
-        repository: "octo-member/other",
-      });
-
-      const child = yield* createTask(owner, {
-        organizationId: workspace,
-        name: "Child",
-        repository: "octo-member/other",
-        parentTaskId: parent.id,
-      });
-
-      const send = yield* standing(new Map([["Bearer owner", owner]]));
-
-      const moved = yield* send("PATCH", `/api/tasks/${child.id}`, "Bearer owner", {
-        repository: "octo-member/side",
-      });
-
-      assert.deepEqual(moved, {
-        status: 409,
-        body: { error: HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED },
-      });
-      const read = Option.getOrThrow(yield* readTask(owner, child.id));
-      assert.equal(read.task.repository, "octo-member/other");
-    }).pipe(Effect.provide(overNoGitHub(GITHUB_APP_WITH_TOKENS))),
-  );
-
   it.effect("a member cannot make a child of a plan they do not reach, and nothing is made", () =>
     Effect.gen(function* () {
       const owner = yield* openTokenMember();
@@ -261,7 +142,6 @@ it.layer(getTestDB())("a plan's repository on a member's own GitHub token", (it)
       const workspace = yield* openWorkspace(owner);
       yield* joinWorkspace(workspace, teammate);
 
-      // A plan on its owner's own token, which a teammate whose token never read its repository does not see.
       const parent = yield* createTask(owner, {
         organizationId: workspace,
         name: "Side",

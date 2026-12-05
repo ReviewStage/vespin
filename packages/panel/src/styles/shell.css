@@ -1,68 +1,15 @@
-/* shell.css -- the app's shell and its sidebar: the two columns, the sidebar's
-   ground, insets, and width, its slide away and back, its float over the
-   work and its drawer in a narrow room, the title bar's row and the toggle
-   that stands in it; and the work column beside it, with the height of the
-   toolbar that heads a page there (`@repo/ui`'s `Toolbar`, which draws
-   itself) and the room it leaves the title bar's buttons.
-
-   What stands in the sidebar, the app's head over the column, the places under
-   it, and the foot under them, is `@repo/ui`'s (`components/sidebar/`),
-   drawn in utilities, and a phone's places bar is drawn in utilities where
-   it is written (`mobile-bar.tsx`). What stays here is what utilities say
-   badly: the sheet laid on the window's frame and the custom properties it
-   is measured by, the selectors that read the room and the shell's state
-   (the marks its pages hold on it, `shell-marks.tsx`, rather than a
-   `:has()` over what they draw), the drag regions, the frame's
-   translucency, and the panes' slide.
-
-   The panel lays it just before desktop.css (index.css), which restages
-   these elements for each of the window's own screens. Anything else that
-   draws the app's sidebar, the web's admin dashboard among it, imports this
-   sheet alone and draws the same `@repo/ui` parts, so the two read as the
-   same product from one set of rules rather than a copy of them. Every
-   value is a `@repo/ui` role or token, or a name below built from them
-   (docs/DESIGN.md).
-
-   The panel's sheets read the narrow room off one attribute, the document's
-   root's `data-ui-room` (`stage-room.ts`), which a dialog or a toast
-   portaled out of the shell answers alike. Note that it is written
-   `:where(:root)[data-ui-room="narrow"] .desktop-shell`, whose weight is
-   that of the `.desktop-shell[data-room]` it replaced, so no rule changes
-   which one wins. The shell's own `data-room` stays for `@repo/ui`'s
-   `Toolbar`, which reads any ancestor of its own. */
-
 :root {
-  /* A top row and its hairline, its middle level with the title bar's, which
-     a page's toolbar (`@repo/ui`'s `Toolbar`) stands at. */
   --desktop-bar-height: calc(2 * var(--title-bar-middle) + 1px);
   --ui-toolbar-height: var(--desktop-bar-height);
-  /* A column's edge to the rows and controls it holds: the sidebar's rows, a
-     top row's first and last control, Settings' page list. */
   --column-inset: var(--ui-space-12);
-  /* A row's own edge to its glyph or words: a sidebar row, a tab, a menu item. */
   --row-inset: var(--ui-row-inset);
-  /* Where a column's glyphs and words start, which is where a row's padding
-     puts them; words drawn on no row (a page's title, the transcript, the
-     code's path) start there too, so a column reads down one edge. */
   --content-inset: calc(var(--column-inset) + var(--row-inset));
-  /* The sidebar's default width (`SIDEBAR_WIDTH.DEFAULT`), and its width as
-     drawn, which the app stage carries once the developer has dragged it. */
   --sidebar-width-default: 264px;
   --sidebar-width: var(--sidebar-width-default);
-  /* The widest a narrow room's drawer stands, a phone's drawer's usual
-     width, so a task's name keeps its room beside its time and its ⋯. */
   --drawer-width-max: 360px;
-  /* The title bar's row, where its own buttons stand: the height its middle
-     sits at, which every top row is twice as tall as, and where its first
-     button starts. With no window chrome beside it (the web profile) the row
-     is as tall as a control and the toolbar's padding make it, and its
-     buttons stand at the window's edge, as in full screen; the desktop
-     profile sets both by the traffic lights (desktop.css). */
   --title-bar-middle: calc(var(--ui-control-height) / 2 + var(--ui-title-bar-inset));
+  --title-bar-control: var(--ui-control-height);
   --title-bar-left: var(--column-inset);
-  /* Where the work column's toolbar starts its tab while the sidebar is
-     folded: clear of where the title bar starts and both buttons there, by a
-     row's own gap between its items. */
   --sidebar-toggle-clearance: calc(
     var(--title-bar-left) +
     2 *
@@ -71,11 +18,6 @@
   );
 }
 
-/* The title bar's row atop a column with no toolbar of its own, which the
-   title bar's buttons stand over. Only the desktop's window is dragged by it:
-   a page in a browser is no window to drag, so every drag region, and every
-   control claiming its presses back from one, is a rule of its own under the
-   desktop profile, right after the rule it belongs to. */
 .desktop-drag-strip {
   flex: 0 0 auto;
   height: var(--desktop-bar-height);
@@ -85,21 +27,10 @@
   -webkit-app-region: drag;
 }
 
-/* The workspace's head (`workspace-switcher.tsx`) is one control's row under
-   the strip, so its middle stands where the agents' tabs beside it stand
-   theirs, and the list under it starts as far below as the tabs' row ends
-   below its tabs (`desktop.css`'s `--task-tabs-gap`), level with the work's
-   card. */
 .sidebar-workspace {
   padding-bottom: calc(var(--title-bar-middle) - var(--ui-control-height) / 2);
 }
 
-/* The sidebar draws its rows at its own roles (`profiles.css`'s
-   `--ui-sidebar-*`): a row's height stands for a control's, its words' size
-   for the body's, its gaps for the list's and the section's, its corner for
-   a control's, its inset for a row's, and its glyph's gap for the icon gap,
-   so every row, head, and button in it follows them without a class of its
-   own. The places at its top stand a gap of their own apart. */
 .desktop-sidebar {
   --ui-control-height: var(--ui-sidebar-row-height);
   --ui-type-body-size: var(--ui-sidebar-text-size);
@@ -108,28 +39,26 @@
   --ui-control-radius: var(--ui-sidebar-row-radius);
   --ui-row-inset: var(--ui-sidebar-row-inset);
   --ui-icon-gap: var(--ui-sidebar-icon-gap);
+  --ui-row-current-fill: var(--ui-sidebar-row-current-fill);
+  --ui-row-current-edge: var(--ui-sidebar-row-current-edge);
 }
 
 .desktop-sidebar .sidebar-places {
   --ui-list-gap: var(--ui-sidebar-places-gap);
 }
 
-/* The head stands on the lines of the column under it and the buttons over
-   it. Its name, standing alone with no tile, starts where the rows' glyphs
-   do, as Slack's does over its list. It meets New task edge to edge, as Back
-   meets Forward over it, and its chevron is centered in a control's square
-   at its end, as Back's arrow is in its button, so the chevron stands under
-   Back and New task under Forward. */
+.desktop-sidebar > .title-bar-controls {
+  --ui-control-height: var(--title-bar-control);
+}
+
+.desktop-sidebar :is(.ui-group-header-head, .ui-group-header-editing) {
+  --ui-control-height: var(--ui-sidebar-head-height);
+}
+
 .sidebar-workspace > .ui-nav-item {
   padding-inline: var(--ui-row-inset) calc((var(--ui-control-height) - var(--ui-control-icon)) / 2);
 }
 
-/* The account's row at the column's foot (`sidebar-foot.tsx`) stands on the
-   same lines: its face, a step wider than a row's glyph, is centered where
-   the rows' glyphs are, the row's start and the gap after the face each
-   giving up half of what the face is wider by, so its name starts where
-   theirs do; and Send feedback and Settings meet edge to edge
-   (`sidebar-foot-end`) under Back and Forward. */
 .desktop-sidebar .sidebar-account-row {
   --sidebar-account-overhang: calc((var(--spacing-avatar-row) - var(--ui-control-icon)) / 2);
 }
@@ -140,25 +69,23 @@
     calc((var(--ui-control-height) - var(--ui-control-icon)) / 2);
 }
 
-/* The account's row is one control high, as the head is, rather than the
-   taller identity row it is drawn as elsewhere. */
 .desktop-sidebar .sidebar-account-row > .ui-nav-item {
   min-height: var(--ui-control-height);
   padding-block: 0;
 }
 
-/* As the head's top is level with the work's sheet beside it, the foot's
-   row ends level with the sheet's bottom edge, a sheet's gap above the
-   window's rather than the column's inset. A drawer has no sheet beside it. */
 :where(:root):not([data-ui-room="narrow"]) .desktop-sidebar .sidebar-foot {
   margin-bottom: calc(var(--sheet-gap) - var(--column-inset));
 }
 
-/* Note that the strip over it keeps a top row's hairline the work's own row
-   beside it leaves out (`.desktop-main`'s `--desktop-bar-height`), so the
-   head rises by it to stand level. A drawer keeps no strip. */
 :where(:root):not([data-ui-room="narrow"]) .sidebar-workspace {
-  margin-top: calc(2 * var(--title-bar-middle) - var(--desktop-bar-height));
+  margin-top: calc(
+    2 *
+    var(--title-bar-middle) -
+    var(--desktop-bar-height) -
+    (var(--ui-control-height) - var(--title-bar-control)) /
+    2
+  );
 }
 
 .desktop-shell {
@@ -167,31 +94,14 @@
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
 }
 
-/* A whole-window place whose drawing failed (Settings, a version history)
-   leaves its boundary's one failure (`@repo/ui`'s `ReloadState`) where its
-   columns stood, so it spans them both and stands in the window's middle
-   rather than in the sidebar's column. */
 .desktop-shell > .ui-empty-state {
   grid-column: 1 / -1;
 }
 
-/* Sidebar ----------------------------------------------------------------- */
-
-/* Folding the sidebar away moves it off the left edge and the work column
-   takes the window, both at once. Only a sidebar floating open slides, below. Only the plans' shell folds, so Settings always keeps its
-   page list. The shell clips what lies past its edges with `clip` rather than
-   `hidden`, because `hidden` makes it a scroll container: room that focus or
-   scrollIntoView would scroll the whole window sideways into and leave it
-   there. Every shell clips, Settings' and a version history's too. */
 .desktop-shell {
   overflow: clip;
 }
 
-/* The work is a sheet laid on the window's frame: the shell's ground is the
-   sidebar's, so the sidebar stands on it with no edge of its own, and the
-   work column is a sheet a gap in from the window's edges, its corners
-   soft and its edge a hairline and a soft shadow. A narrow room shows one
-   column at a time and keeps it full bleed. */
 .desktop-shell {
   --sheet-gap: var(--ui-sheet-gap);
   --sheet-radius: var(--ui-sheet-radius);
@@ -199,23 +109,10 @@
   background: var(--ui-color-sidebar);
 }
 
-/* Full bleed, the sheet stands no gap in, which what is measured from the
-   window's edge reads (`--panel-toggle-clearance`). */
 :where(:root)[data-ui-room="narrow"] .desktop-shell {
   --sheet-gap: 0px;
 }
 
-/* Note that the sheet rounds its corners without clipping what it holds,
-   because a menu hung in it may stand past its edge over the next column
-   (an AnchoredPopover bounded by the window), and a clip would cut it off;
-   what is drawn into a corner rounds that corner itself (a bar at the sheet's
-   top, below). */
-/* On the Mac the window's own ground is the system's sidebar material
-   (`panel-manager.ts`), so the frame is a tint laid over it rather than a
-   paint: the wallpaper frosts through the frame and the columns that stand
-   on it, while the sheet stays solid. A sidebar floating over the work, and
-   a capture's frame, which must come out the same on every Mac, keep the
-   frame opaque. */
 [data-ui-profile="desktop"] .desktop-shell {
   --frame-tint: color-mix(in srgb, var(--ui-color-sidebar) 62%, transparent);
 
@@ -233,25 +130,9 @@
   background: var(--ui-color-sidebar);
 }
 
-/* Every page stands its top row on the frame, level with the traffic
-   lights, as a browser's tab strip does, and its sheet starts under the
-   row, holding the page alone: a page with tabs (a task, an agent's page,
-   and the Inbox, its feed among them) and a page with a toolbar of its own alike (Tasks,
-   Automations, Home), so the window has one geometry. A page with tabs sets the side
-   panel beside it as a sheet of its own a gap away, on the panel's well,
-   under its own row of tabs. The frame stays a gap round every sheet, the
-   sidebar folded or not, since the row above it is the frame already. Note
-   that each sheet is drawn beneath its column rather than as its ground,
-   because the row above it is the same column's. The Inbox kept drawn,
-   hidden, between visits (`desktop-shell.tsx`) is no page standing, so a
-   page with tabs is any but the Inbox's, or the Inbox while it is shown. */
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell:not([data-task-page])
   > .desktop-main:not([data-inbox-shown="true"])::before,
-:where(:root):not([data-ui-room="narrow"])
-  .desktop-shell
-  > :is(.desktop-settings, .desktop-version-history)
-  > :is(.settings-page, .version-page),
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
@@ -274,15 +155,22 @@
   > .side-panel::before {
   border-radius: var(--sheet-radius);
   background: var(--ui-color-ground);
-  /* Note that a sheet stands as every card does (`@repo/ui`'s `Card`): its
-     hairline ring and Geist's card shadow. */
   box-shadow:
     0 0 0 1px var(--ui-color-card-edge),
     var(--ui-shadow-card);
 }
 
-/* A narrow room's column is full bleed but is still the work, so it stands
-   on the sheet's ground rather than showing the frame through it. */
+:where(:root):not([data-ui-room="narrow"])
+  .desktop-shell
+  > :is(.desktop-settings, .desktop-version-history)
+  > :is(.settings-page, .version-page) {
+  box-sizing: border-box;
+  border: 1px solid var(--ui-color-card-edge);
+  border-radius: var(--sheet-radius);
+  background: var(--ui-color-ground);
+  box-shadow: var(--ui-shadow-card);
+}
+
 .desktop-shell[data-room="narrow"] > .desktop-main,
 .desktop-shell[data-room="narrow"]
   > :is(.desktop-settings, .desktop-version-history)
@@ -291,16 +179,12 @@
 }
 
 :where(:root):not([data-ui-room="narrow"]) .desktop-shell > .desktop-main {
-  /* The row draws no hairline on the frame, so its middle is the traffic
-     lights' own. */
   --desktop-bar-height: calc(2 * var(--title-bar-middle));
   --ui-toolbar-height: var(--desktop-bar-height);
 
   margin: 0 var(--sheet-gap) var(--sheet-gap) 0;
 }
 
-/* Settings, a version history, and Admin head their page with words in the
-   sheet rather than a row, so their page is the sheet itself, a gap in. */
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > :is(.desktop-settings, .desktop-version-history)
@@ -308,13 +192,6 @@
   margin: var(--sheet-gap) var(--sheet-gap) var(--sheet-gap) 0;
 }
 
-/* The sheet clips nothing (above), so a scroller standing in its corners
-   would draw its scrollbar square past the curve onto the frame. A
-   scroller's own corners clip its bar, so one standing there rounds the
-   corners its bar runs into: the Inbox's thread log, at the sheet's end
-   from its top to its foot, and a Settings page's rows, at its foot. A
-   thread in the side panel stands under the panel's bar, clear of its
-   sheet's top, and keeps its corners square. */
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
@@ -353,7 +230,6 @@
   isolation: isolate;
 }
 
-/* The panel is placed already, full screen and leaving alike (desktop.css). */
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
@@ -392,22 +268,6 @@
   pointer-events: none;
 }
 
-/* Home has no row of its own, so on a phone it keeps no empty strip; a wide
-   room's frame keeps the work none at all (desktop.css). */
-.desktop-shell:not([data-room="wide"][data-sidebar-collapsed="true"])
-  > .desktop-main
-  > .desktop-drag-strip:has(+ .page-find > .home) {
-  display: none;
-}
-
-/* In the frame (desktop.css) Home stands in the panel from its top, with no
-   row heading it, so no hairline parts its page from one. */
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-sidebar-collapsed]
-  > .desktop-main:has(> .page-find > .home)::before {
-  box-shadow: none;
-}
-
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
@@ -434,8 +294,6 @@
   margin-left: 0;
 }
 
-/* The panel's edge is dragged in the gap between the two sheets, beside
-   them rather than over the row above. */
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
@@ -447,8 +305,6 @@
   transform: translateX(-50%);
 }
 
-/* The Inbox's list is parted from its item inside the sheet, under the row,
-   rather than by an edge running up through the row on the frame. */
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
@@ -473,9 +329,6 @@
   pointer-events: none;
 }
 
-/* An agent's threads stand their list's head inside the sheet, not on the
-   frame, so the edge runs the sheet's whole height, past the heads, as the
-   window's Inbox's does under its row. */
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
@@ -486,9 +339,6 @@
   top: 0;
 }
 
-/* The list's search, or the window's Inbox's head row holding it, the
-   first thing in the sheet under its head on the frame, stands a row's
-   inset in from the sheet's top as from its rows. */
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
@@ -497,38 +347,6 @@
   padding-top: var(--ui-row-inset);
 }
 
-/* The sheet's top -----------------------------------------------------------
-
-   The sheet clips nothing (above), so a bar's fill standing in its top
-   corners would run square past the curve onto the frame. Rounding those
-   corners is the sheet's job, done once here for every page: a bar
-   (`PaneBar`, or a `Toolbar` on a ground of its own) standing at the top of
-   a sheet takes the sheet's radius at the corners it stands in, whatever
-   page put it there, and a bar lower down keeps square corners.
-
-   What stands at the top is read from the shape every sheet shares: down
-   from the sheet, each box that is the first its parent shows. A box left
-   `hidden` stands aside, as a side panel's other tabs and an Inbox's other
-   pane do, and so does the page's row on the frame above the sheet: the
-   side panel's tab strip, or elsewhere a `Toolbar`, which there is a row or
-   a head on no ground. In the side panel, and in Settings and a version
-   history, whose sheet has no row, a toolbar is a bar like any other. A
-   toolbar first in its box rounds too, and one drawing no ground shows
-   nothing of it. Columns laid side by side (a
-   split: an Inbox's list beside its item, an
-   automation beside its runs) each stand at the top, the first shown
-   holding the left corner alone and the last shown the right. A layout
-   that lays columns side by side at a sheet's top joins the split's list
-   here, and nowhere else.
-
-   Note that a box on the way down that disqualifies a bar is written
-   `… :where(.ui-pane-bar, .ui-toolbar)`, never `… *`, though both name the
-   bar itself, because Chromium files these rules' `:nth-child(of S)`
-   under one invalidation set, shared by every rule
-   that uses them, and a `*` there turns that set into "everything below":
-   inserting one element into the page, or a menu or a tooltip into the
-   body, then restyled the whole window (about 2,700 elements) rather than
-   a few dozen. The `:where()` keeps the weight a `*` had. */
 :where(:root):not([data-ui-room="narrow"])
   :is(
     .desktop-shell:not([data-task-page]) > .desktop-main:not([data-inbox-shown="true"]),
@@ -613,12 +431,6 @@
   width: var(--sidebar-width);
 }
 
-/* Open beside a wide room's work, the sidebar stands beneath the work rather
-   than over it. Note that the sheet's hairline and shadow fall just past its
-   left edge, onto the sidebar's column, so a sidebar raised over the work
-   paints its ground across them and the sheet's left edge goes missing. Left
-   unraised, it lays no stacking context of its own, so its resize edge still
-   stands over the work by its own `z-index`. */
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell[data-sidebar-collapsed="false"]
   .desktop-sidebar {
@@ -630,12 +442,6 @@
   transform: translateX(-100%);
 }
 
-/* A folded sidebar floats open over the work rather than beside it, sliding in,
-   so the work under it neither moves nor re-wraps (`sidebar-collapse.ts`). The
-   slide is the floating state's alone: folding and unfolding the pinned
-   sidebar, and putting a float away, land at once. It stands over the work's own layers, the panel
-   filling the window among them, and under the title bar's buttons that
-   follow it; its shadow parts it from the work as a popover's does. */
 .desktop-shell[data-sidebar-overlay="peek"] .desktop-sidebar,
 .desktop-shell[data-sidebar-overlay="open"] .desktop-sidebar {
   z-index: 2;
@@ -647,14 +453,6 @@
     opacity var(--ui-duration-pane) var(--ui-motion-pane);
 }
 
-/* Beside a wide room's work, the folded sidebar floats as a pane of glass
-   rather than a column cut off at the work: a sheet's gap in from the
-   window's edges with a sheet's corners, so it reads as one more sheet
-   lifted over the work, the work blurred through it. It keeps that shape
-   folded away too, so its slide in and out is the card's own; folded, it
-   slides past the gap as well as its width. Its top row is a gap shorter,
-   so the back and forward it holds stay level with the title bar's other
-   buttons, and those buttons rest on the glass's own ground. */
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell[data-sidebar-collapsed="true"]
   .desktop-sidebar {
@@ -689,10 +487,6 @@
   transform: none;
 }
 
-/* The gap between the floating card and the window's left edge is the
-   card's own to the pointer, so a peek opened at the edge (desktop.css's
-   `.sidebar-peek-edge`, gone once it opens) hears the pointer leave it
-   there, as it did when the sidebar stood flush to the edge. */
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell:is([data-sidebar-overlay="peek"], [data-sidebar-overlay="open"])
   .desktop-sidebar::before {
@@ -704,17 +498,6 @@
   content: "";
 }
 
-/* A narrow room's sidebar is a drawer: the same float, standing on the
-   window's left edge over the work, as wide as a phone's drawer stands
-   rather than the sidebar's dragged width, which a drawer has no edge to
-   drag, but never so wide that the work stops showing past it, where a press puts it away (`shell-room.ts`). It stands out of the
-   shell's columns, so the work is the one column left. It clips what runs
-   past its top and bottom: standing out of the shell, it is no longer inside
-   the shell's clip, and a box it holds that its scroller does not, such as a
-   row's visually hidden words, which are placed against the drawer, would
-   otherwise make the page itself taller than the screen, and a finger would
-   drag the whole app by the difference. Only the block axis, so its shadow
-   still falls over the work beside it; its scroller still scrolls its rows. */
 :where(:root)[data-ui-room="narrow"] .desktop-shell[data-sidebar-collapsed] {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -729,9 +512,6 @@
   overflow-y: clip;
 }
 
-/* A drawer is no window to drag and stands under no title bar's buttons, so
-   it keeps no strip for them: its workspace row stands at its top, level
-   with the work's own bar beside it. */
 :where(:root)[data-ui-room="narrow"]
   .desktop-shell[data-sidebar-collapsed]
   .desktop-sidebar
@@ -739,11 +519,6 @@
   display: none;
 }
 
-/* A finger swiping the drawer in or out (`@repo/ui`'s `use-drawer-swipe.ts`)
-   holds it at the share open the swipe writes on the shell, standing over
-   the dimmed window as it does open, with its transition off, so it stays
-   under the finger; let go, the mark comes off and it travels the rest of
-   the way on its own transition from there. */
 :where(:root)[data-ui-room="narrow"] .desktop-shell[data-ui-drawer-drag] .desktop-sidebar {
   z-index: 2;
   box-shadow: var(--ui-menu-shadow);
@@ -752,13 +527,6 @@
   transition: none;
 }
 
-/* A phone's places bar (`mobile-bar.tsx`) stands in the shell's last row,
-   under the work, which keeps the row above it whole, so nothing in it is
-   measured against the bar. The stage already stops above the home
-   indicator and the keyboard (desktop.css), so the bar needs no inset of
-   its own. It stands over the drawer's scrim, live while the tree is open.
-   While a field is being typed in, the keyboard takes the screen's foot and
-   the bar steps aside, giving the field's column the room. */
 :where(:root)[data-ui-room="narrow"] .desktop-shell[data-mobile-bar="true"] {
   position: relative;
   grid-template-rows: minmax(0, 1fr) auto;
@@ -769,17 +537,10 @@
   z-index: 2;
 }
 
-/* A phone's tree heads itself as every place does (`phone-account.tsx`), so its
-   head spans the column past the sidebar's inset, its corners where theirs are. */
 .desktop-sidebar > .sidebar-head {
   margin-inline: calc(-1 * var(--column-inset));
 }
 
-/* A phone's Tasks page is the sidebar's tree pinned in the work's place
-   (`desktop-shell.tsx`): across the whole screen above the bar, the row
-   the work stands in, and there at once, as a tab's page is, rather than
-   sliding in as the drawer does. It stands on the ground every page does,
-   so the bar and the screen's edges read as one with it. */
 :where(:root)[data-ui-room="narrow"]
   .desktop-shell[data-mobile-bar="true"][data-sidebar-collapsed]
   .desktop-sidebar {
@@ -802,24 +563,6 @@
   display: none;
 }
 
-/* Beside the traffic lights, centered on them, the sidebar toggle in the same
-   place whichever way the sidebar is and New plan after it while folded;
-   and
-   level with them at the window's other edge, as far in from it as these are
-   from the lights, the side panel's toggle in the same place whichever way
-   the panel is.
-
-   A pane slides beneath them as it opens and shuts, so nothing may show
-   through them on its way past. `--title-bar-ground` is the color of the bar
-   each cluster rests on, and a button under the pointer draws its translucent fill
-   over that ground rather than over the pane: at rest it looks no different,
-   and in motion it is opaque. The panel's tab row passes beneath the toggle
-   at the right, so that cluster stands on the ground at rest as well, the
-   panel's for as long as the panel is drawn, its exit included; the ground
-   is the cluster's rather than the button's, so a disabled toggle dims its
-   glyph and not the ground. Only the sidebar's own empty edge passes beneath
-   the left cluster, which a ground at rest could match on one side of that
-   edge and never on both. */
 .title-bar-controls {
   --title-bar-ground: var(--ui-color-ground);
   --ui-button-ground: var(--title-bar-ground);
@@ -830,15 +573,12 @@
   display: flex;
 }
 
-/* The buttons over the open sidebar, or the floating one, stand on its
-   ground. */
 .desktop-shell[data-sidebar-collapsed="false"] .title-bar-controls:not([data-edge]),
 .desktop-shell[data-sidebar-overlay="peek"] .title-bar-controls:not([data-edge]),
 .desktop-shell[data-sidebar-overlay="open"] .title-bar-controls:not([data-edge]) {
   --title-bar-ground: var(--ui-color-sidebar);
 }
 
-/* Over a wide room's floating sidebar, its glass's ground. */
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell:is([data-sidebar-overlay="peek"], [data-sidebar-overlay="open"])
   .title-bar-controls:not([data-edge]) {
@@ -846,9 +586,6 @@
 }
 
 .desktop-sidebar {
-  /* A row that swipes (an Inbox item's) slides its face out over the
-     sidebar's own ground rather than the window's, so it reads as the rows
-     around it; at rest the face paints no ground (`list-row.css`). */
   --ui-list-row-ground: var(--ui-color-sidebar);
 
   display: flex;
@@ -858,13 +595,6 @@
   background: var(--ui-color-sidebar);
 }
 
-/* Work column ------------------------------------------------------------- */
-
-/* The work column is one layer of the shell's: what it raises inside it,
-   the strip's pinned tab and fades, a floating bar, a menu hung in it,
-   stands among the column's own layers and never over the shell's, so the
-   sidebar floating open over the column, a phone's drawer among it, and the
-   title bar's buttons draw over all of it. */
 .desktop-main {
   position: relative;
   isolation: isolate;
@@ -874,12 +604,6 @@
   flex-direction: column;
 }
 
-/* A page's toolbar is `@repo/ui`'s `Toolbar`, which draws itself
-   (toolbar.css) at the bar height set above, the one the side panel's bar
-   shares, so the two bars stand one height across the window.
-   While the sidebar is folded, or a narrow room's drawer is away, the title
-   bar's buttons stand over the toolbar's start, so it starts past them: the
-   room the bar reads its start from (`--ui-toolbar-start-at`). */
 .desktop-shell[data-sidebar-collapsed="true"] .desktop-main {
   --ui-toolbar-start-at: var(--sidebar-toggle-clearance);
 }

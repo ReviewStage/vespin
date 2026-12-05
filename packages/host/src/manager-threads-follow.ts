@@ -1,127 +1,329 @@
-/**
- * manager-threads-follow.ts -- the Manager chat threads the account is in, across every Manager it reaches, their newest page followed over the service's held poll and told whole on its app-state slice, under the account signed in.
- *
- * The threads are the service's `managerThreads` read
- * (`@repo/features/manager-threads-live`): one page, the latest active
- * first, each with its root, its latest replies, and the account's own mark
- * on it. The windows hold the page under the account signed in
- * (`accountHeld`), and the host follows it while any window holds it and a
- * while after (`heldSlice`), so the Inbox opened again draws its threads in
- * its first frame.
- *
- * A thread's mark the account writes, a look, Mark unread from one of its
- * messages, or a reminder, is drawn on its row the moment it is asked
- * (`markingThread`, `remindingThread`), as the service will write it, so it
- * stands before the read carries it; one the service refused is put back by
- * the page read again (`redrawn`).
- */
-
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, type AgentTranscriptOlderAnswer } from "@repo/features/agent-view";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
+  MANAGER_THREADS_PAGE,
   MANAGER_THREADS_READ,
   type ManagerThreadsPageView,
   managerThreadsPageOf,
+  managerThreadsPageViewSchema,
 } from "@repo/features/manager-threads-live";
 import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-mark";
-import { Effect, Option, Schema, type Scope } from "effect";
-import type { AppManagerThreads } from "./app-state.js";
+import { Deferred, Duration, Effect, Option, Schema, type Scope } from "effect";
+import type { AppManagerThreads, AppManagerThreadsPage, ManagerThreadsGap } from "./app-state.js";
 import { NO_KEYS_HELD } from "./app-state.js";
+import { type FetchedKind, fetchedKind } from "./fetch-beside.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { LiveFailure, SealedRead } from "./live-follow.js";
-import { pushLive } from "./live-push.js";
+import { pushedFailure, pushLive } from "./live-push.js";
 
-/** A read the service did not answer, as the client and the gate tell it, with what failed beneath it where the client said. */
 interface ThreadsUnanswered {
   readonly failure: string;
   readonly cause?: FailureFacts;
 }
 
-/** The parts of the threads' read: its threads and their messages. */
 type ThreadsPart = keyof typeof MANAGER_THREADS_READ.parts;
 
 export interface ManagerThreadsFollowDependencies {
-  /** The read of the account's newest page of threads sealed, its rows inline at the poll address where it polls, held past `after` where it names one. */
   readonly seal: (
     userId: string,
     poll: boolean,
     after?: string,
+    before?: number,
   ) => Effect.Effect<SealedRead<ThreadsPart> | ThreadsUnanswered>;
-  /** The account signed in, which every seal names; none while nobody is. */
   readonly accountId: () => string | undefined;
-  /** Whether the account gate stands open, so a follow may read. */
   readonly gate: () => boolean;
-  /** Epoch milliseconds now, which a look is drawn through. */
   readonly now: () => number;
   readonly tell: (held: AppManagerThreads) => void;
+  readonly held?: HeldKeptStore | undefined;
 }
 
-/** A look at one thread, or Mark unread from one of its messages, as the window names it: its Manager, its root's id, and the mark it asks. */
-interface ThreadMarkPress {
+export interface ThreadMarkPress {
   readonly agentId: string;
   readonly thread: string;
   readonly readMark: ReadMark;
   readonly unreadFrom?: { readonly messageId: string; readonly sentAt: number };
 }
 
-/** A reminder on one thread set for an instant, in epoch milliseconds, or cleared where `until` is null, as the window names it. */
-interface ThreadReminderPress {
+export interface ThreadReminderPress {
   readonly agentId: string;
   readonly thread: string;
   readonly until: number | null;
-  /** The message of the thread it is set on; absent where it is set on the thread as a whole. */
   readonly messageId?: string | undefined;
 }
 
-/** The held threads, by the account, their rows, and a write of a thread's mark drawn on its row as it is asked. */
 export type HeldManagerThreads = HeldSlice<string> &
-  HeldRows<string, ManagerThreadsPageView> & {
-    /** The look or Mark unread `press` asks drawn on the thread it names, where the account's page holds it. */
-    readonly markingThread: (press: ThreadMarkPress) => Effect.Effect<void>;
-    /** The reminder `press` sets or clears drawn on the thread it names, where the account's page holds it. */
-    readonly remindingThread: (press: ThreadReminderPress) => Effect.Effect<void>;
-    /** The account's page read again at once, which takes the place of a draw the service refused. */
-    readonly redrawn: Effect.Effect<void>;
+  HeldRows<string, AppManagerThreadsPage> & {
+    readonly older: (before: number) => Effect.Effect<AgentTranscriptOlderAnswer>;
+    readonly carried: Effect.Effect<void>;
+    readonly taken: (userId: string | undefined, change: ThreadsChange) => Effect.Effect<void>;
   };
 
-/** One thread of a page as the reader draws it. */
+export type ThreadsChange = (page: ManagerThreadsPageView) => ManagerThreadsPageView;
+
+export const MANAGER_THREADS_KIND: FetchedKind<ManagerThreadsPageView> =
+  fetchedKind<ManagerThreadsPageView>();
+
 type ThreadView = ManagerThreadsPageView["threads"][number];
 
 const decodePage = Schema.decodeUnknownOption(MANAGER_THREADS_READ.rows);
 
-/** A sealed answer as a follow reads it, a failure marked gone where the account signed out, with what failed beneath it. */
+const CARRY_WAIT = Duration.seconds(30);
+
 function sealedOrGone(
   sealed: SealedRead<ThreadsPart> | ThreadsUnanswered,
+  stands: boolean,
 ): SealedRead<ThreadsPart> | LiveFailure {
-  if (!("failure" in sealed)) return sealed;
-  const { failure, cause } = sealed;
-  const gone = failure === AGENT_CALL_FAILURE.NOT_FOUND || failure === LIVE_SIGNED_OUT.failure;
-
-  return cause === undefined ? { failure, gone } : { failure, cause, gone };
+  return "failure" in sealed ? pushedFailure(sealed, stands) : sealed;
 }
 
-/** Follows `userId`'s newest page of threads live until let go, each page told through `answers`, and unanswered where a page could not be read; one held for an account no longer signed in reads nothing. */
+const KEPT_OLDER_CHARACTERS = 256 * 1024;
+
+const KEPT_RUN_CHARACTERS = 512 * 1024;
+
+function heldOf(
+  threads: readonly ThreadView[],
+  before: number | undefined,
+  gaps: readonly ManagerThreadsGap[],
+): AppManagerThreadsPage {
+  return {
+    threads,
+    ...(before === undefined ? undefined : { before }),
+    ...(gaps.length === 0 ? undefined : { gaps }),
+  };
+}
+
+function keptRunOf(held: AppManagerThreadsPage): ManagerThreadsPageView {
+  const { before } = held;
+
+  const run =
+    held.gaps === undefined || before === undefined
+      ? held.threads
+      : held.threads.filter((thread) => thread.latestSeq >= before);
+
+  let size = 0;
+  let count = Math.min(run.length, MANAGER_THREADS_PAGE);
+
+  for (const thread of run.slice(count)) {
+    size += JSON.stringify(thread).length;
+
+    if (size > KEPT_OLDER_CHARACTERS) break;
+    count += 1;
+  }
+
+  const oldest = run[count - 1];
+
+  if (count < run.length && oldest !== undefined) {
+    return { threads: run.slice(0, count), before: oldest.latestSeq };
+  }
+
+  return before === undefined ? { threads: run } : { threads: run, before };
+}
+
+function keptThreads(store: HeldKeptStore): HeldKept<string, AppManagerThreadsPage> {
+  return keptHeld(store, {
+    read: "managerThreadsRun",
+    version: 1,
+    entries: 1,
+    characters: KEPT_RUN_CHARACTERS,
+    keyOf: (userId: string) => userId,
+    schema: managerThreadsPageViewSchema,
+    keptOf: keptRunOf,
+    rowsOf: (kept): AppManagerThreadsPage => kept,
+  });
+}
+
+function threadsByRoot(
+  page: Pick<ManagerThreadsPageView, "threads">,
+): ReadonlyMap<string, ReadonlyMap<string, ThreadView>> {
+  const byManager = new Map<string, Map<string, ThreadView>>();
+
+  for (const thread of page.threads) {
+    const roots = byManager.get(thread.agentId) ?? new Map<string, ThreadView>();
+    roots.set(thread.rootId, thread);
+    byManager.set(thread.agentId, roots);
+  }
+
+  return byManager;
+}
+
+interface ThreadsReached {
+  readonly before: number | undefined;
+  readonly gaps: readonly ManagerThreadsGap[];
+}
+
+function reachedTo(held: AppManagerThreadsPage, floor: number | undefined): ThreadsReached {
+  if (floor === undefined) return { before: undefined, gaps: [] };
+  let before = held.before;
+  let gaps = held.gaps ?? [];
+
+  while (before !== undefined && floor < before) {
+    const gap = gaps[0];
+
+    if (gap === undefined || floor > gap.below) return { before: floor, gaps };
+    before = gap.after;
+    gaps = gaps.slice(1);
+  }
+
+  return { before, gaps };
+}
+
+function mergedByActivity(
+  held: readonly ThreadView[],
+  fresh: readonly ThreadView[],
+): readonly ThreadView[] {
+  const merged: ThreadView[] = [];
+  let at = 0;
+
+  for (const thread of held) {
+    const newer = fresh.slice(at).findIndex((each) => each.latestSeq <= thread.latestSeq);
+    const upTo = newer < 0 ? fresh.length : at + newer;
+
+    merged.push(...fresh.slice(at, upTo), thread);
+    at = upTo;
+  }
+
+  return [...merged, ...fresh.slice(at)];
+}
+
+function threadsJoined(
+  held: AppManagerThreadsPage | undefined,
+  page: ManagerThreadsPageView,
+): AppManagerThreadsPage {
+  if (held === undefined) return page;
+  const was = threadsByRoot(held);
+  const stoodOf = (thread: ThreadView) => was.get(thread.agentId)?.get(thread.rootId);
+
+  const threads = page.threads.map((thread) => {
+    const stood = stoodOf(thread);
+
+    return stood !== undefined && JSON.stringify(stood) === JSON.stringify(thread) ? stood : thread;
+  });
+
+  const floor = page.before;
+
+  if (floor === undefined) return { ...page, threads };
+  const carried = threadsByRoot(page);
+
+  const below = held.threads.filter(
+    (thread) =>
+      thread.latestSeq < floor && carried.get(thread.agentId)?.get(thread.rootId) === undefined,
+  );
+
+  if (below.length === 0) return { ...page, threads };
+  const meets = page.threads.some((thread) => stoodOf(thread)?.latestSeq === thread.latestSeq);
+
+  if (meets) {
+    const reached = reachedTo(held, floor);
+
+    return heldOf([...threads, ...below], reached.before, reached.gaps);
+  }
+
+  const gap: ManagerThreadsGap = {
+    below: Math.max(...below.map((thread) => thread.latestSeq)),
+    ...(held.before === undefined ? undefined : { after: held.before }),
+  };
+
+  return heldOf([...threads, ...below], floor, [gap, ...(held.gaps ?? [])]);
+}
+
+function olderThreadsLaid(
+  held: AppManagerThreadsPage | undefined,
+  before: number,
+  page: ManagerThreadsPageView,
+  asked: AppManagerThreadsPage | undefined,
+): AppManagerThreadsPage | undefined {
+  if (held === undefined || held.before !== before) return undefined;
+  const was = threadsByRoot(held);
+  const stood = threadsByRoot(asked ?? { threads: [] });
+  const carried = threadsByRoot(page);
+
+  const fresh = page.threads.filter((thread) => {
+    const kept = was.get(thread.agentId)?.get(thread.rootId);
+
+    return kept === undefined || kept.latestSeq < thread.latestSeq;
+  });
+
+  const moved = threadsByRoot({ threads: fresh });
+
+  const standing = held.threads.flatMap((thread): readonly ThreadView[] => {
+    if (moved.get(thread.agentId)?.get(thread.rootId) !== undefined) return [];
+    const answered = carried.get(thread.agentId)?.get(thread.rootId);
+
+    const refreshed =
+      answered !== undefined &&
+      answered.latestSeq === thread.latestSeq &&
+      stood.get(thread.agentId)?.get(thread.rootId) === thread &&
+      JSON.stringify(answered) !== JSON.stringify(thread);
+
+    return [refreshed ? answered : thread];
+  });
+
+  const reached = reachedTo(held, page.before);
+
+  return heldOf(mergedByActivity(standing, fresh), reached.before, reached.gaps);
+}
+
+function readPast(
+  held: AppManagerThreadsPage | undefined,
+  before: number,
+  page: ManagerThreadsPageView,
+): readonly ThreadView[] {
+  const carried = threadsByRoot(page);
+  const floor = page.before;
+
+  return (held?.threads ?? []).filter(
+    (thread) =>
+      thread.latestSeq < before &&
+      (floor === undefined || thread.latestSeq >= floor) &&
+      carried.get(thread.agentId)?.get(thread.rootId) === undefined,
+  );
+}
+
+function pageAnswered(sealed: SealedRead<ThreadsPart>): Option.Option<ManagerThreadsPageView> {
+  const { threads, messages } = sealed.queries;
+
+  if (threads.rows === undefined || messages.rows === undefined) return Option.none();
+
+  return Option.map(
+    decodePage({ threads: threads.rows, messages: messages.rows }),
+    managerThreadsPageOf,
+  );
+}
+
 function followThreads(
   dependencies: ManagerThreadsFollowDependencies,
   userId: string,
-  answers: HeldAnswers<ManagerThreadsPageView>,
+  answers: HeldAnswers<AppManagerThreadsPage>,
+  answered: () => void,
+  settled: (
+    page: ManagerThreadsPageView,
+    held: AppManagerThreadsPage | undefined,
+    joined: AppManagerThreadsPage,
+  ) => AppManagerThreadsPage,
 ): Effect.Effect<void> {
+  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
+
   return pushLive({
     seal: (poll, after) =>
-      dependencies.gate() && dependencies.accountId() === userId
-        ? Effect.map(dependencies.seal(userId, poll, after), sealedOrGone)
+      stands()
+        ? Effect.map(dependencies.seal(userId, poll, after), (sealed) =>
+            sealedOrGone(sealed, stands()),
+          )
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
     decode: (rows) => Option.map(decodePage(rows), managerThreadsPageOf),
     publish: (page, cause) =>
       Effect.sync(() => {
         if (page === undefined) return answers.unanswered(cause);
-        answers.answered(page);
+        const held = answers.rows();
+
+        answers.answered(settled(page, held, threadsJoined(held, page)));
+        answered();
       }),
   });
 }
 
-/** `page` with `change` made to the thread of `agentId` rooted at `thread`: the very page where it holds no such thread. */
 function withThread(
   page: ManagerThreadsPageView,
   agentId: string,
@@ -134,13 +336,6 @@ function withThread(
   return held === undefined ? page : { ...page, threads: page.threads.with(at, change(held)) };
 }
 
-/**
- * A thread's row with the mark `press` asks drawn on it, as the service
- * writes it: a look reads it through `now`, never moved back, Read taking a
- * mark by hand back and Seen leaving it; Mark unread from a message reads it
- * through just before that message and marks it unread by hand; Mark unread
- * from none leaves it as it stands, as the service does.
- */
 function threadMarked(held: ThreadView, press: ThreadMarkPress, now: number): ThreadView {
   const readThrough = Math.max(held.readThrough ?? now, now);
 
@@ -161,7 +356,16 @@ function threadMarked(held: ThreadView, press: ThreadMarkPress, now: number): Th
   }
 }
 
-/** A thread's row with the reminder `press` asks drawn on it: due at `until`, over the thread as it last changed, or none where it clears it; whether it is read stands. */
+export function threadMarkChange(press: ThreadMarkPress, now: number): ThreadsChange {
+  return (page) =>
+    withThread(page, press.agentId, press.thread, (held) => threadMarked(held, press, now));
+}
+
+export function threadReminderChange(press: ThreadReminderPress): ThreadsChange {
+  return (page) =>
+    withThread(page, press.agentId, press.thread, (held) => threadReminded(held, press));
+}
+
 function threadReminded(held: ThreadView, { until, messageId }: ThreadReminderPress): ThreadView {
   return until === null
     ? { ...held, remindAt: null, remindThrough: null, remindMessageId: null }
@@ -173,52 +377,137 @@ function threadReminded(held: ThreadView, { until, messageId }: ThreadReminderPr
       };
 }
 
-/**
- * The held lifetime over the account's threads (`heldSlice`), told whole on
- * its slice by the account: the newest page as its follow last told it, kept
- * where a later read does not answer, and failed where it never answered,
- * with the account's own writes of a thread's mark drawn over it.
- */
 export function heldManagerThreads(
   dependencies: ManagerThreadsFollowDependencies,
 ): Effect.Effect<HeldManagerThreads, never, Scope.Scope> {
   return Effect.gen(function* () {
+    let answered = Deferred.makeUnsafe<void>();
+
+    const answeredNow = () => {
+      Deferred.doneUnsafe(answered, Effect.void);
+      answered = Deferred.makeUnsafe<void>();
+    };
+
+    const suspected = new Map<string, Map<string, Set<string>>>();
+
+    const suspect = (userId: string, threads: readonly ThreadView[]) => {
+      const byManager = suspected.get(userId) ?? new Map<string, Set<string>>();
+
+      for (const thread of threads) {
+        byManager.set(
+          thread.agentId,
+          (byManager.get(thread.agentId) ?? new Set()).add(thread.rootId),
+        );
+      }
+
+      if (byManager.size > 0) suspected.set(userId, byManager);
+    };
+
+    const clearedBy = (userId: string, carried: readonly ThreadView[]) => {
+      const byManager = suspected.get(userId);
+
+      for (const thread of byManager === undefined ? [] : carried) {
+        byManager?.get(thread.agentId)?.delete(thread.rootId);
+      }
+
+      const still = [...(byManager?.values() ?? [])].some((roots) => roots.size > 0);
+
+      if (!still) suspected.delete(userId);
+
+      return still ? byManager : undefined;
+    };
+
+    const settledGone = (
+      userId: string,
+      page: ManagerThreadsPageView,
+      held: AppManagerThreadsPage | undefined,
+      joined: AppManagerThreadsPage,
+    ): AppManagerThreadsPage => {
+      const roots = clearedBy(userId, page.threads);
+      const met = (joined.gaps?.length ?? 0) <= (held?.gaps?.length ?? 0);
+
+      if (roots === undefined || !met) return joined;
+      const top = joined.gaps === undefined ? undefined : joined.before;
+
+      const settles = (thread: ThreadView) =>
+        roots.get(thread.agentId)?.has(thread.rootId) === true &&
+        (top === undefined || thread.latestSeq >= top);
+
+      const gone = joined.threads.filter(settles);
+
+      if (gone.length === 0) return joined;
+      const threads = joined.threads.filter((thread) => !settles(thread));
+      clearedBy(userId, gone);
+
+      return { ...joined, threads };
+    };
+
     const slice = yield* heldSlice<typeof LIVE_READ.MANAGER_THREADS, string>({
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate: dependencies.gate,
-      follow: (userId, answers) => followThreads(dependencies, userId, answers),
+      follow: (userId, answers) =>
+        followThreads(dependencies, userId, answers, answeredNow, (page, held, joined) =>
+          settledGone(userId, page, held, joined),
+        ),
       tell: dependencies.tell,
+      kept: dependencies.held === undefined ? NOT_STORED : keptThreads(dependencies.held),
     });
 
-    const drawing = (change: (page: ManagerThreadsPageView) => ManagerThreadsPageView) =>
-      Effect.sync(() => {
+    const older = (before: number) =>
+      Effect.gen(function* () {
         const userId = dependencies.accountId();
-        const held = userId === undefined ? undefined : slice.rowsOf(userId);
-        const drawn = held === undefined ? undefined : change(held);
 
-        if (userId !== undefined && drawn !== undefined && drawn !== held) slice.lay(userId, drawn);
+        if (!dependencies.gate() || userId === undefined) {
+          return { failure: AGENT_CALL_FAILURE.UNANSWERED };
+        }
+
+        const asked = slice.rowsOf(userId);
+        const sealed = yield* dependencies.seal(userId, true, undefined, before);
+
+        if ("failure" in sealed) {
+          return {
+            failure:
+              sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND
+                ? AGENT_CALL_FAILURE.NOT_FOUND
+                : AGENT_CALL_FAILURE.UNANSWERED,
+          };
+        }
+
+        const page = pageAnswered(sealed);
+
+        if (Option.isNone(page)) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
+
+        if (dependencies.accountId() !== userId) return { landed: false };
+        const past = readPast(slice.rowsOf(userId), before, page.value);
+
+        const landed = slice.paged(userId, (held) =>
+          olderThreadsLaid(held, before, page.value, asked),
+        );
+
+        if (!landed) return { landed };
+        clearedBy(userId, page.value.threads);
+        suspect(userId, past);
+
+        if (suspected.has(userId)) yield* slice.retry(userId);
+
+        return { landed };
       });
 
-    const markingThread = (press: ThreadMarkPress) =>
-      drawing((page) =>
-        withThread(page, press.agentId, press.thread, (held) =>
-          threadMarked(held, press, dependencies.now()),
-        ),
-      );
+    const carried = Effect.asVoid(
+      Effect.timeoutOption(
+        Effect.suspend(() => Deferred.await(answered)),
+        CARRY_WAIT,
+      ),
+    );
 
-    const remindingThread = (press: ThreadReminderPress) =>
-      drawing((page) =>
-        withThread(page, press.agentId, press.thread, (held) => threadReminded(held, press)),
-      );
+    const taken = (userId: string | undefined, change: ThreadsChange) =>
+      Effect.sync(() => {
+        if (userId !== undefined && dependencies.accountId() === userId) {
+          slice.paged(userId, (held) => (held === undefined ? undefined : change(held)));
+        }
+      });
 
-    // Note that a refused draw is put back by the service's own page rather than the one it was drawn over, so a read that landed meanwhile is never undone.
-    const redrawn = Effect.suspend(() => {
-      const userId = dependencies.accountId();
-
-      return userId === undefined ? Effect.void : slice.retry(userId);
-    });
-
-    return { ...slice, markingThread, remindingThread, redrawn };
+    return { ...slice, older, carried, taken };
   });
 }

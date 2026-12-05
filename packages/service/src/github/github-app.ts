@@ -1,97 +1,3 @@
-/**
- * github-app.ts -- our GitHub App as the server speaks for it: its own JWT, the installations a workspace connected, and the tokens it mints there.
- *
- * A workspace's repositories are the repositories of the installations of
- * the App connected to it (`@repo/service/github/github-installations`), one
- * per GitHub account: nobody's own GitHub sign-in is asked what it reaches,
- * and a repository is reached through the workspace's installation on its
- * owner, or, below, on a member's own token. The App speaks
- * with a JWT signed by its private key, which reads an installation
- * (`GET /app/installations/{id}`) and mints its tokens (`POST
- * /app/installations/{id}/access_tokens`). A listing is read on a token
- * minted for the listing alone (`GET /installation/repositories`); a
- * repository is the workspace's only where the installation was given it,
- * which a token minted for its metadata alone says (GitHub refuses the mint
- * otherwise), and only then is a token minted for it: contents read for a checkout or a file,
- * contents and pull requests read for what a coding agent published, and
- * contents and pull requests write for its branch and pull request, with
- * what reads its pull request's CI beside the last two where the
- * installation grants it. So what a member of the workspace reaches through
- * the App is what the installation reaches, whoever they are on GitHub, and
- * what an agent pushes through it is pushed as the App.
- *
- * A function instance keeps what it reached and minted, so a tab reading
- * one pull request a few times a minute does not read the installation,
- * list its repositories, and mint a token for every request: a repository a
- * workspace's installation reaches is kept for `KEPT.REACH_TTL` under the
- * workspace and the repository as asked. An installation token is minted
- * through `@repo/github`, whose cache keeps it by the installation, the
- * repositories, and the permissions it is cut to, never by member, since an
- * installation token is the same token whoever asked; one with time left is
- * handed out again rather than minted afresh, as GitHub recommends
- * (https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app).
- * A token is minted for the one repository alone, and a reach is kept only
- * under the workspace that reached it, so nothing kept crosses workspaces. A kept reach is used only while
- * the store still links its installation to the workspace, running, so a
- * disconnect, or a removal GitHub's webhook reported, stops it at once; and
- * GitHub itself ends a token's access to a repository removed from its
- * installation. A failure, and a repository not reached, are never kept. A
- * token is handed out only with `TOKEN_LIFE` of its hour left: a little for
- * a read here, and more for a write token, which leaves for a sandbox's run
- * rather than for one request.
- *
- * A member who saved their own classic personal access token
- * (`./github-token.ts`) reaches, beside that, a repository no installation
- * of the workspace reaches on that token, where GitHub answers the token
- * with push to it. The installation is always asked first and always wins. A reach and a
- * token are kept under the member who asked as well as the workspace, so
- * nothing kept crosses members either, and the member's token itself is
- * read afresh at every use rather than kept. An automation asks as no
- * member, so it reaches through the installation alone.
- *
- * A connect is confirmed once on the installer's own say: GitHub's guidance
- * for the Setup URL is that its `installation_id` is not to be trusted
- * alone, and that the installation is to be checked against the user who
- * installed it on a user access token
- * (https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/about-the-setup-url).
- * That token comes from GitHub's web application flow with PKCE
- * (https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app):
- * the code is exchanged and `GET /user/installations` read on the token
- * once. Where the browser GitHub returned is signed in to the account that
- * asked, the token is the installer's authorization of the App as a GitHub
- * sign-in is, and is kept as that account's GitHub row, as Better Auth's
- * `linkSocial` would have written it, so installing the App also links the
- * member's GitHub. Otherwise, or where another account holds that GitHub
- * user, the token is revoked (`DELETE /applications/{client_id}/token`,
- * https://docs.github.com/en/rest/apps/oauth-applications#delete-an-app-token)
- * and nothing of it is stored.
- *
- * Signing in with GitHub is also an authorization of the App, and the token
- * Better Auth leaves on the `account` row is read here, refreshed when it is
- * about to expire and re-sealed in place, for GitHub's MCP server
- * (`integrations/github-integration.ts`), for a coding agent that writes as
- * the developer who started it (`agents/coder-host/checkout.ts`,
- * `agents/coder-host/pull-request.ts`), and for a member's change to a pull
- * request (`agents/pull-request-write.ts`). No read of what a workspace
- * reaches takes it. An account's deletion reads it once more and revokes the
- * whole authorization it names at GitHub once the row is gone
- * (`auth/sign-in-revocation.ts`).
- *
- * Every request to GitHub's API goes through `@repo/github`, as the App, an
- * installation, or a member: a token this service hands out is a
- * `GitHubBearer`, the module's client for the identity the token is beside
- * the token itself, so a caller's request is queued, spaced, and held under
- * the identity GitHub counts it against, and fails with the module's
- * `GitHubFailure`, read by its tag. GitHub's OAuth endpoints, the code
- * exchange, the refresh, and the revocation, go through the module's
- * `oauth` under the App's client credentials too, and fail here as this
- * module's `GitHubUnavailable`, the kind alone. The rows are
- * read on the ambient `SqlClient`, so a test stands a fake at the GitHub
- * boundary and a throwaway database beneath it. A token leaves only as a
- * `Redacted`, and a failure carries a kind and never the request that
- * carried the bearer.
- */
-
 import { createPrivateKey, createSign, type KeyObject } from "node:crypto";
 import { Database, type DatabaseServices, type StoreFailure } from "@repo/database/core/query";
 import {
@@ -105,6 +11,7 @@ import {
   noteGitHubRepository,
   type RepositorySighting,
 } from "@repo/database/models/github-repositories";
+import { uncheckedAppRepositoryNames } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { account } from "@repo/database/schemas/auth";
 import {
   GITHUB_ACCESS,
@@ -117,6 +24,7 @@ import {
   REPOSITORY_UNREACHED,
   type RepositoryUnreached,
 } from "@repo/features/repository-reach-wire";
+import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import {
   AUTHORIZATION_PART,
   type AuthorizationPart,
@@ -143,6 +51,7 @@ import {
   REACHED_BY,
   reachRepository,
 } from "@repo/github";
+import { repositoryParts } from "@repo/wire";
 import { generateRandomString, symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { generateCodeChallenge } from "better-auth/oauth2";
 import { and, desc, eq } from "drizzle-orm";
@@ -168,7 +77,7 @@ import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { AUTH_SECRET_ENVIRONMENT, GITHUB_APP_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { type GitHubRepository, text } from "../core.js";
-import { HostedEnvironment, present } from "../environment.js";
+import { HostedEnvironment, present, presentSecret } from "../environment.js";
 import {
   installationsOfWorkspace,
   mendInstallationStatus,
@@ -180,17 +89,8 @@ const GITHUB_AUTHORIZE_ENDPOINT = "https://github.com/login/oauth/authorize";
 const GITHUB_APPS = "https://github.com/apps";
 const GITHUB_WEB = "https://github.com";
 
-/** The client this service names itself to GitHub as. */
 export const GITHUB_USER_AGENT = `${PRODUCT_NAME.toLowerCase()}-github-app`;
 
-/** Better Auth's id for the GitHub social provider, which is the `provider_id` of the account row. */
-export const GITHUB_PROVIDER_ID = "github";
-
-/**
- * The App JWT's window. GitHub refuses an `iat` in the future and an `exp`
- * more than ten minutes out, so the issue instant is set a minute back for
- * clock drift and the expiry well inside the cap.
- */
 const APP_JWT = {
   ISSUED_BACK_SECONDS: 60,
   LIFETIME_SECONDS: 8 * 60,
@@ -198,50 +98,18 @@ const APP_JWT = {
   SIGNATURE: "RSA-SHA256",
 } as const;
 
-/**
- * A stored user token good for less than this is refreshed before it is
- * handed out, so the request it is handed to does not watch it expire
- * mid-flight.
- */
 export const USER_TOKEN_REFRESH_MARGIN_MS = 60_000;
 
-/** An account row's id as Better Auth makes one: 32 letters and digits. */
 const ACCOUNT_ID_LENGTH = 32;
 
-/** The scope Better Auth writes on a GitHub row: a GitHub App's user token carries no OAuth scopes. */
 const GITHUB_APP_SCOPE = "";
 
-/** PKCE as GitHub's web flow takes it: the SHA-256 of the verifier, base64url. */
 const PKCE_METHOD = "S256";
 
-/**
- * What reads a pull request's CI: its check runs, its commit statuses, and
- * the workflow runs behind them. An installation grants a permission the App
- * added after it was installed only once its owner accepts it on GitHub, and
- * a mint naming one the installation never granted fails whole, so these are
- * asked only of an installation that grants them all.
- */
 const CI_READ_PERMISSIONS = { checks: "read", statuses: "read", actions: "read" } as const;
 
-/**
- * What reads an issue. The App asks for issues write, but an installation
- * made before it asked grants it only once its owner accepts, so an issue is
- * read only on an installation that grants it, for the same reason as CI.
- */
 const ISSUES_PERMISSION = "issues";
 
-/**
- * What the App asks of an installation token, by what the token is for:
- * metadata alone, which lists the installation's repositories; contents read
- * alone, which is what a checkout needs; issues read alone, which reads an
- * issue a link names; contents and pull requests read, which reads what a
- * coding agent published; or contents and pull requests write, which is what
- * its push and pull request need. CI read stands beside the last two where
- * the installation grants it. Issues and pull requests write comment as the
- * App's bot on an issue or a pull request and react to a comment there,
- * pull requests write alone on a pull request only, where the installation
- * grants no issues at write.
- */
 const INSTALLATION_TOKEN_PERMISSIONS = {
   LIST: { metadata: "read" },
   READ: { contents: "read" },
@@ -257,114 +125,66 @@ const INSTALLATION_TOKEN_PERMISSIONS = {
 type InstallationTokenPermissions =
   (typeof INSTALLATION_TOKEN_PERMISSIONS)[keyof typeof INSTALLATION_TOKEN_PERMISSIONS];
 
-/**
- * What one function instance keeps of what the App reached. A reach is kept
- * briefly, since an installation's repositories change on GitHub without a
- * word to the instance.
- */
 const KEPT = {
   CAPACITY: 1_024,
   REACH_TTL: Duration.minutes(5),
 } as const;
 
-/**
- * How much of its hour an installation token must have left to be handed
- * out again rather than minted afresh. A read here is done in seconds, so
- * it only must not watch the token expire mid-flight. A write token leaves
- * for a sandbox, whose firewall carries it until the next message, terminal,
- * or snapshot writes it again, so it keeps most of the hour.
- */
 const TOKEN_LIFE = {
   READ: Duration.minutes(10),
   SANDBOX: Duration.minutes(45),
 } as const;
 
-/** GitHub's answer to a mint naming a repository its installation was not given (https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app). */
 const MINT_UNREACHED_STATUS = 422;
 
-/** The mint as GitHub takes it: the repositories by name, none for every one, and the permissions the token is cut to. */
+const TOKEN_REPOSITORIES_MAX = 500;
+
 interface InstallationTokenRequest {
   readonly repositories?: readonly string[];
   readonly permissions: InstallationTokenPermissions;
 }
 
-/**
- * The throttle's spacing groups the App's `@repo/github` client is built
- * with: the plugin's own where none is given. A test hands groups that space
- * on no real time.
- */
 export const GitHubAppThrottle = Context.Reference<GitHubThrottleGroups | undefined>(
   "@repo/service/GitHubAppThrottle",
   { defaultValue: () => undefined },
 );
 
-/**
- * Who a request to GitHub's API is sent as, and the token it is sent with:
- * the `@repo/github` client of the identity the token is, an installation
- * or a member, and the token itself, for what leaves the module, such as a
- * sandbox's `git`. A caller sends on the client, never with the token.
- */
 export interface GitHubBearer {
   readonly client: GitHubClient;
   readonly token: Redacted.Redacted;
 }
 
-/** The domain of the address GitHub links to an account while keeping the account's own private. */
 const GITHUB_NOREPLY_DOMAIN = "users.noreply.github.com";
 
-/** The suffix GitHub gives the login of an App's own bot user. */
 const BOT_LOGIN_SUFFIX = "[bot]";
 
-/**
- * GitHub pages a listing at most a hundred to a page. A listing is read page
- * by page as GitHub's `link` header leads, until the caller has what it came
- * for, and never past this many pages: a listing still naming a next page
- * at the bound did not end, and `@repo/github` fails it as unreadable rather
- * than answering the part of it that was read, so a repository past the
- * bound is never refused as one the user cannot reach.
- */
 export const PAGING = { PER_PAGE: 100, MAX_PAGES: 50 } as const;
 
-/** A body left unread, as a byte read answers it. */
 const BODY_STREAM = Schema.instanceOf(ReadableStream);
 
-/** The kinds of account an installation's workspace is made for; an enterprise's is none of them. */
 const ACCOUNT_TYPES: readonly GitHubAccountType[] = Object.values(GITHUB_ACCOUNT_TYPE);
 
 export interface GitHubAppSettings {
-  /** The App's numeric id, which is the JWT's issuer. */
   readonly appId: string;
-  /** The App's URL slug: `https://github.com/apps/<slug>`. */
   readonly slug: string;
   readonly clientId: string;
   readonly clientSecret: Redacted.Redacted;
-  /** The App's private key, PEM. */
   readonly privateKey: Redacted.Redacted;
-  /** The secret Better Auth sealed the account row's tokens under: `BETTER_AUTH_SECRET`. */
   readonly sessionSecret: Redacted.Redacted;
 }
 
-/** One installation of the App, as much of it as we read. */
 interface GitHubInstallation {
   readonly id: number;
-  /** The user or organization the App is installed on; absent for an enterprise install, which has no login. */
   readonly accountLogin: string | undefined;
-  /** GitHub's own id for that account, which a workspace is keyed on; absent where the login is. */
   readonly accountId: number | undefined;
-  /** Whether that account is a user or an organization; absent for any other kind. */
   readonly accountType: GitHubAccountType | undefined;
   readonly repositorySelection: GitHubRepositorySelection;
-  /** Whether the installation grants the App every permission that reads a pull request's CI (`CI_READ_PERMISSIONS`). */
   readonly ciReadable: boolean;
-  /** Whether the installation grants the App issues, at read or write, which an issue's read is minted with. */
   readonly issuesReadable: boolean;
-  /** Whether the installation grants the App issues at write, which a comment on an issue as the App's bot is minted with. */
   readonly issuesWritable: boolean;
-  /** Whether the account it is on suspended it, which leaves it minting nothing until it is brought back. */
   readonly suspended: boolean;
 }
 
-/** A workspace's repositories as its running installations list them, with each installation's login as GitHub holds it now and its repository selection, the first linked first. */
 export interface WorkspaceListing {
   readonly repositories: readonly GitHubRepository[];
   readonly installations: readonly {
@@ -374,17 +194,13 @@ export interface WorkspaceListing {
   }[];
 }
 
-/** One GitHub account as a commit names it: its id and login, which together make its noreply address, and the name it set, if any. */
 export interface GitHubUser {
   readonly id: number;
   readonly login: string;
-  /** The display name the account set; absent where it set none. */
   readonly name: string | undefined;
 }
 
-/** The deployment holds no App, or not all of it: every read answers this and the routes answer unavailable. */
 export class GitHubAppNotConfigured extends Data.TaggedError("GitHubAppNotConfigured")<{
-  /** The variables that were missing or unreadable, by name alone. */
   readonly missing: readonly string[];
 }> {
   override get message(): string {
@@ -392,22 +208,13 @@ export class GitHubAppNotConfigured extends Data.TaggedError("GitHubAppNotConfig
   }
 }
 
-/** Why one of GitHub's OAuth endpoints could not be used; the kind alone, never the request that carried a secret. */
 export const GITHUB_FAILURE = {
-  /** The request never got an answer, or GitHub answered it with a failure. */
   TRANSPORT: "transport",
-  /** GitHub answered, but not in the shape the read declares. */
   UNREADABLE: "unreadable",
 } as const;
 
 type GitHubOAuthFailure = (typeof GITHUB_FAILURE)[keyof typeof GITHUB_FAILURE];
 
-/**
- * GitHub's OAuth endpoints, the code exchange, the refresh, and the
- * revocation, not answering as asked: what `@repo/github`'s `oauth` failed
- * with, or answered off its schema, read as its kind alone, since the
- * request carried the App's client secret.
- */
 export class GitHubUnavailable extends Data.TaggedError("GitHubUnavailable")<{
   readonly reason: GitHubOAuthFailure;
 }> {
@@ -416,15 +223,10 @@ export class GitHubUnavailable extends Data.TaggedError("GitHubUnavailable")<{
   }
 }
 
-/** Why a user token could not be had, every case of which the user mends by signing in with GitHub again. */
 const SIGN_IN_REQUIRED = {
-  /** The user holds no GitHub authorization: they signed in with Google alone, or revoked the App's and has not signed in with GitHub since. */
   NO_GITHUB_ACCOUNT: "no-github-account",
-  /** The row holds the OAuth App's token from before the GitHub App, which reaches no installation and cannot be refreshed. */
   BEFORE_THE_APP: "before-the-app",
-  /** The refresh token has expired, or GitHub refused it. */
   REFRESH_REFUSED: "refresh-refused",
-  /** The sealed token would not open under this deployment's secret. */
   UNREADABLE_TOKEN: "unreadable-token",
 } as const;
 
@@ -438,64 +240,47 @@ class GitHubSignInRequired extends Data.TaggedError("GitHubSignInRequired")<{
   }
 }
 
-/** What a read of GitHub can fail with, apart from the store: no App, its OAuth endpoints, or the API as `@repo/github` says. */
 export type GitHubReadFailure = GitHubAppNotConfigured | GitHubUnavailable | GitHubFailure;
 
-/** What a read of a workspace's installation can fail with: GitHub, the store that names the installation, or the store that keeps members' tokens. */
 export type GitHubWorkspaceReadFailure =
   | GitHubReadFailure
   | StoreFailure
   | GitHubMemberTokensUnavailable;
 
-/** What a read on the user's own token can fail with. */
 export type GitHubUserReadFailure = GitHubReadFailure | GitHubSignInRequired | StoreFailure;
 
-/** Why the workspace's installation does not reach a repository, as GitHub says it; another workspace's reach is the store's to say. */
 type GitHubRepositoryUnreached = Exclude<
   RepositoryUnreached,
   { readonly reason: typeof REPOSITORY_UNREACHED.OTHER_WORKSPACE }
 >;
 
-/** A repository as reached, spelled as GitHub spells it, and how: what a caller records on the rows it writes. */
 export interface ReachedRepository {
   readonly repository: GitHubRepository;
   readonly access: GitHubAccess;
 }
 
-/** A repository the workspace's installation or the member's token reaches, or why neither does. */
 type GitHubRepositoryReach = Result.Result<ReachedRepository, GitHubRepositoryUnreached>;
 
-/** A repository reached through the workspace's installation, with the installation. */
 interface ReachedThroughApp {
   readonly access: typeof GITHUB_ACCESS.APP;
   readonly installation: GitHubInstallation;
   readonly repository: GitHubRepository;
 }
 
-/** A repository reached on the member's own token, with whose token it is; the token itself is read again at each use. */
 interface ReachedOnToken {
   readonly access: typeof GITHUB_ACCESS.TOKEN;
   readonly member: string;
   readonly repository: GitHubRepository;
 }
 
-/** A repository reached, and how, or why it is not. */
 type ReachResult = Result.Result<ReachedThroughApp | ReachedOnToken, GitHubRepositoryUnreached>;
 
-/** One repository of one workspace as one member asked, which is what a reach is kept under; none for an automation. */
 class ReachKey extends Data.Class<{
   readonly organizationId: string;
   readonly fullName: string;
   readonly member: string | undefined;
 }> {}
 
-/**
- * Whose a repository token is: an installation token the App minted, or the
- * member's own, with the GitHub account it belongs to, whose login git over
- * HTTPS takes as the username beside a personal access token
- * (https://docs.github.com/en/get-started/git-basics/about-remote-repositories#cloning-with-https-urls),
- * and what marks it invalid where GitHub refuses it.
- */
 export type GitHubTokenAccess =
   | { readonly kind: typeof GITHUB_ACCESS.APP }
   | {
@@ -505,25 +290,18 @@ export type GitHubTokenAccess =
       readonly markInvalid: GitHubMemberToken["markInvalid"];
     };
 
-/** A token for one repository: the repository as GitHub spells it, the bearer, and whose it is. */
 export interface GitHubRepositoryToken {
   readonly repository: GitHubRepository;
-  /** An installation token limited to this one repository, good for an hour from its mint; or the member's own token. */
   readonly bearer: GitHubBearer;
   readonly access: GitHubTokenAccess;
 }
 
-/** Why one token of the App's does not reach a set of repositories. */
 export const REPOSITORY_SET_UNREACHED = {
-  /** Neither the workspace's installation nor the member's token reaches the repository; why travels beside it. */
   UNREACHED: "unreached",
-  /** Only the member's own token reaches the repository, and the App mints no token for it. */
   TOKEN: "token",
-  /** The repository is reached through another installation of the App than the first repository's. */
   OTHER_INSTALLATION: "other-installation",
 } as const;
 
-/** The set's first repository the App's one token does not reach, and why. */
 type RepositorySetUnreached =
   | {
       readonly why: typeof REPOSITORY_SET_UNREACHED.UNREACHED;
@@ -536,27 +314,20 @@ type RepositorySetUnreached =
       readonly repository: string;
     };
 
-/** One installation token for several repositories: each as GitHub spells it, in the order named, and the bearer, good for an hour from its mint. */
 interface GitHubRepositoriesToken {
   readonly repositories: readonly GitHubRepository[];
   readonly bearer: GitHubBearer;
   readonly access: { readonly kind: typeof GITHUB_ACCESS.APP };
 }
 
-/** A token held apart from any one repository, and whose it is. */
 type HeldToken = Omit<GitHubRepositoryToken, "repository">;
 
-/** What the browser is sent to GitHub with to authorize the App once, so the installer is confirmed. */
 interface GitHubAuthorizeRequest {
-  /** The callback GitHub returns the browser to, one of the App's registered callback URLs. */
   readonly redirectUri: string;
-  /** What GitHub hands back unchanged. */
   readonly state: string;
-  /** The PKCE code verifier, whose S256 challenge the address carries. */
   readonly codeVerifier: string;
 }
 
-/** What the callback exchanges: GitHub's one-time code, with the verifier and callback the authorization was asked with. */
 export interface GitHubAuthorizeReturn {
   readonly code: string;
   readonly codeVerifier: string;
@@ -564,30 +335,15 @@ export interface GitHubAuthorizeReturn {
 }
 
 export interface GitHubAppService {
-  /** Where a user installs the App, or changes which repositories it sees; GitHub returns them to the App's Setup URL. */
   readonly installUrl: Effect.Effect<string, GitHubAppNotConfigured>;
-  /** The login the App's own bot acts under on GitHub, `<slug>[bot]`: who our agents are in a delivery. */
   readonly botLogin: Effect.Effect<string, GitHubAppNotConfigured>;
-  /** A JWT the App speaks as itself with, good for a few minutes from now. */
   readonly appJwt: Effect.Effect<Redacted.Redacted, GitHubAppNotConfigured>;
-  /** One installation of this App by the id GitHub hands the Setup URL; none for an id that is not this App's. */
   readonly installation: (
     installationId: number,
   ) => Effect.Effect<Option.Option<GitHubInstallation>, GitHubReadFailure>;
-  /**
-   * Where the browser authorizes the App once, on GitHub's web flow with
-   * PKCE S256, so the installer of a connect can be confirmed.
-   */
   readonly authorizeUrl: (
     request: GitHubAuthorizeRequest,
   ) => Effect.Effect<string, GitHubAppNotConfigured>;
-  /**
-   * The installations the user who authorized can reach: the code exchanged
-   * for a user access token and `GET /user/installations` read on it; none
-   * where GitHub will not exchange the code. The token is kept as the
-   * installer's account's GitHub row where one is named and no other
-   * account holds that GitHub user, and revoked otherwise.
-   */
   readonly authorizedInstallations: (
     returned: GitHubAuthorizeReturn,
     installer: Option.Option<string>,
@@ -596,13 +352,6 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  /**
-   * The repositories of every installation connected to the workspace that
-   * GitHub still runs, read whole, as one list most recently updated first,
-   * each repository once however GitHub spells it; none where it has no
-   * running installation. One installation's listing GitHub does not answer
-   * fails the whole read rather than answering the others alone.
-   */
   readonly workspaceRepositories: (
     organizationId: string,
   ) => Effect.Effect<
@@ -610,11 +359,6 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  /**
-   * The same read as `workspaceRepositories`, with each installation it
-   * listed and whether that installation was given all its account's
-   * repositories or a selection, which the read already holds.
-   */
   readonly workspaceListing: (
     organizationId: string,
   ) => Effect.Effect<
@@ -622,11 +366,6 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  /**
-   * The repositories the member's own token may push to, as GitHub lists
-   * them for the token's user (`GET /user/repos`), most recently updated
-   * first, one page; none where the member keeps no token GitHub accepts.
-   */
   readonly memberRepositories: (
     member: string,
   ) => Effect.Effect<
@@ -634,15 +373,6 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  /**
-   * Whether the member's own token reads the repository, as GitHub answers
-   * `GET /repos/{owner}/{repo}` on it
-   * (https://docs.github.com/en/rest/repos/repos#get-a-repository): a 2xx
-   * reads it, and the 403 and 404 that page lists do not. None where the
-   * member keeps no token GitHub accepts, where GitHub refused the token
-   * (401), which marks it invalid, and where GitHub answered anything else,
-   * which says neither.
-   */
   readonly memberRepositoryReadable: (
     member: string,
     fullName: string,
@@ -651,18 +381,6 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  /**
-   * One repository by `owner/name`, spelled as GitHub spells it, where the
-   * workspace's installation reaches it, and else where the member's own
-   * token does (`member`, none for an automation), with which of the two;
-   * or why not. Only an installation on the owner can reach it, and the
-   * repository is read on its own, never paged to. The installation's why:
-   * none connected, one GitHub no longer runs or that was suspended, one on
-   * another account than the owner, one on the owner never given the
-   * repository, or one given all of the owner's that still does not list
-   * it, which a rename, a transfer, or a delete leaves. Where the member
-   * keeps a token, the token's why stands in its place.
-   */
   readonly repositoryReach: (
     organizationId: string,
     fullName: string,
@@ -672,12 +390,6 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  /**
-   * A token for one repository the workspace's installation reaches,
-   * limited to that repository and to contents read, or the member's own
-   * where only their token reaches it; none where neither does, on the same
-   * terms as `repositoryReach`.
-   */
   readonly repositoryReadToken: (
     organizationId: string,
     fullName: string,
@@ -687,7 +399,6 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  /** The same mint with contents and pull requests read, and CI read where the installation grants it: what reads a coding agent's pull request. */
   readonly repositoryPullRequestToken: (
     organizationId: string,
     fullName: string,
@@ -697,11 +408,6 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  /**
-   * The same mint with issues read alone, which reads an issue a link names;
-   * none where the installation does not reach the repository, or does not
-   * grant the App issues.
-   */
   readonly repositoryIssueToken: (
     organizationId: string,
     fullName: string,
@@ -711,11 +417,6 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  /**
-   * The same mint with contents and pull requests write, which is what a
-   * coding agent's push to its branch and its pull request need, and with CI
-   * read beside them where the installation grants it.
-   */
   readonly repositoryWriteToken: (
     organizationId: string,
     fullName: string,
@@ -725,14 +426,6 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  /**
-   * A token the App's bot comments with on an issue or a pull request of a
-   * repository the workspace's installation reaches, and reacts to a
-   * comment there with: never a member's own token, kept as a repository's
-   * is, with issues and pull requests write, or pull requests write alone
-   * where the installation grants no issues at write; none where the installation
-   * does not reach it.
-   */
   readonly repositoryCommentToken: (
     organizationId: string,
     fullName: string,
@@ -741,12 +434,6 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  /**
-   * The repositories named, read afresh as `repositoryReach` reads one,
-   * where the workspace's one installation of the App reaches them all, in
-   * the order named; else the first that is not reached, is reached only on
-   * the member's own token, or is on another installation than the first.
-   */
   readonly repositorySetReach: (
     organizationId: string,
     fullNames: readonly string[],
@@ -756,12 +443,6 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  /**
-   * One write token for every repository named, minted afresh as the App on
-   * the one installation that reaches them all, with the permissions
-   * `repositoryWriteToken` cuts one repository's to; else why not, on the
-   * terms of `repositorySetReach`, read on the kept reach as a mint reads it.
-   */
   readonly repositoriesWriteToken: (
     organizationId: string,
     fullNames: readonly string[],
@@ -771,16 +452,6 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  /**
-   * One pull request read token for each installation of the workspace that
-   * reaches any of the repositories named, beside the repositories it
-   * reaches of them in the order named: minted as the App for the whole
-   * installation, with contents and pull requests read, and kept as a
-   * repository's is, so a read asked again within the hour mints nothing. A
-   * repository no installation of the workspace reaches is left out, never
-   * read on a member's own token; none reached mints none. What reads
-   * several repositories in one GraphQL request, such as their merge queues.
-   */
   readonly repositoriesPullRequestTokens: (
     organizationId: string,
     fullNames: readonly string[],
@@ -789,59 +460,28 @@ export interface GitHubAppService {
     GitHubWorkspaceReadFailure,
     HttpClient.HttpClient | DatabaseServices
   >;
-  /**
-   * The App's own bot user, the account GitHub attributes the App's actions
-   * to, read on an installation token the caller holds (`GET
-   * /users/<slug>[bot]`) since the App's JWT reaches no user endpoint.
-   */
+  readonly workspaceWriteToken: (organizationId: string) => Effect.Effect<
+    Option.Option<{
+      readonly bearer: GitHubBearer;
+      readonly account: string | undefined;
+    }>,
+    GitHubWorkspaceReadFailure,
+    HttpClient.HttpClient | DatabaseServices
+  >;
   readonly appBot: (bearer: GitHubBearer) => Effect.Effect<GitHubUser, GitHubReadFailure>;
-  /**
-   * Whose a token offered for saving is, as GitHub answers it, or why it is
-   * not kept (`@repo/github`'s `checkMemberToken`), unbounded in time.
-   */
   readonly checkMemberToken: (
     token: Redacted.Redacted<string>,
   ) => Effect.Effect<Result.Result<CheckedMemberToken, MemberTokenRefusal>, GitHubAppNotConfigured>;
-  /** The bearer for a token a member holds: the `@repo/github` client for that member's token, and the token. */
   readonly memberBearer: (
     token: Redacted.Redacted,
   ) => Effect.Effect<GitHubBearer, GitHubAppNotConfigured>;
-  /**
-   * The GitHub account a token belongs to, read on it (`GET /user`,
-   * https://docs.github.com/en/rest/users/users#get-the-authenticated-user):
-   * whose a member's own token is, as their commits name them.
-   */
   readonly tokenUser: (bearer: GitHubBearer) => Effect.Effect<GitHubUser, GitHubReadFailure>;
-  /**
-   * The user's GitHub App token off their sign-in, refreshed and re-sealed on
-   * its row when it is about to expire; read where we act as the developer.
-   * The read and the refresh run under a lock on the row, because GitHub
-   * retires a refresh token the moment it is used: two requests refreshing at
-   * once would leave the second holding a token GitHub no longer knows.
-   */
   readonly userToken: (
     userId: string,
   ) => Effect.Effect<GitHubBearer, GitHubUserReadFailure, HttpClient.HttpClient | DatabaseServices>;
-  /**
-   * The user's whole authorization of the App revoked at GitHub under the
-   * App's client credentials, named by a live access token of theirs
-   * (`DELETE /applications/{client_id}/grant`), which GitHub answers by
-   * deleting every token the App holds for the user, the refresh token
-   * among them: what an account's deletion asks of its GitHub sign-in
-   * (`auth/sign-in-revocation.ts`). A connect's installer token it does not
-   * keep is revoked alone, since the user's other tokens are still theirs.
-   */
   readonly revokeUserGrant: (
     token: Redacted.Redacted,
   ) => Effect.Effect<void, GitHubReadFailure, HttpClient.HttpClient>;
-  /**
-   * The user's own GitHub account, with their token, where that token may
-   * push to the repository: read on the token (`GET /user`, then `GET
-   * /repos/{owner}/{name}` for its `permissions.push`), which reaches a
-   * repository only where the App is installed and the account can see it.
-   * None where the repository is out of the token's sight or its push is
-   * refused.
-   */
   readonly userPusher: (
     userId: string,
     fullName: string,
@@ -852,18 +492,12 @@ export interface GitHubAppService {
   >;
 }
 
-/** A user who may push to a repository through the App: their account as a commit names it, and their bearer. */
 interface GitHubPusher {
   readonly user: GitHubUser;
   readonly bearer: GitHubBearer;
 }
 
 export class GitHubApp extends Context.Service<GitHubApp, GitHubAppService>()("GitHubApp") {
-  /**
-   * The service over fixed settings, or over none, which is a deployment
-   * without the App, and over the ring members' own tokens are sealed under
-   * (`HostedEnvironment`'s `providerKeyEncryptionKeys`), where none opens no token.
-   */
   static layer(
     settings: GitHubAppSettings | undefined,
     missing: readonly string[] = [],
@@ -873,7 +507,6 @@ export class GitHubApp extends Context.Service<GitHubApp, GitHubAppService>()("G
   }
 }
 
-/** The settings with the private key parsed once; a key that will not parse is the App unconfigured. */
 interface ReadySettings extends GitHubAppSettings {
   readonly signingKey: KeyObject;
 }
@@ -888,9 +521,7 @@ const InstallationSchema = Schema.Struct({
     }),
   ),
   repository_selection: Schema.Literals(Object.values(GITHUB_REPOSITORY_SELECTION)),
-  /** What the installation grants the App, by permission name; read for the CI and issues permissions alone. */
   permissions: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  /** When the account suspended it; null or absent while it runs. */
   suspended_at: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
@@ -899,7 +530,6 @@ type InstallationRecord = typeof InstallationSchema.Type;
 const _UserInstallationsSchema = Schema.Struct({ installations: Schema.Array(InstallationSchema) });
 
 const RepositorySchema = Schema.Struct({
-  /** GitHub's id for the repository, which a rename or a transfer keeps. */
   id: Schema.Number,
   name: Schema.String,
   full_name: Schema.String,
@@ -915,7 +545,6 @@ const _InstallationRepositoriesSchema = Schema.Struct({
   repositories: Schema.Array(RepositorySchema),
 });
 
-/** GitHub's refresh answer, which arrives with status 200 whether it is tokens or a refusal. */
 const RefreshedTokensSchema = Schema.Struct({
   access_token: Schema.String,
   expires_in: Schema.Number,
@@ -926,11 +555,6 @@ const RefreshedTokensSchema = Schema.Struct({
 const TokenRefusalSchema = Schema.Struct({ error: Schema.String });
 const RefreshAnswerSchema = Schema.Union([RefreshedTokensSchema, TokenRefusalSchema]);
 
-/**
- * GitHub's answer to a code exchange: the expiring pair a sign-in leaves, or
- * the token alone where the App's user tokens do not expire; a refusal
- * arrives with status 200 too.
- */
 const ExchangedTokenSchema = Schema.Struct({ access_token: Schema.String });
 
 const ExchangeAnswerSchema = Schema.Union([
@@ -939,7 +563,6 @@ const ExchangeAnswerSchema = Schema.Union([
   TokenRefusalSchema,
 ]);
 
-/** A user as GitHub records one, read as far as a commit identity goes; the name is null where the account set none. */
 const UserSchema = Schema.Struct({
   id: Schema.Number,
   login: Schema.String,
@@ -948,7 +571,6 @@ const UserSchema = Schema.Struct({
 
 type UserRecord = typeof UserSchema.Type;
 
-/** A repository as a user's token reads it, for whether the token may push; absent where GitHub says nothing of it. */
 const RepositoryPermissionsSchema = Schema.Struct({
   permissions: Schema.optional(Schema.Struct({ push: Schema.Boolean })),
 });
@@ -963,7 +585,6 @@ const AccountTokenRowSchema = Schema.Struct({
 
 type AccountTokenRow = typeof AccountTokenRowSchema.Type;
 
-/** The user's GitHub row, locked for the transaction around it; the newest where a user has two. */
 const lockGithubAccount = SqlSchema.findOneOption({
   Request: Schema.String,
   Result: AccountTokenRowSchema,
@@ -978,7 +599,7 @@ const lockGithubAccount = SqlSchema.findOneOption({
           refreshTokenExpiresAt: account.refreshTokenExpiresAt,
         })
         .from(account)
-        .where(and(eq(account.userId, userId), eq(account.providerId, GITHUB_PROVIDER_ID)))
+        .where(and(eq(account.userId, userId), eq(account.providerId, SOCIAL_PROVIDER.GITHUB)))
         .orderBy(desc(account.updatedAt))
         .limit(1)
         .for("update"),
@@ -1011,10 +632,8 @@ const writeSealedTokens = SqlSchema.void({
     ),
 });
 
-/** One account's GitHub row for a GitHub user: the row, and whose it is. */
 const GithubHolderSchema = Schema.Struct({ id: Schema.String, userId: Schema.String });
 
-/** Every account's row for the GitHub user given, locked for the transaction around it, the newest first. */
 const lockGithubHolders = SqlSchema.findAll({
   Request: Schema.String,
   Result: GithubHolderSchema,
@@ -1023,13 +642,14 @@ const lockGithubHolders = SqlSchema.findAll({
       db
         .select({ id: account.id, userId: account.userId })
         .from(account)
-        .where(and(eq(account.providerId, GITHUB_PROVIDER_ID), eq(account.accountId, githubUserId)))
+        .where(
+          and(eq(account.providerId, SOCIAL_PROVIDER.GITHUB), eq(account.accountId, githubUserId)),
+        )
         .orderBy(desc(account.updatedAt))
         .for("update"),
     ),
 });
 
-/** A new GitHub row for the account, its tokens sealed, as Better Auth's `linkSocial` writes one. */
 const insertGithubAccount = SqlSchema.void({
   Request: Schema.Struct({
     ...SealedTokensSchema.fields,
@@ -1041,7 +661,7 @@ const insertGithubAccount = SqlSchema.void({
       db.insert(account).values({
         id: row.id,
         accountId: row.githubUserId,
-        providerId: GITHUB_PROVIDER_ID,
+        providerId: SOCIAL_PROVIDER.GITHUB,
         userId: row.userId,
         accessToken: row.accessToken,
         refreshToken: row.refreshToken,
@@ -1054,17 +674,6 @@ const insertGithubAccount = SqlSchema.void({
     ),
 });
 
-/**
- * Clears the tokens on every GitHub row of the GitHub user given, whichever
- * account holds it, at the instant given, and keeps the row. Note that
- * we write Better Auth's own `account` table here, because a webhook
- * carries no session and Better Auth documents no server call that clears a
- * provider account's tokens for a user who is not the one asking
- * (https://www.better-auth.com/docs/concepts/users-accounts). The row is kept
- * because it is the one link from the GitHub user to the account that
- * survives GitHub's address changing: Better Auth finds a signing-in user by
- * this row first and by address second.
- */
 const clearGithubTokensOf = SqlSchema.void({
   Request: Schema.Struct({ githubUserId: Schema.String, updatedAt: Schema.Date }),
   execute: ({ githubUserId, updatedAt }) =>
@@ -1080,7 +689,7 @@ const clearGithubTokensOf = SqlSchema.void({
           updatedAt,
         })
         .where(
-          and(eq(account.providerId, GITHUB_PROVIDER_ID), eq(account.accountId, githubUserId)),
+          and(eq(account.providerId, SOCIAL_PROVIDER.GITHUB), eq(account.accountId, githubUserId)),
         ),
     ),
 });
@@ -1089,7 +698,6 @@ function base64url(value: string): string {
   return Buffer.from(value, "utf8").toString("base64url");
 }
 
-/** The App's JWT at one instant: RS256 over the issuer and the window above, which is all GitHub reads of it. */
 function signAppJwt(settings: ReadySettings, nowMs: number): string {
   const issuedAt = Math.floor(nowMs / 1000) - APP_JWT.ISSUED_BACK_SECONDS;
   const header = base64url(JSON.stringify({ alg: APP_JWT.ALGORITHM, typ: "JWT" }));
@@ -1110,7 +718,6 @@ function signAppJwt(settings: ReadySettings, nowMs: number): string {
   return `${header}.${payload}.${signature}`;
 }
 
-/** A PEM as the environment holds it, with the newlines a dashboard paste may have flattened to `\n` restored. */
 function privateKeyOf(pem: Redacted.Redacted): KeyObject | undefined {
   try {
     return createPrivateKey(Redacted.value(pem).replaceAll("\\n", "\n"));
@@ -1119,7 +726,6 @@ function privateKeyOf(pem: Redacted.Redacted): KeyObject | undefined {
   }
 }
 
-/** A permission is granted at read where the installation names it at any level: write grants read. */
 function installationOf(record: InstallationRecord): GitHubInstallation {
   const granted = record.permissions ?? {};
 
@@ -1136,7 +742,6 @@ function installationOf(record: InstallationRecord): GitHubInstallation {
   };
 }
 
-/** Where on GitHub the account the installation is on chooses which repositories it reaches. */
 function installationSettingsUrl(installation: GitHubInstallation): string {
   return installation.accountType === GITHUB_ACCOUNT_TYPE.ORGANIZATION &&
     installation.accountLogin !== undefined
@@ -1144,21 +749,10 @@ function installationSettingsUrl(installation: GitHubInstallation): string {
     : `${GITHUB_WEB}/settings/installations/${installation.id}`;
 }
 
-/** A blank name is one the account never set. */
 function userOf(record: UserRecord): GitHubUser {
   return { id: record.id, login: record.login, name: text(record.name ?? undefined) };
 }
 
-/**
- * Clears a GitHub user's authorization of the App, as GitHub's
- * `github_app_authorization` delivery reports it revoked
- * (https://docs.github.com/en/webhooks/webhook-events-and-payloads#github_app_authorization):
- * the sealed tokens that no longer reach anything go, and the account row
- * stays without them, so every read on the user's token asks for a new
- * sign-in. The account keeps every way it signs in; the next GitHub
- * sign-in finds it through the kept row, whatever address GitHub then holds,
- * and writes fresh tokens onto it.
- */
 export function clearRevokedAuthorization(
   githubUserId: number,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
@@ -1167,16 +761,10 @@ export function clearRevokedAuthorization(
   );
 }
 
-/**
- * The address GitHub links to the account while keeping the account's own
- * private: `<id>+<login>@users.noreply.github.com`, which is what a commit
- * by the account is attributed through.
- */
 export function noreplyAddress(user: GitHubUser): string {
   return `${user.id}+${user.login}@${GITHUB_NOREPLY_DOMAIN}`;
 }
 
-/** A repository GitHub never dated reads as older than any it did. */
 function repositoryOf(record: RepositoryRecord): GitHubRepository {
   return {
     id: record.id,
@@ -1189,21 +777,14 @@ function repositoryOf(record: RepositoryRecord): GitHubRepository {
   };
 }
 
-/** A repository as GitHub answered it, as a sighting of it records it; one GitHub never dated reads as older than any it did. */
 function sightingOf(record: RepositoryRecord): RepositorySighting {
   return { id: record.id, fullName: record.full_name, updatedAt: record.updated_at ?? new Date(0) };
 }
 
-/** Most recently updated first, and by name among those updated at once, so two reads of one GitHub answer in one order. */
 function byMostRecentlyUpdated(left: GitHubRepository, right: GitHubRepository): number {
   return right.updatedAt - left.updatedAt || left.fullName.localeCompare(right.fullName);
 }
 
-/**
- * Several installations' repositories as one list, most recently updated
- * first, each repository once: the first of any two GitHub spells as one
- * name in different case, which a transfer between two of them can leave.
- */
 function combinedRepositories(repositories: readonly GitHubRepository[]): GitHubRepository[] {
   const seen = new Set<string>();
 
@@ -1217,25 +798,10 @@ function combinedRepositories(repositories: readonly GitHubRepository[]): GitHub
   });
 }
 
-/** GitHub folds case in logins and repository names, so a name is the same name however it is spelled. */
 function sameName(left: string, right: string): boolean {
   return left.toLowerCase() === right.toLowerCase();
 }
 
-/** A repository as GitHub's routes name it: its owner and its name. */
-interface RepositoryParts {
-  readonly owner: string;
-  readonly repo: string;
-}
-
-/** The owner and name of a repository by `owner/name`, as GitHub's routes take them. */
-export function repositoryParts(fullName: string): RepositoryParts {
-  const [owner = "", repo = ""] = fullName.split("/");
-
-  return { owner, repo };
-}
-
-/** An OAuth endpoint's answer, read whole under its schema; any failure the kind alone, since the request carries a secret. */
 function oauthAnswer<A>(
   answer: Effect.Effect<GitHubAnswer, GitHubFailure>,
   schema: Schema.Decoder<A>,
@@ -1251,12 +817,10 @@ function oauthAnswer<A>(
   );
 }
 
-/** The App's OAuth endpoints, on `@repo/github` under the App's client credentials. */
 function oauthOf(settings: ReadySettings, module: GitHub["Service"]) {
   return module.oauth({ clientId: settings.clientId, clientSecret: settings.clientSecret });
 }
 
-/** What GitHub answered, read under its schema; an answer off the schema is unreadable. */
 export function readBody<A>(
   answer: GitHubAnswer,
   schema: Schema.Decoder<A>,
@@ -1267,14 +831,12 @@ export function readBody<A>(
   );
 }
 
-/** An answer asked for as bytes (`parseSuccessResponseBody: false`), its body the stream `@repo/github` left unread. */
 export function readStream(
   answer: GitHubAnswer,
 ): Effect.Effect<ReadableStream<unknown>, GitHubUnreadable> {
   return readBody(answer, BODY_STREAM);
 }
 
-/** One request to the API, its answer read under its schema. */
 export function githubRead<A>(
   request: Effect.Effect<GitHubAnswer, GitHubFailure>,
   schema: Schema.Decoder<A>,
@@ -1282,7 +844,6 @@ export function githubRead<A>(
   return Effect.flatMap(request, (answer) => readBody(answer, schema));
 }
 
-/** A read that answers none where GitHub has no such thing (404), and fails as it fails otherwise. */
 export function readOptional<A, E extends { readonly _tag: string }, R>(
   read: Effect.Effect<A, E | GitHubNotFound, R>,
 ) {
@@ -1292,7 +853,6 @@ export function readOptional<A, E extends { readonly _tag: string }, R>(
   );
 }
 
-/** The installations a user access token reaches, every page of them. */
 function installationsOnToken(
   client: GitHubClient,
 ): Effect.Effect<readonly GitHubInstallation[], GitHubFailure> {
@@ -1312,7 +872,6 @@ function installationsOnToken(
   );
 }
 
-/** The repositories an installation token reaches, every page of them. */
 function repositoriesOnInstallationToken(
   client: GitHubClient,
 ): Effect.Effect<readonly GitHubRepository[], GitHubFailure> {
@@ -1332,12 +891,6 @@ function repositoriesOnInstallationToken(
   );
 }
 
-/**
- * The read made on a repository token, where GitHub answering 401 to a
- * member's own token marks that token invalid, as the reach does
- * (https://docs.github.com/en/rest/authentication/authenticating-to-the-rest-api);
- * an installation token's failure is left as it is.
- */
 export function markRefusedToken(access: GitHubTokenAccess) {
   return <A, E, R>(read: Effect.Effect<A, E, R>): Effect.Effect<A, E, R | DatabaseServices> =>
     access.kind === GITHUB_ACCESS.APP
@@ -1349,7 +902,6 @@ export function markRefusedToken(access: GitHubTokenAccess) {
         );
 }
 
-/** A sealed token opened under the secret; one that will not open asks for a new sign-in. */
 function unseal(
   sealed: string,
   secret: Redacted.Redacted,
@@ -1364,11 +916,6 @@ function seal(token: string, secret: Redacted.Redacted): Effect.Effect<string> {
   return Effect.promise(() => symmetricEncrypt({ key: Redacted.value(secret), data: token }));
 }
 
-/**
- * GitHub's token endpoint asked for a fresh pair. The answer is 200 either
- * way, so a refusal is read out of the body: a retired or expired refresh
- * token is the user's to mend by signing in again, not an outage.
- */
 const refreshTokens = /* @__PURE__ */ Effect.fn("web/githubRefreshTokens")(function* (
   settings: ReadySettings,
   module: GitHub["Service"],
@@ -1386,10 +933,6 @@ const refreshTokens = /* @__PURE__ */ Effect.fn("web/githubRefreshTokens")(funct
   return answer;
 });
 
-/**
- * The row's token, or a refreshed one written back in its place. Runs inside
- * the caller's transaction, on the locked row.
- */
 const tokenOfRow = /* @__PURE__ */ Effect.fn("web/githubTokenOfRow")(function* (
   settings: ReadySettings,
   module: GitHub["Service"],
@@ -1399,12 +942,10 @@ const tokenOfRow = /* @__PURE__ */ Effect.fn("web/githubTokenOfRow")(function* (
   GitHubUnavailable | GitHubSignInRequired | StoreFailure,
   DatabaseServices
 > {
-  // A row without an access token is one whose authorization was revoked.
   if (row.accessToken === null) {
     return yield* new GitHubSignInRequired({ reason: SIGN_IN_REQUIRED.NO_GITHUB_ACCOUNT });
   }
 
-  // A row without a refresh token is the OAuth App's from before the GitHub App.
   if (row.refreshToken === null || row.accessTokenExpiresAt === null) {
     return yield* new GitHubSignInRequired({ reason: SIGN_IN_REQUIRED.BEFORE_THE_APP });
   }
@@ -1434,15 +975,6 @@ const tokenOfRow = /* @__PURE__ */ Effect.fn("web/githubTokenOfRow")(function* (
   return Redacted.make(fresh.access_token);
 });
 
-/**
- * The installer's expiring pair kept as their account's GitHub row, as
- * Better Auth's `linkSocial` keeps a link: the GitHub user read on the token
- * (`GET /user`), and the row for that user refreshed where the account holds
- * one, or written where it holds none. False, and nothing written, where
- * another account holds that GitHub user, as `linkSocial` refuses with
- * `account_already_linked_to_different_user`. The rows are locked while the
- * holder is decided, so two installs at once settle one after the other.
- */
 const keepInstallerTokens = /* @__PURE__ */ Effect.fn("web/githubKeepInstallerTokens")(function* (
   settings: ReadySettings,
   installer: GitHubClient,
@@ -1483,14 +1015,8 @@ const keepInstallerTokens = /* @__PURE__ */ Effect.fn("web/githubKeepInstallerTo
   );
 });
 
-/** What the App's own `@repo/github` client is built over: the instance's client to GitHub and the holds every instance shares. */
 type GitHubAppNeeds = HttpClient.HttpClient | GitHubHoldStore;
 
-/**
- * The service over the settings, with the App's `@repo/github` client built
- * once for the instance where the settings name an App; with none, every
- * read of it answers `GitHubAppNotConfigured`.
- */
 function githubAppService(
   settings: GitHubAppSettings | undefined,
   missing: readonly string[],
@@ -1538,7 +1064,6 @@ function githubAppServiceOver(
         )
       : Effect.succeed({ ...settings, signingKey });
 
-  // Note that the module is built wherever settings are, so a ready App always holds one.
   const githubModule = Effect.flatMap(ready, () =>
     module === undefined
       ? Effect.die("a configured App holds no GitHub client")
@@ -1552,7 +1077,6 @@ function githubAppServiceOver(
     return Redacted.make(signAppJwt(app, now));
   });
 
-  /** One of `@repo/github`'s member-token operations, run on the module and on the members' tokens the store keeps under the deployment's ring. */
   const onMemberTokens = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
       const module = yield* githubModule;
@@ -1601,12 +1125,6 @@ function githubAppServiceOver(
       return Option.map(record, installationOf);
     });
 
-  /**
-   * A bearer for the installation, cut as asked, with `lifetime` of its hour
-   * left at least: the token `@repo/github` keeps for the same cut where it
-   * has that left, else one minted as the App, beside the module's client
-   * for the same grant, which signs with that token.
-   */
   const mint = (
     installationId: number,
     request: InstallationTokenRequest,
@@ -1628,19 +1146,9 @@ function githubAppServiceOver(
       return bearer;
     });
 
-  /** The bearer for a token a member holds: the module's client for that member, and the token. */
   const memberBearer = (token: Redacted.Redacted) =>
     Effect.map(githubModule, (module): GitHubBearer => ({ client: module.asMember(token), token }));
 
-  /**
-   * The workspace's connected installation as GitHub holds it now, its
-   * stored status written to match where the two differ. Note that we mend
-   * the status on every read, because GitHub never redelivers a failed
-   * installation delivery on its own, and Settings reads the stored status:
-   * a missed removal or suspension, or a missed return, is set right by the
-   * next chip opened or agent started rather than never. A row a webhook
-   * or a connect moved while GitHub was being asked is left as it stands.
-   */
   const connectedInstallation = (connected: WorkspaceInstallation) =>
     Effect.gen(function* () {
       const reached = yield* installation(connected.installationId);
@@ -1656,13 +1164,6 @@ function githubAppServiceOver(
       return reached;
     });
 
-  /**
-   * The installations connected to the workspace that GitHub still runs, as
-   * GitHub holds them now, the first linked first: each one the workspace
-   * holds is read, its status mended, and one GitHub no longer knows or its
-   * account suspended is left out, since GitHub mints a suspended
-   * installation no token to list with.
-   */
   const liveWorkspaceInstallations = (organizationId: string) =>
     Effect.gen(function* () {
       const connected = yield* installationsOfWorkspace(organizationId);
@@ -1671,14 +1172,6 @@ function githubAppServiceOver(
       return read.flatMap((one) => (Option.isSome(one) && !one.value.suspended ? [one.value] : []));
     });
 
-  /**
-   * The workspace's installation on the owner as GitHub holds it now, found
-   * among those connected to the workspace alone: the ones whose stored
-   * login names the owner are read first, then the rest, since an account
-   * renamed on GitHub keeps its old login in the store. Each one read has
-   * its status mended. Answers too every installation read that GitHub
-   * still runs, and whether the one the store names on the owner lapsed.
-   */
   const installationOnOwner = (connected: readonly WorkspaceInstallation[], owner: string) =>
     Effect.gen(function* () {
       const named = connected.filter((one) => sameName(one.accountLogin, owner));
@@ -1706,25 +1199,12 @@ function githubAppServiceOver(
       return { onOwner: Option.none<GitHubInstallation>(), running, lapsedOnOwner };
     });
 
-  /** The installation's repositories, every one, read on a token minted for the listing alone. */
   const repositoriesOf = (reached: GitHubInstallation) =>
     Effect.flatMap(
       mint(reached.id, { permissions: INSTALLATION_TOKEN_PERMISSIONS.LIST }, TOKEN_LIFE.READ),
       (minted) => repositoriesOnInstallationToken(minted.client),
     );
 
-  /**
-   * The one repository named, where the installation was given it: read on
-   * a token minted for that repository alone, which GitHub refuses (422)
-   * for a name the installation does not reach, and answered under the name
-   * asked; none where GitHub refuses the mint so, or reads no such
-   * repository (404). Note that we mint for the name rather than read it on
-   * the listing's token, because an installation token reads any public
-   * repository, so only the mint says the installation was given it; and
-   * that we read the one repository rather than page the listing to it,
-   * because an installation of a few hundred repositories took seconds to
-   * page through, one request out at a time.
-   */
   const givenRepositoryOf = (reached: GitHubInstallation, fullName: string) =>
     Effect.gen(function* () {
       const parts = repositoryParts(fullName);
@@ -1756,7 +1236,6 @@ function githubAppServiceOver(
       );
     });
 
-  /** Every running installation's repositories, read whole, with the installations themselves; none where none runs. */
   const workspaceListing = (organizationId: string) =>
     Effect.gen(function* () {
       const live = yield* liveWorkspaceInstallations(organizationId);
@@ -1774,18 +1253,6 @@ function githubAppServiceOver(
       });
     });
 
-  /**
-   * The repository a name the installation no longer lists stood for, where
-   * GitHub renamed or transferred it and the installation reaches it under
-   * its name now; nothing where GitHub answers that name with no repository
-   * the installation reaches (404), or refuses it (403). GitHub answers a
-   * read of a repository under a name it left behind with a redirect to it
-   * (https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#follow-redirects),
-   * which the client follows, on a token minted for the installation that
-   * reads no repository it was not given; any other failure is GitHub's
-   * and fails the reach. Every name the store keeps of it is relabeled to
-   * its name now (`@repo/database/models/github-repositories`).
-   */
   const movedOnInstallation = (reached: GitHubInstallation, fullName: string) =>
     Effect.gen(function* () {
       const minted = yield* mint(
@@ -1811,12 +1278,6 @@ function githubAppServiceOver(
       return Option.some(repositoryOf(record));
     });
 
-  /**
-   * The repository a name no installation of the workspace lists stood for,
-   * and the installation that reaches it under its name now, asked of each
-   * installation given in turn, since a transfer moves it to another
-   * account's; nothing where none reaches it.
-   */
   const reachMoved = (installations: readonly GitHubInstallation[], fullName: string) =>
     Effect.gen(function* () {
       for (const installation of installations) {
@@ -1836,15 +1297,6 @@ function githubAppServiceOver(
       return Option.none<ReachResult>();
     });
 
-  /**
-   * The repository and the installation it is reached through, where the
-   * workspace's installation on its owner reaches it, or why it does not:
-   * only an installation of this workspace on the owner can reach it, never
-   * another workspace's, and the repository is read on a token minted for
-   * it alone (`givenRepositoryOf`). With none on the owner, the workspace's connection
-   * lapsed where the one on the owner or every one it holds no longer runs,
-   * and is on another account otherwise, named where it holds one alone.
-   */
   const installationReach = (organizationId: string, fullName: string) =>
     Effect.gen(function* () {
       const [owner = ""] = fullName.split("/");
@@ -1884,7 +1336,6 @@ function githubAppServiceOver(
       if (Option.isSome(given)) {
         const repository = given.value;
 
-        // Note that the id is recorded under the name it is reached by, so a rename GitHub reports later relabels it.
         if (repository.id !== undefined) {
           yield* noteGitHubRepository({
             id: repository.id,
@@ -1914,7 +1365,6 @@ function githubAppServiceOver(
 
       if (Option.isSome(transferred)) return transferred.value;
 
-      // Note that an installation given only some repositories cannot tell one it was never given from one deleted, so it asks for the one GitHub can mend.
       return unreached(
         onOwner.repositorySelection === GITHUB_REPOSITORY_SELECTION.SELECTED
           ? {
@@ -1926,7 +1376,32 @@ function githubAppServiceOver(
       );
     });
 
-  /** Why the member's own token does not reach the repository, as the wire spells it. */
+  const uncheckedIn = (organizationId: string) =>
+    Effect.map(
+      uncheckedAppRepositoryNames(organizationId),
+      (names) => new Set(names.map((name) => name.toLowerCase())),
+    );
+
+  const checkedInstallationReach = (organizationId: string, fullName: string) =>
+    Effect.gen(function* () {
+      const reached = yield* installationReach(organizationId, fullName);
+
+      if (Result.isFailure(reached)) return reached;
+      const unchecked = yield* uncheckedIn(organizationId);
+      const named = reached.success.repository.fullName;
+
+      if (!unchecked.has(fullName.toLowerCase()) && !unchecked.has(named.toLowerCase())) {
+        return reached;
+      }
+
+      const refused: ReachResult = Result.fail({
+        reason: REPOSITORY_UNREACHED.UNCHECKED,
+        repository: fullName,
+      });
+
+      return refused;
+    });
+
   const unreachedOnToken = (fullName: string, unreached: MemberTokenUnreached): ReachResult => {
     if (unreached.reason === MEMBER_TOKEN_UNREACHED.TOKEN_SSO) {
       return Result.fail({ ...unreached, repository: fullName });
@@ -1935,18 +1410,10 @@ function githubAppServiceOver(
     return Result.fail({ reason: unreached.reason, repository: fullName });
   };
 
-  /**
-   * The repository as the workspace's installation reaches it, which always
-   * wins; else as the member's own token reaches it, the token's why
-   * standing where they keep one and it does not (`@repo/github`'s
-   * `reachRepository`). A repository the token read is noted under the name
-   * it reads by now, since GitHub answers a name it renamed or transferred
-   * away under the name now, which the store's names move to.
-   */
   const reach = (organizationId: string, fullName: string, member: string | undefined) =>
     Effect.gen(function* () {
       const reached = yield* onMemberTokens(
-        reachRepository(fullName, member, installationReach(organizationId, fullName)),
+        reachRepository(fullName, member, checkedInstallationReach(organizationId, fullName)),
       );
 
       if (reached.by === REACHED_BY.INSTALLATION) return reached.answer;
@@ -1976,11 +1443,6 @@ function githubAppServiceOver(
       return reachedOn;
     });
 
-  /**
-   * GitHub's token endpoint asked to exchange a web flow's code, on the same
-   * terms as a refresh: the answer is 200 either way, so a refusal is read
-   * out of the body, and is none.
-   */
   const exchangeCode = (app: ReadySettings, returned: GitHubAuthorizeReturn) =>
     Effect.gen(function* () {
       const module = yield* githubModule;
@@ -1997,7 +1459,6 @@ function githubAppServiceOver(
       return "error" in answer ? Option.none() : Option.some(answer);
     });
 
-  /** The user access token alone, or the whole authorization it names, revoked under the App's client credentials. */
   const revokeAuthorization = (
     app: ReadySettings,
     token: Redacted.Redacted<string>,
@@ -2009,13 +1470,7 @@ function githubAppServiceOver(
         .pipe(Effect.mapError(() => new GitHubUnavailable({ reason: GITHUB_FAILURE.TRANSPORT }))),
     );
 
-  /**
-   * The kept reads of one instance, and what answers through them. Note
-   * that only a mint reads the kept reach: what answers a member whether a
-   * repository is reached, and why not, reads GitHub afresh.
-   */
   return Effect.gen(function* () {
-    // Note that a lookup runs in the member's lane whoever missed first, because every asker of its key waits on it.
     const reaches = yield* Cache.makeWith(
       (key: ReachKey) => reach(key.organizationId, key.fullName, key.member),
       {
@@ -2026,32 +1481,33 @@ function githubAppServiceOver(
       },
     );
 
-    /**
-     * The kept reach of the repository, where the store still links its
-     * installation to the workspace and running; a reach afresh otherwise.
-     * Note that we read the links on every ask, because an installation the
-     * workspace disconnected, or one GitHub replaced, removed, or suspended
-     * as a webhook told the store, must stop minting at once rather than
-     * when the kept reach lapses. A reach on the member's token stands
-     * while the workspace links no running installation on the repository's
-     * owner, since the App wins the moment one is connected; the token it
-     * names is read afresh at each use.
-     */
+    const installations = yield* Cache.makeWith(installation, {
+      capacity: KEPT.CAPACITY,
+      requireServicesAt: "lookup",
+      timeToLive: (exit) =>
+        Exit.isSuccess(exit) && Option.isSome(exit.value) ? KEPT.REACH_TTL : Duration.zero,
+    });
+
     const standingReach = (key: ReachKey) =>
       Effect.gen(function* () {
         const kept = yield* Cache.get(reaches, key);
 
         if (Result.isFailure(kept)) return kept;
-        // Note that the links are read after the reach, because a reach afresh mends a stale status first.
         const linked = yield* installationsOfWorkspace(key.organizationId);
         const running = linked.filter((one) => one.status === GITHUB_INSTALLATION_STATUS.ACTIVE);
         const [owner = ""] = key.fullName.split("/");
         const reached = kept.success;
+        const unchecked = yield* uncheckedIn(key.organizationId);
+
+        const uncheckedHere =
+          unchecked.has(key.fullName.toLowerCase()) ||
+          unchecked.has(reached.repository.fullName.toLowerCase());
 
         const stands =
           reached.access === GITHUB_ACCESS.TOKEN
-            ? !running.some((one) => sameName(one.accountLogin, owner))
-            : running.some((one) => one.installationId === reached.installation.id);
+            ? uncheckedHere || !running.some((one) => sameName(one.accountLogin, owner))
+            : !uncheckedHere &&
+              running.some((one) => one.installationId === reached.installation.id);
 
         if (stands) return kept;
         yield* Cache.invalidate(reaches, key);
@@ -2059,7 +1515,6 @@ function githubAppServiceOver(
         return yield* Cache.get(reaches, key);
       });
 
-    /** The member's own token, read afresh, and whose it is; none where they no longer keep one GitHub accepts. */
     const memberReadToken = (member: string) =>
       Effect.map(
         onMemberTokens(memberToken(member)),
@@ -2076,21 +1531,12 @@ function githubAppServiceOver(
         ),
       );
 
-    /** The member's own token for a repository reached on it, on the terms of `memberReadToken`. */
     const memberRepositoryToken = (reached: ReachedOnToken) =>
       Effect.map(
         memberReadToken(reached.member),
         Option.map((held): GitHubRepositoryToken => ({ repository: reached.repository, ...held })),
       );
 
-    /**
-     * A token for the one repository the workspace or the member reaches:
-     * minted as the App, cut to the permissions chosen for its installation
-     * and kept as asked, where the installation reaches it, or the member's
-     * own where only their token does; none where neither reaches it, or
-     * where its installation grants none of what the token is for, since
-     * GitHub refuses a mint naming a permission not granted.
-     */
     const repositoryToken = (
       organizationId: string,
       fullName: string,
@@ -2125,11 +1571,6 @@ function githubAppServiceOver(
         });
       });
 
-    /**
-     * The repositories named reached through the one installation that
-     * reaches the first, each on the reach given (`reach` afresh, or
-     * `standingReach` for a mint), or the first that is not, and why.
-     */
     const setReach = <R>(
       fullNames: readonly string[],
       reachOf: (fullName: string) => Effect.Effect<ReachResult, GitHubWorkspaceReadFailure, R>,
@@ -2213,7 +1654,6 @@ function githubAppServiceOver(
           const installerBearer = yield* memberBearer(token);
           const installations = yield* installationsOnToken(installerBearer.client);
 
-          // Note that a token without a refresh token is never kept, because no read of the row takes one (`tokenOfRow`).
           const kept =
             Option.isSome(installer) && "refresh_token" in tokens
               ? yield* keepInstallerTokens(app, installerBearer.client, installer.value, tokens)
@@ -2224,10 +1664,16 @@ function githubAppServiceOver(
           return Option.some(installations);
         }),
       workspaceRepositories: (organizationId) =>
-        Effect.map(
-          workspaceListing(organizationId),
-          Option.map((listing) => listing.repositories),
-        ),
+        Effect.gen(function* () {
+          const listed = yield* workspaceListing(organizationId);
+
+          if (Option.isNone(listed)) return Option.none<readonly GitHubRepository[]>();
+          const unchecked = yield* uncheckedIn(organizationId);
+
+          return Option.some(
+            listed.value.repositories.filter((one) => !unchecked.has(one.fullName.toLowerCase())),
+          );
+        }),
       workspaceListing,
       memberRepositories: (member) =>
         Effect.map(
@@ -2289,7 +1735,6 @@ function githubAppServiceOver(
           if (Result.isFailure(reached)) return Result.fail(reached.failure);
           const [first] = reached.success;
 
-          // Note that a set names its first repository, so an empty one is a caller's bug.
           if (first === undefined) return yield* Effect.die("a set of repositories names none");
           const on = first.installation;
 
@@ -2312,6 +1757,52 @@ function githubAppServiceOver(
 
           return Result.succeed(token);
         }),
+      workspaceWriteToken: (organizationId) =>
+        Effect.gen(function* () {
+          const linked = yield* installationsOfWorkspace(organizationId);
+          const first = linked.find((one) => one.status === GITHUB_INSTALLATION_STATUS.ACTIVE);
+
+          if (first === undefined) return Option.none();
+          const kept = yield* Cache.get(installations, first.installationId);
+
+          if (Option.isNone(kept) || kept.value.suspended) return Option.none();
+          const on = kept.value;
+          const unchecked = yield* uncheckedIn(organizationId);
+
+          const narrowed = [...unchecked].some(
+            (name) =>
+              on.accountLogin === undefined || sameName(name.split("/")[0] ?? "", on.accountLogin),
+          );
+
+          const checked = narrowed
+            ? (yield* repositoriesOf(on))
+                .filter((one) => !unchecked.has(one.fullName.toLowerCase()))
+                .toSorted((left, right) => right.updatedAt - left.updatedAt)
+            : undefined;
+
+          if (checked !== undefined && checked.length === 0) return Option.none();
+
+          if (checked !== undefined && checked.length > TOKEN_REPOSITORIES_MAX) {
+            yield* Effect.logWarning(
+              `a workspace token names ${TOKEN_REPOSITORIES_MAX} of ${checked.length} checked repositories`,
+            );
+          }
+
+          const repositories = checked?.slice(0, TOKEN_REPOSITORIES_MAX).map((one) => one.name);
+
+          const bearer = yield* mint(
+            on.id,
+            {
+              ...(repositories === undefined ? undefined : { repositories }),
+              permissions: on.ciReadable
+                ? INSTALLATION_TOKEN_PERMISSIONS.WRITE_READING_CI
+                : INSTALLATION_TOKEN_PERMISSIONS.WRITE,
+            },
+            TOKEN_LIFE.SANDBOX,
+          );
+
+          return Option.some({ bearer, account: on.accountLogin });
+        }),
       repositoriesPullRequestTokens: (organizationId, fullNames) =>
         Effect.gen(function* () {
           const byInstallation = new Map<number, ReachedThroughApp[]>();
@@ -2321,7 +1812,6 @@ function githubAppServiceOver(
               new ReachKey({ organizationId, fullName, member: undefined }),
             );
 
-            // Note that with no member named only the App reaches a repository, so a token reach is none here.
             if (Result.isFailure(reached) || reached.success.access !== GITHUB_ACCESS.APP) continue;
             const on = reached.success.installation.id;
             byInstallation.set(on, [...(byInstallation.get(on) ?? []), reached.success]);
@@ -2387,21 +1877,6 @@ function githubAppServiceOver(
   });
 }
 
-function presentRedacted(value: Option.Option<Redacted.Redacted>): Redacted.Redacted | undefined {
-  const named = text(Option.getOrUndefined(Option.map(value, Redacted.value)));
-
-  return named === undefined ? undefined : Redacted.make(named);
-}
-
-/**
- * The App as this deployment's environment configures it, read as the
- * services are built and not at each invocation, on the same terms as
- * `hostedEnvironment`. A deployment missing any of the six values builds the
- * service all the same and every read of it answers `GitHubAppNotConfigured`
- * naming what was missing, because every function bundle loads this layer
- * and a bundle must load with nothing configured. Members' own tokens open
- * under the ring `HostedEnvironment` read.
- */
 export const githubAppFromEnvironment: Layer.Layer<
   GitHubApp,
   Config.ConfigError,
@@ -2422,9 +1897,9 @@ export const githubAppFromEnvironment: Layer.Layer<
         appId: present(read.appId),
         slug: present(read.slug),
         clientId: present(read.clientId),
-        clientSecret: presentRedacted(read.clientSecret),
-        privateKey: presentRedacted(read.privateKey),
-        sessionSecret: presentRedacted(read.sessionSecret),
+        clientSecret: presentSecret(read.clientSecret),
+        privateKey: presentSecret(read.privateKey),
+        sessionSecret: presentSecret(read.sessionSecret),
       };
 
       const missing = [

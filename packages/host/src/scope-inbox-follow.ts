@@ -3,13 +3,20 @@ import {
   inboxInOrder,
   inboxOfLiveRows,
   type ScopeInboxLiveAnswer,
+  type ScopeInboxLiveRows,
   TASK_INBOX_READ,
 } from "@repo/features/inbox-live";
-import type { InboxItem } from "@repo/features/inbox-wire";
+import {
+  INBOX_BOUNDS,
+  INBOX_STATUS,
+  type InboxItem,
+  inboxItemSchema,
+} from "@repo/features/inbox-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import type { EntityPool, HeldRows, RowKind } from "@repo/sync";
-import { Data, Effect, Equal, RcMap, type Scope, Stream, SubscriptionRef } from "effect";
+import { type EntityPool, ephemeral, type HeldRows, NOT_KEPT, type RowKind } from "@repo/sync";
+import { Data, Effect, Equal, RcMap, Schema, type Scope, Stream, SubscriptionRef } from "effect";
 import { type AppHolderInboxes, NO_HOLDER_INBOXES } from "./app-state.js";
+import { type HeldKeeping, type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import {
   INBOX_ITEM,
   type InboxChange,
@@ -24,104 +31,249 @@ import {
   LIVE_STATE,
   type LiveState,
   restarting,
+  type SyncStanding,
+  syncIdOf,
   type TxWait,
 } from "./live-follow.js";
 
-/**
- * scope-inbox-follow.ts -- a plan's inbox followed for main over the service's held poll while a window holds it, and told whole on the app state as it changes.
- *
- * The host follows the scope's live read (`live-follow.ts`) the first time
- * the scope is held, stands its items in the sync engine's pool
- * (`inbox-collections.ts`'s `INBOX_ITEM`), which every inbox write is drawn
- * over, takes each answer's rows as its poll answers, and tells the items
- * as they stand after each answer and each write drawn over them. One the account does
- * not reach is not found, as the held read said. A window holds the scopes
- * it chose (`holderInboxes`, on `live-collection.ts`'s `heldSlice`), and
- * the host keeps the few let go latest followed, so a window stepping back
- * to one draws it from where it stands; every held scope is told whole on
- * the one slice the windows draw (`LIVE_READ.HOLDER_INBOX`).
- */
-
-/** Which inbox: one plan's, by its id. */
 export class InboxScopeKey extends Data.Class<{
   readonly kind: InboxScopeKind;
   readonly id: string;
 }> {}
 
-/** Where a scope's items stand as the follow last delivered them, a standing write's among them. */
+const KEPT_INBOXES = 50;
+
 interface LiveInbox {
   readonly items: readonly InboxItem[];
+  readonly confirmed?: readonly InboxItem[];
+  readonly laid: boolean;
 }
 
-/** What a scope's read is answered from. */
 type Standing =
   | {
       readonly kind: typeof LIVE_STATE.LIVE;
       readonly inbox: SubscriptionRef.SubscriptionRef<ScopeInboxState>;
     }
-  | { readonly kind: typeof LIVE_STATE.REFUSED; readonly failure: AgentCallFailure };
+  | {
+      readonly kind: typeof LIVE_STATE.REFUSED;
+      readonly failure: AgentCallFailure;
+      readonly forgets: boolean;
+    };
 
-/** Why a scope's read is refused: not found, or unanswered. */
 type AgentCallFailure = typeof AGENT_CALL_FAILURE.NOT_FOUND | typeof AGENT_CALL_FAILURE.UNANSWERED;
 
-/** A follow before its first rows, with them, or stopped for good. */
 type ScopeInboxState = LiveState<{ readonly inbox: LiveInbox }>;
 
+interface SyncedInbox {
+  readonly at: string;
+  readonly items: readonly InboxItem[];
+}
+
+const syncedInboxSchema = Schema.Struct({
+  at: Schema.String,
+  items: Schema.Array(inboxItemSchema),
+});
+
+export interface ScopeInboxCursors {
+  readonly synced: (userId: string, scope: InboxScopeKey) => SyncedInbox | undefined;
+  readonly stand: (userId: string, scope: InboxScopeKey, synced: SyncedInbox | undefined) => void;
+}
+
+export function scopeInboxCursors(): ScopeInboxCursors {
+  const byAccount = new Map<string, Map<InboxScopeKind, Map<string, SyncedInbox>>>();
+
+  const scopesOf = (userId: string, kind: InboxScopeKind) => {
+    const kinds = byAccount.get(userId) ?? new Map<InboxScopeKind, Map<string, SyncedInbox>>();
+    byAccount.set(userId, kinds);
+    const scopes = kinds.get(kind) ?? new Map<string, SyncedInbox>();
+    kinds.set(kind, scopes);
+
+    return scopes;
+  };
+
+  return {
+    synced: (userId, scope) => byAccount.get(userId)?.get(scope.kind)?.get(scope.id),
+    stand: (userId, scope, synced) => {
+      const scopes = scopesOf(userId, scope.kind);
+      scopes.delete(scope.id);
+
+      if (synced === undefined) return;
+      scopes.set(scope.id, synced);
+
+      for (const id of [...scopes.keys()].slice(0, Math.max(0, scopes.size - KEPT_INBOXES))) {
+        scopes.delete(id);
+      }
+    },
+  };
+}
+
+export function keptScopeInboxes(
+  store: HeldKeptStore,
+  cursors: ScopeInboxCursors,
+  accountId: () => string | undefined,
+): HeldKept<InboxScopeKey, readonly InboxItem[]> {
+  const kept = keptHeld(store, {
+    read: "taskInbox",
+    version: 1,
+    entries: KEPT_INBOXES,
+    keyOf: (scope: InboxScopeKey) => JSON.stringify([scope.kind, scope.id]),
+    schema: syncedInboxSchema,
+    keptOf: (synced: SyncedInbox) => synced,
+    rowsOf: (synced): SyncedInbox => synced,
+  });
+
+  return {
+    loaded: (scope) =>
+      Effect.gen(function* () {
+        const userId = accountId();
+
+        if (userId === undefined) return undefined;
+        const standing = cursors.synced(userId, scope);
+
+        if (standing !== undefined) return standing.items;
+        const synced = yield* kept.loaded(scope);
+
+        if (synced === undefined) return undefined;
+        cursors.stand(userId, scope, synced);
+
+        return synced.items;
+      }),
+    keep: (scope, items) =>
+      Effect.suspend(() => {
+        const userId = accountId();
+        const synced = userId === undefined ? undefined : cursors.synced(userId, scope);
+
+        return synced !== undefined && Equal.equals(synced.items, items)
+          ? kept.keep(scope, synced)
+          : Effect.void;
+      }),
+    forget: (scope) =>
+      Effect.andThen(
+        Effect.sync(() => {
+          const userId = accountId();
+
+          if (userId !== undefined) cursors.stand(userId, scope, undefined);
+        }),
+        kept.forget(scope),
+      ),
+  };
+}
+
+function joinedItems(
+  held: ReadonlyMap<string, InboxItem>,
+  moved: readonly InboxItem[],
+  gone: readonly string[],
+): Map<string, InboxItem> {
+  const joined = new Map(held);
+
+  for (const id of gone) joined.delete(id);
+
+  for (const item of moved) joined.set(item.id, item);
+
+  return joined;
+}
+
+function withinBound(held: Map<string, InboxItem>): Map<string, InboxItem> {
+  const settled = inboxInOrder(
+    [...held.values()].filter((item) => item.status !== INBOX_STATUS.OPEN),
+  );
+
+  for (const item of settled.slice(INBOX_BOUNDS.MAX_ITEMS_READ)) held.delete(item.id);
+
+  return held;
+}
+
+interface ScopeSync {
+  readonly standing: (
+    rows: ScopeInboxLiveRows,
+    stood: SyncStanding | undefined,
+  ) => readonly InboxItem[];
+  readonly synced: () => boolean;
+}
+
+function scopeSync(
+  bySync: boolean,
+  from: SyncedInbox | undefined,
+  stand: (synced: SyncedInbox) => void,
+): ScopeSync {
+  let held = from === undefined ? undefined : new Map(from.items.map((item) => [item.id, item]));
+  let synced = false;
+
+  return {
+    standing: (rows, stood) => {
+      const answer = inboxOfLiveRows(rows);
+
+      if (!bySync) return answer;
+      synced = stood !== undefined;
+
+      const joined =
+        stood?.past !== undefined && held !== undefined
+          ? joinedItems(held, answer, stood.gone)
+          : new Map(answer.map((item) => [item.id, item]));
+
+      held = withinBound(joined);
+      const items = inboxInOrder([...held.values()]);
+
+      if (stood !== undefined) stand({ at: stood.next, items });
+
+      return items;
+    },
+    synced: () => synced,
+  };
+}
+
 export interface ScopeInboxDependencies {
-  /** The scope's read for the account named, its rows inline, held past `after` where it names one; not found, signed out, or a failure where the service answered none. */
   readonly seal: (
     scope: InboxScopeKey,
     poll: boolean,
     userId: string,
     after?: string,
+    sync?: string,
   ) => Effect.Effect<ScopeInboxLiveAnswer | { readonly failure: string }>;
-  /** The account signed in now, which a follow is read for from its first read on; none where nobody is. */
   readonly accountId: () => string | undefined;
-  /** The sync engine's pool, which each scope's items stand in while it is followed. */
   readonly pool: EntityPool;
-  /** The kind a scope's items stand on: the Inbox's own (`INBOX_ITEM`) unless said otherwise, which a test may name otherwise. */
   readonly kind?: RowKind<PlacedInboxItem, InboxChange>;
+  readonly cursors?: ScopeInboxCursors;
 }
 
-/** The follows the windows' reads share, each held while read and a while after. */
 export type ScopeInboxes = RcMap.RcMap<InboxScopeKey, Standing>;
 
-/** The map a composer holds for as long as it stands. Note that a scope's follow goes with its last reader, since what keeps one standing for a window coming back is the held lifetime (`holderInboxes`). */
 export function scopeInboxes(
   dependencies: ScopeInboxDependencies,
 ): Effect.Effect<ScopeInboxes, never, Scope.Scope> {
   return RcMap.make({
     lookup: (scope: InboxScopeKey) =>
       Effect.gen(function* () {
-        // The account the follow starts for, which every renewal and poll names, so one under another's session is refused as signed out.
         const userId = dependencies.accountId();
+        const cursors = dependencies.cursors;
+        const bySync = userId !== undefined;
+        const stood = bySync ? cursors?.synced(userId, scope) : undefined;
+        const from = stood !== undefined && /^\d+$/.test(stood.at) ? stood : undefined;
 
-        const seal = (poll: boolean, after?: string) =>
+        const sync = scopeSync(bySync, from, (synced) => {
+          if (userId !== undefined) cursors?.stand(userId, scope, synced);
+        });
+
+        const seal = (poll: boolean, after?: string, sync?: string) =>
           userId === undefined
             ? Effect.succeed(LIVE_SIGNED_OUT)
-            : dependencies.seal(scope, poll, userId, after);
-
-        const first = yield* seal(false);
-
-        if ("failure" in first) {
-          const failure =
-            first.failure === AGENT_CALL_FAILURE.NOT_FOUND
-              ? AGENT_CALL_FAILURE.NOT_FOUND
-              : AGENT_CALL_FAILURE.UNANSWERED;
-
-          return { kind: LIVE_STATE.REFUSED, failure } as const;
-        }
+            : dependencies.seal(scope, poll, userId, after, sync);
 
         const inbox = yield* SubscriptionRef.make<ScopeInboxState>({ kind: LIVE_STATE.WAITING });
         let wait: TxWait | undefined;
         let answered = false;
+        let laid = false;
+        let confirmed: readonly InboxItem[] | undefined;
 
-        // Note that nothing is told before the read first answers, since a write drawn on no items shows nothing of the scope.
         const drawn: Effect.Effect<void> = Effect.suspend(() =>
           answered
             ? SubscriptionRef.set(inbox, {
                 kind: LIVE_STATE.STANDING,
-                inbox: { items: inboxInOrder(items.rows().map(itemOf)) },
+                inbox: {
+                  items: inboxInOrder(items.rows().map(itemOf)),
+                  laid,
+                  ...(confirmed === undefined ? undefined : { confirmed }),
+                },
               })
             : Effect.void,
         );
@@ -129,6 +281,7 @@ export function scopeInboxes(
         const items: HeldRows<PlacedInboxItem, InboxChange> = yield* dependencies.pool.stand(
           dependencies.kind ?? INBOX_ITEM,
           {
+            kept: ephemeral(NOT_KEPT.HOLDER),
             redraw: () => drawn,
             confirmation: () => {
               const handed = wait;
@@ -138,25 +291,56 @@ export function scopeInboxes(
           },
         );
 
+        const placed = (each: readonly InboxItem[]) =>
+          each.map((item) => placedItem(item, scope.id));
+
+        if (from !== undefined) {
+          yield* items.answer(placed(from.items), { at: BigInt(from.at) });
+          answered = true;
+          laid = true;
+          yield* drawn;
+        }
+
+        const first = yield* seal(false, undefined, bySync ? (from?.at ?? "") : undefined);
+
+        if ("failure" in first) {
+          const failure =
+            first.failure === AGENT_CALL_FAILURE.NOT_FOUND
+              ? AGENT_CALL_FAILURE.NOT_FOUND
+              : AGENT_CALL_FAILURE.UNANSWERED;
+
+          const forgets = bySync && failure === AGENT_CALL_FAILURE.NOT_FOUND;
+
+          if (forgets && userId !== undefined) cursors?.stand(userId, scope, undefined);
+
+          return { kind: LIVE_STATE.REFUSED, failure, forgets } as const;
+        }
+
         const taken = followTakingRows(
           {
-            poll: (after) => seal(true, after),
+            poll: (after, _cursor, past) =>
+              seal(true, sync.synced() ? undefined : after, bySync ? past : undefined),
             onTxWait: (handed) => {
               wait = handed;
             },
           },
           first,
           TASK_INBOX_READ.rows,
-          (rows) =>
-            Effect.andThen(
-              // Note that every item a plan's inbox answers stands on that plan.
-              items.answer(inboxOfLiveRows(rows).map((item) => placedItem(item, scope.id))),
+          (rows, standing) => {
+            const standingNow = sync.standing(rows, standing);
+            const at = syncIdOf(standing);
+
+            return Effect.andThen(
+              items.answer(placed(standingNow), at === undefined ? undefined : { at }),
               Effect.suspend(() => {
                 answered = true;
+                laid = false;
+                confirmed = standing === undefined ? undefined : standingNow;
 
                 return drawn;
               }),
-            ),
+            );
+          },
         );
 
         yield* Effect.forkScoped(
@@ -168,16 +352,8 @@ export function scopeInboxes(
   });
 }
 
-/** A followed inbox as its follow tells it: its items whole, or why there are none. */
-type Told = { readonly items: readonly InboxItem[] } | { readonly failure: AgentCallFailure };
+type Told = LiveInbox | { readonly failure: AgentCallFailure; readonly forgets: boolean };
 
-/**
- * The scope's inbox followed until interrupted, each change told whole from
- * its follow once its first rows land, the same follow the reads share. One
- * the account does not reach is told not found, which ends the follow. A
- * read the service did not answer is told unanswered, and it, or a follow
- * that stopped, is let go and read again after `LIVE_RESTART`.
- */
 function followInbox(
   inboxes: ScopeInboxes,
   scope: InboxScopeKey,
@@ -188,25 +364,25 @@ function followInbox(
       const standing = yield* RcMap.get(inboxes, scope);
 
       if (standing.kind === LIVE_STATE.REFUSED) {
-        yield* tell({ failure: standing.failure });
+        yield* tell({ failure: standing.failure, forgets: standing.forgets });
 
         return standing.failure === AGENT_CALL_FAILURE.NOT_FOUND;
       }
 
-      // Note that a delivery that moved nothing is told nobody, every item compared whole, its thread's messages and files among it.
       yield* SubscriptionRef.changes(standing.inbox).pipe(
         Stream.takeWhile((state) => state.kind !== LIVE_STATE.BROKEN),
         Stream.filter((state) => state.kind === LIVE_STATE.STANDING),
         Stream.map((state) => state.inbox),
-        Stream.changesWith((one, other) => Equal.equals(one.items, other.items)),
-        Stream.runForEach((inbox) => tell({ items: inbox.items })),
+        Stream.changesWith(
+          (one, other) => one.laid === other.laid && Equal.equals(one.items, other.items),
+        ),
+        Stream.runForEach(tell),
       );
 
       return false;
     }),
   );
 
-  // Note that a follow that goes on is let go before the wait, so the next run reads it afresh.
   return restarting(
     Effect.flatMap(attempt, (ended) =>
       ended ? Effect.succeed(false) : Effect.as(RcMap.invalidate(inboxes, scope), true),
@@ -214,30 +390,35 @@ function followInbox(
   );
 }
 
-/**
- * The held lifetime over every scope's follow (`heldSlice`), told whole on
- * the held inboxes' slice: each scope's read as its follow last told it,
- * kept where a later read does not answer, and failed where it never
- * answered; one let go for good is told no more.
- */
 export function holderInboxes(
   inboxes: ScopeInboxes,
   dependencies: {
-    /** Whether the account gate stands open, so a follow may read. */
     readonly gate: () => boolean;
     readonly tell: (held: AppHolderInboxes) => void;
+    readonly kept: HeldKeeping<InboxScopeKey, readonly InboxItem[]>;
   },
 ): Effect.Effect<HeldSlice<InboxScopeKey>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.HOLDER_INBOX, InboxScopeKey>({
+    kept: dependencies.kept,
     empty: NO_HOLDER_INBOXES,
     path: (scope) => [scope.kind, scope.id],
     gate: dependencies.gate,
     tell: dependencies.tell,
     follow: (scope, answers) =>
       followInbox(inboxes, scope, (told) =>
-        Effect.sync(() =>
-          "failure" in told ? answers.unanswered() : answers.answered(told.items),
-        ),
+        Effect.sync(() => {
+          if ("failure" in told) {
+            if (told.forgets) answers.refused();
+            else answers.unanswered();
+
+            return;
+          }
+
+          const { items, confirmed } = told;
+
+          if (told.laid) answers.redrawn(items);
+          else answers.answered(items, confirmed === undefined ? undefined : () => confirmed);
+        }),
       ),
   });
 }

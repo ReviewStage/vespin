@@ -1,0 +1,18 @@
+appId: dev.vespin.ios
+env:
+  ROTATES: ${ROTATES || 'true'}
+---
+- runFlow:
+    file: show-sidebar.yaml
+- runFlow:
+    when:
+      true: ${ROTATES == 'true'}
+    commands:
+      - assertVisible:
+          id: "workspace-switcher"
+- runFlow:
+    when:
+      true: ${ROTATES != 'true'}
+    commands:
+      - assertVisible:
+          text: "Workspace: .*"

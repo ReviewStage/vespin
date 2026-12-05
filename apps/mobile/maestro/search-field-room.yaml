@@ -1,0 +1,76 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Search
+      - tapOn: "Search Vespin"
+      - inputText: "rounding"
+      - extendedWaitUntil:
+          visible: "Ledger rounding"
+          timeout: 10000
+      - assertVisible: "space"
+      - takeScreenshot: search-field-room-typed
+      - repeat:
+          times: 4
+          commands:
+            - swipe:
+                start: 50%, 45%
+                end: 50%, 20%
+                duration: 800
+      - repeat:
+          times: 6
+          while:
+            notVisible:
+              text: "Start a task: “rounding”"
+              above:
+                text: "rounding"
+          commands:
+            - swipe:
+                start: 50%, 45%
+                end: 50%, 20%
+                duration: 800
+      - waitForAnimationToEnd
+      - assertVisible: "space"
+      - assertVisible:
+          text: "Start a task: “rounding”"
+          above:
+            text: "rounding"
+      - takeScreenshot: search-field-room-scrolled
+      - tapOn: "Start a task: “rounding”"
+      - extendedWaitUntil:
+          visible: "ada/relay"
+          timeout: 10000
+      - takeScreenshot: search-field-room-opened
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Home
+      - runFlow:
+          file: subflows/list-search.yaml
+      - tapOn: "Search tasks"
+      - inputText: "ledger"
+      - assertVisible: "Ledger rounding"
+      - assertVisible: "space"
+      - takeScreenshot: tasks-field-room-typed
+      - swipe:
+          start: 50%, 45%
+          end: 50%, 20%
+          duration: 800
+      - waitForAnimationToEnd
+      - assertVisible: "space"
+      - takeScreenshot: tasks-field-room-scrolled

@@ -1,20 +1,3 @@
-/**
- * share-sheet.tsx -- the app's half of the share extension (`share-extension/`): the snapshot of workspaces, repositories, and where a share may go that its sheet offers, written to the App Group as the app leaves the front, and the draft it kept, opened as New task once the app comes forward.
- *
- * The extension runs with no host, so it reads what New task would offer,
- * and where its Start is sent, from the snapshot the app writes
- * (`@repo/features/ios-share-wire`). The sheet opens only over another app,
- * so its reads stand only while this one is out of front, and the snapshot
- * is written as they answer and again as what they hold moves; nothing of
- * it is read in front, a launch's first frames among it. Where it
- * can't start the task itself (`@repo/host`'s `issued-token-account-source.ts`), it keeps
- * what the member wrote as a draft
- * the app opens New task on, prefilled, each time it comes forward with an
- * account signed in and no update holding the app; until then it stays. A draft kept under another account is dropped. A
- * sign-out removes both files, so nothing of the account stays where the
- * extension reads.
- */
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { CLIENT_PLATFORM } from "@repo/features/client-identity";
 import { shareDestinationsOf } from "@repo/features/ios-share-destinations";
@@ -24,6 +7,7 @@ import {
   type ShareDraftPictureFile,
   shareDraftOf,
   shareSnapshotOf,
+  snapshotDestinationsOf,
 } from "@repo/features/ios-share-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectRepositoryList, selectWorkspaces } from "@repo/host/app-state-reads";
@@ -47,24 +31,11 @@ import { APP_VERSION } from "./host/host-provider.js";
 import { useChosenInbox } from "./inbox/use-inbox.js";
 import { useAgentWindowRead, useRecentTasksRead, useTaskWindowRead } from "./tasks/task-windows.js";
 
-/** Where the share sheet's Start goes, named as this build. */
 const SHARE_SERVICE = {
   origin: SERVICE_ORIGIN,
   client: { platform: CLIENT_PLATFORM.IOS, version: APP_VERSION },
 };
 
-/**
- * What the snapshot is read from: the workspace the phone
- * works in, the tasks it names, and where a share may go there. Note that
- * each is a window of the list (`@repo/host/task-list-windows`) rather than
- * the whole of it, since a read of every task held the launch's first frame
- * at an account's size: the tasks a list newest started first leads with,
- * which hold every open task and the newest repositories
- * (`newestRepositories`), the workspace's agents not archived, which every
- * agent and Manager a share may go to stands among, and the tasks those
- * agents are on, which name their rows (`shareDestinationsOf`). Where a
- * share may go is read from the lists the Inbox reads (`useChosenInbox`).
- */
 function useShareReads() {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const chosenId = useChosenWorkspace(workspaces).chosen?.id;
@@ -87,7 +58,6 @@ function useShareReads() {
     agentTaskIds.length === 0 ? undefined : { kind: TASK_WINDOW.IDS, ids: agentTaskIds },
   );
 
-  // Note that nothing is read off the tasks until their windows have been read, so the share sheet never offers an empty list of repositories.
   const tasks = useMemo(() => {
     if (recent.status !== WINDOW_READ.ROWS) return undefined;
 
@@ -99,27 +69,51 @@ function useShareReads() {
     return [...recent.rows, ...windowRows(onTasks).filter(({ id }) => !ids.has(id))];
   }, [recent, chosenId, agentsRead.status, agentTaskIds.length, onTasks]);
 
-  const { groups: inbox } = useChosenInbox();
+  const { groups: inbox, read: inboxRead } = useChosenInbox();
 
   const destinations = useMemo(
     () =>
-      chosenId === undefined || tasks === undefined
+      chosenId === undefined || tasks === undefined || !inboxRead
         ? undefined
         : shareDestinationsOf({ workspaceId: chosenId, agents, tasks, inbox }),
-    [chosenId, agents, tasks, inbox],
+    [chosenId, agents, tasks, inbox, inboxRead],
   );
 
-  return { chosenId, tasks, destinations };
+  return { chosenId, tasks, destinations, inboxRead };
 }
 
-/** Where a share may go in the workspace the phone works in, read as the snapshot reads it, for the share page the app opens a draft on. */
 export function useShareDestinations(): ShareDestinations | undefined {
-  return useShareReads().destinations;
+  const { chosenId, destinations } = useShareReads();
+  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+
+  const kept = useKeptDestinations(
+    signedInAccountId(account),
+    chosenId,
+    destinations === undefined,
+  );
+
+  return destinations ?? kept;
 }
 
-/** The snapshot's JSON for `accountId`, read off the document as it changes; none until the tasks it names have been read. */
+function useKeptDestinations(
+  accountId: string | undefined,
+  chosenId: string | undefined,
+  wanted: boolean,
+): ShareDestinations | undefined {
+  const kept = useMemo(() => {
+    if (!wanted || accountId === undefined) return undefined;
+    const json = readAppGroupFile(APP_GROUP_FILE.SHARE_SNAPSHOT);
+
+    return json === undefined ? undefined : snapshotDestinationsOf(json, accountId);
+  }, [wanted, accountId]);
+
+  return chosenId === undefined || kept?.workspaceId === chosenId ? kept : undefined;
+}
+
 function useSnapshotJson(accountId: string): string | undefined {
-  const { chosenId, tasks, destinations } = useShareReads();
+  const { chosenId, tasks, destinations, inboxRead } = useShareReads();
+  const kept = useKeptDestinations(accountId, chosenId, !inboxRead);
+  const places = inboxRead ? destinations : kept;
 
   const select = useCallback(
     (state: AppStateSnapshot) =>
@@ -136,16 +130,15 @@ function useSnapshotJson(accountId: string): string | undefined {
                   ({ fullName }) => fullName,
                 ),
               SHARE_SERVICE,
-              destinations,
+              places,
             ),
           ),
-    [accountId, chosenId, tasks, destinations],
+    [accountId, chosenId, tasks, places],
   );
 
   return useQuery({ ...appStateQuery, select }).data;
 }
 
-/** Writes the snapshot for `accountId` as its reads answer, and again each time it moves; mounted only while the app is out of front (`ShareSheetSnapshot`). */
 function SnapshotWriter({ accountId }: { readonly accountId: string }) {
   const snapshot = useSnapshotJson(accountId);
   useEffect(() => {
@@ -155,14 +148,6 @@ function SnapshotWriter({ accountId }: { readonly accountId: string }) {
   return null;
 }
 
-/**
- * Keeps the share sheet's snapshot for the account signed in, read and
- * written only while the app is out of front, where the sheet may open
- * (`useAwayFromFront`), and let go as it comes back. Note that until the app
- * first leaves the front, the snapshot written at an earlier launch stands,
- * and that a sheet opened over another app beside this one in front, as an
- * iPad's Split View stands them, reads the one written as it last left.
- */
 export function ShareSheetSnapshot() {
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const accountId = signedInAccountId(account);
@@ -171,18 +156,10 @@ export function ShareSheetSnapshot() {
   return away && accountId !== undefined ? <SnapshotWriter accountId={accountId} /> : null;
 }
 
-/** Removes every picture file a draft may have kept but those in `kept`. */
 function removeDraftPictures(kept: readonly ShareDraftPictureFile[] = []): void {
   for (const name of SHARE_DRAFT_PICTURE_FILES) if (!kept.includes(name)) removeAppGroupFile(name);
 }
 
-/**
- * Opens the draft the share sheet kept for `accountId`, where one stands, and
- * removes it: on the share page again where it names the places ticked
- * (`/share`), else on New task. Its pictures go by their files' names, which
- * the page reads from the group and deletes; a picture file no draft for this
- * account names is removed here.
- */
 function useOpenDraft(accountId: string | undefined): void {
   const router = useRouter();
   useEffect(() => {
@@ -203,7 +180,6 @@ function useOpenDraft(accountId: string | undefined): void {
           ? undefined
           : { pictures: JSON.stringify(draft.pictures) };
 
-      // Note that a draft the share page kept opens the page again on the places it ticked, and one the Swift sheet kept opens New task.
       if (draft.destinations !== undefined && draft.destinations.length > 0) {
         router.push({
           pathname: "/share",
@@ -239,14 +215,6 @@ function useOpenDraft(accountId: string | undefined): void {
   }, [accountId, router]);
 }
 
-/**
- * Opens New task on a draft the share sheet kept while an account is signed
- * in, unless the update screen holds the app (`updateNeeded`), where New task
- * cannot open, and removes the snapshot and the draft once the account signs
- * out. Note that the files are removed on the change from signed in to out,
- * never on a launch's first read before the account is restored, which would
- * drop a draft kept while the app was closed.
- */
 export function useShareSheet(updateNeeded: boolean): void {
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const accountId = signedInAccountId(account);

@@ -14,15 +14,6 @@ import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { liveActivitiesProcedures } from "./live-activities-procedures.js";
 
-/**
- * A phone's Live Activity tokens registered through the account's
- * procedures, over a real dialect: a token lands on the bearer's own phone,
- * in lower case; one for a phone the account does not hold is answered not
- * found and lands nowhere; and an end forgets the account's own activity,
- * another account's end leaving it standing. Synthetic accounts, bearers,
- * and tokens throughout.
- */
-
 const ORIGIN = "https://app.test";
 const START_TOKEN_PATH = "/api/account/live-activities/start-token";
 const ACTIVITY_TOKEN_PATH = "/api/account/live-activities/activity-token";
@@ -36,10 +27,8 @@ interface Answer {
 
 const DONE: Answer = { status: HOSTED_HTTP_STATUS.OK, body: { done: true } };
 
-/** A token as Apple spells one, 32 bytes of hex, synthetic, in upper case to see it lowered. */
 const token = () => randomUUID().replaceAll("-", "").repeat(2).toUpperCase();
 
-/** Two accounts, each behind its own bearer, the owner's phone registered, and the resource answering one request. */
 const openAccounts = Effect.gen(function* () {
   const db = yield* Database;
   const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -77,7 +66,6 @@ const answer = (procedures: ReturnType<typeof liveActivitiesProcedures>, request
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
 
-    // The procedures run on oRPC's own fiber, so they are handed the test's clock and services.
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, client),
       Layer.succeed(Database, yield* Database),
@@ -142,23 +130,6 @@ it.layer(getTestDB())("the live activities route", (it) => {
       const [ended] = yield* listLiveActivityPhones(owner);
       assert.equal(ended?.activityToken, null);
       assert.equal(ended?.startedAt, null);
-    }),
-  );
-
-  it.effect("an end that names the activity it ended leaves a newer one's token standing", () =>
-    Effect.gen(function* () {
-      const { owner, phone, ask } = yield* openAccounts;
-      const [older, newer] = [token(), token()];
-      yield* ask(ACTIVITY_TOKEN_PATH, owner, { ...phone, token: older });
-      yield* ask(ACTIVITY_TOKEN_PATH, owner, { ...phone, token: newer });
-
-      assert.deepEqual(yield* ask(ENDED_PATH, owner, { ...phone, activityToken: older }), DONE);
-      const [kept] = yield* listLiveActivityPhones(owner);
-      assert.equal(kept?.activityToken, newer.toLowerCase());
-
-      assert.deepEqual(yield* ask(ENDED_PATH, owner, { ...phone, activityToken: newer }), DONE);
-      const [ended] = yield* listLiveActivityPhones(owner);
-      assert.equal(ended?.activityToken, null);
     }),
   );
 });

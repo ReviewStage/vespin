@@ -1,12 +1,7 @@
 import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
 import { DEVICE_STANDING } from "@repo/features/agent-wire";
-import {
-  automationOwner,
-  automationRunStanding,
-  automationTriggerText,
-} from "@repo/features/automation-list-model";
+import { automationOwner } from "@repo/features/automation-list-model";
 import { AUTOMATION_SCOPE, type AutomationSummary } from "@repo/features/automation-wire";
-import { automationNextText } from "@repo/features/automation-words";
 import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import { waitsOnReaderNow } from "@repo/features/inbox-list-model";
 import { inboxWaitsOn } from "@repo/features/inbox-wire";
@@ -32,13 +27,11 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ASSIGNED_TO } from "@repo/features/task-list-model";
 import type { TaskSummary } from "@repo/features/task-wire";
-import { type Noun, TERM } from "@repo/features/words";
-import {
-  WORKSPACE_ROLE,
-  type WorkspaceMachine,
-  workspaceOfSlug,
-} from "@repo/features/workspace-wire";
-import { ACT_KIND } from "@repo/host/acts";
+import { type Noun, readingWords, TERM } from "@repo/features/words";
+import { managesWorkspace } from "@repo/features/workspace-role";
+import { type WorkspaceMachine, workspaceOfSlug } from "@repo/features/workspace-wire";
+import type { AppPersonPage } from "@repo/host/app-state";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SECTION, SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -58,10 +51,7 @@ import {
   NOTE_LINE_LOOK,
   NoteLine,
   NotFound,
-  OneLine,
   PAGE_FRAME,
-  RowHint,
-  RowHintOptions,
   ShowMoreRow,
   STATUS_TONE,
   Stack,
@@ -88,32 +78,35 @@ import { land } from "@repo/ui/landed";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { changesTab } from "@repo/ui/tab-strip-model";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
-import { queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Duration } from "effect";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ListFilterIcon, MailIcon, UsersIcon } from "lucide-react";
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { askAct } from "../act.js";
-import { ACTOR_SIZE, ActorMark, AutomationCard, automationActor, YouBadge } from "../actor-ref.js";
+import { ACTOR_SIZE, ActorMark, YouBadge } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useCopyToast } from "../copy-feedback.js";
-import { LinkWorkspaceProvider, linkItems, useLinkItems, useOpenInTab } from "../copy-link-item.js";
+import { LinkWorkspaceProvider, linkItems } from "../copy-link-item.js";
 import { readFailedShown, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { focusSeek } from "../focus-seek.js";
+import {
+  personMachinesQuery,
+  personMachinesRetryMutation,
+  personPageQuery,
+  personPageRetryMutation,
+  useHeld,
+} from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { MemberDirectory, useMemberDirectory } from "../member-directory.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useAutomationsDoor } from "../places/routed-doors.js";
 import type { PersonLanding } from "../places/routed-exits.js";
-import { QUERY_ROOT } from "../query-keys.js";
 import { centerWithin, scrollerOf } from "../scroll-within.js";
 import { useShortcutTargetsOf } from "../shortcut-target.js";
-import { stateEndMark } from "../state-glyph.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor, useSteadyList } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow, useTasksAbout } from "../task-list-collections.js";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
-import { HOME_ROW_CONTEXT, HOME_ROW_META, HOME_ROW_PICTURE } from "../tasks/home-row.js";
 import { InboxItemRows } from "../tasks/inbox-item-rows.js";
 import { InboxListSkeleton } from "../tasks/inbox-list.js";
 import { DeviceStandingGlyph, STANDING_WORDS } from "../tasks/runs-on.js";
@@ -126,12 +119,12 @@ import {
   useAgentsStartedBy,
   useListedAgentPullRequests,
 } from "../tasks/use-workspace-agents.js";
-import { useManagerAgents } from "../tasks/workspace-managers.js";
+import { useManagerAgents, useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { usePersonRoute } from "../workspace-routes.js";
-import { ActionMenu, type MenuAction, rowMenu } from "./action-menu.js";
+import { ActionMenu, type MenuAction } from "./action-menu.js";
 import { AGENT_ROW_CELLS, AGENT_ROW_LOOK, AgentListRow } from "./agent-list-row.js";
 import { useAgentsSelection } from "./agents-selection.js";
-import { STANDING_GLYPH } from "./automation-runs-panel.js";
+import { AutomationListRow } from "./automation-list-row.js";
 import { ManagerRow } from "./manager-row.js";
 
 import {
@@ -154,47 +147,10 @@ import { useTaskListView } from "./task-list-view.js";
 import type { ChosenRows } from "./tasks-selection.js";
 import { useAutomations } from "./use-automations.js";
 
-/**
- * person-page.tsx -- one person's page in the listed workspace: who they are there, and what of theirs the window already holds.
- *
- * It stands in the plan's place as an agent's page does, opened from
- * wherever the window names a member, the reader among them, or someone
- * who left. Its head is their face at the page's size, their name, and
- * their role and email as the members read lists them, or that they left.
- * Under it stand the Managers they started, each the sidebar's Manager
- * row (`ManagerRow`), then their agents at work, the Inbox
- * items their agents wait on, the tasks assigned to them, the rest of the
- * tasks they created, and their other
- * agents, each from the listed workspace's task list and Inbox
- * (`@repo/features/person-page-model`), the workspace's automations they
- * made, and their machines, each by its platform's glyph wearing the Runs
- * on menu's dot for whether it is there now, its name, and its platform, a
- * section with nothing in it left out.
- * Until the members, the task list, the Inbox, and the automations are read,
- * placeholders stand where what each names will, and a read that failed
- * says that and offers Retry, so a page names nobody as someone outside the
- * workspace, and is called empty, only once its reads have answered.
- * Nothing on it is read for it but their machines
- * (`WORKSPACE_MACHINES_READ`), read as it opens and every half
- * minute while it stands, which say only what each machine is and whether
- * it is there, never its settings or whether agents may use it: it shows a
- * teammate only what the sidebar, the Inbox, an agent's card, and a
- * follower's card already show any member, never their personal workspace,
- * their answers, or another workspace's. A press on a
- * row opens what it names, and its ⋯, a right-click, and the menu key open
- * its acts: a task's the sidebar's, an agent's Copy link and Archive, an
- * Item's and an automation's Copy link, each link written under the
- * workspace the page stands in. A row arriving, leaving, or taken from a
- * section into another moves at once. Each section folds on a press on its head, its count read with
- * its noun, as a task's Overview's groups do.
- */
-
-/** What a page's head says under a name, by who the person is to the workspace. */
 function headLine(person: Actor): ReactNode {
   if (person.kind === ACTOR_KIND.PERSON) {
     const role = person.role === undefined ? undefined : ROLE_WORDS[person.role];
 
-    // Note that their email is masked in a screen recording, and their role, one of the workspace's own, is not.
     const email =
       person.email === undefined || person.email === "" ? undefined : (
         <ReplayMask>{person.email}</ReplayMask>
@@ -218,12 +174,10 @@ function headLine(person: Actor): ReactNode {
   return PERSON_PAGE_WORDS.OUTSIDE;
 }
 
-/** The name the page heads with: a member's own, never "You", since the badge says so. */
 function headName(person: Actor): string {
   return person.kind === ACTOR_KIND.PERSON ? person.name : actorName(person);
 }
 
-/** A section: its name and count, then its rows, folding on a press on its head, open at first unless its owner holds its fold. */
 function PersonSection({
   title,
   count,
@@ -234,7 +188,6 @@ function PersonSection({
   title: string;
   count: number;
   noun: Noun;
-  /** How it folds, where its owner holds it open or shut. */
   fold?: GroupFold | undefined;
   children: ReactNode;
 }): React.JSX.Element {
@@ -247,21 +200,10 @@ function PersonSection({
   );
 }
 
-/** What the section of what waits says where some of it could not be read. */
 const ITEMS_NOT_READ = "Some inbox items could not be read.";
 
-/** What an automation's row is, naming its ⋯ and menu "Automation actions". */
-const AUTOMATION_THING = "Automation";
-
-/** What the Automations section's count counts. */
 const AUTOMATION_NOUN = { one: "automation", many: "automations" } as const satisfies Noun;
 
-/**
- * One of their agents as a row, the row the task's own agents stand in at
- * the head of its description (`agent-list-row.tsx`), lining up with their
- * tasks' rows above, its menu the agent's own there too: a press opens its
- * tab, and its pull request's chip opens its Pull request tab on that task.
- */
 function AgentRow({
   each,
   tasks,
@@ -273,19 +215,13 @@ function AgentRow({
 }: {
   each: PersonAgent;
   tasks: TasksControl;
-  /** The agents control its menu acts through (`PersonAgentsSection`'s). */
   agents: AgentsControl;
-  /** The pull request each listed agent opened, by agent. */
   pullRequests: ReadonlyMap<string, AgentPullRequest>;
-  /** Whether it draws its ⋯, as its list does. */
   more: boolean;
-  /** The selection it stands in, where it is one of several chosen. */
   chosen: ChosenRows | undefined;
-  /** Where it stands in its section's run of rows (`VirtualTaskRows`). */
   place: VirtualRowPlace;
 }): React.JSX.Element {
   const { task, agent: handed, at } = each;
-  // Note that the row reads its own agent, since the page's are held still while a step of its turn moves nothing the page lays out (`useAgentsStartedBy`).
   const agent = useTaskListRow(useTaskListCollections().agents, handed.id) ?? handed;
   const { models } = agents;
   const subject = listedRowSubject(agent, at, { models, me: tasks.me, pullRequests });
@@ -313,12 +249,6 @@ function AgentRow({
   );
 }
 
-/**
- * Their agents as a section lists them, each the one handed last while its
- * agent, its time, and its task stand, and the list the one handed last
- * while it holds the same, so a change to their tasks alone, as a turn
- * ending re-sorts them, leaves the agents' sections as they were (`memo`).
- */
 function useHeldAgents(list: readonly PersonAgent[]): readonly PersonAgent[] {
   const held = useRef<ReadonlyMap<string, PersonAgent>>(new Map());
 
@@ -338,18 +268,8 @@ function useHeldAgents(list: readonly PersonAgent[]): readonly PersonAgent[] {
   return useSteadyList(kept);
 }
 
-/** How wide the cells whose words differ row to row stand: an agent's row draws none of them. */
 const AGENT_ROWS_FIT = {};
 
-/**
- * A section of their agents: its name and count over its rows, drawing only those near the view of the page's scroller (`usePageScroll`),
- * every row while a find bar stands open (`VirtualTaskRows`' `overscan`),
- * chosen together as a task's related tasks are, a row chosen among several
- * offering Archive, or Unarchive, and Permanently delete on every one chosen
- * (`agents-selection.tsx`). Note that an agent is read again by its own id
- * before a teammate's is archived, because the agents control reads only
- * the open task's.
- */
 const PersonAgentsSection = memo(function PersonAgentsSection({
   title,
   agents,
@@ -359,15 +279,12 @@ const PersonAgentsSection = memo(function PersonAgentsSection({
 }: {
   title: string;
   agents: readonly PersonAgent[];
-  /** How many its head counts, those it lists and any the service counted past them (`personCounts`). */
   count?: number;
   tasks: TasksControl;
-  /** The pull request each listed agent opened, by agent. */
   pullRequests: ReadonlyMap<string, AgentPullRequest>;
 }): React.JSX.Element {
   const keys = useMemo(() => agents.map(({ agent }) => agent.id), [agents]);
   const { scroller, shiftedBy } = usePageScroll();
-  // Note that the run draws every row while a find bar stands open over the page.
   const finding = useFindOpen();
   const more = !useCoarsePointer();
   const queryClient = useQueryClient();
@@ -427,7 +344,6 @@ const PersonAgentsSection = memo(function PersonAgentsSection({
   );
 });
 
-/** One of their Managers as a row, the sidebar's Manager row (`ManagerRow`), reading its own agent so a step of its turn draws it alone, its face wearing the working mark while it works. */
 function PersonManagerRow({
   handed,
   tasks,
@@ -438,13 +354,9 @@ function PersonManagerRow({
 }: {
   handed: ListedAgent;
   tasks: TasksControl;
-  /** The agents control its menu acts through (`useManagerAgents`). */
   agents: AgentsControl;
-  /** Whether it draws its ⋯, as its list does. */
   more: boolean;
-  /** The selection it stands in, where it is one of several chosen. */
   chosen: ChosenRows | undefined;
-  /** Where it stands in its section's run of rows (`VirtualTaskRows`). */
   place: VirtualRowPlace;
 }): React.JSX.Element {
   const agent = useTaskListRow(useTaskListCollections().agents, handed.id) ?? handed;
@@ -465,13 +377,6 @@ function PersonManagerRow({
   );
 }
 
-/**
- * The section of their Managers, the workspace's agents on no task they
- * started, drawn as their agents' section is (`PersonAgentsSection`): its
- * name and count over its rows, chosen together, each a Manager's row
- * (`ManagerRow`). Every Manager of theirs is listed, since the list
- * carries the workspace's every one, so it counts what it lists.
- */
 const PersonManagersSection = memo(function PersonManagersSection({
   managers,
   tasks,
@@ -530,15 +435,8 @@ const PersonManagersSection = memo(function PersonManagersSection({
   );
 });
 
-/** What the page's ⋯ is called, on its button and its menu alike. */
 const PERSON = PERSON_PAGE_WORDS.PERSON;
 
-/**
- * The workspace the page's links are written under: the one its page stands
- * in, by its address step `standing`, by its slug where it has one, else by
- * its id; none where it is not known, so nothing copies a link that names no
- * workspace.
- */
 function linkWorkspaceOf(tasks: TasksControl, standing: string | undefined): string | undefined {
   const theirs = standing === undefined ? undefined : workspaceOfSlug(tasks.workspaces, standing);
   const home = theirs ?? tasks.workspace;
@@ -546,12 +444,6 @@ function linkWorkspaceOf(tasks: TasksControl, standing: string | undefined): str
   return home?.slug ?? home?.id;
 }
 
-/**
- * The header's end: their tasks in the sidebar, where the workspace is
- * shared and so filters by who created a task; and ⋯, holding Copy link
- * and Copy email for a member in one group, then the workspace's members in
- * Settings for its owners and admins.
- */
 function PersonActions({
   tasks,
   userId,
@@ -563,27 +455,21 @@ function PersonActions({
   tasks: TasksControl;
   userId: string;
   person: Actor;
-  /** Whether the workspace is shared, which alone filters the sidebar by person. */
   shared: boolean;
   onShowTasks: () => void;
-  /** Whether a phone heads the page, whose one ⋯ offers the sidebar's filter too, its button not drawn. */
   phone?: boolean;
 }): React.JSX.Element {
   const openSettings = useOpenSettings();
   const standing = usePersonRoute().workspace;
   const copy = useCopyToast();
-  // Note that a row's Copy link prints ⇧⌘C as the chord's link changes, so the row is drawn again as it does.
   useShortcutTargetsOf(APP_COMMAND.COPY_LINK);
   const menu = useMenu(tasks.shown);
   const member = person.kind === ACTOR_KIND.PERSON ? person : undefined;
   const you = member?.you === true;
   const { workspace } = tasks;
 
-  // Only a member the members read lists has a row there to manage; someone who left has none.
   const manages =
-    member?.role !== undefined &&
-    workspace !== undefined &&
-    (workspace.role === WORKSPACE_ROLE.OWNER || workspace.role === WORKSPACE_ROLE.ADMIN);
+    member?.role !== undefined && workspace !== undefined && managesWorkspace(workspace);
 
   const email = member?.email;
   const slug = linkWorkspaceOf(tasks, standing);
@@ -636,7 +522,6 @@ function PersonActions({
           {showTasks}
         </Button>
       ) : null}
-      {/* A phone's ⋯ always stands, since it also stands in for ⌘F (`phoneFindGroups`). */}
       {actions.length === 0 && !phone ? null : (
         <>
           <MoreButton thing={PERSON} {...menu.trigger()} />
@@ -655,7 +540,6 @@ function PersonActions({
   );
 }
 
-/** The workspace's automations a person made, as read: whether the list is still being read or could not be, and its Retry. */
 interface PersonAutomations {
   readonly automations: readonly AutomationSummary[];
   readonly reading: boolean;
@@ -663,15 +547,9 @@ interface PersonAutomations {
   readonly onRetry: () => void;
 }
 
-/**
- * The workspace's automations the person made: the workspace's alone,
- * never their personal ones, which only they read. None while the list is read or where
- * it could not be, which the page says rather than pass for a person with none.
- */
 function usePersonAutomations(workspaceId: string | undefined, userId: string): PersonAutomations {
   const { read, reload } = useAutomations(workspaceId);
 
-  // Note that their automations keep one identity while the read stands, so their rows draw again only as it changes.
   const theirs = useMemo(
     () =>
       read === undefined || "failure" in read
@@ -695,69 +573,42 @@ function usePersonAutomations(workspaceId: string | undefined, userId: string): 
   return { ...none, automations: theirs };
 }
 
-/** One of their automations as a row: its clock wearing how its newest run went, its name, and what fires it, then a failure's mark and when it runs next, hanging its card; a press opens it, and its ⋯, right-click, long press and menu key offer Copy link, a finger's row drawing no ⋯. */
-function AutomationRow({
-  automation,
-  workspaceName,
+function ListedAutomationRows({
+  automations,
+  tasks,
   now,
   onOpen,
 }: {
-  automation: AutomationSummary;
-  workspaceName: string | undefined;
+  automations: readonly AutomationSummary[];
+  tasks: TasksControl;
   now: number;
-  onOpen: () => void;
+  onOpen: (automation: AutomationSummary) => void;
 }): React.JSX.Element {
-  const trigger = automationTriggerText(automation.trigger, automation.repositories ?? []);
-  const state = STANDING_GLYPH[automationRunStanding(automation.lastRun)];
-  const nextWords = automationNextText(automation, now);
-  const links = useLinkItems()({ kind: LINK_DESTINATION.AUTOMATION, automationId: automation.id });
+  const phone = usePhoneRoom();
 
-  const openInTab = useOpenInTab()({
-    kind: LINK_DESTINATION.AUTOMATION,
-    automationId: automation.id,
-  });
-
-  const coarse = useCoarsePointer();
+  const { managers } = useWorkspaceManagers(
+    tasks.workspace?.id,
+    tasks.signedIn,
+    tasks.agentsCarried,
+  );
 
   return (
-    <RowHintOptions card={<AutomationCard automation={automation} workspaceName={workspaceName} />}>
-      <ListRow
-        leading={
-          <span className={HOME_ROW_PICTURE}>
-            <ActorMark actor={automationActor(automation)} />
-          </span>
-        }
-        title={automation.name}
-        titleReplayMasked
-        meta={
-          <span className={HOME_ROW_META}>
-            <OneLine className={HOME_ROW_CONTEXT} words={trigger}>
-              <ReplayMask>{trigger}</ReplayMask>
-            </OneLine>
-            {stateEndMark(state, true)}
-            {nextWords === undefined ? null : (
-              <Text
-                as={TEXT_ELEMENT.SPAN}
-                variant={TEXT_VARIANT.CAPTION}
-                tone={TEXT_TONE.MUTED}
-                truncate
-              >
-                <ReplayUnmask>{nextWords}</ReplayUnmask>
-              </Text>
-            )}
-          </span>
-        }
-        hint={{ Hint: RowHint, label: automation.name }}
-        onPress={onOpen}
-        onOpenInTab={openInTab}
-        menu={links.length === 0 ? undefined : rowMenu(AUTOMATION_THING, [links], undefined, true)}
-        more={!coarse}
-      />
-    </RowHintOptions>
+    <>
+      {automations.map((automation) => (
+        <AutomationListRow
+          key={automation.id}
+          automation={automation}
+          workspace={tasks.workspace}
+          managers={managers}
+          now={now}
+          narrow={phone}
+          onOpen={() => onOpen(automation)}
+        />
+      ))}
+    </>
   );
 }
 
-/** Their automations' rows. */
 function AutomationRows({
   automations,
   tasks,
@@ -769,35 +620,16 @@ function AutomationRows({
 }): React.JSX.Element {
   const door = useAutomationsDoor(tasks);
 
-  return (
-    <>
-      {automations.map((automation) => (
-        <AutomationRow
-          key={automation.id}
-          automation={automation}
-          workspaceName={tasks.workspace?.name}
-          now={now}
-          onOpen={() =>
-            door.open({
-              kind: AUTOMATIONS_PAGE.EDIT,
-              automationId: automation.id,
-            })
-          }
-        />
-      ))}
-    </>
-  );
+  const open = (automation: AutomationSummary) =>
+    door.open({ kind: AUTOMATIONS_PAGE.EDIT, automationId: automation.id });
+
+  return <ListedAutomationRows automations={automations} tasks={tasks} now={now} onOpen={open} />;
 }
 
-/** What their machines are called, a section's title and the noun its count reads with. */
 const MACHINES_TITLE = "Machines";
 
 const MACHINE_NOUN = { one: "machine", many: "machines" } as const satisfies Noun;
 
-/** How often their machines are read again while the page stands, since where each stands moves by the minute. */
-const MACHINES_READ_EVERY = Duration.seconds(30);
-
-/** Their machines as the page draws them, none while they are first read or where they never could be, and whether the latest read failed, which the page says rather than pass a stale or missing answer for a fresh one. */
 interface PersonMachines {
   readonly machines: readonly WorkspaceMachine[];
   readonly reading: boolean;
@@ -805,37 +637,22 @@ interface PersonMachines {
   readonly onRetry: () => void;
 }
 
-/** Their machines in the workspace the page stands in, read as it opens and every half minute while it stands; none outside a workspace. */
 function usePersonMachines(workspaceId: string | undefined, userId: string): PersonMachines {
-  const read = useQuery({
-    queryKey: [QUERY_ROOT.MEMBER_MACHINES, workspaceId, userId],
-    queryFn: () =>
-      workspaceId === undefined
-        ? Promise.reject(new Error("No workspace is listed."))
-        : askAct(ACT_KIND.WORKSPACE_MACHINES_READ, { workspaceId, userId }),
-    enabled: workspaceId !== undefined,
-    refetchOnMount: "always",
-    refetchInterval: Duration.toMillis(MACHINES_READ_EVERY),
-    retry: false,
-  });
-
-  const none = { machines: [], reading: false, failed: false, onRetry: () => void read.refetch() };
+  const held = useHeld(personMachinesQuery(workspaceId, userId));
+  const { mutate: retryHeld } = useMutation(personMachinesRetryMutation());
+  const none = { machines: [], reading: false, failed: false, onRetry: () => undefined };
 
   if (workspaceId === undefined) return none;
+  const machines = heldValue(held);
+  const onRetry = () => retryHeld({ workspaceId, userId });
 
-  // Note that a poll that failed keeps its last answer drawn and still says it failed, so a stale dot never passes for a fresh one.
-  if (read.data !== undefined) {
-    return { ...none, machines: read.data.machines, failed: read.isError };
-  }
+  if (machines !== undefined) return { ...none, machines, onRetry };
 
-  return read.isError ? { ...none, failed: true } : { ...none, reading: true };
+  return held.standing === HELD_STANDING.NEVER_FAILED
+    ? { ...none, failed: true, onRetry }
+    : { ...none, reading: true, onRetry };
 }
 
-/**
- * The Machines section's fold, open at first, which a machine the page is
- * opened at opens again, each time it is asked for, so its row is drawn to
- * land on.
- */
 function useMachinesFold(landing: PersonLanding | undefined): GroupFold {
   const [open, setOpen] = useState(true);
   const ask = landing?.ask;
@@ -847,19 +664,10 @@ function useMachinesFold(landing: PersonLanding | undefined): GroupFold {
   return { open, onOpenChange: setOpen };
 }
 
-/** The id a machine's row wears, which a landing finds it by. */
 function machineRowId(machineId: string): string {
   return `person-machine-${machineId}`;
 }
 
-/**
- * Takes the view to the machine the page was opened at and lights its row,
- * once each time it is asked for (`PersonLanding.ask`), as soon as the
- * machine is drawn; a machine they do not have, or no longer do, is given
- * up on quietly, the page standing as it opened. Note that it scrolls the
- * page's own scroller rather than call `scrollIntoView`, since the page may
- * still be sliding in.
- */
 function useMachineLanding(
   machines: readonly WorkspaceMachine[],
   landing: PersonLanding | undefined,
@@ -885,18 +693,11 @@ function useMachineLanding(
   }, [drawn, machineId, ask]);
 }
 
-/**
- * One of their machines as a row: its platform's glyph wearing whether it
- * is there now, its name, and its platform in words. Note that its
- * standing is the dot's alone to the eye, with words for a reader only,
- * since the row's leading mark is decoration.
- */
 function MachineRow({
   machine,
   name,
 }: {
   machine: WorkspaceMachine;
-  /** What the list calls it (`machineName`): This Mac on the reader's own page. */
   name: string;
 }): React.JSX.Element {
   const standing = machine.online ? DEVICE_STANDING.ONLINE : DEVICE_STANDING.OFFLINE;
@@ -917,16 +718,13 @@ function MachineRow({
   );
 }
 
-/** Their machines' rows, each named as every list of machines names it, This Mac on the reader's own page, the one the page was opened at landed on. */
 function MachineRows({
   machines,
   thisMac,
   landing,
 }: {
   machines: readonly WorkspaceMachine[];
-  /** The reader's own Mac, which only their own page names so. */
   thisMac: ThisMac;
-  /** The machine the page was opened at, none where it was opened at none. */
   landing: PersonLanding | undefined;
 }): React.JSX.Element {
   const listed = machines.map((machine) => ({ deviceId: machine.id, name: machine.name }));
@@ -945,7 +743,6 @@ function MachineRows({
   );
 }
 
-/** The page's title: their face beside their name, which is the page's one `h1`. */
 function PersonHeading({ person }: { person: Actor }): React.JSX.Element {
   return (
     <PersonTitle
@@ -959,7 +756,6 @@ function PersonHeading({ person }: { person: Actor }): React.JSX.Element {
   );
 }
 
-/** The line under the title: You where it is the reader, and who they are here. */
 function PersonLine({ person }: { person: Actor }): React.ReactNode {
   const line = headLine(person);
   const you = person.kind === ACTOR_KIND.PERSON && person.you;
@@ -974,7 +770,6 @@ function PersonLine({ person }: { person: Actor }): React.ReactNode {
   );
 }
 
-/** What waits on them in the Inbox, its rows the Inbox's own; drawn again only as its items or its words move (`memo`). */
 const PersonWaiting = memo(function PersonWaiting({
   title,
   listed,
@@ -984,7 +779,6 @@ const PersonWaiting = memo(function PersonWaiting({
   title: string;
   listed: WaitingItems["items"];
   tasks: TasksControl;
-  /** Whether it is the reader's own page, whose items wait on them. */
   you: boolean;
 }): React.JSX.Element | null {
   if (listed.length === 0) return null;
@@ -1003,13 +797,6 @@ const PersonWaiting = memo(function PersonWaiting({
   );
 });
 
-/**
- * One section of a person's tasks, the first `PERSON_TASKS_SHOWN` of them,
- * newest first, wearing no face, since the page's head says whose they
- * are; and under it, where it leaves some out and the sidebar filters by
- * person, the foot that says how many more there are and lists every one
- * in the sidebar (`onShowAll`), folding away with the rows.
- */
 const PersonTasks = memo(function PersonTasks({
   title,
   listed,
@@ -1020,17 +807,13 @@ const PersonTasks = memo(function PersonTasks({
 }: {
   title: string;
   listed: readonly TaskSummary[];
-  /** How many its head counts, those it lists and any the service counted past them (`personCounts`). */
   count: number;
   tasks: TasksControl;
-  /** Whether a task is unread, as the sidebar's rows count it. */
   unread: (task: TaskSummary) => boolean;
-  /** Lists every one in the sidebar, which filters by assignee alone, so a section of what they created offers none. */
   onShowAll?: (() => void) | undefined;
 }): React.JSX.Element | null {
   if (listed.length === 0) return null;
 
-  // Note that the foot stands in the section, close under the rows, so a fold puts it away with them.
   return (
     <PersonSectionFrame
       label={title}
@@ -1049,7 +832,6 @@ const PersonTasks = memo(function PersonTasks({
   );
 });
 
-/** A section's first `PERSON_TASKS_SHOWN` tasks. */
 function PersonTaskRows({
   title,
   listed,
@@ -1070,7 +852,6 @@ function PersonTaskRows({
         label={title}
         listed={shown}
         unread={unread}
-        // Note that a teammate's tasks are looked at rather than gone back to, so each opens on its plan.
         onOpen={tasks.onSelect}
         face={false}
       />
@@ -1078,53 +859,52 @@ function PersonTaskRows({
   );
 }
 
-/**
- * A person's tasks and agents read from the service (`TASKS_PERSON_PAGE`),
- * which reads their newest into the task list and answers how many of each
- * it counted, beside how many of them the list held as it asked: keyed by
- * those, so a change to what the list holds of theirs asks again, and the
- * last answer for the same person stands meanwhile. One the service did not
- * answer counts nothing past what the list holds, and none is asked until
- * the list has been read, since the host answers none before.
- */
-function personPageQueryOptions(
+function sameCounts(one: PersonCounts, other: PersonCounts): boolean {
+  return (
+    one.assigned === other.assigned && one.created === other.created && one.agents === other.agents
+  );
+}
+
+function usePersonPageAskedAgain(
   workspaceId: string | undefined,
   personId: string,
   held: PersonCounts,
-  listRead: boolean,
-) {
-  return queryOptions({
-    queryKey: [
-      QUERY_ROOT.PERSON_PAGE,
-      workspaceId,
-      personId,
-      held.assigned,
-      held.created,
-      held.agents,
-    ],
-    queryFn:
-      workspaceId === undefined || !listRead
-        ? skipToken
-        : async (): Promise<PersonCounted | null> => {
-            const answer = await askAct(ACT_KIND.TASKS_PERSON_PAGE, { workspaceId, personId });
+): void {
+  const { mutate: askAgain } = useMutation(personPageRetryMutation());
 
-            return "failure" in answer ? null : { counts: answer.counts, held };
-          },
-    // Note that only the same person's last answer stands while theirs is asked again, never another's.
-    placeholderData: (last, lastQuery) =>
-      lastQuery !== undefined &&
-      lastQuery.queryKey[1] === workspaceId &&
-      lastQuery.queryKey[2] === personId
-        ? last
-        : undefined,
-    retry: false,
-  });
+  const seen = useRef<{ workspaceId: string; personId: string; held: PersonCounts } | undefined>(
+    undefined,
+  );
+
+  useEffect(() => {
+    if (workspaceId === undefined) {
+      seen.current = undefined;
+
+      return;
+    }
+
+    const before = seen.current;
+    seen.current = { workspaceId, personId, held };
+
+    const moved =
+      before !== undefined &&
+      before.workspaceId === workspaceId &&
+      before.personId === personId &&
+      !sameCounts(before.held, held);
+
+    if (moved) askAgain({ workspaceId, personId });
+  }, [workspaceId, personId, held, askAgain]);
 }
 
-/** What a phone's bar over the page is named by. */
+function heldCounted(
+  page: AppPersonPage | undefined,
+  held: PersonCounts,
+): PersonCounted | undefined {
+  return page === undefined ? undefined : { counts: page.counts, held };
+}
+
 const PERSON_PHONE_PLACE = "person-page";
 
-/** The page inside the workspace's member directory, which names the person. */
 function PersonColumn({
   tasks,
   userId,
@@ -1140,28 +920,24 @@ function PersonColumn({
 }): React.JSX.Element {
   const now = useMinute();
   const { workspace: standing, landing } = usePersonRoute();
-  // What a phone's bar picks up from the page's header once it scrolls away.
   const [pickUp, setPickUp] = useState<ToolbarPickUp>({ name: "", shown: false });
-  // Note that only their agents are read, and those only for what lays the page out, so a step of anyone's turn draws no page (`useAgentsStartedBy`).
   const liveAgents = useAgentsStartedBy(tasks.agentsCarried, { userId });
   const theirTaskIds = useMemo(() => agentTaskIds(liveAgents), [liveAgents]);
 
-  // The listed workspace's tasks, or every task while none is listed, that are theirs or their agents', as the sidebar lists them.
   const listed = useTasksAbout(tasks.typedNames, tasks.workspace?.id, {
     userId,
     taskIds: theirTaskIds,
   });
 
-  // Named as the list names them, else as the members read does, else by the name the page was opened with, else as the former members read does; nobody's name where none does.
+  const heldPage = useHeld(personPageQuery(tasks.workspace?.id, userId));
+
   const { members, readerId, former, refused, retry } = useMemberDirectory();
   const member = members?.find((each) => each.userId === userId);
   const known = opened === undefined ? undefined : { userId, name: opened };
-  // Note that someone who left having only revised or answered is named by the former members read alone, since a link to them opens with no name.
   const left = former?.find((each) => each.userId === userId);
   const listedPullRequests = useListedAgentPullRequests(tasks.agentsCarried);
   const ref = personRef(userId, listed, liveAgents) ?? member ?? known ?? left;
   const person = personActor(ref, members, readerId, former);
-  // The sidebar's own view, so their tasks are listed there as its Assigned to lists them, whoever created them.
   const taskView = useTaskListView(tasks.workspace?.id, staged);
   const memberCount = tasks.workspace?.memberCount;
   const shared = memberCount === undefined ? (members?.length ?? 0) > 1 : memberCount > 1;
@@ -1172,7 +948,6 @@ function PersonColumn({
     ),
   );
 
-  // Note that the page keeps one identity while the list stands, so its lists draw again only as it changes.
   const workspaceId = tasks.workspace?.id;
 
   const page = useMemo(
@@ -1180,26 +955,21 @@ function PersonColumn({
     [userId, listed, liveAgents, workspaceId],
   );
 
-  // Note that each section is handed its list as it was while its items stand, so a turn ending, which re-sorts their tasks, draws only the rows it moves.
   const working = useHeldAgents(page.working);
   const theirAgents = useHeldAgents(page.agents);
   const managers = useSteadyList(page.managers);
   const assigned = useSteadyList(page.assigned);
   const created = useSteadyList(page.created);
-  // Each section counts what the list holds and what the service counted past it.
   const held = personHeld(page);
 
-  const counted = useQuery(personPageQueryOptions(workspaceId, userId, held, tasks.listRead));
+  const counts = personCounts(page, heldCounted(heldValue(heldPage), held));
+  usePersonPageAskedAgain(workspaceId, userId, held);
 
-  const counts = personCounts(page, counted.data ?? undefined);
-
-  // The pull request each agent the list follows opened, as a task's agents' rows chip it.
   const pullRequests = useMemo(
     () => new Map((listedPullRequests ?? []).map((each) => [each.agentId, each.pullRequest])),
     [listedPullRequests],
   );
 
-  // A task's row is unread as its sidebar row is, so its weight and its menu's Mark as read agree with the sidebar's.
   const unread = useUnreadTasks({ staged });
   const you = userId === tasks.me;
   const waitingTitle = personWords(PERSON_SECTION_WORDS.WAITING, you);
@@ -1211,8 +981,6 @@ function PersonColumn({
   const machinesFold = useMachinesFold(landing);
   const read = useWaitingItems(tasks);
 
-  // An item is theirs where it waits on them (`inboxWaitsOn`), on a task its assignee or else its agent's starter, by the list followed live from a service that names neither.
-  // On the reader's own page it must also wait on them now as the sidebar's Inbox row counts it (`waitsOnReaderNow`), so one with a reminder still ahead is left out until it comes due.
   const waiting = useSteadyList(
     read.items.filter(
       ({ item }) =>
@@ -1221,11 +989,9 @@ function PersonColumn({
     ),
   );
 
-  // Nobody the workspace's members or those who left name, as a link to someone outside it opens, is not found here; until both are read, nobody is.
   const unnamed = person.kind === ACTOR_KIND.SOMEONE && person.reason === SOMEONE_REASON.UNNAMED;
 
   if (unnamed && members !== undefined && former !== undefined) {
-    // A phone's page still leads with its way back, the drawer and the places bar out of reach.
     return (
       <NotFound
         replayUnmasked
@@ -1239,10 +1005,8 @@ function PersonColumn({
     );
   }
 
-  // Note that someone nothing names yet is drawn as a placeholder, because only settled reads may say they are not in the workspace.
   const theirs = you ? "your" : "their";
 
-  // A refused read will not name them, so the page says so and offers Retry rather than wait.
   const note =
     refused && unnamed ? (
       <div className="home-note my-tight-gap">
@@ -1284,7 +1048,6 @@ function PersonColumn({
         description={
           unnamed ? refused ? undefined : <PersonLineSkeleton /> : <PersonLine person={person} />
         }
-        // A phone's page offers its acts from its bar's one ⋯ instead.
         actions={away === undefined ? actions : undefined}
       >
         <PersonBody>
@@ -1300,7 +1063,7 @@ function PersonColumn({
             </div>
           ) : !tasks.listRead && personPageEmpty(page) ? (
             <RecentTasksSkeleton
-              label={`Reading ${theirs} tasks…`}
+              label={readingWords(`${theirs} tasks`)}
               face={false}
               fold={PERSON_SECTION_FOLD}
             />
@@ -1316,7 +1079,6 @@ function PersonColumn({
               pullRequests={pullRequests}
             />
           )}
-          {/* Note that the Inbox's placeholder, or its failure, stands where its section will, right after Working now. */}
           {read.failed ? (
             <div className="home-note my-tight-gap">
               <ErrorState
@@ -1371,7 +1133,7 @@ function PersonColumn({
               </ErrorState>
             </div>
           ) : theirAutomations.reading ? (
-            <RowsSkeleton label={`Reading ${theirs} automations…`} />
+            <RowsSkeleton label={readingWords(`${theirs} automations`)} />
           ) : null}
           {machines.length === 0 ? null : (
             <PersonSection
@@ -1397,9 +1159,8 @@ function PersonColumn({
               </ErrorState>
             </div>
           ) : theirMachines.reading ? (
-            <RowsSkeleton label={`Reading ${theirs} machines…`} />
+            <RowsSkeleton label={readingWords(`${theirs} machines`)} />
           ) : null}
-          {/* Note that the page is said to be empty only once it names someone and the task list, the Inbox, the automations, and the machines have answered, since any may yet name something, or nobody may be found. */}
           {unnamed ||
           !tasks.listRead ||
           read.failed ||
@@ -1422,7 +1183,6 @@ function PersonColumn({
     </ReplayUnmask>
   );
 
-  // Every link on the page, a row's Copy link among them, is written under the workspace it stands in.
   const linked = (
     <LinkWorkspaceProvider value={linkWorkspaceOf(tasks, standing)}>{detail}</LinkWorkspaceProvider>
   );
@@ -1442,7 +1202,6 @@ function PersonColumn({
   );
 }
 
-/** A person's page, in the plan's place, read against the listed workspace's members. */
 export function PersonPage({
   tasks,
   userId,
@@ -1452,11 +1211,8 @@ export function PersonPage({
 }: {
   tasks: TasksControl;
   userId: string;
-  /** The name the place that opened the page knew them by: someone who left, whom only an edit names. */
   name?: string | undefined;
-  /** Whether the run is a fixture's, whose sidebar view is kept nowhere. */
   staged?: boolean;
-  /** A phone's way back out of the page, the window's Back, which heads it as a phone's page; none elsewhere. */
   away?: TaskHeadBack | undefined;
 }): React.JSX.Element {
   return (

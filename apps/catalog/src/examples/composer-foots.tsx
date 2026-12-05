@@ -10,13 +10,10 @@ import {
   ComposerBody,
   ComposerFoot,
   ComposerFootNote,
-  ComposerFootSkeleton,
   ComposerFrame,
   type ComposerLook,
   GAP,
   IconButton,
-  SKELETON_KIND,
-  Skeleton,
   Stack,
   TEXT_ELEMENT,
   TEXT_TONE,
@@ -30,29 +27,14 @@ import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * composer-foots.tsx -- a message box's foot in each state: empty, with its
- * Send unavailable; an unfinished answer's, its Send refusing a press and
- * saying what is missing; holding files, which stand over its words; near its limit, the counter showing;
- * sending; Stop in the send's place, and stopping; with a cut paste's note,
- * a refused send's Retry, and a closed box's mend under its note; dictating;
- * an agent's Talk in Send's place while the box is empty, Send once it holds
- * words or files, Stop while a turn runs, and Talk with no OpenAI API key;
- * in a call, wide and narrow; then at a
- * field's and a bare frame's inset, and still loading.
- */
-
 const ignore = () => undefined;
 
-/** How many characters the catalog's boxes take. */
 const LIMIT = 4000;
 
-/** A synthetic picture drawn in place, so the catalog renders offline. */
 const PICTURE = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 48"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="#7aa7f4"/><stop offset="1" stop-color="#3d5ac8"/></linearGradient></defs><rect width="64" height="48" fill="url(#g)"/><path d="M0 40l18-14 12 10 14-12 20 16v8H0z" fill="#fff8"/></svg>',
 )}`;
 
-/** The tools at a box's start: attach, mention, skill. */
 function Tools(): React.JSX.Element {
   return (
     <>
@@ -63,7 +45,6 @@ function Tools(): React.JSX.Element {
   );
 }
 
-/** A box's words, under its `files` where it holds any, over its foot, at `look`. */
 function Box({
   look = COMPOSER_LOOK.CARD,
   words,
@@ -95,7 +76,6 @@ function Box({
   );
 }
 
-/** A call's controls, as an agent's box shows them in Dictate's place while a call into it stands, with no status beside them. */
 function InCall(): React.JSX.Element {
   return (
     <CallComposerControls
@@ -103,18 +83,6 @@ function InCall(): React.JSX.Element {
       speaker={{ muted: false, onPress: ignore }}
       onEnd={ignore}
     />
-  );
-}
-
-/** A box still loading: its foot's placeholders, a tool's and a press's, and the send's disc. */
-function BoxSkeleton(): React.JSX.Element {
-  return (
-    <ComposerFrame look={COMPOSER_LOOK.CARD}>
-      <ComposerFootSkeleton
-        tools={<Skeleton kind={SKELETON_KIND.CIRCLE} />}
-        actions={<Skeleton kind={SKELETON_KIND.CONTROL} />}
-      />
-    </ComposerFrame>
   );
 }
 
@@ -136,7 +104,6 @@ function ComposerFoots(): React.JSX.Element {
                 refuses: { onRefused: ignore, words: "Fill in Invites a member may send a day." },
               }}
             />
-            {/* A send that turns something away, in words and in the danger ink: a denial's note. */}
             <Box
               words="Not on the production database."
               send={{ label: "Deny", empty: false, inWords: true, tone: COMPOSER_SEND_TONE.DANGER }}
@@ -214,7 +181,6 @@ function ComposerFoots(): React.JSX.Element {
                 },
               ]}
             />
-            {/* Two parts of the box each say their own: a file the box refused beside an answer the Inbox turned away. */}
             <Box
               words="Here's the log."
               notes={[
@@ -222,7 +188,6 @@ function ComposerFoots(): React.JSX.Element {
                 { words: "trace.bin isn't a file the box takes.", failure: UNREPORTED.INPUT },
               ]}
             />
-            {/* A field-only box has no foot, so its note stands alone under the field. */}
             <ComposerFootNote
               note={{
                 words: "Only the first 8,000 characters were pasted.",
@@ -298,7 +263,6 @@ function ComposerFoots(): React.JSX.Element {
               words="Comment"
               send={{ label: "Comment", empty: false }}
             />
-            <BoxSkeleton />
           </Stack>
         </div>
       </CatalogSection>

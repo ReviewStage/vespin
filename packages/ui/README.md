@@ -255,7 +255,7 @@ The page patterns follow: `SettingsRow` stands on shadcn's item and
 `SettingsSection`, `SettingsPage`, `CollectionPage`, `DetailPage`,
 `PublicPage`, and `AuthPage` are drawn in the theme's utilities with no
 shadcn base, since shadcn has no arrangement or page frame of its own, as
-are `ErrorState`, `FailureNote`, and `GroupHeader`: a failure's line is no
+are `ErrorState` and `GroupHeader`: a failure's line is no
 banner, so shadcn's alert, which `Banner` stands on, is not its base, and a
 group's fold is `Disclosure`'s. Each keeps its `ui-*` hooks, which the panel's
 sheets and tests read. What stays in their sheets is what a utility would
@@ -332,7 +332,7 @@ import { BUTTON_VARIANT, Button, GAP, Inline, TEXT_ELEMENT, TEXT_VARIANT, Text }
   refused (`vespin/no-hand-written-live-region`): say it with
   `announce(ANNOUNCE.POLITE | ANNOUNCE.ALERT, words)` and the one `Announcer`.
   The blocks that stand in the page keep their roles here: `ErrorState`,
-  `FailureNote`, `EmptyState`, `NoteLine`, the toast stack and the announcer.
+  `EmptyState`, `NoteLine`, the toast stack and the announcer.
 - **A placeholder ends on its last word.** A placeholder that asks for
   something, an instruction or a search prompt, never ends in "…" ("Search
   workspaces", "Assign to"); one that shows a value's shape with its rest
@@ -377,7 +377,7 @@ What the barrel holds (`src/index.ts`):
 | Actions | `Button`, `IconButton`, `ButtonLink`, `FoldingButton`, `RetryButton`, `MoreButton` (a header's ⋯; a row's is `ListRow`'s `menu`), `Chip`, `AttachmentChip`, `InlineRef`, `NavItem`, `NavItemLink` |
 | Press shortcuts | `HoldPress`, `MarkStrip`, `CommandLink`: a pointer's second way in beside a control's own (a held press, a strip standing for a hidden rail, a ⌘-click) |
 | Entry | `FormField` (with `LengthCounter`), `TextField`, `TextArea`, `SearchField`, `Checkbox`, `ChoiceList`, `Switch` (and `LabeledSwitch`, with its name beside it), `ChoiceBar` (with `CountPart`, `linesCount`), `Combobox` (with `ComboboxList`, `ComboboxListBox`, `ComboboxOptionItem`), `Calendar` |
-| Status | `Badge`, `Avatar`, `Spinner`, `BusyLabel`, `SavedTick`, `Skeleton`, `EmptyState`, `ErrorState`, `FailureNote`, `NoteLine` |
+| Status | `Badge`, `Avatar`, `Spinner`, `BusyLabel`, `SavedTick`, `Skeleton`, `EmptyState`, `ErrorState`, `NoteLine` |
 | Overlays | `Dialog`, `ConfirmDialog` (with `useConfirmDialog`), `AnchoredPopover`, `Menu` (with `useMenu`), `TooltipPill`, `TooltipCard`, `HoverCard` |
 | Patterns | `Toolbar` (a workspace's top bar, with `NotFound` under it), `PageHeader` (a document's own, which `SettingsPage`, `CollectionPage`, and `DetailPage` head themselves with), `SettingsRow` (with `SettingsLinkRow`, a row that opens a page), `SettingsSection` (with `SettingsRowsSkeleton`, `SettingsSectionsSkeleton`), `SettingsPage`, `ListRow`, `CollectionPage`, `DetailPage`, `AuthPage`, `PublicPage` (with `PublicSection`, `PublicMedia`) |
 | Brand | `ProductMark`, the glyphs (`face/glyphs.tsx`), `ProviderMark` |
@@ -450,8 +450,8 @@ is refused where it reaches Tailwind's own scale (`text-sm`, `font-medium`,
 | `bar-corner` | A corner radius on a bar's own box (`.ui-pane-bar`, `.ui-toolbar`), in a stylesheet or as a `rounded-*` beside its class | Nothing: a bar standing at a sheet's top takes the sheet's radius from the one rule in `packages/panel/src/styles/shell.css` ("The sheet's top"). Where a bar there runs square, fix how that rule reads the sheet's top (a layout laying columns side by side joins its split list), never the page |
 | `grid-columns` | A block grid that places its items (`place-items-*`, `justify-items-*`, `place-items: center`) and names no columns | Name them, `grid-cols-1` (`minmax(0, 1fr)`), under the grid's own variants (`sm:grid-cols-1` leaves a phone's column `auto`, as `grid-cols-none` and `[auto]` do everywhere), so the column is the box's width: an `auto` column grows to its item's widest line, and a card or a sheet whose width is a share of it (`min(520px, 100%)`) then centers in a column wider than the screen and stands off its edge on a phone, as New task's Relation sheet did. A grid drawn inline (`inline-grid`) is sized by what it holds and passes |
 | `edge-clip` | A box that rounds its corners, draws a border, and clips what it holds (`overflow` hidden or clip), in one rule or one class list under one set of variants | Keep the border, corner, ground, and shadow on the frame, drop its clip, and clip what it holds with `EdgeClip` inside it, its corner inherited: Chromium clips a layer it composites apart, a playing video and the bar over it among them, at the frame's outer corner, so on one box it paints over the inside of the border's curve, as the file viewer's recording did at its card's foot |
+| `edge-ring` | A card's or a sheet's edge (`--ui-color-card-edge`) drawn past its box: a `box-shadow` layer that is not `inset`, an `outline`, or a `ring-*`, `shadow-*` or `outline-*` utility naming `card-edge`; a stylesheet counts one per selector its rule names, so a box added to a counted rule is refused too | Draw the edge as a border inside the box, `border: 1px solid var(--ui-color-card-edge)` or `border border-card-edge`, as `Card` does: a ring past the box falls on the column beside it, and wherever that column paints after the box (a positioned list on an opaque ground) it covers the edge, as the Settings list cut the sheet's left edge off on the web |
 | `fold-motion` | A transition or animation on a fold's body, root, or chevron (`.ui-disclosure-body`, `[data-disclosure]`, `.ui-disclosure-turn`), `disclosure.css` included | Nothing: every fold built on `useDisclosureFold` (a `Disclosure`, a `GroupHeader`, a transcript's `Fold`) opens and closes at once, its chevron standing turned while open, and what stands under it jumps to its new place, as a setting's revealed rows do |
-| `still-mark` | An animation, a transition, or a mask (an animated image's among them) on the working mark or its cells (`.ui-working-mark`, `-dot`, `-track`) through no compound keyed to the window's one lap (`.ui-working-mark[data-lap]`), or a motion or mask utility in a class string naming them | Nothing: every repeated mark stands still on its four lit cells (#11151). A lap played on every mark cost the renderer and the GPU by the mark, as the Inbox feed's did. One mark a window may lap: ask with `WorkingMark`'s `motion={WORKING_MARK_MOTION.LAP}`, and the window's newest asker alone plays it |
 
 No comment silences it, and it refuses one that asks to
 (`style-guard-disable`). A rule that had places left when it landed starts

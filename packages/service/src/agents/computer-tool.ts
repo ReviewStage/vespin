@@ -38,63 +38,20 @@ import { COMMAND_DESCRIPTION } from "./command-description.js";
 import {
   askMachine,
   MACHINE_COMMAND_STATUS,
+  MACHINE_INPUT,
   type MachineCommandAnswer,
   machineCommandNotRun,
-  NO_MACHINE_INPUT,
-  namesMachine,
   routedCall,
 } from "./machine-command.js";
 import { keepRecording, RECORDING_WORDS, recordingTooLarge } from "./recording-keep.js";
 
-/**
- * computer-tool.ts -- the `computer` tool: an agent sees and uses one app on the developer's own Mac at a time, in the background, through the Mac's computer-use helper.
- *
- * Every agent may call it, the brain, a coding agent, and either's workers,
- * wherever it runs, since the Mac it reaches is routed as `run_on_mac`'s is
- * (`machine-routing.ts`): the agent's pick, or else its owner's default
- * machine; a call names none. One call is one action, queued as a computer command for that
- * machine (`machine-command.ts`'s `askMachine`): the Mac asks the developer
- * about the app the first time it is used, for as long as its ask stands
- * (`machineAskSeconds`), and the action then runs within
- * `COMPUTER_TOOL_TIMEOUT_SECONDS`.
- *
- * Reading an app answers its window twice, as the browser's screenshot
- * does: a copy at most `COMPUTER_SHOTS.MODEL.edge` pixels long, which the
- * model is handed as an image, and one at its own size up to
- * `COMPUTER_SHOTS.KEPT.edge`, kept beside the transcript the call is written
- * to (`keepPictureBytesOne`) and named in the result by id, so the
- * window draws it. The app's icon is kept the same way, once per
- * transcript, since pictures are kept by their bytes. Neither picture's
- * base64 is spelled out in the result the conversation stores.
- *
- * An action that can change the window asks the Mac for one picture of it
- * once it has settled, at the kept copy's size, so the people watching see
- * it catch up with the agent's cursor; it is kept beside the transcript as
- * a read's is, and answered under `watched`, which the model is never
- * handed: the agent's text leaves it out (`storedComputerOutput`), and the
- * call carries it apart, in its result's `_meta` (`computerWatched`), to
- * the transcript alone. A Mac from before it answers no picture.
- *
- * An app's window is recorded as the browser is, with `record` and
- * `stop_recording`, under the same limits and words where they mean the
- * same (`recording-keep.ts`): the Mac records the window, the agent's
- * cursor drawn over it, as an H.264 MP4 on its own disk, where it stays
- * until the next recording; the stop posts its video up apart from the
- * result (`askMacHeard`), and the video is kept beside the transcript as
- * it came, which every player plays, and saved on the agent's machine,
- * where it has one, so the agent can post it. The model is never handed it.
- */
-
-/** How long one action may run once its app is allowed; the ask before it stands apart (`machineAskSeconds`). */
 const COMPUTER_TOOL_TIMEOUT_SECONDS = 120;
 
-/** The two screenshots a read asks for: the model's copy, and the one kept beside the transcript. */
 const COMPUTER_SHOTS = {
   MODEL: { edge: 1280, quality: 0.7 },
   KEPT: { edge: 2560, quality: 0.8 },
 } as const;
 
-/** The actions that can change their app's window, after which the Mac is asked for one picture of it as it settled. */
 const SETTLING_ACTIONS: ReadonlySet<string> = new Set([
   COMPUTER_ACTION.CLICK,
   COMPUTER_ACTION.TYPE_TEXT,
@@ -122,7 +79,6 @@ const coordinateValue = (words: string) =>
 
 const coordinate = (words: string) => Schema.optionalKey(coordinateValue(words));
 
-/** Where a click presses: an element by its number, or a point in the app's last screenshot. */
 const clickTarget = describeWire(
   Schema.Union([
     Schema.Struct({
@@ -140,12 +96,6 @@ const clickTarget = describeWire(
     "get_app_state gave it, or {x, y} for a point in the pixels of its last screenshot.",
 );
 
-/**
- * The tool's input. Note that it stays one flat object, because a tool's
- * input must be an object at its top, and because the panel, released
- * desktops' among them, reads `action` and `app` off a stored call, and
- * `machine` off one from before the tool took none; which fields each action takes is held by `ACTION_FIELDS` instead.
- */
 const COMPUTER_INPUT = Schema.Struct({
   action: describeWire(
     Schema.Literals(Object.values(COMPUTER_ACTION)),
@@ -230,20 +180,18 @@ const COMPUTER_INPUT = Schema.Struct({
   ),
   caption: Schema.optionalKey(recordingCaptionSchema),
   description: COMMAND_DESCRIPTION,
+  machine: Schema.optionalKey(MACHINE_INPUT),
 });
 
 type ComputerInput = typeof COMPUTER_INPUT.Type;
 
-/** A field only some actions take: every one but those each call names. */
-type ActionField = Exclude<keyof ComputerInput, "action" | "description">;
+type ActionField = Exclude<keyof ComputerInput, "action" | "description" | "machine">;
 
-/** What one action takes: the fields it needs and those it may name. */
 interface ActionFields {
   readonly needs: readonly ActionField[];
   readonly may: readonly ActionField[];
 }
 
-/** The fields each action takes; any other is refused. */
 const ACTION_FIELDS = {
   [COMPUTER_ACTION.LIST_APPS]: { needs: [], may: [] },
   [COMPUTER_ACTION.GET_APP_STATE]: { needs: ["app"], may: [] },
@@ -262,19 +210,17 @@ const ACTION_FIELDS = {
 } as const satisfies Record<ComputerAction, ActionFields>;
 
 const isActionField = (key: string): key is ActionField =>
-  key !== "action" && key !== "description" && key in COMPUTER_INPUT.fields;
+  key !== "action" && key !== "description" && key !== "machine" && key in COMPUTER_INPUT.fields;
 
 const isComputerAction = Schema.is(Schema.Literals(Object.values(COMPUTER_ACTION)));
 
 const readInput = readEither(COMPUTER_INPUT);
 const readAction = readEither(macComputerActionSchema);
 
-/** A field as a refusal names it, with the shape of the one whose shape is not plain. */
 function fieldWords(field: ActionField): string {
   return field === "target" ? "`target` ({element_index} or {x, y})" : `\`${field}\``;
 }
 
-/** A list of fields in words: "`a`, `b`, and `c`". */
 function listed(fields: readonly ActionField[]): string {
   const words = fields.map(fieldWords);
   const last = words.pop();
@@ -286,7 +232,6 @@ function listed(fields: readonly ActionField[]): string {
   return `${words.join(", ")}${words.length > 1 ? "," : ""} and ${last}`;
 }
 
-/** Which fields an action takes, in words, so a refused call is fixed in one retry. */
 function takes(action: ComputerAction): string {
   const { needs, may }: ActionFields = ACTION_FIELDS[action];
 
@@ -299,12 +244,10 @@ function takes(action: ComputerAction): string {
   return `${action} takes ${listed(needs)}, and may take ${listed(may)}.`;
 }
 
-/** What a call that names no readable action is told: the actions there are. */
 const NAME_AN_ACTION =
   `Not run: name the \`action\`, one of ${Object.values(COMPUTER_ACTION).join(", ")}, ` +
   "with only the fields that action takes.";
 
-/** Why an input was refused before it was read, naming the field it failed at and what its action takes. */
 function unreadable(input: UnparsedWireValue, path: readonly (string | number)[]): string {
   const [field] = path;
   const action = isRecord(input) ? input.action : undefined;
@@ -320,7 +263,6 @@ function unreadable(input: UnparsedWireValue, path: readonly (string | number)[]
   return `Not run: ${why}. ${takes(action)}`;
 }
 
-/** Why an input names fields its action does not take or leaves out one it needs; none where it names exactly what it takes. */
 function misfit(input: ComputerInput): string | undefined {
   const { needs, may }: ActionFields = ACTION_FIELDS[input.action];
   const missing = needs.filter((field) => input[field] === undefined);
@@ -339,15 +281,10 @@ function misfit(input: ComputerInput): string | undefined {
   return `Not run: ${why.join(", and ")}. ${takes(input.action)}`;
 }
 
-/** Why a call ran nothing before it reached the Mac, in words the model can act on. */
 const COMPUTER_TOOL_REFUSAL = {
   UNAVAILABLE: "Not run: the developer's Mac could not be found. The call may be made again.",
 } as const;
 
-/**
- * The tool as every agent is offered it: its name, its words, and its
- * input schema.
- */
 export const COMPUTER_TOOL = {
   name: AGENT_TOOL.COMPUTER,
   description:
@@ -371,17 +308,17 @@ export const COMPUTER_TOOL = {
     "drove in an app, the iOS Simulator above all, record it: record starts a video of the " +
     "app's window, your cursor drawn over it while it records, " +
     `up to ${COMPUTER_RECORDING_BOUNDS.MAX_SECONDS} seconds and across calls, and ` +
-    "stop_recording, with a caption, stops it and keeps it in your transcript, where it plays; " +
+    "stop_recording, with a caption, and in machine the machine's id where record's answer " +
+    "named one in stop, stops it where it runs and keeps it in your transcript, where it plays; " +
     "it stops by itself once its time runs out, and stop_recording still keeps it then. Its " +
     "answer names the path the video stays at on your machine until your next recording, by " +
-    "which you can post it to a thread, or says why it has none.",
+    "which you can post it to a thread, or says why it has none. It acts on this agent's machine " +
+    "a member picked in its composer, else the Mac you run on, else the default Mac of your " +
+    "task's assignee. Name another in `machine`, by the id or name list_machines " +
+    "gives it.",
   inputSchema: COMPUTER_INPUT,
 } as const;
 
-/**
- * The action the input names, as the Mac's helper reads it, or why the
- * input makes none: a field its action does not take or leaves out.
- */
 function actionOf(input: ComputerInput): Result.Result<MacComputerAction, string> {
   const refused = misfit(input);
 
@@ -393,6 +330,7 @@ function actionOf(input: ComputerInput): Result.Result<MacComputerAction, string
     target,
     caption: _caption,
     description: _description,
+    machine: _machine,
     ...fields
   } = input;
 
@@ -418,10 +356,6 @@ function actionOf(input: ComputerInput): Result.Result<MacComputerAction, string
     : Result.fail(`Not run: ${takes(action)}`);
 }
 
-/**
- * One picture's base64 kept beside the transcript (`keepPictureNote`);
- * where the store failed, logged and named as not kept for want of room.
- */
 function kept(
   transcript: ConversationTarget,
   base64: string,
@@ -436,13 +370,10 @@ function kept(
   );
 }
 
-/** The model's copy of a window, as the result carries it until the catalog hands it on as an image. */
 const SHOWN_MEDIA_TYPE = "image/jpeg";
 
-/** What a call that reached the Mac and ran answers: what the action came to, its pictures kept or handed on. */
 type ComputerRan = { readonly status: typeof MACHINE_COMMAND_STATUS.RAN } & object;
 
-/** An app as the result names it: its icon kept beside the transcript rather than spelled out. */
 function namedApp(
   transcript: ConversationTarget,
   app: ComputerApp,
@@ -454,18 +385,15 @@ function namedApp(
   return Effect.map(kept(transcript, iconPng), (icon) => ({ ...named, icon }));
 }
 
-/** What an action came to apart from a recording's stop, which `keptMacRecording` answers. */
 type ActedOutcome = Exclude<
   ComputerOutcome,
   { readonly recorded: unknown } | { readonly unrecorded: unknown }
 >;
 
-/** Where the agent's cursor stands once the action landed, as a share of the app's last read window, which the panel draws its pointer at; none where the Mac answered none. */
 function cursorOf(outcome: { readonly cursor?: ComputerCursor }): object | undefined {
   return outcome.cursor === undefined ? undefined : { cursor: outcome.cursor };
 }
 
-/** What the people watching are shown of an action and the model never is: the window as it settled, where the Mac answered it and it was kept. */
 function watchedOf(
   transcript: ConversationTarget,
   shot: ComputerShot | undefined,
@@ -477,7 +405,6 @@ function watchedOf(
   );
 }
 
-/** What a call answers for what the action came to, its pictures kept or handed on; a recording started, how long it runs at most, as the browser's answers. */
 function answeredOutcome(
   transcript: ConversationTarget,
   outcome: ActedOutcome,
@@ -501,13 +428,11 @@ function answeredOutcome(
   }
 
   if ("apps" in outcome) {
-    // Note that the list leaves the apps' icons out, since a read of each app keeps its own.
     const apps = outcome.apps.map(({ iconPng: _icon, ...app }) => app);
 
     return Effect.succeed({ ...ran, apps });
   }
 
-  // Note that each shot keeps its own place, the model's first and the kept one second, and one with no bytes is absent there alone, so neither the model nor the transcript is handed an empty picture or the other's.
   const [first, second]: readonly (ComputerShot | undefined)[] = outcome.shots;
   const shown = first?.jpeg === "" ? undefined : first;
   const full = second?.jpeg === "" ? undefined : second;
@@ -538,7 +463,6 @@ function answeredOutcome(
   });
 }
 
-/** Why a recording of an app did not start or stop, in words the model can act on: the words both tools share, and the Mac's own. */
 const COMPUTER_RECORDING_REFUSAL = {
   ...RECORDING_WORDS,
   [RECORDING_FAILURE.EMPTY]: "the app drew nothing while it was recorded",
@@ -546,36 +470,28 @@ const COMPUTER_RECORDING_REFUSAL = {
   [RECORDING_FAILURE.TOO_LARGE]: recordingTooLarge(COMPUTER_RECORDING_BOUNDS.MAX_BYTES),
 } as const satisfies Record<RecordingFailure | "UNKEPT", string>;
 
-/** What a machine with no recording of the conversation answers, naming it, since a stop goes where the agent's calls go now, which a member may have moved while it ran. */
+function stopOn(machine: { readonly id: string; readonly name: string }): string {
+  return `Stop it with stop_recording and machine "${machine.id}" (${machine.name}), where it runs.`;
+}
+
 function noRecordingOn(machine: { readonly name: string }): string {
   return (
-    `no recording of this conversation runs on ${machine.name}: one started on another machine ` +
-    "stops there by itself once its time runs out; otherwise start one with record"
+    `no recording of this conversation runs on ${machine.name}: if you started one on another ` +
+    "machine, call stop_recording again with the id its record answered in machine; otherwise " +
+    "start one with record"
   );
 }
 
-/** A recording's refusal as the call answers it. */
 function recordingNotRun(words: string): MachineCommandAnswer {
   return machineCommandNotRun(`Not run: ${words}.`);
 }
 
-/**
- * Where a stopped recording is saved on the agent's machine, under its
- * attachments folder: one name, which the next recording's video replaces,
- * so it stands there until then, as the browser's does in its sandbox.
- */
 const SAVED_RECORDING_NAME = "recordings/computer-recording.mp4";
 
-/** What a stop answers where the video could not be saved where the agent can post it from. */
 const UNSAVED_RECORDING =
   "The video could not be saved where you can post it from, so it plays in your transcript " +
   "alone; call stop_recording again to try once more.";
 
-/**
- * The video saved on the agent's machine through its door, where the agent
- * can post it to a thread or add it to its plan by its path; why not where
- * the agent has no machine, or it could not be reached just then.
- */
 function savedForPosting(
   sandbox: InboxSandboxDoor | undefined,
   bytes: Uint8Array,
@@ -594,14 +510,6 @@ function savedForPosting(
   );
 }
 
-/**
- * A stopped recording of an app as the call answers it, as the browser's
- * stop answers one (`recording-keep.ts`): the video the Mac posted, held
- * to an MP4 every player streams, saved on the agent's machine for posting,
- * and kept beside the transcript, where it plays. Note that a video that
- * never arrived is refused as one not kept, since the Mac keeps it until
- * the next recording and a stop called again posts it again.
- */
 function keptMacRecording(
   transcript: ConversationTarget,
   recorded: { readonly seconds: number },
@@ -635,20 +543,11 @@ function keptMacRecording(
   });
 }
 
-/**
- * One `computer` call made in the conversation, whichever agent made it: its
- * input read against the tool's schema and made one action, then run on the
- * machine it is routed to (`routedCall`) as `askMachine` runs a command;
- * a stopped recording kept, and saved through the agent's sandbox door,
- * where it has one, for posting. It never fails: what the Mac would not
- * run, or never answered, answers `not-run` with why.
- */
 export function runComputerTool(
   target: ConversationTarget,
   input: UnparsedWireValue,
   sandbox?: InboxSandboxDoor,
 ): Effect.Effect<MachineCommandAnswer | ComputerRan, never, DatabaseServices> {
-  if (namesMachine(input)) return Effect.succeed(machineCommandNotRun(NO_MACHINE_INPUT));
   const read = readInput(input);
 
   if (Result.isFailure(read)) {
@@ -659,17 +558,15 @@ export function runComputerTool(
 
   if (Result.isFailure(made)) return Effect.succeed(machineCommandNotRun(made.failure));
   const action = made.success;
-  const { caption } = read.success;
+  const { caption, machine } = read.success;
 
   return Effect.gen(function* () {
     const route = yield* Effect.result(
-      Effect.tapError(routedCall(target, MACHINE_COMMAND_KIND.COMPUTER), logStoreFailure),
+      Effect.tapError(routedCall(target, MACHINE_COMMAND_KIND.COMPUTER, machine), logStoreFailure),
     );
 
-    // Note that a read that fails refuses, because an action on a guess could land on the wrong Mac.
     if (Result.isFailure(route)) return machineCommandNotRun(COMPUTER_TOOL_REFUSAL.UNAVAILABLE);
 
-    // Note that the agent rides along so the Mac puts its cursor away once that agent's turn ends; a read that fails leaves it to the helper's own clock.
     const agent = yield* Effect.option(
       readAgentHeaderOfConversation(target.userId, target.conversationId).pipe(
         Effect.tapError(logStoreFailure),
@@ -709,11 +606,20 @@ export function runComputerTool(
       return named(yield* keptMacRecording(target, outcome.recorded, recording, caption, sandbox));
     }
 
-    return named(yield* answeredOutcome(target, outcome));
+    const ran = named(yield* answeredOutcome(target, outcome));
+
+    if (
+      "done" in outcome &&
+      outcome.done === COMPUTER_ACTION.RECORD &&
+      answer.machine !== undefined
+    ) {
+      return { ...ran, stop: stopOn(answer.machine) };
+    }
+
+    return ran;
   });
 }
 
-/** The model's copy of a read window in a call's result, where it carries one; none for an empty one, which would fail the model's turn. */
 export function computerScreenshot(
   output: UnparsedWireValue,
 ): { readonly mime: string; readonly data: string } | undefined {
@@ -725,12 +631,6 @@ export function computerScreenshot(
     : undefined;
 }
 
-/**
- * A call's result as the agent reads it in words, which the transcript keeps
- * too: the model's copy of the window without its base64, a read's kept
- * copy named by id, and what only the people watching are shown
- * (`computerWatched`) left out.
- */
 export function storedComputerOutput(output: UnparsedWireValue): UnparsedWireValue {
   if (!isRecord(output)) return output;
   const { watched, ...answered } = output;
@@ -741,7 +641,6 @@ export function storedComputerOutput(output: UnparsedWireValue): UnparsedWireVal
   return unparsedWire({ ...answered, screenshot });
 }
 
-/** What a call's result holds for the people watching alone, which its result's `_meta` carries to the transcript and no model reads; none where it holds none. */
 export function computerWatched(output: UnparsedWireValue): UnparsedWireValue | undefined {
   return isRecord(output) && isRecord(output.watched) ? output.watched : undefined;
 }

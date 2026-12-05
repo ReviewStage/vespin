@@ -1,75 +1,95 @@
-import { expect, test } from "vitest";
-import { AGENT_KIND, AGENT_STATUS } from "./agent-wire.js";
-import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "./manager-face.js";
-import { type AgentHolds, type GroupedAgent, sidebarAgentGroups } from "./sidebar-agents-model.js";
+import { expect, it } from "vitest";
+import { AGENT_KIND, AGENT_STATUS, type ListedAgent, MANAGER_ROLE } from "./agent-wire.js";
+import { sidebarAgentList } from "./sidebar-agents-model.js";
+import { MANAGER_SORT } from "./workspace-managers-model.js";
 
-/** Which group each agent stands in, and which drop off. Synthetic ids. */
+const WORKSPACE_ID = "workspace-1";
 
-const RELEASE = "00000000-0000-4000-8000-00000000aaaa";
-const CHIEF_OF_STAFF = "00000000-0000-4000-8000-00000000bbbb";
-const MANAGED_TASK = "11111111-0000-4000-8000-000000000001";
-const LOOSE_TASK = "11111111-0000-4000-8000-000000000002";
-const CHIEF_TASK = "11111111-0000-4000-8000-000000000003";
-const FACE = { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.BLUE };
+const READER = { userId: "user-ada", name: "Ada Lovelace" };
 
-const TASKS = new Map([
-  [MANAGED_TASK, { manager: { agentId: RELEASE, name: "Release", face: FACE } }],
-  [LOOSE_TASK, {}],
-  [CHIEF_TASK, { manager: { agentId: CHIEF_OF_STAFF, name: "Chief of Staff", face: FACE } }],
-]);
+const TEAMMATE = { userId: "user-grace", name: "Grace Hopper" };
 
-/** An agent on `taskId`, finished an hour in unless `fields` say otherwise. */
-function agent(id: string, taskId: string | null, fields: Partial<GroupedAgent> = {}) {
+const SECTION_ID = "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
+function listed(title: string, at: number, rest: Partial<ListedAgent>): ListedAgent {
   return {
-    id,
-    taskId,
+    id: `agent-${title}`,
+    taskId: null,
+    model: "claude-opus-5-5",
+    effort: "high",
+    title,
+    createdAt: at,
     status: AGENT_STATUS.COMPLETED,
-    createdAt: 1,
-    settledAt: 3_600_000,
-    ...fields,
-  } satisfies GroupedAgent;
+    turnId: null,
+    workspaceId: WORKSPACE_ID,
+    repository: null,
+    startedBy: READER,
+    ...rest,
+  };
 }
 
-const HOLDS: AgentHolds = {
-  unread: (each) => each.id === "unread",
-  waiting: new Set(["waiting"]),
-  pullRequestOpen: new Set(["reviewing"]),
-  shown: "shown",
-};
+const MANAGER = { kind: AGENT_KIND.MANAGER } as const;
 
-test("an open agent stands under its Manager, else under Other agents, and a finished one drops off", () => {
-  const groups = sidebarAgentGroups({
-    agents: [
-      agent("working", MANAGED_TASK, { status: AGENT_STATUS.RUNNING, runStartedAt: 10 }),
-      agent("reviewing", MANAGED_TASK, { settledAt: 20 }),
-      agent("started-by-release", LOOSE_TASK, {
-        startedByAgentId: RELEASE,
-        status: AGENT_STATUS.STARTING,
-        runStartedAt: 30,
-      }),
-      agent("waiting", LOOSE_TASK),
-      // Its task's Manager is one the reader cannot see, so its starter, seen, stands for nothing.
-      agent("unread", CHIEF_TASK, { startedByAgentId: RELEASE }),
-      agent("shown", null),
-      agent("done", MANAGED_TASK),
-      agent("archived", MANAGED_TASK, { status: AGENT_STATUS.RUNNING, archivedAt: 5 }),
-      agent("pinned", MANAGED_TASK, { status: AGENT_STATUS.RUNNING }),
-      agent(RELEASE, null, { kind: AGENT_KIND.MANAGER, status: AGENT_STATUS.RUNNING }),
+const CHIEF = listed("chief", 1, { ...MANAGER, managerRole: MANAGER_ROLE.CHIEF_OF_STAFF });
+
+const RELEASE = listed("release", 2, MANAGER);
+
+const DOCS = listed("docs", 3, MANAGER);
+
+const TRIAGE = listed("triage", 4, MANAGER);
+
+const AGENTS = [
+  CHIEF,
+  RELEASE,
+  DOCS,
+  TRIAGE,
+  listed("invites", 5, { status: AGENT_STATUS.RUNNING, startedByAgentId: RELEASE.id }),
+  listed("digest", 6, { status: AGENT_STATUS.RUNNING }),
+  listed("settled", 7, {}),
+  listed("teammate's", 8, { status: AGENT_STATUS.RUNNING, startedBy: TEAMMATE }),
+];
+
+it("stands each agent once: the Chief first, then Pinned, sections, Managers with the agents they hold, and the reader's other open agents", () => {
+  const list = sidebarAgentList({
+    workspaceId: WORKSPACE_ID,
+    agents: AGENTS,
+    managers: [RELEASE, DOCS, TRIAGE],
+    chief: CHIEF,
+    pins: [
+      { agentId: DOCS.id, taskId: null, pinnedAt: 10 },
+      { agentId: CHIEF.id, taskId: null, pinnedAt: 11 },
     ],
-    // The reader sees Release, not another member's Chief of Staff.
-    managerIds: new Set([RELEASE]),
-    taskById: TASKS,
-    holds: HOLDS,
-    apart: new Set(["pinned"]),
+    sections: {
+      sections: [{ id: SECTION_ID, workspaceId: WORKSPACE_ID, title: "Experiments", createdAt: 1 }],
+      entries: [],
+      agentEntries: [{ agentId: TRIAGE.id, sectionId: SECTION_ID, addedAt: 2 }],
+    },
+    sort: MANAGER_SORT.CREATED,
+    taskById: new Map(),
+    readerId: READER.userId,
+    holds: {
+      unread: () => false,
+      waiting: new Set(),
+      pullRequestOpen: new Set(),
+      shown: undefined,
+    },
   });
 
-  expect(Object.fromEntries(groups.byManager)).toEqual({
-    [RELEASE]: [
-      expect.objectContaining({ id: "started-by-release" }),
-      expect.objectContaining({ id: "reviewing" }),
-      expect.objectContaining({ id: "working" }),
-    ],
-  });
+  const titles = (agents: readonly ListedAgent[]) => agents.map((agent) => agent.title);
 
-  expect(groups.other.map((each) => each.id).toSorted()).toEqual(["shown", "unread", "waiting"]);
+  expect({
+    chief: list.chief?.title,
+    pinned: titles(list.pinned),
+    sections: list.sections.map(({ section, agents }) => [section.title, titles(agents)]),
+    managers: titles(list.managers),
+    underRelease: titles(list.byManager.get(RELEASE.id) ?? []),
+    other: titles(list.other),
+  }).toEqual({
+    chief: "chief",
+    pinned: ["docs"],
+    sections: [["Experiments", ["triage"]]],
+    managers: ["release"],
+    underRelease: ["invites"],
+    other: ["digest"],
+  });
 });

@@ -42,44 +42,11 @@ import { type TerminalView, useTerminalView } from "./use-terminal-view.js";
 import { useSandboxOpen } from "./use-workspace-agents.js";
 import { useWindowAccount } from "./window-account.js";
 
-/**
- * use-terminal-session.ts -- one terminal tab's shell, in its agent's cloud sandbox or on this Mac in the agent's mirror: opened at the screen's first size and attached for the tab's life; and the doors that open such a tab and end its shell as it closes.
- *
- * Each terminal is a tab of its own, minted in the window's list
- * (`terminal-held.ts`) as its tab opens, and a session of its own
- * (`terminal-session.ts`). Once the screen first has room, the session opens
- * its shell. A cloud tab starts a shell in the agent's sandbox
- * (`terminal.create`), which runs on in tmux, so a tab opened again after a
- * reload attaches to it; a Local tab finds or makes the agent's mirror
- * (`macShell.mirror`) and opens a shell there (`macShell.open`), which ends
- * with the page. Closing the tab ends its shell, wherever it runs.
- *
- * A shell that ended takes any key for a new one in the same tab. The bar's
- * action (its click, or Return) asks again for what could not be reached. A
- * cloud tab shown over a stopped sandbox resumes it, saying it is connecting
- * meanwhile, and a hidden one waits until it is shown, so a reload never
- * wakes every tab's sandbox. While the agent has not opened its sandbox, a
- * shown cloud tab waits on the task list, which carries the agent's
- * sandbox live (`AgentSummary.sandboxOpen`), and asks again as it opens;
- * one the service still answers as starting after that, its sandbox
- * tagged with the session but not yet running, asks again after a wait
- * that doubles to thirty seconds, as a failed ask.
- *
- * A window holds its terminals in one `Terminals`, their lists and their
- * sessions, which every door here reads through `TerminalsContext`: the
- * window's own unless a provider above hands another, as a test does to
- * stand as a window of its own.
- */
-
-/** How long a shown cloud tab waits to ask again where the sandbox the list says opened still answers as starting. */
 const OPENING_RETRY = {
-  /** The first wait, doubling on each ask that still answers starting. */
   FIRST: Duration.seconds(1),
-  /** The longest wait. */
   LONGEST: Duration.seconds(30),
 } as const;
 
-/** The wait before the ask after `asked` asks that still answered starting, doubling to the longest. */
 function openingWait(asked: number): Duration.Duration {
   return Duration.min(
     Duration.times(OPENING_RETRY.FIRST, 2 ** Math.max(asked - 1, 0)),
@@ -87,26 +54,17 @@ function openingWait(asked: number): Duration.Duration {
   );
 }
 
-/** The terminals one window holds: their lists, kept across a reload, and their sessions, let go as the window closes. */
 export interface Terminals {
   readonly held: TerminalsHeld;
   readonly sessions: TerminalSessions;
 }
 
-/** A window's terminals, its lists read from what it kept before a reload. */
-export function createTerminals(): Terminals {
+function createTerminals(): Terminals {
   return { held: new TerminalsHeld(), sessions: new TerminalSessions() };
 }
 
-/** The terminals the doors under it read: the window's own unless a provider hands others. */
 export const TerminalsContext = createContext<Terminals>(createTerminals());
 
-/**
- * Detaches every session of an account but the one signed in, its shell
- * left running, and puts its lists on top in storage, as another account
- * takes the window; the account's lists and sessions are read under it at
- * each door (`window-account.ts`).
- */
 export function useTerminalsOwner(account: string | undefined): void {
   const { held, sessions } = useContext(TerminalsContext);
   useLayoutEffect(() => {
@@ -115,12 +73,6 @@ export function useTerminalsOwner(account: string | undefined): void {
   }, [held, sessions, account]);
 }
 
-/**
- * Holds the terminals of the tabs given in the window's lists under the
- * account signed in, each one not held yet minted as a real open mints it,
- * so its tab stands: a fixture run's staged Terminal tabs, which no open
- * minted.
- */
 export function useHeldTerminalTabs(tabs: readonly TerminalStripTab[] | undefined): void {
   const { held } = useContext(TerminalsContext);
   const account = useWindowAccount();
@@ -137,7 +89,6 @@ export function useHeldTerminalTabs(tabs: readonly TerminalStripTab[] | undefine
   }, [held, account, tabs]);
 }
 
-/** A cloud state from the host's word for it. */
 function cloudStateOf(
   connection: TerminalConnection,
   code: number | undefined,
@@ -164,14 +115,6 @@ function cloudStateOf(
   }
 }
 
-/**
- * Where a refusal leaves a cloud tab: a stopped sandbox's bar, the wait for
- * an agent that has not opened its sandbox, or the bar that asks again for a
- * shell or agent not found, a sandbox that did not answer, or one whose
- * saved files are gone, saying which; the service unreached for no answer;
- * nothing for an agent archived or retired, whose tab closes, as its
- * Changes tab does.
- */
 function refusedState(refused: TerminalRefusal): TerminalState | undefined {
   switch (refused) {
     case TERMINAL_REFUSAL.SANDBOX_STOPPED:
@@ -191,7 +134,6 @@ function refusedState(refused: TerminalRefusal): TerminalState | undefined {
   }
 }
 
-/** A cloud tab's state for a refusal, closing the tab where the agent is gone. */
 function refusedOrGone(refused: TerminalRefusal, onGone: () => void): TerminalState {
   const next = refusedState(refused);
 
@@ -200,7 +142,6 @@ function refusedOrGone(refused: TerminalRefusal, onGone: () => void): TerminalSt
   return next ?? { kind: TERMINAL_STATE.CONNECTING };
 }
 
-/** The shell's id written onto its terminal in the window's list, so a reload attaches to it again. */
 function holdShellId(
   held: TerminalsHeld,
   account: string | undefined,
@@ -218,17 +159,6 @@ function holdShellId(
   );
 }
 
-/**
- * How a cloud tab reaches its shell: started in the agent's sandbox and
- * attached through the service's relay; one that ended or went is replaced
- * by a new one in the same tab, and the tab's close ends it. A run action's
- * shell is read-only: nothing typed reaches it, and one that went is never
- * replaced by a shell of the developer's. Note that whether it is a run
- * action's is read from the window's list each time it is asked, because a
- * tab kept from before it held its action learns it only once the action is
- * pressed again, after its session was made. `onGone` closes the tab, as for
- * an agent archived.
- */
 function cloudLink(
   held: TerminalsHeld,
   account: string | undefined,
@@ -269,7 +199,6 @@ function cloudLink(
   };
 }
 
-/** A cloud tab's session, on the shell the window holds for it where it holds one. */
 function cloudSession(
   held: TerminalsHeld,
   account: string | undefined,
@@ -282,7 +211,6 @@ function cloudSession(
   return new TerminalSession(cloudLink(held, account, agentId, shell, onGone), found?.terminal);
 }
 
-/** How a Local tab reaches its shell on this Mac, its open a span from its ask for the mirror to its shell open. */
 function localLink(agentId: string): ShellLink {
   const close = (terminalId: string) => tellAct(ACT_KIND.MAC_SHELL_CLOSE, { agentId, terminalId });
 
@@ -319,7 +247,6 @@ function localLink(agentId: string): ShellLink {
       connection === TERMINAL_CONNECTION.EXITED
         ? { kind: TERMINAL_STATE.EXITED, code }
         : { kind: TERMINAL_STATE.ATTACHED },
-    // The shell that ended let go in main, and a new one opened in its place.
     ended: (session) => {
       if (session.terminalId !== undefined) close(session.terminalId);
       session.replace();
@@ -328,12 +255,6 @@ function localLink(agentId: string): ShellLink {
   };
 }
 
-/**
- * How a Local tab reaches a local agent's run action on this Mac: attached
- * to the process the host holds for the action (`macShell.runAction`),
- * read-only, never opening a shell of its own; one that went is said to
- * have exited, and the tab's close ends it, as a cloud run action's does.
- */
 function localRunLink(agentId: string): ShellLink {
   return {
     agentId,
@@ -352,7 +273,6 @@ function localRunLink(agentId: string): ShellLink {
   };
 }
 
-/** A Local tab's session: on a local agent's run action where the window holds the tab for one, or a shell of its own in the agent's mirror. */
 function localSession(
   held: TerminalsHeld,
   account: string | undefined,
@@ -366,7 +286,6 @@ function localSession(
     : new TerminalSession(localLink(agentId), undefined);
 }
 
-/** A terminal tab of either kind. */
 export type ShellTab = TerminalStripTab | LocalStripTab;
 
 type Shell = {
@@ -375,7 +294,6 @@ type Shell = {
   readonly shell: string;
 };
 
-/** A terminal tab's kind, its agent, and the id the window minted its terminal under. */
 function shellOf(tab: ShellTab): Shell {
   switch (tab.kind) {
     case STRIP_TAB_KIND.TERMINAL:
@@ -387,14 +305,12 @@ function shellOf(tab: ShellTab): Shell {
   }
 }
 
-/** The tab of one of an agent's terminals of the kind. */
 function tabOf(kind: TerminalKind, agentId: string, held: HeldShell): ShellTab {
   return kind === TERMINAL_KIND.CLOUD
     ? terminalTab(agentId, held.shell, held.title)
     : localTab(agentId, held.shell, held.title);
 }
 
-/** A new terminal of the kind minted in the window's list after the agent's others, and its tab. */
 function mintedTab(
   held: TerminalsHeld,
   account: string | undefined,
@@ -408,37 +324,14 @@ function mintedTab(
   return tabOf(kind, agentId, made);
 }
 
-/**
- * The agent's newest cloud terminal tab the window holds, or a new one where
- * it holds none, as a door that cannot read the side panel's tabs opens it:
- * Show terminal beside the Inbox, which opens it on the agent's task.
- */
-export function useCloudTerminalTab(): (agentId: string) => ShellTab {
-  const { held } = useContext(TerminalsContext);
-  const account = useWindowAccount();
-
-  return useCallback(
-    (agentId) => {
-      const newest = held.of(account, TERMINAL_KIND.CLOUD, agentId).at(-1);
-
-      return newest === undefined
-        ? mintedTab(held, account, TERMINAL_KIND.CLOUD, agentId)
-        : tabOf(TERMINAL_KIND.CLOUD, agentId, newest);
-    },
-    [held, account],
-  );
-}
-
 export function useTerminalTabSession(
   tab: ShellTab,
   shown: boolean,
-  /** Closes the tab, once the service says the agent was archived or retired. */
   onGone: () => void,
 ): TerminalView {
   const { held, sessions } = useContext(TerminalsContext);
   const account = useWindowAccount();
   const { kind, agentId, shell } = shellOf(tab);
-  // Note that the close is read through a ref, because the tab hands a new one each render, and its terminal outlives it.
   const gone = useRef(onGone);
   useLayoutEffect(() => {
     gone.current = onGone;
@@ -456,11 +349,8 @@ export function useTerminalTabSession(
 
   const view = useTerminalView(session, shown);
   const sandboxOpen = useSandboxOpen(kind === TERMINAL_KIND.CLOUD ? agentId : null);
-  // Note that a later ask stands in for one still waiting, and the tab let go calls it off.
   const retry = useWait();
-  // How many times this session asked since the list said the sandbox opened.
   const askedOpen = useRef<{ readonly session: typeof session; readonly asked: number }>(undefined);
-  // A shown tab waiting on the agent to open its sandbox asks again as the task list says it opened, and after a wait where it still starts.
   useEffect(() => {
     if (!shown || sandboxOpen !== true || view.state.kind !== TERMINAL_STATE.STARTING) return;
     const asked = askedOpen.current?.session === session ? askedOpen.current.asked : 0;
@@ -476,22 +366,12 @@ export function useTerminalTabSession(
       ),
     );
 
-    // Note that a tab hidden calls the ask off, so only a tab on screen asks again.
     return retry.stop;
   }, [shown, sandboxOpen, view.state, session, retry]);
 
   return view;
 }
 
-/**
- * Opens one of an agent's terminal tabs of the kind, handing the panel the
- * keys (`onShown`). A new terminal (`fresh`), as New terminal and the rows of
- * the panel's "+" mean it, is minted in the window's list and its tab
- * opened, which opens its shell. Show terminal and Show local go to the
- * agent's tab of the kind viewed last; where none is open, as after a
- * reload, they open the tab of each terminal the window still holds, the
- * newest shown, and where it holds none, a new one.
- */
 export function useOpenTerminalTab(
   kind: TerminalKind,
   sidePanel: Pick<SidePanelControl, "onChoose" | "terminals" | "locals" | "viewedAt">,
@@ -526,15 +406,6 @@ export function useOpenTerminalTab(
   );
 }
 
-/**
- * Shows a shell the service already started for an agent, as a run action's
- * shell is, in a cloud Terminal tab: the tab that already holds it where
- * the window holds one, or a new tab held on that shell, which attaches to
- * it rather than starting another, handing the panel the keys (`onShown`).
- * The tab holds the run action it runs, with the action's icon as last
- * pressed, so it wears both. A local agent's run action runs on this Mac,
- * so its tab is a Local one (`kind`); every other shell's is a cloud one.
- */
 export function useShowShellTab(
   sidePanel: Pick<SidePanelControl, "onChoose">,
   onShown: () => void,
@@ -559,7 +430,6 @@ export function useShowShellTab(
 
       const entry: HeldShell = {
         shell: found?.shell ?? crypto.randomUUID(),
-        // Note that a tab already open keeps its name, since its tab is found by it.
         title: found?.title ?? terminal.title,
         terminal: terminal.id,
         ...(terminal.action !== undefined && { action: terminal.action }),
@@ -580,10 +450,6 @@ export function useShowShellTab(
   );
 }
 
-/**
- * Ends a terminal tab's shell as its tab closes: out of the window's list,
- * and its session, screen, and shell let go, which nothing brings back.
- */
 export function useEndTerminalTab(): (tab: ShellTab) => void {
   const { held, sessions } = useContext(TerminalsContext);
   const account = useWindowAccount();

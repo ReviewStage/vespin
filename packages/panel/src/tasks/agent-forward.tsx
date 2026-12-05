@@ -4,6 +4,7 @@ import {
   PORTS_LOOK_EVERY_MS,
   type SharedPort,
 } from "@repo/features/agent-ports-model";
+import { turnUnderWay } from "@repo/features/agent-status";
 import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
 import {
   type AgentSharedPortAnswerView,
@@ -11,6 +12,7 @@ import {
   type PortForwardingAnswer,
 } from "@repo/features/port-forward-acts";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
+import { readFailedWords, readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActKind } from "@repo/host/contract";
 import { HOST_CAPABILITY } from "@repo/settings";
@@ -47,55 +49,10 @@ import { useCopyToast } from "../copy-feedback.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { showToast, useToast } from "../toast.js";
 import { appStateQuery, selectCapability, selectPortForwarding } from "../use-app-state.js";
-import { turnUnderWay } from "./agent-model.js";
 import { linkPressOf } from "./use-open-link.js";
 
-/**
- * agent-forward.tsx -- an agent's cloud ports at a plug at its box's foot, its popover a table of them: each port opened on this Mac's localhost or shared by link in one press, its stop beside it once it is on; and a toast with Open as a server starts.
- *
- * Only an agent in a cloud sandbox has ports, so the plug stands nowhere
- * else. The popover is drawn from one view model (`PlugPorts`); only where
- * its ports come from differs:
- *
- * - Where the host listens on the Mac's loopback
- *   (`HOST_CAPABILITY.PORT_FORWARDS`), the desktop's, and has forwarded one
- *   of the agent's ports, the host follows the agent's ports and shared link
- *   itself and keeps them in app state (`portForwarding`), so the popover
- *   only reads them and asks the host to forward or let go of a port
- *   (`PORT_FORWARD_SET`) and to share one (`PORT_SHARE_SET`). The host
- *   forwards one agent at a time, and of it only the ports opened.
- * - Everywhere else, a browser tab's host and a desktop agent with no port
- *   forwarded among them, the popover asks the service for the ports and the
- *   shared link through the host (`AGENTS_PORTS`, `AGENTS_PORT_SHARED`),
- *   every few seconds while it stands open, and, on the desktop, while a turn
- *   runs so a server's start is heard, never waking a stopped sandbox; it
- *   shares or stops sharing one (`AGENTS_PORT_SHARE`, `AGENTS_PORT_UNSHARE`),
- *   laying the answer over what it read.
- *
- * The plug is its glyph alone after the Cloud chip, wearing a dot in the
- * complete tone while a port is forwarded or shared, its hint saying the
- * address or the port. Its popover is as wide as its `PortTable`, at most
- * the wide popover's width: a line per port, its number first and what
- * serves it under, under This Mac (on the desktop)
- * and Team link. Each cell is one press that gets its place ready and acts:
- * Open forwards the port and opens it in the default browser, and Share
- * shares it by link and copies the link; the button spins while it gets
- * ready, its glyph wears the dot once its place is on, and a borderless ×
- * beside it stops it. One port is shared at a time, so Share on another
- * moves the link. Every button's hint says what its press does now. The
- * link itself is never drawn, so a screen recording shows the app's words,
- * port numbers among them, as they read, but what serves a port, made from
- * a command line, masked.
- *
- * On the desktop, once the ports are read, a port that starts listening
- * after says so in a toast whose Open forwards and opens it, as the
- * popover's Open does.
- */
-
-/** What an agent with no port forwarded reads. */
 const OFF: PortForwardingAnswer = { on: false, running: false, ports: [] };
 
-/** The places a port reaches, one column each. */
 const PLACE = {
   MAC: "mac",
   TEAM: "team",
@@ -103,7 +60,6 @@ const PLACE = {
 
 type Place = (typeof PLACE)[keyof typeof PLACE];
 
-/** What the plug, its popover, and its toasts say. */
 const WORDS = {
   ...AGENT_PORTS_WORDS,
   PORT: "Port",
@@ -112,8 +68,8 @@ const WORDS = {
   OPEN: "Open",
   FORWARDING_TO: "Forwarding to",
   WAITING: "Nothing is running yet. Ports show here once the agent starts a server.",
-  READING: "Looking for ports…",
-  NOT_READ: "Couldn't read the ports.",
+  READING: readingWords("the ports"),
+  NOT_READ: readFailedWords("the ports"),
   STOPPED: "The sandbox is asleep. Ports show here once it runs again.",
   FORWARDING: "Forwarding to this Mac",
   CREATING: "Creating the link",
@@ -125,7 +81,6 @@ const WORDS = {
   FROM_SANDBOX: "In the agent's sandbox",
 } as const;
 
-/** The two places' heads. */
 const MAC_COLUMN: PortTableColumn = {
   key: PLACE.MAC,
   icon: <LaptopIcon />,
@@ -138,21 +93,13 @@ const TEAM_COLUMN: PortTableColumn = {
   label: WORDS.TEAM_LINK,
 };
 
-/** One port the popover lists: the sandbox's, the local port this Mac reaches it at where it is forwarded, and what serves it where that was read. */
 interface PlugPort {
   readonly port: number;
   readonly localPort: number | undefined;
   readonly label: string | undefined;
-  /** Whether forwarding found no local port free for it. */
   readonly unavailable: boolean;
 }
 
-/**
- * What the popover draws its ports from, wherever they come from: the
- * ports, whether they have been read, the one shared by link, the line
- * drawn where none is listed, and a share or its close asked, a share
- * answering its link where it was made.
- */
 interface PlugPorts {
   readonly ports: readonly PlugPort[];
   readonly read: boolean;
@@ -162,20 +109,16 @@ interface PlugPorts {
   readonly unshare: () => Promise<void>;
 }
 
-/** The agent fields the plug reads: where it runs, and whether a turn of it runs. */
 type PlugAgent = Pick<AgentSummary, "id" | "machine" | "status" | "stoppable">;
 
-/** The local address a port is forwarded to. */
 function localAddress(localPort: number): string {
   return `localhost:${localPort}`;
 }
 
-/** A port's address in the plug's hint, with what serves it where that was read. */
 function served(address: string, label: string | undefined): string {
   return label === undefined ? address : `${address} (${label})`;
 }
 
-/** The address a forwarded port opens at in the default browser. */
 function localHref(localPort: number): string {
   return `http://${localAddress(localPort)}`;
 }
@@ -184,7 +127,6 @@ function openWeb(href: string): void {
   appPlatform().openWeb(href);
 }
 
-/** A port's act the host or the service did not take, said in a FAILED toast as a refused press is. */
 function actFailed(kind: PortActKind, agentId: string, cause: unknown, words: string): void {
   showToast({
     words,
@@ -193,7 +135,6 @@ function actFailed(kind: PortActKind, agentId: string, cause: unknown, words: st
   });
 }
 
-/** Where a port stands on this Mac as the host answered: its local port where it listens, or that it could not. */
 function localOf(
   answer: PortForwardingAnswer,
   port: number,
@@ -205,7 +146,6 @@ function localOf(
   return { localPort: listens ? each.localPort : undefined, unavailable };
 }
 
-/** Says a port could not open on this Mac: its local ports in use, or it no longer listening. */
 function notOpened(port: number, unavailable: boolean): void {
   showToast({
     words: unavailable ? `Port ${port} is in use on this Mac.` : WORDS.NOT_LISTENING,
@@ -214,7 +154,6 @@ function notOpened(port: number, unavailable: boolean): void {
   });
 }
 
-/** The port forwarded to this Mac and opened in the default browser, or why it was not said. */
 async function forwardAndOpen(agentId: string, port: number): Promise<void> {
   const answer = await askAct(ACT_KIND.PORT_FORWARD_SET, { agentId, port, on: true }).catch(
     (cause: unknown) => ({ cause }),
@@ -243,7 +182,6 @@ type UseForwardingResult = {
   answer: PortForwardingAnswer;
 };
 
-/** How forwarding stands for the agent: whether it runs in the cloud, whether this Mac can forward, and what it forwards. */
 function useForwarding(agent: Pick<AgentSummary, "id" | "machine">): UseForwardingResult {
   const capable =
     useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.PORT_FORWARDS) }).data ===
@@ -259,7 +197,6 @@ function useForwarding(agent: Pick<AgentSummary, "id" | "machine">): UseForwardi
   };
 }
 
-/** The ports as this Mac's host keeps them in app state, and a share asked of it. */
 function forwardedPorts(agentId: string, answer: PortForwardingAnswer): PlugPorts {
   const share = async (port: number | null) => {
     const asked = await askAct(ACT_KIND.PORT_SHARE_SET, { agentId, port }).catch(
@@ -287,7 +224,6 @@ function forwardedPorts(agentId: string, answer: PortForwardingAnswer): PlugPort
   };
 }
 
-/** The agent's listening ports, as the service answers them; read only while `reading`, every few seconds. */
 function agentPortsQuery(agentId: string, reading: boolean) {
   return queryOptions({
     queryKey: [QUERY_ROOT.AGENT_PORTS, agentId],
@@ -298,7 +234,6 @@ function agentPortsQuery(agentId: string, reading: boolean) {
   });
 }
 
-/** The agent's port shared now and its link, as the service answers it; read as the plug is drawn, and every few seconds while `open`. */
 function agentSharedPortQuery(agentId: string, drawn: boolean, open: boolean) {
   return queryOptions({
     queryKey: [QUERY_ROOT.AGENT_SHARED_PORT, agentId],
@@ -309,7 +244,6 @@ function agentSharedPortQuery(agentId: string, drawn: boolean, open: boolean) {
   });
 }
 
-/** One of the agent's ports shared by link, its link laid over the link read and answered; or why not, said. */
 async function shareAsked(
   queryClient: QueryClient,
   agentId: string,
@@ -333,7 +267,6 @@ async function shareAsked(
   return answer.url;
 }
 
-/** The agent's shared link closed, the answer laid over the link read; or why not, said. */
 async function unshareAsked(queryClient: QueryClient, agentId: string): Promise<void> {
   const { queryKey } = agentSharedPortQuery(agentId, false, false);
 
@@ -345,7 +278,6 @@ async function unshareAsked(queryClient: QueryClient, agentId: string): Promise<
   else actFailed(ACT_KIND.AGENTS_PORT_UNSHARE, agentId, answer, WORDS.NOT_UNSHARED);
 }
 
-/** The ports as the service answers them where this Mac forwards none of the agent's, and a share asked of it; nothing is read where `asked` is false. */
 function useHostedPorts(
   agentId: string,
   asked: boolean,
@@ -367,7 +299,6 @@ function useHostedPorts(
     })),
     read: read !== undefined,
     shared: hosted.shared,
-    // Note that the popover says what stands in its own sentences, longer than a menu's line.
     none:
       listed === undefined
         ? WORDS.READING
@@ -388,11 +319,6 @@ type UsePlugPortsResult = {
   view: PlugPorts;
 };
 
-/**
- * The agent's ports wherever they come from: the host's while it forwards
- * one of them, else the service's, read while the popover is `open` and,
- * where this Mac can forward, while a turn runs.
- */
 function usePlugPorts(agent: PlugAgent, open: boolean): UsePlugPortsResult {
   const { cloud, offered, answer } = useForwarding(agent);
   const forwarded = offered && answer.on;
@@ -402,7 +328,6 @@ function usePlugPorts(agent: PlugAgent, open: boolean): UsePlugPortsResult {
   return { cloud, offered, forwarded, view: forwarded ? forwardedPorts(agent.id, answer) : hosted };
 }
 
-/** Says once, as a port starts listening in the agent's sandbox after its ports were read, that it runs, with Open. */
 export function useForwardToast(agent: PlugAgent): void {
   const { offered, view } = usePlugPorts(agent, false);
   const toast = useToast();
@@ -412,7 +337,6 @@ export function useForwardToast(agent: PlugAgent): void {
     const listed = new Set(view.ports.map(({ port }) => port));
     const had = seen.current;
     seen.current = listed;
-    // Note that the first read only learns what runs, so a server already up when the tab opens says nothing.
     const started = had === undefined ? undefined : view.ports.find(({ port }) => !had.has(port));
 
     if (started === undefined) return;
@@ -433,13 +357,11 @@ export function useForwardToast(agent: PlugAgent): void {
   }, [offered, view, toast, agent.id]);
 }
 
-/** A press under way on one of a port's places. */
 interface Pending {
   readonly port: number;
   readonly place: Place;
 }
 
-/** A cell's glyph, wearing the complete dot while its place is on for the port. */
 function Lit({
   on,
   label,
@@ -458,7 +380,6 @@ function Lit({
   );
 }
 
-/** What Open's hint says it does now. */
 function openHint(port: PlugPort): string {
   if (port.unavailable) return `Port ${port.port} and the ports near it are in use on this Mac`;
 
@@ -469,7 +390,6 @@ function openHint(port: PlugPort): string {
     : `Open ${localAddress(port.localPort)}, since ${port.port} is in use on this Mac`;
 }
 
-/** What Share's hint says it does now. */
 function shareHint(port: number, shared: SharedPort | undefined): string {
   if (shared === undefined) return WORDS.CREATE_LINK;
 
@@ -478,11 +398,6 @@ function shareHint(port: number, shared: SharedPort | undefined): string {
   return `Share ${port} instead of ${shared.port}. The link moves, and is copied.`;
 }
 
-/**
- * The plug at the foot of a cloud agent's box: a dot in the complete tone
- * while this Mac forwards one of its ports or one is shared, the address in
- * its hint; its popover the ports' table.
- */
 export function ForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | null {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<readonly Pending[]>([]);
@@ -497,7 +412,6 @@ export function ForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element 
   const isPending = (port: number, place: Place) =>
     pending.some((each) => each.port === port && each.place === place);
 
-  // Note that a press is pending until its answer, so its button spins and takes no second press.
   const pressing = async (port: number, place: Place, act: () => Promise<void>) => {
     setPending((was) => [...was, { port, place }]);
     await act();
@@ -532,7 +446,6 @@ export function ForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element 
 
   const { shared } = view;
 
-  // Note that a shared port the sandbox no longer lists keeps a line, so its link can still be stopped.
   const rows: readonly PlugPort[] =
     shared === undefined || view.ports.some(({ port }) => port === shared.port)
       ? view.ports
@@ -554,7 +467,6 @@ export function ForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element 
   const macCell = (port: PlugPort) => {
     const { localPort } = port;
     const on = localPort !== undefined;
-    // Note that a port with no local port free is still forwarded, so it keeps its stop.
     const stoppable = on || port.unavailable;
     const busy = isPending(port.port, PLACE.MAC);
 
@@ -584,7 +496,6 @@ export function ForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element 
       >
         <Tooltip label={busy ? WORDS.FORWARDING : openHint(port)}>
           {localPort === undefined ? (
-            // Note that a port not yet forwarded is a press, which forwards it and then opens it.
             <Button
               variant={BUTTON_VARIANT.OUTLINE}
               size={BUTTON_SIZE.COMPACT}
@@ -665,7 +576,6 @@ export function ForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element 
       onClick={() => setOpen(!open)}
     >
       {lit ? (
-        // Note that the dot's hint is the chip's, the address it forwards to or the port it shares, so no hint of its own hangs over it.
         <StatusGlyph tone={STATUS_TONE.COMPLETE} label={words}>
           <PlugIcon aria-hidden="true" />
         </StatusGlyph>

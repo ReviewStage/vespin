@@ -22,24 +22,6 @@ import { outOfMemoryMetadata } from "../out-of-memory-wire.js";
 import { TOOL_CALL_SETTLEMENT, type ToolCallSettlement } from "./run-events.js";
 import { TURN_TRIGGER, type TurnTrigger } from "./turn.js";
 
-/**
- * A turn's messages in the AI SDK's `UIMessage` shape, under the storage
- * vocabulary `@repo/wire` and `@repo/wire/ui-messages` declare for a stored row:
- * the words the turn was handed as user messages, each carrying the metadata
- * its role's schema names where this build has a shape for it, and the
- * model's answer as one assistant message whose parts are its reasoning
- * summaries, its text, and its tool calls in their settled states, in the
- * order the run produced them, each inference's parts behind a `step-start`
- * part, so the row carries its step boundaries rather than leaving them to
- * be inferred from arrival order: the SDK converts an assistant row for the
- * model one step at a time, each step's reasoning and calls as one assistant
- * message followed by the tool message that answers those calls, and a
- * reasoning item that reached the record after its step's results still
- * sits inside its own step. Nothing here reads inside a provider's item:
- * the reasoning part keeps the summary and the replay data the adapter
- * lifted, under the key the AI SDK's own OpenAI provider reads them from.
- */
-
 export const UI_PART_TYPE = {
   TEXT: "text",
   REASONING: "reasoning",
@@ -50,31 +32,20 @@ export const UI_PART_STATE = {
   DONE: "done",
 } as const;
 
-/** The provider key the AI SDK's OpenAI provider reads a reasoning part's replay data from. */
 const REASONING_PROVIDER_KEY = "openai";
 
-/** How the SDK spells a tool part's type: the tool's name behind this prefix, which its own readers derive the name from. */
 const TOOL_PART_TYPE_PREFIX = "tool-";
 
 type ToolPart = ToolUIPart<UITools>;
 
 type AssistantPart = TextUIPart | ReasoningUIPart | ToolPart | StepStartUIPart;
 
-/** The boundary before one inference's parts, as the SDK spells it. */
 export const STEP_START_PART: StepStartUIPart = { type: UI_PART_TYPE.STEP_START };
 
-/** The SDK's own type discriminator for a tool part, spelled as it spells it. */
 export function toolPartType(name: string): ToolPart["type"] {
   return `${TOOL_PART_TYPE_PREFIX}${name}`;
 }
 
-/**
- * What a user row of a turn's own words says about itself: a developer's ask
- * by the channel it arrived on, and a child's delegated task by its source.
- * The notes the host hands a turn beside its words name their own sources,
- * below. Every ask this host writes is typed, and a typed row carries no
- * author: its channel says what carried it.
- */
 export function userMetadataOf(trigger: TurnTrigger): UserMessageMetadata {
   switch (trigger) {
     case TURN_TRIGGER.ASK:
@@ -82,16 +53,6 @@ export function userMetadataOf(trigger: TurnTrigger): UserMessageMetadata {
     case TURN_TRIGGER.CHILD_TASK:
       return { source: OBSERVATION_SOURCE.CHILD };
   }
-}
-
-/** The message a text the turn was handed amounts to: the developer's ask, an observation, a steered ask, a note. */
-export function userMessage(id: string, text: string, metadata: UserMessageMetadata): UIMessage {
-  return {
-    id,
-    role: MESSAGE_ROLE.USER,
-    metadata,
-    parts: [{ type: UI_PART_TYPE.TEXT, text, state: UI_PART_STATE.DONE }],
-  };
 }
 
 const ASSISTANT_METADATA: AssistantMessageMetadata = { author: MESSAGE_AUTHOR.MODEL };
@@ -113,7 +74,6 @@ function reasoningPart(reasoning: ReasoningSummary): ReasoningUIPart {
   };
 }
 
-/** What a settled part keeps beside its answer: a command's out-of-memory mark, and the pictures its runner kept apart, each where the settlement carries it. */
 function resultMetadataOf(settlement: ToolCallSettlement) {
   const marked =
     settlement.outOfMemory === undefined ? undefined : outOfMemoryMetadata(settlement.outOfMemory);
@@ -121,7 +81,6 @@ function resultMetadataOf(settlement: ToolCallSettlement) {
   return settlement.pictures === undefined ? marked : withKeptPictures(marked, settlement.pictures);
 }
 
-/** A tool part in the state its call settled in: the answer's output, or the error's own text, with what it keeps beside them (`resultMetadataOf`). */
 export function settledToolPart(part: ToolPart, settlement: ToolCallSettlement): ToolPart {
   const resultProviderMetadata = resultMetadataOf(settlement);
 
@@ -146,19 +105,10 @@ export function settledToolPart(part: ToolPart, settlement: ToolCallSettlement):
       };
 }
 
-/**
- * The assistant message of one turn, gathered part by part as the run
- * reports them. Each inference opens a step, so its reasoning, text, and
- * calls stand behind one boundary; a tool call enters with its input before
- * it runs and is replaced in place by its settled state; `finish` answers
- * the message as it stands, and a turn that fails before its answer never
- * finishes one.
- */
 export class AssistantMessageBuilder {
   readonly #parts: AssistantPart[] = [];
   readonly #toolParts = new Map<string, number>();
 
-  /** One inference answered: everything it carried follows this boundary. */
   stepStart(): void {
     this.#parts.push(STEP_START_PART);
   }
@@ -167,7 +117,6 @@ export class AssistantMessageBuilder {
     this.#parts.push(reasoningPart(reasoning));
   }
 
-  /** The words of one answer; an answer that said nothing adds no part. */
   text(text: string): void {
     if (text.length === 0) return;
     this.#parts.push({ type: UI_PART_TYPE.TEXT, text, state: UI_PART_STATE.DONE });

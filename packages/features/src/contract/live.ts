@@ -1,51 +1,3 @@
-/**
- * live.ts -- the reads the desktop follows over Neon Realtime (`live-wire.ts`), sealed for the caller's own account.
- *
- * What waits on the developer across the account, as the address to
- * subscribe at and one sealed statement per part of the account inbox's
- * answer; every inbox item the account reaches, as where each stands and
- * those changed since `?since=` whole; the task list, as its tasks and every agent of them and with no
- * task; and one task's record, pages, and calls, named by `?id=`, as the
- * statements that mark where each stands, and its Browser tabs, the agent's pointer on each among them, and its
- * comments, its plan's own threads or with `&page=` one page's, as their
- * threads, entries, and files; and one
- * coding agent's transcript, or one of its workers' under `&call=`, as the
- * statements its pages are read from, and the run of an automation that
- * started it, as one statement; and the
- * commands of the kinds `?kinds=` names that no Mac of the account has
- * claimed, as one statement; and one plan's inbox, or one agent's, named by
- * `?id=`, as its items, their threads, and their files; and the account's
- * workspaces, as the statements of the workspaces and of the GitHub
- * installations connected to them; and one workspace's people, named by
- * `?workspaceId=`, as its members and who its work names but left, and its
- * pending invitations, to an owner or an admin of it, with the origin each
- * accept link is built on; and one coding agent's pull request's newest
- * chapters, the agent named by `?id=` and the pull request by `&number=`,
- * with whether the reader can generate them; and every integration row the
- * account holds, with the providers it is offered and those that take
- * several accounts; and one workspace's memories, named by `?workspaceId=`,
- * each with its keeper's name and whether the reader may forget it; and the
- * skills the account sees there, named the same way, each with whether it
- * may manage it; and the account's hosts, with the install script's address
- * on the service's own origin; and the account's machines, with their own
- * settings for agents' commands and apps; and the asks its machines hold
- * for its answer; and one workspace's Sentry installations and
- * Slack bot, named by `?workspaceId=`, with whether this deployment holds
- * each integration; and the account's preferences row, its default agent,
- * chapters model, and Slack notifications as stored; and the account's
- * view choices, each by its key and the workspace it is kept for. Each
- * asked with `?poll=true` answers each statement's rows inline instead, for
- * a reader polling while Realtime fails or is off; with `&after=` too, the
- * poll is held until the rows move past it, or answered unchanged. The task
- * list and the inbox items asked with `&sync=` are answered what moved past
- * that sync id alone, held until something does. Each
- * names the account it was started for under `?userId=`, and a session of
- * any other is answered as signed out. Each is declared once
- * (`../live-read.ts`), and its procedure is that declaration's
- * (`liveProcedure`): its query, its answer flipped
- * (`packages/service/src/orpc/base.ts`), and its refusals.
- */
-
 import { ACCOUNT_PREFERENCES_READ } from "../account-preferences-live.js";
 import { AGENT_FOLLOWERS_READ } from "../agent-followers-live.js";
 import { AGENT_ORIGIN_READ } from "../agent-origin-live.js";
@@ -64,6 +16,7 @@ import {
   INBOX_ITEMS_READ,
   INBOX_OLDER_READ,
   INBOX_SEARCH_READ,
+  INBOX_THREAD_READ,
   TASK_INBOX_READ,
 } from "../inbox-live.js";
 import { INSTALLED_SKILLS_READ } from "../installed-skill-live.js";
@@ -72,7 +25,7 @@ import { liveProcedure } from "../live-read.js";
 import { MACHINE_ASKS_READ } from "../machine-ask-live.js";
 import { MACHINE_COMMANDS_READ } from "../machine-command-live.js";
 import { MACHINES_READ } from "../machine-live.js";
-import { MANAGER_CHAT_READ } from "../manager-chat-live.js";
+import { MANAGER_CHAT_READ, MANAGER_CHAT_THREAD_READ } from "../manager-chat-live.js";
 import { MANAGER_THREADS_READ } from "../manager-threads-live.js";
 import { WORKSPACE_MEMORIES_READ } from "../memory-live.js";
 import {
@@ -93,18 +46,21 @@ import {
 import { AGENT_PAGES_READ, TASK_PAGES_READ } from "../task-pages-live.js";
 import { TASK_RECORD_READ } from "../task-record-live.js";
 import { VIEW_CHOICES_READ } from "../view-choice-live.js";
+import { WORKSPACE_ENVIRONMENT_READ } from "../workspace-environment-live.js";
 import { WORKSPACE_INTEGRATIONS_READ } from "../workspace-integrations-live.js";
 import {
   WORKSPACE_INVITATIONS_READ,
   WORKSPACE_MEMBERS_READ,
   WORKSPACES_READ,
 } from "../workspace-live.js";
+import { WORKSPACE_SANDBOX_MOVED_READ } from "../workspace-sandbox-moved-live.js";
 
 export const liveContract = {
   [ACCOUNT_INBOX_READ.name]: liveProcedure(ACCOUNT_INBOX_READ),
   [INBOX_ITEMS_READ.name]: liveProcedure(INBOX_ITEMS_READ),
   [INBOX_OLDER_READ.name]: liveProcedure(INBOX_OLDER_READ),
   [INBOX_SEARCH_READ.name]: liveProcedure(INBOX_SEARCH_READ),
+  [INBOX_THREAD_READ.name]: liveProcedure(INBOX_THREAD_READ),
   [TASK_RECORD_READ.name]: liveProcedure(TASK_RECORD_READ),
   [TASK_PAGES_READ.name]: liveProcedure(TASK_PAGES_READ),
   [AGENT_PAGES_READ.name]: liveProcedure(AGENT_PAGES_READ),
@@ -112,6 +68,7 @@ export const liveContract = {
   [TASK_HISTORY_READ.name]: liveProcedure(TASK_HISTORY_READ),
   [TASK_COMMENTS_READ.name]: liveProcedure(TASK_COMMENTS_READ),
   [MANAGER_CHAT_READ.name]: liveProcedure(MANAGER_CHAT_READ),
+  [MANAGER_CHAT_THREAD_READ.name]: liveProcedure(MANAGER_CHAT_THREAD_READ),
   [MANAGER_THREADS_READ.name]: liveProcedure(MANAGER_THREADS_READ),
   [AGENT_FOLLOWERS_READ.name]: liveProcedure(AGENT_FOLLOWERS_READ),
   [TASK_BROWSER_TABS_READ.name]: liveProcedure(TASK_BROWSER_TABS_READ),
@@ -139,6 +96,8 @@ export const liveContract = {
   [WORKSPACE_MEMORIES_READ.name]: liveProcedure(WORKSPACE_MEMORIES_READ),
   [INSTALLED_SKILLS_READ.name]: liveProcedure(INSTALLED_SKILLS_READ),
   [WORKSPACE_INTEGRATIONS_READ.name]: liveProcedure(WORKSPACE_INTEGRATIONS_READ),
+  [WORKSPACE_SANDBOX_MOVED_READ.name]: liveProcedure(WORKSPACE_SANDBOX_MOVED_READ),
+  [WORKSPACE_ENVIRONMENT_READ.name]: liveProcedure(WORKSPACE_ENVIRONMENT_READ),
   [PULL_REQUEST_CHAPTERS_READ.name]: liveProcedure(PULL_REQUEST_CHAPTERS_READ),
   [REPOSITORY_PULL_REQUEST_CHAPTERS_READ.name]: liveProcedure(
     REPOSITORY_PULL_REQUEST_CHAPTERS_READ,

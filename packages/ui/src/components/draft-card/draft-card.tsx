@@ -18,43 +18,16 @@ import { BlockCardHeader, CODE_CARD_TITLE } from "../code-card/block-card-header
 import { CopyButton } from "../copy-button/copy-button.js";
 import { PROSE_CLASS } from "../prose/prose.js";
 
-/**
- * draft-card.tsx -- words an agent wrote to be sent elsewhere, drawn as they will look there: a Slack message with its marks and links, an email under its subject, or a plain draft, with a Copy that keeps their formatting.
- *
- * A draft stands in a card headed as a code card is (`BlockCardHeader`),
- * by where it goes after that place's glyph ("Slack message" after Slack's
- * mark, "Email" after an envelope, "Draft" after a pen), with the one Copy
- * at its end, "Copy message". Under it the words stand on the card's own
- * surface in the type of the words around it, every line break where the
- * agent put it and a long line wrapping as a message's does, rather than
- * in mono on the code's ground, since they are a message and not code. A
- * Slack message's marks are drawn as Slack draws them, bold, italic, struck
- * through, or a code span in the prose's tint (`PROSE_CLASS`), and its links as the caller draws a link
- * (`link`), which opens it as the window opens any. An email's subject
- * stands on a row of its own between the header and the body, after the
- * word "Subject", with a Copy of its own ("Copy subject"), since a subject
- * is pasted into a field of its own.
- *
- * The header's Copy puts the body on the clipboard as rich text, its HTML
- * and its plain words together (`@repo/features/draft-text`'s `draftCopy`),
- * through the caller's act (`copy`), so it pastes into Slack or Mail with
- * its links and bold; the subject's copies its words alone (`copyText`).
- */
-
-/** What each draft's header says it is. */
 const TITLE = DRAFT_WORDS.TITLE;
 
-/** The glyph each draft's header leads with: where it goes. */
 const GLYPH = {
   [DRAFT_KIND.SLACK]: () => <ProviderMark provider={MARK_PROVIDER.SLACK} />,
   [DRAFT_KIND.EMAIL]: MailIcon,
   [DRAFT_KIND.DRAFT]: DraftIcon,
 } as const satisfies Record<DraftKind, () => React.JSX.Element>;
 
-/** What each Copy copies, as "Copy message" and "Copy subject". */
 const COPY_WHAT = DRAFT_WORDS.COPY_WHAT;
 
-/** The element each Slack mark is drawn as. */
 const MARK_ELEMENT = {
   [DRAFT_MARK.BOLD]: "strong",
   [DRAFT_MARK.ITALIC]: "em",
@@ -62,10 +35,8 @@ const MARK_ELEMENT = {
   [DRAFT_MARK.CODE]: "code",
 } as const satisfies Record<DraftMark, keyof React.JSX.IntrinsicElements>;
 
-/** The word a subject's row leads with. */
 const SUBJECT_LABEL = DRAFT_WORDS.SUBJECT;
 
-/** Runs drawn as their marks, links, and words. */
 function Runs({
   runs,
   link,
@@ -74,7 +45,6 @@ function Runs({
   link: (url: string, children: ReactNode) => ReactNode;
 }): ReactNode {
   return runs.map((run, at) => {
-    // Note that a run's place is its identity: a draft's runs are read afresh, never reordered.
     if (run.kind === DRAFT_RUN.TEXT) return <span key={at}>{run.text}</span>;
     const inner = <Runs runs={run.runs} link={link} />;
 
@@ -85,7 +55,6 @@ function Runs({
   });
 }
 
-/** A draft bound for `kind`, read from its fenced `text`, as it will look when sent. */
 export function DraftCard({
   kind,
   text,
@@ -93,15 +62,10 @@ export function DraftCard({
   copy,
   copyText,
 }: {
-  /** Where the draft goes, which its fence names. */
   kind: DraftKind;
-  /** The fence's words, as the agent wrote them. */
   text: string;
-  /** How the caller draws a link to `url` over `children`, opening it as the window opens any. */
   link: (url: string, children: ReactNode) => ReactNode;
-  /** The caller's platform act that puts the body on the clipboard as rich text; a rejection is a refused copy. */
   copy: (rich: DraftCopy) => Promise<void>;
-  /** The caller's platform act that puts words on the clipboard, an email's subject's. */
   copyText: (text: string) => Promise<void>;
 }): React.JSX.Element {
   const draft = useMemo(() => readDraft(kind, text), [kind, text]);

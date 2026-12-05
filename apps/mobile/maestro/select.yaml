@@ -1,25 +1,20 @@
-# select.yaml -- the Inbox's Select mode, as Mail's: Select from its ⋯ menu, two threads ticked, the count in the title's place with Done, the acts on them in the bar at the foot, and Done letting them go.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Launched on the host's Inbox fixture, as `inbox.yaml` is, so no server is
-# reached. Nothing is sent: the flow shows the mode and leaves it.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
+      agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox, \\d+ waiting"
+    timeout: 30000
+- tapOn: "Inbox, \\d+ waiting"
+- extendedWaitUntil:
+    visible: "Who can withdraw an invite\\?"
     timeout: 30000
 - waitForAnimationToEnd
-# Select stands first in the Inbox's ⋯ menu; a regular window's list column
-# holds its own ⋯, the last "More" on screen. Note that a compact window's
-# one "More" is tapped by name alone, since a negative index found none on
-# the Mac's iOS 26.5 simulator.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -32,24 +27,36 @@ env:
       - tapOn:
           text: "More"
           index: -1
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Select"
+    timeout: 5000
+- waitForAnimationToEnd
 - tapOn: "Select"
 - waitForAnimationToEnd
 - assertVisible: "Done"
-# With none chosen, the bar says so and leads with Select all, as Mail's does.
-- assertVisible: "Select items"
+- runFlow:
+    when:
+      notVisible: "Select items"
+    commands:
+      - assertVisible:
+          id: "Select items"
 - assertVisible: "Select all"
 - takeScreenshot: select-none
-# A tap on a row ticks it rather than opening it. Note that the two rows are
-# the list's first, since the bar of acts at the foot, dimmed until a row is
-# ticked, covers a row low on a phone's screen.
 - tapOn: "Who can withdraw an invite\\?"
 - tapOn: "Recorded the invite flow"
-- assertVisible: "2 selected"
+- runFlow:
+    when:
+      notVisible: "2 selected"
+    commands:
+      - assertVisible:
+          id: "2 selected"
 - assertNotVisible: "Reply"
 - waitForAnimationToEnd
 - takeScreenshot: select-two
-# Done lets the threads go, and the list opens a thread on a tap again.
 - tapOn: "Done"
 - waitForAnimationToEnd
 - assertNotVisible: "2 selected"
+- assertNotVisible:
+    id: "2 selected"
 - takeScreenshot: select-done

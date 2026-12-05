@@ -1,0 +1,274 @@
+import { type Ephemeral, ephemeral, NOT_KEPT } from "@repo/sync";
+import { Clock, Effect, Option, Schema, Semaphore } from "effect";
+import type { LocalDatabaseConnection } from "./local-database.js";
+
+interface HeldKeptName {
+  readonly read: string;
+  readonly version: number;
+  readonly key: string;
+}
+
+export interface HeldKeptStore {
+  readonly loaded: (name: HeldKeptName) => Effect.Effect<string | undefined>;
+  readonly kept: (name: HeldKeptName, json: string, bound: HeldKeptBound) => Effect.Effect<void>;
+  readonly forgotten: (name: Omit<HeldKeptName, "version">) => Effect.Effect<void>;
+  readonly stored?: ((name: HeldKeptName) => Effect.Effect<string | undefined>) | undefined;
+}
+
+export interface HeldKept<Key, Rows> {
+  readonly loaded: (key: Key) => Effect.Effect<Rows | undefined>;
+  readonly keep: (key: Key, rows: Rows) => Effect.Effect<void>;
+  readonly forget: (key: Key) => Effect.Effect<void>;
+  readonly shared?: boolean | undefined;
+}
+
+export type HeldKeeping<Key, Rows> = HeldKept<Key, Rows> | Ephemeral;
+
+export const NOT_STORED: Ephemeral = ephemeral(NOT_KEPT.NO_STORE);
+
+export interface Reaches {
+  readonly workspace: (workspaceId: string) => boolean;
+  readonly task: (taskId: string) => boolean;
+  readonly agent: (agentId: string) => boolean;
+}
+
+export const REACHES_ALL: Reaches = { workspace: () => true, task: () => true, agent: () => true };
+
+export function keptWhile<Key, Rows>(
+  kept: HeldKept<Key, Rows>,
+  reaches: (key: Key) => boolean,
+): HeldKept<Key, Rows>;
+export function keptWhile<Key, Rows>(
+  kept: HeldKeeping<Key, Rows>,
+  reaches: (key: Key) => boolean,
+): HeldKeeping<Key, Rows>;
+export function keptWhile<Key, Rows>(
+  kept: HeldKeeping<Key, Rows>,
+  reaches: (key: Key) => boolean,
+): HeldKeeping<Key, Rows> {
+  if ("ephemeral" in kept) return kept;
+
+  return {
+    loaded: (key) => Effect.suspend(() => (reaches(key) ? kept.loaded(key) : Effect.undefined)),
+    keep: (key, rows) => Effect.suspend(() => (reaches(key) ? kept.keep(key, rows) : Effect.void)),
+    forget: kept.forget,
+    shared: kept.shared,
+  };
+}
+
+interface HeldKeptBound {
+  readonly entries: number;
+  readonly characters: number;
+}
+
+export const HELD_KEPT_CHARACTERS_EACH = 256 * 1024;
+
+export const HELD_KEPT_CHARACTERS = 16 * 1024 * 1024;
+
+const keptRowSchema = Schema.Struct({ version: Schema.Number, json: Schema.String });
+
+const decodeKeptRows = Schema.decodeUnknownSync(Schema.Array(keptRowSchema));
+
+const sizedRowSchema = Schema.Struct({
+  read: Schema.String,
+  key: Schema.String,
+  size: Schema.Number,
+});
+
+const decodeSizedRows = Schema.decodeUnknownSync(Schema.Array(sizedRowSchema));
+
+function tried<A>(step: () => A, fallback: A): Effect.Effect<A> {
+  return Effect.try(step).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`a kept held read was not read or written: ${failure._tag}`),
+        fallback,
+      ),
+    ),
+  );
+}
+
+export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStore {
+  return {
+    loaded: ({ read, version, key }) =>
+      tried(() => {
+        const [row] = decodeKeptRows(
+          connection
+            .prepare("SELECT version, json FROM held_read WHERE read = ? AND key = ?")
+            .all(read, key),
+        );
+
+        if (row === undefined) return undefined;
+
+        if (row.version !== version) {
+          connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?").run(read, key);
+
+          return undefined;
+        }
+
+        return row.json;
+      }, undefined),
+    kept: ({ read, version, key }, json, { entries, characters }) =>
+      Effect.flatMap(Clock.currentTimeMillis, (at) =>
+        tried(() => {
+          if (json.length > characters) {
+            connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?").run(read, key);
+
+            return;
+          }
+
+          connection
+            .prepare(
+              "INSERT OR REPLACE INTO held_read (read, key, version, at, size, json) VALUES (?, ?, ?, ?, ?, ?)",
+            )
+            .run(read, key, version, at, json.length, json);
+          connection
+            .prepare(
+              "DELETE FROM held_read WHERE read = ? AND key NOT IN (SELECT key FROM held_read WHERE read = ? ORDER BY at DESC LIMIT ?)",
+            )
+            .run(read, read, entries);
+
+          const sized = decodeSizedRows(
+            connection.prepare("SELECT read, key, size FROM held_read ORDER BY at DESC").all(),
+          );
+
+          const dropped = connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?");
+          let total = 0;
+
+          for (const row of sized) {
+            total += row.size;
+
+            if (total > HELD_KEPT_CHARACTERS) dropped.run(row.read, row.key);
+          }
+        }, undefined),
+      ),
+    forgotten: ({ read, key }) =>
+      tried(() => {
+        connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?").run(read, key);
+      }, undefined),
+  };
+}
+
+export function keptHeld<Key, Rows, Kept>(
+  store: HeldKeptStore,
+  options: {
+    readonly read: string;
+    readonly version: number;
+    readonly entries: number;
+    readonly characters?: number | undefined;
+    readonly keyOf: (key: Key) => string;
+    readonly schema: Schema.Codec<Kept, unknown>;
+    readonly keptOf: (rows: Rows) => Kept;
+    readonly rowsOf: (kept: Kept) => Rows;
+  },
+): HeldKept<Key, Rows> {
+  const codec = Schema.fromJsonString(options.schema);
+  const decode = Schema.decodeOption(codec);
+  const encode = Schema.encodeOption(codec);
+
+  const nameOf = (key: Key): HeldKeptName => ({
+    read: options.read,
+    version: options.version,
+    key: options.keyOf(key),
+  });
+
+  return {
+    loaded: (key) =>
+      Effect.map(store.loaded(nameOf(key)), (json) =>
+        json === undefined
+          ? undefined
+          : Option.getOrUndefined(Option.map(decode(json), options.rowsOf)),
+      ),
+    keep: (key, rows) =>
+      Effect.suspend(() =>
+        Option.match(encode(options.keptOf(rows)), {
+          onNone: () => Effect.void,
+          onSome: (json) =>
+            store.kept(nameOf(key), json, {
+              entries: options.entries,
+              characters: options.characters ?? HELD_KEPT_CHARACTERS_EACH,
+            }),
+        }),
+      ),
+    forget: (key) => Effect.suspend(() => store.forgotten(nameOf(key))),
+  };
+}
+
+export function keptNested<Key, Rows>(
+  store: HeldKeptStore,
+  options: {
+    readonly read: string;
+    readonly version: number;
+    readonly entries: number;
+    readonly each: number;
+    readonly characters?: number | undefined;
+    readonly outerOf: (key: Key) => string;
+    readonly innerOf: (key: Key) => string;
+    readonly schema: Schema.Codec<Rows, unknown>;
+  },
+): HeldKept<Key, Rows> {
+  const { characters } = options;
+  const encode = Schema.encodeOption(Schema.fromJsonString(options.schema));
+
+  const fits = (inner: string, rows: Rows) =>
+    characters === undefined ||
+    Option.match(encode(rows), {
+      onNone: () => false,
+      onSome: (json) => JSON.stringify(inner).length + json.length + 2 <= characters,
+    });
+
+  const byOuterOf = (over: HeldKeptStore) =>
+    keptHeld(over, {
+      read: options.read,
+      version: options.version,
+      entries: options.entries,
+      characters: characters === undefined ? undefined : options.each * characters + 2,
+      keyOf: (outer: string) => outer,
+      schema: Schema.Record(Schema.String, options.schema),
+      keptOf: (answers: Readonly<Record<string, Rows>>) => answers,
+      rowsOf: (answers): Readonly<Record<string, Rows>> => answers,
+    });
+
+  const byOuter = byOuterOf(store);
+  const stored = byOuterOf({ ...store, loaded: store.stored ?? store.loaded });
+
+  const lock = Semaphore.makeUnsafe(1);
+
+  const changed = (
+    key: Key,
+    change: (answers: Readonly<Record<string, Rows>>, inner: string) => Record<string, Rows>,
+  ) =>
+    lock.withPermits(1)(
+      Effect.suspend(() => {
+        const outer = options.outerOf(key);
+
+        return Effect.flatMap(stored.loaded(outer), (answers) => {
+          const next = change(answers ?? {}, options.innerOf(key));
+
+          return Object.keys(next).length === 0 ? byOuter.forget(outer) : byOuter.keep(outer, next);
+        });
+      }),
+    );
+
+  const without = (answers: Readonly<Record<string, Rows>>, inner: string) =>
+    Object.entries(answers).filter(([each]) => each !== inner);
+
+  return {
+    loaded: (key) =>
+      Effect.suspend(() =>
+        Effect.map(byOuter.loaded(options.outerOf(key)), (answers) =>
+          answers === undefined ? undefined : answers[options.innerOf(key)],
+        ),
+      ),
+    keep: (key, rows) =>
+      changed(key, (answers, inner) =>
+        fits(inner, rows)
+          ? {
+              ...Object.fromEntries(without(answers, inner).slice(-(options.each - 1))),
+              [inner]: rows,
+            }
+          : Object.fromEntries(without(answers, inner)),
+      ),
+    forget: (key) => changed(key, (answers, inner) => Object.fromEntries(without(answers, inner))),
+  };
+}

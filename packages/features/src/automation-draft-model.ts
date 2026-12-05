@@ -3,6 +3,7 @@ import { FIRING_MARK, type FiringMark } from "./automation-firing-mark.js";
 import type { AutomationPreset } from "./automation-presets.js";
 import {
   nextScheduledRun,
+  ONCE_AT,
   readSchedule,
   SCHEDULE_REFUSAL,
   type ScheduleRefusal,
@@ -47,38 +48,17 @@ import {
   type TriggerProvider,
 } from "./trigger-catalog.js";
 
-/**
- * automation-draft-model.ts -- an automation as its editor holds it while it is written: its trigger, a schedule in the picker's terms, a GitHub event, or a webhook, the task, the repository, and the owner, with what stops it saving and the write that saves it.
- *
- * The picker writes a schedule as a kind and a time, every hour, every day,
- * on weekdays, on one day of the week, or once on a date, and keeps a cron
- * it did not write as it was, so opening an automation made elsewhere never rewrites its
- * schedule. A GitHub event is chosen by its kind, any label or branch filter
- * it was given kept as it was, since the editor does not show them; a
- * webhook is its kind alone, its secret the service's; an integration's
- * event is chosen with the filters the editor shows. The repository the
- * editor shows is the first, where a run starts; any others it was given
- * are kept behind it, and with none chosen a run works in no repository,
- * which a GitHub trigger, fired by a repository's events, cannot. A save sends only what changed, so a field the editor does not
- * show, a model or a target, stands as the service holds it. Every word a
- * field's problem says is here, beside the rule it states.
- */
-
-/** How the picker spells a schedule. */
 export const SCHEDULE_KIND = {
   HOURLY: "hourly",
   DAILY: "daily",
   WEEKDAYS: "weekdays",
   WEEKLY: "weekly",
-  /** One date and time, after which it runs no more. */
   ONCE: "once",
-  /** A cron the picker did not write, kept as it was. */
   CUSTOM: "custom",
 } as const;
 
 export type ScheduleKind = (typeof SCHEDULE_KIND)[keyof typeof SCHEDULE_KIND];
 
-/** What the editor's Type picker offers: each trigger kind, an integration's by its provider. */
 export const TRIGGER_CHOICE = {
   SCHEDULE: AUTOMATION_TRIGGER.SCHEDULE,
   GITHUB: AUTOMATION_TRIGGER.GITHUB,
@@ -89,70 +69,51 @@ export const TRIGGER_CHOICE = {
 
 export type TriggerChoice = (typeof TRIGGER_CHOICE)[keyof typeof TRIGGER_CHOICE];
 
-/** The fields a draft's problems are said at. */
 export const DRAFT_FIELD = {
   NAME: "name",
   SCHEDULE: "schedule",
   PROMPT: "prompt",
   REPOSITORY: "repository",
-  /** An integration trigger's filters. */
   FILTERS: "filters",
 } as const;
 
 type DraftField = (typeof DRAFT_FIELD)[keyof typeof DRAFT_FIELD];
 
-/** A schedule as the picker holds it: the kind, the time of day, the day of the week cron numbers, the date a one-time one runs on, and the cron a custom one keeps. */
 export interface ScheduleDraft {
   readonly kind: ScheduleKind;
   readonly hour: number;
   readonly minute: number;
   readonly weekday: number;
-  /** The day a one-time schedule runs on, `YYYY-MM-DD`; empty until one is picked. */
   readonly date: string;
   readonly cron: string;
 }
 
-/** An automation as its editor holds it. */
 export interface AutomationDraft {
   readonly name: string;
   readonly schedule: ScheduleDraft;
   readonly timezone: string;
   readonly prompt: string;
-  /** What fires it: a schedule, a GitHub event, a call to its webhook, or an integration's event. */
   readonly triggerKind: AutomationTriggerKind;
-  /** The GitHub event it fires on, where that is its trigger; a new draft's is a pull request opened or updated. */
   readonly githubEvent: GitHubTriggerEvent;
-  /** The label, branch, and tag filters a GitHub trigger was given, its default branch among them, kept as they were. */
   readonly githubFilters: {
     readonly labels?: readonly string[];
     readonly branches?: readonly string[];
     readonly defaultBranch?: boolean;
     readonly tags?: readonly string[];
   };
-  /** Whose events, at which moments, and whether drafts, forks, and prereleases fire a GitHub trigger: the row of choices under its sentence. */
   readonly githubSettings: GitHubTriggerSettings;
-  /** The integration event it fires on, with its filters, kept as it was given; a new draft's is a Sentry alert. */
   readonly integrationTrigger: IntegrationTrigger;
-  /** The repository a run starts in, `owner/name`, or none chosen yet. */
   readonly repository: string | null;
-  /** Any other repositories its runs work in, kept behind the first as they were given. */
   readonly alsoRepositories: readonly string[];
   readonly owner: AutomationScope;
-  /** Where a run lands: a new agent each time, or the one agent each run goes to. */
   readonly target: AutomationTargetKind;
-  /** The agent each run goes to where runs land in the same agent, or none chosen, so its first run starts one. */
   readonly agentId: string | null;
-  /** The model and effort a new agent runs on, or none for the account's default as it stands when a run starts. */
   readonly choice: ModelChoice | null;
-  /** Whether a run's agent is archived once it finishes without failing. */
   readonly archiveSuccessful: boolean;
-  /** Whether each run's result is sent to the automation's owner on Slack. */
   readonly slackDelivery: boolean;
-  /** The owner's MCP servers a run's new agent is not handed, by connection name (`notion`, `notion-2`), as the agent box's servers button switches them. */
   readonly disabledServers: readonly string[];
 }
 
-/** A GitHub trigger's settings as its editor holds them, each stated where the trigger leaves it to a default. */
 export interface GitHubTriggerSettings {
   readonly senders: readonly GitHubSender[];
   readonly moments: readonly PullRequestMoment[];
@@ -161,7 +122,6 @@ export interface GitHubTriggerSettings {
   readonly prereleases: boolean;
 }
 
-/** A GitHub trigger's settings where it names none: people's events, at every moment, no drafts, no forks, no prereleases. */
 const GITHUB_DEFAULT_SETTINGS: GitHubTriggerSettings = {
   senders: GITHUB_DEFAULT_SENDERS,
   moments: PULL_REQUEST_DEFAULT_MOMENTS,
@@ -170,28 +130,23 @@ const GITHUB_DEFAULT_SETTINGS: GitHubTriggerSettings = {
   prereleases: false,
 };
 
-/** An integration trigger where none was given: a Sentry alert, unfiltered. */
 const NEW_INTEGRATION_TRIGGER: IntegrationTrigger = {
   kind: AUTOMATION_TRIGGER.INTEGRATION,
   provider: TRIGGER_PROVIDER.SENTRY,
   event: SENTRY_TRIGGER_EVENT.ALERT_TRIGGERED,
 };
 
-/** What a draft starts from where nothing is written: nine on weekdays, in the zone the window is in. */
 export interface DraftDefaults {
   readonly timezone: string;
   readonly owner: AutomationScope;
 }
 
-/** A change to an automation as it is gathered, a field at a time. */
 type ChangeDraft = {
   -readonly [Key in keyof AutomationChangeParams["change"]]: AutomationChangeParams["change"][Key];
 };
 
-/** What each field says while it stops the draft saving. */
 export type DraftProblems = { readonly [Field in DraftField]?: string };
 
-/** A new automation's schedule: nine on weekdays. */
 const NEW_SCHEDULE: ScheduleDraft = {
   kind: SCHEDULE_KIND.WEEKDAYS,
   hour: 9,
@@ -201,7 +156,6 @@ const NEW_SCHEDULE: ScheduleDraft = {
   cron: "0 9 * * 1-5",
 };
 
-/** Why a schedule was refused, as its field says it. */
 const SCHEDULE_REFUSAL_WORDS = {
   [SCHEDULE_REFUSAL.CRON]: `That isn't a schedule ${PRODUCT_NAME} can read.`,
   [SCHEDULE_REFUSAL.TIMEZONE]: "Pick a time zone.",
@@ -210,10 +164,6 @@ const SCHEDULE_REFUSAL_WORDS = {
   [SCHEDULE_REFUSAL.PAST]: "Pick a time in the future.",
 } as const satisfies Record<ScheduleRefusal, string>;
 
-/** A one-time schedule's date and time as it is read: `YYYY-MM-DDTHH:mm`. */
-const ONCE_AT = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/u;
-
-/** A whole number a cron field spells, within its bounds, or nothing for any other field. */
 function cronNumber(field: string | undefined, most: number): number | undefined {
   if (field === undefined || !/^\d+$/u.test(field)) return undefined;
   const value = Number(field);
@@ -221,7 +171,6 @@ function cronNumber(field: string | undefined, most: number): number | undefined
   return value <= most ? value : undefined;
 }
 
-/** The repositories a draft's runs work in: the one shown first, then the others it kept, the first among them once; none where none is chosen. */
 export function draftRepositories(draft: AutomationDraft): readonly string[] {
   if (draft.repository === null) return [];
   const first = draft.repository;
@@ -229,7 +178,6 @@ export function draftRepositories(draft: AutomationDraft): readonly string[] {
   return [first, ...draft.alsoRepositories.filter((repository) => repository !== first)];
 }
 
-/** Whether two model choices are one: the same model, effort, and context window, or both the account's default. */
 function sameChoice(one: ModelChoice | null, other: ModelChoice | null): boolean {
   if (one === null || other === null) return one === other;
 
@@ -240,12 +188,10 @@ function sameChoice(one: ModelChoice | null, other: ModelChoice | null): boolean
   );
 }
 
-/** The agent a draft's runs land in: the one chosen where runs land in the same agent, and none where a new agent takes each, whatever was chosen before. */
 function landingAgent(draft: AutomationDraft): string | null {
   return draft.target === AUTOMATION_TARGET.SAME_AGENT ? draft.agentId : null;
 }
 
-/** The action a draft's runs take: its task, on its model where it names one, with the servers it switched off. */
 function actionOf(draft: AutomationDraft): AutomationAction {
   return {
     kind: AUTOMATION_ACTION.AGENT,
@@ -257,14 +203,12 @@ function actionOf(draft: AutomationDraft): AutomationAction {
   };
 }
 
-/** Where a draft's runs land, as the service takes it: a new agent, or the same one, chosen or, with none chosen, the one its first run starts. */
 function targetOf(draft: AutomationDraft): AutomationTarget {
   return draft.target === AUTOMATION_TARGET.SAME_AGENT
     ? { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: draft.agentId }
     : { kind: AUTOMATION_TARGET.NEW_AGENT };
 }
 
-/** A GitHub trigger's settings, each it leaves out at its default. */
 function githubSettingsOf(
   trigger: Extract<AutomationTrigger, { kind: typeof AUTOMATION_TRIGGER.GITHUB }>,
 ): GitHubTriggerSettings {
@@ -277,12 +221,10 @@ function githubSettingsOf(
   };
 }
 
-/** Whether two lists hold the same words, in any order. */
 function sameSet(one: readonly string[] = [], other: readonly string[] = []): boolean {
   return one.length === other.length && one.every((each) => other.includes(each));
 }
 
-/** Whether two GitHub triggers keep to the same labels, branches, and tags, the default branch among them. */
 function sameFilters(
   one: AutomationDraft["githubFilters"],
   other: AutomationDraft["githubFilters"],
@@ -295,7 +237,6 @@ function sameFilters(
   );
 }
 
-/** Whether two GitHub triggers' settings say the same. */
 function sameSettings(one: GitHubTriggerSettings, other: GitHubTriggerSettings): boolean {
   return (
     sameSet(one.senders, other.senders) &&
@@ -306,12 +247,10 @@ function sameSettings(one: GitHubTriggerSettings, other: GitHubTriggerSettings):
   );
 }
 
-/** An integration trigger's filters as every provider's fields read them, none where it names none. */
 export function integrationFiltersOf(trigger: IntegrationTrigger): IntegrationTriggerFilters {
   return trigger.filters ?? {};
 }
 
-/** Whether two integration triggers listen for the same event under the same filters, each filter's values in any order. */
 function sameIntegrationTrigger(one: IntegrationTrigger, other: IntegrationTrigger): boolean {
   const ones = integrationFiltersOf(one);
   const others = integrationFiltersOf(other);
@@ -326,7 +265,6 @@ function sameIntegrationTrigger(one: IntegrationTrigger, other: IntegrationTrigg
   );
 }
 
-/** Whether one integration filter's values are within the wire's bounds: so many values, each so long. */
 export function filterAdmitted(values: readonly string[] = []): boolean {
   return (
     values.length <= AUTOMATION_BOUNDS.MAX_FILTER_VALUES &&
@@ -334,21 +272,18 @@ export function filterAdmitted(values: readonly string[] = []): boolean {
   );
 }
 
-/** Whether an integration trigger's filters are each within the wire's bounds. */
 function filtersAdmitted(filters: IntegrationTriggerFilters): boolean {
   return [filters.project, filters.environment, filters.level, filters.channel].every(
     filterAdmitted,
   );
 }
 
-/** The trigger a draft writes: its schedule's cron and zone, its GitHub event with the filters it kept, its webhook, or its integration's event. */
 export function draftTrigger(draft: AutomationDraft): AutomationTrigger {
   switch (draft.triggerKind) {
     case AUTOMATION_TRIGGER.SCHEDULE:
       return scheduleOf(draft);
     case AUTOMATION_TRIGGER.GITHUB: {
       const { senders, moments, drafts, forks, prereleases } = draft.githubSettings;
-      // The moments speak to an update alone, and prereleases to a release, so no other event carries them.
       const updated = draft.githubEvent === GITHUB_TRIGGER_EVENT.PULL_REQUEST_UPDATED;
       const release = draft.githubEvent === GITHUB_TRIGGER_EVENT.RELEASE_PUBLISHED;
 
@@ -371,7 +306,6 @@ export function draftTrigger(draft: AutomationDraft): AutomationTrigger {
   }
 }
 
-/** A trimmed text past its bound, or empty, as its field says it; nothing while it reads. */
 function textProblem(text: string, most: number, empty: string, long: string): string | undefined {
   const trimmed = text.trim();
 
@@ -380,8 +314,7 @@ function textProblem(text: string, most: number, empty: string, long: string): s
   return trimmed.length > most ? long : undefined;
 }
 
-/** The schedule a cron reads as in the picker's terms, a cron it did not write kept as custom. */
-export function scheduleDraftOf(cron: string): ScheduleDraft {
+function scheduleDraftOf(cron: string): ScheduleDraft {
   const spelled = cron.trim();
   const custom = { ...NEW_SCHEDULE, kind: SCHEDULE_KIND.CUSTOM, cron: spelled };
   const [minuteField, hourField, dayOfMonth, month, dayOfWeek, ...rest] = spelled.split(/\s+/u);
@@ -408,14 +341,12 @@ export function scheduleDraftOf(cron: string): ScheduleDraft {
     : { ...at, kind: SCHEDULE_KIND.WEEKLY, weekday: weekday % 7 };
 }
 
-/** The date and time a one-time schedule draft spells: `YYYY-MM-DDTHH:mm`, read in the draft's zone. */
 function atOf(schedule: ScheduleDraft): string {
   const pad = (value: number) => String(value).padStart(2, "0");
 
   return `${schedule.date}T${pad(schedule.hour)}:${pad(schedule.minute)}`;
 }
 
-/** The schedule a draft writes: its date and time where it runs once, its cron otherwise, in its zone. */
 export function scheduleOf(draft: AutomationDraft): ScheduleTrigger {
   const { schedule, timezone } = draft;
 
@@ -424,33 +355,26 @@ export function scheduleOf(draft: AutomationDraft): ScheduleTrigger {
     : { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: cronOf(schedule), timezone };
 }
 
-/** What a schedule draft spells, its date and time where it runs once and its cron otherwise: what two drafts compare. */
 function scheduleSpelling(schedule: ScheduleDraft): string {
   return schedule.kind === SCHEDULE_KIND.ONCE ? atOf(schedule) : cronOf(schedule);
 }
 
-/** The schedule a trigger reads as in the picker's terms: its date and time where it runs once, its cron read as `scheduleDraftOf` reads one otherwise. */
-function scheduleDraftOfTrigger(trigger: ScheduleTrigger): ScheduleDraft {
+export function scheduleDraftOfTrigger(trigger: ScheduleTrigger): ScheduleDraft {
   if (!scheduleRunsOnce(trigger)) return scheduleDraftOf(trigger.cron);
   const spelled = ONCE_AT.exec(trigger.at);
 
   if (spelled === null) return { ...NEW_SCHEDULE, kind: SCHEDULE_KIND.ONCE };
-  const [, date = "", hour, minute] = spelled;
+  const [, year, month, day, hour, minute] = spelled;
 
   return {
     ...NEW_SCHEDULE,
     kind: SCHEDULE_KIND.ONCE,
-    date,
+    date: `${year}-${month}-${day}`,
     hour: Number(hour),
     minute: Number(minute),
   };
 }
 
-/**
- * A schedule moved to another kind. One moved to Once with no date yet
- * runs on the day after `now` in the draft's zone, at the time it had, so
- * the picker opens on a time still to come.
- */
 export function withScheduleKind(
   draft: AutomationDraft,
   kind: ScheduleKind,
@@ -464,7 +388,6 @@ export function withScheduleKind(
   return { ...schedule, kind, date: tomorrow };
 }
 
-/** The day a one-time schedule's date field reads typed words as, `YYYY-MM-DD`, counted from `now` in `zone` as a date mention's are ("Nov 27", "next fri"); nothing for words that name no day, or a time or a range, which the field has no room for. */
 export function onceDateOf(words: string, now: Date, zone: string): string | undefined {
   const span = dateOfWords(words, now.getTime(), zone);
   const wall = span === undefined ? undefined : dateWall(span, zone);
@@ -472,13 +395,11 @@ export function onceDateOf(words: string, now: Date, zone: string): string | und
   return wall?.start.time === undefined && wall?.end === undefined ? wall?.start.day : undefined;
 }
 
-/** A one-time schedule's day as its field says it: "Nov 27, 2026"; nothing while none is picked. */
 export function onceDateText(date: string): string {
   return date === "" ? "" : dateLabel({ start: date });
 }
 
-/** The cron a schedule draft spells; a one-time one spells none, and keeps the cron it had. */
-export function cronOf(schedule: ScheduleDraft): string {
+function cronOf(schedule: ScheduleDraft): string {
   const { minute, hour } = schedule;
 
   switch (schedule.kind) {
@@ -496,11 +417,6 @@ export function cronOf(schedule: ScheduleDraft): string {
   }
 }
 
-/**
- * The draft an automation opens as, or a new one's from the defaults. One
- * fired by an event opens with its schedule fields standing at a new one's,
- * only so a draft has them should its trigger become a schedule.
- */
 export function automationDraft(
   automation: AutomationSummary | undefined,
   defaults: DraftDefaults,
@@ -565,19 +481,10 @@ export function automationDraft(
   };
 }
 
-/** Whether the automation a draft opened as needs no repository chosen: one on a task, whose repository is its task's. */
 export function repositoryHeld(automation: AutomationSummary | undefined): boolean {
   return automation !== undefined && automation.taskId !== null;
 }
 
-/**
- * What stops a draft saving, at the field it is about: a name and a task
- * written, a schedule we read and that fires no more often than its
- * floor, a one-time one's date and time still to come unless it stands as
- * `opened` had it, so a spent one may still be renamed, an integration's filters within their bounds,
- * and a repository chosen for a GitHub
- * trigger, whose events come from it, where none is held (`repositoryHeld`).
- */
 export function draftProblems(
   draft: AutomationDraft,
   held: boolean,
@@ -600,7 +507,6 @@ export function draftProblems(
 
   const read = readSchedule(scheduleOf(draft), now);
 
-  // Note that a one-time schedule already spent is no problem where it stands as it opened, because only moving it or turning it on sets it to run.
   const spent =
     Result.isFailure(read) &&
     read.failure === SCHEDULE_REFUSAL.PAST &&
@@ -641,7 +547,6 @@ export function draftProblems(
   return problems;
 }
 
-/** Whether two drafts' schedules say the same: the same kind of spelling, spelled alike, in one zone. */
 function sameScheduleOf(one: AutomationDraft, other: AutomationDraft): boolean {
   return (
     (one.schedule.kind === SCHEDULE_KIND.ONCE) === (other.schedule.kind === SCHEDULE_KIND.ONCE) &&
@@ -650,7 +555,6 @@ function sameScheduleOf(one: AutomationDraft, other: AutomationDraft): boolean {
   );
 }
 
-/** What stops a GitHub trigger's settings saving: no one whose events fire it, or an update at no moment. */
 function githubSettingsProblem(draft: AutomationDraft): string | undefined {
   const { senders, moments } = draft.githubSettings;
 
@@ -665,7 +569,6 @@ function githubSettingsProblem(draft: AutomationDraft): string | undefined {
   return undefined;
 }
 
-/** The next instants a draft's schedule is due after `now`, as many as asked; none for one we cannot read. */
 export function draftNextRuns(draft: AutomationDraft, now: Date, count: number): readonly number[] {
   if (draft.triggerKind !== AUTOMATION_TRIGGER.SCHEDULE) return [];
   const schedule = scheduleOf(draft);
@@ -683,7 +586,6 @@ export function draftNextRuns(draft: AutomationDraft, now: Date, count: number):
   return runs;
 }
 
-/** The write that makes a draft an automation in the workspace named, its runs on a new agent each, as the service starts one, in its repositories or in none. */
 export function createRequestOf(
   draft: AutomationDraft,
   workspaceId: string,
@@ -702,13 +604,11 @@ export function createRequestOf(
   return { ...made, repositories: draftRepositories(draft) };
 }
 
-/** Whether two drafts say the same: what a page compares to know whether anything was written into it. */
 export function sameDraft(one: AutomationDraft, other: AutomationDraft): boolean {
   return (
     one.name.trim() === other.name.trim() &&
     one.prompt.trim() === other.prompt.trim() &&
     one.triggerKind === other.triggerKind &&
-    // A GitHub event and its filters, chosen and left behind for another trigger kind, are no change.
     (one.triggerKind !== AUTOMATION_TRIGGER.GITHUB ||
       (one.githubEvent === other.githubEvent &&
         sameFilters(one.githubFilters, other.githubFilters) &&
@@ -727,12 +627,6 @@ export function sameDraft(one: AutomationDraft, other: AutomationDraft): boolean
   );
 }
 
-/**
- * What a draft changes of the automation it opened as, each field only
- * where it moved, or nothing where none did. The task keeps the model the
- * automation runs on, which this editor does not show, and a repository is
- * sent only where the automation is not on a task.
- */
 export function changeOf(
   draft: AutomationDraft,
   automation: AutomationSummary,
@@ -743,7 +637,6 @@ export function changeOf(
   const scheduleMoved =
     draft.triggerKind === AUTOMATION_TRIGGER.SCHEDULE && !sameScheduleOf(draft, was);
 
-  // Note that filters let go of on the way to another event and back are a change, because the editor then shows none.
   const eventMoved =
     draft.triggerKind === AUTOMATION_TRIGGER.GITHUB &&
     (draft.githubEvent !== was.githubEvent ||
@@ -770,7 +663,6 @@ export function changeOf(
 
   if (triggerMoved) change.trigger = draftTrigger(draft);
 
-  // Note that a change names its servers even where none are off, because a change that names none keeps the saved ones.
   if (actionMoved) change.action = { ...actionOf(draft), disabledServers: draft.disabledServers };
 
   if (targetMoved) change.target = targetOf(draft);
@@ -788,13 +680,6 @@ export function changeOf(
   return Object.keys(change).length === 0 ? undefined : change;
 }
 
-/**
- * A draft moved to another GitHub event. The label, branch, and tag filters a
- * trigger was given go with the event they were given for, since the
- * editor does not show them and one event's filter can match nothing of
- * another's: a label filter on a push, whose delivery has no labels, would
- * keep the trigger from ever firing.
- */
 export function withGithubEvent(
   draft: AutomationDraft,
   event: GitHubTriggerEvent,
@@ -804,15 +689,6 @@ export function withGithubEvent(
   return { ...draft, githubEvent: event, githubFilters: {} };
 }
 
-/**
- * A new draft filled in from a preset: its name, trigger, task, where its
- * runs land, and archiving, its zone the member's own. One whose runs need
- * no repository starts with none chosen, and one that needs one keeps the
- * one chosen. One for the workspace is the workspace's only where `shared`
- * says the workspace is, since everything in the account's own workspace is
- * its own; who owns any other stays as it was chosen. A GitHub event keeps
- * to the preset's default branch under the settings a new trigger has.
- */
 export function presetDraft(
   draft: AutomationDraft,
   preset: AutomationPreset,
@@ -858,7 +734,6 @@ function isSlackEvent(event: TriggerEvent): event is SlackTriggerEvent {
   return SLACK_EVENTS.has(event);
 }
 
-/** The filters given with every empty field dropped, since an empty one keeps nothing out; none where no field is left. */
 function keptFilters<Filters extends IntegrationTriggerFilters>(
   filters: Filters,
 ): { readonly filters?: Filters } {
@@ -870,11 +745,6 @@ function keptFilters<Filters extends IntegrationTriggerFilters>(
   return Object.keys(kept).length === 0 ? {} : { filters: kept as Filters };
 }
 
-/**
- * The provider's trigger on the event given, or on the provider's first
- * where it delivers no such event, keeping of the filters given only the
- * fields its provider reads, each one left empty dropped.
- */
 function integrationTriggerOf(
   provider: TriggerProvider,
   event: TriggerEvent,
@@ -911,19 +781,12 @@ function integrationTriggerOf(
   }
 }
 
-/** The Type picker's choice a draft stands on: its trigger's kind, or its integration's provider. */
 export function draftTriggerChoice(draft: AutomationDraft): TriggerChoice {
   return draft.triggerKind === AUTOMATION_TRIGGER.INTEGRATION
     ? draft.integrationTrigger.provider
     : draft.triggerKind;
 }
 
-/**
- * A draft moved to the Type picker's choice. An integration keeps its
- * trigger where the provider is the one it had, so going away and back
- * loses nothing, and starts on the provider's first event, unfiltered,
- * where it was another's.
- */
 export function withTriggerChoice(draft: AutomationDraft, choice: TriggerChoice): AutomationDraft {
   switch (choice) {
     case TRIGGER_CHOICE.SENTRY:
@@ -941,10 +804,6 @@ export function withTriggerChoice(draft: AutomationDraft, choice: TriggerChoice)
   }
 }
 
-/**
- * A draft moved to another event of its integration. The filters stay,
- * since every event of a provider carries the same fields.
- */
 export function withIntegrationEvent(draft: AutomationDraft, event: TriggerEvent): AutomationDraft {
   const trigger = draft.integrationTrigger;
 
@@ -958,11 +817,6 @@ export function withIntegrationEvent(draft: AutomationDraft, event: TriggerEvent
   };
 }
 
-/**
- * A draft whose integration trigger keeps to the filters given, merged over
- * those it had. A field left empty keeps nothing out, so it is dropped
- * rather than written empty, and a trigger with no field left names none.
- */
 export function withIntegrationFilters(
   draft: AutomationDraft,
   filters: IntegrationTriggerFilters,
@@ -976,26 +830,18 @@ export function withIntegrationFilters(
   };
 }
 
-/** The values a filter's field spells, comma-separated, each trimmed, empty ones and repeats left out. */
 export function filterValuesOf(text: string): readonly string[] {
   const values = text.split(",").map((value) => value.trim());
 
   return values.filter((value, at) => value !== "" && values.indexOf(value) === at);
 }
 
-/**
- * A draft moved to another repository, or to none. An agent works in its
- * own repository, so a same-agent draft lets go of the agent it had chosen,
- * which the picker then offers again from the new repository's agents,
- * rather than send its runs to an agent working elsewhere.
- */
 export function withRepository(draft: AutomationDraft, repository: string | null): AutomationDraft {
   if (repository === draft.repository) return draft;
 
   return { ...draft, repository, agentId: null };
 }
 
-/** The mark an editor's Type choice leads with: the one an automation fired so wears in its list, so the menu and the list say a trigger alike. */
 export function triggerChoiceMark(choice: TriggerChoice): FiringMark {
   switch (choice) {
     case TRIGGER_CHOICE.SCHEDULE:

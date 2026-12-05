@@ -1,45 +1,3 @@
-/**
- * tools.ts -- the tools the member MCP server offers an outside agent acting for a member: each by its name, what it tells the agent, its input, and the effect it runs.
- *
- * A tool is declared once here and registered with the SDK by `server.ts`,
- * which runs its effect through the one promise door. Its input is a wire
- * schema: the node a model is shown is wire's own emission, recorded as a
- * golden under `fixtures/json-schema/member-mcp/`, and the SDK is handed the
- * same declaration as a Standard Schema (`standardSchemaOf`), so a call's
- * arguments are checked against what the model was shown. Its annotations
- * tell the client what the tool does to the member's world, a read touching
- * nothing. Its effect reads the admitted member from the `AdmittedMember`
- * service (`admission.ts`) and answers the tool's result, which the agent
- * reads as JSON text; a refusal is answered as the tool's own error in the
- * refusal's words; a store it could not read fails the effect, which the
- * door answers as the tool's own error in fixed words.
- *
- * The reads of the workspace's tasks, agents, pages, and models run the
- * agent tools' own implementations (`../agents/agent-tools.ts`,
- * `../agents/task-tools.ts`), the coding agents' reads, with the member as
- * the caller (`AGENT_CALLER.MEMBER`): every task, agent, and page is read on
- * the member's own standing, so what the member could not open in the
- * window, a workspace they are not in among it, is none. Each is told to
- * the agent in words of its own, for one acting for the member, on input
- * declared from the agents' own fields where their words hold for it. A
- * call is about one workspace: a list, a create, or a workspace's own
- * setting names it by its slug, which is never guessed, the member's only
- * workspace included, and is refused, naming the member's workspaces, where
- * the slug names none of theirs; a read of one task, agent, or page by its
- * id is about the workspace that holds it, as the member reaches it.
- *
- * A change to an agent's pull request, `agent_pull_request_action`, makes
- * what the agent's Pull request tab makes, through the operation the tab's
- * procedure runs (`../agents/agent-pull-request-procedures.ts`), on the
- * member's own GitHub sign-in as the tab does, never the App's.
- *
- * To add a tool, name it in `MEMBER_MCP_TOOL`, declare it with
- * `memberMcpTool`, and list it in `MEMBER_MCP_TOOLS`; its golden is settled
- * by `app.test.ts`, and `coverage.ts` refuses to build until it names the
- * hosted procedures that do what the tool does, and the CLI's
- * `mcp-parity.ts` until it names the `vespin` command that does it.
- */
-
 import { randomUUID } from "node:crypto";
 import type { ToolAnnotations } from "@modelcontextprotocol/server";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
@@ -59,7 +17,7 @@ import { readTask, readTaskWorkspace } from "@repo/database/models/task-store";
 import { listWorkspaces } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import type { AgentBrowserTab } from "@repo/features/agent-browser-tab-wire";
-import { AGENT_QUEUE_BOUNDS } from "@repo/features/agent-queue-wire";
+import { AGENT_QUEUE_BOUNDS, QUEUE_DELIVERY } from "@repo/features/agent-queue-wire";
 import { RETIRED_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_BOUNDS,
@@ -468,7 +426,6 @@ import {
   runReadPullRequest,
 } from "./pull-request-tools.js";
 
-/** What a tool's effect runs against: the store, GitHub through the App, the model catalog, the deployment's environment a start's summary model reads, our Sentry integration an automation's trigger is checked against and a workspace's installations are read through, Vercel Connect the member's own integrations are read, begun, and ended through, the pull request links a link's read is kept in, an agent's sandbox its ports are read and shared in and the browser in it a tab is opened in, the deployment's page links its shares answer, the organization plugin a workspace is created through, and the member the call acts for. */
 export type MemberMcpServices =
   | Sandbox
   | WorkspacePlugin
@@ -487,64 +444,45 @@ export type MemberMcpServices =
   | SlackApp
   | AdmittedMember;
 
-/** A tool's input declaration: a wire schema the emitter can show and the reader can read. */
-export type MemberMcpToolInput = Schema.Top & Schema.ConstraintDecoder<unknown>;
+type MemberMcpToolInput = Schema.Top & Schema.ConstraintDecoder<unknown>;
 
-/** What a tool answers: a record the agent reads as JSON. */
 export type MemberMcpToolResult = object;
 
 export interface MemberMcpTool<Input extends MemberMcpToolInput = MemberMcpToolInput> {
-  /** The name a model calls it by, one of `MEMBER_MCP_TOOL`'s, so every tool has its row in `coverage.ts`. */
   readonly name: MemberMcpToolName;
-  /** What the agent is told of the tool, written for one acting for the member. */
   readonly description: string;
   readonly input: Input;
-  /** What the tool does to the member's world, as MCP's annotations tell a client. */
   readonly annotations: ToolAnnotations;
-  /** The input as the SDK takes it, built once from `input`. */
   readonly inputSchema: StandardSchemaWithJson<Input>;
-  /** The tool's work, on the arguments the SDK checked against `input`. */
   run(input: Input["Type"]): Effect.Effect<MemberMcpToolResult, StoreFailure, MemberMcpServices>;
-  /** The workspace experiment the tool is of, which lists it only to a member with that experiment on in one of their workspaces at least; none for a tool every member is listed. */
   readonly experiment?: WorkspaceExperiment;
 }
 
 export { MEMBER_MCP_TOOL, type MemberMcpToolName };
 
-/**
- * The member tools since renamed, each with the tool in its place, which
- * the server names in its refusal (`app.ts`) rather than answering an
- * unknown tool, because a client keeps the list it was handed before the
- * rename.
- */
 export const RENAMED_MEMBER_MCP_TOOL: ReadonlyMap<string, MemberMcpToolName> = new Map([
   [RETIRED_TOOL.EDIT_PLAN, MEMBER_MCP_TOOL.EDIT_DESCRIPTION],
   ["comment_on_plan", MEMBER_MCP_TOOL.COMMENT_ON_DESCRIPTION],
 ]);
 
-/** A read's annotations: it changes nothing of the member's. */
 const READ_ONLY: ToolAnnotations = { readOnlyHint: true };
 
-/** Why a call names no workspace to be about, in words the agent can act on, the member's own named where they have some. */
 const MEMBER_WORKSPACE_REFUSAL = {
   NONE: "Not run: the member belongs to no workspace yet.",
   UNKNOWN: (choices: string) =>
     `Not run: the member belongs to no workspace of that slug; name one of theirs in workspace ` +
     `by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered: ${choices}.`,
-  /** A call in a mode that needs its workspace named, which it left out, in the call's own words of that mode. */
   MISSING: (mode: string) =>
     `Not run: ${mode} names its workspace, so pass workspace by the slug ` +
     `${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered.`,
 } as const;
 
-/** A tool's declaration, its SDK input built beside it. */
 function memberMcpTool<Input extends MemberMcpToolInput>(
   tool: Omit<MemberMcpTool<Input>, "inputSchema">,
 ): MemberMcpTool<Input> {
   return { ...tool, inputSchema: standardSchemaOf(tool.input) };
 }
 
-/** The member as the agent tools' caller, about the workspace given. */
 function memberCaller(member: AdmittedMemberValues, workspaceId: string): AgentReadCall {
   return {
     caller: {
@@ -556,12 +494,6 @@ function memberCaller(member: AdmittedMemberValues, workspaceId: string): AgentR
   };
 }
 
-/**
- * The workspace a call is about: the one of the member's its slug names,
- * read as a link's step is (`workspaceOfSlug`); or why there is none,
- * naming the member's own. Note that no slug is ever guessed, the member's
- * only workspace included, so a call always says where it acts.
- */
 const listedWorkspace = (userId: string, slug: string) =>
   Effect.map(listWorkspaces(userId), (workspaces): Result.Result<string, string> => {
     if (workspaces.length === 0) return Result.fail(MEMBER_WORKSPACE_REFUSAL.NONE);
@@ -573,7 +505,6 @@ const listedWorkspace = (userId: string, slug: string) =>
       : Result.succeed(named.id);
   });
 
-/** A list run as the member, about the workspace its slug names; refused, naming theirs, where that names none. */
 const listAsMember = <R>(
   slug: string,
   read: (call: AgentReadCall) => Effect.Effect<WireRecord, never, R>,
@@ -587,7 +518,6 @@ const listAsMember = <R>(
     return yield* read(memberCaller(member, workspace.success));
   });
 
-/** A call run as the member, in the workspace its slug names, as a list is; refused, naming theirs, where that names none. */
 const asMemberInWorkspace = (
   slug: string,
   run: (userId: string, workspaceId: string) => Effect.Effect<object, never, MemberMcpServices>,
@@ -601,7 +531,6 @@ const asMemberInWorkspace = (
     return yield* run(member.userId, workspace.success);
   });
 
-/** A read by id run as the member, about the workspace that holds what it names as the member reaches it; refused in the read's own words where they reach none. */
 const readAsMember = <R, RRead>(
   workspaceOf: (userId: string) => Effect.Effect<Option.Option<string>, StoreFailure, R>,
   refusal: string | WireRecord,
@@ -618,15 +547,12 @@ const readAsMember = <R, RRead>(
     return yield* read(memberCaller(member, workspace.value));
   });
 
-/** The workspace of the task a page stands on, as the member reaches it. */
 const pageWorkspace = (userId: string, pageId: string) =>
-  Effect.flatMap(readPageById(userId, pageId, undefined), (found) =>
-    Option.isNone(found)
-      ? Effect.succeed(Option.none<string>())
-      : readTaskWorkspace(userId, found.value.taskId),
+  Effect.map(
+    readPageById(userId, pageId, undefined),
+    Option.map((found) => found.workspaceId),
   );
 
-/** Why a member's call naming a task by its key ran nowhere, in the call's own opening. */
 function keyWithoutWorkspaceRefusal(opening: string): string {
   return (
     `${opening}: a key names a task's number in one workspace, so name that workspace in ` +
@@ -635,24 +561,16 @@ function keyWithoutWorkspaceRefusal(opening: string): string {
   );
 }
 
-/** A member's call on one task names it by its id, or by its key in the workspace named. */
 interface MemberTaskNamed {
   readonly workspace?: string | undefined;
   readonly taskId: string;
 }
 
-/** How a member's call on one task words a task it names none of: its opening, and its own refusal of a task the member reaches none of. */
 interface MemberTaskWords {
   readonly opening: string;
   readonly noTask: string;
 }
 
-/**
- * The task a member's call names and the workspace that holds it, as the
- * member reaches it: by its id in whichever of their workspaces it stands,
- * or, with a workspace named, a task of that workspace by its id or its key
- * (`taskIdOfInput`); or why there is none, in the call's own words.
- */
 const memberTaskOf = (userId: string, named: MemberTaskNamed, words: MemberTaskWords) =>
   Effect.gen(function* () {
     const ref = cliTaskRefOf(named.taskId);
@@ -687,7 +605,6 @@ const memberTaskOf = (userId: string, named: MemberTaskNamed, words: MemberTaskW
     if (Result.isFailure(taskId)) return Result.fail(taskId.failure);
     const holding = yield* readTaskWorkspace(userId, taskId.success);
 
-    // A workspace named holds the task, which refuses an id of a task standing in another.
     if (
       Option.isNone(holding) ||
       (listed.success !== undefined && holding.value !== listed.success)
@@ -698,7 +615,6 @@ const memberTaskOf = (userId: string, named: MemberTaskNamed, words: MemberTaskW
     return Result.succeed({ taskId: taskId.success, workspaceId: holding.value });
   });
 
-/** A call on one task run as the member, about the workspace that holds it (`memberTaskOf`), handed the task's id; refused in the call's own words where they reach none. */
 const onMemberTask = <E, R>(
   named: MemberTaskNamed,
   words: MemberTaskWords,
@@ -713,13 +629,11 @@ const onMemberTask = <E, R>(
     return yield* read(memberCaller(member, task.success.workspaceId), task.success.taskId);
   });
 
-/** A workspace, by its slug. */
 const WORKSPACE_SLUG = Schema.String.check(
   Schema.isNonEmpty(),
   Schema.isMaxLength(WORKSPACE_BOUNDS.MAX_SLUG_CHARS),
 );
 
-/** The workspace a member's call on one task names it in, which a key needs. */
 const TASK_WORKSPACE_INPUT = Schema.optionalKey(
   describeWire(
     WORKSPACE_SLUG,
@@ -729,7 +643,6 @@ const TASK_WORKSPACE_INPUT = Schema.optionalKey(
   ),
 );
 
-/** A member's call names a task by the id list_tasks answered or by its key, such as ACME-42, in the workspace named. */
 const memberTaskInput = (whose: string) =>
   describeWire(
     TASK_REF_INPUT,
@@ -737,25 +650,21 @@ const memberTaskInput = (whose: string) =>
       "with the workspace it stands in.",
   );
 
-/** A call's workspace, by the slug `list_workspaces` answered, its words naming what the call does there; every call names it, the member's only workspace included. */
 const workspaceInput = (what: string) =>
   describeWire(
     WORKSPACE_SLUG,
     `The workspace ${what}, by the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered.`,
   );
 
-/** A list's input: the workspace it is about. */
 const WORKSPACE_INPUT = workspaceInput("to list");
 
-/** How a call tells the agent to name its workspace. */
 const WORKSPACE_WORDS =
   "Name the workspace by its slug, even where the member belongs to one alone; " +
   `${MEMBER_MCP_TOOL.LIST_WORKSPACES} names them.`;
 
-/** `list_workspaces` takes nothing: the member's workspaces are the member's. */
 const NoInputSchema = Schema.Struct({});
 
-export const LIST_WORKSPACES_TOOL = memberMcpTool({
+const LIST_WORKSPACES_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_WORKSPACES,
   description:
     "List the workspaces the member you act for belongs to: each with its id, which every task and agent of it names, its slug, the first step of its links, its name, and the member's role in it (owner, admin, or member). Call it first to learn which workspace to work in.",
@@ -772,7 +681,6 @@ export const LIST_WORKSPACES_TOOL = memberMcpTool({
     }),
 });
 
-/** A list of tasks narrows as the agents' own does, in the workspace named. */
 const ListTasksInputSchema = Schema.Struct({
   workspace: WORKSPACE_INPUT,
   ...LIST_TASKS_TOOL.inputSchema.fields,
@@ -800,12 +708,10 @@ const MEMBER_LIST_TASKS_TOOL = memberMcpTool({
   run: ({ workspace, ...asked }) => listAsMember(workspace, (call) => runListTasks(call, asked)),
 });
 
-/** Why a member's read of a task by its key ran nowhere, in words the agent can act on. */
 const MEMBER_READ_TASK_REFUSAL = {
   KEY_WITHOUT_WORKSPACE: keyWithoutWorkspaceRefusal("Not read"),
 } as const;
 
-/** A member's read names the task by its id or its key, and the workspace it stands in, which a key needs. */
 const MemberReadTaskInputSchema = Schema.Struct({
   workspace: Schema.optionalKey(
     describeWire(
@@ -818,7 +724,6 @@ const MemberReadTaskInputSchema = Schema.Struct({
   ...READ_TASK_TOOL.inputSchema.fields,
 });
 
-/** How a member's read names its task, in the words both of its listings open with. */
 const MEMBER_READ_TASK_NAMING =
   "Read one task the member can open, a teammate's included, by its id in whichever of the " +
   "member's workspaces it stands, or by its key (such as ACME-42) in the workspace named: its " +
@@ -845,7 +750,6 @@ const MEMBER_READ_TASK_TOOL = memberMcpTool({
 
       if (ref === undefined) return agentToolRejected(READ_TASK_REFUSAL.UNREADABLE);
 
-      // A workspace named holds the read, which refuses an id of a task standing in another.
       if (workspace !== undefined) {
         return yield* listAsMember(workspace, (call) => runReadTask(call, { taskId }));
       }
@@ -860,7 +764,6 @@ const MEMBER_READ_TASK_TOOL = memberMcpTool({
     }),
 });
 
-/** A list of agents narrows as the agents' own does, in the workspace named, bar to a task of the caller's own, since the member works on none. */
 const ListAgentsInputSchema = Schema.Struct({
   workspace: WORKSPACE_INPUT,
   taskId: LIST_AGENTS_TOOL.inputSchema.fields.taskId,
@@ -918,8 +821,7 @@ const MEMBER_READ_AGENT_TOOL = memberMcpTool({
 
 const READ_AGENT_CHANGES_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.READ_AGENT_CHANGES,
-  description:
-    "Read what a coding agent the member can see published, by its id, " + READ_AGENT_CHANGES_WORDS,
+  description: `Read what a coding agent the member can see published, by its id, ${READ_AGENT_CHANGES_WORDS}`,
   input: READ_AGENT_CHANGES_INPUT,
   annotations: READ_ONLY,
   run: (asked) =>
@@ -998,11 +900,11 @@ const ReadPageInputSchema = Schema.Struct({
 const MEMBER_READ_PAGE_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.READ_PAGE,
   description:
-    "Read a page an agent showed, by the page's id, on a task the member can open, in " +
+    "Read a page an agent showed, by the page's id, in " +
     "whichever of the member's workspaces it stands: its " +
     `title, the version read (the one you name, by its number or "${READ_PAGE_VERSION.NEWEST}") ` +
     "and the newest there is, its " +
-    `task, and its HTML as it stands, cut on a line at ${READ_PAGE_CHARS} characters with ` +
+    `task, or the agent it stands on where it was shown on none, and its HTML as it stands, cut on a line at ${READ_PAGE_CHARS} characters with ` +
     "how many were left out.",
   input: ReadPageInputSchema,
   annotations: READ_ONLY,
@@ -1014,9 +916,6 @@ const MEMBER_READ_PAGE_TOOL = memberMcpTool({
     ),
 });
 
-// A task's repository as its File tab reads it, through the reads its procedures run (`../tasks/task-file.ts`, `../tasks/task-tree.ts`).
-
-/** Why a file is not read or a folder not listed, in words the agent can act on. */
 const TASK_FILE_REFUSAL_WORDS = {
   [TASK_FILE_REFUSAL.SECRET]:
     "Not read: the file may hold a secret, so its contents are never read.",
@@ -1028,7 +927,6 @@ const TASK_FILE_REFUSAL_WORDS = {
   [TASK_FILE_REFUSAL.UNAVAILABLE]: "Not read: GitHub did not answer just now; try again shortly.",
 } as const satisfies Record<TaskFileRefusal, string>;
 
-/** A read's answer to the agent: accepted with what it found, or rejected and why, naming the branch GitHub found nothing on. */
 function taskFileAnswerOf(read: Option.Option<TaskFileAnswer | TaskTreeAnswer>) {
   if (Option.isNone(read)) return agentToolRejected(READ_TASK_REFUSAL.NO_TASK);
   const answer = read.value;
@@ -1043,7 +941,6 @@ function taskFileAnswerOf(read: Option.Option<TaskFileAnswer | TaskTreeAnswer>) 
 
 const TASK_FILE_TASK_INPUT = memberTaskInput("The task whose repository to read");
 
-/** The branch or commit a member's read of a repository stands at, which every read names. */
 const REPOSITORY_REF_INPUT = describeWire(
   START_BRANCH,
   "The branch or commit to read at: a branch by its name, such as the defaultBranch " +
@@ -1051,7 +948,6 @@ const REPOSITORY_REF_INPUT = describeWire(
     "SHA, such as the head a pull request stands on.",
 );
 
-/** How a read of a task's repository words a task it names none of. */
 const TASK_FILE_TASK_WORDS = { opening: "Not read", noTask: READ_TASK_REFUSAL.NO_TASK } as const;
 
 const ReadTaskFileInputSchema = Schema.Struct({
@@ -1136,21 +1032,8 @@ const LIST_TASK_FOLDER_TOOL = memberMcpTool({
     }),
 });
 
-/*
- * The writes. Each runs the agents' own door for it (`../agents/agent-tools.ts`,
- * `task-tools.ts`, `task-section-tools.ts`) with the member as the caller, on
- * a full call of the agent tools built once here (`memberWriteCall`), or,
- * where a member's act is not an agent's, the desktop's own operation for
- * it: a description's notes are the member's own edit (`recordMemberDescriptionNotes`),
- * and a message is the member's own words (`steerMemberWords`), as their
- * message box sends them. A write is about the workspace that holds what it
- * names, as a read by id is, or the one its slug names, as a list is.
- */
-
-/** A write that adds to the member's world and takes nothing away. */
 const ADDITIVE: ToolAnnotations = { readOnlyHint: false, destructiveHint: false };
 
-/** A change the same call made again leaves as it stood. */
 const IDEMPOTENT_CHANGE: ToolAnnotations = {
   readOnlyHint: false,
   destructiveHint: false,
@@ -1176,7 +1059,6 @@ const UpdatePreferencesInputSchema = Schema.Struct({
   ),
 });
 
-/** Why a change of the member's preferences took nothing, in words for one acting for the member. */
 const UPDATE_PREFERENCES_REFUSAL = {
   NOT_OFFERED:
     "Not changed: the member is not offered that model and effort, or no credential of theirs " +
@@ -1192,12 +1074,6 @@ const UPDATE_PREFERENCES_REFUSAL = {
     `it out, as ${MEMBER_MCP_TOOL.LIST_MODELS} lists its contextWindows as none.`,
 } as const;
 
-/**
- * Why a default's context window does not fit its model, or nothing where
- * it does: a model that offers two must be given one, and a model with one
- * takes none. A model the member is not offered is left to the write,
- * which refuses it.
- */
 function preferencesWindowRefusal(
   offered: readonly OfferedModel[],
   choice: typeof UpdatePreferencesInputSchema.Type,
@@ -1216,12 +1092,6 @@ function preferencesWindowRefusal(
   return undefined;
 }
 
-/**
- * `update_preferences`: the member's coding agents' default, written as
- * their Settings writes it (`writeOwnPreferences`), so a choice the catalog
- * does not offer them, or one no credential of theirs pays for, is refused
- * as Settings is.
- */
 const UPDATE_PREFERENCES_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.UPDATE_PREFERENCES,
   description:
@@ -1265,25 +1135,14 @@ const UPDATE_PREFERENCES_TOOL = memberMcpTool({
     }),
 });
 
-/** A write that may take something away, such as a turn under way, an archived agent's place, or a section, which the same call made again leaves as it stood. */
 const DESTRUCTIVE: ToolAnnotations = {
   readOnlyHint: false,
   destructiveHint: true,
   idempotentHint: true,
 };
 
-/** The writer the member's writes go through, over the coding agent's tool set, as the desktop's own writes are made. */
 const MEMBER_WRITER = storeWriter({ tools: CODER_TOOL_SET });
 
-/**
- * The member as the agent tools' writing caller, about the workspace a read
- * of it resolved: the sessions the deployment reaches acting for the member,
- * each agent's answered by the runtime its conversation runs on
- * (`sessionsRouter`), the writer over the coding agent's tool set, a key
- * minted fresh for this one call, so a start or a message the client sends
- * again is a second one, and the summary model a start from another agent
- * replays with, as the Start route's.
- */
 const memberWriteCall = (read: AgentReadCall) =>
   Effect.gen(function* () {
     const agentSessionsAs = yield* sessionsRouter;
@@ -1304,20 +1163,17 @@ const memberWriteCall = (read: AgentReadCall) =>
     return call;
   });
 
-/** A write run as the member, about the workspace its slug names; refused, naming theirs, where that names none. */
 const listWriteAsMember = <R>(
   slug: string,
   write: (call: AgentCall) => Effect.Effect<WireRecord, never, R>,
 ) => listAsMember(slug, (read) => Effect.flatMap(memberWriteCall(read), write));
 
-/** A write by id run as the member, about the workspace that holds what it names as the member reaches it; refused in the door's own words where they reach none. */
 const writeAsMember = <R, RWrite>(
   workspaceOf: (userId: string) => Effect.Effect<Option.Option<string>, StoreFailure, R>,
   refusal: string | WireRecord,
   write: (call: AgentCall) => Effect.Effect<WireRecord, never, RWrite>,
 ) => readAsMember(workspaceOf, refusal, (read) => Effect.flatMap(memberWriteCall(read), write));
 
-/** A write on one task run as the member, about the workspace that holds it (`memberTaskOf`), handed the task's id; refused in the call's own words where they reach none. */
 const writeOnMemberTask = <R>(
   named: MemberTaskNamed,
   words: MemberTaskWords,
@@ -1327,7 +1183,6 @@ const writeOnMemberTask = <R>(
     Effect.flatMap(memberWriteCall(read), (call) => write(call, taskId)),
   );
 
-/** The workspace of one of the member's sidebar sections, by its id. */
 const sectionWorkspace = (userId: string, sectionId: string) =>
   Effect.map(listTaskSections(userId), ({ sections }) =>
     Option.map(
@@ -1336,13 +1191,11 @@ const sectionWorkspace = (userId: string, sectionId: string) =>
     ),
   );
 
-/** How a tool that sets an agent to work tells the outside agent to follow it, since nothing reports back to it. */
 const FOLLOW_WORDS =
   "Nothing reports back to you, since an agent the member reaches from here has no starting " +
   `agent: follow it with ${MEMBER_MCP_TOOL.READ_AGENT}, which reads where it stands and what it ` +
   `last did, and ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT}, which reads what it said.`;
 
-/** A task the member makes names the workspace it is made in, and what the agents' own make names. */
 const CreateTaskInputSchema = Schema.Struct({
   workspace: WORKSPACE_INPUT,
   name: CREATE_TASK_TOOL.inputSchema.fields.name,
@@ -1359,7 +1212,6 @@ const CreateTaskInputSchema = Schema.Struct({
   blocks: CREATE_TASK_TOOL.inputSchema.fields.blocks,
 });
 
-/** The words of a member's create. */
 const MEMBER_CREATE_TASK_WORDS =
   "Make a task in a workspace the member belongs to, as the member's own sidebar New task " +
   "would: owned by them, on the repository named or none, with their brief and a description to start from where given, and no agent on it; the desktop shows it as one they made. Give " +
@@ -1384,7 +1236,6 @@ const MEMBER_CREATE_TASK_TOOL = memberMcpTool({
     listWriteAsMember(workspace, (call) => runCreateTask(call, asked)),
 });
 
-/** A task's pin, in the member's own words. */
 const MEMBER_UPDATE_PINNED = Schema.optionalKey(
   describeWire(
     Schema.Boolean,
@@ -1393,7 +1244,6 @@ const MEMBER_UPDATE_PINNED = Schema.optionalKey(
   ),
 );
 
-/** A task's sidebar section, in the member's own words. */
 const MEMBER_UPDATE_SECTION = Schema.optionalKey(
   describeWire(
     Schema.NullOr(wireUuidSchema),
@@ -1404,7 +1254,6 @@ const MEMBER_UPDATE_SECTION = Schema.optionalKey(
   ),
 );
 
-/** A task's change names what the agents' own does, the sidebar's words the member's own. */
 const UpdateTaskInputSchema = Schema.Struct({
   workspace: TASK_WORKSPACE_INPUT,
   ...UPDATE_TASK_TOOL.inputSchema.fields,
@@ -1412,10 +1261,8 @@ const UpdateTaskInputSchema = Schema.Struct({
   sectionId: MEMBER_UPDATE_SECTION,
 });
 
-/** How a member's change of a task words a task it names none of. */
 const UPDATE_TASK_WORDS = { opening: "Not run", noTask: UPDATE_TASK_REFUSAL.NO_TASK } as const;
 
-/** What a member's change of a task is told, which names no description. */
 const MEMBER_UPDATE_TASK_WORDS =
   "Change a task the member can open, by its id, or by its key in the workspace named, a " +
   "teammate's included, as the member's own " +
@@ -1470,7 +1317,6 @@ const MEMBER_CHANGE_TASK_RELATION_TOOL = memberMcpTool({
     ),
 });
 
-/** Why a task was not deleted, in words the agent can act on; the task stands in each. */
 const DELETE_TASK_REFUSAL = {
   NO_TASK: `Not deleted: the member can open no task with that id; ${MEMBER_MCP_TOOL.LIST_TASKS} names them.`,
   AT_WORK:
@@ -1481,7 +1327,6 @@ const DELETE_TASK_REFUSAL = {
     "Not deleted: the service could not delete that task just now. The call may be made again.",
 } as const;
 
-/** A delete's refusal in the agent's words (`deleteTaskOfStoppedAgents`). */
 function deleteTaskRefusalWords(refusal: HostedRefusal): string {
   switch (refusal.error) {
     case HOSTED_API_ERROR.NOT_FOUND:
@@ -1498,12 +1343,6 @@ const DeleteTaskInputSchema = Schema.Struct({
   taskId: memberTaskInput("The task to delete"),
 });
 
-/**
- * `delete_task`: a task deleted as the app's Permanently delete deletes one,
- * on the member's own standing, so the tool deletes what the app lets them
- * delete and nothing more, but stopping no agent (`deleteTaskOfStoppedAgents`):
- * only `stop_agent` stops one.
- */
 const MEMBER_DELETE_TASK_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.DELETE_TASK,
   description:
@@ -1533,7 +1372,6 @@ const MEMBER_DELETE_TASK_TOOL = memberMcpTool({
     ),
 });
 
-/** A description's notes name the task and the notetaker's own notes. */
 const EditDescriptionInputSchema = Schema.Struct({
   workspace: TASK_WORKSPACE_INPUT,
   taskId: memberTaskInput("The task whose description to edit"),
@@ -1570,15 +1408,6 @@ const MEMBER_EDIT_DESCRIPTION_TOOL = memberMcpTool({
     ),
 });
 
-/*
- * A description's history. Each runs the operation the window's History tab
- * runs through its procedure (`tasks.descriptionRevisions`,
- * `descriptionRevision`, `restoreDescription`): the history read under the
- * member's membership of the task's workspace, and a restore the member's own
- * save, kept as a revision naming the one it brought back.
- */
-
-/** Why a history call answered nothing, in words the agent can act on. */
 const DESCRIPTION_HISTORY_REFUSAL = {
   NO_TASK: `Not read: no task the member can open has that id; ${MEMBER_MCP_TOOL.LIST_TASKS} names them.`,
   NO_REVISION: `Not read: the description has no revision of that number; ${MEMBER_MCP_TOOL.LIST_DESCRIPTION_REVISIONS} names them.`,
@@ -1588,17 +1417,14 @@ const DESCRIPTION_HISTORY_REFUSAL = {
   NOT_RESTORED: "Not restored: the service could not reach its store.",
 } as const;
 
-/** What a restore that saved nothing answers, by why. */
 const RESTORE_REFUSAL_WORDS: ReadonlyMap<string, string> = new Map([
   [DESCRIPTION_SAVE_REFUSAL.NO_TASK, DESCRIPTION_HISTORY_REFUSAL.NOT_RESTORED_NO_TASK],
   [DESCRIPTION_SAVE_REFUSAL.NO_REVISION, DESCRIPTION_HISTORY_REFUSAL.NOT_RESTORED_NO_REVISION],
   [DESCRIPTION_SAVE_REFUSAL.TOO_LONG, DESCRIPTION_HISTORY_REFUSAL.NOT_RESTORED_TOO_LONG],
 ]);
 
-/** The task whose description's history a call is about. */
 const HISTORY_TASK_INPUT = memberTaskInput("The task whose description's history to read");
 
-/** A revision a call names, by its number. */
 const revisionSeqInput = (words: string) =>
   describeWire(
     descriptionRevisionSeqSchema,
@@ -1628,10 +1454,8 @@ const RestoreDescriptionRevisionInputSchema = Schema.Struct({
   seq: revisionSeqInput("The revision to put back"),
 });
 
-/** Epoch milliseconds as the agent reads a moment. */
 const momentOf = (at: number) => new Date(at).toISOString();
 
-/** One revision as the agent reads it: its number, who wrote it, when, how many changes, and the revision it brought back where it is a restore. */
 const revisionLineOf = (line: DescriptionRevisionLine) => ({
   seq: line.seq,
   writer: line.lastEdit.actor,
@@ -1643,7 +1467,6 @@ const revisionLineOf = (line: DescriptionRevisionLine) => ({
   ...(line.restoredFrom === undefined ? undefined : { restoredFrom: line.restoredFrom.seq }),
 });
 
-/** A history call run as the member, about the workspace that holds the task as they reach it. */
 const historyAsMember = <R>(
   named: MemberTaskNamed,
   words: MemberTaskWords,
@@ -1653,7 +1476,6 @@ const historyAsMember = <R>(
     orStoreRefusal(run(callerUserId(caller), taskId)),
   );
 
-/** How a read of a description's history words a task it names none of. */
 const HISTORY_READ_WORDS = {
   opening: "Not read",
   noTask: DESCRIPTION_HISTORY_REFUSAL.NO_TASK,
@@ -1740,7 +1562,6 @@ const RESTORE_DESCRIPTION_REVISION_TOOL = memberMcpTool({
     ),
 });
 
-/** A section the member makes names the workspace it is made in, its title, and its emoji. */
 const CreateSectionInputSchema = Schema.Struct({
   workspace: WORKSPACE_INPUT,
   ...CREATE_SECTION_TOOL.inputSchema.fields,
@@ -1778,7 +1599,6 @@ const MEMBER_DELETE_SECTION_TOOL = memberMcpTool({
     ),
 });
 
-/** A start names its task, the agent's own where it starts from one, and what the agents' own start names, bar pictures, since the member keeps no conversation here to hand them from. */
 const StartAgentInputSchema = Schema.Struct({
   workspace: TASK_WORKSPACE_INPUT,
   taskId: describeWire(
@@ -1797,7 +1617,6 @@ const StartAgentInputSchema = Schema.Struct({
 
 type StartAgentInput = typeof StartAgentInputSchema.Type;
 
-/** A start in the workspace of the task it names, by its id or its key in the workspace named. */
 const startedAsMember = ({ workspace, ...asked }: StartAgentInput) =>
   writeOnMemberTask(
     { workspace, taskId: asked.taskId },
@@ -1805,7 +1624,6 @@ const startedAsMember = ({ workspace, ...asked }: StartAgentInput) =>
     (call, taskId) => runStartAgent(call, { ...asked, taskId }),
   );
 
-/** The words of a member's start. */
 const MEMBER_START_AGENT_WORDS =
   "Start a new coding agent as the member: on a task " +
   "they can open by its taskId, on the task's description itself with no prompt, or on the prompt " +
@@ -1855,26 +1673,13 @@ const MessageAgentInputSchema = Schema.Struct({
 
 type MessageAgentInput = typeof MessageAgentInputSchema.Type;
 
-/** What a queued message came to: waiting behind the turn, or handed on at once to an agent standing idle. */
-const MEMBER_QUEUE_DELIVERY = {
-  QUEUED: "queued",
-  HANDED_ON: "handed-on",
-} as const;
-
-/** Why a queued message was not queued, in the member's tool's words: an agent only its starter messages, a full queue, or the service. */
 const QUEUE_MESSAGE_REFUSAL = {
-  NOT_STARTER:
-    "Not queued: that agent runs on its starter's own GitHub token or Mac, so only the member " +
-    "who started it queues to it.",
   FULL: `Not queued: that agent's queue already holds ${AGENT_QUEUE_BOUNDS.MAX_MESSAGES} messages.`,
   UNAVAILABLE: "Not queued: the service could not take the message just now.",
 } as const;
 
-/** The words for a refusal of the queue change. */
 function queueRefusalWords(refusal: HostedRefusal): string {
   switch (refusal.error) {
-    case HOSTED_API_ERROR.NOT_PERMITTED:
-      return QUEUE_MESSAGE_REFUSAL.NOT_STARTER;
     case HOSTED_API_ERROR.INVALID_REQUEST:
       return QUEUE_MESSAGE_REFUSAL.FULL;
     case HOSTED_API_ERROR.NOT_FOUND:
@@ -1884,11 +1689,6 @@ function queueRefusalWords(refusal: HostedRefusal): string {
   }
 }
 
-/**
- * One message queued as the member behind the agent's turn, through the
- * change their composer's ⌘↩ makes (`changeAgentQueue`), under the call's
- * key as its id: answered with how many messages wait before it goes.
- */
 const memberQueue = (call: AgentCall, userId: string, agent: Agent, text: string) =>
   Effect.gen(function* () {
     const id = call.clientKey;
@@ -1902,19 +1702,13 @@ const memberQueue = (call: AgentCall, userId: string, agent: Agent, text: string
 
     return {
       status: ACTION_RESULT_STATUS.ACCEPTED,
-      delivery: place === -1 ? MEMBER_QUEUE_DELIVERY.HANDED_ON : MEMBER_QUEUE_DELIVERY.QUEUED,
+      delivery: place === -1 ? QUEUE_DELIVERY.HANDED_ON : QUEUE_DELIVERY.QUEUED,
       ...(place === -1 ? undefined : { ahead: place }),
       ...(queued.success.paused === undefined ? undefined : { paused: queued.success.paused }),
       agent: { id: agent.id, title: agentName(agent), model: agent.model },
     };
   });
 
-/**
- * One message as the member, to an agent of the workspace the call is about:
- * refused for an agent that is none of it or is archived, and otherwise the
- * member's own send, which refuses an agent it may not write to, in the words
- * the agents' own message is refused in.
- */
 const memberMessage = (call: AgentCall, { agentId, text, queue }: MessageAgentInput) =>
   orStoreRefusal(
     Effect.gen(function* () {
@@ -1925,7 +1719,6 @@ const memberMessage = (call: AgentCall, { agentId, text, queue }: MessageAgentIn
 
       if (agent.archivedAt !== null) return agentToolRejected(MESSAGE_AGENT_REFUSAL.ARCHIVED);
       const userId = callerUserId(call.caller);
-      // A queued message goes on to an idle agent at once, so it is refused as a sent one is.
       const settled = yield* settledTaskRefusal(userId, agent.taskId);
 
       if (Option.isSome(settled)) return agentToolRejected(settled.value);
@@ -1973,20 +1766,17 @@ const MEMBER_MESSAGE_AGENT_TOOL = memberMcpTool({
     ),
 });
 
-/** A queued message, by the id `read_agent`'s queue lists it by. */
 const QUEUED_MESSAGE_ID_INPUT = describeWire(
   wireUuidSchema,
   `The queued message's id, as ${MEMBER_MCP_TOOL.READ_AGENT}'s queue lists it.`,
 );
 
-/** A queued message's new words, which replace its own and the files it carried. */
 const QUEUED_WORDS_INPUT = describeWire(
   MessageAgentInputSchema.fields.text,
   "Its new words, as the member's own: they replace its words, and it goes without the files " +
     "it carried.",
 );
 
-/** A change to an agent's queue, by its kind, as the member's queue controls make it: every kind but a message added, which `message_agent`'s queue adds. */
 const MemberQueueChangeSchema = Schema.Union([
   Schema.Struct({ change: Schema.Literal(QUEUE_CHANGE.RESUME) }),
   Schema.Struct({
@@ -2033,11 +1823,7 @@ const ChangeAgentQueueInputSchema = Schema.Struct({
 
 type ChangeAgentQueueInput = typeof ChangeAgentQueueInputSchema.Type;
 
-/** Why a queue change changed nothing, in the member's tool's words. */
 const CHANGE_QUEUE_REFUSAL = {
-  NOT_STARTER:
-    "Not changed: that agent runs on its starter's own GitHub token or Mac, so only the member " +
-    "who started it changes its queue.",
   NO_MESSAGE:
     "Not changed: that agent's queue holds no message of that id; it may have gone already. " +
     `${MEMBER_MCP_TOOL.READ_AGENT} lists the queue.`,
@@ -2047,11 +1833,8 @@ const CHANGE_QUEUE_REFUSAL = {
   UNAVAILABLE: "Not changed: the service could not change the queue just now; try again.",
 } as const;
 
-/** The words for a refusal of a queue change. */
 function changeQueueRefusalWords(refusal: HostedRefusal): string {
   switch (refusal.error) {
-    case HOSTED_API_ERROR.NOT_PERMITTED:
-      return CHANGE_QUEUE_REFUSAL.NOT_STARTER;
     case HOSTED_API_ERROR.NOT_FOUND:
       return CHANGE_QUEUE_REFUSAL.NO_MESSAGE;
     case HOSTED_API_ERROR.INVALID_REQUEST:
@@ -2061,12 +1844,6 @@ function changeQueueRefusalWords(refusal: HostedRefusal): string {
   }
 }
 
-/**
- * One change to an agent's queue as the member, through the change their
- * queue controls make (`changeAgentQueue`): refused for an agent of no
- * workspace of the call's or an archived one, as a message is, and
- * answered with the queue as it then stands.
- */
 const memberQueueChange = (call: AgentCall, { agentId, change }: ChangeAgentQueueInput) =>
   orStoreRefusal(
     Effect.gen(function* () {
@@ -2077,7 +1854,6 @@ const memberQueueChange = (call: AgentCall, { agentId, change }: ChangeAgentQueu
 
       if (agent.archivedAt !== null) return agentToolRejected(MESSAGE_AGENT_REFUSAL.ARCHIVED);
       const userId = callerUserId(call.caller);
-      // Any change hands the next message on to an idle agent, so none is made while its task stands settled.
       const settled = yield* settledTaskRefusal(userId, agent.taskId);
 
       if (Option.isSome(settled)) return agentToolRejected(settled.value);
@@ -2142,7 +1918,6 @@ const MEMBER_STOP_AGENT_TOOL = memberMcpTool({
     ),
 });
 
-/** A change to an agent names what the agents' own does, the sidebar's and the archive's words the member's own. */
 const UpdateAgentInputSchema = Schema.Struct({
   ...UPDATE_AGENT_TOOL.inputSchema.fields,
   agentId: AgentIdInputSchema.fields.agentId,
@@ -2177,7 +1952,6 @@ const MEMBER_UPDATE_AGENT_TOOL = memberMcpTool({
     ),
 });
 
-/** An archive names the agent and why, which its archived banner shows beside the member's name. */
 const ArchiveAgentInputSchema = Schema.Struct({
   agentId: AgentIdInputSchema.fields.agentId,
   reason: describeWire(
@@ -2230,19 +2004,13 @@ const MEMBER_UNARCHIVE_AGENT_TOOL = memberMcpTool({
     ),
 });
 
-// A workspace, its members, and its invitations, through the operations the hosted procedures run (`../accounts/workspace-operations.ts`, `workspace-member-operations.ts`, `workspace-invitation-operations.ts`), as the member.
-
-/** What a workspace call's refusals say, by the error its operation refused with; any other is `WORKSPACE_UNANSWERED`. */
 type WorkspaceRefusalWords = { readonly [Error in HostedApiError]?: string };
 
-/** A workspace call refused for no reason of the member's. */
 const WORKSPACE_UNANSWERED =
   "Not run: the workspace could not be read just now. The call may be made again.";
 
-/** A member named by an account id the workspace does not hold. */
 const NO_SUCH_MEMBER = `nobody of that account id is a member of the workspace; ${MEMBER_MCP_TOOL.LIST_WORKSPACE_MEMBERS} names them.`;
 
-/** Why a slug change was refused, in words the agent can act on. */
 const SLUG_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]: "Not changed: only the workspace's owner may change its slug.",
   [HOSTED_API_ERROR.WORKSPACE_SLUG_MALFORMED]: `Not changed: a slug is lowercase letters and digits, with single hyphens between them, at most ${WORKSPACE_BOUNDS.MAX_SLUG_CHARS} characters.`,
@@ -2251,14 +2019,12 @@ const SLUG_REFUSAL_WORDS = {
     "Not changed: another workspace holds or held that slug; choose another.",
 } as const satisfies WorkspaceRefusalWords;
 
-/** Why a rename was refused. */
 const RENAME_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "Not renamed: only the workspace's owner or an admin may rename it, and an account's " +
     "first workspace, named for its owner, is never renamed.",
 } as const satisfies WorkspaceRefusalWords;
 
-/** Why a member's removal was refused. */
 const REMOVE_MEMBER_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "Not removed: the owner removes an admin or a member, and an admin a member alone; " +
@@ -2266,20 +2032,17 @@ const REMOVE_MEMBER_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_FOUND]: `Not removed: ${NO_SUCH_MEMBER}`,
 } as const satisfies WorkspaceRefusalWords;
 
-/** Why a role change was refused. */
 const MEMBER_ROLE_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "Not changed: only the workspace's owner gives a role, and never to themselves.",
   [HOSTED_API_ERROR.NOT_FOUND]: `Not changed: ${NO_SUCH_MEMBER}`,
 } as const satisfies WorkspaceRefusalWords;
 
-/** Why an invitations read was refused. */
 const INVITATIONS_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "Not read: only the workspace's owner or an admin reads its invitations.",
 } as const satisfies WorkspaceRefusalWords;
 
-/** Why an invitation was refused. */
 const INVITE_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "Not invited: only the workspace's owner or an admin invites, the owner alone as an admin; " +
@@ -2289,20 +2052,17 @@ const INVITE_REFUSAL_WORDS = {
     "Not invited: that address is already a member's, or already holds a pending invitation.",
 } as const satisfies WorkspaceRefusalWords;
 
-/** Why an invitation's cancel was refused. */
 const CANCEL_INVITATION_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "Not canceled: only the workspace's owner or an admin cancels its invitations.",
   [HOSTED_API_ERROR.NOT_FOUND]: `Not canceled: no pending invitation of the workspace has that id; ${MEMBER_MCP_TOOL.LIST_WORKSPACE_INVITATIONS} lists them.`,
 } as const satisfies WorkspaceRefusalWords;
 
-/** Why a photo change was refused. */
 const PHOTO_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "Not changed: only the workspace's owner or an admin may set its photo.",
 } as const satisfies WorkspaceRefusalWords;
 
-/** An operation on the workspace a slug names, as the member; refused in the agent's words. */
 const workspaceAsMember = <A extends WireRecord, R>(
   slug: string,
   refusalWords: WorkspaceRefusalWords,
@@ -2327,7 +2087,6 @@ const workspaceAsMember = <A extends WireRecord, R>(
     );
   });
 
-/** The members as a tool answers them, owners first, then admins, then members. */
 function membersAnswered(
   members: readonly {
     readonly userId: string;
@@ -2339,7 +2098,6 @@ function membersAnswered(
   return members.map(({ userId, name, email, role }) => ({ userId, name, email, role }));
 }
 
-/** The origin an invitation's accept link is on: the deployment's own, as the hosted procedure's is the request's. */
 function invitationOrigin(member: AdmittedMemberValues): string {
   return new URL(member.baseURL).origin;
 }
@@ -2424,7 +2182,6 @@ const RENAME_WORKSPACE_TOOL = memberMcpTool({
     ),
 });
 
-/** The member a removal or a role change acts on, by account id. */
 const MEMBER_USER_ID_INPUT = describeWire(
   workspaceMemberRemovalSchema.fields.userId,
   `The member's account id, as ${MEMBER_MCP_TOOL.LIST_WORKSPACE_MEMBERS} answered it.`,
@@ -2554,7 +2311,6 @@ const CANCEL_WORKSPACE_INVITATION_TOOL = memberMcpTool({
     ),
 });
 
-/** A photo set names the workspace and the photo, as a `data:` URL the window would send, or null to remove it. */
 const SetWorkspacePhotoInputSchema = Schema.Struct({
   workspace: workspaceInput("whose photo to set"),
   photo: describeWire(
@@ -2588,19 +2344,10 @@ const SET_WORKSPACE_PHOTO_TOOL = memberMcpTool({
     ),
 });
 
-/*
- * An agent rewound, deleted, and woken, through the one operation each that
- * the hosted `agents` procedures run (`../agents/agent-lifecycle.ts`), as
- * the admitted member: each reaches the agent as the member's own window
- * does, and refuses what it refuses.
- */
-
-/** What a lifecycle call does, as its refusal says it was not done. */
 const LIFECYCLE_VERB = { REWOUND: "rewound", DELETED: "deleted", WOKEN: "woken" } as const;
 
 type LifecycleVerb = (typeof LIFECYCLE_VERB)[keyof typeof LIFECYCLE_VERB];
 
-/** Why an agent was not rewound, deleted, or woken, in words for one acting for the member. */
 const AGENT_LIFECYCLE_REFUSAL = {
   NO_AGENT: AGENT_TOOL_REFUSAL.NO_AGENT,
   NO_LINE:
@@ -2609,19 +2356,16 @@ const AGENT_LIFECYCLE_REFUSAL = {
   INSIDE_TURN:
     "Not rewound: that line was sent while a turn was working, so the agent cannot be taken " +
     "back to just before it; name a line that opened a turn.",
-  STARTER_ONLY: (verb: string) =>
-    `Not ${verb}: only the member who started that agent may do that, since it runs on their ` +
-    "own GitHub token, subscription, or Mac.",
   AT_WORK: (verb: string) =>
     `Not ${verb}: the agent is starting or running, and this stops nothing. Stop it with ` +
     `${MEMBER_MCP_TOOL.STOP_AGENT}, then call this again.`,
+  CHIEF_OF_STAFF: "Not deleted: a member's Chief of Staff is never deleted.",
   RETIRED: "Not woken: that agent is archived, and an archived agent's sandbox is not woken.",
   SNAPSHOT_GONE: "Not woken: the sandbox's snapshot is gone, so nothing can resume it.",
   UNAVAILABLE: (verb: string) =>
     `Not ${verb}: the service could not do it just now. The call may be made again.`,
 } as const;
 
-/** A refusal of the lifecycle operations in the words above, by what was asked. */
 function lifecycleRefusalWords(refusal: HostedRefusal, verb: LifecycleVerb) {
   switch (refusal.error) {
     case HOSTED_API_ERROR.NOT_FOUND:
@@ -2629,9 +2373,9 @@ function lifecycleRefusalWords(refusal: HostedRefusal, verb: LifecycleVerb) {
         ? AGENT_LIFECYCLE_REFUSAL.NO_LINE
         : AGENT_LIFECYCLE_REFUSAL.NO_AGENT;
     case HOSTED_API_ERROR.INVALID_REQUEST:
-      return AGENT_LIFECYCLE_REFUSAL.INSIDE_TURN;
-    case HOSTED_API_ERROR.NOT_PERMITTED:
-      return AGENT_LIFECYCLE_REFUSAL.STARTER_ONLY(verb);
+      return verb === LIFECYCLE_VERB.DELETED
+        ? AGENT_LIFECYCLE_REFUSAL.CHIEF_OF_STAFF
+        : AGENT_LIFECYCLE_REFUSAL.INSIDE_TURN;
     case HOSTED_API_ERROR.AGENT_NOT_READY:
       return AGENT_LIFECYCLE_REFUSAL.AT_WORK(verb);
     case HOSTED_API_ERROR.AGENT_RETIRED:
@@ -2643,7 +2387,6 @@ function lifecycleRefusalWords(refusal: HostedRefusal, verb: LifecycleVerb) {
   }
 }
 
-/** One lifecycle operation run as the admitted member, its refusal answered in the words above. */
 const lifecycleAsMember = <R>(
   verb: LifecycleVerb,
   run: (userId: string) => Effect.Effect<WireRecord, HostedRefusal, R>,
@@ -2720,8 +2463,7 @@ const WAKE_AGENT_TOOL = memberMcpTool({
     "own Resume would: a stopped sandbox is resumed from its snapshot with its files, and the " +
     "agent's runner is started where none runs, so its next message, shell, or shared port " +
     "answers at once. A sandbox already running is left as it is, and one never opened stays " +
-    "starting until the agent's first command. Only the member who started an agent wakes one " +
-    "on their own GitHub token or Mac, and an archived agent is not woken. Answers " +
+    "starting until the agent's first command. An archived agent is not woken. Answers " +
     "`accepted` with where the sandbox stands now (" +
     `${Object.values(SANDBOX_STATE).join(", ")}), or \`rejected\` and why.`,
   input: AgentIdInputSchema,
@@ -2737,9 +2479,6 @@ const WAKE_AGENT_TOOL = memberMcpTool({
     ),
 });
 
-// An agent's cloud sandbox's ports, through the agents' own `list_ports` and `share_port` (`../agents/port-tools.ts`), reached as the member by the Terminal tab's rule.
-
-/** The agent whose sandbox a call reaches, as the admitted member. */
 const memberPortsReach = (agentId: string) =>
   Effect.gen(function* () {
     const member = yield* AdmittedMember;
@@ -2747,7 +2486,6 @@ const memberPortsReach = (agentId: string) =>
     return { userId: member.userId, agentId };
   });
 
-/** A share names the agent and the port the agents' own share names, in words that name the member's list. */
 const ShareAgentPortInputSchema = Schema.Struct({
   agentId: AgentIdInputSchema.fields.agentId,
   port: describeWire(
@@ -2790,15 +2528,6 @@ const SHARE_AGENT_PORT_TOOL = memberMcpTool({
     Effect.flatMap(memberPortsReach(agentId), (reach) => runSharePort(reach, { port })),
 });
 
-/*
- * An agent's cloud browser's tabs, through the one operation the Browser
- * tab's procedures run (`../agents/agent-browser-tabs.ts`), reached as the
- * member by the agent's own rule. A tab is answered by its address and
- * title as the service keeps them, and who drives it; never a frame, a
- * screenshot, or the page's text.
- */
-
-/** Why a tab call changed nothing, in words for one acting for the member. */
 const BROWSER_TAB_REFUSAL = {
   NOT_FOUND:
     "Not run: the member sees no such agent, or no such tab in its browser; " +
@@ -2815,7 +2544,6 @@ const BROWSER_TAB_REFUSAL = {
     "Not run: the agent's browser could not be reached just now. The call may be made again.",
 } as const;
 
-/** Each refusal of the tabs operation in the words above; any other is the browser unavailable. */
 const BROWSER_TAB_REFUSAL_WORDS = new Map<HostedRefusal["error"], string>([
   [HOSTED_API_ERROR.NOT_FOUND, BROWSER_TAB_REFUSAL.NOT_FOUND],
   [HOSTED_API_ERROR.NOT_PERMITTED, BROWSER_TAB_REFUSAL.NOT_PERMITTED],
@@ -2824,14 +2552,12 @@ const BROWSER_TAB_REFUSAL_WORDS = new Map<HostedRefusal["error"], string>([
   [HOSTED_API_ERROR.INVALID_REQUEST, BROWSER_TAB_REFUSAL.NOT_AN_ADDRESS],
 ]);
 
-/** Who drives a tab, as the member's agent reads it: the agent, the member, or another member. */
 const BROWSER_TAB_DRIVER = {
   AGENT: "agent",
   YOU: "you",
   ANOTHER_MEMBER: "another member",
 } as const;
 
-/** A tab as the tools answer it: its id, address, title, who opened it, and who drives it until when; never its cursor. */
 function memberBrowserTab(tab: AgentBrowserTab, userId: string) {
   const driver =
     tab.driver === null
@@ -2850,7 +2576,6 @@ function memberBrowserTab(tab: AgentBrowserTab, userId: string) {
   };
 }
 
-/** A tab call run as the member: the operation's answer as accepted, or its refusal in words. */
 const browserTabAnswer = <A, R>(
   operation: (userId: string) => Effect.Effect<A, HostedRefusal, R>,
   answered: (answer: A, userId: string) => WireRecord,
@@ -2870,7 +2595,6 @@ const browserTabAnswer = <A, R>(
     );
   });
 
-/** One tab as a write answers it. */
 const oneTab = ({ tab }: { readonly tab: AgentBrowserTab }, userId: string): WireRecord => ({
   status: ACTION_RESULT_STATUS.ACCEPTED,
   tab: memberBrowserTab(tab, userId),
@@ -2889,7 +2613,6 @@ const OpenAgentBrowserTabInputSchema = Schema.Struct({
   address: describeWire(Schema.String, "The http or https address to open the tab at."),
 });
 
-/** How long a takeover stands, in the tools' words. */
 const TAKEOVER_WORDS =
   `A takeover stands for ${BROWSER_TAKEOVER_HOLD_MS / 1_000} seconds past the member's last ` +
   `take, which ${MEMBER_MCP_TOOL.TAKE_OVER_AGENT_BROWSER_TAB} moves on when called again, and ` +
@@ -2957,9 +2680,6 @@ const HAND_BACK_AGENT_BROWSER_TAB_TOOL = memberMcpTool({
     browserTabAnswer((userId) => handBackAgentBrowserTab(userId, { agentId }, tabId), oneTab),
 });
 
-// The repositories a workspace reaches on GitHub and their files, through the operations the hosted `github` procedures run (`../github/workspace-repositories.ts`); the member's GitHub token is never read into an answer.
-
-/** Why a repository's file, folder, or skills are not read, in words the agent can act on: a task's read's own, but where they name the task. */
 const REPOSITORY_READ_REFUSAL_WORDS = {
   ...TASK_FILE_REFUSAL_WORDS,
   [TASK_FILE_REFUSAL.MISSING]: `Not read: nothing of that kind stands at that path; ${MEMBER_MCP_TOOL.LIST_REPOSITORY_FOLDER} lists what does.`,
@@ -2969,7 +2689,6 @@ const REPOSITORY_READ_REFUSAL_WORDS = {
     `member's token reaches that repository; ${MEMBER_MCP_TOOL.LIST_REPOSITORIES} lists those that do.`,
 } as const satisfies Record<TaskFileRefusal, string>;
 
-/** A refusal of the hosted operations, in the agent's words. */
 function repositoryRefusalWords(refusal: HostedRefusal): string {
   switch (refusal.error) {
     case HOSTED_API_ERROR.NOT_FOUND:
@@ -2985,7 +2704,6 @@ function repositoryRefusalWords(refusal: HostedRefusal): string {
   }
 }
 
-/** A read's own refusal inside its answer (`TaskFileRefusal`), failed in the agent's words, naming the branch GitHub found nothing on. */
 function readOrRefused<A extends object>(
   read: A | { readonly refusal: TaskFileRefusal; readonly branch?: string },
 ): Effect.Effect<A, string> {
@@ -2995,7 +2713,6 @@ function readOrRefused<A extends object>(
   return Effect.fail(read.branch === undefined ? words : `${words} (read on ${read.branch})`);
 }
 
-/** A repository operation run as the member, in the workspace its slug names, accepted with what it found or rejected in its refusal's words. */
 const repositoryAsMember = <A extends object, R>(
   slug: string,
   run: (userId: string, workspaceId: string) => Effect.Effect<A, HostedRefusal | string, R>,
@@ -3021,7 +2738,6 @@ const repositoryAsMember = <A extends object, R>(
     );
   });
 
-/** A repository, by its full name. */
 const REPOSITORY_INPUT = describeWire(
   githubRepositoryFullNameSchema,
   `The repository, by its full name (owner/name), as ${MEMBER_MCP_TOOL.LIST_REPOSITORIES} lists it.`,
@@ -3051,7 +2767,9 @@ const LIST_REPOSITORIES_TOOL = memberMcpTool({
         const listed = yield* listWorkspaceRepositories(userId, workspaceId);
         const added = yield* workspaceTokenRepositories(userId, workspaceId);
 
-        return { ...listed, tokenRepositories: added.repositories };
+        const { unchecked: _unchecked, ...reachable } = listed;
+
+        return { ...reachable, tokenRepositories: added.repositories };
       }),
     ),
 });
@@ -3232,7 +2950,6 @@ const READ_GITHUB_ISSUE_TOOL = memberMcpTool({
       Effect.gen(function* () {
         const place = { workspaceId, repository };
         const pullRequest = yield* readPlacePullRequest(userId, place, number);
-        // Note that a pull request is read as an issue too by GitHub's issues API, so the issue is read only where no pull request answered.
         const issue = pullRequest === null ? yield* readPlaceIssue(userId, place, number) : null;
 
         return { pullRequest, issue };
@@ -3258,28 +2975,21 @@ const READ_GITHUB_CONNECTION_TOOL = memberMcpTool({
     }),
 });
 
-// The member's inbox (`inbox.ts`): the threads their agents ask them things on, read and worked as theirs.
-
-/** How an answer or a message tells the agent what the thread's agent hears. */
-/** What a call that would reach an archived agent meets, said in every such tool's description. */
 const ARCHIVED_AGENT_WORDS =
   "Where that agent is archived, the call is refused before anything is written, since a " +
   `tool never brings an agent back: bring it back with ${MEMBER_MCP_TOOL.UNARCHIVE_AGENT} first.`;
 
-/** What a call that would wake an agent on a settled task meets, said in every such tool's description. */
 const SETTLED_AGENT_WORDS =
   "Where that agent's task is done or canceled, the call is refused before anything is " +
   `written, since a tool never reopens a task: move the task with ${MEMBER_MCP_TOOL.UPDATE_TASK} first. ` +
   ARCHIVED_AGENT_WORDS;
 
-/** The same for a call that tells the thread's agent only where it waits on the member's answer. */
 const WAITING_SETTLED_WORDS =
   "Where it would tell an agent waiting on the answer whose task is done or canceled, or one " +
   "that is archived, it is refused before anything is written, since a tool never reopens a " +
   `task or brings an agent back: move the task with ${MEMBER_MCP_TOOL.UPDATE_TASK}, or bring ` +
   `the agent back with ${MEMBER_MCP_TOOL.UNARCHIVE_AGENT}, first.`;
 
-/** What settling a thread may set off: a finished automation run, with Mark finished runs Done on, put away (`automations/run-archive.ts`). */
 const RUN_SETTLED_WORDS =
   "Where this settles the last thing an automation run with Mark finished runs Done waits on, " +
   "its agents are archived and its task moves to Done.";
@@ -3289,7 +2999,6 @@ const HANDED_WORDS =
   "which takes it up in its next turn, starting one where it was idle. " +
   SETTLED_AGENT_WORDS;
 
-/** A thread by its id, as the inbox read names it. */
 const THREAD_ID = describeWire(
   wireUuidSchema,
   `The thread's id, as ${MEMBER_MCP_TOOL.READ_INBOX} answered it.`,
@@ -3331,27 +3040,23 @@ const READ_INBOX_TOOL = memberMcpTool({
     }),
 });
 
-/** What a call meets that leaves out a reply's field: what each reply takes, so one retry fixes it. */
 const ANSWER_FIELD_MISSING =
   `Not answered: answer.reply "${INBOX_REPLY.CHOSE}" takes choices (the option labels); ` +
   `"${INBOX_REPLY.SUBMITTED}" takes values (each field by its label); "${INBOX_REPLY.DONE}" ` +
   `and "${INBOX_REPLY.NOT_DONE}" take steps (the places of the steps done, from 0); ` +
   `"${INBOX_REPLY.ANSWERED}" takes none, its words in note.`;
 
-/** A reply's own field, refused in those words where it is left out. */
 const answerField = <S extends Schema.Top>(schema: S, description: string) =>
   describeWire(schema, description).pipe(
     Schema.annotateKey({ messageMissingKey: ANSWER_FIELD_MISSING }),
   );
 
-/** The steps of a do the member did, by their places from 0, which done and not done alike carry. */
 const DONE_STEPS = (words: string) =>
   answerField(
     inboxAnswersSchema.fields.steps.schema,
     `The steps of the ${INBOX_ASK.DO} the member did, by their places from 0: ${words}`,
   );
 
-/** One answer per reply, each carrying exactly what that reply takes, as the window's answer does. */
 const AskAnswerSchema = Schema.Union([
   Schema.Struct({
     reply: Schema.Literal(INBOX_REPLY.CHOSE),
@@ -3380,7 +3085,6 @@ const AskAnswerSchema = Schema.Union([
   }),
 ]);
 
-/** An answer names its thread and the ask it answers, how the member answers with what that takes, and their words, as the window's answer carries them. */
 const AnswerAskInputSchema = Schema.Struct({
   threadId: THREAD_ID,
   askId: describeWire(
@@ -3594,16 +3298,8 @@ const START_THREAD_TOOL = memberMcpTool({
     Effect.flatMap(AdmittedMember, (member) => startThreadAsMember(member.userId, asked)),
 });
 
-/**
- * The kept published answers of this function's instance, made on its first
- * change: the server is a function of its own, so a change lets go of what
- * this instance and the agent's row kept, and the hosted router's instances
- * let go of theirs within `CODER.PUBLISHED_TTL`, as after a change made on
- * any other instance (`asked-pull-request.ts`'s `forgetPublished`).
- */
 const KEPT_PUBLISHED = instancePublishedCache();
 
-/** Why a change was not made, in words the agent can act on: the desktop's own where its tab says one. */
 const AGENT_PULL_REQUEST_ACTION_REFUSAL = {
   SIGN_IN:
     "Not made: sign in with GitHub to make this change as the member. They hold no GitHub " +
@@ -3618,7 +3314,6 @@ const AGENT_PULL_REQUEST_ACTION_REFUSAL = {
   UNANSWERED: "Not made: GitHub could not be reached just now. The call may be made again.",
 } as const;
 
-/** A change names the agent, the pull request of its repository by number, and the change as the agent's Pull request tab asks for it. */
 const AgentPullRequestActionInputSchema = Schema.Struct({
   agentId: describeWire(
     wireUuidSchema,
@@ -3635,7 +3330,6 @@ const AgentPullRequestActionInputSchema = Schema.Struct({
   ),
 });
 
-/** How GitHub took the change, as the agent reads it: accepted where GitHub made it, else the refusal the desktop shows, as the tool's error. */
 function actionAnswerOf(answer: PullRequestWriteAnswer): WireRecord {
   switch (answer.outcome) {
     case PULL_REQUEST_WRITE_OUTCOME.DONE:
@@ -3647,7 +3341,6 @@ function actionAnswerOf(answer: PullRequestWriteAnswer): WireRecord {
   }
 }
 
-/** A change that never reached GitHub, in the agent's words: no pull request, a repository out of reach, or GitHub or the store not answering. */
 function unmadeWords(refusal: HostedRefusal): string {
   switch (refusal.error) {
     case HOSTED_API_ERROR.NOT_FOUND:
@@ -3659,13 +3352,6 @@ function unmadeWords(refusal: HostedRefusal): string {
   }
 }
 
-/**
- * `agent_pull_request_action`: the change the agent's Pull request tab
- * makes, through the operation its procedure runs
- * (`agentPullRequestAction`), on the member's own GitHub sign-in, the
- * agent's kept published answers let go after it. A merge is one of its
- * changes and cannot be taken back, so the tool says it may destroy.
- */
 const AGENT_PULL_REQUEST_ACTION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.AGENT_PULL_REQUEST_ACTION,
   description:
@@ -3709,42 +3395,33 @@ const AGENT_PULL_REQUEST_ACTION_TOOL = memberMcpTool({
     ),
 });
 
-// A pull request of a coding agent's repository by the agent's id and its number, or any pull request of a repository the member's workspace reaches by its repository and number (`pull-request-tools.ts`).
-
-/** Why a pull request call reached nothing before it began, in words the agent can act on. */
 const PULL_REQUEST_NAME_ONE =
   "Not run: name the pull request's repository either by agentId or by repository " +
   "(owner/name), not both and not neither, beside its number.";
 
-/** The words of a pull request call's workspace, which a pull request named by its repository needs and one named by its agent never takes. */
 const PULL_REQUEST_WORKSPACE_WORDS =
   `The workspace whose GitHub installation reaches the repository, by the slug ` +
   `${MEMBER_MCP_TOOL.LIST_WORKSPACES} answered: required with repository; leave it out with ` +
   "agentId, whose agent settles it.";
 
-/** How a pull request tool tells the agent to name its workspace, which only a pull request named by its repository takes. */
 const PULL_REQUEST_BY_REPOSITORY_WORDS =
   "With repository, name the workspace by its slug, even where the member belongs to one " +
   `alone; ${MEMBER_MCP_TOOL.LIST_WORKSPACES} names them.`;
 
-/** With repository, the workspace whose installation reaches it. */
 const PULL_REQUEST_WORKSPACE = Schema.optionalKey(
   describeWire(WORKSPACE_SLUG, PULL_REQUEST_WORKSPACE_WORDS),
 );
 
-/** A read names the pull request, by its agent or its repository, and its part. */
 const ReadPullRequestInputSchema = Schema.Struct({
   workspace: PULL_REQUEST_WORKSPACE,
   ...READ_PULL_REQUEST_FIELDS,
 });
 
-/** A mark names the pull request, by its agent or its repository, and its files. */
 const MarkPullRequestFilesViewedInputSchema = Schema.Struct({
   workspace: PULL_REQUEST_WORKSPACE,
   ...MARK_FILES_VIEWED_FIELDS,
 });
 
-/** The pull request a call names, either way. */
 interface PullRequestNamedInput {
   readonly agentId: string | undefined;
   readonly repository: string | undefined;
@@ -3752,7 +3429,6 @@ interface PullRequestNamedInput {
   readonly workspace: string | undefined;
 }
 
-/** Each way a pull request call runs: on an agent the member reached, or on a repository's pull request in the workspace given. */
 interface PullRequestCall<R> {
   readonly agent: (
     userId: string,
@@ -3766,7 +3442,6 @@ interface PullRequestCall<R> {
   ) => Effect.Effect<WireRecord, never, R>;
 }
 
-/** A pull request call run as the member on the pull request its input names: by the agent, found as `read_agent` finds it, or by its repository and number in the workspace named. */
 const pullRequestAsMember = <R>(named: PullRequestNamedInput, call: PullRequestCall<R>) => {
   const { agentId, repository, number, workspace } = named;
 
@@ -3869,17 +3544,6 @@ const MARK_PULL_REQUEST_FILES_VIEWED_TOOL = memberMcpTool({
     ),
 });
 
-/*
- * A pull request's chapters, read and generated as its Pull request tab
- * reads and generates them, through the operations its procedures run
- * (`../chapters/pull-request-chapters-procedures.ts`): an agent's pull
- * request by the agent's id, or any pull request of a repository the
- * workspace reaches by its repository and number. A Generate runs one model
- * call on the member's own API key, as the tab's does, held to its claim, so
- * a second Generate of the same head while one runs answers it as it stands.
- */
-
-/** Why chapters were not read or generated, in words the agent can act on. */
 const CHAPTERS_REFUSAL = {
   NO_PULL_REQUEST:
     "Not run: the member reaches no such pull request: the agent, the workspace, or the " +
@@ -3895,7 +3559,6 @@ const CHAPTERS_REFUSAL = {
     "Not run: GitHub or the service could not be reached just now. The call may be made again.",
 } as const;
 
-/** A refusal of a chapters read or Generate, in the agent's words: unavailable is a Generate's missing key, or a read's store down. */
 function chaptersRefusalWords(refusal: HostedRefusal, generates: boolean): string {
   switch (refusal.error) {
     case HOSTED_API_ERROR.NOT_FOUND:
@@ -3909,7 +3572,6 @@ function chaptersRefusalWords(refusal: HostedRefusal, generates: boolean): strin
   }
 }
 
-/** A chapters call names an agent's pull request, or a repository's by its number, in the workspace a slug names. */
 const PullRequestChaptersInputSchema = Schema.Struct({
   agentId: Schema.optionalKey(
     describeWire(
@@ -3936,7 +3598,6 @@ const PullRequestChaptersInputSchema = Schema.Struct({
 
 type PullRequestChaptersInput = typeof PullRequestChaptersInputSchema.Type;
 
-/** A Generate names the pull request as a read does, and the provider whose key it spends. */
 const GeneratePullRequestChaptersInputSchema = Schema.Struct({
   ...PullRequestChaptersInputSchema.fields,
   provider: describeWire(
@@ -3946,7 +3607,6 @@ const GeneratePullRequestChaptersInputSchema = Schema.Struct({
   ),
 });
 
-/** Why a Generate naming a provider the member saved no key of ran nothing, naming those they did. */
 function chaptersProviderRefusal(providers: readonly ModelProvider[]): string {
   return providers.length === 0
     ? CHAPTERS_REFUSAL.NO_KEY
@@ -3954,9 +3614,7 @@ function chaptersProviderRefusal(providers: readonly ModelProvider[]): string {
         `provider: ${providers.map((provider) => `\`${provider}\``).join(", ")}.`;
 }
 
-/** The two ways a chapters call reaches its pull request: through the agent that published it, or by its repository and number. */
 interface ChaptersCall<R> {
-  /** Whether it generates, which spends the member's key, rather than reads. */
   readonly generates: boolean;
   readonly agent: (
     userId: string,
@@ -3969,7 +3627,6 @@ interface ChaptersCall<R> {
   ) => Effect.Effect<PullRequestChaptersAnswer, HostedRefusal, R>;
 }
 
-/** A chapters read or Generate run as the member on the pull request its input names, answered with the chapters as the tab reads them, or refused in the agent's words. */
 const chaptersAsMember = <R>(asked: PullRequestChaptersInput, call: ChaptersCall<R>) => {
   const answered = (effect: Effect.Effect<PullRequestChaptersAnswer, HostedRefusal, R>) =>
     effect.pipe(
@@ -3991,7 +3648,6 @@ const chaptersAsMember = <R>(asked: PullRequestChaptersInput, call: ChaptersCall
   );
 };
 
-/** How a chapters tool tells the agent what it answers. */
 const CHAPTERS_ANSWER_WORDS =
   "Answers `accepted` with the pull request's number, whether the member can generate " +
   "chapters (generatable) and on which model and provider (runsOn), and where its newest " +
@@ -4058,22 +3714,6 @@ const GENERATE_PULL_REQUEST_CHAPTERS_TOOL = memberMcpTool({
     ),
 });
 
-/*
- * The comments and the memory. A description's comment threads, and its task's
- * pages', are read, answered, resolved, and reopened as the member, on a task
- * they can open, as their window's own threads are: a read and a settle run
- * the agents' own door (`../tasks/comment-tools.ts`), written under the
- * member rather than an agent, and a comment, a reply or a thread started on
- * the description's words, is answered as the desktop answers one
- * (`memberCommentAnswer`), so it hands its thread to the agents in it, and to
- * each one its words mention, as one typed in the window does. The
- * workspace's shared memory is searched, kept, and forgotten as the member,
- * in the workspace a slug names, and is held to what the desktop holds the member to: the workspace's bound of
- * memories, and a forget of another member's words only for one who owns or
- * administers the workspace.
- */
-
-/** Why a comment or a memory call took nothing, in words for one acting for the member. */
 const MEMBER_NOTE_REFUSAL = {
   NO_WORDS:
     "Not posted: the description does not hold those words exactly once; copy them, or more of them, " +
@@ -4084,13 +3724,11 @@ const MEMBER_NOTE_REFUSAL = {
     "or administer the workspace.",
 } as const;
 
-/** Who writes a member's comment: the member, never an agent. */
 type MemberCommentWriter = Extract<
   DescriptionCommentWriterRef,
   { readonly actor: typeof DESCRIPTION_COMMENT_ACTOR.MEMBER }
 >;
 
-/** A comment call run as the member, on the task it names as the member reaches it; refused where they reach no task. */
 const commentAsMember = <R>(
   named: MemberTaskNamed,
   act: (writer: MemberCommentWriter, taskId: string) => Effect.Effect<WireRecord, never, R>,
@@ -4102,7 +3740,6 @@ const commentAsMember = <R>(
       act({ actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: callerUserId(caller) }, taskId),
   );
 
-/** A member's comment as the store came to it, answered as the window's own is, its thread handed to the agents it reaches; a task or thread not reached refused. */
 const memberCommented = (outcome: DescriptionCommentOutcome, comment: MentioningComment) => {
   if (outcome.status === DESCRIPTION_COMMENT_OUTCOME.DONE) {
     return Effect.map(memberCommentAnswer(outcome, comment), commentAnswerRead);
@@ -4117,10 +3754,8 @@ const memberCommented = (outcome: DescriptionCommentOutcome, comment: Mentioning
   );
 };
 
-/** The task a comment tool acts on, by its id. */
 const COMMENTED_TASK_INPUT = memberTaskInput("The task whose description's comments to act on");
 
-/** A comment's words, as the member's own. */
 const COMMENT_WORDS_INPUT = describeWire(
   descriptionCommentWordsSchema,
   "The comment, in plain words, as the member's own: every member of the workspace reads it " +
@@ -4175,11 +3810,6 @@ const CommentOnDescriptionInputSchema = Schema.Struct({
 
 type CommentOnDescriptionInput = typeof CommentOnDescriptionInputSchema.Type;
 
-/**
- * A thread started on the words of the description as saved, the one place they
- * stand there, found as a note's replacement finds its words, with the
- * member's first comment, handed to the agents its words mention.
- */
 const memberDescriptionComment = (writer: MemberCommentWriter, asked: CommentOnDescriptionInput) =>
   orStoreRefusal(
     Effect.gen(function* () {
@@ -4211,7 +3841,6 @@ const memberDescriptionComment = (writer: MemberCommentWriter, asked: CommentOnD
     }),
   );
 
-/** How a comment tool tells the outside agent whom a comment reaches. */
 const MENTION_WORDS =
   "Each agent of the task the words mention by its link, built from the id " +
   `${MEMBER_MCP_TOOL.LIST_AGENTS} answers as this server's instructions say, joins the thread ` +
@@ -4243,11 +3872,6 @@ const ReplyToCommentInputSchema = Schema.Struct({
 
 type ReplyToCommentInput = typeof ReplyToCommentInputSchema.Type;
 
-/**
- * A reply in the thread as the member's own words, refused on a resolved
- * thread, which the window offers no reply on, and handed to every agent in
- * the thread and each one its words mention.
- */
 const memberReply = (writer: MemberCommentWriter, asked: ReplyToCommentInput) =>
   orStoreRefusal(
     Effect.gen(function* () {
@@ -4319,10 +3943,8 @@ const MEMBER_UPDATE_COMMENT_TOOL = memberMcpTool({
     ),
 });
 
-/** A memory call's input: the workspace whose memory it acts on. */
 const MEMORY_WORKSPACE_INPUT = workspaceInput("whose shared memory to act on");
 
-/** A memory call run as the member, in the workspace its slug names; refused where they belong to none it names. */
 const memoryAsMember = <R>(
   slug: string,
   run: (memory: MemoryCall) => Effect.Effect<WireRecord, StoreFailure, R>,
@@ -4336,7 +3958,6 @@ const memoryAsMember = <R>(
     return yield* run({ workspaceId: workspace.success, userId: member.userId });
   });
 
-/** A search names the workspace and its words. */
 const SearchMemoryInputSchema = Schema.Struct({
   workspace: MEMORY_WORKSPACE_INPUT,
   ...SEARCH_MEMORY_TOOL.inputSchema.fields,
@@ -4359,7 +3980,6 @@ const MEMBER_SEARCH_MEMORY_TOOL = memberMcpTool({
   run: ({ workspace, ...asked }) => memoryAsMember(workspace, (memory) => runRecall(memory, asked)),
 });
 
-/** A memory kept names the workspace, its words, and, at most, the memory it corrects. */
 const SaveMemoryInputSchema = Schema.Struct({
   workspace: MEMORY_WORKSPACE_INPUT,
   ...SAVE_MEMORY_TOOL.inputSchema.fields,
@@ -4410,11 +4030,6 @@ const ForgetMemoryInputSchema = Schema.Struct({
   ),
 });
 
-/**
- * One of the workspace's memories forgotten as the member, as their Forget
- * in Settings › Memory does: refused where its words are another member's
- * and the member does not manage the workspace, and counted as theirs.
- */
 const memberForget = (memory: MemoryCall, memoryId: string) =>
   Effect.gen(function* () {
     const { userId, workspaceId } = memory;
@@ -4451,30 +4066,16 @@ const MEMBER_FORGET_MEMORY_TOOL = memberMcpTool({
     memoryAsMember(workspace, (memory) => memberForget(memory, memoryId)),
 });
 
-/*
- * The automations. Each runs the agents' own door for it
- * (`../agents/automation-tools.ts`) with the member as the caller, on the
- * member's write call: an automation is made in the workspace its slug
- * names, in the repositories named or none, since the member works in none,
- * as the member's own, and one named by its id is about the workspace that
- * holds it, as the member reads it. A webhook trigger is never made or set
- * here, so no answer carries a webhook secret: its secret is shown once, in
- * the window that minted it (`AGENTS.md`).
- */
-
-/** The workspace of an automation the member may read, by its id. */
 const automationWorkspace = (userId: string, automationId: string) =>
   Effect.map(
     readAutomation(userId, automationId),
     Option.map((automation) => automation.organizationId),
   );
 
-/** How an automation tool tells the agent the trigger it never makes. */
 const WEBHOOK_WORDS =
   `A webhook trigger is made only on the automations page in ${PRODUCT_NAME}, which shows ` +
   "its secret once, so no answer here carries one.";
 
-/** The fields whose agents' words name the coding agent's own world, in the member's: no repository is theirs by default, and their connections are named by what they connect. */
 const MEMBER_AUTOMATION_FIELDS = {
   repositories: Schema.optionalKey(
     describeWire(
@@ -4499,7 +4100,6 @@ const MEMBER_AUTOMATION_FIELDS = {
   ),
 };
 
-/** A list of automations names the workspace it lists, or one automation to read whole. */
 const ListAutomationsInputSchema = Schema.Struct({
   workspace: Schema.optionalKey(
     describeWire(
@@ -4554,7 +4154,6 @@ const MEMBER_LIST_AUTOMATIONS_TOOL = memberMcpTool({
   },
 });
 
-/** An automation the member makes names the workspace it is made in, and what the agents' own make names, in the member's words. */
 const CreateAutomationInputSchema = Schema.Struct({
   workspace: WORKSPACE_INPUT,
   ...CREATE_AUTOMATION_TOOL.inputSchema.fields,
@@ -4595,7 +4194,6 @@ const MEMBER_CREATE_AUTOMATION_TOOL = memberMcpTool({
     listWriteAsMember(workspace, (call) => runCreateAutomation(call, asked)),
 });
 
-/** A change to an automation names what the agents' own does, in the member's words. */
 const UpdateAutomationInputSchema = Schema.Struct({
   ...UPDATE_AUTOMATION_TOOL.inputSchema.fields,
   ...MEMBER_AUTOMATION_FIELDS,
@@ -4665,21 +4263,12 @@ const MEMBER_DELETE_AUTOMATION_TOOL = memberMcpTool({
     ),
 });
 
-/*
- * The member's own integrations, the outside MCP clients they allowed, and
- * their workspaces' Sentry (`integrations.ts`), each through the operation
- * its window's procedure runs. A connect answers the address the member
- * opens to sign in, and runs no sign-in; no answer carries a credential.
- */
-
-/** One account at a provider, by the connection name `list_integrations` answered. */
 const INTEGRATION_CONNECTION_INPUT = describeWire(
   integrationConnectionNameSchema,
   `The account, by the connection name ${MEMBER_MCP_TOOL.LIST_INTEGRATIONS} answered, such as ` +
     "notion, or notion-2 for a second Notion account.",
 );
 
-/** The provider a connection name is an account at; its pattern names one, so the name itself stands in only for a defect. */
 const connectionProvider = (connection: string): string =>
   integrationConnectionOf(connection)?.provider ?? connection;
 
@@ -4865,9 +4454,6 @@ const DISCONNECT_SENTRY_TOOL = memberMcpTool({
     ),
 });
 
-// A workspace's cloud sandbox setup (`../workspace-sandbox-setup/workspace-sandbox-setup.ts`), read and saved as Settings does.
-
-/** Why a setup was not read or saved, in words the agent can act on. */
 const SANDBOX_SETUP_REFUSAL = {
   NO_WORKSPACE: `Not run: the member is no longer in that workspace; ${MEMBER_MCP_TOOL.LIST_WORKSPACES} names theirs.`,
   NOT_PERMITTED:
@@ -4878,7 +4464,6 @@ const SANDBOX_SETUP_REFUSAL = {
     "be made again.",
 } as const;
 
-/** A read's or a save's refusal in the agent's words. */
 function sandboxSetupRefusalWords(refusal: HostedRefusal): string {
   switch (refusal.error) {
     case HOSTED_API_ERROR.NOT_FOUND:
@@ -4890,7 +4475,6 @@ function sandboxSetupRefusalWords(refusal: HostedRefusal): string {
   }
 }
 
-/** A setup read or saved as the member, as the agent reads it, or the refusal in its words. */
 const sandboxSetupAnswer = <R>(
   answered: Effect.Effect<WorkspaceSandboxSetupAnswer, HostedRefusal, R>,
   accepted: (setup: WorkspaceSandboxSetupAnswer) => WireRecord,
@@ -4900,12 +4484,10 @@ const sandboxSetupAnswer = <R>(
     Effect.catch((refusal) => Effect.succeed(agentToolRejected(sandboxSetupRefusalWords(refusal)))),
   );
 
-/** The workspace whose setup a call reads or saves. */
 const SANDBOX_SETUP_WORKSPACE_INPUT = workspaceInput("whose setup it is");
 
 const ReadSandboxSetupInputSchema = Schema.Struct({ workspace: SANDBOX_SETUP_WORKSPACE_INPUT });
 
-/** Which script a save replaces: the workspace's install script, or one repository's setup script. */
 const SANDBOX_SETUP_TARGET_KIND = {
   WORKSPACE: "workspace",
   REPOSITORY: "repository",
@@ -4989,16 +4571,6 @@ const EDIT_SANDBOX_SETUP_TOOL = memberMcpTool({
     ),
 });
 
-/*
- * A repository's run actions, one at a time, through the operation the
- * hosted `editRunAction` runs (`editRunAction`), which reads the list as it
- * stands and writes it back under the repository's lock; and one of them
- * run or stopped in a coding agent's sandbox, through the operations the
- * Run menu's procedures run (`../agents/run-actions.ts`), as the member, by
- * the Terminal tab's rule.
- */
-
-/** Why an edit of a run action saved nothing, in words the agent can act on. */
 const RUN_ACTION_EDIT_REFUSAL = {
   NOT_FOUND:
     "Not saved: the member is no longer in that workspace, or the repository has no run action " +
@@ -5006,7 +4578,6 @@ const RUN_ACTION_EDIT_REFUSAL = {
   INVALID: RUN_ACTIONS_FULL,
 } as const;
 
-/** An edit's refusal in the agent's words: the edit's own, or a setup save's. */
 function runActionEditRefusalWords(refusal: HostedRefusal): string {
   switch (refusal.error) {
     case HOSTED_API_ERROR.NOT_FOUND:
@@ -5018,11 +4589,6 @@ function runActionEditRefusalWords(refusal: HostedRefusal): string {
   }
 }
 
-/**
- * An edit names the workspace, the repository, and the edit. Note that the
- * edit is nested under `edit`, because a tool's input must be an object at
- * its top, and an object may not be a union there.
- */
 const EditRunActionInputSchema = Schema.Struct({
   workspace: SANDBOX_SETUP_WORKSPACE_INPUT,
   repository: describeWire(
@@ -5045,7 +4611,6 @@ const EDIT_RUN_ACTION_TOOL = memberMcpTool({
     `actions afresh. ${WORKSPACE_WORDS} Answers \`accepted\` with the setup as it then ` +
     "stands, or `rejected` and why.",
   input: EditRunActionInputSchema,
-  // Note that an add made twice adds two actions, so the edit is not idempotent as a save is.
   annotations: { readOnlyHint: false, destructiveHint: true },
   run: ({ workspace, repository, edit }) =>
     listAsMember(workspace, ({ caller }) =>
@@ -5062,7 +4627,6 @@ const EDIT_RUN_ACTION_TOOL = memberMcpTool({
     ),
 });
 
-/** Why a run action was not run or stopped, in words for one acting for the member. */
 const RUN_ACTION_REFUSAL = {
   NOT_FOUND:
     "Not run: the member sees no such agent, or it runs on a Mac or has no repository, its " +
@@ -5081,7 +4645,6 @@ const RUN_ACTION_REFUSAL = {
     "Not run: the agent's sandbox could not be reached just now. The call may be made again.",
 } as const;
 
-/** Each refusal of a run or a stop in the words above; any other is the sandbox unavailable. */
 const RUN_ACTION_REFUSAL_WORDS = new Map<HostedRefusal["error"], string>([
   [HOSTED_API_ERROR.NOT_FOUND, RUN_ACTION_REFUSAL.NOT_FOUND],
   [HOSTED_API_ERROR.NOT_PERMITTED, RUN_ACTION_REFUSAL.NOT_PERMITTED],
@@ -5091,7 +4654,6 @@ const RUN_ACTION_REFUSAL_WORDS = new Map<HostedRefusal["error"], string>([
   [HOSTED_API_ERROR.SANDBOX_SNAPSHOT_GONE, RUN_ACTION_REFUSAL.SNAPSHOT_GONE],
 ]);
 
-/** A run or a stop as the member: the operation's answer as accepted, or its refusal in words. */
 const runActionAnswer = <A extends object, R>(
   operation: (userId: string) => Effect.Effect<A, HostedRefusal, R>,
 ) =>
@@ -5151,16 +4713,6 @@ const STOP_RUN_ACTION_TOOL = memberMcpTool({
     runActionAnswer((userId) => stoppedRunAction(userId, agentId, actionId)),
 });
 
-/*
- * The installed skills (`../installed-skills/installed-skills.ts`), each
- * through the operation Settings › Skills' procedures run, as the member:
- * the store holds who may read, install, and remove what, so a tool adds
- * no rule of its own. An install takes what Add skill sends once its
- * preview is shown: the skills chosen by name from a GitHub source and the
- * commit the preview pinned, or a text's name and description.
- */
-
-/** Why a skill call was refused, in words the agent can act on. */
 const SKILL_TOOL_REFUSAL = {
   NO_SKILL: "Not run: the member sees no installed skill of that id.",
   NO_WORKSPACE: "Not run: the member belongs to no such workspace.",
@@ -5196,7 +4748,6 @@ const SKILL_TOOL_REFUSAL = {
     `Not run: ${name}'s files were refused (${why}), so nothing was installed.`,
 } as const;
 
-/** A skill's refused files, in the agent's words. */
 const SKILL_FILES_WORDS: Readonly<Record<InstalledSkillRefusal, string>> = {
   [INSTALLED_SKILL_REFUSAL.NO_SKILL_FILE]: `no ${INSTALLED_SKILL_MAIN_FILE} at its folder's root`,
   [INSTALLED_SKILL_REFUSAL.SKILL_FILE_INVALID]: `its ${INSTALLED_SKILL_MAIN_FILE} names no valid skill or carries no summary`,
@@ -5204,25 +4755,21 @@ const SKILL_FILES_WORDS: Readonly<Record<InstalledSkillRefusal, string>> = {
   [INSTALLED_SKILL_REFUSAL.CREDENTIAL]: "a file holds what looks like a credential",
 };
 
-/** What a skill call says where what it asked by is out of reach: the workspace or the skill. */
 interface SkillCallWords {
   readonly notFound: string;
   readonly notPermitted: string;
 }
 
-/** A call about a workspace: its list, a preview, or an install. */
 const ABOUT_WORKSPACE: SkillCallWords = {
   notFound: SKILL_TOOL_REFUSAL.NO_WORKSPACE,
   notPermitted: SKILL_TOOL_REFUSAL.NOT_INSTALLABLE,
 };
 
-/** A call about one skill: a read or a removal. */
 const ABOUT_SKILL: SkillCallWords = {
   notFound: SKILL_TOOL_REFUSAL.NO_SKILL,
   notPermitted: SKILL_TOOL_REFUSAL.NOT_PERMITTED,
 };
 
-/** A refusal from the skills' operation, in the agent's words, those naming what the call asked by its own. */
 function skillRefusalWords(refusal: HostedRefusal, words: SkillCallWords): string {
   switch (refusal.error) {
     case HOSTED_API_ERROR.NOT_FOUND:
@@ -5245,7 +4792,6 @@ function skillRefusalWords(refusal: HostedRefusal, words: SkillCallWords): strin
   }
 }
 
-/** A skill call's answer: `accepted` with what the operation answered, or `rejected` in the refusal's words. */
 const skillAnswer = <A extends object, R>(
   operation: Effect.Effect<A, HostedRefusal, R>,
   words: SkillCallWords,
@@ -5255,16 +4801,13 @@ const skillAnswer = <A extends object, R>(
     onSuccess: (answer) => ({ status: ACTION_RESULT_STATUS.ACCEPTED, ...answer }),
   });
 
-/** A skill call about one skill by its id, as the member. */
 const skillAsMember = <R>(run: (userId: string) => Effect.Effect<WireRecord, never, R>) =>
   Effect.flatMap(AdmittedMember, (member) => run(member.userId));
 
-/** The workspace a skill call is about. */
 const SKILL_WORKSPACE_INPUT = workspaceInput(
   "whose skills to list or whose GitHub installation reads a source",
 );
 
-/** A skill by its id. */
 const SkillIdInputSchema = Schema.Struct({
   skillId: describeWire(
     Schema.String.check(Schema.isNonEmpty()),
@@ -5272,7 +4815,6 @@ const SkillIdInputSchema = Schema.Struct({
   ),
 });
 
-/** What to install from, as the member would paste it into Add skill. */
 const SKILL_SOURCE_INPUT = describeWire(
   installedSkillInstallRequestSchema.fields.text,
   "What to install from, as the member would paste it into Add skill: a GitHub repository " +
@@ -5287,7 +4829,6 @@ const PreviewSkillInstallInputSchema = Schema.Struct({
   source: SKILL_SOURCE_INPUT,
 });
 
-/** What an install takes from each kind of source, as Add skill's Install sends it once its preview is shown. */
 const SkillInstallVariantSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal(SKILL_PASTE_KIND.SOURCE),
@@ -5334,7 +4875,6 @@ const InstallSkillInputSchema = Schema.Struct({
   ),
 });
 
-/** What an install asks of the skills' operation, by its kind. */
 function installAsked(install: typeof SkillInstallVariantSchema.Type) {
   return install.kind === SKILL_PASTE_KIND.SOURCE
     ? { skills: install.skills, sha: install.sha }
@@ -5388,7 +4928,6 @@ const PREVIEW_SKILL_INSTALL_TOOL = memberMcpTool({
     asMemberInWorkspace(workspace, (userId, workspaceId) =>
       Effect.map(
         skillAnswer(previewSkillPaste(userId, { text: source, workspaceId }), ABOUT_WORKSPACE),
-        // Note that a paste the preview reads as neither source nor text is answered as no preview at all.
         (answer) =>
           answer.kind === SKILL_PASTE_KIND.UNSUPPORTED
             ? agentToolRejected(SKILL_TOOL_REFUSAL.UNSUPPORTED)
@@ -5417,7 +4956,6 @@ const INSTALL_SKILL_TOOL = memberMcpTool({
       return Effect.succeed(agentToolRejected(SKILL_TOOL_REFUSAL.UNSUPPORTED));
     }
 
-    // Note that the install's kind must be the source's, so a GitHub install always takes the commit its preview pinned and what installs is what the member was shown.
     return pasted !== install.kind
       ? Effect.succeed(agentToolRejected(SKILL_TOOL_REFUSAL.WRONG_KIND[pasted]))
       : asMemberInWorkspace(workspace, (userId, workspaceId) =>
@@ -5452,16 +4990,6 @@ const REMOVE_INSTALLED_SKILL_TOOL = memberMcpTool({
     ),
 });
 
-/*
- * The workspace's Slack bot and the member's repository pins. The bot is
- * read and set through the operations its Settings rows run
- * (`../slack/slack-bot-operations.ts`), so an owner or admin alone sets its
- * repositories and channels, and any member their own notifications; the
- * pins are the member's own, through the sidebar's operations
- * (`../github/repository-pins.ts`).
- */
-
-/** Why a Slack bot or pin change was not made, in words the agent can act on. */
 const SETTINGS_REFUSAL = {
   NO_BOT:
     "Not made: the workspace's Slack bot is not connected; an owner or admin connects it in " +
@@ -5482,7 +5010,6 @@ const SETTINGS_REFUSAL = {
     `read back; read it with ${MEMBER_MCP_TOOL.READ_SLACK_BOT} before trying again.`,
 } as const;
 
-/** A refusal of the Slack bot's or the pins' operations, in the agent's words. */
 function settingsRefusalWords(refusal: HostedRefusal): string {
   switch (refusal.error) {
     case HOSTED_API_ERROR.NOT_FOUND:
@@ -5500,15 +5027,12 @@ function settingsRefusalWords(refusal: HostedRefusal): string {
   }
 }
 
-/** The bot as an agent reads it: the wire's answer bar the transaction a desktop waits for. */
 function slackBotRecord({ txid: _txid, ...slackBot }: WorkspaceSlackBot): WireRecord {
   return slackBot;
 }
 
-/** The workspace a Slack bot call is about. */
 const SLACK_WORKSPACE_INPUT = workspaceInput("whose Slack bot it is");
 
-/** A repository named for Slack starts, as GitHub spells it, or null to clear it. */
 const slackRepositoryInput = (words: string) =>
   Schema.optionalKey(
     describeWire(
@@ -5540,7 +5064,6 @@ const READ_SLACK_BOT_TOOL = memberMcpTool({
     ),
 });
 
-/** A change of the bot names the workspace and, each optional, the member's switch, the workspace's repository, and one channel. */
 const UpdateSlackBotInputSchema = Schema.Struct({
   workspace: SLACK_WORKSPACE_INPUT,
   notifications: Schema.optionalKey(
@@ -5634,7 +5157,6 @@ const DISCONNECT_SLACK_BOT_TOOL = memberMcpTool({
     ),
 });
 
-/** The pins as an agent reads them: the wire's answer bar the transaction a desktop waits for. */
 function pinsRecord({ pins }: { readonly pins: readonly RepositoryPin[] }): WireRecord {
   return { pins: pins.map(({ repository, pinnedAt }) => ({ repository, pinnedAt })) };
 }
@@ -5658,7 +5180,6 @@ const LIST_REPOSITORY_PINS_TOOL = memberMcpTool({
     }),
 });
 
-/** A pin names the repository and whether it is pinned, as the sidebar's own request does. */
 const PinRepositoryInputSchema = Schema.Struct({
   repository: describeWire(
     repositoryPinRequestSchema.fields.repository,
@@ -5691,18 +5212,6 @@ const PIN_REPOSITORY_TOOL = memberMcpTool({
     }),
 });
 
-/*
- * The workspace's environment variables, which its members' cloud agents are
- * handed. Each runs the one operation behind Settings › Cloud environment and its
- * procedures (`../workspace-environment/workspace-environment.ts`) as the
- * member, in the workspace a slug names, so it holds the
- * member to what Settings does: any member reads the names, and only an
- * owner or admin sets or deletes one. A value goes in through
- * `set_environment_variable`, sealed under the deployment's ring the moment
- * it is read, and never comes out: every answer is the names alone.
- */
-
-/** Why an environment call took nothing, in words for one acting for the member. */
 const ENVIRONMENT_REFUSAL = {
   NOT_FOUND: "Not run: the member belongs to no such workspace.",
   NOT_PERMITTED: (verb: string) =>
@@ -5715,7 +5224,6 @@ const ENVIRONMENT_REFUSAL = {
     "can be set here until its operator configures one. Calling again will not help.",
 } as const;
 
-/** An environment call's refusal in the member's words, the operation's verb naming what was not done. */
 function environmentRefusalWords(refusal: HostedRefusal, verb: string): string {
   switch (refusal.error) {
     case HOSTED_API_ERROR.NOT_FOUND:
@@ -5727,7 +5235,6 @@ function environmentRefusalWords(refusal: HostedRefusal, verb: string): string {
   }
 }
 
-/** An environment call run as the member in the workspace its slug names, answered as the names then stand, or refused in the member's words. */
 const environmentAsMember = <R>(
   slug: string,
   verb: string,
@@ -5740,7 +5247,6 @@ const environmentAsMember = <R>(
     const workspaceId = callerWorkspaceId(caller);
 
     return run(callerUserId(caller), workspaceId).pipe(
-      // Note that a config's value is left out of every answer, a write's too, so none reaches the model through a tool.
       Effect.map(
         (answer): WireRecord => ({
           workspaceId,
@@ -5753,10 +5259,8 @@ const environmentAsMember = <R>(
     );
   });
 
-/** The workspace an environment call is about. */
 const ENVIRONMENT_WORKSPACE_INPUT = workspaceInput("whose environment variables to act on");
 
-/** A variable's name, as a shell spells one. */
 const ENVIRONMENT_NAME_INPUT = describeWire(
   workspaceVariableNameSchema,
   "The variable's name: a letter or underscore, then letters, digits, and underscores, such as " +
@@ -5778,7 +5282,6 @@ const LIST_ENVIRONMENT_VARIABLES_TOOL = memberMcpTool({
   annotations: READ_ONLY,
   run: ({ workspace }) =>
     environmentAsMember(workspace, "run", (userId, workspaceId) =>
-      // Note that no ring is handed, so a config's value never reaches the model through a tool.
       listWorkspaceEnvironment(undefined, userId, workspaceId),
     ),
 });
@@ -5805,7 +5308,6 @@ const SET_ENVIRONMENT_VARIABLE_TOOL = memberMcpTool({
   input: SetEnvironmentVariableInputSchema,
   annotations: IDEMPOTENT_CHANGE,
   run: ({ workspace, name, value }) =>
-    // Note that a deployment holding no ring never comes to hold one on a retry, so it is refused in words of its own.
     Effect.flatMap(Effect.result(hostedKeyRing), (ring) =>
       Result.isFailure(ring)
         ? Effect.succeed(agentToolRejected(ENVIRONMENT_REFUSAL.NO_KEY_RING))
@@ -5837,20 +5339,12 @@ const DELETE_ENVIRONMENT_VARIABLE_TOOL = memberMcpTool({
     ),
 });
 
-/*
- * A workspace created. The member's new workspace is made through the one
- * operation the hosted create runs (`../accounts/workspace-create.ts`), the
- * member its owner, as Create workspace in the window makes it.
- */
-
-/** Why a create made nothing, in words for one acting for the member. */
 const CREATE_WORKSPACE_REFUSAL = {
   UNMADE:
     "Not confirmed: the workspace could not be made, or was made and could not be read back; " +
     `check ${MEMBER_MCP_TOOL.LIST_WORKSPACES} before trying again.`,
 } as const;
 
-/** A create names the workspace, held as the window holds a name. */
 const CreateWorkspaceInputSchema = Schema.Struct({
   name: describeWire(
     workspaceCreateRequestSchema.fields.name,
@@ -5883,7 +5377,6 @@ const CREATE_WORKSPACE_TOOL = memberMcpTool({
             role: workspace.role,
           },
         })),
-        // Note that the refusal is logged by its slug alone, because the plugin's own words may quote the name.
         Effect.catch((refusal) =>
           Effect.as(
             Effect.logWarning(`Workspace not created: ${refusal.error}`),
@@ -5902,7 +5395,6 @@ const SendFeedbackInputSchema = Schema.Struct({
   ),
 });
 
-/** Why a note was not sent, in words the agent can act on. */
 const SEND_FEEDBACK_REFUSAL = {
   NO_ACCOUNT: "Not sent: the member's account is gone.",
   UNDELIVERED: (reason: string) => `Not sent: ${reason}`.trim(),
@@ -5935,14 +5427,6 @@ const SEND_FEEDBACK_TOOL = memberMcpTool({
     }),
 });
 
-/** Every tool the server offers, listed in the order an agent reads them. */
-/**
- * The workspace experiments on in one of the member's workspaces at least,
- * whose tools the member is listed (`MemberMcpTool.experiment`): this server
- * spans the member's workspaces, so a tool of one stands while any of them
- * has it on, and each call into a workspace with it off is refused at the
- * tool's door.
- */
 export const memberExperimentsOn = (
   userId: string,
 ): Effect.Effect<ReadonlySet<WorkspaceExperiment>, StoreFailure, DatabaseServices> =>

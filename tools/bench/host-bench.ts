@@ -1,54 +1,30 @@
-/**
- * host-bench.ts -- times the host's real task-list live queries (`taskListCollections`) over a busy account's rows, in worktrees side by side: the first draw of the kept list, the first whole answer, and what one moved live agent and one moved task cost.
- *
- * `bench.ts` cannot see these: its fixture lays its lists over the window's
- * document, so the host's live queries never run under it, and a change to
- * the tallies, the pull-request lines, or the summaries is invisible to it.
- * This one runs them in Node, V8 with its JIT as the desktop's main process
- * has, over the large seed (`host-seed.ts`: 3,240 plans, 5,400 agents, about
- * 93% archived). Each build is a worktree of the repository, and each
- * measurement runs in a fresh process of `host-worker.ts`, which loads that
- * worktree's own host. Every round runs each build's processes in turn,
- * interleaved, so a sandbox slowing down halfway through weighs on every
- * build alike. A figure is a process's own median; a cell is the range of the
- * rounds' figures. It is not a test: nothing is asserted, no CI job runs
- * it, and nothing it writes is committed.
- */
-
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-/** The two kinds of process a round runs per build, each a worker mode. */
-const MODE = { KEPT: "kept", ANSWER: "answer", PAGED: "paged" } as const;
+const MODE = { KEPT: "kept", ANSWER: "answer" } as const;
 
-/** A worktree to time, by its label. */
 interface Build {
   readonly label: string;
   readonly root: string;
 }
 
-/** A step's summary as the worker prints it. */
 interface StepSummary {
   readonly median: number;
   readonly p95: number;
   readonly mean: number;
 }
 
-/** One worker's line. */
 interface Measured {
   readonly keptDraw?: number;
   readonly keptTasks?: number;
   readonly keptAgents?: number;
   readonly firstAnswer?: number;
-  readonly pagedFirst?: number;
-  readonly pagedRest?: number;
   readonly agentStep?: StepSummary;
   readonly taskStep?: StepSummary;
 }
 
-/** A figure a table reports: its words, and what to read off a round's line. */
 interface Figure {
   readonly name: string;
   readonly mode: (typeof MODE)[keyof typeof MODE];
@@ -60,16 +36,6 @@ const FIGURES: readonly Figure[] = [
   { name: "kept draw, agents phase (ms)", mode: MODE.KEPT, of: (line) => line.keptAgents },
   { name: "kept draw, whole stand (ms)", mode: MODE.KEPT, of: (line) => line.keptDraw },
   { name: "first whole answer (ms)", mode: MODE.ANSWER, of: (line) => line.firstAnswer },
-  {
-    name: "first whole answer in pages, first page (ms)",
-    mode: MODE.PAGED,
-    of: (line) => line.pagedFirst,
-  },
-  {
-    name: "first whole answer in pages, the rest (ms)",
-    mode: MODE.PAGED,
-    of: (line) => line.pagedRest,
-  },
   {
     name: "per moved live agent, median (ms)",
     mode: MODE.ANSWER,
@@ -119,7 +85,7 @@ if (values.help) {
   --agents        agents in the first-answer and moved-row runs (5400)
   --kept-agents   agents in the kept draw's local copy (4831, a phone's)
   --steps         moved agents, then moved tasks, per process (400)
-  --only          kept | answer | paged: run one kind of process only
+  --only          kept | answer: run one kind of process only
 
 See tools/bench/README.md.`);
   process.exit(0);
@@ -139,7 +105,6 @@ const modes = Object.values(MODE).filter(
   (mode) => values.only === undefined || mode === values.only,
 );
 
-/** One fresh process of the worker over `build`, its line. */
 function measure(build: Build, mode: string): Measured {
   const agents = mode === MODE.KEPT ? values["kept-agents"] : values.agents;
 
@@ -159,7 +124,6 @@ function measure(build: Build, mode: string): Measured {
   return JSON.parse(line) as Measured;
 }
 
-/** A cell: the lowest and highest of the rounds' figures. */
 function cell(figures: readonly number[]): string {
   const low = Math.min(...figures);
   const high = Math.max(...figures);

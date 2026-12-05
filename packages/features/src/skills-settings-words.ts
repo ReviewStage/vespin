@@ -1,13 +1,3 @@
-/**
- * skills-settings-words.ts -- what Settings › Skills says, and how it groups and lines the account's skills, on the desktop, the web, and the iOS app alike.
- *
- * The page lists the workspace's skills, then the account's own, because
- * whose a skill is decides who may change it and whose agents load it. Each
- * row says where its files came from, a GitHub folder at the commit it is
- * pinned to or a paste, and who installed it. Every refusal the service
- * names is said here in plain words, once.
- */
-
 import type { InstalledSkillSummary } from "./installed-skill-route-wire.js";
 import {
   INSTALLED_SKILL_CALL_FAILURE,
@@ -22,23 +12,23 @@ import {
 import { fencedBlock } from "./markdown-fence.js";
 import { TASK_SKILL_SOURCE, type TaskSkillSource } from "./task-wire.js";
 import { withoutTrailingNewlines } from "./trailing-newlines.js";
+import { noneYetWords, readingWords, TERM } from "./words.js";
 import type { Workspace, WorkspaceMember } from "./workspace-wire.js";
 
-/** How many characters of a commit a row shows. */
 const SHORT_SHA = 7;
 
-/** What the page and the dialog say that no row's data says. */
 export const SKILLS_LINE = {
   PERSONAL: "Only you",
-  NONE: "No skills yet.",
+  NONE: noneYetWords(TERM.SKILL),
   READ_FAILED: "Your skills could not be read.",
-  READING: "Reading…",
+  READING: readingWords("the skill"),
   UNSUPPORTED: "Paste a SKILL.md, a GitHub link, or an npx skills add line.",
   ONLY_YOU: "Only you",
   VIEW: "Open",
   REMOVE: "Delete",
   FILES: "Files",
   VIEW_FAILED: "The skill could not be read.",
+  GONE: "This skill is no longer here.",
   NAME: "Name",
   NAME_HINT: "Lowercase words joined by hyphens, such as pr-style.",
   NEW_SKILL: "New skill",
@@ -51,37 +41,31 @@ export const SKILLS_LINE = {
   INSTRUCTIONS: "Instructions",
   INSTRUCTIONS_PLACEHOLDER: "Write in Markdown, or paste a SKILL.md.",
   SOURCE: "Paste an npx skills command or GitHub link to prefill",
-  /** What parts the paste from the fields, saying the fields may be filled by hand. */
   OR_BY_HAND: "or fill it in yourself",
   SOURCE_PLACEHOLDER: "npx skills add vercel-labs/agent-skills --skill frontend-design",
   FILL: "Fill",
   WRITE_TAB: "Edit",
   PREVIEW_TAB: "Preview",
-  /** What the Instructions' Edit and Preview are heard as. */
   INSTRUCTIONS_VIEW: "Instructions view",
   NOTHING_TO_PREVIEW: "Nothing to preview yet.",
   CREATE: "Create",
   CREATING: "Creating",
   SAVE: "Save",
   SAVING: "Saving",
-  /** What the list of a pasted source's skills is heard as. */
   CHOOSE: "Choose a skill",
   SKILL_FOR: "Who can use it",
   LEFT_OUT:
     "This skill's scripts aren't included; commit it to your repo's .claude/skills or .agents/skills to use them",
 } as const;
 
-/** The workspace's group heading. */
 export function workspaceGroupTitle(workspace: Pick<Workspace, "name">): string {
   return workspace.name;
 }
 
-/** "Everyone in Stage": the dialog's workspace scope, named for the workspace. */
 export function everyoneIn(workspace: Pick<Workspace, "name">): string {
   return `Everyone in ${workspace.name}`;
 }
 
-/** Where a skill's files came from: `owner/repo @ 3f9c2e1`, or the folder on the Mac it was brought in from; nothing for one written in the form. */
 function sourceLine(source: InstalledSkillSource): string | undefined {
   if (source.type === INSTALLED_SKILL_SOURCE.TEXT) {
     return source.mac === undefined ? undefined : `From ${source.mac.folder} on your Mac`;
@@ -90,24 +74,17 @@ function sourceLine(source: InstalledSkillSource): string | undefined {
   return `${source.owner}/${source.repo} @ ${source.sha.slice(0, SHORT_SHA)}`;
 }
 
-/* ----- The page ----- */
-
-/** One skill's row as the page draws it. */
 export interface SkillRow {
   readonly skill: InstalledSkillSummary;
-  /** Whose it is, which its source badge says at its end and its card's head. */
   readonly source: TaskSkillSource;
-  /** Where its files came from, and who installed it where that is someone else; nothing where neither says anything. */
   readonly line: string | undefined;
 }
 
-/** The page's two groups, the workspace's first; a group with no rows is still listed, for its heading. */
 export interface SkillGroups {
   readonly workspace: readonly SkillRow[];
   readonly personal: readonly SkillRow[];
 }
 
-/** Who installed a skill as its line names them: by name where the members say, you for the reader, nobody once gone. */
 function installerOf(
   skill: InstalledSkillSummary,
   readerId: string | undefined,
@@ -120,7 +97,6 @@ function installerOf(
   return members?.find((each) => each.userId === skill.installedBy)?.name;
 }
 
-/** One skill's row: its source and its line, where its files came from then who installed it. */
 function rowOf(
   skill: InstalledSkillSummary,
   readerId: string | undefined,
@@ -130,7 +106,6 @@ function rowOf(
   const installer = workspace ? installerOf(skill, readerId, members) : undefined;
   const from = sourceLine(skill.source);
 
-  // Note that a line that names no source opens on who added the skill, so it opens capitalized.
   const line =
     installer === undefined
       ? from
@@ -145,11 +120,6 @@ function rowOf(
   };
 }
 
-/**
- * The skills as the page groups them: the workspace's, then the account's
- * own, each by name. A personal skill's installer is always the reader, so
- * only a workspace row names who installed it.
- */
 export function skillGroups(
   skills: readonly InstalledSkillSummary[],
   readerId: string | undefined,
@@ -164,9 +134,6 @@ export function skillGroups(
   };
 }
 
-/* ----- A row's menu ----- */
-
-/** What a row's ⋯ may hold. */
 export const SKILL_ACTION = {
   VIEW: "view",
   EDIT: "edit",
@@ -175,12 +142,6 @@ export const SKILL_ACTION = {
 
 export type SkillAction = (typeof SKILL_ACTION)[keyof typeof SKILL_ACTION];
 
-/**
- * What a row's ⋯ holds: Edit, which opens the skill in the form it was
- * made in, then, a rule apart, Remove, for a row the account manages; a row
- * it may not change holds View alone, since anyone who sees a skill may
- * read it.
- */
 export function skillActions(row: SkillRow): readonly (readonly SkillAction[])[] {
   if (!row.skill.manageable) return [[SKILL_ACTION.VIEW]];
 
@@ -194,7 +155,6 @@ type RemoveQuestionResult = {
   readonly running: string;
 };
 
-/** What Remove asks first: the skill and its files are deleted, past undoing; a workspace skill is every member's agents', so it says whose. */
 export function removeSkillQuestion(
   skill: Pick<InstalledSkillSummary, "name" | "scope">,
   workspace: Pick<Workspace, "name">,
@@ -211,19 +171,10 @@ export function removeSkillQuestion(
   };
 }
 
-/**
- * A skill's `SKILL.md` as Markdown that draws it as written: one fenced
- * block, its fence a backtick longer than any run of them in the text, so
- * nothing inside can close it early, and its trailing newlines left out so
- * the block ends on its last line.
- */
 export function fencedSkillFile(text: string): string {
   return fencedBlock(withoutTrailingNewlines(text), "markdown");
 }
 
-/* ----- Words for what went wrong ----- */
-
-/** What a failed call says, each after the skill it names where the service named one. */
 const FAILURE_WORDS = {
   [INSTALLED_SKILL_CALL_FAILURE.UNANSWERED]: () =>
     "Could not connect. Check your internet connection and try again.",
@@ -248,7 +199,6 @@ const FAILURE_WORDS = {
     `${skill} holds what looks like a credential. A skill must never carry one.`,
 } as const satisfies Record<InstalledSkillCallFailure, (skill: string) => string>;
 
-/** What a failed call says, naming the skill where the service did. */
 export function failureLine(
   failed: Pick<InstalledSkillFailedView, "failure" | "skillName">,
 ): string {

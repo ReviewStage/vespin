@@ -31,53 +31,28 @@ import { wellFormedText } from "@repo/wire/well-formed";
 import { Option, Schema } from "effect";
 import { NATIVE_ENDING, NATIVE_MOMENT, type NativeMoment } from "./native-moments.js";
 
-/**
- * runner-moments.ts -- what every harness's reader reads alike: the runner's own events, and a tool's answer as the transcript settles its call.
- *
- * The runner posts its own events (`@repo/agent-runner/protocol`) among its
- * harness's messages, the same for Claude Code and Codex: a line we handed
- * the harness, the launch waiting on work in flight, the connection to the
- * model's provider lost and answering again, the agent's turn over
- * with the launch kept warm, a command killed out of memory, and the
- * launch's end. A
- * tool's answer is settled the same way whichever harness ran it: our own
- * tool's as the JSON it answered, any other's as the text the model read.
- */
-
-/** How long the turn's record keeps a failure the harness reported, inside the writer's own bound. */
 export const FAILURE_CHARS = 300;
 
-/** How long the turn's record keeps the launch's own words for its end, long enough for a provider's whole JSON error, inside the writer's own bound. */
 const END_DETAIL_CHARS = 1000;
 
-/**
- * OpenAI's codes for a refusal of a ChatGPT plan, such as
- * `subscription_sharing_unsupported_capability`, each whole: its own words,
- * never a secret, though a run that long reads as one to `redactCredentials`.
- * Note that a code stands alone only between whitespace or quotes, or a
- * `,` or `;` after it, as a JSON error and a turn's failure words set it,
- * since any other character beside it could be part of a credential's value.
- */
-const PLAN_CODE_SPLIT = /((?<![^\s"'])(?:subscription_sharing|chatpass_v2)_[a-z_]+(?![^\s"',;]))/;
+export const PLAN_REFUSAL_CODE = /\b(?:subscription_sharing|chatpass_v2)_([a-z_]+)\b/g;
 
-/** What a NUL a runner's event carries is kept as, since no Postgres text or jsonb value holds one. */
+function standsAlone(text: string, index: number, length: number): boolean {
+  const before = text[index - 1];
+  const after = text[index + length];
+
+  return (
+    (before === undefined || /[\s"']/.test(before)) &&
+    (after === undefined || /[\s"',;]/.test(after))
+  );
+}
+
 const NUL_KEPT_AS = "\uFFFD";
 
-/** A string as the store can keep it: every NUL and every half character (a lone surrogate) kept as the replacement character. */
 function storableText(text: string): string {
   return wellFormedText(text).replaceAll("\u0000", NUL_KEPT_AS);
 }
 
-/**
- * A value with every string, keys included, as the store can keep it
- * (`storableText`): a runner's event as it arrives, and our own tool's answer
- * once read as JSON, whose `\u0000` or `\ud83d` its reading makes a NUL or
- * half a character, as a cut of words that split an emoji leaves (STAG-3994).
- * Note that such a character is replaced rather than refused, because the
- * store refuses it on every post of its batch, which the runner posts again
- * for as long as it runs, so every event behind it would never land and its
- * turn would stand frozen.
- */
 export function storableValue(value: WireValue): WireValue {
   if (isWireString(value)) return storableText(value);
 
@@ -90,7 +65,6 @@ export function storableValue(value: WireValue): WireValue {
   );
 }
 
-/** What our tool's result carried for the people watching alone, out of its `_meta` (`WORKSPACE_MCP_WATCHED_META`); none where it carried none. */
 export function watchedOfMeta(meta: WireValue | null | undefined): WireRecord | undefined {
   const value =
     meta === undefined || meta === null || !isRecord(meta)
@@ -100,7 +74,6 @@ export function watchedOfMeta(meta: WireValue | null | undefined): WireRecord | 
   return value !== undefined && isRecord(value) ? value : undefined;
 }
 
-/** What a picture in a tool's answer is kept as: the bytes went to the model once, and a transcript carries every byte it holds into each read. */
 export const PICTURE_STAND_IN = "[image]";
 
 const readTextBlock = Schema.decodeUnknownOption(
@@ -111,22 +84,11 @@ const readKeptPictureBlock = Schema.decodeUnknownOption(
   Schema.Struct({ [RUNNER_KEPT_PICTURE_KEY]: keptPictureSchema }),
 );
 
-/** Another tool's answer as the model read it and the transcript keeps it: its words, and the pictures its runner kept apart. */
 export interface BlocksAnswer {
   readonly text: string;
   readonly pictures: readonly KeptPicture[];
 }
 
-/**
- * Another tool's answer blocks as the transcript keeps them: each text
- * block's words, and a picture's stand-in in every other block's place,
- * joined by lines, and in order the picture each block names that its
- * runner kept beside the transcript apart from its events
- * (`RUNNER_KEPT_PICTURE_KEY`). Note that a kept picture still stands in as
- * `[image]` in the words, so the answer reads as it did before its runner
- * kept any, and a block that names a picture any other way, a runner's from
- * before or one whose keep failed, is the stand-in alone.
- */
 export function blocksAnswer(blocks: readonly WireValue[]): BlocksAnswer {
   const words: string[] = [];
   const pictures: KeptPicture[] = [];
@@ -148,14 +110,6 @@ export function blocksAnswer(blocks: readonly WireValue[]): BlocksAnswer {
   return { text: words.join("\n"), pictures };
 }
 
-/**
- * Our own tool's answer as the text it answered: its first text block,
- * which holds its whole JSON (`../tool-catalog/catalog.ts`'s `content`),
- * its pictures left out. Note that no block after it is read, because a
- * harness may add words of its own beside a picture, as Claude Code adds
- * where it saved one (`[Image: source: …]`), and those joined to the JSON
- * would leave no JSON to read.
- */
 export function workspaceAnswerText(content: readonly WireValue[]): string {
   for (const block of content) {
     const read = readTextBlock(block);
@@ -172,15 +126,8 @@ const readAccepted = Schema.decodeUnknownOption(
   Schema.Struct({ uuid: Schema.String, snapshot: Schema.optionalKey(Schema.Unknown) }),
 );
 
-/** A commit as git names it, which the runner checked the snapshot's against before it posted them. */
 const CommitSchema = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40,64}$/u));
 
-/**
- * The checkout the runner recorded before the turn, as its ACCEPTED carries
- * it, read apart from the line so one spelled wrong is left out rather than
- * dropping the line. Note that the branch is bounded by nothing but the
- * event's own size, since git bounds a ref's name by no length of its own.
- */
 const readSnapshot = Schema.decodeUnknownOption(
   Schema.Struct({
     commit: CommitSchema,
@@ -189,15 +136,8 @@ const readSnapshot = Schema.decodeUnknownOption(
   }),
 );
 
-/**
- * The files the turn changed, as the runner's IDLE or END carries them, read
- * apart from the end so a summary spelled wrong is left out rather than
- * leaving the turn unended. A host bundles its own runner, so one from
- * before the summary sends none.
- */
 const readFiles = Schema.decodeUnknownOption(Schema.Struct({ files: TurnFilesSummarySchema }));
 
-/** The files the runner's event carries, as a moment spreads them; none where it carries none it can read. */
 function filesOf(message: WireValue): { readonly files?: TurnFilesSummaryView } {
   return Option.match(readFiles(message), {
     onSome: ({ files }) => ({ files }),
@@ -211,7 +151,6 @@ const readConnectionRestored = Schema.decodeUnknownOption(
   Schema.Struct({ host: Schema.String, carryOn: Schema.Boolean }),
 );
 
-/** A move of the agent's goal the runner read where the harness's own stream says none (`claude-goals.ts`), its fields the goal notice's own. */
 const readGoal = Schema.decodeUnknownOption(GoalNoticeSchema);
 
 const readOutOfMemory = Schema.decodeUnknownOption(
@@ -225,17 +164,14 @@ const readEnd = Schema.decodeUnknownOption(
   }),
 );
 
-/** How each of the runner's endings reads on the turn. */
 const ENDING_OF_RUNNER_END = {
   [RUNNER_END.TURN_ENDED]: NATIVE_ENDING.DONE,
   [RUNNER_END.STOPPED]: NATIVE_ENDING.STOPPED,
   [RUNNER_END.INPUT_CLOSED]: NATIVE_ENDING.FAILED,
   [RUNNER_END.FAILED]: NATIVE_ENDING.FAILED,
-  // A warm launch's turn already ended at its IDLE, so this end finds none to settle.
   [RUNNER_END.IDLED]: NATIVE_ENDING.DONE,
 } as const satisfies Record<RunnerEnd, (typeof NATIVE_ENDING)[keyof typeof NATIVE_ENDING]>;
 
-/** The ends that are no failure, which carry no detail. */
 const QUIET_ENDS: ReadonlySet<RunnerEnd> = new Set([
   RUNNER_END.TURN_ENDED,
   RUNNER_END.STOPPED,
@@ -262,26 +198,19 @@ function endMoments(message: WireValue): readonly NativeMoment[] {
   ];
 }
 
-/**
- * Text as a failed turn's record and its report keep it: every
- * credential-shaped run replaced (`redactCredentials`), but OpenAI's plan
- * codes word for word, so what refused a plan stays readable. Note that a
- * code is set apart only where nothing a credential is spelled with touches
- * it, so no credential's head or tail is left unredacted beside one.
- */
 export function redactKeepingPlanCodes(text: string): string {
-  // Note that `split` puts each code its group caught at an odd index.
-  return text
-    .split(PLAN_CODE_SPLIT)
-    .map((part, index) => (index % 2 === 1 ? part : redactCredentials(part)))
-    .join("");
+  let kept = "";
+  let from = 0;
+
+  for (const code of text.matchAll(PLAN_REFUSAL_CODE)) {
+    if (!standsAlone(text, code.index, code[0].length)) continue;
+    kept += redactCredentials(text.slice(from, code.index)) + code[0];
+    from = code.index + code[0].length;
+  }
+
+  return kept + redactCredentials(text.slice(from));
 }
 
-/**
- * One of the runner's own events as the moments of the run, or nothing
- * where the message is no event of the runner's, so the harness's reader
- * reads it.
- */
 export function runnerMoments(message: WireValue): Option.Option<readonly NativeMoment[]> {
   const type = Option.map(readType(message), (read) => read.type);
 
@@ -324,7 +253,6 @@ export function runnerMoments(message: WireValue): Option.Option<readonly Native
           onNone: () => [],
         }),
       );
-    // The agent's turn is over, as a `turn_ended` END says, though the launch stays warm.
     case RUNNER_EVENT.IDLE:
       return Option.some([
         { kind: NATIVE_MOMENT.ENDED, ending: NATIVE_ENDING.DONE, warm: true, ...filesOf(message) },
@@ -347,7 +275,6 @@ export function runnerMoments(message: WireValue): Option.Option<readonly Native
           onNone: () => [],
         }),
       );
-    // An ask and its settle are no moment of the run: the events route lands them apart (`runner-approvals.ts`).
     case RUNNER_EVENT.APPROVAL_REQUESTED:
     case RUNNER_EVENT.APPROVAL_RESOLVED:
       return Option.some([]);
@@ -356,13 +283,10 @@ export function runnerMoments(message: WireValue): Option.Option<readonly Native
   }
 }
 
-/** Our tools that run on a machine, whose `not-run` answer says nothing ran there rather than that the call failed. */
 const MACHINE_TOOLS: ReadonlySet<string> = new Set([AGENT_TOOL.RUN_ON_MAC, AGENT_TOOL.COMPUTER]);
 
-/** The status a machine tool answers when nothing ran (`MACHINE_COMMAND_STATUS.NOT_RUN`). */
 const MACHINE_NOT_RUN = "not-run";
 
-/** A tool's answer as its reader hands it in: our own tool's JSON text, or any other's text and output with the pictures its runner kept apart. */
 type ToolAnswer =
   | {
       readonly workspaceTool: true;
@@ -377,18 +301,6 @@ type ToolAnswer =
       readonly pictures?: readonly KeptPicture[];
     };
 
-/**
- * A tool's answer as the transcript settles its call: an error the harness
- * flagged is a refusal carrying the text, and any other answer is available.
- * Our own tool's answer is read as the JSON it answers, so its status word
- * counts as the retired runtime's relay counted it; any other tool's is kept as `output`,
- * the text the model read or what the harness reported of the call. Note
- * that a machine tool's `not-run` is kept as its answer though the harness
- * flags it an error, because its row reads the machine, why, and the
- * missing grants from it, and nothing ran to fail. What our tool's result
- * carried for the people watching alone (`WORKSPACE_MCP_WATCHED_META`) is
- * kept beside the answer the model read, under keys the answer leaves free.
- */
 function answerSettlement(answer: ToolAnswer, isError: boolean): ToolCallSettlement {
   const read: UnparsedWireValue = answer.workspaceTool
     ? storableValue(valueFromJsonText(answer.text))
@@ -415,15 +327,9 @@ function answerSettlement(answer: ToolAnswer, isError: boolean): ToolCallSettlem
 
   if (!answer.workspaceTool) return toolCallSettlementOf(JSON.stringify(answer.output), undefined);
 
-  // Note that the settlement is handed the answer as read, since it reads its JSON again and would make its NUL anew.
   return toolCallSettlementOf(JSON.stringify(output), status);
 }
 
-/**
- * A tool's answer as the transcript settles its call (`answerSettlement`),
- * with the pictures its runner kept beside the transcript apart from its
- * events, where another tool's answer named any (`blocksAnswer`).
- */
 export function toolAnswerSettlement(answer: ToolAnswer, isError: boolean): ToolCallSettlement {
   const settled = answerSettlement(answer, isError);
   const pictures = answer.workspaceTool ? undefined : answer.pictures;
@@ -431,13 +337,6 @@ export function toolAnswerSettlement(answer: ToolAnswer, isError: boolean): Tool
   return pictures === undefined || pictures.length === 0 ? settled : { ...settled, pictures };
 }
 
-/**
- * A worker's call its plan's usage limit ended, as the transcript settles
- * it: answered with the limit's notice, which its row draws in its answer's
- * place, rather than the harness's error, whose raw text the developer never
- * reads. The plan's limit itself is the turn's to read from the harness's
- * own report of it.
- */
 export function usageLimitSettlement(agent: UsageLimitAgent): ToolCallSettlement {
   const answer: UsageLimitAnswer = { usageLimit: { agent, resetsAt: null } };
 

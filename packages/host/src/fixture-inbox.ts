@@ -1,33 +1,13 @@
-/**
- * fixture-inbox.ts -- the synthetic Inbox a fixture run's Inbox and person profiles draw, and the answers its items and agents are read by in place of the service's.
- *
- * A fixture run signs in to nothing and holds no inbox, so the window's
- * Inbox says only that nothing needs you, an item never opens, and a
- * person's page has no tasks to list. Under these profiles the window's
- * document holds a synthetic account signed in, the owner of the fixture's
- * first workspace, and main's read of the account names the tasks holding
- * items; the account's feed of every item holds each of those tasks'
- * items whole, which every surface draws from; and the list holds the
- * account's tasks assigned to it, created by it, and worked on by its
- * agents, which its own page lists, filled out as the Tasks list stands one:
- * a task pinned, one in a section of the account's, a sub-task, two
- * repositories, and the reference journey's task with its agent's pull
- * request, a call the agent holds for the account's answer, its pages, its description, and a task it waits on. The items
- * are an ask of each kind (a decision, an approval, steps to do, an answer
- * in words, and a form), a notice whose message carries code, a long
- * thread, one answered, and one closed. Every
- * name, address, and repository here is invented; nothing is read from an
- * account. The panel's fixture loader lays it over the window's document
- * (`@repo/panel`'s `tasks-fixture-loader.ts`), and the Expo app's fixture
- * host lays it into the host's own (`apps/mobile/src/host/fixture-host.ts`).
- */
-
 import {
   ACCOUNT_PROVIDER,
   ACCOUNT_STATUS,
   type AccountSnapshot,
   signedInAccountId,
 } from "@repo/credentials/snapshot";
+import {
+  accountPreferencesOfLiveRows,
+  accountSoundsOfLiveRows,
+} from "@repo/features/account-preferences-live";
 import {
   AGENT_PERMISSION_MODE,
   type AgentPendingApproval,
@@ -52,10 +32,12 @@ import {
   AGENT_KIND,
   AGENT_RUNTIME,
   AGENT_STATUS,
+  type AgentPage,
   type AgentQueueChange,
   type AgentStatus,
   type AgentSummary,
   CHECK_SUMMARY,
+  MANAGER_ROLE,
   PULL_REQUEST_STATE,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
@@ -83,7 +65,10 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import type { GitHubRepositoriesAnswer } from "@repo/features/github-repositories-wire";
+import type {
+  GitHubRepositoriesAnswer,
+  GitHubRepositoryPullRequestAnswer,
+} from "@repo/features/github-repositories-wire";
 import type { HostLine } from "@repo/features/host-live";
 import { HOST_PAIRING_CALL_FAILURE } from "@repo/features/host-pairing-view";
 import type { HostPairingAnswer } from "@repo/features/host-wire";
@@ -128,7 +113,7 @@ import {
   INTEGRATION_PROVIDER_LIST,
   INTEGRATION_STATUS,
 } from "@repo/features/integration-wire";
-import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
+import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
 import type { MachineLine } from "@repo/features/machine-live";
@@ -210,6 +195,7 @@ import {
   type AppInboxTask,
   type AppInboxTaskHolding,
   type AppManagerChat,
+  type AppManagerChatThreads,
   type AppStateSnapshot,
   type AppTranscript,
   OWN_TRANSCRIPT,
@@ -249,7 +235,17 @@ import {
   FIXTURE_VIDEO_MP4,
   FIXTURE_VIDEO_WEBM,
 } from "./fixture-inbox-media.js";
-import { fixtureLongManagerChat, fixtureLongManagerTranscript } from "./fixture-long-manager.js";
+import {
+  fixtureApartManagerThread,
+  fixtureGapManagerChat,
+  fixtureLongManagerChat,
+  fixtureLongManagerTranscript,
+} from "./fixture-long-manager.js";
+import {
+  fixtureChatThreads,
+  fixtureTopChiefOfStaff,
+  fixtureTopReleaseManager,
+} from "./fixture-manager-top.js";
 import {
   FIXTURE_NOTICES_AGENT_ID,
   fixtureNoticesAgent,
@@ -261,7 +257,12 @@ import {
   fixtureOrchestratorTranscript,
 } from "./fixture-orchestrator-agent.js";
 import { fixtureChanges, fixtureGeneratedChapters } from "./fixture-pull-requests.js";
-import { FIXTURE_IDS, FIXTURE_PAGE, FIXTURE_TASK_NAME } from "./fixture-stage.js";
+import {
+  FIXTURE_IDS,
+  FIXTURE_MANAGER_PAGE,
+  FIXTURE_PAGE,
+  FIXTURE_TASK_NAME,
+} from "./fixture-stage.js";
 import {
   FIXTURE_STEERED_AGENT_ID,
   fixtureSteeredAgent,
@@ -307,39 +308,27 @@ export {
 
 export { fixtureResetPlan } from "./fixture-usage-limit-agent.js";
 
-/**
- * When the fixture landed, from which every instant here is counted back.
- * Note that it is read once, as the fixture's chunk lands, rather than fixed,
- * because the Inbox says each item's age against the clock, and a capture
- * taken any later day should still say "2h", not a month.
- */
 const LANDED = Date.now();
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** The profiles this fixture stages. */
 const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX,
   RUN_PROFILE.INBOX_LARGE,
   RUN_PROFILE.INBOX_MANAGER_LONG,
+  RUN_PROFILE.INBOX_MANAGER_GAP,
+  RUN_PROFILE.INBOX_MANAGER_APART,
+  RUN_PROFILE.INBOX_MANAGER_TOP,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
 ]);
 
-/** The account signed in: the owner of the fixture's first workspace, which is named for it. */
 const ADA = { userId: "user-ada", name: "Ada Lovelace" } as const;
 
-/** A teammate, the workspace's admin, who is assigned a task the account follows. */
 const GRACE = { userId: "user-grace", name: "Grace Hopper" } as const;
 
-/**
- * The sign-in pictures the fixture's people stand in with: organizations'
- * logos on GitHub's avatar host, which the apps may load pictures from,
- * rather than anyone's face; Alan Turing is left with none, so his letters
- * stand in, as anyone's do without one.
- */
 const PICTURE = {
   ADA: "https://avatars.githubusercontent.com/u/9919?v=4",
   GRACE: "https://avatars.githubusercontent.com/u/1342004?v=4",
@@ -354,14 +343,12 @@ const ACCOUNT: AccountSnapshot = {
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
 
-/** The tasks holding items: the reference journey's, and two of the account's own beside it. */
 const TASK = {
   INVITES: FIXTURE_IDS.TASK,
   DIGEST: "3c9d5f7b-1e4a-4b62-8d8a-4f5a6b7c8d93",
   ROUNDING: "4dae6081-2f5b-4c73-9e9b-5a6b7c8d9ea4",
 } as const;
 
-/** The account's tasks that hold no item, which fill out its Tasks list: a sub-task of the reference journey's, one in a second repository, one in a section of its own, a teammate's it follows, and one filed for later and one canceled, so every status's mark is drawn. */
 const LISTED = {
   COPY: "81e2a425-6d9f-4ab7-92df-9eafb0c1d2e8",
   ALERTS: "92f3b536-7eaf-4bc8-a3ea-afb0c1d2e3f9",
@@ -375,7 +362,6 @@ const LISTED = {
   LANDING: "f859b19c-d405-4b2e-a9e0-0516273849a5",
 } as const;
 
-/** The agents that posted the items, one at work on each task. */
 const AGENT = {
   INVITES: "5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5",
   DIGEST: "6fc08203-4b7d-4e95-90bd-7c8d9eafb0c6",
@@ -385,24 +371,19 @@ const AGENT = {
   TRIAGE_MANAGER: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f",
   ALERTS_MANAGER: "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70",
   ALERTS: "c6c7e96a-ab8d-4e4c-96f7-3c4d5e6f7081",
+  CHIEF_OF_STAFF: "d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192",
 } as const;
 
 const MODEL = "anthropic/claude-opus-5.5";
 
-/** The model the digest's agent runs on, Codex's, from the fixture's catalog. */
 const CODEX_MODEL = "openai/gpt-6.1-sol";
 
-/** The fixture's workspace by the name its addresses spell it with, as the panel's tasks fixture names it. */
 const FIXTURE_WORKSPACE_SLUG = "personal";
 
-/* ----- The items ----- */
-
-/** A uuid of the fixture's, numbered, for the ids of items and messages nothing else names. */
 function fixtureId(n: number): string {
   return `81e2a425-6d9f-4ab7-92df-${n.toString(16).padStart(12, "0")}`;
 }
 
-/** The agent's message on an item's thread, `ago` before the fixture landed. */
 function agentSaid(n: number, ago: number, text: string, ask?: InboxMessage["ask"]): InboxMessage {
   return {
     id: fixtureId(n),
@@ -413,7 +394,6 @@ function agentSaid(n: number, ago: number, text: string, ask?: InboxMessage["ask
   };
 }
 
-/** The account's message on an item's thread, `ago` before the fixture landed, carrying its answer where it answers. */
 function adaSaid(
   n: number,
   ago: number,
@@ -430,7 +410,6 @@ function adaSaid(
   };
 }
 
-/** An item of the account's, posted with the first message of its thread and changed with its last. */
 function item(
   n: number,
   agentId: string,
@@ -441,7 +420,6 @@ function item(
 ): InboxItem {
   const first = thread[0]?.createdAt ?? LANDED;
   const last = thread.at(-1)?.createdAt ?? first;
-  // Note that the agent hears the answer to every ask and never a notice's nod, as the service stores its latest post.
   const latestPost = thread.findLast((message) => message.author === INBOX_MESSAGE_AUTHOR.AGENT);
 
   return {
@@ -464,10 +442,8 @@ function item(
 
 const OPEN = { status: INBOX_ASK_STATUS.OPEN } as const;
 
-/** The PDF the reference task's description keeps as it keeps a picture, by the id the service keeps it under, so a description's file chip has one to draw. */
 const DESCRIPTION_PDF = "e738b0a4-c3f5-4a1d-b8d5-6f7182930b45";
 
-/** The recorded thread's files: a still and a screenshot its words draw, the recording sent after them, and the test plan as a PDF, by the attachment each is read by. */
 const RECORDED = {
   ITEM: fixtureId(10),
   PICTURE: "92f3b536-7eaf-4bc8-a3e0-1a2b3c4d5e6f",
@@ -476,10 +452,8 @@ const RECORDED = {
   PLAN: "b4058d71-90c2-4dea-85a2-3c4d5e6f7182",
 } as const;
 
-/** The picture the account sent on the digest's day thread, which its words name, by the attachment it is read by. */
 const DIGEST_PICTURE = "d7e8f9a0-1b2c-4d3e-8f4a-5b6c7d8e9f0a";
 
-/** The turn-end thread's option files, by the attachment each is read by: a still of the card, one of the dock, and a recording of it. */
 const TURN_END = {
   ITEM: fixtureId(6),
   CARD: "b4a5d758-90c1-4dea-85a2-3c4d5e6f7081",
@@ -487,14 +461,12 @@ const TURN_END = {
   RECORDING: "e7d80a8b-c3f4-401d-b8d5-6f708192a3b4",
 } as const;
 
-/** One of the turn-end thread's option files as its option names it. */
 function turnEndMedia(attachmentId: string, caption: string, recording = false) {
   const mediaType = recording ? CONVERSATION_MEDIA_TYPE.WEBM : AGENT_ATTACHMENT_TYPE.PNG;
 
   return { type: INBOX_OPTION_MEDIA.FILE, attachmentId, mediaType, caption } as const;
 }
 
-/** The turn-end thread's options: a card with its still and a page, the dock with a still, a recording, and a link, and one with none. */
 const TURN_END_OPTIONS = [
   {
     label: "A done card",
@@ -526,7 +498,6 @@ const TURN_END_OPTIONS = [
   { label: "Leave it as it is", detail: "The transcript ends on Worked for." },
 ] as const;
 
-/** A turn-end option's file as the service answers it: each still the fixture's picture, and the recording its video, as an MP4 to a reader that plays one. */
 function turnEndFile(
   attachmentId: string,
   playable: string | undefined,
@@ -544,28 +515,20 @@ function turnEndFile(
     : { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 }
 
-/**
- * The thread whose answer the fixture refuses, as a send no answer came back
- * for: the migration's approval, so a flow sees an answer drawn at once and
- * taken back.
- */
 const REFUSED_ITEM = fixtureId(2);
 
-/** Where the recorded thread's words draw its still from: the still's address on the thread, as an agent's post names a picture it attached. */
 const RECORDED_PICTURE_ADDRESS = inboxAttachmentAddress(
   { kind: LINK_DESTINATION.INBOX_ITEM, taskId: TASK.INVITES, itemId: RECORDED.ITEM },
   RECORDED.PICTURE,
   FIXTURE_WORKSPACE_SLUG,
 );
 
-/** Where the recorded thread's words draw its screenshot from, as they draw its still. */
 const RECORDED_SCREENSHOT_ADDRESS = inboxAttachmentAddress(
   { kind: LINK_DESTINATION.INBOX_ITEM, taskId: TASK.INVITES, itemId: RECORDED.ITEM },
   RECORDED.SCREENSHOT,
   FIXTURE_WORKSPACE_SLUG,
 );
 
-/** The reference journey's task's items: a decision, an approval, a form, a notice with code, a long thread, and a notice with a picture and a recording. */
 const INVITES_ITEMS: readonly InboxItem[] = [
   item(
     1,
@@ -584,7 +547,6 @@ const INVITES_ITEMS: readonly InboxItem[] = [
               label: "The member who sent it",
               detail: "Admins can't touch someone else's invite.",
             },
-            // Note that a detail names a task by its bare address, as an agent writes one, so each client's option draws it as its chip.
             {
               label: "Any admin",
               detail: `Senders wait on an admin to take one back, as ${linkOf({ kind: LINK_DESTINATION.TASK, taskId: "42" }, FIXTURE_WORKSPACE_SLUG)} has it.`,
@@ -628,7 +590,6 @@ const INVITES_ITEMS: readonly InboxItem[] = [
           ...OPEN,
         },
       ),
-      // Note that the options' files are the message's own, as the service keeps them.
       files: TURN_END_OPTIONS.flatMap((option) =>
         ("media" in option ? option.media : []).flatMap((media) =>
           media.type === INBOX_OPTION_MEDIA.FILE
@@ -745,27 +706,20 @@ const INVITES_ITEMS: readonly InboxItem[] = [
           114,
           25 * MINUTE,
           [
-            // Note that the task's chip leads the message's first line, so `keep.yaml` holds it a little in from the line's start, and a hold on the message's other lines lands on no chip; the line is as long as it stood, so the thread opens as it did. It is still a view laid inline in the line's words inside a held message, so its menu is held as a chip mid-line is.
-            // A chip mid-line has no element of its own until React Native's paragraph lists its inline views as accessibility elements, the follow-up to #10919, which moves it back mid-line and holds it by its element.
             "[@Teammate invitations](https://vespin.dev/personal/task/0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60): I walked the invite flow in the preview, through to the accepted page:",
             "",
             `![The invite page](${RECORDED_PICTURE_ADDRESS})`,
             "",
-            // Note that a second picture, a screenshot with words, stands right under the first, so the viewer swipes between the two and Live Text has words to read, and nothing below it moves for the flows that tap the first.
             `![The invite settings](${RECORDED_SCREENSHOT_ADDRESS})`,
             "",
             "The recording is under this. The expired page is still the placeholder.",
             "",
-            // Note that each person's chip leads its own line, so `person.yaml` taps it near the line's start, since a chip mid-line has no element of its own.
             "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) reviewed the flow.",
             "",
-            // Note that this names someone no member is, whose page says so.
             "[@Nobody Known](https://vespin.dev/personal/person/user-nobody) was asked too.",
             "",
-            // Note that this names the account itself, whose page leads with the Manager it started.
             "[@Ada Lovelace](https://vespin.dev/personal/person/user-ada) signed off on it.",
             "",
-            // Note that this links a settled thread, outside the Open list, so a flow can push it over this one and come back to step on from here.
             "It goes out with the digest, on the day [@Which day the digest goes out](https://vespin.dev/personal/inbox/81e2a425-6d9f-4ab7-92df-00000000000d) settled.",
           ].join("\n"),
         ),
@@ -807,7 +761,6 @@ const INVITES_ITEMS: readonly InboxItem[] = [
   ),
 ];
 
-/** The digest task's items: steps to do, an answer in words, and one answered. */
 const DIGEST_ITEMS: readonly InboxItem[] = [
   item(11, AGENT.DIGEST, "sender-domain", "Verify the digest's sender domain", [
     agentSaid(
@@ -817,7 +770,6 @@ const DIGEST_ITEMS: readonly InboxItem[] = [
       {
         type: INBOX_ASK.DO,
         steps: [
-          // Note that the first step names a task by its bare address and its number, as an agent writes one, so each client's step draws it as its chip.
           `Open the task ${linkOf({ kind: LINK_DESTINATION.TASK, taskId: "42" }, FIXTURE_WORKSPACE_SLUG)} for the provider's login, then add \`relay.example.com\` on its **Domains** page.`,
           "Add the three DNS records it shows at your registrar.",
           "Press **Verify** once they've spread, which can take an hour.",
@@ -850,7 +802,6 @@ const DIGEST_ITEMS: readonly InboxItem[] = [
         reply: INBOX_REPLY.CHOSE,
         choices: ["Monday"],
       }),
-      // Note that the account's later reply names the picture it sent, which every surface draws as its chip where the marker stands.
       {
         ...adaSaid(
           205,
@@ -874,7 +825,6 @@ const DIGEST_ITEMS: readonly InboxItem[] = [
   ),
 ];
 
-/** The rounding task's items: one closed by its agent once the question no longer stood, one whose ask the agent withdrew before posting on, so the line saying so stands between its messages, and one whose ask a newer message replaced. */
 const ROUNDING_ITEMS: readonly InboxItem[] = [
   item(
     21,
@@ -900,7 +850,6 @@ const ROUNDING_ITEMS: readonly InboxItem[] = [
       settledAt: LANDED - 4 * DAY + HOUR,
     },
   ),
-  // Note that the agent's three messages stand within a few minutes, so only the withdrawn ask's line between them splits them into two runs.
   item(22, AGENT.ROUNDING, "tax-rounding", "Where the invoice's tax rounds", [
     agentSaid(
       320,
@@ -921,7 +870,6 @@ const ROUNDING_ITEMS: readonly InboxItem[] = [
       "Added a test with three lines whose per-line tax comes to a cent more than the total's.",
     ),
   ]),
-  // Note that the agent asked again before anyone answered, so its first ask stands replaced, its options stepped back, under the line saying a newer message took its place.
   item(23, AGENT.ROUNDING, "refund-rounding", "How a refund's cents round", [
     agentSaid(
       330,
@@ -941,10 +889,8 @@ const ROUNDING_ITEMS: readonly InboxItem[] = [
   ]),
 ];
 
-/** An open ask of a type a newer writer stores that this build's list of ask types does not name, read as the wire reads one. */
 const NEWER_ASK = Schema.decodeUnknownSync(inboxReadAskSchema)({ type: "rank", ...OPEN });
 
-/** The rounding task's thread whose open ask is of a type this build does not know, which its card says to answer in a newer app, the box still replying. */
 const NEWER_ASK_ITEM = item(
   24,
   AGENT.ROUNDING,
@@ -960,35 +906,33 @@ const NEWER_ASK_ITEM = item(
   ],
 );
 
-/** Each task's inbox, by the task's id. */
 const INBOXES: ReadonlyMap<string, readonly InboxItem[]> = new Map([
   [TASK.INVITES, INVITES_ITEMS],
   [TASK.DIGEST, DIGEST_ITEMS],
   [TASK.ROUNDING, [...ROUNDING_ITEMS, NEWER_ASK_ITEM]],
 ]);
 
-/** The release Manager's message the account answered in its thread, which the chat's thread opens on. */
 const MANAGER_THREAD_ROOT = "7b2d40e8";
 
-/** The release Manager's chat message that carries its ask on the audit log line, the key of the Inbox item it asks in (`manager-chat-ask.ts`). */
 const MANAGER_ASK_ROOT = "a3c9e1f4";
 
-/**
- * Each agent on no task's inbox, by the agent's id: the release Manager's
- * questions, which the Inbox lists under the Manager rather than a task, as
- * the account's feed carries it (`AppInboxItems`' `agents`): one keyed by a
- * name, and one keyed by its chat message, which that message's thread holds
- * in its box; one on a reply of the thread the account wrote in, answered in
- * the Inbox, whose answer the thread lays among its messages as the
- * account's own; and one on that thread's root, waiting on Grace.
- */
 const AGENT_INBOXES = {
   [AGENT.MANAGER]: [
     item(61, AGENT.MANAGER, MANAGER_ASK_ROOT, "Ship invites without the audit log line?", [
       agentSaid(
         610,
         20 * MINUTE,
-        "The Resend button lands today, but the audit log line needs a schema change. Ship invites without it, or hold the release for it?",
+        `The Resend button lands today, but the audit log line needs a schema change. Ship invites without it, or hold the release for it? ${mentionMarkdownLink(
+          FIXTURE_MANAGER_PAGE.title,
+          linkOf(
+            {
+              kind: LINK_DESTINATION.PAGE,
+              agentId: AGENT.MANAGER,
+              pageId: FIXTURE_MANAGER_PAGE.id,
+            },
+            FIXTURE_WORKSPACE_SLUG,
+          ),
+        )} has both paths.`,
         {
           type: INBOX_ASK.DECIDE,
           options: [{ label: "Ship without it" }, { label: "Hold for the audit log" }],
@@ -1021,7 +965,6 @@ const AGENT_INBOXES = {
       MANAGER_THREAD_ROOT,
       "Who reviews #128?",
       [
-        // Note that it is asked after the account answered the merge ask, since a newer ask in a thread replaces its open one.
         agentSaid(630, 110 * MINUTE, "Grace, can you review #128 before it ships?", {
           type: INBOX_ASK.DECIDE,
           options: [{ label: "I'll review it" }, { label: "Ask someone else" }],
@@ -1045,15 +988,6 @@ const AGENT_INBOXES = {
   ],
 } satisfies Readonly<Record<string, readonly InboxItem[]>>;
 
-/**
- * The release Manager's questions the asks Inbox lays beside its staged
- * ones, each a shape a decide's controls must stand in on an iPhone and an
- * iPad at every text size: a yes or no whose presses run past the line,
- * under a title the service cut inside a link, as a Manager's question
- * named its thread before titles were cut on a link's edge; six options with
- * long labels; two options too long to press side by side; and a pick of
- * several.
- */
 const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
   item(
     70,
@@ -1129,27 +1063,22 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
   ]),
 ];
 
-/** The agents on no task's inbox as the asks Inbox stands it: the release Manager's staged questions and the shapes beside them. */
 const ASKS_AGENT_INBOXES = {
   ...AGENT_INBOXES,
   [AGENT.MANAGER]: [...AGENT_INBOXES[AGENT.MANAGER], ...ASKS_MANAGER_ITEMS],
 } satisfies Readonly<Record<string, readonly InboxItem[]>>;
 
-/** How many threads the large Inbox adds beside the staged ones, about as many as a busy real account holds (639 on the one that was timed). */
 const LARGE_THREADS = 600;
 
-/** The staged tasks the large Inbox's threads are spread over, each with its agent, so every thread stands on a plan the feed holds. */
 const LARGE_HOLDERS = [
   { taskId: TASK.INVITES, agentId: AGENT.INVITES },
   { taskId: TASK.DIGEST, agentId: AGENT.DIGEST },
   { taskId: TASK.ROUNDING, agentId: AGENT.ROUNDING },
 ] as const;
 
-/** A paragraph of a thread's words, as long as a real agent's post runs, with the Markdown a preview turns into plain words. */
 const LARGE_WORDS =
   "I read through `src/billing/invoice.ts` and the **rounding** rules the description settles. Two of the cases disagree with what the tests expect, so I'd like a decision before I change either: should a partial cent round half up, as the invoice does today, or to even, as the ledger does? Either way I'll add a test for each case and note it in the description.";
 
-/** The `n`th thread of the large Inbox: an agent's ask and the account's reply, then the agent's next ask, `n` hours back so they stand in order, every third answered. */
 function largeThread(n: number): InboxItem {
   const holder = LARGE_HOLDERS[n % LARGE_HOLDERS.length] ?? LARGE_HOLDERS[0];
   const ago = (n + 1) * HOUR;
@@ -1169,18 +1098,14 @@ function largeThread(n: number): InboxItem {
   );
 }
 
-/** How many items each page of the older Inbox items stands, fewer than the service's, so a run reads every page in a short list; the last page short, as a service's last is. */
 const OLDER_PAGE_ITEMS = [6, 3] as const;
 
-/** How many pages of older items the staged account holds past its feed. */
 const OLDER_PAGES = OLDER_PAGE_ITEMS.length;
 
-/** The cursor the `page`th page of older items reads past, as the service's own word stands for it. */
 function olderCursor(page: number): string {
   return `older-${page}`;
 }
 
-/** The `n`th older item: a closed thread of a staged task more than a month back, the latest first, so All lists it past the feed. */
 function olderThread(n: number): InboxItem {
   const holder = LARGE_HOLDERS[n % LARGE_HOLDERS.length] ?? LARGE_HOLDERS[0];
   const ago = 35 * DAY + n * 9 * HOUR;
@@ -1199,7 +1124,6 @@ function olderThread(n: number): InboxItem {
   );
 }
 
-/** The item only a search finds: a closed thread of the rounding task three months back, past every page of older items. */
 function foundOnlyThread(): InboxItem {
   const ago = 92 * DAY;
   const at = 21_000;
@@ -1217,7 +1141,6 @@ function foundOnlyThread(): InboxItem {
   );
 }
 
-/** Every staged item past the feed a search may find, by the task each stands on: the older threads, read or not, and the one only a search finds. */
 function searchableItems(): readonly { readonly taskId: string; readonly item: InboxItem }[] {
   const total = OLDER_PAGE_ITEMS.reduce((sum, each) => sum + each, 0);
 
@@ -1229,7 +1152,6 @@ function searchableItems(): readonly { readonly taskId: string; readonly item: I
   return [...older, { taskId: TASK.ROUNDING, item: foundOnlyThread() }];
 }
 
-/** The staged items past the feed whose title holds every word of `query`, by the task each stands on, as the service's search answers them into the host. */
 function stagedFound(query: string): AppInboxItems {
   const tokens = searchTokens(query);
   const onTasks = new Map<string, InboxItem[]>();
@@ -1242,13 +1164,10 @@ function stagedFound(query: string): AppInboxItems {
   return { [INBOX_SCOPE_KIND.TASK]: Object.fromEntries(onTasks) };
 }
 
-/** What each place's search found in the run, by the place, as the host holds it (`LIVE_READ.INBOX_FOUND`). */
 const foundAt = new Map<InboxSearchPlace, AppInboxFound>();
 
-/** How many pages of older items the run has read, which All lists past the feed. */
 let olderPagesRead = 0;
 
-/** The older items the run has read, by the task each stands on, as the host holds them (`LIVE_READ.INBOX_OLDER`). */
 function olderItemsRead(): AppInboxItems {
   const onTasks = new Map<string, InboxItem[]>();
 
@@ -1262,7 +1181,6 @@ function olderItemsRead(): AppInboxItems {
   return { [INBOX_SCOPE_KIND.TASK]: Object.fromEntries(onTasks) };
 }
 
-/** The staged items with the large Inbox's threads laid beside them, by the task each stands on. */
 const LARGE_INBOXES: ReadonlyMap<string, readonly InboxItem[]> = new Map(
   [...INBOXES].map(([taskId, items]) => [
     taskId,
@@ -1275,12 +1193,10 @@ const LARGE_INBOXES: ReadonlyMap<string, readonly InboxItem[]> = new Map(
   ]),
 );
 
-/** When an inbox last changed: its newest item's change. */
 function newest(items: readonly InboxItem[]): number {
   return Math.max(...items.map((each) => each.updatedAt));
 }
 
-/** Whether the item is a question: open, its thread holding an ask still open; a notice is not. */
 function asking(item: InboxItem): boolean {
   return (
     item.status === INBOX_STATUS.OPEN &&
@@ -1288,7 +1204,6 @@ function asking(item: InboxItem): boolean {
   );
 }
 
-/** Every task holding items as main's read of the account names it, the latest changed first. */
 const HOLDINGS: readonly AppInboxTaskHolding[] = [...INBOXES]
   .map(([taskId, items]) => ({
     taskId,
@@ -1298,7 +1213,6 @@ const HOLDINGS: readonly AppInboxTaskHolding[] = [...INBOXES]
   }))
   .toSorted((a, b) => b.updatedAt - a.updatedAt);
 
-/** What waits on the account, as main counts it: each task's open items. */
 const WAITING: readonly AppInboxTask[] = HOLDINGS.flatMap(({ taskId }) => {
   const open = (INBOXES.get(taskId) ?? []).filter((each) => each.status === INBOX_STATUS.OPEN);
 
@@ -1316,9 +1230,6 @@ const WAITING: readonly AppInboxTask[] = HOLDINGS.flatMap(({ taskId }) => {
       ];
 });
 
-/* ----- The tasks and their agents ----- */
-
-/** An agent on a task, as the task's list and its agents read name it, started by the account. */
 function agentOn(
   id: string,
   taskId: string,
@@ -1341,18 +1252,11 @@ function agentOn(
   };
 }
 
-/** When the invitations agent's run began, which its transcript counts from. */
 const INVITES_STARTED = LANDED - 3 * DAY;
 
-/** How long before the fixture landed the digest agent's run began, which its transcript counts from. */
 const DIGEST_AGO = 4 * HOUR;
 const DIGEST_STARTED = LANDED - DIGEST_AGO;
 
-/**
- * The call the invitations agent holds for the account's answer, as it asks
- * before a shell command in Ask mode: its last turn's test run, which its
- * transcript draws still under way.
- */
 const INVITES_HELD: AgentPendingApproval = {
   id: fixtureId(94),
   toolUseId: "fixture-invites-resend-test",
@@ -1361,7 +1265,6 @@ const INVITES_HELD: AgentPendingApproval = {
   description: "Run the members tests",
   input: { command: "pnpm test src/members", description: "Run the members tests" },
   askedAt: INVITES_STARTED + 72 * MINUTE,
-  // Note that the harness proposed the command's first words, so Always allow names them and keeps them for every agent.
   commandPrefix: ["pnpm", "test"],
 };
 
@@ -1381,7 +1284,6 @@ const AGENTS: ReadonlyMap<string, AgentSummary> = new Map([
       startedByAgentId: AGENT.MANAGER,
     },
   ],
-  // Note that the digest's agent runs on Codex, so the agents' marks show both harnesses.
   [
     TASK.DIGEST,
     {
@@ -1403,28 +1305,24 @@ const AGENTS: ReadonlyMap<string, AgentSummary> = new Map([
   ],
 ]);
 
-/** The agent started on the rounding task's description, whose page opens on its Description card: staged for its page and its transcript alone, in no task's list (`fixture-description-agent.ts`). */
 const DESCRIPTION_AGENT_AGO = 6 * DAY;
 
 const DESCRIPTION_AGENT = fixtureDescriptionAgent(
   agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.COMPLETED, DESCRIPTION_AGENT_AGO),
 );
 
-/** The agent the lines steered in beside its turns reach, on the invitations task: staged for its page and its transcript alone, in no task's list (`fixture-steered-agent.ts`). */
 const STEERED_AGENT_AGO = 2 * DAY;
 
 const STEERED_AGENT = fixtureSteeredAgent(
   agentOn(AGENT.INVITES, TASK.INVITES, "", AGENT_STATUS.COMPLETED, STEERED_AGENT_AGO),
 );
 
-/** The agent whose transcript holds one of each quiet notice, whose page draws them: staged for its page and its transcript alone, in no task's list (`fixture-notices-agent.ts`). */
 const NOTICES_AGENT_AGO = 2 * DAY;
 
 const NOTICES_AGENT = fixtureNoticesAgent(
   agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.RUNNING, NOTICES_AGENT_AGO),
 );
 
-/** The Codex agent whose transcript holds each way it met its usage limit, whose page draws them: staged for its page and its transcript alone, in no task's list (`fixture-usage-limit-agent.ts`). */
 const USAGE_LIMIT_AGENT_AGO = 6 * HOUR;
 
 const USAGE_LIMIT_AGENT = fixtureUsageLimitAgent({
@@ -1433,32 +1331,26 @@ const USAGE_LIMIT_AGENT = fixtureUsageLimitAgent({
   runtime: AGENT_RUNTIME.CODEX,
 });
 
-/** The agent that thinks, whose page draws its thoughts folded: staged for its page, its transcript, and its cut thought's read alone, in no task's list (`fixture-thinking-agent.ts`). */
 const THINKING_AGENT_AGO = 2 * DAY;
 
 const THINKING_AGENT = fixtureThinkingAgent(
   agentOn(AGENT.INVITES, TASK.INVITES, "", AGENT_STATUS.COMPLETED, THINKING_AGENT_AGO),
 );
 
-/** How long before the fixture landed the orchestrating agent ran, whose page draws its calls to the fixture's other agents: staged for its page and its transcript alone, in no task's list (`fixture-orchestrator-agent.ts`). */
 const ORCHESTRATOR_AGO = 5 * HOUR;
 
 const ORCHESTRATOR = fixtureOrchestratorAgent(
   agentOn(AGENT.DIGEST, TASK.DIGEST, "", AGENT_STATUS.COMPLETED, ORCHESTRATOR_AGO),
 );
 
-/** How long before the fixture landed the agent that hands its work to workers was started, a few minutes, so its worker still at work counts a short while. */
 const WORKER_AGENT_AGO = 3 * MINUTE;
 
-/** The agent that hands its work to workers, whose page draws each delegation's row and opens its finished worker: staged for its page and its transcripts alone, in no task's list (`fixture-worker-agent.ts`). */
 const WORKER_AGENT = fixtureWorkerAgent(
   agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.RUNNING, WORKER_AGENT_AGO),
 );
 
-/** How long before the fixture landed the ended agents were started, which their transcripts count from. */
 const ENDED_AGENTS_AGO = 3 * HOUR;
 
-/** The agents on the rounding task whose last turn was stopped or failed, whose pages end on their end lines: staged for their pages and transcripts alone, in no task's list (`fixture-ended-agents.ts`). */
 const ENDED_AGENTS: readonly AgentSummary[] = FIXTURE_ENDED_AGENT_IDS.map((agentId) =>
   fixtureEndedAgent(
     agentOn(AGENT.ROUNDING, TASK.ROUNDING, "", AGENT_STATUS.COMPLETED, ENDED_AGENTS_AGO),
@@ -1466,25 +1358,14 @@ const ENDED_AGENTS: readonly AgentSummary[] = FIXTURE_ENDED_AGENT_IDS.map((agent
   ),
 );
 
-/** When the release Manager was started, which its chat counts from. */
 const MANAGER_STARTED = LANDED - 2 * HOUR;
 
-/** How long before the fixture landed the to-dos agent was started, which its transcript counts from. */
 const TODOS_AGENT_AGO = 30 * MINUTE;
 
-/** The agent keeping a to-do list on the invitations task, still at work: staged for its page and its transcript alone, in no task's list (`fixture-todos-agent.ts`). */
 const TODOS_AGENT = fixtureTodosAgent(
   agentOn(AGENT.INVITES, TASK.INVITES, "", AGENT_STATUS.RUNNING, TODOS_AGENT_AGO),
 );
 
-/**
- * The workspace's one Manager, an agent on no task, which the Tasks list
- * stands under Pinned and Search finds: at rest, its chat having said
- * something since the account last read it, so its row stands unread. It
- * started the invitations and digest agents, which its overview lists with
- * the invitations agent's pull request.
- */
-/** The repositories the Manager works in, its checkout first, so its Settings name more than one. */
 const MANAGER_REPOSITORIES = ["ada/relay", "ada/ledger"] as const;
 
 const MANAGER: AgentSummary = {
@@ -1496,14 +1377,6 @@ const MANAGER: AgentSummary = {
   saidAt: MANAGER_STARTED + 4 * MINUTE,
 };
 
-/**
- * Three more Managers of the workspace, at rest and read, placed where the
- * reader put them: the docs and alerts ones pinned, so they stand under
- * Pinned, among its pinned task by when each was pinned, the docs one above
- * it and the alerts one below; and the triage one kept in the Experiments
- * section, so it stands there alone, each out of the Managers group, as the
- * panel's sidebar places a Manager pinned or put in a section.
- */
 const PLACED_MANAGERS: readonly AgentSummary[] = [
   {
     ...agentOn(AGENT.DOCS_MANAGER, "", "Docs manager", AGENT_STATUS.COMPLETED, DAY),
@@ -1525,26 +1398,29 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
   },
 ];
 
-/** The reader's pins of the docs and alerts Managers, which stand on no task: the docs one pinned after the digest task, the alerts one before it. */
+const CHIEF_OF_STAFF_INTRO_TURN = "5b0e2c4a-7d3f-4e91-a6b8-0c1d2e3f4a5b";
+
+const CHIEF_OF_STAFF: AgentSummary = {
+  ...agentOn(AGENT.CHIEF_OF_STAFF, "", "Chief of Staff", AGENT_STATUS.COMPLETED, 4 * DAY),
+  turnId: CHIEF_OF_STAFF_INTRO_TURN,
+  taskId: null,
+  kind: AGENT_KIND.MANAGER,
+  managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+  face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.BLUE },
+};
+
 const MANAGER_PINS = [
   { agentId: AGENT.DOCS_MANAGER, taskId: null, pinnedAt: LANDED - DAY },
   { agentId: AGENT.ALERTS_MANAGER, taskId: null, pinnedAt: LANDED - 12 * DAY },
 ];
 
-/** When the usage alerts agent's failed turn ended. */
 const ALERTS_FAILED_AGO = 70 * MINUTE;
 
-/**
- * The agent the account started on the usage alerts task, whose turn failed
- * after the account last looked at it, so the Inbox feed lists it as an
- * agent that failed, unread (`@repo/features/inbox-feed-model`).
- */
 const FAILED_ALERTS_AGENT: AgentSummary = {
   ...agentOn(AGENT.ALERTS, LISTED.ALERTS, "Wire usage alerts", AGENT_STATUS.FAILED, 2 * HOUR),
   readThrough: LANDED - 2 * HOUR,
 };
 
-/** A task's agents as its row in the list counts them. */
 function agentsLine(taskId: string): Pick<TaskSummary, "agents"> {
   const agent = AGENTS.get(taskId);
 
@@ -1561,7 +1437,6 @@ function agentsLine(taskId: string): Pick<TaskSummary, "agents"> {
   };
 }
 
-/** The account's task in progress assigned to it, whose description is not written yet. */
 const DIGEST_TASK: TaskSummary = {
   id: TASK.DIGEST,
   workspaceId: FIXTURE_IDS.WORKSPACE,
@@ -1578,7 +1453,6 @@ const DIGEST_TASK: TaskSummary = {
   pinnedAt: LANDED - 9 * DAY,
   blockedBy: [],
   blocks: [],
-  // Note that its followers are the account, its assignee, letting its agents use her machines, and both teammates, one letting them.
   followers: [
     { userId: ADA.userId, assignee: true, machines: true },
     { userId: GRACE.userId, assignee: false, machines: true },
@@ -1587,12 +1461,6 @@ const DIGEST_TASK: TaskSummary = {
   ...agentsLine(TASK.DIGEST),
 };
 
-/**
- * The account's own tasks beside the reference journey's: one in progress
- * assigned to it, and one done it created. Note that each row carries both
- * lists of blocks whole, as a service's rows do, so a block is judged by
- * the row and never waits on a description the fixture does not hold.
- */
 const OWN_TASKS: readonly TaskSummary[] = [
   DIGEST_TASK,
   {
@@ -1614,7 +1482,6 @@ const OWN_TASKS: readonly TaskSummary[] = [
   },
 ];
 
-/** One of the account's tasks no item stands in, assigned to it, as its Tasks list lists it. */
 function listedTask(
   id: string,
   name: string,
@@ -1635,21 +1502,6 @@ function listedTask(
   };
 }
 
-/**
- * The account's tasks that hold no item, which fill out its Tasks list as
- * the sidebar stands it: a sub-task under the reference journey's, which
- * the launch's checklist waits on, and a done one, which the journey waited
- * on, so its page draws a finished related task beside open ones, a task
- * in a second repository, so the list draws its repositories' headings,
- * one the account keeps in a section of its own, a teammate's it
- * follows, which the list draws under Following, and one filed for later
- * and one canceled, so the list draws every status's mark. Note that those
- * last two are named with Markdown's marks, and with letters beyond Latin
- * and an emoji, so a search's bold title shows every mark as typed and
- * lands on the right letters. With the reference journey's high, its tasks
- * stand at every priority, an urgent launch and a sub-task weighed by no one
- * among them, so the list draws every priority's mark too.
- */
 const LISTED_TASKS: readonly TaskSummary[] = [
   listedTask(LISTED.COPY, "Invite email copy", {
     repository: "ada/relay",
@@ -1686,7 +1538,6 @@ const LISTED_TASKS: readonly TaskSummary[] = [
     blockedBy: [LISTED.COPY],
     priority: TASK_PRIORITY.URGENT,
   }),
-  // Note that the account follows a teammate's task, which the Tasks list draws under Following.
   listedTask(LISTED.BILLING, "Billing export", {
     repository: "ada/relay",
     status: TASK_STATUS.IN_PROGRESS,
@@ -1717,16 +1568,10 @@ const LISTED_TASKS: readonly TaskSummary[] = [
   }),
 ];
 
-/** The tasks the fixture lays after the list's own, by id. */
 const STAGED_TASK_IDS: ReadonlySet<string> = new Set(
   [...OWN_TASKS, ...LISTED_TASKS].map((task) => task.id),
 );
 
-/**
- * The account's sections: Launch, with no icon, holding the launch's
- * checklist, then two empty ones wearing an icon from the panel's picker,
- * one of its suggested glyphs and one emoji, so a sidebar draws each kind.
- */
 const LISTED_SECTIONS: NonNullable<TasksView["taskSections"]> = {
   sections: [
     {
@@ -1756,7 +1601,6 @@ const LISTED_SECTIONS: NonNullable<TasksView["taskSections"]> = {
   ],
 };
 
-/** The pull request the reference journey's agent opened, open with its checks passing. */
 const INVITES_PULL_REQUEST = {
   number: 128,
   title: "Invite a teammate by email",
@@ -1767,7 +1611,17 @@ const INVITES_PULL_REQUEST = {
   deletions: 37,
 } as const;
 
-/** The fixture's workspace where a list names none, as the panel's tasks fixture names it, with Managers on. */
+const INVITES_LINK_STANDING: GitHubRepositoryPullRequestAnswer = {
+  pullRequest: {
+    ...INVITES_PULL_REQUEST,
+    author: "ada",
+    changedFiles: 14,
+    openedAt: LANDED - 3 * HOUR,
+    baseRef: "main",
+    headRef: "agent/invite-by-email",
+  },
+};
+
 const FIXTURE_WORKSPACE: Workspace = {
   id: FIXTURE_IDS.WORKSPACE,
   name: ADA.name,
@@ -1780,7 +1634,6 @@ const FIXTURE_WORKSPACE: Workspace = {
   experiments: [],
 };
 
-/** The fixture workspace's people, as Settings › Workspace lists them: the account, its owner, an admin, and a member. */
 const MEMBERS: WorkspaceMembersAnswer = {
   members: [
     {
@@ -1806,13 +1659,10 @@ const MEMBERS: WorkspaceMembersAnswer = {
   ],
 };
 
-/** What a memory's save answers in a run that refuses writes, as the service answers one it refused: the workspace holds all it may. */
 export const MEMORY_SAVE_REFUSED = { failure: MEMORY_SAVE_FAILURE.MEMORY_FULL } as const;
 
-/** The id a memory the fixture is asked to keep anew is kept under. */
 export const NEW_MEMORY_ID = "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a64";
 
-/** A memory as the fixture keeps one: by Ada, a correction keeping its memory's id, its time and its recalls, and a new one under its own id. */
 function savedMemory(text: string, corrected: MemorySummary | undefined): MemorySummary {
   return {
     id: corrected?.id ?? NEW_MEMORY_ID,
@@ -1827,12 +1677,6 @@ function savedMemory(text: string, corrected: MemorySummary | undefined): Memory
   };
 }
 
-/**
- * The fixture workspace's memories, as Settings › Memory lists them: one an
- * agent of the account kept and agents recall often, one Grace kept this
- * week, which reads as New and the account may delete as its owner, and one
- * no agent was handed in the recall window.
- */
 const MEMORIES: readonly MemorySummary[] = [
   {
     id: "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a61",
@@ -1869,7 +1713,6 @@ const MEMORIES: readonly MemorySummary[] = [
   },
 ];
 
-/** The Manager's own memories, kept for it alone: one Ada added in its Settings, one it kept itself as it worked for her. */
 const MANAGER_MEMORIES: readonly MemorySummary[] = [
   {
     id: "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a71",
@@ -1896,10 +1739,8 @@ const MANAGER_MEMORIES: readonly MemorySummary[] = [
   },
 ];
 
-/** The code of the one pairing waiting on the account, as a machine's link names it (`maestro/settings-machine-connect.yaml`). */
 const PENDING_PAIRING_CODE = "BCDFGHJK";
 
-/** The machine waiting on that code, as it named itself, and when its code lapses: ten minutes after the fixture landed. */
 const PENDING_PAIRING: HostPairingAnswer = {
   name: "Ada's Mac mini",
   platform: DEVICE_PLATFORM.DARWIN,
@@ -1908,12 +1749,10 @@ const PENDING_PAIRING: HostPairingAnswer = {
   expiresAt: LANDED + 10 * 60_000,
 };
 
-/** A pairing's read, approve, or deny, as the service answers it: the waiting machine for its code, and no pending pairing for any other. */
 function pairingAnswer<Answer>(code: string, answer: Answer) {
   return code === PENDING_PAIRING_CODE ? answer : { failure: HOST_PAIRING_CALL_FAILURE.NOT_FOUND };
 }
 
-/** The account's machines, as Settings › Machines lists them: a Mac online and a Linux server the sweep marks away. */
 const HOSTS: readonly HostLine[] = [
   {
     id: "7a1c9e3b-2f4d-4c6a-8b0e-5d7f9a1c3e52",
@@ -1931,7 +1770,6 @@ const HOSTS: readonly HostLine[] = [
   },
 ];
 
-/** Ada's machines as the account's machines read names them, her MacBook first, which the ask below is held by. */
 const MACHINES: readonly MachineLine[] = HOSTS.map((host, index) => ({
   id: host.id,
   name: host.name,
@@ -1941,7 +1779,6 @@ const MACHINES: readonly MachineLine[] = HOSTS.map((host, index) => ({
   isDefault: index === 0,
 }));
 
-/** What the invitations agent's run on Ada's MacBook waits on her for: a command its Mac asks before it runs, about four minutes left in its window. */
 const MACHINE_ASKS: readonly MachineAskLine[] = [
   {
     id: "c41d7a2e-9b3f-4e15-8a6c-0d2f4b6e8a91",
@@ -1954,7 +1791,6 @@ const MACHINE_ASKS: readonly MachineAskLine[] = [
   },
 ];
 
-/** The skills a fixture run's Add skill finds in its repository, the one the paste named ticked. */
 const SOURCE_SKILLS: readonly InstalledSkillCandidate[] = [
   {
     name: "frontend-design",
@@ -1976,7 +1812,6 @@ const SOURCE_SKILLS: readonly InstalledSkillCandidate[] = [
   },
 ];
 
-/** The repository a fixture run's Add skill reads. */
 const SKILL_SOURCE_PREVIEW: InstalledSkillPreview = {
   kind: SKILL_PASTE_KIND.SOURCE,
   owner: "acme",
@@ -1987,14 +1822,12 @@ const SKILL_SOURCE_PREVIEW: InstalledSkillPreview = {
   missing: [],
 };
 
-/** A frontmatter line's value, such as a pasted skill's `name:`. */
 function frontmatterValue(text: string, key: string): string | undefined {
   const line = text.split("\n").find((each) => each.startsWith(`${key}:`));
 
   return line?.slice(key.length + 1).trim();
 }
 
-/** What a fixture run's Add skill reads a paste as: a skill's text where it opens on frontmatter, a GitHub source where it names one, and nothing we install from otherwise. */
 function skillPreviewOf(text: string): InstalledSkillPreview {
   const pasted = text.trim();
 
@@ -2004,7 +1837,6 @@ function skillPreviewOf(text: string): InstalledSkillPreview {
       : UNSUPPORTED_PREVIEW;
   }
 
-  // Note that a key the frontmatter leaves out reads as empty, as the page fills an absent one.
   return {
     kind: SKILL_PASTE_KIND.TEXT,
     name: frontmatterValue(pasted, "name") ?? "",
@@ -2014,7 +1846,6 @@ function skillPreviewOf(text: string): InstalledSkillPreview {
   };
 }
 
-/** What a fixture run's Create skill drafts of a pasted source: the skill chosen, or the one the line names, filled in with its script left out; else its skills to choose from. */
 function skillDraftOf(text: string, chosen: string | undefined): InstalledSkillDraft {
   const named = chosen ?? /--skill\s+(\S+)/u.exec(text)?.[1];
   const found = SOURCE_SKILLS.find((each) => each.name === named);
@@ -2044,7 +1875,6 @@ function skillDraftOf(text: string, chosen: string | undefined): InstalledSkillD
   };
 }
 
-/** A skill a fixture run's Add skill installed, as the service answers it: the account's own, by Ada. */
 function installedSkill(name: string, description: string): InstalledSkillSummary {
   return {
     id: "9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e59",
@@ -2061,7 +1891,6 @@ function installedSkill(name: string, description: string): InstalledSkillSummar
   };
 }
 
-/** The account's own skills, as Settings › Skills lists them: one read from GitHub at a commit, and one pasted. */
 const INSTALLED_SKILLS: readonly InstalledSkillSummary[] = [
   {
     id: "9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e51",
@@ -2098,7 +1927,6 @@ const INSTALLED_SKILLS: readonly InstalledSkillSummary[] = [
   },
 ];
 
-/** What Open reads of each fixture skill, by its id: its SKILL.md, and the files beside it. */
 const INSTALLED_SKILL_FILES: ReadonlyMap<
   string,
   {
@@ -2127,7 +1955,6 @@ const INSTALLED_SKILL_FILES: ReadonlyMap<
   ],
 ]);
 
-/** The apps the account allowed to use it over MCP, as Settings › MCP lists them: one signing in on this computer, active today, and one on the web. */
 const MCP_CLIENTS: readonly McpClient[] = [
   {
     clientId: "mcp-client-terminal",
@@ -2145,14 +1972,6 @@ const MCP_CLIENTS: readonly McpClient[] = [
   },
 ];
 
-/**
- * The fixture workspace's cloud environment, as Settings › Cloud environment
- * reads it: a size above the default, two secrets and a config (whose
- * value, a plain word, is the one a member may read), the install script,
- * which last ran in the invitations agent's sandbox, and one repository's
- * setup script. Nothing here is a credential: a secret's value is never
- * answered.
- */
 const CLOUD_ENVIRONMENT = {
   SIZE: { vcpus: 4 },
   VARIABLES: {
@@ -2204,7 +2023,6 @@ const CLOUD_ENVIRONMENT = {
   },
 } as const;
 
-/** The fixture workspace's one pending invitation, a week from running out. */
 const INVITATIONS: readonly WorkspaceInvitation[] = [
   {
     id: "invitation-katherine",
@@ -2215,17 +2033,11 @@ const INVITATIONS: readonly WorkspaceInvitation[] = [
   },
 ];
 
-/** Relay's photo, as the host holds a workspace's photo once fetched: a teal disc with a band across it on transparent pixels, so a drawn photo reads apart from a letter on its hue, and a tile that drew its letter under the photo would show it in the corners. */
 const TEAM_PHOTO = {
   version: "relay-photo-2",
   url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAAiUlEQVR42u3ZyQ2AMBBD0RRBxZzpOXSAFGa3viXuficUz1qEENdcz72/vnGF24KsxUsh3uXTEFHFUyBZ5UMQ2eVdEVXl3RCjAdXlTYgu5X8jRgO6lT9GAABgAOzmAQAAAAAAsQD+xAAA8CLjXSy1TDBsjZ8WJcZdiXld4sAhc2KSOPLJnFkJGZ4XDifVZR4EdxUAAAAASUVORK5CYII=",
 } as const;
 
-/**
- * A team the fixture's account is a member of beside its own, where a list
- * names none, so the iOS app's workspace switcher has another to list and
- * a flow has one to switch to; it holds no tasks and no threads.
- */
 const TEAM_WORKSPACE: Workspace = {
   id: "workspace-relay",
   name: "Relay",
@@ -2234,13 +2046,9 @@ const TEAM_WORKSPACE: Workspace = {
   github: { login: "relay-dev", active: true },
   memberCount: 6,
   photoVersion: TEAM_PHOTO.version,
+  invitedBy: { name: "Grace Hopper" },
 };
 
-/**
- * The reference journey's task as a list with no tasks fixture lists it, the
- * iOS app's: the panel's tasks fixture lists it whole, and this stands for
- * it only where that one does not.
- */
 const INVITES_TASK: TaskSummary = {
   id: TASK.INVITES,
   workspaceId: FIXTURE_IDS.WORKSPACE,
@@ -2255,18 +2063,10 @@ const INVITES_TASK: TaskSummary = {
   createdBy: ADA,
 };
 
-/** The reference journey's task as the account's own: created by it, assigned to it, and its agent at work. */
 function ownInvites(task: TaskSummary): TaskSummary {
   return { ...task, ownerId: ADA.userId, createdBy: ADA, assignee: ADA, ...agentsLine(task.id) };
 }
 
-/**
- * The list as these profiles draw it, from the list the tasks fixture draws:
- * the reference journey's task assigned to the account and its agent at
- * work, standing in where the list holds none, and the account's own two
- * tasks after it, so every task holding an item is listed. The same list
- * under any other profile.
- */
 export function inboxTasksView(profile: string, list: ListedTasksView): ListedTasksView {
   if (!STAGED_PROFILES.has(profile)) return list;
 
@@ -2274,7 +2074,6 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     ? list.tasks
     : [INVITES_TASK, ...list.tasks];
 
-  // Note that a list staged already, which the host wrote again, holds the staged tasks once, so they are laid over it rather than added twice.
   const tasks = [
     ...listed
       .filter((task) => !STAGED_TASK_IDS.has(task.id))
@@ -2283,7 +2082,6 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     ...LISTED_TASKS,
   ];
 
-  // Note that the list follows each task's agent live too, which its row, its Inbox items, and a person's page read.
   const followed = tasks.flatMap((task) => {
     const agent = AGENTS.get(task.id);
 
@@ -2299,12 +2097,18 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
         ];
   });
 
-  // Note that the Manager works on no task, so it stands in the fixture's workspace by itself.
   const manager = {
     ...MANAGER,
     workspaceId: FIXTURE_IDS.WORKSPACE,
     repository: MANAGER_REPOSITORIES[0],
     settledAt: MANAGER.createdAt,
+  };
+
+  const chiefOfStaff = {
+    ...CHIEF_OF_STAFF,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    repository: null,
+    settledAt: CHIEF_OF_STAFF.createdAt,
   };
 
   const placedManagers = PLACED_MANAGERS.map((agent) => ({
@@ -2323,22 +2127,24 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
 
   const invitesAgent = AGENTS.get(TASK.INVITES);
 
-  // Note that the staged list is the whole answer, so it stands read, because Search waits on a list still being read before it says nothing matched.
   return {
     ...list,
     tasks,
     listed: true,
     listStatus: TASKS_READ.READY,
+    listAnswered: true,
     taskAgents: [
       ...(list.taskAgents ?? []).filter(
         (agent) =>
           agent.id !== manager.id &&
+          agent.id !== chiefOfStaff.id &&
           agent.id !== failedAgent.id &&
           !placedManagers.some(({ id }) => id === agent.id) &&
           !followed.some(({ id }) => id === agent.id),
       ),
       ...followed,
       manager,
+      chiefOfStaff,
       ...placedManagers,
       failedAgent,
     ],
@@ -2371,14 +2177,6 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
   };
 }
 
-/* ----- The reference journey's description and pages ----- */
-
-/**
- * The reference journey's description, as its page draws it under Task
- * descriptions: headings, words marked up, lists and a task list, a quote, a
- * table wider than a phone, code, a mention chip of each kind, and a
- * picture, so a capture of it shows every piece the description draws.
- */
 const INVITES_DESCRIPTION = [
   "## Context",
   "",
@@ -2425,7 +2223,6 @@ const INVITES_DESCRIPTION = [
   "",
 ].join("\n");
 
-/** The reference journey's task as its page reads it: its row's fields, its description, and the task it waits on. */
 function invitesDocument(listed: TaskSummary): Task {
   const { agents: _agents, ...task } = listed;
 
@@ -2437,19 +2234,12 @@ function invitesDocument(listed: TaskSummary): Task {
   };
 }
 
-/** The weekly digest's task as its page reads it: its row's fields and a description not written yet, so its page stands a blank description's placeholder. */
 function blankDocument(listed: TaskSummary): Task {
   const { agents: _agents, ...task } = listed;
 
   return { ...task, description: { body: "", assumptions: [] } };
 }
 
-/**
- * The reference journey's description history, newest first, as its
- * version history lists it: its agent's last revision, which is the
- * description as it stands, Ada's before it, and the description before
- * its history began.
- */
 const INVITES_HISTORY: DescriptionRevisionsAnswer = {
   revisions: [
     {
@@ -2485,12 +2275,6 @@ const INVITES_HISTORY: DescriptionRevisionsAnswer = {
   ],
 };
 
-/**
- * Ada's draft of the reference journey's description, before its agent took
- * it on: a goal of one line, and a question the agent's version answered and
- * struck, so the newest version reads against it as sections written in,
- * changed and struck.
- */
 const INVITES_DRAFT = [
   "## Context",
   "",
@@ -2506,7 +2290,6 @@ const INVITES_DRAFT = [
   "",
 ].join("\n");
 
-/** The reference journey's description as one of its versions left it: whole at the newest, Ada's draft before it, and the draft's opening first. */
 function invitesVersionBody(seq: number): string {
   const newest = INVITES_HISTORY.revisions[0]?.seq;
 
@@ -2515,7 +2298,6 @@ function invitesVersionBody(seq: number): string {
   return seq === 1 ? (INVITES_DRAFT.split("\n\n## Open questions")[0] ?? "") : INVITES_DRAFT;
 }
 
-/** The pages the reference journey's agent showed, as its task's page lists them. */
 const INVITES_PAGES: readonly PageLine[] = [
   {
     id: FIXTURE_PAGE.id,
@@ -2526,21 +2308,21 @@ const INVITES_PAGES: readonly PageLine[] = [
   },
 ];
 
-/**
- * Each held descriptions slice with the reference journey's laid over it, by
- * the slice, so a slice staged is never staged anew.
- */
+const MANAGER_PAGES: readonly PageLine[] = [
+  {
+    id: FIXTURE_MANAGER_PAGE.id,
+    title: FIXTURE_MANAGER_PAGE.title,
+    version: FIXTURE_MANAGER_PAGE.version,
+    at: MANAGER_STARTED + 6 * MINUTE,
+    shownBy: { kind: PAGE_SHOWER.AGENT, agentId: AGENT.MANAGER },
+  },
+];
+
 const STAGED_DOCUMENTS = new WeakMap<
   AppStateSnapshot[typeof LIVE_READ.HELD_TASK],
   AppStateSnapshot[typeof LIVE_READ.HELD_TASK]
 >();
 
-/**
- * The descriptions slice with the reference journey's laid over it, its
- * fields the task's as these profiles list it (`ownInvites` of the
- * stand-in, `inboxTasksView`), so its page and its row say the same, and
- * the weekly digest's, whose description is blank.
- */
 function stagedDocuments(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_READ.HELD_TASK] {
   const held = state[LIVE_READ.HELD_TASK];
   const staged = STAGED_DOCUMENTS.get(held);
@@ -2559,7 +2341,6 @@ function stagedDocuments(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_
   return laid;
 }
 
-/** Each held pages slice with the reference journey's laid over it, one object for each. */
 const STAGED_PAGES = new WeakMap<
   AppStateSnapshot[typeof LIVE_READ.PAGES],
   AppStateSnapshot[typeof LIVE_READ.PAGES]
@@ -2574,6 +2355,7 @@ function stagedPages(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_READ
   const laid = {
     ...held,
     [PAGE_OWNER.TASK]: { ...held[PAGE_OWNER.TASK], [TASK.INVITES]: { rows: INVITES_PAGES } },
+    [PAGE_OWNER.AGENT]: { ...held[PAGE_OWNER.AGENT], [AGENT.MANAGER]: { rows: MANAGER_PAGES } },
   };
 
   STAGED_PAGES.set(held, laid);
@@ -2582,13 +2364,11 @@ function stagedPages(state: AppStateSnapshot): AppStateSnapshot[typeof LIVE_READ
   return laid;
 }
 
-/** The files Ada's question on the description carries, by the ids the service keeps them under: a screenshot and a PDF, so a comment's pictures and its file chips both stand on its thread. */
 const COMMENT_FILES = {
   PICTURE: "c5169e82-a1d3-4efb-96b3-4d5e6f718293",
   PLAN: "d627af93-b2e4-4f0c-a7c4-5e6f718293a4",
 } as const;
 
-/** The threads on the reference journey's description: one open, Ada's question with its files and its agent's answer, and one resolved, which its page leaves out. */
 const INVITES_THREADS: readonly DescriptionCommentThread[] = [
   {
     id: fixtureId(301),
@@ -2650,11 +2430,9 @@ const INVITES_THREADS: readonly DescriptionCommentThread[] = [
   },
 ];
 
-/** The path the funnel page's Expired step stands at, as the page's pick writes an element's path. */
 const EXPIRED_STEP =
   "body > table:nth-of-type(1) > tbody:nth-of-type(1) > tr:nth-of-type(5) > td:nth-of-type(1)";
 
-/** The threads on the funnel page the agent showed: Grace's question on the words of its Expired step, so the page opens with one tinted and its comments counted. */
 const PAGE_THREADS: readonly DescriptionCommentThread[] = [
   {
     id: fixtureId(310),
@@ -2678,35 +2456,22 @@ const PAGE_THREADS: readonly DescriptionCommentThread[] = [
   },
 ];
 
-/** Whether a thread is the funnel page's, rather than the description's. */
 function onFixturePage(thread: DescriptionCommentThread): boolean {
   return thread.page?.id === FIXTURE_PAGE.id;
 }
 
-/**
- * The threads a fixture run wrote on the invites task's description, by id,
- * each as the run last left it: one it started, or a staged one it replied
- * to, resolved, or reopened. Note that the run's answers are given before
- * the act reaches the host, so no declared write draws them; the comments
- * slice lays them over the staged threads instead (`stagedComments`).
- */
 const RUN_THREADS = new Map<string, DescriptionCommentThread>();
 
-/** How many times the run has written a thread, so a comments slice laid before the latest write is laid again rather than read from the cache. */
 let runThreadWrites = 0;
 
-/** The number the next entry the run writes is given its id by, a kept reply or a resolve's or reopen's line, past every id the fixture stages, so each is keyed apart. */
 let nextReplyId = 1000;
 
-/** The port each agent's sandbox shares by link in this run, as a share sets it. */
 const sharedPorts = new Map<string, { readonly port: number; readonly url: string }>();
 
-/** The synthetic public link a port shared in the fixture stands at. */
 function fixtureShareLink(port: number): string {
   return `https://sb-fixture-${port}.vercel.run`;
 }
 
-/** Keeps a thread the run wrote as it now stands, and answers it. */
 function keepRunThread(thread: DescriptionCommentThread): DescriptionCommentThread {
   RUN_THREADS.set(thread.id, thread);
   runThreadWrites += 1;
@@ -2714,12 +2479,10 @@ function keepRunThread(thread: DescriptionCommentThread): DescriptionCommentThre
   return thread;
 }
 
-/** Keeps a thread the run changed, moved on a revision, and answers it. */
 function keepChanged(thread: DescriptionCommentThread): DescriptionCommentThread {
   return keepRunThread({ ...thread, revision: thread.revision + 1, updatedAt: Date.now() });
 }
 
-/** Each held comments slice with the reference journey's description threads laid over it, and how many thread writes of the run it holds, so a write since lays it again. */
 const STAGED_COMMENTS = new WeakMap<
   AppStateSnapshot[typeof LIVE_READ.DESCRIPTION_COMMENTS],
   {
@@ -2736,7 +2499,6 @@ function stagedComments(
 
   if (staged?.writes === runThreadWrites) return staged.laid;
 
-  // Note that each staged thread stands as the run last left it, then each thread the run started, in the order it started them, then any other the host drew, the description's and the funnel page's apart.
   const laidOver = (
     staged: readonly DescriptionCommentThread[],
     page: boolean,
@@ -2778,18 +2540,10 @@ function stagedComments(
   return laid;
 }
 
-/* ----- The window's document ----- */
-
-/**
- * The account these profiles sign in as, which reads the fixture's tasks as
- * its own, so its page and its items say "you"; none under any other
- * profile, whose invented tasks are nobody's.
- */
 export function inboxReader(profile: string): string | undefined {
   return STAGED_PROFILES.has(profile) ? ADA.userId : undefined;
 }
 
-/** Main's inbox slice with the staged tasks laid over it, one object for each of main's. */
 const STAGED_INBOX = new WeakMap<AppStateSnapshot["inbox"], AppStateSnapshot["inbox"]>();
 
 function stagedInbox(inbox: AppStateSnapshot["inbox"]): AppStateSnapshot["inbox"] {
@@ -2802,46 +2556,35 @@ function stagedInbox(inbox: AppStateSnapshot["inbox"]): AppStateSnapshot["inbox"
   return staged;
 }
 
-/** Each of `workspaceIds` held with no automation, nor any run of one, as a read of them holds them once read. */
 function noneHeldIn(workspaceIds: readonly string[]): AppHeldById<readonly never[]> {
   return Object.fromEntries(workspaceIds.map((id) => [id, { rows: [] }]));
 }
 
-/** The invitations agent's transcript as the host holds one read, its run begun as its agent was started. */
 const INVITES_TRANSCRIPT = withQueued(
   fixtureAgentTranscript(INVITES_STARTED, ADA, "Build teammate invitations"),
 );
 
-/** The rounding agent's finished run, long enough that its page opens far below its first row, its words wide in places: a link, a code block, and a table. */
 const ROUNDING_TRANSCRIPT = fixtureLongTranscript(LANDED - 5 * DAY, ADA, "Fix ledger rounding");
 
-/** The digest agent's run, which the weekly digest automation's newest run opens. */
 const DIGEST_TRANSCRIPT = fixtureDigestTranscript(DIGEST_STARTED, ADA, "Send the weekly digest");
 const DESCRIPTION_TRANSCRIPT = fixtureDescriptionTranscript(LANDED - DESCRIPTION_AGENT_AGO, ADA);
 
-/** The steered agent's run, whose lines each stand under the head the panel draws. */
 const STEERED_TRANSCRIPT = fixtureSteeredTranscript(LANDED - STEERED_AGENT_AGO, ADA);
 
-/** The notices agent's run, one of each quiet notice in it. */
 const NOTICES_TRANSCRIPT = fixtureNoticesTranscript(LANDED - NOTICES_AGENT_AGO, ADA);
 
-/** The usage-limit agent's run, its pause resuming two hours after the fixture landed. */
 const USAGE_LIMIT_TRANSCRIPT = fixtureUsageLimitTranscript(
   LANDED - USAGE_LIMIT_AGENT_AGO,
   LANDED,
   ADA,
 );
 
-/** The thinking agent's run, its thoughts folded among its calls and its words. */
 const THINKING_TRANSCRIPT = fixtureThinkingTranscript(LANDED - THINKING_AGENT_AGO, ADA);
 
-/** The to-dos agent's run, its to-do lists drawn as the panel draws them (`fixture-todos-agent.ts`). */
 const TODOS_TRANSCRIPT = fixtureTodosTranscript(LANDED - TODOS_AGENT_AGO, ADA);
 
-/** The orchestrating agent's finished run, its calls to the invitations and digest agents. */
 const ORCHESTRATOR_TRANSCRIPT = fixtureOrchestratorTranscript(LANDED - ORCHESTRATOR_AGO, ADA);
 
-/** The ended agents' runs, by agent, each ending on its turn stopped or failed. */
 const ENDED_TRANSCRIPTS = new Map(
   FIXTURE_ENDED_AGENT_IDS.map((agentId) => [
     agentId,
@@ -2849,13 +2592,10 @@ const ENDED_TRANSCRIPTS = new Map(
   ]),
 );
 
-/** The release Manager's run, whose turns' work its chat keeps a press away. */
 const MANAGER_TRANSCRIPT = fixtureManagerTranscript(MANAGER_STARTED, ADA, "Release manager");
 
-/** When the long release Manager began the turns its window holds, so its newest ended just before the fixture landed (`fixture-long-manager.ts`). */
 const LONG_MANAGER_STARTED = LANDED - DAY - 12 * HOUR;
 
-/** The long release Manager's transcript and chat, which the long Manager profile stages in place of its short ones. */
 const LONG_MANAGER_TRANSCRIPT = fixtureLongManagerTranscript(
   LONG_MANAGER_STARTED,
   ADA,
@@ -2864,7 +2604,16 @@ const LONG_MANAGER_TRANSCRIPT = fixtureLongManagerTranscript(
 
 const LONG_MANAGER_CHAT = fixtureLongManagerChat(LONG_MANAGER_STARTED, ADA, "Release manager");
 
-/** The agent whose turn holds what a build draws by a fallback, staged for its page and its transcript alone, in no task's list (`fixture-fallbacks-agent.ts`). */
+const GAP_MANAGER_CHAT = fixtureGapManagerChat(LONG_MANAGER_CHAT);
+
+const APART_MANAGER = fixtureApartManagerThread(LONG_MANAGER_CHAT, ADA);
+
+const LONG_MANAGER_PROFILES: ReadonlySet<string> = new Set<string>([
+  RUN_PROFILE.INBOX_MANAGER_LONG,
+  RUN_PROFILE.INBOX_MANAGER_GAP,
+  RUN_PROFILE.INBOX_MANAGER_APART,
+]);
+
 const FALLBACKS_AGENT_AGO = 7 * DAY;
 
 const FALLBACKS_AGENT = fixtureFallbacksAgent(
@@ -2873,29 +2622,92 @@ const FALLBACKS_AGENT = fixtureFallbacksAgent(
 
 const FALLBACKS_TRANSCRIPT = fixtureFallbacksTranscript(LANDED - FALLBACKS_AGENT_AGO, ADA);
 
-/** The run of the agent that hands its work to workers, and its finished worker's, which its row opens. */
 const WORKER_AGENT_TRANSCRIPT = fixtureWorkerTranscript(LANDED - WORKER_AGENT_AGO, ADA);
 const DONE_WORKER_TRANSCRIPT = fixtureDoneWorkerTranscript(LANDED - WORKER_AGENT_AGO);
 
-/** The release Manager's turn, which its two messages were sent in (`fixtureManagerTranscript`). */
 const MANAGER_TURN = "fixture-manager-turn";
 
-/**
- * The release Manager's chat as its rows stand, newest first as the host
- * holds them: the account's ask, then the two messages its turn sent the
- * account, a minute apart, so they stand in one run under the ask; in
- * the thread of the first of them, the account's question and the
- * Manager's answer, carrying the invite dialog's still it kept, which the
- * chat sums as "2 replies" under it. First
- * of all stands a picture the account sent with no words with its ask,
- * whose own long press opens its thread. The Manager gave the account's
- * ask its 👍, the account and Grace gave its first answer theirs, Grace
- * its 🎉 and the Manager its 👀, and the account gave its 👍 to the
- * answer in the thread. The account edited its ask a minute after sending
- * it, which it says after its words.
- */
+function chiefIntroMessage(seq: number, id: string, text: string) {
+  return {
+    id,
+    clientKey: `fixture-chief-of-staff-chat-${id}`,
+    seq,
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Chief of Staff",
+    text,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: CHIEF_OF_STAFF_INTRO_TURN,
+    lineId: null,
+    createdAt: LANDED - 4 * DAY + MINUTE + seq * 1_000,
+    editedAt: null,
+  };
+}
+
+const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
+  messages: [
+    chiefIntroMessage(
+      3,
+      "e4a1c27f",
+      "How should I get started? I can look through ada/relay and ada/ledger and suggest a few Managers for your team, hand some work to a Manager, or check in on what's in flight.",
+    ),
+    chiefIntroMessage(
+      2,
+      "e4a1c27e",
+      "I'll be in charge of setting up the team's Managers, handing work to them, and checking in on how things are going.",
+    ),
+    chiefIntroMessage(1, "e4a1c27d", "Hi, I'm your Chief of Staff."),
+  ],
+};
+
 const MANAGER_CHAT: AppManagerChat = {
   messages: [
+    {
+      id: "e0a7c3d9",
+      clientKey: "fixture-manager-chat-e0a7c3d9",
+      seq: 7,
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "Release manager",
+      text: mentionMarkdownLink(
+        FIXTURE_PAGE.title,
+        linkOf(
+          { kind: LINK_DESTINATION.PAGE, taskId: TASK.INVITES, pageId: FIXTURE_PAGE.id },
+          FIXTURE_WORKSPACE_SLUG,
+        ),
+      ),
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: MANAGER_TURN,
+      lineId: null,
+      createdAt: MANAGER_STARTED + 7 * MINUTE,
+      editedAt: null,
+    },
+    {
+      id: "d4f8b2a6",
+      clientKey: "fixture-manager-chat-d4f8b2a6",
+      seq: 6,
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "Release manager",
+      text: mentionMarkdownLink(
+        FIXTURE_MANAGER_PAGE.title,
+        linkOf(
+          { kind: LINK_DESTINATION.PAGE, agentId: AGENT.MANAGER, pageId: FIXTURE_MANAGER_PAGE.id },
+          FIXTURE_WORKSPACE_SLUG,
+        ),
+      ),
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: MANAGER_TURN,
+      lineId: null,
+      createdAt: MANAGER_STARTED + 6 * MINUTE,
+      editedAt: null,
+    },
     {
       id: "c81f0b37",
       clientKey: "fixture-manager-chat-c81f0b37",
@@ -2969,9 +2781,29 @@ const MANAGER_CHAT: AppManagerChat = {
       createdAt: MANAGER_STARTED + 2 * MINUTE,
       editedAt: null,
       reactions: [
-        { kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 2, reacted: true, by: [GRACE.name] },
-        { kind: "tada", count: 1, reacted: false, emoji: "🎉", by: ["Release manager"] },
-        { kind: "eyes", count: 1, reacted: false, emoji: "👀", by: [GRACE.name] },
+        {
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          count: 3,
+          reacted: true,
+          by: [GRACE.name, "Release manager"],
+          byUserIds: [GRACE.userId, ""],
+        },
+        {
+          kind: "tada",
+          count: 1,
+          reacted: false,
+          emoji: "🎉",
+          by: ["Release manager"],
+          byUserIds: [""],
+        },
+        {
+          kind: "eyes",
+          count: 1,
+          reacted: false,
+          emoji: "👀",
+          by: [GRACE.name],
+          byUserIds: [GRACE.userId],
+        },
       ],
     },
     {
@@ -2995,6 +2827,7 @@ const MANAGER_CHAT: AppManagerChat = {
           count: 1,
           reacted: false,
           by: ["Release manager"],
+          byUserIds: [""],
         },
       ],
     },
@@ -3023,7 +2856,18 @@ const MANAGER_CHAT: AppManagerChat = {
   ],
 };
 
-/** One of the release Manager's chat messages, by its id, as the Manager threads read carries it, its Manager beside it. */
+const TOP_RELEASE_MANAGER = fixtureTopReleaseManager(
+  MANAGER_CHAT,
+  { answered: MANAGER_THREAD_ROOT, asked: ["c81f0b37"], long: MANAGER_ASK_ROOT },
+  { reader: ADA, teammate: GRACE },
+);
+
+const TOP_CHIEF_OF_STAFF_CHAT = fixtureTopChiefOfStaff(
+  LANDED - 4 * DAY,
+  CHIEF_OF_STAFF_INTRO_TURN,
+  GRACE,
+);
+
 function managerThreadMessage(id: string): ManagerThreadMessage {
   const message = MANAGER_CHAT.messages.find((each) => each.id === id);
 
@@ -3032,12 +2876,6 @@ function managerThreadMessage(id: string): ManagerThreadMessage {
   return { ...message, agentId: AGENT.MANAGER };
 }
 
-/**
- * The Manager chat threads the account is in, as the threads read delivers
- * them: the release Manager's one thread, its message the account answered
- * and their two replies, read through the account's question, so the
- * Manager's answer after it stands new (`manager-threads-live.ts`).
- */
 const MANAGER_THREADS: ManagerThreadsPageView = {
   threads: [
     {
@@ -3061,10 +2899,8 @@ const MANAGER_THREADS: ManagerThreadsPageView = {
   ],
 };
 
-/** How many Manager chat threads the large Inbox lays past the staged one, as many as a busy account's Managers hold. */
 const LARGE_MANAGER_THREADS = 50;
 
-/** The `n`th Manager chat thread of the large Inbox: the release Manager's staged thread under a root of its own, a day further back each, every fourth unread. */
 function largeManagerThread(n: number): ManagerThreadView {
   const [staged] = MANAGER_THREADS.threads;
 
@@ -3091,7 +2927,6 @@ function largeManagerThread(n: number): ManagerThreadView {
   };
 }
 
-/** The large Inbox's Manager chat threads: the staged one, then `LARGE_MANAGER_THREADS` older ones under the same Manager, the latest active first. */
 const LARGE_MANAGER_THREADS_PAGE: ManagerThreadsPageView = {
   threads: [
     ...MANAGER_THREADS.threads,
@@ -3099,20 +2934,24 @@ const LARGE_MANAGER_THREADS_PAGE: ManagerThreadsPageView = {
   ],
 };
 
-/** The account's reactions given the release Manager's chat or taken off it in this run, oldest pressed first, which the chat stands with, as the service would. */
 let managerChatPresses: readonly ManagerChatReactionPress[] = [];
 
-/** The account's edits of its own messages of the release Manager's chat in this run, oldest saved first, which the chat stands with, as the service would. */
 let managerChatEdits: readonly ManagerChatEditPress[] = [];
 
-/** The release Manager's chat with the account's edits and reactions in this run drawn on it. */
+const managerInstructions = new Map<string, string>();
+
+function instructionsOf(agentId: string): { readonly instructions?: string } {
+  const instructions = managerInstructions.get(agentId);
+
+  return instructions === undefined || instructions === "" ? {} : { instructions };
+}
+
 function reactedManagerChat(): AppManagerChat {
   const edited = managerChatEdits.reduce(withEditPress, MANAGER_CHAT.messages);
 
   return { messages: managerChatPresses.reduce(withReactionPress, edited) };
 }
 
-/** A transcript with two messages of the account's queued behind its turn, which the agent's page lists over its composer with Steer and Delete, two so a flow may put one in the other's place. */
 function withQueued(transcript: AppTranscript): AppTranscript {
   const queued = [
     {
@@ -3130,7 +2969,6 @@ function withQueued(transcript: AppTranscript): AppTranscript {
   return { ...transcript, word: { ...word, queue: { messages: queued, revision: 1 } } };
 }
 
-/** The transcripts main holds with the invitations, rounding, digest, description, and to-dos agents' and the Manager's laid over them, and the worker agent's with its finished worker's, one object for each of main's. */
 const STAGED_TRANSCRIPTS = new WeakMap<
   AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT],
   AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT]
@@ -3156,8 +2994,7 @@ function stagedTranscripts(
     [AGENT.MANAGER]: {
       ...held[AGENT.MANAGER],
       [OWN_TRANSCRIPT]: {
-        rows:
-          profile === RUN_PROFILE.INBOX_MANAGER_LONG ? LONG_MANAGER_TRANSCRIPT : MANAGER_TRANSCRIPT,
+        rows: LONG_MANAGER_PROFILES.has(profile) ? LONG_MANAGER_TRANSCRIPT : MANAGER_TRANSCRIPT,
       },
     },
     [FIXTURE_DESCRIPTION_AGENT_ID]: {
@@ -3206,24 +3043,14 @@ function stagedTranscripts(
   return staged;
 }
 
-/** The agent a fixture run streams a turn of: the release Manager, whose page a working Manager's is measured on (`-streamTurn`). */
 export const STREAMED_AGENT_ID = AGENT.MANAGER;
 
-/** The change that holds the streamed agent at work while its turn streams, laid over its row as a run's choices are (`chosenTasksView`). */
 export const STREAMED_AGENT_CHANGE: AgentChange = { status: AGENT_STATUS.RUNNING };
 
-/** The streamed turn last built, by how many changes it stands after. */
 let lastStreamed:
   | { readonly changes: number; readonly streamed: ReturnType<typeof fixtureStreamedManager> }
   | undefined;
 
-/**
- * The document with the release Manager at work after `changes` changes of
- * its streamed turn (`fixtureStreamedManager`): its transcript a chat's
- * first page of exchanges long and its newest turn still running, and the
- * messages that turn sent standing newest in its chat; the document itself
- * before the first change.
- */
 export function streamedTurnAppState(state: AppStateSnapshot, changes: number): AppStateSnapshot {
   if (changes === 0) return state;
   const transcripts = state[LIVE_READ.TRANSCRIPT];
@@ -3232,7 +3059,6 @@ export function streamedTurnAppState(state: AppStateSnapshot, changes: number): 
 
   if (held === undefined || chat === undefined) return state;
 
-  // Note that the turn is built once a change, since the run stages the document again on every change the host writes, and a turn built afresh each time would be walked whole to be found the same.
   const streamed =
     lastStreamed?.changes === changes
       ? lastStreamed.streamed
@@ -3262,13 +3088,10 @@ export function streamedTurnAppState(state: AppStateSnapshot, changes: number): 
   };
 }
 
-/** Where the page older than the invitations agent's transcript is read below, which a phone's fixture run offers. */
 const INVITES_OLDER_CURSOR = "0:0";
 
-/** The read of the older page that lands it: the first is not heard back, so a run shows Try again before the page. */
 const OLDER_LANDS_ON = 2;
 
-/** The invitations agent's transcript as the older page leaves it: offered, or read and laid before its first. */
 const INVITES_OLDER = {
   OFFERED: { ...INVITES_TRANSCRIPT, before: INVITES_OLDER_CURSOR },
   READ: {
@@ -3277,13 +3100,6 @@ const INVITES_OLDER = {
   },
 } as const satisfies Record<string, AppTranscript>;
 
-/**
- * The document with the invitations agent's transcript as `asks` reads of
- * its older page leave it: the page offered below its first message until
- * a read lands it, then laid before them with nothing older offered. The
- * same document under any other profile. Note that only the phone's fixture
- * host lays it, since a desktop's fixture run answers no older read.
- */
 export function olderPageAppState(state: AppStateSnapshot, asks: number): AppStateSnapshot {
   if (!STAGED_PROFILES.has(state.run.profile)) return state;
   const held = state[LIVE_READ.TRANSCRIPT];
@@ -3300,7 +3116,6 @@ export function olderPageAppState(state: AppStateSnapshot, asks: number): AppSta
   };
 }
 
-/** What the `asks`th read of the invitations agent's older page answers: not heard back the first time, and landed after; none for any other transcript or profile. */
 export function olderPageAnswer(
   profile: string,
   params: AgentTranscriptOlderParams,
@@ -3311,15 +3126,157 @@ export function olderPageAnswer(
   return asks >= OLDER_LANDS_ON ? { landed: true } : { failure: AGENT_CALL_FAILURE.UNANSWERED };
 }
 
-/** The queues a fixture run changed, by agent. */
+export function managerGapAppState(state: AppStateSnapshot, read: boolean): AppStateSnapshot {
+  if (!read || state.run.profile !== RUN_PROFILE.INBOX_MANAGER_GAP) return state;
+  const held = state[LIVE_READ.MANAGER_CHAT];
+
+  if (held[AGENT.MANAGER]?.rows === LONG_MANAGER_CHAT) return state;
+
+  return {
+    ...state,
+    [LIVE_READ.MANAGER_CHAT]: { ...held, [AGENT.MANAGER]: { rows: LONG_MANAGER_CHAT } },
+  };
+}
+
+export function managerGapAnswer(
+  profile: string,
+  params: { readonly agentId: string; readonly before: number },
+): AgentTranscriptOlderAnswer | undefined {
+  const gap = GAP_MANAGER_CHAT.gaps?.[0];
+
+  if (profile !== RUN_PROFILE.INBOX_MANAGER_GAP || params.agentId !== AGENT.MANAGER)
+    return undefined;
+
+  return gap?.above === params.before ? { landed: true } : undefined;
+}
+
+function apartThreads(read: number): AppManagerChatThreads[string] {
+  const page = APART_MANAGER?.pages[Math.min(read, APART_MANAGER.pages.length - 1)];
+
+  if (APART_MANAGER === undefined || page === undefined) return {};
+  const rows = { ...page, root: APART_MANAGER.root };
+
+  return { [APART_MANAGER.root.id]: { rows }, [APART_MANAGER.linked]: { rows } };
+}
+
+export function managerThreadGapAppState(state: AppStateSnapshot, read: number): AppStateSnapshot {
+  if (state.run.profile !== RUN_PROFILE.INBOX_MANAGER_APART) return state;
+
+  return {
+    ...state,
+    [LIVE_READ.MANAGER_CHAT_THREAD]: {
+      ...state[LIVE_READ.MANAGER_CHAT_THREAD],
+      [AGENT.MANAGER]: apartThreads(read),
+    },
+  };
+}
+
+const TOP_LANDING = {
+  CHIEF_OF_STAFF: "chief-of-staff",
+  LONG_THREAD: "long-thread",
+  LONG_THREAD_WHOLE: "long-thread-whole",
+} as const;
+
+export type TopLanding = (typeof TOP_LANDING)[keyof typeof TOP_LANDING];
+
+export function topLandingFollowed(
+  profile: string,
+  read: { readonly agentId: string; readonly root?: string },
+): TopLanding | undefined {
+  if (profile !== RUN_PROFILE.INBOX_MANAGER_TOP) return undefined;
+
+  if (read.root === undefined)
+    return read.agentId === AGENT.CHIEF_OF_STAFF ? TOP_LANDING.CHIEF_OF_STAFF : undefined;
+
+  return read.agentId === AGENT.MANAGER && read.root === TOP_RELEASE_MANAGER.landing.root
+    ? TOP_LANDING.LONG_THREAD
+    : undefined;
+}
+
+export function topThreadGapLanding(
+  profile: string,
+  params: { readonly agentId: string; readonly root: string },
+): TopLanding | undefined {
+  return profile === RUN_PROFILE.INBOX_MANAGER_TOP &&
+    params.agentId === AGENT.MANAGER &&
+    params.root === TOP_RELEASE_MANAGER.landing.root
+    ? TOP_LANDING.LONG_THREAD_WHOLE
+    : undefined;
+}
+
+export function managerChatThreadsAppState(
+  state: AppStateSnapshot,
+  landed: ReadonlySet<TopLanding>,
+): AppStateSnapshot {
+  if (!STAGED_PROFILES.has(state.run.profile)) return state;
+  const held = state[LIVE_READ.MANAGER_CHAT_THREAD];
+
+  const derived = Object.entries(state[LIVE_READ.MANAGER_CHAT]).flatMap(([agentId, read]) =>
+    read?.rows === undefined ? [] : [[agentId, fixtureChatThreads(read.rows)] as const],
+  );
+
+  const { kept, landing } = TOP_RELEASE_MANAGER;
+
+  const top =
+    state.run.profile !== RUN_PROFILE.INBOX_MANAGER_TOP
+      ? undefined
+      : landed.has(TOP_LANDING.LONG_THREAD_WHOLE)
+        ? { ...kept, [landing.root]: landing.whole }
+        : landed.has(TOP_LANDING.LONG_THREAD)
+          ? { ...kept, [landing.root]: landing.read }
+          : kept;
+
+  return {
+    ...state,
+    [LIVE_READ.MANAGER_CHAT_THREAD]: {
+      ...held,
+      ...Object.fromEntries(
+        derived.map(([agentId, reads]) => [
+          agentId,
+          agentId === AGENT.MANAGER && top !== undefined ? { ...reads, ...top } : reads,
+        ]),
+      ),
+    },
+  };
+}
+
+export function topChiefOfStaffAppState(
+  state: AppStateSnapshot,
+  landed: ReadonlySet<TopLanding>,
+): AppStateSnapshot {
+  if (state.run.profile !== RUN_PROFILE.INBOX_MANAGER_TOP) return state;
+
+  return {
+    ...state,
+    [LIVE_READ.MANAGER_CHAT]: {
+      ...state[LIVE_READ.MANAGER_CHAT],
+      [AGENT.CHIEF_OF_STAFF]: landed.has(TOP_LANDING.CHIEF_OF_STAFF)
+        ? { rows: TOP_CHIEF_OF_STAFF_CHAT.live }
+        : { rows: TOP_CHIEF_OF_STAFF_CHAT.kept, kept: true },
+    },
+  };
+}
+
+export function managerThreadGapAnswer(
+  profile: string,
+  params: { readonly agentId: string; readonly root: string; readonly before: number },
+  read: number,
+): AgentTranscriptOlderAnswer | undefined {
+  const before = APART_MANAGER?.pages[read]?.before;
+  const named = params.root === APART_MANAGER?.root.id || params.root === APART_MANAGER?.linked;
+
+  if (profile !== RUN_PROFILE.INBOX_MANAGER_APART || params.agentId !== AGENT.MANAGER || !named)
+    return undefined;
+
+  return before === params.before ? { landed: true } : undefined;
+}
+
 export type KeptQueues = ReadonlyMap<string, AgentQueue>;
 
-/** A queued message with no edit holding it. */
 function unheld({ editing: _editing, ...message }: QueuedMessage): QueuedMessage {
   return message;
 }
 
-/** The messages of `queue` with the one under `id` as `change` leaves it. */
 function messageChanged(
   queue: AgentQueue,
   id: string,
@@ -3328,7 +3285,6 @@ function messageChanged(
   return queue.messages.map((message) => (message.id === id ? change(message) : message));
 }
 
-/** The messages of `queue` as `change` leaves them, as the service takes a change, though a steered message goes nowhere and an edit's files are left as they were. */
 function changedMessages(queue: AgentQueue, change: AgentQueueChange): readonly QueuedMessage[] {
   switch (change.change) {
     case QUEUE_CHANGE.ADD: {
@@ -3365,12 +3321,6 @@ function changedMessages(queue: AgentQueue, change: AgentQueueChange): readonly 
   }
 }
 
-/**
- * The queue `agentId` stands at once the act is taken, as the service takes
- * it: a change to the queue made, Resume dropping its pause, and a Stop
- * pausing it; none for any other act, or an agent staged with no queue.
- * `queues` holds what the run changed so far, over the queues as staged.
- */
 export function queueAfter(
   queues: KeptQueues,
   act: PortActCall,
@@ -3396,10 +3346,8 @@ export function queueAfter(
   return { agentId, queue: { ...queue, messages, revision } };
 }
 
-/** Each agent's own transcript as staged with the queue the run left it, by the transcript and then the queue, so laying one again hands the store the same object. */
 const QUEUED_TRANSCRIPTS = new WeakMap<AppTranscript, WeakMap<AgentQueue, AppTranscript>>();
 
-/** The transcript with its queue standing as `queue`. */
 function queuedTranscript(rows: AppTranscript, queue: AgentQueue): AppTranscript {
   const byQueue = QUEUED_TRANSCRIPTS.get(rows) ?? new WeakMap<AgentQueue, AppTranscript>();
   const kept = byQueue.get(queue);
@@ -3412,13 +3360,6 @@ function queuedTranscript(rows: AppTranscript, queue: AgentQueue): AppTranscript
   return queued;
 }
 
-/**
- * The document with each queue the run changed standing on its agent's own
- * transcript, as the host draws a change the moment it is asked; the
- * document handed in where the run changed none. Note that only the phone's
- * fixture host lays it, since a desktop's fixture run lays its queue
- * through the host's own outbox.
- */
 export function queuedAppState(state: AppStateSnapshot, queues: KeptQueues): AppStateSnapshot {
   if (!STAGED_PROFILES.has(state.run.profile) || queues.size === 0) return state;
   const held = state[LIVE_READ.TRANSCRIPT];
@@ -3438,7 +3379,6 @@ export function queuedAppState(state: AppStateSnapshot, queues: KeptQueues): App
   return { ...state, [LIVE_READ.TRANSCRIPT]: laid };
 }
 
-/** The models the account may start an agent on, as the service's catalog lists them (Opus 5.5 with a fast version, Sonnet 5.5 with none, and GPT-6.1 Sol with a fast and an Ultrafast one, so the pickers stand Fast, Fast resting, and Speed), and the account's machines an agent may run on, as Settings › Machines lists them. */
 const MODELS: ModelsAnswer = {
   macs: HOSTS.map((host) => ({
     deviceId: host.id,
@@ -3487,7 +3427,6 @@ const MODELS: ModelsAnswer = {
   ],
 };
 
-/** The account's integrations: GitHub, Linear, and two Notion accounts connected, Sentry's sign-in lapsed, and every other one offered and not connected. */
 const INTEGRATIONS: IntegrationStatusesAnswer = {
   // SAFETY: every provider is listed, each standing disconnected but the four named after.
   integrations: {
@@ -3525,11 +3464,6 @@ const INTEGRATIONS: IntegrationStatusesAnswer = {
   ],
 };
 
-/**
- * What each connected server answered when asked for its tools: GitHub's,
- * Linear's, and Relay's Notion list theirs, and the Personal Notion's read
- * couldn't be answered, so Settings › Integrations says so with Try again.
- */
 const INTEGRATION_TOOLS: AppStateSnapshot[typeof LIVE_READ.INTEGRATION_TOOLS] = {
   github: {
     rows: { tools: [{ name: "search_code", description: "Search code across repositories" }] },
@@ -3539,8 +3473,6 @@ const INTEGRATION_TOOLS: AppStateSnapshot[typeof LIVE_READ.INTEGRATION_TOOLS] = 
   "notion-2": { failed: true },
 };
 
-/** The skills the invitations task's repository keeps, as the service finds them. */
-/** The invitations task's repository at its default branch, as one recursive read lists it. */
 const INVITES_TREE = {
   path: "",
   repository: "ada/relay",
@@ -3580,7 +3512,6 @@ const SKILLS = {
   ],
 };
 
-/** A repository of the fixture's workspace, as GitHub lists it. */
 function listedRepository(fullName: string, name: string) {
   return {
     owner: "ada",
@@ -3592,33 +3523,23 @@ function listedRepository(fullName: string, name: string) {
   };
 }
 
-/** The repositories the fixture's workspace reaches, the two its tasks are about. */
 const REPOSITORIES: GitHubRepositoriesAnswer = {
   installed: true,
   repositories: [listedRepository("ada/relay", "relay"), listedRepository("ada/ledger", "ledger")],
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
 
-/**
- * Main's document as these profiles draw it: the account signed in, an admin, its read of what waits naming the tasks
- * holding items, and each of
- * `workspaceIds` held with no automation, so the person page and the
- * sidebar list none rather than reading for good. The same document, the
- * very object, under any other profile.
- */
 export function inboxAppState(
   state: AppStateSnapshot,
   workspaceIds: readonly string[],
 ): AppStateSnapshot {
   if (!STAGED_PROFILES.has(state.run.profile)) return state;
-  // Note that the account's feed of every item, which the window's Inbox draws from, holds each staged task's items whole.
   const inboxes = state.run.profile === RUN_PROFILE.INBOX_LARGE ? LARGE_INBOXES : INBOXES;
   const fed = Object.fromEntries([...inboxes].filter(([, items]) => items.length > 0));
 
   return {
     ...state,
     account: ACCOUNT,
-    // Note that the account is an admin, so the workspace switcher offers Admin, as it does an admin's.
     access: { admin: true },
     inbox: stagedInbox(state.inbox),
     [LIVE_READ.INBOX_ITEMS]: {
@@ -3641,10 +3562,17 @@ export function inboxAppState(
       ...state[LIVE_READ.MANAGER_CHAT],
       [AGENT.MANAGER]: {
         rows:
-          state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
-            ? LONG_MANAGER_CHAT
-            : reactedManagerChat(),
+          state.run.profile === RUN_PROFILE.INBOX_MANAGER_GAP
+            ? GAP_MANAGER_CHAT
+            : state.run.profile === RUN_PROFILE.INBOX_MANAGER_APART
+              ? (APART_MANAGER?.chat ?? LONG_MANAGER_CHAT)
+              : state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
+                ? LONG_MANAGER_CHAT
+                : state.run.profile === RUN_PROFILE.INBOX_MANAGER_TOP
+                  ? TOP_RELEASE_MANAGER.chat
+                  : reactedManagerChat(),
       },
+      [AGENT.CHIEF_OF_STAFF]: { rows: CHIEF_OF_STAFF_CHAT },
     },
     [LIVE_READ.MANAGER_THREADS]: {
       [ADA.userId]: {
@@ -3655,10 +3583,18 @@ export function inboxAppState(
       },
     },
     [LIVE_READ.MODELS]: { [ADA.userId]: { rows: MODELS } },
+    [LIVE_READ.ACCOUNT_PREFERENCES]: {
+      ...state[LIVE_READ.ACCOUNT_PREFERENCES],
+      [ADA.userId]: state[LIVE_READ.ACCOUNT_PREFERENCES][ADA.userId] ?? {
+        rows: accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])),
+      },
+    },
+    [LIVE_READ.SHOWN_AGENTS]: Object.fromEntries(
+      stagedAgents().map((agent) => [agent.id, { rows: stagedAgentPage(agent) }]),
+    ),
     [LIVE_READ.INTEGRATIONS]: { [ADA.userId]: { rows: INTEGRATIONS } },
     [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,
     [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },
-    // Note that Relay, the team a flow switches to, holds no memories and none of its own skills, so its pages draw their empty states rather than reading for good; the account's own skills stand in every workspace.
     [LIVE_READ.MEMORIES]: {
       [FIXTURE_IDS.WORKSPACE]: {
         [WORKSPACE_OWN_MEMORIES]: { rows: MEMORIES },
@@ -3684,21 +3620,23 @@ export function inboxAppState(
       [TEAM_WORKSPACE.id]: { rows: TEAM_PHOTO },
     },
     [LIVE_READ.WORKSPACE_INVITATIONS]: { [FIXTURE_IDS.WORKSPACE]: { rows: INVITATIONS } },
+    [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: {
+      [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.SIZE },
+    },
+    [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: {
+      [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.SETUP },
+    },
+    [LIVE_READ.WORKSPACE_ENVIRONMENT]: {
+      [FIXTURE_IDS.WORKSPACE]: { rows: CLOUD_ENVIRONMENT.VARIABLES.variables },
+    },
     [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(
       workspaceIds.map((id) => [id, { rows: REPOSITORIES }]),
     ),
   };
 }
 
-/** The reminders a fixture run set, by item: an instant, or null where one was cleared. */
 export type InboxReminders = ReadonlyMap<string, number | null>;
 
-/**
- * The document with every item of the staged feed passed through `change`,
- * those on a task and those an agent on no task posted alike, so an overlay
- * laid over the feed keeps a Manager's threads where it changes a task's.
- * The very document where the feed holds no rows.
- */
 function feedItemsChanged(
   state: AppStateSnapshot,
   change: (item: InboxItem) => InboxItem,
@@ -3723,7 +3661,46 @@ function feedItemsChanged(
   };
 }
 
-/** An item with the reminder set on it, or cleared, as `reminders` holds; the item handed in where they name it not. */
+const PULL_REQUEST_CHIPS_MESSAGE = agentSaid(
+  118,
+  23 * MINUTE + MINUTE / 2,
+  [
+    "[@relay#128 Invite a teammate by email](https://github.com/ada/relay/pull/128) is up for your review.",
+    "",
+    "[@relay#131 Let an owner resend an expired invite](https://github.com/ada/relay/pull/131) follows it once it merges.",
+  ].join("\n"),
+);
+
+const BEFORE_PULL_REQUEST_CHIPS = fixtureId(117);
+
+export function pullRequestChipsAppState(state: AppStateSnapshot, on: boolean): AppStateSnapshot {
+  if (!on) return state;
+
+  const laid = feedItemsChanged(state, (item) => {
+    const thread = item.thread ?? [];
+    const at = thread.findIndex((message) => message.id === BEFORE_PULL_REQUEST_CHIPS);
+
+    if (at < 0 || thread.some((message) => message.id === PULL_REQUEST_CHIPS_MESSAGE.id))
+      return item;
+
+    return {
+      ...item,
+      thread: [...thread.slice(0, at), PULL_REQUEST_CHIPS_MESSAGE, ...thread.slice(at)],
+    };
+  });
+
+  return {
+    ...laid,
+    [LIVE_READ.LINK_STANDINGS]: {
+      ...laid[LIVE_READ.LINK_STANDINGS],
+      [FIXTURE_IDS.WORKSPACE]: {
+        ...laid[LIVE_READ.LINK_STANDINGS][FIXTURE_IDS.WORKSPACE],
+        [INVITES_PULL_REQUEST.url]: { rows: INVITES_LINK_STANDING },
+      },
+    },
+  };
+}
+
 function remindedItem(item: InboxItem, reminders: InboxReminders): InboxItem {
   const until = reminders.get(item.id);
 
@@ -3733,15 +3710,8 @@ function remindedItem(item: InboxItem, reminders: InboxReminders): InboxItem {
   return until === null ? rest : { ...rest, remindAt: until };
 }
 
-/** The view choices a fixture run's account keeps, as the service holds its rows. */
 export type KeptViewChoices = readonly ViewChoiceLiveRow[];
 
-/**
- * The account's view choices once a fixture run kept `write`, as the
- * service keeps one: over the row standing in its place, under that row's
- * id, or as a row of its own under the write's id where none stood, and
- * gone for a null value.
- */
 export function viewChoicesKept(kept: KeptViewChoices, write: ViewChoiceWrite): KeptViewChoices {
   const { id, key, workspaceId, value } = write;
   const standing = kept.find((row) => row.key === key && row.workspaceId === workspaceId);
@@ -3750,14 +3720,6 @@ export function viewChoicesKept(kept: KeptViewChoices, write: ViewChoiceWrite): 
   return value === null ? others : [...others, { id: standing?.id ?? id, key, workspaceId, value }];
 }
 
-/**
- * The document with the signed-in account's view choices read as a
- * fixture run keeps them, none until it keeps one, as a new account's read
- * answers, so a scope, a sort, or a fold the run chooses is drawn as the
- * host draws a live one, and a screen that waits on the read reads it
- * answered. The very document where it reads so already, so a staging
- * settles, and where nobody is signed in.
- */
 export function viewChoicesAppState(
   state: AppStateSnapshot,
   kept: KeptViewChoices,
@@ -3770,24 +3732,15 @@ export function viewChoicesAppState(
   return { ...state, [LIVE_READ.VIEW_CHOICES]: { ...held, [accountId]: { rows: kept } } };
 }
 
-/** The words a thread landed by a fixture run says, an ask of the digest's agent. */
 const LANDED_WORDS =
   "The digest is ready to send. Should it go out at 9 AM, or wait for the weekly rollup?";
 
-/** The `n`th thread a fixture run landed while it stood, `n + 1` minutes after the fixture did, so each stands newer than every staged thread and the one before it. */
 function landedThread(n: number): InboxItem {
   return item(5000 + n, AGENT.DIGEST, `landed-${n}`, `Thread posted just now ${n + 1}`, [
     agentSaid(9000 + n, -(n + 1) * MINUTE, LANDED_WORDS, { type: INBOX_ASK.ANSWER, ...OPEN }),
   ]);
 }
 
-/**
- * The document with `count` threads landed on the digest's task since the
- * run began, newest first, as the service's next read carries a thread
- * posted while a reader reads, so a flow sees cards land over the feed it
- * scrolled down (`maestro/inbox-feed.yaml`). The very document where none
- * landed or the feed holds no rows.
- */
 export function landedThreadsAppState(state: AppStateSnapshot, count: number): AppStateSnapshot {
   const read = state[LIVE_READ.INBOX_ITEMS];
   const { rows } = read;
@@ -3811,21 +3764,13 @@ export function landedThreadsAppState(state: AppStateSnapshot, count: number): A
   };
 }
 
-/** A reminder a fixture run set on a Manager chat thread: when, null where it was cleared, and the message of the thread it stands on, none for the thread as a whole. */
 export interface ThreadReminder {
   readonly until: number | null;
   readonly messageId: string | undefined;
 }
 
-/** The reminders a fixture run set on Manager chat threads, by the thread's root. */
 export type ThreadReminders = ReadonlyMap<string, ThreadReminder>;
 
-/**
- * The staged Manager thread's reminder come due on the account's question
- * in it ("Which pull request is it?"), as `-dueReminder true` stages it, so a
- * flow shoots the message a reminder came due on: due as the thread's last
- * reply landed, which no later change ends.
- */
 export function dueThreadReminders(): ThreadReminders {
   const [thread] = MANAGER_THREADS.threads;
 
@@ -3834,12 +3779,6 @@ export function dueThreadReminders(): ThreadReminders {
   return new Map([[thread.rootId, { until: thread.lastActivityAt, messageId: "5d9e2a70" }]]);
 }
 
-/**
- * The document with the reminders a fixture run set on Manager chat
- * threads laid over the threads read, as the host draws one the moment it
- * is asked, each standing over the thread's last change as the service sets
- * one. The very document where none was set.
- */
 export function threadRemindersAppState(
   state: AppStateSnapshot,
   reminders: ThreadReminders,
@@ -3874,12 +3813,6 @@ export function threadRemindersAppState(
   return { ...state, [LIVE_READ.MANAGER_THREADS]: laid };
 }
 
-/**
- * The document with the reminders a fixture run set laid over the staged
- * feed's items, as the host draws one the moment it is asked, so a fixture
- * run's Inbox puts the item away under Reminders. The very document where
- * none was set.
- */
 export function inboxRemindersAppState(
   state: AppStateSnapshot,
   reminders: InboxReminders,
@@ -3889,25 +3822,14 @@ export function inboxRemindersAppState(
   return feedItemsChanged(state, (item) => remindedItem(item, reminders));
 }
 
-/** A reply with pictures a fixture run sent, as a read carries it, and each picture's bytes by the attachment it is read by. */
 export interface InboxSentReply {
   readonly itemId: string;
   readonly message: InboxMessage;
   readonly files: ReadonlyMap<string, PortActResult<typeof ACT_KIND.AGENTS_INBOX_ATTACHMENT>>;
 }
 
-/** The replies with pictures a fixture run sent, by the item each was sent on, oldest first. */
 export type InboxSentReplies = ReadonlyMap<string, readonly InboxSentReply[]>;
 
-/**
- * A reply a fixture run sent as a read would carry it back: the account's
- * message under the send's key, its pictures named and kept so they read
- * back by their attachments, written `at`. None for a reply carrying no
- * pictures, or one answering an ask, which the window draws as its own
- * until a read moves the ask, as nothing here does. Note that each
- * picture's attachment is the send's key with its place in the last
- * group, so a reply's pictures never share one.
- */
 export function inboxSentReply(
   payload: PortActPayload<typeof ACT_KIND.AGENTS_INBOX_MESSAGE>,
   at: number,
@@ -3946,12 +3868,6 @@ export function inboxSentReply(
   };
 }
 
-/**
- * The document with the replies a fixture run sent laid at the foot of
- * their items' threads, as the service's next read carries a reply, so the
- * window lets its own drawing of the send go and draws the read's, its
- * pictures with it. The very document where none was sent.
- */
 export function inboxSentRepliesAppState(
   state: AppStateSnapshot,
   sent: InboxSentReplies,
@@ -3969,7 +3885,6 @@ export function inboxSentRepliesAppState(
   });
 }
 
-/** A picture a fixture run's reply carried, as the service answers its read; none for any other attachment. */
 export function inboxSentFile(
   sent: InboxSentReplies,
   attachmentId: string,
@@ -3985,15 +3900,8 @@ export function inboxSentFile(
   return undefined;
 }
 
-/** The read marks a fixture run made, by the item's id: whether each stands unread. */
 export type InboxReadMarks = ReadonlyMap<string, boolean>;
 
-/**
- * The document with the read marks a fixture run made laid over the staged
- * feed's items, as the host draws one the moment it is asked, so a fixture
- * run's Inbox row turns read or unread under a flow's swipe. The very
- * document where none was made, and every unmarked item kept as it was.
- */
 export function inboxReadMarksAppState(
   state: AppStateSnapshot,
   marks: InboxReadMarks,
@@ -4007,16 +3915,8 @@ export function inboxReadMarksAppState(
   });
 }
 
-/** The words a fixture run saved, by the memory's id: one of its own corrected, or a new one under the id the save answered. */
 export type SavedMemoryWords = ReadonlyMap<string, string>;
 
-/**
- * The document with Ada's MacBook asking before the invitations agent's test
- * command runs, and her machines that name it, those of the asks a fixture
- * run answered taken off, as the service's read drops an ask once answered.
- * Only a run that asks for it lays this over (the mobile app's
- * `-machineAsk true`), since the ask's card opens over every screen.
- */
 export function machineAskAppState(
   state: AppStateSnapshot,
   answered: ReadonlySet<string>,
@@ -4031,14 +3931,6 @@ export function machineAskAppState(
   };
 }
 
-/**
- * The fixture workspace's memories with the words a run saved: a
- * correction over its own row, as the host draws one the moment it is sent,
- * and a new memory at the head, as the memories' live read carries one in
- * soon after it is kept. The document handed in where none was saved. Note
- * that a run keeps one new memory, since every new one is answered under the
- * same id.
- */
 export function savedMemoriesAppState(
   state: AppStateSnapshot,
   words: SavedMemoryWords,
@@ -4071,11 +3963,6 @@ export function savedMemoriesAppState(
   };
 }
 
-/**
- * What a fixture run changed of one of its agents: its model and effort, its
- * permission mode, the servers switched off, its name, the reader's pin,
- * and a Manager's face.
- */
 export interface AgentChange {
   readonly model?: string;
   readonly effort?: string;
@@ -4084,16 +3971,12 @@ export interface AgentChange {
   readonly title?: string;
   readonly pinned?: boolean;
   readonly face?: ManagerFace;
-  /** Whether the run archived the agent or brought it back. */
   readonly archived?: boolean;
-  /** Where the agent stands, as a run that streams its turn holds it at work. */
   readonly status?: AgentStatus;
 }
 
-/** What a fixture run changed of its agents, by agent. */
 export type AgentChoices = ReadonlyMap<string, AgentChange>;
 
-/** The change an act a fixture run takes makes to its agent, or none for an act that changes none. */
 export function agentChangeOf(
   act: PortActCall,
 ): { readonly agentId: string; readonly change: AgentChange } | undefined {
@@ -4145,7 +4028,6 @@ export function agentChangeOf(
   }
 }
 
-/** One agent with the run's change to it laid over, the pin left to the list's pins, and archived at the fixture's moment or brought back as the run left it. */
 function changedAgent<A extends AgentSummary>(agent: A, change: AgentChange): A {
   const { pinned: _pinned, archived, ...fields } = change;
   const changed = { ...agent, ...fields };
@@ -4159,7 +4041,6 @@ function changedAgent<A extends AgentSummary>(agent: A, change: AgentChange): A 
   return back as A;
 }
 
-/** The fields of an agent a fixture run's change may set: each of `AgentChange`'s but the reader's pin. */
 const CHANGED_FIELDS = [
   "model",
   "effort",
@@ -4169,7 +4050,6 @@ const CHANGED_FIELDS = [
   "status",
 ] as const satisfies readonly Exclude<keyof AgentChange, "pinned" | "face" | "archived">[];
 
-/** Whether every field of the change already stands on the agent, a face by its character, color, and emoji. */
 function standsOn(agent: AgentSummary, change: AgentChange): boolean {
   const { face, archived } = change;
 
@@ -4189,7 +4069,6 @@ function standsOn(agent: AgentSummary, change: AgentChange): boolean {
   });
 }
 
-/** The reader's pins with each pin the run set or took off laid over, each on its agent's task, or on none for a Manager. */
 function pinnedAgents(
   pins: NonNullable<TasksView["taskAgentPins"]>,
   agents: NonNullable<TaskListParts["taskAgents"]>,
@@ -4204,7 +4083,6 @@ function pinnedAgents(
   return [...kept, ...added];
 }
 
-/** Whether the reader's pins already stand as the run left them. */
 function pinsStand(pins: NonNullable<TasksView["taskAgentPins"]>, choices: AgentChoices): boolean {
   return [...choices].every(
     ([agentId, change]) =>
@@ -4212,12 +4090,6 @@ function pinsStand(pins: NonNullable<TasksView["taskAgentPins"]>, choices: Agent
   );
 }
 
-/**
- * The list with each agent the run changed standing as it changed it, its
- * model, its mode, its servers, its name, whether it is archived, and the reader's pin, as the host
- * draws a change the moment it is asked; the list handed in where every
- * agent already stands so, so laying it again changes nothing.
- */
 export function chosenTasksView(list: ListedTasksView, choices: AgentChoices): ListedTasksView {
   const agents = list.taskAgents ?? [];
   const pins = list.taskAgentPins ?? [];
@@ -4241,20 +4113,21 @@ export function chosenTasksView(list: ListedTasksView, choices: AgentChoices): L
   };
 }
 
-/* ----- The act door ----- */
-
-/** One staged item by its id, in whichever task's inbox or agent on no task's inbox holds it. */
 function stagedItem(itemId: string): InboxItem | undefined {
   return [...INBOXES.values(), ...Object.values(ASKS_AGENT_INBOXES)]
     .flat()
     .find((each) => each.id === itemId);
 }
 
-/** One staged agent by its id, on whichever task it works, or a Manager, on none. */
 function stagedAgent(agentId: string): AgentSummary | undefined {
+  return stagedAgents().find((each) => each.id === agentId);
+}
+
+function stagedAgents(): readonly AgentSummary[] {
   return [
     ...AGENTS.values(),
     MANAGER,
+    CHIEF_OF_STAFF,
     ...PLACED_MANAGERS,
     DESCRIPTION_AGENT,
     STEERED_AGENT,
@@ -4267,12 +4140,28 @@ function stagedAgent(agentId: string): AgentSummary | undefined {
     ...ENDED_AGENTS,
     FALLBACKS_AGENT,
     FAILED_ALERTS_AGENT,
-  ].find((each) => each.id === agentId);
+  ];
 }
 
-/* ----- The automations ----- */
+function stagedAgentPage(held: AgentSummary): AgentPage {
+  const task = [...OWN_TASKS, ...LISTED_TASKS].find((each) => each.id === held.taskId);
 
-/** The fixture workspace's automations, by id: a digest on a schedule, a fix on each failed check, a deploy check its webhook calls, turned off, and a one-time rounding fix that ran. */
+  const repositories: readonly string[] =
+    held.id === AGENT.MANAGER
+      ? MANAGER_REPOSITORIES
+      : task?.repository == null
+        ? []
+        : [task.repository];
+
+  return {
+    ...held,
+    automationId: null,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    repository: repositories[0] ?? null,
+    repositories,
+  };
+}
+
 const AUTOMATION = {
   DIGEST: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c01",
   CHECKS: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c02",
@@ -4280,31 +4169,21 @@ const AUTOMATION = {
   ROUNDING: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c04",
 } as const;
 
-/** When the one-time rounding fix ran, on the hour four days before the fixture landed, as its schedule spells it in UTC and as its run was due. */
 const ROUNDING_DUE = Math.floor((LANDED - 4 * DAY) / HOUR) * HOUR;
 const ROUNDING_AT = new Date(ROUNDING_DUE).toISOString().slice(0, 16);
 
-/** The digest's schedule: Mondays at 9:00 AM UTC. */
 const DIGEST_SCHEDULE = { cron: "0 9 * * 1", timezone: "UTC" } as const;
 
-/** The first instant after `after` the digest's schedule is due, as the service reads a schedule. */
 function digestDue(after: number): number {
   return nextScheduledRun(DIGEST_SCHEDULE, new Date(after))?.getTime() ?? after;
 }
 
-/**
- * When the digest is due, read off its own schedule from the instant the
- * fixture landed, so its next run and its runs fall on the Mondays its
- * schedule names, whichever day a capture is taken: the next one to come,
- * and the two that came last.
- */
 const DIGEST_DUE = {
   NEXT: digestDue(LANDED),
   LAST: digestDue(LANDED - 7 * DAY),
   BEFORE: digestDue(LANDED - 14 * DAY),
 } as const;
 
-/** One run of an automation, fired `ago` before the fixture landed and settled a few minutes after, starting `agent` where it names one. */
 function automationRun(
   n: number,
   ago: number,
@@ -4326,7 +4205,6 @@ function automationRun(
   };
 }
 
-/** Each automation's runs, newest first, each run's agent one of the fixture's own, so a run opens an agent page the fixture draws. */
 const AUTOMATION_RUNS: ReadonlyMap<string, readonly AutomationRunSummary[]> = new Map([
   [
     AUTOMATION.DIGEST,
@@ -4391,12 +4269,10 @@ const AUTOMATION_RUNS: ReadonlyMap<string, readonly AutomationRunSummary[]> = ne
   ],
 ]);
 
-/** The newest run of `automationId`, as its row reads it; none for one that never ran. */
 function newestRun(automationId: string): AutomationRunSummary | null {
   return AUTOMATION_RUNS.get(automationId)?.[0] ?? null;
 }
 
-/** What the fixture's automations share: made on the workspace with no task, each run a new agent. */
 const AUTOMATION_COMMON = {
   taskId: null,
   taskName: null,
@@ -4407,7 +4283,6 @@ const AUTOMATION_COMMON = {
   mine: true,
 } as const;
 
-/** The fixture workspace's automations, as its list reads them: two the workspace shares, the digest handing its runs to the Release manager, one of Ada's own, turned off, and a one-time fix that ran, under Finished. */
 const AUTOMATIONS: readonly AutomationSummary[] = [
   {
     ...AUTOMATION_COMMON,
@@ -4456,7 +4331,6 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
     },
     nextRunAt: DIGEST_DUE.NEXT,
     lastRun: newestRun(AUTOMATION.DIGEST),
-    // Note that the digest hands every run to the Release manager, so its row names the Manager its runs land on.
     target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: AGENT.MANAGER },
     createdAt: LANDED - 30 * DAY,
     scope: AUTOMATION_SCOPE.WORKSPACE,
@@ -4466,7 +4340,6 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
     ...AUTOMATION_COMMON,
     id: AUTOMATION.ROUNDING,
     name: "Fix ledger rounding before the close",
-    // Note that it ran once, as its one-time schedule asked, and stands paused for it, so it stands under Finished.
     enabled: false,
     trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, at: ROUNDING_AT, timezone: "UTC" },
     action: {
@@ -4481,18 +4354,14 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
   },
 ];
 
-/** Each automation's switch as a run turned it, by the automation's id. */
 export type AutomationSwitches = ReadonlyMap<string, boolean>;
 
-/** The automations with the switches a run turned laid on them, one list for each map of switches, so a stage that turns none draws none again. */
 const SWITCHED = new WeakMap<AutomationSwitches, AppStateSnapshot[typeof LIVE_READ.AUTOMATIONS]>();
 
-/** The automations' runs as the host holds them once read, by the automation. */
 const HELD_RUNS: AppStateSnapshot[typeof LIVE_READ.AUTOMATION_RUNS] = Object.fromEntries(
   [...AUTOMATION_RUNS].map(([id, runs]) => [id, { rows: runs }]),
 );
 
-/** Every run of the fixture workspace's automations, each naming its automation, newest fired first, as the host holds the workspace's runs once read. */
 const HELD_WORKSPACE_RUNS: AppStateSnapshot[typeof LIVE_READ.AUTOMATION_WORKSPACE_RUNS] = {
   [FIXTURE_IDS.WORKSPACE]: {
     rows: AUTOMATIONS.flatMap((automation) =>
@@ -4504,14 +4373,6 @@ const HELD_WORKSPACE_RUNS: AppStateSnapshot[typeof LIVE_READ.AUTOMATION_WORKSPAC
   },
 };
 
-/**
- * The document as the phone's fixture run draws Settings › Automations: the
- * fixture workspace's automations and each one's runs held as their reads
- * hold them once read, with each switch the run turned laid on them, as the
- * host draws a switch turned (`automation-collections.ts`). The desktop's
- * fixtures stage no automation here, so their sidebar and person page stand
- * as they did.
- */
 export function inboxAutomationsAppState(
   state: AppStateSnapshot,
   switches: AutomationSwitches,
@@ -4541,7 +4402,6 @@ export function inboxAutomationsAppState(
   };
 }
 
-/** The switch an automation's change turns, by the automation, where the change turns one; none for any other act. */
 export function automationSwitchOf(
   act: PortActCall,
 ): { readonly automationId: string; readonly enabled: boolean } | undefined {
@@ -4551,18 +4411,11 @@ export function automationSwitchOf(
   return change.enabled === undefined ? undefined : { automationId, enabled: change.enabled };
 }
 
-/**
- * The Release manager's followers as a fixture run stages them: Ada, the
- * account, its owner, and Grace, who lets it use her machines, so People
- * lists both and Alan stands to be added. A write moves them for the run,
- * as the service would, so a press is seen to land.
- */
 let managerFollowers: readonly AgentFollowerWire[] = [
   { userId: ADA.userId, owner: true, machines: true },
   { userId: GRACE.userId, owner: false, machines: true },
 ];
 
-/** The Manager's followers moved by `move`, answered as the service answers a follower write; a Manager the fixture does not stage answers as none. */
 function followersMoved(
   agentId: string,
   move: (followers: readonly AgentFollowerWire[]) => readonly AgentFollowerWire[],
@@ -4573,7 +4426,6 @@ function followersMoved(
   return { agentId, followers: managerFollowers };
 }
 
-/** A follower added last, their machines off, where they do not follow already. */
 function followerAdded(userId: string) {
   return (followers: readonly AgentFollowerWire[]) =>
     followers.some((each) => each.userId === userId)
@@ -4581,32 +4433,21 @@ function followerAdded(userId: string) {
       : [...followers, { userId, owner: false, machines: false }];
 }
 
-/** A follower taken away, which the owner may not be. */
 function followerRemoved(userId: string) {
   return (followers: readonly AgentFollowerWire[]) =>
     followers.filter((each) => each.owner || each.userId !== userId);
 }
 
-/** One kind's staged answer: its result. */
 type StagedAnswer<Kind extends PortActKind> = (
   payload: PortActPayload<Kind>,
 ) => PortActResult<Kind>;
 
 type StagedAnswers = { readonly [Kind in PortActKind]?: StagedAnswer<Kind> };
 
-/**
- * Every read the Inbox, its items, and the person page ask, answered as the
- * service would answer it for this account. Note that the workspace's members
- * are not among them, because the tasks fixture's own answer names them
- * (`settings-fixture.ts`), and the page names the account by its tasks meanwhile.
- */
-/** What a dictated clip is heard as in a fixture run, whatever it held, so a flow sees the words land in the field. */
 const DICTATED_WORDS = "Run the invite tests again.";
 
-/** A picture's bytes as this fixture answers them, by whose it is: an agent's, an Inbox item's, or a description's or a comment's. */
 function fixturePictureRead(picture: PictureSourceParams) {
   switch (picture.owner) {
-    // Note that the phone asks for a recording's MP4 copy, as its header to the service does.
     case PICTURE_OWNER.AGENT:
       return fixtureAgentPicture(picture.pictureId, MP4_TYPE);
     case PICTURE_OWNER.INBOX:
@@ -4623,7 +4464,6 @@ function fixturePictureRead(picture: PictureSourceParams) {
   }
 }
 
-/** Where the loader reads a picture in a fixture run: its own `data:` address, or none where the fixture holds no such picture. */
 function fixturePictureSource(picture: PictureSourceParams): PictureSourceView {
   const read = fixturePictureRead(picture);
 
@@ -4635,7 +4475,6 @@ function fixturePictureSource(picture: PictureSourceParams): PictureSourceView {
 }
 
 const ANSWERS: StagedAnswers = {
-  // Note that an automation's switch is taken as the service takes one, the automation answered turned, though nothing here moves; the iOS run lays it over the list itself (`inboxAutomationsAppState`).
   [ACT_KIND.AUTOMATIONS_CHANGE]: ({ automationId, change }) => {
     const automation = AUTOMATIONS.find((each) => each.id === automationId);
 
@@ -4643,7 +4482,6 @@ const ANSWERS: StagedAnswers = {
 
     return { automation: { ...automation, enabled: change.enabled ?? automation.enabled } };
   },
-  // Note that a Run now is taken as the service takes one, a run queued by Ada, though nothing here starts it.
   [ACT_KIND.AUTOMATIONS_RUN]: ({ automationId }) =>
     AUTOMATIONS.some((each) => each.id === automationId)
       ? {
@@ -4653,28 +4491,21 @@ const ANSWERS: StagedAnswers = {
           }),
         }
       : { failure: AUTOMATION_CALL_FAILURE.NOT_FOUND },
-  // Note that a dictated clip is heard as fixed words, though no model hears it, so a simulator's silent microphone still dictates.
   [ACT_KIND.DICTATION_TRANSCRIBE]: () => ({ text: DICTATED_WORDS }),
-  // Note that the workspace's cloud environment is read as the service answers it, and a size chosen is taken as the service takes one, though nothing here moves.
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => CLOUD_ENVIRONMENT.SIZE,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => ({ vcpus }),
   [ACT_KIND.WORKSPACE_ENVIRONMENT_LIST]: () => CLOUD_ENVIRONMENT.VARIABLES,
   [ACT_KIND.WORKSPACE_SANDBOX_SETUP_READ]: () => CLOUD_ENVIRONMENT.SETUP,
-  // Note that an ask is answered as the service answers the first answer given, which stands; the mobile fixture takes the ask off the document itself (`machineAskAppState`).
   [ACT_KIND.MACHINE_ASK_ANSWER]: ({ decision, note }) =>
     note === undefined ? { decision } : { decision, note },
-  // Note that a pairing is read, approved, and denied as the service would answer, though nothing here makes a machine.
   [ACT_KIND.HOSTS_PAIRING_READ]: ({ code }) => pairingAnswer(code, PENDING_PAIRING),
   [ACT_KIND.HOSTS_PAIRING_APPROVE]: ({ code }) =>
     pairingAnswer(code, { deviceId: "00000000-0000-4000-8000-0000000000a1" }),
   [ACT_KIND.HOSTS_PAIRING_DENY]: ({ code }) => pairingAnswer(code, { done: true as const }),
-  // Note that an account's rename is taken as the service takes one, the account answered under the label asked, though nothing here moves.
   [ACT_KIND.INTEGRATIONS_RENAME]: ({ provider, connection, label }) => ({
     account: { provider, connection, label, status: INTEGRATION_STATUS.CONNECTED },
   }),
-  // Note that Add skill's paste is read as the service reads one, though no repository is reached, and its install is taken and answered, though nothing here moves.
   [ACT_KIND.INSTALLED_SKILLS_PREVIEW]: ({ text }) => skillPreviewOf(text),
-  // Note that Create skill's paste is drafted as the service drafts one, though no repository is reached, and its writes are taken and answered, though nothing here moves.
   [ACT_KIND.INSTALLED_SKILLS_DRAFT]: ({ text, skill }) => skillDraftOf(text, skill),
   [ACT_KIND.INSTALLED_SKILLS_CREATE]: ({ form, scope, workspaceId }) => ({
     skill: {
@@ -4709,11 +4540,8 @@ const ANSWERS: StagedAnswers = {
 
     return { agents: agent === undefined ? [] : [agent] };
   },
-  // Note that a mark is taken as the service takes one, the item's state echoed, though nothing here moves, so its dot stays as staged: the host draws a mark, and none stands behind a fixture run's act door.
   [ACT_KIND.AGENTS_INBOX_READ_STATE]: ({ itemId, unread }) => ({ id: itemId, unread }),
-  // Note that a thread's reminder is taken as the service takes one, when it comes due echoed; the iOS run lays it over the document itself (`threadRemindersAppState`).
   [ACT_KIND.AGENTS_REMIND_THREAD]: ({ thread, until }) => ({ thread, remindAt: until }),
-  // Note that a reminder is taken as the service takes one, the item's read state echoed; the iOS run lays it over the document itself (`inboxRemindersAppState`).
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);
 
@@ -4721,7 +4549,6 @@ const ANSWERS: StagedAnswers = {
 
     return { id: itemId, unread: held.unread === true };
   },
-  // Note that the recording is answered as its MP4 copy to a reader that plays MP4, as the service answers one it keeps a copy of.
   [ACT_KIND.AGENTS_INBOX_ATTACHMENT]: ({ itemId, attachmentId, playable }) => {
     if (itemId === TURN_END.ITEM) return turnEndFile(attachmentId, playable);
 
@@ -4751,7 +4578,6 @@ const ANSWERS: StagedAnswers = {
 
     return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
   },
-  // Note that a file Ada's question carries, and the reference task's PDF, are read as the service reads a description's, and any other is not there.
   [ACT_KIND.TASKS_PICTURE_READ]: ({ taskId, attachmentId }) => {
     if (taskId !== TASK.INVITES) return { failure: TASK_CALL_FAILURE.NOT_FOUND };
 
@@ -4763,21 +4589,19 @@ const ANSWERS: StagedAnswers = {
       ? { contentType: AGENT_ATTACHMENT_TYPE.PDF, base64: FIXTURE_PLAN_PDF }
       : { failure: TASK_CALL_FAILURE.NOT_FOUND };
   },
-  // Note that a status is taken as the service takes one, though nothing here moves, so the window draws the change it asked for itself.
   [ACT_KIND.TASKS_SET_STANDING]: () => true,
-  // Note that a version of the reference journey's description is read as the service reads one, and a restore is taken as the service takes one, though nothing here moves.
   [ACT_KIND.TASKS_REVISION]: ({ seq }) => ({
     revision: {
       seq,
       description: { body: invitesVersionBody(seq), assumptions: [] },
-      // The version before it, which the version is drawn against; the first has none.
       previous: seq > 1 ? { body: invitesVersionBody(seq - 1), assumptions: [] } : null,
     },
   }),
-  [ACT_KIND.TASKS_RESTORE]: () => true,
-  // Note that a note to the people who make the app is taken as the feedback service takes one, and goes nowhere, so a run that sends one mails no one.
+  [ACT_KIND.TASKS_RESTORE]: () => ({
+    restored: true,
+    replaced: Math.max(...INVITES_HISTORY.revisions.map((revision) => revision.seq)),
+  }),
   [ACT_KIND.FEEDBACK_SEND]: () => ({ delivered: true }),
-  // Note that a memory's words are kept as the service keeps them, by Ada, a correction keeping its memory's id, though nothing here moves; the mobile fixture lays the saved words over the list itself (`savedMemoriesAppState`).
   [ACT_KIND.MEMORIES_SAVE]: ({ text, replaces }) => {
     const corrected = MEMORIES.find((memory) => memory.id === replaces);
 
@@ -4786,19 +4610,15 @@ const ANSWERS: StagedAnswers = {
       memory: savedMemory(text, corrected),
     };
   },
-  // The invitations agent's pictures and recording, by the ids its transcript names them by; an older page of it stands nowhere.
   [ACT_KIND.AGENTS_PICTURE]: ({ pictureId, playable }) => fixtureAgentPicture(pictureId, playable),
-  // The thinking agent's thought its page carried cut, read whole as the service reads it.
   [ACT_KIND.AGENTS_PART]: ({ agentId, messageId, index }) =>
     fixtureThinkingPart(agentId, messageId, index),
-  // Note that a picture's source is its own `data:` address, read as its bytes are read above, since a fixture run has no service for the loader to read.
   [ACT_KIND.ACCOUNT_PICTURE_SOURCE]: (picture) => fixturePictureSource(picture),
+  [ACT_KIND.ACCOUNT_PICTURE_HEADER]: () => ({ failure: PICTURE_SOURCE_FAILURE.UNOFFERED }),
   [ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: () => ({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
-  // Note that an answer to the invitations agent's held call is taken as the service takes one, the call settled as answered, though its row still holds it, so the window draws its own answer.
   [ACT_KIND.AGENTS_ANSWER_APPROVAL]: ({ approvalId, answer }) => ({
     approval: { id: approvalId, status: APPROVAL_STATUS_OF_ANSWER[answer] },
   }),
-  // Note that a reply and a resolve are taken as the service takes them, answered with the item as it then stands, though nothing here moves, so the window draws its own send; the migration's approval is refused.
   [ACT_KIND.AGENTS_INBOX_MESSAGE]: ({ itemId, clientKey, text, answers }) => {
     const held = stagedItem(itemId);
 
@@ -4816,7 +4636,6 @@ const ANSWERS: StagedAnswers = {
 
     return { item: closedNow(held, ADA, Date.now()), taken: true };
   },
-  // Note that a Got it and an Undo's take-back are taken as the service takes them, though nothing here moves, so the window draws its own.
   [ACT_KIND.AGENTS_INBOX_ANSWER]: ({ itemId }) => {
     const held = stagedItem(itemId);
 
@@ -4831,13 +4650,9 @@ const ANSWERS: StagedAnswers = {
 
     return { item: takenBackNow(held, Date.now()), outcome: INBOX_TAKE_BACK.TAKEN };
   },
-  // Note that a change to one of the invitations agent's pull requests is taken as GitHub takes one, and the run lays how it moved it over the parts (`pullRequestPartsAppState`).
   [ACT_KIND.PULL_REQUESTS_ACTION]: () => ({ outcome: PULL_REQUEST_WRITE_OUTCOME.DONE }),
-  // The files the invitations agent's ready pull request changes, so Files changed lists them and opens their diffs.
   [ACT_KIND.PULL_REQUESTS_CHANGES]: ({ number }) => fixtureChanges(number),
-  // A Generate of a pull request's chapters is answered with them told, as the service answers once a model told them.
   [ACT_KIND.CHAPTERS_REPOSITORY_GENERATE]: ({ number }) => fixtureGeneratedChapters(number),
-  // An agent's sandbox listens on two ports, one served by Vite, and shares neither until one is shared, so its Ports sheet lists them and offers Share, and a share lights its plug.
   [ACT_KIND.AGENTS_PORTS]: () => ({
     running: true,
     ports: [3000, 5173],
@@ -4868,7 +4683,6 @@ const ANSWERS: StagedAnswers = {
     followersMoved(agentId, followerAdded(userId)),
   [ACT_KIND.AGENTS_REMOVE_FOLLOWER]: ({ agentId, userId }) =>
     followersMoved(agentId, followerRemoved(userId)),
-  // Note that a message, a queue change, and a Stop are taken as the service takes them, answered with the agent or the queue as it then stands, though nothing here moves, so the transcript reads as staged; the iOS run lays a queue change and a Stop's pause over the transcript itself (`queuedAppState`).
   [ACT_KIND.AGENTS_MESSAGE]: ({ agentId }) => {
     const held = stagedAgent(agentId);
 
@@ -4876,7 +4690,6 @@ const ANSWERS: StagedAnswers = {
 
     return { agent: { ...held, status: AGENT_STATUS.RUNNING } };
   },
-  // Note that a message to a Manager's chat, or a reply in one of its threads, is taken as the service takes one, under the key it went under; the iOS run lays it over the chat as the row it lands as (`chatSentAppState`).
   [ACT_KIND.AGENTS_CHAT_SEND]: ({ agentId, clientKey }) => {
     const held = stagedAgent(agentId);
 
@@ -4884,15 +4697,12 @@ const ANSWERS: StagedAnswers = {
 
     return { agent: held, messageId: clientKey };
   },
-  // Note that a reaction to a message of the release Manager's chat is kept for the run, so the chat stands with it as it would once its read carries it; the panel's run stages its document again on it (`tasks-fixture-loader.ts`).
-  // A page of older items is read into the run's, the page after it answered where one stands.
   [ACT_KIND.AGENTS_INBOX_OLDER_PAGE]: ({ before }) => {
     const page = before === undefined ? 1 : Number(before.replace("older-", "")) + 1;
     olderPagesRead = Math.max(olderPagesRead, Math.min(page, OLDER_PAGES));
 
     return page < OLDER_PAGES ? { next: olderCursor(page) } : {};
   },
-  // A place's search finds the staged items past the feed whose title holds its words, and its words cleared let them go.
   [ACT_KIND.AGENTS_INBOX_SEARCH]: ({ place, query }) => {
     if (query === undefined) foundAt.delete(place);
     else foundAt.set(place, { query, items: stagedFound(query) });
@@ -4908,12 +4718,10 @@ const ANSWERS: StagedAnswers = {
       (each) => each.messageId !== messageId || each.kind !== kind,
     );
 
-    // Note that the press keeps the emoji it was given by, as the service stores it beside the kind, so a kind new to the message draws by its emoji once the chat stands with it.
     managerChatPresses = [...others, { messageId, kind, reacted, emoji }];
 
     return { changed: message !== undefined && mine !== reacted };
   },
-  // Note that an edit of one of the account's own messages of the release Manager's chat is kept for the run, as a reaction is, so the chat stands with its words as edited.
   [ACT_KIND.AGENTS_CHAT_EDIT]: ({ agentId, messageId, text }) => {
     if (agentId !== AGENT.MANAGER) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
     const message = reactedManagerChat().messages.find((each) => each.id === messageId);
@@ -4932,29 +4740,12 @@ const ANSWERS: StagedAnswers = {
 
     return { queue: { messages: [], revision: 2 } };
   },
-  // Note that an agent's own read is answered with the agent as the list holds it, so a fresh read, such as an Archive asked about at rest reads before it goes, finds it resting rather than failing and asking again as Stop and archive.
   [ACT_KIND.AGENTS_PAGE]: ({ agentId }) => {
     const held = stagedAgent(agentId);
 
-    if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
-    const task = [...OWN_TASKS, ...LISTED_TASKS].find((each) => each.id === held.taskId);
-
-    const repositories: readonly string[] =
-      held.id === AGENT.MANAGER
-        ? MANAGER_REPOSITORIES
-        : task?.repository == null
-          ? []
-          : [task.repository];
-
-    return {
-      agent: {
-        ...held,
-        automationId: null,
-        workspaceId: FIXTURE_IDS.WORKSPACE,
-        repository: repositories[0] ?? null,
-        repositories,
-      },
-    };
+    return held === undefined
+      ? { failure: AGENT_CALL_FAILURE.NOT_FOUND }
+      : { agent: { ...stagedAgentPage(held), ...instructionsOf(agentId) } };
   },
   [ACT_KIND.AGENTS_STOP]: ({ agentId }) => {
     const held = stagedAgent(agentId);
@@ -4963,7 +4754,6 @@ const ANSWERS: StagedAnswers = {
 
     return { agent: { ...held, status: AGENT_STATUS.CANCELED } };
   },
-  // Note that a change of model, of permission mode, of servers, of name, or of pin is taken as the service takes one, answered with the agent as it then stands; the iOS run lays it over the list itself (`chosenTasksView`).
   [ACT_KIND.AGENTS_CHOOSE]: ({ agentId, model, effort }) => {
     const held = stagedAgent(agentId);
 
@@ -4984,6 +4774,14 @@ const ANSWERS: StagedAnswers = {
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
     return { agent: { ...held, face } };
+  },
+  [ACT_KIND.AGENTS_INSTRUCTIONS]: ({ agentId, instructions }) => {
+    const held = stagedAgent(agentId);
+
+    if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+    managerInstructions.set(agentId, instructions);
+
+    return { agent: held };
   },
   [ACT_KIND.AGENTS_SERVERS]: ({ agentId, disabledServers }) => {
     const held = stagedAgent(agentId);
@@ -5006,7 +4804,6 @@ const ANSWERS: StagedAnswers = {
 
     return { agent: held };
   },
-  // Note that an archive or an unarchive is taken as the service takes one, answered with the agent archived or brought back, though nothing here moves, so the agent stays on its task's list.
   [ACT_KIND.AGENTS_ARCHIVE]: ({ agentId, archived }) => {
     const held = stagedAgent(agentId);
 
@@ -5020,9 +4817,7 @@ const ANSWERS: StagedAnswers = {
 
     return { agent: { ...held, archivedAt: LANDED } };
   },
-  // The invitations task's repository's skills, as the service finds them.
   [ACT_KIND.TASKS_SKILLS]: () => ({ skills: SKILLS }),
-  // The invitations task's repository's tree, read whole as an `@` reads its files and folders, through the task or, as the Manager's box reads it, through the workspace; a folder's own listing, the File tab's, stays unanswered, as it stood before the tree was staged.
   [ACT_KIND.TASKS_TREE]: (asked) =>
     asked.recursive === true &&
     asked.path === "" &&
@@ -5031,7 +4826,6 @@ const ANSWERS: StagedAnswers = {
       : asked.repository === INVITES_TREE.repository)
       ? { folder: INVITES_TREE }
       : { failure: TASK_CALL_FAILURE.UNANSWERED },
-  // The machines of the workspace's members an `@` offers: Ada's own, the one away offline.
   [ACT_KIND.WORKSPACE_MACHINES_READ]: () => ({
     machines: HOSTS.flatMap((host) =>
       host.platform === undefined
@@ -5047,7 +4841,6 @@ const ANSWERS: StagedAnswers = {
           ],
     ),
   }),
-  // Ada's machines always allow no app, so an `@` offers none of theirs.
   [ACT_KIND.HOSTS_ALLOWED_APPS]: () => ({ machines: [] }),
   [ACT_KIND.HOSTS_APP_ICON]: () => ({}),
   [ACT_KIND.AGENTS_BOOT]: ({ agentId }) => {
@@ -5057,7 +4850,6 @@ const ANSWERS: StagedAnswers = {
 
     return { agent: { ...held, status: AGENT_STATUS.STARTING } };
   },
-  // A New Manager, answered with a Manager made on what it names, as the service answers one.
   [ACT_KIND.AGENTS_CREATE_MANAGER]: ({ name, model, effort }) => ({
     agent: {
       ...MANAGER,
@@ -5069,7 +4861,6 @@ const ANSWERS: StagedAnswers = {
       status: AGENT_STATUS.STARTING,
     },
   }),
-  // Note that a look at a Manager's chat is taken as the service takes one, though nothing here moves.
   [ACT_KIND.AGENTS_MARK_READ]: ({ agentId }) => {
     const held = stagedAgent(agentId);
 
@@ -5077,11 +4868,9 @@ const ANSWERS: StagedAnswers = {
 
     return { agent: held };
   },
-  // A Start, and a task's start with its agent, answered with a new agent starting on the words, as the service answers one.
   [ACT_KIND.AGENTS_START]: ({ taskId, prompt }) => ({
     agent: agentOn(fixtureId(91), taskId ?? TASK.INVITES, prompt ?? "", AGENT_STATUS.STARTING, 0),
   }),
-  // Note that a start with no agent, File for later's, is answered with the task made alone.
   [ACT_KIND.TASKS_START]: ({ agent }) =>
     agent === undefined
       ? { taskId: fixtureId(92) }
@@ -5097,12 +4886,9 @@ const ANSWERS: StagedAnswers = {
             ),
           },
         },
-  // Note that a rename and a delete are taken as the service takes them, though nothing here moves, so the window draws its own write.
   [ACT_KIND.TASKS_RENAME]: () => true,
-  // Note that a description's edit is taken as the service takes one, though nothing here moves, so the page draws the description it held.
   [ACT_KIND.TASKS_EDIT]: () => ({ saved: true }),
   [ACT_KIND.TASKS_DELETE]: () => true,
-  // Note that a new comment on the invites task's description, or on its funnel page, is taken as the service takes one, answered with its thread under the id the window chose and kept on the comments slice, so a flow sees the thread open with the words as its first comment.
   [ACT_KIND.TASKS_COMMENT_START]: ({ taskId, start }) => {
     if (taskId !== TASK.INVITES) return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };
 
@@ -5116,7 +4902,6 @@ const ANSWERS: StagedAnswers = {
       at,
     };
 
-    // Note that a thread on the page takes its element's words, or the page's title where it is on the page whole, as the service quotes one.
     if ("page" in start) {
       if (start.page.id !== FIXTURE_PAGE.id) {
         return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };
@@ -5161,7 +4946,6 @@ const ANSWERS: StagedAnswers = {
 
     return { thread: keepRunThread(thread) };
   },
-  // Note that a reply, a resolve, or a reopen is taken as the service takes one, on a staged thread or one the run started, answered with its thread as it then stands and kept on the comments slice, so the thread's page and its task's Comments draw it moved.
   [ACT_KIND.TASKS_COMMENT_ACT]: ({ taskId, threadId, action }) => {
     const thread =
       RUN_THREADS.get(threadId) ??
@@ -5171,14 +4955,12 @@ const ANSWERS: StagedAnswers = {
       return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };
     }
 
-    // Note that a resolve or a reopen answers the thread at the status asked, with its line by Ada at the end, as the service answers one, so the host never draws it back as it stood.
     if (
       action.action === DESCRIPTION_COMMENT_ACTION.RESOLVE ||
       action.action === DESCRIPTION_COMMENT_ACTION.REOPEN
     ) {
       const resolving = action.action === DESCRIPTION_COMMENT_ACTION.RESOLVE;
 
-      // Note that the line takes a fresh id from the run's count, as a kept reply does, so a thread settled twice never holds two rows of one key.
       const line = {
         id: fixtureId(nextReplyId++),
         kind: resolving ? DESCRIPTION_COMMENT_ENTRY.RESOLVED : DESCRIPTION_COMMENT_ENTRY.REOPENED,
@@ -5197,7 +4979,6 @@ const ANSWERS: StagedAnswers = {
 
     if (action.action !== DESCRIPTION_COMMENT_ACTION.REPLY) return { thread };
 
-    // Note that each kept reply takes an id of its own, since the thread's rows are keyed by their entries' ids.
     const reply = {
       id: fixtureId(nextReplyId++),
       kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
@@ -5213,7 +4994,6 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.AGENTS_INBOX_READ_ALL]: () => ({
     marked: [...INBOXES.values()].flat().filter(({ unread }) => unread === true).length,
   }),
-  // The phone's registration is taken, and its pushes stand working, the last reaching Apple a few minutes before the run landed; a "Notify me" set is taken though nothing here moves, so the screen draws the choice it made itself.
   [ACT_KIND.PUSH_DEVICE_REGISTER]: () => ({ done: true }),
   [ACT_KIND.PUSH_DEVICE_UNREGISTER]: () => ({ done: true }),
   [ACT_KIND.PUSH_DEVICE_STATUS]: () => ({
@@ -5223,17 +5003,11 @@ const ANSWERS: StagedAnswers = {
     failureReason: null,
   }),
   [ACT_KIND.PUSH_DEVICE_NOTIFY]: () => ({ done: true }),
-  // The Live Activity's tokens and end are taken, as a phone the service holds would have them.
   [ACT_KIND.LIVE_ACTIVITY_START_TOKEN]: () => ({ done: true }),
   [ACT_KIND.LIVE_ACTIVITY_TOKEN]: () => ({ done: true }),
   [ACT_KIND.LIVE_ACTIVITY_ENDED]: () => ({ done: true }),
 };
 
-/**
- * What these profiles answer an act with, in place of main, held in a box so
- * an act that answers nothing is told from one left to main; none for a kind
- * the Inbox and the person page do not read, and under any other profile.
- */
 export function inboxActAnswer(
   profile: string,
   kind: PortActKind,

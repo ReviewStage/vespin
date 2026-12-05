@@ -1,7 +1,3 @@
-/**
- * conversation-picture-budget.ts -- a conversation's picture budget filled by rows that stand in for pictures, for a test of what it refuses once full.
- */
-
 import { CONVERSATION_PICTURE_BOUNDS } from "@repo/features/conversation-picture-wire";
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
 import { Effect } from "effect";
@@ -9,13 +5,6 @@ import { Database, type QueryError } from "../core/query.js";
 import type { ConversationTarget } from "../models/writer.js";
 import { attachment } from "../schemas/attachment.js";
 
-/**
- * Keeps rows in the conversation counting `byteCount` bytes between them,
- * each within a picture's own bound, as the pictures a full transcript kept
- * would. Note that each row's bytes are one byte, because the budget is read
- * off the rows' counts and two hundred megabytes of real bytes would only
- * slow a test.
- */
 export function fillConversationPictures(
   target: ConversationTarget,
   byteCount: number,

@@ -20,8 +20,6 @@ export * from "./components/app-window-stack/app-window-stack.js";
 
 export * from "./components/approval-actions/approval-actions.js";
 
-export * from "./components/arrival/arrival.js";
-
 export * from "./components/ask-deadline/ask-deadline.js";
 
 export * from "./components/ask-note/ask-note.js";
@@ -53,6 +51,8 @@ export * from "./components/badge/badge.js";
 export * from "./components/banner/banner.js";
 
 export * from "./components/banner/connection-lost-notice.js";
+
+export * from "./components/banner/notice-card.js";
 
 export * from "./components/banner/usage-limit-notice.js";
 
@@ -171,8 +171,6 @@ export * from "./components/error-state/error-state.js";
 export * from "./components/event-notes/event-notes.js";
 
 export * from "./components/facts/facts.js";
-
-export * from "./components/failure-note/failure-note.js";
 
 export * from "./components/feed-card/feed-card.js";
 
@@ -312,6 +310,12 @@ export * from "./components/pane-pin/pane-pin.js";
 
 export * from "./components/pdf-pages/pdf-pages-skeleton.js";
 
+export * from "./components/permission-coach/permission-coach.js";
+
+export * from "./components/permission-guide/permission-guide.js";
+
+export * from "./components/permission-row/permission-row.js";
+
 export * from "./components/photo-pick/photo-pick.js";
 
 export * from "./components/pick-outline/pick-outline.js";
@@ -419,6 +423,8 @@ export * from "./components/side-split/side-split.js";
 export * from "./components/sidebar/sidebar.js";
 
 export * from "./components/skeleton/skeleton.js";
+
+export * from "./components/slack-thread/slack-thread.js";
 
 export * from "./components/slider/slider.js";
 

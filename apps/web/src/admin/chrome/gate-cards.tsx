@@ -1,10 +1,12 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { ADMIN_GATE_WORDS } from "@repo/panel/admin/gate-words";
 import { SIGN_IN_CHOSEN } from "@repo/panel/admin/prefs";
 import {
   AuthPage,
   BUTTON_VARIANT,
   Button,
   ProductMark,
+  SIGN_IN_UNFINISHED,
   SocialSignInCard,
   ViewingAsBanner,
 } from "@repo/ui";
@@ -13,7 +15,6 @@ import { useMutation } from "@tanstack/react-query";
 import { authClient, stopImpersonating } from "../../auth-client";
 import { useSocialSignIn } from "../../sign-in-choices";
 
-/** The app's mark at the head of the gate's cards. */
 function AdminMark(): React.JSX.Element {
   return (
     <span className="inline-flex w-13">
@@ -23,26 +24,22 @@ function AdminMark(): React.JSX.Element {
 }
 
 export function SignInCard(): React.JSX.Element {
-  const { pending, failed, begin } = useSocialSignIn(authClient, {
+  const { pending, failed, lastUsed, begin } = useSocialSignIn(authClient, {
     callbackURL: () => window.location.pathname,
     onStarted: () => SIGN_IN_CHOSEN.write(true),
   });
 
   return (
     <SocialSignInCard
-      mark={<AdminMark />}
       title={`${PRODUCT_NAME} admin`}
+      lastUsed={lastUsed}
       pending={pending}
-      failed={failed ? UNREPORTED.NO_REPORTER : undefined}
+      error={failed ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER } : undefined}
       onPress={begin}
     />
   );
 }
 
-/**
- * A card standing alone on the page: `title`, what it means, and the one act
- * that leads on from it.
- */
 function Centered({
   title,
   description,
@@ -61,12 +58,6 @@ function Centered({
   );
 }
 
-/**
- * The gate's one non-admin refusal, worded the same on both views. A
- * maintainer signed in as a member is refused here as any non-admin is, so
- * the Viewing as strip stands over it then, whose Stop takes them back to
- * that member's page as themselves.
- */
 export function ForbiddenCard({
   email,
   onSignOut,
@@ -75,18 +66,12 @@ export function ForbiddenCard({
   onSignOut: () => void;
 }): React.JSX.Element {
   const session = authClient.useSession().data;
-  // Note that the stop answers the service's words where it refused, rather than throwing them.
   const stopping = useMutation({ mutationFn: stopImpersonating });
 
   const card = (
     <Centered
       title="Not authorized"
-      description={
-        <>
-          {email ? `${email} does not` : "This account does not"} have the{" "}
-          <code className="font-mono">admin</code> role. It is set in the database.
-        </>
-      }
+      description={ADMIN_GATE_WORDS.forbidden(email)}
       action={{ label: "Sign out", onPress: onSignOut }}
     />
   );

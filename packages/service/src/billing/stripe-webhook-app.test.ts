@@ -1,7 +1,3 @@
-/**
- * stripe-webhook-app.test.ts -- Stripe's webhook as its route answers it, over the test's own database and a faked Stripe and Metronome: a completed setup makes the saved card default, links the workspace's Metronome contract to Stripe, and records it set up; an uncollectible invoice blocks the workspace and a paid one lifts the block; a forged delivery is refused; and while billing is off nothing is called. Synthetic secrets, accounts, workspaces, and ids throughout.
- */
-
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -24,7 +20,6 @@ import { STRIPE_WEBHOOK_PATH, stripeWebhookApp } from "./stripe-webhook-app.js";
 const SECRET = "whsec_test";
 const NOW = new Date("2026-11-17T12:00:00Z");
 
-/** A request one of the fakes was sent: its host, path, and body as text. */
 interface Sent {
   readonly host: string;
   readonly method: string;
@@ -32,7 +27,6 @@ interface Sent {
   readonly body: string;
 }
 
-/** Faked Stripe and Metronome together: a SetupIntent that saved `pm_saved`, and every other call taken, a create answered with a new id. */
 function upstreams() {
   const sent: Sent[] = [];
 
@@ -70,7 +64,6 @@ function environment(live: boolean): BillingEnvironmentValues {
   };
 }
 
-/** The fields of the Stripe objects these events carry, as the webhook reads them. */
 interface EventObject {
   readonly mode?: string;
   readonly customer?: string;
@@ -78,8 +71,16 @@ interface EventObject {
   readonly client_reference_id?: string;
 }
 
-/** An event delivered as Stripe signs one, at `now`, under `secret`. */
-function delivery(type: string, object: EventObject, secret = SECRET): Request {
+type SignatureHeader = (timestamp: number, signature: string) => string;
+
+const SIGNED: SignatureHeader = (timestamp, signature) => `t=${timestamp},v1=${signature}`;
+
+function delivery(
+  type: string,
+  object: EventObject,
+  secret = SECRET,
+  header: SignatureHeader = SIGNED,
+): Request {
   const body = JSON.stringify({ id: `evt_${randomUUID()}`, type, data: { object } });
   const timestamp = Math.floor(NOW.getTime() / 1000);
   const signature = createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex");
@@ -88,7 +89,7 @@ function delivery(type: string, object: EventObject, secret = SECRET): Request {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      "stripe-signature": `t=${timestamp},v1=${signature}`,
+      "stripe-signature": header(timestamp, signature),
     },
     body,
   });
@@ -102,7 +103,6 @@ const openAccount = Effect.gen(function* () {
   return id;
 });
 
-/** The status the route answers the delivery with, over the fakes and the billing environment given. */
 const answer = Effect.fn(function* (
   request: Request,
   fakes: ReturnType<typeof upstreams>,
@@ -205,33 +205,52 @@ it.layer(getTestDB())("Stripe's webhook", (it) => {
       }),
   );
 
-  it.effect("refuses a forged delivery, and reads nothing while billing is off", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(NOW.getTime());
-      const owner = yield* openAccount;
-      const acme = yield* openWorkspace(owner);
-      const customer = `cus_${randomUUID()}`;
-      yield* recordMetronomeCustomer(acme, `customer-${acme}`);
-      yield* recordStripeCustomer(acme, customer);
-      const fakes = upstreams();
+  it.effect(
+    "refuses a forged delivery or one whose signature or timestamp trails junk, holds a rotation's second signature, and reads nothing while billing is off",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW.getTime());
+        const owner = yield* openAccount;
+        const acme = yield* openWorkspace(owner);
+        const customer = `cus_${randomUUID()}`;
+        yield* recordMetronomeCustomer(acme, `customer-${acme}`);
+        yield* recordStripeCustomer(acme, customer);
+        const fakes = upstreams();
 
-      const forged = delivery("invoice.marked_uncollectible", { customer }, "whsec_other");
-      assert.equal(yield* answer(forged, fakes, environment(true)), 401);
+        const forged = delivery("invoice.marked_uncollectible", { customer }, "whsec_other");
+        assert.equal(yield* answer(forged, fakes, environment(true)), 401);
 
-      const checkout = delivery("checkout.session.completed", {
-        mode: "setup",
-        customer,
-        setup_intent: "seti_1",
-        client_reference_id: acme,
-      });
+        for (const trailing of [
+          (timestamp: number, signature: string) => `t=${timestamp},v1=${signature}=junk`,
+          (timestamp: number, signature: string) => `t=${timestamp}=junk,v1=${signature}`,
+        ]) {
+          const junk = delivery("invoice.marked_uncollectible", { customer }, SECRET, trailing);
+          assert.equal(yield* answer(junk, fakes, environment(true)), 401);
+        }
 
-      assert.equal(yield* answer(checkout, fakes, environment(false)), 200);
+        const rotated = delivery(
+          "checkout.session.completed",
+          { mode: "payment" },
+          SECRET,
+          (t, v) => [`t=${t}`, `v1=${"0".repeat(64)}`, `v1=${v}`, "v0=unknown"].join(","),
+        );
 
-      const unread = delivery("invoice.marked_uncollectible", { customer });
-      assert.equal(yield* answer(unread, fakes, environment(false)), 200);
+        assert.equal(yield* answer(rotated, fakes, environment(false)), 200);
 
-      assert.deepEqual(fakes.sent, []);
-      assert.equal(Option.getOrThrow(yield* workspaceBilling(acme)).blockedAt, null);
-    }),
+        const checkout = delivery("checkout.session.completed", {
+          mode: "setup",
+          customer,
+          setup_intent: "seti_1",
+          client_reference_id: acme,
+        });
+
+        assert.equal(yield* answer(checkout, fakes, environment(false)), 200);
+
+        const unread = delivery("invoice.marked_uncollectible", { customer });
+        assert.equal(yield* answer(unread, fakes, environment(false)), 200);
+
+        assert.deepEqual(fakes.sent, []);
+        assert.equal(Option.getOrThrow(yield* workspaceBilling(acme)).blockedAt, null);
+      }),
   );
 });

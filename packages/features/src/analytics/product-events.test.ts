@@ -6,6 +6,7 @@ import {
   PRODUCT_EXPERIMENT,
   PRODUCT_EXPERIMENT_SCOPE,
   PRODUCT_HEADING_FROM,
+  PRODUCT_KEY_SURFACE,
   PRODUCT_LOAD_WINDOW,
   PRODUCT_OPEN_ORDER,
   PRODUCT_PAGE_DATA,
@@ -26,6 +27,7 @@ import {
   productLoadMilliseconds,
   productOpenMilliseconds,
   productResumeCounted,
+  productReturnHeld,
 } from "./product-events.js";
 
 const AT = Date.parse("2026-08-19T12:00:00.000Z");
@@ -40,7 +42,6 @@ test("prose cannot pass as a property value", () => {
     }),
     undefined,
   );
-  // A version reader is not a string reader: a path is not `x.y.z`.
   assert.equal(
     productEventFromWire({
       name: PRODUCT_EVENT.APP_LAUNCH,
@@ -186,12 +187,15 @@ test("a launch travels its time to the first rows on a rung, never as the raw ti
   );
 });
 
-test("a launch may add how long it took from its process's start, when its bundle evaluated, its account was read, its local copy opened, its host was composed and stood, its screens first drew, its kept collections opened, its kept Inbox was told and its rows first read, its Inbox's catch-up was sent and answered, its Inbox was first grouped, the app first came active, and how many documents it took, which rows it first showed, its build number and what it waited from, each read strictly", () => {
+test("a launch may add how long it took from its process's start, how long its process took to start React Native, when its bundle evaluated, its screens first committed and its first rows drew, its account was read, its local copy opened, its host was composed and stood, its screens first drew, its kept collections opened, its kept Inbox was told and its rows first read, its Inbox's catch-up was sent and answered, its Inbox was first grouped, the app first came active, and how many documents it took, which rows it first showed, its build number and what it waited from, each read strictly", () => {
   const phases = {
     [PRODUCT_EVENT_PROPERTY.LAUNCH_SECONDS]: 8,
     [PRODUCT_EVENT_PROPERTY.STANDING_SECONDS]: 5,
     [PRODUCT_EVENT_PROPERTY.PROCESS_SECONDS]: 13,
+    [PRODUCT_EVENT_PROPERTY.NATIVE_SECONDS]: 0.6,
     [PRODUCT_EVENT_PROPERTY.EVALUATED_SECONDS]: 0,
+    [PRODUCT_EVENT_PROPERTY.COMMITTED_SECONDS]: 0.4,
+    [PRODUCT_EVENT_PROPERTY.ROWS_DRAWN_SECONDS]: 1.25,
     [PRODUCT_EVENT_PROPERTY.ACCOUNT_SECONDS]: 1,
     [PRODUCT_EVENT_PROPERTY.LOCAL_SECONDS]: 2,
     [PRODUCT_EVENT_PROPERTY.STARTED_SECONDS]: 3,
@@ -213,7 +217,6 @@ test("a launch may add how long it took from its process's start, when its bundl
     productEventFromWire({ name: PRODUCT_EVENT.APP_READY, at: AT, properties: phases }),
     { name: PRODUCT_EVENT.APP_READY, at: AT, properties: phases },
   );
-  // A count of documents travels on a rung alone, so a raw count refuses the event rather than travel.
   assert.equal(
     productEventFromWire({
       name: PRODUCT_EVENT.APP_READY,
@@ -222,7 +225,6 @@ test("a launch may add how long it took from its process's start, when its bundl
     }),
     undefined,
   );
-  // A build number is digits alone, so a word sent in its place refuses the event rather than travel.
   assert.equal(
     productEventFromWire({
       name: PRODUCT_EVENT.APP_READY,
@@ -239,6 +241,8 @@ test("a launch with no Inbox 10 s in travels the phases it reached and where eac
     [PRODUCT_EVENT_PROPERTY.INBOX_READ]: "out",
     [PRODUCT_EVENT_PROPERTY.TASKS_READ]: "kept",
     [PRODUCT_EVENT_PROPERTY.WORKSPACES_READ]: "answered",
+    [PRODUCT_EVENT_PROPERTY.NATIVE_SECONDS]: 0.8,
+    [PRODUCT_EVENT_PROPERTY.COMMITTED_SECONDS]: 1.5,
     [PRODUCT_EVENT_PROPERTY.STARTED_SECONDS]: 1,
     [PRODUCT_EVENT_PROPERTY.SCREENS_SECONDS]: 2,
     [PRODUCT_EVENT_PROPERTY.KEPT_TOLD_SECONDS]: 1,
@@ -253,7 +257,6 @@ test("a launch with no Inbox 10 s in travels the phases it reached and where eac
     productEventFromWire({ name: PRODUCT_EVENT.APP_NOT_READY, at: AT, properties: stood }),
     { name: PRODUCT_EVENT.APP_NOT_READY, at: AT, properties: stood },
   );
-  // A read's state is one of its four words, so a failure's own words refuse the event rather than travel.
   assert.equal(
     productEventFromWire({
       name: PRODUCT_EVENT.APP_NOT_READY,
@@ -334,11 +337,23 @@ test("a launch's load travels its held thread and its one-by-one reads as counts
     undefined,
   );
 
-  // A return counts as its own only where the app left after the launch's load window closed; one that left inside it is the launch's, which `launch:load` already counts.
   assert.equal(productResumeCounted(20_000, 180_000), false);
   assert.equal(productResumeCounted(240_000, 180_000), true);
 
-  // A return from the background travels its first minute the same way, with how long it held at most, what was delivered, and how long the app was away.
+  assert.deepEqual(
+    productReturnHeld(
+      [
+        { startTime: 900, duration: 400 },
+        { startTime: 1_000, duration: 300 },
+        { startTime: 5_000, duration: 1_200 },
+        { startTime: 20_000, duration: 90_000 },
+        { startTime: 61_000, duration: 2_000 },
+      ],
+      { from: 1_000, to: 61_000, cameBack: 100_000 },
+    ),
+    { count: 2, ms: 1_500, longest: 1_200 },
+  );
+
   const resume = {
     [PRODUCT_EVENT_PROPERTY.LONG_TASKS]: 10,
     [PRODUCT_EVENT_PROPERTY.LONG_TASK_MS]: 30_000,
@@ -395,7 +410,6 @@ test("a reply's wait to stand in its thread travels on a rung, with what it carr
 });
 
 test("a stretch of keys travels its lag on rungs, never the raw time or what was typed", () => {
-  // Note that a lag nobody feels, one a frame late, and one held behind a catch-up each land on rungs of their own.
   assert.equal(productLagMilliseconds(3), 0);
   assert.equal(productLagMilliseconds(37), 33);
   assert.equal(productLagMilliseconds(640), 600);
@@ -408,6 +422,7 @@ test("a stretch of keys travels its lag on rungs, never the raw time or what was
         [PRODUCT_EVENT_PROPERTY.KEYS]: 10,
         [PRODUCT_EVENT_PROPERTY.LAG_MS]: 33,
         [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
+        [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: PRODUCT_KEY_SURFACE.THREAD_REPLY,
         [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "108",
         words: "ship it",
       },
@@ -419,6 +434,7 @@ test("a stretch of keys travels its lag on rungs, never the raw time or what was
         [PRODUCT_EVENT_PROPERTY.KEYS]: 10,
         [PRODUCT_EVENT_PROPERTY.LAG_MS]: 33,
         [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
+        [PRODUCT_EVENT_PROPERTY.KEY_SURFACE]: PRODUCT_KEY_SURFACE.THREAD_REPLY,
         [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "108",
       },
     },
@@ -438,7 +454,6 @@ test("a stretch of keys travels its lag on rungs, never the raw time or what was
 });
 
 test("a page's open travels its waits on rungs with its kind and order, never which page or the raw time", () => {
-  // Note that an instant open, one that drags, and a first open that stalls each land on rungs of their own.
   assert.equal(productOpenMilliseconds(340), 300);
   assert.equal(productOpenMilliseconds(830), 800);
   assert.equal(productOpenMilliseconds(1832), 1750);
@@ -496,7 +511,6 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
     }),
     undefined,
   );
-  // A pull request's page travels each part's first draw on the same rungs, and where its heading came from, never which pull request.
   assert.deepEqual(
     productEventFromWire({
       name: PRODUCT_EVENT.PULL_REQUEST_DRAWN,
@@ -526,7 +540,6 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
     }),
     undefined,
   );
-  // A tab's first switch travels its waits from the tap on the same rungs, with its kind, never what it shows.
   assert.deepEqual(
     productEventFromWire({
       name: PRODUCT_EVENT.TAB_DRAWN,
@@ -552,7 +565,6 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
       },
     },
   );
-  // A page an agent showed travels its read and its draw on the same rungs, with where its version came from, never which page.
   assert.deepEqual(
     productEventFromWire({
       name: PRODUCT_EVENT.PAGE_SHOWN,
@@ -576,7 +588,6 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
       },
     },
   );
-  // A picture drawn travels its wait on the same rungs, the part of it its source took, where it came from, its kind, and its size on a rung, never which picture.
   assert.deepEqual(
     productEventFromWire({
       name: PRODUCT_EVENT.PICTURE_SHOWN,
@@ -587,6 +598,7 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: PRODUCT_PICTURE_KIND.AGENT,
         [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: PRODUCT_PICTURE_BYTES.UNDER_3M,
         [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: 300,
+        [PRODUCT_EVENT_PROPERTY.DISPLAY_MS]: 1250,
         pictureId: "9a0d2c1e-6f3b-4e8a-b2d4-1c7e5f9a3b6d",
       },
     }),
@@ -599,13 +611,13 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: PRODUCT_PICTURE_KIND.AGENT,
         [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: PRODUCT_PICTURE_BYTES.UNDER_3M,
         [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: 300,
+        [PRODUCT_EVENT_PROPERTY.DISPLAY_MS]: 1250,
       },
     },
   );
 });
 
 test("a batch's build is read as strictly as an event's, and is never a reason to refuse the batch", () => {
-  // A field the build does not name is not copied forward.
   assert.deepEqual(
     productEventBuildFromWire({
       events: [],
@@ -613,8 +625,6 @@ test("a batch's build is read as strictly as an event's, and is never a reason t
     }),
     { app_version: "0.18.0", packaged: true },
   );
-  // A version that is not `x.y.z` or a flag that is not a boolean leaves the
-  // whole build off rather than forwarding it.
   assert.deepEqual(
     productEventBuildFromWire({
       events: [],
@@ -622,11 +632,18 @@ test("a batch's build is read as strictly as an event's, and is never a reason t
     }),
     {},
   );
+
+  for (const app_version of ["v0.18.0", "0.018.0"]) {
+    assert.deepEqual(
+      productEventBuildFromWire({ events: [], build: { app_version, packaged: true } }),
+      {},
+    );
+  }
+
   assert.deepEqual(
     productEventBuildFromWire({ events: [], build: { app_version: "0.18.0", packaged: "yes" } }),
     {},
   );
-  // Builds 0.7 to 0.17 send no build at all.
   assert.deepEqual(productEventBuildFromWire({ events: [] }), {});
 });
 

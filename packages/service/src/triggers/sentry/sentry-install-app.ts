@@ -1,26 +1,3 @@
-/**
- * sentry-install-app.ts -- the Redirect URL Sentry returns the browser to after our Sentry integration is installed.
- *
- * `GET /api/triggers/sentry/installed` is a browser navigation that carries
- * no bearer. The install it settles is begun, and the workspace's
- * installations read and disconnected, by the hosted procedures
- * (`sentry-install-procedures.ts`), whose install address carries an install
- * intent's state; Sentry's external-install page hands that `state` back on
- * this address untouched, beside the code and the installation's id.
- *
- * The intent is spent first, so a state replayed, unknown, or expired
- * links nothing; the account must still be an owner or admin of its
- * workspace. Nothing on the address is trusted on its own, since anyone can
- * put any installation id there: the code is exchanged for a token at
- * Sentry with the integration's client id and secret, which Sentry grants
- * only for that installation's own code, and the installation is then
- * verified with that token (the integration's "Verify Installation"), which
- * answers the organization it is on. Only then is it linked, and one
- * standing for another workspace is refused. The token is used for those
- * two calls and kept nowhere, and neither it nor the code is logged. The
- * browser lands on the integrations landing page with Sentry and one word.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   INSTALLATION_LINK,
@@ -37,6 +14,7 @@ import {
 } from "@repo/features/integration-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import { isLowercaseUuid } from "@repo/wire";
 import { Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import {
   HttpClient,
@@ -46,6 +24,11 @@ import {
   HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
+import {
+  type InstallCallbackSeams,
+  type RefusedLanding,
+  refusedInitiatorLanding,
+} from "../../auth/install-initiator.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import {
   type HostedRefusal,
@@ -55,36 +38,26 @@ import {
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import { SentryApp, type SentryAppSettings } from "./sentry-app-config.js";
 
-/** Sentry's own origin, where the install page and the integration platform's API stand. */
 export const SENTRY_ORIGIN = "https://sentry.io";
 
-/** The query Sentry puts on the Redirect URL. */
 const INSTALLED_QUERY = {
   CODE: "code",
   INSTALLATION_ID: "installationId",
   STATE: "state",
 } as const;
 
-/** Sentry's installation ids are UUIDs. */
-const INSTALLATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-
-/** A grant code as Sentry spells one: a short run of hex, bounded so nothing long is sent on. */
 const GRANT_CODE = /^[A-Za-z0-9_-]{1,128}$/u;
 
-/** A browser is sent on with 303, so the landing is the GET the page is. */
 const SEE_OTHER = 303;
 
 const SENTRY = INTEGRATION_PROVIDER.SENTRY;
 
-/** Sentry's answer to a code exchanged: the token, which is used at once and kept nowhere. */
 const AuthorizationAnswer = Schema.Struct({ token: Schema.String });
 
-/** Sentry's answer to an installation verified: the organization it is on. */
 const VerifiedAnswer = Schema.Struct({
   organization: Schema.optionalKey(Schema.Struct({ slug: Schema.optionalKey(Schema.String) })),
 });
 
-/** Why Sentry did not prove an installation: it refused (a code not its, used, or expired), or did not answer. */
 const SENTRY_PROOF_FAILURE = {
   REFUSED: "refused",
   UNANSWERED: "unanswered",
@@ -92,19 +65,20 @@ const SENTRY_PROOF_FAILURE = {
 
 type SentryProofFailure = (typeof SENTRY_PROOF_FAILURE)[keyof typeof SENTRY_PROOF_FAILURE];
 
-/** The landing each proof failure lands on. */
 const LANDED_ON_PROOF_FAILURE = {
   [SENTRY_PROOF_FAILURE.REFUSED]: INTEGRATION_LANDING_STATUS.NOT_COMPLETED,
   [SENTRY_PROOF_FAILURE.UNANSWERED]: INTEGRATION_LANDING_STATUS.UNAVAILABLE,
 } as const satisfies Readonly<Record<SentryProofFailure, IntegrationLandingStatus>>;
 
-/** The request's query. */
-const requestQuery = Effect.map(
-  HttpServerRequest.HttpServerRequest,
-  (request) => new URL(request.url, "https://localhost").searchParams,
+const requestOf = Effect.flatMap(HttpServerRequest.HttpServerRequest, (incoming) =>
+  Effect.orDie(HttpServerRequest.toWeb(incoming)),
 );
 
-/** One call to Sentry's integration platform, its body read as the schema says; a refusal or a shape not read is refused, no answer is unanswered. */
+const REFUSED_LANDING = {
+  notPermitted: INTEGRATION_LANDING_STATUS.NOT_PERMITTED,
+  expired: INTEGRATION_LANDING_STATUS.EXPIRED,
+} as const satisfies RefusedLanding<IntegrationLandingStatus>;
+
 function sentryCall<A>(
   request: HttpClientRequest.HttpClientRequest,
   schema: Schema.Codec<A, unknown>,
@@ -130,11 +104,6 @@ function sentryCall<A>(
   );
 }
 
-/**
- * The installation proven with Sentry: its code exchanged for a token under
- * the integration's own client, then the installation verified with that
- * token. Answers the slug of the organization it is on where Sentry said it.
- */
 const proveInstallation = Effect.fn("web/sentryProveInstallation")(function* (
   settings: SentryAppSettings,
   installationId: string,
@@ -167,14 +136,15 @@ const proveInstallation = Effect.fn("web/sentryProveInstallation")(function* (
   return Option.fromNullishOr(verified.organization?.slug);
 });
 
-/** How an install the browser returned from settled. */
 const installedLanding = Effect.fn("web/sentryInstalledLanding")(function* (
-  query: URLSearchParams,
+  seams: InstallCallbackSeams,
+  request: Request,
 ): Effect.fn.Return<
   IntegrationLandingStatus,
   HostedRefusal,
   DatabaseServices | SentryApp | HttpClient.HttpClient
 > {
+  const query = new URL(request.url).searchParams;
   const state = query.get(INSTALLED_QUERY.STATE);
 
   if (state === null) return INTEGRATION_LANDING_STATUS.EXPIRED;
@@ -188,7 +158,7 @@ const installedLanding = Effect.fn("web/sentryInstalledLanding")(function* (
   const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, organizationId));
 
   if (Option.isNone(workspace) || !managesWorkspace(workspace.value)) {
-    return INTEGRATION_LANDING_STATUS.EXPIRED;
+    return yield* refusedInitiatorLanding(seams, request, userId, REFUSED_LANDING);
   }
 
   const code = query.get(INSTALLED_QUERY.CODE);
@@ -198,7 +168,7 @@ const installedLanding = Effect.fn("web/sentryInstalledLanding")(function* (
     code === null ||
     !GRANT_CODE.test(code) ||
     installationId === null ||
-    !INSTALLATION_ID.test(installationId)
+    !isLowercaseUuid(installationId)
   ) {
     return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
   }
@@ -210,7 +180,6 @@ const installedLanding = Effect.fn("web/sentryInstalledLanding")(function* (
   const proven = yield* Effect.result(proveInstallation(settings.success, installationId, code));
 
   if (Result.isFailure(proven)) {
-    // Note that only the failure's kind is logged, never the code or a token.
     yield* Effect.logWarning("Sentry did not prove an installation", proven.failure);
 
     return LANDED_ON_PROOF_FAILURE[proven.failure];
@@ -234,25 +203,24 @@ const installedLanding = Effect.fn("web/sentryInstalledLanding")(function* (
     : INTEGRATION_LANDING_STATUS.ALREADY_CONNECTED;
 });
 
-/** GET: the Redirect URL. Whatever Sentry sent, the browser lands on the page with a word. */
-const installedEndpoint = Effect.gen(function* () {
-  const query = yield* requestQuery;
+const installedEndpoint = (seams: InstallCallbackSeams) =>
+  Effect.gen(function* () {
+    const request = yield* requestOf;
 
-  const status = yield* installedLanding(query).pipe(
-    Effect.catch(() => Effect.succeed(INTEGRATION_LANDING_STATUS.UNAVAILABLE)),
-  );
+    const status = yield* installedLanding(seams, request).pipe(
+      Effect.catch(() => Effect.succeed(INTEGRATION_LANDING_STATUS.UNAVAILABLE)),
+    );
 
-  return HttpServerResponse.redirect(integrationLandingPath(SENTRY, status), {
-    status: SEE_OTHER,
+    return HttpServerResponse.redirect(integrationLandingPath(SENTRY, status), {
+      status: SEE_OTHER,
+    });
   });
-});
 
-/** The route: the Redirect URL, and the hosted vocabulary's own refusal for any other path. */
-export function sentryInstallApp(): WebRoutes<
-  DatabaseServices | SentryApp | HttpClient.HttpClient
-> {
+export function sentryInstallApp(
+  seams: InstallCallbackSeams,
+): WebRoutes<DatabaseServices | SentryApp | HttpClient.HttpClient> {
   return Layer.mergeAll(
-    HttpRouter.add(ANY_METHOD, HOSTED_SERVICE_PATH.SENTRY_INSTALLED, installedEndpoint),
+    HttpRouter.add(ANY_METHOD, HOSTED_SERVICE_PATH.SENTRY_INSTALLED, installedEndpoint(seams)),
     hostedNotFoundRoute,
   );
 }

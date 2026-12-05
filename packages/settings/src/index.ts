@@ -51,9 +51,11 @@ export {
   experimentOn,
   experimentScope,
   experimentsIn,
+  GEMINI_GRADUATED_AT,
   GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   GRADUATED_WORKSPACE_EXPERIMENT,
   type GraduatedWorkspaceExperiment,
+  HARNESS_SWITCH_GRADUATED_AT,
   isExperiment,
   isWorkspaceExperiment,
   LISTED_EXPERIMENTS,
@@ -204,13 +206,17 @@ export {
 } from "./schema-access.js";
 
 export {
-  GITHUB_PURPOSE,
+  joinedTeamOf,
   SETUP_GATE,
   SETUP_STEP,
   type SetupGate,
   type SetupStep,
+  setupAtOf,
   setupGate,
+  setupInvitedOf,
+  setupPlaceOf,
   setupSteps,
+  setupStepsOn,
 } from "./setup-model.js";
 
 export {
@@ -221,6 +227,8 @@ export {
   setupPlaceFrom,
   setupPlaceStored,
 } from "./setup-place.js";
+
+export { SETUP_AUDIENCE_CHOICES, SETUP_WORDS } from "./setup-words.js";
 
 export {
   isSoundWhen,

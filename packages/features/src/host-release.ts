@@ -1,23 +1,11 @@
-/**
- * host-release.ts -- the host daemon's release the install script serves: its version and each tarball's SHA-256, and where CI publishes them.
- *
- * CI builds one tarball per platform and architecture a host runs on and
- * publishes them to a GitHub release of their own, tagged `host-v<version>`
- * (`.github/workflows/release-host.yml`, `apps/host/scripts/package.ts`),
- * never marked the repository's latest, since the desktop's download link
- * and its updater read that one. The web app serves the install script with
- * the release named here written into it
- * (`packages/service/src/agents/host-install-script-app.ts`), which checks the
- * tarball it downloads against the digest it carries before
- * anything of it is installed. A release moves `HOST_RELEASE` whole, its
- * digests read off the release CI published, as a tool's pin moves
- * (`@repo/agent-runner/pins`).
- */
+export const RELEASE_REPOSITORY = "ReviewStage/vespin";
 
-/** The repository whose releases carry the host's tarballs. */
-const RELEASE_REPOSITORY = "ReviewStage/vespin";
+export const HOST_INSTALL_PATH = {
+  COMMAND_LINK: [".local", "bin", "vespin-host"],
+  RELEASES: [".local", "share", "vespin-host"],
+  STATE: [".local", "state", "vespin-host"],
+} as const;
 
-/** Each platform and architecture the host is released for, as its tarball's name spells it. */
 export const HOST_TARGET = {
   LINUX_X64: "linux-x64",
   LINUX_ARM64: "linux-arm64",
@@ -26,11 +14,6 @@ export const HOST_TARGET = {
 
 export type HostTarget = (typeof HOST_TARGET)[keyof typeof HOST_TARGET];
 
-/**
- * A published release of the host daemon: its version, and each target's
- * tarball by its SHA-256 in hex. A Mac's is optional, since the releases
- * before the first Mac package (`host-v0.1.0`) carry none.
- */
 export interface HostRelease {
   readonly VERSION: string;
   readonly SHA256: {
@@ -40,30 +23,23 @@ export interface HostRelease {
   };
 }
 
-/**
- * The release the install script installs; none until the first is
- * published, and the script served meanwhile says there is none yet.
- */
 export const HOST_RELEASE: HostRelease | undefined = {
-  VERSION: "0.16.0",
+  VERSION: "0.20.0",
   SHA256: {
-    [HOST_TARGET.LINUX_X64]: "76dded47d92ad2769c065040ed04f801c1e25d941ea0e917c6cb0849306d089b",
-    [HOST_TARGET.LINUX_ARM64]: "aa5f7345d64ac89a5a877bb58d52be82b2aa81a101ce1d240a187026d43faef4",
-    [HOST_TARGET.DARWIN_ARM64]: "6987ee164f07219107fe70206fada91ed5b5e585c63af3419ad751db304bbc88",
+    [HOST_TARGET.LINUX_X64]: "ca60b53dbd31ff3cb20f8f35f4890ab75bc7fc42962314b38a9025fe80e19366",
+    [HOST_TARGET.LINUX_ARM64]: "7b486229f815a6b565caf8e03d41ef7a4c731f8bb0c608f6f0babc2ef6e7c46b",
+    [HOST_TARGET.DARWIN_ARM64]: "b16e12433ccf7c214660e20cb57e5e91552c7ddd53574c3b51e4bc17678a7d80",
   },
 };
 
-/** The release's tag, apart from the desktop's `v<version>`. */
 function hostReleaseTag(version: string): string {
   return `host-v${version}`;
 }
 
-/** One target's tarball, by its file name, whose one top folder is `vespin-host`. */
 export function hostTarballName(version: string, target: HostTarget): string {
   return `vespin-host-${version}-${target}.tar.gz`;
 }
 
-/** Where the release keeps one target's tarball. */
 export function hostTarballUrl(version: string, target: HostTarget): string {
   return `https://github.com/${RELEASE_REPOSITORY}/releases/download/${hostReleaseTag(version)}/${hostTarballName(version, target)}`;
 }

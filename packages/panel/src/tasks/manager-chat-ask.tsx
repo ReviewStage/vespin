@@ -1,30 +1,3 @@
-/**
- * manager-chat-ask.tsx -- a Manager's ask on the chat message it stands on: answered in the message's thread's box while it waits on the reader, held still under the message while it waits on someone else, and as the answer left it once answered.
- *
- * A Manager's chat message whose id is the key of one of that Manager's own
- * Inbox items (`@repo/features/manager-chat-ask`) carries the item's ask.
- * The Manager's page reads its items as its Inbox tab does
- * (`use-task-inbox.ts`) and hands them down by the message they stand on
- * (`ManagerAsksProvider`), so the chat and its threads read the same items
- * the Inbox does, and an answer moves them all together.
- *
- * The message may be a thread's root or a reply in it. In its thread, an
- * open ask waiting on the reader stands in the thread's box exactly as an Inbox thread's box holds it: the Inbox's own
- * box (`inbox-answer-box.tsx`) with the ask's controls over its field, which
- * then asks to "Add a note", and Send answering through the Inbox's answer
- * act with the note beside it (`TaskInboxControl.onMessage`). Once answered,
- * the thread's box is the chat's again, and the answer stands on the
- * message as the Inbox's answered card. An ask waiting on another member
- * stands under the message with nothing to press, saying whom it waits on.
- *
- * An open ask is resolved without an answer as the Inbox resolves one, by
- * its Resolve (`inbox-close.tsx`), from the menus of the message it stands
- * on (`useMessageResolve`) and the × over its controls in the thread's box:
- * the item closes at once, with Undo, the Manager hears it was resolved
- * without an answer, and the thread's mark and the Inbox's count let go
- * of it as they read the item closed.
- */
-
 import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
@@ -37,12 +10,13 @@ import {
   type ChatThreadReplies,
   chatAskOf,
   chatThreadAsk,
-  chatThreadReplies,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
+import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
+import { chatRowThreadReplies } from "@repo/features/manager-chat-thread-summary";
 import type { ManagerChatLine } from "@repo/features/manager-chat-view";
+import { heldValue } from "@repo/host/held-read";
 import { type MetaReasonValue, STATUS_TONE, useMinute } from "@repo/ui";
-import { useQuery } from "@tanstack/react-query";
 import { Equal } from "effect";
 import {
   createContext,
@@ -57,7 +31,7 @@ import {
 import { createPortal } from "react-dom";
 import { type DraftPlace, type DraftWriter, useDraftWriter } from "../composer-drafts.js";
 import type { MenuAction } from "../desktop/action-menu.js";
-import { managerThreadsQuery } from "../live-reads.js";
+import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { HeldReplies } from "./held-reply.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
@@ -79,34 +53,19 @@ import { useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
 import type { TasksControl } from "./use-tasks-tab.js";
 
-/** What a Manager's page hands its chat of its asks: its items by the message each stands on, and the Inbox's doors that answer them. */
 export interface ManagerAsks {
-  /** The Manager's own items that stand on a chat message, root or reply, by the message's id (`chatAsksByMessage`). */
   readonly byMessage: ReadonlyMap<string, InboxItem>;
-  /** The Manager's items as its Inbox tab reads and answers them. */
   readonly inbox: TaskInboxControl;
-  /** The agents' doors the box's model chip and servers change the Manager through. */
   readonly agents: AgentsControl;
-  /** The account reading the chat; none before it is known. */
   readonly readerId: string | undefined;
-  /** The Manager's workspace, whose read marks an ask opened moves. */
   readonly workspaceId: string;
-  /** The Inbox's Resolve, which settles an open ask without an answer, with Undo (`useInboxResolver`). */
   readonly onResolve: InboxResolver;
 }
 
 const ManagerAsksContext = createContext<ManagerAsks | undefined>(undefined);
 
-/** Hands a Manager's chat its asks. */
 export const ManagerAsksProvider = ManagerAsksContext.Provider;
 
-/**
- * The Inbox's Resolve of the chat message `messageId`, as its menus offer
- * it (`resolveAction`): the item it carries resolved without an answer,
- * with Undo, while that item stands open; none for a message that carries
- * none open, or outside a Manager's page. Note that each message resolves
- * its own item alone, so a thread holding several open asks keeps the rest.
- */
 export function useMessageResolve(messageId: string): MenuAction | undefined {
   const asks = useContext(ManagerAsksContext);
   const item = asks?.byMessage.get(messageId);
@@ -116,37 +75,32 @@ export function useMessageResolve(messageId: string): MenuAction | undefined {
     : resolveAction([item], asks.onResolve);
 }
 
-/** The asks of the Manager whose chat is drawn; none outside a Manager's page or card. */
 export function useChatAsks(): ManagerAsks | undefined {
   return useContext(ManagerAsksContext);
 }
 
-/**
- * The replies of the thread on the chat message `root`, its chat `replies`
- * read, as its summary says them (`chatThreadReplies`): its chat replies and
- * the answers its asks were given in the Inbox, which its tab lays among
- * them as their writers' own (`threadRowsOf`), so the summary counts and
- * faces what the tab draws. Outside a Manager's page or card, its chat
- * replies alone.
- */
+const NO_IDS: readonly string[] = [];
+
 export function useThreadReplies(
   root: string,
   replies: readonly ManagerChatLine[],
+  summary?: ManagerChatThreadSummary | undefined,
 ): ChatThreadReplies {
   const asks = useContext(ManagerAsksContext);
   const messages = replies.map(({ message }) => message);
+  const asked = summary?.asked ?? NO_IDS;
 
-  // The asks the thread's root and replies carry, each with its Inbox thread, whose answers stand among its replies.
-  const threadAsks = [root, ...messages.map(({ id }) => id)].flatMap((id) => {
-    const item = asks?.byMessage.get(id);
+  const threadAsks = [...new Set([root, ...messages.map(({ id }) => id), ...asked])].flatMap(
+    (id) => {
+      const item = asks?.byMessage.get(id);
 
-    return item === undefined ? [] : [chatThreadAsk(item, item.thread ?? [])];
-  });
+      return item === undefined ? [] : [chatThreadAsk(item, item.thread ?? [])];
+    },
+  );
 
-  return chatThreadReplies(messages, threadAsks);
+  return chatRowThreadReplies(messages, threadAsks, summary);
 }
 
-/** The ask waiting on the reader that the latest of `messages` carrying one carries; none where none waits on them. */
 function readerAskOf(
   asks: ManagerAsks,
   messages: readonly string[],
@@ -161,7 +115,6 @@ function readerAskOf(
   return undefined;
 }
 
-/** The item the latest of `messages` carrying an ask stands for; none where none carries one. */
 function latestItemOf(asks: ManagerAsks, messages: readonly string[]): InboxItem | undefined {
   return messages
     .toReversed()
@@ -169,14 +122,6 @@ function latestItemOf(asks: ManagerAsks, messages: readonly string[]): InboxItem
     .find((item) => item !== undefined);
 }
 
-/**
- * The mark of the Manager `agentId`'s thread whose `messages` the chat
- * holds, its root first: why it needs the reader by the feed's own rule
- * (`managerThreadNeed`), an ask of it, a mention of them, or a reminder
- * come due, read off its asks and its row of the threads read, so the chat
- * marks a thread exactly where the Inbox counts it; else where its asks
- * stand. None outside a Manager's page.
- */
 export function useThreadMark(
   agentId: string,
   messages: readonly string[],
@@ -185,10 +130,9 @@ export function useThreadMark(
   const now = useMinute();
   const root = messages[0];
 
-  const { data: thread } = useQuery({
-    ...managerThreadsQuery(asks?.readerId),
-    select: (page) => page.threads.find((each) => each.agentId === agentId && each.rootId === root),
-  });
+  const thread = heldValue(useHeld(managerThreadsQuery(asks?.readerId)))?.threads.find(
+    (each) => each.agentId === agentId && each.rootId === root,
+  );
 
   if (asks === undefined) return undefined;
 
@@ -208,7 +152,6 @@ export function useThreadMark(
       };
 }
 
-/** The ask the chat message `messageId` carries, where it stands for the reader; none for a message that asks nothing. */
 function useChatAsk(messageId: string): { asks: ManagerAsks; ask: ChatAsk } | undefined {
   const asks = useContext(ManagerAsksContext);
   const item = asks?.byMessage.get(messageId);
@@ -217,22 +160,12 @@ function useChatAsk(messageId: string): { asks: ManagerAsks; ask: ChatAsk } | un
   return asks === undefined || ask === undefined ? undefined : { asks, ask };
 }
 
-/**
- * The ask a Manager's message carries, under its words, while it waits on
- * another member: its controls held still and whom it waits on, as the
- * Inbox's thread draws an ask waiting on someone else (`HeldControls`,
- * `WaitingMarker`). Nothing while it waits on the reader, whose thread's
- * box holds it, nor once answered, since the answer stands in the thread
- * as its writer's own message (`AskAnswerMessage`), nor for a message that
- * asks nothing.
- */
 export function ChatMessageAsk({ messageId }: { messageId: string }): React.JSX.Element | null {
   const found = useChatAsk(messageId);
 
   if (found?.ask.kind !== CHAT_ASK.OTHER) return null;
   const { asks, ask } = found;
 
-  // Note that the ask stands inside the item's pictures, so the media its options carry are read and open as in the Inbox.
   return (
     <InboxPictures itemId={ask.item.id} control={asks.inbox.images}>
       <div className="flex min-w-0 flex-col gap-block-gap pt-tight-gap" data-chat-ask="">
@@ -243,12 +176,6 @@ export function ChatMessageAsk({ messageId }: { messageId: string }): React.JSX.
   );
 }
 
-/**
- * Opens a Manager's ask where it is answered: the Manager's page, on
- * Messages, with the thread of the message it stands on open beside the
- * chat, the message brought into view; answers whether `item` was one, so
- * any other item opens as its row opens it.
- */
 export function useOpenManagerAsk(
   tasks: Pick<TasksControl, "agentView" | "onRevealMessage">,
 ): (item: Pick<InboxItem, "agentId" | "key">) => boolean {
@@ -268,15 +195,8 @@ export function useOpenManagerAsk(
   };
 }
 
-/** An ask waiting on the reader, as the box holding it takes it. */
 type ReaderAsk = Extract<ChatAsk, { kind: typeof CHAT_ASK.READER }>["ask"];
 
-/**
- * An Inbox item's box off the Inbox's own pane, as a feed card on a task's
- * thread and a Manager's thread holding an ask draw it, the one way: the
- * Inbox's box, the ask waiting on the reader inside it, its controls
- * over the field, Enter in a field of theirs sending the box.
- */
 export function ItemReplyBox({
   inbox,
   agents,
@@ -286,31 +206,21 @@ export function ItemReplyBox({
   agent,
   keywords,
   replyScope,
-  threadReply = false,
   onResolve,
 }: {
   inbox: TaskInboxControl;
   agents: AgentsControl;
   readerId: string | undefined;
   item: InboxItem;
-  /** The ask waiting on the reader, which the box holds; none where none waits on them. */
   ask: ReaderAsk | undefined;
   agent: AgentSummary | undefined;
-  /** The words a dictation into the box, or a field of the ask's, is likely to say. */
   keywords: readonly string[];
-  /** The thread whose words the box stands Reply over, quoting them in. */
   replyScope: RefObject<HTMLElement | null>;
-  /** Whether the box replies in a Manager's thread, which leaves out what acts on the Manager itself (`threadReplyBox`). */
-  threadReply?: boolean | undefined;
-  /** The Inbox's Resolve, which the ask's × at its top end presses, as the Inbox's own pane offers it (`QuestionResolve`); none where the box offers none. */
   onResolve?: InboxResolver | undefined;
 }): React.JSX.Element {
   const pane = useRef<HTMLDivElement>(null);
-  // Note that an ask of words alone has no controls, so the box stands plain and its words answer it.
   const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
-  // Note that the controls write the picks alone, never the words, which the box reads and writes where it stands.
   const onDraft = (next: InboxDraft) => inbox.onPicks(item, next);
-  // The number keys pick the ask's options only where the place the box stands in gives them, a feed card the keyboard stands on or a thread's tab that has it.
   const keys = useContext(OptionKeysContext);
 
   useOptionNumbers({
@@ -361,29 +271,17 @@ export function ItemReplyBox({
         keywords={keywords}
         replyScope={replyScope}
         onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
-        threadReply={threadReply}
       />
     </div>
   );
 }
 
-/** How the chat's own box sends words and files as the reader's message in the thread, as its row draws it while it goes and once sent, handing any the host never heard back to `unheard`. */
 export type ThreadSender = (
   text: string,
   attachments: readonly AgentAttachment[],
   unheard: (went: UnheardWords) => void,
 ) => void;
 
-/**
- * The thread's box while one of its messages' asks waits on the reader: the
- * Inbox's own box, its controls over the field, and the replies the window
- * holds on the ask's item over it, each drawn as the message it becomes
- * (`HeldReplies`): an answer that did not go, since one on its way is drawn
- * answered under its ask. Note that words that answer
- * nothing go as the chat's own message in the thread (`inThread`), since a
- * Manager's chat draws no plain reply on its ask's item, and the ask keeps
- * waiting; only an answer goes to the item.
- */
 function AskBox({
   asks,
   item,
@@ -414,7 +312,6 @@ function AskBox({
           return;
         }
 
-        // Note that the box lets go of the words it sent at once, as the Inbox's does, keeping the picks with the ask, and takes back ahead of what it then holds any the host never heard, since the chat's own box stands hidden while the ask waits.
         const place = asked.placeOf(on);
         writer.update(place, (was) => ({ ...was, text: "", attachments: [] }));
         inThread(message.text, message.attachments, (went) =>
@@ -442,30 +339,21 @@ function AskBox({
         agent={agent}
         keywords={agents.keywords}
         replyScope={replyScope}
-        threadReply
         onResolve={asks.onResolve}
       />
     </InboxPictures>
   );
 }
 
-/** Which box stands in a Manager's thread: an Inbox item's holding its ask, or none for the chat's own, and where it keeps its draft. */
 interface StandingBox {
   readonly itemId: string | undefined;
   readonly place: DraftPlace;
 }
 
-/** The chat's own box of the thread `messages` lead with, standing. */
 function chatBoxStanding(agent: AgentSummary, messages: readonly string[]): StandingBox {
   return { itemId: undefined, place: agentDraftPlace(agent.taskId, agent.id, messages[0]) };
 }
 
-/**
- * Moves the words and files a box holds into the box that stands in its
- * place, after any words already there, and takes them out of the first,
- * so the reader's words go wherever the box does. The picks an ask's
- * controls hold stay with the ask.
- */
 function carryWords(writer: DraftWriter, from: DraftPlace, to: DraftPlace): void {
   const moved = writer.heldAt((place) => Equal.equals(place, from));
 
@@ -479,13 +367,6 @@ function carryWords(writer: DraftWriter, from: DraftPlace, to: DraftPlace): void
   writer.update(from, (was) => ({ ...was, text: "", attachments: [] }));
 }
 
-/**
- * The box at the foot of a Manager's thread: the Inbox's box holding the
- * ask the latest of the thread's `messages` carries while it waits on the
- * reader, root or reply alike, its words that answer nothing sent as the
- * chat's own (`inThread`), else `chatBox`, the chat's own box replying in
- * the thread.
- */
 export function ChatThreadBox({
   messages,
   shown: onScreen,
@@ -495,22 +376,16 @@ export function ChatThreadBox({
   inThread,
   askAt,
 }: {
-  /** The thread's messages by id, its root first. */
   messages: readonly string[];
-  /** Whether the thread is on screen, which alone reads its ask's item. */
   shown: boolean;
   agent: AgentSummary;
-  /** The thread whose words the box stands Reply over, quoting them in. */
   replyScope: RefObject<HTMLElement | null>;
   chatBox: ReactNode;
-  /** How `chatBox` sends words as the reader's message in the thread, which the ask's box sends words that answer nothing by. */
   inThread: ThreadSender;
-  /** Where in the thread's log the ask's box stands whole, its controls over its field, so it scrolls with the thread's words after the last of them, as the thread's side pane draws it: null for the moment before that place is drawn, where it stands nowhere; none where it stands here, in the thread's foot. */
   askAt?: HTMLElement | null | undefined;
 }): ReactNode {
   const asks = useContext(ManagerAsksContext);
   const asking = asks === undefined ? undefined : readerAskOf(asks, messages);
-  // Note that the thread on screen is the ask's own place, so its latest item is read as an Inbox item opened is, and never while it is hidden.
   const shown = asks === undefined || !onScreen ? undefined : latestItemOf(asks, messages);
 
   const marks = useInboxReadMarks({
@@ -525,7 +400,6 @@ export function ChatThreadBox({
     marks,
   });
 
-  // Note that the words in the box carry across as the ask comes and goes, so a box swapped for the other never takes them from the reader.
   const wanted: StandingBox =
     asks === undefined || asking === undefined
       ? chatBoxStanding(agent, messages)
@@ -540,7 +414,6 @@ export function ChatThreadBox({
     setStanding(wanted);
   });
 
-  // Note that while the box moves nothing stands, for the frame before the paint, so the box it moves to mounts on the words carried in.
   if (moves) return null;
 
   if (asks === undefined || asking === undefined) return chatBox;
@@ -560,15 +433,6 @@ export function ChatThreadBox({
   );
 }
 
-/**
- * Draws `children` at `at`, in place where `at` is none, and nowhere while
- * it is null. Note that they are drawn once, through a portal into one box
- * of their own that a move carries from place to place, so nothing in them
- * is drawn anew as they move: a dictation running in the field goes on.
- * The control that held the keyboard as the move began takes it back where
- * it lands, where nothing took it meanwhile, since leaving the document
- * blurs it.
- */
 function MovingBox({
   at,
   children,
@@ -583,18 +447,14 @@ function MovingBox({
     return made;
   });
 
-  // Where the box stands while `at` is none.
   const foot = useRef<HTMLDivElement>(null);
-  // Where the box stood as last drawn, and the control that held the keyboard as it moved from there.
   const drawnAt = useRef(at);
   const carried = useRef<HTMLElement | undefined>(undefined);
 
-  // Note that the move is read as it is drawn, before it blurs the control it carries, so a control the reader left, by Escape or otherwise, is never focused again.
   if (drawnAt.current !== at) {
     drawnAt.current = at;
     const held = document.activeElement;
 
-    // Note that a move through the moment the log's place is not yet drawn keeps the control it carries until one lands.
     if (carried.current === undefined && held instanceof HTMLElement && box.contains(held)) {
       carried.current = held;
     }
@@ -613,13 +473,11 @@ function MovingBox({
     carried.current = undefined;
     const holder = document.activeElement;
 
-    // Note that the keyboard is taken back only where nothing holds it now, so a move never takes it from elsewhere.
     if (holder !== null && holder !== document.body && holder.isConnected) return;
 
     if (was.isConnected) was.focus();
   }, [at, box]);
 
-  // Note that the box leaves with the ask, wherever it stands.
   useLayoutEffect(() => () => box.remove(), [box]);
 
   return (

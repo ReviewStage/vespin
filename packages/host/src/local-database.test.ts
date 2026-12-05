@@ -1,4 +1,3 @@
-// local-database.test.ts -- the account's local database on real `node:sqlite`: its tables and its file's mode, its cached lists cleared and its queues kept across a moved schema hash, its folder forgotten, one account's never another's, and a missing binding answered as a typed failure.
 import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
@@ -6,7 +5,10 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { Effect, Exit, Layer, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { afterEach, vi } from "vitest";
-import { forgetLocalDatabase, openLocalDatabase } from "./local-database.js";
+import { localHeldKept } from "./held-kept.js";
+import { KEPT_LIST } from "./kept-lists.js";
+import { openLocalDatabase } from "./local-database.js";
+import { localRows } from "./local-rows.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 
 const ACCOUNT = "account-1";
@@ -15,11 +17,9 @@ const platform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqlite
 
 afterEach(() => vi.restoreAllMocks());
 
-/** The account's database file under `root`, as the plan names it. */
 const databaseFile = (root: string, accountId: string) =>
   Effect.map(Path.Path, (path) => path.join(root, "accounts", accountId, "local.sqlite"));
 
-/** How many rows `table` holds in the database `open` answers. */
 const count = (root: string, accountId: string, table: string) =>
   Effect.scoped(
     Effect.map(
@@ -28,7 +28,6 @@ const count = (root: string, accountId: string, table: string) =>
     ),
   );
 
-/** One row in each table, as the later leaves will write them. */
 const filled = (root: string, accountId: string) =>
   Effect.scoped(
     Effect.map(openLocalDatabase(root, accountId), (database) => {
@@ -61,46 +60,67 @@ it.effect("opens a database the user alone may read, holding every table", () =>
       ),
     );
 
-    assert.deepEqual(tables, ["cursor", "held", "meta", "outbox", "refused", "row"]);
+    assert.deepEqual(tables, ["cursor", "held", "held_read", "meta", "outbox", "refused", "row"]);
     const info = yield* fileSystem.stat(yield* databaseFile(root, ACCOUNT));
     assert.equal(info.mode & 0o777, 0o600);
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
-it.effect(
-  "keeps the lists at the same row shapes, and clears them but not the queues at others",
-  () =>
-    Effect.gen(function* () {
-      const root = yield* temporaryDirectoryScoped();
-      yield* filled(root, ACCOUNT);
-
-      assert.equal(yield* count(root, ACCOUNT, "row"), 1);
-
-      // An older build's shapes, as a database it kept would hold them.
-      yield* Effect.scoped(
-        Effect.map(openLocalDatabase(root, ACCOUNT), (database) =>
-          database.prepare("UPDATE meta SET value = ?").run("older shapes"),
-        ),
-      );
-
-      const after = yield* Effect.all(
-        ["row", "held", "cursor", "outbox", "refused"].map((table) => count(root, ACCOUNT, table)),
-      );
-
-      assert.deepEqual(after, [0, 0, 0, 1, 1]);
-    }).pipe(Effect.scoped, Effect.provide(platform)),
-);
-
-it.effect("forgets the account's folder", () =>
+it.effect("keeps the kept rows and held reads an older build left at older shapes", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped();
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
+    const { name: read, kind } = KEPT_LIST.SIDEBAR_PINS;
+    const pins = { read, kind, workspace: undefined };
+    const pin = { repository: "acme/widgets", pinnedAt: 1 };
+    const held = { read: "memories", version: 1, key: "workspace-1" };
+    const answer = '"older \u{1F642}"';
+
     yield* filled(root, ACCOUNT);
+    yield* Effect.scoped(
+      Effect.map(openLocalDatabase(root, ACCOUNT), (database) => {
+        database.exec(`
+          DELETE FROM meta;
+          INSERT INTO meta VALUES ('schemaHash', 'older shapes');
+          DROP TABLE held_read;
+          CREATE TABLE held_read (
+            read TEXT NOT NULL,
+            key TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            at INTEGER NOT NULL,
+            json TEXT NOT NULL,
+            PRIMARY KEY (read, key)
+          ) WITHOUT ROWID;
+        `);
+        database
+          .prepare("INSERT INTO held_read VALUES (?, ?, ?, ?, ?)")
+          .run(held.read, held.key, held.version, 1, answer);
+        database
+          .prepare("INSERT INTO row VALUES (?, ?, ?)")
+          .run(pins.kind, pin.repository, JSON.stringify(pin));
+        database.prepare("INSERT INTO row VALUES (?, ?, ?)").run(pins.kind, "gone/shape", "{}");
 
-    yield* forgetLocalDatabase(root, ACCOUNT);
+        for (const [position, key] of [pin.repository, "gone/shape"].entries())
+          database
+            .prepare("INSERT INTO held VALUES (?, ?, ?, ?, ?)")
+            .run(pins.read, "", pins.kind, key, position);
+        database.prepare("INSERT INTO cursor VALUES (?, ?, ?)").run(pins.read, "", '"7"');
+      }),
+    );
 
-    assert.equal(yield* fileSystem.exists(path.join(root, "accounts", ACCOUNT)), false);
+    const [loaded, kept, size] = yield* Effect.scoped(
+      Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) =>
+        Effect.all([
+          localRows(database).loaded(pins),
+          localHeldKept(database).loaded(held),
+          Effect.sync(() => database.prepare("SELECT size FROM held_read").all()[0]?.size),
+        ]),
+      ),
+    );
+
+    assert.deepEqual(loaded, { rows: [pin], cursor: undefined });
+    assert.equal(kept, answer);
+    assert.equal(size, answer.length);
+    assert.equal(yield* count(root, ACCOUNT, "outbox"), 1);
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
@@ -117,13 +137,64 @@ it.effect("never opens another account's database", () =>
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
-it.effect("fails as a typed error where Node ships no node:sqlite", () =>
+it.effect("keeps and loads held reads in a database an older build kept them in", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped();
-    vi.spyOn(process, "getBuiltinModule").mockReturnValue(undefined);
+    const name = { read: "memories", version: 1, key: "workspace-1" };
 
-    const error = yield* Effect.flip(Effect.scoped(openLocalDatabase(root, ACCOUNT)));
+    yield* Effect.scoped(
+      Effect.map(openLocalDatabase(root, ACCOUNT), (database) => {
+        database.exec(`
+          DROP TABLE held_read;
+          CREATE TABLE held_read (
+            read TEXT NOT NULL,
+            key TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            at INTEGER NOT NULL,
+            json TEXT NOT NULL,
+            PRIMARY KEY (read, key)
+          ) WITHOUT ROWID;
+        `);
+        database
+          .prepare("INSERT INTO held_read VALUES (?, ?, ?, ?, ?)")
+          .run(name.read, name.key, name.version, 1, '"older"');
+      }),
+    );
 
-    assert.equal(error._tag, "LocalDatabaseFailed");
+    const loaded = yield* Effect.scoped(
+      Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) => {
+        const held = localHeldKept(database);
+
+        return Effect.andThen(
+          held.kept(name, '"newer"', { entries: 10, characters: 1024 }),
+          held.loaded(name),
+        );
+      }),
+    );
+
+    assert.equal(loaded, '"newer"');
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.effect("lets go of a held read an older build kept in a sized table at the next open", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    const name = { read: "memories", version: 1, key: "workspace-1" };
+
+    yield* Effect.scoped(
+      Effect.map(openLocalDatabase(root, ACCOUNT), (database) =>
+        database
+          .prepare("INSERT INTO held_read (read, key, version, at, json) VALUES (?, ?, ?, ?, ?)")
+          .run(name.read, name.key, name.version, 1, '"unsized"'),
+      ),
+    );
+
+    const loaded = yield* Effect.scoped(
+      Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) =>
+        localHeldKept(database).loaded(name),
+      ),
+    );
+
+    assert.equal(loaded, undefined);
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );

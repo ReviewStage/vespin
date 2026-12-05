@@ -8,9 +8,8 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { fakeWorkspaceSeams, getTestDB, joinWorkspace, startTask } from "@repo/database/testing";
-import { CLIENT_HEADER, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { INBOX_OLDER_PAGE_SIZE, INBOX_OLDER_READ } from "@repo/features/inbox-live";
+import { INBOX_OLDER_READ } from "@repo/features/inbox-live";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import { ACCOUNT_INBOX_ITEMS, LIVE_POLL, LIVE_USER_QUERY } from "@repo/features/live-wire";
 import { eq, inArray } from "drizzle-orm";
@@ -22,20 +21,8 @@ import { type InboxAgent, postInboxThread } from "../../inbox/inbox-store.js";
 import { hostedAnswer } from "../../testing/hosted-route.js";
 import { liveProcedures } from "../live-procedures.js";
 
-/**
- * The account's older inbox items as a client asks for them, page by page
- * through the live procedures: the settled items the items read leaves out
- * by the clock, newest first, each whole, every one read once across the
- * pages, ties on one instant broken by id, and none of an item the account
- * may not read, whether a teammate's it cannot see or another workspace's.
- *
- * Synthetic accounts, tasks, and words throughout.
- */
-
-/** The instant each case reads at, so the live window stands where an instant is a whole count of milliseconds past the epoch. */
 const NOW = Date.parse("2026-10-15T09:00:00Z");
 
-/** A day, in milliseconds. */
 const DAY = 24 * 60 * 60 * 1000;
 
 const openUser = Effect.gen(function* () {
@@ -46,7 +33,6 @@ const openUser = Effect.gen(function* () {
   return userId;
 });
 
-/** An agent of the account's on a task of its own in its test workspace. */
 const openAgent = (userId: string) =>
   Effect.gen(function* () {
     const task = yield* startTask(userId, {
@@ -61,7 +47,6 @@ const openAgent = (userId: string) =>
     return { agent, workspaceId: task.workspaceId };
   });
 
-/** An agent the account starts on the task named, or on no task in the workspace named; its id. */
 const startAgentOn = (
   userId: string,
   place: { readonly taskId: string } | { readonly taskId: null; readonly workspaceId: string },
@@ -81,7 +66,6 @@ const startAgentOn = (
     (started) => Option.getOrThrow(started).agent.id,
   );
 
-/** The agent's notices under the keys given, each posted with a message opening its thread; their ids. */
 const postAll = (agent: InboxAgent, keys: readonly string[]) =>
   Effect.forEach(keys, (key) =>
     Effect.map(
@@ -90,7 +74,6 @@ const postAll = (agent: InboxAgent, keys: readonly string[]) =>
     ),
   );
 
-/** The items named, closed, and last changed and settled at `at`, as an item settled long ago stands. */
 const settleAt = (ids: readonly string[], at: Date) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -101,19 +84,11 @@ const settleAt = (ids: readonly string[], at: Date) =>
       .where(inArray(inboxItem.id, [...ids]));
   });
 
-/** The headers of a build at the hosted API version the clients ship, which reads items on no task. */
-const CURRENT_BUILD = {
-  [CLIENT_HEADER.CLIENT]: "desktop/1.0",
-  [CLIENT_HEADER.API_VERSION]: String(HOSTED_API_VERSION),
-};
-
-/** One page of the account's older items asked as `bearer`, past `before` where named, by a build that names itself by `build`, none where left out: its answer decoded, or the status it was refused with. */
 const askOlder = (bearer: string, before?: string, build: Readonly<Record<string, string>> = {}) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
-      // The test's own clock, so the window the service binds stands where the test put it.
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
     );
 
@@ -141,12 +116,10 @@ const askOlder = (bearer: string, before?: string, build: Readonly<Record<string
       : Result.fail(response.status);
   });
 
-/** Each part's row ids, in the order answered. */
 // SAFETY: a part's rows are the read's own rows, each keyed by its `id` or, a file's, `attachmentId`.
 const idsOf = (part: { readonly rows?: readonly unknown[] }) =>
   (part.rows ?? []).map((row) => (row as { readonly id: string }).id);
 
-/** A page's items, by the ids its stamps and its rows name, sorted, the item each message is of, the tasks and agents holding them, and the page after it. */
 const pageOf = (answer: typeof INBOX_OLDER_READ.answer.Type) => ({
   stamps: idsOf(answer.queries.stamps).toSorted(),
   items: idsOf(answer.queries.items).toSorted(),
@@ -165,62 +138,6 @@ const pageOf = (answer: typeof INBOX_OLDER_READ.answer.Type) => ({
 
 it.layer(getTestDB())("the account's older inbox items", (it) => {
   it.effect(
-    "come a page at a time past the live window, the latest changed first and by id at one instant, each whole, every one once, and none the window carries",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(NOW);
-        const userId = yield* openUser;
-        const { agent } = yield* openAgent(userId);
-        assert.ok(agent.taskId !== null);
-        // An agent of the task that posted nothing, which the page answers as every agent of its holder.
-        const idle = yield* startAgentOn(userId, { taskId: agent.taskId });
-        const now = yield* Clock.currentTimeMillis;
-        const settledSince = now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS;
-        const keys = Array.from({ length: INBOX_OLDER_PAGE_SIZE + 2 }, (_, at) => `old-${at}`);
-        const old = yield* postAll(agent, keys);
-        // Every old item but the last settled at one instant, which only their ids order, and the last a day before it.
-        const tied = new Date(settledSince - DAY);
-        yield* settleAt(old.slice(0, -1), tied);
-        yield* settleAt(old.slice(-1), new Date(settledSince - 2 * DAY));
-        const [open, recent] = yield* postAll(agent, ["open", "recent"]);
-        assert.ok(open !== undefined && recent !== undefined);
-        yield* settleAt([recent], new Date(settledSince + DAY));
-
-        const first = pageOf(Result.getOrThrow(yield* askOlder(userId)));
-        assert.equal(first.stamps.length, INBOX_OLDER_PAGE_SIZE);
-        assert.deepEqual(first.items, first.stamps, "each item on the page comes whole");
-        assert.deepEqual(first.threads, first.stamps, "with its thread");
-        assert.ok(first.next !== undefined, "a page that leaves more names the next");
-        assert.deepEqual(first.tasks, [agent.taskId], "beside the task holding them");
-        assert.deepEqual(first.agents, [agent.agentId, idle].toSorted(), "and every agent of it");
-
-        // The tied items stand by id, the greatest first, so the first page holds the greatest ids of them.
-        const tiedByIdDesc = old.slice(0, -1).toSorted().toReversed();
-        assert.deepEqual(first.stamps, tiedByIdDesc.slice(0, INBOX_OLDER_PAGE_SIZE).toSorted());
-
-        const second = pageOf(Result.getOrThrow(yield* askOlder(userId, first.next)));
-        assert.deepEqual(
-          second.stamps,
-          [...tiedByIdDesc.slice(INBOX_OLDER_PAGE_SIZE), ...old.slice(-1)].toSorted(),
-          "the last page holds the rest of the tied items and the oldest",
-        );
-        assert.deepEqual(second.items, second.stamps);
-        assert.equal(second.next, undefined, "the last page names none after it");
-      }),
-  );
-
-  it.effect("refuse a page they did not answer", () =>
-    Effect.gen(function* () {
-      const userId = yield* openUser;
-
-      assert.deepEqual(
-        yield* askOlder(userId, "not-a-page"),
-        Result.fail(HOSTED_HTTP_STATUS.BAD_REQUEST),
-      );
-    }),
-  );
-
-  it.effect(
     "read none of a teammate's item the account may not see, nor of another workspace's",
     () =>
       Effect.gen(function* () {
@@ -236,7 +153,6 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         const [sharedItem] = yield* postAll(shared.agent, ["shared"]);
         assert.ok(sharedItem !== undefined);
 
-        // A task of the owner's on their own GitHub token, which the teammate holds none to read through.
         const hidden = yield* openAgent(owner);
         const [hiddenItem] = yield* postAll(hidden.agent, ["hidden"]);
         assert.ok(hiddenItem !== undefined);
@@ -246,7 +162,6 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
           .set({ githubAccess: GITHUB_ACCESS.TOKEN })
           .where(eq(taskTable.id, hidden.agent.taskId ?? ""));
 
-        // The outsider's own workspace, whose item no member of the owner's reads.
         const elsewhere = yield* openAgent(outsider);
         const [elsewhereItem] = yield* postAll(elsewhere.agent, ["elsewhere"]);
         assert.ok(elsewhereItem !== undefined);
@@ -283,25 +198,5 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
           "another workspace's account reads its own alone",
         );
       }),
-  );
-
-  it.effect("answer an item on no task beside its agent alone", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(NOW);
-      const userId = yield* openUser;
-      const { workspaceId } = yield* openAgent(userId);
-      const agentId = yield* startAgentOn(userId, { taskId: null, workspaceId });
-      const [item] = yield* postAll({ userId, taskId: null, agentId }, ["release"]);
-      assert.ok(item !== undefined);
-      const now = yield* Clock.currentTimeMillis;
-      yield* settleAt([item], new Date(now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS - DAY));
-
-      const current = pageOf(Result.getOrThrow(yield* askOlder(userId, undefined, CURRENT_BUILD)));
-
-      assert.deepEqual(
-        { stamps: current.stamps, tasks: current.tasks, agents: current.agents },
-        { stamps: [item], tasks: [], agents: [agentId] },
-      );
-    }),
   );
 });

@@ -1,14 +1,3 @@
-/**
- * fixture-agent-transcript.ts -- the transcripts the Inbox fixture's agents hold: the invitations agent's, long enough to scroll, with its words, its thinking, its calls, a teammate's review GitHub steered in, a file the account sent, the pictures and the recording it showed, the page it showed, and the pull request it opened, still at work on its last turn; the rounding agent's, ten finished turns with wide words; the digest agent's short run, which reads its draft in an app on the reader's Mac, still at work; and the release Manager's short chat.
- *
- * The Inbox fixture lays it on the document where the host holds an
- * agent's transcript (`LIVE_READ.TRANSCRIPT`), so the panel's agent page
- * and the iPhone's draw it as they draw a live one, and answers the
- * pictures it names by their ids (`fixtureAgentPicture`). Its page is the
- * one the fixture stages for the task (`FIXTURE_PAGE`), which the host
- * answers in a fixture run. Every word, path, and number here is invented.
- */
-
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_CALL_FAILURE, type AgentInboxAttachmentView } from "@repo/features/agent-view";
 import {
@@ -20,6 +9,7 @@ import {
   agentMessageReplyLine,
 } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { INBOX_APPROVAL_OPTION, INBOX_ASK } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, type WireRecord } from "@repo/wire";
@@ -34,14 +24,17 @@ import { FIXTURE_PAGE } from "./fixture-stage.js";
 
 const MINUTE = 60_000;
 
-/** The teammate whose line reaches the invitations agent, one of the fixture's workspace members. */
 const TEAMMATE = { userId: "user-grace", name: "Grace Hopper" } as const;
 
-/** The agent that sends the invitations agent a message: the fixture's digest agent, by the id `fixture-inbox.ts` gives it (`AGENT.DIGEST`), which this file cannot import, since that one imports it. */
+const PREVIEW_MIGRATION = {
+  key: "preview-migration",
+  id: "81e2a425-6d9f-4ab7-92df-000000000002",
+  title: "Run the memberships migration on preview?",
+} as const;
+
 const MESSAGING_AGENT = { id: "6fc08203-4b7d-4e95-90bd-7c8d9eafb0c6", name: "Weekly digest email" };
 const DAY = 24 * 60 * MINUTE;
 
-/** The pictures and the recording the agent showed, by the ids the service kept them under. */
 const KEPT = {
   DIALOG: "fixture-picture-invite-dialog",
   EMAIL: "fixture-picture-invite-email",
@@ -50,16 +43,12 @@ const KEPT = {
   MAIL_ICON: "fixture-picture-mail-icon",
 } as const;
 
-/** The recording the fixture's agent showed, by the id the service kept it under, which a rig run may serve over HTTP (`-mediaOrigin`). */
 export const FIXTURE_RECORDING_ID = KEPT.RECORDING;
 
-/** The invite dialog's still the fixture's agent showed, by the id the service kept it under, which any agent's pictures serve in a fixture run (`fixtureAgentPicture`). */
 export const FIXTURE_DIALOG_PICTURE_ID = KEPT.DIALOG;
 
-/** The mail app the digest agent reads its draft in on the reader's Mac, as the Mac names it. */
 const MAIL_APP = { name: "Mail", bundleId: "com.apple.mail" } as const;
 
-/** The file the account sent with its ask to resend an expired invite: the invites that expired, as a short CSV sent as plain text as every text file is, so a sent line's file chip has a text file to count the lines of. */
 const EXPIRED_INVITES = {
   type: "file",
   mediaType: AGENT_ATTACHMENT_TYPE.TEXT,
@@ -67,7 +56,6 @@ const EXPIRED_INVITES = {
   url: "data:text/plain;base64,ZW1haWwsZXhwaXJlZAprYXRoZXJpbmVAZXhhbXBsZS5jb20sMjAyNi0xMS0wMgptYXJjb0BleGFtcGxlLmNvbSwyMDI2LTExLTA1Cg==",
 } as const;
 
-/** The picture the account sent with its ask for the funnel, named by its marker in the words, so a sent line's picture chip has a picture to draw. */
 const INVITE_PAGE = {
   type: "file",
   mediaType: AGENT_ATTACHMENT_TYPE.PNG,
@@ -75,32 +63,26 @@ const INVITE_PAGE = {
   url: `data:image/png;base64,${FIXTURE_PICTURE_PNG}`,
 } as const;
 
-/** The fixture's picture as the service keeps one: a screenshot-sized PNG. */
 function keptPicture(id: string): WireRecord {
   return { id, mediaType: AGENT_ATTACHMENT_TYPE.PNG, width: 320, height: 180, byteCount: 7549 };
 }
 
-/** The app's icon as the service keeps one: a 64 by 64 PNG. */
 function keptIcon(id: string): WireRecord {
   return { id, mediaType: AGENT_ATTACHMENT_TYPE.PNG, width: 64, height: 64, byteCount: 695 };
 }
 
-/** The reader's Mac, as a computer call's answer names the machine it ran on. */
 function readerMac(reader: { readonly userId: string; readonly name: string }): WireRecord {
   return { id: "fixture-machine-mac", name: "MacBook Pro", owner: { ...reader } };
 }
 
-/** A tool's call as the transcript stores it, answered. */
 function toolPart(tool: string, callId: string, input: WireRecord, output: WireRecord): WireRecord {
   return { type: `tool-${tool}`, toolCallId: callId, state: "output-available", input, output };
 }
 
-/** A tool's call as the transcript stores it while it still runs. */
 function runningPart(tool: string, callId: string, input: WireRecord): WireRecord {
   return { type: `tool-${tool}`, toolCallId: callId, state: "input-available", input };
 }
 
-/** The account's line asking for a turn, `at` milliseconds into the run, with the files it sent after its words. */
 function asked(
   id: string,
   at: number,
@@ -117,7 +99,6 @@ function asked(
   };
 }
 
-/** Another agent's message to this one, `at` milliseconds into the run, as `message_agent` writes it: its head naming who sent it, its words, and the line telling the agent how to answer. */
 function agentMessage(id: string, at: number, words: string): AgentTranscriptMessage {
   return {
     id,
@@ -138,7 +119,6 @@ function agentMessage(id: string, at: number, words: string): AgentTranscriptMes
   };
 }
 
-/** The review a teammate left on the agent's pull request, as GitHub's line steers it into the agent: their words and two inline comments, which the transcript folds under the card's head. */
 const REVIEW = {
   login: "gracehopper",
   url: "https://github.com/ada/relay/pull/128#pullrequestreview-2041",
@@ -160,7 +140,6 @@ const REVIEW = {
   ],
 } as const;
 
-/** The review as the agent read it, `at` milliseconds into the run: what GitHub said, fenced, under the line that names it, as the service words a wake. */
 function reviewed(at: number): AgentTranscriptMessage {
   return {
     id: "fixture-invites-review",
@@ -191,18 +170,6 @@ function reviewed(at: number): AgentTranscriptMessage {
   };
 }
 
-/**
- * The transcript, its instants counted from `startedAt`, its turns written
- * by `reader`, the account the fixture signs in as: the ask that began the
- * run and the agent's work on it, the dialog and its email shown and its
- * pull request opened; a teammate's review of it, which GitHub's line
- * steers in, and the agent's answer; a second
- * ask, answered with the funnel's page and a recording of an invite
- * accepted; a teammate's line and another agent's message, which a
- * transcript stands at its leading edge under their senders, the reader's
- * own alone trailing; and a third ask, sent as two lines a minute apart,
- * the agent is still working on, its last call running.
- */
 function transcriptMessages(
   startedAt: number,
   reader: { readonly userId: string; readonly name: string },
@@ -280,7 +247,6 @@ function transcriptMessages(
           type: "text",
           text: "The dialog takes an address and a role, and the email links back to the workspace.\n\n- An invite expires after **seven days**.\n- A used or withdrawn link reads *This invite is no longer valid*.",
         },
-        // Note that the pull request is the one the fixture's task list holds for this agent (`fixture-inbox.ts`'s `INVITES_PULL_REQUEST`).
         toolPart(
           AGENT_TOOL.OPEN_PULL_REQUEST,
           "fixture-invites-pull-request",
@@ -385,6 +351,41 @@ function transcriptMessages(
       startedAt: startedAt + 40 * MINUTE,
       finishedAt: startedAt + 46 * MINUTE,
     },
+    {
+      id: "fixture-invites-migration",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [
+        { type: "step-start" },
+        {
+          type: "text",
+          text: "The memberships migration is ready for preview; it needs your go-ahead first.",
+        },
+        toolPart(
+          AGENT_TOOL.POST_THREAD,
+          "fixture-invites-migration-post",
+          {
+            key: PREVIEW_MIGRATION.key,
+            title: PREVIEW_MIGRATION.title,
+            body: "The migration adds `state` to `memberships`, defaulting every row to `active`. It's safe to rerun, and preview holds no real members.",
+            ask: {
+              type: INBOX_ASK.DECIDE,
+              options: [
+                { label: INBOX_APPROVAL_OPTION.APPROVE },
+                { label: INBOX_APPROVAL_OPTION.DECLINE },
+              ],
+              recommended: INBOX_APPROVAL_OPTION.APPROVE,
+            },
+          },
+          {
+            status: "accepted",
+            thread: { key: PREVIEW_MIGRATION.key, id: PREVIEW_MIGRATION.id },
+            open: [],
+          },
+        ),
+      ],
+      startedAt: startedAt + 48 * MINUTE,
+      finishedAt: startedAt + 49 * MINUTE,
+    },
     asked(
       "fixture-invites-teammate",
       startedAt + 60 * MINUTE,
@@ -416,7 +417,6 @@ function transcriptMessages(
         { type: "step-start" },
         {
           type: "text",
-          // Note that a person's chip leads the reply's last line, so `person.yaml` holds it inside a message the agent page wraps in its own long-press menu.
           text: "A resend mints a fresh link and keeps the pending membership, so the member list doesn't change.\n\n[@Grace Hopper](https://vespin.dev/personal/person/user-grace) asked for it.",
         },
         toolPart(
@@ -443,11 +443,6 @@ function transcriptMessages(
   ];
 }
 
-/**
- * The page older than the transcript's first, as a read below it answers:
- * the account's ask that came before the run, a day earlier, and the agent's
- * answer, which settled what an invite is before the work began.
- */
 export function fixtureAgentOlderMessages(
   startedAt: number,
   reader: { readonly userId: string; readonly name: string },
@@ -483,7 +478,6 @@ export function fixtureAgentOlderMessages(
   ];
 }
 
-/** The transcript as the host holds it once read, every turn caught up, the last still running. */
 export function fixtureAgentTranscript(
   startedAt: number,
   reader: { readonly userId: string; readonly name: string },
@@ -497,13 +491,6 @@ export function fixtureAgentTranscript(
   };
 }
 
-/**
- * The digest agent's transcript, its instants counted from `startedAt`: the
- * weekly digest automation's prompt, which began the run, and the agent's
- * turn on it, which reads its draft in Mail on the reader's Mac, still at
- * work on its last call there, so the page an automation's run opens draws
- * a transcript, and a computer call's row, icon, and window stand drawn.
- */
 export function fixtureDigestTranscript(
   startedAt: number,
   reader: { readonly userId: string; readonly name: string },
@@ -539,7 +526,6 @@ export function fixtureDigestTranscript(
           },
         ),
         { type: "text", text: "Checking the draft reads well in Mail before it goes out." },
-        // Note that the read keeps the app's icon and its window, which a computer call's row wears and its body holds, and the click after it, still running, kept none, so its row wears the icon the read kept.
         toolPart(
           AGENT_TOOL.COMPUTER,
           "fixture-digest-mail-read",
@@ -572,13 +558,6 @@ export function fixtureDigestTranscript(
   };
 }
 
-/**
- * The release Manager's transcript, its instants counted from `startedAt`:
- * the account's ask, then a turn that thought, read a task, wrote words of
- * its own, and sent the account two messages (`chat_send`), which its
- * page draws as its chat, the rest a press away under each message
- * (`@repo/features/manager-chat`).
- */
 export function fixtureManagerTranscript(
   startedAt: number,
   reader: { readonly userId: string; readonly name: string },
@@ -639,38 +618,28 @@ export function fixtureManagerTranscript(
   };
 }
 
-/** How many exchanges a streamed Manager's chat holds before its turn, each the account's ask and the Manager's answer: a chat's whole first page, as a Manager that has worked a while opens on (`MANAGER_CHAT_PAGE`). */
 const STREAMED_EXCHANGES = 25;
 
-/** How many changes of the streamed turn each of its calls spans: its words grow a few at a time, then the call lands and the next words start. */
 const CHANGES_PER_CALL = 30;
 
-/** How many words each change of the streamed turn adds, as a model's text delta carries a few. */
 const WORDS_PER_CHANGE = 3;
 
-/** Every how many calls of the streamed turn one is a message to the account, which lands in its chat as a row. */
 const CALLS_PER_SEND = 3;
 
-/** Where the streamed chat's rows number from, past every row the fixture stages, so each stands newer. */
 const STREAMED_SEQ = 100;
 
-/** The words the streamed turn writes before each call, a few at a time. */
 const STREAMED_WORDS =
   "Checking the invitations branch against main before the release goes out, then reading its checks, the task's open threads, and the audit log's line so nothing is left behind once it merges.".split(
     " ",
   );
 
-/** The id the streamed turn is kept under, which its messages to the account name. */
 const STREAMED_TURN = "fixture-manager-streamed-turn";
 
-/** A Manager's transcript and chat as a fixture run that streams its turn stands them. */
 export interface StreamedManager {
   readonly transcript: AppTranscript;
-  /** The chat's rows the stream adds, newest first, as a chat's page holds them. */
   readonly chat: readonly ManagerChatLiveMessage[];
 }
 
-/** One row of the streamed Manager's chat. */
 function streamedRow(
   seq: number,
   at: number,
@@ -696,16 +665,6 @@ function streamedRow(
   };
 }
 
-/**
- * A Manager at work, its instants counted from `startedAt`, as a fixture run
- * that streams its turn stands it after `changes` changes: `held`'s
- * transcript, then a chat's first page of exchanges, each the account's ask
- * and a turn that read a task and answered in the chat, then its newest
- * turn still running, whose words grow a few at a time, a call landing every
- * `CHANGES_PER_CALL` changes and every third call a message to the account,
- * which lands in the chat, as the service's deltas move a turn. Note that
- * each change is a new transcript, as each delta the host lays is.
- */
 export function fixtureStreamedManager(
   held: AppTranscript,
   startedAt: number,
@@ -792,7 +751,6 @@ export function fixtureStreamedManager(
     };
   });
 
-  // Note that the words run on past the sentence, from its start again, so every change of a call's thirty grows them and none is the document as it stood, which the store would drop.
   const growing = Array.from(
     { length: within * WORDS_PER_CHANGE },
     (_, at) => STREAMED_WORDS[at % STREAMED_WORDS.length],
@@ -829,7 +787,6 @@ export function fixtureStreamedManager(
       messages,
       ...(word === undefined ? undefined : { word: { ...word, status: AGENT_STATUS.RUNNING } }),
     },
-    // Note that the rows are laid oldest first and then turned newest first, so a message the turn sends lands at the chat's end, under the exchanges, as a live one does.
     chat: [
       ...exchanges.flatMap((exchange) => exchange.rows),
       ...landed.flatMap((call) => call.row),
@@ -837,11 +794,9 @@ export function fixtureStreamedManager(
   };
 }
 
-/** The rounding agent's last words, which its page opens on. */
 const FIXTURE_LONG_LATEST =
   "Rounding is settled: every total now rounds half-cents to even, as the bank's statements do.";
 
-/** What the account asked the rounding agent, turn by turn, before its last turn: words long enough to wrap, a link no line holds, and a name with no break in it. */
 const LONG_ASKS = [
   "Where do totals round today?",
   "Compare with https://ledger.example.com/statements/2026/11/reconciliation?account=operating-usd&view=line-items&rounding=half-even&include=adjustments,fees,refunds",
@@ -855,7 +810,6 @@ const LONG_ASKS = [
   "Anything left before this is settled?",
 ] as const;
 
-/** One part of the teammate's brief that opens the rounding agent's run, numbered `n`: a heading, its points, and a closing line. */
 function briefPart(n: number): string {
   return [
     `## ${n}. Read the last 24 hours`,
@@ -867,14 +821,12 @@ function briefPart(n: number): string {
   ].join("\n");
 }
 
-/** The teammate's brief that opens the rounding agent's run, as long as an automation's prompt runs (about 13,000 characters), which stands thousands of points tall far above the page's newest row. */
 const LONG_BRIEF = [
   "Long brief: check that every pull request gets a code review from someone, and tune the reviewer from how its findings fared.",
   ...Array.from({ length: 24 }, (_, n) => briefPart(n + 1)),
   "End of the long brief.",
 ].join("\n\n");
 
-/** What the rounding agent answered each ask, in Markdown as an agent writes: some of it a code block whose lines run long, and a table wider than a phone. */
 const LONG_ANSWERS = [
   "Totals round in `src/ledger/total.ts`, half-cents **up**, through one helper every report shares. Invoices call the same helper per line, then sum, so an invoice can come out a cent off the ledger's own total.",
   "That statement rounds half-cents to even. Here is the helper as it stands:\n\n```ts\nexport function roundCents(amountInMillicents: number, mode: RoundingMode = ROUNDING_MODE.HALF_UP): number { return mode === ROUNDING_MODE.HALF_UP ? Math.floor(amountInMillicents / 10 + 0.5) : roundHalfEven(amountInMillicents / 10); }\n```\n\nSwitching the default to half-even matches the bank.",
@@ -887,7 +839,6 @@ const LONG_ANSWERS = [
   "All 412 ledger tests pass, with six new cases for half-cents at each boundary.",
 ] as const;
 
-/** The rounding agent's run, a teammate's long brief and then ten turns, finished, its last words its last row: a transcript long enough that its page opens far below its first row, with a row thousands of points tall at its head, long links, a wide code block, and a wide table among its words. */
 export function fixtureLongTranscript(
   startedAt: number,
   reader: { readonly userId: string; readonly name: string },
@@ -922,7 +873,6 @@ export function fixtureLongTranscript(
   };
 }
 
-/** A picture or the recording the transcript names, by its id, as the host answers one read, the recording as its MP4 copy to a reader that plays MP4, as the service answers one it keeps a copy of; that it is not found for any other. */
 export function fixtureAgentPicture(
   pictureId: string,
   playable: string | undefined,

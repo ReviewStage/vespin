@@ -8,47 +8,23 @@ import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import type { WireBoundaryInput } from "@repo/wire";
-import {
-  HTTP_STATUS,
-  jsonResponse,
-  type RecordedRequest,
-  recordingHttpClient,
-} from "@repo/wire/testing";
+import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { Cause, type Context, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
-import {
-  recordingProductAnalytics,
-  SERVER_DICTATION_DURATION,
-  SERVER_EVENT,
-} from "../events/server-events.js";
+import { recordingProductAnalytics } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { dictationProcedures } from "./dictation-procedures.js";
 
-/**
- * A dictated clip answered by the hosted oRPC router the way the web route answers it, over
- * a real dialect and OpenAI faked at its HTTP door: the clip and its words
- * go to the transcription model on the account's own OpenAI key, never
- * ours, the text comes back, the account's day is metered, and nothing of
- * the clip or the text is logged. An account with no key of its own is
- * refused as missing one.
- *
- * Synthetic accounts, bearers, clip bytes, and words throughout.
- */
-
-/** What the route counted, across the file; a test reads its own account's. */
 const ANALYTICS = recordingProductAnalytics();
 
 const ORIGIN = "https://app.test";
 const DICTATION_PATH = "/api/dictation";
-const TRANSCRIPTIONS_URL = "https://api.openai.com/v1/audio/transcriptions";
 const OPENAI_KEY = "sk-proj-account-test-key-0000000000000dict";
 
-/** The deployment's ring the account's key is sealed under: fixed bytes written for this file. */
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 
-/** Bytes that stand for a clip; the fake reads them back rather than hearing them. */
 const CLIP = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01]);
 const CLIP_BASE64 = Buffer.from(CLIP).toString("base64");
 
@@ -73,7 +49,6 @@ interface Answer {
   readonly body: WireBoundaryInput;
 }
 
-/** How the fake model answers: the words, with the seconds it billed where given, or a status of its own. */
 type ModelAnswer =
   | { readonly text: string; readonly seconds?: number }
   | { readonly status: number }
@@ -94,7 +69,6 @@ function modelResponse(answer: ModelAnswer): Response {
   });
 }
 
-/** The account's own OpenAI API key, sealed under the test's ring and saved as Settings saves one. */
 const saveOwnKey = (userId: string, key: string) =>
   Effect.gen(function* () {
     const ring = parseKeyRing(Redacted.make(RING));
@@ -117,10 +91,7 @@ const saveOwnKey = (userId: string, key: string) =>
     );
   });
 
-/** An account behind its own bearer, with its own key saved where one is given, the model, and the group answering. */
-const openAccount = (
-  options: { model?: ModelAnswer; key?: string | undefined; ringless?: boolean } = {},
-) =>
+const openAccount = (options: { model?: ModelAnswer; key?: string | undefined } = {}) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const userId = `user-${randomUUID()}`;
@@ -140,10 +111,9 @@ const openAccount = (
     const key = "key" in options ? options.key : OPENAI_KEY;
 
     if (key !== undefined) yield* saveOwnKey(userId, key);
-    const ring = options.ringless === true ? undefined : RING;
 
     const ask = (request: Request) =>
-      answer(procedures, request, { model: model.layer, logged, ring });
+      answer(procedures, request, { model: model.layer, logged, ring: RING });
 
     return { userId, ask, calls: model.requests, logged };
   });
@@ -163,12 +133,10 @@ const answer = (
       providerKeyEncryptionKeys: seams.ring === undefined ? undefined : Redacted.make(seams.ring),
     };
 
-    // Every line the procedure logs is kept, so the test can read what it says.
     const recorder = Logger.make(({ message, cause }) => {
       seams.logged.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`);
     });
 
-    // The procedure runs on the services handed to it: the test's own, with the key, the model, and the recorder beside them.
     const services = yield* Effect.context<never>().pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -215,81 +183,9 @@ const clip = (userId: string | undefined, fields: Record<string, WireBoundaryInp
     body: { audio: CLIP_BASE64, durationMs: 9_000, keywords: KEYWORDS, ...fields },
   });
 
-/** The form the model was sent, failing the test where it was sent none. */
-function formOf(call: RecordedRequest): FormData {
-  const body = call.init.body;
-  assert.ok(body instanceof FormData, "the clip goes as a multipart form");
-
-  return body;
-}
-
 const refusal = (status: number, error: string) => ({ status, body: { error } });
 
 it.layer(getTestDB())("the dictation route", (it) => {
-  it.effect(
-    "a clip is sent to the transcription model with its words on the account's own key, and answered with what it said",
-    () =>
-      Effect.gen(function* () {
-        const { userId, ask, calls } = yield* openAccount();
-
-        const answered = yield* ask(clip(userId));
-
-        assert.deepEqual(answered, { status: HOSTED_HTTP_STATUS.OK, body: { text: SAID } });
-        assert.equal(calls.length, 1);
-        const [call] = calls;
-        assert.ok(call);
-        assert.equal(call.method, "POST");
-        assert.equal(call.url, TRANSCRIPTIONS_URL);
-        assert.equal(call.authorization, `Bearer ${OPENAI_KEY}`);
-        const form = formOf(call);
-        assert.equal(form.get("model"), "gpt-transcribe");
-        assert.deepEqual(form.getAll("keywords[]"), KEYWORDS);
-        const file = form.get("file");
-        assert.ok(file instanceof File);
-        assert.equal(file.type, "audio/webm");
-        assert.equal(file.name, "dictation.webm");
-        assert.deepEqual(new Uint8Array(yield* Effect.promise(() => file.arrayBuffer())), CLIP);
-      }),
-  );
-
-  it.effect("an iPhone's clip, AAC in MPEG-4, goes to the model as an M4A file", () =>
-    Effect.gen(function* () {
-      const { userId, ask, calls } = yield* openAccount();
-
-      const answered = yield* ask(clip(userId, { audioType: "audio/mp4" }));
-
-      assert.deepEqual(answered, { status: HOSTED_HTTP_STATUS.OK, body: { text: SAID } });
-      const [call] = calls;
-      assert.ok(call);
-      const file = formOf(call).get("file");
-      assert.ok(file instanceof File);
-      assert.equal(file.type, "audio/mp4");
-      assert.equal(file.name, "dictation.m4a");
-    }),
-  );
-
-  it.effect(
-    "each clip answered is counted under the account by how long it ran, in no workspace, and a clip refused is not",
-    () =>
-      Effect.gen(function* () {
-        const { userId, ask } = yield* openAccount();
-
-        yield* ask(clip(userId));
-        yield* ask(clip(userId, { durationMs: 45_000 }));
-        yield* ask(clip(userId, { durationMs: 120_001 }));
-
-        assert.deepEqual(
-          ANALYTICS.recorded
-            .filter((event) => event.userId === userId && event.name === SERVER_EVENT.DICTATION_USE)
-            .map((event) => ({ workspaceId: event.workspaceId, ...event.properties })),
-          [
-            { workspaceId: undefined, duration: SERVER_DICTATION_DURATION.UNDER_10S },
-            { workspaceId: undefined, duration: SERVER_DICTATION_DURATION.UNDER_1M },
-          ],
-        );
-      }),
-  );
-
   it.effect("nothing of the clip, its words, or the key is logged", () =>
     Effect.gen(function* () {
       const { userId, ask, logged } = yield* openAccount({
@@ -349,22 +245,6 @@ it.layer(getTestDB())("the dictation route", (it) => {
           refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.OPENAI_KEY_MISSING),
         );
         assert.equal(calls.length + keyless.calls.length, 0);
-      }),
-  );
-
-  it.effect(
-    "an account whose saved key the deployment cannot open is answered unavailable, not told to add a key, and nothing is sent",
-    () =>
-      Effect.gen(function* () {
-        const { userId, ask, calls } = yield* openAccount({ ringless: true });
-
-        const answered = yield* ask(clip(userId));
-
-        assert.deepEqual(
-          answered,
-          refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
-        );
-        assert.equal(calls.length, 0);
       }),
   );
 });

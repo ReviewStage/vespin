@@ -1,0 +1,28 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Inbox [1-9][0-9]*"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: activity-list
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000003c"
+- assertVisible: "Cut it now"
+- waitForAnimationToEnd
+- takeScreenshot: activity-decide
+- tapOn: "Cut it now"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Answered"
+    timeout: 10000
+- assertNotVisible: "Add a note"
+- waitForAnimationToEnd
+- takeScreenshot: activity-answered

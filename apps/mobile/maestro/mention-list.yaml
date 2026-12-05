@@ -1,0 +1,81 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
+- extendedWaitUntil:
+    visible:
+      id: "composer-field"
+    timeout: 30000
+- tapOn:
+    id: "composer-field"
+- inputText: "@"
+- extendedWaitUntil:
+    visible: "(Suggested|Browse)"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: mention-bare
+- inputText: "files:"
+- extendedWaitUntil:
+    visible: "All kinds"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: mention-kind
+- eraseText: 7
+- inputText: "@agents:"
+- extendedWaitUntil:
+    visible: "All kinds"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: mention-agents
+- eraseText: 8
+- assertNotVisible: "All kinds"
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Inbox [1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000a"
+- extendedWaitUntil:
+    visible:
+      id: "composer-field"
+    timeout: 15000
+- tapOn:
+    id: "composer-field"
+- inputText: "@"
+- extendedWaitUntil:
+    visible: "(Suggested|Browse)"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: mention-inbox-ask
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      noChiefOfStaff: "true"
+- extendedWaitUntil:
+    visible: "Inbox"
+    timeout: 30000
+- waitForAnimationToEnd
+- tapOn: "New task"
+- assertVisible: "Describe the task"
+- inputText: "@"
+- extendedWaitUntil:
+    visible: "(Suggested|Browse)"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: mention-new-task

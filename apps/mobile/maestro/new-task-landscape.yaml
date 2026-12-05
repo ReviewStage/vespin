@@ -1,39 +1,29 @@
-# new-task-landscape.yaml -- New task on an iPhone on its side: with the keyboard up, the box composer stands on one line, the + before its field and the model chip, Dictate and Send after it, so the whole bar stands between the screen's bar and the keyboard; a press on its field keeps the keyboard, typing keeps it, and turned back upright the box stands its field over its row again.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
-# Note that an iPad, whose floating tabs `FLOATING_TABS` names, stands taller
-# than a short window on its side, so its box keeps its row and the flow
-# runs nothing there.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  ROTATES: ${ROTATES || 'true'}
 onFlowStart:
   - setOrientation: PORTRAIT
 onFlowComplete:
   - setOrientation: PORTRAIT
 ---
-# Launched on the host's Inbox fixture, as `new-task.yaml` is, so nothing
-# reaches a server and nothing typed is started.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
+      noChiefOfStaff: "true"
 - extendedWaitUntil:
-    visible: "Activity"
+    visible: "Inbox"
     timeout: 30000
 - runFlow:
     when:
-      true: ${FLOATING_TABS != 'true'}
+      true: ${FLOATING_TABS != 'true' && ROTATES == 'true'}
     commands:
       - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd:
           timeout: 5000
       - tapOn: "New task"
       - assertVisible: "Describe the task"
-      # The field takes the keyboard as the sheet opens; a press on it
-      # again, as a reader's, must keep it, where the switch to one line
-      # once drew the field anew and let the keyboard go.
       - tapOn:
           id: "new-task-words"
       - waitForAnimationToEnd:
@@ -45,8 +35,6 @@ onFlowComplete:
           timeout: 5000
       - assertVisible: "space"
       - takeScreenshot: new-task-landscape-typed
-      # Upright, the window stands tall again, so the box stands its field
-      # over its row, the words typed still in it.
       - setOrientation: PORTRAIT
       - waitForAnimationToEnd:
           timeout: 5000

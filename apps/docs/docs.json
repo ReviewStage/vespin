@@ -67,7 +67,7 @@
       },
       {
         "group": "Concepts",
-        "pages": ["tasks", "inbox", "memory", "pull-requests", "permissions"]
+        "pages": ["tasks", "managers", "inbox", "memory", "pull-requests", "permissions"]
       },
       {
         "group": "Guides",
@@ -95,9 +95,11 @@
             "pages": [
               "cli/account",
               "cli/tasks",
+              "cli/description",
               "cli/agents",
               "cli/pull-requests",
               "cli/inbox",
+              "cli/memory",
               "cli/workspace",
               "cli/automations",
               "cli/mcp-and-api"

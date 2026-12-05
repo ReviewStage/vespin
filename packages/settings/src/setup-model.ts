@@ -1,53 +1,50 @@
-/**
- * setup-model.ts -- a new account's setup: who it is for, the steps that follows from, and whether the window owes it.
- *
- * Every client walks the same steps from the same place on the account
- * (`setup-place.ts`), so setup left partway on one resumes on another.
- * Setup stands once, in the window after sign-in, for a new account (see
- * `setupGate`), until it is finished. An account invited into a team's
- * workspace with no agent connected walks the survey and Connect an agent
- * alone.
- */
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import { SETUP_AUDIENCE, type SetupAudience, type SetupPlace } from "./setup-place.js";
 
-import { SETUP_AUDIENCE, type SetupAudience } from "./setup-place.js";
-
-/** Setup's steps, each a card of its own. */
 export const SETUP_STEP = {
   WELCOME: "welcome",
   SURVEY: "survey",
+  JOINING: "joining",
   TEAM: "team",
   AGENT: "agent",
   GITHUB: "github",
   TOOLS: "tools",
+  PERMISSIONS: "permissions",
 } as const;
 
 export type SetupStep = (typeof SETUP_STEP)[keyof typeof SETUP_STEP];
 
-/** What setup says over GitHub's step, which may be skipped, and every client's GitHub connection beside it: agents work in the account's repositories. */
-export const GITHUB_PURPOSE = "Agents work in your repositories and open pull requests.";
+const SETUP_START: SetupPlace = { audience: SETUP_AUDIENCE.ME, at: 0 };
 
-/**
- * The steps an account set up for `audience` walks, in order. Note that a
- * team's workspace is made before GitHub, because the App is installed on
- * the workspace the agents will work in.
- */
+const INVITED_STEP_OF: Partial<Record<SetupStep, SetupStep>> = {
+  [SETUP_STEP.WELCOME]: SETUP_STEP.JOINING,
+};
+
+type JoinedReading = Pick<Workspace, "personal" | "role">;
+
+export function setupStepsOn(audience: SetupAudience, onMac: boolean): readonly SetupStep[] {
+  const steps = setupSteps(audience);
+
+  return onMac ? [...steps, SETUP_STEP.PERMISSIONS] : steps;
+}
+
 export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
   switch (audience) {
     case SETUP_AUDIENCE.TEAM:
       return [
-        SETUP_STEP.WELCOME,
         SETUP_STEP.SURVEY,
+        SETUP_STEP.WELCOME,
         SETUP_STEP.TEAM,
         SETUP_STEP.AGENT,
         SETUP_STEP.GITHUB,
         SETUP_STEP.TOOLS,
       ];
     case SETUP_AUDIENCE.INVITED:
-      return [SETUP_STEP.SURVEY, SETUP_STEP.AGENT];
+      return [SETUP_STEP.JOINING, SETUP_STEP.SURVEY, SETUP_STEP.AGENT];
     case SETUP_AUDIENCE.ME:
       return [
-        SETUP_STEP.WELCOME,
         SETUP_STEP.SURVEY,
+        SETUP_STEP.WELCOME,
         SETUP_STEP.AGENT,
         SETUP_STEP.GITHUB,
         SETUP_STEP.TOOLS,
@@ -55,7 +52,46 @@ export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
   }
 }
 
-/** What the window does about setup: nothing, wait on what it still reads, or stand setup before the app. */
+export function setupAtOf(place: SetupPlace, onMac = false): number {
+  return Math.min(Math.max(place.at, 0), setupStepsOn(place.audience, onMac).length - 1);
+}
+
+export function joinedTeamOf<Listed extends JoinedReading>(
+  workspaces: readonly Listed[],
+): Listed | undefined {
+  return workspaces.find(
+    (workspace) => workspace.personal !== true && workspace.role !== WORKSPACE_ROLE.OWNER,
+  );
+}
+
+export function setupInvitedOf(
+  workspaces: readonly JoinedReading[],
+  readFailed: boolean,
+): boolean | undefined {
+  if (workspaces.length === 0) return readFailed ? false : undefined;
+
+  return joinedTeamOf(workspaces) !== undefined;
+}
+
+export function setupPlaceOf(
+  kept: SetupPlace | undefined,
+  workspaces: readonly JoinedReading[],
+): SetupPlace {
+  const place = kept ?? SETUP_START;
+  const own = place.audience !== SETUP_AUDIENCE.ME || place.team !== undefined;
+
+  if (own || joinedTeamOf(workspaces) === undefined) return place;
+  const invited = setupSteps(SETUP_AUDIENCE.INVITED);
+
+  const passed = setupSteps(place.audience)
+    .slice(0, setupAtOf(place))
+    .map((step) => INVITED_STEP_OF[step] ?? step);
+
+  const next = invited.findIndex((step) => !passed.includes(step));
+
+  return { audience: SETUP_AUDIENCE.INVITED, at: next < 0 ? invited.length - 1 : next };
+}
+
 export const SETUP_GATE = {
   NONE: "none",
   WAIT: "wait",
@@ -64,33 +100,13 @@ export const SETUP_GATE = {
 
 export type SetupGate = (typeof SETUP_GATE)[keyof typeof SETUP_GATE];
 
-/**
- * Whether the window owes setup. It is owed to an account signed in with no
- * agent connected, since nothing runs without one: one that holds no task and
- * belongs to no team's workspace, so an account that has worked before is
- * never set up again on another machine, or one invited into a team's
- * workspace, whose teammates' tasks it holds, which is asked for an agent
- * alone. Finished is the account's, so it holds on every machine, and so is
- * where setup stands: once setup has started on any machine it stands until
- * finished, whatever it has connected or made meanwhile. Until the account's
- * preferences are read, which say whether it started or finished on another
- * machine, its workspaces, which say whether a team invited it, and the
- * agent's read answer, a new account waits on them rather than glimpsing
- * setup or the app, even with an agent connected; one a team invited is let
- * in meanwhile, since most have an agent.
- */
 export function setupGate(account: {
   readonly id: string | undefined;
-  readonly fresh: boolean;
-  /** Whether the account finished setup, on any machine. */
+  readonly fresh: boolean | undefined;
   readonly finished: boolean;
-  /** Whether the account's preferences were read, so `finished` and `started` speak for every machine. */
   readonly accountRead: boolean;
-  /** Whether setup started for the account, on any machine. */
   readonly started: boolean;
-  /** Whether the account belongs to a team's workspace; nothing while its workspaces are still read. */
   readonly invited: boolean | undefined;
-  /** Whether an agent is connected; nothing while the models are still read. */
   readonly agent: boolean | undefined;
 }): SetupGate {
   if (account.id === undefined || account.finished) return SETUP_GATE.NONE;
@@ -98,17 +114,20 @@ export function setupGate(account: {
   if (account.started) return account.accountRead ? SETUP_GATE.OWED : SETUP_GATE.WAIT;
 
   if (account.agent === true) {
-    return account.fresh && !account.accountRead ? SETUP_GATE.WAIT : SETUP_GATE.NONE;
+    return account.fresh !== false && !account.accountRead ? SETUP_GATE.WAIT : SETUP_GATE.NONE;
   }
 
   if (account.invited === true) {
     return account.accountRead && account.agent === false ? SETUP_GATE.OWED : SETUP_GATE.NONE;
   }
 
-  if (!account.fresh) return SETUP_GATE.NONE;
+  if (account.fresh === false) return SETUP_GATE.NONE;
 
   const unread =
-    !account.accountRead || account.invited === undefined || account.agent === undefined;
+    account.fresh === undefined ||
+    !account.accountRead ||
+    account.invited === undefined ||
+    account.agent === undefined;
 
   return unread ? SETUP_GATE.WAIT : SETUP_GATE.OWED;
 }

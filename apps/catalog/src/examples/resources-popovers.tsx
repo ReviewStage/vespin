@@ -9,12 +9,6 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * resources-popovers.tsx -- the memory button whose press hangs what the
- * app spends of the Mac: its totals, then each of its processes, a child
- * under the process that started it, sorted by the column a heading chose.
- */
-
 const FACTS: readonly ResourceFact[] = [
   { label: "CPU", value: "158.6%" },
   { label: "Memory", value: "2.8 GB" },
@@ -31,7 +25,6 @@ const ROWS: readonly ResourceRow[] = [
   { key: "8", name: "Network Service", depth: 0, cpu: "0.0%", memory: "14 MB" },
 ];
 
-/** The popover standing open over its rows, sorted by memory until a heading chooses another. */
 function OpenResources(): React.JSX.Element {
   const [open, setOpen] = useState(true);
   const [sort, setSort] = useState<ResourceSort>(RESOURCE_SORT.MEMORY);
@@ -46,7 +39,7 @@ function OpenResources(): React.JSX.Element {
       sort={sort}
       onSort={setSort}
       rows={ROWS}
-      empty="Reading this Mac's processes…"
+      empty="Reading this Mac's processes"
       copy={{ text: "Renderer 2.3% 1.1 GB", what: "processes", run: async () => undefined }}
     />
   );

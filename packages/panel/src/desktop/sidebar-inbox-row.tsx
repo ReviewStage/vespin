@@ -1,41 +1,27 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
-import { commandKeyshortcuts, NAV_CURRENT, type NavCount, NavItem, Shortcut } from "@repo/ui";
+import { commandKeyshortcuts, NAV_CURRENT, NavItem, Shortcut } from "@repo/ui";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 
-/**
- * sidebar-inbox-row.tsx -- the sidebar's Inbox row.
- */
-
-/**
- * The Inbox's row, after Home's. At its end it counts what the Inbox's chosen
- * view lists, Questions what waits on the developer and Open what they are
- * not done with, in that view's tone, or, with the Inbox feed on, the feed's
- * cards that need them (`useInboxViewCount`), as the phone's bar counts it
- * (`mobile-bar.tsx`). A press opens the window's Inbox
- * (`desktop-inbox.tsx`). Note that it opens no menu: Mark all as read stands
- * on the Inbox's own head, where its reader looks for it.
- */
 export function SidebarInboxRow({
-  count,
+  unread,
   current,
   disabled,
   onOpen,
   onOpenInTab,
 }: {
-  /** What the Inbox's chosen view lists, or the feed's cards that need the reader (`useInboxViewCount`). */
-  count: NavCount;
+  unread: boolean;
   current: boolean;
   disabled: boolean;
   onOpen: () => void;
-  /** Opens the Inbox in a tab of its own, which a middle-click does; none where the window opens no tabs. */
   onOpenInTab: (() => void) | undefined;
 }): React.JSX.Element {
   return (
     <NavItem
       icon={<EntityGlyph kind={ENTITY_KIND.INBOX} />}
       current={current ? NAV_CURRENT.PAGE : undefined}
-      count={count}
+      unread={unread}
+      aria-label={unread ? "Inbox, unread" : undefined}
       aria-keyshortcuts={commandKeyshortcuts(APP_COMMAND.INBOX)}
       shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.INBOX].chord} />}
       disabled={disabled}

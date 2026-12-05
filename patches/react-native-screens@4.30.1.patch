@@ -1,5 +1,5 @@
 diff --git a/ios/RNSBarButtonItem.mm b/ios/RNSBarButtonItem.mm
-index c435fdd1dab11f39dc78367860e8f568c953ea8c..887c146c22516735187cdc0f4b47d67972e52ee9 100644
+index c435fdd1dab11f39dc78367860e8f568c953ea8c..e23254942d6e853a7a7f8177959103653ee4cd21 100644
 --- a/ios/RNSBarButtonItem.mm
 +++ b/ios/RNSBarButtonItem.mm
 @@ -151,7 +151,7 @@ static UIMenuOptions RNSMakeUIMenuOptionsFromConfig(NSDictionary *config);
@@ -11,6 +11,204 @@ index c435fdd1dab11f39dc78367860e8f568c953ea8c..887c146c22516735187cdc0f4b47d679
      return;
    }
  
+@@ -345,7 +345,11 @@ static UIMenuOptions RNSMakeUIMenuOptionsFromConfig(NSDictionary *config);
+ - (void)setBadgeFromConfig:(NSDictionary *)badgeObj
+ {
+   if (@available(iOS 26.0, *)) {
+-    UIBarButtonItemBadge *badge = [UIBarButtonItemBadge badgeWithString:badgeObj[@"value"]];
++    // Vespin: an empty badge is the system's indicator, its background alone with no words, as an
++    // unread mark stands, rather than a string badge holding nothing.
++    NSString *value = badgeObj[@"value"];
++    UIBarButtonItemBadge *badge = value.length == 0 ? [UIBarButtonItemBadge indicatorBadge]
++                                                    : [UIBarButtonItemBadge badgeWithString:value];
+     NSDictionary *style = badgeObj[@"style"];
+     if (style) {
+       id colorObj = style[@"color"];
+diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
+index 049fd22427b2bde17fd7ca59b8de65d0ee07b4b5..9f649e8ed792fb69029d7dd1bd5646d28f17676f 100644
+--- a/ios/RNSScreen.mm
++++ b/ios/RNSScreen.mm
+@@ -1307,6 +1307,18 @@ RNS_IGNORE_SUPER_CALL_END
+ 
+   [self setIosOrientationInheritanceFixEnabled:newScreenProps.iosOrientationInheritanceFixEnabled];
+ 
++  // Vespin: the stack reads this as it shows the screen and moves its tab's bar with the transition (RNSScreenStack.mm).
++  // Note that a change on the screen already in front, such as a fold or a resize changing whether the window is
++  // compact, stands the bar again at once, since no transition will read it.
++  if (newScreenProps.hidesBottomBarWhenPushed != oldScreenProps.hidesBottomBarWhenPushed) {
++    _controller.hidesBottomBarWhenPushed = newScreenProps.hidesBottomBarWhenPushed;
++    UINavigationController *navigationController = _controller.navigationController;
++    if (navigationController != nil && navigationController.topViewController == _controller &&
++        navigationController.transitionCoordinator == nil) {
++      RNSVespinUpdateTabBarForStack(navigationController, _controller, YES);
++    }
++  }
++
+ #if !TARGET_OS_TV
+   if (newScreenProps.statusBarHidden != oldScreenProps.statusBarHidden) {
+     [self setStatusBarHidden:newScreenProps.statusBarHidden];
+diff --git a/ios/RNSScreenStack.h b/ios/RNSScreenStack.h
+index 9ae11c30f6aecae89b437d475c0d510e6b63b8c6..ee2ce963f90df3fe245a7ed3ec82d06ce8de04b4 100644
+--- a/ios/RNSScreenStack.h
++++ b/ios/RNSScreenStack.h
+@@ -10,6 +10,18 @@
+ 
+ NS_ASSUME_NONNULL_BEGIN
+ 
++/// Vespin: whether the screen in front of the selected tab's stack sets the tab's bar aside
++/// (`hidesBottomBarWhenPushed`), read by the tab host as its own `tabBarHidden` ends; NO with no tab selected,
++/// no stack in it, or below iOS 18.
++FOUNDATION_EXPORT BOOL RNSVespinSelectedTabStackHidesTabBar(UITabBarController *_Nullable tabBarController);
++
++/// Vespin: stands the bar of the tab holding `navigationController` as `viewController`, the screen it shows, asks
++/// (`hidesBottomBarWhenPushed`), along the navigation controller's transition where one runs; nothing outside a tab,
++/// for a tab not selected, or below iOS 18.
++FOUNDATION_EXPORT void RNSVespinUpdateTabBarForStack(UINavigationController *navigationController,
++                                                     UIViewController *_Nullable viewController,
++                                                     BOOL animated);
++
+ @interface RNSNavigationController : UINavigationController <RNSViewControllerDelegate,
+                                                              RNSTabsSpecialEffectsSupporting
+ #if !TARGET_OS_TV
+diff --git a/ios/RNSScreenStack.mm b/ios/RNSScreenStack.mm
+index 5da11964f5932cb44e1131c44a2480803c0a62b5..5246657074b9574bfe5fef0e1f1f7401711abb7d 100644
+--- a/ios/RNSScreenStack.mm
++++ b/ios/RNSScreenStack.mm
+@@ -19,6 +19,8 @@
+ #import "RNSScreenStackHeaderConfig.h"
+ #import "RNSScreenWindowTraits.h"
+ #import "RNSScrollViewFinder.h"
++#import "RNSTabBarController.h"
++#import "RNSTabsHostComponentView.h"
+ #import "RNSTabsScreenViewController.h"
+ #import "UIScrollView+RNScreens.h"
+ #import "UIView+RNSUtility.h"
+@@ -39,6 +41,102 @@ namespace react = facebook::react;
+ 
+ @end
+ 
++#if RNS_IPHONE_OS_VERSION_AVAILABLE(18_0) && !TARGET_OS_TV
++// Vespin: the tab bar controller's selected tab's own view controller, read through the UITab API where the tabs
++// stand as UITabs, where `selectedViewController` is not the source of truth.
++static UIViewController *_Nullable RNSVespinSelectedTabScreen(UITabBarController *tabBarController)
++    API_AVAILABLE(ios(18.0))
++{
++  return tabBarController.tabs.count > 0 ? tabBarController.selectedTab.viewController
++                                         : tabBarController.selectedViewController;
++}
++#endif // RNS_IPHONE_OS_VERSION_AVAILABLE(18_0) && !TARGET_OS_TV
++
++BOOL RNSVespinSelectedTabStackHidesTabBar(UITabBarController *_Nullable tabBarController)
++{
++#if RNS_IPHONE_OS_VERSION_AVAILABLE(18_0) && !TARGET_OS_TV
++  if (@available(iOS 18.0, *)) {
++    UIViewController *tabScreen = tabBarController != nil ? RNSVespinSelectedTabScreen(tabBarController) : nil;
++    if (![tabScreen isKindOfClass:RNSTabsScreenViewController.class]) {
++      return NO;
++    }
++    for (UIViewController *child in tabScreen.childViewControllers) {
++      if ([child isKindOfClass:UINavigationController.class]) {
++        return static_cast<UINavigationController *>(child).topViewController.hidesBottomBarWhenPushed;
++      }
++    }
++  }
++#endif // RNS_IPHONE_OS_VERSION_AVAILABLE(18_0) && !TARGET_OS_TV
++  return NO;
++}
++
++// Vespin: UIKit honors a screen's `hidesBottomBarWhenPushed` only for a navigation controller that is the tab bar
++// controller's own child, and a stack in a tab stands nested in that tab's RNSTabsScreenViewController, where UIKit
++// ignores the flag, so the stack moves its tab's bar itself: along its push or pop, and for an interactive pop only once
++// the finger lifts and the pop goes on. The tab host's own `tabBarHidden` still holds the bar hidden, so
++// either asking hides it. Nothing moves for a stack outside a tab, such as a modal's or one with no tabs over it, nor
++// for a tab's stack while another tab is selected. Drop this once react-native-screens moves a tab's bar for the
++// screens of the stack it holds.
++void RNSVespinUpdateTabBarForStack(UINavigationController *navigationController,
++                                   UIViewController *_Nullable viewController,
++                                   BOOL animated)
++{
++#if RNS_IPHONE_OS_VERSION_AVAILABLE(18_0) && !TARGET_OS_TV
++  if (@available(iOS 18.0, *)) {
++    UIViewController *tabScreen = navigationController.parentViewController;
++    if (viewController == nil || ![tabScreen isKindOfClass:RNSTabsScreenViewController.class]) {
++      return;
++    }
++    UITabBarController *tabBarController = tabScreen.tabBarController;
++    if (![tabBarController isKindOfClass:RNSTabBarController.class]) {
++      return;
++    }
++    if (RNSVespinSelectedTabScreen(tabBarController) != tabScreen) {
++      return;
++    }
++    RNSTabsHostComponentView *host = static_cast<RNSTabBarController *>(tabBarController).tabsHostComponentView;
++    const BOOL hidden = viewController.hidesBottomBarWhenPushed || (host != nil && host.tabBarHidden);
++    if (hidden == tabBarController.isTabBarHidden) {
++      return;
++    }
++    id<UIViewControllerTransitionCoordinator> coordinator = navigationController.transitionCoordinator;
++    if (!animated || coordinator == nil) {
++      [tabBarController setTabBarHidden:hidden animated:animated && tabBarController.tabBar.window != nil];
++      return;
++    }
++    // Note that an interactive pop moves the bar only once the finger lifts and the pop goes on, along its finishing
++    // animation, rather than with the finger, because a bar shown as the swipe began stood over the screen it left
++    // when the swipe was let go short of halfway, and a swipe let go so must leave the bar as it stood, unflashed.
++    if (coordinator.isInteractive) {
++      [coordinator notifyWhenInteractionChangesUsingBlock:^(
++                       id<UIViewControllerTransitionCoordinatorContext> _Nonnull context) {
++        if (!context.isCancelled) {
++          [tabBarController setTabBarHidden:hidden animated:YES];
++        }
++      }];
++    } else {
++      // Note that the bar is set without its own animation inside the transition's, so the transition carries it.
++      [coordinator
++          animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> _Nonnull context) {
++            [tabBarController setTabBarHidden:hidden animated:NO];
++          }
++                          completion:nil];
++    }
++    // Note that the bar is stood again as the screen in front asks once the transition ends, whichever way it ended,
++    // so a bar left between states, as by a canceled pop, never outlasts it.
++    [coordinator animateAlongsideTransition:nil
++                                 completion:^(id<UIViewControllerTransitionCoordinatorContext> _Nonnull context) {
++                                   UIViewController *front = navigationController.topViewController;
++                                   const BOOL frontHidden =
++                                       front.hidesBottomBarWhenPushed || (host != nil && host.tabBarHidden);
++                                   if (tabBarController.isTabBarHidden != frontHidden) {
++                                     [tabBarController setTabBarHidden:frontHidden animated:NO];
++                                   }
++                                 }];
++  }
++#endif // RNS_IPHONE_OS_VERSION_AVAILABLE(18_0) && !TARGET_OS_TV
++}
++
+ #if RNS_IPHONE_OS_VERSION_AVAILABLE(26_0) && !TARGET_OS_TV
+ @interface RNSNavigationController () <RNSNavigationBarLayoutDelegate>
+ @end
+@@ -204,6 +302,13 @@ namespace react = facebook::react;
+ #endif // RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
+ #endif // !TARGET_OS_TV
+ 
++// Vespin: a tab coming to stand, or the app's first frame, stands its bar as its stack's top screen asks.
++- (void)viewWillAppear:(BOOL)animated
++{
++  [super viewWillAppear:animated];
++  RNSVespinUpdateTabBarForStack(self, self.topViewController, NO);
++}
++
+ - (void)willMoveToParentViewController:(UIViewController *)parent
+ {
+   [super willMoveToParentViewController:parent];
+@@ -340,6 +445,8 @@ namespace react = facebook::react;
+   [RNSScreenStackHeaderConfig willShowViewController:viewController
+                                             animated:animated
+                                           withConfig:screenView.findHeaderConfig];
++  // Vespin: the tab's bar moves with this push or pop (RNSVespinUpdateTabBarForStack).
++  RNSVespinUpdateTabBarForStack(navigationController, viewController, animated);
+ }
+ 
+ - (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController
 diff --git a/ios/RNSScreenStackHeaderConfig.mm b/ios/RNSScreenStackHeaderConfig.mm
 index 12f2272070030a771ca521140d99a3cfc854bf5f..a9f93619ba3eefe8ba3ef4049b1b794e59c73f37 100644
 --- a/ios/RNSScreenStackHeaderConfig.mm
@@ -80,10 +278,36 @@ index 2345734e9142c5f2ace02ba4f1e6463e53783e29..aa1151bd2f98c14111b3e9d8231915c6
  {
    [_controller.searchBar resignFirstResponder];
 diff --git a/ios/gamma/split/RNSSplitHostController.mm b/ios/gamma/split/RNSSplitHostController.mm
-index c7d2db75965d2cd661d9a56922d4d201a89564c1..a4484c7f2441b583c54ce0f505908f491f35806e 100644
+index c7d2db75965d2cd661d9a56922d4d201a89564c1..8e8d71ba38a6bffe3b7244fbe2a2170d846009a7 100644
 --- a/ios/gamma/split/RNSSplitHostController.mm
 +++ b/ios/gamma/split/RNSSplitHostController.mm
-@@ -130,6 +130,7 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -41,6 +41,16 @@ static const NSInteger maxNumberOfInspectors = 1;
+    * avoiding crashes when certain columns are collapsed or hidden.
+    */
+   NSMutableSet<NSNumber *> *_visibleColumns;
++
++  /** Vespin: whether the window is turning, from its size change until the columns are laid out after it. */
++  BOOL _vespinTurning;
++
++  /**
++   * Vespin: the split behavior and display mode JavaScript last asked for while the window stood upright, which start
++   * as the ones it asks for upright in every state, the overlay and the page alone, until it has asked.
++   */
++  NSInteger _vespinUprightBehavior;
++  NSInteger _vespinUprightDisplayMode;
+ }
+ 
+ - (instancetype)initWithSplitHostComponentView:(RNSSplitHostComponentView *)splitHostComponentView
+@@ -53,6 +63,8 @@ static const NSInteger maxNumberOfInspectors = 1;
+     _fixedColumnsCount = numberOfColumns;
+     _needsChildViewControllersUpdate = NO;
+     _visibleColumns = [NSMutableSet set];
++    _vespinUprightBehavior = UISplitViewControllerSplitBehaviorOverlay;
++    _vespinUprightDisplayMode = UISplitViewControllerDisplayModeSecondaryOnly;
+ 
+     self.delegate = self;
+   }
+@@ -130,6 +142,7 @@ static const NSInteger maxNumberOfInspectors = 1;
    }
  
    self.viewControllers = currentViewControllers;
@@ -91,7 +315,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..a4484c7f2441b583c54ce0f505908f49
  
  #if RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
    if (@available(iOS 26.0, *)) {
-@@ -159,7 +160,50 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -159,7 +172,193 @@ static const NSInteger maxNumberOfInspectors = 1;
  
    /** The assumption is that it should come in a single batch and it won't cause any delays in rendering the content. */
    [navigationController setNavigationBarHidden:YES animated:NO];
@@ -100,14 +324,16 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..a4484c7f2441b583c54ce0f505908f49
 +                                      animated:NO];
 +}
 +
-+// Vespin: the supplementary and secondary columns' own navigation bars stand aside while the supplementary column
-+// stands beside or over the secondary in a three-column split, because each column's view brings its own bar (the
-+// list's SwiftUI navigation stack, the page's native-stack header), which then stands as the column's one bar, on the
-+// same row as the sidebar's. The system places its display mode button in the leftmost visible column: the primary's
-+// bar while the sidebar stands, which never stands aside, and the supplementary's while it is folded, where the list's
-+// own bar leads with Show Sidebar in its place. Both stand again whenever the secondary stands alone or the split
-+// collapses, so the button always keeps a bar. Delete this once expo-router adopts react-native-screens' Stack v5,
-+// whose `Stack.Host` owns its Split column's navigation controller (react-native-screens#5215).
++// Vespin: the supplementary and secondary columns' own navigation bars stand aside in every display mode of a
++// three-column split that is not collapsed, the secondary standing alone included, because each column's view brings
++// its own bar (the list's SwiftUI navigation stack, the page's native-stack header), which then stands as the column's
++// one bar, on the same row as the sidebar's. The system places its display mode button in the leftmost visible
++// column: the primary's bar while the sidebar stands, which never stands aside; the supplementary's while it is
++// folded, where the list's own bar leads with Show Sidebar in its place; and the secondary's while it stands alone, as
++// an upright iPad's page does under the overlay split behavior, where the page's own bar leads with Show Sidebar in
++// its place, which shows the list over it. Both stand again whenever the split collapses, so the button keeps a bar.
++// Delete this once expo-router adopts react-native-screens' Stack v5, whose `Stack.Host` owns its Split column's
++// navigation controller (react-native-screens#5215).
 +- (BOOL)vespinHidesColumnNavBarsInDisplayMode:(UISplitViewControllerDisplayMode)displayMode
 +{
 +  if (self.style != UISplitViewControllerStyleTripleColumn || self.isCollapsed) {
@@ -115,6 +341,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..a4484c7f2441b583c54ce0f505908f49
 +  }
 +
 +  switch (displayMode) {
++    case UISplitViewControllerDisplayModeSecondaryOnly:
 +    case UISplitViewControllerDisplayModeOneBesideSecondary:
 +    case UISplitViewControllerDisplayModeOneOverSecondary:
 +    case UISplitViewControllerDisplayModeTwoBesideSecondary:
@@ -126,9 +353,20 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..a4484c7f2441b583c54ce0f505908f49
 +  }
 +}
 +
++// Vespin: each column is also laid out again with the display mode, as a change of its bar's standing used to lay it
++// out, so a column whose size changes with the mode never keeps the size it had before (a page laid out at the
++// whole window inside its column, after an upright iPad, standing the page alone, turned wide). And the page under
++// an overlay is out of reach of VoiceOver and the accessibility tree while the overlay stands, as a sheet's
++// presenter is, under the list alone or the sidebar and the list, which stand beside each other over it, so the list
++// stays in reach beside the sidebar. A list standing aside at no width, as the Inbox feed's, covers nothing, so the
++// page stays in reach under it.
 +- (void)vespinUpdateColumnNavBarsForDisplayMode:(UISplitViewControllerDisplayMode)displayMode
 +{
 +  BOOL hidden = [self vespinHidesColumnNavBarsInDisplayMode:displayMode];
++  BOOL expandedTriple = self.style == UISplitViewControllerStyleTripleColumn && !self.isCollapsed;
++  BOOL pageUnder = expandedTriple && ((displayMode == UISplitViewControllerDisplayModeOneOverSecondary &&
++                                       ![self vespinListAside]) ||
++                                      displayMode == UISplitViewControllerDisplayModeTwoOverSecondary);
 +
 +  const UISplitViewControllerColumn columns[] = {UISplitViewControllerColumnSupplementary,
 +                                                 UISplitViewControllerColumnSecondary};
@@ -138,12 +376,197 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..a4484c7f2441b583c54ce0f505908f49
 +      continue;
 +    }
 +
-+    [(UINavigationController *)columnViewController setNavigationBarHidden:hidden animated:NO];
++    UINavigationController *navigationController = (UINavigationController *)columnViewController;
++    [navigationController setNavigationBarHidden:hidden animated:NO];
++    [navigationController.view setNeedsLayout];
++    [navigationController.topViewController.view setNeedsLayout];
++    navigationController.view.accessibilityElementsHidden = column == UISplitViewControllerColumnSecondary && pageUnder;
 +  }
++}
++
++// Vespin: whether JavaScript stands the list aside at no width, as it does for a place that is a page alone, such as
++// the Inbox feed, rather than UIKit's automatic width or a list's own.
++- (BOOL)vespinListAside
++{
++  CGFloat most = self.maximumSupplementaryColumnWidth;
++  return most >= 0 && most < 1;
++}
++
++// Vespin: the page's reach and a list standing aside are read again as JavaScript changes the list's widest, since a
++// place picked without a change of display mode, such as the Inbox from a shortcut while a list stands over the page,
++// stands its list aside with the split view still in its overlay.
++- (void)setMaximumSupplementaryColumnWidth:(CGFloat)maximumSupplementaryColumnWidth
++{
++  BOOL changed = self.maximumSupplementaryColumnWidth != maximumSupplementaryColumnWidth;
++  [super setMaximumSupplementaryColumnWidth:maximumSupplementaryColumnWidth];
++  if (!changed) {
++    return;
++  }
++
++  [self vespinUpdateColumnNavBarsForDisplayMode:self.displayMode];
++  [self vespinPutAsideListAwayInDisplayMode:self.displayMode];
++}
++
++// Vespin: a list standing aside at no width is put away as UIKit leaves it standing alone over the page, because the
++// system's Hide Sidebar, over a page whose list stands aside, hides the sidebar alone and leaves the list over the
++// page, where it covers nothing but holds the split view in an overlay, so the page stands alone again.
++- (void)vespinPutAsideListAwayInDisplayMode:(UISplitViewControllerDisplayMode)displayMode
++{
++  if (displayMode != UISplitViewControllerDisplayModeOneOverSecondary ||
++      self.style != UISplitViewControllerStyleTripleColumn || self.isCollapsed || ![self vespinListAside]) {
++    return;
++  }
++
++  __weak auto weakSelf = self;
++  dispatch_async(dispatch_get_main_queue(), ^{
++    auto strongSelf = weakSelf;
++    if (strongSelf == nil || strongSelf.displayMode != UISplitViewControllerDisplayModeOneOverSecondary ||
++        strongSelf.isCollapsed || ![strongSelf vespinListAside]) {
++      return;
++    }
++
++    [strongSelf hideColumn:UISplitViewControllerColumnSupplementary];
++  });
++}
++
++// Vespin: the split view and each column are laid out again for the display mode and size now standing, and each
++// column's screen told its frame, once a change of either has run, so no screen keeps the size it had before it, and
++// the inspector JavaScript holds open is shown again after a turn.
++- (void)vespinLayOutColumnsAgain
++{
++  [self vespinUpdateColumnNavBarsForDisplayMode:self.displayMode];
++  [self.view setNeedsLayout];
++  [self.view layoutIfNeeded];
++  for (RNSSplitScreenController *controller in [self splitScreenControllers]) {
++    [controller columnPositioningDidChangeInSplitViewController:self];
++  }
++  [self vespinShowInspectorAgain];
++}
++
++// Vespin: the inspector JavaScript holds shown is shown again once the columns are laid out after a turn, because a
++// turn from wide to upright hid the inspector standing beside the page (a Manager chat's thread), which stood no
++// longer beside an upright page, and showed it nowhere (run 47196114485's manager-chat-dock).
++- (void)vespinShowInspectorAgain
++{
++#if RNS_IPHONE_OS_VERSION_AVAILABLE(26_0) && !TARGET_OS_TV
++  if (@available(iOS 26.0, *)) {
++    if (_splitHostComponentView.showInspector && !self.isCollapsed &&
++        ![_visibleColumns containsObject:@(UISplitViewControllerColumnInspector)]) {
++      [self showColumn:UISplitViewControllerColumnInspector];
++    }
++  }
++#endif
++}
++
++// Vespin: the split behavior and display mode JavaScript asks for while the window stands upright are kept, and asked
++// of UIKit again as the window turns upright, before UIKit lays the turn out, because UIKit settles the split behavior
++// only as the window's size changes: JavaScript, which learns the window's new shape only once the turn has run, asked
++// for the overlay behavior too late, so the split went on tiling and an upright page stood at the frame it had beside
++// the list, an empty column at its leading side (`splitBehavior` tile under a preferred overlay, read with LLDB).
++- (BOOL)vespinUpright:(CGSize)size
++{
++  return size.width > 0 && size.width < size.height;
++}
++
++- (void)setPreferredSplitBehavior:(UISplitViewControllerSplitBehavior)preferredSplitBehavior
++{
++  [super setPreferredSplitBehavior:preferredSplitBehavior];
++  if ([self vespinUpright:self.viewIfLoaded.bounds.size]) {
++    _vespinUprightBehavior = preferredSplitBehavior;
++  }
++}
++
++- (void)setPreferredDisplayMode:(UISplitViewControllerDisplayMode)preferredDisplayMode
++{
++  [super setPreferredDisplayMode:preferredDisplayMode];
++  if ([self vespinUpright:self.viewIfLoaded.bounds.size]) {
++    _vespinUprightDisplayMode = preferredDisplayMode;
++  }
++}
++
++- (void)viewWillTransitionToSize:(CGSize)size
++       withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator
++{
++  if (self.style == UISplitViewControllerStyleTripleColumn && [self vespinUpright:size]) {
++    [super setPreferredSplitBehavior:(UISplitViewControllerSplitBehavior)_vespinUprightBehavior];
++    [super setPreferredDisplayMode:(UISplitViewControllerDisplayMode)_vespinUprightDisplayMode];
++  }
++  [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
++
++  _vespinTurning = YES;
++  __weak auto weakSelf = self;
++  [coordinator animateAlongsideTransition:nil
++                               completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
++                                 dispatch_async(dispatch_get_main_queue(), ^{
++                                   auto strongSelf = weakSelf;
++                                   if (strongSelf == nil) {
++                                     return;
++                                   }
++
++                                   strongSelf->_vespinTurning = NO;
++                                   [strongSelf vespinLayOutColumnsAgain];
++                                 });
++                               }];
  }
  
  #pragma mark - Helpers
-@@ -469,11 +513,13 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -230,6 +429,16 @@ static const NSInteger maxNumberOfInspectors = 1;
+     return;
+   }
+ 
++  // Vespin: showing the supplementary while the primary stands over it or pushes it aside hides the primary instead,
++  // uncovering the list as Mail's mailboxes step aside once one is picked, because UIKit's `showColumn:` does nothing
++  // for a column already visible under another. Delete this once react-native-screens' Split takes a hide command.
++  if (column.integerValue == UISplitViewControllerColumnSupplementary &&
++      (self.displayMode == UISplitViewControllerDisplayModeTwoOverSecondary ||
++       self.displayMode == UISplitViewControllerDisplayModeTwoDisplaceSecondary)) {
++    [self hideColumn:UISplitViewControllerColumnPrimary];
++    return;
++  }
++
+   [self showColumn:(UISplitViewControllerColumn)column.integerValue];
+ }
+ 
+@@ -417,12 +626,38 @@ static const NSInteger maxNumberOfInspectors = 1;
+     if (inspector != nil) {
+       RNSSplitNavigationController *inspectorViewController =
+           [[RNSSplitNavigationController alloc] initWithRootViewController:inspector.controller];
++      [self vespinTitleInspector:inspector.controller];
+       [self setViewController:inspectorViewController forColumn:UISplitViewControllerColumnInspector];
+     }
+   }
+ #endif
+ }
+ 
++/**
++ * Vespin: the inspector's own bar, its one bar, titled and closed as an iPad's
++ * apps stand a thread beside its conversation: "Thread" inline, never large,
++ * and the system's close item at its trailing edge, which asks JavaScript to
++ * hide the column, as a drag that hides it tells JavaScript. Note that
++ * the bar is UIKit's, since the column's React Native content stands bare in
++ * it, and the same item serves the column standing beside the page and
++ * presented over it.
++ */
++- (void)vespinTitleInspector:(UIViewController *)controller
++{
++  UINavigationItem *item = controller.navigationItem;
++  item.title = @"Thread";
++  item.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
++  item.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
++                                                                          target:self
++                                                                          action:@selector(vespinCloseInspector)];
++}
++
++/** Vespin: hides the inspector from its bar's close item, through JavaScript's `showInspector`, since the hide it made in code never reached JavaScript through `didHideColumn:`, which left JavaScript holding it shown, so a thread picked next never showed it again. */
++- (void)vespinCloseInspector
++{
++  [[self reactEventEmitter] emitOnHideInspector];
++}
++
+ /**
+  * @brief Shows the inspector column when available.
+  * @remarks Inspector columns is available only on iOS 26 or higher.
+@@ -469,11 +704,13 @@ static const NSInteger maxNumberOfInspectors = 1;
  
  - (void)splitViewControllerDidCollapse:(UISplitViewController *)svc
  {
@@ -157,12 +580,218 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..a4484c7f2441b583c54ce0f505908f49
    [[self reactEventEmitter] emitOnExpand];
  }
  
-@@ -524,6 +570,8 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -505,9 +742,11 @@ static const NSInteger maxNumberOfInspectors = 1;
+     // In this scenario, the modal inspector might receive an invalid state and will deviate from the JS value.
+     // Therefore, for event emissions, we need to ensure that the view was detached from the view hierarchy, by checking
+     // its window.
++    // Vespin: nor is a hide made by a turn of the window reported, since the inspector is shown again after it
++    // (`vespinShowInspectorAgain`), and reporting it closed the thread JavaScript held open.
+     UIViewController *inspectorViewController = [self viewControllerForColumn:UISplitViewControllerColumnInspector];
+     if (inspectorViewController != nil) {
+-      if (inspectorViewController.view.window == nil) {
++      if (inspectorViewController.view.window == nil && !_vespinTurning) {
+         [[self reactEventEmitter] emitOnHideInspector];
+       }
+     }
+@@ -524,6 +763,9 @@ static const NSInteger maxNumberOfInspectors = 1;
      [[self reactEventEmitter] emitOnDisplayModeWillChangeFrom:self.displayMode to:displayMode];
    }
  
 +  [self vespinUpdateColumnNavBarsForDisplayMode:displayMode];
++  [self vespinPutAsideListAwayInDisplayMode:displayMode];
 +
    __weak auto weakSelf = self;
    void (^notifyColumnPositioningDidChange)(void) = ^{
      auto strongSelf = weakSelf;
+@@ -540,10 +782,20 @@ static const NSInteger maxNumberOfInspectors = 1;
+   if (coordinator != nil) {
+     [coordinator animateAlongsideTransition:nil
+                                  completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
++                                   // Vespin: the columns are laid out for the display mode now standing before
++                                   // each reads its frame, so none reports the size it had before the change.
++                                   auto strongSelf = weakSelf;
++                                   [strongSelf.view setNeedsLayout];
++                                   [strongSelf.view layoutIfNeeded];
+                                    notifyColumnPositioningDidChange();
+                                  }];
+   } else {
+     notifyColumnPositioningDidChange();
++    // Vespin: a change with no transition, as JavaScript's preferences for a turned window ask for once the turn has
++    // run, lays the columns out again on the run loop's next turn, once UIKit stands the new mode.
++    dispatch_async(dispatch_get_main_queue(), ^{
++      [weakSelf vespinLayOutColumnsAgain];
++    });
+   }
+ }
+ 
+diff --git a/ios/helpers/image/RNSImageLoadingHelper.mm b/ios/helpers/image/RNSImageLoadingHelper.mm
+index c979ad3bc8cac1a82f291cef1aabfdd2bbbcba4b..1b8dfcbf9c0c55f2f3ee9c861e9b542aa219edf5 100644
+--- a/ios/helpers/image/RNSImageLoadingHelper.mm
++++ b/ios/helpers/image/RNSImageLoadingHelper.mm
+@@ -13,6 +13,25 @@
+   RCTImageSource *imageSource = [RCTConvert RCTImageSource:jsonImageSource];
+   RCTAssert(imageSource != nil, @"[RNScreens] Expected nonnil image source");
+ 
++  // Vespin: a picture already on this device is read at once, at the size its source asks, rather than through the
++  // image loader's callback, because a bar menu's action takes its image only before UIKit builds the menu around it,
++  // so an image set later never drew there (a workspace's photo in the folded iPhone Duo's switcher).
++  NSURL *url = imageSource.request.URL;
++  if (url.isFileURL) {
++    UIImage *image = [UIImage imageWithContentsOfFile:url.path];
++    CGSize size = imageSource.size;
++    if (image != nil && size.width > 0 && size.height > 0) {
++      UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
++      format.scale = imageSource.scale > 0 ? imageSource.scale : UIScreen.mainScreen.scale;
++      UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
++      image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *_Nonnull context) {
++        [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
++      }];
++    }
++    imageLoadingCompletionBlock([RNSImageLoadingHelper handleRenderingModeForImage:image isTemplate:isTemplate]);
++    return;
++  }
++
+ #if !defined(NDEBUG) // We're in debug mode here
+   if (imageSource.packagerAsset) {
+     // We use `+ [RCTConvert UIImage:]` only in debug mode, because it is deprecated, however
+diff --git a/ios/tabs/host/RNSTabsHostComponentView.mm b/ios/tabs/host/RNSTabsHostComponentView.mm
+index 84181aa79b089582453669d2382519435aeb37b0..f2435b9d781cbe235d43b73bffa06105bab2f655 100644
+--- a/ios/tabs/host/RNSTabsHostComponentView.mm
++++ b/ios/tabs/host/RNSTabsHostComponentView.mm
+@@ -15,6 +15,7 @@
+ #import "RNSConvert.h"
+ #import "RNSDefines.h"
+ #import "RNSLog.h"
++#import "RNSScreenStack.h"
+ #import "RNSTabBarController.h"
+ #import "RNSTabsBottomAccessoryComponentView.h"
+ #import "RNSTabsBottomAccessoryHelper.h"
+@@ -259,7 +260,10 @@ namespace react = facebook::react;
+     if (@available(iOS 18.0, *)) {
+       // Do not animate during the first render / when it's detached from the UI.
+       const BOOL shouldAnimate = [[_controller tabBar] window] != nil && _tabBarHiddenAnimationEnabled;
+-      [_controller setTabBarHidden:_tabBarHidden animated:shouldAnimate];
++      // Vespin: the host's own hiding ending leaves the bar aside where the selected tab's stack stands a screen
++      // in front that sets it aside, as the stack moved it (RNSScreenStack.mm).
++      const BOOL hidden = _tabBarHidden || RNSVespinSelectedTabStackHidesTabBar(_controller);
++      [_controller setTabBarHidden:hidden animated:shouldAnimate];
+     } else
+ #endif // RNS_IPHONE_OS_VERSION_AVAILABLE(18_0)
+     {
+diff --git a/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js b/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
+index 589b6ccc3c68229cfa0eaf8abeb73724aaa6b66b..9bbc06a0b8d614d940e132c30d720c706c66cb6b 100644
+--- a/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
++++ b/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
+@@ -38,7 +38,11 @@ const prepareMenu = (menu, index, side, path = '') => {
+         xcassetName,
+         imageSource,
+         templateSource,
+-        menuId: `${currentPath}-${index}-${side}`
++        // Vespin: the id carries the action's title as well as its place, because native
++        // hands back only the id, which is looked up in the items as they stand at the tap.
++        // A tap on a menu still open from before an update (Stop, where Run now stands)
++        // otherwise ran the new item at the same place; now it matches nothing.
++        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`
+       };
+     })
+   };
+diff --git a/lib/module/components/helpers/prepareHeaderBarButtonItems.js b/lib/module/components/helpers/prepareHeaderBarButtonItems.js
+index 24bf271717a0876fee87c3f01f4a2707b481036a..da0e0145cdfc87816f1627c8e989d35b9beac793 100644
+--- a/lib/module/components/helpers/prepareHeaderBarButtonItems.js
++++ b/lib/module/components/helpers/prepareHeaderBarButtonItems.js
+@@ -33,7 +33,11 @@ const prepareMenu = (menu, index, side, path = '') => {
+         xcassetName,
+         imageSource,
+         templateSource,
+-        menuId: `${currentPath}-${index}-${side}`
++        // Vespin: the id carries the action's title as well as its place, because native
++        // hands back only the id, which is looked up in the items as they stand at the tap.
++        // A tap on a menu still open from before an update (Stop, where Run now stands)
++        // otherwise ran the new item at the same place; now it matches nothing.
++        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`
+       };
+     })
+   };
+diff --git a/lib/typescript/types.d.ts b/lib/typescript/types.d.ts
+index e0d252421edab7a289efc8b7287343b509c721a5..7e09c6c68c4c47abe88ab23694a30b37d385bdd7 100644
+--- a/lib/typescript/types.d.ts
++++ b/lib/typescript/types.d.ts
+@@ -153,6 +153,16 @@ export interface ScreenProps extends ViewProps {
+      * @platform ios
+      */
+     homeIndicatorHidden?: boolean | undefined;
++    /**
++     * Whether the tab bar of the tab bar controller holding the stack steps
++     * aside while this screen stands, moved with the push and the pop, an
++     * interactive back swipe included, as UIKit's own
++     * `UIViewController.hidesBottomBarWhenPushed` would for a stack that is the
++     * tab bar controller's own child. Defaults to `false`.
++     *
++     * @platform ios
++     */
++    hidesBottomBarWhenPushed?: boolean | undefined;
+     /**
+      * Whether the keyboard should hide when swiping to the previous screen. Defaults to `false`.
+      *
+diff --git a/src/components/helpers/prepareHeaderBarButtonItems.ts b/src/components/helpers/prepareHeaderBarButtonItems.ts
+index 19ab7bcdcd0f6f23c0d9e1794144adefb459c6c5..d33161bb338d1b0519fb893641b0b5fd09d7d16e 100644
+--- a/src/components/helpers/prepareHeaderBarButtonItems.ts
++++ b/src/components/helpers/prepareHeaderBarButtonItems.ts
+@@ -48,7 +48,11 @@ const prepareMenu = (
+         xcassetName,
+         imageSource,
+         templateSource,
+-        menuId: `${currentPath}-${index}-${side}`,
++        // Vespin: the id carries the action's title as well as its place, because native
++        // hands back only the id, which is looked up in the items as they stand at the tap.
++        // A tap on a menu still open from before an update (Stop, where Run now stands)
++        // otherwise ran the new item at the same place; now it matches nothing.
++        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`,
+       };
+     }),
+   };
+diff --git a/src/fabric/ModalScreenNativeComponent.ts b/src/fabric/ModalScreenNativeComponent.ts
+index 1633ff0f123543e159d3eee451c73e978f6dbd77..c24764d17d7e9fa4908fbe86e8f0c20d755a3a00 100644
+--- a/src/fabric/ModalScreenNativeComponent.ts
++++ b/src/fabric/ModalScreenNativeComponent.ts
+@@ -102,6 +102,7 @@ export interface NativeProps extends ViewProps {
+   fullScreenSwipeEnabled?: CT.WithDefault<OptionalBoolean, 'undefined'>;
+   fullScreenSwipeShadowEnabled?: CT.WithDefault<boolean, true>;
+   homeIndicatorHidden?: boolean | undefined;
++  hidesBottomBarWhenPushed?: CT.WithDefault<boolean, false>;
+   preventNativeDismiss?: boolean | undefined;
+   gestureEnabled?: CT.WithDefault<boolean, true>;
+   statusBarColor?: ColorValue | undefined;
+diff --git a/src/fabric/ScreenNativeComponent.ts b/src/fabric/ScreenNativeComponent.ts
+index 0d0085c7faa6d53c8b5cc8ab868f7f58419d84a4..bad1241d26b630b91e45fe8ae1989315a47fbf52 100644
+--- a/src/fabric/ScreenNativeComponent.ts
++++ b/src/fabric/ScreenNativeComponent.ts
+@@ -102,6 +102,7 @@ export interface NativeProps extends ViewProps {
+   fullScreenSwipeEnabled?: CT.WithDefault<OptionalBoolean, 'undefined'>;
+   fullScreenSwipeShadowEnabled?: CT.WithDefault<boolean, true>;
+   homeIndicatorHidden?: boolean | undefined;
++  hidesBottomBarWhenPushed?: CT.WithDefault<boolean, false>;
+   preventNativeDismiss?: boolean | undefined;
+   gestureEnabled?: CT.WithDefault<boolean, true>;
+   statusBarColor?: ColorValue | undefined;
+diff --git a/src/types.tsx b/src/types.tsx
+index 3ec38fa0c19fc3aa444394e22737d23d4220e978..58cdcfd65a8bcf4cca643128b9fa4cf3a995cd88 100644
+--- a/src/types.tsx
++++ b/src/types.tsx
+@@ -231,6 +231,16 @@ export interface ScreenProps extends ViewProps {
+    * @platform ios
+    */
+   homeIndicatorHidden?: boolean | undefined;
++  /**
++   * Whether the tab bar of the tab bar controller holding the stack steps
++   * aside while this screen stands, moved with the push and the pop, an
++   * interactive back swipe included, as UIKit's own
++   * `UIViewController.hidesBottomBarWhenPushed` would for a stack that is the
++   * tab bar controller's own child. Defaults to `false`.
++   *
++   * @platform ios
++   */
++  hidesBottomBarWhenPushed?: boolean | undefined;
+   /**
+    * Whether the keyboard should hide when swiping to the previous screen. Defaults to `false`.
+    *

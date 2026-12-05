@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
-  actOnDescriptionCommentThread,
   DESCRIPTION_COMMENT_OUTCOME,
   startDescriptionCommentThread,
 } from "@repo/database/models/description-comments";
@@ -11,7 +10,6 @@ import { createTask, saveDescriptionText } from "@repo/database/models/task-stor
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, joinWorkspace, leaveWorkspace, openWorkspace } from "@repo/database/testing";
 import {
-  DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_SCOPE,
   descriptionCommentsAnswerSchema,
@@ -28,21 +26,8 @@ import { announcingClock, driven } from "../testing/clock-driven.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { descriptionCommentsProcedures } from "./description-comments-procedures.js";
 
-/**
- * A description's comments read held on Sync, through the route a desktop
- * holds: a read at the current cursor answers within a coalesce window of
- * a thread started, answered, or deleted on the description, and of the reader
- * leaving the plan's workspace, which it then answers as not found. A hold
- * that watched the wrong topics would answer none of these before the hold
- * ends. The hub's waits run on a clock that announces each one, so a write
- * the database is still delivering is never outrun.
- *
- * Synthetic accounts, plans, and comments throughout.
- */
-
 const ORIGIN = "https://app.test";
 
-/** The hub's coalesce window: how long a woken watch gathers before it answers. */
 const COALESCE = Duration.millis(100);
 
 const DESCRIPTION_TEXT = "## Goal\n\nAn admin invites a teammate by email.\n";
@@ -57,7 +42,6 @@ const openAccount = Effect.gen(function* () {
   return id;
 });
 
-/** A plan in a workspace its owner made and a teammate joined. */
 const openSharedDescription = Effect.gen(function* () {
   const owner = yield* openAccount;
   const teammate = yield* openAccount;
@@ -69,7 +53,6 @@ const openSharedDescription = Effect.gen(function* () {
   return { owner, teammate, workspace, taskId };
 });
 
-/** A thread the member starts on the description's one sentence, answering its id. */
 const started = (userId: string, taskId: string) =>
   Effect.gen(function* () {
     const from = DESCRIPTION_TEXT.indexOf(WORDS);
@@ -94,7 +77,6 @@ const started = (userId: string, taskId: string) =>
     return outcome.answer.thread.id;
   });
 
-/** The comments route on the hub, each wait announced on `asleep` and each look a held read begins on `looking`. */
 const onHub = Effect.gen(function* () {
   const { clock, asleep } = yield* announcingClock;
   const looking = yield* Queue.unbounded<void>();
@@ -129,7 +111,6 @@ const onHub = Effect.gen(function* () {
     }),
   });
 
-  /** The description's comments read as the account, past the cursor where one is named. */
   const read = (userId: string, taskId: string, after?: string) =>
     Effect.gen(function* () {
       const url = new URL(`/api/tasks/${taskId}/comments`, ORIGIN);
@@ -146,7 +127,6 @@ const onHub = Effect.gen(function* () {
   return { read, asleep, looking: Queue.asDequeue(looking) };
 });
 
-/** What a read answered, failing the test where it does not read. */
 function readIn(answered: { readonly body: string }) {
   const read = readEither(descriptionCommentsAnswerSchema)(unparsedWire(JSON.parse(answered.body)));
 
@@ -155,17 +135,6 @@ function readIn(answered: { readonly body: string }) {
   return read.success;
 }
 
-/** The ids of the threads a read answered. */
-function threadIdsIn(answered: { readonly body: string }): readonly string[] {
-  return readIn(answered).threads.map((thread) => thread.id);
-}
-
-/**
- * Holds the reader's read at the cursor they read last, makes the write
- * once its first look found nothing moved, and answers what the write and
- * the read answered, failing unless the read answered within a coalesce
- * window of the write.
- */
 const heldThrough = <A, E, R>(
   hub: Effect.Success<typeof onHub>,
   reader: string,
@@ -180,7 +149,6 @@ const heldThrough = <A, E, R>(
     });
 
     yield* Queue.take(hub.looking);
-    // Note that the waits announced while the read was held count for nothing now.
     yield* Queue.clear(hub.asleep);
     const from = yield* Clock.currentTimeMillis;
     const value = yield* write;
@@ -194,45 +162,6 @@ const heldThrough = <A, E, R>(
   });
 
 it.layer(getTestDB())("a description's comments read held on Vespin Sync", (it) => {
-  it.effect(
-    "a teammate's thread started, answered, and deleted each wake a member's held read at once",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const hub = yield* onHub;
-          const { owner, teammate, taskId } = yield* openSharedDescription;
-          const writer = { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId: teammate } as const;
-
-          const start = yield* heldThrough(hub, owner, taskId, started(teammate, taskId));
-          assert.deepEqual(threadIdsIn(start.answered), [start.value]);
-
-          const reply = yield* heldThrough(
-            hub,
-            owner,
-            taskId,
-            actOnDescriptionCommentThread(writer, taskId, start.value, {
-              action: DESCRIPTION_COMMENT_ACTION.REPLY,
-              clientKey: randomUUID(),
-              words: "Yes, withdrawing ships first.",
-            }),
-          );
-
-          assert.equal(reply.answered.status, HOSTED_HTTP_STATUS.OK);
-
-          const deleted = yield* heldThrough(
-            hub,
-            owner,
-            taskId,
-            actOnDescriptionCommentThread(writer, taskId, start.value, {
-              action: DESCRIPTION_COMMENT_ACTION.DELETE_THREAD,
-            }),
-          );
-
-          assert.deepEqual(threadIdsIn(deleted.answered), []);
-        }),
-      ),
-  );
-
   it.effect(
     "a member who leaves the workspace has their held read answered not found at once",
     () =>

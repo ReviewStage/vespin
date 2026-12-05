@@ -1,43 +1,19 @@
-/**
- * stub-auth-server.ts -- the account service the Maestro flows sign in against, chosen by the `-authServer stub` launch argument: OAuth's token, identity, and revocation answered in the app, an authorization page that grants at once, and the account's two workspaces.
- *
- * A Release build on CI's simulator can neither reach the service with an
- * account nor complete the system's authentication session, whose HTTPS
- * callback only a signed app with a verified association catches. So a
- * stubbed run swaps both ends of the trip and nothing between them: the
- * sheet answers the authorization page with its own callback carrying a
- * code and the page's own state, as a provider that granted would, and
- * every request the host makes is answered by `stubAuthFetch`, stood up as
- * the global `fetch` (`standStubAuthServer`). Note that it replaces the
- * global rather than being handed to the runtime as Effect's
- * `FetchHttpClient.Fetch`, because a fiber the host forks outside the
- * runtime's own context, as the session's launch renewal is, reads the
- * global, and a renewal that reached the real service would sign the stub's
- * account out. The host itself runs as a live run
- * signed in through the `ios` client: the code exchanged, the identity
- * read, the tokens sealed in the settings file by the Keychain's cipher,
- * read back at the next launch, and revoked at sign-out. Anything else the
- * host reads answers not found, which the host reads as a read that failed
- * rather than a service it cannot reach.
- */
-
 import { AUTH_SESSION_END, type AuthSession } from "@repo/credentials";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { INBOX_ITEMS_READ } from "@repo/features/inbox-live";
+import { type AnyLiveRead, LIVE_MODE } from "@repo/features/live-read";
 import { LIVE_POLL, LIVE_POLL_URL } from "@repo/features/live-wire";
+import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
+import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import type { WireRecord } from "@repo/wire";
 
-/** The account the stub signs in, as its identity answers it. */
 export const STUB_ACCOUNT = {
   sub: "stub-account",
   email: "ada@example.com",
   name: "Ada Lovelace",
-  // Note that the picture is GitHub's own Octocat, the one address a flow
-  // reaches past the app, so the bar's photo and Settings' are drawn from a
-  // real sign-in picture; where it does not load, the letters stand instead.
   picture: "https://avatars.githubusercontent.com/u/583231?v=4",
 } as const;
 
-/** The account's workspaces, as the live read's rows name them: its own first, and one it was invited to. */
 const STUB_WORKSPACES = [
   {
     id: "stub-workspace-own",
@@ -63,14 +39,12 @@ const STUB_WORKSPACES = [
   },
 ] as const;
 
-/** The paths the stub answers under the service's origin. */
 const STUB_PATH = {
   TOKEN: "/api/auth/oauth2/token",
   USER_INFO: "/api/auth/oauth2/userinfo",
   REVOKE: "/api/auth/oauth2/revoke",
 } as const;
 
-/** The code the stub's authorization page grants, which its token endpoint takes. */
 const STUB_CODE = "stub-code";
 
 function json(body: WireRecord): Response {
@@ -80,18 +54,19 @@ function json(body: WireRecord): Response {
   });
 }
 
-/** One part of a polled live read, its rows inline only on the first read, since they never move. */
-function polledPart(name: string, rows: readonly unknown[], unchanged: boolean) {
+const FEED_READS: readonly AnyLiveRead[] = [INBOX_ITEMS_READ, MANAGER_THREADS_READ, TASK_LIST_READ];
+
+function polledPart(name: string, rows: readonly unknown[], unchanged: boolean, delta = false) {
   return {
     capability: name,
     queryFingerprint: name,
     expiresAt: 4_000_000_000_000,
     digest: "1",
+    ...(delta ? { sync: { next: "1" } } : undefined),
     ...(unchanged ? undefined : { rows: JSON.stringify(rows) }),
   };
 }
 
-/** The workspaces read, polled: its rows the first time and unchanged after, as a read past its digest answers. */
 function workspacesAnswer(unchanged: boolean): Response {
   return json({
     url: LIVE_POLL_URL,
@@ -103,7 +78,17 @@ function workspacesAnswer(unchanged: boolean): Response {
   });
 }
 
-/** The service as the stub answers it: OAuth's three endpoints, the workspaces read, and not found for the rest. */
+function emptyReadAnswer(read: AnyLiveRead, unchanged: boolean): Response {
+  const delta = read.mode === LIVE_MODE.DELTA;
+
+  return json({
+    url: LIVE_POLL_URL,
+    queries: Object.fromEntries(
+      Object.keys(read.parts).map((part) => [part, polledPart(part, [], unchanged, delta)]),
+    ),
+  });
+}
+
 export const stubAuthFetch: typeof globalThis.fetch = (input, init) => {
   const request = new Request(input, init);
   const url = new URL(request.url);
@@ -119,12 +104,18 @@ export const stubAuthFetch: typeof globalThis.fetch = (input, init) => {
       return Promise.resolve(json({}));
     case HOSTED_SERVICE_PATH.LIVE_WORKSPACES:
       return Promise.resolve(workspacesAnswer(url.searchParams.has(LIVE_POLL.AFTER)));
-    default:
-      return Promise.resolve(new Response(null, { status: 404 }));
+    default: {
+      const read = FEED_READS.find((each) => each.path === url.pathname);
+
+      return Promise.resolve(
+        read === undefined
+          ? new Response(null, { status: 404 })
+          : emptyReadAnswer(read, url.searchParams.has(LIVE_POLL.AFTER)),
+      );
+    }
   }
 };
 
-/** The authorization page, granted at once: the callback carrying the stub's code and the page's own state. */
 export const stubAuthSession: AuthSession = {
   open: (page, callbackUrl) => {
     const callback = new URL(callbackUrl);
@@ -136,10 +127,8 @@ export const stubAuthSession: AuthSession = {
   dismiss: () => undefined,
 };
 
-/** A service's answer to a request's address, or none where it leaves the request to the stub's own. */
 export type StubAnswer = (request: Request) => Promise<Response> | undefined;
 
-/** Answers every request of this launch from the stub, in place of the network: from `first` where it answers, as a busy account's reads do (`busy-account-server.ts`), and from the stub's own otherwise. */
 export function standStubAuthServer(first?: StubAnswer): void {
   globalThis.fetch =
     first === undefined

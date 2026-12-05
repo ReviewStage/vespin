@@ -1,39 +1,3 @@
-/**
- * new-above.tsx -- a feed that keeps the reader where they read as entries land above them, and the "N new" pill that counts what landed, above a feed's reader or below a log's.
- *
- * A feed lists its newest entries first, so an entry posted while the reader
- * reads further down lands above them, and a list that let it push every
- * card down would move the words out from under the reader. So the feed
- * keeps its place (`useNewAbove`): it holds on the first entry standing at
- * its scroller's top, and its offset there, read again as the reader
- * scrolls; and, before the screen is drawn, it puts that entry back at that
- * offset each time the entries change or anything inside the scroller
- * changes size, each entry heard on its own, as an entry above taking its
- * full height does while another lets its box go. Where that entry begins
- * above the top, the reader reads somewhere inside it, so the feed holds on
- * the first of its parts standing at the top instead (a message,
- * `data-message-id`, or a box that marks itself one, `data-place-part`),
- * and a part above it changing size, or a reply laid in above the part
- * read, moves nothing the reader sees; a part gone puts the entry back
- * where it stood. A reader at
- * the very top is held on nothing, so an entry landing there is simply seen
- * at the top. Note that the browser's own scroll anchoring is turned off on
- * the scroller, because Chromium's would correct the same move a second
- * time, and Safari has none, so the feed keeps its place the same way in
- * every window.
- *
- * Each entry wears its key as `data-place-key` on the box that stands it in
- * the list, or is a row of a run read from its top (`VirtualRows`, whose
- * rows wear their keys and which keeps its own place as rows land above it,
- * so the feed finds nothing to put back there), which is all the feed reads
- * of it, so what a card draws is its own. An entry counts as new where it stands above the held entry and did
- * not on the entries' last change, whether it is new to the feed or moved up
- * past the reader, and the count is kept until the reader reaches the top,
- * or goes there through the pill (`NewItemsPill`). A change of
- * what narrows the entries (`narrowing`, a filter turned on) counts nothing
- * and starts the count over.
- */
-
 import {
   type ReactNode,
   type RefObject,
@@ -53,63 +17,77 @@ import {
 } from "../button/button.js";
 import { Tooltip } from "../tooltip/hint.js";
 
-/** Where an entry's key stands on the box that holds it in the list: its own mark, or the key a row of a run read from its top wears (`VirtualRows`), whose rows are the list's entries as they stand drawn. */
 const PLACE_KEY_SELECTOR = '[data-place-key], [data-run-anchor="start"] > [data-row-key]';
 
-/** The key the box of an entry wears. */
 function placeKeyOf(place: HTMLElement): string | undefined {
   return place.dataset.placeKey ?? place.dataset.rowKey;
 }
 
-/** How near its top, in pixels, a scroller stands at it, as a fractional scroll on a zoomed screen does. */
 const AT_TOP = 1;
 
-/** How far, in pixels, the held entry may have drifted before it is put back, below which a write would only churn. */
 const DRIFT = 0.5;
 
-/** What the pill says of `count` entries. */
-function newWords(count: number): string {
-  return `${count} new`;
+const READER_MOVES = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+
+const SEEK_MS = 1000;
+
+export const SCROLL_ANCHOR = {
+  BROWSER: "browser",
+  HELD: "held",
+} as const;
+
+export type ScrollAnchor = (typeof SCROLL_ANCHOR)[keyof typeof SCROLL_ANCHOR];
+
+function newWords(count: number, more = false): string {
+  return more ? `${count}+ new` : `${count} new`;
 }
 
-/** What the pill's press is called, which says where it goes. */
 function showLabel(count: number): string {
   return `Scroll up to ${count} new`;
 }
 
-/** Where an entry's part stands: its own mark, or the id a message of its wears. */
+function aboutWords(words: string, subject: string | undefined): string {
+  return subject === undefined ? words : `${words} · ${subject}`;
+}
+
 const PART_SELECTOR = "[data-place-part], [data-message-id]";
 
-/** The key the box of an entry's part wears. */
+const NEW_RULE_SELECTOR = ".ui-new-messages-rule";
+
 function partKeyOf(part: HTMLElement): string | undefined {
   return part.dataset.placePart ?? part.dataset.messageId;
 }
 
-/** A part of the held entry the feed holds on: its key, and how far its top stands below the scroller's. */
 interface HeldPart {
   readonly key: string;
   readonly offset: number;
 }
 
-/** The entry the feed holds on: its key, how far its top stands below the scroller's, and the part of it standing at the top where it begins above it. */
 interface Held {
   readonly key: string;
   readonly offset: number;
   readonly part?: HeldPart | undefined;
 }
 
-/** What a feed's place keeping answers: how many entries landed above the reader, and the way up to them. */
 export interface NewAbove {
   readonly count: number;
   readonly onShow: () => void;
 }
 
-/** The entries' boxes inside `box`, first to last. */
+export interface KeptPlace {
+  readonly held: Held | undefined;
+  readonly top: number;
+}
+
+export interface PlaceKeeping {
+  readonly from: KeptPlace | undefined;
+  readonly onKeep: (place: KeptPlace) => void;
+}
+
 function placesIn(box: HTMLElement): HTMLElement[] {
   return [...box.querySelectorAll<HTMLElement>(PLACE_KEY_SELECTOR)];
 }
 
-/** The first of `place`'s parts whose bottom stands below `top`; none where it holds none. */
 function partAt(place: HTMLElement, top: number): HeldPart | undefined {
   for (const part of place.querySelectorAll<HTMLElement>(PART_SELECTOR)) {
     const { top: partTop, bottom } = part.getBoundingClientRect();
@@ -121,14 +99,12 @@ function partAt(place: HTMLElement, top: number): HeldPart | undefined {
   return undefined;
 }
 
-/** The part of `place` keyed `key`; none where it holds it no more. */
 function partIn(place: HTMLElement, key: string): HTMLElement | undefined {
   return [...place.querySelectorAll<HTMLElement>(PART_SELECTOR)].find(
     (part) => partKeyOf(part) === key,
   );
 }
 
-/** The entry standing at `box`'s top: the first whose bottom is below it, found by halves since the entries stand one under another. */
 function heldAt(box: HTMLElement): Held | undefined {
   const places = placesIn(box);
   const top = box.getBoundingClientRect().top;
@@ -149,43 +125,44 @@ function heldAt(box: HTMLElement): Held | undefined {
   if (place === undefined || key === undefined) return undefined;
   const offset = place.getBoundingClientRect().top - top;
 
-  // Note that an entry beginning above the top is read somewhere inside it, so the part standing there is held too.
   return { key, offset, part: offset < 0 ? partAt(place, top) : undefined };
 }
 
-/** The keys standing before `key` in `keys`; none where `key` is not among them. */
 function keysBefore(keys: readonly string[], key: string): readonly string[] {
   const at = keys.indexOf(key);
 
   return at < 0 ? [] : keys.slice(0, at);
 }
 
-/**
- * Keeps the reader's place in the feed `scroller` scrolls while its
- * `keys`, first to last, change; see the module's head. While `holding`
- * reads true the feed's own scroll is someone else's, as a link's card held
- * in view is, and it moves nothing.
- */
 export function useNewAbove({
   scroller,
   keys,
   narrowing,
   holding,
+  keeping,
+  anchor = SCROLL_ANCHOR.HELD,
 }: {
   scroller: RefObject<HTMLElement | null>;
-  /** The entries' keys, first to last, as their boxes wear them. */
   keys: readonly string[];
-  /** What narrows the entries, such as whether a filter stands; a change of it counts nothing. */
   narrowing: unknown;
-  /** Whether the scroller's place is held for something else for now. */
   holding?: RefObject<boolean> | undefined;
+  keeping?: PlaceKeeping | undefined;
+  anchor?: ScrollAnchor | undefined;
 }): NewAbove {
   const held = useRef<Held | undefined>(undefined);
   const heard = useRef<ResizeObserver | undefined>(undefined);
   const before = useRef({ keys, narrowing });
+  const stood = useRef<KeptPlace | undefined>(undefined);
+  const seeking = useRef(false);
+  const seekEnd = useRef<number | undefined>(undefined);
+  const onKeep = useRef(keeping?.onKeep);
   const [counted, setCounted] = useState<ReadonlySet<string>>(() => new Set());
+  const from = keeping?.from;
 
-  // Puts the held entry back where it stood, before the screen is drawn.
+  useLayoutEffect(() => {
+    onKeep.current = keeping?.onKeep;
+  });
+
   const keepPlace = useCallback(() => {
     const box = scroller.current;
     const at = held.current;
@@ -194,7 +171,6 @@ export function useNewAbove({
 
     const place = placesIn(box).find((each) => placeKeyOf(each) === at.key);
 
-    // Note that an entry gone from the feed holds nothing, so the entry now at the top is held from here.
     if (place === undefined) {
       held.current = heldAt(box);
 
@@ -202,7 +178,6 @@ export function useNewAbove({
     }
 
     const top = box.getBoundingClientRect().top;
-    // Note that the part read is put back where it stood, and the entry where its part is gone.
     const part = at.part === undefined ? undefined : partIn(place, at.part.key);
 
     const drift =
@@ -213,45 +188,86 @@ export function useNewAbove({
     if (Math.abs(drift) >= DRIFT) box.scrollTop += drift;
   }, [scroller, holding]);
 
-  // The entry at the top is read again on every scroll, the reader's or the feed's own, and the count lets go at the top.
+  const holds = anchor === SCROLL_ANCHOR.HELD;
+
+  const followSizes = useCallback(() => {
+    if (holds || seeking.current) keepPlace();
+  }, [holds, keepPlace]);
+
+  const keeps = keeping !== undefined;
+
+  const seek = useCallback((on: boolean) => {
+    seeking.current = on;
+    window.clearTimeout(seekEnd.current);
+
+    if (on) {
+      seekEnd.current = window.setTimeout(() => {
+        seeking.current = false;
+      }, SEEK_MS);
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!keeps) return;
+    seek(held.current !== undefined);
+    keepPlace();
+  }, [keeps, keepPlace, seek]);
+
   useEffect(() => {
     const box = scroller.current;
     const content = box?.firstElementChild;
 
     if (box === null || box === undefined) return undefined;
 
-    box.style.overflowAnchor = "none";
+    if (holds) box.style.overflowAnchor = "none";
 
     const read = () => {
-      if (box.scrollTop < AT_TOP) {
-        held.current = undefined;
-        setCounted((was) => (was.size === 0 ? was : new Set()));
+      if (seeking.current) {
+        keepPlace();
 
         return;
       }
 
-      held.current = heldAt(box);
+      if (box.scrollTop < AT_TOP) {
+        held.current = undefined;
+        setCounted((was) => (was.size === 0 ? was : new Set()));
+      } else {
+        held.current = heldAt(box);
+      }
+
+      if (box.getClientRects().length > 0) {
+        onKeep.current?.({ held: held.current, top: box.scrollTop });
+      }
+    };
+
+    const letGo = () => {
+      seeking.current = false;
     };
 
     read();
     box.addEventListener("scroll", read, { passive: true });
-    const sizes = new ResizeObserver(keepPlace);
+
+    for (const kind of READER_MOVES) {
+      document.addEventListener(kind, letGo, { capture: true, passive: true });
+    }
+
+    const sizes = new ResizeObserver(followSizes);
     heard.current = sizes;
     sizes.observe(box, { box: "border-box" });
 
     if (content !== null && content !== undefined) sizes.observe(content, { box: "border-box" });
 
-    // Note that each entry is heard on its own, since one above growing as another shrinks leaves the whole the same height.
     for (const place of placesIn(box)) sizes.observe(place, { box: "border-box" });
 
     return () => {
       sizes.disconnect();
       heard.current = undefined;
       box.removeEventListener("scroll", read);
-    };
-  }, [scroller, keepPlace]);
 
-  // Each change of the entries counts what came to stand above the held entry, then puts it back.
+      for (const kind of READER_MOVES) document.removeEventListener(kind, letGo, { capture: true });
+    };
+  }, [scroller, keepPlace, followSizes, holds]);
+
   useLayoutEffect(() => {
     const was = before.current;
     before.current = { keys, narrowing };
@@ -264,7 +280,6 @@ export function useNewAbove({
     if (was.narrowing !== narrowing) {
       setCounted((count) => (count.size === 0 ? count : new Set()));
     } else if (at !== undefined) {
-      // Note that an entry held that the list never named, as a row of a section under it does, stands below every entry it names, so each new one landed above it.
       const named = was.keys.includes(at.key) || keys.includes(at.key);
       const stood = new Set(named ? keysBefore(was.keys, at.key) : was.keys);
       const landed = (named ? keysBefore(keys, at.key) : keys).filter((key) => !stood.has(key));
@@ -278,14 +293,33 @@ export function useNewAbove({
       });
     }
 
-    keepPlace();
+    followSizes();
 
     const box = scroller.current;
 
-    // Each entry drawn since is heard too; one heard already is heard once.
     if (box !== null)
       for (const place of placesIn(box)) heard.current?.observe(place, { box: "border-box" });
-  }, [keys, narrowing, keepPlace, scroller]);
+  }, [keys, narrowing, followSizes, scroller]);
+
+  useLayoutEffect(() => {
+    const box = scroller.current;
+
+    if (box === null || from === undefined || stood.current === from) return;
+    stood.current = from;
+    const place = from.held;
+
+    if (place === undefined || !placesIn(box).some((each) => placeKeyOf(each) === place.key)) {
+      seek(false);
+      held.current = undefined;
+      box.scrollTop = from.top;
+
+      return;
+    }
+
+    held.current = place;
+    seek(true);
+    keepPlace();
+  }, [from, scroller, keepPlace, seek]);
 
   const onShow = useCallback(() => {
     const box = scroller.current;
@@ -298,7 +332,157 @@ export function useNewAbove({
   return { count: counted.size, onShow };
 }
 
-/** Which way the pill points: up to entries landed above the reader, as a feed's newest are, or down to lines landed below them, as a log's newest are. */
+export interface ChangedAround {
+  readonly above: readonly string[];
+  readonly below: readonly string[];
+  readonly onShow: (key: string) => void;
+}
+
+const NO_CHANGED: readonly string[] = [];
+
+const SEEN_INSET = 24;
+
+const SHOW_SEEKS = 6;
+
+const SHOW_SEEK_MS = 120;
+
+function sameKeys(one: readonly string[], other: readonly string[]): boolean {
+  return one.length === other.length && one.every((key, at) => key === other[at]);
+}
+
+function placeOf(box: HTMLElement, key: string): HTMLElement | undefined {
+  return placesIn(box).find((each) => placeKeyOf(each) === key);
+}
+
+function markOf(place: HTMLElement): number {
+  return (place.querySelector<HTMLElement>(NEW_RULE_SELECTOR) ?? place).getBoundingClientRect().top;
+}
+
+function showDelta(box: HTMLElement, place: HTMLElement): number {
+  const frame = box.getBoundingClientRect();
+  const head = place.getBoundingClientRect().top - frame.top - SEEN_INSET;
+  const rule = place.querySelector<HTMLElement>(NEW_RULE_SELECTOR);
+
+  if (rule === null) return head;
+  const line = rule.getBoundingClientRect().top - frame.top;
+  const middle = line - frame.height / 2;
+
+  return line - head < frame.height - SEEN_INSET * 2 ? Math.min(head, middle) : middle;
+}
+
+export function useChangedAround({
+  scroller,
+  changed,
+  onSeen,
+}: {
+  scroller: RefObject<HTMLElement | null>;
+  changed: readonly string[];
+  onSeen: (key: string) => void;
+}): ChangedAround {
+  const [around, setAround] = useState<{
+    readonly above: readonly string[];
+    readonly below: readonly string[];
+  }>({ above: NO_CHANGED, below: NO_CHANGED });
+
+  const seen = useRef(onSeen);
+  const seeking = useRef<number | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    seen.current = onSeen;
+  });
+
+  const measure = useCallback(() => {
+    const box = scroller.current;
+
+    if (box === null) return;
+    const { top, bottom } = box.getBoundingClientRect();
+    const above: { key: string; at: number }[] = [];
+    const below: { key: string; at: number }[] = [];
+
+    for (const key of changed) {
+      const place = placeOf(box, key);
+
+      if (place === undefined) continue;
+      const at = markOf(place);
+
+      if (at < top + SEEN_INSET) above.push({ key, at });
+      else if (at > bottom - SEEN_INSET) below.push({ key, at });
+      else seen.current(key);
+    }
+
+    const next = {
+      above: above.toSorted((a, b) => b.at - a.at).map((each) => each.key),
+      below: below.toSorted((a, b) => a.at - b.at).map((each) => each.key),
+    };
+
+    setAround((was) =>
+      sameKeys(was.above, next.above) && sameKeys(was.below, next.below) ? was : next,
+    );
+  }, [scroller, changed]);
+
+  useLayoutEffect(measure);
+
+  useEffect(() => {
+    const box = scroller.current;
+    const content = box?.firstElementChild;
+
+    if (box === null || box === undefined || changed.length === 0) return undefined;
+    box.addEventListener("scroll", measure, { passive: true });
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(box, { box: "border-box" });
+
+    if (content !== null && content !== undefined) sizes.observe(content, { box: "border-box" });
+
+    return () => {
+      box.removeEventListener("scroll", measure);
+      sizes.disconnect();
+    };
+  }, [scroller, changed, measure]);
+
+  const stopSeeking = useCallback(() => {
+    window.clearTimeout(seeking.current);
+    seeking.current = undefined;
+  }, []);
+
+  useEffect(() => {
+    for (const kind of READER_MOVES) {
+      document.addEventListener(kind, stopSeeking, { capture: true, passive: true });
+    }
+
+    return () => {
+      stopSeeking();
+
+      for (const kind of READER_MOVES) {
+        document.removeEventListener(kind, stopSeeking, { capture: true });
+      }
+    };
+  }, [stopSeeking]);
+
+  const onShow = useCallback(
+    (key: string) => {
+      const box = scroller.current;
+
+      stopSeeking();
+
+      if (box === null) return;
+
+      const seek = (left: number) => {
+        const place = placeOf(box, key);
+
+        if (place !== undefined) box.scrollTop += showDelta(box, place);
+
+        seeking.current =
+          left > 0 ? window.setTimeout(() => seek(left - 1), SHOW_SEEK_MS) : undefined;
+      };
+
+      seeking.current = window.setTimeout(() => seek(SHOW_SEEKS), 0);
+    },
+    [scroller, stopSeeking],
+  );
+
+  return { ...around, onShow };
+}
+
 export const NEW_ITEMS_TOWARD = {
   UP: "up",
   DOWN: "down",
@@ -306,53 +490,28 @@ export const NEW_ITEMS_TOWARD = {
 
 export type NewItemsToward = (typeof NEW_ITEMS_TOWARD)[keyof typeof NEW_ITEMS_TOWARD];
 
-/** What the way down to a log's newest line is called, as its hint and its name, while nothing new landed. */
 const NEWEST_LABEL = "Scroll to the newest line";
 
-/** What the way down is called once `count` lines landed below the reader. */
 function downLabel(count: number): string {
   return `Scroll down to ${count} new`;
 }
 
-/** Where the pill floats, by the way it points: centered over the top of a feed, or over the foot of a log, above what floats over its end. */
 const PILL_PLACE: Record<NewItemsToward, string> = {
   [NEW_ITEMS_TOWARD.UP]: "top-ui-8",
   [NEW_ITEMS_TOWARD.DOWN]: "bottom-conversation-scroll",
 };
 
-/**
- * The pill saying how many entries landed past the reader, with the way to
- * them: one pill, pointing either way, one button and nothing around it but
- * its place.
- *
- * Once entries landed it is "↑ 3 new" over the top of a feed, whose newest
- * land above the reader (`NEW_ITEMS_TOWARD.UP`), or "↓ 3 new" over the foot
- * of a log, whose newest land below a reader scrolled up it
- * (`NEW_ITEMS_TOWARD.DOWN`), centered across either and above a log's reply
- * box, never over it, in the attention ink, so what came for the reader
- * stands out of what it floats over; a press goes to them, and the count
- * lets go once the reader reaches them. It floats out of the rows' flow, so
- * it moves none as it comes and goes; its holder is the positioned frame
- * around the scroller.
- *
- * While nothing landed, a feed's says nothing, and a log's, drawn while its
- * holder says the reader stands away from the end (`ConversationScrollButton`),
- * is the quiet way back to the newest line, "↓", round, in the log's bottom
- * right corner, as phone chat apps stand theirs, so it covers at most a
- * line's end rather than the middle of the words, its center over the
- * composer's send button below it, on a ground of its own, the buttons' own
- * (`--ui-button-ground`), which their lit fills are laid over as a title
- * bar's are.
- */
 export function NewItemsPill({
   toward,
   count,
+  more = false,
+  subject,
   onShow,
 }: {
   readonly toward: NewItemsToward;
-  /** How many entries landed past the reader. */
   readonly count: number;
-  /** Goes to them: up to a feed's top, or down to a log's end, kept there. */
+  readonly more?: boolean | undefined;
+  readonly subject?: string | undefined;
   readonly onShow: () => void;
 }): React.JSX.Element | null {
   const up = toward === NEW_ITEMS_TOWARD.UP;
@@ -366,10 +525,10 @@ export function NewItemsPill({
           variant={BUTTON_VARIANT.ATTENTION}
           size={BUTTON_SIZE.COMPACT}
           icon={up ? <ArrowUpIcon /> : <ArrowDownIcon />}
-          label={up ? showLabel(count) : downLabel(count)}
+          label={aboutWords(up ? showLabel(count) : downLabel(count), subject)}
           onClick={onShow}
         >
-          {newWords(count)}
+          {aboutWords(newWords(count, more), subject)}
         </Button>
       </div>
     );
@@ -392,32 +551,20 @@ export function NewItemsPill({
   );
 }
 
-/** No scroller, for a frame whose rows land nowhere above the reader, which keeps no place. */
 const NO_SCROLLER = { current: null };
 
-/** No rows. */
 const NO_KEYS: readonly string[] = [];
 
-/** What a list whose rows land above the reader says of them: their keys, first to last, and what narrows them, a change of which counts nothing (`useNewAbove`). */
 export interface ListNewAbove {
   readonly keys: readonly string[];
   readonly narrowing: unknown;
 }
 
-/**
- * The frame around a list's scroller whose rows land at its top while the
- * reader reads further down, as a page of runs or an Inbox's list does: it
- * keeps the reader where they read (`useNewAbove`) and floats "↑ N new" over
- * the scroller's top until they go up (`NewItemsPill`). A frame handed no
- * rows (`newAbove`) keeps nothing and draws no pill, so a page that may list
- * them draws one frame either way.
- */
 export function NewAboveFrame({
   scroller,
   newAbove,
   children,
 }: {
-  /** The list's scroller, which the frame holds. */
   scroller: RefObject<HTMLElement | null>;
   newAbove: ListNewAbove | undefined;
   children: ReactNode;

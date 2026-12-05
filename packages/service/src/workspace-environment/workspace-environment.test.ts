@@ -1,7 +1,3 @@
-/**
- * workspace-environment.test.ts -- a workspace's environment variables to an account outside it, over the test's own database: its list, put, save, and delete are each refused as not found, and the owner's variables stand as they were. Synthetic accounts, workspaces, keys, and values throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -17,6 +13,7 @@ import {
   listWorkspaceEnvironment,
   putWorkspaceVariable,
   saveWorkspaceVariables,
+  workspaceConfigValues,
 } from "./workspace-environment.js";
 
 const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
@@ -46,13 +43,22 @@ it.layer(getTestDB())("a workspace's environment variables", (it) => {
       const variable = { workspaceId, name: config.name };
 
       for (const refused of [
-        listWorkspaceEnvironment(ring, outsider, workspaceId),
-        putWorkspaceVariable(ring, outsider, variable, Redacted.make("eu-west-1")),
-        saveWorkspaceVariables(ring, outsider, { workspaceId, secret: false, variables: [config] }),
-        deleteWorkspaceVariable(ring, outsider, variable),
+        Effect.asVoid(listWorkspaceEnvironment(ring, outsider, workspaceId)),
+        Effect.asVoid(putWorkspaceVariable(ring, outsider, variable, Redacted.make("eu-west-1"))),
+        Effect.asVoid(
+          saveWorkspaceVariables(ring, outsider, {
+            workspaceId,
+            secret: false,
+            variables: [config],
+          }),
+        ),
+        Effect.asVoid(deleteWorkspaceVariable(ring, outsider, variable)),
       ]) {
         assert.deepEqual(yield* Effect.flip(refused), HOSTED_REFUSAL.NOT_FOUND);
       }
+
+      assert.deepEqual(yield* workspaceConfigValues(ring, outsider, workspaceId), []);
+      assert.deepEqual(yield* workspaceConfigValues(ring, owner, workspaceId), [config]);
 
       const listed = yield* listWorkspaceEnvironment(ring, owner, workspaceId);
 

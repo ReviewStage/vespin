@@ -7,7 +7,7 @@ Start, follow, message, and manage coding agents, and reach their branches, port
 
 ## vespin agent start
 
-Start an agent on a task
+Start an agent on a task, handed its description or a prompt
 
 ```sh
 vespin agent start [flags] <task>
@@ -16,7 +16,7 @@ vespin agent start [flags] <task>
 | Argument or flag | What it does |
 | --- | --- |
 | `task string` | The task, by its id, its number, or its key such as ACME-42 |
-| `--file, -F string` | The prompt, from a file or - for stdin |
+| `--file, -F string` | The prompt, from a file or - for stdin (default: the task's description) |
 | `--model string` | The model to run on, by its catalog id, with `--effort` |
 | `--effort string` | The reasoning effort, with `--model` |
 | `--cloud` | Run in the cloud |
@@ -26,6 +26,9 @@ vespin agent start [flags] <task>
 | `--wait` | Wait until the turn ends; the exit code says how |
 
 ```sh
+# An agent working the task's description
+vespin agent start ACME-42
+
 # An agent in the cloud, on a branch already on GitHub
 vespin agent start ACME-42 --branch fix/login --cloud
 
@@ -152,7 +155,7 @@ vespin agent send [flags] <agent>
 | --- | --- |
 | `agent string` | The agent's id |
 | `--file, -F string` | The message, from a file or - for stdin |
-| `--queue` | Queue it behind the agent's turn, as ⌘↩ does, rather than steer the turn under way; only the agent's starter queues, and a paused queue sends nothing until `vespin agent queue resume` |
+| `--queue` | Queue it behind the agent's turn, as ⌘↩ does, rather than steer the turn under way; any member who may message the agent queues to it; a paused queue sends nothing until `vespin agent queue resume` |
 | `--message-id string` | With `--queue`, the queued message's id, a UUID you mint, so a script addresses it with `vespin agent queue` even where this send's answer was lost; sent again under the same id while that message still waits, it queues nothing more, though once it went or was deleted it queues again |
 
 ```sh

@@ -31,11 +31,6 @@ onto the `HttpServerResponse` beside it, because the platform writes such a
 record onto the answer's own `Headers` and a redirect's are immutable; a HEAD
 is the exception, where that record is all the web handler reads, and there
 the status and headers are carried and the body dropped.
-`apps/web/fixtures/auth-route/` records what the group answers for a sign-in, a
-provider redirect, an unknown endpoint, and a refused method, and
-`apps/web/tests/auth-app.test.ts` answers each twice — through
-the group and by calling the handler the way the route called it before — and
-compares the two.
 
 The organization plugin is served in the group with `ORGANIZATION_OPTIONS`
 (`src/auth/auth-policy.ts`): no workspace is deleted, and no signed-in user
@@ -250,7 +245,7 @@ callback `/api/github/installed/authorized` as `redirect_uri`, the intent's
 own state, and the verifier's S256 challenge. GitHub returns the browser to
 the callback with a one-time code. There the intent is spent (deleted with
 `RETURNING`, so it links once; unknown, spent, or expired is `expired`), its
-account must still be an owner or admin of the workspace (`expired`
+account must still be an owner or admin of the workspace (`not-permitted`
 otherwise), and the code is exchanged with the verifier
 (`GitHubApp.authorizedInstallations`), `GET /user/installations` is read on
 the user access token once, and the token is revoked
@@ -259,8 +254,8 @@ nothing of it is stored. An installation that user cannot see, a code GitHub
 refuses, or a declined authorization is `not-found`. Only then is the
 installation linked to the workspace, beside any it holds (`connected`), in
 a transaction that reads the account's role again with its member row held,
-because GitHub's authorization ran in between (`expired` where it is no
-longer an owner or admin); a retry of an installation already linked there
+because GitHub's authorization ran in between (`not-permitted` where it is
+no longer an owner or admin); a retry of an installation already linked there
 is `connected` again and changes nothing but its names; one whose GitHub
 account already stands for another workspace is `already-connected` and
 stays where it is.
@@ -2389,7 +2384,13 @@ account's personal automation, or one in a workspace the account left, is
   key made before, starting nothing again.
 - `GET /api/automations/{id}/runs` answers its runs newest first, fifty at
   most, each with its agent's title and status as the agent's tab reads
-  them.
+  them; with `?before=` naming one of them, the page fired before it.
+- `GET /api/automation-workspace-runs?workspaceId=&before=` answers the page
+  of a workspace's runs, of every automation the account reads there, fired
+  before the run `before` names, a hundred at most, newest first, each with
+  its automation's id and name: the page below the newest the live read
+  follows, which a Runs tab reads as it scrolls. A cursor naming no run the
+  account reads in the workspace answers none.
 
 A webhook trigger's address is `POST /api/automations/{id}/webhook`
 (`src/automations/automation-webhook-app.ts`), called by whatever the
@@ -2846,14 +2847,17 @@ a 60-second duration (`MAINTENANCE_SWEEP.MAX_DURATION_SECONDS` in
 `src/maintenance/maintenance-app.ts`, hands it the deployment's seams. A static
 schedule runs only on production unless it is enabled on a Preview branch by hand.
 
-Once a day, at 08:00 UTC, the `workspace-drive-cleanup` schedule calls
+Once a day, at 08:00 UTC, the `workspace-drive-reconcile` schedule calls
 `apps/web/server/routes/maintenance/workspace-drives.ts` under the same
-`CRON_SECRET`. It only publishes: one cleanup message on the
-`workspace-drive-builds` queue for each workspace whose drive holds a
-repository no agent of the workspace started in for 30 days
-(`src/agents/workspace-drive-cleanup.ts`). The queue's consumer
-(`src/agents/workspace-drive-builds.ts`) prunes that drive, and comes again
-shortly where a fill holds it. That daily job's endpoint is
+`CRON_SECRET`. It only asks: a build of the drive of each workspace that
+connects a repository (`src/maintenance/workspace-drive-reconcile-app.ts`),
+so a drive whose build was lost, or whose repositories failed to copy, is
+brought whole again. A build is a run of the drive's Vercel Workflow
+(`apps/web/server/workflows/workspace-drive-build.ts`), at most one a
+workspace, whose steps (`src/agents/workspace-drive-build.ts`) prune what the
+workspace no longer connects and copy what the drive misses as a detached
+command in the build's own sandbox (`src/agents/repository-copies.ts`), each
+repository recorded as it lands or fails. That daily job's endpoint is
 `src/maintenance/scheduled-call-app.ts` over its own path and job.
 
 Vercel's sandbox sessions are charged to the usage ledger (`usage_charge`)
@@ -2867,7 +2871,7 @@ sessions just before any delete of it, stopping a running one first, and
 hands them to `EndedSessionsOnDelete`, which this runtime answers by charging
 them; a read that fails is logged and the delete goes on. For the sandboxes
 never deleted, each open of one, an agent's sandbox or a workspace drive's
-fill, records its `sandbox_owner` row and books a check on the
+build, records its `sandbox_owner` row and books a check on the
 `sandbox-usage-checks` topic before the sandbox is opened, delayed past its
 idle stop; an open whose check the queue did not take is refused. The check's
 consumer reads that sandbox's sessions by name, charges those that ended with
@@ -2893,10 +2897,13 @@ logged and their charges left unsent. Each check also publishes every charge
 of its sandbox still unsent (read by the sandbox's name, which a charge's
 figures carry), so a send a delete failed to publish is published again by
 the sandbox's next check. The queues are Vercel's on production and on a
-Preview, and anywhere else each message is delivered in the process. Without `METRONOME_API_TOKEN`,
+Preview, and anywhere else each message is delivered in the process. Unless
+`METRONOME_ENABLED` is `true`, and without `METRONOME_API_TOKEN`,
 `METRONOME_RATE_CARD_ID`, and `METRONOME_CREDIT_PRODUCT_ID`
-(`src/billing/billing-environment.ts`) nothing is sent, and the ledger is
-written all the same. Metronome's webhook
+(`src/billing/billing-environment.ts`), nothing is sent to Metronome, and the
+ledger is written all the same: each delivery is acknowledged with its charges
+left unsent, and Stripe's webhook refuses a finished Checkout as unavailable
+rather than link it. Metronome's webhook
 (`apps/web/server/routes/billing/metronome-webhook.ts`,
 `src/billing/metronome-webhook-app.ts`) is verified under
 `METRONOME_WEBHOOK_SECRET` and logs an invoice Metronome failed to hand to
@@ -2904,7 +2911,7 @@ Stripe as an error; every other event is acknowledged unread.
 
 Billing is on only where `BILLING_LIVE` is `true` (`src/billing/billing-environment.ts`),
 and `billing.status` is the one way a client learns it. While it is off,
-usage still reaches Metronome, which keeps its invoices to itself, and
+usage still reaches Metronome where `METRONOME_ENABLED` lets it, which keeps its invoices to itself, and
 nothing calls Stripe: `billing.setup` and `billing.portal`
 (`src/billing/billing.ts`) refuse, and Stripe's webhook acknowledges every
 event unread. While it is on, an owner or admin sets billing up on a Stripe

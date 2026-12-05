@@ -1,0 +1,11 @@
+appId: dev.vespin.ios
+---
+- repeat:
+    times: 10
+    while:
+      notVisible: "${ELEMENT}"
+    commands:
+      - swipe:
+          start: "50%, 70%"
+          end: "50%, 35%"
+          duration: 2000

@@ -2,12 +2,17 @@ import { fileRefText } from "@repo/features/code-ref-words";
 import type { InboxCodeBlock } from "@repo/features/inbox-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { CodeRef } from "@repo/features/task-wire";
-import { TASK_CALL_FAILURE, type TasksFileAnswer } from "@repo/features/tasks-view";
 import { readingWords } from "@repo/features/words";
 import { ANNOUNCE, ErrorState, FileCodeCard, SpinnerRegion, TabNotice } from "@repo/ui";
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { copyThroughShell } from "../copy-feedback.js";
 import { unreadShown } from "../failure-report.js";
+import {
+  repositoryFileQuery,
+  repositoryFileRetryMutation,
+  repositoryReadPlace,
+  useHeld,
+} from "../live-reads.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { CodeSnippet } from "./code-snippet.js";
 import { FileRef } from "./file-ref.js";
@@ -18,58 +23,15 @@ import {
   type CodeRead,
   codeNotice,
   codeReadOf,
-  codeWindow,
 } from "./inbox-model.js";
-import { ReadRefused, taskFileQueryOptions } from "./repository-reads.js";
 import type { FileReadPlace } from "./use-side-panel.js";
 
-/**
- * inbox-code-card.tsx -- lines of a file at a commit, as a code card, wherever an Inbox item shows them: a code block, and a link to those lines standing alone in its words.
- *
- * The card is headed by the path and the lines, the file opened in the
- * File tab at the commit from either, and the lines read from GitHub at
- * that commit through the File tab's own read, with a few around them, the
- * named ones lit (`code-snippet.tsx`). Lines the task cannot read, another repository's or a
- * range past the bound, say why and open nothing.
- */
-
-/** What the code of an item no place reads its file through comes to: unread, there being no repository to read it through. */
-const UNREAD_FILE: TasksFileAnswer = { failure: TASK_CALL_FAILURE.UNANSWERED };
-
-/** What a code block reads its lines through and opens its file with. */
 export interface InboxCodeDoors {
-  /** The task's repository, `owner/name`, which the lines are read through; none where the task names none. */
   readonly repository: string | null;
-  /** Where a window of a file of the task's repository is read, as the File tab reads it; none where the item's agent's repository is not known, or it has none. */
   readonly place: FileReadPlace | undefined;
-  /** Opens the file in the side panel's File tab at the commit named, the reference's lines lit. */
   readonly onOpenFile: (ref: CodeRef, commit: string) => void;
 }
 
-/** Where the read of the block's lines stands: being read, a Retry's read among them, or what it answered. */
-function codeReadFrom(
-  block: InboxCodeBlock,
-  place: FileReadPlace | undefined,
-  file: UseQueryResult<TasksFileAnswer>,
-): CodeRead {
-  if (place === undefined) return codeReadOf(block, UNREAD_FILE);
-
-  if (file.isPending || file.isFetching) return { kind: CODE_READ.READING };
-
-  // Note that a refusal says why where the service said it, and a read that never arrived is failed.
-  if (file.isError) {
-    return file.error instanceof ReadRefused
-      ? codeReadOf(block, file.error.answer)
-      : CODE_READ_FAILED;
-  }
-
-  return codeReadOf(block, file.data);
-}
-
-/**
- * A code block as its card. The read is keyed by the place and the block's
- * window, so a parent drawing afresh reads nothing again.
- */
 export function InboxCodeCard({
   block,
   code,
@@ -81,22 +43,26 @@ export function InboxCodeCard({
   const { path, sha, startLine, endLine } = block;
   const codeRef = { path, startLine, endLine };
 
-  const file = useQuery({
-    ...taskFileQueryOptions(code.place, codeWindow(block)),
-    enabled: unread === undefined,
-  });
+  const place =
+    unread === undefined && code.place !== undefined
+      ? repositoryReadPlace(code.place, code.repository)
+      : undefined;
 
-  const read = codeReadFrom(block, code.place, file);
+  const held = useHeld(repositoryFileQuery(place, path, sha));
+  const retry = useMutation(repositoryFileRetryMutation());
+  const read = code.place === undefined ? CODE_READ_FAILED : codeReadOf(block, held);
+
+  const readAgain = () => {
+    if (place !== undefined) retry.mutate({ ...place, path, ref: sha });
+  };
 
   const shown: CodeRead =
     unread === undefined ? read : { kind: CODE_READ.NOTICE, line: unread, again: false };
 
-  // Note that a failure that offers Retry is said by its `ErrorState`, so only a notice with none is said here.
   useAnnounceShown(
     ANNOUNCE.ALERT,
     shown.kind === CODE_READ.NOTICE && !shown.again ? shown.line : "",
   );
-  // Note that lines the task does not read open nothing, because the File tab reads the task's repository alone.
   const onOpen = unread === undefined ? () => code.onOpenFile(codeRef, sha) : undefined;
 
   return (
@@ -117,7 +83,7 @@ export function InboxCodeCard({
             {shown.again ? (
               <ErrorState
                 failure={unreadShown(FAILURE_SURFACE.INBOX_CODE_READ)}
-                onRetry={() => void file.refetch()}
+                onRetry={readAgain}
               >
                 {shown.line}
               </ErrorState>

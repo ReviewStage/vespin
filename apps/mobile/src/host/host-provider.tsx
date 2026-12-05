@@ -1,10 +1,7 @@
-// host-provider.tsx -- the host started as the app mounts, its document followed into the Query client every screen reads.
-
 import type { AppBridge } from "@repo/host/bridge";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import type { TaskListCollections } from "@repo/host/task-list-following";
-import type { TaskListRowsSource } from "@repo/host/task-list-kept-rows";
 import { listenToRow } from "@repo/host/task-list-row-readers";
 import type { Collection } from "@tanstack/react-db";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -25,22 +22,26 @@ import {
 import { AppState } from "react-native";
 import { crashReportsErrorReporting, reportHostFailure } from "../crash-reports.js";
 import {
+  hearLaunchPhases,
   LAUNCH_PHASE,
+  launchPhaseMs,
   noteHostStarting,
   noteHostStood,
   noteLaunchPhase,
 } from "../launch-phases.js";
 import { HostFailedScreen } from "../screens/host-failed.js";
 import { releaseSplashAfterFrame, releaseSplashForLanding } from "../splash.js";
-import { followAppStateInto } from "./app-state-query.js";
+import { type FollowedAppStateInto, followAppStateInto } from "./app-state-query.js";
 import { busyAccountAnswer, busyAccountAt } from "./busy-account-server.js";
 import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js";
 import {
   launchBusyAccount,
   launchBusyAccountOrigin,
+  launchDescriptionDiagram,
   launchDueReminder,
+  launchEmptyTasks,
   launchFixtureProfile,
-  launchInboxFeed,
+  launchHoldsTasksRead,
   launchInboxOff,
   launchLandManagerChat,
   launchLandRows,
@@ -48,11 +49,14 @@ import {
   launchLongLists,
   launchMachineAsk,
   launchMediaOrigin,
+  launchNoChiefOfStaff,
+  launchPullRequestChips,
   launchRefusesWrites,
   launchResetCredits,
   launchSetupOwed,
   launchStreamTurn,
   launchStubsAuthServer,
+  launchSuggestion,
   launchUpdateNeeded,
 } from "./launch-arguments.js";
 import {
@@ -64,16 +68,12 @@ import {
 import { followQueryLifecycle } from "./query-lifecycle.js";
 import { type StubAnswer, standStubAuthServer, stubAuthSession } from "./stub-auth-server.js";
 
-/** The version a build that names none reports, which no shipped build is. */
 const UNVERSIONED = "0.0.0";
 
-/** The app's version, as the host and the share sheet name it to the service. */
 export const APP_VERSION = Constants.expoConfig?.version ?? UNVERSIONED;
 
-/** How a screen counts a moment of the panel's surface vocabulary, such as a surface opened, through the host's bridge. */
 export type HostCount = AppBridge["recordSurfaceEvent"];
 
-/** Where the host's start stands: not yet answered, standing with its document in a client and its task list in collections, its act port, and its counts, or failed. */
 type Standing =
   | {
       readonly client: QueryClient;
@@ -82,39 +82,19 @@ type Standing =
       readonly follow: HostFollow;
       readonly count: HostCount;
       readonly inboxRows: InboxRowsSource;
-      readonly taskListRows: TaskListRowsSource;
     }
   | { readonly failed: true };
 
-/** The act port the screens act through, once the host stands. */
 const HostActs = createContext<ActPortClient | undefined>(undefined);
 
-/** The follows a screen holds open on the host, once it stands. */
 const HostFollows = createContext<HostFollow | undefined>(undefined);
 
-/** The counts a screen sends through the host, once it stands. */
 const HostCounts = createContext<HostCount | undefined>(undefined);
 
-/** The task list's collections, fed from the document the client holds, once the host stands. */
 const TaskListCollectionsContext = createContext<TaskListCollections | undefined>(undefined);
 
-/** The pool's Inbox kind, which the screens read where its items are kept on disk, once the host stands. */
 const InboxRowsContext = createContext<InboxRowsSource | undefined>(undefined);
 
-/** The task list's kept kinds, which the screens read where its plans and agents are kept on disk, once the host stands. */
-const TaskListRowsContext = createContext<TaskListRowsSource | undefined>(undefined);
-
-/** The task list's kept kinds, for a live query over its kept plans and agents, for a screen drawn under `HostProvider`. */
-export function useTaskListRowsSource(): TaskListRowsSource {
-  const source = useContext(TaskListRowsContext);
-
-  if (source === undefined)
-    throw new Error("A screen read the task list outside the host's provider.");
-
-  return source;
-}
-
-/** The pool's Inbox kind, for a live query over its kept items, for a screen drawn under `HostProvider`. */
 export function useInboxRowsSource(): InboxRowsSource {
   const source = useContext(InboxRowsContext);
 
@@ -123,7 +103,6 @@ export function useInboxRowsSource(): InboxRowsSource {
   return source;
 }
 
-/** The host's act port, for a screen drawn under `HostProvider`. */
 export function useHostActs(): ActPortClient {
   const acts = useContext(HostActs);
 
@@ -132,7 +111,6 @@ export function useHostActs(): ActPortClient {
   return acts;
 }
 
-/** How a screen drawn under `HostProvider` holds a follow open on the host, such as a transcript's, until it lets it go. */
 export function useHostFollow(): HostFollow {
   const follow = useContext(HostFollows);
 
@@ -141,7 +119,6 @@ export function useHostFollow(): HostFollow {
   return follow;
 }
 
-/** How a screen drawn under `HostProvider` counts a moment through the host (`surface-open.ts`). */
 export function useHostCount(): HostCount {
   const count = useContext(HostCounts);
 
@@ -150,7 +127,6 @@ export function useHostCount(): HostCount {
   return count;
 }
 
-/** The task list's collections, for a live query over its tasks or agents, for a screen drawn under `HostProvider`. */
 export function useTaskListCollections(): TaskListCollections {
   const collections = useContext(TaskListCollectionsContext);
 
@@ -161,18 +137,10 @@ export function useTaskListCollections(): TaskListCollections {
   return collections;
 }
 
-/** No rows: what a read naming no key, or none the collection holds, answers before any is read. */
 const NO_ROWS: readonly never[] = [];
 
-/** Nothing to listen for: what a read with no key subscribes with. */
 const LISTEN_TO_NOTHING = (): (() => void) => () => {};
 
-/**
- * The row `key` names in one of the task list's collections (`.get(key)`),
- * drawn again only when that row moves, as the collection's one listener
- * tells it (`listenToRow`), and the same object until it does;
- * none where the collection holds no such row, or no key is given.
- */
 export function useTaskListRow<Row extends object>(
   collection: Collection<Row, string>,
   key: string | undefined,
@@ -191,10 +159,6 @@ export function useTaskListRow<Row extends object>(
   );
 }
 
-/**
- * Whether one of the task list's collections holds any row, drawn again only
- * as that answer changes, with no query built over its rows.
- */
 export function useTaskListHoldsAny<Row extends object>(
   collection: Collection<Row, string>,
 ): boolean {
@@ -210,14 +174,6 @@ export function useTaskListHoldsAny<Row extends object>(
   return useSyncExternalStore(subscribe, () => collection.size > 0);
 }
 
-/**
- * The rows `keys` name in one of the task list's collections (`.get(key)`),
- * in the keys' order, a key it holds no row for left out, drawn again only
- * when one of those rows moves, and the same array until one does or the
- * keys change. Note that it reads no other row, so a list that needs a few
- * of the account's thousands of tasks, such as the Inbox's holders, is
- * neither read whole nor drawn again as any other task moves.
- */
 export function useTaskListRowsOf<Row extends object>(
   collection: Collection<Row, string>,
   keys: readonly string[],
@@ -235,7 +191,6 @@ export function useTaskListRowsOf<Row extends object>(
     [collection, keys],
   );
 
-  // Note that the rows read are the very array read last while each is the very row it held, as `useSyncExternalStore` asks of a snapshot.
   return useSyncExternalStore(subscribe, () => {
     const rows = keys.flatMap((key) => {
       const row = collection.get(key);
@@ -252,26 +207,51 @@ export function useTaskListRowsOf<Row extends object>(
   });
 }
 
-/**
- * Whether a place reads the task list whole: once the tab it stands on has
- * come in front, and from then on. Note that every tab mounts at launch, so
- * a tab standing behind that read the list whole took each of an account's
- * thousands of rows through its sorted reads as they landed, and a first
- * read of all of them as they were drawn, both on the JS thread the Inbox
- * draws on in the launch's first seconds; behind, it reads nothing until
- * it is first brought forward. A read begun holds every row in its first
- * render, and stays, so a page pushed over the tab, or the tab left, never
- * drops what it read only to read it again. Note that the tab's coming in
- * front is read deferred (`useDeferredValue`), because a read's first render
- * builds its live queries over every row, about 0.3 s of JS at a busy
- * account's size, and inside the tap's own commit it held the tab's switch
- * that long: the tab now commits at once, saying it is reading, and React
- * renders the read right after.
- */
+const LAUNCH_SETTLED_IDLE_MS = 2000;
+
+function launchDrawn(): boolean {
+  return (
+    launchPhaseMs(LAUNCH_PHASE.INBOX) !== undefined &&
+    launchPhaseMs(LAUNCH_PHASE.GATE_OPEN) !== undefined
+  );
+}
+
+const LAUNCH_SETTLED = { settled: false, waiting: false, hearers: new Set<() => void>() };
+
+function settleWhenDrawn(): void {
+  if (LAUNCH_SETTLED.settled || LAUNCH_SETTLED.waiting || !launchDrawn()) return;
+  LAUNCH_SETTLED.waiting = true;
+
+  requestIdleCallback(
+    () => {
+      LAUNCH_SETTLED.settled = true;
+
+      for (const heard of LAUNCH_SETTLED.hearers) heard();
+    },
+    { timeout: LAUNCH_SETTLED_IDLE_MS },
+  );
+}
+
+function hearLaunchSettled(heard: () => void): () => void {
+  LAUNCH_SETTLED.hearers.add(heard);
+  const stopPhases = hearLaunchPhases(settleWhenDrawn);
+  settleWhenDrawn();
+
+  return () => {
+    LAUNCH_SETTLED.hearers.delete(heard);
+    stopPhases();
+  };
+}
+
+export function useLaunchSettled(): boolean {
+  return useSyncExternalStore(hearLaunchSettled, () => LAUNCH_SETTLED.settled);
+}
+
 export function useWholeListRead(): boolean {
   const inFront = useDeferredValue(useIsFocused());
+  const settled = useDeferredValue(useLaunchSettled());
   const [begun, begin] = useState(false);
-  const reading = begun || inFront;
+  const reading = begun || inFront || settled;
 
   useEffect(() => {
     if (reading) begin(true);
@@ -280,7 +260,6 @@ export function useWholeListRead(): boolean {
   return reading;
 }
 
-/** The busy account the stub answers as, where the launch asks for one: by the rig's process on the Mac where the launch names its origin, and in the app otherwise; none for any other stubbed launch. */
 function busyAccountStub(): StubAnswer | undefined {
   if (!launchBusyAccount()) return undefined;
   const origin = launchBusyAccountOrigin();
@@ -288,12 +267,6 @@ function busyAccountStub(): StubAnswer | undefined {
   return origin === undefined ? busyAccountAnswer : busyAccountAt(origin);
 }
 
-/**
- * What this launch starts the host on: the device, or, where a flow names
- * the stubbed account service, the device with its sign-in sheet and every
- * service call answered by the stub (`standStubAuthServer`) and its socket
- * never reached.
- */
 function launchOptions(): MobileHostStartOptions {
   const device = deviceSeams();
 
@@ -304,13 +277,18 @@ function launchOptions(): MobileHostStartOptions {
     fixtureMachineAsk: launchMachineAsk(),
     fixtureSetupOwed: launchSetupOwed(),
     fixtureInboxOff: launchInboxOff(),
-    fixtureInboxFeed: launchInboxFeed(),
+    fixtureSuggestion: launchSuggestion(),
+    fixtureEmptyTasks: launchEmptyTasks(),
+    fixtureNoChiefOfStaff: launchNoChiefOfStaff(),
     fixtureDueReminder: launchDueReminder(),
+    fixturePullRequestChips: launchPullRequestChips(),
     fixtureLandThreads: launchLandThreads(),
     fixtureLandManagerChat: launchLandManagerChat(),
     fixtureLongLists: launchLongLists(),
     fixtureLandRows: launchLandRows(),
+    fixtureHoldTasksRead: launchHoldsTasksRead(),
     fixtureResetCredits: launchResetCredits(),
+    fixtureDescriptionDiagram: launchDescriptionDiagram(),
     fixtureRefusesWrites: launchRefusesWrites(),
     fixtureMediaOrigin: launchMediaOrigin(),
     fixtureStreamTurn: launchStreamTurn(),
@@ -331,29 +309,41 @@ function launchOptions(): MobileHostStartOptions {
   };
 }
 
-/**
- * Starts the host once, follows its document into a Query client of the
- * app's own, and draws the screens once the first reading is in it: the
- * account as the Keychain holds it, read as soon as the composers have
- * started, while the account's concerns open beside the screens
- * (`compose-mobile.ts`), as a sign-in opens them, so the tabs draw what the
- * phone keeps as the app starts. The launch splash stands over the root
- * until the screens first drew (`splash.ts`), so the empty root drawn
- * before the first reading is never seen. A host that cannot stand, or whose
- * opening ends in a defect, is said on the console, reported to Sentry, and
- * shown in the screens' place with Try again, which starts it again, rather
- * than drawing an empty Inbox over nothing; a host that stands but refuses
- * its first read is said on the console too, and the screens draw over the
- * empty client, which the next delivery fills. Note that nothing of the
- * splash waits on the opening's end, which a step that never ends would
- * hold forever: the Inbox the launch landed on holds it for its first read,
- * a second at most (`splash.ts`). The host is drained as the tree unmounts,
- * which on a device is the app ending.
- */
+const INDEX_IDLE_TIMEOUT_MS = 2_000;
+
+function indexWhenListed(following: FollowedAppStateInto): () => void {
+  const { tasks } = following.taskList;
+  let idle: number | undefined;
+  let stopHearing = (): void => {};
+
+  const schedule = (): void => {
+    if (idle !== undefined || launchPhaseMs(LAUNCH_PHASE.GATE_OPEN) === undefined) return;
+
+    if (tasks.size === 0) return;
+    stopHearing();
+    idle = requestIdleCallback(following.indexTaskList, { timeout: INDEX_IDLE_TIMEOUT_MS });
+  };
+
+  const stopPhases = hearLaunchPhases(schedule);
+  const rows = tasks.subscribeChanges(schedule, { includeInitialState: false });
+
+  stopHearing = () => {
+    stopPhases();
+    rows.unsubscribe();
+  };
+
+  schedule();
+
+  return () => {
+    stopHearing();
+
+    if (idle !== undefined) cancelIdleCallback(idle);
+  };
+}
+
 export function HostProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => followQueryLifecycle(AppState, onNetworkChanged), []);
   const [standing, setStanding] = useState<Standing | undefined>(undefined);
-  // Each press of Try again starts the host anew.
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
@@ -374,14 +364,18 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
         started = host;
         noteLaunchPhase(LAUNCH_PHASE.STARTED);
 
-        // Note that a close, Try again's or the app's, ends the opening too, which says nothing, since nobody is left to tell.
         host.opened.catch((cause: unknown) => {
           if (live) failed("The account's concerns could not open.", cause);
         });
 
         const client = new QueryClient();
         const following = followAppStateInto(host.bridge, client);
-        stopFollowing = following.stop;
+        const stopIndexing = indexWhenListed(following);
+
+        stopFollowing = () => {
+          stopIndexing();
+          following.stop();
+        };
 
         try {
           await following.written;
@@ -404,7 +398,6 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
                   follow: host.follow,
                   count: host.bridge.recordSurfaceEvent,
                   inboxRows: host.inboxRows,
-                  taskListRows: host.taskListRows,
                 },
           );
         } else void host.close();
@@ -418,7 +411,6 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
       void started?.close();
     };
   }, [attempt]);
-  // Note that the splash stands over the launch until the screens, or the failure in their place, first draw, so no blank screen shows while the host starts; a failure lets it go whatever the landing list waited on.
   useEffect(() => {
     if (standing === undefined) return undefined;
 
@@ -440,9 +432,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
           <HostCounts.Provider value={standing.count}>
             <TaskListCollectionsContext.Provider value={standing.taskList}>
               <InboxRowsContext.Provider value={standing.inboxRows}>
-                <TaskListRowsContext.Provider value={standing.taskListRows}>
-                  {children}
-                </TaskListRowsContext.Provider>
+                {children}
               </InboxRowsContext.Provider>
             </TaskListCollectionsContext.Provider>
           </HostCounts.Provider>

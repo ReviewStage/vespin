@@ -1,48 +1,3 @@
-/**
- * cursor-sessions.ts -- a coding agent's sessions on Cursor: the runner in its Cursor mode, which runs Cursor's SDK in its own process on the account's Cursor API key in the cloud, and on a Mac's own Cursor sign-in there.
- *
- * The `cursor` implementation of `AgentSessions`
- * (`sessions/agent-sessions.ts`), on the launch machinery every native
- * harness shares (`runner-sessions.ts`). What is Cursor's own:
- *
- * - The runner's config names the SDK the image installs
- *   (`MachineLayout`'s `cursorSdk`), the model as Cursor's SDK takes it,
- *   built from Cursor's catalog entry, the agent's effort and its speed
- *   (`cursorModelSelectionOf`), and our coder instructions, which the
- *   runner sends ahead of the agent's first message since the SDK takes
- *   none beside its own prompt (`@repo/agent-runner`'s `cursor.ts`).
- * - Cursor's agent id is ours to mint: a relaunch names the conversation's
- *   `native_session`, the agent id as the events route records it, and a
- *   fresh session a new one, which the runner makes the agent under. The
- *   runner keeps the agent's store at the transcripts route under the
- *   project `cursor`, and resumes it from there in a sandbox made anew.
- *   Cursor keeps nothing on a Mac's disk (`sessionsOnDisk`), so a Mac's
- *   launch of a session the store does not hold whole replays the agent's
- *   steps into a fresh one, as a sandbox's does.
- * - Every turn in the cloud is paid by the account's Cursor API key (Cursor
- *   keeps no plan here), declared as `CURSOR_API_KEY`: a placeholder minted for the
- *   launch, swapped for the key at the sandbox's firewall on both hosts
- *   Cursor's SDK sends it to, `api2.cursor.sh`, where it is exchanged for
- *   the hour's token every other call carries, and `api.cursor.com`
- *   (`LAUNCH_SWAP.CURSOR_KEY`). The runner hands it to the SDK as its
- *   `apiKey`, never through the environment the agent's shell inherits. A
- *   key gone or unreadable refuses the launch.
- * - Cursor runs Full access and Auto (Cursor's own Auto-review) alone;
- *   Ask is never offered (`harnessTakesMode`), and an agent somehow on it
- *   is refused rather than run unasked.
- * - A rewind or a fork at a message hands the launch its cut as the other
- *   harnesses' launches are handed theirs, and the runner points the agent
- *   back at the checkpoint it marked before that line (`cursor-store.ts`).
- * - A local agent runs on its Mac's own Cursor sign-in
- *   (`AGENT_PAYER.MAC_SIGN_IN`), the key Cursor's SDK keeps there once the
- *   member signs in (`vespin-host cursor-login`), so its launch is handed no
- *   credential, and the runner hands the SDK none. It runs the SDK the Mac
- *   registered (`MachineLayout`'s `cursorSdk`); a device that registered
- *   none, a Linux host or a host from before it, refuses the launch.
- * - A `model` line with the agent's model as Cursor takes it goes ahead of
- *   every message, as the other harnesses' lines do.
- */
-
 import { randomUUID } from "node:crypto";
 import {
   CURSOR_AGENT_PREFIX,
@@ -67,7 +22,7 @@ import type { SessionTurn } from "../sessions/agent-sessions.js";
 import { apiKeyLaunch } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { cursorCommandRoute } from "./harness-commands.js";
-import { launchPermissionMode } from "./permission-mode.js";
+import { launchModeOn } from "./permission-mode.js";
 import {
   type RunnerServices,
   type RunnerSessionsOptions,
@@ -75,21 +30,14 @@ import {
 } from "./runner-sessions.js";
 import type { NativeSessions } from "./runtime-sessions.js";
 
-/** The header Cursor's SDK sends its key in, named in lower case as the firewall matches it, and the scheme ahead of the key there. */
 const BEARER_HEADER = "authorization";
 const BEARER_SCHEME = "Bearer ";
 
-/**
- * Cursor's two hosts its SDK sends the key to: the exchange that mints the
- * hour's token every other call carries, and the API's account and model
- * calls (the spike's finding).
- */
 const CURSOR_API = {
   EXCHANGE: { domain: "api2.cursor.sh", path: { startsWith: "/auth/exchange_user_api_key" } },
   API: { domain: "api.cursor.com" },
 } as const;
 
-/** The account's Cursor API key as a launch declares it: sent to Cursor's two hosts, fixed for the launch. */
 function apiKeyCredential(key: Redacted.Redacted<string>): RunnerCredential {
   return {
     variable: RUNNER_ENV.CURSOR_API_KEY,
@@ -101,7 +49,6 @@ function apiKeyCredential(key: Redacted.Redacted<string>): RunnerCredential {
   };
 }
 
-/** The agent's model, on its window, as Cursor's SDK takes it, read against the Cursor models its starter is offered (`cursorModelSelectionOf`); refused only where it is not Cursor's. */
 const selectionOf = Effect.fnUntraced(function* (agent: Agent) {
   const cursorModels = yield* (yield* CursorModelCatalog).forAccount(agent.userId);
 
@@ -117,15 +64,9 @@ const selectionOf = Effect.fnUntraced(function* (agent: Agent) {
   return selection;
 });
 
-/** Cursor as the shared launch drives it, for one account (`HARNESS_ADAPTERS`). */
 export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const { userId } = options;
 
-  /**
-   * No credential on a device, whose Cursor runs on the Mac's own sign-in;
-   * else the account's Cursor API key, declared as `CURSOR_API_KEY`
-   * (`apiKeyLaunch`).
-   */
   const launch = (agent: Agent, _layout: MachineLayout) =>
     apiKeyLaunch(userId, agent, MODEL_PROVIDER.CURSOR, apiKeyCredential);
 
@@ -139,15 +80,9 @@ export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
     Effect.gen(function* () {
       const model = yield* selectionOf(agent);
 
-      // Note that a device runs only the SDK it registered, and one that registered none runs no Cursor agent.
       if (layout.cursorSdk === undefined) return yield* new LaunchRefused({ reason: "no cursor" });
 
-      const mode = launchPermissionMode(agent);
-
-      // Note that Cursor asks nobody, so a mode that asks would run unasked; it is refused instead.
-      if (mode !== undefined && mode.permissionMode === PERMISSION_MODE.ASK) {
-        return yield* new LaunchRefused({ reason: "permission mode", modesUnsupported: true });
-      }
+      const mode = yield* launchModeOn(agent, layout, RUNNER_HARNESS.CURSOR);
 
       const written: CursorConfig = {
         harness: RUNNER_HARNESS.CURSOR,
@@ -161,6 +96,7 @@ export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         firstSequence,
         eventsUrl: options.eventsUrl,
         mcpUrl: options.mcpUrl,
+        mcpToolTimeoutSeconds: options.mcpToolTimeoutSeconds,
         integrations: yield* options.integrations(agent),
         ...(layout.installedSkills === undefined
           ? undefined
@@ -173,7 +109,6 @@ export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       return written;
     });
 
-  // The agent's model as Cursor takes it, as it stands.
   const ahead = (agent: Agent) =>
     Effect.map(selectionOf(agent), (selection) => {
       const choice: InputLine = { type: INPUT_LINE.MODEL, selection };
@@ -191,7 +126,6 @@ export function cursorAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   };
 }
 
-/** The sessions for one account, over the calling fiber's services: what `HARNESS_ADAPTERS` builds in production, as tests and `local-agent.ts` reach it. */
 export const cursorSessions = <Turn extends SessionTurn = SessionTurn>(
   options: RunnerSessionsOptions,
 ): Effect.Effect<NativeSessions<Turn>, never, RunnerServices> =>

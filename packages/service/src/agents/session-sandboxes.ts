@@ -1,49 +1,8 @@
-/**
- * session-sandboxes.ts -- an agent's sandbox deleted once it has gone unused for `SANDBOX_RELEASE.UNUSED_FOR`, and a deleted workspace's with its drive.
- *
- * Whatever shows a session's sandbox in use touches it (`sandbox-use.ts`,
- * which records its last use in the `agent_sandbox` ledger); what is here
- * deletes it, and never resumes one stopped.
- *
- * An agent's session has one persistent sandbox (`agent-sandbox-open.ts`),
- * tagged with the session's id, and a new agent's sandbox owns a drive its
- * checkout stands on (`workspace-drive.ts`). An agent's sandbox is deleted, with
- * the drive it owns, through `Sandbox`'s one `delete`, once its ledger row
- * says it has gone `SANDBOX_RELEASE.UNUSED_FOR` unused with no turn open
- * (`sandboxReleaseDue`), archived or not. The release is decided first and
- * done later: the minute sweep (`releaseUnusedSandboxes`) reads the ledger
- * alone, never the provider, marks each due row RELEASING, and publishes its
- * release on `SANDBOX_RELEASE.TOPIC`, at most `SANDBOX_RELEASE.SWEEP_LIMIT`
- * a sweep, and publishes again every row still RELEASING, whose message may
- * have been lost; RELEASING rows are read apart from those newly due, so
- * releases that keep failing never hold the new ones back. Its consumer
- * (`consumeSandboxRelease`) reads the row again under the agent's runner
- * lease, which a launch holds while it opens the sandbox, just before the
- * delete, writes it LIVE where it was opened, touched, or given a turn
- * since, and else deletes the sandbox, one already gone counting as
- * deleted, and writes it RELEASED. A delivery that failed comes again. An agent brought back after its release opens a sandbox afresh,
- * its checkout made from its workspace's drive and its pushed branch,
- * as a sandbox whose snapshot lapsed is.
- *
- * Every outcome is a log line of its own, so a stuck or runaway release
- * shows.
- *
- * An agent's archive deletes nothing (`archivedInBackground`): a local
- * agent's archive queues its device a discard line (`device-discard.ts`). A deleted workspace's agents'
- * sandboxes are deleted at once (`deletedWithWorkspace`), from the
- * sessions its delete read while they stood, and so are its drives
- * (`workspace-drive.ts`), which no agent owns; a
- * local agent's device is told nothing there, since its discard line is
- * queued under the agent's rows, which the delete has taken. Nothing here
- * reads a sandbox's files
- * or a word of any account: what is asked of the sandboxes is a tag and a
- * name, and what is logged of a failure is the sandbox's own words.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   agentSandboxRelease,
   markAgentSandboxReleasing,
+  recordAgentSandboxesUnused,
   releasableAgentSandboxes,
   settleAgentSandboxRelease,
 } from "@repo/database/models/agent-sandboxes";
@@ -79,24 +38,11 @@ import { discardedOrLogged } from "./device-discard.js";
 import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
 
 const ARCHIVE_DELETE = {
-  /**
-   * The most one agent's delete runs, its list and its delete, which stops
-   * a run that holds the sandbox's drive before deleting both: long enough
-   * for those calls on a slow answer, short enough that a hung one does not
-   * hold the function's instance for the rest of its life. A deleted
-   * workspace's drive's delete, its fill's sandbox read, stopped and
-   * deleted before the drive, is the same few calls and runs under the same.
-   */
   TIMEOUT: Duration.seconds(15),
-  /** How many local agents of an archived task are let go of, or sandboxes and drives of a deleted workspace deleted, at once. */
   CONCURRENCY: 5,
 } as const;
 
 export interface SessionSandboxesService {
-  /**
-   * Deletes every sandbox tagged with the session, with the drive each
-   * owns (`Sandbox`'s `delete`); answers how many were deleted.
-   */
   readonly deleteFor: (sessionId: string) => Effect.Effect<number, SandboxError>;
 }
 
@@ -104,7 +50,6 @@ export class SessionSandboxes extends Context.Service<SessionSandboxes, SessionS
   "SessionSandboxes",
 ) {}
 
-/** A session's sandboxes deleted, over `Sandbox`. */
 function sessionSandboxesOver(api: SandboxService): SessionSandboxesService {
   return {
     deleteFor: (sessionId) =>
@@ -118,31 +63,21 @@ function sessionSandboxesOver(api: SandboxService): SessionSandboxesService {
   };
 }
 
-/** The service over the runtime's `Sandbox`. */
 export const sessionSandboxesLayer: Layer.Layer<SessionSandboxes, never, Sandbox> = Layer.effect(
   SessionSandboxes,
   Effect.map(Sandbox, sessionSandboxesOver),
 );
 
-/** What an archive of an agent, or a workspace's delete, asks of the deployment beside it: the service over its sandboxes, the runtime's `Sandbox` in production and a script's in a test, and what keeps the function awake for the work. */
 export interface SandboxDeleteReach {
   readonly sessionSandboxes: Layer.Layer<SessionSandboxes, never, Sandbox>;
-  /**
-   * Runs the work on past the archive's answer and answers at once. Vercel
-   * may freeze a function once it has answered unless the work is handed to
-   * `waitUntil`, so production hands it there (`orpc-route.ts`); a test
-   * forks it detached (`testing/session-sandboxes-fake.ts`).
-   */
   readonly keepAwake: <R>(work: Effect.Effect<void, never, R>) => Effect.Effect<void, never, R>;
 }
 
-/** The reach of a caller handed none, such as an agent's tool: the runtime's sandboxes, the work kept past the answer where the runtime keeps work (`afterResponse`, the web's `waitUntil`), run in place where it keeps none. */
 export const deploymentSandboxDeletes: SandboxDeleteReach = {
   sessionSandboxes: sessionSandboxesLayer,
   keepAwake: (work) => afterResponse("an archived agent's sandbox work", work),
 };
 
-/** A failure as the log says it: a sandbox's own words, and the kind alone for any other, since a store failure's message may name a statement. */
 function describeDeleteFailure(failure: {
   readonly _tag: string;
   readonly message?: string;
@@ -150,14 +85,6 @@ function describeDeleteFailure(failure: {
   return isSandboxError(failure) ? failure.message : failure._tag;
 }
 
-/**
- * What the agents just archived let go of, their sandboxes left standing for
- * their release (`releaseUnusedSandboxes`): a local agent among them let go
- * of on its device, its runner stopped and its folder removed
- * (`device-discard.ts`). The work is handed to the reach to keep the
- * function awake for, so this returns without waiting on it and the archive
- * never fails on it.
- */
 export const archivedInBackground = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SandboxDeleteReach,
   agents: ReadonlyArray<Pick<Agent, "id" | "userId">>,
@@ -170,17 +97,6 @@ export const archivedInBackground = /* @__PURE__ */ Effect.fnUntraced(function* 
   );
 });
 
-/**
- * The sandboxes of a deleted workspace's agents deleted, with the drives
- * they own, at once, by the sessions the workspace's delete read
- * while its agents stood, and its drives by the names it read, each with
- * the fill's sandbox under its name (`deletedFilledDrive`). Unlike a
- * release, nothing is read again first, since the agents are
- * gone and none can resume its sandbox. The deletes are
- * handed to the reach to keep the function awake for, so this returns
- * without waiting on them; one that fails or runs past its bound is logged
- * and left, its sandbox stopping on its own once idle and its drive kept.
- */
 export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SandboxDeleteReach,
   sessionIds: readonly string[],
@@ -224,48 +140,45 @@ export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* 
   );
 });
 
-/** How a release ended, each said in a log line of its own. */
-export const SANDBOX_RELEASE_OUTCOME = {
-  /** Deleted, with the drive it owns, and written RELEASED. */
+const SANDBOX_RELEASE_OUTCOME = {
   RELEASED: "released",
-  /** Opened, touched, or given a turn since it was found due, or a launch under way holds its agent's runner, and written LIVE again. */
   USED_SINCE: "used-since",
-  /** The row no longer stands RELEASING: reopened, already released, or gone with its agent. */
   NOT_RELEASING: "not-releasing",
 } as const;
 
 type SandboxReleaseOutcome = (typeof SANDBOX_RELEASE_OUTCOME)[keyof typeof SANDBOX_RELEASE_OUTCOME];
 
-/** What one sweep found and did: the sandboxes it read due or still releasing, and the releases it published. */
 export interface SandboxReleaseSweep {
   readonly due: number;
   readonly published: number;
 }
 
-/** Where releases go: the queue's publish. */
 interface SandboxReleasesService {
-  /** The sandbox's release published, a failure said in the log, since the sweep publishes it again. */
   readonly publish: (sandboxName: string) => Effect.Effect<void, never, DatabaseServices | Sandbox>;
 }
 
-/** A release's message: the sandbox it names. */
 const releaseMessageSchema = Schema.Struct({ sandboxName: Schema.String });
 
-/** The instant a sandbox last used at or before is due: `SANDBOX_RELEASE.UNUSED_FOR` before now. */
 function unusedSince(now: number): Date {
   return new Date(now - Duration.toMillis(SANDBOX_RELEASE.UNUSED_FOR));
 }
 
-/** The one rule: a sandbox's release is due once it has gone `SANDBOX_RELEASE.UNUSED_FOR` unused and no turn of its agent is open. */
 function sandboxReleaseDue(usedAt: Date, now: number, turnOpen: boolean): boolean {
   return !turnOpen && usedAt.getTime() <= unusedSince(now).getTime();
 }
 
-/**
- * The release decided again under the agent's runner lease: the row read
- * again, and the sandbox deleted only where it still stands RELEASING and
- * its release is still due; else written LIVE again.
- */
+export const releasedAtNextSweep = (
+  agentId: string,
+  now: number,
+): Effect.Effect<void, never, DatabaseServices> =>
+  recordAgentSandboxesUnused(agentId, unusedSince(now)).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(
+        `an archived run agent's sandbox was not marked for release: ${failureKind(failure)}`,
+      ),
+    ),
+  );
+
 const releasedHolding = (sandboxName: string) =>
   Effect.gen(function* () {
     const row = yield* agentSandboxRelease(sandboxName);
@@ -290,14 +203,7 @@ const releasedHolding = (sandboxName: string) =>
     return SANDBOX_RELEASE_OUTCOME.RELEASED;
   });
 
-/**
- * One release consumed. The release is decided again holding the agent's
- * runner lease (`releasedHolding`), which a launch holds while it opens the
- * sandbox, so no launch opens it between the last read and the delete; a
- * lease another call holds means a launch is under way, and the row is written LIVE again. A delete that fails fails the delivery, which comes
- * again.
- */
-export const consumeSandboxRelease = /* @__PURE__ */ Effect.fn("web/consumeSandboxRelease")(
+const consumeSandboxRelease = /* @__PURE__ */ Effect.fn("web/consumeSandboxRelease")(
   function* (
     sandboxName: string,
   ): Effect.fn.Return<SandboxReleaseOutcome, unknown, DatabaseServices | Sandbox> {
@@ -331,14 +237,6 @@ export const consumeSandboxRelease = /* @__PURE__ */ Effect.fn("web/consumeSandb
     ),
 );
 
-/**
- * The sweep: the sandboxes due and those still RELEASING read from the
- * ledger alone, the oldest used first and at most `SANDBOX_RELEASE.SWEEP_LIMIT`
- * of each;
- * each due one marked RELEASING and each published,
- * `SANDBOX_RELEASE.PUBLISH_CONCURRENCY` at a time so a slow queue holds the
- * minute's other sweeps back by a few publishes' bounds at most.
- */
 export const releaseUnusedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseUnusedSandboxes")(
   function* (
     now: number,
@@ -351,7 +249,6 @@ export const releaseUnusedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseUnus
       rows,
       ({ sandboxName, state }) =>
         Effect.gen(function* () {
-          // Note that a row another sweep marked or an open took since the read is left to them.
           if (
             state === AGENT_SANDBOX_STATE.LIVE &&
             !(yield* markAgentSandboxReleasing(sandboxName, usedBy))
@@ -378,12 +275,6 @@ export const releaseUnusedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseUnus
   },
 );
 
-/**
- * On Vercel: the release sent to the topic under the sandbox's name, which
- * Queues drops while an earlier one is kept (`SANDBOX_RELEASE.RETENTION`),
- * waited on at most `SANDBOX_RELEASE.PUBLISH_WAIT`; a send that failed is
- * said in the log, and the sweep publishes the row, still RELEASING, again.
- */
 const vercelRelease = (sandboxName: string) =>
   Effect.tryPromise(() =>
     send(
@@ -407,22 +298,15 @@ const vercelRelease = (sandboxName: string) =>
     Effect.annotateLogs({ sandboxName }),
   );
 
-/** Off Vercel: the release consumed in place, a failure logged, and the sweep publishing the row again next minute. */
 const inProcessRelease = (
   sandboxName: string,
 ): Effect.Effect<void, never, DatabaseServices | Sandbox> =>
   Effect.asVoid(consumeSandboxRelease(sandboxName).pipe(Effect.ignore));
 
-/** The releases one runtime has: consumed in place by default, as a test or a local run has them. */
-export const SandboxReleases = Context.Reference<SandboxReleasesService>(
-  "@repo/service/SandboxReleases",
-  { defaultValue: () => ({ publish: inProcessRelease }) },
-);
+const SandboxReleases = Context.Reference<SandboxReleasesService>("@repo/service/SandboxReleases", {
+  defaultValue: () => ({ publish: inProcessRelease }),
+});
 
-/**
- * The releases as the deployment's environment names them: published to Vercel's queue on production and on a Preview and consumed in
- * place anywhere else.
- */
 export const sandboxReleasesFromEnvironment = Layer.effect(
   SandboxReleases,
   Effect.map(
@@ -444,12 +328,6 @@ export const sandboxReleasesFromEnvironment = Layer.effect(
   ),
 );
 
-/**
- * The consumer's route handler over the services the function's runtime
- * handed it: each delivery acknowledged once settled, one that does not
- * decode dropped, and a failure left for the queue to deliver again after
- * `SANDBOX_RELEASE.FAILED_AGAIN`.
- */
 export function sandboxReleasesHandler(
   services: Context.Context<DatabaseServices | Sandbox>,
 ): (request: Request) => Promise<Response> {

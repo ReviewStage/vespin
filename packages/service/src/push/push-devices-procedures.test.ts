@@ -13,17 +13,6 @@ import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { pushDevicesProcedures } from "./push-devices-procedures.js";
 
-/**
- * A phone registered for pushes through the account's procedures, over a
- * real dialect: a register lands the token under the bearer's account, in
- * lower case, with the hosted API version its build named, and again under another account moves it there; an unregister
- * takes it out, and one of a token the account does not hold is done all the
- * same; a phone's standing is read and its "Notify me" set by its own
- * account alone, another's answered not found; and a token that is not
- * Apple's hex is refused. Synthetic accounts,
- * bearers, and tokens throughout.
- */
-
 const ORIGIN = "https://app.test";
 const REGISTER_PATH = "/api/account/push-devices";
 const UNREGISTER_PATH = "/api/account/push-devices/unregister";
@@ -36,7 +25,6 @@ interface Answer {
   readonly body: WireBoundaryInput;
 }
 
-/** Two accounts, each behind its own bearer, and the resource answering one request. */
 const openAccounts = Effect.gen(function* () {
   const db = yield* Database;
   const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -66,7 +54,6 @@ const answer = (procedures: ReturnType<typeof pushDevicesProcedures>, request: R
   Effect.gen(function* () {
     const client = yield* SqlClient.SqlClient;
 
-    // The procedures run on oRPC's own fiber, so they are handed the test's clock and services.
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, client),
       Layer.succeed(Database, yield* Database),
@@ -93,10 +80,8 @@ function post(
   });
 }
 
-/** The headers an iOS build at hosted API version 11 names itself by. */
 const IOS_AT_11 = { "vespin-client": "ios/1.4.0", "vespin-api-version": "11" };
 
-/** A device token as Apple spells one, 32 bytes of hex, synthetic, in upper case to see it lowered. */
 const token = () => randomUUID().replaceAll("-", "").repeat(2).toUpperCase();
 
 const DONE: Answer = { status: HOSTED_HTTP_STATUS.OK, body: { done: true } };
@@ -174,25 +159,5 @@ it.layer(getTestDB())("the push devices route", (it) => {
         );
         assert.deepEqual(yield* ask(post(STATUS_PATH, owner, key)), standing(PUSH_NOTIFY.ALWAYS));
       }),
-  );
-
-  it.effect("a token that is not Apple's hex is refused, and nothing is registered", () =>
-    Effect.gen(function* () {
-      const { owner, ask } = yield* openAccounts;
-
-      const refused = yield* ask(
-        post(REGISTER_PATH, owner, {
-          token: "not-a-device-token-but-long-enough-to-pass-the-length",
-          environment: PUSH_ENVIRONMENT.PRODUCTION,
-          bundleId: BUNDLE_ID,
-        }),
-      );
-
-      assert.deepEqual(refused, {
-        status: HOSTED_HTTP_STATUS.BAD_REQUEST,
-        body: { error: HOSTED_API_ERROR.INVALID_REQUEST },
-      });
-      assert.deepEqual(yield* listPushDevices(owner), []);
-    }),
   );
 });

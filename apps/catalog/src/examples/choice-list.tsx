@@ -1,13 +1,16 @@
 import {
   Avatar,
+  Badge,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  CHOICE_DENSITY,
   CHOICE_FLOW,
   CHOICE_LOOK,
   CHOICE_SELECT,
   Checkbox,
   CheckIcon,
+  type ChoiceDensity,
   type ChoiceFlow,
   ChoiceList,
   type ChoiceLook,
@@ -37,16 +40,6 @@ import { GLYPH, ICON_SIZE, ImageOffIcon } from "@repo/ui/icons";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
-
-/**
- * choice-list.tsx -- a pick-one list with a recommended option and an
- * unavailable one, a pick-several list, both marked with their radios or
- * checkboxes and numbered, a yes and a no across, toned, pills, cards holding controls of their own, settings rows holding the same, rows with a mark before their words, an
- * unavailable list, a settled record of what was picked, a marked list
- * stepped back beside a step and its presses, as an ask taken back, a list
- * and its presses on a tint laid over the column's ground, as a post that
- * needs the reader draws its ask, and a narrow column of long words.
- */
 
 const RETRIES: readonly ChoiceOption<string>[] = [
   {
@@ -129,7 +122,6 @@ const CREDENTIALS: readonly ChoiceOption<string>[] = [
   },
 ];
 
-/** A rows list's credentials, as Settings › Agents draws them: the plan connected, the key with its own Add key. */
 const CREDENTIAL_ROWS: readonly ChoiceOption<string>[] = [
   {
     value: "plan",
@@ -152,7 +144,6 @@ const CREDENTIAL_ROWS: readonly ChoiceOption<string>[] = [
   },
 ];
 
-/** A made-up screenshot `width` by `height`, its ground `fill`, with a bar and a block on it. */
 function shot(width: number, height: number, fill: string): string {
   const bar = Math.max(6, Math.round(height * 0.08));
 
@@ -163,10 +154,15 @@ function shot(width: number, height: number, fill: string): string {
 
 const PAGE = `data:text/html,${encodeURIComponent("<body style='margin:0;font:48px sans-serif;background:#fff;padding:32px'><h1>Directions</h1><p>Three ways a turn could end.</p>")}`;
 
-/** Nothing opens in the catalog. */
+const REPOSITORIES: readonly ChoiceOption<string>[] = [
+  { value: "api", label: "api", state: "northwind", after: <Badge>Private</Badge> },
+  { value: "web", label: "web", state: "northwind" },
+  { value: "infra", label: "infra", state: "northwind", after: <Badge>Private</Badge> },
+  { value: "docs", label: "docs", state: "northwind-labs" },
+];
+
 const OPEN = () => undefined;
 
-/** A picture or a recording `width` by `height` as an option's tile, whole on its ground. */
 function filed(
   caption: string | undefined,
   width: number,
@@ -179,12 +175,6 @@ function filed(
   return { kind, caption, thumb, onOpen: OPEN };
 }
 
-/**
- * A choice between designs: each kind of media, then the shapes and the
- * states a tile meets (a tall phone shot, a wide banner, a small icon never
- * enlarged, no caption, a long one cut short, one still read, one gone),
- * an option with none, and None of these.
- */
 const DESIGNS: readonly ChoiceOption<string>[] = [
   {
     value: "kinds",
@@ -258,6 +248,7 @@ function Held({
   look,
   numbered,
   flow,
+  density,
 }: {
   options: readonly ChoiceOption<string>[];
   start: readonly string[];
@@ -267,6 +258,7 @@ function Held({
   look?: ChoiceLook;
   numbered?: boolean;
   flow?: ChoiceFlow;
+  density?: ChoiceDensity;
 }): React.JSX.Element {
   const [value, setValue] = useState(start);
 
@@ -279,6 +271,7 @@ function Held({
       look={look}
       numbered={numbered}
       flow={flow}
+      density={density}
       clearable
       disabled={disabled}
       onChange={setValue}
@@ -363,6 +356,18 @@ function ChoiceLists(): React.JSX.Element {
             options={CREDENTIAL_ROWS}
             start={["plan"]}
             look={CHOICE_LOOK.ROWS}
+          />
+        </SettingsSection>
+      </CatalogSection>
+      <CatalogSection id="choice-list-compact" title="Compact settings rows">
+        <SettingsSection title="Repositories">
+          <Held
+            legend="Agents reach"
+            options={REPOSITORIES}
+            start={["api", "web"]}
+            select={CHOICE_SELECT.MANY}
+            look={CHOICE_LOOK.ROWS}
+            density={CHOICE_DENSITY.COMPACT}
           />
         </SettingsSection>
       </CatalogSection>

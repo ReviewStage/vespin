@@ -152,7 +152,6 @@
       ],
       "baseline": {
         "packages/panel/src/desktop/automation-editor.tsx": 1,
-        "packages/panel/src/desktop/automations-page.tsx": 1,
         "packages/panel/src/tasks/agent-tab.tsx": 1,
         "packages/ui/src/components/icon-picker/icon-picker-glyphs.tsx": 1,
         "packages/ui/src/components/landing/landing-desktop.tsx": 1,
@@ -243,11 +242,9 @@
         "packages/panel/src/desktop/agent-list-row.tsx": 2,
         "packages/panel/src/desktop/main-tabs.tsx": 1,
         "packages/panel/src/desktop/side-panel.tsx": 3,
-        "packages/panel/src/desktop/sidebar-pinned-tab.tsx": 1,
         "packages/panel/src/desktop/tab-switcher.tsx": 2,
         "packages/panel/src/desktop/task-actions.tsx": 1,
         "packages/panel/src/desktop/task-card.tsx": 2,
-        "packages/panel/src/state-glyph.test.ts": 1,
         "packages/panel/src/tasks/agent-menu-row.tsx": 1,
         "packages/panel/src/tasks/agent-tab.tsx": 1,
         "packages/panel/src/tasks/inbox-item-parts.tsx": 1,
@@ -270,7 +267,6 @@
         "packages/panel/src/desktop/tasks-page-options.tsx": 1,
         "packages/panel/src/tasks/agent-tab.tsx": 1,
         "packages/panel/src/tasks/inbox-item-parts.tsx": 1,
-        "packages/panel/src/tasks/new-task-relation.tsx": 1,
         "packages/panel/src/tasks/tab-look.tsx": 2,
         "packages/panel/src/tasks/task-relation-menu.tsx": 1,
         "packages/panel/src/tasks/task-standing.tsx": 1

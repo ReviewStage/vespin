@@ -1,24 +1,3 @@
-/**
- * workspace-members.ts -- who is in a workspace, read off the organization plugin's own rows.
- *
- * A member is the plugin's `member` row, read here through Drizzle as
- * `workspace-store.ts` reads it, since the list is read under the Mac's
- * OAuth token, which no plugin call takes. Removing a member and leaving
- * are the store's (`organization-store.ts`).
- * A member's sign-in picture is listed only where it is an address the
- * renderer may draw (`pinnedPictureUrl`), so the window shows a teammate's
- * face as it shows the account's own, and a picture anywhere else is left out
- * rather than handed to a renderer whose image policy would refuse it.
- *
- * The plugin keeps no row for a membership that ended, so who left is read
- * off the workspace's own work (`formerOf`): an account its work names that
- * is no longer a member. Each is named by the name and picture their
- * account holds now, which the window draws grayed wherever their work
- * names them; nobody the
- * workspace's work does not name is ever listed, and an account that is
- * gone is not named at all.
- */
-
 import { Database, queryBuilder } from "@repo/database/core/query";
 import type { WorkspaceStoreEffect } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -27,20 +6,22 @@ import { automation } from "@repo/database/schemas/automation";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { task } from "@repo/database/schemas/task";
-import { pinnedPictureUrl } from "@repo/features/account-picture";
+import { pictureOf } from "@repo/features/account-picture";
 import { AUTOMATION_SCOPE } from "@repo/features/automation-wire";
-import type { FormerMember, WorkspaceMember, WorkspaceRole } from "@repo/features/workspace-wire";
-import { roleOf, WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import type { FormerMember, WorkspaceMember } from "@repo/features/workspace-wire";
+import { ROLE_ORDER, roleOf } from "@repo/features/workspace-wire";
 import { and, asc, eq, inArray, isNotNull, notInArray, or, type SQL } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 
-/** The order roles are listed in: owners, then admins, then members. */
-const ROLE_ORDER: readonly WorkspaceRole[] = [
-  WORKSPACE_ROLE.OWNER,
-  WORKSPACE_ROLE.ADMIN,
-  WORKSPACE_ROLE.MEMBER,
-];
+export const MEMBER_COLUMNS = {
+  id: member.id,
+  userId: user.id,
+  name: user.name,
+  email: user.email,
+  role: member.role,
+  image: user.image,
+} as const;
 
 const findMembers = SqlSchema.findAll({
   Request: Schema.String,
@@ -54,13 +35,7 @@ const findMembers = SqlSchema.findAll({
   execute: (organizationId) =>
     Database.use((db) =>
       db
-        .select({
-          userId: user.id,
-          name: user.name,
-          email: user.email,
-          role: member.role,
-          image: user.image,
-        })
+        .select(MEMBER_COLUMNS)
         .from(member)
         .innerJoin(user, eq(user.id, member.userId))
         .where(eq(member.organizationId, organizationId))
@@ -68,13 +43,6 @@ const findMembers = SqlSchema.findAll({
     ),
 });
 
-/**
- * The condition that the account a statement reads is named by the
- * workspace's work and is no longer a member of it: it created one of its
- * tasks, is still assigned to one, started one of its agents, made one of
- * its workspace automations, saved a version of one of its tasks, or
- * answered one of its Inbox items.
- */
 export function formerOf(organizationId: string): SQL | undefined {
   const tasks = queryBuilder
     .select({ id: task.id })
@@ -104,7 +72,6 @@ export function formerOf(organizationId: string): SQL | undefined {
           .from(agentTable)
           .where(eq(agentTable.organizationId, organizationId)),
       ),
-      // Note that only the workspace's own automations count, since a personal one is read by its maker alone.
       inArray(
         user.id,
         queryBuilder
@@ -131,7 +98,6 @@ export function formerOf(organizationId: string): SQL | undefined {
         queryBuilder
           .select({ id: inboxItem.answeredBy })
           .from(inboxItem)
-          // Note that an item is the workspace's by its own column.
           .where(
             and(eq(inboxItem.organizationId, organizationId), isNotNull(inboxItem.answeredBy)),
           ),
@@ -164,31 +130,26 @@ const findFormer = SqlSchema.findAll({
     ),
 });
 
-/** A workspace's members, owners first, then admins, then members, each by name. */
 export function listMembers(
   organizationId: string,
 ): WorkspaceStoreEffect<readonly WorkspaceMember[]> {
   return Effect.map(findMembers(organizationId), (rows) => {
-    const members = rows.map(({ image, ...row }): WorkspaceMember => {
-      const listed = { ...row, role: roleOf(row.role) };
-      const pictureUrl = pinnedPictureUrl(image);
-
-      return pictureUrl === undefined ? listed : { ...listed, pictureUrl };
-    });
+    const members = rows.map(
+      ({ image, ...row }): WorkspaceMember => ({
+        ...row,
+        role: roleOf(row.role),
+        ...pictureOf(image),
+      }),
+    );
 
     return ROLE_ORDER.flatMap((role) => members.filter((one) => one.role === role));
   });
 }
 
-/** Who the workspace's work still names but who is no longer a member of it, by name, with their picture where the window may draw it. */
 export function listFormerMembers(
   organizationId: string,
 ): WorkspaceStoreEffect<readonly FormerMember[]> {
   return Effect.map(findFormer(organizationId), (rows) =>
-    rows.map(({ image, ...row }): FormerMember => {
-      const pictureUrl = pinnedPictureUrl(image);
-
-      return pictureUrl === undefined ? row : { ...row, pictureUrl };
-    }),
+    rows.map(({ image, ...row }): FormerMember => ({ ...row, ...pictureOf(image) })),
   );
 }

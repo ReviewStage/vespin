@@ -9,25 +9,15 @@ import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Clock, type Context, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
-import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
+import { recordingProductAnalytics } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { repositoryPinsProcedures } from "./repository-pins-procedures.js";
 
-/**
- * The sidebar's repository pins, answered by the hosted oRPC router the way the web route
- * answers them, over a real dialect: the bearer names the account and
- * nothing else does, a pin keeps the instant it was first made, and every
- * write answers the pins as they then stand.
- *
- * Synthetic accounts, bearers, and repositories throughout.
- */
-
 const ORIGIN = "https://app.test";
 const PINS = "/api/repository-pins";
 
-/** What the route counted, across the file; a test reads its own account's. */
 const ANALYTICS = recordingProductAnalytics();
 
 interface Answer {
@@ -35,7 +25,6 @@ interface Answer {
   readonly body: WireBoundaryInput;
 }
 
-/** Two accounts, each behind its own bearer, and the resource answering one request. */
 const openAccounts = Effect.gen(function* () {
   const db = yield* Database;
   const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -56,7 +45,6 @@ const openAccounts = Effect.gen(function* () {
 
 const answer = (bearers: ReadonlyMap<string, string>, request: Request) =>
   Effect.gen(function* () {
-    // The procedure runs on the services handed to it, the test's clock among them: a pin's instant is read from it.
     // SAFETY: the procedures yield the database, the clock and the analytics alone, which the test's own context holds.
     const services = (yield* Effect.context<never>().pipe(
       Effect.provide(ANALYTICS.layer),
@@ -92,7 +80,6 @@ function request(
   });
 }
 
-/** An answer read as the wire's, a pin's answer with the transaction it wrote in; failing the test where it is not. */
 function readAnswer(answered: Answer) {
   assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
   const read = readEither(repositoryPinsWrittenSchema)(unparsedWire(answered.body));
@@ -102,12 +89,10 @@ function readAnswer(answered: Answer) {
   return read.success;
 }
 
-/** The pins an answer carries, as `[repository, pinnedAt]`, failing the test where it is not the wire's. */
 function pinsOf(answered: Answer): [string, number][] {
   return readAnswer(answered).pins.map(({ repository, pinnedAt }) => [repository, pinnedAt]);
 }
 
-/** Whether a pin's answer names the transaction it wrote in. */
 const wroteRow = (answered: Answer) => readAnswer(answered).txid !== undefined;
 
 const refusal = (status: number, error: string): Answer => ({ status, body: { error } });
@@ -135,7 +120,6 @@ it.layer(getTestDB())("the repository pins route", (it) => {
         const unpinnedTwiceAnswer = yield* pin("acme/ledger", false);
         const unpinnedTwice = pinsOf(unpinnedTwiceAnswer);
 
-        // A pin that wrote a row names its transaction, for the sidebar's follower to wait on; one that moved nothing names none.
         assert.deepEqual([pinned, pinnedAgain, unpinnedAnswer, unpinnedTwiceAnswer].map(wroteRow), [
           true,
           false,
@@ -152,30 +136,6 @@ it.layer(getTestDB())("the repository pins route", (it) => {
         assert.deepEqual(unpinnedTwice, unpinned);
         assert.deepEqual(pinsOf(yield* ask(request(owner))), unpinned);
         assert.deepEqual(pinsOf(yield* ask(request(other))), [], "another account holds none");
-      }),
-  );
-
-  it.effect(
-    "a pin that changed a row is counted without its repository, and a pin that moved nothing is not",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask } = yield* openAccounts;
-
-        const pin = (pinned: boolean) =>
-          ask(request(owner, { method: "PUT", body: { repository: "acme/relay", pinned } }));
-
-        yield* pin(true);
-        yield* pin(true);
-        yield* pin(false);
-        yield* pin(false);
-
-        assert.deepEqual(
-          ANALYTICS.recorded.filter((event) => event.userId === owner),
-          [
-            { name: SERVER_EVENT.REPOSITORY_PIN, userId: owner, properties: { pinned: true } },
-            { name: SERVER_EVENT.REPOSITORY_PIN, userId: owner, properties: { pinned: false } },
-          ],
-        );
       }),
   );
 

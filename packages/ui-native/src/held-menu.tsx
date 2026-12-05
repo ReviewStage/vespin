@@ -1,5 +1,3 @@
-// held-menu.tsx -- the menu a long press opens on a picture, a recording, a file, or a message, as iOS's own apps open one: its acts in the system's menu over the thing lifted.
-
 import { Button, HStack, Image, Menu } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import { accessibilityLabel, buttonStyle, frame } from "@expo/ui/swift-ui/modifiers";
@@ -30,36 +28,32 @@ import {
 } from "./keep-model.js";
 import { LongPressMenu, ROW_ACTION_TONE, type RowAction } from "./list-row.js";
 import { NativeText as Text } from "./native-text.js";
+import { useRecycledRowState } from "./recycled-row.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { NativeSelectableWords } from "./selectable-words-native.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
+import { MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { LINE_HEIGHT_SCALE, PROSE_SIZE, TEXT_FONT } from "./tokens/type.js";
 
-/** The selected words' weight in CSS's numbers: regular, and a step heavier under Bold Text, as `NativeText` steps the words drawn beside them. */
 const REGULAR_WEIGHT = 400;
 const BOLD_TEXT_WEIGHT = 500;
 
-/** What a message's own Copy is called, as the panel's Copy under a message names it. */
 const COPY_MESSAGE = "Copy message";
 
+const CARD_REACH = { ACROSS: SPACE.CHIP, WASHED: SPACE.TIGHT, DOWN: SPACE.TIGHT } as const;
+
 const styles = StyleSheet.create({
-  // Note that the menu and its host span the width they stand in, since a host sized by its SwiftUI alone would stand no wider than nothing.
   host: { alignSelf: "stretch" },
-  // Note that the words that size the selected ones stand unseen under them.
   unseen: { opacity: 0 },
 });
 
-/** One act of a held thing's menu: its words, its glyph, and what a press does. */
 export interface HeldAct {
   readonly label: string;
   readonly symbol: Glyph;
-  /** Whether it takes something away for good, which the system draws red, as a queued message's Delete. */
   readonly destructive?: boolean | undefined;
   readonly onPress: () => void;
 }
 
-/** Where a pressed thumbnail stands in the window, in points, which a picture's viewer grows out of. */
 interface PicturePlace {
   readonly x: number;
   readonly y: number;
@@ -67,41 +61,24 @@ interface PicturePlace {
   readonly height: number;
 }
 
-/** A picture opened full screen: what it is drawn from, the words its viewer's bar holds, and the thumbnail it grows out of. */
 export interface ViewedPicture {
   readonly source: string;
   readonly title: string;
-  /** When it was shown, under the title; none where nothing says. */
   readonly subtitle: string | undefined;
-  /** The words under it where it is drawn, standing over the viewer's foot; none where it has none. */
   readonly caption: string | undefined;
   readonly place: PicturePlace;
 }
 
-/** Who showed the pictures under it and when, which a picture's viewer names in its bar, as Photos names a photo's day. */
 export interface PictureOrigin {
   readonly by: string;
   readonly at: number | undefined;
 }
 
-/**
- * What the app does with what is held: opens a picture full screen in the
- * app's own viewer, grown out of its thumbnail, and a file in the system's
- * Quick Look;
- * copies a picture or a text file's words, saves a picture or a recording to
- * Photos, or shares any of them in the system's share sheet; copies a
- * message's words; and copies a draft's body as rich text, its marks and
- * links kept. The app answers them with the device's own Quick Look,
- * pasteboard, Photos, and share sheet, and says what did not go; nothing
- * here reaches the device.
- */
 export interface Keeping {
   readonly open: (kept: Kept) => void;
-  /** Opens `pictures` full screen at `index`, a swipe stepping through the rest. */
   readonly view: (pictures: readonly ViewedPicture[], index: number) => void;
   readonly keep: (kept: Kept, act: KeepAct) => void;
   readonly copyWords: (words: string) => void;
-  /** Shares words in the system's share sheet, such as a message's. */
   readonly shareWords: (words: string) => void;
   readonly copyRich: (copy: DraftCopy) => void;
 }
@@ -110,33 +87,27 @@ const KeepingDoor = createContext<Keeping | undefined>(undefined);
 
 const OriginDoor = createContext<PictureOrigin | undefined>(undefined);
 
-/** A thumbnail whose place in the window can be measured, as a React Native view's can. */
 interface MeasuredThumbnail {
   readonly measureInWindow: (
     done: (x: number, y: number, width: number, height: number) => void,
   ) => void;
 }
 
-/** Where a drawn thumbnail is held, as a React Native view's ref holds it. */
 export interface ThumbnailRef {
   readonly current: MeasuredThumbnail | null;
 }
 
-/** One picture of a set its viewer steps through: what it opens as, but where it stands, which is measured as the press lands. */
 interface SetMember {
   readonly picture: Omit<ViewedPicture, "place">;
   readonly drawn: ThumbnailRef;
 }
 
-/** The pictures of one thread, message, or description, each standing while it is drawn. */
 const SetDoor = createContext<Set<SetMember> | undefined>(undefined);
 
-/** Whether the message around a view has its words selected in place, and what ends it, as `MessageWords` reads it; none outside a message's menu. */
 const SelectingDoor = createContext<
   { readonly words: string; readonly done: () => void } | undefined
 >(undefined);
 
-/** Hands every picture, recording, file, and message under it what the app does with what is held; none offers no menu. */
 export function KeepingProvider({
   keeping,
   children,
@@ -147,19 +118,10 @@ export function KeepingProvider({
   return <KeepingDoor value={keeping}>{children}</KeepingDoor>;
 }
 
-/** The acts every picture, recording, and file under it leads its long press menu with, ahead of its own; none outside one. */
 const LeadDoor = createContext<readonly HeldAct[]>([]);
 
-/** The groups every picture, recording, and file under it ends its long press menu with, after its own acts; none outside one. */
 const LeadGroupsDoor = createContext<readonly LongPressGroup[]>([]);
 
-/**
- * Hands every picture, recording, and file under it the acts its long press
- * menu leads with, ahead of its own Copy, Save, and Share, as Messages leads
- * a photo's with Reply, such as a chat message's Reply in thread, and the
- * groups it ends with, such as a chat message's Add reaction, so a message
- * of files alone offers what its words' menu would.
- */
 export function HeldLeadProvider({
   acts,
   groups = [],
@@ -176,7 +138,6 @@ export function HeldLeadProvider({
   );
 }
 
-/** Names who showed the pictures under it and when, for their viewer's bar. */
 export function PictureOriginProvider({
   origin,
   children,
@@ -187,7 +148,6 @@ export function PictureOriginProvider({
   return <OriginDoor value={origin}>{children}</OriginDoor>;
 }
 
-/** Gathers the pictures under it into one set, which a picture's viewer steps through with a swipe, as one thread's, message's, or description's are; a set inside another joins the outer one. */
 export function PictureSetProvider({ children }: { readonly children: ReactNode }) {
   const outer = useContext(SetDoor);
   const [members] = useState(() => new Set<SetMember>());
@@ -195,7 +155,6 @@ export function PictureSetProvider({ children }: { readonly children: ReactNode 
   return outer === undefined ? <SetDoor value={members}>{children}</SetDoor> : children;
 }
 
-/** Where a thumbnail stands in the window now; none where it stands in no window. */
 function placeOf(drawn: ThumbnailRef): Promise<PicturePlace | undefined> {
   return new Promise((done) => {
     const thumbnail = drawn.current;
@@ -210,7 +169,6 @@ function placeOf(drawn: ThumbnailRef): Promise<PicturePlace | undefined> {
   });
 }
 
-/** Opens `pressed` among the set's pictures, each in the order it stands on the page, top to bottom and then left to right, as a reader meets them. */
 async function viewAmong(
   keeping: Keeping,
   members: readonly SetMember[],
@@ -231,15 +189,6 @@ async function viewAmong(
   );
 }
 
-/**
- * A thumbnail's press that opens its picture full screen in the app's
- * viewer, grown out of the thumbnail's place, its bar naming who showed it
- * and when where a message says, and the picture's own words otherwise, a
- * swipe stepping through the other pictures of its set (`PictureSetProvider`);
- * none where nothing is drawn yet or no app answers it. Note that the set
- * holds each picture while it is drawn, and that each one's place is measured
- * as the press lands, since a scroll moves them.
- */
 export function usePictureView(
   source: string | null | undefined,
   name: string,
@@ -252,7 +201,6 @@ export function usePictureView(
   const title = origin?.by ?? name;
   const subtitle = origin?.at === undefined ? undefined : dayAndTimeText(origin.at);
 
-  // Note that each picture stands in its set while it is drawn, as it is drawn now, so a press reads the set as the page stands.
   useEffect(() => {
     if (set === undefined || source == null) return;
     const standing: SetMember = { picture: { source, title, subtitle, caption }, drawn };
@@ -277,15 +225,8 @@ export function usePictureView(
   };
 }
 
-/** Where a picture opened from no thumbnail grows from: the window's middle, as nothing on the page stands for it. */
 const NO_PLACE: PicturePlace = { x: 0, y: 0, width: 0, height: 0 };
 
-/**
- * Opens pictures no thumbnail on the page draws full screen in the app's
- * viewer, at `index`, a swipe stepping through the rest, such as the
- * newest window of each app an agent uses, which its capsule opens; none
- * where no app answers it.
- */
 export function usePicturesView():
   | ((pictures: readonly Omit<ViewedPicture, "place">[], index: number) => void)
   | undefined {
@@ -300,17 +241,14 @@ export function usePicturesView():
     );
 }
 
-/** Copies words to the pasteboard through the app's keeping, as a held link's Copy link does; none where no app answers it. */
 export function useCopyWords(): ((words: string) => void) | undefined {
   return useContext(KeepingDoor)?.copyWords;
 }
 
-/** The acts a thing's holder hands it to lead its long press with (`HeldLeadProvider`), such as its message's Reply in thread, standing alone where the thing itself offers nothing to keep, as a picture that could not be read. */
 export function useLeadActs(): readonly HeldAct[] {
   return useContext(LeadDoor);
 }
 
-/** The acts a kept thing's menu offers, in their order, led by any its holder hands it (`HeldLeadProvider`); the lead alone where nothing is kept yet, such as a file whose bytes are not read, so it still opens its message's thread. */
 export function useKeptActs(kept: Kept | undefined): readonly HeldAct[] {
   const keeping = useContext(KeepingDoor);
   const lead = useContext(LeadDoor);
@@ -329,14 +267,6 @@ export function useKeptActs(kept: Kept | undefined): readonly HeldAct[] {
   return [...lead, ...own];
 }
 
-/**
- * A file chip's press that opens its file full screen in the system's
- * Quick Look, as Messages and Mail open one; none where nothing is
- * held yet or no app answers it. Note that the preview opens with the
- * system's plain transition rather than growing from the thumbnail, since
- * grown from it Quick Look stood in its immersive mode, its bar and Done
- * hidden until a tap, on the iOS 27.2 iPhone and the iPad alike.
- */
 export function useQuickLook(kept: Kept | undefined): (() => void) | undefined {
   const keeping = useContext(KeepingDoor);
 
@@ -345,7 +275,14 @@ export function useQuickLook(kept: Kept | undefined): (() => void) | undefined {
   return () => keeping.open(kept);
 }
 
-/** The words of a message's acts beyond its Copy, as the panel and iOS's own apps say them. */
+export function useKeptOpen(): ((kept: Kept) => void) | undefined {
+  const keeping = useContext(KeepingDoor);
+
+  if (keeping === undefined) return undefined;
+
+  return (kept) => keeping.open(kept);
+}
+
 const MESSAGE_ACT_WORDS = {
   COPY_LINK: "Copy link",
   SELECT_TEXT: "Select text",
@@ -353,14 +290,6 @@ const MESSAGE_ACT_WORDS = {
   MORE: "More",
 } as const;
 
-/**
- * A message's acts, in the panel's order and then iOS's own: Copy, Copy
- * link where the message has an address, then Select text and Share, as
- * Messages and ChatGPT offer them on a held message, with what the message
- * offers of its own after Copy link, such as the panel's Edit; for a
- * message of no words, such as a picture sent alone, or where no app answers
- * them, what it offers of its own alone, such as Reply in thread.
- */
 function useMessageActs(
   words: string,
   link: string | undefined,
@@ -400,13 +329,6 @@ function useMessageActs(
   ];
 }
 
-/**
- * A line of the member's own, or a teammate's, that a long press lifts and
- * opens SwiftUI's own menu on, as Messages and ChatGPT open one on a sent
- * bubble: headed by when it was sent ("Oct 11, 2:14 PM"), then Copy, Copy
- * link where it has an address, Select text, and Share; the line alone where
- * it has no words.
- */
 export function MessageMenu({
   words,
   at,
@@ -417,20 +339,16 @@ export function MessageMenu({
   children,
 }: {
   readonly words: string;
-  /** When it was sent; none where its line kept no time. */
   readonly at: number | undefined;
-  /** Its address on vespin.dev, which Copy link copies; none where it has none. */
   readonly link?: string | undefined;
-  /** What it offers of its own after Copy link, in the panel's order, such as Edit. */
   readonly more?: readonly HeldAct[] | undefined;
-  /** Groups the menu holds after its acts, each set apart by a divider, such as a Manager chat message's Add reaction. */
   readonly groups?: readonly LongPressGroup[] | undefined;
-  /** The width it stands in where the caller knows it before it is laid out (`HeldMenu`'s `width`). */
   readonly width?: number | undefined;
   readonly children: ReactElement;
 }) {
-  const [selecting, setSelecting] = useState(false);
+  const [selecting, setSelecting] = useRecycledRowState(false);
   const acts = useMessageActs(words, link, more, () => setSelecting(true));
+  const ground = useMessageGround();
 
   if (selecting)
     return (
@@ -445,21 +363,13 @@ export function MessageMenu({
       groups={groups}
       title={at === undefined ? undefined : dayAndTimeText(at)}
       width={width}
+      ground={ground}
     >
       {children}
     </HeldMenu>
   );
 }
 
-/**
- * The acts under an agent's finished turn, standing as a quiet row of the
- * panel's glyphs rather than on a hover, which a phone has none of, as
- * ChatGPT's row stands under its reply: Copy, Copy link where the turn has
- * an address, then Share, each a 44 pt target in the muted ink, named for
- * VoiceOver by its words, and a ⋯ holding what else the turn offers, in the
- * system's menu; for a turn of no words, Copy link and the ⋯ alone, and
- * nothing where it offers no more.
- */
 export function TurnActs({
   words,
   link,
@@ -467,7 +377,6 @@ export function TurnActs({
 }: {
   readonly words: string;
   readonly link?: string | undefined;
-  /** What the turn offers past its row, in the panel's order, such as Fork to new agent, behind a ⋯ at the row's end. */
   readonly more?: readonly HeldAct[] | undefined;
 }) {
   const colors = useColors();
@@ -476,7 +385,6 @@ export function TurnActs({
 
   const copyable = words.trim() !== "";
 
-  // Note that a turn of no words still stands its row where it offers more, such as Fork to new agent, as the panel's foot does.
   if (keeping === undefined || (!copyable && more.length === 0)) return null;
 
   const acts: readonly HeldAct[] = [
@@ -553,12 +461,31 @@ export function TurnActs({
   );
 }
 
-/** What the app does with what is held, for a piece that copies on a press of its own, such as a draft's Copy; none where no app answers it. */
 export function useKeeping(): Keeping | undefined {
   return useContext(KeepingDoor);
 }
 
-/** A held thing's act as the long press menu takes it: red where it takes something away for good. */
+const WashDoor = createContext<readonly string[]>([]);
+
+export function MessageWashProvider({
+  color,
+  children,
+}: {
+  readonly color: string | undefined;
+  readonly children: ReactNode;
+}) {
+  const under = useContext(WashDoor);
+
+  return <WashDoor value={color === undefined ? under : [...under, color]}>{children}</WashDoor>;
+}
+
+export function useMessageGround(): readonly string[] {
+  const ground = useColors().GROUND;
+  const washes = useContext(WashDoor);
+
+  return [ground, ...washes];
+}
+
 function heldItem(act: HeldAct): RowAction {
   return {
     label: act.label,
@@ -568,72 +495,65 @@ function heldItem(act: HeldAct): RowAction {
   };
 }
 
-/**
- * SwiftUI content a long press opens its acts on, lifted as the system lifts
- * a held thing, such as a thread's message; the content alone where it
- * offers none.
- */
 export function HeldSwiftMenu({
   acts,
   title,
   groups = [],
+  ground,
   children,
 }: {
   readonly acts: readonly HeldAct[];
-  /** What heads the menu, such as when a message was sent. */
   readonly title?: string | undefined;
-  /** Groups the menu holds after the held thing's own acts, each set apart by a divider, such as a comment's Add reaction. */
   readonly groups?: readonly LongPressGroup[] | undefined;
+  readonly ground?: readonly string[] | undefined;
   readonly children: ReactElement;
 }) {
   return (
-    <LongPressMenu groups={[acts.map(heldItem), ...groups]} title={title}>
+    <LongPressMenu groups={[acts.map(heldItem), ...groups]} title={title} ground={ground}>
       {children}
     </LongPressMenu>
   );
 }
 
-/**
- * React Native views a long press opens its acts on, as Photos and Messages
- * open one on a picture: SwiftUI's own menu, hosted at the width the views
- * stand in and the height they draw, the views hosted back inside it, so a
- * press still reaches them. The views alone where they offer no act. Note
- * that the hosted views stand in a box exactly as wide as the row offers,
- * measured outside the host, because a host that takes its height from its
- * views lays them out with no width of its own, so a view sized by a share
- * of its width, such as a picture's or a recording's well at its shape,
- * stood at no height at all.
- */
 export function HeldMenu({
   acts,
   groups: own = [],
   title,
   width: known,
+  ground,
+  reaches = true,
   children,
 }: {
   readonly acts: readonly HeldAct[];
-  /** Groups the menu holds after the held views' own acts, each set apart by a divider, such as a Manager chat message's Add reaction; any its holder hands down (`HeldLeadProvider`) follow them. */
   readonly groups?: readonly LongPressGroup[] | undefined;
-  /** What heads the menu, such as when a message was sent. */
   readonly title?: string | undefined;
-  /** The width the held views stand in where the caller knows it before they are laid out, as a transcript's row does, so they are bounded from their first frame; else the width the menu measures where it stands. */
   readonly width?: number | undefined;
+  readonly ground?: readonly string[] | undefined;
+  readonly reaches?: boolean | undefined;
   readonly children: ReactElement;
 }) {
   const [measured, setWidth] = useState<number | undefined>(undefined);
-  // Note that a picture's or a file's menu under a message ends with what the message offers every thing it carried (`HeldLeadProvider`), such as Add reaction.
   const groups = [...own, ...useContext(LeadGroupsDoor)];
-  // Note that a width known up front bounds the views on their first layout, since one measured comes a frame later, and the views laid out unbounded in that frame stood one line wide past the screen, their host's height a step behind their words.
   const width = known ?? measured;
 
   if (acts.length === 0 && groups.length === 0) return children;
 
+  const reach = ground !== undefined && reaches;
+  const across = !reach ? 0 : ground.length > 1 ? CARD_REACH.WASHED : CARD_REACH.ACROSS;
+
+  const down = reach ? CARD_REACH.DOWN : 0;
+
   return (
-    <View style={styles.host} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+    <View
+      style={[styles.host, { marginHorizontal: -across, marginVertical: -down }]}
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width - across * 2)}
+    >
       <InlineHost matchContents={{ vertical: true }} style={styles.host}>
-        <HeldSwiftMenu acts={acts} groups={groups} title={title}>
+        <HeldSwiftMenu acts={acts} groups={groups} title={title} ground={ground}>
           <HostedViews matchContents={{ vertical: true }}>
-            <View style={width === undefined ? undefined : { width }}>{children}</View>
+            <View style={{ paddingHorizontal: across, paddingVertical: down }}>
+              <View style={width === undefined ? undefined : { width }}>{children}</View>
+            </View>
           </HostedViews>
         </HeldSwiftMenu>
       </InlineHost>
@@ -641,45 +561,43 @@ export function HeldMenu({
   );
 }
 
-/**
- * A card a message's words stand folded in, such as an automation's prompt,
- * whose long press offers Copy message, Copy link where it has an address,
- * and Share, as the panel's card offers Copy under it; no Select text, since
- * its words stand folded away from where the menu is held.
- */
 export function CardMenu({
   words,
   link,
   width,
+  surface,
   children,
 }: {
   readonly words: string;
-  /** Its address on vespin.dev, which Copy link copies; none where it has none. */
   readonly link?: string | undefined;
-  /** The width it stands in where the caller knows it before it is laid out (`HeldMenu`'s `width`). */
   readonly width?: number | undefined;
+  readonly surface: string;
   readonly children: ReactElement;
 }) {
   return (
-    <HeldMenu acts={useMessageActs(words, link, [], undefined)} width={width}>
+    <HeldMenu
+      acts={useMessageActs(words, link, [], undefined)}
+      width={width}
+      ground={[surface]}
+      reaches={false}
+    >
       {children}
     </HeldMenu>
   );
 }
 
-/** A message's React Native views, whose long press offers Copy message, Select text and Share; the views alone for a message of no words. */
 export function CopyWordsMenu({
   words,
   width,
   children,
 }: {
   readonly words: string;
-  /** The width the message stands in where the caller knows it before it is laid out (`HeldMenu`'s `width`). */
   readonly width?: number | undefined;
   readonly children: ReactElement;
 }) {
-  const [selecting, setSelecting] = useState(false);
+  const [selecting, setSelecting] = useRecycledRowState(false);
   const acts = useMessageActs(words, undefined, [], () => setSelecting(true));
+  const ground = useMessageGround();
 
   if (selecting)
     return (
@@ -689,32 +607,32 @@ export function CopyWordsMenu({
     );
 
   return (
-    <HeldMenu acts={acts} width={width}>
+    <HeldMenu acts={acts} width={width} ground={ground}>
       {children}
     </HeldMenu>
   );
 }
 
-/** A message drawn in SwiftUI, such as a thread's, whose long press offers Copy message, Select text and Share; the message alone where it has no words. */
 export function CopyWordsSwiftMenu({
   words,
   groups,
   children,
 }: {
   readonly words: string;
-  /** Groups the menu holds after Copy message, such as a comment's Add reaction. */
   readonly groups?: readonly LongPressGroup[] | undefined;
   readonly children: ReactElement;
 }) {
-  // Note that a message SwiftUI draws offers no Select text, since a SwiftUI line under a menu selects no span of its words in place.
   return (
-    <HeldSwiftMenu acts={useMessageActs(words, undefined, [], undefined)} groups={groups}>
+    <HeldSwiftMenu
+      acts={useMessageActs(words, undefined, [], undefined)}
+      groups={groups}
+      ground={useMessageGround()}
+    >
       {children}
     </HeldSwiftMenu>
   );
 }
 
-/** A message's views with its words selected in place, its menu let go meanwhile, so a press and a drag move the selection rather than lift the menu. */
 function Selecting({
   words,
   onDone,
@@ -727,19 +645,6 @@ function Selecting({
   return <SelectingDoor value={{ words, done: onDone }}>{children}</SelectingDoor>;
 }
 
-/**
- * A message's words, drawn by `children`, as Messages selects a bubble's:
- * once its menu's Select text is pressed, the words stand in the system's
- * own text view in their place (`NativeSelectableWords`), read-only, every
- * one of them selected at once with the selection's handles and iOS's edit
- * menu over them (Copy, Look Up, Share), a drag of either handle narrowing
- * it; the selection let go, by a tap outside it, the words stand drawn again
- * and the menu returns. With `inset`, the selected words stand that far in
- * from the edge, as the words drawn stood inside a card's padding. Note that
- * the words are said plainly while selected (`markdownPlainText`), since the
- * system's text view draws no Markdown. Outside a message's menu, or while
- * nothing is selected, the words as drawn.
- */
 export function MessageWords({
   inset,
   children,
@@ -758,26 +663,17 @@ export function MessageWords({
   );
 }
 
-/**
- * A message's words in the system's text view, all selected as it stands,
- * ending as the selection is let go. Note that the same words stand under it
- * unseen, in React Native's own face at the same size, so the text view takes
- * the height they wrap to without telling it back.
- */
 function SelectedWords({ words, onDone }: { readonly words: string; readonly onDone: () => void }) {
   const colors = useColors();
   const { fontScale } = useWindowDimensions();
   const plain = markdownPlainText(words);
-  // Note that the size is scaled here, once, and handed to both, so the words the view draws wrap where the unseen ones do.
   const size = PROSE_SIZE * fontScale;
-  // Note that the view's words take the face, weight and line height the unseen ones stand in (`NativeText`), so the selection starts where the drawn words stood.
   const bold = useBoldText();
 
   return (
     <View>
       <Text
         allowFontScaling={false}
-        // Note that the unseen words are no element of their own, so VoiceOver reads the selected words once, from the text view.
         accessible={false}
         importantForAccessibility="no-hide-descendants"
         style={[styles.unseen, { fontSize: size }]}

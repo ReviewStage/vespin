@@ -1,7 +1,4 @@
-// automation-editor-screens.tsx -- New automation and an automation's Edit, as a sheet of the desktop's automation editor: its name, who owns it, what fires it, its prompt, and where its runs work; and the time zone its schedule is read in, pushed over it in the sheet.
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { handedServers, switchedServers } from "@repo/features/agent-servers-model";
 import {
   type AutomationDraft,
@@ -168,40 +165,32 @@ import { useAgentWindow } from "../tasks/task-windows.js";
 import {
   effortOptions,
   modelOptions,
-  useGeminiOn,
   useModelCatalog,
   useRepositoryPick,
 } from "../tasks/use-start.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useDocumentMentions } from "../use-document-mentions.js";
 import { DISCARD_CHANGES_WORDS, DISCARD_WORDS, useKeptWords } from "../use-kept-words.js";
+import { useWrite } from "../use-write.js";
 
-/** What the sheet says where the editor itself has no word for it. */
 const WORDS = {
   CANCEL: "Cancel",
-  /** What the prompt's row says under its words, so its press is found. */
   PROMPT_LINE: "Type @ to mention a task, an agent, a person, or a file",
-  /** The agents' page's field, before anything is typed. */
   SEARCH_AGENTS: "Search agents",
   NO_AGENTS: "No agents match",
-  /** Where a schedule's custom cron is typed, as its field says before anything is. */
   CRON_PLACEHOLDER: "0 9 * * 1-5",
 } as const;
 
-/** The repository picker's choice of none, which a run then works in. Note that no repository's full name lacks its owner's slash, so this never names one. */
 const NO_REPOSITORY_ID = "none";
 
-/** How many of a schedule's next runs its footer names. */
 const NEXT_RUNS_SHOWN = 3;
 
-/** What the MCP servers' section says where the editor has no word of the desktop's to share. */
 const SERVER_WORDS = {
   ALL_BUT: "All but",
   THEIRS: "Runs use its creator's connections, so only its creator can change them.",
   NONE: "No MCP servers are connected. Connect one in Settings › Integrations.",
 } as const;
 
-/** A switched-off server's connection as its row names it: its provider, and which of its accounts after the first. */
 function switchedOffName(connection: string): string {
   const account = integrationConnectionOf(connection);
 
@@ -211,13 +200,10 @@ function switchedOffName(connection: string): string {
   return account.place === 1 ? name : `${name} (account ${account.place})`;
 }
 
-/** What a flow finds the prompt's field by. */
 const PROMPT_FIELD_ID = "automation-prompt";
 
-/** What a flow finds the name field by. */
 const NAME_FIELD_ID = "automation-name";
 
-/** Every zone the phone knows, or none where its JavaScript cannot list them, which then offers the zones at hand alone. */
 function knownZones(): readonly string[] {
   try {
     return timeZoneNames();
@@ -226,7 +212,6 @@ function knownZones(): readonly string[] {
   }
 }
 
-/** A day and a time of day kept as wall clock, as the phone's own picker reads them: the time on any day, and the day at that time. */
 function wallDate(schedule: ScheduleDraft): Date {
   const [year, month, day] =
     schedule.date === "" ? [2000, 1, 1] : schedule.date.split("-").map(Number);
@@ -234,7 +219,6 @@ function wallDate(schedule: ScheduleDraft): Date {
   return new Date(year ?? 2000, (month ?? 1) - 1, day ?? 1, schedule.hour, schedule.minute);
 }
 
-/** A picked day as a one-time schedule keeps it, `YYYY-MM-DD`, read off the phone's own clock. */
 function dayOf(picked: Date): string {
   const month = String(picked.getMonth() + 1).padStart(2, "0");
   const day = String(picked.getDate()).padStart(2, "0");
@@ -242,21 +226,18 @@ function dayOf(picked: Date): string {
   return `${picked.getFullYear()}-${month}-${day}`;
 }
 
-/** Today at its start, on the phone's own clock: the first day a one-time schedule offers. */
 function startOfToday(): Date {
   const now = new Date();
 
   return new Date(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
-/** What the schedule's section says under itself: its next runs, or none for one that runs no more. */
 function nextRunsText(draft: AutomationDraft): string | undefined {
   const runs = draftNextRuns(draft, new Date(), NEXT_RUNS_SHOWN);
 
   return runs.length === 0 ? undefined : nextRunWords(runs.map(dayAndTimeText).join(", "));
 }
 
-/** The sheet's bar: its title, the system's ✕ (Cancel to VoiceOver), and its act, lit while none is out. */
 function EditorBar({
   title,
   act,
@@ -272,7 +253,6 @@ function EditorBar({
 }) {
   const colors = useColors();
 
-  // Note that the options are made once for their title and colors, because the stack sets a screen's options again whenever a new object comes, which a key typed would make.
   const options = useMemo(
     () => ({
       headerShown: true,
@@ -311,14 +291,6 @@ function EditorBar({
   );
 }
 
-/**
- * The schedule's rows, as the desktop's: how often; then the time, the day
- * and time, the day of a one-time one and its time, the minutes past the
- * hour, or the cron that kind asks for, each in the system's own picker;
- * then the zone it is read in, pushed and searched since every zone is
- * listed. A time and a day are handed to the picker as wall clock, so the
- * phone's own zone never moves them.
- */
 function ScheduleRows({
   draft,
   editorParams,
@@ -343,7 +315,6 @@ function ScheduleRows({
     />
   );
 
-  // Note that a minute a custom cron or another editor wrote stands among the offered ones, so the menu never shows nothing picked.
   const minutes: readonly number[] = HOURLY_MINUTES.some((minute) => minute === schedule.minute)
     ? HOURLY_MINUTES
     : [...HOURLY_MINUTES, schedule.minute].toSorted((one, other) => one - other);
@@ -407,24 +378,14 @@ function ScheduleRows({
   );
 }
 
-/** The model, effort and speed a new agent runs on, from the catalog, the account's default until one is picked: Fast, Speed for a model with an Ultrafast version, or Fast grayed out for one with none, as the panel's automation editor offers them (`speedRead`). */
 function ModelRows({
-  workspaceId,
   choice,
   onChoice,
 }: {
-  readonly workspaceId: string;
   readonly choice: ModelChoice | null;
   readonly onChoice: (choice: ModelChoice) => void;
 }) {
-  const listed = useModelCatalog()?.models;
-  // Note that a run is offered Gemini's models where the automation's workspace has Gemini on, as a Start there runs them.
-  const geminiOn = useGeminiOn(workspaceId);
-
-  const catalog = useMemo(
-    () => (listed === undefined ? undefined : modelsInWorkspace(listed, geminiOn)),
-    [listed, geminiOn],
-  );
+  const catalog = useModelCatalog()?.models;
 
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
   const shown = choice ?? fallback;
@@ -436,7 +397,6 @@ function ModelRows({
 
   const speeds = speedRead(catalog, shown.model);
 
-  // Note that a move between speeds keeps the effort and window where the version lists them, as a pick of a model does.
   const speed: SpeedRowChoice | undefined =
     speeds === undefined || "resting" in speeds
       ? speeds
@@ -473,24 +433,12 @@ function ModelRows({
   );
 }
 
-/**
- * The editor's form over a draft, as the desktop's: the name; who owns it,
- * where the workspace is one others share; what fires it, a schedule edited
- * whole and any other trigger kept as it was saved and said; the prompt;
- * and where its runs work. Save, or Create for a new one, sends what the
- * draft changed, or makes it, and closes the sheet once it lands; a
- * refusal says why under the name and keeps the sheet. What stops a save
- * is said under the row it is about once Save was pressed. A draft written
- * in asks before Cancel or a swipe lets it go.
- */
-/** A list with a value in it or out of it, as a switch leaves it. */
 function toggled<Value>(list: readonly Value[], value: Value, on: boolean): readonly Value[] {
   return on
     ? [...list.filter((each) => each !== value), value]
     : list.filter((each) => each !== value);
 }
 
-/** Copies what a webhook's row holds to the pasteboard for its sender, with the system's tap of success, or says on the console why it could not. */
 function copyForSender(words: string): void {
   setStringAsync(words)
     .then(() => buzz(BUZZ.SUCCESS))
@@ -500,13 +448,6 @@ function copyForSender(words: string): void {
     });
 }
 
-/**
- * A GitHub trigger's rows, as the desktop's: the event it fires on, then a
- * switch each for whose events fire it, the moments an update fires on,
- * whether drafts are skipped and forks heard, and whether prereleases are
- * heard, each standing only for the events it speaks to. A check names no
- * sender, so it stands none, and a merged pull request is never a draft.
- */
 function GitHubRows({
   event,
   settings,
@@ -585,12 +526,6 @@ function GitHubRows({
   );
 }
 
-/**
- * One of a Sentry trigger's filters, under its own heading: its values
- * written comma-separated, read back into the draft as they are typed.
- * Note that the words typed stand in the field's own state, so a comma
- * still to be followed by a value is not taken away.
- */
 function FilterSection({
   title,
   detail,
@@ -618,13 +553,6 @@ function FilterSection({
   );
 }
 
-/**
- * A Sentry trigger's sections after its Trigger section, as the desktop's
- * rows: the projects and environments it keeps to, and its levels, a switch
- * each, none on for every level. Where the workspace has no Sentry
- * installed, a section says so in their place, its press opening the
- * workspace's Settings page on the web, where Sentry is installed.
- */
 function SentrySections({
   draft,
   sentry,
@@ -638,7 +566,6 @@ function SentrySections({
   readonly problems: DraftProblems;
   readonly onDraft: (patch: Partial<AutomationDraft>) => void;
 }) {
-  // Note that a read still out, or one that failed, installs nothing, so a saved trigger stays editable.
   if (sentry !== undefined && sentry.installations.length === 0) {
     return (
       <ListSection title={SENTRY_WORDS.NOT_INSTALLED} footer={SENTRY_WORDS.INSTALL_DETAIL}>
@@ -693,7 +620,6 @@ function SentrySections({
   );
 }
 
-/** What a Type choice leads with in the menu, as an automation it fires leads its row: a provider's own mark, else its glyph. */
 function choiceLead(choice: TriggerChoice) {
   const mark = triggerChoiceMark(choice);
 
@@ -702,12 +628,6 @@ function choiceLead(choice: TriggerChoice) {
     : { symbol: firingLook(mark).symbol };
 }
 
-/**
- * A Slack trigger's section after its Trigger section, as the desktop's
- * rows: the channels it keeps to, and above them, where the workspace's
- * Slack bot is not connected, a section saying so, its press opening the
- * workspace's Settings page on the web, where the bot is connected.
- */
 function SlackSections({
   draft,
   slackBot,
@@ -752,14 +672,12 @@ function SlackSections({
   );
 }
 
-/** The agents of the workspace the app lists, by name, as the `@` offer lists them, which a same-agent automation's runs may go to. */
 function useWorkspaceAgents(workspaceId: string): readonly { id: string; label: string }[] {
   const agents = useAgentWindow({ kind: AGENT_WINDOW.WORKSPACE, workspaceId, archived: true });
 
   return agents.map((agent) => ({ id: agent.id, label: agentName(agent) }));
 }
 
-/** What the agent row says it holds: the one its first run starts, an agent the app lists by name, or one it no longer lists. */
 function runsAgentLabel(
   agentId: string | null,
   listed: readonly { id: string; label: string }[],
@@ -769,11 +687,6 @@ function runsAgentLabel(
   return listed.find((option) => option.id === agentId)?.label ?? RUNS_AGENT_WORDS.NO_LONGER_LISTED;
 }
 
-/**
- * The agent a same-agent automation's runs go to, as its row says it, a
- * press pushing the page that picks it from the workspace's agents,
- * searched (`RunsAgentScreen`).
- */
 function RunsAgentRow({
   agentId,
   workspaceId,
@@ -796,13 +709,6 @@ function RunsAgentRow({
   );
 }
 
-/**
- * Which of the owner's connected MCP servers a run's new agent is handed,
- * a switch each, every one on until switched off, as the agent box's
- * servers popover offers them. A run starts on its creator's connections,
- * so only its creator switches them; anyone else reads which were switched
- * off. A server not connected is connected in Settings.
- */
 function ServerSections({
   mine,
   disabled,
@@ -855,18 +761,11 @@ function ServerSections({
   );
 }
 
-/** A webhook's secret as the write that minted it answered it, which this sheet alone holds, and the address its sender posts it to. */
 interface MintedSecret {
   readonly secret: string;
   readonly address: string | undefined;
 }
 
-/**
- * A webhook's rows once it is saved as one: its address to copy, and New
- * secret, which asks first, since the new one stops the one a sender holds,
- * and then shows the new one once (`SecretScreen`). Before it is saved as a
- * webhook, its footer says a save gives it both.
- */
 function WebhookRows({
   automation,
   onMinted,
@@ -928,12 +827,6 @@ function WebhookRows({
   );
 }
 
-/**
- * A webhook's secret, shown the one time the write that minted it answers,
- * in the sheet that asked and nowhere else, as root AGENTS.md allows it: its
- * address and its secret, each to copy, and said never to be shown again.
- * Done closes the sheet, and the secret goes with it.
- */
 function SecretScreen({
   minted,
   onDone,
@@ -984,12 +877,9 @@ function EditorForm({
   editorParams,
   picked,
 }: {
-  /** The editor's own route params, which a page pushed over it carries back. */
   readonly editorParams: EditorParams;
-  /** What a page pushed over it handed back on its params. */
   readonly picked: EditorPicked;
   readonly automation: AutomationSummary | undefined;
-  /** The suggestion a new automation starts filled in from, which it keeps so the list suggests it no more; none for a blank one or an Edit. */
   readonly preset: AutomationPresetName | undefined;
   readonly workspace: Workspace;
   readonly offersOwner: boolean;
@@ -999,6 +889,9 @@ function EditorForm({
   const repositories = useRepositoryPick(workspace);
   const { slackBot, sentry } = useWorkspaceIntegrations(workspace.id);
   const saving = useAsyncAction(() => ACT_UNREACHED_WORDS);
+  const write = useWrite();
+
+  const sentAtOnce = useRef(false);
 
   const [defaults] = useState<DraftDefaults>(() => ({
     timezone: readerZone(),
@@ -1014,15 +907,12 @@ function EditorForm({
   const [draft, setDraft] = useState(start);
   const [shownProblems, setShownProblems] = useState(false);
 
-  // Note that a suggestion whose runs work in no repository is left with none, rather than the one New task would start in.
   const [seeded, setSeeded] = useState(
     automation !== undefined || (preset !== undefined && !automationPreset(preset).inRepository),
   );
 
-  // Note that a minted secret stands in this sheet's state alone, never the app's document, so it goes with the sheet.
   const [minted, setMinted] = useState<MintedSecret | undefined>(undefined);
 
-  // Note that a new automation starts in the repository the account's tasks were about lately, as New task does, once the repositories are read.
   useEffect(() => {
     if (seeded || repositories.picked === undefined) return;
     const repository = repositories.picked;
@@ -1031,7 +921,6 @@ function EditorForm({
     setDraft((was) => (was.repository === null ? { ...was, repository } : was));
   }, [seeded, repositories.picked]);
 
-  // The prompt's page is lent the prompt and hands it back as it is typed (`prompt-pick.tsx`).
   const lent = useMemo(
     () => ({ prompt: draft.prompt, workspaceId: workspace.id }),
     [draft.prompt, workspace.id],
@@ -1039,7 +928,6 @@ function EditorForm({
 
   usePromptPicked((prompt) => edit({ prompt }), lent);
 
-  // A time zone or an agent picked on a page pushed over the editor comes back on the editor's own params, as expo-router hands a route back its params (`pickedRoute`), and is laid on the draft as it lands.
   useEffect(() => {
     if (picked.zone !== undefined)
       setDraft((was) => ({ ...was, timezone: picked.zone ?? was.timezone }));
@@ -1085,17 +973,34 @@ function EditorForm({
       return;
     }
 
-    void saving.run(() =>
-      (automation === undefined
+    const sent = () =>
+      automation === undefined
         ? acts[ACT_KIND.AUTOMATIONS_CREATE]({
             ...createRequestOf(draft, workspace.id),
             ...(preset === undefined ? undefined : { preset }),
           })
-        : acts[ACT_KIND.AUTOMATIONS_CHANGE]({ automationId: automation.id, change: change ?? {} })
-      ).then((answer) => {
+        : acts[ACT_KIND.AUTOMATIONS_CHANGE]({ automationId: automation.id, change: change ?? {} });
+
+    const mints =
+      draft.triggerKind === AUTOMATION_TRIGGER.WEBHOOK &&
+      saved?.triggerKind !== AUTOMATION_TRIGGER.WEBHOOK;
+
+    if (!mints) {
+      if (sentAtOnce.current) return;
+      sentAtOnce.current = true;
+      leave();
+      void write(sent, {
+        refused: (answer) =>
+          "failure" in answer ? AUTOMATION_SAVE_REFUSAL_WORDS[answer.failure] : undefined,
+      });
+
+      return;
+    }
+
+    void saving.run(() =>
+      sent().then((answer) => {
         if ("failure" in answer) return AUTOMATION_SAVE_REFUSAL_WORDS[answer.failure];
 
-        // A save that made the webhook a secret stays open to show it once, as the desktop's editor does; any other closes.
         if (
           answer.automation.trigger.kind === AUTOMATION_TRIGGER.WEBHOOK &&
           answer.webhookSecret !== undefined
@@ -1113,7 +1018,6 @@ function EditorForm({
     );
   };
 
-  // Note that Sentry is offered only where this deployment holds the integration, or where it was saved so, as the desktop's menu marks it unpickable.
   const choice = draftTriggerChoice(draft);
 
   const triggers = AUTOMATION_TRIGGERS.filter(
@@ -1134,7 +1038,6 @@ function EditorForm({
   const scheduleProblem = shown[DRAFT_FIELD.SCHEDULE];
   const nameNote = saving.refusal ?? shown[DRAFT_FIELD.NAME];
 
-  // A repository the workspace no longer lists still stands as picked, so the menu never shows none picked.
   const repositoryOptions = [
     ...(draft.triggerKind === AUTOMATION_TRIGGER.GITHUB
       ? []
@@ -1369,11 +1272,7 @@ function EditorForm({
               />
             ) : (
               <>
-                <ModelRows
-                  workspaceId={workspace.id}
-                  choice={draft.choice}
-                  onChoice={(choice) => edit({ choice })}
-                />
+                <ModelRows choice={draft.choice} onChoice={(choice) => edit({ choice })} />
                 <ToggleRow
                   label={AUTOMATION_EDITOR_WORDS.MARK_DONE}
                   on={draft.archiveSuccessful}
@@ -1381,7 +1280,6 @@ function EditorForm({
                 />
               </>
             )}
-            {/* Note that a saved delivery stays offered once the bot is gone, so it can still be turned off. */}
             {slackBot === true || automation?.slackDelivery === true ? (
               <ToggleRow
                 label={AUTOMATION_EDITOR_WORDS.SLACK_RESULT}
@@ -1403,33 +1301,28 @@ function EditorForm({
   );
 }
 
-/**
- * New automation, or an automation's Edit where the route's `automation`
- * names one, in the workspace the app works in. Edit waits on the
- * workspace's automations, read as the list reads them, and says so while
- * they are read, where they could not be, and where the automation is gone.
- */
 export function AutomationEditorScreen() {
   const {
     automation: automationId,
     preset: presetParam,
+    workspace: workspaceParam,
     zone: pickedZone,
     agent: pickedAgent,
   } = useLocalSearchParams<{
     automation?: string;
     preset?: string;
+    workspace?: string;
     zone?: string;
     agent?: string;
   }>();
 
-  // Note that a route's params may come from any link, so only a preset this build knows is taken.
   const preset = Object.values(AUTOMATION_PRESET).find((each) => each === presetParam);
-  const workspace = useTasksWorkspace();
+  const chosen = useTasksWorkspace();
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspace = workspaces.find((each) => each.id === workspaceParam) ?? chosen;
   const read = useWorkspaceAutomations(automationId === undefined ? undefined : workspace?.id);
   const leave = useCloseSheet();
   const automation = read.rows?.find((each) => each.id === automationId);
-  // Note that the account's first workspace is its personal one, where everything is its own, so only another offers an owner.
   const offersOwner = workspace !== undefined && workspaces[0]?.id !== workspace.id;
 
   if (workspace === undefined || (automationId !== undefined && automation === undefined)) {
@@ -1467,26 +1360,23 @@ export function AutomationEditorScreen() {
       preset={automationId === undefined ? preset : undefined}
       workspace={workspace}
       offersOwner={offersOwner}
-      editorParams={{ automation: automationId, preset: presetParam }}
+      editorParams={{ automation: automationId, preset: presetParam, workspace: workspaceParam }}
       picked={{ zone: pickedZone, agent: pickedAgent }}
     />
   );
 }
 
-/**
- * The time zone a schedule is read in, as the desktop's zone menu lists
- * them: every zone the phone knows, the one picked checked, searched by the
- * bar's field. A pick hands the zone to the editor under it and goes back.
- */
 export function TimeZoneScreen() {
   const {
     zone = "",
     automation,
     preset,
+    workspace,
   } = useLocalSearchParams<{
     zone?: string;
     automation?: string;
     preset?: string;
+    workspace?: string;
   }>();
 
   const router = useRouter();
@@ -1524,7 +1414,7 @@ export function TimeZoneScreen() {
                 options={found.map((each) => ({ id: each, label: zoneLabel(each) }))}
                 picked={zone}
                 onPick={(picked) =>
-                  router.dismissTo(pickedRoute({ automation, preset }, { zone: picked }))
+                  router.dismissTo(pickedRoute({ automation, preset, workspace }, { zone: picked }))
                 }
               />
             </ListSection>
@@ -1535,16 +1425,8 @@ export function TimeZoneScreen() {
   );
 }
 
-/** What the prompt's page is called, in its bar. */
 const PROMPT_TITLE = "Prompt";
 
-/**
- * An automation's prompt, edited whole on a page pushed over the editor in
- * its sheet, as a task's description is edited (`DocumentPage`): its
- * mentions drawn as pills, and the people, tasks, agents, and files an `@`
- * offers docked over the keyboard. Each change is handed back to the editor
- * under it as it is typed, so Back keeps it.
- */
 export function PromptScreen() {
   const { write, lent } = usePromptPick();
   const [prompt, setPrompt] = useState(lent?.prompt ?? "");
@@ -1574,13 +1456,6 @@ export function PromptScreen() {
   );
 }
 
-/**
- * The agent a same-agent automation's runs go to, picked on a page pushed
- * over the editor: the one its first run starts, then the workspace's
- * agents the app lists, as the `@` offer lists them, searched by the bar's
- * field; one it was saved with that the app no longer lists stands first,
- * picked. A pick hands the agent to the editor and goes back.
- */
 export function RunsAgentScreen() {
   const router = useRouter();
 
@@ -1628,7 +1503,7 @@ export function RunsAgentScreen() {
                 options={options}
                 picked={picked ?? FIRST_RUN_AGENT}
                 onPick={(id) =>
-                  router.dismissTo(pickedRoute({ automation, preset }, { agent: id }))
+                  router.dismissTo(pickedRoute({ automation, preset, workspace }, { agent: id }))
                 }
               />
             </ListSection>

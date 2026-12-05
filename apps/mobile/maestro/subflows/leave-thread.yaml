@@ -1,4 +1,3 @@
-# leave-thread.yaml -- leaves a Manager chat's open thread for the chat: Back on the thread's page in a compact window, and on an iPad the chat bar's Hide thread, which hides the split view's inspector it stands in.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -7,12 +6,13 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - tapOn: "Back"
+      - runFlow:
+          file: back.yaml
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
-      - tapOn: "Hide thread"
+      - tapOn: "Close"
       - extendedWaitUntil:
-          notVisible: "Hide thread"
+          notVisible: "Thread"
           timeout: 10000

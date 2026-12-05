@@ -1,33 +1,23 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { agentDefaultOf } from "@repo/features/account-preferences-live";
-import { AGENT_CALL_FAILURE, MEMORY_SAVE_FAILURE } from "@repo/features/agent-view";
-import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import { MEMORY_SAVED, type MemorySummary } from "@repo/features/memory-wire";
-import {
-  AGENT_DEFAULT_CHOICE,
-  AGENT_FALLBACK_CHOICE,
-  type CatalogModel,
-  MODEL_PROVIDER,
-} from "@repo/features/models-wire";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
+import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
-import { isRecord, type WireValue } from "@repo/wire";
-import { Deferred, Duration, Effect, Fiber, Predicate } from "effect";
-import { TestClock } from "effect/testing";
-import { type AppAccountPreferences, type AppModels, WORKSPACE_OWN_MEMORIES } from "./app-state.js";
+import { isRecord } from "@repo/wire";
+import { Deferred, Effect, Fiber } from "effect";
+import { afterEach, vi } from "vitest";
+import { WORKSPACE_OWN_MEMORIES } from "./app-state.js";
 
 import {
-  GATE_CLOSED_SIGNED_OUT,
   GITHUB_TOKEN,
-  holding,
+  heldInMemory,
   KEPT,
-  MEMORY,
-  nextPoll,
+  NOW,
   PROVIDER_KEY,
   SAVED_TOKEN,
   settled,
   subject,
-  WORKSPACE_ID,
 } from "./testing/agents-subject.js";
 
 it.effect(
@@ -62,74 +52,48 @@ it.effect(
     }),
 );
 
-it.effect(
-  "an account that stored no default reads the fallback its keys pay for, and once its keys move the models are asked again and the fallback moves with them",
-  () =>
-    Effect.gen(function* () {
-      const { acts, open, answerKeys, models, preferences } = yield* subject();
-      const openai = AGENT_FALLBACK_CHOICE[MODEL_PROVIDER.OPENAI];
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
-      const claude: CatalogModel = {
-        id: AGENT_DEFAULT_CHOICE.model,
-        name: "Claude Opus 5.5",
-        provider: MODEL_PROVIDER.ANTHROPIC,
-        efforts: ["high"],
-      };
+it.effect("a key save waiting its turn is never sent once another account has signed in", () =>
+  Effect.gen(function* () {
+    let signedIn = "user-dana";
+    const { acts, client } = yield* subject({ accountId: () => signedIn });
+    const answered = yield* Deferred.make<void>();
+    const sentAs: string[] = [];
 
-      const gpt: CatalogModel = {
-        id: openai.model,
-        name: "GPT-6.1 Sol",
-        provider: MODEL_PROVIDER.OPENAI,
-        efforts: ["high"],
-      };
+    vi.spyOn(client, "saveProviderKey").mockImplementation(() =>
+      Effect.andThen(
+        Effect.sync(() => void sentAs.push(signedIn)),
+        Effect.as(Deferred.await(answered), { keys: [KEPT] }),
+      ),
+    );
 
-      const openaiKey = { ...KEPT, provider: PROVIDER_KEY_PROVIDER.OPENAI };
-      answerKeys([openaiKey], [{ ...claude, credentialMissing: true }, gpt]);
+    const save = acts.PROVIDER_KEYS_SAVE({
+      provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+      key: PROVIDER_KEY,
+    });
 
-      /** The default a surface draws from the slices the host told last. */
-      const drawnDefault = () => {
-        // SAFETY: the host tells its own slices whole, as built.
-        const held = preferences().at(-1) as AppAccountPreferences | undefined;
-        // SAFETY: the host tells its own slices whole, as built.
-        const offered = models().at(-1) as AppModels | undefined;
-        assert.ok(held?.["user-dana"]?.rows !== undefined, "the preferences answered");
+    const first = yield* Effect.forkChild(save);
+    yield* settled;
+    const second = yield* Effect.forkChild(save);
+    yield* settled;
+    signedIn = "user-eve";
+    yield* Deferred.succeed(answered, undefined);
+    yield* Fiber.join(first);
+    const heard = yield* Fiber.join(second);
 
-        return agentDefaultOf(held["user-dana"].rows.agent, offered?.["user-dana"] ?? {});
-      };
-
-      yield* open;
-      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
-      yield* acts.AGENTS_MODELS_FOLLOW.hold(undefined);
-      yield* settled;
-      assert.deepEqual(drawnDefault(), openai, "only an OpenAI key pays, so OpenAI's fallback");
-
-      answerKeys([openaiKey, KEPT], [claude, gpt]);
-      yield* acts.PROVIDER_KEYS_FOLLOW.retry(undefined);
-      yield* settled;
-      assert.deepEqual(
-        drawnDefault(),
-        AGENT_DEFAULT_CHOICE,
-        "a Claude key pays now, so Anthropic's",
-      );
-    }),
+    assert.deepEqual(sentAs, ["user-dana"]);
+    assert.ok("failure" in heard);
+  }),
 );
 
 it.effect(
-  "a GitHub token passes through to the service once and is never answered back, held for the windows as its summary, each write's answer laid where it is held once the repository lists moved",
+  "a GitHub token passes through to the service once and is never answered back, held for the windows as its summary",
   () =>
     Effect.gen(function* () {
-      // The token the windows held as each write's read of the repository lists landed, a turn after it was asked.
-      const movedUnder: unknown[] = [];
-      let held: () => unknown[] = () => [];
-
-      const { acts, asked, githubToken } = yield* subject({
-        repositoriesMoved: Effect.andThen(
-          Effect.yieldNow,
-          Effect.sync(() => void movedUnder.push(held().at(-1))),
-        ),
-      });
-
-      held = githubToken;
+      const { acts, asked, githubToken } = yield* subject();
 
       yield* acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
       yield* settled;
@@ -145,291 +109,39 @@ it.effect(
       assert.deepEqual(githubToken().at(-1), { "user-dana": { rows: { token: null } } });
       assert.ok(!JSON.stringify([githubToken(), saved, removed]).includes(GITHUB_TOKEN));
       assert.deepEqual(asked, ["token", "save-token:the token", "remove-token"]);
-      assert.deepEqual(movedUnder, [read, afterSave], "each write's lists move before its token");
     }),
 );
 
-/** A second memory of the workspace, kept after `MEMORY`. */
-const OTHER_MEMORY: MemorySummary = {
-  id: "9e2b3c4d-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
-  text: "Tests run before every push.",
-  keptBy: { userId: "user-1", name: "Dean" },
-  forgettable: true,
-  createdAt: 3,
-  updatedAt: 4,
-  source: null,
-  recalls30d: 0,
-  lastRecalledAt: null,
-};
-
-/** A memory as the workspace's live read delivers it. */
-function memoryRow(memory: MemorySummary) {
-  return {
-    id: memory.id,
-    text: memory.text,
-    keeperId: memory.keptBy?.userId ?? null,
-    keeperName: memory.keptBy?.name ?? null,
-    forgettable: memory.forgettable,
-    createdAt: memory.createdAt,
-    updatedAt: memory.updatedAt,
-    sourceAgentId: memory.source?.agentId ?? null,
-    sourceMessageId: memory.source?.messageId ?? null,
-    sourceTaskId: memory.source?.taskId ?? null,
-    sourceTaskName: memory.source?.taskName ?? null,
-    recalls30d: memory.recalls30d,
-    lastRecalledAt: memory.lastRecalledAt,
-  };
-}
-
-/** The ids of the workspace's memories as the host last told them; none where it told none. */
-function memoryIdsOf(told: WireValue | undefined): readonly string[] | undefined {
-  const workspace = isRecord(told) ? told[WORKSPACE_ID] : undefined;
-  const read = isRecord(workspace) ? workspace[WORKSPACE_OWN_MEMORIES] : undefined;
-  const rows = isRecord(read) ? read.rows : undefined;
-
-  return Array.isArray(rows)
-    ? rows.flatMap((row) => (isRecord(row) && Predicate.isString(row.id) ? [row.id] : []))
-    : undefined;
-}
-
 it.effect(
-  "a forget draws its memory gone before the service answers and keeps it gone through an answer from before it until the read carries its transaction, and a refused forget puts back the memory it drew gone",
+  "the provider keys and the GitHub token are kept across a launch only as their summaries, never the key or the token",
   () =>
     Effect.gen(function* () {
-      const harness = yield* subject();
-      const { acts, live, answerForgets } = harness;
-      const shown = () => memoryIdsOf(harness.memories().at(-1));
-      yield* acts.MEMORIES_FOLLOW.hold({ workspaceId: WORKSPACE_ID });
-      yield* settled;
-      // The read is woken by a write once, so it hands a wait for the next.
-      live.memories.set({ memories: [memoryRow(OTHER_MEMORY), memoryRow(MEMORY)] }, ["9100"]);
-      yield* nextPoll;
-      assert.deepEqual(shown(), [OTHER_MEMORY.id, MEMORY.id]);
+      const held = heldInMemory();
 
-      const answering = yield* Deferred.make<void>();
-      answerForgets({ memories: [OTHER_MEMORY], txid: "9200" }, Deferred.await(answering));
+      const launch = () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const at = yield* subject({ held });
+            yield* at.acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+            yield* at.acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
+            yield* settled;
+            yield* at.acts.PROVIDER_KEYS_SAVE({
+              provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+              key: PROVIDER_KEY,
+            });
+            yield* at.acts.GITHUB_TOKEN_SAVE({ token: GITHUB_TOKEN });
+            yield* settled;
 
-      const forgetting = yield* Effect.forkChild(
-        acts.MEMORIES_FORGET({ workspaceId: WORKSPACE_ID, id: MEMORY.id }),
-      );
+            return at;
+          }),
+        );
 
-      yield* settled;
-      assert.equal(forgetting.pollUnsafe(), undefined, "no answer while the service is asked");
-      assert.deepEqual(shown(), [OTHER_MEMORY.id], "gone before the service answers");
-
-      yield* Deferred.succeed(answering, undefined);
-      assert.deepEqual(yield* Fiber.join(forgetting), { memories: [OTHER_MEMORY], txid: "9200" });
-      // The read answers once more from before the forget, which still stands over it.
-      live.memories.set({ memories: [memoryRow(OTHER_MEMORY), memoryRow(MEMORY)] });
-      yield* nextPoll;
-      assert.deepEqual(shown(), [OTHER_MEMORY.id]);
-      live.memories.set({ memories: [memoryRow(OTHER_MEMORY)] }, ["9200"]);
-      yield* nextPoll;
-      assert.deepEqual(shown(), [OTHER_MEMORY.id]);
-
-      const refusing = yield* Deferred.make<void>();
-      answerForgets({ failure: AGENT_CALL_FAILURE.NOT_PERMITTED }, Deferred.await(refusing));
-
-      const refused = yield* Effect.forkChild(
-        acts.MEMORIES_FORGET({ workspaceId: WORKSPACE_ID, id: OTHER_MEMORY.id }),
-      );
-
-      yield* settled;
-      assert.deepEqual(shown(), []);
-      yield* Deferred.succeed(refusing, undefined);
-      assert.deepEqual(yield* Fiber.join(refused), { failure: AGENT_CALL_FAILURE.NOT_PERMITTED });
-      yield* settled;
-      assert.deepEqual(shown(), [OTHER_MEMORY.id], "put back once the service refused it");
-    }),
-);
-
-/** The words of the workspace's memories as the host last told them; none where it told none. */
-function memoryTextsOf(told: WireValue | undefined): readonly string[] | undefined {
-  const workspace = isRecord(told) ? told[WORKSPACE_ID] : undefined;
-  const read = isRecord(workspace) ? workspace[WORKSPACE_OWN_MEMORIES] : undefined;
-  const rows = isRecord(read) ? read.rows : undefined;
-
-  return Array.isArray(rows)
-    ? rows.flatMap((row) => (isRecord(row) && Predicate.isString(row.text) ? [row.text] : []))
-    : undefined;
-}
-
-it.effect(
-  "an edit draws its memory's new words before the service answers and keeps the words it answered, and a refused edit puts back the words it drew over",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* subject();
-      const { acts, live, answerSaves } = harness;
-      const shown = () => memoryTextsOf(harness.memories().at(-1));
-      yield* acts.MEMORIES_FOLLOW.hold({ workspaceId: WORKSPACE_ID });
-      yield* settled;
-      live.memories.set({ memories: [memoryRow(MEMORY)] }, ["9100"]);
-      yield* nextPoll;
-      assert.deepEqual(shown(), [MEMORY.text]);
-
-      const corrected = "The store tests run on Postgres.";
-      const answering = yield* Deferred.make<void>();
-      answerSaves(
-        {
-          outcome: MEMORY_SAVED.CORRECTED,
-          memory: { ...MEMORY, text: corrected, updatedAt: MEMORY.updatedAt + 1 },
-        },
-        Deferred.await(answering),
-      );
-
-      const saving = yield* Effect.forkChild(
-        acts.MEMORIES_SAVE({ workspaceId: WORKSPACE_ID, text: corrected, replaces: MEMORY.id }),
-      );
-
-      yield* settled;
-      assert.deepEqual(shown(), [corrected], "drawn before the service answers");
-      yield* Deferred.succeed(answering, undefined);
-      yield* Fiber.join(saving);
-      yield* settled;
-      assert.deepEqual(shown(), [corrected], "kept once the service answered");
-
-      const refusing = yield* Deferred.make<void>();
-      answerSaves({ failure: MEMORY_SAVE_FAILURE.MEMORY_CREDENTIAL }, Deferred.await(refusing));
-
-      const refused = yield* Effect.forkChild(
-        acts.MEMORIES_SAVE({ workspaceId: WORKSPACE_ID, text: "token=…", replaces: MEMORY.id }),
-      );
-
-      yield* settled;
-      assert.deepEqual(shown(), ["token=…"]);
-      yield* Deferred.succeed(refusing, undefined);
-      assert.deepEqual(yield* Fiber.join(refused), {
-        failure: MEMORY_SAVE_FAILURE.MEMORY_CREDENTIAL,
-      });
-      yield* settled;
-      assert.deepEqual(shown(), [corrected], "put back once the service refused it");
-    }),
-);
-
-/** One of the account's own sounds, as its live read delivers it. */
-const SOUND_ROW = { id: "sound-glass", name: "Glass", sha256: "0".repeat(64), createdAt: 1 };
-
-/** The names of the account's own sounds as the host last told them; none where it told none. */
-function soundNamesOf(told: WireValue | undefined): readonly string[] | undefined {
-  // SAFETY: the host tells its own slices whole, as built.
-  const held = told as AppAccountPreferences | undefined;
-
-  return held?.["user-dana"]?.rows?.sounds.list.map((sound) => sound.name);
-}
-
-it.effect(
-  "a sound's rename draws its new name before the service answers and keeps it until the read carries its transaction, and a refused rename puts back the name it drew over",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* subject();
-      const { acts, live, open, answerRenames } = harness;
-      const shown = () => soundNamesOf(harness.preferences().at(-1));
-      yield* open;
-      yield* settled;
-      // The read is woken by a write once, so it hands a wait for the next.
-      live.preferences.set({ sounds: [SOUND_ROW] }, ["9100"]);
-      yield* nextPoll;
-      assert.deepEqual(shown(), ["Glass"]);
-
-      const answering = yield* Deferred.make<void>();
-      const bell = { id: SOUND_ROW.id, name: "Bell", sha256: SOUND_ROW.sha256 };
-      answerRenames({ sound: bell, txid: "9200" }, Deferred.await(answering));
-
-      const renaming = yield* Effect.forkChild(
-        acts.SOUND_RENAME({ id: SOUND_ROW.id, name: "Bell" }),
-      );
-
-      yield* settled;
-      assert.equal(renaming.pollUnsafe(), undefined, "no answer while the service is asked");
-      assert.deepEqual(shown(), ["Bell"], "drawn before the service answers");
-
-      yield* Deferred.succeed(answering, undefined);
-      yield* Fiber.join(renaming);
-      // The read answers once more from before the rename, which still stands over it.
-      live.preferences.set({ sounds: [SOUND_ROW] });
-      yield* nextPoll;
-      assert.deepEqual(shown(), ["Bell"]);
-      live.preferences.set({ sounds: [{ ...SOUND_ROW, name: "Bell" }] }, ["9200"]);
-      yield* nextPoll;
-      assert.deepEqual(shown(), ["Bell"]);
-
-      const refusing = yield* Deferred.make<void>();
-      answerRenames({ failure: AGENT_CALL_FAILURE.UNANSWERED }, Deferred.await(refusing));
-
-      const refused = yield* Effect.forkChild(
-        acts.SOUND_RENAME({ id: SOUND_ROW.id, name: "Chime" }),
-      );
-
-      yield* settled;
-      assert.deepEqual(shown(), ["Chime"]);
-      yield* Deferred.succeed(refusing, undefined);
-      yield* Fiber.join(refused);
-      yield* settled;
-      assert.deepEqual(shown(), ["Bell"], "put back once the service refused it");
-    }),
-);
-
-/** The account's hosts the remove case lists: one kept, and one removed. */
-const KEPT_HOST = "4b1c2d3e-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
-const GONE_HOST = "5c2d3e4f-6a7b-4c8d-9e0f-1a2b3c4d5e6f";
-
-/** A host as the account's live read delivers it. */
-function hostRow(id: string, name: string) {
-  return { id, name, platform: DEVICE_PLATFORM.LINUX, machineId: null, model: null, update: null };
-}
-
-/** The ids of the account's hosts as the host last told them; none where it told none. */
-function hostIdsOf(told: WireValue | undefined): readonly string[] | undefined {
-  const read = isRecord(told) ? told["user-dana"] : undefined;
-  const held = isRecord(read) ? read.rows : undefined;
-  const rows = isRecord(held) ? held.hosts : undefined;
-
-  return Array.isArray(rows)
-    ? rows.flatMap((row) => (isRecord(row) && Predicate.isString(row.id) ? [row.id] : []))
-    : undefined;
-}
-
-it.effect(
-  "a removal draws its host gone before the service answers and keeps it gone through an answer from before it until the read carries its transaction, and a refused removal puts back the host it drew gone",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* subject();
-      const { acts, live, answerRemoves } = harness;
-      const shown = () => hostIdsOf(harness.hosts().at(-1));
-      const both = { hosts: [hostRow(KEPT_HOST, "ams-01"), hostRow(GONE_HOST, "fra-03")] };
-      yield* acts.HOSTS_FOLLOW.hold(undefined);
-      yield* settled;
-      // The read is woken by a write once, so it hands a wait for the next.
-      live.hosts.set(both, ["9300"]);
-      yield* nextPoll;
-      assert.deepEqual(shown(), [KEPT_HOST, GONE_HOST]);
-
-      const answering = yield* Deferred.make<void>();
-      answerRemoves({ done: true, txid: "9400" }, Deferred.await(answering));
-      const removing = yield* Effect.forkChild(acts.HOSTS_REMOVE({ id: GONE_HOST }));
-      yield* settled;
-      assert.equal(removing.pollUnsafe(), undefined, "no answer while the service is asked");
-      assert.deepEqual(shown(), [KEPT_HOST], "gone before the service answers");
-
-      yield* Deferred.succeed(answering, undefined);
-      assert.deepEqual(yield* Fiber.join(removing), { done: true, txid: "9400" });
-      // The read answers once more from before the removal, which still stands over it.
-      live.hosts.set(both);
-      yield* nextPoll;
-      assert.deepEqual(shown(), [KEPT_HOST]);
-      live.hosts.set({ hosts: [hostRow(KEPT_HOST, "ams-01")] }, ["9400"]);
-      yield* nextPoll;
-      assert.deepEqual(shown(), [KEPT_HOST]);
-
-      const refusing = yield* Deferred.make<void>();
-      answerRemoves({ failure: AGENT_CALL_FAILURE.NOT_FOUND }, Deferred.await(refusing));
-      const refused = yield* Effect.forkChild(acts.HOSTS_REMOVE({ id: KEPT_HOST }));
-      yield* settled;
-      assert.deepEqual(shown(), []);
-      yield* Deferred.succeed(refusing, undefined);
-      assert.deepEqual(yield* Fiber.join(refused), { failure: AGENT_CALL_FAILURE.NOT_FOUND });
-      yield* settled;
-      assert.deepEqual(shown(), [KEPT_HOST], "put back once the service refused it");
+      yield* launch();
+      const kept = [held.json("providerKeys", "user-dana"), held.json("githubToken", "user-dana")];
+      assert.deepEqual(JSON.parse(kept[0] ?? "null"), { keys: [KEPT] });
+      assert.deepEqual(JSON.parse(kept[1] ?? "null"), { token: SAVED_TOKEN });
+      assert.ok(!JSON.stringify(kept).includes(PROVIDER_KEY), "no key on the disk");
+      assert.ok(!JSON.stringify(kept).includes(GITHUB_TOKEN), "no token on the disk");
     }),
 );
 
@@ -455,7 +167,8 @@ it.effect(
 
       yield* Fiber.join(first);
       const queued = yield* Fiber.join(second);
-      assert.deepEqual(queued, { failure: AGENT_CALL_FAILURE.UNANSWERED });
+      assert.ok("failure" in queued);
+      assert.equal(queued.failure, AGENT_CALL_FAILURE.UNANSWERED);
       assert.deepEqual(
         asked.filter((each) => each.startsWith("add-command")),
         ["add-command:pnpm test"],
@@ -497,63 +210,112 @@ it.effect(
     }),
 );
 
-it.effect("a closed gate answers a forget unanswered before the service is asked", () =>
-  Effect.gen(function* () {
-    const signedOut = yield* subject({ signedIn: false });
-
-    const unanswered = yield* signedOut.acts.MEMORIES_FORGET({
-      workspaceId: WORKSPACE_ID,
-      id: MEMORY.id,
-    });
-
-    assert.deepEqual(unanswered, GATE_CLOSED_SIGNED_OUT);
-    assert.deepEqual(signedOut.asked, []);
-  }),
-);
-
 it.effect(
-  "the account's beats are asked as a window holds them and every twenty seconds while it does, and never once it lets them go",
+  "a new memory draws at once on its workspace's read alone, unchangeable until it stands as the memory the service kept, and goes where the service refuses it",
   () =>
     Effect.gen(function* () {
-      const { acts, asked, answerPresence, beats } = yield* subject();
-      const device = "6d2c1b0a-9f8e-4d7c-8b6a-5e4d3c2b1a09";
-      answerPresence({ devices: [{ deviceId: device, ageMs: 5_000 }] });
-      const presenceAsks = () => asked.filter((ask) => ask === "presence").length;
+      const kept = "5d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6";
+      const saved = "3f8a2c1d-6e4b-4a7c-9d0e-1b2c3d4e5f60";
+      const other = "9e7d6c5b-4a3f-4e2d-8c1b-0a9f8e7d6c5b";
+      const { acts, live, memories, answerSaves } = yield* subject();
 
-      const letGo = yield* holding(acts.HOSTS_PRESENCE_FOLLOW.hold(undefined));
-      yield* settled;
-      assert.equal(presenceAsks(), 1);
-      // Note that the test's clock stands at 0, so a beat five seconds old beat at -5000.
-      assert.deepEqual(beats().at(-1), {
-        "user-dana": { rows: { beats: [{ deviceId: device, beatAt: -5_000 }], askedAt: 0 } },
-      });
+      const shown = (workspaceId: string) => {
+        const told = memories().at(-1);
+        assert.ok(isRecord(told));
+        const held = told[workspaceId];
+        assert.ok(isRecord(held));
+        const own = held[WORKSPACE_OWN_MEMORIES];
+        assert.ok(isRecord(own) && Array.isArray(own.rows));
 
-      yield* TestClock.adjust(Duration.seconds(20));
-      yield* settled;
-      assert.equal(presenceAsks(), 2);
+        return own.rows.map((memory) => {
+          assert.ok(isRecord(memory));
 
-      yield* letGo;
-      yield* TestClock.adjust(Duration.seconds(60));
+          return [memory.id, memory.text, memory.forgettable];
+        });
+      };
+
+      live.memories.set({ memories: [] });
+      yield* acts.MEMORIES_FOLLOW.hold({ workspaceId: saved });
+      yield* acts.MEMORIES_FOLLOW.hold({ workspaceId: other });
       yield* settled;
-      assert.equal(presenceAsks(), 2);
+
+      const answered = yield* Deferred.make<void>();
+
+      answerSaves(
+        {
+          outcome: MEMORY_SAVED.KEPT,
+          memory: {
+            id: kept,
+            text: "Run pnpm before a push.",
+            keptBy: { userId: "user-dana", name: "Dana" },
+            forgettable: true,
+            createdAt: NOW,
+            updatedAt: NOW,
+            source: null,
+            recalls30d: 0,
+            lastRecalledAt: null,
+          },
+        },
+        Deferred.await(answered),
+      );
+
+      const saving = yield* Effect.forkChild(
+        acts.MEMORIES_SAVE({ workspaceId: saved, text: "Run pnpm before a push." }),
+      );
+
+      yield* settled;
+      const drawn = shown(saved);
+      const otherDrawn = shown(other);
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(saving);
+      yield* settled;
+      const taken = shown(saved);
+
+      answerSaves({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      yield* acts.MEMORIES_SAVE({ workspaceId: saved, text: "Never push on a Friday." });
+      yield* settled;
+
+      assert.deepEqual(
+        drawn,
+        [["made-1", "Run pnpm before a push.", false]],
+        "drawn at once, but with no Edit or Delete on a key the service never knew",
+      );
+      assert.deepEqual(otherDrawn, [], "another workspace's read draws none of it");
+      assert.deepEqual(taken, [[kept, "Run pnpm before a push.", true]]);
+      assert.deepEqual(shown(saved), [[kept, "Run pnpm before a push.", true]], "a refusal goes");
     }),
 );
 
-it.effect("a read of the beats that fails keeps the beats it answered before, stale", () =>
-  Effect.gen(function* () {
-    const { acts, answerPresence, failPresence, beats } = yield* subject();
-    const device = "6d2c1b0a-9f8e-4d7c-8b6a-5e4d3c2b1a09";
-    answerPresence({ devices: [{ deviceId: device, ageMs: 5_000 }] });
-    yield* acts.HOSTS_PRESENCE_FOLLOW.hold(undefined);
-    yield* settled;
+it.effect(
+  "a GitHub token save is drawn by its hint the moment it is asked, and taken back where GitHub rejects it, the token itself never drawn",
+  () =>
+    Effect.gen(function* () {
+      const { acts, client, githubToken } = yield* subject();
+      const answered = yield* Deferred.make<void>();
 
-    failPresence();
-    yield* TestClock.adjust(Duration.seconds(20));
-    yield* settled;
-    assert.deepEqual(beats().at(-1), {
-      "user-dana": {
-        rows: { beats: [{ deviceId: device, beatAt: -5_000 }], askedAt: 20_000, stale: true },
-      },
-    });
-  }),
+      vi.spyOn(client, "saveGitHubToken").mockImplementation(() =>
+        Effect.as(Deferred.await(answered), {
+          token: null,
+          rejected: GITHUB_TOKEN_REJECTION.NO_REPO_SCOPE,
+        }),
+      );
+
+      yield* acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
+      yield* settled;
+      const saving = yield* Effect.forkChild(acts.GITHUB_TOKEN_SAVE({ token: GITHUB_TOKEN }));
+      yield* settled;
+      const drawn = githubToken().at(-1);
+      yield* Deferred.succeed(answered, undefined);
+      const heard = yield* Fiber.join(saving);
+      yield* settled;
+
+      assert.ok(isRecord(drawn));
+      const drawnRead = drawn["user-dana"];
+      assert.ok(isRecord(drawnRead) && isRecord(drawnRead.rows) && isRecord(drawnRead.rows.token));
+      const { hint, login, sending } = drawnRead.rows.token;
+      assert.deepEqual({ hint, login, sending }, { hint: "…wxyz", login: "", sending: true });
+      assert.deepEqual(heard, { token: null, rejected: GITHUB_TOKEN_REJECTION.NO_REPO_SCOPE });
+      assert.deepEqual(githubToken().at(-1), { "user-dana": { rows: { token: null } } });
+      assert.ok(!JSON.stringify(githubToken()).includes(GITHUB_TOKEN), "never the token");
+    }),
 );

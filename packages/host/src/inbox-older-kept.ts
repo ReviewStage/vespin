@@ -1,0 +1,292 @@
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { TASK_PAGE_READ, type TaskListLiveRows } from "@repo/features/task-list-live";
+import { Effect, Schema } from "effect";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type PlacedInboxItem, placedInboxItemSchema } from "./inbox-collections.js";
+import type { OlderInboxItems } from "./inbox-older-items.js";
+import type { LogPage, LogWindow } from "./kept-log.js";
+import {
+  keptPages,
+  reconciledBelow,
+  rowsJoined,
+  spanReadAgain,
+  withPageRead,
+} from "./kept-older-pages.js";
+
+const KEPT_ITEMS_ROOM = 192 * 1024;
+
+const KEPT_CHARACTERS = 512 * 1024;
+
+type Holders = typeof TASK_PAGE_READ.rows.Type;
+
+export interface OlderPageRead {
+  readonly items: readonly PlacedInboxItem[];
+  readonly holders: Holders;
+  readonly next?: string | undefined;
+}
+
+const keptInboxOlderSchema = Schema.Struct({
+  rows: Schema.Array(placedInboxItemSchema),
+  before: Schema.optionalKey(Schema.String),
+  starts: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ from: Schema.String, before: Schema.optionalKey(Schema.String) })),
+  ),
+  holders: TASK_PAGE_READ.rows,
+});
+
+type KeptInboxOlder = typeof keptInboxOlderSchema.Type;
+
+type OlderWindow = LogWindow<PlacedInboxItem, string>;
+
+type OlderPageAnswer =
+  | { readonly next?: string }
+  | { readonly failure: typeof AGENT_CALL_FAILURE.UNANSWERED };
+
+export interface InboxOlderKeep {
+  readonly page: (
+    userId: string,
+    before: string | undefined,
+    read: (before: string | undefined) => Effect.Effect<OlderPageRead | undefined>,
+    drawHolders: (rows: TaskListLiveRows) => Effect.Effect<void>,
+  ) => Effect.Effect<OlderPageAnswer>;
+  readonly clear: () => void;
+}
+
+interface InboxOlderKeepDependencies {
+  readonly older: OlderInboxItems;
+  readonly kept: HeldKept<string, KeptInboxOlder> | undefined;
+  readonly reachesWorkspace: (workspaceId: string) => boolean;
+}
+
+const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
+
+export function keptInboxOlder(store: HeldKeptStore): HeldKept<string, KeptInboxOlder> {
+  return keptHeld(store, {
+    read: "inbox-older",
+    version: 1,
+    entries: 1,
+    characters: KEPT_CHARACTERS,
+    keyOf: (userId) => userId,
+    schema: keptInboxOlderSchema,
+    keptOf: (kept) => kept,
+    rowsOf: (kept) => kept,
+  });
+}
+
+function pageOf(read: OlderPageRead): LogPage<PlacedInboxItem, string> {
+  const rows = read.items.toReversed();
+
+  return read.next === undefined ? { rows } : { rows, before: read.next };
+}
+
+function holdersOf(rows: readonly PlacedInboxItem[], holders: Holders): Holders {
+  const taskIds = new Set(rows.flatMap((row) => (row.taskId === null ? [] : [row.taskId])));
+  const agentIds = new Set(rows.map((row) => row.agentId));
+
+  return {
+    tasks: holders.tasks.filter((task) => taskIds.has(task.id)),
+    agents: holders.agents.filter(
+      (agent) => agentIds.has(agent.id) || (agent.taskId !== null && taskIds.has(agent.taskId)),
+    ),
+  };
+}
+
+function holdersWith(held: Holders, more: Holders): Holders {
+  const tasks = new Map([...held.tasks, ...more.tasks].map((task) => [task.id, task]));
+  const answered = new Set(more.tasks.map((task) => task.id));
+
+  const standing = held.agents.filter(
+    (agent) => agent.taskId === null || !answered.has(agent.taskId),
+  );
+
+  const agents = new Map([...standing, ...more.agents].map((agent) => [agent.id, agent]));
+
+  return { tasks: [...tasks.values()], agents: [...agents.values()] };
+}
+
+function movedAt(item: PlacedInboxItem): number {
+  return item.updatedAt;
+}
+
+function windowOfStanding(
+  window: OlderWindow,
+  stands: (row: PlacedInboxItem) => PlacedInboxItem | undefined,
+): OlderWindow {
+  const rows = window.rows.flatMap((row) => {
+    const now = stands(row);
+
+    return now === undefined ? [] : [now];
+  });
+
+  const ids = new Set(rows.map((row) => row.id));
+  const starts = (window.starts ?? []).filter((start) => ids.has(start.from));
+
+  return {
+    rows,
+    ...(window.before === undefined ? undefined : { before: window.before }),
+    ...(starts.length === 0 ? undefined : { starts }),
+  };
+}
+
+interface Holding {
+  readonly userId: string;
+  window: OlderWindow | undefined;
+  holders: Holders;
+  unverified: readonly PlacedInboxItem[];
+  apart: readonly PlacedInboxItem[];
+}
+
+export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxOlderKeep {
+  const { older, kept } = dependencies;
+  let holding: Holding | undefined;
+
+  const reachedRow = (row: PlacedInboxItem, holders: Holders) => {
+    const task =
+      row.taskId === null ? undefined : holders.tasks.find((each) => each.id === row.taskId);
+
+    const agent = holders.agents.find((each) => each.id === row.agentId);
+    const workspaceId = task?.workspaceId ?? agent?.workspaceId;
+
+    return workspaceId !== undefined && dependencies.reachesWorkspace(workspaceId);
+  };
+
+  const keepNow = (held: Holding): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      const { window, holders } = held;
+
+      if (kept === undefined || holding !== held || window === undefined) return Effect.void;
+
+      const run = windowOfStanding(keptPages(window, KEPT_ITEMS_ROOM), (row) => {
+        const now = older.heldNow(row.id);
+
+        return now !== undefined && reachedRow(now, holders) ? now : undefined;
+      });
+
+      return kept.keep(held.userId, { ...run, holders: holdersOf(run.rows, holders) });
+    });
+
+  const drawKept = (held: Holding, drawHolders: (rows: TaskListLiveRows) => Effect.Effect<void>) =>
+    Effect.gen(function* () {
+      const stored = kept === undefined ? undefined : yield* kept.loaded(held.userId);
+
+      if (stored === undefined || holding !== held) return;
+      const { holders, ...window } = stored;
+      const drawn = windowOfStanding(window, (row) => (reachedRow(row, holders) ? row : undefined));
+
+      if (drawn.rows.length === 0) return;
+      yield* drawHolders(holdersOf(drawn.rows, holders));
+
+      if (holding !== held) return;
+      older.took(drawn.rows, true);
+      held.window = drawn;
+      held.holders = holders;
+      held.unverified = drawn.rows;
+    });
+
+  const readInto = (
+    held: Holding,
+    read: (before: string | undefined) => Effect.Effect<OlderPageRead | undefined>,
+    before: string | undefined,
+  ) =>
+    Effect.map(read(before), (landed) => {
+      if (landed === undefined) return landed;
+      held.holders = holdersWith(held.holders, landed.holders);
+      const answered = new Set(landed.items.map((item) => item.id));
+      held.unverified = held.unverified.filter((item) => !answered.has(item.id));
+      older.took(landed.items, held.unverified.length > 0);
+
+      return landed;
+    });
+
+  const page: InboxOlderKeep["page"] = (userId, before, read, drawHolders) =>
+    Effect.gen(function* () {
+      if (holding?.userId !== userId) {
+        holding = {
+          userId,
+          window: undefined,
+          holders: { tasks: [], agents: [] },
+          unverified: [],
+          apart: [],
+        };
+      }
+
+      const held = holding;
+
+      if (before !== undefined) {
+        const landed = yield* readInto(held, read, before);
+
+        if (landed === undefined) return UNANSWERED;
+        const below = held.window;
+        const page = pageOf(landed);
+        const laid = withPageRead(below, before, page);
+
+        if (below !== undefined && laid !== undefined) {
+          const unverified = reconciledBelow(held.unverified, page, below.rows, movedAt);
+          const apart = reconciledBelow(held.apart, page, below.rows, movedAt);
+          held.window = laid;
+          held.unverified = unverified.unverified;
+          held.apart = apart.unverified;
+          older.gone([...unverified.gone, ...apart.gone]);
+        }
+
+        older.took(landed.items, held.unverified.length > 0);
+
+        yield* keepNow(held);
+
+        return landed.next === undefined ? {} : { next: landed.next };
+      }
+
+      if (held.window === undefined) yield* drawKept(held, drawHolders);
+      const stood = held.window;
+
+      if (stood === undefined) {
+        const landed = yield* readInto(held, read, undefined);
+
+        if (landed === undefined) return UNANSWERED;
+        older.took(landed.items);
+        held.window = withPageRead(undefined, undefined, pageOf(landed));
+        yield* keepNow(held);
+
+        return landed.next === undefined ? {} : { next: landed.next };
+      }
+
+      let landedRows: readonly PlacedInboxItem[] = [];
+
+      const span = yield* spanReadAgain(
+        stood,
+        rowsJoined(rowsJoined(stood.rows, held.unverified), held.apart),
+        (at) =>
+          Effect.map(readInto(held, read, at), (landed) => {
+            if (landed === undefined) return undefined;
+            landedRows = rowsJoined(landed.items, landedRows);
+
+            return pageOf(landed);
+          }),
+        movedAt,
+      );
+
+      if (span === undefined || holding !== held) {
+        if (holding === held) held.apart = rowsJoined(landedRows, held.apart);
+
+        return UNANSWERED;
+      }
+
+      const unverified = new Set(held.unverified.map((item) => item.id));
+      const apart = new Set(held.apart.map((item) => item.id));
+      older.gone(span.gone);
+      held.unverified = span.unverified.filter((item) => unverified.has(item.id));
+      held.apart = span.unverified.filter((item) => apart.has(item.id));
+      older.took(span.window.rows, held.unverified.length > 0);
+      held.window = span.window;
+      yield* keepNow(held);
+
+      return span.window.before === undefined ? {} : { next: span.window.before };
+    });
+
+  return {
+    page,
+    clear: () => {
+      holding = undefined;
+    },
+  };
+}

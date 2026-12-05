@@ -1,16 +1,3 @@
-/**
- * held-reply.tsx -- a reply of the reader's the window holds until its item does, on its way or not delivered, drawn as the message it becomes.
- *
- * Wherever a thread is drawn as a channel's messages (an Inbox feed card,
- * its thread tab, a Manager thread's ask box), the reader's reply on its way
- * stands in the row its landed message will: their face and name over its
- * words, at the same indent and width, "Sending" where its time will stand,
- * so nothing moves as it lands. One that did not go stands the same way, its
- * words faded and "Not delivered" with the mark whose menu says why and
- * offers Retry, Edit, and Delete in its time's place. There is no other way
- * to draw one.
- */
-
 import {
   filesLost,
   UNDELIVERED_FILES_LOST,
@@ -19,6 +6,7 @@ import {
 } from "@repo/features/inbox-undelivered";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { VERB } from "@repo/features/words";
 import {
   ChannelMessage,
   MessageFailedMark,
@@ -41,27 +29,19 @@ import {
   undeliveredRepliesOn,
 } from "./use-task-inbox.js";
 
-/** What a reply on its way says beside it. */
 export const SENDING = "Sending";
 
-/** A member as a message heads them: their account and the name it carries. */
 export interface MessageAuthor {
   readonly userId: string;
   readonly name: string;
 }
 
-/** A person's picture on their message, read against the workspace's members. */
 function PersonAvatar({ who }: { who: MessageAuthor | undefined }): React.JSX.Element {
   const person = usePerson(who);
 
   return <ActorRef actor={person} size={ACTOR_SIZE.CARD} faceOnly />;
 }
 
-/**
- * The reader as their own messages head them: by the name the workspace's
- * members, else their account, name them, never the You a sentence names
- * them by; none where nothing names them.
- */
 export function useReaderAuthor(readerId: string | undefined): MessageAuthor | undefined {
   const reader = useReader(readerId);
 
@@ -70,11 +50,6 @@ export function useReaderAuthor(readerId: string | undefined): MessageAuthor | u
     : { userId: readerId, name: reader.name };
 }
 
-/**
- * What a reply of the reader's that did not go wears beside its words, as
- * the Inbox's thread keeps one: "Not delivered" and the mark whose menu
- * says why and offers Retry, Edit, and Delete, wherever the reply stands.
- */
 function UndeliveredMark({
   inbox,
   item,
@@ -95,12 +70,11 @@ function UndeliveredMark({
         replayUnmasked
         groups={[
           [
-            // Note that one a relaunch took the files from never goes without them; Edit attaches them again.
             ...(filesLost(reply)
               ? []
               : [
                   {
-                    label: UNDELIVERED_WORDS.RETRY,
+                    label: VERB.TRY_AGAIN,
                     icon: <GLYPH.RETRY />,
                     onSelect: () => inbox.onRetryUndelivered(item, reply.key),
                   },
@@ -130,17 +104,10 @@ function UndeliveredMark({
   );
 }
 
-/** A reply the window holds: on its way, or one that did not go. */
 export type HeldReply =
   | { readonly sending: true; readonly reply: PendingInboxReply }
   | { readonly sending: false; readonly reply: UndeliveredReply };
 
-/**
- * One reply of the reader's the window holds, drawn as the message it
- * becomes (`ChannelMessage`): their face and name, its words, its files going
- * up while it goes, and "Sending" or "Not delivered" where its time will
- * stand.
- */
 export function HeldReplyMessage({
   held,
   item,
@@ -149,9 +116,7 @@ export function HeldReplyMessage({
 }: {
   held: HeldReply;
   item: InboxItem;
-  /** The item's reply controller, which a reply not delivered is retried, edited, and deleted through. */
   inbox: TaskInboxControl;
-  /** The reader as their own messages head them; none where nothing names them. */
   author: MessageAuthor | undefined;
 }): React.JSX.Element {
   const { reply, sending } = held;
@@ -172,11 +137,6 @@ export function HeldReplyMessage({
   );
 }
 
-/**
- * The reader's replies on `item` the window holds, in the order its thread
- * stands them, those that did not go first: each drawn as the message it
- * becomes (`HeldReplyMessage`); nothing where none is held.
- */
 export function HeldReplies({
   inbox,
   item,
@@ -192,7 +152,6 @@ export function HeldReplies({
 
   if (pending.length === 0 && undelivered.length === 0) return null;
 
-  // Note that each reply stands under its own key, which no other reply shares.
   return (
     <div className="flex min-w-0 flex-col">
       {undelivered.map((reply) => (

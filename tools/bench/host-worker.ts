@@ -1,27 +1,3 @@
-/**
- * host-worker.ts -- one fresh process's measurement of a build's real `taskListCollections` over the large seed, printed as one JSON line.
- *
- * Spawned by `host-bench.ts` with the root of the worktree to time
- * (`--root`), and never run by hand. It loads that worktree's own host,
- * sync, and Effect by path, so what it times is that build's code, and
- * draws every list a window would read:
- *
- * - `kept`: the list stands over a local copy holding every plan and agent,
- *   and the clock runs from standing to the draw that holds every agent,
- *   split where the tasks are drawn (`keptDrawn`): the phone's launch and a
- *   desktop's start;
- * - `answer`: one whole answer of the follow's rows, as a first draw on a
- *   desktop or the web, then `steps` answers past a sync id that each move
- *   one live agent, a turn starting and ending in turn, and `steps` that
- *   each move one live plan's own row. Each step ends once the draw tick
- *   has passed and the list is drawn;
- * - `paged`: the same whole answer as a build that reads pages takes one
- *   (`live-follow.ts`'s `followTakingRows`): its first page, `PAGE_TASKS`
- *   plans, the newest, with their agents and those on no plan, joined on at
- *   once, then every other page together, joined on with the last, which
- *   lets go what no page carried, each ending once the draw tick has passed.
- */
-
 import { appendFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -39,14 +15,9 @@ import type { AgentRow, PlanRow } from "../../packages/host/src/task-list-rows.j
 import type * as Sync from "../../packages/sync/src/index.js";
 import { NOW, SEED, type SeedConstants, seedRows } from "./host-seed.js";
 
-/** Steps dropped from the front of each run of moves, while the engine warms. */
 const WARM_STEPS = 20;
 
-/** What a run measures. */
-const MODE = { KEPT: "kept", ANSWER: "answer", PAGED: "paged" } as const;
-
-/** How many plans a page of a whole answer carries, as the service pages the task list (`tasksRead`). */
-const PAGE_TASKS = 80;
+const MODE = { KEPT: "kept", ANSWER: "answer" } as const;
 
 const { values } = parseArgs({
   options: {
@@ -58,17 +29,15 @@ const { values } = parseArgs({
 });
 
 const root = path.resolve(values.root ?? process.cwd());
-const mode = Object.values(MODE).find((each) => each === values.mode) ?? MODE.ANSWER;
+const mode = values.mode === MODE.KEPT ? MODE.KEPT : MODE.ANSWER;
 const agentCount = Number(values.agents);
 const steps = Number(values.steps);
 
-/** A module of the worktree at `root`, by its path under it. */
 function loadFile<Module>(file: string): Promise<Module> {
   // SAFETY: `Module` is the type of the file's own module, which each caller names.
   return import(pathToFileURL(path.join(root, file)).href) as Promise<Module>;
 }
 
-/** A package as the worktree's host resolves it, so the host and this script share one copy of Effect. */
 function loadPackage<Module>(name: string): Promise<Module> {
   const resolved = createRequire(path.join(root, "packages/host/package.json")).resolve(name);
 
@@ -106,7 +75,6 @@ const p95 = (list: readonly number[]) =>
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
-/** A step's costs, as the median, the p95, and the mean of those past the warm steps. */
 function summary(costs: readonly number[]) {
   const timed = costs.slice(WARM_STEPS);
 
@@ -150,7 +118,6 @@ const program = Effect.gen(function* () {
       last = read;
       draws += 1;
 
-      // Note that a window reads each list a draw hands it, so each is read here as one would be.
       void read.list.tasks.length;
       void read.taskAgents.length;
       void read.taskPullRequests.length;
@@ -185,43 +152,6 @@ const program = Effect.gen(function* () {
     };
   }
 
-  if (mode === MODE.PAGED) {
-    const newestFirst = plans.toSorted(
-      (one, other) => other.createdAt - one.createdAt || (other.id < one.id ? -1 : 1),
-    );
-
-    const firstIds = new Set(newestFirst.slice(0, PAGE_TASKS).map((plan) => plan.id));
-    const ofFirst = (agent: AgentRow) => agent.taskId === null || firstIds.has(agent.taskId);
-    const carried = new Set([...plans, ...agents].map((row) => row.id));
-
-    // Note that a build that reads pages takes the first at once and every other with the last (`followTakingRows`), so the list takes two answers.
-    const firstStarted = performance.now();
-
-    yield* collections.answer(
-      { tasks: newestFirst.slice(0, PAGE_TASKS), agents: agents.filter(ofFirst) },
-      { past: "", next: "", gone: [], paged: true },
-      0,
-    );
-    yield* TestClock.adjust(liveCollection.DRAW_TICK);
-    const pagedFirst = performance.now() - firstStarted;
-    const restStarted = performance.now();
-
-    yield* collections.answer(
-      {
-        tasks: newestFirst.slice(PAGE_TASKS),
-        agents: agents.filter((agent) => !ofFirst(agent)),
-      },
-      { past: "", next: "1", gone: [], paged: true, carried },
-      0,
-    );
-    yield* TestClock.adjust(liveCollection.DRAW_TICK);
-    const pagedRest = performance.now() - restStarted;
-
-    if (last?.taskAgents.length !== agentCount) throw new Error("the pages drew not every agent");
-
-    return { pagedFirst: round(pagedFirst), pagedRest: round(pagedRest) };
-  }
-
   const answerStarted = performance.now();
   yield* collections.answer({ tasks: plans, agents }, undefined, 0);
   const firstAnswer = round(performance.now() - answerStarted);
@@ -232,7 +162,6 @@ const program = Effect.gen(function* () {
   const liveAgents = agents.filter((agent) => agent.archivedAt === null);
   let syncId = 1;
 
-  /** One answer past a sync id carrying `rows`, timed to the draw it brings. */
   const step = (rows: { tasks: PlanRow[]; agents: AgentRow[] }) =>
     Effect.gen(function* () {
       const before = draws;
@@ -253,7 +182,6 @@ const program = Effect.gen(function* () {
       return cost;
     });
 
-  // A live agent's turn starts, then ends on the next pass over them, as a running agent moves its row.
   const agentCosts: number[] = [];
 
   for (let at = 0; at < steps; at += 1) {
@@ -273,7 +201,6 @@ const program = Effect.gen(function* () {
     agentCosts.push(yield* step({ tasks: [], agents: [moved] }));
   }
 
-  // A live plan's own row moves: its status alternates and its update time advances.
   const taskCosts: number[] = [];
 
   for (let at = 0; at < steps; at += 1) {

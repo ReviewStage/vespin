@@ -1,16 +1,4 @@
 #!/usr/bin/env node
-// tsconfig-references.mjs -- write each workspace's TypeScript project references from the workspaces its package.json names.
-//
-//   node scripts/tsconfig-references.mjs           rewrite every tsconfig.json's references
-//   node scripts/tsconfig-references.mjs --check   fail where one no longer matches
-//
-// A workspace's `tsc` reads a referenced workspace's emitted declarations
-// rather than its source (`tsconfig.package.json`), so its references must
-// name every `@repo/*` workspace it imports. One left out is read as source
-// again: in a package `tsc` refuses it as a file outside the project, and in
-// an app it quietly loads that package's whole graph back into memory. The
-// package.json is the one list of what a workspace imports, so the
-// references are written from it and checked against it here.
 
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -47,7 +35,6 @@ function workspacesByName(directories) {
   return byName;
 }
 
-// The references a workspace's package.json implies, as tsconfig paths relative to it.
 function expectedReferences(directory, byName) {
   const manifest = readJson(path.join(ROOT, directory, "package.json"));
   const names = new Set(DEPENDENCY_FIELDS.flatMap((field) => Object.keys(manifest[field] ?? {})));
@@ -66,8 +53,6 @@ function expectedReferences(directory, byName) {
     .sort((left, right) => left.path.localeCompare(right.path));
 }
 
-// Note that a referenced workspace must be a composite project, which only a
-// package is: an app or a tool is imported by none.
 function referenceProblems(directory, references) {
   return references
     .filter((reference) => {

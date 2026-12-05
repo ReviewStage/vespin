@@ -1,0 +1,19 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Inbox [1-9][0-9]*"
+    timeout: 60000
+    optional: true
+- runFlow:
+    file: ../subflows/open-link.yaml
+    env:
+      LINK: "vespin://settings"
+- extendedWaitUntil:
+    visible: ".*Signed in with GitHub.*"
+    timeout: 120000
+    optional: true
+- stopApp

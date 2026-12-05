@@ -1,24 +1,3 @@
-/**
- * hosted-call.ts -- one hosted procedure asked, answering its output or how it failed as its domain spells it, never a failure in the error channel.
- *
- * `hostedCall` is `askHosted` (`hosted-link.ts`) with the one translation
- * every domain shares: a refusal the procedure declares read as
- * `{ failure, ...the fields it carries }`, spelled as `hosted-failure.ts`
- * spells it (its slug, or the domain's rename under `as`); a refused bearer
- * read as signed out on a live read (`live`); and everything else, a
- * refusal any procedure may answer that the domain does not rename among
- * it, read as no answer with the facts of what failed beneath it as its
- * cause. A refusal the procedure does not declare never reaches here as a
- * refusal: the link reads it as no answer. The deadline and the idempotency
- * key are `askHosted`'s, handed on as they are.
- *
- * A live read may be polled (`poll`): asked for its rows inline, and, past
- * where they last stood (`after`), held until they move, under the held
- * deadline. `askLiveRead` asks a declared live read (`live-read.ts`) so,
- * past a sync id it names (`LIVE_POLL.SYNC`) under the held deadline too,
- * and a sync-followed read asked whole under the whole deadline.
- */
-
 import type { ORPCError } from "@orpc/client";
 import type { ORPCErrorFromErrorMap } from "@orpc/contract";
 import { Effect, Predicate } from "effect";
@@ -51,27 +30,20 @@ import {
 import { LIVE_POLL, LIVE_SIGNED_OUT } from "./live-wire.js";
 import { HOSTED_API_ERROR, type HostedApiError } from "./service-wire.js";
 
-/** How a live read is polled: its rows inline, held until they move past `after` where it names where they last stood. */
 export interface HostedPoll {
   readonly after?: string | undefined;
 }
 
-/** How one call is asked and its failure read. */
 export interface HostedCallOptions<As extends HostedRenames, Live extends boolean, Input = unknown>
   extends HostedReading<As, Live> {
-  /** How long its answer may take; the usual deadline where none is named, or the held one for a poll held past `after`. */
   readonly deadline?: HostedDeadline;
-  /** The key a write is sent under, on every attempt (`IDEMPOTENCY_KEY`). */
   readonly idempotencyKey?: string;
-  /** The poll a live read is asked as; only a procedure whose input names a poll takes one. */
   readonly poll?: Input extends LivePollInput ? HostedPoll : never;
 }
 
-/** The refusals a procedure's client says it may fail with, by the slug each is coded as. */
 type DeclaredBy<Failure> =
   Failure extends ORPCError<infer Code, infer _Data> ? Code & HostedApiError : never;
 
-/** The input a poll asks with: the rows inline, past `after` where it names one. */
 function polledInput<Input>(input: Input, poll: HostedPoll | undefined): Input {
   if (poll === undefined) return input;
 
@@ -84,7 +56,6 @@ function polledInput<Input>(input: Input, poll: HostedPoll | undefined): Input {
 
 type Failed = { readonly failure: string; readonly cause?: FailureFacts };
 
-/** A call's failure as its domain reads it. */
 function failedOf(failed: HostedFailure, reading: HostedReading<HostedRenames, boolean>): Failed {
   if (Predicate.isTagged(failed, "HostedRefused")) {
     if (reading.live === true && failed.refusal === HOSTED_API_ERROR.INVALID_TOKEN) {
@@ -99,11 +70,6 @@ function failedOf(failed: HostedFailure, reading: HostedReading<HostedRenames, b
   return { failure: HOSTED_CALL_FAILURE.UNANSWERED, cause: hostedFailureFacts(failed) };
 }
 
-/**
- * One procedure asked on the calling fiber's services: its output, or how
- * it failed as its domain spells it (`HostedFailed`), typed from the
- * refusals the procedure's contract declares.
- */
 export function hostedCall<
   Input,
   Output,
@@ -135,14 +101,6 @@ export function hostedCall<
   );
 }
 
-/**
- * A declared live read asked for the params it is bound to, sealed for
- * following, or polled where `poll` asks: its answer, signed out where the
- * session is another account's, or how it failed as its declaration's
- * refusals spell it, each renamed where `as` names it, as a domain that
- * shipped another spelling, or read a refusal any procedure may answer as
- * its own, reads it.
- */
 export function askLiveRead<Read extends AnyLiveRead, As extends HostedRenames = NoRenames>(
   live: HostedClient["live"],
   read: Read,
@@ -165,10 +123,9 @@ export function askLiveRead<Read extends AnyLiveRead, As extends HostedRenames =
   const input = params as LivePollInput & { readonly [LIVE_POLL.SYNC]?: string };
   const sync = input[LIVE_POLL.SYNC];
 
-  // Note that a read past a sync id is held by the service until something moves, polled or not, so it travels under the held deadline, as a poll past `after` does.
   const past = sync !== undefined && sync !== "";
-  // Note that a sync-followed read asked whole, first or after a stall, answers every row the account reaches at once, which for the largest account takes longer than the usual deadline to read and carry.
-  const whole = !past && read.mode === LIVE_MODE.DELTA && poll?.after === undefined;
+  const follows = sync !== undefined || poll !== undefined;
+  const whole = !past && follows && read.mode === LIVE_MODE.DELTA && poll?.after === undefined;
   const deadline = past ? HOSTED_DEADLINE.HELD : whole ? HOSTED_DEADLINE.WHOLE : undefined;
 
   return hostedCall(procedure, input, {

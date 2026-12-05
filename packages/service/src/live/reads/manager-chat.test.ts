@@ -9,39 +9,35 @@ import {
   readManagerChatPage,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
-import { reactManagerChat } from "@repo/database/models/manager-chat-reactions";
-import { agentTable } from "@repo/database/schemas/agent";
+import {
+  claimSlackThreadChatRoot,
+  recordSlackAgentThread,
+} from "@repo/database/models/slack-installation-store";
 import { user } from "@repo/database/schemas/auth";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { inboxItem } from "@repo/database/schemas/inbox";
+import { slackInstallation } from "@repo/database/schemas/slack-installation";
+import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { expectTopicsFire, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_PAGE,
-  MANAGER_CHAT_REACTION,
+  MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
-  type ManagerChatAuthor,
+  MANAGER_CHAT_THREAD_READ,
+  MANAGER_CHAT_TOP_PAGE,
+  type ManagerChatPaging,
   managerChatPageOf,
+  managerChatThreadPageOf,
 } from "@repo/features/manager-chat-live";
-import { eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { managerChatRead } from "./manager-chat.js";
-
-/**
- * A Manager's chat as its live read answers it, over the real migrations
- * on PGlite: the statement run as raw SQL and its rows decoded as a reader
- * decodes them, beside `readManagerChatPage`, the held read. They agree on
- * a page, the newest first, which names where the next older page stands
- * until the chat's start; a message written wakes it; a teammate reads the chat, and a member of another
- * workspace reads none of it; and each message carries its reactions, counted
- * by kind, marked as the reader's where they gave one, a reaction waking it. Synthetic accounts and words.
- */
+import { managerChatRead, managerChatThreadRead } from "./manager-chat.js";
 
 const SENT_AT = new Date("2026-11-24T12:00:00Z");
 
-/** A new account under `name`, as the store holds one. */
 const openAccount = (name: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -51,7 +47,6 @@ const openAccount = (name: string) =>
     return id;
   });
 
-/** A Manager the account starts in the workspace. */
 const openManager = (userId: string, workspaceId: string) =>
   Effect.gen(function* () {
     const started = yield* createAgent(userId, {
@@ -70,8 +65,7 @@ const openManager = (userId: string, workspaceId: string) =>
     return Option.getOrThrow(started).agent.id;
   });
 
-/** A message the account writes to the Manager's chat, answering its id and the key it was written under. */
-const say = (userId: string, agentId: string, text: string) =>
+const say = (userId: string, agentId: string, text: string, inReplyTo: string | null = null) =>
   Effect.gen(function* () {
     const clientKey = randomUUID();
 
@@ -84,7 +78,7 @@ const say = (userId: string, agentId: string, text: string) =>
       authorName: "Dean Stratakos",
       text,
       attachments: [{ id: randomUUID(), mediaType: "image/png", caption: "The funnel" }],
-      inReplyTo: null,
+      inReplyTo,
       broadcast: false,
       turnId: null,
       lineId: null,
@@ -96,50 +90,45 @@ const say = (userId: string, agentId: string, text: string) =>
     return { id: outcome.message.id, clientKey };
   });
 
-/** The reactions the tests give, by kind and emoji. */
-const THUMBS_UP = { kind: MANAGER_CHAT_REACTION.THUMBS_UP, emoji: "👍" };
-const THUMBS_DOWN = { kind: MANAGER_CHAT_REACTION.THUMBS_DOWN, emoji: "👎" };
-const TADA = { kind: "tada", emoji: "🎉" };
-const EYES = { kind: "eyes", emoji: "👀" };
-
-/** A reaction the account gives the message `minutes` after the first message was sent, as a member or, by its starter, as the Manager. */
-const react = (
-  userId: string,
-  agentId: string,
-  messageId: string,
-  reaction: { readonly kind: string; readonly emoji: string },
-  by: ManagerChatAuthor = MANAGER_CHAT_AUTHOR.PERSON,
-  minutes = 0,
-) =>
-  reactManagerChat(userId, {
-    agentId,
-    messageId,
-    by,
-    ...reaction,
-    reacted: true,
-    now: new Date(SENT_AT.getTime() + minutes * 60_000),
-  });
-
-/** The statement run as raw SQL. */
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
-/** One page of the chat as its live read answers `reader`, as a reader decodes and draws it. */
-const livePageOf = (reader: string, agentId: string, before?: number) =>
+const livePageOf = (reader: string, agentId: string, before?: number, paging?: ManagerChatPaging) =>
   Effect.gen(function* () {
     const asked = {
       userId: reader,
       id: agentId,
       before: before === undefined ? "" : String(before),
+      paging: paging ?? "",
     };
 
     const statements = Option.getOrThrow(managerChatRead.statements(asked));
 
     const rows = yield* Schema.decodeUnknownEffect(MANAGER_CHAT_READ.rows)({
       messages: yield* runLive(statements.messages),
+      askItems: yield* runLive(statements.askItems),
+      askMessages: yield* runLive(statements.askMessages),
+      askFiles: yield* runLive(statements.askFiles),
     });
 
-    return managerChatPageOf(rows);
+    return managerChatPageOf(rows, paging);
+  });
+
+const liveThreadOf = (reader: string, agentId: string, root: string) =>
+  Effect.gen(function* () {
+    const statements = Option.getOrThrow(
+      managerChatThreadRead.statements({ userId: reader, id: agentId, root, before: "" }),
+    );
+
+    const rows = yield* Schema.decodeUnknownEffect(MANAGER_CHAT_THREAD_READ.rows)({
+      messages: yield* runLive(statements.messages),
+      root: yield* runLive(statements.root),
+      askItems: yield* runLive(statements.askItems),
+      askMessages: yield* runLive(statements.askMessages),
+      askFiles: yield* runLive(statements.askFiles),
+    });
+
+    return managerChatThreadPageOf(rows);
   });
 
 it.layer(getTestDB())("a Manager's chat followed live", (it) => {
@@ -153,10 +142,8 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const workspace = yield* openWorkspace(owner);
         yield* joinWorkspace(workspace, teammate);
         const agentId = yield* openManager(owner, workspace);
-        // Note that the outsider keeps a Manager of their own, so they read as a member of a workspace, only not this one.
         yield* openManager(outsider, yield* openWorkspace(outsider));
 
-        // Note that a message written wakes the read on the Manager's topic, which it is held on, and names its workspace's Manager chats for the members' threads.
         const chatTopic: SyncTopic = [TOPIC.AGENT, agentId];
 
         const first = yield* expectTopicsFire(say(owner, agentId, "Message 0"), [
@@ -166,7 +153,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
 
         assert.ok(
           managerChatRead
-            .topics({ userId: teammate, id: agentId, before: "" })
+            .topics({ userId: teammate, id: agentId, before: "", paging: "" })
             .some((topic) => topic[0] === chatTopic[0] && topic[1] === chatTopic[1]),
         );
         const written = [first.value];
@@ -180,7 +167,6 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
 
         const held = yield* readManagerChatPage(owner, agentId, { limit: MANAGER_CHAT_PAGE });
 
-        // Note that each message carries the key it was written under, which a reader's message on its way is held by.
         assert.deepEqual(
           newest.messages.map((message) => message.clientKey),
           newestFirst.slice(0, MANAGER_CHAT_PAGE).map((message) => message.clientKey),
@@ -209,88 +195,201 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         );
         assert.equal(older.before, undefined);
 
-        assert.deepEqual(yield* livePageOf(outsider, agentId), { messages: [] });
+        assert.deepEqual(yield* livePageOf(outsider, agentId), { messages: [], asks: [] });
       }),
   );
 
   it.effect(
-    "carries each message's reactions by kind with its emoji, 👍 and 👎 first and the rest as first given, marked as the reader's where they gave one and naming who else gave it",
+    "answers a reader paging by the chat's own messages those alone, each with its thread's summary, and a thread whole on its own read, to no member of another workspace",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
         const teammate = yield* openAccount("Charles Pan");
+        const outsider = yield* openAccount("Someone Else");
         const workspace = yield* openWorkspace(owner);
         yield* joinWorkspace(workspace, teammate);
+        yield* openManager(outsider, yield* openWorkspace(outsider));
         const agentId = yield* openManager(owner, workspace);
+
+        const oldest = yield* say(owner, agentId, "Message 0");
+        const second = yield* say(owner, agentId, "Message 1");
+
+        const replies = [
+          yield* say(owner, agentId, "Reply 0", second.id),
+          yield* say(teammate, agentId, "Reply 1", second.id),
+          yield* say(owner, agentId, "Reply 2", second.id),
+        ];
+
+        const newer = [];
+
+        for (let index = 2; index < MANAGER_CHAT_TOP_PAGE + 2; index += 1) {
+          newer.push(yield* say(owner, agentId, `Message ${String(index)}`));
+        }
+
+        yield* say(teammate, agentId, "Late reply", oldest.id);
+
         const db = yield* Database;
-        yield* db
-          .update(agentTable)
-          .set({ title: "Release manager" })
-          .where(eq(agentTable.id, agentId));
-        const { id: messageId } = yield* say(owner, agentId, "Ship the table?");
-        yield* say(owner, agentId, "Unreacted");
 
-        // Note that a reaction wakes the read on the Manager's topic, as a message does.
-        yield* expectTopicsFire(
-          react(owner, agentId, messageId, TADA, MANAGER_CHAT_AUTHOR.PERSON, 1),
-          [[TOPIC.AGENT, agentId]],
-        );
-        yield* react(teammate, agentId, messageId, EYES, MANAGER_CHAT_AUTHOR.PERSON, 2);
-        yield* react(teammate, agentId, messageId, TADA, MANAGER_CHAT_AUTHOR.PERSON, 3);
-        yield* react(owner, agentId, messageId, THUMBS_DOWN, MANAGER_CHAT_AUTHOR.PERSON, 4);
-        yield* react(teammate, agentId, messageId, THUMBS_UP, MANAGER_CHAT_AUTHOR.PERSON, 5);
-        yield* react(owner, agentId, messageId, THUMBS_UP, MANAGER_CHAT_AUTHOR.AGENT, 6);
+        yield* db.insert(inboxItem).values({
+          userId: owner,
+          organizationId: workspace,
+          agentId,
+          addresseeId: teammate,
+          key: replies[1]?.id ?? "",
+          revision: 1,
+          version: INBOX_WIRE_VERSION,
+          title: "Ship it?",
+          needsReply: true,
+          status: INBOX_STATUS.OPEN,
+          answeredBy: null,
+          postedAt: SENT_AT,
+          updatedAt: SENT_AT,
+        });
 
-        const page = yield* livePageOf(teammate, agentId);
+        const newest = yield* livePageOf(teammate, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
 
         assert.deepEqual(
-          page.messages.map((message) => [message.text, message.reactions]),
-          [
-            ["Unreacted", []],
-            [
-              "Ship the table?",
-              [
-                { kind: "thumbsup", count: 2, reacted: true, emoji: "👍", by: ["Release manager"] },
-                {
-                  kind: "thumbsdown",
-                  count: 1,
-                  reacted: false,
-                  emoji: "👎",
-                  by: ["Dean Stratakos"],
-                },
-                { kind: "tada", count: 2, reacted: true, emoji: "🎉", by: ["Dean Stratakos"] },
-                { kind: "eyes", count: 1, reacted: true, emoji: "👀", by: [] },
-              ],
-            ],
-          ],
+          newest.messages.map((message) => message.id),
+          newer.toReversed().map((message) => message.id),
+          "the newest page holds a page of the chat's own messages and none of the replies",
         );
+        assert.ok(newest.before !== undefined);
+        const older = yield* livePageOf(teammate, agentId, newest.before, MANAGER_CHAT_PAGING.TOP);
+        const at = SENT_AT.getTime();
+
+        assert.deepEqual(
+          older.messages.map(({ id, thread }) => ({ id, thread })),
+          [
+            {
+              id: second.id,
+              thread: {
+                count: 3,
+                lastAt: at,
+                repliers: [
+                  {
+                    kind: MANAGER_CHAT_AUTHOR.PERSON,
+                    userId: owner,
+                    name: "Dean Stratakos",
+                    firstAt: at,
+                  },
+                  {
+                    kind: MANAGER_CHAT_AUTHOR.PERSON,
+                    userId: teammate,
+                    name: "Dean Stratakos",
+                    firstAt: at,
+                  },
+                ],
+                asked: [replies[1]?.id],
+              },
+            },
+            {
+              id: oldest.id,
+              thread: {
+                count: 1,
+                lastAt: at,
+                repliers: [
+                  {
+                    kind: MANAGER_CHAT_AUTHOR.PERSON,
+                    userId: teammate,
+                    name: "Dean Stratakos",
+                    firstAt: at,
+                  },
+                ],
+                asked: [],
+              },
+            },
+          ],
+          "each of the chat's own messages carries its thread's summary, its repliers in the order they first replied",
+        );
+        assert.equal(older.before, undefined);
+        assert.deepEqual(
+          older.asks?.map((item) => item.key),
+          [replies[1]?.id],
+          "an ask on a reply rides on the page that summarizes its thread",
+        );
+
+        const thread = yield* liveThreadOf(teammate, agentId, second.id);
+
+        assert.deepEqual(
+          [...thread.messages.map((message) => message.id), thread.root?.id],
+          [...replies.toReversed(), second].map((message) => message.id),
+          "a thread's read holds its replies, newest first, and its root apart",
+        );
+
+        assert.equal(
+          thread.root?.thread?.count,
+          replies.length,
+          "its root summarizes the whole thread",
+        );
+
+        const named = yield* liveThreadOf(teammate, agentId, replies[0]?.id ?? "");
+
+        assert.deepEqual(
+          [...named.messages.map((message) => message.id), named.root?.id],
+          [...replies.toReversed(), second].map((message) => message.id),
+          "a thread's read named by one of its replies, as a link to it names it, reads the thread it stands in",
+        );
+
+        const outside = yield* liveThreadOf(outsider, agentId, second.id);
+
+        assert.deepEqual([outside.messages, outside.root], [[], undefined]);
       }),
   );
 
-  it.effect("carries a reaction of any kind, by Slack's name for it", () =>
-    Effect.gen(function* () {
-      const owner = yield* openAccount("Dean Stratakos");
-      const workspace = yield* openWorkspace(owner);
-      const agentId = yield* openManager(owner, workspace);
-      const { id: messageId } = yield* say(owner, agentId, "Shipped.");
-      yield* react(owner, agentId, messageId, THUMBS_UP, MANAGER_CHAT_AUTHOR.PERSON, 1);
-      yield* react(
-        owner,
-        agentId,
-        messageId,
-        { kind: "fox_face", emoji: "🦊" },
-        MANAGER_CHAT_AUTHOR.PERSON,
-        2,
-      );
+  it.effect(
+    "marks a root a Slack thread kept for the Manager is mirrored by, on the chat's read and its thread's, and no other message",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const workspace = yield* openWorkspace(owner);
+        const agentId = yield* openManager(owner, workspace);
+        const mirrored = yield* say(owner, agentId, "Posted in Slack");
+        const reply = yield* say(owner, agentId, "Thanks", mirrored.id);
+        const plain = yield* say(owner, agentId, "Only here");
+        const db = yield* Database;
 
-      const kindsOn = (page: {
-        readonly messages: readonly {
-          readonly reactions?: readonly { readonly kind: string }[];
-        }[];
-      }) =>
-        page.messages.map((message) => (message.reactions ?? []).map((reaction) => reaction.kind));
+        yield* db.insert(slackInstallation).values({
+          organizationId: workspace,
+          teamId: "T0001",
+          teamName: "Acme",
+          createdAt: SENT_AT,
+          updatedAt: SENT_AT,
+        });
 
-      assert.deepEqual(kindsOn(yield* livePageOf(owner, agentId)), [["thumbsup", "fox_face"]]);
-    }),
+        const thread = {
+          organizationId: workspace,
+          channelId: "C0001",
+          threadTs: "1764000000.000100",
+          agentId,
+        };
+
+        yield* recordSlackAgentThread({
+          ...thread,
+          userId: owner,
+          origin: SLACK_THREAD_ORIGIN.AGENT_POST,
+        });
+
+        yield* claimSlackThreadChatRoot({ ...thread, root: mirrored.id });
+
+        const page = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
+
+        assert.deepEqual(
+          page.messages.map(({ id, slackMirrored }) => ({ id, slackMirrored })),
+          [
+            { id: plain.id, slackMirrored: undefined },
+            { id: mirrored.id, slackMirrored: true },
+          ],
+        );
+
+        const opened = yield* liveThreadOf(owner, agentId, mirrored.id);
+
+        assert.deepEqual(
+          [
+            opened.root?.slackMirrored,
+            opened.messages.map(({ id, slackMirrored }) => ({ id, slackMirrored })),
+          ],
+          [true, [{ id: reply.id, slackMirrored: undefined }]],
+        );
+      }),
   );
 });

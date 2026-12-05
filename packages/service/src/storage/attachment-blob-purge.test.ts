@@ -2,90 +2,76 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { deleteConversations } from "@repo/database/models/conversation-delete";
+import { keepConversationPicture } from "@repo/database/models/conversation-pictures";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
-import { getTestDB } from "@repo/database/testing";
-import { inArray } from "drizzle-orm";
-import { ConfigProvider, Effect, Layer } from "effect";
+import {
+  getTestDB,
+  openAccount,
+  openAgentConversation,
+  openWorkspace,
+} from "@repo/database/testing";
+import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
+import { memorySandbox } from "@repo/sandbox/testing";
+import { noNetwork } from "@repo/wire/testing";
+import { Duration, Effect, Layer, Option } from "effect";
+import { TestClock } from "effect/testing";
+import { dueCheckListener } from "../due-checks/due-checks.js";
+import { lateCatches } from "../maintenance/late-catch.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
-import { ATTACHMENT_BLOB_VARIANT, attachmentBlobPath } from "./attachment-blob-paths.js";
 import { purgeAttachmentBlobs } from "./attachment-blob-purge.js";
-import { blobStoreFromEnvironment } from "./blob-store.js";
+import { BlobStore } from "./blob-store.js";
 
-/**
- * attachment-blob-purge.test.ts -- the sweep deletes tombstoned objects from the store and then their tombstones, tolerating one already gone, and a deployment with no store keeps them.
- *
- * Synthetic ids and bytes throughout.
- */
+const blobs = memoryBlobStore();
 
-/** The pathnames a stored recording and its copy for a phone stand at. */
-const storedRecording = () => {
-  const id = randomUUID();
+const services = Layer.provideMerge(
+  dueCheckListener,
+  Layer.mergeAll(getTestDB(), blobs.layer, noNetwork, memorySandbox().layer),
+);
 
-  return [
-    attachmentBlobPath(id, ATTACHMENT_BLOB_VARIANT.ORIGINAL),
-    attachmentBlobPath(id, ATTACHMENT_BLOB_VARIANT.PHONE),
-  ];
-};
+it.layer(services)("a deleted attachment's stored object", (it) => {
+  it.effect("is purged once its conversation is deleted, with no sweep", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      const conversationId = yield* openAgentConversation(userId, yield* openWorkspace(userId));
+      const id = randomUUID();
+      const blobKey = `attachments/${id}`;
+      yield* (yield* BlobStore).put(blobKey, new Uint8Array([1, 2, 3]), INBOX_IMAGE_TYPE.PNG);
 
-const tombstone = (keys: readonly string[]) =>
-  Database.use((db) => db.insert(attachmentBlobTombstone).values(keys.map((key) => ({ key }))));
+      const kept = yield* keepConversationPicture(
+        { userId, conversationId },
+        {
+          stored: { id, blobKey, byteCount: 3 },
+          sha256: "a".repeat(64),
+          contentType: INBOX_IMAGE_TYPE.PNG,
+          width: 1,
+          height: 1,
+        },
+      );
 
-const tombstonesOf = (keys: readonly string[]) =>
-  Effect.map(
-    Database.use((db) =>
-      db
-        .select({ key: attachmentBlobTombstone.key })
-        .from(attachmentBlobTombstone)
-        .where(inArray(attachmentBlobTombstone.key, [...keys])),
-    ),
-    (rows) => rows.map((row) => row.key).sort(),
+      assert.ok(Option.isSome(kept));
+
+      yield* deleteConversations([conversationId]);
+      yield* TestClock.adjust(Duration.seconds(10));
+
+      assert.equal(blobs.objects.has(blobKey), false);
+    }),
   );
 
-const store = memoryBlobStore();
+  it.effect("counts as late only a tombstone purged past grace after it fell due", () =>
+    Effect.gen(function* () {
+      const now = Date.parse("2026-01-01T00:00:00Z");
+      const dueAt = (secondsAgo: number) => new Date(now - secondsAgo * 1000);
+      yield* TestClock.setTime(now);
+      yield* (yield* Database).insert(attachmentBlobTombstone).values([
+        { key: `attachments/${randomUUID()}`, createdAt: dueAt(1) },
+        { key: `attachments/${randomUUID()}`, createdAt: dueAt(60) },
+      ]);
+      const late = lateCatches();
 
-it.layer(Layer.merge(getTestDB(), store.layer))("the purge over a store", (it) => {
-  it.effect(
-    "tombstoned objects leave the store and their tombstones go, an object already gone is no failure, and an untombstoned one stands",
-    () =>
-      Effect.gen(function* () {
-        const [original, phone] = storedRecording();
-        const [standing] = storedRecording();
-        assert.ok(original !== undefined && phone !== undefined && standing !== undefined);
+      yield* purgeAttachmentBlobs(late);
 
-        for (const key of [original, standing]) {
-          store.objects.set(key, {
-            bytes: new Uint8Array([1]),
-            contentType: "video/webm",
-            etag: key,
-          });
-        }
-
-        // Note that the phone copy's object is already gone, as after a purge whose drop failed.
-        yield* tombstone([original, phone]);
-
-        assert.equal(yield* purgeAttachmentBlobs(), 2);
-        assert.deepEqual([...store.objects.keys()], [standing]);
-        assert.deepEqual(yield* tombstonesOf([original, phone]), []);
-      }),
+      assert.equal(late.count(), 1);
+    }),
   );
 });
-
-/** The store as a deployment that names none builds it, whatever this machine's environment holds. */
-const unnamedStore = blobStoreFromEnvironment.pipe(
-  Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
-);
-
-it.layer(Layer.merge(getTestDB(), unnamedStore))(
-  "the purge on a deployment with no store",
-  (it) => {
-    it.effect("purges nothing and keeps every tombstone for when one is named", () =>
-      Effect.gen(function* () {
-        const keys = storedRecording();
-        yield* tombstone(keys);
-
-        assert.equal(yield* purgeAttachmentBlobs(), 0);
-        assert.deepEqual(yield* tombstonesOf(keys), [...keys].sort());
-      }),
-    );
-  },
-);

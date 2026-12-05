@@ -1,0 +1,42 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      pullRequestChips: "true"
+- runFlow:
+    file: subflows/open-invite-recording.yaml
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: ".*is up for your review.*"
+- longPressOn:
+    text: ".*is up for your review.*"
+    point: "3%, 50%"
+- assertVisible: "Copy link"
+- assertVisible: "Preview"
+- assertNotVisible: "Copy message"
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-chip-synced
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      pullRequestChips: "true"
+- runFlow:
+    file: subflows/open-invite-recording.yaml
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: ".*follows it once it merges.*"
+- longPressOn:
+    text: ".*follows it once it merges.*"
+    point: "3%, 50%"
+- assertVisible: "Copy link"
+- assertVisible: "Preview"
+- assertNotVisible: "Copy message"
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-chip-unknown

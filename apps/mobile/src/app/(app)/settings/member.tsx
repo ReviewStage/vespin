@@ -1,5 +1,3 @@
-// member.tsx -- one member of the workspace the app works in, as Settings › Workspace's Members opens them: their photo, name and address at the head, their role, picked where the reader may change it, Make owner where the owner may hand the workspace to them, and Remove from workspace alone in red at the foot, each asked first where today's menu asked.
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { ACT_UNREACHED_WORDS, readingWords } from "@repo/features/words";
 import { memberActs, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
@@ -12,6 +10,7 @@ import {
 import { ASSIGNABLE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   AccountHead,
   ActionRow,
@@ -34,18 +33,16 @@ import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
+import { useHeld } from "../../../host/use-held.js";
 import { refusalOf, useWrite } from "../../../use-write.js";
-import { heldPeople, ROLE_LABEL, useBackWhenGone } from "../../../workspace-people.js";
+import { heldMembers, ROLE_LABEL, useBackWhenGone } from "../../../workspace-people.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-/** The bar's title: none, since the member's name heads the page under it, as Apple Account's page stands. */
 const NO_BAR_TITLE = "";
 
-/** The roles a member may be given, in the order the picker lists them, as an invitation offers them. */
 const PICKED_ROLES = [ASSIGNABLE_ROLE.MEMBER, ASSIGNABLE_ROLE.ADMIN] as const;
 
-/** The page's questions, named once. */
 const ASKING = {
   TRANSFER: "transfer",
   REMOVE: "remove",
@@ -76,17 +73,11 @@ function MemberPage({
   const readerId = account === undefined ? undefined : signedInAccountId(account);
   useLiveFollow(workspaceId, (id) => acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }));
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useCallback(heldPeople(workspaceId), [workspaceId]),
-  });
-
-  const members = held?.members?.rows?.members;
+  const membersHeld = useHeld(useCallback(heldMembers(workspaceId), [workspaceId]));
+  const members = heldValue(membersHeld)?.members;
   const member = members?.find((each) => each.userId === userId);
-  // Note that a member removed, here or elsewhere, has no page left, so it goes back to the list.
   const leave = useBackWhenGone(members !== undefined && member === undefined);
   const [asking, setAsking] = useState<Asking | undefined>(undefined);
-  // Note that a role change and a handover say a refusal under their own rows, while a removal says one in the shared notice, since its page may be gone by then.
   const write = useWrite();
   const role = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const transfer = useAsyncAction(() => ACT_UNREACHED_WORDS);
@@ -97,8 +88,17 @@ function MemberPage({
       <>
         <Stack.Screen options={{ title: NO_BAR_TITLE }} />
         <Screen ground={SCREEN_GROUND.GROUPED}>
-          {members !== undefined ? null : held?.members?.failed === true ? (
-            <EmptyState title={WORKSPACE_READ_FAILED.MEMBERS} symbol={GLYPH.FAILED} readFailed />
+          {members !== undefined ? null : membersHeld.standing === HELD_STANDING.NEVER_FAILED ? (
+            <EmptyState
+              title={WORKSPACE_READ_FAILED.MEMBERS}
+              symbol={GLYPH.FAILED}
+              readFailed
+              retry={() =>
+                void acts[ACT_KIND.WORKSPACE_MEMBERS_RETRY]({ workspaceId }).catch(
+                  (cause: unknown) => console.error("Reading the members again did not go.", cause),
+                )
+              }
+            />
           ) : (
             <EmptyState title={readingWords("the members")} symbol={GLYPH.PERSON} loading />
           )}
@@ -165,7 +165,6 @@ function MemberPage({
           ) : null}
         </SettingsForm>
       </Screen>
-      {/* Note that a handover asks in the accent rather than red, as the panel's does, and waits on the workspace's name typed, since only the new owner can give it back. */}
       <ConfirmAsk
         title={transferQuestionTitle(workspace.name, member.name)}
         message={TRANSFER_WORDS.BODY}
@@ -180,7 +179,6 @@ function MemberPage({
           );
         }}
       />
-      {/* Note that a removal asks in the accent rather than red, as the panel's does, since inviting again undoes it. */}
       <ConfirmAsk
         title={MEMBER_WORDS.REMOVE_QUESTION(member.name)}
         message={MEMBER_WORDS.REMOVE_BODY}

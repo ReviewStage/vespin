@@ -1,10 +1,3 @@
-/**
- * index.ts -- the hosted service's oRPC contract, one key per resource.
- *
- * A subpath door of its own (`@repo/features/contract`), so a bundle that
- * reads the contract resolves no service code behind it.
- */
-
 import { accountContract } from "./account.js";
 import { adminContract } from "./admin.js";
 import { agentBrowserTabsContract } from "./agent-browser-tabs.js";
@@ -15,6 +8,7 @@ import { agentPullRequestsContract } from "./agent-pull-requests.js";
 import { agentsContract } from "./agents.js";
 import { automationsContract } from "./automations.js";
 import { billingContract } from "./billing.js";
+import { customMcpServersContract } from "./custom-mcp-servers.js";
 import { descriptionCommentsContract } from "./description-comments.js";
 import { deviceAgentsContract } from "./device-agents.js";
 import { dictationContract } from "./dictation.js";
@@ -59,8 +53,6 @@ export { bodyCap, getBodyCap } from "./base.js";
 
 export { HOSTED_ERRORS } from "./errors.js";
 
-export { EVENTS_MAXIMUM_BODY_BYTES } from "./events.js";
-
 export { GITHUB_REPOSITORY_TREE_RECURSIVE } from "./github.js";
 
 export { integrationStatusesReadSchema } from "./integrations.js";
@@ -69,12 +61,6 @@ export { TASK_FILE_QUERY_FLAG } from "./task-files.js";
 
 export { RETIRED_TASK_PATHS, TASK_START_STATUS } from "./tasks.js";
 
-/**
- * Every resource's procedures, one line each, in alphabetical order. Note
- * that the type is named rather than inferred, because the inferred one is
- * past the length the compiler will write into this package's declarations,
- * and is an alias, not an interface, so it stays a `RouterContract`.
- */
 export type HostedContract = {
   account: typeof accountContract;
   admin: typeof adminContract;
@@ -86,6 +72,7 @@ export type HostedContract = {
   agents: typeof agentsContract;
   automations: typeof automationsContract;
   billing: typeof billingContract;
+  customMcpServers: typeof customMcpServersContract;
   dictation: typeof dictationContract;
   events: typeof eventsContract;
   github: typeof githubContract;
@@ -123,7 +110,6 @@ export type HostedContract = {
   workspaces: typeof workspacesContract;
 };
 
-/** Every resource's procedures, as `HostedContract` names them. */
 export const hostedContract: HostedContract = {
   account: accountContract,
   admin: adminContract,
@@ -135,6 +121,7 @@ export const hostedContract: HostedContract = {
   agents: agentsContract,
   automations: automationsContract,
   billing: billingContract,
+  customMcpServers: customMcpServersContract,
   dictation: dictationContract,
   events: eventsContract,
   github: githubContract,

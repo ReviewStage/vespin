@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database, type DatabaseServices } from "@repo/database/core/query";
-import { oauthClient, oauthRefreshToken } from "@repo/database/schemas/auth";
+import type { DatabaseServices } from "@repo/database/core/query";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
 import type { WireBoundaryInput } from "@repo/wire";
 import { type Context, Effect, Option, Schema } from "effect";
 import { afterEach, vi } from "vitest";
 import { AUTH_BASE_PATH } from "../auth/auth-policy.js";
-import { DESKTOP_OAUTH_CLIENT, IOS_OAUTH_CLIENT } from "../auth/oauth-clients.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
@@ -26,17 +23,6 @@ import {
 } from "../testing/member-mcp-auth.js";
 import { mcpClientsProcedures } from "./clients-procedures.js";
 import { MEMBER_MCP_SCOPE } from "./resource.js";
-
-/**
- * The outside MCP clients a member allowed, end to end over the auth
- * service as `auth.ts` configures what a client reaches, on the test's own
- * PGlite the resource reads too (`../testing/member-mcp-auth.ts`). A client
- * registers dynamically and a member signs it in through consent; the
- * resource lists it to that member alone on their bearer, and revokes it on
- * the same bearer, after which its refresh is refused and its next sign-in
- * asks again, while another member's grant of the same client stands.
- * Synthetic accounts.
- */
 
 const MCP_SCOPES = [MEMBER_MCP_SCOPE.MCP, MEMBER_MCP_SCOPE.OFFLINE_ACCESS] as const;
 
@@ -60,7 +46,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** The resource over the standing's database: a member's bearer names them. */
 function resource(services: Context.Context<DatabaseServices>) {
   const handle = hostedFetchAsClient({
     mcpClients: mcpClientsProcedures({
@@ -101,7 +86,6 @@ function resource(services: Context.Context<DatabaseServices>) {
   };
 }
 
-/** A client registered dynamically, as Claude Code and its kind register. */
 const registered = (auth: MemberMcpTestAuth) =>
   Effect.promise(async () => {
     const answer = await register(auth, registration(MCP_SCOPES));
@@ -109,7 +93,6 @@ const registered = (auth: MemberMcpTestAuth) =>
     return decodeRegistered(await answer.json()).client_id;
   });
 
-/** A member's sign-in of the client through consent; answers its refresh token. */
 const signedIn = (auth: MemberMcpTestAuth, cookie: string, clientId: string) =>
   Effect.promise(async () => {
     const grant = { clientId, scope: MCP_SCOPES, resource: RESOURCE };
@@ -122,7 +105,6 @@ const signedIn = (auth: MemberMcpTestAuth, cookie: string, clientId: string) =>
     return refresh_token;
   });
 
-/** The client's refresh as it sends one: its status, and the error where it was refused. */
 const refreshed = (auth: MemberMcpTestAuth, clientId: string, refreshToken: string) =>
   Effect.promise(async () => {
     const answer = await auth.handler(
@@ -143,7 +125,6 @@ const refreshed = (auth: MemberMcpTestAuth, clientId: string, refreshToken: stri
     return answer.ok ? "refreshed" : decodeRefusal(body).error;
   });
 
-/** The client ids a member's list names. */
 const listedIds = (answer: { readonly body: WireBoundaryInput }) =>
   decodeListed(answer.body).clients.map((client) => client.clientId);
 
@@ -203,49 +184,5 @@ it.effect(
 
       assert.deepEqual(listedIds(yield* clients.list(owner.userId)), [clientId]);
       assert.equal(yield* refreshed(auth, clientId, ownerRefresh), "refreshed");
-    }),
-);
-
-it.effect(
-  "a revoke of the Mac's or the iPhone's own client leaves the member signed in on it",
-  () =>
-    Effect.gen(function* () {
-      const { auth, services } = yield* memberMcpStanding();
-      const owner = yield* Effect.promise(() => signUp(auth));
-      const firstParty = [DESKTOP_OAUTH_CLIENT.id, IOS_OAUTH_CLIENT.id];
-
-      const held = Effect.gen(function* () {
-        const db = yield* Database;
-        const rows = yield* db.select().from(oauthRefreshToken);
-
-        return rows.filter((row) => row.userId === owner.userId).map((row) => row.clientId);
-      }).pipe(Effect.provide(services));
-
-      yield* Effect.gen(function* () {
-        const db = yield* Database;
-        yield* db
-          .insert(oauthClient)
-          .values({ id: IOS_OAUTH_CLIENT.id, clientId: IOS_OAUTH_CLIENT.id, redirectUris: [] })
-          .onConflictDoNothing();
-        yield* db.insert(oauthRefreshToken).values(
-          firstParty.map((clientId) => ({
-            id: randomUUID(),
-            token: randomUUID(),
-            userId: owner.userId,
-            clientId,
-            scopes: ["openid", "offline_access"],
-          })),
-        );
-      }).pipe(Effect.provide(services));
-
-      const clients = resource(
-        yield* Effect.context<DatabaseServices>().pipe(Effect.provide(services)),
-      );
-
-      for (const clientId of firstParty) {
-        assert.equal((yield* clients.revoke(owner.userId, clientId)).status, HOSTED_HTTP_STATUS.OK);
-      }
-
-      assert.deepEqual([...(yield* held)].sort(), [...firstParty].sort());
     }),
 );

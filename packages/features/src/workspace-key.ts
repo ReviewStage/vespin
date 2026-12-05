@@ -1,20 +1,7 @@
-/**
- * workspace-key.ts -- the key a window names a workspace's numbered thing by: its workspace's prefix and its number, as `ACME-42`; and a task's key found among other words.
- *
- * The prefix is read off the workspace's name rather than kept, so it
- * follows a rename: the initials of a name of several words, or the head of
- * a name of one, upper-cased, so "Acme" is ACME and "Lunar Labs" is LL. A
- * task's number is its workspace's, counted from one and never reused, so
- * its key names one task of the workspace for good.
- */
-
-/** The prefix a task's key falls back on where the workspace's name holds no letter or digit. */
 const TASK_FALLBACK_PREFIX = "TASK";
 
-/** The most characters a prefix spells. */
 const MAX_PREFIX_CHARS = 4;
 
-/** The prefix a workspace's tasks are keyed by, or `TASK_FALLBACK_PREFIX` where its name holds no letter or digit. */
 export function taskKeyPrefix(workspaceName: string): string {
   const words = workspaceName
     .replaceAll(/['’]/gu, "")
@@ -31,24 +18,61 @@ export function taskKeyPrefix(workspaceName: string): string {
   return prefix.join("").toLocaleUpperCase();
 }
 
-/** A task's key in its workspace, as `ACME-42`. */
 export function taskKey(workspaceName: string, number: number): string {
   return `${taskKeyPrefix(workspaceName)}-${number}`;
 }
 
-/**
- * What may be a task's key among words: up to four capitals or digits, a
- * hyphen, and a number, standing as a word of its own. Note that a key in a
- * path or an address, before it or after it (`docs/STAG-1`, `STAG-1/notes`,
- * `STAG-1.md`, `#STAG-1`, `STAG-1#plan`), or one joined to more words
- * (`STAG-1-fix`) is no key, while a sentence's stop after one is no word, and that the case is held to, since the
- * keys are capitals and words in prose that happen to share their letters
- * are not keys.
- */
-const KEY_IN_WORDS =
-  /(?<![\p{L}\p{N}_\-/.#@])[\p{Lu}\p{N}]{1,4}-\d+(?![\p{L}\p{N}_/#]|[-.][\p{L}\p{N}])/gu;
+export const MAX_TASK_NUMBER = 2_147_483_647;
 
-/** One key found among words: the key, and where it stands in them. */
+const STRICT_PREFIX = String.raw`[\p{Lu}\p{N}]{1,4}`;
+
+const LENIENT_PREFIX = String.raw`[\p{L}\p{N}]+`;
+
+const NUMBER = String.raw`[1-9]\d*`;
+
+const STRICT_KEY = new RegExp(`^(${STRICT_PREFIX})-(${NUMBER})$`, "u");
+
+const LENIENT_KEY = new RegExp(`^(?:(${LENIENT_PREFIX})-)?(${NUMBER})$`, "u");
+
+const KEY_IN_WORDS = new RegExp(
+  String.raw`(?<![\p{L}\p{N}_\-/.#@])${STRICT_PREFIX}-${NUMBER}(?![\p{L}\p{N}_/#]|[-.][\p{L}\p{N}])`,
+  "gu",
+);
+
+export interface TaskKeyParts {
+  readonly prefix: string | undefined;
+  readonly number: number;
+}
+
+function cappedNumber(digits: string | undefined): number | undefined {
+  const number = Number(digits);
+
+  return Number.isSafeInteger(number) && number >= 1 && number <= MAX_TASK_NUMBER
+    ? number
+    : undefined;
+}
+
+function keyPartsOf(grammar: RegExp, words: string): TaskKeyParts | undefined {
+  const parts = grammar.exec(words);
+  const number = cappedNumber(parts?.[2]);
+
+  return number === undefined ? undefined : { prefix: parts?.[1], number };
+}
+
+export function taskNumberIn(words: string): number | undefined {
+  const parts = keyPartsOf(LENIENT_KEY, words);
+
+  return parts?.prefix === undefined ? parts?.number : undefined;
+}
+
+export function writtenTaskKeyOf(words: string): TaskKeyParts | undefined {
+  return keyPartsOf(STRICT_KEY, words);
+}
+
+export function typedTaskKeyOf(words: string): TaskKeyParts | undefined {
+  return keyPartsOf(LENIENT_KEY, words);
+}
+
 export interface KeySpan<Known> {
   readonly key: string;
   readonly start: number;
@@ -56,21 +80,21 @@ export interface KeySpan<Known> {
   readonly known: Known;
 }
 
-/** Every word among `words` shaped like a task's key, in order, whether a task is listed by it or not. */
 export function keyWordsIn(words: string): readonly KeySpan<undefined>[] {
-  return [...words.matchAll(KEY_IN_WORDS)].map((match) => ({
-    key: match[0],
-    start: match.index,
-    end: match.index + match[0].length,
-    known: undefined,
-  }));
+  return [...words.matchAll(KEY_IN_WORDS)].flatMap((match) =>
+    writtenTaskKeyOf(match[0]) === undefined
+      ? []
+      : [
+          {
+            key: match[0],
+            start: match.index,
+            end: match.index + match[0].length,
+            known: undefined,
+          },
+        ],
+  );
 }
 
-/**
- * Each task's key that `known` holds standing among the words, in order; a
- * word shaped like one that `known` does not hold, `UTF-8` say, is left as
- * words.
- */
 export function keySpansIn<Known>(
   words: string,
   known: ReadonlyMap<string, Known>,
@@ -82,7 +106,6 @@ export function keySpansIn<Known>(
   });
 }
 
-/** Whether the words typed are a task's key whole, as `stag-422` is STAG-422: the case and the space around them aside. */
 export function namesTaskKey(words: string, key: string): boolean {
   return words.trim().toLocaleUpperCase() === key;
 }

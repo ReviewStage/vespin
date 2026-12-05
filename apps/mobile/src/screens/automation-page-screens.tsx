@@ -1,5 +1,3 @@
-// automation-page-screens.tsx -- one automation's page, as the desktop's editor reads it: its switch and Run now, what fires it and when it runs next, its prompt, where its runs work and land, who it is for and who made it, and its newest runs, each opening the agent it started; its ⋯ runs it, turns it, copies its link, takes it over, and deletes it.
-
 import { firingMark } from "@repo/features/automation-firing-mark";
 import {
   AUTOMATIONS_TABS_HEARD,
@@ -39,7 +37,8 @@ import { effortLabel } from "@repo/features/model-effort";
 import { modelLabel } from "@repo/features/model-label";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { scheduledText, sinceText } from "@repo/features/time-format";
-import type { Workspace } from "@repo/features/workspace-wire";
+import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   ActionRow,
@@ -64,16 +63,16 @@ import {
   SCREEN_GROUND,
   Screen,
   SettingsForm,
-  StackBarMenu,
   ToggleRow,
   TRY_AGAIN_WORDS,
   useColors,
   useMinute,
+  useSideRail,
   ValueRow,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { editAutomationRoute } from "../automations/automation-editor-route.js";
 import { automationRoute, automationRunsRoute } from "../automations/automation-routes.js";
 import {
@@ -86,27 +85,27 @@ import {
   useAutomationActs,
   useAutomationMaker,
   useAutomationRuns,
+  useOlderRuns,
   useWorkspaceAutomations,
+  useWorkspaceOlderRuns,
 } from "../automations/use-automations.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { useHostActs } from "../host/host-provider.js";
+import { useLiveFollow } from "../host/live-follow.js";
+import { stackBarMenu } from "../stack-bar-menu.js";
 import { useOnOwnTab } from "../tab-route.js";
 
-/** The bar's title before the automation is read: none, since its name comes with it. */
 const NO_BAR_TITLE = "";
 
-/** How many of its runs the page lists, newest first, as the panel's history first shows a page of them. */
 const RECENT_RUNS = 10;
 
-/** How many of a schedule's next runs the page lists under what fires it, as the desktop's editor says them. */
 const NEXT_RUNS_SHOWN = 3;
 
-/** Says first what is said of the switch's row under its name: when it runs next, where it says. */
 function switchDetail(automation: AutomationSummary, now: number): string | undefined {
   return automation.enabled ? automationNextText(automation, now) : undefined;
 }
 
-/** Whom an automation is for, as a line opens: "For Acme", "Just for you". */
 function ownerLine(automation: AutomationSummary, workspace: Workspace): string {
   const words = automationOwnerFor(
     automationOwner(automation),
@@ -117,7 +116,6 @@ function ownerLine(automation: AutomationSummary, workspace: Workspace): string 
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
-/** The repositories its runs work in, the first named first, or None. */
 function repositoryValue(automation: AutomationSummary): string {
   const repositories = automation.repositories ?? [];
 
@@ -126,7 +124,6 @@ function repositoryValue(automation: AutomationSummary): string {
     : repositories.join(", ");
 }
 
-/** Where its runs land: a new agent each run, or the same agent, started by its first run where none stands yet. */
 function targetValue(automation: AutomationSummary): string {
   const target = automation.target;
 
@@ -137,7 +134,6 @@ function targetValue(automation: AutomationSummary): string {
     : AUTOMATION_PHONE_WORDS.SAME_AGENT;
 }
 
-/** The model a run's new agent starts on, and its effort, or the account's default as it stands when a run starts. */
 function modelValue(automation: AutomationSummary): string {
   const choice = automation.action.choice;
 
@@ -146,12 +142,10 @@ function modelValue(automation: AutomationSummary): string {
     : `${modelLabel(choice.model)} · ${effortLabel(choice.effort)}`;
 }
 
-/** A switch's standing as a value row says it. */
 function onOff(on: boolean): string {
   return on ? AUTOMATION_PHONE_WORDS.YES : AUTOMATION_PHONE_WORDS.NO;
 }
 
-/** The page's ⋯: Edit, Run now and its switch, then Copy link, then Take over where the reader may, then Delete in red, which asks first. */
 function automationMenu(
   automation: AutomationSummary,
   workspace: Workspace,
@@ -214,19 +208,25 @@ function automationMenu(
   };
 }
 
-/**
- * One automation's page, by the id it is opened with, in the workspace the
- * app works in: the automation once the list holds it, the reading state
- * before, and that it is gone once the list holds it no more.
- */
-export function AutomationPageScreen({ automationId }: { readonly automationId: string }) {
+function useAutomationWorkspace(named: string | undefined): Workspace | undefined {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
 
-  if (chosen === undefined) return null;
+  return (named === undefined ? undefined : workspaceOfSlug(workspaces, named)) ?? chosen;
+}
 
-  // Note that the page is drawn anew for each workspace, so nothing of one workspace's automation stands over another's.
-  return <AutomationPage key={chosen.id} workspace={chosen} automationId={automationId} />;
+export function AutomationPageScreen({
+  automationId,
+  workspace,
+}: {
+  readonly automationId: string;
+  readonly workspace?: string | undefined;
+}) {
+  const shown = useAutomationWorkspace(workspace);
+
+  if (shown === undefined) return null;
+
+  return <AutomationPage key={shown.id} workspace={shown} automationId={automationId} />;
 }
 
 function AutomationPage({
@@ -238,7 +238,11 @@ function AutomationPage({
 }) {
   const read = useWorkspaceAutomations(workspace.id);
   const acts = useAutomationActs();
+  const hostActs = useHostActs();
   const automation = read.rows?.find((each) => each.id === automationId);
+  useLiveFollow(workspace.id, (id) =>
+    hostActs[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }),
+  );
 
   if (automation === undefined) {
     return (
@@ -278,8 +282,9 @@ function AutomationDetail({
   const colors = useColors();
   const now = useMinute();
   const maker = useAutomationMaker(automation, workspace.id);
+  const rail = useSideRail();
   const [asking, setAsking] = useState(false);
-  const edit = () => router.push(editAutomationRoute(automation.id));
+  const edit = () => router.push(editAutomationRoute(automation.id, workspace.id));
   const menu = automationMenu(automation, workspace, acts, maker, () => setAsking(true), edit);
   const nextRuns = automationNextRuns(automation, now, NEXT_RUNS_SHOWN);
 
@@ -292,10 +297,7 @@ function AutomationDetail({
     <>
       <Stack.Screen options={{ title: automation.name }} />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.View>
-          <StackBarMenu menu={menu} />
-        </Stack.Toolbar.View>
-        {/* Note that Edit stands as a glyph before ⋯, as a page's main act stands in its bar; it is written after ⋯ because a right bar's first item stands at its edge. */}
+        {stackBarMenu(menu, rail)}
         <Stack.Toolbar.Button
           icon={glyphSymbol(GLYPH.EDIT)}
           tintColor={colors.TEXT}
@@ -383,7 +385,7 @@ function AutomationDetail({
               <ValueRow label={AUTOMATION_PHONE_WORDS.CREATED_BY} value={maker.name} />
             )}
           </ListSection>
-          <RecentRuns automationId={automation.id} now={now} />
+          <RecentRuns automationId={automation.id} workspaceId={workspace.id} now={now} />
         </SettingsForm>
       </Screen>
       <ConfirmAsk
@@ -397,7 +399,6 @@ function AutomationDetail({
           setAsking(false);
           acts.remove(automation);
 
-          // Note that the page gives way to the list it stood over as the deletion goes, rather than saying the automation is gone.
           if (router.canGoBack()) router.back();
         }}
       />
@@ -405,7 +406,6 @@ function AutomationDetail({
   );
 }
 
-/** Opens the agent a run started on the tab the page stands on, so Back returns to the runs; a run that started no agent takes no press. */
 function useOpenRunAgent(): (run: AutomationRunSummary) => (() => void) | undefined {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
@@ -417,7 +417,6 @@ function useOpenRunAgent(): (run: AutomationRunSummary) => (() => void) | undefi
   };
 }
 
-/** One run's row: what fired it, how it went, and when, opening its agent. */
 function AutomationRunRow({
   run,
   now,
@@ -439,12 +438,13 @@ function AutomationRunRow({
   );
 }
 
-/** The automation's newest runs, each with how it went and when it fired, opening the agent it started, and All runs under them where it made more. */
 function RecentRuns({
   automationId,
+  workspaceId,
   now,
 }: {
   readonly automationId: string;
+  readonly workspaceId: string | undefined;
   readonly now: number;
 }) {
   const read = useAutomationRuns(automationId);
@@ -479,7 +479,7 @@ function RecentRuns({
               symbol={GLYPH.HISTORY}
               detail={String(runs.length)}
               goes={PUSH_ROW_GOES.PAGE}
-              onPress={() => router.push(onOwnTab(automationRunsRoute(automationId)))}
+              onPress={() => router.push(onOwnTab(automationRunsRoute(automationId, workspaceId)))}
             />
           ) : null}
         </>
@@ -488,21 +488,33 @@ function RecentRuns({
   );
 }
 
-/**
- * Every run an automation made, newest first, its name in the bar, each run
- * opening the agent it started. Note that the rows go through `RowForEach`,
- * which mounts only those near the screen, so a history of thousands of runs
- * opens as fast as one of ten.
- */
-export function AutomationRunsScreen({ automationId }: { readonly automationId: string }) {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { chosen } = useChosenWorkspace(workspaces);
-  const listed = useWorkspaceAutomations(chosen?.id);
+export function AutomationRunsScreen({
+  automationId,
+  workspaceId: pushedFrom,
+  workspace,
+}: {
+  readonly automationId: string;
+  readonly workspaceId: string | undefined;
+  readonly workspace?: string | undefined;
+}) {
+  const linked = useAutomationWorkspace(workspace);
+  const workspaceId = pushedFrom ?? (workspace === undefined ? undefined : linked?.id);
+  const listed = useWorkspaceAutomations(workspaceId);
   const read = useAutomationRuns(automationId);
   const openAgent = useOpenRunAgent();
   const now = useMinute();
   const runs = read.rows;
   const name = listed.rows?.find((each) => each.id === automationId)?.name;
+  const owned = listed.rows?.some((each) => each.id === automationId) === true;
+  const older = useOlderRuns(automationId, owned ? workspaceId : undefined, runs?.at(-1)?.id);
+  const loadOlder = older.load;
+
+  const atEnd = useCallback(
+    (reached: boolean) => {
+      if (reached) loadOlder?.();
+    },
+    [loadOlder],
+  );
 
   return (
     <>
@@ -528,9 +540,16 @@ export function AutomationRunsScreen({ automationId }: { readonly automationId: 
         ) : (
           <SettingsForm>
             <ListSection title={name} count={runs.length}>
-              <RowForEach data={runs} keyOf={runKey}>
+              <RowForEach data={runs} keyOf={runKey} onAtEnd={atEnd}>
                 {(run) => <AutomationRunRow run={run} now={now} onPress={openAgent(run)} />}
               </RowForEach>
+              {older.failed ? (
+                <FailedReadRow
+                  label={AUTOMATION_PHONE_WORDS.OLDER_RUNS_FAILED}
+                  act={TRY_AGAIN_WORDS}
+                  onPress={older.retry}
+                />
+              ) : null}
             </ListSection>
           </SettingsForm>
         )}
@@ -539,26 +558,17 @@ export function AutomationRunsScreen({ automationId }: { readonly automationId: 
   );
 }
 
-/** A run's row id in its list. */
 function runKey(run: AutomationRunSummary): string {
   return run.id;
 }
 
-/**
- * Every run of the workspace's automations, newest first, as the desktop's
- * Runs tab lists them, under the Automations tab's own scopes (`tabs`): All,
- * Running, and Failed as a second row of scopes under them, as the desktop
- * stands Runs shown beside its tabs, each counting what it keeps, each run
- * named by its automation over what fired it and how it went, opening its
- * agent, or its automation where it started none; a search keeps the runs
- * of the automations it finds. Note that the rows go through `RowForEach`,
- * so a long history opens at once.
- */
 export function WorkspaceRunsList({
+  workspaceId,
   read,
   tabs,
   search,
 }: {
+  readonly workspaceId: string;
   readonly read: AutomationsRead<readonly AutomationWorkspaceRun[]>;
   readonly tabs: ListScopes;
   readonly search: string;
@@ -569,16 +579,30 @@ export function WorkspaceRunsList({
   const now = useMinute();
   const [shown, setShown] = useState<RunsShown>(RUNS_SHOWN.ALL);
   const rows = read.rows;
+  const older = useWorkspaceOlderRuns(workspaceId, rows?.at(-1)?.id);
+  const paging = shown === RUNS_SHOWN.ALL && searchTokens(search).length === 0;
+  const loadOlder = paging ? older.load : undefined;
 
-  const runs = useMemo(() => {
-    const tokens = searchTokens(search);
+  const atEnd = useCallback(
+    (reached: boolean) => {
+      if (reached) loadOlder?.();
+    },
+    [loadOlder],
+  );
 
-    return rows?.filter((run) => matchesTokens([run.automation.name], tokens));
-  }, [rows, search]);
+  const narrowed = useCallback(
+    (each: RunsShown) => {
+      const tokens = searchTokens(search);
 
-  const kept = useMemo(() => (runs === undefined ? [] : shownRuns(runs, shown)), [runs, shown]);
+      return rows === undefined
+        ? undefined
+        : shownRuns(rows, each).filter((run) => matchesTokens([run.automation.name], tokens));
+    },
+    [rows, search],
+  );
 
-  // Note that a run that starts stands at the top, so the list holds a reader scrolled down it where they read and says how many started, a change of which runs it shows or of the search counting none.
+  const kept = useMemo(() => narrowed(shown) ?? [], [narrowed, shown]);
+
   const newAbove = useMemo(
     () => ({ keys: kept.map(runKey), narrowing: [shown, search] }),
     [kept, shown, search],
@@ -588,15 +612,14 @@ export function WorkspaceRunsList({
     label: AUTOMATIONS_TABS_HEARD.RUNS_SHOWN,
     scopes: Object.values(RUNS_SHOWN).map((each) => ({
       label: RUNS_SHOWN_WORDS[each],
-      count:
-        each === RUNS_SHOWN.ALL || runs === undefined ? undefined : shownRuns(runs, each).length,
+      count: each === RUNS_SHOWN.ALL ? undefined : narrowed(each)?.length,
       selected: shown === each,
       onPress: () => setShown(each),
     })),
   };
 
   const empty =
-    runs === undefined ? (
+    rows === undefined ? (
       read.failed ? (
         <EmptyState
           title={AUTOMATION_PHONE_WORDS.RUNS_FAILED}
@@ -620,7 +643,7 @@ export function WorkspaceRunsList({
       empty={empty}
       newAbove={newAbove}
     >
-      <RowForEach data={kept} keyOf={runKey}>
+      <RowForEach data={kept} keyOf={runKey} onAtEnd={atEnd}>
         {(run) => (
           <AutomationRow
             look={AUTOMATION_ROW_LOOK.LIST}
@@ -635,6 +658,13 @@ export function WorkspaceRunsList({
           />
         )}
       </RowForEach>
+      {paging && older.failed ? (
+        <FailedReadRow
+          label={AUTOMATION_PHONE_WORDS.OLDER_RUNS_FAILED}
+          act={TRY_AGAIN_WORDS}
+          onPress={older.retry}
+        />
+      ) : null}
     </RowList>
   );
 }

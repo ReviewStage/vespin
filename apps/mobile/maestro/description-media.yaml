@@ -1,0 +1,237 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      descriptionDiagram: "true"
+- extendedWaitUntil:
+    visible: "Inbox [1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Home
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
+- assertVisible: "Created by .*"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Links"
+          centerElement: true
+          timeout: 60000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Links"
+            BESIDE: "true"
+      - swipe:
+          start: "85%, 65%"
+          end: "85%, 45%"
+          duration: 1200
+- waitForAnimationToEnd
+- tapOn: "Links"
+- extendedWaitUntil:
+    visible: "Bold"
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible: "space"
+- assertVisible: "Send the invite"
+- takeScreenshot: description-media-table
+- tapOn: "Done editing description"
+- extendedWaitUntil:
+    notVisible: "Bold"
+    timeout: 10000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Checks"
+          centerElement: true
+          timeout: 60000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Checks"
+            BESIDE: "true"
+      - swipe:
+          start: "85%, 65%"
+          end: "85%, 45%"
+          duration: 1200
+- waitForAnimationToEnd
+- tapOn: "Checks"
+- extendedWaitUntil:
+    visible: "Bold"
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible: "space"
+- assertVisible: "Invite flow spec.*"
+- takeScreenshot: description-media-file
+- tapOn: "Done editing description"
+- extendedWaitUntil:
+    notVisible: "Bold"
+    timeout: 10000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: ".*A withdrawn link grants nothing"
+          centerElement: true
+          timeout: 60000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: ".*A withdrawn link grants nothing"
+            BESIDE: "true"
+      - swipe:
+          start: "85%, 65%"
+          end: "85%, 45%"
+          duration: 1200
+- waitForAnimationToEnd
+- tapOn:
+    text: ".*A withdrawn link grants nothing"
+    point: "80%,50%"
+- extendedWaitUntil:
+    visible: "Bold"
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible: "space"
+- assertVisible: "The invite page"
+- takeScreenshot: description-media-picture
+- tapOn: "Done editing description"
+- extendedWaitUntil:
+    notVisible: "Bold"
+    timeout: 10000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Flow"
+          centerElement: true
+          timeout: 60000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Flow"
+            BESIDE: "true"
+      - swipe:
+          start: "85%, 65%"
+          end: "85%, 45%"
+          duration: 1200
+- waitForAnimationToEnd
+- assertVisible:
+    text: "1 comment"
+    above: "Diagram"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Each invite takes one path through it."
+          centerElement: true
+          timeout: 60000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Each invite takes one path through it."
+            BESIDE: "true"
+      - swipe:
+          start: "85%, 65%"
+          end: "85%, 45%"
+          duration: 1200
+- waitForAnimationToEnd
+- tapOn: "Each invite takes one path through it."
+- extendedWaitUntil:
+    visible: "Bold"
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible: "space"
+- extendedWaitUntil:
+    visible: "Diagram"
+    timeout: 10000
+- takeScreenshot: description-media-diagram
+- tapOn: "Done editing description"
+- extendedWaitUntil:
+    notVisible: "Bold"
+    timeout: 10000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Only an admin can add.*"
+          direction: UP
+          centerElement: true
+          timeout: 60000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Only an admin can add.*"
+            DIRECTION: UP
+            BESIDE: "true"
+      - swipe:
+          start: "85%, 40%"
+          end: "85%, 60%"
+          duration: 1200
+- waitForAnimationToEnd
+- tapOn: "Only an admin can add.*"
+- extendedWaitUntil:
+    visible: "Bold"
+    timeout: 10000
+- inputText: "A line typed above. "
+- pressKey: Enter
+- inputText: "And another."
+- waitForAnimationToEnd
+- assertVisible:
+    id: "description-words"
+    text: "(?s).*A line typed above.*And another.*"
+- assertNotVisible:
+    id: "description-words"
+    text: "(?s).*GoalA line typed above.*"
+- assertVisible: "1 comment"
+- takeScreenshot: description-media-comments
+- tapOn: "Done editing description"
+- extendedWaitUntil:
+    notVisible: "Bold"
+    timeout: 10000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: ".*#131.*"
+      BESIDE: ${FLOATING_TABS}
+- waitForAnimationToEnd
+- takeScreenshot: description-media-chip
