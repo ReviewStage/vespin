@@ -260,9 +260,13 @@ class BodyUnread extends Data.TaggedError("BodyUnread")<{
 }> {}
 
 function rootErrorName(error: Error): string {
+  const seen = new Set<Error>([error]);
   let root = error;
 
-  while (root.cause instanceof Error) root = root.cause;
+  while (root.cause instanceof Error && !seen.has(root.cause)) {
+    root = root.cause;
+    seen.add(root);
+  }
 
   return root.name;
 }
