@@ -520,7 +520,7 @@ export function useStepReach(input: {
   const { access, tasks, rows, columnSeen, automations } = input;
   const { boundFor } = tasks;
   const router = useRouter();
-  const { agents } = useTaskListCollections();
+  const { agents, paging } = useTaskListCollections();
   const knownColumns = useRef(new Map<string, ReadonlySet<string>>()).current;
 
   if (columnSeen && boundFor !== undefined) {
@@ -552,13 +552,20 @@ export function useStepReach(input: {
     !rows.everListed(taskId) ||
     rows.task(taskId) !== undefined;
 
+  const agentOnNoTask = (agentId: string): boolean => {
+    if (!tasks.agentsCarried) return false;
+    const agent = agents.get(agentId);
+
+    return agent === undefined ? !paging.complete() : agent.taskId === null;
+  };
+
   const thereOf = (matches: RouteMatches, taskStep: TaskStep | undefined): PlaceThere => ({
     historyTask: historyTaskOf(matches),
     taskStep,
     taskStands,
     columnStands,
     automationStands: (automationId: string) => !automations.deletedNow(automationId),
-    agentOnNoTask: (agentId: string) => tasks.agentsCarried && agents.get(agentId)?.taskId === null,
+    agentOnNoTask,
     listed: (workspace: string) =>
       workspaceOfSlug(tasks.workspaces, workspace)?.id === listedWorkspace,
   });
