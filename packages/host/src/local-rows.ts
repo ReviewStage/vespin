@@ -33,7 +33,7 @@ const decodeCursor = Schema.decodeUnknownEffect(
 );
 
 const STORED_READ =
-  "SELECT c.cursor AS cursor, h.kind AS kind, h.key AS key FROM cursor AS c LEFT JOIN held AS h ON h.read = c.read AND h.workspace = c.workspace WHERE c.read = ? AND c.workspace = ? ORDER BY h.position";
+  "SELECT CASE WHEN ROW_NUMBER() OVER (ORDER BY h.position) = 1 THEN c.cursor END AS cursor, h.kind AS kind, h.key AS key FROM cursor AS c LEFT JOIN held AS h ON h.read = c.read AND h.workspace = c.workspace WHERE c.read = ? AND c.workspace = ? ORDER BY h.position";
 
 function rowsRead(
   connection: LocalDatabaseConnection,
