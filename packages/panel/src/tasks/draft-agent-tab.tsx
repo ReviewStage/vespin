@@ -1,7 +1,7 @@
 import { forkChoice, startingWords } from "@repo/features/agent-fork-model";
 import { AGENT_STATUS, hasWordsOrFiles } from "@repo/features/agent-wire";
 import { rejectedFailure } from "@repo/features/failure-remedy";
-import { type MacOffer, pickableMacs } from "@repo/features/models-wire";
+import { type MacOffer, macsIn, pickableMacs } from "@repo/features/models-wire";
 import { useSecond } from "@repo/ui";
 import { ConversationLead } from "@repo/ui/conversation";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
@@ -95,11 +95,20 @@ export function DraftAgentTab({
   useEffect(() => {
     if (latest.current.macs === undefined) latest.current.readModels();
   }, []);
-  const macs = control.macs;
-  const devices = useMemo(() => (macs === undefined ? NO_DEVICES : pickableMacs(macs)), [macs]);
+  const { macs, teammateMacs } = control;
+
+  const machines = useMemo(
+    () => (macs === undefined ? undefined : macsIn(macs, teammateMacs, workspaceId)),
+    [macs, teammateMacs, workspaceId],
+  );
+
+  const devices = useMemo(
+    () => (machines === undefined ? NO_DEVICES : pickableMacs(machines)),
+    [machines],
+  );
 
   const [device, choosePlace, runsOn] = useStartRunsOn(
-    macs ?? NO_DEVICES,
+    machines ?? NO_DEVICES,
     draft.runsOn,
     {
       source,

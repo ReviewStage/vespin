@@ -8,7 +8,12 @@ import {
   type ManagerTemplate,
 } from "@repo/features/manager-templates";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
-import type { CatalogModel, MacOffer, ModelChoice } from "@repo/features/models-wire";
+import {
+  type CatalogModel,
+  type MacOffer,
+  type ModelChoice,
+  macsIn,
+} from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskRunsOnRequest } from "@repo/features/task-wire";
 import { readFailedWords, readingWords } from "@repo/features/words";
@@ -379,7 +384,12 @@ export function useNewManagerDialog({
 
   const drawnDefault = useAgentDefault();
   const choice = picked ?? drawnDefault.choice;
-  const devices = newTask.devices ?? NO_DEVICES;
+
+  const devices = useMemo(
+    () => macsIn(newTask.devices ?? NO_DEVICES, newTask.teammateMacs, workspaceId),
+    [newTask.devices, newTask.teammateMacs, workspaceId],
+  );
+
   const runsOnPick = useNewTaskRunsOn(devices);
   const { device, choose: chooseDevice } = runsOnPick;
   const [openedOn, setOpenedOn] = useState<number | undefined>(undefined);
