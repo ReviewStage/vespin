@@ -1043,13 +1043,18 @@ private final class KeepsPlaceView: UIView {
 
   private func keep() {
     guard !moving, let list else { return }
-    let touched = list.isTracking || list.isDragging || list.isDecelerating
-    guard !touched, let coordinator = transition() else {
+    guard !driven(list), let coordinator = transition() else {
       kept = list.contentOffset.y
       return
     }
     settle(after: coordinator)
     restore(list)
+  }
+
+  private func driven(_ list: UICollectionView) -> Bool {
+    if list.isTracking || list.isDragging || list.isDecelerating { return true }
+    guard let field = UIResponder.vespinFirst() as? UIView else { return false }
+    return field.isDescendant(of: list)
   }
 
   private func settle(after coordinator: any UIViewControllerTransitionCoordinator) {
@@ -1059,7 +1064,12 @@ private final class KeepsPlaceView: UIView {
       MainActor.assumeIsolated {
         guard let self else { return }
         self.settling = false
-        if let list = self.list { self.restore(list) }
+        guard let list = self.list else { return }
+        if self.driven(list) {
+          self.kept = list.contentOffset.y
+        } else {
+          self.restore(list)
+        }
       }
     }
     if !queued { settling = false }
