@@ -11,7 +11,7 @@ import { ACCOUNT_INBOX_ITEMS } from "@repo/features/live-wire";
 import { type TaskSummary, taskSummarySchema } from "@repo/features/task-wire";
 import { type EntityPool, ephemeral, type HeldRows, NOT_KEPT } from "@repo/sync";
 import { Clock, Effect, Option, Record, Schema } from "effect";
-import { followStoredItems } from "./account-items-stored.js";
+import { ACCOUNT_ITEMS_PAGES, followStoredItems } from "./account-items-stored.js";
 import type { AppInboxItems, AppInboxRead } from "./app-state.js";
 import {
   type AccountWideReads,
@@ -52,6 +52,7 @@ export interface AccountItemsDependencies {
   readonly seal: (
     userId: string,
     sync: string | undefined,
+    page?: string,
   ) => Effect.Effect<AccountInboxItemsLiveAnswer | LiveFailure>;
   readonly thread?: (userId: string) => InboxThreadRead;
   readonly pool: EntityPool;
@@ -97,6 +98,8 @@ function heldAfter(
   }
 
   for (const id of standing?.gone ?? []) next.delete(id);
+
+  for (const id of next.keys()) if (standing?.carried?.has(id) === false) next.delete(id);
   withinWindow(next, now);
 
   const sent = [...carried.values()].flatMap((item) => {
@@ -296,8 +299,8 @@ export function followAccountItems(
     return !readWhole;
   };
 
-  const sealed = (sync: string | undefined) =>
-    Effect.suspend(() => dependencies.seal(userId, readWhole ? "" : sync));
+  const sealed = (sync: string | undefined, page?: string) =>
+    Effect.suspend(() => dependencies.seal(userId, readWhole ? "" : sync, page));
 
   const attempt = Effect.scoped(
     Effect.gen(function* () {
@@ -466,7 +469,8 @@ export function followAccountItems(
 
       yield* followTakingRows(
         {
-          poll: (_after, _cursor, sync) => sealed(sync),
+          poll: (_after, _cursor, sync, page) => sealed(sync, page),
+          pages: ACCOUNT_ITEMS_PAGES,
           onTxWait: (handed) => {
             wait = handed;
           },
