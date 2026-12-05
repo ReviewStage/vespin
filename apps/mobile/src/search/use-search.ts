@@ -59,8 +59,6 @@ export interface SearchFound {
   readonly automations: readonly AutomationSummary[];
   readonly listing: ReadListing;
   readonly readerId: string | undefined;
-  readonly current: boolean;
-  readonly answered: string;
   readonly inboxReading: boolean;
   readonly inboxSearching: boolean;
   readonly tasksReading: boolean;
@@ -72,8 +70,13 @@ export interface SearchFound {
   readonly automationsUnread: (() => void) | undefined;
 }
 
-export function useSearchFound(typed: string): SearchFound {
-  const query = useDeferredValue(typed);
+export function useShownQuery(typed: string): string {
+  const deferred = useDeferredValue(typed);
+
+  return typed.trim() === "" ? typed : deferred;
+}
+
+export function useSearchFound(query: string): SearchFound {
   const listing = useTasksListing(query, { drawsTree: false });
 
   const inbox = useInboxListing({
@@ -180,8 +183,6 @@ export function useSearchFound(typed: string): SearchFound {
       automationsReading,
       peopleUnread,
       automationsUnread,
-      current: query === typed,
-      answered: query,
     }),
     [
       ranked,
@@ -195,8 +196,6 @@ export function useSearchFound(typed: string): SearchFound {
       automationsReading,
       peopleUnread,
       automationsUnread,
-      query,
-      typed,
     ],
   );
 }

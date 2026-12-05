@@ -106,6 +106,7 @@ import {
   type SearchRecentRow,
   useSearchFound,
   useSearchRecent,
+  useShownQuery,
 } from "../search/use-search.js";
 import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
 import { SettingsBarButton, useOpenSettings, useRailSwitcher } from "../settings-button.js";
@@ -504,8 +505,8 @@ type FoundHere = SearchFound & {
   readonly settingsReading: boolean;
 };
 
-function useFoundHere(found: SearchFound, scope: SearchScope): FoundHere {
-  const tokens = searchTokens(found.answered);
+function useFoundHere(found: SearchFound, query: string, scope: SearchScope): FoundHere {
+  const tokens = searchTokens(query);
   const active = tokens.length > 0 && SETTINGS_SEARCHED.has(scope);
   const { groups, reading } = useFoundSettingsPages(tokens, active);
   const settings = active ? groups.flatMap(({ pages }) => pages) : [];
@@ -824,7 +825,7 @@ function useSearchTabBegun(): boolean {
 }
 
 function useSearchScreen({ query, scope, setScope }: SearchWords, opens: SearchOpens) {
-  const found = useFoundHere(useSearchFound(query), scope);
+  const found = useFoundHere(useSearchFound(query), query, scope);
   const inboxShown = useInboxShown();
   const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(found.listing, doors);
@@ -832,7 +833,7 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, opens: SearchO
   const asking = useAgentRowAsk();
   const open = useOpenPicked(foundRoutes(found), opens);
   const goTo = useGoTo(opens.leave);
-  const places = scope === SEARCH_SCOPE.ALL ? goToShown(goTo.reached, found.answered) : [];
+  const places = scope === SEARCH_SCOPE.ALL ? goToShown(goTo.reached, query) : [];
 
   const shown = scopedFound(found, scope);
   const reading = scopeReading(found, scope);
@@ -867,7 +868,7 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, opens: SearchO
           <EmptyState title={unread.title} symbol={GLYPH.FAILED} readFailed retry={unread.retry} />
         ) : (
           <EmptyState
-            title={noResultsForWords(found.answered)}
+            title={noResultsForWords(query)}
             symbol={GLYPH.SEARCH}
             description={NO_RESULTS_HINT}
           />
@@ -904,6 +905,7 @@ function SearchStackScreen(words: SearchWords) {
   const regular = useWindowSizeClass() !== WINDOW_SIZE_CLASS.COMPACT;
   const router = useRouter();
   const begun = useSearchTabBegun();
+  const shownQuery = useShownQuery(query);
   const leave = regular ? () => field.current?.cancelSearch() : undefined;
 
   const { [SEARCH_FOCUS_PARAM]: focusAsked } = useLocalSearchParams<{
@@ -931,8 +933,8 @@ function SearchStackScreen(words: SearchWords) {
       </Stack.Screen>
       <SettingsBarButton switcher={switcher} />
       <Stack.Toolbar placement="right">{railSwitcher}</Stack.Toolbar>
-      {query.trim() !== "" ? (
-        <SearchStackFound {...words} leave={leave} />
+      {shownQuery.trim() !== "" ? (
+        <SearchStackFound {...words} query={shownQuery} leave={leave} />
       ) : begun ? (
         <SearchRecentList leave={leave} />
       ) : (
@@ -953,9 +955,10 @@ export function SearchListColumn() {
 function SearchColumnRows({ picked, pick, ...words }: SearchHeld) {
   const { query, setQuery, scope } = words;
   const opens = { beside: { picked, pick } };
-  const found = useSearchScreen(words, opens);
+  const shownQuery = useShownQuery(query);
+  const found = useSearchScreen({ ...words, query: shownQuery }, opens);
   const recent = useRecentScreen(opens);
-  const shown = query.trim() !== "" ? found : recent;
+  const shown = shownQuery.trim() !== "" ? found : recent;
 
   return (
     <>
