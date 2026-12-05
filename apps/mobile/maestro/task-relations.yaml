@@ -81,3 +81,18 @@ appId: dev.vespin.ios
     notVisible:
       id: "quick-add-field"
     timeout: 5000
+- scrollUntilVisible:
+    element: "Add sub-task"
+    direction: DOWN
+- tapOn: "Add sub-task"
+- tapOn: "Link existing task"
+- extendedWaitUntil:
+    visible: "New sub-task"
+    timeout: 5000
+- tapOn: "New sub-task"
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- waitForAnimationToEnd
+- takeScreenshot: task-relations-sheet-quick-add

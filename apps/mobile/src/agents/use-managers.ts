@@ -90,6 +90,7 @@ function selectAccountId(state: AppStateSnapshot): string | undefined {
 export interface ChiefOfStaffRead {
   readonly agent: ListedAgent | undefined;
   readonly read: boolean;
+  readonly listed: boolean;
 }
 
 export function useChiefOfStaff(workspaceId: string | undefined): ChiefOfStaffRead {
@@ -99,6 +100,7 @@ export function useChiefOfStaff(workspaceId: string | undefined): ChiefOfStaffRe
 
   const held = windowRows(window);
   const read = window.status !== WINDOW_READ.READING;
+  const listed = window.status === WINDOW_READ.ROWS && window.settled;
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
 
   return useMemo(
@@ -108,8 +110,9 @@ export function useChiefOfStaff(workspaceId: string | undefined): ChiefOfStaffRe
           ? undefined
           : chiefOfStaffOf(held, workspaceId, readerId),
       read,
+      listed: listed && readerId !== undefined,
     }),
-    [held, read, workspaceId, readerId],
+    [held, read, listed, workspaceId, readerId],
   );
 }
 

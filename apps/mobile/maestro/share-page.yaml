@@ -9,7 +9,7 @@ appId: dev.vespin.ios
     visible:
       id: "share-field"
     timeout: 30000
-- assertVisible: "New task"
+- assertVisible: "Chief of Staff"
 - assertVisible: "Release captain"
 - takeScreenshot: share-page
 - tapOn: "iOS engineer"

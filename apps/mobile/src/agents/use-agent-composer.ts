@@ -31,6 +31,7 @@ import {
 } from "@repo/features/agent-wire";
 import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
 import type { DraftEnd } from "@repo/features/inbox-draft";
+import { chiefWordsLaid } from "@repo/features/ios-chief-ask-link";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import {
   QUEUE_EDIT_SEND,
@@ -70,6 +71,7 @@ import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-att
 import { useComposerPills } from "../use-composer-pills.js";
 import { ranTypedCommand, type SkillCommands } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
+import { useChiefAskLaid } from "./chief-ask.js";
 import { keepDraft, keepThreadPictures, keptDraft, keptThreadPictures } from "./composer-drafts.js";
 import { suggestionGone } from "./use-suggestions.js";
 
@@ -258,6 +260,21 @@ export function useAgentComposer(
         },
   );
 
+  const ownDraftShown = editing === undefined && rewriting === undefined;
+
+  useChiefAskLaid(
+    agentId,
+    thread === undefined && ownDraftShown,
+    (ask) => {
+      const asked = ask.words;
+
+      if (asked !== undefined) setWords((typed) => chiefWordsLaid(typed, asked));
+
+      if (ask.pictures !== undefined && ask.pictures.length > 0) pictures.drop(ask.pictures, 0);
+    },
+    () => setFocusAsk((count) => count + 1),
+  );
+
   const [stopping, setStopping] = useState(false);
   const writing = status !== undefined && agentAtWork(status);
   const standing = status === undefined ? undefined : { status, stoppable: agent?.stoppable };
@@ -413,6 +430,8 @@ export function useAgentComposer(
 
       return false;
     }
+
+    if (pictures.reading) return false;
 
     const held = pictures.take();
 

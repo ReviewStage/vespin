@@ -248,6 +248,7 @@ import {
   useState,
 } from "react";
 import { useAgentPinned } from "../agents/agent-pins-drawn.js";
+import { useWorkspaceChief } from "../agents/chief-ask.js";
 import { CHANGE_FACE, type FaceAsk, FaceAsking, useFaceAsk } from "../agents/face-ask.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
@@ -322,13 +323,11 @@ import {
 } from "../tasks/use-inline-description.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import {
+  askSubTaskAdd,
   type QuickAdd,
   type QuickAddInto,
-  type SubTaskOpener,
-  SubTaskOpenerContext,
-  useOpensSubTasks,
   useQuickAdd,
-  useSubTaskOpener,
+  useSubTaskAddAsks,
 } from "../tasks/use-quick-add.js";
 import type { TaskRelationWrites } from "../tasks/use-relations.js";
 import { useDevicePlatform } from "../tasks/use-start.js";
@@ -358,15 +357,7 @@ import {
 } from "../tasks/use-tasks.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
-import {
-  COMPOSE_FLOATS,
-  NewTaskFloats,
-  useChiefStartsWork,
-  useComposeAction,
-  useDetailColumnBar,
-  useListColumn,
-  useSplitBuild,
-} from "./app-sidebar.js";
+import { useDetailColumnBar, useListColumn, useSplitBuild } from "./app-sidebar.js";
 import { useOpenCommentThread, useOpenNewComment } from "./comment-screens.js";
 import { DESCRIPTION_EDIT_WORDS, EDIT_DESCRIPTION_ROUTE } from "./description-edit-screens.js";
 import { useFollowingChip } from "./following-screens.js";
@@ -1591,7 +1582,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const onOwnTab = useOnOwnTab();
   const managers = useWorkspaceManagers(useHomeStands() ? listing.workspace?.id : undefined);
   const home = useHomeGroups(tree, managers);
-  const starts = useChiefStartsWork();
+  const { chief, none: noChief } = useWorkspaceChief();
 
   const open = (id: string) => {
     if (managers.some((agent) => agent.id === id)) router.push(onOwnTab(iosAgentRoute(id)));
@@ -1648,7 +1639,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const none = treeEmpty(tree) && read === TASKS_READ.READY;
 
   const noneYet =
-    none && starts.chief !== undefined ? (
+    none && chief !== undefined ? (
       <EmptyState
         title={noneYetWords(TERM.TASK)}
         symbol={GLYPH.TASK}
@@ -1675,7 +1666,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
           )}
         </PartedSections>
       )}
-      {none && !starts.on ? <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection> : null}
+      {none && noChief ? <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection> : null}
     </RowList>
   );
 }
@@ -1755,7 +1746,6 @@ interface TaskMenuDoors extends TaskRowDoors {
   readonly askDelete: (task: TaskSummary) => void;
   readonly copyWords: (words: string) => void;
   readonly editDescription: (task: TaskSummary) => void;
-  readonly newSubTask: (task: TaskSummary) => void;
   readonly openRelation: OpenRelation;
 }
 
@@ -1842,7 +1832,7 @@ function taskMenu(overview: TaskOverview, doors: TaskMenuDoors): BarMenu {
           {
             label: WORDS.NEW_SUB_TASK,
             symbol: GLYPH.ADD,
-            onPress: () => doors.newSubTask(task),
+            onPress: () => askSubTaskAdd(task.id),
           },
           ...removeParentActs(task, overview.relations).map((action) => ({
             label: action.label,
@@ -1873,7 +1863,6 @@ function taskActs(
   task: TaskSummary | undefined,
   doors: {
     readonly newAgent: (task: TaskSummary) => void;
-    readonly newSubTask: (task: TaskSummary) => void;
   },
 ): readonly BarAction[] {
   return [
@@ -1887,7 +1876,7 @@ function taskActs(
       label: WORDS.NEW_SUB_TASK,
       symbol: GLYPH.SUB_TASK,
       disabled: task === undefined,
-      onPress: () => (task === undefined ? undefined : doors.newSubTask(task)),
+      onPress: () => (task === undefined ? undefined : askSubTaskAdd(task.id)),
     },
   ];
 }
@@ -1921,22 +1910,6 @@ export function useTaskRowDoors(): TaskRowDoors {
   const moveDoor = useMoveTaskDoor();
 
   return { history, moveDoor };
-}
-
-function useNewSubTask(opener: SubTaskOpener): (task: TaskSummary) => void {
-  const router = useRouter();
-  const handTask = useHandTask();
-
-  return (task) => {
-    if (opener.current !== undefined) {
-      opener.current();
-
-      return;
-    }
-
-    handTask(task);
-    router.push({ pathname: "/start-task", params: { parent: task.id } });
-  };
 }
 
 function agentState(status: AgentStatus): AgentRowState {
@@ -2227,7 +2200,7 @@ function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
     quick.open();
   };
 
-  useOpensSubTasks(addSubTask);
+  useSubTaskAddAsks(task.id, addSubTask);
 
   const { listing } = useListingAsks(useRelatedRowsListing(overview), useTaskRowDoors());
 
@@ -3686,7 +3659,6 @@ function TasksStackList({
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const rail = useSideRail();
-  const compose = useComposeAction();
   const tasksTitle = useTasksTitle();
   const { search, setSearch, listing, refreshTasks, viewMenu } = screen;
   const { field, placement } = useListSearchField(search, setSearch);
@@ -3707,30 +3679,19 @@ function TasksStackList({
       <Stack.Toolbar placement="right">
         {railSwitcher}
         {stackBarMenu(viewMenu, rail)}
-        {COMPOSE_FLOATS ? null : (
-          <Stack.Toolbar.Button
-            icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
-            accessibilityLabel={compose.label}
-            onPress={compose.onPress}
-          >
-            {compose.label}
-          </Stack.Toolbar.Button>
-        )}
       </Stack.Toolbar>
-      <NewTaskFloats>
-        <Screen>
-          <TasksTree
-            listing={listing}
-            hold={hold}
-            look={LIST_LOOK.PLAIN}
-            search={search}
-            onSelect={(id) =>
-              router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: id })))
-            }
-            onRefresh={refreshTasks}
-          />
-        </Screen>
-      </NewTaskFloats>
+      <Screen>
+        <TasksTree
+          listing={listing}
+          hold={hold}
+          look={LIST_LOOK.PLAIN}
+          search={search}
+          onSelect={(id) =>
+            router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: id })))
+          }
+          onRefresh={refreshTasks}
+        />
+      </Screen>
     </>
   );
 }
@@ -3764,8 +3725,6 @@ function useTaskDetail(
   doors: TaskDetailDoors,
   chrome: InlineChrome,
 ): TaskDetail {
-  const opener = useSubTaskOpener();
-  const newSubTask = useNewSubTask(opener);
   const newAgent = useNewAgent();
   const openRelation = useOpenRelation();
   const moveDoor = useMoveTaskDoor();
@@ -3784,16 +3743,14 @@ function useTaskDetail(
   const detail =
     overview !== undefined ? (
       <InlineFoot chrome={chrome}>
-        <SubTaskOpenerContext value={opener}>
-          <OverviewPage
-            key={overview.task.id}
-            overview={overview}
-            onRefresh={refreshTasks}
-            asking={asking}
-            drawn={drawn}
-            chrome={chrome}
-          />
-        </SubTaskOpenerContext>
+        <OverviewPage
+          key={overview.task.id}
+          overview={overview}
+          onRefresh={refreshTasks}
+          asking={asking}
+          drawn={drawn}
+          chrome={chrome}
+        />
       </InlineFoot>
     ) : selected === undefined ? (
       <NoSelection title={noSelectionWords(TERM.TASK)} />
@@ -3801,7 +3758,7 @@ function useTaskDetail(
       <TaskMissing taskId={selected} />
     );
 
-  const acts = taskActs(overview?.task, { newAgent, newSubTask });
+  const acts = taskActs(overview?.task, { newAgent });
 
   const detailBar =
     overview === undefined
@@ -3812,7 +3769,6 @@ function useTaskDetail(
             taskMenu(overview, {
               askDelete,
               copyWords: keeping.copyWords,
-              newSubTask,
               history,
               editDescription: editDoor,
               openRelation,
@@ -4001,8 +3957,6 @@ export function TaskScreen() {
   const overview = held === undefined ? undefined : { ...held, setStatus };
   const { remove } = useTaskWrites();
   const deletion = useDeleteAsk(remove, () => router.back());
-  const opener = useSubTaskOpener();
-  const newSubTask = useNewSubTask(opener);
   const newAgent = useNewAgent();
   const openRelation = useOpenRelation();
   const moveDoor = useMoveTaskDoor();
@@ -4021,7 +3975,6 @@ export function TaskScreen() {
       : taskMenu(overview, {
           askDelete: deletion.askDelete,
           copyWords: keeping.copyWords,
-          newSubTask,
           history,
           editDescription: editDoor,
           openRelation,
@@ -4069,16 +4022,14 @@ export function TaskScreen() {
       <InlineDock chrome={chrome}>
         <Screen>
           {overview !== undefined ? (
-            <SubTaskOpenerContext value={opener}>
-              <OverviewPage
-                overview={overview}
-                onRefresh={refreshTasks}
-                asking={asking}
-                drawn={drawn}
-                chrome={chrome}
-                onHeadUnderBar={setHeadUnder}
-              />
-            </SubTaskOpenerContext>
+            <OverviewPage
+              overview={overview}
+              onRefresh={refreshTasks}
+              asking={asking}
+              drawn={drawn}
+              chrome={chrome}
+              onHeadUnderBar={setHeadUnder}
+            />
           ) : (
             <TaskMissing taskId={id} workspace={workspace} />
           )}
