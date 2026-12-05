@@ -743,6 +743,12 @@ function ItemInboxHost({
 
 const NO_CLAIMS: ReadonlyMap<string, ItemHeld> = new Map();
 
+function sameItemHeld(one: ItemHeld, other: ItemHeld): boolean {
+  return (
+    one.agentId === other.agentId && holderTask(one.holder)?.id === holderTask(other.holder)?.id
+  );
+}
+
 export function FeedThreadsProvider({
   readerId,
   agents,
@@ -755,7 +761,11 @@ export function FeedThreadsProvider({
   children: ReactNode;
 }): React.JSX.Element {
   const [claimed, setClaimed] = useState(NO_CLAIMS);
-  const [inboxes] = useState(() => itemInboxes<TaskInboxControl, ItemHeld>(setClaimed));
+
+  const [inboxes] = useState(() =>
+    itemInboxes<TaskInboxControl, ItemHeld>(setClaimed, sameItemHeld),
+  );
+
   useLayoutEffect(() => {
     inboxes.show();
 
