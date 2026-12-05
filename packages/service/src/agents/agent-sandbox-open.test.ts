@@ -149,16 +149,17 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
 
 it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it) => {
   it.effect(
-    "is saved as its own snapshot and deleted, opens again from that snapshot, and keeps only the newest",
+    "is saved as its own snapshot and deleted while the provider still reports it up, without waking it, opens again from that snapshot, and keeps only the newest",
     () =>
       Effect.gen(function* () {
         const { sessionId, name } = yield* openRecordedSandbox;
-        const sandboxes = memorySandbox();
+        const sandboxes = memorySandbox({ snapshotLeaves: SANDBOX_STATUS.STOPPING });
         sandboxes.stand({ name });
 
         yield* putAway(sandboxes, sessionId, name);
 
         assert.equal(sandboxes.state.sandboxes.has(name), false);
+        assert.deepEqual(sandboxes.state.resumed, []);
         const first = (yield* recordedSandbox(sessionId))?.savedAs;
         assert.ok(first !== undefined);
         assert.equal(
