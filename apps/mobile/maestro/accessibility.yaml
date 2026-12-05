@@ -221,41 +221,14 @@ env:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
-    file: subflows/account-settings.yaml
+    file: subflows/open-link.yaml
     env:
-      MENU_SCROLLS: "true"
+      LINK: "vespin://settings/machines"
+- extendedWaitUntil:
+    visible: "Ada's MacBook Pro"
+    timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
-- runFlow:
-    when:
-      true: ${SIDE_RAIL != 'true' && FLOATING_TABS != 'true'}
-    commands:
-      - scrollUntilVisible:
-          element: "Machines"
-          centerElement: true
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - scrollUntilVisible:
-          element: "Machines"
-      - swipe:
-          start: "50%, 60%"
-          end: "50%, 45%"
-          duration: 800
-      - waitForAnimationToEnd
-- runFlow:
-    when:
-      true: ${SIDE_RAIL == 'true'}
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "Machines"
-- tapOn: "Machines"
-- waitForAnimationToEnd:
-    timeout: 5000
-- assertVisible: "Ada's MacBook Pro"
 - takeScreenshot: accessibility-settings-machines
 - launchApp:
     arguments:
@@ -269,39 +242,12 @@ env:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
-    file: subflows/account-settings.yaml
+    file: subflows/open-link.yaml
     env:
-      MENU_SCROLLS: "true"
+      LINK: "vespin://settings/integrations"
+- extendedWaitUntil:
+    visible: "Linear"
+    timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
-- runFlow:
-    when:
-      true: ${SIDE_RAIL != 'true' && FLOATING_TABS != 'true'}
-    commands:
-      - scrollUntilVisible:
-          element: "Integrations"
-          centerElement: true
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - scrollUntilVisible:
-          element: "Integrations"
-      - swipe:
-          start: "50%, 60%"
-          end: "50%, 45%"
-          duration: 800
-      - waitForAnimationToEnd
-- runFlow:
-    when:
-      true: ${SIDE_RAIL == 'true'}
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "Integrations"
-- tapOn: "Integrations"
-- waitForAnimationToEnd:
-    timeout: 5000
-- assertVisible: "Linear"
 - takeScreenshot: accessibility-settings-integrations
