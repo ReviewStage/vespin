@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { Effect, Exit, Layer, Path } from "effect";
+import { Effect, Exit, Fiber, Layer, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { afterEach, vi } from "vitest";
 import { localHeldKept } from "./held-kept.js";
@@ -190,6 +190,82 @@ it.effect(
         cursor: "7",
       });
     }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.effect("keeps a kept answer too big for one transaction whole, with its cursor", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    const { name: read, kind } = KEPT_LIST.TASK_LIST_PLANS;
+    const keys = Array.from({ length: 1_201 }, (_, at) => `p${at}`);
+    const plan = (key: string) => ({ id: key, title: `Plan ${key}` });
+
+    const loaded = yield* Effect.scoped(
+      Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) =>
+        Effect.andThen(
+          localRows(database).answered({
+            read,
+            kind,
+            workspace: undefined,
+            cursor: "7",
+            upserted: keys.map((key) => ({ key, row: plan(key) })),
+            deleted: [],
+            held: { every: keys },
+          }),
+          localRows(database).loaded({ read, kind, workspace: undefined }),
+        ),
+      ),
+    );
+
+    assert.deepEqual(loaded, { rows: keys.map(plan), cursor: "7" });
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.effect("keeps the row of an answer written while a bigger one is still being written", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    const { name: read, kind } = KEPT_LIST.TASK_LIST_PLANS;
+    const other = KEPT_LIST.TASK_LIST_AGENTS.name;
+    const keys = Array.from({ length: 1_201 }, (_, at) => `p${at}`);
+    const plan = (key: string, title: string) => ({ id: key, title });
+
+    const loaded = yield* Effect.scoped(
+      Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) =>
+        Effect.gen(function* () {
+          const rows = localRows(database);
+
+          const writing = yield* Effect.forkChild(
+            rows.answered({
+              read,
+              kind,
+              workspace: undefined,
+              upserted: keys.map((key) => ({ key, row: plan(key, "first") })),
+              deleted: [],
+              held: { every: keys },
+              cursor: undefined,
+            }),
+          );
+
+          yield* Effect.yieldNow;
+
+          yield* rows.answered({
+            read: other,
+            kind,
+            workspace: undefined,
+            upserted: [{ key: "p1200", row: plan("p1200", "renamed") }],
+            deleted: [],
+            held: { every: ["p1200"] },
+            cursor: undefined,
+          });
+
+          yield* Fiber.join(writing);
+
+          return yield* rows.loaded({ read: other, kind, workspace: undefined });
+        }),
+      ),
+    );
+
+    assert.deepEqual(loaded?.rows, [plan("p1200", "renamed")]);
+  }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
 it.effect("never opens another account's database", () =>
