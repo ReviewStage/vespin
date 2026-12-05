@@ -209,6 +209,8 @@ import { useInboxFeedAsked } from "./inbox-feed-asked.js";
 import { InboxEmpty } from "./inbox-list.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { type MessageRemind, type MessageReminding, messageReminding } from "./inbox-remind.js";
+import { type ItemInboxes, itemInboxes } from "./item-inboxes.js";
+import { sameFields, useKept as useKeptWhile } from "./kept-draws.js";
 import { KeysSheet, type SheetGroup } from "./keys-sheet.js";
 import {
   ChatMessageAsk,
@@ -703,78 +705,9 @@ interface ItemHeld {
   readonly agentId: string;
 }
 
-interface ItemInboxes {
-  readonly get: (itemId: string) => TaskInboxControl | undefined;
-  readonly set: (itemId: string, control: TaskInboxControl) => void;
-  readonly letGo: (itemId: string, control: TaskInboxControl) => void;
-  readonly subscribe: (itemId: string, heard: () => void) => () => void;
-  readonly claim: (itemId: string, held: ItemHeld) => () => void;
-}
+type FeedItemInboxes = ItemInboxes<TaskInboxControl, ItemHeld>;
 
-function itemInboxes(
-  onClaimed: (
-    change: (was: ReadonlyMap<string, ItemHeld>) => ReadonlyMap<string, ItemHeld>,
-  ) => void,
-): ItemInboxes {
-  const held = new Map<string, TaskInboxControl>();
-  const ears = new Map<string, Set<() => void>>();
-  const claims = new Map<string, number>();
-
-  const tell = (itemId: string) => {
-    for (const heard of ears.get(itemId) ?? []) heard();
-  };
-
-  return {
-    get: (itemId) => held.get(itemId),
-    set: (itemId, control) => {
-      if (held.get(itemId) === control) return;
-      held.set(itemId, control);
-      tell(itemId);
-    },
-    letGo: (itemId, control) => {
-      if (held.get(itemId) !== control) return;
-      held.delete(itemId);
-      tell(itemId);
-    },
-    subscribe: (itemId, heard) => {
-      const heardHere = ears.get(itemId) ?? new Set();
-      heardHere.add(heard);
-      ears.set(itemId, heardHere);
-
-      return () => {
-        heardHere.delete(heard);
-
-        if (heardHere.size === 0) ears.delete(itemId);
-      };
-    },
-    claim: (itemId, at) => {
-      const count = claims.get(itemId) ?? 0;
-      claims.set(itemId, count + 1);
-
-      if (count === 0) onClaimed((was) => new Map(was).set(itemId, at));
-
-      return () => {
-        const left = (claims.get(itemId) ?? 1) - 1;
-
-        if (left > 0) {
-          claims.set(itemId, left);
-
-          return;
-        }
-
-        claims.delete(itemId);
-        onClaimed((was) => {
-          const next = new Map(was);
-          next.delete(itemId);
-
-          return next;
-        });
-      };
-    },
-  };
-}
-
-const ItemInboxesContext = createContext<ItemInboxes | undefined>(undefined);
+const ItemInboxesContext = createContext<FeedItemInboxes | undefined>(undefined);
 
 function ItemInboxHost({
   inboxes,
@@ -783,13 +716,13 @@ function ItemInboxHost({
   readerId,
   agents,
 }: {
-  inboxes: ItemInboxes;
+  inboxes: FeedItemInboxes;
   itemId: string;
   held: ItemHeld;
   readerId: string | undefined;
   agents: AgentsControl;
 }): null {
-  const inbox = useTaskInbox(itemInboxInput(held, readerId, agents));
+  const inbox = useKeptWhile(useTaskInbox(itemInboxInput(held, readerId, agents)), sameFields);
   const sending = inbox.sending.has(itemId) || inbox.queuedOn.has(itemId);
   const heldNow = useRef(held);
   heldNow.current = held;
@@ -822,7 +755,12 @@ export function FeedThreadsProvider({
   children: ReactNode;
 }): React.JSX.Element {
   const [claimed, setClaimed] = useState(NO_CLAIMS);
-  const [inboxes] = useState(() => itemInboxes(setClaimed));
+  const [inboxes] = useState(() => itemInboxes<TaskInboxControl, ItemHeld>(setClaimed));
+  useLayoutEffect(() => {
+    inboxes.show();
+
+    return () => inboxes.hide();
+  }, [inboxes]);
 
   const naming = useMemo(
     () => ({ typedNames: tasks.typedNames, models: agents.models }),
@@ -873,7 +811,7 @@ interface TaskThreadProps {
 function HeldTaskThread({
   inboxes,
   ...props
-}: TaskThreadProps & { inboxes: ItemInboxes }): React.JSX.Element {
+}: TaskThreadProps & { inboxes: FeedItemInboxes }): React.JSX.Element {
   const itemId = props.row.id;
   const { boxed } = props;
   const held = useRef<ItemHeld>({ holder: props.holder, agentId: props.row.agentId });
