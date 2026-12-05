@@ -484,6 +484,7 @@ export {
   type RowPicking,
   SECTION_LOOK,
   type SectionLook,
+  SidebarRule,
 } from "./row-list.js";
 
 export {

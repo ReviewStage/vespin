@@ -1,6 +1,6 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
-import { IOS_TAB, iosAgentRoute, iosRouteAgent } from "@repo/features/ios-app-links";
+import { iosAgentRoute, iosRouteAgent } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { OTHER_AGENTS_FOLD, SIDEBAR_AGENT_HEAD } from "@repo/features/sidebar-agents-model";
@@ -17,7 +17,6 @@ import {
   EmptyState,
   GLYPH,
   LIST_LOOK,
-  ListColumn,
   type LongPressGroup,
   NoSelection,
   ROW_ACTION_TONE,
@@ -39,9 +38,11 @@ import { useInboxActs } from "../inbox/use-inbox.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns, useListOverEmptyPage } from "../split-columns.js";
+import { SPLIT_TAB, useShownAgent, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
+import { StackBarLead } from "../stack-column-bar.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
-import { OwnTabContext, useOnOwnTab } from "../tab-route.js";
+import { useOnOwnTab } from "../tab-route.js";
 import {
   type SectionIconAsk,
   SectionIconAsking,
@@ -49,6 +50,7 @@ import {
 } from "../tasks/section-icon-ask.js";
 import { type TaskPlacing, useTaskPlacing } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
+import { AgentConversationPage } from "./agent-screens.js";
 import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { type AgentAsking, AgentListRow, useAgentRowAsk } from "./task-screens.js";
 
@@ -293,14 +295,10 @@ function badgedOf(dms: DmsShown): ReadonlySet<string> {
   ]);
 }
 
-function AgentListSections({
-  placing,
-  acts,
-}: {
-  readonly placing: TaskPlacing;
-  readonly acts: HeadActs;
-}) {
+export function AgentListSections() {
   const dms = useDms();
+  const placing = useTaskPlacing(dms.workspaceId);
+  const acts = useAgentListActs(dms, placing);
   const asking: AgentAsking = useAgentRowAsk();
   const askIcon = useSectionIconAsk();
   const badged = badgedOf(dms);
@@ -325,15 +323,7 @@ function AgentListSections({
   );
 }
 
-function DmsRows({
-  placing,
-  acts,
-  open,
-}: {
-  readonly placing: TaskPlacing;
-  readonly acts: HeadActs;
-  readonly open?: string | undefined;
-}) {
+function DmsRows() {
   const dms = useDms();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
@@ -345,7 +335,6 @@ function DmsRows({
   return (
     <RowList
       look={LIST_LOOK.PLAIN}
-      selected={open}
       onSelect={(id) => {
         if (drawn.some((agent) => agent.id === id && isPendingManager(agent))) return;
         router.push(onOwnTab(iosAgentRoute(id)));
@@ -361,7 +350,7 @@ function DmsRows({
         ) : undefined
       }
     >
-      {read || !empty ? <AgentListSections placing={placing} acts={acts} /> : null}
+      {read || !empty ? <AgentListSections /> : null}
     </RowList>
   );
 }
@@ -384,7 +373,7 @@ function DmsStackScreen() {
           {stackBarMenu(barMenuOf(acts), rail)}
         </Stack.Toolbar>
         <Screen>
-          <DmsRows placing={placing} acts={acts} />
+          <DmsRows />
         </Screen>
       </SectionIconAsking>
     </FaceAsking>
@@ -392,6 +381,33 @@ function DmsStackScreen() {
 }
 
 function DmsPageScreen() {
+  const { selected, unselect } = useSplitSelection(SPLIT_TAB.AGENTS);
+
+  return selected === undefined ? (
+    <NoAgentPage />
+  ) : (
+    <PickedAgentPage key={selected} id={selected} onLeaveRoot={() => unselect(selected)} />
+  );
+}
+
+function PickedAgentPage({
+  id,
+  onLeaveRoot,
+}: {
+  readonly id: string;
+  readonly onLeaveRoot: () => void;
+}) {
+  const lead = useDetailColumnBar(undefined).lead ?? [];
+
+  return (
+    <>
+      <StackBarLead lead={lead} />
+      <AgentConversationPage id={id} onLeaveRoot={onLeaveRoot} />
+    </>
+  );
+}
+
+function NoAgentPage() {
   const detailBar = useDetailColumnBar(undefined);
   const build = useSplitBuild();
 
@@ -407,30 +423,12 @@ function DmsPageScreen() {
   );
 }
 
-export function DmsListColumn() {
-  const open = iosRouteAgent(usePathname());
-  const dms = useDms();
-  const placing = useTaskPlacing(dms.workspaceId);
-  const acts = useAgentListActs(dms, placing);
-
-  return (
-    <ListColumn
-      view={
-        <OwnTabContext value={IOS_TAB.AGENTS}>
-          <DmsRows placing={placing} acts={acts} open={open} />
-        </OwnTabContext>
-      }
-      bar={{ title: AGENTS_WORDS.TITLE, menu: barMenuOf(acts) }}
-    />
-  );
-}
-
 export function DmsListScreen() {
   return APP_SIDEBAR ? <DmsPageScreen /> : <DmsStackScreen />;
 }
 
 export function AgentListProvider({ children }: { readonly children: ReactNode }) {
-  const dms = useAgentListRead(iosRouteAgent(usePathname()));
+  const dms = useAgentListRead(useShownAgent());
 
   return <AgentListContext value={dms}>{children}</AgentListContext>;
 }
