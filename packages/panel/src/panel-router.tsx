@@ -17,6 +17,7 @@ import {
 } from "@tanstack/react-router";
 import { Schema } from "effect";
 import { useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import { App } from "./app.js";
 import {
   AdminRouteLoading,
@@ -32,6 +33,7 @@ import {
   UnknownWorkspacePlace,
   VersionHistoryRouteLoading,
 } from "./desktop/desktop-shell.js";
+import { notePlaceAsked, notePlaceDrawn } from "./panel-spans.js";
 import { movesNowhere } from "./places/window-steps.js";
 import {
   adminRouteStands,
@@ -538,6 +540,43 @@ const routeTree = rootRoute.addChildren([
   nowhereRoute,
 ]);
 
+type MatchesCommit = ReturnType<typeof createRouter>["startTransition"];
+
+interface RoutesShown {
+  startTransition: MatchesCommit;
+  readonly state: { readonly matches: readonly { readonly routeId: string }[] };
+}
+
+function sameRoutes(
+  shown: readonly { readonly routeId: string }[],
+  next: readonly { readonly routeId: string }[],
+): boolean {
+  return (
+    shown.length === next.length && shown.every((match, at) => match.routeId === next[at]?.routeId)
+  );
+}
+
+function commitNewRoutesAtOnce(router: RoutesShown): void {
+  let given = router.startTransition;
+
+  Object.defineProperty(router, "startTransition", {
+    configurable: true,
+    get: () => given,
+    set: (next: MatchesCommit) => {
+      given = (draw, expected) => {
+        if (sameRoutes(router.state.matches, expected)) return next(draw, expected);
+        const drawn: Promise<boolean>[] = [];
+        flushSync(() => drawn.push(next(() => flushSync(draw), expected)));
+        const [answer] = drawn;
+
+        if (answer === undefined) throw new Error("The router's commit answered nothing.");
+
+        return answer;
+      };
+    },
+  });
+}
+
 export function createPanelRouter(history: RouterHistory, queryClient: QueryClient) {
   const router = createRouter({
     routeTree,
@@ -547,6 +586,8 @@ export function createPanelRouter(history: RouterHistory, queryClient: QueryClie
     stringifySearch: writeSearch,
     scrollRestoration: true,
   });
+
+  commitNewRoutesAtOnce(router);
 
   const commit = router.commitLocation;
   router.commitLocation = (next) =>
@@ -564,6 +605,15 @@ export type PanelRouter = ReturnType<typeof createPanelRouter>;
 export function PanelRouterProvider({ router }: { router: PanelRouter }): React.JSX.Element {
   const access = useRouteAccess();
   const asked = useRef(access);
+  useEffect(() => {
+    const stopAsked = router.subscribe("onBeforeNavigate", notePlaceAsked);
+    const stopDrawn = router.subscribe("onRendered", notePlaceDrawn);
+
+    return () => {
+      stopAsked();
+      stopDrawn();
+    };
+  }, [router]);
   useEffect(() => {
     if (asked.current === access) return;
     asked.current = access;
