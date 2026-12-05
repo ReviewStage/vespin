@@ -97,6 +97,21 @@ export function isChiefOfStaff(agent: {
   return agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
 }
 
+export function managersFirst<Agent>(
+  agents: readonly Agent[],
+  summaryOf: (agent: Agent) => Pick<AgentSummary, "kind" | "managerRole" | "taskId"> | undefined,
+): readonly Agent[] {
+  const rank = (agent: Agent): number => {
+    const summary = summaryOf(agent);
+
+    if (summary === undefined || !isManager(summary)) return 2;
+
+    return isChiefOfStaff(summary) ? 0 : 1;
+  };
+
+  return agents.toSorted((one, other) => rank(one) - rank(other));
+}
+
 type ServingManager = Pick<
   ListedAgent,
   "kind" | "managerRole" | "taskId" | "workspaceId" | "startedBy"
