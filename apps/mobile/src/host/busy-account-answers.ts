@@ -1,4 +1,4 @@
-import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { ACCOUNT_INBOX_OUTSIDE } from "@repo/features/account-inbox-wire";
 import { INBOX_ITEMS_READ, inboxOfLiveRows } from "@repo/features/inbox-live";
 import { INBOX_STATUS, inboxItemSchema } from "@repo/features/inbox-wire";
@@ -268,6 +268,20 @@ function inboxWrite(request: Request, url: URL): Promise<Response> | undefined {
   });
 }
 
+const TASK_WRITE_PATH = /^\/api\/tasks\/([0-9a-f-]{36})$/;
+
+function taskWrite(request: Request, url: URL): Promise<Response> | undefined {
+  if (request.method !== HTTP_METHOD.PATCH || !TASK_WRITE_PATH.test(url.pathname)) return undefined;
+
+  return wait(BUSY_RATE.ROUND_TRIP).then(
+    () =>
+      new Response(JSON.stringify({ error: HOSTED_API_ERROR.ALREADY_WRITTEN }), {
+        status: 409,
+        headers: { "content-type": "application/json" },
+      }),
+  );
+}
+
 function movedPart(name: string, rows: readonly unknown[], past: number) {
   const sync = { past: String(past), next: String(past + 1) };
 
@@ -430,7 +444,7 @@ function busyAccountAnswer(request: Request): Promise<Response> | undefined {
     case HOSTED_SERVICE_PATH.LIVE_TASK_ROWS:
       return taskRowsAnswer(url.searchParams.get("id"), askedAt);
     default:
-      return inboxWrite(request, url);
+      return inboxWrite(request, url) ?? taskWrite(request, url);
   }
 }
 
