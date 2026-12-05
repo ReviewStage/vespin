@@ -118,6 +118,7 @@ function toggled<K extends string | null>(folded: readonly K[], held: K): K[] {
 }
 
 export interface FoldedGroups {
+  anyFolded: boolean;
   folded: (repository: string | null) => boolean;
   toggle: (repository: string | null) => void;
   pinnedFolded: boolean;
@@ -179,6 +180,14 @@ export function useFoldedGroups(staged: boolean): FoldedGroups {
 
   return useMemo(
     (): FoldedGroups => ({
+      anyFolded:
+        groups.length > 0 ||
+        pinned ||
+        following ||
+        tasks ||
+        managers ||
+        sections.length > 0 ||
+        opened.length > 0,
       folded: (repository) => groups.includes(repository),
       toggle: (repository) =>
         press((all) => all.groups.change((held) => toggled(held, repository))),
