@@ -1,4 +1,6 @@
+import { instabox } from "@computesdk/instabox";
 import { vercel } from "@computesdk/vercel";
+import type { Provider } from "computesdk";
 import { Duration, Layer } from "effect";
 import { computeSandbox } from "../compute-sandbox.js";
 import { SANDBOX_UNEXTENDED_LIFETIME, Sandbox } from "../sandbox.js";
@@ -17,11 +19,15 @@ const SANDBOX_PROVIDERS = {
       ),
     lifetime: SANDBOX_UNEXTENDED_LIFETIME,
   },
+  instabox: {
+    open: (): Provider => instabox({}),
+    lifetime: undefined,
+  },
 } as const;
 
 export type SandboxProviderKey = keyof typeof SANDBOX_PROVIDERS;
 
-export const ACTIVE_SANDBOX_PROVIDER: SandboxProviderKey = "vercel";
+export const ACTIVE_SANDBOX_PROVIDER: SandboxProviderKey = "instabox";
 
 export function activeSandboxLayer(): Layer.Layer<Sandbox> {
   const entry: (typeof SANDBOX_PROVIDERS)[SandboxProviderKey] =
