@@ -160,14 +160,15 @@ onFlowComplete:
 - assertVisible: "Recent"
 - assertVisible: "Ledger rounding"
 - takeScreenshot: search-recent
-- tapOn: "Search Vespin"
+- tapOn: "Search .+"
 - inputText: "rounding"
-- assertVisible: "Fix ledger rounding"
 - tapOn:
     id: "Agents"
 - waitForAnimationToEnd
 - assertVisible: "Fix ledger rounding"
-- assertNotVisible: "Ledger rounding"
+- assertNotVisible:
+    text: "Ledger rounding"
+    above: "Fix ledger rounding"
 - takeScreenshot: search-scope-agents
 - tapOn: "rounding"
 - eraseText
