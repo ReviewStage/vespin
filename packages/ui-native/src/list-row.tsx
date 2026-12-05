@@ -126,7 +126,14 @@ import { type PreviewTree, previewTree, type RowPreview } from "./row-preview-mo
 import { searchedTitleMarkdown } from "./searched-title-model.js";
 import { sectionInk } from "./section-ink.js";
 import { RowOnSelectionContext, SELECTION_INK } from "./selection-ink.js";
-import { sparedMarksDropped } from "./task-row-fit-model.js";
+import {
+  FIT_MEASURE,
+  type RowFitMeasure,
+  rowFitMeasured,
+  rowFitOf,
+  SPARED_MARK,
+  type SparedMark,
+} from "./task-row-fit-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -1193,14 +1200,6 @@ const NO_ASSIGNEE_HEARD = "No assignee";
 
 const BLOCKED_WORDS = "Blocked";
 
-const SPARED_MARK = {
-  BADGE: "badge",
-  AGENTS: "agents",
-  SUB_TASKS: "subTasks",
-} as const;
-
-type SparedMark = (typeof SPARED_MARK)[keyof typeof SPARED_MARK];
-
 const END_GAP = SPACE.TIGHT + 2;
 
 const SPARED_GAP = {
@@ -1209,14 +1208,6 @@ const SPARED_GAP = {
   [SPARED_MARK.SUB_TASKS]: END_GAP,
 } as const satisfies Record<SparedMark, number>;
 
-type RowFitState = {
-  readonly id: string;
-  readonly name: number | undefined;
-  readonly room: number | undefined;
-  readonly widths: Partial<Record<SparedMark, number>>;
-  readonly dropped: number;
-};
-
 type SparedMarks = {
   readonly aside: ReadonlySet<SparedMark>;
   readonly fit: TitleFit | undefined;
@@ -1224,33 +1215,10 @@ type SparedMarks = {
 };
 
 function useSparedMarks(id: string, spared: readonly SparedMark[]): SparedMarks {
-  const [state, setState] = useState<RowFitState>({
-    id,
-    name: undefined,
-    room: undefined,
-    widths: {},
-    dropped: 0,
-  });
+  const [state, setState] = useState(() => rowFitOf(id));
 
-  const measure = (change: Partial<Pick<RowFitState, "name" | "room" | "widths">>) =>
-    setState((was) => {
-      const base: RowFitState =
-        was.id === id ? was : { id, name: undefined, room: undefined, widths: {}, dropped: 0 };
-
-      const next = { ...base, ...change, widths: { ...base.widths, ...change.widths } };
-
-      if (next.name === undefined || next.room === undefined) return next;
-
-      const badgeStands = spared.includes(SPARED_MARK.BADGE) && base.dropped === 0;
-
-      const dropped = sparedMarksDropped({
-        name: next.name,
-        room: next.room - (badgeStands ? (next.widths[SPARED_MARK.BADGE] ?? 0) : 0),
-        marks: spared.map((mark, at) => ({ width: next.widths[mark], dropped: at < base.dropped })),
-      });
-
-      return { ...next, dropped };
-    });
+  const measure = (measured: RowFitMeasure) =>
+    setState((was) => rowFitMeasured(was, id, spared, measured));
 
   const dropped = state.id === id ? state.dropped : 0;
 
@@ -1259,8 +1227,12 @@ function useSparedMarks(id: string, spared: readonly SparedMark[]): SparedMarks 
     fit:
       spared.length === 0
         ? undefined
-        : { onName: (name) => measure({ name }), onRoom: (room) => measure({ room }) },
-    measured: (mark) => (width) => measure({ widths: { [mark]: width + SPARED_GAP[mark] } }),
+        : {
+            onName: (width) => measure({ kind: FIT_MEASURE.NAME, width }),
+            onRoom: (width) => measure({ kind: FIT_MEASURE.ROOM, width }),
+          },
+    measured: (mark) => (width) =>
+      measure({ kind: FIT_MEASURE.MARK, mark, width: width + SPARED_GAP[mark] }),
   };
 }
 

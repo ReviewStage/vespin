@@ -220,8 +220,16 @@ git tag ios-vX.Y.Z origin/main
 git push origin ios-vX.Y.Z
 ```
 
+A build may also come from a release branch rather than `main`, when the commit a gate
+proved is not `main`'s head or `main` carries a change the build must leave out: branch
+from that commit, add the `version` bump as the branch's last commit, tag that commit, and
+land the same bump on `main` by PR. The workflow builds whatever commit the tag names and
+checks only that the tag matches `version`. Push an `ios-v*` tag in a push of its own,
+since GitHub starts no workflow for a push of more than three tags.
+
 The build appears in App Store Connect under TestFlight once Apple finishes processing it,
-usually within half an hour, and goes to testers from there.
+usually within half an hour. It reaches no tester until someone with App Store Connect
+access adds it to the internal "Vespin team" group under TestFlight › Internal Testing.
 
 ## GitHub Actions secrets
 

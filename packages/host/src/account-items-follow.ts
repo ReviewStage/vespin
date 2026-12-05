@@ -31,6 +31,7 @@ import { type KeptWords, keptWordsInMemory } from "./kept-words.js";
 import {
   confirmWrite,
   droppedParts,
+  firstRead,
   followTakingRows,
   type LiveFailure,
   restarting,
@@ -447,7 +448,7 @@ export function followAccountItems(
       const every = kept !== undefined && stored.length === Object.keys(kept.plans).length;
       const from = every ? (kept.at ?? "") : "";
 
-      const first = yield* sealed(from);
+      const first = yield* firstRead(sealed(from));
 
       if ("failure" in first) {
         if (!answered) yield* tell({ failed: true });

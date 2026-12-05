@@ -3,6 +3,7 @@ import { type FeedDueItem, feedEntryRead } from "@repo/features/inbox-feed-model
 import { isUnread } from "@repo/features/inbox-list-model";
 import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
+import { useIsFocused } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
 import { useHostActs } from "../host/host-provider.js";
@@ -24,6 +25,13 @@ export function useFeedViewReads(entries: readonly PhoneFeedEntry[]): FeedViewRe
   const dwell = useRef(feedViewDwell());
   const ticker = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const byKey = useRef(new Map<string, PhoneFeedEntry>());
+  const focused = useIsFocused();
+  const inFront = useRef(focused);
+
+  useLayoutEffect(() => {
+    inFront.current = focused;
+    dwell.current.restart(Date.now());
+  }, [focused]);
 
   useLayoutEffect(() => {
     byKey.current = new Map(entries.map((entry) => [entry.key, entry]));
@@ -68,7 +76,7 @@ export function useFeedViewReads(entries: readonly PhoneFeedEntry[]): FeedViewRe
   const tick = useCallback(() => {
     const now = Date.now();
 
-    if (AppState.currentState !== "active") {
+    if (AppState.currentState !== "active" || !inFront.current) {
       dwell.current.restart(now);
 
       return;

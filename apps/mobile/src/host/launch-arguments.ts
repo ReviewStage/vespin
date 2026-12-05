@@ -1,5 +1,6 @@
 import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
-import { Predicate } from "effect";
+import { Option, Predicate, Schema } from "effect";
+import Constants from "expo-constants";
 import { Settings } from "react-native";
 
 const LAUNCH_ARGUMENT = {
@@ -40,6 +41,22 @@ const LAUNCH_ARGUMENT = {
 
 type LaunchArgument = (typeof LAUNCH_ARGUMENT)[keyof typeof LAUNCH_ARGUMENT];
 
+const LaunchValueSchema = Schema.Union([Schema.String, Schema.Number, Schema.Boolean]);
+
+type LaunchValue = typeof LaunchValueSchema.Type;
+
+type LaunchValues = Partial<Record<LaunchArgument, LaunchValue>>;
+
+const decodeLaunchValue = Schema.decodeUnknownOption(LaunchValueSchema);
+
+const decodeKeptLaunch = Schema.decodeUnknownOption(Schema.Record(Schema.String, LaunchValueSchema));
+
+const KEPT_FIXTURE_LAUNCH = "keptFixtureLaunch";
+
+const BuildSchema = Schema.Struct({ released: Schema.Boolean });
+
+const decodeBuild = Schema.decodeUnknownOption(BuildSchema);
+
 export const LAUNCH_SENTRY_TEST = {
   JS: "js",
   NATIVE: "native",
@@ -57,24 +74,70 @@ export type LaunchSentryTest = (typeof LAUNCH_SENTRY_TEST)[keyof typeof LAUNCH_S
 
 const STUB_AUTH_SERVER = "stub";
 
+function buildReleased(): boolean {
+  return Option.match(decodeBuild(Constants.expoConfig?.extra?.sentry), {
+    onNone: () => true,
+    onSome: (build) => build.released,
+  });
+}
+
+function namesFixture(values: LaunchValues): boolean {
+  return Object.values(RUN_PROFILE).some((profile) => profile === values[LAUNCH_ARGUMENT.FIXTURE]);
+}
+
+function passedLaunch(): LaunchValues {
+  const passed: LaunchValues = {};
+
+  for (const name of Object.values(LAUNCH_ARGUMENT)) {
+    const value = decodeLaunchValue(Settings.get(name));
+
+    if (Option.isSome(value)) passed[name] = value.value;
+  }
+
+  return passed;
+}
+
+function launchValues(): LaunchValues {
+  const passed = passedLaunch();
+
+  if (buildReleased()) return passed;
+
+  if (Object.keys(passed).length > 0) {
+    Settings.set({ [KEPT_FIXTURE_LAUNCH]: namesFixture(passed) ? passed : null });
+
+    return passed;
+  }
+
+  const kept: LaunchValues = Option.getOrElse(
+    decodeKeptLaunch(Settings.get(KEPT_FIXTURE_LAUNCH)),
+    () => ({}),
+  );
+
+  Settings.set({ [KEPT_FIXTURE_LAUNCH]: null });
+
+  return namesFixture(kept) ? kept : passed;
+}
+
+const LAUNCH = launchValues();
+
 export function launchFixtureProfile(): RunProfile | undefined {
-  const named: unknown = Settings.get(LAUNCH_ARGUMENT.FIXTURE);
+  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.FIXTURE];
 
   return Object.values(RUN_PROFILE).find((profile) => profile === named);
 }
 
 export function launchStubsAuthServer(): boolean {
-  return Settings.get(LAUNCH_ARGUMENT.AUTH_SERVER) === STUB_AUTH_SERVER;
+  return LAUNCH[LAUNCH_ARGUMENT.AUTH_SERVER] === STUB_AUTH_SERVER;
 }
 
 export function launchAgent(): string | undefined {
-  const named: unknown = Settings.get(LAUNCH_ARGUMENT.AGENT);
+  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.AGENT];
 
   return Predicate.isString(named) && named !== "" ? named : undefined;
 }
 
 export function launchPullRequest(): number | undefined {
-  const named: unknown = Settings.get(LAUNCH_ARGUMENT.PULL_REQUEST);
+  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.PULL_REQUEST];
   const number = Predicate.isNumber(named) ? named : Number(named);
 
   return Number.isInteger(number) && number > 0 ? number : undefined;
@@ -82,19 +145,19 @@ export function launchPullRequest(): number | undefined {
 
 export function launchHostConnect(): string | undefined {
   if (launchFixtureProfile() === undefined) return undefined;
-  const named: unknown = Settings.get(LAUNCH_ARGUMENT.CONNECT);
+  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.CONNECT];
 
   return Predicate.isString(named) && named !== "" ? named : undefined;
 }
 
-function launchSaysTrue(key: string): boolean {
-  const named: unknown = Settings.get(key);
+function launchSaysTrue(name: LaunchArgument): boolean {
+  const named: unknown = LAUNCH[name];
 
   return named === true || named === "true" || named === 1;
 }
 
 export function launchLiveActivity(): LaunchLiveActivity | undefined {
-  const named: unknown = Settings.get(LAUNCH_ARGUMENT.LIVE_ACTIVITY);
+  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.LIVE_ACTIVITY];
 
   if (named === LAUNCH_LIVE_ACTIVITY.ONE || named === LAUNCH_LIVE_ACTIVITY.DONE) return named;
 
@@ -166,7 +229,7 @@ export function launchBusyAccount(): boolean {
 }
 
 export function launchBusyRender(): number | undefined {
-  const named: unknown = Settings.get(LAUNCH_ARGUMENT.BUSY_RENDER);
+  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.BUSY_RENDER];
   const ms = Predicate.isNumber(named) ? named : Number(named);
 
   return launchFixtureProfile() !== undefined && Number.isInteger(ms) && ms > 0 ? ms : undefined;
@@ -182,7 +245,7 @@ export function launchPillField(): boolean {
 
 export function launchStreamTurn(): number | undefined {
   if (launchFixtureProfile() === undefined) return undefined;
-  const named: unknown = Settings.get(LAUNCH_ARGUMENT.STREAM_TURN);
+  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.STREAM_TURN];
   const ms = Predicate.isNumber(named) ? named : Number(named);
 
   return Number.isFinite(ms) && ms > 0 ? ms : undefined;
@@ -193,7 +256,7 @@ const CANNED_DICTATION_POWER = "canned";
 export function launchCannedDictationPower(): boolean {
   return (
     launchFixtureProfile() !== undefined &&
-    Settings.get(LAUNCH_ARGUMENT.DICTATION_POWER) === CANNED_DICTATION_POWER
+    LAUNCH[LAUNCH_ARGUMENT.DICTATION_POWER] === CANNED_DICTATION_POWER
   );
 }
 
@@ -210,7 +273,7 @@ export function launchHoldsNotices(): boolean {
 }
 
 function launchLoopbackOrigin(name: LaunchArgument): string | undefined {
-  const named: unknown = Settings.get(name);
+  const named: unknown = LAUNCH[name];
 
   if (!Predicate.isString(named) || !URL.canParse(named)) return undefined;
   const url = new URL(named);
@@ -228,7 +291,7 @@ export function launchBusyAccountOrigin(): string | undefined {
 }
 
 export function launchSentryTest(): LaunchSentryTest | undefined {
-  const named: unknown = Settings.get(LAUNCH_ARGUMENT.SENTRY_TEST);
+  const named: unknown = LAUNCH[LAUNCH_ARGUMENT.SENTRY_TEST];
 
   return Object.values(LAUNCH_SENTRY_TEST).find((test) => test === named);
 }

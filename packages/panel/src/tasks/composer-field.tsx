@@ -137,9 +137,16 @@ interface FieldEditor {
   readonly doors: { current: FieldDoors };
 }
 
+interface LentField {
+  readonly field: FieldEditor;
+  readonly owner: string;
+  readonly host: HTMLElement;
+}
+
 interface ComposerPool {
   readonly take: (fit: FieldFit, owner: string) => FieldEditor | undefined;
-  readonly give: (field: FieldEditor) => void;
+  readonly lend: (loan: LentField) => void;
+  readonly reclaim: (loan: Omit<LentField, "field">, fit: FieldFit) => FieldEditor | undefined;
   readonly open: () => void;
   readonly close: () => void;
 }
@@ -147,6 +154,8 @@ interface ComposerPool {
 const COMPOSITION_SETTLE_MS = 100;
 
 const IDLE_MOST = 3;
+
+const LENT_MOST = 12;
 
 const ComposerPoolContext = createContext<ComposerPool | undefined>(undefined);
 
@@ -163,27 +172,80 @@ function sameFit(one: FieldFit, other: FieldFit): boolean {
 
 function composerPool(): ComposerPool {
   const idle: FieldEditor[] = [];
+  const lent: LentField[] = [];
   let open = true;
+
+  const given = (field: FieldEditor) => {
+    if (!open) {
+      field.handle.destroy();
+
+      return;
+    }
+
+    idle.push(field);
+
+    while (idle.length > IDLE_MOST) idle.shift()?.handle.destroy();
+  };
+
+  const recalled = (loan: LentField) => {
+    lent.splice(lent.indexOf(loan), 1);
+    loan.field.handle.park(loan.owner);
+
+    return loan.field;
+  };
+
+  const swept = () => {
+    for (const loan of lent.filter((each) => !each.host.isConnected)) given(recalled(loan));
+  };
+
+  const idleTaken = (field: FieldEditor | undefined) => {
+    if (field !== undefined) idle.splice(idle.indexOf(field), 1);
+
+    return field;
+  };
+
+  const lentTaken = (loan: LentField | undefined) =>
+    loan === undefined ? undefined : recalled(loan);
 
   return {
     take: (fit, owner) => {
+      swept();
       const fitting = idle.filter((each) => sameFit(each.fit, fit));
-      const taken = fitting.find((each) => each.handle.holds(owner)) ?? fitting.at(-1);
+      const lending = lent.filter((each) => sameFit(each.field.fit, fit));
 
-      if (taken !== undefined) idle.splice(idle.indexOf(taken), 1);
-
-      return taken;
+      return (
+        idleTaken(fitting.find((each) => each.handle.holds(owner))) ??
+        lentTaken(lending.find((each) => each.owner === owner)) ??
+        idleTaken(fitting.at(-1)) ??
+        lentTaken(lending.at(0))
+      );
     },
-    give: (field) => {
+    lend: (loan) => {
       if (!open) {
-        field.handle.destroy();
+        loan.field.handle.destroy();
 
         return;
       }
 
-      idle.push(field);
+      lent.push(loan);
 
-      while (idle.length > IDLE_MOST) idle.shift()?.handle.destroy();
+      for (const oldest of lent.slice(0, -LENT_MOST)) given(recalled(oldest));
+      queueMicrotask(swept);
+    },
+    reclaim: (wanted, fit) => {
+      const loan = lent.find((each) => each.host === wanted.host);
+
+      if (loan === undefined) return undefined;
+
+      if (loan.owner === wanted.owner && sameFit(loan.field.fit, fit)) {
+        lent.splice(lent.indexOf(loan), 1);
+
+        return loan.field;
+      }
+
+      given(recalled(loan));
+
+      return undefined;
     },
     open: () => {
       open = true;
@@ -192,6 +254,8 @@ function composerPool(): ComposerPool {
       open = false;
 
       for (const field of idle.splice(0)) field.handle.destroy();
+
+      for (const loan of lent.splice(0)) loan.field.handle.destroy();
     },
   };
 }
@@ -428,9 +492,11 @@ export function ComposerField({
   useLayoutEffect(() => {
     if (module === undefined || host.current === null) return;
     const now = latest.current;
+    const shown = emitted.current;
     emitted.current = now.draft;
     const doors = { latest, emitted, draw };
     const focus = now.focus ?? (now.takesFocus && !typingElsewhere());
+    const room = host.current;
 
     const fit = {
       module,
@@ -441,19 +507,24 @@ export function ComposerField({
       mentions: now.mentions !== undefined,
     };
 
-    const taken = owner === undefined ? undefined : pool?.take(fit, owner);
-    const field = taken ?? mountedField(host.current, doors, fit, focus);
+    const kept = owner === undefined ? undefined : pool?.reclaim({ owner, host: room }, fit);
+    const taken = kept ?? (owner === undefined ? undefined : pool?.take(fit, owner));
+    const field = taken ?? mountedField(room, doors, fit, focus);
     field.doors.current = doors;
 
     if (taken !== undefined && owner !== undefined) {
-      taken.handle.resume({
-        host: host.current,
-        owner,
-        text: now.draft,
-        skills: now.skills,
-        files: now.files?.names,
-        input: now.input,
-      });
+      if (kept === undefined || shown !== now.draft) {
+        kept?.handle.park(owner);
+
+        taken.handle.resume({
+          host: room,
+          owner,
+          text: now.draft,
+          skills: now.skills,
+          files: now.files?.names,
+          input: now.input,
+        });
+      }
 
       if (focus) taken.handle.focus();
     }
@@ -469,8 +540,7 @@ export function ComposerField({
         return;
       }
 
-      field.handle.park(owner);
-      pool.give(field);
+      pool.lend({ field, owner, host: room });
     };
   }, [module, editor, maxLength, label, enterWrites, owner, pool, draw]);
 

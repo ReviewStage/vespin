@@ -1194,24 +1194,6 @@ export function useTaskOverview(
   ]);
 }
 
-export function useTasksReadStatus() {
-  const { data: status = TASKS_READ.IDLE } = useQuery({
-    ...appStateQuery,
-    select: (state) => state.tasks.listStatus,
-  });
-
-  return status;
-}
-
-export function useTasksListKept(): boolean {
-  const { data: kept = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => state.tasks.listKept === true && state.tasks.listStatus !== TASKS_READ.READY,
-  });
-
-  return kept;
-}
-
 export function useTaskReadOnOpen(task: Pick<TaskSummary, "id" | "agents"> | undefined): void {
   const acts = useHostActs();
   const taskId = task?.id;

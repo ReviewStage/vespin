@@ -175,8 +175,9 @@ env:
       MENU_SCROLLS: "true"
 - waitForAnimationToEnd:
     timeout: 5000
-- assertVisible:
-    id: "settings-workspace"
+- scrollUntilVisible:
+    element:
+      id: "settings-workspace"
 - takeScreenshot: accessibility-settings
 - launchApp:
     arguments:
@@ -197,6 +198,9 @@ env:
       MENU_SCROLLS: "true"
 - waitForAnimationToEnd:
     timeout: 5000
+- scrollUntilVisible:
+    element:
+      id: "settings-workspace"
 - tapOn:
     id: "settings-workspace"
 - waitForAnimationToEnd:
@@ -217,19 +221,14 @@ env:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
-    file: subflows/account-settings.yaml
+    file: subflows/open-link.yaml
     env:
-      MENU_SCROLLS: "true"
+      LINK: "vespin://settings/machines"
+- extendedWaitUntil:
+    visible: "Ada's MacBook Pro"
+    timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
-- scrollUntilVisible:
-    element: "Machines"
-- tapOn: "Machines"
-- waitForAnimationToEnd:
-    timeout: 5000
-- assertVisible: "Ada's MacBook Pro"
 - takeScreenshot: accessibility-settings-machines
 - launchApp:
     arguments:
@@ -243,17 +242,12 @@ env:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
-    file: subflows/account-settings.yaml
+    file: subflows/open-link.yaml
     env:
-      MENU_SCROLLS: "true"
+      LINK: "vespin://settings/integrations"
+- extendedWaitUntil:
+    visible: "Linear"
+    timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
-- scrollUntilVisible:
-    element: "Integrations"
-- tapOn: "Integrations"
-- waitForAnimationToEnd:
-    timeout: 5000
-- assertVisible: "Linear"
 - takeScreenshot: accessibility-settings-integrations

@@ -85,6 +85,8 @@ env:
 - tapOn:
     id: "composer-field"
 - inputText: "/"
+- assertVisible: "Commands"
+- inputText: "rel"
 - assertVisible: "/release-notes"
 - waitForAnimationToEnd:
     timeout: 5000

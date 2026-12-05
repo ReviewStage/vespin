@@ -88,6 +88,7 @@ import {
   startTransition,
   useCallback,
   useContext,
+  useDeferredValue,
   useEffect,
   useState,
 } from "react";
@@ -133,6 +134,8 @@ import {
 const SEARCH_TITLE = "Search";
 
 const READING_TASKS = readingWords("your tasks");
+
+const READING_RECENT = readingWords("your recent places");
 
 const READING_PEOPLE = readingWords("the members");
 
@@ -798,6 +801,14 @@ function SearchStartList({ leave }: { readonly leave: (() => void) | undefined }
   );
 }
 
+function SearchOpening() {
+  return (
+    <Screen>
+      <EmptyState title={READING_RECENT} symbol={GLYPH.SEARCH} loading />
+    </Screen>
+  );
+}
+
 function SearchRecentList({ leave }: { readonly leave: (() => void) | undefined }) {
   const { results, status, deletion, remind } = useRecentScreen({ leave });
 
@@ -814,7 +825,7 @@ function SearchRecentList({ leave }: { readonly leave: (() => void) | undefined 
 function useSearchTabBegun(): boolean {
   const shown = iosTabOfGroup(tabGroupOf(useSegments())) === IOS_TAB.SEARCH;
   const settled = useLaunchSettled();
-  const [begun, begin] = useState(false);
+  const [begun, begin] = useState(settled);
 
   useEffect(() => {
     if (shown || settled) startTransition(() => begin(true));
@@ -904,6 +915,7 @@ function SearchStackScreen(words: SearchWords) {
   const regular = useWindowSizeClass() !== WINDOW_SIZE_CLASS.COMPACT;
   const router = useRouter();
   const begun = useSearchTabBegun();
+  const drawn = useDeferredValue(true, false);
   const leave = regular ? () => field.current?.cancelSearch() : undefined;
 
   const { [SEARCH_FOCUS_PARAM]: focusAsked } = useLocalSearchParams<{
@@ -933,6 +945,8 @@ function SearchStackScreen(words: SearchWords) {
       <Stack.Toolbar placement="right">{railSwitcher}</Stack.Toolbar>
       {query.trim() !== "" ? (
         <SearchStackFound {...words} leave={leave} />
+      ) : !drawn ? (
+        <SearchOpening />
       ) : begun ? (
         <SearchRecentList leave={leave} />
       ) : (

@@ -148,7 +148,7 @@ export function useManagerTops(
     );
   }, [managers, taskAgentPins, sectioned, sorting.sort]);
 
-  return { listed, sorted, sorting };
+  return useMemo(() => ({ listed, sorted, sorting }), [listed, sorted, sorting]);
 }
 
 export function SidebarManagers({

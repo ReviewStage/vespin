@@ -213,6 +213,7 @@ import { type HeldAnswers, heldSlice, rowWriteOn } from "./live-collection.js";
 import {
   confirmWrite,
   FOLLOW_BACKOFF,
+  firstRead,
   followTakingRows,
   LIVE_RESTART,
   restarting,
@@ -991,7 +992,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true });
 
     const attempt = Effect.gen(function* () {
-      const first = yield* seal(false);
+      const first = yield* firstRead(seal(false));
 
       if ("failure" in first && first.failure === TASK_CALL_FAILURE.NOT_FOUND) {
         historiesAnswered.delete(taskId);
@@ -1850,7 +1851,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         : served(client.liveRead(SIDEBAR_READ, { userId }, poll ? { after } : undefined));
 
     const attempt = Effect.gen(function* () {
-      const sealed = yield* seal(false);
+      const sealed = yield* firstRead(seal(false));
 
       if ("failure" in sealed) return yield* Effect.fail(sealed.failure);
       yield* followSidebarRows(

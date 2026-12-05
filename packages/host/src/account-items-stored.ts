@@ -28,6 +28,7 @@ import {
 import { type InboxThreadRead, threadsLaid } from "./inbox-threads-laid.js";
 import { type KeptWords, type MessageWords, messageWordsOf } from "./kept-words.js";
 import {
+  firstRead,
   followTakingRows,
   type LiveFailure,
   type PagedRows,
@@ -343,7 +344,7 @@ export function followStoredItems(
     const messages = yield* follow.messages;
     yield* agedOut;
 
-    const first = yield* follow.seal(kept?.at ?? "");
+    const first = yield* firstRead(follow.seal(kept?.at ?? ""));
 
     if ("failure" in first) return false;
 

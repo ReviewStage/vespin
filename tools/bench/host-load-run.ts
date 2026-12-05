@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { HeapProfiler } from "node:inspector";
 import { Session } from "node:inspector/promises";
 import { findSourceMap } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { constants, monitorEventLoopDelay, PerformanceObserver } from "node:perf_hooks";
+import { constants, createHistogram, PerformanceObserver } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import v8 from "node:v8";
@@ -104,11 +104,12 @@ const { values: flags } = parseArgs({
     "sample-for": { type: "string", default: "60" },
     "sample-interval": { type: "string", default: "32768" },
     snapshots: { type: "boolean", default: false },
+    state: { type: "string" },
     out: { type: "string", default: path.join(tmpdir(), "host-load.json") },
   },
 });
 
-type NumberFlag = Exclude<keyof typeof flags, "snapshots" | "out">;
+type NumberFlag = Exclude<keyof typeof flags, "snapshots" | "state" | "out">;
 
 function refused(name: string, wants: string): never {
   throw new Error(`host-load: --${name} must be ${wants}`);
@@ -216,18 +217,52 @@ const gcObserver = new PerformanceObserver((list) => {
 
 gcObserver.observe({ entryTypes: ["gc"] });
 
-const loopByPhase = new Map(
-  Object.values(PHASE).map((phase) => [
-    phase,
-    monitorEventLoopDelay({ resolution: LOOP_RESOLUTION_MS }),
-  ]),
-);
+const loopByPhase = new Map(Object.values(PHASE).map((phase) => [phase, createHistogram()]));
 
-let loopNow = monitorEventLoopDelay({ resolution: LOOP_RESOLUTION_MS });
+let loopNow = createHistogram();
 
-loopNow.enable();
+let loopTickAt = performance.now();
 
-loopByPhase.get(PHASE.SETTLE)?.enable();
+let harnessDepth = 0;
+
+function loopDelayRecorded(now: number): void {
+  const delay = Math.round((now - loopTickAt - LOOP_RESOLUTION_MS) * 1e6);
+  loopTickAt = now;
+
+  if (harnessDepth > 0) return;
+  loopByPhase.get(phaseAt(now - startedAt))?.record(Math.max(1, delay));
+  loopNow.record(Math.max(1, delay));
+}
+
+const loopTicks = setInterval(
+  () => loopDelayRecorded(performance.now()),
+  LOOP_RESOLUTION_MS,
+).unref();
+
+interface Span {
+  readonly from: number;
+  readonly to: number;
+}
+
+const harnessSpans: Span[] = [];
+
+function aside<A>(work: () => A): A {
+  const now = performance.now();
+
+  if (harnessDepth === 0 && now - loopTickAt > LOOP_RESOLUTION_MS) loopDelayRecorded(now);
+  harnessDepth += 1;
+
+  try {
+    return work();
+  } finally {
+    harnessDepth -= 1;
+    harnessSpans.push({ from: now - startedAt, to: elapsed() });
+
+    if (harnessDepth === 0) loopTickAt = performance.now();
+  }
+}
+
+const inHarnessSpan = (at: number) => harnessSpans.some(({ from, to }) => at >= from && at <= to);
 
 interface Delivered {
   count: number;
@@ -279,9 +314,7 @@ function sample(): void {
     deliveredKB: round((delivered.bytes - deliveredBefore.bytes) / 1024, 0),
   });
   deliveredBefore = { count: delivered.count, bytes: delivered.bytes };
-  loopNow.disable();
-  loopNow = monitorEventLoopDelay({ resolution: LOOP_RESOLUTION_MS });
-  loopNow.enable();
+  loopNow = createHistogram();
 }
 
 interface Breakdown {
@@ -483,6 +516,7 @@ function gcPerMinute() {
   const minutes = new Map<number, Record<GcKind, { count: number; ms: number; maxMs: number }>>();
 
   for (const seen of gcSeen) {
+    if (inHarnessSpan(seen.at)) continue;
     const minute = Math.floor(seen.at / 60_000);
     const empty = () => ({ count: 0, ms: 0, maxMs: 0 });
 
@@ -627,9 +661,12 @@ function collected(): void {
 
 function snapshotAt(name: string): string | undefined {
   if (!flags.snapshots) return undefined;
-  collected();
 
-  return v8.writeHeapSnapshot(`${flags.out.replace(/\.json$/u, "")}-${name}.heapsnapshot`);
+  return aside(() => {
+    collected();
+
+    return v8.writeHeapSnapshot(`${flags.out.replace(/\.json$/u, "")}-${name}.heapsnapshot`);
+  });
 }
 
 const WINDOW_FACTS = { fullScreen: false } as const;
@@ -638,10 +675,15 @@ const program = Effect.gen(function* () {
   const service = startService();
   yield* Effect.addFinalizer(() => Effect.promise(() => service.stop()));
   const followed = yield* Effect.promise(() => service.ready);
-  const stateRoot = mkdtempSync(path.join(tmpdir(), "host-load-"));
-  yield* Effect.addFinalizer(() =>
-    Effect.sync(() => rmSync(stateRoot, { recursive: true, force: true })),
-  );
+  const stateRoot = flags.state ?? mkdtempSync(path.join(tmpdir(), "host-load-"));
+
+  if (flags.state === undefined) {
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => rmSync(stateRoot, { recursive: true, force: true })),
+    );
+  } else {
+    mkdirSync(stateRoot, { recursive: true });
+  }
 
   const assemblyContext = yield* Layer.build(
     hostAssemblyLayer([]).pipe(
@@ -739,7 +781,7 @@ const program = Effect.gen(function* () {
       bootstrapMs: round(bootstrapMs),
       requestAppState: {
         stringifyMs: round(stringifyMs),
-        breakdown: snapshotBreakdown(snapshot, Buffer.byteLength(asked)),
+        breakdown: aside(() => snapshotBreakdown(snapshot, Buffer.byteLength(asked))),
       },
     };
 
@@ -762,28 +804,30 @@ const program = Effect.gen(function* () {
       if (draw.firstPush === undefined) {
         const pushed = awaitingFirst.get(window)?.get(event.payload.version);
         awaitingFirst.delete(window);
-        const replayStarted = performance.now();
+        draw.firstPush = aside(() => {
+          const replayStarted = performance.now();
 
-        if (pushed !== undefined) {
-          appStateDelivery(
-            undefined,
-            pushed.document,
-            taskListDelivery(undefined, pushed.taskList, pushed.document.version),
-          );
-        }
+          if (pushed !== undefined) {
+            appStateDelivery(
+              undefined,
+              pushed.document,
+              taskListDelivery(undefined, pushed.taskList, pushed.document.version),
+            );
+          }
 
-        draw.firstPush = {
-          atS: round(elapsed() / SECOND),
-          deliveryMs: round(performance.now() - replayStarted),
-          stringifyMs: round(ms),
-          breakdown: deliveryBreakdown(event.payload, bytes),
-        };
+          return {
+            atS: round(elapsed() / SECOND),
+            deliveryMs: round(performance.now() - replayStarted),
+            stringifyMs: round(ms),
+            breakdown: deliveryBreakdown(event.payload, bytes),
+          };
+        });
       } else if (bytes >= BIG_DELIVERY_BYTES) {
         bigDeliveries.push({
           window,
           atS: round(elapsed() / SECOND),
           stringifyMs: round(ms),
-          breakdown: deliveryBreakdown(event.payload, bytes),
+          breakdown: aside(() => deliveryBreakdown(event.payload, bytes)),
         });
       }
     }
@@ -802,7 +846,7 @@ const program = Effect.gen(function* () {
     );
   })();
 
-  const sampling = setInterval(sample, SAMPLE_EVERY_MS);
+  const sampling = setInterval(() => aside(sample), SAMPLE_EVERY_MS);
   const snapshots: Record<string, string | undefined> = {};
   let allocation: AllocationReport | undefined;
 
@@ -818,29 +862,26 @@ const program = Effect.gen(function* () {
     });
     const profileStarted = performance.now();
     await sleep(PLAN.sampleForMs);
-    const { profile } = await session.post("HeapProfiler.stopSampling");
+    const stopped = aside(() => session.post("HeapProfiler.stopSampling"));
     const ms = performance.now() - profileStarted;
+    const { profile } = await stopped;
     session.disconnect();
-    allocation = allocationReport(profile.head, ms);
+    allocation = aside(() => allocationReport(profile.head, ms));
   })();
 
   yield* Effect.promise(async () => {
     await untilElapsed(PLAN.settleMs);
-    loopByPhase.get(PHASE.SETTLE)?.disable();
-    loopByPhase.get(PHASE.LOAD)?.enable();
     snapshots.start = snapshotAt("start");
     service.load(true);
     await untilElapsed(PLAN.settleMs + PLAN.loadMs / 2);
     snapshots.mid = snapshotAt("mid");
     await untilElapsed(PLAN.settleMs + PLAN.loadMs);
     service.load(false);
-    loopByPhase.get(PHASE.LOAD)?.disable();
-    loopByPhase.get(PHASE.TAIL)?.enable();
     snapshots.end = snapshotAt("end");
     await untilElapsed(PLAN.settleMs + PLAN.loadMs + PLAN.tailMs);
-    loopByPhase.get(PHASE.TAIL)?.disable();
-    sample();
+    aside(sample);
     clearInterval(sampling);
+    clearInterval(loopTicks);
     await profiled;
   });
 

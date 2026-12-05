@@ -117,6 +117,8 @@ export function createInProcessBridge(
       requestAppState: async () => ({ ...snapshot(), taskList: state.taskList() }),
       onAppState: appState.subscribe,
       notifyReady: reports.notifyReady,
+      pageTaskList: () => undefined,
+      wantTaskListRows: () => undefined,
       recordSurfaceEvent: reports.recordSurfaceEvent,
       onShowLink: said.onShowLink.subscribe,
       onMenuCommand: neverDelivered,

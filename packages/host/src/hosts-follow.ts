@@ -72,9 +72,10 @@ export function heldHosts(
           pool: dependencies.pool,
           kind: HOST,
           endsFollow: () => false,
-          draw: (rows, first, now) => ({
+          beside: (first) => first.installScriptUrl,
+          draw: (rows, installScriptUrl, now) => ({
             hosts: hostsOfLiveRows(rows, now),
-            installScriptUrl: first.installScriptUrl,
+            installScriptUrl,
           }),
           edge: nextHostLapse,
         },

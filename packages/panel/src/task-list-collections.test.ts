@@ -2,7 +2,9 @@
 
 import assert from "node:assert/strict";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
-import type { TaskSummary } from "@repo/features/task-wire";
+import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
+import type { TaskListParts } from "@repo/features/tasks-view";
+import { pagedTaskListDelivery, type TaskListRowsWanted } from "@repo/host/app-state";
 import { taskListFollowing } from "@repo/host/task-list-following";
 import { Activity, act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -10,7 +12,9 @@ import { afterEach, test } from "vitest";
 import {
   TASKS_BELOW,
   TaskListCollectionsProvider,
+  useAgentPending,
   useManagerWorkspaces,
+  useTaskAgentsPending,
   useTaskListRows,
   useTasksBelow,
 } from "./task-list-collections.js";
@@ -168,4 +172,69 @@ test("a Manager that moved workspace while its reader was hidden reads in its ne
   act(() => draw("visible"));
 
   assert.equal(drawn.get("chief"), "second");
+});
+
+test("an archived agent and a settled task's agents opened during paging stay pending until main answers, then draw whole", () => {
+  const wants: TaskListRowsWanted[] = [];
+
+  const following = taskListFollowing({
+    page: () => undefined,
+    want: (_ask, wanted) => wants.push(wanted),
+    afterPaint: () => () => undefined,
+  });
+
+  const done: TaskSummary = { ...task("parent"), status: TASK_STATUS.DONE };
+  const archived: ListedAgent = { ...agent("archived", "archived"), archivedAt: 2 };
+  const first: TaskListParts = { tasks: [done], taskAgents: [] };
+  following.write(1, first, { more: true, answered: 0 });
+
+  let drawn:
+    | { readonly agent: boolean; readonly agents: boolean; readonly row: boolean }
+    | undefined;
+
+  function Probe() {
+    drawn = {
+      agent: useAgentPending(archived.id),
+      agents: useTaskAgentsPending(done.id),
+      row: useTaskListRows().agent(archived.id) !== undefined,
+    };
+
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+  roots.push(root);
+  act(() =>
+    root.render(
+      createElement(TaskListCollectionsProvider, {
+        collections: following.collections,
+        children: createElement(Probe),
+      }),
+    ),
+  );
+
+  assert.deepEqual(drawn, { agent: true, agents: true, row: false });
+  assert.deepEqual(
+    wants.flatMap((wanted) => wanted.agentIds),
+    [archived.id],
+  );
+  assert.deepEqual(
+    wants.flatMap((wanted) => wanted.agentsOfTasks),
+    [done.id],
+  );
+
+  const answered = { tasks: [done], taskAgents: [archived] };
+
+  act(() => {
+    const delivery = pagedTaskListDelivery(
+      { parts: first, more: true, answered: 0 },
+      { parts: answered, more: true, answered: wants.length },
+      2,
+    );
+
+    if (delivery !== undefined) following.deliver(delivery);
+  });
+
+  assert.deepEqual(drawn, { agent: false, agents: false, row: true });
+  assert.equal(following.collections.paging.complete(), false);
 });

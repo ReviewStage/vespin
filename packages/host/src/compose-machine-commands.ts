@@ -88,7 +88,13 @@ import type { HeldKeptStore } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HOST_PLATFORM_CONCERN, PlatformConcernMethods } from "./host-concerns.js";
 import type { HostKernel } from "./host-kernel.js";
-import { decodedLiveRows, LIVE_RESTART, waitOrRegained } from "./live-follow.js";
+import {
+  decodedLiveRows,
+  type FirstRead,
+  firstRead,
+  LIVE_RESTART,
+  waitOrRegained,
+} from "./live-follow.js";
 import {
   isMachineShellAsk,
   MACHINE_COMMAND_DECISION,
@@ -1253,7 +1259,9 @@ export function composeMachineCommands(
               ),
             );
 
-          const sealed = yield* asked(client.liveRead(MACHINES_READ, { userId: from.userId }));
+          const sealed = yield* firstRead(
+            asked(client.liveRead(MACHINES_READ, { userId: from.userId })),
+          );
 
           if ("failure" in sealed) {
             return yield* Effect.raceFirst(
@@ -1301,7 +1309,7 @@ export function composeMachineCommands(
             ),
           );
 
-        const sealed = yield* read();
+        const sealed = yield* firstRead(read());
 
         const done = Effect.raceFirst(
           Effect.asVoid(unjoined(from)),
@@ -1352,7 +1360,7 @@ export function composeMachineCommands(
       claims: FiberSet.FiberSet,
       standing: GateStanding,
       device: string | undefined,
-      first: MachineCommandsLiveAnswer,
+      first: FirstRead<MachineCommandsLiveAnswer>,
     ) =>
       Effect.suspend(() => {
         const { userId } = standing;
@@ -1411,7 +1419,7 @@ export function composeMachineCommands(
 
         if (standing === undefined) return yield* Effect.asVoid(opened);
         const device = joinedAs(yield* SubscriptionRef.get(joined), standing.userId);
-        const sealed = yield* seal(standing, device, false);
+        const sealed = yield* firstRead(seal(standing, device, false));
 
         if ("failure" in sealed) {
           return yield* Effect.raceFirst(
