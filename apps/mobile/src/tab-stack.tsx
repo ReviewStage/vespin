@@ -115,7 +115,7 @@ export function TabStack() {
             headerLargeTitleStyle: { color: colors.TEXT },
             headerLargeTitleShadowVisible: false,
           }),
-        ...(SPLIT_ROOTS.has(route.name) && { headerShown: false }),
+        ...(SPLIT_ROOTS.has(route.name) && !compact && !APP_SIDEBAR && { headerShown: false }),
         ...(compact &&
           hidesTabs(route.name) && {
             unstable_nativeProps: { hidesBottomBarWhenPushed: true },
