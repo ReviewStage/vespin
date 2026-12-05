@@ -1,5 +1,5 @@
 import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
-import { Data } from "effect";
+import { Data, type Duration } from "effect";
 
 export const SANDBOX_STATUS = {
   STARTING: "starting",
@@ -201,6 +201,7 @@ export interface CommandAsk {
   readonly args: readonly string[];
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string>>;
+  readonly within?: Duration.Duration;
 }
 
 export type DetachedCommandAsk = CommandAsk &
@@ -209,7 +210,7 @@ export type DetachedCommandAsk = CommandAsk &
 export type SandboxSource = { readonly blank: true } | { readonly snapshotId: string };
 
 export interface SandboxCreate {
-  readonly name: string;
+  readonly label: string;
   readonly provider?: SandboxProviderKey;
   readonly from: SandboxSource;
   readonly tags: Readonly<Record<string, string>>;
@@ -217,7 +218,14 @@ export interface SandboxCreate {
   readonly env: Readonly<Record<string, string>>;
 }
 
-export type SandboxGetOrCreate = SandboxCreate;
+export interface SandboxGetOrCreate extends SandboxCreate {
+  readonly id?: string | undefined;
+}
+
+export interface SandboxGotOrCreated {
+  readonly sandbox: OpenedSandbox;
+  readonly created: boolean;
+}
 
 export interface SandboxFile {
   readonly path: string;

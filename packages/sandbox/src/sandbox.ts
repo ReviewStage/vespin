@@ -11,6 +11,7 @@ import {
   type SandboxError,
   type SandboxFile,
   type SandboxGetOrCreate,
+  type SandboxGotOrCreated,
   type SandboxRoute,
   type SandboxRunning,
   type SandboxTarget,
@@ -18,14 +19,13 @@ import {
 
 export interface SandboxService {
   readonly provider: string;
-  readonly untouchedLifetime: Duration.Duration;
+  readonly untouchedLifetime: Duration.Duration | undefined;
   readonly get: (name: string) => Effect.Effect<ListedSandbox | undefined, SandboxError>;
   readonly resume: (name: string) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly create: (ask: SandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly getOrCreate: (
     ask: SandboxGetOrCreate,
-    onCreate?: (created: OpenedSandbox) => Promise<void>,
-  ) => Effect.Effect<OpenedSandbox, SandboxError>;
+  ) => Effect.Effect<SandboxGotOrCreated, SandboxError>;
   readonly delete: (name: string) => Effect.Effect<void, SandboxError>;
   readonly pause: (target: SandboxTarget) => Effect.Effect<void, SandboxError>;
   readonly route: (

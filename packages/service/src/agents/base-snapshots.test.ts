@@ -112,7 +112,7 @@ it.layer(getTestDB())("an agent's expired base snapshot", (it) => {
         image.fromBase(SANDBOX_SIZE.VCPUS)((base) =>
           Effect.flatMap(Effect.service(Sandbox), (api) =>
             api.create({
-              name: "agent-sandbox-expiring",
+              label: "agent-sandbox-expiring",
               from: { snapshotId: base.snapshotId },
               tags: {},
               env: {},

@@ -7,9 +7,10 @@ import { memorySandbox } from "./testing/memory-sandbox.js";
 import { COMMAND_GONE, SANDBOX_STATUS, type SandboxError } from "./vocabulary.js";
 
 const NAME = "agent-sandbox-fixture";
+const PROVIDER_ID = "sbx_fixture0123";
 const SECRET = "fixture-secret-env-value-0123456789";
 
-const CREATE_ASK = { name: NAME, from: { blank: true }, tags: {}, env: {} } as const;
+const CREATE_ASK = { label: NAME, from: { blank: true }, tags: {}, env: {} } as const;
 
 function detailOf(failure: SandboxError): string | undefined {
   return Predicate.isTagged(failure, "SandboxUnavailable") ? failure.detail : undefined;
@@ -119,6 +120,25 @@ it.effect("a target from before the sandbox stopped finds it gone once it runs a
     const stale = yield* Effect.flip(memory.service.run(before, { command: "true", args: [] }));
 
     assert.equal(stale._tag, "SandboxGone");
+  }),
+);
+
+it.effect("a sandbox is reached by the id its provider answered, never its label", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({ idOf: () => PROVIDER_ID });
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    assert.equal(opened.name, PROVIDER_ID);
+    assert.equal(yield* memory.service.get(NAME), undefined);
+
+    const again = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: PROVIDER_ID });
+
+    assert.equal(again.created, false);
+    assert.equal(again.sandbox.running, opened.running);
+
+    yield* memory.service.delete(PROVIDER_ID);
+
+    assert.deepEqual(memory.state.deleted, [PROVIDER_ID]);
   }),
 );
 

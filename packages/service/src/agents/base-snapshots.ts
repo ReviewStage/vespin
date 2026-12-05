@@ -127,19 +127,12 @@ const provisioned = (running: SandboxRunning, provision: Provision, runner: read
       ...filesUnder(`${PROVISION_DIRECTORY}/${AGENT_RUNNER_FOLDER}`, runner),
     ]);
 
-    const ran = yield* api
-      .run(running, {
-        command: "sudo",
-        args: ["-n", "bash", `${PROVISION_DIRECTORY}/${PROVISION_FILE.SCRIPT}`],
-        cwd: "/",
-      })
-      .pipe(
-        Effect.timeoutOrElse({
-          duration: BASE_SNAPSHOT_BUILD.PROVISION_DEADLINE,
-          orElse: () =>
-            Effect.fail(new SandboxUnavailable({ detail: "provisioning outlasted its bound" })),
-        }),
-      );
+    const ran = yield* api.run(running, {
+      command: "sudo",
+      args: ["-n", "bash", `${PROVISION_DIRECTORY}/${PROVISION_FILE.SCRIPT}`],
+      cwd: "/",
+      within: BASE_SNAPSHOT_BUILD.PROVISION_DEADLINE,
+    });
 
     if (ran.exitCode !== 0) {
       return yield* new BaseSnapshotUnprovisioned({
@@ -159,19 +152,18 @@ const builtSnapshot = (
 ) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
-    const name = buildSandboxName(key, claimedAt);
     const runner = yield* files.runner;
 
     const created = yield* api.create({
-      name,
+      label: buildSandboxName(key, claimedAt),
       from: { blank: true },
       tags: { [BUILD_TAG.PURPOSE]: BUILD_TAG.BASE_SNAPSHOT },
       vcpus: key.vcpus,
       env: {},
     });
 
-    return yield* provisioned({ name, running: created.running }, provision, runner).pipe(
-      Effect.ensuring(Effect.ignore(api.delete(name))),
+    return yield* provisioned(created, provision, runner).pipe(
+      Effect.ensuring(Effect.ignore(api.delete(created.name))),
     );
   }).pipe(Effect.withSpan("web/buildBaseSnapshot"));
 

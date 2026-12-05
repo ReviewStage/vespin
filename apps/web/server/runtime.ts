@@ -1,14 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { computeSandboxLayer } from "@repo/sandbox";
-import { SANDBOX_PROVIDER } from "@repo/sandbox/provider";
+import { activeSandboxLayer } from "@repo/sandbox/provider";
 import { vercelSandboxSessionsLayer } from "@repo/sandbox/vercel-usage";
 import type { NativeAgentSessions } from "@repo/service/agents/coder-host/runtime-sessions";
-import {
-  deploymentSandboxLayer,
-  deploymentSandboxSessionsLayer,
-} from "@repo/service/agents/deployment-sandboxes";
+import { deploymentSandboxLayer } from "@repo/service/agents/deployment-sandboxes";
 import { agentMachinesLayer } from "@repo/service/agents/machine/agent-machines";
 import { hostSandboxLayer } from "@repo/service/agents/machine/host-sandbox";
 import { providedSandboxLayer } from "@repo/service/agents/machine/sandbox-providers";
@@ -36,9 +32,7 @@ const hostImage = Effect.tryPromise(() =>
 ).pipe(Effect.map((pinned) => pinned.trim()));
 
 const sandboxLayer = Layer.merge(
-  providedSandboxLayer(
-    deploymentSandboxLayer(computeSandboxLayer(SANDBOX_PROVIDER), process.env),
-  ).pipe(
+  providedSandboxLayer(deploymentSandboxLayer(activeSandboxLayer(), process.env)).pipe(
     Layer.provide(hostSandboxLayer(hostImage)),
     Layer.provide(Layer.mergeAll(webSqlClient, hostedEnvironment)),
   ),
