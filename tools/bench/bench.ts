@@ -41,6 +41,7 @@ interface StepCost {
   readonly commits: number;
   readonly named: ReadonlyMap<string, number>;
   readonly namedAgain: ReadonlyMap<string, number>;
+  readonly namedStood: ReadonlyMap<string, number>;
   readonly press: PressTiming | undefined;
   readonly settledMs: number | undefined;
 }
@@ -83,7 +84,7 @@ const WHOLE_COUNT = /^\d+$/;
 const RENDER_SHIM = `(() => {
   const COMPONENT_TAGS = new Set([0, 1, 11, 14, 15]);
   const PERFORMED_WORK = 1;
-  const tally = { commits: 0, components: 0, again: 0, named: {}, namedAgain: {}, lastCommitAt: undefined };
+  const tally = { commits: 0, components: 0, again: 0, named: {}, namedAgain: {}, namedStood: {}, fresh: new WeakSet(), lastCommitAt: undefined };
   window.__benchRenders = tally;
   const nameOf = (fiber) => {
     const type = fiber.type && fiber.type.type ? fiber.type.type : fiber.type;
@@ -96,9 +97,14 @@ const RENDER_SHIM = `(() => {
       tally.components += 1;
       const name = nameOf(fiber);
       tally.named[name] = (tally.named[name] || 0) + 1;
-      if (previous !== null) {
+      if (previous === null) tally.fresh.add(fiber);
+      else {
         tally.again += 1;
         tally.namedAgain[name] = (tally.namedAgain[name] || 0) + 1;
+        if (tally.fresh.has(fiber) || tally.fresh.has(previous)) {
+          tally.fresh.add(fiber);
+          tally.fresh.add(previous);
+        } else tally.namedStood[name] = (tally.namedStood[name] || 0) + 1;
       }
     }
     if (previous !== null && previous.child === fiber.child) return;
@@ -177,9 +183,11 @@ const TAKE_RENDERS = `(() => {
   const tally = window.__benchRenders;
   const taken = {
     commits: tally.commits, components: tally.components, again: tally.again,
-    named: tally.named, namedAgain: tally.namedAgain, lastCommitAt: tally.lastCommitAt ?? null,
+    named: tally.named, namedAgain: tally.namedAgain, namedStood: tally.namedStood,
+    lastCommitAt: tally.lastCommitAt ?? null,
   };
   tally.commits = 0; tally.components = 0; tally.again = 0; tally.named = {}; tally.namedAgain = {};
+  tally.namedStood = {}; tally.fresh = new WeakSet();
   tally.lastCommitAt = undefined;
   return taken;
 })()`;
@@ -264,6 +272,7 @@ interface Renders {
   readonly again: number;
   readonly named: Record<string, number>;
   readonly namedAgain: Record<string, number>;
+  readonly namedStood: Record<string, number>;
   readonly lastCommitAt: number | null;
 }
 
@@ -311,6 +320,7 @@ async function takeStep(
     commits: renders.commits,
     named: new Map(Object.entries(renders.named)),
     namedAgain: new Map(Object.entries(renders.namedAgain)),
+    namedStood: new Map(Object.entries(renders.namedStood)),
     press: press?.timing ?? undefined,
     settledMs:
       press?.startedAt == null || renders.lastCommitAt === null
@@ -462,13 +472,17 @@ function heldExpectations(
 
     for (const build of builds) {
       const steps = (rounds.get(build.label) ?? []).flat();
-      const counts = steps.map((cost) => cost.namedAgain.get(expectation.component) ?? 0);
-      const most = Math.max(0, ...counts);
-      const kept = most <= expectation.most;
+
+      const most = steps.reduce(
+        (worst, cost) => Math.max(worst, cost.namedStood.get(expectation.component) ?? 0),
+        0,
+      );
+
+      const kept = steps.length > 0 && most <= expectation.most;
       const seen = steps.some((cost) => cost.named.has(expectation.component));
       held &&= kept;
       say(
-        `${kept ? "held" : "BROKEN"}: ${scene.label} · ${build.label} re-rendered \`${expectation.component}\` ${most} times in its worst step (at most ${expectation.most})${seen ? "" : ", and never drew in a step: check the name"}`,
+        `${kept ? "held" : "BROKEN"}: ${scene.label} · ${build.label} re-rendered \`${expectation.component}\` ${most} times in its worst step (at most ${expectation.most})${steps.length === 0 ? ", but timed no step" : seen ? "" : ", and never drew in a step: check the name"}`,
       );
     }
   }
