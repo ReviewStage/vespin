@@ -98,7 +98,7 @@ import { PhoneAccount } from "./phone-account.js";
 import { PhoneHead } from "./phone-head.js";
 import { useInboxViewCount } from "./places-waiting.js";
 import { ProductIdentity } from "./product-identity.js";
-import { SidebarAgentGroupsContext, standsUnderFold, withNested } from "./sidebar-agent-rows.js";
+import { SidebarAgentContexts, standsUnderFold, withNested } from "./sidebar-agent-rows.js";
 import { type SidebarAgentLists, useSidebarAgents } from "./sidebar-agents.js";
 import {
   SIDEBAR_WIDTH,
@@ -829,7 +829,7 @@ function SidebarColumn({
       <ReplayUnmask>
         <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset">
           <ScrollArea ref={scroller}>
-            <SidebarAgentGroupsContext value={lists.groups}>
+            <SidebarAgentContexts groups={lists.groups}>
               <div
                 {...roving}
                 ref={bodyRef}
@@ -898,7 +898,7 @@ function SidebarColumn({
                   <NoteLine look={NOTE_LINE_LOOK.ROWS}>Sign in to start a task.</NoteLine>
                 )}
               </div>
-            </SidebarAgentGroupsContext>
+            </SidebarAgentContexts>
           </ScrollArea>
         </Fill>
 
