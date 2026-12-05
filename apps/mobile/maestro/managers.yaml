@@ -400,7 +400,7 @@ env:
           text: "Inbox.*"
           rightOf: "Messages"
       - extendedWaitUntil:
-          visible: "Questions.*"
+          visible: "Mark all as read"
           timeout: 10000
       - waitForAnimationToEnd:
           timeout: 5000

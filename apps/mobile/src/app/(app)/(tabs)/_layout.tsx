@@ -1,13 +1,6 @@
 import { IOS_TAB, iosRouteAgent, iosTabOfGroup } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
-import {
-  CallAccessory,
-  FailureNoticeColumn,
-  GLYPH,
-  useColors,
-  useWindowSizeClass,
-  WINDOW_SIZE_CLASS,
-} from "@repo/ui-native";
+import { CallAccessory, FailureNoticeColumn, GLYPH, useColors } from "@repo/ui-native";
 import { useQuickActionRouting } from "expo-quick-actions/router";
 import { Slot, usePathname, useRouter, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
@@ -78,7 +71,6 @@ function AppTabs() {
   const waiting = useInboxTabBadge();
   const unreadAgents = useDmsBadge();
   useTabsKept();
-  const iconOnly = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
   const pathname = usePathname();
   const shownAgent = iosRouteAgent(pathname);
   const calling = useStandingCallCard(shownAgent) !== undefined;

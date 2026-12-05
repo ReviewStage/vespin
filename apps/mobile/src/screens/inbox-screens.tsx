@@ -91,7 +91,7 @@ import {
   selectManagerChat,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
-import { HELD_STANDING, type HeldStanding, heldValue, standingHolds } from "@repo/host/held-read";
+import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ActivityRow,
