@@ -21,23 +21,28 @@ env:
 - takeScreenshot: settings
 - runFlow:
     when:
-      notVisible: "Search settings"
+      visible: "Search settings"
     commands:
-      - runFlow:
-          when:
-            visible: "Search"
-          commands:
-            - tapOn: "Search"
-      - runFlow:
-          when:
-            true: ${FLOATING_TABS == 'true'}
-          commands:
-            - swipe:
-                start: "50%, 40%"
-                end: "50%, 55%"
-                duration: 800
+      - tapOn: "Search settings"
+- runFlow:
+    when:
+      notVisible: "Search settings"
+      visible: "Search"
+    commands:
+      - tapOn: "Search"
+- runFlow:
+    when:
+      notVisible: "Search settings"
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "50%, 40%"
+          end: "50%, 55%"
+          duration: 800
       - waitForAnimationToEnd
-- tapOn: "Search settings"
+      - tapOn: "Search settings"
+- waitForAnimationToEnd
+- eraseText
 - inputText: "usage"
 - waitForAnimationToEnd
 - assertVisible:
