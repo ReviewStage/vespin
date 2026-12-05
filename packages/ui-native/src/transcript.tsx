@@ -238,6 +238,7 @@ const styles = StyleSheet.create({
   },
   chatWorkingHead: { flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.TIGHT * 2 },
   list: { flex: 1 },
+  unplaced: { opacity: 0 },
   content: { paddingVertical: SPACE.ROW },
   emptyContent: { flexGrow: 1 },
   emptyHost: { flex: 1 },
@@ -2564,6 +2565,7 @@ type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction" | "onHo
   readonly sending?: ReadonlySet<string> | undefined;
   readonly reveal?: TranscriptReveal | undefined;
   readonly onRowsShown?: ((items: readonly TranscriptItem[]) => void) | undefined;
+  readonly onDrawn?: (() => void) | undefined;
 };
 
 type HandedDrawing = Omit<
@@ -2723,6 +2725,7 @@ export function AgentTranscript({
   sending,
   reveal,
   onRowsShown,
+  onDrawn,
   ...drawing
 }: AgentTranscriptProps) {
   const colors = useColors();
@@ -2730,6 +2733,13 @@ export function AgentTranscript({
   useEffect(() => {
     shownTold.current = onRowsShown;
   }, [onRowsShown]);
+
+  const drawnTold = useRef(onDrawn);
+  useEffect(() => {
+    drawnTold.current = onDrawn;
+  }, [onDrawn]);
+
+  const tellDrawn = useCallback(() => drawnTold.current?.(), []);
 
   const [shownGaps, setShownGaps] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -2850,6 +2860,15 @@ export function AgentTranscript({
   }
 
   const revealOpening = opensAtReveal ?? -1;
+  const [placed, setPlaced] = useState(false);
+
+  if (placed && !hasRows) setPlaced(false);
+
+  const drawn = measured && (hasRows ? placed : empty?.loading !== true);
+
+  useEffect(() => {
+    if (drawn) tellDrawn();
+  }, [drawn, tellDrawn]);
 
   const keyboard = useDockKeyboard();
   const dock = useDockRoom();
@@ -2924,6 +2943,8 @@ export function AgentTranscript({
   const onContentSize = useCallback(() => {
     if (anchored.current) list.current?.scrollToEnd({ animated: false });
     else holdOpened();
+
+    setPlaced(itemsNow.current.length > 0);
   }, [holdOpened]);
 
   const onScrollBegin = useCallback(() => {
@@ -3062,6 +3083,7 @@ export function AgentTranscript({
             <FlashList
               key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
               ref={list}
+              style={hasRows && !placed ? styles.unplaced : undefined}
               data={items}
               keyExtractor={itemKey}
               getItemType={itemType}
