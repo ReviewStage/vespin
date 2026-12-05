@@ -112,6 +112,16 @@ export function launchPhaseMs(phase: LaunchPhase): number | undefined {
   return reached.get(phase);
 }
 
+export function launchFrontStood(): boolean {
+  return reached.has(LAUNCH_PHASE.ROWS_DRAWN) || reached.has(LAUNCH_PHASE.FRONT_FAILED);
+}
+
+export function launchDrawn(): boolean {
+  return (
+    reached.has(LAUNCH_PHASE.GATE_OPEN) && (reached.has(LAUNCH_PHASE.INBOX) || launchFrontStood())
+  );
+}
+
 export function noteHostStood(): void {
   stood = { ms: sinceLaunch() };
 }

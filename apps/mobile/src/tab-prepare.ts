@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLaunchSettled } from "./host/host-provider.js";
-import { hearLaunchPhases, LAUNCH_PHASE, launchPhaseMs } from "./launch-phases.js";
+import { hearLaunchPhases, launchFrontStood } from "./launch-phases.js";
 
 const PREPARE_IDLE_TIMEOUT_MS = 1_000;
 
@@ -48,12 +48,7 @@ function queuePrepare(prepare: () => boolean): () => void {
 function useLaunchDrawn(): boolean {
   const settled = useLaunchSettled();
 
-  const frontStood = useSyncExternalStore(
-    hearLaunchPhases,
-    () =>
-      launchPhaseMs(LAUNCH_PHASE.ROWS_DRAWN) !== undefined ||
-      launchPhaseMs(LAUNCH_PHASE.FRONT_FAILED) !== undefined,
-  );
+  const frontStood = useSyncExternalStore(hearLaunchPhases, launchFrontStood);
 
   const [waited, wait] = useState(false);
   const [gaveUp, giveUp] = useState(false);
