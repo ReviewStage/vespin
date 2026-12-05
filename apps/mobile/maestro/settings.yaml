@@ -266,6 +266,13 @@ env:
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible: "Search settings"
+      visible: "Search"
+    commands:
+      - tapOn: "Search"
+      - waitForAnimationToEnd
 - repeat:
     times: 3
     while:
