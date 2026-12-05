@@ -500,7 +500,10 @@ const sealed = (api: SandboxService, builder: DriveBuilder, landed: readonly str
 
     const earlier = yield* Effect.gen(function* () {
       const [kept, seed] = yield* Effect.all(
-        [workspaceDriveRepositories(builder.workspaceId), workspaceSeedOf(builder.workspaceId)],
+        [
+          workspaceDriveRepositories(builder.workspaceId),
+          workspaceSeedOf(builder.workspaceId, ACTIVE_SANDBOX_PROVIDER),
+        ],
         { concurrency: "unbounded" },
       );
 

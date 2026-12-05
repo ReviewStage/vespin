@@ -8,6 +8,7 @@ import {
 import { workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { ImageNotReady, SANDBOX_LEASE_TTL, SandboxUnavailable } from "@repo/sandbox";
+import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
   Cause,
@@ -136,7 +137,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         assert.ok(snapshot !== undefined);
         assert.deepEqual(yield* workspaceDriveRepositories(workspaceId), [RELAY]);
         assert.deepEqual(
-          Option.map(yield* workspaceSeedOf(workspaceId), (seed) => [
+          Option.map(yield* workspaceSeedOf(workspaceId, ACTIVE_SANDBOX_PROVIDER), (seed) => [
             seed.snapshotId,
             seed.baseSnapshotId,
           ]),
@@ -170,7 +171,10 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         yield* driveBuildClosed(workspaceId, { builder: first, landed: firstPolled.landed }).pipe(
           Effect.provide(services),
         );
-        const earlier = Option.getOrThrow(yield* workspaceSeedOf(workspaceId)).snapshotId;
+
+        const earlier = Option.getOrThrow(
+          yield* workspaceSeedOf(workspaceId, ACTIVE_SANDBOX_PROVIDER),
+        ).snapshotId;
 
         const next = yield* builderOpened(workspaceId, services);
         const nextRound = yield* driveRoundStarted(next, 1, []).pipe(Effect.provide(services));
@@ -188,7 +192,11 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         );
 
         assert.deepEqual(yield* workspaceDriveRepositories(workspaceId), [MONOLITH, RELAY]);
-        assert.notEqual(Option.getOrThrow(yield* workspaceSeedOf(workspaceId)).snapshotId, earlier);
+        assert.notEqual(
+          Option.getOrThrow(yield* workspaceSeedOf(workspaceId, ACTIVE_SANDBOX_PROVIDER))
+            .snapshotId,
+          earlier,
+        );
         assert.ok(sandbox.state.goneSnapshots.has(earlier));
       }),
   );
@@ -209,7 +217,11 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
       yield* driveBuildClosed(workspaceId, { builder: first, landed: firstPolled.landed }).pipe(
         Effect.provide(services),
       );
-      const vanished = Option.getOrThrow(yield* workspaceSeedOf(workspaceId)).snapshotId;
+
+      const vanished = Option.getOrThrow(
+        yield* workspaceSeedOf(workspaceId, ACTIVE_SANDBOX_PROVIDER),
+      ).snapshotId;
+
       sandbox.state.goneSnapshots.add(vanished);
 
       const next = yield* builderOpened(workspaceId, services);
@@ -220,7 +232,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         snapshotId: FIXTURE_BASE_SNAPSHOT,
       });
       assert.deepEqual(nextRound.copies.map((copy) => copy.folder).sort(), [MONOLITH, RELAY]);
-      assert.ok(Option.isNone(yield* workspaceSeedOf(workspaceId)));
+      assert.ok(Option.isNone(yield* workspaceSeedOf(workspaceId, ACTIVE_SANDBOX_PROVIDER)));
     }),
   );
 

@@ -23,9 +23,9 @@ export interface BuiltWorkspaceSeed {
 }
 
 const findSeed = SqlSchema.findOneOption({
-  Request: Schema.String,
+  Request: Schema.Struct({ organizationId: Schema.String, provider: Schema.String }),
   Result: WorkspaceSeedSchema,
-  execute: (organizationId) =>
+  execute: ({ organizationId, provider }) =>
     Database.use((db) =>
       db
         .select({
@@ -35,7 +35,12 @@ const findSeed = SqlSchema.findOneOption({
           builtAt: workspaceSeedTable.builtAt,
         })
         .from(workspaceSeedTable)
-        .where(eq(workspaceSeedTable.organizationId, organizationId)),
+        .where(
+          and(
+            eq(workspaceSeedTable.organizationId, organizationId),
+            eq(workspaceSeedTable.provider, provider),
+          ),
+        ),
     ),
 });
 
@@ -83,8 +88,9 @@ const deleteSeed = SqlSchema.findAll({
 
 export function workspaceSeedOf(
   organizationId: string,
+  provider: string,
 ): WorkspaceSeedEffect<Option.Option<WorkspaceSeed>> {
-  return findSeed(organizationId);
+  return findSeed({ organizationId, provider });
 }
 
 export function recordWorkspaceSeed(
