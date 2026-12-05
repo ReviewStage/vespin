@@ -187,7 +187,7 @@ env:
 - assertVisible: "Ship without it"
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat
-- assertVisible: "You and Grace Hopper reacted with thumbs up"
+- assertVisible: "You, Grace Hopper, and Release manager reacted with thumbs up"
 - assertVisible: "Release manager reacted with :tada:"
 - assertVisible: "Grace Hopper reacted with :eyes:"
 - longPressOn: "On it. The invitations agent has its pull request open.*"
@@ -196,7 +196,7 @@ env:
 - takeScreenshot: managers-chat-add-reaction
 - tapOn: "Thumbs up"
 - extendedWaitUntil:
-    visible: "Grace Hopper reacted with thumbs up"
+    visible: "Grace Hopper and Release manager reacted with thumbs up"
     timeout: 10000
 - longPressOn: "On it. The invitations agent has its pull request open.*"
 - assertVisible: "Thumbs up"
@@ -204,7 +204,7 @@ env:
 - takeScreenshot: managers-chat-quick-row-unreacted
 - tapOn: "Thumbs up"
 - extendedWaitUntil:
-    visible: "You and Grace Hopper reacted with thumbs up"
+    visible: "You, Grace Hopper, and Release manager reacted with thumbs up"
     timeout: 10000
 - longPressOn: "On it. The invitations agent has its pull request open.*"
 - tapOn: "More emoji…"
