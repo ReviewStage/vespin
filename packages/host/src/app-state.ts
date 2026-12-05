@@ -97,6 +97,7 @@ import type { WorkspaceToolsAnswer } from "@repo/features/workspace-tools-wire";
 import type { WorkspaceMachine, WorkspaceMembersAnswer } from "@repo/features/workspace-wire";
 import type { SessionReplayBootstrap } from "@repo/gateway/window-session";
 import { HOST_CAPABILITY, type HostCapability } from "@repo/settings";
+import type { PermissionCoach } from "@repo/settings/mac-permissions";
 import type { MicrophoneRoute, MicrophoneStatus } from "@repo/settings/microphone";
 import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import type { BuildCommit, UpdateSnapshot } from "@repo/settings/update";
@@ -821,6 +822,7 @@ export interface AppState {
   portForwarding: PortForwarding;
   mirrors: MirrorStandings;
   voiceCall: StandingCall | null;
+  permissionCoach: PermissionCoach | null;
 }
 
 export interface AppWindowFacts {

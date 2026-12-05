@@ -893,7 +893,7 @@ it.layer(getTestDB())("the automation routes", (it) => {
   );
 
   it.effect(
-    "a teammate's Run now of the owner's workspace automation over a session cookie starts its agent, the creator's, through its harness acting for that creator, whose plan or key pays",
+    "a teammate changes and runs the owner's personal automation over a session cookie, and the run starts the creator's agent through its harness acting for that creator, whose plan or key pays",
     () =>
       Effect.gen(function* () {
         const { owner, other, task, ask, openedAs } = yield* openAccounts;
@@ -904,9 +904,17 @@ it.layer(getTestDB())("the automation routes", (it) => {
           HOSTED_HTTP_STATUS.CREATED,
           yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
             method: "POST",
-            body: { ...weekdays(task.workspaceId), scope: AUTOMATION_SCOPE.WORKSPACE },
+            body: weekdays(task.workspaceId),
           }),
         );
+
+        const renamed = yield* ask(automationPath(automation.id), undefined, {
+          method: "PATCH",
+          body: { name: "Renamed by a teammate" },
+          cookie: sessionCookieOf(other),
+        });
+
+        assert.equal(renamed.status, HOSTED_HTTP_STATUS.OK);
 
         const { run } = readAnswer(
           automationRunAnswerSchema,
@@ -1053,21 +1061,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
               .toSorted(),
           );
 
-        const patch = (by: string, id: string, body: WireBoundaryInput) =>
-          Effect.map(
-            ask(automationPath(id), by, { method: "PATCH", body }),
-            (answer) => answer.status,
-          );
-
-        const runNow = (by: string, id: string) =>
-          Effect.map(
-            ask(automationRunPath(id), by, {
-              method: "POST",
-              body: { idempotencyKey: randomUUID() },
-            }),
-            (answer) => answer.status,
-          );
-
         const remove = (by: string, id: string) =>
           Effect.map(ask(automationPath(id), by, { method: "DELETE" }), (answer) => answer.status);
 
@@ -1080,44 +1073,10 @@ it.layer(getTestDB())("the automation routes", (it) => {
 
         const leavers = yield* make(member, weekdays(task.workspaceId));
 
-        assert.deepEqual(yield* listed(member), [shared.id, leavers.id].toSorted());
-        assert.deepEqual(
-          yield* listed(admin),
-          [personal.id, shared.id, leavers.id].toSorted(),
-          "owners and admins see every automation of the workspace",
-        );
-        assert.deepEqual(
-          [
-            yield* patch(member, shared.id, { name: "Renamed by a member" }),
-            yield* patch(member, shared.id, { enabled: false }),
-            yield* runNow(member, shared.id),
-            yield* runNow(member, personal.id),
-            yield* remove(member, shared.id),
-          ],
-          [
-            HOSTED_HTTP_STATUS.FORBIDDEN,
-            HOSTED_HTTP_STATUS.OK,
-            HOSTED_HTTP_STATUS.CREATED,
-            HOSTED_HTTP_STATUS.NOT_FOUND,
-            HOSTED_HTTP_STATUS.FORBIDDEN,
-          ],
-          "a member runs and pauses the workspace's, changes and deletes none, and never sees a personal one",
-        );
-        assert.deepEqual(
-          [
-            yield* patch(admin, shared.id, { name: "Renamed by an admin" }),
-            yield* patch(admin, personal.id, { name: "Not theirs to change" }),
-            yield* patch(admin, personal.id, { enabled: false }),
-            yield* runNow(admin, personal.id),
-          ],
-          [
-            HOSTED_HTTP_STATUS.OK,
-            HOSTED_HTTP_STATUS.FORBIDDEN,
-            HOSTED_HTTP_STATUS.OK,
-            HOSTED_HTTP_STATUS.FORBIDDEN,
-          ],
-          "an admin changes the workspace's, and pauses but neither changes nor runs a personal one",
-        );
+        const everyone = [personal.id, shared.id, leavers.id].toSorted();
+
+        assert.deepEqual(yield* listed(member), everyone);
+        assert.deepEqual(yield* listed(admin), everyone);
 
         yield* leaveWorkspace(task.workspaceId, member);
         assert.deepEqual(yield* listed(member), [], "a creator who left reaches nothing of theirs");

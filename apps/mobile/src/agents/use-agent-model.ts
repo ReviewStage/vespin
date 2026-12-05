@@ -1,11 +1,6 @@
 import { goalRuns } from "@repo/features/agent-goal-model";
 import { chooseFailureNote } from "@repo/features/agent-refusal-words";
-import {
-  modelsInWorkspace,
-  runtimeModelRule,
-  runtimeModels,
-  switchModels,
-} from "@repo/features/agent-runtime-models";
+import { runtimeModelRule, runtimeModels, switchModels } from "@repo/features/agent-runtime-models";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { choiceAtModel, effortLabel } from "@repo/features/model-effort";
 import { modelLabel, providerOf } from "@repo/features/model-label";
@@ -16,7 +11,7 @@ import type { FollowedAgent } from "@repo/host/app-state-reads";
 import type { ModelOption, PickOption, SpeedRowChoice } from "@repo/ui-native";
 import { useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
-import { effortOptions, modelOptions, useGeminiOn, useModelCatalog } from "../tasks/use-start.js";
+import { effortOptions, modelOptions, useModelCatalog } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
 import { useHeldTranscript, useKeepAgentChoice } from "./use-agent.js";
 
@@ -69,9 +64,7 @@ export function useAgentModelPick(
   const [note, setNote] = useState<string | undefined>(undefined);
   const writes = useRef(0);
   const keepChoice = useKeepAgentChoice(agentId);
-  const geminiOn = useGeminiOn(agent?.workspaceId);
-  const listed = read?.models ?? NO_MODELS;
-  const catalog = useMemo(() => modelsInWorkspace(listed, geminiOn), [listed, geminiOn]);
+  const catalog = read?.models ?? NO_MODELS;
   const runtime = agent?.runtime;
 
   const transcript = useHeldTranscript(agentId)?.rows;

@@ -3134,31 +3134,14 @@ test("list_automations, create_automation, update_automation, and delete_automat
     { machine: AGENT_MACHINE.VERCEL },
   );
 
-  assert.deepEqual((await teammate(AGENT_TOOL.LIST_AUTOMATIONS, {})).automations, []);
   assert.equal(
-    automationOf(
-      await update({
-        scope: "workspace",
-        agentId: null,
-      }),
-    ).scope,
+    automationOf(await update({ scope: "workspace", agentId: null })).scope,
     "workspace",
   );
-  assert.deepEqual(
-    await update({ name: "Mine now" }, teammate, "teammate-change"),
-    rejected(AUTOMATION_TOOL_REFUSAL.NOT_PERMITTED),
-  );
-  assert.deepEqual(
-    await update(
-      { runsOn: { machine: AGENT_MACHINE.DEVICE, device: "Nowhere" } },
-      teammate,
-      "teammate-machine",
-    ),
-    rejected(AUTOMATION_TOOL_REFUSAL.NOT_PERMITTED),
-  );
   assert.equal(
-    automationOf(await update({ enabled: true }, teammate, "teammate-toggle")).enabled,
-    true,
+    automationOf(await update({ prompt: "Changed by a teammate." }, teammate, "teammate-change"))
+      .prompt,
+    "Changed by a teammate.",
   );
 
   const teammateRan = await teammate(
@@ -3179,10 +3162,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
 
   assert.ok(Option.isSome(started) && started.value.userId === agents.caller.userId);
   assert.equal(agentSessions.sent.at(-1)?.headers.get(HEADER.ACCOUNT), agents.caller.userId);
-  assert.deepEqual(
-    await teammate(AGENT_TOOL.DELETE_AUTOMATION, { automationId: id }, "teammate-delete"),
-    rejected(AUTOMATION_TOOL_REFUSAL.NOT_PERMITTED),
-  );
 
   assert.deepEqual((await stranger(AGENT_TOOL.LIST_AUTOMATIONS, {})).automations, []);
   assert.deepEqual(

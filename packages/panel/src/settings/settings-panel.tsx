@@ -190,7 +190,6 @@ export function SettingsPanel({
       {view === SETTINGS_VIEW.THIS_MAC && panelView ? (
         <MachineCommandsSection
           view={panelView}
-          notifications={notifications}
           microphone={capabilities.includes(HOST_CAPABILITY.MICROPHONE) ? microphone : undefined}
         />
       ) : null}

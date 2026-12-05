@@ -1,5 +1,4 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { handedServers, switchedServers } from "@repo/features/agent-servers-model";
 import {
   type AutomationDraft,
@@ -166,7 +165,6 @@ import { useAgentWindow } from "../tasks/task-windows.js";
 import {
   effortOptions,
   modelOptions,
-  useGeminiOn,
   useModelCatalog,
   useRepositoryPick,
 } from "../tasks/use-start.js";
@@ -381,21 +379,13 @@ function ScheduleRows({
 }
 
 function ModelRows({
-  workspaceId,
   choice,
   onChoice,
 }: {
-  readonly workspaceId: string;
   readonly choice: ModelChoice | null;
   readonly onChoice: (choice: ModelChoice) => void;
 }) {
-  const listed = useModelCatalog()?.models;
-  const geminiOn = useGeminiOn(workspaceId);
-
-  const catalog = useMemo(
-    () => (listed === undefined ? undefined : modelsInWorkspace(listed, geminiOn)),
-    [listed, geminiOn],
-  );
+  const catalog = useModelCatalog()?.models;
 
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
   const shown = choice ?? fallback;
@@ -1282,11 +1272,7 @@ function EditorForm({
               />
             ) : (
               <>
-                <ModelRows
-                  workspaceId={workspace.id}
-                  choice={draft.choice}
-                  onChoice={(choice) => edit({ choice })}
-                />
+                <ModelRows choice={draft.choice} onChoice={(choice) => edit({ choice })} />
                 <ToggleRow
                   label={AUTOMATION_EDITOR_WORDS.MARK_DONE}
                   on={draft.archiveSuccessful}

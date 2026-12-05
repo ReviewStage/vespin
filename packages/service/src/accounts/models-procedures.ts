@@ -19,7 +19,7 @@ import {
   macsWithCursor,
   withCursorModels,
 } from "../providers/cursor-models.js";
-import { geminiOfferedTo, withGeminiModels } from "../providers/gemini-models.js";
+import { readsGemini, withGeminiModels } from "../providers/gemini-models.js";
 import { ModelCatalog, offeredToAccount } from "../providers/model-catalog.js";
 
 export interface ModelsProcedureSeams {
@@ -52,7 +52,7 @@ export function modelsProcedures(seams: ModelsProcedureSeams) {
         ? yield* (yield* CursorModelCatalog).forAccount(context.userId)
         : [];
 
-      const geminiOffered = yield* geminiOfferedTo(context.userId, context.request);
+      const geminiOffered = readsGemini(context.request);
 
       const offered = withGeminiModels(
         withCursorModels(offeredToAccount(models, fastOffer), cursorOn, cursorModels),

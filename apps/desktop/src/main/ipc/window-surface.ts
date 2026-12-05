@@ -22,6 +22,7 @@ import { Effect } from "effect";
 import type { WebContents } from "electron";
 import type { ReportHandlers } from "../bridge-host";
 import type { MicrophoneRouteWatch } from "../native/microphone-route";
+import type { NotificationPrompt } from "../window/notification-prompt";
 import type { PanelManager } from "../window/panel-manager";
 import type { PermissionGuideWindow } from "../window/permission-guide-window";
 
@@ -53,6 +54,7 @@ interface WindowSurfaceDependencies {
   tellVoiceCall: (sender: WebContents, call: StandingCall | null) => void;
   pressVoiceCall: (sender: WebContents, press: VoiceCallPress) => boolean;
   permissionGuide: Pick<PermissionGuideWindow, "open" | "close" | "drag" | "art">;
+  notificationPrompt: Pick<NotificationPrompt, "ask">;
 }
 
 type WindowSurfaceActKind = (typeof WINDOW_SURFACE_ACT_KIND)[keyof typeof WINDOW_SURFACE_ACT_KIND];
@@ -115,6 +117,9 @@ export function windowSurfaceProcedures(
         "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
       ),
     ),
+    [WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_REQUEST]: surfacePort[
+      WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_REQUEST
+    ].handler(() => dependencies.notificationPrompt.ask()),
     [WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_OPEN]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_OPEN
     ].handler(({ input }) => dependencies.permissionGuide.open(input.permission)),

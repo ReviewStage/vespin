@@ -255,26 +255,13 @@ export function failedRunToldTo(userId: string): SQL | undefined {
 }
 
 function allowedTo(userId: string, access: AutomationAccess, id?: string): SQL | undefined {
-  const mine = eq(automation.userId, userId);
-  const shared = eq(automation.scope, AUTOMATION_SCOPE.WORKSPACE);
-
-  const managing = memberOfAutomationWorkspace(userId, true);
-
-  const rule = (() => {
-    switch (access) {
-      case AUTOMATION_ACCESS.READ:
-      case AUTOMATION_ACCESS.TOGGLE:
-        return or(mine, shared, managing);
-      case AUTOMATION_ACCESS.CHANGE:
-        return or(mine, and(shared, managing));
-      case AUTOMATION_ACCESS.RUN:
-        return or(mine, shared);
-      case AUTOMATION_ACCESS.DELETE:
-        return or(mine, managing);
-      case AUTOMATION_ACCESS.TAKE_OVER:
-        return and(managing, not(memberOfAutomationWorkspace(automation.userId)));
-    }
-  })();
+  const rule =
+    access === AUTOMATION_ACCESS.TAKE_OVER
+      ? and(
+          memberOfAutomationWorkspace(userId, true),
+          not(memberOfAutomationWorkspace(automation.userId)),
+        )
+      : undefined;
 
   return and(
     id === undefined ? undefined : eq(automation.id, id),
