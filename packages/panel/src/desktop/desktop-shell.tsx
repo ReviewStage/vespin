@@ -68,7 +68,7 @@ import {
   useInboxDoor,
   useVersionHistoryDoor,
 } from "../places/routed-doors.js";
-import { ROUTED_PLACE, type RoutedPlace } from "../places/routed-places.js";
+import { ROUTED_PLACE, type RoutedPlace, useRoutesLeft } from "../places/routed-places.js";
 import type { NavigationHistory, WindowHistory } from "../places/window-history.js";
 import type { SettingsPanelProps } from "../settings/settings-panel.js";
 import { type HiddenColumns, hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -941,7 +941,33 @@ export function DesktopShell({
   );
 }
 
+interface LeftPageHeld {
+  readonly places: ShellPlacesInput;
+  readonly mentionedAgents: React.ComponentProps<typeof MentionedAgents>["value"];
+  readonly chipCards: React.ComponentProps<typeof ChipCards>["value"];
+}
+
+function LeftPageHold(drawn: LeftPageHeld): React.JSX.Element {
+  const left = useRoutesLeft();
+  const held = useRef(drawn);
+
+  if (!left) held.current = drawn;
+  const { places, mentionedAgents, chipCards } = held.current;
+
+  return (
+    <ShellPlacesContext value={places}>
+      <MentionedAgents value={mentionedAgents}>
+        <ChipCards value={chipCards}>
+          <Outlet />
+        </ChipCards>
+      </MentionedAgents>
+    </ShellPlacesContext>
+  );
+}
+
 export function ShellPlaces(): React.JSX.Element {
+  const places = useShellPlaces();
+
   const {
     tab,
     onTabChange,
@@ -961,7 +987,7 @@ export function ShellPlaces(): React.JSX.Element {
     inboxKept,
     phoneAccount,
     watched,
-  } = useShellPlaces();
+  } = places;
 
   const { account } = settings;
   useFocusHandedBack(focusHolder);
@@ -1016,11 +1042,7 @@ export function ShellPlaces(): React.JSX.Element {
             inert={drawerOver || phoneTasks}
             data-inbox-shown={String(inboxOpen)}
           >
-            <MentionedAgents value={mentionedAgents}>
-              <ChipCards value={chipCards}>
-                <Outlet />
-              </ChipCards>
-            </MentionedAgents>
+            <LeftPageHold places={places} mentionedAgents={mentionedAgents} chipCards={chipCards} />
             {inboxOpen || inboxKept ? (
               <KeptPage
                 shown={inboxOpen}
