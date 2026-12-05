@@ -47,6 +47,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { ACTOR_SIZE, actorMarkWidth } from "../actor-ref.js";
 import { useAdminView } from "../admin/admin-route.js";
 import { AdminCollectionPage, AdminPlaceFrameProvider } from "../admin/chrome/page-header.js";
@@ -594,12 +595,35 @@ function KeptPage({
 
   const held = useRef({ page, look });
   const settled = useDeferredValue(shown);
+  const [pressed, setPressed] = useState(false);
 
-  if (shown && (settled || !sameLook(held.current.look, look))) held.current = { page, look };
+  if (!shown && pressed) setPressed(false);
+
+  if (shown && (settled || pressed || !sameLook(held.current.look, look))) {
+    held.current = { page, look };
+  }
+
+  const behind = shown && held.current.page !== page;
+  const area = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    const within = area.current;
+
+    if (!behind || within === null) return undefined;
+    const catchUp = () => flushSync(() => setPressed(true));
+
+    within.addEventListener("pointerdown", catchUp, true);
+    window.addEventListener("keydown", catchUp, true);
+
+    return () => {
+      within.removeEventListener("pointerdown", catchUp, true);
+      window.removeEventListener("keydown", catchUp, true);
+    };
+  }, [behind]);
 
   return (
     <Activity mode={shown ? "visible" : "hidden"}>
-      <div className="contents" inert={held.current.page !== page}>
+      <div ref={area} className="contents">
         {held.current.page}
       </div>
     </Activity>
