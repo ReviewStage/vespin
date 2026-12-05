@@ -224,7 +224,7 @@ function standInRoute(of: SearchFoundKind, id: string): string | undefined {
     case SEARCH_FOUND_KIND.TASKS:
       return taskRoute({ id });
     case SEARCH_FOUND_KIND.INBOX:
-      return undefined;
+      return iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, taskId: undefined, itemId: id });
     case SEARCH_FOUND_KIND.AGENTS:
       return iosAgentRoute(id);
   }

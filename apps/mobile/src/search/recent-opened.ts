@@ -1,3 +1,4 @@
+import type { SearchFoundKind } from "@repo/features/search-found-model";
 import {
   type RecentOpened,
   recentKeptSchema,
@@ -26,6 +27,15 @@ export function forgetRecentOpened(): void {
   if (recent.read().length === 0) return;
 
   keep([]);
+}
+
+export function forgetOpened(kind: SearchFoundKind, ids: readonly string[]): void {
+  const kept = recent.read();
+  const left = kept.filter((opened) => opened.kind !== kind || !ids.includes(opened.id));
+
+  if (left.length === kept.length) return;
+
+  keep(left);
 }
 
 export function useRecentOpened(): readonly RecentOpened[] {

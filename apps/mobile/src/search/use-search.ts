@@ -26,7 +26,7 @@ import { HELD_STANDING } from "@repo/host/held-read";
 import { type ReadWindow, WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
-import { useDeferredValue, useMemo } from "react";
+import { useDeferredValue, useEffect, useMemo } from "react";
 import { useWorkspaceAutomations } from "../automations/use-automations.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
@@ -47,7 +47,7 @@ import {
   useTasksWorkspace,
   useWaiting,
 } from "../tasks/use-tasks.js";
-import { useRecentOpened } from "./recent-opened.js";
+import { forgetOpened, useRecentOpened } from "./recent-opened.js";
 
 const NO_IDS: readonly string[] = [];
 
@@ -57,8 +57,8 @@ function selectListStatus(state: AppStateSnapshot): TasksRead {
   return state.tasks.listStatus;
 }
 
-function windowUnsettled(read: ReadWindow<unknown>): boolean {
-  return read.status === WINDOW_READ.READING || (read.status === WINDOW_READ.ROWS && !read.settled);
+function windowUnanswered(read: ReadWindow<unknown>): boolean {
+  return read.status !== WINDOW_READ.ROWS || !read.settled;
 }
 
 function standIn(opened: RecentOpened, pending: boolean): RecentStandIn | undefined {
@@ -327,9 +327,18 @@ export function useSearchRecent(): SearchRecent {
 
   const pullRequests = useAgentPullRequestsOf(reading ? recentIds.agents : NO_IDS);
   const waiting = useWaiting(workspace?.id);
-  const agentsPending = windowUnsettled(agentsRead);
-  const tasksPending = windowUnsettled(tasksRead);
+  const agentsPending = windowUnanswered(agentsRead);
+  const tasksPending = windowUnanswered(tasksRead);
   const inboxPending = inbox.held === HELD_STANDING.NEVER;
+
+  const archivedAgents = useMemo(
+    () => listedAgents.flatMap((agent) => (agent.archivedAt === undefined ? [] : [agent.id])),
+    [listedAgents],
+  );
+
+  useEffect(() => {
+    if (archivedAgents.length > 0) forgetOpened(SEARCH_FOUND_KIND.AGENTS, archivedAgents);
+  }, [archivedAgents]);
 
   const found = useMemo(() => {
     const tasksById = new Map(listedTasks.map((task) => [task.id, task]));
