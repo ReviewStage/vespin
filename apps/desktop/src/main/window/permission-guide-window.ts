@@ -121,9 +121,13 @@ export class PermissionGuideWindow {
 
     if (now !== fitted) window.setSize(width, fitted, false);
 
-    if (this.#placed !== undefined && !this.#pinned) this.#place(window, this.#placed);
+    if (this.#last !== null && !this.#pinned) this.#place(window, this.#last);
 
     return true;
+  }
+
+  paneOpened(permission: GuidedPermission): void {
+    this.#permission = permission;
   }
 
   art(): Promise<PermissionArt> {
@@ -327,9 +331,9 @@ export class PermissionGuideWindow {
       if (window !== this.#window) return;
       this.#ready = true;
 
-      if (this.#placed !== undefined) {
-        this.#place(window, this.#placed);
-        this.#coach(this.#placed);
+      if (this.#last !== null) {
+        this.#place(window, this.#last);
+        this.#coach(this.#last);
       }
     });
     window.on("will-move", () => {

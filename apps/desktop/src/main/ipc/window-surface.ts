@@ -54,7 +54,10 @@ interface WindowSurfaceDependencies {
   tellHandoff: (sender: WebContents, activity: HandoffActivity | null) => void;
   tellVoiceCall: (sender: WebContents, call: StandingCall | null) => void;
   pressVoiceCall: (sender: WebContents, press: VoiceCallPress) => boolean;
-  permissionGuide: Pick<PermissionGuideWindow, "open" | "close" | "drag" | "fit" | "art">;
+  permissionGuide: Pick<
+    PermissionGuideWindow,
+    "open" | "close" | "drag" | "fit" | "art" | "paneOpened"
+  >;
   notificationPrompt: Pick<NotificationPrompt, "ask">;
   notificationSettingsUrl: () => string;
 }
@@ -138,7 +141,10 @@ export function windowSurfaceProcedures(
     }),
     [WINDOW_SURFACE_ACT_KIND.PERMISSION_PANE_OPEN]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.PERMISSION_PANE_OPEN
-    ].handler(({ input }) => dependencies.openExternal(GUIDED_PERMISSION_PANE[input.permission])),
+    ].handler(async ({ input }) => {
+      await dependencies.openExternal(GUIDED_PERMISSION_PANE[input.permission]);
+      dependencies.permissionGuide.paneOpened(input.permission);
+    }),
     [WINDOW_SURFACE_ACT_KIND.PERMISSION_ART]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.PERMISSION_ART
     ].handler(() => dependencies.permissionGuide.art()),
