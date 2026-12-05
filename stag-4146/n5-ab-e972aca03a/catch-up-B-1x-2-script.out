@@ -1,0 +1,14 @@
+seeding a busy account at 1x
+
+> @repo/busy-account@0.24.0 seed /Users/deanstratakos/vespin-mini-rig/wt/n5ab-B/tools/busy-account
+> tsx seed.ts --out /var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/tmp.OSMXWtukXQ --scale 1
+
+busy account at 1x: 3240 plans, 4831 agents, 639 Inbox threads (419 on old tasks read alone), 171 kept; local copy at /var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/tmp.OSMXWtukXQ/accounts/stub-account/local.sqlite, answers at /var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/tmp.OSMXWtukXQ/busy-account (Inbox whole 4.8 MB, what waits with its old tasks' rows 1.5 MB)
+signing the stub's account in
+answering as the busy account from http://127.0.0.1:53712
+launching cold as the busy account for 190s
+stub cpu 1054 ms
+app:ready {"launch_ms":832.8434999883175,"process_ms":2354.5241640508175,"local_ms":234.259457975626,"started_ms":236.34316597878933,"screens_ms":849.3702079802752,"inbox_ms":244.0562079846859,"kept_rows_ms":741.3940829783678,"active_ms":132.7919579744339,"first_rows":"kept"}
+launch stages {"evaluated":190.28799998760223,"account":225.88720798492432,"gateAccess":227.5203329771757,"local":234.259457975626,"started":236.34316597878933,"committed":243.5514159798622,"inbox":244.0562079846859,"kept":280.5004159808159,"keptTold":637.1528329849243,"keptRows":741.3940829783678,"rowsDrawn":844.6913329809904,"screens":849.3702079802752,"inboxSent":1132.9984999746084,"gateTasks":1270.270582973957,"gateWorkspaces":1271.1453749835491,"gateAgents":1272.052249982953,"gateOpen":1272.4526659846306,"inboxAnswered":6140.173707976937}
+launch:load {"long_tasks":30,"long_task_ms":5000,"cold_reads":0,"cold_read_ms":250,"load_window":"whole","app_build":"1"}
+busy exit 0

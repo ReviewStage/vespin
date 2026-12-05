@@ -1,0 +1,133 @@
+{
+ "hold": {
+  "start_s": 10.631,
+  "ms": 906
+ },
+ "offset_ms": 119802387,
+ "hermes_samples": 626,
+ "hermes_busy": 626,
+ "top_self": [
+  [
+   "[Native] mapPrototypeGet",
+   66
+  ],
+  [
+   "aW (node_modules/@tanstack/db/dist/esm/collection/state.js:108)",
+   63
+  ],
+  [
+   "ak (node_modules/@tanstack/db/dist/esm/collection/state.js:91)",
+   55
+  ],
+  [
+   "get (node_modules/@tanstack/db/dist/esm/collection/state.js:184)",
+   51
+  ],
+  [
+   "[GC Young Gen]",
+   30
+  ],
+  [
+   "[Native] arrayPrototypeFlatMap",
+   24
+  ],
+  [
+   "key (apps/mobile/src/host/host-provider.tsx:195)",
+   18
+  ],
+  [
+   "[Native] arrayPrototypeEvery",
+   16
+  ],
+  [
+   "bestFitFormatMatcherScore (node_modules/@formatjs/intl-datetimeformat/polyfill.js:1871)",
+   16
+  ],
+  [
+   "get (node_modules/@tanstack/db/dist/esm/SortedMap.js:117)",
+   15
+  ]
+ ],
+ "top_incl": [
+  [
+   "[root]",
+   626
+  ],
+  [
+   "runLoop (node_modules/effect/dist/internal/effect.js:437)",
+   479
+  ],
+  [
+   "evaluate (node_modules/effect/dist/internal/effect.js:400)",
+   479
+  ],
+  [
+   "(/var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/expo-bundler-0.02793478126417892-1796437759535/index.js:20942:23) (node_modules/effect/dist/internal/effect.js:726)",
+   479
+  ],
+  [
+   "(/var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/expo-bundler-0.02793478126417892-1796437759535/index.js:293567:27) (packages/runtime/src/effect/budgeted-scheduler.ts:55)",
+   479
+  ],
+  [
+   "_loop (node_modules/effect/dist/internal/effect.js:451)",
+   479
+  ],
+  [
+   "run (packages/runtime/src/effect/budgeted-scheduler.ts:34)",
+   479
+  ],
+  [
+   "runTasks (node_modules/effect/dist/Scheduler.js:181)",
+   479
+  ],
+  [
+   "afterScheduled (node_modules/effect/dist/Scheduler.js:171)",
+   479
+  ],
+  [
+   "(/var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/expo-bundler-0.02793478126417892-1796437759535/index.js:20916:40) (node_modules/effect/dist/internal/effect.js:700)",
+   459
+  ],
+  [
+   "andThenCont (node_modules/effect/dist/internal/effect.js:1053)",
+   459
+  ],
+  [
+   "(/var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/expo-bundler-0.02793478126417892-1796437759535/index.js:775230:134) (packages/host/src/live-collection.ts:55)",
+   459
+  ],
+  [
+   "completeSubscribersUnsafe (node_modules/effect/dist/PubSub.js:2126)",
+   426
+  ],
+  [
+   "strategyCompleteSubscribersUnsafe (node_modules/effect/dist/PubSub.js:2242)",
+   426
+  ],
+  [
+   "(/var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/expo-bundler-0.02793478126417892-1796437759535/index.js:127925:46) (node_modules/effect/dist/PubSub.js:820)",
+   426
+  ],
+  [
+   "(/var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/expo-bundler-0.02793478126417892-1796437759535/index.js:21022:27) (node_modules/effect/dist/internal/effect.js:806)",
+   426
+  ],
+  [
+   "strategyCompletePollersUnsafe (node_modules/effect/dist/PubSub.js:2233)",
+   426
+  ],
+  [
+   "completePollersUnsafe (node_modules/effect/dist/PubSub.js:2123)",
+   426
+  ],
+  [
+   "doneUnsafe (node_modules/effect/dist/Deferred.js:706)",
+   426
+  ],
+  [
+   "(/var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/expo-bundler-0.02793478126417892-1796437759535/index.js:4937:24) (node_modules/effect/dist/Function.js:79)",
+   426
+  ]
+ ]
+}

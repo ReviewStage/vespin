@@ -1,0 +1,65 @@
+vjn5ab2 - N5 paged reads A/B (STAG-4188, gates #10890), Mac Mini 5f575561, Dec 5 2026 UTC
+A = main 211f1cf8fff2377c5c6465a1386a3663f4e7e203
+B = agent/host-read-paged-whole-reads e972aca03a06fbd790e530e18b566d27176e988f (#10890 merged onto 211f1cf8ff; 9 JS/TS files, HOSTED_API_VERSION 15)
+Base: Vprof-211f1cf8ff.app (main 211f1cf8ff + modules/rig-hermes-profile 209261b4da, native Release sim build); each arm a JS bundle (expo export:embed --bytecode) over a copy; native fingerprint 6a1717170513456d473dadbe001a5c1464f4a451 matched for both arms
+Device: "Rig iPhone 18 Pro n5ab" EB8EAFA4-F6FF-42CB-A08D-ABF81B2F2084, iOS 27.2 (24B8117), ConnectHardwareKeyboard=false; busy account synthetic data, out-of-process stub
+Runs: apps/mobile/scripts/busy-account.sh --scale N [--empty] --trace [--hermes-profile on store-reset round 1] [--seconds 600 at 3x]; terminate/uninstall/reinstall before each round; alternating A then B
+JS holds: jsholdsmin rule (threads matching javascript|hermes, running; gaps <=3 ms; length last-first+1; t0 = first JS sample), window 0-190 s (0-600 s at 3x). Script: holds.py
+Load gate: each round started only with no other simulator booted, no xcodebuild, 1-min load < 10. No round started above 10; none redone. Top process throughout: mediaanalysisd (host, not ours).
+
+round	start_utc	end_utc	load_start	load_end	first_rows(rowsDrawn ms)	keptRows ms	app_ready launch_ms	screens ms	inboxAnswered ms	total_js ms	>50ms count	>50ms total	longest ms (at s)	>16ms count	stub_cpu ms
+3x-A-3x-1	2026-12-05T03:23:47Z	2026-12-05T03:34:28Z	4.13	6.65	36861	5328	36274	1531	3644	56973	162	32504	4548 (31.143)	212	2391
+3x-B-3x-1	2026-12-05T03:34:38Z	2026-12-05T03:45:20Z	6.53	4.46	1896	1369	1806	1463	1043	51443	154	30416	1014 (64.088)	315	3397
+catch-up-A-1x-1	2026-12-05T03:00:49Z	2026-12-05T03:04:33Z	3.73	6.20	853	750	843	858	6300	12247	48	7199	838 (1.9)	75	1010
+catch-up-A-1x-2	2026-12-05T03:08:28Z	2026-12-05T03:12:14Z	3.43	6.28	916	758	906	920	6429	12256	49	6917	803 (1.902)	77	1008
+catch-up-A-1x-3	2026-12-05T03:16:08Z	2026-12-05T03:19:52Z	4.55	8.26	895	786	885	902	6179	12304	49	6932	721 (1.974)	71	1059
+catch-up-B-1x-1	2026-12-05T03:04:38Z	2026-12-05T03:08:22Z	6.51	3.64	897	769	885	902	6189	13355	52	7199	823 (1.982)	71	1052
+catch-up-B-1x-2	2026-12-05T03:12:19Z	2026-12-05T03:16:03Z	5.93	4.69	845	741	833	849	6140	12267	49	6998	809 (1.957)	78	1054
+catch-up-B-1x-3	2026-12-05T03:19:58Z	2026-12-05T03:23:41Z	8.48	4.06	868	765	857	872	6140	13662	50	6930	823 (1.91)	75	1090
+store-reset-A-1x-1	2026-12-05T02:37:45Z	2026-12-05T02:41:33Z	7.81	6.30	12199	4251	11997	1491	3706	16768	55	7592	906 (10.631)	74	1206
+store-reset-A-1x-2	2026-12-05T02:45:30Z	2026-12-05T02:49:14Z	4.07	4.35	12139	4223	11944	1481	3680	13831	51	7647	950 (10.938)	74	1170
+store-reset-A-1x-3	2026-12-05T02:53:10Z	2026-12-05T02:56:53Z	5.21	4.78	12135	4234	11939	1462	3671	15615	52	7670	877 (10.933)	74	1162
+store-reset-B-1x-1	2026-12-05T02:41:39Z	2026-12-05T02:45:24Z	7.00	3.64	1614	1338	1514	1579	1060	17487	53	7309	524 (22.329)	122	1467
+store-reset-B-1x-2	2026-12-05T02:49:19Z	2026-12-05T02:53:04Z	4.40	4.88	1590	1186	1487	1558	1066	16159	55	7531	512 (22.313)	115	1459
+store-reset-B-1x-3	2026-12-05T02:56:59Z	2026-12-05T03:00:43Z	4.79	3.80	1580	1329	1534	1611	1149	13856	56	7583	346 (21.353)	111	1372
+
+MEDIANS per scenario/arm (3x: one round each)
+store-reset-1x A: rowsDrawn 12139  launch_ms 11944  total_js 15615  >50ms 52 / 7647 ms  longest 906  >16ms 74  stub_cpu 1170
+store-reset-1x B: rowsDrawn 1590  launch_ms 1514  total_js 16159  >50ms 55 / 7531 ms  longest 512  >16ms 115  stub_cpu 1459
+  gate: first rows sooner True; longest shorter True; total JS B/A 1.03 (<=1.5 True) => B PASSES
+catch-up-1x A: rowsDrawn 895  launch_ms 885  total_js 12256  >50ms 49 / 6932 ms  longest 803  >16ms 75  stub_cpu 1010
+catch-up-1x B: rowsDrawn 868  launch_ms 857  total_js 13355  >50ms 50 / 6998 ms  longest 823  >16ms 75  stub_cpu 1054
+  gate: first rows sooner True; longest shorter False; total JS B/A 1.09 (<=1.5 True) => B FAILS (longest hold)
+3x-3x A: rowsDrawn 36861  launch_ms 36274  total_js 56973  >50ms 162 / 32504 ms  longest 4548  >16ms 212  stub_cpu 2391
+3x-3x B: rowsDrawn 1896  launch_ms 1806  total_js 51443  >50ms 154 / 30416 ms  longest 1014  >16ms 315  stub_cpu 3397
+  gate: first rows sooner True; longest shorter True; total JS B/A 0.90 (<=1.5 True) => B PASSES
+
+JS-thread-only recount of the Hermes-profiled rounds (the hermes-sampling-profiler thread also matches javascript|hermes):
+store-reset-A-1x-1 JS thread only: total_js 15010  >50ms 55 / 7582 ms  longest 906 at 10.631 s  >16ms 73
+store-reset-B-1x-1 JS thread only: total_js 15912  >50ms 53 / 7289 ms  longest 524 at 22.329 s  >16ms 122
+
+Top 10 self-time JS functions under each arm longest hold (store-reset round 1, Hermes profile aligned to the time-profile; symbolicated with sourcemap-js-<arm>.map from expo export:embed --minify false, whose line:col match the profile frames; [Native] frames are Hermes builtins):
+Arm A: hold at 10.631 s, 906 ms; 626 Hermes samples
+    66  [Native] mapPrototypeGet
+    63  aW (node_modules/@tanstack/db/dist/esm/collection/state.js:108)
+    55  ak (node_modules/@tanstack/db/dist/esm/collection/state.js:91)
+    51  get (node_modules/@tanstack/db/dist/esm/collection/state.js:184)
+    30  [GC Young Gen]
+    24  [Native] arrayPrototypeFlatMap
+    18  key (apps/mobile/src/host/host-provider.tsx:195)
+    16  [Native] arrayPrototypeEvery
+    16  bestFitFormatMatcherScore (node_modules/@formatjs/intl-datetimeformat/polyfill.js:1871)
+    15  get (node_modules/@tanstack/db/dist/esm/SortedMap.js:117)
+Arm B: hold at 22.329 s, 524 ms; 336 Hermes samples
+    30  [GC Young Gen]
+    24  [Native] stringPrototypeLocaleCompare
+    20  aW (node_modules/@tanstack/db/dist/esm/collection/state.js:108)
+    16  get (node_modules/@tanstack/db/dist/esm/collection/state.js:184)
+    13  ak (node_modules/@tanstack/db/dist/esm/collection/state.js:91)
+    11  [Native] mapPrototypeGet
+     8  [Native] hermesBuiltinCopyDataProperties
+     7  [Native] arrayPrototypeSort
+     7  [Native] arrayPrototypeSplice
+     7  [Native] arrayPrototypeFlatMap
+
+Files: <round>-*.json, <round>-holds-all.txt, <round>-stub-cpu-ms, <round>-script.out, <round>-load.txt; store-reset-<arm>-1x-1.cpuprofile (Hermes); sourcemap-hbc-<arm>.map.gz (expo export .hbc.map) and sourcemap-js-<arm>.map.gz; summary.txt; the scripts. No time-profile.xml.gz (kept on the Mini under ~/vespin-mini-rig/out/n5ab/).

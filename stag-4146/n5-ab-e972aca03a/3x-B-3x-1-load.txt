@@ -1,0 +1,17 @@
+start_utc 2026-12-05T03:34:38Z
+start_uptime 22:34  up 1 day, 11:45, 4 users, load averages: 6.53 5.60 5.67
+start_top
+254.8 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 50.0 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/diagnosticd
+ 42.6 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/installd
+ 34.0 /usr/libexec/diagnosticd
+ 28.4 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/linkd
+end_utc 2026-12-05T03:45:20Z
+end_uptime 22:45  up 1 day, 11:56, 4 users, load averages: 4.46 4.50 4.98
+end_top
+230.1 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 29.0 /usr/libexec/textunderstandingd
+ 21.4 /Users/deanstratakos/Library/Developer/CoreSimulator/Devices/EB8EAFA4-F6FF-42CB-A08D-ABF81B2F2084/data/Containers/Bundle/Application/B43A5127-0BB4-48AA-9FFE-1431B11D1890/dev.vespin.ios-1796441688258.app/Vespin
+ 17.2 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+  9.9 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds
+othersims_end 0 builds_end 0

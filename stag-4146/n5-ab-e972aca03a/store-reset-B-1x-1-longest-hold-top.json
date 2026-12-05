@@ -1,0 +1,133 @@
+{
+ "hold": {
+  "start_s": 22.329,
+  "ms": 524
+ },
+ "offset_ms": 120033589,
+ "hermes_samples": 336,
+ "hermes_busy": 336,
+ "top_self": [
+  [
+   "[GC Young Gen]",
+   30
+  ],
+  [
+   "[Native] stringPrototypeLocaleCompare",
+   24
+  ],
+  [
+   "aW (node_modules/@tanstack/db/dist/esm/collection/state.js:108)",
+   20
+  ],
+  [
+   "get (node_modules/@tanstack/db/dist/esm/collection/state.js:184)",
+   16
+  ],
+  [
+   "ak (node_modules/@tanstack/db/dist/esm/collection/state.js:91)",
+   13
+  ],
+  [
+   "[Native] mapPrototypeGet",
+   11
+  ],
+  [
+   "[Native] hermesBuiltinCopyDataProperties",
+   8
+  ],
+  [
+   "[Native] arrayPrototypeSort",
+   7
+  ],
+  [
+   "[Native] arrayPrototypeSplice",
+   7
+  ],
+  [
+   "[Native] arrayPrototypeFlatMap",
+   7
+  ]
+ ],
+ "top_incl": [
+  [
+   "[root]",
+   336
+  ],
+  [
+   "evaluate (node_modules/effect/dist/internal/effect.js:400)",
+   214
+  ],
+  [
+   "(/var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/expo-bundler-0.4917861234090166-1796437805728/index.js:20916:40) (node_modules/effect/dist/internal/effect.js:700)",
+   214
+  ],
+  [
+   "runLoop (node_modules/effect/dist/internal/effect.js:437)",
+   214
+  ],
+  [
+   "(/var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/expo-bundler-0.4917861234090166-1796437805728/index.js:23131:45) (node_modules/effect/dist/internal/effect.js:2887)",
+   214
+  ],
+  [
+   "andThenCont (node_modules/effect/dist/internal/effect.js:1053)",
+   214
+  ],
+  [
+   "_loop (node_modules/effect/dist/internal/effect.js:451)",
+   214
+  ],
+  [
+   "(/var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/expo-bundler-0.4917861234090166-1796437805728/index.js:21022:27) (node_modules/effect/dist/internal/effect.js:806)",
+   214
+  ],
+  [
+   "(/var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/expo-bundler-0.4917861234090166-1796437805728/index.js:775241:134) (packages/host/src/live-collection.ts:55)",
+   214
+  ],
+  [
+   "(/var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/expo-bundler-0.4917861234090166-1796437805728/index.js:785557:26) (packages/host/src/task-list-collections.ts:453)",
+   183
+  ],
+  [
+   "doneUnsafe (node_modules/effect/dist/Deferred.js:706)",
+   180
+  ],
+  [
+   "(/var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/expo-bundler-0.4917861234090166-1796437805728/index.js:4937:24) (node_modules/effect/dist/Function.js:79)",
+   180
+  ],
+  [
+   "(/var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/expo-bundler-0.4917861234090166-1796437805728/index.js:20914:37) (node_modules/effect/dist/internal/effect.js:698)",
+   180
+  ],
+  [
+   "strategyCompleteSubscribersUnsafe (node_modules/effect/dist/PubSub.js:2242)",
+   180
+  ],
+  [
+   "(/var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/expo-bundler-0.4917861234090166-1796437805728/index.js:127925:46) (node_modules/effect/dist/PubSub.js:820)",
+   180
+  ],
+  [
+   "strategyCompletePollersUnsafe (node_modules/effect/dist/PubSub.js:2233)",
+   180
+  ],
+  [
+   "completePollersUnsafe (node_modules/effect/dist/PubSub.js:2123)",
+   180
+  ],
+  [
+   "completeSubscribersUnsafe (node_modules/effect/dist/PubSub.js:2126)",
+   180
+  ],
+  [
+   "(/var/folders/56/zlpzqxhn1_522w7w3q683hk80000gn/T/expo-bundler-0.4917861234090166-1796437805728/index.js:820747:49) (packages/host/src/client/app-state-store.ts:117)",
+   179
+  ],
+  [
+   "update (packages/host/src/client/app-state-store.ts:67)",
+   179
+  ]
+ ]
+}
