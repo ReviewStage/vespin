@@ -7,7 +7,11 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Inbox [1-9][0-9]*"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Release manager"
+    direction: DOWN
     timeout: 30000
 - waitForAnimationToEnd
 - launchApp:
