@@ -6,7 +6,8 @@ import { parseArgs } from "node:util";
 interface Scene {
   readonly label: string;
   readonly address: string;
-  readonly setup: string | undefined;
+  readonly once: string | undefined;
+  readonly before: string | undefined;
   readonly press: string | undefined;
   readonly back: string | undefined;
 }
@@ -285,6 +286,11 @@ async function takeStep(
   step: number,
   settle: number,
 ): Promise<StepCost> {
+  if (scene.before !== undefined) {
+    await page.evaluate(scene.before);
+    await page.waitForTimeout(settle);
+  }
+
   const place =
     scene.press === undefined
       ? undefined
@@ -351,8 +357,8 @@ async function timeScene(
     });
     await page.waitForTimeout(3000);
 
-    if (scene.setup !== undefined) {
-      await page.evaluate(scene.setup);
+    if (scene.once !== undefined) {
+      await page.evaluate(scene.once);
       await page.waitForTimeout(3000);
     }
 
@@ -501,6 +507,8 @@ const { values } = parseArgs({
     build: { type: "string", multiple: true },
     scene: { type: "string", multiple: true },
     setup: { type: "string", multiple: true },
+    once: { type: "string", multiple: true },
+    before: { type: "string", multiple: true },
     press: { type: "string", multiple: true },
     back: { type: "string", multiple: true },
     rounds: { type: "string", default: "3" },
@@ -520,7 +528,8 @@ if (values.help || values.build === undefined || values.scene === undefined) {
 
   --build    a served build: before=http://localhost:4310 (one or more)
   --scene    an address under each build: open=/app?fixture=tasks-open&scale=large&move=task&every=0
-  --setup    label=<script> run on that scene's page once it stands, a step to another place say
+  --once     label=<script> run once on that scene's page as it first stands, never again between steps
+  --before   label=<script> run before every step, untimed, then --settle waited: where each press must start
   --press    label=<selector> steps that scene by clicking the elements it matches in turn, timing each press to its paint
   --back     label=<selector> clicks the elements it matches in turn after each press, untimed, to stand the window back
   --rounds   interleaved rounds (3)      --steps   steps timed per page (20)
@@ -541,7 +550,15 @@ const builds = values.build.map((flag) => {
   return { label, base: value };
 });
 
-const setups = byLabel(values.setup, "setup");
+if (values.setup !== undefined) {
+  say(
+    "--setup is gone: --once runs a script once as the page stands, --before runs one before every step.",
+  );
+  process.exit(1);
+}
+
+const onces = byLabel(values.once, "once");
+const befores = byLabel(values.before, "before");
 const presses = byLabel(values.press, "press");
 const backs = byLabel(values.back, "back");
 
@@ -551,7 +568,8 @@ const scenes: Scene[] = values.scene.map((flag) => {
   return {
     label,
     address: value,
-    setup: setups.get(label),
+    once: onces.get(label),
+    before: befores.get(label),
     press: presses.get(label),
     back: backs.get(label),
   };

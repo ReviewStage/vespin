@@ -72,12 +72,13 @@ node tools/bench/bench.ts \
   --build before=http://localhost:4310 --build after=http://localhost:4311 \
   --scene 'task=/app?fixture=tasks-open&scale=large&move=task&every=0' \
   --scene 'overview=/app?fixture=tasks-open&scale=large&move=task&every=0' \
-  --setup "overview=[...document.querySelectorAll('button')].find((b) => b.textContent === 'Invite links: redesign').click()" \
+  --once "overview=[...document.querySelectorAll('button')].find((b) => b.textContent === 'Invite links: redesign').click()" \
   --names DescriptionDocument,OverviewRelations,RelatedTasks --top 10
 ```
 
-- **`--setup label=<script>`:** runs on that scene's page once it stands. The
-  one above opens the open task's Overview by its title. A step to another
+- **`--once label=<script>`:** runs on that scene's page once, as it first
+  stands, and never again between steps. The one above opens the open task's
+  Overview by its title. A step to another
   place works too, such as
   `history.pushState(null, '', '/personal/agent/<id>'); dispatchEvent(new PopStateEvent('popstate'))`.
 - **`--names`:** adds a row for each named component: how many times it
@@ -108,7 +109,7 @@ node tools/bench/bench.ts \
   --scene "open=$STAGE" --press "open=$MY_TASKS" \
   --scene "new=$STAGE" --press 'new=button[aria-label="New task"]' --back "new=$MY_TASKS" \
   --scene "inbox=$STAGE" --press 'inbox=main li.ui-list-row:not([data-current]) .ui-list-row-main' \
-  --setup "inbox=[...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('Inbox')).click()" \
+  --once "inbox=[...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('Inbox')).click()" \
   --warm 5 --steps 15 --settle 400 --rounds 3 --top 20
 ```
 
@@ -154,15 +155,38 @@ surface afresh, where nothing re-renders but everything it mounts costs:
 
 ```sh
 node tools/bench/bench.ts --build after=http://localhost:4311 \
-  --scene "toinbox=$STAGE" --press 'toinbox=.sidebar-places > button:first-child' \
-  --back 'toinbox=.sidebar-places > button:first-child' \
+  --scene "relay=$STAGE" --press 'relay=.sidebar-places > button:first-child' \
   --warm 3 --steps 10 --settle 400 --rounds 1 \
-  --expect-drawn toinbox=FeedEntryCard:14
+  --expect-drawn relay=FeedEntryCard:14
 ```
 
-Back to the Inbox mounts the cards near the view and keeps the rest as
-placeholders of their height; when every card was drawn, the same press
-rendered `FeedEntryCard` 29 times a step, and the run above failed.
+Inbox pressed while the Inbox stands lays its feed afresh, mounting the
+cards near the view and keeping the rest as placeholders of their height;
+when every card was drawn, the same press rendered `FeedEntryCard` 29 times
+a step, and the run above failed.
+
+## Where each press starts
+
+A press is timed from wherever the last step left the window, so a scene
+whose step does not stand it back times a different press after its first.
+Inbox pressed from a task is Back to the kept Inbox; pressed again, from
+the Inbox, it is a re-lay, the press above. `--once` runs only as the page
+first stands, so it can never stand the window back between steps; one of
+these does:
+
+- **`--back label=<selector>`:** presses the next of its elements after each
+  timed press, untimed. A real Back opens a thread's task from the Inbox:
+
+  ```sh
+  node tools/bench/bench.ts --build after=http://localhost:4311 \
+    --scene "back=$STAGE" --press 'back=.sidebar-places > button:first-child' \
+    --back 'back=section[aria-label="Inbox"] button.ui-inline-ref' \
+    --warm 3 --steps 10 --settle 400 --rounds 3
+  ```
+
+- **`--before label=<script>`:** runs before every step, untimed, and waits
+  `--settle`, where standing the window back takes more than one press:
+  opening a menu, say, before timing a choice in it.
 
 ## What it reports
 
