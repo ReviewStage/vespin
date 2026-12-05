@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -46,6 +47,27 @@ env:
 - scrollUntilVisible:
     element: "Create with an agent"
     direction: DOWN
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true' && SIDE_RAIL != 'true'}
+    commands:
+      - repeat:
+          times: 6
+          while:
+            notVisible:
+              text: "Describe what to automate"
+              above:
+                id: "automations-tab"
+          commands:
+            - swipe:
+                start: "50%, 65%"
+                end: "50%, 45%"
+                duration: 1000
+            - waitForAnimationToEnd
+      - assertVisible:
+          text: "Describe what to automate"
+          above:
+            id: "automations-tab"
 - tapOn: "Create with an agent"
 - extendedWaitUntil:
     visible:
