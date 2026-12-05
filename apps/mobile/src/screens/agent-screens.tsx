@@ -897,13 +897,13 @@ const AgentConversation = memo(function AgentConversation({
   const chatHeld = useManagerChat(id, chat);
   const chatPage = heldValue(chatHeld);
   useAppReadyCount(
-    standingHolds(chatHeld.standing),
+    chat ? standingHolds(chatHeld.standing) : shown !== undefined && transcript !== undefined,
     shown === undefined
       ? undefined
       : shown.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF
         ? PRODUCT_LANDING.CHIEF
         : PRODUCT_LANDING.OTHER,
-    chatHeld.standing === HELD_STANDING.KEPT,
+    chat ? chatHeld.standing === HELD_STANDING.KEPT : keptWindow,
   );
   const reacting = useChatReact(id);
 

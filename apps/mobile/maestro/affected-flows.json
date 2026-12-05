@@ -91,6 +91,8 @@
         "name": "iPad Pro 11-inch (M5)@27.2",
         "flows": ["ipad-", "sidebar", "portrait-detail", "start-work"],
         "paths": [
+          "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/_layout.tsx",
+          "packages/ui-native/src/frozen-when-hidden.tsx",
           "apps/mobile/src/agents/chief-ask.ts",
           "apps/mobile/maestro/accessibility.yaml",
           "apps/mobile/maestro/answer-unpick.yaml",
@@ -194,6 +196,23 @@
         "setup",
         "share-page",
         "sign-in"
+      ]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/_layout.tsx",
+        "packages/ui-native/src/frozen-when-hidden.tsx",
+        "apps/mobile/maestro/tabs-frozen-keep.yaml"
+      ],
+      "flows": [
+        "tabs-frozen-keep",
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "search",
+        "tasks",
+        "tabs-turn-keeps",
+        "tab-bar-conversation"
       ]
     },
     {
