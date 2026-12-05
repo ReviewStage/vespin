@@ -225,6 +225,14 @@ env:
       QUESTION: "Mark as Done?"
 - waitForAnimationToEnd
 - assertVisible: "Weekly digest email"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Weekly digest email"
+          direction: UP
+          centerElement: true
 - tapOn: "Weekly digest email"
 - assertVisible: "Created by .*"
 - runFlow:
