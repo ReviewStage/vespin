@@ -6,7 +6,7 @@ import { isRecord, type UnparsedWireValue } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
 import { useContext } from "react";
 import { appStateQuery, selectMachineCommands } from "../use-app-state.js";
-import { TranscriptAgent } from "./line-cards.js";
+import { TranscriptAgent } from "./transcript-agent.js";
 import type { HeldCall } from "./transcript-blocks.js";
 
 const WAITING = "Waiting for you";
