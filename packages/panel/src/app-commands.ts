@@ -11,22 +11,17 @@ import {
   shortcutSwitching,
 } from "@repo/settings/shortcuts";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { appPlatform } from "./app-platform.js";
 import { appStateIn, selectCapability } from "./use-app-state.js";
 
 type CommandRun = {
   current: () => void;
   over: { current: (() => boolean) | undefined };
-  left: () => boolean;
 };
 
-const NEVER_LEFT = (): boolean => false;
-
-export const OffersLeft = createContext<() => boolean>(NEVER_LEFT);
-
 function standingOffers(command: AppCommand): readonly CommandRun[] {
-  return (offers.get(command) ?? []).filter((offer) => !offer.left());
+  return offers.get(command) ?? [];
 }
 
 const offers = new Map<AppCommand, CommandRun[]>();
@@ -116,7 +111,6 @@ export function useAppCommand(
 ): void {
   const latest = useRef(run);
   const latestOver = useRef(over);
-  const left = useContext(OffersLeft);
   useLayoutEffect(() => {
     latest.current = run;
     latestOver.current = over;
@@ -124,7 +118,7 @@ export function useAppCommand(
   const offered = run !== undefined;
   useEffect(() => {
     if (!offered) return;
-    const offer: CommandRun = { current: () => latest.current?.(), over: latestOver, left };
+    const offer: CommandRun = { current: () => latest.current?.(), over: latestOver };
     offers.set(command, [...(offers.get(command) ?? []), offer]);
     offersChanged();
 
@@ -135,7 +129,7 @@ export function useAppCommand(
       );
       offersChanged();
     };
-  }, [command, offered, left]);
+  }, [command, offered]);
 }
 
 export function useOverlayHold(standing: boolean): void {
