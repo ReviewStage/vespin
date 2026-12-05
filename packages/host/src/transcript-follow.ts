@@ -798,7 +798,11 @@ export function followTranscript<Key>(
 
         const told = new Map<
           string,
-          { readonly said: string; readonly at: number | undefined; readonly paged: boolean }
+          {
+            readonly message: AgentTranscriptMessage;
+            readonly at: number | undefined;
+            readonly paged: boolean;
+          }
         >();
 
         const heardPaged = (messages: readonly AgentTranscriptMessage[], cursor: string) => {
@@ -809,7 +813,7 @@ export function followTranscript<Key>(
 
             if (was !== undefined && !was.paged && was.at !== undefined && was.at > at)
               return false;
-            told.set(message.id, { said: canonical(message), at, paged: true });
+            told.set(message.id, { message, at, paged: true });
 
             return true;
           });
@@ -817,10 +821,15 @@ export function followTranscript<Key>(
 
         const heardDrawn = ({ messages, revision }: Drawn) =>
           messages.filter((message) => {
-            const said = canonical(message);
             const was = told.get(message.id);
 
-            if (was?.said === said) return false;
+            if (was?.message === message) return false;
+
+            if (was !== undefined && canonical(was.message) === canonical(message)) {
+              told.set(message.id, { ...was, message });
+
+              return false;
+            }
 
             const pagedLater =
               was?.paged === true &&
@@ -829,7 +838,7 @@ export function followTranscript<Key>(
               was.at >= revision;
 
             if (pagedLater) return false;
-            told.set(message.id, { said, at: revision, paged: false });
+            told.set(message.id, { message, at: revision, paged: false });
 
             return true;
           });
