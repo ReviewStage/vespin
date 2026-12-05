@@ -78,6 +78,7 @@ export class PermissionGuideWindow {
   #dragging = false;
   #hinted = false;
   #hinting = false;
+  #hintedAt = "";
   #settling: ReturnType<typeof setTimeout> | undefined;
   #unwatch: (() => void) | undefined;
   #releases = 0;
@@ -195,6 +196,7 @@ export class PermissionGuideWindow {
 
     if (!this.#hinting) return;
     this.#hinting = false;
+    this.#hintedAt = "";
     this.#options.helper.unhint();
   }
 
@@ -260,6 +262,7 @@ export class PermissionGuideWindow {
     if (this.#dragging || this.#hinted) {
       if (this.#hinting) this.#options.helper.unhint();
       this.#hinting = false;
+      this.#hintedAt = "";
 
       return;
     }
@@ -267,7 +270,11 @@ export class PermissionGuideWindow {
     const [guideX = 0, guideY = 0] = window.getPosition();
     const from = centerOf(guideIconRect({ x: guideX, y: guideY }, GUIDE_WIDTH));
     const to = { x: list.x + list.width / 2, y: list.y + list.height * LIST_HINT_DEPTH };
+    const at = [from.x, from.y, to.x, to.y].map((value) => Math.round(value)).join(" ");
+
+    if (this.#hinting && at === this.#hintedAt) return;
     this.#hinting = true;
+    this.#hintedAt = at;
     this.#options.helper.hint(from, to, this.#options.bundlePath);
   }
 
@@ -330,7 +337,11 @@ export class PermissionGuideWindow {
       this.#quiet();
     });
     window.on("moved", () => {
-      if (this.#placed !== undefined) this.#coach(this.#placed);
+      const placed = this.#placed;
+
+      if (placed === undefined) return;
+      clearTimeout(this.#settling);
+      this.#settling = setTimeout(() => this.#coach(placed), SETTLED_MS);
     });
     window.webContents.on("render-process-gone", () => {
       if (window === this.#window) this.close();

@@ -11,7 +11,8 @@ private let BANNER_HEIGHTS: ClosedRange<CGFloat> = 40...320
 private let WATCH_EVERY_SECONDS = 1.0 / 30.0
 private let SYMBOL_INK = NSColor(white: 0.6, alpha: 1)
 private let SIDEBAR_OUTLINE_ID = "com.apple.settings.sidebar.collectionView"
-private let LIST_READ_EVERY_TICKS = 8
+private let LIST_READ_EVERY_TICKS = 30
+private let LIST_SETTLED_TICKS = 3
 private let AX_DEPTH = 9
 private let GHOST_EDGE: CGFloat = 64
 private let GHOST_LIFT: CGFloat = 72
@@ -90,7 +91,7 @@ private func settingsRunning() -> Bool {
     !NSRunningApplication.runningApplications(withBundleIdentifier: SYSTEM_SETTINGS_BUNDLE_ID).isEmpty
 }
 
-private func settingsWindow(readingList: Bool, last: SettingsWindow?) -> SettingsWindow? {
+private func settingsWindow(last: SettingsWindow?, listing: (CGRect) -> Bool) -> SettingsWindow? {
     guard
         let settings = NSRunningApplication.runningApplications(withBundleIdentifier: SYSTEM_SETTINGS_BUNDLE_ID).first,
         let listed = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
@@ -106,7 +107,10 @@ private func settingsWindow(readingList: Bool, last: SettingsWindow?) -> Setting
     }
     guard let frame = frames.max(by: { $0.width * $0.height < $1.width * $1.height }) else { return nil }
     let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == settings.processIdentifier
-    let list = readingList || last?.frame != frame ? settingsList(settings.processIdentifier) : last?.list
+    let carried = last.flatMap { was in
+        was.list?.offsetBy(dx: frame.minX - was.frame.minX, dy: frame.minY - was.frame.minY)
+    }
+    let list = listing(frame) ? settingsList(settings.processIdentifier) : carried
     return SettingsWindow(
         frame: frame, front: front, pressed: NSEvent.pressedMouseButtons & 1 != 0, list: list)
 }
@@ -227,10 +231,27 @@ private final class Watch {
     }
 
     private var ticks = 0
+    private var seenFrame: CGRect?
+    private var listedFrame: CGRect?
+    private var stillTicks = 0
+
+    private func wantsList(_ frame: CGRect) -> Bool {
+        if frame != seenFrame {
+            seenFrame = frame
+            stillTicks = 0
+            return false
+        }
+        stillTicks += 1
+        if frame != listedFrame, stillTicks >= LIST_SETTLED_TICKS {
+            listedFrame = frame
+            return true
+        }
+        return ticks % LIST_READ_EVERY_TICKS == 0
+    }
 
     private func tick() {
         ticks += 1
-        let settings = settingsWindow(readingList: ticks % LIST_READ_EVERY_TICKS == 0, last: last?.settings)
+        let settings = settingsWindow(last: last?.settings) { self.wantsList($0) }
         let now = Watched(settings: settings, running: settingsRunning(), banner: bannerFrame(), releases: releases)
         if let last, last == now { return }
         last = now
@@ -285,9 +306,12 @@ private final class Ghost {
     func show(from: CGPoint, to: CGPoint, bundle: String) {
         hide()
         let primary = NSScreen.screens.first?.frame.height ?? 0
-        let start = CGPoint(x: from.x, y: primary - from.y)
+        let origin = CGPoint(x: from.x, y: primary - from.y)
         let end = CGPoint(x: to.x, y: primary - to.y)
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(end) }) ?? NSScreen.main else { return }
+        let inside = screen.frame.insetBy(dx: GHOST_EDGE, dy: GHOST_EDGE)
+        let start = CGPoint(
+            x: min(max(origin.x, inside.minX), inside.maxX), y: min(max(origin.y, inside.minY), inside.maxY))
         let made = NSPanel(
             contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         made.isOpaque = false

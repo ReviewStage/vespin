@@ -114,7 +114,6 @@ private func fullDiskAccessHeld() -> Bool {
 }
 
 private let SCREEN_RECORDING_PROBE = "--probe-screen-recording"
-private let RESTART_AFTER_GRANT_SECONDS = 0.5
 
 private func screenRecordingProbed() -> Bool {
     let probe = Process()
@@ -128,18 +127,20 @@ private func screenRecordingProbed() -> Bool {
     return said.trimmingCharacters(in: .whitespacesAndNewlines) == "1"
 }
 
-private func screenRecordingHeld() -> Bool {
-    if CGPreflightScreenCaptureAccess() { return true }
-    guard screenRecordingProbed() else { return false }
-    DispatchQueue.main.asyncAfter(deadline: .now() + RESTART_AFTER_GRANT_SECONDS) { exit(0) }
-    return true
-}
+nonisolated(unsafe) private var restartAfterAnswer = false
 
 private func permissions() -> [String: Any] {
-    [
-        "screen_recording": screenRecordingHeld(), "accessibility": AXIsProcessTrusted(),
+    let cached = CGPreflightScreenCaptureAccess()
+    let screenRecording = cached || screenRecordingProbed()
+    var answer: [String: Any] = [
+        "screen_recording": screenRecording, "accessibility": AXIsProcessTrusted(),
         "full_disk_access": fullDiskAccessHeld(),
     ]
+    if screenRecording, !cached {
+        restartAfterAnswer = true
+        answer["restarting"] = true
+    }
+    return answer
 }
 
 private func requireAccessibility() throws {
@@ -1831,6 +1832,7 @@ struct ComputerUse {
                     answered.signal()
                 }
                 answered.wait()
+                if restartAfterAnswer { exit(0) }
             }
             exit(0)
         }
