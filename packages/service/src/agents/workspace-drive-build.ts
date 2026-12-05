@@ -13,6 +13,7 @@ import {
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
+  touchedWhileOpen,
   UP_STATUSES,
 } from "@repo/sandbox";
 import { DateTime, Duration, Effect, Option } from "effect";
@@ -85,6 +86,13 @@ const runningOf = (builder: DriveBuilder): SandboxRunning => ({
   name: builder.name,
   running: builder.running,
 });
+
+const keptUp = (builder: DriveBuilder) =>
+  Effect.flatMap(Sandbox, (api) => {
+    const touch = Effect.asVoid(api.touch(builder.name));
+
+    return Effect.andThen(touch, touchedWhileOpen(touch));
+  });
 
 const driveAsItStands = (workspaceId: string, ownerId: string) =>
   Effect.all(
@@ -217,6 +225,7 @@ export const driveRoundStarted = Effect.fn("web/driveRoundStarted")(function* (
   builder: DriveBuilder,
   round: number,
 ) {
+  yield* keptUp(builder);
   const [wanted, held] = yield* driveAsItStands(builder.workspaceId, builder.ownerId);
   const missing = wanted.filter((each) => !held.includes(workspaceFolderOf(each.fullName)));
 
@@ -261,7 +270,7 @@ export const driveRoundStarted = Effect.fn("web/driveRoundStarted")(function* (
     done: false,
     builderGone: false,
   } satisfies DriveRound;
-});
+}, Effect.scoped);
 
 const outcomesRecorded = (workspaceId: string, outcomes: readonly CopyOutcome[]) =>
   Effect.gen(function* () {
@@ -299,7 +308,7 @@ export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
     return { ...round, done: true, builderGone: true } satisfies DriveRound;
   }
 
-  yield* api.touch(builder.name);
+  yield* keptUp(builder);
   const now = (yield* DateTime.nowAsDate).getTime();
   const renewed = now - round.credentialsAt >= Duration.toMillis(DRIVE_BUILD.RENEW_AFTER);
 
@@ -344,7 +353,7 @@ export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
     recorded: [...settled],
     done: ended,
   } satisfies DriveRound;
-});
+}, Effect.scoped);
 
 export const driveBuildClosed = Effect.fn("web/driveBuildClosed")(function* (workspaceId: string) {
   const api = yield* Sandbox;
