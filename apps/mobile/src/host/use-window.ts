@@ -11,12 +11,14 @@ import { useMemo, useState } from "react";
 
 export function useWindow<Of extends Context & NonSingleResult>(
   query: (q: InitialQueryBuilder) => QueryBuilder<Of> | undefined,
+  landed = true,
 ): ReadWindow<GetResult<Of>> {
   const live = useLiveQuery(query);
 
   // SAFETY: a window is a list, never a `findOne` (`NonSingleResult`), so its query's data is the array of its results.
   const rows = live.data as readonly GetResult<Of>[] | undefined;
-  const answered = live.isEnabled && live.isReady ? rows : undefined;
+  const ready = live.isReady && landed;
+  const answered = live.isEnabled && ready ? rows : undefined;
 
   const [last, keep] = useState(answered);
 
@@ -27,12 +29,12 @@ export function useWindow<Of extends Context & NonSingleResult>(
       readWindow(
         {
           enabled: live.isEnabled,
-          ready: live.isReady,
+          ready,
           failed: live.isLoadingError || live.isCrashed,
           rows: answered,
         },
         last,
       ),
-    [live.isEnabled, live.isReady, live.isLoadingError, live.isCrashed, answered, last],
+    [live.isEnabled, ready, live.isLoadingError, live.isCrashed, answered, last],
   );
 }

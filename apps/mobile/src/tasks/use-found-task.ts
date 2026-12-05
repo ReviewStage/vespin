@@ -7,7 +7,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import type { ActPortClient } from "@repo/host/contract";
-import { HELD_STANDING, type HeldStanding, taskListStanding } from "@repo/host/held-read";
+import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { WINDOW_READ } from "@repo/host/read-window";
 import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
@@ -15,6 +15,7 @@ import { useCallback, useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
+import { useTaskListStanding } from "./task-live.js";
 import { useTaskRow, useTaskWindowRead } from "./task-windows.js";
 
 const TASK_BY_NUMBER_QUERY = "task-by-number";
@@ -166,10 +167,7 @@ export function useFoundTask(named: string | undefined, workspace: string | unde
     ),
   );
 
-  const { data: list = HELD_STANDING.NEVER } = useQuery({
-    ...appStateQuery,
-    select: (state) => taskListStanding(state.tasks),
-  });
+  const list = useTaskListStanding();
 
   if (named === undefined) return NOT_FOUND;
 

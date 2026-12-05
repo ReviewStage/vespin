@@ -40,7 +40,7 @@ import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { CONTACT_MAILTO } from "@repo/host/contract";
-import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
+import { HELD_STANDING } from "@repo/host/held-read";
 import { WINDOW_READ } from "@repo/host/read-window";
 import { BUZZ, ConfirmAsk, useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -67,6 +67,7 @@ import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSignOut } from "../sign-out.js";
 import { showPlaceList } from "../split-columns.js";
 import { useOnTab } from "../tab-route.js";
+import { useTaskListStanding } from "../tasks/task-live.js";
 import { useAgentRow, useAgentsOnTasksRead, useTaskRow } from "../tasks/task-windows.js";
 import { useHeldTasksNamed } from "../tasks/use-found-task.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
@@ -316,10 +317,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   const [askedTask, setAskedTask] = useState<TaskSummary>();
   const askedTaskId = askedTask?.id;
 
-  const { data: kept = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => taskListStanding(state.tasks) !== HELD_STANDING.LIVE,
-  });
+  const kept = useTaskListStanding() !== HELD_STANDING.LIVE;
 
   const working = useWorkingAgents(asking === ASK.MARK_DONE ? askedTask : subject.task);
   const told = useRef<string>(undefined);

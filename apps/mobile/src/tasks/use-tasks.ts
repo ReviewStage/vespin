@@ -89,12 +89,7 @@ import {
   selectTaskListListed,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
-import {
-  HELD_STANDING,
-  heldRead,
-  taskListStanding,
-  heldValue as valueHeld,
-} from "@repo/host/held-read";
+import { HELD_STANDING, heldRead, heldValue as valueHeld } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
@@ -127,6 +122,7 @@ import {
   useDrawnSections,
 } from "./sidebar-drawn.js";
 import { useSubTaskReads } from "./sub-task-reads.js";
+import { useTaskListStanding } from "./task-live.js";
 import {
   useAgentPullRequestsOnTasks,
   useAgentsOnTasks,
@@ -1271,10 +1267,7 @@ export function useStatusAsk(
 ): UseStatusAskResult {
   const [held, setHeld] = useState<HeldStatus>();
 
-  const { data: kept = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => taskListStanding(state.tasks) !== HELD_STANDING.LIVE,
-  });
+  const kept = useTaskListStanding() !== HELD_STANDING.LIVE;
 
   const setStatusBy =
     (asker: RowAsker | undefined): AskingSetStatus =>

@@ -13,12 +13,14 @@ import { type ReadWindow, WINDOW_READ, windowRows } from "@repo/host/read-window
 import { type AskedRows, askedRows } from "@repo/host/task-list-row-readers";
 import {
   type AgentWindow,
+  agentWindowLanded,
   agentWindowWhere,
   parentOfTask,
   TASK_WINDOW,
   type TaskWindow,
   taskOfAgent,
   taskOfPullRequest,
+  taskWindowLanded,
   taskWindowWhere,
 } from "@repo/host/task-list-windows";
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
@@ -26,6 +28,7 @@ import {
   useTaskListCollections,
   useTaskListGroupsRead,
   useTaskListHoldsAny,
+  useTaskListLanding,
   useTaskListRow,
   useTaskListRowsOf,
 } from "../host/host-provider.js";
@@ -55,29 +58,35 @@ function byAgentOfPullRequest(one: ListedPullRequest, other: ListedPullRequest):
 
 function useCopiedTasks(window: TaskWindow | undefined): ReadWindow<TaskSummary> {
   const { tasks } = useTaskListCollections();
+  const landing = useTaskListLanding();
 
-  return useWindow((q) =>
-    window === undefined
-      ? undefined
-      : q
-          .from({ task: tasks })
-          .where(({ task }) => taskWindowWhere(task, window))
-          .orderBy(({ task }) => task.createdAt, "desc")
-          .orderBy(({ task }) => task.id, { direction: "desc", stringSort: "lexical" }),
+  return useWindow(
+    (q) =>
+      window === undefined
+        ? undefined
+        : q
+            .from({ task: tasks })
+            .where(({ task }) => taskWindowWhere(task, window))
+            .orderBy(({ task }) => task.createdAt, "desc")
+            .orderBy(({ task }) => task.id, { direction: "desc", stringSort: "lexical" }),
+    landing === undefined || window === undefined || taskWindowLanded(window, landing),
   );
 }
 
 function useCopiedAgents(window: AgentWindow | undefined): ReadWindow<ListedAgent> {
   const { agents } = useTaskListCollections();
+  const landing = useTaskListLanding();
 
-  return useWindow((q) =>
-    window === undefined
-      ? undefined
-      : q
-          .from({ agent: agents })
-          .where(({ agent }) => agentWindowWhere(agent, window))
-          .orderBy(({ agent }) => agent.createdAt)
-          .orderBy(({ agent }) => agent.id, { stringSort: "lexical" }),
+  return useWindow(
+    (q) =>
+      window === undefined
+        ? undefined
+        : q
+            .from({ agent: agents })
+            .where(({ agent }) => agentWindowWhere(agent, window))
+            .orderBy(({ agent }) => agent.createdAt)
+            .orderBy(({ agent }) => agent.id, { stringSort: "lexical" }),
+    landing === undefined || window === undefined || agentWindowLanded(window, landing),
   );
 }
 

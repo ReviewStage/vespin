@@ -2,13 +2,14 @@ import type { AppBridge } from "@repo/host/bridge";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import { type ReadWindow, readWindow } from "@repo/host/read-window";
-import type { TaskListCollections } from "@repo/host/task-list-following";
+import type { TaskListCollections, TaskListLanding } from "@repo/host/task-list-following";
 import {
   listenToGroups,
   listenToRow,
   type RowGroupOf,
   rowKeysInGroup,
 } from "@repo/host/task-list-row-readers";
+import { groupsLanded } from "@repo/host/task-list-windows";
 import type { Collection } from "@tanstack/react-db";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Effect } from "effect";
@@ -37,7 +38,11 @@ import {
 } from "../launch-phases.js";
 import { HostFailedScreen } from "../screens/host-failed.js";
 import { releaseSplashAfterFrame } from "../splash.js";
-import { type FollowedAppStateInto, followAppStateInto } from "./app-state-query.js";
+import {
+  type FollowedAppStateInto,
+  followAppStateInto,
+  type TaskListLandingFollow,
+} from "./app-state-query.js";
 import { busyAccountAnswer, busyAccountAt } from "./busy-account-server.js";
 import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js";
 import {
@@ -84,6 +89,7 @@ type Standing =
   | {
       readonly client: QueryClient;
       readonly taskList: TaskListCollections;
+      readonly taskListLanding: TaskListLandingFollow;
       readonly acts: ActPortClient;
       readonly follow: HostFollow;
       readonly count: HostCount;
@@ -98,6 +104,8 @@ const HostFollows = createContext<HostFollow | undefined>(undefined);
 const HostCounts = createContext<HostCount | undefined>(undefined);
 
 const TaskListCollectionsContext = createContext<TaskListCollections | undefined>(undefined);
+
+const TaskListLandingContext = createContext<TaskListLandingFollow | undefined>(undefined);
 
 const InboxRowsContext = createContext<InboxRowsSource | undefined>(undefined);
 
@@ -141,6 +149,16 @@ export function useTaskListCollections(): TaskListCollections {
   }
 
   return collections;
+}
+
+export function useTaskListLanding(): TaskListLanding | undefined {
+  const landing = useContext(TaskListLandingContext);
+
+  if (landing === undefined) {
+    throw new Error("A screen read the task list outside the host's provider.");
+  }
+
+  return useSyncExternalStore(landing.listen, landing.read);
 }
 
 const NO_ROWS: readonly never[] = [];
@@ -242,9 +260,11 @@ export function useTaskListGroupsRead<Row extends object>(
 ): ReadWindow<Row> {
   const groups = useSameKeys(asked);
   const held = useRef<GroupsHeld<Row> | undefined>(undefined);
+  const landing = useTaskListLanding();
+  const landed = landing === undefined || groupsLanded(groups, landing);
 
   const read = useCallback((): ReadWindow<Row> => {
-    const ready = collection.isReady();
+    const ready = collection.isReady() && landed;
     const failed = collection.status === "error" || collection.status === "crashed";
 
     const members = !ready
@@ -272,7 +292,7 @@ export function useTaskListGroupsRead<Row extends object>(
     held.current = { ready, failed, members, read: next };
 
     return next;
-  }, [collection, groupOf, groups, order]);
+  }, [collection, groupOf, groups, order, landed]);
 
   const subscribe = useCallback(
     (heard: () => void) => {
@@ -486,6 +506,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
               : {
                   client,
                   taskList: following.taskList,
+                  taskListLanding: following.taskListLanding,
                   acts: host.acts,
                   follow: host.follow,
                   count: host.bridge.recordSurfaceEvent,
@@ -521,9 +542,11 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
         <HostFollows.Provider value={standing.follow}>
           <HostCounts.Provider value={standing.count}>
             <TaskListCollectionsContext.Provider value={standing.taskList}>
-              <InboxRowsContext.Provider value={standing.inboxRows}>
-                {children}
-              </InboxRowsContext.Provider>
+              <TaskListLandingContext.Provider value={standing.taskListLanding}>
+                <InboxRowsContext.Provider value={standing.inboxRows}>
+                  {children}
+                </InboxRowsContext.Provider>
+              </TaskListLandingContext.Provider>
             </TaskListCollectionsContext.Provider>
           </HostCounts.Provider>
         </HostFollows.Provider>
