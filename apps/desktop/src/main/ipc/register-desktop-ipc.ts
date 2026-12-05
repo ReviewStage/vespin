@@ -272,7 +272,12 @@ export function registerDesktopIpc(services: DesktopServices): void {
       const taskList = windows.taskListFor(sender);
       const shown = windowPushes.readWhole(sender, document, taskList);
 
-      return { ...document, taskList: shown.parts, ...(shown.more ? MORE_PAGES : undefined) };
+      return {
+        ...document,
+        taskList: shown.parts,
+        ...(shown.more ? MORE_PAGES : undefined),
+        ...(shown.answered > 0 ? { taskListAnswered: shown.answered } : undefined),
+      };
     },
   });
 }

@@ -12,7 +12,7 @@ import {
   type TaskStatus,
   type TaskSummary,
 } from "@repo/features/task-wire";
-import { TASKS_READ, type TaskListParts } from "@repo/features/tasks-view";
+import { TASKS_READ, type TaskListParts, type TasksRead } from "@repo/features/tasks-view";
 import { Context } from "effect";
 import type { AppStateSnapshot, TaskListDelivery } from "../app-state.js";
 import { AppStateStore, initialAppState } from "../client/app-state-store.js";
@@ -99,18 +99,31 @@ interface Window {
   readonly heard: () => Promise<TaskListDelivery>;
 }
 
-function loadedApp(): AppStateStore {
+function listAt(app: AppStateStore, listStatus: TasksRead, list: TaskListParts): void {
+  app.update({ tasks: { ...app.snapshot().tasks, listStatus } }, list);
+}
+
+function appAt(listStatus: TasksRead, list: TaskListParts): AppStateStore {
   const app = new AppStateStore(initialAppState(RUN, true, []), Context.empty());
-  app.update({ tasks: { ...app.snapshot().tasks, listStatus: TASKS_READ.READY } }, LIST);
+  listAt(app, listStatus, list);
 
   return app;
+}
+
+function loadedApp(): AppStateStore {
+  return appAt(TASKS_READ.READY, LIST);
 }
 
 function documentOf(app: AppStateStore): AppStateSnapshot {
   return { ...app.snapshot(), window: { fullScreen: false } };
 }
 
-function openWindow(pushes: WindowPushes<string>, app: AppStateStore): Window {
+function openWindow(
+  pushes: WindowPushes<string>,
+  app: AppStateStore,
+): Window & {
+  readonly moved: () => Promise<TaskListDelivery>;
+} {
   const stream = pushes.stream(WINDOW, undefined);
   let paints: (() => void)[] = [];
 
@@ -150,7 +163,13 @@ function openWindow(pushes: WindowPushes<string>, app: AppStateStore): Window {
     for (const then of waiting) then();
   };
 
-  return { following, painted, heard };
+  const moved = (): Promise<TaskListDelivery> => {
+    pushes.pushState(WINDOW, documentOf(app), app.taskList());
+
+    return heard();
+  };
+
+  return { following, painted, heard, moved };
 }
 
 function idsOf(rows: Iterable<{ readonly id: string }>): readonly string[] {
@@ -197,7 +216,7 @@ it("an archived agent asked for by id lands before any page, and one that does n
   const ask = paging.want({ agentIds: [ARCHIVED_ALONE.id, "never-was"], agentsOfTasks: [] });
   await window.heard();
 
-  assert.ok(paging.answered() >= ask);
+  assert.equal(paging.answered(), ask);
   assert.ok(agents.get(ARCHIVED_ALONE.id) !== undefined);
   assert.equal(agents.get(ARCHIVED_ON_DONE.id), undefined);
   assert.equal(paging.complete(), false);
@@ -205,6 +224,42 @@ it("an archived agent asked for by id lands before any page, and one that does n
   const taskAsk = paging.want({ agentIds: [], agentsOfTasks: [DONE.id] });
   await window.heard();
 
-  assert.ok(paging.answered() >= taskAsk);
+  assert.equal(paging.answered(), taskAsk);
   assert.ok(agents.get(ARCHIVED_ON_DONE.id) !== undefined);
+});
+
+it("an agent asked for by id before the list is read lands once it is", async () => {
+  const app = appAt(TASKS_READ.READING, { tasks: [] });
+  const window = openWindow(new WindowPushes<string>(), app);
+  const { paging, agents } = window.following.collections;
+
+  const ask = paging.want({ agentIds: [ARCHIVED_ALONE.id], agentsOfTasks: [] });
+  listAt(app, TASKS_READ.READING, { tasks: [OPEN] });
+  await window.moved();
+
+  assert.equal(paging.answered() < ask, true);
+
+  listAt(app, TASKS_READ.READY, LIST);
+  await window.moved();
+
+  assert.equal(paging.answered(), ask);
+  assert.equal(agents.get(ARCHIVED_ALONE.id)?.id, ARCHIVED_ALONE.id);
+});
+
+it("a list read again after the account changed pages its archived agents in again", async () => {
+  const app = loadedApp();
+  const window = openWindow(new WindowPushes<string>(), app);
+  const { collections } = window.following;
+
+  window.painted();
+  await window.heard();
+  assert.equal(collections.paging.complete(), true);
+
+  listAt(app, TASKS_READ.IDLE, { tasks: [] });
+  await window.moved();
+  listAt(app, TASKS_READ.READY, LIST);
+  await window.moved();
+
+  assert.equal(collections.paging.complete(), false);
+  assert.equal(collections.agents.get(ARCHIVED_ALONE.id), undefined);
 });

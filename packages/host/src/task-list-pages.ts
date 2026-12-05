@@ -1,14 +1,14 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { type ListedPullRequest, TASK_SETTLED, type TaskSummary } from "@repo/features/task-wire";
-import type { TaskListParts } from "@repo/features/tasks-view";
+import { TASKS_READ, type TaskListParts, type TasksRead } from "@repo/features/tasks-view";
 import type { TaskListPaged, TaskListRowsWanted } from "./app-state.js";
 
-export const TASK_LIST_PAGE_AGENTS = 500;
+const TASK_LIST_PAGE_AGENTS = 500;
 
 export interface TaskListPages {
   readonly askPage: (ask: number) => void;
   readonly want: (ask: number, wanted: TaskListRowsWanted) => void;
-  readonly shown: (full: TaskListParts, loaded: boolean) => TaskListPaged;
+  readonly shown: (full: TaskListParts, read: TasksRead) => TaskListPaged;
 }
 
 interface Kept {
@@ -21,6 +21,8 @@ interface Kept {
 }
 
 const SETTLED: ReadonlySet<string | undefined> = new Set(TASK_SETTLED);
+
+const UNREAD: ReadonlySet<TasksRead> = new Set([TASKS_READ.IDLE, TASKS_READ.READING]);
 
 const NO_AGENTS: readonly ListedAgent[] = [];
 
@@ -47,8 +49,11 @@ export function taskListPages(): TaskListPages {
   const wantedAgents = new Set<string>();
   const wantedTasks = new Set<string>();
   let admittedAt = 0;
-  let pageAsked = false;
+  let pageAsk = 0;
+  let pageAnswered = 0;
+  let wantAsk = 0;
   let answered = 0;
+  let paged = false;
   let complete = false;
   let last: Kept | undefined;
 
@@ -58,17 +63,28 @@ export function taskListPages(): TaskListPages {
     admittedAt += 1;
   };
 
-  const admitWanted = (agents: readonly ListedAgent[]): void => {
-    if (wantedAgents.size === 0 && wantedTasks.size === 0) return;
+  const forget = (): void => {
+    admitted.clear();
+    admittedAt += 1;
+    paged = false;
+    complete = false;
+    last = undefined;
+  };
 
-    for (const agent of agents) {
-      if (wantedAgents.has(agent.id) || (agent.taskId !== null && wantedTasks.has(agent.taskId))) {
-        admit(agent.id);
+  const admitWanted = (agents: readonly ListedAgent[]): void => {
+    if (wantedAgents.size > 0 || wantedTasks.size > 0) {
+      paged = true;
+
+      for (const agent of agents) {
+        const ofTask = agent.taskId !== null && wantedTasks.has(agent.taskId);
+
+        if (wantedAgents.has(agent.id) || ofTask) admit(agent.id);
       }
     }
 
     wantedAgents.clear();
     wantedTasks.clear();
+    answered = Math.max(answered, wantAsk);
   };
 
   const admitPage = (agents: readonly ListedAgent[], settled: ReadonlySet<string>): void => {
@@ -76,7 +92,11 @@ export function taskListPages(): TaskListPages {
       .filter((agent) => heldBack(agent, settled) && !admitted.has(agent.id))
       .toSorted(newestArchivedFirst);
 
+    paged = true;
+
     for (const agent of waiting.slice(0, TASK_LIST_PAGE_AGENTS)) admit(agent.id);
+    pageAnswered = pageAsk;
+    answered = Math.max(answered, pageAsk);
   };
 
   const keptOf = (full: TaskListParts): Kept => {
@@ -116,17 +136,26 @@ export function taskListPages(): TaskListPages {
     return last;
   };
 
-  const shown = (full: TaskListParts, loaded: boolean): TaskListPaged => {
-    if (complete) return { parts: full, more: false, answered };
-    const agents = full.taskAgents ?? NO_AGENTS;
-    admitWanted(agents);
+  const whole = (full: TaskListParts): TaskListPaged => {
+    answered = Math.max(answered, pageAsk, wantAsk);
 
-    if (loaded && pageAsked) admitPage(agents, settledTaskIds(full.tasks));
-    pageAsked = false;
+    return { parts: full, more: false, answered };
+  };
+
+  const shown = (full: TaskListParts, read: TasksRead): TaskListPaged => {
+    if (UNREAD.has(read) && (paged || complete)) forget();
+
+    if (complete) return whole(full);
+    const loaded = read === TASKS_READ.READY;
+    const agents = full.taskAgents ?? NO_AGENTS;
+
+    if (loaded) admitWanted(agents);
+
+    if (loaded && pageAsk > pageAnswered) admitPage(agents, settledTaskIds(full.tasks));
     const kept = keptOf(full);
     complete = loaded && kept.keptAgents === agents;
 
-    if (complete) return { parts: full, more: false, answered };
+    if (complete) return whole(full);
 
     return {
       parts: { ...full, taskAgents: kept.keptAgents, agentPullRequests: kept.keptPullRequests },
@@ -137,11 +166,10 @@ export function taskListPages(): TaskListPages {
 
   return {
     askPage: (ask) => {
-      pageAsked = true;
-      answered = Math.max(answered, ask);
+      pageAsk = Math.max(pageAsk, ask);
     },
     want: (ask, wanted) => {
-      answered = Math.max(answered, ask);
+      wantAsk = Math.max(wantAsk, ask);
 
       if (complete) return;
 

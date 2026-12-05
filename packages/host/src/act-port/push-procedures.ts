@@ -1,5 +1,5 @@
 import { MemoryPublisher } from "@orpc/publisher/memory";
-import { TASKS_READ, type TaskListParts } from "@repo/features/tasks-view";
+import type { TaskListParts } from "@repo/features/tasks-view";
 import {
   type AppStateSnapshot,
   appStateDelivery,
@@ -54,7 +54,7 @@ function takeUnsent(stream: WindowStream): PushEvent | undefined {
 
   if (latest === undefined) return undefined;
   const { document, taskList } = latest;
-  const shown = stream.pages().shown(taskList, listLoaded(document));
+  const shown = stream.pages().shown(taskList, document.tasks.listStatus);
   const rows = pagedTaskListDelivery(stream.shown, shown, document.version);
   const delivery = appStateDelivery(stream.sent?.document, document, rows);
   stream.sent = latest;
@@ -68,10 +68,6 @@ function offerEvent(stream: WindowStream, event: EventPush): void {
 
   if (latest !== undefined) void stream.publisher.publish(PUSHED, latest);
   void stream.publisher.publish(PUSHED, event);
-}
-
-function listLoaded(document: AppStateSnapshot): boolean {
-  return document.tasks.listStatus === TASKS_READ.READY;
 }
 
 function offerAgain(stream: WindowStream): void {
@@ -137,7 +133,7 @@ export class WindowPushes<Sender = unknown> {
   }
 
   readWhole(sender: Sender, document: AppStateSnapshot, taskList: TaskListParts): TaskListPaged {
-    const shown = this.#pagesOf(sender).shown(taskList, listLoaded(document));
+    const shown = this.#pagesOf(sender).shown(taskList, document.tasks.listStatus);
     const newest = [...(this.#windows.get(sender) ?? [])].at(-1);
 
     if (newest !== undefined) takeRead(newest, { document, taskList }, shown);

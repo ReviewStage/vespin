@@ -211,11 +211,12 @@ function partCollectionOptions<Row extends object>(
   };
 }
 
-export interface TaskListPaging {
+interface TaskListPaging {
   readonly complete: () => boolean;
   readonly answered: () => number;
   readonly listen: (heard: () => void) => () => void;
   readonly want: (wanted: TaskListRowsWanted) => number;
+  readonly landed: (wanted: TaskListRowsWanted, then: () => void) => () => void;
 }
 
 export interface TaskListCollections {
@@ -304,6 +305,29 @@ function taskListPager(asks: TaskListAsks): TaskListPager {
     return keyAsk([...wanted.agentIds, ...wanted.agentsOfTasks]);
   };
 
+  const landed = (wanted: TaskListRowsWanted, then: () => void): (() => void) => {
+    const ask = want(wanted);
+    const answer = (): boolean => !more || answered >= ask;
+
+    if (answer()) {
+      then();
+
+      return () => undefined;
+    }
+
+    const heard = (): void => {
+      if (!answer()) return;
+      listeners.delete(heard);
+      then();
+    };
+
+    listeners.add(heard);
+
+    return () => {
+      listeners.delete(heard);
+    };
+  };
+
   return {
     paging: {
       complete: () => !more,
@@ -316,6 +340,7 @@ function taskListPager(asks: TaskListAsks): TaskListPager {
         };
       },
       want,
+      landed,
     },
     heard: (pages) => {
       const moved = pages.more !== more || pages.answered !== answered;

@@ -1892,16 +1892,26 @@ export function useTasksTab(input: {
     agentId: string,
     then: (pullRequest: NumberedAddress | undefined) => void,
   ) => {
-    if (listCollections.agentPullRequests.isReady()) {
-      then(agentPullRequestOf(agentId));
+    const { agents, agentPullRequests, paging } = listCollections;
+    const answer = () => then(agentPullRequestOf(agentId));
+    const shown = () => paging.complete() || agents.get(agentId) !== undefined;
+
+    if (agentPullRequests.isReady() && shown()) {
+      answer();
 
       return;
     }
 
     const current = linkRead();
     const opening = keepLinkLanded();
-    listCollections.agentPullRequests.onFirstReady(() => {
-      if (current()) opening(() => then(agentPullRequestOf(agentId)));
+
+    const landed = () => {
+      if (current()) opening(answer);
+    };
+
+    agentPullRequests.onFirstReady(() => {
+      if (shown()) landed();
+      else paging.landed({ agentIds: [agentId], agentsOfTasks: [] }, landed);
     });
   };
 

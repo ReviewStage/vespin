@@ -96,14 +96,19 @@ export function automationTrail(
 
 export function openRunAgent(
   tasks: Pick<TasksControl, "agentsCarried" | "onShowAgent" | "agentView">,
-  collections: Pick<TaskListCollections, "agents">,
+  collections: Pick<TaskListCollections, "agents" | "paging">,
   agentId: string,
 ): void {
-  const listed = tasks.agentsCarried ? collections.agents.get(agentId) : undefined;
-  const taskId = listed?.taskId ?? undefined;
+  const open = (): void => {
+    const listed = tasks.agentsCarried ? collections.agents.get(agentId) : undefined;
+    const taskId = listed?.taskId ?? undefined;
 
-  if (taskId === undefined) tasks.agentView.onOpen(agentId);
-  else tasks.onShowAgent(taskId, agentId);
+    if (taskId === undefined) tasks.agentView.onOpen(agentId);
+    else tasks.onShowAgent(taskId, agentId);
+  };
+
+  if (!tasks.agentsCarried || collections.agents.get(agentId) !== undefined) open();
+  else collections.paging.landed({ agentIds: [agentId], agentsOfTasks: [] }, open);
 }
 
 export function runAgentOf<Agent extends RunStarted>(agents: readonly Agent[]): Agent | undefined {
