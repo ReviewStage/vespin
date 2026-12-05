@@ -12,6 +12,7 @@ import {
   taskListFollowing,
 } from "@repo/host/task-list-following";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { AppState } from "react-native";
 import { LAUNCH_PHASE, noteDelivered, noteLaunchPhase } from "../launch-phases.js";
 
 const APP_STATE_KEY = "app-state";
@@ -43,7 +44,8 @@ export interface FollowedAppStateInto extends FollowedAppState {
 
 const TASK_LIST_FRAMES: TaskListFrames = {
   next: (run) => {
-    requestAnimationFrame(run);
+    if (AppState.currentState === "active") requestAnimationFrame(run);
+    else setTimeout(run, 0);
   },
   now: () => Date.now(),
 };

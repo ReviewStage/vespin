@@ -349,18 +349,22 @@ function standingTasksOf(
       roots.push(agent.taskId);
   }
 
-  const topOf = (id: string): string => {
-    const seen = new Set([id]);
-    let top = id;
+  const tops = new Map<string, string>();
 
-    for (
-      let parent = parents.get(top);
-      parent !== undefined && parents.has(parent) && !seen.has(parent);
-      parent = parents.get(top)
-    ) {
-      seen.add(parent);
-      top = parent;
+  const topOf = (id: string): string => {
+    const path = new Set<string>();
+    let highest = id;
+    let at: string | undefined = id;
+
+    while (at !== undefined && parents.has(at) && !tops.has(at) && !path.has(at)) {
+      path.add(at);
+      highest = at;
+      at = parents.get(at);
     }
+
+    const top = (at === undefined ? undefined : tops.get(at)) ?? highest;
+
+    for (const each of path) tops.set(each, top);
 
     return top;
   };
