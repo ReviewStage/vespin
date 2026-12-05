@@ -46,9 +46,11 @@ function queuePrepare(prepare: () => boolean): () => void {
 function useLaunchDrawn(): boolean {
   const settled = useLaunchSettled();
 
-  const rowsDrawn = useSyncExternalStore(
+  const frontStood = useSyncExternalStore(
     hearLaunchPhases,
-    () => launchPhaseMs(LAUNCH_PHASE.ROWS_DRAWN) !== undefined,
+    () =>
+      launchPhaseMs(LAUNCH_PHASE.ROWS_DRAWN) !== undefined ||
+      launchPhaseMs(LAUNCH_PHASE.FRONT_FAILED) !== undefined,
   );
 
   const [waited, wait] = useState(false);
@@ -59,7 +61,7 @@ function useLaunchDrawn(): boolean {
     return () => clearTimeout(lapse);
   }, []);
 
-  return (settled && rowsDrawn) || waited;
+  return frontStood && (settled || waited);
 }
 
 export function useTabPrepared(shown: boolean) {

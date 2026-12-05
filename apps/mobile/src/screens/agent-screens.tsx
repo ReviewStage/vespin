@@ -904,6 +904,9 @@ const AgentConversation = memo(function AgentConversation({
         ? PRODUCT_LANDING.CHIEF
         : PRODUCT_LANDING.OTHER,
     chat ? chatHeld.standing === HELD_STANDING.KEPT : keptWindow,
+    chat
+      ? chatHeld.standing === HELD_STANDING.NEVER_FAILED
+      : held?.failed === true || transcript?.failure !== undefined,
   );
   const reacting = useChatReact(id);
 

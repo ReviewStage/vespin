@@ -222,6 +222,7 @@ function useReadyCount(
   shown: boolean,
   landing: ProductLanding | undefined,
   rowsKept: boolean | undefined,
+  failed: boolean,
 ): void {
   const count = useHostCount();
 
@@ -245,6 +246,10 @@ function useReadyCount(
 
     return () => cancelAnimationFrame(frame);
   }, [shown]);
+
+  useEffect(() => {
+    if (failed) noteLaunchPhase(LAUNCH_PHASE.FRONT_FAILED);
+  }, [failed]);
 
   const { data: inboxKept = false } = useQuery({
     ...appStateQuery,
@@ -391,7 +396,8 @@ function useReadyCount(
 export function useAppReadyCount(
   shown: boolean,
   landing: ProductLanding | undefined,
-  rowsKept?: boolean,
+  rowsKept: boolean | undefined,
+  failed: boolean,
 ): void {
   const inFront = useIsFocused();
 
@@ -402,7 +408,7 @@ export function useAppReadyCount(
     return () => shiftClaims(-1);
   }, [inFront]);
 
-  useReadyCount(inFront && shown, inFront ? landing : undefined, rowsKept);
+  useReadyCount(inFront && shown, inFront ? landing : undefined, rowsKept, inFront && failed);
 }
 
 export function useAppReadyFallback(waiting: boolean): void {
@@ -423,7 +429,7 @@ export function useAppReadyFallback(waiting: boolean): void {
 
   const shown = open && settled;
 
-  useReadyCount(shown, shown ? PRODUCT_LANDING.OTHER : undefined, undefined);
+  useReadyCount(shown, shown ? PRODUCT_LANDING.OTHER : undefined, undefined, false);
 }
 
 export function useAppNotReadyCount(signedIn: boolean): void {
