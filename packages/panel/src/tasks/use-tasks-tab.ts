@@ -922,13 +922,23 @@ export function useTasksTab(input: {
     );
   }, [agentPageAsked, ownAgentId, sidePanel, mainTabs, onKeys]);
 
-  const [besideAsked, setBesideAsked] = useState<string | undefined>(undefined);
+  const [besideAsked, setBesideAsked] = useState<
+    { readonly taskId: string; readonly navigation: number } | undefined
+  >(undefined);
 
   const drawnTaskId =
     ownAgentId === undefined && inboxView === undefined ? viewed.activeTaskId : undefined;
 
   useEffect(() => {
-    if (besideAsked === undefined || besideAsked !== drawnTaskId) return;
+    if (besideAsked === undefined) return;
+
+    if (besideAsked.navigation !== navigations.current) {
+      setBesideAsked(undefined);
+
+      return;
+    }
+
+    if (besideAsked.taskId !== drawnTaskId || agents.agentIds === undefined) return;
     setBesideAsked(undefined);
 
     if (input.room !== SHELL_ROOM.NARROW && isOverviewTab(mainTabs.tab)) {
@@ -1774,11 +1784,11 @@ export function useTasksTab(input: {
   };
 
   const linkPanelTab = (place: TaskTabPlace, tab: SidePanelTab) => {
-    setBesideAsked(place.taskId);
-
     if (onTasksTab(place, standingTask()) === ON_STANDING_TASK.BESIDE) {
       pressTab({ sidePanel, mainTabs, onKeys }, { kind: TAB_PRESS.PANEL, tab });
     } else showPanelTab(place.taskId, tab);
+
+    setBesideAsked({ taskId: place.taskId, navigation: navigations.current });
   };
 
   const agentPullRequestOf = useAgentPullRequestAddress();

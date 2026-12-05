@@ -9,7 +9,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { PAGE_OWNER, PAGE_SHOWER } from "@repo/features/page-wire";
 import type { Task } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
-import { IDLE_TASKS_VIEW, TASKS_READ } from "@repo/features/tasks-view";
+import { IDLE_TASKS_VIEW, TASKS_READ, type TasksView } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { agentTab, pageTab } from "@repo/ui/tab-strip-model";
@@ -201,7 +201,7 @@ const LISTED = {
   tasks: [{ ...ROW, id: "alerts", workspaceId: ACME.id, name: "Alerts" }],
 };
 
-function mountTab(listed: typeof LISTED = LISTED) {
+function mountTab(listed: TasksView = LISTED) {
   let control: TasksControl | undefined;
   let inbox: InboxRoute | undefined;
   let tasks = listed;
@@ -242,13 +242,14 @@ function mountTab(listed: typeof LISTED = LISTED) {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   roots.push(root);
-  const draw = () => root.render(windowRouter().provide(withQueryClient(createElement(Probe))));
+  const router = windowRouter();
+  const draw = () => root.render(router.provide(withQueryClient(createElement(Probe))));
   act(draw);
 
   return {
     control: () => control ?? assert.fail("the tab stands"),
     inbox: () => inbox ?? assert.fail("the Inbox's route stands"),
-    list: (next: typeof LISTED) => {
+    list: (next: TasksView) => {
       tasks = next;
       act(draw);
     },
@@ -351,8 +352,10 @@ test("a link to a Manager's page opened from elsewhere opens the page beside the
   assert.deepEqual(tab.control().sidePanel.tab, pageTab(pageId));
 });
 
-test("a link to a task's page opened from elsewhere opens the page beside the task, off its details", async () => {
+test("a link to a task's page opened from elsewhere opens the page beside the task, off the details it was left on", async () => {
   const pageId = "4c6e8a0b-2d4f-4a6b-8c0d-1e3f5a7b9c2d";
+  const listedAgent = { ...AGENT, taskId: "alerts", workspaceId: ACME.id, repository: null };
+  const listed = { ...LISTED, listed: true, taskAgents: [listedAgent] };
 
   const page = {
     id: pageId,
@@ -365,7 +368,7 @@ test("a link to a task's page opened from elsewhere opens the page beside the ta
   handState(
     {},
     {
-      tasks: LISTED,
+      tasks: listed,
       [LIVE_READ.PAGES]: {
         [PAGE_OWNER.TASK]: { alerts: { rows: [page] } },
         [PAGE_OWNER.AGENT]: {},
@@ -374,7 +377,11 @@ test("a link to a task's page opened from elsewhere opens the page beside the ta
   );
   fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.TASKS_SELECT]: () => Promise.resolve(true) });
 
-  const tab = mountTab();
+  const tab = mountTab({ ...listed, activeTaskId: "alerts" });
+  await settle();
+  act(() => tab.control().onSelect("alerts"));
+  await settle();
+  tab.list(listed);
   await settle();
   act(() =>
     tab.control().onOpenLink({
@@ -383,7 +390,7 @@ test("a link to a task's page opened from elsewhere opens the page beside the ta
     }),
   );
   await settle();
-  tab.list({ ...LISTED, activeTaskId: "alerts" });
+  tab.list({ ...listed, activeTaskId: "alerts" });
   await settle();
 
   assert.equal(tab.control().sidePanel.open, true);
