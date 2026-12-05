@@ -3,9 +3,11 @@ import { MACHINES_WORDS } from "@repo/features/machines-settings-words";
 import { SKILLS_LINE, workspaceGroupTitle } from "@repo/features/skills-settings-words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
+import { SETTING_SECTION } from "@repo/settings";
 import { EXPERIMENTAL_WORDS } from "@repo/settings/experimental-page";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import {
+  PREFERENCES_SECTION_HEAD,
   SETTINGS_SECTION,
   SETTINGS_VIEW,
   type SettingsView,
@@ -152,12 +154,12 @@ const SETTINGS_SECTIONS = {
   [SECTION.PREFERENCES_GENERAL]: {
     found: SECTION_FOUND.ROWS,
     rows: SECTION_ROWS.SCHEMA,
-    head: "General",
+    head: PREFERENCES_SECTION_HEAD[SETTING_SECTION.GENERAL],
   },
   [SECTION.PREFERENCES_AGENTS]: {
     found: SECTION_FOUND.ROWS,
     rows: SECTION_ROWS.SCHEMA,
-    head: "Agents",
+    head: PREFERENCES_SECTION_HEAD[SETTING_SECTION.AGENTS],
   },
   [SECTION.PRIVACY]: {
     found: SECTION_FOUND.ROWS,

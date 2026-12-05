@@ -232,7 +232,48 @@ env:
       ELEMENT: "Default permissions"
 - assertVisible: "Default permissions"
 - takeScreenshot: settings-agents
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-preferences"
+    direction: UP
+- tapOn:
+    id: "settings-preferences"
+- waitForAnimationToEnd
+- assertVisible:
+    text: "Use the Inbox"
+    checked: true
+- assertVisible: "Open a task once it starts"
+- assertVisible: "Follow-up behavior"
 - scrollUntilVisible:
     element: "Commit author"
 - waitForAnimationToEnd
-- takeScreenshot: settings-agents-more
+- takeScreenshot: settings-preferences
+- tapOn: "Open a task once it starts"
+- waitForAnimationToEnd
+- assertVisible:
+    text: "Open a task once it starts"
+    checked: false
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- repeat:
+    times: 3
+    while:
+      notVisible: "Search settings"
+    commands:
+      - swipe:
+          start: "50%, 30%"
+          end: "50%, 70%"
+          duration: 600
+      - waitForAnimationToEnd
+- tapOn: "Search settings"
+- inputText: "commit"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "settings-preferences"
+- assertNotVisible:
+    id: "settings-agents"
+- takeScreenshot: settings-search-preferences

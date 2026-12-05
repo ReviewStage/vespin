@@ -263,6 +263,9 @@ export const selectSharesUsageData = (state: AppStateSnapshot): boolean | undefi
 
 export const selectInboxOn = (state: AppState): boolean => state.settings?.stored.inbox !== false;
 
+export const selectOpensNewTask = (state: AppState): boolean =>
+  state.settings?.stored.openNewTask !== false;
+
 export const selectNewAgentServersOff = (state: AppStateSnapshot): readonly string[] =>
   newAgentServersOffFrom(state.settings?.stored.newAgentServersOff);
 

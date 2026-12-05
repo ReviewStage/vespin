@@ -79,11 +79,11 @@ env:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element: "Agents"
-- tapOn: "Agents"
+    element:
+      id: "settings-preferences"
+- tapOn:
+    id: "settings-preferences"
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Use the Inbox"
 - assertVisible:
     text: "Use the Inbox"
     checked: false

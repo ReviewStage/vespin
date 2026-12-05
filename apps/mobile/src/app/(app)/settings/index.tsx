@@ -10,11 +10,13 @@ import { searchTokens } from "@repo/features/search-tokens";
 import { SOCIAL_PROVIDER_LABEL } from "@repo/features/sign-in-provider";
 import { noResultsForWords } from "@repo/features/words";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
+import { settingLabel } from "@repo/settings";
 import {
   foundDeviceSettingsGroups,
   SETTINGS_PAGE_TITLE,
   SETTINGS_VIEW,
   type SettingsView,
+  TOUCH_PREFERENCE_FIELDS,
 } from "@repo/settings/settings-views";
 import {
   AccountRow,
@@ -52,6 +54,10 @@ export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
 const SEARCH_WORDS = { PLACEHOLDER: "Search settings" } as const;
 
+const PREFERENCES_WORDS = Object.values(TOUCH_PREFERENCE_FIELDS).flatMap((fields) =>
+  fields.flatMap((field) => settingLabel(field) ?? []),
+);
+
 const ABOUT_WORDS = ["Version", "What's new", "Help", FEEDBACK_WORDS.TITLE, "Email us"];
 
 interface PhonePage {
@@ -87,10 +93,16 @@ const PHONE_PAGE: Partial<Record<SettingsView, PhonePage>> = {
     symbol: GLYPH.PERSON,
     words: ["Sign out", "Delete account", "Share usage data"],
   },
+  [SETTINGS_VIEW.PREFERENCES]: {
+    route: SETTINGS_ROUTE.PREFERENCES,
+    symbol: GLYPH.OPTIONS,
+    words: PREFERENCES_WORDS,
+    testId: "settings-preferences",
+  },
   [SETTINGS_VIEW.AGENTS]: {
     route: SETTINGS_ROUTE.AGENTS,
     symbol: GLYPH.AGENT,
-    words: ["Keys", "Plans", "Default permissions", "Commit author"],
+    words: ["Keys", "Plans", "Default permissions"],
     testId: "settings-agents",
   },
   [SETTINGS_VIEW.HOSTS]: { route: SETTINGS_ROUTE.MACHINES, symbol: GLYPH.HOST, words: [] },
@@ -171,7 +183,8 @@ export default function SettingsScreen() {
     (chosen !== undefined || !NEEDS_WORKSPACE.has(view)) &&
     (view !== SETTINGS_VIEW.BILLING || billing) &&
     (view !== SETTINGS_VIEW.THIS_MAC || notifications.shown) &&
-    (view !== SETTINGS_VIEW.ACCOUNT || signedIn !== undefined);
+    ((view !== SETTINGS_VIEW.ACCOUNT && view !== SETTINGS_VIEW.PREFERENCES) ||
+      signedIn !== undefined);
 
   const groups = foundDeviceSettingsGroups({
     stands: (view) => PHONE_PAGE[view] !== undefined && stands(view),

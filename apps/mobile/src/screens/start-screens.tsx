@@ -28,7 +28,7 @@ import {
   type TaskSummary,
 } from "@repo/features/task-wire";
 import type { VoiceCallInto } from "@repo/features/voice-call-session";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectOpensNewTask, selectWorkspaces } from "@repo/host/app-state-reads";
 import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BAR_TITLE,
@@ -607,6 +607,7 @@ function useClosingStart(
   const navigation: Navigator = useNavigation();
   const onTab = useOnTab();
   const write = useWrite();
+  const { data: opensTask = true } = useQuery({ ...appStateQuery, select: selectOpensNewTask });
   const [sent, setSent] = useState(false);
 
   const go = (
@@ -653,6 +654,8 @@ function useClosingStart(
           }
 
           const now = standingIn(presenting, 0);
+
+          if (!opensTask && called === undefined) return;
 
           if (!sameStanding(sheet, now) && !sameStanding(uncovered, now)) return;
           router.navigate(
