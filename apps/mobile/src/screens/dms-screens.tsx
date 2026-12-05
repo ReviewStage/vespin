@@ -16,7 +16,6 @@ import {
   type BarMenu,
   EmptyState,
   GLYPH,
-  glyphSymbol,
   LIST_LOOK,
   ListColumn,
   type LongPressGroup,
@@ -50,13 +49,7 @@ import {
 } from "../tasks/section-icon-ask.js";
 import { type TaskPlacing, useTaskPlacing } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
-import {
-  COMPOSE_FLOATS,
-  NewTaskFloats,
-  useComposeAction,
-  useDetailColumnBar,
-  useSplitBuild,
-} from "./app-sidebar.js";
+import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { type AgentAsking, AgentListRow, useAgentRowAsk } from "./task-screens.js";
 
 const AGENTS_WORDS = {
@@ -379,7 +372,6 @@ function DmsStackScreen() {
   const acts = useAgentListActs(dms, placing);
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
-  const compose = useComposeAction();
   const rail = useSideRail();
 
   return (
@@ -390,21 +382,10 @@ function DmsStackScreen() {
         <Stack.Toolbar placement="right">
           {railSwitcher}
           {stackBarMenu(barMenuOf(acts), rail)}
-          {COMPOSE_FLOATS ? null : (
-            <Stack.Toolbar.Button
-              icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
-              accessibilityLabel={compose.label}
-              onPress={compose.onPress}
-            >
-              {compose.label}
-            </Stack.Toolbar.Button>
-          )}
         </Stack.Toolbar>
-        <NewTaskFloats>
-          <Screen>
-            <DmsRows placing={placing} acts={acts} />
-          </Screen>
-        </NewTaskFloats>
+        <Screen>
+          <DmsRows placing={placing} acts={acts} />
+        </Screen>
       </SectionIconAsking>
     </FaceAsking>
   );

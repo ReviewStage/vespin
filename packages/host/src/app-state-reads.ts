@@ -26,7 +26,7 @@ import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import type { TaskRunsOnRequest, TaskSummary } from "@repo/features/task-wire";
+import type { TaskSummary } from "@repo/features/task-wire";
 import type { TaskListParts } from "@repo/features/tasks-view";
 import { HOST_LIVE, TASKS_READ } from "@repo/features/tasks-view";
 import { formatInstant } from "@repo/features/time-format";
@@ -262,9 +262,6 @@ export const selectSharesUsageData = (state: AppStateSnapshot): boolean | undefi
   sharesUsageData(state);
 
 export const selectInboxOn = (state: AppState): boolean => state.settings?.stored.inbox !== false;
-
-export const selectOpensNewTask = (state: AppState): boolean =>
-  state.settings?.stored.openNewTask !== false;
 
 export const selectNewAgentServersOff = (state: AppStateSnapshot): readonly string[] =>
   newAgentServersOffFrom(state.settings?.stored.newAgentServersOff);
@@ -938,14 +935,6 @@ export function selectAgentDefault(state: AppStateSnapshot): ModelChoice | undef
   if (preferences?.rows === undefined && preferences?.failed !== true) return undefined;
 
   return agentDefaultOf(preferences?.rows?.agent, state[LIVE_READ.MODELS][accountId] ?? {});
-}
-
-export function selectRunsOnPick(state: AppStateSnapshot): TaskRunsOnRequest | undefined {
-  const accountId = signedInAccountId(state.account);
-
-  return accountId === undefined
-    ? undefined
-    : state[LIVE_READ.ACCOUNT_PREFERENCES][accountId]?.rows?.runsOn;
 }
 
 export function selectRepositoryList(

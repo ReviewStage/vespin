@@ -68,7 +68,7 @@ export const PREFERENCES_SECTION_HEAD = {
 } as const satisfies Partial<Record<SettingSection, string>>;
 
 export const TOUCH_PREFERENCE_FIELDS = {
-  [SETTING_SECTION.GENERAL]: [APP_SETTING_SCHEMA.inbox.field, APP_SETTING_SCHEMA.openNewTask.field],
+  [SETTING_SECTION.GENERAL]: [APP_SETTING_SCHEMA.inbox.field],
   [SETTING_SECTION.AGENTS]: [
     APP_SETTING_SCHEMA.agentEnter.field,
     APP_SETTING_SCHEMA.commitAuthor.field,

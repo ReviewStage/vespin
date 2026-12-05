@@ -148,20 +148,6 @@ env:
 - launchApp:
     arguments:
       fixture: inbox
-      noChiefOfStaff: "true"
-      UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
-- extendedWaitUntil:
-    visible: "Needs you [1-9][0-9]*"
-    timeout: 30000
-- waitForAnimationToEnd
-- tapOn: "New task"
-- assertVisible: "Describe the task"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: accessibility-new-task
-- launchApp:
-    arguments:
-      fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
 - extendedWaitUntil:
     visible: "Needs you [1-9][0-9]*"

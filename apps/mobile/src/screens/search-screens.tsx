@@ -41,7 +41,6 @@ import {
   type GoTo,
   goToCommandLabel,
   goToShown,
-  startTaskLabel,
 } from "@repo/features/search-go-to-model";
 import { RECENT_WORDS } from "@repo/features/search-recent-model";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -55,7 +54,6 @@ import {
   firingLook,
   GLYPH,
   type Glyph,
-  glyphSymbol,
   LIST_LOOK,
   LinkRow,
   ListColumn,
@@ -114,7 +112,7 @@ import { showPickedPage, TabColumns, useListOverEmptyPage } from "../split-colum
 import { OwnTabContext, tabGroupOf, useOnTab } from "../tab-route.js";
 import { type TasksListing, useListingAsks, useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
-import { useComposeAction, useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
+import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { useRemind } from "./inbox-remind.js";
 import { InboxItemRow, InboxItemRows } from "./inbox-screens.js";
 import {
@@ -161,8 +159,6 @@ const GO_TO_GLYPH = {
   [GO_TO.AUTOMATIONS]: GLYPH.AUTOMATION,
   [GO_TO.SETTINGS]: GLYPH.SETTINGS,
 } as const satisfies Record<GoTo, Glyph>;
-
-const NEW_TASK_ROUTE = "/start-task";
 
 function taskRoute(task: TaskSummary): string | undefined {
   return iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: task.id });
@@ -363,26 +359,6 @@ function GoToSection({
           onPress={() => onGo(place)}
         />
       ))}
-    </ListSection>
-  );
-}
-
-function StartTaskSection({ query }: { readonly query: string }) {
-  const router = useRouter();
-  const label = startTaskLabel(query);
-
-  if (label === undefined) return null;
-
-  return (
-    <ListSection>
-      <LinkRow
-        symbol={GLYPH.ADD}
-        label={label}
-        onPress={() => {
-          lowerKeyboard();
-          router.push({ pathname: NEW_TASK_ROUTE, params: { prompt: query.trim() } });
-        }}
-      />
     </ListSection>
   );
 }
@@ -820,12 +796,7 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, opens: SearchO
       remindMenu={remind.itemMenu}
       asking={asking}
       picked={opens.beside}
-      after={
-        <>
-          <GoToSection places={places} look={GO_TO_LOOK.COMMANDS} onGo={goTo.go} />
-          <StartTaskSection query={query} />
-        </>
-      }
+      after={<GoToSection places={places} look={GO_TO_LOOK.COMMANDS} onGo={goTo.go} />}
       empty={
         !empty ? undefined : reading !== undefined ? (
           <EmptyState title={reading} symbol={GLYPH.SEARCH} loading />
@@ -867,7 +838,6 @@ function SearchStackScreen(words: SearchWords) {
   const field = useRefilledSearchField(query);
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
-  const compose = useComposeAction();
   const regular = useWindowSizeClass() !== WINDOW_SIZE_CLASS.COMPACT;
   const router = useRouter();
   const begun = useSearchTabBegun();
@@ -897,16 +867,7 @@ function SearchStackScreen(words: SearchWords) {
         />
       </Stack.Screen>
       <SettingsBarButton switcher={switcher} />
-      <Stack.Toolbar placement="right">
-        {railSwitcher}
-        <Stack.Toolbar.Button
-          icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
-          accessibilityLabel={compose.label}
-          onPress={compose.onPress}
-        >
-          {compose.label}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+      <Stack.Toolbar placement="right">{railSwitcher}</Stack.Toolbar>
       {query.trim() !== "" ? (
         <SearchStackFound {...words} leave={leave} />
       ) : begun ? (

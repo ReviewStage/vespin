@@ -7,6 +7,13 @@ const AT = 1_764_300_000_000;
 
 export const FIXTURE_DESTINATIONS: ShareDestinations = {
   workspaceId: "workspace-stage",
+  chief: {
+    kind: SHARE_DESTINATION_KIND.MANAGER,
+    id: "m-chief",
+    name: "Chief of Staff",
+    face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.BLUE },
+    at: AT,
+  },
   rows: [
     {
       kind: SHARE_DESTINATION_KIND.MANAGER,

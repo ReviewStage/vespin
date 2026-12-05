@@ -245,17 +245,12 @@ env:
 - assertVisible:
     text: "Use the Inbox"
     checked: true
-- assertVisible: "Open a task once it starts"
 - assertVisible: "Follow-up behavior"
 - scrollUntilVisible:
     element: "Commit author"
 - waitForAnimationToEnd
 - takeScreenshot: settings-preferences
-- tapOn: "Open a task once it starts"
-- waitForAnimationToEnd
-- assertVisible:
-    text: "Open a task once it starts"
-    checked: false
+- assertNotVisible: "Open a task once it starts"
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd

@@ -528,8 +528,6 @@ export function SplitView({
 
 export const ShowSidebarContext = createContext<BarAction | undefined>(undefined);
 
-export const ListComposeContext = createContext<BarAction | undefined>(undefined);
-
 export function ListColumn({
   view,
   bar = {},
@@ -539,13 +537,7 @@ export function ListColumn({
 }) {
   const colors = useColors();
   const showSidebar = useContext(ShowSidebarContext);
-  const compose = useContext(ListComposeContext);
-  const own = bar.lead ?? [];
-
-  const lead = [
-    ...(showSidebar === undefined ? [] : [showSidebar]),
-    ...(own.length > 0 || compose === undefined ? own : [compose]),
-  ];
+  const lead = [...(showSidebar === undefined ? [] : [showSidebar]), ...(bar.lead ?? [])];
 
   return (
     <Host style={{ flex: 1 }} modifiers={[tint(colors.TEXT)]}>

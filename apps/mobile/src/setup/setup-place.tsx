@@ -28,16 +28,12 @@ import { useWrite } from "../use-write.js";
 
 export const SETUP_STEP_ROUTE = "/setup/[step]";
 
-const START_TASK_ROUTE = "/start-task";
-
 interface WrittenPlaceRefs {
   readonly written: RefObject<SetupPlace | undefined>;
   readonly movedHere: RefObject<boolean>;
 }
 
 const WrittenPlace = createContext<WrittenPlaceRefs | undefined>(undefined);
-
-let newTaskOwed = false;
 
 export interface SetupPlaceRead {
   readonly place: SetupPlace;
@@ -117,21 +113,4 @@ export function useLivePlace(step: SetupStep): void {
       router.replace({ pathname: SETUP_STEP_ROUTE, params: { step: live } });
     }
   }, [readAtFirst, accountRead, refs, live, step, router]);
-}
-
-export function askNewTaskAfterSetup(): void {
-  newTaskOwed = true;
-}
-
-export function letGoNewTaskAfterSetup(): void {
-  newTaskOwed = false;
-}
-
-export function useNewTaskAfterSetup(): void {
-  const router = useRouter();
-  useEffect(() => {
-    if (!newTaskOwed) return;
-    newTaskOwed = false;
-    router.push(START_TASK_ROUTE);
-  }, [router]);
 }

@@ -2,7 +2,7 @@ export const MENU_COMMAND = {
   SETTINGS: "settings",
   SWITCH_WORKSPACE: "switchWorkspace",
   SIGN_OUT: "signOut",
-  NEW_TASK: "newTask",
+  MESSAGE_CHIEF: "messageChief",
   NEW_AGENT: "newAgent",
   INBOX: "inbox",
   TASKS: "tasks",

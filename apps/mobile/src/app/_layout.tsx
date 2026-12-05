@@ -25,8 +25,9 @@ import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
 import { useFeedStandsAlone } from "../place-standing.js";
+import { forgetRetiredSettings } from "../retired-settings.js";
 import { notePick } from "../row-picks.js";
-import { AppSidebarPane, useComposeAction } from "../screens/app-sidebar.js";
+import { AppSidebarPane } from "../screens/app-sidebar.js";
 import { AgentListProvider } from "../screens/dms-screens.js";
 import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
 import { SidebarTasksProvider } from "../screens/task-screens.js";
@@ -88,7 +89,6 @@ function AppFrame() {
 function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
   const feedAlone = useFeedStandsAlone();
   const sidebar = useSplitSidebar(feedAlone);
-  const compose = useComposeAction();
   const inspector = useInspectorProps();
   const widths = useColumnWidths(feedAlone);
 
@@ -107,7 +107,7 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
   };
 
   return (
-    <SplitSidebarProvider sidebar={sidebar} compose={compose}>
+    <SplitSidebarProvider sidebar={sidebar}>
       <SplitView
         ref={keepSplitHost}
         onDisplayModeWillChange={sidebar.props.onDisplayModeWillChange}
@@ -179,6 +179,7 @@ function RootLayout() {
   const dark = useColorScheme() === "dark";
   const colors = useColors();
   const theme = useMemo(() => navigationTheme(colors, dark), [colors, dark]);
+  useEffect(forgetRetiredSettings, []);
 
   return (
     <ThemeProvider value={theme}>
