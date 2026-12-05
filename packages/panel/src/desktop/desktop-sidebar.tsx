@@ -99,7 +99,7 @@ import { PhoneHead } from "./phone-head.js";
 import { useInboxViewCount } from "./places-waiting.js";
 import { ProductIdentity } from "./product-identity.js";
 import { SidebarAgentContexts, standsUnderFold, withNested } from "./sidebar-agent-rows.js";
-import { type SidebarAgentLists, useSidebarAgents } from "./sidebar-agents.js";
+import { type SidebarAgentLists, useShownAgent, useSidebarAgents } from "./sidebar-agents.js";
 import {
   SIDEBAR_WIDTH,
   type SidebarCollapse,
@@ -432,13 +432,14 @@ function walkedAgents(
 
 function SidebarWalk({
   walked,
-  shown,
+  marking,
   onOpen,
 }: {
   walked: readonly ListedAgent[];
-  shown: string | undefined;
+  marking: boolean;
   onOpen: (agent: ListedAgent) => void;
 }): null {
+  const shown = useShownAgent(marking);
   const boundFor = useSidebarOpen((open) => open.tasks.boundFor);
   const asked = useRef<ListedAgent | undefined>(undefined);
 
@@ -795,7 +796,7 @@ function SidebarColumn({
       onPointerLeave={overlay.onPointerLeave}
       onKeyDown={overlay.onKeyDown}
     >
-      <SidebarWalk walked={walked} shown={lists.groups.shown} onOpen={openAgent} />
+      <SidebarWalk walked={walked} marking={marking} onOpen={openAgent} />
       <SidebarDoors tasks={tasks} keep={keepDoors} />
       {phone ? (
         <PhoneHead
