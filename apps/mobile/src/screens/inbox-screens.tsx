@@ -144,6 +144,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1081,7 +1082,7 @@ const THREADS_NOT_READ = readFailedWords("your Manager threads");
 function useSteadyMarkAll(markAll: () => void, disabled: boolean): BarAction {
   const latest = useRef(markAll);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = markAll;
   });
 
