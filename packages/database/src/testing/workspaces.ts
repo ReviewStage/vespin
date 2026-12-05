@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
-import type { WorkspaceExperiment } from "@repo/settings";
 import { and, eq } from "drizzle-orm";
 import { Cause, DateTime, Effect } from "effect";
 import { Database } from "../core/query.js";
@@ -10,7 +9,6 @@ import {
 } from "../github-installation-vocabulary.js";
 import { INVITATION_STATUS } from "../models/invitation-store.js";
 import { createTask, type NewTask } from "../models/task-store.js";
-import { setWorkspaceExperiment } from "../models/workspace-experiment-store.js";
 import type { WorkspaceSeams } from "../models/workspace-seams.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { githubInstallation } from "../schemas/github-installation.js";
@@ -147,11 +145,6 @@ export const fakeWorkspaceSeams = Effect.gen(function* () {
   return seams;
 });
 
-export const unreachedWorkspaceSeams: WorkspaceSeams = {
-  createOrganization: () =>
-    Effect.fail(new Cause.UnknownError(undefined, "No workspace is made in this test")),
-};
-
 const workspaceOf = (userId: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -170,13 +163,4 @@ const workspaceOf = (userId: string) =>
 export const startTask = (userId: string, started: TestTask) =>
   Effect.flatMap(workspaceOf(userId), (organizationId) =>
     createTask(userId, { ...started, organizationId }),
-  );
-
-export const experimentInTestWorkspace = (
-  userId: string,
-  experiment: WorkspaceExperiment,
-  on = true,
-) =>
-  Effect.flatMap(workspaceOf(userId), (organizationId) =>
-    setWorkspaceExperiment({ organizationId, experiment, on, by: userId }),
   );

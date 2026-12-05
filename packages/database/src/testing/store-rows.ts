@@ -145,40 +145,6 @@ export function insertTurn(run: HostedStoreTestRun, row: TurnInsertRow): Promise
   );
 }
 
-const TurnRowSchema = Schema.Struct({
-  id: Schema.String,
-  userId: Schema.String,
-  conversationId: Schema.String,
-  origin: Schema.String,
-  status: Schema.String,
-  runtimeTurnId: Schema.NullOr(Schema.String),
-  model: Schema.NullOr(Schema.String),
-  reasoningEffort: Schema.NullOr(Schema.String),
-  promptHash: Schema.NullOr(Schema.String),
-  toolSetHash: Schema.NullOr(Schema.String),
-  responseIds: Schema.NullOr(Schema.Array(Schema.String)),
-  usage: Schema.NullOr(Schema.Unknown),
-  queuedAt: InstantColumnSchema,
-  startedAt: Schema.NullOr(InstantColumnSchema),
-  settledAt: Schema.NullOr(InstantColumnSchema),
-  failure: Schema.NullOr(Schema.String),
-  failureDetail: Schema.NullOr(Schema.String),
-  cancelRequestedAt: Schema.NullOr(InstantColumnSchema),
-});
-
-export type TurnRow = Schema.Schema.Type<typeof TurnRowSchema>;
-
-const decodeTurnRow = Schema.decodeUnknownSync(TurnRowSchema);
-
-export function readTurnById(run: HostedStoreTestRun, id: string): Promise<TurnRow | undefined> {
-  return run(
-    Effect.map(
-      Database.use((db) => db.select().from(turns).where(eq(turns.id, id))),
-      (rows) => (rows[0] === undefined ? undefined : decodeTurnRow(rows[0])),
-    ),
-  );
-}
-
 const readsPartTypes = Schema.is(Schema.Array(Schema.Struct({ type: Schema.String })));
 
 const StoredPartsColumnSchema: Schema.Codec<StoredUIMessage["parts"]> = Schema.declare(
