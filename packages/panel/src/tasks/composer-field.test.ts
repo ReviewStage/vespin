@@ -24,9 +24,15 @@ interface HeldWords extends BoxWords {
 
 let root: Root | undefined;
 
+let focusing = false;
+
 afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
+  focusing = false;
+  disabled.clear();
+
+  for (const words of drafts.values()) words.set("");
   document.body.innerHTML = "";
 });
 
@@ -63,6 +69,8 @@ function draftOf(owner: string): HeldWords {
   return words;
 }
 
+const disabled = new Set<string>();
+
 function Field({ owner }: { owner: string }): React.JSX.Element {
   const editor = useRef<ComposerEditorHandle | undefined>(undefined);
   const room = useRef<HTMLDivElement>(null);
@@ -76,7 +84,7 @@ function Field({ owner }: { owner: string }): React.JSX.Element {
     setDraft: (text: string) => draftOf(owner).set(text),
     placeholder: "Message",
     label: "Message to the agent",
-    input: COMPOSER_INPUT.EDITABLE,
+    input: disabled.has(owner) ? COMPOSER_INPUT.DISABLED : COMPOSER_INPUT.EDITABLE,
     maxLength: 2000,
     skills: NO_SKILLS,
     aria: NO_ARIA,
@@ -85,7 +93,7 @@ function Field({ owner }: { owner: string }): React.JSX.Element {
     onPasteFiles: () => false,
     onTrigger: () => undefined,
     chip: () => null,
-    takesFocus: false,
+    takesFocus: focusing,
     owner,
   });
 }
@@ -139,4 +147,31 @@ test("each agent's draft and undo stay its own when the pane's field moves betwe
   assert.match(fieldText(), /The retry loop never backs off/);
   undone();
   assert.equal(draftOf(REVIEWER).get(), "");
+});
+
+test("a draft changed while its agent was away comes back with no undo of the old words", () => {
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  shown(REVIEWER);
+  quoted(REVIEWER, "Retry the upload");
+  shown(FIXER);
+  act(() => draftOf(REVIEWER).set("Sent from another window"));
+
+  shown(REVIEWER);
+  undone();
+  assert.equal(draftOf(REVIEWER).get(), "Sent from another window");
+});
+
+test("the field focuses on an agent opened from one whose field was disabled", () => {
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  focusing = true;
+  disabled.add(REVIEWER);
+
+  shown(REVIEWER);
+  shown(FIXER);
+
+  assert.equal(
+    document.activeElement,
+    document.querySelector(".agent-composer-input[contenteditable]"),
+  );
 });

@@ -1383,15 +1383,31 @@ function parkedAway(
   editor.view.dom.remove();
 }
 
+function inputSet(editor: Editor, state: ComposerState, input: ComposerInput): void {
+  state.input = input;
+  editor.setEditable(input !== COMPOSER_INPUT.DISABLED, false);
+  attributed(editor, {
+    "aria-disabled": input === COMPOSER_INPUT.DISABLED ? "true" : undefined,
+    "aria-readonly": input === COMPOSER_INPUT.READ_ONLY ? "true" : undefined,
+  });
+}
+
 function resumed(
   editor: Editor,
   state: ComposerState,
   parked: Map<string, ParkedDraft>,
   draft: ComposerDraft,
 ): void {
-  const saved = parked.get(draft.owner);
+  const parkedDraft = parked.get(draft.owner);
   parked.delete(draft.owner);
+
+  const saved =
+    parkedDraft !== undefined && sentText(parkedDraft.state.doc, state.escapes) === draft.text
+      ? parkedDraft
+      : undefined;
+
   draft.host.append(editor.view.dom);
+  inputSet(editor, state, draft.input);
   state.marks = saved?.marks ?? new Map();
   state.skills = draft.skills;
   state.files = draft.files ?? new Set();
@@ -1402,9 +1418,8 @@ function resumed(
   state.mentionTrigger = undefined;
   editor.view.updateState(saved?.state ?? blankState(editor));
 
-  if (saved === undefined || sentText(saved.state.doc, state.escapes) !== draft.text) {
-    laidIn(editor, state, draft.text);
-  }
+  if (saved === undefined) laidIn(editor, state, draft.text);
+  else editor.view.dispatch(editor.state.tr.setMeta("addToHistory", false));
 }
 
 export function mountComposer(host: HTMLElement, props: ComposerEditorProps): ComposerEditorHandle {
@@ -1490,14 +1505,7 @@ export function mountComposer(host: HTMLElement, props: ComposerEditorProps): Co
       state.files = files;
     },
     removeFiles: (names) => removedFiles(editor, names),
-    setInput: (input) => {
-      state.input = input;
-      editor.setEditable(input !== COMPOSER_INPUT.DISABLED, false);
-      attributed(editor, {
-        "aria-disabled": input === COMPOSER_INPUT.DISABLED ? "true" : undefined,
-        "aria-readonly": input === COMPOSER_INPUT.READ_ONLY ? "true" : undefined,
-      });
-    },
+    setInput: (input) => inputSet(editor, state, input),
     setAria: (aria) => {
       if (sameAria(state.aria, aria) || editor.isDestroyed) return;
       state.aria = aria;
@@ -1505,9 +1513,9 @@ export function mountComposer(host: HTMLElement, props: ComposerEditorProps): Co
       if (!editor.view.composing) editor.view.updateState(editor.state);
     },
     blur: () => editor.view.dom.blur(),
-    focus: () => editor.view.focus(),
     composing: () => editor.view.composing,
     park: (owner) => parkedAway(editor, state, parked, owner),
+    holds: (owner) => parked.has(owner),
     resume: (draft) => resumed(editor, state, parked, draft),
     destroy: () => editor.destroy(),
   };

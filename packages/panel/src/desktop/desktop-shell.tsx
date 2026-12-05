@@ -74,6 +74,7 @@ import { SignInGate } from "../sign-in-gate.js";
 import { useNamedTask, useTaskListRows } from "../task-list-collections.js";
 import { askChiefComposer } from "../tasks/chief-composer.js";
 import { ChipCards, type TaskFocus } from "../tasks/chip-cards.js";
+import { ComposerPoolProvider } from "../tasks/composer-field.js";
 import { MentionedAgents } from "../tasks/mentioned-place.js";
 import { isOverviewTab } from "../tasks/use-main-tabs.js";
 import { useTaskLooks } from "../tasks/use-task-looks.js";
@@ -954,85 +955,91 @@ export function ShellPlaces(): React.JSX.Element {
       data-panel-toggle={String(panelToggle && room !== SHELL_ROOM.NARROW)}
       data-mobile-bar={String(barShown)}
     >
-      <ShellMarks hold={marks.hold}>
-        {room === SHELL_ROOM.NARROW ? null : (
-          <WorkspaceColumn tasks={tasks} onPointerLeave={(event) => leaveFrame(sidebar, event)} />
-        )}
-        <DesktopSidebar
-          sidebar={placed}
-          tasks={tasks}
-          tab={tab}
-          onTabChange={onTabChange}
-          account={account}
-          updates={settings.updates}
-          onSignOut={settings.onSignOut}
-          onPressWithin={keepOverlay}
-          room={room}
-          watched={watched}
-        />
-        {room === SHELL_ROOM.NARROW ? <DrawerScrim open={drawerOver} /> : null}
-        <main
-          className="desktop-main"
-          inert={drawerOver || phoneTasks}
-          data-inbox-shown={String(inboxOpen)}
-        >
-          <MentionedAgents value={mentionedAgents}>
-            <ChipCards value={chipCards}>
-              <Outlet />
-            </ChipCards>
-          </MentionedAgents>
-          {inboxOpen || inboxKept ? (
-            <KeptPage shown={inboxOpen} chipCards={chipCards} mentionedAgents={mentionedAgents}>
-              <DesktopInbox tasks={tasks} room={room} phoneStart={phoneAccount} />
-            </KeptPage>
-          ) : null}
-        </main>
-        {barShown ? <MobileBar tasks={tasks} /> : null}
-        <CallCardDock docked={sidebar.collapsed} surface={CALL_CARD_SURFACE.FLOATING} />
-        {sidebar.overlay !== SIDEBAR_OVERLAY.CLOSED && room === SHELL_ROOM.WIDE ? (
-          <div className="sidebar-float-claim" />
-        ) : null}
-        {sidebar.collapsed &&
-        sidebar.overlay === SIDEBAR_OVERLAY.CLOSED &&
-        room === SHELL_ROOM.WIDE ? (
-          <div
-            className="sidebar-peek-edge"
-            data-sidebar-peek-edge=""
-            onPointerEnter={() => sidebar.onOverlay(SIDEBAR_OVERLAY.PEEK)}
+      <ComposerPoolProvider>
+        <ShellMarks hold={marks.hold}>
+          {room === SHELL_ROOM.NARROW ? null : (
+            <WorkspaceColumn tasks={tasks} onPointerLeave={(event) => leaveFrame(sidebar, event)} />
+          )}
+          <DesktopSidebar
+            sidebar={placed}
+            tasks={tasks}
+            tab={tab}
+            onTabChange={onTabChange}
+            account={account}
+            updates={settings.updates}
+            onSignOut={settings.onSignOut}
+            onPressWithin={keepOverlay}
+            room={room}
+            watched={watched}
           />
-        ) : null}
-        {room === SHELL_ROOM.NARROW ? (
-          <SidebarChord sidebar={sidebar} />
-        ) : (
-          <WindowTitleBar
-            history={history}
-            workspaceName={tasks.workspace?.name}
-            onPointerLeave={(event) => leaveFrame(sidebar, event)}
-            lead={
-              <PanePin as={PANE_PIN_ELEMENT.DIV} className="title-bar-controls" onPin={keepOverlay}>
-                <SidebarToggle sidebar={sidebar} />
-                {sidebar.collapsed ? (
-                  <ReplayUnmask>
-                    <OfflineMark />
-                  </ReplayUnmask>
-                ) : null}
-              </PanePin>
-            }
-          />
-        )}
-        {panelToggle && room === SHELL_ROOM.NARROW ? (
-          <SidePanelChord panel={tasks.sidePanel} disabled={descriptionToggle && !taskDrawn} />
-        ) : panelToggle ? (
-          <div
-            ref={setToggleRoom}
-            className="title-bar-controls"
-            data-edge="end"
-            inert={drawerOver}
+          {room === SHELL_ROOM.NARROW ? <DrawerScrim open={drawerOver} /> : null}
+          <main
+            className="desktop-main"
+            inert={drawerOver || phoneTasks}
+            data-inbox-shown={String(inboxOpen)}
           >
-            <SidePanelToggle panel={tasks.sidePanel} disabled={descriptionToggle && !taskDrawn} />
-          </div>
-        ) : null}
-      </ShellMarks>
+            <MentionedAgents value={mentionedAgents}>
+              <ChipCards value={chipCards}>
+                <Outlet />
+              </ChipCards>
+            </MentionedAgents>
+            {inboxOpen || inboxKept ? (
+              <KeptPage shown={inboxOpen} chipCards={chipCards} mentionedAgents={mentionedAgents}>
+                <DesktopInbox tasks={tasks} room={room} phoneStart={phoneAccount} />
+              </KeptPage>
+            ) : null}
+          </main>
+          {barShown ? <MobileBar tasks={tasks} /> : null}
+          <CallCardDock docked={sidebar.collapsed} surface={CALL_CARD_SURFACE.FLOATING} />
+          {sidebar.overlay !== SIDEBAR_OVERLAY.CLOSED && room === SHELL_ROOM.WIDE ? (
+            <div className="sidebar-float-claim" />
+          ) : null}
+          {sidebar.collapsed &&
+          sidebar.overlay === SIDEBAR_OVERLAY.CLOSED &&
+          room === SHELL_ROOM.WIDE ? (
+            <div
+              className="sidebar-peek-edge"
+              data-sidebar-peek-edge=""
+              onPointerEnter={() => sidebar.onOverlay(SIDEBAR_OVERLAY.PEEK)}
+            />
+          ) : null}
+          {room === SHELL_ROOM.NARROW ? (
+            <SidebarChord sidebar={sidebar} />
+          ) : (
+            <WindowTitleBar
+              history={history}
+              workspaceName={tasks.workspace?.name}
+              onPointerLeave={(event) => leaveFrame(sidebar, event)}
+              lead={
+                <PanePin
+                  as={PANE_PIN_ELEMENT.DIV}
+                  className="title-bar-controls"
+                  onPin={keepOverlay}
+                >
+                  <SidebarToggle sidebar={sidebar} />
+                  {sidebar.collapsed ? (
+                    <ReplayUnmask>
+                      <OfflineMark />
+                    </ReplayUnmask>
+                  ) : null}
+                </PanePin>
+              }
+            />
+          )}
+          {panelToggle && room === SHELL_ROOM.NARROW ? (
+            <SidePanelChord panel={tasks.sidePanel} disabled={descriptionToggle && !taskDrawn} />
+          ) : panelToggle ? (
+            <div
+              ref={setToggleRoom}
+              className="title-bar-controls"
+              data-edge="end"
+              inert={drawerOver}
+            >
+              <SidePanelToggle panel={tasks.sidePanel} disabled={descriptionToggle && !taskDrawn} />
+            </div>
+          ) : null}
+        </ShellMarks>
+      </ComposerPoolProvider>
     </div>
   );
 }

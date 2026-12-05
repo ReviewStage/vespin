@@ -113,6 +113,7 @@ interface FieldLatest {
   readonly takesFocus: boolean;
   readonly focus: boolean | undefined;
   readonly format: ReturnType<typeof useSelectionToolbar>["doors"];
+  readonly input: ComposerInput;
 }
 
 interface FieldDoors {
@@ -137,13 +138,15 @@ interface FieldEditor {
 }
 
 interface ComposerPool {
-  readonly take: (fit: FieldFit) => FieldEditor | undefined;
+  readonly take: (fit: FieldFit, owner: string) => FieldEditor | undefined;
   readonly give: (field: FieldEditor) => void;
   readonly open: () => void;
   readonly close: () => void;
 }
 
 const COMPOSITION_SETTLE_MS = 100;
+
+const IDLE_MOST = 3;
 
 const ComposerPoolContext = createContext<ComposerPool | undefined>(undefined);
 
@@ -159,35 +162,41 @@ function sameFit(one: FieldFit, other: FieldFit): boolean {
 }
 
 function composerPool(): ComposerPool {
-  let idle: FieldEditor | undefined;
+  const idle: FieldEditor[] = [];
   let open = true;
 
   return {
-    take: (fit) => {
-      if (idle === undefined || !sameFit(idle.fit, fit)) return undefined;
-      const taken = idle;
-      idle = undefined;
+    take: (fit, owner) => {
+      const fitting = idle.filter((each) => sameFit(each.fit, fit));
+      const taken = fitting.find((each) => each.handle.holds(owner)) ?? fitting.at(-1);
+
+      if (taken !== undefined) idle.splice(idle.indexOf(taken), 1);
 
       return taken;
     },
     give: (field) => {
-      if (idle !== undefined) idle.handle.destroy();
-      idle = open ? field : undefined;
+      if (!open) {
+        field.handle.destroy();
 
-      if (!open) field.handle.destroy();
+        return;
+      }
+
+      idle.push(field);
+
+      while (idle.length > IDLE_MOST) idle.shift()?.handle.destroy();
     },
     open: () => {
       open = true;
     },
     close: () => {
       open = false;
-      idle?.handle.destroy();
-      idle = undefined;
+
+      for (const field of idle.splice(0)) field.handle.destroy();
     },
   };
 }
 
-export function ComposerPoolProvider({ children }: { children: ReactNode }): React.JSX.Element {
+function OwnComposerPool({ children }: { children: ReactNode }): React.JSX.Element {
   const [pool] = useState(composerPool);
 
   useEffect(() => {
@@ -197,6 +206,14 @@ export function ComposerPoolProvider({ children }: { children: ReactNode }): Rea
   }, [pool]);
 
   return <ComposerPoolContext value={pool}>{children}</ComposerPoolContext>;
+}
+
+export function ComposerPoolProvider({ children }: { children: ReactNode }): ReactNode {
+  const outer = useContext(ComposerPoolContext);
+
+  if (outer !== undefined) return children;
+
+  return <OwnComposerPool>{children}</OwnComposerPool>;
 }
 
 function retired(handle: ComposerEditorHandle): void {
@@ -379,6 +396,7 @@ export function ComposerField({
     takesFocus,
     focus,
     format: toolbar.doors,
+    input,
   });
 
   latest.current = {
@@ -396,6 +414,7 @@ export function ComposerField({
     takesFocus,
     focus,
     format: toolbar.doors,
+    input,
   };
 
   const draw = useCallback((element: HTMLElement, drawnChip: DrawnChip["chip"]) => {
@@ -422,7 +441,7 @@ export function ComposerField({
       mentions: now.mentions !== undefined,
     };
 
-    const taken = pool?.take(fit);
+    const taken = owner === undefined ? undefined : pool?.take(fit, owner);
     const field = taken ?? mountedField(host.current, doors, fit, focus);
     field.doors.current = doors;
 
@@ -433,6 +452,7 @@ export function ComposerField({
         text: now.draft,
         skills: now.skills,
         files: now.files?.names,
+        input: now.input,
       });
 
       if (focus) taken.handle.focus();
