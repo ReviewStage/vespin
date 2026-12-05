@@ -1,5 +1,5 @@
 import type { KeptAnswer, KeptLoad, KeptName, RowsStore } from "@repo/sync";
-import { Effect, Predicate, Schema } from "effect";
+import { Effect, Predicate, Schema, Semaphore } from "effect";
 import type {
   LocalDatabaseConnection,
   LocalDatabaseRow,
@@ -280,9 +280,12 @@ const loadedFrom = Effect.fnUntraced(function* (
 });
 
 export function localRows(connection: LocalDatabaseConnection): RowsStore {
+  const writing = Semaphore.makeUnsafe(1);
+
   return {
     answered: (answer) =>
       writtenInSlices(connection, answer).pipe(
+        writing.withPermits(1),
         Effect.catch((failure) =>
           Effect.logWarning(`the local rows of ${answer.read} were not written: ${failure._tag}`),
         ),

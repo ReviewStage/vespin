@@ -486,6 +486,28 @@ it.effect(
     }),
 );
 
+it.effect("a newer answer that lands while a first one is still being laid keeps its row", () =>
+  Effect.gen(function* () {
+    const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
+    const first = yield* standing(pool);
+    const other = yield* standing(pool);
+
+    const many = Array.from({ length: 1_201 }, (_, at) => ({
+      id: `${at}`,
+      name: `Task ${at}`,
+      runs: 0,
+    }));
+
+    const laying = yield* Effect.forkChild(first.rows.answer(many, { at: 1n }));
+    yield* Effect.yieldNow;
+    const renamed = { id: "1100", name: "Renamed", runs: 1 };
+    yield* other.rows.answer([renamed], { at: 2n });
+    yield* Fiber.join(laying);
+
+    assert.deepEqual(first.rows.row("1100"), renamed);
+  }).pipe(Effect.scoped),
+);
+
 it.effect(
   "a bounded kept read hands the store only its first rows that fit, and its cursor whole once it leaves one out",
   () =>

@@ -599,9 +599,24 @@ function movedOnly<Row extends object, Change>(
 
 const LAID_A_SLICE = 500;
 
+function stillTaken<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  taken: Iterable<readonly [string, Row]>,
+  at: bigint | undefined,
+): Map<string, Row> {
+  const still = new Map<string, Row>();
+
+  for (const [key, row] of taken) {
+    if (at === undefined || rows.takenAt.get(key) === at) still.set(key, row);
+  }
+
+  return still;
+}
+
 function laidAhead<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   taken: ReadonlyMap<string, Row>,
+  at: bigint | undefined,
 ): Effect.Effect<readonly string[]> {
   if (rows.synced.kept || rows.synced.held().size > 0 || taken.size <= LAID_A_SLICE)
     return Effect.succeed([]);
@@ -610,9 +625,10 @@ function laidAhead<Row extends object, Change>(
     const entries = [...taken];
     const laid: string[] = [];
 
-    for (let at = 0; at < entries.length; at += LAID_A_SLICE) {
-      if (at > 0) yield* Effect.yieldNow;
-      laid.push(...rows.synced.patch(new Map(entries.slice(at, at + LAID_A_SLICE)), []));
+    for (let from = 0; from < entries.length; from += LAID_A_SLICE) {
+      if (from > 0) yield* Effect.yieldNow;
+      const slice = stillTaken(rows, entries.slice(from, from + LAID_A_SLICE), at);
+      laid.push(...rows.synced.patch(slice, []));
     }
 
     return laid;
@@ -932,11 +948,12 @@ function stood<Row extends object, Change>(
             Effect.suspend(() => {
               const keyed = new Map(answered.map((row) => [rows.kind.key(row), row]));
               const taken = gone === undefined ? newer(rows, keyed, at) : keyed;
-              const laying = gone === undefined ? laidAhead(rows, taken) : Effect.succeed([]);
+              const laying = gone === undefined ? laidAhead(rows, taken, at) : Effect.succeed([]);
 
               return Effect.flatMap(laying, (laid) =>
                 Effect.suspend(() => {
-                  const drawn = committed(keyed, taken, laid);
+                  const settled = laid.length === 0 ? taken : stillTaken(rows, taken, at);
+                  const drawn = committed(keyed, settled, laid);
 
                   if (rowsStore === undefined || keptRead === undefined || rows.synced.kept)
                     return restore(drawn);
