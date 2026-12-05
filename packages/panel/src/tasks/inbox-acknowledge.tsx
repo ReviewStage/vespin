@@ -1,9 +1,5 @@
 import { messageFailureWords } from "@repo/features/agent-refusal-words";
-import {
-  AGENT_CALL_FAILURE,
-  type AgentCallFailure,
-  type AgentInboxAnsweredView,
-} from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { InboxFields } from "@repo/features/inbox-digest";
 import { INBOX_REPLY, INBOX_STATUS } from "@repo/features/inbox-wire";
 import {
@@ -23,6 +19,8 @@ import { useMutationCalls } from "../mutation-calls.js";
 import { inboxItemChip } from "../toast-chip.js";
 import { pressTakeBack, type TakeBackWrite } from "../undo-stack.js";
 import {
+  type InboxAnswer,
+  refusedSettles,
   type Send,
   type Settles,
   type TakeBackDoor,
@@ -39,9 +37,7 @@ interface AcknowledgeDoors {
   readonly takeBack: TakeBackDoor;
 }
 
-type NodAnswer = AgentInboxAnsweredView | { readonly failure: AgentCallFailure };
-
-function refusalWords(answer: NodAnswer): string | undefined {
+function refusalWords(answer: InboxAnswer): string | undefined {
   if ("failure" in answer) return messageFailureWords(answer.failure);
 
   return answer.taken || answer.item.status !== INBOX_STATUS.OPEN ? undefined : NOT_ACKNOWLEDGED;
@@ -63,34 +59,11 @@ const ACKNOWLEDGE_WRITE = {
       ),
     ),
   undo: ({ takeBack }, settles) => tookBack(takeBack, settles),
-  refused: ({ items }, answers) => {
-    const refused = answers.flatMap((answer, at) => {
-      const words = refusalWords(answer);
-      const item = items[at];
-
-      return words === undefined || item === undefined ? [] : [{ words, answer, item }];
-    });
-
-    const [first] = refused;
-
-    if (first === undefined) return undefined;
-
-    return {
-      whole: answers.every((answer) => !("failure" in answer) && !answer.taken),
-      words:
-        items.length === 1
-          ? first.words
-          : acknowledgedNote(items.length - refused.length, refused.length),
-      failure: {
-        surface: FAILURE_SURFACE.INBOX_ANSWER,
-        cause: first.answer,
-        about: { inboxItemId: first.item.id, agentId: first.item.agentId },
-      },
-    };
-  },
+  refused: (settles, answers) =>
+    refusedSettles(settles, answers, refusalWords, acknowledgedNote, FAILURE_SURFACE.INBOX_ANSWER),
   unheld: (settles, answers) =>
     untakenSettles(settles, answers, ACKNOWLEDGE_UNTAKEN, FAILURE_SURFACE.INBOX_ANSWER),
-} satisfies TakeBackWrite<AcknowledgeDoors, Settles, readonly NodAnswer[], readonly TookBack[]>;
+} satisfies TakeBackWrite<AcknowledgeDoors, Settles, readonly InboxAnswer[], readonly TookBack[]>;
 
 export function useInboxAcknowledger(): InboxAcknowledger {
   const { mutateAsync: nod } = useMutationCalls(actMutation(ACT_KIND.AGENTS_INBOX_ANSWER));
