@@ -14,8 +14,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483240704,
-    "duration" : 2,
+    "timestamp" : 1796483369321,
+    "duration" : 3,
     "sequenceNumber" : 0,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -43,7 +43,7 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483240707,
+    "timestamp" : 1796483369325,
     "duration" : 1,
     "sequenceNumber" : 1,
     "depth" : 0,
@@ -71,8 +71,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483240708,
-    "duration" : 2299,
+    "timestamp" : 1796483369326,
+    "duration" : 2268,
     "sequenceNumber" : 2,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -96,8 +96,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483243009,
-    "duration" : 464,
+    "timestamp" : 1796483371596,
+    "duration" : 435,
     "sequenceNumber" : 3,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -122,8 +122,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483243474,
-    "duration" : 1128,
+    "timestamp" : 1796483372032,
+    "duration" : 1249,
     "sequenceNumber" : 4,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -155,8 +155,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483244603,
-    "duration" : 476,
+    "timestamp" : 1796483373282,
+    "duration" : 543,
     "sequenceNumber" : 5,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -180,8 +180,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483245080,
-    "duration" : 2154,
+    "timestamp" : 1796483373825,
+    "duration" : 2193,
     "sequenceNumber" : 6,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -205,8 +205,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483247234,
-    "duration" : 1610,
+    "timestamp" : 1796483376019,
+    "duration" : 1683,
     "sequenceNumber" : 7,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -231,8 +231,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483248845,
-    "duration" : 2288,
+    "timestamp" : 1796483377702,
+    "duration" : 2356,
     "sequenceNumber" : 8,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -257,8 +257,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483251134,
-    "duration" : 1331,
+    "timestamp" : 1796483380060,
+    "duration" : 1291,
     "sequenceNumber" : 9,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -282,8 +282,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483252466,
-    "duration" : 494,
+    "timestamp" : 1796483381352,
+    "duration" : 493,
     "sequenceNumber" : 10,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -307,8 +307,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483252960,
-    "duration" : 2446,
+    "timestamp" : 1796483381846,
+    "duration" : 2056,
     "sequenceNumber" : 11,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -332,8 +332,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483255407,
-    "duration" : 461,
+    "timestamp" : 1796483383904,
+    "duration" : 513,
     "sequenceNumber" : 12,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -357,8 +357,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483255868,
-    "duration" : 1759,
+    "timestamp" : 1796483384417,
+    "duration" : 1807,
     "sequenceNumber" : 13,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -382,8 +382,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483257627,
-    "duration" : 462,
+    "timestamp" : 1796483386225,
+    "duration" : 455,
     "sequenceNumber" : 14,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -407,8 +407,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483258090,
-    "duration" : 2122,
+    "timestamp" : 1796483386680,
+    "duration" : 1656,
     "sequenceNumber" : 15,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -432,8 +432,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483260213,
-    "duration" : 452,
+    "timestamp" : 1796483388337,
+    "duration" : 455,
     "sequenceNumber" : 16,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -457,8 +457,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483260666,
-    "duration" : 1956,
+    "timestamp" : 1796483388793,
+    "duration" : 1671,
     "sequenceNumber" : 17,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -482,8 +482,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483262623,
-    "duration" : 443,
+    "timestamp" : 1796483390465,
+    "duration" : 445,
     "sequenceNumber" : 18,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -507,8 +507,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483263066,
-    "duration" : 2114,
+    "timestamp" : 1796483390911,
+    "duration" : 2029,
     "sequenceNumber" : 19,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -532,8 +532,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483265180,
-    "duration" : 432,
+    "timestamp" : 1796483392941,
+    "duration" : 491,
     "sequenceNumber" : 20,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -557,8 +557,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483265612,
-    "duration" : 1769,
+    "timestamp" : 1796483393432,
+    "duration" : 1795,
     "sequenceNumber" : 21,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -582,8 +582,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483267382,
-    "duration" : 445,
+    "timestamp" : 1796483395228,
+    "duration" : 437,
     "sequenceNumber" : 22,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -607,8 +607,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483267828,
-    "duration" : 1647,
+    "timestamp" : 1796483395666,
+    "duration" : 1673,
     "sequenceNumber" : 23,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -632,8 +632,8 @@
   },
   "metadata" : {
     "status" : "COMPLETED",
-    "timestamp" : 1796483269476,
-    "duration" : 453,
+    "timestamp" : 1796483397340,
+    "duration" : 461,
     "sequenceNumber" : 24,
     "depth" : 0,
     "evaluatedCommand" : {
@@ -646,7 +646,121 @@
   "command" : {
     "tapOnElement" : {
       "selector" : {
-        "idRegex" : "workspace-switcher",
+        "textRegex" : "Workspace: .*",
+        "optional" : false
+      },
+      "retryIfNoChange" : false,
+      "waitUntilVisible" : false,
+      "longPress" : false,
+      "optional" : false
+    }
+  },
+  "metadata" : {
+    "status" : "COMPLETED",
+    "timestamp" : 1796483397801,
+    "duration" : 1072,
+    "sequenceNumber" : 25,
+    "depth" : 0,
+    "evaluatedCommand" : {
+      "tapOnElement" : {
+        "selector" : {
+          "textRegex" : "Workspace: .*",
+          "optional" : false
+        },
+        "retryIfNoChange" : false,
+        "waitUntilVisible" : false,
+        "longPress" : false,
+        "optional" : false
+      }
+    }
+  }
+}, {
+  "command" : {
+    "tapOnElement" : {
+      "selector" : {
+        "textRegex" : "Relay, 6 members",
+        "optional" : false
+      },
+      "retryIfNoChange" : false,
+      "waitUntilVisible" : false,
+      "longPress" : false,
+      "optional" : false
+    }
+  },
+  "metadata" : {
+    "status" : "COMPLETED",
+    "timestamp" : 1796483398874,
+    "duration" : 2347,
+    "sequenceNumber" : 26,
+    "depth" : 0,
+    "evaluatedCommand" : {
+      "tapOnElement" : {
+        "selector" : {
+          "textRegex" : "Relay, 6 members",
+          "optional" : false
+        },
+        "retryIfNoChange" : false,
+        "waitUntilVisible" : false,
+        "longPress" : false,
+        "optional" : false
+      }
+    }
+  }
+}, {
+  "command" : {
+    "waitForAnimationToEndCommand" : {
+      "optional" : false
+    }
+  },
+  "metadata" : {
+    "status" : "COMPLETED",
+    "timestamp" : 1796483401222,
+    "duration" : 450,
+    "sequenceNumber" : 27,
+    "depth" : 0,
+    "evaluatedCommand" : {
+      "waitForAnimationToEndCommand" : {
+        "optional" : false
+      }
+    }
+  }
+}, {
+  "command" : {
+    "tapOnElement" : {
+      "selector" : {
+        "textRegex" : "Workspace: .*",
+        "optional" : false
+      },
+      "retryIfNoChange" : false,
+      "waitUntilVisible" : false,
+      "longPress" : false,
+      "optional" : false
+    }
+  },
+  "metadata" : {
+    "status" : "COMPLETED",
+    "timestamp" : 1796483401673,
+    "duration" : 1958,
+    "sequenceNumber" : 28,
+    "depth" : 0,
+    "evaluatedCommand" : {
+      "tapOnElement" : {
+        "selector" : {
+          "textRegex" : "Workspace: .*",
+          "optional" : false
+        },
+        "retryIfNoChange" : false,
+        "waitUntilVisible" : false,
+        "longPress" : false,
+        "optional" : false
+      }
+    }
+  }
+}, {
+  "command" : {
+    "tapOnElement" : {
+      "selector" : {
+        "textRegex" : "Personal.*",
         "optional" : false
       },
       "retryIfNoChange" : false,
@@ -657,18 +771,18 @@
   },
   "metadata" : {
     "status" : "FAILED",
-    "timestamp" : 1796483269930,
-    "duration" : 17341,
+    "timestamp" : 1796483403632,
+    "duration" : 17309,
     "error" : {
-      "message" : "Element not found: Id matching regex: workspace-switcher",
-      "debugMessage" : "Element with Id matching regex: workspace-switcher not found. Check the UI hierarchy in debug artifacts to verify if the element exists.\n\nPossible causes:\n- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.\n- Element may be temporarily unavailable due to loading state.\n- This could be a real regression that needs to be addressed."
+      "message" : "Element not found: Text matching regex: Personal.*",
+      "debugMessage" : "Element with Text matching regex: Personal.* not found. Check the UI hierarchy in debug artifacts to verify if the element exists.\n\nPossible causes:\n- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.\n- Element may be temporarily unavailable due to loading state.\n- This could be a real regression that needs to be addressed."
     },
-    "sequenceNumber" : 25,
+    "sequenceNumber" : 29,
     "depth" : 0,
     "evaluatedCommand" : {
       "tapOnElement" : {
         "selector" : {
-          "idRegex" : "workspace-switcher",
+          "textRegex" : "Personal.*",
           "optional" : false
         },
         "retryIfNoChange" : false,
@@ -679,10 +793,10 @@
     },
     "artifacts" : [ {
       "type" : "SCREEN_HIERARCHY",
-      "path" : "screen-hierarchy/step-026-tapOnElement-workspace-switcher.json"
+      "path" : "screen-hierarchy/step-030-tapOnElement-Personal.json"
     }, {
       "type" : "SCREENSHOT",
-      "path" : "screenshots/step-026-tapOnElement-workspace-switcher.png"
+      "path" : "screenshots/step-030-tapOnElement-Personal.png"
     } ]
   }
 } ]
