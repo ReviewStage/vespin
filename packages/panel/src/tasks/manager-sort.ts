@@ -6,7 +6,8 @@ import {
 } from "@repo/features/workspace-managers-model";
 import { createStore, useSelector } from "@tanstack/react-store";
 import { Option, Schema } from "effect";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
+import { useSteadyDoor } from "../steady-door.js";
 import { keptKey, useKept } from "../use-kept.js";
 import { useKeptMovedUp, useViewChoice } from "../view-choices.js";
 
@@ -50,7 +51,7 @@ export function useManagerSort(
   const stagedSort = workspaceId === undefined ? undefined : stagedSorts[workspaceId];
   const chosen = staged ? stagedSort : Option.getOrUndefined(choice.value);
 
-  const onSort = (next: ManagerSort) => {
+  const onSort = useSteadyDoor((next: ManagerSort) => {
     if (workspaceId === undefined) return;
 
     if (staged) {
@@ -60,7 +61,9 @@ export function useManagerSort(
     }
 
     choice.choose(next);
-  };
+  });
 
-  return { sort: chosen ?? DEFAULT_MANAGER_SORT, onSort };
+  const sort = chosen ?? DEFAULT_MANAGER_SORT;
+
+  return useMemo(() => ({ sort, onSort }), [sort, onSort]);
 }
