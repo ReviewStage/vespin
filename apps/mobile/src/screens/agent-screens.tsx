@@ -231,6 +231,7 @@ import {
   usePullRequestsRead,
   usePullRequestWrites,
 } from "../pull-requests/use-pull-request.js";
+import { usePushLanded } from "../push-stood.js";
 import { rigAgentDrawn, useRigAgentLoad } from "../rig-agent-load.js";
 import { rigBusyRender } from "../rig-busy-render.js";
 import { notePick } from "../row-picks.js";
@@ -351,7 +352,18 @@ const readAgentRouteParams = Schema.decodeUnknownOption(agentRouteParams);
 type AgentRouteBarReads = {
   readonly agentOf: (agentId: string) => ListedAgent | undefined;
   readonly rail: boolean;
+  readonly regular: boolean;
 };
+
+const FIRST_VIEWS: ManagerViews = {
+  view: MANAGER_VIEW.MESSAGES,
+  waiting: 0,
+  choose: NO_PRESS,
+};
+
+function firstManagerLook(regular: boolean): Pick<AgentBarLook, "overview" | "views"> {
+  return regular ? { overview: undefined, views: FIRST_VIEWS } : { overview: NO_PRESS };
+}
 
 function agentFirstBar(
   reads: AgentRouteBarReads,
@@ -366,7 +378,9 @@ function agentFirstBar(
       ? NO_BAR_ITEMS
       : {
           more: FIRST_MORE,
-          overview: agent.kind === AGENT_KIND.MANAGER ? NO_PRESS : undefined,
+          ...(agent.kind === AGENT_KIND.MANAGER
+            ? firstManagerLook(reads.regular)
+            : { overview: undefined }),
           rail: reads.rail,
         };
 
@@ -684,8 +698,9 @@ function suggestedSendOf(
 export function useAgentRouteBarReads(): AgentRouteBarReads {
   const agentOf = useHeldAgentOf();
   const rail = useSideRail();
+  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
 
-  return useMemo(() => ({ agentOf, rail }), [agentOf, rail]);
+  return useMemo(() => ({ agentOf, rail, regular }), [agentOf, rail, regular]);
 }
 
 export function agentRouteBar(reads: AgentRouteBarReads) {
@@ -736,6 +751,7 @@ type AgentConversationPageProps = {
 };
 
 export function AgentConversationPage({ id, message, ...opening }: AgentConversationPageProps) {
+  const barLanded = usePushLanded();
   const listed = useAgentRow(id || undefined);
   const manager = listed?.kind === AGENT_KIND.MANAGER;
   const body = useAgentBodyHeldAtFirst(id, listed && manager);
@@ -770,6 +786,7 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
       {...opening}
       message={switched ? undefined : message}
       views={views}
+      barHeld={!barLanded}
     />
   );
 }
@@ -781,10 +798,12 @@ const AgentConversation = memo(function AgentConversation({
   brief,
   message,
   views,
+  barHeld,
   onLeaveRoot,
 }: Omit<AgentConversationPageProps, "message"> & {
   readonly message?: string | undefined;
   readonly views?: ManagerViews | undefined;
+  readonly barHeld: boolean;
 }) {
   rigAgentDrawn("page");
   useRigAgentLoad();
@@ -1865,7 +1884,7 @@ const AgentConversation = memo(function AgentConversation({
 
   return (
     <>
-      <Stack.Screen options={barOptions} />
+      {barHeld ? null : <Stack.Screen options={barOptions} />}
       <StackSubtitle
         words=""
         leading={regular}
