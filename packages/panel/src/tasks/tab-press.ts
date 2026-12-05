@@ -71,22 +71,25 @@ export function pressTab(doors: TabPressDoors, pressed: TabPressed): void {
 export interface ColumnKeysAsk {
   readonly keys: ColumnKeys | undefined;
   readonly onKeys: (column: Column) => void;
-  readonly onKeysTaken: (ask: number) => void;
+  readonly takeKeys: (ask: number) => boolean;
 }
 
 export function useColumnKeys(): ColumnKeysAsk {
   const [keys, setKeys] = useState<ColumnKeys | undefined>(undefined);
   const asks = useRef(0);
+  const taken = useRef(0);
 
   const onKeys = useCallback((column: Column) => {
     asks.current += 1;
     setKeys({ column, ask: asks.current });
   }, []);
 
-  const onKeysTaken = useCallback(
-    (ask: number) => setKeys((last) => (last?.ask === ask ? undefined : last)),
-    [],
-  );
+  const takeKeys = useCallback((ask: number) => {
+    if (ask <= taken.current) return false;
+    taken.current = ask;
 
-  return { keys, onKeys, onKeysTaken };
+    return true;
+  }, []);
+
+  return { keys, onKeys, takeKeys };
 }

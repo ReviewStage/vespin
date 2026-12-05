@@ -101,9 +101,20 @@ export function useBoardRoute(): BoardRoute {
   return { open, standingIn, onOpen, onTurn, onPreload };
 }
 
+export function usePersonPreload(): PersonRoute["onPreload"] {
+  const router = useRouter();
+
+  return (to, toWorkspace) => {
+    void router.preloadRoute({
+      to: "/$workspace/person/$userId",
+      params: { workspace: toWorkspace, userId: to },
+    });
+  };
+}
+
 export function usePersonRoute(): PersonRoute {
   const exits = useRoutedExits();
-  const router = useRouter();
+  const onPreload = usePersonPreload();
   const navigate = useNavigate();
   const here = useWindowPlace();
   const { personNames: names, personLanding: landings } = useRoutedMemory();
@@ -142,13 +153,6 @@ export function usePersonRoute(): PersonRoute {
     }
 
     void navigate({
-      to: "/$workspace/person/$userId",
-      params: { workspace: toWorkspace, userId: to },
-    });
-  };
-
-  const onPreload = (to: string, toWorkspace: string) => {
-    void router.preloadRoute({
       to: "/$workspace/person/$userId",
       params: { workspace: toWorkspace, userId: to },
     });

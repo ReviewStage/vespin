@@ -462,7 +462,7 @@ function DescriptionDocument({
     if (commentAsk === undefined || inboxTaskId === undefined || !commentsRead) return;
     onCommentRevealed(commentAsk.ask);
   }, [commentAsk, inboxTaskId, commentsRead, onCommentRevealed]);
-  const { onArea: setArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.onTabKeysTaken);
+  const { onArea: setArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
   const [column, setColumn] = useState<HTMLElement | null>(null);
   const [documentBox, setDocumentBox] = useState<HTMLElement | null>(null);
   const headingTask = region.kind === TASK_REGION.READY ? region.task.id : undefined;

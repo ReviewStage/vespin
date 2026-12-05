@@ -68,7 +68,7 @@ export const DesktopInbox = memo(function DesktopInbox({
 
   const phone = room === SHELL_ROOM.NARROW;
   const { sidePanel } = tasks;
-  const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.onTabKeysTaken);
+  const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
   const drawing = useSidePanelDrawing(sidePanel);
   const views = useTabViews();
   const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);

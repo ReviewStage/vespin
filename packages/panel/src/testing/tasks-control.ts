@@ -493,7 +493,7 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
     onShowPanelTab: ignore,
     tabKeys: undefined,
     onTabKeys: ignore,
-    onTabKeysTaken: ignore,
+    takeTabKeys: () => false,
     onShowSource: ignore,
     onShowTask: ignore,
     onShowMention: ignore,
