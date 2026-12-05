@@ -1,5 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import type { ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
   FEED_NOTHING_LAID,
@@ -17,11 +17,11 @@ import {
   feedUnreadCount,
   inboxFeedEntries,
 } from "@repo/features/inbox-feed-model";
-import type { InboxAnyHolder } from "@repo/features/inbox-list-model";
+import { agentInboxGroups, type InboxAnyHolder } from "@repo/features/inbox-list-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, type HeldStanding, inboxFeedStanding } from "@repo/host/held-read";
-import { INBOX_WHOLE } from "@repo/host/inbox-rows";
+import { INBOX_REACH, INBOX_WHOLE, type InboxReach } from "@repo/host/inbox-rows";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { useMinute } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -30,7 +30,7 @@ import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { useAwayFromFront } from "../away-from-front.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useAgentWindow } from "../tasks/task-windows.js";
+import { useAgentRow, useAgentWindow } from "../tasks/task-windows.js";
 import { useInboxShown } from "./inbox-shown.js";
 import { useInboxStanding } from "./inbox-standing.js";
 import { useChosenInbox } from "./use-inbox.js";
@@ -64,6 +64,13 @@ export interface InboxFeedShown {
   readonly layRead: () => void;
 }
 
+interface FeedScope {
+  readonly failures: boolean;
+  readonly agent: string | undefined;
+}
+
+const TAB_BADGE_SCOPE: FeedScope = { failures: false, agent: undefined };
+
 interface FeedEntriesRead {
   readonly entries: readonly PhoneFeedEntry[];
   readonly groupsRead: boolean;
@@ -75,12 +82,33 @@ interface FeedEntriesRead {
   readonly retryOlder: (() => void) | undefined;
 }
 
-function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
-  const { groups, read, chosen } = useChosenInbox(INBOX_WHOLE);
+function useFeedEntries(on: boolean, scope: FeedScope): FeedEntriesRead {
+  const { agent } = scope;
+  const failures = scope.failures && agent === undefined;
+
+  const reach = useMemo(
+    (): InboxReach =>
+      agent === undefined ? INBOX_WHOLE : { kind: INBOX_REACH.AGENT, agentId: agent },
+    [agent],
+  );
+
+  const { groups: reached, read, chosen } = useChosenInbox(reach);
+
+  const groups = useMemo(
+    () => (agent === undefined ? reached : agentInboxGroups(reached, agent)),
+    [reached, agent],
+  );
+
   const workspaceId = chosen?.id;
-  const { page, standing: threads, retry: retryThreads } = useManagerThreads(on);
+  const scoped = useAgentRow(agent);
+
+  const threadsOn =
+    on && (agent === undefined || scoped === undefined || scoped.kind === AGENT_KIND.MANAGER);
+
+  const managerThreads = useManagerThreads(threadsOn);
+  const threads = threadsOn ? managerThreads.standing : HELD_STANDING.LIVE;
   const managers = useWorkspaceManagers(workspaceId);
-  const paged = useManagerThreadsPaged(on ? page : undefined);
+  const paged = useManagerThreadsPaged(threadsOn ? managerThreads.page : undefined);
   const { onAtEnd, retryOlder } = paged;
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const now = useMinute();
@@ -92,10 +120,11 @@ function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
   );
 
   const workspaceThreads = useMemo(() => {
+    if (agent !== undefined) return paged.threads;
     const ids = new Set(managers.map((manager) => manager.id));
 
     return paged.threads.filter((thread) => ids.has(thread.agentId));
-  }, [paged.threads, managers]);
+  }, [paged.threads, managers, agent]);
 
   const entries = useMemo(
     () =>
@@ -106,16 +135,17 @@ function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
             agents: failures ? agents : NO_THREADS,
             readerId,
             now,
+            managerId: agent,
           })
         : NO_THREADS,
-    [on, failures, groups, workspaceThreads, agents, readerId, now],
+    [on, failures, groups, workspaceThreads, agents, readerId, now, agent],
   );
 
   return {
     entries,
     groupsRead: read,
     threads,
-    retryThreads,
+    retryThreads: managerThreads.retry,
     readerId,
     workspaceId,
     onAtEnd,
@@ -124,7 +154,7 @@ function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
 }
 
 export function useInboxTabBadge(): number {
-  const { entries } = useFeedEntries(true, false);
+  const { entries } = useFeedEntries(true, TAB_BADGE_SCOPE);
   const shown = useInboxShown();
 
   return shown ? feedNeedsYouCount(entries) : 0;
@@ -159,7 +189,7 @@ function heldFeed(
   return { ...stands, entries, ordered, laidOut, kept };
 }
 
-export function useInboxFeed(view: FeedView): InboxFeedShown {
+export function useInboxFeed(view: FeedView, agent?: string): InboxFeedShown {
   const {
     entries,
     groupsRead: read,
@@ -169,7 +199,7 @@ export function useInboxFeed(view: FeedView): InboxFeedShown {
     workspaceId,
     onAtEnd,
     retryOlder,
-  } = useFeedEntries(true, true);
+  } = useFeedEntries(true, { failures: true, agent });
 
   const acts = useHostActs();
   const inbox = useInboxStanding(read);

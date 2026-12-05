@@ -54,13 +54,8 @@ env:
           timeout: 30000
       - tapOn: "Inbox, \\d+ waiting"
       - extendedWaitUntil:
-          visible: "Who can withdraw an invite\\?"
+          visible: ".*withdrawing one deletes it.*"
           timeout: 30000
-      - waitForAnimationToEnd:
-          timeout: 5000
-      - tapOn: "More"
-      - waitForAnimationToEnd
-      - tapOn: "Select"
       - waitForAnimationToEnd:
           timeout: 5000
       - runFlow:
@@ -75,4 +70,4 @@ env:
           timeout: 5000
       - assertNotVisible:
           id: "agents-tab"
-      - takeScreenshot: tab-bar-select-link
+      - takeScreenshot: tab-bar-inbox-link

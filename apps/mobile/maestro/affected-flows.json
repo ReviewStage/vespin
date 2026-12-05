@@ -58,7 +58,6 @@
           "apps/mobile/maestro/pull-request-chip.yaml",
           "apps/mobile/maestro/search.yaml",
           "apps/mobile/maestro/search-field-room.yaml",
-          "apps/mobile/maestro/select.yaml",
           "apps/mobile/maestro/sender.yaml",
           "apps/mobile/maestro/settings-memory.yaml",
           "apps/mobile/maestro/settings.yaml",
@@ -111,7 +110,6 @@
           "apps/mobile/maestro/picture-scroll.yaml",
           "apps/mobile/maestro/pull-request.yaml",
           "apps/mobile/maestro/pull-request-chip.yaml",
-          "apps/mobile/maestro/select.yaml",
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/open-foot-row.yaml",
@@ -209,7 +207,6 @@
       "flows": [
         "tab-bar-conversation",
         "navigation",
-        "select",
         "transcript-open",
         "portrait-detail",
         "sidebar",
@@ -340,7 +337,7 @@
         "packages/ui-native/src/thread-group-model.ts",
         "packages/ui-native/src/inbox-line-model.ts"
       ],
-      "flows": ["inbox", "thread-latest", "select"]
+      "flows": ["inbox", "thread-latest", "agent"]
     },
     {
       "paths": [
@@ -348,7 +345,7 @@
         "packages/ui-native/src/activity-row.tsx",
         "packages/features/src/inbox-list-model.ts"
       ],
-      "flows": ["activity", "inbox", "thread-latest", "select"]
+      "flows": ["activity", "inbox", "thread-latest", "agent", "message-reminder"]
     },
     {
       "paths": [
@@ -818,7 +815,6 @@
         "lists-new-above",
         "inbox-feed-landing-focus",
         "share-page",
-        "select",
         "sidebar",
         "skeleton",
         "navigation",

@@ -1,29 +1,21 @@
 import { IOS_TAB, iosRouteAgent, iosTabOfGroup } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
-import {
-  CallAccessory,
-  FailureNoticeColumn,
-  GLYPH,
-  useColors,
-  useWindowSizeClass,
-  WINDOW_SIZE_CLASS,
-} from "@repo/ui-native";
+import { CallAccessory, FailureNoticeColumn, GLYPH, useColors } from "@repo/ui-native";
 import { useQuickActionRouting } from "expo-quick-actions/router";
 import { Slot, usePathname, useRouter, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useAccountFiles } from "../../../account-files.js";
 import { hearChiefQuickAction, useChiefAsks } from "../../../agents/chief-ask.js";
 import { useOwedChiefOpening } from "../../../agents/chief-opening.js";
 import { useDmsBadge } from "../../../agents/use-dms.js";
-import { useInboxChoosingOn } from "../../../inbox/inbox-choosing.js";
 import { useInboxShown, useKeepInboxShown } from "../../../inbox/inbox-shown.js";
 import { useInboxTabBadge } from "../../../inbox/use-inbox-feed.js";
 import { useMemberPicturesFollow } from "../../../member-pictures.js";
 import { APP_SIDEBAR, useSidebarChoiceLapse } from "../../../sidebar-shown.js";
 import { SPLIT_TAB } from "../../../split-route.js";
 import { useTabSurfaceOpen } from "../../../surface-open.js";
-import { tabGroupOf, tabSegmentsOf, useKeepStandingTab } from "../../../tab-route.js";
+import { tabGroupOf, useKeepStandingTab } from "../../../tab-route.js";
 import { useStandingCallCard } from "../../../voice-call.js";
 
 function CallWayBack({ shown }: { readonly shown: string | undefined }) {
@@ -35,19 +27,6 @@ function CallWayBack({ shown }: { readonly shown: string | undefined }) {
   return (
     <CallAccessory call={standing.card} inline={placement === "inline"} onOpen={standing.open} />
   );
-}
-
-function useInboxListStands(segments: readonly string[]): boolean {
-  const [group, first, ...rest] = tabSegmentsOf(segments);
-  const tab = iosTabOfGroup(group);
-  const stands = tab === IOS_TAB.INBOX && first === tab && rest.length <= 1;
-  const [kept, keep] = useState(stands);
-
-  useEffect(() => {
-    if (tab !== undefined) keep(stands);
-  }, [tab, stands]);
-
-  return tab === undefined ? kept : stands;
 }
 
 export default function TabsLayout() {
@@ -91,17 +70,13 @@ function AppTabs() {
   const inboxShown = useInboxShown();
   const waiting = useInboxTabBadge();
   const unreadAgents = useDmsBadge();
-  const segments = useTabsKept();
-  const iconOnly = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
+  useTabsKept();
   const pathname = usePathname();
-  const inboxListStands = useInboxListStands(segments);
   const shownAgent = iosRouteAgent(pathname);
   const calling = useStandingCallCard(shownAgent) !== undefined;
-  const choosing = useInboxChoosingOn() && inboxListStands;
 
   return (
     <NativeTabs
-      hidden={iconOnly && choosing}
       minimizeBehavior="onScrollDown"
       sidebarAdaptable
       tintColor={colors.ACCENT}
