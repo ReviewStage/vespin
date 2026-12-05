@@ -149,7 +149,7 @@ function DrawnComposerDock({
               brief={agent.brief}
               onStop={onStop}
               followsUp
-              pooled
+              pooledAs={box.agentId}
               keywords={keywords}
               skills={skills}
               replyDoor={replyDoor}
