@@ -1205,12 +1205,10 @@ function levelsMoved(
   );
 }
 
-interface MovedBetween {
-  readonly after: Keyed;
-  readonly moved: readonly KeyMoved[];
-}
-
-const MOVED_BETWEEN = new WeakMap<HostReadSliceEntry, WeakMap<Keyed, MovedBetween>>();
+const MOVED_BETWEEN = new WeakMap<
+  HostReadSliceEntry,
+  WeakMap<Keyed, WeakMap<Keyed, readonly KeyMoved[]>>
+>();
 
 function movedOnce(
   entry: HostReadSliceEntry,
@@ -1218,15 +1216,19 @@ function movedOnce(
   after: Keyed,
   moved: () => readonly KeyMoved[],
 ): readonly KeyMoved[] {
-  const ofEntry = MOVED_BETWEEN.get(entry) ?? new WeakMap<Keyed, MovedBetween>();
-  const kept = ofEntry.get(before);
+  const ofEntry =
+    MOVED_BETWEEN.get(entry) ?? new WeakMap<Keyed, WeakMap<Keyed, readonly KeyMoved[]>>();
 
-  if (kept?.after === after) return kept.moved;
-  const now = { after, moved: moved() };
-  ofEntry.set(before, now);
+  const since = ofEntry.get(before) ?? new WeakMap<Keyed, readonly KeyMoved[]>();
+  const kept = since.get(after);
+
+  if (kept !== undefined) return kept;
+  const now = moved();
+  since.set(after, now);
+  ofEntry.set(before, since);
   MOVED_BETWEEN.set(entry, ofEntry);
 
-  return now.moved;
+  return now;
 }
 
 function keysMoved(entry: HostReadSliceEntry, before: Keyed, after: Keyed): readonly KeyMoved[] {
