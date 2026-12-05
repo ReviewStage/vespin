@@ -34,6 +34,7 @@ export const SETTINGS_ROUTE = {
   MEMBER: "/settings/member",
   INVITATION: "/settings/invitation",
   NOTIFICATIONS: "/settings/notifications",
+  PREFERENCES: "/settings/preferences",
   MEMORY: "/settings/memory",
   MEMORY_EDIT: "/settings/memory-edit",
   EXPERIMENTAL: "/settings/experimental",

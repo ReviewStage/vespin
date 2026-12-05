@@ -9,11 +9,13 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
+import { settingLabel } from "@repo/settings";
 import {
   foundDeviceSettingsGroups,
   SETTINGS_PAGE_TITLE,
   SETTINGS_VIEW,
   type SettingsView,
+  TOUCH_PREFERENCE_FIELDS,
 } from "@repo/settings/settings-views";
 import { GLYPH, type Glyph } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -28,6 +30,10 @@ import {
 } from "./push-device.js";
 import { billingShown, useHeldBilling } from "./settings-billing.js";
 import { SETTINGS_ROUTE, type SettingsRoute } from "./settings-button.js";
+
+const PREFERENCES_WORDS = Object.values(TOUCH_PREFERENCE_FIELDS).flatMap((fields) =>
+  fields.flatMap((field) => settingLabel(field) ?? []),
+);
 
 const ABOUT_WORDS = ["Version", "What's new", "Help", FEEDBACK_WORDS.TITLE, "Email us"];
 
@@ -64,10 +70,16 @@ const PHONE_PAGE: Partial<Record<SettingsView, PhonePage>> = {
     symbol: GLYPH.PERSON,
     words: ["Sign out", "Delete account", "Share usage data"],
   },
+  [SETTINGS_VIEW.PREFERENCES]: {
+    route: SETTINGS_ROUTE.PREFERENCES,
+    symbol: GLYPH.OPTIONS,
+    words: PREFERENCES_WORDS,
+    testId: "settings-preferences",
+  },
   [SETTINGS_VIEW.AGENTS]: {
     route: SETTINGS_ROUTE.AGENTS,
     symbol: GLYPH.AGENT,
-    words: ["Keys", "Plans", "Default permissions", "Commit author"],
+    words: ["Keys", "Plans", "Default permissions"],
     testId: "settings-agents",
   },
   [SETTINGS_VIEW.HOSTS]: { route: SETTINGS_ROUTE.MACHINES, symbol: GLYPH.HOST, words: [] },
@@ -162,7 +174,8 @@ export function useFoundSettingsPages(tokens: readonly string[], active: boolean
     (chosen !== undefined || !NEEDS_WORKSPACE.has(view)) &&
     (view !== SETTINGS_VIEW.BILLING || billing) &&
     (view !== SETTINGS_VIEW.THIS_MAC || notificationsShown) &&
-    (view !== SETTINGS_VIEW.ACCOUNT || signedIn !== undefined);
+    ((view !== SETTINGS_VIEW.ACCOUNT && view !== SETTINGS_VIEW.PREFERENCES) ||
+      signedIn !== undefined);
 
   const groups = foundDeviceSettingsGroups({
     stands,

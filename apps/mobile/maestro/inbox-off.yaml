@@ -92,12 +92,10 @@ env:
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element:
-      id: "settings-agents"
+      id: "settings-preferences"
 - tapOn:
-    id: "settings-agents"
+    id: "settings-preferences"
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Use the Inbox"
 - assertVisible:
     text: "Use the Inbox"
     checked: false
