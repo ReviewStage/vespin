@@ -11,6 +11,7 @@ import { type MentionPlace, sectionAnchors } from "@repo/features/mention-link";
 import type { CatalogModel } from "@repo/features/models-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { TASKS_READ } from "@repo/features/tasks-view";
+import { isChiefOfStaff, isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import {
@@ -522,6 +523,12 @@ export function mentionableAgent(
   };
 }
 
+function mentionRank(agent: AgentSummary): number {
+  if (isChiefOfStaff(agent)) return 0;
+
+  return isManager(agent) ? 1 : 2;
+}
+
 function useMentionAgentsReader(
   workspaceId: string | undefined,
   tasks: readonly { readonly id: string; readonly name: string }[],
@@ -542,7 +549,9 @@ function useMentionAgentsReader(
       const offered = (agents: readonly AgentSummary[]) => {
         const names = new Map(naming.current.tasks.map((task) => [task.id, task.name]));
 
-        return agents.map((agent) => mentionableAgent(agent, names, naming.current.models));
+        return agents
+          .toSorted((one, other) => mentionRank(one) - mentionRank(other))
+          .map((agent) => mentionableAgent(agent, names, naming.current.models));
       };
 
       if (words === undefined) {
