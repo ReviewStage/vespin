@@ -3,7 +3,12 @@ import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import { type ReadWindow, readWindow } from "@repo/host/read-window";
 import type { TaskListCollections } from "@repo/host/task-list-following";
-import { listenToRow, type RowGroupOf, rowKeysInGroup } from "@repo/host/task-list-row-readers";
+import {
+  listenToGroups,
+  listenToRow,
+  type RowGroupOf,
+  rowKeysInGroup,
+} from "@repo/host/task-list-row-readers";
 import type { Collection } from "@tanstack/react-db";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Effect } from "effect";
@@ -144,6 +149,7 @@ const LISTEN_TO_NOTHING = (): (() => void) => () => {};
 
 interface GroupsHeld<Row> {
   readonly ready: boolean;
+  readonly failed: boolean;
   readonly members: readonly Row[];
   readonly read: ReadWindow<Row>;
 }
@@ -239,6 +245,7 @@ export function useTaskListGroupsRead<Row extends object>(
 
   const read = useCallback((): ReadWindow<Row> => {
     const ready = collection.isReady();
+    const failed = collection.status === "error" || collection.status === "crashed";
 
     const members = !ready
       ? NO_ROWS
@@ -252,12 +259,17 @@ export function useTaskListGroupsRead<Row extends object>(
 
     const last = held.current;
 
-    if (last !== undefined && last.ready === ready && sameRows(last.members, members))
+    if (
+      last !== undefined &&
+      last.ready === ready &&
+      last.failed === failed &&
+      sameRows(last.members, members)
+    )
       return last.read;
 
     const rows = members.toSorted(order);
-    const next = readWindow({ enabled: true, ready, failed: false, rows }, undefined);
-    held.current = { ready, members, read: next };
+    const next = readWindow({ enabled: true, ready, failed, rows }, undefined);
+    held.current = { ready, failed, members, read: next };
 
     return next;
   }, [collection, groupOf, groups, order]);
@@ -270,15 +282,18 @@ export function useTaskListGroupsRead<Row extends object>(
         if (read() !== was) heard();
       };
 
-      const changes = collection.subscribeChanges(hear, { includeInitialState: false });
-      const stopReady = collection.onFirstReady(hear);
+      const stopGroups = listenToGroups(collection, groupOf, (touched) => {
+        if (groups.some((group) => touched.has(group))) hear();
+      });
+
+      const stopStatus = collection.on("status:change", hear);
 
       return () => {
-        changes.unsubscribe();
-        stopReady();
+        stopGroups();
+        stopStatus();
       };
     },
-    [collection, read],
+    [collection, groupOf, groups, read],
   );
 
   return useSyncExternalStore(subscribe, read);

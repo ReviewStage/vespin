@@ -7,7 +7,12 @@ import {
   type TaskNames,
 } from "@repo/features/tasks-model";
 import type { TaskListCollections } from "@repo/host/task-list-following";
-import { listenToRow, type RowHeard, rowKeysInGroup } from "@repo/host/task-list-row-readers";
+import {
+  listenToGroups,
+  listenToRow,
+  type RowHeard,
+  rowKeysInGroup,
+} from "@repo/host/task-list-row-readers";
 import { parentOfTask } from "@repo/host/task-list-windows";
 import {
   type Collection,
@@ -440,18 +445,12 @@ export function useTasksBelow(asked: readonly string[], reach: TasksBelow): read
   }, [tasks, roots, reach]);
 
   const subscribe = useCallback(
-    (heard: RowHeard) => {
-      const subscription = tasks.subscribeChanges(
-        () => {
-          const was = held.current;
+    (heard: RowHeard) =>
+      listenToGroups(tasks, parentOfTask, () => {
+        const was = held.current;
 
-          if (read() !== was) heard();
-        },
-        { includeInitialState: false },
-      );
-
-      return () => subscription.unsubscribe();
-    },
+        if (read() !== was) heard();
+      }),
     [tasks, read],
   );
 
