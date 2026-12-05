@@ -15,6 +15,7 @@ import {
   PICTURE_STAND_IN,
   runnerMoments,
   toolAnswerSettlement,
+  withOpenCallsSettled,
 } from "./runner-moments.js";
 
 const MESSAGE = {
@@ -391,21 +392,10 @@ function messageMoments(
   }
 }
 
-function withOpenCallsSettled(moments: readonly NativeMoment[]): readonly NativeMoment[] {
-  if (!moments.some((moment) => moment.kind === NATIVE_MOMENT.ENDED)) return moments;
-
-  const settlement = toolAnswerSettlement(
-    { workspaceTool: false, text: UNANSWERED, output: UNANSWERED },
-    true,
-  );
-
-  return [{ kind: NATIVE_MOMENT.OPEN_CALLS_SETTLED, settlement }, ...moments];
-}
-
 export function cursorMoments(message: WireValue, held: NativeHeld): readonly NativeMoment[] {
   const own = runnerMoments(message);
 
-  if (Option.isSome(own)) return withOpenCallsSettled(own.value);
+  if (Option.isSome(own)) return withOpenCallsSettled(own.value, UNANSWERED);
   const read = readMessage(message);
 
   if (Option.isNone(read)) return [];

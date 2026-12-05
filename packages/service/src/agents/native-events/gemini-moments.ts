@@ -29,6 +29,7 @@ import {
   FAILURE_CHARS,
   runnerMoments,
   toolAnswerSettlement,
+  withOpenCallsSettled,
   workspaceAnswerText,
 } from "./runner-moments.js";
 
@@ -559,17 +560,6 @@ function withKeyRefusal(
     : [...moments.slice(0, at), { kind: NATIVE_MOMENT.PLAN, ...refusal }, ...moments.slice(at)];
 }
 
-function withOpenCallsSettled(moments: readonly NativeMoment[]): readonly NativeMoment[] {
-  if (!moments.some((moment) => moment.kind === NATIVE_MOMENT.ENDED)) return moments;
-
-  const settlement = toolAnswerSettlement(
-    { workspaceTool: false, text: UNANSWERED, output: UNANSWERED },
-    true,
-  );
-
-  return [{ kind: NATIVE_MOMENT.OPEN_CALLS_SETTLED, settlement }, ...moments];
-}
-
 function withSessionLost(moments: readonly NativeMoment[]): readonly NativeMoment[] {
   const end = moments.findIndex(
     (moment) =>
@@ -596,7 +586,7 @@ export function geminiMoments(message: WireValue, held: NativeHeld): readonly Na
   const own = runnerMoments(message);
 
   if (Option.isSome(own)) {
-    return withOpenCallsSettled(withSessionLost(withKeyRefusal(message, own.value)));
+    return withOpenCallsSettled(withSessionLost(withKeyRefusal(message, own.value)), UNANSWERED);
   }
 
   const opened = readSessionOpened(message);
