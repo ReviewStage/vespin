@@ -5,6 +5,7 @@ import { agentPinsGuard } from "./guards/agent-pins.ts";
 import { antiSlopListsGuard } from "./guards/anti-slop-lists.ts";
 import { catalogExamplesGuard } from "./guards/catalog-examples.ts";
 import type { RepositoryGuard } from "./guards/guard.ts";
+import { importCyclesGuard } from "./guards/import-cycles.ts";
 import { launchBundleGuard } from "./guards/launch-bundle.ts";
 import { probeFixturesGuard } from "./guards/probe-fixtures.ts";
 import { standardRunnersGuard } from "./guards/standard-runners.ts";
@@ -21,6 +22,7 @@ const GUARDS: Readonly<Record<string, RepositoryGuard>> = {
   "agent-pins": agentPinsGuard,
   "anti-slop-lists": antiSlopListsGuard,
   "catalog-examples": catalogExamplesGuard,
+  "import-cycles": importCyclesGuard,
   "launch-bundle": launchBundleGuard,
   "probe-fixtures": probeFixturesGuard,
   "standard-runners": standardRunnersGuard,

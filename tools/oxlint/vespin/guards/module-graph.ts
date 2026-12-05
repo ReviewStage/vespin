@@ -49,12 +49,22 @@ function moduleRecord(file: string, source: string): ModuleRecord {
   return { imports, reexports, declared, program: parsed.program };
 }
 
+const SOURCE_EXTENSION = /\.(?:ts|tsx|mts)$/u;
+
+const EMITTED_EXTENSION = /\.m?js$/u;
+
 export function resolveRelative(from: string, specifier: string): string | undefined {
   if (!specifier.startsWith(".")) return undefined;
-  const base = path.resolve(path.dirname(from), specifier.replace(/\.js$/u, ""));
-  return [`${base}.tsx`, `${base}.ts`, path.join(base, "index.ts")].find((candidate) =>
-    existsSync(candidate),
-  );
+  const named = path.resolve(path.dirname(from), specifier);
+  if (SOURCE_EXTENSION.test(specifier)) return existsSync(named) ? named : undefined;
+  const base = named.replace(EMITTED_EXTENSION, "");
+  return [
+    `${base}.ts`,
+    `${base}.tsx`,
+    `${base}.mts`,
+    path.join(base, "index.ts"),
+    path.join(base, "index.tsx"),
+  ].find((candidate) => existsSync(candidate));
 }
 
 export function readModule(file: string): ModuleRecord {
