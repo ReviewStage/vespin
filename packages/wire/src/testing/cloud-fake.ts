@@ -65,16 +65,3 @@ export function fakeCloudApi(routes: Readonly<Record<string, FakeCloudRoute>>): 
     },
   };
 }
-
-export function recordedRoutes(requests: readonly RecordedRequest[]): readonly string[] {
-  return requests.map((request) => {
-    const query = [...request.searchParams.entries()]
-      .sort(([first], [second]) => first.localeCompare(second))
-      .map(([name, value]) => `${name}=${value}`)
-      .join("&");
-
-    const route = routeKey(request.method, request.pathname);
-
-    return query ? `${route}?${query}` : route;
-  });
-}
