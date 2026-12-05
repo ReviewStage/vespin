@@ -68,6 +68,8 @@ export function DeviceGlyph({
 }
 
 function offerStanding(device: MacOffer, book: PresenceBook): DeviceStanding {
+  if (device.owner !== undefined) return DEVICE_STANDING.ONLINE;
+
   return (
     presenceStanding(book, device.deviceId) ??
     (device.seenAt === undefined ? DEVICE_STANDING.ONLINE : DEVICE_STANDING.OFFLINE)
@@ -302,16 +304,20 @@ export function useStartRunsOn(
       : undefined;
 
   const listed = devices.find((each) => each.deviceId === row);
-  const paused = listed?.paused === true;
+
+  const gone =
+    picked?.machine === AGENT_MACHINE.DEVICE && listed === undefined && devices.length > 0;
+
+  const refused = listed?.paused === true || gone;
 
   return [
-    paused ? undefined : (listed ?? unlisted),
+    refused ? undefined : (listed ?? unlisted),
     (deviceId: string | undefined) => {
       const chosen = deviceId ?? CLOUD_ROW;
       last.choose(chosen);
       onPick(rowRequest(chosen));
     },
-    paused ? RUNS_ON_CLOUD : picked,
+    refused ? RUNS_ON_CLOUD : picked,
   ];
 }
 

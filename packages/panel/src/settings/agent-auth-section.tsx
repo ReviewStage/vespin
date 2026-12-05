@@ -13,7 +13,6 @@ import {
   keyRemovalWords,
   keyStanding,
   keysOf,
-  MACHINE_SIGN_IN_FIRST,
   PLAN_DISCONNECT_WORDS,
   type PlanProvider,
   planDownWords,
@@ -1124,7 +1123,6 @@ function HarnessCredentials({
   const handBack = useRef<typeof STEPS.ADD | typeof STEPS.KEY | undefined>(undefined);
   const names = planNamesOf(provider, plans);
   const planProvider = keepsPlan(provider) ? provider : undefined;
-  const machineFirst = MACHINE_SIGN_IN_FIRST[provider];
   const adding = open?.steps === STEPS.ADD || open?.steps === STEPS.KEY ? open.steps : undefined;
 
   useEffect(() => {
@@ -1241,7 +1239,6 @@ function HarnessCredentials({
           })}
         />
       )}
-      {machineFirst === undefined ? null : <SettingsLine>{machineFirst}</SettingsLine>}
       {order.refused === undefined ? null : (
         <SettingsLine>
           <State ok={false}>{order.refused}</State>

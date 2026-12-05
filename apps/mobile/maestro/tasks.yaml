@@ -11,7 +11,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - assertVisible: "Pinned"
 - assertVisible: "Weekly digest email"
 - runFlow:
@@ -230,7 +230,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - takeScreenshot: tasks-row-read
 - runFlow:
     file: subflows/open-row.yaml
@@ -437,7 +437,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - assertVisible: "Pinned"
 - setOrientation: LANDSCAPE_LEFT
 - waitForAnimationToEnd
@@ -451,13 +451,6 @@ env:
     commands:
       - runFlow:
           file: subflows/list-search.yaml
-- runFlow:
-    when:
-      notVisible: "Search tasks"
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Show Sidebar"
-      - waitForAnimationToEnd
 - tapOn: "Search tasks"
 - inputText: "rounding"
 - assertVisible: "Ledger rounding"

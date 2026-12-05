@@ -49,6 +49,54 @@ export const MANAGER_OVERVIEW_STANDING = {
 export type ManagerOverviewStanding =
   (typeof MANAGER_OVERVIEW_STANDING)[keyof typeof MANAGER_OVERVIEW_STANDING];
 
+export const MANAGER_VIEW = {
+  OVERVIEW: "overview",
+  MESSAGES: "messages",
+  INBOX: "inbox",
+} as const;
+
+export type ManagerView = (typeof MANAGER_VIEW)[keyof typeof MANAGER_VIEW];
+
+export const MANAGER_VIEW_WORDS = {
+  LABEL: "Manager views",
+  [MANAGER_VIEW.MESSAGES]: "Messages",
+  [MANAGER_VIEW.INBOX]: "Inbox",
+  [MANAGER_VIEW.OVERVIEW]: "Overview",
+} as const;
+
+export const MANAGER_VIEW_ORDER: readonly ManagerView[] = [
+  MANAGER_VIEW.MESSAGES,
+  MANAGER_VIEW.INBOX,
+  MANAGER_VIEW.OVERVIEW,
+];
+
+export const MANAGER_OVERVIEW_SECTION = {
+  WAITING: "waiting",
+  AGENTS: "agents",
+  PULL_REQUESTS: "pull-requests",
+  OPEN_TASKS: "open-tasks",
+  DONE: "done",
+} as const;
+
+export type ManagerOverviewSection =
+  (typeof MANAGER_OVERVIEW_SECTION)[keyof typeof MANAGER_OVERVIEW_SECTION];
+
+export const MANAGER_OVERVIEW_WORDS = {
+  [MANAGER_OVERVIEW_SECTION.WAITING]: "Waiting on you",
+  [MANAGER_OVERVIEW_SECTION.AGENTS]: "Agents",
+  [MANAGER_OVERVIEW_SECTION.PULL_REQUESTS]: "Pull requests",
+  [MANAGER_OVERVIEW_SECTION.OPEN_TASKS]: "Open tasks",
+  [MANAGER_OVERVIEW_SECTION.DONE]: "Done this week",
+} as const satisfies Record<ManagerOverviewSection, string>;
+
+export const MANAGER_OVERVIEW_ROWS = {
+  [MANAGER_OVERVIEW_SECTION.WAITING]: 3,
+  [MANAGER_OVERVIEW_SECTION.AGENTS]: 6,
+  [MANAGER_OVERVIEW_SECTION.PULL_REQUESTS]: 5,
+  [MANAGER_OVERVIEW_SECTION.OPEN_TASKS]: 6,
+  [MANAGER_OVERVIEW_SECTION.DONE]: 4,
+} as const satisfies Record<ManagerOverviewSection, number>;
+
 export const MANAGER_CARD_WORDS = {
   IDLE: "Idle",
   LABEL: "What the Manager is doing",
@@ -156,9 +204,14 @@ export function managerOverviewStanding({
   named: boolean;
   failed: boolean;
 }): ManagerOverviewStanding {
-  if (overview.agents.length > 0 || overview.pullRequests.length > 0) {
-    return MANAGER_OVERVIEW_STANDING.ROWS;
-  }
+  const listed = [
+    overview.agents,
+    overview.pullRequests,
+    overview.openTasks,
+    overview.doneThisWeek,
+  ].some((rows) => rows.length > 0);
+
+  if (listed) return MANAGER_OVERVIEW_STANDING.ROWS;
 
   if (named) return MANAGER_OVERVIEW_STANDING.NOTHING_YET;
 

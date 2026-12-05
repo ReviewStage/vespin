@@ -1,10 +1,11 @@
 import { expect, it } from "vitest";
+import type { HeldPicture } from "../use-attached-pictures.js";
 import {
   followDraftsAccount,
   keepDraft,
-  keepThreadPictures,
+  keepPictures,
   keptDraft,
-  keptThreadPictures,
+  keptPictures,
 } from "./composer-drafts.js";
 
 it("opens the next account's composers empty after the last account signs out", () => {
@@ -13,9 +14,14 @@ it("opens the next account's composers empty after the last account signs out", 
   followDraftsAccount(true);
   keepDraft("agent-a", undefined, draft);
   keepDraft("manager-a", "thread-a", draft);
-  keepThreadPictures("manager-a", "thread-a", [
-    { id: "picture-a", file: { name: "Picture 1", mediaType: "image/png", data: "iVBORw0KGgo=" } },
-  ]);
+
+  const picture: HeldPicture = {
+    id: "picture-a",
+    file: { name: "Picture 1", mediaType: "image/png", data: "iVBORw0KGgo=" },
+  };
+
+  keepPictures("agent-a", undefined, [picture]);
+  keepPictures("manager-a", "thread-a", [picture]);
 
   followDraftsAccount(false);
   followDraftsAccount(true);
@@ -24,5 +30,8 @@ it("opens the next account's composers empty after the last account signs out", 
     undefined,
     undefined,
   ]);
-  expect(keptThreadPictures("manager-a", "thread-a")).toEqual([]);
+  expect([keptPictures("agent-a", undefined), keptPictures("manager-a", "thread-a")]).toEqual([
+    [],
+    [],
+  ]);
 });

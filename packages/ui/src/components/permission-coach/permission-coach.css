@@ -45,62 +45,9 @@
     animation: ui-permission-coach-fade var(--ui-duration-quick) var(--ui-motion-exit) backwards;
   }
 
-  .ui-permission-coach-ghost {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: var(--ui-space-64);
-    height: var(--ui-space-64);
-    opacity: 0;
-    animation: ui-permission-coach-ghost calc(var(--ui-duration-showcase) * 4.5)
-      var(--ui-motion-pane) infinite;
-    animation-play-state: var(--ui-loop-motion);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .ui-permission-coach-ghost {
-      animation: none;
-      opacity: 0.85;
-      transform: translate(var(--coach-to-x), var(--coach-to-y));
-    }
-  }
-
   @keyframes ui-permission-coach-fade {
     from {
       opacity: 0;
-    }
-  }
-
-  @keyframes ui-permission-coach-ghost {
-    0% {
-      opacity: 0;
-      transform: translate(var(--coach-from-x), var(--coach-from-y)) scale(0.9);
-    }
-
-    5% {
-      opacity: 0.9;
-      transform: translate(var(--coach-from-x), var(--coach-from-y)) scale(1.08);
-    }
-
-    17% {
-      opacity: 0.9;
-      transform: translate(var(--coach-mid-x), var(--coach-mid-y)) scale(1.05);
-    }
-
-    30% {
-      opacity: 0.9;
-      transform: translate(var(--coach-to-x), var(--coach-to-y)) scale(1);
-    }
-
-    55% {
-      opacity: 0.85;
-      transform: translate(var(--coach-to-x), calc(var(--coach-to-y) + var(--ui-space-12))) scale(1);
-    }
-
-    65%,
-    100% {
-      opacity: 0;
-      transform: translate(var(--coach-to-x), calc(var(--coach-to-y) + var(--ui-space-12))) scale(1);
     }
   }
 }

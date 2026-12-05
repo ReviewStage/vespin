@@ -72,7 +72,6 @@ import {
   useScaledSize,
 } from "./accessibility.js";
 import { type ListScopes, ScopeControl } from "./button.js";
-import { FloatingRoomRow } from "./floating-action.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
@@ -416,7 +415,6 @@ export function RowList({
                   </RowChoosingContext>
                 </RowSearchedContext>
                 {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
-                <FloatingRoomRow />
               </RowSidebarPickedContext>
             </RowSelectedContext>
           </RowOpenContext>
@@ -446,6 +444,26 @@ export function PartedSections({ children }: { readonly children: ReactNode }) {
       {section}
     </SectionPartedContext>
   ));
+}
+
+export function SidebarRule() {
+  const colors = useColors();
+  const inset = useRowInset();
+
+  return (
+    <VStack
+      spacing={0}
+      modifiers={[
+        frame({ maxWidth: Number.POSITIVE_INFINITY }),
+        listRowInsets({ leading: inset.margin, trailing: inset.margin, top: 0, bottom: 0 }),
+        listRowBackground("clear"),
+        listRowSeparator("hidden"),
+        accessibilityHidden(true),
+      ]}
+    >
+      <Divider modifiers={[overlay({ color: colors.CHIP_EDGE_STRONG })]} />
+    </VStack>
+  );
 }
 
 type RowForEachProps<Item> = {

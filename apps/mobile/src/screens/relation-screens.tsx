@@ -1,3 +1,5 @@
+import { iosAppRouteOf } from "@repo/features/ios-app-links";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { searchTokens } from "@repo/features/search-tokens";
 import {
   NO_TASKS_MATCH,
@@ -31,13 +33,18 @@ import {
   Screen,
   TRY_AGAIN_WORDS,
   useColors,
+  useWindowSizeClass,
+  WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
+import { SPLIT_TAB, usePickInPlace } from "../split-route.js";
+import { useOnTab } from "../tab-route.js";
 import { useHandedTask, useHandTask } from "../tasks/handed-task.js";
 import { useTaskLive } from "../tasks/task-live.js";
+import { askSubTaskAdd } from "../tasks/use-quick-add.js";
 import { useTaskRelationWrites } from "../tasks/use-relations.js";
 import { useTaskOverview, useWorkspaceTasksRead } from "../tasks/use-tasks.js";
 import { TaskMissing } from "./task-missing.js";
@@ -119,6 +126,9 @@ export function TaskRelationScreen({
   readonly kind: TaskRelationKind;
 }) {
   const router = useRouter();
+  const onTab = useOnTab();
+  const pickInPlace = usePickInPlace(SPLIT_TAB.TASKS);
+  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const handTask = useHandTask();
   const colors = useColors();
   const overview = useTaskOverview(taskId);
@@ -214,7 +224,13 @@ export function TaskRelationScreen({
         label={TASK_RELATION_SEARCH[kind].create}
         onPress={() => {
           handTask(task);
-          router.replace({ pathname: "/start-task", params: { parent: subject.id } });
+          askSubTaskAdd(subject.id);
+
+          if (regular) pickInPlace(subject.id);
+          else
+            router.dismissTo(
+              onTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: subject.id })),
+            );
         }}
       />
     ) : null;

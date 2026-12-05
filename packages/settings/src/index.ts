@@ -198,6 +198,7 @@ export {
   settingFieldForId,
   settingFromOption,
   settingIdVisible,
+  settingLabel,
   settingRowsDrawnForPage,
   settingRowsForPage,
   settingsScopeChanged,

@@ -80,33 +80,6 @@ export function recentRepositories(tasks: readonly Pick<TaskSummary, "repository
   return recent;
 }
 
-function startedAfter(
-  a: Pick<TaskSummary, "id" | "createdAt">,
-  b: Pick<TaskSummary, "id" | "createdAt">,
-): boolean {
-  return a.createdAt === b.createdAt ? a.id > b.id : a.createdAt > b.createdAt;
-}
-
-export function newestRepositories(
-  tasks: readonly Pick<TaskSummary, "id" | "repository" | "createdAt">[],
-): string[] {
-  const newest = new Map<string, Pick<TaskSummary, "id" | "createdAt">>();
-
-  for (const task of tasks) {
-    const { repository } = task;
-
-    if (repository === null) continue;
-    const held = newest.get(repository);
-
-    if (held === undefined || startedAfter(task, held)) newest.set(repository, task);
-  }
-
-  return [...newest]
-    .sort(([, a], [, b]) => (startedAfter(a, b) ? -1 : startedAfter(b, a) ? 1 : 0))
-    .slice(0, RECENT_REPOSITORY_LIMIT)
-    .map(([repository]) => repository);
-}
-
 export function workspaceReaches(
   workspace: Pick<Workspace, "github">,
   repository: string,

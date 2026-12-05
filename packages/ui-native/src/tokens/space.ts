@@ -61,11 +61,6 @@ export const BAR_HEIGHT = 48;
 
 export const ROUND_EDGE = 12;
 
-export const FLOATING_ACTION = {
-  SIZE: 56,
-  GLYPH: 24,
-} as const;
-
 export const RADIUS = {
   CARD: 14,
   TAG: 6,

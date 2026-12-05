@@ -4,6 +4,10 @@ appId: dev.vespin.ios
     clearState: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
@@ -12,11 +16,6 @@ appId: dev.vespin.ios
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-000000000004"
 - waitForAnimationToEnd
-- runFlow:
-    when:
-      visible: "Questions.*"
-    commands:
-      - tapOn: "acceptInvite can add a member twice"
 - assertVisible: "Reply"
 - waitForAnimationToEnd
 - tapOn:

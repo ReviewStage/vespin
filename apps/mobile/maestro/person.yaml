@@ -22,6 +22,17 @@ env:
 - assertVisible: "Release manager"
 - waitForAnimationToEnd
 - takeScreenshot: person-managers
+- scrollUntilVisible:
+    element: "Weekly digest"
+    direction: DOWN
+- assertVisible: "Automations.*"
+- scrollUntilVisible:
+    element: "build-box"
+    direction: DOWN
+- assertVisible: "Machines.*"
+- assertVisible: "Ada's MacBook Pro"
+- waitForAnimationToEnd
+- takeScreenshot: person-automations-machines
 - launchApp:
     clearState: true
     arguments:

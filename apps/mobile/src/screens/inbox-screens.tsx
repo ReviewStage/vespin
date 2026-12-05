@@ -1,5 +1,5 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
-import { PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
+import { PRODUCT_LANDING, PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { ImageDimensions } from "@repo/features/image-signature";
 import { NEWER_APP_ASK, RESOLVE } from "@repo/features/inbox-ask-words";
@@ -19,7 +19,6 @@ import {
   INBOX_FEED_WORDS,
 } from "@repo/features/inbox-feed-model";
 import {
-  EVERYONES,
   holderName,
   holderRepository,
   holderTask,
@@ -29,24 +28,13 @@ import {
   INBOX_MEDIA,
   INBOX_NOT_READ,
   INBOX_READ_MARK,
-  INBOX_RUN_LABEL,
-  INBOX_SCOPES,
   INBOX_SETTLED_STANDING,
   INBOX_SHOW,
-  INBOX_SHOW_EMPTY,
-  INBOX_SHOW_LABEL,
-  INBOX_VIEW_WORDS,
-  INBOX_WHOSE,
   type InboxAnyHolder,
-  type InboxCounts,
   type InboxDecideAsk,
   type InboxListed,
-  type InboxPinnedRun,
-  type InboxShow,
-  type InboxWhose,
   inboxActivity,
   inboxMemberName,
-  inboxScopeInstead,
   inboxSettledStanding,
   inboxThreadEventsShown,
   inboxThreadMessages,
@@ -54,14 +42,8 @@ import {
   isUnread,
   knownAsk,
   MARK_ALL_READ,
-  MINE,
-  narrowedByWhose,
   READING_INBOX,
-  READING_OLDER_INBOX,
-  SEARCH_INBOX,
-  SEARCHING_OLDER_INBOX,
 } from "@repo/features/inbox-list-model";
-import { INBOX_SEARCH_PLACE } from "@repo/features/inbox-service-search";
 import {
   inboxAnsweredAsks,
   inboxAnsweredMarks,
@@ -96,14 +78,10 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import {
-  NO_RESULTS_HINT,
-  noResultsForWords,
   noSelectionWords,
   PATH_OPENS,
   readFailedWords,
   readingWords,
-  SELECTION_WORDS,
-  selectedWords,
   TERM,
 } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -113,14 +91,13 @@ import {
   selectManagerChat,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
-import { HELD_STANDING, type HeldStanding, heldValue, standingHolds } from "@repo/host/held-read";
+import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ActivityRow,
   agentLead,
   BAR_TITLE,
   type BarAction,
-  type BarFootItem,
   type BarMenu,
   BUTTON_LOOK,
   CHIP_MARK,
@@ -129,15 +106,8 @@ import {
   type FeedListSection,
   GLYPH,
   GlassDock,
-  glyphIcon,
   glyphSymbol,
-  isBarMenu,
-  LIST_LOOK,
-  type ListLook,
   type ListScopes,
-  ListSection,
-  LOADING_ROW_LOOK,
-  LoadingRow,
   type MarkdownVideo,
   menuWithout,
   NewerAskCard,
@@ -146,12 +116,9 @@ import {
   type PictureRef,
   previewMessages,
   ROW_ACTION_TONE,
-  type RowChoosing,
   RowForEach,
-  RowList,
   type RowSubmenu,
   SCOPE_LOOK,
-  type Scope,
   type ScopeLook,
   Screen,
   StackSubtitle,
@@ -181,20 +148,16 @@ import {
   useRef,
   useState,
 } from "react";
+import { type ManagerViews, ManagerViewsSwitch } from "../agents/manager-views.js";
 import { useManagerChatThread, useShownAgent } from "../agents/use-agent.js";
 import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
-import { useInboxChoosing } from "../inbox/inbox-choosing.js";
 import {
   type FeedViewChoice,
-  type InboxPinnedFirst,
-  type InboxScope,
-  type InboxWhoseChoice,
   useFeedView,
   useInboxPinnedFirst,
-  useInboxRunFolds,
   useInboxScope,
   useInboxWhose,
 } from "../inbox/inbox-view-choices.js";
@@ -216,7 +179,6 @@ import {
   useThreadMedia,
 } from "../inbox/use-inbox.js";
 import { type PhoneFeedEntry, useInboxFeed } from "../inbox/use-inbox-feed.js";
-import type { InboxOlderPages } from "../inbox/use-inbox-older-pages.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import {
   pendingThreadFile,
@@ -227,15 +189,12 @@ import { type ThreadOlder, useThreadOlder } from "../inbox/use-thread-older.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
 import { useKeeping } from "../keeping.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
-import { NotificationAsk } from "../notification-ask.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { useOpenLink } from "../open-link.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { useNoteOpened } from "../search/recent-opened.js";
-import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
-import { releaseSplashForLanding } from "../splash.js";
 import { TabColumns, useShowSidebarAct } from "../split-columns.js";
 import { SPLIT_TAB, STAYS_PAGE, useHandToSplit, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
@@ -248,14 +207,7 @@ import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
-import {
-  COMPOSE_FLOATS,
-  NewTaskFloats,
-  useComposeAction,
-  useDetailColumnBar,
-  useListColumn,
-  useSplitBuild,
-} from "./app-sidebar.js";
+import { useDetailColumnBar, useListColumn, useSplitBuild } from "./app-sidebar.js";
 import {
   answeredParts,
   HeldAskCard,
@@ -270,36 +222,21 @@ import {
 import { clearDue, dueItemIds, InboxFeedList } from "./inbox-feed.js";
 import { useRemind } from "./inbox-remind.js";
 
-const MANAGER_THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
+const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
 const INBOX_TITLE = IOS_PLACE_WORDS.INBOX;
 
 const READING_THREAD = readingWords("the thread");
 
-const LIST_WORDS = {
-  INBOX: {
-    reading: READING_INBOX,
-    notRead: INBOX_NOT_READ,
-    search: SEARCH_INBOX,
-    glyph: GLYPH.ACTIVITY,
-  },
-  AGENT_INBOX: {
-    reading: READING_INBOX,
-    notRead: INBOX_NOT_READ,
-    search: SEARCH_INBOX,
-    glyph: GLYPH.INBOX,
-  },
+const FEED_WORDS = {
+  reading: READING_INBOX,
+  notRead: INBOX_NOT_READ,
+  glyph: GLYPH.ACTIVITY,
 } as const;
-
-type ListWords = (typeof LIST_WORDS)[keyof typeof LIST_WORDS];
 
 const THREAD_NOT_FOUND = "This thread isn't in your inbox";
 
-const SCOPE_LABEL = "Show";
-
 const MORE = { label: "More", symbol: GLYPH.MORE } as const;
-
-const SELECT_DONE = "Done";
 
 const doNothing = (): void => undefined;
 
@@ -321,110 +258,6 @@ function newerAskMessages(item: InboxItem): ReadonlySet<string> {
   const newer = (item.thread ?? []).filter((each) => each.ask !== undefined && !knownAsk(each.ask));
 
   return new Set(newer.map((each) => each.id));
-}
-
-type InboxRowsProps = {
-  readonly look: ListLook;
-  readonly listed: readonly InboxListed<InboxAnyHolder>[];
-  readonly runs: readonly InboxPinnedRun<InboxAnyHolder>[] | undefined;
-  readonly readerId: string | undefined;
-  readonly selected?: string | undefined;
-  readonly onSelect: (id: string) => void;
-  readonly onRefresh: () => Promise<void>;
-  readonly onMark: (item: ListedRow, unread: boolean) => void;
-  readonly remindMenu: (item: InboxFields) => RowSubmenu;
-  readonly onResolve: (item: InboxFields) => void;
-  readonly choosing?: RowChoosing | undefined;
-  readonly scopes?: ListScopes | undefined;
-  readonly empty?: ReactNode | undefined;
-  readonly onChooseStart: (ids: readonly string[]) => void;
-  readonly olderPages?: InboxOlderPages | undefined;
-};
-
-function InboxRows({
-  look,
-  listed,
-  runs,
-  readerId,
-  selected,
-  onSelect,
-  onRefresh,
-  onMark,
-  remindMenu,
-  onResolve,
-  choosing,
-  scopes,
-  empty,
-  onChooseStart,
-  olderPages,
-}: InboxRowsProps) {
-  const pictureOf = useMemberPictures();
-  const onAtEnd = olderPages?.onAtEnd;
-
-  return (
-    <RowList
-      look={look}
-      selected={selected}
-      onSelect={onSelect}
-      onRefresh={onRefresh}
-      choosing={choosing}
-      lead={<NotificationAsk />}
-      scopes={scopes}
-      empty={empty}
-      onChooseStart={onChooseStart}
-      holdsRows
-    >
-      {runs === undefined ? (
-        <InboxItemRows
-          listed={listed}
-          readerId={readerId}
-          pictureOf={pictureOf}
-          onMark={onMark}
-          remindMenu={remindMenu}
-          onResolve={onResolve}
-          onAtEnd={onAtEnd}
-        />
-      ) : (
-        <InboxRunSections
-          runs={runs}
-          readerId={readerId}
-          pictureOf={pictureOf}
-          onMark={onMark}
-          remindMenu={remindMenu}
-          onResolve={onResolve}
-          onAtEnd={onAtEnd}
-        />
-      )}
-      {olderPages?.reading === true && listed.length > 0 ? (
-        <LoadingRow words={READING_OLDER_INBOX} look={LOADING_ROW_LOOK.LIST_END} />
-      ) : null}
-    </RowList>
-  );
-}
-
-function InboxRunSections({
-  runs,
-  onAtEnd,
-  ...acts
-}: InboxRowActs & {
-  readonly runs: readonly InboxPinnedRun<InboxAnyHolder>[];
-  readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
-}) {
-  const { onFold } = useInboxRunFolds();
-  const last = runs.findLastIndex(({ items }) => items.length > 0);
-
-  return runs.map(({ run, items, count, folded }, at) => (
-    <ListSection
-      key={run}
-      title={INBOX_RUN_LABEL[run]}
-      count={count}
-      foldable
-      folded={folded}
-      onFold={(shut) => onFold(run, shut)}
-    >
-      <InboxItemRows listed={items} onAtEnd={at === last ? onAtEnd : undefined} {...acts} />
-    </ListSection>
-  ));
 }
 
 type InboxRowThread = {
@@ -667,225 +500,6 @@ function sameInboxRow(
 
 const InboxRow = memo(InboxRowView, sameInboxRow);
 
-function InboxEmpty({
-  show,
-  search,
-  searching,
-  held,
-  counts,
-  onRetry,
-  onShow,
-  whose,
-  words = LIST_WORDS.INBOX,
-}: {
-  readonly words?: ListWords;
-  readonly show: InboxShow;
-  readonly whose: InboxWhose;
-  readonly search: string;
-  readonly searching: boolean;
-  readonly held: HeldStanding;
-  readonly counts: InboxCounts;
-  readonly onRetry: () => void;
-  readonly onShow: (show: InboxShow) => void;
-}) {
-  if (held === HELD_STANDING.NEVER)
-    return <EmptyState title={words.reading} symbol={words.glyph} loading />;
-
-  if (held === HELD_STANDING.NEVER_FAILED) {
-    return (
-      <EmptyState
-        title={words.notRead}
-        symbol={GLYPH.FAILED}
-        readFailed
-        action={{ label: TRY_AGAIN_WORDS, onPress: onRetry, look: BUTTON_LOOK.BORDERED }}
-      />
-    );
-  }
-
-  if (search.trim() !== "") {
-    if (searching)
-      return <EmptyState title={SEARCHING_OLDER_INBOX} symbol={GLYPH.SEARCH} loading />;
-
-    return (
-      <EmptyState
-        title={noResultsForWords(search)}
-        symbol={GLYPH.SEARCH}
-        description={NO_RESULTS_HINT}
-      />
-    );
-  }
-
-  const instead = inboxScopeInstead(show, counts);
-
-  return (
-    <EmptyState
-      title={INBOX_SHOW_EMPTY[whose.kind][show]}
-      symbol={words.glyph}
-      action={
-        instead === undefined
-          ? undefined
-          : {
-              label: instead.label,
-              onPress: () => onShow(instead.show),
-              look: BUTTON_LOOK.BORDERED,
-            }
-      }
-    />
-  );
-}
-
-function scopeSegments(
-  show: InboxShow,
-  choose: (show: InboxShow) => void,
-  look: ScopeLook,
-): ListScopes {
-  return {
-    label: SCOPE_LABEL,
-    look,
-    scopes: INBOX_SCOPES.map(
-      (scope): Scope => ({
-        label: INBOX_SHOW_LABEL[scope],
-        selected: scope === show,
-        onPress: () => choose(scope),
-      }),
-    ),
-  };
-}
-
-function moreMenu(
-  view: Pick<BarMenu, "submenus" | "groups">,
-  listed: readonly InboxListed<InboxAnyHolder>[],
-  markAll: (items: readonly ListedRow[]) => void,
-  select: { readonly listed: boolean; readonly onSelect: () => void },
-): BarMenu {
-  return {
-    ...MORE,
-    ...view,
-    choices: [],
-    actions: [
-      {
-        label: SELECTION_WORDS.SELECT,
-        symbol: GLYPH.SELECT,
-        disabled: !select.listed,
-        onPress: select.onSelect,
-      },
-      {
-        label: MARK_ALL_READ,
-        symbol: GLYPH.MARK_ALL_READ,
-        disabled: !listed.some(({ item }) => isUnread(item)),
-        onPress: () => markAll(listed.map(({ item }) => item)),
-      },
-    ],
-  };
-}
-
-function viewEntries(
-  show: InboxShow,
-  { whose, onWhose }: InboxWhoseChoice,
-  pinned: InboxPinnedFirst | undefined,
-): Pick<BarMenu, "submenus" | "groups"> {
-  const named = whose.kind === INBOX_WHOSE.PERSON ? [whose] : [];
-
-  const addressed: BarMenu = {
-    label: INBOX_VIEW_WORDS.WHOSE,
-    symbol: GLYPH.PEOPLE,
-    choices: [
-      {
-        label: INBOX_VIEW_WORDS.ANYONE,
-        on: whose.kind === INBOX_WHOSE.EVERYONE,
-        onPress: () => onWhose(EVERYONES),
-      },
-      {
-        label: INBOX_VIEW_WORDS.ME,
-        on: whose.kind === INBOX_WHOSE.MINE,
-        onPress: () => onWhose(MINE),
-      },
-      ...named.map((person) => ({
-        id: person.userId,
-        label: person.name,
-        on: true,
-        onPress: () => onWhose(person),
-      })),
-    ],
-    actions: [],
-  };
-
-  return {
-    submenus: narrowedByWhose(show) ? [addressed] : [],
-    groups:
-      pinned === undefined
-        ? []
-        : [
-            {
-              choices: [
-                {
-                  label: INBOX_VIEW_WORDS.PINNED_FIRST,
-                  symbol: GLYPH.PIN,
-                  on: pinned.pinnedFirst,
-                  onPress: () => pinned.onPinnedFirst(!pinned.pinnedFirst),
-                },
-              ],
-              items: [],
-            },
-          ],
-  };
-}
-
-function dimmedWhile(dim: boolean, menu: BarMenu): BarMenu {
-  return dim ? { ...menu, disabled: true } : menu;
-}
-
-function chosenActs(
-  chosen: readonly ListedRow[],
-  acts: ReturnType<typeof useInboxActs>,
-  remind: ReturnType<typeof useRemind>,
-  stop: () => void,
-): readonly BarFootItem[] {
-  const none = chosen.length === 0;
-  const unread = chosen.filter(isUnread);
-  const open = chosen.filter((item) => item.status === INBOX_STATUS.OPEN);
-  const marking = unread.length > 0 ? unread : chosen;
-
-  return [
-    {
-      label: unread.length > 0 || none ? INBOX_READ_MARK.READ : INBOX_READ_MARK.UNREAD,
-      symbol: unread.length > 0 || none ? GLYPH.MARK_READ : GLYPH.MARK_UNREAD,
-      disabled: none,
-      onPress: () => {
-        if (none) return;
-        acts.markMany(marking, unread.length === 0);
-        stop();
-      },
-    },
-    dimmedWhile(none, remind.menu(chosen, stop)),
-    {
-      label: RESOLVE,
-      symbol: GLYPH.RESOLVED,
-      disabled: open.length === 0,
-      onPress: () => {
-        if (open.length === 0) return;
-        acts.resolveMany(open);
-        stop();
-      },
-    },
-  ];
-}
-
-function toolbarMenuActions(menu: BarMenu) {
-  return menu.actions.map((action) => (
-    <Stack.Toolbar.MenuAction
-      key={action.label}
-      {...(action.symbol === undefined ? {} : { icon: glyphSymbol(action.symbol) })}
-      {...(action.detail === undefined ? {} : { subtitle: action.detail })}
-      disabled={action.disabled === true}
-      destructive={action.destructive === true}
-      onPress={action.onPress}
-    >
-      {action.label}
-    </Stack.Toolbar.MenuAction>
-  ));
-}
-
 function agentLabelOf(agent: ListedAgent | undefined): {
   readonly name: string;
   readonly harness: ModelProvider | undefined;
@@ -896,7 +510,7 @@ function agentLabelOf(agent: ListedAgent | undefined): {
     : { name: agentNameOf(agent), harness: providerOf(agent.model), face: agent.face };
 }
 
-function useAgentLabel(agentId: string): ReturnType<typeof agentLabelOf> {
+export function useAgentLabel(agentId: string): ReturnType<typeof agentLabelOf> {
   return agentLabelOf(useAgentRow(agentId));
 }
 
@@ -1456,300 +1070,19 @@ function ThreadColumn({
 
 type InboxHeld = {
   readonly agent?: string | undefined;
-  readonly search: string;
-  readonly setSearch: (search: string) => void;
   readonly remind: ReturnType<typeof useRemind>;
-  readonly scope: InboxScope;
   readonly feedView: FeedViewChoice;
 };
-
-function useInboxLandingDrawn(listed: boolean, held: HeldStanding): void {
-  const drawn = listed || held !== HELD_STANDING.NEVER;
-
-  useEffect(() => {
-    if (drawn) releaseSplashForLanding();
-  }, [drawn]);
-  useEffect(() => releaseSplashForLanding, []);
-}
-
-function useInboxScreen(
-  { agent, search, setSearch, remind, scope }: InboxHeld,
-  look: ScopeLook,
-  chosen?: string | undefined,
-) {
-  const { show, choose } = scope;
-  const addressed = useInboxWhose();
-  const pinned = useInboxPinnedFirst();
-  const { whose } = addressed;
-  const runs = agent === undefined ? pinned : undefined;
-
-  const listing = useInboxListing({
-    show,
-    search,
-    chosen,
-    pinnedFirst: runs?.pinnedFirst === true,
-    whose,
-    agent,
-    readsOlder: agent === undefined,
-    searchPlace: agent === undefined ? INBOX_SEARCH_PLACE.INBOX : undefined,
-  });
-
-  useAppReadyCount(listing.listed.length > 0 || standingHolds(listing.held));
-  useInboxLandingDrawn(listing.listed.length > 0, listing.held);
-  const acts = useInboxActs();
-  const scopes = scopeSegments(show, choose, look);
-  const selecting = useInboxChoosing();
-
-  const menu = moreMenu(viewEntries(show, addressed, runs), listing.listed, acts.markAll, {
-    listed: listing.listed.length > 0,
-    onSelect: selecting.start,
-  });
-
-  const picked = selecting.choosing.on ? selecting.choosing.chosen : [];
-  const rows = listing.runs?.flatMap(({ items }) => items) ?? listing.shown;
-
-  const pickedItems = rows.filter(({ item }) => picked.includes(item.id)).map(({ item }) => item);
-
-  const choosing = selecting.choosing.on
-    ? {
-        rows: {
-          chosen: pickedItems.map((item) => item.id),
-          onChoose: selecting.choose,
-        } satisfies RowChoosing,
-        title:
-          pickedItems.length === 0
-            ? SELECTION_WORDS.SELECT_ITEMS
-            : selectedWords(pickedItems.length),
-        acts: chosenActs(pickedItems, acts, remind, selecting.stop),
-        all: (pickedItems.length === rows.length && pickedItems.length > 0
-          ? { label: SELECTION_WORDS.DESELECT_ALL, onPress: () => selecting.choose([]) }
-          : {
-              label: SELECTION_WORDS.SELECT_ALL,
-              disabled: rows.length === 0,
-              onPress: () => selecting.choose(rows.map(({ item }) => item.id)),
-            }) satisfies BarAction,
-        done: { label: SELECT_DONE, onPress: selecting.stop } satisfies BarAction,
-      }
-    : undefined;
-
-  return {
-    show,
-    choose,
-    whose,
-    search,
-    setSearch,
-    listing,
-    acts,
-    menu,
-    scopes,
-    remind,
-    choosing,
-    chooseStart: selecting.choose,
-  };
-}
-
-type InboxHeading = {
-  readonly title: string;
-  readonly face: ManagerFace | undefined;
-  readonly harness: ModelProvider | undefined;
-};
-
-function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: InboxHeading }) {
-  const router = useRouter();
-  const colors = useColors();
-  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
-  const rail = useSideRail();
-  const onOwnTab = useOnOwnTab();
-  const switcher = useWorkspaceSwitcher();
-  const railSwitcher = useRailSwitcher(switcher);
-  const compose = useComposeAction();
-  const pageLead = useShowSidebarAct();
-
-  const {
-    show,
-    choose,
-    whose,
-    search,
-    setSearch,
-    listing,
-    acts,
-    menu,
-    scopes,
-    remind,
-    choosing,
-    chooseStart,
-  } = useInboxScreen(held, SCOPE_LOOK.SEGMENTED);
-
-  const { field, placement } = useListSearchField(search, setSearch);
-  const words = heading === undefined ? LIST_WORDS.INBOX : LIST_WORDS.AGENT_INBOX;
-  useOpenDrawnCount(
-    held.agent === undefined ? undefined : PRODUCT_SURFACE.INBOX,
-    listing.listed.length > 0,
-  );
-
-  return (
-    <>
-      <Stack.Screen
-        options={{
-          title: choosing?.title ?? heading?.title ?? INBOX_TITLE,
-          headerLargeTitleEnabled: choosing === undefined && heading === undefined,
-        }}
-      >
-        {choosing !== undefined ? null : (
-          <Stack.SearchBar
-            ref={field}
-            placeholder={words.search}
-            placement={placement}
-            {...TAB_ROOT_SEARCH}
-            onChangeText={(event) => setSearch(event.nativeEvent.text)}
-            onCancelButtonPress={() => setSearch("")}
-          />
-        )}
-      </Stack.Screen>
-      {heading === undefined || choosing !== undefined ? null : (
-        <StackSubtitle
-          words={INBOX_TITLE}
-          leading={regular}
-          face={{
-            title: heading.title,
-            face: heading.face,
-            harness: heading.harness,
-            working: false,
-          }}
-        />
-      )}
-      {choosing !== undefined ? (
-        <Stack.Toolbar placement="left">
-          {pageLead === undefined ? null : (
-            <Stack.Toolbar.Button
-              {...(pageLead.symbol === undefined ? {} : { icon: glyphSymbol(pageLead.symbol) })}
-              tintColor={colors.TEXT}
-              accessibilityLabel={pageLead.label}
-              onPress={pageLead.onPress}
-            >
-              {pageLead.label}
-            </Stack.Toolbar.Button>
-          )}
-          <Stack.Toolbar.Button
-            variant="plain"
-            disabled={choosing.all.disabled === true}
-            onPress={choosing.all.onPress}
-          >
-            {choosing.all.label}
-          </Stack.Toolbar.Button>
-        </Stack.Toolbar>
-      ) : held.agent === undefined ? (
-        <SettingsBarButton switcher={switcher} />
-      ) : null}
-      <Stack.Toolbar placement="right">
-        {choosing === undefined && held.agent === undefined ? railSwitcher : null}
-        {choosing !== undefined ? (
-          <Stack.Toolbar.Button variant="plain" onPress={choosing.done.onPress}>
-            {choosing.done.label}
-          </Stack.Toolbar.Button>
-        ) : (
-          stackBarMenu(menu, rail)
-        )}
-        {choosing !== undefined || held.agent !== undefined || COMPOSE_FLOATS ? null : (
-          <Stack.Toolbar.Button
-            icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
-            accessibilityLabel={compose.label}
-            onPress={compose.onPress}
-          >
-            {compose.label}
-          </Stack.Toolbar.Button>
-        )}
-      </Stack.Toolbar>
-      {choosing === undefined ? null : (
-        <Stack.Toolbar placement="bottom">
-          <Stack.Toolbar.Spacer />
-          {choosing.acts.map((act) =>
-            isBarMenu(act) && act.disabled !== true ? (
-              <Stack.Toolbar.Menu key={act.label} accessibilityLabel={act.label}>
-                <Stack.Toolbar.Label>{act.label}</Stack.Toolbar.Label>
-                <Stack.Toolbar.Icon {...glyphIcon(act.symbol)} />
-                {toolbarMenuActions(act)}
-              </Stack.Toolbar.Menu>
-            ) : (
-              <Stack.Toolbar.Button
-                key={act.label}
-                accessibilityLabel={act.label}
-                disabled={act.disabled === true}
-                onPress={isBarMenu(act) ? doNothing : act.onPress}
-              >
-                <Stack.Toolbar.Label>{act.label}</Stack.Toolbar.Label>
-                {act.symbol === undefined ? null : (
-                  <Stack.Toolbar.Icon {...glyphIcon(act.symbol)} />
-                )}
-              </Stack.Toolbar.Button>
-            ),
-          )}
-          <Stack.Toolbar.Spacer />
-        </Stack.Toolbar>
-      )}
-      <NewTaskFloats floats={choosing === undefined && held.agent === undefined}>
-        <Screen>
-          <InboxRows
-            look={LIST_LOOK.PLAIN}
-            listed={listing.shown}
-            runs={listing.runs}
-            readerId={listing.readerId}
-            onSelect={(id) => {
-              handedOrders.set(
-                id,
-                listing.shown.map(({ item }) => item.id),
-              );
-
-              const route = onOwnTab(
-                iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id }),
-              );
-
-              router.push(
-                held.agent === undefined
-                  ? route
-                  : { pathname: route, params: { [STAYS_PAGE.PARAM]: STAYS_PAGE.PAGE } },
-              );
-            }}
-            onRefresh={acts.refresh}
-            onMark={acts.mark}
-            remindMenu={remind.itemMenu}
-            onResolve={acts.resolve}
-            choosing={choosing?.rows}
-            scopes={scopes}
-            onChooseStart={chooseStart}
-            olderPages={listing.olderPages}
-            empty={
-              listing.listed.length === 0 ? (
-                <InboxEmpty
-                  show={show}
-                  whose={whose}
-                  search={search}
-                  searching={listing.searching}
-                  held={listing.held}
-                  counts={listing.counts}
-                  onRetry={() => void acts.refresh()}
-                  onShow={choose}
-                  words={words}
-                />
-              ) : undefined
-            }
-          />
-        </Screen>
-      </NewTaskFloats>
-    </>
-  );
-}
 
 const THREADS_NOT_READ = readFailedWords("your Manager threads");
 
 function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
   const { view, chooseView } = held.feedView;
-  const shown = useInboxFeed(view);
+  const shown = useInboxFeed(view, held.agent);
   const acts = useInboxActs();
   const hostActs = useHostActs();
 
-  useAppReadyCount(shown.held > 0 || standingHolds(shown.inbox));
-  useInboxLandingDrawn(shown.held > 0, shown.inbox);
+  useAppReadyCount(shown.held > 0 || standingHolds(shown.inbox), PRODUCT_LANDING.INBOX);
 
   const markAll = () => {
     const items = shown.unread.flatMap((entry) =>
@@ -1813,7 +1146,7 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
 
 function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeedScreen> }) {
   const { standing, retry } = screen.shown;
-  const words = LIST_WORDS.INBOX;
+  const words = FEED_WORDS;
 
   if (standing === HELD_STANDING.NEVER)
     return <EmptyState title={words.reading} symbol={words.glyph} loading />;
@@ -1947,7 +1280,10 @@ function inboxFeedColumn(
   };
 }
 
-function useFeedPush(screen: ReturnType<typeof useInboxFeedScreen>): (id: string) => void {
+function useFeedPush(
+  screen: ReturnType<typeof useInboxFeedScreen>,
+  stays?: typeof STAYS_PAGE.PAGE,
+): (id: string) => void {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
 
@@ -1958,14 +1294,18 @@ function useFeedPush(screen: ReturnType<typeof useInboxFeedScreen>): (id: string
         entry.kind === FEED_ENTRY.TASK_THREAD ? [entry.item.id] : [],
       ),
     );
-    router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id })));
+
+    const route = onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id }));
+
+    router.push(
+      stays === undefined ? route : { pathname: route, params: { [STAYS_PAGE.PARAM]: stays } },
+    );
   };
 }
 
 function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
-  const compose = useComposeAction();
   const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
   const open = useFeedPush(screen);
   const { markAllAct } = screen;
@@ -1984,19 +1324,8 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
         >
           {markAllAct.label}
         </Stack.Toolbar.Button>
-        {COMPOSE_FLOATS ? null : (
-          <Stack.Toolbar.Button
-            icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
-            accessibilityLabel={compose.label}
-            onPress={compose.onPress}
-          >
-            {compose.label}
-          </Stack.Toolbar.Button>
-        )}
       </Stack.Toolbar>
-      <NewTaskFloats>
-        <Screen>{feedView(screen, held, open)}</Screen>
-      </NewTaskFloats>
+      <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
 }
@@ -2004,9 +1333,8 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
 function InboxFeedPage({ held }: { readonly held: InboxHeld }) {
   const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
   const open = useFeedPush(screen);
-  const compose = useComposeAction();
   const showSidebar = useShowSidebarAct();
-  const lead = showSidebar === undefined ? [compose] : [showSidebar, compose];
+  const lead = showSidebar === undefined ? [] : [showSidebar];
 
   return (
     <>
@@ -2109,25 +1437,78 @@ function InboxLayouts({ held }: { readonly held: InboxHeld }) {
 }
 
 function useInboxHeld(agent?: string): InboxHeld {
-  const [search, setSearch] = useState("");
   const feedView = useFeedView();
   const remind = useRemind();
-  const scope = useInboxScope();
 
-  return { agent, search, setSearch, remind, scope, feedView };
+  return { agent, remind, feedView };
+}
+
+function AgentFeedStack({
+  held,
+  agentId,
+  views,
+}: {
+  readonly held: InboxHeld;
+  readonly agentId: string;
+  readonly views?: ManagerViews | undefined;
+}) {
+  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  const { name, face, harness } = useAgentLabel(agentId);
+  const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
+  const open = useFeedPush(screen, STAYS_PAGE.PAGE);
+  const { markAllAct } = screen;
+
+  useOpenDrawnCount(PRODUCT_SURFACE.INBOX, screen.shown.entries.length > 0);
+
+  return (
+    <>
+      <Stack.Screen options={{ title: name, headerLargeTitleEnabled: false }} />
+      <StackSubtitle
+        words={INBOX_TITLE}
+        leading={regular}
+        face={{ title: name, face, harness, working: false }}
+      />
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button
+          icon={markAllAct.symbol === undefined ? undefined : glyphSymbol(markAllAct.symbol)}
+          accessibilityLabel={markAllAct.label}
+          disabled={markAllAct.disabled === true}
+          onPress={markAllAct.onPress}
+        >
+          {markAllAct.label}
+        </Stack.Toolbar.Button>
+        {views === undefined ? null : (
+          <Stack.Toolbar.View hidesSharedBackground>
+            <ManagerViewsSwitch views={views} />
+          </Stack.Toolbar.View>
+        )}
+      </Stack.Toolbar>
+      <Screen>{feedView(screen, held, open)}</Screen>
+    </>
+  );
+}
+
+export function AgentInboxList({
+  id,
+  views,
+}: {
+  readonly id: string;
+  readonly views?: ManagerViews | undefined;
+}) {
+  const held = useInboxHeld(id);
+
+  return (
+    <>
+      <AgentFeedStack held={held} agentId={id} views={views} />
+      {held.remind.sheet}
+    </>
+  );
 }
 
 export function AgentInboxScreen() {
   const { id = "" } = useLocalSearchParams<{ id: string }>();
-  const held = useInboxHeld(id);
-  const { name, face, harness } = useAgentLabel(id);
 
-  return (
-    <>
-      <InboxStackList {...held} heading={{ title: name, face, harness }} />
-      {held.remind.sheet}
-    </>
-  );
+  return <AgentInboxList id={id} />;
 }
 
 const InboxHeldContext = createContext<InboxHeld | undefined>(undefined);

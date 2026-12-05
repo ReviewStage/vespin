@@ -117,6 +117,8 @@ export const GLYPH = {
   NOTIFICATIONS: system("bell"),
   ENVIRONMENT: lucide(LUCIDE_SYMBOL.CLOUD_COG),
   EXPERIMENTAL: lucide(LUCIDE_SYMBOL.FLASK_CONICAL),
+  BILLING: system("creditcard"),
+  ABOUT: system("info.circle"),
   WHATS_NEW: lucide(LUCIDE_SYMBOL.SCROLL_TEXT),
   HELP: system("questionmark.circle"),
   FEEDBACK: lucide(LUCIDE_SYMBOL.MESSAGE_SQUARE),

@@ -22,6 +22,11 @@ html.permission-guide-window #root {
   background: transparent;
 }
 
+html.permission-guide-window #root {
+  height: auto;
+  overflow: visible;
+}
+
 html.permission-coach-window,
 html.permission-coach-window body,
 html.permission-coach-window #root {

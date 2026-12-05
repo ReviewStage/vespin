@@ -210,13 +210,14 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
   );
 
   it.effect(
-    "a Start naming another member's device is refused on the route, naming the device and its owner, and no agent is made for the teammate",
+    "a Start naming the device of someone who cannot see the task is refused on the route, naming the device and its owner, and no agent is made for the teammate",
     () =>
       Effect.gen(function* () {
-        const { owner, other, task, agentSessions, ask } = yield* openTask();
+        const { other, task, agentSessions, ask } = yield* openTask();
         yield* joinWorkspace(task.workspaceId, other);
         const studio = randomUUID();
-        yield* registerDevice(owner, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
+        const outsider = yield* openGithubUser();
+        yield* registerDevice(outsider, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
 
         const theirKey = randomUUID();
 

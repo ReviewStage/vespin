@@ -71,7 +71,7 @@ import {
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
-import { macOffers, THIS_MAC } from "./agent-runtime-choice.js";
+import { macOffers, THIS_MAC, teammateMacOffers } from "./agent-runtime-choice.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import {
   NativeAgentSessions,
@@ -764,7 +764,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
     );
 
     it.effect(
-      "a Start naming where it runs runs there, from another agent too, and keeps it as its starter's last pick; one naming none runs where its starter's newest agent on the task runs, never a teammate's, else where its starter last named, else in the cloud; a device named that is a teammate's or never registered is refused and leaves no agent",
+      "a Start naming where it runs runs there, from another agent too, and keeps it as its starter's last pick; one naming none runs where its starter's newest agent on the task runs, never a teammate's, else where its starter last named, else in the cloud; a device named that is the Mac of someone who cannot see the task, or one never registered, is refused and leaves no agent",
       () =>
         Effect.gen(function* () {
           const { owner, workspaceId } = yield* openStarter(true);
@@ -774,7 +774,8 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           yield* joinWorkspace(workspaceId, teammate);
           yield* saveApiKey(teammate, PROVIDER_KEY_PROVIDER.ANTHROPIC);
           const den = randomUUID();
-          yield* registerDevice(teammate, { id: den, name: "Den", ...HOST_LAYOUT });
+          const outsider = yield* openGithubUser();
+          yield* registerDevice(outsider, { id: den, name: "Den", ...HOST_LAYOUT });
           const onStudio = { machine: AGENT_MACHINE.DEVICE, deviceId: studio } as const;
           const inCloud = { machine: AGENT_MACHINE.VERCEL } as const;
 
@@ -870,6 +871,37 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           }
 
           assert.deepEqual(yield* readRunsOnPick(owner), Option.some(inCloud));
+        }),
+    );
+
+    it.effect(
+      "a reader is offered the Macs of their workspace's teammates that run agents and are not paused, and never an outsider's or their own",
+      () =>
+        Effect.gen(function* () {
+          const { owner, teammate, workspaceId } = yield* openTeam;
+          const outsider = yield* openGithubUser();
+          yield* openWorkspace(outsider);
+
+          const [studio, garage, attic, den] = [
+            randomUUID(),
+            randomUUID(),
+            randomUUID(),
+            randomUUID(),
+          ];
+
+          yield* registerDevice(teammate, { id: studio, name: "Studio", ...HOST_LAYOUT });
+          yield* registerDevice(teammate, { id: garage, name: "Garage", ...HOST_LAYOUT });
+          yield* changeMachine(teammate, garage, { runsAgents: false });
+          yield* registerDevice(outsider, { id: attic, name: "Attic", ...HOST_LAYOUT });
+          yield* registerDevice(owner, { id: den, name: "Den", ...HOST_LAYOUT });
+
+          const listed = (reader: string) =>
+            Effect.map(teammateMacOffers(reader), (offers) =>
+              offers.map((offer) => [offer.deviceId, offer.owner?.userId, offer.workspaceIds]),
+            );
+
+          assert.deepEqual(yield* listed(owner), [[studio, teammate, [workspaceId]]]);
+          assert.deepEqual(yield* listed(outsider), []);
         }),
     );
 

@@ -50,7 +50,6 @@ import {
   type ListScopes,
   ScopeControl,
 } from "./button.js";
-import { FloatingRoomRow } from "./floating-action.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
@@ -342,7 +341,6 @@ export function FeedList<Entry>({
           <Spacer
             modifiers={[frame({ height: SPACE.PAGE }), ...PLAIN_ROW, accessibilityHidden()]}
           />
-          <FloatingRoomRow />
         </List>
         <Overlay.Content>
           <NewAbovePill count={landed.count} onShow={landed.onShow} />

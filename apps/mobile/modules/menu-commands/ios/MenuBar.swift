@@ -36,8 +36,8 @@ private let commands: [Command] = [
     id: "signOut", place: .application, title: "Sign Out…",
     symbol: "LogOut", input: noKey, nonRepeatable: true),
   Command(
-    id: "newTask", place: .file, title: "New Task", symbol: "SquarePen", input: "n",
-    nonRepeatable: true),
+    id: "messageChief", place: .file, title: "Message Chief of Staff", symbol: "SquarePen",
+    input: "n", nonRepeatable: true),
   Command(
     id: "newAgent", place: .file, title: "New Agent", symbol: "Plus", input: "t",
     nonRepeatable: true),

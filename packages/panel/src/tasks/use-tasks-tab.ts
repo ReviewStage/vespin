@@ -73,6 +73,7 @@ import type { AgentRoute } from "../agent-route.js";
 import { useAutomationsRoute } from "../automations-route.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { useChosenWorkspace } from "../desktop/chosen-workspace.js";
+import { showAgentsColumn } from "../desktop/main-tabs.js";
 import { keptItemHome, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
 import {
   heldTaskQuery,
@@ -296,7 +297,7 @@ export interface TasksControl {
   onShowPanelTab: (taskId: string, tab: SidePanelTab, over?: boolean) => void;
   tabKeys: ColumnKeys | undefined;
   onTabKeys: (column: Column) => void;
-  onTabKeysTaken: (ask: number) => void;
+  takeTabKeys: (ask: number) => boolean;
   onShowSource: (taskId: string, source: RevisionSource) => void;
   onShowTask: (taskId: string) => void;
   onShowMention: (mention: DescriptionMention) => void;
@@ -905,7 +906,7 @@ export function useTasksTab(input: {
 
   usePinnedTabTasks(sidePanel.pins, listCollections.tasks);
 
-  const { keys: tabKeys, onKeys, onKeysTaken } = useColumnKeys();
+  const { keys: tabKeys, onKeys, takeKeys } = useColumnKeys();
 
   const [agentPageAsked, setAgentPageAsked] = useState<
     { readonly agentId: string; readonly pageId: string } | undefined
@@ -920,6 +921,30 @@ export function useTasksTab(input: {
       { kind: TAB_PRESS.PANEL, tab: pageTab(pageId), place: { agentId } },
     );
   }, [agentPageAsked, ownAgentId, sidePanel, mainTabs, onKeys]);
+
+  const [besideAsked, setBesideAsked] = useState<
+    { readonly taskId: string; readonly navigation: number } | undefined
+  >(undefined);
+
+  const drawnTaskId =
+    ownAgentId === undefined && inboxView === undefined ? viewed.activeTaskId : undefined;
+
+  useEffect(() => {
+    if (besideAsked === undefined) return;
+
+    if (besideAsked.navigation !== navigations.current) {
+      setBesideAsked(undefined);
+
+      return;
+    }
+
+    if (besideAsked.taskId !== drawnTaskId || agents.agentIds === undefined) return;
+    setBesideAsked(undefined);
+
+    if (input.room !== SHELL_ROOM.NARROW && isOverviewTab(mainTabs.tab)) {
+      showAgentsColumn(mainTabs, agents, mainTabs.onChoose);
+    }
+  }, [besideAsked, drawnTaskId, input.room, mainTabs, agents]);
 
   const activePullRequests = useTaskPullRequests(viewed.activeTaskId ?? "");
 
@@ -1762,6 +1787,8 @@ export function useTasksTab(input: {
     if (onTasksTab(place, standingTask()) === ON_STANDING_TASK.BESIDE) {
       pressTab({ sidePanel, mainTabs, onKeys }, { kind: TAB_PRESS.PANEL, tab });
     } else showPanelTab(place.taskId, tab);
+
+    setBesideAsked({ taskId: place.taskId, navigation: navigations.current });
   };
 
   const agentPullRequestOf = useAgentPullRequestAddress();
@@ -2724,7 +2751,7 @@ export function useTasksTab(input: {
     onShowPanelTab: (taskId, tab, over) => arriveAt(taskId, () => showPanelTab(taskId, tab), over),
     tabKeys,
     onTabKeys: onKeys,
-    onTabKeysTaken: onKeysTaken,
+    takeTabKeys: takeKeys,
     inboxShown: shownInbox,
     onThreadsShown: setThreadsShown,
     agentThreads,

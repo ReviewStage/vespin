@@ -33,8 +33,16 @@ export default function SettingsLayout() {
           options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.ACCOUNT] }}
         />
         <Stack.Screen
+          name="preferences"
+          options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.PREFERENCES] }}
+        />
+        <Stack.Screen
           name="workspace"
           options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.WORKSPACE] }}
+        />
+        <Stack.Screen
+          name="billing"
+          options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.BILLING] }}
         />
         <Stack.Screen name="member" />
         <Stack.Screen name="invitation" />
@@ -75,6 +83,7 @@ export default function SettingsLayout() {
           name="experimental"
           options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.EXPERIMENTAL] }}
         />
+        <Stack.Screen name="about" options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.ABOUT] }} />
         <Stack.Screen name="feedback" options={{ title: FEEDBACK_WORDS.TITLE }} />
       </Stack>
     </IntegrationsProvider>

@@ -4,6 +4,10 @@ appId: dev.vespin.ios
     clearState: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000

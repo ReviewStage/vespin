@@ -88,7 +88,7 @@ const openMachine = (
   userId: string,
   name: string,
   online: boolean,
-  commandMode: MachineCommandMode = MACHINE_COMMAND_MODE.ASK,
+  commandMode: MachineCommandMode | null = MACHINE_COMMAND_MODE.ASK,
 ) =>
   Effect.gen(function* () {
     const id = randomUUID();
@@ -162,6 +162,32 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
           several.kind === MACHINE_ROUTE.REFUSED ? several.reason : "",
           /^Not run: 2 machines this agent may use are named "Studio", so name the one you mean by its id\./u,
         );
+      }),
+  );
+
+  it.effect(
+    "a headless host the app never joined is refused as taking no commands, named or as the owner's only machines, never as offline",
+    () =>
+      Effect.gen(function* () {
+        const { owner, target } = yield* openPeople;
+        const host = yield* openMachine(owner, "msa2-linux", false, null);
+
+        const reason =
+          "Not run: msa2-linux runs agents but takes no commands. Start an agent on it instead. No other machine can take it now.";
+
+        assert.deepEqual(yield* route(target, { machine: "msa2-linux" }), {
+          kind: MACHINE_ROUTE.REFUSED,
+          reason,
+          why: MACHINE_UNREACHED.NO_COMMANDS,
+          others: [],
+          machine: { id: host, name: "msa2-linux", owner: { userId: owner, name: "Ana" } },
+        });
+        assert.deepEqual(yield* route(target, {}), {
+          kind: MACHINE_ROUTE.REFUSED,
+          reason,
+          why: MACHINE_UNREACHED.NO_COMMANDS,
+          others: [],
+        });
       }),
   );
 

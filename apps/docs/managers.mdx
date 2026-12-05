@@ -21,6 +21,8 @@ You can change each of these later in the Manager's **Settings**. A Manager can 
 
 Every member gets their own Manager named **Chief of Staff** in each workspace. It sets up the team's Managers, hands work to them, and checks in on how things are going. Only you see yours. Press <kbd>⌘N</kbd> (<kbd>⌥⌘N</kbd> in a browser) to message it, or <kbd>⇧⌘H</kbd> to open it.
 
+Its check-in is an automation named **Weekday check-in**, made with it: every weekday at 9:00 in your time zone, it looks over its tasks and agents, and messages you only when something changed or needs your call. Edit it or turn it off under **Automations** in its settings, or on the **Automations** page. A Chief of Staff made before the check-in existed has none; ask it to make one.
+
 You can't rename, archive, or delete your Chief of Staff.
 
 ## What a Manager does
@@ -36,6 +38,8 @@ You can't rename, archive, or delete your Chief of Staff.
 ## Automations
 
 An automation set to **Same agent** with a Manager as its agent sends each run's prompt to that Manager as a message. Under **Automations** in the Manager's settings, **Sent to this Manager** lists them, and **Add automation** makes a new one. If the Manager is archived, a run starts a new agent instead. See [Automations](/automations).
+
+A Manager acts only when a message, an automation, or a wakeup starts its turn. When it takes on something to watch, such as a pull request or a routine check, it makes the automation that wakes it.
 
 ## Followers and machines
 

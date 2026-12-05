@@ -21,6 +21,7 @@ export interface NotificationPromptOptions {
   onCoach: (coach: PermissionCoach | null, over: Rectangle | undefined) => void;
   onAnswered: (status: NotificationsStatus) => void;
   report: (line: string) => void;
+  openSettings: () => void;
 }
 
 function ringed(banner: ScreenRect): ScreenRect {
@@ -105,6 +106,7 @@ export class NotificationPrompt {
     this.#options.report(`macOS did not show ${PRODUCT_NAME}'s first notice: ${error}`);
     this.#options.onAnswered(NOTIFICATIONS_STATUS.OFF);
     this.end();
+    this.#options.openSettings();
   }
 
   #endAfter(ms: number): void {

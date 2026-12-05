@@ -1,7 +1,8 @@
 import { startFailureNote } from "@repo/features/tasks-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { QuickAddPending } from "@repo/ui-native";
-import { createContext, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { type NativeStackNavigationProp, useIsFocused, useNavigation } from "expo-router";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { useHostActs } from "../host/host-provider.js";
 
 export interface QuickAddInto {
@@ -99,27 +100,68 @@ export function useQuickAdd(
   };
 }
 
-export interface SubTaskOpener {
-  current: (() => void) | undefined;
+const SUB_TASK_ASK_WAITS_MS = 5000;
+
+interface SubTaskAsk {
+  readonly taskId: string;
+  readonly until: number;
 }
 
-export const SubTaskOpenerContext = createContext<SubTaskOpener | undefined>(undefined);
+let subTaskAsk: SubTaskAsk | undefined;
 
-export function useSubTaskOpener(): SubTaskOpener {
-  return useRef<(() => void) | undefined>(undefined);
+const subTaskHearers = new Set<() => void>();
+
+function hearSubTaskAsks(hear: () => void): () => void {
+  subTaskHearers.add(hear);
+
+  return () => subTaskHearers.delete(hear);
 }
 
-export function useOpensSubTasks(open: () => void): void {
-  const opener = useContext(SubTaskOpenerContext);
+function subTaskAskNow(): SubTaskAsk | undefined {
+  return subTaskAsk;
+}
+
+function tellSubTaskAsk(ask: SubTaskAsk | undefined): void {
+  subTaskAsk = ask;
+
+  for (const hear of subTaskHearers) hear();
+}
+
+export function askSubTaskAdd(taskId: string): void {
+  tellSubTaskAsk({ taskId, until: Date.now() + SUB_TASK_ASK_WAITS_MS });
+}
+
+const SETTLE_WAITS_MS = 700;
+
+type StackNavigation = NativeStackNavigationProp<Record<string, undefined>>;
+
+export function useSubTaskAddAsks(taskId: string, open: () => void): void {
+  const asked = useSyncExternalStore(hearSubTaskAsks, subTaskAskNow, subTaskAskNow);
+  const focused = useIsFocused();
+  const navigation = useNavigation<StackNavigation>();
   const opens = useEffectEvent(open);
 
   useEffect(() => {
-    if (opener === undefined) return;
-    const own = () => opens();
-    opener.current = own;
+    if (!focused || asked === undefined || asked.taskId !== taskId) return undefined;
+    let done = false;
+
+    const settle = () => {
+      if (done) return;
+      done = true;
+      tellSubTaskAsk(undefined);
+
+      if (Date.now() <= asked.until) opens();
+    };
+
+    const stop = navigation.addListener("transitionEnd", (event) => {
+      if (!event.data.closing) settle();
+    });
+
+    const waited = setTimeout(settle, SETTLE_WAITS_MS);
 
     return () => {
-      if (opener.current === own) opener.current = undefined;
+      stop();
+      clearTimeout(waited);
     };
-  }, [opener]);
+  }, [asked, focused, taskId, navigation]);
 }

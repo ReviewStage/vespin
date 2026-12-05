@@ -10,6 +10,8 @@ const unsentWords = new Map<string, UnsentDraft>();
 
 const unsentReplies = new Map<string, Map<string, UnsentDraft>>();
 
+const unsentPictures = new Map<string, readonly HeldPicture[]>();
+
 const unsentReplyPictures = new Map<string, Map<string, readonly HeldPicture[]>>();
 
 let wasSignedIn = false;
@@ -39,15 +41,26 @@ export function keepDraft(
   else unsentReplies.set(agentId, replies);
 }
 
-export function keptThreadPictures(agentId: string, thread: string): readonly HeldPicture[] {
-  return unsentReplyPictures.get(agentId)?.get(thread) ?? [];
+export function keptPictures(agentId: string, thread: string | undefined): readonly HeldPicture[] {
+  return (
+    (thread === undefined
+      ? unsentPictures.get(agentId)
+      : unsentReplyPictures.get(agentId)?.get(thread)) ?? []
+  );
 }
 
-export function keepThreadPictures(
+export function keepPictures(
   agentId: string,
-  thread: string,
+  thread: string | undefined,
   pictures: readonly HeldPicture[],
 ): void {
+  if (thread === undefined) {
+    if (pictures.length === 0) unsentPictures.delete(agentId);
+    else unsentPictures.set(agentId, pictures);
+
+    return;
+  }
+
   const held = unsentReplyPictures.get(agentId) ?? new Map<string, readonly HeldPicture[]>();
 
   if (pictures.length === 0) held.delete(thread);
@@ -61,6 +74,7 @@ export function followDraftsAccount(signedIn: boolean): void {
   if (wasSignedIn && !signedIn) {
     unsentWords.clear();
     unsentReplies.clear();
+    unsentPictures.clear();
     unsentReplyPictures.clear();
   }
 

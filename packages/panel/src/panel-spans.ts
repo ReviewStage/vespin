@@ -47,6 +47,7 @@ export const PANEL_SPAN_ATTRIBUTE = {
   PRESS_INPUT_DELAY: "press.input_delay_ms",
   PRESS_PROCESSING: "press.processing_ms",
   PRESS_PRESENTATION: "press.presentation_ms",
+  PRESS_PAGE_WAIT: "press.page_wait_ms",
 } as const;
 
 export type PanelSpanAttribute = (typeof PANEL_SPAN_ATTRIBUTE)[keyof typeof PANEL_SPAN_ATTRIBUTE];
@@ -92,6 +93,23 @@ const afterFrame: (() => void)[] = [];
 let afterFrameChannel: MessageChannel | undefined;
 
 const awaitedPresses: number[] = [];
+
+interface PlaceDraw {
+  readonly askedAt: number;
+  drawnAt?: number;
+  paintedAt?: number;
+}
+
+interface PressTimed {
+  readonly startTime: number;
+  readonly duration: number;
+  readonly processingStart: number;
+  readonly processingEnd: number;
+}
+
+const placeDraws: PlaceDraw[] = [];
+
+const pressesAwaitingPage: { readonly press: PressTimed; readonly draw: PlaceDraw }[] = [];
 
 function epochOf(pageTime: number): number {
   return Date.now() - performance.now() + pageTime;
@@ -232,6 +250,60 @@ function notePress(timeStamp: number): void {
   if (awaitedPresses.length > PRESSES_AWAITED) awaitedPresses.shift();
 }
 
+function recordRowPress(press: PressTimed, pagePaintedAt: number): void {
+  const startedAt = epochOf(press.startTime);
+  const nextPaint = press.startTime + press.duration;
+  const pageWait = Math.max(0, pagePaintedAt - nextPaint);
+  const delay = press.processingStart - press.startTime;
+  const processing = press.processingEnd - press.processingStart;
+  const presentation = Math.max(0, nextPaint - press.processingEnd);
+  recordPanelSpan({
+    name: PANEL_SPAN.ROW_PRESS,
+    startedAt,
+    endedAt: startedAt + press.duration + pageWait,
+    attributes: () => ({
+      [PANEL_SPAN_ATTRIBUTE.PRESS_INPUT_DELAY]: delay,
+      [PANEL_SPAN_ATTRIBUTE.PRESS_PROCESSING]: processing,
+      [PANEL_SPAN_ATTRIBUTE.PRESS_PRESENTATION]: presentation,
+      [PANEL_SPAN_ATTRIBUTE.PRESS_PAGE_WAIT]: pageWait,
+    }),
+  });
+}
+
+function placeAskedBy(press: PressTimed): PlaceDraw | undefined {
+  return placeDraws.findLast(
+    (draw) => draw.askedAt >= press.startTime && draw.askedAt <= press.processingEnd,
+  );
+}
+
+function settleRowPress(press: PressTimed): void {
+  const draw = placeAskedBy(press);
+  const nextPaint = press.startTime + press.duration;
+
+  if (draw === undefined || (draw.drawnAt !== undefined && draw.drawnAt <= press.processingEnd)) {
+    recordRowPress(press, nextPaint);
+
+    return;
+  }
+
+  if (draw.paintedAt !== undefined) {
+    recordRowPress(press, draw.paintedAt);
+
+    return;
+  }
+
+  pressesAwaitingPage.push({ press, draw });
+
+  if (pressesAwaitingPage.length > PRESSES_AWAITED) pressesAwaitingPage.shift();
+}
+
+function settlePagePresses(draw: PlaceDraw, paintedAt: number): void {
+  for (const awaiting of pressesAwaitingPage.filter((each) => each.draw === draw)) {
+    pressesAwaitingPage.splice(pressesAwaitingPage.indexOf(awaiting), 1);
+    recordRowPress(awaiting.press, paintedAt);
+  }
+}
+
 function recordRowPresses(list: PerformanceObserverEntryList): void {
   for (const entry of list.getEntriesByName("click")) {
     if (!isEventTiming(entry)) continue;
@@ -239,20 +311,7 @@ function recordRowPresses(list: PerformanceObserverEntryList): void {
 
     if (awaited === -1) continue;
     awaitedPresses.splice(awaited, 1);
-    const startedAt = epochOf(entry.startTime);
-    const delay = entry.processingStart - entry.startTime;
-    const processing = entry.processingEnd - entry.processingStart;
-    const presentation = Math.max(0, entry.startTime + entry.duration - entry.processingEnd);
-    recordPanelSpan({
-      name: PANEL_SPAN.ROW_PRESS,
-      startedAt,
-      endedAt: startedAt + entry.duration,
-      attributes: () => ({
-        [PANEL_SPAN_ATTRIBUTE.PRESS_INPUT_DELAY]: delay,
-        [PANEL_SPAN_ATTRIBUTE.PRESS_PROCESSING]: processing,
-        [PANEL_SPAN_ATTRIBUTE.PRESS_PRESENTATION]: presentation,
-      }),
-    });
+    settleRowPress(entry);
   }
 }
 
@@ -266,6 +325,8 @@ function timeRowPresses(): () => void {
     observer.disconnect();
     stopListening();
     awaitedPresses.length = 0;
+    pressesAwaitingPage.length = 0;
+    placeDraws.length = 0;
   };
 }
 
@@ -282,6 +343,32 @@ export function installPanelSpanRecorder(installed: PanelSpanRecorder): () => vo
 
     if (recorder === installed) recorder = undefined;
   };
+}
+
+export function notePlaceAsked(): void {
+  if (recorder === undefined) return;
+  placeDraws.push({ askedAt: performance.now() });
+
+  if (placeDraws.length > PRESSES_AWAITED) placeDraws.shift();
+}
+
+export function notePlaceDrawn(): void {
+  const drawn = placeDraws.filter((draw) => draw.drawnAt === undefined);
+
+  if (drawn.length === 0) return;
+  const drawnAt = performance.now();
+
+  for (const draw of drawn) draw.drawnAt = drawnAt;
+  requestAnimationFrame(() =>
+    inNextTask(() => {
+      const paintedAt = performance.now();
+
+      for (const draw of drawn) {
+        draw.paintedAt = paintedAt;
+        settlePagePresses(draw, paintedAt);
+      }
+    }),
+  );
 }
 
 export function recordPanelSpan(span: PanelSpan): void {

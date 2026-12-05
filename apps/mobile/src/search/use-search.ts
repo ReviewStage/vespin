@@ -17,6 +17,7 @@ import { isManager } from "@repo/features/workspace-managers-model";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING } from "@repo/host/held-read";
+import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useMemo } from "react";
@@ -26,7 +27,12 @@ import { useWholeListRead } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxListing } from "../inbox/use-inbox.js";
 import { useHeldMembers } from "../member-pictures.js";
-import { useAgentPullRequestsOf, useAgentWindow, useTaskWindow } from "../tasks/task-windows.js";
+import {
+  useAgentPullRequestsOf,
+  useAgentWindow,
+  useAgentWindowRead,
+  useTaskWindow,
+} from "../tasks/task-windows.js";
 import {
   agentLine,
   type ReadListing,
@@ -59,6 +65,7 @@ export interface SearchFound {
   readonly inboxReading: boolean;
   readonly inboxSearching: boolean;
   readonly tasksReading: boolean;
+  readonly agentsReading: boolean;
   readonly tasksById: ReadonlyMap<string, TaskSummary>;
   readonly peopleReading: boolean;
   readonly automationsReading: boolean;
@@ -82,11 +89,13 @@ export function useSearchFound(typed: string): SearchFound {
   const workspace = listing.workspace;
   const searching = reading && query.trim() !== "";
 
-  const listedAgents = useAgentWindow(
+  const agentsRead = useAgentWindowRead(
     searching
       ? { kind: AGENT_WINDOW.WORKSPACE, workspaceId: workspace?.id, archived: false }
       : undefined,
   );
+
+  const listedAgents = windowRows(agentsRead);
 
   const agentTaskIds = useMemo(
     () => [...new Set(listedAgents.flatMap(({ taskId }) => (taskId === null ? [] : [taskId])))],
@@ -157,6 +166,7 @@ export function useSearchFound(typed: string): SearchFound {
     automations.rows === undefined && automations.failed ? automations.retry : undefined;
 
   const tasksReading = !reading || listStatus === undefined || TASKS_STILL_READING.has(listStatus);
+  const agentsReading = tasksReading || (searching && agentsRead.status === WINDOW_READ.READING);
 
   return useMemo(
     () => ({
@@ -166,6 +176,7 @@ export function useSearchFound(typed: string): SearchFound {
       inboxReading,
       inboxSearching,
       tasksReading,
+      agentsReading,
       peopleReading,
       automationsReading,
       peopleUnread,
@@ -180,6 +191,7 @@ export function useSearchFound(typed: string): SearchFound {
       inboxReading,
       inboxSearching,
       tasksReading,
+      agentsReading,
       peopleReading,
       automationsReading,
       peopleUnread,

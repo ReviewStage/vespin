@@ -128,7 +128,14 @@ import {
   useTaskRun,
 } from "./automation-agent-run.js";
 import { ChiefOfStaffHome } from "./desktop-agent-page.js";
-import { AgentPane, MainTabBars, mainTabLabel, newAgentStarts, TaskTopbar } from "./main-tabs.js";
+import {
+  AgentPane,
+  MainTabBars,
+  mainTabLabel,
+  newAgentStarts,
+  showAgentsColumn,
+  TaskTopbar,
+} from "./main-tabs.js";
 import { OverviewAgents } from "./overview-agents.js";
 import { OverviewHead } from "./overview-head.js";
 import { OverviewPages } from "./overview-pages.js";
@@ -455,7 +462,7 @@ function DescriptionDocument({
     if (commentAsk === undefined || inboxTaskId === undefined || !commentsRead) return;
     onCommentRevealed(commentAsk.ask);
   }, [commentAsk, inboxTaskId, commentsRead, onCommentRevealed]);
-  const { onArea: setArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.onTabKeysTaken);
+  const { onArea: setArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
   const [column, setColumn] = useState<HTMLElement | null>(null);
   const [documentBox, setDocumentBox] = useState<HTMLElement | null>(null);
   const headingTask = region.kind === TASK_REGION.READY ? region.task.id : undefined;
@@ -553,19 +560,7 @@ function DescriptionDocument({
   const openAgentColumn = (agent: string) => openColumnTab(agentTab(agent));
   const openOverview = () => openColumnTab(MAIN_TAB.OVERVIEW);
 
-  const showAgents = () => {
-    const { returnTab } = mainTabs;
-
-    if (returnTab !== undefined) {
-      openColumnTab(returnTab);
-
-      return;
-    }
-
-    const [start] = newAgentStarts(mainTabs, agents);
-
-    if (start !== undefined && start.disabled !== true) start.onSelect();
-  };
+  const showAgents = () => showAgentsColumn(mainTabs, agents, openColumnTab);
 
   const threadsOf = (column: MainTab) => {
     const agentId = agentOfTab(column);

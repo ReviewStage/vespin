@@ -7,7 +7,7 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - assertVisible: "Weekly digest email"
 - waitForAnimationToEnd
 - runFlow:
@@ -44,7 +44,7 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - runFlow:
     file: subflows/open-row.yaml
     env:
@@ -81,3 +81,20 @@ appId: dev.vespin.ios
     notVisible:
       id: "quick-add-field"
     timeout: 5000
+- scrollUntilVisible:
+    element: "Add sub-task"
+    direction: DOWN
+- tapOn: "Add sub-task"
+- tapOn: "Link existing task"
+- extendedWaitUntil:
+    visible: "Find a task to add as a sub-task"
+    timeout: 5000
+- tapOn:
+    text: "New sub-task"
+    below: "Find a task to add as a sub-task"
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- waitForAnimationToEnd
+- takeScreenshot: task-relations-sheet-quick-add

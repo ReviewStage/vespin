@@ -5,12 +5,17 @@ import {
 } from "@repo/features/integration-wire";
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { matchesTokens } from "@repo/features/search-tokens";
 import {
+  APP_SETTING_SCHEMA,
+  type AppSettingField,
   type Experiment,
   type ExperimentChoices,
   experimentOn,
   isWorkspaceExperiment,
+  SETTING_SECTION,
   SETTINGS_PAGE as SETTINGS_VIEW,
+  type SettingSection,
   type SettingsPage as SettingsView,
 } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
@@ -56,6 +61,19 @@ export const SETTINGS_PAGE_TITLE = {
   [SETTINGS_VIEW.ABOUT]: "About",
   [SETTINGS_VIEW.SHORTCUTS]: "Keyboard shortcuts",
 } as const satisfies Record<SettingsView, string>;
+
+export const PREFERENCES_SECTION_HEAD = {
+  [SETTING_SECTION.GENERAL]: "General",
+  [SETTING_SECTION.AGENTS]: "Agents",
+} as const satisfies Partial<Record<SettingSection, string>>;
+
+export const TOUCH_PREFERENCE_FIELDS = {
+  [SETTING_SECTION.GENERAL]: [APP_SETTING_SCHEMA.inbox.field],
+  [SETTING_SECTION.AGENTS]: [
+    APP_SETTING_SCHEMA.agentEnter.field,
+    APP_SETTING_SCHEMA.commitAuthor.field,
+  ],
+} as const satisfies Record<keyof typeof PREFERENCES_SECTION_HEAD, readonly AppSettingField[]>;
 
 const PAGE_EXPERIMENT: Partial<Record<SettingsView, Experiment>> = {};
 
@@ -149,6 +167,10 @@ export const SETTINGS_PAGE_GROUP_HEADING = {
   [SETTINGS_PAGE_GROUP.UNHEADED]: undefined,
 } as const satisfies Record<SettingsPageGroup, string | undefined>;
 
+export const SETTINGS_DEVICE_GROUP_HEADING = "This device";
+
+export const WORKSPACE_CONNECTIONS_HEADING = "Workspace connections";
+
 export const SETTINGS_PAGE_GROUPS: readonly {
   readonly group: SettingsPageGroup;
   readonly pages: readonly SettingsView[];
@@ -156,6 +178,47 @@ export const SETTINGS_PAGE_GROUPS: readonly {
   group,
   pages: SETTINGS_PAGE_LIST.filter((page) => GROUP_OF_PAGE[page] === group),
 }));
+
+export interface FoundSettingsGroup {
+  readonly group: SettingsPageGroup;
+  readonly heading: string | undefined;
+  readonly pages: readonly SettingsView[];
+}
+
+function deviceGroupHeading(
+  group: SettingsPageGroup,
+  workspaceName: string | undefined,
+): string | undefined {
+  if (group === SETTINGS_PAGE_GROUP.WORKSPACE) return workspaceName;
+
+  if (group === SETTINGS_PAGE_GROUP.THIS_MAC) return SETTINGS_DEVICE_GROUP_HEADING;
+
+  return SETTINGS_PAGE_GROUP_HEADING[group];
+}
+
+export function foundDeviceSettingsGroups({
+  stands,
+  words,
+  tokens,
+  workspaceName,
+}: {
+  readonly stands: (view: SettingsView) => boolean;
+  readonly words: (view: SettingsView) => readonly string[];
+  readonly tokens: readonly string[];
+  readonly workspaceName: string | undefined;
+}): readonly FoundSettingsGroup[] {
+  return SETTINGS_PAGE_GROUPS.flatMap(({ group, pages }) => {
+    const heading = deviceGroupHeading(group, workspaceName);
+
+    const found = pages.filter(
+      (view) =>
+        stands(view) &&
+        matchesTokens([...words(view), ...(heading === undefined ? [] : [heading])], tokens),
+    );
+
+    return found.length === 0 ? [] : [{ group, heading, pages: found }];
+  });
+}
 
 export const SETTINGS_SECTION = {
   MEMBERS: "workspace-members",

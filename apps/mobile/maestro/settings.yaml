@@ -8,6 +8,10 @@ env:
       notifications: allow
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
@@ -17,7 +21,60 @@ env:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - assertVisible: "Ada Lovelace"
+- assertVisible: "Account"
 - takeScreenshot: settings
+- runFlow:
+    when:
+      notVisible: "Search settings"
+    commands:
+      - runFlow:
+          when:
+            visible: "Search"
+          commands:
+            - tapOn: "Search"
+      - runFlow:
+          when:
+            true: ${FLOATING_TABS == 'true'}
+          commands:
+            - swipe:
+                start: "50%, 40%"
+                end: "50%, 55%"
+                duration: 800
+      - waitForAnimationToEnd
+- tapOn: "Search settings"
+- inputText: "usage"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "settings-billing"
+- assertNotVisible:
+    id: "settings-cloud-environment"
+- takeScreenshot: settings-search
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "close"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: "Clear text"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-billing"
+    centerElement: true
+- tapOn:
+    id: "settings-billing"
+- waitForAnimationToEnd
+- assertVisible: "Included usage left"
+- assertVisible: "Manage billing"
+- takeScreenshot: settings-billing
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "This device"
 - scrollUntilVisible:
     element:
       id: "settings-notifications"
@@ -41,11 +98,42 @@ env:
     id: "settings-notifications"
     text: "Notifications.*"
 - assertVisible: ".*Always"
-- scrollUntilVisible:
-    element: "Send feedback"
-- assertVisible: "What's new"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "settings-about"
+          centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "settings-about"
+- tapOn:
+    id: "settings-about"
 - waitForAnimationToEnd
+- assertVisible: "What's new"
+- assertVisible: "Send feedback"
 - takeScreenshot: settings-about
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - repeat:
+          times: 3
+          commands:
+            - swipe:
+                start: "50%, 40%"
+                end: "50%, 70%"
+                duration: 800
+      - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Signed in with GitHub"
     direction: UP
@@ -74,6 +162,10 @@ env:
     stopApp: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
@@ -128,6 +220,10 @@ env:
     stopApp: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
@@ -137,8 +233,10 @@ env:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element: "Agents"
-- tapOn: "Agents"
+    element:
+      id: "settings-agents"
+- tapOn:
+    id: "settings-agents"
 - waitForAnimationToEnd
 - runFlow:
     file: subflows/scroll-in.yaml
@@ -146,7 +244,43 @@ env:
       ELEMENT: "Default permissions"
 - assertVisible: "Default permissions"
 - takeScreenshot: settings-agents
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-preferences"
+    direction: UP
+- tapOn:
+    id: "settings-preferences"
+- waitForAnimationToEnd
+- assertVisible:
+    text: "Use the Inbox"
+    checked: true
+- assertVisible: "Follow-up behavior"
 - scrollUntilVisible:
     element: "Commit author"
 - waitForAnimationToEnd
-- takeScreenshot: settings-agents-more
+- takeScreenshot: settings-preferences
+- assertNotVisible: "Open a task once it starts"
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd
+- repeat:
+    times: 3
+    while:
+      notVisible: "Search settings"
+    commands:
+      - swipe:
+          start: "50%, 30%"
+          end: "50%, 70%"
+          duration: 600
+      - waitForAnimationToEnd
+- tapOn: "Search settings"
+- inputText: "commit"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "settings-preferences"
+- assertNotVisible:
+    id: "settings-agents"
+- takeScreenshot: settings-search-preferences
