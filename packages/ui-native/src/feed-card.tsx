@@ -108,7 +108,7 @@ const PLAIN_ROW = [
   listRowBackground("clear"),
 ];
 
-const FIRST_SCREEN_CARD_HEIGHT = 400;
+const FIRST_SCREEN_CARD_HEIGHT = 100000;
 
 interface OpeningVeil {
   frame: number | undefined;
