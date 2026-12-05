@@ -242,8 +242,9 @@ catalogs:
 
 overrides:
   dompurify@>=3.0.0 <3.5.1: 3.5.1
-  undici@>=7.0.0 <7.30.1: 7.30.2
-  undici@>=8.0.0 <8.12.2: 8.12.4
+  undici@>=6.0.0 <6.29.2: 6.29.2
+  undici@>=7.0.0 <7.30.4: 7.30.4
+  undici@>=8.0.0 <8.14.1: 8.14.1
   body-parser@>=2.0.0 <2.4.0: 2.4.0
   zod@>=4.0.0 <4.6.6: 4.6.7
   source-map-js@>=1.0.0 <1.2.2: 1.2.2
@@ -261,8 +262,8 @@ overrides:
   dmg-builder>js-yaml: 4.3.2
   electron-updater>js-yaml: 4.3.2
   '@expo/xcpretty>js-yaml': 4.3.2
-  node-gyp>undici: 6.29.1
-  '@sentry/cli>undici': 6.29.1
+  node-gyp>undici: 6.29.2
+  '@sentry/cli>undici': 6.29.2
   cross-spawn@>=7.0.0 <7.1.0: 7.1.2
   glob@>=13.0.0 <13.0.7: 13.0.7
   '@effect/platform-node-shared>ws': 8.23.1
@@ -327,8 +328,8 @@ importers:
         specifier: 1.95.0
         version: 1.95.0
       '@withturnstile/select':
-        specifier: 0.1.8
-        version: 0.1.8(vitest@5.1.2)
+        specifier: 0.1.2
+        version: 0.1.2
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -6744,15 +6745,10 @@ packages:
   '@vscode/tree-sitter-wasm@0.3.1':
     resolution: {integrity: sha512-RJFoomET6FajjG511fmQxeBQfU6M24a0aFZPqpid+ttIxanWf1VGytBG0UmsGjt07qmIPJS8U31D+aecuCucsQ==}
 
-  '@withturnstile/select@0.1.8':
-    resolution: {integrity: sha512-fn+hvVDXL1ID3IZwvnHKt+VWQwc/ejNw+bGX40fOLgxIakPQ6Eea8dpGTA5J9QH2H+lU4O5RkEu5NLudieQC5Q==}
+  '@withturnstile/select@0.1.2':
+    resolution: {integrity: sha512-edIJaqWYoDBfe4+pf8CXwYe6iYxtcMmaljz6oi/DqyOvdLx5pZVKqG2TodI7S+ZWPallvz+zzKDkxlZTRoxH+Q==}
     engines: {node: '>=18.17'}
     hasBin: true
-    peerDependencies:
-      vitest: '*'
-    peerDependenciesMeta:
-      vitest:
-        optional: true
 
   '@workflow/astro@5.0.18':
     resolution: {integrity: sha512-4FiAhf0rfjH7dzXLR7a00Y85a4qppknGOsPrKOju3ecDpnO+I+AVdpLmOyWgHt/6ripiWJfIbVR2piH6LFEEPw==}
@@ -11474,17 +11470,13 @@ packages:
   undici-types@8.9.0:
     resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
 
-  undici@6.29.1:
-    resolution: {integrity: sha512-EvRlUt/QqAEvXdQeRMYUfwOQsfzpDztykrG2owGEE/rBOBoYv9uF39ZzsNDh4lTFHhTr2XOZjKkYgueD12ZmGA==}
+  undici@6.29.2:
+    resolution: {integrity: sha512-C+UmjyhIX6k9Mtr3VtxoPU6FmxV44MSEX/y/TSJG67OkAAYdrCUyBf9V9WGGejinKm/x3vj9CYCTmF5NV0cq2w==}
     engines: {node: '>=18.17'}
 
-  undici@7.30.2:
-    resolution: {integrity: sha512-mLyPQnHwUxaM/rideoK/+KL8DaAJLRl4aBCfmX444aCSLnIaomqPLtNRe2jdCYcsk5wZzXrDIQC8ZeYNRAYyIA==}
+  undici@7.30.4:
+    resolution: {integrity: sha512-6Rm9gfqCSduFg96dw2p7LwBtT67I8b+5/qYOY9o9+CPdbfs8sEiNvXs7FTn8d7TW5ykMsk+aWE/jIYhDnmNOWg==}
     engines: {node: '>=20.18.1'}
-
-  undici@8.12.4:
-    resolution: {integrity: sha512-8Mx+uNKKER2bA4AdtedkqRbwUCIJFr2nJckXRe5yrDqzePqwLP7VNcctN8/XdmDSbF7mS+jJKIszlL+vbam1VA==}
-    engines: {node: '>=22.19.0'}
 
   undici@8.14.1:
     resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
@@ -12838,7 +12830,7 @@ snapshots:
       '@effect/platform-node-shared': 4.0.4(effect@4.0.4)
       effect: 4.0.4
       redis: 6.2.1(@opentelemetry/api@1.9.1)
-      undici: 8.12.4
+      undici: 8.14.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -12896,7 +12888,7 @@ snapshots:
       semver: 7.8.5
       sumchecker: 3.0.1
     optionalDependencies:
-      undici: 7.30.2
+      undici: 7.30.4
     transitivePeerDependencies:
       - supports-color
 
@@ -15229,7 +15221,7 @@ snapshots:
     dependencies:
       progress: 2.0.3
       proxy-from-env: 1.1.0
-      undici: 6.29.1
+      undici: 6.29.2
       which: 2.0.2
     optionalDependencies:
       '@sentry/cli-darwin': 3.8.0
@@ -16318,7 +16310,7 @@ snapshots:
       is-buffer: 2.0.5
       is-node-process: 1.2.0
       throttleit: 2.1.0
-      undici: 6.29.1
+      undici: 6.29.2
 
   '@vercel/cli-auth@0.0.1':
     dependencies:
@@ -16399,7 +16391,7 @@ snapshots:
       ms: 2.1.3
       picocolors: 1.1.1
       tar-stream: 3.1.7
-      undici: 7.30.2
+      undici: 7.30.4
       xdg-app-paths: 5.1.0
       zod: 4.6.7
     transitivePeerDependencies:
@@ -16436,13 +16428,9 @@ snapshots:
 
   '@vscode/tree-sitter-wasm@0.3.1': {}
 
-  '@withturnstile/select@0.1.8(vitest@5.1.2)':
+  '@withturnstile/select@0.1.2':
     dependencies:
-      picomatch: 4.0.7
       typescript: 5.9.3
-      yaml: 2.9.1
-    optionalDependencies:
-      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   '@workflow/astro@5.0.18(@opentelemetry/api@1.9.1)(ws@8.23.1)':
     dependencies:
@@ -16691,7 +16679,7 @@ snapshots:
       '@workflow/world': 5.4.2
       async-sema: 3.1.1
       ulid: 3.0.2
-      undici: 7.30.2
+      undici: 7.30.4
       zod: 4.6.7
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
@@ -16706,7 +16694,7 @@ snapshots:
       '@workflow/world': 5.4.2
       cbor-x: 1.6.9
       ulid: 3.0.2
-      undici: 7.30.2
+      undici: 7.30.4
       ws: 8.23.1
       zod: 4.6.7
     optionalDependencies:
@@ -18121,7 +18109,7 @@ snapshots:
     dependencies:
       ai: 7.1.1(zod@4.6.7)
       nitro: 3.0.260903-beta
-      undici: 8.12.4
+      undici: 8.14.1
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
     optional: true
@@ -19227,7 +19215,7 @@ snapshots:
       parse5: 8.0.1
       saxes: 6.0.0
       tough-cookie: 6.0.2
-      undici: 8.12.4
+      undici: 8.14.1
       w3c-xmlserializer: 6.0.0
       webidl-conversions: 8.0.1
       whatwg-mimetype: 5.0.0
@@ -20417,7 +20405,7 @@ snapshots:
       semver: 7.8.6
       tar: 7.5.22
       tinyglobby: 0.2.17
-      undici: 6.29.1
+      undici: 6.29.2
       which: 6.0.1
 
   node-int64@0.4.0: {}
@@ -22074,11 +22062,9 @@ snapshots:
 
   undici-types@8.9.0: {}
 
-  undici@6.29.1: {}
+  undici@6.29.2: {}
 
-  undici@7.30.2: {}
-
-  undici@8.12.4: {}
+  undici@7.30.4: {}
 
   undici@8.14.1: {}
 
