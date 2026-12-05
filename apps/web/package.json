@@ -75,7 +75,7 @@
     "@vitejs/plugin-react": "catalog:",
     "@workflow/builders": "5.1.9",
     "esbuild": "catalog:",
-    "fake-indexeddb": "6.2.8",
+    "fake-indexeddb": "6.2.9",
     "jsdom": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:",

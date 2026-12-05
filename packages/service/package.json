@@ -233,8 +233,8 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "4.0.114",
-    "@ai-sdk/openai": "4.0.129",
+    "@ai-sdk/anthropic": "4.0.115",
+    "@ai-sdk/openai": "4.0.130",
     "@better-auth/cimd": "1.7.7",
     "@better-auth/drizzle-adapter": "1.7.7",
     "@better-auth/electron": "1.7.7",
@@ -270,7 +270,7 @@
     "effect": "catalog:",
     "pg": "catalog:",
     "request-filtering-agent": "3.3.1",
-    "undici": "8.14.0",
+    "undici": "8.14.1",
     "ws": "catalog:"
   },
   "devDependencies": {
