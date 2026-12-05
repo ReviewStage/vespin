@@ -43,10 +43,9 @@ const ROOT_TITLES: ReadonlyMap<string, string> = new Map([
   [AGENTS_ROOT, IOS_PLACE_WORDS.AGENTS],
   [TAB_ROOT.INBOX, IOS_PLACE_WORDS.INBOX],
   [TAB_ROOT.TASKS, IOS_PLACE_WORDS.TASKS],
+  [TAB_ROOT.SEARCH, IOS_PLACE_WORDS.SEARCH],
   [TAB_ROOT.AUTOMATIONS, IOS_PLACE_WORDS.AUTOMATIONS],
 ]);
-
-const SCREEN_TITLED_ROOTS: ReadonlySet<string> = new Set([TAB_ROOT.SEARCH]);
 
 const INDEX_SEGMENT = /(^|\/)index$/u;
 
@@ -103,7 +102,7 @@ export function TabStack() {
       })}
       {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
       screenOptions={({ route }) => ({
-        ...(!SCREEN_TITLED_ROOTS.has(route.name) && { title: ROOT_TITLES.get(route.name) ?? "" }),
+        title: ROOT_TITLES.get(route.name) ?? "",
         headerUserInterfaceStyle: scheme,
         headerTintColor: colors.TEXT,
         headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
