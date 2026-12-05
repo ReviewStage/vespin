@@ -33,8 +33,6 @@ export const FEED_ENTRY = {
   AGENT_FAILED: "agent-failed",
 } as const;
 
-export type FeedEntryKind = (typeof FEED_ENTRY)[keyof typeof FEED_ENTRY];
-
 export const FEED_NEED = {
   ASK: "ask",
   MENTION: "mention",

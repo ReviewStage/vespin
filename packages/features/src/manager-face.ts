@@ -105,19 +105,6 @@ export const MANAGER_FACES: readonly ManagerFace[] = Object.values(MANAGER_FACE_
   (character) => MANAGER_FACE_PICK_COLORS.map((color) => ({ character, color })),
 );
 
-export function managerFacesFound(query: string): readonly ManagerFace[] {
-  const words = query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((word) => word !== "");
-
-  return MANAGER_FACES.filter((face) => {
-    const name = managerFaceName(face).toLowerCase();
-
-    return words.every((word) => name.includes(word));
-  });
-}
-
 export const MANAGER_FACE_FAILED = "Couldn't change the Manager's face.";
 
 export function sameManagerFace(
