@@ -1,7 +1,7 @@
 import type { ProductPlatform } from "@repo/features/analytics";
 import type { SessionReplayBootstrap } from "@repo/gateway/window-session";
 import { opensWithheldSheet, showsInReplay } from "@repo/ui/session-replay-marks";
-import { isRecord, text, type UnparsedWireValue, type WireValue } from "@repo/wire";
+import { isRecord, isWireArray, text, type UnparsedWireValue, type WireValue } from "@repo/wire";
 import type { PostHog, Properties } from "posthog-js/dist/module.no-external";
 import type { BundleImporter } from "./bundle-loader.js";
 import { sessionRecorderLoaded } from "./session-recorder/contract.js";
@@ -252,7 +252,7 @@ function addressless(
 
   if (asText !== undefined) return shell.namesOwnAddress(asText) ? shell.address : value;
 
-  if (Array.isArray(value)) return value.map((entry) => addressless(entry, shell));
+  if (isWireArray(value)) return value.map((entry) => addressless(entry, shell));
 
   if (!isRecord(value)) return value;
   const scrubbed: Record<string, WireValue> = {};
@@ -267,12 +267,12 @@ function withoutWithheldSheets(value: WireValue): WireValue {
 
   if (asText !== undefined) return opensWithheldSheet(asText) ? "" : value;
 
-  if (Array.isArray(value)) return value.map(withoutWithheldSheets);
+  if (isWireArray(value)) return value.map(withoutWithheldSheets);
 
   if (!isRecord(value)) return value;
   const rules = value.rules;
 
-  if (Array.isArray(rules) && rules.some((each) => isRecord(each) && withheldRule(each.rule))) {
+  if (isWireArray(rules) && rules.some((each) => isRecord(each) && withheldRule(each.rule))) {
     return { ...value, rules: [] };
   }
 

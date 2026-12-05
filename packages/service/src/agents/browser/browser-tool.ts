@@ -26,7 +26,7 @@ import {
 } from "@repo/features/conversation-picture-wire";
 import { RECORDING_FAILURE } from "@repo/features/recording-wire";
 import { webmDimensions } from "@repo/features/video-signature";
-import { cutText, isRecord, type UnparsedWireValue, unparsedWire } from "@repo/wire";
+import { cutText, isRecord, isWireArray, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { DateTime, Duration, Effect, Predicate, Result, Schema } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
@@ -149,7 +149,7 @@ const ACTION_FIELD_WORDS: ReadonlyMap<unknown, string> = new Map([
 function unreadable(input: UnparsedWireValue, path: readonly (string | number)[]): string {
   const at = path.join(".");
   const [, index] = path;
-  const actions = isRecord(input) && Array.isArray(input.actions) ? input.actions : [];
+  const actions = isRecord(input) && isWireArray(input.actions) ? input.actions : [];
   const named = Predicate.isNumber(index) ? actions.at(index) : undefined;
   const takes = isRecord(named) ? ACTION_FIELD_WORDS.get(named.action) : undefined;
 

@@ -9,6 +9,7 @@ import type { AppSettings, SettingsResetScope, SettingsUpdateResult } from "@rep
 import {
   ACTION_RESULT_STATUS,
   isRecord,
+  isWireArray,
   isWireNumber,
   isWireString,
   wireRecord as readWireRecord,
@@ -226,7 +227,7 @@ const FIELDS_BEFORE_COVERAGE: readonly AccountPreferenceField[] = ACCOUNT_PREFER
 );
 
 function coveredFields(value: UnparsedWireValue): readonly AccountPreferenceField[] {
-  if (!Array.isArray(value)) return FIELDS_BEFORE_COVERAGE;
+  if (!isWireArray(value)) return FIELDS_BEFORE_COVERAGE;
 
   return ACCOUNT_PREFERENCE_FIELDS.filter((field) => value.includes(field));
 }

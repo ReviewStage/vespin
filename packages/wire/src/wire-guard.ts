@@ -1,5 +1,6 @@
 import {
   isRecord,
+  isWireArray,
   isWireBoolean,
   isWireNumber,
   isWireString,
@@ -21,7 +22,7 @@ function isWireValue(value: UnparsedWireValue): boolean {
 
   if (isWireNumber(value)) return Number.isFinite(value);
 
-  if (Array.isArray(value)) return value.every(isWireValue);
+  if (isWireArray(value)) return value.every(isWireValue);
 
   if (!isRecord(value)) return false;
 
