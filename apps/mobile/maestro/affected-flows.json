@@ -241,11 +241,11 @@
         "apps/mobile/src/settings-button.tsx",
         "packages/ui-native/src/settings-form.tsx"
       ],
-      "flows": ["settings", "workspace", "tasks-view"]
+      "flows": ["settings", "workspace", "tasks-view", "automations", "automation-editor"]
     },
     {
       "paths": ["packages/ui-native/src/form-rows.tsx"],
-      "flows": ["managers", "settings"]
+      "flows": ["managers", "settings", "automation-editor"]
     },
     {
       "paths": ["packages/ui-native/src/icon-picker"],
@@ -518,7 +518,7 @@
         "packages/ui-native/src/model-choice-sheet.tsx",
         "packages/ui-native/src/start-page.tsx"
       ],
-      "flows": ["new-agent"]
+      "flows": ["new-agent", "automation-editor"]
     },
 
     {
@@ -831,7 +831,8 @@
         "transcript-open",
         "share-page",
         "parent-row-menu",
-        "description-blank"
+        "description-blank",
+        "automations"
       ]
     },
     {
