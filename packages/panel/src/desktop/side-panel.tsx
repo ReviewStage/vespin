@@ -383,7 +383,7 @@ export function offeredPanelKinds(holder: SidePanelHolder): readonly FixedSidePa
 }
 
 export interface ColumnFocus {
-  readonly onArea: (area: HTMLDivElement | null) => void;
+  readonly onArea: (area: HTMLDivElement | null) => (() => void) | undefined;
   readonly focus: Column;
   readonly setFocus: (column: Column) => void;
 }
@@ -397,9 +397,9 @@ export function useColumnFocus(
     if (keys === undefined || !take(keys.ask)) return;
     setFocus(keys.column);
   }, [keys, take]);
-  const [area, onArea] = useState<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (area === null) return;
+
+  const onArea = useCallback((area: HTMLDivElement | null) => {
+    if (area === null) return undefined;
 
     const hear = (event: Event) => {
       const side = event.target instanceof Element && event.target.closest(".side-panel") !== null;
@@ -413,7 +413,7 @@ export function useColumnFocus(
       area.removeEventListener("pointerdown", hear);
       area.removeEventListener("focusin", hear);
     };
-  }, [area]);
+  }, []);
 
   return { onArea, focus, setFocus };
 }

@@ -103,6 +103,7 @@ import {
   GROUP_LOOK,
   GroupHeader,
   IconButton,
+  joinRefs,
   type KeptPlace,
   NEW_ITEMS_TOWARD,
   NewItemsPill,
@@ -137,6 +138,7 @@ import {
   threadTab,
 } from "@repo/ui/tab-strip-model";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Store, useSelector } from "@tanstack/react-store";
 import { absurd, Schema } from "effect";
 import {
   createContext,
@@ -1821,17 +1823,8 @@ const FeedSlot = memo(function FeedSlot({
   onNear: (() => void) | undefined;
 }): React.JSX.Element {
   const [place, { near }] = useNearView();
-  const [element, setElement] = useState<HTMLElement | null>(null);
-
-  const placed = useCallback(
-    (next: HTMLElement | null) => {
-      place(next);
-      setElement(next);
-    },
-    [place],
-  );
-
-  useViewedCard(element, entry.key);
+  const viewed = useViewedCard(entry.key);
+  const placed = useMemo(() => joinRefs(place, viewed), [place, viewed]);
 
   useEffect(() => {
     if (near) onNear?.();
@@ -2000,6 +1993,13 @@ function useFreshReplies(key: string): FeedFresh | undefined {
 type PlaceNamed = (key: string, name: string | undefined) => void;
 
 const PlaceNamesContext = createContext<PlaceNamed | undefined>(undefined);
+
+function usePlaceNameOf(
+  names: Store<ReadonlyMap<string, string>>,
+  key: string | undefined,
+): string | undefined {
+  return useSelector(names, (held) => (key === undefined ? undefined : held.get(key)));
+}
 
 function usePlaceName(key: string, name: string): void {
   const named = useContext(PlaceNamesContext);
@@ -2612,11 +2612,11 @@ function OpenedFeed({
     [byKey, session],
   );
 
-  const [placeNames, setPlaceNames] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [placeNames] = useState(() => new Store<ReadonlyMap<string, string>>(new Map()));
 
   const placeNamed: PlaceNamed = useCallback(
     (key, name) =>
-      setPlaceNames((was) => {
+      placeNames.setState((was) => {
         if (was.get(key) === name) return was;
         const next = new Map(was);
 
@@ -2625,11 +2625,13 @@ function OpenedFeed({
 
         return next;
       }),
-    [],
+    [placeNames],
   );
 
   const around = useChangedAround({ scroller: stream, changed, onSeen });
   const below = useMemo(() => [...around.below, ...undrawn], [around.below, undrawn]);
+  const aboveName = usePlaceNameOf(placeNames, around.above[0]);
+  const belowName = usePlaceNameOf(placeNames, below[0]);
 
   const repliesTo = (keys: readonly string[]): number =>
     keys.reduce((sum, key) => sum + (fresh.get(key)?.count ?? 0), 0);
@@ -2762,7 +2764,7 @@ function OpenedFeed({
             toward={NEW_ITEMS_TOWARD.UP}
             count={repliesTo(around.above) + newAbove.count}
             more={moreIn(around.above)}
-            subject={placeNames.get(around.above[0])}
+            subject={aboveName}
             onShow={() => showChanged(around.above[0])}
           />
         )}
@@ -2771,7 +2773,7 @@ function OpenedFeed({
             toward={NEW_ITEMS_TOWARD.DOWN}
             count={repliesTo(below)}
             more={moreIn(below)}
-            subject={placeNames.get(below[0])}
+            subject={belowName}
             onShow={() => showChanged(below[0])}
           />
         )}

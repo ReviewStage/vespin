@@ -10,7 +10,7 @@ import { useSelector } from "@tanstack/react-store";
 import { useCallback, useMemo } from "react";
 import { useRoutedExits, useRoutedMemory } from "./places/routed-exits.js";
 // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
-import { ROUTED_PLACE, useWindowPlace } from "./places/routed-places.js";
+import { ROUTED_PLACE, useWindowPlaceOf, type WindowPlace } from "./places/routed-places.js";
 import { useTaskListCollections, useTaskListRow } from "./task-list-collections.js";
 import { inboxItemHomeQueryOptions } from "./tasks/agent-reads.js";
 import type { InboxChoice, TasksControl } from "./tasks/use-tasks-tab.js";
@@ -46,6 +46,18 @@ function listAt(workspace: string): NavigateOptions {
 
 function itemAt(itemId: string, workspace: string): NavigateOptions {
   return { to: "/$workspace/inbox/$itemId", params: { workspace, itemId }, search: {} };
+}
+
+function inboxOpenAt(here: WindowPlace): boolean {
+  return here.place === ROUTED_PLACE.INBOX;
+}
+
+function inboxWorkspaceAt(here: WindowPlace): string | undefined {
+  return inboxOpenAt(here) ? here.params.workspace : undefined;
+}
+
+function inboxItemAt(here: WindowPlace): string | undefined {
+  return inboxOpenAt(here) && here.leaf === INBOX_LEAF.ITEM ? here.params.itemId : undefined;
 }
 
 function beingFound(choice: InboxChoice): boolean {
@@ -115,19 +127,24 @@ function useFoundChoice(itemId: string | undefined, held: boolean): InboxChoice 
   }, [asked, itemId, kept, unkept, isPending, data]);
 }
 
+function useInboxChoice(itemId: string | undefined): InboxChoice | undefined {
+  const choices = useRoutedMemory().inboxChoices;
+  const held = useSelector(choices, (map) => (itemId === undefined ? undefined : map.get(itemId)));
+  const found = useFoundChoice(itemId, held !== undefined);
+
+  return held ?? found;
+}
+
 export function useInboxRoute(): InboxRoute {
   const router = useRouter();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const here = useWindowPlace();
   const exits = useRoutedExits();
   const choices = useRoutedMemory().inboxChoices;
-  const open = here.place === ROUTED_PLACE.INBOX;
-  const standingIn = open ? here.params.workspace : undefined;
-  const itemId = open && here.leaf === INBOX_LEAF.ITEM ? here.params.itemId : undefined;
-
-  const held = useSelector(choices, (map) => (itemId === undefined ? undefined : map.get(itemId)));
-  const found = useFoundChoice(itemId, held !== undefined);
+  const open = useWindowPlaceOf(inboxOpenAt);
+  const standingIn = useWindowPlaceOf(inboxWorkspaceAt);
+  const itemId = useWindowPlaceOf(inboxItemAt);
+  const chosen = useInboxChoice(itemId);
 
   const visit = (options: NavigateOptions, replace = false) => {
     if (router.buildLocation(options).href === router.history.location.href) {
@@ -161,7 +178,7 @@ export function useInboxRoute(): InboxRoute {
   return {
     open,
     standingIn,
-    chosen: held ?? found,
+    chosen,
     listAddress:
       itemId === undefined || list === undefined ? undefined : router.buildLocation(list).href,
     onOpen: (workspace, replace) => visit(listAt(workspace), replace),
@@ -204,8 +221,8 @@ export function listedInboxChoice(
   return listed.task(chosen.taskId)?.workspaceId === listed.workspace.id ? chosen : undefined;
 }
 
-export function useInboxView(tasks: Pick<TasksControl, "workspace">): InboxView {
-  const { open, chosen } = useInboxRoute();
+export function useInboxChosen(tasks: Pick<TasksControl, "workspace">): InboxChoice | undefined {
+  const chosen = useInboxChoice(useWindowPlaceOf(inboxItemAt));
   const chosenTaskId = chosen !== undefined && "taskId" in chosen ? chosen.taskId : undefined;
   const chosenTask = useTaskListRow(useTaskListCollections().tasks, chosenTaskId);
 
@@ -214,5 +231,9 @@ export function useInboxView(tasks: Pick<TasksControl, "workspace">): InboxView 
     task: (taskId: string) => (taskId === chosenTaskId ? chosenTask : undefined),
   };
 
-  return { open, chosen: listedInboxChoice(chosen, listed) };
+  return listedInboxChoice(chosen, listed);
+}
+
+export function useInboxView(tasks: Pick<TasksControl, "workspace">): InboxView {
+  return { open: useWindowPlaceOf(inboxOpenAt), chosen: useInboxChosen(tasks) };
 }

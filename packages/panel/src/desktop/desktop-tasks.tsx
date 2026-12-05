@@ -178,7 +178,7 @@ function TaskPage({
   column,
   children,
 }: {
-  areaRef?: ((area: HTMLDivElement | null) => void) | undefined;
+  areaRef?: ((area: HTMLDivElement | null) => (() => void) | undefined) | undefined;
   columnRef?: ((column: HTMLElement | null) => void) | undefined;
   panelOpen: boolean;
   fullScreen: boolean;
