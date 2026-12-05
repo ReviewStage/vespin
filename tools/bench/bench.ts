@@ -15,6 +15,7 @@ interface Expectation {
   readonly scene: string;
   readonly component: string;
   readonly most: number;
+  readonly drawn: boolean;
 }
 
 interface Build {
@@ -239,16 +240,17 @@ function byLabel(flags: readonly string[] | undefined, what: string): Map<string
   );
 }
 
-function expectationOf(flag: string): Expectation {
-  const { label, value } = labeled(flag, "expect");
+function expectationOf(flag: string, drawn: boolean): Expectation {
+  const option = drawn ? "expect-drawn" : "expect";
+  const { label, value } = labeled(flag, option);
   const at = value.lastIndexOf(":");
   const bound = value.slice(at + 1);
 
   if (at <= 0 || !WHOLE_COUNT.test(bound)) {
-    throw new Error(`--expect takes label=Component:most, not "${flag}"`);
+    throw new Error(`--${option} takes label=Component:most, not "${flag}"`);
   }
 
-  return { scene: label, component: value.slice(0, at), most: Number(bound) };
+  return { scene: label, component: value.slice(0, at), most: Number(bound), drawn };
 }
 
 function median(values: readonly number[]): number {
@@ -474,7 +476,11 @@ function heldExpectations(
       const steps = (rounds.get(build.label) ?? []).flat();
 
       const most = steps.reduce(
-        (worst, cost) => Math.max(worst, cost.namedStood.get(expectation.component) ?? 0),
+        (worst, cost) =>
+          Math.max(
+            worst,
+            (expectation.drawn ? cost.named : cost.namedStood).get(expectation.component) ?? 0,
+          ),
         0,
       );
 
@@ -482,7 +488,7 @@ function heldExpectations(
       const seen = steps.some((cost) => cost.named.has(expectation.component));
       held &&= kept;
       say(
-        `${kept ? "held" : "BROKEN"}: ${scene.label} · ${build.label} re-rendered \`${expectation.component}\` ${most} times in its worst step (at most ${expectation.most})${steps.length === 0 ? ", but timed no step" : seen ? "" : ", and never drew in a step: check the name"}`,
+        `${kept ? "held" : "BROKEN"}: ${scene.label} · ${build.label} ${expectation.drawn ? "rendered" : "re-rendered"} \`${expectation.component}\` ${most} times in its worst step (at most ${expectation.most})${steps.length === 0 ? ", but timed no step" : seen ? "" : ", and never drew in a step: check the name"}`,
       );
     }
   }
@@ -504,6 +510,7 @@ const { values } = parseArgs({
     names: { type: "string", default: "" },
     top: { type: "string", default: "0" },
     expect: { type: "string", multiple: true },
+    "expect-drawn": { type: "string", multiple: true },
     help: { type: "boolean", default: false },
   },
 });
@@ -522,6 +529,7 @@ if (values.help || values.build === undefined || values.scene === undefined) {
   --names    comma-separated components to count per step: MainTabBars,OverviewAgents
   --top      list each build's N components rendered most per step (0)
   --expect   label=Component:most fails the run when a step of that scene re-renders Component more than most times
+  --expect-drawn  label=Component:most the same, counting every render, mounts included
 
 See tools/bench/README.md.`);
   process.exit(values.help ? 0 : 1);
@@ -556,7 +564,11 @@ const options = {
 };
 
 const names = values.names.split(",").filter((name) => name !== "");
-const expectations = (values.expect ?? []).map(expectationOf);
+
+const expectations = [
+  ...(values.expect ?? []).map((flag) => expectationOf(flag, false)),
+  ...(values["expect-drawn"] ?? []).map((flag) => expectationOf(flag, true)),
+];
 
 const unknownScene = expectations.find(
   (expectation) => !scenes.some((scene) => scene.label === expectation.scene),

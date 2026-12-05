@@ -148,6 +148,22 @@ same press re-rendered `AgentListRow` 32 times in its worst step, and the
 run above failed. Name `--expect` as often as a scene needs; a label that
 names no scene is refused before anything runs.
 
+`--expect-drawn label=Component:most` holds the same bound counting every
+render of `Component` in the step, mounts included, for a press that opens a
+surface afresh, where nothing re-renders but everything it mounts costs:
+
+```sh
+node tools/bench/bench.ts --build after=http://localhost:4311 \
+  --scene "toinbox=$STAGE" --press 'toinbox=.sidebar-places > button:first-child' \
+  --back 'toinbox=.sidebar-places > button:first-child' \
+  --warm 3 --steps 10 --settle 400 --rounds 1 \
+  --expect-drawn toinbox=FeedEntryCard:14
+```
+
+Back to the Inbox mounts the cards near the view and keeps the rest as
+placeholders of their height; when every card was drawn, the same press
+rendered `FeedEntryCard` 29 times a step, and the run above failed.
+
 ## What it reports
 
 A cell is the range of the rounds' medians, one median step per round:
