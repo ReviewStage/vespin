@@ -80,6 +80,11 @@ const MOBILE_REPLAY = "MobileReplay";
 
 const LAUNCH_PHASE_OP = "app.start.phase";
 
+const LAUNCH_LONG_TASK = {
+  op: "app.start.long_task",
+  name: "Long task before the screens",
+} as const;
+
 const LAUNCH_READY = "ready";
 
 const LAUNCH_STOOD = "stood";
@@ -248,7 +253,11 @@ export function useCrashReportAccount(): void {
   }, [accountId]);
 }
 
-export function finishLaunchTrace(readyMs: number, activeMs: number | undefined): void {
+export function finishLaunchTrace(
+  readyMs: number,
+  activeMs: number | undefined,
+  heldBeforeScreens: readonly { readonly from: number; readonly to: number }[],
+): void {
   const startedAt = launchStartedAt();
   const extension = getExtendedAppStartSpan();
 
@@ -268,6 +277,14 @@ export function finishLaunchTrace(readyMs: number, activeMs: number | undefined)
         name,
         startTime: startedAt / 1000,
       }).end((startedAt + ms) / 1000);
+    }
+
+    for (const { from, to } of heldBeforeScreens) {
+      startInactiveSpan({
+        ...LAUNCH_LONG_TASK,
+        parentSpan: extension,
+        startTime: (startedAt + from) / 1000,
+      }).end((startedAt + to) / 1000);
     }
   }
 

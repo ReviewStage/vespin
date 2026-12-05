@@ -4,6 +4,7 @@ declare class CrashReportsModule extends NativeModule {
   sharesUsageData(): boolean;
   keepSharesUsageData(shares: boolean): void;
   processStartedAt(): number | null;
+  nextFrameShownAt(): Promise<number>;
 }
 
 export const crashReportsModule = requireNativeModule<CrashReportsModule>("CrashReports");
