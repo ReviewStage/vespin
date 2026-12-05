@@ -27,6 +27,7 @@ export function useCustomServers(disabled: readonly string[]): CustomServers {
     ...customMcpServersQuery(accountId),
     enabled: accountId !== undefined,
     staleTime: SERVERS_FRESH_MS,
+    refetchOnWindowFocus: "always",
   });
 
   const answer = read.data;
