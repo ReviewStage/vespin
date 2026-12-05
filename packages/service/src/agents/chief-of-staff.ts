@@ -1,7 +1,10 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readAccountPreferences } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
-import { createAutomationCommitted } from "@repo/database/models/automation-store";
+import {
+  createAutomationCommitted,
+  updateAutomationCommitted,
+} from "@repo/database/models/automation-store";
 import {
   type ChiefOfStaffChoice,
   ensureChiefOfStaff,
@@ -153,8 +156,20 @@ const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
   });
 
   if (Option.isNone(made)) return;
+  const { automation } = made.value;
   const cadence = yield* AutomationCadence;
-  yield* cadence.keep(made.value.automation);
+
+  yield* cadence.keep(automation).pipe(
+    Effect.retry({ schedule: Schedule.exponential(MAKE_RETRY.FIRST), times: MAKE_RETRY.TIMES }),
+    Effect.catch((failure) =>
+      Effect.andThen(
+        Effect.logWarning(
+          `Chief of Staff's check-in paused, its schedule not kept: ${failure.code ?? "unreachable"}`,
+        ),
+        updateAutomationCommitted(userId, automation.id, { enabled: false, nextRunAt: null }),
+      ),
+    ),
+  );
 });
 
 export type ChiefOfStaffServices = DatabaseServices | HttpClient.HttpClient | Sandbox;
