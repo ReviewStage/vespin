@@ -1,0 +1,71 @@
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { useLaunchSettled } from "./host/host-provider.js";
+import { hearLaunchPhases, LAUNCH_PHASE, launchPhaseMs } from "./launch-phases.js";
+
+const PREPARE_IDLE_TIMEOUT_MS = 1_000;
+
+const UNSETTLED_PREPARE_MS = 15_000;
+
+const waiting: (() => void)[] = [];
+
+let preparing = false;
+
+function prepareNext(): void {
+  if (preparing) return;
+  const next = waiting.shift();
+
+  if (next === undefined) return;
+  preparing = true;
+
+  requestIdleCallback(
+    () => {
+      preparing = false;
+      next();
+      prepareNext();
+    },
+    { timeout: PREPARE_IDLE_TIMEOUT_MS },
+  );
+}
+
+function queuePrepare(prepare: () => void): () => void {
+  waiting.push(prepare);
+  prepareNext();
+
+  return () => {
+    const at = waiting.indexOf(prepare);
+
+    if (at >= 0) waiting.splice(at, 1);
+  };
+}
+
+function useLaunchDrawn(): boolean {
+  const settled = useLaunchSettled();
+
+  const rowsDrawn = useSyncExternalStore(
+    hearLaunchPhases,
+    () => launchPhaseMs(LAUNCH_PHASE.ROWS_DRAWN) !== undefined,
+  );
+
+  const [waited, wait] = useState(false);
+
+  useEffect(() => {
+    const lapse = setTimeout(() => wait(true), UNSETTLED_PREPARE_MS);
+
+    return () => clearTimeout(lapse);
+  }, []);
+
+  return (settled && rowsDrawn) || waited;
+}
+
+export function useTabPrepared(shown: boolean): boolean {
+  const drawn = useLaunchDrawn();
+  const [prepared, prepare] = useState(false);
+
+  useEffect(() => {
+    if (!drawn || prepared || shown) return undefined;
+
+    return queuePrepare(() => prepare(true));
+  }, [drawn, prepared, shown]);
+
+  return prepared;
+}
