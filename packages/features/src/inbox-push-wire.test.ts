@@ -81,7 +81,7 @@ describe("inboxPushResponseOf", () => {
       name: "a failed run opens its agent's page",
       request: pushed(RUN_FAILED),
       action: TAP,
-      response: { route: "/tasks/agent/agent-3" },
+      response: { route: "/agents/agent-3" },
     },
     {
       name: "a settled thread's background push opens nothing",

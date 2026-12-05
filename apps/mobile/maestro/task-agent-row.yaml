@@ -9,7 +9,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - assertVisible: "Pinned"
 - runFlow:
     file: subflows/open-row.yaml

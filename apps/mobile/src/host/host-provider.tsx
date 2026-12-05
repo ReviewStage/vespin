@@ -30,7 +30,7 @@ import {
   noteLaunchPhase,
 } from "../launch-phases.js";
 import { HostFailedScreen } from "../screens/host-failed.js";
-import { releaseSplashAfterFrame, releaseSplashForLanding } from "../splash.js";
+import { releaseSplashAfterFrame } from "../splash.js";
 import { type FollowedAppStateInto, followAppStateInto } from "./app-state-query.js";
 import { busyAccountAnswer, busyAccountAt } from "./busy-account-server.js";
 import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js";
@@ -413,8 +413,6 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
   }, [attempt]);
   useEffect(() => {
     if (standing === undefined) return undefined;
-
-    if ("failed" in standing) releaseSplashForLanding();
 
     return releaseSplashAfterFrame();
   }, [standing]);

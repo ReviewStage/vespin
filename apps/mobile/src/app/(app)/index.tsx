@@ -1,35 +1,24 @@
-import {
-  iosAgentRoute,
-  iosAppRouteOf,
-  iosPullRequestRoute,
-  iosRouteOnTab,
-} from "@repo/features/ios-app-links";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { iosAgentRoute, iosPullRequestRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
 import { Redirect } from "expo-router";
-import { useLayoutEffect } from "react";
+import { useChiefOpening } from "../../agents/chief-opening.js";
 import {
   launchAgent,
   launchPillField,
   launchPullRequest,
   launchSharePage,
 } from "../../host/launch-arguments.js";
-import { useInboxShown } from "../../inbox/inbox-shown.js";
-import { holdSplashForLanding } from "../../splash.js";
 
 const PILL_FIELD_ROUTE = "/pill-field";
 
 const SHARE_PAGE_ROUTE = "/share-page";
 
-function launchHref(inboxShown: boolean): string {
+function launchedHref(): string | undefined {
   if (launchPillField()) return PILL_FIELD_ROUTE;
 
   if (launchSharePage()) return SHARE_PAGE_ROUTE;
   const agent = launchAgent();
 
-  if (agent === undefined) {
-    return iosAppRouteOf({ kind: inboxShown ? LINK_DESTINATION.INBOX : LINK_DESTINATION.BOARD });
-  }
-
+  if (agent === undefined) return undefined;
   const number = launchPullRequest();
 
   const route = number === undefined ? iosAgentRoute(agent) : iosPullRequestRoute(agent, number);
@@ -37,14 +26,12 @@ function launchHref(inboxShown: boolean): string {
   return iosRouteOnTab(route, undefined);
 }
 
-const INBOX_ROUTE = iosAppRouteOf({ kind: LINK_DESTINATION.INBOX });
+function ChiefOpening() {
+  return <Redirect href={useChiefOpening()} withAnchor />;
+}
 
 export default function RootIndex() {
-  const href = launchHref(useInboxShown());
+  const launched = launchedHref();
 
-  useLayoutEffect(() => {
-    if (href === INBOX_ROUTE) holdSplashForLanding();
-  }, [href]);
-
-  return <Redirect href={href} withAnchor />;
+  return launched === undefined ? <ChiefOpening /> : <Redirect href={launched} withAnchor />;
 }

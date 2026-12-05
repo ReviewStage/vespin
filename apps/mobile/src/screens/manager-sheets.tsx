@@ -197,7 +197,7 @@ export function NewManagerScreen() {
   const model = useModelPick(workspace?.id);
 
   const create = useCreateManager(workspace?.id, (agentId) =>
-    router.push(iosRouteOnTab(iosAgentRoute(agentId), IOS_TAB.DMS)),
+    router.push(iosRouteOnTab(iosAgentRoute(agentId), IOS_TAB.AGENTS)),
   );
 
   const making = useAsyncAction(() => ACT_UNREACHED_WORDS);

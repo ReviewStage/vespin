@@ -318,7 +318,7 @@ export function useStandingCallCard(
         onEnd: voice.end,
       },
     },
-    open: () => router.push({ pathname: "/tasks/agent/[id]", params: { id: call.agentId } }),
+    open: () => router.push({ pathname: "/agents/[id]", params: { id: call.agentId } }),
   };
 }
 

@@ -6,6 +6,10 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000
@@ -37,7 +41,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - assertVisible: "Home|Tasks"
 - assertNotVisible: "Message Chief of Staff"
 - takeScreenshot: tasks

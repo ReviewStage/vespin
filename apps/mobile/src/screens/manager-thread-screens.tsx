@@ -648,7 +648,7 @@ export function ManagerThread({
           onToggle={(item) => setToggles((was) => toggledAt(was, item))}
           onOpenPage={(item) =>
             router.push({
-              pathname: onOwnTab("/tasks/agent/[id]/page"),
+              pathname: onOwnTab("/agents/[id]/page"),
               params: { id, page: item.page, version: String(item.version), title: item.title },
             })
           }

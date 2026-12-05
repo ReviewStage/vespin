@@ -22,7 +22,6 @@ import { COPY_DESCRIPTION, descriptionMarkdown } from "@repo/features/descriptio
 import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
 import {
   ADD_TASK,
-  AUTOMATIONS_ROW,
   type HomeGroups,
   homeGroups,
   UNREAD_HEAD,
@@ -253,7 +252,6 @@ import { CHANGE_FACE, type FaceAsk, FaceAsking, useFaceAsk } from "../agents/fac
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
 import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers.js";
-import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
@@ -367,16 +365,12 @@ import { type OpenRelation, RELATION_KIND_SYMBOL, useOpenRelation } from "./rela
 import { TaskMissing } from "./task-missing.js";
 import { tasksViewMenu } from "./tasks-view-menu.js";
 
-const TASKS_TITLE = { HOME: "Home", TASKS: "Tasks" } as const;
+const TASKS_TITLE = "Tasks";
 
 function useHomeStands(): boolean {
   const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
 
   return compact && !APP_SIDEBAR;
-}
-
-function useTasksTitle(): string {
-  return useHomeStands() ? TASKS_TITLE.HOME : TASKS_TITLE.TASKS;
 }
 
 const READING_TASKS = readingWords(TERM.TASK.many);
@@ -1375,22 +1369,6 @@ function UnreadSection({
   );
 }
 
-function AutomationsRowSection() {
-  const router = useRouter();
-  const onOwnTab = useOnOwnTab();
-
-  return (
-    <ListSection>
-      <LinkRow
-        symbol={GLYPH.AUTOMATION}
-        label={AUTOMATIONS_ROW}
-        look={LINK_ROW_LOOK.HOME}
-        onPress={() => router.push(onOwnTab(AUTOMATIONS_ROUTE))}
-      />
-    </ListSection>
-  );
-}
-
 function GroupSection({
   group,
   listing,
@@ -1660,7 +1638,6 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
         <TreeSections listing={listing} hold={hold} home={home} />
       ) : (
         <PartedSections>
-          <AutomationsRowSection />
           {home.unread.length === 0 ? null : (
             <UnreadSection unread={home.unread} listing={listing} hold={hold} />
           )}
@@ -1692,7 +1669,6 @@ function TreeSections({
 
   return (
     <PartedSections>
-      {APP_SIDEBAR ? null : <AutomationsRowSection />}
       {home.unread.length === 0 ? null : (
         <UnreadSection unread={home.unread} listing={listing} hold={hold} />
       )}
@@ -3659,13 +3635,12 @@ function TasksStackList({
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const rail = useSideRail();
-  const tasksTitle = useTasksTitle();
   const { search, setSearch, listing, refreshTasks, viewMenu } = screen;
   const { field, placement } = useListSearchField(search, setSearch);
 
   return (
     <>
-      <Stack.Screen options={{ title: tasksTitle }}>
+      <Stack.Screen options={{ title: TASKS_TITLE }}>
         <Stack.SearchBar
           ref={field}
           placeholder={SEARCH_TASKS}
@@ -3807,7 +3782,7 @@ function tasksListColumn(
       />
     ),
     bar: {
-      title: TASKS_TITLE.TASKS,
+      title: TASKS_TITLE,
       menu: viewMenu,
       search: { placeholder: SEARCH_TASKS, text: search, onChange: setSearch },
     },
@@ -3835,9 +3810,7 @@ function TasksSplitScreen({
 
   return (
     <>
-      {APP_SIDEBAR ? null : (
-        <Stack.Screen options={{ headerShown: false, title: TASKS_TITLE.TASKS }} />
-      )}
+      {APP_SIDEBAR ? null : <Stack.Screen options={{ headerShown: false, title: TASKS_TITLE }} />}
       <InlineSplitView
         build={build}
         {...first}
@@ -3940,7 +3913,6 @@ function numberedIn(id: string, workspace: string | undefined): boolean {
 export function TaskScreen() {
   const { id, workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const router = useRouter();
-  const tasksTitle = useTasksTitle();
   const colors = useColors();
   const rail = useSideRail();
   const found = useFoundTask(id, workspace);
@@ -3993,7 +3965,7 @@ export function TaskScreen() {
     <>
       <Stack.Screen
         options={{
-          headerBackTitle: tasksTitle,
+          headerBackTitle: TASKS_TITLE,
           title:
             overview === undefined
               ? ""
