@@ -2,7 +2,7 @@ import type { TaskRelationKind, TaskSummary } from "@repo/features/task-wire";
 import { recentRepositories, workspaceReaches } from "@repo/features/tasks-model";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import { isNull, not, useLiveQuery } from "@tanstack/react-db";
+import type { Workspace } from "@repo/features/workspace-wire";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { appPlatform } from "../app-platform.js";
@@ -11,18 +11,23 @@ import { useTaskListCollections } from "../task-list-collections.js";
 import { appStateQuery, selectListedTasks } from "../use-app-state.js";
 import type { RepositoryChooser } from "./repository-chip.js";
 
-type RepositoryTask = Pick<TaskSummary, "workspaceId" | "repository">;
+function repositoryTasksNow(
+  tasks: Iterable<TaskSummary>,
+  workspaceId: string | undefined,
+  workspace: Pick<Workspace, "github"> | undefined,
+): readonly TaskSummary[] {
+  const offered: TaskSummary[] = [];
 
-function useRepositoryTasks(): readonly RepositoryTask[] {
-  const { tasks } = useTaskListCollections();
+  for (const task of tasks) {
+    if (task.repository === null) continue;
 
-  return useLiveQuery((q) =>
-    q
-      .from({ task: tasks })
-      .where(({ task }) => not(isNull(task.repository)))
-      .orderBy(({ task }) => task.createdAt, "desc")
-      .select(({ task }) => ({ workspaceId: task.workspaceId, repository: task.repository })),
-  ).data;
+    if (workspaceId !== undefined && task.workspaceId !== workspaceId) continue;
+
+    if (workspace !== undefined && !workspaceReaches(workspace, task.repository)) continue;
+    offered.push(task);
+  }
+
+  return offered.sort((one, other) => other.createdAt - one.createdAt);
 }
 
 export type RepositoryMenuAsk = { readonly taskId: string; readonly request: number };
@@ -41,27 +46,16 @@ export function useRepositoriesIn(): (workspaceId: string | undefined) => Reposi
   const listed = useQuery({ ...appStateQuery, select: selectListedTasks }).data;
   const pictures = useRepositoryPictures();
   const workspaces = listed?.workspaces;
-  const tasks = useRepositoryTasks();
+  const { tasks } = useTaskListCollections();
   const listStatus = listed?.listStatus;
 
   return useCallback(
     (workspaceId: string | undefined): RepositoryChooser => {
       const workspace = workspaces?.find((each) => each.id === workspaceId);
 
-      const own =
-        workspaceId === undefined
-          ? tasks
-          : tasks.filter((task) => task.workspaceId === workspaceId);
-
-      const offered =
-        workspace === undefined
-          ? own
-          : own.filter(
-              (task) => task.repository !== null && workspaceReaches(workspace, task.repository),
-            );
-
       return {
-        recent: recentRepositories(offered),
+        recent: () =>
+          recentRepositories(repositoryTasksNow(tasks.values(), workspaceId, workspace)),
         reading: listStatus !== TASKS_READ.READY && listStatus !== TASKS_READ.FAILED,
         openGitHub: openRepositoryOnGitHub,
         pictures,

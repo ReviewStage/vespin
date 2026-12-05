@@ -21,15 +21,12 @@ import {
   deleteTaskWords,
   RENAME_FAILED_NOTE,
   renamedTask,
-  renamedTasks,
   SETTLED_STATUS,
   settleOffered,
-  sidebarTasks,
   TASK_MARK,
   TASK_REGION,
   type TaskMark,
 } from "@repo/features/tasks-model";
-import type { TaskListCollections } from "@repo/host/task-list-following";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   ANNOUNCE,
@@ -484,19 +481,13 @@ function standingSubmenus(
 
 function relationDoor(
   tasks: TaskRowTab,
-  listed: TaskListCollections["tasks"],
   writes: TaskRelationWrites,
   task: TaskSummary,
 ): TaskRelationDoor {
-  const ofWorkspace = listed.toArray
-    .filter((each) => each.workspaceId === task.workspaceId)
-    .sort((one, other) => other.createdAt - one.createdAt || (other.id < one.id ? -1 : 1));
-
-  const { pinned, rest } = sidebarTasks(renamedTasks(ofWorkspace, tasks.typedNamesNow()));
-
   return {
     workspaceName: tasks.workspaces.find((each) => each.id === task.workspaceId)?.name ?? "",
-    tasks: [...pinned, ...rest],
+    workspaceId: task.workspaceId,
+    typedNames: tasks.typedNamesNow(),
     onChange: (change) => writes.onSetTaskBlock(task.id, change),
     onSetParent: writes.onSetTaskParent,
   };
@@ -564,7 +555,6 @@ const MORE = "More";
 
 function taskActionGroups(
   tasks: TaskRowTab,
-  listed: TaskListCollections["tasks"],
   writes: TaskRelationWrites,
   task: TaskSummary | undefined,
   taskId: string,
@@ -603,7 +593,7 @@ function taskActionGroups(
       ? []
       : [
           taskRelationMenuPanel(doors.relationId, related, () =>
-            relationDoor(tasks, listed, writes, related),
+            relationDoor(tasks, writes, related),
           ),
         ];
 
@@ -815,7 +805,7 @@ export function useTaskMenuItems(
 
   const groups = (): readonly (readonly MenuEntry[])[] => [
     ...withRowMoves(
-      taskActionGroups(tasks, listed, writes, task, taskId, {
+      taskActionGroups(tasks, writes, task, taskId, {
         rename: doors.rename,
         askDelete: deletion.ask,
         askMove: moving.ask,

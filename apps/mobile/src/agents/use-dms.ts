@@ -16,8 +16,17 @@ import { isManager, managerChatUnread } from "@repo/features/workspace-managers-
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
+import { type HeldValue, heldValue, useHeldValue } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useMemo, useRef } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useDeviceFold } from "../device-folds.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { SIDEBAR_FOLD } from "../sidebar-folds.js";
@@ -131,9 +140,9 @@ function useSteadySorting(workspaceId: string | undefined): ManagerSortControl {
   return useMemo(() => ({ sort, onSort: (next) => choose.current(next) }), [sort]);
 }
 
-export const AgentListContext = createContext<DmsShown | undefined>(undefined);
+export const AgentListContext = createContext<HeldValue<DmsShown> | undefined>(undefined);
 
-export function useAgentListRead(shown: string | undefined): DmsShown {
+function useAgentListRead(shown: string | undefined): DmsShown {
   const workspaceId = useTasksWorkspace()?.id;
   const listed = useWorkspaceManagersRead(workspaceId);
   const managers = useWithPendingManagers(workspaceId, listed.managers);
@@ -244,7 +253,16 @@ export function useAgentListRead(shown: string | undefined): DmsShown {
   }, [list, byAgent, taskById, folds, workspaceId, sorting, read]);
 }
 
-export function useDms(): DmsShown {
+export function useAgentListHeld(shown: string | undefined): HeldValue<DmsShown> {
+  const dms = useAgentListRead(shown);
+  const [held] = useState(() => heldValue(dms));
+
+  useLayoutEffect(() => held.set(dms), [held, dms]);
+
+  return held;
+}
+
+function useAgentListStore(): HeldValue<DmsShown> {
   const held = useContext(AgentListContext);
 
   if (held === undefined) throw new Error("The Agents list stands under AgentListProvider.");
@@ -252,6 +270,10 @@ export function useDms(): DmsShown {
   return held;
 }
 
+export function useDms(): DmsShown {
+  return useHeldValue(useAgentListStore());
+}
+
 export function useDmsBadge(): number {
-  return useDms().unreadCount;
+  return useHeldValue(useAgentListStore(), (dms) => dms.unreadCount);
 }

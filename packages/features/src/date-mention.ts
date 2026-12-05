@@ -673,8 +673,17 @@ export function dateToday(now: number, zone: string): string | undefined {
   return today === undefined ? undefined : isoDay(today);
 }
 
+interface DefaultZoneFormats {
+  readonly getDefaultTimeZone: () => string;
+}
+
 export function readerZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const formats = Intl.DateTimeFormat;
+
+  if (!("getDefaultTimeZone" in formats)) return formats().resolvedOptions().timeZone;
+
+  // SAFETY: an `Intl.DateTimeFormat` that says its default zone is FormatJS's polyfill, whose `getDefaultTimeZone` is the zone a new formatter resolves to.
+  return (formats as DefaultZoneFormats).getDefaultTimeZone();
 }
 
 export const timeZoneSchema = Schema.String.check(

@@ -166,7 +166,6 @@ import {
   useNamedTask,
   useTaskListCollections,
   useTaskListRow,
-  useTaskNames,
 } from "../task-list-collections.js";
 import { showToast } from "../toast.js";
 import { keptKey, useKept } from "../use-kept.js";
@@ -805,11 +804,10 @@ export function FeedThreadsProvider({
 }): React.JSX.Element {
   const [claimed, setClaimed] = useState(NO_CLAIMS);
   const [inboxes] = useState(() => itemInboxes(setClaimed));
-  const taskNames = useTaskNames(tasks.typedNames);
 
   const naming = useMemo(
-    () => ({ tasks: taskNames, models: agents.models }),
-    [taskNames, agents.models],
+    () => ({ typedNames: tasks.typedNames, models: agents.models }),
+    [tasks.typedNames, agents.models],
   );
 
   return (

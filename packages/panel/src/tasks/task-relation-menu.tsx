@@ -14,6 +14,7 @@ import {
   type TaskRelationKind,
   type TaskSummary,
 } from "@repo/features/task-wire";
+import type { TaskNames } from "@repo/features/tasks-model";
 import { taskKey } from "@repo/features/workspace-key";
 import {
   type MenuHead,
@@ -28,6 +29,7 @@ import {
 import { CornerLeftUpIcon, GLYPH, HandIcon, NetworkIcon, OctagonMinusIcon } from "@repo/ui/icons";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { useEffect, useId, useRef, useState } from "react";
+import { useWorkspaceTasksWhileOpen } from "../task-list-collections.js";
 import { useServiceTaskSearch } from "./use-service-task-search.js";
 
 export function TaskRelationIcon({ kind }: { kind: TaskRelationKind }): React.JSX.Element {
@@ -45,7 +47,8 @@ export function TaskRelationIcon({ kind }: { kind: TaskRelationKind }): React.JS
 
 export interface TaskRelationDoor {
   readonly workspaceName: string;
-  readonly tasks: readonly TaskSummary[];
+  readonly workspaceId: string | undefined;
+  readonly typedNames: TaskNames;
   readonly onChange?: ((change: TaskBlockRequest) => void) | undefined;
   readonly onSetParent?: ((taskId: string, parentTaskId: string | null) => void) | undefined;
 }
@@ -75,25 +78,27 @@ function sentKinds(door: TaskRelationDoor): readonly TaskRelationKind[] {
 function relationRows(
   task: TaskRelationSubject,
   door: TaskRelationDoor,
+  tasks: readonly TaskSummary[],
   kind: TaskRelationKind,
 ): readonly MenuRow[] {
-  const byId = new Map(door.tasks.map((each) => [each.id, each]));
+  const byId = new Map(tasks.map((each) => [each.id, each]));
 
-  return door.tasks
-    .filter((each) => each.id !== task.id)
-    .map((each) => {
-      const key = each.number === undefined ? undefined : taskKey(door.workspaceName, each.number);
-      const disabled = relationWhyNot(task, each, kind, byId);
+  return tasks.flatMap((each): MenuRow[] => {
+    if (each.id === task.id) return [];
+    const key = each.number === undefined ? undefined : taskKey(door.workspaceName, each.number);
+    const disabled = relationWhyNot(task, each, kind, byId);
 
-      return {
+    return [
+      {
         id: each.id,
         label: each.name,
         replayMasked: true,
         ...(each.status !== undefined && { icon: <TaskStatusMark status={each.status} /> }),
         ...(key !== undefined && { detail: key, terms: [key] }),
         ...(disabled !== undefined && { disabled }),
-      };
-    });
+      },
+    ];
+  });
 }
 
 function relate(
@@ -160,6 +165,7 @@ export function TaskRelationMenu({
   const kind = opened ?? chosen;
   const [query, setQuery] = useState("");
   useServiceTaskSearch(query, kind !== undefined);
+  const tasks = useWorkspaceTasksWhileOpen(door.typedNames, door.workspaceId, kind !== undefined);
   const place = embedded ? { layer: SEARCHABLE_MENU_LAYER.EMBEDDED } : { align };
 
   if (kind === undefined) {
@@ -204,7 +210,7 @@ export function TaskRelationMenu({
       label={TASK_RELATION_VERBS[kind].head}
       head={head}
       placeholder={TASK_RELATION_SEARCH[kind].find}
-      rows={relationRows(task, door, kind)}
+      rows={relationRows(task, door, tasks, kind)}
       value={undefined}
       noMatch={NO_TASKS_MATCH}
       onQuery={setQuery}

@@ -702,11 +702,12 @@ export function mountPages(start: AutomationsPlace, workspace: Workspace = WORKS
           repositoriesIn: () => ({
             ...base.repositoriesIn(listed.id),
             scope: listed.id,
-            recent: world.noRecent
-              ? []
-              : listed.id === WORKSPACE.id
-                ? ["acme/ledger", "acme/web"]
-                : ["beta/app"],
+            recent: () =>
+              world.noRecent
+                ? []
+                : listed.id === WORKSPACE.id
+                  ? ["acme/ledger", "acme/web"]
+                  : ["beta/app"],
           }),
         },
       },

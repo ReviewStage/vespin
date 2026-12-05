@@ -63,13 +63,7 @@ import { useAutomationsDoor, useVersionHistoryDoor } from "../places/routed-door
 import { renameWrite } from "../rename-write.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor } from "../steady-door.js";
-import {
-  NAMED_ORDER,
-  useNamedTask,
-  useNamedTasksAtRest,
-  useTaskListCollections,
-  useTaskNames,
-} from "../task-list-collections.js";
+import { useNamedTask, useParentTask, useTaskListCollections } from "../task-list-collections.js";
 import { AgentCard, agentSubject } from "../tasks/agent-ref.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import { useChangesPeopleOf } from "../tasks/changes-people.js";
@@ -94,11 +88,7 @@ import { taskLinkDestination, useOfferTaskRename } from "../tasks/task-menu-item
 import type { TaskRelationsDoor } from "../tasks/task-relation-menu.js";
 import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
 import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
-import {
-  parentOf,
-  type TaskRepositoryDoor,
-  type TaskStandingDoor,
-} from "../tasks/task-standing.js";
+import type { TaskRepositoryDoor, TaskStandingDoor } from "../tasks/task-standing.js";
 import { MAIN_TAB, PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
 import { TerminalCommands } from "../tasks/terminal-commands.js";
 import { agentsNow, useTaskAgentName, useTaskPullRequestsOf } from "../tasks/use-agents.js";
@@ -175,8 +165,6 @@ import {
 import { useStandingDoor } from "./task-row-parts.js";
 
 const NO_WAITING: readonly InboxItem[] = [];
-
-const NO_TASKS: readonly TaskSummary[] = [];
 
 const OVERVIEW_INTRO = <PageIntro intro={INTRO.TASK_OVERVIEW} />;
 
@@ -518,10 +506,9 @@ function DescriptionDocument({
 
   const listedOpened = useNamedTask(opened?.id, tasks.typedNames);
   const listedOpen = opened === undefined ? undefined : (listedOpened ?? opened);
+  const parent = useParentTask(listedOpen, tasks.typedNames);
 
   const stranded = useStrandedTaskBanner(tasks, listedOpen);
-
-  const taskNames = useTaskNames(tasks.typedNames);
 
   const openMention = tasks.onShowMention;
   const revealed = tasks.sectionReveal;
@@ -858,14 +845,6 @@ function DescriptionDocument({
   const { onSelect: selectTask, relationMenu } = tasks;
   const { onSetTaskBlock, onSetTaskParent } = relationWrites;
 
-  const ofWorkspace = useNamedTasksAtRest(
-    tasks.typedNames,
-    NAMED_ORDER.PINNED_FIRST,
-    openedWorkspace,
-  );
-
-  const blockTasks = openedWorkspace === undefined ? NO_TASKS : ofWorkspace;
-
   const openTask = useSteadyDoor(selectTask);
 
   const changeBlock = useSteadyDoor(
@@ -894,13 +873,14 @@ function DescriptionDocument({
   const relations = useMemo<TaskRelationsDoor>(
     () => ({
       workspaceName,
-      tasks: blockTasks,
+      workspaceId: openedWorkspace,
+      typedNames: tasks.typedNames,
       onChange: changeBlock,
       onSetParent: setParent,
       ask: relationAsk,
       onAsked: setAnsweredRelation,
     }),
-    [workspaceName, blockTasks, changeBlock, setParent, relationAsk],
+    [workspaceName, openedWorkspace, tasks.typedNames, changeBlock, setParent, relationAsk],
   );
 
   const standing = useMemo<TaskStandingDoor>(
@@ -908,7 +888,7 @@ function DescriptionDocument({
       workspaceName,
       onSet: setStanding,
       repository: repositoryDoor,
-      tasks: blockTasks,
+      typedNames: tasks.typedNames,
       onOpenTask: openTask,
       relations,
       inSight: descriptionShown,
@@ -918,7 +898,7 @@ function DescriptionDocument({
       workspaceName,
       setStanding,
       repositoryDoor,
-      blockTasks,
+      tasks.typedNames,
       openTask,
       relations,
       descriptionShown,
@@ -1080,7 +1060,7 @@ function DescriptionDocument({
     workspace,
     read?.description.body,
     { pages, agents },
-    { tasks: taskNames, models: tasks.agents.models },
+    { typedNames: tasks.typedNames, models: tasks.agents.models },
     {
       onOpenTask: openMention,
       onOpenFile: openMentionedFileDoor,
@@ -1263,8 +1243,6 @@ function DescriptionDocument({
       : pane === TASK_PANE.PANEL
         ? screenBack(columnLabel ?? planLabel, sidePanel.onToggle)
         : screenBack(planLabel, backToDetails);
-
-  const parent = parentOf(listed, blockTasks);
 
   const shownGroups = (opener: HTMLElement): readonly (readonly MenuEntry[])[] =>
     pane === TASK_PANE.OVERVIEW

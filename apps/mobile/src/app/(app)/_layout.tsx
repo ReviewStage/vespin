@@ -97,17 +97,13 @@ function screenLayout({
   return lifted ? <ElevatedGround>{placed}</ElevatedGround> : placed;
 }
 
-export default function GuardedScreens() {
-  const { data: signedIn = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => state.account.status === ACCOUNT_STATUS.SIGNED_IN,
-  });
-
-  const { data: updateNeeded = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => state.network.updateNeeded === true,
-  });
-
+function RootKept({
+  signedIn,
+  updateNeeded,
+}: {
+  readonly signedIn: boolean;
+  readonly updateNeeded: boolean;
+}) {
   useAppNotReadyCount(signedIn && !updateNeeded);
   useLaunchLoadCount();
   useResumeLoadCount();
@@ -133,6 +129,21 @@ export default function GuardedScreens() {
   useRefusedStartsKept();
   useShareSheet(updateNeeded);
   useHostConnectLink(signedIn && !updateNeeded);
+
+  return null;
+}
+
+export default function GuardedScreens() {
+  const { data: signedIn = false } = useQuery({
+    ...appStateQuery,
+    select: (state) => state.account.status === ACCOUNT_STATUS.SIGNED_IN,
+  });
+
+  const { data: updateNeeded = false } = useQuery({
+    ...appStateQuery,
+    select: (state) => state.network.updateNeeded === true,
+  });
+
   const app = signedIn && !updateNeeded;
   const gate = useSetupGate(app);
   const tabsStand = app && gate === SETUP_GATE.NONE;
@@ -252,6 +263,7 @@ export default function GuardedScreens() {
           <Stack.Screen name="update-needed" options={{ gestureEnabled: false }} />
         </Stack.Protected>
       </Stack>
+      <RootKept signedIn={signedIn} updateNeeded={updateNeeded} />
     </>
   );
 }

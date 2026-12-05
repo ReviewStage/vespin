@@ -3,9 +3,9 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 
-const KEPT_MOST = 4;
+const KEPT_CHARACTERS_MOST = 500_000;
 
-const KEPT = new Map<string, Root>();
+const KEPT = { trees: new Map<string, Root>(), characters: 0 };
 
 export function markdownTree(text: string): Root {
   return fromMarkdown(text, {
@@ -15,29 +15,25 @@ export function markdownTree(text: string): Root {
 }
 
 export function markdownTreeKept(text: string): boolean {
-  return KEPT.has(text);
-}
-
-export function keptMarkdownTree(text: string): Root {
-  const kept = KEPT.get(text);
-
-  if (kept !== undefined) {
-    KEPT.delete(text);
-    KEPT.set(text, kept);
-
-    return kept;
-  }
-
-  const tree = markdownTree(text);
-  keepMarkdownTree(text, tree);
-
-  return tree;
+  return KEPT.trees.has(text);
 }
 
 export function keepMarkdownTree(text: string, tree: Root): void {
-  KEPT.delete(text);
-  KEPT.set(text, tree);
-  const oldest = KEPT.size > KEPT_MOST ? KEPT.keys().next().value : undefined;
+  if (KEPT.trees.delete(text)) KEPT.characters -= text.length;
+  KEPT.trees.set(text, tree);
+  KEPT.characters += text.length;
 
-  if (oldest !== undefined) KEPT.delete(oldest);
+  for (const oldest of KEPT.trees.keys()) {
+    if (KEPT.characters <= KEPT_CHARACTERS_MOST || oldest === text) return;
+    KEPT.trees.delete(oldest);
+    KEPT.characters -= oldest.length;
+  }
+}
+
+export function keptMarkdownTree(text: string): Root {
+  const kept = KEPT.trees.get(text);
+  const tree = kept ?? markdownTree(text);
+  keepMarkdownTree(text, tree);
+
+  return tree;
 }

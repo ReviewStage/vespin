@@ -10,6 +10,7 @@ import type { MentionHolder } from "@repo/features/mention-holder";
 import { type MentionPlace, sectionAnchors } from "@repo/features/mention-link";
 import type { CatalogModel } from "@repo/features/models-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
+import { renamedTask, type TaskNames } from "@repo/features/tasks-model";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import type { TaskListCollections } from "@repo/host/task-list-following";
@@ -138,7 +139,7 @@ function tasklessMentions(
 }
 
 export interface MentionNaming {
-  readonly tasks: readonly { readonly id: string; readonly name: string }[];
+  readonly typedNames: TaskNames;
   readonly models: readonly CatalogModel[] | undefined;
 }
 
@@ -160,7 +161,7 @@ export function useTasklessMentions(
   onOpenTask: MentionDoors["onOpenTask"],
   onOpenFile?: MentionDoors["onOpenFile"],
 ): TaskMentionsValue | undefined {
-  const readAgents = useMentionAgentsReader(place?.workspaceId, naming.tasks, naming.models);
+  const readAgents = useMentionAgentsReader(place?.workspaceId, naming.typedNames, naming.models);
   const workspace = place?.workspace;
   const workspaceId = place?.workspaceId;
   const repository = place?.repository ?? null;
@@ -213,7 +214,7 @@ export function SharedMentionsProvider({
   const workspaceId = workspace?.id;
   const listedSlug = workspace?.slug;
   const { models } = naming;
-  const readAgents = useMentionAgentsReader(workspaceId, naming.tasks, models);
+  const readAgents = useMentionAgentsReader(workspaceId, naming.typedNames, models);
 
   const value = useMemo<SharedMentions>(
     () => ({
@@ -456,7 +457,7 @@ export function useHeldTaskMentions(
   naming: MentionNaming,
   doors: HeldTaskDoors,
 ): TaskMentionsValue | undefined {
-  const readAgents = useMentionAgentsReader(task?.workspaceId, naming.tasks, naming.models);
+  const readAgents = useMentionAgentsReader(task?.workspaceId, naming.typedNames, naming.models);
   const { pages, agents } = held;
   const { onOpenTask, onOpenFile, onOpenTurnChanges, agentOf, pullRequestOf } = doors;
 
@@ -505,7 +506,7 @@ function mentionablePullRequests(
 
 export function mentionableAgent(
   agent: AgentSummary,
-  names: ReadonlyMap<string, string>,
+  names: Pick<ReadonlyMap<string, string>, "get">,
   models: readonly CatalogModel[] | undefined,
 ): MentionableAgent {
   const name = agentName(agent, models);
@@ -524,7 +525,7 @@ export function mentionableAgent(
 
 function useMentionAgentsReader(
   workspaceId: string | undefined,
-  tasks: readonly { readonly id: string; readonly name: string }[],
+  typedNames: TaskNames,
   models: readonly CatalogModel[] | undefined,
 ): MentionAgentsReader | undefined {
   const queryClient = useQueryClient();
@@ -532,15 +533,23 @@ function useMentionAgentsReader(
   const collections = useTaskListCollections();
   const listed = useAgentsListed();
   const listFailed = workspaceId !== undefined && listed === AGENTS_LISTED.FAILED;
-  const naming = useRef({ tasks, models });
-  naming.current = { tasks, models };
+  const naming = useRef({ typedNames, models });
+  naming.current = { typedNames, models };
 
   const read = useCallback<MentionAgentsReader>(
     (words) => {
       if (workspaceId === undefined) return Promise.resolve(NO_AGENTS);
 
       const offered = (agents: readonly AgentSummary[]) => {
-        const names = new Map(naming.current.tasks.map((task) => [task.id, task.name]));
+        const names = {
+          get: (taskId: string) => {
+            const task = collections.tasks.get(taskId);
+
+            return task === undefined
+              ? undefined
+              : renamedTask(task, naming.current.typedNames).name;
+          },
+        };
 
         return agents.map((agent) => mentionableAgent(agent, names, naming.current.models));
       };

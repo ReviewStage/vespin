@@ -33,7 +33,7 @@ import {
 import { Stack, usePathname, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { FaceAsking } from "../agents/face-ask.js";
-import { AgentListContext, type DmsShown, useAgentListRead, useDms } from "../agents/use-dms.js";
+import { AgentListContext, type DmsShown, useAgentListHeld, useDms } from "../agents/use-dms.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
@@ -428,7 +428,7 @@ export function DmsListScreen() {
 }
 
 export function AgentListProvider({ children }: { readonly children: ReactNode }) {
-  const dms = useAgentListRead(useShownAgent());
+  const held = useAgentListHeld(useShownAgent());
 
-  return <AgentListContext value={dms}>{children}</AgentListContext>;
+  return <AgentListContext value={held}>{children}</AgentListContext>;
 }
