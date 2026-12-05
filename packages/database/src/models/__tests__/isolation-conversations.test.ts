@@ -23,6 +23,7 @@ import { conversations, messages, turns } from "../../schemas/storage.js";
 import {
   CONVERSATION_KIND,
   CONVERSATION_RUNTIME,
+  type ConversationKind,
   MESSAGE_SENDER,
 } from "../../storage-vocabulary.js";
 import { getTestDB, openAccount, startTask } from "../../testing/index.js";
@@ -973,7 +974,7 @@ it.layer(getTestDB())(
         bash: wireValidatedTool("Runs a command.", Schema.Struct({ command: Schema.String })),
       };
 
-      const openConversation = (kind: (typeof CONVERSATION_KIND)[keyof typeof CONVERSATION_KIND]) =>
+      const openConversation = (kind: ConversationKind) =>
         Effect.gen(function* () {
           const db = yield* Database;
           const userId = `user-${randomUUID()}`;

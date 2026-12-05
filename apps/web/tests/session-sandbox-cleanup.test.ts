@@ -5,7 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { user } from "@repo/database/schemas/auth";
 import { conversations } from "@repo/database/schemas/storage";
-import { CONVERSATION_KIND } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_KIND, type ConversationKind } from "@repo/database/storage-vocabulary";
 import { getTestDB } from "@repo/database/testing";
 import { Effect } from "effect";
 
@@ -20,7 +20,7 @@ const openUser = Effect.gen(function* () {
 const openConversation = (
   userId: string,
   options: {
-    readonly kind: (typeof CONVERSATION_KIND)[keyof typeof CONVERSATION_KIND];
+    readonly kind: ConversationKind;
     readonly sessionId?: string;
   },
 ) =>

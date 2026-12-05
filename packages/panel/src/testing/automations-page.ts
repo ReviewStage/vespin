@@ -2,6 +2,7 @@ import type { AgentSummary, ListedAgent } from "@repo/features/agent-wire";
 import {
   AUTOMATION_CALL_FAILURE,
   AUTOMATION_FOLLOW,
+  type AutomationCallFailure,
   type AutomationCreateParams,
   type AutomationWorkspaceRunsOlderView,
 } from "@repo/features/automation-view";
@@ -236,10 +237,8 @@ class AutomationsWorld {
   runsAsked: string[] = [];
   runsHeld = false;
   runHeld = false;
-  answerRun:
-    | ((failure: (typeof AUTOMATION_CALL_FAILURE)[keyof typeof AUTOMATION_CALL_FAILURE]) => void)
-    | undefined;
-  runRefusal: (typeof AUTOMATION_CALL_FAILURE)[keyof typeof AUTOMATION_CALL_FAILURE] | undefined;
+  answerRun: ((failure: AutomationCallFailure) => void) | undefined;
+  runRefusal: AutomationCallFailure | undefined;
   agentsOpened: string[] = [];
   agentsShown: string[] = [];
   liveAgents: ListedAgent[] | undefined;
@@ -265,8 +264,8 @@ class AutomationsWorld {
   workspaceIntegrations: AppWorkspaceIntegrations = NO_KEYS_HELD;
   deliverIntegrations: HostReadsHanded["deliverIntegrations"] = () => undefined;
   sentryInstalls: string[] = [];
-  changeRefusal: (typeof AUTOMATION_CALL_FAILURE)[keyof typeof AUTOMATION_CALL_FAILURE] | undefined;
-  deleteRefusal: (typeof AUTOMATION_CALL_FAILURE)[keyof typeof AUTOMATION_CALL_FAILURE] | undefined;
+  changeRefusal: AutomationCallFailure | undefined;
+  deleteRefusal: AutomationCallFailure | undefined;
   secretsAsked: string[] = [];
   copied: string[] = [];
   feedbackAbout: Experiment[] = [];

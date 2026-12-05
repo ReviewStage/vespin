@@ -111,6 +111,8 @@ export const TASKS_READ = {
   FAILED: "failed",
 } as const;
 
+export type TasksRead = (typeof TASKS_READ)[keyof typeof TASKS_READ];
+
 const tasksReadSchema = EffectSchema.Literals(Object.values(TASKS_READ));
 
 export const HOST_LIVE = {

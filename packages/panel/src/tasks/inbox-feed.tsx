@@ -84,7 +84,7 @@ import {
   newLineHolds,
   newLineOf,
 } from "@repo/features/new-line-model";
-import { READ_MARK } from "@repo/features/read-mark";
+import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type ShownHolds, type ShownReply, shownHolds } from "@repo/features/shown-replies-model";
 import { readFailedWords, readingWords } from "@repo/features/words";
@@ -276,7 +276,7 @@ interface FeedActs {
   readonly marks: InboxReadMarks;
   readonly markAgent: (input: {
     readonly agentId: string;
-    readonly readMark: (typeof READ_MARK)[keyof typeof READ_MARK];
+    readonly readMark: ReadMark;
     readonly unreadFrom?: { readonly messageId: string; readonly sentAt: number };
     readonly thread?: string;
   }) => void;

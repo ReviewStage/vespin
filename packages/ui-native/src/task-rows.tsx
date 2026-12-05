@@ -107,7 +107,7 @@ import {
   ROW_MIN_HEIGHT,
   SPACE,
 } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
 
 const WORDS_SKELETON = {
   LINES: [
@@ -146,7 +146,7 @@ const LINK_HEAD_LOOK = {
 const LINK_GLYPH_STYLE = {
   [LINK_ROW_LOOK.LIST]: TYPE_ROLE.ROW_LINE,
   [LINK_ROW_LOOK.HOME]: TYPE_ROLE.ROW_TITLE,
-} as const satisfies Record<LinkRowLook, (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE]>;
+} as const satisfies Record<LinkRowLook, TypeRole>;
 
 function linkInk(colors: BrandColors, tone: LinkRowTone): string {
   if (tone === LINK_ROW_TONE.ATTENTION) return colors.ATTENTION;
@@ -183,7 +183,7 @@ function LeadGlyph({
 }: {
   readonly symbol: Glyph;
   readonly ink: string;
-  readonly textStyle?: (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE];
+  readonly textStyle?: TypeRole;
 }) {
   const drawn = useImageInk(ink);
 
