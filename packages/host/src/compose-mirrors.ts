@@ -132,10 +132,12 @@ const readMirrorFrame = readEither(Schema.fromJsonString(Schema.toEncoded(mirror
   excess: EXCESS_KEYS.DROP,
 });
 
-// SAFETY: where the engine ships `Uint8Array.fromBase64`, it answers a Uint8Array or throws on text that is not base64.
-const nativeBytesOf = Reflect.get(Uint8Array, "fromBase64") as
-  | ((text: string) => Uint8Array)
-  | undefined;
+interface Base64Bytes {
+  readonly BYTES_PER_ELEMENT: number;
+  readonly fromBase64?: (text: string) => Uint8Array;
+}
+
+const base64Bytes: Base64Bytes = Uint8Array;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -228,10 +230,10 @@ function tunnelAddress(socketOrigin: string, agentId: string): string {
 }
 
 function bytesOf(base64: string): Uint8Array | undefined {
-  if (nativeBytesOf === undefined) return Result.getOrUndefined(Base64.decode(base64));
+  if (base64Bytes.fromBase64 === undefined) return Result.getOrUndefined(Base64.decode(base64));
 
   try {
-    return nativeBytesOf.call(Uint8Array, base64);
+    return base64Bytes.fromBase64(base64);
   } catch {
     return undefined;
   }
