@@ -40,12 +40,14 @@ import {
   createContext,
   type RefObject,
   useContext,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { ACTOR_SIZE, actorMarkWidth } from "../actor-ref.js";
 import { useAdminView } from "../admin/admin-route.js";
 import { AdminCollectionPage, AdminPlaceFrameProvider } from "../admin/chrome/page-header.js";
@@ -568,13 +570,19 @@ function usePageKept(open: boolean, workspaceId: string | undefined, standing: b
   return standing && keptFor.current !== undefined && keptFor.current === workspaceId;
 }
 
+function sameLook(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((each, at) => Object.is(each, b[at]));
+}
+
 function KeptPage({
   shown,
+  look,
   chipCards,
   mentionedAgents,
   children,
 }: {
   shown: boolean;
+  look: readonly unknown[];
   chipCards: React.ComponentProps<typeof ChipCards>["value"];
   mentionedAgents: React.ComponentProps<typeof MentionedAgents>["value"];
   children: React.ReactNode;
@@ -585,11 +593,41 @@ function KeptPage({
     </MentionedAgents>
   );
 
-  const held = useRef(page);
+  const held = useRef({ page, look });
+  const settled = useDeferredValue(shown);
+  const [pressed, setPressed] = useState(false);
 
-  if (shown) held.current = page;
+  if (!shown && pressed) setPressed(false);
 
-  return <Activity mode={shown ? "visible" : "hidden"}>{held.current}</Activity>;
+  if (shown && (settled || pressed || !sameLook(held.current.look, look))) {
+    held.current = { page, look };
+  }
+
+  const behind = shown && held.current.page !== page;
+  const area = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    const within = area.current;
+
+    if (!behind || within === null) return undefined;
+    const catchUp = () => flushSync(() => setPressed(true));
+
+    within.addEventListener("pointerdown", catchUp, true);
+    window.addEventListener("keydown", catchUp, true);
+
+    return () => {
+      within.removeEventListener("pointerdown", catchUp, true);
+      window.removeEventListener("keydown", catchUp, true);
+    };
+  }, [behind]);
+
+  return (
+    <Activity mode={shown ? "visible" : "hidden"}>
+      <div ref={area} className="contents">
+        {held.current.page}
+      </div>
+    </Activity>
+  );
 }
 
 interface ShellPlacesInput {
@@ -984,7 +1022,24 @@ export function ShellPlaces(): React.JSX.Element {
               </ChipCards>
             </MentionedAgents>
             {inboxOpen || inboxKept ? (
-              <KeptPage shown={inboxOpen} chipCards={chipCards} mentionedAgents={mentionedAgents}>
+              <KeptPage
+                shown={inboxOpen}
+                look={[
+                  room,
+                  tasks.shown,
+                  tasks.sidePanel.open,
+                  tasks.sidePanel.fullScreen,
+                  tasks.sidePanel.width,
+                  tasks.typedNames,
+                  tasks.agents.models,
+                  tasks.agentsCarried,
+                  tasks.listKept,
+                  tasks.listRead,
+                  tasks.listFailed,
+                ]}
+                chipCards={chipCards}
+                mentionedAgents={mentionedAgents}
+              >
                 <DesktopInbox tasks={tasks} room={room} phoneStart={phoneAccount} />
               </KeptPage>
             ) : null}

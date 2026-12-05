@@ -7,7 +7,7 @@ import type { NewLineMark } from "@repo/features/new-line-model";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { FILL_ELEMENT, Fill, TOOLBAR_CORNERS, TOOLBAR_INSET, Toolbar } from "@repo/ui";
 import { STRIP_TAB_KIND, type StripTab, type ThreadStripTab } from "@repo/ui/tab-strip-model";
-import { memo, useCallback, useMemo, useRef } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
 import { MemberDirectory } from "../member-directory.js";
@@ -93,7 +93,13 @@ export const DesktopInbox = memo(function DesktopInbox({
   const openedUnread = useRef(new Map<string, boolean>());
   const openedMarks = useRef(new Map<string, Map<string, NewLineMark>>());
 
-  const viewThread = ({ tab, unread, mark }: ViewedThread) => {
+  const pressing = useRef({ sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus });
+
+  useLayoutEffect(() => {
+    pressing.current = { sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus };
+  });
+
+  const viewThread = useCallback(({ tab, unread, mark }: ViewedThread) => {
     if (tab.kind === STRIP_TAB_KIND.INBOX_THREAD) openedUnread.current.set(tab.inboxThread, unread);
 
     if (tab.kind === STRIP_TAB_KIND.THREAD && mark !== undefined) {
@@ -102,11 +108,8 @@ export const DesktopInbox = memo(function DesktopInbox({
       openedMarks.current.set(tab.manager, byRoot);
     }
 
-    pressTab(
-      { sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus },
-      { kind: TAB_PRESS.PANEL, tab },
-    );
-  };
+    pressTab(pressing.current, { kind: TAB_PRESS.PANEL, tab });
+  }, []);
 
   const openingOf = (tab: ThreadStripTab): ThreadOpening | undefined => {
     const byRoot = openedMarks.current.get(tab.manager);
