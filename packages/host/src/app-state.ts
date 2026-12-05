@@ -1432,6 +1432,24 @@ export interface TaskListDelivery {
   readonly version: number;
   readonly whole?: TaskListParts;
   readonly moved?: readonly TaskListPartMoved[];
+  readonly more?: true;
+  readonly answered?: number;
+}
+
+export const taskListRowsWantedSchema = Schema.Struct({
+  agentIds: Schema.Array(Schema.String),
+  agentsOfTasks: Schema.Array(Schema.String),
+});
+
+export type TaskListRowsWanted = typeof taskListRowsWantedSchema.Type;
+
+export interface TaskListPagesHeard {
+  readonly more: boolean;
+  readonly answered: number;
+}
+
+export interface TaskListPaged extends TaskListPagesHeard {
+  readonly parts: TaskListParts;
 }
 
 export function taskListDelivery(
@@ -1452,7 +1470,29 @@ export function taskListDelivery(
   return moved.length === 0 ? undefined : { version, moved };
 }
 
-export type AppStateRead = AppStateSnapshot & { readonly taskList?: TaskListParts };
+export function pagedTaskListDelivery(
+  sent: TaskListPaged | undefined,
+  next: TaskListPaged,
+  version: number,
+): TaskListDelivery | undefined {
+  const rows = taskListDelivery(sent?.parts, next.parts, version);
+  const unmoved = sent?.more === next.more && sent.answered === next.answered;
+
+  if (rows === undefined && unmoved) return undefined;
+
+  return {
+    ...rows,
+    version,
+    ...(next.more ? { more: true } : undefined),
+    ...(next.answered === 0 ? undefined : { answered: next.answered }),
+  };
+}
+
+export type AppStateRead = AppStateSnapshot & {
+  readonly taskList?: TaskListParts;
+  readonly taskListMore?: true;
+  readonly taskListAnswered?: number;
+};
 
 export function withoutPanelReads(state: AppStateSnapshot): AppStateSnapshot {
   return {

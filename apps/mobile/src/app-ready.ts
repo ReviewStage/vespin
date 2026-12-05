@@ -11,6 +11,7 @@ import {
   type ProductReadState,
   productLaunchSeconds,
   productSessionCountBucket,
+  productThreadCount,
 } from "@repo/features/analytics";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { TASKS_READ } from "@repo/features/tasks-view";
@@ -19,6 +20,7 @@ import { atForeground } from "@repo/runtime/effect";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import { File, Paths } from "expo-file-system";
+import { useIsFocused } from "expo-router";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { AppState, Settings } from "react-native";
 import { finishLaunchTrace } from "./crash-reports.js";
@@ -27,6 +29,7 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { hostStateRootIn } from "./host/expo-file-system.js";
 import { useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
+import { inboxThreadsKept } from "./inbox/inbox-threads-kept.js";
 import {
   hearLaunchPhases,
   LAUNCH_PHASE,
@@ -219,6 +222,7 @@ function useReadyCount(
   shown: boolean,
   landing: ProductLanding | undefined,
   rowsKept: boolean | undefined,
+  failed: boolean,
 ): void {
   const count = useHostCount();
 
@@ -242,6 +246,13 @@ function useReadyCount(
 
     return () => cancelAnimationFrame(frame);
   }, [shown]);
+
+  useEffect(() => {
+    if (!failed) return undefined;
+    const frame = requestAnimationFrame(() => noteLaunchPhase(LAUNCH_PHASE.FRONT_FAILED));
+
+    return () => cancelAnimationFrame(frame);
+  }, [failed]);
 
   const { data: inboxKept = false } = useQuery({
     ...appStateQuery,
@@ -350,6 +361,8 @@ function useReadyCount(
       );
     }
 
+    const threads = inboxThreadsKept();
+
     count(PRODUCT_SURFACE_EVENT.APP_READY, {
       launch_seconds: productLaunchSeconds(elapsed),
       ...(fromProcess === undefined
@@ -373,6 +386,7 @@ function useReadyCount(
       ...(after === PRODUCT_READY_AFTER.SIGN_IN
         ? undefined
         : { deliveries: productSessionCountBucket(launchDelivered()) }),
+      ...(threads === undefined ? undefined : { inbox_threads: productThreadCount(threads) }),
       ...(stood === undefined ? undefined : { standing_seconds: productLaunchSeconds(stood) }),
       ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),
       first_rows: firstShownKept ? PRODUCT_FIRST_ROWS.KEPT : PRODUCT_FIRST_ROWS.FEED,
@@ -385,15 +399,19 @@ function useReadyCount(
 export function useAppReadyCount(
   shown: boolean,
   landing: ProductLanding | undefined,
-  rowsKept?: boolean,
+  rowsKept: boolean | undefined,
+  failed: boolean,
 ): void {
+  const inFront = useIsFocused();
+
   useLayoutEffect(() => {
+    if (!inFront) return undefined;
     shiftClaims(1);
 
     return () => shiftClaims(-1);
-  }, []);
+  }, [inFront]);
 
-  useReadyCount(shown, landing, rowsKept);
+  useReadyCount(inFront && shown, inFront ? landing : undefined, rowsKept, inFront && failed);
 }
 
 export function useAppReadyFallback(waiting: boolean): void {
@@ -414,7 +432,7 @@ export function useAppReadyFallback(waiting: boolean): void {
 
   const shown = open && settled;
 
-  useReadyCount(shown, shown ? PRODUCT_LANDING.OTHER : undefined, undefined);
+  useReadyCount(shown, shown ? PRODUCT_LANDING.OTHER : undefined, undefined, false);
 }
 
 export function useAppNotReadyCount(signedIn: boolean): void {

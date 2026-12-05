@@ -187,26 +187,60 @@ function windowMessageOf(
   };
 }
 
-export function windowMessagesOf(
+interface BuiltMessage {
+  readonly parts: readonly TranscriptWindowPartRow[];
+  readonly message: AgentTranscriptMessage;
+}
+
+function sameParts(
+  built: readonly TranscriptWindowPartRow[],
+  parts: readonly TranscriptWindowPartRow[],
+): boolean {
+  return built.length === parts.length && built.every((part, at) => part === parts[at]);
+}
+
+export type WindowMessages = (
   rows: readonly TranscriptWindowRow[],
   partRows: readonly TranscriptWindowPartRow[],
-): readonly AgentTranscriptMessage[] {
-  const partsOf = new Map<string, TranscriptWindowPartRow[]>();
+) => readonly AgentTranscriptMessage[];
 
-  for (const each of partRows) {
-    const held = partsOf.get(each.messageId);
+export function keptWindowMessages(): WindowMessages {
+  let built = new WeakMap<TranscriptWindowRow, BuiltMessage>();
 
-    if (held === undefined) partsOf.set(each.messageId, [each]);
-    else held.push(each);
-  }
+  return (rows, partRows) => {
+    const partsOf = new Map<string, TranscriptWindowPartRow[]>();
 
-  return rows
-    .toSorted((a, b) => a.seq - b.seq)
-    .flatMap((row) => {
-      const parts = partsOf.get(row.id) ?? [];
+    for (const each of partRows) {
+      const held = partsOf.get(each.messageId);
 
-      return parts.length === row.partCount ? [windowMessageOf(row, parts)] : [];
-    });
+      if (held === undefined) partsOf.set(each.messageId, [each]);
+      else held.push(each);
+    }
+
+    const next = new WeakMap<TranscriptWindowRow, BuiltMessage>();
+
+    const messages = rows
+      .toSorted((a, b) => a.seq - b.seq)
+      .flatMap((row) => {
+        const parts = partsOf.get(row.id) ?? [];
+
+        if (parts.length !== row.partCount) return [];
+        const was = built.get(row);
+
+        const message =
+          was !== undefined && sameParts(was.parts, parts)
+            ? was.message
+            : windowMessageOf(row, parts);
+
+        next.set(row, { parts, message });
+
+        return [message];
+      });
+
+    built = next;
+
+    return messages;
+  };
 }
 
 interface WindowRows {

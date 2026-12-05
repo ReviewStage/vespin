@@ -11,6 +11,7 @@ import {
   confirmWrite,
   FOLLOW_BACKOFF,
   FOLLOW_RESEAL,
+  firstRead,
   type LiveFailure,
   type TxWait,
 } from "./live-follow.js";
@@ -190,7 +191,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
           );
 
     const attempt = Effect.gen(function* () {
-      const sealed = yield* seal(false);
+      const sealed = yield* firstRead(seal(false));
 
       if ("failure" in sealed) return yield* Effect.fail(sealed);
       entry.seen = true;

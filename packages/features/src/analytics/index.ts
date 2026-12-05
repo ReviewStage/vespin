@@ -100,5 +100,6 @@ export {
   productResumeCounted,
   productReturnHeld,
   productSessionCountBucket,
+  productThreadCount,
   type RecordProductEvent,
 } from "./product-events.js";

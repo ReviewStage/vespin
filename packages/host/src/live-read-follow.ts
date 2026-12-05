@@ -12,6 +12,8 @@ import { Effect, type Schema } from "effect";
 import { drawnAtEdges, type HeldAnswers } from "./live-collection.js";
 import {
   confirmWrite,
+  type FirstRead,
+  firstRead,
   followTakingRows,
   LIVE_GONE,
   restarting,
@@ -24,14 +26,15 @@ export interface LiveReadUnanswered {
   readonly cause?: FailureFacts;
 }
 
-export interface LiveReadFollow<Part extends string, Row extends object, Answer, Drawn> {
+export interface LiveReadFollow<Part extends string, Row extends object, Answer, Drawn, Beside> {
   readonly seal: (poll: boolean, after?: string) => Effect.Effect<Answer | LiveReadUnanswered>;
   readonly rows: Schema.Decoder<{ readonly [Name in Part]: readonly Row[] }>;
   readonly part: Part;
   readonly pool: EntityPool;
   readonly kind: RowKind<Row, FieldChange<Row>>;
   readonly endsFollow: (failure: string) => boolean;
-  readonly draw: (rows: readonly Row[], first: Answer, now: number) => Drawn;
+  readonly beside: (first: Answer) => Beside;
+  readonly draw: (rows: readonly Row[], beside: Beside, now: number) => Drawn;
   readonly edge?: (rows: readonly Row[], now: number) => number | undefined;
   readonly adopts?: (row: Row) => boolean;
 }
@@ -41,15 +44,16 @@ export function followLiveRead<
   Row extends object,
   Answer extends SealedRead<Part>,
   Drawn,
+  Beside,
 >(
-  read: LiveReadFollow<Part, Row, Answer, Drawn>,
+  read: LiveReadFollow<Part, Row, Answer, Drawn, Beside>,
   answers: HeldAnswers<Drawn>,
 ): Effect.Effect<void> {
   const ends = (failure: string) => failure === LIVE_SIGNED_OUT.failure || read.endsFollow(failure);
 
   const attempt = Effect.scoped(
     Effect.gen(function* () {
-      const first = yield* read.seal(false);
+      const first: FirstRead<Answer> | LiveReadUnanswered = yield* firstRead(read.seal(false));
 
       if ("failure" in first) {
         if (first.failure === LIVE_SIGNED_OUT.failure) return false;
@@ -68,11 +72,12 @@ export function followLiveRead<
       let wait: TxWait | undefined;
       let answered = false;
       let endedBy: LiveReadUnanswered | undefined;
+      const beside = read.beside(first.peek());
 
       const drawn: Effect.Effect<void> = yield* drawnAtEdges((now) => {
         if (!answered) return undefined;
         const rows = held.rows();
-        answers.answered(read.draw(rows, first, now), () => read.draw(held.synced(), first, now));
+        answers.answered(read.draw(rows, beside, now), () => read.draw(held.synced(), beside, now));
 
         return read.edge?.(rows, now);
       });

@@ -75,3 +75,21 @@ it("a window's first push after its whole read carries what moved since, and onl
   const listMoved = delivery.taskList?.moved?.flatMap((move) => ("rows" in move ? move.rows : []));
   assert.deepEqual(listMoved, [SECOND]);
 });
+
+it("a window's read leaves an earlier stream of the same window to push the whole", async () => {
+  const app = new AppStateStore(initialAppState(RUN, true, []), Context.empty());
+  const pushes = new WindowPushes<string>();
+  const earlier = pushes.stream(WINDOW, undefined);
+  pushes.stream(WINDOW, undefined);
+  pushes.readWhole(WINDOW, documentOf(app), app.taskList());
+
+  app.update({ network: { online: false, reachable: false } });
+  publish(pushes, app);
+
+  const pushed = await earlier.next();
+  assert.equal(pushed.done, false);
+  const event: PushEvent = pushed.value;
+
+  if (event.push !== PUSH.APP_STATE) return assert.fail("an app state push");
+  assert.deepEqual({ ...event.payload.entries, version: event.payload.version }, documentOf(app));
+});

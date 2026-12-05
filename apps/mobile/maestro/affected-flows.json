@@ -93,6 +93,7 @@
         "paths": [
           "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/_layout.tsx",
           "packages/ui-native/src/frozen-when-hidden.tsx",
+          "apps/mobile/src/tab-prepare.ts",
           "apps/mobile/src/agents/chief-ask.ts",
           "apps/mobile/maestro/accessibility.yaml",
           "apps/mobile/maestro/answer-unpick.yaml",
@@ -202,6 +203,7 @@
       "paths": [
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/_layout.tsx",
         "packages/ui-native/src/frozen-when-hidden.tsx",
+        "apps/mobile/src/tab-prepare.ts",
         "apps/mobile/maestro/tabs-frozen-keep.yaml"
       ],
       "flows": [

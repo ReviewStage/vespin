@@ -181,8 +181,14 @@ these does:
   node tools/bench/bench.ts --build after=http://localhost:4311 \
     --scene "back=$STAGE" --press 'back=.sidebar-places > button:first-child' \
     --back 'back=section[aria-label="Inbox"] button.ui-inline-ref' \
-    --warm 3 --steps 10 --settle 400 --rounds 3
+    --warm 3 --steps 10 --settle 400 --rounds 3 \
+    --expect back=FeedEntryCard:5 --expect-drawn back=AgentComposer:15
   ```
+
+  Back shows the kept Inbox as it stood: its near cards redraw a few times
+  and its reply boxes stand rather than mount again. Before #12972, the same
+  Back rendered `FeedEntryCard` 10 times and `AgentComposer` 17 times a
+  step, and the run above failed.
 
 - **`--before label=<script>`:** runs before every step, untimed, and waits
   `--settle`, where standing the window back takes more than one press:
@@ -302,6 +308,10 @@ pnpm --filter @repo/bench host-load -- --settle 45 --load 480 --sample-at 45 --s
 - **The allocation profile:** a sampling heap profile from `--sample-at`
   seconds into the load for `--sample-for` seconds, every
   `--sample-interval` bytes (32768), collected objects included.
+- **State:** `--state <dir>` keeps the host's state root there rather than
+  in a temporary directory removed at the end, so a second run onto it is a
+  warm relaunch over the rows the first one kept, and a run onto an empty
+  one is a first launch.
 - **Snapshots:** `--snapshots` writes heap snapshots after a forced GC at the
   load's start, middle, and end, beside `--out`.
 
@@ -312,7 +322,10 @@ It prints, and writes as JSON to `--out` (`$TMPDIR/host-load.json`):
   longest delay, and the window pushes and their bytes;
 - **GC per minute:** major, incremental marking, and minor collections, with
   their count, total and longest pause;
-- **event loop delay** for each phase, its max and p99;
+- **event loop delay** for each phase, its max and p99. The harness's own
+  work on the host's thread (stopping the allocation profile and building
+  its report, writing a snapshot, and breaking down and replaying the pushes
+  it reports) is left out of it, the timeline, and the GC counts;
 - **first draw per window:** the `requestAppState` document's bytes and
   `JSON.stringify` time, and the stream's first push's, with
   `appStateDelivery` and `taskListDelivery` replayed on the document that

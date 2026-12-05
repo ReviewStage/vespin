@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { act, createElement, useRef } from "react";
+import { Activity, act, createElement, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test } from "vitest";
 import { COMPOSER_INPUT, type ComposerEditorHandle } from "../description-editor/contract.js";
@@ -108,6 +108,20 @@ function shown(owner: string): void {
   });
 }
 
+function placed(owner: string, mode: "visible" | "hidden"): void {
+  act(() => {
+    root?.render(
+      withQueryClient(
+        createElement(
+          ComposerPoolProvider,
+          null,
+          createElement(Activity, { mode, children: createElement(Field, { owner }) }),
+        ),
+      ),
+    );
+  });
+}
+
 function quoted(owner: string, words: string): void {
   act(() => {
     editors.get(owner)?.current?.insertQuote(words);
@@ -127,15 +141,24 @@ function fieldText(): string {
   return document.querySelector(".agent-composer-input[contenteditable]")?.textContent ?? "";
 }
 
-test("each agent's draft and undo stay its own when the pane's field moves between agents", () => {
+test.each([
+  { moved: "the pane's field moves between agents", opened: shown },
+  {
+    moved: "a hidden field changes agent",
+    opened: (owner: string) => {
+      placed(owner, "hidden");
+      placed(owner, "visible");
+    },
+  },
+])("each agent's draft and undo stay its own when $moved", ({ opened }) => {
   root = createRoot(document.body.appendChild(document.createElement("div")));
 
-  shown(REVIEWER);
+  opened(REVIEWER);
   quoted(REVIEWER, "The retry loop never backs off");
   const reviewerDraft = draftOf(REVIEWER).get();
   assert.match(reviewerDraft, /The retry loop never backs off/);
 
-  shown(FIXER);
+  opened(FIXER);
   assert.equal(fieldText(), "");
   quoted(FIXER, "Cap the retries at five");
   assert.match(draftOf(FIXER).get(), /Cap the retries at five/);
@@ -143,24 +166,40 @@ test("each agent's draft and undo stay its own when the pane's field moves betwe
   assert.equal(draftOf(FIXER).get(), "");
   assert.equal(draftOf(REVIEWER).get(), reviewerDraft);
 
-  shown(REVIEWER);
+  opened(REVIEWER);
   assert.match(fieldText(), /The retry loop never backs off/);
   undone();
   assert.equal(draftOf(REVIEWER).get(), "");
 });
 
-test("a draft changed while its agent was away comes back with no undo of the old words", () => {
-  root = createRoot(document.body.appendChild(document.createElement("div")));
+test.each([
+  {
+    away: "another agent's field took its place",
+    opened: () => shown(REVIEWER),
+    left: () => shown(FIXER),
+    back: () => shown(REVIEWER),
+  },
+  {
+    away: "its field was hidden",
+    opened: () => placed(REVIEWER, "visible"),
+    left: () => placed(REVIEWER, "hidden"),
+    back: () => placed(REVIEWER, "visible"),
+  },
+])(
+  "a draft changed while $away comes back with no undo of the old words",
+  ({ opened, left, back }) => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
 
-  shown(REVIEWER);
-  quoted(REVIEWER, "Retry the upload");
-  shown(FIXER);
-  act(() => draftOf(REVIEWER).set("Sent from another window"));
+    opened();
+    quoted(REVIEWER, "Retry the upload");
+    left();
+    act(() => draftOf(REVIEWER).set("Sent from another window"));
 
-  shown(REVIEWER);
-  undone();
-  assert.equal(draftOf(REVIEWER).get(), "Sent from another window");
-});
+    back();
+    undone();
+    assert.equal(draftOf(REVIEWER).get(), "Sent from another window");
+  },
+);
 
 test("the field focuses on an agent opened from one whose field was disabled", () => {
   root = createRoot(document.body.appendChild(document.createElement("div")));

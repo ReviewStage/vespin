@@ -36,7 +36,6 @@ const CHIEF_OF_STAFF_SHORTCUT: ListRowShortcut = {
 };
 
 export interface SidebarAgentRows {
-  readonly marking: boolean;
   readonly pullRequests: ReadonlyMap<string, AgentPullRequest>;
   readonly waits: ReadonlyMap<string, number>;
   readonly onOpen: (agent: ListedAgent) => void;
@@ -51,7 +50,6 @@ export interface SidebarAgentGroups {
 }
 
 const NO_ROWS: SidebarAgentRows = {
-  marking: false,
   pullRequests: new Map(),
   waits: new Map(),
   onOpen: () => undefined,
@@ -144,6 +142,7 @@ function SidebarManagerRow({
   const open = useSteadyDoor(onOpen);
   const toggle = useSteadyDoor(() => groups.onToggle(agent.id));
   const folded = groups.folded(agent.id);
+  const current = useSidebarOpen((open) => open.tasks.agentView.agentId === agent.id);
   const holds = !groupFolded && (groups.byManager.get(agent.id)?.length ?? 0) > 0;
 
   const fold = useMemo(
@@ -167,7 +166,7 @@ function SidebarManagerRow({
       me={tasks.me}
       shown={shown}
       more={more}
-      current={agent.id === tasks.agentView.agentId}
+      current={current}
       chosen={undefined}
       place={place}
       nest={nest}
@@ -216,12 +215,11 @@ const SidebarCoderRow = memo(function SidebarCoderRow({
   const control = useManagerAgents(useSidebarOpen((open) => open.tasks.agents, sameForManagers));
   const more = !useCoarsePointer();
   const { taskId, id } = agent;
-  const { marking } = groups;
 
   const current = useSidebarOpen(
     (open) =>
       open.tasks.agentView.agentId === id ||
-      (marking &&
+      (open.marking &&
         taskId !== null &&
         open.tasks.boundFor === taskId &&
         sameTab(open.tasks.mainTabs.tab, agentTab(id))),
