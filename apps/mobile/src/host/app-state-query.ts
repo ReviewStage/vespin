@@ -48,6 +48,7 @@ const TASK_LIST_FRAMES: TaskListFrames = {
     else setTimeout(run, 0);
   },
   now: () => Date.now(),
+  clock: () => performance.now(),
 };
 
 export function followAppStateInto(
@@ -56,10 +57,17 @@ export function followAppStateInto(
 ): FollowedAppStateInto {
   const taskList = taskListFollowing(TASK_LIST_FRAMES);
 
-  const stopHearingLanding = taskList.listenToLanding(() => {
-    noteLaunchPhase(LAUNCH_PHASE.TASK_LIST_FIRST);
+  let sliced = false;
 
-    if (taskList.landing() === undefined) noteLaunchPhase(LAUNCH_PHASE.TASK_LIST_LANDED);
+  const stopHearingLanding = taskList.listenToLanding(() => {
+    if (taskList.landing() !== undefined) {
+      sliced = true;
+      noteLaunchPhase(LAUNCH_PHASE.TASK_LIST_FIRST);
+
+      return;
+    }
+
+    if (sliced) noteLaunchPhase(LAUNCH_PHASE.TASK_LIST_LANDED);
   });
 
   const followed = followAppStateOver(

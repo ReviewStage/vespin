@@ -229,10 +229,17 @@ interface PartSplit<Row> {
 
 type FiledRows = { [Field in PartField]?: PartLaid<object> };
 
+type LaterRows = readonly [PartField, readonly object[]];
+
+interface HistoryQueue {
+  readonly take: (rows: number) => LaidParts;
+  readonly left: () => boolean;
+}
+
 interface SlicedLanding {
   readonly landing: TaskListLanding;
   readonly first: LaidParts;
-  readonly later: readonly LaidParts[];
+  readonly later: HistoryQueue;
 }
 
 const PART_FIELDS: readonly PartField[] = [
@@ -249,7 +256,15 @@ const PARTS_BY_FIELD = {
   agentPullRequests: AGENT_PULL_REQUESTS_PART,
 } as const satisfies { readonly [Field in PartField]: TaskListPart<never> };
 
-const SLICE_ROWS = 600;
+const SLICED_PAST_ROWS = 600;
+
+const SLICE_BUDGET_MILLIS = 5;
+
+const SLICE_ROWS_FIRST = 100;
+
+const SLICE_ROWS_FEWEST = 20;
+
+const SLICE_ROWS_MOST = 2400;
 
 const STANDING_MARGIN_MILLIS = 24 * 60 * 60 * 1000;
 
@@ -406,28 +421,41 @@ function laidOf(filed: FiledRows): LaidParts {
   return filed as LaidParts;
 }
 
-function slicesOf(later: readonly (readonly [PartField, readonly object[]])[]): LaidParts[] {
-  const slices: LaidParts[] = [];
-  let slice: FiledRows = {};
-  let room = SLICE_ROWS;
+function historyQueue(later: readonly LaterRows[]): HistoryQueue {
+  let part = 0;
+  let at = 0;
 
-  for (const [field, rows] of later) {
-    for (let at = 0; at < rows.length; ) {
-      const taken = rows.slice(at, at + room);
-      slice[field] = { rows: taken, ids: undefined };
-      at += taken.length;
-      room -= taken.length;
+  return {
+    take: (rows) => {
+      const slice: FiledRows = {};
+      let room = rows;
 
-      if (room > 0) continue;
-      slices.push(laidOf(slice));
-      slice = {};
-      room = SLICE_ROWS;
-    }
-  }
+      while (room > 0 && part < later.length) {
+        const next = later[part];
 
-  if (room < SLICE_ROWS) slices.push(laidOf(slice));
+        if (next === undefined) break;
+        const [field, each] = next;
+        const taken = each.slice(at, at + room);
 
-  return slices;
+        if (taken.length > 0) slice[field] = { rows: taken, ids: undefined };
+        at += taken.length;
+        room -= taken.length;
+
+        if (at < each.length) continue;
+        part += 1;
+        at = 0;
+      }
+
+      return laidOf(slice);
+    },
+    left: () => part < later.length,
+  };
+}
+
+function pacedRows(rows: number, spent: number): number {
+  const paced = spent > 0 ? Math.floor((rows * SLICE_BUDGET_MILLIS) / spent) : rows * 2;
+
+  return Math.min(SLICE_ROWS_MOST, Math.max(SLICE_ROWS_FEWEST, Math.min(rows * 2, paced)));
 }
 
 function laidRows(parts: LaidParts): number {
@@ -435,7 +463,7 @@ function laidRows(parts: LaidParts): number {
 }
 
 function slicedLanding(feeds: PartFeeds, parts: LaidParts, now: number): SlicedLanding | undefined {
-  if (laidRows(parts) <= SLICE_ROWS) return undefined;
+  if (laidRows(parts) <= SLICED_PAST_ROWS) return undefined;
   const standingSince = now - TASK_LIVE_WINDOW_MILLIS - STANDING_MARGIN_MILLIS;
 
   const standingTasks = standingTasksOf(
@@ -480,7 +508,7 @@ function slicedLanding(feeds: PartFeeds, parts: LaidParts, now: number): SlicedL
     [AGENT_PULL_REQUESTS_PART.field, agentPullRequestRows.later],
   ] as const;
 
-  if (later.reduce((rows, [, each]) => rows + each.length, 0) <= SLICE_ROWS) return undefined;
+  if (later.reduce((rows, [, each]) => rows + each.length, 0) <= SLICED_PAST_ROWS) return undefined;
   const { tasks, taskAgents } = feeds;
 
   return {
@@ -496,7 +524,7 @@ function slicedLanding(feeds: PartFeeds, parts: LaidParts, now: number): SlicedL
       taskPullRequests: taskPullRequestRows.first,
       agentPullRequests: agentPullRequestRows.first,
     },
-    later: slicesOf(later),
+    later: historyQueue(later),
   };
 }
 
@@ -510,6 +538,7 @@ export interface TaskListCollections {
 export interface TaskListFrames {
   readonly next: (run: () => void) => void;
   readonly now: () => number;
+  readonly clock: () => number;
 }
 
 export interface TaskListLanding {
@@ -537,7 +566,8 @@ export function taskListFollowing(frames?: TaskListFrames): TaskListFollowing {
   let stopped = false;
   let early: TaskListDelivery[] = [];
   let landing: TaskListLanding | undefined;
-  let slices: readonly LaidParts[] = [];
+  let history: HistoryQueue | undefined;
+  let sliceRows = SLICE_ROWS_FIRST;
   const waiting: (() => void)[] = [];
   const landingHearers = new Set<() => void>();
 
@@ -595,19 +625,24 @@ export function taskListFollowing(frames?: TaskListFrames): TaskListFollowing {
     }
   };
 
+  const landSlice = (later: HistoryQueue, clock: () => number): void => {
+    const from = clock();
+    const slice = later.take(sliceRows);
+    landAll(slice);
+    sliceRows = pacedRows(laidRows(slice), clock() - from);
+  };
+
   const landNext = (): void => {
-    if (stopped) return;
-    const [next, ...rest] = slices;
-    slices = rest;
+    if (stopped || history === undefined || frames === undefined) return;
+    landSlice(history, frames.clock);
 
-    if (next !== undefined) landAll(next);
-
-    if (rest.length > 0) {
-      frames?.next(landNext);
+    if (history.left()) {
+      frames.next(landNext);
 
       return;
     }
 
+    history = undefined;
     landing = undefined;
     drain();
     told();
@@ -623,7 +658,7 @@ export function taskListFollowing(frames?: TaskListFrames): TaskListFollowing {
     }
 
     landing = plan.landing;
-    slices = plan.later;
+    history = plan.later;
     landAll(plan.first);
     frames?.next(landNext);
     told();
@@ -640,11 +675,8 @@ export function taskListFollowing(frames?: TaskListFrames): TaskListFollowing {
   };
 
   const lay = (view: TaskListParts): void => {
-    const first = !laid;
     laid = true;
     land(laidWhole(view));
-
-    if (first && landing === undefined) told();
   };
 
   const take = (delivery: TaskListDelivery): void => {

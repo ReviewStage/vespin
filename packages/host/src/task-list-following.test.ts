@@ -48,7 +48,7 @@ interface FramesByHand extends TaskListFrames {
   readonly runAll: () => void;
 }
 
-function framesByHand(): FramesByHand {
+function framesByHand(clock: () => number = () => 0): FramesByHand {
   const waiting: (() => void)[] = [];
 
   return {
@@ -56,6 +56,7 @@ function framesByHand(): FramesByHand {
       waiting.push(run);
     },
     now: () => NOW,
+    clock,
     runOne: () => {
       waiting.shift()?.();
     },
@@ -93,12 +94,36 @@ test("the first frame lands every standing tree whole, with its agents, before a
     { tasks: ["parent", "done-child"], agents: ["on-done-child"], landing: true },
   );
 
-  frames.runOne();
-  assert.equal(tasks.size + agents.size, 603);
-
   frames.runAll();
   assert.equal(tasks.size, 1303);
   assert.equal(following.landing(), undefined);
+});
+
+test("a slice that overran its frame makes the slices after it fit one", () => {
+  const millisPerRow = 0.5;
+  const frameMillis = 1000 / 60;
+  let landedRows = (): number => 0;
+  const frames = framesByHand(() => landedRows() * millisPerRow);
+  const following = taskListFollowing(frames);
+  const { tasks } = following.collections;
+
+  landedRows = () => tasks.size;
+
+  following.write(1, {
+    tasks: [task("open", { status: TASK_STATUS.IN_PROGRESS }), ...history(3000)],
+  });
+
+  const slices: number[] = [];
+
+  for (let frame = 0; frame < 3001 && following.landing() !== undefined; frame += 1) {
+    const before = tasks.size;
+    frames.runOne();
+    slices.push(tasks.size - before);
+  }
+
+  const overran = slices.slice(1).filter((rows) => rows * millisPerRow > frameMillis);
+
+  assert.deepEqual({ landed: tasks.size, overran }, { landed: 3001, overran: [] });
 });
 
 test("a change to a history row that arrives before its slice lands ends as the change", () => {
