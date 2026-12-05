@@ -25,6 +25,7 @@ import {
   SEARCH_SCOPE,
   SEARCH_SCOPE_TITLE,
   SEARCH_SECTION,
+  type SearchFoundKind,
   type SearchScope,
   type SearchSection,
   SHOW_ALL,
@@ -44,7 +45,6 @@ import {
 } from "@repo/features/search-go-to-model";
 import { RECENT_WORDS } from "@repo/features/search-recent-model";
 import { searchTokens } from "@repo/features/search-tokens";
-import type { TaskSummary } from "@repo/features/task-wire";
 import { NO_RESULTS_HINT, noResultsForWords, readingWords } from "@repo/features/words";
 import { MEMBER_WORDS, WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
@@ -59,6 +59,7 @@ import {
   LIST_LOOK,
   LinkRow,
   ListColumn,
+  ListRow,
   type ListScopes,
   ListSection,
   MEMBER_ROW_LOOK,
@@ -84,6 +85,7 @@ import {
 } from "expo-router";
 import {
   createContext,
+  type ReactElement,
   type ReactNode,
   startTransition,
   useCallback,
@@ -102,8 +104,10 @@ import { DETAIL_ROOT } from "../menu-commands/window-back.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
 import { forgetRecentOpened } from "../search/recent-opened.js";
 import {
+  RECENT_STAND_IN,
   type SearchFound,
   type SearchRecentRow,
+  useRecentStandIns,
   useSearchFound,
   useSearchRecent,
 } from "../search/use-search.js";
@@ -172,8 +176,8 @@ const GO_TO_GLYPH = {
   [GO_TO.SETTINGS]: GLYPH.SETTINGS,
 } as const satisfies Record<GoTo, Glyph>;
 
-function taskRoute(task: TaskSummary): string | undefined {
-  return iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: task.id });
+function taskRoute({ id }: { readonly id: string }): string | undefined {
+  return iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: id });
 }
 
 function threadRoute({ holder, item }: InboxListed<InboxAnyHolder>): string | undefined {
@@ -210,6 +214,19 @@ function recentRoute(recent: SearchRecentRow): string | undefined {
       return threadRoute(recent.row);
     case SEARCH_FOUND_KIND.AGENTS:
       return iosAgentRoute(recent.id);
+    case RECENT_STAND_IN:
+      return standInRoute(recent.of, recent.id);
+  }
+}
+
+function standInRoute(of: SearchFoundKind, id: string): string | undefined {
+  switch (of) {
+    case SEARCH_FOUND_KIND.TASKS:
+      return taskRoute({ id });
+    case SEARCH_FOUND_KIND.INBOX:
+      return undefined;
+    case SEARCH_FOUND_KIND.AGENTS:
+      return iosAgentRoute(id);
   }
 }
 
@@ -701,54 +718,70 @@ function useRecentScreen(opens: SearchOpens) {
         await Promise.all([refresh(), refreshTasks()]);
       }}
     >
-      {recent.rows.length === 0 ? null : (
-        <ListSection
-          title={RECENT_WORDS.TITLE}
-          act={{
-            label: RECENT_WORDS.CLEAR,
-            heard: RECENT_WORDS.CLEAR_HEARD,
-            onPress: forgetRecentOpened,
-          }}
-        >
-          <RowForEach data={recent.rows} keyOf={(row) => row.id}>
-            {(row) => {
-              switch (row.kind) {
-                case SEARCH_FOUND_KIND.TASKS:
-                  return <TaskListRow task={row.row} listing={listing} keyed={false} />;
-                case SEARCH_FOUND_KIND.INBOX:
-                  return (
-                    <InboxItemRow
-                      listed={row.row}
-                      readerId={recent.readerId}
-                      pictureOf={pictureOf}
-                      onMark={mark}
-                      remindMenu={remind.itemMenu}
-                      onResolve={resolve}
-                    />
-                  );
-                case SEARCH_FOUND_KIND.AGENTS:
-                  return (
-                    <TaskAgentRow
-                      line={row.row}
-                      task={
-                        row.row.agent.taskId === null
-                          ? undefined
-                          : recent.tasksById.get(row.row.agent.taskId)
-                      }
-                      named
-                      asking={asking}
-                    />
-                  );
-              }
-            }}
-          </RowForEach>
-        </ListSection>
-      )}
+      <RecentSection rows={recent.rows}>
+        {(row) => {
+          switch (row.kind) {
+            case SEARCH_FOUND_KIND.TASKS:
+              return <TaskListRow task={row.row} listing={listing} keyed={false} />;
+            case SEARCH_FOUND_KIND.INBOX:
+              return (
+                <InboxItemRow
+                  listed={row.row}
+                  readerId={recent.readerId}
+                  pictureOf={pictureOf}
+                  onMark={mark}
+                  remindMenu={remind.itemMenu}
+                  onResolve={resolve}
+                />
+              );
+            case SEARCH_FOUND_KIND.AGENTS:
+              return (
+                <TaskAgentRow
+                  line={row.row}
+                  task={
+                    row.row.agent.taskId === null
+                      ? undefined
+                      : recent.tasksById.get(row.row.agent.taskId)
+                  }
+                  named
+                  asking={asking}
+                />
+              );
+            case RECENT_STAND_IN:
+              return <ListRow id={row.id} title={row.name} />;
+          }
+        }}
+      </RecentSection>
       <StartSections managers={managers} asking={asking} goTo={goTo} />
     </RowList>
   );
 
   return { results, status, deletion, remind };
+}
+
+function RecentSection<Row extends { readonly id: string }>({
+  rows,
+  children,
+}: {
+  readonly rows: readonly Row[];
+  readonly children: (row: Row) => ReactElement;
+}) {
+  if (rows.length === 0) return null;
+
+  return (
+    <ListSection
+      title={RECENT_WORDS.TITLE}
+      act={{
+        label: RECENT_WORDS.CLEAR,
+        heard: RECENT_WORDS.CLEAR_HEARD,
+        onPress: forgetRecentOpened,
+      }}
+    >
+      <RowForEach data={rows} keyOf={(row) => row.id}>
+        {children}
+      </RowForEach>
+    </ListSection>
+  );
 }
 
 function StartSections({
@@ -781,17 +814,24 @@ function StartSections({
 
 function SearchStartList({ leave }: { readonly leave: (() => void) | undefined }) {
   const managers = useWorkspaceManagers(useTasksWorkspace()?.id);
+  const recent = useRecentStandIns();
   const asking = useAgentRowAsk();
   const goTo = useGoTo(leave);
 
   const open = useOpenPicked(
-    new Map(managers.map((agent) => [agent.id, iosAgentRoute(agent.id)] as const)),
+    new Map([
+      ...recent.map((row) => [row.id, recentRoute(row)] as const),
+      ...managers.map((agent) => [agent.id, iosAgentRoute(agent.id)] as const),
+    ]),
     { leave },
   );
 
   return (
     <Screen>
       <RowList look={LIST_LOOK.PLAIN} onSelect={open}>
+        <RecentSection rows={recent}>
+          {(row) => <ListRow id={row.id} title={row.name} />}
+        </RecentSection>
         <StartSections managers={managers} asking={asking} goTo={goTo} />
       </RowList>
     </Screen>

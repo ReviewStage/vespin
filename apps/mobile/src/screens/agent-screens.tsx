@@ -1255,7 +1255,12 @@ const AgentConversation = memo(function AgentConversation({
   useNoteOpened(
     shown === undefined
       ? undefined
-      : { kind: SEARCH_FOUND_KIND.AGENTS, id, workspaceId: shown.workspaceId },
+      : {
+          kind: SEARCH_FOUND_KIND.AGENTS,
+          id,
+          workspaceId: shown.workspaceId,
+          name: agentName(shown),
+        },
   );
 
   const statusWords = status === undefined ? undefined : agentStateWords(status);

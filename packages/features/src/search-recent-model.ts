@@ -15,6 +15,7 @@ const recentOpenedSchema = Schema.Struct({
   kind: Schema.Literals(Object.values(SEARCH_FOUND_KIND)),
   id: Schema.String,
   workspaceId: Schema.String,
+  name: Schema.optionalKey(Schema.String),
 });
 
 export type RecentOpened = typeof recentOpenedSchema.Type;
@@ -27,9 +28,9 @@ export type RecentRow<Task, Thread, Agent> =
   | { readonly kind: typeof SEARCH_FOUND_KIND.AGENTS; readonly id: string; readonly row: Agent };
 
 export interface RecentFinders<Task, Thread, Agent> {
-  readonly task: (id: string) => Task | undefined;
-  readonly thread: (id: string) => Thread | undefined;
-  readonly agent: (id: string) => Agent | undefined;
+  readonly task: (id: string, opened: RecentOpened) => Task | undefined;
+  readonly thread: (id: string, opened: RecentOpened) => Thread | undefined;
+  readonly agent: (id: string, opened: RecentOpened) => Agent | undefined;
 }
 
 function sameOpened(one: RecentOpened, other: RecentOpened): boolean {
@@ -37,24 +38,26 @@ function sameOpened(one: RecentOpened, other: RecentOpened): boolean {
 }
 
 function recentRowOf<Task, Thread, Agent>(
-  { kind, id }: RecentOpened,
+  opened: RecentOpened,
   find: RecentFinders<Task, Thread, Agent>,
 ): RecentRow<Task, Thread, Agent> | undefined {
+  const { kind, id } = opened;
+
   switch (kind) {
     case SEARCH_FOUND_KIND.TASKS: {
-      const row = find.task(id);
+      const row = find.task(id, opened);
 
       return row === undefined ? undefined : { kind, id, row };
     }
 
     case SEARCH_FOUND_KIND.INBOX: {
-      const row = find.thread(id);
+      const row = find.thread(id, opened);
 
       return row === undefined ? undefined : { kind, id, row };
     }
 
     case SEARCH_FOUND_KIND.AGENTS: {
-      const row = find.agent(id);
+      const row = find.agent(id, opened);
 
       return row === undefined ? undefined : { kind, id, row };
     }

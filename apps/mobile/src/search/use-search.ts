@@ -11,14 +11,14 @@ import {
   type SearchFoundKind,
   taskSearchSubject,
 } from "@repo/features/search-found-model";
-import { type RecentRow, recentRows } from "@repo/features/search-recent-model";
+import { type RecentOpened, type RecentRow, recentRows } from "@repo/features/search-recent-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { TASKS_READ, type TasksRead } from "@repo/features/tasks-view";
 import { isManager } from "@repo/features/workspace-managers-model";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING } from "@repo/host/held-read";
-import { WINDOW_READ, windowRows } from "@repo/host/read-window";
+import { type ReadWindow, WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useMemo } from "react";
@@ -30,15 +30,16 @@ import { useInboxListing } from "../inbox/use-inbox.js";
 import { useHeldMembers } from "../member-pictures.js";
 import {
   useAgentPullRequestsOf,
-  useAgentWindow,
   useAgentWindowRead,
   useTaskWindow,
+  useTaskWindowRead,
 } from "../tasks/task-windows.js";
 import {
   agentLine,
   type ReadListing,
   type TaskAgentLine,
   useTasksListing,
+  useTasksWorkspace,
   useWaiting,
 } from "../tasks/use-tasks.js";
 import { useRecentOpened } from "./recent-opened.js";
@@ -49,6 +50,14 @@ const TASKS_STILL_READING: ReadonlySet<TasksRead> = new Set([TASKS_READ.IDLE, TA
 
 function selectListStatus(state: AppStateSnapshot): TasksRead {
   return state.tasks.listStatus;
+}
+
+function windowUnsettled(read: ReadWindow<unknown>): boolean {
+  return read.status === WINDOW_READ.READING || (read.status === WINDOW_READ.ROWS && !read.settled);
+}
+
+function standIn(opened: RecentOpened, pending: boolean): RecentStandIn | undefined {
+  return pending && opened.name !== undefined ? { keptName: opened.name } : undefined;
 }
 
 export interface SearchFound {
@@ -201,13 +210,75 @@ export function useSearchFound(typed: string): SearchFound {
   );
 }
 
-export type SearchRecentRow = RecentRow<TaskSummary, InboxListed<InboxAnyHolder>, TaskAgentLine>;
+interface RecentStandIn {
+  readonly keptName: string;
+}
+
+type RecentFound = RecentRow<
+  TaskSummary | RecentStandIn,
+  InboxListed<InboxAnyHolder> | RecentStandIn,
+  TaskAgentLine | RecentStandIn
+>;
+
+export const RECENT_STAND_IN = "standIn";
+
+export interface RecentStandInRow {
+  readonly kind: typeof RECENT_STAND_IN;
+  readonly of: SearchFoundKind;
+  readonly id: string;
+  readonly name: string;
+}
+
+export type SearchRecentRow =
+  | RecentRow<TaskSummary, InboxListed<InboxAnyHolder>, TaskAgentLine>
+  | RecentStandInRow;
+
+function standInRow(
+  of: SearchFoundKind,
+  id: string,
+  { keptName }: RecentStandIn,
+): RecentStandInRow {
+  return { kind: RECENT_STAND_IN, of, id, name: keptName };
+}
+
+function searchRecentRow(found: RecentFound): SearchRecentRow {
+  switch (found.kind) {
+    case SEARCH_FOUND_KIND.TASKS:
+      return "keptName" in found.row
+        ? standInRow(found.kind, found.id, found.row)
+        : { kind: found.kind, id: found.id, row: found.row };
+    case SEARCH_FOUND_KIND.INBOX:
+      return "keptName" in found.row
+        ? standInRow(found.kind, found.id, found.row)
+        : { kind: found.kind, id: found.id, row: found.row };
+    case SEARCH_FOUND_KIND.AGENTS:
+      return "keptName" in found.row
+        ? standInRow(found.kind, found.id, found.row)
+        : { kind: found.kind, id: found.id, row: found.row };
+  }
+}
 
 export interface SearchRecent {
   readonly rows: readonly SearchRecentRow[];
   readonly listing: ReadListing;
   readonly readerId: string | undefined;
   readonly tasksById: ReadonlyMap<string, TaskSummary>;
+}
+
+export function useRecentStandIns(): readonly RecentStandInRow[] {
+  const kept = useRecentOpened();
+  const workspaceId = useTasksWorkspace()?.id;
+  const inboxShown = useInboxShown();
+
+  return useMemo(
+    () =>
+      recentRows<RecentStandIn, RecentStandIn, RecentStandIn>(kept, workspaceId, {
+        task: (_id, opened) => standIn(opened, true),
+        thread: (_id, opened) => standIn(opened, inboxShown),
+        agent: (_id, opened) => standIn(opened, true),
+      }).map(({ kind, id, row }) => standInRow(kind, id, row)),
+    [kept, workspaceId, inboxShown],
+  );
 }
 
 export function useSearchRecent(): SearchRecent {
@@ -223,11 +294,13 @@ export function useSearchRecent(): SearchRecent {
     return { tasks: ofKind(SEARCH_FOUND_KIND.TASKS), agents: ofKind(SEARCH_FOUND_KIND.AGENTS) };
   }, [kept]);
 
-  const listedAgents = useAgentWindow(
+  const agentsRead = useAgentWindowRead(
     reading && recentIds.agents.length > 0
       ? { kind: AGENT_WINDOW.IDS, ids: recentIds.agents }
       : undefined,
   );
+
+  const listedAgents = windowRows(agentsRead);
 
   const taskIds = useMemo(
     () => [
@@ -239,35 +312,58 @@ export function useSearchRecent(): SearchRecent {
     [recentIds.tasks, listedAgents],
   );
 
-  const listedTasks = useTaskWindow(
+  const tasksRead = useTaskWindowRead(
     reading && taskIds.length > 0 ? { kind: TASK_WINDOW.IDS, ids: taskIds } : undefined,
   );
 
+  const listedTasks = windowRows(tasksRead);
   const listing = useTasksListing("", { drawsTree: false, shown: listedTasks });
   const workspace = listing.workspace;
 
   const pullRequests = useAgentPullRequestsOf(reading ? recentIds.agents : NO_IDS);
   const waiting = useWaiting(workspace?.id);
+  const agentsPending = windowUnsettled(agentsRead);
+  const tasksPending = windowUnsettled(tasksRead);
+  const inboxPending = inbox.held === HELD_STANDING.NEVER;
 
   const found = useMemo(() => {
     const tasksById = new Map(listedTasks.map((task) => [task.id, task]));
     const threadsById = new Map(inbox.listed.map((listed) => [listed.item.id, listed]));
     const agentsById = new Map(listedAgents.map((agent) => [agent.id, agent]));
 
-    const rows = recentRows(kept, workspace?.id, {
-      task: (id) => tasksById.get(id),
-      thread: (id) => (inboxShown ? threadsById.get(id) : undefined),
-      agent: (id) => {
+    const rows = recentRows<
+      TaskSummary | RecentStandIn,
+      InboxListed<InboxAnyHolder> | RecentStandIn,
+      TaskAgentLine | RecentStandIn
+    >(kept, workspace?.id, {
+      task: (id, opened) => tasksById.get(id) ?? standIn(opened, tasksPending),
+      thread: (id, opened) =>
+        inboxShown ? (threadsById.get(id) ?? standIn(opened, inboxPending)) : undefined,
+      agent: (id, opened) => {
         const agent = agentsById.get(id);
 
-        return agent === undefined || agent.archivedAt !== undefined
-          ? undefined
-          : agentLine(agent, waiting.byAgent, pullRequests);
+        if (agent === undefined) return standIn(opened, agentsPending);
+
+        return agent.archivedAt === undefined
+          ? agentLine(agent, waiting.byAgent, pullRequests)
+          : undefined;
       },
     });
 
-    return { rows, tasksById };
-  }, [kept, workspace, listedTasks, inbox.listed, inboxShown, listedAgents, waiting, pullRequests]);
+    return { rows: rows.map(searchRecentRow), tasksById };
+  }, [
+    kept,
+    workspace,
+    listedTasks,
+    inbox.listed,
+    inboxShown,
+    listedAgents,
+    waiting,
+    pullRequests,
+    tasksPending,
+    inboxPending,
+    agentsPending,
+  ]);
 
   return useMemo(
     () => ({ ...found, listing, readerId: inbox.readerId }),

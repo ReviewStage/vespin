@@ -3506,7 +3506,12 @@ function OverviewPage({
   const openCommentThread = useOpenCommentThread();
   const { task, document } = overview;
   useScreenActivity((workspaces) => taskActivity(task, workspaces));
-  useNoteOpened({ kind: SEARCH_FOUND_KIND.TASKS, id: task.id, workspaceId: task.workspaceId });
+  useNoteOpened({
+    kind: SEARCH_FOUND_KIND.TASKS,
+    id: task.id,
+    workspaceId: task.workspaceId,
+    name: task.name,
+  });
   const described = drawn === DESCRIPTION_DRAWN.WHOLE;
 
   const comments = useTaskCommentsRead(task.id);

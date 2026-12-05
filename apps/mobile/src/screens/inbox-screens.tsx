@@ -727,6 +727,7 @@ function ThreadDetail({
     kind: SEARCH_FOUND_KIND.INBOX,
     id: item.id,
     workspaceId,
+    name: title,
   });
   const router = useRouter();
   const onOwnTab = useOnOwnTab();

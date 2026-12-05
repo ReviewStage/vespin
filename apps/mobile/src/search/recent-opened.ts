@@ -36,13 +36,17 @@ export function useNoteOpened(opened: RecentOpened | undefined): void {
   const kind = opened?.kind;
   const id = opened?.id;
   const workspaceId = opened?.workspaceId;
+  const name = opened?.name;
 
   useFocusEffect(
     useCallback(() => {
       if (kind === undefined || id === undefined || workspaceId === undefined) return;
 
-      keep(withOpened(recent.read(), { kind, id, workspaceId }));
-    }, [kind, id, workspaceId]),
+      const opened: RecentOpened =
+        name === undefined ? { kind, id, workspaceId } : { kind, id, workspaceId, name };
+
+      keep(withOpened(recent.read(), opened));
+    }, [kind, id, workspaceId, name]),
   );
 }
 
