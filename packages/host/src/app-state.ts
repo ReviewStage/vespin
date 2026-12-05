@@ -1205,8 +1205,34 @@ function levelsMoved(
   );
 }
 
-function keysMoved(entry: HostReadSliceEntry, before: Keyed, after: Keyed): KeyMoved[] {
-  return levelsMoved(entry, READ_KEY_DEPTH[entry.keys], [], before, after);
+interface MovedBetween {
+  readonly after: Keyed;
+  readonly moved: readonly KeyMoved[];
+}
+
+const MOVED_BETWEEN = new WeakMap<HostReadSliceEntry, WeakMap<Keyed, MovedBetween>>();
+
+function movedOnce(
+  entry: HostReadSliceEntry,
+  before: Keyed,
+  after: Keyed,
+  moved: () => readonly KeyMoved[],
+): readonly KeyMoved[] {
+  const ofEntry = MOVED_BETWEEN.get(entry) ?? new WeakMap<Keyed, MovedBetween>();
+  const kept = ofEntry.get(before);
+
+  if (kept?.after === after) return kept.moved;
+  const now = { after, moved: moved() };
+  ofEntry.set(before, now);
+  MOVED_BETWEEN.set(entry, ofEntry);
+
+  return now.moved;
+}
+
+function keysMoved(entry: HostReadSliceEntry, before: Keyed, after: Keyed): readonly KeyMoved[] {
+  return movedOnce(entry, before, after, () =>
+    levelsMoved(entry, READ_KEY_DEPTH[entry.keys], [], before, after),
+  );
 }
 
 function valueLaid(entry: HostReadSliceEntry, held: HeldValue, move: KeyMoved): HeldValue {
@@ -1415,7 +1441,11 @@ export function taskListDelivery(
 
   if (sent === next) return undefined;
   // SAFETY: the task list's parts are its lists of rows, which `TASK_LIST_ENTRY` keys by part.
-  const moved = idsMoved(TASK_LIST_ENTRY, [], sent as Keyed, next as Keyed);
+  const [before, after] = [sent as Keyed, next as Keyed];
+
+  const moved = movedOnce(TASK_LIST_ENTRY, before, after, () =>
+    idsMoved(TASK_LIST_ENTRY, [], before, after),
+  );
 
   return moved.length === 0 ? undefined : { version, moved };
 }
