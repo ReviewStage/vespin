@@ -31,7 +31,7 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
   function* (organizationId: string) {
     const agents = yield* workspaceAgentConversations(organizationId);
     const schedules = yield* workspaceScheduledAutomations(organizationId);
-    const seed = yield* workspaceSeedOf(organizationId);
+    const seed = yield* workspaceSeedOf(organizationId, ACTIVE_SANDBOX_PROVIDER);
 
     const sessionIds = agents.flatMap((agent) =>
       agent.sessionId === null ? [] : [agent.sessionId],

@@ -331,12 +331,13 @@ export type IdleAgentSandbox = typeof IdleSandboxSchema.Type;
 
 const findIdle = SqlSchema.findAll({
   Request: Schema.Struct({
+    provider: Schema.String,
     usedBy: Schema.Date,
     usedAfter: Schema.UndefinedOr(Schema.Date),
     limit: Schema.Int,
   }),
   Result: IdleSandboxSchema,
-  execute: ({ usedBy, usedAfter, limit }) =>
+  execute: ({ provider, usedBy, usedAfter, limit }) =>
     Database.use((db) =>
       db
         .select({
@@ -352,6 +353,7 @@ const findIdle = SqlSchema.findAll({
           and(
             eq(agentSessionSandboxTable.agentId, agentSandboxTable.agentId),
             eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName),
+            eq(agentSessionSandboxTable.provider, provider),
           ),
         )
         .where(
@@ -481,9 +483,10 @@ export function runningAgentSandboxesOf(
 }
 
 export function idleAgentSandboxes(
+  provider: string,
   usedBy: Date,
   usedAfter: Date | undefined,
   limit: number,
 ): SandboxUseEffect<readonly IdleAgentSandbox[]> {
-  return findIdle({ usedBy, usedAfter, limit });
+  return findIdle({ provider, usedBy, usedAfter, limit });
 }
