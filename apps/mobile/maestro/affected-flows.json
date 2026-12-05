@@ -115,6 +115,7 @@
           "apps/mobile/maestro/pull-request-chip.yaml",
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
+          "apps/mobile/maestro/sign-in.yaml",
           "apps/mobile/maestro/subflows/open-foot-row.yaml",
           "apps/mobile/maestro/subflows/slow-search.yaml",
           "apps/mobile/maestro/subflows/show-sidebar.yaml",
