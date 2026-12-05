@@ -1,0 +1,1 @@
+Recorded on release/ios-119 dee320b9; its JS equals 23d936b4's (23d936b4 adds only the 0.1.6 version bump in app.config.ts and package.json).
