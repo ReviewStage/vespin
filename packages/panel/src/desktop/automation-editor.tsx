@@ -2383,7 +2383,7 @@ export function AutomationEditor({
 
     const blank = {
       ...automationDraft(undefined, defaults),
-      repository: repositories.recent[0] ?? null,
+      repository: repositories.recent()[0] ?? null,
     };
 
     if (target !== undefined) {

@@ -48,8 +48,10 @@ import {
 import { useOpenSettings } from "../open-settings.js";
 import { appStateQuery, selectRepositoryList } from "../use-app-state.js";
 
+const NO_RECENT: readonly string[] = [];
+
 export interface RepositoryChooser {
-  recent: readonly string[];
+  recent: () => readonly string[];
   reading?: boolean | undefined;
   openGitHub: (url: string) => void;
   pictures: boolean;
@@ -281,6 +283,7 @@ interface RepositoryListing {
 
 function useRepositoryListing(
   props: RepositoryMenuProps,
+  shown: boolean,
   choose: (pick: () => void) => void,
 ): RepositoryListing {
   const { chooser, onUnreached, onListed, onClear, value } = props;
@@ -316,7 +319,9 @@ function useRepositoryListing(
 
   const omitted = new Set((props.omit ?? []).map((each) => each.toLowerCase()));
 
-  const rows = repositoryRows(chooser.recent, listed?.repositories, chooser.pictures).filter(
+  const recent = useMemo(() => (shown ? chooser.recent() : NO_RECENT), [shown, chooser]);
+
+  const rows = repositoryRows(recent, listed?.repositories, chooser.pictures).filter(
     (row) => !omitted.has(row.id.toLowerCase()),
   );
 
@@ -430,7 +435,7 @@ export function useRepositoryMenu(props: RepositoryMenuProps): RepositoryMenu {
     onAsked?.(openRequest);
   }, [openRequest, onAsked, place.ask]);
 
-  const listing = useRepositoryListing(props, (pick) => {
+  const listing = useRepositoryListing(props, place.drawn.mounted, (pick) => {
     place.close();
     pick();
   });
@@ -457,7 +462,7 @@ export function RepositoryMenuPanel(
   const { onBack, onClose } = props;
   const id = useId();
 
-  const listing = useRepositoryListing(props, (pick) => {
+  const listing = useRepositoryListing(props, true, (pick) => {
     onClose();
     pick();
   });
