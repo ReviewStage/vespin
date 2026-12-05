@@ -1,0 +1,4 @@
+appId: dev.vespin.ios
+---
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd

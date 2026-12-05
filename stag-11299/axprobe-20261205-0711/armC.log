@@ -1,0 +1,33 @@
+07:41:32 reboot
+07:42:04 orient dev.vespin.ios PORTRAIT ok
+07:42:10 probe C 1 series dev.vespin.ios c1-first-launch {'height': 1210, 'width': 834, 'y': 0, 'x': 0} Vespin 51 ok
+07:42:15 probe C 1 series dev.vespin.ios c1-relaunch-norotate-t4 {'width': 834, 'height': 1210, 'y': 0, 'x': 0} Vespin 51 ok
+07:42:15 C1 relaunch without rotation 4
+07:42:20 probe C 1 series dev.vespin.ios c1-relaunch2-norotate-t4 {'y': 0, 'width': 834, 'height': 1210, 'x': 0} Vespin 51 ok
+07:42:20 C1 second relaunch without rotation 4
+07:42:33 orient dev.vespin.ios LANDSCAPE_LEFT ok
+07:42:41 orient dev.vespin.ios PORTRAIT ok
+07:42:44 probe C 1 series dev.vespin.ios c1-after-rotations {'width': 834, 'height': 1210, 'y': 0, 'x': 0} Vespin 51 ok
+07:42:48 probe C 1 series dev.vespin.ios c1-relaunch-after-rotate-t4 {'y': 0, 'width': 0, 'height': 0, 'x': 0} None 1 EMPTY
+07:42:55 probe C 1 series dev.vespin.ios c1-relaunch-after-rotate-t10 {'y': 0, 'width': 0, 'height': 0, 'x': 0} None 1 EMPTY
+07:43:04 probe C 1 series dev.vespin.ios c1-relaunch-after-rotate-t20 {'y': 0, 'width': 0, 'height': 0, 'x': 0} None 1 EMPTY
+07:43:25 probe C 1 series dev.vespin.ios c1-relaunch-after-rotate-t40 {'y': 0, 'width': 0, 'height': 0, 'x': 0} None 1 EMPTY
+07:43:45 probe C 1 series dev.vespin.ios c1-relaunch-after-rotate-t60 {'y': 0, 'width': 0, 'height': 0, 'x': 0} None 1 EMPTY
+07:43:45 C1 relaunch after rotations None
+07:43:45 reboot
+07:44:13 orient dev.vespin.ios PORTRAIT ok
+07:44:18 probe C 2 series dev.vespin.ios c2-first-launch {'height': 1210, 'x': 0, 'width': 834, 'y': 0} Vespin 51 ok
+07:44:23 probe C 2 series dev.vespin.ios c2-relaunch-norotate-t4 {'x': 0, 'width': 834, 'y': 0, 'height': 1210} Vespin 51 ok
+07:44:23 C2 relaunch without rotation 4
+07:44:29 probe C 2 series dev.vespin.ios c2-relaunch2-norotate-t4 {'y': 0, 'x': 0, 'height': 1210, 'width': 834} Vespin 51 ok
+07:44:29 C2 second relaunch without rotation 4
+07:44:41 orient dev.vespin.ios LANDSCAPE_LEFT ok
+07:44:50 orient dev.vespin.ios PORTRAIT ok
+07:44:53 probe C 2 series dev.vespin.ios c2-after-rotations {'x': 0, 'width': 834, 'y': 0, 'height': 1210} Vespin 51 ok
+07:44:58 probe C 2 series dev.vespin.ios c2-relaunch-after-rotate-t4 {'y': 0, 'x': 0, 'height': 0, 'width': 0} None 1 EMPTY
+07:45:04 probe C 2 series dev.vespin.ios c2-relaunch-after-rotate-t10 {'y': 0, 'x': 0, 'height': 0, 'width': 0} None 1 EMPTY
+07:45:14 probe C 2 series dev.vespin.ios c2-relaunch-after-rotate-t20 {'y': 0, 'x': 0, 'height': 0, 'width': 0} None 1 EMPTY
+07:45:34 probe C 2 series dev.vespin.ios c2-relaunch-after-rotate-t40 {'y': 0, 'x': 0, 'height': 0, 'width': 0} None 1 EMPTY
+07:45:54 probe C 2 series dev.vespin.ios c2-relaunch-after-rotate-t60 {'y': 0, 'x': 0, 'height': 0, 'width': 0} None 1 EMPTY
+07:45:54 C2 relaunch after rotations None
+07:45:54 DONE C

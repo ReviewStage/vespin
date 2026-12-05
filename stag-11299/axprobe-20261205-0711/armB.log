@@ -1,0 +1,91 @@
+07:31:17 reboot
+07:31:44 orient com.apple.Preferences PORTRAIT ok
+07:31:49 probe B 1 launch com.apple.Preferences  {'y': 0, 'x': 0, 'width': 834, 'height': 1210} Settings 15 ok
+07:32:00 orient com.apple.Preferences LANDSCAPE_LEFT ok
+07:32:03 probe B 1 landscape com.apple.Preferences  {'x': 0, 'width': 1210, 'y': 0, 'height': 834} Settings 15 ok
+07:32:12 orient com.apple.Preferences PORTRAIT ok
+07:32:15 probe B 1 portrait com.apple.Preferences  {'x': 0, 'width': 834, 'y': 0, 'height': 1210} Settings 15 ok
+07:32:20 probe B 2 launch com.apple.Preferences  {'x': 0, 'width': 0, 'y': 0, 'height': 0} None 1 EMPTY
+07:32:20 EMPTY STATE 1
+07:32:23 probe B 2 investigate com.apple.Preferences state1-a-prefs {'x': 0, 'width': 0, 'y': 0, 'height': 0} None 1 EMPTY
+07:32:32 orient com.apple.Preferences LANDSCAPE_LEFT ok
+07:32:35 probe B 2 investigate com.apple.Preferences state1-a-prefs-rotated {'x': 0, 'width': 1210, 'y': 0, 'height': 834} Settings 15 ok
+07:32:43 orient com.apple.Preferences PORTRAIT ok
+07:32:46 probe B 2 investigate com.apple.mobilesafari state1-b-safari {'x': 0, 'width': 0, 'y': 0, 'height': 0} None 1 EMPTY
+07:32:51 probe B 2 investigate dev.vespin.ios state1-c-vespin {'x': 0, 'width': 0, 'y': 0, 'height': 0} None 1 EMPTY
+07:32:57 xctest /Users/USER/vespin-mini-rig/out/axprobe/xctest-1.json {"nodes": 283, "labeled": 163, "sample": ["Vespin", "Inbox", "Show Sidebar", "Inbox", "Mark all as read", "Inbox 14", "All", "Needs you, 10", "Needs you", "10", "In progress, Teammate invitations", "In progress", "Teammate invitations", " \u00b7 Asked you", "ClaudeMark", "Build teammate invitations, 12 minutes ago", "thread-writer", "Build teammate invitations, 12m", "Build teammate invitations", "12m", "An invite is a pending memberships row, so withdrawing one deletes it. The description leaves open who may.", "An invite is a pending memberships row, so withdrawing one deletes it. The description leaves open who may.", "The member who sent it", "The member who sent it", "Admins can't touch someone else's invite."]}
+07:32:57 probe B 2 investigate dev.vespin.ios state1-d-idb-after-xctest {'x': 0, 'width': 834, 'y': 0, 'height': 1210} Vespin 51 ok
+getpwuid_r did not find a match for uid 501
+07:33:00 ax-log 1
+07:33:00 reboot
+07:33:33 orient com.apple.Preferences PORTRAIT ok
+07:33:38 probe B 3 launch com.apple.Preferences  {'x': 0, 'height': 1210, 'y': 0, 'width': 834} Settings 15 ok
+07:33:50 orient com.apple.Preferences LANDSCAPE_LEFT ok
+07:33:53 probe B 3 landscape com.apple.Preferences  {'x': 0, 'height': 834, 'y': 0, 'width': 1210} Settings 15 ok
+07:34:02 orient com.apple.Preferences PORTRAIT ok
+07:34:05 probe B 3 portrait com.apple.Preferences  {'x': 0, 'height': 1210, 'y': 0, 'width': 834} Settings 15 ok
+07:34:09 probe B 4 launch com.apple.Preferences  {'width': 0, 'x': 0, 'y': 0, 'height': 0} None 1 EMPTY
+07:34:09 EMPTY STATE 2
+07:34:13 probe B 4 investigate com.apple.Preferences state2-a-prefs {'width': 0, 'x': 0, 'y': 0, 'height': 0} None 1 EMPTY
+07:34:21 orient com.apple.Preferences LANDSCAPE_LEFT ok
+07:34:24 probe B 4 investigate com.apple.Preferences state2-a-prefs-rotated {'x': 0, 'height': 834, 'y': 0, 'width': 1210} Settings 15 ok
+07:34:32 orient com.apple.Preferences PORTRAIT ok
+07:34:36 probe B 4 investigate com.apple.mobilesafari state2-b-safari {'width': 0, 'x': 0, 'y': 0, 'height': 0} None 1 EMPTY
+07:34:40 probe B 4 investigate dev.vespin.ios state2-c-vespin {'width': 0, 'x': 0, 'y': 0, 'height': 0} None 1 EMPTY
+07:34:46 xctest /Users/USER/vespin-mini-rig/out/axprobe/xctest-2.json {"nodes": 283, "labeled": 163, "sample": ["Vespin", "Inbox", "Show Sidebar", "Inbox", "Mark all as read", "Inbox 14", "All", "Needs you, 10", "Needs you", "10", "In progress, Teammate invitations", "In progress", "Teammate invitations", " \u00b7 Asked you", "ClaudeMark", "Build teammate invitations, 12 minutes ago", "thread-writer", "Build teammate invitations, 12m", "Build teammate invitations", "12m", "An invite is a pending memberships row, so withdrawing one deletes it. The description leaves open who may.", "An invite is a pending memberships row, so withdrawing one deletes it. The description leaves open who may.", "The member who sent it", "The member who sent it", "Admins can't touch someone else's invite."]}
+07:34:46 probe B 4 investigate dev.vespin.ios state2-d-idb-after-xctest {'x': 0, 'height': 1210, 'y': 0, 'width': 834} Vespin 51 ok
+getpwuid_r did not find a match for uid 501
+07:34:50 ax-log 2
+07:34:50 reboot
+07:35:21 orient com.apple.Preferences PORTRAIT ok
+07:35:26 probe B 5 launch com.apple.Preferences  {'y': 0, 'height': 1210, 'width': 834, 'x': 0} Settings 15 ok
+07:35:38 orient com.apple.Preferences LANDSCAPE_LEFT ok
+07:35:41 probe B 5 landscape com.apple.Preferences  {'width': 1210, 'height': 834, 'y': 0, 'x': 0} Settings 15 ok
+07:35:49 orient com.apple.Preferences PORTRAIT ok
+07:35:52 probe B 5 portrait com.apple.Preferences  {'width': 834, 'height': 1210, 'y': 0, 'x': 0} Settings 15 ok
+07:35:57 probe B 6 launch com.apple.Preferences  {'width': 0, 'height': 0, 'y': 0, 'x': 0} None 1 EMPTY
+07:35:57 EMPTY STATE 3
+07:35:57 reboot
+07:36:29 orient com.apple.Preferences PORTRAIT ok
+07:36:34 probe B 7 launch com.apple.Preferences  {'y': 0, 'x': 0, 'width': 834, 'height': 1210} Settings 15 ok
+07:36:46 orient com.apple.Preferences LANDSCAPE_LEFT ok
+07:36:49 probe B 7 landscape com.apple.Preferences  {'y': 0, 'x': 0, 'width': 1210, 'height': 834} Settings 15 ok
+07:36:57 orient com.apple.Preferences PORTRAIT ok
+07:37:00 probe B 7 portrait com.apple.Preferences  {'y': 0, 'x': 0, 'width': 834, 'height': 1210} Settings 15 ok
+07:37:05 probe B 8 launch com.apple.Preferences  {'x': 0, 'y': 0, 'width': 0, 'height': 0} None 1 EMPTY
+07:37:05 EMPTY STATE 4
+07:37:05 reboot
+07:37:36 orient com.apple.Preferences PORTRAIT ok
+07:37:41 probe B 9 launch com.apple.Preferences  {'height': 1210, 'y': 0, 'x': 0, 'width': 834} Settings 15 ok
+07:37:54 orient com.apple.Preferences LANDSCAPE_LEFT ok
+07:37:57 probe B 9 landscape com.apple.Preferences  {'width': 1210, 'height': 834, 'y': 0, 'x': 0} Settings 15 ok
+07:38:08 orient com.apple.Preferences PORTRAIT ok
+07:38:11 probe B 9 portrait com.apple.Preferences  {'width': 834, 'height': 1210, 'y': 0, 'x': 0} Settings 15 ok
+07:38:16 probe B 10 launch com.apple.Preferences  {'width': 0, 'height': 0, 'y': 0, 'x': 0} None 1 EMPTY
+07:38:16 EMPTY STATE 5
+07:38:16 reboot
+07:38:46 orient com.apple.Preferences PORTRAIT ok
+07:38:51 probe B 11 launch com.apple.Preferences  {'width': 834, 'height': 1210, 'x': 0, 'y': 0} Settings 15 ok
+07:39:02 orient com.apple.Preferences LANDSCAPE_LEFT ok
+07:39:05 probe B 11 landscape com.apple.Preferences  {'width': 1210, 'height': 834, 'x': 0, 'y': 0} Settings 15 ok
+07:39:14 orient com.apple.Preferences PORTRAIT ok
+07:39:17 probe B 11 portrait com.apple.Preferences  {'width': 834, 'height': 1210, 'x': 0, 'y': 0} Settings 15 ok
+07:39:22 probe B 12 launch com.apple.Preferences  {'width': 0, 'height': 0, 'x': 0, 'y': 0} None 1 EMPTY
+07:39:22 EMPTY STATE 6
+07:39:22 reboot
+07:39:52 orient com.apple.Preferences PORTRAIT ok
+07:39:57 probe B 13 launch com.apple.Preferences  {'x': 0, 'width': 834, 'height': 1210, 'y': 0} Settings 15 ok
+07:40:08 orient com.apple.Preferences LANDSCAPE_LEFT ok
+07:40:11 probe B 13 landscape com.apple.Preferences  {'y': 0, 'x': 0, 'height': 834, 'width': 1210} Settings 15 ok
+07:40:20 orient com.apple.Preferences PORTRAIT ok
+07:40:23 probe B 13 portrait com.apple.Preferences  {'y': 0, 'x': 0, 'height': 1210, 'width': 834} Settings 15 ok
+07:40:28 probe B 14 launch com.apple.Preferences  {'y': 0, 'x': 0, 'height': 0, 'width': 0} None 1 EMPTY
+07:40:28 EMPTY STATE 7
+07:40:28 reboot
+07:40:58 orient com.apple.Preferences PORTRAIT ok
+07:41:03 probe B 15 launch com.apple.Preferences  {'height': 1210, 'x': 0, 'width': 834, 'y': 0} Settings 15 ok
+07:41:16 orient com.apple.Preferences LANDSCAPE_LEFT ok
+07:41:19 probe B 15 landscape com.apple.Preferences  {'x': 0, 'width': 1210, 'height': 834, 'y': 0} Settings 15 ok
+07:41:28 orient com.apple.Preferences PORTRAIT ok
+07:41:32 probe B 15 portrait com.apple.Preferences  {'x': 0, 'width': 834, 'height': 1210, 'y': 0} Settings 15 ok
+07:41:32 DONE {"probes": 31, "empty": 7, "empty_after_launch": 7, "empty_after_landscape": 0, "empty_after_portrait": 0, "reboots": 8, "cycles": 15, "empty_states": 7}

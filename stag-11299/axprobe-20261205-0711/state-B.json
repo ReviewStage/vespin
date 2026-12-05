@@ -1,0 +1,14 @@
+{
+ "probes": 31,
+ "empty": 7,
+ "empty_after_launch": 7,
+ "empty_after_landscape": 0,
+ "empty_after_portrait": 0,
+ "reboots": 8,
+ "cycles": 15,
+ "empty_states": 7,
+ "arm": "B",
+ "updated": "2026-12-05T07:41:32.020019+00:00",
+ "done": true,
+ "elapsed_s": 614
+}

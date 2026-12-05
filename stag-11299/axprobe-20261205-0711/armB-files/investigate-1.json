@@ -1,0 +1,123 @@
+{
+ "a_prefs": {
+  "ts": "2026-12-05T07:32:23.844561+00:00",
+  "arm": "B",
+  "cycle": 2,
+  "step": "investigate",
+  "front": "com.apple.Preferences",
+  "tag": "state1-a-prefs",
+  "frame": {
+   "x": 0,
+   "width": 0,
+   "y": 0,
+   "height": 0
+  },
+  "label": null,
+  "type": "Application",
+  "count": 1,
+  "empty": true
+ },
+ "a_prefs_rotated": {
+  "ts": "2026-12-05T07:32:35.261643+00:00",
+  "arm": "B",
+  "cycle": 2,
+  "step": "investigate",
+  "front": "com.apple.Preferences",
+  "tag": "state1-a-prefs-rotated",
+  "frame": {
+   "x": 0,
+   "width": 1210,
+   "y": 0,
+   "height": 834
+  },
+  "label": "Settings",
+  "type": "Application",
+  "count": 15,
+  "empty": false
+ },
+ "b_safari": {
+  "ts": "2026-12-05T07:32:46.887834+00:00",
+  "arm": "B",
+  "cycle": 2,
+  "step": "investigate",
+  "front": "com.apple.mobilesafari",
+  "tag": "state1-b-safari",
+  "frame": {
+   "x": 0,
+   "width": 0,
+   "y": 0,
+   "height": 0
+  },
+  "label": null,
+  "type": "Application",
+  "count": 1,
+  "empty": true
+ },
+ "c_vespin_relaunch": {
+  "ts": "2026-12-05T07:32:51.414464+00:00",
+  "arm": "B",
+  "cycle": 2,
+  "step": "investigate",
+  "front": "dev.vespin.ios",
+  "tag": "state1-c-vespin",
+  "frame": {
+   "x": 0,
+   "width": 0,
+   "y": 0,
+   "height": 0
+  },
+  "label": null,
+  "type": "Application",
+  "count": 1,
+  "empty": true
+ },
+ "d_xctest": {
+  "nodes": 283,
+  "labeled": 163,
+  "sample": [
+   "Vespin",
+   "Inbox",
+   "Show Sidebar",
+   "Inbox",
+   "Mark all as read",
+   "Inbox 14",
+   "All",
+   "Needs you, 10",
+   "Needs you",
+   "10",
+   "In progress, Teammate invitations",
+   "In progress",
+   "Teammate invitations",
+   " \u00b7 Asked you",
+   "ClaudeMark",
+   "Build teammate invitations, 12 minutes ago",
+   "thread-writer",
+   "Build teammate invitations, 12m",
+   "Build teammate invitations",
+   "12m",
+   "An invite is a pending memberships row, so withdrawing one deletes it. The description leaves open who may.",
+   "An invite is a pending memberships row, so withdrawing one deletes it. The description leaves open who may.",
+   "The member who sent it",
+   "The member who sent it",
+   "Admins can't touch someone else's invite."
+  ]
+ },
+ "d_idb_after_xctest": {
+  "ts": "2026-12-05T07:32:57.737532+00:00",
+  "arm": "B",
+  "cycle": 2,
+  "step": "investigate",
+  "front": "dev.vespin.ios",
+  "tag": "state1-d-idb-after-xctest",
+  "frame": {
+   "x": 0,
+   "width": 834,
+   "y": 0,
+   "height": 1210
+  },
+  "label": "Vespin",
+  "type": "Application",
+  "count": 51,
+  "empty": false
+ }
+}

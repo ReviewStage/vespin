@@ -1,0 +1,134 @@
+07:11:34 orient dev.vespin.ios PORTRAIT ok
+07:11:39 probe A 1 launch dev.vespin.ios  {'y': 0, 'height': 0, 'x': 0, 'width': 0} None 1 EMPTY
+07:11:39 EMPTY STATE 1
+07:11:43 probe A 1 investigate com.apple.Preferences state1-a-prefs {'y': 0, 'height': 0, 'x': 0, 'width': 0} None 1 EMPTY
+07:11:52 orient com.apple.Preferences LANDSCAPE_LEFT ok
+07:11:55 probe A 1 investigate com.apple.Preferences state1-a-prefs-rotated {'y': 0, 'height': 834, 'x': 0, 'width': 1210} Settings 15 ok
+07:12:04 orient com.apple.Preferences PORTRAIT ok
+07:12:07 probe A 1 investigate com.apple.mobilesafari state1-b-safari {'y': 0, 'height': 0, 'x': 0, 'width': 0} None 1 EMPTY
+07:12:12 probe A 1 investigate dev.vespin.ios state1-c-vespin {'y': 0, 'height': 0, 'x': 0, 'width': 0} None 1 EMPTY
+07:12:19 xctest /Users/USER/vespin-mini-rig/out/axprobe/xctest-1.json {"nodes": 283, "labeled": 163, "sample": ["Vespin", "Inbox", "Show Sidebar", "Inbox", "Mark all as read", "Inbox 14", "All", "Needs you, 10", "Needs you", "10", "In progress, Teammate invitations", "In progress", "Teammate invitations", " \u00b7 Asked you", "ClaudeMark", "Build teammate invitations, 12 minutes ago", "thread-writer", "Build teammate invitations, 12m", "Build teammate invitations", "12m", "An invite is a pending memberships row, so withdrawing one deletes it. The description leaves open who may.", "An invite is a pending memberships row, so withdrawing one deletes it. The description leaves open who may.", "The member who sent it", "The member who sent it", "Admins can't touch someone else's invite."]}
+07:12:19 probe A 1 investigate dev.vespin.ios state1-d-idb-after-xctest {'y': 0, 'height': 1210, 'x': 0, 'width': 834} Vespin 51 ok
+getpwuid_r did not find a match for uid 501
+07:12:23 ax-log 1
+07:12:23 reboot
+07:12:56 orient dev.vespin.ios PORTRAIT ok
+07:13:02 probe A 2 launch dev.vespin.ios  {'x': 0, 'width': 834, 'height': 1210, 'y': 0} Vespin 51 ok
+07:13:14 orient dev.vespin.ios LANDSCAPE_LEFT ok
+07:13:17 probe A 2 landscape dev.vespin.ios  {'height': 834, 'width': 1210, 'x': 0, 'y': 0} Vespin 37 ok
+07:13:29 orient dev.vespin.ios PORTRAIT ok
+07:13:32 probe A 2 portrait dev.vespin.ios  {'x': 0, 'height': 1210, 'y': 0, 'width': 834} Vespin 51 ok
+07:13:36 probe A 3 launch dev.vespin.ios  {'height': 0, 'width': 0, 'x': 0, 'y': 0} None 1 EMPTY
+07:13:36 EMPTY STATE 2
+07:13:40 probe A 3 investigate com.apple.Preferences state2-a-prefs {'height': 0, 'width': 0, 'x': 0, 'y': 0} None 1 EMPTY
+07:13:48 orient com.apple.Preferences LANDSCAPE_LEFT ok
+07:13:51 probe A 3 investigate com.apple.Preferences state2-a-prefs-rotated {'height': 834, 'width': 1210, 'x': 0, 'y': 0} Settings 15 ok
+07:13:59 orient com.apple.Preferences PORTRAIT ok
+07:14:03 probe A 3 investigate com.apple.mobilesafari state2-b-safari {'height': 0, 'width': 0, 'x': 0, 'y': 0} None 1 EMPTY
+07:14:07 probe A 3 investigate dev.vespin.ios state2-c-vespin {'height': 0, 'width': 0, 'x': 0, 'y': 0} None 1 EMPTY
+07:14:13 xctest /Users/USER/vespin-mini-rig/out/axprobe/xctest-2.json {"nodes": 283, "labeled": 163, "sample": ["Vespin", "Inbox", "Show Sidebar", "Inbox", "Mark all as read", "Inbox 14", "All", "Needs you, 10", "Needs you", "10", "In progress, Teammate invitations", "In progress", "Teammate invitations", " \u00b7 Asked you", "ClaudeMark", "Build teammate invitations, 12 minutes ago", "thread-writer", "Build teammate invitations, 12m", "Build teammate invitations", "12m", "An invite is a pending memberships row, so withdrawing one deletes it. The description leaves open who may.", "An invite is a pending memberships row, so withdrawing one deletes it. The description leaves open who may.", "The member who sent it", "The member who sent it", "Admins can't touch someone else's invite."]}
+07:14:13 probe A 3 investigate dev.vespin.ios state2-d-idb-after-xctest {'height': 1210, 'width': 834, 'x': 0, 'y': 0} Vespin 51 ok
+getpwuid_r did not find a match for uid 501
+07:14:17 ax-log 2
+07:14:17 reboot
+07:14:47 orient dev.vespin.ios PORTRAIT ok
+07:14:53 probe A 4 launch dev.vespin.ios  {'x': 0, 'y': 0, 'width': 834, 'height': 1210} Vespin 51 ok
+07:15:07 orient dev.vespin.ios LANDSCAPE_LEFT ok
+07:15:10 probe A 4 landscape dev.vespin.ios  {'x': 0, 'height': 834, 'y': 0, 'width': 1210} Vespin 54 ok
+07:15:19 orient dev.vespin.ios PORTRAIT ok
+07:15:22 probe A 4 portrait dev.vespin.ios  {'x': 0, 'y': 0, 'height': 1210, 'width': 834} Vespin 51 ok
+07:15:26 probe A 5 launch dev.vespin.ios  {'y': 0, 'x': 0, 'height': 0, 'width': 0} None 1 EMPTY
+07:15:26 EMPTY STATE 3
+07:15:26 reboot
+07:15:56 orient dev.vespin.ios PORTRAIT ok
+07:16:02 probe A 6 launch dev.vespin.ios  {'y': 0, 'width': 834, 'x': 0, 'height': 1210} Vespin 51 ok
+07:16:17 orient dev.vespin.ios LANDSCAPE_LEFT ok
+07:16:20 probe A 6 landscape dev.vespin.ios  {'x': 0, 'width': 1210, 'height': 834, 'y': 0} Vespin 54 ok
+07:16:28 orient dev.vespin.ios PORTRAIT ok
+07:16:31 probe A 6 portrait dev.vespin.ios  {'y': 0, 'height': 1210, 'x': 0, 'width': 834} Vespin 51 ok
+07:16:36 probe A 7 launch dev.vespin.ios  {'x': 0, 'width': 0, 'height': 0, 'y': 0} None 1 EMPTY
+07:16:36 EMPTY STATE 4
+07:16:36 reboot
+07:17:06 orient dev.vespin.ios PORTRAIT ok
+07:17:11 probe A 8 launch dev.vespin.ios  {'height': 1210, 'x': 0, 'y': 0, 'width': 834} Vespin 51 ok
+07:17:22 orient dev.vespin.ios LANDSCAPE_LEFT ok
+07:17:26 probe A 8 landscape dev.vespin.ios  {'y': 0, 'width': 1210, 'x': 0, 'height': 834} Vespin 54 ok
+07:17:38 orient dev.vespin.ios PORTRAIT ok
+07:17:41 probe A 8 portrait dev.vespin.ios  {'height': 1210, 'y': 0, 'width': 834, 'x': 0} Vespin 51 ok
+07:17:46 probe A 9 launch dev.vespin.ios  {'y': 0, 'width': 0, 'x': 0, 'height': 0} None 1 EMPTY
+07:17:46 EMPTY STATE 5
+07:17:46 reboot
+07:18:16 orient dev.vespin.ios PORTRAIT ok
+07:18:21 probe A 10 launch dev.vespin.ios  {'width': 834, 'height': 1210, 'x': 0, 'y': 0} Vespin 51 ok
+07:18:35 orient dev.vespin.ios LANDSCAPE_LEFT ok
+07:18:38 probe A 10 landscape dev.vespin.ios  {'x': 0, 'y': 0, 'width': 1210, 'height': 834} Vespin 54 ok
+07:18:46 orient dev.vespin.ios PORTRAIT ok
+07:18:50 probe A 10 portrait dev.vespin.ios  {'y': 0, 'width': 834, 'height': 1210, 'x': 0} Vespin 51 ok
+07:18:54 probe A 11 launch dev.vespin.ios  {'x': 0, 'y': 0, 'width': 0, 'height': 0} None 1 EMPTY
+07:18:54 EMPTY STATE 6
+07:18:54 reboot
+07:19:24 orient dev.vespin.ios PORTRAIT ok
+07:19:29 probe A 12 launch dev.vespin.ios  {'height': 1210, 'y': 0, 'x': 0, 'width': 834} Vespin 51 ok
+07:19:40 orient dev.vespin.ios LANDSCAPE_LEFT ok
+07:19:43 probe A 12 landscape dev.vespin.ios  {'height': 834, 'width': 1210, 'x': 0, 'y': 0} Vespin 54 ok
+07:19:56 orient dev.vespin.ios PORTRAIT ok
+07:19:59 probe A 12 portrait dev.vespin.ios  {'y': 0, 'width': 834, 'height': 1210, 'x': 0} Vespin 51 ok
+07:20:03 probe A 13 launch dev.vespin.ios  {'height': 0, 'width': 0, 'x': 0, 'y': 0} None 1 EMPTY
+07:20:03 EMPTY STATE 7
+07:20:03 reboot
+07:20:32 orient dev.vespin.ios PORTRAIT ok
+07:20:37 probe A 14 launch dev.vespin.ios  {'height': 1210, 'width': 834, 'x': 0, 'y': 0} Vespin 51 ok
+07:20:51 orient dev.vespin.ios LANDSCAPE_LEFT ok
+07:20:54 probe A 14 landscape dev.vespin.ios  {'x': 0, 'height': 834, 'y': 0, 'width': 1210} Vespin 54 ok
+07:21:06 orient dev.vespin.ios PORTRAIT ok
+07:21:09 probe A 14 portrait dev.vespin.ios  {'height': 1210, 'width': 834, 'x': 0, 'y': 0} Vespin 51 ok
+07:21:14 probe A 15 launch dev.vespin.ios  {'y': 0, 'height': 0, 'x': 0, 'width': 0} None 1 EMPTY
+07:21:14 EMPTY STATE 8
+07:21:14 reboot
+07:21:42 orient dev.vespin.ios PORTRAIT ok
+07:21:48 probe A 16 launch dev.vespin.ios  {'y': 0, 'x': 0, 'height': 1210, 'width': 834} Vespin 51 ok
+07:22:01 orient dev.vespin.ios LANDSCAPE_LEFT ok
+07:22:04 probe A 16 landscape dev.vespin.ios  {'width': 1210, 'height': 834, 'x': 0, 'y': 0} Vespin 54 ok
+07:22:12 orient dev.vespin.ios PORTRAIT ok
+07:22:16 probe A 16 portrait dev.vespin.ios  {'y': 0, 'width': 834, 'height': 1210, 'x': 0} Vespin 51 ok
+07:22:20 probe A 17 launch dev.vespin.ios  {'width': 0, 'height': 0, 'x': 0, 'y': 0} None 1 EMPTY
+07:22:20 EMPTY STATE 9
+07:22:20 reboot
+07:22:50 orient dev.vespin.ios PORTRAIT ok
+07:22:55 probe A 18 launch dev.vespin.ios  {'x': 0, 'height': 1210, 'width': 834, 'y': 0} Vespin 51 ok
+07:23:09 orient dev.vespin.ios LANDSCAPE_LEFT ok
+07:23:13 probe A 18 landscape dev.vespin.ios  {'x': 0, 'y': 0, 'width': 1210, 'height': 834} Vespin 54 ok
+07:23:21 orient dev.vespin.ios PORTRAIT ok
+07:23:24 probe A 18 portrait dev.vespin.ios  {'width': 834, 'x': 0, 'height': 1210, 'y': 0} Vespin 51 ok
+07:23:29 probe A 19 launch dev.vespin.ios  {'x': 0, 'y': 0, 'width': 0, 'height': 0} None 1 EMPTY
+07:23:29 EMPTY STATE 10
+07:23:29 reboot
+07:23:58 orient dev.vespin.ios PORTRAIT ok
+07:24:03 probe A 20 launch dev.vespin.ios  {'width': 834, 'x': 0, 'height': 1210, 'y': 0} Vespin 51 ok
+07:24:17 orient dev.vespin.ios LANDSCAPE_LEFT ok
+07:24:20 probe A 20 landscape dev.vespin.ios  {'x': 0, 'height': 834, 'y': 0, 'width': 1210} Vespin 54 ok
+07:24:28 orient dev.vespin.ios PORTRAIT ok
+07:24:32 probe A 20 portrait dev.vespin.ios  {'y': 0, 'width': 834, 'x': 0, 'height': 1210} Vespin 51 ok
+07:24:36 probe A 21 launch dev.vespin.ios  {'x': 0, 'height': 0, 'y': 0, 'width': 0} None 1 EMPTY
+07:24:36 EMPTY STATE 11
+07:24:36 reboot
+07:25:05 orient dev.vespin.ios PORTRAIT ok
+07:25:11 probe A 22 launch dev.vespin.ios  {'height': 1210, 'width': 834, 'y': 0, 'x': 0} Vespin 51 ok
+07:25:22 orient dev.vespin.ios LANDSCAPE_LEFT ok
+07:25:25 probe A 22 landscape dev.vespin.ios  {'y': 0, 'x': 0, 'width': 1210, 'height': 834} Vespin 54 ok
+07:25:33 orient dev.vespin.ios PORTRAIT ok
+07:25:37 probe A 22 portrait dev.vespin.ios  {'y': 0, 'x': 0, 'height': 1210, 'width': 834} Vespin 51 ok
+07:25:41 probe A 23 launch dev.vespin.ios  {'y': 0, 'x': 0, 'width': 0, 'height': 0} None 1 EMPTY
+07:25:41 EMPTY STATE 12
+07:25:41 reboot
+07:26:12 orient dev.vespin.ios PORTRAIT ok
+07:26:18 probe A 24 launch dev.vespin.ios  {'height': 1210, 'x': 0, 'width': 834, 'y': 0} Vespin 51 ok
+07:26:32 orient dev.vespin.ios LANDSCAPE_LEFT ok
+07:26:35 probe A 24 landscape dev.vespin.ios  {'width': 1210, 'x': 0, 'y': 0, 'height': 834} Vespin 54 ok
+07:26:47 orient dev.vespin.ios PORTRAIT ok
+07:26:50 probe A 24 portrait dev.vespin.ios  {'width': 834, 'height': 1210, 'x': 0, 'y': 0} Vespin 51 ok
+07:26:54 probe A 25 launch dev.vespin.ios  {'width': 0, 'x': 0, 'y': 0, 'height': 0} None 1 EMPTY
+07:26:54 EMPTY STATE 13
+07:26:54 reboot
+07:27:24 orient dev.vespin.ios PORTRAIT ok
+07:27:24 DONE {"probes": 49, "empty": 13, "empty_after_launch": 13, "empty_after_landscape": 0, "empty_after_portrait": 0, "reboots": 13, "cycles": 25, "empty_states": 13}

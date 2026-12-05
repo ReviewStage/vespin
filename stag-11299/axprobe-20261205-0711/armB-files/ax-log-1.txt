@@ -1,0 +1,300 @@
+	"RunningBoard" => <dictionary: 0x1023d7000> { count = 1, transaction: 0, voucher = 0x0, contents =
+		"Managed" => <bool: 0x221efafb0>: true
+	}
+	"CFBundlePackageType" => <string: 0x1062ae940> { string cache = 0x0, length = 4, contents = "XPC!" }
+}
+2026-12-05 02:32:53.995 Df axassetsd[23064:1160776] [com.apple.runningboard:process] Hit the server for a process handle 42f8d200005b0c that resolved to: [xpcservice<com.apple.speech.MacinTalkFramework.MacinTalkAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.speech.MacinTalkFramework.MacinTalkAUSP[extension][client]}:23308]
+2026-12-05 02:32:53.996 Df runningboardd[23058:1160192] [com.apple.runningboard:ttl] Acquiring assertion targeting [xpcservice<com.apple.texttospeech.SiriAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.texttospeech.SiriAUSP[extension][client]}:23310] from originator [osservice<com.apple.accessibility.axassetsd>:23064] with description <RBSAssertionDescriptor| "com.apple.extension.session" ID:23058-23064-7911 target:23310 attributes:[
+	<RBSLegacyAttribute| requestedReason:ViewService reason:ViewService flags:( AllowIdleSleep PreventTaskSuspend PreventTaskThrottleDown )>,
+	<RBSAcquisitionCompletionAttribute| policy:AfterValidation>
+	]>
+2026-12-05 02:32:53.996 Df runningboardd[23058:1160192] [com.apple.runningboard:ttl] Assertion 23058-23064-7911 (target:[xpcservice<com.apple.texttospeech.SiriAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.texttospeech.SiriAUSP[extension][client]}:23310]) will be created as active
+2026-12-05 02:32:53.997 Df axassetsd[23064:1160776] [com.apple.runningboard:process] Hit the server for a process handle 1bd0229700005b0e that resolved to: [xpcservice<com.apple.texttospeech.SiriAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.texttospeech.SiriAUSP[extension][client]}:23310]
+2026-12-05 02:32:53.997 Df runningboardd[23058:1160192] [com.apple.runningboard:ttl] Invalidating assertion 23058-23064-7909 (target:[xpcservice<com.apple.ax.MauiTTSSupport.MauiAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.ax.MauiTTSSupport.MauiAUSP[extension][client]}:23309]) from originator [osservice<com.apple.accessibility.axassetsd>:23064]
+2026-12-05 02:32:53.998 Df runningboardd[23058:1160187] [com.apple.runningboard:ttl] Invalidating assertion 23058-23064-7910 (target:[xpcservice<com.apple.speech.MacinTalkFramework.MacinTalkAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.speech.MacinTalkFramework.MacinTalkAUSP[extension][client]}:23308]) from originator [osservice<com.apple.accessibility.axassetsd>:23064]
+2026-12-05 02:32:54.000 E  axassetsd[23064:1160776] [com.apple.Accessibility:VoiceDB] Failed to execute load with error You don’t have permission to save the file “Accessibility” in the folder “Library”.
+2026-12-05 02:32:54.000 Df runningboardd[23058:1160187] [com.apple.runningboard:ttl] Invalidating assertion 23058-23064-7911 (target:[xpcservice<com.apple.texttospeech.SiriAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.texttospeech.SiriAUSP[extension][client]}:23310]) from originator [osservice<com.apple.accessibility.axassetsd>:23064]
+2026-12-05 02:32:54.000 E  axassetsd[23064:1160cf4] [com.apple.Accessibility:VoiceDB] Failed to execute load with error You don’t have permission to save the file “Accessibility” in the folder “Library”.
+2026-12-05 02:32:54.001 Df runningboardd[23058:1160187] [com.apple.runningboard:ttl] Invalidating assertion 23058-23064-7907 (target:[xpcservice<com.apple.ax.MauiTTSSupport.MauiAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.ax.MauiTTSSupport.MauiAUSP[extension][client]}:23309]) from originator [osservice<com.apple.accessibility.axassetsd>:23064]
+2026-12-05 02:32:54.002 Df runningboardd[23058:1160187] [com.apple.runningboard:ttl] Invalidating assertion 23058-23064-7905 (target:[xpcservice<com.apple.speech.MacinTalkFramework.MacinTalkAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.speech.MacinTalkFramework.MacinTalkAUSP[extension][client]}:23308]) from originator [osservice<com.apple.accessibility.axassetsd>:23064]
+2026-12-05 02:32:54.003 Df WidgetRenderer_Default[23204:115f89f] [com.apple.chrono:widgetRendererClient] Received extension: <CHSWidgetExtension: 0x105668780> {
+    identity = com.apple.HearingApp::com.apple.HearingApp.HearingWidgetExtension;
+    localizedDisplayName = HearingWidgetExtension;
+    localizedBundleDisplayName = "Hearing Devices";
+    entitlements = <CHSEntitlementCollection: 0x10a8d0a20; usesEventService: NO; canOpenSystemURLs: YES; canKeepAlive: NO; invalidatesOnStorefrontChange: NO>;
+    dataProtectionLevel = 2;
+    restrictions = None;
+    widgets = {
+        <CHSWidgetDescriptor: 0x10a924280> {
+            extensionIdentity = com.apple.HearingApp::com.apple.HearingApp.HearingWidgetExtension;
+            kind = com.apple.accessibility.hearing.preset;
+            displayName = "Hearing Device Presets";
+            intentType = 0x0;
+            enabled = YES;
+            enablement = 0;
+            version = 2;
+            preferredBackgroundStyle = 0;
+            supportsVibrantContent = NO;
+            supportsAccentedContent = YES;
+            backgroundRemovable = YES;
+            sdkVersion = 27.2;
+    <…>
+2026-12-05 02:32:54.004 E  axassetsd[23064:1160f7a] [com.apple.Accessibility:VoiceDB] Failed to execute load with error You don’t have permission to save the file “Accessibility” in the folder “Library”.
+2026-12-05 02:32:54.005 Df runningboardd[23058:1160187] [com.apple.runningboard:ttl] Invalidating assertion 23058-23064-7908 (target:[xpcservice<com.apple.texttospeech.SiriAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.texttospeech.SiriAUSP[extension][client]}:23310]) from originator [osservice<com.apple.accessibility.axassetsd>:23064]
+2026-12-05 02:32:54.027 Df testmanagerd[23331:1161269] [com.apple.dt.xctest:Default] Received kAXAccessibilityLoaded notification
+2026-12-05 02:32:54.027 Df testmanagerd[23331:1160cd1] [com.apple.dt.xctest:Default] Calling AXDisableAccessibilityOnTermination() inside a retry block to handle a race between kAXAccessibilityLoaded and backboardd.
+2026-12-05 02:32:54.027 Df testmanagerd[23331:1160cd1] [com.apple.dt.xctest:Default] AXDisableAccessibilityOnTermination() returned kAXErrorSuccess
+2026-12-05 02:32:54.028 Df backboardd[23076:116162d] [com.apple.iohid:default] Connection added: IOHIDEventSystemConnection uuid:94B3C114-EF66-408C-A9DB-BA8901F040C4 pid:23331 process:testmanagerd type:Rate Controlled entitlements:0x1c caller:testmanagerd: -[XCTouchGesturePerformer initWithUserTestingNotificationProvider:] + 60 attributes:(null) state:0x0 events:0 mask:0x0 dropped:0 dropStatus:0 droppedMask:0x0 lastDroppedTime:NONE
+2026-12-05 02:32:54.028 Df CoreSimulatorBridge[23085:115e518] [com.apple.Accessibility:AXPlatformTranslationCommon] Received app accessibility loaded, proceeding...
+2026-12-05 02:32:54.105 Df runningboardd[23058:1160187] [com.apple.runningboard:assertion] Removed last relative-start-date-defining assertion for process xpcservice<com.apple.speech.MacinTalkFramework.MacinTalkAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.speech.MacinTalkFramework.MacinTalkAUSP[extension][client]}
+2026-12-05 02:32:54.105 Df runningboardd[23058:1160187] [com.apple.runningboard:assertion] Removed last relative-start-date-defining assertion for process xpcservice<com.apple.ax.MauiTTSSupport.MauiAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.ax.MauiTTSSupport.MauiAUSP[extension][client]}
+2026-12-05 02:32:54.105 Df runningboardd[23058:1160187] [com.apple.runningboard:assertion] Removed last relative-start-date-defining assertion for process xpcservice<com.apple.texttospeech.SiriAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.texttospeech.SiriAUSP[extension][client]}
+2026-12-05 02:32:54.106 Df runningboardd[23058:116018a] [com.apple.runningboard:monitor] Calculated state for xpcservice<com.apple.texttospeech.SiriAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.texttospeech.SiriAUSP[extension][client]}: running-suspended (role: None) (endowments: (null))
+2026-12-05 02:32:54.106 Df runningboardd[23058:1160187] [com.apple.runningboard:ttl] [xpcservice<com.apple.texttospeech.SiriAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.texttospeech.SiriAUSP[extension][client]}:23310] Suspending task.
+2026-12-05 02:32:54.106 Df runningboardd[23058:116018a] [com.apple.runningboard:monitor] Calculated state for xpcservice<com.apple.ax.MauiTTSSupport.MauiAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.ax.MauiTTSSupport.MauiAUSP[extension][client]}: running-suspended (role: None) (endowments: (null))
+2026-12-05 02:32:54.106 Df runningboardd[23058:116018a] [com.apple.runningboard:monitor] Calculated state for xpcservice<com.apple.speech.MacinTalkFramework.MacinTalkAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.speech.MacinTalkFramework.MacinTalkAUSP[extension][client]}: running-suspended (role: None) (endowments: (null))
+2026-12-05 02:32:54.106 Df SpringBoard[23055:1161383] [com.apple.runningboard:monitor] Received state update for 23310 (xpcservice<com.apple.texttospeech.SiriAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.texttospeech.SiriAUSP[extension][client]}, running-suspended-NotVisible
+2026-12-05 02:32:54.106 Df mediaremoted[23062:116171c] [com.apple.runningboard:monitor] Received state update for 23310 (xpcservice<com.apple.texttospeech.SiriAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.texttospeech.SiriAUSP[extension][client]}, running-suspended-NotVisible
+2026-12-05 02:32:54.106 Df SpringBoard[23055:1161383] [com.apple.runningboard:monitor] Received state update for 23308 (xpcservice<com.apple.speech.MacinTalkFramework.MacinTalkAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.speech.MacinTalkFramework.MacinTalkAUSP[extension][client]}, running-suspended-NotVisible
+2026-12-05 02:32:54.106 Df SpringBoard[23055:1161383] [com.apple.runningboard:monitor] Received state update for 23309 (xpcservice<com.apple.ax.MauiTTSSupport.MauiAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.ax.MauiTTSSupport.MauiAUSP[extension][client]}, running-suspended-NotVisible
+2026-12-05 02:32:54.107 Df mediaremoted[23062:116171c] [com.apple.runningboard:monitor] Received state update for 23309 (xpcservice<com.apple.ax.MauiTTSSupport.MauiAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.ax.MauiTTSSupport.MauiAUSP[extension][client]}, running-suspended-NotVisible
+2026-12-05 02:32:54.107 Df mediaremoted[23062:116171c] [com.apple.runningboard:monitor] Received state update for 23308 (xpcservice<com.apple.speech.MacinTalkFramework.MacinTalkAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.speech.MacinTalkFramework.MacinTalkAUSP[extension][client]}, running-suspended-NotVisible
+2026-12-05 02:32:54.111 E  runningboardd[23058:1160187] [com.apple.runningboard:process] [xpcservice<com.apple.texttospeech.SiriAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.texttospeech.SiriAUSP[extension][client]}:23310] pid_suspend() failed with error 1: Operation not permitted
+2026-12-05 02:32:54.111 Df runningboardd[23058:1160187] [com.apple.runningboard:process] [xpcservice<com.apple.texttospeech.SiriAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.texttospeech.SiriAUSP[extension][client]}:23310] Result 45 setting darwin role to None: Operation not supported, falling back to setting priority
+2026-12-05 02:32:54.111 Df runningboardd[23058:1160187] [com.apple.runningboard:ttl] [xpcservice<com.apple.texttospeech.SiriAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.texttospeech.SiriAUSP[extension][client]}:23310] Set darwin priority to: PRIO_DARWIN_BG
+2026-12-05 02:32:54.111 Df runningboardd[23058:1160187] [com.apple.runningboard:ttl] [xpcservice<com.apple.ax.MauiTTSSupport.MauiAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.ax.MauiTTSSupport.MauiAUSP[extension][client]}:23309] Suspending task.
+2026-12-05 02:32:54.117 E  runningboardd[23058:1160187] [com.apple.runningboard:process] [xpcservice<com.apple.ax.MauiTTSSupport.MauiAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.ax.MauiTTSSupport.MauiAUSP[extension][client]}:23309] pid_suspend() failed with error 1: Operation not permitted
+2026-12-05 02:32:54.117 Df runningboardd[23058:1160187] [com.apple.runningboard:process] [xpcservice<com.apple.ax.MauiTTSSupport.MauiAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.ax.MauiTTSSupport.MauiAUSP[extension][client]}:23309] Result 45 setting darwin role to None: Operation not supported, falling back to setting priority
+2026-12-05 02:32:54.117 Df runningboardd[23058:1160187] [com.apple.runningboard:ttl] [xpcservice<com.apple.ax.MauiTTSSupport.MauiAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.ax.MauiTTSSupport.MauiAUSP[extension][client]}:23309] Set darwin priority to: PRIO_DARWIN_BG
+2026-12-05 02:32:54.117 Df runningboardd[23058:1160187] [com.apple.runningboard:ttl] [xpcservice<com.apple.speech.MacinTalkFramework.MacinTalkAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.speech.MacinTalkFramework.MacinTalkAUSP[extension][client]}:23308] Suspending task.
+2026-12-05 02:32:54.120 E  runningboardd[23058:1160187] [com.apple.runningboard:process] [xpcservice<com.apple.speech.MacinTalkFramework.MacinTalkAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.speech.MacinTalkFramework.MacinTalkAUSP[extension][client]}:23308] pid_suspend() failed with error 1: Operation not permitted
+2026-12-05 02:32:54.120 Df runningboardd[23058:1160187] [com.apple.runningboard:process] [xpcservice<com.apple.speech.MacinTalkFramework.MacinTalkAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.speech.MacinTalkFramework.MacinTalkAUSP[extension][client]}:23308] Result 45 setting darwin role to None: Operation not supported, falling back to setting priority
+2026-12-05 02:32:54.120 Df runningboardd[23058:1160187] [com.apple.runningboard:ttl] [xpcservice<com.apple.speech.MacinTalkFramework.MacinTalkAUSP([osservice<com.apple.accessibility.axassetsd>:23064])>{vt hash: 0}{definition:com.apple.speech.MacinTalkFramework.MacinTalkAUSP[extension][client]}:23308] Set darwin priority to: PRIO_DARWIN_BG
+2026-12-05 02:32:55.610 Df testmanagerd[23331:1161269] [com.apple.Accessibility:AXSupportCommon] AXS AccessibilityEnabled: (app ax: 1), ax settings: 1, cached: 1
+2026-12-05 02:32:55.913 Df CoreSimulatorBridge[23085:115e518] [com.apple.Accessibility:AXPlatformTranslationCommon] Received app accessibility loaded, proceeding...
+2026-12-05 02:32:56.108 Df Vespin[23996:116162a] [com.apple.dt.xctest:Default] Captured accessibility snapshot data in 0.09s
+2026-12-05 02:32:56.109 Df Vespin[23996:11616b9] [com.apple.dt.xctest:Default] Preferring automation type 42 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8589934595
+2026-12-05 02:32:56.109 E  Vespin[23996:11616b9] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 8589934595, but AXAutomationType returned 42 which maps to 42
+2026-12-05 02:32:56.109 Df Vespin[23996:11616b9] [com.apple.dt.xctest:Default] Preferring automation type 48 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8590000128
+2026-12-05 02:32:56.109 Df Vespin[23996:11616b9] [com.apple.dt.xctest:Default] Preferring automation type 14 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 1108101562369
+2026-12-05 02:32:56.109 E  Vespin[23996:11616b9] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 1108101562369, but AXAutomationType returned 14 which maps to 14
+2026-12-05 02:32:56.109 Df Vespin[23996:11616b9] [com.apple.dt.xctest:Default] Preferring automation type 42 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8589934595
+2026-12-05 02:32:56.109 E  Vespin[23996:11616b9] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 8589934595, but AXAutomationType returned 42 which maps to 42
+2026-12-05 02:32:56.109 Df Vespin[23996:11616b9] [com.apple.dt.xctest:Default] Preferring automation type 48 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8590000128
+2026-12-05 02:32:56.109 Df Vespin[23996:11616b9] [com.apple.dt.xctest:Default] Preferring automation type 14 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 1108101562369
+2026-12-05 02:32:56.109 E  Vespin[23996:11616b9] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 1108101562369, but AXAutomationType returned 14 which maps to 14
+2026-12-05 02:32:56.109 Df Vespin[23996:11616b9] [com.apple.dt.xctest:Default] Preferring automation type 42 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8589934595
+2026-12-05 02:32:56.109 E  Vespin[23996:11616b9] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 8589934595, but AXAutomationType returned 42 which maps to 42
+2026-12-05 02:32:56.109 Df Vespin[23996:11616b9] [com.apple.dt.xctest:Default] Preferring automation type 48 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8590000128
+2026-12-05 02:32:56.109 Df Vespin[23996:11616b9] [com.apple.dt.xctest:Default] Preferring automation type 14 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 1108101562369
+2026-12-05 02:32:56.109 E  Vespin[23996:11616b9] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 1108101562369, but AXAutomationType returned 14 which maps to 14
+2026-12-05 02:32:56.111 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:56.111 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:56.111 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:56.111 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:56.111 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:56.111 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:56.111 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:56.111 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:56.111 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:56.111 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:56.111 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:56.111 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:56.111 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:56.111 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:56.111 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:56.111 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:56.111 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:56.111 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:56.111 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:56.111 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:56.111 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:56.111 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:56.111 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:56.111 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:56.165 Df testmanagerd[23331:115f1fc] [com.apple.dt.xctest:Default] Captured accessibility snapshot data in 0.05s
+2026-12-05 02:32:56.165 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 42 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8589934595
+2026-12-05 02:32:56.165 E  testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 8589934595, but AXAutomationType returned 42 which maps to 42
+2026-12-05 02:32:56.165 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 48 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8590000128
+2026-12-05 02:32:56.165 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 14 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 1108101562369
+2026-12-05 02:32:56.165 E  testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 1108101562369, but AXAutomationType returned 14 which maps to 14
+2026-12-05 02:32:56.165 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 42 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8589934595
+2026-12-05 02:32:56.166 E  testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 8589934595, but AXAutomationType returned 42 which maps to 42
+2026-12-05 02:32:56.166 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 48 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8590000128
+2026-12-05 02:32:56.166 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 14 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 1108101562369
+2026-12-05 02:32:56.166 E  testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 1108101562369, but AXAutomationType returned 14 which maps to 14
+2026-12-05 02:32:56.166 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 42 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8589934595
+2026-12-05 02:32:56.166 E  testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 8589934595, but AXAutomationType returned 42 which maps to 42
+2026-12-05 02:32:56.166 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 48 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8590000128
+2026-12-05 02:32:56.166 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 14 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 1108101562369
+2026-12-05 02:32:56.166 E  testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 1108101562369, but AXAutomationType returned 14 which maps to 14
+2026-12-05 02:32:56.341 Df Vespin[23996:116162a] [com.apple.dt.xctest:Default] Captured accessibility snapshot data in 0.03s
+2026-12-05 02:32:56.341 Df Vespin[23996:11616a0] [com.apple.dt.xctest:Default] Preferring automation type 42 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8589934595
+2026-12-05 02:32:56.341 E  Vespin[23996:11616a0] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 8589934595, but AXAutomationType returned 42 which maps to 42
+2026-12-05 02:32:56.341 Df Vespin[23996:11616a0] [com.apple.dt.xctest:Default] Preferring automation type 48 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8590000128
+2026-12-05 02:32:56.341 Df Vespin[23996:11616a0] [com.apple.dt.xctest:Default] Preferring automation type 14 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 1108101562369
+2026-12-05 02:32:56.341 E  Vespin[23996:11616a0] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 1108101562369, but AXAutomationType returned 14 which maps to 14
+2026-12-05 02:32:56.341 Df Vespin[23996:11616a0] [com.apple.dt.xctest:Default] Preferring automation type 42 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8589934595
+2026-12-05 02:32:56.341 E  Vespin[23996:11616a0] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 8589934595, but AXAutomationType returned 42 which maps to 42
+2026-12-05 02:32:56.341 Df Vespin[23996:11616a0] [com.apple.dt.xctest:Default] Preferring automation type 48 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8590000128
+2026-12-05 02:32:56.341 Df Vespin[23996:11616a0] [com.apple.dt.xctest:Default] Preferring automation type 14 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 1108101562369
+2026-12-05 02:32:56.341 E  Vespin[23996:11616a0] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 1108101562369, but AXAutomationType returned 14 which maps to 14
+2026-12-05 02:32:56.341 Df Vespin[23996:11616a0] [com.apple.dt.xctest:Default] Preferring automation type 42 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8589934595
+2026-12-05 02:32:56.341 E  Vespin[23996:11616a0] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 8589934595, but AXAutomationType returned 42 which maps to 42
+2026-12-05 02:32:56.341 Df Vespin[23996:11616a0] [com.apple.dt.xctest:Default] Preferring automation type 48 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8590000128
+2026-12-05 02:32:56.341 Df Vespin[23996:11616a0] [com.apple.dt.xctest:Default] Preferring automation type 14 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 1108101562369
+2026-12-05 02:32:56.341 E  Vespin[23996:11616a0] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 1108101562369, but AXAutomationType returned 14 which maps to 14
+2026-12-05 02:32:56.382 Df testmanagerd[23331:115f1fc] [com.apple.dt.xctest:Default] Captured accessibility snapshot data in 0.04s
+2026-12-05 02:32:56.382 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 42 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8589934595
+2026-12-05 02:32:56.382 E  testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 8589934595, but AXAutomationType returned 42 which maps to 42
+2026-12-05 02:32:56.382 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 48 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8590000128
+2026-12-05 02:32:56.383 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 14 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 1108101562369
+2026-12-05 02:32:56.383 E  testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 1108101562369, but AXAutomationType returned 14 which maps to 14
+2026-12-05 02:32:56.383 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 42 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8589934595
+2026-12-05 02:32:56.383 E  testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 8589934595, but AXAutomationType returned 42 which maps to 42
+2026-12-05 02:32:56.383 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 48 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8590000128
+2026-12-05 02:32:56.383 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 14 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 1108101562369
+2026-12-05 02:32:56.383 E  testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 1108101562369, but AXAutomationType returned 14 which maps to 14
+2026-12-05 02:32:56.383 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 42 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8589934595
+2026-12-05 02:32:56.383 E  testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 8589934595, but AXAutomationType returned 42 which maps to 42
+2026-12-05 02:32:56.383 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 48 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 8590000128
+2026-12-05 02:32:56.383 Df testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Preferring automation type 14 instead of legacy element type OTHER derived from class/trait: SwiftUI.AccessibilityNode:NSObject 1108101562369
+2026-12-05 02:32:56.383 E  testmanagerd[23331:1160bda] [com.apple.dt.xctest:Default] Automation type mismatch; legacy system derived element type 9 from class SwiftUI.AccessibilityNode:NSObject, traits 1108101562369, but AXAutomationType returned 14 which maps to 14
+2026-12-05 02:32:56.420 Df SpringBoard[23055:115e4fd] [com.apple.dt.xctest:Default] Captured accessibility snapshot data in 0.01s
+2026-12-05 02:32:56.429 Df SpringBoard[23055:115e4fd] [com.apple.dt.xctest:Default] Captured accessibility snapshot data in 0.01s
+2026-12-05 02:32:56.436 Df testmanagerd[23331:115f1fc] [com.apple.dt.xctest:Default] Captured accessibility snapshot data in 0.00s
+2026-12-05 02:32:56.448 Df SpringBoard[23055:115e4fd] [com.apple.dt.xctest:Default] Captured accessibility snapshot data in 0.01s
+2026-12-05 02:32:57.071 Df backboardd[23076:1161969] [com.apple.iohid:default] Connection removed: IOHIDEventSystemConnection uuid:423AA23A-A874-413D-B867-39C5A3486BF2 pid:24034 process:maestro-driver-iosUITests-Runne type:Passive entitlements:0x0 caller:BackBoardServices: ___getHIDEventSystemClient_block_invoke + 352 attributes:{
+    HighFrequency = 0;
+    bundleID = "dev.mobile.maestro-driver-iosUITests.xctrunner";
+    lastPathComponent = "maestro-driver-iosUITests-Runner";
+    pid = 24034;
+} state:0x1 events:0 mask:0x0 dropped:0 dropStatus:0 droppedMask:0x0 lastDroppedTime:NONE
+2026-12-05 02:32:57.071 Df backboardd[23076:1161969] [com.apple.BackBoard:HID] Removing client connection <BKHIDClientConnection: 0x111d6ef40; IOHIDEventSystemConnectionRef: 0x111db3e00; vpid: 24034(v39858E); taskPort: 0x3C8D3; bundleID: dev.mobile.maestro-driver-iosUITests.xctrunner> for client: IOHIDEventSystemConnection uuid:423AA23A-A874-413D-B867-39C5A3486BF2 pid:24034 process:maestro-driver-iosUITests-Runne type:Passive entitlements:0x0 caller:BackBoardServices: ___getHIDEventSystemClient_block_invoke + 352 attributes:{
+    HighFrequency = 0;
+    bundleID = "dev.mobile.maestro-driver-iosUITests.xctrunner";
+    lastPathComponent = "maestro-driver-iosUITests-Runner";
+    pid = 24034;
+} state:0x1 events:0 mask:0x0 dropped:0 dropStatus:0 droppedMask:0x0 lastDroppedTime:NONE source:HID
+2026-12-05 02:32:57.071 Df backboardd[23076:1161969] (HIDAnalytics) HIDAnalytics Unregister Send event com.apple.hid.queueUsage
+2026-12-05 02:32:57.071 Df backboardd[23076:1161278] [com.apple.xpc:connection] [0x10b0ded00] invalidated because the client process (pid 24034) either cancelled the connection or exited
+2026-12-05 02:32:57.071 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [BKHIDEventDeliveryManager] connection invalidated: (maestro-driver-iosUITests-Runner.24034)
+2026-12-05 02:32:57.071 Df backboardd[23076:116162e] [com.apple.BackBoard:EventDelivery] [BKHIDEventDeliveryObserver] connection invalidated: (maestro-driver-iosUITests-Runner.24034)
+2026-12-05 02:32:57.071 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] pid:24034 terminated
+2026-12-05 02:32:57.071 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] new deferring rules for pid:24034: []
+2026-12-05 02:32:57.071 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [<keyboardFocus; builtin> 0x10a117e90] setRules:forPID(24034) generation: 223: []
+2026-12-05 02:32:57.072 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [<keyboardFocus> 0x10a117f70] setRules:forPID(24034) generation: 223: []
+2026-12-05 02:32:57.072 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [<keyboardFocus> 0x10a117f70] setConstraintAssertions:forPID(24034) generation: 224: []
+2026-12-05 02:32:57.072 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [<systemKeyCommandOverlay> 0x10a270230] setConstraintAssertions:forPID(24034) generation: 132: []
+2026-12-05 02:32:57.072 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [<keyboardFocus; builtin> 0x10a117e90] setConstraintAssertions:forPID(24034) generation: 224: []
+2026-12-05 02:32:57.072 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [<system> 0x10a270000] setConstraintAssertions:forPID(24034) generation: 150: []
+2026-12-05 02:32:57.072 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [<systemKeyCommandOverlay; builtin> 0x10a2700e0] setConstraintAssertions:forPID(24034) generation: 132: []
+2026-12-05 02:32:57.072 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [<keyboardFocus> 0x10a117f70] setModalityAssertions:forPID(24034) generation: 225: []
+2026-12-05 02:32:57.072 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [<systemKeyCommandOverlay> 0x10a270230] setModalityAssertions:forPID(24034) generation: 133: []
+2026-12-05 02:32:57.073 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [<keyboardFocus; builtin> 0x10a117e90] setModalityAssertions:forPID(24034) generation: 225: []
+2026-12-05 02:32:57.073 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [<system> 0x10a270000] setModalityAssertions:forPID(24034) generation: 151: []
+2026-12-05 02:32:57.073 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [<systemKeyCommandOverlay; builtin> 0x10a2700e0] setModalityAssertions:forPID(24034) generation: 133: []
+2026-12-05 02:32:57.073 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [<keyboardFocus> 0x10a117f70] setGrantAssertions:forGrantorPID(24034) generation: 226: []
+2026-12-05 02:32:57.073 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [<systemKeyCommandOverlay> 0x10a270230] setGrantAssertions:forGrantorPID(24034) generation: 134: []
+2026-12-05 02:32:57.073 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [<keyboardFocus; builtin> 0x10a117e90] setGrantAssertions:forGrantorPID(24034) generation: 226: []
+2026-12-05 02:32:57.073 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [<system> 0x10a270000] setGrantAssertions:forGrantorPID(24034) generation: 152: []
+2026-12-05 02:32:57.074 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] [<systemKeyCommandOverlay; builtin> 0x10a2700e0] setGrantAssertions:forGrantorPID(24034) generation: 134: []
+2026-12-05 02:32:57.074 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] new buffering predicates for pid:24034: <nil>
+2026-12-05 02:32:57.074 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] pid:24034 no change to buffering predicates: (null)
+2026-12-05 02:32:57.074 Df backboardd[23076:1161278] [com.apple.BackBoard:EventDelivery] reachable observation targets did change (clientTerminated) {
+    "<environment: keyboardFocus; target: <token: com.apple.frontboard.systemappservices/UISceneHosting-com.apple.springboard:UIHostedScene-com.apple.DocumentManager.DockFolderViewService-8A030FD5; pid: 23201>>" = "<reachability: unreachable; deferringGraphGeneration: 226>";
+    "<environment: keyboardFocus; target: <token: 23967:FBWorkspace-com.apple.mobilesafari/UISceneHosting-com.apple.mobilesafari:UIHostedScene-com.apple.InputUI-6B9BDF20; pid: 23178>>" = "<reachability: unreachable; deferringGraphGeneration: 226>";
+}
+2026-12-05 02:32:57.075 Df backboardd[23076:1161969] [com.apple.iohid:default] Connection removed: IOHIDEventSystemConnection uuid:94B3C114-EF66-408C-A9DB-BA8901F040C4 pid:23331 process:testmanagerd type:Rate Controlled entitlements:0x1c caller:testmanagerd: -[XCTouchGesturePerformer initWithUserTestingNotificationProvider:] + 60 attributes:(null) state:0x1 events:0 mask:0x0 dropped:0 dropStatus:0 droppedMask:0x0 lastDroppedTime:NONE
+2026-12-05 02:32:57.075 Df testmanagerd[23331:116126b] [com.apple.dt.xctest:Default] Invalidated <XCTDAccessibilitySessionToken: 0x1062e0ee0>. Remaining XCTDAccessibilitySessionToken instances: {(
+)}
+2026-12-05 02:32:57.075 Df testmanagerd[23331:116126b] [com.apple.dt.xctest:Default] Unloading accessibility
+2026-12-05 02:32:57.075 Df testmanagerd[23331:116126b] [com.apple.Accessibility:AXSupportCommon] AXS AccessibilityEnabled: (app ax: 1), ax settings: 1, cached: 1
+2026-12-05 02:32:57.077 Df testmanagerd[23331:116126b] [com.apple.Accessibility:AXSupportCommon] AXS AccessibilityEnabled: (app ax: 1), ax settings: 1, cached: 1
+2026-12-05 02:32:57.077 Df testmanagerd[23331:116126b] [com.apple.Accessibility:AXSupportCommon] Application accessibility enabled: 0, (
+	0   libAccessibility.dylib              0x00000001d16c2f44 _AXSApplicationAccessibilitySetEnabled + 84
+	1   libAccessibility.dylib              0x00000001d16cfddc _AXSSetAutomationEnabled + 208
+	2   testmanagerd                        0x0000000104a30264 -[XCTDAccessibilitySystem _queue_unloadAccessibility] + 248
+	3   testmanagerd                        0x0000000104a30778 __43-[XCTDAccessibilitySystem invalidateToken:]_block_invoke + 204
+	4   libdispatch.dylib                   0x00000001e673ffb8 _dispatch_client_callout + 12
+	5   libdispatch.dylib                   0x00000001e6735b28 _dispatch_lane_barrier_sync_invoke_and_complete + 92
+	6   testmanagerd                        0x0000000104a30688 -[XCTDAccessibilitySystem invalidateToken:] + 116
+	7   testmanagerd                        0x0000000104a309a4 -[XCTDAccessibilitySessionToken invalidate] + 40
+	8   testmanagerd                        0x0000000104a2c694 __29-[XCAXManager_iOS invalidate]_block_invoke + 140
+	9   libdispatch.dylib
+2026-12-05 02:32:57.078 Df testmanagerd[23331:116126b] [com.apple.Accessibility:AXSupportCommon] AXS AccessibilityEnabled: (app ax: 0), ax settings: 0, cached: 1
+2026-12-05 02:32:57.078 Df testmanagerd[23331:115f1fc] [com.apple.dt.xctest:Default] Releasing accessibility observer 0x1062d0980 after main queue drain
+2026-12-05 02:32:57.474 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.474 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.474 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.474 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.474 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.474 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.474 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.474 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.474 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.474 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.475 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.475 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.475 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.475 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.476 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.476 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.477 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.477 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.477 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.477 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.477 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.477 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.477 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.477 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.485 Df SpringBoard[23055:1161386] [com.apple.UserNotificationsUI:Extensions] Loaded extension com.apple.accessibility.RTTUI.RTTNotifications for categories [ com.apple.RTTNotifications.message ] with attributes: {
+    NSExtensionPointName = "com.apple.usernotifications.content-extension";
+    NSExtensionPointVersion = "1.0";
+    NSExtensionVersion = 1;
+    UNNotificationExtensionCategory =     (
+        "com.apple.RTTNotifications.message"
+    );
+    UNNotificationExtensionCustomSectionIdentifier = "com.apple.RTTNotifications";
+    UNNotificationExtensionDefaultContentHidden = 1;
+    UNNotificationExtensionInitialContentSizeRatio = 1;
+    UNNotificationExtensionOverridesDefaultTitle = 1;
+    UNNotificationExtensionUserInteractionEnabled = 1;
+}
+2026-12-05 02:32:57.512 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.512 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.512 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.512 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.512 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.512 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.512 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.512 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.512 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.512 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.512 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.512 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.513 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.513 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.513 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.513 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.513 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.513 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.513 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.513 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.514 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.514 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.514 F  backboardd[23076:115e603] (IOSurface) IOSurfaceQueryTransactionList got non-success return from kernel
+2026-12-05 02:32:57.514 A  backboardd[23076:115e603] (libsystem_trace.dylib) Activity for state dumps
+2026-12-05 02:32:57.556 Df SpringBoard[23055:1160892] [com.apple.UserNotificationsUI:Extensions] Loaded extension com.apple.accessibility.RTTUI.RTTNotifications for categories [ com.apple.RTTNotifications.message ] with attributes: {
+    NSExtensionPointName = "com.apple.usernotifications.content-extension";
+    NSExtensionPointVersion = "1.0";
+    NSExtensionVersion = 1;
+    UNNotificationExtensionCategory =     (
+        "com.apple.RTTNotifications.message"
+    );
+    UNNotificationExtensionCustomSectionIdentifier = "com.apple.RTTNotifications";
+    UNNotificationExtensionDefaultContentHidden = 1;
+    UNNotificationExtensionInitialContentSizeRatio = 1;
+    UNNotificationExtensionOverridesDefaultTitle = 1;
+    UNNotificationExtensionUserInteractionEnabled = 1;
+}
