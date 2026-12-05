@@ -23,7 +23,8 @@ const SESSION = "wrun_fixture";
 const FIXTURE_IMAGE = fixtureAgentImage();
 
 const SANDBOX = "agent-sandbox-fixture";
-const RUNNING_SESSION = "sbs_running";
+const STARTED_AT = 1_000;
+const RUNNING_SESSION = String(STARTED_AT);
 const SHELL = "8b3c7a1e-2f4d-4c6b-9e0a-1d2f3a4b5c6d";
 const REPOSITORY = "Acme/Relay";
 const MEMBER_TOKEN = "member-token-fixture";
@@ -56,7 +57,7 @@ function standing(
     sandbox.stand({
       name: SANDBOX,
       status,
-      running: RUNNING_SESSION,
+      createdAt: STARTED_AT,
       tags: { sessionId: SESSION },
     });
   }

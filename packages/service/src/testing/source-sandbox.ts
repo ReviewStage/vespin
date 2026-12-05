@@ -9,7 +9,6 @@ import { REPOSITORY_SANDBOX_CONTRACT } from "../agents/repository-sandbox-contra
 export const SOURCE_SANDBOX = {
   SESSION: "wrun_source",
   NAME: "agent-sandbox-source",
-  RUNNING: "sbs_running",
 } as const;
 
 function gitEnvironment(home: string): NodeJS.ProcessEnv {
@@ -74,14 +73,14 @@ export function sourceSandbox(
   const memory = memorySandbox({
     run: ({ ask, running }) => {
       assert.equal(ask.cwd, REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT);
-      assert.equal(running, SOURCE_SANDBOX.RUNNING);
+      assert.equal(running, memory.state.sandboxes.get(SOURCE_SANDBOX.NAME)?.running);
       envs.push(ask.env ?? {});
 
       return answered(ask);
     },
   });
 
-  memory.stand({ name: SOURCE_SANDBOX.NAME, running: SOURCE_SANDBOX.RUNNING });
+  memory.stand({ name: SOURCE_SANDBOX.NAME });
 
   return { memory, envs };
 }

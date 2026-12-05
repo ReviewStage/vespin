@@ -8,7 +8,7 @@ import {
   type RunCommandOptions,
 } from "computesdk";
 import { Option, Schema } from "effect";
-import { IN_FOLDER } from "../command-line.js";
+import { ENV_HANDOFF, ENV_READ, IN_FOLDER } from "../command-line.js";
 import {
   type CommandAsk,
   type CommandRun,
@@ -21,8 +21,6 @@ import {
 import { quotedWordAt, shellStatements } from "./shell-words.js";
 
 export const MEMORY_PROVIDER = "memory";
-
-export const MEMORY_BOOT_ID_READ = "cat /proc/sys/kernel/random/boot_id";
 
 export const MEMORY_CALL = {
   CREATE: "create",
@@ -87,6 +85,7 @@ export interface MemorySandboxHooks {
     ask?: DetachedCommandAsk,
   ) => MemoryRefusal | undefined;
   readonly written?: (file: SandboxFile) => void;
+  readonly snapshotLeaves?: SandboxStatus;
 }
 
 export interface MemorySandboxState {
@@ -100,6 +99,8 @@ export interface MemorySandboxState {
   readonly deleted: string[];
   readonly resumed: { readonly name: string; readonly running: string }[];
   readonly touched: { readonly name: string; readonly running: string }[];
+  readonly sent: string[];
+  readonly started: { last: number };
 }
 
 interface MemoryHandle {
@@ -177,29 +178,43 @@ function execWords(statement: readonly string[] | undefined): readonly string[] 
   return statement?.[0] === "exec" ? statement.slice(1) : (statement ?? []);
 }
 
-interface EnvWords {
-  readonly env: Record<string, string>;
-  readonly rest: readonly string[];
-}
-
 interface FolderWords {
   readonly cwd: string | undefined;
   readonly rest: readonly string[];
 }
 
-function envOf(words: readonly string[]): EnvWords {
-  if (words[0] !== "env") return { env: {}, rest: words };
-  const env: Record<string, string> = {};
-  let at = 1;
+interface Handoff {
+  readonly envFile: string | undefined;
+  readonly words: readonly string[];
+}
 
-  for (; at < words.length; at += 1) {
-    const match = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/su.exec(words[at] ?? "");
+type EnvFileRead = (path: string) => Record<string, string>;
 
-    if (match === null) break;
-    env[match[1] ?? ""] = match[2] ?? "";
-  }
+function handoffOf(words: readonly string[]): Handoff {
+  const { OPEN, PASS, AND } = ENV_HANDOFF;
+  const opened = words[0] === "exec" && words[1] === OPEN && words[3] === AND && words[4] === "rm";
 
-  return { env, rest: words.slice(at) };
+  if (!opened || words[7] !== AND) return { envFile: undefined, words };
+  const rest = words.slice(8);
+
+  return { envFile: words[2], words: rest.at(-1) === PASS ? rest.slice(0, -1) : rest };
+}
+
+function envReadOf(words: readonly string[]): readonly string[] {
+  const [shell, flag, script, name, ...rest] = words;
+
+  return shell === "bash" && flag === "-c" && script === ENV_READ && name === "bash" ? rest : words;
+}
+
+function envFileOf(contents: string) {
+  return Object.fromEntries(
+    shellStatements(contents).flatMap(([head, assignment = ""]) => {
+      if (head !== "export") return [];
+      const at = assignment.indexOf("=");
+
+      return [[assignment.slice(0, at), assignment.slice(at + 1)] as const];
+    }),
+  );
 }
 
 function inFolderOf(words: readonly string[]): FolderWords {
@@ -225,39 +240,31 @@ function targetOf(
   };
 }
 
-function detachedAskOf(runFile: string): DetachedCommandAsk {
+function detachedAskOf(runFile: string, envFileRead: EnvFileRead): DetachedCommandAsk {
   const statements = shellStatements(runFile);
-  const exported: Record<string, string> = {};
   let cwd: string | undefined;
 
   for (const statement of statements) {
-    const [head, value = ""] = statement;
-
-    if (head === "export") {
-      const at = value.indexOf("=");
-      exported[value.slice(0, at)] = value.slice(at + 1);
-    }
-
-    if (head === "cd") cwd = statement[1];
+    if (statement[0] === "cd") cwd = statement[1];
   }
 
-  const words = execWords(statements.at(-1));
+  const handoff = handoffOf(statements.at(-1) ?? []);
+  const env = handoff.envFile === undefined ? {} : envFileRead(handoff.envFile);
+  const words = execWords(handoff.words);
 
   if (words[0] === "sudo" && words[1] === "-u") {
-    const folder = inFolderOf(words.slice(4));
-    const { env, rest } = envOf(folder.rest);
+    const folder = inFolderOf(envReadOf(words.slice(4)));
 
-    return { ...targetOf(rest, { cwd: folder.cwd, env }), user: words[2] ?? "" };
+    return { ...targetOf(folder.rest, { cwd: folder.cwd, env }), user: words[2] ?? "" };
   }
 
   if (words[0] === "sudo" && words[1] === "--") {
-    const folder = inFolderOf(words.slice(2));
-    const { env, rest } = envOf(folder.rest);
+    const folder = inFolderOf(envReadOf(words.slice(2)));
 
-    return { ...targetOf(rest, { cwd: folder.cwd, env }), sudo: true };
+    return { ...targetOf(folder.rest, { cwd: folder.cwd, env }), sudo: true };
   }
 
-  return { ...targetOf(words, { cwd, env: exported }), sudo: false };
+  return { ...targetOf(envReadOf(words), { cwd, env }), sudo: false };
 }
 
 function runFileOf(script: string): string | undefined {
@@ -314,6 +321,12 @@ function framedLog(command: MemoryCommand): Buffer {
   return Buffer.concat([frame("O", command.stdout), frame("E", command.stderr)]);
 }
 
+export function memorySessionStart(state: MemorySandboxState, now: number): number {
+  state.started.last = Math.max(now, state.started.last + 1);
+
+  return state.started.last;
+}
+
 export interface MemoryProviderOptions {
   readonly state: MemorySandboxState;
   readonly hooks: MemorySandboxHooks;
@@ -321,7 +334,6 @@ export interface MemoryProviderOptions {
 }
 
 export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
-  const nextRun = counter("run_");
   const nextCommand = counter("cmd_");
   const files = new Map<string, Map<string, string>>();
 
@@ -396,6 +408,18 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     );
   };
 
+  const envFileRead = (record: MemorySandboxRecord) => (path: string) => {
+    const at = state.files.findLastIndex(
+      (each) => each.running === record.running && each.file.path === path,
+    );
+
+    const [written] = at === -1 ? [] : state.files.splice(at, 1);
+
+    if (written === undefined) throw new Error(`no env file at ${path}`);
+
+    return envFileOf(Buffer.from(written.file.contents).toString("utf8"));
+  };
+
   const launched = async (record: MemorySandboxRecord, script: string) => {
     const runFile = runFileOf(script);
 
@@ -405,7 +429,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
       throw new Error("the launch named no run file or no job");
     }
 
-    const ask = detachedAskOf(runFile);
+    const ask = detachedAskOf(runFile, envFileRead(record));
     refused(MEMORY_CALL.START, record.name, ask);
     const command = commandMade(record, ask, true, jobId);
     await hooks.start?.(command, record);
@@ -473,8 +497,11 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
 
   const ran = async (record: MemorySandboxRecord, command: string, options?: RunCommandOptions) => {
     refused(MEMORY_CALL.RUN, record.name);
-    const statement = execWords(shellStatements(command)[0]);
-    const env = options?.env === undefined ? undefined : { ...options.env };
+    const handoff = handoffOf(shellStatements(command)[0] ?? []);
+    const statement = envReadOf(execWords(handoff.words));
+    const handed = handoff.envFile === undefined ? {} : envFileRead(record)(handoff.envFile);
+    const merged = { ...options?.env, ...handed };
+    const env = Object.keys(merged).length === 0 ? undefined : merged;
 
     const made = commandMade(
       record,
@@ -501,9 +528,8 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     options?: RunCommandOptions,
   ): Promise<CommandResult> => {
     const record = upOf(handle);
-
-    if (command === MEMORY_BOOT_ID_READ) return answered(`${record.running}\n`);
     const script = scriptOf(command);
+    state.sent.push(command, ...(script === undefined ? [] : [script]));
 
     if (script !== undefined) return jobScript(record, script);
 
@@ -522,7 +548,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     return {
       id: record.name,
       provider: MEMORY_PROVIDER,
-      status: record.status === SANDBOX_STATUS.RUNNING ? "running" : "stopped",
+      status: record.status === SANDBOX_STATUS.STOPPED ? "stopped" : "running",
       createdAt: new Date(record.createdAt),
       timeout: record.expiresAt === undefined ? 0 : record.expiresAt - record.createdAt,
       metadata: { ...record.tags },
@@ -549,15 +575,16 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
           }
 
           const vcpus = Option.getOrUndefined(sizedOf(options))?.vcpus;
+          const createdAt = memorySessionStart(state, now());
 
           const made: MemorySandboxRecord = {
             name,
             status: SANDBOX_STATUS.RUNNING,
-            running: nextRun(),
+            running: String(createdAt),
             tags: { ...options?.metadata },
             snapshotId: undefined,
             persistent: true,
-            createdAt: now(),
+            createdAt,
             from: snapshotId === undefined ? { blank: true } : { snapshotId },
             vcpus,
             env: { ...options?.envs },
@@ -593,7 +620,8 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
           }
 
           record.status = SANDBOX_STATUS.RUNNING;
-          record.running = nextRun();
+          record.createdAt = memorySessionStart(state, now());
+          record.running = String(record.createdAt);
           state.resumed.push({ name: record.name, running: record.running });
         },
         extendLifetime: async (handle, ms) => {
@@ -622,6 +650,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
           const id = `snap_${randomUUID()}`;
           state.snapshots.push({ id, name: record.name, running: record.running });
           stop(record);
+          record.status = hooks.snapshotLeaves ?? SANDBOX_STATUS.STOPPED;
           record.snapshotId = id;
 
           return { id };
