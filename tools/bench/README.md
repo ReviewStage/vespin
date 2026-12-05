@@ -122,6 +122,31 @@ counted press lands on a page opened before, as most do. `--settle 400`
 waits for what a press draws after its paint, the transcript and the tab
 strip, before the next.
 
+## Holding a press to what it may redraw
+
+`--expect label=Component:most` fails the run, exiting 1, when any timed step
+of that scene re-renders `Component` more than `most` times. A re-render is a
+component that stood before the step and ran again, as **rendered again**
+counts it: mounting what the press opened never counts. It checks every
+build of the run and prints a line per build, `held` or `BROKEN` with its
+worst step, so time the build you are guarding alone, or read the line for
+it:
+
+```sh
+node tools/bench/bench.ts --build after=http://localhost:4311 \
+  --scene "agents=$STAGE" \
+  --press 'agents=nav[aria-label="Other agents"] li.ui-list-row:not([data-current]) .ui-list-row-main' \
+  --warm 5 --steps 10 --settle 400 --rounds 1 \
+  --expect agents=AgentListRow:6
+```
+
+An agent row's press redraws the row it leaves and the row it opens, a few
+times each as the page's reads land; every other row of the sidebar stands
+still. Before a row read only whether its own task is the watched one, the
+same press re-rendered `AgentListRow` 32 times in its worst step, and the
+run above failed. Name `--expect` as often as a scene needs; a label that
+names no scene is refused before anything runs.
+
 ## What it reports
 
 A cell is the range of the rounds' medians, one median step per round:

@@ -11,6 +11,12 @@ interface Scene {
   readonly back: string | undefined;
 }
 
+interface Expectation {
+  readonly scene: string;
+  readonly component: string;
+  readonly most: number;
+}
+
 interface Build {
   readonly label: string;
   readonly base: string;
@@ -223,6 +229,18 @@ function byLabel(flags: readonly string[] | undefined, what: string): Map<string
   );
 }
 
+function expectationOf(flag: string): Expectation {
+  const { label, value } = labeled(flag, "expect");
+  const at = value.lastIndexOf(":");
+  const most = Number(value.slice(at + 1));
+
+  if (at <= 0 || !Number.isInteger(most) || most < 0) {
+    throw new Error(`--expect takes label=Component:most, not "${flag}"`);
+  }
+
+  return { scene: label, component: value.slice(0, at), most };
+}
+
 function median(values: readonly number[]): number {
   const sorted = values.toSorted((one, other) => one - other);
   const middle = Math.floor(sorted.length / 2);
@@ -429,6 +447,32 @@ function printTop(scene: Scene, rounds: ReadonlyMap<string, StepCost[][]>, top: 
   }
 }
 
+function heldExpectations(
+  scene: Scene,
+  builds: readonly Build[],
+  rounds: ReadonlyMap<string, StepCost[][]>,
+  expectations: readonly Expectation[],
+): boolean {
+  let held = true;
+
+  for (const expectation of expectations) {
+    if (expectation.scene !== scene.label) continue;
+
+    for (const build of builds) {
+      const steps = (rounds.get(build.label) ?? []).flat();
+      const counts = steps.map((cost) => cost.namedAgain.get(expectation.component) ?? 0);
+      const most = Math.max(0, ...counts);
+      const kept = most <= expectation.most;
+      held &&= kept;
+      say(
+        `${kept ? "held" : "BROKEN"}: ${scene.label} · ${build.label} re-rendered \`${expectation.component}\` ${most} times in its worst step (at most ${expectation.most})`,
+      );
+    }
+  }
+
+  return held;
+}
+
 const { values } = parseArgs({
   options: {
     build: { type: "string", multiple: true },
@@ -442,6 +486,7 @@ const { values } = parseArgs({
     settle: { type: "string", default: "150" },
     names: { type: "string", default: "" },
     top: { type: "string", default: "0" },
+    expect: { type: "string", multiple: true },
     help: { type: "boolean", default: false },
   },
 });
@@ -459,6 +504,7 @@ if (values.help || values.build === undefined || values.scene === undefined) {
   --settle   milliseconds waited after each step for the window to draw (150)
   --names    comma-separated components to count per step: MainTabBars,OverviewAgents
   --top      list each build's N components rendered most per step (0)
+  --expect   label=Component:most fails the run when a step of that scene re-renders Component more than most times
 
 See tools/bench/README.md.`);
   process.exit(values.help ? 0 : 1);
@@ -493,6 +539,15 @@ const options = {
 };
 
 const names = values.names.split(",").filter((name) => name !== "");
+const expectations = (values.expect ?? []).map(expectationOf);
+
+const unknownScene = expectations.find(
+  (expectation) => !scenes.some((scene) => scene.label === expectation.scene),
+);
+
+if (unknownScene !== undefined) throw new Error(`--expect names no scene: ${unknownScene.scene}`);
+
+let expectationsHeld = true;
 const browser = await loadPlaywright().chromium.launch();
 
 try {
@@ -510,7 +565,11 @@ try {
     printScene(scene, builds, rounds, names);
 
     if (Number(values.top) > 0) printTop(scene, rounds, Number(values.top));
+
+    if (!heldExpectations(scene, builds, rounds, expectations)) expectationsHeld = false;
   }
+
+  if (!expectationsHeld) process.exitCode = 1;
 } finally {
   await browser.close();
 }
