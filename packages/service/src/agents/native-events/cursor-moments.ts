@@ -2,7 +2,6 @@ import { CURSOR_MODEL_CALL, parseMcpToolName } from "@repo/agent-runner/protocol
 import {
   CURSOR_TOOL,
   claudeCodeWorkspaceTool,
-  storedToolName,
   WORKSPACE_MCP_SERVER_NAMES,
 } from "@repo/features/agent-tools";
 import type { ToolCallSettlement } from "@repo/features/turn-run";
@@ -167,7 +166,7 @@ function storedMcpCall(callId: string, args: WireValue | undefined): StoredCall 
       : claudeCodeWorkspaceTool(named);
 
   if (workspaceTool !== undefined) {
-    return { name: storedToolName(workspaceTool), input, workspaceTool };
+    return { name: workspaceTool, input, workspaceTool };
   }
 
   const parsed = named === undefined ? undefined : parseMcpToolName(named);

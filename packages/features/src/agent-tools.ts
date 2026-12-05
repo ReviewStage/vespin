@@ -159,18 +159,6 @@ export const RENAMED_TOOL: ReadonlyMap<string, AgentTool> = new Map([
   [RETIRED_TOOL.SEARCH_CHAT, AGENT_TOOL.SEARCH_CHAT],
 ]);
 
-const STORED_TOOL_NAME: ReadonlyMap<string, string> = new Map([
-  [AGENT_TOOL.POST_THREAD, RETIRED_TOOL.POST_THREAD],
-  [AGENT_TOOL.WITHDRAW_ASK, RETIRED_TOOL.WITHDRAW_ASK],
-  [AGENT_TOOL.LIST_THREADS, RETIRED_TOOL.LIST_THREADS],
-  [AGENT_TOOL.READ_THREAD, RETIRED_TOOL.READ_THREAD],
-  [AGENT_TOOL.SEND_TO_USER, RETIRED_TOOL.SEND_TO_USER],
-]);
-
-export function storedToolName(tool: string): string {
-  return STORED_TOOL_NAME.get(tool) ?? tool;
-}
-
 export function isChatSendTool(tool: string): boolean {
   return tool === AGENT_TOOL.SEND_TO_USER || tool === RETIRED_TOOL.SEND_TO_USER;
 }
