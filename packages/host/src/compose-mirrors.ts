@@ -124,13 +124,20 @@ const mirrorEnsureParamsSchema = Schema.Struct({ agentId: wireUuidSchema });
 
 const readId = readEither(wireUuidSchema);
 
-const readTunnelFrame = readEither(Schema.fromJsonString(tunnelFrameSchema), {
+const readTunnelFrame = readEither(Schema.fromJsonString(Schema.toEncoded(tunnelFrameSchema)), {
   excess: EXCESS_KEYS.DROP,
 });
 
-const readMirrorFrame = readEither(Schema.fromJsonString(mirrorFrameSchema), {
+const readMirrorFrame = readEither(Schema.fromJsonString(Schema.toEncoded(mirrorFrameSchema)), {
   excess: EXCESS_KEYS.DROP,
 });
+
+interface Base64Bytes {
+  readonly BYTES_PER_ELEMENT: number;
+  readonly fromBase64?: (text: string) => Uint8Array;
+}
+
+const base64Bytes: Base64Bytes = Uint8Array;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -222,12 +229,29 @@ function tunnelAddress(socketOrigin: string, agentId: string): string {
   return `${socketOrigin}${SANDBOX_TUNNEL.PATH}?${query}`;
 }
 
+function bytesOf(base64: string): Uint8Array | undefined {
+  if (base64Bytes.fromBase64 === undefined) return Result.getOrUndefined(Base64.decode(base64));
+
+  try {
+    return base64Bytes.fromBase64(base64);
+  } catch {
+    return undefined;
+  }
+}
+
 function mirrorMessage(text: string): MirrorFrame | undefined {
   const frame = Result.getOrUndefined(readTunnelFrame(unparsedWire(text)));
 
   if (frame?.type !== TUNNEL_FRAME.DATA || frame.channel !== CHANNEL) return undefined;
+  const data = bytesOf(frame.data);
 
-  return Result.getOrUndefined(readMirrorFrame(unparsedWire(decoder.decode(frame.data))));
+  if (data === undefined) return undefined;
+  const message = Result.getOrUndefined(readMirrorFrame(unparsedWire(decoder.decode(data))));
+
+  if (message?.type !== MIRROR_FRAME.FILE) return message;
+  const bytes = bytesOf(message.bytes);
+
+  return bytes === undefined ? undefined : { ...message, bytes };
 }
 
 function requestFrame(request: MirrorRequest): string {
