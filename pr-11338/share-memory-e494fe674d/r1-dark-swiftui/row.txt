@@ -1,0 +1,1 @@
+swiftui r1-dark cold_ms=2266 peak_log_settled=80.8 peak_log_end=NA peak_footprint=39.0 load_start=9.48 load_end=10.67 edge_luma=0 page_words=1 booted=1 xcodebuild=0 appearance=dark maestro_exit 0 

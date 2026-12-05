@@ -1,0 +1,6 @@
+2026-12-05T02:18:23Z 21:18  up 1 day, 10:29, 4 users, load averages: 8.83 13.76 35.86
+316.5 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 81.7 /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.2.8117.0.eLwjDX/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/WorkflowKit.framework/XPCServices/BackgroundShortcutRunner.xpc/BackgroundShortcutRunner
+  8.6 /System/Library/PrivateFrameworks/CloudKitDaemon.framework/Support/cloudd
+  8.0 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared
+  7.3 /usr/libexec/nsurlsessiond

@@ -1,0 +1,1 @@
+rn r1-light cold_ms=1640 peak_log_settled=99.1 peak_log_end=NA peak_footprint=58.0 load_start=9.41 load_end=9.39 edge_luma=255 page_words=1 booted=1 xcodebuild=0 appearance=light maestro_exit 0 

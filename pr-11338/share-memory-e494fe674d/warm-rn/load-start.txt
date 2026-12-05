@@ -1,0 +1,6 @@
+2026-12-05T02:06:50Z 21:06  up 1 day, 10:17, 3 users, load averages: 15.67 53.72 69.54
+352.7 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+  6.1 /usr/libexec/sysmond
+  5.4 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTEncoderXPCService.xpc/Contents/MacOS/VTEncoderXPCService
+  3.1 /usr/sbin/coreaudiod
+  2.7 /sbin/launchd

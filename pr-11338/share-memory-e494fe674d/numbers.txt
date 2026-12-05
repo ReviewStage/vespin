@@ -1,0 +1,29 @@
+#11338 paired share-extension run, Mac Mini, Rig iPhone 18 Pro pr11338 (iPhone 18 Pro, iOS 27.2), alone on the Mini
+RN      = agent/share-extension-rn e494fe674d60f55f4f8e53e4e5d7a18041c69cf2 (measured), native build 252 s
+SwiftUI = test/share-swiftui-baseline 5ec945574aeddfd01760e9fa4993b66662d8d411, native build 242 s
+Share: Photos, select the 4 fixture JPEGs (3000x2000, ~1.7 MB), Share > Vespin; wait for the extension's "settled" log line; screenshot; end the extension.
+cold_ms and peak_log from subsystem dev.vespin.ios.share ("cold start N ms", "peak footprint X MB at settled"); peak_fp = max of footprint -p every 0.25 s.
+No "at end" peak line: Maestro cannot see inside the extension, so each share is ended by stopping its process, the same for both builds.
+dark = mean luma of the whole screenshot (0-255) and OCR of the page words; page = the page's title read by OCR (Send to / New task).
+
+share                   build    round  look    cold_ms  peak_log  peak_fp  load_start  load_end  luma  page  note
+warm-rn                 rn       warm   light      2210      99.3     57.0       15.67     10.38   252  yes   throwaway, untimed
+warm-swiftui            swiftui  warm   light      2194      81.1     40.0        5.97      7.98   252  yes   throwaway, untimed
+r1-light-rn             rn       r1     light      1640      99.1     58.0        9.41      9.39   252  yes   
+r1-light-swiftui        swiftui  r1     light      2289      81.0     32.0       15.16     12.07   252  yes   LOUD start (>10), redone as r1-light-redo
+r1-light-redo-swiftui   swiftui  r1     light      2266      80.3     32.0        6.68      7.25   252  yes   redo of r1-light swiftui
+r1-dark-swiftui         swiftui  r1     dark       2266      80.8     39.0        9.48     10.67     0  yes   
+r1-dark-rn              rn       r1     dark       1693      99.2     54.0        8.65      8.78     3  yes   
+r2-light-swiftui        swiftui  r2     light      2355      81.3     38.0        9.89      8.83   252  yes   
+r2-light-rn             rn       r2     light      1685      98.9     50.0        8.05      8.06   252  yes   
+r2-dark-rn              rn       r2     dark       1732      99.0     51.0        8.78      7.64     3  yes   
+r2-dark-swiftui         swiftui  r2     dark       2254      81.5     67.0        7.06      7.55     0  yes   
+
+Gate per pair (RN cold <= SwiftUI cold + 200 ms; in dark, both drawn dark; RN peak_log <= 100.4 MB):
+r1 light  cold RN 1640 vs SwiftUI 2266 (+200 = 2466) PASS; dark n/a; RN peak 99.1 MB PASS -> PASS
+r1 dark   cold RN 1693 vs SwiftUI 2266 (+200 = 2466) PASS; dark PASS; RN peak 99.2 MB PASS -> PASS
+r2 light  cold RN 1685 vs SwiftUI 2355 (+200 = 2555) PASS; dark n/a; RN peak 98.9 MB PASS -> PASS
+r2 dark   cold RN 1732 vs SwiftUI 2254 (+200 = 2454) PASS; dark PASS; RN peak 99.0 MB PASS -> PASS
+(r1 light against the loud original SwiftUI share: RN 1640 vs 2289, also PASS)
+
+NO REGRESSION
