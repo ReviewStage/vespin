@@ -17,11 +17,13 @@ export function holdSplash(): void {
 export function releaseSplash(): void {
   if (released) return;
   released = true;
+  console.error(`G09 ${performance.now().toFixed(1)} splashHide`);
   noteLaunchPhase(LAUNCH_PHASE.SCREENS);
   hide();
 }
 
 export function releaseSplashAfterFrame(): () => void {
+  console.error(`G09 ${performance.now().toFixed(1)} splashAfterFrame`);
   const frame = requestAnimationFrame(releaseSplash);
 
   return () => cancelAnimationFrame(frame);

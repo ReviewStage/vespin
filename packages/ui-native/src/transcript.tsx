@@ -69,6 +69,7 @@ import { EmptyState, type EmptyStateProps, TRY_AGAIN_WORDS } from "./empty-state
 import { FileChip } from "./file-chip.js";
 import { GitHubLineCard } from "./github-line-card.js";
 import { useDockKeyboard, useDockRoom, useDockRoomKnown } from "./glass-bar.js";
+import { probe } from "./g09-probe.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { type HeldCall, HeldCallBody } from "./held-call.js";
 import {
@@ -2858,6 +2859,8 @@ export function AgentTranscript({
   useEffect(() => {
     footNow.current = foot;
   }, [foot]);
+  probe("render", { width, roomKnown, dock, bottom, keyboard, foot, rows: items.length, measured });
+  const scrolls = useRef(0);
 
   useOwnSend(items, sending, () => {
     opened.current = undefined;
@@ -2921,7 +2924,8 @@ export function AgentTranscript({
     list.current?.scrollToOffset({ offset: top - at, animated: false });
   }, [rowTop, revealedAt, releaseGone]);
 
-  const onContentSize = useCallback(() => {
+  const onContentSize = useCallback((w: number, h: number) => {
+    probe("contentSize", { w, h, anchored: anchored.current });
     if (anchored.current) list.current?.scrollToEnd({ animated: false });
     else holdOpened();
   }, [holdOpened]);
@@ -2939,6 +2943,11 @@ export function AgentTranscript({
   }, [older]);
 
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (scrolls.current < 12) {
+      scrolls.current += 1;
+      const e = event.nativeEvent;
+      probe(`scroll${scrolls.current}`, { y: e.contentOffset.y, ch: e.contentSize.height, vh: e.layoutMeasurement.height, inset: e.contentInset });
+    }
     scrolledTo.current = event.nativeEvent.contentOffset.y;
     endsAt.current = fromEnd(event.nativeEvent);
     setAway(endsAt.current > LATEST_REACH);
@@ -3052,6 +3061,7 @@ export function AgentTranscript({
       <View
         style={styles.list}
         onLayout={(event) => {
+          probe("layout", event.nativeEvent.layout);
           setWidth(event.nativeEvent.layout.width);
 
           if (anchored.current) list.current?.scrollToEnd({ animated: false });
@@ -3106,6 +3116,7 @@ export function AgentTranscript({
               }}
               scrollEventThrottle={64}
               onViewableItemsChanged={onShown}
+              onLoad={(info) => probe("onLoad", info)}
               accessibilityLabel="Transcript"
             />
           </GapReach>
