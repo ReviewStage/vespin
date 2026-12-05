@@ -33,7 +33,7 @@ appId: dev.vespin.ios
 - tapOn: "Feedback"
 - tapOn:
     text: "Send"
-    above: "Feedback"
+    enabled: true
 - waitForAnimationToEnd
 - assertVisible: "Feedback sent. Thank you."
 - takeScreenshot: feedback-sent
