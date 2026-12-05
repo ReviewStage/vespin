@@ -62,18 +62,16 @@ export function useHeldWhileHidden<Subject>(
 
 export function FrozenWhenHidden({
   shown,
-  prepared,
   children,
 }: {
   readonly shown: boolean;
-  readonly prepared: boolean;
   readonly children: ReactNode;
 }) {
-  const [reached, reach] = useState(shown || prepared);
+  const [reached, reach] = useState(shown);
   const [holds] = useState(() => new Set<Hold>());
   const releases = useRef<(() => void)[]>([]);
 
-  if ((shown || prepared) && !reached) reach(true);
+  if (shown && !reached) reach(true);
 
   useLayoutEffect(() => {
     if (shown) return;
