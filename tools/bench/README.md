@@ -273,3 +273,56 @@ What it reports:
   the draw tick passing. The median and p95 of the steps after the first 20.
 - **per moved task:** the same for one live plan's own row, its status
   alternating and its update time advancing.
+
+## The host under a busy hour
+
+`host-load.ts` runs the desktop main process's host in Node for a compressed
+hour and reports its memory: the real `hostAssemblyLayer`, `AppStateStore`,
+operator client, and `publishAppStateChanges`, with windows that each take
+`requestAppState` and then drain their `WindowPushes` stream through
+`JSON.stringify`. A fake service in a worker thread, so its heap stays out of
+the host's, answers the live reads over the seed's 3,240 plans and 5,400
+agents: the task list, the Inbox, Manager threads, and a followed transcript
+for each of the first live agents.
+
+```sh
+pnpm --filter @repo/bench host-load -- --settle 45 --load 480 --sample-at 45 --sample-for 60
+```
+
+- **Phases:** `--settle` seconds with nothing moving, `--load` seconds of
+  load, then `--tail` seconds still. Under load, `--streaming` (5) of the
+  followed transcripts stream text every 100 to 300 ms, the streaming agents'
+  rows and one open plan move every second, an Inbox item arrives every 8 s,
+  and a Manager thread takes a reply every 5 s.
+- **The account:** `--transcripts` (10) followed transcripts, sized evenly
+  from `--min-messages` (500) to `--max-messages` (3000); `--inbox-items`
+  (150); `--manager-threads` (50, each a root and 3 replies).
+- **Windows:** `--windows` (2) open `--windows-at` seconds after the start
+  (0, as a launch does; later, onto a full document, as a reload does).
+- **The allocation profile:** a sampling heap profile from `--sample-at`
+  seconds into the load for `--sample-for` seconds, every
+  `--sample-interval` bytes (32768), collected objects included.
+- **Snapshots:** `--snapshots` writes heap snapshots after a forced GC at the
+  load's start, middle, and end, beside `--out`.
+
+It prints, and writes as JSON to `--out` (`$TMPDIR/host-load.json`):
+
+- **heap timeline:** every 10 s, heap used and total, RSS (the service's
+  worker included), old, large-object, and new space, the event loop's
+  longest delay, and the window pushes and their bytes;
+- **GC per minute:** major, incremental marking, and minor collections, with
+  their count, total and longest pause;
+- **event loop delay** for each phase, its max and p99;
+- **first draw per window:** the `requestAppState` document's bytes and
+  `JSON.stringify` time, and the stream's first push's, with
+  `appStateDelivery` and `taskListDelivery` replayed on the document that
+  push carried and timed; each broken down by `entries.<slice>`,
+  `moved.<slice>`, the task list's parts, and the transcripts by holder; and
+  the same breakdown for every later push of 1 MB or more;
+- **allocation:** the total MB/s and the top sites by nearest repository
+  frame, by a path of four repository frames, and by the allocating frame,
+  each line mapped to its source through the loaded modules' source maps.
+
+It runs the checkout it is in. A sandbox's numbers compare only with each
+other, so compare builds from runs on one machine, and read RSS knowing the
+service's worker and `tsx`'s compiled sources sit inside it.

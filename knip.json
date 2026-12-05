@@ -114,7 +114,14 @@
       "ignore": ["src/codex-protocol/**"]
     },
     "tools/bench": {
-      "entry": ["bench.ts", "host-bench.ts", "host-worker.ts"],
+      "entry": [
+        "bench.ts",
+        "host-bench.ts",
+        "host-worker.ts",
+        "host-load.ts",
+        "host-load-run.ts",
+        "host-load-service.ts"
+      ],
       "ignoreDependencies": ["playwright"]
     },
     "tools/busy-account": {
