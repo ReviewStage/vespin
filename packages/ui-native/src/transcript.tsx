@@ -2564,6 +2564,7 @@ type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction" | "onHo
   readonly sending?: ReadonlySet<string> | undefined;
   readonly reveal?: TranscriptReveal | undefined;
   readonly onRowsShown?: ((items: readonly TranscriptItem[]) => void) | undefined;
+  readonly onDrawn?: (() => void) | undefined;
 };
 
 type HandedDrawing = Omit<
@@ -2723,6 +2724,7 @@ export function AgentTranscript({
   sending,
   reveal,
   onRowsShown,
+  onDrawn,
   ...drawing
 }: AgentTranscriptProps) {
   const colors = useColors();
@@ -2730,6 +2732,13 @@ export function AgentTranscript({
   useEffect(() => {
     shownTold.current = onRowsShown;
   }, [onRowsShown]);
+
+  const drawnTold = useRef(onDrawn);
+  useEffect(() => {
+    drawnTold.current = onDrawn;
+  }, [onDrawn]);
+
+  const tellDrawn = useCallback(() => drawnTold.current?.(), []);
 
   const [shownGaps, setShownGaps] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -2850,6 +2859,15 @@ export function AgentTranscript({
   }
 
   const revealOpening = opensAtReveal ?? -1;
+  const settledEmpty = measured && !hasRows && empty?.loading !== true;
+
+  useEffect(() => {
+    if (settledEmpty) tellDrawn();
+  }, [settledEmpty, tellDrawn]);
+
+  const onLoaded = useCallback(() => {
+    if (hasRows) tellDrawn();
+  }, [hasRows, tellDrawn]);
 
   const keyboard = useDockKeyboard();
   const dock = useDockRoom();
@@ -3106,6 +3124,7 @@ export function AgentTranscript({
               }}
               scrollEventThrottle={64}
               onViewableItemsChanged={onShown}
+              onLoad={onLoaded}
               accessibilityLabel="Transcript"
             />
           </GapReach>
