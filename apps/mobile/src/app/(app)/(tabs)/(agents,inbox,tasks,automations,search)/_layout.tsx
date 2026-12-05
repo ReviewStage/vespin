@@ -16,12 +16,12 @@ export const unstable_settings = {
 export default function TabStackLayout() {
   const { name } = useRoute();
   const shown = useIsFocused();
-  const prepared = useTabPrepared(shown);
+  const { prepared, onPrepared } = useTabPrepared(shown);
 
   return (
     <OwnTabContext value={iosTabOfGroup(name)}>
       <FailureNoticeBars inFront={shown} />
-      <FrozenWhenHidden shown={shown} prepared={prepared}>
+      <FrozenWhenHidden shown={shown} prepared={prepared} onPrepared={onPrepared}>
         <TabStack />
       </FrozenWhenHidden>
     </OwnTabContext>
