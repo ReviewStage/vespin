@@ -271,17 +271,34 @@ env:
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
-- repeat:
-    times: 3
-    while:
+- runFlow:
+    when:
+      visible: "Search settings"
+    commands:
+      - tapOn: "Search settings"
+- runFlow:
+    when:
+      notVisible: "Search settings"
+      visible: "Search"
+    commands:
+      - tapOn: "Search"
+- runFlow:
+    when:
       notVisible: "Search settings"
     commands:
-      - swipe:
-          start: "50%, 30%"
-          end: "50%, 70%"
-          duration: 600
-      - waitForAnimationToEnd
-- tapOn: "Search settings"
+      - repeat:
+          times: 3
+          while:
+            notVisible: "Search settings"
+          commands:
+            - swipe:
+                start: "50%, 30%"
+                end: "50%, 70%"
+                duration: 600
+            - waitForAnimationToEnd
+      - tapOn: "Search settings"
+- waitForAnimationToEnd
+- eraseText
 - inputText: "commit"
 - waitForAnimationToEnd
 - assertVisible:
