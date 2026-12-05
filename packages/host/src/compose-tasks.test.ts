@@ -147,6 +147,17 @@ it.effect(
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
+it.effect("with nothing kept, a list the service answers empty is said drawn", () =>
+  Effect.gen(function* () {
+    const { call, listed, last } = yield* subject(fakeService([]));
+    yield* call("TASKS_REFRESH", undefined);
+    yield* listed();
+
+    assert.deepEqual(last()?.taskAgents ?? [], []);
+    assert.equal(last()?.listed, true);
+  }),
+);
+
 it.effect(
   "a read mark the service did not answer is let go at a relaunch, never sent late, and leaves nothing kept",
   () =>
