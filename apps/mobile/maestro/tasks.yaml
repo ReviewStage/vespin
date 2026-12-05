@@ -189,9 +189,18 @@ env:
 - scrollUntilVisible:
     element: "Unpin"
     direction: DOWN
-- scrollUntilVisible:
-    element: "Permanently delete"
-    direction: DOWN
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Permanently delete"
+          direction: DOWN
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - assertVisible: "Permanently delete"
 - takeScreenshot: tasks-row-menu
 - scrollUntilVisible:
     element: "Rename"
@@ -207,9 +216,18 @@ env:
     env:
       ROW: Weekly digest email
       ITEM: Permanently delete
-- scrollUntilVisible:
-    element: "Permanently delete"
-    direction: DOWN
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Permanently delete"
+          direction: DOWN
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - assertVisible: "Permanently delete"
 - tapOn:
     text: "Permanently delete"
     retryTapIfNoChange: false
