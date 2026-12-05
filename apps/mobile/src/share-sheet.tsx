@@ -29,7 +29,7 @@ import { useChosenWorkspace } from "./chosen-workspace.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
 import { APP_VERSION } from "./host/host-provider.js";
-import { useChosenInbox } from "./inbox/use-inbox.js";
+import { useChosenInbox } from "./inbox/inbox-groups.js";
 import { draftPictureUris } from "./share/draft-pictures.js";
 import { useAgentWindowRead, useRecentTasksRead, useTaskWindowRead } from "./tasks/task-windows.js";
 
