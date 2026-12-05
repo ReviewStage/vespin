@@ -1,10 +1,13 @@
 import { fileMarker } from "@repo/features/file-marker";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "@repo/ui";
 import {
+  createContext,
   type ReactNode,
   type Ref,
   type RefObject,
   useCallback,
+  useContext,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -13,6 +16,7 @@ import { createPortal } from "react-dom";
 import type {
   ComposerChip,
   ComposerEditorHandle,
+  ComposerEditorProps,
   ComposerFileCopies,
   ComposerInput,
   ComposerTrigger,
@@ -94,6 +98,187 @@ export interface ComposerFieldFiles {
   readonly copies: ComposerFileCopies;
 }
 
+interface FieldLatest {
+  readonly draft: string;
+  readonly setDraft: (text: string) => void;
+  readonly skills: ReadonlySet<string>;
+  readonly onKey: (event: KeyboardEvent) => boolean;
+  readonly onEnter: () => void;
+  readonly onPasteFiles: (files: readonly File[]) => boolean;
+  readonly onPasteText: ((words: string) => boolean) | undefined;
+  readonly onPasteCut: (() => void) | undefined;
+  readonly onTrigger: (trigger: ComposerTrigger | undefined) => void;
+  readonly mentions: ComposerFieldMentions | undefined;
+  readonly files: ComposerFieldFiles | undefined;
+  readonly takesFocus: boolean;
+  readonly focus: boolean | undefined;
+  readonly format: ReturnType<typeof useSelectionToolbar>["doors"];
+}
+
+interface FieldDoors {
+  readonly latest: RefObject<FieldLatest>;
+  readonly emitted: RefObject<string>;
+  readonly draw: (element: HTMLElement, chip: DrawnChip["chip"]) => () => void;
+}
+
+interface FieldFit {
+  readonly module: DescriptionEditorModule;
+  readonly maxLength: number;
+  readonly label: string;
+  readonly enterWrites: boolean;
+  readonly files: boolean;
+  readonly mentions: boolean;
+}
+
+interface FieldEditor {
+  readonly handle: ComposerEditorHandle;
+  readonly fit: FieldFit;
+  readonly doors: { current: FieldDoors };
+}
+
+interface ComposerPool {
+  readonly take: (fit: FieldFit) => FieldEditor | undefined;
+  readonly give: (field: FieldEditor) => void;
+  readonly open: () => void;
+  readonly close: () => void;
+}
+
+const COMPOSITION_SETTLE_MS = 100;
+
+const ComposerPoolContext = createContext<ComposerPool | undefined>(undefined);
+
+function sameFit(one: FieldFit, other: FieldFit): boolean {
+  return (
+    one.module === other.module &&
+    one.maxLength === other.maxLength &&
+    one.label === other.label &&
+    one.enterWrites === other.enterWrites &&
+    one.files === other.files &&
+    one.mentions === other.mentions
+  );
+}
+
+function composerPool(): ComposerPool {
+  let idle: FieldEditor | undefined;
+  let open = true;
+
+  return {
+    take: (fit) => {
+      if (idle === undefined || !sameFit(idle.fit, fit)) return undefined;
+      const taken = idle;
+      idle = undefined;
+
+      return taken;
+    },
+    give: (field) => {
+      if (idle !== undefined) idle.handle.destroy();
+      idle = open ? field : undefined;
+
+      if (!open) field.handle.destroy();
+    },
+    open: () => {
+      open = true;
+    },
+    close: () => {
+      open = false;
+      idle?.handle.destroy();
+      idle = undefined;
+    },
+  };
+}
+
+export function ComposerPoolProvider({ children }: { children: ReactNode }): React.JSX.Element {
+  const [pool] = useState(composerPool);
+
+  useEffect(() => {
+    pool.open();
+
+    return pool.close;
+  }, [pool]);
+
+  return <ComposerPoolContext value={pool}>{children}</ComposerPoolContext>;
+}
+
+function retired(handle: ComposerEditorHandle): void {
+  if (!handle.composing()) {
+    handle.destroy();
+
+    return;
+  }
+
+  handle.blur();
+  setTimeout(() => handle.destroy(), COMPOSITION_SETTLE_MS);
+}
+
+function editorProps(
+  doors: { current: FieldDoors },
+  now: FieldLatest,
+  fit: FieldFit,
+  focus: boolean,
+): ComposerEditorProps {
+  const latest = () => doors.current.latest.current;
+
+  return {
+    text: now.draft,
+    skills: now.skills,
+    maxLength: fit.maxLength,
+    label: fit.label,
+    className: FIELD_CLASS,
+    focus,
+    onDraft: (text) => {
+      doors.current.emitted.current = text;
+      latest().setDraft(text);
+    },
+    onKey: (event) => latest().onKey(event),
+    onEnter: () => latest().onEnter(),
+    enterWrites: fit.enterWrites,
+    onPasteFiles: (files) => latest().onPasteFiles(files),
+    onPasteText: (words) => latest().onPasteText?.(words) === true,
+    onPasteCut: () => latest().onPasteCut?.(),
+    onTrigger: (trigger) => latest().onTrigger(trigger),
+    drawChip: (element, drawnChip) => doors.current.draw(element, drawnChip),
+    files: now.files?.names,
+    drawFile: fit.files
+      ? (element, name) => doors.current.draw(element, { file: name })
+      : undefined,
+    fileCopies: fit.files
+      ? {
+          copied: (name) => latest().files?.copies.copied(name),
+          pasted: (files) => latest().files?.copies.pasted(files),
+          linked: (pictures) => latest().files?.copies.linked(pictures),
+          copiedAlone: (name, words) => latest().files?.copies.copiedAlone(name, words),
+        }
+      : undefined,
+    mentions: fit.mentions
+      ? {
+          onTrigger: (trigger) => latest().mentions?.onTrigger(trigger),
+          drawMention: (element, mention, node) => doors.current.draw(element, { mention, node }),
+          pasted: (words) => latest().mentions?.pasted(words),
+        }
+      : undefined,
+    format: {
+      onFormat: (format) => latest().format.onFormat(format),
+      onLink: () => latest().format.onLink(),
+    },
+  };
+}
+
+function mountedField(
+  host: HTMLElement,
+  doors: FieldDoors,
+  fit: FieldFit,
+  focus: boolean,
+): FieldEditor {
+  const held = { current: doors };
+
+  const handle = fit.module.mountComposer(
+    host,
+    editorProps(held, doors.latest.current, fit, focus),
+  );
+
+  return { handle, fit, doors: held };
+}
+
 export function ComposerField({
   module,
   editor,
@@ -120,6 +305,7 @@ export function ComposerField({
   takesFocus = true,
   focus,
   keystrokeSpan = PANEL_SPAN.KEYSTROKE_COMPOSER,
+  owner,
   children,
 }: {
   module: DescriptionEditorModule | undefined;
@@ -147,12 +333,15 @@ export function ComposerField({
   takesFocus?: boolean;
   focus?: boolean | undefined;
   keystrokeSpan?: KeystrokeSpanName | undefined;
+  owner?: string | undefined;
   children?: ReactNode;
 }): React.JSX.Element {
   const host = useRef<HTMLDivElement>(null);
   const draft = useWordsOf(words, (text) => text);
   const editedLinks = useEditedLinksHost();
   const keystrokes = useKeystrokeSpans(keystrokeSpan);
+  const shared = useContext(ComposerPoolContext);
+  const pool = owner === undefined ? undefined : shared;
 
   const roomHost = useCallback(
     (element: HTMLDivElement | null) => {
@@ -175,7 +364,7 @@ export function ComposerField({
   const emitted = useRef(draft);
   const drawn = useRef(0);
 
-  const latest = useRef({
+  const latest = useRef<FieldLatest>({
     draft,
     setDraft,
     skills,
@@ -209,71 +398,61 @@ export function ComposerField({
     format: toolbar.doors,
   };
 
-  const draw = (element: HTMLElement, drawnChip: DrawnChip["chip"]) => {
+  const draw = useCallback((element: HTMLElement, drawnChip: DrawnChip["chip"]) => {
     drawn.current += 1;
     const key = drawn.current;
     setChips((was) => [...was, { element, chip: drawnChip, key }]);
 
     return () => setChips((was) => was.filter((each) => each.key !== key));
-  };
+  }, []);
 
   useLayoutEffect(() => {
     if (module === undefined || host.current === null) return;
     const now = latest.current;
     emitted.current = now.draft;
+    const doors = { latest, emitted, draw };
+    const focus = now.focus ?? (now.takesFocus && !typingElsewhere());
 
-    const mounted = module.mountComposer(host.current, {
-      text: now.draft,
-      skills: now.skills,
+    const fit = {
+      module,
       maxLength,
       label,
-      className: FIELD_CLASS,
-      focus: now.focus ?? (now.takesFocus && !typingElsewhere()),
-      onDraft: (text) => {
-        emitted.current = text;
-        latest.current.setDraft(text);
-      },
-      onKey: (event) => latest.current.onKey(event),
-      onEnter: () => latest.current.onEnter(),
       enterWrites,
-      onPasteFiles: (files) => latest.current.onPasteFiles(files),
-      onPasteText: (words) => latest.current.onPasteText?.(words) === true,
-      onPasteCut: () => latest.current.onPasteCut?.(),
-      onTrigger: (trigger) => latest.current.onTrigger(trigger),
-      drawChip: (element, drawnChip) => draw(element, drawnChip),
-      files: now.files?.names,
-      drawFile:
-        now.files === undefined ? undefined : (element, name) => draw(element, { file: name }),
-      fileCopies:
-        now.files === undefined
-          ? undefined
-          : {
-              copied: (name) => latest.current.files?.copies.copied(name),
-              pasted: (files) => latest.current.files?.copies.pasted(files),
-              linked: (pictures) => latest.current.files?.copies.linked(pictures),
-              copiedAlone: (name, words) => latest.current.files?.copies.copiedAlone(name, words),
-            },
-      mentions:
-        now.mentions === undefined
-          ? undefined
-          : {
-              onTrigger: (trigger) => latest.current.mentions?.onTrigger(trigger),
-              drawMention: (element, mention, node) => draw(element, { mention, node }),
-              pasted: (words) => latest.current.mentions?.pasted(words),
-            },
-      format: {
-        onFormat: (format) => latest.current.format.onFormat(format),
-        onLink: () => latest.current.format.onLink(),
-      },
-    });
+      files: now.files !== undefined,
+      mentions: now.mentions !== undefined,
+    };
 
-    editor.current = mounted;
+    const taken = pool?.take(fit);
+    const field = taken ?? mountedField(host.current, doors, fit, focus);
+    field.doors.current = doors;
+
+    if (taken !== undefined && owner !== undefined) {
+      taken.handle.resume({
+        host: host.current,
+        owner,
+        text: now.draft,
+        skills: now.skills,
+        files: now.files?.names,
+      });
+
+      if (focus) taken.handle.focus();
+    }
+
+    editor.current = field.handle;
 
     return () => {
       editor.current = undefined;
-      mounted.destroy();
+
+      if (pool === undefined || owner === undefined || field.handle.composing()) {
+        retired(field.handle);
+
+        return;
+      }
+
+      field.handle.park(owner);
+      pool.give(field);
     };
-  }, [module, editor, maxLength, label]);
+  }, [module, editor, maxLength, label, enterWrites, owner, pool, draw]);
 
   const fileNames = files?.names;
   useLayoutEffect(() => {

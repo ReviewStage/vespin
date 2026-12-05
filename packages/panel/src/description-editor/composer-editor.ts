@@ -50,19 +50,14 @@ import {
   type Schema,
   Slice,
 } from "@tiptap/pm/model";
-import {
-  type EditorState,
-  Plugin,
-  PluginKey,
-  TextSelection,
-  type Transaction,
-} from "@tiptap/pm/state";
+import { EditorState, Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { EditorProps, EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { enterKeyHint, enterSends, modEnterSends } from "../enter-sends.js";
 import { chipOverSelection, chipSpacing, spacedChip, typedAtChipSpace } from "./chip-spacing.js";
 import {
   COMPOSER_INPUT,
+  type ComposerDraft,
   type ComposerEditorHandle,
   type ComposerEditorProps,
   type ComposerInput,
@@ -790,6 +785,11 @@ interface ComposerState {
   mentionTrigger: ReturnType<typeof triggerAt>;
   readonly mentions: boolean;
   readonly escapes: boolean;
+  marks: Map<symbol, number>;
+}
+
+interface ParkedDraft {
+  readonly state: EditorState;
   readonly marks: Map<symbol, number>;
 }
 
@@ -1358,6 +1358,55 @@ export function messageClipboard(
   return { html: host.innerHTML, text: unescapedMarkers(words) };
 }
 
+const PARKED_MOST = 32;
+
+function blankState(editor: Editor): EditorState {
+  return EditorState.create({ schema: editor.schema, plugins: editor.state.plugins });
+}
+
+function parkedAway(
+  editor: Editor,
+  state: ComposerState,
+  parked: Map<string, ParkedDraft>,
+  owner: string,
+): void {
+  parked.delete(owner);
+  parked.set(owner, { state: editor.state, marks: state.marks });
+
+  for (const oldest of parked.keys()) {
+    if (parked.size <= PARKED_MOST) break;
+    parked.delete(oldest);
+  }
+
+  state.marks = new Map();
+  editor.view.updateState(blankState(editor));
+  editor.view.dom.remove();
+}
+
+function resumed(
+  editor: Editor,
+  state: ComposerState,
+  parked: Map<string, ParkedDraft>,
+  draft: ComposerDraft,
+): void {
+  const saved = parked.get(draft.owner);
+  parked.delete(draft.owner);
+  draft.host.append(editor.view.dom);
+  state.marks = saved?.marks ?? new Map();
+  state.skills = draft.skills;
+  state.files = draft.files ?? new Set();
+  state.emitted = draft.text;
+  state.reported = undefined;
+  state.trigger = undefined;
+  state.mentionReported = undefined;
+  state.mentionTrigger = undefined;
+  editor.view.updateState(saved?.state ?? blankState(editor));
+
+  if (saved === undefined || sentText(saved.state.doc, state.escapes) !== draft.text) {
+    laidIn(editor, state, draft.text);
+  }
+}
+
 export function mountComposer(host: HTMLElement, props: ComposerEditorProps): ComposerEditorHandle {
   const state: ComposerState = {
     skills: props.skills,
@@ -1405,6 +1454,7 @@ export function mountComposer(host: HTMLElement, props: ComposerEditorProps): Co
   laidIn(editor, state, props.text);
 
   if (props.focus) editor.view.focus();
+  const parked = new Map<string, ParkedDraft>();
 
   return {
     ...editorFormatting(editor),
@@ -1455,6 +1505,10 @@ export function mountComposer(host: HTMLElement, props: ComposerEditorProps): Co
       if (!editor.view.composing) editor.view.updateState(editor.state);
     },
     blur: () => editor.view.dom.blur(),
+    focus: () => editor.view.focus(),
+    composing: () => editor.view.composing,
+    park: (owner) => parkedAway(editor, state, parked, owner),
+    resume: (draft) => resumed(editor, state, parked, draft),
     destroy: () => editor.destroy(),
   };
 }

@@ -184,6 +184,7 @@ export function AgentComposer({
   approvalsWaiting = 0,
   onClear,
   startsGoal = false,
+  pooled = false,
 }: {
   agentId?: string | undefined;
   talksIn?: string | null | undefined;
@@ -230,6 +231,7 @@ export function AgentComposer({
   mode?: AgentModeControl | undefined;
   approvalsWaiting?: number;
   onClear?: (() => Promise<boolean>) | undefined;
+  pooled?: boolean;
   startsGoal?: boolean | undefined;
 }): React.JSX.Element {
   const connected = useConnected();
@@ -321,6 +323,7 @@ export function AgentComposer({
     takesFocus,
     focusedByOwner,
     keystrokeSpan: answer === undefined ? undefined : PANEL_SPAN.KEYSTROKE_INBOX_ANSWER,
+    pooledAs: pooled ? agentId : undefined,
   });
 
   const talk = useAgentTalk(
