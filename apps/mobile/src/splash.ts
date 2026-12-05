@@ -25,12 +25,14 @@ function releaseIfFree(): void {
 function keepSplash(): () => void {
   if (released) return keptNothing;
   keeping += 1;
+  console.error(`G09 ${performance.now().toFixed(1)} keep keeping=${keeping}`);
   let kept = true;
 
   return () => {
     if (!kept) return;
     kept = false;
     keeping -= 1;
+    console.error(`G09 ${performance.now().toFixed(1)} letGo keeping=${keeping} stood=${stood}`);
 
     if (stood) requestAnimationFrame(releaseIfFree);
   };
@@ -44,12 +46,14 @@ export function holdSplash(): void {
 export function releaseSplash(): void {
   if (released) return;
   released = true;
+  console.error(`G09 ${performance.now().toFixed(1)} splashHide keeping=${keeping}`);
   noteLaunchPhase(LAUNCH_PHASE.SCREENS);
   hide();
 }
 
 export function releaseSplashAfterFrame(): () => void {
   stood = true;
+  console.error(`G09 ${performance.now().toFixed(1)} splashAfterFrame keeping=${keeping}`);
   const frame = requestAnimationFrame(releaseIfFree);
   const most = setTimeout(releaseSplash, SPLASH_KEPT_MOST_MS);
 

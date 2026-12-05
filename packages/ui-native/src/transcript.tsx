@@ -152,6 +152,7 @@ import {
   type TurnHead,
 } from "./transcript-model.js";
 import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
+import { probe } from "./g09-probe.js";
 import { TurnEndLine } from "./turn-end-line.js";
 import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
 import { Video } from "./video.js";
@@ -2866,6 +2867,8 @@ export function AgentTranscript({
 
   const drawn = measured && (hasRows ? placed : empty?.loading !== true);
 
+  probe("render", { width, roomKnown, rows: items.length, measured, placed, drawn });
+
   useEffect(() => {
     if (drawn) tellDrawn();
   }, [drawn, tellDrawn]);
@@ -2944,6 +2947,7 @@ export function AgentTranscript({
     if (anchored.current) list.current?.scrollToEnd({ animated: false });
     else holdOpened();
 
+    probe("contentSize", { anchored: anchored.current, rows: itemsNow.current.length });
     setPlaced(itemsNow.current.length > 0);
   }, [holdOpened]);
 
@@ -2961,6 +2965,7 @@ export function AgentTranscript({
 
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     scrolledTo.current = event.nativeEvent.contentOffset.y;
+    probe("scroll", { y: event.nativeEvent.contentOffset.y, ch: event.nativeEvent.contentSize.height });
     endsAt.current = fromEnd(event.nativeEvent);
     setAway(endsAt.current > LATEST_REACH);
     const pages = olderNow.current;
