@@ -639,6 +639,10 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   private var offerHeld: (act: OfferAct, word: OfferWord)?
 
+  private var keying = false
+
+  private var keyTimed = false
+
   var offerShown: Bool { offerBares != nil && offerList.shown }
 
   var offerChosen: Bool { offerList.model.chosen != nil }
@@ -818,7 +822,17 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     textView.resignFirstResponder()
   }
 
+  func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+    keying = !quiet
+    keyTimed = false
+    return true
+  }
+
   func textViewDidChange(_ textView: UITextView) {
+    defer {
+      keying = false
+      keyTimed = false
+    }
     guard !quiet else { return }
     changed(typedAt: ProcessInfo.processInfo.systemUptime)
   }
@@ -1050,7 +1064,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   private func followOffer(before: String, selected: Bool, typed: Bool = false) {
     let typedWord = selected ? nil : activeWord(before)
-    if typed, typedWord?.sigil == OfferSigil.mention, typedWord?.query == "" {
+    if typed || keying, !keyTimed, typedWord?.sigil == OfferSigil.mention, typedWord?.query == "" {
+      keyTimed = true
       offerList.beginOpening()
     } else if typedWord?.sigil != OfferSigil.mention {
       offerList.cancelOpening()
