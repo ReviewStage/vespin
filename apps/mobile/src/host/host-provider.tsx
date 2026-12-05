@@ -1,7 +1,7 @@
 import type { AppBridge } from "@repo/host/bridge";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
-import { type ReadWindow, readWindow } from "@repo/host/read-window";
+import { type ReadWindow, readWindow, WINDOW_READ } from "@repo/host/read-window";
 import type { TaskListCollections, TaskListLanding } from "@repo/host/task-list-following";
 import {
   listenToGroups,
@@ -166,6 +166,7 @@ const NO_ROWS: readonly never[] = [];
 const LISTEN_TO_NOTHING = (): (() => void) => () => {};
 
 interface GroupsHeld<Row> {
+  readonly groups: readonly string[];
   readonly ready: boolean;
   readonly failed: boolean;
   readonly members: readonly Row[];
@@ -279,17 +280,15 @@ export function useTaskListGroupsRead<Row extends object>(
 
     const last = held.current;
 
-    if (
-      last !== undefined &&
-      last.ready === ready &&
-      last.failed === failed &&
-      sameRows(last.members, members)
-    )
+    const same = last?.groups === groups;
+
+    if (same && last.ready === ready && last.failed === failed && sameRows(last.members, members))
       return last.read;
 
     const rows = members.toSorted(order);
-    const next = readWindow({ enabled: true, ready, failed, rows }, undefined);
-    held.current = { ready, failed, members, read: next };
+    const shown = same && last.read.status === WINDOW_READ.ROWS ? last.read.rows : undefined;
+    const next = readWindow({ enabled: true, ready, failed, rows }, shown);
+    held.current = { groups, ready, failed, members, read: next };
 
     return next;
   }, [collection, groupOf, groups, order, landed]);

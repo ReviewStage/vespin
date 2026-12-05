@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
-import { test } from "vitest";
+import { afterEach, test, vi } from "vitest";
 import { type TaskListFrames, taskListFollowing } from "./task-list-following.js";
 
 const NOW = 400 * 24 * 60 * 60 * 1000;
@@ -43,7 +43,12 @@ function history(count: number): TaskSummary[] {
   return Array.from({ length: count }, (_, at) => task(`history-${String(at)}`));
 }
 
-function framesByHand(): TaskListFrames & { readonly runAll: () => number } {
+interface FramesByHand extends TaskListFrames {
+  readonly runOne: () => void;
+  readonly runAll: () => void;
+}
+
+function framesByHand(): FramesByHand {
   const waiting: (() => void)[] = [];
 
   return {
@@ -51,18 +56,18 @@ function framesByHand(): TaskListFrames & { readonly runAll: () => number } {
       waiting.push(run);
     },
     now: () => NOW,
+    runOne: () => {
+      waiting.shift()?.();
+    },
     runAll: () => {
-      let ran = 0;
-
-      for (let run = waiting.shift(); run !== undefined; run = waiting.shift()) {
-        run();
-        ran += 1;
-      }
-
-      return ran;
+      for (let run = waiting.shift(); run !== undefined; run = waiting.shift()) run();
     },
   };
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 test("the first frame lands every standing tree whole, with its agents, before any history", () => {
   const frames = framesByHand();
@@ -88,7 +93,10 @@ test("the first frame lands every standing tree whole, with its agents, before a
     { tasks: ["parent", "done-child"], agents: ["on-done-child"], landing: true },
   );
 
-  assert.ok(frames.runAll() > 1);
+  frames.runOne();
+  assert.equal(tasks.size + agents.size, 603);
+
+  frames.runAll();
   assert.equal(tasks.size, 1303);
   assert.equal(following.landing(), undefined);
 });
@@ -110,4 +118,27 @@ test("a change to a history row that arrives before its slice lands ends as the 
   frames.runAll();
 
   assert.equal(tasks.get("history-1299")?.name, "renamed");
+});
+
+test("a hearer of the landing that throws stops neither the slices nor the writes behind them", () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const frames = framesByHand();
+  const following = taskListFollowing(frames);
+
+  following.listenToLanding(() => {
+    throw new Error("The hearer failed.");
+  });
+
+  following.write(1, {
+    tasks: [task("open", { status: TASK_STATUS.IN_PROGRESS }), ...history(1300)],
+  });
+
+  following.deliver({
+    version: 2,
+    moved: [{ key: ["tasks"], rows: [task("late", { status: TASK_STATUS.IN_PROGRESS })] }],
+  });
+
+  frames.runAll();
+
+  assert.equal(following.collections.tasks.size, 1302);
 });

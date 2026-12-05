@@ -569,7 +569,13 @@ export function taskListFollowing(frames?: TaskListFrames): TaskListFollowing {
   };
 
   const told = (): void => {
-    for (const heard of [...landingHearers]) heard();
+    for (const heard of [...landingHearers]) {
+      try {
+        heard();
+      } catch (cause) {
+        console.error("A hearer of the task list's landing failed.", cause);
+      }
+    }
   };
 
   const landAll = (parts: LaidParts): void => {
@@ -603,8 +609,8 @@ export function taskListFollowing(frames?: TaskListFrames): TaskListFollowing {
     }
 
     landing = undefined;
-    told();
     drain();
+    told();
   };
 
   const land = (parts: LaidParts): void => {
@@ -619,8 +625,8 @@ export function taskListFollowing(frames?: TaskListFrames): TaskListFollowing {
     landing = plan.landing;
     slices = plan.later;
     landAll(plan.first);
-    told();
     frames?.next(landNext);
+    told();
   };
 
   const inOrder = (run: () => void): void => {
@@ -634,8 +640,11 @@ export function taskListFollowing(frames?: TaskListFrames): TaskListFollowing {
   };
 
   const lay = (view: TaskListParts): void => {
+    const first = !laid;
     laid = true;
     land(laidWhole(view));
+
+    if (first && landing === undefined) told();
   };
 
   const take = (delivery: TaskListDelivery): void => {

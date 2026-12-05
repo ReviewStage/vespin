@@ -88,7 +88,12 @@ function unlistedFound(
   return { taskId, standing };
 }
 
-export function useHeldTasksNamed(named: string | undefined): readonly HeldTaskNamed[] {
+interface TasksNamed {
+  readonly held: readonly HeldTaskNamed[];
+  readonly known: boolean;
+}
+
+function useTasksNamed(named: string | undefined): TasksNamed {
   const number =
     named === undefined ? undefined : taskNumberOf({ kind: LINK_DESTINATION.TASK, taskId: named });
 
@@ -108,22 +113,35 @@ export function useHeldTasksNamed(named: string | undefined): readonly HeldTaskN
     number === undefined ? undefined : { kind: TASK_WINDOW.NUMBERS, numbers: [number] },
   );
 
-  const settled = read.status === WINDOW_READ.ROWS && read.settled ? read.rows : undefined;
+  const rows = read.status === WINDOW_READ.ROWS ? read.rows : undefined;
 
-  const data = useMemo(
+  const known =
+    number === undefined ||
+    read.status === WINDOW_READ.FAILED ||
+    (read.status === WINDOW_READ.ROWS && read.settled);
+
+  const byNumber = useMemo(
     () =>
-      settled === undefined
+      rows === undefined
         ? NONE_NAMED
-        : settled.map((task) => ({ id: task.id, workspaceId: task.workspaceId })),
-    [settled],
+        : rows
+            .filter((task) => task.number === number)
+            .map((task) => ({ id: task.id, workspaceId: task.workspaceId })),
+    [rows, number],
   );
 
-  return number === undefined ? heldById : data;
+  const held = number === undefined ? heldById : byNumber;
+
+  return useMemo(() => ({ held, known }), [held, known]);
+}
+
+export function useHeldTasksNamed(named: string | undefined): readonly HeldTaskNamed[] {
+  return useTasksNamed(named).held;
 }
 
 export function useFoundTask(named: string | undefined, workspace: string | undefined): FoundTask {
   const acts = useHostActs();
-  const held = useHeldTasksNamed(named);
+  const { held, known } = useTasksNamed(named);
   const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
 
@@ -151,7 +169,7 @@ export function useFoundTask(named: string | undefined, workspace: string | unde
           throw new Error(FIND_UNANSWERED);
         },
       ),
-    enabled: finds,
+    enabled: finds && known,
     retry: FIND_RETRIES,
   });
 

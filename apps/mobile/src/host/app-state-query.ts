@@ -57,11 +57,9 @@ export function followAppStateInto(
   const taskList = taskListFollowing(TASK_LIST_FRAMES);
 
   const stopHearingLanding = taskList.listenToLanding(() => {
-    noteLaunchPhase(
-      taskList.landing() === undefined
-        ? LAUNCH_PHASE.TASK_LIST_LANDED
-        : LAUNCH_PHASE.TASK_LIST_FIRST,
-    );
+    noteLaunchPhase(LAUNCH_PHASE.TASK_LIST_FIRST);
+
+    if (taskList.landing() === undefined) noteLaunchPhase(LAUNCH_PHASE.TASK_LIST_LANDED);
   });
 
   const followed = followAppStateOver(
