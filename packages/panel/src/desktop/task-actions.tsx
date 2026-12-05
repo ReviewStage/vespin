@@ -117,6 +117,7 @@ import { EditedBy, type EditPlace, useEditReader } from "../tasks/edit-ref.js";
 import { useTaskSendFailed } from "../tasks/failed-lines.js";
 import { useFollowerWrites } from "../tasks/following-chip.js";
 import { CHOOSE_LABEL, RepositoryMenuPanel } from "../tasks/repository-chip.js";
+import { PRIORITY_ROWS } from "../tasks/standing-rows.js";
 import { PlanGlyph } from "../tasks/tab-look.js";
 import { useTaskDelete } from "../tasks/task-delete.js";
 import {
@@ -134,7 +135,6 @@ import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
 import {
   NO_ASSIGNEE,
   NO_MANAGER,
-  PRIORITY_ROWS,
   useAssigneeRows,
   useManagerRows,
 } from "../tasks/task-standing.js";

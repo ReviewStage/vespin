@@ -72,6 +72,7 @@ import { useAnnounceShown } from "../use-announce-shown.js";
 import { appStateIn } from "../use-app-state.js";
 import { usePageVisible } from "../use-page-visible.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
+import { browserOf } from "./browser-name.js";
 import {
   type BrowserNotePage,
   type BrowserNotesMessage,
@@ -105,7 +106,7 @@ import {
   PendingPageComment,
   pinStands,
 } from "./description-comments.js";
-import { FILE_VIEW_HISTORY_CLASS } from "./file-view.js";
+import { FILE_VIEW_HISTORY_CLASS } from "./file-history-class.js";
 import { CommentReviewPress } from "./page-review.js";
 import { useSandboxOpen } from "./use-workspace-agents.js";
 import { useWindowAccount, windowAccountOf } from "./window-account.js";
@@ -186,14 +187,6 @@ export interface CloudBrowserOwner {
   readonly subject: AgentSubject;
   readonly models: readonly CatalogModel[] | undefined;
   readonly onOpen: () => void;
-}
-
-export function browserAfter(name: string): string {
-  return name.endsWith("s") ? "' browser" : "'s browser";
-}
-
-export function browserOf(name: string): string {
-  return `${name}${browserAfter(name)}`;
 }
 
 function openFailureWords(failure: BrowserTabOpenFailure, agent: string): string {

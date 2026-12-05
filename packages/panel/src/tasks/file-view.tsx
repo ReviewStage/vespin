@@ -51,6 +51,7 @@ import {
 import { usePhoneRoom } from "../stage-room.js";
 import { drawnIn, useFloatsOver } from "./drawn-in.js";
 import { FileBreadcrumbs } from "./file-breadcrumbs.js";
+import { FILE_VIEW_HISTORY_CLASS } from "./file-history-class.js";
 import { useFileMenu } from "./file-menu.js";
 import { FileTab } from "./file-tab.js";
 import {
@@ -353,8 +354,6 @@ export interface FileHistory {
   readonly canGoForward: boolean;
   readonly onStep: (step: FileHistoryStep) => void;
 }
-
-export const FILE_VIEW_HISTORY_CLASS = "flex flex-none items-center gap-list-gap";
 
 function HistoryButtons({ history }: { history: FileHistory }): React.JSX.Element {
   return (
