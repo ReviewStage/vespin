@@ -824,13 +824,13 @@ export function RowHead({
     />
   );
 
-  const wordsWith = (beside: ReactNode) =>
-    beside === undefined ? (
+  const wordsWith = (afterTitle: ReactNode) =>
+    afterTitle === undefined ? (
       titled
     ) : (
       <HStack spacing={SPACE.TIGHT}>
         {titled}
-        {beside}
+        {afterTitle}
       </HStack>
     );
 
