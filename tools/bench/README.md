@@ -308,6 +308,10 @@ pnpm --filter @repo/bench host-load -- --settle 45 --load 480 --sample-at 45 --s
 - **The allocation profile:** a sampling heap profile from `--sample-at`
   seconds into the load for `--sample-for` seconds, every
   `--sample-interval` bytes (32768), collected objects included.
+- **State:** `--state <dir>` keeps the host's state root there rather than
+  in a temporary directory removed at the end, so a second run onto it is a
+  warm relaunch over the rows the first one kept, and a run onto an empty
+  one is a first launch.
 - **Snapshots:** `--snapshots` writes heap snapshots after a forced GC at the
   load's start, middle, and end, beside `--out`.
 
