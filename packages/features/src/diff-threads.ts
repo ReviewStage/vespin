@@ -1,5 +1,5 @@
 import { DIFF_SIDE, type DiffSide, type ReviewThread } from "./agent-wire.js";
-import { patchHunks } from "./diff-hunks.js";
+import { type DiffHunk, patchHunks } from "./diff-hunks.js";
 
 export type DrawnLines = Readonly<Record<DiffSide, ReadonlySet<number>>>;
 
@@ -20,8 +20,8 @@ export function openable(thread: ReviewThread): thread is LinedThread {
   return thread.line !== null && !thread.outdated;
 }
 
-export function patchLines(patch: string | null): DrawnLines {
-  const rows = patch === null ? [] : (patchHunks(patch) ?? []).flatMap((hunk) => hunk.rows);
+export function hunkLines(hunks: readonly DiffHunk[]): DrawnLines {
+  const rows = hunks.flatMap((hunk) => hunk.rows);
 
   return {
     [DIFF_SIDE.LEFT]: new Set(
@@ -31,6 +31,10 @@ export function patchLines(patch: string | null): DrawnLines {
       rows.flatMap((row) => (row.newLine === undefined ? [] : [row.newLine])),
     ),
   };
+}
+
+export function patchLines(patch: string | null): DrawnLines {
+  return hunkLines(patch === null ? [] : (patchHunks(patch) ?? []));
 }
 
 export function threadsOnPath(

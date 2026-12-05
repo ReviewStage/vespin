@@ -1,6 +1,6 @@
 import { DIFF_SIDE, type DiffSide, type ReviewThread } from "@repo/features/agent-wire";
 import { DIFF_ROW, type DiffRowKind, patchHunks } from "@repo/features/diff-hunks";
-import { patchLines, threadsOnPath } from "@repo/features/diff-threads";
+import { hunkLines, threadsOnPath } from "@repo/features/diff-threads";
 import { countWords, TERM } from "@repo/features/words";
 
 const DRAWN_ROW = {
@@ -75,9 +75,7 @@ export function drawnDiff(
   const placedThreads = new Map<number, ReviewThread>();
 
   const { placed, above } =
-    path === undefined
-      ? { placed: [], above: [] }
-      : threadsOnPath(threads, path, patchLines(patch));
+    path === undefined ? { placed: [], above: [] } : threadsOnPath(threads, path, hunkLines(hunks));
 
   const onOld = new Map<number, ReviewThread[]>();
   const onNew = new Map<number, ReviewThread[]>();
