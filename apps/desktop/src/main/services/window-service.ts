@@ -39,6 +39,7 @@ import {
 } from "electron";
 import type { BuildLabelMenu } from "../app-menu";
 import { whenPageGone } from "../ipc/page-gone";
+import { appBundlePath } from "../native/app-bundle";
 import { permissionGuideHelper } from "../native/permission-guide-helper";
 import { CallWindow } from "../window/call-window";
 import { CallWindowPresence } from "../window/call-window-presence";
@@ -177,7 +178,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     rendererHtmlPath: guideHtmlPath,
     rendererUrl: guideUrl,
     helper: guideHelper,
-    bundlePath: path.resolve(app.getPath("exe"), "..", "..", ".."),
+    bundlePath: appBundlePath(),
     appIcon: () =>
       nativeImage.createFromPath(path.join(config.resourceDirectory, "icon", "icon-light.png")),
     openExternal: config.openExternal,

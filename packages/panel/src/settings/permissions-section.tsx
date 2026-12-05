@@ -59,6 +59,7 @@ function NotificationsRow(): React.JSX.Element {
           ? () => openNotificationSettings()
           : () => askNotifications()
       }
+      onOpenSettings={() => openNotificationSettings()}
     />
   );
 }
@@ -83,6 +84,7 @@ function MicrophoneRow({ microphone }: { microphone: MicrophoneControl }): React
             ? microphone.onRequest
             : microphone.onOpenSettings
         }
+        onOpenSettings={microphone.onOpenSettings}
       />
     </div>
   );
