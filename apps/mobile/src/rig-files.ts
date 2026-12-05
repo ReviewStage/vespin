@@ -3,6 +3,7 @@ import { hostStateRootIn } from "./host/expo-file-system.js";
 
 export const RIG_FILE = {
   APP_READY: "app-ready.json",
+  LAUNCH_LOAD: "launch-load.json",
   LAUNCH_STAGES: "launch-stages.json",
   MARKS: "marks.json",
 } as const;

@@ -74,6 +74,7 @@ export {
   type ProductPictureKind,
   type ProductPlatform,
   type ProductReadState,
+  type ProductReadyAfter,
   type ProductReplyKind,
   type ProductRowKind,
   type ProductSessionCountBucket,

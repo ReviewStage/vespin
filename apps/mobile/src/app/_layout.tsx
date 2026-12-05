@@ -17,6 +17,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo } from "react";
 import { useColorScheme } from "react-native";
 import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
+import { timeFirstFrame } from "../first-frame.js";
 import { HostProvider } from "../host/host-provider.js";
 import { launchHoldsNotices } from "../host/launch-arguments.js";
 import { InboxGroupsProvider } from "../inbox/inbox-groups.js";
@@ -157,6 +158,7 @@ function ChipMarks({ children }: { readonly children: ReactNode }) {
 
 function KeptScreens() {
   useLayoutEffect(() => noteLaunchPhase(LAUNCH_PHASE.COMMITTED), []);
+  useEffect(timeFirstFrame, []);
 
   return (
     <KeepingProvider keeping={useKeeping()}>
