@@ -492,6 +492,22 @@ function startService() {
   let readyHeard: ((followed: readonly string[]) => void) | undefined;
   let countsHeard: ((message: ServiceMessage) => void) | undefined;
 
+  let stopping = false;
+  const failing = new Set<(cause: unknown) => void>();
+
+  const stranded = (cause: unknown) => {
+    if (stopping) return;
+    const waiters = [...failing];
+
+    failing.clear();
+    waiting.clear();
+
+    for (const fail of waiters) fail(cause);
+  };
+
+  worker.on("error", stranded);
+  worker.on("exit", (code) => stranded(new Error(`the service worker exited with ${code}`)));
+
   worker.on("message", (message: ServiceMessage) => {
     switch (message.kind) {
       case SERVICE_SAYS.READY:
@@ -512,6 +528,7 @@ function startService() {
 
   const respond = (url: string, init: RequestInit): Promise<Response> =>
     new Promise((resolve, reject) => {
+      failing.add(reject);
       asks += 1;
       const id = asks;
       const { signal } = init;
@@ -520,6 +537,7 @@ function startService() {
         "abort",
         () => {
           waiting.delete(id);
+          failing.delete(reject);
           tell({ kind: SERVICE_HEARS.CANCEL, id });
           reject(signal.reason);
         },
@@ -527,6 +545,7 @@ function startService() {
       );
       waiting.set(id, (message) => {
         if (message.kind !== SERVICE_SAYS.ANSWER) return;
+        failing.delete(reject);
         resolve(
           new Response(message.body === "" ? null : message.body, {
             status: message.status,
@@ -540,13 +559,21 @@ function startService() {
   return {
     worker,
     layer: fakeHttpClientLayer(respond),
-    ready: new Promise<readonly string[]>((resolve) => {
+    ready: new Promise<readonly string[]>((resolve, reject) => {
+      failing.add(reject);
+
       if (readyFollowed !== undefined) resolve(readyFollowed);
       readyHeard = resolve;
     }),
+    stop: () => {
+      stopping = true;
+
+      return worker.terminate();
+    },
     load: (on: boolean) => tell({ kind: SERVICE_HEARS.LOAD, on }),
     counts: () =>
-      new Promise<ServiceMessage>((resolve) => {
+      new Promise<ServiceMessage>((resolve, reject) => {
+        failing.add(reject);
         countsHeard = resolve;
         tell({ kind: SERVICE_HEARS.COUNTS });
       }),
@@ -730,7 +757,13 @@ const program = Effect.gen(function* () {
 
   const windowsOpen = (async () => {
     await untilElapsed(PLAN.windowsAtMs);
-    await Promise.all(windowNames.map((window) => openWindow(window).catch(() => undefined)));
+    await Promise.all(
+      windowNames.map((window) =>
+        openWindow(window).catch((cause: unknown) => {
+          if (!aborts.signal.aborted) throw cause;
+        }),
+      ),
+    );
   })();
 
   const sampling = setInterval(sample, SAMPLE_EVERY_MS);
@@ -778,7 +811,7 @@ const program = Effect.gen(function* () {
   const counts = yield* Effect.promise(() => service.counts());
   aborts.abort();
   yield* Effect.promise(() => windowsOpen);
-  yield* Effect.promise(() => service.worker.terminate());
+  yield* Effect.promise(() => service.stop());
   const held = state.snapshot();
 
   return {

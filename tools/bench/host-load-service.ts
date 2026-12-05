@@ -46,8 +46,6 @@ const EXPIRES_AT = 4_000_000_000_000;
 
 const CURSOR_START = "0:0";
 
-const NEWEST_PAGE = 200;
-
 const WINDOW = 100;
 
 const ME = { userId: "user-dana", name: "Dana Scully" } as const;
@@ -218,7 +216,7 @@ class DeltaTable {
   }
 
   put(part: string, key: string, row: Row): void {
-    this.#parts.get(part)?.set(key, { row, at: this.version });
+    this.#parts.get(part)?.set(key, { row, at: this.version + 1 });
   }
 
   moved(): void {
@@ -254,7 +252,7 @@ class DeltaTable {
           part,
           sealed(
             part,
-            [...held.values()].flatMap((one) => (one.at >= past ? [one.row] : [])),
+            [...held.values()].flatMap((one) => (one.at > past ? [one.row] : [])),
             { sync, gone: [], digest: `${part}-${this.version}` },
           ),
         ]),
@@ -362,7 +360,7 @@ class Transcript {
   }
 
   newest(): string {
-    const page = this.messages.slice(-NEWEST_PAGE);
+    const page = this.messages.slice(-AGENT_BOUNDS.NEWEST_PAGE);
     const lowest = page[0]?.seq ?? 1;
 
     return JSON.stringify({
@@ -939,5 +937,7 @@ parentPort?.on("message", (message: ServiceAsk) => {
       break;
   }
 });
+
+for (const table of [tasks, inbox, threads]) table.moved();
 
 say({ kind: SERVICE_SAYS.READY, followed: [...transcripts.keys()] });
