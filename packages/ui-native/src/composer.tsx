@@ -245,6 +245,7 @@ type ComposerProps = {
   readonly above?: ReactNode;
   readonly saving?: ComposerSaving | undefined;
   readonly autoFocus?: boolean | undefined;
+  readonly editable?: boolean | undefined;
   readonly focusAsk?: number | undefined;
   readonly sendAsk?: number | undefined;
   readonly onDropPictures?: ((uris: readonly string[], unreadable: number) => void) | undefined;
@@ -825,6 +826,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           offer={pills?.offer}
           keySurface={pills?.keySurface}
           autoFocus={props.autoFocus === true}
+          editable={props.editable !== false}
           testID={testIds?.field ?? "composer-field"}
         />
       </HostedViews>

@@ -1,0 +1,82 @@
+import { it } from "@effect/vitest";
+import { fakeCloudApi, HTTP_STATUS } from "@repo/wire/testing";
+import { Effect } from "effect";
+import { expect } from "vitest";
+import { AGENT_STATUS } from "./agent-wire.js";
+import { CLIENT_PLATFORM } from "./client-identity.js";
+import { sendShare } from "./ios-share-extension.js";
+import { shareSendsOf } from "./ios-share-send.js";
+import { SHARE_DESTINATION_KIND, type ShareDestination } from "./ios-share-wire.js";
+
+const TASK_ID = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
+const AGENT_ID = "3c9e1d2a-6b7f-4e8a-9c0d-1e2f3a4b5c6d";
+const TOKEN = "token-share-1";
+
+const SERVICE = {
+  origin: "https://vespin.test",
+  client: { platform: CLIENT_PLATFORM.IOS, version: "0.1.0" },
+};
+
+const CHIEF = "m-chief";
+
+const ROWS: readonly ShareDestination[] = [
+  { kind: SHARE_DESTINATION_KIND.MANAGER, id: CHIEF, name: "Chief of Staff", at: 2 },
+  { kind: SHARE_DESTINATION_KIND.AGENT, id: "a-fix", name: "Refresh fix", task: "Refresh", at: 1 },
+];
+
+const AGENT = {
+  id: AGENT_ID,
+  taskId: TASK_ID,
+  model: "anthropic/claude-opus-5.5",
+  effort: "high",
+  title: null,
+  createdAt: 1_800_000_300_000,
+  status: AGENT_STATUS.STARTING,
+  turnId: null,
+};
+
+function sendsTo(to: readonly string[]) {
+  return shareSendsOf({
+    to,
+    rows: ROWS,
+    text: "Read this",
+    attachments: [],
+    keyOf: (place) => `key-${place}`,
+  });
+}
+
+it.effect("a place whose write the service refused stays to send again", () =>
+  Effect.gen(function* () {
+    const api = fakeCloudApi({
+      "POST /api/agents/m-chief/chat-messages": {
+        answer: () => ({ agent: AGENT, messageId: "message-1" }),
+        status: 201,
+      },
+      "POST /api/agents/a-fix/messages": {
+        answer: () => ({}),
+        status: HTTP_STATUS.SERVER_ERROR,
+      },
+    });
+
+    const sent = yield* Effect.provide(
+      sendShare(sendsTo(["a-fix", CHIEF]), TOKEN, SERVICE),
+      api.layer,
+    );
+
+    expect(sent.failed).toEqual(["a-fix"]);
+  }),
+);
+
+it.effect("with no token a share sends nothing and every place stays to send again", () =>
+  Effect.gen(function* () {
+    const api = fakeCloudApi({});
+
+    const sent = yield* Effect.provide(
+      sendShare(sendsTo(["a-fix", CHIEF]), undefined, SERVICE),
+      api.layer,
+    );
+
+    expect(sent).toEqual({ failed: ["a-fix", CHIEF] });
+    expect(api.requests()).toEqual([]);
+  }),
+);

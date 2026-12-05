@@ -163,8 +163,7 @@ function useOpenDraft(accountId: string | undefined): void {
     const open = () => {
       const kept = readAppGroupFile(APP_GROUP_FILE.SHARE_DRAFT);
 
-      if (kept === undefined) return;
-      removeAppGroupFile(APP_GROUP_FILE.SHARE_DRAFT);
+      if (kept === undefined || !removeAppGroupFile(APP_GROUP_FILE.SHARE_DRAFT)) return;
       const draft = shareDraftOf(kept, accountId);
       removeDraftPictures(draft?.pictures);
 
@@ -182,6 +181,7 @@ function useOpenDraft(accountId: string | undefined): void {
             prompt: draft.prompt,
             destinations: JSON.stringify(draft.destinations),
             ...pictures,
+            ...(draft.keys === undefined ? undefined : { keys: JSON.stringify(draft.keys) }),
           },
         });
 
