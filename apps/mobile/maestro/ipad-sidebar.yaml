@@ -39,6 +39,28 @@ onFlowComplete:
       - assertNotVisible: "No agent selected"
       - takeScreenshot: ipad-sidebar-agent
       - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Fix ledger rounding"
+      - tapOn:
+          id: "task-row"
+          text: "Fix ledger rounding"
+      - extendedWaitUntil:
+          visible: "Rounding is settled.*"
+          timeout: 30000
+      - assertNotVisible: "No agent selected"
+      - longPressOn:
+          id: "task-row"
+          text: "Fix ledger rounding"
+      - tapOn: "Archive"
+      - tapOn: "Archive agent"
+      - extendedWaitUntil:
+          visible: "No agent selected"
+          timeout: 10000
+      - assertNotVisible: "Rounding is settled.*"
+      - waitForAnimationToEnd
+      - takeScreenshot: ipad-sidebar-agent-archived
+      - runFlow:
           file: subflows/tab.yaml
           env:
             TAB: Tasks
