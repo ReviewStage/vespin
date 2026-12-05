@@ -3,6 +3,7 @@ import type {
   KeptWordsDatabase,
   LocalDatabaseConnection,
   LocalDatabaseDriverSeam,
+  LocalDatabaseRow,
   LocalDatabaseValue,
 } from "@repo/host/local-database";
 import {
@@ -23,10 +24,8 @@ function bindValues(parameters: readonly LocalDatabaseValue[]): BindValues {
 interface ExpoDatabase {
   readonly execSync: (source: string) => void;
   readonly runSync: (source: string, params: BindValues) => void;
-  readonly getAllSync: (
-    source: string,
-    params: BindValues,
-  ) => readonly Readonly<Record<string, LocalDatabaseValue>>[];
+  readonly getAllSync: (source: string, params: BindValues) => readonly LocalDatabaseRow[];
+  readonly getAllAsync: <Row>(source: string, params: BindValues) => Promise<Row[]>;
   readonly closeSync: () => void;
 }
 
@@ -66,6 +65,8 @@ function openAt(openDatabase: OpenDatabase, file: string): LocalDatabaseConnecti
       },
       all: (...parameters) => database.getAllSync(sql, bindValues(parameters)),
     }),
+    allAsync: (sql, parameters) =>
+      database.getAllAsync<LocalDatabaseRow>(sql, bindValues(parameters)),
     close: () => database.closeSync(),
   };
 }
@@ -106,8 +107,7 @@ async function wordsAt(
     run: async (sql, params) => {
       await database.runAsync(sql, [...params]);
     },
-    all: (sql, params) =>
-      database.getAllAsync<Readonly<Record<string, LocalDatabaseValue>>>(sql, [...params]),
+    all: (sql, params) => database.getAllAsync<LocalDatabaseRow>(sql, [...params]),
     close: () => database.closeAsync(),
   };
 }

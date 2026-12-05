@@ -20,6 +20,9 @@ export const nodeOpenDatabase: Parameters<typeof expoSqliteDriver>[0] = (
       database.prepare(source).run(...nodeValues(params));
     },
     getAllSync: (source, params) => database.prepare(source).all(...nodeValues(params)),
+    getAllAsync: async <Row>(source: string, params: SQLiteBindValue[]) =>
+      // SAFETY: each statement the shared code reads names the columns of the row type it asks for.
+      database.prepare(source).all(...nodeValues(params)) as Row[],
     closeSync: () => database.close(),
   };
 };
