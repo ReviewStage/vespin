@@ -312,7 +312,10 @@ It prints, and writes as JSON to `--out` (`$TMPDIR/host-load.json`):
   longest delay, and the window pushes and their bytes;
 - **GC per minute:** major, incremental marking, and minor collections, with
   their count, total and longest pause;
-- **event loop delay** for each phase, its max and p99;
+- **event loop delay** for each phase, its max and p99. The harness's own
+  work on the host's thread (stopping the allocation profile and building
+  its report, writing a snapshot, and breaking down and replaying the pushes
+  it reports) is left out of it, the timeline, and the GC counts;
 - **first draw per window:** the `requestAppState` document's bytes and
   `JSON.stringify` time, and the stream's first push's, with
   `appStateDelivery` and `taskListDelivery` replayed on the document that
