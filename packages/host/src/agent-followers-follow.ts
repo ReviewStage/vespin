@@ -25,6 +25,7 @@ import { type HeldKept, type HeldKeptStore, keptHeld, keptWhile, NOT_STORED } fr
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
+  firstRead,
   followTakingRows,
   LIVE_GONE,
   restarting,
@@ -202,7 +203,7 @@ function followFollowers(
 
       const attempt = Effect.gen(function* () {
         let endedBy: LiveReadUnanswered | undefined;
-        const first = yield* seal(false);
+        const first = yield* firstRead(seal(false));
 
         if ("failure" in first) {
           if (first.failure === LIVE_SIGNED_OUT.failure) return false;

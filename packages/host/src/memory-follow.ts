@@ -119,6 +119,7 @@ export function heldMemories(
           pool: dependencies.pool,
           kind: MEMORY,
           endsFollow: (failure) => failure === AGENT_CALL_FAILURE.NOT_FOUND,
+          beside: () => undefined,
           draw: (rows) => memoriesOfLiveRows(firstOfEachId(rows)),
           adopts: (row) => Equal.equals(dependencies.made?.get(row.id), key),
         },

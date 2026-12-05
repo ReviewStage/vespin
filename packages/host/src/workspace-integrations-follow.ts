@@ -34,6 +34,7 @@ import { type HeldKept, type HeldKeptStore, keptHeld, keptWhile, NOT_STORED } fr
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
+  firstRead,
   followTakingRows,
   LIVE_GONE,
   type LiveFailure,
@@ -76,6 +77,10 @@ const keptWorkspaceIntegrationsSchema = Schema.Struct({
     channelRepositories: Schema.Record(Schema.String, Schema.String),
   }),
 });
+
+function configuredOf(read: IntegrationsConfigured): IntegrationsConfigured {
+  return { sentryConfigured: read.sentryConfigured, slackConfigured: read.slackConfigured };
+}
 
 function keptWorkspaceIntegrations(store: HeldKeptStore): HeldKept<string, WorkspaceIntegrations> {
   return keptHeld(store, {
@@ -143,7 +148,7 @@ function followIntegrations(
 
   const attempt = Effect.scoped(
     Effect.gen(function* () {
-      const first = yield* seal(false);
+      const first = yield* firstRead(seal(false));
 
       if ("failure" in first) {
         if (first.failure !== LIVE_SIGNED_OUT.failure) answers.unanswered(first.cause);
@@ -152,7 +157,7 @@ function followIntegrations(
       }
 
       yield* Effect.addFinalizer(() => Effect.sync(() => standing(undefined)));
-      let configured: IntegrationsConfigured = first;
+      let configured = configuredOf(first.peek());
       let wait: TxWait | undefined;
       let answered = false;
       let team: string | null | undefined;
@@ -189,7 +194,7 @@ function followIntegrations(
                 return sealed;
               }
 
-              configured = sealed;
+              configured = configuredOf(sealed);
 
               return sealed;
             }),

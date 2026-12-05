@@ -92,6 +92,7 @@ export function heldInstalledSkills(
           pool: dependencies.pool,
           kind: INSTALLED_SKILL,
           endsFollow: (failure) => failure === INSTALLED_SKILL_CALL_FAILURE.NOT_FOUND,
+          beside: () => undefined,
           draw: (rows) =>
             installedSkillsOfLiveRows(rows.filter((row) => shownIn(workspaceId, row))),
           adopts: (row) => shownIn(workspaceId, row),
