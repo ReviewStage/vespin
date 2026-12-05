@@ -136,6 +136,7 @@ export const PRODUCT_EVENT_PROPERTY = {
   GATE_OPEN_SECONDS: "gate_open_seconds",
   ACTIVE_SECONDS: "active_seconds",
   DELIVERIES: "deliveries",
+  INBOX_THREADS: "inbox_threads",
   ROW_KIND: "row_kind",
   DROPPED: "dropped",
   APP_BUILD: "app_build",
@@ -606,6 +607,30 @@ export function productLoadCount(count: number): ProductLoadCount {
   return PRODUCT_LOAD_COUNT_LADDER.find((rung) => count >= rung) ?? PRODUCT_LOAD_COUNT.NONE;
 }
 
+const PRODUCT_THREAD_COUNT = {
+  NONE: 0,
+  ONE: 1,
+  TENS: 10,
+  HUNDRED: 100,
+  HUNDREDS: 300,
+  THOUSAND: 1000,
+  THOUSANDS: 3000,
+  TEN_THOUSAND: 10000,
+  TENS_OF_THOUSANDS: 30000,
+} as const;
+
+export type ProductThreadCount = (typeof PRODUCT_THREAD_COUNT)[keyof typeof PRODUCT_THREAD_COUNT];
+
+const PRODUCT_THREAD_COUNT_LADDER: readonly ProductThreadCount[] = Object.values(
+  PRODUCT_THREAD_COUNT,
+).sort((left, right) => right - left);
+
+export function productThreadCount(count: number): ProductThreadCount {
+  if (!Number.isFinite(count)) return PRODUCT_THREAD_COUNT.NONE;
+
+  return PRODUCT_THREAD_COUNT_LADDER.find((rung) => count >= rung) ?? PRODUCT_THREAD_COUNT.NONE;
+}
+
 export function productResumeCounted(leftAt: number, launchWindowEnd: number): boolean {
   return leftAt >= launchWindowEnd;
 }
@@ -891,6 +916,7 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.DELIVERIES]: ProductSessionCountBucket;
+  [PRODUCT_EVENT_PROPERTY.INBOX_THREADS]: ProductThreadCount;
   [PRODUCT_EVENT_PROPERTY.ROW_KIND]: ProductRowKind;
   [PRODUCT_EVENT_PROPERTY.DROPPED]: ProductSessionCountBucket;
   [PRODUCT_EVENT_PROPERTY.APP_BUILD]: string;
@@ -980,6 +1006,7 @@ type EnumeratedProductEventProperty = Exclude<
   | typeof PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.DELIVERIES
+  | typeof PRODUCT_EVENT_PROPERTY.INBOX_THREADS
   | typeof PRODUCT_EVENT_PROPERTY.DROPPED
   | typeof PRODUCT_EVENT_PROPERTY.APP_BUILD
   | typeof PRODUCT_EVENT_PROPERTY.LONG_TASKS
@@ -1169,6 +1196,7 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS,
     PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS,
     PRODUCT_EVENT_PROPERTY.DELIVERIES,
+    PRODUCT_EVENT_PROPERTY.INBOX_THREADS,
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
     PRODUCT_EVENT_PROPERTY.FIRST_ROWS,
     PRODUCT_EVENT_PROPERTY.READY_AFTER,
@@ -1339,6 +1367,12 @@ function openReader(value: UnparsedWireValue): ProductOpenMilliseconds | undefin
   return isProductOpenMilliseconds(value) ? value : undefined;
 }
 
+const isProductThreadCount = Schema.is(Schema.Literals(Object.values(PRODUCT_THREAD_COUNT)));
+
+function threadCountReader(value: UnparsedWireValue): ProductThreadCount | undefined {
+  return isProductThreadCount(value) ? value : undefined;
+}
+
 const isProductLoadCount = Schema.is(Schema.Literals(Object.values(PRODUCT_LOAD_COUNT)));
 
 function loadCountReader(value: UnparsedWireValue): ProductLoadCount | undefined {
@@ -1421,6 +1455,7 @@ const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {
   [PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.DELIVERIES]: bucketReader,
+  [PRODUCT_EVENT_PROPERTY.INBOX_THREADS]: threadCountReader,
   [PRODUCT_EVENT_PROPERTY.DROPPED]: bucketReader,
   [PRODUCT_EVENT_PROPERTY.APP_BUILD]: buildNumberReader,
   [PRODUCT_EVENT_PROPERTY.LONG_TASKS]: loadCountReader,

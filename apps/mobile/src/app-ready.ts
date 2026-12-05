@@ -11,6 +11,7 @@ import {
   type ProductReadState,
   productLaunchSeconds,
   productSessionCountBucket,
+  productThreadCount,
 } from "@repo/features/analytics";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { TASKS_READ } from "@repo/features/tasks-view";
@@ -27,6 +28,7 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { hostStateRootIn } from "./host/expo-file-system.js";
 import { useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
+import { inboxThreadsKept } from "./inbox/inbox-threads-kept.js";
 import {
   hearLaunchPhases,
   LAUNCH_PHASE,
@@ -350,6 +352,8 @@ function useReadyCount(
       );
     }
 
+    const threads = inboxThreadsKept();
+
     count(PRODUCT_SURFACE_EVENT.APP_READY, {
       launch_seconds: productLaunchSeconds(elapsed),
       ...(fromProcess === undefined
@@ -373,6 +377,7 @@ function useReadyCount(
       ...(after === PRODUCT_READY_AFTER.SIGN_IN
         ? undefined
         : { deliveries: productSessionCountBucket(launchDelivered()) }),
+      ...(threads === undefined ? undefined : { inbox_threads: productThreadCount(threads) }),
       ...(stood === undefined ? undefined : { standing_seconds: productLaunchSeconds(stood) }),
       ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),
       first_rows: firstShownKept ? PRODUCT_FIRST_ROWS.KEPT : PRODUCT_FIRST_ROWS.FEED,
