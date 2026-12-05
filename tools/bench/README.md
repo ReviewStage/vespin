@@ -126,8 +126,9 @@ strip, before the next.
 
 `--expect label=Component:most` fails the run, exiting 1, when any timed step
 of that scene re-renders `Component` more than `most` times. A re-render is a
-component that stood before the step and ran again, as **rendered again**
-counts it: mounting what the press opened never counts. It checks every
+component that stood before the step and ran again: mounting what the press
+opened never counts, nor does what it opened running again as its reads land.
+A run that timed no step fails rather than holds. It checks every
 build of the run and prints a line per build, `held` or `BROKEN` with its
 worst step, so time the build you are guarding alone, or read the line for
 it:
