@@ -1,6 +1,7 @@
 import { MESSAGE_ROLE } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import {
+  joinedWindowRows,
   keptWindowMessages,
   type TranscriptWindowPartRow,
   type TranscriptWindowRow,
@@ -48,21 +49,18 @@ function partOf(messageId: string, text: string): TranscriptWindowPartRow {
 }
 
 describe("keptWindowMessages", () => {
-  it("answers the message it built for rows that did not move, and builds anew the one whose part grew", () => {
+  it("answers the message it built for rows a delta left alone, and builds anew the one whose part grew", () => {
     const windowMessagesOf = keptWindowMessages();
-    const settled = rowOf("settled", 1);
-    const streaming = rowOf("streaming", 2);
-    const settledPart = partOf("settled", "Done.");
 
-    const [settledBefore, streamingBefore] = windowMessagesOf(
-      [streaming, settled],
-      [settledPart, partOf("streaming", "Read")],
-    );
+    const held = {
+      window: [rowOf("streaming", 2), rowOf("settled", 1)],
+      windowParts: [partOf("settled", "Done."), partOf("streaming", "Read")],
+    };
 
-    const [settledAfter, streamingAfter] = windowMessagesOf(
-      [streaming, settled],
-      [settledPart, partOf("streaming", "Reading the file")],
-    );
+    const delta = { window: [], windowParts: [partOf("streaming", "Reading the file")] };
+    const [settledBefore, streamingBefore] = windowMessagesOf(held.window, held.windowParts);
+    const joined = joinedWindowRows(held, delta);
+    const [settledAfter, streamingAfter] = windowMessagesOf(joined.window, joined.windowParts);
 
     expect(settledAfter).toBe(settledBefore);
     expect(streamingAfter).not.toBe(streamingBefore);
