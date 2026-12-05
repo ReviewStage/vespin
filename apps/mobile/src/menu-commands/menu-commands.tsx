@@ -42,7 +42,6 @@ import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { CONTACT_MAILTO } from "@repo/host/contract";
 import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
 import { WINDOW_READ } from "@repo/host/read-window";
-import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { BUZZ, ConfirmAsk, useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { openURL } from "expo-linking";
@@ -68,12 +67,14 @@ import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSignOut } from "../sign-out.js";
 import { showPlaceList } from "../split-columns.js";
 import { useOnTab } from "../tab-route.js";
-import { useAgentRow, useAgentWindowRead, useTaskRow } from "../tasks/task-windows.js";
+import { useAgentRow, useAgentsOnTasksRead, useTaskRow } from "../tasks/task-windows.js";
 import { useHeldTasksNamed } from "../tasks/use-found-task.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { menuCommandsModule } from "./menu-commands-module.js";
 import { type NavigatorState, tabStackBacks, tabsInFront } from "./window-back.js";
+
+const NO_TASK_IDS: readonly string[] = [];
 
 const SIGN_OUT_ASK = {
   TITLE: `Sign out of ${PRODUCT_NAME}?`,
@@ -253,11 +254,7 @@ function useSubject(signedIn: boolean): Subject {
 }
 
 function useWorkingAgents(task: TaskSummary | undefined): number {
-  const onTask = useAgentWindowRead(
-    task === undefined
-      ? undefined
-      : { kind: AGENT_WINDOW.ON_TASKS, taskIds: [task.id], archived: false },
-  );
+  const onTask = useAgentsOnTasksRead(task === undefined ? NO_TASK_IDS : [task.id], false);
 
   const listed = onTask.status === WINDOW_READ.ROWS && onTask.settled ? onTask.rows : undefined;
 

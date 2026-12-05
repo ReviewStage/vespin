@@ -7,7 +7,13 @@ import {
   type TaskNames,
 } from "@repo/features/tasks-model";
 import type { TaskListCollections } from "@repo/host/task-list-following";
-import { listenToRow, type RowHeard } from "@repo/host/task-list-row-readers";
+import {
+  listenToGroups,
+  listenToRow,
+  type RowHeard,
+  rowKeysInGroup,
+} from "@repo/host/task-list-row-readers";
+import { parentOfTask } from "@repo/host/task-list-windows";
 import {
   type ChangeMessage,
   type Collection,
@@ -383,55 +389,6 @@ export function useSteppedTasks(step: string | undefined): readonly TaskSummary[
   return useSyncExternalStore(subscribe, read, read);
 }
 
-interface ParentIndex {
-  readonly childrenOf: Map<string, Set<string>>;
-  readonly parentOf: Map<string, string>;
-}
-
-const parentIndexes = new WeakMap<object, ParentIndex>();
-
-function fileParent(index: ParentIndex, key: string, parentId: string | undefined): void {
-  const was = index.parentOf.get(key);
-
-  if (was === parentId) return;
-
-  if (was !== undefined) {
-    const filed = index.childrenOf.get(was);
-    filed?.delete(key);
-
-    if (filed?.size === 0) index.childrenOf.delete(was);
-    index.parentOf.delete(key);
-  }
-
-  if (parentId === undefined || parentId === key) return;
-  index.parentOf.set(key, parentId);
-  index.childrenOf.set(parentId, (index.childrenOf.get(parentId) ?? new Set<string>()).add(key));
-}
-
-function parentIndexOf(tasks: Collection<TaskSummary, string>): ParentIndex {
-  const known = parentIndexes.get(tasks);
-
-  if (known !== undefined) return known;
-  const index: ParentIndex = { childrenOf: new Map(), parentOf: new Map() };
-
-  for (const [key, task] of tasks.entries()) fileParent(index, key, task.parentTaskId);
-  tasks.subscribeChanges(
-    (changes) => {
-      for (const change of changes) {
-        fileParent(
-          index,
-          change.key,
-          change.type === "delete" ? undefined : change.value.parentTaskId,
-        );
-      }
-    },
-    { includeInitialState: false },
-  );
-  parentIndexes.set(tasks, index);
-
-  return index;
-}
-
 export const TASKS_BELOW = {
   CHILDREN: "children",
   DESCENDANTS: "descendants",
@@ -445,7 +402,6 @@ function tasksBelow(
   reach: TasksBelow,
   workspaceId: string | undefined,
 ): readonly TaskSummary[] {
-  const index = parentIndexOf(tasks);
   const walked = new Set(roots);
   const below: TaskSummary[] = [];
   let edge = roots;
@@ -454,7 +410,7 @@ function tasksBelow(
     const next: string[] = [];
 
     for (const parentId of edge) {
-      for (const key of index.childrenOf.get(parentId) ?? []) {
+      for (const key of rowKeysInGroup(tasks, parentOfTask, parentId)) {
         const task = walked.has(key) ? undefined : tasks.get(key);
 
         if (task === undefined || (workspaceId !== undefined && task.workspaceId !== workspaceId)) {
@@ -498,18 +454,12 @@ export function useTasksBelow(
   }, [tasks, roots, reach, workspaceId]);
 
   const subscribe = useCallback(
-    (heard: RowHeard) => {
-      const subscription = tasks.subscribeChanges(
-        () => {
-          const was = held.current;
+    (heard: RowHeard) =>
+      listenToGroups(tasks, parentOfTask, () => {
+        const was = held.current;
 
-          if (read() !== was) heard();
-        },
-        { includeInitialState: false },
-      );
-
-      return () => subscription.unsubscribe();
-    },
+        if (read() !== was) heard();
+      }),
     [tasks, read],
   );
 

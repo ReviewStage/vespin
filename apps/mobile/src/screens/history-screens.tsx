@@ -22,7 +22,6 @@ import { readingWords, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BUZZ,
@@ -54,7 +53,7 @@ import { useKeeping } from "../keeping.js";
 import { type PictureOf, useMemberPictures } from "../member-pictures.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
-import { useAgentWindow } from "../tasks/task-windows.js";
+import { useAgentsOnTasks } from "../tasks/task-windows.js";
 import {
   type DescriptionPictures,
   useDescriptionPictures,
@@ -158,11 +157,7 @@ function History({ taskId: id }: { readonly taskId: string }) {
   const history = useTaskHistory(id);
   const pictureOf = useMemberPictures();
 
-  const listedAgents = useAgentWindow({
-    kind: AGENT_WINDOW.ON_TASKS,
-    taskIds: [id],
-    archived: true,
-  });
+  const listedAgents = useAgentsOnTasks([id], true);
 
   const harnessOf = (agentId: string | undefined): ModelProvider | undefined => {
     const model = listedAgents.find((agent) => agent.id === agentId)?.model;
