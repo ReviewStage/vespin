@@ -23,6 +23,10 @@ export interface SessionSandboxInstance {
   readonly instanceId: string;
 }
 
+export type SessionSnapshotRecord =
+  | { readonly kept: false }
+  | { readonly kept: true; readonly replaced: string | undefined };
+
 export interface SessionSandboxAsk {
   readonly sessionId: string;
   readonly agentId: string;
@@ -102,6 +106,21 @@ const upsertSessionSandbox = SqlSchema.void({
             recordedAt: record.recordedAt,
           },
         }),
+    ),
+});
+
+const moveSessionSandbox = SqlSchema.void({
+  Request: Schema.Struct({
+    sessionId: Schema.String,
+    instanceId: Schema.String,
+    recordedAt: Schema.Date,
+  }),
+  execute: ({ sessionId, instanceId, recordedAt }) =>
+    Database.use((db) =>
+      db
+        .update(agentSessionSandboxTable)
+        .set({ instanceId, recordedAt })
+        .where(eq(agentSessionSandboxTable.sessionId, sessionId)),
     ),
 });
 
@@ -304,6 +323,46 @@ export function settledSessionSandbox<E, R>(
   );
 }
 
+export function openedSessionSandbox<A extends { readonly instanceId: string }, E, R>(
+  ask: SessionSandboxAsk,
+  provider: string,
+  open: (recorded: string | undefined) => Effect.Effect<A, E, R>,
+): Effect.Effect<
+  { readonly opened: A; readonly replaced: string | undefined },
+  E | StoreFailure,
+  R | DatabaseServices
+> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        yield* client`select pg_advisory_xact_lock(hashtextextended(${ask.sessionId}, 43))`;
+        const standing = yield* findSessionSandbox(ask.sessionId);
+
+        const recorded =
+          Option.isSome(standing) && standing.value.provider === provider
+            ? standing.value.instanceId
+            : undefined;
+
+        const opened = yield* open(recorded);
+
+        if (opened.instanceId === recorded) return { opened, replaced: undefined };
+
+        if (recorded === undefined) {
+          yield* upsertSessionSandbox({ ...ask, provider, instanceId: opened.instanceId });
+        } else {
+          yield* moveSessionSandbox({
+            sessionId: ask.sessionId,
+            instanceId: opened.instanceId,
+            recordedAt: ask.recordedAt,
+          });
+        }
+
+        return { opened, replaced: recorded };
+      }),
+    ),
+  );
+}
+
 export function adoptedSessionSandbox(
   ask: SessionSandboxAsk,
   instance: SessionSandboxInstance,
@@ -333,10 +392,22 @@ export function recordSessionSnapshot(
   instanceId: string,
   snapshotId: string,
   at: Date,
-): SessionSandboxEffect<boolean> {
-  return Effect.map(
-    updateSessionSnapshot({ sessionId, instanceId, snapshotId, at }),
-    (rows) => rows.length > 0,
+): SessionSandboxEffect<SessionSnapshotRecord> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        yield* client`select pg_advisory_xact_lock(hashtextextended(${sessionId}, 43))`;
+        const standing = yield* findSessionSandbox(sessionId);
+
+        if (Option.isNone(standing) || standing.value.instanceId !== instanceId) {
+          return { kept: false } as const;
+        }
+
+        yield* updateSessionSnapshot({ sessionId, instanceId, snapshotId, at });
+
+        return { kept: true, replaced: standing.value.snapshotId ?? undefined } as const;
+      }),
+    ),
   );
 }
 

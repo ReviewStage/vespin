@@ -24,13 +24,13 @@ import {
   SANDBOX_IDLE,
   SANDBOX_PUT_AWAY_GRACE,
   SANDBOX_STOP_AFTER,
-  SANDBOX_UNEXTENDED_LIFETIME,
   Sandbox,
   type SandboxService,
   type TouchBound,
 } from "./sandbox.js";
 import {
   COMMAND_GONE,
+  type CommandAsk,
   type CommandExit,
   type ListedSandbox,
   type OpenedSandbox,
@@ -41,6 +41,7 @@ import {
   SandboxEnding,
   type SandboxError,
   type SandboxFile,
+  type SandboxGetOrCreate,
   SandboxGone,
   SandboxNameTaken,
   type SandboxStatus,
@@ -91,6 +92,13 @@ const COMMAND_WAIT = {
   GRACE: Duration.seconds(10),
   POLL: Duration.seconds(1),
 } as const;
+
+const COMMAND_BOUND = {
+  ATTACHED: Duration.seconds(60),
+  KILL_AFTER: Duration.seconds(10),
+} as const;
+
+const BOUND_PASSED_EXIT = 124;
 
 const TOUCH = { LEAST: Duration.seconds(30) } as const;
 
@@ -257,7 +265,27 @@ function uploadScript(staged: readonly { readonly file: SandboxFile; readonly fr
   ].join("\n");
 }
 
-export function computeSandbox(provider: Provider): SandboxService {
+export interface ComputeSandboxConfig {
+  readonly name?: string;
+  readonly lifetime?: Duration.Duration | undefined;
+}
+
+function secondsOf(duration: Duration.Duration): string {
+  return `${Math.ceil(Duration.toSeconds(duration))}s`;
+}
+
+function boundedAsk(ask: CommandAsk, within: Duration.Duration): CommandAsk {
+  return {
+    ...ask,
+    command: "timeout",
+    args: ["-k", secondsOf(COMMAND_BOUND.KILL_AFTER), secondsOf(within), ask.command, ...ask.args],
+  };
+}
+
+export function computeSandbox(
+  provider: Provider,
+  config: ComputeSandboxConfig = {},
+): SandboxService {
   const lifetime = provider.instances.lifetime;
 
   const instanceOf = (call: SandboxCall, name: string) =>
@@ -331,7 +359,7 @@ export function computeSandbox(provider: Provider): SandboxService {
 
       const instance = yield* called(call, () =>
         provider.instances.create({
-          name: ask.name,
+          name: ask.label,
           ...("snapshotId" in ask.from ? { snapshotId: ask.from.snapshotId } : undefined),
           envs: { ...ask.env },
           metadata: { ...ask.tags },
@@ -380,49 +408,34 @@ export function computeSandbox(provider: Provider): SandboxService {
       return openedOf(instance, yield* called(call, () => instance.getInfo()));
     });
 
-  const joinedOrCreated = (ask: SandboxCreate) =>
-    created(SANDBOX_CALL.GET_OR_CREATE, ask).pipe(
-      Effect.map((opened) => ({ opened, made: true })),
-      Effect.catch((refusal) =>
-        Effect.flatMap(
-          standing(SANDBOX_CALL.GET_OR_CREATE, ask.name).pipe(Effect.option),
-          (joined) =>
-            Option.isSome(joined) && isRunning(joined.value.info)
-              ? Effect.succeed({
-                  opened: openedOf(joined.value.instance, joined.value.info),
-                  made: true,
-                })
-              : Effect.fail(refusal),
-        ),
-      ),
-    );
-
-  const gotOrCreated = (ask: SandboxCreate) =>
+  const gotOrCreated = (ask: SandboxGetOrCreate) =>
     Effect.gen(function* () {
-      const found = yield* standing(SANDBOX_CALL.GET_OR_CREATE, ask.name).pipe(
-        Effect.map(Option.some),
-        Effect.catchIf(isGone, () => Effect.succeed(Option.none())),
-      );
+      const found =
+        ask.id === undefined
+          ? Option.none()
+          : yield* standing(SANDBOX_CALL.GET_OR_CREATE, ask.id).pipe(
+              Effect.map(Option.some),
+              Effect.catchIf(isGone, () => Effect.succeed(Option.none())),
+            );
 
-      if (Option.isNone(found)) return yield* joinedOrCreated(ask);
-      const { instance, info } = found.value;
+      if (Option.isSome(found)) {
+        const { instance, info } = found.value;
 
-      if (isRunning(info)) {
-        return { opened: openedOf(instance, info), made: false };
+        if (isRunning(info)) return { sandbox: openedOf(instance, info), created: false };
+
+        const woken = yield* resumedOf(SANDBOX_CALL.GET_OR_CREATE, instance).pipe(
+          Effect.map(Option.some),
+          Effect.catchIf(
+            (refusal) => !resumable || instance.resume === undefined || isSnapshotGone(refusal),
+            () => Effect.succeed(Option.none()),
+          ),
+        );
+
+        if (Option.isSome(woken)) return { sandbox: woken.value, created: false };
+        yield* deleted(instance.instanceId);
       }
 
-      const woken = yield* resumedOf(SANDBOX_CALL.GET_OR_CREATE, instance).pipe(
-        Effect.map(Option.some),
-        Effect.catchIf(
-          (refusal) => !resumable || instance.resume === undefined || isSnapshotGone(refusal),
-          () => Effect.succeed(Option.none()),
-        ),
-      );
-
-      if (Option.isSome(woken)) return { opened: woken.value, made: false };
-      yield* deleted(ask.name);
-
-      return yield* joinedOrCreated(ask);
+      return { sandbox: yield* created(SANDBOX_CALL.GET_OR_CREATE, ask), created: true };
     });
 
   const exitOf = (target: SandboxTarget, commandId: string, within: Duration.Duration) =>
@@ -501,6 +514,41 @@ export function computeSandbox(provider: Provider): SandboxService {
           Effect.ignore,
         );
 
+  const ranDetached = (
+    instance: ProviderInstance,
+    ask: CommandAsk,
+    within: Duration.Duration,
+    envFile: string | undefined,
+  ) =>
+    Effect.gen(function* () {
+      const handle = yield* called(SANDBOX_CALL.CMD, () =>
+        instance.startProcess(
+          plainCommandLine(boundedAsk(ask, within), envFile),
+          ask.cwd === undefined ? {} : { cwd: ask.cwd },
+        ),
+      );
+
+      const ended = yield* called(SANDBOX_CALL.CMD, () => handle.status()).pipe(
+        Effect.repeat({
+          schedule: Schedule.spaced(COMMAND_WAIT.POLL),
+          until: (read) => read.status === PROCESS_EXITED,
+        }),
+        Effect.timeoutOption(
+          Duration.sum(Duration.sum(within, COMMAND_BOUND.KILL_AFTER), COMMAND_WAIT.GRACE),
+        ),
+      );
+
+      if (Option.isSome(ended)) {
+        const { exitCode, stdout, stderr } = ended.value;
+
+        return { exitCode: exitCode ?? UNKNOWN_EXIT, stdout, stderr };
+      }
+
+      yield* called(SANDBOX_CALL.KILL, () => handle.kill("SIGKILL")).pipe(Effect.ignore);
+
+      return { exitCode: BOUND_PASSED_EXIT, stdout: "", stderr: "the command outlasted its bound" };
+    });
+
   const touched = (name: string, bound: TouchBound) =>
     Effect.gen(function* () {
       if (lifetime?.extendable !== true) return false;
@@ -539,9 +587,8 @@ export function computeSandbox(provider: Provider): SandboxService {
     });
 
   return {
-    provider: provider.name,
-    untouchedLifetime:
-      lifetime?.extendable === true ? SANDBOX_STOP_AFTER : SANDBOX_UNEXTENDED_LIFETIME,
+    provider: config.name ?? provider.name,
+    untouchedLifetime: lifetime?.extendable === true ? SANDBOX_STOP_AFTER : config.lifetime,
     get: (name) =>
       neutral(
         standing(SANDBOX_CALL.GET, name).pipe(
@@ -558,18 +605,7 @@ export function computeSandbox(provider: Provider): SandboxService {
         ),
       ),
     create: (ask) => neutral(created(SANDBOX_CALL.CREATE, ask)),
-    getOrCreate: (ask, onCreate) =>
-      neutral(
-        Effect.gen(function* () {
-          const { opened, made } = yield* gotOrCreated(ask);
-
-          if (made && onCreate !== undefined) {
-            yield* called(SANDBOX_CALL.GET_OR_CREATE, () => onCreate(opened));
-          }
-
-          return opened;
-        }),
-      ),
+    getOrCreate: (ask) => neutral(gotOrCreated(ask)),
     delete: (name) => neutral(deleted(name)),
     pause: (target) => neutral(paused(target)),
     route: (target, port) =>
@@ -587,12 +623,20 @@ export function computeSandbox(provider: Provider): SandboxService {
           const instance = yield* reached(SANDBOX_CALL.CMD, target);
           const envFile = yield* envHandedTo(instance, ask.env);
 
-          const { exitCode, stdout, stderr } = yield* called(SANDBOX_CALL.CMD, () =>
-            instance.runCommand(
-              plainCommandLine(ask, envFile),
-              ask.cwd === undefined ? {} : { cwd: ask.cwd },
-            ),
-          ).pipe(Effect.tapError(() => envUnhanded(instance, envFile)));
+          const within = ask.within ?? COMMAND_BOUND.ATTACHED;
+
+          const ran = Duration.isLessThanOrEqualTo(within, COMMAND_BOUND.ATTACHED)
+            ? called(SANDBOX_CALL.CMD, () =>
+                instance.runCommand(plainCommandLine(ask, envFile), {
+                  ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
+                  timeout: Duration.toMillis(within),
+                }),
+              )
+            : ranDetached(instance, ask, within, envFile);
+
+          const { exitCode, stdout, stderr } = yield* ran.pipe(
+            Effect.tapError(() => envUnhanded(instance, envFile)),
+          );
 
           return { exitCode, stdout, stderr };
         }),
@@ -693,6 +737,9 @@ export function computeSandbox(provider: Provider): SandboxService {
   };
 }
 
-export function computeSandboxLayer(provider: Provider): Layer.Layer<Sandbox> {
-  return Layer.sync(Sandbox, () => computeSandbox(provider));
+export function computeSandboxLayer(
+  provider: Provider,
+  config: ComputeSandboxConfig = {},
+): Layer.Layer<Sandbox> {
+  return Layer.sync(Sandbox, () => computeSandbox(provider, config));
 }

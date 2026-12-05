@@ -30,7 +30,6 @@ import {
   openGithubUser,
 } from "../testing/github-app-fake.js";
 import { AgentImage } from "./coder-host/agent-image.js";
-import { workspaceSeedBuilderName } from "./workspace-drive.js";
 import {
   driveBuildClosed,
   driveBuildOpened,
@@ -143,7 +142,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
           ]),
           Option.some([snapshot.id, FIXTURE_BASE_SNAPSHOT]),
         );
-        assert.ok(sandbox.state.deleted.includes(workspaceSeedBuilderName(workspaceId)));
+        assert.ok(sandbox.state.deleted.includes(builder.name));
         assert.ok(!sandbox.state.goneSnapshots.has(snapshot.id));
       }),
   );

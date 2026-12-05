@@ -23,11 +23,16 @@ const SNAPSHOTTING_PROVIDERS = SANDBOX_PROVIDER_KEYS.filter((provider) =>
 
 export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSandboxes")(
   function* (now: number) {
-    const lookBack = Duration.sum((yield* Sandbox).untouchedLifetime, SANDBOX_STOP_AFTER);
+    const { untouchedLifetime } = yield* Sandbox;
+
+    const usedAfter =
+      untouchedLifetime === undefined
+        ? undefined
+        : new Date(now - Duration.toMillis(Duration.sum(untouchedLifetime, SANDBOX_STOP_AFTER)));
 
     const idle = yield* idleAgentSandboxes(
       new Date(now - Duration.toMillis(SANDBOX_LEASE_TTL)),
-      new Date(now - Duration.toMillis(lookBack)),
+      usedAfter,
       PUT_AWAY_SWEEP.LIMIT,
       SNAPSHOTTING_PROVIDERS,
     );

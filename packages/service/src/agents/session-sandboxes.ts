@@ -107,7 +107,6 @@ export const archivedInBackground = /* @__PURE__ */ Effect.fnUntraced(function* 
 });
 
 export interface WorkspaceSeedLeft {
-  readonly builder: string;
   readonly snapshotId: string | undefined;
 }
 
@@ -125,15 +124,9 @@ const seedPartDeleted = <E extends { readonly _tag: string }, R>(
 
 const seedDeleted = (seed: WorkspaceSeedLeft) =>
   Effect.flatMap(Sandbox, (sandbox) =>
-    Effect.all(
-      [
-        seedPartDeleted(sandbox.delete(seed.builder)),
-        seed.snapshotId === undefined
-          ? Effect.void
-          : seedPartDeleted(sandbox.deleteSnapshot(seed.snapshotId)),
-      ],
-      { concurrency: 2, discard: true },
-    ),
+    seed.snapshotId === undefined
+      ? Effect.void
+      : seedPartDeleted(sandbox.deleteSnapshot(seed.snapshotId)),
   );
 
 export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
