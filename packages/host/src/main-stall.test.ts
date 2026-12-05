@@ -69,7 +69,7 @@ describe("stallHeldBy", () => {
     },
     {
       name: "a collection in the tick before the stall was measured from",
-      collections: [{ startedAt: 10_000, durationMs: 95, major: true }],
+      collections: [{ startedAt: 10_000, durationMs: 160, major: true }],
       pauseWaitMs: 3,
       heldBy: STALL_HELD_BY.SCRIPT,
     },
