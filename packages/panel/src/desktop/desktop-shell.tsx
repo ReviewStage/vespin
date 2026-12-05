@@ -569,13 +569,19 @@ function usePageKept(open: boolean, workspaceId: string | undefined, standing: b
   return standing && keptFor.current !== undefined && keptFor.current === workspaceId;
 }
 
+function sameLook(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((each, at) => Object.is(each, b[at]));
+}
+
 function KeptPage({
   shown,
+  look,
   chipCards,
   mentionedAgents,
   children,
 }: {
   shown: boolean;
+  look: readonly unknown[];
   chipCards: React.ComponentProps<typeof ChipCards>["value"];
   mentionedAgents: React.ComponentProps<typeof MentionedAgents>["value"];
   children: React.ReactNode;
@@ -586,12 +592,18 @@ function KeptPage({
     </MentionedAgents>
   );
 
-  const held = useRef(page);
+  const held = useRef({ page, look });
   const settled = useDeferredValue(shown);
 
-  if (shown && settled) held.current = page;
+  if (shown && (settled || !sameLook(held.current.look, look))) held.current = { page, look };
 
-  return <Activity mode={shown ? "visible" : "hidden"}>{held.current}</Activity>;
+  return (
+    <Activity mode={shown ? "visible" : "hidden"}>
+      <div className="contents" inert={held.current.page !== page}>
+        {held.current.page}
+      </div>
+    </Activity>
+  );
 }
 
 interface ShellPlacesInput {
@@ -986,7 +998,24 @@ export function ShellPlaces(): React.JSX.Element {
               </ChipCards>
             </MentionedAgents>
             {inboxOpen || inboxKept ? (
-              <KeptPage shown={inboxOpen} chipCards={chipCards} mentionedAgents={mentionedAgents}>
+              <KeptPage
+                shown={inboxOpen}
+                look={[
+                  room,
+                  tasks.shown,
+                  tasks.sidePanel.open,
+                  tasks.sidePanel.fullScreen,
+                  tasks.sidePanel.width,
+                  tasks.typedNames,
+                  tasks.agents.models,
+                  tasks.agentsCarried,
+                  tasks.listKept,
+                  tasks.listRead,
+                  tasks.listFailed,
+                ]}
+                chipCards={chipCards}
+                mentionedAgents={mentionedAgents}
+              >
                 <DesktopInbox tasks={tasks} room={room} phoneStart={phoneAccount} />
               </KeptPage>
             ) : null}
