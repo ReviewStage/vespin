@@ -13,10 +13,6 @@ appId: dev.vespin.ios
     commands:
       - tapOn: "Don.t Allow"
 - tapOn: "Continue with GitHub"
-- extendedWaitUntil:
-    visible:
-      id: "agents-tab"
-    timeout: 30000
 - tapOn:
     id: "inbox-tab"
 - extendedWaitUntil:
