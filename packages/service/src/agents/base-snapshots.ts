@@ -15,7 +15,6 @@ import {
   Sandbox,
   type SandboxRunning,
   SandboxUnavailable,
-  SNAPSHOTS_KEPT,
   touchedWhileOpen,
 } from "@repo/sandbox";
 import { send } from "@vercel/queue";
@@ -128,19 +127,12 @@ const provisioned = (running: SandboxRunning, provision: Provision, runner: read
       ...filesUnder(`${PROVISION_DIRECTORY}/${AGENT_RUNNER_FOLDER}`, runner),
     ]);
 
-    const ran = yield* api
-      .run(running, {
-        command: "sudo",
-        args: ["-n", "bash", `${PROVISION_DIRECTORY}/${PROVISION_FILE.SCRIPT}`],
-        cwd: "/",
-      })
-      .pipe(
-        Effect.timeoutOrElse({
-          duration: BASE_SNAPSHOT_BUILD.PROVISION_DEADLINE,
-          orElse: () =>
-            Effect.fail(new SandboxUnavailable({ detail: "provisioning outlasted its bound" })),
-        }),
-      );
+    const ran = yield* api.run(running, {
+      command: "sudo",
+      args: ["-n", "bash", `${PROVISION_DIRECTORY}/${PROVISION_FILE.SCRIPT}`],
+      cwd: "/",
+      within: BASE_SNAPSHOT_BUILD.PROVISION_DEADLINE,
+    });
 
     if (ran.exitCode !== 0) {
       return yield* new BaseSnapshotUnprovisioned({
@@ -149,7 +141,7 @@ const provisioned = (running: SandboxRunning, provision: Provision, runner: read
       });
     }
 
-    return yield* api.snapshot(running, BASE_SNAPSHOT_BUILD.EXPIRES_AFTER);
+    return yield* api.snapshot(running);
   }).pipe(Effect.scoped);
 
 const builtSnapshot = (
@@ -160,19 +152,18 @@ const builtSnapshot = (
 ) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
-    const name = buildSandboxName(key, claimedAt);
     const runner = yield* files.runner;
 
     const created = yield* api.create({
-      name,
+      label: buildSandboxName(key, claimedAt),
       from: { blank: true },
       tags: { [BUILD_TAG.PURPOSE]: BUILD_TAG.BASE_SNAPSHOT },
       vcpus: key.vcpus,
       env: {},
     });
 
-    return yield* provisioned({ name, running: created.running }, provision, runner).pipe(
-      Effect.ensuring(Effect.ignore(api.delete(name, SNAPSHOTS_KEPT))),
+    return yield* provisioned(created, provision, runner).pipe(
+      Effect.ensuring(Effect.ignore(api.delete(created.name))),
     );
   }).pipe(Effect.withSpan("web/buildBaseSnapshot"));
 
@@ -305,7 +296,7 @@ const chosenBase = (provision: Provision, vcpus: number | undefined) =>
 
     if (Option.isNone(chosen)) return yield* new ImageNotReady({});
 
-    return { snapshotId: chosen.value.snapshotId, holdsUser: true } satisfies AgentSnapshotSource;
+    return { snapshotId: chosen.value.snapshotId } satisfies AgentSnapshotSource;
   });
 
 const expiredRebuilt = (provision: Provision, snapshotId: string) =>

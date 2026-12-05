@@ -35,7 +35,6 @@ export interface Provision {
 
 export interface AgentSnapshotSource {
   readonly snapshotId: string;
-  readonly holdsUser: boolean;
 }
 
 export interface AgentImageFiles {

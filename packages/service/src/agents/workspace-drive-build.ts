@@ -14,12 +14,12 @@ import {
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
-  SNAPSHOTS_KEPT,
   UP_STATUSES,
 } from "@repo/sandbox";
+import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { DateTime, Duration, Effect, Option } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
-import { ACTIVE_SANDBOX_PROVIDER, ORGANIZATION_TAG } from "./agent-sandbox-open.js";
+import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import type { RepositoryCredential } from "./github-credential.js";
 import {
@@ -37,13 +37,12 @@ import {
   connectedRepositories,
   credentialsOf,
   DRIVE_BROKEN,
+  mintedSeedBuilderName,
   reportedBroken,
   type SeedStanding,
   seedGoneForgotten,
   seedStanding,
-  WORKSPACE_SEED,
   workspaceFolderOf,
-  workspaceSeedBuilderName,
 } from "./workspace-drive.js";
 import {
   DRIVE_BASE_MISSING,
@@ -111,28 +110,17 @@ const runningOf = (builder: DriveBuilder): SandboxRunning => ({
 const seedHeld = (workspaceId: string, standing: SeedStanding) =>
   standing.fresh ? workspaceDriveRepositories(workspaceId) : Effect.succeed([]);
 
-const builderCreated = (
-  api: SandboxService,
-  name: string,
-  workspaceId: string,
-  from: AgentSnapshotSource,
-) =>
+const builderCreated = (api: SandboxService, workspaceId: string, from: AgentSnapshotSource) =>
   api.create({
-    name,
+    label: mintedSeedBuilderName(),
     from: { snapshotId: from.snapshotId },
     tags: { [ORGANIZATION_TAG]: workspaceId },
     vcpus: SANDBOX_SIZE.VCPUS,
     env: {},
   });
 
-const builderOpened = (workspaceId: string, standing: SeedStanding) =>
+const builderOwned = (workspaceId: string, name: string) =>
   Effect.gen(function* () {
-    const api = yield* Sandbox;
-    const name = workspaceSeedBuilderName(workspaceId);
-    const left = yield* api.get(name);
-
-    if (left !== undefined) yield* api.delete(name);
-
     yield* recordSandboxOwner({
       sandboxName: name,
       organizationId: workspaceId,
@@ -145,13 +133,16 @@ const builderOpened = (workspaceId: string, standing: SeedStanding) =>
         () => new SandboxUnavailable({ retryable: true, detail: "its usage check was not booked" }),
       ),
     );
+  });
 
+const builderMade = (workspaceId: string, standing: SeedStanding) =>
+  Effect.gen(function* () {
+    const api = yield* Sandbox;
     const { seed } = standing;
 
     if (standing.fresh && seed !== undefined) {
-      const created = yield* builderCreated(api, name, workspaceId, {
+      const created = yield* builderCreated(api, workspaceId, {
         snapshotId: seed.snapshotId,
-        holdsUser: true,
       }).pipe(
         Effect.catchTag("SnapshotGone", () =>
           Effect.as(seedGoneForgotten(workspaceId, seed.snapshotId), undefined),
@@ -160,7 +151,7 @@ const builderOpened = (workspaceId: string, standing: SeedStanding) =>
 
       if (created !== undefined) {
         return {
-          name,
+          name: created.name,
           running: created.running,
           baseSnapshotId: seed.baseSnapshotId,
           openedFrom: seed.snapshotId,
@@ -171,12 +162,26 @@ const builderOpened = (workspaceId: string, standing: SeedStanding) =>
     const image = yield* AgentImage;
 
     return yield* image.fromBase(SANDBOX_SIZE.VCPUS)((base) =>
-      Effect.map(builderCreated(api, name, workspaceId, base), (created) => ({
-        name,
+      Effect.map(builderCreated(api, workspaceId, base), (created) => ({
+        name: created.name,
         running: created.running,
         baseSnapshotId: base.snapshotId,
         openedFrom: undefined,
       })),
+    );
+  });
+
+const builderOpened = <A, E, R>(
+  workspaceId: string,
+  standing: SeedStanding,
+  use: (place: Effect.Success<ReturnType<typeof builderMade>>) => Effect.Effect<A, E, R>,
+) =>
+  Effect.gen(function* () {
+    const api = yield* Sandbox;
+    const place = yield* builderMade(workspaceId, standing);
+
+    return yield* Effect.andThen(builderOwned(workspaceId, place.name), use(place)).pipe(
+      Effect.tapError(() => Effect.ignore(api.delete(place.name))),
     );
   });
 
@@ -234,26 +239,29 @@ export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (
     return { waitingForBase: true } satisfies DriveWaitingForBase;
   }
 
-  const place = yield* builderOpened(workspaceId, standing);
-  const seeded = place.openedFrom !== undefined;
-  const pruning = seeded ? prune : [];
-  yield* pruned(yield* Sandbox, place, pruning);
+  return yield* builderOpened(workspaceId, standing, (place) =>
+    Effect.gen(function* () {
+      const seeded = place.openedFrom !== undefined;
+      const pruning = seeded ? prune : [];
+      yield* pruned(yield* Sandbox, place, pruning);
 
-  yield* Effect.logInfo(
-    `a workspace's seed build opened: ${seeded ? missing.length : wantedFolders.size} repositories to copy, ${pruning.length} pruned`,
+      yield* Effect.logInfo(
+        `a workspace's seed build opened: ${seeded ? missing.length : wantedFolders.size} repositories to copy, ${pruning.length} pruned`,
+      );
+
+      return {
+        workspaceId,
+        ownerId: owner.value.userId,
+        name: place.name,
+        running: place.running,
+        mark: randomUUID(),
+        baseSnapshotId: place.baseSnapshotId,
+        openedFrom: place.openedFrom,
+        held: seeded ? held.filter((folder) => wantedFolders.has(folder)) : [],
+        pruned: pruning,
+      } satisfies DriveBuilder;
+    }),
   );
-
-  return {
-    workspaceId,
-    ownerId: owner.value.userId,
-    name: place.name,
-    running: place.running,
-    mark: randomUUID(),
-    baseSnapshotId: place.baseSnapshotId,
-    openedFrom: place.openedFrom,
-    held: seeded ? held.filter((folder) => wantedFolders.has(folder)) : [],
-    pruned: pruning,
-  } satisfies DriveBuilder;
 });
 
 const cloneCredentials = (
@@ -420,24 +428,32 @@ const sealed = (api: SandboxService, builder: DriveBuilder, landed: readonly str
     const held = [...new Set([...builder.held, ...landed])];
 
     yield* copiesCleared(api, place);
-    const snapshotId = yield* api.snapshot(place, WORKSPACE_SEED.KEPT_FOR);
+    const snapshotId = yield* api.snapshot(place);
     const now = yield* DateTime.nowAsDate;
 
-    const [kept, earlier] = yield* Effect.all(
-      [workspaceDriveRepositories(builder.workspaceId), workspaceSeedOf(builder.workspaceId)],
-      { concurrency: "unbounded" },
-    );
+    const earlier = yield* Effect.gen(function* () {
+      const [kept, seed] = yield* Effect.all(
+        [
+          workspaceDriveRepositories(builder.workspaceId),
+          workspaceSeedOf(builder.workspaceId, ACTIVE_SANDBOX_PROVIDER),
+        ],
+        { concurrency: "unbounded" },
+      );
 
-    yield* forgetWorkspaceDriveRepositories(
-      builder.workspaceId,
-      kept.filter((folder) => !held.includes(folder)),
-    );
-    yield* recordWorkspaceSeed(builder.workspaceId, {
-      provider: ACTIVE_SANDBOX_PROVIDER,
-      baseSnapshotId: builder.baseSnapshotId,
-      snapshotId,
-      builtAt: now,
+      yield* forgetWorkspaceDriveRepositories(
+        builder.workspaceId,
+        kept.filter((folder) => !held.includes(folder)),
+      );
+      yield* recordWorkspaceSeed(builder.workspaceId, {
+        provider: ACTIVE_SANDBOX_PROVIDER,
+        baseSnapshotId: builder.baseSnapshotId,
+        snapshotId,
+        builtAt: now,
+      });
+
+      return seed;
     }).pipe(Effect.tapError(() => unrecordedSeedDeleted(api, snapshotId)));
+
     yield* recordWorkspaceDriveRepositories(builder.workspaceId, held, now);
 
     if (Option.isSome(earlier) && earlier.value.snapshotId !== snapshotId) {
@@ -464,43 +480,33 @@ export const driveBuildClosed = Effect.fn("web/driveBuildClosed")(function* (
   built: DriveBuilt | null,
 ) {
   const api = yield* Sandbox;
-  const name = workspaceSeedBuilderName(workspaceId);
+
+  if (built === null) return;
+  const { name } = built.builder;
   const standing = yield* api.get(name);
 
   if (standing === undefined) return;
 
-  const anothers =
-    built !== null &&
-    UP_STATUSES.has(standing.status) &&
-    standing.running !== built.builder.running;
-
-  if (anothers) return;
-
   const sealable =
-    built !== null &&
     changed(built.builder, built.landed) &&
     UP_STATUSES.has(standing.status) &&
     standing.running === built.builder.running;
 
-  const seeded = sealable
-    ? yield* sealed(api, built.builder, built.landed).pipe(
-        Effect.catch((failure) =>
-          Effect.as(
-            reportedBroken(
-              workspaceId,
-              DRIVE_BROKEN.BUILD_FAILED,
-              `${SEED_UNSEALED}: ${failure._tag}`,
-            ),
-            false,
+  if (sealable) {
+    yield* sealed(api, built.builder, built.landed).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          reportedBroken(
+            workspaceId,
+            DRIVE_BROKEN.BUILD_FAILED,
+            `${SEED_UNSEALED}: ${failure._tag}`,
           ),
+          false,
         ),
-      )
-    : false;
-
-  if (!seeded && UP_STATUSES.has(standing.status) && standing.running !== undefined) {
-    yield* api.stop({ name, running: standing.running });
+      ),
+    );
   }
 
-  yield* seeded ? api.delete(name, SNAPSHOTS_KEPT) : api.delete(name);
+  yield* api.delete(name);
   yield* Effect.logInfo("a workspace's seed build closed");
 });

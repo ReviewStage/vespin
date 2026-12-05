@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
-import { SANDBOX_PROVIDER } from "../../schemas/agent-session-sandbox.js";
 import { user } from "../../schemas/auth.js";
 import { getTestDB, openWorkspace } from "../../testing/index.js";
 import { forgetWorkspaceSeed, recordWorkspaceSeed, workspaceSeedOf } from "../workspace-seeds.js";
+
+const FIXTURE_PROVIDER = "fixture-provider";
 
 const BUILT = new Date("2026-12-04T12:00:00Z");
 const REBUILT = new Date("2026-12-04T13:00:00Z");
@@ -20,7 +21,7 @@ const openAccount = Effect.gen(function* () {
 });
 
 const seedOf = (snapshotId: string, builtAt: Date) => ({
-  provider: SANDBOX_PROVIDER.VERCEL,
+  provider: FIXTURE_PROVIDER,
   baseSnapshotId: "snap_base",
   snapshotId,
   builtAt,
@@ -36,17 +37,33 @@ it.layer(getTestDB())("a workspace's seed", (it) => {
       yield* recordWorkspaceSeed(workspace, seedOf("snap_second", REBUILT));
 
       assert.deepEqual(
-        yield* workspaceSeedOf(workspace),
+        yield* workspaceSeedOf(workspace, FIXTURE_PROVIDER),
         Option.some(seedOf("snap_second", REBUILT)),
       );
-      assert.ok(Option.isNone(yield* workspaceSeedOf(other)));
+      assert.ok(Option.isNone(yield* workspaceSeedOf(other, FIXTURE_PROVIDER)));
 
       assert.equal(yield* forgetWorkspaceSeed(workspace, "snap_first"), false);
       assert.equal(yield* forgetWorkspaceSeed(other, "snap_second"), false);
-      assert.ok(Option.isSome(yield* workspaceSeedOf(workspace)));
+      assert.ok(Option.isSome(yield* workspaceSeedOf(workspace, FIXTURE_PROVIDER)));
 
       assert.equal(yield* forgetWorkspaceSeed(workspace, "snap_second"), true);
-      assert.ok(Option.isNone(yield* workspaceSeedOf(workspace)));
+      assert.ok(Option.isNone(yield* workspaceSeedOf(workspace, FIXTURE_PROVIDER)));
+    }),
+  );
+
+  it.effect("a seed another provider built is not read as the provider's own", () =>
+    Effect.gen(function* () {
+      const workspace = yield* openWorkspace(yield* openAccount);
+      yield* recordWorkspaceSeed(workspace, {
+        ...seedOf("snap_foreign", BUILT),
+        provider: "other-provider",
+      });
+
+      assert.ok(Option.isNone(yield* workspaceSeedOf(workspace, FIXTURE_PROVIDER)));
+      assert.equal(
+        Option.getOrUndefined(yield* workspaceSeedOf(workspace, "other-provider"))?.snapshotId,
+        "snap_foreign",
+      );
     }),
   );
 });

@@ -42,7 +42,6 @@ import { accountDeletionSteps, workspaceDeletionSteps } from "../accounts/deleti
 import { onboardingEventsFromEnvironment } from "../accounts/onboarding-events.js";
 import { WELCOME_MAIL_ENVIRONMENT } from "../accounts/welcome-mail.js";
 import { SESSION_TAG } from "../agents/agent-sandbox-open.js";
-import { workspaceSeedBuilderName } from "../agents/workspace-drive.js";
 import { AutomationCadence } from "../automations/automation-cadence.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { accountDeletionTestServices } from "../testing/account-deletion-services.js";
@@ -216,7 +215,6 @@ const openWorkspaces = (
       name: "sandbox-of-grace",
       tags: { [SESSION_TAG]: "session-of-grace" },
     });
-    route.sandboxes.stand({ name: workspaceSeedBuilderName(solo.id) });
     const mac = "00000000-0000-4000-8000-00000000000a";
     yield* registerDevice(grace, {
       id: mac,

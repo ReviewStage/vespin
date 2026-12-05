@@ -4,7 +4,7 @@ import type { RepositorySandbox } from "../repository-shell.js";
 
 export type SandboxRunner = <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
 
-export function runUnder<A, E>(
+function runUnder<A, E>(
   run: SandboxRunner,
   parent: Option.Option<Tracer.AnySpan>,
   effect: Effect.Effect<A, E>,
@@ -33,6 +33,7 @@ export function repositorySandboxOver(
             args: ["-c", ask.command],
             ...(ask.workingDirectory === undefined ? undefined : { cwd: ask.workingDirectory }),
             ...(ask.env === undefined ? undefined : { env: ask.env }),
+            ...(ask.within === undefined ? undefined : { within: ask.within }),
           }),
           (ran) => ({ exitCode: ran.exitCode, stdout: ran.stdout, stderr: ran.stderr }),
         ),

@@ -1,7 +1,12 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { unsentSandboxChargeIds } from "@repo/database/models/usage-charges";
 import { causeKind, failureKind } from "@repo/runtime/effect";
-import { EndedSessionsOnDelete, SANDBOX_IDLE, Sandbox, type SandboxSession } from "@repo/sandbox";
+import { BeforeSandboxDelete, SANDBOX_IDLE } from "@repo/sandbox";
+import {
+  type EndedSessions,
+  type SandboxSession,
+  SandboxSessions,
+} from "@repo/sandbox/vercel-usage";
 import { send } from "@vercel/queue";
 import {
   Array as Arr,
@@ -28,7 +33,7 @@ import { sendUsageCharges } from "./usage-sending.js";
 
 export type UsageQueueServices =
   | DatabaseServices
-  | Sandbox
+  | SandboxSessions
   | BillingEnvironment
   | HttpClient.HttpClient;
 
@@ -127,7 +132,7 @@ function stillOpen(session: SandboxSession, now: number): boolean {
 
 export const consumeSandboxUsageCheck = (sandboxName: string) =>
   Effect.gen(function* () {
-    const sessions = yield* (yield* Sandbox).sessionsOf(sandboxName);
+    const sessions = yield* (yield* SandboxSessions).sessionsOf(sandboxName);
     const now = yield* Clock.currentTimeMillis;
 
     const run = yield* chargedSessions(
@@ -232,15 +237,21 @@ export const usageQueuesFromEnvironment = Layer.effect(
   ),
 );
 
+const endedCharged = (ended: EndedSessions) =>
+  "unread" in ended
+    ? Effect.logWarning(`a deleted sandbox's sessions were not read: ${ended.unread.message}`)
+    : Effect.flatMap(chargedSessions(ended.sessions), (run) => sendPublished(run.unsentIds));
+
 export const endedSessionsChargedOnDelete = Layer.effect(
-  EndedSessionsOnDelete,
+  BeforeSandboxDelete,
   Effect.gen(function* () {
     const database = yield* Effect.context<DatabaseServices>();
     const queues = yield* UsageQueues;
+    const sessions = yield* SandboxSessions;
 
-    return (sessions: readonly SandboxSession[]) =>
-      chargedSessions(sessions).pipe(
-        Effect.flatMap((run) => sendPublished(run.unsentIds)),
+    return (name: string) =>
+      sessions.endedBeforeDelete(name).pipe(
+        Effect.flatMap(endedCharged),
         Effect.provideContext(database),
         Effect.provideService(UsageQueues, queues),
         Effect.catchCause((cause) =>

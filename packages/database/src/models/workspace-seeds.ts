@@ -1,19 +1,13 @@
-import { literalsReadingUnknown } from "@repo/wire";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, type Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import { SANDBOX_PROVIDER, type SandboxProvider } from "../schemas/agent-session-sandbox.js";
 import { workspaceSeedTable } from "../schemas/workspace-seed.js";
-import { UNKNOWN_SANDBOX_PROVIDER } from "./agent-session-sandboxes.js";
 
 type WorkspaceSeedEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 const WorkspaceSeedSchema = Schema.Struct({
-  provider: literalsReadingUnknown(
-    [...Object.values(SANDBOX_PROVIDER), UNKNOWN_SANDBOX_PROVIDER],
-    UNKNOWN_SANDBOX_PROVIDER,
-  ),
+  provider: Schema.String,
   baseSnapshotId: Schema.String,
   snapshotId: Schema.String,
   builtAt: Schema.Date,
@@ -22,16 +16,16 @@ const WorkspaceSeedSchema = Schema.Struct({
 export type WorkspaceSeed = typeof WorkspaceSeedSchema.Type;
 
 export interface BuiltWorkspaceSeed {
-  readonly provider: SandboxProvider;
+  readonly provider: string;
   readonly baseSnapshotId: string;
   readonly snapshotId: string;
   readonly builtAt: Date;
 }
 
 const findSeed = SqlSchema.findOneOption({
-  Request: Schema.String,
+  Request: Schema.Struct({ organizationId: Schema.String, provider: Schema.String }),
   Result: WorkspaceSeedSchema,
-  execute: (organizationId) =>
+  execute: ({ organizationId, provider }) =>
     Database.use((db) =>
       db
         .select({
@@ -41,14 +35,19 @@ const findSeed = SqlSchema.findOneOption({
           builtAt: workspaceSeedTable.builtAt,
         })
         .from(workspaceSeedTable)
-        .where(eq(workspaceSeedTable.organizationId, organizationId)),
+        .where(
+          and(
+            eq(workspaceSeedTable.organizationId, organizationId),
+            eq(workspaceSeedTable.provider, provider),
+          ),
+        ),
     ),
 });
 
 const upsertSeed = SqlSchema.void({
   Request: Schema.Struct({
     organizationId: Schema.String,
-    provider: Schema.Literals(Object.values(SANDBOX_PROVIDER)),
+    provider: Schema.NonEmptyString,
     baseSnapshotId: Schema.String,
     snapshotId: Schema.String,
     builtAt: Schema.Date,
@@ -89,8 +88,9 @@ const deleteSeed = SqlSchema.findAll({
 
 export function workspaceSeedOf(
   organizationId: string,
+  provider: string,
 ): WorkspaceSeedEffect<Option.Option<WorkspaceSeed>> {
-  return findSeed(organizationId);
+  return findSeed({ organizationId, provider });
 }
 
 export function recordWorkspaceSeed(

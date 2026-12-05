@@ -330,9 +330,14 @@ const IdleSandboxSchema = Schema.Struct({
 export type IdleAgentSandbox = typeof IdleSandboxSchema.Type;
 
 const findIdle = SqlSchema.findAll({
-  Request: Schema.Struct({ usedBy: Schema.Date, usedAfter: Schema.Date, limit: Schema.Int }),
+  Request: Schema.Struct({
+    provider: Schema.String,
+    usedBy: Schema.Date,
+    usedAfter: Schema.UndefinedOr(Schema.Date),
+    limit: Schema.Int,
+  }),
   Result: IdleSandboxSchema,
-  execute: ({ usedBy, usedAfter, limit }) =>
+  execute: ({ provider, usedBy, usedAfter, limit }) =>
     Database.use((db) =>
       db
         .select({
@@ -348,6 +353,7 @@ const findIdle = SqlSchema.findAll({
           and(
             eq(agentSessionSandboxTable.agentId, agentSandboxTable.agentId),
             eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName),
+            eq(agentSessionSandboxTable.provider, provider),
           ),
         )
         .where(
@@ -355,7 +361,7 @@ const findIdle = SqlSchema.findAll({
             eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
             isNull(agentSandboxTable.bootingSince),
             lte(agentSandboxTable.usedAt, usedBy),
-            gt(agentSandboxTable.usedAt, usedAfter),
+            usedAfter === undefined ? undefined : gt(agentSandboxTable.usedAt, usedAfter),
             or(
               isNull(agentSessionSandboxTable.snapshotAt),
               lt(agentSessionSandboxTable.snapshotAt, agentSandboxTable.usedAt),
@@ -394,6 +400,10 @@ export function recordAgentSandboxDiscarded(sandboxName: string): SandboxUseEffe
     Effect.andThen(forgetTurnSnapshotsOfSandbox(sandboxName), forgetAgentSandboxHolds(sandboxName)),
     markReleased({ sandboxName }),
   );
+}
+
+export function recordAgentSandboxReplaced(sandboxName: string): SandboxUseEffect<void> {
+  return Effect.andThen(forgetAgentSandboxHolds(sandboxName), markReleased({ sandboxName }));
 }
 
 export function recordAgentSandboxOpen(
@@ -473,9 +483,10 @@ export function runningAgentSandboxesOf(
 }
 
 export function idleAgentSandboxes(
+  provider: string,
   usedBy: Date,
-  usedAfter: Date,
+  usedAfter: Date | undefined,
   limit: number,
 ): SandboxUseEffect<readonly IdleAgentSandbox[]> {
-  return findIdle({ usedBy, usedAfter, limit });
+  return findIdle({ provider, usedBy, usedAfter, limit });
 }

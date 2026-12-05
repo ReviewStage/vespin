@@ -2,51 +2,27 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { namespacedSandbox } from "./namespaced.js";
-import { EndedSessionsOnDelete, type SandboxService } from "./sandbox.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
-import { type SandboxSession, SESSION_END } from "./vocabulary.js";
 
-const NAME = "agent-workspace-seed-fixture";
+const LABEL = "agent-workspace-seed-fixture";
 
-const ENDED: SandboxSession = {
-  id: "sbs_fixture",
-  sandboxName: undefined,
-  ended: SESSION_END.STOPPED,
-  status: "stopped",
-  region: "iad1",
-  vcpus: 2,
-  memoryMb: 4096,
-  createdAt: 0,
-  startedAt: 0,
-  stoppedAt: 1,
-  durationMs: 1,
-  activeCpuMs: 1,
-  networkTransfer: undefined,
-};
+it.effect("a namespace labels what it creates, and later calls take the provider's id as is", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox();
+    const namespaced = namespacedSandbox(memory.service, "pv000000-");
 
-it.effect(
-  "a delete under a namespace hands on its sessions by the name their owner was kept under",
-  () =>
-    Effect.gen(function* () {
-      const beneath: SandboxService = {
-        ...memorySandbox().service,
-        delete: (name) =>
-          Effect.gen(function* () {
-            const hand = yield* EndedSessionsOnDelete;
-            yield* hand([{ ...ENDED, sandboxName: name }]);
-          }),
-      };
+    const created = yield* namespaced.create({
+      label: LABEL,
+      from: { blank: true },
+      tags: {},
+      env: {},
+    });
 
-      const handed: (string | undefined)[] = [];
+    assert.equal(created.name, `pv000000-${LABEL}`);
+    assert.equal((yield* namespaced.get(created.name))?.name, created.name);
 
-      yield* namespacedSandbox(beneath, "pv000000-")
-        .delete(NAME)
-        .pipe(
-          Effect.provideService(EndedSessionsOnDelete, (sessions) =>
-            Effect.sync(() => handed.push(...sessions.map((session) => session.sandboxName))),
-          ),
-        );
+    yield* namespaced.delete(created.name);
 
-      assert.deepEqual(handed, [NAME]);
-    }),
+    assert.deepEqual(memory.state.deleted, [created.name]);
+  }),
 );

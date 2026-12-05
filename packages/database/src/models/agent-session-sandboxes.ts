@@ -1,28 +1,16 @@
-import { literalsReadingUnknown } from "@repo/wire";
 import { and, eq, inArray, isNotNull, notExists, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
-import {
-  agentSessionSandboxTable,
-  SANDBOX_PROVIDER,
-  type SandboxProvider,
-} from "../schemas/agent-session-sandbox.js";
+import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { conversations } from "../schemas/storage.js";
 
 type SessionSandboxEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-export const UNKNOWN_SANDBOX_PROVIDER = "unknown";
-
-const ProviderReadSchema = literalsReadingUnknown(
-  [...Object.values(SANDBOX_PROVIDER), UNKNOWN_SANDBOX_PROVIDER],
-  UNKNOWN_SANDBOX_PROVIDER,
-);
-
 const SessionSandboxSchema = Schema.Struct({
   agentId: Schema.String,
-  provider: ProviderReadSchema,
+  provider: Schema.String,
   instanceId: Schema.String,
   snapshotId: Schema.NullOr(Schema.String),
   snapshotAt: Schema.NullOr(Schema.Date),
@@ -31,9 +19,13 @@ const SessionSandboxSchema = Schema.Struct({
 export type SessionSandbox = typeof SessionSandboxSchema.Type;
 
 export interface SessionSandboxInstance {
-  readonly provider: SandboxProvider;
+  readonly provider: string;
   readonly instanceId: string;
 }
+
+export type SessionSnapshotRecord =
+  | { readonly kept: false }
+  | { readonly kept: true; readonly replaced: string | undefined };
 
 export interface SessionSandboxAsk {
   readonly sessionId: string;
@@ -52,7 +44,7 @@ const SESSION_SANDBOX_COLUMNS = {
 const RecordSchema = Schema.Struct({
   sessionId: Schema.String,
   agentId: Schema.String,
-  provider: Schema.Literals(Object.values(SANDBOX_PROVIDER)),
+  provider: Schema.NonEmptyString,
   instanceId: Schema.String,
   recordedAt: Schema.Date,
 });
@@ -114,6 +106,21 @@ const upsertSessionSandbox = SqlSchema.void({
             recordedAt: record.recordedAt,
           },
         }),
+    ),
+});
+
+const moveSessionSandbox = SqlSchema.void({
+  Request: Schema.Struct({
+    sessionId: Schema.String,
+    instanceId: Schema.String,
+    recordedAt: Schema.Date,
+  }),
+  execute: ({ sessionId, instanceId, recordedAt }) =>
+    Database.use((db) =>
+      db
+        .update(agentSessionSandboxTable)
+        .set({ instanceId, recordedAt })
+        .where(eq(agentSessionSandboxTable.sessionId, sessionId)),
     ),
 });
 
@@ -294,7 +301,7 @@ export function sessionSandboxesOf(
 
 export function settledSessionSandbox<E, R>(
   ask: SessionSandboxAsk,
-  provider: SandboxProvider,
+  provider: string,
   settle: Effect.Effect<SessionSandboxInstance, E, R>,
 ): Effect.Effect<SessionSandboxInstance, E | StoreFailure, R | DatabaseServices> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
@@ -311,6 +318,46 @@ export function settledSessionSandbox<E, R>(
         yield* upsertSessionSandbox({ ...ask, ...settled });
 
         return settled;
+      }),
+    ),
+  );
+}
+
+export function openedSessionSandbox<A extends { readonly instanceId: string }, E, R>(
+  ask: SessionSandboxAsk,
+  provider: string,
+  open: (recorded: string | undefined) => Effect.Effect<A, E, R>,
+): Effect.Effect<
+  { readonly opened: A; readonly replaced: string | undefined },
+  E | StoreFailure,
+  R | DatabaseServices
+> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        yield* client`select pg_advisory_xact_lock(hashtextextended(${ask.sessionId}, 43))`;
+        const standing = yield* findSessionSandbox(ask.sessionId);
+
+        const recorded =
+          Option.isSome(standing) && standing.value.provider === provider
+            ? standing.value.instanceId
+            : undefined;
+
+        const opened = yield* open(recorded);
+
+        if (opened.instanceId === recorded) return { opened, replaced: undefined };
+
+        if (recorded === undefined) {
+          yield* upsertSessionSandbox({ ...ask, provider, instanceId: opened.instanceId });
+        } else {
+          yield* moveSessionSandbox({
+            sessionId: ask.sessionId,
+            instanceId: opened.instanceId,
+            recordedAt: ask.recordedAt,
+          });
+        }
+
+        return { opened, replaced: recorded };
       }),
     ),
   );
@@ -345,10 +392,22 @@ export function recordSessionSnapshot(
   instanceId: string,
   snapshotId: string,
   at: Date,
-): SessionSandboxEffect<boolean> {
-  return Effect.map(
-    updateSessionSnapshot({ sessionId, instanceId, snapshotId, at }),
-    (rows) => rows.length > 0,
+): SessionSandboxEffect<SessionSnapshotRecord> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        yield* client`select pg_advisory_xact_lock(hashtextextended(${sessionId}, 43))`;
+        const standing = yield* findSessionSandbox(sessionId);
+
+        if (Option.isNone(standing) || standing.value.instanceId !== instanceId) {
+          return { kept: false } as const;
+        }
+
+        yield* updateSessionSnapshot({ sessionId, instanceId, snapshotId, at });
+
+        return { kept: true, replaced: standing.value.snapshotId ?? undefined } as const;
+      }),
+    ),
   );
 }
 
