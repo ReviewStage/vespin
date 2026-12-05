@@ -20,6 +20,7 @@ env:
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Skills"
+    centerElement: true
 - tapOn: "Skills"
 - waitForAnimationToEnd
 - assertVisible: "Only you"
