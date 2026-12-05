@@ -22,7 +22,7 @@ import {
   type ViewedThread,
 } from "../tasks/inbox-feed.js";
 import type { InboxNewThread, InboxPaneDoors } from "../tasks/inbox-pane.js";
-import { sameFields, useKept } from "../tasks/kept-draws.js";
+import { sameEntries, sameFields, sameSet, useKept } from "../tasks/kept-draws.js";
 import type { ThreadOpening } from "../tasks/manager-chat-tab.js";
 import { COLUMN, pressTab, TAB_PRESS } from "../tasks/tab-press.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
@@ -46,7 +46,13 @@ interface DesktopInboxProps {
 type TasksField = TasksControl[keyof TasksControl];
 
 function sameNested(a: TasksField, b: TasksField): boolean {
-  return a === b || (Predicate.isObject(a) && Predicate.isObject(b) && sameFields(a, b));
+  if (a === b) return true;
+
+  if (a instanceof Map && b instanceof Map) return sameEntries(a, b);
+
+  if (a instanceof Set && b instanceof Set) return sameSet(a, b);
+
+  return Predicate.isObject(a) && Predicate.isObject(b) && sameFields(a, b);
 }
 
 function sameTasks(a: TasksControl, b: TasksControl): boolean {
