@@ -40,7 +40,7 @@ import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire"
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import type { Sandbox } from "@repo/sandbox";
-import { isRecord } from "@repo/wire";
+import { isRecord, isWireArray } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Clock, Effect, Option, Predicate, Result, Schema, Struct } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -506,7 +506,7 @@ function refusalWords(refusal: HostedRefusal): string {
 function unknownServers(input: UnparsedWireValue): readonly string[] {
   const named = isRecord(input) ? input.disabledServers : undefined;
 
-  if (!Array.isArray(named)) return [];
+  if (!isWireArray(named)) return [];
 
   return named.filter(
     (name): name is string =>

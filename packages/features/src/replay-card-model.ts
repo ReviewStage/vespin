@@ -1,4 +1,4 @@
-import { isRecord, MESSAGE_ROLE, valueFromJsonText, type WireValue } from "@repo/wire";
+import { isRecord, isWireArray, MESSAGE_ROLE, valueFromJsonText, type WireValue } from "@repo/wire";
 import { AGENT_PART, agentParts, isTaskCall, messageWords } from "./agent-parts.js";
 import {
   firstMessageParts,
@@ -345,7 +345,7 @@ function wireOf(words: string, form: ReplayValueForm | undefined): WireValue {
 
   if (form === REPLAY_VALUE_FORM.JSON) return value;
 
-  return isRecord(value) || Array.isArray(value) ? value : words;
+  return isRecord(value) || isWireArray(value) ? value : words;
 }
 
 interface CallRead {

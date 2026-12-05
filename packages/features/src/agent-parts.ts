@@ -1,6 +1,7 @@
 import {
   ACTION_RESULT_STATUS,
   isRecord,
+  isWireArray,
   isWireString,
   MESSAGE_ROLE,
   type UnparsedWireValue,
@@ -667,7 +668,7 @@ function listOf(value: UnparsedWireValue, key: string): readonly WireValue[] {
   if (!isRecord(value)) return [];
   const list = value[key];
 
-  return Array.isArray(list) ? list : [];
+  return isWireArray(list) ? list : [];
 }
 
 function joinedSets(first: ToolPart, second: ToolPart): ToolPart {

@@ -75,6 +75,10 @@ export function isRecord(value: UnparsedWireValue): value is WireRecord {
   return readsPlainWireRecord(value);
 }
 
+export function isWireArray(value: UnparsedWireValue): value is readonly WireValue[] {
+  return Array.isArray(value);
+}
+
 export function isPlainRecord(value: WireBoundaryInput): value is WireBoundaryRecord {
   return isPlainWireRecord(value);
 }

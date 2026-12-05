@@ -45,6 +45,7 @@ import {
   placeholderLinksIn,
 } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { isWireArray } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Option, Result } from "effect";
 import {
@@ -649,7 +650,7 @@ function strayChoiceField(input: UnparsedWireValue): WireRecord | undefined {
   const ask = wireRecord(wireRecord(input)?.ask);
   const fields = ask?.type === INBOX_ASK.ANSWER ? ask.fields : undefined;
 
-  if (!Array.isArray(fields)) return undefined;
+  if (!isWireArray(fields)) return undefined;
 
   return fields
     .map(wireRecord)
