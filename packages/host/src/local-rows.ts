@@ -126,6 +126,37 @@ function appendedWritten(
   return answer.deleted;
 }
 
+const ROWS_WRITTEN_A_SLICE = 500;
+
+function rowsWritten(
+  connection: LocalDatabaseConnection,
+  kind: string,
+  slice: KeptAnswer["upserted"],
+): void {
+  inTransaction(connection, () => {
+    const { rowKept } = statementsOf(connection);
+
+    for (const { key, row } of slice) rowKept.run(kind, key, JSON.stringify(row));
+  });
+}
+
+const writtenInSlices = Effect.fnUntraced(function* (
+  connection: LocalDatabaseConnection,
+  answer: KeptAnswer,
+) {
+  const last = Math.max(0, answer.upserted.length - ROWS_WRITTEN_A_SLICE);
+
+  for (let at = 0; at < last; at += ROWS_WRITTEN_A_SLICE) {
+    const slice = answer.upserted.slice(at, Math.min(at + ROWS_WRITTEN_A_SLICE, last));
+    yield* Effect.try(() => rowsWritten(connection, answer.kind, slice));
+    yield* Effect.yieldNow;
+  }
+
+  yield* Effect.try(() =>
+    written(connection, { ...answer, upserted: answer.upserted.slice(last) }),
+  );
+});
+
 function written(connection: LocalDatabaseConnection, answer: KeptAnswer): void {
   const workspace = answer.workspace ?? NO_WORKSPACE;
   const cursor = answer.cursor === undefined ? null : JSON.stringify(answer.cursor);
@@ -251,7 +282,7 @@ const loadedFrom = Effect.fnUntraced(function* (
 export function localRows(connection: LocalDatabaseConnection): RowsStore {
   return {
     answered: (answer) =>
-      Effect.try(() => written(connection, answer)).pipe(
+      writtenInSlices(connection, answer).pipe(
         Effect.catch((failure) =>
           Effect.logWarning(`the local rows of ${answer.read} were not written: ${failure._tag}`),
         ),

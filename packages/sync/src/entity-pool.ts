@@ -597,12 +597,35 @@ function movedOnly<Row extends object, Change>(
   ]);
 }
 
+const LAID_A_SLICE = 500;
+
+function laidAhead<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  taken: ReadonlyMap<string, Row>,
+): Effect.Effect<readonly string[]> {
+  if (rows.synced.kept || rows.synced.held().size > 0 || taken.size <= LAID_A_SLICE)
+    return Effect.succeed([]);
+
+  return Effect.gen(function* () {
+    const entries = [...taken];
+    const laid: string[] = [];
+
+    for (let at = 0; at < entries.length; at += LAID_A_SLICE) {
+      if (at > 0) yield* Effect.yieldNow;
+      laid.push(...rows.synced.patch(new Map(entries.slice(at, at + LAID_A_SLICE)), []));
+    }
+
+    return laid;
+  });
+}
+
 function answeredWhole<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   holding: Holding<Row, Change>,
   taken: ReadonlyMap<string, Row>,
   keys: Set<string>,
   mark?: CollectionMark,
+  laid: readonly string[] = [],
 ): Effect.Effect<readonly string[]> {
   const was = holding.held;
   holding.held = keys;
@@ -624,7 +647,7 @@ function answeredWhole<Row extends object, Change>(
     ...[...was].filter((key) => !keys.has(key)),
   ];
 
-  const written = rows.synced.take(next);
+  const written = [...new Set([...laid, ...rows.synced.take(next)])];
   unreported(rows, written);
 
   return Effect.as(redrawn(holdersOf(rows.reads, written, holding), written), [
@@ -893,29 +916,37 @@ function stood<Row extends object, Change>(
         answer: (answered, how = {}) => {
           const { held, gone, at } = how;
 
-          const committed = (): Effect.Effect<readonly string[]> => {
-            const keyed = new Map(answered.map((row) => [rows.kind.key(row), row]));
+          const committed = (
+            keyed: ReadonlyMap<string, Row>,
+            taken: ReadonlyMap<string, Row>,
+            laid: readonly string[],
+          ): Effect.Effect<readonly string[]> => {
             const mark = cursorMark(rows.synced, keptRead, how);
 
             if (gone !== undefined) return movedOnly(rows, holding, keyed, gone, at, mark);
 
-            return answeredWhole(
-              rows,
-              holding,
-              newer(rows, keyed, at),
-              new Set(held ?? keyed.keys()),
-              mark,
-            );
+            return answeredWhole(rows, holding, taken, new Set(held ?? keyed.keys()), mark, laid);
           };
 
-          return Effect.suspend(() => {
-            const drawn = committed();
+          return Effect.uninterruptibleMask((restore) =>
+            Effect.suspend(() => {
+              const keyed = new Map(answered.map((row) => [rows.kind.key(row), row]));
+              const taken = gone === undefined ? newer(rows, keyed, at) : keyed;
+              const laying = gone === undefined ? laidAhead(rows, taken) : Effect.succeed([]);
 
-            if (rowsStore === undefined || keptRead === undefined || rows.synced.kept) return drawn;
-            const answer = reported(rows, holding, keptRead, how);
+              return Effect.flatMap(laying, (laid) =>
+                Effect.suspend(() => {
+                  const drawn = committed(keyed, taken, laid);
 
-            return Effect.uninterruptible(Effect.andThen(rowsStore.answered(answer), drawn));
-          });
+                  if (rowsStore === undefined || keptRead === undefined || rows.synced.kept)
+                    return restore(drawn);
+                  const answer = reported(rows, holding, keptRead, how);
+
+                  return Effect.andThen(rowsStore.answered(answer), drawn);
+                }),
+              );
+            }),
+          );
         },
         holds: (key) => shows(holding, key),
         rows: () => shown(holding).flatMap((key) => drawnRow(rows, key) ?? []),

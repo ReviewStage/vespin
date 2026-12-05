@@ -192,6 +192,34 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
+it.effect("keeps a kept answer too big for one transaction whole, with its cursor", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    const { name: read, kind } = KEPT_LIST.TASK_LIST_PLANS;
+    const keys = Array.from({ length: 1_201 }, (_, at) => `p${at}`);
+    const plan = (key: string) => ({ id: key, title: `Plan ${key}` });
+
+    const loaded = yield* Effect.scoped(
+      Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) =>
+        Effect.andThen(
+          localRows(database).answered({
+            read,
+            kind,
+            workspace: undefined,
+            cursor: "7",
+            upserted: keys.map((key) => ({ key, row: plan(key) })),
+            deleted: [],
+            held: { every: keys },
+          }),
+          localRows(database).loaded({ read, kind, workspace: undefined }),
+        ),
+      ),
+    );
+
+    assert.deepEqual(loaded, { rows: keys.map(plan), cursor: "7" });
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
 it.effect("never opens another account's database", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped();

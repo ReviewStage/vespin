@@ -462,6 +462,31 @@ it.effect(
 );
 
 it.effect(
+  "a first whole answer too big for one tick still draws, holds, and keeps every row, and the next whole answer lets go of the one it leaves out",
+  () =>
+    Effect.gen(function* () {
+      const { rows, told, letGo } = yield* keptStanding({ name: "feed", kind: "row" });
+
+      const many = Array.from({ length: 1_201 }, (_, at) => ({
+        id: `${at}`,
+        name: `Task ${at}`,
+        runs: 0,
+      }));
+
+      const moved = yield* rows.answer(many, { cursor: { syncId: 1 } });
+      const left = yield* rows.answer(many.slice(1), { cursor: { syncId: 2 } });
+      const shown = rows.rows();
+      yield* letGo;
+
+      assert.equal(new Set(moved).size, 1_201);
+      assert.deepEqual(left, ["0"]);
+      assert.deepEqual(shown, many.slice(1));
+      assert.equal(told[0]?.upserted.length, 1_201);
+      assert.deepEqual(told[1]?.deleted, ["0"]);
+    }),
+);
+
+it.effect(
   "a bounded kept read hands the store only its first rows that fit, and its cursor whole once it leaves one out",
   () =>
     Effect.gen(function* () {
