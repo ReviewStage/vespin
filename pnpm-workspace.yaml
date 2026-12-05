@@ -6,6 +6,7 @@ packages:
 
 catalog:
   "@better-auth/oauth-provider": 1.7.7
+  "@computesdk/instabox": 1.0.2
   "@computesdk/vercel": 1.7.67
   "@effect/platform-node": 4.0.4
   "@effect/sql-pg": 4.0.4
