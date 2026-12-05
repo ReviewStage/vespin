@@ -31,13 +31,16 @@ import type { MenuAction } from "../desktop/action-menu.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import type { ShortcutSubject } from "../shortcut-target.js";
 import { inboxItemChip } from "../toast-chip.js";
-import { pressTakeBack, type TakeBackUndoRefusal, type TakeBackWrite } from "../undo-stack.js";
+import {
+  pressTakeBack,
+  type TakeBackActRefusal,
+  type TakeBackUndoRefusal,
+  type TakeBackWrite,
+} from "../undo-stack.js";
 
 const unreached = unreachedAs(AGENT_CALL_FAILURE.UNANSWERED);
 
-function refusalWords(
-  answer: AgentInboxAnsweredView | { readonly failure: AgentCallFailure },
-): string | undefined {
+function refusalWords(answer: InboxAnswer): string | undefined {
   if ("failure" in answer) return messageFailureWords(answer.failure);
 
   return answer.taken ? undefined : NOT_RESOLVED[answer.item.status];
@@ -61,7 +64,7 @@ export interface Settles {
   readonly keys: readonly string[];
 }
 
-type CloseAnswer = AgentInboxAnsweredView | { readonly failure: AgentCallFailure };
+export type InboxAnswer = AgentInboxAnsweredView | { readonly failure: AgentCallFailure };
 
 export function tookBack(
   takeBack: TakeBackDoor,
@@ -103,6 +106,35 @@ export function untakenSettles(
     : { words: said, failure: { surface, cause: said, refused: true } };
 }
 
+export function refusedSettles(
+  { items }: Settles,
+  answers: readonly InboxAnswer[],
+  words: (answer: InboxAnswer) => string | undefined,
+  note: (landed: number, refused: number) => string,
+  surface: FailureSurface,
+): TakeBackActRefusal | undefined {
+  const refused = answers.flatMap((answer, at) => {
+    const said = words(answer);
+    const item = items[at];
+
+    return said === undefined || item === undefined ? [] : [{ said, answer, item }];
+  });
+
+  const [first] = refused;
+
+  if (first === undefined) return undefined;
+
+  return {
+    whole: answers.every((answer) => !("failure" in answer) && !answer.taken),
+    words: items.length === 1 ? first.said : note(items.length - refused.length, refused.length),
+    failure: {
+      surface,
+      cause: first.answer,
+      about: { inboxItemId: first.item.id, agentId: first.item.agentId },
+    },
+  };
+}
+
 const RESOLVE_WRITE = {
   words: ({ items }) => (items.length === 1 ? RESOLVED_ONE : resolvedWords(items)),
   chip: ({ items }) => inboxItemChip(items),
@@ -118,34 +150,11 @@ const RESOLVE_WRITE = {
       ),
     ),
   undo: ({ takeBack }, settles) => tookBack(takeBack, settles),
-  refused: ({ items }, answers) => {
-    const refused = answers.flatMap((answer, at) => {
-      const words = refusalWords(answer);
-      const item = items[at];
-
-      return words === undefined || item === undefined ? [] : [{ words, answer, item }];
-    });
-
-    const [first] = refused;
-
-    if (first === undefined) return undefined;
-
-    return {
-      whole: answers.every((answer) => !("failure" in answer) && !answer.taken),
-      words:
-        items.length === 1
-          ? first.words
-          : closedNote(items.length - refused.length, refused.length),
-      failure: {
-        surface: FAILURE_SURFACE.INBOX_CLOSE,
-        cause: first.answer,
-        about: { inboxItemId: first.item.id, agentId: first.item.agentId },
-      },
-    };
-  },
+  refused: (resolving, answers) =>
+    refusedSettles(resolving, answers, refusalWords, closedNote, FAILURE_SURFACE.INBOX_CLOSE),
   unheld: (resolving, answers) =>
     untakenSettles(resolving, answers, RESOLVE_UNTAKEN, FAILURE_SURFACE.INBOX_CLOSE),
-} satisfies TakeBackWrite<ResolveDoors, Settles, readonly CloseAnswer[], readonly TookBack[]>;
+} satisfies TakeBackWrite<ResolveDoors, Settles, readonly InboxAnswer[], readonly TookBack[]>;
 
 export function useInboxResolver(): InboxResolver {
   const { mutateAsync: close } = useMutationCalls(actMutation(ACT_KIND.AGENTS_INBOX_CLOSE));
