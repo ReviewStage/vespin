@@ -138,7 +138,7 @@ onFlowComplete:
       - assertNotVisible:
           id: "place-row"
           text: "Agents"
-      - takeScreenshot: portrait-agents
+      - takeScreenshot: portrait-sidebar-agents
       - tapOn:
           id: "task-row"
           text: "Release manager"
