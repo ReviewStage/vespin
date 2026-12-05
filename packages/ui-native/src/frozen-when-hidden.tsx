@@ -15,8 +15,6 @@ const KEPT_DISPLAY = "contents";
 
 const HELD_HIDDEN_MS = 5 * 60_000;
 
-const WARMED_MS = 2_000;
-
 type ViewConfig = ReturnType<Parameters<typeof NativeComponentRegistry.get>[1]>;
 
 type Hold = () => () => void;
@@ -65,54 +63,35 @@ export function useHeldWhileHidden<Subject>(
 export function FrozenWhenHidden({
   shown,
   prepared,
-  onPrepared,
   children,
 }: {
   readonly shown: boolean;
   readonly prepared: boolean;
-  readonly onPrepared: () => void;
   readonly children: ReactNode;
 }) {
   const [reached, reach] = useState(shown || prepared);
-  const [warming, warm] = useState(prepared && !shown);
   const [holds] = useState(() => new Set<Hold>());
   const releases = useRef<(() => void)[]>([]);
-  const visible = shown || warming;
 
-  if ((shown || prepared) && !reached) {
-    reach(true);
-
-    if (!shown) warm(true);
-  }
-
-  useEffect(() => {
-    if (!warming) return undefined;
-    const idle = requestIdleCallback(() => warm(false), { timeout: WARMED_MS });
-
-    return () => cancelIdleCallback(idle);
-  }, [warming]);
-
-  useEffect(() => {
-    if (prepared && !warming) onPrepared();
-  }, [prepared, warming, onPrepared]);
+  if ((shown || prepared) && !reached) reach(true);
 
   useLayoutEffect(() => {
-    if (visible) return;
+    if (shown) return;
     releases.current = [...holds].map((hold) => hold());
     const lapse = setTimeout(() => letGo(releases), HELD_HIDDEN_MS);
 
     return () => clearTimeout(lapse);
-  }, [visible, holds]);
+  }, [shown, holds]);
 
   useEffect(() => {
-    if (visible) letGo(releases);
-  }, [visible]);
+    if (shown) letGo(releases);
+  }, [shown]);
 
   useEffect(() => () => letGo(releases), []);
 
   return (
     <HoldsContext value={holds}>
-      <Activity mode={visible ? "visible" : "hidden"}>
+      <Activity mode={shown ? "visible" : "hidden"}>
         <KeptViews style={styles.kept}>{reached ? children : null}</KeptViews>
       </Activity>
     </HoldsContext>

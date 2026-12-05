@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useLaunchSettled } from "./host/host-provider.js";
 import { hearLaunchPhases, LAUNCH_PHASE, launchPhaseMs } from "./launch-phases.js";
 
@@ -6,7 +6,7 @@ const PREPARE_IDLE_TIMEOUT_MS = 1_000;
 
 const UNSETTLED_PREPARE_MS = 15_000;
 
-const waiting: (() => boolean)[] = [];
+const waiting: (() => void)[] = [];
 
 let preparing = false;
 
@@ -19,20 +19,15 @@ function prepareNext(): void {
 
   requestIdleCallback(
     () => {
-      if (next()) return;
       preparing = false;
+      next();
       prepareNext();
     },
     { timeout: PREPARE_IDLE_TIMEOUT_MS },
   );
 }
 
-function finishPrepare(): void {
-  preparing = false;
-  prepareNext();
-}
-
-function queuePrepare(prepare: () => boolean): () => void {
+function queuePrepare(prepare: () => void): () => void {
   waiting.push(prepare);
   prepareNext();
 
@@ -62,38 +57,15 @@ function useLaunchDrawn(): boolean {
   return (settled && rowsDrawn) || waited;
 }
 
-export function useTabPrepared(shown: boolean) {
+export function useTabPrepared(shown: boolean): boolean {
   const drawn = useLaunchDrawn();
   const [prepared, prepare] = useState(false);
-  const mounted = useRef(true);
-  const holding = useRef(false);
-
-  const onPrepared = useCallback(() => {
-    if (!holding.current) return;
-    holding.current = false;
-    finishPrepare();
-  }, []);
-
-  useEffect(() => {
-    mounted.current = true;
-
-    return () => {
-      mounted.current = false;
-      onPrepared();
-    };
-  }, [onPrepared]);
 
   useEffect(() => {
     if (!drawn || prepared || shown) return undefined;
 
-    return queuePrepare(() => {
-      if (!mounted.current) return false;
-      holding.current = true;
-      prepare(true);
-
-      return true;
-    });
+    return queuePrepare(() => prepare(true));
   }, [drawn, prepared, shown]);
 
-  return { prepared, onPrepared };
+  return prepared;
 }
