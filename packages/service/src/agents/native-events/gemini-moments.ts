@@ -10,7 +10,6 @@ import {
   AGENT_TOOL,
   GEMINI_TOOL,
   RENAMED_TOOL,
-  storedToolName,
   WORKSPACE_MCP_SERVER_NAMES,
 } from "@repo/features/agent-tools";
 import type { RunUsage, ToolCallSettlement } from "@repo/features/turn-run";
@@ -229,7 +228,7 @@ function storedMcpCall(callId: string, name: string, input: WireValue): StoredCa
     if (rest.startsWith(prefix)) {
       const workspaceTool = rest.slice(prefix.length);
 
-      return { name: storedToolName(workspaceTool), input, workspaceTool };
+      return { name: workspaceTool, input, workspaceTool };
     }
   }
 
