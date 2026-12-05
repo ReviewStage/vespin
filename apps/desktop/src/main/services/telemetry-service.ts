@@ -359,16 +359,27 @@ function watchMainStalls(
     powerMonitor.on("suspend", suspended);
     powerMonitor.on("resume", resumed);
     worker.unref();
+    const settling = new Map<MainStall, NodeJS.Timeout>();
+
+    const settled = (stall: MainStall) => {
+      settling.delete(stall);
+      report(stall, collections.within(stall));
+    };
+
     worker.on("message", (stall: MainStall) => {
       if (sleeps.sleptWithin(stall)) return;
-
-      setTimeout(() => report(stall, collections.within(stall)), STALL_GC_SETTLE_MS).unref();
+      settling.set(stall, setTimeout(() => settled(stall), STALL_GC_SETTLE_MS).unref());
     });
     worker.on("error", () => undefined);
 
     return Scope.addFinalizer(
       scope,
       Effect.promise(() => {
+        for (const [stall, timer] of settling) {
+          clearTimeout(timer);
+          settled(stall);
+        }
+
         observer.disconnect();
         powerMonitor.removeListener("suspend", suspended);
         powerMonitor.removeListener("resume", resumed);

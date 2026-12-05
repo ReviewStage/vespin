@@ -97,13 +97,14 @@ export class MainCollections {
     if (this.#kept.length > COLLECTIONS_KEPT) this.#kept.shift();
   }
 
-  within(stall: Pick<MainStall, "startedAt" | "endedAt">): CollectedWithin {
+  within(stall: Pick<MainStall, "endedAt" | "durationMs">): CollectedWithin {
+    const stalledFrom = stall.endedAt - stall.durationMs;
     let gcMs = 0;
     let majorGcMs = 0;
 
     for (const { startedAt, durationMs, major } of this.#kept) {
       const overlap =
-        Math.min(startedAt + durationMs, stall.endedAt) - Math.max(startedAt, stall.startedAt);
+        Math.min(startedAt + durationMs, stall.endedAt) - Math.max(startedAt, stalledFrom);
 
       if (overlap <= 0) continue;
       gcMs += overlap;

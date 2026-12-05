@@ -54,7 +54,7 @@ describe("stallHeldBy", () => {
   it.each([
     {
       name: "a major collection that began before the stall and held most of it",
-      collections: [{ startedAt: 9_900, durationMs: 350, major: true }],
+      collections: [{ startedAt: 9_900, durationMs: 450, major: true }],
       pauseWaitMs: 240,
       heldBy: STALL_HELD_BY.GC,
     },
@@ -64,6 +64,12 @@ describe("stallHeldBy", () => {
         { startedAt: 9_000, durationMs: 900, major: true },
         { startedAt: 10_400, durationMs: 200, major: true },
       ],
+      pauseWaitMs: 3,
+      heldBy: STALL_HELD_BY.SCRIPT,
+    },
+    {
+      name: "a collection in the tick before the stall was measured from",
+      collections: [{ startedAt: 10_000, durationMs: 95, major: true }],
       pauseWaitMs: 3,
       heldBy: STALL_HELD_BY.SCRIPT,
     },
