@@ -374,7 +374,9 @@ function watchMainStalls(
 
     return Scope.addFinalizer(
       scope,
-      Effect.promise(() => {
+      Effect.promise(async () => {
+        await worker.terminate();
+
         for (const [stall, timer] of settling) {
           clearTimeout(timer);
           settled(stall);
@@ -383,8 +385,6 @@ function watchMainStalls(
         observer.disconnect();
         powerMonitor.removeListener("suspend", suspended);
         powerMonitor.removeListener("resume", resumed);
-
-        return worker.terminate();
       }),
     );
   });
