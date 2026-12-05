@@ -69,6 +69,16 @@ const ADA = (
 
 const RUN = ["Merged this morning.", "It's behind the Invites flag.", "Turning it on Monday."];
 
+const CHANNEL_RUN = [
+  "Merged this morning, and the Invites flag guards it, so nothing reaches members until we turn it on. The migration ran clean in staging and production, and the backfill finished overnight without a retry, so every pending invitation is already in the new table.",
+  "It's behind the Invites flag, which I'll turn on for the Stage workspace first and then for everyone once the first day looks healthy. If anything looks off, flipping the flag back restores the old flow at once, and no invitation sent in between is lost.",
+  "Turning it on Monday.",
+];
+
+const COPY_ACTION = (
+  <IconButton icon={<CopyIcon />} label="Copy" size={BUTTON_SIZE.COMPACT} onClick={() => {}} />
+);
+
 const COPY = (
   <MessageActions>
     <HeldMessageAction>
@@ -256,13 +266,14 @@ function Messages(): React.JSX.Element {
             <Text>Wanna do standup now?</Text>
           </ChannelMessage>
           <NewMessagesRule />
-          {RUN.map((words, index) => (
+          {CHANNEL_RUN.map((words, index) => (
             <ChannelMessage
               key={words}
               avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
               name="Ada Lovelace"
               at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
               continues={index > 0}
+              actions={COPY_ACTION}
             >
               <Text>{words}</Text>
             </ChannelMessage>
@@ -349,6 +360,7 @@ function Messages(): React.JSX.Element {
             avatar={MANAGER_AVATAR}
             name="Iris"
             at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            actions={COPY_ACTION}
           >
             <Text>Wanna do standup now?</Text>
           </ChannelMessage>
@@ -357,6 +369,7 @@ function Messages(): React.JSX.Element {
             avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
             name="Ada Lovelace"
             at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            actions={COPY_ACTION}
           >
             <Text>Give me five minutes.</Text>
           </ChannelMessage>
