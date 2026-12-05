@@ -97,6 +97,8 @@ const NANOS_PER_MILLI = 1_000_000;
 
 const CONTENT_TYPE_HEADER = "content-type";
 
+const UNNAMED_READ_FAILURE = "Error";
+
 interface HostedLinkContext {
   readonly services: Context.Context<HttpClient.HttpClient>;
   readonly deadline: HostedDeadline;
@@ -253,13 +255,33 @@ function declaredOnly<Failure>(
   });
 }
 
-function textOf(reader: ReadableStreamDefaultReader<Uint8Array>): Effect.Effect<string, unknown> {
+class BodyUnread extends Data.TaggedError("BodyUnread")<{
+  readonly errorName: string;
+}> {}
+
+function rootErrorName(error: Error): string {
+  let root = error;
+
+  while (root.cause instanceof Error) root = root.cause;
+
+  return root.name;
+}
+
+function textOf(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+): Effect.Effect<string, BodyUnread> {
   return Effect.gen(function* () {
     const decoder = new TextDecoder();
     let text = "";
 
     for (;;) {
-      const { done, value } = yield* Effect.tryPromise(() => reader.read());
+      const { done, value } = yield* Effect.tryPromise({
+        try: () => reader.read(),
+        catch: (thrown) =>
+          new BodyUnread({
+            errorName: thrown instanceof Error ? rootErrorName(thrown) : UNNAMED_READ_FAILURE,
+          }),
+      });
 
       if (done) return text + decoder.decode();
       text += decoder.decode(value, { stream: true });
@@ -270,19 +292,18 @@ function textOf(reader: ReadableStreamDefaultReader<Uint8Array>): Effect.Effect<
 export function textWithin(
   response: Response,
   deadline: Duration.Duration,
-): Effect.Effect<string | undefined> {
+): Effect.Effect<string, BodyUnread> {
   const reader = response.body?.getReader();
 
   if (reader === undefined) return Effect.succeed("");
 
   return textOf(reader).pipe(
-    Effect.catch(() => Effect.succeed(undefined)),
     Effect.timeoutOrElse({
       duration: deadline,
       orElse: () =>
-        Effect.as(
+        Effect.andThen(
           Effect.forkDetach(Effect.ignore(Effect.tryPromise(() => reader.cancel()))),
-          undefined,
+          Effect.fail(new BodyUnread({ errorName: DEADLINE_ERROR_NAME })),
         ),
     }),
   );
@@ -293,7 +314,7 @@ function readWhole(
   request: CallRequest,
   budgetMs: number,
 ): Effect.Effect<
-  { readonly answer: CallAnswer; readonly text?: string | undefined },
+  { readonly answer: CallAnswer; readonly text?: string | BodyUnread },
   never,
   HttpClient.HttpClient
 > {
@@ -311,7 +332,11 @@ function readWhole(
     if (!callAnswered(answer)) return { answer };
     const spentMs = Number((yield* Clock.monotonicTimeNanos) - startedAt) / NANOS_PER_MILLI;
     const leftMs = Math.max(0, budgetMs - spentMs);
-    const text = yield* textWithin(answer.response, Duration.millis(leftMs));
+
+    const text = yield* Effect.catch(
+      textWithin(answer.response, Duration.millis(leftMs)),
+      Effect.succeed,
+    );
 
     return { answer, text };
   });
@@ -367,8 +392,13 @@ async function sent(
 
   const { response } = answer;
 
-  if (text === undefined) {
-    throw new HostedUnanswered({ unread: HOSTED_UNREAD.BODY, status: response.status });
+  if (text instanceof BodyUnread) {
+    throw new HostedUnanswered({
+      fault: CALL_FAULT.NETWORK,
+      unread: HOSTED_UNREAD.BODY,
+      errorName: text.errorName,
+      status: response.status,
+    });
   }
 
   return new Response(text, {
