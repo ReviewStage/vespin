@@ -3,6 +3,7 @@ onFlowComplete:
   - setOrientation: PORTRAIT
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -132,13 +133,47 @@ env:
     when:
       notVisible: "No task selected"
     commands:
-      - swipe:
-          from:
-            text: "Weekly digest email"
-          direction: RIGHT
+      - runFlow:
+          when:
+            true: ${FLOATING_TABS != 'true' && SIDE_RAIL != 'true'}
+          commands:
+            - swipe:
+                from:
+                  text: "Weekly digest email"
+                direction: RIGHT
+      - runFlow:
+          when:
+            true: ${SIDE_RAIL == 'true'}
+          commands:
+            - swipe:
+                start: "12%, 42%"
+                end: "28%, 42%"
+                duration: 600
+      - runFlow:
+          when:
+            true: ${FLOATING_TABS == 'true'}
+          commands:
+            - swipe:
+                start: "14%, 15%"
+                end: "31%, 15%"
+                duration: 600
       - waitForAnimationToEnd
+      - runFlow:
+          when:
+            true: ${FLOATING_TABS == 'true' || SIDE_RAIL == 'true'}
+          commands:
+            - assertVisible: "Unpin"
       - takeScreenshot: tasks-swipe-leading
       - tapOn: "Weekly digest email"
+      - waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible:
+        text: "Weekly digest email"
+        id: "task-row"
+    commands:
+      - tapOn:
+          id: "BackButton"
       - waitForAnimationToEnd
 - runFlow:
     file: subflows/row-menu.yaml
@@ -225,6 +260,16 @@ env:
       QUESTION: "Mark as Done?"
 - waitForAnimationToEnd
 - assertVisible: "Weekly digest email"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Weekly digest email"
+          direction: UP
+          centerElement: true
+          timeout: 5000
+          optional: true
 - tapOn: "Weekly digest email"
 - assertVisible: "Created by .*"
 - runFlow:
