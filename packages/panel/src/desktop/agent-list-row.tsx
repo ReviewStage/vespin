@@ -57,7 +57,7 @@ import { RunsOnPlace } from "../tasks/runs-on.js";
 import { AgentGlyph, agentEndMark } from "../tasks/tab-look.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useAgentPinWrite } from "../tasks/use-pin-writes.js";
-import { useUnreadTasks } from "../tasks/use-task-looks.js";
+import { useTaskUnread } from "../tasks/use-task-looks.js";
 import { appStateQuery, selectFixtureStaged, selectSignedIn } from "../use-app-state.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { type MenuEntry, rowMenu } from "./action-menu.js";
@@ -178,12 +178,13 @@ export function AgentListRow({
 
   const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
   const markedUnread = useChatMarkedUnread(agent.id);
-  const taskUnread = useUnreadTasks({ staged });
 
   const sidebarTask = useTaskListRow(
     useTaskListCollections().tasks,
     look === AGENT_ROW_LOOK.SIDEBAR && !isManager(agent) ? (agent.taskId ?? undefined) : undefined,
   );
+
+  const taskUnread = useTaskUnread(sidebarTask, staged);
 
   const selectPinned = useMemo(() => selectAgentPinned(agent.id), [agent.id]);
   const pinned = useQuery({ ...appStateQuery, select: selectPinned }).data === true;
@@ -313,10 +314,7 @@ export function AgentListRow({
           true,
         );
 
-  const unread =
-    sidebarTask === undefined
-      ? !staged && (!current || markedUnread) && managerChatUnread(agent)
-      : taskUnread(sidebarTask);
+  const unread = taskUnread ?? (!staged && (!current || markedUnread) && managerChatUnread(agent));
 
   const hint = card === undefined || editing ? undefined : { Hint: RowHint, label: name };
 

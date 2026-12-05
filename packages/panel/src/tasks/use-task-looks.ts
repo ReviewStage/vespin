@@ -175,6 +175,19 @@ export function useUnreadTasks({ staged }: { staged: boolean }): (task: TaskSumm
   return useUnreadWatching({ staged, watched: useSelector(watchedStore) });
 }
 
+export function useTaskUnread(task: TaskSummary | undefined, staged: boolean): boolean | undefined {
+  const taskId = task?.id;
+
+  const watchedHere = useSelector(
+    watchedStore,
+    (watched) => watched !== undefined && watched === taskId,
+  );
+
+  if (task === undefined) return undefined;
+
+  return unreadWatching(task, staged, watchedHere ? task.id : undefined);
+}
+
 function useUnreadWatching({
   staged,
   watched,
