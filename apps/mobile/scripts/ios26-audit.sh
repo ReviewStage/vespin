@@ -33,8 +33,11 @@ while IFS= read -r -d '' file; do
     grep -v weak-import "$work/imports.txt" >"$work/strong.txt" || true
     swiftui=$(symbols_from 'SwiftUI|SwiftUICore' <"$work/strong.txt" | comm -23 - "$work/swiftui.txt")
     uikit=$(symbols_from UIKit <"$work/strong.txt" | comm -23 - "$work/uikit.txt")
-    weak=$({ grep weak-import "$work/imports.txt" || true; } | symbols_from 'SwiftUI|SwiftUICore|UIKit' | comm -23 - "$work/all.txt" | count)
-    echo "${file#"$app"/}: weak missing $weak; strong SwiftUI missing $(printf '%s' "$swiftui" | count), UIKit missing $(printf '%s' "$uikit" | count)"
+    weak=$({ grep weak-import "$work/imports.txt" || true; } | sed 's/ *\[weak-import\]//' | symbols_from 'SwiftUI|SwiftUICore|UIKit' | comm -23 - "$work/all.txt")
+    echo "${file#"$app"/}: weak missing $(printf '%s' "$weak" | count); strong SwiftUI missing $(printf '%s' "$swiftui" | count), UIKit missing $(printf '%s' "$uikit" | count)"
+    if [[ -n "$weak" ]]; then
+        printf '%s\n' "$weak" | sed 's/^/    weak /'
+    fi
     if [[ -n "$swiftui$uikit" ]]; then
         printf '%s\n%s\n' "$swiftui" "$uikit" | grep . | head -6 | sed 's/^/    /' || true
         failed=1
