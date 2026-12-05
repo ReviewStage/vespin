@@ -46,6 +46,8 @@ const ROOT_TITLES: ReadonlyMap<string, string> = new Map([
   [TAB_ROOT.AUTOMATIONS, IOS_PLACE_WORDS.AUTOMATIONS],
 ]);
 
+const SCREEN_TITLED_ROOTS: ReadonlySet<string> = new Set([TAB_ROOT.SEARCH]);
+
 const INDEX_SEGMENT = /(^|\/)index$/u;
 
 function hidesTabs(routeName: string): boolean {
@@ -101,7 +103,7 @@ export function TabStack() {
       })}
       {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
       screenOptions={({ route }) => ({
-        title: ROOT_TITLES.get(route.name) ?? "",
+        ...(!SCREEN_TITLED_ROOTS.has(route.name) && { title: ROOT_TITLES.get(route.name) ?? "" }),
         headerUserInterfaceStyle: scheme,
         headerTintColor: colors.TEXT,
         headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
