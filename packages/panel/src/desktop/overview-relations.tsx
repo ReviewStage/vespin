@@ -11,6 +11,7 @@ import {
   type TaskRelationKind,
   type TaskSummary,
 } from "@repo/features/task-wire";
+import { renamedTasks } from "@repo/features/tasks-model";
 import {
   BUTTON_SIZE,
   GROUP_ACTIONS,
@@ -28,8 +29,13 @@ import {
 import { LinkIcon, PlusIcon } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useDisclosure } from "@repo/ui/use-disclosure";
-import { useId, useRef, useState } from "react";
-import { NAMED_ORDER, useNamedTasksAtRest } from "../task-list-collections.js";
+import { useId, useMemo, useRef, useState } from "react";
+import {
+  TASKS_BELOW,
+  type TaskListRows,
+  useTaskListRows,
+  useTasksBelow,
+} from "../task-list-collections.js";
 import type { DescriptionRoom } from "../tasks/description-body.js";
 import { RelationKindPill } from "../tasks/relation-kind-pill.js";
 import {
@@ -228,13 +234,15 @@ interface BlockTask {
 
 function blockTasks(
   task: Task,
-  byId: ReadonlyMap<string, TaskSummary>,
+  rows: TaskListRows,
   ids: readonly string[] | undefined,
 ): readonly BlockTask[] {
   return (ids ?? []).map((id) => {
-    const listed = byId.get(id);
+    const listed = rows.task(id);
 
-    if (listed !== undefined) return { task: listed, listed: true };
+    if (listed !== undefined && listed.workspaceId === task.workspaceId) {
+      return { task: listed, listed: true };
+    }
 
     const unlisted: TaskSummary = {
       id,
@@ -286,22 +294,19 @@ export function OverviewRelations({
   const doorsOf = (other: TaskSummary, kind: TaskRelationKind) =>
     relationDoors(writes, task, other, kind);
 
-  const ofWorkspace = useNamedTasksAtRest(
-    tasks.typedNames,
-    NAMED_ORDER.PINNED_FIRST,
-    task.workspaceId,
-  );
+  const below = useTasksBelow([task.id], TASKS_BELOW.DESCENDANTS);
+  const family = useMemo(() => renamedTasks(below, tasks.typedNames), [below, tasks.typedNames]);
+  const rows = useTaskListRows(tasks.typedNames);
 
-  const subTasks = subTaskRows(ofWorkspace, task, opened, fold, (subTask) =>
+  const subTasks = subTaskRows(family, task, opened, fold, (subTask) =>
     relationMenu(TASK_RELATION_KIND.SUB_TASK, doorsOf(subTask, TASK_RELATION_KIND.SUB_TASK)),
   );
 
-  const count = subTaskCount(task, subTasksOf(ofWorkspace, task.id));
-  const byId = new Map(ofWorkspace.map((each) => [each.id, each]));
+  const count = subTaskCount(task, subTasksOf(family, task.id));
 
   const sides = [
-    { kind: TASK_RELATION_KIND.BLOCKED_BY, related: blockTasks(task, byId, task.blockedBy) },
-    { kind: TASK_RELATION_KIND.BLOCKS, related: blockTasks(task, byId, task.blocks) },
+    { kind: TASK_RELATION_KIND.BLOCKED_BY, related: blockTasks(task, rows, task.blockedBy) },
+    { kind: TASK_RELATION_KIND.BLOCKS, related: blockTasks(task, rows, task.blocks) },
   ] as const;
 
   const relations: RelatedTaskRow[] = sides.flatMap(({ kind, related }) =>

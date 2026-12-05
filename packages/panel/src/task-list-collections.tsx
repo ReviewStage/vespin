@@ -382,6 +382,201 @@ export function useSteppedTasks(step: string | undefined): readonly TaskSummary[
   return useSyncExternalStore(subscribe, read, read);
 }
 
+interface ParentIndex {
+  readonly childrenOf: Map<string, Set<string>>;
+  readonly parentOf: Map<string, string>;
+}
+
+const parentIndexes = new WeakMap<object, ParentIndex>();
+
+function fileParent(index: ParentIndex, key: string, parentId: string | undefined): void {
+  const was = index.parentOf.get(key);
+
+  if (was === parentId) return;
+
+  if (was !== undefined) {
+    const filed = index.childrenOf.get(was);
+    filed?.delete(key);
+
+    if (filed?.size === 0) index.childrenOf.delete(was);
+    index.parentOf.delete(key);
+  }
+
+  if (parentId === undefined || parentId === key) return;
+  index.parentOf.set(key, parentId);
+  index.childrenOf.set(parentId, (index.childrenOf.get(parentId) ?? new Set<string>()).add(key));
+}
+
+function parentIndexOf(tasks: Collection<TaskSummary, string>): ParentIndex {
+  const known = parentIndexes.get(tasks);
+
+  if (known !== undefined) return known;
+  const index: ParentIndex = { childrenOf: new Map(), parentOf: new Map() };
+
+  for (const [key, task] of tasks.entries()) fileParent(index, key, task.parentTaskId);
+  tasks.subscribeChanges(
+    (changes) => {
+      for (const change of changes) {
+        fileParent(
+          index,
+          change.key,
+          change.type === "delete" ? undefined : change.value.parentTaskId,
+        );
+      }
+    },
+    { includeInitialState: false },
+  );
+  parentIndexes.set(tasks, index);
+
+  return index;
+}
+
+export const TASKS_BELOW = {
+  CHILDREN: "children",
+  DESCENDANTS: "descendants",
+} as const;
+
+export type TasksBelow = (typeof TASKS_BELOW)[keyof typeof TASKS_BELOW];
+
+function tasksBelow(
+  tasks: Collection<TaskSummary, string>,
+  roots: readonly string[],
+  reach: TasksBelow,
+): readonly TaskSummary[] {
+  const index = parentIndexOf(tasks);
+  const walked = new Set(roots);
+  const below: TaskSummary[] = [];
+  let edge = roots;
+
+  while (edge.length > 0) {
+    const next: string[] = [];
+
+    for (const parentId of edge) {
+      for (const key of index.childrenOf.get(parentId) ?? []) {
+        const task = walked.has(key) ? undefined : tasks.get(key);
+
+        if (task === undefined) continue;
+        walked.add(key);
+        below.push(task);
+        next.push(key);
+      }
+    }
+
+    edge = reach === TASKS_BELOW.DESCENDANTS ? next : [];
+  }
+
+  return below.length === 0 ? NO_STEPPED : below;
+}
+
+function sameIds(one: readonly string[], other: readonly string[]): boolean {
+  return one.length === other.length && one.every((id, at) => other[at] === id);
+}
+
+export function useTasksBelow(asked: readonly string[], reach: TasksBelow): readonly TaskSummary[] {
+  const { tasks } = useTaskListCollections();
+  const held = useRef<readonly TaskSummary[]>(NO_STEPPED);
+  const heldRoots = useRef(asked);
+
+  if (!sameIds(heldRoots.current, asked)) heldRoots.current = asked;
+  const roots = heldRoots.current;
+
+  const read = useCallback((): readonly TaskSummary[] => {
+    const below = tasksBelow(tasks, roots, reach);
+
+    if (!sameStepped(below, held.current)) held.current = below;
+
+    return held.current;
+  }, [tasks, roots, reach]);
+
+  const subscribe = useCallback(
+    (heard: RowHeard) => {
+      const subscription = tasks.subscribeChanges(
+        () => {
+          const was = held.current;
+
+          if (read() !== was) heard();
+        },
+        { includeInitialState: false },
+      );
+
+      return () => subscription.unsubscribe();
+    },
+    [tasks, read],
+  );
+
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+export function useParentTask(
+  task: Pick<TaskSummary, "id" | "parentTaskId" | "workspaceId"> | undefined,
+  typedNames: TaskNames,
+): TaskSummary | undefined {
+  const { tasks } = useTaskListCollections();
+  const listedParentId = useTaskListRowAs(tasks, task?.id, (row) => row?.parentTaskId);
+  const parent = useTaskListRow(tasks, listedParentId ?? task?.parentTaskId);
+  const workspaceId = task?.workspaceId;
+
+  return useMemo(
+    () =>
+      parent === undefined || parent.workspaceId !== workspaceId
+        ? undefined
+        : renamedTask(parent, typedNames),
+    [parent, workspaceId, typedNames],
+  );
+}
+
+function workspaceTasksNow(
+  tasks: Collection<TaskSummary, string>,
+  typedNames: TaskNames,
+  workspaceId: string,
+): readonly TaskSummary[] {
+  const ofWorkspace = tasks.toArray
+    .filter((task) => task.workspaceId === workspaceId)
+    .sort((one, other) => other.createdAt - one.createdAt || (other.id < one.id ? -1 : 1));
+
+  const { pinned, rest } = sidebarTasks(renamedTasks(ofWorkspace, typedNames));
+
+  return [...pinned, ...rest];
+}
+
+export function useWorkspaceTasksWhileOpen(
+  typedNames: TaskNames,
+  workspaceId: string | undefined,
+  open: boolean,
+): readonly TaskSummary[] {
+  const { tasks } = useTaskListCollections();
+  const asked = open && workspaceId !== undefined;
+  const moves = useRef(0);
+
+  const subscribe = useCallback(
+    (heard: RowHeard) => {
+      if (!asked) return LISTEN_TO_NOTHING();
+
+      const subscription = tasks.subscribeChanges(
+        () => {
+          moves.current += 1;
+          heard();
+        },
+        { includeInitialState: false },
+      );
+
+      return () => subscription.unsubscribe();
+    },
+    [tasks, asked],
+  );
+
+  const readMoves = () => moves.current;
+  const moved = useSyncExternalStore(subscribe, readMoves, readMoves);
+
+  return useMemo(
+    () =>
+      !asked || workspaceId === undefined
+        ? NO_NAMED_TASKS
+        : workspaceTasksNow(tasks, typedNames, workspaceId),
+    [tasks, typedNames, workspaceId, asked, moved],
+  );
+}
+
 export interface TaskListRows {
   readonly task: (taskId: string) => TaskSummary | undefined;
   readonly agent: (agentId: string) => NamedAgentRow | undefined;

@@ -18,6 +18,7 @@ import {
   type TaskStatus,
   type TaskSummary,
 } from "@repo/features/task-wire";
+import type { TaskNames } from "@repo/features/tasks-model";
 import { noMatchWords, TERM } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
@@ -52,6 +53,7 @@ import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { memberReadNote, memberRows } from "../member-rows.js";
 import { Highlighted } from "../search-field.js";
 import { Picker } from "../settings/picker-row.js";
+import { useParentTask } from "../task-list-collections.js";
 import { useTaskCard } from "./chip-cards.js";
 import { FollowingChip } from "./following-chip.js";
 import { type RepositoryChooser, useRepositoryMenu } from "./repository-chip.js";
@@ -268,7 +270,7 @@ export interface TaskStandingDoor {
   readonly workspaceName: string;
   readonly onSet?: ((standing: TaskStanding) => void | Promise<void>) | undefined;
   readonly repository?: TaskRepositoryDoor | undefined;
-  readonly tasks?: readonly TaskSummary[] | undefined;
+  readonly typedNames: TaskNames;
   readonly onOpenTask?: ((taskId: string) => void) | undefined;
   readonly relations?: TaskRelationsDoor | undefined;
   readonly inSight?: boolean | undefined;
@@ -307,15 +309,6 @@ export function TaskKey({
 }
 
 const PATH_LABEL = "Task path";
-
-export function parentOf(
-  task: TaskSummary,
-  tasks: readonly TaskSummary[],
-): TaskSummary | undefined {
-  const parentId = tasks.find((each) => each.id === task.id)?.parentTaskId ?? task.parentTaskId;
-
-  return parentId === undefined ? undefined : tasks.find((each) => each.id === parentId);
-}
 
 function useParentCrumb(
   parent: TaskSummary | undefined,
@@ -452,7 +445,7 @@ export function TaskPath({
   door: TaskStandingDoor;
 }): React.JSX.Element | null {
   const parent = useParentCrumb(
-    parentOf(task, door.tasks ?? []),
+    useParentTask(task, door.typedNames),
     door.workspaceName,
     door.onOpenTask,
   );
