@@ -6,8 +6,13 @@ import {
 } from "@repo/features/analytics";
 import type { UnparsedWireValue } from "@repo/wire";
 import { wireResult as result, type WireGuard } from "@repo/wire/wire-guard";
-import { Predicate } from "effect";
-import { type AppStateRead, isAppStateSnapshot } from "./app-state.js";
+import { Predicate, Schema } from "effect";
+import {
+  type AppStateRead,
+  isAppStateSnapshot,
+  type TaskListRowsWanted,
+  taskListRowsWantedSchema,
+} from "./app-state.js";
 import type { PUSH_METHOD, PushMethod, PushPayload } from "./contract/pushes.js";
 
 export { ACT_PORT, actPortForwarder } from "./contract/kinds.js";
@@ -54,6 +59,10 @@ const noArgs = args<[]>((values) => values.length === 0);
 
 const GUARD_EVENT_AT = 0;
 
+const isRowsWanted = Schema.is(taskListRowsWantedSchema);
+
+const isAsk = Schema.is(Schema.Int.check(Schema.isGreaterThan(0)));
+
 type SurfaceEventArguments = {
   [Name in ProductSurfaceEventName]: [name: Name, properties: ProductEventPropertiesFor<Name>];
 }[ProductSurfaceEventName];
@@ -66,6 +75,18 @@ export const BRIDGE = {
     result: result<AppStateRead>(isAppStateSnapshot),
   }),
   notifyReady: entry({ kind: "send", channel: "app:renderer-ready", args: noArgs }),
+  pageTaskList: entry({
+    kind: "send",
+    channel: "app:task-list-page",
+    args: args<[ask: number]>((v) => v.length === 1 && isAsk(v[0])),
+  }),
+  wantTaskListRows: entry({
+    kind: "send",
+    channel: "app:task-list-rows",
+    args: args<[ask: number, wanted: TaskListRowsWanted]>(
+      (v) => v.length === 2 && isAsk(v[0]) && isRowsWanted(v[1]),
+    ),
+  }),
   reportOnline: entry({
     kind: "send",
     channel: "app:network-online",

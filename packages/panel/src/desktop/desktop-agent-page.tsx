@@ -75,7 +75,11 @@ import { HERE } from "../places/pressed-address.js";
 import { useInboxDoor } from "../places/routed-doors.js";
 import { useShortcutTarget } from "../shortcut-target.js";
 import { useSteadyDoor } from "../steady-door.js";
-import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import {
+  useAgentPending,
+  useTaskListCollections,
+  useTaskListRow,
+} from "../task-list-collections.js";
 import { agentName } from "../tasks/agent-model.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
@@ -209,10 +213,13 @@ function placeFound(agent: ListedAgent): AgentFound {
 
 function useAgentFound(tasks: TasksControl, agentId: string): AgentFound {
   const listed = useTaskListRow(useTaskListCollections().agents, agentId);
-  const unlisted = listed === undefined && (tasks.agentsCarried || tasks.listFailed);
+  const pending = useAgentPending(agentId);
+  const unlisted = listed === undefined && !pending && (tasks.agentsCarried || tasks.listFailed);
   const read = useQuery({ ...agentPageQueryOptions(agentId), enabled: unlisted });
 
   if (listed !== undefined) return placeFound(listed);
+
+  if (pending) return { reading: true };
 
   if (read.isPending) return { reading: true };
   const answer = read.data;

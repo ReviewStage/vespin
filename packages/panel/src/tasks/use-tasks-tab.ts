@@ -102,6 +102,7 @@ import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
   useSteppedTasks,
+  useTaskAgentsPending,
   useTaskListCollections,
   useTaskListRow,
   useTaskListRowAs,
@@ -745,12 +746,13 @@ export function useTasksTab(input: {
   );
 
   const openListed = useTaskListRow(listCollections.tasks, viewed.activeTaskId);
+  const openAgentsPending = useTaskAgentsPending(viewed.activeTaskId);
 
   const { control: agents, modelsRead } = useAgents({
     taskId: viewed.activeTaskId,
     repository:
       openDocument?.id === viewed.activeTaskId ? (openDocument?.repository ?? null) : null,
-    agentsFollowed: agentsCarried && openListed !== undefined,
+    agentsFollowed: agentsCarried && openListed !== undefined && !openAgentsPending,
     onOpenIntegrations: input.onOpenIntegrations,
     onOpenApiKeys: input.onOpenApiKeys,
     me: input.accountId,
