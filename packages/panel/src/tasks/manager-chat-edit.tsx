@@ -6,7 +6,7 @@ import { CHAT_EDIT_WORDS } from "@repo/features/manager-chat-view";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { BUTTON_SIZE, BUTTON_VARIANT, Button, STATUS_TONE } from "@repo/ui";
+import { BUTTON_VARIANT, Button, STATUS_TONE } from "@repo/ui";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -187,7 +187,7 @@ export function ChatEditField({
       wording={EDIT_WORDING}
       onLeave={onCancel}
       beforeSend={() => (
-        <Button variant={BUTTON_VARIANT.QUIET} size={BUTTON_SIZE.COMPACT} onClick={onCancel}>
+        <Button variant={BUTTON_VARIANT.QUIET} onClick={onCancel}>
           <ReplayUnmask>{CHAT_EDIT_WORDS.CANCEL}</ReplayUnmask>
         </Button>
       )}
