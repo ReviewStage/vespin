@@ -18,6 +18,6 @@ export { Screen } from "./screen.js";
 
 export { MENU_CHIP_LOOK, MenuChip } from "./start-page.js";
 
-export { AGENT_ROW_STATE, AgentRow, PlaceRow } from "./task-rows.js";
+export { AGENT_ROW_STATE, AgentRow } from "./task-rows.js";
 
 export { LEAD_COLUMN } from "./tokens/space.js";
