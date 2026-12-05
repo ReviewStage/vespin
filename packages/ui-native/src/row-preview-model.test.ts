@@ -1,5 +1,3 @@
-// row-preview-model.test.ts -- a pull request's chip lifts what the app holds of it: its key and the title its link was written with where it holds nothing, GitHub's answer where it read one, and how its checks went only where one of the task's agents opened it.
-
 import { CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { type LinkStanding, PULL_REQUEST_MOMENT } from "@repo/features/link-standing-model";
 import { LINK_CHIP, linkChipOf, mentionWrittenTitle } from "@repo/features/mention-link";
@@ -8,7 +6,6 @@ import { pullRequestChipPreview } from "./row-preview-model.js";
 
 const PAGE = "https://github.com/ada/relay/pull/131";
 
-/** The title a link to `PAGE` was written with, as its chip reads it. */
 function writtenOf(label: string): string | undefined {
   const chip = linkChipOf(label, PAGE, null);
 
@@ -17,7 +14,6 @@ function writtenOf(label: string): string | undefined {
     : undefined;
 }
 
-/** What GitHub answered of `PAGE`, which says nothing of its checks. */
 const STANDING: LinkStanding = {
   key: "relay#131",
   title: "Resend an expired invite",
@@ -37,7 +33,6 @@ const STANDING: LinkStanding = {
   opener: { login: "octo-dev", bot: false },
 };
 
-/** The same pull request as the task's agent's row holds it, which alone says how its checks went. */
 const SYNCED = {
   number: 131,
   title: "Let an owner resend an expired invite",

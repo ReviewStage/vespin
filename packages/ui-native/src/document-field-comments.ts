@@ -1,6 +1,10 @@
-import { type DescriptionBlock, descriptionBlocks } from "@repo/features/description-blocks";
-import type { DocumentBlock } from "@repo/features/document-blocks";
-import type { NativeCommentMark } from "./document-field-native.js";
+import {
+  type DescriptionBlock,
+  descriptionBlocks,
+  drawnSpans,
+} from "@repo/features/description-blocks";
+import { BLOCK_KIND, type DocumentBlock, LIST_MARKER } from "@repo/features/document-blocks";
+import type { NativeCommentMark, NativeDocumentLine } from "./document-field-native.js";
 
 interface CommentPlace {
   readonly from: number;
@@ -14,12 +18,17 @@ export interface DocumentComments {
   readonly threads: readonly { readonly at: number; readonly onOpen: () => void }[];
   readonly heard: (count: number) => string;
   readonly onBlockComment: (place: CommentPlace) => void;
+  readonly marked?:
+    | readonly { readonly from: number; readonly to: number; readonly id: string }[]
+    | undefined;
+  readonly onOpenMarked?: ((id: string) => void) | undefined;
 }
 
 export interface BlockSpan {
   readonly from: number;
   readonly to: number;
   readonly block: number | undefined;
+  readonly key: number;
 }
 
 export interface WrittenSpans {
@@ -28,6 +37,8 @@ export interface WrittenSpans {
 }
 
 const KEPT_WRITES = 8;
+
+const OBJECT_CHARACTER = "\uFFFC";
 
 function piecesSpans(
   pieces: readonly string[],
@@ -39,7 +50,7 @@ function piecesSpans(
     const from = at;
     at += piece.length;
 
-    return { from, to: at, block: blocks[index] };
+    return { from, to: at, block: blocks[index], key: index };
   });
 }
 
@@ -122,6 +133,16 @@ export function commentableBlocks(
   );
 }
 
+export function drawnBlockSpans(
+  markdown: string,
+  opened: WrittenSpans,
+  written: readonly WrittenSpans[] | undefined,
+): readonly BlockSpan[] | undefined {
+  const shown = written === undefined ? opened : written[0];
+
+  return shown?.markdown === markdown ? shown.spans : undefined;
+}
+
 export function anchoredSpans(
   markdown: string,
   opened: WrittenSpans,
@@ -130,4 +151,81 @@ export function anchoredSpans(
   if (markdown === opened.markdown) return opened.spans;
 
   return written.find((each) => each.markdown === markdown)?.spans;
+}
+
+function drawnKind(line: NativeDocumentLine): string {
+  const listed =
+    line.kind === BLOCK_KIND.BULLET_LIST ||
+    line.kind === BLOCK_KIND.ORDERED_LIST ||
+    line.kind === BLOCK_KIND.TASK_LIST;
+
+  if (!listed || (line.depth ?? 0) <= 0) return line.kind;
+
+  if (line.marker === LIST_MARKER.ORDERED) return BLOCK_KIND.ORDERED_LIST;
+
+  return line.marker === LIST_MARKER.TASK ? BLOCK_KIND.TASK_LIST : BLOCK_KIND.BULLET_LIST;
+}
+
+function drawnLine(line: NativeDocumentLine): string {
+  const kind = drawnKind(line);
+  const box = kind === BLOCK_KIND.TASK_LIST ? `${OBJECT_CHARACTER} ` : "";
+  const rule = kind === BLOCK_KIND.RULE ? OBJECT_CHARACTER : "";
+
+  return (
+    box + rule + line.runs.map((run) => ("text" in run ? run.text : OBJECT_CHARACTER)).join("")
+  );
+}
+
+export interface DrawnDocument {
+  readonly text: string;
+  readonly blocks: ReadonlyMap<number, { readonly from: number; readonly to: number }>;
+}
+
+export function drawnDocument(lines: readonly NativeDocumentLine[]): DrawnDocument {
+  const blocks = new Map<number, { from: number; to: number }>();
+  let text = "";
+
+  lines.forEach((line, at) => {
+    const from = text.length;
+    text += drawnLine(line);
+    const held = blocks.get(line.block);
+    blocks.set(line.block, { from: held?.from ?? from, to: text.length });
+
+    if (at < lines.length - 1) text += "\n";
+  });
+
+  return { text, blocks };
+}
+
+export function markedDrawn(
+  markdown: string,
+  blocks: readonly BlockSpan[],
+  drawn: DrawnDocument,
+  marked: readonly { readonly from: number; readonly to: number; readonly id: string }[],
+): readonly { readonly from: number; readonly to: number; readonly id: string }[] {
+  return blocks.flatMap((block) => {
+    const at = drawn.blocks.get(block.key);
+    const on = marked.filter((span) => span.from < block.to && span.to > block.from);
+
+    if (at === undefined || on.length === 0) return [];
+
+    const local = on.map((span) => ({
+      from: Math.max(span.from, block.from) - block.from,
+      to: Math.min(span.to, block.to) - block.from,
+    }));
+
+    const placed = drawnSpans(
+      markdown.slice(block.from, block.to),
+      drawn.text.slice(at.from, at.to),
+      local,
+    );
+
+    return on.flatMap((span, index) => {
+      const range = placed[index];
+
+      return range === undefined
+        ? []
+        : [{ from: at.from + range.from, to: at.from + range.to, id: span.id }];
+    });
+  });
 }

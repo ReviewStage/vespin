@@ -1,6 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { accountExperimentOn, readAccountPreferences } from "@repo/database/models/account-store";
-import { machineOwnerOf } from "@repo/database/models/machine-command-store";
+import { readAccountPreferences } from "@repo/database/models/account-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import {
   graduatedOnSince,
@@ -44,16 +43,12 @@ export function descriptionsDatedFrom(
 
 export interface ExperimentsOn {
   readonly replyButtonsOn: boolean;
-  readonly computerUseOn: boolean;
   readonly inboxOn: boolean;
-  readonly customMcpServersOn: boolean;
 }
 
 export const NO_EXPERIMENT_ON: ExperimentsOn = {
   replyButtonsOn: false,
-  computerUseOn: false,
   inboxOn: false,
-  customMcpServersOn: false,
 };
 
 export interface ExperimentsOf {
@@ -78,15 +73,10 @@ function inboxKeeperOf(agent: ExperimentsOf) {
 export function experimentsReadIn(
   agent: ExperimentsOf,
 ): Effect.Effect<Option.Option<ExperimentsOn>, never, DatabaseServices> {
-  const target = { userId: agent.userId, conversationId: agent.conversationId };
-
   return Effect.all(
     [
       workspaceExperimentsOf(agent.organizationId),
       readAccountPreferences(agent.userId),
-      Effect.flatMap(machineOwnerOf(target), (owner) =>
-        accountExperimentOn(owner, EXPERIMENT.COMPUTER_USE),
-      ),
       Effect.flatMap(inboxKeeperOf(agent), (keeper) =>
         keeper === agent.userId
           ? Effect.succeed(Option.none())
@@ -95,15 +85,13 @@ export function experimentsReadIn(
     ],
     { concurrency: "unbounded" },
   ).pipe(
-    Effect.map(([standings, starter, computerUseOn, assignee]) => {
+    Effect.map(([standings, starter, assignee]) => {
       const on = (experiment: WorkspaceExperiment) =>
         standings.some((standing) => standing.experiment === experiment && standing.on);
 
       return Option.some({
         replyButtonsOn: on(EXPERIMENT.REPLY_BUTTONS),
-        computerUseOn,
         inboxOn: Option.getOrElse(assignee, () => starter)?.preferences.inbox ?? true,
-        customMcpServersOn: on(EXPERIMENT.CUSTOM_MCP_SERVERS),
       });
     }),
     Effect.tapError(logStoreFailure),

@@ -85,7 +85,6 @@ const DRIVE_CODE = {
 
 const OWN_DRIVE_SUFFIX = "-drive";
 
-/** The longest drive name Vercel holds, and the digest that ends one cut to fit it. */
 const DRIVE_NAME = { MOST: 64, DIGEST: 16 } as const;
 
 const AGAIN_STATUS = { TOO_MANY_REQUESTS: 429, SERVER_ERROR: 500 } as const;
@@ -462,16 +461,6 @@ async function madeUser(
   if (closed.exitCode !== 0) throw new Error(`${user.homeDir} could not be closed`);
 }
 
-/**
- * A drive's name as Vercel holds it, which every name this module hands
- * Drive goes through: the name itself where it fits Vercel's 64 characters,
- * as every name made without a deployment's prefix does, so a standing drive
- * keeps its name; else its head cut short and closed with a digest of the
- * whole, so a longer name still names one drive, and the same one each time.
- * Note that we fit here rather than where a name is made, because a
- * Preview's namespace and the own drive's suffix are each added in a layer
- * that cannot see the other.
- */
 function driveNameOf(name: string): string {
   if (name.length <= DRIVE_NAME.MOST) return name;
   const digest = createHash("sha256").update(name).digest("hex").slice(0, DRIVE_NAME.DIGEST);
@@ -718,6 +707,35 @@ function commandParams(ask: CommandAsk) {
     cmd: ask.command,
     args: [...ask.args],
     ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
+  };
+}
+
+const AS_USER_ENTRY = 'cd "$1" || exit 1; shift; exec "$@"';
+
+function asUserParams(
+  ask: CommandAsk,
+  user: { readonly username: string; readonly homeDir: string },
+) {
+  const env = { ...ask.env };
+  const names = Object.keys(env);
+
+  return {
+    cmd: "sudo",
+    args: [
+      "-n",
+      "-u",
+      user.username,
+      ...(names.length === 0 ? [] : [`--preserve-env=${names.join(",")}`]),
+      "--",
+      "bash",
+      "-c",
+      AS_USER_ENTRY,
+      "bash",
+      ask.cwd ?? user.homeDir,
+      ask.command,
+      ...ask.args,
+    ],
+    env,
   };
 }
 
@@ -1213,9 +1231,8 @@ function vercelSandbox(
         on(SANDBOX_CALL.CMD, target, async (session, signal, sandbox) => {
           const command =
             "user" in ask
-              ? await sandbox.asUser(ask.user).runCommand({
-                  ...commandParams(ask),
-                  ...(ask.env === undefined ? undefined : { env: { ...ask.env } }),
+              ? await session.runCommand({
+                  ...asUserParams(ask, sandbox.asUser(ask.user)),
                   detached: true,
                   stdin: true,
                   signal,

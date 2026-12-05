@@ -30,24 +30,6 @@ const FLIP_WORDS = {
     off: (workspace: string) =>
       `Stops agents in ${workspace} from making suggestions, draws the ones already in replies as plain links, and stops any from being sent.`,
   },
-  [EXPERIMENT.HARNESS_SWITCH]: {
-    on: (workspace: string) =>
-      `Lets members in ${workspace} move an agent to another provider's model mid-chat; it continues in a new session that carries the chat so far.`,
-    off: (workspace: string) =>
-      `Stops agents in ${workspace} from moving to another provider's model; an agent already moved stays on the one it moved to.`,
-  },
-  [EXPERIMENT.GEMINI]: {
-    on: (workspace: string) =>
-      `Lets members in ${workspace} start agents on Gemini's models, each on their own Gemini API key.`,
-    off: (workspace: string) =>
-      `Stops members in ${workspace} from starting agents on Gemini's models; a Gemini agent already there finishes the turn it is on, then takes no message until it is on again.`,
-  },
-  [EXPERIMENT.CUSTOM_MCP_SERVERS]: {
-    on: (workspace: string) =>
-      `Lets members in ${workspace} add their own remote MCP servers as integrations for their agents in ${workspace}.`,
-    off: (workspace: string) =>
-      `Stops agents in ${workspace} from using members' own MCP servers; the servers stay saved until it is on again.`,
-  },
 } as const satisfies Record<
   WorkspaceExperiment,
   { readonly on: (workspace: string) => string; readonly off: (workspace: string) => string }

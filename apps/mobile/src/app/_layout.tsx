@@ -13,7 +13,7 @@ import {
 } from "@repo/ui-native";
 import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
-import { useEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo } from "react";
 import { useColorScheme } from "react-native";
 import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
@@ -25,8 +25,10 @@ import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
 import { useFeedStandsAlone } from "../place-standing.js";
+import { forgetRetiredSettings } from "../retired-settings.js";
 import { notePick } from "../row-picks.js";
-import { AppSidebarPane, useComposeAction } from "../screens/app-sidebar.js";
+import { AppSidebarPane } from "../screens/app-sidebar.js";
+import { AgentListProvider } from "../screens/dms-screens.js";
 import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
 import { SidebarTasksProvider } from "../screens/task-screens.js";
 import { ServiceReachedByPhone } from "../service-reached.js";
@@ -87,7 +89,6 @@ function AppFrame() {
 function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
   const feedAlone = useFeedStandsAlone();
   const sidebar = useSplitSidebar(feedAlone);
-  const compose = useComposeAction();
   const inspector = useInspectorProps();
   const widths = useColumnWidths(feedAlone);
 
@@ -106,7 +107,7 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
   };
 
   return (
-    <SplitSidebarProvider sidebar={sidebar} compose={compose}>
+    <SplitSidebarProvider sidebar={sidebar}>
       <SplitView
         ref={keepSplitHost}
         onDisplayModeWillChange={sidebar.props.onDisplayModeWillChange}
@@ -151,6 +152,8 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
 }
 
 function KeptScreens() {
+  useLayoutEffect(() => noteLaunchPhase(LAUNCH_PHASE.COMMITTED), []);
+
   return (
     <KeepingProvider keeping={useKeeping()}>
       <ChipMarkProvider markOf={useChipMarks()}>
@@ -159,7 +162,9 @@ function KeptScreens() {
             <RowPickContext value={notePick}>
               <KeyHeardContext value={noteKey}>
                 <MentionSourceProvider>
-                  <AppFrame />
+                  <AgentListProvider>
+                    <AppFrame />
+                  </AgentListProvider>
                 </MentionSourceProvider>
               </KeyHeardContext>
             </RowPickContext>
@@ -174,6 +179,7 @@ function RootLayout() {
   const dark = useColorScheme() === "dark";
   const colors = useColors();
   const theme = useMemo(() => navigationTheme(colors, dark), [colors, dark]);
+  useEffect(forgetRetiredSettings, []);
 
   return (
     <ThemeProvider value={theme}>

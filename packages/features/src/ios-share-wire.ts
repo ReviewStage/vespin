@@ -2,15 +2,7 @@ import { Schema as EffectSchema, Option } from "effect";
 import { type ClientIdentity, clientHeaders } from "./client-identity.js";
 import { managerFaceSchema } from "./manager-face.js";
 import { MODEL_PROVIDER } from "./models-wire.js";
-import { TASK_STATUS, type TaskSummary } from "./task-wire.js";
-import { newestRepositories, workspaceReaches } from "./tasks-model.js";
-import type { Workspace } from "./workspace-wire.js";
-
-interface ShareWorkspace {
-  readonly id: string;
-  readonly name: string;
-  readonly repositories: readonly string[];
-}
+import { TASK_STATUS } from "./task-wire.js";
 
 interface ShareService {
   readonly origin: string;
@@ -41,14 +33,18 @@ const destinationName = EffectSchema.String.check(
 
 const taskStatus = EffectSchema.Literals(Object.values(TASK_STATUS));
 
+const shareManagerDestinationSchema = EffectSchema.Struct({
+  kind: EffectSchema.Literal(SHARE_DESTINATION_KIND.MANAGER),
+  id: EffectSchema.String,
+  name: destinationName,
+  face: EffectSchema.optionalKey(managerFaceSchema),
+  at: EffectSchema.Number,
+});
+
+export type ShareManagerDestination = typeof shareManagerDestinationSchema.Type;
+
 const shareDestinationSchema = EffectSchema.Union([
-  EffectSchema.Struct({
-    kind: EffectSchema.Literal(SHARE_DESTINATION_KIND.MANAGER),
-    id: EffectSchema.String,
-    name: destinationName,
-    face: EffectSchema.optionalKey(managerFaceSchema),
-    at: EffectSchema.Number,
-  }),
+  shareManagerDestinationSchema,
   EffectSchema.Struct({
     kind: EffectSchema.Literal(SHARE_DESTINATION_KIND.AGENT),
     id: EffectSchema.String,
@@ -80,13 +76,18 @@ export type ShareDestination = typeof shareDestinationSchema.Type;
 
 export interface ShareDestinations {
   readonly workspaceId: string;
+  readonly chief?: ShareManagerDestination | undefined;
   readonly rows: readonly ShareDestination[];
+}
+
+interface ShareChief {
+  readonly id: string;
+  readonly workspaceName: string;
 }
 
 interface ShareSnapshot {
   readonly accountId: string;
-  readonly chosenWorkspaceId: string | undefined;
-  readonly workspaces: readonly ShareWorkspace[];
+  readonly chief?: ShareChief | undefined;
   readonly service: ShareService;
   readonly destinations?: ShareDestinations | undefined;
 }
@@ -113,8 +114,6 @@ const shareDraftSchema = EffectSchema.Struct({
   pictures: EffectSchema.optionalKey(
     EffectSchema.Array(EffectSchema.Literals(SHARE_DRAFT_PICTURE_FILES)),
   ),
-  workspaceId: EffectSchema.optionalKey(EffectSchema.String),
-  repository: EffectSchema.optionalKey(EffectSchema.String),
   destinations: EffectSchema.optionalKey(
     EffectSchema.Array(EffectSchema.String).check(
       EffectSchema.isMaxLength(SHARE_DRAFT_MAX_DESTINATIONS),
@@ -125,7 +124,6 @@ const shareDraftSchema = EffectSchema.Struct({
       EffectSchema.makeFilter((keys) => Object.keys(keys).length <= SHARE_DRAFT_MAX_DESTINATIONS),
     ),
   ),
-  taskId: EffectSchema.optionalKey(EffectSchema.String),
   keptAt: EffectSchema.Number,
 });
 
@@ -151,20 +149,13 @@ const shareServiceSchema = EffectSchema.Struct({
 
 const shareSnapshotReadSchema = EffectSchema.Struct({
   accountId: EffectSchema.String,
-  chosenWorkspaceId: EffectSchema.optionalKey(EffectSchema.String),
-  workspaces: EffectSchema.Array(
-    EffectSchema.Struct({
-      id: EffectSchema.String,
-      name: EffectSchema.String,
-      repositories: EffectSchema.Array(EffectSchema.String),
-    }),
-  ),
   service: shareServiceSchema,
   destinations: EffectSchema.optionalKey(EffectSchema.Unknown),
 });
 
 const shareDestinationsSchema = EffectSchema.Struct({
   workspaceId: EffectSchema.String,
+  chief: EffectSchema.optionalKey(shareManagerDestinationSchema),
   rows: EffectSchema.Array(shareDestinationSchema),
 });
 
@@ -176,8 +167,6 @@ const decodeDestinations = EffectSchema.decodeUnknownOption(shareDestinationsSch
 
 export interface ShareSnapshotRead {
   readonly accountId: string;
-  readonly chosenWorkspaceId: string | undefined;
-  readonly workspaces: readonly ShareWorkspace[];
   readonly service: ShareService;
   readonly destinations: ShareDestinations | undefined;
 }
@@ -189,8 +178,6 @@ export function shareSnapshotRead(json: string): ShareSnapshotRead | undefined {
 
   return {
     accountId: read.accountId,
-    chosenWorkspaceId: read.chosenWorkspaceId,
-    workspaces: read.workspaces,
     service: read.service,
     destinations: Option.getOrUndefined(decodeDestinations(read.destinations)),
   };
@@ -202,25 +189,12 @@ export function shareDraftOf(json: string, accountId: string): ShareDraft | unde
   return Option.isSome(read) && read.value.accountId === accountId ? read.value : undefined;
 }
 
-function workspaceRepositories(
-  workspace: Workspace,
-  recent: readonly string[],
-  listed: readonly string[] | undefined,
-): readonly string[] {
-  const reached = recent.filter(
-    (repository) =>
-      workspaceReaches(workspace, repository) &&
-      (listed === undefined || listed.includes(repository)),
-  );
-
-  return [...new Set([...reached, ...(listed ?? [])])];
-}
-
 const keptDestinationsSchema = EffectSchema.Struct({
   accountId: EffectSchema.String,
   destinations: EffectSchema.optionalKey(
     EffectSchema.Struct({
       workspaceId: EffectSchema.String,
+      chief: EffectSchema.optionalKey(shareManagerDestinationSchema),
       rows: EffectSchema.Array(shareDestinationSchema),
     }),
   ),
@@ -243,23 +217,17 @@ export function snapshotDestinationsOf(
 
 export function shareSnapshotOf(
   accountId: string,
-  chosenWorkspaceId: string | undefined,
-  workspaces: readonly Workspace[],
-  tasks: readonly Pick<TaskSummary, "id" | "repository" | "createdAt">[],
-  listedOf: (workspaceId: string) => readonly string[] | undefined,
+  workspaceName: string | undefined,
   service: { readonly origin: string; readonly client: ClientIdentity },
-  destinations?: ShareDestinations,
+  destinations: ShareDestinations | undefined,
 ): ShareSnapshot {
-  const recent = newestRepositories(tasks);
+  const chief = destinations?.chief;
 
   return {
     accountId,
-    chosenWorkspaceId,
-    workspaces: workspaces.map((workspace) => ({
-      id: workspace.id,
-      name: workspace.name,
-      repositories: workspaceRepositories(workspace, recent, listedOf(workspace.id)),
-    })),
+    ...(chief === undefined || workspaceName === undefined
+      ? undefined
+      : { chief: { id: chief.id, workspaceName } }),
     service: { origin: service.origin, headers: clientHeaders(service.client) },
     ...(destinations === undefined ? undefined : { destinations }),
   };

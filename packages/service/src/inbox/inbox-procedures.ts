@@ -30,7 +30,7 @@ import {
 import { MESSAGE_CHANNEL, THREAD_LINE_EVENT, type ThreadLineMetadata } from "@repo/wire";
 import type { LanguageModel } from "ai";
 import { Effect, Option } from "effect";
-import { type AccountResolving, controlsAgent } from "../agents/agent-reach.js";
+import type { AccountResolving } from "../agents/agent-reach.js";
 import {
   accountInboxPast,
   agentInboxPast,
@@ -579,7 +579,6 @@ export const startAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  if (!controlsAgent(userId, agent.value)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   const { userId: starterId, taskId } = agent.value;
 
   const written = yield* hostedStoreOrUnavailable(

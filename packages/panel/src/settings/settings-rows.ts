@@ -3,9 +3,7 @@ import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { workspaceExperimentChoices } from "@repo/host/app-state-reads";
 import {
-  EXPERIMENT,
   type ExperimentChoices,
-  experimentOn,
   experimentsIn,
   HOST_CAPABILITY,
   type HostCapability,
@@ -105,15 +103,5 @@ export function settingsRowsInput({
     capabilities,
     workspace: shown,
     billing,
-    geminiKey:
-      accountDrawn &&
-      (workspace?.workspaces ?? []).some((each) =>
-        experimentOn(workspaceExperimentChoices([each], each.id), EXPERIMENT.GEMINI),
-      ),
-    customMcpServers:
-      accountDrawn &&
-      (workspace?.workspaces ?? []).some((each) =>
-        experimentOn(workspaceExperimentChoices([each], each.id), EXPERIMENT.CUSTOM_MCP_SERVERS),
-      ),
   };
 }

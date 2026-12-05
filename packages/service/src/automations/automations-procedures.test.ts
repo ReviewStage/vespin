@@ -42,6 +42,7 @@ import {
   automationWorkspaceRunsAnswerSchema,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
+import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
@@ -189,12 +190,18 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
         readonly method?: string;
         readonly body?: unknown;
         readonly cookie?: string;
+        readonly apiVersion?: number;
       } = {},
     ) =>
       Effect.gen(function* () {
         const headers = new Headers({ "content-type": "application/json" });
 
         if (bearer !== undefined) headers.set("authorization", `Bearer ${bearer}`);
+
+        if (init.apiVersion !== undefined) {
+          headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.DESKTOP}/0.50.0`);
+          headers.set(CLIENT_HEADER.API_VERSION, String(init.apiVersion));
+        }
 
         if (init.cookie !== undefined) headers.set("cookie", init.cookie);
         const sent = init.body === undefined ? undefined : JSON.stringify(init.body);
@@ -286,6 +293,51 @@ const pausedByAnOlderBuild = (id: string) =>
   );
 
 it.layer(getTestDB())("the automation routes", (it) => {
+  it.effect(
+    "keeps a member's own server off where an API 13 client's action drops it, and takes an API 14 client's action as it stands",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, ask } = yield* openAccounts;
+
+        const { automation } = readAnswer(
+          automationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+            method: "POST",
+            body: {
+              ...weekdays(task.workspaceId),
+              action: {
+                kind: AUTOMATION_ACTION.AGENT,
+                prompt: PROMPT,
+                disabledServers: ["linear", "tracker"],
+              },
+            },
+          }),
+        );
+
+        const changed = (servers: readonly string[], apiVersion: number) =>
+          Effect.map(
+            ask(automationPath(automation.id), owner, {
+              method: "PATCH",
+              apiVersion,
+              body: {
+                action: {
+                  kind: AUTOMATION_ACTION.AGENT,
+                  prompt: "Triage the newest issue.",
+                  disabledServers: servers,
+                },
+              },
+            }),
+            (answer) =>
+              readAnswer(automationAnswerSchema, HOSTED_HTTP_STATUS.OK, answer).automation.action
+                .disabledServers,
+          );
+
+        assert.deepEqual(yield* changed(["linear"], 13), ["linear", "tracker"]);
+        assert.deepEqual(yield* changed(["linear"], 14), ["linear"]);
+      }),
+  );
+
   it.effect(
     "an automation on a workspace is refused for an account outside it, one naming a plan, not naming its repositories, on a repository its installation does not reach, or on a GitHub event with no repository, and is made on a GitHub event, and in no repository on any other trigger",
     () =>
@@ -841,7 +893,7 @@ it.layer(getTestDB())("the automation routes", (it) => {
   );
 
   it.effect(
-    "a teammate's Run now of the owner's workspace automation over a session cookie starts its agent, the creator's, through its harness acting for that creator, whose plan or key pays",
+    "a teammate changes and runs the owner's personal automation over a session cookie, and the run starts the creator's agent through its harness acting for that creator, whose plan or key pays",
     () =>
       Effect.gen(function* () {
         const { owner, other, task, ask, openedAs } = yield* openAccounts;
@@ -852,9 +904,17 @@ it.layer(getTestDB())("the automation routes", (it) => {
           HOSTED_HTTP_STATUS.CREATED,
           yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
             method: "POST",
-            body: { ...weekdays(task.workspaceId), scope: AUTOMATION_SCOPE.WORKSPACE },
+            body: weekdays(task.workspaceId),
           }),
         );
+
+        const renamed = yield* ask(automationPath(automation.id), undefined, {
+          method: "PATCH",
+          body: { name: "Renamed by a teammate" },
+          cookie: sessionCookieOf(other),
+        });
+
+        assert.equal(renamed.status, HOSTED_HTTP_STATUS.OK);
 
         const { run } = readAnswer(
           automationRunAnswerSchema,
@@ -1001,21 +1061,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
               .toSorted(),
           );
 
-        const patch = (by: string, id: string, body: WireBoundaryInput) =>
-          Effect.map(
-            ask(automationPath(id), by, { method: "PATCH", body }),
-            (answer) => answer.status,
-          );
-
-        const runNow = (by: string, id: string) =>
-          Effect.map(
-            ask(automationRunPath(id), by, {
-              method: "POST",
-              body: { idempotencyKey: randomUUID() },
-            }),
-            (answer) => answer.status,
-          );
-
         const remove = (by: string, id: string) =>
           Effect.map(ask(automationPath(id), by, { method: "DELETE" }), (answer) => answer.status);
 
@@ -1028,44 +1073,10 @@ it.layer(getTestDB())("the automation routes", (it) => {
 
         const leavers = yield* make(member, weekdays(task.workspaceId));
 
-        assert.deepEqual(yield* listed(member), [shared.id, leavers.id].toSorted());
-        assert.deepEqual(
-          yield* listed(admin),
-          [personal.id, shared.id, leavers.id].toSorted(),
-          "owners and admins see every automation of the workspace",
-        );
-        assert.deepEqual(
-          [
-            yield* patch(member, shared.id, { name: "Renamed by a member" }),
-            yield* patch(member, shared.id, { enabled: false }),
-            yield* runNow(member, shared.id),
-            yield* runNow(member, personal.id),
-            yield* remove(member, shared.id),
-          ],
-          [
-            HOSTED_HTTP_STATUS.FORBIDDEN,
-            HOSTED_HTTP_STATUS.OK,
-            HOSTED_HTTP_STATUS.CREATED,
-            HOSTED_HTTP_STATUS.NOT_FOUND,
-            HOSTED_HTTP_STATUS.FORBIDDEN,
-          ],
-          "a member runs and pauses the workspace's, changes and deletes none, and never sees a personal one",
-        );
-        assert.deepEqual(
-          [
-            yield* patch(admin, shared.id, { name: "Renamed by an admin" }),
-            yield* patch(admin, personal.id, { name: "Not theirs to change" }),
-            yield* patch(admin, personal.id, { enabled: false }),
-            yield* runNow(admin, personal.id),
-          ],
-          [
-            HOSTED_HTTP_STATUS.OK,
-            HOSTED_HTTP_STATUS.FORBIDDEN,
-            HOSTED_HTTP_STATUS.OK,
-            HOSTED_HTTP_STATUS.FORBIDDEN,
-          ],
-          "an admin changes the workspace's, and pauses but neither changes nor runs a personal one",
-        );
+        const everyone = [personal.id, shared.id, leavers.id].toSorted();
+
+        assert.deepEqual(yield* listed(member), everyone);
+        assert.deepEqual(yield* listed(admin), everyone);
 
         yield* leaveWorkspace(task.workspaceId, member);
         assert.deepEqual(yield* listed(member), [], "a creator who left reaches nothing of theirs");

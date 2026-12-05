@@ -13,12 +13,12 @@ import { Slot, usePathname, useRouter, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { useEffect, useState } from "react";
 import { useAccountFiles } from "../../../account-files.js";
+import { hearChiefQuickAction, useChiefAsks } from "../../../agents/chief-ask.js";
 import { useDmsBadge } from "../../../agents/use-dms.js";
 import { useInboxChoosingOn } from "../../../inbox/inbox-choosing.js";
 import { useInboxShown, useKeepInboxShown } from "../../../inbox/inbox-shown.js";
 import { useInboxTabBadge } from "../../../inbox/use-inbox-feed.js";
 import { useMemberPicturesFollow } from "../../../member-pictures.js";
-import { useNewTaskAfterSetup } from "../../../setup/setup-place.js";
 import { APP_SIDEBAR, useSidebarChoiceLapse } from "../../../sidebar-shown.js";
 import { SPLIT_TAB } from "../../../split-route.js";
 import { useTabSurfaceOpen } from "../../../surface-open.js";
@@ -58,8 +58,8 @@ function useTabsKept(): readonly string[] {
   useMemberPicturesFollow();
   useAccountFiles();
   useSidebarChoiceLapse();
-  useNewTaskAfterSetup();
-  useQuickActionRouting();
+  useChiefAsks();
+  useQuickActionRouting(hearChiefQuickAction);
   const segments: readonly string[] = useSegments();
   useTabSurfaceOpen(iosTabOfGroup(tabGroupOf(segments)));
   useKeepStandingTab();
@@ -121,7 +121,7 @@ function AppTabs() {
           {iconOnly ? IOS_PLACE_WORDS.HOME : IOS_PLACE_WORDS.TASKS}
         </NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="(dms)" accessibilityLabel={IOS_PLACE_WORDS.DMS} testID="dms-tab">
+      <NativeTabs.Trigger name="(dms)" accessibilityLabel={IOS_PLACE_WORDS.DMS} testID="agents-tab">
         <NativeTabs.Trigger.Icon xcasset={GLYPH.DMS} />
         <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.DMS}</NativeTabs.Trigger.Label>
         {unreadDms === 0 ? null : (

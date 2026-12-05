@@ -8,7 +8,6 @@ public protocol ShareExtensionHost: AnyObject {
   func accessToken() -> String?
   func picture(_ path: String) -> String?
   func keepDraft(_ json: String, pictures: [String]) -> Bool
-  func notify(id: String, title: String, body: String, payload: [String: Any]) async -> Bool
   func setBar(title: String, search: String, close: String)
   func drawn()
   func finish()
@@ -68,11 +67,6 @@ public final class ShareExtensionModule: Module {
 
     AsyncFunction("keepDraft") { (json: String, pictures: [String]) async -> Bool in
       await ShareExtensionBridge.host?.keepDraft(json, pictures: pictures) ?? false
-    }
-
-    AsyncFunction("notify") {
-      (id: String, title: String, body: String, payload: [String: Any]) async -> Bool in
-      await ShareExtensionBridge.host?.notify(id: id, title: title, body: body, payload: payload) ?? false
     }
 
     AsyncFunction("setBar") { (title: String, search: String, close: String) async in

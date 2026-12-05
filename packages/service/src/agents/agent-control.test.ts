@@ -67,41 +67,6 @@ const openTokenAgent = Effect.gen(function* () {
 
 it.layer(SUITE)("an agent on its starter's own GitHub token", (it) => {
   it.effect(
-    "a teammate who sees it is refused its messages and a start from it, and a teammate who keeps no token reaches it not at all",
-    () =>
-      Effect.gen(function* () {
-        const { reader, tokenless, task, agent } = yield* openTokenAgent;
-        const agentSessions = yield* routedSessions<TypedTurn>(reader);
-
-        const steer = (userId: string) =>
-          steerAgent(agentSessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, {
-            text: "Carry on.",
-            clientKey: randomUUID(),
-            sender: { kind: MESSAGE_SENDER.MEMBER, userId },
-          });
-
-        const startFrom = (userId: string, messageId?: string) =>
-          startFromOf(
-            userId,
-            { taskId: task.id },
-            { agentId: agent.id, ...(messageId === undefined ? undefined : { messageId }) },
-            [],
-            randomUUID(),
-          );
-
-        assert.ok(Option.isSome(yield* readAgent(reader, agent.id)));
-        assert.ok(Option.isNone(yield* readAgent(tokenless, agent.id)));
-        assert.deepEqual(yield* Effect.flip(steer(reader)), HOSTED_REFUSAL.NOT_PERMITTED);
-        assert.deepEqual(yield* Effect.flip(startFrom(reader)), HOSTED_REFUSAL.NOT_PERMITTED);
-        assert.deepEqual(
-          yield* Effect.flip(startFrom(reader, randomUUID())),
-          HOSTED_REFUSAL.NOT_PERMITTED,
-        );
-        assert.deepEqual(yield* Effect.flip(startFrom(tokenless)), HOSTED_REFUSAL.NOT_FOUND);
-      }).pipe(Effect.provide(NO_GITHUB)),
-  );
-
-  it.effect(
     "a teammate who reaches the agent but not its task's GitHub visibility is refused its messages and its pull requests",
     () =>
       Effect.gen(function* () {
@@ -156,7 +121,7 @@ it.layer(SUITE)("an agent on its starter's own GitHub token", (it) => {
 
 it.layer(SUITE)("an agent on its starter's own Mac", (it) => {
   it.effect(
-    "a teammate who sees it is refused its messages, but continues or forks it from the branch it pushed, reading nothing of the Mac",
+    "a teammate continues or forks it from the branch it pushed, reading nothing of the Mac",
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
@@ -184,15 +149,6 @@ it.layer(SUITE)("an agent on its starter's own Mac", (it) => {
         });
 
         const onMac = Option.getOrThrow(started).agent;
-        const agentSessions = yield* routedSessions<TypedTurn>(teammate);
-
-        const refused = yield* Effect.flip(
-          steerAgent(agentSessions, storeWriter({ tools: CODER_TOOL_SET }), teammate, onMac, {
-            text: "Carry on.",
-            clientKey: randomUUID(),
-            sender: { kind: MESSAGE_SENDER.MEMBER, userId: teammate },
-          }),
-        );
 
         const from = yield* startFromOf(
           teammate,
@@ -202,7 +158,6 @@ it.layer(SUITE)("an agent on its starter's own Mac", (it) => {
           randomUUID(),
         );
 
-        assert.deepEqual(refused, HOSTED_REFUSAL.NOT_PERMITTED);
         assert.deepEqual(from.told.work, {
           on: TAKEN_ON.COPY,
           copy: { copied: false, miss: SNAPSHOT_MISS.ON_DEVICE },

@@ -19,12 +19,6 @@ import { dueCheckListener } from "../due-checks/due-checks.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
 import { pushSettledTurn } from "./inbox-pushes.js";
 
-/**
- * A phone alert held while its member is at their desk, released by its own
- * timer: synthetic accounts, agents, and tokens; the test clock starts at the epoch.
- */
-
-/** A member whose one phone takes alerts only while they are away. */
 const memberAwayPhone = Effect.gen(function* () {
   const userId = `user-${randomUUID()}`;
   yield* (yield* Database)
@@ -42,7 +36,6 @@ const memberAwayPhone = Effect.gen(function* () {
   return userId;
 });
 
-/** An agent of the member's whose turn just failed, as the settled-turn push hears it. */
 const failedTurnOf = (userId: string) =>
   Effect.gen(function* () {
     const task = yield* startTask(userId, { name: "Relay" });

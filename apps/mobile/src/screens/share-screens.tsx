@@ -14,15 +14,12 @@ export interface ShareDraftOpened {
   readonly prompt: string;
   readonly destinations: readonly string[];
   readonly pictures: readonly string[] | undefined;
-  readonly repository: string | undefined;
   readonly keys: ReadonlyMap<string, string>;
-  readonly taskId: string | undefined;
 }
 
 interface KeyedWords {
   readonly words: string;
   readonly keys: Map<string, string>;
-  readonly taskId: string;
 }
 
 export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }) {
@@ -39,7 +36,6 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
   const [firstKeyed] = useState<KeyedWords>(() => ({
     words: draft.prompt,
     keys: new Map(draft.keys),
-    taskId: draft.taskId ?? randomUUID(),
   }));
 
   const keyed = useRef(firstKeyed);
@@ -59,18 +55,18 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
     if (destinations === undefined || sending || pictures.opening) return false;
 
     if (sent.trim() !== keyed.current.words.trim()) {
-      keyed.current = { words: sent, keys: new Map(), taskId: randomUUID() };
+      keyed.current = { words: sent, keys: new Map() };
     }
-
-    const { taskId } = keyed.current;
 
     const sends = shareSendsOf({
       to,
-      rows: destinations.rows,
+      rows:
+        destinations.chief === undefined
+          ? destinations.rows
+          : [destinations.chief, ...destinations.rows],
       text: sent,
       attachments: pictures.files ?? [],
       keyOf,
-      newTask: { taskId, workspaceId: destinations.workspaceId, repository: draft.repository },
     });
 
     setSending(true);

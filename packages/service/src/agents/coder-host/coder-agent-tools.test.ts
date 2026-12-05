@@ -16,7 +16,7 @@ import {
   recordAutomationRun,
 } from "@repo/database/models/automation-store";
 import { listRevisions } from "@repo/database/models/description-revisions";
-import { registerDevice } from "@repo/database/models/device-store";
+import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { queryManagerChat } from "@repo/database/models/manager-chat-messages";
 import { listMemories } from "@repo/database/models/memory-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
@@ -68,10 +68,10 @@ import {
 } from "@repo/features/automation-wire";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
-import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import {
   DESCRIPTION_ACTOR,
@@ -968,58 +968,62 @@ async function managerOn(userId: string, workspaceId: string): Promise<CallingAg
   return { ...target, sessionId: session };
 }
 
-test("start_agent from a Manager starts the agent as the member whose line opened its turn, and refuses one whose asker pays for none of the model rather than paying as the owner", async () => {
+test("a Manager on a turn a teammate opened acts as its own starter: the agent it starts, the memory it keeps, and the task it makes are the starter's, the task assigned to the teammate", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
-  const asker = agents.teammates.userId;
-  const keyless = await database.createUser();
-  await database.run(connectAgentApiKeys(keyless, { providers: [PROVIDER_KEY_PROVIDER.OPENAI] }));
-  await database.run(joinWorkspace(workspaceId, keyless));
   const manager = await managerOn(owner, workspaceId);
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), manager, agentSessions.services);
+  await database.run(openRunningTurn(manager, [{ member: agents.teammates.userId }]));
 
-  const start = (callId: string) =>
-    call(
-      AGENT_TOOL.START_AGENT,
-      {
-        ...CHOSEN,
-        runsOn: IN_THE_CLOUD,
-        taskId: tasks.invitations,
-        branch: DEFAULT_BRANCH,
-        prompt: "Write the migration that adds the invitation's expiry.",
-      },
-      callId,
-    );
-
-  await database.run(openRunningTurn(manager, [{ member: asker }]));
-  const askers = await storedStart(asker, await start("call-asked"));
-  assert.equal(askers.userId, asker);
-  assert.equal(agentSessions.sent.at(-1)?.headers.get(HEADER.ACCOUNT), asker);
-
-  await database.run(openRunningTurn(manager, [{ member: keyless }]));
-  assert.deepEqual(await start("call-keyless"), {
-    status: ACTION_RESULT_STATUS.REJECTED,
-    reason:
-      "Not started: an agent you start is Test User's, who asked for this work, and no subscription or API key of theirs pays for that model, and Vespin's key pays for no agent. Start it on a model whose provider they connected, or tell them to connect one in Settings › Agents.",
+  const started = await call(AGENT_TOOL.START_AGENT, {
+    ...CHOSEN,
+    runsOn: IN_THE_CLOUD,
+    taskId: tasks.invitations,
+    branch: DEFAULT_BRANCH,
+    prompt: "Write the migration that adds the invitation's expiry.",
   });
+
+  assert.equal((await storedStart(owner, started)).userId, owner);
+  assert.equal(agentSessions.sent.at(-1)?.headers.get(HEADER.ACCOUNT), owner);
+  const kept = await call(AGENT_TOOL.SAVE_MEMORY, { text: "Deploys go out from main." }, "keep");
+  assert.equal(kept.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(kept));
+  assert.deepEqual(
+    (await database.run(listMemories(workspaceId))).map((memory) => memory.userId),
+    [owner],
+  );
+
+  const made = await call(
+    AGENT_TOOL.CREATE_TASK,
+    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    "make",
+  );
+
+  assert.ok(isRecord(made.task) && isWireString(made.task.id), JSON.stringify(made));
+  const stored = Option.getOrThrow(await database.run(readTask(owner, made.task.id)));
+  assert.deepEqual(
+    [stored.ownerId, stored.task.assignee?.userId],
+    [owner, agents.teammates.userId],
+  );
 });
 
-test("start_agent naming another member's device is refused in words that name where to run it, starting nothing, and runs in the cloud once runsOn names it, kept as no pick of the member's", async () => {
+test("start_agent naming another member's Mac starts the agent there as that Mac's owner's, keeping no pick of either member's, whatever its terminal commands mode, and is refused by the Mac of someone who cannot see the task", async () => {
   const { workspaceId, agents } = await openWorkspaces();
+  const owner = agents.teammates.userId;
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
   const deviceId = randomUUID();
 
   const billing = await database.run(
     Effect.gen(function* () {
-      yield* registerDevice(agents.teammates.userId, {
+      yield* registerDevice(owner, {
         id: deviceId,
         name: "Studio",
         ...DEVICE_LAYOUT,
+        capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
       });
 
-      return yield* createTask(agents.teammates.userId, {
+      return yield* createTask(owner, {
         organizationId: workspaceId,
         name: "Metered billing",
         repository: RELAY_FULL_NAME,
@@ -1027,59 +1031,81 @@ test("start_agent naming another member's device is refused in words that name w
     }),
   );
 
-  assert.deepEqual(
-    await call(AGENT_TOOL.START_AGENT, {
-      ...CHOSEN,
-      taskId: billing.id,
-      branch: DEFAULT_BRANCH,
-      prompt: "Bill by seat.",
-      runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
-    }),
-    {
-      status: ACTION_RESULT_STATUS.REJECTED,
-      reason:
-        'Not started: it would run on Studio. Only Test User can start agents on it, so ask them to, or start it in the cloud with runsOn {"machine":"vercel"}.',
-    },
-  );
-  assert.equal(agentSessions.sent.length, 0, "nothing was started, in the cloud or anywhere");
+  const start = (callId: string) =>
+    call(
+      AGENT_TOOL.START_AGENT,
+      {
+        ...CHOSEN,
+        taskId: billing.id,
+        branch: DEFAULT_BRANCH,
+        prompt: "Bill by seat.",
+        runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
+      },
+      callId,
+    );
 
-  const inCloud = await call(
+  await database.run(
+    saveCommandDeviceSettings(owner, deviceId, {
+      commandMode: MACHINE_COMMAND_MODE.NEVER,
+      alwaysAllowedApps: [],
+    }),
+  );
+  const onTheirMac = await storedStart(owner, await start("call-never"));
+
+  assert.deepEqual(
+    [onTheirMac.userId, onTheirMac.machine, onTheirMac.deviceId],
+    [owner, AGENT_MACHINE.DEVICE, deviceId],
+  );
+  assert.ok(Option.isNone(await database.run(readRunsOnPick(owner))));
+  assert.ok(Option.isNone(await database.run(readRunsOnPick(agents.caller.userId))));
+
+  const outsider = await database.createUser();
+  const outsidersMac = randomUUID();
+  await database.run(
+    Effect.gen(function* () {
+      yield* registerDevice(outsider, {
+        id: outsidersMac,
+        name: "Attic",
+        ...DEVICE_LAYOUT,
+        capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
+      });
+    }),
+  );
+
+  const unseen = await call(
     AGENT_TOOL.START_AGENT,
     {
       ...CHOSEN,
       taskId: billing.id,
       branch: DEFAULT_BRANCH,
       prompt: "Bill by seat.",
-      runsOn: { machine: AGENT_MACHINE.VERCEL },
+      runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: outsidersMac },
     },
-    "call-in-cloud",
+    "call-unseen",
   );
 
-  assert.equal(inCloud.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(inCloud));
-  assert.ok(isRecord(inCloud.agent) && isWireString(inCloud.agent.id), JSON.stringify(inCloud));
-
-  const stored = Option.getOrThrow(
-    await database.run(readAgent(agents.caller.userId, inCloud.agent.id)),
+  assert.equal(unseen.status, ACTION_RESULT_STATUS.REJECTED);
+  assert.match(
+    String(unseen.reason),
+    /^Not started: it would run on Attic, and .* cannot see where the agent would work/u,
   );
-
-  assert.deepEqual([stored.machine, stored.deviceId ?? null], [AGENT_MACHINE.VERCEL, null]);
-  assert.equal(agentSessions.sent.length, 1);
-  assert.ok(Option.isNone(await database.run(readRunsOnPick(agents.caller.userId))));
 });
 
-test("start_agent naming a device by its name runs on the caller's member's own device of that name, any case, and refuses a name that matches more than one of theirs, or only a teammate's, listing only their own devices", async () => {
+test("start_agent naming a device by its name runs on the caller's member's own device of that name, any case, refuses a name that matches more than one of theirs, and runs on a teammate's Mac named by its owner as that teammate's", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
   const studio = randomUUID();
+  const garage = randomUUID();
   const [laptop, oldLaptop] = [randomUUID(), randomUUID()];
 
   const billing = await database.run(
     Effect.gen(function* () {
       yield* registerDevice(agents.teammates.userId, {
-        id: randomUUID(),
+        id: garage,
         name: "Garage",
         ...DEVICE_LAYOUT,
+        capabilities: [DEVICE_CAPABILITY.GITHUB_SIGN_IN],
       });
 
       for (const [id, name] of [
@@ -1135,11 +1161,7 @@ test("start_agent naming a device by its name runs on the caller's member's own 
 
   assert.deepEqual(await start("Laptop", "call-ambiguous"), {
     status: ACTION_RESULT_STATUS.REJECTED,
-    reason: `Not started: 2 devices of the member's are named "Laptop", so name the one you mean by its deviceId. ${listed}`,
-  });
-  assert.deepEqual(await start("Garage", "call-teammates"), {
-    status: ACTION_RESULT_STATUS.REJECTED,
-    reason: `Not started: no device of the member's is named "Garage". ${listed}`,
+    reason: `Not started: 2 devices are named "Laptop", so name the one you mean by its owner's name, as "Dean's MacBook Pro", or its deviceId. ${listed}`,
   });
   assert.equal(agentSessions.sent.length, 0, "nothing was started");
 
@@ -1152,9 +1174,16 @@ test("start_agent naming a device by its name runs on the caller's member's own 
   );
 
   assert.deepEqual([stored.machine, stored.deviceId], [AGENT_MACHINE.DEVICE, studio]);
+
+  const theirs = await storedStart(
+    agents.teammates.userId,
+    await start("test's garage", "call-theirs"),
+  );
+
+  assert.deepEqual([theirs.userId, theirs.deviceId], [agents.teammates.userId, garage]);
 });
 
-test("list_machines lists the cloud and the starter's own devices to start on, and only machines the agent's Mac tools may reach, a teammate's in neither", async () => {
+test("list_machines lists the cloud, the starter's own devices, and a teammate's Mac by its owner to start on, and only machines the agent's Mac tools may reach, the teammate's not among them", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
@@ -1181,6 +1210,14 @@ test("list_machines lists the cloud and the starter's own devices to start on, a
       id: studio,
       name: "Studio",
       kind: "mac",
+      online: true,
+    },
+    {
+      runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: garage },
+      id: garage,
+      name: "Test's Garage",
+      kind: "mac",
+      owner: { userId: agents.teammates.userId, name: "Test User" },
       online: true,
     },
   ]);
@@ -3097,31 +3134,14 @@ test("list_automations, create_automation, update_automation, and delete_automat
     { machine: AGENT_MACHINE.VERCEL },
   );
 
-  assert.deepEqual((await teammate(AGENT_TOOL.LIST_AUTOMATIONS, {})).automations, []);
   assert.equal(
-    automationOf(
-      await update({
-        scope: "workspace",
-        agentId: null,
-      }),
-    ).scope,
+    automationOf(await update({ scope: "workspace", agentId: null })).scope,
     "workspace",
   );
-  assert.deepEqual(
-    await update({ name: "Mine now" }, teammate, "teammate-change"),
-    rejected(AUTOMATION_TOOL_REFUSAL.NOT_PERMITTED),
-  );
-  assert.deepEqual(
-    await update(
-      { runsOn: { machine: AGENT_MACHINE.DEVICE, device: "Nowhere" } },
-      teammate,
-      "teammate-machine",
-    ),
-    rejected(AUTOMATION_TOOL_REFUSAL.NOT_PERMITTED),
-  );
   assert.equal(
-    automationOf(await update({ enabled: true }, teammate, "teammate-toggle")).enabled,
-    true,
+    automationOf(await update({ prompt: "Changed by a teammate." }, teammate, "teammate-change"))
+      .prompt,
+    "Changed by a teammate.",
   );
 
   const teammateRan = await teammate(
@@ -3142,10 +3162,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
 
   assert.ok(Option.isSome(started) && started.value.userId === agents.caller.userId);
   assert.equal(agentSessions.sent.at(-1)?.headers.get(HEADER.ACCOUNT), agents.caller.userId);
-  assert.deepEqual(
-    await teammate(AGENT_TOOL.DELETE_AUTOMATION, { automationId: id }, "teammate-delete"),
-    rejected(AUTOMATION_TOOL_REFUSAL.NOT_PERMITTED),
-  );
 
   assert.deepEqual((await stranger(AGENT_TOOL.LIST_AUTOMATIONS, {})).automations, []);
   assert.deepEqual(

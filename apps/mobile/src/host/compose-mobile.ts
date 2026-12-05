@@ -10,6 +10,7 @@ import type { TokenVault } from "@repo/host";
 import {
   DrawsGaps,
   GateWatch,
+  ReadsThreadsApart,
   runModeFor,
   ServiceCallWatch,
   type WatchGate,
@@ -77,7 +78,6 @@ import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import { LocalDatabaseDriver, type LocalDatabaseDriverSeam } from "@repo/host/local-database";
 import { effectServiceLayer } from "@repo/host/service-layer";
 import { plainCodeLines } from "@repo/host/task-code-remote";
-import type { TaskListRowsSource } from "@repo/host/task-list-kept-rows";
 import { ForegroundClock } from "@repo/runtime/effect";
 import { Cause, ConfigProvider, Context, Effect, Layer, Path, Queue, Stream } from "effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -110,7 +110,6 @@ export interface MobileHost {
   readonly opened: Effect.Effect<void>;
   readonly acts: ActPortClient;
   readonly inboxRows: InboxRowsSource;
-  readonly taskListRows: TaskListRowsSource;
 }
 
 export class MobileHostTag extends Context.Service<MobileHostTag, MobileHost>()(
@@ -146,6 +145,8 @@ export interface MobileHostOptions {
   readonly fixtureSetupOwed?: boolean | undefined;
   readonly fixtureInboxOff?: boolean | undefined;
   readonly fixtureSuggestion?: boolean | undefined;
+  readonly fixtureEmptyTasks?: boolean | undefined;
+  readonly fixtureNoChiefOfStaff?: boolean | undefined;
   readonly fixtureDueReminder?: boolean | undefined;
   readonly fixturePullRequestChips?: boolean | undefined;
   readonly fixtureLandThreads?: boolean | undefined;
@@ -218,6 +219,7 @@ function seamLayers(options: MobileHostOptions) {
       : Layer.succeed(LocalDatabaseDriver, device.localDatabaseDriver),
     Layer.succeed(PlatformScreensInProcess, true),
     Layer.succeed(DrawsGaps, true),
+    Layer.succeed(ReadsThreadsApart, true),
   );
 }
 
@@ -340,6 +342,8 @@ const stagedFixture = (
   descriptionDiagram: boolean,
   suggestion: boolean,
   pullRequestChips: boolean,
+  emptyTasks: boolean,
+  noChiefOfStaff: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -359,6 +363,8 @@ const stagedFixture = (
         descriptionDiagram,
         suggestion,
         pullRequestChips,
+        emptyTasks,
+        noChiefOfStaff,
       );
       yield* publishAppStateChanges(
         state,
@@ -489,7 +495,6 @@ const composedMobile = (options: MobileHostOptions) =>
         operator,
         state,
         inboxRows: assembly.inboxRows,
-        taskListRows: assembly.taskListRows,
       };
     }),
   );
@@ -533,7 +538,6 @@ export function composeMobile(
             bridge: mobile.bridge,
             opened: opening.opened,
             inboxRows: mobile.inboxRows,
-            taskListRows: mobile.taskListRows,
             acts:
               fixture === undefined || fixtureHost === undefined
                 ? mobile.acts
@@ -570,6 +574,8 @@ export function composeMobile(
               options.fixtureDescriptionDiagram === true,
               options.fixtureSuggestion === true,
               options.fixturePullRequestChips === true,
+              options.fixtureEmptyTasks === true,
+              options.fixtureNoChiefOfStaff === true,
             );
 
       const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));

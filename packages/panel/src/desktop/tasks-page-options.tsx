@@ -39,7 +39,7 @@ import {
   toggledFilter,
   valueCounts,
 } from "@repo/features/tasks-page-model";
-import { noMatchWords, noneYetWords, TERM } from "@repo/features/words";
+import { CHIEF_OF_STAFF_WORDS, noMatchWords, noneYetWords, TERM } from "@repo/features/words";
 import {
   CHIP_LOOK,
   Chip,
@@ -115,12 +115,10 @@ export interface TasksViewFrame {
 
 export const FILTER = "Filter";
 
-const ASK_CHIEF_TO_START = "Ask your Chief of Staff to start work.";
-
 export function TasksEmpty({ icon }: { icon: ReactNode }): React.JSX.Element {
   return (
     <EmptyState icon={icon} title={noneYetWords(TERM.TASK)} replayUnmasked>
-      {ASK_CHIEF_TO_START}
+      {CHIEF_OF_STAFF_WORDS.ASK_TO_START}
     </EmptyState>
   );
 }

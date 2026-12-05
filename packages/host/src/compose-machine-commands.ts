@@ -85,7 +85,7 @@ import {
 } from "./contract/index.js";
 import { Environment, Reporter } from "./effect/seams.js";
 import type { HeldKeptStore } from "./held-kept.js";
-import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
+import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HOST_PLATFORM_CONCERN, PlatformConcernMethods } from "./host-concerns.js";
 import type { HostKernel } from "./host-kernel.js";
 import { decodedLiveRows, LIVE_RESTART, waitOrRegained } from "./live-follow.js";
@@ -236,7 +236,6 @@ function postedLooks(named: readonly NamedApp[]): readonly AllowedAppLook[] {
 export interface MacComputerUse {
   readonly helper: ComputerUseHelperSeam;
   readonly enabled: Effect.Effect<boolean>;
-  readonly offered: Effect.Effect<boolean>;
   readonly allowedApps: Effect.Effect<readonly string[]>;
   readonly allowApp: (app: string) => Effect.Effect<boolean>;
 }
@@ -334,7 +333,11 @@ const ACCOUNT_CHANGED: MachineCommandRefusal = {
     MACHINE_REFUSAL_NEXT.LATER,
 };
 
-const NO_PERMISSIONS: ComputerPermissions = { screenRecording: false, accessibility: false };
+const NO_PERMISSIONS: ComputerPermissions = {
+  screenRecording: false,
+  accessibility: false,
+  fullDiskAccess: false,
+};
 
 const APPS_OFF_WORDS =
   "the developer switched off Settings › Let agents use apps on this Mac, so no app can be used. " +
@@ -1327,13 +1330,12 @@ export function composeMachineCommands(
           return;
         const standing = yield* SubscriptionRef.get(joined);
 
-        if (standing?.userId !== userId || !(yield* use.offered)) return;
+        if (standing?.userId !== userId) return;
         const apps = standing.settings.alwaysAllowedApps;
 
         if (standing.looks !== undefined && sameApps(standing.looks, apps)) return;
         const named = yield* Effect.forEach(apps, (bundleId) => appNamed(use, bundleId));
 
-        if (!(yield* use.offered)) return;
         const looks = postedLooks(named.map(({ app }) => app));
         const saved = yield* asked(client.saveDeviceAppLooks(standing.deviceId, looks));
 
@@ -1484,58 +1486,15 @@ export function composeMachineCommands(
       );
 
       yield* Effect.forkScoped(Effect.forever(guarded));
-
-      if (computer !== undefined) yield* askedAtSetUp(computer);
     });
 
-    const setUp = (use: MacComputerUse) =>
-      Effect.zipWith(use.offered, use.enabled, (offered, enabled) => offered && enabled);
-
-    const askedAtSetUp = (use: MacComputerUse) =>
-      Effect.gen(function* () {
-        const changes = yield* dependencies.changed;
-        let was = yield* setUp(use);
-        yield* Effect.forkScoped(
-          Stream.runForEach(changes, () =>
-            Effect.gen(function* () {
-              const now = yield* setUp(use);
-
-              if (now && !was) yield* grantsAsked;
-              was = now;
-            }),
-          ),
-        );
-      });
-
-    const permissionsRead = (
-      op: typeof COMPUTER_HELPER_OP.PERMISSIONS | typeof COMPUTER_HELPER_OP.REQUEST_PERMISSIONS,
-    ): Effect.Effect<ComputerPermissions> => {
-      if (computer === undefined) return Effect.succeed(NO_PERMISSIONS);
-
-      return Effect.map(computer.helper.ask({ op }, DESCRIBE_WITHIN), (answer) =>
-        "permissions" in answer ? answer.permissions : NO_PERMISSIONS,
-      );
-    };
-
-    const permissionsAsked = (): Effect.Effect<ComputerPermissions, ActRefused> => {
-      if (computer === undefined) return Effect.fail(new ActRefused({}));
-
-      return Effect.flatMap(
-        computer.helper.ask({ op: COMPUTER_HELPER_OP.REQUEST_PERMISSIONS }, DESCRIBE_WITHIN),
-        (answer) =>
-          "permissions" in answer
-            ? Effect.succeed(answer.permissions)
-            : Effect.fail(new ActRefused({})),
-      );
-    };
-
-    const grantsAsked = Effect.flatMap(
-      permissionsRead(COMPUTER_HELPER_OP.PERMISSIONS),
-      (granted) =>
-        granted.screenRecording && granted.accessibility
-          ? Effect.void
-          : Effect.asVoid(permissionsRead(COMPUTER_HELPER_OP.REQUEST_PERMISSIONS)),
-    );
+    const permissionsRead: Effect.Effect<ComputerPermissions> =
+      computer === undefined
+        ? Effect.succeed(NO_PERMISSIONS)
+        : Effect.map(
+            computer.helper.ask({ op: COMPUTER_HELPER_OP.PERMISSIONS }, DESCRIBE_WITHIN),
+            (answer) => ("permissions" in answer ? answer.permissions : NO_PERMISSIONS),
+          );
 
     const appsOnThisMac = (use: MacComputerUse): Effect.Effect<{ apps: readonly MacApp[] }> =>
       Effect.gen(function* () {
@@ -1585,10 +1544,7 @@ export function composeMachineCommands(
 
     const methods: PlatformConcernMethods<typeof HOST_PLATFORM_CONCERN.MACHINE_COMMANDS> = {};
 
-    const computerUseStatus = Effect.map(
-      permissionsRead(COMPUTER_HELPER_OP.PERMISSIONS),
-      (permissions) => ({ permissions }),
-    );
+    const computerUseStatus = Effect.map(permissionsRead, (permissions) => ({ permissions }));
 
     const computerUse = yield* computerUseRead({
       status: computerUseStatus,
@@ -1623,7 +1579,6 @@ export function composeMachineCommands(
         computer === undefined ? Effect.succeed({ apps: [] }) : appsOnThisMac(computer),
       COMPUTER_USE_APP_ICON: ({ app }) =>
         computer === undefined ? Effect.succeed({}) : appIcon(computer, app),
-      COMPUTER_USE_ASK_PERMISSIONS: permissionsAsked,
     };
 
     return { methods, acts, lifetime } satisfies MachineCommandsComposer;

@@ -128,10 +128,6 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
     return kept.count == pictures.count && AppGroupFiles.keep(json, pictures: kept)
   }
 
-  func notify(id: String, title: String, body: String, payload: [String: Any]) async -> Bool {
-    await ShareNotice.post(id: id, title: title, body: body, payload: payload)
-  }
-
   func setBar(title: String, search: String, close: String) {
     page?.navigationItem.title = title
     page?.navigationItem.searchController?.searchBar.placeholder = search

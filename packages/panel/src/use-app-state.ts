@@ -46,6 +46,7 @@ export {
   selectNetwork,
   selectNewAgentServersOff,
   selectNotifications,
+  selectPermissionCoach,
   selectPortForwarding,
   selectRefusedAgents,
   selectRepositoryList,

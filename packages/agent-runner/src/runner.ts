@@ -42,7 +42,6 @@ import { runCursor } from "./cursor.js";
 import { type EventSink, openEventSink } from "./events.js";
 import { runGemini } from "./gemini.js";
 import {
-  handedOnHost,
   harnessEnvOf,
   installedSkillsPath,
   type LaunchContext,
@@ -305,7 +304,7 @@ function queryOptions(
       ...toolEnvOf(env),
       [RUNNER_ENV.BEARER]: undefined,
       [CLAUDE_CODE_MCP_STARTUP_WAIT]: "0",
-      ...(handedOnHost(env) ? { [CLAUDE_CODE_SUBPROCESS_ENV_SCRUB]: "1" } : undefined),
+      [CLAUDE_CODE_SUBPROCESS_ENV_SCRUB]: undefined,
       [PROMPT_CACHE_TTL.MAIN]: config.promptCacheHour === true ? "1h" : undefined,
       [PROMPT_CACHE_TTL.ALL]: undefined,
       ...(config.promptCacheHour === true

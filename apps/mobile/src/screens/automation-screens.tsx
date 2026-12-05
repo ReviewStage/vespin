@@ -82,9 +82,10 @@ import {
   useMemo,
   useState,
 } from "react";
+import { askChief, useWorkspaceChief } from "../agents/chief-ask.js";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { newAutomationRoute } from "../automations/automation-editor-route.js";
-import { automationRoute, CREATE_WITH_AGENT_ROUTE } from "../automations/automation-routes.js";
+import { automationRoute } from "../automations/automation-routes.js";
 import {
   AUTOMATION_SUGGESTIONS,
   type AutomationSuggestion,
@@ -108,11 +109,11 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
-import { TabColumns } from "../split-columns.js";
+import { TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { OwnTabContext, useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
-import { useComposeAction, useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
+import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { WorkspaceRunsList } from "./automation-page-screens.js";
 
 const SEARCH_AUTOMATIONS = "Search automations";
@@ -225,6 +226,8 @@ function AutomationsPageScreen() {
   const detailBar = useDetailColumnBar(undefined);
   const build = useSplitBuild();
 
+  useListOverEmptyPage(true);
+
   return (
     <>
       <TabColumns
@@ -321,7 +324,6 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
   const { field, placement } = useListSearchField(search, setSearch);
   const menu = viewMenu(order, setOrder);
   const router = useRouter();
-  const compose = useComposeAction();
   const runs = useWorkspaceRuns(chosen?.id);
 
   const tabs = automationsTabs(
@@ -355,15 +357,6 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
         >
           {NEW_AUTOMATION}
         </Stack.Toolbar.Button>
-        {pushed ? null : (
-          <Stack.Toolbar.Button
-            icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
-            accessibilityLabel={compose.label}
-            onPress={compose.onPress}
-          >
-            {compose.label}
-          </Stack.Toolbar.Button>
-        )}
       </Stack.Toolbar>
       <Screen>
         {chosen === undefined ? null : tab === AUTOMATIONS_TAB.RUNS ? (
@@ -552,6 +545,7 @@ function SuggestedAutomations({
   const offered = useOfferedSuggestions(listed, workspace.id);
   const { sentry } = useWorkspaceIntegrations(workspace.id);
   const manages = managesWorkspace(workspace);
+  const { chief } = useWorkspaceChief();
 
   const rows = offered.flatMap((suggestion) => {
     if (suggestion.sentry === true && (sentry === undefined || !sentry.configured)) return [];
@@ -589,7 +583,11 @@ function SuggestedAutomations({
         line={CREATE_WITH_AGENT_WORDS.PLACEHOLDER}
         standing={AUTOMATION_RUN_STANDING.REST}
         symbol={GLYPH.AGENT}
-        onPress={() => router.push(CREATE_WITH_AGENT_ROUTE)}
+        onPress={
+          chief === undefined
+            ? undefined
+            : () => askChief({ words: CREATE_WITH_AGENT_WORDS.ASK_CHIEF })
+        }
       />
       {rows}
     </ListSection>

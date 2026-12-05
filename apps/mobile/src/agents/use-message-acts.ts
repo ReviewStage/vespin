@@ -10,6 +10,7 @@ import {
 import type { AgentTranscriptMessage } from "@repo/features/agent-wire";
 import { RESOLVE } from "@repo/features/inbox-ask-words";
 import { INBOX_READ_MARK } from "@repo/features/inbox-list-model";
+import { IOS_NEW_AGENT_ROUTE } from "@repo/features/ios-app-links";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppTranscript } from "@repo/host/app-state";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
@@ -18,6 +19,7 @@ import { MESSAGE_ROLE } from "@repo/wire";
 import { useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
+import { useOnOwnTab } from "../tab-route.js";
 import { useWrite } from "../use-write.js";
 import type { AgentComposer } from "./use-agent-composer.js";
 
@@ -74,6 +76,7 @@ export function useMessageActs(input: {
   const acts = useHostActs();
   const write = useWrite();
   const router = useRouter();
+  const onOwnTab = useOnOwnTab();
   const [asked, setAsked] = useState<{ readonly reply: string; readonly line: string }>();
   const messages = transcript?.messages;
   const sending = transcript?.sending;
@@ -121,7 +124,7 @@ export function useMessageActs(input: {
     (message: MessageItem): readonly HeldAct[] => {
       const fork = (messageId: string, words: string) =>
         router.push({
-          pathname: "/start-agent",
+          pathname: onOwnTab(IOS_NEW_AGENT_ROUTE),
           params: { task: taskId, forkOf: agentId, at: messageId, opening: messageOpening(words) },
         });
 
@@ -228,6 +231,7 @@ export function useMessageActs(input: {
       composer,
       forks,
       markUnread,
+      onOwnTab,
       points,
       resolveOf,
       rewinds,

@@ -1,10 +1,40 @@
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 120000
+- runFlow:
+    file: ../subflows/tab.yaml
+    env:
+      TAB: Home
+- runFlow:
+    when:
+      notVisible: "Search tasks"
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: ../subflows/list-search.yaml
+- runFlow:
+    when:
+      notVisible: "Search tasks"
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn: "Show Sidebar"
+      - waitForAnimationToEnd
+- tapOn: "Search tasks"
+- extendedWaitUntil:
+    visible: "Speed up your typing.*"
+    timeout: 5000
+    optional: true
+- runFlow:
+    when:
+      visible: "Speed up your typing.*"
+    commands:
+      - tapOn: "Continue"
 - stopApp

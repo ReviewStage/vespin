@@ -49,10 +49,10 @@ import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { conversations } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
-import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
 import { InstantColumnSchema } from "./columns.js";
 import { INVITATION_STATUS } from "./invitation-store.js";
+import { SERVED_EXPERIMENT_ROWS } from "./workspace-experiment-store.js";
 import {
   PERSONAL_WORKSPACE_METADATA,
   type WorkspaceCreation,
@@ -70,16 +70,6 @@ export const WORKSPACE_NAME = sql<string>`coalesce((select "owner"."name" from $
 
 export const FORMER_SLUGS = sql<string>`coalesce((select string_agg("former"."slug", ' ' order by "former"."slug") from ${workspaceFormerSlug} as "former" where "former"."organization_id" = ${organization.id}), '')`;
 
-/**
- * The name of whoever invited the reading member into the workspace, read
- * beside a `member` row in a statement that selects from it: the inviter of
- * the latest invitation to that workspace accepted at the member's address,
- * under the name they go by now, and only while they are still a member of
- * it, as the accept page names one; null for a workspace the member made or
- * joined uninvited, and once that inviter has left, even where an earlier
- * one, from before the member left and rejoined, is still in it. Note that an address is
- * compared lowercased, as the plugin compares it on accept.
- */
 export const INVITED_BY_NAME = sql<
   string | null
 >`(select case when exists(select 1 from ${member} as "inviter_member" where "inviter_member"."organization_id" = ${member.organizationId} and "inviter_member"."user_id" = "accepted"."inviter_id") then "inviter"."name" end from ${invitation} as "accepted" inner join ${user} as "invitee" on "invitee"."id" = ${member.userId} inner join ${user} as "inviter" on "inviter"."id" = "accepted"."inviter_id" where "accepted"."organization_id" = ${member.organizationId} and "accepted"."status" = ${INVITATION_STATUS.ACCEPTED} and lower("accepted"."email") = lower("invitee"."email") order by "accepted"."created_at" desc limit 1)`;
@@ -103,7 +93,6 @@ const WorkspaceRowSchema = Schema.Struct({
   logo: Schema.NullOr(Schema.String),
   ownerImage: Schema.NullOr(Schema.String),
   formerSlugs: Schema.String,
-  /** Who invited the account into it, `INVITED_BY_NAME` names them, else null. */
   invitedByName: Schema.NullOr(Schema.String),
 });
 
@@ -442,25 +431,25 @@ const findInstallations = SqlSchema.findAll({
 function experimentRows(db: DatabaseClient, userId: string, organizationId?: string) {
   return db
     .select({
-      organizationId: workspaceExperiment.organizationId,
-      experiment: workspaceExperiment.experiment,
-      on: workspaceExperiment.on,
-      changedById: workspaceExperiment.changedBy,
+      organizationId: SERVED_EXPERIMENT_ROWS.organizationId,
+      experiment: SERVED_EXPERIMENT_ROWS.experiment,
+      on: SERVED_EXPERIMENT_ROWS.on,
+      changedById: SERVED_EXPERIMENT_ROWS.changedBy,
       changedByName: user.name,
-      changedAt: workspaceExperiment.changedAt,
+      changedAt: SERVED_EXPERIMENT_ROWS.changedAt,
     })
-    .from(workspaceExperiment)
-    .innerJoin(member, eq(member.organizationId, workspaceExperiment.organizationId))
-    .leftJoin(user, eq(user.id, workspaceExperiment.changedBy))
+    .from(SERVED_EXPERIMENT_ROWS)
+    .innerJoin(member, eq(member.organizationId, SERVED_EXPERIMENT_ROWS.organizationId))
+    .leftJoin(user, eq(user.id, SERVED_EXPERIMENT_ROWS.changedBy))
     .where(
       and(
         eq(member.userId, userId),
         organizationId === undefined
           ? undefined
-          : eq(workspaceExperiment.organizationId, organizationId),
+          : eq(SERVED_EXPERIMENT_ROWS.organizationId, organizationId),
       ),
     )
-    .orderBy(asc(workspaceExperiment.experiment));
+    .orderBy(asc(SERVED_EXPERIMENT_ROWS.experiment));
 }
 
 const findAllExperiments = SqlSchema.findAll({

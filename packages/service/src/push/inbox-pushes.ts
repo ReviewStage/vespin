@@ -173,7 +173,6 @@ function sendToDevices(
   });
 }
 
-/** When the member stops counting as present, if they still are at `now`. */
 function presentUntil(userId: string, now: number) {
   return Effect.map(readLastActive(userId), (last) =>
     Option.filter(
@@ -183,7 +182,6 @@ function presentUntil(userId: string, now: number) {
   );
 }
 
-// Note that the timer is keyed by the member and when their presence ends, so a burst of holds arms it once.
 function holdFor(userId: string, subject: HoldSubject, presentUntil: number) {
   const held =
     "itemId" in subject
@@ -495,11 +493,6 @@ function releaseEach(taken: readonly TakenHold[]) {
   );
 }
 
-/**
- * A member's held phone alerts, due when their presence ends: released once
- * they have been away for the window, composed fresh as the sweep does, and
- * moved to the new end of their presence while they stay active.
- */
 export const heldPushDueCheck: DueCheckHandler = {
   handle: (userId) =>
     Effect.gen(function* () {
@@ -511,7 +504,6 @@ export const heldPushDueCheck: DueCheckHandler = {
         HELD_PUSH_SWEEP.BATCH,
       );
 
-      // Note that presence is read after the take, because a stamp landing between them would keep the holds with no timer left.
       if (taken.length === 0) {
         return Option.match(yield* presentUntil(userId, now), {
           onNone: () => DUE_CHECK_SETTLED,
@@ -521,7 +513,6 @@ export const heldPushDueCheck: DueCheckHandler = {
 
       yield* releaseEach(taken);
 
-      // Note that a full batch may leave more, so the check comes again at once for the rest.
       return taken.length === HELD_PUSH_SWEEP.BATCH ? dueCheckMoved(now + 1000) : DUE_CHECK_ACTED;
     }),
   overdue: (now, graceMs, limit) =>

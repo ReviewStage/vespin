@@ -5,7 +5,7 @@ appId: dev.vespin.ios
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -13,8 +13,10 @@ appId: dev.vespin.ios
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element: "Agents"
-- tapOn: "Agents"
+    element:
+      id: "settings-agents"
+- tapOn:
+    id: "settings-agents"
 - waitForAnimationToEnd
 - assertVisible: "Paste a Claude token"
 - assertVisible: "Sign in with ChatGPT"

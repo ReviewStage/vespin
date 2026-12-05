@@ -8,12 +8,16 @@ import {
   type ManagerTemplate,
 } from "@repo/features/manager-templates";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
-import type { CatalogModel, MacOffer, ModelChoice } from "@repo/features/models-wire";
+import {
+  type CatalogModel,
+  type MacOffer,
+  type ModelChoice,
+  macsIn,
+} from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskRunsOnRequest } from "@repo/features/task-wire";
 import { readFailedWords, readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
 import {
   BUTTON_VARIANT,
   Button,
@@ -66,7 +70,6 @@ import {
 import { useNewTaskShown } from "../tasks/use-new-task.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useToast } from "../toast.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { managerAsked, managerLetGo, managerMade } from "./pending-managers.js";
 import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
@@ -381,20 +384,21 @@ export function useNewManagerDialog({
 
   const drawnDefault = useAgentDefault();
   const choice = picked ?? drawnDefault.choice;
-  const devices = newTask.devices ?? NO_DEVICES;
+
+  const devices = useMemo(
+    () => macsIn(newTask.devices ?? NO_DEVICES, newTask.teammateMacs, workspaceId),
+    [newTask.devices, newTask.teammateMacs, workspaceId],
+  );
+
   const runsOnPick = useNewTaskRunsOn(devices);
   const { device, choose: chooseDevice } = runsOnPick;
   const [openedOn, setOpenedOn] = useState<number | undefined>(undefined);
   const { modelsRead } = useNewTaskShown();
   const devicesRead = useDevicesRead(modelsRead, runsOnPick.onDevice, openedOn);
   const devicesUnread = devicesRead.unread || runsOnPick.unread;
-  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
   const toast = useToast();
 
-  const models = useMemo(
-    () => modelsRunOn(newTask.models, device, geminiOn),
-    [newTask.models, device, geminiOn],
-  );
+  const models = useMemo(() => modelsRunOn(newTask.models, device), [newTask.models, device]);
 
   const editAgain = (sent: ManagerCreateRequest, sentChoice: ModelChoice) => {
     key.current = sent.idempotencyKey;

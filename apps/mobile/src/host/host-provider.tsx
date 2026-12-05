@@ -2,7 +2,6 @@ import type { AppBridge } from "@repo/host/bridge";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import type { TaskListCollections } from "@repo/host/task-list-following";
-import type { TaskListRowsSource } from "@repo/host/task-list-kept-rows";
 import { listenToRow } from "@repo/host/task-list-row-readers";
 import type { Collection } from "@tanstack/react-db";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -40,6 +39,7 @@ import {
   launchBusyAccountOrigin,
   launchDescriptionDiagram,
   launchDueReminder,
+  launchEmptyTasks,
   launchFixtureProfile,
   launchHoldsTasksRead,
   launchInboxOff,
@@ -49,6 +49,7 @@ import {
   launchLongLists,
   launchMachineAsk,
   launchMediaOrigin,
+  launchNoChiefOfStaff,
   launchPullRequestChips,
   launchRefusesWrites,
   launchResetCredits,
@@ -81,7 +82,6 @@ type Standing =
       readonly follow: HostFollow;
       readonly count: HostCount;
       readonly inboxRows: InboxRowsSource;
-      readonly taskListRows: TaskListRowsSource;
     }
   | { readonly failed: true };
 
@@ -94,17 +94,6 @@ const HostCounts = createContext<HostCount | undefined>(undefined);
 const TaskListCollectionsContext = createContext<TaskListCollections | undefined>(undefined);
 
 const InboxRowsContext = createContext<InboxRowsSource | undefined>(undefined);
-
-const TaskListRowsContext = createContext<TaskListRowsSource | undefined>(undefined);
-
-export function useTaskListRowsSource(): TaskListRowsSource {
-  const source = useContext(TaskListRowsContext);
-
-  if (source === undefined)
-    throw new Error("A screen read the task list outside the host's provider.");
-
-  return source;
-}
 
 export function useInboxRowsSource(): InboxRowsSource {
   const source = useContext(InboxRowsContext);
@@ -289,6 +278,8 @@ function launchOptions(): MobileHostStartOptions {
     fixtureSetupOwed: launchSetupOwed(),
     fixtureInboxOff: launchInboxOff(),
     fixtureSuggestion: launchSuggestion(),
+    fixtureEmptyTasks: launchEmptyTasks(),
+    fixtureNoChiefOfStaff: launchNoChiefOfStaff(),
     fixtureDueReminder: launchDueReminder(),
     fixturePullRequestChips: launchPullRequestChips(),
     fixtureLandThreads: launchLandThreads(),
@@ -407,7 +398,6 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
                   follow: host.follow,
                   count: host.bridge.recordSurfaceEvent,
                   inboxRows: host.inboxRows,
-                  taskListRows: host.taskListRows,
                 },
           );
         } else void host.close();
@@ -442,9 +432,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
           <HostCounts.Provider value={standing.count}>
             <TaskListCollectionsContext.Provider value={standing.taskList}>
               <InboxRowsContext.Provider value={standing.inboxRows}>
-                <TaskListRowsContext.Provider value={standing.taskListRows}>
-                  {children}
-                </TaskListRowsContext.Provider>
+                {children}
               </InboxRowsContext.Provider>
             </TaskListCollectionsContext.Provider>
           </HostCounts.Provider>

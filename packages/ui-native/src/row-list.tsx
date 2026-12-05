@@ -72,7 +72,6 @@ import {
   useScaledSize,
 } from "./accessibility.js";
 import { type ListScopes, ScopeControl } from "./button.js";
-import { FloatingRoomRow } from "./floating-action.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
@@ -416,7 +415,6 @@ export function RowList({
                   </RowChoosingContext>
                 </RowSearchedContext>
                 {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
-                <FloatingRoomRow />
               </RowSidebarPickedContext>
             </RowSelectedContext>
           </RowOpenContext>
@@ -882,6 +880,61 @@ function SectionWordsButton({ more }: { readonly more: SectionWordsAct }) {
         {more.label}
       </Text>
     </Button>
+  );
+}
+
+export function SectionHeadRow({
+  title,
+  count,
+  children,
+}: {
+  readonly title: string;
+  readonly count?: number | undefined;
+  readonly children?: ReactNode;
+}) {
+  const inset = useRowInset();
+  const shown = count === 0 ? undefined : count;
+
+  return (
+    <VStack
+      alignment="leading"
+      spacing={0}
+      modifiers={[
+        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+        listRowSeparator("hidden"),
+        listRowBackground("clear"),
+        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+      ]}
+    >
+      <HStack
+        modifiers={[
+          padding({
+            leading: inset.lead,
+            trailing: inset.margin,
+            vertical: HEADER_VERTICAL[SECTION_LOOK.CAPTION],
+          }),
+          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        ]}
+      >
+        <GroupHeader
+          title={title}
+          count={shown}
+          progress={undefined}
+          mark={undefined}
+          glyph={undefined}
+          glyphColor={undefined}
+          emoji={undefined}
+          repository={undefined}
+          owner={undefined}
+          leadColumn={undefined}
+          look={SECTION_LOOK.CAPTION}
+          sidebar={false}
+          folded={undefined}
+          endRoom={false}
+        />
+      </HStack>
+      {children}
+    </VStack>
   );
 }
 

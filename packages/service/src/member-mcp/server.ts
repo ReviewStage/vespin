@@ -88,7 +88,10 @@ export function memberMcpServer(
   member: AdmittedMemberValues,
   experimentsOn: ReadonlySet<WorkspaceExperiment>,
 ): McpServer {
-  const server = new McpServer(SERVER_INFO, { instructions: SERVER_INSTRUCTIONS });
+  const server = new McpServer(SERVER_INFO, {
+    instructions: SERVER_INSTRUCTIONS,
+    capabilities: { tools: { listChanged: false } },
+  });
 
   for (const tool of MEMBER_MCP_TOOLS) {
     if (tool.experiment !== undefined && !experimentsOn.has(tool.experiment)) continue;

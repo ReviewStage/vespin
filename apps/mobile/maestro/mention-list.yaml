@@ -42,7 +42,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-item.yaml
@@ -61,20 +61,3 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: mention-inbox-ask
-- launchApp:
-    clearState: true
-    arguments:
-      fixture: inbox
-- extendedWaitUntil:
-    visible: "Inbox"
-    timeout: 30000
-- waitForAnimationToEnd
-- tapOn: "New task"
-- assertVisible: "Describe the task"
-- inputText: "@"
-- extendedWaitUntil:
-    visible: "(Suggested|Browse)"
-    timeout: 5000
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: mention-new-task

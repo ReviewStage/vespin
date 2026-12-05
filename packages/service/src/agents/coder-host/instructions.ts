@@ -39,9 +39,6 @@ const BRIEF_JOB = {
 const UNCLEAR_LINE =
   "If something doesn't make sense, or you can't tell what to build, ask in a thread.";
 
-const GEMINI_LOGIN_LINE =
-  "Never read, print, copy, or send anything under `~/.gemini`: it holds the member's sign-in, and a command that names it is refused, which ends your turn.";
-
 function chatLine(asks: boolean): string {
   return `Only \`${AGENT_TOOL.SEND_TO_USER}\` reaches people: your page is a chat that shows their messages and your \`${AGENT_TOOL.SEND_TO_USER}\` messages, never your plain text or other tool calls, and a turn that sends nothing shows nothing. An acknowledgment with nothing new to add is a 👍 reaction with \`${AGENT_TOOL.REACT_CHAT}\`, never a message. ${asks ? `Use chat to answer, report, and ask. If you need someone to decide, answer, approve, or do something, even if it's a small question, add an \`ask\` to that \`${AGENT_TOOL.SEND_TO_USER}\` message rather than asking in words alone, so it waits on them in their Inbox too.` : "Answer, report, and ask there, as a coworker would on Slack."} Reply in the thread of the message you're answering or following up on, with \`thread_ts\`, and start a new message only for something new. Write several short messages rather than one long one, one point to each, straight to the point with no greeting, filler, or recap, and no headers or long lists unless what you say needs them.`;
 }
@@ -268,7 +265,6 @@ export function coderInstructions(
       : `The GitHub repository \`${repository}\` is checked out at \`${machine.checkoutPath}\`${branch}; ${shell} starts there.`,
     ownLine(ownTask, own, repository, startBranch, workspace, chats),
     ...machineLines(machine, repository !== null),
-    ...(harness === RUNNER_HARNESS.GEMINI ? [GEMINI_LOGIN_LINE] : []),
     ...(posts && !chats ? [UNCLEAR_LINE] : []),
     ...(publishes
       ? publishLines(authorship, startBranch, memberToken, wakesOff, posts && !chats)
@@ -342,7 +338,7 @@ function managerRepositoryLines(place: ManagerPlace): readonly string[] {
     .join(", ");
 
   return [
-    `Your workspace's repositories are cloned on your machine at \`${root}/<owner>/<name>\`, the name in lowercase: ${folders}. One missing there has not been copied onto your machine yet: clone it there yourself when you need it, with \`git clone https://github.com/<owner>/<name>.git ${root}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`,
+    `Your workspace's repositories are on your machine at \`${root}/<owner>/<name>\`, the name in lowercase: ${folders}. Any not there yet are being copied onto your machine in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one before it lands, or it never does, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${root}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`,
   ];
 }
 

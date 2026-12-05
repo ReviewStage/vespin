@@ -350,6 +350,7 @@ export type MentionSuggestion = {
   readonly name: string;
   readonly detail?: string | undefined;
   readonly opens?: boolean | undefined;
+  readonly leading?: boolean | undefined;
 };
 
 export type MentionSuggestionGroup = {

@@ -8,7 +8,7 @@ env:
       fixture: inbox
       inboxFeed: "true"
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/open-link.yaml
@@ -36,6 +36,7 @@ env:
     timeout: 30000
 - assertVisible:
     id: "archived-chip"
+    text: "Unarchive"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: archived-manager-chat
@@ -43,8 +44,10 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Inbox
-- scrollUntilVisible:
-    element: "The Resend button lands today.*"
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "The Resend button lands today.*"
 - scrollUntilVisible:
     element:
       id: "archived-chip"
@@ -54,3 +57,4 @@ env:
 - takeScreenshot: archived-inbox-card
 - assertVisible:
     id: "archived-chip"
+    text: "Unarchive"

@@ -79,7 +79,7 @@ import {
   ROW_INSET,
   SPACE,
 } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { LINE_HEIGHT_SCALE, PROSE_SIZE, TYPE_ROLE } from "./tokens/type.js";
 import { heightClass, WINDOW_SIZE_CLASS } from "./window-size-class.js";
 
 const SEND_SIZE = 32;
@@ -172,6 +172,12 @@ const FIELD_ROW_GAP = BAR_FOOT_GAP;
 const FIELD_TRAILING = SPACE.TIGHT;
 
 const FIELD_LINES = { REGULAR: 6, LARGE: 3, ONE_LINE: 1 } as const;
+
+const WRAPPED_LINES = 1.5;
+
+function wrapsPast(height: number, textScale: number): boolean {
+  return height > PROSE_SIZE * LINE_HEIGHT_SCALE * textScale * WRAPPED_LINES;
+}
 
 const PAGE_FIELD_LINES = { REGULAR: 10, LARGE: 4, SHORT: 3 } as const;
 
@@ -668,6 +674,7 @@ export function AddPress({
 }
 
 interface ComposerParts {
+  readonly apart: boolean;
   readonly field: ReactElement;
   readonly call: ReactElement | null;
   readonly send: ReactElement;
@@ -713,6 +720,11 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   };
 
   const empty = words.trim() === "" && !sendable;
+  const [wrapped, setWrapped] = useState(false);
+  useEffect(() => {
+    if (words === "") setWrapped(false);
+  }, [words]);
+  const textScale = useTextScale();
   const large = useAccessibilitySize();
   const short = heightClass(useWindowDimensions().height) === WINDOW_SIZE_CLASS.COMPACT;
   const page = props.look === COMPOSER_LOOK.PAGE;
@@ -772,13 +784,19 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   const { onSave, onSteer } = props.saving ?? {};
 
   const pill = standsAsPill(props.look);
-  const leads = pill && (props.addMenu !== undefined || props.onAdd !== undefined);
+  const wraps = pill && !oneLine;
+  const apart = wraps && wrapped && words !== "";
+  const leads = pill && !apart && (props.addMenu !== undefined || props.onAdd !== undefined);
+
+  const heardHeight = (height: number) => {
+    if (wrapsPast(height, textScale)) setWrapped(true);
+  };
 
   const room = page
     ? padding({ all: 0 })
     : padding({
         top: pill ? PILL_FIELD_INSET : FIELD_INSET,
-        bottom: pill ? PILL_FIELD_INSET : 0,
+        bottom: pill && !apart ? PILL_FIELD_INSET : 0,
         trailing: FIELD_TRAILING,
         leading: leads ? 0 : FIELD_LEADING,
       });
@@ -804,6 +822,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           maxLines={lines}
           onAtWord={pills?.onAtWord}
           onFocusChange={pills?.onFocusChange}
+          onHeight={wraps ? heardHeight : undefined}
           offer={pills?.offer}
           keySurface={pills?.keySurface}
           autoFocus={props.autoFocus === true}
@@ -815,6 +834,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   );
 
   return {
+    apart,
     field,
     call:
       call?.kind === COMPOSER_CALL.ON_CALL ? <ComposerCallPresses presses={call.presses} /> : null,
@@ -1072,15 +1092,26 @@ function FieldLine({
   const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
   const pickedApart = pill && large && props.trailing !== undefined && !calling && !dictating;
 
+  const add = pill ? (
+    <AddPress menu={props.addMenu} onAdd={props.onAdd} testId={props.testIds?.add} />
+  ) : null;
+
+  const end = pill ? <PillEnd props={props} parts={parts} pickedApart={pickedApart} /> : null;
+
   return (
     <VStack alignment="trailing" spacing={TOOL_SPACING}>
       <HStack alignment="bottom" spacing={BAR_ROW_SPACING}>
-        {pill ? (
-          <AddPress menu={props.addMenu} onAdd={props.onAdd} testId={props.testIds?.add} />
-        ) : null}
+        {parts.apart ? null : add}
         {parts.field}
-        {pill ? <PillEnd props={props} parts={parts} pickedApart={pickedApart} /> : null}
+        {parts.apart ? null : end}
       </HStack>
+      {parts.apart ? (
+        <HStack spacing={BAR_ROW_SPACING}>
+          {add}
+          <Spacer />
+          {end}
+        </HStack>
+      ) : null}
       {pickedApart ? (
         <HStack modifiers={[ON_PRESS_LINE, padding({ trailing: FIELD_TRAILING })]}>
           {props.trailing}

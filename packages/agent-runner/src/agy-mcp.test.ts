@@ -5,7 +5,6 @@ import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { it } from "@effect/vitest";
 import { Effect, Fiber, Redacted } from "effect";
-import { TestClock } from "effect/testing";
 import {
   AGY_RELAY_LISTED_DIR,
   agyServersUnlisted,
@@ -238,24 +237,6 @@ it.effect(
     }),
 );
 
-it.effect(
-  "gives up on a server's listing that stalls at ten seconds, so agy's launch is held no longer",
-  () =>
-    Effect.gen(function* () {
-      const stalled = () => new Promise<Response>(() => undefined);
-
-      const planning = yield* agyToolPlanFor(
-        SERVERS.slice(0, 1),
-        Redacted.make(BEARER),
-        stalled,
-      ).pipe(Effect.forkChild);
-
-      yield* TestClock.adjust("10 seconds");
-
-      assert.equal(yield* Fiber.join(planning), undefined);
-    }),
-);
-
 const SERVERS = mcpServersOf({
   mcpUrl: SERVER,
   integrations: ["big", "small", "down"].map((name) => ({
@@ -264,23 +245,20 @@ const SERVERS = mcpServersOf({
   })),
 });
 
-function tool(name: string, readOnly = false) {
-  return {
-    name,
-    inputSchema: { type: "object" as const },
-    annotations: { readOnlyHint: readOnly },
-  };
+function listing(names: readonly string[], readOnly: readonly string[] = []) {
+  return { names, readOnly };
 }
 
 it("declares only our answering tools upfront and hands agy the integrations' tool names within one allowance, read-only tools kept first", () => {
-  const bigTools = Array.from({ length: 2_500 }, (_, index) =>
-    tool(`tool_${String(index).padStart(5, "0")}`, index === 2_499),
+  const bigTools = Array.from(
+    { length: 2_500 },
+    (_, index) => `tool_${String(index).padStart(5, "0")}`,
   );
 
   const listings = [
-    [tool("chat_send"), tool("read_task"), tool("message_agent")],
-    bigTools,
-    [tool("a"), tool("b"), tool("c")],
+    listing(["chat_send", "read_task", "message_agent"]),
+    listing(bigTools, ["tool_02499"]),
+    listing(["a", "b", "c"]),
     undefined,
   ];
 
@@ -317,3 +295,18 @@ it("declares only our answering tools upfront and hands agy the integrations' to
 
   assert.deepEqual(written.sort(), ["big", "mine", "small", "team"]);
 });
+
+it.effect(
+  "reads a server the launch was handed no listing for as unlisted, whatever its name",
+  () =>
+    Effect.gen(function* () {
+      const servers = mcpServersOf({
+        mcpUrl: SERVER,
+        integrations: [{ name: "constructor", url: `${SERVER}/integrations/constructor` }],
+      });
+
+      const plan = yield* agyToolPlanFor(servers, { team: listing(["chat_send"]) });
+
+      assert.deepEqual(plan?.unlisted, ["constructor"]);
+    }),
+);

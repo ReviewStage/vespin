@@ -1,11 +1,16 @@
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { describe, expect, it } from "vitest";
-import { SETUP_AUDIENCE, SETUP_STEP, type SetupPlace, setupPlaceOf, setupSteps } from "./index.js";
+import {
+  SETUP_AUDIENCE,
+  SETUP_STEP,
+  type SetupPlace,
+  setupPlaceOf,
+  setupSteps,
+  setupStepsOn,
+} from "./index.js";
 
-/** The account's own first workspace, which it owns. */
 const PERSONAL = { personal: true, role: WORKSPACE_ROLE.OWNER } as const;
 
-/** Setup kept as Just me at Welcome, the survey's Continue being its first press. */
 const JUST_ME_AT_WELCOME: SetupPlace = { audience: SETUP_AUDIENCE.ME, at: 1 };
 
 describe("setupPlaceOf", () => {
@@ -36,4 +41,16 @@ describe("setupPlaceOf", () => {
   ])("keeps the place of an account that $made", ({ kept, workspaces }) => {
     expect(setupPlaceOf(kept, workspaces)).toEqual(kept);
   });
+});
+
+describe("setupStepsOn", () => {
+  it.each(Object.values(SETUP_AUDIENCE))(
+    "on a Mac adds Permissions last, so every other step keeps the place a phone keeps for %s",
+    (audience) => {
+      const onMac = setupStepsOn(audience, true);
+
+      expect(onMac.at(-1)).toBe(SETUP_STEP.PERMISSIONS);
+      expect(onMac.slice(0, -1)).toEqual(setupStepsOn(audience, false));
+    },
+  );
 });

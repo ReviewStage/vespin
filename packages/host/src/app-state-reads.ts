@@ -26,7 +26,7 @@ import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import type { TaskRunsOnRequest, TaskSummary } from "@repo/features/task-wire";
+import type { TaskSummary } from "@repo/features/task-wire";
 import type { TaskListParts } from "@repo/features/tasks-view";
 import { HOST_LIVE, TASKS_READ } from "@repo/features/tasks-view";
 import { formatInstant } from "@repo/features/time-format";
@@ -205,6 +205,7 @@ export const selectSessionReplay = (state: AppStateSnapshot) => state.sessionRep
 export const selectPortForwarding = (state: AppStateSnapshot) => state.portForwarding;
 export const selectMirrors = (state: AppStateSnapshot) => state.mirrors;
 export const selectVoiceCall = (state: AppStateSnapshot) => state.voiceCall;
+export const selectPermissionCoach = (state: AppStateSnapshot) => state.permissionCoach;
 
 export const selectManagerThreads = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MANAGER_THREADS][accountId];
@@ -813,21 +814,6 @@ export function selectWorkspaceExperiment(
   return (state) => workspaceExperimentOnIn(state, workspaceId, experiment);
 }
 
-function experimentInAnyWorkspace(
-  workspaces: readonly ChoosingWorkspace[],
-  experiment: WorkspaceExperiment,
-): boolean {
-  return workspaces.some((workspace) =>
-    experimentOn(workspaceExperimentChoicesFrom(workspace.experiments), experiment),
-  );
-}
-
-export function selectExperimentInAnyWorkspace(
-  experiment: WorkspaceExperiment,
-): (state: AppStateSnapshot) => boolean {
-  return (state) => experimentInAnyWorkspace(state.tasks.workspaces, experiment);
-}
-
 export type FollowedAgent = ListedAgent;
 
 export function selectTranscript(
@@ -949,14 +935,6 @@ export function selectAgentDefault(state: AppStateSnapshot): ModelChoice | undef
   if (preferences?.rows === undefined && preferences?.failed !== true) return undefined;
 
   return agentDefaultOf(preferences?.rows?.agent, state[LIVE_READ.MODELS][accountId] ?? {});
-}
-
-export function selectRunsOnPick(state: AppStateSnapshot): TaskRunsOnRequest | undefined {
-  const accountId = signedInAccountId(state.account);
-
-  return accountId === undefined
-    ? undefined
-    : state[LIVE_READ.ACCOUNT_PREFERENCES][accountId]?.rows?.runsOn;
 }
 
 export function selectRepositoryList(

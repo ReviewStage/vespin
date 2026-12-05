@@ -25,7 +25,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { experimentInTestWorkspace, getTestDB, startTask } from "@repo/database/testing";
+import { getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import {
@@ -35,7 +35,6 @@ import {
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { TURN_STATUS, type WireRecord } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
@@ -126,15 +125,13 @@ const rulesOn = (api: ReturnType<typeof runnerSandboxApi>, host: string) => {
   return policy?.allow?.[host];
 };
 
-const openAgent = (geminiOn: boolean, credentials: Credentials = { key: true }) =>
+const openAgent = (credentials: Credentials = { key: true }) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
     yield* Effect.flatMap(Database, (db) =>
       db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
     );
     const task = yield* startTask(userId, { name: "Teammate invitations" });
-
-    if (geminiOn) yield* experimentInTestWorkspace(userId, EXPERIMENT.GEMINI);
 
     const started = yield* createAgent(userId, {
       taskId: task.id,
@@ -212,6 +209,7 @@ function sessionsFor(userId: string, sequence: { next: number }) {
     picturesUrl: "https://app.test/api/agents/runner-pictures",
     tokenUrl: "https://app.test/api/agents/runner-token",
     integrations: () => Effect.succeed([]),
+    agyToolLists: () => Effect.succeed({}),
     instructions: () => Effect.succeed(INSTRUCTIONS),
     nextSequence: () => Effect.sync(() => sequence.next),
   });
@@ -245,7 +243,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-        const { userId, agent } = yield* openAgent(true);
+        const { userId, agent } = yield* openAgent();
         const api = runnerSandboxApi();
         const sequence = { next: 0 };
         const sessions = yield* sessionsFor(userId, sequence).pipe(Effect.provide(services(api)));
@@ -337,7 +335,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-        const { userId, agent } = yield* openAgent(true, { plan: "standing", key: true });
+        const { userId, agent } = yield* openAgent({ plan: "standing", key: true });
         const api = runnerSandboxApi();
 
         const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
@@ -384,7 +382,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
 
         const outcomeOf = (credentials: Credentials) =>
           Effect.gen(function* () {
-            const { userId, agent } = yield* openAgent(true, credentials);
+            const { userId, agent } = yield* openAgent(credentials);
             const api = runnerSandboxApi();
 
             const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
@@ -419,7 +417,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-        const { userId, agent } = yield* openAgent(true, { plan: "standing" });
+        const { userId, agent } = yield* openAgent({ plan: "standing" });
         const api = runnerSandboxApi();
 
         const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(

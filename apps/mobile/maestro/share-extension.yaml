@@ -57,14 +57,14 @@ env:
       id: "share-field"
     timeout: 30000
 - assertVisible: "Send to"
-- assertVisible: "New task"
+- assertVisible: "Chief of Staff"
 - assertVisible: "Recent"
 - waitForAnimationToEnd
 - takeScreenshot: share-extension
-- tapOn: "New task"
+- tapOn: "Chief of Staff"
 - assertVisible:
     id: "share-to"
-- takeScreenshot: share-extension-new-task
+- takeScreenshot: share-extension-chief
 - tapOn:
     id: "share-close"
 - assertNotVisible:

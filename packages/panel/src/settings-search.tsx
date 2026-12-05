@@ -95,8 +95,6 @@ export interface SettingsSearchEntry {
 export type SettingsSearchInput = SettingsRowsInput & {
   workspace?: Workspace | undefined;
   billing?: boolean | undefined;
-  geminiKey?: boolean | undefined;
-  customMcpServers?: boolean | undefined;
 };
 
 export function resultPageWord(page: SettingsView): string {
@@ -290,7 +288,7 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           haystack: ["Cursor", "cursor api key byok own key billing provider credential"],
         }
       : undefined,
-    input.accountDrawn && input.geminiKey === true
+    input.accountDrawn
       ? {
           id: SETTINGS_SEARCH_ROW.API_KEY_GOOGLE,
           label: "Gemini",

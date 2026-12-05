@@ -28,8 +28,6 @@ function escapeMarkup(text: string): string {
 
 function bandedTilePage(tile: NativeImage, badge: DevBuildBadge): string {
   const { CANVAS, TILE_EDGE, TILE_SIDE, TOP, BASELINE, FONT_SIZE, PIXELS } = BAND;
-  // Note that the band is masked by the tile's own alpha, because the tile is
-  // Icon Composer's shape rather than a fixed rounded square.
   const image = `<image href="${tile.toDataURL()}" width="${CANVAS}" height="${CANVAS}"/>`;
 
   const svg = [
@@ -46,7 +44,22 @@ function bandedTilePage(tile: NativeImage, badge: DevBuildBadge): string {
   return `data:text/html;charset=utf-8,${encodeURIComponent(page)}`;
 }
 
-const PAINT_FRAMES = 60;
+const PAINT_TIMEOUT_MS = 5_000;
+
+const ALPHA_CHANNEL = 3;
+
+const BGRA_BYTES = 4;
+
+function isBlank(image: NativeImage): boolean {
+  if (image.isEmpty()) return true;
+  const pixels = image.toBitmap();
+
+  for (let alpha = ALPHA_CHANNEL; alpha < pixels.length; alpha += BGRA_BYTES) {
+    if (pixels[alpha] !== 0) return false;
+  }
+
+  return true;
+}
 
 async function paintOffscreen(page: string): Promise<NativeImage> {
   const window = new BrowserWindow({
@@ -58,30 +71,38 @@ async function paintOffscreen(page: string): Promise<NativeImage> {
     webPreferences: { offscreen: true, javascript: false, sandbox: true },
   });
 
+  const deadline = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+
   try {
-    const frames = on(window.webContents, "paint");
+    const frames = on(window.webContents, "paint", { signal: deadline.signal });
+
     await window.loadURL(page);
+    timer = setTimeout(() => deadline.abort(), PAINT_TIMEOUT_MS);
     window.webContents.invalidate();
-    let painted = 0;
 
     // SAFETY: Electron emits `paint` with the event, the dirty rectangle, and the frame's image.
     for await (const [, , image] of frames as AsyncIterable<[unknown, unknown, NativeImage]>) {
-      if (!image.isEmpty()) return image;
-      painted += 1;
-
-      if (painted >= PAINT_FRAMES) break;
+      if (!isBlank(image)) return image;
     }
 
-    throw new Error(`no frame held the band after ${PAINT_FRAMES} paints`);
+    throw new Error("the paint events ended before a frame held the band");
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error(`no frame held the band within ${PAINT_TIMEOUT_MS} ms`);
+    }
+
+    throw error;
   } finally {
+    clearTimeout(timer);
     window.destroy();
   }
 }
 
-function plainTile(iconDirectory: string): NativeImage {
+function plainTileFile(iconDirectory: string): string {
   const file = nativeTheme.shouldUseDarkColors ? DOCK_ICON_FILES.DARK : DOCK_ICON_FILES.LIGHT;
 
-  return nativeImage.createFromPath(path.join(iconDirectory, file));
+  return path.join(iconDirectory, file);
 }
 
 async function drawDockIcon(
@@ -91,9 +112,15 @@ async function drawDockIcon(
   latest: () => boolean,
 ): Promise<void> {
   if (!app.dock) return;
-  const tile = plainTile(iconDirectory);
+  const file = plainTileFile(iconDirectory);
+  const tile = nativeImage.createFromPath(file);
 
-  if (tile.isEmpty()) return;
+  if (isBlank(tile)) {
+    report(`the Dock tile ${file} is missing or blank, so the Dock keeps its own icon`);
+
+    return;
+  }
+
   app.dock.setIcon(tile);
 
   if (badge === undefined) return;

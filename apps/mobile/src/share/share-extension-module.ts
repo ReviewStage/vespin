@@ -1,4 +1,4 @@
-import type { SharedRead, ShareStartedNotice } from "@repo/features/ios-share-extension";
+import type { SharedRead } from "@repo/features/ios-share-extension";
 import { type NativeModule, requireNativeModule } from "expo";
 
 type SharedItems = Partial<SharedRead> & { readonly leftOut?: number };
@@ -15,12 +15,6 @@ declare class ShareExtensionModule extends NativeModule<ShareExtensionEvents> {
   accessToken(): Promise<string | null>;
   picture(path: string): Promise<string | null>;
   keepDraft(json: string, pictures: readonly string[]): Promise<boolean>;
-  notify(
-    id: string,
-    title: string,
-    body: string,
-    payload: ShareStartedNotice["payload"],
-  ): Promise<boolean>;
   setBar(title: string, search: string, close: string): Promise<void>;
   drawn(): Promise<void>;
   finish(): Promise<void>;

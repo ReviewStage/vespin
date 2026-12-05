@@ -12,7 +12,6 @@ import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
-import { agentTable } from "../schemas/agent.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { queuedMessage } from "../schemas/agent-queue.js";
 import {
@@ -74,8 +73,7 @@ function bootOf(row: typeof BootRowSchema.Type): AgentBootRow {
   };
 }
 
-const deadlineFrom = (at: Date, bound: number = BOOT_BOUNDS.DEADLINE_MS) =>
-  new Date(at.getTime() + bound);
+const deadlineFrom = (at: Date) => new Date(at.getTime() + BOOT_BOUNDS.DEADLINE_MS);
 
 const armedBootDeadline = (agentId: string, deadlineAt: Date) =>
   armDueCheck({ kind: DUE_CHECK_KIND.AGENT_BOOT, id: agentId, dueAt: deadlineAt.getTime() });
@@ -122,17 +120,16 @@ const updatePhase = SqlSchema.findAll({
     failure: Schema.NullOr(Schema.Literals(FAILURES)),
     nextAttempt: Schema.Boolean,
     keepsPhaseAt: Schema.Boolean,
-    deadlineMs: Schema.Number,
   }),
   Result: BootRowSchema,
-  execute: ({ agentId, attempt, from, to, at, failure, nextAttempt, keepsPhaseAt, deadlineMs }) =>
+  execute: ({ agentId, attempt, from, to, at, failure, nextAttempt, keepsPhaseAt }) =>
     Database.use((db) =>
       db
         .update(agentBootTable)
         .set({
           phase: to,
           ...(keepsPhaseAt ? undefined : { phaseAt: at }),
-          deadlineAt: deadlineFrom(at, deadlineMs),
+          deadlineAt: deadlineFrom(at),
           ...(failure === null ? undefined : { failure }),
           ...(nextAttempt
             ? { attempt: sql`${agentBootTable.attempt} + 1`, failure: null }
@@ -195,44 +192,6 @@ const findLapsedOf = SqlSchema.findOneOption({
     ),
 });
 
-export interface BuildingAgentBoot {
-  readonly agentId: string;
-  readonly userId: string;
-  readonly attempt: number;
-  readonly repository: string | null;
-}
-
-const BuildingBootSchema = Schema.Struct({
-  agentId: Schema.String,
-  userId: Schema.String,
-  attempt: Schema.Number,
-  repository: Schema.NullOr(Schema.String),
-});
-
-const findBuilding = SqlSchema.findAll({
-  Request: Schema.String,
-  Result: BuildingBootSchema,
-  execute: (organizationId) =>
-    Database.use((db) =>
-      db
-        .select({
-          agentId: agentBootTable.agentId,
-          userId: agentTable.userId,
-          attempt: agentBootTable.attempt,
-          repository: agentTable.repository,
-        })
-        .from(agentBootTable)
-        .innerJoin(agentTable, eq(agentTable.id, agentBootTable.agentId))
-        .where(
-          and(
-            eq(agentTable.organizationId, organizationId),
-            eq(agentBootTable.phase, BOOT_PHASE.BUILDING),
-          ),
-        )
-        .orderBy(asc(agentBootTable.phaseAt)),
-    ),
-});
-
 function moved(
   agentId: string,
   move: {
@@ -243,7 +202,6 @@ function moved(
     readonly failure?: BootFailure | undefined;
     readonly nextAttempt?: boolean | undefined;
     readonly keepsPhaseAt?: boolean | undefined;
-    readonly deadlineMs?: number | undefined;
   },
 ): AgentBootEffect<Option.Option<AgentBootRow>> {
   return Effect.map(
@@ -256,7 +214,6 @@ function moved(
       failure: move.failure ?? null,
       nextAttempt: move.nextAttempt === true,
       keepsPhaseAt: move.keepsPhaseAt === true,
-      deadlineMs: move.deadlineMs ?? BOOT_BOUNDS.DEADLINE_MS,
     }),
     ([row]) => Option.map(Option.fromNullishOr(row), bootOf),
   );
@@ -331,49 +288,6 @@ export function agentBootRunnerUp(
   );
 }
 
-export function agentBootBuilding(
-  agentId: string,
-  at: Date,
-  attempt?: number,
-): AgentBootEffect<Option.Option<AgentBootRow>> {
-  return underAgentQueueLock(
-    agentId,
-    moved(agentId, {
-      attempt,
-      from: [BOOT_PHASE.STARTING],
-      to: BOOT_PHASE.BUILDING,
-      at,
-      keepsPhaseAt: true,
-      deadlineMs: BOOT_BOUNDS.BUILDING_DEADLINE_MS,
-    }),
-    () => false,
-  );
-}
-
-export function agentBootBuilt(
-  agentId: string,
-  at: Date,
-  attempt?: number,
-): AgentBootEffect<Option.Option<AgentBootRow>> {
-  return underAgentQueueLock(
-    agentId,
-    moved(agentId, {
-      attempt,
-      from: [BOOT_PHASE.BUILDING],
-      to: BOOT_PHASE.STARTING,
-      at,
-      keepsPhaseAt: true,
-    }),
-    () => false,
-  ).pipe(Effect.tap(armedIfMoved));
-}
-
-export function buildingAgentBootsOf(
-  organizationId: string,
-): AgentBootEffect<readonly BuildingAgentBoot[]> {
-  return findBuilding(organizationId);
-}
-
 export function agentBootHandedOff(agentId: string, at: Date): AgentBootEffect<void> {
   return Effect.asVoid(
     underAgentQueueLock(
@@ -443,7 +357,6 @@ export function failAgentBoot(
   );
 }
 
-/** Fails the attempt of a first launch for no response, only while it still stands lapsed at `at`, read again under the queue's lock. */
 export function failLapsedAgentBoot(
   agentId: string,
   at: Date,

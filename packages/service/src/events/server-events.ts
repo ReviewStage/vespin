@@ -118,7 +118,6 @@ export const SERVER_SWITCH_HISTORY = {
 } as const;
 
 export const SERVER_SWITCH_REFUSAL = {
-  NOT_PERMITTED: "not_permitted",
   TURN_RUNNING: "turn_running",
   GOAL_RUNNING: "goal_running",
   MODE: "mode",
@@ -159,7 +158,6 @@ const TURN_DURATION_BOUNDS = [
 
 export const SERVER_PULL_REQUEST_OPENER = {
   DEVELOPER: "developer",
-  ASKER: "asker",
   APP: "app",
 } as const;
 

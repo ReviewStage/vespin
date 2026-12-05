@@ -52,6 +52,7 @@ function reactionListOf<Value>(
 const REACTOR_LIST = {
   KINDS: "kind",
   NAMES: "name",
+  USER_IDS: "user_id",
 } as const;
 
 function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof REACTOR_LIST]) {
@@ -61,6 +62,7 @@ function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof
       select
         ${managerChatReaction.kind} as kind,
         coalesce(${user.name}, ${agentTable.title}, '') as name,
+        coalesce(${managerChatReaction.reactorUserId}, '') as user_id,
         row_number() over (
           partition by ${managerChatReaction.kind}
           order by ${managerChatReaction.createdAt}, ${managerChatReaction.reactorUserId} nulls first
@@ -106,6 +108,7 @@ export function managerChatMessageColumns(userId: string) {
       reactionEmoji: reactionListOf<string>(userId, REACTION_LIST.EMOJI),
       reactorKinds: reactorListOf(userId, REACTOR_LIST.KINDS),
       reactorNames: reactorListOf(userId, REACTOR_LIST.NAMES),
+      reactorUserIds: reactorListOf(userId, REACTOR_LIST.USER_IDS),
     },
     instants: { createdAt: managerChatMessage.createdAt, editedAt: managerChatMessage.editedAt },
   } as const;

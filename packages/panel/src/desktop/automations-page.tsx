@@ -143,7 +143,7 @@ const AUTOMATIONS = "Automations";
 const NEW_AUTOMATION = "New automation";
 const CREATE_WITH_AGENT = CREATE_WITH_AGENT_WORDS.TITLE;
 
-const ASK_CHIEF_FOR_AUTOMATION = "Make me an automation that ";
+const ASK_CHIEF_FOR_AUTOMATION = CREATE_WITH_AGENT_WORDS.ASK_CHIEF;
 
 const UNREAD_LINE = "The automations could not be read.";
 

@@ -12,7 +12,7 @@ import plist, { type PlistValue } from "@expo/plist";
 import { everyLucideSymbol } from "@repo/brand/every-lucide-symbol";
 import { FILE_TYPE_ICON_ART, FILE_TYPE_ICONS_FOLDER } from "@repo/brand/file-type-icon-art";
 import { LUCIDE_SYMBOL_TEMPLATES } from "@repo/brand/lucide-symbols";
-import { BRAND_PALETTE, MANAGER_FACE_FILL } from "@repo/brand/palette";
+import { BRAND_PALETTE, FILE_ICON_INK, MANAGER_FACE_FILL } from "@repo/brand/palette";
 import { PRODUCT_MARK_SYMBOL_TEMPLATE } from "@repo/brand/product-mark-symbol";
 import {
   CLAUDE_PATH,
@@ -31,6 +31,8 @@ import {
   TASK_STATUS_SYMBOL_TEMPLATES,
 } from "@repo/brand/task-status-symbols";
 import type { ManagerFaceColor } from "@repo/features/manager-face";
+import type { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
+import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
 import type { SentryEnvironment } from "@repo/host/sentry-environment";
 import { Predicate } from "effect";
 import type { ConfigContext, ExpoConfig } from "expo/config";
@@ -143,6 +145,25 @@ const MANAGER_FACE_FILLS: Readonly<
   Record<ManagerFaceColor, { readonly LIGHT: string; readonly DARK: string }>
 > = MANAGER_FACE_FILL;
 
+type GlyphInk = typeof MANAGER_FACE_GLYPH_INK;
+
+const MANAGER_FACE_INK = {
+  yellow: FILE_ICON_INK.YELLOW,
+  green: FILE_ICON_INK.GREEN,
+  blue: FILE_ICON_INK.BLUE,
+  pink: FILE_ICON_INK.PINK,
+  purple: FILE_ICON_INK.PURPLE,
+  peach: FILE_ICON_INK.ORANGE,
+  red: FILE_ICON_INK.RED,
+  orange: FILE_ICON_INK.ORANGE,
+  teal: FILE_ICON_INK.TEAL,
+  gray: undefined,
+} as const satisfies {
+  readonly [Color in ManagerFaceColor]: GlyphInk[Color] extends TaskSectionIconColor
+    ? (typeof FILE_ICON_INK)[Uppercase<GlyphInk[Color]>]
+    : undefined;
+};
+
 interface XcodeBuildConfiguration {
   buildSettings?: Record<string, string>;
 }
@@ -161,6 +182,7 @@ type AppExtension = {
   readonly COLORS?: Readonly<Record<string, keyof typeof BRAND_PALETTE.LIGHT>>;
   readonly SYMBOLS?: readonly string[];
   readonly MANAGER_FACES?: boolean;
+  readonly EVERY_LUCIDE?: boolean;
   readonly IMAGES?: readonly (typeof IMAGE_SETS)[number]["NAME"][];
   readonly ENTITLEMENTS?: Readonly<Record<string, PlistValue>>;
   readonly INFO?: Readonly<Record<string, PlistValue>>;
@@ -230,9 +252,12 @@ const NOTIFICATION_CONTENT: AppExtension = {
 const CALL_PRESS_INTENT: ExtensionFile = { FROM: "live-activity", NAME: "CallPressIntent.swift" };
 const LIVE_ACTIVITY_INTENTS = [CALL_PRESS_INTENT] as const;
 
-const START_TASK_INTENT: ExtensionFile = { FROM: "app-intents", NAME: "StartTaskIntent.swift" };
+const MESSAGE_CHIEF_INTENT: ExtensionFile = {
+  FROM: "app-intents",
+  NAME: "MessageChiefIntent.swift",
+};
 
-const APP_TARGET_INTENTS = [...LIVE_ACTIVITY_INTENTS, START_TASK_INTENT] as const;
+const APP_TARGET_INTENTS = [...LIVE_ACTIVITY_INTENTS, MESSAGE_CHIEF_INTENT] as const;
 
 const LIVE_ACTIVITY: AppExtension = {
   TARGET: "AgentsLiveActivity",
@@ -245,8 +270,8 @@ const LIVE_ACTIVITY: AppExtension = {
     { FROM: "modules/live-activity/ios", NAME: "CallActivityAttributes.swift" },
     { FROM: "live-activity", NAME: "InboxWidget.swift" },
     INBOX_WIDGET_SNAPSHOT,
-    { FROM: "live-activity", NAME: "NewTaskControl.swift" },
-    START_TASK_INTENT,
+    { FROM: "live-activity", NAME: "MessageChiefControl.swift" },
+    MESSAGE_CHIEF_INTENT,
   ],
   EXTENSION_POINT: "com.apple.widgetkit-extension",
   COLORS: {
@@ -276,6 +301,7 @@ const LIVE_ACTIVITY: AppExtension = {
     "SquarePen",
   ],
   MANAGER_FACES: true,
+  EVERY_LUCIDE: true,
   IMAGES: ["ClaudeMark", "OpenAIMark", "CursorMark", "GeminiMark"],
   ENTITLEMENTS: APP_GROUP_ENTITLEMENTS,
 };
@@ -287,7 +313,6 @@ const SHARE_EXTENSION: AppExtension = {
     { FROM: "share-extension", NAME: "ShareViewController.swift" },
     { FROM: "share-extension", NAME: "SharedItems.swift" },
     { FROM: "share-extension", NAME: "AppGroupFiles.swift" },
-    { FROM: "share-extension", NAME: "ShareNotice.swift" },
     { FROM: "share-extension", NAME: "ShareGate.swift" },
     { FROM: "share-extension", NAME: "ShareDependencyProvider.m" },
     { FROM: "modules/share-token/ios", NAME: "ShareToken.swift" },
@@ -359,7 +384,7 @@ const CAMERA_USAGE = "Vespin never uses the camera: a call with an agent is audi
 const MICROPHONE_USAGE =
   "Vespin uses the microphone while you talk with an agent on a call or dictate a message.";
 
-const VERSION = "0.1.2";
+const VERSION = "0.1.4";
 
 const SENTRY = {
   ORGANIZATION: "stage-review",
@@ -722,12 +747,14 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
     throw new Error(`${extension.TARGET} names symbols with no template: ${missing.join(", ")}`);
 
   const faces = extension.MANAGER_FACES === true;
+  const everyLucide = extension.EVERY_LUCIDE === true;
   const images = IMAGE_SETS.filter(({ NAME }) => (extension.IMAGES ?? []).includes(NAME));
 
   const catalogued =
     colors.length > 0 ||
     symbols.length > 0 ||
     faces ||
+    everyLucide ||
     images.length > 0 ||
     extension.REACT_NATIVE !== undefined;
 
@@ -773,7 +800,11 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
         writeFileSync(join(set, "Contents.json"), `${JSON.stringify(colorSet(role), null, 2)}\n`);
       }
 
-      for (const { name, svg } of symbols)
+      const lucide = everyLucide
+        ? await everyLucideSymbol(new Set(symbols.map(({ name }) => name)))
+        : [];
+
+      for (const { name, svg } of [...symbols, ...lucide])
         writeSymbolSet(join(folder, extensionCatalogName(extension)), name, svg);
 
       if (faces)
@@ -963,6 +994,16 @@ const writeManagerFaces = (catalog: string, projectRoot: string, fills = false) 
     writeFileSync(
       join(set, "Contents.json"),
       `${JSON.stringify(colorSetOf(fill.LIGHT, fill.DARK), null, 2)}\n`,
+    );
+  }
+
+  for (const [color, ink] of Object.entries(MANAGER_FACE_INK)) {
+    if (ink === undefined) continue;
+    const set = join(facesFolder, `ink-${color}.colorset`);
+    mkdirSync(set, { recursive: true });
+    writeFileSync(
+      join(set, "Contents.json"),
+      `${JSON.stringify(colorSetOf(ink.LIGHT, ink.DARK), null, 2)}\n`,
     );
   }
 };
@@ -1168,10 +1209,9 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
         {
           iosActions: [
             {
-              id: "new-task",
-              title: "New Task",
+              id: "message-chief",
+              title: "Message Chief of Staff",
               icon: "symbol:square.and.pencil",
-              params: { href: "/start-task" },
             },
             {
               id: "search",

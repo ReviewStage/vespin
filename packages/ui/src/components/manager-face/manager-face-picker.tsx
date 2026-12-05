@@ -1,3 +1,4 @@
+import { emojiPresentation } from "@repo/features/emoji-wire";
 import {
   glyphManagerFace,
   MANAGER_FACE_CHARACTER,
@@ -65,7 +66,8 @@ interface FaceChoice {
 }
 
 function choiceOf(face: ManagerFaceValue): FaceChoice {
-  if (face.emoji !== undefined) return { kind: FACE_KIND.EMOJI, name: face.emoji };
+  if (face.emoji !== undefined)
+    return { kind: FACE_KIND.EMOJI, name: emojiPresentation(face.emoji) };
 
   if (face.glyph !== undefined) return { kind: FACE_KIND.ICONS, name: face.glyph };
 
@@ -137,11 +139,19 @@ function charactersFound(query: string): ManagerFaceCharacter[] {
   });
 }
 
+function sameEmoji(standing: string | undefined, emoji: string): standing is string {
+  return standing !== undefined && emojiPresentation(standing) === emojiPresentation(emoji);
+}
+
+function chosenEmoji(face: ManagerFaceValue | undefined): string | undefined {
+  return face?.emoji === undefined ? undefined : emojiPresentation(face.emoji);
+}
+
 function emojiFace(standing: ManagerFaceValue | undefined, emoji: string): ManagerFaceValue {
   return {
     character: standing?.character ?? FIRST_CHARACTER,
-    color: standing?.emoji === emoji ? standing.color : MANAGER_FACE_COLOR.GRAY,
-    emoji,
+    color: sameEmoji(standing?.emoji, emoji) ? standing.color : MANAGER_FACE_COLOR.GRAY,
+    emoji: emojiPresentation(emoji),
   };
 }
 
@@ -315,7 +325,7 @@ function EmojiFaces({
       groups={emoji.data}
       failed={emoji.isError}
       query=""
-      chosen={face?.emoji}
+      chosen={chosenEmoji(face)}
       onEmoji={onEmoji}
       colors={colors}
       opened={openedEmoji(opened)}
@@ -345,7 +355,7 @@ function FoundFaces(
       groups={emoji.data}
       failed={emoji.isError}
       query={props.query}
-      chosen={props.face?.emoji}
+      chosen={chosenEmoji(props.face)}
       onEmoji={props.onEmoji}
       colors={props.colors}
       opened={openedEmoji(props.opened)}

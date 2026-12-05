@@ -4,7 +4,6 @@ import { readTaskHeader, type TaskHeader } from "@repo/database/models/task-stor
 import { deleteVoiceCall, insertVoiceCall } from "@repo/database/models/voice-calls";
 import { Clock, Effect, Option } from "effect";
 import { openAiKeyMiddleware } from "../accounts/openai-key-middleware.js";
-import { admitsPlanWriter, controlsAgent } from "../agents/agent-reach.js";
 import { harnessOf } from "../agents/coder-host/native-runtime.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import {
@@ -43,12 +42,6 @@ export function voiceProcedures(seams: VoiceProcedureSeams) {
       const { agent, harness } = yield* reachedAgent(context.userId, input.agentId);
 
       if (harness === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
-
-      if (!controlsAgent(context.userId, agent)) {
-        return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-      }
-
-      yield* admitsPlanWriter(context.userId, agent);
 
       const recent = yield* hostedStoreOrUnavailable(
         listRecentMessages(

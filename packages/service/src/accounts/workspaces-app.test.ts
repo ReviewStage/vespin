@@ -1374,6 +1374,12 @@ it.effect(
           }));
 
         const expected = [
+          { experiment: "gemini", on: true, changedBy: undefined },
+          {
+            experiment: "harness-switch",
+            on: true,
+            changedBy: undefined,
+          },
           { experiment: EXPERIMENT.REPLY_BUTTONS, on: true, changedBy: "Grace Hopper" },
         ];
 

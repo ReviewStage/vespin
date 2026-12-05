@@ -12,6 +12,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useIsFocused } from "expo-router";
 import { type ReactElement, type ReactNode, useEffect } from "react";
+import { useChiefAsksSignOut } from "../../agents/chief-ask.js";
 import { useComposerDraftsSignOut } from "../../agents/composer-drafts.js";
 import { useHandedAgentSignOut } from "../../agents/handed-agent.js";
 import { MachineAsks } from "../../agents/machine-asks.js";
@@ -27,9 +28,8 @@ import { useInputLagCount } from "../../input-lag.js";
 import { useLaunchLoadCount } from "../../launch-load.js";
 import { useLiveActivity } from "../../live-activity/use-live-activity.js";
 import { MenuCommands } from "../../menu-commands/menu-commands.js";
-import { useNewTaskDraftsSignOut } from "../../new-task-draft.js";
 import { useInboxNotifications } from "../../notifications.js";
-import { usePushRegistration } from "../../push-device.js";
+import { useKeptStandingSignOut, usePushRegistration } from "../../push-device.js";
 import { useResumeLoadCount } from "../../resume-load.js";
 import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
 import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
@@ -46,9 +46,7 @@ import { useNoticeForAccount, useOfflineNotice } from "../../use-write.js";
 
 const SHEET_ROUTE = {
   SETTINGS: "settings",
-  START_TASK: "start-task",
   SHARE: "share",
-  START_AGENT: "start-agent",
   AGENT_PORTS: "agent-ports",
   TASK_RELATION: "task-relation",
   MOVE_TASK: "move-task",
@@ -73,8 +71,6 @@ const SHEET_PRESENTATIONS: ReadonlySet<string | undefined> = new Set([
   "fullScreenModal",
 ]);
 
-const START_PAGE: ReadonlySet<string> = new Set([SHEET_ROUTE.START_AGENT]);
-
 function SheetNoticeLayer({ children }: { readonly children: ReactNode }) {
   return <FailureNoticeLayer inFront={useIsFocused()}>{children}</FailureNoticeLayer>;
 }
@@ -97,10 +93,7 @@ function screenLayout({
     children
   );
 
-  const lifted =
-    LIFTED_SHEETS.has(route.name) &&
-    !START_PAGE.has(route.name) &&
-    options.sheetAllowedDetents === undefined;
+  const lifted = LIFTED_SHEETS.has(route.name) && options.sheetAllowedDetents === undefined;
 
   return lifted ? <ElevatedGround>{placed}</ElevatedGround> : placed;
 }
@@ -127,8 +120,9 @@ export default function GuardedScreens() {
   useSystemActivity(signedIn);
   useRecentOpenedSignOut(signedIn);
   useComposerDraftsSignOut(signedIn);
+  useChiefAsksSignOut(signedIn);
   usePageDraftsSignOut(signedIn);
-  useNewTaskDraftsSignOut(signedIn);
+  useKeptStandingSignOut(signedIn);
   useCommentDraftsSignOut(signedIn);
   useHeldSendsSignOut(signedIn);
   useHandedAgentSignOut(signedIn);
@@ -185,16 +179,8 @@ export default function GuardedScreens() {
             options={{ presentation: sheetPresentation, title: "Settings" }}
           />
           <Stack.Screen
-            name={SHEET_ROUTE.START_TASK}
-            options={{ presentation: sheetPresentation, title: "New task" }}
-          />
-          <Stack.Screen
             name={SHEET_ROUTE.SHARE}
             options={{ presentation: sheetPresentation, title: "Send to" }}
-          />
-          <Stack.Screen
-            name={SHEET_ROUTE.START_AGENT}
-            options={{ presentation: "fullScreenModal", title: "New agent" }}
           />
           <Stack.Screen
             name={SHEET_ROUTE.AGENT_PORTS}

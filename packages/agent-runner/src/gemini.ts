@@ -590,8 +590,6 @@ function answerPermission(
 
   if (answer === PERMISSION_ANSWER.ALLOW) return selected(options, OPTION_CHOICE.ALLOW);
 
-  if (answer === PERMISSION_ANSWER.REFUSE) return selected(options, OPTION_CHOICE.REJECT);
-
   const toolName = toolCall.name ?? toolCall.kind ?? "tool";
 
   const requested: RunnerApprovalRequested = {
@@ -1198,7 +1196,6 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     rules: {
       mode: config.permissionMode ?? PERMISSION_MODE.FULL_ACCESS,
       cwd: config.cwd,
-      home,
       servers: servers.map((server) => server.name),
       allowedCommands: config.allowedCommands ?? [],
       allowedForAgent,
@@ -1209,7 +1206,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     heard: undefined,
   };
 
-  const plan = yield* agyToolPlanFor(servers, bearer);
+  const plan = yield* agyToolPlanFor(servers, config.toolLists);
 
   if (plan === undefined) return yield* new GeminiFailed({ detail: GEMINI_TOOLS_MISSING_DETAIL });
 

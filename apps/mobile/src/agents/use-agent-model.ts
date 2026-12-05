@@ -1,29 +1,17 @@
 import { goalRuns } from "@repo/features/agent-goal-model";
 import { chooseFailureNote } from "@repo/features/agent-refusal-words";
-import {
-  modelsInWorkspace,
-  runtimeModelRule,
-  runtimeModels,
-  switchModels,
-} from "@repo/features/agent-runtime-models";
+import { runtimeModelRule, runtimeModels, switchModels } from "@repo/features/agent-runtime-models";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { choiceAtModel, effortLabel } from "@repo/features/model-effort";
 import { modelLabel, providerOf } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  type FollowedAgent,
-  selectInboxReader,
-  selectWorkspaceExperiment,
-} from "@repo/host/app-state-reads";
-import { EXPERIMENT } from "@repo/settings";
+import type { FollowedAgent } from "@repo/host/app-state-reads";
 import type { ModelOption, PickOption, SpeedRowChoice } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { effortOptions, modelOptions, useGeminiOn, useModelCatalog } from "../tasks/use-start.js";
+import { effortOptions, modelOptions, useModelCatalog } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
 import { useHeldTranscript, useKeepAgentChoice } from "./use-agent.js";
 
@@ -76,18 +64,9 @@ export function useAgentModelPick(
   const [note, setNote] = useState<string | undefined>(undefined);
   const writes = useRef(0);
   const keepChoice = useKeepAgentChoice(agentId);
-  const geminiOn = useGeminiOn(agent?.workspaceId);
-  const listed = read?.models ?? NO_MODELS;
-  const catalog = useMemo(() => modelsInWorkspace(listed, geminiOn), [listed, geminiOn]);
+  const catalog = read?.models ?? NO_MODELS;
   const runtime = agent?.runtime;
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
 
-  const experimentSelect = useMemo(
-    () => selectWorkspaceExperiment(agent?.workspaceId, EXPERIMENT.HARNESS_SWITCH),
-    [agent?.workspaceId],
-  );
-
-  const { data: switchOn = false } = useQuery({ ...appStateQuery, select: experimentSelect });
   const transcript = useHeldTranscript(agentId)?.rows;
   const messages = transcript?.messages;
   const older = transcript?.before !== undefined;
@@ -100,24 +79,18 @@ export function useAgentModelPick(
     [transcriptRead, messages, older, runtime],
   );
 
-  const switches =
-    switchOn &&
-    readerId !== undefined &&
-    agent?.startedBy?.userId === readerId &&
-    goalRunning === false;
-
+  const reach = transcript?.word?.switchReach;
   const permissionMode = agent?.permissionMode;
-  const onMac = agent?.mac !== undefined;
-  const deviceId = agent?.mac?.deviceId;
-  const macs = read?.macs;
 
   const offered = useMemo(() => {
-    if (!switches) return runtimeModels(catalog, runtime);
-    const device = macs?.find((each) => each.deviceId === deviceId);
-    const macProviders = onMac ? (device?.providers ?? []) : undefined;
+    if (goalRunning !== false || reach === undefined) {
+      return runtimeModels(catalog, runtime);
+    }
 
-    return switchModels(catalog, runtime, { permissionMode, macProviders });
-  }, [switches, catalog, runtime, macs, onMac, deviceId, permissionMode]);
+    const { macProviders, paidProviders } = reach;
+
+    return switchModels(catalog, runtime, { permissionMode, macProviders, paidProviders });
+  }, [goalRunning, reach, catalog, runtime, permissionMode]);
 
   const model = agent === undefined ? undefined : readModelChoice(catalog, agent.model).base;
 

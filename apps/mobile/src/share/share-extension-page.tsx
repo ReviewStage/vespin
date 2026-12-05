@@ -7,9 +7,8 @@ import {
   type SharedPicture,
   sharedField,
   sharedPicturesIn,
-  shareStartedNotice,
 } from "@repo/features/ios-share-extension";
-import { SHARE_NEW_TASK_ID, SHARE_PAGE_WORDS } from "@repo/features/ios-share-page-model";
+import { SHARE_PAGE_WORDS } from "@repo/features/ios-share-page-model";
 import { shareSendsOf } from "@repo/features/ios-share-send";
 import {
   SHARE_DRAFT_PICTURE_FILES,
@@ -62,18 +61,6 @@ async function attachmentsOf(
     : undefined;
 }
 
-function newTaskPlace(snapshot: ShareSnapshotRead) {
-  const workspaceId =
-    snapshot.destinations?.workspaceId ??
-    snapshot.chosenWorkspaceId ??
-    snapshot.workspaces[0]?.id ??
-    "";
-
-  const repository = snapshot.workspaces.find((each) => each.id === workspaceId)?.repositories[0];
-
-  return { workspaceId, repository };
-}
-
 function useSharedPills(pictures: readonly SharedPicture[]): ComposerPills {
   const field = useRef<PillFieldHandle>(null);
 
@@ -95,11 +82,7 @@ export function ShareExtensionPage() {
   const [phase, setPhase] = useState<PagePhase>(PAGE_PHASE.READING);
   const [note, setNote] = useState<string | undefined>(undefined);
 
-  const [firstKeyed] = useState(() => ({
-    words: "",
-    keys: new Map<string, string>(),
-    taskId: randomUUID(),
-  }));
+  const [firstKeyed] = useState(() => ({ words: "", keys: new Map<string, string>() }));
 
   const keyed = useRef(firstKeyed);
 
@@ -152,10 +135,9 @@ export function ShareExtensionPage() {
     if (snapshot === undefined) return;
 
     if (sent.trim() !== keyed.current.words.trim()) {
-      keyed.current = { words: sent, keys: new Map(), taskId: randomUUID() };
+      keyed.current = { words: sent, keys: new Map() };
     }
 
-    const { taskId } = keyed.current;
     const pictures = sharedPicturesIn(sent, shared.pictures);
     const attachments = await attachmentsOf(pictures);
 
@@ -166,30 +148,23 @@ export function ShareExtensionPage() {
       return;
     }
 
-    const place = newTaskPlace(snapshot);
+    const chief = snapshot.destinations?.chief;
+    const rows = snapshot.destinations?.rows ?? [];
 
     const sends = shareSendsOf({
       to,
-      rows: snapshot.destinations?.rows ?? [],
+      rows: chief === undefined ? rows : [chief, ...rows],
       text: sent,
       attachments,
       keyOf,
-      newTask: { taskId, ...place },
     });
 
     const token = (await shareExtensionModule.accessToken().catch(() => null)) ?? undefined;
 
-    const { failed, started } = await sendFromExtension(sends, token, {
+    const { failed } = await sendFromExtension(sends, token, {
       origin: snapshot.service.origin,
       client: { platform: CLIENT_PLATFORM.IOS, version: shareExtensionModule.appVersion },
-    }).catch(() => ({ failed: sends.map(({ to: place }) => place), started: undefined }));
-
-    if (started !== undefined) {
-      const notice = shareStartedNotice(started);
-      await shareExtensionModule
-        .notify(notice.id, notice.title, notice.body, notice.payload)
-        .catch(() => false);
-    }
+    }).catch(() => ({ failed: sends.map(({ to: place }) => place) }));
 
     if (failed.length === 0) {
       await shareExtensionModule.finish();
@@ -205,11 +180,8 @@ export function ShareExtensionPage() {
       ...(share.pictures.length === 0
         ? undefined
         : { pictures: SHARE_DRAFT_PICTURE_FILES.slice(0, share.pictures.length) }),
-      ...(place.workspaceId === "" ? undefined : { workspaceId: place.workspaceId }),
-      ...(place.repository === undefined ? undefined : { repository: place.repository }),
       destinations: failed,
       keys: Object.fromEntries(failed.map((each) => [each, keyOf(each)])),
-      ...(failed.includes(SHARE_NEW_TASK_ID) ? { taskId } : undefined),
       keptAt: Date.now(),
     });
 

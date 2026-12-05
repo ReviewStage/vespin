@@ -4,11 +4,9 @@ import { fixedBearer } from "./account-call.js";
 import { HostedAgentClient } from "./agent-client.js";
 import { type ClientIdentity, clientNamedOnService } from "./client-identity.js";
 import { fileMarker, fileMarkers, pictureName } from "./file-marker.js";
-import { PUSH_KIND } from "./inbox-push-wire.js";
-import { SHARE_SEND_KIND, type ShareSend, type ShareSendTo } from "./ios-share-send.js";
+import { SHARE_SEND_KIND, type ShareSendTo } from "./ios-share-send.js";
 import { mentionMarkdownLink } from "./link-grammar.js";
 import { PRODUCT_NAME } from "./product-name.js";
-import { HostedTaskClient, type TaskStarted } from "./task-client.js";
 
 export interface SharedRead {
   readonly texts: readonly string[];
@@ -90,19 +88,16 @@ export interface ShareService {
 
 export interface ShareSent {
   readonly failed: readonly string[];
-  readonly started: TaskStarted | undefined;
 }
 
 interface PlaceSent {
   readonly to: string;
   readonly went: boolean;
-  readonly started?: TaskStarted;
 }
 
 function placeSent(
   { to, send }: ShareSendTo,
   agents: HostedAgentClient,
-  tasks: HostedTaskClient,
 ): Effect.Effect<PlaceSent, never, HttpClient.HttpClient> {
   switch (send.kind) {
     case SHARE_SEND_KIND.MANAGER_CHAT: {
@@ -142,24 +137,7 @@ function placeSent(
         went: !("failure" in answer),
       }));
     }
-
-    case SHARE_SEND_KIND.NEW_TASK:
-      return Effect.map(newTaskSent(send, tasks), (started) => ({
-        to,
-        went:
-          started !== undefined && (started.agent === undefined || !("failure" in started.agent)),
-        ...(started === undefined ? undefined : { started }),
-      }));
   }
-}
-
-function newTaskSent(
-  send: Extract<ShareSend, { readonly kind: typeof SHARE_SEND_KIND.NEW_TASK }>,
-  tasks: HostedTaskClient,
-): Effect.Effect<TaskStarted | undefined, never, HttpClient.HttpClient> {
-  const { quiet: _quiet, ...request } = send.params;
-
-  return Effect.map(tasks.create(request), (result) => (result.ok ? result.answer : undefined));
 }
 
 export function sendShare(
@@ -168,24 +146,20 @@ export function sendShare(
   service: ShareService,
 ): Effect.Effect<ShareSent, never, HttpClient.HttpClient> {
   if (token === undefined) {
-    return Effect.succeed({ failed: sends.map(({ to }) => to), started: undefined });
+    return Effect.succeed({ failed: sends.map(({ to }) => to) });
   }
 
   const target = { serviceBaseUrl: service.origin, credential: fixedBearer(token) };
   const agents = new HostedAgentClient(target);
-  const tasks = new HostedTaskClient(target);
 
   return Effect.gen(function* () {
     const http = clientNamedOnService(yield* HttpClient.HttpClient, service.client, service.origin);
 
-    const sent = yield* Effect.forEach(sends, (each) => placeSent(each, agents, tasks), {
+    const sent = yield* Effect.forEach(sends, (each) => placeSent(each, agents), {
       concurrency: "unbounded",
     }).pipe(Effect.provideService(HttpClient.HttpClient, http));
 
-    return {
-      failed: sent.filter(({ went }) => !went).map(({ to }) => to),
-      started: sent.find((each) => each.started !== undefined)?.started,
-    };
+    return { failed: sent.filter(({ went }) => !went).map(({ to }) => to) };
   });
 }
 
@@ -198,38 +172,3 @@ export const SHARE_EXTENSION_WORDS = {
       ? `It didn't go to one place. Open ${PRODUCT_NAME} to send it from there.`
       : `It didn't go to ${count} places. Open ${PRODUCT_NAME} to send it from there.`,
 } as const;
-
-const SHARE_NOTICE_WORDS = {
-  TITLE: "Task started",
-  AGENT: `Tap to open its agent in ${PRODUCT_NAME}.`,
-  TASK: `Its agent didn't start. Tap to open the task in ${PRODUCT_NAME}.`,
-} as const;
-
-export interface ShareStartedNotice {
-  readonly id: string;
-  readonly title: string;
-  readonly body: string;
-  readonly payload: {
-    readonly kind: typeof PUSH_KIND.SHARE_STARTED;
-    readonly taskId: string;
-    readonly agentId?: string;
-  };
-}
-
-export function shareStartedNotice(started: TaskStarted): ShareStartedNotice {
-  const taskId = started.task.id;
-
-  const agent =
-    started.agent !== undefined && "agent" in started.agent ? started.agent.agent : undefined;
-
-  return {
-    id: taskId,
-    title: SHARE_NOTICE_WORDS.TITLE,
-    body: agent === undefined ? SHARE_NOTICE_WORDS.TASK : SHARE_NOTICE_WORDS.AGENT,
-    payload: {
-      kind: PUSH_KIND.SHARE_STARTED,
-      taskId,
-      ...(agent === undefined ? undefined : { agentId: agent.id }),
-    },
-  };
-}

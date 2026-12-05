@@ -18,7 +18,7 @@ import { DateTime, Effect, Result, Schema } from "effect";
 import {
   type AgentReadCall,
   agentToolRejected,
-  askingMember,
+  callerUserId,
   orStoreRefusal,
 } from "../agents/agent-tools.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
@@ -78,7 +78,7 @@ export function runDraftMcpServer(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const userId = yield* askingMember(call.caller);
+      const userId = callerUserId(call.caller);
       const standing = yield* listCustomMcpServers(userId);
 
       if (standing.some((each) => each.name === name))

@@ -17,7 +17,5 @@
     "./automations-route.js",
     "./inbox-route.js",
     "./places/routed-places.js"
-  ],
-  "packages/service/src/agents/coder-host/boot.ts": ["../workspace-drive-builds.js"],
-  "packages/service/src/agents/workspace-drive-builds.ts": ["./coder-host/boot.js"]
+  ]
 }

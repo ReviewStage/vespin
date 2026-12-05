@@ -1,7 +1,13 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, type SendingMessage } from "@repo/features/agent-view";
-import { AGENT_KIND, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  type ListedAgent,
+  MANAGER_ROLE,
+  PULL_REQUEST_STATE,
+} from "@repo/features/agent-wire";
 import { AUTOMATION_SCOPE, type AutomationWorkspaceRun } from "@repo/features/automation-wire";
+import { BILLING_USAGE_KIND, type BillingStatusAnswer } from "@repo/features/billing-wire";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
@@ -72,8 +78,11 @@ import {
   landedThreadsAppState,
   MEMORY_SAVE_REFUSED,
   machineAskAppState,
+  managerChatThreadsAppState,
   managerGapAnswer,
   managerGapAppState,
+  managerThreadGapAnswer,
+  managerThreadGapAppState,
   NEW_MEMORY_ID,
   olderPageAnswer,
   olderPageAppState,
@@ -90,8 +99,12 @@ import {
   streamedTurnAppState,
   type ThreadReminders,
   type ThreadResolves,
+  type TopLanding,
   threadRemindersAppState,
   threadResolveOf,
+  topChiefOfStaffAppState,
+  topLandingFollowed,
+  topThreadGapLanding,
   viewChoicesAppState,
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
@@ -147,6 +160,8 @@ const MOVES = new WeakMap<object, PullRequestMoves>();
 const OLDER_ASKS = new WeakMap<object, number>();
 
 const GAPS_READ = new WeakSet<object>();
+
+const THREAD_GAPS_READ = new WeakMap<object, number>();
 
 const NO_MOVES: PullRequestMoves = new Map();
 
@@ -315,6 +330,37 @@ function withSetupOwed(held: AppStateSnapshot, setupOwed: boolean): AppStateSnap
   };
 }
 
+function withSetupFinished(held: AppStateSnapshot): AppStateSnapshot {
+  const { settings } = held;
+
+  if (settings === undefined || settings.stored.setupFinished === true) return held;
+
+  return {
+    ...held,
+    settings: {
+      ...settings,
+      accountRead: true,
+      stored: { ...settings.stored, setupFinished: true },
+    },
+  };
+}
+
+function withoutTasks(lists: TaskListParts): TaskListParts {
+  return lists.tasks.length === 0 ? lists : { ...lists, tasks: [] };
+}
+
+function servesAsChief(agent: ListedAgent): boolean {
+  return agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
+}
+
+function withoutChiefOfStaff(lists: TaskListParts): TaskListParts {
+  const agents = lists.taskAgents;
+
+  if (agents === undefined || !agents.some(servesAsChief)) return lists;
+
+  return { ...lists, taskAgents: agents.filter((agent) => !servesAsChief(agent)) };
+}
+
 function withInboxOff(held: AppStateSnapshot, inboxOff: boolean): AppStateSnapshot {
   const { settings } = held;
 
@@ -342,6 +388,10 @@ function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnap
 }
 
 const SUGGESTION_ON = new WeakSet<object>();
+
+const EMPTY_TASKS = new WeakSet<object>();
+
+const NO_CHIEF_OF_STAFF = new WeakSet<object>();
 
 const SUGGESTION_SENT = new WeakMap<object, number>();
 
@@ -573,6 +623,25 @@ function stagedKeys(
   return { ...keys, [accountId]: { rows: { keys: [], subscriptions } } };
 }
 
+const FIXTURE_BILLING: BillingStatusAnswer = {
+  live: true,
+  setUp: true,
+  blocked: false,
+  usage: [{ kind: BILLING_USAGE_KIND.SANDBOX_SESSION, amountMicroUsd: 12_480_000 }],
+  includedMicroUsd: 20_000_000,
+  owedMicroUsd: 0,
+};
+
+function stagedBilling(
+  held: AppStateSnapshot,
+): AppStateSnapshot[typeof LIVE_READ.WORKSPACE_BILLING] {
+  const billing = held[LIVE_READ.WORKSPACE_BILLING];
+
+  if (billing[FIXTURE_IDS.WORKSPACE]?.rows !== undefined) return billing;
+
+  return { ...billing, [FIXTURE_IDS.WORKSPACE]: { rows: FIXTURE_BILLING } };
+}
+
 const KEPT_SENDS = new WeakMap<object, ReadonlyMap<string, readonly SendingMessage[]>>();
 
 const NO_KEPT_SENDS: ReadonlyMap<string, readonly SendingMessage[]> = new Map();
@@ -728,10 +797,16 @@ export function stageFixture(
   descriptionDiagram = false,
   suggestion = false,
   pullRequestChips = false,
+  emptyTasks = false,
+  noChiefOfStaff = false,
 ): void {
   if (suggestion) SUGGESTION_ON.add(state);
 
   if (pullRequestChips) PULL_REQUEST_CHIPS.add(state);
+
+  if (emptyTasks) EMPTY_TASKS.add(state);
+
+  if (noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
 
   if (dueReminder && !THREAD_REMINDERS.has(state))
     THREAD_REMINDERS.set(state, dueThreadReminders());
@@ -796,10 +871,17 @@ export function stageFixture(
     THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
 
+  const landings = TOP_LANDED.get(state) ?? NO_TOP_LANDINGS;
+
+  const threaded = managerThreadGapAppState(
+    managerChatThreadsAppState(topChiefOfStaffAppState(sendsKept, landings), landings),
+    THREAD_GAPS_READ.get(state) ?? 0,
+  );
+
   const landedRows = LANDED_ROWS.get(state) ?? NO_LANDED_ROWS;
 
   const switched = landedRunsAppState(
-    inboxAutomationsAppState(sendsKept, SWITCHES.get(state) ?? NO_SWITCHES),
+    inboxAutomationsAppState(threaded, SWITCHES.get(state) ?? NO_SWITCHES),
     landedRows,
   );
 
@@ -829,11 +911,19 @@ export function stageFixture(
     tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, updateNeeded),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
+    [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
   };
 
-  const staged = SUGGESTION_ON.has(state) ? withSuggestion(laid, SUGGESTION_SENT.get(state)) : laid;
+  const suggested = SUGGESTION_ON.has(state)
+    ? withSuggestion(laid, SUGGESTION_SENT.get(state))
+    : laid;
 
-  const lists = heldReadManagers(landedTasksList(listed.lists, landedRows), reading);
+  const staged = EMPTY_TASKS.has(state) ? withSetupFinished(suggested) : suggested;
+
+  const landed = heldReadManagers(landedTasksList(listed.lists, landedRows), reading);
+  const emptied = EMPTY_TASKS.has(state) ? withoutTasks(landed) : landed;
+  const lists = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
+
   stagedLists.add(lists);
   state.update(stagedPatch(held, staged), heldTasksList(state, lists, reading));
 }
@@ -1291,6 +1381,70 @@ function gapRead(
   });
 }
 
+const THREAD_GAP_LANDS_AFTER = 20_000;
+
+const TOP_LANDS_AFTER = 25_000;
+
+const TOP_ASKED = new WeakMap<object, ReadonlySet<TopLanding>>();
+
+const TOP_LANDED = new WeakMap<object, ReadonlySet<TopLanding>>();
+
+const NO_TOP_LANDINGS: ReadonlySet<TopLanding> = new Set();
+
+function landTopRead(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  profile: RunProfile,
+  act: PortActCall,
+): void {
+  const landing =
+    act.kind === ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW ||
+    act.kind === ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_FOLLOW
+      ? topLandingFollowed(profile, act.payload)
+      : undefined;
+
+  const asked = TOP_ASKED.get(state) ?? NO_TOP_LANDINGS;
+
+  if (landing === undefined || asked.has(landing)) return;
+  TOP_ASKED.set(state, new Set(asked).add(landing));
+
+  setTimeout(() => {
+    TOP_LANDED.set(state, new Set(TOP_LANDED.get(state) ?? NO_TOP_LANDINGS).add(landing));
+    stageFixture(state);
+  }, TOP_LANDS_AFTER);
+}
+
+function threadGapRead(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  profile: RunProfile,
+  act: PortActCall,
+): Promise<PortActResult<typeof ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER>> | undefined {
+  if (act.kind !== ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER) return undefined;
+  const top = topThreadGapLanding(profile, act.payload);
+
+  if (top !== undefined) {
+    return new Promise((landed) => {
+      setTimeout(() => {
+        TOP_LANDED.set(state, new Set(TOP_LANDED.get(state) ?? NO_TOP_LANDINGS).add(top));
+        stageFixture(state);
+        landed({ landed: true });
+      }, THREAD_GAP_LANDS_AFTER);
+    });
+  }
+
+  const read = THREAD_GAPS_READ.get(state) ?? 0;
+  const answer = managerThreadGapAnswer(profile, act.payload, read);
+
+  if (answer === undefined) return undefined;
+
+  return new Promise((landed) => {
+    setTimeout(() => {
+      THREAD_GAPS_READ.set(state, read + 1);
+      stageFixture(state);
+      landed(answer);
+    }, THREAD_GAP_LANDS_AFTER);
+  });
+}
+
 function keepInboxPastFeed(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   kind: PortActKind,
@@ -1401,12 +1555,16 @@ export function fixtureActs(
 
         if (startRefused !== undefined) return Promise.resolve(startRefused);
         streamTurn(state, act, streamEvery);
+        landTopRead(state, profile, act);
         const older = olderRead(state, profile, act);
 
         if (older !== undefined) return Promise.resolve(older);
         const gap = gapRead(state, profile, act);
 
         if (gap !== undefined) return gap;
+        const threadGap = threadGapRead(state, profile, act);
+
+        if (threadGap !== undefined) return threadGap;
 
         if (keepReadMark(state, act)) return Promise.resolve(true);
 

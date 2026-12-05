@@ -29,6 +29,7 @@ import {
   FileText,
   Folder,
   Hand,
+  HardDrive,
   HardHat,
   Heading1,
   Heading2,
@@ -211,6 +212,8 @@ export const MicrophoneIcon = lucideGlyph(Mic, "settings-icon");
 export const NotificationsIcon = lucideGlyph(Bell, "settings-icon");
 
 export const ScreenRecordingIcon = lucideGlyph(ScreenShare, "settings-icon");
+
+export const FullDiskAccessIcon = lucideGlyph(HardDrive, "settings-icon");
 
 export const ComputerUseIcon = lucideGlyph(MousePointerClick, "settings-icon");
 

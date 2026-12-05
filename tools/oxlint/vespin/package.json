@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@oxlint/plugins": "1.95.0",
+    "@repo/strip-comments": "workspace:*",
     "effect": "catalog:",
     "oxc-parser": "0.152.0"
   },

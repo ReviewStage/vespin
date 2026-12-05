@@ -4,8 +4,10 @@ import {
   iosRouteOnTab,
   iosRouteTab,
 } from "@repo/features/ios-app-links";
+import { iosChiefAskOf } from "@repo/features/ios-chief-ask-link";
 import { readShownLink } from "@repo/features/link-grammar";
 import { openURL } from "expo-linking";
+import { askChief } from "../agents/chief-ask.js";
 import { askLandTasksRead, landsTasksRead } from "../host/land-tasks-read-link.js";
 import { launchHoldsTasksRead } from "../host/launch-arguments.js";
 import { handHostConnect } from "../host-connect-link.js";
@@ -35,6 +37,14 @@ export function redirectSystemPath({
   try {
     if (launchHoldsTasksRead() && landsTasksRead(path)) {
       askLandTasksRead();
+
+      return initial ? HOME : null;
+    }
+
+    const chiefAsk = iosChiefAskOf(path);
+
+    if (chiefAsk !== undefined) {
+      askChief(chiefAsk);
 
       return initial ? HOME : null;
     }

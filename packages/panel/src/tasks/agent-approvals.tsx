@@ -35,7 +35,6 @@ import {
   ApprovalActions,
   AskFirstIcon,
   AutoApproveIcon,
-  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   COMPOSER_LOOK,
@@ -400,12 +399,7 @@ function DenyNoteBox({ busy, maxLength, onDeny, onCancel }: DenyNoteDoors): Reac
       look={COMPOSER_LOOK.CARD}
       className="comment-field approval-deny-note"
       beforeSend={
-        <Button
-          variant={BUTTON_VARIANT.QUIET}
-          size={BUTTON_SIZE.COMPACT}
-          disabled={busy}
-          onClick={onCancel}
-        >
+        <Button variant={BUTTON_VARIANT.QUIET} disabled={busy} onClick={onCancel}>
           <ReplayUnmask>{DENY_NOTE_WORDS.CANCEL}</ReplayUnmask>
         </Button>
       }

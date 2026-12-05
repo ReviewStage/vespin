@@ -403,13 +403,18 @@ env:
     text: "New sub-task"
     above: "Link existing task"
     index: -1
-- assertVisible: "Describe the task"
-- assertVisible: "Sub-task of.*"
-- runFlow:
-    file: subflows/lower-keyboard.yaml
-- takeScreenshot: new-sub-task
-- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- assertNotVisible: "Describe the task"
 - waitForAnimationToEnd
+- takeScreenshot: new-sub-task
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible:
+      id: "quick-add-field"
+    timeout: 5000
 - runFlow:
     file: subflows/scroll-to.yaml
     env:

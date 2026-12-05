@@ -9,14 +9,15 @@ import {
   shareSnapshotOf,
   snapshotDestinationsOf,
 } from "@repo/features/ios-share-wire";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccount, selectRepositoryList, selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
+import { askChief } from "./agents/chief-ask.js";
+import { useChiefOfStaff } from "./agents/use-managers.js";
 import {
   APP_GROUP_FILE,
   readAppGroupFile,
@@ -29,6 +30,7 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
 import { APP_VERSION } from "./host/host-provider.js";
 import { useChosenInbox } from "./inbox/use-inbox.js";
+import { draftPictureUris } from "./share/draft-pictures.js";
 import { useAgentWindowRead, useRecentTasksRead, useTaskWindowRead } from "./tasks/task-windows.js";
 
 const SHARE_SERVICE = {
@@ -38,7 +40,9 @@ const SHARE_SERVICE = {
 
 function useShareReads() {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const chosenId = useChosenWorkspace(workspaces).chosen?.id;
+  const chosen = useChosenWorkspace(workspaces).chosen;
+  const chosenId = chosen?.id;
+  const { agent: chief, listed: chiefListed } = useChiefOfStaff(chosenId);
   const recent = useRecentTasksRead();
 
   const agentsRead = useAgentWindowRead(
@@ -73,13 +77,19 @@ function useShareReads() {
 
   const destinations = useMemo(
     () =>
-      chosenId === undefined || tasks === undefined || !inboxRead
+      chosenId === undefined || tasks === undefined || !inboxRead || !chiefListed
         ? undefined
-        : shareDestinationsOf({ workspaceId: chosenId, agents, tasks, inbox }),
-    [chosenId, agents, tasks, inbox, inboxRead],
+        : shareDestinationsOf({ workspaceId: chosenId, chief, agents, tasks, inbox }),
+    [chosenId, chief, chiefListed, agents, tasks, inbox, inboxRead],
   );
 
-  return { chosenId, tasks, destinations, inboxRead };
+  return {
+    chosenId,
+    workspaceName: chosen?.name,
+    tasks,
+    destinations,
+    placesRead: inboxRead && chiefListed,
+  };
 }
 
 export function useShareDestinations(): ShareDestinations | undefined {
@@ -111,32 +121,17 @@ function useKeptDestinations(
 }
 
 function useSnapshotJson(accountId: string): string | undefined {
-  const { chosenId, tasks, destinations, inboxRead } = useShareReads();
-  const kept = useKeptDestinations(accountId, chosenId, !inboxRead);
-  const places = inboxRead ? destinations : kept;
+  const { chosenId, workspaceName, tasks, destinations, placesRead } = useShareReads();
+  const kept = useKeptDestinations(accountId, chosenId, !placesRead);
+  const places = placesRead ? destinations : kept;
 
-  const select = useCallback(
-    (state: AppStateSnapshot) =>
+  return useMemo(
+    () =>
       tasks === undefined
         ? undefined
-        : JSON.stringify(
-            shareSnapshotOf(
-              accountId,
-              chosenId,
-              state.tasks.workspaces,
-              tasks,
-              (workspaceId) =>
-                selectRepositoryList(workspaceId)(state)?.rows?.repositories.map(
-                  ({ fullName }) => fullName,
-                ),
-              SHARE_SERVICE,
-              places,
-            ),
-          ),
-    [accountId, chosenId, tasks, places],
+        : JSON.stringify(shareSnapshotOf(accountId, workspaceName, SHARE_SERVICE, places)),
+    [accountId, workspaceName, tasks, places],
   );
-
-  return useQuery({ ...appStateQuery, select }).data;
 }
 
 function SnapshotWriter({ accountId }: { readonly accountId: string }) {
@@ -186,24 +181,14 @@ function useOpenDraft(accountId: string | undefined): void {
             prompt: draft.prompt,
             destinations: JSON.stringify(draft.destinations),
             ...pictures,
-            ...(draft.repository === undefined ? undefined : { repository: draft.repository }),
             ...(draft.keys === undefined ? undefined : { keys: JSON.stringify(draft.keys) }),
-            ...(draft.taskId === undefined ? undefined : { taskId: draft.taskId }),
           },
         });
 
         return;
       }
 
-      router.push({
-        pathname: "/start-task",
-        params: {
-          prompt: draft.prompt,
-          ...pictures,
-          ...(draft.workspaceId === undefined ? undefined : { workspace: draft.workspaceId }),
-          ...(draft.repository === undefined ? undefined : { repository: draft.repository }),
-        },
-      });
+      askChief({ words: draft.prompt, pictures: draftPictureUris(draft.pictures ?? []) });
     };
 
     open();

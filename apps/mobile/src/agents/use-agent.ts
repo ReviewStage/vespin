@@ -26,6 +26,7 @@ import {
 import { PRODUCT_PICTURE_FROM, PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { OLDER_READ, olderAnswerStanding, olderReads } from "@repo/features/older-reads";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
@@ -421,6 +422,20 @@ export function useManagerChat(agentId: string, manager: boolean): HeldRead<AppM
   );
 
   return useHeld(select);
+}
+
+export function useOpenThreadSummary(
+  agentId: string,
+  root: string | undefined,
+): ManagerChatThreadSummary | undefined {
+  const select = useMemo(
+    () => (root === undefined ? notHeld : selectManagerChatThread(agentId, root)),
+    [agentId, root],
+  );
+
+  const held = useQuery({ ...appStateQuery, select }).data;
+
+  return held?.kept === true ? undefined : held?.rows?.root?.thread;
 }
 
 export interface AgentBodyAtFirst {
@@ -939,21 +954,6 @@ export function useOlderChatPages(
   return useOlderReads(agentId, before, ask, "An older page of the Manager's chat");
 }
 
-export function useOlderThreadPages(
-  agentId: string,
-  root: string,
-  before: number | undefined,
-): OlderPages | undefined {
-  const acts = useHostActs();
-
-  const ask = useCallback(
-    (at: number) => acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]({ agentId, root, before: at }),
-    [acts, agentId, root],
-  );
-
-  return useOlderReads(agentId, before, ask, "An older page of the thread");
-}
-
 function useOlderReads<Before extends string | number>(
   agentId: string,
   before: Before | undefined,
@@ -1087,6 +1087,18 @@ export function useChatGaps(agentId: string): GapReads {
   );
 
   return useGapReads(agentId, ask, "Earlier messages of the Manager's chat");
+}
+
+export function useThreadGaps(agentId: string, root: string): GapReads {
+  const acts = useHostActs();
+
+  const ask = useCallback(
+    (before: GapCursor) =>
+      acts[ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER]({ agentId, root, before: Number(before) }),
+    [acts, agentId, root],
+  );
+
+  return useGapReads(agentId, ask, "Earlier replies of the thread");
 }
 
 export function useTranscriptRetry(agentId: string, callId?: string): () => void {

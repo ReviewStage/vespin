@@ -68,7 +68,7 @@ import { type LateCatches, lateAmong } from "../../maintenance/late-catch.js";
 import { agentSpansAnnotated } from "../../observability/sentry.js";
 import { readConversationPictureBytes } from "../../storage/attachment-bytes.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
-import { controlsAgent, handedSenderWrites, writesToAgent } from "../agent-reach.js";
+import { handedForMember } from "../agent-reach.js";
 import { keptHandedImages, senderLabel, turnContent } from "../attached-files.js";
 import { mentionedContext, mentionedServers, NO_MENTIONED_READS } from "../mentioned-context.js";
 import { readMentioned } from "../mentioned-reads.js";
@@ -270,10 +270,6 @@ const admittedRuntime = /* @__PURE__ */ Effect.fnUntraced(function* (
     harness: runtime,
   });
 
-  if (!(yield* hostedStoreOrUnavailable(writesToAgent(userId, agent, routing.value)))) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  }
-
   const missing =
     harnessOf(runtime) === undefined
       ? undefined
@@ -343,7 +339,7 @@ const refusalNow = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   const { taskId } = agent;
 
-  if (handedFor !== undefined && !(yield* handedSenderWrites(handedFor, agent))) {
+  if (handedFor !== undefined && !(yield* handedForMember(handedFor, agent))) {
     return HOSTED_REFUSAL.NOT_PERMITTED;
   }
 
@@ -438,8 +434,6 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   const steered = minted === undefined ? asked : { ...asked, chat: minted };
   const line = newest === undefined ? steered : { ...steered, clientKey: newest };
 
-  if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-
   const target = { userId: agent.userId, conversationId: agent.conversationId };
   yield* reconciledBeforeWrite(agent);
 
@@ -472,7 +466,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   if (
     line.handedFor !== undefined &&
-    !(yield* hostedStoreOrUnavailable(handedSenderWrites(line.handedFor, agent)))
+    !(yield* hostedStoreOrUnavailable(handedForMember(line.handedFor, agent)))
   ) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
@@ -545,10 +539,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   const experiments = reviewers ? undefined : yield* experimentsOnIn(agent);
 
-  const mentioned =
-    experiments === undefined
-      ? undefined
-      : mentionedContext(pointed, task, reads, experiments.computerUseOn);
+  const mentioned = experiments === undefined ? undefined : mentionedContext(pointed, task, reads);
 
   const running = yield* Effect.fromResult(read.running);
   const label = yield* Effect.fromResult(read.label);
@@ -714,17 +705,6 @@ const lostLineMessage = (target: ConversationTarget, agent: Agent, line: LostLin
     return message;
   });
 
-const sentByWriters = (
-  agent: Agent,
-  routing: Option.Option.Value<Effect.Success<ReturnType<typeof readAgentRouting>>>,
-  lines: readonly LostLine[],
-) =>
-  Effect.forEach(lines, (each) =>
-    each.sender === MESSAGE_SENDER.MEMBER && each.senderUserId !== null
-      ? writesToAgent(each.senderUserId, agent, routing)
-      : Effect.succeed(true),
-  ).pipe(Effect.map((admitted) => admitted.every(Boolean)));
-
 export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function* (
   turn: {
     readonly userId: string;
@@ -753,11 +733,7 @@ export const turnRetried = /* @__PURE__ */ Effect.fn("web/turnRetried")(function
   if (sessionId === undefined || nativeRuntimeOfSession(sessionId) === undefined) return false;
   const line = yield* turnOpeningLine(target, turn.turnId);
 
-  if (Option.isNone(line) || Option.isNone(routing)) return false;
-
-  const lines = [line.value, ...(yield* turnWaitingLines(target, turn.turnId))];
-
-  if (!(yield* sentByWriters(agent.value, routing.value, lines))) return false;
+  if (Option.isNone(line)) return false;
   const message = yield* lostLineMessage(target, agent.value, line.value);
   const sessions = yield* reached.value;
   const sent = yield* sessions.retry(sessionId, message, replayed);
@@ -824,7 +800,6 @@ export const resendLostLines = /* @__PURE__ */ Effect.fn("web/resendLostLines")(
   agent: Agent,
   cutOff?: string,
 ): Effect.fn.Return<number, HostedRefusal, DatabaseServices> {
-  if (!controlsAgent(userId, agent)) return 0;
   const target = { userId: agent.userId, conversationId: agent.conversationId };
   const outcome: HandOverOutcome = { refused: undefined, ended: false };
   const services = yield* Effect.context<DatabaseServices>();

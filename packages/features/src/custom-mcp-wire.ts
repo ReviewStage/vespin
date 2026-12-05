@@ -40,7 +40,6 @@ export const CUSTOM_MCP_ADD_FAILURE = {
   UNREACHABLE: "unreachable",
   REFUSED: "refused",
   NOT_MCP: "not-mcp",
-  EXPERIMENT_OFF: "experiment-off",
   NO_SIGN_IN: "no-sign-in",
 } as const;
 

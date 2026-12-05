@@ -5,7 +5,12 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { EXPERIMENTAL_WORDS } from "@repo/settings/experimental-page";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
-import { SETTINGS_SECTION, SETTINGS_VIEW, type SettingsView } from "@repo/settings/settings-views";
+import {
+  SETTINGS_SECTION,
+  SETTINGS_VIEW,
+  type SettingsView,
+  WORKSPACE_CONNECTIONS_HEADING,
+} from "@repo/settings/settings-views";
 import {
   CHAPTERS_GROUP_TITLE,
   FILES_CHANGED_GROUP_TITLE,
@@ -15,7 +20,6 @@ import { ReplayMask } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import type { SettingsSearchEntry, SettingsSearchInput } from "../settings-search.js";
 import { CUSTOM_MCP_WORDS } from "./custom-mcp-form.js";
-import { WORKSPACE_CONNECTIONS } from "./pages.js";
 
 const SECTION_FOUND = {
   HEAD: "head",
@@ -179,7 +183,7 @@ const SETTINGS_SECTIONS = {
   [SECTION.WORKSPACE_CONNECTIONS]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.WORKSPACE,
-    head: WORKSPACE_CONNECTIONS,
+    head: WORKSPACE_CONNECTIONS_HEADING,
     words: "integrations GitHub repositories connect choose manage disconnect organization",
     drawn: workspaceShown,
   },
@@ -354,7 +358,7 @@ const SETTINGS_SECTIONS = {
     page: SETTINGS_VIEW.INTEGRATIONS,
     head: CUSTOM_MCP_WORDS.SECTION,
     words: "custom mcp server servers remote url add header api key authorization tools own",
-    drawn: (input) => input.accountDrawn && input.customMcpServers === true,
+    drawn: (input) => input.accountDrawn,
   },
   [SECTION.INTEGRATION_ACCOUNTS]: {
     found: SECTION_FOUND.ROWS,

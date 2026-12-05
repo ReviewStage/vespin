@@ -37,3 +37,62 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - takeScreenshot: task-relations-search
 - tapOn: "Cancel"
+- waitForAnimationToEnd
+- launchApp:
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Home
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
+- assertVisible: "Created by .*"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Add sub-task"
+    direction: DOWN
+- tapOn: "Add sub-task"
+- assertVisible: "Link existing task"
+- tapOn:
+    text: "New sub-task"
+    above: "Link existing task"
+    index: -1
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- assertNotVisible: "Describe the task"
+- inputText: "Invite reminder email"
+- assertVisible: "Invite email copy"
+- waitForAnimationToEnd
+- takeScreenshot: task-relations-sub-task-quick-add
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- assertNotVisible:
+    id: "quick-add-note"
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible:
+      id: "quick-add-field"
+    timeout: 5000
+- scrollUntilVisible:
+    element: "Add sub-task"
+    direction: DOWN
+- tapOn: "Add sub-task"
+- tapOn: "Link existing task"
+- extendedWaitUntil:
+    visible: "New sub-task"
+    timeout: 5000
+- tapOn: "New sub-task"
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- waitForAnimationToEnd
+- takeScreenshot: task-relations-sheet-quick-add

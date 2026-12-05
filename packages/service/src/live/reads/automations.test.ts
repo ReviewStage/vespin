@@ -78,7 +78,7 @@ const ranOnce = (
 
 it.layer(getTestDB())("the automations' live reads", (it) => {
   it.effect(
-    "a workspace's runs hold its shared automations' and the account's own, newest first, and no teammate's personal one or another workspace's",
+    "a workspace's runs hold its shared automations' and the account's own, newest first, a teammate's personal one among them, and no other workspace's",
     () =>
       Effect.gen(function* () {
         const reader = yield* openAccount;
@@ -108,7 +108,7 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
 
         assert.deepEqual(
           automationWorkspaceRunsOfLiveRows(rows, 5_000).map((run) => run.automation.name),
-          ["Shared", "Mine"],
+          ["Teammate's own", "Shared", "Mine"],
         );
       }),
   );

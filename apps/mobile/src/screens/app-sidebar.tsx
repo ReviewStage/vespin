@@ -2,9 +2,7 @@ import { IOS_TAB, type IosTab, iosRouteOnTab, iosTabOfGroup } from "@repo/featur
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import {
   AccountBarItem,
-  type BarAction,
   type ColumnBar,
-  FloatingActionDock,
   GLYPH,
   LIST_LOOK,
   ListSection,
@@ -37,8 +35,6 @@ import { SPLIT_TAB, usePickInPlace, useSplitPicked } from "../split-route.js";
 import { tabGroupOf } from "../tab-route.js";
 import { useStandingCallCard } from "../voice-call.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
-
-const NEW_TASK = { label: "New task", symbol: GLYPH.NEW_TASK } as const;
 
 const SIDEBAR_PLACE = {
   CALL: "place-call",
@@ -201,46 +197,13 @@ export function AppSidebarPane() {
   );
 }
 
-export function useComposeAction(): BarAction {
-  const router = useRouter();
-
-  return { ...NEW_TASK, onPress: () => router.push("/start-task") };
-}
-
-export const COMPOSE_FLOATS = !APP_SIDEBAR;
-
-const NEW_TASK_FLOATING_ID = "new-task-floating";
-
-export function NewTaskFloats({
-  floats = true,
-  children,
-}: {
-  readonly floats?: boolean | undefined;
-  readonly children: ReactNode;
-}) {
-  const compose = useComposeAction();
-
-  const act =
-    COMPOSE_FLOATS && floats
-      ? {
-          label: compose.label,
-          symbol: GLYPH.NEW_TASK,
-          onPress: compose.onPress,
-          testId: NEW_TASK_FLOATING_ID,
-        }
-      : undefined;
-
-  return <FloatingActionDock act={act}>{children}</FloatingActionDock>;
-}
-
 export function useDetailColumnBar(bar: ColumnBar | undefined): ColumnBar {
-  const compose = useComposeAction();
   const listStands = useListStands();
   const showSidebar = useShowSidebarAct();
 
   if (APP_SIDEBAR && listStands) return { ...bar, lead: [] };
 
-  return { ...bar, lead: showSidebar === undefined ? [compose] : [showSidebar, compose] };
+  return { ...bar, lead: showSidebar === undefined ? [] : [showSidebar] };
 }
 
 export function useSplitBuild(): number {
