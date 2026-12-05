@@ -294,7 +294,7 @@ export function OverviewRelations({
   const doorsOf = (other: TaskSummary, kind: TaskRelationKind) =>
     relationDoors(writes, task, other, kind);
 
-  const below = useTasksBelow([task.id], TASKS_BELOW.DESCENDANTS);
+  const below = useTasksBelow([task.id], TASKS_BELOW.DESCENDANTS, task.workspaceId);
   const family = useMemo(() => renamedTasks(below, tasks.typedNames), [below, tasks.typedNames]);
   const rows = useTaskListRows(tasks.typedNames);
 

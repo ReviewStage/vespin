@@ -20,10 +20,10 @@ afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
 });
 
-function task(id: string, parentTaskId?: string): TaskSummary {
+function task(id: string, parentTaskId?: string, workspaceId = "workspace"): TaskSummary {
   return {
     id,
-    workspaceId: "workspace",
+    workspaceId,
     name: id,
     createdAt: 1,
     updatedAt: 1,
@@ -32,7 +32,7 @@ function task(id: string, parentTaskId?: string): TaskSummary {
   };
 }
 
-test("a task moved under another joins its sub-tasks, and one moved away leaves", () => {
+test("a task moved under another joins its sub-tasks, and one moved away or to another workspace leaves", () => {
   const following = taskListFollowing();
   let version = 0;
 
@@ -44,7 +44,7 @@ test("a task moved under another joins its sub-tasks, and one moved away leaves"
   let drawn: readonly string[] = [];
 
   function Probe() {
-    drawn = useTasksBelow(ROOT_IDS, TASKS_BELOW.DESCENDANTS).map((each) => each.id);
+    drawn = useTasksBelow(ROOT_IDS, TASKS_BELOW.DESCENDANTS, "workspace").map((each) => each.id);
 
     return null;
   }
@@ -68,4 +68,8 @@ test("a task moved under another joins its sub-tasks, and one moved away leaves"
   );
 
   assert.deepEqual(drawn, ["other"]);
+
+  act(() => lay([task("parent"), task("other", "parent", "elsewhere")]));
+
+  assert.deepEqual(drawn, []);
 });
