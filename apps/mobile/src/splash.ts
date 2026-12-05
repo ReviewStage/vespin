@@ -26,6 +26,7 @@ function keepSplash(): () => void {
   return () => {
     if (!kept) return;
     kept = false;
+    console.error(`G09 ${performance.now().toFixed(1)} letGo stood=${stood}`);
     keeping -= 1;
 
     if (keeping === 0 && stood) requestAnimationFrame(releaseSplash);
@@ -40,11 +41,13 @@ export function holdSplash(): void {
 export function releaseSplash(): void {
   if (released) return;
   released = true;
+  console.error(`G09 ${performance.now().toFixed(1)} splashHide keeping=${keeping}`);
   noteLaunchPhase(LAUNCH_PHASE.SCREENS);
   hide();
 }
 
 export function releaseSplashAfterFrame(): () => void {
+  console.error(`G09 ${performance.now().toFixed(1)} splashAfterFrame keeping=${keeping}`);
   stood = true;
 
   const frame = requestAnimationFrame(() => {

@@ -25,6 +25,7 @@ import {
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { DockLatestProvider } from "./dock-latest.js";
+import { probe } from "./g09-probe.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { clearOf, useColors } from "./tokens/colors.js";
@@ -177,6 +178,7 @@ function DockedFoot({
       ? undefined
       : (event: LayoutChangeEvent) => {
           const { height } = event.nativeEvent.layout;
+          probe(`foot${unsized}`, { height, inset });
 
           if (height > unsized) measure(height + SPACE.ROW);
         };
@@ -315,6 +317,7 @@ export function GlassDock({ children, bar }: DockProps) {
   const [room, setRoom] = useState(() => KEPT_ROOMS.get(kind));
 
   const measure = (measured: number) => {
+    probe("measure", { measured, kept: KEPT_ROOMS.get(kind) });
     KEPT_ROOMS.set(kind, measured);
     setRoom(measured);
   };
@@ -324,6 +327,7 @@ export function GlassDock({ children, bar }: DockProps) {
       <KeyboardDockArea
         style={styles.dock}
         onOverlap={(event) => {
+          probe("overlap", event.nativeEvent);
           setOverlap(event.nativeEvent.overlap);
           setInset(event.nativeEvent.inset);
         }}
