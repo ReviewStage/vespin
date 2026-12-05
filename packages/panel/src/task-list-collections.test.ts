@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
-import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { taskListFollowing } from "@repo/host/task-list-following";
-import { act, createElement } from "react";
+import { Activity, act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test } from "vitest";
 import {
   TASKS_BELOW,
   TaskListCollectionsProvider,
+  useManagerWorkspaces,
   useTaskListRows,
   useTasksBelow,
 } from "./task-list-collections.js";
@@ -119,4 +120,52 @@ test("an agent a reader named is drawn under its new title once renamed", () => 
   );
 
   assert.equal(drawn, "renamed");
+});
+
+function manager(id: string, workspaceId: string): ListedAgent {
+  return {
+    id,
+    taskId: null,
+    model: "claude-opus-5-5",
+    effort: "high",
+    title: id,
+    createdAt: 1,
+    status: AGENT_STATUS.COMPLETED,
+    turnId: null,
+    workspaceId,
+    repository: null,
+    kind: AGENT_KIND.MANAGER,
+  };
+}
+
+test("a Manager that moved workspace while its reader was hidden reads in its new workspace once shown", () => {
+  const following = taskListFollowing();
+  let drawn: ReadonlyMap<string, string> = new Map();
+
+  function Probe() {
+    drawn = useManagerWorkspaces();
+
+    return null;
+  }
+
+  const draw = (mode: "visible" | "hidden") =>
+    root.render(
+      createElement(TaskListCollectionsProvider, {
+        collections: following.collections,
+        children: createElement(Activity, { mode, children: createElement(Probe) }),
+      }),
+    );
+
+  following.write(1, { tasks: [], taskAgents: [manager("chief", "first")] });
+  const root = createRoot(document.createElement("div"));
+  roots.push(root);
+  act(() => draw("visible"));
+
+  assert.equal(drawn.get("chief"), "first");
+
+  act(() => draw("hidden"));
+  act(() => following.write(2, { tasks: [], taskAgents: [manager("chief", "second")] }));
+  act(() => draw("visible"));
+
+  assert.equal(drawn.get("chief"), "second");
 });
