@@ -1,3 +1,5 @@
+import { type GuidedPermission, MAC_PERMISSION } from "@repo/settings/mac-permissions";
+
 const GUIDE_GAP = 12;
 
 interface Rect {
@@ -25,17 +27,21 @@ export function guidePosition(
   return { x: Math.round(x), y: Math.round(y) };
 }
 
-const SETTINGS_SIDEBAR = 190;
-const SETTINGS_TOOLBAR = 48;
-const SETTINGS_INSET = 6;
+const SETTINGS_LIST = { left: 252, right: 20, top: 133, bottom: 0 } as const;
+
+const SHORT_DESCRIBED_TOP = 119;
+
 const GUIDE_ICON = { top: 24, edge: 64 } as const;
 
-export function settingsListPane(settings: Rect): Rect {
+export function settingsListPane(settings: Rect, permission: GuidedPermission | undefined): Rect {
+  const top =
+    permission === MAC_PERMISSION.SCREEN_RECORDING ? SHORT_DESCRIBED_TOP : SETTINGS_LIST.top;
+
   return {
-    x: settings.x + SETTINGS_SIDEBAR,
-    y: settings.y + SETTINGS_TOOLBAR,
-    width: settings.width - SETTINGS_SIDEBAR - SETTINGS_INSET,
-    height: settings.height - SETTINGS_TOOLBAR - SETTINGS_INSET,
+    x: settings.x + SETTINGS_LIST.left,
+    y: settings.y + top,
+    width: settings.width - SETTINGS_LIST.left - SETTINGS_LIST.right,
+    height: settings.height - top - SETTINGS_LIST.bottom,
   };
 }
 

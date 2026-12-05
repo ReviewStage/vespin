@@ -24,7 +24,8 @@ import {
   settingsListPane,
 } from "./permission-guide-placement";
 
-const PERMISSION_GUIDE_SIZE = { width: 400, height: 470 } as const;
+const GUIDE_WIDTH = 400;
+const GUIDE_HEIGHTS = { first: 560, least: 320, most: 860 } as const;
 
 const SETTINGS_GONE_MS = 1500;
 const SETTINGS_AWAITED_MS = 10_000;
@@ -32,6 +33,7 @@ const SYMBOL_EDGE = 20;
 const APP_ICON_EDGE = 128;
 const DRAG_ICON_EDGE = 64;
 const SETTLED_MS = 300;
+const LIST_HINT_DEPTH = 0.25;
 
 export interface PermissionArt {
   readonly appIcon: string;
@@ -59,16 +61,24 @@ function sameFrame(one: SettingsWindow, other: SettingsWindow): boolean {
   );
 }
 
+function centerOf(rect: { x: number; y: number; width: number; height: number }) {
+  return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+}
+
 export class PermissionGuideWindow {
   readonly #options: PermissionGuideOptions;
   #window: BrowserWindow | undefined;
   #ready = false;
   #seenSettings = false;
+  #pinned = false;
+  #permission: GuidedPermission | undefined;
   #placed: SettingsWindow | undefined;
   #closing: ReturnType<typeof setTimeout> | undefined;
   #art: Promise<PermissionArt> | undefined;
   #dragging = false;
   #hinted = false;
+  #hinting = false;
+  #hintedAt = "";
   #settling: ReturnType<typeof setTimeout> | undefined;
   #unwatch: (() => void) | undefined;
   #releases = 0;
@@ -81,8 +91,15 @@ export class PermissionGuideWindow {
 
   async open(permission: GuidedPermission): Promise<void> {
     await this.#options.openExternal(GUIDED_PERMISSION_PANE[permission]);
+    this.#permission = permission;
+    this.#pinned = false;
 
-    if (this.current() !== undefined) return;
+    if (this.current() !== undefined) {
+      if (this.#last !== null) this.#settingsMoved(this.#last);
+
+      return;
+    }
+
     this.#seenSettings = false;
     this.#placed = undefined;
     this.#dragging = false;
@@ -91,8 +108,26 @@ export class PermissionGuideWindow {
     this.#closeAfter(SETTINGS_AWAITED_MS);
     this.#unwatch = this.#options.helper.watch((watched) => {
       this.#releases = watched.releases;
-      this.#settingsMoved(watched.settings);
+      this.#settingsMoved(watched.settings, watched.running);
     });
+  }
+
+  fit(sender: WebContents, height: number): boolean {
+    const window = this.current();
+
+    if (window === undefined || !this.owns(sender)) return false;
+    const fitted = Math.round(Math.min(Math.max(height, GUIDE_HEIGHTS.least), GUIDE_HEIGHTS.most));
+    const [width = GUIDE_WIDTH, now = 0] = window.getSize();
+
+    if (now !== fitted) window.setSize(width, fitted, false);
+
+    if (this.#last !== null && !this.#pinned) this.#place(window, this.#last);
+
+    return true;
+  }
+
+  paneOpened(permission: GuidedPermission): void {
+    this.#permission = permission;
   }
 
   art(): Promise<PermissionArt> {
@@ -127,7 +162,7 @@ export class PermissionGuideWindow {
     clearTimeout(this.#settling);
     this.#closing = undefined;
     this.#settling = undefined;
-    this.#options.onCoach(null, undefined);
+    this.#quiet();
     this.#unwatch?.();
     this.#unwatch = undefined;
     const window = this.#window;
@@ -160,7 +195,16 @@ export class PermissionGuideWindow {
     this.#closing = setTimeout(() => this.close(), ms);
   }
 
-  #settingsMoved(settings: SettingsWindow | null): void {
+  #quiet(): void {
+    this.#options.onCoach(null, undefined);
+
+    if (!this.#hinting) return;
+    this.#hinting = false;
+    this.#hintedAt = "";
+    this.#options.helper.unhint();
+  }
+
+  #settingsMoved(settings: SettingsWindow | null, running = true): void {
     const window = this.current();
     this.#last = settings;
 
@@ -171,9 +215,9 @@ export class PermissionGuideWindow {
     }
 
     if (settings === null) {
-      if (this.#seenSettings) this.#closeAfter(SETTINGS_GONE_MS);
+      if (this.#seenSettings && !running) this.#closeAfter(SETTINGS_GONE_MS);
       window.hide();
-      this.#options.onCoach(null, undefined);
+      this.#quiet();
 
       return;
     }
@@ -181,14 +225,6 @@ export class PermissionGuideWindow {
     this.#seenSettings = true;
     clearTimeout(this.#closing);
     this.#closing = undefined;
-
-    if (!settings.front && !window.isFocused() && !this.#dragging) {
-      window.hide();
-      this.#options.onCoach(null, undefined);
-
-      return;
-    }
-
     const moved = this.#placed === undefined || !sameFrame(this.#placed, settings);
     this.#place(window, settings);
 
@@ -198,9 +234,13 @@ export class PermissionGuideWindow {
       return;
     }
 
-    this.#options.onCoach(null, undefined);
+    this.#quiet();
     clearTimeout(this.#settling);
     this.#settling = setTimeout(() => this.#coach(settings), SETTLED_MS);
+  }
+
+  #list(settings: SettingsWindow) {
+    return settings.list ?? settingsListPane(settings, this.#permission);
   }
 
   #coach(settings: SettingsWindow): void {
@@ -208,24 +248,49 @@ export class PermissionGuideWindow {
 
     if (window === undefined || !window.isVisible()) return;
     const display = screen.getDisplayMatching(settings).bounds;
-    const [guideX = 0, guideY = 0] = window.getPosition();
-    const guide = { x: guideX, y: guideY };
-    const pane = rectWithin(settingsListPane(settings), display);
-    const icon = rectWithin(guideIconRect(guide, PERMISSION_GUIDE_SIZE.width), display);
+    const list = this.#list(settings);
 
-    this.#options.onCoach(
-      this.#dragging
-        ? { dim: true, spotlight: pane }
-        : { dim: false, hint: this.#hinted ? undefined : { from: icon, to: pane } },
-      display,
-    );
+    if (this.#dragging) {
+      this.#options.onCoach({ dim: true, spotlight: rectWithin(list, display) }, display);
+    } else {
+      this.#options.onCoach(null, undefined);
+    }
+
+    this.#hint(window, list);
+  }
+
+  #hint(
+    window: BrowserWindow,
+    list: { x: number; y: number; width: number; height: number },
+  ): void {
+    if (this.#dragging || this.#hinted) {
+      if (this.#hinting) this.#options.helper.unhint();
+      this.#hinting = false;
+      this.#hintedAt = "";
+
+      return;
+    }
+
+    const [guideX = 0, guideY = 0] = window.getPosition();
+    const from = centerOf(guideIconRect({ x: guideX, y: guideY }, GUIDE_WIDTH));
+    const to = { x: list.x + list.width / 2, y: list.y + list.height * LIST_HINT_DEPTH };
+    const at = [from.x, from.y, to.x, to.y].map((value) => Math.round(value)).join(" ");
+
+    if (this.#hinting && at === this.#hintedAt) return;
+    this.#hinting = true;
+    this.#hintedAt = at;
+    this.#options.helper.hint(from, to, this.#options.bundlePath);
   }
 
   #place(window: BrowserWindow, settings: SettingsWindow): void {
-    const workArea = screen.getDisplayMatching(settings).workArea;
-    const { x, y } = guidePosition(settings, PERMISSION_GUIDE_SIZE, workArea);
     this.#placed = settings;
-    window.setPosition(x, y, false);
+
+    if (!this.#pinned) {
+      const workArea = screen.getDisplayMatching(settings).workArea;
+      const [width = GUIDE_WIDTH, height = GUIDE_HEIGHTS.first] = window.getSize();
+      const { x, y } = guidePosition(settings, { width, height }, workArea);
+      window.setPosition(x, y, false);
+    }
 
     if (this.#ready && !window.isVisible()) window.showInactive();
   }
@@ -234,7 +299,8 @@ export class PermissionGuideWindow {
     const window = new BrowserWindow({
       title: `Allow ${PRODUCT_NAME}`,
       show: false,
-      ...PERMISSION_GUIDE_SIZE,
+      width: GUIDE_WIDTH,
+      height: GUIDE_HEIGHTS.first,
       type: "panel",
       frame: false,
       transparent: true,
@@ -265,12 +331,22 @@ export class PermissionGuideWindow {
       if (window !== this.#window) return;
       this.#ready = true;
 
-      if (this.#placed?.front === true) {
-        this.#place(window, this.#placed);
-        this.#coach(this.#placed);
+      if (this.#last !== null) {
+        this.#place(window, this.#last);
+        this.#coach(this.#last);
       }
     });
-    window.on("blur", () => this.#settingsMoved(this.#last));
+    window.on("will-move", () => {
+      this.#pinned = true;
+      this.#quiet();
+    });
+    window.on("moved", () => {
+      const placed = this.#placed;
+
+      if (placed === undefined) return;
+      clearTimeout(this.#settling);
+      this.#settling = setTimeout(() => this.#coach(placed), SETTLED_MS);
+    });
     window.webContents.on("render-process-gone", () => {
       if (window === this.#window) this.close();
     });

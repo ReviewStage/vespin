@@ -38,6 +38,7 @@ import {
   webContents,
 } from "electron";
 import { type ReportHandlers, registerBridgeHost } from "../bridge-host";
+import { appNotificationSettings } from "../native/app-bundle";
 import { installCli } from "../native/cli-install";
 import { photoAsJpeg } from "../native/mac-photo";
 import { readMacResources } from "../native/mac-resources";
@@ -174,6 +175,7 @@ export function registerDesktopIpc(services: DesktopServices): void {
       pressVoiceCall: windows.pressVoiceCall,
       permissionGuide: windows.permissionGuide,
       notificationPrompt: windows.notificationPrompt,
+      notificationSettingsUrl: appNotificationSettings,
       saveFile: async (sender, name, text) => {
         const window = BrowserWindow.fromWebContents(sender);
         const options = { defaultPath: name };
