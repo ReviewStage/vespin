@@ -101,6 +101,14 @@ env:
           start: "50%, 80%"
           end: "50%, 25%"
           duration: 2000
+- runFlow:
+    when:
+      notVisible: "#128, Invite a teammate by email.*"
+    commands:
+      - scrollUntilVisible:
+          element: "#128, Invite a teammate by email.*"
+          direction: UP
+          timeout: 120000
 - scrollUntilVisible:
     element: "On it. The invitations agent has its pull request open.*"
     direction: UP
