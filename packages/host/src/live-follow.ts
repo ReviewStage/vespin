@@ -347,14 +347,33 @@ function sameAnswer<Part extends string>(
   return saidOf(one) === saidOf(other);
 }
 
+function partsOf<Part extends string>(read: SealedRead<Part>): readonly Part[] {
+  return Object.keys(read.queries).filter((part): part is Part => part in read.queries);
+}
+
+function openingOf<Read>(first: Read): Effect.Effect<Read> {
+  let held: Read | undefined = first;
+
+  return Effect.suspend(() => {
+    const read = held;
+    held = undefined;
+
+    return read === undefined
+      ? Effect.die(new Error("A live follow's first read was taken twice."))
+      : Effect.succeed(read);
+  });
+}
+
 function liveAnswers<Part extends string>(
   dependencies: LiveFollowDependencies<Part>,
   first: SealedRead<Part>,
 ): Stream.Stream<LiveAnswer<Part>, LiveBroken> {
-  const parts = Object.keys(first.queries).filter((part): part is Part => part in first.queries);
+  const parts = partsOf(first);
+  const opening = openingOf(first);
 
   return Stream.callback<LiveAnswer<Part>, LiveBroken>((queue) =>
     Effect.gen(function* () {
+      const opened = yield* opening;
       let last: HandedAnswer<Part> | undefined;
 
       const emit = (answer: LiveAnswer<Part>) => {
@@ -400,14 +419,14 @@ function liveAnswers<Part extends string>(
           ? liveDigestOf(queries)
           : liveDigestOn(queries, dependencies.heldOn);
 
-      let seen = standing(first.queries);
-      let cursor = cursorOf(first);
-      let sync = syncStandingOf(first)?.next;
-      let page = pageOf(first);
+      let seen = standing(opened.queries);
+      let cursor = cursorOf(opened);
+      let sync = syncStandingOf(opened)?.next;
+      let page = pageOf(opened);
       const foreground = yield* ForegroundClock;
       let stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
       let failures = 0;
-      yield* answered(first);
+      yield* answered(opened);
 
       const pollOnce = Effect.gen(function* () {
         const stalled =
@@ -522,7 +541,7 @@ export function followTakingRows<
   take: (rows: Rows, standing: SyncStanding | undefined, read: Read) => Effect.Effect<void>,
 ): Effect.Effect<void, LiveBroken> {
   const decode = rowsDecoder(schema);
-  const parts = Object.keys(first.queries).filter((part): part is Part => part in first.queries);
+  const parts = partsOf(first);
   let paging: { readonly carried: Set<string>; held: Rows | undefined } | undefined;
 
   const handed = (read: Read, rows: Rows): Effect.Effect<void> => {
@@ -575,20 +594,23 @@ export function followTakingRows<
     );
   };
 
-  return Effect.gen(function* () {
-    if (!(yield* taken(first))) return yield* new LiveBroken({ reason: "a row did not decode" });
+  const poll: LiveFollowDependencies<Part>["poll"] = (after, cursor, sync, page) =>
+    Effect.flatMap(dependencies.poll(after, cursor, sync, page), (read) =>
+      "failure" in read
+        ? Effect.succeed(read)
+        : Effect.map(taken(read), (decoded) =>
+            decoded ? read : { failure: "a row did not decode" },
+          ),
+    );
 
-    const poll: LiveFollowDependencies<Part>["poll"] = (after, cursor, sync, page) =>
-      Effect.flatMap(dependencies.poll(after, cursor, sync, page), (read) =>
-        "failure" in read
-          ? Effect.succeed(read)
-          : Effect.map(taken(read), (decoded) =>
-              decoded ? read : { failure: "a row did not decode" },
-            ),
-      );
+  const followed = (read: Read): Effect.Effect<void, LiveBroken> =>
+    Effect.flatMap(taken(read), (decoded) =>
+      decoded
+        ? Stream.runDrain(liveAnswers({ ...dependencies, poll }, read))
+        : Effect.fail(new LiveBroken({ reason: "a row did not decode" })),
+    );
 
-    yield* Stream.runDrain(liveAnswers({ ...dependencies, poll }, first));
-  });
+  return Effect.flatMap(openingOf(first), followed);
 }
 
 const SYNC_STALL = Duration.seconds(30);
