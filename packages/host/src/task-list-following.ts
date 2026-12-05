@@ -15,6 +15,13 @@ interface PartChange<Row> {
   readonly gone: readonly Row[];
 }
 
+const CODE_UNIT_COLLATION = { stringSort: "lexical" } as const;
+
+const CODE_UNIT_INDEX = {
+  indexType: BasicIndex,
+  options: { compareOptions: { direction: "asc", nulls: "first", ...CODE_UNIT_COLLATION } },
+} as const;
+
 const FEED_TOLD = {
   CHANGE: "change",
   TROUBLE: "trouble",
@@ -140,6 +147,7 @@ function partCollectionOptions<Row extends object>(
     getKey: part.keyOf,
     startSync: true,
     gcTime: Infinity,
+    defaultStringCollation: CODE_UNIT_COLLATION,
     sync: {
       rowUpdateMode: "full",
       sync: ({ begin, write, commit, markReady, reportError, reportHealthy }) => {
@@ -305,9 +313,9 @@ export function taskListFollowing(): TaskListFollowing {
     index: () => {
       if (indexed) return;
       indexed = true;
-      collections.tasks.createIndex((task) => task.id, { indexType: BasicIndex });
-      collections.tasks.createIndex((task) => task.parentTaskId, { indexType: BasicIndex });
-      collections.agents.createIndex((agent) => agent.taskId, { indexType: BasicIndex });
+      collections.tasks.createIndex((task) => task.id, CODE_UNIT_INDEX);
+      collections.tasks.createIndex((task) => task.parentTaskId, CODE_UNIT_INDEX);
+      collections.agents.createIndex((agent) => agent.taskId, CODE_UNIT_INDEX);
     },
     stop: () => {
       for (const collection of Object.values(collections))
