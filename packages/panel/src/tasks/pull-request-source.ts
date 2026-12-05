@@ -32,12 +32,13 @@ export function usePullRequestSource(): PullRequestSource | undefined {
   return useContext(PullRequestSourceContext);
 }
 
-const writeScopes = new Map<string, Map<string, Map<number, string>>>();
+type WorkspaceScopes = Map<string, Map<number, string>>;
+
+const writeScopes = new Map<string, WorkspaceScopes>();
 
 export function writeScopeOf(pullRequest: RepositoryPullRequestParams): string {
   const repository = pullRequest.repository.toLowerCase();
-  const ofWorkspace =
-    writeScopes.get(pullRequest.workspaceId) ?? new Map<string, Map<number, string>>();
+  const ofWorkspace: WorkspaceScopes = writeScopes.get(pullRequest.workspaceId) ?? new Map();
   writeScopes.set(pullRequest.workspaceId, ofWorkspace);
   const ofRepository = ofWorkspace.get(repository) ?? new Map<number, string>();
   ofWorkspace.set(repository, ofRepository);
