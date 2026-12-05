@@ -234,7 +234,7 @@ export function useSidebarAgents({
   const shown = useSidebarOpen((open) => {
     const agentId = shownAgentOf(open, marking);
 
-    return agentId === undefined || (!folds.anyFolded && grouped.listed.has(agentId))
+    return agentId === undefined || (!folds.agentsFolded && grouped.listed.has(agentId))
       ? undefined
       : agentId;
   });
