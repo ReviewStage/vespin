@@ -66,11 +66,13 @@ export function FrozenWhenHidden({
   shown,
   prepared,
   onPrepared,
+  onStage,
   children,
 }: {
   readonly shown: boolean;
   readonly prepared: boolean;
   readonly onPrepared: () => void;
+  readonly onStage?: (stage: string) => void;
   readonly children: ReactNode;
 }) {
   const [reached, reach] = useState(shown || prepared);
@@ -78,6 +80,18 @@ export function FrozenWhenHidden({
   const [holds] = useState(() => new Set<Hold>());
   const releases = useRef<(() => void)[]>([]);
   const visible = shown || warming;
+
+  useEffect(() => {
+    onStage?.(reached ? "reached" : "unreached");
+  }, [reached, onStage]);
+
+  useEffect(() => {
+    onStage?.(warming ? "warming" : "notWarming");
+  }, [warming, onStage]);
+
+  useLayoutEffect(() => {
+    onStage?.(visible ? "visible" : "frozen");
+  }, [visible, onStage]);
 
   if ((shown || prepared) && !reached) {
     reach(true);
