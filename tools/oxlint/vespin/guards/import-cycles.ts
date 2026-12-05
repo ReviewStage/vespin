@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 
-import { type RepositoryGuard, readJson, texts } from "./guard.ts";
+import { type RepositoryGuard, readJson, record, texts } from "./guard.ts";
 import { readModule, resolveRelative } from "./module-graph.ts";
 
 const BASELINE_FILE = "tools/oxlint/vespin/import-cycle-baseline.json";
@@ -102,26 +102,58 @@ export function cycleProblems(graph: ImportGraph, baseline: CycleBaseline): read
   return problems.sort();
 }
 
-function trackedSources(root: string): readonly string[] {
-  const listed = spawnSync("git", ["ls-files", "-z", "--", ...SOURCE_PATTERNS], {
+const WORKSPACE_MANIFEST =
+  /^(?:(?:apps|packages|tools)\/[^/]+|tools\/oxlint\/vespin)\/package\.json$/u;
+
+type PackageDoors = ReadonlyMap<string, string>;
+
+function trackedFiles(root: string, patterns: readonly string[]): readonly string[] {
+  const listed = spawnSync("git", ["ls-files", "-z", "--", ...patterns], {
     cwd: root,
     encoding: "utf8",
   });
   if (listed.status !== 0) throw new Error(`git ls-files failed: ${listed.stderr}`);
-  return listed.stdout.split("\0").filter((file) => file !== "" && !DECLARATION.test(file));
+  return listed.stdout.split("\0").filter((file) => file !== "");
 }
 
-function importGraph(root: string): ImportGraph {
-  const files = trackedSources(root);
+function exportTarget(value: unknown): string | undefined {
+  if (typeof value === "string") return value;
+  if (value === null || typeof value !== "object") return undefined;
+  const conditions = value as Record<string, unknown>;
+  return exportTarget(conditions.default ?? conditions.import ?? conditions.types);
+}
+
+export function packageDoors(root: string, manifests: readonly string[]): PackageDoors {
+  const doors = new Map<string, string>();
+  for (const manifest of manifests) {
+    const { name, exports } = readJson(root, manifest);
+    if (typeof name !== "string" || exports === undefined) continue;
+    const entries = typeof exports === "string" ? { ".": exports } : record(exports, manifest);
+    for (const [subpath, value] of Object.entries(entries)) {
+      const target = exportTarget(value);
+      const resolved =
+        target === undefined ? undefined : resolveRelative(path.join(root, manifest), target);
+      if (resolved === undefined) continue;
+      doors.set(subpath === "." ? name : `${name}${subpath.slice(1)}`, resolved);
+    }
+  }
+  return doors;
+}
+
+export function importGraph(
+  root: string,
+  files: readonly string[],
+  doors: PackageDoors,
+): ImportGraph {
   const tracked = new Set(files);
   const graph = new Map<string, readonly string[]>();
   for (const file of files) {
     const absolute = path.join(root, file);
-    const record = readModule(absolute);
-    const targets = [...record.imports, ...record.reexports]
+    const parsed = readModule(absolute);
+    const targets = [...parsed.imports, ...parsed.reexports]
       .filter((edge) => !edge.typeOnly)
       .flatMap((edge) => {
-        const resolved = resolveRelative(absolute, edge.specifier);
+        const resolved = resolveRelative(absolute, edge.specifier) ?? doors.get(edge.specifier);
         if (resolved === undefined) return [];
         const target = path.relative(root, resolved).split(path.sep).join("/");
         return tracked.has(target) ? [target] : [];
@@ -129,6 +161,14 @@ function importGraph(root: string): ImportGraph {
     graph.set(file, [...new Set(targets)]);
   }
   return graph;
+}
+
+function repositoryGraph(root: string): ImportGraph {
+  const files = trackedFiles(root, SOURCE_PATTERNS).filter((file) => !DECLARATION.test(file));
+  const manifests = trackedFiles(root, ["*package.json"]).filter((file) =>
+    WORKSPACE_MANIFEST.test(file),
+  );
+  return importGraph(root, files, packageDoors(root, manifests));
 }
 
 function baselineOf(root: string): CycleBaseline {
@@ -140,5 +180,5 @@ function baselineOf(root: string): CycleBaseline {
 
 export const importCyclesGuard: RepositoryGuard = {
   holds: `no value import closes an import cycle that ${BASELINE_FILE} does not already name, and every cycle it names still stands: move what the import needs into a module of its own rather than add a row, and delete a row once its cycle is cut`,
-  problems: async (root) => cycleProblems(importGraph(root), baselineOf(root)),
+  problems: async (root) => cycleProblems(repositoryGraph(root), baselineOf(root)),
 };
