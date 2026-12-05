@@ -1,6 +1,7 @@
 import { Host, HStack, VStack } from "@expo/ui/swift-ui";
 import {
   defaultScrollAnchorForRole,
+  fixedSize,
   frame,
   glassEffect,
   type ModifierConfig,
@@ -146,7 +147,8 @@ export function BarHead({
     <Scroll
       bar={SCROLL_BAR.APART}
       modifiers={[
-        frame({ height: Math.min(tall, most) }),
+        frame({ maxHeight: most }),
+        fixedSize({ vertical: true }),
         scrollDisabled(!scrolls),
         defaultScrollAnchorForRole("bottom", "sizeChanges"),
       ]}

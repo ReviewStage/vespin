@@ -16,7 +16,6 @@ import {
   listRowInsets,
   listRowSeparator,
   listStyle,
-  onAppear,
   onDisappear,
   onGeometryChange,
   overlay,
@@ -39,7 +38,6 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
 } from "react";
 import { useWindowDimensions } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
@@ -505,14 +503,13 @@ export function FeedCard({
   readonly reminder?: MessageReminded | undefined;
   readonly thread: FeedCardThread;
   readonly onOpenThread: () => void;
-  readonly foot?: ((onScreen: boolean) => ReactNode) | undefined;
+  readonly foot?: ReactNode | undefined;
   readonly onInView?: ((inView: boolean) => void) | undefined;
   readonly drawing: ThreadDrawing;
 }) {
   const colors = useColors();
   const { root, earlier, replies, newAt } = thread;
   const viewed = useInViewModifiers(onInView);
-  const row = useRecycledRow();
 
   const body = [
     padding({ top: SPACE.ROW }),
@@ -566,7 +563,11 @@ export function FeedCard({
               ))}
             </VStack>
           ))}
-          {foot === undefined ? null : <CardFoot key={row} foot={foot} />}
+          {foot === undefined ? null : (
+            <HStack modifiers={[padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.EDGE })]}>
+              {foot}
+            </HStack>
+          )}
         </VStack>
       </MessageWashProvider>
     </VStack>
@@ -611,21 +612,6 @@ function useInViewModifiers(onInView: ((inView: boolean) => void) | undefined) {
         : [],
     [watched, viewport],
   );
-}
-
-function CardFoot({ foot }: { readonly foot: (onScreen: boolean) => ReactNode }) {
-  const [onScreen, show] = useState(false);
-
-  const modifiers = useMemo(
-    () => [
-      padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.EDGE }),
-      onAppear(() => show(true)),
-      onDisappear(() => show(false)),
-    ],
-    [],
-  );
-
-  return <HStack modifiers={modifiers}>{foot(onScreen)}</HStack>;
 }
 
 export function FeedReplyPress({
