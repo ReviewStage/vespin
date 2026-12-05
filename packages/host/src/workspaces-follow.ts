@@ -8,6 +8,7 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { type Effect, type Schema, Stream } from "effect";
 import {
   decodedLiveRows,
+  type FirstRead,
   followTakingRows,
   type LiveBroken,
   type LiveFailure,
@@ -23,7 +24,7 @@ export interface LiveReadDependencies<Answer> {
 
 function liveMoves<Part extends string, Rows, Built>(
   dependencies: LiveReadDependencies<SealedRead<Part>>,
-  first: SealedRead<Part>,
+  first: FirstRead<SealedRead<Part>>,
   schema: Schema.Decoder<Rows>,
   build: (rows: Rows) => Built,
 ): Stream.Stream<Built, LiveBroken> {
@@ -32,7 +33,7 @@ function liveMoves<Part extends string, Rows, Built>(
 
 export function workspacesMoves(
   dependencies: LiveReadDependencies<WorkspacesLiveAnswer>,
-  first: WorkspacesLiveAnswer,
+  first: FirstRead<WorkspacesLiveAnswer>,
 ): Stream.Stream<readonly Workspace[], LiveBroken> {
   return liveMoves(dependencies, first, WORKSPACES_READ.rows, workspacesOfLiveRows);
 }
@@ -41,7 +42,7 @@ type SidebarPart = "sections" | "entries" | "agentEntries" | "pins";
 
 export function followSidebarRows(
   dependencies: LiveFollowDependencies<SidebarPart>,
-  first: SealedRead<SidebarPart>,
+  first: FirstRead<SealedRead<SidebarPart>>,
   take: (rows: SidebarRows) => Effect.Effect<void>,
 ): Effect.Effect<void, LiveBroken> {
   return followTakingRows(dependencies, first, SIDEBAR_READ.rows, (rows) =>

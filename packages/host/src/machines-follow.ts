@@ -87,6 +87,7 @@ export function heldMachines(
           pool: dependencies.pool,
           kind: MACHINE,
           endsFollow: () => false,
+          beside: () => undefined,
           draw: (rows) => machinesOfLiveRows(rows),
         },
         answers,

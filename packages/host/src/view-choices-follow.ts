@@ -80,6 +80,7 @@ export function heldViewChoices(
           pool: dependencies.pool,
           kind: VIEW_CHOICE_ROW,
           endsFollow: () => false,
+          beside: () => undefined,
           draw: (rows) => rows,
           adopts: () => true,
         },

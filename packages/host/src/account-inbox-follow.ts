@@ -32,6 +32,7 @@ import {
 import { answeredCollection, rowsOf } from "./live-collection.js";
 import {
   confirmWrite,
+  firstRead,
   followTakingRows,
   LIVE_STATE,
   type LiveFailure,
@@ -268,7 +269,7 @@ function standingInboxes(
     lookup: (userId: string) =>
       Effect.gen(function* () {
         const kept = keeper();
-        const first = yield* dependencies.seal(userId, false, undefined, true);
+        const first = yield* firstRead(dependencies.seal(userId, false, undefined, true));
 
         if ("failure" in first) return { kind: LIVE_STATE.BROKEN } as const;
         const inbox = yield* SubscriptionRef.make<AccountInboxState>({ kind: LIVE_STATE.WAITING });
@@ -343,7 +344,7 @@ function standingInboxes(
         const follow = followTakingRows<AnsweredPart, AccountInboxLiveRows>(
           {
             poll: (after) => dependencies.seal(userId, true, after),
-            heldOn: heldOnOf(first.queries),
+            heldOn: heldOnOf(first.peek().queries),
             onTxWait: (handed) => {
               wait = handed;
             },

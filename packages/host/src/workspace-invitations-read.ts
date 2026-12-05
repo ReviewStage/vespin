@@ -40,7 +40,7 @@ import {
   type HeldSlice,
   heldSlice,
 } from "./live-collection.js";
-import { followTakingRows, type LiveFailure, restarting } from "./live-follow.js";
+import { firstRead, followTakingRows, type LiveFailure, restarting } from "./live-follow.js";
 
 type InvitationRow = (typeof WORKSPACE_INVITATIONS_READ.rows.Type)["invitations"][number];
 
@@ -174,13 +174,15 @@ function followInvitations(
       const seal = dependencies.seal(workspaceId);
 
       const attempt = Effect.gen(function* () {
-        const first = yield* seal(false);
+        const first = yield* firstRead(seal(false));
 
         if ("failure" in first) {
           answers.unanswered(first.cause);
 
           return first.gone !== true;
         }
+
+        const firstOrigin = first.peek().origin;
 
         yield* followTakingRows(
           { poll: (after) => seal(true, after) },
@@ -190,9 +192,9 @@ function followInvitations(
             Effect.gen(function* () {
               yield* invitations.answer(
                 rows.invitations.map((row) => ({ workspaceId, ...row })),
-                { cursor: { origin: first.origin } satisfies KeptInvitations },
+                { cursor: { origin: firstOrigin } satisfies KeptInvitations },
               );
-              origin = first.origin;
+              origin = firstOrigin;
               yield* waits.answered;
               yield* drawn;
             }),

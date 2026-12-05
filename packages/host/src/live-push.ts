@@ -3,6 +3,7 @@ import type { FailureFacts } from "@repo/features/failure-facts";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { Effect, Option, Stream } from "effect";
 import {
+  firstRead,
   LiveBroken,
   type LiveFailure,
   liveRows,
@@ -36,7 +37,7 @@ export function pushLive<Part extends string, Value>(
   let fruitless = 0;
 
   const attempt = Effect.gen(function* () {
-    const sealed = yield* dependencies.seal(false);
+    const sealed = yield* firstRead(dependencies.seal(false));
 
     if ("failure" in sealed) {
       yield* dependencies.publish(undefined, sealed.cause);

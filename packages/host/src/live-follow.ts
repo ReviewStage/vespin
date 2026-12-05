@@ -168,6 +168,15 @@ export interface SealedRead<Part extends string> {
   readonly queries: Readonly<Record<Part, SealedLiveQueryWire>>;
 }
 
+export interface FirstRead<Read> {
+  readonly peek: () => Read;
+  readonly take: () => Read;
+}
+
+type Unsealed = { readonly failure: string };
+
+export type FirstSealed<Answer> = FirstRead<Exclude<Answer, Unsealed>> | Extract<Answer, Unsealed>;
+
 export interface LiveFollowDependencies<Part extends string> {
   readonly poll: (
     after: string | undefined,
@@ -351,25 +360,49 @@ function partsOf<Part extends string>(read: SealedRead<Part>): readonly Part[] {
   return Object.keys(read.queries).filter((part): part is Part => part in read.queries);
 }
 
-function openingOf<Read>(first: Read): Effect.Effect<Read> {
-  let held: Read | undefined = first;
+export function firstReadOf<Read>(read: Read): FirstRead<Read> {
+  let held: Read | undefined = read;
 
-  return Effect.suspend(() => {
-    const read = held;
-    held = undefined;
+  const peek = (): Read => {
+    if (held === undefined) throw new Error("A live follow's first read was already taken.");
 
-    return read === undefined
-      ? Effect.die(new Error("A live follow's first read was taken twice."))
-      : Effect.succeed(read);
-  });
+    return held;
+  };
+
+  return {
+    peek,
+    take: () => {
+      const taken = peek();
+      held = undefined;
+
+      return taken;
+    },
+  };
+}
+
+export function firstRead<Sealing extends Effect.Effect<object, unknown, unknown>>(
+  sealing: Sealing,
+): Effect.Effect<
+  FirstSealed<Effect.Success<Sealing>>,
+  Effect.Error<Sealing>,
+  Effect.Services<Sealing>
+> {
+  // SAFETY: a failure is handed on as it came and a read only in its cell, which is what `FirstSealed` names for each member of the answer `sealing` succeeds with.
+  return Effect.map(sealing, (answer) =>
+    "failure" in answer ? answer : firstReadOf(answer),
+  ) as Effect.Effect<
+    FirstSealed<Effect.Success<Sealing>>,
+    Effect.Error<Sealing>,
+    Effect.Services<Sealing>
+  >;
 }
 
 function liveAnswers<Part extends string>(
   dependencies: LiveFollowDependencies<Part>,
-  first: SealedRead<Part>,
+  first: FirstRead<SealedRead<Part>>,
 ): Stream.Stream<LiveAnswer<Part>, LiveBroken> {
-  const parts = partsOf(first);
-  const opening = openingOf(first);
+  const parts = partsOf(first.peek());
+  const opening = Effect.sync(first.take);
 
   return Stream.callback<LiveAnswer<Part>, LiveBroken>((queue) =>
     Effect.gen(function* () {
@@ -476,14 +509,14 @@ function liveAnswers<Part extends string>(
 
 export function liveRows<Part extends string>(
   dependencies: StreamedFollowDependencies<Part>,
-  first: SealedRead<Part>,
+  first: FirstRead<SealedRead<Part>>,
 ): Stream.Stream<Readonly<Record<Part, readonly unknown[]>>, LiveBroken> {
   return Stream.map(liveAnswers(dependencies, first), (answer) => answer.rows);
 }
 
 export function decodedLiveRows<Part extends string, Rows>(
   dependencies: StreamedFollowDependencies<Part>,
-  first: SealedRead<Part>,
+  first: FirstRead<SealedRead<Part>>,
   schema: Schema.Decoder<Rows>,
   joined?: (held: Rows, past: Rows) => Rows,
 ): Stream.Stream<Rows, LiveBroken> {
@@ -536,12 +569,12 @@ export function followTakingRows<
     ) => Effect.Effect<Read | LiveFailure>;
     readonly pages?: PagedRows<Rows>;
   },
-  first: Read,
+  first: FirstRead<Read>,
   schema: Schema.Decoder<Rows> | SlicedLiveRows<Rows>,
   take: (rows: Rows, standing: SyncStanding | undefined, read: Read) => Effect.Effect<void>,
 ): Effect.Effect<void, LiveBroken> {
   const decode = rowsDecoder(schema);
-  const parts = partsOf(first);
+  const parts = partsOf(first.peek());
   let paging: { readonly carried: Set<string>; held: Rows | undefined } | undefined;
 
   const handed = (read: Read, rows: Rows): Effect.Effect<void> => {
@@ -606,11 +639,11 @@ export function followTakingRows<
   const followed = (read: Read): Effect.Effect<void, LiveBroken> =>
     Effect.flatMap(taken(read), (decoded) =>
       decoded
-        ? Stream.runDrain(liveAnswers({ ...dependencies, poll }, read))
+        ? Stream.runDrain(liveAnswers({ ...dependencies, poll }, firstReadOf(read)))
         : Effect.fail(new LiveBroken({ reason: "a row did not decode" })),
     );
 
-  return Effect.flatMap(openingOf(first), followed);
+  return Effect.flatMap(Effect.sync(first.take), followed);
 }
 
 const SYNC_STALL = Duration.seconds(30);

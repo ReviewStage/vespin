@@ -16,6 +16,7 @@ import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-
 import { type HeldAnswers, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
+  firstRead,
   followTakingRows,
   type LiveFailure,
   restarting,
@@ -222,7 +223,7 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
         const attempt = Effect.gen(function* () {
           let held: HeldCommentRows | undefined;
           let synced = false;
-          const first = yield* seal(false, undefined, "");
+          const first = yield* firstRead(seal(false, undefined, ""));
 
           if ("failure" in first) {
             if (first.failure === TASK_CALL_FAILURE.NOT_FOUND) answers.refused();

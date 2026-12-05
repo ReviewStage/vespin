@@ -34,6 +34,7 @@ import {
   heldSlice,
 } from "./live-collection.js";
 import {
+  firstRead,
   followTakingRows,
   type LiveFailure,
   restarting,
@@ -208,7 +209,7 @@ function followPeople(
         wholeAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(WHOLE_EVERY);
 
         const sync = kept.at ?? "";
-        const first = yield* seal(false, undefined, sync);
+        const first = yield* firstRead(seal(false, undefined, sync));
 
         if ("failure" in first) {
           if (answered && first.gone === true && first.failure !== LIVE_SIGNED_OUT.failure) {
