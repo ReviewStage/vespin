@@ -9,6 +9,7 @@ import {
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { listenToRow, type RowHeard } from "@repo/host/task-list-row-readers";
 import {
+  type ChangeMessage,
   type Collection,
   caseWhen,
   coalesce,
@@ -442,6 +443,7 @@ function tasksBelow(
   tasks: Collection<TaskSummary, string>,
   roots: readonly string[],
   reach: TasksBelow,
+  workspaceId: string | undefined,
 ): readonly TaskSummary[] {
   const index = parentIndexOf(tasks);
   const walked = new Set(roots);
@@ -455,7 +457,10 @@ function tasksBelow(
       for (const key of index.childrenOf.get(parentId) ?? []) {
         const task = walked.has(key) ? undefined : tasks.get(key);
 
-        if (task === undefined) continue;
+        if (task === undefined || (workspaceId !== undefined && task.workspaceId !== workspaceId)) {
+          continue;
+        }
+
         walked.add(key);
         below.push(task);
         next.push(key);
@@ -472,7 +477,11 @@ function sameIds(one: readonly string[], other: readonly string[]): boolean {
   return one.length === other.length && one.every((id, at) => other[at] === id);
 }
 
-export function useTasksBelow(asked: readonly string[], reach: TasksBelow): readonly TaskSummary[] {
+export function useTasksBelow(
+  asked: readonly string[],
+  reach: TasksBelow,
+  workspaceId: string | undefined,
+): readonly TaskSummary[] {
   const { tasks } = useTaskListCollections();
   const held = useRef<readonly TaskSummary[]>(NO_STEPPED);
   const heldRoots = useRef(asked);
@@ -481,12 +490,12 @@ export function useTasksBelow(asked: readonly string[], reach: TasksBelow): read
   const roots = heldRoots.current;
 
   const read = useCallback((): readonly TaskSummary[] => {
-    const below = tasksBelow(tasks, roots, reach);
+    const below = tasksBelow(tasks, roots, reach, workspaceId);
 
     if (!sameStepped(below, held.current)) held.current = below;
 
     return held.current;
-  }, [tasks, roots, reach]);
+  }, [tasks, roots, reach, workspaceId]);
 
   const subscribe = useCallback(
     (heard: RowHeard) => {
@@ -525,6 +534,26 @@ export function useParentTask(
   );
 }
 
+function onlyAgentsMoved(change: ChangeMessage<TaskSummary, string>): boolean {
+  const was = change.previousValue;
+
+  if (change.type !== "update" || was === undefined) return false;
+  const wasShown = Object.entries({ ...was, agents: undefined });
+  const nowShown = new Map(Object.entries({ ...change.value, agents: undefined }));
+
+  return (
+    wasShown.length === nowShown.size &&
+    wasShown.every(([key, value]) => Object.is(value, nowShown.get(key)))
+  );
+}
+
+function pickerMoved(change: ChangeMessage<TaskSummary, string>, workspaceId: string): boolean {
+  const inWorkspace =
+    change.value.workspaceId === workspaceId || change.previousValue?.workspaceId === workspaceId;
+
+  return inWorkspace && !onlyAgentsMoved(change);
+}
+
 function workspaceTasksNow(
   tasks: Collection<TaskSummary, string>,
   typedNames: TaskNames,
@@ -545,15 +574,15 @@ export function useWorkspaceTasksWhileOpen(
   open: boolean,
 ): readonly TaskSummary[] {
   const { tasks } = useTaskListCollections();
-  const asked = open && workspaceId !== undefined;
   const moves = useRef(0);
 
   const subscribe = useCallback(
     (heard: RowHeard) => {
-      if (!asked) return LISTEN_TO_NOTHING();
+      if (!open || workspaceId === undefined) return LISTEN_TO_NOTHING();
 
       const subscription = tasks.subscribeChanges(
-        () => {
+        (changes) => {
+          if (!changes.some((change) => pickerMoved(change, workspaceId))) return;
           moves.current += 1;
           heard();
         },
@@ -562,7 +591,7 @@ export function useWorkspaceTasksWhileOpen(
 
       return () => subscription.unsubscribe();
     },
-    [tasks, asked],
+    [tasks, open, workspaceId],
   );
 
   const readMoves = () => moves.current;
@@ -570,10 +599,10 @@ export function useWorkspaceTasksWhileOpen(
 
   return useMemo(
     () =>
-      !asked || workspaceId === undefined
+      !open || workspaceId === undefined
         ? NO_NAMED_TASKS
         : workspaceTasksNow(tasks, typedNames, workspaceId),
-    [tasks, typedNames, workspaceId, asked, moved],
+    [tasks, typedNames, workspaceId, open, moved],
   );
 }
 

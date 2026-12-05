@@ -96,8 +96,16 @@ export function RelatedTasks({
   const opened = openedTaskOf(tasks);
 
   const keys = useMemo(() => rows.map(({ task }) => task.id), [rows]);
-  const children = useTasksBelow(keys, TASKS_BELOW.CHILDREN);
-  const subTasks = useMemo(() => childTaskCounts(children), [children]);
+  const children = useTasksBelow(keys, TASKS_BELOW.CHILDREN, rows[0]?.task.workspaceId);
+
+  const subTasks = useMemo(() => {
+    const shown = new Map(rows.map(({ task }) => [task.id, task]));
+
+    for (const child of children) shown.set(child.id, child);
+
+    return childTaskCounts([...shown.values()]);
+  }, [rows, children]);
+
   const [list, setList] = useState<HTMLDivElement | null>(null);
   const pullRequests = useListedTaskPullRequests();
   const filled = drawnCells(rows, subTasks, pullRequests);
