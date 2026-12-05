@@ -54,30 +54,54 @@ export function keyedListLog<Value>(
   keyOf: (value: Value) => string,
 ): (list: readonly Value[]) => readonly Value[] {
   const log = listMoveLog<Value>();
-  let drawn: readonly Value[] | undefined;
-  let byKey = new Map<string, Value>();
+  let drawn: readonly Value[] = [];
+  let first = true;
+  const byKey = new Map<string, Value>();
 
   return (list) => {
-    const now = new Map<string, Value>();
     const moved = new Map<string, ListMove<Value>>();
-    let reordered = drawn?.length !== list.length;
+    const placed = new Set<string>();
+    const left: string[] = [];
+    let reordered = first || drawn.length !== list.length;
 
-    for (const [at, value] of list.entries()) {
+    for (let at = 0; at < list.length; at += 1) {
+      const before = drawn[at];
+      const value = list[at];
+
+      if (before === value || value === undefined) continue;
       const key = keyOf(value);
       const was = byKey.get(key);
-      const before = drawn?.[at];
-      now.set(key, value);
+      placed.add(key);
 
       if (was !== value) moved.set(key, { was, now: value });
 
-      reordered ||= before === undefined || keyOf(before) !== key;
+      if (before === undefined) reordered = true;
+      else {
+        const beforeKey = keyOf(before);
+        reordered ||= beforeKey !== key;
+        left.push(beforeKey);
+      }
     }
 
-    for (const [key, was] of byKey) if (!now.has(key)) moved.set(key, { was, now: undefined });
+    for (let at = list.length; at < drawn.length; at += 1) {
+      const before = drawn[at];
 
-    if (drawn !== undefined && moved.size === 0 && !reordered) return drawn;
+      if (before !== undefined) left.push(keyOf(before));
+    }
+
+    for (const key of left) {
+      if (!placed.has(key)) moved.set(key, { was: byKey.get(key), now: undefined });
+    }
+
+    if (!first && moved.size === 0 && !reordered) return drawn;
+    first = false;
     drawn = list;
-    byKey = now;
+
+    for (const [key, { now }] of moved) {
+      if (now === undefined) byKey.delete(key);
+      else byKey.set(key, now);
+    }
+
     log.drawn(list, moved, reordered);
 
     return list;
