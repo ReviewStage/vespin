@@ -68,7 +68,6 @@ import {
   useNamedTask,
   useNamedTasksAtRest,
   useTaskListCollections,
-  useTaskNames,
 } from "../task-list-collections.js";
 import { AgentCard, agentSubject } from "../tasks/agent-ref.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
@@ -520,8 +519,6 @@ function DescriptionDocument({
   const listedOpen = opened === undefined ? undefined : (listedOpened ?? opened);
 
   const stranded = useStrandedTaskBanner(tasks, listedOpen);
-
-  const taskNames = useTaskNames(tasks.typedNames);
 
   const openMention = tasks.onShowMention;
   const revealed = tasks.sectionReveal;
@@ -1080,7 +1077,7 @@ function DescriptionDocument({
     workspace,
     read?.description.body,
     { pages, agents },
-    { tasks: taskNames, models: tasks.agents.models },
+    { typedNames: tasks.typedNames, models: tasks.agents.models },
     {
       onOpenTask: openMention,
       onOpenFile: openMentionedFileDoor,

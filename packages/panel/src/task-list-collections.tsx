@@ -342,21 +342,6 @@ function sameStepped(one: readonly TaskSummary[], other: readonly TaskSummary[])
   return one.length === other.length && one.every((task, at) => other[at] === task);
 }
 
-export interface TaskName {
-  readonly id: string;
-  readonly name: string;
-}
-
-export function useTaskNames(typedNames: TaskNames): readonly TaskName[] {
-  const collections = useTaskListCollections();
-
-  const listed = useLiveQuery((q) =>
-    q.from({ task: collections.tasks }).select(({ task }) => ({ id: task.id, name: task.name })),
-  ).data;
-
-  return useMemo(() => renamedTasks(listed, typedNames), [listed, typedNames]);
-}
-
 export function useSteppedTasks(step: string | undefined): readonly TaskSummary[] {
   const { tasks } = useTaskListCollections();
   const held = useRef<readonly TaskSummary[]>(NO_STEPPED);

@@ -2,14 +2,13 @@ import { SERVER_HANDED } from "@repo/features/agent-servers-model";
 import { AUTOMATION_EDITOR_WORDS } from "@repo/features/automation-editor-words";
 import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
+import type { TaskNames } from "@repo/features/tasks-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { cssCustomProperties } from "@repo/ui";
-import { eq, useLiveQuery } from "@tanstack/react-db";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { appPlatform } from "../app-platform.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
-import { useTaskListCollections } from "../task-list-collections.js";
 import { repositorySkillsQueryOptions } from "../tasks/agent-reads.js";
 import { useHandedWords } from "../tasks/box-words.js";
 import { MENTION_MENU_SIDE } from "../tasks/mention-picker.js";
@@ -22,7 +21,7 @@ import type { SkillWithFile } from "../tasks/skill-ref.js";
 import { TaskMentions, useTasklessMentions } from "../tasks/task-mentions.js";
 import { useOpenTask } from "../tasks/use-open-link.js";
 
-const NO_TASKS: readonly { readonly id: string; readonly name: string }[] = [];
+const NO_NAMES_TYPED: TaskNames = new Map();
 
 const OPEN_NOTHING = (): void => undefined;
 
@@ -107,22 +106,12 @@ export function AutomationPrompt({
   const workspaceId = workspace?.id;
   const slug = workspace?.slug;
   const onOpenTask = useOpenTask() ?? OPEN_NOTHING;
-  const collections = useTaskListCollections();
-
-  const tasks =
-    useLiveQuery((q) =>
-      workspaceId === undefined
-        ? undefined
-        : q
-            .from({ task: collections.tasks })
-            .where(({ task }) => eq(task.workspaceId, workspaceId)),
-    ).data ?? NO_TASKS;
 
   const mentions = useTasklessMentions(
     workspaceId === undefined
       ? undefined
       : { workspace: slug ?? workspaceId, workspaceId, repository },
-    { tasks, models: useMentionedPlace().models },
+    { typedNames: NO_NAMES_TYPED, models: useMentionedPlace().models },
     onOpenTask,
   );
 
