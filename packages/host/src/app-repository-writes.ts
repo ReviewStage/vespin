@@ -17,6 +17,7 @@ import {
 import { sameRepository } from "@repo/wire";
 import { Effect, type Scope } from "effect";
 import type { AppRepositoryLists } from "./app-state.js";
+import { drawnByKey } from "./fetch-beside.js";
 
 interface RepositoryListRow {
   readonly workspaceId: string;
@@ -107,25 +108,11 @@ export function appRepositoryWrites(
         },
       });
 
-    const drawn = (lists: AppRepositoryLists): AppRepositoryLists => {
-      const standing = beside.standing();
-
-      if (standing.length === 0) return lists;
-
-      return Object.fromEntries(
-        Object.entries(lists).map(([workspaceId, read]) => {
-          const { rows } = read;
-
-          if (rows === undefined) return [workspaceId, read];
-
-          const listed = standing
-            .filter((change) => change.workspaceId === workspaceId)
-            .reduce((each, change) => change.listed(each), rows);
-
-          return [workspaceId, listed === rows ? read : { ...read, rows: listed }];
-        }),
+    const drawn = (lists: AppRepositoryLists): AppRepositoryLists =>
+      drawnByKey(
+        lists,
+        beside.standing().map((change) => ({ key: change.workspaceId, change: change.listed })),
       );
-    };
 
     const set = <Answer>(
       send: (set: AppRepositorySet) => Effect.Effect<AppRepositorySetWritten<Answer>>,
