@@ -3,12 +3,14 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
+import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { createTask } from "@repo/database/models/task-store";
 import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { messages } from "@repo/database/schemas/storage";
-import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -252,6 +254,43 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             "Call `chat_send` once per line, in this order. Send the first two with no ask, and the last with a decide ask whose options are its three suggestions, recommending none.",
           ].join("\n"),
           "the kickoff is the script for a Manager with instructions, its name filled in",
+        );
+      }),
+  );
+
+  it.effect(
+    "a Manager made on a teammate's Mac is that Mac's owner's, and its first turn opens on its kickoff",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const teammate = yield* openGithubUser();
+        yield* joinWorkspace(workspaceId, teammate);
+        const studio = randomUUID();
+        yield* registerDevice(teammate, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
+        yield* saveCommandDeviceSettings(teammate, studio, {
+          commandMode: MACHINE_COMMAND_MODE.ASK,
+          alwaysAllowedApps: [],
+        });
+        const { opened, agentSessions } = fakeAgentSessions();
+
+        const started = yield* startManager(agentSessions, owner, {
+          idempotencyKey: randomUUID(),
+          workspaceId,
+          name: "Billing",
+          repositories: [],
+          runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
+          model: AGENT_DEFAULT_CHOICE.model,
+          effort: "high",
+          face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
+          instructions: "",
+        }).pipe(Effect.provide(services));
+
+        const agent = Option.getOrThrow(yield* readAgent(teammate, started.agent.id));
+
+        assert.deepEqual([agent.userId, agent.deviceId], [teammate, studio]);
+        assert.ok(
+          opened.some((each) => each.conversationId === agent.conversationId),
+          "its kickoff opened its first turn",
         );
       }),
   );

@@ -87,6 +87,7 @@ import {
 } from "@repo/host/contract";
 import { computerUseAppsStored, EXPERIMENT, HOST_CAPABILITY } from "@repo/settings";
 import { MICROPHONE_STATUS } from "@repo/settings/microphone";
+import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
 import { fixtureAdminRead } from "../admin/admin-fixture.js";
 import { appStateQuery } from "../use-app-state.js";
@@ -981,7 +982,7 @@ const ANSWERS: StagedAnswers = {
     ],
   }),
   [ACT_KIND.COMPUTER_USE_STATUS]: () => ({
-    permissions: { screenRecording: true, accessibility: false },
+    permissions: { screenRecording: true, accessibility: false, fullDiskAccess: false },
   }),
   [ACT_KIND.HOSTS_PAIRING_READ]: () => ({
     name: "fra-02",
@@ -1630,6 +1631,14 @@ function thisMacStaged(state: AppStateSnapshot): Partial<AppStateSnapshot> {
       capabilities: [...new Set([...state.run.capabilities, ...DESKTOP_CAPABILITIES])],
     },
     audio: { ...state.audio, microphoneStatus: MICROPHONE_STATUS.GRANTED },
+    notifications: { ...state.notifications, status: NOTIFICATIONS_STATUS.ON },
+    [LIVE_READ.COMPUTER_USE_STATUS]: {
+      [ACCOUNT_ID]: {
+        rows: {
+          permissions: { screenRecording: true, accessibility: false, fullDiskAccess: false },
+        },
+      },
+    },
     ...(settings === undefined
       ? undefined
       : {

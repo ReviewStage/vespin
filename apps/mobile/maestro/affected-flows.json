@@ -90,13 +90,15 @@
       },
       {
         "name": "iPad Pro 11-inch (M5)@27.2",
-        "flows": ["ipad-", "sidebar", "portrait-detail"],
+        "flows": ["ipad-", "sidebar", "portrait-detail", "start-work"],
         "paths": [
+          "apps/mobile/src/agents/chief-ask.ts",
           "apps/mobile/maestro/accessibility.yaml",
           "apps/mobile/maestro/answer-unpick.yaml",
           "apps/mobile/maestro/compose.yaml",
           "apps/mobile/maestro/failure-notice.yaml",
           "apps/mobile/maestro/description-blank.yaml",
+          "apps/mobile/maestro/description-comment.yaml",
           "apps/mobile/maestro/inbox-feed.yaml",
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/lists-new-above.yaml",
@@ -214,6 +216,7 @@
     {
       "paths": [
         "apps/mobile/src/app/(app)/settings/",
+        "apps/mobile/src/settings-billing.ts",
         "apps/mobile/src/settings-button.tsx",
         "packages/ui-native/src/settings-form.tsx"
       ],
@@ -244,6 +247,13 @@
       "flows": ["settings-cloud-environment"]
     },
     { "paths": ["apps/mobile/src/app/(app)/settings/feedback"], "flows": ["feedback"] },
+    {
+      "paths": [
+        "apps/mobile/src/app/(app)/settings/about",
+        "apps/mobile/src/app/(app)/settings/index"
+      ],
+      "flows": ["settings", "feedback"]
+    },
     {
       "paths": ["apps/mobile/src/app/(app)/settings/github", "apps/mobile/src/github/"],
       "flows": ["settings-workspace-github"]
@@ -469,11 +479,17 @@
       "paths": [
         "apps/mobile/src/tasks/use-start.ts",
         "apps/mobile/src/screens/start-screens.tsx",
-        "apps/mobile/src/app/(app)/start-task/",
-        "apps/mobile/src/new-task-draft.ts",
         "packages/ui-native/src/start-page.tsx"
       ],
-      "flows": ["new-task", "new-task-landscape"]
+      "flows": ["new-agent"]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/agents/chief-ask.ts",
+        "apps/mobile/src/app/+native-intent.tsx",
+        "packages/features/src/ios-chief-ask-link.ts"
+      ],
+      "flows": ["start-work"]
     },
     {
       "paths": [
@@ -520,7 +536,7 @@
         "compose",
         "draft-rotate",
         "tabs-turn-keeps",
-        "new-task-landscape",
+        "start-work",
         "suggestion",
         "manager-chat-dock"
       ]

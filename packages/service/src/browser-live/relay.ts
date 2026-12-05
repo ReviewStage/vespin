@@ -37,7 +37,6 @@ import {
   Stream,
 } from "effect";
 import { BROWSER_TAKEOVER_HOLD_MS } from "../agents/agent-browser-tabs.js";
-import { controlsAgent } from "../agents/agent-reach.js";
 import { BROWSER_UNREACHABLE, type BrowserUnreachable } from "../agents/browser/agent-browser.js";
 import type {
   CdpCommand,
@@ -325,7 +324,6 @@ interface LiveView {
   readonly ask: BrowserLiveAsk;
   readonly reached: ReachedBrowserTab;
   readonly deps: BrowserLiveDependencies;
-  readonly drivable: boolean;
   readonly driving: Ref.Ref<number | undefined>;
   readonly releasePending: Ref.Ref<boolean>;
   readonly lastDriver: Ref.Ref<
@@ -368,14 +366,13 @@ function openView(
   startedAt: Date,
 ): Effect.Effect<LiveView> {
   return Effect.gen(function* () {
-    const { tab, agent } = reached;
+    const { tab } = reached;
 
     return {
       viewer,
       ask,
       reached,
       deps,
-      drivable: controlsAgent(ask.userId, agent),
       driving: yield* Ref.make<number | undefined>(undefined),
       releasePending: yield* Ref.make(false),
       lastDriver: yield* Ref.make<
@@ -404,7 +401,7 @@ const send = (view: LiveView, message: BrowserLiveServerMessage) =>
   sendMessage(view.viewer, message);
 
 function isYours(view: LiveView, driver: { readonly userId: string } | null | undefined): boolean {
-  return view.drivable && driver?.userId === view.ask.userId;
+  return driver?.userId === view.ask.userId;
 }
 
 function publishDriver(view: LiveView, row: ReachedBrowserTab): Effect.Effect<void> {
@@ -482,13 +479,6 @@ function watchTab(view: LiveView): Effect.Effect<LiveEnd> {
 
 function takeOver(view: LiveView, at: Date): Effect.Effect<void> {
   return Effect.gen(function* () {
-    if (!view.drivable) {
-      return yield* send(view, {
-        type: BROWSER_LIVE_SERVER.REFUSED,
-        reason: BROWSER_LIVE_REFUSAL.NOT_PERMITTED,
-      });
-    }
-
     const heldUntil = new Date(at.getTime() + BROWSER_TAKEOVER_HOLD_MS);
 
     const taken = yield* Effect.result(
@@ -620,7 +610,6 @@ function drive(view: LiveView, message: InputMessage, at: Date): Effect.Effect<v
 function steer(view: LiveView, message: SteerMessage, at: Date): Effect.Effect<void> {
   return Effect.gen(function* () {
     if (!(yield* holding(view, at))) {
-      if (!view.drivable) return yield* takeOver(view, at);
       yield* takeOver(view, at);
 
       if (!(yield* standsAt(view, at.getTime()))) {
@@ -652,14 +641,7 @@ function askPick(
   const point = { x: message.x, y: message.y };
 
   if (message.type === BROWSER_LIVE_CLIENT.INSPECT) {
-    return view.drivable ? Effect.asVoid(Queue.offer(view.inspects, point)) : Effect.void;
-  }
-
-  if (!view.drivable) {
-    return send(view, {
-      type: BROWSER_LIVE_SERVER.REFUSED,
-      reason: BROWSER_LIVE_REFUSAL.NOT_PERMITTED,
-    });
+    return Effect.asVoid(Queue.offer(view.inspects, point));
   }
 
   return Effect.asVoid(Queue.offer(view.picks, point));

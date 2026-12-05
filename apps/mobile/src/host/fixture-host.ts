@@ -7,6 +7,7 @@ import {
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { AUTOMATION_SCOPE, type AutomationWorkspaceRun } from "@repo/features/automation-wire";
+import { BILLING_USAGE_KIND, type BillingStatusAnswer } from "@repo/features/billing-wire";
 import {
   DESCRIPTION_COMMENT_ACTOR,
   DESCRIPTION_COMMENT_ENTRY,
@@ -622,6 +623,25 @@ function stagedKeys(
   return { ...keys, [accountId]: { rows: { keys: [], subscriptions } } };
 }
 
+const FIXTURE_BILLING: BillingStatusAnswer = {
+  live: true,
+  setUp: true,
+  blocked: false,
+  usage: [{ kind: BILLING_USAGE_KIND.SANDBOX_SESSION, amountMicroUsd: 12_480_000 }],
+  includedMicroUsd: 20_000_000,
+  owedMicroUsd: 0,
+};
+
+function stagedBilling(
+  held: AppStateSnapshot,
+): AppStateSnapshot[typeof LIVE_READ.WORKSPACE_BILLING] {
+  const billing = held[LIVE_READ.WORKSPACE_BILLING];
+
+  if (billing[FIXTURE_IDS.WORKSPACE]?.rows !== undefined) return billing;
+
+  return { ...billing, [FIXTURE_IDS.WORKSPACE]: { rows: FIXTURE_BILLING } };
+}
+
 const KEPT_SENDS = new WeakMap<object, ReadonlyMap<string, readonly SendingMessage[]>>();
 
 const NO_KEPT_SENDS: ReadonlyMap<string, readonly SendingMessage[]> = new Map();
@@ -891,6 +911,7 @@ export function stageFixture(
     tasks: heldTasksView(listed.tasks, reading),
     network: stagedNetwork(held, updateNeeded),
     [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
+    [LIVE_READ.WORKSPACE_BILLING]: stagedBilling(inbox),
   };
 
   const suggested = SUGGESTION_ON.has(state)

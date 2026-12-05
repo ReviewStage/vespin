@@ -14,7 +14,7 @@ import {
 const FUNCTION_BUNDLE_TARGET = "node24";
 
 const REQUIRE_BANNER =
-  'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);';
+  'import { createRequire as __bannerCreateRequire } from "node:module"; const require = __bannerCreateRequire(import.meta.url);';
 
 const INLINE_EXCEPTION = {
   PG_NATIVE: "pg-native",

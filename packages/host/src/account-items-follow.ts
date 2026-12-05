@@ -177,6 +177,16 @@ function keptOf(
   return standing === undefined ? { plans, holders } : { at: standing.next, plans, holders };
 }
 
+function keptOfPlaced(
+  rows: readonly PlacedInboxItem[],
+  listed: (taskIds: readonly string[]) => readonly TaskSummary[],
+): KeptInbox | undefined {
+  if (rows.length === 0) return undefined;
+  const held = new Map(rows.map((row) => [row.id, { item: itemOf(row), taskId: row.taskId }]));
+
+  return keptOf(held, undefined, listed, []);
+}
+
 function heldOfKept(items: readonly InboxItem[], kept: KeptInbox): Map<string, HeldItem> {
   const held = new Map<string, HeldItem>();
 
@@ -413,8 +423,13 @@ export function followAccountItems(
           yield* toldNow;
         });
 
-      const kept = items.loaded ? Option.getOrUndefined(decodeKept(items.stored)) : undefined;
       const stored = items.synced();
+
+      const kept = items.loaded
+        ? Option.getOrElse(decodeKept(items.stored), () =>
+            keptOfPlaced(stored, dependencies.tasksListed ?? noneListed),
+          )
+        : undefined;
 
       if (kept !== undefined) {
         keptHolders = keptHoldersOf(kept);

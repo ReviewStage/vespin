@@ -8,6 +8,7 @@ import {
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
+import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import { createTask, readTask } from "@repo/database/models/task-store";
 import { readThreadMarks } from "@repo/database/models/thread-reads";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -45,6 +46,7 @@ import {
   managerChatReactAnswerSchema,
 } from "@repo/features/manager-chat-live";
 import { MENTION_KIND, mentionMarkdown } from "@repo/features/mention-link";
+import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { taskDeleteAnswerSchema } from "@repo/features/task-wire";
 import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/workspace-tools-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -294,7 +296,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "a member of the plan's workspace lists, reads, and messages an agent a teammate started, named as its starter, the line landing in the starter's conversation",
+    "a member of the plan's workspace lists, reads, and messages an agent a teammate started, named as its starter and offered its starter's harness switch, the line landing in the starter's conversation",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
@@ -330,6 +332,8 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           [owner],
         );
 
+        yield* removeProviderKey(owner, PROVIDER_KEY_PROVIDER.OPENAI, PROVIDER_KEY_KIND.API_KEY);
+
         const read = readAnswer(
           agentMessagesAnswerSchema,
           HOSTED_HTTP_STATUS.OK,
@@ -337,6 +341,10 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         );
 
         assert.deepEqual(userTexts(read), [SNAPSHOT]);
+        assert.deepEqual(
+          ["anthropic", "openai"].map((each) => read.switchReach?.paidProviders.includes(each)),
+          [true, false],
+        );
 
         const sent = readAnswer(
           agentMessageAnswerSchema,

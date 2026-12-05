@@ -520,28 +520,24 @@ say to.
 
 While you are signed in to the Vespin iOS app, it keeps a small file on your
 phone, in a folder only the app and its own extensions can read, for
-Vespin's share sheet: **your account's id, your workspaces' ids and names,
-and the names of the repositories each reaches**, with the Service's address
-and the app's version. The app also keeps **your account's current sign-in
+Vespin's share sheet: **your account's id, the id of your Chief of Staff in
+the workspace you're working in, and that workspace's name**, with the
+Service's address and the app's version. The app also keeps **your account's current sign-in
 token** (the short-lived access token, never the refresh token that renews
 it) in one Keychain item that only the app and its share sheet can read. That
 item stays on this iPhone, never syncs to iCloud or moves to another device,
 holds the time the token stops being sent, a little under an hour after it
 was issued, is rewritten each time the token is renewed, and is deleted when
 you sign out. When you share text, a link or up to four pictures to Vespin from another
-app and press Start, the share sheet sends **the words you shared and
-edited, and the pictures you kept**, made smaller as the app's New task
-makes a photo, with the workspace and repository you picked, to the Service under that token, exactly
-as the app's New task does, and the task starts there. Where you allow
-Vespin's notifications, the share sheet then posts one on the phone itself,
-never through Apple's push service, which says "Task started" and nothing
-of the task, and carries the ids of the task and its agent for the app to
-open when you tap it. Where the task
-doesn't start, because the token has expired, the Service refuses it, or the
-Service doesn't answer, the share sheet keeps those words, pictures and
-picks as a draft in the same folder instead, which the app opens New task on
-the next time you open the app, then deletes, the pictures once New task
-has read them. Signing out deletes the files and the
+app and press Send, the share sheet sends **the words you shared and
+edited, and the pictures you kept**, made smaller as the app makes a photo it
+attaches, to the Service under that token as a message to your Chief of
+Staff, exactly as the app's chat with it does. Where the message
+doesn't go, because the token has expired, the Service refuses it, or the
+Service doesn't answer, the share sheet keeps those words and pictures as a
+draft in the same folder instead, which the app types into your Chief of
+Staff's chat the next time you open the app, sending nothing until you do,
+then deletes, the pictures once the chat has read them. Signing out deletes the files and the
 Keychain item. Deleting the app deletes the files at once, but iOS keeps an
 app's Keychain items after the app is deleted, so the item stays on the
 iPhone until the app is installed and opened again, which deletes it; by
@@ -659,14 +655,6 @@ they outlast a reload of that tab: a change is sent once we answer, and a
 message shows as not sent again. Each is deleted once it is sent or you let
 it go. Otherwise, and in every other tab, they are held only in the open
 tab, and are lost when it closes.
-
-While you write a New task in the Vespin iOS app, the app keeps its words
-on your iPhone or iPad, one draft for each workspace, in the app's own
-settings, so closing New task leaves them for the next time you open it.
-It keeps them until you start that task or empty its words, and deletes
-them when you sign out. The draft's pictures are held only in the app's
-memory, so they're gone once the app quits. It sends none of it to us
-until you start the task.
 
 Pictures you open are held in memory only.
 

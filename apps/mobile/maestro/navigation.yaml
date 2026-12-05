@@ -8,7 +8,6 @@ onFlowComplete:
     clearState: true
     arguments:
       fixture: inbox
-      noChiefOfStaff: "true"
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
@@ -30,11 +29,7 @@ onFlowComplete:
       - assertVisible: "Created by .*"
       - waitForAnimationToEnd
       - takeScreenshot: ipad-tabs-task
-      - tapOn: "New task"
-      - assertVisible: "Describe the task"
-      - takeScreenshot: ipad-compose
-      - tapOn: "Cancel"
-      - waitForAnimationToEnd
+      - assertNotVisible: "Message Chief of Staff"
       - setOrientation: PORTRAIT
       - waitForAnimationToEnd
       - assertVisible: "Created by .*"

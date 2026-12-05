@@ -1,0 +1,198 @@
+import { CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
+import type { SandboxService, SandboxTarget } from "@repo/sandbox";
+import { Effect } from "effect";
+import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
+
+const REPOSITORY_COPY = {
+  RUNS: "/tmp/vespin-copies",
+  PARALLEL: 8,
+  REASON_CHARS: 500,
+} as const;
+
+export const COPY_OUTCOME = { LANDED: "landed", FAILED: "failed" } as const;
+
+type CopyOutcomeKind = (typeof COPY_OUTCOME)[keyof typeof COPY_OUTCOME];
+
+export const COPY_STATE = { RUNNING: "running", DONE: "done", DEAD: "dead" } as const;
+
+type CopyState = (typeof COPY_STATE)[keyof typeof COPY_STATE];
+
+export interface RepositoryCopy {
+  readonly folder: string;
+  readonly url: string;
+  readonly branch: string;
+}
+
+export interface CopyOutcome {
+  readonly folder: string;
+  readonly outcome: CopyOutcomeKind;
+  readonly reason: string | undefined;
+}
+
+export interface CopyProgress {
+  readonly outcomes: readonly CopyOutcome[];
+  readonly state: CopyState;
+}
+
+const COPY_FILE = {
+  MANIFEST: "manifest",
+  OUTCOMES: "outcomes",
+  LOCK: "lock",
+  DONE: "done",
+} as const;
+
+const COPY_ENVIRONMENT = {
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_OPTIONAL_LOCKS: "0",
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000",
+  GIT_HTTP_LOW_SPEED_TIME: "600",
+  PAGER: "cat",
+  GIT_PAGER: "cat",
+} as const;
+
+const COPY_ONE_VARIABLE = "APP_COPY_ONE";
+
+const TAB = "$(printf '\\t')";
+
+const NOT_MOVED = "the clone could not be moved into its folder";
+
+const COPY_ONE_SCRIPT = [
+  "set -u",
+  "umask 0002",
+  CHECKOUT_BRANCH_FUNCTIONS,
+  "outcome() {",
+  `  printf '%s\\n%s\\n' "$folder" "$2" > "$run/${COPY_FILE.OUTCOMES}/$1.part"`,
+  `  if [ -n "\${3:-}" ]; then tail -c ${REPOSITORY_COPY.REASON_CHARS} "$3" >> "$run/${COPY_FILE.OUTCOMES}/$1.part"; fi`,
+  `  mv "$run/${COPY_FILE.OUTCOMES}/$1.part" "$run/${COPY_FILE.OUTCOMES}/$1"`,
+  "}",
+  `IFS="${TAB}" read -r index folder url branch <<LINE`,
+  "$1",
+  "LINE",
+  `if [ -d "$folder/.git" ]; then outcome "$index" ${COPY_OUTCOME.LANDED}; exit 0; fi`,
+  'said="$run/said.$index"',
+  'partial="$folder.copying"',
+  'mkdir -p "$(dirname "$folder")"',
+  'rm -rf "$partial"',
+  'if ! git clone --quiet -c core.sharedRepository=group --single-branch --branch "$branch" "$url" "$partial" 2> "$said"; then',
+  '  rm -rf "$partial"',
+  '  if ! { git init --quiet --shared=group "$partial" && git -C "$partial" remote add origin "$url" && (cd "$partial" && on_branch "$branch"); } 2>> "$said"; then',
+  '    rm -rf "$partial"',
+  `    outcome "$index" ${COPY_OUTCOME.FAILED} "$said"`,
+  "    exit 0",
+  "  fi",
+  "fi",
+  'rm -rf "$folder"',
+  `if mv "$partial" "$folder"; then outcome "$index" ${COPY_OUTCOME.LANDED}; else echo "${NOT_MOVED}" > "$said"; outcome "$index" ${COPY_OUTCOME.FAILED} "$said"; fi`,
+].join("\n");
+
+const COPY_SCRIPT = [
+  "set -u",
+  'run="$1"',
+  `lock="$run/${COPY_FILE.LOCK}"`,
+  'if ! mkdir "$lock" 2>/dev/null; then',
+  '  owner="$(cat "$lock/pid" 2>/dev/null)"',
+  '  if [ -n "$owner" ] && kill -0 "$owner" 2>/dev/null; then exit 0; fi',
+  '  rm -rf "$lock"',
+  '  mkdir "$lock" 2>/dev/null || exit 0',
+  "fi",
+  'echo "$$" > "$lock/pid"',
+  `mkdir -p "$run/${COPY_FILE.OUTCOMES}"`,
+  "export run",
+  "index=0",
+  "while IFS= read -r line; do",
+  `  printf '%s${"\\t"}%s\\0' "$index" "$line"`,
+  "  index=$((index + 1))",
+  `done < "$run/${COPY_FILE.MANIFEST}" | xargs -0 -n 1 -P ${REPOSITORY_COPY.PARALLEL} bash -c "$${COPY_ONE_VARIABLE}" copy-one`,
+  `: > "$run/${COPY_FILE.DONE}"`,
+].join("\n");
+
+const PROGRESS_SCRIPT = [
+  'run="$1"',
+  `for file in "$run/${COPY_FILE.OUTCOMES}"/*; do`,
+  '  case "$file" in *.part) continue ;; esac',
+  '  [ -f "$file" ] || continue',
+  '  cat "$file"',
+  "  printf '\\0'",
+  "done",
+  `if [ -e "$run/${COPY_FILE.DONE}" ]; then printf '${COPY_STATE.DONE}'; exit 0; fi`,
+  `owner="$(cat "$run/${COPY_FILE.LOCK}/pid" 2>/dev/null)"`,
+  `if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then printf '${COPY_STATE.DEAD}'; fi`,
+].join("\n");
+
+function runFolder(run: string): string {
+  return `${REPOSITORY_COPY.RUNS}/${run}`;
+}
+
+function manifestOf(copies: readonly RepositoryCopy[]): string {
+  return copies.map((copy) => `${copy.folder}\t${copy.url}\t${copy.branch}\n`).join("");
+}
+
+function outcomeOf(record: string): CopyOutcome | undefined {
+  const [folder, kind, ...said] = record.split("\n");
+
+  if (folder === undefined || folder === "") return undefined;
+
+  if (kind === COPY_OUTCOME.LANDED) {
+    return { folder, outcome: COPY_OUTCOME.LANDED, reason: undefined };
+  }
+
+  if (kind !== COPY_OUTCOME.FAILED) return undefined;
+  const reason = said.join("\n").trim();
+
+  return { folder, outcome: COPY_OUTCOME.FAILED, reason: reason || undefined };
+}
+
+function progressOf(printed: string): CopyProgress {
+  const records = printed.split("\0");
+  const last = records.at(-1);
+
+  const state: CopyState =
+    last === COPY_STATE.DONE || last === COPY_STATE.DEAD ? last : COPY_STATE.RUNNING;
+
+  return {
+    outcomes: records.flatMap((record) => {
+      const outcome = outcomeOf(record);
+
+      return outcome === undefined ? [] : [outcome];
+    }),
+    state,
+  };
+}
+
+export const copiesStarted = Effect.fn("web/copiesStarted")(function* (
+  api: SandboxService,
+  target: SandboxTarget,
+  run: string,
+  copies: readonly RepositoryCopy[],
+) {
+  const folder = runFolder(run);
+
+  yield* api.writeFiles(target, [
+    {
+      path: `${folder}/${COPY_FILE.MANIFEST}`,
+      contents: new TextEncoder().encode(manifestOf(copies)),
+      mode: 0o644,
+    },
+  ]);
+
+  return yield* api.start(target, {
+    command: "bash",
+    args: ["-c", COPY_SCRIPT, "copy", folder],
+    cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
+    env: { ...COPY_ENVIRONMENT, [COPY_ONE_VARIABLE]: COPY_ONE_SCRIPT },
+    sudo: false,
+  });
+});
+
+export const copyProgress = Effect.fn("web/copyProgress")(function* (
+  api: SandboxService,
+  target: SandboxTarget,
+  run: string,
+) {
+  const read = yield* api.run(target, {
+    command: "bash",
+    args: ["-c", PROGRESS_SCRIPT, "progress", runFolder(run)],
+  });
+
+  return progressOf(read.stdout);
+});

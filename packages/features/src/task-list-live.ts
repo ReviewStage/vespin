@@ -195,7 +195,6 @@ const agentLiveRowSchema = EffectSchema.Struct({
   bootPhase: EffectSchema.optionalKey(
     EffectSchema.NullOr(literalsReadingUnknown(WIRE_BOOT_PHASES, BOOT_PHASE.STARTING)),
   ),
-  building: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Literal(true))),
 });
 
 export const TASK_LIVE_WINDOW_MILLIS = 30 * 24 * 60 * 60 * 1000;

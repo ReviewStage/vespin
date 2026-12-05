@@ -1,12 +1,11 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { type AgentFork, forkStart } from "@repo/features/agent-fork-model";
 import { startRefusalWords } from "@repo/features/agent-refusal-words";
-import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
+import { machineName } from "@repo/features/machine-name";
 import { choiceAtModel, effortLabel, effortsOf } from "@repo/features/model-effort";
-import { providerOf } from "@repo/features/model-label";
 import {
   modelSearchRows,
   pickedModelId,
@@ -16,17 +15,15 @@ import {
 import {
   type CatalogModel,
   type MacOffer,
-  MODEL_PROVIDER,
   type ModelChoice,
   type ModelsAnswer,
+  macsIn,
   pickableMacs,
 } from "@repo/features/models-wire";
 import { RUNS_ON_WORDS } from "@repo/features/task-agents-model";
-import { TASK_CREATE_RELATION_KIND, type TaskCreateRelation } from "@repo/features/task-wire";
 import {
   recentRepositories,
   repositoryFailureNote,
-  startFailureNote,
   workspaceReaches,
 } from "@repo/features/tasks-model";
 import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
@@ -39,11 +36,8 @@ import {
   selectAgentDefault,
   selectModels,
   selectRepositoryList,
-  selectRunsOnPick,
-  selectWorkspaceExperiment,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { EXPERIMENT } from "@repo/settings";
 import {
   CHOICE_MARK,
   type ModelOption,
@@ -140,31 +134,14 @@ function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
   return useQuery({ ...appStateQuery, select: selectModels }).data;
 }
 
-export function useGeminiOn(workspaceId: string | undefined): boolean {
-  const select = useMemo(
-    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI),
-    [workspaceId],
-  );
-
-  return useQuery({ ...appStateQuery, select }).data === true;
-}
-
 export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice): ModelPick {
   const acts = useHostActs();
   const held = useModelsRead();
   const reached = useServiceReached();
   const read = held?.rows;
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
-  const [kept, setPicked] = useState<ModelChoice | undefined>(seed);
-  const geminiOn = useGeminiOn(workspaceId);
-
-  const picked =
-    kept !== undefined && !geminiOn && providerOf(kept.model) === MODEL_PROVIDER.GOOGLE
-      ? undefined
-      : kept;
-
-  const listed = read?.models ?? NO_MODELS;
-  const catalog = useMemo(() => modelsInWorkspace(listed, geminiOn), [listed, geminiOn]);
+  const [picked, setPicked] = useState<ModelChoice | undefined>(seed);
+  const catalog = read?.models ?? NO_MODELS;
   const shown = picked ?? fallback;
   const model = shown === undefined ? undefined : readModelChoice(catalog, shown.model).base;
   const models = useMemo(() => modelOptions(catalog, model), [catalog, model]);
@@ -194,7 +171,9 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
             picked: speeds.speed,
             onPick: (speed) => pickAt(speeds.idAt(speed)),
           },
-    devices: pickableMacs(read?.macs ?? NO_DEVICES).filter((device) => device.setup === undefined),
+    devices: pickableMacs(macsIn(read?.macs ?? NO_DEVICES, read?.teammateMacs, workspaceId)).filter(
+      (device) => device.setup === undefined,
+    ),
     failed: reached && held?.failed === true && read === undefined ? MODELS_READ_FAILED : undefined,
     retry: () => {
       acts[ACT_KIND.AGENTS_MODELS_RETRY]().catch(retryRefused("the models"));
@@ -205,23 +184,11 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
 export function runsOnOptions(devices: readonly MacOffer[]): readonly PickOption[] {
   return [
     { id: CLOUD, label: RUNS_ON_WORDS.CLOUD },
-    ...devices.map((device) => ({ id: device.deviceId, label: device.name })),
+    ...devices.map((device) => ({
+      id: device.deviceId,
+      label: machineName(device, [], undefined),
+    })),
   ];
-}
-
-export function useRunsOnPick(
-  devices: readonly MacOffer[],
-): readonly [string, (place: string) => void] {
-  const { data: last } = useQuery({ ...appStateQuery, select: selectRunsOnPick });
-  const [picked, setPicked] = useState<string | undefined>(undefined);
-
-  const lastRow =
-    last?.machine === AGENT_MACHINE.DEVICE &&
-    devices.some((device) => device.deviceId === last.deviceId)
-      ? last.deviceId
-      : CLOUD;
-
-  return [picked ?? lastRow, setPicked];
 }
 
 export function runsOnOf(place: string) {
@@ -373,64 +340,10 @@ export function useStartFork(
   };
 }
 
-interface TaskPlace {
-  readonly repository: string | undefined;
-  readonly relation: TaskCreateRelation | undefined;
-}
-
-export function inTree(relation: TaskCreateRelation | undefined): boolean {
-  return (
-    relation?.kind === TASK_CREATE_RELATION_KIND.SUB_TASK_OF ||
-    relation?.kind === TASK_CREATE_RELATION_KIND.PARENT_OF
-  );
-}
-
-function placeOf(workspaceId: string | undefined, { repository, relation }: TaskPlace) {
-  return {
-    ...(workspaceId === undefined ? undefined : { workspaceId }),
-    ...(repository === undefined || inTree(relation) ? undefined : { repository }),
-    ...(relation === undefined ? undefined : { relations: [relation] }),
-  };
-}
-
 function unanswered(what: string) {
   return (cause: unknown) => {
     console.error(`${what} did not go.`, cause);
 
     return { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
-  };
-}
-
-export function useStartTask(
-  workspaceId: string | undefined,
-): (ask: StartAsk & TaskPlace) => Promise<StartAnswer> {
-  const acts = useHostActs();
-  const [key] = useState(randomUUID);
-  const [id] = useState(randomUUID);
-
-  return async ({ prompt, attachments, picked, runsOn, ...place }) => {
-    const answer = await acts[ACT_KIND.TASKS_START]({
-      id,
-      ...placeOf(workspaceId, place),
-      planning: false,
-      agent: {
-        idempotencyKey: key,
-        ...briefOf(prompt),
-        ...(attachments === undefined ? undefined : { attachments: [...attachments] }),
-        ...(picked === undefined ? undefined : { model: picked.model, effort: picked.effort }),
-        ...(runsOn === CLOUD ? undefined : { runsOn: runsOnOf(runsOn) }),
-      },
-    }).catch(unanswered("The task's start"));
-
-    if ("failure" in answer) return { refused: startFailureNote(answer.failure) };
-    const started = answer.agentStart;
-
-    if (started === undefined) return { taskId: answer.taskId };
-
-    if ("failure" in started) {
-      return { taskId: answer.taskId, note: startRefusalWords(started, answer.taskId) };
-    }
-
-    return { agentId: started.agent.id, taskId: answer.taskId };
   };
 }

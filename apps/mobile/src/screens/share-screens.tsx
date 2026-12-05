@@ -13,7 +13,6 @@ export interface ShareDraftOpened {
   readonly prompt: string;
   readonly destinations: readonly string[];
   readonly pictures: readonly string[] | undefined;
-  readonly repository: string | undefined;
 }
 
 export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }) {
@@ -27,7 +26,6 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
   const pictures = useAttachedPictures(setNote, draft.pictures);
   const field = usePillField(words, setWords, pictures);
   const keys = useRef(new Map<string, string>());
-  const [taskId] = useState(randomUUID);
 
   const keyOf = (to: string) => {
     const kept = keys.current.get(to) ?? randomUUID();
@@ -41,11 +39,13 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
 
     const sends = shareSendsOf({
       to,
-      rows: destinations.rows,
+      rows:
+        destinations.chief === undefined
+          ? destinations.rows
+          : [destinations.chief, ...destinations.rows],
       text: sent,
       attachments: pictures.files ?? [],
       keyOf,
-      newTask: { taskId, workspaceId: destinations.workspaceId, repository: draft.repository },
     });
 
     setSending(true);

@@ -56,6 +56,8 @@ function WhyWords({
           {name ?? "The machine"} is offline, or {PRODUCT_NAME} isn't running on it.
         </>
       );
+    case MACHINE_UNREACHED.NO_COMMANDS:
+      return <>{name ?? "The machine"} runs agents but takes no commands.</>;
     case MACHINE_UNREACHED.NOT_LET:
       return (
         <>

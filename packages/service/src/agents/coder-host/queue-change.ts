@@ -21,7 +21,6 @@ import { DateTime, Effect, Option } from "effect";
 import { afterResponse } from "../../http/after-response.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
-import { admitsPlanWriter, controlsAgent } from "../agent-reach.js";
 import { claimNext, sendClaimed, sendQueued } from "./agent-queue.js";
 import { wireQueue } from "./agent-queue-page.js";
 import { MANAGER_INTRO_KEY } from "./manager-intro-key.js";
@@ -150,8 +149,6 @@ export const changeAgentQueue = Effect.fn("web/changeAgentQueue")(function* (
   agent: Agent,
   body: AgentQueueChange,
 ) {
-  if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  yield* admitsPlanWriter(userId, agent);
   yield* applyChange(userId, agent, body);
 
   const claimed = HANDS_ON.has(body.change)

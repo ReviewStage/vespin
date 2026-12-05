@@ -5,7 +5,6 @@ import { agyInstallScript } from "@repo/agent-runner/agy-install";
 import { Database } from "@repo/database/core/query";
 import { openProviderKey } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { member, organization, user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
 import {
@@ -14,7 +13,6 @@ import {
   PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
 import { type MemoryCommand, memorySandbox } from "@repo/sandbox/testing";
-import { EXPERIMENT } from "@repo/settings";
 import type { WireBoundaryInput } from "@repo/wire";
 import { Cause, Clock, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
@@ -89,7 +87,7 @@ const agySandbox = (writesLogin: boolean) => {
   return sandbox;
 };
 
-const openAccounts = (geminiOn: boolean, writesLogin = true) =>
+const openAccounts = (writesLogin = true) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -110,15 +108,6 @@ const openAccounts = (geminiOn: boolean, writesLogin = true) =>
         userId: id,
         role: "member",
         createdAt: new Date(),
-      });
-    }
-
-    if (geminiOn) {
-      yield* setWorkspaceExperiment({
-        organizationId: workspace,
-        experiment: EXPERIMENT.GEMINI,
-        on: true,
-        by: owner,
       });
     }
 
@@ -181,7 +170,7 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
     "connects a plan from agy's files, sealed, never answered or logged, reachable by no other account, and removed on disconnect",
     () =>
       Effect.gen(function* () {
-        const { owner, other, sandbox, ask, logged } = yield* openAccounts(true);
+        const { owner, other, sandbox, ask, logged } = yield* openAccounts();
         const started = yield* ask(owner, PATH.START);
         assert.equal(started.status, 200);
         const loginId = String(started.body.loginId);

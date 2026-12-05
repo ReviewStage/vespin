@@ -5,7 +5,12 @@ import {
   deviceLoginLimitedUntil,
   recordDeviceLoginLimit,
 } from "@repo/database/models/device-login-limit-store";
-import { type Device, deviceLayout, devicesSeenSince } from "@repo/database/models/device-store";
+import {
+  type Device,
+  deviceLayout,
+  devicesSeenSince,
+  teammateDevicesSeenSince,
+} from "@repo/database/models/device-store";
 import {
   type KeyRing,
   openProviderKey,
@@ -16,6 +21,7 @@ import {
   listProviderKeyRows,
   type ProviderKeyRow,
 } from "@repo/database/models/provider-key-store";
+import { readAccountNames } from "@repo/database/models/workspace-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
   AGENT_MACHINE,
@@ -34,7 +40,12 @@ import {
   type DeviceSetup,
 } from "@repo/features/device-agent-wire";
 import { HARNESS_SPEC, harnessOfProvider, planPayerOfHarness } from "@repo/features/harness-spec";
-import { type MacOffer, MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
+import {
+  type MacOffer,
+  MODEL_PROVIDER,
+  type ModelProvider,
+  type TeammateMac,
+} from "@repo/features/models-wire";
 import {
   apiKeyName,
   PLAN_NAME,
@@ -277,6 +288,35 @@ export const macOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
 ): Effect.fn.Return<readonly MacOffer[], StoreFailure, DatabaseServices> {
   return (yield* devicesSeenSince(userId, new Date(0))).map(offerOf);
+});
+
+export const teammateMacOffers = /* @__PURE__ */ Effect.fnUntraced(function* (
+  readerId: string,
+): Effect.fn.Return<readonly TeammateMac[], StoreFailure, DatabaseServices> {
+  const now = yield* Clock.currentTimeMillis;
+  const since = new Date(now - Duration.toMillis(THIS_MAC.FRESH));
+  const rows = yield* teammateDevicesSeenSince(readerId, since);
+
+  if (rows.length === 0) return [];
+  const names = yield* readAccountNames([...new Set(rows.map((row) => row.userId))]);
+  const offers = new Map<string, TeammateMac>();
+
+  for (const { workspaceId, ...device } of rows) {
+    const kept = offers.get(device.id);
+
+    if (kept !== undefined) {
+      offers.set(device.id, { ...kept, workspaceIds: [...kept.workspaceIds, workspaceId] });
+      continue;
+    }
+
+    offers.set(device.id, {
+      ...offerOf(device),
+      owner: { userId: device.userId, name: names.get(device.userId) ?? "" },
+      workspaceIds: [workspaceId],
+    });
+  }
+
+  return [...offers.values()];
 });
 
 const MISSING_HARNESS_REFUSAL = {

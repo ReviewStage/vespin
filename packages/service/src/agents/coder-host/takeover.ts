@@ -10,6 +10,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { copySessionEntries, holdsSession } from "@repo/database/models/claude-session-entries";
 import { readForkCut, readNativeRewind } from "@repo/database/models/conversation-rewind";
+import { standsBeforeSwitch } from "@repo/database/models/message-reads";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { readTaskHeader, readTaskWorkspace } from "@repo/database/models/task-store";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
@@ -47,7 +48,6 @@ import {
 } from "../../http/http-effect.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { ModelCatalog } from "../../providers/model-catalog.js";
-import { admitsPlanWriter, startsFromAgent } from "../agent-reach.js";
 import { agentSandboxOf } from "../agent-sandbox-open.js";
 import { macCheckoutsOf } from "../machine/device-machine.js";
 import { MENTIONED_BOUNDS } from "../mentioned-context.js";
@@ -81,7 +81,6 @@ import {
 } from "./replay-summary.js";
 import { copySourceWork, SNAPSHOT_MISS, type SourceCopyServices } from "./snapshot.js";
 import { canceledTurn } from "./stop.js";
-import { crossesSwitch } from "./switch-guard.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 const TAKEOVER = { FRESH: "fresh", CONTINUE: "continue", FORK: "fork" } as const;
@@ -128,7 +127,6 @@ interface MentionWords {
 export interface TakeoverRules {
   readonly kind: Takeover;
   readonly source: Agent | undefined;
-  readonly checksPlanWriter: boolean;
   readonly choice: ModelChoice | undefined;
   readonly attachments: readonly AgentAttachment[];
   readonly disabledServers: readonly string[] | undefined;
@@ -248,7 +246,6 @@ export function takeoverRules(from: StartFrom | undefined, ask: TakeoverAsk): Ta
     return {
       kind: TAKEOVER.FRESH,
       source: undefined,
-      checksPlanWriter: false,
       choice: ask.choice,
       attachments: own,
       disabledServers: ask.disabledServers,
@@ -274,7 +271,6 @@ export function takeoverRules(from: StartFrom | undefined, ask: TakeoverAsk): Ta
   return {
     kind,
     source,
-    checksPlanWriter: continued,
     choice: ask.choice ?? from.choice,
     attachments: [...from.attachments, ...own],
     disabledServers: ask.disabledServers ?? from.disabledServers,
@@ -417,7 +413,6 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const { agent: source, published } = found;
 
-  if (!startsFromAgent(userId, source)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   const repository = yield* placeRepository(userId, place);
 
   const { lineage, carried } = yield* hostedStoreOrUnavailable(
@@ -430,9 +425,7 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (
     from.messageId !== undefined &&
-    (yield* hostedStoreOrUnavailable(
-      crossesSwitch(source.organizationId, sourceTarget, from.messageId),
-    ))
+    (yield* hostedStoreOrUnavailable(standsBeforeSwitch(sourceTarget, from.messageId)))
   ) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
@@ -721,7 +714,6 @@ export const landedInheriting = <
   }
 
   return Effect.gen(function* () {
-    if (rules.checksPlanWriter) yield* admitsPlanWriter(userId, from.source);
     const read = yield* accepted;
     const session = yield* carriedSessionOf(userId, ask, from, runtimeOf(read.choice.model));
     const handedFrom = session === undefined ? from : carryingTranscript(from, session);

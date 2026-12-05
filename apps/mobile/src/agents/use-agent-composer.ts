@@ -31,6 +31,7 @@ import {
 } from "@repo/features/agent-wire";
 import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
 import type { DraftEnd } from "@repo/features/inbox-draft";
+import { chiefWordsLaid } from "@repo/features/ios-chief-ask-link";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import {
   QUEUE_EDIT_SEND,
@@ -41,7 +42,6 @@ import {
 import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { SLASH_COMMAND } from "@repo/features/slash-command";
 import { type SuggestionSendResult, suggestedWords } from "@repo/features/suggestion-model";
-import { controlsQueue } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppTranscript } from "@repo/host/app-state";
 import {
@@ -71,6 +71,7 @@ import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-att
 import { useComposerPills } from "../use-composer-pills.js";
 import { ranTypedCommand, type SkillCommands } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
+import { useChiefAskLaid } from "./chief-ask.js";
 import { keepDraft, keepPictures, keptDraft, keptPictures } from "./composer-drafts.js";
 import { suggestionGone } from "./use-suggestions.js";
 
@@ -254,6 +255,21 @@ export function useAgentComposer(
     keep: (held) => keepPictures(agentId, draftAs, stashed?.pictures ?? held),
   });
 
+  const ownDraftShown = editing === undefined && rewriting === undefined;
+
+  useChiefAskLaid(
+    agentId,
+    thread === undefined && ownDraftShown,
+    (ask) => {
+      const asked = ask.words;
+
+      if (asked !== undefined) setWords((typed) => chiefWordsLaid(typed, asked));
+
+      if (ask.pictures !== undefined && ask.pictures.length > 0) pictures.drop(ask.pictures, 0);
+    },
+    () => setFocusAsk((count) => count + 1),
+  );
+
   const [stopping, setStopping] = useState(false);
   const writing = status !== undefined && agentAtWork(status);
   const standing = status === undefined ? undefined : { status, stoppable: agent?.stoppable };
@@ -268,9 +284,7 @@ export function useAgentComposer(
       read: transcript?.word !== undefined || transcript?.failure !== undefined,
     });
 
-  const reachesQueue =
-    agent?.runtime !== undefined &&
-    controlsQueue({ starterId: agent.startedBy?.userId, machine: agent.machine }, readerId);
+  const reachesQueue = agent?.runtime !== undefined;
 
   const sendQueues = suggested === undefined && writing && enterQueues && reachesQueue;
 
@@ -411,6 +425,8 @@ export function useAgentComposer(
 
       return false;
     }
+
+    if (pictures.reading) return false;
 
     const held = pictures.take();
 

@@ -7,30 +7,6 @@ env:
     arguments:
       fixture: inbox
       emptyTasks: "true"
-      noChiefOfStaff: "true"
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Home
-- scrollUntilVisible:
-    element: "No tasks"
-    direction: DOWN
-- assertVisible: "New task"
-- assertNotVisible: "Message Chief of Staff"
-- assertNotVisible: "Ask your Chief of Staff to start work."
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: start-work-new-task
-- tapOn: "New task"
-- assertVisible: "Describe the task"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: start-work-new-task-sheet
-- launchApp:
-    clearState: true
-    arguments:
-      fixture: inbox
-      emptyTasks: "true"
 - runFlow:
     file: subflows/tab.yaml
     env:
@@ -39,17 +15,62 @@ env:
     element: "Ask your Chief of Staff to start work."
     direction: DOWN
 - assertVisible: "No tasks yet"
-- assertVisible: "Message Chief of Staff"
+- assertNotVisible: "Message Chief of Staff"
 - assertNotVisible: "New task"
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: start-work-chief
-- tapOn: "Message Chief of Staff"
+- takeScreenshot: start-work-home
+- openLink: "vespin://message-chief?words=Fix%20the%20flaky%20sign-in%20test"
 - extendedWaitUntil:
     visible:
       id: "composer-field"
     timeout: 10000
 - assertVisible: "Chief of Staff"
+- assertVisible: "Fix the flaky sign-in test"
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: start-work-chief-chat
+- inputText: " today"
+- assertVisible: "Fix the flaky sign-in test today"
+- takeScreenshot: start-work-chief-link
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Automations
+- extendedWaitUntil:
+    visible: "Weekly digest"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Create with an agent"
+    direction: DOWN
+- tapOn: "Create with an agent"
+- extendedWaitUntil:
+    visible:
+      id: "composer-field"
+    timeout: 10000
+- assertVisible: "Chief of Staff"
+- assertVisible: "Make me an automation that.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: start-work-chief-automation
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      emptyTasks: "true"
+      noChiefOfStaff: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Home
+- scrollUntilVisible:
+    element: "No tasks"
+    direction: DOWN
+- assertNotVisible: "Ask your Chief of Staff to start work."
+- assertNotVisible: "New task"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: start-work-no-chief

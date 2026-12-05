@@ -10,7 +10,6 @@ import {
 } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
-  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   Checkbox,
@@ -231,7 +230,7 @@ export function EditComposer({
           ) : undefined
         }
         beforeSend={() => (
-          <Button variant={BUTTON_VARIANT.QUIET} size={BUTTON_SIZE.COMPACT} onClick={edit.onCancel}>
+          <Button variant={BUTTON_VARIANT.QUIET} onClick={edit.onCancel}>
             {CANCEL_WORDS}
           </Button>
         )}

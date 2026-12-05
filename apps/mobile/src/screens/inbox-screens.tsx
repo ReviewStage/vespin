@@ -249,14 +249,7 @@ import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
-import {
-  COMPOSE_FLOATS,
-  NewTaskFloats,
-  useComposeAction,
-  useDetailColumnBar,
-  useListColumn,
-  useSplitBuild,
-} from "./app-sidebar.js";
+import { useDetailColumnBar, useListColumn, useSplitBuild } from "./app-sidebar.js";
 import {
   answeredParts,
   HeldAskCard,
@@ -1570,7 +1563,6 @@ function InboxStackList({
   const onOwnTab = useOnOwnTab();
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
-  const compose = useComposeAction();
   const pageLead = useShowSidebarAct();
 
   const {
@@ -1663,15 +1655,6 @@ function InboxStackList({
             <ManagerViewsSwitch views={views} />
           </Stack.Toolbar.View>
         )}
-        {choosing !== undefined || held.agent !== undefined || COMPOSE_FLOATS ? null : (
-          <Stack.Toolbar.Button
-            icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
-            accessibilityLabel={compose.label}
-            onPress={compose.onPress}
-          >
-            {compose.label}
-          </Stack.Toolbar.Button>
-        )}
       </Stack.Toolbar>
       {choosing === undefined ? null : (
         <Stack.Toolbar placement="bottom">
@@ -1700,55 +1683,53 @@ function InboxStackList({
           <Stack.Toolbar.Spacer />
         </Stack.Toolbar>
       )}
-      <NewTaskFloats floats={choosing === undefined && held.agent === undefined}>
-        <Screen>
-          <InboxRows
-            look={LIST_LOOK.PLAIN}
-            listed={listing.shown}
-            runs={listing.runs}
-            readerId={listing.readerId}
-            onSelect={(id) => {
-              handedOrders.set(
-                id,
-                listing.shown.map(({ item }) => item.id),
-              );
+      <Screen>
+        <InboxRows
+          look={LIST_LOOK.PLAIN}
+          listed={listing.shown}
+          runs={listing.runs}
+          readerId={listing.readerId}
+          onSelect={(id) => {
+            handedOrders.set(
+              id,
+              listing.shown.map(({ item }) => item.id),
+            );
 
-              const route = onOwnTab(
-                iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id }),
-              );
+            const route = onOwnTab(
+              iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id }),
+            );
 
-              router.push(
-                held.agent === undefined
-                  ? route
-                  : { pathname: route, params: { [STAYS_PAGE.PARAM]: STAYS_PAGE.PAGE } },
-              );
-            }}
-            onRefresh={acts.refresh}
-            onMark={acts.mark}
-            remindMenu={remind.itemMenu}
-            onResolve={acts.resolve}
-            choosing={choosing?.rows}
-            scopes={scopes}
-            onChooseStart={chooseStart}
-            olderPages={listing.olderPages}
-            empty={
-              listing.listed.length === 0 ? (
-                <InboxEmpty
-                  show={show}
-                  whose={whose}
-                  search={search}
-                  searching={listing.searching}
-                  held={listing.held}
-                  counts={listing.counts}
-                  onRetry={() => void acts.refresh()}
-                  onShow={choose}
-                  words={words}
-                />
-              ) : undefined
-            }
-          />
-        </Screen>
-      </NewTaskFloats>
+            router.push(
+              held.agent === undefined
+                ? route
+                : { pathname: route, params: { [STAYS_PAGE.PARAM]: STAYS_PAGE.PAGE } },
+            );
+          }}
+          onRefresh={acts.refresh}
+          onMark={acts.mark}
+          remindMenu={remind.itemMenu}
+          onResolve={acts.resolve}
+          choosing={choosing?.rows}
+          scopes={scopes}
+          onChooseStart={chooseStart}
+          olderPages={listing.olderPages}
+          empty={
+            listing.listed.length === 0 ? (
+              <InboxEmpty
+                show={show}
+                whose={whose}
+                search={search}
+                searching={listing.searching}
+                held={listing.held}
+                counts={listing.counts}
+                onRetry={() => void acts.refresh()}
+                onShow={choose}
+                words={words}
+              />
+            ) : undefined
+          }
+        />
+      </Screen>
     </>
   );
 }
@@ -1978,7 +1959,6 @@ function useFeedPush(screen: ReturnType<typeof useInboxFeedScreen>): (id: string
 function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
-  const compose = useComposeAction();
   const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
   const open = useFeedPush(screen);
   const { markAllAct } = screen;
@@ -1997,19 +1977,8 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
         >
           {markAllAct.label}
         </Stack.Toolbar.Button>
-        {COMPOSE_FLOATS ? null : (
-          <Stack.Toolbar.Button
-            icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
-            accessibilityLabel={compose.label}
-            onPress={compose.onPress}
-          >
-            {compose.label}
-          </Stack.Toolbar.Button>
-        )}
       </Stack.Toolbar>
-      <NewTaskFloats>
-        <Screen>{feedView(screen, held, open)}</Screen>
-      </NewTaskFloats>
+      <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
 }
@@ -2017,9 +1986,8 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
 function InboxFeedPage({ held }: { readonly held: InboxHeld }) {
   const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
   const open = useFeedPush(screen);
-  const compose = useComposeAction();
   const showSidebar = useShowSidebarAct();
-  const lead = showSidebar === undefined ? [compose] : [showSidebar, compose];
+  const lead = showSidebar === undefined ? [] : [showSidebar];
 
   return (
     <>

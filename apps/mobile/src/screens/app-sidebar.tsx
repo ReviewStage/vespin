@@ -1,18 +1,8 @@
-import type { ListedAgent } from "@repo/features/agent-wire";
-import {
-  IOS_TAB,
-  type IosTab,
-  iosAgentRoute,
-  iosRouteOnTab,
-  iosTabOfGroup,
-} from "@repo/features/ios-app-links";
+import { IOS_TAB, type IosTab, iosRouteOnTab, iosTabOfGroup } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
-import { CHIEF_OF_STAFF_WORDS } from "@repo/features/words";
 import {
   AccountBarItem,
-  type BarAction,
   type ColumnBar,
-  FloatingActionDock,
   GLYPH,
   LIST_LOOK,
   ListSection,
@@ -28,7 +18,6 @@ import { useIsFocused, useRouter, useSegments } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useDmsBadge } from "../agents/use-dms.js";
-import { useChiefOfStaff } from "../agents/use-managers.js";
 import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxTabBadge } from "../inbox/use-inbox-feed.js";
@@ -43,14 +32,9 @@ import {
   useShowSidebarAct,
 } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useSplitPicked } from "../split-route.js";
-import { tabGroupOf, useOnTab } from "../tab-route.js";
-import { useTasksWorkspace } from "../tasks/use-tasks.js";
+import { tabGroupOf } from "../tab-route.js";
 import { useStandingCallCard } from "../voice-call.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
-
-const NEW_TASK = { label: "New task", symbol: GLYPH.NEW_TASK } as const;
-
-const MESSAGE_CHIEF = { label: CHIEF_OF_STAFF_WORDS.MESSAGE, symbol: GLYPH.NEW_TASK } as const;
 
 const SIDEBAR_PLACE = {
   CALL: "place-call",
@@ -213,69 +197,13 @@ export function AppSidebarPane() {
   );
 }
 
-export interface ChiefStartsWork {
-  readonly on: boolean;
-  readonly chief: ListedAgent | undefined;
-}
-
-export function useChiefStartsWork(): ChiefStartsWork {
-  const workspaceId = useTasksWorkspace()?.id;
-  const { agent, read } = useChiefOfStaff(workspaceId);
-
-  return { on: workspaceId !== undefined && (agent !== undefined || !read), chief: agent };
-}
-
-export function useComposeAction(): BarAction {
-  const router = useRouter();
-  const onTab = useOnTab();
-  const { on, chief } = useChiefStartsWork();
-
-  if (on)
-    return {
-      ...MESSAGE_CHIEF,
-      disabled: chief === undefined,
-      onPress: () => {
-        if (chief !== undefined) router.push(onTab(iosAgentRoute(chief.id)));
-      },
-    };
-
-  return { ...NEW_TASK, onPress: () => router.push("/start-task") };
-}
-
-export const COMPOSE_FLOATS = !APP_SIDEBAR;
-
-const NEW_TASK_FLOATING_ID = "new-task-floating";
-
-export function NewTaskFloats({
-  floats = true,
-  children,
-}: {
-  readonly floats?: boolean | undefined;
-  readonly children: ReactNode;
-}) {
-  const compose = useComposeAction();
-
-  const act =
-    COMPOSE_FLOATS && floats
-      ? {
-          label: compose.label,
-          symbol: GLYPH.NEW_TASK,
-          onPress: compose.onPress,
-          testId: NEW_TASK_FLOATING_ID,
-        }
-      : undefined;
-
-  return <FloatingActionDock act={act}>{children}</FloatingActionDock>;
-}
-
 export function useDetailColumnBar(bar: ColumnBar | undefined): ColumnBar {
-  const compose = useComposeAction();
   const listStands = useListStands();
   const showSidebar = useShowSidebarAct();
 
   if (APP_SIDEBAR && listStands) return { ...bar, lead: [] };
 
-  return { ...bar, lead: showSidebar === undefined ? [compose] : [showSidebar, compose] };
+  return { ...bar, lead: showSidebar === undefined ? [] : [showSidebar] };
 }
 
 export function useSplitBuild(): number {

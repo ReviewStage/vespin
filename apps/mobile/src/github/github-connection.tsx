@@ -84,7 +84,7 @@ export function githubLines(
   ];
 }
 
-function GitHubPageRow({ workspaceId }: { readonly workspaceId: string }) {
+export function GitHubPageRow({ workspaceId }: { readonly workspaceId: string }) {
   const router = useRouter();
   const { listed, read, failed } = useWorkspaceRepositories(workspaceId);
 
@@ -95,28 +95,22 @@ function GitHubPageRow({ workspaceId }: { readonly workspaceId: string }) {
       : [];
 
   return (
-    <ListSection>
-      <ConnectionRow
-        name={GITHUB_WORDS.NAME}
-        mark={GITHUB_MARK}
-        lines={lines}
-        onOpen={() => router.push(SETTINGS_ROUTE.GITHUB)}
-      />
-    </ListSection>
+    <ConnectionRow
+      name={GITHUB_WORDS.NAME}
+      mark={GITHUB_MARK}
+      lines={lines}
+      onOpen={() => router.push(SETTINGS_ROUTE.GITHUB)}
+    />
   );
 }
 
 export function GitHubSection({
   workspaceId,
-  opensPage = false,
   footer,
 }: {
   readonly workspaceId: string;
-  readonly opensPage?: boolean | undefined;
   readonly footer?: string | undefined;
 }) {
-  if (opensPage) return <GitHubPageRow workspaceId={workspaceId} />;
-
   return <GitHubSetupSection workspaceId={workspaceId} footer={footer} />;
 }
 

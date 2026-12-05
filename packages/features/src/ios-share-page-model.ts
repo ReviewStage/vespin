@@ -7,13 +7,10 @@ import { matchesTokens, searchTokens } from "./search-tokens.js";
 
 const RECENT_COUNT = 5;
 
-export const SHARE_NEW_TASK_ID = "new-task";
-
 export const SHARE_PAGE_WORDS = {
   TITLE: "Send to",
   SEARCH: "Managers, tasks, agents, threads",
   PLACEHOLDER: "Add a message",
-  NEW_TASK: "New task",
   RECENT: "Recent",
   NO_MATCH: "No matches",
   CANCEL: "Cancel",

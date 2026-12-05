@@ -8,6 +8,7 @@ import {
   readRewindSnapshot,
   rewindConversation,
 } from "@repo/database/models/conversation-rewind";
+import { standsBeforeSwitch } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { listStandingVoiceCalls } from "@repo/database/models/voice-calls";
 import type { ConversationTarget } from "@repo/database/models/writer";
@@ -24,13 +25,11 @@ import {
   hostedStoreOrUnavailable,
   localAgentRefused,
 } from "../../http/http-effect.js";
-import { admitsPlanWriter, controlsAgent } from "../agent-reach.js";
 import { LaunchRefused, RESTORE_OUTCOME } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
 import { harnessOf } from "./native-runtime.js";
 import { runnerHalted } from "./runtime-sessions.js";
-import { crossesSwitch } from "./switch-guard.js";
 
 const REFUSAL_OF_REWIND = {
   [REWIND_REFUSAL.NOT_FOUND]: HOSTED_REFUSAL.NOT_FOUND,
@@ -115,9 +114,6 @@ export const rewoundAgent = /* @__PURE__ */ Effect.fn("web/rewoundAgent")(functi
   HostedRefusal,
   DatabaseServices | HttpClient.HttpClient | Sandbox | AgentSandbox
 > {
-  if (!controlsAgent(account, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  yield* admitsPlanWriter(account, agent);
-
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   const calls = yield* hostedStoreOrUnavailable(listStandingVoiceCalls(account, agent.id));
@@ -138,7 +134,7 @@ export const rewoundAgent = /* @__PURE__ */ Effect.fn("web/rewoundAgent")(functi
     return yield* Effect.fail(REFUSAL_OF_REWIND[rewindable.failure]);
   }
 
-  if (yield* hostedStoreOrUnavailable(crossesSwitch(agent.organizationId, target, messageId))) {
+  if (yield* hostedStoreOrUnavailable(standsBeforeSwitch(target, messageId))) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
