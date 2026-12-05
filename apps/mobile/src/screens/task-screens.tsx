@@ -3067,7 +3067,6 @@ function OverviewDescription({
     useMemo(() => [shown], [shown]),
     task.repository,
     workspaces.find((each) => each.id === task.workspaceId),
-    whole,
   );
 
   const chipPullRequests = useChipPullRequests(task.id);
@@ -3342,7 +3341,6 @@ function InlineDescriptionSection({
     useMemo(() => [body], [body]),
     task.repository,
     workspaces.find((each) => each.id === task.workspaceId),
-    true,
   );
 
   const openCommentThread = useOpenCommentThread();
