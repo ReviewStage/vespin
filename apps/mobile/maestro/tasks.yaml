@@ -141,6 +141,15 @@ env:
       - tapOn: "Weekly digest email"
       - waitForAnimationToEnd
 - runFlow:
+    when:
+      notVisible:
+        text: "Weekly digest email"
+        id: "task-row"
+    commands:
+      - tapOn:
+          id: "BackButton"
+      - waitForAnimationToEnd
+- runFlow:
     file: subflows/row-menu.yaml
     env:
       ROW: Weekly digest email
