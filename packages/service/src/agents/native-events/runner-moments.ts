@@ -337,6 +337,20 @@ export function toolAnswerSettlement(answer: ToolAnswer, isError: boolean): Tool
   return pictures === undefined || pictures.length === 0 ? settled : { ...settled, pictures };
 }
 
+export function withOpenCallsSettled(
+  moments: readonly NativeMoment[],
+  unanswered: string,
+): readonly NativeMoment[] {
+  if (!moments.some((moment) => moment.kind === NATIVE_MOMENT.ENDED)) return moments;
+
+  const settlement = toolAnswerSettlement(
+    { workspaceTool: false, text: unanswered, output: unanswered },
+    true,
+  );
+
+  return [{ kind: NATIVE_MOMENT.OPEN_CALLS_SETTLED, settlement }, ...moments];
+}
+
 export function usageLimitSettlement(agent: UsageLimitAgent): ToolCallSettlement {
   const answer: UsageLimitAnswer = { usageLimit: { agent, resetsAt: null } };
 
