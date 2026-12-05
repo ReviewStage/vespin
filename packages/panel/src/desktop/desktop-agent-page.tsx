@@ -11,6 +11,11 @@ import type { InboxItem } from "@repo/features/inbox-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { chatAsksByMessage, managerAskMessage } from "@repo/features/manager-chat-ask";
+import {
+  MANAGER_VIEW,
+  MANAGER_VIEW_WORDS,
+  type ManagerView,
+} from "@repo/features/manager-overview-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
@@ -107,10 +112,8 @@ import { AgentPane } from "./main-tabs.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { ManagerOverview } from "./manager-overview.js";
 import {
-  MANAGER_VIEW,
   type ManagerPageHeld,
   type ManagerPagesHeld,
-  type ManagerView,
   THREAD_PANE_OPENS_AT,
 } from "./manager-page-held.js";
 import { type OwnAgentPlace, OwnAgentPlaceProvider, useOwnAgentPlace } from "./own-agent-place.js";
@@ -147,9 +150,22 @@ function managerViews(open: number): readonly ChoiceItem<ManagerView>[] {
   const count: readonly CountPart[] | undefined = open === 0 ? undefined : [{ text: String(open) }];
 
   return [
-    { value: MANAGER_VIEW.MESSAGES, label: "Messages", icon: <GLYPH.COMMENT /> },
-    { value: MANAGER_VIEW.INBOX, label: TAB_WORDS.INBOX, count, icon: <GLYPH.INBOX /> },
-    { value: MANAGER_VIEW.OVERVIEW, label: "Overview", icon: <GLYPH.STATUS /> },
+    {
+      value: MANAGER_VIEW.MESSAGES,
+      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.MESSAGES],
+      icon: <GLYPH.COMMENT />,
+    },
+    {
+      value: MANAGER_VIEW.INBOX,
+      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX],
+      count,
+      icon: <GLYPH.INBOX />,
+    },
+    {
+      value: MANAGER_VIEW.OVERVIEW,
+      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.OVERVIEW],
+      icon: <GLYPH.STATUS />,
+    },
   ];
 }
 
@@ -167,7 +183,7 @@ const THREAD_PANE_WORDS = {
   BACK_PLACE: "messages",
 } as const;
 
-const MANAGER_VIEWS_LABEL = "Manager views";
+const MANAGER_VIEWS_LABEL = MANAGER_VIEW_WORDS.LABEL;
 
 const SETTINGS = "Settings";
 
@@ -469,7 +485,7 @@ function OwnAgentPage({
 }): React.JSX.Element {
   useShellMark(SHELL_MARK.TASK_PAGE);
   const { sidePanel } = tasks;
-  const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.onTabKeysTaken);
+  const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
   const area = useRef<HTMLDivElement | null>(null);
 
   const holdArea = useCallback(

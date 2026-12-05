@@ -12,6 +12,8 @@ const SUGGESTED_GLYPHS = Object.values(TASK_SECTION_GLYPH).map(
   (glyph) => RENAMED_GLYPH.get(glyph) ?? glyph,
 );
 
+const SUGGESTED_RANK = new Map(SUGGESTED_GLYPHS.map((glyph, at) => [glyph, at]));
+
 export interface GlyphChoice {
   readonly glyph: string;
   readonly label: string;
@@ -58,13 +60,11 @@ export function glyphChoices(keys: readonly string[]): GlyphChoice[] {
     return { glyph, label: sectionGlyphWords(glyph), words: [glyph.split("-").join(" ")] };
   });
 
-  const rank = (choice: GlyphChoice) => {
-    const at = SUGGESTED_GLYPHS.indexOf(choice.glyph);
+  const rank = (choice: GlyphChoice) => SUGGESTED_RANK.get(choice.glyph) ?? SUGGESTED_GLYPHS.length;
 
-    return at === -1 ? SUGGESTED_GLYPHS.length : at;
-  };
-
-  return choices.sort((a, b) => rank(a) - rank(b) || a.glyph.localeCompare(b.glyph));
+  return choices.sort(
+    (a, b) => rank(a) - rank(b) || (a.glyph < b.glyph ? -1 : a.glyph > b.glyph ? 1 : 0),
+  );
 }
 
 export function findGlyphs(choices: readonly GlyphChoice[], query: string): readonly GlyphChoice[] {

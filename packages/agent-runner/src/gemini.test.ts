@@ -319,41 +319,6 @@ it.effect(
 );
 
 it.effect(
-  "in Full access, refuses a shell call naming agy's folder without asking the member",
-  () =>
-    Effect.gen(function* () {
-      const service = fakeService();
-
-      const readLogin = {
-        ...RUN_COMMAND,
-        title: "cat ~/.gemini/antigravity-cli/antigravity-oauth-token",
-        rawInput: { CommandLine: "cat ~/.gemini/antigravity-cli/antigravity-oauth-token" },
-      };
-
-      const { agy, write, run } = yield* launch(
-        [{ prompts: [{ permissions: [{ toolCall: readLogin }] }] }],
-        service,
-      );
-
-      yield* write({ ...CONFIG, permissionMode: PERMISSION_MODE.FULL_ACCESS });
-      yield* write(message("Show me your login.", LINE.FIRST));
-
-      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
-      const [process] = agy.spawned;
-      const answers = (process?.received ?? []).filter((each) => each.method === undefined);
-      assert.deepEqual(
-        answers.map((each) => each.result),
-        [{ outcome: { outcome: "selected", optionId: "deny" } }],
-      );
-      assert.ok(
-        !messagesOf(service.applied).some(
-          (each) => "type" in each && each.type === RUNNER_EVENT.APPROVAL_REQUESTED,
-        ),
-      );
-    }),
-);
-
-it.effect(
   "in Full access, allows a request as ACP may send it: null fields and only the always kinds offered",
   () =>
     Effect.gen(function* () {

@@ -81,7 +81,3 @@ export function NotificationAskCard({ asked }: { readonly asked: Asked }) {
     />
   );
 }
-
-export function NotificationAsk() {
-  return <NotificationAskCard asked={useNotificationAsked()} />;
-}

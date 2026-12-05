@@ -5,6 +5,7 @@ import {
   type ListedAgent,
 } from "@repo/features/agent-wire";
 import type { ListedPullRequest } from "@repo/features/task-wire";
+import { isManager } from "@repo/features/workspace-managers-model";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import {
   and,
@@ -56,19 +57,22 @@ function newestOf(
 
   const repositoryNamed = repository?.toLowerCase();
 
-  const agents = unarchived
-    .filter(
-      (agent) =>
-        repositoryNamed === undefined || agent.repository?.toLowerCase() === repositoryNamed,
-    )
+  const matched = unarchived.filter(
+    (agent) => repositoryNamed === undefined || agent.repository?.toLowerCase() === repositoryNamed,
+  );
+
+  const managers = matched.filter(isManager);
+
+  const newest = matched
+    .filter((agent) => !isManager(agent))
     .toSorted(newestFirst)
     .slice(0, AGENT_BOUNDS.MAX_WORKSPACE_AGENTS);
 
-  return { agents };
+  return { agents: [...managers, ...newest].toSorted(newestFirst) };
 }
 
 export function workspaceAgentsNow(
-  collections: Pick<TaskListCollections, "agents">,
+  collections: { readonly agents: { readonly toArray: readonly ListedAgent[] } },
   listed: AgentsListed | undefined,
   workspaceId: string,
   repository: string | null,

@@ -167,6 +167,14 @@ function refusal(
   };
 }
 
+function noCommandsWords(names: readonly string[]): string {
+  const [only] = names;
+
+  return names.length === 1 && only !== undefined
+    ? `Not run: ${only} runs agents but takes no commands. Start an agent on it instead.`
+    : `Not run: ${names.join(", ")} run agents but take no commands. Start an agent on one instead.`;
+}
+
 function whyNot(
   machine: Candidate,
   kind: MachineCommandKind,
@@ -175,6 +183,13 @@ function whyNot(
     return {
       code: MACHINE_UNREACHED.NOT_LET,
       words: `Not run: ${machine.ownerName} doesn't let this task's or Manager's agents use their machines. ${MACHINE_REFUSAL_NEXT.SETTING}`,
+    };
+  }
+
+  if (machine.commandMode === null) {
+    return {
+      code: MACHINE_UNREACHED.NO_COMMANDS,
+      words: noCommandsWords([machine.name]),
     };
   }
 
@@ -314,6 +329,14 @@ export function routeOf(
     }
 
     if (ownersDefault !== undefined) return to(ownersDefault);
+
+    const owners = candidates.filter((machine) => machine.userId === routing.userId);
+
+    if (owners.length > 0 && owners.every((machine) => machine.commandMode === null)) {
+      const words = noCommandsWords(owners.map((machine) => machine.name));
+
+      return refusal({ code: MACHINE_UNREACHED.NO_COMMANDS, words }, reachable);
+    }
 
     return refusal({ code: MACHINE_UNREACHED.NO_MACHINE, words: noMachine }, reachable);
   });

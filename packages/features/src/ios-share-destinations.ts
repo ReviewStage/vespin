@@ -12,6 +12,7 @@ import {
   SHARE_DESTINATION_KIND,
   type ShareDestination,
   type ShareDestinations,
+  type ShareManagerDestination,
 } from "./ios-share-wire.js";
 import { agentName, providerOf } from "./model-label.js";
 import { cardTitle } from "./plain-words.js";
@@ -25,6 +26,7 @@ type SourceTask = Pick<TaskSummary, "id" | "workspaceId" | "name" | "updatedAt">
 
 export interface ShareDestinationSource {
   readonly workspaceId: string;
+  readonly chief: ListedAgent | undefined;
   readonly agents: readonly ListedAgent[];
   readonly tasks: readonly SourceTask[];
   readonly inbox: readonly InboxGroup<InboxAnyHolder>[];
@@ -48,18 +50,34 @@ function statusOf(task: SourceTask): TaskStatus {
   return task.status ?? TASK_STATUS.TODO;
 }
 
-function managers(source: ShareDestinationSource): readonly ShareDestination[] {
+function managerDestination(agent: ListedAgent): ShareManagerDestination {
+  return {
+    kind: SHARE_DESTINATION_KIND.MANAGER,
+    id: agent.id,
+    name: clipped(agentName(agent)),
+    ...(agent.face === undefined ? undefined : { face: agent.face }),
+    at: agentLastMovedAt(agent),
+  };
+}
+
+function chiefOf(source: ShareDestinationSource): ListedAgent | undefined {
+  const { chief } = source;
+
+  return chief?.workspaceId === source.workspaceId && chief.archivedAt === undefined
+    ? chief
+    : undefined;
+}
+
+function managers(
+  source: ShareDestinationSource,
+  chief: ListedAgent | undefined,
+): readonly ShareDestination[] {
   return source.agents.flatMap((agent) =>
-    isManager(agent) && agent.workspaceId === source.workspaceId && agent.archivedAt === undefined
-      ? [
-          {
-            kind: SHARE_DESTINATION_KIND.MANAGER,
-            id: agent.id,
-            name: clipped(agentName(agent)),
-            ...(agent.face === undefined ? undefined : { face: agent.face }),
-            at: agentLastMovedAt(agent),
-          },
-        ]
+    isManager(agent) &&
+    agent.id !== chief?.id &&
+    agent.workspaceId === source.workspaceId &&
+    agent.archivedAt === undefined
+      ? [managerDestination(agent)]
       : [],
   );
 }
@@ -150,11 +168,13 @@ export function shareDestinationsOf(source: ShareDestinationSource): ShareDestin
   const own = source.tasks.filter((task) => task.workspaceId === source.workspaceId);
   const tasks = new Map(own.map((task) => [task.id, task]));
   const { MANAGERS, THREADS, TASKS, AGENTS } = SHARE_DESTINATION_BOUNDS;
+  const chief = chiefOf(source);
 
   return {
     workspaceId: source.workspaceId,
+    ...(chief === undefined ? undefined : { chief: managerDestination(chief) }),
     rows: [
-      ...newest(managers(source), MANAGERS),
+      ...newest(managers(source, chief), MANAGERS),
       ...threads(source, THREADS),
       ...newest(openTasks(own), TASKS),
       ...newest(agents(source, tasks), AGENTS),

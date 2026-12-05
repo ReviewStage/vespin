@@ -39,9 +39,7 @@ import {
   Activity,
   createContext,
   type RefObject,
-  useCallback,
   useContext,
-  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -52,7 +50,7 @@ import { ACTOR_SIZE, actorMarkWidth } from "../actor-ref.js";
 import { useAdminView } from "../admin/admin-route.js";
 import { AdminCollectionPage, AdminPlaceFrameProvider } from "../admin/chrome/page-header.js";
 import type { AdminView } from "../admin/routing.js";
-import { OffersLeft, useAppCommand } from "../app-commands.js";
+import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import { CallAgentShown, CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
@@ -1082,39 +1080,10 @@ function phoneAway(room: ShellRoom, away: TaskHeadBack): TaskHeadBack | undefine
   return room === SHELL_ROOM.NARROW ? away : undefined;
 }
 
-type PageDrawn = { readonly tasks: TasksControl; readonly looks: ReturnType<typeof useTaskLooks> };
-
-function usePageDrawn(tasks: TasksControl, looks: PageDrawn["looks"]): PageDrawn {
-  const now = useMemo((): PageDrawn => ({ tasks, looks }), [tasks, looks]);
-  const drawn = useDeferredValue(now);
-
-  return drawn.tasks.activeTaskId === tasks.activeTaskId ? now : drawn;
-}
-
-function usePageLeft(pageTaskId: string | undefined, taskId: string | undefined): () => boolean {
-  const left = useRef(false);
-  useLayoutEffect(() => {
-    left.current = pageTaskId !== taskId;
-  });
-
-  return useCallback(() => left.current, []);
-}
-
 export function StatePlace(): React.JSX.Element {
   const { tasks, room, looks, away } = useShellPlaces();
-  const page = usePageDrawn(tasks, looks);
-  const pageLeft = usePageLeft(page.tasks.activeTaskId, tasks.activeTaskId);
 
-  return (
-    <OffersLeft value={pageLeft}>
-      <DesktopTasks
-        tasks={page.tasks}
-        looks={page.looks}
-        room={room}
-        away={phoneAway(room, away)}
-      />
-    </OffersLeft>
-  );
+  return <DesktopTasks tasks={tasks} looks={looks} room={room} away={phoneAway(room, away)} />;
 }
 
 export function HomePlace(): React.JSX.Element {

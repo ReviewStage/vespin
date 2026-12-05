@@ -187,7 +187,7 @@ test("a launch travels its time to the first rows on a rung, never as the raw ti
   );
 });
 
-test("a launch may add how long it took from its process's start, how long its process took to start React Native, when its bundle evaluated, its screens first committed and its first rows drew, its account was read, its local copy opened, its host was composed and stood, its screens first drew, its kept collections opened, its kept Inbox was told and its rows first read, its Inbox's catch-up was sent and answered, its Inbox was first grouped, the app first came active, and how many documents it took, which rows it first showed, its build number and what it waited from, each read strictly", () => {
+test("a launch may add how long it took from its process's start, how long its process took to start React Native, when its bundle evaluated, its screens first committed and its first rows drew, its account was read, its local copy opened, its host was composed and stood, its screens first drew, its kept collections opened, its kept Inbox was told and its rows first read, its Inbox's catch-up was sent and answered, its Inbox was first grouped, the app first came active, and how many documents it took, which rows it first showed, its build number, what it waited from, where it landed and whether it was its build's first launch, each read strictly", () => {
   const phases = {
     [PRODUCT_EVENT_PROPERTY.LAUNCH_SECONDS]: 8,
     [PRODUCT_EVENT_PROPERTY.STANDING_SECONDS]: 5,
@@ -211,6 +211,8 @@ test("a launch may add how long it took from its process's start, how long its p
     [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "52",
     [PRODUCT_EVENT_PROPERTY.FIRST_ROWS]: "feed",
     [PRODUCT_EVENT_PROPERTY.READY_AFTER]: "sign_in",
+    [PRODUCT_EVENT_PROPERTY.LANDING]: "chief",
+    [PRODUCT_EVENT_PROPERTY.BUILD_LAUNCH]: "first",
   };
 
   assert.deepEqual(
@@ -233,6 +235,14 @@ test("a launch may add how long it took from its process's start, how long its p
     }),
     undefined,
   );
+  assert.equal(
+    productEventFromWire({
+      name: PRODUCT_EVENT.APP_READY,
+      at: AT,
+      properties: { ...phases, [PRODUCT_EVENT_PROPERTY.LANDING]: "settings" },
+    }),
+    undefined,
+  );
 });
 
 test("a launch with no Inbox 10 s in travels the phases it reached and where each first read stood, each from its set, and refuses any other word", () => {
@@ -243,6 +253,8 @@ test("a launch with no Inbox 10 s in travels the phases it reached and where eac
     [PRODUCT_EVENT_PROPERTY.WORKSPACES_READ]: "answered",
     [PRODUCT_EVENT_PROPERTY.NATIVE_SECONDS]: 0.8,
     [PRODUCT_EVENT_PROPERTY.COMMITTED_SECONDS]: 1.5,
+    [PRODUCT_EVENT_PROPERTY.LANDING]: "other",
+    [PRODUCT_EVENT_PROPERTY.BUILD_LAUNCH]: "later",
     [PRODUCT_EVENT_PROPERTY.STARTED_SECONDS]: 1,
     [PRODUCT_EVENT_PROPERTY.SCREENS_SECONDS]: 2,
     [PRODUCT_EVENT_PROPERTY.KEPT_TOLD_SECONDS]: 1,

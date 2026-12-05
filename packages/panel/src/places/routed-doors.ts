@@ -14,7 +14,7 @@ import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-pl
 import { askInboxFeed } from "../tasks/inbox-feed-asked.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
 import { useVersionHistoryExits } from "../version-history-route.js";
-import { useBoardRoute, usePersonRoute } from "../workspace-routes.js";
+import { useBoardRoute, usePersonPreload } from "../workspace-routes.js";
 import { useBackOr } from "./narrow-backs.js";
 import { ROUTED_PLACE, useWindowPlace } from "./routed-places.js";
 
@@ -102,14 +102,14 @@ export interface PersonDoor {
 }
 
 export function usePersonDoor(tasks: Pick<TasksControl, "workspace" | "workspaces">): PersonDoor {
-  const route = usePersonRoute();
+  const preload = usePersonPreload();
   const { workspace, workspaces } = tasks;
 
   return {
     preload: (userId, workspaceId) => {
       const home = workspaces.find((each) => each.id === workspaceId) ?? workspace;
 
-      if (home !== undefined) route.onPreload(userId, stepOf(home));
+      if (home !== undefined) preload(userId, stepOf(home));
     },
   };
 }

@@ -1,12 +1,20 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { DEVICE_STANDING } from "@repo/features/agent-wire";
+import type { AutomationSummary } from "@repo/features/automation-wire";
+import { AUTOMATION_DELETE_WORDS, automationDeleteTitle } from "@repo/features/automation-words";
+import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
 import { holderTask, openItems, waitsOnReaderNow } from "@repo/features/inbox-list-model";
 import { inboxWaitsOn } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { machineName } from "@repo/features/machine-name";
+import { MACHINE_STANDING_WORDS } from "@repo/features/machines-settings-words";
 import {
   agentStarter,
   PERSON_TASKS_SHOWN,
   type PersonAgent,
+  personAutomations,
   personPage,
   personPageEmpty,
   personRef,
@@ -19,7 +27,12 @@ import {
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { readingWords } from "@repo/features/words";
 import { managesWorkspace, WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
-import type { FormerMember, Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
+import type {
+  FormerMember,
+  Workspace,
+  WorkspaceMachine,
+  WorkspaceMember,
+} from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { INBOX_FEED, selectAccount, selectInboxFeed } from "@repo/host/app-state-reads";
@@ -31,13 +44,17 @@ import {
   type BarMenu,
   BUZZ,
   buzz,
+  ConfirmAsk,
   EmptyState,
+  FailedReadRow,
   GLYPH,
   LIST_LOOK,
   ListSection,
+  NoteRow,
   PersonHead,
   RowList,
   Screen,
+  TRY_AGAIN_WORDS,
   useColors,
   useMinute,
   useSideRail,
@@ -45,15 +62,19 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { FaceAsking } from "../agents/face-ask.js";
+import { useWorkspaceManagers } from "../agents/use-managers.js";
+import { automationRoute } from "../automations/automation-routes.js";
+import { useAutomationActs, useWorkspaceAutomations } from "../automations/use-automations.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useLiveFollow } from "../host/live-follow.js";
+import { useLiveFollow, useLiveFollowsOf } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
 import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
+import { PLATFORM_SYMBOL } from "../machine-symbol.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
@@ -67,6 +88,7 @@ import {
   useTasksListing,
 } from "../tasks/use-tasks.js";
 import { heldMembers } from "../workspace-people.js";
+import { AutomationListRow } from "./automation-screens.js";
 import { useRemind } from "./inbox-remind.js";
 import { InboxItemRows } from "./inbox-screens.js";
 import {
@@ -147,6 +169,58 @@ function personMenu({
     actions: copies,
     groups: manages,
   };
+}
+
+interface PersonMachinesKey {
+  readonly workspaceId: string;
+  readonly userId: string;
+}
+
+function samePersonMachines(one: PersonMachinesKey, other: PersonMachinesKey): boolean {
+  return one.workspaceId === other.workspaceId && one.userId === other.userId;
+}
+
+function usePersonMachines(workspaceId: string, userId: string) {
+  const acts = useHostActs();
+  const keys = useMemo(() => [{ workspaceId, userId }], [workspaceId, userId]);
+
+  useLiveFollowsOf(keys, samePersonMachines, (key) =>
+    acts[ACT_KIND.WORKSPACE_PERSON_MACHINES_FOLLOW](key),
+  );
+
+  const held = useHeld(
+    useCallback(
+      (state: AppStateSnapshot) => state[LIVE_READ.PERSON_MACHINES][workspaceId]?.[userId],
+      [workspaceId, userId],
+    ),
+  );
+
+  const retry = () =>
+    void acts[ACT_KIND.WORKSPACE_PERSON_MACHINES_RETRY]({ workspaceId, userId }).catch(
+      (cause: unknown) => console.error("Reading their machines again did not go.", cause),
+    );
+
+  return {
+    rows: heldValue(held),
+    failed: held.standing === HELD_STANDING.NEVER_FAILED,
+    retry,
+  };
+}
+
+function MachineRows({ machines }: { readonly machines: readonly WorkspaceMachine[] }) {
+  const listed = machines.map((machine) => ({ deviceId: machine.id, name: machine.name }));
+
+  return machines.map((machine) => (
+    <NoteRow
+      key={machine.id}
+      symbol={PLATFORM_SYMBOL[machine.platform]}
+      words={machineName({ deviceId: machine.id, name: machine.name }, listed, undefined)}
+      detail={DEVICE_PLATFORM_NAME[machine.platform]}
+      line={
+        MACHINE_STANDING_WORDS[machine.online ? DEVICE_STANDING.ONLINE : DEVICE_STANDING.OFFLINE]
+      }
+    />
+  ));
 }
 
 export function PersonScreen() {
@@ -293,6 +367,18 @@ function PersonPage({
   const { mark, resolve, refresh, refreshTasks } = useInboxActs();
   const remind = useRemind();
   const asking = useAgentRowAsk();
+  const automationsRead = useWorkspaceAutomations(workspaceId);
+  const automationActs = useAutomationActs();
+  const managers = useWorkspaceManagers(workspaceId);
+  const [deleting, setDeleting] = useState<AutomationSummary | undefined>(undefined);
+  const machinesRead = usePersonMachines(workspaceId, userId);
+
+  const automations = useMemo(
+    () => personAutomations(automationsRead.rows ?? [], userId),
+    [automationsRead.rows, userId],
+  );
+
+  const machines = machinesRead.rows ?? [];
 
   const routes = useMemo(
     () =>
@@ -380,9 +466,19 @@ function PersonPage({
     );
   }
 
-  const empty = personPageEmpty(page) && waiting.length === 0;
+  const empty =
+    personPageEmpty(page) &&
+    waiting.length === 0 &&
+    automations.length === 0 &&
+    machines.length === 0;
 
-  const answered = listRead && inboxRead;
+  const answered =
+    listRead && inboxRead && automationsRead.rows !== undefined && machinesRead.rows !== undefined;
+
+  const asked =
+    deleting !== undefined && automations.some((each) => each.id === deleting.id)
+      ? deleting
+      : undefined;
 
   const assigned = page.assigned.slice(0, PERSON_TASKS_SHOWN);
   const created = page.created.slice(0, PERSON_TASKS_SHOWN);
@@ -472,11 +568,63 @@ function PersonPage({
               {agentRows(page.agents)}
             </ListSection>
           )}
+          {automations.length === 0 ? null : (
+            <ListSection title={PERSON_PAGE_WORDS.AUTOMATIONS} count={automations.length}>
+              {automations.map((automation) => (
+                <AutomationListRow
+                  key={automation.id}
+                  automation={automation}
+                  workspace={workspace}
+                  managers={managers}
+                  acts={automationActs}
+                  now={now}
+                  onOpen={() => router.push(onOwnTab(automationRoute(automation.id)))}
+                  onAskDelete={() => setDeleting(automation)}
+                />
+              ))}
+            </ListSection>
+          )}
+          {automationsRead.failed ? (
+            <ListSection title={PERSON_PAGE_WORDS.AUTOMATIONS}>
+              <FailedReadRow
+                label={personWords(PERSON_SECTION_WORDS.AUTOMATIONS_UNREAD, you)}
+                act={TRY_AGAIN_WORDS}
+                onPress={automationsRead.retry}
+              />
+            </ListSection>
+          ) : null}
+          {machines.length === 0 ? null : (
+            <ListSection title={PERSON_PAGE_WORDS.MACHINES} count={machines.length}>
+              <MachineRows machines={machines} />
+            </ListSection>
+          )}
+          {machinesRead.failed ? (
+            <ListSection title={PERSON_PAGE_WORDS.MACHINES}>
+              <FailedReadRow
+                label={personWords(PERSON_SECTION_WORDS.MACHINES_UNREAD, you)}
+                act={TRY_AGAIN_WORDS}
+                onPress={machinesRead.retry}
+              />
+            </ListSection>
+          ) : null}
         </RowList>
       </Screen>
       <StatusQuestionAsk question={status} />
       <StatusQuestionAsk question={deletion} />
       {remind.sheet}
+      <ConfirmAsk
+        title={automationDeleteTitle(asked?.name)}
+        message={AUTOMATION_DELETE_WORDS.BODY}
+        act={AUTOMATION_DELETE_WORDS.VERB}
+        destructive
+        presented={asked !== undefined}
+        onDismiss={() => setDeleting(undefined)}
+        onAct={() => {
+          if (asked === undefined) return;
+          setDeleting(undefined);
+          automationActs.remove(asked);
+        }}
+      />
     </>
   );
 }

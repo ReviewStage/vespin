@@ -2,10 +2,13 @@ import {
   iosAppRouteOf,
   iosHostConnectCode,
   iosRouteOnTab,
+  iosRouteRenamed,
   iosRouteTab,
 } from "@repo/features/ios-app-links";
+import { iosChiefAskOf } from "@repo/features/ios-chief-ask-link";
 import { readShownLink } from "@repo/features/link-grammar";
 import { openURL } from "expo-linking";
+import { askChief } from "../agents/chief-ask.js";
 import { askLandTasksRead, landsTasksRead } from "../host/land-tasks-read-link.js";
 import { launchHoldsTasksRead } from "../host/launch-arguments.js";
 import { handHostConnect } from "../host-connect-link.js";
@@ -18,11 +21,12 @@ const WEB_ADDRESS = /^https?:\/\//iu;
 const SCHEME_PREFIX = /^[a-z][a-z0-9+.-]*:\/\//iu;
 
 function onOwnTab(path: string): string {
-  const route = `/${path.replace(SCHEME_PREFIX, "").replace(/^\/+/u, "")}`;
+  const written = `/${path.replace(SCHEME_PREFIX, "").replace(/^\/+/u, "")}`;
+  const route = iosRouteRenamed(written);
 
-  return iosRouteTab(route) === undefined
-    ? path
-    : iosRouteOnTab(route, standingWithoutInbox(undefined, inboxShownKept()));
+  if (iosRouteTab(route) === undefined) return route === written ? path : route;
+
+  return iosRouteOnTab(route, standingWithoutInbox(undefined, inboxShownKept()));
 }
 
 export function redirectSystemPath({
@@ -35,6 +39,14 @@ export function redirectSystemPath({
   try {
     if (launchHoldsTasksRead() && landsTasksRead(path)) {
       askLandTasksRead();
+
+      return initial ? HOME : null;
+    }
+
+    const chiefAsk = iosChiefAskOf(path);
+
+    if (chiefAsk !== undefined) {
+      askChief(chiefAsk);
 
       return initial ? HOME : null;
     }

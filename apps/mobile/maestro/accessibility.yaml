@@ -8,6 +8,10 @@ env:
     arguments:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
@@ -36,7 +40,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - scrollUntilVisible:
     element: "Weekly digest email"
     direction: DOWN
@@ -87,6 +91,10 @@ env:
     arguments:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
@@ -148,21 +156,11 @@ env:
 - launchApp:
     arguments:
       fixture: inbox
-      noChiefOfStaff: "true"
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
-- extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
-    timeout: 30000
-- waitForAnimationToEnd
-- tapOn: "New task"
-- assertVisible: "Describe the task"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: accessibility-new-task
-- launchApp:
-    arguments:
-      fixture: inbox
-      UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
@@ -185,6 +183,10 @@ env:
     arguments:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
@@ -211,6 +213,10 @@ env:
     arguments:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
@@ -233,6 +239,10 @@ env:
     arguments:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000

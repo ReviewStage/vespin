@@ -21,11 +21,9 @@ import {
   pickableMacs,
 } from "@repo/features/models-wire";
 import { RUNS_ON_WORDS } from "@repo/features/task-agents-model";
-import { TASK_CREATE_RELATION_KIND, type TaskCreateRelation } from "@repo/features/task-wire";
 import {
   recentRepositories,
   repositoryFailureNote,
-  startFailureNote,
   workspaceReaches,
 } from "@repo/features/tasks-model";
 import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
@@ -38,7 +36,6 @@ import {
   selectAgentDefault,
   selectModels,
   selectRepositoryList,
-  selectRunsOnPick,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
@@ -194,22 +191,6 @@ export function runsOnOptions(devices: readonly MacOffer[]): readonly PickOption
   ];
 }
 
-export function useRunsOnPick(
-  devices: readonly MacOffer[],
-): readonly [string, (place: string) => void] {
-  const { data: last } = useQuery({ ...appStateQuery, select: selectRunsOnPick });
-  const [picked, setPicked] = useState<string | undefined>(undefined);
-
-  const takes = (deviceId: string) => devices.some((device) => device.deviceId === deviceId);
-
-  const lastRow =
-    last?.machine === AGENT_MACHINE.DEVICE && takes(last.deviceId) ? last.deviceId : CLOUD;
-
-  const row = picked === undefined || picked === CLOUD || takes(picked) ? picked : CLOUD;
-
-  return [row ?? lastRow, setPicked];
-}
-
 export function runsOnOf(place: string) {
   return place === CLOUD
     ? { machine: AGENT_MACHINE.VERCEL }
@@ -359,64 +340,10 @@ export function useStartFork(
   };
 }
 
-interface TaskPlace {
-  readonly repository: string | undefined;
-  readonly relation: TaskCreateRelation | undefined;
-}
-
-export function inTree(relation: TaskCreateRelation | undefined): boolean {
-  return (
-    relation?.kind === TASK_CREATE_RELATION_KIND.SUB_TASK_OF ||
-    relation?.kind === TASK_CREATE_RELATION_KIND.PARENT_OF
-  );
-}
-
-function placeOf(workspaceId: string | undefined, { repository, relation }: TaskPlace) {
-  return {
-    ...(workspaceId === undefined ? undefined : { workspaceId }),
-    ...(repository === undefined || inTree(relation) ? undefined : { repository }),
-    ...(relation === undefined ? undefined : { relations: [relation] }),
-  };
-}
-
 function unanswered(what: string) {
   return (cause: unknown) => {
     console.error(`${what} did not go.`, cause);
 
     return { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
-  };
-}
-
-export function useStartTask(
-  workspaceId: string | undefined,
-): (ask: StartAsk & TaskPlace) => Promise<StartAnswer> {
-  const acts = useHostActs();
-  const [key] = useState(randomUUID);
-  const [id] = useState(randomUUID);
-
-  return async ({ prompt, attachments, picked, runsOn, ...place }) => {
-    const answer = await acts[ACT_KIND.TASKS_START]({
-      id,
-      ...placeOf(workspaceId, place),
-      planning: false,
-      agent: {
-        idempotencyKey: key,
-        ...briefOf(prompt),
-        ...(attachments === undefined ? undefined : { attachments: [...attachments] }),
-        ...(picked === undefined ? undefined : { model: picked.model, effort: picked.effort }),
-        ...(runsOn === CLOUD ? undefined : { runsOn: runsOnOf(runsOn) }),
-      },
-    }).catch(unanswered("The task's start"));
-
-    if ("failure" in answer) return { refused: startFailureNote(answer.failure) };
-    const started = answer.agentStart;
-
-    if (started === undefined) return { taskId: answer.taskId };
-
-    if ("failure" in started) {
-      return { taskId: answer.taskId, note: startRefusalWords(started, answer.taskId) };
-    }
-
-    return { agentId: started.agent.id, taskId: answer.taskId };
   };
 }

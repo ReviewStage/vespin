@@ -710,6 +710,35 @@ function commandParams(ask: CommandAsk) {
   };
 }
 
+const AS_USER_ENTRY = 'cd "$1" || exit 1; shift; exec "$@"';
+
+function asUserParams(
+  ask: CommandAsk,
+  user: { readonly username: string; readonly homeDir: string },
+) {
+  const env = { ...ask.env };
+  const names = Object.keys(env);
+
+  return {
+    cmd: "sudo",
+    args: [
+      "-n",
+      "-u",
+      user.username,
+      ...(names.length === 0 ? [] : [`--preserve-env=${names.join(",")}`]),
+      "--",
+      "bash",
+      "-c",
+      AS_USER_ENTRY,
+      "bash",
+      ask.cwd ?? user.homeDir,
+      ask.command,
+      ...ask.args,
+    ],
+    env,
+  };
+}
+
 function sessionOfListed(listed: ListedSession): SandboxSession {
   return {
     id: listed.id,
@@ -1202,9 +1231,8 @@ function vercelSandbox(
         on(SANDBOX_CALL.CMD, target, async (session, signal, sandbox) => {
           const command =
             "user" in ask
-              ? await sandbox.asUser(ask.user).runCommand({
-                  ...commandParams(ask),
-                  ...(ask.env === undefined ? undefined : { env: { ...ask.env } }),
+              ? await session.runCommand({
+                  ...asUserParams(ask, sandbox.asUser(ask.user)),
                   detached: true,
                   stdin: true,
                   signal,

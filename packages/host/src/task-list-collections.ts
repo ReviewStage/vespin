@@ -603,7 +603,15 @@ export function taskListCollections(
       answer: (answeredRows, standing, liveSince, kept) =>
         Effect.suspend(() => {
           const past = standing?.past !== undefined;
-          const gone = new Set(past ? standing.gone : []);
+          const carried = standing?.carried;
+
+          const gone = new Set([
+            ...(past ? standing.gone : []),
+            ...(carried === undefined
+              ? []
+              : [...planKeys, ...agentKeys].filter((id) => !carried.has(id))),
+          ]);
+
           const answeredPlans = new Map(answeredRows.tasks.map((row) => [row.id, row]));
           const answeredAgents = new Map(answeredRows.agents.map((row) => [row.id, row]));
           const planOf = (id: string) => answeredPlans.get(id) ?? plans.row(id);

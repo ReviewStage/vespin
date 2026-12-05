@@ -1,4 +1,5 @@
 import {
+  Host,
   HStack,
   Image,
   Menu,
@@ -21,6 +22,7 @@ import {
   buttonStyle,
   controlSize,
   disabled as disabledModifier,
+  fixedSize,
   foregroundStyle,
   frame,
   id,
@@ -306,6 +308,7 @@ function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
             onPress={scope.onPress}
             modifiers={[
               id(scope.label),
+              accessibilityIdentifier(scope.label),
               buttonStyle(scope.selected ? "glassProminent" : "glass"),
               tint(scope.selected ? colors.ACCENT : colors.TEXT),
               ...(scope.selected ? [accessibilityAddTraits(["isSelected"])] : []),
@@ -356,6 +359,33 @@ export function ScopeControl({ label, scopes, look = SCOPE_LOOK.SEGMENTED }: Lis
         </Text>
       ))}
     </Picker>
+  );
+}
+
+export function BarScopes({ label, scopes }: Omit<ListScopes, "look">) {
+  const picker = useHeldSelection(scopes.find((scope) => scope.selected)?.label ?? "", (picked) =>
+    scopes.find((scope) => scope.label === picked)?.onPress(),
+  );
+
+  return (
+    <Host matchContents>
+      <Picker<string>
+        label={label}
+        {...picker}
+        modifiers={[
+          pickerStyle(SCOPE_LOOK.SEGMENTED),
+          labelsHidden(),
+          fixedSize(),
+          accessibilityLabel(label),
+        ]}
+      >
+        {scopes.map((scope) => (
+          <Text key={scope.label} modifiers={[tag(scope.label)]}>
+            {segmentWords(scope)}
+          </Text>
+        ))}
+      </Picker>
+    </Host>
   );
 }
 

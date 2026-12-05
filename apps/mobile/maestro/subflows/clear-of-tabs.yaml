@@ -19,20 +19,6 @@ env:
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
-      visible:
-        id: "new-task-floating"
-      notVisible:
-        text: "${ROW}"
-        above:
-          id: "new-task-floating"
-    commands:
-      - swipe:
-          start: "50%, 60%"
-          end: "50%, 35%"
-          duration: 800
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
       visible: "Collapsed"
       notVisible:
         id: "search-tab"

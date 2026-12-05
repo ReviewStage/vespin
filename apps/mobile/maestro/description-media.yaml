@@ -7,13 +7,17 @@ env:
     arguments:
       fixture: inbox
       descriptionDiagram: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - runFlow:
     file: subflows/open-row.yaml
     env:

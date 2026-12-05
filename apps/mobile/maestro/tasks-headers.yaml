@@ -9,7 +9,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - assertVisible: "Pinned"
 - runFlow:
     when:
@@ -89,7 +89,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - runFlow:
     file: subflows/to-row.yaml
     env:
@@ -130,7 +130,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - runFlow:
     file: subflows/row-menu.yaml
     env:
@@ -159,7 +159,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - scrollUntilVisible:
     element:
       text: "My tasks"
@@ -180,7 +180,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - scrollUntilVisible:
     element:
       text: "My tasks"

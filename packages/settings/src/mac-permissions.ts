@@ -43,5 +43,4 @@ interface CoachRect {
 export interface PermissionCoach {
   readonly dim: boolean;
   readonly spotlight?: CoachRect | undefined;
-  readonly hint?: { readonly from: CoachRect; readonly to: CoachRect } | undefined;
 }

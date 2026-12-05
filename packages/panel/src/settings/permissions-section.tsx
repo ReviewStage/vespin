@@ -54,11 +54,8 @@ function NotificationsRow(): React.JSX.Element {
         status === NOTIFICATIONS_STATUS.ON ? PERMISSION_STANDING.ALLOWED : PERMISSION_STANDING.ASK
       }
       purpose="To tell you when an agent finishes or a command waits on you."
-      onGrant={
-        status === NOTIFICATIONS_STATUS.OFF
-          ? () => openNotificationSettings()
-          : () => askNotifications()
-      }
+      onGrant={() => askNotifications()}
+      onOpenSettings={() => openNotificationSettings()}
     />
   );
 }
@@ -83,6 +80,7 @@ function MicrophoneRow({ microphone }: { microphone: MicrophoneControl }): React
             ? microphone.onRequest
             : microphone.onOpenSettings
         }
+        onOpenSettings={microphone.onOpenSettings}
       />
     </div>
   );

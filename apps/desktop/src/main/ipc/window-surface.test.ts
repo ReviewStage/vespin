@@ -92,9 +92,13 @@ function fixture() {
         open: async (permission) => void heard.push(`guide:${permission}`),
         close: () => void heard.push("guide closed"),
         drag: (sender) => sender === otherContents,
+        fit: (sender) => sender === otherContents,
+        paneOpened: (permission) => void heard.push(`pane:${permission}`),
+        paneLeft: () => void heard.push("pane left"),
         art: async () => ({ appIcon: "", symbols: NO_SYMBOLS }),
       },
       notificationPrompt: { ask: () => void heard.push("notifications asked") },
+      notificationSettingsUrl: () => "x-apple.systempreferences:notifications",
     }),
   );
 

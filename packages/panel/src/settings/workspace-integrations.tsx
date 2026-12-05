@@ -13,6 +13,7 @@ import type { WorkspaceSlack } from "@repo/features/workspace-integrations-live"
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   slackChannelsFailedWords,
+  unconnectedServiceWords,
   WORKSPACE_READ_FAILED,
 } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
@@ -75,14 +76,6 @@ type WorkspaceService = (typeof WORKSPACE_SERVICES)[number];
 
 export const WORKSPACE_SERVICE_COUNT = WORKSPACE_SERVICES.length;
 
-const DOES = {
-  [INTEGRATION_PROVIDER.GITHUB]: "The repositories agents work in",
-  [INTEGRATION_PROVIDER.SLACK]: "Start agents from Slack and hear back there",
-  [INTEGRATION_PROVIDER.SENTRY]: "Alerts and new issues start automations",
-} as const satisfies Record<WorkspaceService, string>;
-
-const ASK_TO_CONNECT = "Ask an owner or admin to connect it.";
-
 const CONNECT = "Connect";
 
 const MARK = {
@@ -107,10 +100,6 @@ const DISCONNECT = {
   PRESS: "Disconnect",
   RUNNING: "Disconnecting",
 } as const;
-
-function unconnectedLine(service: WorkspaceService, manages: boolean): string {
-  return manages ? DOES[service] : `${DOES[service]}. ${ASK_TO_CONNECT}`;
-}
 
 function ConnectButton({
   running,
@@ -187,7 +176,7 @@ function useGitHubLine(
 
   return (
     githubHoldsWords([...logins.values()], counted ? count : undefined) ??
-    unconnectedLine(INTEGRATION_PROVIDER.GITHUB, managesWorkspace(workspace))
+    unconnectedServiceWords(INTEGRATION_PROVIDER.GITHUB, managesWorkspace(workspace))
   );
 }
 
@@ -360,7 +349,7 @@ function SlackConnectRow({ workspace }: { workspace: Workspace }): React.JSX.Ele
     <SettingsRow
       leading={MARK[INTEGRATION_PROVIDER.SLACK]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SLACK]}
-      description={unconnectedLine(INTEGRATION_PROVIDER.SLACK, manages)}
+      description={unconnectedServiceWords(INTEGRATION_PROVIDER.SLACK, manages)}
       error={replayMaskedError(
         refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT),
       )}
@@ -545,7 +534,7 @@ function SentryConnectRow({ workspace }: { workspace: Workspace }): React.JSX.El
     <SettingsRow
       leading={MARK[INTEGRATION_PROVIDER.SENTRY]}
       label={INTEGRATION_NAME[INTEGRATION_PROVIDER.SENTRY]}
-      description={unconnectedLine(INTEGRATION_PROVIDER.SENTRY, manages)}
+      description={unconnectedServiceWords(INTEGRATION_PROVIDER.SENTRY, manages)}
       error={replayMaskedError(refusedShown(installing.refusal, FAILURE_SURFACE.WORKSPACE_SENTRY))}
     >
       {() =>

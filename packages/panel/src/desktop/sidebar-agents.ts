@@ -23,7 +23,7 @@ import type { Pins } from "../tasks/use-pin-writes.js";
 import { useListedAgentPullRequests, useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import type { FoldedGroups } from "./folded-groups.js";
-import type { SidebarAgentGroups } from "./sidebar-agent-rows.js";
+import type { SidebarAgentGroups, SidebarAgentRows } from "./sidebar-agent-rows.js";
 import { type SidebarTasksControl, useSidebarOpen } from "./sidebar-open.js";
 
 const NONE: readonly ListedAgent[] = [];
@@ -213,18 +213,20 @@ export function useSidebarAgents({
     sectioned,
   ]);
 
+  const rows = useMemo(
+    (): SidebarAgentRows => ({ marking, pullRequests, waits, onOpen }),
+    [marking, pullRequests, waits, onOpen],
+  );
+
   const groups = useMemo(
     (): SidebarAgentGroups => ({
       byManager: byManager.byManager,
       folded: folds.folded,
       onToggle: folds.toggle,
       shown,
-      marking,
-      pullRequests,
-      waits,
-      onOpen,
+      rows,
     }),
-    [byManager, folds, shown, marking, pullRequests, waits, onOpen],
+    [byManager, folds, shown, rows],
   );
 
   return {

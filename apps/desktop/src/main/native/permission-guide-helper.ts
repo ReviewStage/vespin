@@ -6,17 +6,6 @@ const HELPER_LINE_KIND = {
   SYMBOLS: "symbols",
 } as const;
 
-const SETTINGS_WINDOW = Schema.Struct({
-  x: Schema.Finite,
-  y: Schema.Finite,
-  width: Schema.Finite,
-  height: Schema.Finite,
-  front: Schema.Boolean,
-  pressed: Schema.Boolean,
-});
-
-export type SettingsWindow = typeof SETTINGS_WINDOW.Type;
-
 const SCREEN_RECT = Schema.Struct({
   x: Schema.Finite,
   y: Schema.Finite,
@@ -26,13 +15,26 @@ const SCREEN_RECT = Schema.Struct({
 
 export type ScreenRect = typeof SCREEN_RECT.Type;
 
+const SETTINGS_WINDOW = Schema.Struct({
+  x: Schema.Finite,
+  y: Schema.Finite,
+  width: Schema.Finite,
+  height: Schema.Finite,
+  front: Schema.Boolean,
+  pressed: Schema.Boolean,
+  list: Schema.optionalKey(Schema.NullOr(SCREEN_RECT)),
+});
+
+export type SettingsWindow = typeof SETTINGS_WINDOW.Type;
+
 interface Watched {
   readonly settings: SettingsWindow | null;
+  readonly running: boolean;
   readonly banner: ScreenRect | null;
   readonly releases: number;
 }
 
-const NOTHING_WATCHED: Watched = { settings: null, banner: null, releases: 0 };
+const NOTHING_WATCHED: Watched = { settings: null, running: false, banner: null, releases: 0 };
 
 const RESTART_AFTER_MS = 1000;
 
@@ -42,6 +44,7 @@ const HELPER_LINE = Schema.Union([
     window: Schema.NullOr(SETTINGS_WINDOW),
     banner: Schema.optionalKey(Schema.NullOr(SCREEN_RECT)),
     releases: Schema.optionalKey(Schema.Finite),
+    running: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({
     kind: Schema.Literal(HELPER_LINE_KIND.SYMBOLS),
@@ -55,6 +58,8 @@ const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(HELPER_LINE)
 
 export interface PermissionGuideHelper {
   watch(listener: (watched: Watched) => void): () => void;
+  hint(from: { x: number; y: number }, to: { x: number; y: number }, bundle: string): void;
+  unhint(): void;
   symbols(edge: number, names: readonly string[]): Promise<Readonly<Record<string, string>>>;
   stop(): void;
 }
@@ -71,6 +76,7 @@ export function permissionGuideHelper(): PermissionGuideHelper {
         settings: line.window,
         banner: line.banner ?? null,
         releases: line.releases ?? 0,
+        running: line.running ?? line.window !== null,
       };
 
       for (const listener of watching) listener(watched);
@@ -124,6 +130,13 @@ export function permissionGuideHelper(): PermissionGuideHelper {
         if (!watching.delete(listener) || watching.size > 0) return;
         running?.send("unwatch");
       };
+    },
+    hint(from, to, bundle) {
+      const at = [from.x, from.y, to.x, to.y].map((value) => Math.round(value));
+      started()?.send(`hint ${at.join(" ")} ${bundle}`);
+    },
+    unhint() {
+      running?.send("unhint");
     },
     symbols(edge, names) {
       return new Promise((resolve) => {

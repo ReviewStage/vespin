@@ -99,6 +99,16 @@ export const windowSurfaceActsContract = {
   [WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_DRAG]: actProcedure("Could not start the drag.")
     .input(exactInput(EffectSchema.Undefined))
     .output(EffectSchema.Void),
+  [WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_FIT]: actProcedure("Could not size the guide.")
+    .input(exactInput(EffectSchema.Struct({ height: EffectSchema.Finite })))
+    .output(EffectSchema.Void),
+  [WINDOW_SURFACE_ACT_KIND.PERMISSION_PANE_OPEN]: actProcedure(
+    "Could not open System Settings for that permission.",
+  )
+    .input(
+      exactInput(EffectSchema.Struct({ permission: EffectSchema.Literals(GUIDED_PERMISSIONS) })),
+    )
+    .output(EffectSchema.Void),
   [WINDOW_SURFACE_ACT_KIND.PERMISSION_ART]: actProcedure("Could not read the permission icons.")
     .input(exactInput(EffectSchema.Undefined))
     .output(permissionArtSchema),

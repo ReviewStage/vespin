@@ -56,6 +56,7 @@ import {
 } from "@repo/features/inbox-wire";
 import {
   INBOX_THREADS,
+  LIVE_FIRST_PAGE,
   LIVE_POLL_URL,
   LIVE_READ,
   type LIVE_SIGNED_OUT,
@@ -260,6 +261,12 @@ function fakeService() {
 
   let accountLive: typeof LIVE_ANSWERED | typeof LIVE_SIGNED_OUT | undefined;
   let itemsLive: typeof LIVE_ANSWERED | undefined;
+
+  let itemsPages:
+    | readonly Partial<Record<(typeof ITEMS_PARTS)[number], readonly unknown[]>>[]
+    | undefined;
+
+  let itemsLastPageGate: Effect.Effect<void> = Effect.void;
   const itemsBySync: ItemsBySync = { rows: new Map(), at: new Map(), messages: new Map() };
   let itemsStalledAt: string | undefined;
   const markKeys: (string | undefined)[] = [];
@@ -397,7 +404,54 @@ function fakeService() {
       return poll === true ? live.account.poll(after) : Effect.succeed(live.account.first());
     });
 
-  const accountItemsLive = (userId: string | undefined, sync: string | undefined, paged: boolean) =>
+  const itemsPage = (pages: NonNullable<typeof itemsPages>, n: number) => {
+    const last = n === pages.length - 1;
+    const sync = { next: ITEMS_PAGED_AT, ...(last ? undefined : { page: String(n + 1) }) };
+
+    return {
+      url: LIVE_POLL_URL,
+      queries: Object.fromEntries(
+        ITEMS_PARTS.map((part) => [
+          part,
+          {
+            capability: LIVE_POLL_URL,
+            queryFingerprint: LIVE_POLL_URL,
+            expiresAt: 0,
+            rows: pages[n]?.[part] ?? [],
+            sync,
+            ...(last ? { snapshot: `${ITEMS_PAGED_AT}:${ITEMS_PAGED_AT}:` } : undefined),
+          },
+        ]),
+      ),
+    };
+  };
+
+  const itemsPagesJoined = (pages: NonNullable<typeof itemsPages>) =>
+    Object.fromEntries(ITEMS_PARTS.map((part) => [part, pages.flatMap((one) => one[part] ?? [])]));
+
+  const pagedItemsLive = (
+    pages: NonNullable<typeof itemsPages>,
+    sync: string | undefined,
+    page: string | undefined,
+  ): Effect.Effect<unknown> => {
+    if (page === undefined) return Effect.succeed(itemsPage([itemsPagesJoined(pages)], 0));
+    const named = page === LIVE_FIRST_PAGE ? undefined : page;
+
+    if (named !== undefined) asked.push(`account-items-page:${named}`);
+
+    if (sync === ITEMS_PAGED_AT && named === undefined) return Effect.never;
+    const n = named === undefined ? 0 : Number(named);
+    const answered = Effect.succeed(itemsPage(pages, n));
+
+    return n === pages.length - 1 ? Effect.andThen(itemsLastPageGate, answered) : answered;
+  };
+
+  const accountItemsLive = (
+    userId: string | undefined,
+    sync: string | undefined,
+    paged: boolean,
+    page: string | undefined,
+  ) =>
     Effect.suspend((): Effect.Effect<unknown> => {
       itemsAsked.push(sync);
       itemsPaged.push(paged);
@@ -409,6 +463,8 @@ function fakeService() {
       if (itemsLive === undefined) {
         return Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED });
       }
+
+      if (itemsPages !== undefined) return pagedItemsLive(itemsPages, sync, page);
 
       if (sync === undefined) return Effect.succeed(live.items.first());
 
@@ -467,6 +523,7 @@ function fakeService() {
         readonly call?: string;
         readonly userId?: string;
         readonly sync?: string;
+        readonly page?: string;
         readonly before?: string;
         readonly query?: string;
         readonly [INBOX_THREADS.QUERY]?: string;
@@ -539,6 +596,7 @@ function fakeService() {
               params.userId,
               params.sync,
               params[INBOX_THREADS.QUERY] === INBOX_THREADS.PAGED,
+              params.page,
             );
           case INBOX_OLDER_READ.name: {
             asked.push(`inbox-older:${params.before ?? ""}`);
@@ -1230,6 +1288,15 @@ function fakeService() {
     sealItems: (next: typeof LIVE_ANSWERED | undefined) => {
       itemsLive = next;
     },
+    pageItems: (
+      pages:
+        | readonly Partial<Record<(typeof ITEMS_PARTS)[number], readonly unknown[]>>[]
+        | undefined,
+      lastPageGate: Effect.Effect<void> = Effect.void,
+    ) => {
+      itemsPages = pages;
+      itemsLastPageGate = lastPageGate;
+    },
     stallItems: () => {
       const first = live.items.first();
       itemsStalledAt = "failure" in first ? undefined : first.queries.stamps.digest;
@@ -1307,6 +1374,8 @@ const TRANSCRIPT_PARTS = [
 const SCOPE_PARTS = ["items", "messages", "files"] as const;
 const ACCOUNT_PARTS = ["items", "taskless", "tasks", "automations", "failedRuns"] as const;
 export const ITEMS_PARTS = ["stamps", "items", "messages", "files"] as const;
+
+const ITEMS_PAGED_AT = "50";
 const MEMORIES_PARTS = ["memories"] as const;
 
 const INSTALL_SCRIPT = "https://app.test/install.sh";
@@ -1684,6 +1753,7 @@ export function subject(
       answerScopeBySync: service.answerScopeBySync,
       sealAccount: service.sealAccount,
       sealItems: service.sealItems,
+      pageItems: service.pageItems,
       answerOlder: service.answerOlder,
       answerSearch: service.answerSearch,
       coldDrawn,

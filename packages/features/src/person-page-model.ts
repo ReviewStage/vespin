@@ -1,5 +1,7 @@
 import { agentAtWork } from "./agent-status.js";
 import type { ListedAgent } from "./agent-wire.js";
+import { automationOwner } from "./automation-list-model.js";
+import { AUTOMATION_SCOPE, type AutomationSummary } from "./automation-wire.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
 import { PERSON_PAGE_TASKS } from "./task-list-live.js";
 import { createdByOnly, TASK_ORDER, taskTime } from "./task-list-model.js";
@@ -79,6 +81,16 @@ export function personPage(
             (agent) => agent.startedBy?.userId === userId,
           ),
   };
+}
+
+export function personAutomations(
+  automations: readonly AutomationSummary[],
+  userId: string,
+): readonly AutomationSummary[] {
+  return automations.filter(
+    (automation) =>
+      automation.creatorId === userId && automationOwner(automation) === AUTOMATION_SCOPE.WORKSPACE,
+  );
 }
 
 export function personRef(

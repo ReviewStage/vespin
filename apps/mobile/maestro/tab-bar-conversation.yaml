@@ -26,7 +26,7 @@ env:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - assertNotVisible:
-          id: "home-tab"
+          id: "agents-tab"
       - swipe:
           start: "1%, 55%"
           end: "30%, 55%"
@@ -36,37 +36,32 @@ env:
       - assertVisible:
           id: "composer-field"
       - assertNotVisible:
-          id: "home-tab"
+          id: "agents-tab"
       - takeScreenshot: tab-bar-swipe-canceled
       - tapOn:
           id: "BackButton"
       - extendedWaitUntil:
           visible:
-            id: "home-tab"
+            id: "agents-tab"
           timeout: 10000
       - takeScreenshot: tab-bar-list
       - runFlow:
           file: subflows/open-link.yaml
           env:
-            LINK: "vespin:///(inbox)/tasks/agent/5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5"
+            LINK: "vespin:///(inbox)/agents/5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5"
       - extendedWaitUntil:
           visible: "Inbox, \\d+ waiting"
           timeout: 30000
       - tapOn: "Inbox, \\d+ waiting"
       - extendedWaitUntil:
-          visible: "Who can withdraw an invite\\?"
+          visible: ".*withdrawing one deletes it.*"
           timeout: 30000
-      - waitForAnimationToEnd:
-          timeout: 5000
-      - tapOn: "More"
-      - waitForAnimationToEnd
-      - tapOn: "Select"
       - waitForAnimationToEnd:
           timeout: 5000
       - runFlow:
           file: subflows/open-link.yaml
           env:
-            LINK: "vespin:///(inbox)/tasks/agent/5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5"
+            LINK: "vespin:///(inbox)/agents/5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5"
       - extendedWaitUntil:
           visible:
             id: "composer-field"
@@ -74,5 +69,5 @@ env:
       - waitForAnimationToEnd:
           timeout: 5000
       - assertNotVisible:
-          id: "home-tab"
-      - takeScreenshot: tab-bar-select-link
+          id: "agents-tab"
+      - takeScreenshot: tab-bar-inbox-link

@@ -14,7 +14,7 @@ env:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Home
+            TAB: Tasks
       - extendedWaitUntil:
           visible: "Unread manager 1"
           timeout: 15000

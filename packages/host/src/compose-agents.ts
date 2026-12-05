@@ -96,7 +96,7 @@ import {
 } from "@repo/features/inbox-writes";
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import { commitShaSchema } from "@repo/features/link-grammar";
-import { INBOX_THREADS, LIVE_READ, type LiveRead } from "@repo/features/live-wire";
+import { INBOX_THREADS, LIVE_READ, type LiveRead, pagedSyncParams } from "@repo/features/live-wire";
 import {
   MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
@@ -855,13 +855,13 @@ export function composeAgents(
     const followAccount = (userId: string) =>
       followAccountItems(
         {
-          seal: (account, sync) =>
+          seal: (account, sync, page) =>
             asked(
               client.liveRead(
                 INBOX_ITEMS_READ,
                 {
                   userId: account,
-                  ...(sync === undefined ? undefined : { sync }),
+                  ...pagedSyncParams(sync, page),
                   [INBOX_THREADS.QUERY]: INBOX_THREADS.PAGED,
                 },
                 {},
