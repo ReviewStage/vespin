@@ -276,10 +276,22 @@ async function unshareAsked(queryClient: QueryClient, agentId: string): Promise<
   else actFailed(ACT_KIND.AGENTS_PORT_UNSHARE, agentId, answer, WORDS.NOT_UNSHARED);
 }
 
-function useHostedPorts(agentId: string, asked: boolean, reading: boolean): PlugPorts {
+function useHostedPorts(
+  agentId: string,
+  asked: boolean,
+  reading: boolean,
+  open: boolean,
+): PlugPorts {
   const queryClient = useQueryClient();
   const listed = useQuery(agentPortsQuery(agentId, asked && reading)).data;
   const linked = useQuery(agentSharedPortQuery(agentId, asked, asked && reading)).data;
+
+  useEffect(() => {
+    if (!asked || !open) return;
+    const { queryKey } = agentSharedPortQuery(agentId, false, false);
+    void queryClient.refetchQueries({ queryKey, exact: true });
+  }, [queryClient, agentId, asked, open]);
+
   const hosted = hostedPorts(listed, linked);
   const read = listed === undefined || "failure" in listed ? undefined : listed;
 
@@ -316,7 +328,7 @@ function usePlugPorts(agent: PlugAgent, open: boolean): UsePlugPortsResult {
   const { cloud, offered, answer } = useForwarding(agent);
   const forwarded = offered && answer.on;
   const reading = open || (offered && turnUnderWay(agent));
-  const hosted = useHostedPorts(agent.id, cloud && !forwarded, reading);
+  const hosted = useHostedPorts(agent.id, cloud && !forwarded, reading, open);
 
   return { cloud, offered, forwarded, view: forwarded ? forwardedPorts(agent.id, answer) : hosted };
 }
