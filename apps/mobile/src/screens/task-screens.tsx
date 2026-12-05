@@ -110,6 +110,7 @@ import {
   TASK_PRIORITY_ORDER,
   TASK_RELATION_KIND,
   TASK_STATUS,
+  TASK_STATUS_ORDER,
   type TaskRelationKind,
   type TaskStatus,
   type TaskSummary,
@@ -407,14 +408,6 @@ const WORDS = {
   ARCHIVED: "Archived",
 } as const;
 
-const STATUS_ORDER: readonly TaskStatus[] = [
-  TASK_STATUS.BACKLOG,
-  TASK_STATUS.TODO,
-  TASK_STATUS.IN_PROGRESS,
-  TASK_STATUS.DONE,
-  TASK_STATUS.CANCELED,
-];
-
 const LINE_PART = " · ";
 
 const NO_COMMENTS: readonly DescriptionCommentThread[] = [];
@@ -457,7 +450,7 @@ function statusSubmenu(
   return {
     label: WORDS.STATUS,
     symbol: GLYPH.STATUS,
-    choices: STATUS_ORDER.map((status) =>
+    choices: TASK_STATUS_ORDER.map((status) =>
       statusChoice(status, {
         heard: `${WORDS.SET_STATUS}: ${TASK_STATUS_WORDS[status]}`,
         on: task.status === status,
