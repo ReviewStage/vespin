@@ -12,7 +12,10 @@ type Claimed<Held> = (
   change: (was: ReadonlyMap<string, Held>) => ReadonlyMap<string, Held>,
 ) => void;
 
-export function itemInboxes<Control, Held>(onClaimed: Claimed<Held>): ItemInboxes<Control, Held> {
+export function itemInboxes<Control, Held>(
+  onClaimed: Claimed<Held>,
+  sameHeld: (one: Held, other: Held) => boolean,
+): ItemInboxes<Control, Held> {
   const held = new Map<string, Control>();
   const ears = new Map<string, Set<() => void>>();
   const claims = new Map<string, number>();
@@ -76,7 +79,13 @@ export function itemInboxes<Control, Held>(onClaimed: Claimed<Held>): ItemInboxe
       const count = claims.get(itemId) ?? 0;
       claims.set(itemId, count + 1);
 
-      if (count === 0) onClaimed((was) => new Map(was).set(itemId, at));
+      onClaimed((was) => {
+        const standing = was.get(itemId);
+
+        return standing !== undefined && sameHeld(standing, at)
+          ? was
+          : new Map(was).set(itemId, at);
+      });
 
       return () => {
         if (hidden) parkedClaims.push(itemId);

@@ -4,11 +4,18 @@ import { itemInboxes } from "./item-inboxes.js";
 function hosted() {
   let claimed: ReadonlyMap<string, string> = new Map();
 
-  const inboxes = itemInboxes<string, string>((change) => {
-    claimed = change(claimed);
-  });
+  const inboxes = itemInboxes<string, string>(
+    (change) => {
+      claimed = change(claimed);
+    },
+    (one, other) => one === other,
+  );
 
-  return { inboxes, hosts: () => [...claimed.keys()] };
+  return {
+    inboxes,
+    hosts: () => [...claimed.keys()],
+    heldOf: (itemId: string) => claimed.get(itemId),
+  };
 }
 
 test("a card that lets its reply box go while shown releases its host and its inbox", () => {
@@ -54,4 +61,16 @@ test("on show, a host no card took back is released with its inbox", () => {
 
   expect(hosts()).toEqual([]);
   expect(inboxes.get("gone")).toBeUndefined();
+});
+
+test("a card that comes back under another holder while its host stood hands the host the new one", () => {
+  const { inboxes, heldOf } = hosted();
+  const release = inboxes.claim("item", "first task");
+
+  inboxes.hide();
+  release();
+  inboxes.claim("item", "second task");
+  inboxes.show();
+
+  expect(heldOf("item")).toBe("second task");
 });
