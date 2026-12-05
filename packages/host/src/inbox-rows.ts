@@ -10,7 +10,9 @@ import {
   gte,
   type IR,
   inArray,
+  isUndefined,
   lt,
+  not,
   or,
   type Ref,
 } from "@tanstack/db";
@@ -179,12 +181,12 @@ export function inboxRowsWhere(
         ? or(
             eq(item.status, INBOX_STATUS.OPEN),
             eq(item.unread, true),
-            gte(item.remindAt, Number.MIN_SAFE_INTEGER),
+            not(isUndefined(item.remindAt)),
           )
         : or(
             eq(item.status, INBOX_STATUS.OPEN),
             eq(item.unread, true),
-            gte(item.remindAt, Number.MIN_SAFE_INTEGER),
+            not(isUndefined(item.remindAt)),
             eq(item.id, reach.thread),
           );
   }
@@ -256,12 +258,16 @@ interface SliceEdges {
 interface Slice {
   readonly rows: () => readonly PlacedInboxRow[];
   readonly size: () => number;
-  readonly read: Promise<void>;
+  readonly read: () => boolean;
+}
+
+interface InboxKeptRead {
+  readonly rows: readonly PlacedInboxRow[];
+  readonly whole: boolean;
 }
 
 export interface InboxKeptSlices {
-  readonly rows: () => readonly PlacedInboxRow[] | undefined;
-  readonly whole: () => boolean;
+  readonly read: () => InboxKeptRead | undefined;
   readonly watch: (heard: () => void) => () => void;
 }
 
@@ -296,20 +302,26 @@ function olderEdges(edges: SliceEdges, span: number): SliceEdges {
   return { from: from > 0 ? from : undefined, below };
 }
 
-function openSlice(
+async function readSlice(
   collection: RowCollection<PlacedInboxRow, string>,
   edges: SliceEdges,
-  changed: () => void,
-): Slice {
+  opened: (slice: Slice) => void,
+  changed: (slice: Slice) => void,
+): Promise<Slice> {
   const query = createLiveQueryCollection({
     query: (q) => q.from({ row: collection }).where(({ row }) => sliceWhere(row, edges)),
     startSync: true,
     gcTime: 0,
   });
 
-  query.subscribeChanges(changed, { includeInitialState: false });
+  let read = false;
+  const slice: Slice = { rows: () => query.toArray, size: () => query.size, read: () => read };
+  query.subscribeChanges(() => changed(slice), { includeInitialState: false });
+  opened(slice);
+  await query.preload();
+  read = true;
 
-  return { rows: () => query.toArray, size: () => query.size, read: query.preload() };
+  return slice;
 }
 
 function keptSlices(
@@ -318,53 +330,52 @@ function keptSlices(
 ): InboxKeptSlices {
   const listeners = new Set<() => void>();
   const slices: Slice[] = [];
-  let reading = false;
   let started = false;
   let whole = false;
-  let drawn: readonly PlacedInboxRow[] | undefined;
+  let drawn: InboxKeptRead | undefined;
 
   const publish = () => {
-    drawn = slices.flatMap((slice) => slice.rows());
+    drawn = { rows: slices.flatMap((slice) => slice.rows()), whole };
 
     for (const heard of listeners) heard();
   };
 
-  const changed = () => {
-    if (!reading && drawn !== undefined) publish();
-  };
-
-  const readFrom = (edges: SliceEdges, span: number): void => {
-    const slice = openSlice(collection, edges, changed);
-    slices.push(slice);
-    reading = true;
-
-    slice.read.then(
-      () => {
-        reading = false;
-        whole = edges.from === undefined;
-        const held = slices.reduce((count, each) => count + each.size(), 0);
-
-        if (whole || (drawn === undefined && held >= FIRST_SCREEN_ROWS)) publish();
-
-        if (whole) return;
-        const next = nextSpan(span, slice.size());
-        readFrom(olderEdges(edges, next), next);
-      },
-      () => {
-        reading = false;
+  const read = (edges: SliceEdges) =>
+    readSlice(
+      collection,
+      edges,
+      (slice) => slices.push(slice),
+      (slice) => {
+        if (slice.read() && drawn !== undefined) publish();
       },
     );
+
+  const readAll = async () => {
+    let edges: SliceEdges = { from: now - FIRST_SPAN_MS, below: undefined };
+    let span = FIRST_SPAN_MS;
+
+    while (!whole) {
+      const slice = await read(edges);
+      whole = edges.from === undefined;
+      const held = slices.reduce((count, each) => count + each.size(), 0);
+
+      if (whole || (drawn === undefined && held >= FIRST_SCREEN_ROWS)) publish();
+
+      if (!whole) {
+        span = nextSpan(span, slice.size());
+        edges = olderEdges(edges, span);
+      }
+    }
   };
 
   return {
-    rows: () => drawn,
-    whole: () => whole,
+    read: () => drawn,
     watch: (heard) => {
       listeners.add(heard);
 
       if (!started) {
         started = true;
-        readFrom({ from: now - FIRST_SPAN_MS, below: undefined }, FIRST_SPAN_MS);
+        readAll().catch(() => sliced.delete(collection));
       }
 
       return () => {
