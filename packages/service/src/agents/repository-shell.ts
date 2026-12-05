@@ -99,6 +99,7 @@ export interface SandboxRunOptions {
   readonly command: string;
   readonly workingDirectory?: string;
   readonly env?: Record<string, string>;
+  readonly within?: Duration.Duration;
 }
 
 export interface RepositorySandbox {
@@ -160,7 +161,11 @@ const underCloneCredential = /* @__PURE__ */ Effect.fn("web/underCloneCredential
 ): Effect.fn.Return<number, RepositoryRefusal> {
   const ran = yield* runInSandbox(
     sandbox,
-    { ...options, env: { ...options.env, ...cloneCommandEnv([credential]) } },
+    {
+      ...options,
+      env: { ...options.env, ...cloneCommandEnv([credential]) },
+      within: REPOSITORY_SHELL_BOUNDS.CHECKOUT_TIMEOUT,
+    },
     REPOSITORY_REFUSAL.CHECKOUT_FAILED,
   ).pipe(
     Effect.timeoutOrElse({

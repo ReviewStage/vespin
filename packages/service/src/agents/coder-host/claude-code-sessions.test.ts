@@ -46,6 +46,7 @@ import {
 } from "@repo/features/device-agent-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import type { Sandbox } from "@repo/sandbox";
+import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { MESSAGE_CHANNEL } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -87,7 +88,6 @@ import {
   runnerTook,
 } from "../../testing/runner-sandbox-fake.js";
 import { changedAgent } from "../agent-change.js";
-import { ACTIVE_SANDBOX_PROVIDER } from "../agent-sandbox-open.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";

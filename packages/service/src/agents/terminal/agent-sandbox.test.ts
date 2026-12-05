@@ -8,11 +8,11 @@ import {
 import { getTestDB, openAccount, openTaskAgent, startTask } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { type CommandRun, SANDBOX_STATUS, type SandboxStatus } from "@repo/sandbox";
+import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { DateTime, Effect, Layer, Redacted } from "effect";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
-import { ACTIVE_SANDBOX_PROVIDER } from "../agent-sandbox-open.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import { AgentSandbox, agentSandboxLayer } from "./agent-sandbox.js";
 import { RUN_ACTION_LOG } from "./run-action-log.js";

@@ -5,11 +5,11 @@ import { mkdir, readlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { agentTable } from "@repo/database/schemas/agent";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
-import { SANDBOX_STATUS, Sandbox } from "@repo/sandbox";
+import { SANDBOX_STATUS, Sandbox, type SandboxService } from "@repo/sandbox";
 import { type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
@@ -149,7 +149,7 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
 
 it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it) => {
   it.effect(
-    "is saved as its own snapshot and deleted while the provider still reports it up, without waking it, opens again from that snapshot, and keeps only the newest",
+    "is saved as its own snapshot and deleted while the provider still reports it up, without waking it, opens again from that snapshot as a new sandbox recorded in its place, and keeps only the newest",
     () =>
       Effect.gen(function* () {
         const { sessionId, name } = yield* openRecordedSandbox;
@@ -169,14 +169,49 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 
         const resumed = yield* reopened(sandboxes, sessionId);
 
-        assert.equal(resumed.name, name);
-        assert.deepEqual(sandboxes.state.sandboxes.get(name)?.from, { snapshotId: first });
+        assert.notEqual(resumed.name, name);
+        assert.equal(yield* recordedSandboxName(sessionId), resumed.name);
+        assert.deepEqual(sandboxes.state.sandboxes.get(resumed.name)?.from, { snapshotId: first });
 
-        yield* putAway(sandboxes, sessionId, name);
+        yield* putAway(sandboxes, sessionId, resumed.name);
 
         const second = (yield* recordedSandbox(sessionId))?.savedAs;
         assert.ok(second !== undefined && second !== first);
         assert.deepEqual([...sandboxes.state.goneSnapshots], [first]);
+      }),
+  );
+
+  it.effect(
+    "releases the snapshot it replaced only once the session's record names the new one",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox();
+        sandboxes.stand({ name });
+        yield* putAway(sandboxes, sessionId, name);
+        const first = (yield* recordedSandbox(sessionId))?.savedAs;
+        const resumed = yield* reopened(sandboxes, sessionId);
+        const context = yield* Effect.context<DatabaseServices>();
+        const heldWhenDeleted: (string | undefined)[] = [];
+
+        const watched: SandboxService = {
+          ...sandboxes.service,
+          deleteSnapshot: (snapshotId) =>
+            Effect.andThen(
+              recordedSandbox(sessionId).pipe(
+                Effect.map((held) => heldWhenDeleted.push(held?.savedAs)),
+                Effect.provideContext(context),
+              ),
+              sandboxes.service.deleteSnapshot(snapshotId),
+            ),
+        };
+
+        yield* putAwaySandbox(watched, { ...resumed, session: sessionId });
+
+        const second = (yield* recordedSandbox(sessionId))?.savedAs;
+        assert.ok(first !== undefined && second !== undefined && second !== first);
+        assert.deepEqual([...sandboxes.state.goneSnapshots], [first]);
+        assert.deepEqual(heldWhenDeleted, [second]);
       }),
   );
 
@@ -214,9 +249,12 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 
         const again = yield* reopened(sandboxes, sessionId);
 
-        assert.equal(sandboxes.state.made.filter((each) => each.name === name).length, 2);
-        assert.deepEqual(sandboxes.state.resumed.at(-1), { name, running: again.running });
-        assert.equal(sandboxes.state.sandboxes.get(name)?.snapshotId, unrecorded);
+        assert.equal(again.name, resumed.name);
+        assert.deepEqual(sandboxes.state.resumed.at(-1), {
+          name: resumed.name,
+          running: again.running,
+        });
+        assert.equal(sandboxes.state.sandboxes.get(resumed.name)?.snapshotId, unrecorded);
       }),
   );
 
@@ -232,8 +270,8 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         assert.ok(started !== undefined);
         const fork = yield* forkedFrom(agentId, started);
 
-        yield* reopened(sandboxes, sessionId);
-        yield* putAway(sandboxes, sessionId, name);
+        const reopenedSource = yield* reopened(sandboxes, sessionId);
+        yield* putAway(sandboxes, sessionId, reopenedSource.name);
 
         assert.equal(sandboxes.state.goneSnapshots.has(started), false);
 

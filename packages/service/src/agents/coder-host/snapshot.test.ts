@@ -7,6 +7,7 @@ import { user } from "@repo/database/schemas/auth";
 import { getTestDB, recordedSessionSandbox } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { SANDBOX_STATUS } from "@repo/sandbox";
+import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { Effect, Layer, Logger, Redacted } from "effect";
 import type { TestContext } from "vitest";
@@ -18,7 +19,6 @@ import {
   sourceCheckout,
   sourceSandbox,
 } from "../../testing/source-sandbox.js";
-import { ACTIVE_SANDBOX_PROVIDER } from "../agent-sandbox-open.js";
 import type { RepositoryCredential } from "../github-credential.js";
 import { SNAPSHOT, SNAPSHOT_MISS, snapshotSource } from "./snapshot.js";
 

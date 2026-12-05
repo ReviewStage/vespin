@@ -86,6 +86,7 @@ export interface MemorySandboxHooks {
   ) => MemoryRefusal | undefined;
   readonly written?: (file: SandboxFile) => void;
   readonly snapshotLeaves?: SandboxStatus;
+  readonly idOf?: (label: string) => string;
 }
 
 export interface MemorySandboxState {
@@ -267,6 +268,21 @@ function detachedAskOf(runFile: string, envFileRead: EnvFileRead): DetachedComma
   return { ...targetOf(envReadOf(words), { cwd, env }), sudo: false };
 }
 
+function boundedOf(ask: DetachedCommandAsk): CommandAsk | undefined {
+  const [kill, grace, within, command, ...args] = ask.args;
+
+  if (ask.command !== "timeout" || kill !== "-k" || grace === undefined || within === undefined) {
+    return undefined;
+  }
+
+  return {
+    command: command ?? "",
+    args,
+    ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
+    ...(ask.env === undefined ? undefined : { env: ask.env }),
+  };
+}
+
 function runFileOf(script: string): string | undefined {
   let at = script.indexOf(RUN_FILE_WRITE);
 
@@ -403,9 +419,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
   const jobOf = (record: MemorySandboxRecord, script: string) => {
     const jobId = JOB_FOLDER.exec(script)?.[1];
 
-    return state.commands.find(
-      (each) => each.detached && each.id === jobId && each.running === record.running,
-    );
+    return state.commands.find((each) => each.id === jobId && each.running === record.running);
   };
 
   const envFileRead = (record: MemorySandboxRecord) => (path: string) => {
@@ -420,6 +434,15 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     return envFileOf(Buffer.from(written.file.contents).toString("utf8"));
   };
 
+  const finished = async (made: MemoryCommand, record: MemorySandboxRecord) => {
+    const done = (await hooks.run?.(made, record)) ?? { exitCode: 0, stdout: "", stderr: "" };
+    made.exit = done.exitCode;
+    made.stdout = done.stdout;
+    made.stderr = done.stderr;
+
+    return done;
+  };
+
   const launched = async (record: MemorySandboxRecord, script: string) => {
     const runFile = runFileOf(script);
 
@@ -430,6 +453,15 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     }
 
     const ask = detachedAskOf(runFile, envFileRead(record));
+    const bounded = boundedOf(ask);
+
+    if (bounded !== undefined) {
+      refused(MEMORY_CALL.RUN, record.name);
+      await finished(commandMade(record, bounded, false, jobId), record);
+
+      return replied(`${REPLY_MARKER} ok 1`);
+    }
+
     refused(MEMORY_CALL.START, record.name, ask);
     const command = commandMade(record, ask, true, jobId);
     await hooks.start?.(command, record);
@@ -514,12 +546,9 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
       false,
     );
 
-    const finished = (await hooks.run?.(made, record)) ?? { exitCode: 0, stdout: "", stderr: "" };
-    made.exit = finished.exitCode;
-    made.stdout = finished.stdout;
-    made.stderr = finished.stderr;
+    const done = await finished(made, record);
 
-    return answered(finished.stdout, finished.exitCode, finished.stderr);
+    return answered(done.stdout, done.exitCode, done.stderr);
   };
 
   const runCommand = async (
@@ -581,8 +610,9 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
     methods: {
       instances: {
         create: async (_config, options) => {
-          const name = options?.name ?? "";
-          refused(MEMORY_CALL.CREATE, name);
+          const label = options?.name ?? "";
+          refused(MEMORY_CALL.CREATE, label);
+          const name = hooks.idOf?.(label) ?? label;
 
           if (state.sandboxes.has(name)) throw refusal(ANSWER.NAME_TAKEN, "the name is taken");
           const snapshotId = options?.snapshotId;
