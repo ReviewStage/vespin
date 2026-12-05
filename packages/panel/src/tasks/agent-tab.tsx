@@ -329,7 +329,6 @@ import {
   SlackLineHead,
   SuggestionLineHead,
   ThreadLineHead,
-  TranscriptAgent,
 } from "./line-cards.js";
 import { LogGap } from "./log-gap.js";
 import { useMachineAskHeld } from "./machine-ask-waiting.js";
@@ -361,6 +360,7 @@ import { useSuggestionSender } from "./suggestion-send.js";
 import { PlanGlyph } from "./tab-look.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
+import { TranscriptAgent } from "./transcript-agent.js";
 import {
   CallPlaceProvider,
   TranscriptNote,
