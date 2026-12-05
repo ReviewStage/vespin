@@ -264,7 +264,11 @@ export function registerDesktopIpc(services: DesktopServices): void {
       await run(operator.readBootstrap());
       native.refreshMicrophoneStatus();
 
-      return { ...windows.appStateFor(sender), taskList: state.taskList() };
+      const document = windows.appStateFor(sender);
+      const taskList = state.taskList();
+      windowPushes.readWhole(sender, document, taskList);
+
+      return { ...document, taskList };
     },
   });
 }
