@@ -168,7 +168,7 @@ onFlowComplete:
 - assertVisible: "Fix ledger rounding"
 - assertNotVisible:
     text: "Ledger rounding"
-    above: "Fix ledger rounding"
+    id: "task-row"
 - takeScreenshot: search-scope-agents
 - tapOn:
     id: "All"
