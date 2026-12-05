@@ -1,7 +1,7 @@
 import { DAY_MS } from "@repo/runtime/vocabulary";
 import { SCHEMA_REFUSAL } from "@repo/wire";
 import { wireRefusal } from "@repo/wire/effect";
-import { DateTime, Option, Schema } from "effect";
+import { DateTime, Option, Predicate, Schema } from "effect";
 import { distanceText } from "./time-format.js";
 
 const LOCALE = "en-US";
@@ -673,15 +673,18 @@ export function dateToday(now: number, zone: string): string | undefined {
   return today === undefined ? undefined : isoDay(today);
 }
 
-let zoneRead: { readonly offset: number; readonly zone: string } | undefined;
+function defaultZoneOf(formats: unknown): string | undefined {
+  if (!Predicate.hasProperty(formats, "getDefaultTimeZone")) return undefined;
+  const read = formats.getDefaultTimeZone;
+
+  if (!Predicate.isFunction(read)) return undefined;
+  const zone: unknown = read();
+
+  return typeof zone === "string" ? zone : undefined;
+}
 
 export function readerZone(): string {
-  const offset = new Date().getTimezoneOffset();
-
-  if (zoneRead?.offset !== offset)
-    zoneRead = { offset, zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
-
-  return zoneRead.zone;
+  return defaultZoneOf(Intl.DateTimeFormat) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
 export const timeZoneSchema = Schema.String.check(
