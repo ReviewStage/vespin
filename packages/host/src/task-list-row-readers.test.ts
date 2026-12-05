@@ -50,23 +50,24 @@ test("a reader of asked rows hears only a row it read arriving or moving", () =>
   );
 
   const old = task("old", undefined, TASK_STATUS.DONE);
-  let heard = 0;
+  let told = false;
 
   marks.listen(() => {
-    heard += 1;
+    told = true;
   });
   marks.read("shown");
 
-  const told = [
+  const heard = [
     [old],
     [old, task("shown")],
     [old, { ...task("shown"), name: "renamed" }],
     [old, task("shown", undefined, TASK_STATUS.DONE)],
   ].map((rows, at) => {
+    told = false;
     following.write(at + 1, { tasks: rows });
 
-    return heard;
+    return told;
   });
 
-  assert.deepEqual(told, [0, 1, 1, 2]);
+  assert.deepEqual(heard, [false, true, false, true]);
 });
