@@ -5,7 +5,10 @@ import {
   PUSH_NOTIFICATIONS_TITLE,
   pushNotifyLabel,
 } from "@repo/features/push-device-model";
+import { managesWorkspace } from "@repo/features/workspace-role";
+import type { Workspace } from "@repo/features/workspace-wire";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING } from "@repo/host/held-read";
 import {
   foundDeviceSettingsGroups,
   SETTINGS_PAGE_TITLE,
@@ -112,40 +115,53 @@ export function phonePageTitle(view: SettingsView, page: PhonePage): string {
   return page.title ?? SETTINGS_PAGE_TITLE[view];
 }
 
-function useNotificationsRow() {
-  const notifications = useNotificationPermission();
+const NO_WORKSPACES: readonly Workspace[] = [];
+
+export function useNotificationsDetail(): string {
+  const { standing } = useNotificationPermission();
   const device = usePushDeviceKey();
   const push = usePushDeviceStanding(device);
-  const fixture = useFixtureRun();
-  const allowed = notificationsAllowed(fixture, notifications.standing);
+  const allowed = notificationsAllowed(useFixtureRun(), standing);
 
-  const shown =
-    allowed ||
-    notifications.standing === NOTIFICATION_STANDING.REFUSED ||
-    notifications.standing === NOTIFICATION_STANDING.UNASKED;
+  if (!allowed) return PUSH_NOTIFICATIONS_STATE.OFF;
 
-  const detail = !allowed
-    ? PUSH_NOTIFICATIONS_STATE.OFF
-    : push.standing === undefined
-      ? PUSH_NOTIFICATIONS_STATE.ON
-      : pushNotifyLabel(push.standing.notify);
-
-  return { shown, detail };
+  return push.standing === undefined
+    ? PUSH_NOTIFICATIONS_STATE.ON
+    : pushNotifyLabel(push.standing.notify);
 }
 
-export function useFoundSettingsPages(tokens: readonly string[]) {
+export function useFoundSettingsPages(tokens: readonly string[], active: boolean) {
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { chosen } = useChosenWorkspace(workspaces);
-  const billing = billingShown(useHeldBilling(chosen));
-  const notifications = useNotificationsRow();
+  const { data: listed } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const { chosen } = useChosenWorkspace(listed ?? NO_WORKSPACES);
+  const billingRead = useHeldBilling(active ? chosen : undefined);
+  const billing = billingShown(billingRead);
+  const { standing } = useNotificationPermission();
+  const fixture = useFixtureRun();
   const signedIn = account?.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined;
+
+  const notificationsShown =
+    notificationsAllowed(fixture, standing) ||
+    standing === NOTIFICATION_STANDING.REFUSED ||
+    standing === NOTIFICATION_STANDING.UNASKED;
+
+  const billingReading =
+    active &&
+    chosen !== undefined &&
+    managesWorkspace(chosen) &&
+    billingRead.standing === HELD_STANDING.NEVER;
+
+  const reading =
+    account === undefined ||
+    listed === undefined ||
+    (!fixture && standing === undefined) ||
+    billingReading;
 
   const stands = (view: SettingsView) =>
     PHONE_PAGE[view] !== undefined &&
     (chosen !== undefined || !NEEDS_WORKSPACE.has(view)) &&
     (view !== SETTINGS_VIEW.BILLING || billing) &&
-    (view !== SETTINGS_VIEW.THIS_MAC || notifications.shown) &&
+    (view !== SETTINGS_VIEW.THIS_MAC || notificationsShown) &&
     (view !== SETTINGS_VIEW.ACCOUNT || signedIn !== undefined);
 
   const groups = foundDeviceSettingsGroups({
@@ -159,5 +175,5 @@ export function useFoundSettingsPages(tokens: readonly string[]) {
     workspaceName: chosen?.name,
   });
 
-  return { groups, signedIn, notificationsDetail: notifications.detail };
+  return { groups, signedIn, reading };
 }

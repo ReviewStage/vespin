@@ -17,7 +17,12 @@ import {
 } from "@repo/ui-native";
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
-import { phonePage, phonePageTitle, useFoundSettingsPages } from "../../../settings-pages.js";
+import {
+  phonePage,
+  phonePageTitle,
+  useFoundSettingsPages,
+  useNotificationsDetail,
+} from "../../../settings-pages.js";
 import { useSurfaceOpen } from "../../../surface-open.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
@@ -29,7 +34,8 @@ export default function SettingsScreen() {
   useSurfaceOpen(PRODUCT_SURFACE.SETTINGS);
   const [query, setQuery] = useState("");
   const tokens = searchTokens(query);
-  const { groups, signedIn, notificationsDetail } = useFoundSettingsPages(tokens);
+  const { groups, signedIn } = useFoundSettingsPages(tokens, true);
+  const notificationsDetail = useNotificationsDetail();
 
   const row = (view: SettingsView) => {
     const page = phonePage(view);

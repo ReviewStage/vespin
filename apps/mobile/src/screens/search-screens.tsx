@@ -138,6 +138,15 @@ const READING_PEOPLE = readingWords("the members");
 
 const READING_AUTOMATIONS = readingWords("the automations");
 
+const READING_AGENTS = readingWords("the agents");
+
+const READING_SETTINGS = readingWords("settings");
+
+const SETTINGS_SEARCHED: ReadonlySet<SearchScope> = new Set([
+  SEARCH_SCOPE.ALL,
+  SEARCH_SCOPE.SETTINGS,
+]);
+
 const DETAIL_BEFORE_TYPED = {
   TITLE: "Search",
   DESCRIPTION: "Tasks, threads, agents, people, and automations you find open here.",
@@ -366,7 +375,7 @@ function GoToSection({
   );
 }
 
-function scopeReading(found: SearchFound, scope: SearchScope): string | undefined {
+function scopeReading(found: FoundHere, scope: SearchScope): string | undefined {
   switch (scope) {
     case SEARCH_SCOPE.PEOPLE:
       return found.peopleReading ? READING_PEOPLE : undefined;
@@ -379,18 +388,23 @@ function scopeReading(found: SearchFound, scope: SearchScope): string | undefine
           ? SEARCHING_OLDER_INBOX
           : undefined;
     case SEARCH_SCOPE.TASKS:
-    case SEARCH_SCOPE.AGENTS:
       return found.tasksReading ? READING_TASKS : undefined;
+    case SEARCH_SCOPE.AGENTS:
+      return found.agentsReading ? READING_AGENTS : undefined;
     case SEARCH_SCOPE.SETTINGS:
-      return undefined;
+      return found.settingsReading ? READING_SETTINGS : undefined;
     case SEARCH_SCOPE.ALL:
       return found.inboxReading
         ? READING_INBOX
         : found.tasksReading
           ? READING_TASKS
-          : found.inboxSearching
-            ? SEARCHING_OLDER_INBOX
-            : undefined;
+          : found.agentsReading
+            ? READING_AGENTS
+            : found.inboxSearching
+              ? SEARCHING_OLDER_INBOX
+              : found.settingsReading
+                ? READING_SETTINGS
+                : undefined;
   }
 }
 
@@ -485,14 +499,18 @@ function FoundPersonRow({
   );
 }
 
-type FoundHere = SearchFound & { readonly settings: readonly SettingsView[] };
+type FoundHere = SearchFound & {
+  readonly settings: readonly SettingsView[];
+  readonly settingsReading: boolean;
+};
 
-function useFoundHere(found: SearchFound): FoundHere {
+function useFoundHere(found: SearchFound, scope: SearchScope): FoundHere {
   const tokens = searchTokens(found.answered);
-  const { groups } = useFoundSettingsPages(tokens);
-  const settings = tokens.length === 0 ? [] : groups.flatMap(({ pages }) => pages);
+  const active = tokens.length > 0 && SETTINGS_SEARCHED.has(scope);
+  const { groups, reading } = useFoundSettingsPages(tokens, active);
+  const settings = active ? groups.flatMap(({ pages }) => pages) : [];
 
-  return { ...found, settings };
+  return { ...found, settings, settingsReading: active && reading };
 }
 
 type SearchWords = {
@@ -806,7 +824,7 @@ function useSearchTabBegun(): boolean {
 }
 
 function useSearchScreen({ query, scope, setScope }: SearchWords, opens: SearchOpens) {
-  const found = useFoundHere(useSearchFound(query));
+  const found = useFoundHere(useSearchFound(query), scope);
   const inboxShown = useInboxShown();
   const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(found.listing, doors);
