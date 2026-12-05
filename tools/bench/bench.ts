@@ -78,6 +78,8 @@ const VIEWPORT = { width: 1280, height: 840 } as const;
 
 const PRESS_WAIT_MS = 5000;
 
+const WHOLE_COUNT = /^\d+$/;
+
 const RENDER_SHIM = `(() => {
   const COMPONENT_TAGS = new Set([0, 1, 11, 14, 15]);
   const PERFORMED_WORK = 1;
@@ -232,13 +234,13 @@ function byLabel(flags: readonly string[] | undefined, what: string): Map<string
 function expectationOf(flag: string): Expectation {
   const { label, value } = labeled(flag, "expect");
   const at = value.lastIndexOf(":");
-  const most = Number(value.slice(at + 1));
+  const bound = value.slice(at + 1);
 
-  if (at <= 0 || !Number.isInteger(most) || most < 0) {
+  if (at <= 0 || !WHOLE_COUNT.test(bound)) {
     throw new Error(`--expect takes label=Component:most, not "${flag}"`);
   }
 
-  return { scene: label, component: value.slice(0, at), most };
+  return { scene: label, component: value.slice(0, at), most: Number(bound) };
 }
 
 function median(values: readonly number[]): number {
@@ -463,9 +465,10 @@ function heldExpectations(
       const counts = steps.map((cost) => cost.namedAgain.get(expectation.component) ?? 0);
       const most = Math.max(0, ...counts);
       const kept = most <= expectation.most;
+      const seen = steps.some((cost) => cost.named.has(expectation.component));
       held &&= kept;
       say(
-        `${kept ? "held" : "BROKEN"}: ${scene.label} · ${build.label} re-rendered \`${expectation.component}\` ${most} times in its worst step (at most ${expectation.most})`,
+        `${kept ? "held" : "BROKEN"}: ${scene.label} · ${build.label} re-rendered \`${expectation.component}\` ${most} times in its worst step (at most ${expectation.most})${seen ? "" : ", and never drew in a step: check the name"}`,
       );
     }
   }
