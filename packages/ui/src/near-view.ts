@@ -59,6 +59,14 @@ export function useNearView(
         follow(standsNear(box, root), box);
       };
 
+      const first = element.getBoundingClientRect();
+
+      if (standsNear(first, root)) follow(true, first);
+
+      const left = (event: FocusEvent) => {
+        if (!(event.relatedTarget instanceof Node && element.contains(event.relatedTarget))) look();
+      };
+
       const observer = new IntersectionObserver(
         (entries) => {
           const entry = entries.at(-1);
@@ -69,12 +77,15 @@ export function useNearView(
       );
 
       observer.observe(element);
-      const sized = new ResizeObserver(look);
-      sized.observe(element);
+      const sized = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(look);
+      sized?.observe(element);
+
+      if (holds !== undefined) element.addEventListener("focusout", left);
 
       return () => {
         observer.disconnect();
-        sized.disconnect();
+        sized?.disconnect();
+        element.removeEventListener("focusout", left);
       };
     },
     [holds],

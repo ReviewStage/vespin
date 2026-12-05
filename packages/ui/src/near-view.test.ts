@@ -15,6 +15,10 @@ const roots: Root[] = [];
 
 let report: (near: boolean, height: number) => void = () => undefined;
 
+let holding = false;
+
+const held = () => holding;
+
 function drawn(rects: number): void {
   // SAFETY: useNearView reads only the list's length to learn whether the element is drawn.
   const list = { length: rects } as DOMRectList;
@@ -22,24 +26,31 @@ function drawn(rects: number): void {
   vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue(list);
 }
 
-function Card({ held }: { held: boolean }): React.JSX.Element {
-  const [place, { near, height }] = useNearView(() => held);
+function Card(): React.JSX.Element {
+  const [place, { near, height }] = useNearView(held);
 
   return createElement("div", { ref: place }, `${near ? "near" : "far"} ${String(height)}`);
 }
 
-function mount(held: boolean): HTMLElement {
+function mount(hold: boolean): HTMLElement {
+  holding = hold;
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   roots.push(root);
-  act(() => root.render(createElement(Card, { held })));
+  act(() => root.render(createElement(Card)));
 
   return host;
 }
 
 function reported(near: boolean, height: number): void {
   act(() => report(near, height));
+}
+
+function standingAt(top: number, height: number): void {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, top, 100, height),
+  );
 }
 
 beforeEach(() => {
@@ -76,8 +87,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+test("a card standing in view is near from its first frame", () => {
+  drawn(1);
+  standingAt(0, 240);
+
+  expect(mount(false).textContent).toBe("near undefined");
+});
+
 test("a card that leaves the view keeps the height it stood at, and is near again once back", () => {
   drawn(1);
+  standingAt(9000, 240);
   const card = mount(false);
 
   reported(false, 240);
@@ -87,14 +106,18 @@ test("a card that leaves the view keeps the height it stood at, and is near agai
   expect(card.textContent).toBe("near 240");
 });
 
-test("a held card stays near while it is out of view", () => {
+test("a held card stays near while it is out of view, and goes far once focus leaves it", () => {
   drawn(1);
+  standingAt(0, 240);
   const card = mount(true);
 
-  reported(true, 240);
+  standingAt(9000, 240);
   reported(false, 240);
-
   expect(card.textContent).toBe("near undefined");
+
+  holding = false;
+  act(() => card.firstElementChild?.dispatchEvent(new FocusEvent("focusout")));
+  expect(card.textContent).toBe("far 240");
 });
 
 test("a card that is not drawn, under a hidden page, is never judged far", () => {

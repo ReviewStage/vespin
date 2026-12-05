@@ -163,7 +163,7 @@ import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
-import { useFindOpen } from "../find-in-tab.js";
+import { useFindOpen, useFindWait } from "../find-in-tab.js";
 import { managerChatQuery } from "../live-reads.js";
 import { centerWithin, topWithin } from "../scroll-within.js";
 import {
@@ -2602,6 +2602,7 @@ function OpenedFeed({
   const [earlierOpened] = useState(() => new Set<string>());
   const finding = useFindOpen();
   const [findAll, setFindAll] = useState(false);
+  useFindWait(finding && !findAll);
 
   useEffect(() => {
     if (!finding) {
