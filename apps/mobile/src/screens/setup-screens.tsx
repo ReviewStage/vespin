@@ -389,7 +389,6 @@ function AgentStep({ read, at, forward }: StepProps) {
           disabled: !connected,
         }}
       >
-        <ListSection footer={SETUP_WORDS.AGENT_PLAN}>{null}</ListSection>
         <AgentKeySections onRemove={removal.remove} />
       </StepFrame>
       {removal.ask}
