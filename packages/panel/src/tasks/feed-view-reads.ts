@@ -1,4 +1,12 @@
-import { createContext, type RefObject, useContext, useEffect, useMemo, useRef } from "react";
+import {
+  createContext,
+  type RefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 
 const VIEW_DWELL_MS = 1_000;
 
@@ -17,12 +25,13 @@ const FeedViewReadsContext = createContext<FeedViewReads | undefined>(undefined)
 
 export const FeedViewReadsProvider = FeedViewReadsContext.Provider;
 
-export function useViewedCard(element: Element | null, key: string): void {
+export function useViewedCard(key: string): (element: Element | null) => (() => void) | undefined {
   const reads = useContext(FeedViewReadsContext);
 
-  useEffect(
-    () => (reads === undefined || element === null ? undefined : reads.watch(element, key)),
-    [reads, element, key],
+  return useCallback(
+    (element: Element | null) =>
+      reads === undefined || element === null ? undefined : reads.watch(element, key),
+    [reads, key],
   );
 }
 

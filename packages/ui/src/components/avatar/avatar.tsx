@@ -12,7 +12,6 @@ import { ReplayMask } from "../../session-replay-marks.js";
 import {
   Avatar as ShadcnAvatar,
   AvatarFallback as ShadcnAvatarFallback,
-  AvatarImage as ShadcnAvatarImage,
 } from "../../shadcn/avatar.js";
 
 export const AVATAR_SIZE = {
@@ -228,9 +227,9 @@ function AvatarDisc({
         <ShadcnAvatarFallback>{standIn(glyph, letter)}</ShadcnAvatarFallback>
       )}
       {url === undefined ? null : (
-        <ShadcnAvatarImage
-          keepMounted
-          className="ui-avatar-picture data-[loaded=false]:invisible"
+        <img
+          data-slot="avatar-image"
+          className="ui-avatar-picture absolute inset-0 size-full object-cover data-[loaded=false]:invisible"
           src={url}
           alt=""
           referrerPolicy="no-referrer"

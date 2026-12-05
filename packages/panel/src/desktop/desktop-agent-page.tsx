@@ -491,7 +491,12 @@ function OwnAgentPage({
   const holdArea = useCallback(
     (element: HTMLDivElement | null) => {
       area.current = element;
-      onArea(element);
+      const left = onArea(element);
+
+      return () => {
+        area.current = null;
+        left?.();
+      };
     },
     [onArea],
   );
