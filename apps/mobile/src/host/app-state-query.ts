@@ -12,7 +12,7 @@ import {
   taskListFollowing,
 } from "@repo/host/task-list-following";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
-import { noteDelivered } from "../launch-phases.js";
+import { LAUNCH_PHASE, noteDelivered, noteLaunchPhase } from "../launch-phases.js";
 
 const APP_STATE_KEY = "app-state";
 
@@ -54,6 +54,14 @@ export function followAppStateInto(
 ): FollowedAppStateInto {
   const taskList = taskListFollowing(TASK_LIST_FRAMES);
 
+  const stopHearingLanding = taskList.listenToLanding(() => {
+    noteLaunchPhase(
+      taskList.landing() === undefined
+        ? LAUNCH_PHASE.TASK_LIST_LANDED
+        : LAUNCH_PHASE.TASK_LIST_FIRST,
+    );
+  });
+
   const followed = followAppStateOver(
     bridge,
     (state) => {
@@ -79,6 +87,7 @@ export function followAppStateInto(
     taskListLanding: { read: taskList.landing, listen: taskList.listenToLanding },
     indexTaskList: taskList.index,
     stop: () => {
+      stopHearingLanding();
       followed.stop();
       taskList.stop();
     },
