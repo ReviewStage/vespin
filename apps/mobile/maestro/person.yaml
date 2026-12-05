@@ -22,13 +22,15 @@ env:
 - assertVisible: "Release manager"
 - waitForAnimationToEnd
 - takeScreenshot: person-managers
-- scrollUntilVisible:
-    element: "Weekly digest"
-    direction: DOWN
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Weekly digest"
 - assertVisible: "Automations.*"
-- scrollUntilVisible:
-    element: "build-box"
-    direction: DOWN
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "build-box"
 - assertVisible: "Machines.*"
 - assertVisible: "Ada's MacBook Pro"
 - waitForAnimationToEnd
