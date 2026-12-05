@@ -1,0 +1,1 @@
+swiftui x3-dark cold_ms=2191 bundle_fp=NA peak_log_settled=80.1 peak_log_end=NA peak_footprint=52.0 load_start=8.90 load_end=10.30 edge_luma=0 mean_luma=0 page_words=1 booted=1 xcodebuild=0 appearance=dark maestro_exit 0 

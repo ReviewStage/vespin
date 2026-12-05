@@ -1,0 +1,44 @@
+#12957 paired share-extension memory run, Mac Mini, Rig iPhone 18 Pro share12957 (iPhone 18 Pro, iOS 27.2), alone on the Mini
+RN      = perf/share-read-after-bundle b28721b03cf84d1891e26e2cef4fb00039243cfa (#12957 head as it stands, no merge with main), native Release build 282 s
+SwiftUI = test/share-swiftui-baseline 5ec945574aeddfd01760e9fa4993b66662d8d411, native Release build 215 s
+Method: 0cce1244's #11338 run (pr-11338/share-memory-e494fe674d/). Photos, select the 4 fixture JPEGs (3000x2000, regenerated with 0cce1244's recipe), Share > Vespin; wait for the extension's "settled" log line; screenshot; end the extension.
+cold_ms, peak_log and the phase footprints (MB) from subsystem dev.vespin.ios.share: ctl = controller loaded, root = root view made, bundle = bundle loaded (RN only), frame = first frame, settld = settled.
+peak_fp = max of footprint -p every 0.25 s. No "at end" peak line: each share is ended by stopping its process, the same for both builds.
+luma = mean luma of the whole screenshot (0-255); page = the page title read by OCR (Send to / New task). The extension is signed out on the fixture device, as in #11338's run.
+Load gate: each share starts only with no xcodebuild running, only this simulator booted, and a 1-minute load under 10; ld_st is read just before the share opens. load-start.txt holds the top 5 CPU processes (mediaanalysisd on top throughout).
+Nothing else ran while timing. 20450825's STAG-11179 native build finished at 13:33 UTC, before any share; 695a1b10's ios-v0.1.5 tag push was a git push only.
+A first attempt at 13:40 UTC failed before any timed share (Photos labels carry U+202F before AM/PM; #12957 opens on the Chief of Staff page, not Release manager); its rows are not used.
+
+share                build   cold_ms peak_log peak_fp    ctl   root bundle  frame settld  ld_st ld_end  luma page  note
+warm-light-swiftui   swiftui    2212     80.5    67.0   12.7   14.4      -   30.5   31.5   7.02   7.05   253  yes   throwaway, untimed
+warm-light-rn        rn         2131     99.5    72.0   14.4   16.4   35.8   53.9   56.7   6.15   7.31   253  yes   throwaway, untimed
+r1-light-rn          rn         2089    100.7    63.0   14.4   16.3   35.5   53.5   56.7   7.40   6.77   253  yes
+r1-light-swiftui     swiftui    2171     79.3    41.0   12.7   14.4      -   30.5   31.5   7.19   8.58   253  yes
+r1-dark-swiftui      swiftui    2201     81.4    32.0   12.8   14.5      -   30.6   31.7   8.24   7.63     0  yes
+r1-dark-rn-load12    rn         2134     99.4    89.0   14.3   16.3   35.6   53.5   56.5  11.97  10.69     2  yes   LOUD start (>10), redone as r1-dark-rn
+r1-dark-rn           rn         1619     99.6    86.0   12.5   14.5   32.9   89.2   49.7   9.98   9.41     2  yes   redo of r1-dark rn
+r2-light-swiftui     swiftui    2191     81.2    39.0   12.7   14.4      -   30.7   31.7   8.10   8.64   253  yes
+r2-light-rn          rn         2102    100.4    57.0   14.4   16.4   35.5   53.7   56.8   6.92   6.23   253  yes
+r2-dark-rn           rn         2122    100.6    89.0   14.5   16.3   35.8   53.6   56.7   8.74   8.32     2  yes
+r2-dark-swiftui      swiftui    2161     78.6    70.0   12.7   14.4      -   30.5   31.7   8.22   7.48     0  yes
+x3-light-swiftui     swiftui    2189     80.8    50.0   12.7   14.4      -   30.7   31.7   8.86   8.11   253  yes   extra round, not gating
+x3-light-rn          rn         2122    100.6    57.0   14.5   16.5   35.7   53.5   57.0   6.95   7.18   253  yes   extra round, not gating
+x3-dark-rn           rn         1620     99.3    73.0   12.0   14.0   32.6   66.9   49.4  19.11  15.30     2  yes   extra round, not gating; LOUD start (>10)
+x3-dark-swiftui      swiftui    2191     80.1    52.0   12.8   14.4      -   30.7   31.8   8.90  10.30     0  yes   extra round, not gating
+
+Gate per pair (RN cold <= SwiftUI cold + 200 ms; in dark, both drawn dark; RN peak_log <= 100.4 MB):
+r1 light  cold RN 2089 vs SwiftUI 2171 (+200 = 2371) PASS; dark n/a; RN peak 100.7 MB FAIL -> FAIL
+r1 dark   cold RN 1619 vs SwiftUI 2201 (+200 = 2401) PASS; dark PASS; RN peak 99.6 MB PASS -> PASS
+r2 light  cold RN 2102 vs SwiftUI 2191 (+200 = 2391) PASS; dark n/a; RN peak 100.4 MB PASS (at the limit) -> PASS
+r2 dark   cold RN 2122 vs SwiftUI 2161 (+200 = 2361) PASS; dark PASS; RN peak 100.6 MB FAIL -> FAIL
+(r1 dark against the loud original RN share: RN 2134, peak 99.4 MB, also PASS)
+
+FAIL: 2 of 4 pairs over the 100.4 MB peak, by 0.2-0.3 MB.
+
+Against #11338 (e494fe674d, same SwiftUI build, Dec 5 ~02:00 UTC):
+- RN takes one of two paths. 9 of 11 RN shares: controller 14.3-14.5 MB, bundle loaded 35.5-35.8 MB at 1612-1640 ms, first frame 53.5-53.9 MB at 2089-2134 ms, settled 56.5-57.0 MB, peak 99.4-100.7 MB.
+  2 of 11 (r1-dark-rn, x3-dark-rn): controller 12.0-12.5 MB, bundle loaded 32.6-32.9 MB at 1422-1424 ms, first frame 66.9-89.2 MB at 1619-1620 ms, settled 49.4-49.7 MB, peak 99.3-99.6 MB.
+  #11338's RN: controller 11.8-12.0 MB, bundle loaded 44.1-47.9 MB at 1444-1515 ms, first frame 54.6-61.3 MB at 1640-1732 ms, settled 49.4-49.7 MB, peak 98.9-99.2 MB.
+- Bundle-loaded footprint: no longer swinging 37-70 MB; 35.5-35.8 MB on the common path, 32.6-32.9 MB on the other.
+- Peak: not under #11338's 98.9-99.2 MB; 99.3-100.7 MB, and 100.4-100.7 MB on the common path.
+- Cold start: RN 2089-2134 ms on the common path, about 400 ms slower than #11338's 1640-1732, and 39-89 ms faster than SwiftUI's 2161-2201 today (SwiftUI read 2254-2355 in #11338's run).

@@ -1,0 +1,1 @@
+rn warm-light cold_ms=2131 bundle_fp=35.8 peak_log_settled=99.5 peak_log_end=NA peak_footprint=72.0 load_start=6.15 load_end=7.31 edge_luma=255 mean_luma=253 page_words=1 booted=1 xcodebuild=0 appearance=light maestro_exit 0 

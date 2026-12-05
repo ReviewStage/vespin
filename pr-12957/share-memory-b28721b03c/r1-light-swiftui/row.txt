@@ -1,0 +1,1 @@
+swiftui r1-light cold_ms=2171 bundle_fp=NA peak_log_settled=79.3 peak_log_end=NA peak_footprint=41.0 load_start=7.19 load_end=8.58 edge_luma=255 mean_luma=253 page_words=1 booted=1 xcodebuild=0 appearance=light maestro_exit 0 

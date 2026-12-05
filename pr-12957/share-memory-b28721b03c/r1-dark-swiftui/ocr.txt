@@ -1,0 +1,7 @@
+0.15 0.03  8:54
+0.68 0.04  0000
+0.08 0.12  Cancel
+0.41 0.12  New task
+0.82 0.12  Start
+0.09 0.22  Open Vespin and sign in to start tasks
+0.08 0.25  from here.

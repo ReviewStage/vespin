@@ -1,0 +1,6 @@
+2026-12-05T13:54:11Z  8:54  up 1 day, 22:04, 4 users, load averages: 8.24 7.92 15.98
+213.9 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 44.8 (BackgroundShortc)
+ 36.4 (intents_helper)
+ 18.3 launchd_sim
+ 18.0 /usr/libexec/diagnosticd

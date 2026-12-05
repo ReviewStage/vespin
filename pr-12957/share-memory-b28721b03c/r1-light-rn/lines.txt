@@ -1,0 +1,8 @@
+2026-12-05 08:52:36.779 Df ShareExtension[32088:128f846] [dev.vespin.ios.share:gate] phase controller loaded at 1416 ms, footprint 14.4 MB
+2026-12-05 08:52:36.781 Df ShareExtension[32088:128f846] [dev.vespin.ios.share:gate] phase factory ready at 1419 ms, footprint 14.4 MB
+2026-12-05 08:52:36.791 Df ShareExtension[32088:128f846] [dev.vespin.ios.share:gate] phase root view made at 1429 ms, footprint 16.3 MB
+2026-12-05 08:52:36.980 Df ShareExtension[32088:128f846] [dev.vespin.ios.share:gate] phase bundle loaded at 1618 ms, footprint 35.5 MB
+2026-12-05 08:52:37.451 Df ShareExtension[32088:128f846] [dev.vespin.ios.share:gate] cold start 2089 ms
+2026-12-05 08:52:37.451 Df ShareExtension[32088:128f846] [dev.vespin.ios.share:gate] phase first frame at 2089 ms, footprint 53.5 MB
+2026-12-05 08:52:40.580 Df ShareExtension[32088:128f846] [dev.vespin.ios.share:gate] phase settled at 5217 ms, footprint 56.7 MB
+2026-12-05 08:52:40.580 Df ShareExtension[32088:128f846] [dev.vespin.ios.share:gate] peak footprint 100.7 MB at settled

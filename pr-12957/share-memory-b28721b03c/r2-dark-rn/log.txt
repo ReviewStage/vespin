@@ -1,0 +1,12 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "subsystem == "dev.vespin.ios.share""
+Timestamp               Ty Process[PID:TID]
+2026-12-05 08:58:57.822 Df ShareExtension[40693:129b9d6] [dev.vespin.ios.share:gate] phase controller loaded at 1423 ms, footprint 14.5 MB
+2026-12-05 08:58:57.822 Df ShareExtension[40693:129b9d6] [dev.vespin.ios.share:gate] phase factory ready at 1424 ms, footprint 14.5 MB
+2026-12-05 08:58:57.832 Df ShareExtension[40693:129b9d6] [dev.vespin.ios.share:gate] phase root view made at 1434 ms, footprint 16.3 MB
+2026-12-05 08:58:58.039 Df ShareExtension[40693:129b9d6] [dev.vespin.ios.share:gate] phase bundle loaded at 1640 ms, footprint 35.8 MB
+2026-12-05 08:58:58.520 Df ShareExtension[40693:129b9d6] [dev.vespin.ios.share:gate] cold start 2122 ms
+2026-12-05 08:58:58.520 Df ShareExtension[40693:129b9d6] [dev.vespin.ios.share:gate] phase first frame at 2122 ms, footprint 53.6 MB
+2026-12-05 08:59:01.647 Df ShareExtension[40693:129b9d6] [dev.vespin.ios.share:gate] phase settled at 5249 ms, footprint 56.7 MB
+2026-12-05 08:59:01.647 Df ShareExtension[40693:129b9d6] [dev.vespin.ios.share:gate] peak footprint 100.6 MB at settled
+Child process terminated with signal 15: Terminated
