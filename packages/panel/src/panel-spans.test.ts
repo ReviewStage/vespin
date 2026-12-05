@@ -82,7 +82,7 @@ function nextTask(): Promise<void> {
   });
 }
 
-test("A press whose page draws after the press's next paint ends at the page's paint", async () => {
+function observeFrames(): void {
   Object.defineProperty(globalThis, "PerformanceObserver", {
     configurable: true,
     value: EventTimingObserver,
@@ -92,6 +92,14 @@ test("A press whose page draws after the press's next paint ends at the page's p
 
     return 0;
   });
+}
+
+async function settled(spans: readonly PanelSpan[]): Promise<void> {
+  for (let turn = 0; turn < 3 && spans.length === 0; turn += 1) await nextTask();
+}
+
+test("A press whose page draws after the press's next paint ends at the page's paint", async () => {
+  observeFrames();
   const spans: PanelSpan[] = [];
   const uninstall = installPanelSpanRecorder((span) => spans.push(span));
   const startTime = performance.now() - PRESSED_AGO_MS;
@@ -102,12 +110,34 @@ test("A press whose page draws after the press's next paint ends at the page's p
   assert.equal(spans.length, 0);
 
   notePlaceDrawn();
-
-  for (let turn = 0; turn < 3 && spans.length === 0; turn += 1) await nextTask();
+  await settled(spans);
   uninstall();
 
   const [span] = spans;
   assert.equal(span?.name, PANEL_SPAN.ROW_PRESS);
   assert.ok(span.endedAt - span.startedAt >= PRESSED_AGO_MS);
   assert.ok((span.attributes()[PANEL_SPAN_ATTRIBUTE.PRESS_PAGE_WAIT] ?? 0) > 0);
+});
+
+test("A navigation that never drew leaves a later press timed to its own page", async () => {
+  observeFrames();
+  let now = 1_000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const spans: PanelSpan[] = [];
+  const uninstall = installPanelSpanRecorder((span) => spans.push(span));
+
+  notePlaceAsked();
+  now += PRESSED_AGO_MS;
+  const startTime = now;
+  pressRow(startTime);
+  notePlaceAsked();
+  paintTimed({ startTime, processingEnd: startTime + 1 });
+  now += PRESSED_AGO_MS;
+  notePlaceDrawn();
+  await settled(spans);
+  uninstall();
+
+  const [span] = spans;
+  assert.ok(span !== undefined);
+  assert.equal(span.endedAt - span.startedAt, PRESSED_AGO_MS);
 });
