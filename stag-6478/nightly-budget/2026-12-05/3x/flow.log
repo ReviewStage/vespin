@@ -1,0 +1,19 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @37918c79 (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on Rig iPhone 18 Pro nightly - iOS 27.2 - B1D9F789-2EA3-49C9-9B0E-0825AC4EFC70
+ > Flow input-lag
+Assert that "Thread 2: decide how a partial cent rounds in the billing rounding" is visible... FAILED
+
+Assertion is false: "Thread 2: decide how a partial cent rounds in the billing rounding" is visible
+
+Assertion '"Thread 2: decide how a partial cent rounds in the billing rounding" is visible' failed. Check the UI hierarchy in debug artifacts to verify the element state and properties.
+
+Possible causes:
+- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
+- Element may be temporarily unavailable due to loading state
+- This could be a real regression that needs to be addressed
+
+==== Debug output (logs & screenshots) ====
+
+/Users/deanstratakos/.maestro/tests/2026-12-05_051932
