@@ -1,6 +1,8 @@
 import type { ComputerApp, ComputerApps } from "@repo/features/agent-parts";
 import { useCallback, useRef } from "react";
 
+const PLAIN_PROTOTYPES: ReadonlySet<object | null> = new Set([Object.prototype, null]);
+
 export function useSteady<A extends unknown[]>(
   press: ((...args: A) => void) | undefined,
 ): ((...args: A) => void) | undefined {
@@ -41,6 +43,12 @@ export function sameFields<T extends object>(a: T | undefined, b: T | undefined)
   if (a === b) return true;
 
   if (a === undefined || b === undefined) return false;
+
+  if (
+    !PLAIN_PROTOTYPES.has(Object.getPrototypeOf(a)) ||
+    !PLAIN_PROTOTYPES.has(Object.getPrototypeOf(b))
+  )
+    return false;
   const ours = Object.entries(a);
   const theirs = new Map(Object.entries(b));
 

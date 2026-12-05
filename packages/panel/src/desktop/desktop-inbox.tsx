@@ -46,10 +46,7 @@ interface DesktopInboxProps {
 type TasksField = TasksControl[keyof TasksControl];
 
 function sameNested(a: TasksField, b: TasksField): boolean {
-  return (
-    a === b ||
-    (Predicate.isObject(a) && Predicate.isObject(b) && !Array.isArray(a) && sameFields(a, b))
-  );
+  return a === b || (Predicate.isObject(a) && Predicate.isObject(b) && sameFields(a, b));
 }
 
 function sameTasks(a: TasksControl, b: TasksControl): boolean {
