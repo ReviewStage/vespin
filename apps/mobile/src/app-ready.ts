@@ -248,7 +248,10 @@ function useReadyCount(
   }, [shown]);
 
   useEffect(() => {
-    if (failed) noteLaunchPhase(LAUNCH_PHASE.FRONT_FAILED);
+    if (!failed) return undefined;
+    const frame = requestAnimationFrame(() => noteLaunchPhase(LAUNCH_PHASE.FRONT_FAILED));
+
+    return () => cancelAnimationFrame(frame);
   }, [failed]);
 
   const { data: inboxKept = false } = useQuery({

@@ -795,7 +795,7 @@ const AgentConversation = memo(function AgentConversation({
   const colors = useColors();
   const rail = useSideRail();
   const agent = useFollowedAgent(id);
-  const { agent: shown, settled: shownSettled } = useShownAgentRead(id);
+  const { agent: shown, settled: shownSettled, failed: shownFailed } = useShownAgentRead(id);
 
   const surface =
     shown?.kind === AGENT_KIND.MANAGER ? PRODUCT_SURFACE.MANAGER : PRODUCT_SURFACE.AGENT;
@@ -904,9 +904,11 @@ const AgentConversation = memo(function AgentConversation({
         ? PRODUCT_LANDING.CHIEF
         : PRODUCT_LANDING.OTHER,
     chat ? chatHeld.standing === HELD_STANDING.KEPT : keptWindow,
-    chat
-      ? chatHeld.standing === HELD_STANDING.NEVER_FAILED
-      : held?.failed === true || transcript?.failure !== undefined,
+    shown === undefined
+      ? shownFailed || shownSettled
+      : chat
+        ? chatHeld.standing === HELD_STANDING.NEVER_FAILED
+        : held?.failed === true || transcript?.failure !== undefined,
   );
   const reacting = useChatReact(id);
 
