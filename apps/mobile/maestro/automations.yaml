@@ -92,7 +92,11 @@ env:
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
-- assertVisible: "Recent runs"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Recent runs"
+      BESIDE: ${FLOATING_TABS}
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
