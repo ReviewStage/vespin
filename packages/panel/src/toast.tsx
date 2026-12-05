@@ -1,4 +1,4 @@
-import { namedPlainLinks } from "@repo/features/place-chip-model";
+import { namedPlainLinks, type PlainLinkNames } from "@repo/features/place-chip-model";
 import {
   createToastManager,
   type MarkProvider,
@@ -12,7 +12,7 @@ import {
   ToastStack,
   type ToastTone,
 } from "@repo/ui";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { copyThroughShell } from "./copy-feedback.js";
 import { failureOfConnection, reportShownFailure, type ShownFailure } from "./failure-report.js";
 import { usePlainLinkNames } from "./tasks/use-link-standing.js";
@@ -208,22 +208,43 @@ export function withdrawToast(subject: string): void {
   closeByHost(subject);
 }
 
-function ToastCard({ toast }: { toast: StandingToast<ToastData> }): React.JSX.Element | null {
-  const notice = toast.data?.notice;
-  const links = usePlainLinkNames();
+function noticeChip(notice: KeptNotice, links: PlainLinkNames): ToastChip | undefined {
+  if (notice.chip === undefined) return undefined;
 
-  if (notice === undefined) return null;
+  return { ...notice.chip, label: namedPlainLinks(notice.chip.label, links) };
+}
+
+function noticeActions(notice: KeptNotice, toastId: string): React.JSX.Element {
   const { action, details } = notice;
-
-  const chip =
-    notice.chip === undefined
-      ? undefined
-      : { ...notice.chip, label: namedPlainLinks(notice.chip.label, links) };
 
   const copy: ToastCopy | undefined =
     details === undefined
       ? undefined
       : { text: details, what: DETAILS_WHAT, copy: copyThroughShell };
+
+  return (
+    <ToastActions
+      {...(action === undefined
+        ? {}
+        : { label: action.label, href: action.href, onPress: action.onPress })}
+      copy={copy}
+      dismissLabel={DISMISS_LABEL}
+      onDismiss={() => toastManager.close(toastId)}
+      replayUnmasked={action?.replayUnmasked}
+    />
+  );
+}
+
+function NoticeToast({
+  toast,
+  notice,
+}: {
+  toast: StandingToast<ToastData>;
+  notice: KeptNotice;
+}): React.JSX.Element {
+  const links = usePlainLinkNames();
+  const chip = useMemo(() => noticeChip(notice, links), [notice, links]);
+  const actions = useMemo(() => noticeActions(notice, toast.id), [notice, toast.id]);
 
   return (
     <Toast
@@ -236,19 +257,17 @@ function ToastCard({ toast }: { toast: StandingToast<ToastData> }): React.JSX.El
       afterChip={notice.afterChip}
       detail={notice.detail}
       replayUnmasked={notice.replayUnmasked}
-      actions={
-        <ToastActions
-          {...(action === undefined
-            ? {}
-            : { label: action.label, href: action.href, onPress: action.onPress })}
-          copy={copy}
-          dismissLabel={DISMISS_LABEL}
-          onDismiss={() => toastManager.close(toast.id)}
-          replayUnmasked={action?.replayUnmasked}
-        />
-      }
+      actions={actions}
     />
   );
+}
+
+function ToastCard({ toast }: { toast: StandingToast<ToastData> }): React.JSX.Element | null {
+  const notice = toast.data?.notice;
+
+  if (notice === undefined) return null;
+
+  return <NoticeToast toast={toast} notice={notice} />;
 }
 
 export function ToastHost(): React.JSX.Element {
