@@ -1,6 +1,7 @@
 import { iosTabOfGroup } from "@repo/features/ios-app-links";
 import { FailureNoticeBars, FrozenWhenHidden } from "@repo/ui-native";
 import { useIsFocused, useRoute } from "expo-router";
+import { useTabPrepared } from "../../../../tab-prepare.js";
 import { OwnTabContext } from "../../../../tab-route.js";
 import { TabStack } from "../../../../tab-stack.js";
 
@@ -15,11 +16,12 @@ export const unstable_settings = {
 export default function TabStackLayout() {
   const { name } = useRoute();
   const shown = useIsFocused();
+  const prepared = useTabPrepared(shown);
 
   return (
     <OwnTabContext value={iosTabOfGroup(name)}>
       <FailureNoticeBars inFront={shown} />
-      <FrozenWhenHidden shown={shown}>
+      <FrozenWhenHidden shown={shown} prepared={prepared}>
         <TabStack />
       </FrozenWhenHidden>
     </OwnTabContext>
