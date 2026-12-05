@@ -12,7 +12,17 @@ import {
   ToastStack,
   type ToastTone,
 } from "@repo/ui";
-import { useEffect, useMemo, useRef } from "react";
+import {
+  createContext,
+  memo,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { copyThroughShell } from "./copy-feedback.js";
 import { failureOfConnection, reportShownFailure, type ShownFailure } from "./failure-report.js";
 import { usePlainLinkNames } from "./tasks/use-link-standing.js";
@@ -208,12 +218,6 @@ export function withdrawToast(subject: string): void {
   closeByHost(subject);
 }
 
-function noticeChip(notice: KeptNotice, links: PlainLinkNames): ToastChip | undefined {
-  if (notice.chip === undefined) return undefined;
-
-  return { ...notice.chip, label: namedPlainLinks(notice.chip.label, links) };
-}
-
 function noticeActions(notice: KeptNotice, toastId: string): React.JSX.Element {
   const { action, details } = notice;
 
@@ -235,6 +239,59 @@ function noticeActions(notice: KeptNotice, toastId: string): React.JSX.Element {
   );
 }
 
+interface ToastLinks {
+  readonly now: () => PlainLinkNames | undefined;
+  readonly hold: (links: PlainLinkNames) => void;
+  readonly tell: () => void;
+  readonly subscribe: (heard: () => void) => () => void;
+}
+
+function toastLinks(): ToastLinks {
+  let held: PlainLinkNames | undefined;
+  const readers = new Set<() => void>();
+
+  return {
+    now: () => held,
+    hold: (links) => {
+      held = links;
+    },
+    tell: () => {
+      for (const reader of readers) reader();
+    },
+    subscribe: (heard) => {
+      readers.add(heard);
+
+      return () => readers.delete(heard);
+    },
+  };
+}
+
+const ToastLinksContext = createContext<ToastLinks | undefined>(undefined);
+
+function ToastLinkNames({ links }: { links: ToastLinks }): null {
+  const names = usePlainLinkNames();
+  links.hold(names);
+  useLayoutEffect(() => links.tell(), [links, names]);
+
+  return null;
+}
+
+function useChipLabel(label: string | undefined): string | undefined {
+  const links = useContext(ToastLinksContext);
+
+  const named = () => {
+    const names = links?.now();
+
+    return label === undefined || names === undefined ? label : namedPlainLinks(label, names);
+  };
+
+  return useSyncExternalStore(links?.subscribe ?? NO_SUBSCRIPTION, named, named);
+}
+
+function NO_SUBSCRIPTION(): () => void {
+  return () => undefined;
+}
+
 function NoticeToast({
   toast,
   notice,
@@ -242,8 +299,14 @@ function NoticeToast({
   toast: StandingToast<ToastData>;
   notice: KeptNotice;
 }): React.JSX.Element {
-  const links = usePlainLinkNames();
-  const chip = useMemo(() => noticeChip(notice, links), [notice, links]);
+  const label = useChipLabel(notice.chip?.label);
+
+  const chip = useMemo(
+    () =>
+      notice.chip === undefined || label === undefined ? undefined : { ...notice.chip, label },
+    [notice.chip, label],
+  );
+
   const actions = useMemo(() => noticeActions(notice, toast.id), [notice, toast.id]);
 
   return (
@@ -262,15 +325,21 @@ function NoticeToast({
   );
 }
 
-function ToastCard({ toast }: { toast: StandingToast<ToastData> }): React.JSX.Element | null {
+const ToastCard = memo(function ToastCard({
+  toast,
+}: {
+  toast: StandingToast<ToastData>;
+}): React.JSX.Element | null {
   const notice = toast.data?.notice;
 
   if (notice === undefined) return null;
 
   return <NoticeToast toast={toast} notice={notice} />;
-}
+});
 
 export function ToastHost(): React.JSX.Element {
+  const [links] = useState(toastLinks);
+
   useEffect(() => {
     for (const [id, standing] of kept) {
       if (!standing.leaving) toastManager.add({ id, ...toastOptions(id, standing.notice) });
@@ -280,8 +349,11 @@ export function ToastHost(): React.JSX.Element {
   }, []);
 
   return (
-    <ToastStack manager={toastManager} label={STACK_LABEL}>
-      {(toast) => <ToastCard key={toast.id} toast={toast} />}
-    </ToastStack>
+    <ToastLinksContext value={links}>
+      <ToastLinkNames links={links} />
+      <ToastStack manager={toastManager} label={STACK_LABEL}>
+        {(toast) => <ToastCard key={toast.id} toast={toast} />}
+      </ToastStack>
+    </ToastLinksContext>
   );
 }
