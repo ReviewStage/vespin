@@ -6,39 +6,25 @@
   --ui-display-hero-tracking: -0.02em;
 
   --ui-display-landing-size: 3.75rem;
-  --ui-display-landing-size-narrow: clamp(2rem, 8.6cqw, 2.3rem);
-  --ui-display-landing-leading: 1.02;
+  --ui-display-landing-size-narrow: 2.25rem;
+  --ui-display-landing-leading: 1.03;
   --ui-display-landing-weight: 700;
-  --ui-display-landing-tracking: -0.02em;
-  --ui-display-feature-size: 2.5rem;
-  --ui-display-feature-size-narrow: 1.75rem;
+  --ui-display-landing-tracking: -0.01em;
+  --ui-display-feature-size: 2.75rem;
+  --ui-display-feature-size-narrow: 1.875rem;
   --ui-display-feature-leading: 1.04;
-  --ui-display-lead-size: 1.0625rem;
-  --ui-display-lead-size-narrow: 0.96875rem;
+  --ui-display-lead-size: 1.125rem;
+  --ui-display-lead-size-narrow: 1rem;
   --ui-display-lead-leading: 1.55;
 
-  --ui-display-landing-face: var(--ui-font-display);
-  --ui-display-landing-title-size: 3.75rem;
-  --ui-display-landing-hero-size: clamp(2.65rem, 4.7cqw, 4.35rem);
-  --ui-display-landing-title-leading: 0.97;
-  --ui-display-landing-title-weight: 600;
+  --ui-display-landing-face: var(--ui-font-sans);
+  --ui-display-landing-title-size: 4rem;
+  --ui-display-landing-hero-size: clamp(2.85rem, 4.35cqw, 4.15rem);
+  --ui-display-landing-title-leading: 1.02;
+  --ui-display-landing-title-weight: 500;
   --ui-display-landing-title-tracking: -0.036em;
-  --ui-display-landing-feature-size: clamp(1.9rem, 2.7cqw, 2.65rem);
+  --ui-display-landing-feature-size: clamp(2rem, 2.7cqw, 2.65rem);
   --ui-display-landing-feature-tracking: -0.03em;
-  --ui-display-landing-subhead-size: 1.125rem;
-  --ui-display-landing-subhead-leading: 1.3;
-  --ui-display-landing-subhead-weight: 600;
-  --ui-display-landing-subhead-tracking: -0.018em;
-
-  --ui-display-landing-mono-size: 0.6875rem;
-  --ui-display-landing-mono-leading: 1.35;
-  --ui-display-landing-mono-tracking: 0.08em;
-  --ui-display-landing-mono-weight: 500;
-  --ui-display-landing-step-size: 1.25rem;
-  --ui-display-landing-step-leading: 1;
-  --ui-display-landing-step-weight: 500;
-  --ui-display-landing-code-size: 0.8125rem;
-  --ui-display-landing-code-leading: 1.4;
 
   --ui-display-landing-edge: inset 0 1px 0
     color-mix(in srgb, var(--ui-color-text-muted) 14%, transparent);
@@ -54,7 +40,6 @@
     color-mix(in srgb, var(--ui-color-accent) 12%, transparent),
     transparent
   );
-  --ui-display-landing-reticle: color-mix(in srgb, var(--ui-color-accent) 32%, transparent);
   --ui-display-landing-reticle-ring: color-mix(in srgb, var(--ui-color-border) 55%, transparent);
 
   --ui-display-window-radius: 0.75rem;
