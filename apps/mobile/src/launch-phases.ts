@@ -10,7 +10,6 @@ export const LAUNCH_PHASE = {
   SCREENS: "screens",
   COMMITTED: "committed",
   ROWS_DRAWN: "rowsDrawn",
-  FRONT_FAILED: "frontFailed",
   KEPT: "kept",
   KEPT_TOLD: "keptTold",
   KEPT_ROWS: "keptRows",
@@ -51,7 +50,6 @@ export function noteHostStarting(): void {
   reached.delete(LAUNCH_PHASE.STARTED);
   reached.delete(LAUNCH_PHASE.COMMITTED);
   reached.delete(LAUNCH_PHASE.ROWS_DRAWN);
-  reached.delete(LAUNCH_PHASE.FRONT_FAILED);
   reached.delete(LAUNCH_PHASE.INBOX);
   reached.delete(LAUNCH_PHASE.KEPT);
   reached.delete(LAUNCH_PHASE.KEPT_TOLD);
