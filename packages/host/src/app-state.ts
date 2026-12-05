@@ -1422,6 +1422,16 @@ export function taskListDelivery(
 
 export type AppStateRead = AppStateSnapshot & { readonly taskList?: TaskListParts };
 
+export function withoutPanelReads(state: AppStateSnapshot): AppStateSnapshot {
+  return {
+    ...state,
+    [LIVE_READ.TRANSCRIPT]: NO_TRANSCRIPTS,
+    [LIVE_READ.HELD_TASK]: NO_KEYS_HELD,
+    [LIVE_READ.MANAGER_CHAT]: NO_KEYS_HELD,
+    [LIVE_READ.MANAGER_CHAT_THREAD]: NO_KEYS_HELD,
+  };
+}
+
 export function withAppStateDelivery(
   held: AppStateSnapshot,
   delivery: AppStateDelivery,
