@@ -243,6 +243,7 @@ export const PRODUCT_SETTINGS_VIEW = {
   PLAN_TEMPLATE: "plan_template",
   WORKSPACE: "workspace",
   ENVIRONMENT: "environment",
+  USAGE: "usage",
   BILLING: "billing",
   CLOUD_SETUP: "cloud_setup",
   ACCOUNT: "account",

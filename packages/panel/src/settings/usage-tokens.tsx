@@ -15,17 +15,14 @@ import {
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
-import { billingTokensQuery, dollarsOf } from "../billing.js";
+import { billingTokensQuery } from "../billing.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 const WORDS = {
-  modelsCaption: (month: string) =>
-    `What agents and their workers read and wrote in ${month}. ≈ is an estimate at list price: tokens run on members' own plans and keys.`,
+  modelsCaption: (month: string) => `What agents and their workers read and wrote in ${month}.`,
   membersCaption: (month: string) => `Each member's agents' tokens in ${month}.`,
   UNKNOWN_MODEL: "Unknown model",
-  NOT_PRICED: "Not priced",
-  PART_NOT_PRICED: "part not priced",
   NONE: "No tokens",
   READING: "tokens",
   READ_FAILED: "Tokens could not be read.",
@@ -43,9 +40,6 @@ interface TokenTotal {
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly cachedInputTokens: number;
-  readonly pricedMicroUsd: number;
-  readonly anyPriced: boolean;
-  readonly anyUnpriced: boolean;
 }
 
 const NO_TOKENS: TokenTotal = {
@@ -53,10 +47,11 @@ const NO_TOKENS: TokenTotal = {
   inputTokens: 0,
   outputTokens: 0,
   cachedInputTokens: 0,
-  pricedMicroUsd: 0,
-  anyPriced: false,
-  anyUnpriced: false,
 };
+
+function tokensRead(total: TokenTotal): number {
+  return total.inputTokens + total.outputTokens;
+}
 
 function totalsBy<Key>(
   rows: readonly TokenRow[],
@@ -72,15 +67,10 @@ function totalsBy<Key>(
       inputTokens: held.inputTokens + row.inputTokens,
       outputTokens: held.outputTokens + row.outputTokens,
       cachedInputTokens: held.cachedInputTokens + row.cachedInputTokens,
-      pricedMicroUsd: held.pricedMicroUsd + (row.listPriceMicroUsd ?? 0),
-      anyPriced: held.anyPriced || row.listPriceMicroUsd !== null,
-      anyUnpriced: held.anyUnpriced || row.listPriceMicroUsd === null,
     });
   }
 
-  return [...totals.entries()].toSorted(
-    (a, b) => b[1].inputTokens + b[1].outputTokens - (a[1].inputTokens + a[1].outputTokens),
-  );
+  return [...totals.entries()].toSorted((a, b) => tokensRead(b[1]) - tokensRead(a[1]));
 }
 
 function tokensWords(total: TokenTotal): string {
@@ -95,8 +85,8 @@ function modelWords(total: TokenTotal): string {
   return `${tokensWords(total)} · ${countWords(total.turns, TERM.TURN, { grouped: true })}`;
 }
 
-function estimateWords(total: TokenTotal): string {
-  return total.anyPriced ? `≈ ${dollarsOf(total.pricedMicroUsd)}` : WORDS.NOT_PRICED;
+function totalWords(total: TokenTotal): string {
+  return `${formatCompact(tokensRead(total))} tokens`;
 }
 
 function TokenTotalRow({
@@ -135,7 +125,7 @@ function ModelsSection({ answer }: { answer: BillingTokensAnswer }): React.JSX.E
 
   return (
     <SettingsSection
-      {...settingsSectionHead(SECTION.BILLING_TOKENS)}
+      {...settingsSectionHead(SECTION.USAGE_TOKENS)}
       caption={WORDS.modelsCaption(formatMonth(answer.month))}
     >
       {models.length === 0 ? (
@@ -146,7 +136,7 @@ function ModelsSection({ answer }: { answer: BillingTokensAnswer }): React.JSX.E
             <TokenTotalRow
               label={model === null ? WORDS.UNKNOWN_MODEL : modelLabel(model)}
               detail={modelWords(total)}
-              value={estimateWords(total)}
+              value={totalWords(total)}
             />
           </Fragment>
         ))
@@ -166,7 +156,7 @@ function MembersSection({
 
   return (
     <SettingsSection
-      {...settingsSectionHead(SECTION.BILLING_TOKEN_MEMBERS)}
+      {...settingsSectionHead(SECTION.USAGE_TOKEN_MEMBERS)}
       caption={WORDS.membersCaption(formatMonth(answer.month))}
     >
       {members.length === 0 ? (
@@ -176,12 +166,8 @@ function MembersSection({
           <Fragment key={userId}>
             <TokenTotalRow
               label={nameOf(userId)}
-              detail={
-                total.anyPriced && total.anyUnpriced
-                  ? `${tokensWords(total)} · ${WORDS.PART_NOT_PRICED}`
-                  : tokensWords(total)
-              }
-              value={estimateWords(total)}
+              detail={tokensWords(total)}
+              value={totalWords(total)}
             />
           </Fragment>
         ))
@@ -205,7 +191,7 @@ export function UsageTokensSections({
 
   if (tokens.data === undefined && tokens.isError) {
     return (
-      <SettingsSection {...settingsSectionHead(SECTION.BILLING_TOKENS)}>
+      <SettingsSection {...settingsSectionHead(SECTION.USAGE_TOKENS)}>
         <ReadFailed
           line={WORDS.READ_FAILED}
           surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
