@@ -3,7 +3,13 @@ import { inboxRowOf } from "@repo/features/inbox-digest";
 import { inboxLineKind, inboxPreview } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
-import { type ManagerPullRequest, managerOverview } from "@repo/features/manager-overview-model";
+import {
+  MANAGER_OVERVIEW_ROWS,
+  MANAGER_OVERVIEW_SECTION,
+  MANAGER_OVERVIEW_WORDS,
+  type ManagerPullRequest,
+  managerOverview,
+} from "@repo/features/manager-overview-model";
 import type { PersonAgent } from "@repo/features/person-page-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { TERM } from "@repo/features/words";
@@ -65,22 +71,22 @@ import { RecentTasks } from "./recent-tasks.js";
 const OVERVIEW = "Overview";
 
 const OVERVIEW_WORDS = {
-  WAITING: "Waiting on you",
-  AGENTS: "Agents",
-  PULL_REQUESTS: "Pull requests",
-  OPEN_TASKS: "Open tasks",
-  DONE: "Done this week",
+  WAITING: MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.WAITING],
+  AGENTS: MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.AGENTS],
+  PULL_REQUESTS: MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.PULL_REQUESTS],
+  OPEN_TASKS: MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.OPEN_TASKS],
+  DONE: MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.DONE],
 } as const;
 
-const WAITING_ROWS = 3;
+const WAITING_ROWS = MANAGER_OVERVIEW_ROWS[MANAGER_OVERVIEW_SECTION.WAITING];
 
-const AGENT_ROWS = 6;
+const AGENT_ROWS = MANAGER_OVERVIEW_ROWS[MANAGER_OVERVIEW_SECTION.AGENTS];
 
-const PULL_REQUEST_ROWS = 5;
+const PULL_REQUEST_ROWS = MANAGER_OVERVIEW_ROWS[MANAGER_OVERVIEW_SECTION.PULL_REQUESTS];
 
-const OPEN_TASK_ROWS = 6;
+const OPEN_TASK_ROWS = MANAGER_OVERVIEW_ROWS[MANAGER_OVERVIEW_SECTION.OPEN_TASKS];
 
-const DONE_ROWS = 4;
+const DONE_ROWS = MANAGER_OVERVIEW_ROWS[MANAGER_OVERVIEW_SECTION.DONE];
 
 const PULL_REQUEST_ROW_CELLS = [
   TASK_ROW_CELL.KEY,

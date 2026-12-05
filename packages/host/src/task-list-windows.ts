@@ -21,7 +21,7 @@ export const TASK_WINDOW = {
   NUMBERS: "numbers",
   PAGE: "page",
   PERSON: "person",
-  MADE_BY_AGENT: "made-by-agent",
+  ABOUT_AGENT: "about-agent",
   RECENT: "recent",
   LIVE: "live",
   WORKSPACE: "workspace",
@@ -48,7 +48,7 @@ export type TaskWindow =
       readonly userId: string;
     }
   | {
-      readonly kind: typeof TASK_WINDOW.MADE_BY_AGENT;
+      readonly kind: typeof TASK_WINDOW.ABOUT_AGENT;
       readonly workspaceId: string | undefined;
       readonly agentId: string;
     }
@@ -140,10 +140,10 @@ export function taskWindowWhere(
           eq(task.ownerId, window.userId),
         ),
       );
-    case TASK_WINDOW.MADE_BY_AGENT:
+    case TASK_WINDOW.ABOUT_AGENT:
       return and(
         inWorkspace(window.workspaceId, (id) => eq(task.workspaceId, id)),
-        eq(task.origin?.agentId, window.agentId),
+        or(eq(task.origin?.agentId, window.agentId), eq(task.manager?.agentId, window.agentId)),
       );
     case TASK_WINDOW.RECENT:
       return or(gte(task.createdAt, window.since), taskOpen(task));

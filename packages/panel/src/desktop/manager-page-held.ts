@@ -1,13 +1,6 @@
+import { MANAGER_VIEW, type ManagerView } from "@repo/features/manager-overview-model";
 import { ConversationPlace } from "@repo/ui/conversation";
 import { Store } from "@tanstack/react-store";
-
-export const MANAGER_VIEW = {
-  OVERVIEW: "overview",
-  MESSAGES: "messages",
-  INBOX: "inbox",
-} as const;
-
-export type ManagerView = (typeof MANAGER_VIEW)[keyof typeof MANAGER_VIEW];
 
 export const THREAD_PANE_OPENS_AT = 420;
 
