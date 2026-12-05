@@ -141,3 +141,23 @@ test("A navigation that never drew leaves a later press timed to its own page", 
   assert.ok(span !== undefined);
   assert.equal(span.endedAt - span.startedAt, PRESSED_AGO_MS);
 });
+
+test("A press still ends at its page's paint when later navigations pass the records kept", async () => {
+  observeFrames();
+  const spans: PanelSpan[] = [];
+  const uninstall = installPanelSpanRecorder((span) => spans.push(span));
+  const startTime = performance.now() - PRESSED_AGO_MS;
+
+  pressRow(startTime);
+  notePlaceAsked();
+  paintTimed({ startTime, processingEnd: performance.now() });
+
+  for (let asked = 0; asked < 10; asked += 1) notePlaceAsked();
+  notePlaceDrawn();
+  await settled(spans);
+  uninstall();
+
+  const [span] = spans;
+  assert.ok(span !== undefined);
+  assert.ok((span.attributes()[PANEL_SPAN_ATTRIBUTE.PRESS_PAGE_WAIT] ?? 0) > 0);
+});

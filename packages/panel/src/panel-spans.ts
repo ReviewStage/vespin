@@ -353,7 +353,8 @@ export function notePlaceAsked(): void {
 }
 
 export function notePlaceDrawn(): void {
-  const drawn = placeDraws.filter((draw) => draw.drawnAt === undefined);
+  const awaited = new Set([...placeDraws, ...pressesAwaitingPage.map((each) => each.draw)]);
+  const drawn = [...awaited].filter((draw) => draw.drawnAt === undefined);
 
   if (drawn.length === 0) return;
   const drawnAt = performance.now();
