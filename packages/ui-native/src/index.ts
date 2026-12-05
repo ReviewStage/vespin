@@ -225,8 +225,6 @@ export {
   WordsField,
 } from "./form-rows.js";
 
-export { FrozenWhenHidden, useHeldWhileHidden } from "./frozen-when-hidden.js";
-
 export { GlassBar, GlassDock, useDockRoom } from "./glass-bar.js";
 
 export {

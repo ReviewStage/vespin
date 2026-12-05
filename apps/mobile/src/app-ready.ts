@@ -20,7 +20,7 @@ import { atForeground } from "@repo/runtime/effect";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import { File, Paths } from "expo-file-system";
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState, Settings } from "react-native";
 import { finishLaunchTrace } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
@@ -63,10 +63,6 @@ let signedInAt: number | undefined;
 let leftSinceSignIn = false;
 
 let stopWatching: () => void = () => undefined;
-
-let readyClaims = 0;
-
-const claimListeners = new Set<() => void>();
 
 const RIG_READY_FILE = `file://${hostStateRootIn(Paths.document.uri)}/busy-account/app-ready.json`;
 
@@ -180,24 +176,6 @@ function sinceProcessStart(ms: number): number | undefined {
   }
 }
 
-function hearClaims(listener: () => void): () => void {
-  claimListeners.add(listener);
-
-  return () => {
-    claimListeners.delete(listener);
-  };
-}
-
-function shiftClaims(by: number): void {
-  readyClaims += by;
-
-  for (const listener of claimListeners) listener();
-}
-
-function unclaimed(): boolean {
-  return readyClaims === 0;
-}
-
 export function noteSignedIn(): void {
   stopWatching();
   signedInAt = performance.now();
@@ -217,10 +195,10 @@ export function noteSignedIn(): void {
   };
 }
 
-function useReadyCount(
+export function useAppReadyCount(
   shown: boolean,
   landing: ProductLanding | undefined,
-  rowsKept: boolean | undefined,
+  rowsKept?: boolean,
 ): void {
   const count = useHostCount();
 
@@ -333,7 +311,6 @@ function useReadyCount(
     const native = after === PRODUCT_READY_AFTER.LAUNCH ? sinceProcessStart(0) : undefined;
 
     if (after === PRODUCT_READY_AFTER.LAUNCH) finishLaunchTrace(elapsed, activeAt);
-    const marks = launchMarks(landing);
 
     if (launchBusyAccount()) {
       new File(RIG_READY_FILE).writeSync(
@@ -347,7 +324,6 @@ function useReadyCount(
           kept_rows_ms: phase(LAUNCH_PHASE.KEPT_ROWS),
           active_ms: activeAt,
           first_rows: firstShownKept ? PRODUCT_FIRST_ROWS.KEPT : PRODUCT_FIRST_ROWS.FEED,
-          landing: marks.landing,
         }),
       );
     }
@@ -382,44 +358,9 @@ function useReadyCount(
       ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),
       first_rows: firstShownKept ? PRODUCT_FIRST_ROWS.KEPT : PRODUCT_FIRST_ROWS.FEED,
       ready_after: after,
-      ...marks,
+      ...launchMarks(landing),
     });
   }, [count, shown, landing, active, keptRows, splashGone, rowsDrawn]);
-}
-
-export function useAppReadyCount(
-  shown: boolean,
-  landing: ProductLanding | undefined,
-  rowsKept?: boolean,
-): void {
-  useLayoutEffect(() => {
-    shiftClaims(1);
-
-    return () => shiftClaims(-1);
-  }, []);
-
-  useReadyCount(shown, landing, rowsKept);
-}
-
-export function useAppReadyFallback(waiting: boolean): void {
-  const open = useSyncExternalStore(hearClaims, unclaimed) && !waiting;
-  const [settled, settle] = useState(false);
-
-  useEffect(() => {
-    if (!open) {
-      settle(false);
-
-      return undefined;
-    }
-
-    const frame = requestAnimationFrame(() => settle(unclaimed()));
-
-    return () => cancelAnimationFrame(frame);
-  }, [open]);
-
-  const shown = open && settled;
-
-  useReadyCount(shown, shown ? PRODUCT_LANDING.OTHER : undefined, undefined);
 }
 
 export function useAppNotReadyCount(signedIn: boolean): void {

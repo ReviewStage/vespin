@@ -79,9 +79,3 @@ export function useOwedChiefOpening(segments: readonly string[]): void {
     else router.push(chiefRoute(chiefId));
   }, [listed, chiefId, router, pickAgent]);
 }
-
-export function useChiefOpeningOwed(segments: readonly string[]): boolean {
-  const { agent, listed } = useChiefOfStaff(useTasksWorkspace()?.id);
-
-  return owed && onAgentsList(segments) === true && !(listed && agent === undefined);
-}
