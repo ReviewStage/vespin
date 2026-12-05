@@ -7,7 +7,7 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - assertVisible: "Weekly digest email"
 - waitForAnimationToEnd
 - runFlow:
@@ -44,7 +44,7 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - runFlow:
     file: subflows/open-row.yaml
     env:

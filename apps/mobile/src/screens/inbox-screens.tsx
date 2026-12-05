@@ -236,7 +236,6 @@ import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
-import { releaseSplashForLanding } from "../splash.js";
 import { TabColumns, useShowSidebarAct } from "../split-columns.js";
 import { SPLIT_TAB, STAYS_PAGE, useHandToSplit, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
@@ -264,7 +263,7 @@ import {
 import { clearDue, dueItemIds, InboxFeedList } from "./inbox-feed.js";
 import { useRemind } from "./inbox-remind.js";
 
-const MANAGER_THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
+const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
 const INBOX_TITLE = IOS_PLACE_WORDS.INBOX;
 
@@ -1457,15 +1456,6 @@ type InboxHeld = {
   readonly feedView: FeedViewChoice;
 };
 
-function useInboxLandingDrawn(listed: boolean, held: HeldStanding): void {
-  const drawn = listed || held !== HELD_STANDING.NEVER;
-
-  useEffect(() => {
-    if (drawn) releaseSplashForLanding();
-  }, [drawn]);
-  useEffect(() => releaseSplashForLanding, []);
-}
-
 function useInboxScreen(
   { agent, search, setSearch, remind, scope }: InboxHeld,
   look: ScopeLook,
@@ -1489,7 +1479,6 @@ function useInboxScreen(
   });
 
   useAppReadyCount(listing.listed.length > 0 || standingHolds(listing.held));
-  useInboxLandingDrawn(listing.listed.length > 0, listing.held);
   const acts = useInboxActs();
   const scopes = scopeSegments(show, choose, look);
   const selecting = useInboxChoosing();
@@ -1743,7 +1732,6 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
   const hostActs = useHostActs();
 
   useAppReadyCount(shown.held > 0 || standingHolds(shown.inbox));
-  useInboxLandingDrawn(shown.held > 0, shown.inbox);
 
   const markAll = () => {
     const items = shown.unread.flatMap((entry) =>

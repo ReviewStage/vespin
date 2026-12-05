@@ -127,7 +127,7 @@ import { InboxItemBox } from "./inbox-item-box.js";
 import type { RemindMenu, useRemind } from "./inbox-remind.js";
 import { ChatThreadBox } from "./manager-thread-screens.js";
 
-const MANAGER_THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
+const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
 const UNNAMED_MANAGER = "Manager";
 

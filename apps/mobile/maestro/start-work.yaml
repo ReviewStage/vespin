@@ -10,7 +10,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - scrollUntilVisible:
     element: "Ask your Chief of Staff to start work."
     direction: DOWN
@@ -65,7 +65,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - scrollUntilVisible:
     element: "No tasks"
     direction: DOWN

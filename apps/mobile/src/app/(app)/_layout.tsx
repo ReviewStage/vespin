@@ -11,7 +11,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useIsFocused } from "expo-router";
-import { type ReactElement, type ReactNode, useEffect } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useChiefAsksSignOut } from "../../agents/chief-ask.js";
 import { useComposerDraftsSignOut } from "../../agents/composer-drafts.js";
 import { useHandedAgentSignOut } from "../../agents/handed-agent.js";
@@ -36,7 +36,6 @@ import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
 import { useSetupGate } from "../../setup/use-setup-gate.js";
 import { ShareSheetSnapshot, useShareSheet } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
-import { releaseSplashForLanding } from "../../splash.js";
 import { useHoldPlacesStanding } from "../../split-columns.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
@@ -138,10 +137,6 @@ export default function GuardedScreens() {
   const gate = useSetupGate(app);
   const tabsStand = app && gate === SETUP_GATE.NONE;
   useHoldPlacesStanding(tabsStand && !launchSharePage() && !launchPillField());
-
-  useEffect(() => {
-    if (!tabsStand) releaseSplashForLanding();
-  }, [tabsStand]);
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const colors = useColors();

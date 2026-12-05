@@ -12,6 +12,10 @@ onFlowComplete:
           clearState: true
           arguments:
             fixture: inbox
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Inbox
       - extendedWaitUntil:
           visible: "Release manager"
           timeout: 30000
@@ -21,7 +25,7 @@ onFlowComplete:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Home
+            TAB: Tasks
       - tapOn: "Weekly digest email"
       - assertVisible: "Created by .*"
       - waitForAnimationToEnd
