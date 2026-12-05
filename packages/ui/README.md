@@ -281,8 +281,7 @@ rule takes no suppression.
   stop, open externally, "Open on GitHub", ...) and the one glyph that stands
   for it. A screen asks for `GLYPH.TASK` and picks no drawing. A concept has one
   glyph and a glyph one concept: `CircleDot` is a GitHub issue and nothing else,
-  and a state wears its own (`SETTLED`, `FAILED`, `DISMISSED`).
-  `glyph-registry.test.ts` holds no two concepts to the same mark. A glyph a
+  and a state wears its own (`SETTLED`, `FAILED`, `DISMISSED`). A glyph a
   screen needs that no concept names is a new row there.
 - **Three seats and one more.** `ICON_SIZE`: `SMALL` 12px beside a caption's
   words, `MEDIUM` 16px in a button, a tab, a chip, and a menu row, `LARGE` 20px
