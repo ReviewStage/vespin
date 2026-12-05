@@ -329,6 +329,7 @@
     "./pull-request-moved-live": "./src/pull-request-moved-live.js",
     "./changed-files": "./src/changed-files.js",
     "./diff-hunks": "./src/diff-hunks.js",
+    "./diff-threads": "./src/diff-threads.js",
     "./provider-key-wire": "./src/provider-key-wire.js",
     "./inbox-push-wire": "./src/inbox-push-wire.js",
     "./push-device-wire": "./src/push-device-wire.js",
