@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { HeapProfiler } from "node:inspector";
 import { Session } from "node:inspector/promises";
 import { findSourceMap } from "node:module";
@@ -104,11 +104,12 @@ const { values: flags } = parseArgs({
     "sample-for": { type: "string", default: "60" },
     "sample-interval": { type: "string", default: "32768" },
     snapshots: { type: "boolean", default: false },
+    state: { type: "string" },
     out: { type: "string", default: path.join(tmpdir(), "host-load.json") },
   },
 });
 
-type NumberFlag = Exclude<keyof typeof flags, "snapshots" | "out">;
+type NumberFlag = Exclude<keyof typeof flags, "snapshots" | "state" | "out">;
 
 function refused(name: string, wants: string): never {
   throw new Error(`host-load: --${name} must be ${wants}`);
@@ -222,17 +223,21 @@ let loopNow = createHistogram();
 
 let loopTickAt = performance.now();
 
-let harnessWorking = false;
+let harnessDepth = 0;
 
-const loopTicks = setInterval(() => {
-  const now = performance.now();
-  const delay = Math.max(1, Math.round((now - loopTickAt - LOOP_RESOLUTION_MS) * 1e6));
+function loopDelayRecorded(now: number): void {
+  const delay = Math.round((now - loopTickAt - LOOP_RESOLUTION_MS) * 1e6);
   loopTickAt = now;
 
-  if (harnessWorking) return;
-  loopByPhase.get(phaseAt(now - startedAt))?.record(delay);
-  loopNow.record(delay);
-}, LOOP_RESOLUTION_MS).unref();
+  if (harnessDepth > 0) return;
+  loopByPhase.get(phaseAt(now - startedAt))?.record(Math.max(1, delay));
+  loopNow.record(Math.max(1, delay));
+}
+
+const loopTicks = setInterval(
+  () => loopDelayRecorded(performance.now()),
+  LOOP_RESOLUTION_MS,
+).unref();
 
 interface Span {
   readonly from: number;
@@ -241,34 +246,19 @@ interface Span {
 
 const harnessSpans: Span[] = [];
 
-function harnessPause(): () => void {
-  const from = elapsed();
-  harnessWorking = true;
-
-  return () => {
-    harnessSpans.push({ from, to: elapsed() });
-    harnessWorking = false;
-    loopTickAt = performance.now();
-  };
-}
-
 function aside<A>(work: () => A): A {
-  const resume = harnessPause();
+  const now = performance.now();
+
+  if (harnessDepth === 0 && now - loopTickAt > LOOP_RESOLUTION_MS) loopDelayRecorded(now);
+  harnessDepth += 1;
 
   try {
     return work();
   } finally {
-    resume();
-  }
-}
+    harnessDepth -= 1;
+    harnessSpans.push({ from: now - startedAt, to: elapsed() });
 
-async function asideAwaited<A>(work: () => Promise<A>): Promise<A> {
-  const resume = harnessPause();
-
-  try {
-    return await work();
-  } finally {
-    resume();
+    if (harnessDepth === 0) loopTickAt = performance.now();
   }
 }
 
@@ -685,10 +675,15 @@ const program = Effect.gen(function* () {
   const service = startService();
   yield* Effect.addFinalizer(() => Effect.promise(() => service.stop()));
   const followed = yield* Effect.promise(() => service.ready);
-  const stateRoot = mkdtempSync(path.join(tmpdir(), "host-load-"));
-  yield* Effect.addFinalizer(() =>
-    Effect.sync(() => rmSync(stateRoot, { recursive: true, force: true })),
-  );
+  const stateRoot = flags.state ?? mkdtempSync(path.join(tmpdir(), "host-load-"));
+
+  if (flags.state === undefined) {
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => rmSync(stateRoot, { recursive: true, force: true })),
+    );
+  } else {
+    mkdirSync(stateRoot, { recursive: true });
+  }
 
   const assemblyContext = yield* Layer.build(
     hostAssemblyLayer([]).pipe(
@@ -851,7 +846,7 @@ const program = Effect.gen(function* () {
     );
   })();
 
-  const sampling = setInterval(sample, SAMPLE_EVERY_MS);
+  const sampling = setInterval(() => aside(sample), SAMPLE_EVERY_MS);
   const snapshots: Record<string, string | undefined> = {};
   let allocation: AllocationReport | undefined;
 
@@ -867,13 +862,11 @@ const program = Effect.gen(function* () {
     });
     const profileStarted = performance.now();
     await sleep(PLAN.sampleForMs);
-    allocation = await asideAwaited(async () => {
-      const { profile } = await session.post("HeapProfiler.stopSampling");
-      const ms = performance.now() - profileStarted;
-      session.disconnect();
-
-      return allocationReport(profile.head, ms);
-    });
+    const stopped = aside(() => session.post("HeapProfiler.stopSampling"));
+    const ms = performance.now() - profileStarted;
+    const { profile } = await stopped;
+    session.disconnect();
+    allocation = aside(() => allocationReport(profile.head, ms));
   })();
 
   yield* Effect.promise(async () => {
@@ -886,7 +879,7 @@ const program = Effect.gen(function* () {
     service.load(false);
     snapshots.end = snapshotAt("end");
     await untilElapsed(PLAN.settleMs + PLAN.loadMs + PLAN.tailMs);
-    sample();
+    aside(sample);
     clearInterval(sampling);
     clearInterval(loopTicks);
     await profiled;
