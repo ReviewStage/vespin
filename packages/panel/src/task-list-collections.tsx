@@ -8,6 +8,8 @@ import {
 } from "@repo/features/tasks-model";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import {
+  type AskedRows,
+  askedRows,
   listenToGroups,
   listenToRow,
   type RowHeard,
@@ -614,78 +616,44 @@ function sameNamedAgent(a: NamedAgentRow | undefined, b: NamedAgentRow | undefin
   );
 }
 
-interface AskedRows<Row, Read> {
-  readonly read: Map<string, Read | undefined>;
-  readonly stops: Map<string, () => void>;
-  readonly pick: (row: Row | undefined) => Read | undefined;
-  readonly same: (a: Read | undefined, b: Read | undefined) => boolean;
-}
-
 const countMove = (moves: number): number => moves + 1;
 
-function followAsked<Row extends object, Read>(
-  collection: Collection<Row, string>,
-  asked: AskedRows<Row, Read>,
-  moved: RowHeard,
-): void {
-  for (const [key, read] of asked.read) {
-    if (asked.stops.has(key)) continue;
-
-    const heard = () => {
-      if (!asked.same(asked.read.get(key), asked.pick(collection.get(key)))) moved();
-    };
-
-    asked.stops.set(key, listenToRow(collection, key, heard));
-
-    if (!asked.same(asked.pick(collection.get(key)), read)) moved();
-  }
+function rowReplaced<Row extends object>(change: ChangeMessage<Row, string>): boolean {
+  return change.type !== "update" || change.previousValue !== change.value;
 }
 
-function stopFollowing(asked: Pick<AskedRows<object, unknown>, "stops">): void {
-  for (const stop of asked.stops.values()) stop();
-  asked.stops.clear();
+function namedAgentMoved(change: ChangeMessage<ListedAgent, string>): boolean {
+  return (
+    change.type !== "update" ||
+    !sameNamedAgent(namedAgentOf(change.previousValue), namedAgentOf(change.value))
+  );
+}
+
+function useMovesOf<Row extends object>(rows: AskedRows<Row>): number {
+  const [moves, move] = useReducer(countMove, 0);
+
+  useEffect(() => rows.listen(move), [rows]);
+
+  return moves;
 }
 
 export function useTaskListRows(typedNames: TaskNames = NO_NAMES_TYPED): TaskListRows {
-  const collections = useTaskListCollections();
-
-  const asked = useRef<{
-    tasks: AskedRows<TaskSummary, TaskSummary>;
-    agents: AskedRows<ListedAgent, NamedAgentRow>;
-  }>({
-    tasks: { read: new Map(), stops: new Map(), pick: (row) => row, same: Object.is },
-    agents: { read: new Map(), stops: new Map(), pick: namedAgentOf, same: sameNamedAgent },
-  }).current;
-
-  const [moves, moved] = useReducer(countMove, 0);
-  useEffect(() => {
-    followAsked(collections.tasks, asked.tasks, moved);
-    followAsked(collections.agents, asked.agents, moved);
-  });
-  useEffect(
-    () => () => {
-      stopFollowing(asked.tasks);
-      stopFollowing(asked.agents);
-    },
-    [collections, asked],
-  );
+  const { tasks, agents } = useTaskListCollections();
+  const taskRows = useMemo(() => askedRows(tasks, rowReplaced), [tasks]);
+  const agentRows = useMemo(() => askedRows(agents, namedAgentMoved), [agents]);
+  const taskMoves = useMovesOf(taskRows);
+  const agentMoves = useMovesOf(agentRows);
 
   return useMemo(
     () => ({
       task: (taskId: string) => {
-        const row = collections.tasks.get(taskId);
-        asked.tasks.read.set(taskId, row);
+        const row = taskRows.read(taskId);
 
         return row === undefined ? undefined : renamedTask(row, typedNames);
       },
-      agent: (agentId: string) => {
-        const row = namedAgentOf(collections.agents.get(agentId));
-        asked.agents.read.set(agentId, row);
-
-        return row;
-      },
+      agent: (agentId: string) => namedAgentOf(agentRows.read(agentId)),
     }),
-    [collections, asked, typedNames, moves],
+    [taskRows, agentRows, typedNames, taskMoves, agentMoves],
   );
 }
 

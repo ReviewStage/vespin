@@ -71,3 +71,21 @@ test("a reader of asked rows hears only a row it read arriving or moving", () =>
 
   assert.deepEqual(heard, [false, true, false, true]);
 });
+
+test("a reader of asked rows that listens after a row it read moved is told at once", () => {
+  const following = taskListFollowing();
+  const { tasks } = following.collections;
+  const marks = askedRows(tasks, (change) => change.type !== "update");
+
+  following.write(1, { tasks: [] });
+  marks.read("shown");
+  following.write(2, { tasks: [task("shown")] });
+
+  let told = false;
+
+  marks.listen(() => {
+    told = true;
+  });
+
+  assert.equal(told, true);
+});

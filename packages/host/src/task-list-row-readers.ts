@@ -60,17 +60,37 @@ export interface AskedRows<Row extends object> {
   readonly listen: (heard: RowHeard) => () => void;
 }
 
+function changeSince<Row extends object>(
+  key: string,
+  was: Row | undefined,
+  now: Row | undefined,
+): ChangeMessage<Row, string> | undefined {
+  if (now === undefined) return was === undefined ? undefined : { key, type: "delete", value: was };
+
+  if (was === undefined) return { key, type: "insert", value: now };
+
+  return was === now ? undefined : { key, type: "update", value: now, previousValue: was };
+}
+
 export function askedRows<Row extends object>(
   collection: Collection<Row, string>,
   moved: RowMoved<Row>,
 ): AskedRows<Row> {
-  const asked = new Set<string>();
+  const asked = new Map<string, Row | undefined>();
+
+  const movedSinceRead = (): boolean =>
+    [...asked].some(([key, was]) => {
+      const change = changeSince(key, was, collection.get(key));
+
+      return change !== undefined && moved(change);
+    });
 
   return {
     read: (key) => {
-      asked.add(key);
+      const row = collection.get(key);
+      asked.set(key, row);
 
-      return collection.get(key);
+      return row;
     },
     listen: (heard) => {
       const subscription = collection.subscribeChanges(
@@ -79,6 +99,8 @@ export function askedRows<Row extends object>(
         },
         { includeInitialState: false },
       );
+
+      if (movedSinceRead()) heard();
 
       return () => subscription.unsubscribe();
     },
