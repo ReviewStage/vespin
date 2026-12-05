@@ -34,6 +34,7 @@ export type RowFitMeasure =
 
 export interface RowFitState {
   readonly id: string;
+  readonly spared: readonly SparedMark[];
   readonly name: number | undefined;
   readonly room: number | undefined;
   readonly widths: ReadonlyMap<SparedMark, number>;
@@ -66,6 +67,10 @@ function measuredWidth(fit: RowFitState, measure: RowFitMeasure): number | undef
   }
 }
 
+function sameMarks(was: readonly SparedMark[], now: readonly SparedMark[]): boolean {
+  return was.length === now.length && was.every((mark, at) => now[at] === mark);
+}
+
 function withMeasure(fit: RowFitState, measure: RowFitMeasure): RowFitState {
   switch (measure.kind) {
     case FIT_MEASURE.NAME:
@@ -78,7 +83,7 @@ function withMeasure(fit: RowFitState, measure: RowFitMeasure): RowFitState {
 }
 
 export function rowFitOf(id: string): RowFitState {
-  return { id, name: undefined, room: undefined, widths: new Map(), dropped: 0 };
+  return { id, spared: [], name: undefined, room: undefined, widths: new Map(), dropped: 0 };
 }
 
 export function rowFitMeasured(
@@ -89,8 +94,8 @@ export function rowFitMeasured(
 ): RowFitState {
   const base = was.id === id ? was : rowFitOf(id);
 
-  if (measuredWidth(base, measure) === measure.width) return base;
-  const next = withMeasure(base, measure);
+  if (measuredWidth(base, measure) === measure.width && sameMarks(base.spared, spared)) return base;
+  const next = { ...withMeasure(base, measure), spared };
 
   if (next.name === undefined || next.room === undefined) return next;
   const badgeStands = spared.includes(SPARED_MARK.BADGE) && base.dropped === 0;
