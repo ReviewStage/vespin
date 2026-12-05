@@ -1,4 +1,4 @@
-import { Context, Effect } from "effect";
+import { Context, type Effect } from "effect";
 import type { SandboxError } from "../vocabulary.js";
 
 export const SESSION_END = {
@@ -39,24 +39,3 @@ export interface SandboxSessionsService {
 export class SandboxSessions extends Context.Service<SandboxSessions, SandboxSessionsService>()(
   "@repo/sandbox/SandboxSessions",
 ) {}
-
-export function namespacedSandboxSessions(
-  sessions: SandboxSessionsService,
-  namespace: string,
-): SandboxSessionsService {
-  const outer = (session: SandboxSession): SandboxSession => ({
-    ...session,
-    sandboxName: session.sandboxName?.startsWith(namespace)
-      ? session.sandboxName.slice(namespace.length)
-      : session.sandboxName,
-  });
-
-  return {
-    sessionsOf: (name) =>
-      Effect.map(sessions.sessionsOf(`${namespace}${name}`), (read) => read.map(outer)),
-    endedBeforeDelete: (name) =>
-      Effect.map(sessions.endedBeforeDelete(`${namespace}${name}`), (ended) =>
-        "unread" in ended ? ended : { sessions: ended.sessions.map(outer) },
-      ),
-  };
-}

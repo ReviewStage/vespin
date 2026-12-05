@@ -137,9 +137,13 @@ function fileOf(line: string | undefined): string | undefined {
   return bytes.length === 0 || bytes.length > MAX_FILE_BYTES ? undefined : bytes.toString("utf8");
 }
 
-const asRoot = (sandboxName: string, script: string) =>
+const asRoot = (sandboxName: string, script: string, within?: Duration.Duration) =>
   Effect.flatMap(Sandbox, (api) =>
-    api.run(sandboxName, { command: "sudo", args: ["-n", "sh", "-c", script] }),
+    api.run(sandboxName, {
+      command: "sudo",
+      args: ["-n", "sh", "-c", script],
+      ...(within === undefined ? undefined : { within }),
+    }),
   ).pipe(
     Effect.flatMap((ran) =>
       ran.exitCode === 0 ? Effect.succeed(ran.stdout) : Effect.fail(new LoginSandboxFailed()),
@@ -180,50 +184,52 @@ const sandboxDeleted = (sandboxName: string) =>
 const sandboxDeletedLater = (sandboxName: string) =>
   afterResponse("A Google AI plan login's sandbox delete", sandboxDeleted(sandboxName));
 
-const loginStarted = (sandboxName: string, fromBase: AgentBaseSeam) =>
+const loginStarted = (label: string, fromBase: AgentBaseSeam) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
-    yield* fromBase((from) =>
+
+    const { name } = yield* fromBase((from) =>
       api.create({
-        name: sandboxName,
+        label,
         from: { snapshotId: from.snapshotId },
         tags: { [SANDBOX_TAG.PURPOSE]: SANDBOX_TAG.GEMINI_PLAN_LOGIN },
         env: {},
       }),
     );
-    yield* asRoot(sandboxName, agyInstallScript());
 
-    return yield* api.start(sandboxName, {
-      user: AGENT_USER,
-      command: "sh",
-      args: ["-c", loginScript()],
-      cwd: AGY_HOME,
-      env: LOGIN_ENV,
-    });
+    const commandId = yield* Effect.andThen(
+      asRoot(name, agyInstallScript(), LOGIN_LIFETIME),
+      api.start(name, {
+        user: AGENT_USER,
+        command: "sh",
+        args: ["-c", loginScript()],
+        cwd: AGY_HOME,
+        env: LOGIN_ENV,
+      }),
+    ).pipe(Effect.tapError(() => sandboxDeleted(name)));
+
+    return { name, commandId };
   });
 
-const loginProvisioned = (
-  owner: GeminiPlanLoginOwner,
-  sandboxName: string,
-  fromBase: AgentBaseSeam,
-) =>
+const loginProvisioned = (owner: GeminiPlanLoginOwner, label: string, fromBase: AgentBaseSeam) =>
   Effect.gen(function* () {
-    const commandId = yield* Effect.option(loginStarted(sandboxName, fromBase));
+    const started = yield* Effect.option(loginStarted(label, fromBase));
 
-    if (Option.isNone(commandId)) {
+    if (Option.isNone(started)) {
       const settled = yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.REFUSED);
 
       if (settled) yield* planLoginRejected(owner.userId, GEMINI_PLAN_LOGIN.REFUSED);
-      yield* sandboxDeleted(sandboxName);
 
       return;
     }
 
-    const recorded = yield* recordGeminiPlanLoginCommand(owner, commandId.value).pipe(
-      Effect.tapError(() => sandboxDeleted(sandboxName)),
+    const { name, commandId } = started.value;
+
+    const recorded = yield* recordGeminiPlanLoginCommand(owner, name, commandId).pipe(
+      Effect.tapError(() => sandboxDeleted(name)),
     );
 
-    if (!recorded) yield* sandboxDeleted(sandboxName);
+    if (!recorded) yield* sandboxDeleted(name);
   });
 
 export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (

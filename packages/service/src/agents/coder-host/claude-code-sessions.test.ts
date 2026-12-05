@@ -52,6 +52,7 @@ import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provide
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
 import { RUN_STATUS } from "@repo/features/turn-run";
 import { Sandbox, type SandboxCreate } from "@repo/sandbox";
+import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { MESSAGE_CHANNEL, SANDBOX_PROVIDER } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
@@ -104,7 +105,6 @@ import {
   runnerTook,
 } from "../../testing/runner-sandbox-fake.js";
 import { changedAgent } from "../agent-change.js";
-import { ACTIVE_SANDBOX_PROVIDER } from "../agent-sandbox-open.js";
 import { STORED_FILE_OPTION } from "../attached-files.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";

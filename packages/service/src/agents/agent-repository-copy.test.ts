@@ -6,6 +6,7 @@ import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandb
 import { createAgent } from "@repo/database/models/agent-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
+import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { Clock, Effect, Layer, Option } from "effect";
 import {
@@ -22,7 +23,6 @@ import {
   agentCopyStarted,
   agentRepositoryCopyStarted,
 } from "./agent-repository-copy.js";
-import { ACTIVE_SANDBOX_PROVIDER } from "./agent-sandbox-open.js";
 import { recordedSandboxOpen } from "./sandbox-use.js";
 
 const SESSION = "sbs_copy_fixture";

@@ -2,26 +2,27 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { namespacedSandbox } from "./namespaced.js";
-import { BeforeSandboxDelete, type SandboxService } from "./sandbox.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
 
-const NAME = "agent-workspace-seed-fixture";
+const LABEL = "agent-workspace-seed-fixture";
 
-it.effect("a delete under a namespace hands its hook the name its owner kept", () =>
+it.effect("a namespace labels what it creates, and later calls take the provider's id as is", () =>
   Effect.gen(function* () {
-    const beneath: SandboxService = {
-      ...memorySandbox().service,
-      delete: (name) => Effect.flatMap(BeforeSandboxDelete, (hook) => hook(name)),
-    };
+    const memory = memorySandbox();
+    const namespaced = namespacedSandbox(memory.service, "pv000000-");
 
-    const handed: string[] = [];
+    const created = yield* namespaced.create({
+      label: LABEL,
+      from: { blank: true },
+      tags: {},
+      env: {},
+    });
 
-    yield* namespacedSandbox(beneath, "pv000000-")
-      .delete(NAME)
-      .pipe(
-        Effect.provideService(BeforeSandboxDelete, (name) => Effect.sync(() => handed.push(name))),
-      );
+    assert.equal(created.name, `pv000000-${LABEL}`);
+    assert.equal((yield* namespaced.get(created.name))?.name, created.name);
 
-    assert.deepEqual(handed, [NAME]);
+    yield* namespaced.delete(created.name);
+
+    assert.deepEqual(memory.state.deleted, [created.name]);
   }),
 );

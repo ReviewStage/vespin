@@ -19,6 +19,7 @@ import { idleAgentSandboxes, recordAgentSandboxOpen } from "../agent-sandboxes.j
 import {
   forgetSessionSnapshot,
   instanceSnapshotOf,
+  openedSessionSandbox,
   recordSessionSnapshot,
   sessionSandboxOf,
   settledSessionSandbox,
@@ -46,7 +47,64 @@ const minting = (made: string[]) =>
     return { provider: FIXTURE_PROVIDER, instanceId };
   });
 
+const openedOrMinted = (made: string[]) => (recorded: string | undefined) =>
+  recorded === undefined
+    ? Effect.map(minting(made), ({ instanceId }) => ({ instanceId, created: true }))
+    : Effect.succeed({ instanceId: recorded, created: false });
+
 it.layer(getTestDB())("a session's sandbox instance", (it) => {
+  it.effect(
+    "opened by two racing launches is made once, and the second waits for it and finds it made",
+    () =>
+      Effect.gen(function* () {
+        const { ask } = yield* openSession;
+        const made: string[] = [];
+
+        const opened = yield* Effect.all(
+          [
+            openedSessionSandbox(ask, FIXTURE_PROVIDER, openedOrMinted(made)),
+            openedSessionSandbox(ask, FIXTURE_PROVIDER, openedOrMinted(made)),
+          ],
+          { concurrency: "unbounded" },
+        );
+
+        assert.equal(made.length, 1);
+        assert.deepEqual(
+          opened.map((each) => [each.opened.instanceId, each.opened.created]),
+          [
+            [made[0], true],
+            [made[0], false],
+          ],
+        );
+      }),
+  );
+
+  it.effect("opened anew moves the record to the new instance and keeps its saved snapshot", () =>
+    Effect.gen(function* () {
+      const { ask } = yield* openSession;
+      const made: string[] = [];
+      const first = yield* openedSessionSandbox(ask, FIXTURE_PROVIDER, openedOrMinted(made));
+      const at = new Date("2026-12-04T12:05:00Z");
+      yield* recordSessionSnapshot(ask.sessionId, first.opened.instanceId, "snap_saved", at);
+
+      const moved = yield* openedSessionSandbox(ask, FIXTURE_PROVIDER, () =>
+        openedOrMinted(made)(undefined),
+      );
+
+      assert.equal(moved.replaced, first.opened.instanceId);
+      assert.deepEqual(
+        yield* sessionSandboxOf(ask.sessionId),
+        Option.some({
+          agentId: ask.agentId,
+          provider: FIXTURE_PROVIDER,
+          instanceId: made[1],
+          snapshotId: "snap_saved",
+          snapshotAt: at,
+        }),
+      );
+    }),
+  );
+
   it.effect("settled by two racing launches is made once, and both launches get it", () =>
     Effect.gen(function* () {
       const { ask } = yield* openSession;
@@ -146,52 +204,57 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
       }),
   );
 
-  it.effect("keeps a snapshot only for the instance it holds, and forgets only that snapshot", () =>
-    Effect.gen(function* () {
-      const { ask } = yield* openSession;
-      const made: string[] = [];
+  it.effect(
+    "keeps a snapshot only for its instance, answers the one it replaced, and forgets only that",
+    () =>
+      Effect.gen(function* () {
+        const { ask } = yield* openSession;
+        const made: string[] = [];
 
-      const { instanceId } = yield* settledSessionSandbox(ask, FIXTURE_PROVIDER, minting(made));
+        const { instanceId } = yield* settledSessionSandbox(ask, FIXTURE_PROVIDER, minting(made));
 
-      assert.equal(
-        yield* recordSessionSnapshot(
-          ask.sessionId,
-          "m_replaced",
-          "snap_stale",
-          new Date("2026-12-04T12:00:00Z"),
-        ),
-        false,
-      );
-      assert.equal(
-        yield* recordSessionSnapshot(
-          ask.sessionId,
-          instanceId,
-          "snap_first",
-          new Date("2026-12-04T12:00:00Z"),
-        ),
-        true,
-      );
-      yield* recordSessionSnapshot(
-        ask.sessionId,
-        instanceId,
-        "snap_second",
-        new Date("2026-12-04T12:00:00Z"),
-      );
-      yield* forgetSessionSnapshot(ask.sessionId, "snap_first");
+        assert.deepEqual(
+          yield* recordSessionSnapshot(
+            ask.sessionId,
+            "m_replaced",
+            "snap_stale",
+            new Date("2026-12-04T12:00:00Z"),
+          ),
+          { kept: false },
+        );
+        assert.deepEqual(
+          yield* recordSessionSnapshot(
+            ask.sessionId,
+            instanceId,
+            "snap_first",
+            new Date("2026-12-04T12:00:00Z"),
+          ),
+          { kept: true, replaced: undefined },
+        );
+        assert.deepEqual(
+          yield* recordSessionSnapshot(
+            ask.sessionId,
+            instanceId,
+            "snap_second",
+            new Date("2026-12-04T12:00:00Z"),
+          ),
+          { kept: true, replaced: "snap_first" },
+        );
+        yield* forgetSessionSnapshot(ask.sessionId, "snap_first");
 
-      assert.deepEqual(
-        yield* instanceSnapshotOf(ask.agentId, instanceId),
-        Option.some({ sessionId: ask.sessionId, snapshotId: "snap_second" }),
-      );
+        assert.deepEqual(
+          yield* instanceSnapshotOf(ask.agentId, instanceId),
+          Option.some({ sessionId: ask.sessionId, snapshotId: "snap_second" }),
+        );
 
-      yield* forgetSessionSnapshot(ask.sessionId, "snap_second");
+        yield* forgetSessionSnapshot(ask.sessionId, "snap_second");
 
-      assert.deepEqual(yield* instanceSnapshotOf(ask.agentId, instanceId), Option.none());
-    }),
+        assert.deepEqual(yield* instanceSnapshotOf(ask.agentId, instanceId), Option.none());
+      }),
   );
 
   it.effect(
-    "reads as idle only a live sandbox of a swept provider, last used between the bounds and not put away since",
+    "reads as idle only a live sandbox of a swept provider, last used between the bounds, or with no lower bound before the upper, and not put away since",
     () =>
       Effect.gen(function* () {
         const opened = (at: string) =>
@@ -217,7 +280,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         const putAway = (sandbox: { sandboxName: string; sessionId: string }, at: string) =>
           recordSessionSnapshot(sandbox.sessionId, sandbox.sandboxName, "snap_saved", new Date(at));
 
-        yield* opened("2026-12-04T11:40:00Z");
+        const old = yield* opened("2026-12-04T11:40:00Z");
         const idle = yield* opened("2026-12-04T11:52:00Z");
         yield* opened("2026-12-04T11:57:00Z");
         yield* putAway(yield* opened("2026-12-04T11:53:00Z"), "2026-12-04T11:54:00Z");
@@ -239,6 +302,15 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         );
 
         assert.deepEqual(read, [resumed, idle]);
+
+        const unbounded = yield* idleAgentSandboxes(
+          new Date("2026-12-04T11:55:00Z"),
+          undefined,
+          10,
+          [PROVIDER.VERCEL],
+        );
+
+        assert.deepEqual(unbounded, [old, resumed, idle]);
       }),
   );
 });

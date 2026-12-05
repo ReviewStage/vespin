@@ -1,7 +1,8 @@
 import { eq, inArray } from "drizzle-orm";
-import { Effect, type Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { agentTable } from "../schemas/agent.js";
 import { sandboxOwnerTable } from "../schemas/sandbox-owner.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 
@@ -58,8 +59,33 @@ const findOwners = SqlSchema.findAll({
     ),
 });
 
+const findAgentOwner = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ organizationId: Schema.String, userId: Schema.String }),
+  execute: (agentId) =>
+    Database.use((db) =>
+      db
+        .select({ organizationId: agentTable.organizationId, userId: agentTable.userId })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId))
+        .limit(1),
+    ),
+});
+
 export function recordSandboxOwner(owner: SandboxOwner): AgentStoreEffect<void> {
   return insertOwner(owner);
+}
+
+export function recordAgentSandboxOwner(
+  sandboxName: string,
+  agentId: string,
+  createdAt: Date,
+): AgentStoreEffect<boolean> {
+  return Effect.flatMap(findAgentOwner(agentId), (owner) =>
+    Option.isNone(owner)
+      ? Effect.succeed(false)
+      : Effect.as(insertOwner({ sandboxName, agentId, ...owner.value, createdAt }), true),
+  );
 }
 
 export function sandboxOwner(sandboxName: string): AgentStoreEffect<Option.Option<SandboxOwner>> {

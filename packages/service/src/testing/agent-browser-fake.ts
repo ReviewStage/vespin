@@ -12,9 +12,9 @@ import {
   type SandboxStatus,
   SandboxUnavailable,
 } from "@repo/sandbox";
+import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { type Cause, Effect, Layer, Option, Predicate, Queue, Ref, Schema, Stream } from "effect";
-import { ACTIVE_SANDBOX_PROVIDER } from "../agents/agent-sandbox-open.js";
 import {
   AgentBrowser,
   BROWSER_UNREACHABLE,
@@ -247,24 +247,23 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
     ...memorySandbox().service,
     get: (asked) =>
       refused() ?? Effect.succeed(asked === name && status !== undefined ? listed() : undefined),
-    getOrCreate: (ask, onCreate) =>
+    getOrCreate: (ask) =>
       refused() ??
       resumeRefused() ??
       (scenario.snapshotGone === true && status !== SANDBOX_STATUS.RUNNING
-        ? Effect.promise(async () => {
+        ? Effect.sync(() => {
             creates.push(ask);
             status = SANDBOX_STATUS.RUNNING;
             current = FAKE_SANDBOX.CREATED_SESSION;
             browserUp = false;
-            await onCreate?.(listed());
 
-            return listed();
+            return { sandbox: listed(), created: true };
           })
         : Effect.andThen(
             Effect.sync(() => {
-              name = ask.name;
+              name = ask.id ?? ask.label;
             }),
-            resumed(),
+            Effect.map(resumed(), (sandbox) => ({ sandbox, created: false })),
           )),
     run: (target, ask) =>
       refused() ??
