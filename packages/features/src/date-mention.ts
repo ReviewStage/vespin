@@ -673,8 +673,15 @@ export function dateToday(now: number, zone: string): string | undefined {
   return today === undefined ? undefined : isoDay(today);
 }
 
+let zoneRead: { readonly offset: number; readonly zone: string } | undefined;
+
 export function readerZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const offset = new Date().getTimezoneOffset();
+
+  if (zoneRead?.offset !== offset)
+    zoneRead = { offset, zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+
+  return zoneRead.zone;
 }
 
 export const timeZoneSchema = Schema.String.check(
