@@ -12,17 +12,12 @@ import {
   type AgentSender,
   type AgentStandingCall,
   type AgentTranscriptMessage,
+  VOICE_SPEAKER,
+  type VoiceSpeaker,
 } from "./agent-wire.js";
 
-const CALL_SPEAKER = {
-  CALLER: "caller",
-  VOICE: "voice",
-} as const;
-
-type CallSpeaker = (typeof CALL_SPEAKER)[keyof typeof CALL_SPEAKER];
-
 export interface SpokenLine {
-  readonly speaker: CallSpeaker;
+  readonly speaker: VoiceSpeaker;
   readonly callId: string;
   readonly fromMs: number | undefined;
   readonly toMs: number | undefined;
@@ -46,15 +41,15 @@ export function spokenLineOf(message: Row): SpokenLine | undefined {
 
   const at = { callId, fromMs: offsetOf(metadata, "from_ms"), toMs: offsetOf(metadata, "to_ms") };
 
-  if (message.role === MESSAGE_ROLE.USER) return { speaker: CALL_SPEAKER.CALLER, ...at };
+  if (message.role === MESSAGE_ROLE.USER) return { speaker: VOICE_SPEAKER.CALLER, ...at };
 
   return message.role === MESSAGE_ROLE.ASSISTANT && metadata.author === MESSAGE_AUTHOR.VOICE_MODEL
-    ? { speaker: CALL_SPEAKER.VOICE, ...at }
+    ? { speaker: VOICE_SPEAKER.VOICE, ...at }
     : undefined;
 }
 
 export function isVoiceLine(message: Row): boolean {
-  return spokenLineOf(message)?.speaker === CALL_SPEAKER.VOICE;
+  return spokenLineOf(message)?.speaker === VOICE_SPEAKER.VOICE;
 }
 
 export function isAgentTurn(message: Row): boolean {
@@ -150,7 +145,7 @@ function spansOf(
       spans.set(spoken.callId, held);
       held.closesIn = row.id;
 
-      if (held.callerLine === undefined && spoken.speaker === CALL_SPEAKER.CALLER) {
+      if (held.callerLine === undefined && spoken.speaker === VOICE_SPEAKER.CALLER) {
         held.callerLine = line;
       }
 
