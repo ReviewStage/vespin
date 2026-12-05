@@ -107,7 +107,7 @@ interface PressTimed {
   readonly processingEnd: number;
 }
 
-let placeDraw: PlaceDraw | undefined;
+const placeDraws: PlaceDraw[] = [];
 
 const pressesAwaitingPage: { readonly press: PressTimed; readonly draw: PlaceDraw }[] = [];
 
@@ -271,12 +271,9 @@ function recordRowPress(press: PressTimed, pagePaintedAt: number): void {
 }
 
 function placeAskedBy(press: PressTimed): PlaceDraw | undefined {
-  const draw = placeDraw;
-
-  if (draw === undefined) return undefined;
-  const asked = draw.askedAt >= press.startTime && draw.askedAt <= press.processingEnd;
-
-  return asked ? draw : undefined;
+  return placeDraws.findLast(
+    (draw) => draw.askedAt >= press.startTime && draw.askedAt <= press.processingEnd,
+  );
 }
 
 function settleRowPress(press: PressTimed): void {
@@ -329,7 +326,7 @@ function timeRowPresses(): () => void {
     stopListening();
     awaitedPresses.length = 0;
     pressesAwaitingPage.length = 0;
-    placeDraw = undefined;
+    placeDraws.length = 0;
   };
 }
 
@@ -350,21 +347,26 @@ export function installPanelSpanRecorder(installed: PanelSpanRecorder): () => vo
 
 export function notePlaceAsked(): void {
   if (recorder === undefined) return;
+  placeDraws.push({ askedAt: performance.now() });
 
-  if (placeDraw !== undefined && placeDraw.drawnAt === undefined) return;
-  placeDraw = { askedAt: performance.now() };
+  if (placeDraws.length > PRESSES_AWAITED) placeDraws.shift();
 }
 
 export function notePlaceDrawn(): void {
-  const draw = placeDraw;
+  const drawn = placeDraws.filter((draw) => draw.drawnAt === undefined);
 
-  if (draw === undefined || draw.drawnAt !== undefined) return;
-  draw.drawnAt = performance.now();
+  if (drawn.length === 0) return;
+  const drawnAt = performance.now();
+
+  for (const draw of drawn) draw.drawnAt = drawnAt;
   requestAnimationFrame(() =>
     inNextTask(() => {
       const paintedAt = performance.now();
-      draw.paintedAt = paintedAt;
-      settlePagePresses(draw, paintedAt);
+
+      for (const draw of drawn) {
+        draw.paintedAt = paintedAt;
+        settlePagePresses(draw, paintedAt);
+      }
     }),
   );
 }

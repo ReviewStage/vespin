@@ -565,13 +565,8 @@ function commitNewRoutesAtOnce(router: RoutesShown): void {
     set: (next: MatchesCommit) => {
       given = (draw, expected) => {
         if (sameRoutes(router.state.matches, expected)) return next(draw, expected);
-        const drawn: Promise<boolean>[] = [];
-        flushSync(() => drawn.push(next(() => flushSync(draw), expected)));
-        const [answer] = drawn;
 
-        if (answer === undefined) throw new Error("The router's commit answered nothing.");
-
-        return answer;
+        return flushSync(() => next(() => flushSync(draw), expected));
       };
     },
   });
