@@ -20,6 +20,7 @@ import { atForeground } from "@repo/runtime/effect";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import { File, Paths } from "expo-file-system";
+import { useIsFocused } from "expo-router";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { AppState, Settings } from "react-native";
 import { finishLaunchTrace } from "./crash-reports.js";
@@ -392,13 +393,16 @@ export function useAppReadyCount(
   landing: ProductLanding | undefined,
   rowsKept?: boolean,
 ): void {
+  const inFront = useIsFocused();
+
   useLayoutEffect(() => {
+    if (!inFront) return undefined;
     shiftClaims(1);
 
     return () => shiftClaims(-1);
-  }, []);
+  }, [inFront]);
 
-  useReadyCount(shown, landing, rowsKept);
+  useReadyCount(inFront && shown, inFront ? landing : undefined, rowsKept);
 }
 
 export function useAppReadyFallback(waiting: boolean): void {
