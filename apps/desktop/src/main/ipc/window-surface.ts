@@ -117,9 +117,10 @@ export function windowSurfaceProcedures(
     }),
     [WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_OPEN_SETTINGS]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_OPEN_SETTINGS
-    ].handler(async () => {
-      await dependencies.openExternal(dependencies.notificationSettingsUrl());
+    ].handler(() => {
       dependencies.permissionGuide.paneLeft();
+
+      return dependencies.openExternal(dependencies.notificationSettingsUrl());
     }),
     [WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_REQUEST]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_REQUEST
@@ -144,9 +145,10 @@ export function windowSurfaceProcedures(
     }),
     [WINDOW_SURFACE_ACT_KIND.PERMISSION_PANE_OPEN]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.PERMISSION_PANE_OPEN
-    ].handler(async ({ input }) => {
-      await dependencies.openExternal(GUIDED_PERMISSION_PANE[input.permission]);
+    ].handler(({ input }) => {
       dependencies.permissionGuide.paneOpened(input.permission);
+
+      return dependencies.openExternal(GUIDED_PERMISSION_PANE[input.permission]);
     }),
     [WINDOW_SURFACE_ACT_KIND.PERMISSION_ART]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.PERMISSION_ART

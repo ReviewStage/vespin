@@ -194,7 +194,10 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       }
     },
     report: config.report,
-    openSettings: () => void config.openExternal(appNotificationSettings()),
+    openSettings: () => {
+      permissionGuide.paneLeft();
+      void config.openExternal(appNotificationSettings());
+    },
   });
 
   const callPresence = new CallWindowPresence(callWindow);
