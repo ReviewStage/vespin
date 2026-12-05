@@ -36,9 +36,10 @@ const writeScopes = new Map<string, Map<string, Map<number, string>>>();
 
 export function writeScopeOf(pullRequest: RepositoryPullRequestParams): string {
   const repository = pullRequest.repository.toLowerCase();
-  const ofWorkspace = writeScopes.get(pullRequest.workspaceId) ?? new Map();
+  const ofWorkspace =
+    writeScopes.get(pullRequest.workspaceId) ?? new Map<string, Map<number, string>>();
   writeScopes.set(pullRequest.workspaceId, ofWorkspace);
-  const ofRepository: Map<number, string> = ofWorkspace.get(repository) ?? new Map();
+  const ofRepository = ofWorkspace.get(repository) ?? new Map<number, string>();
   ofWorkspace.set(repository, ofRepository);
   const held = ofRepository.get(pullRequest.number);
 

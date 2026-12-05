@@ -5,5 +5,5 @@ interface MatchParams {
 }
 
 export function placeParamsOf(matches: readonly MatchParams[]): PlaceParams {
-  return Object.assign({}, ...matches.map((match) => match.params));
+  return Object.fromEntries(matches.flatMap((match) => Object.entries(match.params)));
 }
