@@ -1,0 +1,6 @@
+landing@83.15s +0.40s shift -94.2 pt (err 6.88)
+landing@91.08s +0.40s shift -52.1 pt (err 5.27)
+landing@99.15s +0.40s shift -52.1 pt (err 5.87)
+landing@107.15s +0.40s shift -52.1 pt (err 5.13)
+landing@115.30s +0.40s shift -52.1 pt (err 5.18)
+landing@123.28s +0.40s shift -52.1 pt (err 5.38)
