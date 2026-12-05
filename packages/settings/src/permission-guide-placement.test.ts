@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { guidePosition } from "./permission-guide-placement";
+import { guidePosition } from "./permission-guide-placement.js";
 
 const WORK_AREA = { x: 0, y: 25, width: 1512, height: 920 };
 

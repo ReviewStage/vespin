@@ -1,9 +1,9 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { PermissionCoach } from "@repo/settings/mac-permissions";
+import { rectWithin } from "@repo/settings/permission-guide-placement";
 import { NOTIFICATIONS_STATUS, type NotificationsStatus } from "@repo/settings/settings-controls";
 import { Notification, type Rectangle, screen } from "electron";
 import type { PermissionGuideHelper, ScreenRect } from "../native/permission-guide-helper";
-import { rectWithin } from "./permission-guide-placement";
 
 const ANSWER_AWAITED_MS = 60_000;
 const BANNER_GONE_MS = 1500;

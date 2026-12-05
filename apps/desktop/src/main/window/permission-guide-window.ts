@@ -9,6 +9,12 @@ import {
   type PermissionCoach,
 } from "@repo/settings/mac-permissions";
 import {
+  guideIconRect,
+  guidePosition,
+  rectWithin,
+  settingsListPane,
+} from "@repo/settings/permission-guide-placement";
+import {
   BrowserWindow,
   type NativeImage,
   type Rectangle,
@@ -17,12 +23,6 @@ import {
 } from "electron";
 import type { PermissionGuideHelper, SettingsWindow } from "../native/permission-guide-helper";
 import { hardenedWebPreferences, refuseForeignNavigation } from "./hardened-window";
-import {
-  guideIconRect,
-  guidePosition,
-  rectWithin,
-  settingsListPane,
-} from "./permission-guide-placement";
 
 const GUIDE_WIDTH = 400;
 const GUIDE_HEIGHTS = { first: 560, least: 320, most: 860 } as const;
