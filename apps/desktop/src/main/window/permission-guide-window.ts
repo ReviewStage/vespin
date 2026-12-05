@@ -84,6 +84,7 @@ export class PermissionGuideWindow {
   #releases = 0;
   #releasesAtDrag = 0;
   #last: SettingsWindow | null = null;
+  #onList = true;
 
   constructor(options: PermissionGuideOptions) {
     this.#options = options;
@@ -92,6 +93,7 @@ export class PermissionGuideWindow {
   async open(permission: GuidedPermission): Promise<void> {
     await this.#options.openExternal(GUIDED_PERMISSION_PANE[permission]);
     this.#permission = permission;
+    this.#onList = true;
     this.#pinned = false;
 
     if (this.current() !== undefined) {
@@ -128,6 +130,13 @@ export class PermissionGuideWindow {
 
   paneOpened(permission: GuidedPermission): void {
     this.#permission = permission;
+    this.#onList = true;
+    this.#settleThenCoach();
+  }
+
+  paneLeft(): void {
+    this.#onList = false;
+    this.#quiet();
   }
 
   art(): Promise<PermissionArt> {
@@ -235,8 +244,14 @@ export class PermissionGuideWindow {
     }
 
     this.#quiet();
+    this.#settleThenCoach();
+  }
+
+  #settleThenCoach(): void {
     clearTimeout(this.#settling);
-    this.#settling = setTimeout(() => this.#coach(settings), SETTLED_MS);
+    this.#settling = setTimeout(() => {
+      if (this.#last !== null) this.#coach(this.#last);
+    }, SETTLED_MS);
   }
 
   #list(settings: SettingsWindow) {
@@ -246,7 +261,7 @@ export class PermissionGuideWindow {
   #coach(settings: SettingsWindow): void {
     const window = this.current();
 
-    if (window === undefined || !window.isVisible()) return;
+    if (window === undefined || !window.isVisible() || !this.#onList) return;
     const display = screen.getDisplayMatching(settings).bounds;
     const list = this.#list(settings);
 
@@ -341,11 +356,7 @@ export class PermissionGuideWindow {
       this.#quiet();
     });
     window.on("moved", () => {
-      const placed = this.#placed;
-
-      if (placed === undefined) return;
-      clearTimeout(this.#settling);
-      this.#settling = setTimeout(() => this.#coach(placed), SETTLED_MS);
+      if (this.#placed !== undefined) this.#settleThenCoach();
     });
     window.webContents.on("render-process-gone", () => {
       if (window === this.#window) this.close();

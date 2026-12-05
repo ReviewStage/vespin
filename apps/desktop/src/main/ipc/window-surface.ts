@@ -56,7 +56,7 @@ interface WindowSurfaceDependencies {
   pressVoiceCall: (sender: WebContents, press: VoiceCallPress) => boolean;
   permissionGuide: Pick<
     PermissionGuideWindow,
-    "open" | "close" | "drag" | "fit" | "art" | "paneOpened"
+    "open" | "close" | "drag" | "fit" | "art" | "paneOpened" | "paneLeft"
   >;
   notificationPrompt: Pick<NotificationPrompt, "ask">;
   notificationSettingsUrl: () => string;
@@ -117,7 +117,10 @@ export function windowSurfaceProcedures(
     }),
     [WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_OPEN_SETTINGS]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_OPEN_SETTINGS
-    ].handler(() => dependencies.openExternal(dependencies.notificationSettingsUrl())),
+    ].handler(async () => {
+      await dependencies.openExternal(dependencies.notificationSettingsUrl());
+      dependencies.permissionGuide.paneLeft();
+    }),
     [WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_REQUEST]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_REQUEST
     ].handler(() => dependencies.notificationPrompt.ask()),
