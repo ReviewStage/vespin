@@ -111,6 +111,23 @@ onFlowComplete:
       - assertNotVisible: "No automation selected"
       - waitForAnimationToEnd
       - takeScreenshot: ipad-sidebar-automations
+      - scrollUntilVisible:
+          element: "Create with an agent"
+          direction: DOWN
+      - tapOn: "Create with an agent"
+      - extendedWaitUntil:
+          visible:
+            id: "composer-field"
+          timeout: 20000
+      - assertVisible: "Make me an automation that.*"
+      - assertVisible:
+          id: "task-row"
+          text: "Chief of Staff"
+      - assertNotVisible:
+          id: "BackButton"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: ipad-sidebar-chief-ask
       - runFlow:
           file: subflows/tree-row.yaml
           env:
