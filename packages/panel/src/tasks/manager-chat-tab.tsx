@@ -1060,7 +1060,14 @@ function useManagerChatBox({
     [transcript.pages, transcript.messages, transcript.hasOlder, runtime],
   );
 
-  const box = useAgentBox({ agentId: agent.id, agent, agents: control, goalRuns: goalRunning });
+  const box = useAgentBox({
+    agentId: agent.id,
+    agent,
+    agents: control,
+    goalRuns: goalRunning,
+    reach: transcript.switchReach,
+  });
+
   const pictures = useAgentPictureDoor(agent.id);
   const callRoute = useCallRoute(agent.id);
   const computerApps = useMemo(() => computerAppsOf(transcript.messages), [transcript.messages]);
@@ -1580,7 +1587,7 @@ export function ManagerChatTab({
                 box,
                 approvalsWaiting: approvals.waiting,
                 transcript,
-                queue: { controls: true, working: standing.working, editing: queueEditing },
+                queue: { working: standing.working, editing: queueEditing },
                 sendable: !chief || chiefBox.sendable,
                 takesFocus: !(chief && phone),
               })}
@@ -1672,6 +1679,7 @@ const THREAD_USAGE = {
   usage: undefined,
   payer: undefined,
   payerSubscriptionId: undefined,
+  switchReach: undefined,
   context: undefined,
 } as const;
 

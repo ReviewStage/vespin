@@ -428,8 +428,10 @@ export function NewAgentScreen({
   const [runsOn, setRunsOn] = useState(CLOUD);
   const source = useShownAgent(fork?.agentId ?? "");
   const handedTask = useHandedTask(taskId);
+  const taskWorkspace = (useTaskRow(taskId) ?? handedTask)?.workspaceId;
 
   const pick = useModelPick(
+    taskWorkspace,
     action !== undefined
       ? suggestedChoice(action)
       : source === undefined

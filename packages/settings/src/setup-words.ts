@@ -7,7 +7,6 @@ export const SETUP_AUDIENCE_CHOICES = [
 
 export const SETUP_WORDS = {
   AUDIENCE: "Who you'll use it with",
-  AGENT_PLAN: "Agents you start run on your own plan or API key.",
   GITHUB_TO: "Connect GitHub to ",
   GITHUB_TO_PERSONAL: "Connect GitHub to your personal workspace",
   GITHUB: "Connect GitHub",

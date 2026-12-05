@@ -7,7 +7,6 @@ import {
   readAgent,
   readAgentByKey,
   readAgentRouting,
-  recordAgentPayer,
 } from "@repo/database/models/agent-store";
 import { changeMachine, registerDevice } from "@repo/database/models/device-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
@@ -20,9 +19,9 @@ import {
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { keepRunsOnPick, readRunsOnPick } from "@repo/database/models/runs-on-pick";
 import { createTask } from "@repo/database/models/task-store";
-import { type LineSender, storeWriter } from "@repo/database/models/writer";
+import { storeWriter } from "@repo/database/models/writer";
 import { messages } from "@repo/database/schemas/storage";
-import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import {
   AGENT_MACHINE,
@@ -62,7 +61,6 @@ import {
   openGithubUser,
 } from "../../testing/github-app-fake.js";
 import { agentChoiceWritten } from "../agent-change.js";
-import { writesToAgent } from "../agent-reach.js";
 import {
   type KeyRefusal,
   MACHINE_UP,
@@ -73,7 +71,7 @@ import {
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
-import { macOffers, THIS_MAC } from "./agent-runtime-choice.js";
+import { macOffers, THIS_MAC, teammateMacOffers } from "./agent-runtime-choice.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import {
   NativeAgentSessions,
@@ -282,7 +280,12 @@ const openTeam = Effect.gen(function* () {
   return { owner, teammate, workspaceId, taskId: task.id };
 });
 
-const agentOn = (owner: string, taskId: string, runtime: "eve" | "claude_code" | "codex") =>
+const agentOn = (
+  owner: string,
+  taskId: string,
+  runtime: "eve" | "claude_code" | "codex",
+  place: AgentPlace = {},
+) =>
   Effect.gen(function* () {
     const started = yield* createAgent(owner, {
       taskId,
@@ -298,6 +301,7 @@ const agentOn = (owner: string, taskId: string, runtime: "eve" | "claude_code" |
         Match.when("codex", () => AGENT_PAYER.CHATGPT_SUBSCRIPTION),
         Match.orElse(() => undefined),
       ),
+      ...place,
     });
 
     assert.ok(Option.isSome(started));
@@ -305,49 +309,31 @@ const agentOn = (owner: string, taskId: string, runtime: "eve" | "claude_code" |
     return started.value.agent;
   });
 
-const heard = (each: Recording) => each.calls.map((call) => call.split(":")[0]);
-
-const GEMINI_PLAN_SENDERS = [
-  { name: "its starter", by: "owner", sender: MESSAGE_SENDER.MEMBER, taken: true },
-  { name: "a teammate", by: "teammate", sender: MESSAGE_SENDER.MEMBER, taken: false },
-  {
-    name: "an agent a teammate started",
-    by: "teammate",
-    sender: MESSAGE_SENDER.AGENT,
-    taken: false,
-  },
-  {
-    name: "a teammate's automation",
-    by: "teammate",
-    sender: MESSAGE_SENDER.AUTOMATION,
-    taken: false,
-  },
-] as const;
-
-const GEMINI_PLAN_LAST_PAYERS = [
-  { name: "on its starter's key", payer: AGENT_PAYER.API_KEY },
-] as const;
-
-function geminiPlanSender(
-  kind: (typeof GEMINI_PLAN_SENDERS)[number]["sender"],
-  account: string,
-): LineSender {
-  return Match.value(kind).pipe(
-    Match.when(MESSAGE_SENDER.MEMBER, () => ({ kind: MESSAGE_SENDER.MEMBER, userId: account })),
-    Match.when(MESSAGE_SENDER.AGENT, () => ({
-      kind: MESSAGE_SENDER.AGENT,
-      agentId: randomUUID(),
-      name: "Invitations helper",
-      model: "anthropic/claude-opus-5.5",
-    })),
-    Match.when(MESSAGE_SENDER.AUTOMATION, () => ({
-      kind: MESSAGE_SENDER.AUTOMATION,
-      automationId: undefined,
-      name: "Nightly triage",
-    })),
-    Match.exhaustive,
-  );
+interface AgentPlace {
+  readonly machine?: typeof AGENT_MACHINE.DEVICE;
+  readonly deviceId?: string;
+  readonly payer?: typeof AGENT_PAYER.GEMINI_SUBSCRIPTION;
 }
+
+const TEAMMATE_REACHES = [
+  {
+    name: "its starter's Google AI plan pays for",
+    place: (_owner: string) =>
+      Effect.succeed<AgentPlace>({ payer: AGENT_PAYER.GEMINI_SUBSCRIPTION }),
+  },
+  {
+    name: "on its starter's own Mac",
+    place: (owner: string) =>
+      Effect.gen(function* () {
+        const deviceId = randomUUID();
+        yield* registerDevice(owner, { id: deviceId, name: "Studio", ...HOST_LAYOUT });
+
+        return { machine: AGENT_MACHINE.DEVICE, deviceId } satisfies AgentPlace;
+      }),
+  },
+] as const;
+
+const heard = (each: Recording) => each.calls.map((call) => call.split(":")[0]);
 
 it.layer(Layer.merge(getTestDB(), REACHED))(
   "a coding agent's sessions answered by its runtime",
@@ -357,7 +343,6 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
       () =>
         Effect.gen(function* () {
           const { owner, teammate, taskId } = yield* openTeam;
-          const onRetired = yield* agentOn(owner, taskId, "eve");
           const onClaudeCode = yield* agentOn(owner, taskId, "claude_code");
           const { claudeCode, actingFor, native } = runtimes();
           const writer = storeWriter({ tools: CODER_TOOL_SET });
@@ -416,82 +401,38 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             kept?.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])),
             ["Also the emails."],
           );
-
-          const routing = Option.getOrThrow(yield* readAgentRouting(owner, onClaudeCode.id));
-          const retired = Option.getOrThrow(yield* readAgentRouting(owner, onRetired.id));
-          assert.deepEqual(
-            [
-              yield* writesToAgent(owner, onClaudeCode, routing),
-              yield* writesToAgent(teammate, onClaudeCode, routing),
-              yield* writesToAgent(teammate, onRetired, retired),
-            ],
-            [true, true, true],
-          );
         }),
     );
 
-    it.effect.each(GEMINI_PLAN_SENDERS)(
-      "a line from $name to an agent its starter's Google AI plan pays for is taken: $taken",
-      ({ by, sender, taken }) =>
+    it.effect.each(TEAMMATE_REACHES)(
+      "a teammate's line to an agent $name is taken, acting for its starter",
+      ({ place }) =>
         Effect.gen(function* () {
           const { owner, teammate, taskId } = yield* openTeam;
-          const onPlan = yield* agentOn(owner, taskId, "claude_code");
-          yield* recordAgentPayer(owner, onPlan.id, AGENT_PAYER.GEMINI_SUBSCRIPTION, null);
-          const { native } = runtimes();
+          const onIt = yield* agentOn(owner, taskId, "claude_code", yield* place(owner));
+          const { claudeCode, actingFor, native } = runtimes();
           yield* claimRuntimeSession(
-            { userId: owner, conversationId: onPlan.conversationId },
+            { userId: owner, conversationId: onIt.conversationId },
             `${NATIVE_SESSION_PREFIX.claude_code}000000000001-x`,
             new Date(0),
           );
-          const account = by === "owner" ? owner : teammate;
-          const sessions = yield* routedSessions(account).pipe(Effect.provide(native));
+          const sessions = yield* routedSessions(teammate).pipe(Effect.provide(native));
 
-          const sent = yield* Effect.result(
-            steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), account, onPlan, {
-              text: "Also the emails.",
-              clientKey: randomUUID(),
-              sender: geminiPlanSender(sender, account),
-            }),
-          );
-
-          assert.deepEqual(
-            sent,
-            taken ? Result.succeed(STEER_OUTCOME.SENT) : Result.fail(HOSTED_REFUSAL.NOT_PERMITTED),
-          );
-        }),
-    );
-
-    it.effect.each(GEMINI_PLAN_LAST_PAYERS)(
-      "a Gemini agent whose last launch ran $name takes no teammate's line while its starter keeps the Google AI plan its next launch may spend",
-      ({ payer }) =>
-        Effect.gen(function* () {
-          const { owner, teammate, taskId } = yield* openTeam;
-          yield* saveCredential(owner, PROVIDER_KEY_PROVIDER.GOOGLE, PROVIDER_KEY_KIND.GEMINI_PLAN);
-
-          const started = yield* createAgent(owner, {
-            taskId,
-            idempotencyKey: randomUUID(),
-            model: "google/gemini-4-neon",
-            effort: "high",
-            descriptionSnapshot: "# Invitations\n",
-            prompt: null,
-            repository: null,
-            runtime: CONVERSATION_RUNTIME.GEMINI,
-            payer,
-          });
-
-          const onKey = Option.getOrThrow(started).agent;
-          const sessions = yield* routedSessions(teammate).pipe(Effect.provide(runtimes().native));
-
-          const sent = yield* Effect.result(
-            steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), teammate, onKey, {
+          const sent = yield* steerAgent(
+            sessions,
+            storeWriter({ tools: CODER_TOOL_SET }),
+            teammate,
+            onIt,
+            {
               text: "Also the emails.",
               clientKey: randomUUID(),
               sender: { kind: MESSAGE_SENDER.MEMBER, userId: teammate },
-            }),
+            },
           );
 
-          assert.deepEqual(sent, Result.fail(HOSTED_REFUSAL.NOT_PERMITTED));
+          assert.equal(sent, STEER_OUTCOME.SENT);
+          assert.deepEqual(heard(claudeCode), ["send"]);
+          assert.deepEqual(actingFor, [owner]);
         }),
     );
 
@@ -823,7 +764,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
     );
 
     it.effect(
-      "a Start naming where it runs runs there, from another agent too, and keeps it as its starter's last pick; one naming none runs where its starter's newest agent on the task runs, never a teammate's, else where its starter last named, else in the cloud; a device named that is a teammate's or never registered is refused and leaves no agent",
+      "a Start naming where it runs runs there, from another agent too, and keeps it as its starter's last pick; one naming none runs where its starter's newest agent on the task runs, never a teammate's, else where its starter last named, else in the cloud; a device named that is the Mac of someone who cannot see the task, or one never registered, is refused and leaves no agent",
       () =>
         Effect.gen(function* () {
           const { owner, workspaceId } = yield* openStarter(true);
@@ -833,7 +774,8 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           yield* joinWorkspace(workspaceId, teammate);
           yield* saveApiKey(teammate, PROVIDER_KEY_PROVIDER.ANTHROPIC);
           const den = randomUUID();
-          yield* registerDevice(teammate, { id: den, name: "Den", ...HOST_LAYOUT });
+          const outsider = yield* openGithubUser();
+          yield* registerDevice(outsider, { id: den, name: "Den", ...HOST_LAYOUT });
           const onStudio = { machine: AGENT_MACHINE.DEVICE, deviceId: studio } as const;
           const inCloud = { machine: AGENT_MACHINE.VERCEL } as const;
 
@@ -929,6 +871,37 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           }
 
           assert.deepEqual(yield* readRunsOnPick(owner), Option.some(inCloud));
+        }),
+    );
+
+    it.effect(
+      "a reader is offered the Macs of their workspace's teammates that run agents and are not paused, and never an outsider's or their own",
+      () =>
+        Effect.gen(function* () {
+          const { owner, teammate, workspaceId } = yield* openTeam;
+          const outsider = yield* openGithubUser();
+          yield* openWorkspace(outsider);
+
+          const [studio, garage, attic, den] = [
+            randomUUID(),
+            randomUUID(),
+            randomUUID(),
+            randomUUID(),
+          ];
+
+          yield* registerDevice(teammate, { id: studio, name: "Studio", ...HOST_LAYOUT });
+          yield* registerDevice(teammate, { id: garage, name: "Garage", ...HOST_LAYOUT });
+          yield* changeMachine(teammate, garage, { runsAgents: false });
+          yield* registerDevice(outsider, { id: attic, name: "Attic", ...HOST_LAYOUT });
+          yield* registerDevice(owner, { id: den, name: "Den", ...HOST_LAYOUT });
+
+          const listed = (reader: string) =>
+            Effect.map(teammateMacOffers(reader), (offers) =>
+              offers.map((offer) => [offer.deviceId, offer.owner?.userId, offer.workspaceIds]),
+            );
+
+          assert.deepEqual(yield* listed(owner), [[studio, teammate, [workspaceId]]]);
+          assert.deepEqual(yield* listed(outsider), []);
         }),
     );
 

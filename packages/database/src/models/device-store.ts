@@ -917,6 +917,57 @@ export function markAwayDevices(now: number, freshMs: number): DeviceEffect<read
   );
 }
 
+const sharer = alias(member, "sharer");
+
+const findTeammatesSeen = SqlSchema.findAll({
+  Request: Schema.Struct({ readerId: Schema.String, since: Schema.Date }),
+  Result: Schema.Struct({ ...DeviceSchema.fields, workspaceId: Schema.String }),
+  execute: ({ readerId, since }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: device.id,
+          userId: device.userId,
+          name: device.name,
+          platform: device.platform,
+          machineId: device.machineId,
+          model: device.model,
+          lastSeenAt: device.lastSeenAt,
+          codexExecutable: device.codexExecutable,
+          cursorSdk: device.cursorSdk,
+          setup: device.setup,
+          setupFailure: device.setupFailure,
+          agentsPausedAt: device.agentsPausedAt,
+          workspaceId: member.organizationId,
+        })
+        .from(device)
+        .innerJoin(member, eq(member.userId, device.userId))
+        .innerJoin(
+          sharer,
+          and(eq(sharer.organizationId, member.organizationId), eq(sharer.userId, readerId)),
+        )
+        .where(
+          and(
+            ne(device.userId, readerId),
+            gte(device.lastSeenAt, since),
+            isNotNull(device.home),
+            isNotNull(device.tempFolder),
+            isNotNull(device.attachmentsFolder),
+            isNull(device.removedAt),
+            isNull(device.agentsPausedAt),
+          ),
+        )
+        .orderBy(asc(device.name), asc(device.id), asc(member.organizationId)),
+    ),
+});
+
+export function teammateDevicesSeenSince(
+  readerId: string,
+  since: Date,
+): DeviceEffect<readonly (Device & { readonly workspaceId: string })[]> {
+  return findTeammatesSeen({ readerId, since });
+}
+
 export function devicesSeenSince(userId: string, since: Date): DeviceEffect<readonly Device[]> {
   return findSeen({ userId, since });
 }

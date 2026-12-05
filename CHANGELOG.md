@@ -102,12 +102,13 @@ its new session. It's no longer an experiment.
   once, without a long wait
   ([#12837](https://github.com/ReviewStage/vespin/pull/12837),
   [#12842](https://github.com/ReviewStage/vespin/pull/12842))
-- Settings › This Mac › Permissions now guides you beside System Settings,
-  with Vespin's icon to drag in, and adds Full Disk Access
+- Setup and Settings › This Mac now ask for Mac permissions with a guide
+  beside System Settings, Vespin's icon to drag in, and Full Disk Access
   ([#12858](https://github.com/ReviewStage/vespin/pull/12858),
   [#12860](https://github.com/ReviewStage/vespin/pull/12860),
   [#12865](https://github.com/ReviewStage/vespin/pull/12865),
-  [#12870](https://github.com/ReviewStage/vespin/pull/12870))
+  [#12870](https://github.com/ReviewStage/vespin/pull/12870),
+  [#12871](https://github.com/ReviewStage/vespin/pull/12871))
 - Cloud agents now start at once and get the workspace's other repositories
   in the background
   ([#12651](https://github.com/ReviewStage/vespin/pull/12651),

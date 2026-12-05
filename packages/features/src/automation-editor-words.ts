@@ -124,7 +124,7 @@ export const AUTOMATION_EDITOR_WORDS = {
   NAME: "Name",
   NAME_PLACEHOLDER: "Untitled automation",
   OWNER: "Owner",
-  PERSONAL_OWNER_DETAIL: "Only you can change it. Owners and admins can see it.",
+  PERSONAL_OWNER_DETAIL: "Everyone in the workspace can see, run, and change it.",
   YOU: "You",
   ITS_CREATOR: "Its creator",
   TYPE: "Type",

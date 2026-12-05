@@ -118,7 +118,6 @@ export const SERVER_SWITCH_HISTORY = {
 } as const;
 
 export const SERVER_SWITCH_REFUSAL = {
-  NOT_PERMITTED: "not_permitted",
   TURN_RUNNING: "turn_running",
   GOAL_RUNNING: "goal_running",
   MODE: "mode",

@@ -120,16 +120,6 @@ export function harnessesDrawn(cursor: boolean): readonly CredentialProvider[] {
   ];
 }
 
-export const MACHINE_SIGN_IN_FIRST = {
-  [PROVIDER_KEY_PROVIDER.ANTHROPIC]:
-    "Agents on a Mac or host use its own Claude sign-in first, then this list.",
-  [PROVIDER_KEY_PROVIDER.OPENAI]:
-    "Agents on a Mac or host use its own Codex sign-in first, then this list's API keys.",
-  [PROVIDER_KEY_PROVIDER.CURSOR]:
-    "Agents on a Mac use its own Cursor sign-in first, then this list.",
-  [PROVIDER_KEY_PROVIDER.GOOGLE]: undefined,
-} as const satisfies Record<CredentialProvider, string | undefined>;
-
 export const CREDENTIAL_WORDS = {
   READ_FAILED: "Your keys could not be read.",
   SIGNED_OUT: SIGNED_OUT_WORDS,

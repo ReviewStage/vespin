@@ -623,7 +623,7 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
   );
 
   it.effect(
-    "a Google AI plan's limit Google named no reset for is passed over for 10 minutes, as a key's is, and a teammate's line its starter's plan no longer admits is not handed on",
+    "a Google AI plan's limit Google named no reset for is passed over for 10 minutes, as a key's is",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -664,21 +664,6 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
           [onKey.payer, onPlan.payer],
           [AGENT_PAYER.API_KEY, AGENT_PAYER.GEMINI_SUBSCRIPTION],
         );
-
-        const teammates = yield* limitedTurn((agent) =>
-          Effect.gen(function* () {
-            const teammate = `user-${randomUUID()}`;
-            yield* Effect.flatMap(Database, (db) =>
-              db
-                .insert(user)
-                .values({ id: teammate, name: "Teammate", email: `${teammate}@app.test` }),
-            );
-
-            return yield* writtenLine(agent, "Fix the invitations.", teammate);
-          }),
-        );
-
-        assert.equal(teammates.relaunched, false);
       }),
   );
 });
