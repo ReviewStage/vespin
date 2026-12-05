@@ -322,6 +322,19 @@ function AutomationDetail({
               onPress={() => acts.runNow(automation)}
             />
           </ListSection>
+          <ListSection title={AUTOMATION_PHONE_WORDS.SHARING}>
+            <ValueRow
+              label={AUTOMATION_PHONE_WORDS.OWNER}
+              value={automationOwnerName(
+                automationOwner(automation),
+                workspace.name,
+                automation.mine === true,
+              )}
+            />
+            {maker === undefined ? null : (
+              <ValueRow label={AUTOMATION_PHONE_WORDS.CREATED_BY} value={maker.name} />
+            )}
+          </ListSection>
           <ListSection
             title={AUTOMATION_PHONE_WORDS.TRIGGER}
             footer={
@@ -371,19 +384,6 @@ function AutomationDetail({
               label={AUTOMATION_PHONE_WORDS.SLACK_DELIVERY}
               value={onOff(automation.slackDelivery === true)}
             />
-          </ListSection>
-          <ListSection title={AUTOMATION_PHONE_WORDS.SHARING}>
-            <ValueRow
-              label={AUTOMATION_PHONE_WORDS.OWNER}
-              value={automationOwnerName(
-                automationOwner(automation),
-                workspace.name,
-                automation.mine === true,
-              )}
-            />
-            {maker === undefined ? null : (
-              <ValueRow label={AUTOMATION_PHONE_WORDS.CREATED_BY} value={maker.name} />
-            )}
           </ListSection>
           <RecentRuns automationId={automation.id} workspaceId={workspace.id} now={now} />
         </SettingsForm>

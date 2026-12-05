@@ -57,7 +57,9 @@ env:
 - tapOn: "Weekly digest"
 - waitForAnimationToEnd
 - assertVisible: "Run now"
-- assertVisible: "Trigger"
+- assertVisible:
+    text: "Sharing"
+    above: "Trigger"
 - assertVisible: "Next runs.*"
 - takeScreenshot: automation-page
 - scrollUntilVisible:

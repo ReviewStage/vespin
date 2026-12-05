@@ -184,6 +184,7 @@ import {
 import {
   WORKSPACE_ROLE,
   type Workspace,
+  type WorkspaceMachine,
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import { Schema } from "effect";
@@ -1769,6 +1770,20 @@ const HOSTS: readonly HostLine[] = [
     away: true,
   },
 ];
+
+const ADA_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
+  host.platform === undefined
+    ? []
+    : [
+        {
+          id: host.id,
+          name: host.name,
+          platform: host.platform,
+          userId: ADA.userId,
+          online: host.away !== true,
+        },
+      ],
+);
 
 const MACHINES: readonly MachineLine[] = HOSTS.map((host, index) => ({
   id: host.id,
@@ -3595,6 +3610,12 @@ export function inboxAppState(
     [LIVE_READ.INTEGRATIONS]: { [ADA.userId]: { rows: INTEGRATIONS } },
     [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,
     [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },
+    [LIVE_READ.PERSON_MACHINES]: {
+      [FIXTURE_IDS.WORKSPACE]: {
+        [ADA.userId]: { rows: ADA_MACHINES },
+        [GRACE.userId]: { rows: [] },
+      },
+    },
     [LIVE_READ.MEMORIES]: {
       [FIXTURE_IDS.WORKSPACE]: {
         [WORKSPACE_OWN_MEMORIES]: { rows: MEMORIES },
@@ -4826,21 +4847,7 @@ const ANSWERS: StagedAnswers = {
       : asked.repository === INVITES_TREE.repository)
       ? { folder: INVITES_TREE }
       : { failure: TASK_CALL_FAILURE.UNANSWERED },
-  [ACT_KIND.WORKSPACE_MACHINES_READ]: () => ({
-    machines: HOSTS.flatMap((host) =>
-      host.platform === undefined
-        ? []
-        : [
-            {
-              id: host.id,
-              name: host.name,
-              platform: host.platform,
-              userId: ADA.userId,
-              online: host.away !== true,
-            },
-          ],
-    ),
-  }),
+  [ACT_KIND.WORKSPACE_MACHINES_READ]: () => ({ machines: ADA_MACHINES }),
   [ACT_KIND.HOSTS_ALLOWED_APPS]: () => ({ machines: [] }),
   [ACT_KIND.HOSTS_APP_ICON]: () => ({}),
   [ACT_KIND.AGENTS_BOOT]: ({ agentId }) => {

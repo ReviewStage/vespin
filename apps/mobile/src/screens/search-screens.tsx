@@ -43,10 +43,12 @@ import {
   goToShown,
 } from "@repo/features/search-go-to-model";
 import { RECENT_WORDS } from "@repo/features/search-recent-model";
+import { searchTokens } from "@repo/features/search-tokens";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { NO_RESULTS_HINT, noResultsForWords, readingWords } from "@repo/features/words";
 import { MEMBER_WORDS, WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
+import type { SettingsView } from "@repo/settings/settings-views";
 import {
   AUTOMATION_ROW_LOOK,
   AutomationRow,
@@ -107,6 +109,7 @@ import {
 } from "../search/use-search.js";
 import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
 import { SettingsBarButton, useOpenSettings, useRailSwitcher } from "../settings-button.js";
+import { phonePage, phonePageTitle, useFoundSettingsPages } from "../settings-pages.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { showPickedPage, TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { OwnTabContext, tabGroupOf, useOnTab } from "../tab-route.js";
@@ -134,6 +137,15 @@ const READING_TASKS = readingWords("your tasks");
 const READING_PEOPLE = readingWords("the members");
 
 const READING_AUTOMATIONS = readingWords("the automations");
+
+const READING_AGENTS = readingWords("the agents");
+
+const READING_SETTINGS = readingWords("settings");
+
+const SETTINGS_SEARCHED: ReadonlySet<SearchScope> = new Set([
+  SEARCH_SCOPE.ALL,
+  SEARCH_SCOPE.SETTINGS,
+]);
 
 const DETAIL_BEFORE_TYPED = {
   TITLE: "Search",
@@ -363,7 +375,7 @@ function GoToSection({
   );
 }
 
-function scopeReading(found: SearchFound, scope: SearchScope): string | undefined {
+function scopeReading(found: FoundHere, scope: SearchScope): string | undefined {
   switch (scope) {
     case SEARCH_SCOPE.PEOPLE:
       return found.peopleReading ? READING_PEOPLE : undefined;
@@ -377,14 +389,22 @@ function scopeReading(found: SearchFound, scope: SearchScope): string | undefine
           : undefined;
     case SEARCH_SCOPE.TASKS:
       return found.tasksReading ? READING_TASKS : undefined;
+    case SEARCH_SCOPE.AGENTS:
+      return found.agentsReading ? READING_AGENTS : undefined;
+    case SEARCH_SCOPE.SETTINGS:
+      return found.settingsReading ? READING_SETTINGS : undefined;
     case SEARCH_SCOPE.ALL:
       return found.inboxReading
         ? READING_INBOX
         : found.tasksReading
           ? READING_TASKS
-          : found.inboxSearching
-            ? SEARCHING_OLDER_INBOX
-            : undefined;
+          : found.agentsReading
+            ? READING_AGENTS
+            : found.inboxSearching
+              ? SEARCHING_OLDER_INBOX
+              : found.settingsReading
+                ? READING_SETTINGS
+                : undefined;
   }
 }
 
@@ -438,6 +458,24 @@ function FoundAutomationRow({
   );
 }
 
+function FoundSettingsRow({ view }: { readonly view: SettingsView }) {
+  const openSettings = useOpenSettings();
+  const page = phonePage(view);
+
+  if (page === undefined) return null;
+
+  return (
+    <LinkRow
+      symbol={page.symbol}
+      label={phonePageTitle(view, page)}
+      onPress={() => {
+        lowerKeyboard();
+        openSettings(page.route);
+      }}
+    />
+  );
+}
+
 function FoundPersonRow({
   member,
   readerId,
@@ -461,6 +499,20 @@ function FoundPersonRow({
   );
 }
 
+type FoundHere = SearchFound & {
+  readonly settings: readonly SettingsView[];
+  readonly settingsReading: boolean;
+};
+
+function useFoundHere(found: SearchFound, scope: SearchScope): FoundHere {
+  const tokens = searchTokens(found.answered);
+  const active = tokens.length > 0 && SETTINGS_SEARCHED.has(scope);
+  const { groups, reading } = useFoundSettingsPages(tokens, active);
+  const settings = active ? groups.flatMap(({ pages }) => pages) : [];
+
+  return { ...found, settings, settingsReading: active && reading };
+}
+
 type SearchWords = {
   readonly query: string;
   readonly setQuery: (query: string) => void;
@@ -482,7 +534,7 @@ function FoundList({
   empty,
   after,
 }: {
-  readonly found: SearchFound;
+  readonly found: FoundHere;
   readonly query: string;
   readonly scope: SearchScope;
   readonly setScope: (scope: SearchScope) => void;
@@ -602,6 +654,17 @@ function FoundList({
               beside={picked !== undefined}
               onOpen={() => onOpen(automation.id)}
             />
+          ))}
+        </ListSection>
+      )}
+      {shown.settings.length === 0 ? null : (
+        <ListSection
+          title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.SETTINGS] : undefined}
+          count={found.settings.length}
+          {...cut(SEARCH_SECTION.SETTINGS)}
+        >
+          {shown.settings.map((view) => (
+            <FoundSettingsRow key={view} view={view} />
           ))}
         </ListSection>
       )}
@@ -761,7 +824,7 @@ function useSearchTabBegun(): boolean {
 }
 
 function useSearchScreen({ query, scope, setScope }: SearchWords, opens: SearchOpens) {
-  const found = useSearchFound(query);
+  const found = useFoundHere(useSearchFound(query), scope);
   const inboxShown = useInboxShown();
   const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(found.listing, doors);
