@@ -15,9 +15,8 @@ import type { CatalogModel } from "@repo/features/models-wire";
 import type { AppInboxItems } from "@repo/host/app-state";
 import { inboxWithOlder } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { inArray, useLiveQuery } from "@tanstack/react-db";
 import { useQueries } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { inboxItemsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { agentPageQueryOptions } from "./agent-reads.js";
@@ -28,6 +27,68 @@ const NO_AGENTS: Readonly<Record<string, readonly unknown[]>> = {};
 
 type NamedSource = Pick<ListedAgent, "id" | "workspaceId" | "repository" | "face"> &
   Parameters<typeof agentName>[0];
+
+const NO_LISTED: readonly NamedSource[] = [];
+
+function sameSource(a: NamedSource, b: NamedSource | undefined): boolean {
+  return (
+    b !== undefined &&
+    a.id === b.id &&
+    a.workspaceId === b.workspaceId &&
+    a.repository === b.repository &&
+    a.title === b.title &&
+    a.model === b.model &&
+    a.automationName === b.automationName &&
+    sameManagerFace(a.face, b.face)
+  );
+}
+
+function sameListed(a: readonly NamedSource[], b: readonly NamedSource[]): boolean {
+  return a.length === b.length && a.every((source, index) => sameSource(source, b[index]));
+}
+
+function useListedAgents(ids: readonly string[], carried: boolean): readonly NamedSource[] {
+  const { agents } = useTaskListCollections();
+  const kept = useRef(NO_LISTED);
+
+  const subscribe = useCallback(
+    (heard: () => void) => {
+      const subscription = agents.subscribeChanges(heard, { includeInitialState: false });
+
+      return () => subscription.unsubscribe();
+    },
+    [agents],
+  );
+
+  const read = useCallback(() => {
+    const now = carried
+      ? ids.flatMap((id) => {
+          const agent = agents.get(id);
+
+          if (agent === undefined) return [];
+          const { workspaceId, repository, title, model, face, automationName } = agent;
+
+          const source: NamedSource = {
+            id,
+            workspaceId,
+            repository,
+            title,
+            model,
+            ...(face === undefined ? undefined : { face }),
+            ...(automationName === undefined ? undefined : { automationName }),
+          };
+
+          return [source];
+        })
+      : NO_LISTED;
+
+    if (!sameListed(kept.current, now)) kept.current = now;
+
+    return kept.current;
+  }, [agents, ids, carried]);
+
+  return useSyncExternalStore(subscribe, read, read);
+}
 
 function answeredAgents(
   reads: readonly { readonly data?: AgentPageAnswerView | undefined }[],
@@ -78,44 +139,10 @@ export function useTasklessInboxGroups(
   );
 
   const ids = useMemo(() => Object.keys(all ?? fed ?? NO_AGENTS), [all, fed]);
-  const { agents } = useTaskListCollections();
-
-  const { data: listed } = useLiveQuery((q) =>
-    carried
-      ? q
-          .from({ agent: agents })
-          .where(({ agent }) => inArray(agent.id, ids))
-          .select(({ agent }) => ({
-            id: agent.id,
-            workspaceId: agent.workspaceId,
-            repository: agent.repository,
-            face: agent.face,
-            title: agent.title,
-            automationName: agent.automationName,
-            model: agent.model,
-          }))
-      : undefined,
-  );
+  const listed = useListedAgents(ids, carried);
 
   const byId = useMemo(
-    () =>
-      new Map(
-        (listed ?? []).map(
-          ({ id, workspaceId, repository, title, model, face, automationName }) => {
-            const source: NamedSource = {
-              id,
-              workspaceId,
-              repository,
-              title,
-              model,
-              ...(face === undefined ? undefined : { face }),
-              ...(automationName === undefined ? undefined : { automationName }),
-            };
-
-            return [id, source] as const;
-          },
-        ),
-      ),
+    () => new Map(listed.map((source) => [source.id, source] as const)),
     [listed],
   );
 

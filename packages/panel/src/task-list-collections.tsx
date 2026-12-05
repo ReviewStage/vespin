@@ -236,48 +236,67 @@ export function useNamedTasksAtRest(
   }, [data, collections.tasks, typedNames, order]);
 }
 
+function failedIn(agents: Iterable<ListedAgent>): readonly ListedAgent[] {
+  const failed: ListedAgent[] = [];
+
+  for (const agent of agents) if (agent.status === AGENT_STATUS.FAILED) failed.push(agent);
+
+  return failed;
+}
+
+function sameRows(a: readonly ListedAgent[], b: readonly ListedAgent[]): boolean {
+  return a.length === b.length && a.every((agent, index) => agent === b[index]);
+}
+
 export function useFailedAgents(): readonly ListedAgent[] {
-  const collections = useTaskListCollections();
+  return useAgentsDerived(failedIn, sameRows);
+}
 
-  const { data } = useLiveQuery((q) =>
-    q
-      .from({ agent: collections.agents })
-      .where(({ agent }) => eq(agent.status, AGENT_STATUS.FAILED))
-      .select(({ agent }) => ({
-        id: agent.id,
-        taskId: agent.taskId,
-        title: agent.title,
-        model: agent.model,
-        workspaceId: agent.workspaceId,
-        settledAt: agent.settledAt,
-        archivedAt: agent.archivedAt,
-        readThrough: agent.readThrough,
-        markedUnread: agent.markedUnread,
-      })),
+function managerWorkspacesIn(agents: Iterable<ListedAgent>): ReadonlyMap<string, string> {
+  const workspaces = new Map<string, string>();
+
+  for (const agent of agents) {
+    if (agent.kind === AGENT_KIND.MANAGER) workspaces.set(agent.id, agent.workspaceId);
+  }
+
+  return workspaces;
+}
+
+function sameWorkspaces(a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean {
+  return a.size === b.size && [...a].every(([id, workspaceId]) => b.get(id) === workspaceId);
+}
+
+function useAgentsDerived<Value>(
+  derive: (agents: Iterable<ListedAgent>) => Value,
+  same: (a: Value, b: Value) => boolean,
+): Value {
+  const { agents } = useTaskListCollections();
+  const kept = useRef<{ from: object; value: Value } | undefined>(undefined);
+
+  const subscribe = useCallback(
+    (heard: RowHeard) => {
+      const subscription = agents.subscribeChanges(heard, { includeInitialState: false });
+
+      return () => subscription.unsubscribe();
+    },
+    [agents],
   );
 
-  return useMemo(
-    () =>
-      data.flatMap((row): ListedAgent[] => {
-        const agent = collections.agents.get(row.id);
+  const read = useCallback(() => {
+    const held = kept.current;
+    const now = derive(agents.values());
 
-        return agent === undefined ? [] : [agent];
-      }),
-    [data, collections.agents],
-  );
+    if (held !== undefined && held.from === agents && same(held.value, now)) return held.value;
+    kept.current = { from: agents, value: now };
+
+    return now;
+  }, [agents, derive, same]);
+
+  return useSyncExternalStore(subscribe, read, read);
 }
 
 export function useManagerWorkspaces(): ReadonlyMap<string, string> {
-  const collections = useTaskListCollections();
-
-  const { data } = useLiveQuery((q) =>
-    q
-      .from({ agent: collections.agents })
-      .where(({ agent }) => eq(agent.kind, AGENT_KIND.MANAGER))
-      .select(({ agent }) => ({ id: agent.id, workspaceId: agent.workspaceId })),
-  );
-
-  return useMemo(() => new Map(data.map((row) => [row.id, row.workspaceId])), [data]);
+  return useAgentsDerived(managerWorkspacesIn, sameWorkspaces);
 }
 
 interface NumberIndex {

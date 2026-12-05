@@ -12,6 +12,8 @@ export interface CustomServerSwitch {
 
 const NONE: readonly CustomServerSwitch[] = [];
 
+const SERVERS_FRESH_MS = 30_000;
+
 export interface CustomServers {
   readonly switches: readonly CustomServerSwitch[];
   readonly failed: boolean;
@@ -24,6 +26,7 @@ export function useCustomServers(disabled: readonly string[]): CustomServers {
   const read = useQuery({
     ...customMcpServersQuery(accountId),
     enabled: accountId !== undefined,
+    staleTime: SERVERS_FRESH_MS,
   });
 
   const answer = read.data;
