@@ -8,6 +8,7 @@ import {
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
+import { causeKind } from "@repo/runtime/effect";
 import {
   Sandbox,
   type SandboxRunning,
@@ -15,7 +16,7 @@ import {
   SandboxUnavailable,
   UP_STATUSES,
 } from "@repo/sandbox";
-import { DateTime, Duration, Effect, Option } from "effect";
+import { Cause, DateTime, Duration, Effect, Option } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
 import { AgentImage } from "./coder-host/agent-image.js";
@@ -53,6 +54,11 @@ const DRIVE_FAILURE = {
 } as const;
 
 const BUILDER_STOPPED = "the build's sandbox stopped while it copied";
+
+export interface DriveStepAttempt {
+  readonly attempt: number;
+  readonly maxAttempts: number;
+}
 
 export interface DriveBuilder {
   readonly workspaceId: string;
@@ -369,3 +375,22 @@ export const driveBuildClosed = Effect.fn("web/driveBuildClosed")(function* (wor
   yield* api.delete(name);
   yield* Effect.logInfo("a workspace's drive build closed");
 });
+
+export const driveStepTried = <A, E, R>(
+  workspaceId: string,
+  tried: DriveStepAttempt,
+  step: Effect.Effect<A, E, R>,
+) =>
+  step.pipe(
+    Effect.tapCause((cause) => {
+      if (Cause.hasInterruptsOnly(cause)) return Effect.void;
+
+      if (tried.attempt >= tried.maxAttempts) {
+        return reportedBroken(workspaceId, DRIVE_BROKEN.BUILD_FAILED, causeKind(cause));
+      }
+
+      return Effect.logWarning(
+        `a workspace's drive build step failed and will be tried again (attempt ${tried.attempt} of ${tried.maxAttempts}): ${causeKind(cause)}`,
+      ).pipe(Effect.annotateLogs({ workspaceId }));
+    }),
+  );
