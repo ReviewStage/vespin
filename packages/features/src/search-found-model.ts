@@ -178,10 +178,7 @@ export function searchFoundTasks(input: {
   return { found, drawn: searchDrawn(found) };
 }
 
-export function taskSearchSubject(
-  task: TaskSummary,
-  workspaceName: string | undefined,
-): SearchSubject {
+function taskSearchSubject(task: TaskSummary, workspaceName: string | undefined): SearchSubject {
   const key =
     workspaceName === undefined || task.number === undefined
       ? undefined
