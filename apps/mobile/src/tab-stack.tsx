@@ -49,6 +49,19 @@ const ROOT_TITLES: ReadonlyMap<string, string> = new Map([
 
 const INDEX_SEGMENT = /(^|\/)index$/u;
 
+function rootTitle(routeName: string, regular: boolean): string {
+  const columnBarTitled =
+    APP_SIDEBAR && (routeName === AGENTS_ROOT || (routeName === TAB_ROOT.SEARCH && regular));
+
+  return columnBarTitled ? "" : (ROOT_TITLES.get(routeName) ?? "");
+}
+
+function drawsLargeTitle(routeName: string, compact: boolean): boolean {
+  if (!TAB_ROOTS.has(routeName)) return false;
+
+  return !APP_SIDEBAR || (routeName === TAB_ROOT.INBOX && compact);
+}
+
 function hidesTabs(routeName: string): boolean {
   return iosRouteHidesTabs(`/${routeName.replace(INDEX_SEGMENT, "")}`);
 }
@@ -87,7 +100,9 @@ export function TabStack() {
   const scheme = useBarScheme();
   const agentBarReads = useAgentRouteBarReads();
   const rail = useSideRail();
-  const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
+  const sizeClass = useWindowSizeClass();
+  const compact = sizeClass === WINDOW_SIZE_CLASS.COMPACT;
+  const regular = sizeClass === WINDOW_SIZE_CLASS.REGULAR;
   const pagesLead = useShowSidebarAct();
 
   const stack = (
@@ -102,19 +117,18 @@ export function TabStack() {
       })}
       {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
       screenOptions={({ route }) => ({
-        title: ROOT_TITLES.get(route.name) ?? "",
+        title: rootTitle(route.name, regular),
         headerUserInterfaceStyle: scheme,
         headerTintColor: colors.TEXT,
         headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         headerBackButtonDisplayMode: "minimal",
         headerShadowVisible: false,
         contentStyle: { backgroundColor: colors.GROUND },
-        ...(TAB_ROOTS.has(route.name) &&
-          !APP_SIDEBAR && {
-            headerLargeTitleEnabled: true,
-            headerLargeTitleStyle: { color: colors.TEXT },
-            headerLargeTitleShadowVisible: false,
-          }),
+        ...(drawsLargeTitle(route.name, compact) && {
+          headerLargeTitleEnabled: true,
+          headerLargeTitleStyle: { color: colors.TEXT },
+          headerLargeTitleShadowVisible: false,
+        }),
         ...(SPLIT_ROOTS.has(route.name) && !compact && !APP_SIDEBAR && { headerShown: false }),
         ...(compact &&
           hidesTabs(route.name) && {
