@@ -59,7 +59,7 @@ import {
 } from "../schemas/workspace-sandbox-script.js";
 import { workspaceSandboxSize } from "../schemas/workspace-sandbox-size.js";
 import { TOPIC } from "./notification.js";
-import { defineSyncTable, LOG, type SyncTable } from "./sync-table.js";
+import { defineSyncTable, LOG, type SyncTable, TOPIC_ON } from "./sync-table.js";
 
 export const taskSync = defineSyncTable(task, {
   topics: [
@@ -113,6 +113,11 @@ export const agentSync = defineSyncTable(agentTable, {
     { kind: TOPIC.AGENT, column: agentTable.id },
     { kind: TOPIC.TASK, column: agentTable.taskId },
     { kind: TOPIC.WORKSPACE, column: agentTable.organizationId },
+    {
+      kind: TOPIC.WORKSPACE_MANAGER_CHATS,
+      column: agentTable.organizationId,
+      on: TOPIC_ON.DELETE,
+    },
   ],
   ignore: [agentTable.lastStep, agentTable.publishedRead, agentTable.instructions],
   log: LOG.EVERY,
@@ -200,7 +205,15 @@ export const managerChatMessageSync = defineSyncTable(managerChatMessage, {
 });
 
 export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
-  topics: [{ kind: TOPIC.AGENT, column: managerChatReaction.agentId }],
+  topics: [
+    { kind: TOPIC.AGENT, column: managerChatReaction.agentId },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: managerChatReaction.agentId,
+      topics: [{ kind: TOPIC.WORKSPACE_MANAGER_CHATS, column: agentTable.organizationId }],
+    },
+  ],
 });
 
 export const memberSync = defineSyncTable(member, {
