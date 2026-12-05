@@ -16,8 +16,10 @@ import {
   listRowInsets,
   listRowSeparator,
   listStyle,
+  onAppear,
   onDisappear,
   onGeometryChange,
+  opacity,
   overlay,
   padding,
   refreshable,
@@ -108,9 +110,16 @@ const PLAIN_ROW = [
 
 const FIRST_SCREEN_CARD_HEIGHT = 400;
 
+interface OpeningVeil {
+  frame: number | undefined;
+  readonly appeared: Set<() => void>;
+  readonly lifts: Set<() => void>;
+}
+
 interface ShownFeet {
   opening: boolean;
   frame: number | undefined;
+  veil: OpeningVeil | undefined;
   readonly heights: Map<string, number>;
   readonly waiting: Set<() => void>;
 }
@@ -144,12 +153,46 @@ function waitToBoxFoot(feet: ShownFeet, box: () => void): () => void {
   };
 }
 
+function liftVeil(feet: ShownFeet) {
+  const { veil } = feet;
+
+  if (veil === undefined) return;
+
+  feet.veil = undefined;
+
+  for (const box of veil.appeared) box();
+
+  for (const lift of veil.lifts) lift();
+}
+
+function liftVeilOnceDrawn(feet: ShownFeet) {
+  const { veil } = feet;
+
+  if (veil === undefined || veil.frame !== undefined) return;
+
+  veil.frame = requestAnimationFrame(() => {
+    veil.frame = requestAnimationFrame(() => liftVeil(feet));
+  });
+}
+
+function boxWhenShown(feet: ShownFeet, box: () => void) {
+  if (feet.veil === undefined) box();
+  else feet.veil.appeared.add(box);
+}
+
+function veiledAtOpening(place: FootPlace | undefined): boolean {
+  if (place === undefined) return false;
+
+  return place.feet.opening && !place.first && place.feet.veil !== undefined;
+}
+
 function useFootPlaces(keys: readonly string[], drawn: boolean) {
   const { height: viewport } = useWindowDimensions();
 
   const [feet] = useState<ShownFeet>(() => ({
     opening: true,
     frame: undefined,
+    veil: { frame: undefined, appeared: new Set(), lifts: new Set() },
     heights: new Map(),
     waiting: new Set(),
   }));
@@ -171,7 +214,12 @@ function useFootPlaces(keys: readonly string[], drawn: boolean) {
   useEffect(
     () => () => {
       if (feet.frame !== undefined) cancelAnimationFrame(feet.frame);
+
+      if (feet.veil?.frame !== undefined) cancelAnimationFrame(feet.veil.frame);
+
       feet.frame = undefined;
+
+      if (feet.veil !== undefined) feet.veil.frame = undefined;
     },
     [feet],
   );
@@ -190,11 +238,35 @@ function FeedRow({
   readonly children: ReactNode;
 }) {
   const swiped = useRowSwipes(swipes.trailing, swipes.leading);
+  const place = useContext(FootPlaceContext);
+  const [veiled, lift] = useRecycledRowState(() => veiledAtOpening(place));
+
+  useLayoutEffect(() => {
+    const veil = place?.feet.veil;
+
+    if (!veiled) return;
+
+    if (veil === undefined) {
+      lift(false);
+
+      return;
+    }
+
+    const lifted = () => lift(false);
+
+    veil.lifts.add(lifted);
+
+    return () => {
+      veil.lifts.delete(lifted);
+    };
+  }, [veiled, place, lift]);
 
   return (
     <HStack
       modifiers={[
         ...(swiped === undefined ? [] : [swiped]),
+        ...(place?.feet.veil === undefined ? [] : [onAppear(() => liftVeilOnceDrawn(place.feet))]),
+        ...(veiled ? [opacity(0)] : []),
         ...PLAIN_ROW,
         padding({ bottom: CARD_GAP }),
         frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
@@ -706,14 +778,15 @@ function CardFoot({ foot }: { readonly foot: (shown: boolean) => ReactNode }) {
   }, [boxed, place]);
 
   const modifiers = useMemo(() => {
-    const heights = place?.feet.heights;
+    const feet = place?.feet;
 
     return [
       padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.EDGE }),
       ...(boxed || held === undefined ? [] : [frame({ height: held, alignment: "top" })]),
-      ...(boxed && heights !== undefined && row !== undefined
-        ? [onGeometryChange(({ height }) => heights.set(row, height))]
+      ...(boxed && feet !== undefined && row !== undefined
+        ? [onGeometryChange(({ height }) => feet.heights.set(row, height))]
         : []),
+      ...(boxed || feet === undefined ? [] : [onAppear(() => boxWhenShown(feet, () => box(true)))]),
     ];
   }, [boxed, held, place, row]);
 
