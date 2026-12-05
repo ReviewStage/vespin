@@ -91,6 +91,10 @@ const BUILD_LAUNCH: ProductBuildLaunch | undefined =
 
 let landedOn: ProductLanding | undefined;
 
+export function noteLanding(landing: ProductLanding): void {
+  landedOn ??= landing;
+}
+
 function launchMarks(landing: ProductLanding | undefined) {
   if (BUILD_NUMBER !== undefined) Settings.set({ [LAUNCHED_BUILD_KEY]: BUILD_NUMBER });
 
@@ -197,7 +201,7 @@ export function useAppReadyCount(
   const count = useHostCount();
 
   useEffect(() => {
-    if (landing !== undefined) landedOn ??= landing;
+    if (landing !== undefined) noteLanding(landing);
   }, [landing]);
 
   const splashGone = useSyncExternalStore(
