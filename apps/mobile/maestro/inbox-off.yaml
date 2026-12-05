@@ -14,6 +14,10 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - setOrientation: LANDSCAPE_LEFT
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
 - extendedWaitUntil:
     visible: "Weekly digest email"
     timeout: 30000
@@ -22,7 +26,7 @@ env:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - assertVisible:
-          id: "home-tab"
+          id: "tasks-tab"
       - assertNotVisible:
           id: "inbox-tab"
 - runFlow:
@@ -50,6 +54,10 @@ env:
     arguments:
       fixture: inbox
       inboxOff: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
 - extendedWaitUntil:
     visible: "Weekly digest email"
     timeout: 30000
@@ -70,6 +78,10 @@ env:
     arguments:
       fixture: inbox
       inboxOff: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
 - extendedWaitUntil:
     visible: "Weekly digest email"
     timeout: 30000
@@ -79,11 +91,11 @@ env:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element: "Agents"
-- tapOn: "Agents"
+    element:
+      id: "settings-preferences"
+- tapOn:
+    id: "settings-preferences"
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Use the Inbox"
 - assertVisible:
     text: "Use the Inbox"
     checked: false

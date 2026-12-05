@@ -2,7 +2,7 @@ export const MENU_COMMAND = {
   SETTINGS: "settings",
   SWITCH_WORKSPACE: "switchWorkspace",
   SIGN_OUT: "signOut",
-  NEW_TASK: "newTask",
+  MESSAGE_CHIEF: "messageChief",
   NEW_AGENT: "newAgent",
   INBOX: "inbox",
   TASKS: "tasks",
@@ -46,9 +46,9 @@ export type MenuFocus =
 const NOTHING: MenuFocus = { kind: MENU_SUBJECT.NONE };
 
 const MENU_ROUTE = {
+  AGENTS: "agents",
   INBOX: "inbox",
   TASKS: "tasks",
-  AGENT: "agent",
   PAGE: "page",
   HISTORY: "history",
   VERSION: "version",
@@ -104,11 +104,11 @@ export function menuFocusOf(pathname: string, params: MenuRouteParams): MenuFocu
   if (tab === MENU_ROUTE.INBOX)
     return focusOn(MENU_SUBJECT.THREAD, first ?? given(params.selected));
 
+  if (tab === MENU_ROUTE.AGENTS) return focusOn(MENU_SUBJECT.AGENT, first);
+
   if (tab !== MENU_ROUTE.TASKS) return NOTHING;
 
   switch (first) {
-    case MENU_ROUTE.AGENT:
-      return focusOn(MENU_SUBJECT.AGENT, second);
     case MENU_ROUTE.PULL:
       return focusOn(MENU_SUBJECT.AGENT, given(params.agent));
     case MENU_ROUTE.HISTORY:
@@ -123,6 +123,13 @@ export function menuFocusOf(pathname: string, params: MenuRouteParams): MenuFocu
 
 export function menuOwnPageOf(pathname: string, params: MenuRouteParams): MenuOwnPage | undefined {
   const [tab, first, second, third, fourth, fifth] = segmentsOf(pathname);
+  const pageId = given(params.page);
+
+  if (tab === MENU_ROUTE.AGENTS) {
+    return second === MENU_ROUTE.PAGE && pageId !== undefined
+      ? { kind: MENU_OWN_PAGE.AGENT_PAGE, pageId }
+      : undefined;
+  }
 
   if (tab !== MENU_ROUTE.TASKS) return undefined;
 
@@ -132,12 +139,6 @@ export function menuOwnPageOf(pathname: string, params: MenuRouteParams): MenuOw
     return third === undefined || fourth === undefined || !Number.isInteger(number)
       ? undefined
       : { kind: MENU_OWN_PAGE.PULL_REQUEST, repository: `${third}/${fourth}`, number };
-  }
-
-  const pageId = given(params.page);
-
-  if (first === MENU_ROUTE.AGENT && third === MENU_ROUTE.PAGE && pageId !== undefined) {
-    return { kind: MENU_OWN_PAGE.AGENT_PAGE, pageId };
   }
 
   const taskId = given(params.task);

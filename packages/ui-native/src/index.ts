@@ -48,6 +48,7 @@ export {
   BAR_PRESS_LOOK,
   type BarPress,
   type BarPressLook,
+  BarScopes,
   BUTTON_LOOK,
   BUTTON_SIZE,
   Button,
@@ -213,12 +214,6 @@ export {
 export { releaseFields } from "./field-focus.js";
 
 export { type FiringLook, firingLook } from "./firing-look.js";
-
-export {
-  type FloatingActionAct,
-  FloatingActionDock,
-  useFloatingRoom,
-} from "./floating-action.js";
 
 export {
   AttachRow,
@@ -489,6 +484,7 @@ export {
   type RowPicking,
   SECTION_LOOK,
   type SectionLook,
+  SidebarRule,
 } from "./row-list.js";
 
 export {
@@ -600,7 +596,6 @@ export {
   isBarMenu,
   isMenuEntry,
   ListColumn,
-  ListComposeContext,
   menuOfGroups,
   menuWithout,
   PATH_PART,

@@ -224,7 +224,7 @@ Inbox profile's threads and the tasks holding them among it
 (`@repo/host/fixture-inbox`), the acts the profile stages, such as a mark,
 a thread's file read, a reply or a resolve, an agent's message, queue
 change, Stop, change of model, permission mode, or MCP servers, rename, pin,
-or archive, its task's skills, or a New agent or New task start, answered by the fixture,
+or archive, its task's skills, or a New agent start or a quick add, answered by the fixture,
 the models and repositories those sheets pick among staged, the
 migration's approval unanswered so a flow sees an answer standing Not delivered
 (`fixtureActs` in `src/host/fixture-host.ts`), which is how the Maestro
@@ -355,22 +355,20 @@ extension `app.config.ts` adds beside the other two, whose Swift is under
 `share-extension/`. An extension runs with no React Native and no host, so
 its sheet is plain SwiftUI, drawn from a snapshot the app keeps in their
 App Group (`src/share-sheet.tsx`, `@repo/features/ios-share-wire`): the
-workspace the phone works in, each workspace, and the repositories each
-reaches, and where Start is sent. Start sends the task as New task does
-(`share-extension/ShareStart.swift`), under the account's current access
+reader's Chief of Staff in the workspace the phone works in, that
+workspace's name, and where Send is sent. Send posts the words and pictures
+to the Chief of Staff's chat as the app's chat does
+(`share-extension/ShareSend.swift`), under the account's current access
 token, which the app keeps in one Keychain item it and the extension alone
 share (`modules/share-token/`, written through `@repo/host`'s `issued-token-account-source.ts`
 on every sign-in and renewal and deleted on sign-out; the Keychain group is
 each target's `VespinShareKeychainGroup`). The refresh token never leaves the
-app, since it rotates on every use. Once the task is made, the sheet names
-it and posts a local notification (`share-extension/ShareNotice.swift`) whose
-tap the app routes as a push of `PUSH_KIND.SHARE_STARTED`
-(`@repo/features/inbox-push-wire`), to the agent's page or the task, since
-no public API lets an extension open its app. With no token, a stale one, or no answer,
-Start keeps the words and picks as a draft in the group instead, its
-pictures as JPEGs beside it under fixed names
-(`SHARE_DRAFT_PICTURE_FILES`), and the app opens New task on it, prefilled
-and with the pictures attached, the next time it comes forward, since no
+app, since it rotates on every use. With no Chief of Staff in the snapshot,
+no token, a stale one, or no answer, Send keeps the words and pictures as a
+draft in the group instead, its pictures as JPEGs beside it under fixed
+names (`SHARE_DRAFT_PICTURE_FILES`), and the app types it into the Chief of
+Staff's chat, with the pictures attached and nothing sent
+(`src/agents/chief-ask.ts`), the next time it comes forward, since no
 public API lets an extension bring its app forward. Every file the app
 and its extensions share goes through `src/app-group.ts`, flat JSON at the
 group's root but for those pictures, and each Swift target reads the group from its Info.plist's
@@ -462,21 +460,17 @@ A flow is written one way throughout:
   the window's width into a compact or regular size class. A compact window
   keeps the system's tab bar with stack navigation. A regular one, whether
   it is an iPad's, the unfolded iPhone Duo's, or a Split View pane, stands
-  list and detail side by side in `NavigationSplitView`, and New task is
-  the compose button leading the detail's bar, as Mail stands compose over
-  the message. On an iPad, which stands no tab bar, it leads the first
-  content column's bar instead, the list's (or Activity's feed's), whether
-  the sidebar stands or not (STAG-1359), and the page's only when no list
-  stands at all, beside the page or over it. A compact window ends each tab
-  root's own bar with it, and the tab bar holds no round + (the developer,
-  Nov 24, 2026).
+  list and detail side by side in `NavigationSplitView`. No bar holds a
+  compose button: work starts through the reader's Chief of Staff, whose
+  chat ⌘N, the Home Screen's quick action, Siri, the widget, and the share
+  sheet open (`src/agents/chief-ask.ts`), as the desktop's ⌘N does.
   The tab bar is `sidebarAdaptable`, so a regular window stands iPadOS's
   own tab sidebar beside each tab's list and detail, as Apple's tab
   guidance has it, and the Tasks list draws Pinned, Following, and the
   member's sections as groups atop its list. Settings opens from the
   switcher's menu and ⌘,. Whether the list stands beside its detail is one
   answer every tab shares (`src/sidebar-shown.ts`).
-- **Words match the panel's**: Inbox, Tasks, New task, Mark done, ask, and
+- **Words match the panel's**: Inbox, Tasks, Mark done, ask, and
   `docs/DESIGN.md`'s copy rules.
 - **Every write goes through `useWrite`** (`src/use-write.ts`). What went
   is silent but for its buzz, as iOS's own apps are, and what did not says

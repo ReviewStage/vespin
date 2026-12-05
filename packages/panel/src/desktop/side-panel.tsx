@@ -390,14 +390,13 @@ export interface ColumnFocus {
 
 export function useColumnFocus(
   keys: ColumnKeys | undefined,
-  onTaken: (ask: number) => void,
+  take: (ask: number) => boolean,
 ): ColumnFocus {
   const [focus, setFocus] = useState<Column>(COLUMN.MAIN);
   useLayoutEffect(() => {
-    if (keys === undefined) return;
+    if (keys === undefined || !take(keys.ask)) return;
     setFocus(keys.column);
-    onTaken(keys.ask);
-  }, [keys, onTaken]);
+  }, [keys, take]);
   const [area, onArea] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     if (area === null) return;

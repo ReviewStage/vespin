@@ -26,7 +26,7 @@ type TaskListBeside = Pick<TaskListLiveAnswer, "taskWorkspaces" | "liveSince">;
 type Sealed = TaskListLiveAnswer | LiveFailure;
 
 export interface TaskListFollowDependencies {
-  readonly live: (sync: string | undefined) => Effect.Effect<Sealed>;
+  readonly live: (sync: string | undefined, page?: string) => Effect.Effect<Sealed>;
   readonly from?: () => string | undefined;
   readonly take: (
     rows: TaskListLiveRows,
@@ -47,7 +47,15 @@ function followRows(
 
   return followTakingRows<"tasks" | "agents", TaskListLiveRows, TaskListLiveAnswer>(
     {
-      poll: (_after, _cursor, sync) => dependencies.live(sync),
+      poll: (_after, _cursor, sync, page) => dependencies.live(sync, page),
+      pages: {
+        keysOf: (rows) => [...rows.tasks, ...rows.agents].map((row) => row.id),
+        join: (held, page) => ({
+          ...page,
+          tasks: [...held.tasks, ...page.tasks],
+          agents: [...held.agents, ...page.agents],
+        }),
+      },
       behind,
       ...(onTxWait === undefined ? undefined : { onTxWait }),
     },

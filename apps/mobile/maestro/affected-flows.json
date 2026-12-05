@@ -58,7 +58,6 @@
           "apps/mobile/maestro/pull-request-chip.yaml",
           "apps/mobile/maestro/search.yaml",
           "apps/mobile/maestro/search-field-room.yaml",
-          "apps/mobile/maestro/select.yaml",
           "apps/mobile/maestro/sender.yaml",
           "apps/mobile/maestro/settings-memory.yaml",
           "apps/mobile/maestro/settings.yaml",
@@ -90,8 +89,9 @@
       },
       {
         "name": "iPad Pro 11-inch (M5)@27.2",
-        "flows": ["ipad-", "sidebar", "portrait-detail"],
+        "flows": ["ipad-", "sidebar", "portrait-detail", "start-work"],
         "paths": [
+          "apps/mobile/src/agents/chief-ask.ts",
           "apps/mobile/maestro/accessibility.yaml",
           "apps/mobile/maestro/answer-unpick.yaml",
           "apps/mobile/maestro/compose.yaml",
@@ -110,7 +110,6 @@
           "apps/mobile/maestro/picture-scroll.yaml",
           "apps/mobile/maestro/pull-request.yaml",
           "apps/mobile/maestro/pull-request-chip.yaml",
-          "apps/mobile/maestro/select.yaml",
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/open-foot-row.yaml",
@@ -125,7 +124,9 @@
           "apps/mobile/src/app/_layout.tsx",
           "apps/mobile/src/menu-commands/",
           "apps/mobile/src/screens/agent-screens.tsx",
+          "apps/mobile/src/place-standing.ts",
           "apps/mobile/src/screens/app-sidebar.tsx",
+          "apps/mobile/src/screens/app-sidebar-pane.tsx",
           "apps/mobile/src/screens/place-columns.tsx",
           "apps/mobile/src/screens/task-screens.tsx",
           "apps/mobile/src/sheet-stack.tsx",
@@ -199,13 +200,13 @@
       "paths": [
         "apps/mobile/src/tab-stack.tsx",
         "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
+        "apps/mobile/src/app/(app)/index.tsx",
         "apps/mobile/maestro/tab-bar-conversation.yaml",
         "patches/react-native-screens"
       ],
       "flows": [
         "tab-bar-conversation",
         "navigation",
-        "select",
         "transcript-open",
         "portrait-detail",
         "sidebar",
@@ -329,14 +330,14 @@
       "paths": [
         "apps/mobile/src/inbox/",
         "apps/mobile/src/app/(app)/(tabs)/(inbox)/",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/inbox/",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/inbox/",
         "apps/mobile/src/screens/inbox-",
         "apps/mobile/src/thread-panel.tsx",
         "packages/ui-native/src/thread-page.tsx",
         "packages/ui-native/src/thread-group-model.ts",
         "packages/ui-native/src/inbox-line-model.ts"
       ],
-      "flows": ["inbox", "thread-latest", "select"]
+      "flows": ["inbox", "thread-latest", "agent"]
     },
     {
       "paths": [
@@ -344,7 +345,7 @@
         "packages/ui-native/src/activity-row.tsx",
         "packages/features/src/inbox-list-model.ts"
       ],
-      "flows": ["activity", "inbox", "thread-latest", "select"]
+      "flows": ["activity", "inbox", "thread-latest", "agent", "message-reminder"]
     },
     {
       "paths": [
@@ -381,9 +382,8 @@
       "paths": [
         "apps/mobile/src/tasks/",
         "apps/mobile/src/app/(app)/(tabs)/(tasks)/",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/tasks/page",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/page",
         "apps/mobile/src/screens/task-missing.tsx",
-        "apps/mobile/src/sidebar-tasks.ts",
         "packages/ui-native/src/task-row"
       ],
       "flows": ["tasks", "tasks-headers", "task-agent-row"]
@@ -447,8 +447,8 @@
       "paths": [
         "apps/mobile/src/tasks/use-history.ts",
         "apps/mobile/src/screens/history-screens.tsx",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/tasks/history",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/tasks/version"
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/history",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/version"
       ],
       "flows": ["task-history"]
     },
@@ -478,15 +478,21 @@
       "paths": [
         "apps/mobile/src/tasks/use-start.ts",
         "apps/mobile/src/screens/start-screens.tsx",
-        "apps/mobile/src/app/(app)/start-task/",
-        "apps/mobile/src/new-task-draft.ts",
         "packages/ui-native/src/start-page.tsx"
       ],
-      "flows": ["new-task", "new-task-landscape"]
+      "flows": ["new-agent"]
     },
     {
       "paths": [
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/tasks/new-agent.tsx",
+        "apps/mobile/src/agents/chief-ask.ts",
+        "apps/mobile/src/app/+native-intent.tsx",
+        "packages/features/src/ios-chief-ask-link.ts"
+      ],
+      "flows": ["start-work"]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/new-agent.tsx",
         "apps/mobile/src/screens/start-screens.tsx",
         "packages/ui-native/src/model-choice-sheet.tsx",
         "packages/ui-native/src/start-page.tsx"
@@ -497,7 +503,7 @@
     {
       "paths": [
         "apps/mobile/src/agents/",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/tasks/agent/",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/agents/",
         "apps/mobile/src/screens/agent-screens.tsx",
         "apps/mobile/src/screens/worker-screens.tsx",
         "packages/ui-native/src/transcript",
@@ -529,7 +535,7 @@
         "compose",
         "draft-rotate",
         "tabs-turn-keeps",
-        "new-task-landscape",
+        "start-work",
         "suggestion",
         "manager-chat-dock"
       ]
@@ -587,7 +593,7 @@
     },
     {
       "paths": [
-        "apps/mobile/src/app/(app)/(tabs)/(dms)/",
+        "apps/mobile/src/app/(app)/(tabs)/(agents)/",
         "apps/mobile/src/screens/dms-screens.tsx",
         "apps/mobile/src/agents/use-dms.ts",
         "apps/mobile/src/sidebar-folds.ts",
@@ -599,7 +605,7 @@
     {
       "paths": [
         "apps/mobile/src/screens/person-screens.tsx",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/tasks/person",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/person",
         "packages/ui-native/src/person-head.tsx"
       ],
       "flows": ["person", "sender"]
@@ -689,8 +695,8 @@
     {
       "paths": [
         "apps/mobile/src/pull-requests/",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/tasks/pull/",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/tasks/agent/[id]/pull",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/pull/",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/agents/[id]/pull",
         "apps/mobile/src/screens/pull-request-",
         "packages/ui-native/src/pull-request-",
         "packages/ui-native/src/review-sheet.tsx",
@@ -703,7 +709,7 @@
       "paths": [
         "apps/mobile/src/automations/",
         "apps/mobile/src/app/(app)/(tabs)/(automations)/",
-        "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations,dms)/automations/",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/automations/",
         "apps/mobile/src/app/(app)/automation-editor/",
         "apps/mobile/src/screens/automation-",
         "packages/ui-native/src/firing-look.ts"
@@ -761,7 +767,9 @@
     },
     {
       "paths": [
+        "apps/mobile/src/place-standing.ts",
         "apps/mobile/src/screens/app-sidebar.tsx",
+        "apps/mobile/src/screens/app-sidebar-pane.tsx",
         "apps/mobile/src/screens/place-columns.tsx",
         "apps/mobile/src/sidebar-shown.ts",
         "apps/mobile/src/split-",
@@ -769,7 +777,15 @@
         "apps/mobile/src/tab-",
         "packages/ui-native/src/split-view.tsx"
       ],
-      "flows": ["navigation", "portrait-detail", "related", "sidebar", "inbox-off", "start-work"]
+      "flows": [
+        "navigation",
+        "portrait-detail",
+        "related",
+        "sidebar",
+        "ipad-sidebar",
+        "inbox-off",
+        "start-work"
+      ]
     },
     {
       "paths": [
@@ -799,7 +815,6 @@
         "lists-new-above",
         "inbox-feed-landing-focus",
         "share-page",
-        "select",
         "sidebar",
         "skeleton",
         "navigation",

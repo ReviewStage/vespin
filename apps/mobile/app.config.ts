@@ -236,9 +236,12 @@ const NOTIFICATION_CONTENT: AppExtension = {
 const CALL_PRESS_INTENT: ExtensionFile = { FROM: "live-activity", NAME: "CallPressIntent.swift" };
 const LIVE_ACTIVITY_INTENTS = [CALL_PRESS_INTENT] as const;
 
-const START_TASK_INTENT: ExtensionFile = { FROM: "app-intents", NAME: "StartTaskIntent.swift" };
+const MESSAGE_CHIEF_INTENT: ExtensionFile = {
+  FROM: "app-intents",
+  NAME: "MessageChiefIntent.swift",
+};
 
-const APP_TARGET_INTENTS = [...LIVE_ACTIVITY_INTENTS, START_TASK_INTENT] as const;
+const APP_TARGET_INTENTS = [...LIVE_ACTIVITY_INTENTS, MESSAGE_CHIEF_INTENT] as const;
 
 const LIVE_ACTIVITY: AppExtension = {
   TARGET: "AgentsLiveActivity",
@@ -251,8 +254,8 @@ const LIVE_ACTIVITY: AppExtension = {
     { FROM: "modules/live-activity/ios", NAME: "CallActivityAttributes.swift" },
     { FROM: "live-activity", NAME: "InboxWidget.swift" },
     INBOX_WIDGET_SNAPSHOT,
-    { FROM: "live-activity", NAME: "NewTaskControl.swift" },
-    START_TASK_INTENT,
+    { FROM: "live-activity", NAME: "MessageChiefControl.swift" },
+    MESSAGE_CHIEF_INTENT,
   ],
   EXTENSION_POINT: "com.apple.widgetkit-extension",
   COLORS: {
@@ -295,8 +298,7 @@ const SHARE_EXTENSION: AppExtension = {
     { FROM: "share-extension", NAME: "ShareSheet.swift" },
     { FROM: "share-extension", NAME: "SharedItems.swift" },
     { FROM: "share-extension", NAME: "AppGroupFiles.swift" },
-    { FROM: "share-extension", NAME: "ShareStart.swift" },
-    { FROM: "share-extension", NAME: "ShareNotice.swift" },
+    { FROM: "share-extension", NAME: "ShareSend.swift" },
     { FROM: "modules/share-token/ios", NAME: "ShareToken.swift" },
   ],
   EXTENSION_POINT: "com.apple.share-services",
@@ -316,7 +318,7 @@ const SHARE_EXTENSION: AppExtension = {
     Sidebar: "SIDEBAR",
     Raised: "OVERLAY",
   },
-  SYMBOLS: ["CircleCheck", "X"],
+  SYMBOLS: ["X"],
   ENTITLEMENTS: {
     ...APP_GROUP_ENTITLEMENTS,
     [KEYCHAIN_GROUPS_ENTITLEMENT]: [SHARE_KEYCHAIN_GROUP],
@@ -331,7 +333,7 @@ const CAMERA_USAGE = "Vespin never uses the camera: a call with an agent is audi
 const MICROPHONE_USAGE =
   "Vespin uses the microphone while you talk with an agent on a call or dictate a message.";
 
-const VERSION = "0.1.4";
+const VERSION = "0.1.5";
 
 const SENTRY = {
   ORGANIZATION: "stage-review",
@@ -964,10 +966,9 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
         {
           iosActions: [
             {
-              id: "new-task",
-              title: "New Task",
+              id: "message-chief",
+              title: "Message Chief of Staff",
               icon: "symbol:square.and.pencil",
-              params: { href: "/start-task" },
             },
             {
               id: "search",
@@ -975,7 +976,7 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
               icon: "symbol:magnifyingglass",
               params: { href: "/search" },
             },
-            { id: "inbox", title: "Activity", icon: "symbol:bell", params: { href: "/inbox" } },
+            { id: "inbox", title: "Inbox", icon: "symbol:tray", params: { href: "/inbox" } },
           ],
         },
       ],

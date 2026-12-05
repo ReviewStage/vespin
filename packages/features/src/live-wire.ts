@@ -15,6 +15,13 @@ export const LIVE_POLL = {
 
 export const LIVE_FIRST_PAGE = "";
 
+export function pagedSyncParams(sync: string | undefined, page: string | undefined) {
+  return {
+    ...(sync === undefined ? undefined : { sync }),
+    ...(page === undefined && sync === undefined ? undefined : { page: page ?? LIVE_FIRST_PAGE }),
+  };
+}
+
 export const LIVE_USER_QUERY = "userId";
 
 export const LIVE_SIGNED_OUT = { failure: "signed-out" } as const;

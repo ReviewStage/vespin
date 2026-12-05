@@ -2,21 +2,17 @@ import SwiftUI
 import UIKit
 
 private enum Words {
-  static let title = "New task"
-  static let placeholder = "Describe the task"
-  static let workspace = "Workspace"
-  static let repository = "Repository"
-  static let start = "Start"
+  static let title = "Message Chief of Staff"
+  static let placeholder = "What should your Chief of Staff do?"
+  static let send = "Send"
   static let cancel = "Cancel"
   static let done = "Done"
-  static let starting = "Starting…"
-  static let started = "Started. It's in Tasks in Vespin."
-  static let startedNoticed = "Started. Tap its notification to open it in Vespin."
-  static let agentRefused = "The task is in Vespin, but its agent didn't start. Open it in Vespin to start one."
-  static let agentRefusedNoticed = "The task is in Vespin, but its agent didn't start. Tap its notification to open it and start one."
-  static let kept = "Open Vespin to start it. New task opens with this draft."
+  static let sending = "Sending…"
+  static let sent = "Sent. Your Chief of Staff's reply will be in its chat in Vespin."
+  static let kept = "Open Vespin to send it. Your Chief of Staff's chat opens with this draft."
   static let notKept = "This draft couldn't be saved. Try again, or copy it into Vespin."
-  static let signedOut = "Open Vespin and sign in to start tasks from here."
+  static let signedOut = "Open Vespin and sign in to message your Chief of Staff from here."
+  static func to(_ workspace: String) -> String { "To your Chief of Staff in \(workspace)." }
   static let leftOut = "Some pictures couldn't be attached."
   static let remove = "Remove picture"
   static func picture(_ number: Int) -> String { "Picture \(number)" }
@@ -43,34 +39,22 @@ private struct RaisedRows: ViewModifier {
 @MainActor
 final class ShareSheetModel: ObservableObject {
   enum Standing {
-    case drafting, starting, started, agentRefused, kept, notKept
+    case drafting, sending, sent, kept, notKept
 
-    var settled: Bool { self == .started || self == .agentRefused || self == .kept }
+    var settled: Bool { self == .sent || self == .kept }
   }
 
   let snapshot: ShareSnapshot?
   @Published var prompt = ""
-  @Published var workspaceId: String? {
-    didSet { if workspaceId != oldValue { repository = workspace?.repositories.first } }
-  }
-  @Published var repository: String?
   @Published var pictures: [SharedPicture] = []
   @Published var leftOut = 0
   @Published var reading = true
-  let idempotencyKey = UUID().uuidString
+  let clientKey = UUID().uuidString
   @Published private(set) var standing = Standing.drafting
-  @Published private(set) var started: StartedTask?
-  @Published private(set) var noticed = false
 
   init(snapshot: ShareSnapshot?) {
     self.snapshot = snapshot
-    let workspaces = snapshot?.workspaces ?? []
-    let chosen = workspaces.first { $0.id == snapshot?.chosenWorkspaceId } ?? workspaces.first
-    workspaceId = chosen?.id
-    repository = chosen?.repositories.first
   }
-
-  var workspace: ShareWorkspace? { snapshot?.workspaces.first { $0.id == workspaceId } }
 
   var words: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -81,19 +65,13 @@ final class ShareSheetModel: ObservableObject {
     pictures.removeAll { $0.id == picture.id }
   }
 
-  func start() async {
-    guard let snapshot, drafted, standing != .starting else { return }
-    let draft = ShareDraft(
-      accountId: snapshot.accountId, prompt: words, pictures: pictures, workspaceId: workspaceId,
-      repository: repository)
-    if let service = snapshot.service, let token = ShareToken.read() {
-      standing = .starting
-      if case .started(let task) = await ShareStart.start(
-        draft, service: service, token: token, idempotencyKey: idempotencyKey)
-      {
-        noticed = await ShareNotice.post(task)
-        started = task
-        standing = task.agentRefused ? .agentRefused : .started
+  func send() async {
+    guard let snapshot, drafted, standing != .sending else { return }
+    let draft = ShareDraft(accountId: snapshot.accountId, prompt: words, pictures: pictures)
+    if let chief = snapshot.chief, let service = snapshot.service, let token = ShareToken.read() {
+      standing = .sending
+      if await ShareSend.send(draft, to: chief, service: service, token: token, clientKey: clientKey) {
+        standing = .sent
         return
       }
     }
@@ -143,58 +121,26 @@ struct ShareSheet: View {
   }
 
   @ViewBuilder private func draft(_ snapshot: ShareSnapshot) -> some View {
-    if let started = model.started {
+    if !model.pictures.isEmpty || model.leftOut > 0 {
       Section {
-        Label {
-          Text(started.name ?? model.words).lineLimit(3)
-        } icon: {
-          Image("CircleCheck").foregroundStyle(.secondary)
-        }
+        thumbnails
       } footer: {
-        Text(
-          model.standing == .agentRefused
-            ? (model.noticed ? Words.agentRefusedNoticed : Words.agentRefused)
-            : (model.noticed ? Words.startedNoticed : Words.started))
-      }
-    } else {
-      if !model.pictures.isEmpty || model.leftOut > 0 {
-        Section {
-          thumbnails
-        } footer: {
-          if model.leftOut > 0 { Text(Words.leftOut) }
-        }
-      }
-      Section {
-        TextField(Words.placeholder, text: $model.prompt, axis: .vertical)
-          .lineLimit(4...12)
-          .disabled(model.reading || model.standing == .starting || model.standing.settled)
-      } footer: {
-        switch model.standing {
-        case .drafting, .started, .agentRefused: EmptyView()
-        case .starting: Text(Words.starting)
-        case .kept: Text(Words.kept)
-        case .notKept: Text(Words.notKept).foregroundStyle(Color("DangerText"))
-        }
+        if model.leftOut > 0 { Text(Words.leftOut) }
       }
     }
-    if !model.standing.settled {
-      Section {
-        if snapshot.workspaces.count > 1 {
-          Picker(Words.workspace, selection: $model.workspaceId) {
-            ForEach(snapshot.workspaces) { workspace in
-              Text(workspace.name).tag(Optional(workspace.id))
-            }
-          }
-        }
-        if let repositories = model.workspace?.repositories, !repositories.isEmpty {
-          Picker(Words.repository, selection: $model.repository) {
-            ForEach(repositories, id: \.self) { repository in
-              Text(repository).tag(Optional(repository))
-            }
-          }
-        }
+    Section {
+      TextField(Words.placeholder, text: $model.prompt, axis: .vertical)
+        .lineLimit(4...12)
+        .disabled(model.reading || model.standing == .sending || model.standing.settled)
+    } footer: {
+      switch model.standing {
+      case .drafting:
+        if let chief = snapshot.chief { Text(Words.to(chief.workspaceName)) }
+      case .sending: Text(Words.sending)
+      case .sent: Text(Words.sent)
+      case .kept: Text(Words.kept)
+      case .notKept: Text(Words.notKept).foregroundStyle(Color("DangerText"))
       }
-      .disabled(model.standing == .starting)
     }
   }
 
@@ -241,13 +187,13 @@ struct ShareSheet: View {
     if !model.standing.settled {
       ToolbarItem(placement: .cancellationAction) {
         Button(Words.cancel, action: cancel)
-          .disabled(model.standing == .starting)
+          .disabled(model.standing == .sending)
       }
       ToolbarItem(placement: .confirmationAction) {
-        Button(Words.start) { Task { await model.start() } }
+        Button(Words.send) { Task { await model.send() } }
           .tint(Color("AccentColor"))
           .disabled(
-            model.snapshot == nil || model.reading || model.standing == .starting
+            model.snapshot == nil || model.reading || model.standing == .sending
               || !model.drafted)
       }
     } else {

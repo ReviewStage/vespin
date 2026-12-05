@@ -124,10 +124,10 @@ struct MediumInbox: View {
             .widgetAccentable()
             .lineLimit(1)
         }
-        Link(destination: InboxRoute.newTask) {
+        Link(destination: InboxRoute.messageChief) {
           Image("SquarePen").ink(muted: true)
         }
-        .accessibilityLabel("New Task")
+        .accessibilityLabel("Message Chief of Staff")
       }
       if let snapshot {
         if snapshot.waiting == 0 {
@@ -298,7 +298,7 @@ extension View {
 
 enum InboxRoute {
   static let inbox = URL(string: "vespin://inbox")!
-  static let newTask = URL(string: "vespin://start-task")!
+  static let messageChief = URL(string: "vespin://message-chief")!
 
   static func thread(_ id: String) -> URL {
     var components = URLComponents()

@@ -7,11 +7,15 @@ import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { matchesTokens } from "@repo/features/search-tokens";
 import {
+  APP_SETTING_SCHEMA,
+  type AppSettingField,
   type Experiment,
   type ExperimentChoices,
   experimentOn,
   isWorkspaceExperiment,
+  SETTING_SECTION,
   SETTINGS_PAGE as SETTINGS_VIEW,
+  type SettingSection,
   type SettingsPage as SettingsView,
 } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
@@ -57,6 +61,19 @@ export const SETTINGS_PAGE_TITLE = {
   [SETTINGS_VIEW.ABOUT]: "About",
   [SETTINGS_VIEW.SHORTCUTS]: "Keyboard shortcuts",
 } as const satisfies Record<SettingsView, string>;
+
+export const PREFERENCES_SECTION_HEAD = {
+  [SETTING_SECTION.GENERAL]: "General",
+  [SETTING_SECTION.AGENTS]: "Agents",
+} as const satisfies Partial<Record<SettingSection, string>>;
+
+export const TOUCH_PREFERENCE_FIELDS = {
+  [SETTING_SECTION.GENERAL]: [APP_SETTING_SCHEMA.inbox.field],
+  [SETTING_SECTION.AGENTS]: [
+    APP_SETTING_SCHEMA.agentEnter.field,
+    APP_SETTING_SCHEMA.commitAuthor.field,
+  ],
+} as const satisfies Record<keyof typeof PREFERENCES_SECTION_HEAD, readonly AppSettingField[]>;
 
 const PAGE_EXPERIMENT: Partial<Record<SettingsView, Experiment>> = {};
 

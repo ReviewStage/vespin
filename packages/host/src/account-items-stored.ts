@@ -26,16 +26,27 @@ import {
   threadOfRows,
 } from "./inbox-messages.js";
 import { type InboxThreadRead, threadsLaid } from "./inbox-threads-laid.js";
-import { type KeptWords, messageWordsOf } from "./kept-words.js";
+import { type KeptWords, type MessageWords, messageWordsOf } from "./kept-words.js";
 import {
   followTakingRows,
   type LiveFailure,
+  type PagedRows,
   type SyncStanding,
   syncIdOf,
   type TxWait,
 } from "./live-follow.js";
 
 const KEPT_HOLDERS = 250;
+
+export const ACCOUNT_ITEMS_PAGES: PagedRows<AccountInboxItemsLiveRows> = {
+  keysOf: (rows) => [...rows.stamps, ...rows.items].map((row) => row.id),
+  join: (held, page) => ({
+    stamps: [...held.stamps, ...page.stamps],
+    items: [...held.items, ...page.items],
+    messages: [...held.messages, ...page.messages],
+    files: [...held.files, ...page.files],
+  }),
+};
 
 const NO_ITEMS: AppInboxItems = { [INBOX_SCOPE_KIND.TASK]: {} };
 
@@ -128,6 +139,14 @@ function placedOf(
     return taskId === undefined ? [] : [{ item, taskId }];
   });
 }
+
+interface FirstPage {
+  readonly keys: readonly string[];
+  readonly messages: readonly ThreadMessage[];
+  readonly words: readonly MessageWords[];
+}
+
+const NO_FIRST_PAGE: FirstPage = { keys: [], messages: [], words: [] };
 
 interface PlacedItem {
   readonly item: InboxItem;
@@ -266,6 +285,7 @@ function wordsWritten(write: Promise<void>): Effect.Effect<void> {
 export interface StoredItemsFollow {
   readonly seal: (
     sync: string | undefined,
+    page?: string,
   ) => Effect.Effect<AccountInboxItemsLiveAnswer | LiveFailure>;
   readonly thread: InboxThreadRead;
   readonly laidAt: (whole: boolean, standing: SyncStanding | undefined) => boolean;
@@ -327,6 +347,8 @@ export function followStoredItems(
 
     if ("failure" in first) return false;
 
+    let firstPage: FirstPage = NO_FIRST_PAGE;
+
     const landed = (rows: AccountInboxItemsLiveRows, standing: SyncStanding | undefined) =>
       Effect.gen(function* () {
         const paged = standing?.past !== undefined;
@@ -341,23 +363,34 @@ export function followStoredItems(
         const keptAt = follow.laidAt(laid.whole, standing) ? standing : undefined;
         const cursor = cursorOf(holders, keptAt);
 
-        const whole = standing?.past === undefined;
+        const lastPage = standing?.paged === true && standing.carried !== undefined;
+        const earlier = firstPage;
+        const placedIds = placed.map(({ item }) => item.id);
+        const whole = standing?.past === undefined || lastPage;
+        const keptKeys = lastPage ? [...earlier.keys, ...placedIds] : undefined;
 
         const said = placed.flatMap(({ item }) => messageWordsOf(item));
+        const carried = messagesOf(placed);
+        firstPage =
+          standing?.paged === true && !lastPage
+            ? { keys: placedIds, messages: carried, words: said }
+            : NO_FIRST_PAGE;
 
         if (whole) {
-          yield* messages.answer(messagesOf(placed));
-          yield* wordsWritten(follow.words.replaced(said));
+          yield* messages.answer([...earlier.messages, ...carried]);
+          yield* wordsWritten(follow.words.replaced([...earlier.words, ...said]));
         } else {
           const moved = yield* movedMessages(pool, placed, standing.gone);
           yield* messages.answer(moved.rows, { gone: moved.gone });
-          yield* wordsWritten(
-            follow.words.rewritten([...placed.map(({ item }) => item.id), ...standing.gone], said),
-          );
+          yield* wordsWritten(follow.words.rewritten([...placedIds, ...standing.gone], said));
         }
 
         yield* whole
-          ? items.answer(threads, { ...(at === undefined ? undefined : { at }), cursor })
+          ? items.answer(threads, {
+              ...(keptKeys === undefined ? undefined : { held: keptKeys }),
+              ...(at === undefined ? undefined : { at }),
+              cursor,
+            })
           : items.answer(threads, {
               gone: standing.gone,
               ...(at === undefined ? undefined : { at }),
@@ -369,7 +402,11 @@ export function followStoredItems(
       });
 
     yield* followTakingRows(
-      { poll: (_after, _cursor, sync) => follow.seal(sync), onTxWait: follow.onTxWait },
+      {
+        poll: (_after, _cursor, sync, page) => follow.seal(sync, page),
+        pages: ACCOUNT_ITEMS_PAGES,
+        onTxWait: follow.onTxWait,
+      },
       first,
       INBOX_ITEMS_ROWS,
       (rows, standing, read) => {

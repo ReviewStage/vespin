@@ -33,6 +33,10 @@ export default function SettingsLayout() {
           options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.ACCOUNT] }}
         />
         <Stack.Screen
+          name="preferences"
+          options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.PREFERENCES] }}
+        />
+        <Stack.Screen
           name="workspace"
           options={{ title: SETTINGS_PAGE_TITLE[SETTINGS_VIEW.WORKSPACE] }}
         />

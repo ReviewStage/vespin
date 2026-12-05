@@ -24,12 +24,12 @@ import { noteKey } from "../input-lag.js";
 import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
-import { useFeedStandsAlone } from "../place-standing.js";
+import { useListStandsAside } from "../place-standing.js";
+import { forgetRetiredSettings } from "../retired-settings.js";
 import { notePick } from "../row-picks.js";
-import { AppSidebarPane, useComposeAction } from "../screens/app-sidebar.js";
+import { AppSidebarPane } from "../screens/app-sidebar-pane.js";
 import { AgentListProvider } from "../screens/dms-screens.js";
 import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
-import { SidebarTasksProvider } from "../screens/task-screens.js";
 import { ServiceReachedByPhone } from "../service-reached.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { holdSplash } from "../splash.js";
@@ -43,6 +43,7 @@ import {
 } from "../split-columns.js";
 import { useAskedAppIcon, useChipMarks } from "../tasks/chip-marks.js";
 import { useChipNames } from "../tasks/chip-names.js";
+import { SectionIconAsking } from "../tasks/section-icon-ask.js";
 import { ThreadPanel, ThreadPanelProvider, useInspectorProps } from "../thread-panel.js";
 import { VoiceCallProvider } from "../voice-call.js";
 
@@ -75,22 +76,21 @@ function AppFrame() {
   if (!APP_SIDEBAR) return <Slot />;
 
   return (
-    <SidebarTasksProvider>
+    <SectionIconAsking>
       <PlacesHeldProvider>
         <ThreadPanelProvider>
           <AppSplitView placesStand={placesStand} />
         </ThreadPanelProvider>
       </PlacesHeldProvider>
-    </SidebarTasksProvider>
+    </SectionIconAsking>
   );
 }
 
 function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
-  const feedAlone = useFeedStandsAlone();
-  const sidebar = useSplitSidebar(feedAlone);
-  const compose = useComposeAction();
+  const listAside = useListStandsAside();
+  const sidebar = useSplitSidebar(listAside);
   const inspector = useInspectorProps();
-  const widths = useColumnWidths(feedAlone);
+  const widths = useColumnWidths(listAside);
 
   useEffect(() => {
     if (!placesStand) showPickedPage();
@@ -107,7 +107,7 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
   };
 
   return (
-    <SplitSidebarProvider sidebar={sidebar} compose={compose}>
+    <SplitSidebarProvider sidebar={sidebar}>
       <SplitView
         ref={keepSplitHost}
         onDisplayModeWillChange={sidebar.props.onDisplayModeWillChange}
@@ -179,6 +179,7 @@ function RootLayout() {
   const dark = useColorScheme() === "dark";
   const colors = useColors();
   const theme = useMemo(() => navigationTheme(colors, dark), [colors, dark]);
+  useEffect(forgetRetiredSettings, []);
 
   return (
     <ThemeProvider value={theme}>

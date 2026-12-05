@@ -6,26 +6,16 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-      noChiefOfStaff: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertVisible:
-          id: "new-task-floating"
+- assertNotVisible:
+    id: "new-task-floating"
 - takeScreenshot: inbox
-- waitForAnimationToEnd
-- tapOn: "New task"
-- assertVisible: "Describe the task"
-- assertVisible: "ada/relay"
-- takeScreenshot: new-task
-- tapOn: "Cancel"
-- extendedWaitUntil:
-    notVisible: "Describe the task"
-    timeout: 5000
 - runFlow:
     file: subflows/open-item.yaml
     env:
@@ -41,24 +31,14 @@ env:
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-000000000004"
 - waitForAnimationToEnd
-- runFlow:
-    when:
-      visible: "Questions.*"
-    commands:
-      - tapOn: "acceptInvite can add a member twice"
 - assertVisible: ".*adds them twice.*"
 - takeScreenshot: inbox-thread
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - assertVisible: "Home|Tasks"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertVisible:
-          id: "new-task-floating"
+- assertNotVisible: "Message Chief of Staff"
 - takeScreenshot: tasks
 - runFlow:
     file: subflows/open-foot-row.yaml

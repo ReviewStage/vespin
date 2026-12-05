@@ -1,15 +1,13 @@
 import Foundation
 
-struct ShareWorkspace: Identifiable, Hashable {
+struct ShareChief {
   let id: String
-  let name: String
-  let repositories: [String]
+  let workspaceName: String
 }
 
 struct ShareSnapshot {
   let accountId: String
-  let chosenWorkspaceId: String?
-  let workspaces: [ShareWorkspace]
+  let chief: ShareChief?
   let service: ShareService?
 }
 
@@ -17,8 +15,6 @@ struct ShareDraft {
   let accountId: String
   let prompt: String
   let pictures: [SharedPicture]
-  let workspaceId: String?
-  let repository: String?
 }
 
 enum AppGroupFiles {
@@ -32,13 +28,16 @@ enum AppGroupFiles {
       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
       let accountId = json["accountId"] as? String
     else { return nil }
-    let workspaces = (json["workspaces"] as? [[String: Any]] ?? []).compactMap { entry -> ShareWorkspace? in
-      guard let id = entry["id"] as? String, let name = entry["name"] as? String else { return nil }
-      return ShareWorkspace(id: id, name: name, repositories: entry["repositories"] as? [String] ?? [])
-    }
     return ShareSnapshot(
-      accountId: accountId, chosenWorkspaceId: json["chosenWorkspaceId"] as? String,
-      workspaces: workspaces, service: service(json["service"]))
+      accountId: accountId, chief: chief(json["chief"]), service: service(json["service"]))
+  }
+
+  private static func chief(_ value: Any?) -> ShareChief? {
+    guard let json = value as? [String: Any], let id = json["id"] as? String, !id.isEmpty,
+      id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }),
+      let workspaceName = json["workspaceName"] as? String
+    else { return nil }
+    return ShareChief(id: id, workspaceName: workspaceName)
   }
 
   private static func service(_ value: Any?) -> ShareService? {
@@ -62,8 +61,6 @@ enum AppGroupFiles {
       "keptAt": (Date().timeIntervalSince1970 * 1000).rounded(),
     ]
     if !pictures.isEmpty { json["pictures"] = pictures }
-    if let workspaceId = draft.workspaceId { json["workspaceId"] = workspaceId }
-    if let repository = draft.repository { json["repository"] = repository }
     guard let data = try? JSONSerialization.data(withJSONObject: json) else { return false }
     return (try? data.write(to: url, options: protection)) != nil
   }

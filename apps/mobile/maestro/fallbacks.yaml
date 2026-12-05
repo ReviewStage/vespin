@@ -96,6 +96,10 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - setOrientation: LANDSCAPE_LEFT
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000

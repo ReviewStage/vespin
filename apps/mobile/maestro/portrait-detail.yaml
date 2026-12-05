@@ -9,6 +9,10 @@ onFlowComplete:
     clearState: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
@@ -18,7 +22,6 @@ onFlowComplete:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
-      - assertVisible: "Release manager"
       - assertVisible: "Needs you.*"
       - assertVisible: "Show Sidebar"
       - takeScreenshot: portrait-inbox
@@ -36,7 +39,7 @@ onFlowComplete:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Home
+            TAB: Tasks
       - assertVisible: "Pinned"
       - assertNotVisible: "No task selected"
       - takeScreenshot: portrait-tasks
@@ -97,7 +100,7 @@ onFlowComplete:
       - waitForAnimationToEnd:
           timeout: 5000
       - assertVisible: "Agents"
-      - assertVisible: "Pinned"
+      - assertVisible: "Pinned(, [0-9]+)?"
       - assertVisible: "New agent"
       - takeScreenshot: landscape-task-turned
       - setOrientation: PORTRAIT
@@ -127,29 +130,35 @@ onFlowComplete:
           env:
             TAB: Agents
       - extendedWaitUntil:
-          visible: "Release manager"
-          timeout: 30000
-      - assertNotVisible: "No agent selected"
-      - takeScreenshot: portrait-dms
-      - tapOn: "Release manager"
-      - extendedWaitUntil:
           visible:
-            id: "BackButton"
-          timeout: 20000
-      - waitForAnimationToEnd:
-          timeout: 5000
+            id: "task-row"
+            text: "Release manager"
+          timeout: 30000
+      - assertVisible: "Hide Sidebar"
+      - assertNotVisible:
+          id: "place-row"
+          text: "Agents"
+      - takeScreenshot: portrait-agents
       - tapOn:
-          id: "BackButton"
+          id: "task-row"
+          text: "Release manager"
+      - extendedWaitUntil:
+          visible: "Left before it ships.*"
+          timeout: 30000
       - waitForAnimationToEnd:
           timeout: 5000
-      - assertVisible: "Release manager"
-      - assertNotVisible: "No agent selected"
-      - takeScreenshot: portrait-dms-back
+      - assertNotVisible: "Hide Sidebar"
+      - assertNotVisible:
+          id: "BackButton"
+      - takeScreenshot: portrait-agent-picked
       - runFlow:
           file: subflows/show-sidebar.yaml
-      - tapOn: "Weekly digest email"
+      - tapOn:
+          id: "place-row"
+          text: "Automations"
       - extendedWaitUntil:
-          visible: "Created by .*"
+          visible: "Runs.*"
           timeout: 20000
       - assertNotVisible: "Hide Sidebar"
-      - takeScreenshot: portrait-sidebar-task
+      - assertNotVisible: "No automation selected"
+      - takeScreenshot: portrait-automations

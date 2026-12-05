@@ -9,7 +9,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - extendedWaitUntil:
     visible: "View options"
     timeout: 30000

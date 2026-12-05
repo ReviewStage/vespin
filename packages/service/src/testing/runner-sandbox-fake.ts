@@ -52,6 +52,8 @@ const DEFAULT_USER = "ubuntu";
 
 const DEFAULT_USER_READ = "id -un; id -gn";
 
+const PRESERVE_ENV = "--preserve-env=";
+
 export interface FakeSandbox {
   name: string;
   status: string;
@@ -150,29 +152,27 @@ function untar(archive: Uint8Array): Map<string, string> {
   return files;
 }
 
-function asUserCommand(command: string, args: readonly string[]) {
-  const [flag, user, dashes, shell, , script, , cwd, ...rest] = args;
+function asUserCommand(
+  command: string,
+  args: readonly string[],
+  env: Readonly<Record<string, string>>,
+) {
+  const [quiet, flag, user, ...after] = args;
+  const preserved = after[0]?.startsWith(PRESERVE_ENV) === true ? after[0] : undefined;
 
-  if (command !== "sudo" || flag !== "-u" || dashes !== "--" || shell !== "bash") return undefined;
+  const [dashes, shell, , script, , cwd, run = "", ...runArgs] =
+    preserved === undefined ? after : after.slice(1);
 
-  if (user === undefined || script === undefined || cwd === undefined) return undefined;
-  const env: Record<string, string> = {};
-  let at = 0;
+  if (command !== "sudo" || quiet !== "-n" || flag !== "-u" || dashes !== "--") return undefined;
 
-  if (rest[0] === "env") {
-    at = 1;
-
-    for (; at < rest.length; at += 1) {
-      const match = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/su.exec(rest[at] ?? "");
-
-      if (match === null) break;
-      env[match[1] ?? ""] = match[2] ?? "";
-    }
+  if (shell !== "bash" || user === undefined || script === undefined || cwd === undefined) {
+    return undefined;
   }
 
-  const [run = "", ...runArgs] = rest.slice(at);
+  const names = preserved?.slice(PRESERVE_ENV.length).split(",") ?? [];
+  const kept = Object.fromEntries(Object.entries(env).filter(([name]) => names.includes(name)));
 
-  return { user, cwd, env, command: run, args: runArgs };
+  return { user, cwd, env: kept, command: run, args: runArgs };
 }
 
 type Hooks = {
@@ -529,7 +529,7 @@ export function runnerSandboxApi() {
       }
 
       assert.equal(asked.attachStdin, true);
-      const asUser = asUserCommand(asked.command, asked.args);
+      const asUser = asUserCommand(asked.command, asked.args, asked.env ?? {});
 
       const command: FakeCommand = {
         id: id("cmd"),

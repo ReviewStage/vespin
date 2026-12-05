@@ -1,6 +1,5 @@
 import {
   SHARE_KIND_HEADING,
-  SHARE_NEW_TASK_ID,
   SHARE_PAGE_WORDS,
   shareDestinationName,
   shareSections,
@@ -29,7 +28,6 @@ import {
   ListSection,
   MENU_CHIP_LOOK,
   MenuChip,
-  PlaceRow,
   RowList,
   Screen,
   TaskRow,
@@ -101,6 +99,8 @@ function ShareBar({
     </>
   );
 }
+
+const NO_ROWS: readonly ShareDestination[] = [];
 
 function DestinationRow({ row }: { readonly row: ShareDestination }) {
   switch (row.kind) {
@@ -197,16 +197,18 @@ export function SharePage(props: SharePageProps) {
   const togglePick = (id: string) =>
     setChosen((now) => (now.includes(id) ? now.filter((each) => each !== id) : [...now, id]));
 
-  const rows = destinations?.rows ?? [];
-  const sections = useMemo(() => shareSections(rows, search), [rows, search]);
+  const rows = destinations?.rows ?? NO_ROWS;
+  const chief = destinations?.chief;
   const searching = search.trim() !== "";
+  const all = useMemo(() => (chief === undefined ? rows : [chief, ...rows]), [chief, rows]);
+
+  const sections = useMemo(
+    () => shareSections(searching ? all : rows, search),
+    [searching, all, rows, search],
+  );
 
   const ticked = chosen.flatMap((id): readonly Ticked[] => {
-    if (id === SHARE_NEW_TASK_ID) {
-      return [{ id, name: SHARE_PAGE_WORDS.NEW_TASK, glyph: GLYPH.NEW_TASK }];
-    }
-
-    const row = rows.find((each) => each.id === id);
+    const row = all.find((each) => each.id === id);
 
     return row === undefined
       ? []
@@ -253,13 +255,9 @@ export function SharePage(props: SharePageProps) {
               ) : undefined
             }
           >
-            {searching ? null : (
-              <ListSection>
-                <PlaceRow
-                  id={SHARE_NEW_TASK_ID}
-                  symbol={GLYPH.NEW_TASK}
-                  label={SHARE_PAGE_WORDS.NEW_TASK}
-                />
+            {searching || chief === undefined ? null : (
+              <ListSection leadColumn={LEAD_COLUMN.ROW}>
+                <DestinationRow row={chief} />
               </ListSection>
             )}
             {sections.recent.length === 0 ? null : (

@@ -1,13 +1,11 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { Predicate, Schema } from "effect";
-import { AGY_FOLDER, AGY_PIN } from "./pins.js";
 import { PERMISSION_MODE, type PermissionMode } from "./protocol.js";
 
 export const PERMISSION_ANSWER = {
   ALLOW: "allow",
   ASK: "ask",
-  REFUSE: "refuse",
 } as const;
 
 export type PermissionAnswer = (typeof PERMISSION_ANSWER)[keyof typeof PERMISSION_ANSWER];
@@ -39,31 +37,6 @@ const RUN_TITLE_PREFIX = "Run ";
 
 const SHELL_SYNTAX = /[;&|<>`$(){}\\\n\r]/u;
 
-const AGY_LOGIN = {
-  FOLDER: ".gemini",
-  FILES: Object.values(AGY_PIN.LOGIN_FILES).map((file) => basename(file)),
-} as const;
-
-const HOME_SPELLINGS = ["~", "$HOME", "{HOME}"] as const;
-
-const AGY_READABLE_FOLDERS = ["brain", "mcp"].map((folder) => `${AGY_FOLDER.IN_HOME}/${folder}`);
-
-const EXPANDING = /[$`{}\\]/u;
-
-const QUOTES = /['"]/gu;
-
-const HOME_VARIABLE = /\$(?:HOME|\{HOME\})(?=\/)/gu;
-
-const PATH_END = /[\s`;|&<>()]/u;
-
-const PARENT_STEP = "..";
-
-const HOME_PREFIX = /^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/u;
-
-const LONGEST_PATH = 4096;
-
-const PATH_KEY = /path|file|dir|cwd|uri/iu;
-
 export const AgyToolCallSchema = Schema.Struct({
   toolCallId: Schema.String,
   name: Schema.optionalKey(Schema.String),
@@ -80,7 +53,6 @@ export type AgyToolCall = typeof AgyToolCallSchema.Type;
 export interface PermissionRules {
   readonly mode: PermissionMode;
   readonly cwd: string;
-  readonly home: string;
   readonly servers: readonly string[];
   readonly allowedCommands: readonly (readonly string[])[];
   readonly allowedForAgent: ReadonlyMap<string, ReadonlySet<string>>;
@@ -172,88 +144,6 @@ function touchesCheckoutAlone(call: AgyToolCall, cwd: string): boolean {
   return paths.length > 0 && paths.every((path) => insideCheckout(path, cwd));
 }
 
-function readableByAgent(path: string): boolean {
-  return AGY_READABLE_FOLDERS.some((folder) => path === folder || path.startsWith(`${folder}/`));
-}
-
-function agyMentionsOf(line: string, home: string): string[] {
-  const roots = [...HOME_SPELLINGS, resolve(home)].map((root) => `${root}/`);
-
-  return line.split(AGY_LOGIN.FOLDER).flatMap((after, index, pieces) => {
-    if (index === 0) return [];
-    const before = pieces.slice(0, index).join(AGY_LOGIN.FOLDER);
-    const path = `${AGY_LOGIN.FOLDER}${after.split(PATH_END, 1)[0] ?? ""}`;
-
-    return roots.some((root) => before.endsWith(root)) || path.startsWith(AGY_FOLDER.IN_HOME)
-      ? [path]
-      : [];
-  });
-}
-
-function namesAgyLogin(line: string, home: string): boolean {
-  const unquoted = line.replace(QUOTES, "");
-
-  if (AGY_LOGIN.FILES.some((file) => unquoted.includes(file))) return true;
-  const mentions = agyMentionsOf(unquoted, home);
-
-  if (mentions.length === 0) return false;
-  const homeNamed = unquoted.replace(HOME_VARIABLE, () => resolve(home));
-
-  return (
-    EXPANDING.test(homeNamed) || unquoted.includes(PARENT_STEP) || !mentions.every(readableByAgent)
-  );
-}
-
-function stringsOf(value: Schema.Json): string[] {
-  if (Predicate.isString(value)) return [value];
-
-  if (Array.isArray(value)) return value.flatMap(stringsOf);
-
-  // SAFETY: a JSON value that is an object and no array is a JSON object.
-  return Predicate.isObject(value)
-    ? Object.values(value as Schema.JsonObject).flatMap(stringsOf)
-    : [];
-}
-
-function pathFieldsOf(value: Schema.Json): string[] {
-  if (Array.isArray(value)) return value.flatMap(pathFieldsOf);
-
-  if (!Predicate.isObject(value)) return [];
-
-  // SAFETY: a JSON value that is an object and no array is a JSON object.
-  return Object.entries(value as Schema.JsonObject).flatMap(([key, field]) =>
-    PATH_KEY.test(key) ? stringsOf(field) : pathFieldsOf(field),
-  );
-}
-
-function expanded(path: string, home: string): string {
-  return path.replace(HOME_PREFIX, () => home);
-}
-
-function pathsOf(call: AgyToolCall, home: string): string[] {
-  const located = (call.locations ?? []).map((location) => location.path);
-
-  const named = pathFieldsOf(call.rawInput ?? {}).filter(
-    (each) => each !== "" && each.length <= LONGEST_PATH && !/[\n\r]/u.test(each),
-  );
-
-  return [...located, ...named].map((path) => expanded(path, home));
-}
-
-function touchesAgyLogin(call: AgyToolCall, rules: PermissionRules): boolean {
-  const logins = new Set(
-    Object.values(AGY_PIN.LOGIN_FILES).map((file) =>
-      followed(join(rules.home, AGY_FOLDER.IN_HOME, file)),
-    ),
-  );
-
-  return pathsOf(call, rules.home).some((path) => {
-    const target = followed(resolve(rules.cwd, path));
-
-    return target !== undefined && logins.has(target);
-  });
-}
-
 function unasked(call: AgyToolCall, rules: PermissionRules): boolean {
   const kind = kindOf(call);
 
@@ -274,12 +164,6 @@ function unasked(call: AgyToolCall, rules: PermissionRules): boolean {
 }
 
 export function permissionAnswer(call: AgyToolCall, rules: PermissionRules): PermissionAnswer {
-  const line = commandLineOf(call);
-
-  if (line !== undefined && namesAgyLogin(line, rules.home)) return PERMISSION_ANSWER.REFUSE;
-
-  if (touchesAgyLogin(call, rules)) return PERMISSION_ANSWER.REFUSE;
-
   if (rules.mode === PERMISSION_MODE.FULL_ACCESS) return PERMISSION_ANSWER.ALLOW;
 
   return unasked(call, rules) ? PERMISSION_ANSWER.ALLOW : PERMISSION_ANSWER.ASK;
