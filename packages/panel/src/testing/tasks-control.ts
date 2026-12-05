@@ -221,7 +221,7 @@ function versionHistoryControl(
 }
 
 const NO_REPOSITORIES = {
-  recent: [],
+  recent: () => [],
   openGitHub: ignore,
   pictures: true,
   manages: true,
