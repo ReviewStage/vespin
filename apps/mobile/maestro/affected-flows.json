@@ -205,10 +205,12 @@
         "apps/mobile/src/router-kept-while-hidden.tsx",
         "packages/ui-native/src/frozen-when-hidden.tsx",
         "apps/mobile/src/tab-prepare.ts",
-        "apps/mobile/maestro/tabs-frozen-keep.yaml"
+        "apps/mobile/maestro/tabs-frozen-keep.yaml",
+        "apps/mobile/maestro/tabs-frozen-page-kept.yaml"
       ],
       "flows": [
         "tabs-frozen-keep",
+        "tabs-frozen-page-kept",
         "skeleton",
         "navigation",
         "transcript-open",

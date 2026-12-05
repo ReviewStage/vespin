@@ -1,0 +1,38 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Tasks
+      - runFlow:
+          file: subflows/open-row.yaml
+          env:
+            ROW: "Teammate invitations"
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 30000
+      - tapOn:
+          id: "inbox-tab"
+      - extendedWaitUntil:
+          notVisible: "Created by .*"
+          timeout: 15000
+      - tapOn:
+          id: "tasks-tab"
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 15000
+      - assertVisible:
+          id: "BackButton"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: tabs-frozen-page-kept
