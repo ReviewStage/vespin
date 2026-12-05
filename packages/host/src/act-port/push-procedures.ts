@@ -59,6 +59,14 @@ function offerEvent(stream: WindowStream, event: EventPush): void {
   void stream.publisher.publish(PUSHED, event);
 }
 
+function takeRead(stream: WindowStream, read: Handed): void {
+  stream.sent = read;
+
+  if (stream.unsent !== undefined && stream.unsent.document.version <= read.document.version) {
+    stream.unsent = undefined;
+  }
+}
+
 function offerDocument(stream: WindowStream, document: Handed): void {
   stream.unsent = document;
 
@@ -93,6 +101,10 @@ export class WindowPushes<Sender = unknown> {
     for (const stream of streams) offerDocument(stream, { document, taskList });
 
     return true;
+  }
+
+  readWhole(sender: Sender, document: AppStateSnapshot, taskList: TaskListParts): void {
+    for (const stream of this.#windows.get(sender) ?? []) takeRead(stream, { document, taskList });
   }
 
   holdState(sender: Sender, held: boolean): void {
