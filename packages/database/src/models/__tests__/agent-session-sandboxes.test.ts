@@ -27,6 +27,8 @@ import {
 
 const FIXTURE_PROVIDER = "fixture-provider";
 
+const OTHER_PROVIDER = "other-provider";
+
 const MIGRATION = "20261211210200_agent_session_sandbox";
 
 const RECORDED_AT = new Date("2026-12-04T12:00:00Z");
@@ -254,14 +256,18 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
   );
 
   it.effect(
-    "reads as idle only a live sandbox of a swept provider, last used between the bounds, or with no lower bound before the upper, and not put away since",
+    "reads as idle only the provider's live sandboxes of a swept agent provider, last used between the bounds, or with no lower bound before the upper, and not put away since",
     () =>
       Effect.gen(function* () {
-        const opened = (at: string) =>
+        const opened = (at: string, provider = FIXTURE_PROVIDER) =>
           Effect.gen(function* () {
             const { userId, ask } = yield* openSession;
 
-            const { instanceId } = yield* settledSessionSandbox(ask, FIXTURE_PROVIDER, minting([]));
+            const { instanceId } = yield* settledSessionSandbox(
+              ask,
+              provider,
+              Effect.map(minting([]), (made) => ({ ...made, provider })),
+            );
 
             yield* recordAgentSandboxOpen(ask.agentId, {
               sandboxName: instanceId,
@@ -280,6 +286,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         const putAway = (sandbox: { sandboxName: string; sessionId: string }, at: string) =>
           recordSessionSnapshot(sandbox.sessionId, sandbox.sandboxName, "snap_saved", new Date(at));
 
+        yield* opened("2026-12-04T11:30:00Z", OTHER_PROVIDER);
         const old = yield* opened("2026-12-04T11:40:00Z");
         const idle = yield* opened("2026-12-04T11:52:00Z");
         yield* opened("2026-12-04T11:57:00Z");
@@ -295,6 +302,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         );
 
         const read = yield* idleAgentSandboxes(
+          FIXTURE_PROVIDER,
           new Date("2026-12-04T11:55:00Z"),
           new Date("2026-12-04T11:48:00Z"),
           10,
@@ -304,9 +312,10 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         assert.deepEqual(read, [resumed, idle]);
 
         const unbounded = yield* idleAgentSandboxes(
+          FIXTURE_PROVIDER,
           new Date("2026-12-04T11:55:00Z"),
           undefined,
-          10,
+          3,
           [PROVIDER.VERCEL],
         );
 

@@ -511,7 +511,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       return {
         seed,
         from: api.sandboxes.find((each) => !each.deleted)?.sourceSnapshotId,
-        kept: Option.map(yield* workspaceSeedOf(agent.organizationId), (each) => each.snapshotId),
+        kept: Option.map(
+          yield* workspaceSeedOf(agent.organizationId, ACTIVE_SANDBOX_PROVIDER),
+          (each) => each.snapshotId,
+        ),
       };
     });
 
