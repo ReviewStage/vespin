@@ -10,6 +10,7 @@ import type {
   TaskSummary,
 } from "@repo/features/task-wire";
 import { type ReadWindow, WINDOW_READ, windowRows } from "@repo/host/read-window";
+import { type AskedRows, askedRows } from "@repo/host/task-list-row-readers";
 import {
   type AgentWindow,
   agentWindowWhere,
@@ -252,40 +253,10 @@ interface MarkChange<Row> {
   readonly previousValue?: Row | undefined;
 }
 
-function useMarkMoves<Row extends object>(
-  collections: readonly (
-    | {
-        readonly subscribeChanges: (
-          heard: (changes: readonly MarkChange<Row>[]) => void,
-          options: { readonly includeInitialState: boolean },
-        ) => {
-          readonly unsubscribe: () => void;
-        };
-      }
-    | undefined
-  )[],
-  moved: (change: MarkChange<Row>) => boolean,
-): number {
+function useMovesOf<Row extends object>(rows: AskedRows<Row>): number {
   const [moves, move] = useReducer((count: number) => count + 1, 0);
 
-  useEffect(() => {
-    const subscriptions = collections.flatMap((collection) =>
-      collection === undefined
-        ? []
-        : [
-            collection.subscribeChanges(
-              (changes) => {
-                if (changes.some(moved)) move();
-              },
-              { includeInitialState: false },
-            ),
-          ],
-    );
-
-    return () => {
-      for (const subscription of subscriptions) subscription.unsubscribe();
-    };
-  }, collections);
+  useEffect(() => rows.listen(move), [rows]);
 
   return moves;
 }
@@ -308,15 +279,17 @@ function listedAgentMarkMoved(change: MarkChange<ListedAgent>): boolean {
 
 export function useTaskListMarks(): TaskListMarks {
   const { tasks, agents } = useTaskListCollections();
-  const taskMoves = useMarkMoves([tasks], taskMarkMoved);
-  const agentMoves = useMarkMoves([agents], listedAgentMarkMoved);
+  const taskRows = useMemo(() => askedRows(tasks, taskMarkMoved), [tasks]);
+  const agentRows = useMemo(() => askedRows(agents, listedAgentMarkMoved), [agents]);
+  const taskMoves = useMovesOf(taskRows);
+  const agentMoves = useMovesOf(agentRows);
 
   return useMemo(
     () => ({
-      taskStatus: (taskId) => tasks.get(taskId)?.status,
-      agent: (agentId) => agents.get(agentId),
+      taskStatus: (taskId) => taskRows.read(taskId)?.status,
+      agent: (agentId) => agentRows.read(agentId),
     }),
-    [tasks, agents, taskMoves, agentMoves],
+    [taskRows, agentRows, taskMoves, agentMoves],
   );
 }
 

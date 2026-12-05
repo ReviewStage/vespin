@@ -13,7 +13,7 @@ import {
 } from "@repo/ui-native";
 import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
-import { useEffect, useLayoutEffect, useMemo } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo } from "react";
 import { useColorScheme } from "react-native";
 import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
@@ -151,12 +151,16 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
   );
 }
 
+function ChipMarks({ children }: { readonly children: ReactNode }) {
+  return <ChipMarkProvider markOf={useChipMarks()}>{children}</ChipMarkProvider>;
+}
+
 function KeptScreens() {
   useLayoutEffect(() => noteLaunchPhase(LAUNCH_PHASE.COMMITTED), []);
 
   return (
     <KeepingProvider keeping={useKeeping()}>
-      <ChipMarkProvider markOf={useChipMarks()}>
+      <ChipMarks>
         <AppIconAskProvider useAsked={useAskedAppIcon}>
           <ChipNamesProvider useNames={useChipNames}>
             <RowPickContext value={notePick}>
@@ -170,7 +174,7 @@ function KeptScreens() {
             </RowPickContext>
           </ChipNamesProvider>
         </AppIconAskProvider>
-      </ChipMarkProvider>
+      </ChipMarks>
     </KeepingProvider>
   );
 }
