@@ -74,26 +74,31 @@ function followRows(
   );
 }
 
+function followSealed(
+  dependencies: TaskListFollowDependencies,
+  sealed: Sealed,
+): Effect.Effect<boolean> {
+  if ("failure" in sealed) {
+    if (sealed.gone !== true) dependencies.failed(sealed.cause);
+
+    return Effect.succeed(sealed.gone !== true);
+  }
+
+  return followRows(dependencies, sealed).pipe(
+    Effect.as(false),
+    Effect.catch((broken) => Effect.succeed(broken.reason === LIVE_GONE)),
+    Effect.map((gone) => {
+      if (!gone) dependencies.behind();
+
+      return !gone;
+    }),
+  );
+}
+
 export function followTaskList(dependencies: TaskListFollowDependencies): Effect.Effect<void> {
-  const attempt = Effect.gen(function* () {
-    const sealed = yield* dependencies.live(dependencies.from?.() ?? "");
-
-    if ("failure" in sealed) {
-      if (sealed.gone === true) return false;
-      dependencies.failed(sealed.cause);
-
-      return true;
-    }
-
-    const gone = yield* followRows(dependencies, sealed).pipe(
-      Effect.as(false),
-      Effect.catch((broken) => Effect.succeed(broken.reason === LIVE_GONE)),
-    );
-
-    if (!gone) dependencies.behind();
-
-    return !gone;
-  });
+  const attempt = Effect.suspend(() => dependencies.live(dependencies.from?.() ?? "")).pipe(
+    Effect.flatMap((sealed) => followSealed(dependencies, sealed)),
+  );
 
   return restarting(attempt);
 }
