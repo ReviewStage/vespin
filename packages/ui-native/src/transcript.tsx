@@ -2764,12 +2764,12 @@ export function AgentTranscript({
   const scrolledTo = useRef(0);
   const endsAt = useRef(Number.POSITIVE_INFINITY);
   const anchored = useRef(reveal === undefined);
-  const [followsEnd, setFollowing] = useState(true);
-  const followsNow = useRef(true);
+  const [followsEnd, setFollowing] = useState(reveal === undefined);
+  const holding = useRef(false);
 
-  const setFollowsEnd = useCallback((follows: boolean) => {
-    followsNow.current = follows;
-    setFollowing(follows);
+  const setAnchored = useCallback((atEnd: boolean) => {
+    anchored.current = atEnd;
+    setFollowing(atEnd);
   }, []);
 
   const [away, setAway] = useState(false);
@@ -2823,14 +2823,14 @@ export function AgentTranscript({
 
   const letGo = useCallback(
     (item: TranscriptItem) => {
-      anchored.current = false;
-      setFollowsEnd(false);
+      setAnchored(false);
+      holding.current = true;
       const key = itemKey(item);
       const top = rowTop(key);
 
       opened.current = top === undefined ? undefined : { key, at: top - scrolledTo.current };
     },
-    [rowTop],
+    [rowTop, setAnchored],
   );
 
   const rowDrawing = useRowDrawing(drawing, column, placeCall, setPicking, setHeld, letGo);
@@ -2861,17 +2861,17 @@ export function AgentTranscript({
 
   useOwnSend(items, sending, () => {
     opened.current = undefined;
-    anchored.current = true;
-    setFollowsEnd(true);
+    holding.current = false;
+    setAnchored(true);
     list.current?.scrollToEnd({ animated: !reduceMotion });
   });
 
   const jumpToLatest = useCallback(() => {
     opened.current = undefined;
-    anchored.current = true;
-    setFollowsEnd(true);
+    holding.current = false;
+    setAnchored(true);
     list.current?.scrollToEnd({ animated: !reduceMotion });
-  }, [reduceMotion]);
+  }, [reduceMotion, setAnchored]);
 
   const keys = useMemo(() => items.map(itemKey), [items]);
   const landedBelowReader = useLandedBelow(keys, away);
@@ -2890,7 +2890,7 @@ export function AgentTranscript({
 
     if (held === undefined || itemsNow.current.some((item) => itemKey(item) === held.key)) return;
     opened.current = undefined;
-    setFollowsEnd(true);
+    holding.current = false;
   }, []);
 
   useEffect(() => {
@@ -2928,10 +2928,10 @@ export function AgentTranscript({
 
   const onScrollBegin = useCallback(() => {
     opened.current = undefined;
-    anchored.current = false;
-    setFollowsEnd(true);
+    holding.current = false;
+    setAnchored(false);
     setReached(true);
-  }, []);
+  }, [setAnchored]);
 
   const olderNow = useRef(older);
   useEffect(() => {
@@ -2949,10 +2949,13 @@ export function AgentTranscript({
     if (event.nativeEvent.contentOffset.y < OLDER_REACH) pages.onRead();
   }, []);
 
-  const onScrollSettled = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (!followsNow.current) return;
-    anchored.current = fromEnd(event.nativeEvent) < ANCHOR_REACH;
-  }, []);
+  const onScrollSettled = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (holding.current) return;
+      setAnchored(fromEnd(event.nativeEvent) < ANCHOR_REACH);
+    },
+    [setAnchored],
+  );
 
   const onDragEnd = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -2988,7 +2991,7 @@ export function AgentTranscript({
 
     if (row === undefined) return;
     opened.current = { key: itemKey(row), revealed: true };
-    anchored.current = false;
+    setAnchored(false);
     const top = rowTop(itemKey(row));
     const layout = list.current?.getLayout(index);
     const height = layout?.isHeightMeasured === true ? layout.height : undefined;
@@ -3007,9 +3010,9 @@ export function AgentTranscript({
       top + height <= from + view - footNow.current;
 
     if (wholeAtEnd) {
-      anchored.current = true;
-      setFollowsEnd(true);
-    } else if (index < newest) setFollowsEnd(false);
+      holding.current = false;
+      setAnchored(true);
+    } else if (index < newest) holding.current = true;
 
     if ("callId" in reveal) {
       sentTo.current = reveal.callId;
@@ -3032,7 +3035,7 @@ export function AgentTranscript({
       if (frame !== undefined) cancelAnimationFrame(frame);
       clearTimeout(settling);
     };
-  }, [reveal, measured, reduceMotion, focusSentTo, rowTop, setFollowsEnd]);
+  }, [reveal, measured, reduceMotion, focusSentTo, rowTop, setAnchored]);
 
   useEffect(() => {
     if (keyboard > 0 && anchored.current) list.current?.scrollToEnd({ animated: !reduceMotion });
