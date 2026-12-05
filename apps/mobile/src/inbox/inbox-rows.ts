@@ -80,13 +80,13 @@ function useKeptSlices(
     [slices],
   );
 
-  const rows = useSyncExternalStore(subscribe, () => slices?.rows());
+  const read = useSyncExternalStore(subscribe, () => slices?.read());
 
   useEffect(() => {
-    if (rows !== undefined && slices?.whole() === true) noteInboxThreadsKept(rows.length);
-  }, [rows, slices]);
+    if (read?.whole === true) noteInboxThreadsKept(read.rows.length);
+  }, [read]);
 
-  return rows;
+  return read?.rows;
 }
 
 export function useInboxRowsPlace(): number {
