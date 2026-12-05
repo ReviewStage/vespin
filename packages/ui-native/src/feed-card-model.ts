@@ -1,3 +1,4 @@
+import { MANAGER_THREAD_REPLIES_SHOWN } from "@repo/features/manager-threads-live";
 import {
   type NewLine,
   type NewLineMessage,
@@ -5,7 +6,7 @@ import {
   newLineAt,
 } from "@repo/features/new-line-model";
 
-export const FEED_REPLIES_SHOWN = 3;
+export const FEED_REPLIES_SHOWN = MANAGER_THREAD_REPLIES_SHOWN;
 
 export interface FeedThread<Message extends NewLineMessage> extends NewLineThread {
   readonly root: Message | undefined;
