@@ -11,6 +11,7 @@ import {
 } from "@repo/features/inbox-list-model";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import type { Workspace } from "@repo/features/workspace-wire";
 import type { AppInboxItems, AppStateSnapshot } from "@repo/host/app-state";
 import {
   answerKeeper,
@@ -20,10 +21,12 @@ import {
   selectInboxHoldings,
   selectInboxOlder,
   selectInboxReader,
+  selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import {
   INBOX_ATTENTION,
   INBOX_REACH,
+  INBOX_WHOLE,
   type InboxReach,
   inboxHoldingsAt,
   inboxHoldingsOfRows,
@@ -43,18 +46,20 @@ import {
   useReducer,
   useState,
 } from "react";
+import { useChosenWorkspace } from "../chosen-workspace.js";
 import { appStateQuery } from "../host/app-state-query.js";
-
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { useAgentRowsOf, useTaskRowsOf } from "../tasks/task-windows.js";
 import { useInboxRow, useInboxRows, useInboxRowsPlace } from "./inbox-rows.js";
-import { useSendsDrawnOnRows } from "./use-thread-answer.js";
+import { useSendsDrawn, useSendsDrawnOnRows } from "./use-thread-answer.js";
 
 const NO_GROUPS: readonly InboxGroup<InboxAnyHolder>[] = [];
 
 const NO_WHOLE_GROUPS: readonly InboxGroup<InboxAnyHolder, InboxItem>[] = [];
 
 const NO_HOLDERS: readonly string[] = [];
+
+const NO_WORKSPACES: readonly Workspace[] = [];
 
 interface InboxGroupsRead {
   readonly groups: readonly InboxGroup<InboxAnyHolder>[];
@@ -203,9 +208,36 @@ const ATTENTION_UNREAD: AttentionHeld = {
   inWorkspace: new Map(),
 };
 
-const UNSHARED = heldValue(ATTENTION_UNREAD);
+interface ChosenInbox {
+  readonly groups: readonly InboxGroup<InboxAnyHolder>[];
+  readonly listed: readonly InboxGroup<InboxAnyHolder>[];
+  readonly whole: readonly InboxGroup<InboxAnyHolder, InboxItem>[];
+  readonly read: boolean;
+  readonly chosen: Workspace | undefined;
+  readonly workspaces: number;
+}
 
-const InboxAttention = createContext(UNSHARED);
+const CHOSEN_UNREAD: ChosenInbox = {
+  groups: NO_GROUPS,
+  listed: NO_GROUPS,
+  whole: NO_WHOLE_GROUPS,
+  read: false,
+  chosen: undefined,
+  workspaces: 0,
+};
+
+interface InboxShared {
+  readonly attention: HeldValue<AttentionHeld>;
+  readonly chosen: HeldValue<ChosenInbox>;
+}
+
+function inboxShared(): InboxShared {
+  return { attention: heldValue(ATTENTION_UNREAD), chosen: heldValue(CHOSEN_UNREAD) };
+}
+
+const UNSHARED = inboxShared();
+
+const InboxGroupsShared = createContext(UNSHARED);
 
 function inWorkspaceOf(held: AttentionHeld, workspaceId: string | undefined): InboxGroupsRead {
   if (workspaceId === undefined) return held.all;
@@ -221,15 +253,24 @@ function inWorkspaceOf(held: AttentionHeld, workspaceId: string | undefined): In
   return read;
 }
 
-export function InboxAttentionProvider({ children }: { readonly children: ReactNode }) {
-  const [store] = useState(() => heldValue(ATTENTION_UNREAD));
+export function InboxGroupsProvider({ children }: { readonly children: ReactNode }) {
+  const [shared] = useState(inboxShared);
   const place = useInboxRowsPlace();
 
   return (
-    <InboxAttention.Provider value={store}>
-      <InboxAttentionRead key={place} store={store} />
+    <InboxGroupsShared.Provider value={shared}>
+      <InboxSharedReads key={place} shared={shared} />
       {children}
-    </InboxAttention.Provider>
+    </InboxGroupsShared.Provider>
+  );
+}
+
+function InboxSharedReads({ shared }: { readonly shared: InboxShared }) {
+  return (
+    <>
+      <InboxAttentionRead store={shared.attention} />
+      <ChosenInboxRead store={shared.chosen} />
+    </>
   );
 }
 
@@ -257,6 +298,14 @@ function InboxAttentionRead({ store }: { readonly store: HeldValue<AttentionHeld
   return null;
 }
 
+function ChosenInboxRead({ store }: { readonly store: HeldValue<ChosenInbox> }) {
+  const inbox = useChosenInboxOf(INBOX_WHOLE, undefined);
+
+  useLayoutEffect(() => store.set(inbox), [store, inbox]);
+
+  return null;
+}
+
 export function useInboxGroupsIn(
   workspaceId: string | undefined,
   reach: InboxReach = INBOX_ATTENTION,
@@ -269,9 +318,18 @@ export function useInboxGroupsRead(
   reach: InboxReach = INBOX_ATTENTION,
   place?: InboxSearchPlace | undefined,
 ): InboxGroupsRead {
-  const store = useContext(InboxAttention);
-  const shared = reach === INBOX_ATTENTION && store !== UNSHARED;
-  const covered = shared || (reach.kind === INBOX_REACH.ATTENTION && store !== UNSHARED);
+  return useGroupsRead(workspaceId, reach, place);
+}
+
+function useGroupsRead(
+  workspaceId: string | undefined,
+  reach: InboxReach | undefined,
+  place: InboxSearchPlace | undefined,
+): InboxGroupsRead {
+  const store = useContext(InboxGroupsShared).attention;
+  const sharing = store !== UNSHARED.attention;
+  const shared = reach === INBOX_ATTENTION && sharing;
+  const covered = shared || (reach?.kind === INBOX_REACH.ATTENTION && sharing);
   const own = useGroupsOf(workspaceId, shared ? undefined : reach, place);
 
   const held = useHeldValue(store, (attention) =>
@@ -295,7 +353,7 @@ export function useInboxThreadRowRead(id: string | undefined, reach: InboxReach)
   const rows = useMemo(() => (row === undefined ? undefined : [row]), [row]);
   const own = useGroupsOfRows(undefined, rows === undefined ? undefined : reach, rows);
 
-  const drawn = useHeldValue(useContext(InboxAttention), (attention) =>
+  const drawn = useHeldValue(useContext(InboxGroupsShared).attention, (attention) =>
     row === undefined
       ? undefined
       : attention.all.groups.find((group) => holdsRow(group.holder, row))?.holder,
@@ -310,7 +368,11 @@ export function useInboxThreadRowRead(id: string | undefined, reach: InboxReach)
 }
 
 export function useInboxWaitingIn(ids: readonly string[]): readonly number[] {
-  const waiting = useHeldValue(useContext(InboxAttention), (attention) => attention.waiting);
+  const waiting = useHeldValue(
+    useContext(InboxGroupsShared).attention,
+    (attention) => attention.waiting,
+  );
+
   const [keep] = useState(answerKeeper<readonly number[]>);
 
   return useMemo(() => keep(ids.map((id) => waiting.get(id)?.total ?? 0)), [keep, ids, waiting]);
@@ -318,7 +380,7 @@ export function useInboxWaitingIn(ids: readonly string[]): readonly number[] {
 
 export function useInboxWaiting(workspaceId: string | undefined): InboxWaiting {
   return useHeldValue(
-    useContext(InboxAttention),
+    useContext(InboxGroupsShared).attention,
     (attention) => attention.waiting.get(workspaceId) ?? NO_INBOX_WAITING,
   );
 }
@@ -326,6 +388,13 @@ export function useInboxWaiting(workspaceId: string | undefined): InboxWaiting {
 export function useInboxWholeGroupsIn(
   workspaceId: string | undefined,
   reach: InboxReach = INBOX_ATTENTION,
+): readonly InboxGroup<InboxAnyHolder, InboxItem>[] {
+  return useWholeGroupsOf(workspaceId, reach);
+}
+
+function useWholeGroupsOf(
+  workspaceId: string | undefined,
+  reach: InboxReach | undefined,
 ): readonly InboxGroup<InboxAnyHolder, InboxItem>[] {
   const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
 
@@ -338,7 +407,7 @@ export function useInboxWholeGroupsIn(
 
   const holdings = useMemo(
     () =>
-      told === undefined || told.stored === true || older === undefined
+      reach === undefined || told === undefined || told.stored === true || older === undefined
         ? undefined
         : inboxHoldingsAt(told, reach, older, asWhole).listed,
     [told, reach, older],
@@ -353,4 +422,61 @@ export function useInboxWholeGroupsIn(
         : inboxGroupsIn(holdings, listed, workspaceId, listedAgents),
     [holdings, listed, workspaceId, listedAgents],
   );
+}
+
+function countedOf(
+  counted: readonly InboxGroup<InboxAnyHolder>[],
+  listed: readonly InboxGroup<InboxAnyHolder>[],
+  drawn: readonly InboxGroup<InboxAnyHolder>[],
+): readonly InboxGroup<InboxAnyHolder>[] {
+  if (counted === listed) return drawn;
+  const ids = new Set(counted.flatMap(({ items }) => items.map(({ id }) => id)));
+
+  return drawn.flatMap((group) => {
+    const items = group.items.filter(({ id }) => ids.has(id));
+
+    if (items.length === 0) return [];
+
+    return items.length === group.items.length ? [group] : [{ ...group, items }];
+  });
+}
+
+function useChosenInboxOf(
+  reach: InboxReach | undefined,
+  place: InboxSearchPlace | undefined,
+): ChosenInbox {
+  const { data: workspaces = NO_WORKSPACES } = useQuery({
+    ...appStateQuery,
+    select: selectWorkspaces,
+  });
+
+  const { chosen } = useChosenWorkspace(workspaces);
+
+  const {
+    groups: read,
+    listed: readListed,
+    read: answered,
+  } = useGroupsRead(chosen?.id, reach, place);
+
+  const listed = useSendsDrawnOnRows(readListed);
+  const groups = useMemo(() => countedOf(read, readListed, listed), [read, readListed, listed]);
+  const whole = useSendsDrawn(useWholeGroupsOf(chosen?.id, reach));
+  const count = workspaces.length;
+
+  return useMemo(
+    () => ({ groups, listed, whole, read: answered, chosen, workspaces: count }),
+    [groups, listed, whole, answered, chosen, count],
+  );
+}
+
+export function useChosenInbox(
+  reach: InboxReach = INBOX_ATTENTION,
+  place?: InboxSearchPlace | undefined,
+): ChosenInbox {
+  const store = useContext(InboxGroupsShared).chosen;
+  const shared = reach === INBOX_WHOLE && place === undefined && store !== UNSHARED.chosen;
+  const own = useChosenInboxOf(shared ? undefined : reach, place);
+  const held = useHeldValue(store, (inbox) => (shared ? inbox : undefined));
+
+  return held ?? own;
 }

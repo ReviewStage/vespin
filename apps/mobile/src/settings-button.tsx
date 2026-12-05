@@ -9,7 +9,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
-import { type ReactElement, useCallback } from "react";
+import { type ReactElement, useCallback, useMemo } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
 import { railSwitcher } from "./stack-bar-menu.js";
 import type { SwitcherProps } from "./workspace-switcher.js";
@@ -96,7 +96,10 @@ export function SettingsBarButton({ switcher }: { readonly switcher?: SwitcherPr
 
 export function useRailSwitcher(switcher: SwitcherProps | undefined): ReactElement | null {
   const rail = useSideRail();
-  const colors = useColors();
+  const attention = useColors().ATTENTION;
 
-  return rail && switcher !== undefined ? railSwitcher(switcher, colors.ATTENTION) : null;
+  return useMemo(
+    () => (rail && switcher !== undefined ? railSwitcher(switcher, attention) : null),
+    [rail, switcher, attention],
+  );
 }

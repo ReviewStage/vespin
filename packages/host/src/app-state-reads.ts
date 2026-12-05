@@ -352,7 +352,7 @@ const SHARE_DEPTH = 500;
 
 function itemId<T>(item: T): string | undefined {
   if (!isPlainObject(item)) return undefined;
-  const id = item["id"];
+  const id = item.id;
 
   return Predicate.isString(id) ? id : undefined;
 }
@@ -401,6 +401,7 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
   // SAFETY: `nextKeys` is absent only where `array` holds, so `next` is a plain array.
   const nextSize = nextKeys?.length ?? (next as readonly unknown[]).length;
   let partners: ReadonlyMap<string, unknown> | undefined;
+  let members: ReadonlySet<unknown> | undefined;
   const parts: unknown[] = [];
   let keptHeld = 0;
   let keptNext = 0;
@@ -419,8 +420,17 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
 
     const heldItem = moved ? partners?.get(id) : placed;
 
+    const unplaced = heldItem !== nextItem && array && id === undefined && isObject(nextItem);
+
+    if (unplaced) {
+      // SAFETY: `unplaced` holds only where `array` does, so `held` is a plain array.
+      members ??= new Set(held as readonly unknown[]);
+    }
+
+    const known = heldItem === nextItem || (unplaced && members?.has(nextItem) === true);
+
     const shared =
-      heldItem === nextItem || !isObject(heldItem) || !isObject(nextItem)
+      known || !isObject(heldItem) || !isObject(nextItem)
         ? nextItem
         : shareAppState(heldItem, nextItem, depth + 1);
 

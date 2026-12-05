@@ -19,7 +19,7 @@ import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
 import { HostProvider } from "../host/host-provider.js";
 import { launchHoldsNotices } from "../host/launch-arguments.js";
-import { InboxAttentionProvider } from "../inbox/inbox-groups.js";
+import { InboxGroupsProvider } from "../inbox/inbox-groups.js";
 import { noteKey } from "../input-lag.js";
 import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
@@ -184,7 +184,7 @@ function RootLayout() {
   return (
     <ThemeProvider value={theme}>
       <HostProvider>
-        <InboxAttentionProvider>
+        <InboxGroupsProvider>
           <FailureNoticeProvider held={launchHoldsNotices()}>
             <ServiceReachedByPhone>
               <VoiceCallProvider>
@@ -192,7 +192,7 @@ function RootLayout() {
               </VoiceCallProvider>
             </ServiceReachedByPhone>
           </FailureNoticeProvider>
-        </InboxAttentionProvider>
+        </InboxGroupsProvider>
       </HostProvider>
     </ThemeProvider>
   );
