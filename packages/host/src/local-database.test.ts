@@ -7,11 +7,13 @@ import * as FileSystem from "effect/FileSystem";
 import { afterEach, vi } from "vitest";
 import { localHeldKept } from "./held-kept.js";
 import { KEPT_LIST } from "./kept-lists.js";
-import { openLocalDatabase } from "./local-database.js";
+import { type LocalDatabaseConnection, openLocalDatabase } from "./local-database.js";
 import { localRows } from "./local-rows.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 
 const ACCOUNT = "account-1";
+
+const READS_BEFORE_ROWS = 2;
 
 const platform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer);
 
@@ -122,6 +124,65 @@ it.effect("keeps the kept rows and held reads an older build left at older shape
     assert.equal(size, answer.length);
     assert.equal(yield* count(root, ACCOUNT, "outbox"), 1);
   }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.effect(
+  "loads every kept row in held order through async reads, a write landing between them winning",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped();
+      const { name: read, kind } = KEPT_LIST.TASK_LIST_PLANS;
+      const plans = { read, kind, workspace: undefined };
+      const padding = "x".repeat(4_000);
+      const keys = Array.from({ length: 200 }, (_, at) => `p${at}`);
+      const plan = (key: string, title: string) => ({ id: key, title, padding });
+
+      const loaded = yield* Effect.scoped(
+        Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) => {
+          for (const [position, key] of keys.entries()) {
+            database
+              .prepare("INSERT INTO row VALUES (?, ?, ?)")
+              .run(kind, key, JSON.stringify(plan(key, "kept")));
+            database
+              .prepare("INSERT INTO held VALUES (?, ?, ?, ?, ?)")
+              .run(read, "", kind, key, position);
+          }
+
+          database.prepare("INSERT INTO cursor VALUES (?, ?, ?)").run(read, "", '"7"');
+
+          let reads = 0;
+
+          const writtenMeanwhile = () => {
+            database.prepare("DELETE FROM held WHERE read = ? AND key = ?").run(read, "p100");
+            database.prepare("DELETE FROM row WHERE kind = ? AND key = ?").run(kind, "p100");
+            database
+              .prepare("UPDATE row SET row = ? WHERE kind = ? AND key = ?")
+              .run(JSON.stringify(plan("p5", "renamed")), kind, "p5");
+          };
+
+          const waiting: LocalDatabaseConnection = {
+            ...database,
+            allAsync: async (sql, parameters) => {
+              await Promise.resolve();
+
+              if (reads === READS_BEFORE_ROWS) writtenMeanwhile();
+              reads += 1;
+
+              return database.prepare(sql).all(...parameters);
+            },
+          };
+
+          return localRows(waiting).loaded(plans);
+        }),
+      );
+
+      assert.deepEqual(loaded, {
+        rows: keys
+          .filter((key) => key !== "p100")
+          .map((key) => plan(key, key === "p5" ? "renamed" : "kept")),
+        cursor: "7",
+      });
+    }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
 it.effect("never opens another account's database", () =>
