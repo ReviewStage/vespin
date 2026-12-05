@@ -27,11 +27,19 @@ env:
                 duration: 1000
 - runFlow:
     when:
-      true: ${SIDE_RAIL == 'true' || MENU_SCROLLS != 'true'}
+      true: ${MENU_SCROLLS != 'true'}
     commands:
       - tapOn:
           text: "(?-i:Settings)"
           below: "Workspace settings"
+          index: 0
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true' && MENU_SCROLLS == 'true'}
+    commands:
+      - tapOn:
+          text: "(?-i:Settings)"
+          below: "Ada Lovelace · .*"
           index: 0
 - runFlow:
     when:
