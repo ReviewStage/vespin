@@ -84,7 +84,7 @@ import {
   PictureOriginProvider,
   PictureSetProvider,
 } from "./held-menu.js";
-import { HostedViews } from "./hosted-views.js";
+import { HostedRoom, HostedViews } from "./hosted-views.js";
 import {
   MARKDOWN_LOOK,
   Markdown,
@@ -740,7 +740,7 @@ export function MessageView({
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
-  const bound = useFirstMeasureBound(WORDS_INSET + SPACE.EDGE);
+  const room = useFirstMeasureBound(WORDS_INSET + SPACE.EDGE).maxWidth;
   const { writer } = message;
   const moment = now ?? Date.now();
 
@@ -868,59 +868,60 @@ export function MessageView({
           modifiers={[padding({ leading: head ? SPACE.EDGE : WORDS_INSET, trailing: SPACE.EDGE })]}
         >
           {head ? seat : null}
-          <VStack
-            alignment="leading"
-            spacing={SPACE.TIGHT}
-            modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
-          >
-            {head ? writerHead : null}
-            <MessageAnswer message={message} />
-            <HostedViews matchContents={{ vertical: true }}>
-              <PictureOriginProvider origin={{ by: writer.name, at: message.at }}>
-                <MessageBody
-                  message={message}
-                  drawing={{
-                    repository,
-                    githubWords,
-                    onOpenLink,
-                    pictureSource,
-                    pictureSize,
-                    onRetryPicture,
-                    videoAt,
-                    linkStanding,
-                    now,
-                  }}
-                  style={bound}
-                />
-              </PictureOriginProvider>
-            </HostedViews>
-            {message.held}
-            {message.settled === undefined ? null : (
-              <AnswerStamp stamp={{ words: message.settled, ahead: true }} />
-            )}
-            {message.undelivered === undefined ? null : (
-              <HStack>
-                <UndeliveredMark line={message.undelivered} />
-                <Spacer />
-              </HStack>
-            )}
-            {message.reactions === undefined || message.reactions.length === 0 ? null : (
-              <HStack>
-                <ReactionPills pills={message.reactions} />
-                <Spacer />
-              </HStack>
-            )}
-            {message.edited === true ? (
-              <Text
-                modifiers={[
-                  font({ textStyle: TYPE_ROLE.TIME }),
-                  foregroundStyle(colors.TEXT_MUTED),
-                ]}
-              >
-                {EDITED_WORDS}
-              </Text>
-            ) : null}
-          </VStack>
+          <HostedRoom width={room}>
+            <VStack
+              alignment="leading"
+              spacing={SPACE.TIGHT}
+              modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
+            >
+              {head ? writerHead : null}
+              <MessageAnswer message={message} />
+              <HostedViews matchContents={{ vertical: true }}>
+                <PictureOriginProvider origin={{ by: writer.name, at: message.at }}>
+                  <MessageBody
+                    message={message}
+                    drawing={{
+                      repository,
+                      githubWords,
+                      onOpenLink,
+                      pictureSource,
+                      pictureSize,
+                      onRetryPicture,
+                      videoAt,
+                      linkStanding,
+                      now,
+                    }}
+                  />
+                </PictureOriginProvider>
+              </HostedViews>
+              {message.held}
+              {message.settled === undefined ? null : (
+                <AnswerStamp stamp={{ words: message.settled, ahead: true }} />
+              )}
+              {message.undelivered === undefined ? null : (
+                <HStack>
+                  <UndeliveredMark line={message.undelivered} />
+                  <Spacer />
+                </HStack>
+              )}
+              {message.reactions === undefined || message.reactions.length === 0 ? null : (
+                <HStack>
+                  <ReactionPills pills={message.reactions} />
+                  <Spacer />
+                </HStack>
+              )}
+              {message.edited === true ? (
+                <Text
+                  modifiers={[
+                    font({ textStyle: TYPE_ROLE.TIME }),
+                    foregroundStyle(colors.TEXT_MUTED),
+                  ]}
+                >
+                  {EDITED_WORDS}
+                </Text>
+              ) : null}
+            </VStack>
+          </HostedRoom>
         </HStack>
       </VStack>
     </CopyWordsSwiftMenu>

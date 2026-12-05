@@ -12,10 +12,17 @@ import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import { linkLabels } from "@repo/features/mention-link";
 import { Pressable } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
-import { AskRows, RecommendedTag, useAskRowPadding } from "./ask-card.js";
+import {
+  AskRows,
+  RecommendedTag,
+  ROW_MARK,
+  type RowMark,
+  useAskRowPadding,
+  useRowMarkWidth,
+} from "./ask-card.js";
 import { type ChoiceMedia, ChoiceMediaTiles } from "./choice-media.js";
 import { font } from "./font.js";
-import { HostedViews } from "./hosted-views.js";
+import { HostedRoomInset, HostedViews } from "./hosted-views.js";
 import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
 import { PickedCheck } from "./picked-check.js";
 import { useSteppedBack } from "./stepped-back.js";
@@ -58,6 +65,12 @@ function nextPicked(
   return multiple ? [...picked, label] : [label];
 }
 
+function rowMarkOf(tagged: boolean, picked: boolean): RowMark {
+  if (tagged) return picked ? ROW_MARK.TAGGED_CHECK : ROW_MARK.TAG;
+
+  return picked ? ROW_MARK.CHECK : ROW_MARK.BARE;
+}
+
 function heardAs(choice: Choice, recommended: boolean): string {
   const detail = choice.detail === undefined ? undefined : linkLabels(choice.detail);
 
@@ -86,6 +99,7 @@ function ChoiceRow({
   const stepped = useSteppedBack();
   const markSize = useScaledSize(MARK_SIZE.GLYPH);
   const tag = recommended ? <RecommendedTag /> : null;
+  const endMark = useRowMarkWidth(rowMarkOf(recommended && !stacked, picked), markSize);
 
   const heard = [
     accessibilityLabel(heardAs(choice, recommended)),
@@ -108,30 +122,36 @@ function ChoiceRow({
       ]}
     >
       <VStack alignment="leading" spacing={SPACE.TIGHT}>
-        <HostedViews matchContents={{ vertical: true }}>
-          <Pressable accessible={false} onPress={onPress} style={{ gap: 2 }}>
-            <Markdown
-              words={choice.label}
-              look={stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE}
-              repository={repository}
-              onOpenLink={onOpenLink}
-            />
-            {choice.detail === undefined ? null : (
+        <HostedRoomInset inset={rowPadding.horizontal * 2 + SPACE.ROW + endMark.width}>
+          <HostedViews matchContents={{ vertical: true }}>
+            <Pressable accessible={false} onPress={onPress} style={{ gap: 2 }}>
               <Markdown
-                words={choice.detail}
-                look={MARKDOWN_LOOK.LINE}
+                words={choice.label}
+                look={stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE}
                 repository={repository}
                 onOpenLink={onOpenLink}
               />
-            )}
-          </Pressable>
-        </HostedViews>
+              {choice.detail === undefined ? null : (
+                <Markdown
+                  words={choice.detail}
+                  look={MARKDOWN_LOOK.LINE}
+                  repository={repository}
+                  onOpenLink={onOpenLink}
+                />
+              )}
+            </Pressable>
+          </HostedViews>
+        </HostedRoomInset>
         {stacked ? tag : null}
       </VStack>
       {onPress === undefined ? (
         <HStack
           spacing={SPACE.ROW}
-          modifiers={[frame({ minWidth: markSize, minHeight: markSize }), ...heard]}
+          modifiers={[
+            frame({ minWidth: markSize, minHeight: markSize }),
+            endMark.measure,
+            ...heard,
+          ]}
         >
           {end}
         </HStack>
@@ -141,6 +161,7 @@ function ChoiceRow({
             spacing={SPACE.ROW}
             modifiers={[
               frame({ minWidth: markSize, minHeight: markSize }),
+              endMark.measure,
               SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
             ]}
           >
