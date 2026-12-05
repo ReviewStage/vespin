@@ -461,7 +461,7 @@ export function SidebarRule() {
         accessibilityHidden(true),
       ]}
     >
-      <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
+      <Divider modifiers={[overlay({ color: colors.CHIP_EDGE_STRONG })]} />
     </VStack>
   );
 }
