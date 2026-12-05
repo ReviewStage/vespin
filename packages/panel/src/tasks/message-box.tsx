@@ -133,6 +133,7 @@ interface MessageBoxOptions extends PickerOptions {
   readonly focusedByOwner?: boolean | undefined;
   readonly aria?: Readonly<Record<string, string | undefined>> | undefined;
   readonly keystrokeSpan?: KeystrokeSpanName | undefined;
+  readonly pooledAs?: string | undefined;
 }
 
 interface Drawn {
@@ -376,6 +377,7 @@ function BoxField({
   return (
     <ComposerField
       keystrokeSpan={options.keystrokeSpan}
+      owner={options.pooledAs}
       module={module}
       editor={box.editor}
       room={box.room}

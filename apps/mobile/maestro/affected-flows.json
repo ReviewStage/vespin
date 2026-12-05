@@ -600,7 +600,7 @@
         "packages/features/src/sidebar-agents-model.ts",
         "packages/ui-native/src/agent-tree.tsx"
       ],
-      "flows": ["managers"]
+      "flows": ["managers", "ipad-sidebar"]
     },
     {
       "paths": [

@@ -96,7 +96,7 @@ import {
   heldValue as valueHeld,
 } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
-import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
+import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BUZZ,
   type Buzz,
@@ -129,7 +129,8 @@ import {
 import { useSubTaskReads } from "./sub-task-reads.js";
 import {
   useAgentPullRequestsOnTasks,
-  useAgentWindow,
+  useAgentsOnTasks,
+  useTaskChildrenOf,
   useTaskPullRequestsOf,
   useTaskRow,
   useTaskRowsOf,
@@ -688,9 +689,7 @@ function useTreeRows(reading: boolean, workspaceId: string | undefined): readonl
   const [below, setBelow] = useState<readonly string[]>(NO_TASK_IDS);
   const parentIds = useSameIds([...new Set([...openIds, ...below])].toSorted());
 
-  const children = useTaskWindow(
-    parentIds.length === 0 ? undefined : { kind: TASK_WINDOW.CHILDREN, parentIds },
-  );
+  const children = useTaskChildrenOf(parentIds);
 
   const held = useMemo(() => uniqueTasks(open, children), [open, children]);
   const [above, setAbove] = useState<readonly string[]>(NO_TASK_IDS);
@@ -849,11 +848,7 @@ export function useTasksListing(
 
   const shownIds = useIdsOf(useMemo(() => uniqueTasks(tasks, found, shown), [tasks, found, shown]));
 
-  const listedAgents = useAgentWindow(
-    shownIds.length === 0
-      ? undefined
-      : { kind: AGENT_WINDOW.ON_TASKS, taskIds: shownIds, archived: false },
-  );
+  const listedAgents = useAgentsOnTasks(shownIds, false);
 
   const taskPullRequests = useTaskPullRequestsOf(shownIds);
 
@@ -1036,9 +1031,7 @@ function usePageRows(
   const relatedRows = useTaskRowsOf(reading ? NO_TASK_IDS : related);
   const taskIds = useIdsOf(tasks);
 
-  const agents = useAgentWindow(
-    taskIds.length === 0 ? undefined : { kind: AGENT_WINDOW.ON_TASKS, taskIds, archived: true },
-  );
+  const agents = useAgentsOnTasks(taskIds, true);
 
   const held = useMemo(
     () =>

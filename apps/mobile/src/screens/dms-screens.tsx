@@ -31,8 +31,9 @@ import {
   WORDS_KIND,
 } from "@repo/ui-native";
 import { Stack, usePathname, useRouter } from "expo-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { FaceAsking } from "../agents/face-ask.js";
+import { useFollowedAgent } from "../agents/use-agent.js";
 import { AgentListContext, type DmsShown, useAgentListHeld, useDms } from "../agents/use-dms.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
@@ -390,6 +391,18 @@ function DmsPageScreen() {
   );
 }
 
+function useLeaveOnArchive(id: string, onLeave: () => void): void {
+  const agent = useFollowedAgent(id);
+  const archived = agent !== undefined && agent.archivedAt !== undefined;
+  const standing = agent !== undefined && agent.archivedAt === undefined;
+  const stood = useRef(standing);
+
+  useEffect(() => {
+    if (archived && stood.current) onLeave();
+    stood.current = standing;
+  }, [archived, standing, onLeave]);
+}
+
 function PickedAgentPage({
   id,
   onLeaveRoot,
@@ -398,6 +411,7 @@ function PickedAgentPage({
   readonly onLeaveRoot: () => void;
 }) {
   const lead = useDetailColumnBar(undefined).lead ?? [];
+  useLeaveOnArchive(id, onLeaveRoot);
 
   return (
     <>

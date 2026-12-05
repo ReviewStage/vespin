@@ -55,6 +55,7 @@ import { AgentTab } from "../tasks/agent-tab.js";
 import { AgentTabCard } from "../tasks/agent-tab-card.js";
 import { AgentTabFrame } from "../tasks/agent-tab-frame.js";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
+import { ComposerPoolProvider } from "../tasks/composer-field.js";
 import { DraftAgentTab } from "../tasks/draft-agent-tab.js";
 import { useFailedAgents } from "../tasks/failed-lines.js";
 import { agentForkDoors, ForkProvider, type SuggestDoor } from "../tasks/fork-action.js";
@@ -943,7 +944,9 @@ export const AgentPane = memo(function AgentPane({
       hidden={hidden}
       data-popover-room=""
     >
-      <MainTabContent {...content} />
+      <ComposerPoolProvider>
+        <MainTabContent {...content} />
+      </ComposerPoolProvider>
     </Fill>
   );
 });
