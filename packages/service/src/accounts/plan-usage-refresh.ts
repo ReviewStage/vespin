@@ -90,7 +90,4 @@ export const refreshStalePlanUsage = (userId: string, plans: readonly ProviderKe
     );
 
     return true;
-  }).pipe(
-    Effect.tapError(logStoreFailure),
-    Effect.catch(() => Effect.succeed(false)),
-  );
+  });
