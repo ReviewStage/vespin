@@ -345,7 +345,11 @@ export function dockedTodos(
   working: boolean,
 ): StandingTodos | undefined {
   if (!working || standing === undefined) return undefined;
-  const open = standing.todos.some((todo) => todo.status !== AGENT_TODO_STATUS.DONE);
+
+  const open = standing.todos.some(
+    (todo) =>
+      todo.status === AGENT_TODO_STATUS.PENDING || todo.status === AGENT_TODO_STATUS.IN_PROGRESS,
+  );
 
   return open ? standing : undefined;
 }
