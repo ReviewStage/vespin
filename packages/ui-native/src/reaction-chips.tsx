@@ -1,12 +1,10 @@
 import { StyleSheet, Text, View } from "react-native";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MESSAGE_FOOT, RADIUS, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MESSAGE_FOOT, RADIUS } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
 const LIT_WASH = "1a";
-
-const PRESS_REACH = SPACE.S2;
 
 const REACTIONS_WORDS = "Reactions";
 
@@ -23,7 +21,7 @@ const styles = StyleSheet.create({
     gap: GLYPH_GAP.COMPACT,
     minHeight: MESSAGE_FOOT.CHIP_HEIGHT,
     paddingHorizontal: MESSAGE_FOOT.CHIP_INSET,
-    borderRadius: RADIUS.L,
+    borderRadius: RADIUS.PILL,
     borderWidth: StyleSheet.hairlineWidth,
   },
   emoji: { fontSize: ROLE_SIZE.ROW_LINE },
@@ -58,7 +56,7 @@ export function ReactionChips({
           key={reaction.key}
           onPress={() => onPress(reaction.key)}
           onLongPress={() => onHold(reaction.key)}
-          hitSlop={{ top: PRESS_REACH, bottom: PRESS_REACH }}
+          hitSlop={{ top: MESSAGE_FOOT.GAP, bottom: MESSAGE_FOOT.GAP }}
           accessibilityRole="button"
           accessibilityLabel={reaction.label}
           accessibilityState={{ selected: reaction.reacted }}

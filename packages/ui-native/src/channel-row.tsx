@@ -2,36 +2,32 @@ import type { ThreadReason } from "@repo/features/inbox-feed-model";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import { Image as Photo, StyleSheet, View } from "react-native";
-import { useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
 import { type MessageFaces, SenderFace } from "./message-row.js";
 import { MetaReason } from "./meta-reason.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
-import {
-  GLYPH_GAP,
-  MARK_SIZE,
-  MESSAGE_FOOT,
-  PRESS_SIZE,
-  SPACE,
-  SPACE_OFF_GRID,
-} from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, MESSAGE_FOOT, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatThreadMark } from "./transcript-model.js";
 
 const REPLIER_FACES = 3;
+
+const LAST_SEPARATOR = " · ";
 
 const styles = StyleSheet.create({
   summary: {
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "stretch",
-    minHeight: PRESS_SIZE,
-    gap: GLYPH_GAP.REGULAR,
+    gap: GLYPH_GAP.ROW,
+    paddingTop: MESSAGE_FOOT.GAP,
   },
   summaryWords: { flex: 1, minWidth: 0, fontSize: ROLE_SIZE.ROW_LINE },
-  summaryCount: { fontWeight: "700" },
+  summaryCount: { fontWeight: "600" },
+  summaryLast: { fontSize: ROLE_SIZE.TIME },
   faces: { flexDirection: "row", gap: MESSAGE_FOOT.FACE_GAP },
   rule: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S2_5 },
   slack: {
@@ -49,28 +45,35 @@ const styles = StyleSheet.create({
   dayWords: { flexShrink: 1, fontSize: ROLE_SIZE.TIME, fontWeight: "600", textAlign: "center" },
 });
 
+function shownReason(thread: ChatThreadMark, askHeld: boolean): ThreadReason | undefined {
+  return askHeld && thread.reason?.needsReader === false ? undefined : thread.reason;
+}
+
 export function ThreadReplies({
   thread,
   faces,
+  askHeld,
   onOpen,
 }: {
   readonly thread: ChatThreadMark;
   readonly faces: MessageFaces;
+  readonly askHeld: boolean;
   readonly onOpen: (root: string) => void;
 }) {
   const colors = useColors();
   const faceSize = useScaledSize(MARK_SIZE.WRITER);
+  const large = useAccessibilitySize();
+  const reason = shownReason(thread, askHeld);
 
-  if (thread.replies === 0 && thread.reason === undefined) return null;
+  if (thread.replies === 0 && reason === undefined) return null;
 
-  const heard = [thread.words, thread.reason?.words, thread.last].filter(
-    (words) => words !== undefined,
-  );
+  const heard = [thread.words, reason?.words, thread.last].filter((words) => words !== undefined);
 
   return (
     <Press
       accessibilityRole="button"
       accessibilityLabel={heard.join(", ")}
+      hitSlop={{ top: MESSAGE_FOOT.PRESS_REACH, bottom: MESSAGE_FOOT.PRESS_REACH }}
       style={styles.summary}
       onPress={() => onOpen(thread.root)}
     >
@@ -86,9 +89,15 @@ export function ThreadReplies({
           ))}
         </View>
       )}
-      <Text style={[styles.summaryWords, { color: colors.TEXT_MUTED }]}>
-        <Text style={[styles.summaryCount, { color: colors.TEXT }]}>{thread.words}</Text>
-        {thread.reason === undefined ? null : <MetaReason reason={thread.reason} />}
+      <Text
+        numberOfLines={large ? undefined : 1}
+        style={[styles.summaryWords, { color: colors.TEXT_MUTED }]}
+      >
+        <Text style={[styles.summaryCount, { color: colors.ACCENT_TEXT }]}>{thread.words}</Text>
+        {reason === undefined ? null : <MetaReason reason={reason} />}
+        {thread.replies === 0 || thread.last === undefined ? null : (
+          <Text style={styles.summaryLast}>{`${LAST_SEPARATOR}${thread.last}`}</Text>
+        )}
       </Text>
     </Press>
   );
