@@ -1,0 +1,17 @@
+command script import /Users/deanstratakos/vespin-mini-rig/s13032x.noindex/tf120/jumps.py
+process attach -p 91756
+target symbols add /Users/deanstratakos/vespin-mini-rig/s13032x.noindex/tf120/Vespin.app.dSYM
+breakpoint set -n "-[UIScrollView setContentOffset:]"
+breakpoint command add -F jumps.on_offset
+breakpoint set -n "-[UIScrollView setContentOffset:animated:]"
+breakpoint command add -F jumps.on_offset_anim
+breakpoint set -n "-[UIScrollView setBounds:]"
+breakpoint command add -F jumps.on_bounds
+breakpoint set -n "-[UIScrollView setContentSize:]"
+breakpoint command add -F jumps.on_size
+breakpoint set -r "_?scrollRectToVisible"
+breakpoint command add -F jumps.on_srtv
+breakpoint set -r "HoldsPlaceView\.hold\(\)"
+breakpoint command add -F jumps.on_hold
+breakpoint list -b
+process continue

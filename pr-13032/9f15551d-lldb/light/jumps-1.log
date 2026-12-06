@@ -1,0 +1,430 @@
+# jumps.py loaded T0=1796575025.687
+HOLD #1 t=34.584s epoch=1796575060.271 rows.count=n/a rows.lead=n/a rows=some kept=nil anchorTop=0 moving=false 
+HOLD #2 t=35.826s epoch=1796575061.513 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #3 t=35.844s epoch=1796575061.531 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #4 t=35.862s epoch=1796575061.549 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #5 t=35.889s epoch=1796575061.576 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #6 t=36.474s epoch=1796575062.161 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #7 t=36.607s epoch=1796575062.294 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #8 t=36.632s epoch=1796575062.319 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #9 t=36.652s epoch=1796575062.339 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #10 t=36.920s epoch=1796575062.607 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #11 t=36.953s epoch=1796575062.640 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #12 t=37.011s epoch=1796575062.698 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #13 t=37.044s epoch=1796575062.731 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #14 t=37.066s epoch=1796575062.753 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #15 t=37.305s epoch=1796575062.992 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #16 t=37.331s epoch=1796575063.018 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #17 t=37.357s epoch=1796575063.044 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #18 t=37.380s epoch=1796575063.067 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #19 t=37.420s epoch=1796575063.107 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #20 t=37.453s epoch=1796575063.140 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #21 t=37.556s epoch=1796575063.243 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #22 t=37.582s epoch=1796575063.269 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #23 t=37.605s epoch=1796575063.292 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #24 t=37.823s epoch=1796575063.510 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #25 t=37.855s epoch=1796575063.542 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=168 moving=false 
+HOLD #26 t=37.936s epoch=1796575063.623 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=165 moving=false 
+HOLD #27 t=38.045s epoch=1796575063.732 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=154.33333333333334 moving=false 
+HOLD #28 t=38.160s epoch=1796575063.847 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=137.66666666666666 moving=false 
+HOLD #29 t=38.280s epoch=1796575063.967 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=120.33333333333333 moving=false 
+HOLD #30 t=38.446s epoch=1796575064.133 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=102 moving=false 
+HOLD #31 t=38.513s epoch=1796575064.200 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=75 moving=false 
+HOLD #32 t=38.567s epoch=1796575064.254 rows.count=n/a rows.lead=n/a rows=some kept=lead anchorTop=64 moving=false 
+HOLD #33 t=38.620s epoch=1796575064.307 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=112 moving=false 
+HOLD #34 t=38.670s epoch=1796575064.357 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=103.66666666666666 moving=false 
+HOLD #35 t=38.724s epoch=1796575064.411 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=98 moving=false 
+HOLD #36 t=38.777s epoch=1796575064.464 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=87 moving=false 
+HOLD #37 t=38.829s epoch=1796575064.516 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=78.666666666666671 moving=false 
+HOLD #38 t=38.864s epoch=1796575064.551 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=78.666666666666671 moving=false 
+HOLD #39 t=38.931s epoch=1796575064.618 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=57.666666666666664 moving=false 
+HOLD #40 t=39.015s epoch=1796575064.702 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=57.666666666666664 moving=false 
+HOLD #41 t=39.057s epoch=1796575064.744 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=116.66666666666667 moving=false 
+HOLD #42 t=39.084s epoch=1796575064.771 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=116.66666666666667 moving=false 
+HOLD #43 t=39.179s epoch=1796575064.866 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=76 moving=false 
+HOLD #44 t=39.232s epoch=1796575064.919 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=65.333333333333343 moving=false 
+HOLD #45 t=39.286s epoch=1796575064.973 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=57.666666666666664 moving=false 
+HOLD #46 t=39.336s epoch=1796575065.023 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=50 moving=false 
+HOLD #47 t=39.387s epoch=1796575065.074 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=42.333333333333329 moving=false 
+HOLD #48 t=39.440s epoch=1796575065.127 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=35 moving=false 
+HOLD #49 t=39.467s epoch=1796575065.154 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=35 moving=false 
+HOLD #50 t=39.499s epoch=1796575065.186 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=35 moving=false 
+HOLD #51 t=39.553s epoch=1796575065.240 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=18.666666666666671 moving=false 
+HOLD #52 t=39.608s epoch=1796575065.295 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=12.333333333333329 moving=false 
+HOLD #53 t=39.656s epoch=1796575065.343 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=6 moving=false 
+HOLD #54 t=39.706s epoch=1796575065.393 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=0 moving=false 
+HOLD #55 t=39.758s epoch=1796575065.445 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-5.3333333333333286 moving=false 
+HOLD #56 t=39.810s epoch=1796575065.497 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-10.333333333333329 moving=false 
+HOLD #57 t=39.859s epoch=1796575065.546 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false 
+HOLD #58 t=39.889s epoch=1796575065.576 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false 
+HOLD #59 t=39.914s epoch=1796575065.601 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false 
+HOLD #60 t=40.135s epoch=1796575065.822 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false 
+HOLD #61 t=40.170s epoch=1796575065.857 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false 
+HOLD #62 t=40.194s epoch=1796575065.881 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false 
+HOLD #63 t=40.237s epoch=1796575065.924 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false 
+HOLD #64 t=40.274s epoch=1796575065.961 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false 
+HOLD #65 t=40.376s epoch=1796575066.063 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false 
+JUMP t=40.427s epoch=1796575066.114 sel=setContentOffset: obj=0x109314e00 class=..NSKVONotifying_SwiftUI.UpdateCoalescingCollectionView old=120.0 new=571.3 dy=+451.3 contentSize.h=936.0 tracking=0 dragging=0 decelerating=0 TEXTVIEW obj=0 bt=0
+    #00 UIKitCore`-[UIScrollView setContentOffset:]
+    #01 UIKitCore`-[UICollectionView setContentOffset:]
+    #02 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKeys:count:maybeOldValuesDict:maybeNewValuesDict:usingBlock:]
+    #03 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKey:key:key:usingBlock:]
+    #04 Foundation`_NSSetPointValueAndNotify
+    #05 UIKitCore`-[UICollectionView _invalidateLayoutWithContext:]
+    #06 UIKitCore`-[UICollectionViewLayout invalidateLayoutWithContext:]
+    #07 UIKitCore`-[UICollectionViewCompositionalLayout invalidateLayoutWithContext:]
+    #08 UIKitCore`-[UICollectionViewCompositionalLayout _didPerformUpdateVisibleCellsPassWithLayoutOffset:]
+    #09 UIKitCore`-[UICollectionView _createVisibleViewsForAttributes:fadeForBoundsChange:notifyLayoutForVisibleCellsPass:]
+    #10 UIKitCore`-[UICollectionView _updateVisibleCellsNow:]
+    #11 UIKitCore`-[UICollectionView layoutSubviews]
+HOLD #66 t=40.865s epoch=1796575066.552 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=36 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2762.333333333333
+HOLD #67 t=40.992s epoch=1796575066.679 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=36 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3234.333333333333
+JUMP t=41.080s epoch=1796575066.767 sel=setContentOffset: obj=0x109314e00 class=..NSKVONotifying_SwiftUI.UpdateCoalescingCollectionView old=571.3 new=120.0 dy=-451.3 contentSize.h=3234.333333333333 tracking=0 dragging=0 decelerating=0 TEXTVIEW obj=0 bt=0
+    #00 UIKitCore`-[UIScrollView setContentOffset:]
+    #01 UIKitCore`-[UICollectionView setContentOffset:]
+    #02 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKeys:count:maybeOldValuesDict:maybeNewValuesDict:usingBlock:]
+    #03 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKey:key:key:usingBlock:]
+    #04 Foundation`_NSSetPointValueAndNotify
+    #05 UIKitCore`-[UICollectionView _restoreOrAdjustContentOffsetIfNecessaryWithInsets:hasUpdatedVisibleCells:isRecursive:]
+    #06 UIKitCore`-[UICollectionView _updateVisibleCellsNow:]
+    #07 UIKitCore`-[UICollectionView layoutSubviews]
+    #08 SwiftUI`SwiftUI.UpdateCoalescingCollectionView.layoutSubviews() -> ()
+    #09 SwiftUI`@objc SwiftUI.UpdateCoalescingCollectionView.layoutSubviews() -> ()
+    #10 UIKitCore`___lldb_unnamed_symbol_1c52ee960
+    #11 UIKitCore`___lldb_unnamed_symbol_1c52eee10
+HOLD #68 t=41.182s epoch=1796575066.869 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3234.333333333333
+HOLD #69 t=41.439s epoch=1796575067.126 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3234.333333333333
+HOLD #70 t=41.550s epoch=1796575067.237 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3234.3333333333335
+HOLD #71 t=41.653s epoch=1796575067.340 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3449.6666666666665
+HOLD #72 t=41.770s epoch=1796575067.457 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3449.6666666666665
+HOLD #73 t=41.953s epoch=1796575067.640 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3449.6666666666665
+HOLD #74 t=42.066s epoch=1796575067.753 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3449.6666666666665
+HOLD #75 t=42.171s epoch=1796575067.858 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #76 t=42.285s epoch=1796575067.972 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #77 t=54.408s epoch=1796575080.095 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #78 t=54.526s epoch=1796575080.213 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-16 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #79 t=58.129s epoch=1796575083.816 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-17 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #80 t=58.247s epoch=1796575083.934 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-34.333333333333343 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #81 t=58.367s epoch=1796575084.054 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #82 t=58.491s epoch=1796575084.178 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-68.666666666666657 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #83 t=58.612s epoch=1796575084.299 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-90 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #84 t=58.739s epoch=1796575084.426 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-109 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #85 t=58.860s epoch=1796575084.547 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-131 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #86 t=58.979s epoch=1796575084.666 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-150.33333333333334 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #87 t=59.108s epoch=1796575084.795 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-172.66666666666669 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #88 t=59.230s epoch=1796575084.917 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-192 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #89 t=59.336s epoch=1796575085.023 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-192 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #90 t=59.443s epoch=1796575085.130 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-192 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #91 t=59.573s epoch=1796575085.260 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-245 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #92 t=59.674s epoch=1796575085.361 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-245 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3583.0
+HOLD #93 t=59.807s epoch=1796575085.494 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-278.33333333333331 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=936.0
+HOLD #94 t=59.988s epoch=1796575085.675 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=380.33333333333331 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2456.666666666667
+HOLD #95 t=60.091s epoch=1796575085.778 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=380.33333333333331 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2456.666666666667
+HOLD #96 t=60.191s epoch=1796575085.878 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=380.33333333333331 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2456.666666666667
+HOLD #97 t=60.286s epoch=1796575085.973 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=380.33333333333331 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2456.666666666667
+HOLD #98 t=60.391s epoch=1796575086.078 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=380.33333333333331 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2456.666666666667
+HOLD #99 t=60.515s epoch=1796575086.202 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2456.666666666667
+HOLD #100 t=60.705s epoch=1796575086.392 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2456.666666666667
+HOLD #101 t=60.816s epoch=1796575086.503 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2456.6666666666665
+HOLD #102 t=60.918s epoch=1796575086.605 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2457.0
+HOLD #103 t=61.029s epoch=1796575086.716 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2457.0
+HOLD #104 t=61.512s epoch=1796575087.199 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2457.0
+HOLD #105 t=61.634s epoch=1796575087.321 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2457.0
+HOLD #106 t=61.736s epoch=1796575087.423 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2501.0
+HOLD #107 t=61.848s epoch=1796575087.535 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2501.0
+HOLD #108 t=62.113s epoch=1796575087.800 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2501.0
+HOLD #109 t=62.236s epoch=1796575087.923 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=219 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=936.0
+HOLD #110 t=62.412s epoch=1796575088.099 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=877.33333333333348 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=1909.0
+HOLD #111 t=62.511s epoch=1796575088.198 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=877.33333333333348 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2843.333333333333
+JUMP t=62.599s epoch=1796575088.286 sel=setContentOffset: obj=0x109314e00 class=..NSKVONotifying_SwiftUI.UpdateCoalescingCollectionView old=292.3 new=1220.7 dy=+928.3 contentSize.h=2843.333333333333 tracking=0 dragging=0 decelerating=0 TEXTVIEW obj=0 bt=0
+    #00 UIKitCore`-[UIScrollView setContentOffset:]
+    #01 UIKitCore`-[UICollectionView setContentOffset:]
+    #02 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKeys:count:maybeOldValuesDict:maybeNewValuesDict:usingBlock:]
+    #03 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKey:key:key:usingBlock:]
+    #04 Foundation`_NSSetPointValueAndNotify
+    #05 UIKitCore`-[UICollectionView _restoreOrAdjustContentOffsetIfNecessaryWithInsets:hasUpdatedVisibleCells:isRecursive:]
+    #06 UIKitCore`-[UICollectionView _updateVisibleCellsNow:]
+    #07 UIKitCore`-[UICollectionView layoutSubviews]
+    #08 SwiftUI`SwiftUI.UpdateCoalescingCollectionView.layoutSubviews() -> ()
+    #09 SwiftUI`@objc SwiftUI.UpdateCoalescingCollectionView.layoutSubviews() -> ()
+    #10 UIKitCore`___lldb_unnamed_symbol_1c52ee960
+    #11 UIKitCore`___lldb_unnamed_symbol_1c52eee10
+HOLD #112 t=62.691s epoch=1796575088.378 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2843.333333333333
+HOLD #113 t=63.042s epoch=1796575088.729 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2843.333333333333
+HOLD #114 t=63.158s epoch=1796575088.845 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2843.3333333333335
+HOLD #115 t=63.262s epoch=1796575088.949 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3330.0000000000005
+HOLD #116 t=63.383s epoch=1796575089.070 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3330.0000000000005
+HOLD #117 t=63.515s epoch=1796575089.202 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3330.0000000000005
+JUMP t=63.611s epoch=1796575089.298 sel=setContentOffset: obj=0x109314e00 class=..NSKVONotifying_SwiftUI.UpdateCoalescingCollectionView old=1220.7 new=145.0 dy=-1075.7 contentSize.h=3330.0000000000005 tracking=0 dragging=0 decelerating=0 TEXTVIEW obj=0 bt=0
+    #00 UIKitCore`-[UIScrollView setContentOffset:]
+    #01 UIKitCore`-[UICollectionView setContentOffset:]
+    #02 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKeys:count:maybeOldValuesDict:maybeNewValuesDict:usingBlock:]
+    #03 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKey:key:key:usingBlock:]
+    #04 Foundation`_NSSetPointValueAndNotify
+    #05 UIKitCore`-[UICollectionView _restoreOrAdjustContentOffsetIfNecessaryWithInsets:hasUpdatedVisibleCells:isRecursive:]
+    #06 UIKitCore`-[UICollectionView _updateVisibleCellsNow:]
+    #07 UIKitCore`-[UICollectionView layoutSubviews]
+    #08 SwiftUI`SwiftUI.UpdateCoalescingCollectionView.layoutSubviews() -> ()
+    #09 SwiftUI`@objc SwiftUI.UpdateCoalescingCollectionView.layoutSubviews() -> ()
+    #10 UIKitCore`___lldb_unnamed_symbol_1c52ee960
+    #11 UIKitCore`___lldb_unnamed_symbol_1c52eee10
+HOLD #118 t=63.699s epoch=1796575089.386 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=219 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=936.0
+HOLD #119 t=63.850s epoch=1796575089.537 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=877.33333333333348 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2658.0
+HOLD #120 t=63.953s epoch=1796575089.640 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=877.33333333333348 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3591.666666666667
+JUMP t=64.043s epoch=1796575089.730 sel=setContentOffset: obj=0x109314e00 class=..NSKVONotifying_SwiftUI.UpdateCoalescingCollectionView old=292.3 new=1220.7 dy=+928.3 contentSize.h=3591.666666666667 tracking=0 dragging=0 decelerating=0 TEXTVIEW obj=0 bt=0
+    #00 UIKitCore`-[UIScrollView setContentOffset:]
+    #01 UIKitCore`-[UICollectionView setContentOffset:]
+    #02 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKeys:count:maybeOldValuesDict:maybeNewValuesDict:usingBlock:]
+    #03 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKey:key:key:usingBlock:]
+    #04 Foundation`_NSSetPointValueAndNotify
+    #05 UIKitCore`-[UICollectionView _restoreOrAdjustContentOffsetIfNecessaryWithInsets:hasUpdatedVisibleCells:isRecursive:]
+    #06 UIKitCore`-[UICollectionView _updateVisibleCellsNow:]
+    #07 UIKitCore`-[UICollectionView layoutSubviews]
+    #08 SwiftUI`SwiftUI.UpdateCoalescingCollectionView.layoutSubviews() -> ()
+    #09 SwiftUI`@objc SwiftUI.UpdateCoalescingCollectionView.layoutSubviews() -> ()
+    #10 UIKitCore`___lldb_unnamed_symbol_1c52ee960
+    #11 UIKitCore`___lldb_unnamed_symbol_1c52eee10
+HOLD #121 t=64.144s epoch=1796575089.831 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3591.666666666667
+HOLD #122 t=64.297s epoch=1796575089.984 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3591.666666666667
+HOLD #123 t=64.431s epoch=1796575090.118 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3591.6666666666665
+HOLD #124 t=64.700s epoch=1796575090.387 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3591.6666666666665
+HOLD #125 t=64.826s epoch=1796575090.513 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3591.6666666666665
+HOLD #126 t=64.934s epoch=1796575090.621 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.0000000000005
+HOLD #127 t=65.063s epoch=1796575090.750 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-51 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.0000000000005
+HOLD #128 t=65.225s epoch=1796575090.912 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-125 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.0000000000005
+HOLD #129 t=65.380s epoch=1796575091.067 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-152 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.0000000000005
+HOLD #130 t=65.484s epoch=1796575091.171 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-152 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.0000000000005
+HOLD #131 t=65.618s epoch=1796575091.305 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-152 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.0
+HOLD #132 t=65.764s epoch=1796575091.451 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-216 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.0
+HOLD #133 t=65.885s epoch=1796575091.572 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-216 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.0000000000005
+HOLD #134 t=65.990s epoch=1796575091.677 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-216 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.0000000000005
+HOLD #135 t=66.132s epoch=1796575091.819 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-275 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.0000000000005
+HOLD #136 t=66.265s epoch=1796575091.952 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-295 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.0000000000005
+HOLD #137 t=66.398s epoch=1796575092.085 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-313.33333333333326 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.0000000000005
+HOLD #138 t=66.530s epoch=1796575092.217 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-330 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.0000000000005
+HOLD #139 t=66.661s epoch=1796575092.348 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-343.33333333333326 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.0000000000005
+HOLD #140 t=66.887s epoch=1796575092.574 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-346 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.0000000000005
+HOLD #141 t=66.997s epoch=1796575092.684 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-346 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.0000000000005
+HOLD #142 t=67.114s epoch=1796575092.801 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-346 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.0
+HOLD #143 t=67.216s epoch=1796575092.903 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-346 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.0000000000005
+HOLD #144 t=67.340s epoch=1796575093.027 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-346 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.0000000000005
+HOLD #145 t=67.497s epoch=1796575093.184 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-346 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.0000000000005
+JUMP t=67.589s epoch=1796575093.276 sel=setContentOffset: obj=0x109314e00 class=..NSKVONotifying_SwiftUI.UpdateCoalescingCollectionView old=1515.7 new=145.0 dy=-1370.7 contentSize.h=3660.0000000000005 tracking=0 dragging=0 decelerating=0 TEXTVIEW obj=0 bt=0
+    #00 UIKitCore`-[UIScrollView setContentOffset:]
+    #01 UIKitCore`-[UICollectionView setContentOffset:]
+    #02 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKeys:count:maybeOldValuesDict:maybeNewValuesDict:usingBlock:]
+    #03 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKey:key:key:usingBlock:]
+    #04 Foundation`_NSSetPointValueAndNotify
+    #05 UIKitCore`-[UICollectionView _restoreOrAdjustContentOffsetIfNecessaryWithInsets:hasUpdatedVisibleCells:isRecursive:]
+    #06 UIKitCore`-[UICollectionView _updateVisibleCellsNow:]
+    #07 UIKitCore`-[UICollectionView layoutSubviews]
+    #08 SwiftUI`SwiftUI.UpdateCoalescingCollectionView.layoutSubviews() -> ()
+    #09 SwiftUI`@objc SwiftUI.UpdateCoalescingCollectionView.layoutSubviews() -> ()
+    #10 UIKitCore`___lldb_unnamed_symbol_1c52ee960
+    #11 UIKitCore`___lldb_unnamed_symbol_1c52eee10
+HOLD #146 t=67.680s epoch=1796575093.367 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=219 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=936.0
+HOLD #147 t=67.859s epoch=1796575093.546 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=877.33333333333348 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2726.3333333333335
+HOLD #148 t=67.963s epoch=1796575093.650 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=877.33333333333348 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2885.666666666667
+JUMP t=68.051s epoch=1796575093.738 sel=setContentOffset: obj=0x109314e00 class=..NSKVONotifying_SwiftUI.UpdateCoalescingCollectionView old=292.3 new=1515.7 dy=+1223.3 contentSize.h=2885.666666666667 tracking=0 dragging=0 decelerating=0 TEXTVIEW obj=0 bt=0
+    #00 UIKitCore`-[UIScrollView setContentOffset:]
+    #01 UIKitCore`-[UICollectionView setContentOffset:]
+    #02 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKeys:count:maybeOldValuesDict:maybeNewValuesDict:usingBlock:]
+    #03 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKey:key:key:usingBlock:]
+    #04 Foundation`_NSSetPointValueAndNotify
+    #05 UIKitCore`-[UICollectionView _restoreOrAdjustContentOffsetIfNecessaryWithInsets:hasUpdatedVisibleCells:isRecursive:]
+    #06 UIKitCore`-[UICollectionView _updateVisibleCellsNow:]
+    #07 UIKitCore`-[UICollectionView layoutSubviews]
+    #08 SwiftUI`SwiftUI.UpdateCoalescingCollectionView.layoutSubviews() -> ()
+    #09 SwiftUI`@objc SwiftUI.UpdateCoalescingCollectionView.layoutSubviews() -> ()
+    #10 UIKitCore`___lldb_unnamed_symbol_1c52ee960
+    #11 UIKitCore`___lldb_unnamed_symbol_1c52eee10
+HOLD #149 t=68.144s epoch=1796575093.831 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-346 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2885.666666666667
+HOLD #150 t=84.872s epoch=1796575110.559 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-347 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2885.666666666667
+HOLD #151 t=85.006s epoch=1796575110.693 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-369 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2885.666666666667
+HOLD #152 t=85.135s epoch=1796575110.822 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-388.66666666666652 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2885.666666666667
+HOLD #153 t=85.326s epoch=1796575111.013 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-388.66666666666652 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #154 t=85.430s epoch=1796575111.117 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-388.66666666666652 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #155 t=85.536s epoch=1796575111.223 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-388.66666666666652 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #156 t=85.634s epoch=1796575111.321 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-388.66666666666652 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #157 t=85.750s epoch=1796575111.437 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-388.66666666666652 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #158 t=85.876s epoch=1796575111.563 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-511 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #159 t=85.993s epoch=1796575111.680 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-530 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #160 t=86.117s epoch=1796575111.804 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-549 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #161 t=86.238s epoch=1796575111.925 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-570 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #162 t=86.361s epoch=1796575112.048 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-587.33333333333326 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #163 t=86.486s epoch=1796575112.173 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-604 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #164 t=86.609s epoch=1796575112.296 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-621 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #165 t=86.746s epoch=1796575112.433 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-635.33333333333326 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #166 t=86.854s epoch=1796575112.541 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-635.33333333333326 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #167 t=86.966s epoch=1796575112.653 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-635.33333333333326 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #168 t=87.114s epoch=1796575112.801 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-641 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #169 t=87.382s epoch=1796575113.069 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-641 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #170 t=87.517s epoch=1796575113.204 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-641 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3648.3333333333335
+HOLD #171 t=87.618s epoch=1796575113.305 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-641 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #172 t=87.729s epoch=1796575113.416 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-641 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #173 t=105.145s epoch=1796575130.832 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-642 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #174 t=105.283s epoch=1796575130.970 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-661.66666666666652 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #175 t=105.408s epoch=1796575131.095 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-681 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #176 t=105.535s epoch=1796575131.222 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-699 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #177 t=105.660s epoch=1796575131.347 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-720.33333333333326 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #178 t=105.784s epoch=1796575131.471 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-739.33333333333326 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #179 t=105.907s epoch=1796575131.594 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-761.66666666666652 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #180 t=106.035s epoch=1796575131.722 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-781 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #181 t=106.157s epoch=1796575131.844 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-803.33333333333326 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #182 t=106.274s epoch=1796575131.961 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-822.33333333333326 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #183 t=106.396s epoch=1796575132.083 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-841.33333333333326 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #184 t=106.517s epoch=1796575132.204 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-859.66666666666652 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #185 t=106.640s epoch=1796575132.327 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-879.99999999999977 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #186 t=106.767s epoch=1796575132.454 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-896.66666666666674 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #187 t=106.890s epoch=1796575132.577 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-913.99999999999977 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #188 t=107.016s epoch=1796575132.703 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=109.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #189 t=107.133s epoch=1796575132.820 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=100.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #190 t=108.047s epoch=1796575133.734 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=97.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #191 t=108.183s epoch=1796575133.870 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=77.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #192 t=108.311s epoch=1796575133.998 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=58 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #193 t=108.437s epoch=1796575134.124 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=40 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #194 t=108.565s epoch=1796575134.252 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=18.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #195 t=108.691s epoch=1796575134.378 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-3.3333333333330302 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #196 t=108.819s epoch=1796575134.506 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-22.666666666666515 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #197 t=108.941s epoch=1796575134.628 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-45 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #198 t=109.060s epoch=1796575134.747 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-64.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #199 t=109.184s epoch=1796575134.871 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-83.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #200 t=109.355s epoch=1796575135.042 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=101 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #201 t=109.515s epoch=1796575135.202 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=75.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #202 t=109.651s epoch=1796575135.338 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=56.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #203 t=109.774s epoch=1796575135.461 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=39 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3660.3333333333335
+HOLD #204 t=109.912s epoch=1796575135.599 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=39 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3784.666666666667
+HOLD #205 t=110.013s epoch=1796575135.700 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=39 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3784.666666666667
+HOLD #206 t=110.115s epoch=1796575135.802 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=39 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3784.666666666667
+HOLD #207 t=110.209s epoch=1796575135.896 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=39 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3784.666666666667
+HOLD #208 t=110.333s epoch=1796575136.020 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=17 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3784.666666666667
+HOLD #209 t=110.720s epoch=1796575136.407 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=17 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3784.666666666667
+HOLD #210 t=110.831s epoch=1796575136.518 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=17 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3784.6666666666665
+HOLD #211 t=110.938s epoch=1796575136.625 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=17 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3804.666666666667
+HOLD #212 t=111.053s epoch=1796575136.740 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=17 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3804.666666666667
+HOLD #213 t=111.264s epoch=1796575136.951 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=17 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3804.666666666667
+HOLD #214 t=111.375s epoch=1796575137.062 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=17 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=3804.6666666666665
+HOLD #215 t=111.479s epoch=1796575137.166 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=17 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4155.0
+HOLD #216 t=111.597s epoch=1796575137.284 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=17 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4155.0
+HOLD #217 t=111.727s epoch=1796575137.414 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=17 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4155.0
+HOLD #218 t=111.841s epoch=1796575137.528 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=17 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4155.0
+HOLD #219 t=111.948s epoch=1796575137.635 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=17 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #220 t=112.068s epoch=1796575137.755 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=17 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #221 t=112.219s epoch=1796575137.906 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-30.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #222 t=112.382s epoch=1796575138.069 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-59.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #223 t=112.512s epoch=1796575138.199 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-81.333333333333485 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #224 t=112.641s epoch=1796575138.328 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-100.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #225 t=112.769s epoch=1796575138.456 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-123 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #226 t=112.901s epoch=1796575138.588 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-145.33333333333348 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #227 t=113.030s epoch=1796575138.717 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-167 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #228 t=113.154s epoch=1796575138.841 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-186 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #229 t=113.305s epoch=1796575138.992 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-209.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #230 t=113.443s epoch=1796575139.130 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-229.33333333333348 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #231 t=113.572s epoch=1796575139.259 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-247.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #232 t=113.701s epoch=1796575139.388 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-263.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #233 t=113.828s epoch=1796575139.515 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-276.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #234 t=113.956s epoch=1796575139.643 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-278 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #235 t=114.383s epoch=1796575140.070 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-278 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #236 t=114.501s epoch=1796575140.188 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-278 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #237 t=115.080s epoch=1796575140.767 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-279 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #238 t=115.209s epoch=1796575140.896 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-298.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #239 t=115.335s epoch=1796575141.022 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-315.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #240 t=115.455s epoch=1796575141.142 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-336 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #241 t=115.578s epoch=1796575141.265 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-354.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #242 t=115.703s epoch=1796575141.390 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-373.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #243 t=115.829s epoch=1796575141.516 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-395.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #244 t=115.953s epoch=1796575141.640 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-415.33333333333348 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #245 t=116.076s epoch=1796575141.763 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-437.33333333333348 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #246 t=116.195s epoch=1796575141.882 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-456.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #247 t=116.316s epoch=1796575142.003 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-475.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #248 t=116.439s epoch=1796575142.126 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-496.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #249 t=116.562s epoch=1796575142.249 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-514.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4154.666666666667
+HOLD #250 t=116.694s epoch=1796575142.381 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-514.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4493.666666666667
+HOLD #251 t=116.792s epoch=1796575142.479 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-514.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4493.666666666667
+HOLD #252 t=116.892s epoch=1796575142.579 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-514.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4493.666666666667
+HOLD #253 t=116.989s epoch=1796575142.676 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-514.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4493.666666666667
+HOLD #254 t=117.089s epoch=1796575142.776 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-514.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4493.666666666667
+HOLD #255 t=117.206s epoch=1796575142.893 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-514.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4493.666666666667
+HOLD #256 t=117.331s epoch=1796575143.018 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-573 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4493.666666666667
+HOLD #257 t=117.558s epoch=1796575143.245 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-573 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4493.666666666667
+HOLD #258 t=117.665s epoch=1796575143.352 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-573 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4493.666666666667
+HOLD #259 t=117.763s epoch=1796575143.450 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-573 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #260 t=117.872s epoch=1796575143.559 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-573 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #261 t=135.397s epoch=1796575161.084 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-574 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #262 t=135.523s epoch=1796575161.210 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-593.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #263 t=135.645s epoch=1796575161.332 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-610.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #264 t=135.765s epoch=1796575161.452 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-631 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #265 t=135.882s epoch=1796575161.569 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-649.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #266 t=136.007s epoch=1796575161.694 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-668.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #267 t=136.123s epoch=1796575161.810 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-690.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #268 t=136.242s epoch=1796575161.929 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-707.33333333333348 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #269 t=136.361s epoch=1796575162.048 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=99.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #270 t=136.478s epoch=1796575162.165 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=80.333333333333485 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #271 t=136.598s epoch=1796575162.285 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=58.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #272 t=136.710s epoch=1796575162.397 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=40 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #273 t=136.829s epoch=1796575162.516 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=24.66666666666697 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #274 t=136.948s epoch=1796575162.635 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=5 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #275 t=137.066s epoch=1796575162.753 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-11 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #276 t=137.192s epoch=1796575162.879 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-25.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #277 t=137.311s epoch=1796575162.998 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-37 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #278 t=137.426s epoch=1796575163.113 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-41.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #279 t=155.578s epoch=1796575181.265 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-44.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #280 t=155.702s epoch=1796575181.389 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-59.666666666666515 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #281 t=155.819s epoch=1796575181.506 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-79 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4505.666666666667
+HOLD #282 t=155.947s epoch=1796575181.634 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-79 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4653.0
+HOLD #283 t=156.045s epoch=1796575181.732 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-79 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4653.0
+HOLD #284 t=156.141s epoch=1796575181.828 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-79 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4653.0
+HOLD #285 t=156.237s epoch=1796575181.924 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-79 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4653.0
+HOLD #286 t=156.372s epoch=1796575182.059 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-164.66666666666652 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4653.0
+HOLD #287 t=156.490s epoch=1796575182.177 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-187 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4653.0
+HOLD #288 t=156.608s epoch=1796575182.295 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-206.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4653.0
+HOLD #289 t=156.725s epoch=1796575182.412 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-225.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4653.0
+HOLD #290 t=156.853s epoch=1796575182.540 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-244.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4653.0
+HOLD #291 t=156.968s epoch=1796575182.655 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-262.66666666666652 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4653.0
+HOLD #292 t=157.086s epoch=1796575182.773 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-280.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4653.0
+HOLD #293 t=157.194s epoch=1796575182.881 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-280.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4653.0
+HOLD #294 t=157.293s epoch=1796575182.980 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-280.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4653.0
+HOLD #295 t=157.389s epoch=1796575183.076 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-280.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4653.0
+HOLD #296 t=157.486s epoch=1796575183.173 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-280.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4653.0
+HOLD #297 t=157.604s epoch=1796575183.291 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-336.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=4653.0
+HOLD #298 t=157.734s epoch=1796575183.421 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-336.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=5723.666666666667
+HOLD #299 t=157.830s epoch=1796575183.517 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-336.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=5723.666666666667
+HOLD #300 t=157.927s epoch=1796575183.614 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-336.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=5723.666666666667
+HOLD #301 t=158.025s epoch=1796575183.712 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-336.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=5723.666666666667
+HOLD #302 t=158.409s epoch=1796575184.096 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-336.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=5723.666666666667
+HOLD #303 t=158.515s epoch=1796575184.202 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-336.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=5723.666666666667
+HOLD #304 t=158.614s epoch=1796575184.301 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-336.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=5747.666666666667
+HOLD #305 t=158.727s epoch=1796575184.414 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-336.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=5747.666666666667
+HOLD #306 t=158.842s epoch=1796575184.529 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-336.33333333333303 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=5747.666666666667
+JUMP t=158.932s epoch=1796575184.619 sel=setContentOffset: obj=0x109314e00 class=..NSKVONotifying_SwiftUI.UpdateCoalescingCollectionView old=3580.7 new=145.0 dy=-3435.7 contentSize.h=5747.666666666667 tracking=0 dragging=0 decelerating=0 TEXTVIEW obj=0 bt=0
+    #00 UIKitCore`-[UIScrollView setContentOffset:]
+    #01 UIKitCore`-[UICollectionView setContentOffset:]
+    #02 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKeys:count:maybeOldValuesDict:maybeNewValuesDict:usingBlock:]
+    #03 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKey:key:key:usingBlock:]
+    #04 Foundation`_NSSetPointValueAndNotify
+    #05 UIKitCore`-[UICollectionView _restoreOrAdjustContentOffsetIfNecessaryWithInsets:hasUpdatedVisibleCells:isRecursive:]
+    #06 UIKitCore`-[UICollectionView _updateVisibleCellsNow:]
+    #07 UIKitCore`-[UICollectionView layoutSubviews]
+    #08 SwiftUI`SwiftUI.UpdateCoalescingCollectionView.layoutSubviews() -> ()
+    #09 SwiftUI`@objc SwiftUI.UpdateCoalescingCollectionView.layoutSubviews() -> ()
+    #10 UIKitCore`___lldb_unnamed_symbol_1c52ee960
+    #11 UIKitCore`___lldb_unnamed_symbol_1c52eee10
+HOLD #307 t=159.014s epoch=1796575184.701 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=375 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=936.0
+HOLD #308 t=159.180s epoch=1796575184.867 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=1033.3333333333335 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2092.666666666667
+HOLD #309 t=159.281s epoch=1796575184.968 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=1033.3333333333335 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2746.3333333333335
+JUMP t=159.368s epoch=1796575185.055 sel=setContentOffset: obj=0x109314e00 class=..NSKVONotifying_SwiftUI.UpdateCoalescingCollectionView old=292.3 new=1662.0 dy=+1369.7 contentSize.h=2746.3333333333335 tracking=0 dragging=0 decelerating=0 TEXTVIEW obj=0 bt=0
+    #00 UIKitCore`-[UIScrollView setContentOffset:]
+    #01 UIKitCore`-[UICollectionView setContentOffset:]
+    #02 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKeys:count:maybeOldValuesDict:maybeNewValuesDict:usingBlock:]
+    #03 Foundation`-[NSObject(NSKeyValueObservingPrivate) _changeValueForKey:key:key:usingBlock:]
+    #04 Foundation`_NSSetPointValueAndNotify
+    #05 UIKitCore`-[UICollectionView _restoreOrAdjustContentOffsetIfNecessaryWithInsets:hasUpdatedVisibleCells:isRecursive:]
+    #06 UIKitCore`-[UICollectionView _updateVisibleCellsNow:]
+    #07 UIKitCore`-[UICollectionView layoutSubviews]
+    #08 SwiftUI`SwiftUI.UpdateCoalescingCollectionView.layoutSubviews() -> ()
+    #09 SwiftUI`@objc SwiftUI.UpdateCoalescingCollectionView.layoutSubviews() -> ()
+    #10 UIKitCore`___lldb_unnamed_symbol_1c52ee960
+    #11 UIKitCore`___lldb_unnamed_symbol_1c52eee10
+HOLD #310 t=159.458s epoch=1796575185.145 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=210 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2746.3333333333335
+HOLD #311 t=174.388s epoch=1796575200.075 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-336.33333333333326 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2746.3333333333335
+HOLD #312 t=174.502s epoch=1796575200.189 rows.count=n/a rows.lead=n/a rows=some kept=key anchorTop=-336.33333333333326 moving=false list=0x109314e00 numberOfItems=18 offset.y=? contentSize.h=2746.3333333333335
