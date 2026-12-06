@@ -1,0 +1,7 @@
+cfr60 frames 6643..6733 (switch frame 6655 = first frame after the Tasks screen)
+sheet-01.png: frames 6643..6672, row-major 6x5
+sheet-02.png: frames 6673..6702, row-major 6x5
+sheet-03.png: frames 6703..6732, row-major 6x5
+sheet-04.png: frames 6733..6733, row-major 6x5
+arm: head = #13032 add-ons build, merge 60bb9def2d (tree 64e6bf65e), fixture inbox-large, iPhone 18 Pro light; rt-tfk flow (Tasks -> Inbox return)
+simulator frames only; frame indices are cfr60.mp4 frame numbers
