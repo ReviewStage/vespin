@@ -36,6 +36,7 @@ import {
   type TranscriptCopy,
 } from "@repo/features/transcript-copy";
 import { readingWords } from "@repo/features/words";
+import { HELD_STANDING } from "@repo/host/held-read";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -126,13 +127,13 @@ import { useLinkItems } from "../copy-link-item.js";
 import { FindScope } from "../find-in-tab.js";
 import { drawnVisibly, focusSeek } from "../focus-seek.js";
 import { panelTabPlace } from "../links-at-hand.js";
-import { pagesQuery, repositoryPullRequestPublishedQuery } from "../live-reads.js";
+import { pagesQuery, repositoryPullRequestPublishedQuery, useHeld } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { LINK_ROUTED_PLACE } from "../places/link-places.js";
 import { ADDRESS, type Address } from "../places/pressed-address.js";
 import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
 import { stateEndMark } from "../state-glyph.js";
-import { useSteadyDoors } from "../steady-door.js";
+import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import { useNamedTask } from "../task-list-collections.js";
 import { agentName, subagentActor } from "../tasks/agent-model.js";
 import { AgentActorRef, agentSubject, NOTHING_HELD } from "../tasks/agent-ref.js";
@@ -1225,6 +1226,13 @@ interface PanelWiring {
   readonly panel: string;
 }
 
+function closesPanel(close: () => void, panel: SidePanelControl): () => void {
+  return () => {
+    close();
+    panel.onSetOpen(false);
+  };
+}
+
 function PanelTabs({
   panel,
   holder,
@@ -1308,7 +1316,13 @@ function PanelTabs({
     people,
   });
 
-  const strip = inTaskOrder(kinds, panel.order, (entry) => entry.tab);
+  const ordered = inTaskOrder(kinds, panel.order, (entry) => entry.tab);
+
+  const strip =
+    ordered.length === 1
+      ? ordered.map((entry) => ({ ...entry, close: closesPanel(entry.close, panel) }))
+      : ordered;
+
   useStripLooks(LOOK_STRIP.PANEL, holder === SIDE_PANEL_HOLDER.TASK ? taskId : undefined, strip);
   const linkItemsOf = useLinkItems();
 
@@ -1917,6 +1931,29 @@ function KeptPageTabs({
   );
 }
 
+function UnlistedPageTab({
+  tab,
+  place,
+  onGone,
+}: {
+  tab: PageStripTab;
+  place: PagePlace;
+  onGone: () => void;
+}): React.JSX.Element {
+  const read = useHeld(pagesQuery(place));
+
+  const gone =
+    read.standing === HELD_STANDING.NEVER_FAILED ||
+    (read.standing === HELD_STANDING.LIVE && !read.value.some((page) => page.id === tab.page));
+
+  const goneNow = useSteadyDoor(onGone);
+  useEffect(() => {
+    if (gone) goneNow();
+  }, [gone, goneNow]);
+
+  return <SpinnerRegion delay label={readingWords("the page")} />;
+}
+
 function TabContent({
   tab,
   taskId,
@@ -1926,6 +1963,7 @@ function TabContent({
   repository,
   files,
   pages,
+  openPages,
   agents,
   agentsOf,
   standings,
@@ -1956,6 +1994,7 @@ function TabContent({
   codeFilesRead: boolean;
   files: readonly OpenFile[];
   pages: readonly DrawnPage[];
+  openPages: readonly OpenPage[];
   agents: AgentsControl;
   agentsOf: (agentId: string) => AgentsControl;
   standings: WorkerStandings;
@@ -2042,7 +2081,14 @@ function TabContent({
     case STRIP_TAB_KIND.PAGE: {
       if (pages.some((each) => sameTab(each.tab, tab))) return null;
 
-      return <SpinnerRegion delay label={readingWords("the page")} />;
+      return (
+        <UnlistedPageTab
+          key={tabKey(tab)}
+          tab={tab}
+          place={openPages.find((each) => sameTab(each, tab))?.place ?? pagePlace}
+          onGone={() => onCloseTab(tab)}
+        />
+      );
     }
 
     case STRIP_TAB_KIND.TURN_CHANGES:
@@ -2719,6 +2765,7 @@ export function SidePanel({
               repository={repository}
               files={files}
               pages={pageTabs}
+              openPages={panel.pages}
               agents={agents}
               agentsOf={agentsOf}
               standings={standings}
@@ -2874,8 +2921,7 @@ function PanelFrame({
   onLeavingHere?: ((address: Address) => void) | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
-  const toggleRoom = useSelector(fullScreenRoomStore);
-  const beside = holder === SIDE_PANEL_HOLDER.TASK ? toggleRoom : null;
+  const beside = useSelector(fullScreenRoomStore);
   useShellMark(SHELL_MARK.SIDE_PANEL);
   useShellMark(panel.fullScreen ? SHELL_MARK.FULL_SCREEN_PANEL : undefined);
 

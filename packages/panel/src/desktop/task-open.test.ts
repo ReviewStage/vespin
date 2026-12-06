@@ -25,6 +25,7 @@ import { useWindowPlace } from "../places/routed-places.js";
 import { SHELL_ROOM } from "../shell-room.js";
 import { useTaskRoute } from "../task-route.js";
 import { MAIN_TAB } from "../tasks/task-tab-model.js";
+import { type SidePanelControl, useSidePanel } from "../tasks/use-side-panel.js";
 import { NO_LOOKS } from "../tasks/use-task-looks.js";
 import { type TasksControl, useTasksTab } from "../tasks/use-tasks-tab.js";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
@@ -396,4 +397,34 @@ test("a link to a task's page opened from elsewhere opens the page beside the ta
   assert.equal(tab.control().sidePanel.open, true);
   assert.deepEqual(tab.control().sidePanel.tab, pageTab(pageId));
   assert.notEqual(tab.control().mainTabs.tab, MAIN_TAB.OVERVIEW, "the details hide the panel");
+});
+
+test("a page beside the task that its own task no longer lists leaves no tab holding the panel open", async () => {
+  const pageId = "6e8a0c2d-4f6b-4c8d-9e0f-2a4c6e8a0b1d";
+  const elsewhere = { taskId: "alerts" };
+  const tasks = opened({ read: true, listed: true });
+  let sidePanel: SidePanelControl | undefined;
+
+  handState(
+    {},
+    {
+      tasks: { ...IDLE_TASKS_VIEW, tasks: [ROW] },
+      [LIVE_READ.PAGES]: { [PAGE_OWNER.TASK]: { alerts: { rows: [] } }, [PAGE_OWNER.AGENT]: {} },
+    },
+  );
+
+  function Drawn() {
+    sidePanel = useSidePanel(undefined, { id: TASK.id, holds: {}, pages: { taskId: TASK.id } });
+
+    return createElement(DesktopTasks, { looks: NO_LOOKS, tasks: { ...tasks, sidePanel } });
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  act(() => root.render(windowRouter().provide(withQueryClient(createElement(Drawn)))));
+  await settle();
+  act(() => sidePanel?.onOpen(pageTab(pageId), elsewhere));
+  await settle();
+
+  assert.equal(sidePanel?.open, false);
 });
