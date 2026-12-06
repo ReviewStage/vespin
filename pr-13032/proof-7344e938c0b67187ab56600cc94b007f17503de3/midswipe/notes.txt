@@ -1,0 +1,4 @@
+m5fee-dark-r1-swipe171.png: main = Vmain-5feec86d5f (fp dc6315c0), fixture inbox, iPhone 18 Pro dark, feed-dark r1.
+cfr60 frames 18669, 18700, 18790, 18844, 18863 (left to right). The swipe scrolls the list in frames 18671-18700; from 18701 to 18912 no frame differs from the one before (adjacent gray diff under 4), across the window holding all 14 holdsPlace moves of SWIPE #171 for any log-to-video lag from -1.4 s to +1.7 s.
+h5fee-light-r2-12pt-midswipe.png: head = #13032 add-ons build (merge 60bb9def2d), feed-light r2, the 12.0 pt move at SWIPE #153.
+simulator frames only
