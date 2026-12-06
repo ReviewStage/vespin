@@ -72,8 +72,11 @@ export function subjectOf(call: AgyToolCall): string {
   return commandLineOf(call) ?? call.title ?? call.name ?? call.toolCallId;
 }
 
-function toolNameOf(call: AgyToolCall): string | undefined {
-  if (call.name !== undefined) return call.name;
+export function toolNameOf(call: {
+  readonly name?: string | null | undefined;
+  readonly title?: string | null | undefined;
+}): string | undefined {
+  if (call.name !== undefined && call.name !== null) return call.name;
 
   return call.title?.startsWith(RUN_TITLE_PREFIX)
     ? call.title.slice(RUN_TITLE_PREFIX.length)

@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/node";
 import { Context, Effect, Schema, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { toolNameOf } from "./gemini-permissions.js";
 import { AGY_PIN, CLAUDE_CODE_PIN, CODEX_PIN, CURSOR_SDK_PIN } from "./pins.js";
 import {
   GEMINI_SESSION_UPDATE,
@@ -347,7 +348,7 @@ function movedTool(startup: Startup, message: RunnerMessage): void {
         parentSpan: startup.span,
         attributes: {
           ...startup.attributes,
-          [ATTRIBUTE.TOOL]: toolClassOf(update.name ?? update.title ?? ""),
+          [ATTRIBUTE.TOOL]: toolClassOf(toolNameOf(update) ?? ""),
         },
         forceTransaction: true,
       }),
