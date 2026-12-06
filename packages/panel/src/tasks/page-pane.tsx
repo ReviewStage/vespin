@@ -738,11 +738,13 @@ export function PagePane({
   place,
   page,
   findActive,
+  beside,
   comments,
 }: {
   place: PagePlace;
   page: PageLine;
   findActive: boolean;
+  beside?: ReactNode;
   comments?:
     | {
         readonly control: DescriptionCommentsControl;
@@ -922,7 +924,8 @@ export function PagePane({
           settings.sheet
         ) : (
           <PaneBar
-            title={page.title}
+            title={"agentId" in place ? page.title : undefined}
+            path={beside}
             actions={
               <>
                 {page.version > 1 ? (

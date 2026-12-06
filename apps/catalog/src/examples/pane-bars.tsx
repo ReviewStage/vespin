@@ -91,6 +91,20 @@ function PaneBars(): React.JSX.Element {
           detail="· this Mac · Connected"
         />
       </CatalogSection>
+      <CatalogSection id="pane-bar-path" title="A path in the title's seat wraps when cut">
+        <div className="catalog-narrow">
+          <PaneBar
+            path={
+              <Breadcrumbs
+                label="Page's task"
+                crumbs={[{ label: "Teammate invitations", onPress: stay }]}
+              />
+            }
+            actions={<ViewSource />}
+            menu={PAGE_MENU}
+          />
+        </div>
+      </CatalogSection>
       <CatalogSection id="pane-bar-narrow" title="A narrow bar fades its title">
         <div className="catalog-narrow">
           <PaneBar title={PAGE_TITLE} actions={<ViewSource />} menu={PAGE_MENU} />
