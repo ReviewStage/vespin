@@ -32,7 +32,7 @@ import { FIRST_FRAME_WAIT_MS } from "./first-frame.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { type HostCount, useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
-import { inboxKeptStore, inboxThreadsKept } from "./inbox/inbox-threads-kept.js";
+import { forgetInboxKept, inboxKeptStore, inboxThreadsKept } from "./inbox/inbox-threads-kept.js";
 import { type LaunchLongTask, launchLongTasksWithin } from "./launch-load.js";
 import {
   hearLaunchPhases,
@@ -361,6 +361,7 @@ export function noteSignedIn(): void {
   firstShownKept = undefined;
   firstShownAt = undefined;
   landedOn = undefined;
+  forgetInboxKept();
 
   const subscription = AppState.addEventListener("change", (state) => {
     if (state === "background") leftSinceSignIn = true;

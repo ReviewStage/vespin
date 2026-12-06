@@ -20,3 +20,8 @@ export function noteInboxKeptStore(onDisk: boolean): void {
 export function inboxKeptStore(): ProductKeptStore | undefined {
   return keptStore;
 }
+
+export function forgetInboxKept(): void {
+  threadsKept = undefined;
+  keptStore = undefined;
+}
