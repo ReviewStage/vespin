@@ -273,6 +273,7 @@ function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<Inbo
 ): readonly ChatThreadLineWithQuiet<Message, Item>[] {
   const at = new Map(messages.map((message, index) => [message.id, index] as const));
   const mirrored = new Set(held.flatMap((row) => row.inboxMessageId ?? []));
+  const drawnNotes = new Set(messages.flatMap((row) => row.inboxMessageId ?? []));
 
   const laid = asks.flatMap(
     ({ item, thread, resolves, quiet }): LaidLine<ChatThreadLineWithQuiet<Message, Item>>[] => {
@@ -307,7 +308,7 @@ function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<Inbo
 
       const resolved = resolves.flatMap(
         (resolve): LaidLine<ChatThreadLineWithQuiet<Message, Item>>[] =>
-          resolve.note !== undefined && mirrored.has(resolve.note.id)
+          resolve.note !== undefined && drawnNotes.has(resolve.note.id)
             ? []
             : [
                 {

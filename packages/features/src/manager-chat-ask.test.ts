@@ -94,4 +94,16 @@ describe("a member's chat row on a Manager's ask", () => {
       ).toEqual([{ kind: CHAT_THREAD_LINE.CHAT, askThread: undefined, resolve: undefined }, drawn]);
     },
   );
+
+  it("keeps a resolve's line where its note's chat row is held but not drawn", () => {
+    const folded = chatRow("f2b8d415", { inboxMessageId: SAID.id, threadRoot: ASK_ROW });
+    const root = chatRow(ASK_ROW, { createdAt: 500 });
+
+    const lines = chatThreadLines([root], [RESOLVED], [root, folded]);
+
+    expect(lines.map((line) => line.kind)).toEqual([
+      CHAT_THREAD_LINE.CHAT,
+      CHAT_THREAD_LINE.RESOLVED,
+    ]);
+  });
 });
