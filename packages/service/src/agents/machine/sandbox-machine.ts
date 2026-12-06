@@ -1132,7 +1132,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         );
       }).pipe(Effect.tapError(() => recordedSandboxBootFailed(agentSandboxName(ask.session)))),
 
-    resume: (found, agent, setup) =>
+    resume: (found, agent) =>
       Effect.gen(function* () {
         const legacy = found.name !== agentSandboxName(found.session);
 
@@ -1160,8 +1160,6 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           (yield* api.run({ name, running }, { command: "test", args: ["-e", READIED_MARK] }))
             .exitCode !== 0;
 
-        if ((created && driveKept) || remade) yield* setUpAgain(agent, { name, running }, setup);
-
         if (created || remade) {
           yield* agentRepositoryCopyStarted(agent.id, agent.userId, found.session);
         }
@@ -1169,16 +1167,15 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         return {
           place: sandboxPlace(found.session, name, running),
           created: (created && from === CREATED_FROM.IMAGE) || remade,
+          setUpDue: (created && driveKept) || remade,
         };
       }).pipe(Effect.tapError(() => recordedSandboxBootFailed(agentSandboxName(found.session)))),
 
-    checkOutMissing: (place, target, agent, setup) =>
+    checkOutMissing: (place, target, agent, setup, setUpDue) =>
       Effect.gen(function* () {
-        if (!hasRepository(agent)) return;
+        const restored = hasRepository(agent) && (yield* ownCheckoutRestored(place, target, agent));
 
-        if (yield* ownCheckoutRestored(place, target, agent)) {
-          yield* setUpAgain(agent, place, setup);
-        }
+        if (restored || setUpDue) yield* setUpAgain(agent, place, setup);
       }),
 
     launchRunner: (place, launch) =>

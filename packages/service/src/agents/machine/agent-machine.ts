@@ -98,6 +98,7 @@ export interface FoundPlace {
 interface ResumedPlace {
   readonly place: MachinePlace;
   readonly created: boolean;
+  readonly setUpDue?: boolean;
 }
 
 interface MachineFirewall {
@@ -250,7 +251,6 @@ export interface AgentMachineService {
   readonly resume: (
     found: FoundPlace,
     agent: Agent,
-    setup?: Effect.Effect<SandboxSetup | undefined>,
   ) => Effect.Effect<
     ResumedPlace,
     SandboxError | CheckoutRefused | AgentImageMissing,
@@ -272,7 +272,8 @@ export interface AgentMachineService {
     place: MachinePlace,
     target: ConversationTarget,
     agent: Agent,
-    setup?: Effect.Effect<SandboxSetup | undefined>,
+    setup: Effect.Effect<SandboxSetup | undefined> | undefined,
+    setUpDue: boolean,
   ) => Effect.Effect<void, CheckoutRefused | SandboxError, CheckoutServices>;
   readonly launchRunner: <A, E, R, EL, RL, ES = never, RS = never>(
     place: MachinePlace,
