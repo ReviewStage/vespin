@@ -1,0 +1,6 @@
+start 2026-12-06T16:52:23Z look=light flow=rig-main-feed.yaml
+11:52  up 3 days,  1:03, 4 users, load averages: 8.40 5.96 7.99
+pid 99039 start_epoch 1796575959.378 seen_epoch 1796575959.623 attach#1
+lldb#1 pid 99047 attached_cmd_epoch 1796575959.648
+11:56  up 3 days,  1:06, 4 users, load averages: 3.77 4.96 7.09
+end 2026-12-06T16:56:23Z
