@@ -11,6 +11,7 @@ export const baseSnapshotTable = pgTable(
     vcpus: integer("vcpus").notNull(),
     state: text("state").$type<BaseSnapshotState>().notNull(),
     snapshotId: text("snapshot_id"),
+    failure: text("failure"),
     buildStartedAt: timestamptz("build_started_at").notNull(),
     readyAt: timestamptz("ready_at"),
     createdAt: createdAt(),
