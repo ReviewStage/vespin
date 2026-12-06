@@ -61,7 +61,7 @@ import { AudioClip } from "./audio-clip.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { CALL_GROUP_EDGE, CallGroup } from "./call-group.js";
 import { CallMarkRule } from "./call-mark.js";
-import { NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
+import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
 import { ChipMarkView } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
 import { LATEST_REACH, useLandedBelow, useOfferLatest } from "./dock-latest.js";
@@ -2209,6 +2209,13 @@ function RowBody({
         />
       );
     case TRANSCRIPT_ITEM.RULE:
+      if (item.look === RULE_LOOK.DAY)
+        return (
+          <View style={[styles.row, { paddingTop: SPACE.S6 }]}>
+            <DayRule words={item.words} />
+          </View>
+        );
+
       return (
         <View style={[styles.row, { paddingVertical: SPACE_OFF_GRID.S2_5 }]}>
           {item.look === RULE_LOOK.NEW ? (
