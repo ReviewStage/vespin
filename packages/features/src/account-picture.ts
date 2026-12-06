@@ -52,9 +52,7 @@ export function githubUserAvatarUrl(person: { readonly login: string }): string 
   return url.toString();
 }
 
-export function soleGitHubAccountAvatarUrl(
-  accountIds: readonly (number | undefined)[],
-): string | undefined {
+export function soleGitHubAccountAvatarUrl(accountIds: readonly number[]): string | undefined {
   const [only, ...others] = accountIds;
 
   return only === undefined || others.length > 0 ? undefined : githubAccountAvatarUrl(only);

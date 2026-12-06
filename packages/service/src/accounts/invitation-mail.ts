@@ -136,7 +136,7 @@ function picture(
   const drawn =
     url === undefined
       ? stand.initial
-      : `<img src="${escapeHtml(githubAvatarAt(url, side * PICTURE_DENSITY))}" alt="${stand.initial}" width="${side}" height="${side}" class="${stand.className}" style="${EMAIL_STYLE.PICTURE};${face}">`;
+      : `<img src="${escapeHtml(githubAvatarAt(url, side * PICTURE_DENSITY))}" alt="${stand.initial}" aria-hidden="true" width="${side}" height="${side}" class="${stand.className}" style="${EMAIL_STYLE.PICTURE};${face}">`;
 
   return table(
     `<td class="${stand.className}" width="${side}" height="${side}" style="${face}">${drawn}</td>`,

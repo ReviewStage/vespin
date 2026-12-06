@@ -204,6 +204,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
           ],
         );
         yield* connectInstallation(beta.id, 903, GITHUB_INSTALLATION_STATUS.ACTIVE, now);
+        yield* connectInstallation(beta.id, 904, GITHUB_INSTALLATION_STATUS.DELETED, later);
         const betaListed = (yield* listWorkspaces(teammate)).find((one) => one.id === beta.id);
         assert.equal(betaListed?.pictureUrl, "https://avatars.githubusercontent.com/u/903?v=4");
         assert.deepEqual(yield* liveWorkspacesOf(teammate), yield* listWorkspaces(teammate));

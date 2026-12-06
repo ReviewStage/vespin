@@ -242,7 +242,8 @@ component, or add the component or variant there.
   workspace's id and the logo's current version, as an invitation's email and
   its accept page carry them, so whoever is sent or forwarded an invitation may
   load it while it stands; a replaced or removed logo, or a deleted workspace,
-  answers not found. And Sentry's SDKs run
+  answers not found, though a copy a mail client or browser already fetched may
+  be served from its cache for up to an hour. And Sentry's SDKs run
   with their default data collection, but that the service's
   leaves out model inputs and outputs and request bodies
   (`packages/service/src/observability/sentry.ts`, the desktop's

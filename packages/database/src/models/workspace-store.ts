@@ -374,7 +374,12 @@ const findOrganizationAccounts = SqlSchema.findAll({
       db
         .select({ accountId: githubInstallation.accountId })
         .from(githubInstallation)
-        .where(eq(githubInstallation.organizationId, organizationId)),
+        .where(
+          and(
+            eq(githubInstallation.organizationId, organizationId),
+            ne(githubInstallation.status, GITHUB_INSTALLATION_STATUS.DELETED),
+          ),
+        ),
     ),
 });
 
@@ -567,7 +572,7 @@ function faceOfRow(
 ): WorkspaceMark {
   return markOf(
     row.logo,
-    installations,
+    installations.filter((one) => one.status !== GITHUB_INSTALLATION_STATUS.DELETED),
     pinnedPictureUrl(row.ownerImage),
   );
 }

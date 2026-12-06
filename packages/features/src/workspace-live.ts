@@ -58,7 +58,7 @@ export const WORKSPACES_READ = liveRead({
       row: Schema.Struct({
         workspaceId: Schema.String,
         installationId: countedNumber,
-        accountId: Schema.optionalKey(countedNumber),
+        accountId: Schema.optionalKey(Schema.NullOr(countedNumber)),
         login: Schema.String,
         active: Schema.Boolean,
         linkedAt: countedNumber,
@@ -114,7 +114,7 @@ function workspaceOfLiveRow(
 
   const pictureUrl =
     row.photoVersion === null
-      ? (soleGitHubAccountAvatarUrl(ordered.map((one) => one.accountId)) ??
+      ? (soleGitHubAccountAvatarUrl(ordered.flatMap((one) => one.accountId ?? [])) ??
         pinnedPictureUrl(row.ownerImage))
       : undefined;
 

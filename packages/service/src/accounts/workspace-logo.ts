@@ -26,7 +26,7 @@ const HTTP_METHOD_GET = "GET";
 
 const LOGO_HEADERS = {
   ...HOSTED_BYTES_HEADERS,
-  "cache-control": "public, max-age=86400",
+  "cache-control": "public, max-age=3600",
   "cross-origin-resource-policy": "cross-origin",
 } as const;
 
