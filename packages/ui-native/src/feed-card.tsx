@@ -802,6 +802,7 @@ export function FeedReplyPress({
   readonly onPress: () => void;
 }) {
   const colors = useColors();
+  const large = useAccessibilitySize();
 
   return (
     <Button
@@ -813,7 +814,7 @@ export function FeedReplyPress({
           colors.WELL,
           SwiftModifiers.shapes.roundedRectangle({ cornerRadius: FOOT_RADIUS }),
         ),
-        accessibilityLabel(words),
+        accessibilityLabel(act === undefined ? words : `${words}, ${act}`),
       ]}
     >
       <HStack spacing={GLYPH_GAP.COMPACT} modifiers={[padding({ horizontal: SPACE.S3 })]}>
@@ -826,7 +827,7 @@ export function FeedReplyPress({
           modifiers={[
             font({ textStyle: TYPE_ROLE.ROW_LINE }),
             foregroundStyle(asks ? colors.TEXT : colors.TEXT_MUTED),
-            lineLimit(1),
+            lineLimit(large ? 3 : 1),
           ]}
         >
           {words}
