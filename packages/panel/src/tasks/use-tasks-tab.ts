@@ -98,6 +98,7 @@ import type { PlaceLeave } from "../places/place-leave.js";
 import { versionHistoryAddressOf } from "../places/routed-doors.js";
 import { ROUTED_PLACE, type RoutedPlace } from "../places/routed-places.js";
 import { type LinkStep, type TaskAt, taskAtOf, taskOfAt } from "../places/task-step.js";
+import { isTaskPlace, type Place } from "../places/window-steps.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
@@ -472,7 +473,7 @@ export function useTasksTab(input: {
   openTask: (at: TaskAt, taskId: string) => boolean;
   startStands: () => void;
   leaveStart: () => boolean;
-  landIn: (workspaceId: string, landed: () => void) => boolean;
+  landIn: (workspaceId: string, landed: (to: Place) => void) => boolean;
 }): TasksTab {
   const { shown, placeLeave } = input;
   const queryClient = useQueryClient();
@@ -1482,9 +1483,13 @@ export function useTasksTab(input: {
   const chooseWorkspace = (workspaceId: string) => {
     const lands =
       workspaceId !== listedId &&
-      input.landIn(workspaceId, () => {
+      input.landIn(workspaceId, (to) => {
         navigations.current += 1;
         chooseListed(workspaceId);
+
+        if (!isTaskPlace(to) && openWorkspaceId !== undefined && openWorkspaceId !== workspaceId) {
+          unbindTask();
+        }
       });
 
     if (lands) return;

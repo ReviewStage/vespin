@@ -133,7 +133,7 @@ export interface TaskVisits {
   onOpenTask: (at: TaskAt, taskId: string) => boolean;
   onStartStands: () => void;
   onLeaveStart: () => boolean;
-  onLandIn: (workspaceId: string, landed: () => void) => boolean;
+  onLandIn: (workspaceId: string, landed: (to: Place) => void) => boolean;
 }
 
 type StepsHeard = { readonly moved: false } | { readonly moved: true; readonly from: number };
@@ -166,8 +166,7 @@ function tell(record: StepRecord, heard: StepsHeard): void {
   for (const listener of [...record.listeners]) listener(heard);
 }
 
-function heardPlace(record: StepRecord, place: Place, replaced: Place | undefined): void {
-  record.recent = recentAfter(record.recent, place, replaced);
+function stoodOn(record: StepRecord, place: Place): void {
   record.stood = recentAfter(record.stood, place, undefined);
 }
 
@@ -182,7 +181,7 @@ function standAlone(record: StepRecord, location: HistoryLocation, number: numbe
       address: location.href,
       place: saved.place,
     });
-    heardPlace(record, saved.place, undefined);
+    record.recent = recentAfter(record.recent, saved.place, undefined);
   }
 }
 
@@ -224,7 +223,8 @@ function hear(
 
     const replaced = pushed ? undefined : record.steps.get(number)?.place;
     record.steps.set(number, { number, address: location.href, place: saved.place });
-    heardPlace(record, saved.place, replaced);
+    record.recent = recentAfter(record.recent, saved.place, replaced);
+    stoodOn(record, saved.place);
     tell(record, { moved: false });
 
     return;
@@ -241,7 +241,7 @@ function hear(
       address: location.href,
       place: saved.place,
     });
-    heardPlace(record, saved.place, undefined);
+    record.recent = recentAfter(record.recent, saved.place, undefined);
   } else {
     standAlone(record, location, Number.isFinite(landed) ? landed : from);
   }
@@ -267,6 +267,9 @@ function recordOf(history: RouterHistory): StepRecord {
   };
 
   standAlone(record, history.location, 0);
+  const first = standingStep(record);
+
+  if (first !== undefined) stoodOn(record, first.place);
   record.known = knownOf(record);
   history.subscribe(({ location, action }) => hear(record, location, action));
   records.set(history, record);
@@ -447,6 +450,7 @@ function useWindowSteps(input: {
         if (returned) return;
 
         if (canReach(landed.place)) {
+          stoodOn(record, landed.place);
           stand(landed.place);
 
           return;
@@ -979,10 +983,10 @@ export function useWindowHistory(input: {
     },
     onStartStands: standIn,
     onLeaveStart: leaveStandIn,
-    onLandIn: (workspaceId: string, landed: () => void) => {
+    onLandIn: (workspaceId: string, landed: (to: Place) => void) => {
       const last = record.stood.find((each) => standsIn(each, workspaceId));
 
-      if (last !== undefined) visitStep(last, landed);
+      if (last !== undefined) visitStep(last, () => landed(last));
 
       return last !== undefined;
     },
