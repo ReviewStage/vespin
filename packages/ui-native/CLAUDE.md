@@ -602,11 +602,18 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   fill, which reads as disabled; `Card` and `cardLook` draw it in SwiftUI and
   `useCardStyle` in React Native. They are kept for those, an open ask in a
   Manager's chat, a call's approval, a tool-call group, a page or GitHub
-  link an agent showed, and the pull request
+  link an agent showed, a link a chat message's line holds alone (`LinkCard`,
+  STAG-11398: its glyph on a 40 pt tile, its name, and its kind or a web
+  link's host under it, in place of the inline chip, `Markdown`'s
+  `linkCards`), and the pull request
   (`PullRequestCard`: its state's glyph, its title, its lines in green and
   red, and its acts outlined; a press on it opens its own page). A file's
   chip stands on `CARD`, the soft gray in light, so it reads off the page's
   white as iOS's own cards do rather than by a faint hairline alone.
+  Under a chat message, on its words' column, stand its reactions as 30 pt
+  pills (`ReactionChips`), then one replies line (`ThreadReplies`: 20 pt
+  faces, the count in the accent, the last reply's time), which leaves out
+  a "Waiting on …" the held ask over it already says (STAG-11398).
 - **A pull request's page** reads as the panel's Pull request tab, from the
   same model (`@repo/features/pull-request-model`): its state as a chip in
   GitHub's color, the merge queue's in the attention ink with its place
