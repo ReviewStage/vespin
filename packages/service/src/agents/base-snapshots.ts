@@ -116,6 +116,14 @@ const keyFor = (provision: Provision, vcpus: number | undefined) =>
 const staleBefore = (now: Date) =>
   new Date(now.getTime() - Duration.toMillis(BASE_SNAPSHOT_BUILD.STALE_AFTER));
 
+export const builderDeleted = (name: string): Effect.Effect<void, never, Sandbox> =>
+  Effect.flatMap(Sandbox, (api) => api.delete(name)).pipe(
+    Effect.asVoid,
+    Effect.catchCause((cause) =>
+      Effect.logWarning(`the builder sandbox ${name} was not deleted: ${causeKind(cause)}`),
+    ),
+  );
+
 const buildFailure = (failure: { readonly _tag: string }) => {
   if (failure instanceof BaseSnapshotUnprovisioned) {
     return `provisioning exited ${failure.exitCode}`;
@@ -176,7 +184,7 @@ const builtSnapshot = (
     });
 
     return yield* provisioned(created, provision, runner).pipe(
-      Effect.ensuring(Effect.ignore(api.delete(created.name))),
+      Effect.ensuring(builderDeleted(created.name)),
     );
   }).pipe(Effect.withSpan("web/buildBaseSnapshot"));
 
