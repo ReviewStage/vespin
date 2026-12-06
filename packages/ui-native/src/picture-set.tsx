@@ -1,6 +1,6 @@
 import { StyleSheet, View } from "react-native";
 import { Picture } from "./markdown.js";
-import { MEDIA_BOUNDS } from "./media-frame.js";
+import { MEDIA_BOUNDS, type MediaSize } from "./media-frame.js";
 import type { PictureRef } from "./picture-source.js";
 import { SPACE } from "./tokens/space.js";
 
@@ -18,6 +18,7 @@ export type SetPicture = {
   readonly key: string;
   readonly source: PictureRef | null | undefined;
   readonly alt: string;
+  readonly size?: MediaSize | undefined;
   readonly onRetry?: (() => void) | undefined;
 };
 
@@ -33,7 +34,15 @@ export function PictureSet({
   if (only === undefined) return null;
 
   if (pictures.length === 1) {
-    return <Picture key={only.key} source={only.source} alt={only.alt} onRetry={only.onRetry} />;
+    return (
+      <Picture
+        key={only.key}
+        source={only.source}
+        alt={only.alt}
+        size={only.size}
+        onRetry={only.onRetry}
+      />
+    );
   }
 
   return (

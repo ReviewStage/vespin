@@ -234,6 +234,7 @@ import {
   type WireValue,
 } from "@repo/wire";
 import { GOAL_EVENT, type UsageLimitNotice } from "@repo/wire/ui-messages";
+import type { MediaSize } from "./media-frame.js";
 
 export const TRANSCRIPT_ITEM = {
   SAID: "said",
@@ -928,6 +929,7 @@ export interface SaidPicture {
   readonly name: string;
   readonly url: string | undefined;
   readonly pictureId: string | undefined;
+  readonly size?: MediaSize | undefined;
 }
 
 function saidPictures(chips: readonly MessageFileChip[]): readonly SaidPicture[] {
@@ -939,6 +941,9 @@ function saidPictures(chips: readonly MessageFileChip[]): readonly SaidPicture[]
             name: file.name,
             url: file.pictureId === undefined && file.url !== "" ? file.url : undefined,
             pictureId: file.pictureId,
+            ...(file.width === undefined || file.height === undefined
+              ? undefined
+              : { size: { width: file.width, height: file.height } }),
           },
         ]
       : [],
@@ -2456,6 +2461,9 @@ function chatFileChip(file: ManagerChatAttachment): MessageFileChip {
     mediaType: file.mediaType,
     url: "",
     pictureId: file.id,
+    ...(file.width === undefined || file.height === undefined
+      ? undefined
+      : { width: file.width, height: file.height }),
   };
 }
 
