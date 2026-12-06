@@ -12,6 +12,8 @@ import {
   Shortcut,
   TileColumn,
   TileColumnAction,
+  TileColumnItem,
+  TileColumnList,
   TitleSearch,
   Tooltip,
   WorkspaceTilePress,
@@ -25,7 +27,10 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { HistoryButtons } from "./desktop-sidebar.js";
 import { useOpenNewWorkspace } from "./new-workspace.js";
 import { useWorkspacesWaiting } from "./places-waiting.js";
+import { useRowMoveKeys } from "./row-moves.js";
+import { useRowDrag } from "./use-row-drag.js";
 import { useWorkspaceChords } from "./workspace-keys.js";
+import { useWorkspaceOrder } from "./workspace-order.js";
 import { TILE_SIZE, WorkspaceTile } from "./workspace-tile.js";
 
 function searchWords(name: string | undefined): ReactNode {
@@ -73,36 +78,43 @@ export function WorkspaceColumn({
   const chords = useWorkspaceChords();
   const onNewWorkspace = useOpenNewWorkspace();
   const first = tasks.workspaces[0]?.id;
+  const order = useWorkspaceOrder(tasks.workspaces);
+  const drag = useRowDrag(order.move);
+  const keys = useRowMoveKeys(order.move);
 
   return (
     <div className="window-workspaces" onPointerLeave={onPointerLeave}>
       <TileColumn label="Workspaces">
-        {tasks.workspaces.map((workspace, index) => {
-          const shared = workspaceSharedWords(workspace.memberCount, workspace.id === first);
-          const count = workspace.id === listed ? 0 : (waiting.get(workspace.id) ?? 0);
+        <TileColumnList onPointerDown={drag} {...keys}>
+          {order.workspaces.map((workspace, index) => {
+            const shared = workspaceSharedWords(workspace.memberCount, workspace.id === first);
+            const count = workspace.id === listed ? 0 : (waiting.get(workspace.id) ?? 0);
 
-          return (
-            <Tooltip key={workspace.id} label={workspace.name} chord={chords[index]}>
-              <WorkspaceTilePress
-                label={workspaceTileWords(workspace.name, shared, count)}
-                current={workspace.id === listed}
-                onPress={() => {
-                  if (workspace.id !== listed) tasks.onChooseWorkspace(workspace.id);
-                }}
-              >
-                <ReplayMask>
-                  <CornerDot
-                    shown={count > 0}
-                    tone={CORNER_DOT_TONE.ATTENTION}
-                    place={CORNER_DOT_PLACE.CUTOUT}
+            return (
+              <TileColumnItem key={workspace.id}>
+                <Tooltip label={workspace.name} chord={chords[index]}>
+                  <WorkspaceTilePress
+                    label={workspaceTileWords(workspace.name, shared, count)}
+                    current={workspace.id === listed}
+                    onPress={() => {
+                      if (workspace.id !== listed) tasks.onChooseWorkspace(workspace.id);
+                    }}
                   >
-                    <WorkspaceTile workspace={workspace} size={TILE_SIZE.HEAD} />
-                  </CornerDot>
-                </ReplayMask>
-              </WorkspaceTilePress>
-            </Tooltip>
-          );
-        })}
+                    <ReplayMask>
+                      <CornerDot
+                        shown={count > 0}
+                        tone={CORNER_DOT_TONE.ATTENTION}
+                        place={CORNER_DOT_PLACE.CUTOUT}
+                      >
+                        <WorkspaceTile workspace={workspace} size={TILE_SIZE.HEAD} />
+                      </CornerDot>
+                    </ReplayMask>
+                  </WorkspaceTilePress>
+                </Tooltip>
+              </TileColumnItem>
+            );
+          })}
+        </TileColumnList>
         <Tooltip label={WORKSPACE_SWITCHER_WORDS.NEW_WORKSPACE}>
           <TileColumnAction
             label={WORKSPACE_SWITCHER_WORDS.NEW_WORKSPACE}

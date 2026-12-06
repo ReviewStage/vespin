@@ -56,6 +56,7 @@ export const APP_SETTING_ID = {
   PULL_REQUEST_OPEN: "pull_request_open",
   GITHUB_WAKES_OFF: "github_wakes_off",
   NEW_AGENT_SERVERS_OFF: "new_agent_servers_off",
+  WORKSPACE_ORDER: "workspace_order",
   INBOX: "inbox_on",
 } as const;
 

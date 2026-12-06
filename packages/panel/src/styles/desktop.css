@@ -1442,6 +1442,11 @@ body,
   grid-row: 2;
 }
 
+.ui-tile-column-list > .ui-tile-column-item[data-lifted="true"] {
+  border-radius: var(--ui-radius-10);
+  background: none;
+}
+
 :where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-sidebar {
   margin-bottom: var(--sheet-gap);
   border-start-start-radius: var(--frame-radius);
