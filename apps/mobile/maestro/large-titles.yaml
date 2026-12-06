@@ -19,7 +19,7 @@ env:
           file: subflows/large-title.yaml
           env:
             TITLE: Inbox
-            FIRST: Release manager
+            FIRST: "Inbox [1-9][0-9]*"
             SHOT: large-title-activity-list
       - runFlow:
           file: subflows/tab.yaml
@@ -43,5 +43,5 @@ env:
           file: subflows/large-title.yaml
           env:
             TITLE: Inbox
-            FIRST: Release manager
+            FIRST: "Inbox [1-9][0-9]*"
             SHOT: large-title-activity-feed
