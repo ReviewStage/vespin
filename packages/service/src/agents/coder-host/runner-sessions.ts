@@ -1545,7 +1545,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
     const relaunched = <PE, PR>(
       agent: Agent,
       sessionId: string,
-      placed: Effect.Effect<{ readonly place: MachinePlace; readonly created: boolean }, PE, PR>,
+      placed: Effect.Effect<
+        { readonly place: MachinePlace; readonly created: boolean; readonly setUpDue?: boolean },
+        PE,
+        PR
+      >,
       kind: AgentMachineKind,
       wasUp: boolean,
       layout: MachineLayout,
@@ -1562,11 +1566,6 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             placed.pipe(
               Effect.tap((place) =>
                 Deferred.succeed(created, harness.sessionsInPlace !== true && place.created),
-              ),
-              Effect.tap((place) =>
-                Effect.flatMap(cloudSetupOf(agent, kind), (setup) =>
-                  machine.checkOutMissing(place.place, target, agent, setup),
-                ),
               ),
             ),
             Effect.exit(
@@ -1597,11 +1596,19 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             layout,
             sent,
             ready,
-            place.created
-              ? Effect.flatMap(installedSkillFiles(target, agent, layout), (files) =>
-                  writeInstalledSkills(running, files),
-                )
-              : Effect.void,
+            Effect.all(
+              [
+                Effect.flatMap(cloudSetupOf(agent, kind), (setup) =>
+                  machine.checkOutMissing(running, target, agent, setup, place.setUpDue === true),
+                ),
+                place.created
+                  ? Effect.flatMap(installedSkillFiles(target, agent, layout), (files) =>
+                      writeInstalledSkills(running, files),
+                    )
+                  : Effect.void,
+              ],
+              { concurrency: "unbounded", discard: true },
+            ),
             resumedPath(place.created, wasUp),
           ),
         ).pipe(Effect.tapError(() => discardedWhereAgentGone(agent, sessionId)));
@@ -1819,7 +1826,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         yield* relaunched(
           agent,
           sessionId,
-          machine.resume(standing, agent, yield* cloudSetupOf(agent, standing.machine)),
+          machine.resume(standing, agent),
           standing.machine,
           wasUp,
           layout,
@@ -1980,7 +1987,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const resumed = yield* relaunched(
           agent,
           sessionId,
-          machine.resume(found.value, agent, yield* cloudSetupOf(agent, found.value.machine)),
+          machine.resume(found.value, agent),
           found.value.machine,
           wasUp,
           layout,
