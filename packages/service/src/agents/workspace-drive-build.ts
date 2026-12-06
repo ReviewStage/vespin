@@ -9,7 +9,6 @@ import {
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
-import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { causeKind } from "@repo/runtime/effect";
 import {
   Sandbox,
@@ -160,7 +159,7 @@ const builderCreated = (api: SandboxService, workspaceId: string, from: AgentSna
       label: mintedSeedBuilderName(),
       from: { snapshotId: from.snapshotId },
       tags: { [ORGANIZATION_TAG]: workspaceId },
-      vcpus: SANDBOX_SIZE.VCPUS,
+      vcpus: api.defaultVcpus,
       env: {},
     })
     .pipe(
@@ -209,7 +208,7 @@ const builderMade = (workspaceId: string, standing: SeedStanding) =>
 
     const image = yield* AgentImage;
 
-    return yield* image.fromBase(SANDBOX_SIZE.VCPUS)((base) =>
+    return yield* image.fromBase(api.defaultVcpus)((base) =>
       Effect.map(builderCreated(api, workspaceId, base), (created) => ({
         name: created.name,
         running: created.running,
@@ -255,7 +254,11 @@ const pruned = (api: SandboxService, place: SandboxRunning, folders: readonly st
     }
   });
 
-const baseReady = Effect.flatMap(AgentImage, (image) => image.base(SANDBOX_SIZE.VCPUS)).pipe(
+const baseReady = Effect.gen(function* () {
+  const { defaultVcpus } = yield* Sandbox;
+
+  return yield* (yield* AgentImage).base(defaultVcpus);
+}).pipe(
   Effect.as(true),
   Effect.catchTag("ImageNotReady", () => Effect.succeed(false)),
 );

@@ -327,6 +327,7 @@ function uploadScript(staged: readonly { readonly file: SandboxFile; readonly fr
 
 export interface ComputeSandboxConfig {
   readonly name?: string;
+  readonly vcpus: number;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
 }
@@ -343,10 +344,7 @@ function boundedAsk(ask: CommandAsk, within: Duration.Duration): CommandAsk {
   };
 }
 
-export function computeSandbox(
-  provider: Provider,
-  config: ComputeSandboxConfig = {},
-): SandboxService {
+export function computeSandbox(provider: Provider, config: ComputeSandboxConfig): SandboxService {
   const lifetime = provider.instances.lifetime;
 
   const instanceOf = (call: SandboxCall, name: string) =>
@@ -651,6 +649,7 @@ export function computeSandbox(
     provider: config.name ?? provider.name,
     namespace: "",
     ids: config.ids ?? SANDBOX_IDS.LABELED,
+    defaultVcpus: config.vcpus,
     untouchedLifetime: lifetime?.extendable === true ? SANDBOX_STOP_AFTER : config.lifetime,
     get: (name) =>
       neutral(
@@ -802,7 +801,7 @@ export function computeSandbox(
 
 export function computeSandboxLayer(
   provider: Provider,
-  config: ComputeSandboxConfig = {},
+  config: ComputeSandboxConfig,
 ): Layer.Layer<Sandbox> {
   return Layer.sync(Sandbox, () => computeSandbox(provider, config));
 }
