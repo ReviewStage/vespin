@@ -10,7 +10,9 @@ import {
   type MainStall,
   type NativeStack,
   nativeMainStack,
+  STALL_WATCH_MESSAGE,
   type StallFrame,
+  type StallWatchMessage,
   stallClockMs,
   stallFrames,
 } from "@repo/host/main-stall";
@@ -47,9 +49,15 @@ let pauseWaitMs: number | undefined;
 
 let stackedAt = Number.NEGATIVE_INFINITY;
 
-let sampling: Promise<NativeStack | undefined> | undefined;
+let sampleFor: number | undefined;
+
+let sampled: { readonly since: number; readonly native: NativeStack | undefined } | undefined;
 
 let sampledAt = Number.NEGATIVE_INFINITY;
+
+function posted(message: StallWatchMessage): void {
+  parentPort?.postMessage(message);
+}
 
 async function sampleMain(): Promise<NativeStack | undefined> {
   const folder = await mkdtemp(join(tmpdir(), "vespin-stall-"));
@@ -68,34 +76,35 @@ async function sampleMain(): Promise<NativeStack | undefined> {
   }
 }
 
+function sampleTaken(since: number, native: NativeStack | undefined): void {
+  sampleFor = undefined;
+
+  if (stalled?.since === since) {
+    sampled = { since, native };
+
+    return;
+  }
+
+  posted({ kind: STALL_WATCH_MESSAGE.NATIVE, startedAt: since, native });
+}
+
 function sampleWhileNative(since: number): void {
   const now = stallClockMs();
 
-  if (!SAMPLES_NATIVE || sampling !== undefined || pauseAskedAt === undefined) return;
+  if (!SAMPLES_NATIVE || sampleFor !== undefined || pauseAskedAt === undefined) return;
 
   if (now - since - tickMs < MAIN_STALL.NATIVE_SAMPLE_AFTER_MS) return;
 
   if (now - sampledAt < MAIN_STALL.NATIVE_SAMPLE_GAP_MS) return;
   sampledAt = now;
-  sampling = sampleMain().catch(() => undefined);
+  sampleFor = since;
+  void sampleMain()
+    .catch(() => undefined)
+    .then((native) => sampleTaken(since, native));
 }
 
-function handOver(stall: MainStall, sampled: Promise<NativeStack | undefined> | undefined): void {
-  if (sampled === undefined) {
-    parentPort?.postMessage(stall);
-    setImmediate(waitForStall);
-
-    return;
-  }
-
-  void sampled.then((native) => {
-    parentPort?.postMessage({ ...stall, native });
-    setImmediate(waitForStall);
-  });
-}
-
-function waitForStall(): void {
-  let ticked = stallClockMs();
+function waitForStall(from?: number): void {
+  let ticked = from ?? stallClockMs();
 
   for (;;) {
     const seen = Atomics.load(ticks, 0);
@@ -103,6 +112,12 @@ function waitForStall(): void {
     if (Atomics.wait(ticks, 0, seen, STALLED_AFTER_MS) === "timed-out") break;
 
     ticked = stallClockMs();
+
+    if (sampleFor !== undefined) {
+      setImmediate(waitForStall, ticked);
+
+      return;
+    }
   }
 
   stalled = { since: ticked, count: Atomics.load(ticks, 0) };
@@ -125,22 +140,22 @@ function waitForTick(): void {
   }
 
   const endedAt = stallClockMs();
+  const { since } = stalled;
 
   const stall: MainStall = {
-    startedAt: stalled.since,
+    startedAt: since,
     endedAt,
-    durationMs: endedAt - stalled.since - tickMs,
+    durationMs: endedAt - since - tickMs,
     frames: caught,
     pauseWaitMs,
-    native: undefined,
+    native: sampled?.since === since ? sampled.native : undefined,
   };
-
-  const sampled = sampling;
 
   stalled = undefined;
   pauseAskedAt = undefined;
-  sampling = undefined;
-  handOver(stall, sampled);
+  sampled = undefined;
+  posted({ kind: STALL_WATCH_MESSAGE.STALL, stall, sampling: sampleFor === since });
+  setImmediate(waitForStall);
 }
 
 session.connectToMainThread();

@@ -30,7 +30,10 @@ import {
   MainCollections,
   MainSleeps,
   type MainStall,
+  type NativeStack,
   STALL_HELD_BY,
+  STALL_WATCH_MESSAGE,
+  type StallWatchMessage,
   stallClockMs,
   stallHeldBy,
 } from "@repo/host/main-stall";
@@ -52,6 +55,8 @@ import { mainLoopStalls, mainLoopTick, mainTicks, startMainLoopStalls } from "./
 const CRASH_REPORT_FLUSH_MS = 2_000;
 
 const STALL_GC_SETTLE_MS = 250;
+
+const STALL_NATIVE_SETTLE_MS = 30_000;
 
 const NATIVE_CALL_GRAPH_FILE = "main-thread.sample.txt";
 
@@ -390,9 +395,30 @@ function watchMainStalls(
       report(stall, collections.within(stall));
     };
 
-    worker.on("message", (stall: MainStall) => {
-      if (sleeps.sleptWithin(stall)) return;
-      settling.set(stall, setTimeout(() => settled(stall), STALL_GC_SETTLE_MS).unref());
+    const settleIn = (stall: MainStall, delayMs: number) => {
+      settling.set(stall, setTimeout(() => settled(stall), delayMs).unref());
+    };
+
+    const nativeArrived = (startedAt: number, native: NativeStack | undefined) => {
+      const waiting = [...settling].find(([stall]) => stall.startedAt === startedAt);
+
+      if (waiting === undefined) return;
+      const [stall, timer] = waiting;
+
+      clearTimeout(timer);
+      settling.delete(stall);
+      settleIn({ ...stall, native }, STALL_GC_SETTLE_MS);
+    };
+
+    worker.on("message", (message: StallWatchMessage) => {
+      if (message.kind === STALL_WATCH_MESSAGE.NATIVE) {
+        nativeArrived(message.startedAt, message.native);
+
+        return;
+      }
+
+      if (sleeps.sleptWithin(message.stall)) return;
+      settleIn(message.stall, message.sampling ? STALL_NATIVE_SETTLE_MS : STALL_GC_SETTLE_MS);
     });
     worker.on("error", () => undefined);
 

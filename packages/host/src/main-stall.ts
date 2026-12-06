@@ -71,7 +71,7 @@ export interface MainStall {
   readonly native: NativeStack | undefined;
 }
 
-export interface NativeFrame {
+interface NativeFrame {
   readonly function: string;
   readonly module: string;
   readonly instruction_addr: string;
@@ -79,7 +79,7 @@ export interface NativeFrame {
   readonly in_app: false;
 }
 
-export interface NativeImage {
+interface NativeImage {
   readonly type: "macho";
   readonly debug_id: string;
   readonly image_addr: string;
@@ -94,6 +94,23 @@ export interface NativeStack {
   readonly busySamples: number;
   readonly callGraph: string;
 }
+
+export const STALL_WATCH_MESSAGE = {
+  STALL: "stall",
+  NATIVE: "native",
+} as const;
+
+export type StallWatchMessage =
+  | {
+      readonly kind: typeof STALL_WATCH_MESSAGE.STALL;
+      readonly stall: MainStall;
+      readonly sampling: boolean;
+    }
+  | {
+      readonly kind: typeof STALL_WATCH_MESSAGE.NATIVE;
+      readonly startedAt: number;
+      readonly native: NativeStack | undefined;
+    };
 
 interface SampledCall {
   readonly depth: number;
