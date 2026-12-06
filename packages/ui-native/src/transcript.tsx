@@ -1789,6 +1789,7 @@ function ShownMediaView({
           source={source}
           alt={shown.label}
           caption={shown.caption}
+          size={shown.size}
           onRetry={onRetry}
         />
       );

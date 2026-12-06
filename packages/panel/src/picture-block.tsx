@@ -10,6 +10,7 @@ import {
   CARD_ELEMENT,
   CARD_PADDING,
   Card,
+  cssCustomProperties,
   dataUrlMediaType,
   isAudioDataUrl,
   isVideoDataUrl,
@@ -19,6 +20,7 @@ import {
 } from "@repo/ui";
 import { PICTURE_STATE, type PictureState } from "@repo/ui/picture-read";
 import type { ReportedFailure, Unreported } from "@repo/ui/reported-failure";
+import type { CSSProperties } from "react";
 import { FileTypeIcon } from "./tasks/file-type-icon.js";
 
 export const PICTURE_BLOCK_CLASS = "picture-block my-block-gap block w-fit max-w-full";
@@ -31,6 +33,12 @@ export const PICTURE_IMAGE_CLASS =
 export const PICTURE_PENDING_CLASS =
   "picture-pending grid aspect-screenshot w-picture-stand-in max-w-full cursor-default place-items-center";
 
+const PICTURE_SIZED_CLASS = "w-picture-box max-w-full aspect-picture-box";
+
+const PICTURE_SIZED_IMAGE_CLASS = `picture-image block h-auto ${PICTURE_SIZED_CLASS} object-contain`;
+
+const PICTURE_SIZED_PENDING_CLASS = `picture-pending grid ${PICTURE_SIZED_CLASS} cursor-default place-items-center`;
+
 export const OUTSIDE_GLYPH_CLASS = "mr-[0.25em] size-picture-glyph align-[-0.12em]";
 
 const PICTURE_MISSING_CLASS =
@@ -40,6 +48,50 @@ const PICTURE_CAPTION_CLASS =
   "picture-caption mt-item-gap block text-picture-caption text-muted-foreground";
 
 const PICTURE_CAPTION_FIELD_CLASS = "picture-caption mt-item-gap block";
+
+export interface PictureSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+export function knownPictureSize(
+  width: number | null | undefined,
+  height: number | null | undefined,
+): PictureSize | undefined {
+  if (width === undefined || width === null || height === undefined || height === null) {
+    return undefined;
+  }
+
+  return width > 0 && height > 0 ? { width, height } : undefined;
+}
+
+function sizedStyle(size: PictureSize): CSSProperties {
+  return cssCustomProperties({
+    "--picture-box-width": `${size.width}px`,
+    "--picture-box-ratio": `${size.width} / ${size.height}`,
+  });
+}
+
+function PictureImage({
+  url,
+  alt,
+  size,
+}: {
+  url: string;
+  alt: string;
+  size: PictureSize | undefined;
+}): React.JSX.Element {
+  return (
+    <img
+      className={size === undefined ? PICTURE_IMAGE_CLASS : PICTURE_SIZED_IMAGE_CLASS}
+      style={size === undefined ? undefined : sizedStyle(size)}
+      src={url}
+      alt={alt}
+      decoding="async"
+      draggable={false}
+    />
+  );
+}
 
 export function isPdfDataUrl(dataUrl: string): boolean {
   return dataUrlMediaType(dataUrl) === DESCRIPTION_FILE_TYPE.PDF;
@@ -97,10 +149,12 @@ export function PictureBlock({
   captionField,
   onOpen,
   pointerOpens = true,
+  size,
 }: {
   ref?: React.Ref<HTMLSpanElement> | undefined;
   state: PictureState;
   alt: string;
+  size?: PictureSize | undefined;
   caption: string | undefined;
   captionField?: React.ReactNode;
   onOpen?: (() => void) | undefined;
@@ -154,13 +208,7 @@ export function PictureBlock({
           padding={CARD_PADDING.FLUSH}
           className={PICTURE_FRAME_CLASS}
         >
-          <img
-            className={PICTURE_IMAGE_CLASS}
-            src={state.url}
-            alt={alt}
-            decoding="async"
-            draggable={false}
-          />
+          <PictureImage url={state.url} alt={alt} size={size} />
         </Card>
         {said}
       </span>
@@ -186,13 +234,7 @@ export function PictureBlock({
             padding={CARD_PADDING.FLUSH}
             className={PICTURE_FRAME_CLASS}
           >
-            <img
-              className={PICTURE_IMAGE_CLASS}
-              src={state.url}
-              alt={alt}
-              decoding="async"
-              draggable={false}
-            />
+            <PictureImage url={state.url} alt={alt} size={size} />
           </Card>
         </PictureTile>
         {said}
@@ -207,7 +249,8 @@ export function PictureBlock({
           as={CARD_ELEMENT.SPAN}
           corner={CARD_CORNER.CONTROL}
           padding={CARD_PADDING.FLUSH}
-          className={`picture-frame ${PICTURE_PENDING_CLASS}`}
+          className={`picture-frame ${size === undefined ? PICTURE_PENDING_CLASS : PICTURE_SIZED_PENDING_CLASS}`}
+          style={size === undefined ? undefined : sizedStyle(size)}
         >
           <PictureStandIn state={PICTURE_STATE.READING} words={alt} />
         </Card>
