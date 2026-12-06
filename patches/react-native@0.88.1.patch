@@ -1,45 +1,69 @@
+Vespin: scrollTo: and scrollToEnd: start a scroll view where UIKit does, at -adjustedContentInset.
+
+Why: React Native 0.88's iOS ScrollView clamps scrollTo: and floors scrollToEnd:
+with the raw contentInset, so a scroll view whose contentInsetAdjustmentBehavior
+is "automatic" is never scrolled above offset 0, though UIKit's own top is
+-adjustedContentInset.top, the bar's height. A list shorter than its window,
+scrolled to its end or to its newest row (FlashList's initial scroll goes
+through scrollTo:), landed at 0 with its first rows under the bar. The agent
+transcript (packages/ui-native/src/transcript.tsx) lays a short transcript from
+the top and scrolls it so. The keyboard handler (_keyboardWillChangeFrame:)
+calls scrollTo: too, so a list standing at its top no longer drops under the
+bar as the keyboard moves.
+
+What: the start of the range, top and left, is -adjustedContentInset, and
+scrollToEnd: never lands above it. The end stays on the raw contentInset, as
+React Native computes it: the transcript's footer counts the bottom safe area
+itself, and an end taken from adjustedContentInset would count it twice. Under
+adjustment "never" the two insets are equal, so no other scroll view moves.
+
+Upstream: no issue names the start. https://github.com/react/react-native/issues/57522
+(open) names the end: scrollToEnd ignores adjustedContentInset. Two open pull
+requests move the clamp onto adjustedContentInset: #56189 the whole of it,
+start and end, and #57523 scrollToEnd's end. Drop this patch once a release
+takes #56189's start, and check the transcript's footer before taking either
+one's end.
+
 diff --git a/React/Fabric/Mounting/ComponentViews/ScrollView/RCTScrollViewComponentView.mm b/React/Fabric/Mounting/ComponentViews/ScrollView/RCTScrollViewComponentView.mm
-index 14a08b49cb7c93374a2625294bfb082226e6d933..9f11523f27695c7bf16ffae328461fea2f45180c 100644
+index 14a08b49cb7c93374a2625294bfb082226e6d933..b961783999f456baf67070869f9c5d15709cbff7 100644
 --- a/React/Fabric/Mounting/ComponentViews/ScrollView/RCTScrollViewComponentView.mm
 +++ b/React/Fabric/Mounting/ComponentViews/ScrollView/RCTScrollViewComponentView.mm
-@@ -932,16 +932,15 @@ static inline UIViewAnimationOptions animationOptionsWithCurve(UIViewAnimationCu
+@@ -932,16 +932,17 @@ static inline UIViewAnimationOptions animationOptionsWithCurve(UIViewAnimationCu
  - (void)scrollTo:(double)x y:(double)y animated:(BOOL)animated
  {
    CGPoint offset = CGPointMake(x, y);
-+  UIEdgeInsets inset = _scrollView.adjustedContentInset;
++  UIEdgeInsets start = _scrollView.adjustedContentInset;
    CGRect maxRect = CGRectMake(
 -      fmin(-_scrollView.contentInset.left, 0),
 -      fmin(-_scrollView.contentInset.top, 0),
-+      fmin(-inset.left, 0),
-+      fmin(-inset.top, 0),
++      fmin(-start.left, 0),
++      fmin(-start.top, 0),
        fmax(
--          _scrollView.contentSize.width - _scrollView.bounds.size.width + _scrollView.contentInset.right +
+           _scrollView.contentSize.width - _scrollView.bounds.size.width + _scrollView.contentInset.right +
 -              fmax(_scrollView.contentInset.left, 0),
-+          _scrollView.contentSize.width - _scrollView.bounds.size.width + inset.right + fmax(inset.left, 0),
++              fmax(start.left, 0),
            0.01),
        fmax(
--          _scrollView.contentSize.height - _scrollView.bounds.size.height + _scrollView.contentInset.bottom +
+           _scrollView.contentSize.height - _scrollView.bounds.size.height + _scrollView.contentInset.bottom +
 -              fmax(_scrollView.contentInset.top, 0),
-+          _scrollView.contentSize.height - _scrollView.bounds.size.height + inset.bottom + fmax(inset.top, 0),
++              fmax(start.top, 0),
            0.01)); // Make width and height greater than 0
  
    const auto &props = static_cast<const ScrollViewProps &>(*_props);
-@@ -959,13 +958,14 @@ static inline UIViewAnimationOptions animationOptionsWithCurve(UIViewAnimationCu
+@@ -959,13 +960,14 @@ static inline UIViewAnimationOptions animationOptionsWithCurve(UIViewAnimationCu
  - (void)scrollToEnd:(BOOL)animated
  {
    BOOL isHorizontal = _scrollView.contentSize.width > self.frame.size.width;
-+  UIEdgeInsets inset = _scrollView.adjustedContentInset;
++  UIEdgeInsets start = _scrollView.adjustedContentInset;
    CGPoint offset;
    if (isHorizontal) {
--    CGFloat offsetX = _scrollView.contentSize.width - _scrollView.bounds.size.width + _scrollView.contentInset.right;
+     CGFloat offsetX = _scrollView.contentSize.width - _scrollView.bounds.size.width + _scrollView.contentInset.right;
 -    offset = CGPointMake(fmax(offsetX, 0), 0);
-+    CGFloat offsetX = _scrollView.contentSize.width - _scrollView.bounds.size.width + inset.right;
-+    offset = CGPointMake(fmax(offsetX, -inset.left), -inset.top);
++    offset = CGPointMake(fmax(offsetX, -start.left), -start.top);
    } else {
--    CGFloat offsetY = _scrollView.contentSize.height - _scrollView.bounds.size.height + _scrollView.contentInset.bottom;
+     CGFloat offsetY = _scrollView.contentSize.height - _scrollView.bounds.size.height + _scrollView.contentInset.bottom;
 -    offset = CGPointMake(0, fmax(offsetY, 0));
-+    CGFloat offsetY = _scrollView.contentSize.height - _scrollView.bounds.size.height + inset.bottom;
-+    offset = CGPointMake(-inset.left, fmax(offsetY, -inset.top));
++    offset = CGPointMake(-start.left, fmax(offsetY, -start.top));
    }
  
    [self scrollToOffset:offset animated:animated];

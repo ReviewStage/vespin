@@ -863,6 +863,17 @@
       ]
     },
     {
+      "paths": ["patches/react-native@"],
+      "flows": [
+        "transcript-open",
+        "agent",
+        "agent-description",
+        "thread-latest",
+        "manager-chat-dock",
+        "portrait-detail"
+      ]
+    },
+    {
       "paths": [
         "packages/ui-native/src/scroll.tsx",
         "packages/ui-native/src/page-header.tsx",
