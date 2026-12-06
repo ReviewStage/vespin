@@ -40,6 +40,7 @@ import {
   showPickedPage,
   useColumnWidths,
   usePlacesStanding,
+  useShowPushedPage,
   useSplitSidebar,
 } from "../split-columns.js";
 import { useAskedAppIcon, useChipMarks } from "../tasks/chip-marks.js";
@@ -92,6 +93,7 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
   const sidebar = useSplitSidebar(listAside);
   const inspector = useInspectorProps();
   const widths = useColumnWidths(listAside);
+  useShowPushedPage();
 
   useEffect(() => {
     if (!placesStand) showPickedPage();

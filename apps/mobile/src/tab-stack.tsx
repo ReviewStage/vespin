@@ -17,7 +17,7 @@ import { standsAsDetailRoot } from "./menu-commands/window-back.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
 import { APP_SIDEBAR } from "./sidebar-shown.js";
-import { showPickedPage, useShowSidebarAct } from "./split-columns.js";
+import { useShowSidebarAct } from "./split-columns.js";
 
 const COVERED_SCREENS_REST = 2;
 
@@ -82,13 +82,6 @@ export function TabStack() {
   const stack = (
     <Stack
       activityEnabled={COVERED_SCREENS_REST}
-      screenListeners={({ navigation, route }) => ({
-        transitionStart: (event) => {
-          if (event.data.closing || navigation.getState().routes[0]?.key === route.key) return;
-
-          showPickedPage();
-        },
-      })}
       {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
       screenOptions={({ route }) => ({
         headerUserInterfaceStyle: scheme,

@@ -8,7 +8,14 @@ import {
   ShowSidebarContext,
   SplitView,
 } from "@repo/ui-native";
-import { type NativeStackNavigationProp, Stack, useIsFocused, useNavigation } from "expo-router";
+import {
+  type NativeStackNavigationProp,
+  Stack,
+  useIsFocused,
+  useNavigation,
+  usePathname,
+  useSegments,
+} from "expo-router";
 import {
   type ComponentProps,
   createContext,
@@ -29,6 +36,7 @@ import type {
 } from "react-native-screens/experimental";
 import { APP_SIDEBAR } from "./sidebar-shown.js";
 import { StackColumnBar } from "./stack-column-bar.js";
+import { tabSegmentsOf } from "./tab-route.js";
 
 const SIDEBAR_WIDTH = { min: 260, ideal: 320, max: 380 } as const;
 
@@ -143,6 +151,24 @@ export function showPickedPage(): void {
   if (!APP_SIDEBAR || sidebarBeside()) return;
 
   splitHost?.show(SPLIT_COLUMN.PAGE);
+}
+
+const PLACE_ROOT_SEGMENTS = 2;
+
+export function useShowPushedPage(): void {
+  const inTab = tabSegmentsOf(useSegments());
+  const pathname = usePathname();
+  const tabPath = inTab.length === 0 ? undefined : pathname;
+  const pushed = inTab.length > PLACE_ROOT_SEGMENTS;
+  const lastTabPath = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (tabPath === undefined || tabPath === lastTabPath.current) return;
+
+    lastTabPath.current = tabPath;
+
+    if (pushed) showPickedPage();
+  }, [tabPath, pushed]);
 }
 
 const SIDEBAR_ASIDE_MODE = DISPLAY_MODE.ONE_BESIDE;
