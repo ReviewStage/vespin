@@ -11,7 +11,6 @@ import { INBOX_PREVIEW_TAIL, type InboxRow, inboxDigestThread } from "@repo/feat
 import {
   FEED_ENTRY,
   FEED_NEED_WORDS,
-  type FeedItem,
   type FeedManagerThread,
   type FeedTaskThread,
   type FeedThreadPlace,
@@ -148,7 +147,7 @@ const UNLISTED_AGENT = "Agent";
 
 const MARK_REFUSED = "The thread wasn't marked.";
 
-type FeedAsking = FeedItem<InboxAnyHolder, InboxRow>;
+type FeedAsking = FeedManagerThread<InboxAnyHolder, InboxRow>["asks"][number];
 
 function FeedDecideFoot({
   decide,
