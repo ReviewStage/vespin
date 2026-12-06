@@ -18,6 +18,7 @@ export function SheetStack() {
   return (
     <Stack
       screenOptions={{
+        title: "",
         headerUserInterfaceStyle: useBarScheme(),
         contentStyle: { backgroundColor: NO_GROUND },
       }}
