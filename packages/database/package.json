@@ -12,6 +12,7 @@
     "./core/query": "./src/core/query.js",
     "./core/sql-client": "./src/core/sql-client.js",
     "./core/txid": "./src/core/txid.js",
+    "./base-snapshot-vocabulary": "./src/base-snapshot-vocabulary.js",
     "./github-installation-vocabulary": "./src/github-installation-vocabulary.js",
     "./integration-vocabulary": "./src/integration-vocabulary.js",
     "./later-vocabulary": "./src/later-vocabulary.js",
