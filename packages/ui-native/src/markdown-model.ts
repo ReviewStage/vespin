@@ -2,8 +2,10 @@ import { type FenceRow, fenceRows, fenceTitle } from "@repo/features/code-fence"
 import { dateChipText } from "@repo/features/date-mention";
 import { type Draft, draftKindOf, readDraft } from "@repo/features/draft-text";
 import {
+  ENTITY_KIND,
   type Entity,
   type EntityKind,
+  entityKindName,
   entityOfDestination,
   entityOfMention,
   entityWordHeard,
@@ -1304,6 +1306,51 @@ function holdsChip(run: MarkdownRun): boolean {
     run.kind === MARKDOWN_RUN.SUGGESTION ||
     run.kind === MARKDOWN_RUN.PICTURE
   );
+}
+
+const LINK_CARD_KINDS: ReadonlySet<EntityKind> = new Set([
+  ENTITY_KIND.PLAN,
+  ENTITY_KIND.SECTION,
+  ENTITY_KIND.VERSION,
+  ENTITY_KIND.COMMENT,
+  ENTITY_KIND.PAGE,
+  ENTITY_KIND.AGENT,
+  ENTITY_KIND.WORKER,
+  ENTITY_KIND.CHANGES,
+  ENTITY_KIND.PULL_REQUEST,
+  ENTITY_KIND.PULL_REQUEST_THREAD,
+  ENTITY_KIND.ISSUE,
+  ENTITY_KIND.LINK,
+  ENTITY_KIND.MESSAGE,
+  ENTITY_KIND.INBOX_ITEM,
+  ENTITY_KIND.AUTOMATION,
+  ENTITY_KIND.AUTOMATION_RUN,
+  ENTITY_KIND.REPOSITORY,
+]);
+
+function blankRun(run: MarkdownRun): boolean {
+  return run.kind === MARKDOWN_RUN.WORDS && run.text.trim() === "";
+}
+
+export function lineLinkCard(runs: readonly MarkdownRun[]): MarkdownChip | undefined {
+  const shown = runs.filter((run) => !blankRun(run));
+  const [only] = shown;
+
+  if (shown.length !== 1 || only?.kind !== MARKDOWN_RUN.CHIP) return undefined;
+
+  return LINK_CARD_KINDS.has(only.chip.entity) && only.chip.target.kind !== LINK_TARGET.NONE
+    ? only.chip
+    : undefined;
+}
+
+export function linkCardLine(chip: MarkdownChip): string {
+  if (chip.entity !== ENTITY_KIND.LINK || chip.target.kind !== LINK_TARGET.WEB) {
+    return entityKindName(chip.entity);
+  }
+
+  return URL.canParse(chip.target.href)
+    ? new URL(chip.target.href).host
+    : entityKindName(chip.entity);
 }
 
 export function heardLine(
