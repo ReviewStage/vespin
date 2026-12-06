@@ -25,7 +25,7 @@ const DOCUMENTED = [
 
 describe("Gemini's models against Google's pages", () => {
   it.each(DOCUMENTED)("$id", ({ id, efforts, fallback, window }) => {
-    const offered = withGeminiModels([], true).find((model) => model.id === id);
+    const offered = withGeminiModels([]).find((model) => model.id === id);
     expect(offered?.efforts).toEqual(efforts);
     expect(offered?.contextWindow).toBe(window);
 
