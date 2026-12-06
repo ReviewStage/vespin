@@ -37,10 +37,11 @@ export const MEMORY_CALL = {
 export type MemoryCall = (typeof MEMORY_CALL)[keyof typeof MEMORY_CALL];
 
 export interface MemoryRefusal {
-  readonly status: number;
+  readonly status?: number;
   readonly message: string;
   readonly code?: string;
   readonly retryable?: boolean;
+  readonly body?: unknown;
 }
 
 export interface MemorySandboxRecord {
@@ -88,6 +89,7 @@ export interface MemorySandboxHooks {
   ) => MemoryRefusal | undefined;
   readonly snapshotLeaves?: SandboxStatus;
   readonly idOf?: (label: string) => string;
+  readonly restoreKeepsSize?: boolean;
 }
 
 export interface MemorySandboxState {
@@ -148,15 +150,19 @@ const SCRIPT_KIND = {
   READ: REPLY_END,
 } as const;
 
-function refusal(status: number, message: string, said: Partial<MemoryRefusal> = {}): Error {
-  const answered = `Status code ${status} is not ok: ${message}`;
+function refusal(
+  status: number | undefined,
+  message: string,
+  said: Partial<MemoryRefusal> = {},
+): Error {
+  const answered = status === undefined ? message : `Status code ${status} is not ok: ${message}`;
 
-  return Object.assign(
-    said.code === undefined && said.retryable === undefined
+  const thrown =
+    said.code === undefined && said.retryable === undefined && said.body === undefined
       ? new Error(answered)
-      : new Error(answered, { cause: Object.assign(new Error(message), said) }),
-    { status },
-  );
+      : new Error(answered, { cause: Object.assign(new Error(message), said) });
+
+  return status === undefined ? thrown : Object.assign(thrown, { status });
 }
 
 function counter(prefix: string): () => string {
@@ -368,6 +374,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
       throw refusal(refusing.status, refusing.message, {
         ...(refusing.code === undefined ? undefined : { code: refusing.code }),
         ...(refusing.retryable === undefined ? undefined : { retryable: refusing.retryable }),
+        ...(refusing.body === undefined ? undefined : { body: refusing.body }),
       });
     }
   };
@@ -618,10 +625,10 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
 
   return defineProvider<MemoryHandle>({
     name: MEMORY_PROVIDER,
-    sizes: (_config, profile) => ({
-      status: "supported",
-      nativeOptions: { vcpus: profile.vcpus },
-    }),
+    sizes: (_config, profile, options) =>
+      hooks.restoreKeepsSize === true && options?.snapshotId !== undefined
+        ? { status: "unsupported", reason: "a restore keeps its snapshot's size" }
+        : { status: "supported", nativeOptions: { vcpus: profile.vcpus } },
     methods: {
       instances: {
         create: async (_config, options) => {

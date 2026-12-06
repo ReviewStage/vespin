@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { cutText, valueKind } from "@repo/wire";
 import {
+  type CreateInstanceOptions,
   INSTANCE_SIZE_PROFILES,
   type InstanceInfo,
   type InstanceSizeClass,
+  isInstanceSizeManager,
   type ProcessHandle,
   type Provider,
   type ProviderInstance,
@@ -70,7 +72,7 @@ const ANSWERED = {
 
 const STATUS_SAID = /\bstatus(?: code)? (\d{3})\b/iu;
 
-const SNAPSHOT_SAID = /snapshot/iu;
+const SNAPSHOT_SAID = /snapshot|checkpoint/iu;
 
 const ENDING_SAID = /stopping|snapshotting/iu;
 
@@ -91,9 +93,22 @@ const answeredOf = Schema.decodeUnknownOption(AnsweredSchema);
 const ClassifiedSchema = Schema.Struct({
   code: Schema.optionalKey(Schema.String),
   retryable: Schema.optionalKey(Schema.Boolean),
+  body: Schema.optionalKey(
+    Schema.Struct({
+      error: Schema.optionalKey(
+        Schema.Struct({
+          code: Schema.optionalKey(Schema.NullOr(Schema.String)),
+          type: Schema.optionalKey(Schema.String),
+        }),
+      ),
+    }),
+  ),
 });
 
-type Classified = typeof ClassifiedSchema.Type;
+interface Classified {
+  readonly code?: string;
+  readonly retryable?: boolean;
+}
 
 const classifiedOf = Schema.decodeUnknownOption(ClassifiedSchema);
 
@@ -107,7 +122,12 @@ const PLAN_LIMIT_CODES: ReadonlySet<string> = new Set([
   "template_limit",
   "template_not_allowed",
   "spec_not_allowed",
+  "credits_exhausted",
+  "billing_error",
+  "quota_exceeded_error",
 ]);
+
+const NOT_FOUND_CODES: ReadonlySet<string> = new Set(["NotFound", "not_found"]);
 
 const takenOf = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
 
@@ -208,9 +228,14 @@ function causeChain(cause: unknown): readonly unknown[] {
   return chain;
 }
 
+function codesSaid(said: typeof ClassifiedSchema.Type | undefined): readonly string[] {
+  return [said?.code, said?.body?.error?.code, said?.body?.error?.type].filter(Predicate.isString);
+}
+
 function classifiedBy(cause: unknown): Classified {
   const said = causeChain(cause).map((each) => Option.getOrUndefined(classifiedOf(each)));
-  const code = said.find((each) => each?.code !== undefined)?.code;
+  const codes = said.flatMap(codesSaid);
+  const code = codes.find((each) => PLAN_LIMIT_CODES.has(each)) ?? codes[0];
   const retryable = said.find((each) => each?.retryable !== undefined)?.retryable;
 
   return {
@@ -221,13 +246,19 @@ function classifiedBy(cause: unknown): Classified {
 
 function refusedBy(call: SandboxCall, cause: unknown): Refused {
   if (cause instanceof Refused) return cause;
-  const status = answeredStatus(cause);
+  const classified = classifiedBy(cause);
+
+  const status =
+    answeredStatus(cause) ??
+    (classified.code !== undefined && NOT_FOUND_CODES.has(classified.code)
+      ? ANSWERED.NOT_FOUND
+      : undefined);
 
   return new Refused({
     call,
     ...(status === undefined ? undefined : { status }),
     detail: causeDetail(cause),
-    ...classifiedBy(cause),
+    ...classified,
   });
 }
 
@@ -330,6 +361,7 @@ export interface ComputeSandboxConfig {
   readonly vcpus: number;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
+  readonly tags?: boolean;
 }
 
 function secondsOf(duration: Duration.Duration): string {
@@ -408,6 +440,25 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const lifetimeAsk = () =>
     lifetime?.extendable === true ? { timeout: Duration.toMillis(SANDBOX_STOP_AFTER) } : undefined;
 
+  const sizeHeld = (sizeClass: InstanceSizeClass, source: CreateInstanceOptions) =>
+    !isInstanceSizeManager(provider.sizes) ||
+    provider.sizes.resolve(sizeClass, source).status === "supported";
+
+  const createOptions = (ask: SandboxCreate, sizeClass: InstanceSizeClass | undefined) => {
+    const source = "snapshotId" in ask.from ? { snapshotId: ask.from.snapshotId } : {};
+    const restoring = "snapshotId" in source;
+    const env = Object.keys(ask.env).length > 0 && !restoring ? { envs: { ...ask.env } } : {};
+
+    return {
+      name: ask.label,
+      ...source,
+      ...env,
+      ...(config.tags === false ? undefined : { metadata: { ...ask.tags } }),
+      ...(sizeClass !== undefined && sizeHeld(sizeClass, source) ? { sizeClass } : undefined),
+      ...lifetimeAsk(),
+    };
+  };
+
   const created = (call: SandboxCall, ask: SandboxCreate) =>
     Effect.gen(function* () {
       const sizeClass = ask.vcpus === undefined ? undefined : sizeClassOf(ask.vcpus);
@@ -417,14 +468,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       }
 
       const instance = yield* called(call, () =>
-        provider.instances.create({
-          name: ask.label,
-          ...("snapshotId" in ask.from ? { snapshotId: ask.from.snapshotId } : undefined),
-          envs: { ...ask.env },
-          metadata: { ...ask.tags },
-          ...(sizeClass === undefined ? undefined : { sizeClass }),
-          ...lifetimeAsk(),
-        }),
+        provider.instances.create(createOptions(ask, sizeClass)),
       );
 
       return openedOf(instance, yield* called(call, () => instance.getInfo()));

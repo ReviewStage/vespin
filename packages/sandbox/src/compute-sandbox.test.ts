@@ -39,7 +39,18 @@ it.effect.each([
       code: "quota_exceeded",
       retryable: false,
     },
-    answered: { tag: "SandboxPlanLimit", retryable: false },
+    answered: { tag: "SandboxPlanLimit", retryable: false, limit: "quota_exceeded" },
+  },
+  {
+    said: "a plan limit named in the answered body wins over the error's own kind",
+    refusal: {
+      status: 402,
+      message: "insufficient credits",
+      code: "Api",
+      retryable: false,
+      body: { error: { type: "billing_error", code: "credits_exhausted" } },
+    },
+    answered: { tag: "SandboxPlanLimit", retryable: false, limit: "credits_exhausted" },
   },
   {
     said: "a 429 the provider marks retryable is taken again",
@@ -49,12 +60,12 @@ it.effect.each([
       code: "concurrency_limit",
       retryable: true,
     },
-    answered: { tag: "SandboxUnavailable", retryable: true },
+    answered: { tag: "SandboxUnavailable", retryable: true, limit: undefined },
   },
   {
     said: "a refusal the provider marks not retryable is not taken again, whatever its status",
     refusal: { status: 503, message: "spec cannot run", code: "invalid_spec", retryable: false },
-    answered: { tag: "SandboxUnavailable", retryable: false },
+    answered: { tag: "SandboxUnavailable", retryable: false, limit: undefined },
   },
 ])("$said", ({ refusal, answered }) =>
   Effect.gen(function* () {
@@ -68,25 +79,53 @@ it.effect.each([
       {
         tag: failure._tag,
         retryable: Predicate.isTagged(failure, "SandboxUnavailable") && failure.retryable === true,
+        limit: Predicate.isTagged(failure, "SandboxPlanLimit") ? failure.code : undefined,
       },
       answered,
-    );
-    assert.equal(
-      failure.message.includes(`(\`${refusal.code}\`)`),
-      answered.tag === "SandboxPlanLimit",
     );
   }),
 );
 
-it.effect("deleting a sandbox the provider no longer has succeeds", () =>
+it.effect.each([
+  { said: "by status", refusal: { status: 404, message: "sandbox not found" } },
+  { said: "by its code alone", refusal: { message: "no such sailbox", code: "NotFound" } },
+])("deleting a sandbox the provider no longer has succeeds, told $said", ({ refusal }) =>
   Effect.gen(function* () {
     const memory = memorySandbox({
-      refuse: (call) =>
-        call === MEMORY_CALL.DESTROY ? { status: 404, message: "sandbox not found" } : undefined,
+      refuse: (call) => (call === MEMORY_CALL.DESTROY ? refusal : undefined),
     });
 
     yield* memory.service.delete(NAME);
   }),
+);
+
+it.effect(
+  "a restore the provider keeps whole is sent no size or env, and tags only where taken",
+  () =>
+    Effect.gen(function* () {
+      const memory = memorySandbox({ restoreKeepsSize: true }, { tags: false });
+      const env = { NO_COLOR: "1" };
+      const tags = { sessionId: "session-fixture" };
+
+      yield* memory.service.create({ ...CREATE_ASK, label: "blank", vcpus: 2, env, tags });
+
+      yield* memory.service.create({
+        ...CREATE_ASK,
+        label: "restored",
+        from: { snapshotId: "snap_fixture" },
+        vcpus: 2,
+        env,
+        tags,
+      });
+
+      assert.deepEqual(
+        memory.state.made.map(({ name, vcpus, env, tags }) => ({ name, vcpus, env, tags })),
+        [
+          { name: "blank", vcpus: 2, env, tags: {} },
+          { name: "restored", vcpus: undefined, env: {}, tags: {} },
+        ],
+      );
+    }),
 );
 
 it.effect(
