@@ -18,8 +18,6 @@ private let edgeLookPause: TimeInterval = 0.5
 
 private let scrollViewDepth = 8
 
-private let regularWindowPoints: CGFloat = 600
-
 final class KeyboardDockView: ExpoView {
   let onOverlap = EventDispatcher()
 
@@ -161,21 +159,14 @@ final class KeyboardDockView: ExpoView {
     edge.edge = .bottom
     edge.scrollView = scroller
     scroller.bottomEdgeEffect.style = .soft
-    scroller.topEdgeEffect.style = topEdgeStyle()
+    scroller.topEdgeEffect.style = .hard
     bar.addInteraction(edge)
     looksLeft = edgeLooks
   }
 
-  private func topEdgeStyle() -> UIScrollEdgeEffect.Style {
-    guard let size = window?.bounds.size else { return .soft }
-    let regular = size.width >= regularWindowPoints && size.height >= regularWindowPoints
-    return regular ? .hard : .soft
-  }
-
   private func keepTopEdge() {
-    guard let held = edge.scrollView else { return }
-    let style = topEdgeStyle()
-    if held.topEdgeEffect.style != style { held.topEdgeEffect.style = style }
+    guard let held = edge.scrollView, held.topEdgeEffect.style != .hard else { return }
+    held.topEdgeEffect.style = .hard
   }
 
   private func edgeStands() -> Bool {
