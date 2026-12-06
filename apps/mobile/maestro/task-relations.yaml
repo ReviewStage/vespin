@@ -91,18 +91,14 @@ appId: dev.vespin.ios
     timeout: 5000
 - runFlow:
     when:
-      visible:
-        text: "New sub-task"
-        below: "Find a task to add as a sub-task"
+      true: ${FLOATING_TABS == 'true'}
     commands:
       - tapOn:
           text: "New sub-task"
           below: "Find a task to add as a sub-task"
 - runFlow:
     when:
-      visible:
-        text: "New sub-task"
-        above: "Find a task to add as a sub-task"
+      true: ${FLOATING_TABS != 'true'}
     commands:
       - tapOn:
           text: "New sub-task"
