@@ -362,6 +362,7 @@ export interface ComputeSandboxConfig {
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
   readonly tags?: boolean;
+  readonly restoreEnv?: boolean;
 }
 
 function secondsOf(duration: Duration.Duration): string {
@@ -447,14 +448,16 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const createOptions = (ask: SandboxCreate, sizeClass: InstanceSizeClass | undefined) => {
     const source = "snapshotId" in ask.from ? { snapshotId: ask.from.snapshotId } : {};
     const restoring = "snapshotId" in source;
-    const env = Object.keys(ask.env).length > 0 && !restoring ? { envs: { ...ask.env } } : {};
+    const envTaken = !restoring || config.restoreEnv !== false;
+    const env = Object.keys(ask.env).length > 0 && envTaken ? { envs: { ...ask.env } } : {};
+    const sized = sizeClass !== undefined && (!restoring || sizeHeld(sizeClass, source));
 
     return {
       name: ask.label,
       ...source,
       ...env,
       ...(config.tags === false ? undefined : { metadata: { ...ask.tags } }),
-      ...(sizeClass !== undefined && sizeHeld(sizeClass, source) ? { sizeClass } : undefined),
+      ...(sized ? { sizeClass } : undefined),
       ...lifetimeAsk(),
     };
   };

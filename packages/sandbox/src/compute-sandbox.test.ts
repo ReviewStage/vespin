@@ -99,33 +99,48 @@ it.effect.each([
   }),
 );
 
-it.effect(
-  "a restore the provider keeps whole is sent no size or env, and tags only where taken",
-  () =>
-    Effect.gen(function* () {
-      const memory = memorySandbox({ restoreKeepsSize: true }, { tags: false });
-      const env = { NO_COLOR: "1" };
-      const tags = { sessionId: "session-fixture" };
+const ENV = { NO_COLOR: "1" };
 
-      yield* memory.service.create({ ...CREATE_ASK, label: "blank", vcpus: 2, env, tags });
+const TAGS = { sessionId: "session-fixture" };
 
-      yield* memory.service.create({
-        ...CREATE_ASK,
-        label: "restored",
-        from: { snapshotId: "snap_fixture" },
-        vcpus: 2,
-        env,
-        tags,
-      });
+it.effect.each([
+  {
+    said: "a provider that takes them is sent a restore's size, env and tags",
+    hooks: {},
+    config: {},
+    restored: { vcpus: 2, env: ENV, tags: TAGS },
+    blankTags: TAGS,
+  },
+  {
+    said: "a restore the provider keeps whole is sent no size or env, and tags only where taken",
+    hooks: { restoreKeepsSize: true },
+    config: { tags: false, restoreEnv: false },
+    restored: { vcpus: undefined, env: {}, tags: {} },
+    blankTags: {},
+  },
+])("$said", ({ hooks, config, restored, blankTags }) =>
+  Effect.gen(function* () {
+    const memory = memorySandbox(hooks, config);
 
-      assert.deepEqual(
-        memory.state.made.map(({ name, vcpus, env, tags }) => ({ name, vcpus, env, tags })),
-        [
-          { name: "blank", vcpus: 2, env, tags: {} },
-          { name: "restored", vcpus: undefined, env: {}, tags: {} },
-        ],
-      );
-    }),
+    yield* memory.service.create({ ...CREATE_ASK, label: "blank", vcpus: 2, env: ENV, tags: TAGS });
+
+    yield* memory.service.create({
+      ...CREATE_ASK,
+      label: "restored",
+      from: { snapshotId: "snap_fixture" },
+      vcpus: 2,
+      env: ENV,
+      tags: TAGS,
+    });
+
+    assert.deepEqual(
+      memory.state.made.map(({ name, vcpus, env, tags }) => ({ name, vcpus, env, tags })),
+      [
+        { name: "blank", vcpus: 2, env: ENV, tags: blankTags },
+        { name: "restored", ...restored },
+      ],
+    );
+  }),
 );
 
 it.effect(

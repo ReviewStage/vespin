@@ -21,6 +21,7 @@ const SANDBOX_PROVIDERS = {
     ids: SANDBOX_IDS.LABELED,
     vcpus: 2,
     tags: true,
+    restoreEnv: true,
   },
   sail: {
     open: (): Provider => sail({}),
@@ -28,6 +29,7 @@ const SANDBOX_PROVIDERS = {
     ids: SANDBOX_IDS.OPAQUE,
     vcpus: 2,
     tags: false,
+    restoreEnv: false,
   },
 } as const;
 
@@ -48,6 +50,7 @@ export function activeSandboxLayer(): Layer.Layer<Sandbox> {
       ids: entry.ids,
       vcpus: entry.vcpus,
       tags: entry.tags,
+      restoreEnv: entry.restoreEnv,
     }),
   );
 }
