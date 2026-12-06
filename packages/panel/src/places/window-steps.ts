@@ -24,6 +24,7 @@ import {
   routedPlaceOf,
   routedStepStands,
   stepPlaceOf,
+  stepWorkspaceOf,
 } from "./routed-places.js";
 import {
   type SideStep,
@@ -504,6 +505,7 @@ type RouteMatches = readonly RouteMatchSeen[];
 
 export interface StepReach {
   readonly reachable: (to: Place) => boolean;
+  readonly standsIn: (to: Place, workspaceId: string) => boolean;
   readonly historyTaskOf: (matches: RouteMatches) => string | undefined;
 }
 
@@ -559,24 +561,40 @@ export function useStepReach(input: {
     return agent === undefined ? !paging.complete() : agent.taskId === null;
   };
 
-  const thereOf = (matches: RouteMatches, taskStep: TaskStep | undefined): PlaceThere => ({
+  const thereOf = (
+    matches: RouteMatches,
+    taskStep: TaskStep | undefined,
+    listedId: string | undefined,
+  ): PlaceThere => ({
     historyTask: historyTaskOf(matches),
     taskStep,
     taskStands,
     columnStands,
     automationStands: (automationId: string) => !automations.deletedNow(automationId),
     agentOnNoTask,
-    listed: (workspace: string) =>
-      workspaceOfSlug(tasks.workspaces, workspace)?.id === listedWorkspace,
+    listed: (workspace: string) => workspaceOfSlug(tasks.workspaces, workspace)?.id === listedId,
   });
 
-  const reachable = (to: Place) => {
+  const standsWith = (to: Place, listedId: string | undefined) => {
     const matches = matchesAt(router, to.address);
+    const there = thereOf(matches, to.task, listedId);
 
-    return routedStepStands(matches, searchOf(to.address), access, thereOf(matches, to.task));
+    return routedStepStands(matches, searchOf(to.address), access, there);
   };
 
-  return { reachable, historyTaskOf };
+  const reachable = (to: Place) => standsWith(to, listedWorkspace);
+
+  const standsIn = (to: Place, workspaceId: string) => {
+    const workspace = stepWorkspaceOf(matchesAt(router, to.address), access, to.task);
+
+    return (
+      workspace !== undefined &&
+      workspaceOfSlug(tasks.workspaces, workspace)?.id === workspaceId &&
+      standsWith(to, workspaceId)
+    );
+  };
+
+  return { reachable, standsIn, historyTaskOf };
 }
 
 export function useStepNames(input: {

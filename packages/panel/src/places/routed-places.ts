@@ -392,7 +392,7 @@ export const ROUTED_PLACE = {
     binding: PLACE_BINDING.KEPT,
     overThePlan: false,
     inTaskPlace: true,
-    listedOnly: false,
+    listedOnly: true,
     title: (tasks, under) => {
       if (tasks.boundFor === undefined) return under();
       const name = taskName(tasks, tasks.boundFor);
@@ -420,7 +420,7 @@ export const ROUTED_PLACE = {
     binding: PLACE_BINDING.KEPT,
     overThePlan: true,
     inTaskPlace: true,
-    listedOnly: false,
+    listedOnly: true,
     title: (tasks, under) => (tasks.agentView.agentId === undefined ? under() : { label: "Agent" }),
     named: () => undefined,
     links: ({ tasks, listed, under }) => {
@@ -442,7 +442,7 @@ export const ROUTED_PLACE = {
     binding: PLACE_BINDING.TASK,
     overThePlan: false,
     inTaskPlace: false,
-    listedOnly: false,
+    listedOnly: true,
     title: (_tasks, under) => under(),
     named: (_params, _search, { taskStep }) => {
       if (taskStep === undefined) return undefined;
@@ -469,7 +469,7 @@ export const ROUTED_PLACE = {
     binding: PLACE_BINDING.NONE,
     overThePlan: false,
     inTaskPlace: false,
-    listedOnly: false,
+    listedOnly: true,
     title: () => ({ label: HOME_WORDS }),
     named: () => undefined,
     links: ({ listed }) => [stepLink({ kind: LINK_DESTINATION.HOME }, LINK_THING.HOME, listed)],
@@ -599,6 +599,16 @@ export function stepPlaceOf(
   taskStep: TaskStep | undefined,
 ): RoutedPlace | undefined {
   return taskStep === undefined ? routedPlaceOf(matches, access) : ROUTED_PLACE.TASK;
+}
+
+export function stepWorkspaceOf(
+  matches: readonly RouteMatchSeen[],
+  access: RouteAccess,
+  taskStep: TaskStep | undefined,
+): string | undefined {
+  return stepPlaceOf(matches, access, taskStep)?.listedOnly === true
+    ? placeParamsOf(matches).workspace
+    : undefined;
 }
 
 export function routedStepStands(

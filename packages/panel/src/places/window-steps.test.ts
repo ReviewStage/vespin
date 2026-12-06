@@ -2,7 +2,8 @@
 
 import assert from "node:assert/strict";
 import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
-import { taskListFollowing } from "@repo/host/task-list-following";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { type TaskListFollowing, taskListFollowing } from "@repo/host/task-list-following";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -15,7 +16,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test } from "vitest";
 import { UNREAD_ROUTE_ACCESS } from "../route-gates.js";
 import { TaskListCollectionsProvider } from "../task-list-collections.js";
-import { tasksControl } from "../testing/tasks-control.js";
+import { type ListingTasksControl, tasksControl } from "../testing/tasks-control.js";
 import { useHistoryRows } from "./history-rows.js";
 import { routedPlace, type StepReach, useStepReach } from "./window-steps.js";
 
@@ -33,16 +34,32 @@ const ARCHIVED: ListedAgent = {
   archivedAt: 2,
 };
 
+const PERSONAL = {
+  id: "workspace-personal",
+  name: "Personal",
+  slug: "personal",
+  role: WORKSPACE_ROLE.OWNER,
+  github: null,
+};
+
+const ACME = {
+  id: "workspace-acme",
+  name: "Acme",
+  slug: "acme",
+  role: WORKSPACE_ROLE.MEMBER,
+  github: null,
+};
+
 const roots: Root[] = [];
 
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
 });
 
-test("a step back to an archived agent's page stands while its row is still paging in", async () => {
-  const following = taskListFollowing();
-  following.write(1, { tasks: [], taskAgents: [] }, { more: true, answered: 0 });
-  const tasks = tasksControl({ agentsCarried: true });
+async function drawnReach(
+  tasks: ListingTasksControl,
+  following: TaskListFollowing,
+): Promise<() => StepReach | undefined> {
   let reach: StepReach | undefined;
 
   function Probe() {
@@ -83,10 +100,36 @@ test("a step back to an archived agent's page stands while its row is still pagi
     await router.load();
   });
 
+  return () => reach;
+}
+
+test("a step back to an archived agent's page stands while its row is still paging in", async () => {
+  const following = taskListFollowing();
+  following.write(1, { tasks: [], taskAgents: [] }, { more: true, answered: 0 });
+  const reach = await drawnReach(tasksControl({ agentsCarried: true }), following);
+
   const step = routedPlace(`/acme/agent/${ARCHIVED.id}/`);
-  assert.equal(reach?.reachable(step), true);
+  assert.equal(reach()?.reachable(step), true);
 
   act(() => following.write(2, { tasks: [], taskAgents: [] }));
 
-  assert.equal(reach?.reachable(step), false);
+  assert.equal(reach()?.reachable(step), false);
+});
+
+test("an agent's page in another workspace is no step back, but stands in its own", async () => {
+  const following = taskListFollowing();
+  following.write(1, { tasks: [], taskAgents: [] }, { more: true, answered: 0 });
+
+  const tasks = tasksControl({
+    agentsCarried: true,
+    workspaces: [PERSONAL, ACME],
+    workspace: PERSONAL,
+  });
+
+  const reach = await drawnReach(tasks, following);
+  const step = routedPlace(`/acme/agent/${ARCHIVED.id}/`);
+
+  assert.equal(reach()?.reachable(step), false);
+  assert.equal(reach()?.standsIn(step, ACME.id), true);
+  assert.equal(reach()?.standsIn(step, PERSONAL.id), false);
 });
