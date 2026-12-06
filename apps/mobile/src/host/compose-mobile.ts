@@ -97,6 +97,10 @@ const LANDED_ROWS_EVERY = "5 seconds";
 
 const LANDED_ROWS = 80;
 
+const FLIPPED_MARKS_EVERY = "3 seconds";
+
+const FLIPPED_MARKS = 40;
+
 const SHARE_TOKEN_LIFETIME_MS = 50 * 60 * 1000;
 
 export const SERVICE_ORIGIN = process.env.EXPO_PUBLIC_SERVICE_ORIGIN ?? LINK_ORIGIN;
@@ -153,6 +157,7 @@ export interface MobileHostOptions {
   readonly fixtureLandManagerChat?: boolean | undefined;
   readonly fixtureLongLists?: boolean | undefined;
   readonly fixtureLandRows?: boolean | undefined;
+  readonly fixtureFlipMarks?: boolean | undefined;
   readonly fixtureHoldTasksRead?: boolean | undefined;
   readonly fixtureResetCredits?: boolean | undefined;
   readonly fixtureDescriptionDiagram?: boolean | undefined;
@@ -324,6 +329,7 @@ const stagedFixture = (
     | "landThread"
     | "landManagerMessage"
     | "landRows"
+    | "flipMarks"
     | "holdTasksRead"
     | "landTasksRead"
   >,
@@ -344,6 +350,7 @@ const stagedFixture = (
   pullRequestChips: boolean,
   emptyTasks: boolean,
   noChiefOfStaff: boolean,
+  flipMarks: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -395,6 +402,15 @@ const stagedFixture = (
           Effect.sync(() => landRow(state)).pipe(
             Effect.delay(LANDED_ROWS_EVERY),
             Effect.repeat({ times: LANDED_ROWS - 1 }),
+          ),
+        );
+      }
+
+      if (flipMarks) {
+        yield* Effect.forkScoped(
+          Effect.sync(() => fixtureHost.flipMarks(state)).pipe(
+            Effect.delay(FLIPPED_MARKS_EVERY),
+            Effect.repeat({ times: FLIPPED_MARKS - 1 }),
           ),
         );
       }
@@ -576,6 +592,7 @@ export function composeMobile(
               options.fixturePullRequestChips === true,
               options.fixtureEmptyTasks === true,
               options.fixtureNoChiefOfStaff === true,
+              options.fixtureFlipMarks === true,
             );
 
       const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));
