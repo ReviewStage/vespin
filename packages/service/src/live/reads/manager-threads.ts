@@ -26,7 +26,6 @@ import { and, desc, eq, exists, isNull, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import {
-  reachedManagerIds,
   THREAD_COLUMNS,
   THREAD_LAST_ACTIVE,
   THREAD_LATEST_SEQ,
@@ -133,14 +132,10 @@ function messagesStatement(userId: string, before: string) {
 }
 
 function topicsOf(userId: string) {
-  return Effect.map(
-    Effect.all([reachedManagerIds(userId), memberWorkspaceIds(userId)]),
-    ([managers, workspaceIds]): readonly SyncTopic[] => [
-      [TOPIC.ACCOUNT, userId],
-      ...workspaceIds.map((workspaceId): SyncTopic => [TOPIC.WORKSPACE_MANAGER_CHATS, workspaceId]),
-      ...managers.map((agentId): SyncTopic => [TOPIC.AGENT, agentId]),
-    ],
-  );
+  return Effect.map(memberWorkspaceIds(userId), (workspaceIds): readonly SyncTopic[] => [
+    [TOPIC.ACCOUNT, userId],
+    ...workspaceIds.map((workspaceId): SyncTopic => [TOPIC.WORKSPACE_MANAGER_CHATS, workspaceId]),
+  ]);
 }
 
 export const managerThreadsRead = bindLiveRead(MANAGER_THREADS_READ, {
