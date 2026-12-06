@@ -70,13 +70,23 @@ const ADA = (
 const RUN = ["Merged this morning.", "It's behind the Invites flag.", "Turning it on Monday."];
 
 const CHANNEL_RUN = [
-  "Merged this morning, and the Invites flag guards it, so nothing reaches members until we turn it on. The migration ran clean in staging and production, and the backfill finished overnight without a retry, so every pending invitation is already in the new table.",
+  "Merged this morning, and the Invites flag guards it, so nothing reaches members until we turn it on. The migration ran clean in staging and production, and the backfill finished overnight without a retry, so every pending invitation is already in the new table and nothing else has to run before the flag goes on.",
   "It's behind the Invites flag, which I'll turn on for the Stage workspace first and then for everyone once the first day looks healthy. If anything looks off, flipping the flag back restores the old flow at once, and no invitation sent in between is lost.",
   "Turning it on Monday.",
 ];
 
 const COPY_ACTION = (
-  <IconButton icon={<CopyIcon />} label="Copy" size={BUTTON_SIZE.COMPACT} onClick={() => {}} />
+  <>
+    {[0, 1, 2, 3, 4].map((key) => (
+      <IconButton
+        key={key}
+        icon={<CopyIcon />}
+        label="Copy"
+        size={BUTTON_SIZE.COMPACT}
+        onClick={() => {}}
+      />
+    ))}
+  </>
 );
 
 const COPY = (
