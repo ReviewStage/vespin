@@ -31,6 +31,21 @@ const AGENT_FAILURE_WORDS = {
   [AGENT_FAILURE.REFUSAL]: "the model provider's safeguards flagged this conversation",
   [AGENT_FAILURE.CONNECTION_LOST]:
     "the connection to the model's provider was lost and did not come back",
+  [AGENT_FAILURE.PLAN_SIGNED_OUT]:
+    "the plan paying for this agent is signed out; its starter connects it again in Settings",
+  [AGENT_FAILURE.PLAN_UNREADABLE]:
+    "the plan paying for this agent can't be read; its starter connects it again in Settings",
+  [AGENT_FAILURE.PLAN_UNREACHABLE]: "the plan's provider didn't answer; try again in a moment",
+  [AGENT_FAILURE.PLAN_INELIGIBLE]: "the plan paying for this agent isn't eligible to run it",
+  [AGENT_FAILURE.CREDENTIAL_MISSING]:
+    "no API key or plan is connected for this agent's model provider; connect one in Settings",
+  [AGENT_FAILURE.MACHINE_REMOVED]:
+    "this agent's machine was removed; start a new agent in the cloud or add the machine again",
+  [AGENT_FAILURE.MACHINE_AWAY]: "this agent's machine is offline; try again once it's back",
+  [AGENT_FAILURE.NOT_REACHED_HERE]: "this agent can't be reached from here yet",
+  [AGENT_FAILURE.MODES_UNSUPPORTED]:
+    "this agent's machine runs an older version that can't ask for approval; update it, or switch this agent to Full access",
+  [AGENT_FAILURE.MODE_REFUSED]: "this agent's machine refused its permission mode",
   [AGENT_FAILURE.OTHER]: undefined,
 } as const satisfies Record<AgentFailure, string | undefined>;
 

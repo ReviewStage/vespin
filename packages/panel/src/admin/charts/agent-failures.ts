@@ -20,6 +20,16 @@ const AGENT_FAILURE_LABEL = {
   [AGENT_FAILURE.PLAN_LIMIT]: "Plan limit, never relaunched",
   [AGENT_FAILURE.REFUSAL]: "Model refused",
   [AGENT_FAILURE.CONNECTION_LOST]: "Provider connection lost, never back",
+  [AGENT_FAILURE.PLAN_SIGNED_OUT]: "Plan signed out",
+  [AGENT_FAILURE.PLAN_UNREADABLE]: "Plan unreadable",
+  [AGENT_FAILURE.PLAN_UNREACHABLE]: "Plan's provider unreachable",
+  [AGENT_FAILURE.PLAN_INELIGIBLE]: "Plan ineligible",
+  [AGENT_FAILURE.CREDENTIAL_MISSING]: "No credential for the provider",
+  [AGENT_FAILURE.MACHINE_REMOVED]: "Machine removed",
+  [AGENT_FAILURE.MACHINE_AWAY]: "Machine offline",
+  [AGENT_FAILURE.NOT_REACHED_HERE]: "Not reachable from here",
+  [AGENT_FAILURE.MODES_UNSUPPORTED]: "Machine lacks permission modes",
+  [AGENT_FAILURE.MODE_REFUSED]: "Permission mode refused",
   [AGENT_FAILURE.OTHER]: "Other",
 } as const satisfies Record<AgentFailure, string>;
 
