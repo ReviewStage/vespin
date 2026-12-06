@@ -1,6 +1,7 @@
 import {
   agoText,
   callHeading,
+  clockOfDayText,
   dueText,
   momentText,
   provenanceText,
@@ -24,6 +25,7 @@ export const TIME_LOOK = {
   UNTIL: "until",
   SCHEDULED: "scheduled",
   MOMENT: "moment",
+  CLOCK: "clock",
   DURATION: "duration",
   LEFT: "left",
 } as const;
@@ -62,6 +64,8 @@ function wordsOf(look: TimeLook, at: number, now: number): string {
       return scheduledText(at, now);
     case TIME_LOOK.MOMENT:
       return momentText(at);
+    case TIME_LOOK.CLOCK:
+      return clockOfDayText(at);
     case TIME_LOOK.DURATION:
       return workingTime(now - at);
     case TIME_LOOK.LEFT:

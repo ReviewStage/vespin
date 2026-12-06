@@ -282,6 +282,7 @@ function Messages(): React.JSX.Element {
               avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
               name="Ada Lovelace"
               at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+              sentAt={SENT_AT}
               continues={index > 0}
               actions={COPY_ACTION}
             >

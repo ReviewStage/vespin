@@ -377,6 +377,7 @@ function ManagerMessage({
             avatar={<ChatFace face={doors.manager.face} />}
             name={<ManagerName manager={doors.manager} />}
             at={sentTime(message.createdAt)}
+            sentAt={message.createdAt}
             mark={slackMarkOf(message)}
             continues={!place.opens}
             open={thread.open}
@@ -436,6 +437,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
             avatar={avatar}
             name={name}
             at={sentTime(message.createdAt)}
+            sentAt={message.createdAt}
             mark={slackMarkOf(message)}
             continues={!place.opens}
           >
@@ -506,6 +508,7 @@ function PersonMessageRow({
         avatar={avatar}
         name={name}
         at={sentTime(message.createdAt)}
+        sentAt={message.createdAt}
         mark={slackMarkOf(message)}
         continues={!place.opens}
         open={thread.open}
