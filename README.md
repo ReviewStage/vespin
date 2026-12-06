@@ -51,3 +51,4 @@ and where it sends it.
 [Apache License 2.0](LICENSE). Hosted agents run Claude Code through
 Anthropic's Claude Agent SDK, which is proprietary and not covered by this
 license.
+
