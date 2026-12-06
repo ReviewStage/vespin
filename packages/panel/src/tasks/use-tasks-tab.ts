@@ -472,6 +472,7 @@ export function useTasksTab(input: {
   openTask: (at: TaskAt, taskId: string) => boolean;
   startStands: () => void;
   leaveStart: () => boolean;
+  landIn: (workspaceId: string, landed: () => void) => boolean;
 }): TasksTab {
   const { shown, placeLeave } = input;
   const queryClient = useQueryClient();
@@ -1479,6 +1480,14 @@ export function useTasksTab(input: {
   };
 
   const chooseWorkspace = (workspaceId: string) => {
+    const lands =
+      workspaceId !== listedId &&
+      input.landIn(workspaceId, () => {
+        navigations.current += 1;
+        chooseListed(workspaceId);
+      });
+
+    if (lands) return;
     let left = false;
     placeLeave.arrive(
       (free) => {
@@ -1843,6 +1852,7 @@ export function useTasksTab(input: {
 
     if (workspace === undefined) return;
     input.agentView.onOpen(agentId, workspace);
+    linkedHome(workspace).list();
   };
 
   const inboxIn = (workspaceId: string | undefined): string | undefined => {

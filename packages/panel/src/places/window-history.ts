@@ -133,6 +133,7 @@ export interface TaskVisits {
   onOpenTask: (at: TaskAt, taskId: string) => boolean;
   onStartStands: () => void;
   onLeaveStart: () => boolean;
+  onLandIn: (workspaceId: string, landed: () => void) => boolean;
 }
 
 type StepsHeard = { readonly moved: false } | { readonly moved: true; readonly from: number };
@@ -145,6 +146,7 @@ interface StepRecord {
   known: KnownSteps;
   standIn: number | undefined;
   recent: readonly Place[];
+  stood: readonly Place[];
   readonly listeners: Set<(heard: StepsHeard) => void>;
 }
 
@@ -164,6 +166,11 @@ function tell(record: StepRecord, heard: StepsHeard): void {
   for (const listener of [...record.listeners]) listener(heard);
 }
 
+function heardPlace(record: StepRecord, place: Place, replaced: Place | undefined): void {
+  record.recent = recentAfter(record.recent, place, replaced);
+  record.stood = recentAfter(record.stood, place, undefined);
+}
+
 function standAlone(record: StepRecord, location: HistoryLocation, number: number): void {
   const saved = savedStepOf(location);
   record.steps.clear();
@@ -175,7 +182,7 @@ function standAlone(record: StepRecord, location: HistoryLocation, number: numbe
       address: location.href,
       place: saved.place,
     });
-    record.recent = recentAfter(record.recent, saved.place, undefined);
+    heardPlace(record, saved.place, undefined);
   }
 }
 
@@ -217,7 +224,7 @@ function hear(
 
     const replaced = pushed ? undefined : record.steps.get(number)?.place;
     record.steps.set(number, { number, address: location.href, place: saved.place });
-    record.recent = recentAfter(record.recent, saved.place, replaced);
+    heardPlace(record, saved.place, replaced);
     tell(record, { moved: false });
 
     return;
@@ -234,7 +241,7 @@ function hear(
       address: location.href,
       place: saved.place,
     });
-    record.recent = recentAfter(record.recent, saved.place, undefined);
+    heardPlace(record, saved.place, undefined);
   } else {
     standAlone(record, location, Number.isFinite(landed) ? landed : from);
   }
@@ -255,6 +262,7 @@ function recordOf(history: RouterHistory): StepRecord {
     known: { entries: [], at: -1 },
     standIn: undefined,
     recent: [],
+    stood: [],
     listeners: new Set(),
   };
 
@@ -331,7 +339,7 @@ function useWindowSteps(input: {
   leaveStandIn: () => boolean;
   recent: () => readonly Place[];
   standingPlace: () => Place | undefined;
-  visitStep: (to: Place) => void;
+  visitStep: (to: Place, landed?: () => void) => void;
 } {
   const { record, place, address, reachable, named, placeLeave, opened, onTaskRoute } = input;
   const { samePlace } = input;
@@ -522,7 +530,7 @@ function useWindowSteps(input: {
     stand();
   };
 
-  const visitStep = (to: Place) => {
+  const visitStep = (to: Place, landed?: () => void) => {
     const { placeLeave: leave, stand } = latest.current;
     leave.arrive(
       () => {
@@ -532,7 +540,10 @@ function useWindowSteps(input: {
         if (pushes) record.history.push(to.address, { step });
         else record.history.replace(to.address, { step });
       },
-      () => stand(to),
+      () => {
+        landed?.();
+        stand(to);
+      },
     );
   };
 
@@ -626,7 +637,7 @@ export function useWindowHistory(input: {
   const router = useRouter();
   const { automations, inbox } = input;
 
-  const { reachable, historyTaskOf } = useStepReach({
+  const { reachable, standsIn, historyTaskOf } = useStepReach({
     access,
     tasks,
     rows,
@@ -968,6 +979,13 @@ export function useWindowHistory(input: {
     },
     onStartStands: standIn,
     onLeaveStart: leaveStandIn,
+    onLandIn: (workspaceId: string, landed: () => void) => {
+      const last = record.stood.find((each) => standsIn(each, workspaceId));
+
+      if (last !== undefined) visitStep(last, landed);
+
+      return last !== undefined;
+    },
   });
 }
 
