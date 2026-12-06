@@ -2461,6 +2461,9 @@ function chatFileChip(file: ManagerChatAttachment): MessageFileChip {
     mediaType: file.mediaType,
     url: "",
     pictureId: file.id,
+    ...(file.width === undefined || file.height === undefined
+      ? undefined
+      : { width: file.width, height: file.height }),
   };
 }
 

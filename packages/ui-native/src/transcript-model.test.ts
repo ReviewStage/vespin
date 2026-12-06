@@ -193,3 +193,23 @@ describe("a Manager's chat read by its own messages", () => {
     );
   });
 });
+
+describe("a member's picture in a Manager's chat", () => {
+  it("reserves its box from the size it was kept at", () => {
+    const message: ManagerChatLiveMessage = {
+      ...said(10),
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: TEAMMATE.userId,
+      authorName: TEAMMATE.name,
+      text: "Here's the screen.",
+      attachments: [
+        { id: "picture-1", mediaType: "image/png", name: "screen.png", width: 1280, height: 800 },
+      ],
+    };
+
+    const [row] = rowsOf([message]);
+    const pictures = row?.kind === TRANSCRIPT_ITEM.SAID ? row.wordPictures : undefined;
+
+    expect(pictures?.get("screen.png")?.size).toEqual({ width: 1280, height: 800 });
+  });
+});
