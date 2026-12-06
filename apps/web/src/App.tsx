@@ -16,7 +16,7 @@ import {
   TerminalIcon,
   WaveformIcon,
 } from "@repo/ui";
-import { KanbanIcon, ServerIcon, TargetIcon } from "@repo/ui/icons";
+import { KanbanIcon, LightbulbIcon, ServerIcon, TargetIcon } from "@repo/ui/icons";
 import { GUIDES_PATH } from "./guides";
 import {
   DOCS_URL,
@@ -72,16 +72,18 @@ const MORE_FEATURES: readonly LandingMoreItem[] = [
     words: "Tasks with descriptions, sub-tasks, and statuses your agents keep current.",
   },
   {
-    id: "slack",
-    icon: <ProviderMark provider={MARK_PROVIDER.SLACK} />,
-    title: "Slack",
-    words: `Mention @${PRODUCT_NAME} to start an agent, and trade messages and files with it in the thread.`,
+    id: "memory",
+    icon: <LightbulbIcon />,
+    title: "Memory",
+    words:
+      "Decide once. Your agents keep your workspace's facts and conventions for every later task.",
   },
   {
     id: "automations",
     icon: <EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />,
     title: "Automations",
-    words: "Start agents on a schedule, on GitHub and Sentry events, or from a webhook.",
+    words:
+      "Start agents, or message a Manager, on a schedule, on GitHub and Sentry events, or from a webhook.",
   },
 ];
 
@@ -93,8 +95,8 @@ export function App(): React.JSX.Element {
       bar={<SiteNavigation current={{ page: SITE_PAGE.HOME }} />}
       barCall={<SiteBarDownload />}
       badge={<LandingBackedBy href={Y_COMBINATOR_PAGE} />}
-      title="The unified workspace for teams and agents."
-      lead="Designed to keep every task moving, day and night."
+      title="Put an engineering team on your roadmap."
+      lead="Tell your Chief of Staff what's next. It hands each piece to a Manager, who runs Claude Code and Codex agents on it day and night and brings you pull requests to merge."
       actions={
         <>
           <SiteDownload />
@@ -104,7 +106,7 @@ export function App(): React.JSX.Element {
         </>
       }
       close={{
-        title: `Try ${PRODUCT_NAME} today.`,
+        title: "Wake up to pull requests.",
         actions: (
           <>
             <SiteDownload />
@@ -122,15 +124,26 @@ export function App(): React.JSX.Element {
       cast={LANDING_CAST}
     >
       <LandingSection
-        title="Monitor all your agents with one inbox."
-        lead="Agents only post to your inbox when something needs your attention."
+        title="Start with your Chief of Staff."
+        lead="Every member gets one, and only you see yours. Press ⌘N and say what you want: it sets up your Managers, hands them the work, and checks in on how it's going."
+        more={{ label: "Learn more", href: `${DOCS_URL}/managers#chief-of-staff` }}
+        scene={LANDING_SCENE.AGENTS}
+      />
+      <LandingSection
+        title="Give every area a Manager."
+        lead="Start from a Backend, Frontend, QA, or Security template, or write your own. Each Manager keeps its own instructions and memories, and stays on the job until you archive it."
+        scene={LANDING_SCENE.AUTOMATIONS}
+      />
+      <LandingSection
+        title="They run the agents. You make the calls."
+        lead="A Manager's agents report to it, not to you. Your Inbox only hears about the decisions that are yours."
         more={{ label: "Learn more", href: `${GUIDES_PATH}/how-the-vespin-inbox-works` }}
         scene={LANDING_SCENE.INBOX}
       />
       <LandingSection
-        title="Your team and agents, in one place."
-        lead="Agents hand off work and message each other, and anyone on your team can jump in with an @mention."
-        scene={LANDING_SCENE.AGENTS}
+        title="Talk to your team from Slack."
+        lead='Start a message with "Chief of Staff:" and it answers in the thread. Managers post under their own name and face, and the vespin CLI works from your terminal.'
+        scene={LANDING_SCENE.STARTS}
       />
       <LandingSection
         title="Bring your own subscriptions and keys."
@@ -143,11 +156,6 @@ export function App(): React.JSX.Element {
         lead="Use the Mac app at your desk, or the web app on your phone."
         more={{ label: "Get the apps", href: `${DOCS_URL}/install#download-for-mac` }}
         scene={LANDING_SCENE.DEVICES}
-      />
-      <LandingSection
-        title="Start agents from Slack or your terminal."
-        lead={`Mention @${PRODUCT_NAME} in a thread, or run the vespin CLI.`}
-        scene={LANDING_SCENE.STARTS}
       />
       <LandingMore title="And much more." items={MORE_FEATURES} />
     </LandingPage>
