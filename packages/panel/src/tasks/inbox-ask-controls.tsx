@@ -26,6 +26,7 @@ import {
   decideButtons,
   type InboxKnownAsk,
   RECOMMENDED,
+  sentStamp,
 } from "@repo/features/inbox-list-model";
 import { askHasControls } from "@repo/features/inbox-settled-asks";
 import {
@@ -949,8 +950,15 @@ export function ThreadAnswer({
   const words = useAskWords();
 
   if (answers === undefined) return null;
+  const ask = thread.find((message) => message.id === answers.ask)?.ask;
 
-  return <AnswerSummary answered={threadAnswered(thread, answers)} words={words} />;
+  return (
+    <AnswerSummary
+      answered={threadAnswered(thread, answers)}
+      back={sentStamp(answers, ask).tone === ANSWER_TONE.BACK}
+      words={words}
+    />
+  );
 }
 
 export function HeldAsk({

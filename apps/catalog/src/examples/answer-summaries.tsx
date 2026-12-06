@@ -22,6 +22,11 @@ const PICKED = answeredAsk(ICON_ASK, {
 
 const UNLOADED = answeredAsk(undefined, { reply: INBOX_REPLY.CHOSE, choices: ["Offer a resend"] });
 
+const BACK_PICK = answeredAsk(ICON_ASK, {
+  reply: INBOX_REPLY.CHOSE,
+  choices: ["Request changes"],
+});
+
 const NONE = answeredAsk(ICON_ASK, { reply: INBOX_REPLY.CHOSE, choices: [] });
 
 const TICKED = answeredAsk(DNS_ASK, { reply: INBOX_REPLY.ANSWERED, steps: [0, 1] });
@@ -65,6 +70,7 @@ function AnswerSummaries(): React.JSX.Element {
     <>
       <CatalogSection id="answer-summary-pick" title="A pick, Recommended, never the options left">
         <AnswerSummary answered={PICKED} />
+        <AnswerSummary answered={BACK_PICK} back />
       </CatalogSection>
       <CatalogSection id="answer-summary-unloaded" title="A pick whose ask is not loaded">
         <AnswerSummary answered={UNLOADED} />
@@ -77,7 +83,7 @@ function AnswerSummaries(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="answer-summary-done" title="A checklist done, and one not done">
         <AnswerSummary answered={DONE} />
-        <AnswerSummary answered={NOT_DONE} />
+        <AnswerSummary answered={NOT_DONE} back />
       </CatalogSection>
       <CatalogSection id="answer-summary-form" title="A form as label · value rows">
         <AnswerSummary answered={FORM} />

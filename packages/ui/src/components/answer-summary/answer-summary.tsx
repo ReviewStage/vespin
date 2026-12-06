@@ -9,16 +9,11 @@ import {
 } from "@repo/features/inbox-wire";
 import type { ReactNode } from "react";
 import { CheckIcon, Undo2Icon } from "../../icons/icons.js";
-import { STATUS_TONE } from "../../status-tone.js";
+import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
 import { Badge } from "../badge/badge.js";
 import type { WordsDrawer } from "../choice-list/choice-list.js";
 
 const RECOMMENDED = "Recommended";
-
-const BACK_REPLIES: ReadonlySet<InboxReplyKind> = new Set([
-  INBOX_REPLY.NOT_DONE,
-  INBOX_REPLY.DECLINED,
-]);
 
 const PICK_REPLIES: ReadonlySet<InboxReplyKind> = new Set([INBOX_REPLY.CHOSE]);
 
@@ -26,13 +21,29 @@ function plainWords(written: string): ReactNode {
   return written;
 }
 
-function PickChip({ pick, words }: { pick: AnsweredPick; words: WordsDrawer }): React.JSX.Element {
+function toneLook(back: boolean): { tone: StatusTone; icon: ReactNode } {
+  return back
+    ? { tone: STATUS_TONE.NEUTRAL, icon: <Undo2Icon aria-hidden="true" /> }
+    : { tone: STATUS_TONE.COMPLETE, icon: <CheckIcon aria-hidden="true" /> };
+}
+
+function PickChip({
+  pick,
+  back,
+  words,
+}: {
+  pick: AnsweredPick;
+  back: boolean;
+  words: WordsDrawer;
+}): React.JSX.Element {
+  const { tone, icon } = toneLook(back);
+
   return (
     <span
       className="ui-answer-pick inline-flex min-w-0 max-w-full items-center gap-icon-gap-compact"
       data-answer-pick=""
     >
-      <Badge tone={STATUS_TONE.COMPLETE} icon={<CheckIcon aria-hidden="true" />}>
+      <Badge tone={tone} icon={icon}>
         {words(pick.label)}
       </Badge>
       {pick.recommended ? (
@@ -44,7 +55,15 @@ function PickChip({ pick, words }: { pick: AnsweredPick; words: WordsDrawer }): 
   );
 }
 
-function Picks({ answered, words }: { answered: AnsweredAsk; words: WordsDrawer }): ReactNode {
+function Picks({
+  answered,
+  back,
+  words,
+}: {
+  answered: AnsweredAsk;
+  back: boolean;
+  words: WordsDrawer;
+}): ReactNode {
   if (answered.picks.length === 0) {
     return (
       <Badge tone={STATUS_TONE.NEUTRAL} icon={<CheckIcon aria-hidden="true" />}>
@@ -53,18 +72,17 @@ function Picks({ answered, words }: { answered: AnsweredAsk; words: WordsDrawer 
     );
   }
 
-  return answered.picks.map((pick) => <PickChip key={pick.label} pick={pick} words={words} />);
+  return answered.picks.map((pick) => (
+    <PickChip key={pick.label} pick={pick} back={back} words={words} />
+  ));
 }
 
-function Stamp({ answered }: { answered: AnsweredAsk }): React.JSX.Element {
-  const back = BACK_REPLIES.has(answered.reply);
+function Stamp({ answered, back }: { answered: AnsweredAsk; back: boolean }): React.JSX.Element {
+  const { tone, icon } = toneLook(back);
 
   return (
     <span className="ui-answer-stamp inline-flex max-w-full self-start" data-answer-stamp="">
-      <Badge
-        tone={back ? STATUS_TONE.NEUTRAL : STATUS_TONE.COMPLETE}
-        icon={back ? <Undo2Icon aria-hidden="true" /> : <CheckIcon aria-hidden="true" />}
-      >
+      <Badge tone={tone} icon={icon}>
         {answerWords(answered)}
       </Badge>
     </span>
@@ -125,9 +143,11 @@ function stamped(answered: AnsweredAsk): boolean {
 
 export function AnswerSummary({
   answered,
+  back = false,
   words = plainWords,
 }: {
   answered: AnsweredAsk;
+  back?: boolean | undefined;
   words?: WordsDrawer | undefined;
 }): React.JSX.Element | null {
   const picks = PICK_REPLIES.has(answered.reply);
@@ -142,10 +162,10 @@ export function AnswerSummary({
     >
       {picks ? (
         <div className="ui-answer-picks flex min-w-0 flex-wrap gap-tight-gap">
-          <Picks answered={answered} words={words} />
+          <Picks answered={answered} back={back} words={words} />
         </div>
       ) : null}
-      {stamp ? <Stamp answered={answered} /> : null}
+      {stamp ? <Stamp answered={answered} back={back} /> : null}
       <TickedSteps answered={answered} words={words} />
       <ValueRows answered={answered} />
     </div>
