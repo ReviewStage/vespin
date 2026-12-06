@@ -21,6 +21,12 @@ env:
       - extendedWaitUntil:
           visible: "Created by .*"
           timeout: 30000
+      - runFlow:
+          when:
+            visible: "Collapsed"
+          commands:
+            - tapOn: "Collapsed"
+            - waitForAnimationToEnd
       - tapOn:
           id: "inbox-tab"
       - extendedWaitUntil:
