@@ -14,13 +14,27 @@ import {
   sandboxFirewall,
 } from "../sandbox-firewall.js";
 
+const WORKSPACE = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE;
+
+const FOLDERS_TO_AGENT = [
+  `for folder in ${WORKSPACE}/*; do`,
+  `  if [ ! -e "$folder" ] || [ -L "$folder" ] || [ "$folder" = ${WORKSPACE}/lost+found ] || [ "$(stat -c %U "$folder")" = ${AGENT_USER} ]; then continue; fi`,
+  `  find "$folder" -xdev -depth ! -user ${AGENT_USER} -exec chown -h ${AGENT_USER} {} + || echo "$folder was not wholly handed to ${AGENT_USER}" >&2`,
+  "done",
+];
+
 export const WORKSPACE_TO_AGENT: CommandAsk = {
   command: "sudo",
   args: [
     "-n",
     "bash",
     "-c",
-    `chown ${AGENT_USER} ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE} && git config --system --add safe.directory '*'`,
+    [
+      "set -e",
+      `chown ${AGENT_USER} ${WORKSPACE}`,
+      "git config --system --add safe.directory '*'",
+      ...FOLDERS_TO_AGENT,
+    ].join("\n"),
   ],
 };
 
