@@ -24,6 +24,7 @@ export const MEMORY_PROVIDER = "memory";
 
 export const MEMORY_CALL = {
   CREATE: "create",
+  GET: "get",
   RESUME: "resume",
   DESTROY: "destroy",
   RUN: "run",
@@ -665,8 +666,11 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
 
           return { instance: { name }, instanceId: name };
         },
-        getById: async (_config, name) =>
-          state.sandboxes.has(name) ? { instance: { name }, instanceId: name } : null,
+        getById: async (_config, name) => {
+          refused(MEMORY_CALL.GET, name);
+
+          return state.sandboxes.has(name) ? { instance: { name }, instanceId: name } : null;
+        },
         list: async () =>
           [...state.sandboxes.keys()].map((name) => ({ instance: { name }, instanceId: name })),
         destroy: async (_config, name) => {
