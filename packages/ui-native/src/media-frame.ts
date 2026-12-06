@@ -1,7 +1,5 @@
 export const MEDIA_BOUNDS = { WIDTH: 280, HEIGHT: 360 } as const;
 
-const FAILED_WIDTH = 240;
-
 export interface MediaBounds {
   readonly WIDTH: number;
   readonly HEIGHT: number;
@@ -36,8 +34,4 @@ export function mediaFrame(
   const width = Math.min(natural.width, bounds.WIDTH, bounds.HEIGHT * aspectRatio);
 
   return { width, aspectRatio };
-}
-
-export function failedFrame(frame: MediaFrame): MediaFrame {
-  return { ...frame, width: Math.max(frame.width, FAILED_WIDTH) };
 }

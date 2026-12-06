@@ -394,13 +394,10 @@ export interface ShownMedia {
 }
 
 function shownSizeOf(
-  kind: ShownMediaKind,
   width: number | undefined,
   height: number | undefined,
 ): Pick<ShownMedia, "size"> {
-  if (kind !== SHOWN_MEDIA.PICTURE || width === undefined || height === undefined) return {};
-
-  return width > 0 && height > 0 ? { size: { width, height } } : {};
+  return width === undefined || height === undefined ? {} : { size: { width, height } };
 }
 
 export interface OriginPart {
@@ -1533,28 +1530,20 @@ function callItems(
             caption: "",
             label: each.name,
             kind: shownKindOf(each.picture.mediaType),
-            ...shownSizeOf(
-              shownKindOf(each.picture.mediaType),
-              each.picture.width,
-              each.picture.height,
-            ),
+            ...shownSizeOf(each.picture.width, each.picture.height),
           },
         ]
       : [],
   );
 
   const media: readonly ShownMedia[] = [
-    ...pictures.map(({ picture, caption, name }) => {
-      const kind = picture === undefined ? SHOWN_MEDIA.PICTURE : shownKindOf(picture.mediaType);
-
-      return {
-        id: picture?.id,
-        caption,
-        label: caption === "" ? name : caption,
-        kind,
-        ...shownSizeOf(kind, picture?.width, picture?.height),
-      };
-    }),
+    ...pictures.map(({ picture, caption, name }) => ({
+      id: picture?.id,
+      caption,
+      label: caption === "" ? name : caption,
+      kind: picture === undefined ? SHOWN_MEDIA.PICTURE : shownKindOf(picture.mediaType),
+      ...shownSizeOf(picture?.width, picture?.height),
+    })),
     ...recordedVideosOf(part.tool, part.output).map(({ picture, caption, name }) => ({
       id: picture.id,
       caption,
@@ -2491,7 +2480,7 @@ function chatShownMedia(files: readonly KeptChatFile[]): readonly ShownMedia[] {
       caption,
       label: caption === "" ? (file.name ?? CHAT_MEDIA_WORDS[kind]) : caption,
       kind,
-      ...shownSizeOf(kind, file.width, file.height),
+      ...shownSizeOf(file.width, file.height),
     };
   });
 }

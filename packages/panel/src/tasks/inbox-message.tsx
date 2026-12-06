@@ -37,7 +37,7 @@ import type { InboxCodeDoors } from "./inbox-code-card.js";
 import { inboxFileChips } from "./inbox-model.js";
 import {
   InboxPicture,
-  InboxPictureSizes,
+  InboxPictureFiles,
   InboxPictures,
   InboxPictureTile,
 } from "./inbox-pictures.js";
@@ -237,7 +237,7 @@ export function MessageWords({
   const besides = (at: number) => shown.beside.some((chip) => chip === marked.files[at]);
 
   return (
-    <InboxPictureSizes files={files}>
+    <InboxPictureFiles value={files}>
       <WordFilesContext value={named}>
         <CommentFiles
           itemId={itemId}
@@ -260,7 +260,7 @@ export function MessageWords({
         )}
         {viewer}
       </WordFilesContext>
-    </InboxPictureSizes>
+    </InboxPictureFiles>
   );
 }
 

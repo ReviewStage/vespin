@@ -1,5 +1,6 @@
 import type { FileChip } from "@repo/features/attachment-model";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
+import type { InboxMessage } from "@repo/features/inbox-wire";
 import { cssCustomProperties, joinRefs, PictureSetTile, useNearView } from "@repo/ui";
 import { PICTURE_STATE, type PictureState, usePicture } from "@repo/ui/picture-read";
 import { useQueries } from "@tanstack/react-query";
@@ -48,37 +49,9 @@ interface InboxPicturesDoor {
 
 const InboxPicturesContext = createContext<InboxPicturesDoor | undefined>(undefined);
 
-interface SizedFile {
-  readonly attachmentId: string;
-  readonly width?: number | undefined;
-  readonly height?: number | undefined;
-}
+type SizedFile = NonNullable<InboxMessage["files"]>[number];
 
-const NO_SIZES: ReadonlyMap<string, PictureSize> = new Map();
-
-const InboxPictureSizesContext = createContext(NO_SIZES);
-
-export function InboxPictureSizes({
-  files,
-  children,
-}: {
-  files: readonly SizedFile[];
-  children: ReactNode;
-}): React.JSX.Element {
-  const sizes = useMemo(
-    () =>
-      new Map(
-        files.flatMap((file) => {
-          const size = knownPictureSize(file.width, file.height);
-
-          return size === undefined ? [] : [[file.attachmentId, size] as const];
-        }),
-      ),
-    [files],
-  );
-
-  return <InboxPictureSizesContext value={sizes}>{children}</InboxPictureSizesContext>;
-}
+export const InboxPictureFiles = createContext<readonly SizedFile[]>([]);
 
 function viewerFile(picture: WalkedPicture, url: string): FileChip {
   const mediaType = url.slice("data:".length, url.indexOf(";"));
@@ -101,7 +74,8 @@ export function InboxPicture({
   name?: string | undefined;
 }): React.JSX.Element | null {
   const door = useContext(InboxPicturesContext);
-  const size = useContext(InboxPictureSizesContext).get(attachmentId);
+  const file = useContext(InboxPictureFiles).find((each) => each.attachmentId === attachmentId);
+  const size = knownPictureSize(file?.width, file?.height);
   const key = useId();
   const anchor = useRef<HTMLElement | null>(null);
   const [place, { near, height }] = useNearView();

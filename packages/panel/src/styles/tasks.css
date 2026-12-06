@@ -1666,23 +1666,18 @@ svg.lucide {
   width: 100%;
 }
 
-.transcript-pictures > .picture-block:not(:only-child) .picture-frame:has(> .picture-image) {
+.transcript-pictures
+  > .picture-block:not(:only-child)
+  .picture-frame:is(:has(> .picture-image), .picture-pending) {
   max-height: calc(100cqw * 4 / 3);
   overflow: clip;
 }
 
-.transcript-pictures > .picture-block:not(:only-child) .picture-image {
+.transcript-pictures > .picture-block:not(:only-child) :is(.picture-image, .picture-pending) {
   width: 100%;
   min-height: calc(100cqw / 2);
   object-fit: cover;
   object-position: top;
-}
-
-.transcript-pictures > .picture-block:not(:only-child) .picture-frame > .picture-pending {
-  width: 100%;
-  min-width: 0;
-  min-height: calc(100cqw / 2);
-  max-height: calc(100cqw * 4 / 3);
 }
 
 .editor-picture-drawn > .picture-block {

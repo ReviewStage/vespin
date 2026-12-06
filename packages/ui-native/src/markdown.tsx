@@ -76,13 +76,7 @@ import {
 import { MediaBox } from "./media-box.js";
 import { MediaCaption } from "./media-caption.js";
 import { MediaFailed } from "./media-failed.js";
-import {
-  COLUMN_BOUNDS,
-  failedFrame,
-  type MediaBounds,
-  type MediaSize,
-  mediaFrame,
-} from "./media-frame.js";
+import { COLUMN_BOUNDS, type MediaBounds, type MediaSize, mediaFrame } from "./media-frame.js";
 import { NativeText as Text } from "./native-text.js";
 import {
   LoaderImage,
@@ -1346,7 +1340,8 @@ export function Picture({
   const drawn = useRef<ComponentRef<typeof View>>(null);
   const show = usePictureView(uri, heard, drawn, caption === "" ? undefined : caption);
 
-  const frame = tileAspect === undefined ? mediaFrame(size ?? natural, bounds) : undefined;
+  const known = source === null ? undefined : (size ?? natural);
+  const frame = tileAspect === undefined ? mediaFrame(known, bounds) : undefined;
 
   const well = [
     styles.picture,
@@ -1365,7 +1360,7 @@ export function Picture({
 
   if (source === null) {
     return (
-      <MediaBox frame={frame === undefined ? undefined : failedFrame(frame)}>
+      <MediaBox frame={frame}>
         <HeldMenu acts={lead}>
           <MediaFailed
             line={MEDIA_READ_WORDS.PICTURE_FAILED}

@@ -20,7 +20,7 @@ import {
 } from "@repo/ui";
 import { PICTURE_STATE, type PictureState } from "@repo/ui/picture-read";
 import type { ReportedFailure, Unreported } from "@repo/ui/reported-failure";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties } from "react";
 import { FileTypeIcon } from "./tasks/file-type-icon.js";
 
 export const PICTURE_BLOCK_CLASS = "picture-block my-block-gap block w-fit max-w-full";
@@ -37,12 +37,7 @@ const PICTURE_SIZED_CLASS = "w-picture-box max-w-full aspect-picture-box";
 
 const PICTURE_SIZED_IMAGE_CLASS = `picture-image block h-auto ${PICTURE_SIZED_CLASS} object-contain`;
 
-const PICTURE_SIZED_PENDING_CLASS = {
-  [PICTURE_STATE.READING]: `picture-pending grid ${PICTURE_SIZED_CLASS} cursor-default place-items-center`,
-  [PICTURE_STATE.FAILED]: `picture-pending grid ${PICTURE_SIZED_CLASS} min-h-picture-failed-h min-w-picture-failed-w cursor-default place-items-center`,
-} as const;
-
-type PendingState = keyof typeof PICTURE_SIZED_PENDING_CLASS;
+const PICTURE_SIZED_PENDING_CLASS = `picture-pending grid ${PICTURE_SIZED_CLASS} cursor-default place-items-center`;
 
 export const OUTSIDE_GLYPH_CLASS = "mr-[0.25em] size-picture-glyph align-[-0.12em]";
 
@@ -95,42 +90,6 @@ function PictureImage({
       decoding="async"
       draggable={false}
     />
-  );
-}
-
-function PendingFrame({
-  size,
-  state,
-  children,
-}: {
-  size: PictureSize | undefined;
-  state: PendingState;
-  children: ReactNode;
-}): React.JSX.Element {
-  if (size === undefined) {
-    return (
-      <Card
-        as={CARD_ELEMENT.SPAN}
-        corner={CARD_CORNER.CONTROL}
-        padding={CARD_PADDING.FLUSH}
-        className={`picture-frame ${PICTURE_PENDING_CLASS}`}
-      >
-        {children}
-      </Card>
-    );
-  }
-
-  return (
-    <Card
-      as={CARD_ELEMENT.SPAN}
-      corner={CARD_CORNER.CONTROL}
-      padding={CARD_PADDING.FLUSH}
-      className={PICTURE_FRAME_CLASS}
-    >
-      <span className={PICTURE_SIZED_PENDING_CLASS[state]} style={sizedStyle(size)}>
-        {children}
-      </span>
-    </Card>
   );
 }
 
@@ -286,9 +245,15 @@ export function PictureBlock({
   if (state.kind === PICTURE_STATE.READING) {
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind}>
-        <PendingFrame size={size} state={PICTURE_STATE.READING}>
+        <Card
+          as={CARD_ELEMENT.SPAN}
+          corner={CARD_CORNER.CONTROL}
+          padding={CARD_PADDING.FLUSH}
+          className={`picture-frame ${size === undefined ? PICTURE_PENDING_CLASS : PICTURE_SIZED_PENDING_CLASS}`}
+          style={size === undefined ? undefined : sizedStyle(size)}
+        >
           <PictureStandIn state={PICTURE_STATE.READING} words={alt} />
-        </PendingFrame>
+        </Card>
         {said}
       </span>
     );
@@ -297,14 +262,19 @@ export function PictureBlock({
   if (state.kind === PICTURE_STATE.FAILED) {
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind}>
-        <PendingFrame size={size} state={PICTURE_STATE.FAILED}>
+        <Card
+          as={CARD_ELEMENT.SPAN}
+          corner={CARD_CORNER.CONTROL}
+          padding={CARD_PADDING.FLUSH}
+          className={`picture-frame ${PICTURE_PENDING_CLASS}`}
+        >
           <PictureStandIn
             state={PICTURE_STATE.FAILED}
             words={alt}
             onRetry={state.retry}
             failure={state.failure}
           />
-        </PendingFrame>
+        </Card>
         {said}
       </span>
     );
