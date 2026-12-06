@@ -138,7 +138,7 @@ const findEarliest = SqlSchema.findAll({
       db
         .select({ earliest: min(agentTable.createdAt) })
         .from(agentTable)
-        .where(and(ofWorkspace(organizationId, member), eq(agentTable.kind, AGENT_KIND.CODER))),
+        .where(ofWorkspace(organizationId, member)),
     ),
 });
 

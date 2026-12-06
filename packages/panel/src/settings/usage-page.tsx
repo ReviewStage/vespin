@@ -16,6 +16,7 @@ import { useHeld, workspaceMembersQuery, workspaceMembersRetryMutation } from ".
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { UsageActivitySection } from "./usage-activity.js";
+import { MonthSelectRow } from "./usage-by-day.js";
 import { UsageOverview, UsageOverviewSkeleton } from "./usage-overview.js";
 import { UsageTokenBreakdown, UsageTokenBreakdownSkeleton } from "./usage-token-breakdown.js";
 
@@ -44,12 +45,17 @@ function TokenSections({
 }): React.JSX.Element {
   const [month, setMonth] = useState<string | undefined>(undefined);
   const tokens = useQuery(billingTokensQuery(workspaceId, month, manages));
+  const current = useQuery(billingTokensQuery(workspaceId, undefined, manages));
+  const offered = month === undefined ? undefined : current.data;
 
   if (tokens.data === undefined) {
     return (
       <>
         {tokens.isError ? (
           <SettingsSection {...settingsSectionHead(SECTION.USAGE_OVERVIEW)}>
+            {offered === undefined || month === undefined ? null : (
+              <MonthSelectRow month={month} months={offered.months} onMonth={setMonth} />
+            )}
             <ReadFailed
               line={WORDS.TOKENS_READ_FAILED}
               surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
@@ -63,7 +69,7 @@ function TokenSections({
             <UsageTokenBreakdownSkeleton />
           </>
         )}
-        <UsageActivitySection workspaceId={workspaceId} month={month} manages={manages} />
+        <UsageActivitySection workspaceId={workspaceId} manages={manages} />
       </>
     );
   }
@@ -85,7 +91,7 @@ function TokenSections({
         answer={tokens.data}
         nameOf={nameOf}
       />
-      <UsageActivitySection workspaceId={workspaceId} month={month} manages={manages} />
+      <UsageActivitySection workspaceId={workspaceId} manages={manages} />
     </>
   );
 }

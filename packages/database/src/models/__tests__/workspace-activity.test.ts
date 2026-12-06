@@ -135,7 +135,7 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
   );
 
   it.effect(
-    "counts coding agents started by UTC day across a span, and names the first one's start, or one member's alone",
+    "counts coding agents started by UTC day across a span, and names the first agent of any kind's start, or one member's alone",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -157,6 +157,11 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
             .set({ createdAt: new Date(at) })
             .where(eq(agentTable.id, agent));
         }
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER, createdAt: new Date("2025-11-15T12:00:00Z") })
+          .where(eq(agentTable.id, yield* openAgentOnOwnTask(ada, acme)));
 
         const span = (member: string | null) =>
           workspaceAgentsStartedByDay(
@@ -180,11 +185,11 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
         assert.deepEqual(days(yield* span(grace)), new Map([["2026-11-04", 1]]));
         assert.deepEqual(
           yield* earliestWorkspaceAgent(acme, null),
-          new Date("2025-12-31T23:59:59Z"),
+          new Date("2025-11-15T12:00:00Z"),
         );
         assert.deepEqual(
-          yield* earliestWorkspaceAgent(acme, ada),
-          new Date("2026-06-01T00:00:00Z"),
+          yield* earliestWorkspaceAgent(acme, grace),
+          new Date("2025-12-31T23:59:59Z"),
         );
         assert.equal(yield* earliestWorkspaceAgent(yield* openWorkspace(ada), null), undefined);
       }),

@@ -59,14 +59,12 @@ function ActivitySkeleton(): React.JSX.Element {
 
 export function UsageActivitySection({
   workspaceId,
-  month,
   manages,
 }: {
   workspaceId: string;
-  month: string | undefined;
   manages: boolean;
 }): React.JSX.Element {
-  const activity = useQuery(billingActivityQuery(workspaceId, month, manages));
+  const activity = useQuery(billingActivityQuery(workspaceId, undefined, manages));
 
   if (activity.data === undefined && activity.isError) {
     return (

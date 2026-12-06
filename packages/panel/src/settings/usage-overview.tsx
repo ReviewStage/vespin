@@ -26,6 +26,7 @@ const WORDS = {
   PULL_REQUESTS_MERGED: "Pull requests merged",
   CACHE_HIT: "Cache hit rate",
   NO_PRIOR: "No month before to compare",
+  notCompared: (month: string) => `Couldn't compare with ${formatMonth(month)}`,
   UNREAD: "Couldn't be read",
   NO_INPUT: "No input tokens",
   UNKNOWN: "—",
@@ -44,12 +45,14 @@ interface MonthFigures {
 }
 
 interface PriorFigures {
+  readonly month: string | undefined;
   readonly figures: MonthFigures | undefined;
   readonly settled: boolean;
 }
 
 interface Overview {
   readonly shown: MonthFigures;
+  readonly priorMonth: string | undefined;
   readonly prior: MonthFigures | undefined;
 }
 
@@ -84,9 +87,11 @@ function againstPrior(
 
   if (recent === undefined) return WORDS.UNREAD;
 
-  if (overview.prior === undefined || prior === undefined) return WORDS.NO_PRIOR;
+  if (overview.priorMonth === undefined) return WORDS.NO_PRIOR;
 
-  return WORDS.against(formatTrendMove({ recent, prior }), overview.prior.month);
+  if (prior === undefined) return WORDS.notCompared(overview.priorMonth);
+
+  return WORDS.against(formatTrendMove({ recent, prior }), overview.priorMonth);
 }
 
 function shownCount(value: number | undefined): string {
@@ -151,13 +156,14 @@ function usePriorFigures(
   const tokensRead = tokens.data?.month === month ? tokens.data : undefined;
   const activityRead = activity.data?.month === month ? activity.data : undefined;
 
-  if (!offered) return { figures: undefined, settled: true };
+  if (!offered) return { month: undefined, figures: undefined, settled: true };
 
   const settled =
     (tokensRead !== undefined || tokens.isError) &&
     (activityRead !== undefined || activity.isError);
 
   return {
+    month,
     figures: tokensRead === undefined ? undefined : figuresOf(tokensRead, activityRead),
     settled,
   };
@@ -216,7 +222,7 @@ export function UsageOverview({
 
   const overview =
     activitySettled && prior.settled
-      ? { shown: figuresOf(answer, activityRead), prior: prior.figures }
+      ? { shown: figuresOf(answer, activityRead), priorMonth: prior.month, prior: prior.figures }
       : undefined;
 
   return (
