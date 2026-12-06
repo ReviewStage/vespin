@@ -17,7 +17,7 @@ import { KEEP_ACT, KEEP_SYMBOL } from "./keep-model.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import { MARK_SIZE, PRESS_SIZE, RADIUS_OFF_GRID, SPACE_OFF_GRID } from "./tokens/space.js";
 import { MONOSPACE_FONT, PROSE_SIZE, ROLE_SIZE } from "./tokens/type.js";
 
 const DRAFT_GLYPH = {
@@ -33,15 +33,19 @@ const MARK_LOOK = {
   [DRAFT_MARK.CODE]: { fontFamily: MONOSPACE_FONT, fontSize: ROLE_SIZE.ROW_LINE },
 } as const satisfies Record<DraftMark, TextStyle>;
 
-const BAR_PADDING = 6;
+const BAR_PADDING = SPACE_OFF_GRID.S1_5;
 
 const styles = StyleSheet.create({
-  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: RADIUS.BLOCK, overflow: "hidden" },
+  card: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: RADIUS_OFF_GRID.BLOCK,
+    overflow: "hidden",
+  },
   bar: {
     flexDirection: "row",
     alignItems: "center",
-    gap: SPACE.TIGHT + 2,
-    paddingHorizontal: SPACE.ROW,
+    gap: SPACE_OFF_GRID.S1_5,
+    paddingHorizontal: SPACE_OFF_GRID.S2_5,
     paddingVertical: BAR_PADDING,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
@@ -50,11 +54,11 @@ const styles = StyleSheet.create({
     minWidth: PRESS_SIZE,
     minHeight: PRESS_SIZE,
     marginVertical: -BAR_PADDING,
-    marginEnd: -SPACE.ROW,
+    marginEnd: -SPACE_OFF_GRID.S2_5,
     alignItems: "center",
     justifyContent: "center",
   },
-  body: { padding: SPACE.ROW },
+  body: { padding: SPACE_OFF_GRID.S2_5 },
 });
 
 const OPEN_WORD = "Open";

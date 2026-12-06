@@ -48,7 +48,7 @@ function UnderHead({ children }: { readonly children: ReactElement }) {
   return (
     <VStack
       alignment="leading"
-      modifiers={[padding({ leading: inset.lead - inset.dotted, top: SPACE.TIGHT })]}
+      modifiers={[padding({ leading: inset.lead - inset.dotted, top: SPACE.S1 })]}
     >
       {children}
     </VStack>
@@ -299,12 +299,12 @@ export function ThreadRow({
       id={id}
       trailingActions={acts}
       row={
-        <VStack alignment="leading" spacing={SPACE.TIGHT}>
+        <VStack alignment="leading" spacing={SPACE.S1}>
           {head}
           {shown.map((comment) => (
             <VStack key={comment.id} alignment="leading" spacing={0}>
               <UnderHead>
-                <HStack spacing={SPACE.TIGHT}>
+                <HStack spacing={SPACE.S1}>
                   <Text
                     modifiers={[
                       font({ textStyle: TYPE_ROLE.TIME, weight: "medium" }),

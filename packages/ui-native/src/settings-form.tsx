@@ -76,7 +76,14 @@ import { FOOTER_TONE, ListSection } from "./row-list.js";
 import { CHOICE_MARK, type ChoiceMark, markLook } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
+import {
+  GLYPH_GAP,
+  LEAD_COLUMN,
+  MARK_SIZE,
+  PRESS_SIZE,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { SYSTEM_COLOR, useSystemColors } from "./tokens/swipe-colors.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
@@ -88,11 +95,11 @@ export const FORM_SPACING = {
 
 export type FormSpacing = (typeof FORM_SPACING)[keyof typeof FORM_SPACING];
 
-const ACCOUNT_FACE_SIZE = 36;
+const ACCOUNT_FACE_SIZE = MARK_SIZE.ACCOUNT_FACE;
 
-const ROW_FACE_SIZE = ACCOUNT_FACE_SIZE - 8;
+const ROW_FACE_SIZE = MARK_SIZE.ROW_FACE;
 
-const ACCOUNT_HEAD_FACE_SIZE = 72;
+const ACCOUNT_HEAD_FACE_SIZE = MARK_SIZE.HEAD_FACE;
 
 export const PUSH_ROW_GOES = {
   PAGE: GLYPH.DISCLOSURE,
@@ -103,9 +110,9 @@ export type PushRowGoes = (typeof PUSH_ROW_GOES)[keyof typeof PUSH_ROW_GOES];
 
 const ROW_MORE_LABEL = "More";
 
-const ROW_MORE_REACH = 12;
+const ROW_MORE_REACH = SPACE.S3;
 
-const GLYPH_SIZE = 15;
+const GLYPH_SIZE = MARK_SIZE.SETTINGS_GLYPH;
 
 const VALUE_INK = { type: "hierarchical", style: "secondary" } as const;
 const GOES_INK = { type: "hierarchical", style: "tertiary" } as const;
@@ -169,7 +176,7 @@ function WordsAndEnd({ words, end }: { readonly words: ReactNode; readonly end: 
 
   return (
     <>
-      <VStack alignment="leading" spacing={SPACE.TIGHT}>
+      <VStack alignment="leading" spacing={SPACE.S1}>
         {words}
         {end}
       </VStack>
@@ -258,14 +265,14 @@ function HeadRow({ face, name, line, shownLine, detail, onPress, testId }: HeadR
 
   const drawn = (
     <HStack
-      spacing={SPACE.ROW + 2}
+      spacing={SPACE.S3}
       modifiers={[
         listRowBackground(colors.RAISED),
         SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
       ]}
     >
       {face}
-      <VStack alignment="leading" spacing={2}>
+      <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
         <Text
           modifiers={[
             font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
@@ -334,7 +341,7 @@ export function AccountHead({ name, email, picture, detail }: Omit<AccountRowPro
 
   return (
     <VStack
-      spacing={SPACE.TIGHT}
+      spacing={SPACE.S1}
       modifiers={[
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "center" }),
         listRowBackground(colors.GROUPED),
@@ -406,7 +413,7 @@ export function PushRow({ label, symbol, detail, goes, onPress, testId }: PushRo
   return (
     <PressedRow label={label} value={[detail]} onPress={onPress} testId={testId}>
       <HStack
-        spacing={SPACE.ROW}
+        spacing={SPACE_OFF_GRID.S2_5}
         modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
       >
         {symbol === undefined ? null : (
@@ -426,7 +433,7 @@ export function PushRow({ label, symbol, detail, goes, onPress, testId }: PushRo
   );
 }
 
-const ROW_PICTURE_SIDE = 28;
+const ROW_PICTURE_SIDE = MARK_SIZE.ROW_PICTURE;
 
 export function PictureRow({
   label,
@@ -457,7 +464,7 @@ export function PictureRow({
       disabled={off}
     >
       <HStack
-        spacing={SPACE.ROW}
+        spacing={SPACE_OFF_GRID.S2_5}
         modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
       >
         <WordsAndEnd
@@ -530,7 +537,7 @@ export function ToggleRow({
   if (link === undefined) return toggle;
 
   return (
-    <VStack alignment="leading" spacing={SPACE.ROW} modifiers={[ground]}>
+    <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5} modifiers={[ground]}>
       {toggle}
       <SwiftUIButton onPress={link.onPress} modifiers={[buttonStyle("plain")]}>
         <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT)]}>
@@ -586,7 +593,7 @@ export function LoadingRow({
   }
 
   return (
-    <HStack spacing={SPACE.ROW} modifiers={[listRowBackground(colors.RAISED)]}>
+    <HStack spacing={SPACE_OFF_GRID.S2_5} modifiers={[listRowBackground(colors.RAISED)]}>
       <ProgressView modifiers={[tint(colors.TEXT_MUTED)]} />
       <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{words}</Text>
     </HStack>
@@ -636,7 +643,7 @@ export function ScriptRow({
   return (
     <VStack
       alignment="leading"
-      spacing={SPACE.TIGHT}
+      spacing={SPACE.S1}
       modifiers={[listRowBackground(colors.RAISED), accessibilityElement("combine")]}
     >
       <Text modifiers={[foregroundStyle(colors.TEXT)]}>{name}</Text>
@@ -706,9 +713,9 @@ export function ActionRow({
 
   return (
     <SwiftUIButton role={role} onPress={onPress} modifiers={modifiers}>
-      <HStack spacing={SPACE.ROW} alignment="firstTextBaseline">
+      <HStack spacing={SPACE_OFF_GRID.S2_5} alignment="firstTextBaseline">
         {symbol === undefined ? null : <GlyphImage glyph={symbol} />}
-        <VStack alignment="leading" spacing={1}>
+        <VStack alignment="leading" spacing={0}>
           <Text modifiers={[alignmentGuide("listRowSeparatorLeading", 0)]}>{label}</Text>
           {detail === undefined ? null : (
             <Text
@@ -791,7 +798,7 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
           ]}
         >
           <HStack
-            spacing={SPACE.ROW}
+            spacing={SPACE_OFF_GRID.S2_5}
             modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
           >
             {option.mark ??
@@ -799,7 +806,7 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
               (option.symbol === undefined ? null : (
                 <Image {...glyphImage(option.symbol)} color={colors.TEXT_MUTED} />
               ))}
-            <VStack alignment="leading" spacing={2}>
+            <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
               <Text modifiers={[foregroundStyle(colors.TEXT)]}>{option.label}</Text>
               {option.hint === undefined ? null : (
                 <Text
@@ -852,11 +859,11 @@ export function WorkspacePickRows({ options, picked, onPick }: WorkspacePickRows
           ]}
         >
           <HStack
-            spacing={SPACE.ROW}
+            spacing={SPACE_OFF_GRID.S2_5}
             modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
           >
             <WorkspaceTile workspace={workspace} size={faceSize} />
-            <VStack alignment="leading" spacing={1}>
+            <VStack alignment="leading" spacing={0}>
               <Text modifiers={[foregroundStyle(off ? colors.TEXT_MUTED : colors.TEXT)]}>
                 {workspace.name}
               </Text>
@@ -911,11 +918,11 @@ export function PersonPickRows({ options, onPick }: PersonPickRowsProps) {
           ]}
         >
           <HStack
-            spacing={SPACE.ROW}
+            spacing={SPACE_OFF_GRID.S2_5}
             modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
           >
             <Avatar name={name} id={id} picture={picture} size={faceSize} />
-            <VStack alignment="leading" spacing={1}>
+            <VStack alignment="leading" spacing={0}>
               <Text modifiers={[foregroundStyle(off ? colors.TEXT_MUTED : colors.TEXT)]}>
                 {name}
               </Text>
@@ -987,7 +994,7 @@ export function MemberRow({
       selected={selection.selected}
     >
       <HStack
-        spacing={SPACE.ROW}
+        spacing={SPACE_OFF_GRID.S2_5}
         modifiers={[
           SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
           ...selection.fill,
@@ -996,7 +1003,7 @@ export function MemberRow({
         <Avatar name={name} picture={picture} size={faceSize} />
         <WordsAndEnd
           words={
-            <VStack alignment="leading" spacing={1}>
+            <VStack alignment="leading" spacing={0}>
               <Text
                 modifiers={[
                   foregroundStyle(colors.TEXT),
@@ -1040,7 +1047,7 @@ export function FollowerRow({ name, id, picture, role, machines, heard }: Follow
 
   return (
     <HStack
-      spacing={SPACE.ROW}
+      spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[
         listRowBackground(colors.RAISED),
         accessibilityElement("ignore"),
@@ -1084,7 +1091,7 @@ export function MenuRow({ label, symbol, lead, detail, value, acts }: MenuRowPro
   const glyphSize = useScaledSize(GLYPH_SIZE);
 
   const face = (
-    <HStack spacing={SPACE.ROW}>
+    <HStack spacing={SPACE_OFF_GRID.S2_5}>
       {lead === undefined ? (
         <Image {...glyphImage(symbol)} size={glyphSize} color={colors.TEXT_MUTED} />
       ) : (
@@ -1092,7 +1099,7 @@ export function MenuRow({ label, symbol, lead, detail, value, acts }: MenuRowPro
       )}
       <WordsAndEnd
         words={
-          <VStack alignment="leading" spacing={1}>
+          <VStack alignment="leading" spacing={0}>
             <Text modifiers={[foregroundStyle(colors.TEXT)]}>{label}</Text>
             {detail === undefined ? null : (
               <Text
@@ -1159,7 +1166,7 @@ export function NoteRow({
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
 
   const lines = (
-    <VStack alignment="leading" spacing={SPACE.TIGHT}>
+    <VStack alignment="leading" spacing={SPACE.S1}>
       <Text modifiers={[foregroundStyle(colors.TEXT)]}>{words}</Text>
       {detail === undefined ? null : (
         <Text
@@ -1182,7 +1189,7 @@ export function NoteRow({
 
   const content = (
     <HStack
-      spacing={SPACE.ROW}
+      spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
     >
       {harness !== undefined ? (
@@ -1280,7 +1287,7 @@ function SwipeRemove({
   );
 }
 
-const CONNECTION_MARK_SIZE = 24;
+const CONNECTION_MARK_SIZE = MARK_SIZE.CONNECTION;
 
 export interface ConnectionLine {
   readonly text: string;
@@ -1318,7 +1325,7 @@ export function ConnectionRow({
 
   const drawn = (
     <HStack
-      spacing={SPACE.ROW}
+      spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
     >
       {mark === undefined ? null : (
@@ -1335,7 +1342,7 @@ export function ConnectionRow({
       )}
       <WordsAndEnd
         words={
-          <VStack alignment="leading" spacing={SPACE.TIGHT}>
+          <VStack alignment="leading" spacing={SPACE.S1}>
             <Text modifiers={[foregroundStyle(colors.TEXT)]}>{name}</Text>
             {lines.map((line) =>
               line.problem === true ? (
@@ -1506,7 +1513,7 @@ export function AutomationRow({
 
   const content = (
     <HStack
-      spacing={SPACE.ROW}
+      spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[
         SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
         ...selection.fill,
@@ -1515,7 +1522,7 @@ export function AutomationRow({
       <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
       <WordsAndEnd
         words={
-          <VStack alignment="leading" spacing={SPACE.TIGHT}>
+          <VStack alignment="leading" spacing={SPACE.S1}>
             <Text modifiers={[foregroundStyle(ink), lineLimit(2)]}>{title}</Text>
             <Text
               modifiers={[

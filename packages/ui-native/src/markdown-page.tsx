@@ -8,7 +8,7 @@ import { PageHeader } from "./page-header.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { SPACE } from "./tokens/space.js";
 
-const WORDS_FRAME = { paddingHorizontal: SPACE.EDGE, paddingBottom: SPACE.PAGE } as const;
+const WORDS_FRAME = { paddingHorizontal: SPACE.S4, paddingBottom: SPACE.S5 } as const;
 
 type MarkdownPageProps = {
   readonly title: string;

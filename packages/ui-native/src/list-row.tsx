@@ -57,7 +57,12 @@ import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
 import { createContext, type ReactElement, type ReactNode, useContext, useState } from "react";
 import { PixelRatio, useColorScheme } from "react-native";
-import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
+import {
+  useAccessibilitySize,
+  useScaledSize,
+  useSizeScale,
+  useVoiceOver,
+} from "./accessibility.js";
 import { RowAsking, type RowQuestion } from "./asks.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
@@ -141,9 +146,11 @@ import {
   LEAD_COLUMN,
   type LeadColumn,
   MARK_SIZE,
+  PRESS_SIZE,
   RADIUS,
   ROW_INSET,
   SPACE,
+  SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import type { StatusTone } from "./tokens/status-tone.js";
 import { SYSTEM_COLOR, type SystemColor, useSystemColors } from "./tokens/swipe-colors.js";
@@ -456,7 +463,7 @@ export function rowPlacement(
           padding({ trailing: reach }),
           background(
             colors.SELECTED,
-            SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.SIDEBAR_ROW }),
+            SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.M }),
           ),
           padding({ trailing: -reach }),
           listRowSeparator("hidden"),
@@ -484,7 +491,7 @@ export function useKeptInsetSelection(id: string | undefined) {
           padding({ horizontal: across, vertical: KEPT_INSET_REACH }),
           background(
             colors.SELECTED,
-            SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.SIDEBAR_ROW }),
+            SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.M }),
           ),
           padding({ horizontal: -across, vertical: -KEPT_INSET_REACH }),
           listRowSeparator("hidden"),
@@ -529,7 +536,7 @@ export function LongPressMenu({
   if (filledGroups(groups).length === 0) return children;
 
   const tree = longPressTree(groups, title, colors, dark);
-  const card = SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.CARD });
+  const card = SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.L });
 
   return (
     <HStack
@@ -541,7 +548,7 @@ export function LongPressMenu({
           tree,
           false,
           (path) => menuPressAt(groups, path)?.(),
-          ground === undefined ? 0 : RADIUS.CARD,
+          ground === undefined ? 0 : RADIUS.L,
         ),
       ]}
     >
@@ -596,7 +603,7 @@ export function RowFrame({
   const choosing = useContext(RowChoosingContext);
   const pickedRows = useContext(RowPickedContext);
   const voiceOver = useVoiceOver();
-  const scale = useScaledSize(1);
+  const scale = useSizeScale();
   const dark = useColorScheme() === "dark";
   const swiped = [...trailingActions, ...leadingActions];
   const groups = menuGroups.filter(menuGroupFilled);
@@ -661,7 +668,7 @@ export function RowFrame({
       {pickedRows === undefined ? (
         row
       ) : (
-        <HStack spacing={SPACE.ROW}>
+        <HStack spacing={SPACE_OFF_GRID.S2_5}>
           {row}
           <HStack modifiers={pickedHere ? [] : [hidden(), accessibilityHidden(true)]}>
             <PickedCheck />
@@ -837,7 +844,7 @@ export function RowHead({
     after === undefined ? (
       titled
     ) : (
-      <HStack spacing={SPACE.TIGHT}>
+      <HStack spacing={SPACE.S1}>
         {titled}
         {after}
       </HStack>
@@ -847,7 +854,7 @@ export function RowHead({
     fit === undefined || stacked ? undefined : (
       <HStack
         spacing={0}
-        modifiers={[onGeometryChange(({ width }) => fit.onRoom(width - SPACE.ROW))]}
+        modifiers={[onGeometryChange(({ width }) => fit.onRoom(width - SPACE_OFF_GRID.S2_5))]}
       >
         <ZStack alignment="leading">
           {words}
@@ -863,13 +870,13 @@ export function RowHead({
             </Text>
           </HStack>
         </ZStack>
-        <Spacer minLength={SPACE.ROW} />
+        <Spacer minLength={SPACE_OFF_GRID.S2_5} />
       </HStack>
     );
 
   const line = (
-    <HStack spacing={SPACE.ROW} alignment={stacked ? "top" : "center"}>
-      <HStack spacing={SPACE.ROW} alignment="center">
+    <HStack spacing={SPACE_OFF_GRID.S2_5} alignment={stacked ? "top" : "center"}>
+      <HStack spacing={SPACE_OFF_GRID.S2_5} alignment="center">
         {fold}
         {mark === undefined ? null : (
           <HStack modifiers={[frame({ width: leadWidth })]}>{mark}</HStack>
@@ -878,7 +885,7 @@ export function RowHead({
       </HStack>
       {beside}
       {stacked ? (
-        <VStack alignment="leading" spacing={2}>
+        <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
           {titled}
           {after}
           {end}
@@ -971,12 +978,12 @@ function TaskLine({
   return (
     <HStack spacing={ROW_INSET.GUTTER} alignment={stacked ? "firstTextBaseline" : "center"}>
       <UnreadDot unread={unread} faded={done} />
-      <HStack spacing={SPACE.ROW} alignment={stacked ? "top" : "center"}>
+      <HStack spacing={SPACE_OFF_GRID.S2_5} alignment={stacked ? "top" : "center"}>
         <HStack modifiers={[frame({ width: leadWidth })]}>
           <HolderMark task={task} />
         </HStack>
         {stacked ? (
-          <VStack alignment="leading" spacing={2}>
+          <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
             {name}
             {end}
           </VStack>
@@ -1035,7 +1042,7 @@ function ThreadLine(props: ListRowProps & { readonly flush: boolean }) {
   return (
     <HStack spacing={ROW_INSET.GUTTER} alignment="center">
       <UnreadDot unread={false} />
-      <HStack spacing={SPACE.ROW} alignment="center">
+      <HStack spacing={SPACE_OFF_GRID.S2_5} alignment="center">
         <HStack modifiers={[frame({ width: leadWidth })]}>{null}</HStack>
         {text}
         <Spacer />
@@ -1200,10 +1207,10 @@ const NO_ASSIGNEE_HEARD = "No assignee";
 
 const BLOCKED_WORDS = "Blocked";
 
-const END_GAP = SPACE.TIGHT + 2;
+const END_GAP = SPACE_OFF_GRID.S1_5;
 
 const SPARED_GAP = {
-  [SPARED_MARK.BADGE]: SPACE.TIGHT,
+  [SPARED_MARK.BADGE]: SPACE.S1,
   [SPARED_MARK.AGENTS]: END_GAP,
   [SPARED_MARK.SUB_TASKS]: END_GAP,
 } as const satisfies Record<SparedMark, number>;
@@ -1262,7 +1269,7 @@ function TaskAgentsMark({ agents }: Pick<TaskRowProps, "agents">) {
 
 const RowDisclosedContext = createContext(false);
 
-const DISCLOSURE_CHEVRON_ROOM = 7;
+const DISCLOSURE_CHEVRON_ROOM = SPACE.S2;
 
 export function RowDisclosure({
   open,
@@ -1302,7 +1309,7 @@ export function RowDisclosure({
 
 const SUB_TASK_FOLD: FoldWords = { show: "Show sub-tasks", hide: "Hide sub-tasks" };
 
-const FOLD_TARGET = 44;
+const FOLD_TARGET = PRESS_SIZE;
 
 export function FoldChevron({
   fold,
@@ -1313,7 +1320,7 @@ export function FoldChevron({
 }) {
   const colors = useColors();
   const lead = useScaledSize(MARK_SIZE.LEAD);
-  const glyph = useScaledSize(MARK_SIZE.GLYPH - 4);
+  const glyph = useScaledSize(MARK_SIZE.SMALL_GLYPH);
   const target = Math.max(FOLD_TARGET, lead);
   const overhang = (target - lead) / 2;
 
@@ -1364,7 +1371,7 @@ export function StatusRing({
 
   const reach = {
     leading: edge,
-    trailing: SPACE.ROW,
+    trailing: SPACE_OFF_GRID.S2_5,
     vertical: (target - lead) / 2,
   };
 
@@ -1421,7 +1428,7 @@ export function foldActions(fold: RowFold | undefined, words: FoldWords): readon
 }
 
 export function useNestColumn(look: RowHeadLook = ROW_HEAD_LOOK.LIST): number {
-  return useScaledSize(look.column.width) + SPACE.ROW;
+  return useScaledSize(look.column.width) + SPACE_OFF_GRID.S2_5;
 }
 
 export function TaskRow(props: TaskRowProps) {
@@ -1436,8 +1443,7 @@ export function TaskRow(props: TaskRowProps) {
   const needsYou = props.needsYou ?? 0;
   const folds = foldActions(fold, props.foldWords ?? SUB_TASK_FOLD);
 
-  const indent =
-    depth * column + look.column.gutter + lead - (LEAD_COLUMN.ROW.gutter + LEAD_COLUMN.ROW.width);
+  const indent = depth * column + look.column.gutter + lead - LEAD_COLUMN.ROW.span;
 
   const agentsMarked = props.agents !== undefined && props.agents.kind !== TASK_AGENTS_STATUS.NONE;
 

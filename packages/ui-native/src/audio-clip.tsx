@@ -19,7 +19,14 @@ import { MediaFailed } from "./media-failed.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import {
+  LAYOUT_SIZE,
+  MARK_SIZE,
+  RADIUS,
+  RADIUS_OFF_GRID,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
 const CANNOT_PLAY = "This clip can't play here.";
@@ -36,28 +43,28 @@ const SECOND_MS = 1000;
 
 const GLIDE_SECONDS = TIME_STEP_SECONDS * 2;
 
-const BAR_HEIGHT = 4;
-const BAR_PRESS_HEIGHT = 28;
-
-const BUTTON_SIZE = 32;
-
 const styles = StyleSheet.create({
   strip: {
     width: "100%",
     flexDirection: "row",
     alignItems: "center",
-    gap: SPACE.ROW,
-    paddingVertical: SPACE.TIGHT * 2,
-    paddingHorizontal: SPACE.ROW,
-    borderRadius: 8,
+    gap: SPACE_OFF_GRID.S2_5,
+    paddingVertical: SPACE.S2,
+    paddingHorizontal: SPACE_OFF_GRID.S2_5,
+    borderRadius: RADIUS_OFF_GRID.BLOCK,
   },
   stacked: { flexWrap: "wrap" },
   stackedBar: { flexBasis: "100%" },
-  button: { alignItems: "center", justifyContent: "center", borderRadius: 999 },
-  barPress: { flex: 1, minWidth: 80, height: BAR_PRESS_HEIGHT, justifyContent: "center" },
-  bar: { height: BAR_HEIGHT, borderRadius: BAR_HEIGHT / 2, overflow: "hidden" },
+  button: { alignItems: "center", justifyContent: "center", borderRadius: RADIUS.PILL },
+  barPress: {
+    flex: 1,
+    minWidth: LAYOUT_SIZE.SCRUB_LEAST_WIDTH,
+    height: MARK_SIZE.SCRUB_PRESS,
+    justifyContent: "center",
+  },
+  bar: { height: MARK_SIZE.PROGRESS_BAR, borderRadius: RADIUS.PILL, overflow: "hidden" },
   fill: { width: "100%", height: "100%", transformOrigin: "left" },
-  unplayable: { justifyContent: "center", minHeight: BUTTON_SIZE + SPACE.TIGHT * 4 },
+  unplayable: { justifyContent: "center", minHeight: SPACE.S12 },
 });
 
 interface Playback {
@@ -102,7 +109,7 @@ function useGlide(at: number, duration: number, playing: boolean): Animated.Valu
 export function AudioClip({ source, label, onRetry }: AudioClipProps) {
   const colors = useColors();
   const large = useAccessibilitySize();
-  const buttonSize = useScaledSize(BUTTON_SIZE);
+  const buttonSize = useScaledSize(MARK_SIZE.ROUND_BUTTON);
   const glyphSize = useScaledSize(MARK_SIZE.GLYPH);
   const [barWidth, setBarWidth] = useState(0);
 
@@ -220,7 +227,7 @@ export function AudioClip({ source, label, onRetry }: AudioClipProps) {
           {ready ? (
             <Press
               onPress={toggle}
-              hitSlop={SPACE.TIGHT}
+              hitSlop={SPACE.S1}
               style={[
                 styles.button,
                 { width: buttonSize, height: buttonSize, backgroundColor: colors.SURFACE },

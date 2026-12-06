@@ -30,14 +30,22 @@ import {
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { toneColor, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
+import {
+  GLYPH_GAP,
+  LAYOUT_SIZE,
+  MARK_SIZE,
+  PRESS_SIZE,
+  RADIUS,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-const THUMBNAIL = { SIZE: 56, CORNER: 10 } as const;
+const THUMBNAIL = { SIZE: MARK_SIZE.THUMBNAIL, CORNER: RADIUS.M } as const;
 
-const DETACH_MARK = 9;
+const DETACH_MARK = MARK_SIZE.DETACH;
 
-const DETACH_INSET = SPACE.TIGHT;
+const DETACH_INSET = SPACE.S1;
 
 function detachWords(name: string): string {
   return `Remove ${name}`;
@@ -50,7 +58,7 @@ export type AttachedPicture = {
   readonly detail?: string | undefined;
 };
 
-const FILE_CHIP_WIDTH = 200;
+const FILE_CHIP_WIDTH = LAYOUT_SIZE.FILE_CHIP_WIDTH;
 
 function ignore() {}
 
@@ -65,9 +73,9 @@ function TextFileChip({
 
   return (
     <HStack
-      spacing={SPACE.TIGHT * 2}
+      spacing={SPACE.S2}
       modifiers={[
-        SwiftModifiers.padding({ leading: SPACE.ROW, trailing: SPACE.ROW + DETACH_MARK * 2 }),
+        SwiftModifiers.padding({ leading: SPACE_OFF_GRID.S2_5, trailing: SPACE_OFF_GRID.S7 }),
         frame({
           minHeight: THUMBNAIL.SIZE,
           maxHeight: THUMBNAIL.SIZE,
@@ -120,7 +128,7 @@ export function AttachedPictures({
 
   return (
     <ScrollView axes="horizontal" showsIndicators={false}>
-      <HStack spacing={SPACE.TIGHT * 2}>
+      <HStack spacing={SPACE.S2}>
         {pictures.map((picture) => (
           <ZStack
             key={picture.id}
@@ -170,7 +178,7 @@ export type SkillSuggestion = {
 
 const SUGGESTIONS_SHOWN = 4;
 
-const SUGGESTION_HEIGHT = PRESS_SIZE + 6;
+const SUGGESTION_HEIGHT = LAYOUT_SIZE.SUGGESTION_ROW;
 
 function SuggestionMark({
   glyph,
@@ -246,7 +254,7 @@ function SuggestionRow({
   return (
     <Button onPress={onPress} modifiers={[buttonStyle("plain"), accessibilityLabel(title)]}>
       <HStack
-        spacing={SPACE.ROW}
+        spacing={SPACE_OFF_GRID.S2_5}
         modifiers={[
           frame({
             minHeight: SUGGESTION_HEIGHT,
@@ -257,7 +265,7 @@ function SuggestionRow({
         ]}
       >
         <SuggestionMark glyph={glyph} mark={mark} />
-        <VStack alignment="leading" spacing={1}>
+        <VStack alignment="leading" spacing={0}>
           <Text
             modifiers={[
               font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "medium" }),
@@ -310,7 +318,7 @@ function MentionCrumbRow({ crumb }: { readonly crumb: MentionCrumb }) {
       ]}
     >
       <HStack
-        spacing={SPACE.TIGHT}
+        spacing={SPACE.S1}
         modifiers={[
           frame({
             minHeight: PRESS_SIZE,
@@ -390,7 +398,7 @@ export function MentionSuggestions({
   return (
     <VStack alignment="leading" spacing={0}>
       {head}
-      <VStack alignment="leading" spacing={SPACE.TIGHT}>
+      <VStack alignment="leading" spacing={SPACE.S1}>
         {groups.map((group) => (
           <VStack key={group.title} alignment="leading" spacing={0}>
             {crumb === undefined ? (
