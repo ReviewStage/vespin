@@ -3,7 +3,6 @@ import { Context, Effect, Schema, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import {
-  GEMINI_EVENT,
   GEMINI_SESSION_UPDATE,
   GEMINI_UPDATE,
   type GeminiNotification,
@@ -64,6 +63,7 @@ export interface LaunchTrace {
   ) => Effect.Effect<A, E, R>;
   readonly taken: Effect.Effect<void>;
   readonly prompted: Effect.Effect<void>;
+  readonly settled: Effect.Effect<void>;
   readonly observe: (message: RunnerMessage) => Effect.Effect<void>;
 }
 
@@ -73,6 +73,7 @@ const UNTRACED: LaunchTrace = {
   step: (_name, effect) => effect,
   taken: Effect.void,
   prompted: Effect.void,
+  settled: Effect.void,
   observe: () => Effect.void,
 };
 
@@ -138,10 +139,6 @@ function isModelOutput(message: RunnerMessage): boolean {
   return isGeminiNotification(message) && isGeminiModelOutput(message.params.update);
 }
 
-function isPromptEnded(message: RunnerMessage): boolean {
-  return "type" in message && message.type === GEMINI_EVENT.PROMPT_ENDED;
-}
-
 function isModelRequest(message: RunnerMessage): boolean {
   if (isGeminiNotification(message)) return isGeminiModelOutput(message.params.update);
 
@@ -186,6 +183,20 @@ function endPrompt(startup: Startup): void {
   startup.prompt = undefined;
 }
 
+function unansweredPrompt(startup: Startup): void {
+  startup.prompt?.setStatus({ code: SPAN_STATUS_ERROR, message: PROMPT_UNANSWERED });
+  endPrompt(startup);
+}
+
+function unansweredLaunch(startup: Startup): void {
+  unansweredPrompt(startup);
+
+  if (startup.firstRequest === undefined || startup.requested) return;
+  startup.requested = true;
+  startup.firstRequest.setStatus({ code: SPAN_STATUS_ERROR, message: PROMPT_UNANSWERED });
+  endStartup(startup);
+}
+
 function startedRequest(startup: Startup, message: RunnerMessage): boolean {
   if (startup.firstRequest === undefined || startup.requested || !isModelRequest(message))
     return false;
@@ -196,18 +207,7 @@ function startedRequest(startup: Startup, message: RunnerMessage): boolean {
 }
 
 function answeredPrompt(startup: Startup, message: RunnerMessage): boolean {
-  const { prompt } = startup;
-
-  if (prompt === undefined) return false;
-
-  if (isModelOutput(message)) {
-    endPrompt(startup);
-
-    return true;
-  }
-
-  if (!isPromptEnded(message)) return false;
-  prompt.setStatus({ code: SPAN_STATUS_ERROR, message: PROMPT_UNANSWERED });
+  if (startup.prompt === undefined || !isModelOutput(message)) return false;
   endPrompt(startup);
 
   return true;
@@ -292,13 +292,18 @@ function tracedLaunch(startup: Startup): LaunchTrace {
       startup.firstRequest = childSpan(startup, RUNNER_SPAN.FIRST_REQUEST);
     }),
     prompted: Effect.sync(() => {
-      endPrompt(startup);
+      unansweredPrompt(startup);
       startup.prompt = Sentry.startInactiveSpan({
         name: RUNNER_SPAN.FIRST_CHUNK,
         parentSpan: startup.span,
         attributes: startup.attributes,
         forceTransaction: true,
       });
+    }),
+    settled: Effect.suspend(() => {
+      unansweredLaunch(startup);
+
+      return Effect.asVoid(Effect.forkDetach(flushed));
     }),
     observe: (message) =>
       Effect.suspend(() =>
@@ -319,7 +324,7 @@ export const launchTrace = (
           (startup) =>
             Effect.andThen(
               Effect.sync(() => {
-                endPrompt(startup);
+                unansweredPrompt(startup);
                 endStartup(startup);
               }),
               flushed,
