@@ -984,7 +984,7 @@ export const DescriptionBody = memo(function DescriptionBody({
     [editedLinks],
   );
 
-  useDescriptionOutline(outline, scroller, body);
+  useDescriptionOutline(outline, scroller, body, task.id);
   const editorHandle = useRef<DescriptionEditorHandle | undefined>(undefined);
   const closedOn = useWordsKeptOnClose(task.id, editing.editor !== undefined, body, scroller);
   useTextRoom({

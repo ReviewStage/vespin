@@ -67,3 +67,32 @@ test("opens only the section holding the current heading, following a jump", () 
 
   expect(rows(container)).toEqual(["Goal", "Approach", "*Testing", "Fixtures"]);
 });
+
+test("reopens a section folded by hand once the reader comes back to it", () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+
+  const read = (current: string) =>
+    act(() =>
+      root.render(
+        createElement(DocumentOutline, {
+          headings: HEADINGS,
+          current,
+          label: "Sections",
+          onJump: () => undefined,
+        }),
+      ),
+    );
+
+  read("schema");
+  act(() =>
+    container.querySelector<HTMLElement>('[aria-label="Hide the parts of Approach"]')?.click(),
+  );
+  expect(rows(container)).toEqual(["Goal", "Approach", "Testing"]);
+  read("testing");
+  read("schema");
+
+  expect(rows(container)).toEqual(["Goal", "Approach", "*Schema", "Testing"]);
+});
