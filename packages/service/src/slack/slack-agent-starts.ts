@@ -45,6 +45,7 @@ import { TASK_STATUS } from "@repo/features/task-wire";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   EXCESS_KEYS,
+  escapeHtmlText,
   MESSAGE_CHANNEL,
   SLACK_LINE_BOUNDS,
   type SlackLineMetadata,
@@ -86,7 +87,6 @@ import {
   type SlackUpload,
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
-import { slackEscaped } from "./slack-markdown.js";
 import { slackSenderOf } from "./slack-sender.js";
 import { slackPostFiring } from "./slack-trigger.js";
 import { threadDmAt } from "./thread-dms.js";
@@ -407,7 +407,7 @@ const sharedFiles = Effect.fnUntraced(function* (
 function plainReply(text: string): SlackMessageContent {
   return {
     text,
-    blocks: [{ type: "section", text: { type: "mrkdwn", text: slackEscaped(text) } }],
+    blocks: [{ type: "section", text: { type: "mrkdwn", text: escapeHtmlText(text) } }],
   };
 }
 

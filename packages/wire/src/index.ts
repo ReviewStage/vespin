@@ -54,11 +54,7 @@ export {
 } from "./json.js";
 
 export { keepIdentity } from "./keep-identity.js";
-
-export { sha256Hex } from "./sha256-hex.js";
-
 export { LEGACY_APP_WORD, literalsReadingLegacy } from "./legacy-app-word.js";
-
 export {
   arrayReadingKnown,
   itemKind,
@@ -68,7 +64,6 @@ export {
   readingUnknownAs,
   strictReadSets,
 } from "./lenient-read.js";
-
 export {
   EXCESS_KEYS,
   type ExcessKeys,
@@ -78,10 +73,12 @@ export {
   type SchemaRead,
   type SchemaRefusal,
 } from "./schema-vocabulary.js";
+export { sha256Hex } from "./sha256-hex.js";
 
 export { type TaskFollowerWire, taskFollowerSchema } from "./task-follower.js";
 
 export { cutText } from "./text-cut.js";
+export { escapeHtml, escapeHtmlText, escapePattern } from "./text-escape.js";
 
 export {
   TURN_OPEN,

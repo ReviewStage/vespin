@@ -1,3 +1,4 @@
+import { escapeHtml } from "@repo/wire";
 import { AUTH_PAGE_ART } from "./generated/auth-page-art.js";
 import { LANDING_TONE } from "./landing-outcome.js";
 
@@ -19,27 +20,19 @@ export interface AuthPageDocument {
   readonly end?: string | undefined;
 }
 
-function escapedText(words: string): string {
-  return words
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
 export function authPageDocument(page: AuthPageDocument): string {
-  const title = escapedText(page.title);
+  const title = escapeHtml(page.title);
 
   const action =
     page.action === undefined
       ? ""
       : AUTH_PAGE_ART.ACTION.replace(AUTH_PAGE_ART.SLOT.ACTION_HREF, () =>
-          escapedText(page.action?.href ?? ""),
-        ).replace(AUTH_PAGE_ART.SLOT.ACTION_LABEL, () => escapedText(page.action?.label ?? ""));
+          escapeHtml(page.action?.href ?? ""),
+        ).replace(AUTH_PAGE_ART.SLOT.ACTION_LABEL, () => escapeHtml(page.action?.label ?? ""));
 
   const body = AUTH_PAGE_ART.MARKUP[page.mark][page.tone]
     .replace(AUTH_PAGE_ART.SLOT.TITLE, () => title)
-    .replace(AUTH_PAGE_ART.SLOT.DESCRIPTION, () => escapedText(page.description))
+    .replace(AUTH_PAGE_ART.SLOT.DESCRIPTION, () => escapeHtml(page.description))
     .replace(AUTH_PAGE_ART.SLOT.ACTION, () => action);
 
   return (

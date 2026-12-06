@@ -1,3 +1,4 @@
+import { escapeHtml } from "@repo/wire";
 export const DRAFT_KIND = {
   SLACK: "slack",
   EMAIL: "email",
@@ -155,14 +156,6 @@ function slackRuns(text: string): DraftRun[] {
   }
 
   return runs;
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
 }
 
 const COLLAPSED_SPACE = /(?<=[ \n]) /gu;

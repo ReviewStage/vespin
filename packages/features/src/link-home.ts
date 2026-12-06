@@ -1,3 +1,4 @@
+import { escapePattern } from "@repo/wire";
 export const LINK_HOST_ALIASES: readonly string[] = ["tryluke.dev"];
 
 const SCHEME_ALIASES: readonly string[] = ["tryluke"];
@@ -29,13 +30,9 @@ const APP_PROTOCOLS: ReadonlySet<string> = new Set(
   [LINK_HOME.APP_SCHEME, ...SCHEME_ALIASES].map((scheme) => `${scheme}:`),
 );
 
-function escapedPattern(literal: string): string {
-  return literal.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-
 export const LINK_HOME_PATTERN = `(?:${["https", LINK_HOME.APP_SCHEME, ...SCHEME_ALIASES]
-  .map(escapedPattern)
-  .join("|")}):\\/\\/(?:${[...HOSTS].map(escapedPattern).join("|")})`;
+  .map(escapePattern)
+  .join("|")}):\\/\\/(?:${[...HOSTS].map(escapePattern).join("|")})`;
 
 export function isAppLinkProtocol(protocol: string): boolean {
   return APP_PROTOCOLS.has(protocol);

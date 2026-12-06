@@ -1,10 +1,10 @@
 import type { SettledAgentTurn } from "@repo/database/models/writer";
 import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { TURN_STATUS } from "@repo/wire";
+import { escapeHtmlText, TURN_STATUS } from "@repo/wire";
 import { TURN_FAILURE } from "../core.js";
 import type { SlackBlock, SlackMessageContent } from "../slack/slack-bot.js";
-import { slackClipped, slackEscaped, slackMarkdownBlock } from "../slack/slack-markdown.js";
+import { slackClipped, slackMarkdownBlock } from "../slack/slack-markdown.js";
 
 const NOTIFICATION_CHARS = 2500;
 
@@ -31,14 +31,14 @@ export function runResultContent(
   words: string | undefined,
 ): SlackMessageContent {
   const outcome = outcomeOf(turn, words);
-  const heading = `*${slackEscaped(automationName)}*`;
+  const heading = `*${escapeHtmlText(automationName)}*`;
 
   const said: SlackBlock[] =
     outcome.words === undefined
       ? [
           {
             type: "section",
-            text: { type: "mrkdwn", text: `${heading}\n${slackEscaped(outcome.plain)}` },
+            text: { type: "mrkdwn", text: `${heading}\n${escapeHtmlText(outcome.plain)}` },
           },
         ]
       : [

@@ -1,4 +1,10 @@
-import { EXCESS_KEYS, isRecord, isWireArray, type UnparsedWireValue } from "@repo/wire";
+import {
+  EXCESS_KEYS,
+  escapePattern,
+  isRecord,
+  isWireArray,
+  type UnparsedWireValue,
+} from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Schema as EffectSchema, Result } from "effect";
 import { taskPicturesIn } from "./description-attachment-link.js";
@@ -160,10 +166,6 @@ export function withAgentEdit(
 
 const LIST_ITEM_LINE = /^\s*(?:[-*+]|\d{1,9}[.)])\s/u;
 
-function escapedPattern(word: string): string {
-  return word.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-
 interface Span {
   readonly from: number;
   readonly to: number;
@@ -180,7 +182,7 @@ function spansOf(text: string, find: string): readonly Span[] {
   const words = find.split(/\s+/u).filter((word) => word.length > 0);
 
   if (words.length === 0) return [];
-  const pattern = new RegExp(words.map(escapedPattern).join("\\s+"), "gu");
+  const pattern = new RegExp(words.map(escapePattern).join("\\s+"), "gu");
 
   return [...text.matchAll(pattern)].map((match) => ({
     from: match.index,

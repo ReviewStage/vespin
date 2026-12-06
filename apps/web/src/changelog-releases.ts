@@ -1,5 +1,6 @@
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { escapeHtml } from "@repo/wire";
 
 export const CHANGELOG_PATH = "/changelog";
 
@@ -184,13 +185,6 @@ export function changelogRoutes(releases: readonly Release[]): readonly Changelo
   return [...pages, ...singles];
 }
 
-const escapeXml = (value: string) =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-
 const withAbsoluteUrls = (html: string) =>
   html.replace(/(src|href)="\/(?!\/)/g, `$1="${SITE_ORIGIN}/`);
 
@@ -204,7 +198,7 @@ export function changelogFeed(releases: readonly Release[]): string {
 
     return [
       "    <item>",
-      `      <title>${escapeXml(releaseTitle(release))}</title>`,
+      `      <title>${escapeHtml(releaseTitle(release))}</title>`,
       `      <link>${url}</link>`,
       `      <guid isPermaLink="true">${url}</guid>`,
       `      <pubDate>${rssDate(release.date)}</pubDate>`,

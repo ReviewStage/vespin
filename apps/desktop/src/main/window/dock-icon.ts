@@ -1,6 +1,7 @@
 import { on } from "node:events";
 import path from "node:path";
 import type { DevBuildBadge } from "@repo/settings/dev-build";
+import { escapeHtml } from "@repo/wire";
 import { app, BrowserWindow, type NativeImage, nativeImage, nativeTheme } from "electron";
 
 const DOCK_ICON_FILES = {
@@ -18,14 +19,6 @@ const BAND = {
   PIXELS: 512,
 } as const;
 
-function escapeMarkup(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
 function bandedTilePage(tile: NativeImage, badge: DevBuildBadge): string {
   const { CANVAS, TILE_EDGE, TILE_SIDE, TOP, BASELINE, FONT_SIZE, PIXELS } = BAND;
   const image = `<image href="${tile.toDataURL()}" width="${CANVAS}" height="${CANVAS}"/>`;
@@ -34,8 +27,8 @@ function bandedTilePage(tile: NativeImage, badge: DevBuildBadge): string {
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CANVAS} ${CANVAS}" width="${PIXELS}" height="${PIXELS}" style="display:block">`,
     `<defs><mask id="tile" mask-type="alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="${CANVAS}" height="${CANVAS}">${image}</mask></defs>`,
     image,
-    `<g mask="url(#tile)"><rect x="${TILE_EDGE}" y="${TOP}" width="${TILE_SIDE}" height="${TILE_EDGE + TILE_SIDE - TOP}" fill="${escapeMarkup(badge.color)}"/>`,
-    `<text x="${CANVAS / 2}" y="${BASELINE}" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif" font-weight="700" font-size="${FONT_SIZE}" fill="#ffffff">${escapeMarkup(badge.label)}</text></g>`,
+    `<g mask="url(#tile)"><rect x="${TILE_EDGE}" y="${TOP}" width="${TILE_SIDE}" height="${TILE_EDGE + TILE_SIDE - TOP}" fill="${escapeHtml(badge.color)}"/>`,
+    `<text x="${CANVAS / 2}" y="${BASELINE}" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif" font-weight="700" font-size="${FONT_SIZE}" fill="#ffffff">${escapeHtml(badge.label)}</text></g>`,
     "</svg>",
   ].join("");
 
