@@ -110,7 +110,7 @@ const CHOICE_LEGEND = "Options";
 
 const NONE_VALUE = "\u0000none";
 
-export function useAskWords(): WordsDrawer {
+function useAskWords(): WordsDrawer {
   const openLink = useOpenLink();
   const link = useMentionLink();
 

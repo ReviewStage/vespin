@@ -1251,7 +1251,7 @@ export interface AnsweredPick {
   readonly recommended: boolean;
 }
 
-export interface AnsweredStep {
+interface AnsweredStep {
   readonly words: string;
   readonly ticked: boolean;
 }

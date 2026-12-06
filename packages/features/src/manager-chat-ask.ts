@@ -110,7 +110,7 @@ export type ChatThreadLine<Message, Item> =
       readonly resolve: ChatAskResolve;
     };
 
-export interface ChatThreadQuietLine {
+interface ChatThreadQuietLine {
   readonly kind: typeof CHAT_THREAD_LINE.QUIET;
   readonly key: string;
   readonly quiet: readonly ChatAskQuiet[];
