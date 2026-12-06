@@ -120,6 +120,7 @@ interface ShownFeet {
   opening: boolean;
   frame: number | undefined;
   veil: OpeningVeil | undefined;
+  width: number;
   readonly heights: Map<string, number>;
   readonly waiting: Set<() => void>;
 }
@@ -186,16 +187,26 @@ function veiledAtOpening(place: FootPlace | undefined): boolean {
   return place.feet.opening && !place.first && place.feet.veil !== undefined;
 }
 
+function forgetHeightsOffWidth(feet: ShownFeet, width: number) {
+  if (feet.width === width) return;
+
+  feet.width = width;
+  feet.heights.clear();
+}
+
 function useFootPlaces(keys: readonly string[], drawn: boolean) {
-  const { height: viewport } = useWindowDimensions();
+  const { width, height: viewport } = useWindowDimensions();
 
   const [feet] = useState<ShownFeet>(() => ({
     opening: true,
     frame: undefined,
     veil: { frame: undefined, appeared: new Set(), lifts: new Set() },
+    width,
     heights: new Map(),
     waiting: new Set(),
   }));
+
+  forgetHeightsOffWidth(feet, width);
 
   const places = useMemo(
     () => ({ first: { feet, first: true }, later: { feet, first: false } }),
