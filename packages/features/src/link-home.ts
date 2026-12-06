@@ -1,4 +1,5 @@
-import { escapePattern } from "@repo/wire";
+import { escapePattern } from "./text-escape.js";
+
 export const LINK_HOST_ALIASES: readonly string[] = ["tryluke.dev"];
 
 const SCHEME_ALIASES: readonly string[] = ["tryluke"];

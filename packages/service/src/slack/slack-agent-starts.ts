@@ -42,10 +42,10 @@ import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { startsLikePdf } from "@repo/features/media-signature";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
+import { escapeHtmlText } from "@repo/features/text-escape";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   EXCESS_KEYS,
-  escapeHtmlText,
   MESSAGE_CHANNEL,
   SLACK_LINE_BOUNDS,
   type SlackLineMetadata,

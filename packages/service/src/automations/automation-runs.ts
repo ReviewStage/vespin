@@ -39,6 +39,7 @@ import {
 } from "@repo/features/github-repositories-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
+import { escapeHtmlText } from "@repo/features/text-escape";
 import {
   TRIGGER_CATALOG,
   TRIGGER_PROVIDER,
@@ -46,7 +47,6 @@ import {
   triggerEventEntry,
 } from "@repo/features/trigger-catalog";
 import { failureKind } from "@repo/runtime/effect";
-import { escapeHtmlText } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";

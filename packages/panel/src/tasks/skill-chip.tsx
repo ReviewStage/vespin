@@ -9,9 +9,9 @@ import {
 } from "@repo/features/skill-mention";
 import { skillWord } from "@repo/features/skill-word";
 import { isSlashCommand } from "@repo/features/slash-command";
+import { escapeHtml } from "@repo/features/text-escape";
 import { afterPaint } from "@repo/ui/after-paint";
 import type { MarkdownComponents, MarkdownNodeProps } from "@repo/ui/markdown";
-import { escapeHtml } from "@repo/wire";
 import {
   createContext,
   type ReactNode,

@@ -1,4 +1,5 @@
-import { escapeHtml } from "@repo/wire";
+import { escapeHtml } from "./text-escape.js";
+
 export const DRAFT_KIND = {
   SLACK: "slack",
   EMAIL: "email",

@@ -1,6 +1,6 @@
-import { escapeHtml } from "@repo/wire";
 import { AUTH_PAGE_ART } from "./generated/auth-page-art.js";
 import { LANDING_TONE } from "./landing-outcome.js";
+import { escapeHtml } from "./text-escape.js";
 
 export const AUTH_PAGE_MARK = { VESPIN: "vespin", GOOGLE: "google", GITHUB: "github" } as const;
 

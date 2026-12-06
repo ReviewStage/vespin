@@ -1,4 +1,5 @@
-import { escapeHtmlText } from "@repo/wire";
+import { escapeHtmlText } from "@repo/features/text-escape";
+
 export function fencedWithin(text: string, room: number, cutMark: string): string {
   const fenced = escapeHtmlText(text);
 

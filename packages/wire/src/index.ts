@@ -78,7 +78,6 @@ export { sha256Hex } from "./sha256-hex.js";
 export { type TaskFollowerWire, taskFollowerSchema } from "./task-follower.js";
 
 export { cutText } from "./text-cut.js";
-export { escapeHtml, escapeHtmlText, escapePattern } from "./text-escape.js";
 
 export {
   TURN_OPEN,

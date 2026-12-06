@@ -21,11 +21,11 @@ import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/li
 import { fenceAfter } from "@repo/features/markdown-fence";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
+import { escapePattern } from "@repo/features/text-escape";
 import type { GitHubFailure } from "@repo/github";
 import { causeKind } from "@repo/runtime/effect";
 import {
   EXCESS_KEYS,
-  escapePattern,
   GITHUB_LINE_BOUNDS,
   GITHUB_LINE_EVENT,
   type GitHubLineMetadata,

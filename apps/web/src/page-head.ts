@@ -1,4 +1,4 @@
-import { escapeHtml, escapeHtmlText } from "@repo/wire";
+import { escapeHtml, escapeHtmlText } from "@repo/features/text-escape";
 import type { PageHead } from "./changelog-releases";
 
 export interface ImageSize {

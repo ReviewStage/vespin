@@ -1,6 +1,6 @@
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { escapeHtml } from "@repo/wire";
+import { escapeHtml } from "@repo/features/text-escape";
 
 export const CHANGELOG_PATH = "/changelog";
 

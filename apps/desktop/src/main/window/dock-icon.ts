@@ -1,7 +1,7 @@
 import { on } from "node:events";
 import path from "node:path";
+import { escapeHtml } from "@repo/features/text-escape";
 import type { DevBuildBadge } from "@repo/settings/dev-build";
-import { escapeHtml } from "@repo/wire";
 import { app, BrowserWindow, type NativeImage, nativeImage, nativeTheme } from "electron";
 
 const DOCK_ICON_FILES = {

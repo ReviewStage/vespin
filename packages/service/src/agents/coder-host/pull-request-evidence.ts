@@ -20,12 +20,11 @@ import {
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { escapeHtml, escapePattern } from "@repo/features/text-escape";
 import type { GitHubFailure } from "@repo/github";
 import {
   ACTION_RESULT_STATUS,
   EXCESS_KEYS,
-  escapeHtml,
-  escapePattern,
   LOWERCASE_UUID_PATTERN,
   repositoryParts,
   sha256Hex,

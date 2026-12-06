@@ -8,7 +8,7 @@ import {
   type IntegrationProvider,
 } from "@repo/features/integration-wire";
 import { LINK_SITE_LIST, type LinkSite, linkSiteName } from "@repo/features/link-site";
-import { escapeHtmlText } from "@repo/wire";
+import { escapeHtmlText } from "@repo/features/text-escape";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ProviderMark } from "../src/marks/provider-mark.js";
