@@ -1,17 +1,23 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
 import {
   createAutomation,
   recordAutomationRun,
   settleAutomationRun,
 } from "@repo/database/models/automation-store";
+import {
+  readManagerChatThread,
+  writeManagerChatMessage,
+} from "@repo/database/models/manager-chat-messages";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
 import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
-import { agentMessagesAnswerSchema } from "@repo/features/agent-wire";
+import { AGENT_KIND, agentMessagesAnswerSchema } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -31,9 +37,11 @@ import {
   inboxReadStateSchema,
   inboxTakenBackSchema,
 } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import type { WireBoundaryInput } from "@repo/wire";
-import { DateTime, Effect, Option, Result } from "effect";
+import { eq } from "drizzle-orm";
+import { Clock, DateTime, Effect, Option, Result } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
 import { answerInboxAsk, postInboxThread } from "../inbox/inbox-store.js";
@@ -454,6 +462,71 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           ],
         );
         assert.deepEqual((yield* waiting(undefined, other)).failedRuns, []);
+      }),
+  );
+
+  it.effect(
+    "a member's answer on a Manager's chat ask is their message in the ask's thread, with an id of its own the Manager hears it by",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, agent, post, message } = yield* openInbox(agentSessions);
+        const db = yield* Database;
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        yield* writeManagerChatMessage(owner, {
+          agentId: agent.id,
+          id: "a1b2c3d4",
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+          authorUserId: null,
+          authorName: "Chief of Staff",
+          text: "Here's the icon for sign-off.",
+          attachments: [],
+          inReplyTo: null,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: new Date(yield* Clock.currentTimeMillis),
+        });
+
+        const posted = yield* post({
+          key: "a1b2c3d4",
+          title: "App icon: sign off?",
+          body: "Here's the icon for sign-off.",
+          ask: {
+            type: INBOX_ASK.DECIDE,
+            options: [{ label: "Approve the icon" }, { label: "Request changes" }],
+          },
+        });
+
+        assert.ok(Result.isSuccess(posted));
+        const askId = posted.success.thread?.[0]?.id ?? assert.fail("the ask was not written");
+
+        const answered = yield* message(posted.success.id, {
+          text: "Ship it.",
+          clientKey: randomUUID(),
+          attachments: [],
+          answers: { ask: askId, reply: INBOX_REPLY.CHOSE, choices: ["Approve the icon"] },
+        });
+
+        assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
+        const thread = yield* readManagerChatThread(owner, agent.id, "a1b2c3d4");
+        const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
+        assert.ok(said !== undefined, JSON.stringify(thread));
+
+        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
+
+        assert.deepEqual(
+          { text: said.text, inThread: said.threadRoot, fromInbox: said.inboxMessageId !== null },
+          { text: "Ship it.", inThread: "a1b2c3d4", fromInbox: true },
+        );
+        assert.ok(heard.includes(`message ${said.id} in thread a1b2c3d4:`), heard);
+        assert.ok(heard.includes('Answering your ask \\"App icon: sign off?\\": Chose'), heard);
       }),
   );
 

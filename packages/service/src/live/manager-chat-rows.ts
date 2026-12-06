@@ -13,7 +13,7 @@ import {
   type ManagerChatAttachment,
   type ManagerChatAuthor,
 } from "@repo/features/manager-chat-live";
-import { sql } from "drizzle-orm";
+import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 const REACTION_ORDER = sql`array[${sql.join(
@@ -81,6 +81,13 @@ function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof
   )`;
 }
 
+export function settlesAsk(itemId: SQLWrapper, clientKey: SQLWrapper): SQL<boolean> {
+  return sql<boolean>`(${itemId} is not null and exists (
+    select 1 from ${inboxItem}
+    where ${inboxItem.id} = ${itemId} and ${inboxItem.answerKey} = ${clientKey}
+  ))`;
+}
+
 export const SLACK_MIRRORED = sql<boolean>`exists (
   select 1 from ${slackAgentThread}
   where ${slackAgentThread.agentId} = ${chatColumns.agentId}
@@ -116,7 +123,11 @@ export function managerChatMessageColumns(userId: string) {
   } as const;
 }
 
-const reply = chatColumnsOf(alias(inboxMessage, "reply"));
+const REPLY_TABLE = alias(inboxMessage, "reply");
+
+const reply = chatColumnsOf(REPLY_TABLE);
+
+const SAID_REPLY = sql`not ${settlesAsk(REPLY_TABLE.itemId, REPLY_TABLE.clientKey)}`;
 
 const REPLIES = sql`${inboxMessage} as ${sql.identifier("reply")}`;
 
@@ -140,6 +151,7 @@ function replierListOf<Value>(field: (typeof REPLIER_LIST)[keyof typeof REPLIER_
       from ${REPLIES}
       where ${reply.agentId} = ${chatColumns.agentId}
         and ${reply.threadRoot} = ${chatColumns.id}
+        and ${SAID_REPLY}
       group by case
         when ${reply.authorKind} = ${MANAGER_CHAT_AUTHOR.AGENT} then ''
         else coalesce(${reply.authorUserId}, ${reply.authorName})
@@ -172,6 +184,7 @@ export function managerChatThreadColumns(summarized: boolean) {
         select count(*)::int from ${REPLIES}
         where ${reply.agentId} = ${chatColumns.agentId}
           and ${reply.threadRoot} = ${chatColumns.id}
+          and ${SAID_REPLY}
       )`,
       replierKinds: replierListOf<ManagerChatAuthor>(REPLIER_LIST.KINDS),
       replierUserIds: replierListOf<string | null>(REPLIER_LIST.USER_IDS),
@@ -193,6 +206,7 @@ export function managerChatThreadColumns(summarized: boolean) {
         select max(${reply.createdAt}) from ${REPLIES}
         where ${reply.agentId} = ${chatColumns.agentId}
           and ${reply.threadRoot} = ${chatColumns.id}
+          and ${SAID_REPLY}
       )`,
     },
   } as const;
