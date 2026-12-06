@@ -73,7 +73,7 @@ export function ThreadReplies({
     <Press
       accessibilityRole="button"
       accessibilityLabel={heard.join(", ")}
-      hitSlop={{ top: MESSAGE_FOOT.PRESS_REACH, bottom: MESSAGE_FOOT.PRESS_REACH }}
+      hitSlop={{ bottom: MESSAGE_FOOT.PRESS_REACH }}
       style={styles.summary}
       onPress={() => onOpen(thread.root)}
     >
