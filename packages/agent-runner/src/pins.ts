@@ -48,7 +48,7 @@ export const CODEX_PIN = {
 } as const;
 
 export const CURSOR_SDK_PIN = {
-  VERSION: "1.5.4",
+  VERSION: "1.5.5",
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/cursor-sdk`,
   ENTRY: "node_modules/@cursor/sdk/dist/esm/index.js",
 } as const;
@@ -163,7 +163,7 @@ export const NODE_MAC_PIN: AgentToolPin = {
 const HOST_CLI_VERSION = {
   CLAUDE_CODE: "0.3.336",
   CODEX: "0.174.0",
-  CURSOR_SDK: "1.5.4",
+  CURSOR_SDK: "1.5.5",
   GH: "2.103.3",
 } as const;
 
@@ -204,8 +204,8 @@ export const CURSOR_SDK_MAC_PIN: AgentToolPin = {
   NAME: "cursor-sdk",
   VERSION: HOST_CLI_VERSION.CURSOR_SDK,
   ARCHIVE: npmArchive("@cursor/sdk", `sdk-${HOST_CLI_VERSION.CURSOR_SDK}.tgz`),
-  SHA256: "3d9e98efc01c05a174806b6453ed6e82a228930402cb9fc1ed794230cdf25659",
-  BYTES: 5_320_522,
+  SHA256: "a9d041aef6fd154c2ec1f9c58334767db323823838c6f881db28b8c8db302b95",
+  BYTES: 5_398_578,
   ROOT: "package",
   MEMBERS: ["package.json", "dist"],
   BINARY: "dist/esm/index.js",
@@ -215,15 +215,15 @@ export const CURSOR_SDK_MAC_PIN: AgentToolPin = {
     "node_modules/@cursor/sdk-darwin-arm64/bin/cursorsandbox",
   ],
   FILES: {
-    "dist/esm/index.js": "798eb5cd61c37629341d467f12b76c441806ac66a87b8088351279bcf340a922",
+    "dist/esm/index.js": "de20b3b418c56aa4d06fb5e0d4f2c1972091f726957fb7752cd228911a6e5436",
     "node_modules/@cursor/sdk-darwin-arm64/bin/rg":
-      "eb25343d253d4ffe9a2b7ff2cc51e0f5164be00e72907a131f4450b3aaf79403",
+      "6eb125934d6b0803376f6cc1a107710f55fc2a4ad63f44b27d1761b4e98e8f00",
     "node_modules/@cursor/sdk-darwin-arm64/bin/cursorsandbox":
-      "2621adbdf9269971f2407d0496d4babf4ef574cb46e0ecb88948df7977de1adf",
+      "bd30d20f385a180664ea14b343285381f533deed008f05994726d9298981a563",
     "node_modules/@cursor/sdk-darwin-arm64/vendor/tree-sitter/binding.node":
-      "e7f91680dc4f5619f310be37671a09a44a9c5a4223d90843ed6c2c8586dfa14c",
+      "567da2f4213b211b832d2c1c78e179111933e8da28342ad1754129f79ec72386",
     "node_modules/@cursor/sdk-darwin-arm64/vendor/tree-sitter-bash/binding.node":
-      "fca239bbead668c883a93660b7b10778c26a6940de1eb3e6e27bfa9090869ca8",
+      "37f335d4a173b7c997c88ba21a7eea3ca55ea06b2e5b3126d3a3669ca717672c",
   },
   PARTS: [
     {
@@ -231,8 +231,8 @@ export const CURSOR_SDK_MAC_PIN: AgentToolPin = {
         "@cursor/sdk-darwin-arm64",
         `sdk-darwin-arm64-${HOST_CLI_VERSION.CURSOR_SDK}.tgz`,
       ),
-      SHA256: "855759f7221c9ca2adb086143c3dca1ad841d7add3747719b389934dcb226e05",
-      BYTES: 3_524_337,
+      SHA256: "30ddcf4c3819ef569fff0fcf923901bf32c80f18647c5ef3c05bc8e3b72e8201",
+      BYTES: 3_524_327,
       ROOT: "package",
       INTO: "node_modules/@cursor/sdk-darwin-arm64",
     },
