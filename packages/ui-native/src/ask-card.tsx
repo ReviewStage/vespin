@@ -19,7 +19,6 @@ import {
   accessibilityIdentifier,
   accessibilityLabel,
   accessibilityValue,
-  background,
   buttonStyle,
   fixedSize,
   foregroundStyle,
@@ -31,7 +30,6 @@ import {
   minimumScaleFactor,
   onGeometryChange,
   padding,
-  strokeBorder,
   textFieldStyle,
   textSelection,
 } from "@expo/ui/swift-ui/modifiers";
@@ -53,6 +51,7 @@ import { Pressable } from "react-native";
 import { ASK_ACTS_LAYOUT, askActsLayout } from "./ask-acts-fit-model.js";
 import { AskNote } from "./ask-note.js";
 import { BUTTON_LOOK, Button } from "./button.js";
+import { Card, cardLook } from "./card.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { heldValue, useHeldValue } from "./held-value.js";
@@ -62,24 +61,14 @@ import { PickedCheck } from "./picked-check.js";
 import { useSteppedBack } from "./stepped-back.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import {
-  GLYPH_GAP,
-  MARK_SIZE,
-  PRESS_SIZE,
-  RADIUS,
-  ROW_INSET,
-  SPACE,
-  SPACE_OFF_GRID,
-} from "./tokens/space.js";
+import { CARD_SIZE, GLYPH_GAP, MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const RESOLVE_ASK_ID = "resolve-ask";
 
-const ROW_SIDE = { BARE: 0, CARDED: SPACE_OFF_GRID.S3_5 } as const;
+const ROW_SIDE = { BARE: 0, CARDED: CARD_SIZE.PADDING } as const;
 
 const ROW_VERTICAL = ROW_INSET.VERTICAL;
-
-const HAIRLINE = 0.5;
 
 const OPEN_ASK_CARD_ID = "open-ask-card";
 
@@ -90,19 +79,6 @@ export const ASK_GLYPH = {
   [INBOX_ASK.DO]: GLYPH.DO,
   [INBOX_ASK.ANSWER]: GLYPH.ANSWER,
 } as const satisfies Record<InboxAsk["type"], Glyph>;
-
-function cardLook(colors: ReturnType<typeof useColors>) {
-  return [
-    background(colors.CARD, SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.L })),
-    strokeBorder({
-      content: colors.CHIP_EDGE,
-      // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-      shape: "roundedRectangle",
-      cornerRadius: RADIUS.L,
-      style: { lineWidth: HAIRLINE },
-    }),
-  ];
-}
 
 export const ROW_MARK = {
   BARE: "bare",
@@ -141,7 +117,7 @@ export function useRowMarkWidth(mark: RowMark, fallback: number) {
 function useWordsInset() {
   const side = useContext(AskRowSide);
 
-  return { BARE: side, MARKED: side + MARK_SIZE.LEAD + SPACE_OFF_GRID.S2_5 };
+  return { BARE: side, MARKED: side + MARK_SIZE.LEAD + GLYPH_GAP.ROW };
 }
 
 function CardDivider({ inset }: { readonly inset: number }) {
@@ -185,8 +161,6 @@ export type AskStep = {
   readonly code: readonly string[];
 };
 
-const TAG_EDGE = 1;
-
 const TAG_SMALLEST = 0.5;
 
 export function AskRows({
@@ -200,8 +174,7 @@ export function AskRows({
 }) {
   const colors = useColors();
   const side = carded ? ROW_SIDE.CARDED : ROW_SIDE.BARE;
-  const inset = marked ? side + MARK_SIZE.LEAD + SPACE_OFF_GRID.S2_5 : side;
-  const card = cardLook(colors);
+  const inset = marked ? side + MARK_SIZE.LEAD + GLYPH_GAP.ROW : side;
 
   return (
     <AskRowSide.Provider value={side}>
@@ -210,7 +183,7 @@ export function AskRows({
         spacing={0}
         modifiers={[
           frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-          ...(carded ? card : []),
+          ...(carded ? cardLook(colors) : []),
         ]}
       >
         {children.map((child, index) => (
@@ -230,19 +203,12 @@ export function RecommendedTag() {
   return (
     <Text
       modifiers={[
-        font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
+        font({ textStyle: TYPE_ROLE.TIME }),
         foregroundStyle(colors.TEXT_MUTED),
         lineLimit(1),
         minimumScaleFactor(TAG_SMALLEST),
         layoutPriority(1),
-        padding({ horizontal: SPACE.S1 }),
-        strokeBorder({
-          content: colors.CHIP_EDGE,
-          // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-          shape: "roundedRectangle",
-          cornerRadius: RADIUS.S,
-          style: { lineWidth: TAG_EDGE },
-        }),
+        fixedSize({ horizontal: true, vertical: false }),
       ]}
     >
       {RECOMMENDED}
@@ -267,7 +233,7 @@ export function AskActs({
         ? BUTTON_LOOK.PROMINENT
         : act.quiet === true
           ? BUTTON_LOOK.PLAIN
-          : BUTTON_LOOK.BORDERED;
+          : BUTTON_LOOK.OUTLINED;
 
     const button = (
       <Button
@@ -324,6 +290,25 @@ export function AskActs({
   );
 }
 
+function AskHeadWords({ glyph, words }: { readonly glyph: Glyph; readonly words: string }) {
+  const colors = useColors();
+
+  return (
+    <HStack spacing={GLYPH_GAP.ROW} alignment="firstTextBaseline">
+      <Image {...glyphImage(glyph)} size={MARK_SIZE.GLYPH} color={colors.ACCENT} />
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.ROW_LEAD }),
+          foregroundStyle(colors.TEXT),
+          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        ]}
+      >
+        {words}
+      </Text>
+    </HStack>
+  );
+}
+
 export function OpenAskCard({
   glyph,
   title,
@@ -339,19 +324,8 @@ export function OpenAskCard({
   readonly replies?: ReactNode;
   readonly children: ReactNode;
 }) {
-  const colors = useColors();
-
   return (
-    <VStack
-      alignment="leading"
-      spacing={SPACE_OFF_GRID.S2_5}
-      modifiers={[
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        padding({ all: ROW_SIDE.CARDED }),
-        ...cardLook(colors),
-        accessibilityIdentifier(OPEN_ASK_CARD_ID),
-      ]}
-    >
+    <Card modifiers={[accessibilityIdentifier(OPEN_ASK_CARD_ID)]}>
       <SwiftUIButton
         onPress={onOpen}
         modifiers={[
@@ -361,23 +335,12 @@ export function OpenAskCard({
           SwiftModifiers.accessibilityHint(OPENS_THREAD_HINT),
         ]}
       >
-        <HStack spacing={GLYPH_GAP.ROW} alignment="firstTextBaseline">
-          <Image {...glyphImage(glyph)} size={MARK_SIZE.GLYPH} color={colors.ACCENT} />
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_LEAD }),
-              foregroundStyle(colors.TEXT),
-              frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-            ]}
-          >
-            {title}
-          </Text>
-        </HStack>
+        <AskHeadWords glyph={glyph} words={title} />
       </SwiftUIButton>
       {children}
       {note === undefined ? null : <AskNote words={note} />}
       {replies}
-    </VStack>
+    </Card>
   );
 }
 
@@ -386,44 +349,61 @@ export type AskResolve = {
   readonly onPress: () => void;
 };
 
+export type AskHead = {
+  readonly glyph: Glyph;
+  readonly words: string;
+};
+
 export function ResolvableAsk({
+  head,
   resolve,
   children,
 }: {
+  readonly head: AskHead;
   readonly resolve: AskResolve | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
 
-  if (resolve === undefined) return children;
-
   return (
-    <HStack alignment="top" spacing={0}>
-      <VStack
-        alignment="leading"
-        modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
-      >
-        {children}
-      </VStack>
-      <SwiftUIButton
-        onPress={resolve.onPress}
-        modifiers={[
-          buttonStyle("plain"),
-          accessibilityLabel(resolve.label),
-          accessibilityIdentifier(RESOLVE_ASK_ID),
-        ]}
-      >
-        <Image
-          {...glyphImage(GLYPH.CLOSE)}
-          size={MARK_SIZE.GLYPH}
-          color={colors.TEXT_MUTED}
+    <VStack
+      alignment="leading"
+      spacing={CARD_SIZE.GAP}
+      modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
+    >
+      <HStack spacing={GLYPH_GAP.ROW}>
+        <VStack
           modifiers={[
-            frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE, alignment: "top" }),
-            SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+            SwiftModifiers.accessibilityElement("combine"),
+            accessibilityLabel(head.words),
+            accessibilityAddTraits(["isHeader"]),
           ]}
-        />
-      </SwiftUIButton>
-    </HStack>
+        >
+          <AskHeadWords glyph={head.glyph} words={head.words} />
+        </VStack>
+        {resolve === undefined ? null : (
+          <SwiftUIButton
+            onPress={resolve.onPress}
+            modifiers={[
+              buttonStyle("plain"),
+              accessibilityLabel(resolve.label),
+              accessibilityIdentifier(RESOLVE_ASK_ID),
+            ]}
+          >
+            <Image
+              {...glyphImage(GLYPH.CLOSE)}
+              size={MARK_SIZE.GLYPH}
+              color={colors.TEXT_MUTED}
+              modifiers={[
+                frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE, alignment: "trailing" }),
+                SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+              ]}
+            />
+          </SwiftUIButton>
+        )}
+      </HStack>
+      {children}
+    </VStack>
   );
 }
 
@@ -480,7 +460,7 @@ function StepRow({
 
   return (
     <HStack
-      spacing={SPACE_OFF_GRID.S2_5}
+      spacing={GLYPH_GAP.ROW}
       alignment="top"
       modifiers={[
         padding(rowPadding),
@@ -496,7 +476,7 @@ function StepRow({
           <TickMark ticked={ticked} />
         </SwiftUIButton>
       )}
-      <HostedRoomInset inset={rowPadding.horizontal * 2 + SPACE_OFF_GRID.S2_5 + tick.width}>
+      <HostedRoomInset inset={rowPadding.horizontal * 2 + GLYPH_GAP.ROW + tick.width}>
         <HostedViews matchContents={{ vertical: true }}>
           <Pressable accessible={false} onPress={onPress}>
             <Markdown
@@ -528,7 +508,7 @@ export function StepList({
   readonly onOpenLink: (address: string) => void;
 }) {
   return (
-    <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5}>
+    <VStack alignment="leading" spacing={CARD_SIZE.GAP}>
       {steps.length === 0 ? null : (
         <AskRows marked carded={onToggle === undefined}>
           {steps.map((step, index) => (
@@ -659,7 +639,7 @@ function SelectOptionRow({
       ]}
     >
       <HStack
-        spacing={SPACE_OFF_GRID.S1_5}
+        spacing={SPACE.S2}
         modifiers={[
           padding(rowPadding),
           SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
@@ -732,7 +712,7 @@ function BooleanRow({
       modifiers={[buttonStyle("plain"), accessibilityLabel(ticked ? `${heard}, ${TICKED}` : heard)]}
     >
       <HStack
-        spacing={SPACE_OFF_GRID.S2_5}
+        spacing={GLYPH_GAP.ROW}
         alignment="top"
         modifiers={[
           padding(rowPadding),
@@ -762,7 +742,7 @@ function HeldFieldRow({ field }: { readonly field: AnswerField }) {
 
     return (
       <HStack
-        spacing={SPACE_OFF_GRID.S2_5}
+        spacing={GLYPH_GAP.ROW}
         modifiers={[
           padding(rowPadding),
           SwiftModifiers.accessibilityElement("combine"),

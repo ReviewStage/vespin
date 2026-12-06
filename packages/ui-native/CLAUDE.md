@@ -29,8 +29,8 @@ builds a control of its own.
   for a decide, `StepList` for a do with its `AskActs`, `AnswerFields` for an
   answer's fields, each with no press handed it standing as an answer left
   it, its picks checked, at the head of the reply that answered it, as the
-  panel's answered card, `ResolvableAsk` standing an open ask's × Resolve at
-  its top end, as the panel's question stands it, and `AskNote` for what a
+  panel's answered card, `ResolvableAsk` heading an open ask with its
+  glyph and what it asks, × Resolve at that line's end, and `AskNote` for what a
   send that did not go said),
   `PullRequestCard`, a pull request's page (`PullRequestHead`, `MarkRow`
   for its checks and reviewers, `WriteNoteRow`, `MergeActRow` for its
@@ -88,7 +88,8 @@ builds a control of its own.
   agent's own page alone (`trailing`, whose sheet holds the model, effort,
   Fast and the permission mode, each once, a popover from the chip in a
   regular window, `ModelChoicePopover`), Dictate, and
-  its round button, Send, or, with nothing typed, Stop while an agent works,
+  its round button, Send, or, with nothing typed, Stop while an agent works
+  or nothing at all, as Messages stands no send until there is one,
   a dictation under way standing its strip in Dictate's and the round's
   place (✕, how long it has run, the voice's wave as it is heard, ✓, then
   Transcribing), and a call's presses in the chip's and Dictate's place
@@ -548,14 +549,20 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
 - **An ask's rows** stand in the composer's head over its field, on its
   glass with no card of their own, as the panel's box holds them, each
   pick or press attaching its answer to the reply and taking it off pressed
-  again, the box's Send sending it, as the panel's controls clear, and an
-  × at their top end, muted, which resolves the thread without an answer,
-  as the panel's question wears it (`ResolvableAsk`) (`ChoiceList`, a
+  again, the box's Send sending it, as the panel's controls clear, under
+  one head line, the ask's glyph in copper and what it asks ("Pick one",
+  "Steps · 1 of 3"), with a muted × at that line's end, which resolves the
+  thread without an answer (`ResolvableAsk`), as a Manager chat's open ask
+  heads its card with its question (`OpenAskCard`), so an ask stands one way
+  with or without its question (`ChoiceList`, a
   row per option checked at its end in copper once picked, as `PickRows`
-  checks one, a "Recommended" tag before the check, and a detail line, its
+  checks one, "Recommended" in the muted footnote before the check, on the
+  label's line, and a detail line under it across the row's whole width, its
   label and detail drawn as Markdown so a link of ours stands as its chip,
   whose press opens it and picks nothing; `AskActs`, an ask's
-  presses at the system's regular size, outlined in the ink, or their
+  presses at the system's regular size, outlined (`BUTTON_LOOK.OUTLINED`:
+  the system's bordered button on `SURFACE` inside a 1 pt edge, never its
+  gray fill, which reads as disabled), or their
   words alone where quiet, filled in copper once pressed, VoiceOver hearing
   them selected, one recommended wearing the tag after it, stacked past the
   accessibility sizes: a yes or no's two, as the panel draws a decide of
@@ -575,14 +582,19 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   own inside the head's scroll; the rows' words line up with the field's,
   and their hairlines start where the words do, as iOS insets a list's
   separator); an answered or held ask's rows, which take no press, stand in a
-  thread's message in the bordered card on `CARD` instead (`AskRows`'
+  thread's message in a `Card` instead (`AskRows`'
   `carded`), as the panel's answered card and held ask stand there (the
-  developer, Nov 27, 2026). **Cards** are kept for those and the pull request
+  developer, Nov 27, 2026). **Cards** are one look (`card.tsx`, STAG-11397,
+  Dec 6, 2026, as Slack's message cards stand): `SURFACE` inside a 1 pt
+  `CHIP_EDGE`, 10 pt corners and 12 pt inside (`CARD_SIZE`), never a gray
+  fill, which reads as disabled; `Card` and `cardLook` draw it in SwiftUI and
+  `useCardStyle` in React Native. They are kept for those, an open ask in a
+  Manager's chat, a call's approval, a tool-call group, a page or GitHub
+  link an agent showed, and the pull request
   (`PullRequestCard`: its state's glyph, its title, its lines in green and
-  red, and its acts as pills; a press on it opens its own page). A file's
+  red, and its acts outlined; a press on it opens its own page). A file's
   chip stands on `CARD`, the soft gray in light, so it reads off the page's
-  white as iOS's own cards do rather than by a faint hairline alone; the
-  pull request card stands on `SURFACE`; each inside a hairline.
+  white as iOS's own cards do rather than by a faint hairline alone.
 - **A pull request's page** reads as the panel's Pull request tab, from the
   same model (`@repo/features/pull-request-model`): its state as a chip in
   GitHub's color, the merge queue's in the attention ink with its place
