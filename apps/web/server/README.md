@@ -179,18 +179,16 @@ stays until its task is deleted, whether or not a save named it.
 
 An agent's conversation keeps the member who started it as its
 `user_id`, the address its messages, turns, and asks are written under, and
-is reached by every member of the agent's workspace: `conversationReachableBy`
-in `packages/database/src/models/recorded-session.ts` admits a member of the
-workspace of the agent naming the conversation, or naming its standing
-parent one hop up (a subagent's session), and the opener alone for a
-conversation no agent names, so a member who leaves the workspace leaves its
-conversations with it. The MCP door's admission
-(`packages/service/src/agents/workspace-mcp/bearer.ts`, which answers the caller
-beside the conversation's owner) and the ask door read it, so a member speaks
-into the session a teammate opened. From there the caller and the owner are
-two ids: the task, every tool binding, and an integration's grant are read,
-written, and metered as the caller, while the writer addresses the owner's
-rows.
+is reached by every member of the agent's workspace who can see the agent
+(`agentReachableBy` in `packages/database/src/models/workspace-store.ts`):
+`packages/database/src/models/recorded-session.ts` reads a conversation through
+the agent naming it, or naming its standing parent one hop up (a subagent's
+session), and through its opener alone where no agent names it, so a member
+who leaves the workspace leaves its conversations with it. A teammate's line
+lands in the conversation its starter opened, and the agent acts for its
+starter: the MCP door (`packages/service/src/agents/workspace-mcp/bearer.ts`)
+admits a runner by its token's digest and answers the conversation's owner as
+both the caller and the target.
 An agent still runs on its starter's provider keys and GitHub
 token, and its steps are its starter's spend, whichever member messages it.
 
