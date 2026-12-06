@@ -53,6 +53,13 @@ function resumableSandbox(first: string) {
     asked.push(path);
     const session = /\/sandboxes\/sessions\/([^/]+)\//u.exec(path)?.[1];
 
+    if (session === undefined && !path.endsWith(`/${NAME}`)) {
+      return Response.json(
+        { error: { code: "not_found", message: "no such sandbox" } },
+        { status: 404 },
+      );
+    }
+
     if (session === undefined) {
       return Response.json(sandboxFound({ ...RUNNING_SANDBOX, currentSessionId: state.current }));
     }
@@ -222,6 +229,10 @@ it.effect("a session's handle never reaches the session a stop and resume made",
     assert.equal(sandbox.sentTo("sbs_second"), 1);
     const stale = yield* Effect.flip(api.run({ name: NAME, running: "sbs_first" }, TRUE));
     assert.equal(stale._tag, "SandboxGone");
+    const elsewhere = { name: "another-sandbox", running: "sbs_second" };
+    const misnamed = yield* Effect.flip(api.run(elsewhere, TRUE));
+    assert.equal(misnamed._tag, "SandboxGone");
+    assert.equal(sandbox.sentTo("sbs_second"), 1);
     yield* api.stop({ name: NAME, running: "sbs_second" });
     sandbox.resumedAs("sbs_third");
     const stopped = yield* Effect.flip(api.run({ name: NAME, running: "sbs_second" }, TRUE));

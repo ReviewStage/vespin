@@ -920,7 +920,7 @@ function vercelSandbox(
     if (Predicate.isString(target)) return undefined;
     const kept = held.get(target.running);
 
-    return kept?.token === token ? kept.sandbox : undefined;
+    return kept?.token === token && kept.sandbox.name === target.name ? kept.sandbox : undefined;
   };
 
   const holding = (token: string, sandbox: SdkSandbox) => {
