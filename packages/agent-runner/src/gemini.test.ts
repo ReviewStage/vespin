@@ -541,7 +541,7 @@ it.effect(
     Effect.gen(function* () {
       const sentry = yield* fakeSentry;
       const service = fakeService();
-      const call = { toolCallId: "call-start-1", name: "mcp_team_chat_send", kind: "other" };
+      const call = { toolCallId: "call-start-1", title: "Run mcp_team_chat_send", kind: "other" };
 
       const { write, run } = yield* launch(
         [
