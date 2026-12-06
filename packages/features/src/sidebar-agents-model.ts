@@ -3,6 +3,7 @@ import { type AgentSummary, type ListedAgent, PULL_REQUEST_STATE } from "./agent
 import { type ManagedAgent, managerOfAgent } from "./manager-of-agent.js";
 import { inPinOrder, type PinPlace } from "./pin-order.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
+import { TASK_ORDER, taskTime } from "./task-list-model.js";
 import type { TaskSection, TaskSections } from "./task-section-wire.js";
 import { sectionedTasks } from "./task-sections-model.js";
 import type { TaskAgentPin, TaskSummary } from "./task-wire.js";
@@ -10,6 +11,7 @@ import {
   isChiefOfStaff,
   isManager,
   type ManagerSort,
+  managerChatUnread,
   sortedManagers,
 } from "./workspace-managers-model.js";
 
@@ -41,6 +43,59 @@ export type GroupedAgent = ManagedAgent &
   > & { readonly settledAt?: number };
 
 export type GroupedTask = Pick<TaskSummary, "manager" | "assignee">;
+
+export interface UnreadTask {
+  readonly id: string;
+  readonly markedUnread?: boolean | undefined;
+  readonly changedSinceRead: boolean;
+}
+
+export interface UnreadPlace {
+  readonly watched: string | undefined;
+  readonly staged: boolean;
+}
+
+export function unreadTaskOf(task: TaskSummary): UnreadTask {
+  return {
+    id: task.id,
+    markedUnread: task.markedUnread,
+    changedSinceRead:
+      task.readThrough !== undefined && taskTime(task, TASK_ORDER.UPDATED) > task.readThrough,
+  };
+}
+
+export function agentRowUnread(
+  agent: Pick<AgentSummary, "kind" | "taskId" | "saidAt" | "readThrough" | "markedUnread">,
+  task: UnreadTask | undefined,
+  place: UnreadPlace,
+): boolean {
+  if (place.staged) return false;
+
+  if (isManager(agent)) return managerChatUnread(agent);
+
+  return (
+    task !== undefined &&
+    (task.markedUnread === true || (task.id !== place.watched && task.changedSinceRead))
+  );
+}
+
+export function groupedTasksOf(
+  tasks: Iterable<{
+    readonly id: string;
+    readonly manager?: GroupedTask["manager"] | undefined;
+    readonly assignee?: GroupedTask["assignee"] | undefined;
+  }>,
+): ReadonlyMap<string, GroupedTask> {
+  return new Map(
+    [...tasks].map((task) => [
+      task.id,
+      {
+        ...(task.manager === undefined ? undefined : { manager: task.manager }),
+        ...(task.assignee === undefined ? undefined : { assignee: task.assignee }),
+      },
+    ]),
+  );
+}
 
 export interface AgentHolds {
   readonly unread: (agent: GroupedAgent) => boolean;

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent, MANAGER_ROLE } from "./agent-wire.js";
-import { sidebarAgentList } from "./sidebar-agents-model.js";
+import { agentRowUnread, sidebarAgentList } from "./sidebar-agents-model.js";
 import { MANAGER_SORT } from "./workspace-managers-model.js";
 
 const WORKSPACE_ID = "workspace-1";
@@ -92,4 +92,43 @@ it("stands each agent once: the Chief first, then Pinned, sections, Managers wit
     underRelease: ["invites"],
     other: ["digest"],
   });
+});
+
+const ON_TASK = listed("on-task", 9, { taskId: "task-1" });
+
+const MARKED_ON_TASK = listed("marked", 10, { taskId: "task-1", markedUnread: true });
+
+const NOT_STAGED = { watched: undefined, staged: false };
+
+it.each([
+  {
+    reads: "read while only the agent itself is marked unread",
+    agent: MARKED_ON_TASK,
+    task: { id: "task-1", changedSinceRead: false },
+    place: NOT_STAGED,
+    unread: false,
+  },
+  {
+    reads: "unread while its task changed since it was read",
+    agent: ON_TASK,
+    task: { id: "task-1", changedSinceRead: true },
+    place: NOT_STAGED,
+    unread: true,
+  },
+  {
+    reads: "read while its changed task is the one being watched",
+    agent: ON_TASK,
+    task: { id: "task-1", changedSinceRead: true },
+    place: { watched: "task-1", staged: false },
+    unread: false,
+  },
+  {
+    reads: "read while staged, its task marked unread",
+    agent: ON_TASK,
+    task: { id: "task-1", markedUnread: true, changedSinceRead: true },
+    place: { watched: undefined, staged: true },
+    unread: false,
+  },
+])("an agent's row reads $reads", ({ agent, task, place, unread }) => {
+  expect(agentRowUnread(agent, task, place)).toBe(unread);
 });

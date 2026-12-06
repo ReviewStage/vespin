@@ -1,18 +1,19 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { ListedAgent } from "@repo/features/agent-wire";
+import { LIST_READ, type ListRead } from "@repo/features/list-read-model";
 import {
   type AgentHolds,
-  type GroupedTask,
+  agentRowUnread,
+  groupedTasksOf,
   OPEN_PULL_REQUEST_STATES,
   type SidebarAgentList,
   sidebarAgentList,
   sidebarAgentsDrawn,
+  unreadTaskOf,
 } from "@repo/features/sidebar-agents-model";
 import { NO_TASK_SECTIONS } from "@repo/features/task-sections-model";
-import { taskReadsUnread } from "@repo/features/task-tree-model";
-import type { TaskSummary } from "@repo/features/task-wire";
 import { foldsPressed } from "@repo/features/view-choice-folds";
-import { isManager, managerChatUnread } from "@repo/features/workspace-managers-model";
+import { isManager } from "@repo/features/workspace-managers-model";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
@@ -36,6 +37,7 @@ import {
   useAgentWindowRead,
   useTaskRowsOf,
 } from "../tasks/task-windows.js";
+import { useListRead } from "../tasks/use-list-read.js";
 import { useTasksWorkspace, useWaiting } from "../tasks/use-tasks.js";
 import { useDrawnAgentPins } from "./agent-pins-drawn.js";
 import { type ManagerSortControl, useManagerSort } from "./manager-sort.js";
@@ -52,28 +54,6 @@ function selectAccountId(state: AppStateSnapshot): string | undefined {
 
 function selectSections(state: AppStateSnapshot) {
   return state.tasks.taskSections ?? NO_TASK_SECTIONS;
-}
-
-function agentStandsUnread(
-  agent: ListedAgent,
-  taskById: ReadonlyMap<string, TaskSummary>,
-): boolean {
-  if (isManager(agent)) return managerChatUnread(agent);
-  const task = agent.taskId === null ? undefined : taskById.get(agent.taskId);
-
-  return agent.markedUnread === true || (task !== undefined && taskReadsUnread(task));
-}
-
-function groupedTasksOf(tasks: readonly TaskSummary[]): ReadonlyMap<string, GroupedTask> {
-  return new Map(
-    tasks.map((task) => [
-      task.id,
-      {
-        ...(task.manager === undefined ? undefined : { manager: task.manager }),
-        ...(task.assignee === undefined ? undefined : { assignee: task.assignee }),
-      },
-    ]),
-  );
 }
 
 interface AgentListFolds {
@@ -96,7 +76,7 @@ export interface DmsShown {
   readonly folds: AgentListFolds;
   readonly workspaceId: string | undefined;
   readonly sorting: ManagerSortControl;
-  readonly read: boolean;
+  readonly read: ListRead;
 }
 
 function useAgentListFolds(): AgentListFolds {
@@ -154,6 +134,8 @@ function useAgentListRead(shown: string | undefined): DmsShown {
     select: selectSections,
   });
 
+  const listRead = useListRead();
+
   const sections = useDrawnSections(readSections);
 
   const agentsRead = useAgentWindowRead(
@@ -184,6 +166,23 @@ function useAgentListRead(shown: string | undefined): DmsShown {
 
   const taskById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
 
+  const watched = useMemo(
+    () => agents.find((agent) => agent.id === shown)?.taskId ?? undefined,
+    [agents, shown],
+  );
+
+  const rowUnread = useMemo(
+    () => (agent: ListedAgent) => {
+      const task = agent.taskId === null ? undefined : taskById.get(agent.taskId);
+
+      return agentRowUnread(agent, task === undefined ? undefined : unreadTaskOf(task), {
+        watched,
+        staged: false,
+      });
+    },
+    [taskById, watched],
+  );
+
   const list = useMemo(() => {
     const agentById = new Map(agents.map((agent) => [agent.id, agent]));
 
@@ -191,7 +190,7 @@ function useAgentListRead(shown: string | undefined): DmsShown {
       unread: (agent) => {
         const listedAgent = agentById.get(agent.id);
 
-        return listedAgent !== undefined && agentStandsUnread(listedAgent, taskById);
+        return listedAgent !== undefined && rowUnread(listedAgent);
       },
       waiting: new Set(byAgent.keys()),
       pullRequestOpen: new Set(
@@ -223,21 +222,21 @@ function useAgentListRead(shown: string | undefined): DmsShown {
     sections,
     sort,
     tasks,
-    taskById,
+    rowUnread,
     readerId,
     byAgent,
     pullRequests,
     shown,
   ]);
 
-  const read = listed.read && chief.read && agentsRead.status !== WINDOW_READ.READING;
+  const windowsRead = listed.read && chief.read && agentsRead.status !== WINDOW_READ.READING;
+  const read = windowsRead ? listRead : LIST_READ.READING;
 
   return useMemo(() => {
     const drawn = sidebarAgentsDrawn(list);
     const needsYou = (agentId: string) => byAgent.get(agentId) ?? 0;
 
-    const unread = (agent: ListedAgent) =>
-      needsYou(agent.id) > 0 || agentStandsUnread(agent, taskById);
+    const unread = (agent: ListedAgent) => needsYou(agent.id) > 0 || rowUnread(agent);
 
     return {
       list,
@@ -250,7 +249,7 @@ function useAgentListRead(shown: string | undefined): DmsShown {
       sorting,
       read,
     };
-  }, [list, byAgent, taskById, folds, workspaceId, sorting, read]);
+  }, [list, byAgent, rowUnread, folds, workspaceId, sorting, read]);
 }
 
 export function useAgentListHeld(shown: string | undefined): HeldValue<DmsShown> {

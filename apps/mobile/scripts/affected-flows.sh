@@ -117,12 +117,15 @@ while IFS= read -r name; do
     fi
 done <<<"$unique"
 
+flow_only=false
+((${#paths[@]} > 0 && ${#others[@]} == 0)) && flow_only=true
+
 simulators=()
 while IFS=$'\t' read -r name why; do
     [[ -z "$name" ]] && continue
     simulators+=("$name")
     echo "note: $name runs $why" >&2
-done < <(jq -rn --slurpfile map "$MAP" \
+done < <(jq -rn --slurpfile map "$MAP" --argjson flow_only "$flow_only" \
     --argjson paths "$(printf '%s\n' "${paths[@]+"${paths[@]}"}" | jq -Rsc 'split("\n") | map(select(length > 0))')" \
     --argjson flows "$(printf '%s\n' "${flows[@]+"${flows[@]}"}" | jq -Rsc 'split("\n") | map(select(length > 0))')" '
     def covers($path): . as $pattern | if startswith("*") then ($path | endswith($pattern[1:])) else ($path | startswith($pattern)) end;
@@ -130,12 +133,14 @@ done < <(jq -rn --slurpfile map "$MAP" \
     def first_flow($starts): first($flows[] as $flow | $starts[] | select(. as $start | $flow | startswith($start)) | $flow) // empty;
     $map[0].simulators as $simulators
     | ([first_path($simulators.every) | "for the native input \(.)"] | first) as $native
+    | (if $flow_only then "for a flow-only change" else null end) as $flows_alone
     | $simulators.devices[]
     | (.paths // []) as $own_paths
     | (.flows // []) as $own_flows
     | [.name, (
         if $own_paths == [] and $own_flows == [] then "on every run"
         else $native
+          // $flows_alone
           // (first_path($own_paths) | "for \(.)")
           // (first_flow($own_flows) | "for the flow \(.)")
           // empty

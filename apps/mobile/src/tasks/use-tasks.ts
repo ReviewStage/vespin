@@ -6,6 +6,7 @@ import { PAGE_OWNER, type PageLine } from "@repo/features/page-wire";
 import { PERSON_PAGE_WORDS } from "@repo/features/person-page-words";
 import { READ_MARK } from "@repo/features/read-mark";
 import { readMarkStay } from "@repo/features/read-mark-stay";
+import { type SearchFoundTasks, searchFoundTasks } from "@repo/features/search-found-model";
 import { searchTokens } from "@repo/features/search-tokens";
 import { inAgentListOrder, taskAgentsWorking } from "@repo/features/task-agents-model";
 import {
@@ -782,11 +783,12 @@ export function useTaskRowWrites(): TaskRowWrites {
 export interface TasksListingScope {
   readonly drawsTree?: boolean | undefined;
   readonly shown?: readonly TaskSummary[] | undefined;
+  readonly ranksFound?: boolean | undefined;
 }
 
 export function useTasksListing(
   search: string,
-  { drawsTree = true, shown = NO_TASKS }: TasksListingScope = {},
+  { drawsTree = true, shown = NO_TASKS, ranksFound = false }: TasksListingScope = {},
 ): ReadListing {
   const acts = useHostActs();
   const write = useWrite();
@@ -835,18 +837,22 @@ export function useTasksListing(
 
   const [keepTree] = useState(answerKeeper<TaskTree>);
 
-  const found = useMemo(
-    () =>
-      searchedTasks({
-        tasks: withHeld(searched, held, writes),
-        workspaceId: workspace?.id,
-        workspaceName: workspace?.name,
-        tokens,
-      }),
-    [searched, held, writes, workspace, tokens],
-  );
+  const { found, drawn: foundDrawn } = useMemo((): SearchFoundTasks => {
+    const input = {
+      tasks: withHeld(searched, held, writes),
+      workspaceId: workspace?.id,
+      workspaceName: workspace?.name,
+    };
 
-  const shownIds = useIdsOf(useMemo(() => uniqueTasks(tasks, found, shown), [tasks, found, shown]));
+    if (ranksFound) return searchFoundTasks({ ...input, query: search });
+    const listed = searchedTasks({ ...input, tokens });
+
+    return { found: listed, drawn: listed };
+  }, [searched, held, writes, workspace, tokens, search, ranksFound]);
+
+  const shownIds = useIdsOf(
+    useMemo(() => uniqueTasks(tasks, foundDrawn, shown), [tasks, foundDrawn, shown]),
+  );
 
   const listedAgents = useAgentsOnTasks(shownIds, false);
 
@@ -963,6 +969,27 @@ export interface TaskAgentLine {
   readonly pullRequest: ListedPullRequest["pullRequest"] | undefined;
 }
 
+const pullRequestsByAgent = new WeakMap<
+  readonly ListedPullRequest[],
+  ReadonlyMap<string, ListedPullRequest["pullRequest"]>
+>();
+
+function agentPullRequest(
+  pullRequests: readonly ListedPullRequest[],
+  agentId: string,
+): ListedPullRequest["pullRequest"] | undefined {
+  const kept = pullRequestsByAgent.get(pullRequests);
+
+  if (kept !== undefined) return kept.get(agentId);
+  const byAgent = new Map<string, ListedPullRequest["pullRequest"]>();
+
+  for (const each of pullRequests)
+    if (!byAgent.has(each.agentId)) byAgent.set(each.agentId, each.pullRequest);
+  pullRequestsByAgent.set(pullRequests, byAgent);
+
+  return byAgent.get(agentId);
+}
+
 export function agentLine(
   agent: ListedAgent,
   waitingByAgent: ReadonlyMap<string, number>,
@@ -971,7 +998,7 @@ export function agentLine(
   return {
     agent,
     waiting: waitingByAgent.get(agent.id) ?? 0,
-    pullRequest: pullRequests.find((each) => each.agentId === agent.id)?.pullRequest,
+    pullRequest: agentPullRequest(pullRequests, agent.id),
   };
 }
 
@@ -1192,24 +1219,6 @@ export function useTaskOverview(
     acts,
     reading,
   ]);
-}
-
-export function useTasksReadStatus() {
-  const { data: status = TASKS_READ.IDLE } = useQuery({
-    ...appStateQuery,
-    select: (state) => state.tasks.listStatus,
-  });
-
-  return status;
-}
-
-export function useTasksListKept(): boolean {
-  const { data: kept = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => state.tasks.listKept === true && state.tasks.listStatus !== TASKS_READ.READY,
-  });
-
-  return kept;
 }
 
 export function useTaskReadOnOpen(task: Pick<TaskSummary, "id" | "agents"> | undefined): void {

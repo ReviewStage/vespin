@@ -1,7 +1,8 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import {
   type AgentHolds,
-  type GroupedTask,
+  agentRowUnread,
+  groupedTasksOf,
   OPEN_PULL_REQUEST_STATES,
   type PinnedAgent,
   pinnedAgentsOf,
@@ -9,11 +10,7 @@ import {
 } from "@repo/features/sidebar-agents-model";
 import { type DrawnSection, sectionedTasks } from "@repo/features/task-sections-model";
 import type { TaskManagerRef, TaskSummary } from "@repo/features/task-wire";
-import {
-  isChiefOfStaff,
-  isManager,
-  managerChatUnread,
-} from "@repo/features/workspace-managers-model";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { agentOfTab } from "@repo/ui/tab-strip-model";
 import { caseWhen, coalesce, eq, gt, useLiveQuery } from "@tanstack/react-db";
 import { useMemo } from "react";
@@ -34,18 +31,6 @@ interface TaskLook {
   readonly assignee?: TaskSummary["assignee"] | undefined;
   readonly markedUnread?: boolean | undefined;
   readonly changedSinceRead: boolean;
-}
-
-function groupedTasksOf(looks: ReadonlyMap<string, TaskLook>): ReadonlyMap<string, GroupedTask> {
-  return new Map(
-    [...looks.values()].map((look) => [
-      look.id,
-      {
-        ...(look.manager === undefined ? undefined : { manager: look.manager }),
-        ...(look.assignee === undefined ? undefined : { assignee: look.assignee }),
-      },
-    ]),
-  );
 }
 
 export interface SidebarAgentLists {
@@ -192,17 +177,11 @@ export function useSidebarAgents({
 
   const grouped = useMemo(() => {
     const holdsFor = (shown: string | undefined): AgentHolds => ({
-      unread: (agent) => {
-        if (staged) return false;
-
-        if (isManager(agent)) return managerChatUnread(agent);
-        const look = agent.taskId === null ? undefined : looks.get(agent.taskId);
-
-        return (
-          look !== undefined &&
-          (look.markedUnread === true || (look.id !== watched && look.changedSinceRead))
-        );
-      },
+      unread: (agent) =>
+        agentRowUnread(agent, agent.taskId === null ? undefined : looks.get(agent.taskId), {
+          watched,
+          staged,
+        }),
       waiting: new Set(waits.keys()),
       pullRequestOpen: new Set(
         [...pullRequests].flatMap(([agentId, pullRequest]) =>
@@ -218,7 +197,7 @@ export function useSidebarAgents({
       sidebarAgentGroups({
         agents,
         managerIds,
-        taskById: groupedTasksOf(looks),
+        taskById: groupedTasksOf(looks.values()),
         readerId: me,
         holds: holdsFor(shown),
         apart,

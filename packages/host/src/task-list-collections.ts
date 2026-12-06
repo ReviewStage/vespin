@@ -675,7 +675,10 @@ export function taskListCollections(
           const letGoKeys = [...plansGone, ...agentsGone];
 
           const still =
-            past && rows.plans.length + rows.agents.length === 0 && letGoKeys.length === 0;
+            past &&
+            answers > 0 &&
+            rows.plans.length + rows.agents.length === 0 &&
+            letGoKeys.length === 0;
 
           if (still) return Effect.as(answering(Effect.void), false);
           answers += 1;

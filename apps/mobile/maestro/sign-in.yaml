@@ -71,7 +71,9 @@ appId: dev.vespin.ios
 - assertVisible: "Ada's workspace"
 - waitForAnimationToEnd
 - takeScreenshot: settings
-- tapOn: "Ada Lovelace"
+- tapOn:
+    text: "Ada Lovelace"
+    below: "Account"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Sign out"

@@ -71,7 +71,7 @@ function useLaunchDrawn(): boolean {
   return (frontStood && (settled || waited)) || gaveUp;
 }
 
-export function useTabPrepared(shown: boolean) {
+export function useTabPrepared(shown: boolean, preparable: boolean) {
   const drawn = useLaunchDrawn();
   const [prepared, prepare] = useState(false);
   const mounted = useRef(true);
@@ -93,7 +93,7 @@ export function useTabPrepared(shown: boolean) {
   }, [onPrepared]);
 
   useEffect(() => {
-    if (!drawn || prepared || shown) return undefined;
+    if (!preparable || !drawn || prepared || shown) return undefined;
 
     return queuePrepare(() => {
       if (!mounted.current) return false;
@@ -102,7 +102,7 @@ export function useTabPrepared(shown: boolean) {
 
       return true;
     });
-  }, [drawn, prepared, shown]);
+  }, [preparable, drawn, prepared, shown]);
 
   return { prepared, onPrepared };
 }

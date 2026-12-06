@@ -5,8 +5,14 @@ import {
   iosTabOfGroup,
 } from "@repo/features/ios-app-links";
 import { useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
-import { useSegments } from "expo-router";
-import { createContext, useCallback, useContext, useLayoutEffect } from "react";
+import { useNavigation, useRoute, useSegments } from "expo-router";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useSyncExternalStore,
+} from "react";
 import { standingWithoutInbox, useInboxShown } from "./inbox/inbox-shown.js";
 
 export const OwnTabContext = createContext<IosTab | undefined>(undefined);
@@ -16,6 +22,22 @@ export function useOwnTab(): IosTab | undefined {
 }
 
 const TABS_SEGMENT = "(tabs)";
+
+export function useTabSelected(): boolean {
+  const navigation = useNavigation();
+  const { key } = useRoute();
+
+  const subscribe = useCallback(
+    (heard: () => void) => navigation.addListener("state", heard),
+    [navigation],
+  );
+
+  return useSyncExternalStore(subscribe, () => {
+    const tabs = navigation.getState();
+
+    return tabs !== undefined && tabs.routes[tabs.index]?.key === key;
+  });
+}
 
 export function tabGroupOf(segments: readonly string[]): string | undefined {
   const at = segments.indexOf(TABS_SEGMENT);

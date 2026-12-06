@@ -125,7 +125,8 @@ Revyl or any other cloud device service, and never dispatch
   where a native input changed (`patches/`, Swift or Objective-C, a
   podspec, a plist, an entitlement, `app.config.ts`, `simulator-build.sh`,
   an extension's folder, the native assets: what `fingerprint.config.js`
-  hashes), as
+  hashes) or the change is flows and subflows alone, so a flow's fix runs
+  on every simulator it may have failed on, as
   `scripts/affected-flows.sh --simulators` reads them; by hand, all three,
   or those its `simulators` input names. A change only the iPad or the Duo
   draws adds its paths to that simulator's in the map. No iOS 26 lane runs

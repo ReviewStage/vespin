@@ -3,7 +3,7 @@
   "smoke": ["skeleton", "navigation", "transcript-open"],
   "limit": 8,
   "simulators": {
-    "$comment": "The simulators a pull request's flows run on, read by scripts/affected-flows.sh --simulators, each pinned to its iOS version after an @ as scripts/simulator-screenshots.sh takes it. A simulator with no paths and no flows runs on every pull request; any other runs where a changed path matches one of its paths, as an area's paths match, or where a flow the change runs starts with one of its flows. A changed path matching a pattern under every runs them all, since a native change can break any of them; every lists what `fingerprint.config.js` and Expo's fingerprint hash as the app's native inputs.",
+    "$comment": "The simulators a pull request's flows run on, read by scripts/affected-flows.sh --simulators, each pinned to its iOS version after an @ as scripts/simulator-screenshots.sh takes it. A simulator with no paths and no flows runs on every pull request; any other runs where a changed path matches one of its paths, as an area's paths match, or where a flow the change runs starts with one of its flows. A changed path matching a pattern under every runs them all, since a native change can break any of them; every lists what `fingerprint.config.js` and Expo's fingerprint hash as the app's native inputs. A change of flows and subflows alone runs them all too, so a flow's fix runs where it failed.",
     "every": [
       "patches/",
       "*.swift",
@@ -115,6 +115,7 @@
           "apps/mobile/maestro/pull-request-chip.yaml",
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
+          "apps/mobile/maestro/sign-in.yaml",
           "apps/mobile/maestro/subflows/open-foot-row.yaml",
           "apps/mobile/maestro/subflows/slow-search.yaml",
           "apps/mobile/maestro/subflows/show-sidebar.yaml",

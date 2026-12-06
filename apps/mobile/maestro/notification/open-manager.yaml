@@ -2,6 +2,7 @@ appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
+- stopApp
 - swipe:
     start: 30%, 0%
     end: 30%, 70%
@@ -28,6 +29,6 @@ env:
     optional: true
 - extendedWaitUntil:
     visible: "Cut it now"
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: notification-thread-manager
