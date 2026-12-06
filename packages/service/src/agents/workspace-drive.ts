@@ -14,8 +14,8 @@ import {
   workspaceSeedOf,
 } from "@repo/database/models/workspace-seeds";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
-import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { failureKind } from "@repo/runtime/effect";
+import { Sandbox } from "@repo/sandbox";
 import { Cause, Clock, Context, Data, Duration, Effect, ErrorReporter, Option } from "effect";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
@@ -93,7 +93,7 @@ export const seedStanding = (workspaceId: string) =>
     const stored = yield* workspaceSeedOf(workspaceId, yield* sandboxHome);
 
     if (Option.isNone(stored)) return NO_SEED;
-    const base = yield* (yield* AgentImage).base(SANDBOX_SIZE.VCPUS);
+    const base = yield* (yield* AgentImage).base((yield* Sandbox).defaultVcpus);
     const age = ageOf(stored.value, yield* Clock.currentTimeMillis);
 
     if (
