@@ -1,9 +1,24 @@
 appId: dev.vespin.ios
+env:
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - runFlow:
     file: to-row.yaml
 - longPressOn: "${ROW}"
-- scrollUntilVisible:
-    element: "${ITEM}"
-    direction: DOWN
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "${ITEM}"
+          direction: DOWN
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+      notVisible: "${ITEM}"
+    commands:
+      - scrollUntilVisible:
+          element: "${ITEM}"
+          direction: DOWN
+- assertVisible: "${ITEM}"
 - waitForAnimationToEnd
