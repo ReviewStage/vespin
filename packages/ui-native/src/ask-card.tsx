@@ -369,7 +369,7 @@ export function ResolvableAsk({
   return (
     <VStack
       alignment="leading"
-      spacing={CARD_SIZE.GAP}
+      spacing={0}
       modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
     >
       <Overlay alignment="trailing">
