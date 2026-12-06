@@ -20,7 +20,6 @@ import { linkPressOf } from "../tasks/use-open-link.js";
 import { appStateQuery, supportAccessStanding } from "../use-app-state.js";
 import { SchemaSettingRows } from "./schema-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
-import type { SettingsWrites } from "./writes.js";
 
 function SupportAccessRow(): React.JSX.Element {
   const standing = useQuery({
@@ -63,13 +62,7 @@ function SupportAccessRow(): React.JSX.Element {
   );
 }
 
-export function PrivacySection({
-  view,
-  writes,
-}: {
-  view: SettingsRowsInput;
-  writes: SettingsWrites;
-}): React.JSX.Element {
+export function PrivacySection({ view }: { view: SettingsRowsInput }): React.JSX.Element {
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.PRIVACY)}

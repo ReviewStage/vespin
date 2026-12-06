@@ -551,7 +551,7 @@ whether a bearer or a cookie named it (`src/agents/coder-host/runtime-sessions.t
 `routedSessions`): a coding agent's session is answered by the harness its
 conversation runs on, and one that ran on eve is refused as ended. What acts for
 one device rather than the account takes the bearer alone: the Mac's
-commands (`resolveHostedBearerUserId`). The terminal relay and the Browser
+commands (`bearerOnlyMiddleware`). The terminal relay and the Browser
 tab's live view, and the live socket beside them, resolve with
 `resolveRelayUserId`, which takes a bearer, the desktop's or the iPhone's,
 whatever `Origin` the upgrade names, since no page can set an `Authorization`

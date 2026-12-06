@@ -21,13 +21,7 @@ import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
 import { auth } from "./auth.js";
 import { SESSION_COOKIE_CACHE } from "./auth-policy.js";
-import {
-  hostedUserId,
-  relayUserId,
-  requestUserId,
-  resolveHostedBearerUserId,
-  resolveHostedUserId,
-} from "./bearer.js";
+import { hostedUserId, relayUserId, requestUserId, resolveHostedUserId } from "./bearer.js";
 import { BEARER_CALLER_TTL, bearerCallersLayer, type UserInfoEndpoint } from "./bearer-callers.js";
 
 const ORIGIN = "https://app.test";
@@ -65,8 +59,7 @@ function fakeAuthService(tokens: Map<string, string>, revokeAsAnswered = false) 
   );
 }
 
-const bearerUserId = (authorization: string) =>
-  resolveHostedBearerUserId(request({ authorization }));
+const bearerUserId = (authorization: string) => resolveHostedUserId(request({ authorization }));
 
 function read(headers: Record<string, string>): Request {
   return new Request(new URL(HOSTED_SERVICE_PATH.REPOSITORY_PINS, ORIGIN), { headers });
@@ -238,29 +231,26 @@ it.effect(
     }),
 );
 
-it.effect(
-  "the bearer resolutions the Mac's commands take, and the one beneath them, never read the session a cookie names",
-  () =>
-    Effect.gen(function* () {
-      const { plugin, ada, adaCookie, userInfo } = yield* openAccounts;
-      vi.spyOn(auth.api, "getSession").mockImplementation(
-        // SAFETY: the resolvers read the session's user id alone, with the headers they ask for, which both instances answer from the same row.
-        async (context) =>
-          (await plugin.api.getSession({
-            headers: context?.headers ?? new Headers(),
-            returnHeaders: true,
-          })) as never,
-      );
-      const cookieOnly = read({ cookie: adaCookie });
+it.effect("the bearer resolution never reads the session a cookie names", () =>
+  Effect.gen(function* () {
+    const { plugin, ada, adaCookie, userInfo } = yield* openAccounts;
+    vi.spyOn(auth.api, "getSession").mockImplementation(
+      // SAFETY: the resolvers read the session's user id alone, with the headers they ask for, which both instances answer from the same row.
+      async (context) =>
+        (await plugin.api.getSession({
+          headers: context?.headers ?? new Headers(),
+          returnHeaders: true,
+        })) as never,
+    );
+    const cookieOnly = read({ cookie: adaCookie });
 
-      assert.deepEqual(
-        yield* resolveHostedUserId(cookieOnly),
-        Option.some(ada),
-        "the account routes' resolution takes the cookie",
-      );
-      assert.deepEqual(yield* resolveHostedBearerUserId(cookieOnly), Option.none());
-      assert.deepEqual(yield* hostedUserId(cookieOnly, userInfo), Option.none());
-    }),
+    assert.deepEqual(
+      yield* resolveHostedUserId(cookieOnly),
+      Option.some(ada),
+      "the account routes' resolution takes the cookie",
+    );
+    assert.deepEqual(yield* hostedUserId(cookieOnly, userInfo), Option.none());
+  }),
 );
 
 it.effect(

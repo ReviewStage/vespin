@@ -40,7 +40,6 @@ import { WindowShortcutSections } from "./shortcuts-page.js";
 import { SkillsPage } from "./skills-page.js";
 import { UpdatesSection } from "./updates.js";
 import { WorkspacePage, type WorkspaceSettingsControl } from "./workspace-page.js";
-import { useSettingsWrites } from "./writes.js";
 
 export interface SettingsPanelProps {
   account: AccountSnapshot;
@@ -73,7 +72,6 @@ export function SettingsPanel({
 }: SettingsPanelProps & {
   integrationsFilter?: IntegrationsFilter | undefined;
 }): React.JSX.Element {
-  const writes = useSettingsWrites();
   const shown = workspace ? shownWorkspace(workspace) : undefined;
   const billing = useBillingShown(shown);
   const panelView = settingsRowsInput({ settings, account, capabilities, workspace, billing });
@@ -91,7 +89,7 @@ export function SettingsPanel({
             listFailed={workspace?.listFailed ?? false}
             onSignOut={onSignOut}
           >
-            {panelView ? <PrivacySection view={panelView} writes={writes} /> : null}
+            {panelView ? <PrivacySection view={panelView} /> : null}
           </AccountSection>
         ) : (
           <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
@@ -184,7 +182,7 @@ export function SettingsPanel({
       )}
 
       {view === SETTINGS_VIEW.APPEARANCE && panelView ? (
-        <AppearanceSection view={panelView} writes={writes} />
+        <AppearanceSection view={panelView} />
       ) : null}
 
       {view === SETTINGS_VIEW.THIS_MAC && panelView ? (

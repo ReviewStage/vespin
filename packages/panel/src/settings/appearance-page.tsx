@@ -6,15 +6,8 @@ import {
 import { SettingsSection } from "@repo/ui";
 import { SchemaSettingRows } from "./schema-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
-import type { SettingsWrites } from "./writes.js";
 
-export function AppearanceSection({
-  view,
-  writes,
-}: {
-  view: SettingsRowsInput;
-  writes: SettingsWrites;
-}): React.JSX.Element {
+export function AppearanceSection({ view }: { view: SettingsRowsInput }): React.JSX.Element {
   return (
     <>
       <SettingsSection>

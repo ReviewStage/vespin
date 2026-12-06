@@ -152,12 +152,6 @@ export function resolveHostedUserId(
   );
 }
 
-export function resolveHostedBearerUserId(
-  request: Request,
-): Effect.Effect<Option.Option<string>, Cause.UnknownError> {
-  return hostedUserId(request, hostedUserInfo).pipe(Effect.withSpan(CALLER_SPAN.NAME));
-}
-
 export function resolveRelayUserId(
   credential: RelayCredential,
 ): Effect.Effect<Option.Option<string>, Cause.UnknownError> {

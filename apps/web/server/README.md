@@ -663,7 +663,7 @@ Past the guard, an account route reads its caller through
 bearer wherever `Authorization` is present, refused when it does not verify
 rather than read past to the cookie, and the browser's session cookie only
 where no `Authorization` is carried. `/api/mac-commands` takes the bearer
-alone (`resolveHostedBearerUserId`), because its held read claims commands
+alone (`bearerOnlyMiddleware`), because its held read claims commands
 for the one Mac that asks. Everything else takes either, the work that
 reaches an agent's session included, which reaches it for the account the
 request resolved to (`packages/service/src/agents/coder-host/runtime-sessions.ts`'s
