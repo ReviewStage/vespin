@@ -1,0 +1,9 @@
+13024=b1beccd29a92cc55da6b0f29c5df11a858a3bfb7 13032=a7c4bb7ac3c72595b58b7d53433ff0dac45f316c merge=ec1379011264232930c5ee7417105de26d978fbe tree=6c1a9dcd56aab3fd90ff41ed060e24bda2163431 at 2026-12-06T10:47:53Z
+build: native Release simulator, apps/mobile/scripts/simulator-build.sh, 10:48:19-10:54:39Z (380 s), BUILD-RC=0
+ios26-audit (LC_ALL=C): AUDIT-RC=0, no strong SwiftUI/SwiftUICore/UIKit import missing; weak missing <=1 per binary
+device: Rig iPhone 18 Pro s13032x (iOS 27.2), via simulator-screenshots.sh --flows large-titles (one appearance per call)
+light try1 start 2026-12-06T11:06:31Z load1={ 8.89 16.39 32.96 }
+light try1 RC=0 end 2026-12-06T11:10:54Z load1={ 6.72 14.18 28.12 }
+dark try1 start 2026-12-06T11:10:54Z load1={ 6.72 14.18 28.12 }
+dark try1 RC=0 end 2026-12-06T11:15:19Z load1={ 9.64 14.86 25.16 }
+ALLDONE
