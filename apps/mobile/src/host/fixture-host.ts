@@ -920,7 +920,11 @@ export function stageFixture(
 
   const staged = EMPTY_TASKS.has(state) ? withSetupFinished(suggested) : suggested;
 
-  const landed = heldReadManagers(landedTasksList(listed.lists, landedRows), reading);
+  const landed = heldReadManagers(
+    flippedMarksList(landedTasksList(listed.lists, landedRows), FLIPPED_MARKS.get(state) ?? 0),
+    reading,
+  );
+
   const emptied = EMPTY_TASKS.has(state) ? withoutTasks(landed) : landed;
   const lists = NO_CHIEF_OF_STAFF.has(state) ? withoutChiefOfStaff(emptied) : emptied;
 
@@ -1014,6 +1018,24 @@ function landedRunsAppState(
 
 export function landRows(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
   LANDED_ROWS.set(state, [...(LANDED_ROWS.get(state) ?? NO_LANDED_ROWS), Date.now()]);
+  stageFixture(state);
+}
+
+const FLIPPED_MARKS = new WeakMap<object, number>();
+
+function flippedMarksList(lists: TaskListParts, flips: number): TaskListParts {
+  if (flips % 2 === 0) return lists;
+
+  return {
+    ...lists,
+    tasks: lists.tasks.map((task) =>
+      task.id === FIXTURE_IDS.TASK ? { ...task, blocked: true } : task,
+    ),
+  };
+}
+
+export function flipMarks(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
+  FLIPPED_MARKS.set(state, (FLIPPED_MARKS.get(state) ?? 0) + 1);
   stageFixture(state);
 }
 
