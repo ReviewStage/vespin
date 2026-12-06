@@ -1,4 +1,4 @@
-import type { ESTree } from "@oxlint/plugins";
+import type { ESTree, Scope, Variable } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
 import { attributeName, calleeName } from "../shared/jsx.ts";
@@ -15,7 +15,7 @@ const FACTOR: ReadonlySet<string> = new Set(["*", "/"]);
 
 const UNIT_POINTS: ReadonlySet<string> = new Set(["endPoint", "startPoint"]);
 
-type Binding = { readonly init: ESTree.Expression };
+type Resolution = { readonly target: ESTree.Node; readonly seen: ReadonlySet<ESTree.Node> };
 
 function unwrapped(node: ESTree.Node): ESTree.Node {
   if (
@@ -64,85 +64,142 @@ export const nativeSizeOnScaleRule = defineRule({
     },
   },
   createOnce(context) {
-    let tokens = new Set<string>();
-    let bindings = new Map<string, Binding>();
     let styles: ESTree.Node[] = [];
     let sums: ESTree.BinaryExpression[] = [];
 
-    function resolved(node: ESTree.Node, seen: Set<string>): ESTree.Node | undefined {
-      const bare = unwrapped(node);
-      if (bare.type === "Identifier") {
-        if (seen.has(bare.name)) return undefined;
-        const binding = bindings.get(bare.name);
-        if (binding === undefined) return undefined;
-        seen.add(bare.name);
-        return unwrapped(binding.init);
+    function variableOf(identifier: ESTree.Node & { readonly name: string }): Variable | null {
+      let scope: Scope | null = context.sourceCode.getScope(identifier);
+      while (scope !== null) {
+        const variable = scope.set.get(identifier.name);
+        if (variable !== undefined) return variable;
+        scope = scope.upper;
       }
+      return null;
+    }
+
+    function onlyDefinition(identifier: ESTree.Node & { readonly name: string }) {
+      const definitions = variableOf(identifier)?.defs ?? [];
+      return definitions.length === 1 ? definitions[0] : undefined;
+    }
+
+    function constInit(
+      identifier: ESTree.Node & { readonly name: string },
+      seen: ReadonlySet<ESTree.Node>,
+    ): Resolution | undefined {
+      const definition = onlyDefinition(identifier);
+      if (definition?.type !== "Variable") return undefined;
+      const declarator = definition.node;
+      if (declarator.type !== "VariableDeclarator" || seen.has(declarator)) return undefined;
+      if (declarator.parent.type !== "VariableDeclaration" || declarator.parent.kind !== "const")
+        return undefined;
+      if (declarator.init === null || declarator.init === undefined) return undefined;
+      return { target: unwrapped(declarator.init), seen: new Set(seen).add(declarator) };
+    }
+
+    function resolved(node: ESTree.Node, seen: ReadonlySet<ESTree.Node>): Resolution | undefined {
+      const bare = unwrapped(node);
+      if (bare.type === "Identifier") return constInit(bare, seen);
       if (
         bare.type === "MemberExpression" &&
         !bare.computed &&
         bare.property.type === "Identifier"
       ) {
         const owner = resolved(bare.object, seen);
-        return owner === undefined ? undefined : propertyOf(owner, bare.property.name);
+        if (owner === undefined) return undefined;
+        const value = propertyOf(owner.target, bare.property.name);
+        return value === undefined ? undefined : { target: unwrapped(value), seen: owner.seen };
       }
       return undefined;
     }
 
-    function rootName(node: ESTree.Node): string | undefined {
+    function rootIdentifier(
+      node: ESTree.Node,
+    ): (ESTree.Node & { readonly name: string }) | undefined {
       const bare = unwrapped(node);
-      if (bare.type === "Identifier") return bare.name;
-      return bare.type === "MemberExpression" ? rootName(bare.object) : undefined;
+      if (bare.type === "Identifier") return bare;
+      return bare.type === "MemberExpression" ? rootIdentifier(bare.object) : undefined;
     }
 
     function isToken(node: ESTree.Node): boolean {
-      const root = rootName(node);
-      return root !== undefined && tokens.has(root);
+      const root = rootIdentifier(node);
+      if (root === undefined) return false;
+      const definition = onlyDefinition(root);
+      if (definition?.type !== "ImportBinding") return false;
+      const declaration = definition.node.parent;
+      return (
+        declaration?.type === "ImportDeclaration" &&
+        SIZE_TOKEN_MODULE.test(declaration.source.value)
+      );
     }
 
-    function isNamedCount(node: ESTree.Node): boolean {
+    function isCount(node: ESTree.Node, seen: ReadonlySet<ESTree.Node>): boolean {
       const bare = unwrapped(node);
-      if (bare.type !== "Identifier" || isToken(bare)) return false;
-      const target = resolved(bare, new Set());
-      return target?.type === "Literal" && Number.isInteger(target.value);
+      if (bare.type === "Literal") return typeof bare.value === "number";
+      if (bare.type === "UnaryExpression")
+        return bare.operator === "-" && isCount(bare.argument, seen);
+      if (isArithmetic(bare)) return isCount(bare.left, seen) && isCount(bare.right, seen);
+      if (isToken(bare)) return false;
+      const target = resolved(bare, seen);
+      return target !== undefined && isCount(target.target, target.seen);
     }
 
-    function isFixed(node: ESTree.Node, seen: Set<string>): boolean {
+    function isNamedCount(node: ESTree.Node, seen: ReadonlySet<ESTree.Node>): boolean {
+      return unwrapped(node).type === "Identifier" && isCount(node, seen);
+    }
+
+    function isScaledToken(node: ESTree.BinaryExpression, seen: ReadonlySet<ESTree.Node>): boolean {
+      if (node.operator !== "*") return false;
+      return (
+        (isNamedCount(node.right, seen) && touchesToken(node.left, seen)) ||
+        (isNamedCount(node.left, seen) && touchesToken(node.right, seen))
+      );
+    }
+
+    function isFixed(node: ESTree.Node, seen: ReadonlySet<ESTree.Node>): boolean {
       const bare = unwrapped(node);
       if (bare.type === "Literal") return typeof bare.value === "number";
       if (bare.type === "UnaryExpression")
         return bare.operator === "-" && isFixed(bare.argument, seen);
-      if (
-        isArithmetic(bare) &&
-        bare.operator === "*" &&
-        (isNamedCount(bare.left) || isNamedCount(bare.right))
-      ) {
-        return false;
+      if (isArithmetic(bare)) {
+        if (isScaledToken(bare, seen)) return false;
+        return isFixed(bare.left, seen) && isFixed(bare.right, seen);
       }
-      if (isArithmetic(bare)) return isFixed(bare.left, seen) && isFixed(bare.right, seen);
       if (isToken(bare)) return true;
       const target = resolved(bare, seen);
-      return target !== undefined && isFixed(target, seen);
+      return target !== undefined && isFixed(target.target, target.seen);
     }
 
-    function touchesToken(node: ESTree.Node, seen: Set<string>): boolean {
+    function touchesToken(node: ESTree.Node, seen: ReadonlySet<ESTree.Node>): boolean {
       const bare = unwrapped(node);
       if (isToken(bare)) return true;
       if (bare.type === "UnaryExpression") return touchesToken(bare.argument, seen);
       if (isArithmetic(bare))
         return touchesToken(bare.left, seen) || touchesToken(bare.right, seen);
       const target = resolved(bare, seen);
-      return target !== undefined && touchesToken(target, seen);
+      return target !== undefined && touchesToken(target.target, target.seen);
     }
 
     function isTokenSum(node: ESTree.BinaryExpression): boolean {
       return isFixed(node, new Set()) && touchesToken(node, new Set());
     }
 
+    function sizeSides(
+      node: ESTree.BinaryExpression,
+      seen: ReadonlySet<ESTree.Node>,
+    ): readonly ESTree.Node[] {
+      if (isScaledToken(node, seen)) return [];
+      const leftCount = isCount(node.left, seen);
+      const rightCount = isCount(node.right, seen);
+      if (leftCount && rightCount) return [node.left];
+      return [leftCount ? undefined : node.left, rightCount ? undefined : node.right].filter(
+        (side) => side !== undefined,
+      );
+    }
+
     function reportLiterals(
       node: ESTree.Node,
       reported: Set<ESTree.Node>,
-      seen: Set<string>,
+      seen: ReadonlySet<ESTree.Node>,
     ): void {
       const bare = unwrapped(node);
       if (bare.type === "Literal") {
@@ -159,11 +216,7 @@ export const nativeSizeOnScaleRule = defineRule({
       }
       if (isArithmetic(bare) && isTokenSum(bare)) return;
       if (isArithmetic(bare) && FACTOR.has(bare.operator)) {
-        for (const side of [bare.left, bare.right]) {
-          const other = side === bare.left ? bare.right : bare.left;
-          if (unwrapped(side).type === "Literal" || unwrapped(other).type !== "Literal") continue;
-          reportLiterals(side, reported, seen);
-        }
+        for (const side of sizeSides(bare, seen)) reportLiterals(side, reported, seen);
         return;
       }
       if (isArithmetic(bare) || bare.type === "LogicalExpression") {
@@ -177,32 +230,21 @@ export const nativeSizeOnScaleRule = defineRule({
         return;
       }
       if (bare.type === "CallExpression") {
-        if (rootName(bare.callee) !== "Math") return;
+        if (rootIdentifier(bare.callee)?.name !== "Math") return;
         for (const argument of bare.arguments) reportLiterals(argument, reported, seen);
         return;
       }
       if (isToken(bare)) return;
       const target = resolved(bare, seen);
-      if (target !== undefined) reportLiterals(target, reported, seen);
+      if (target !== undefined) reportLiterals(target.target, reported, target.seen);
     }
 
     return {
       before() {
         if (!isNativeStyleSource(context.filename)) return false;
-        tokens = new Set();
-        bindings = new Map();
         styles = [];
         sums = [];
         return true;
-      },
-      ImportDeclaration(node) {
-        if (!SIZE_TOKEN_MODULE.test(node.source.value)) return;
-        for (const specifier of node.specifiers) tokens.add(specifier.local.name);
-      },
-      VariableDeclarator(node) {
-        if (node.id.type !== "Identifier" || node.init === null || node.init === undefined) return;
-        if (node.parent.type !== "VariableDeclaration" || node.parent.kind !== "const") return;
-        bindings.set(node.id.name, { init: node.init });
       },
       ObjectExpression(node) {
         const owner = node.parent;

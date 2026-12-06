@@ -45,6 +45,11 @@ tester.run("native-size-on-scale", nativeSizeOnScaleRule, {
       filename: STYLE_FILE,
     },
     {
+      name: "a local name that shadows a constant",
+      code: `${TOKENS}const GAP = 12;\nexport const rows = (GAP: number) => ({ gap: GAP });`,
+      filename: STYLE_FILE,
+    },
+    {
       name: "the tokens themselves",
       code: "export const SPACE = { S1: 4, S2: 4 * 2 };",
       filename: TOKENS_FILE,
@@ -68,6 +73,24 @@ tester.run("native-size-on-scale", nativeSizeOnScaleRule, {
       code: "const GAP = 12;\nexport const row = { padding: GAP * 2 };",
       filename: STYLE_FILE,
       errors: [{ messageId: "literal" }],
+    },
+    {
+      name: "a literal size scaled by a named count",
+      code: "const GAP = 5;\nconst TWICE = 2;\nexport const row = { gap: GAP * TWICE };",
+      filename: STYLE_FILE,
+      errors: [{ messageId: "literal" }],
+    },
+    {
+      name: "a product of two literals",
+      code: "export const row = { gap: 5 * 2 };",
+      filename: STYLE_FILE,
+      errors: [{ messageId: "literal" }],
+    },
+    {
+      name: "a token added to itself through one constant",
+      code: `${TOKENS}const GAP = SPACE.S1;\nexport const row = { gap: GAP + GAP };`,
+      filename: STYLE_FILE,
+      errors: [{ messageId: "arithmetic" }],
     },
     {
       name: "arithmetic over a token",
