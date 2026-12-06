@@ -227,7 +227,7 @@ function cardFields(fields: readonly InboxField[], draft: InboxDraft): readonly 
   });
 }
 
-export function openAskFiles(item: InboxItem) {
+function openAskFiles(item: InboxItem) {
   const ask = openAsk(item);
 
   if (ask?.type !== INBOX_ASK.DECIDE) return [];

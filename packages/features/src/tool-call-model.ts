@@ -99,13 +99,13 @@ const PATCH_FILE_HEADER = /^\*\*\* (?:Add|Update|Delete) File: (.+)$/u;
 
 const PATCH_MOVE_HEADER = /^\*\*\* Move to: (.+)$/u;
 
-export interface PatchFile {
+interface PatchFile {
   readonly path: string;
   readonly added: number;
   readonly removed: number;
 }
 
-export function patchFiles(patchText: string): readonly PatchFile[] {
+function patchFiles(patchText: string): readonly PatchFile[] {
   const files: { path: string; added: number; removed: number }[] = [];
 
   for (const raw of patchText.split("\n")) {
@@ -205,7 +205,7 @@ export type MachineNotRun =
 
 const isMachineRefusal = Schema.is(machineRefusalSchema);
 
-export function machineNotRunOf(output: WireValue | undefined): MachineNotRun | undefined {
+function machineNotRunOf(output: WireValue | undefined): MachineNotRun | undefined {
   if (stringAt(output, "status") !== MACHINE_COMMAND_NOT_RUN || !isRecord(output)) return undefined;
   const reason = stringAt(output, "reason") ?? "";
   const { why, outcome } = output;

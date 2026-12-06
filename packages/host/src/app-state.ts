@@ -109,12 +109,7 @@ import type { ComputerUseStatus } from "./contract/machine-commands.js";
 import { type ListMoves, movesBetween } from "./list-moves.js";
 import type { MachineCommandAsk } from "./machine-command-ask.js";
 
-export {
-  isMachineShellAsk,
-  type MacAppAsk,
-  type MachineCommandAsk,
-  type MachineShellAsk,
-} from "./machine-command-ask.js";
+export { isMachineShellAsk, type MachineCommandAsk } from "./machine-command-ask.js";
 
 export const RUN_PROFILE = {
   IDLE: "idle",

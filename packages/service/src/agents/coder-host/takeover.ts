@@ -103,7 +103,7 @@ export type TakeoverAsk = StartWhere & {
 
 export type StartWhere = TaskWhere | WorkspaceWhere;
 
-export interface TaskWhere {
+interface TaskWhere {
   readonly taskId: string;
 }
 

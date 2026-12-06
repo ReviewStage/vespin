@@ -25,7 +25,7 @@ function hostOf(url: string | undefined): string | undefined {
   }
 }
 
-export function deploymentSandboxNamespace(
+function deploymentSandboxNamespace(
   environment: Readonly<Record<string, string | undefined>>,
 ): string | undefined {
   if (environment[NAMESPACE_ENVIRONMENT.ENVIRONMENT]?.trim() !== DEPLOYMENT_ENVIRONMENT.PREVIEW) {

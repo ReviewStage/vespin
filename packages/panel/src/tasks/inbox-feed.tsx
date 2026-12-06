@@ -248,7 +248,7 @@ import {
 import type { TasksControl } from "./use-tasks-tab.js";
 import { type ThreadOlder, useThreadOlder } from "./use-thread-older.js";
 
-export const FEED_WORDS = {
+const FEED_WORDS = {
   ...INBOX_FEED_WORDS,
   SHOW_ALL: INBOX_FEED_EMPTY.SHOW_ALL,
   READING: readingWords("your inbox"),
@@ -1927,7 +1927,7 @@ function InboxSections({
   );
 }
 
-export function InboxFeedSkeleton(): React.JSX.Element {
+function InboxFeedSkeleton(): React.JSX.Element {
   return (
     <SkeletonRegion label={FEED_WORDS.READING}>
       <FeedCards>

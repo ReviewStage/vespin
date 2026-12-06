@@ -1705,7 +1705,7 @@ export const MARKDOWN_LOOK = {
   STEPPED_BACK: "stepped-back",
 } as const;
 
-export type MarkdownLook = (typeof MARKDOWN_LOOK)[keyof typeof MARKDOWN_LOOK];
+type MarkdownLook = (typeof MARKDOWN_LOOK)[keyof typeof MARKDOWN_LOOK];
 
 function lineLeading(prose: TextStyle, style: TextStyle | undefined): TextStyle | undefined {
   const size = style?.fontSize;

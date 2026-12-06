@@ -40,7 +40,7 @@ export function launchUrl(url: string, launch: number): string {
   return named.href;
 }
 
-export function presentedLaunch(request: Request): string | undefined {
+function presentedLaunch(request: Request): string | undefined {
   return new URL(request.url).searchParams.get(RUNNER_LAUNCH_PARAM) ?? undefined;
 }
 

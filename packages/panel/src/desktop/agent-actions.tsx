@@ -241,7 +241,7 @@ export interface ShownShell {
   readonly kind?: TerminalKind | undefined;
 }
 
-export interface AgentFaceEdit {
+interface AgentFaceEdit {
   readonly picking: boolean;
   readonly onPicking: (open: boolean) => void;
   readonly onPick: (face: ManagerFace) => void;

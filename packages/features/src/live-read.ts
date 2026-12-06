@@ -365,10 +365,12 @@ export function liveRead<
   };
 }
 
-export const [liveRowsMeta, getLiveRows] = defineMeta(
+const [liveRowsMeta, getLiveRows] = defineMeta(
   "liveRows",
   (incoming: LiveParts, _current: LiveParts | undefined) => incoming,
 );
+
+export { getLiveRows };
 
 export function liveProcedure<Read extends AnyLiveRead>(read: Read) {
   return declaredProcedure

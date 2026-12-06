@@ -182,7 +182,7 @@ export const ADMIN_MONTH_PARAM = ADMIN_QUERY.MONTH;
 
 const UTC_MONTH_KEY_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-export function isUtcMonthKey(value: string): boolean {
+function isUtcMonthKey(value: string): boolean {
   return UTC_MONTH_KEY_PATTERN.test(value);
 }
 

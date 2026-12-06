@@ -50,7 +50,7 @@ export type MachineAsksLiveAnswer = LiveReadAnswer<typeof MACHINE_ASKS_READ>;
 
 export type MachineAskLiveRow = LiveRowOf<typeof MACHINE_ASKS_READ.parts.asks>;
 
-export interface MachineAskAnswerLine {
+interface MachineAskAnswerLine {
   readonly decision: MachineAskDecision;
   readonly note?: string;
 }

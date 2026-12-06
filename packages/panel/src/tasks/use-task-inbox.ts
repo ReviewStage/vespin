@@ -397,7 +397,7 @@ type InboxCardDrafts = Pick<
   "draftOf" | "placeOf" | "drafted" | "onDraft" | "onPicks" | "onHeld"
 >;
 
-export type InboxPicks = Pick<InboxDraft, "choices" | "values" | "steps" | "press">;
+type InboxPicks = Pick<InboxDraft, "choices" | "values" | "steps" | "press">;
 
 export type HeldTaskInboxControl = Omit<TaskInboxControl, keyof InboxCardDrafts> & {
   readonly whole: readonly InboxItem[] | undefined;

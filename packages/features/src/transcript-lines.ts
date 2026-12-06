@@ -189,19 +189,19 @@ const SOME_FAILED_WORDS = /\bAt least one failed\b/u;
 
 type GitHubLineCheck = NonNullable<GitHubLineMetadata["checks"]>[number];
 
-export interface GitHubLineHead {
+interface GitHubLineHead {
   readonly event: string;
   readonly does: string;
   readonly target: string;
 }
 
-export function githubChecksFailed(line: GitHubLineMetadata, words: string): boolean {
+function githubChecksFailed(line: GitHubLineMetadata, words: string): boolean {
   if (line.event === GITHUB_LINE_EVENT.CHECK_FAILED) return true;
 
   return line.failing ?? SOME_FAILED_WORDS.test(words);
 }
 
-export function githubLineChecks(line: GitHubLineMetadata): readonly GitHubLineCheck[] {
+function githubLineChecks(line: GitHubLineMetadata): readonly GitHubLineCheck[] {
   const checks = line.checks ?? [];
 
   return [
@@ -210,7 +210,7 @@ export function githubLineChecks(line: GitHubLineMetadata): readonly GitHubLineC
   ];
 }
 
-export function githubChecksPassed(line: GitHubLineMetadata, words: string): boolean {
+function githubChecksPassed(line: GitHubLineMetadata, words: string): boolean {
   if (githubChecksFailed(line, words)) return false;
 
   return (line.checks ?? []).every((check) => check.conclusion === GITHUB_CHECK_CONCLUSION.SUCCESS);
@@ -246,7 +246,7 @@ function checksDid(line: GitHubLineMetadata, words: string): string {
     : `${passed} passed, ${skipped} skipped on`;
 }
 
-export function githubLineHead(line: GitHubLineMetadata, words: string): GitHubLineHead {
+function githubLineHead(line: GitHubLineMetadata, words: string): GitHubLineHead {
   const target = line.number === undefined ? "its checks" : `#${line.number}`;
 
   switch (line.event) {

@@ -28,8 +28,6 @@ const macAppAskSchema = Schema.Struct({
   expiresAt: Schema.Number,
 });
 
-export type MacAppAsk = typeof macAppAskSchema.Type;
-
 const machineCommandAskSchema = Schema.Union([machineShellAskSchema, macAppAskSchema]);
 
 export type MachineCommandAsk = typeof machineCommandAskSchema.Type;

@@ -818,7 +818,7 @@ export interface InboxPaneDoors {
   readonly keys?: boolean | undefined;
 }
 
-export interface NewThreadRefused {
+interface NewThreadRefused {
   readonly words: string;
   readonly unheard: boolean;
 }

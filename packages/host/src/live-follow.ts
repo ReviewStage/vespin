@@ -133,9 +133,7 @@ export interface SyncStanding {
   readonly heldBack?: true;
 }
 
-export function syncStandingOf<Part extends string>(
-  read: SealedRead<Part>,
-): SyncStanding | undefined {
+function syncStandingOf<Part extends string>(read: SealedRead<Part>): SyncStanding | undefined {
   const parts = Object.values<SealedLiveQueryWire>(read.queries);
   const answered = parts.find((query) => query.sync !== undefined)?.sync;
 

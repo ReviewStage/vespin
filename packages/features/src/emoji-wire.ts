@@ -1,6 +1,6 @@
 import { Schema as EffectSchema } from "effect";
 
-export const MAX_EMOJI_UNITS = 32;
+const MAX_EMOJI_UNITS = 32;
 
 const EMOJI_PART = /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u;
 

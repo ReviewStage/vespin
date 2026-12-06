@@ -36,7 +36,7 @@ export type ManagerChatReaction =
 
 const MAX_REACTION_KIND_LENGTH = 100;
 
-export const managerChatReactionKindSchema = EffectSchema.NonEmptyString.check(
+const managerChatReactionKindSchema = EffectSchema.NonEmptyString.check(
   EffectSchema.isMaxLength(MAX_REACTION_KIND_LENGTH),
 );
 
@@ -46,7 +46,7 @@ export const isOfferedReaction = EffectSchema.is(
 
 export const MANAGER_CHAT_REACTION_NAMES = 10;
 
-export const managerChatReactionCountSchema = EffectSchema.Struct({
+const managerChatReactionCountSchema = EffectSchema.Struct({
   kind: managerChatReactionKindSchema,
   count: countedNumber,
   reacted: EffectSchema.Boolean,

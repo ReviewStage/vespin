@@ -128,11 +128,7 @@ export function automationOwnerFor(
   return mine ? "just for you" : "just for its creator";
 }
 
-export function automationNarrowLine(
-  automation: AutomationSummary,
-  trigger: string,
-  now: number,
-): string {
+function automationNarrowLine(automation: AutomationSummary, trigger: string, now: number): string {
   const next = automationNext(automation);
 
   if (next.kind !== AUTOMATION_NEXT.AT) return trigger;

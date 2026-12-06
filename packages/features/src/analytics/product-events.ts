@@ -763,7 +763,7 @@ export const PRODUCT_PAGE_VERSION = {
   NEWEST: "newest",
 } as const;
 
-export type ProductPageVersion = (typeof PRODUCT_PAGE_VERSION)[keyof typeof PRODUCT_PAGE_VERSION];
+type ProductPageVersion = (typeof PRODUCT_PAGE_VERSION)[keyof typeof PRODUCT_PAGE_VERSION];
 
 export const PRODUCT_HEADING_FROM = {
   ROW: "row",

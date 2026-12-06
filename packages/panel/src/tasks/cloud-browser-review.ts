@@ -20,7 +20,7 @@ import {
   useHeldEdits,
 } from "./page-review.js";
 
-export interface HeldBrowserNote extends PendingComment {
+interface HeldBrowserNote extends PendingComment {
   readonly agentId: string;
   readonly tabId: string;
   readonly picked: BrowserNoteElement;
@@ -28,10 +28,7 @@ export interface HeldBrowserNote extends PendingComment {
   readonly moves: number;
 }
 
-export type BrowserNoteHeld = Pick<
-  HeldBrowserNote,
-  "words" | "attachments" | "picked" | "page" | "moves"
->;
+type BrowserNoteHeld = Pick<HeldBrowserNote, "words" | "attachments" | "picked" | "page" | "moves">;
 
 export interface BrowserReviewControl extends ReviewControl<HeldBrowserNote> {
   readonly hold: (note: BrowserNoteHeld) => boolean;

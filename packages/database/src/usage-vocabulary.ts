@@ -8,7 +8,7 @@ export type UsageKind = (typeof USAGE_KIND)[keyof typeof USAGE_KIND];
 
 export const usageKindSchema = Schema.Literals(Object.values(USAGE_KIND));
 
-export const SandboxSessionFiguresSchema = Schema.Struct({
+const SandboxSessionFiguresSchema = Schema.Struct({
   sandboxName: Schema.String,
   status: Schema.String,
   region: Schema.String,

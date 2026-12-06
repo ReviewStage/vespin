@@ -2687,7 +2687,7 @@ const stoppedHolding = (
     return true;
   });
 
-export const sandboxStoppedIfUnheld = Effect.fn("web/sandboxStoppedIfUnheld")(function* (
+const sandboxStoppedIfUnheld = Effect.fn("web/sandboxStoppedIfUnheld")(function* (
   unheld: UnheldSandbox,
 ) {
   const machine = yield* deploymentLifecycle;
