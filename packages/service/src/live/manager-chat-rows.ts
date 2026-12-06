@@ -4,6 +4,7 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
+import type { InboxAnswers } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_REACTION,
@@ -102,6 +103,7 @@ export function managerChatMessageColumns(userId: string) {
       turnId: sql<string | null>`${chatColumns.turnId}`,
       lineId: sql<string | null>`${chatColumns.lineId}`,
       inboxMessageId: sql<string | null>`${chatColumns.inboxMessageId}`,
+      answers: sql<InboxAnswers | null>`${inboxMessage.answers}`,
       reactionKinds: reactionListOf<string>(userId, REACTION_LIST.KINDS),
       reactionCounts: reactionListOf<number>(userId, REACTION_LIST.COUNTS),
       reactionsReacted: reactionListOf<boolean>(userId, REACTION_LIST.REACTED),

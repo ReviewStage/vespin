@@ -28,6 +28,7 @@ import {
   type ChatAskResolve,
   type ChatThreadAsk,
   chatAsksByMessage,
+  chatLineAnswer,
   chatThreadAsk,
   chatThreadLinesWithQuiet,
 } from "@repo/features/manager-chat-ask";
@@ -159,7 +160,12 @@ import {
   useChiefBox,
 } from "./chief-setup.js";
 import { ComputerDock } from "./computer-dock.js";
-import { AskAnswerMessage, AskEvents, AskResolvedMessage } from "./feed-message.js";
+import {
+  AskAnswerMessage,
+  AskEvents,
+  AskResolvedMessage,
+  ChatRowAnswered,
+} from "./feed-message.js";
 import { type MessageReminding, messageReminding, NOT_REMINDING } from "./inbox-remind.js";
 import { sameFields, useKept } from "./kept-draws.js";
 import { LogGap } from "./log-gap.js";
@@ -517,8 +523,7 @@ function PersonMessageRow({
           </>
         }
       >
-        {body.files}
-        {body.words}
+        <ChatRowAnswered line={line} body={body} />
       </ChannelMessage>
       {actions.menu}
     </>
@@ -812,9 +817,10 @@ function threadRowsOf(
       ];
     }
 
-    const chatLine = byId.get(line.message.id);
+    const held = byId.get(line.message.id);
 
-    if (chatLine === undefined || chatLine === root) return [];
+    if (held === undefined || held === root) return [];
+    const chatLine = { ...held, ...chatLineAnswer(line) };
 
     const before = threadLines[at - 1];
     const afterAnswer = before !== undefined && before.kind !== CHAT_THREAD_LINE.CHAT;

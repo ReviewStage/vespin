@@ -1,6 +1,7 @@
 import { AGENT_KIND, type AgentKind } from "./agent-wire.js";
 import type { InboxDigest } from "./inbox-digest.js";
 import {
+  ANSWER_TONE,
   INBOX_THREAD_EVENT,
   type InboxCloser,
   type InboxEventNames,
@@ -10,11 +11,14 @@ import {
   inboxThreadEvents,
   knownAsk,
   readersItem,
+  sentStamp,
 } from "./inbox-list-model.js";
 import {
+  fieldValueWords,
   INBOX_MESSAGE_AUTHOR,
   INBOX_SETTLED_REASON,
   INBOX_STATUS,
+  type InboxAnswers,
   type InboxItem,
   type InboxMessage,
   type InboxPerson,
@@ -98,7 +102,12 @@ export interface ChatAskResolve {
 }
 
 export type ChatThreadLine<Message, Item> =
-  | { readonly kind: typeof CHAT_THREAD_LINE.CHAT; readonly message: Message }
+  | {
+      readonly kind: typeof CHAT_THREAD_LINE.CHAT;
+      readonly message: Message;
+      readonly asked?: ChatThreadAsk<Item>;
+      readonly resolve?: ChatAskResolve;
+    }
   | {
       readonly kind: typeof CHAT_THREAD_LINE.INBOX;
       readonly item: Item;
@@ -202,6 +211,49 @@ export function chatAsksByMessage(
   return byMessage;
 }
 
+interface ChatLaidMessage {
+  readonly id: string;
+  readonly createdAt: number;
+  readonly inboxMessageId?: string | null;
+  readonly answers?: InboxAnswers | null;
+}
+
+interface ChatLineAsks<Item> {
+  readonly byMessage: ReadonlyMap<string, ChatThreadAsk<Item>>;
+  readonly byNote: ReadonlyMap<string, ChatAskResolve>;
+}
+
+function chatLineAsks<Item>(asks: readonly ChatThreadAsk<Item>[]): ChatLineAsks<Item> {
+  return {
+    byMessage: new Map(
+      asks.flatMap((asked) => asked.thread.map((message) => [message.id, asked] as const)),
+    ),
+    byNote: new Map(
+      asks.flatMap((asked) =>
+        asked.resolves.flatMap((resolve) =>
+          resolve.note === undefined ? [] : [[resolve.note.id, resolve] as const],
+        ),
+      ),
+    ),
+  };
+}
+
+function chatLineOf<Message extends ChatLaidMessage, Item>(
+  message: Message,
+  lineAsks: ChatLineAsks<Item>,
+): ChatThreadLine<Message, Item> {
+  const noted = message.inboxMessageId ?? undefined;
+  const resolve = noted === undefined ? undefined : lineAsks.byNote.get(noted);
+
+  if (resolve !== undefined) return { kind: CHAT_THREAD_LINE.CHAT, message, resolve };
+  const answers = message.answers ?? undefined;
+  const asked = answers === undefined ? undefined : lineAsks.byMessage.get(answers.ask);
+
+  return asked === undefined
+    ? { kind: CHAT_THREAD_LINE.CHAT, message }
+    : { kind: CHAT_THREAD_LINE.CHAT, message, asked };
+}
+
 interface LaidLine<Line> {
   readonly after: number;
   readonly createdAt: number;
@@ -213,14 +265,7 @@ export type ChatThreadLineWithQuiet<Message, Item> =
   | ChatThreadLine<Message, Item>
   | ChatThreadQuietLine;
 
-function laidThreadLines<
-  Message extends {
-    readonly id: string;
-    readonly createdAt: number;
-    readonly inboxMessageId?: string | null;
-  },
-  Item extends Pick<InboxItem, "key">,
->(
+function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<InboxItem, "key">>(
   messages: readonly Message[],
   asks: readonly ChatThreadAsk<Item>[],
   held: readonly Pick<Message, "inboxMessageId">[],
@@ -228,6 +273,7 @@ function laidThreadLines<
 ): readonly ChatThreadLineWithQuiet<Message, Item>[] {
   const at = new Map(messages.map((message, index) => [message.id, index] as const));
   const mirrored = new Set(held.flatMap((row) => row.inboxMessageId ?? []));
+  const drawnNotes = new Set(messages.flatMap((row) => row.inboxMessageId ?? []));
 
   const laid = asks.flatMap(
     ({ item, thread, resolves, quiet }): LaidLine<ChatThreadLineWithQuiet<Message, Item>>[] => {
@@ -260,13 +306,18 @@ function laidThreadLines<
             : [],
       );
 
-      const resolved = resolves.map(
-        (resolve): LaidLine<ChatThreadLineWithQuiet<Message, Item>> => ({
-          after: afterAt(resolve.at),
-          createdAt: resolve.at,
-          id: resolve.id,
-          line: { kind: CHAT_THREAD_LINE.RESOLVED, item, resolve },
-        }),
+      const resolved = resolves.flatMap(
+        (resolve): LaidLine<ChatThreadLineWithQuiet<Message, Item>>[] =>
+          resolve.note !== undefined && drawnNotes.has(resolve.note.id)
+            ? []
+            : [
+                {
+                  after: afterAt(resolve.at),
+                  createdAt: resolve.at,
+                  id: resolve.id,
+                  line: { kind: CHAT_THREAD_LINE.RESOLVED, item, resolve },
+                },
+              ],
       );
 
       const quieted = (withQuiet ? (quiet ?? []) : []).map(
@@ -289,11 +340,12 @@ function laidThreadLines<
   }
 
   const inboxAfter = (index: number) => following.get(index) ?? [];
+  const lineAsks = chatLineAsks(asks);
 
   return [
     ...inboxAfter(-1),
     ...messages.flatMap((message, index): ChatThreadLineWithQuiet<Message, Item>[] => [
-      { kind: CHAT_THREAD_LINE.CHAT, message },
+      chatLineOf(message, lineAsks),
       ...inboxAfter(index),
     ]),
   ];
@@ -322,11 +374,7 @@ function quietRuns<Line extends { readonly kind: string }>(
 }
 
 export function chatThreadLines<
-  Message extends {
-    readonly id: string;
-    readonly createdAt: number;
-    readonly inboxMessageId?: string | null;
-  },
+  Message extends ChatLaidMessage,
   Item extends Pick<InboxItem, "key">,
 >(
   messages: readonly Message[],
@@ -339,11 +387,7 @@ export function chatThreadLines<
 }
 
 export function chatThreadLinesWithQuiet<
-  Message extends {
-    readonly id: string;
-    readonly createdAt: number;
-    readonly inboxMessageId?: string | null;
-  },
+  Message extends ChatLaidMessage,
   Item extends Pick<InboxItem, "key">,
 >(
   messages: readonly Message[],
@@ -351,6 +395,48 @@ export function chatThreadLinesWithQuiet<
   held: readonly Pick<Message, "inboxMessageId">[] = messages,
 ): readonly ChatThreadLineWithQuiet<Message, Item>[] {
   return quietRuns(laidThreadLines(messages, asks, held, true));
+}
+
+export interface ChatLineAnswer {
+  readonly askThread?: readonly InboxMessage[];
+  readonly resolve?: ChatAskResolve;
+}
+
+export function chatLineAnswer(
+  line: Pick<
+    Extract<ChatThreadLine<unknown, unknown>, { kind: typeof CHAT_THREAD_LINE.CHAT }>,
+    "asked" | "resolve"
+  >,
+): ChatLineAnswer {
+  return {
+    ...(line.asked === undefined ? undefined : { askThread: line.asked.thread }),
+    ...(line.resolve === undefined ? undefined : { resolve: line.resolve }),
+  };
+}
+
+export interface ChatAnswerShown {
+  readonly stamp: { readonly words: string; readonly ahead: boolean };
+  readonly values?: readonly { readonly label: string; readonly words: string }[];
+}
+
+export function chatAnswerShown(
+  line: ChatLineAnswer & { readonly message: { readonly answers?: InboxAnswers | null } },
+): ChatAnswerShown | undefined {
+  const answers = line.message.answers ?? undefined;
+
+  if (answers === undefined) return undefined;
+  const ask = line.askThread?.find((message) => message.id === answers.ask)?.ask;
+  const stamp = sentStamp(answers, ask);
+
+  const values = (answers.values ?? []).map(({ label, value }) => ({
+    label,
+    words: fieldValueWords(value),
+  }));
+
+  return {
+    stamp: { words: stamp.words, ahead: stamp.tone === ANSWER_TONE.AHEAD },
+    ...(values.length === 0 ? undefined : { values }),
+  };
 }
 
 export type ChatThreadReplier =

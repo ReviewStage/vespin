@@ -96,10 +96,13 @@ import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integ
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import {
   CHAT_THREAD_LINE,
+  type ChatAnswerShown,
   type ChatAskResolve,
   type ChatThreadAsk,
   type ChatThreadReplier,
+  chatAnswerShown,
   chatAskMessage,
+  chatLineAnswer,
   chatResolveShown,
   chatThreadLines,
 } from "@repo/features/manager-chat-ask";
@@ -476,6 +479,7 @@ export type TranscriptItem = {
       readonly thread?: ChatThreadMark | undefined;
       readonly slackMirrored?: boolean | undefined;
       readonly inbox?: ChatInboxReply | undefined;
+      readonly answer?: ChatAnswerShown | undefined;
       readonly edited?: boolean | undefined;
       readonly reactions?: readonly ManagerChatReactionCount[] | undefined;
       readonly workShown?: boolean | undefined;
@@ -2711,10 +2715,12 @@ function chatLineItems(
 
   if (message.authorKind === MANAGER_CHAT_AUTHOR.PERSON) {
     const own = message.authorUserId !== null && message.authorUserId === reading.readerId;
+    const answer = chatAnswerShown(line);
 
     return [
       {
         ...said,
+        ...(answer === undefined ? undefined : { answer }),
         ...personSaid(message.text, message.attachments.map(chatFileChip)),
         sender: own ? undefined : message.authorName,
         received: !own,
@@ -2919,11 +2925,7 @@ function inboxReplyItem(
   };
 }
 
-function resolvedItems(
-  item: Pick<InboxItem, "id">,
-  resolve: ChatAskResolve,
-  reading: ItemsReading,
-): readonly TranscriptItem[] {
+function resolvedNotice(resolve: ChatAskResolve, reading: ItemsReading): TranscriptItem {
   const shown = chatResolveShown(resolve, {
     agentName: "",
     readerId: reading.readerId,
@@ -2932,18 +2934,26 @@ function resolvedItems(
 
   const when = shown.at === undefined ? "" : ` · ${sinceText(shown.at, reading.now)}`;
 
+  return {
+    place: pieceOf(linePlace(resolve.id, resolve.id), TRANSCRIPT_PIECE.NOTICE),
+    depth: 0,
+    kind: TRANSCRIPT_ITEM.NOTICE,
+    notice: {
+      kind: TRANSCRIPT_NOTICE.LINE,
+      mark: NOTICE_MARK.RESOLVED,
+      words: `${shown.who.name} ${shown.did}${when}`,
+    },
+  };
+}
+
+function resolvedItems(
+  item: Pick<InboxItem, "id">,
+  resolve: ChatAskResolve,
+  reading: ItemsReading,
+): readonly TranscriptItem[] {
   return [
     ...(resolve.note === undefined ? [] : [inboxReplyItem(item, resolve.note, reading)]),
-    {
-      place: pieceOf(linePlace(resolve.id, resolve.id), TRANSCRIPT_PIECE.NOTICE),
-      depth: 0,
-      kind: TRANSCRIPT_ITEM.NOTICE,
-      notice: {
-        kind: TRANSCRIPT_NOTICE.LINE,
-        mark: NOTICE_MARK.RESOLVED,
-        words: `${shown.who.name} ${shown.did}${when}`,
-      },
-    },
+    resolvedNotice(resolve, reading),
   ];
 }
 
@@ -2995,7 +3005,8 @@ export function managerThreadItems(
     return [
       ...(gaps.over.get(reply.message.id) ?? []),
       ...(reply.message.id === reading.newLine ? [newRuleItem(reply.message.id)] : []),
-      ...chatLineItems(reply, view, read, undefined),
+      ...chatLineItems({ ...reply, ...chatLineAnswer(line) }, view, read, undefined),
+      ...(line.resolve === undefined ? [] : [resolvedNotice(line.resolve, read)]),
     ];
   });
 

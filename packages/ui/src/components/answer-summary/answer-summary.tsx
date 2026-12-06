@@ -8,12 +8,14 @@ import {
   NONE_OF_THESE,
 } from "@repo/features/inbox-wire";
 import type { ReactNode } from "react";
-import { CheckIcon, Undo2Icon } from "../../icons/icons.js";
+import { CheckIcon, GLYPH, Undo2Icon } from "../../icons/icons.js";
 import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
 import { Badge } from "../badge/badge.js";
 import type { WordsDrawer } from "../choice-list/choice-list.js";
 
 const RECOMMENDED = "Recommended";
+
+const RESOLVED_WITHOUT_ANSWER = "Resolved without an answer";
 
 const PICK_REPLIES: ReadonlySet<InboxReplyKind> = new Set([INBOX_REPLY.CHOSE]);
 
@@ -169,5 +171,18 @@ export function AnswerSummary({
       <TickedSteps answered={answered} words={words} />
       <ValueRows answered={answered} />
     </div>
+  );
+}
+
+export function ResolveSummary(): React.JSX.Element {
+  return (
+    <span
+      className="ui-answer-stamp mb-tight-gap inline-flex max-w-full self-start"
+      data-answer-stamp="resolved"
+    >
+      <Badge tone={STATUS_TONE.NEUTRAL} icon={<GLYPH.RESOLVED aria-hidden="true" />}>
+        {RESOLVED_WITHOUT_ANSWER}
+      </Badge>
+    </span>
   );
 }
