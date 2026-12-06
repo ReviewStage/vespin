@@ -1,4 +1,6 @@
+import { sail } from "@computesdk/sail";
 import { vercel } from "@computesdk/vercel";
+import type { Provider } from "computesdk";
 import { Duration, Layer } from "effect";
 import { computeSandbox } from "../compute-sandbox.js";
 import { SANDBOX_UNEXTENDED_LIFETIME, Sandbox } from "../sandbox.js";
@@ -20,11 +22,18 @@ const SANDBOX_PROVIDERS = {
     vcpus: 2,
     tags: true,
   },
+  sail: {
+    open: (): Provider => sail({}),
+    lifetime: undefined,
+    ids: SANDBOX_IDS.OPAQUE,
+    vcpus: 2,
+    tags: false,
+  },
 } as const;
 
 export type SandboxProviderKey = keyof typeof SANDBOX_PROVIDERS;
 
-export const ACTIVE_SANDBOX_PROVIDER: SandboxProviderKey = "vercel";
+export const ACTIVE_SANDBOX_PROVIDER: SandboxProviderKey = "sail";
 
 export const ACTIVE_SANDBOX_VCPUS: number = SANDBOX_PROVIDERS[ACTIVE_SANDBOX_PROVIDER].vcpus;
 
