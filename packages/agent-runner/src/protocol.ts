@@ -899,6 +899,7 @@ export const GEMINI_UPDATE = {
   AGENT_THOUGHT_CHUNK: "agent_thought_chunk",
   TOOL_CALL: "tool_call",
   TOOL_CALL_UPDATE: "tool_call_update",
+  USAGE_UPDATE: "usage_update",
 } as const;
 
 export interface GeminiNotification {
