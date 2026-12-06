@@ -83,8 +83,39 @@ export const billingBreakdownAnswerSchema = EffectSchema.Struct({
 
 export type BillingBreakdownAnswer = typeof billingBreakdownAnswerSchema.Type;
 
+const tokenCountsFields = {
+  inputTokens: EffectSchema.Number,
+  outputTokens: EffectSchema.Number,
+  cachedInputTokens: EffectSchema.Number,
+};
+
 export const billingTokensAnswerSchema = EffectSchema.Struct({
   month: EffectSchema.String,
+  months: EffectSchema.Array(EffectSchema.String),
+  generatedAt: EffectSchema.Number,
+  days: EffectSchema.Array(
+    EffectSchema.Struct({
+      day: EffectSchema.String,
+      userId: EffectSchema.String,
+      model: EffectSchema.NullOr(EffectSchema.String),
+      tokens: EffectSchema.Number,
+    }),
+  ),
+  repositories: EffectSchema.Array(
+    EffectSchema.Struct({
+      repository: EffectSchema.NullOr(EffectSchema.String),
+      ...tokenCountsFields,
+    }),
+  ),
+  agents: EffectSchema.Array(
+    EffectSchema.Struct({
+      agentId: EffectSchema.String,
+      title: EffectSchema.NullOr(EffectSchema.String),
+      repository: EffectSchema.NullOr(EffectSchema.String),
+      userId: EffectSchema.String,
+      ...tokenCountsFields,
+    }),
+  ),
   rows: EffectSchema.Array(
     EffectSchema.Struct({
       userId: EffectSchema.String,
@@ -110,6 +141,10 @@ const activityCountsFields = {
 export const billingActivityAnswerSchema = EffectSchema.Struct({
   month: EffectSchema.String,
   ...activityCountsFields,
+  generatedAt: EffectSchema.Number,
+  calendar: EffectSchema.Array(
+    EffectSchema.Struct({ day: EffectSchema.String, agentsStarted: EffectSchema.Number }),
+  ),
   members: EffectSchema.Array(
     EffectSchema.Struct({ userId: EffectSchema.String, ...activityCountsFields }),
   ),

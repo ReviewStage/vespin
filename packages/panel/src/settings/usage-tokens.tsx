@@ -1,11 +1,11 @@
 import type { BillingTokensAnswer } from "@repo/features/billing-wire";
 import { modelLabel } from "@repo/features/model-label";
 import { formatCompact, formatCount } from "@repo/features/number-format";
-import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { formatMonth } from "@repo/features/time-format";
 import { countWords, readingWords, TERM } from "@repo/features/words";
 import {
   SETTINGS_SKELETON_CONTROL,
+  SettingsBlock,
   SettingsRow,
   type SettingsRowSkeletonLayout,
   SettingsRowsSkeleton,
@@ -13,19 +13,24 @@ import {
   SettingsSection,
 } from "@repo/ui";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
-import { billingTokensQuery } from "../billing.js";
-import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { DayStackChart, DayStackChartSkeleton } from "./usage-by-day.js";
 
 const WORDS = {
+  DAILY_CAPTION: "Tokens agents and their workers read and wrote each day, by model, in UTC.",
   modelsCaption: (month: string) => `What agents and their workers read and wrote in ${month}.`,
   membersCaption: (month: string) => `Each member's agents' tokens in ${month}.`,
+  repositoriesCaption: (month: string) =>
+    `Tokens in ${month} by the repository each agent was started on.`,
+  agentsCaption: (month: string) => `The agents that read and wrote the most in ${month}.`,
   UNKNOWN_MODEL: "Unknown model",
+  OTHER_MODELS: "Other models",
+  NO_REPOSITORY: "No repository",
+  UNTITLED: "Untitled agent",
   NONE: "No tokens",
+  NONE_THIS_MONTH: "No tokens in this month.",
   READING: "tokens",
-  READ_FAILED: "Tokens could not be read.",
 } as const;
 
 const ROW_SKELETON: SettingsRowSkeletonLayout = {
@@ -35,11 +40,14 @@ const ROW_SKELETON: SettingsRowSkeletonLayout = {
 
 type TokenRow = BillingTokensAnswer["rows"][number];
 
-interface TokenTotal {
-  readonly turns: number;
+interface TokenCounts {
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly cachedInputTokens: number;
+}
+
+interface TokenTotal extends TokenCounts {
+  readonly turns: number;
 }
 
 const NO_TOKENS: TokenTotal = {
@@ -49,7 +57,7 @@ const NO_TOKENS: TokenTotal = {
   cachedInputTokens: 0,
 };
 
-function tokensRead(total: TokenTotal): number {
+function tokensRead(total: TokenCounts): number {
   return total.inputTokens + total.outputTokens;
 }
 
@@ -73,7 +81,11 @@ function totalsBy<Key>(
   return [...totals.entries()].toSorted((a, b) => tokensRead(b[1]) - tokensRead(a[1]));
 }
 
-function tokensWords(total: TokenTotal): string {
+function modelName(model: string | null): string {
+  return model === null ? WORDS.UNKNOWN_MODEL : modelLabel(model);
+}
+
+function tokensWords(total: TokenCounts): string {
   return [
     `${formatCompact(total.inputTokens)} input`,
     `${formatCompact(total.outputTokens)} output`,
@@ -85,7 +97,7 @@ function modelWords(total: TokenTotal): string {
   return `${tokensWords(total)} · ${countWords(total.turns, TERM.TURN, { grouped: true })}`;
 }
 
-function totalWords(total: TokenTotal): string {
+function totalWords(total: TokenCounts): string {
   return `${formatCompact(tokensRead(total))} tokens`;
 }
 
@@ -134,7 +146,7 @@ function ModelsSection({ answer }: { answer: BillingTokensAnswer }): React.JSX.E
         models.map(([model, total]) => (
           <Fragment key={model ?? "unknown"}>
             <TokenTotalRow
-              label={model === null ? WORDS.UNKNOWN_MODEL : modelLabel(model)}
+              label={modelName(model)}
               detail={modelWords(total)}
               value={totalWords(total)}
             />
@@ -176,40 +188,122 @@ function MembersSection({
   );
 }
 
-export function UsageTokensSections({
-  workspaceId,
-  month,
-  manages,
-  nameOf,
-}: {
-  workspaceId: string;
-  month: string | undefined;
-  manages: boolean;
-  nameOf: ((userId: string) => string) | undefined;
-}): React.JSX.Element {
-  const tokens = useQuery(billingTokensQuery(workspaceId, month, manages));
-
-  if (tokens.data === undefined && tokens.isError) {
-    return (
-      <SettingsSection {...settingsSectionHead(SECTION.USAGE_TOKENS)}>
-        <ReadFailed
-          line={WORDS.READ_FAILED}
-          surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
-          error={tokens.error}
-          onRetry={() => void tokens.refetch()}
+function TokensByDaySection({ answer }: { answer: BillingTokensAnswer }): React.JSX.Element {
+  return (
+    <SettingsSection
+      {...settingsSectionHead(SECTION.USAGE_TOKENS_BY_DAY)}
+      caption={WORDS.DAILY_CAPTION}
+    >
+      <SettingsBlock>
+        <DayStackChart
+          month={answer.month}
+          generatedAt={answer.generatedAt}
+          entries={answer.days.map((row) => ({ day: row.day, key: row.model, value: row.tokens }))}
+          nameOf={modelName}
+          restLabel={WORDS.OTHER_MODELS}
+          emptyWords={WORDS.NONE_THIS_MONTH}
+          tick={formatCompact}
+          valueFormatter={formatCount}
         />
-      </SettingsSection>
-    );
-  }
+      </SettingsBlock>
+    </SettingsSection>
+  );
+}
 
-  if (tokens.data === undefined) {
-    return <SettingsRowsSkeleton label={readingWords(WORDS.READING)} rows={[ROW_SKELETON]} />;
-  }
+function RepositoriesSection({ answer }: { answer: BillingTokensAnswer }): React.JSX.Element {
+  const rows = answer.repositories.toSorted(
+    (a, b) =>
+      Number(a.repository === null) - Number(b.repository === null) ||
+      tokensRead(b) - tokensRead(a),
+  );
 
   return (
+    <SettingsSection
+      {...settingsSectionHead(SECTION.USAGE_TOKEN_REPOSITORIES)}
+      caption={WORDS.repositoriesCaption(formatMonth(answer.month))}
+    >
+      {rows.length === 0 ? (
+        <NoTokensRow />
+      ) : (
+        rows.map((row) => (
+          <Fragment key={row.repository ?? "none"}>
+            <TokenTotalRow
+              label={row.repository ?? WORDS.NO_REPOSITORY}
+              detail={tokensWords(row)}
+              value={totalWords(row)}
+            />
+          </Fragment>
+        ))
+      )}
+    </SettingsSection>
+  );
+}
+
+function AgentsSection({
+  answer,
+  nameOf,
+}: {
+  answer: BillingTokensAnswer;
+  nameOf: ((userId: string) => string) | undefined;
+}): React.JSX.Element {
+  return (
+    <SettingsSection
+      {...settingsSectionHead(SECTION.USAGE_TOKEN_AGENTS)}
+      caption={WORDS.agentsCaption(formatMonth(answer.month))}
+    >
+      {answer.agents.length === 0 ? (
+        <NoTokensRow />
+      ) : (
+        answer.agents.map((row) => (
+          <Fragment key={row.agentId}>
+            <TokenTotalRow
+              label={row.title ?? WORDS.UNTITLED}
+              detail={[
+                row.repository ?? WORDS.NO_REPOSITORY,
+                nameOf?.(row.userId),
+                tokensWords(row),
+              ]
+                .filter((part) => part !== undefined)
+                .join(" · ")}
+              value={totalWords(row)}
+            />
+          </Fragment>
+        ))
+      )}
+    </SettingsSection>
+  );
+}
+
+export function UsageTokensSections({
+  answer,
+  nameOf,
+}: {
+  answer: BillingTokensAnswer;
+  nameOf: ((userId: string) => string) | undefined;
+}): React.JSX.Element {
+  return (
     <>
-      <ModelsSection answer={tokens.data} />
-      {nameOf === undefined ? null : <MembersSection answer={tokens.data} nameOf={nameOf} />}
+      <TokensByDaySection answer={answer} />
+      <ModelsSection answer={answer} />
+      {nameOf === undefined ? null : <MembersSection answer={answer} nameOf={nameOf} />}
+      <RepositoriesSection answer={answer} />
+      <AgentsSection answer={answer} nameOf={nameOf} />
+    </>
+  );
+}
+
+export function UsageTokensSkeleton(): React.JSX.Element {
+  return (
+    <>
+      <SettingsSection
+        {...settingsSectionHead(SECTION.USAGE_TOKENS_BY_DAY)}
+        caption={WORDS.DAILY_CAPTION}
+      >
+        <SettingsBlock>
+          <DayStackChartSkeleton />
+        </SettingsBlock>
+      </SettingsSection>
+      <SettingsRowsSkeleton label={readingWords(WORDS.READING)} rows={[ROW_SKELETON]} />
     </>
   );
 }

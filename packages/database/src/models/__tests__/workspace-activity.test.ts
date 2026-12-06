@@ -16,6 +16,8 @@ import {
   WORKSPACE_ROLE,
 } from "../../testing/index.js";
 import {
+  earliestWorkspaceAgent,
+  workspaceAgentsStartedByDay,
   workspaceMonthAgentsStarted,
   workspaceMonthMergedPullRequests,
 } from "../workspace-activity.js";
@@ -129,6 +131,62 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
           ]),
           [[grace, 1]],
         );
+      }),
+  );
+
+  it.effect(
+    "counts coding agents started by UTC day across a span, and names the first one's start, or one member's alone",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const [ada, grace] = [yield* openAccount, yield* openAccount];
+        const acme = yield* openWorkspace(ada);
+        yield* joinWorkspace(acme, grace, WORKSPACE_ROLE.MEMBER);
+
+        const startedAt = [
+          [yield* openAgentOnOwnTask(ada, acme), "2026-11-03T23:30:00Z"],
+          [yield* openAgentOnOwnTask(ada, acme), "2026-11-03T00:10:00Z"],
+          [yield* openAgentOnOwnTask(grace, acme), "2026-11-04T08:00:00Z"],
+          [yield* openAgentOnOwnTask(ada, acme), "2026-06-01T00:00:00Z"],
+          [yield* openAgentOnOwnTask(grace, acme), "2025-12-31T23:59:59Z"],
+        ] as const;
+
+        for (const [agent, at] of startedAt) {
+          yield* db
+            .update(agentTable)
+            .set({ createdAt: new Date(at) })
+            .where(eq(agentTable.id, agent));
+        }
+
+        const span = (member: string | null) =>
+          workspaceAgentsStartedByDay(
+            acme,
+            new Date("2026-01-01T00:00:00Z"),
+            new Date("2026-12-01T00:00:00Z"),
+            member,
+          );
+
+        const days = (rows: readonly { day: string; agents: number }[]) =>
+          new Map(rows.map((row) => [row.day, row.agents]));
+
+        assert.deepEqual(
+          days(yield* span(null)),
+          new Map([
+            ["2026-06-01", 1],
+            ["2026-11-03", 2],
+            ["2026-11-04", 1],
+          ]),
+        );
+        assert.deepEqual(days(yield* span(grace)), new Map([["2026-11-04", 1]]));
+        assert.deepEqual(
+          yield* earliestWorkspaceAgent(acme, null),
+          new Date("2025-12-31T23:59:59Z"),
+        );
+        assert.deepEqual(
+          yield* earliestWorkspaceAgent(acme, ada),
+          new Date("2026-06-01T00:00:00Z"),
+        );
+        assert.equal(yield* earliestWorkspaceAgent(yield* openWorkspace(ada), null), undefined);
       }),
   );
 });

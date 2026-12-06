@@ -98,7 +98,12 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
 
         for (const row of totals) {
           const models = byMember.get(row.userId) ?? new Map<string | null, readonly number[]>();
-          models.set(row.model, [row.turns, row.inputTokens, row.outputTokens]);
+          const [turnsHeld = 0, input = 0, output = 0] = models.get(row.model) ?? [];
+          models.set(row.model, [
+            turnsHeld + row.turns,
+            input + row.inputTokens,
+            output + row.outputTokens,
+          ]);
           byMember.set(row.userId, models);
         }
 
@@ -114,6 +119,25 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
             ],
             [grace, new Map([[OPUS, [1, 7, 1]]])],
           ]),
+        );
+
+        const adasDays = new Map<string, number>();
+
+        for (const row of totals.filter((each) => each.userId === ada)) {
+          adasDays.set(row.day, (adasDays.get(row.day) ?? 0) + row.inputTokens);
+        }
+
+        assert.deepEqual(
+          adasDays,
+          new Map([
+            ["2026-11-10", 1_000],
+            ["2026-11-11", 500],
+            ["2026-11-12", 60],
+          ]),
+        );
+        assert.equal(
+          new Set(totals.filter((each) => each.userId === ada).map((each) => each.agentId)).size,
+          1,
         );
 
         assert.deepEqual(
