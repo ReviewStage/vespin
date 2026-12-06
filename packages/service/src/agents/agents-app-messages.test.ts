@@ -50,8 +50,10 @@ import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provide
 import { taskDeleteAnswerSchema } from "@repo/features/task-wire";
 import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/workspace-tools-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
+import type { WireBoundaryInput } from "@repo/wire";
+import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
-import { Clock, Effect, Layer, Option, Result } from "effect";
+import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { postInboxThread } from "../inbox/inbox-store.js";
 import {
@@ -82,6 +84,12 @@ import {
   userTexts,
 } from "../testing/agents-app-support.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
+import { PLAN_REFUSAL, type PlanRefusal } from "./sessions/agent-sessions.js";
+
+const TRANSCRIPT_ANSWER = Schema.Struct({
+  ...agentMessagesAnswerSchema.fields,
+  holds: Schema.optionalKey(Schema.Boolean),
+});
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -131,6 +139,52 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(stopped.agentSessions.canceledAs, [harnessFor(stopped.other)]);
         assert.deepEqual(stopped.agentSessions.reset, [stopped.sessionId]);
         assert.deepEqual(stopped.agentSessions.resetAs, [harnessFor(stopped.other)]);
+      }),
+  );
+
+  it.effect(
+    "a message the plan refuses stays in the transcript with its turn failed, and its resend hands it over once whether or not it says it is a retry",
+    () =>
+      Effect.gen(function* () {
+        let refusing: PlanRefusal | undefined = PLAN_REFUSAL.UNREADABLE;
+        const agentSessions = fakeAgentSessions({ refusing: () => refusing });
+        const { owner, agent, ask } = yield* messagedAgent(agentSessions, { running: false });
+        const clientKey = randomUUID();
+        const text = "Ship the invite links.";
+        const send = (body: WireBoundaryInput) => ask(messageAs(owner, agent.id, body));
+
+        const page = () =>
+          Effect.map(ask(request(AGENT, owner, { id: agent.id })), (answered) =>
+            readAnswer(agentPageAnswerSchema, HOSTED_HTTP_STATUS.OK, answered),
+          );
+
+        const said = () =>
+          Effect.map(ask(request(AGENT_MESSAGES, owner, { id: agent.id })), (answered) =>
+            userTexts(readAnswer(TRANSCRIPT_ANSWER, HOSTED_HTTP_STATUS.OK, answered)),
+          );
+
+        const refused = yield* send({ text, clientKey });
+        const stood = { said: yield* said(), status: (yield* page()).agent.status };
+        refusing = undefined;
+        const handed = () => agentSessions.sent.map((each) => each.message.lineId);
+        const resent = yield* send({ text, clientKey });
+        const handedOnResend = handed();
+        const retried = yield* send({ text, clientKey, retry: true });
+
+        assert.deepEqual(
+          refused,
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT),
+        );
+        assert.deepEqual(stood, { said: [SNAPSHOT, text], status: AGENT_STATUS.FAILED });
+        assert.deepEqual(
+          [resent.status, retried.status],
+          [HOSTED_HTTP_STATUS.ACCEPTED, HOSTED_HTTP_STATUS.ACCEPTED],
+        );
+        assert.deepEqual(
+          [handedOnResend, handed()],
+          [[sentLineId(clientKey)], [sentLineId(clientKey)]],
+        );
+        assert.deepEqual(yield* said(), [SNAPSHOT, text]);
       }),
   );
 

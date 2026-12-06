@@ -14,10 +14,12 @@ import {
   STEP_START_PART,
   settledToolPart,
   TURN_FAILURE,
+  type TurnFailure,
   toolPartType,
   UI_PART_STATE,
   UI_PART_TYPE,
 } from "@repo/features/turn-run";
+import { sessionKey } from "@repo/runtime/vocabulary";
 import {
   type AgentMessageMetadata,
   type AppLineMetadata,
@@ -416,6 +418,12 @@ type AwaitingLineTake =
 
 const AWAITING_LINE_DISPATCH_DEADLINE = Duration.seconds(30);
 
+export interface LineRefused {
+  readonly refused: { readonly failure: TurnFailure; readonly failureDetail: string };
+}
+
+export type LineDispatched = boolean | LineRefused;
+
 type AwaitingLineTaken = Result.Result<readonly string[], typeof NO_CONVERSATION | typeof NO_TURN>;
 
 export interface StoreWriter {
@@ -429,7 +437,7 @@ export interface StoreWriter {
   writeAwaitingLine(
     target: ConversationTarget,
     line: AwaitingLineWrite,
-    dispatch: Effect.Effect<boolean>,
+    dispatch: Effect.Effect<LineDispatched>,
   ): Write<AwaitingLineWritten>;
   takeAwaitingLine(target: ConversationTarget, take: AwaitingLineTake): Write<AwaitingLineTaken>;
   recordVoiceLine(target: ConversationTarget, line: VoiceLineWrite): Write<VoiceLineWritten>;
@@ -1816,10 +1824,10 @@ function coalescedRun<Row extends { readonly parts: Parts }>(
   return [];
 }
 
-function dispatchedWithinDeadline(
-  dispatch: Effect.Effect<boolean>,
+function dispatchedWithinDeadline<A extends LineDispatched>(
+  dispatch: Effect.Effect<A>,
   conversationId: string,
-): Effect.Effect<boolean> {
+): Effect.Effect<A | false> {
   return Effect.gen(function* () {
     const running = yield* Effect.forkDetach(dispatch);
 
@@ -2242,7 +2250,7 @@ function recordedLine(
     readonly adopted?: readonly string[];
     readonly chat?: AwaitingChatMessage;
   },
-  taken: boolean,
+  kept: boolean,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     recordedWithinExpiry(
@@ -2250,7 +2258,7 @@ function recordedLine(
         Effect.gen(function* () {
           yield* releaseDispatchClaim(target.conversationId, claimed.claim);
 
-          if (taken) return;
+          if (kept) return;
 
           if (claimed.adopted !== undefined) {
             yield* releaseCallerLines({
@@ -2779,10 +2787,40 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
     });
   }
 
+  function refusedTurnEnded(
+    target: ConversationTarget,
+    turnId: string,
+    refused: LineRefused["refused"],
+  ): Write<void> {
+    return Effect.gen(function* () {
+      const ended = yield* locked<StoreWriteResult>(
+        target,
+        (context) =>
+          consume(context, {
+            kind: RUN_EVENT.TURN_ENDED,
+            conversationId: sessionKey(target.conversationId),
+            turnId,
+            sequence: 1,
+            status: RUN_STATUS.FAILED,
+            ...refused,
+            responseIds: [],
+            at: context.now.getTime(),
+          }),
+        () => Result.fail(NO_CONVERSATION),
+      );
+
+      if (Result.isFailure(ended)) {
+        yield* Effect.logWarning(
+          `a refused line's turn was not failed: ${ended.failure.refusal}`,
+        ).pipe(Effect.annotateLogs({ conversationId: target.conversationId, turnId }));
+      }
+    });
+  }
+
   function dispatchedLine(
     target: ConversationTarget,
     line: AwaitingLineWrite,
-    dispatch: Effect.Effect<boolean>,
+    dispatch: Effect.Effect<LineDispatched>,
   ): Write<AwaitingLineWritten> {
     return Effect.gen(function* () {
       const claimed = yield* waitingOutDispatchClaim(target.conversationId, (place) =>
@@ -2807,13 +2845,28 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
 
       if (!("claim" in written)) return Result.succeed(Option.some(written));
 
-      const taken = yield* dispatchedWithinDeadline(dispatch, target.conversationId).pipe(
+      const dispatched = yield* dispatchedWithinDeadline(dispatch, target.conversationId).pipe(
         Effect.tapCause(() =>
           Effect.ignore(releaseDispatchClaim(target.conversationId, written.claim)),
         ),
       );
 
-      yield* recordedLine(target, written, taken);
+      const taken = dispatched === true;
+      const refused = dispatched === true || dispatched === false ? undefined : dispatched.refused;
+
+      const failing =
+        refused === undefined || written.adopted !== undefined
+          ? Option.none()
+          : Option.map(Option.fromUndefinedOr(written.queuedTurnId), (turnId) => ({
+              turnId,
+              refused,
+            }));
+
+      yield* recordedLine(target, written, taken || Option.isSome(failing));
+
+      if (Option.isSome(failing)) {
+        yield* refusedTurnEnded(target, failing.value.turnId, failing.value.refused);
+      }
 
       if (!taken) return Result.succeed(Option.none());
 

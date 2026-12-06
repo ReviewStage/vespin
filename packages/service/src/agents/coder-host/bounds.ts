@@ -4,6 +4,14 @@ import { GITHUB_TOKEN_REFRESH } from "@repo/features/host-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Duration } from "effect";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
+import {
+  KEY_REFUSAL,
+  type KeyRefusal,
+  PLAN_REFUSAL,
+  type PlanRefusal,
+  RUNTIME_REFUSAL,
+  type RuntimeRefusal,
+} from "../sessions/agent-sessions.js";
 
 export const CODER = {
   GITHUB_TOKEN_REFRESH,
@@ -57,6 +65,34 @@ export const CODER_REFUSAL = {
 } as const;
 
 export type CoderRefusal = (typeof CODER_REFUSAL)[keyof typeof CODER_REFUSAL];
+
+export const HANDOVER_REFUSAL = {
+  PLAN: {
+    [PLAN_REFUSAL.NONE]: "Not run: no plan is connected to pay for the agent.",
+    [PLAN_REFUSAL.SIGNED_OUT]: "Not run: the plan paying for the agent is signed out.",
+    [PLAN_REFUSAL.UNREADABLE]: "Not run: the plan paying for the agent cannot be read.",
+    [PLAN_REFUSAL.UNREACHABLE]: "Not run: the plan's provider did not answer.",
+    [PLAN_REFUSAL.LIMIT_REACHED]: "Not run: the plan paying for the agent reached its usage limit.",
+    [PLAN_REFUSAL.INELIGIBLE]: "Not run: the plan paying for the agent is not eligible to run it.",
+  },
+  KEY: {
+    [KEY_REFUSAL.MISSING]: "Not run: no credential for the agent's model provider is saved.",
+    [KEY_REFUSAL.UNREADABLE]: CODER_REFUSAL.ACCOUNT_KEY_UNREADABLE,
+  },
+  RUNTIME: {
+    [RUNTIME_REFUSAL.NOT_HERE]: "Not run: the agent cannot be reached from here yet.",
+    [RUNTIME_REFUSAL.ENDED]: "Not run: the agent's session has ended.",
+    [RUNTIME_REFUSAL.DEVICE_REMOVED]: "Not run: the agent's machine was removed.",
+    [RUNTIME_REFUSAL.DEVICE_AWAY]: "Not run: the agent's machine is away.",
+    [RUNTIME_REFUSAL.MODES_UNSUPPORTED]:
+      "Not run: the agent's machine does not support permission modes.",
+    [RUNTIME_REFUSAL.MODE_REFUSED]: "Not run: the agent's machine refused its permission mode.",
+  },
+} as const satisfies {
+  readonly PLAN: Record<PlanRefusal, string>;
+  readonly KEY: Record<KeyRefusal, string>;
+  readonly RUNTIME: Record<RuntimeRefusal, string>;
+};
 
 export function isAgentBranch(branch: string): boolean {
   return branch.startsWith(CODER.BRANCH_PREFIX);
