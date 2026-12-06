@@ -287,7 +287,7 @@ function fakeService() {
       "owner",
       "followers",
     ]),
-    managerChat: polledLive<ChatPart, { readonly failure: string; readonly cause: FailureFacts }>(
+    managerChat: polledLive<ChatPart, { readonly failure: string; readonly cause?: FailureFacts }>(
       CHAT_PARTS,
       noAsks,
     ),

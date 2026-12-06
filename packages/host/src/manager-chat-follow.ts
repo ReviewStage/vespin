@@ -32,6 +32,7 @@ import {
   withEditPress,
   withReactionPress,
 } from "@repo/features/manager-chat-live";
+import { agentGoneFacts } from "@repo/features/shown-agent-read";
 import { Clock, Data, Effect, Option, PubSub, Schema, type Scope, Stream } from "effect";
 import {
   type AppManagerChat,
@@ -476,7 +477,7 @@ function followChat(
     publish: (page, cause) =>
       Effect.sync(() => {
         if (page === undefined) {
-          return refused ? answers.refused(cause) : answers.unanswered(cause);
+          return refused ? answers.refused(agentGoneFacts(cause)) : answers.unanswered(cause);
         }
 
         answers.answered(
@@ -546,7 +547,7 @@ function followThread(
     publish: (page, cause) =>
       Effect.sync(() => {
         if (page === undefined) {
-          return refused ? answers.refused(cause) : answers.unanswered(cause);
+          return refused ? answers.refused(agentGoneFacts(cause)) : answers.unanswered(cause);
         }
 
         landed(page);
