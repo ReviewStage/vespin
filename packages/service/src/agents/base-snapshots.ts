@@ -63,6 +63,8 @@ const PROVISION_FILE_MODE = 0o644;
 
 const OUTPUT_TAIL = 4000;
 
+const PACKAGE_FAILURE_LINE = /^(?:E: .*|dpkg: error processing package .*)$/gmu;
+
 const BASE_GONE_TRIES = 8;
 
 const IMAGE_MISSING = "the agents' image could not be read";
@@ -123,6 +125,14 @@ export const builderDeleted = (name: string): Effect.Effect<void, never, Sandbox
       Effect.logWarning(`the builder sandbox ${name} was not deleted: ${causeKind(cause)}`),
     ),
   );
+
+const packageFailureLogged = (outputTail: string) => {
+  const lines = outputTail.match(PACKAGE_FAILURE_LINE) ?? [];
+
+  return lines.length === 0
+    ? Effect.void
+    : Effect.logWarning(`a base snapshot's package install failed: ${lines.join(" | ")}`);
+};
 
 const buildFailure = (failure: { readonly _tag: string }) => {
   if (failure instanceof BaseSnapshotUnprovisioned) {
@@ -217,6 +227,11 @@ const consumeBaseSnapshotBuild = (
           ? `a base snapshot's provisioning exited ${built.failure.exitCode}: ${built.failure.outputTail}`
           : `a base snapshot build failed: ${failureKind(built.failure)}`,
       );
+
+      if (Predicate.isTagged(built.failure, "BaseSnapshotUnprovisioned")) {
+        yield* packageFailureLogged(built.failure.outputTail);
+      }
+
       yield* baseSnapshotBuildFailed(key, claimedAt, settledAt, buildFailure(built.failure));
 
       return QUEUE_ACKNOWLEDGED;
