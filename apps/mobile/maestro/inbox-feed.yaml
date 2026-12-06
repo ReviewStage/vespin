@@ -174,6 +174,25 @@ env:
     env:
       LIST: "All"
 - runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - takeScreenshot: inbox-feed-landings-first-draw
+      - swipe:
+          start: "10%, 70%"
+          end: "10%, 45%"
+          duration: 2000
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: inbox-feed-landings-before
+      - extendedWaitUntil:
+          visible: "Never on screen"
+          timeout: 9000
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: inbox-feed-landings-after
+- runFlow:
     file: subflows/slow-search.yaml
     env:
       ELEMENT: "The Resend button lands today.*"

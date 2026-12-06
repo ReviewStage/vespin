@@ -125,7 +125,11 @@ export function keptPicturesOf(
 }
 
 const keptImageSchema = EffectSchema.Union([
-  EffectSchema.Struct({ attachmentId: EffectSchema.String }),
+  EffectSchema.Struct({
+    attachmentId: EffectSchema.String,
+    width: EffectSchema.optionalKey(EffectSchema.Number),
+    height: EffectSchema.optionalKey(EffectSchema.Number),
+  }),
   EffectSchema.Struct({ omitted: EffectSchema.Literals(Object.values(PICTURE_OMISSION)) }),
 ]);
 
@@ -150,4 +154,22 @@ export function keptPictureIdOf(providerMetadata: WireBoundaryInput): string | u
   const kept = keptImageMetadataOf(providerMetadata);
 
   return kept !== undefined && "attachmentId" in kept ? kept.attachmentId : undefined;
+}
+
+export interface KeptPictureSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+export function keptPictureSizeOf(
+  providerMetadata: WireBoundaryInput,
+): KeptPictureSize | undefined {
+  const kept = keptImageMetadataOf(providerMetadata);
+
+  if (kept === undefined || !("attachmentId" in kept)) return undefined;
+  const { width, height } = kept;
+
+  if (width === undefined || height === undefined || width <= 0 || height <= 0) return undefined;
+
+  return { width, height };
 }

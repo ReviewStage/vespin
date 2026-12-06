@@ -162,7 +162,7 @@
     },
     {
       "paths": ["apps/mobile/src/split-columns.tsx", "apps/mobile/src/thread-panel.tsx"],
-      "flows": ["manager-chat-dock"]
+      "flows": ["manager-chat-dock", "settings-skills", "portrait-detail"]
     },
     {
       "paths": ["apps/mobile/modules/keyboard-dock/"],
@@ -203,19 +203,23 @@
     {
       "paths": [
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/_layout.tsx",
+        "apps/mobile/src/router-kept-while-hidden.tsx",
         "packages/ui-native/src/frozen-when-hidden.tsx",
         "apps/mobile/src/tab-prepare.ts",
-        "apps/mobile/maestro/tabs-frozen-keep.yaml"
+        "apps/mobile/maestro/tabs-frozen-keep.yaml",
+        "apps/mobile/maestro/tabs-frozen-page-kept.yaml"
       ],
       "flows": [
         "tabs-frozen-keep",
+        "tabs-frozen-page-kept",
         "skeleton",
         "navigation",
         "transcript-open",
         "search",
         "tasks",
         "tabs-turn-keeps",
-        "tab-bar-conversation"
+        "tab-bar-conversation",
+        "settings-skills"
       ]
     },
     {

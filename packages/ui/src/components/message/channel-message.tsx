@@ -60,7 +60,7 @@ export function ChannelMessage({
   return (
     <MessageFrame
       revealActionsOnTap
-      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[held]:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open data-[reminded]:bg-attention-tint"
+      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-12 hover:bg-muted data-[held]:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open data-[reminded]:bg-attention-tint"
       data-continues={continues ? "" : undefined}
       data-reminded={reminded ? "" : undefined}
       data-held={held ? "" : undefined}
@@ -100,7 +100,7 @@ export function ChannelMessage({
         {under}
       </div>
       {actions === undefined || actions === null ? null : (
-        <div className="ui-channel-message-actions pointer-events-none absolute -top-ui-12 end-ui-8 z-1">
+        <div className="ui-channel-message-actions pointer-events-none absolute -top-ui-16 end-ui-8 z-1">
           <MessageActions held={held}>
             <span className="flex items-center gap-ui-2 rounded-ui-6 border border-border bg-popover p-ui-2 shadow-menu">
               {actions}
