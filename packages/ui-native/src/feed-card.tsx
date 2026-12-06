@@ -116,11 +116,18 @@ interface OpeningVeil {
   readonly lifts: Set<() => void>;
 }
 
+interface HeldHeight {
+  readonly width: number;
+  readonly height: number;
+}
+
 interface ShownFeet {
   opening: boolean;
   frame: number | undefined;
   veil: OpeningVeil | undefined;
-  readonly heights: Map<string, number>;
+  windowWidth: number;
+  footWidth: number | undefined;
+  readonly heights: Map<string, HeldHeight>;
   readonly waiting: Set<() => void>;
 }
 
@@ -186,16 +193,40 @@ function veiledAtOpening(place: FootPlace | undefined): boolean {
   return place.feet.opening && !place.first && place.feet.veil !== undefined;
 }
 
+function doubtFootWidthOffWindow(feet: ShownFeet, windowWidth: number) {
+  if (feet.windowWidth === windowWidth) return;
+
+  feet.windowWidth = windowWidth;
+  feet.footWidth = undefined;
+}
+
+function holdFootHeight(feet: ShownFeet, row: string, width: number, height: number) {
+  feet.footWidth = width;
+  feet.heights.set(row, { width, height });
+}
+
+function heldFootHeight(feet: ShownFeet, row: string): number | undefined {
+  const held = feet.heights.get(row);
+
+  if (held === undefined || held.width !== feet.footWidth) return undefined;
+
+  return held.height;
+}
+
 function useFootPlaces(keys: readonly string[], drawn: boolean) {
-  const { height: viewport } = useWindowDimensions();
+  const { width, height: viewport } = useWindowDimensions();
 
   const [feet] = useState<ShownFeet>(() => ({
     opening: true,
     frame: undefined,
     veil: { frame: undefined, appeared: new Set(), lifts: new Set() },
+    windowWidth: width,
+    footWidth: undefined,
     heights: new Map(),
     waiting: new Set(),
   }));
+
+  doubtFootWidthOffWindow(feet, width);
 
   const places = useMemo(
     () => ({ first: { feet, first: true }, later: { feet, first: false } }),
@@ -769,7 +800,10 @@ function CardFoot({ foot }: { readonly foot: (shown: boolean) => ReactNode }) {
   const place = useContext(FootPlaceContext);
   const row = useRecycledRow();
   const [boxed, box] = useState(() => place === undefined || (place.feet.opening && place.first));
-  const [held] = useState(() => (row === undefined ? undefined : place?.feet.heights.get(row)));
+
+  const [held] = useState(() =>
+    row === undefined || place === undefined ? undefined : heldFootHeight(place.feet, row),
+  );
 
   useEffect(() => {
     if (boxed || place === undefined) return;
@@ -784,7 +818,7 @@ function CardFoot({ foot }: { readonly foot: (shown: boolean) => ReactNode }) {
       padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.EDGE }),
       ...(boxed || held === undefined ? [] : [frame({ height: held, alignment: "top" })]),
       ...(boxed && feet !== undefined && row !== undefined
-        ? [onGeometryChange(({ height }) => feet.heights.set(row, height))]
+        ? [onGeometryChange(({ width, height }) => holdFootHeight(feet, row, width, height))]
         : []),
       ...(boxed || feet === undefined ? [] : [onAppear(() => boxWhenShown(feet, () => box(true)))]),
     ];
