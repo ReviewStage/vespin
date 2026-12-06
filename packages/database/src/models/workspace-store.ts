@@ -68,6 +68,10 @@ export type Workspace = WireWorkspace;
 
 export const WORKSPACE_NAME = sql<string>`coalesce((select "owner"."name" from ${personalWorkspace} as "personal" inner join ${user} as "owner" on "owner"."id" = "personal"."user_id" where "personal"."organization_id" = ${organization.id}), ${organization.name})`;
 
+export const WORKSPACE_OWNER_IMAGE = sql<
+  string | null
+>`(select "owner"."image" from ${personalWorkspace} as "personal" inner join ${user} as "owner" on "owner"."id" = "personal"."user_id" where "personal"."organization_id" = ${organization.id})`;
+
 export const FORMER_SLUGS = sql<string>`coalesce((select string_agg("former"."slug", ' ' order by "former"."slug") from ${workspaceFormerSlug} as "former" where "former"."organization_id" = ${organization.id}), '')`;
 
 export const INVITED_BY_NAME = sql<
@@ -370,7 +374,7 @@ function workspaceRows(db: DatabaseClient, userId: string, organizationId?: stri
       role: member.role,
       memberCount: sql<number>`(select count(*)::int from ${member} as "members" where "members"."organization_id" = ${organization.id})`,
       logo: organization.logo,
-      ownerImage: user.image,
+      ownerImage: WORKSPACE_OWNER_IMAGE,
       formerSlugs: FORMER_SLUGS,
       invitedByName: INVITED_BY_NAME,
     })
@@ -383,7 +387,6 @@ function workspaceRows(db: DatabaseClient, userId: string, organizationId?: stri
         eq(personalWorkspace.userId, userId),
       ),
     )
-    .leftJoin(user, eq(user.id, personalWorkspace.userId))
     .where(
       and(
         eq(member.userId, userId),
@@ -518,7 +521,7 @@ function faceOfRow(
     return { photoVersion: digest.slice(0, PHOTO_VERSION_CHARS) };
   }
 
-  const pictureUrl = row.personalOf === null ? undefined : pinnedPictureUrl(row.ownerImage);
+  const pictureUrl = pinnedPictureUrl(row.ownerImage);
 
   return pictureUrl === undefined ? {} : { pictureUrl };
 }

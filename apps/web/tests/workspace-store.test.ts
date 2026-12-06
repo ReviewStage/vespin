@@ -147,9 +147,11 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
         const owner = yield* openUser("Owner");
         const teammate = yield* openUser("Teammate");
         const outsider = yield* openUser("Outsider");
-        assert.ok(Option.isSome(yield* ensurePersonalWorkspace(owner, seams)));
+        const ownersFirst = yield* ensurePersonalWorkspace(owner, seams);
+        assert.ok(Option.isSome(ownersFirst));
         assert.ok(Option.isSome(yield* ensurePersonalWorkspace(outsider, seams)));
         yield* keepImage(owner, "https://avatars.githubusercontent.com/u/1");
+        yield* joinWorkspace(ownersFirst.value, teammate, WORKSPACE_ROLE.MEMBER);
         const acme = yield* openSharedWorkspace(seams, "Acme", owner, [teammate]);
         const beta = yield* openSharedWorkspace(seams, "Beta", teammate, [owner]);
         yield* keepLogo(acme.id, photoUrl(WORKSPACE_PHOTO_TYPE.PNG, PNG_BYTES));
@@ -174,6 +176,12 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
         for (const reader of [owner, teammate, outsider]) {
           assert.deepEqual(yield* liveWorkspacesOf(reader), yield* listWorkspaces(reader));
         }
+
+        const ownersFirstListed = (yield* liveWorkspacesOf(teammate)).find(
+          (one) => one.id === ownersFirst.value,
+        );
+
+        assert.equal(ownersFirstListed?.pictureUrl, "https://avatars.githubusercontent.com/u/1");
 
         const theirs = (yield* liveWorkspacesOf(outsider)).map((workspace) => workspace.id);
         assert.ok(!theirs.includes(acme.id) && !theirs.includes(beta.id));
