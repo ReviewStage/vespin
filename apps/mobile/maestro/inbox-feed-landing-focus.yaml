@@ -12,10 +12,12 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
-- extendedWaitUntil:
-    visible:
+- scrollUntilVisible:
+    element:
       id: "feed-card-composer-field"
-    timeout: 10000
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
 - repeat:
     while:
       notVisible: "space|[Dd]elete"
