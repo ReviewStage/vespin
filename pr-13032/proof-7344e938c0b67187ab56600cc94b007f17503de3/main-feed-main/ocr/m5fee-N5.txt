@@ -1,0 +1,25 @@
+0.15 0.03  3:07
+0.44 0.09  Inbox
+0.16 0.14  Build teammate invitations 2h
+0.16 0.17  A few values the invite flow needs before
+0.15 0.20  I wire the rate limit and the emails.
+0.19 0.26  Invites a member may send a day
+0.20 0.28  Required
+0.20 0.34  Who sees pending invites Optional
+0.19 0.37  Admins
+0.19 0.42  Every member Recommended
+0.28 0.47  Email the sender when an
+0.27 0.50  invite is accepted
+0.28 0.52  Optional
+0.19 0.57  Reply-to address
+0.20 0.60  Optional
+0.19 0.65  + Add a note
+0.08 0.72  Teammate invitations • Asked you
+0.16 0.76  Earlier replies
+0.16 0.80  Build teammate invitations 1d
+0.16 0.83  Withdrawn reads the same as used: "This
+0.15 0.85  invite is no longer valid." Nothing names
+0.16 0.88  who withdrew it.
+0.19 0.92  pu 5h
+0.16 0.95  sood. Ship it like that.
+0.16 0.99  Build teammate invitations 4h

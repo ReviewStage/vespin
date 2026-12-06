@@ -1,0 +1,26 @@
+0.15 0.03  3:07
+0.44 0.09  Inbox
+0.28 0.14  Email the sender when an
+0.27 0.16  invite is accepted
+0.27 0.19  Optional
+0.19 0.23  Reply-to address
+0.20 0.26  Optional
+0.18 0.31  + Add a note
+0.08 0.39  Teammate invitations • Asked you
+0.16 0.43  Earlier replies
+0.16 0.46  Build teammate invitations 1d
+0.16 0.49  Withdrawn reads the same as used: "This
+0.15 0.51  invite is no longer valid." Nothing names
+0.16 0.54  who withdrew it.
+0.16 0.58  You 5h
+0.16 0.61  Good. Ship it like that.
+0.16 0.65  Build teammate invitations 4h
+0.16 0.68  Last one: the button's label. I have Ask
+0.16 0.70  Maya for a new invite, which runs long
+0.16 0.73  on a phone.
+0.19 0.78  + Reply
+0.07 0.85  • Ledger rounding • Asked you
+0.16 0.89  Fix ledger rounding 4d
+0.19 0.92  aree currencies settle on the sam
+0.17 0.95  ank them in the order their totals
+0.16 0.97  should round.

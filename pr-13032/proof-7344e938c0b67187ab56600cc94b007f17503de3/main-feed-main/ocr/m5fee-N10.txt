@@ -1,0 +1,18 @@
+0.15 0.03  3:09
+0.68 0.04  0000
+0.44 0.09  Inbox
+0.16 0.37  The recording is under this. The expired
+0.16 0.39  page is still the placeholder.
+0.21 0.44  Grace Hopper reviewed the flow.
+0.17 0.49  • Nobody Known was asked too.
+0.18 0.53  • Ada Lovelace signed off on it.
+0.15 0.58  It goes out with the digest, on the day
+0.17 0.61  • Which day the digest goes out settled.
+0.16 0.64  Build teammate invitations 26m
+0.17 0.67  00:00:00 C
+0.16 0.81  And the whole flow, sent to accepted:
+0.89 0.84  New
+0.16 0.88  Build teammate invitations 25m
+0.25 0.91  invite-test-plan.pdf
+0.26 0.94  PDF 845 B
+0.16 0.98  The test plan I followed:

@@ -1,0 +1,24 @@
+0.16 0.03  3:13
+0.44 0.09  Inbox
+0.19 0.15  Ship without it
+0.20 0.20  Hold for the audit log
+0.18 0.24  + Add a note
+0.09 0.32  Weekly digest email • Asked you
+0.16 0.36  Send the weekly digest 27m
+0.16 0.40  The digest sends from
+0.16 0.42  digest@relay.example.com, which the
+0.16 0.45  mail provider won't send from until the
+0.16 0.47  domain is verified.
+0.28 0.53  Open the task
+0.32 0.55  Teammate invitations for
+0.27 0.57  the provider's login, then
+0.27 0.60  add relay.example.com on
+0.27 0.62  its Domains page.
+0.27 0.67  Add the three DNS records it
+0.27 0.69  shows at your registrar.
+0.28 0.74  Press Verify once they've
+0.27 0.76  spread, which can take an
+0.27 0.79  nour.
+0.26 0.85  Mark done
+0.20 0.89  • Couldn't do it
+0.20 0.93  + Add a note

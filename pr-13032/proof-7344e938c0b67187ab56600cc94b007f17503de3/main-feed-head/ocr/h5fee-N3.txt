@@ -1,0 +1,25 @@
+0.16 0.03  3:11
+0.44 0.09  Inbox
+0.18 0.14  + Add a note
+0.06 0.22  • Weekly digest email • Asked you
+0.16 0.26  Send the weekly digest 25m
+0.16 0.29  The digest sends from
+0.16 0.32  digest@relay.example.com, which the
+0.16 0.34  mail provider won't send from until the
+0.16 0.37  domain is verified.
+0.28 0.43  Open the task
+0.33 0.45  Teammate invitations for
+0.27 0.47  the provider's login, then
+0.27 0.50  add relay.example.com on
+0.27 0.52  its Domains page.
+0.27 0.57  Add the three DNS records it
+0.27 0.59  shows at your registrar.
+0.27 0.64  Press Verify once they've
+0.27 0.66  spread, which can take an
+0.27 0.69  nour.
+0.23 0.74  / Mark done
+0.20 0.78  • Couldn't do it
+0.19 0.82  + Add a note
+0.08 0.89  Release manager • Asked you
+0.19 0.94  elease manager 30m
+0.15 0.97  Invites and the digest are merged and CI

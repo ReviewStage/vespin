@@ -1,0 +1,24 @@
+0.15 0.03  3:08
+0.44 0.09  Inbox
+0.16 0.15  Withdrawn reads the same as used: "This
+0.15 0.18  invite is no longer valid." Nothing names
+0.16 0.20  who withdrew it.
+0.16 0.24  You 5h
+0.16 0.27  Good. Ship it like that.
+0.16 0.31  Build teammate invitations 4h
+0.15 0.34  Last one: the button's label. I have Ask
+0.16 0.37  Maya for a new invite, which runs long
+0.16 0.39  on a phone.
+0.19 0.44  + Reply
+0.04 0.51  • Ledger rounding • Asked you
+0.16 0.55  Fix ledger rounding 4d
+0.16 0.58  Three currencies settle on the same day.
+0.16 0.61  Rank them in the order their totals
+0.16 0.64  should round.
+0.19 0.68  + Reply
+0.06 0.76  New 3
+0.04 0.81  • Teammate invitations
+0.16 0.85  Build teammate invitations 26m
+0.21 0.88  Teammate invitations: I walked the
+0.17 0.91  "vite flow in the preview, through t
+0.18 0.94  ccepted page:

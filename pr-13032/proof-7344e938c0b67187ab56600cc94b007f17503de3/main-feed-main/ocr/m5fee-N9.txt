@@ -1,0 +1,15 @@
+0.15 0.03  3:08
+0.44 0.09  Inbox
+0.05 0.14  • Teammate invitations
+0.16 0.18  Build teammate invitations 27m
+0.18 0.21  • Teammate invitations: I walked the
+0.15 0.23  invite flow in the preview, through to the
+0.16 0.26  accepted page:
+0.16 0.70  The recording is under this. The expired
+0.16 0.73  page is still the placeholder.
+0.20 0.78  Grace Hopper reviewed the flow.
+0.17 0.83  • Nobody Known was asked too.
+0.18 0.87  • Ada Lovelace signed off on it.
+0.19 0.92  goes out with the digest, on the /
+0.18 0.94  • Which day the digest goes out se
+0.16 0.98  Build teammate invitations 26m

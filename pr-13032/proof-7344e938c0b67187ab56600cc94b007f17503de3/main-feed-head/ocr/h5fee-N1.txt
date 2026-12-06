@@ -1,0 +1,26 @@
+0.16 0.03  3:11
+0.43 0.09  Inbox
+0.19 0.14  Admins can't touch someone
+0.19 0.16  else's invite.
+0.19 0.21  Any admin
+0.19 0.23  Senders wait on an admin to take
+0.19 0.25  one back, as
+0.23 0.27  Teammate invitations has it.
+0.20 0.32  Both
+0.19 0.35  The sender, or any
+0.19 0.37  admin of the
+0.19 0.39  workspace.
+0.58 0.36  Recommended
+0.18 0.44  + Add a note
+0.04 0.51  • Release manager • Asked you
+0.16 0.55  Release manager 20m
+0.16 0.58  The Resend button lands today, but the
+0.16 0.61  audit log line needs a schema change.
+0.16 0.64  Ship invites without it, or hold the release
+0.15 0.66  for it? • Release plan has both paths.
+0.19 0.72  Ship without it
+0.20 0.77  Hold for the audit log
+0.19 0.82  + Add a note
+0.05 0.89  • Weekly digest email • Asked you
+0.18 0.93  end the weekly digest 25m
+0.16 0.97  The digest sends from

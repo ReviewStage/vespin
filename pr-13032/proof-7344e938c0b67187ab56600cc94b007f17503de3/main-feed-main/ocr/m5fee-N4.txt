@@ -1,0 +1,24 @@
+0.15 0.03  3:07
+0.44 0.09  Inbox
+0.16 0.15  checks pass, and it waits on your review.
+0.16 0.19  You 1h
+0.19 0.23  Merge now
+0.20 0.28  Wait
+0.16 0.32  Merge it, the dialog looks right.
+0.19 0.36  + Reply..
+0.07 0.44  ) Teammate invitations • Asked you
+0.16 0.48  Build teammate invitations 2h
+0.16 0.51  A few values the invite flow needs before
+0.15 0.53  I wire the rate limit and the emails.
+0.19 0.59  Invites a member may send a day
+0.20 0.62  Required
+0.20 0.67  Who sees pending invites Optional
+0.19 0.71  Admins
+0.19 0.76  Every member
+0.48 0.76  Recommended
+0.28 0.81  Email the sender when an
+0.27 0.84  invite is accepted
+0.27 0.86  Optional
+0.19 0.91  Reply-to address
+0.20 0.94  Optional
+0.87 0.58  X

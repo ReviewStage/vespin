@@ -1,0 +1,22 @@
+0.15 0.03  3:07
+0.44 0.09  Inbox
+0.08 0.18  Release manager
+0.49 0.17  Reminder •
+0.49 0.18  1:11 AM
+0.16 0.22  Release manager 1h
+0.16 0.26  On it. The invitations agent has its pull
+0.15 0.28  request open and its tests pass.
+0.19 0.32  Ill review it
+0.19 0.37  Ask someone else
+0.16 0.41  Waiting on Grace Hopper
+0.20 0.45  Reminder • 1:11 AM X
+0.16 0.47  Ada Lovelace 1h
+0.16 0.50  Which pull request is it?
+0.89 0.54  New
+0.16 0.58  Release manager 1h
+0.16 0.61  00:00:00.000
+0.15 0.80  #128, Invite a teammate by email. Its
+0.16 0.83  checks pass, and it waits on your review.
+0.16 0.86  You 1h
+0.20 0.91  Merge now
+0.19 0.95  Wait

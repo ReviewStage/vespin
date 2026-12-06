@@ -1,0 +1,24 @@
+0.16 0.03  3:13
+0.44 0.09  Inbox
+0.16 0.14  domain is verified.
+0.28 0.19  Open the task
+0.33 0.22  Teammate invitations for
+0.27 0.23  the provider's login, then
+0.27 0.26  add relay. example.com on
+0.27 0.28  its Domains page.
+0.27 0.33  Add the three DNS records it
+0.27 0.36  shows at your registrar.
+0.28 0.41  Press Verify once they've
+0.27 0.43  spread, which can take an
+0.27 0.45  nour.
+0.23 0.51  v Mark done
+0.20 0.55  5 Couldn't do it
+0.18 0.59  + Add a note
+0.04 0.66  • Release manager • Asked you
+0.16 0.70  Release manager 32m
+0.15 0.73  Invites and the digest are merged and Ci
+0.15 0.76  is green on main. Should I cut 0.25.0
+0.16 0.78  now, or wait for the rounding fix?
+0.19 0.84  Cut it now
+0.20 0.89  Wait for rounding
+0.26 0.95  Add a note

@@ -1,0 +1,27 @@
+0.16 0.03  3:11
+0.44 0.09  Inbox
+0.05 0.17  • Release manager • Asked you
+0.16 0.21  Release manager 20m
+0.16 0.25  The Resend button lands today, but the
+0.16 0.27  audit log line needs a schema change.
+0.16 0.30  Ship invites without it, or hold the release
+0.15 0.32  for it?
+0.28 0.32  • Release plan has both paths.
+0.19 0.38  Ship without it
+0.20 0.43  Hold for the audit log
+0.19 0.48  + Add a note
+0.08 0.55  Weekly digest email • Asked you
+0.16 0.60  Send the weekly digest 25m
+0.16 0.63  The digest sends from
+0.16 0.65  digest@relay.example.com, which the
+0.16 0.68  mail provider won't send from until the
+0.16 0.71  domain is verified.
+0.87 0.75  X
+0.28 0.76  Open the task
+0.33 0.79  Teammate invitations for
+0.27 0.81  the provider's login, then
+0.27 0.83  add relay.example.com on
+0.27 0.85  its Domains page.
+0.27 0.91  Add the three DNS records it
+0.27 0.93  shows at your registrar.
+0.27 0.98  Press Verify once they've

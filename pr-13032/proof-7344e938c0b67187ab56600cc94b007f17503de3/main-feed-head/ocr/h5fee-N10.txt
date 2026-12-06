@@ -1,0 +1,25 @@
+0.16 0.03  3:14
+0.44 0.09  Inbox
+0.19 0.17  Cut it now
+0.19 0.21  Wait for rounding
+0.17 0.26  + Add a note
+0.08 0.34  Teammate invitations • Asked you
+0.16 0.38  Build teammate invitations 43m
+0.16 0.41  The migration adds state to
+0.16 0.44  memberships, defaulting every row to
+0.16 0.47  active. It's safe to rerun, and preview
+0.16 0.49  holds no real members.
+0.19 0.55  Approve
+0.20 0.60  Decline
+0.58 0.55  Recommended
+0.19 0.65  + Add a note
+0.05 0.72  • Teammate invitations • Asked you
+0.16 0.76  Build teammate invitations 1h
+0.16 0.80  Three directions for what a turn shows
+0.16 0.82  once the agent is done. Each card holds
+0.15 0.85  its shots; press one to look closer.
+0.19 0.89  Pick any
+0.19 0.93  A done card
+0.19 0.96  Archive, plus the
+0.19 0.98  follow-ups the
+0.58 0.97  Recommended
