@@ -53,6 +53,7 @@ import {
   type CommentAuthor,
   CommentPin,
   type CommentPinStands,
+  CommentQuote,
   CommentsIcon,
   ConfirmDialog,
   CornerCount,
@@ -67,8 +68,6 @@ import {
   HoverCard,
   HoverCardScroll,
   IconButton,
-  LINE_BUTTON_LOOK,
-  LineButton,
   MENU_SURFACE_FLOW,
   MenuSurface,
   PaneBar,
@@ -116,7 +115,6 @@ import {
   MessageSquarePlusIcon,
   RotateCcwIcon,
 } from "@repo/ui/icons";
-import { QUOTE_CLASS } from "@repo/ui/quote-face";
 import { ReplayUnmask, writeWithheldSheet } from "@repo/ui/session-replay-marks";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { VIRTUAL_ROWS_ANCHOR, VirtualRows, type VirtualRowsHandle } from "@repo/ui/virtual-rows";
@@ -191,8 +189,6 @@ import {
   WordsDatesContext,
   wordsDatesDoor,
 } from "./words-dates.js";
-
-const COMMENT_QUOTE_CLASS = `${QUOTE_CLASS} comment-quote data-[gone=true]:line-through data-[gone=true]:decoration-quote-strike`;
 
 const SLOT_CLASS =
   "comment-slot absolute inset-x-0 top-0 data-[moves=true]:transition-transform data-[moves=true]:duration-(--ui-duration-shape)";
@@ -573,14 +569,12 @@ function CommentEntry({
   first,
   doors,
   now,
-  lead,
 }: {
   thread: DescriptionCommentThread;
   entry: DescriptionCommentEntry;
   first: boolean;
   doors: ThreadDoors;
   now: number;
-  lead?: ReactNode;
 }): React.JSX.Element {
   const [editing, setEditing] = useState<string | undefined>(undefined);
 
@@ -768,7 +762,6 @@ function CommentEntry({
           </>
         }
       >
-        {lead}
         {editing === undefined ? (
           <>
             <WordsDatesContext value={dates}>
@@ -1305,22 +1298,12 @@ function QuoteLine({
   gone?: boolean;
   onShow?: (() => void) | undefined;
 }): React.JSX.Element {
-  if (onShow === undefined) {
-    return (
-      <blockquote className={COMMENT_QUOTE_CLASS} data-gone={gone}>
-        {words}
-      </blockquote>
-    );
-  }
-
   return (
-    <blockquote className={COMMENT_QUOTE_CLASS} data-gone={gone}>
-      <Tooltip label={label}>
-        <LineButton look={LINE_BUTTON_LOOK.QUOTE} onClick={onShow}>
-          {words}
-        </LineButton>
-      </Tooltip>
-    </blockquote>
+    <CommentQuote
+      words={words}
+      struck={gone}
+      show={onShow === undefined ? undefined : { label, onShow }}
+    />
   );
 }
 
@@ -1383,6 +1366,16 @@ function CommentCard({
   );
 }
 
+function CardHead({ children }: { children: ReactNode }): React.JSX.Element | null {
+  if (children === undefined || children === null) return null;
+
+  return (
+    <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
+      {children}
+    </ScrollArea>
+  );
+}
+
 function CommentsRow({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="comments-row [.comments-row+&]:mt-control-gap">{children}</div>;
 }
@@ -1424,12 +1417,11 @@ function ThreadCard({
     if (!open) setPressed(false);
   }, [open]);
 
-  const head = (
-    <>
-      {gone ? <GoneQuote thread={thread} onShowWords={onShowWords} /> : null}
-      {!gone && quote ? <ThreadQuote thread={thread} onShowWords={onShowWords} /> : null}
-    </>
-  );
+  const head = gone ? (
+    <GoneQuote thread={thread} onShowWords={onShowWords} />
+  ) : quote ? (
+    <ThreadQuote thread={thread} onShowWords={onShowWords} />
+  ) : undefined;
 
   if (!open) {
     const replies = comments.slice(1);
@@ -1494,9 +1486,9 @@ function ThreadCard({
 
   return (
     <CommentCard place={place} open data-thread={thread.id}>
+      <CardHead>{head}</CardHead>
       <ScrollArea size={SCROLL_SIZE.CONTENT} overscroll={SCROLL_OVERSCROLL.CHAIN}>
         <div className="comment-entries">
-          {first === undefined ? head : null}
           {thread.entries.map((entry) =>
             entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT ? (
               <CommentEntry
@@ -1506,7 +1498,6 @@ function ThreadCard({
                 first={entry.id === first?.id}
                 doors={doors}
                 now={now}
-                lead={entry.id === first?.id ? head : undefined}
               />
             ) : entry.kind === DESCRIPTION_COMMENT_ENTRY.ASKED ? null : (
               <EventLine key={entry.id} entry={entry} agents={doors.agents} now={now} />
@@ -1604,7 +1595,7 @@ export function NewCommentCard({
 }): React.JSX.Element {
   return (
     <CommentCard place={place} open data-thread={PENDING_THREAD}>
-      {head}
+      <CardHead>{head}</CardHead>
       <ReplyField
         label={COMMENT_WORDS.ADD}
         place={draft}
@@ -3672,6 +3663,8 @@ export function HeldComments({
 
 const HELD_PIN_STEP = 28;
 
+export const COMMENT_CARD_LEAST = 240;
+
 export function HeldPin({
   held,
   open,
@@ -3985,6 +3978,7 @@ export function PageCommentLayer({
               pinBox(postedPins.current, at))
         }
         side={POPOVER_SIDE.BELOW}
+        least={COMMENT_CARD_LEAST}
         onPressAway={() => {
           if (review?.editing !== true) onOpen(undefined);
         }}
@@ -4016,6 +4010,7 @@ export function PageCommentLayer({
               pinBox(heldPins.current, heldOpen))
         }
         side={POPOVER_SIDE.BELOW}
+        least={COMMENT_CARD_LEAST}
         onPressAway={() => {
           if (review?.editing !== true) setHeldOpen(undefined);
         }}
@@ -4027,6 +4022,7 @@ export function PageCommentLayer({
         open={pending !== undefined}
         anchor={() => underElement(room.current, pending?.box ?? PAGE_TOP)}
         side={POPOVER_SIDE.BELOW}
+        least={COMMENT_CARD_LEAST}
         onPressAway={() => {
           if (!holdsFiles(starting)) onCancel();
         }}

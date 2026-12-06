@@ -120,6 +120,8 @@ export * from "./components/comment/comment.js";
 
 export * from "./components/comment/comment-pin.js";
 
+export * from "./components/comment/comment-quote.js";
+
 export * from "./components/composer-frame/composer-body.js";
 
 export * from "./components/composer-frame/composer-foot.js";
