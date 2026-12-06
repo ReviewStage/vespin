@@ -38,7 +38,7 @@ import { landedBundles, onSideBundles } from "../testing/side-bundles.js";
 import { newestToastAction, newestToastSays } from "../testing/toast.js";
 import { letGoOfWords, WordsOwner } from "../testing/words-owner.js";
 import { ToastHost } from "../toast.js";
-import { DescriptionBody } from "./description-body.js";
+import { DescriptionBody, type SectionLinks } from "./description-body.js";
 import { descriptionEditMutation } from "./description-edit-mutation.js";
 import { useDescriptionWordsUnsaved } from "./use-description-editing.js";
 
@@ -203,6 +203,7 @@ function mount(
   answers: readonly TasksEditAnswer[] = [],
   first: Task = DOCUMENT_TASK,
   threads?: readonly DescriptionCommentThread[],
+  sectionLinks?: SectionLinks,
 ) {
   const sent: DescriptionEditRequest[] = [];
   const renamed: string[] = [];
@@ -249,14 +250,16 @@ function mount(
       ),
     );
 
-  const render = (task: Task, door: typeof onEdit = onEdit) =>
+  const render = (task: Task, door: typeof onEdit = onEdit) => {
+    const props = { task, edit: descriptionEditMutation(task.id, door), onRename };
+
     draw(
-      createElement(DescriptionBody, {
-        task,
-        edit: descriptionEditMutation(task.id, door),
-        onRename,
-      }),
+      createElement(
+        DescriptionBody,
+        sectionLinks === undefined ? props : { ...props, sectionLinks },
+      ),
     );
+  };
 
   const renderPage = (task: Task, edit: TaskEdit) =>
     draw(createElement(TaskPage, { task, edit, onRename }));
@@ -349,6 +352,52 @@ test("a press while a tick is out waits its turn, and both land, the second over
   );
   await vi.waitFor(() => expect(ticked()).toEqual([true, true]));
   assert.equal(newestToastSays(), undefined, "nothing is said of ticks that saved");
+});
+
+test("a yearless leap day typed in the date picker is saved in the description", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-19T12:00:00Z"));
+
+  const before = "[@Oct 23, 2026](mention://date/2026-10-23)";
+  const body = `## Goal\n\nShip by ${before}.\n`;
+
+  const { container, sent } = mount(
+    [],
+    { ...DOCUMENT_TASK, description: { body, assumptions: [] } },
+    undefined,
+    { workspace: "acme", onOpen: () => undefined, reveal: undefined },
+  );
+
+  const chip = container.querySelector<HTMLElement>('[data-kind="date"]');
+  assert.ok(chip);
+  act(() => chip.click());
+  await settle();
+
+  const dialog = container.querySelector('[role="dialog"]');
+  assert.ok(dialog);
+
+  const start = [...dialog.querySelectorAll("label")].find(
+    (label) => label.textContent === "Start",
+  );
+
+  const field = start?.control;
+  assert.ok(field instanceof HTMLInputElement);
+
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  assert.ok(setValue);
+
+  act(() => {
+    setValue.call(field, "feb 29");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  act(() => {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await settle();
+
+  assert.deepEqual(
+    sent.map((request) => request.description),
+    [{ base: body, value: body.replace(before, "[@Feb 29, 2028](mention://date/2028-02-29)") }],
+  );
 });
 
 test("words handed over and not yet saved are sent when the developer leaves the description", async () => {

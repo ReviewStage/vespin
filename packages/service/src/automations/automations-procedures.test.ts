@@ -400,13 +400,22 @@ it.layer(getTestDB())("the automation routes", (it) => {
       Effect.gen(function* () {
         const { owner, other, task, ask } = yield* openAccounts;
         const now = yield* Clock.currentTimeMillis;
+        const base = weekdays(task.workspaceId);
+
+        const impossibleDate = yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+          method: "POST",
+          body: { ...base, trigger: { ...base.trigger, cron: "0 9 31 2 *" } },
+        });
+
+        assert.equal(impossibleDate.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
+        assert.deepEqual(impossibleDate.body, { error: HOSTED_API_ERROR.INVALID_REQUEST });
 
         const made = readAnswer(
           automationAnswerSchema,
           HOSTED_HTTP_STATUS.CREATED,
           yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
             method: "POST",
-            body: weekdays(task.workspaceId),
+            body: base,
           }),
         );
 

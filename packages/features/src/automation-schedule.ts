@@ -31,32 +31,24 @@ export const ONCE_AT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/u;
 
 const CRON_FIELDS = 5;
 
-function firesTooOften(cron: Cron.Cron, from: Date): boolean {
-  let previous: Date | undefined;
-  let taken = 0;
+function firesTooOften(cron: Cron.Cron, first: Date): boolean {
+  let previous = first;
 
-  for (const at of Cron.sequence(cron, from)) {
-    if (
-      previous !== undefined &&
-      at.getTime() - previous.getTime() < AUTOMATION_SCHEDULE.MIN_INTERVAL_MS
-    ) {
-      return true;
-    }
+  for (let taken = 1; taken < AUTOMATION_SCHEDULE.INTERVAL_SAMPLE; taken += 1) {
+    const at = Cron.next(cron, previous);
 
+    if (at.getTime() - previous.getTime() < AUTOMATION_SCHEDULE.MIN_INTERVAL_MS) return true;
     previous = at;
-    taken += 1;
-
-    if (taken >= AUTOMATION_SCHEDULE.INTERVAL_SAMPLE) return false;
   }
 
   return false;
 }
 
-function readCron(
+function nextCronRun(
   cron: string,
   timezone: string,
   from: Date,
-): Result.Result<Cron.Cron, ScheduleRefusal> {
+): Result.Result<Date, ScheduleRefusal> {
   if (cron.trim().split(/\s+/u).length !== CRON_FIELDS) {
     return Result.fail(SCHEDULE_REFUSAL.CRON);
   }
@@ -68,9 +60,15 @@ function readCron(
 
   if (Result.isFailure(parsed)) return Result.fail(SCHEDULE_REFUSAL.CRON);
 
-  if (firesTooOften(parsed.success, from)) return Result.fail(SCHEDULE_REFUSAL.TOO_FREQUENT);
+  try {
+    const first = Cron.next(parsed.success, from);
 
-  return Result.succeed(parsed.success);
+    return firesTooOften(parsed.success, first)
+      ? Result.fail(SCHEDULE_REFUSAL.TOO_FREQUENT)
+      : Result.succeed(first);
+  } catch {
+    return Result.fail(SCHEDULE_REFUSAL.CRON);
+  }
 }
 
 function readOnce(at: string, timezone: string): Result.Result<Date, ScheduleRefusal> {
@@ -117,9 +115,7 @@ export function readSchedule(schedule: Schedule, from: Date): Result.Result<Date
     );
   }
 
-  return Result.map(readCron(schedule.cron, schedule.timezone, from), (cron) =>
-    Cron.next(cron, from),
-  );
+  return nextCronRun(schedule.cron, schedule.timezone, from);
 }
 
 export function nextScheduledRun(schedule: Schedule, after: Date): Date | undefined {
