@@ -2,7 +2,7 @@ import { queryBuilder } from "@repo/database/core/query";
 import { memberWorkspaceIds } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
+import { chatColumns, chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { threadRead } from "@repo/database/schemas/thread-read";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import {
@@ -10,7 +10,7 @@ import {
   githubPersonalTokenSync,
   githubRepositoryReadSync,
   inboxItemSync,
-  managerChatMessageSync,
+  inboxMessageSync,
   managerChatReactionSync,
   memberSync,
   taskSync,
@@ -40,7 +40,9 @@ import { managerChatMessageColumns, SLACK_MIRRORED } from "../manager-chat-rows.
 
 const SEQ = /^\d{1,15}$/u;
 
-const LATER_REPLY = alias(managerChatMessage, "later_reply");
+const LATER_REPLY_TABLE = alias(inboxMessage, "later_reply");
+
+const LATER_REPLY = chatColumnsOf(LATER_REPLY_TABLE);
 
 function beforeOf(before: string): SQL | undefined {
   if (before === "") return undefined;
@@ -96,12 +98,12 @@ function threadsStatement(userId: string, before: string) {
 
 const AMONG_LATEST_REPLIES = sql`(${queryBuilder
   .select({ later: sql`count(*)` })
-  .from(LATER_REPLY)
+  .from(LATER_REPLY_TABLE)
   .where(
     and(
-      eq(LATER_REPLY.agentId, managerChatMessage.agentId),
-      eq(LATER_REPLY.threadRoot, managerChatMessage.threadRoot),
-      sql`${LATER_REPLY.seq} > ${managerChatMessage.seq}`,
+      eq(LATER_REPLY.agentId, chatColumns.agentId),
+      eq(LATER_REPLY.threadRoot, chatColumns.threadRoot),
+      sql`${LATER_REPLY.seq} > ${chatColumns.seq}`,
     ),
   )}) < ${MANAGER_THREAD_REPLIES_SHOWN}`;
 
@@ -109,31 +111,24 @@ const ASK_KEYED = exists(
   queryBuilder
     .select({ one: sql`1` })
     .from(inboxItem)
-    .where(
-      and(
-        eq(inboxItem.agentId, managerChatMessage.agentId),
-        eq(inboxItem.key, managerChatMessage.id),
-      ),
-    ),
+    .where(and(eq(inboxItem.agentId, chatColumns.agentId), eq(inboxItem.key, chatColumns.id))),
 );
 
 function messagesStatement(userId: string, before: string) {
   const { columns, instants } = managerChatMessageColumns(userId);
-  const inPage = sql`(${managerChatMessage.agentId}, coalesce(${managerChatMessage.threadRoot}, ${managerChatMessage.id})) in (${pageOf(userId, before)})`;
+  const inPage = sql`(${chatColumns.agentId}, coalesce(${chatColumns.threadRoot}, ${chatColumns.id})) in (${pageOf(userId, before)})`;
 
   return liveRowsStatement(
     MANAGER_THREADS_READ.parts.messages,
     {
-      columns: { agentId: managerChatMessage.agentId, ...columns, slackMirrored: SLACK_MIRRORED },
+      columns: { agentId: chatColumns.agentId, ...columns, slackMirrored: SLACK_MIRRORED },
       instants,
     },
     (selection) =>
       queryBuilder
         .select(selection)
-        .from(managerChatMessage)
-        .where(
-          and(inPage, or(isNull(managerChatMessage.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED)),
-        ),
+        .from(inboxMessage)
+        .where(and(inPage, or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED))),
   );
 }
 
@@ -150,7 +145,7 @@ function topicsOf(userId: string) {
 
 export const managerThreadsRead = bindLiveRead(MANAGER_THREADS_READ, {
   reads: [
-    managerChatMessageSync,
+    inboxMessageSync,
     managerChatReactionSync,
     agentSync,
     memberSync,

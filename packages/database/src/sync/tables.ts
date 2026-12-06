@@ -187,7 +187,7 @@ export const voiceCallSync = defineSyncTable(voiceCallTable, {
   ignore: [voiceCallTable.leaseEpoch, voiceCallTable.leaseUntil, voiceCallTable.toldSeq],
 });
 
-export const managerChatMessageSync = defineSyncTable(managerChatMessage, {
+const managerChatMessageSync = defineSyncTable(managerChatMessage, {
   topics: [
     { kind: TOPIC.AGENT, column: managerChatMessage.agentId },
     {
@@ -469,9 +469,17 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
         { kind: TOPIC.AGENT, column: inboxItem.agentId },
       ],
     },
+    { kind: TOPIC.AGENT, column: inboxMessage.agentId },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: inboxMessage.agentId,
+      topics: [{ kind: TOPIC.WORKSPACE_MANAGER_CHATS, column: agentTable.organizationId }],
+    },
   ],
   ignore: [inboxMessage.slackDm],
-  log: LOG.EVERY,
+  log: LOG.ROWS,
+  logUpdatesOf: [inboxMessage.itemId, inboxMessage.ask, inboxMessage.editedAt],
 });
 
 export const inboxItemReadSync = defineSyncTable(inboxItemRead, {

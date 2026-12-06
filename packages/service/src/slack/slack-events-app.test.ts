@@ -15,8 +15,7 @@ import { readTask } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import { inboxMessage } from "@repo/database/schemas/inbox-message";
-import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
+import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
@@ -574,14 +573,14 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         const chat = yield* database
           .select({
-            id: managerChatMessage.id,
-            text: managerChatMessage.text,
-            author: managerChatMessage.authorUserId,
-            root: managerChatMessage.threadRoot,
+            id: chatColumns.id,
+            text: chatColumns.text,
+            author: chatColumns.authorUserId,
+            root: chatColumns.threadRoot,
           })
-          .from(managerChatMessage)
-          .where(eq(managerChatMessage.agentId, manager.id))
-          .orderBy(managerChatMessage.seq);
+          .from(inboxMessage)
+          .where(eq(inboxMessage.agentId, manager.id))
+          .orderBy(inboxMessage.seq);
 
         assert.deepEqual(
           chat.map(({ text, author, root }) => ({ text, author, root })),

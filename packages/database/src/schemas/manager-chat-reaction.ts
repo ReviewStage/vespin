@@ -4,7 +4,7 @@ import { check, foreignKey, index, pgTable, text, uniqueIndex, uuid } from "driz
 import { literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
-import { managerChatMessage } from "./manager-chat-message.js";
+import { inboxMessage } from "./inbox-message.js";
 
 export const managerChatReaction = pgTable(
   "manager_chat_reaction",
@@ -23,7 +23,7 @@ export const managerChatReaction = pgTable(
     foreignKey({
       name: "manager_chat_reaction_message",
       columns: [table.agentId, table.messageId],
-      foreignColumns: [managerChatMessage.agentId, managerChatMessage.id],
+      foreignColumns: [inboxMessage.agentId, inboxMessage.chatId],
     }).onDelete("cascade"),
     index("manager_chat_reaction_of_message").on(table.agentId, table.messageId),
     uniqueIndex("manager_chat_reaction_member")

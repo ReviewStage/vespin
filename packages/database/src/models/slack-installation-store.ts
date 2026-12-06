@@ -8,8 +8,8 @@ import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { INTEGRATION_ROW_STATUS } from "../integration-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
 import { member, user } from "../schemas/auth.js";
+import { inboxMessage } from "../schemas/inbox-message.js";
 import { integrationConnection } from "../schemas/integration.js";
-import { managerChatMessage } from "../schemas/manager-chat-message.js";
 import { accountPreference } from "../schemas/preferences.js";
 import {
   slackAgentThread,
@@ -587,7 +587,7 @@ function threadOfAgent(row: typeof ThreadOfAgentSchema.Type) {
   );
 }
 
-const chatRootStands = sql`exists (select 1 from ${managerChatMessage} where ${managerChatMessage.agentId} = ${slackAgentThread.agentId} and ${managerChatMessage.id} = ${slackAgentThread.chatRoot})`;
+const chatRootStands = sql`exists (select 1 from ${inboxMessage} where ${inboxMessage.agentId} = ${slackAgentThread.agentId} and ${inboxMessage.chatId} = ${slackAgentThread.chatRoot})`;
 
 const findChatRoot = SqlSchema.findOneOption({
   Request: ThreadOfAgentSchema,
