@@ -37,7 +37,7 @@ const NATIVE_BINARIES: readonly NativeBinary[] = [
   },
   {
     file: "./sail-sdk.linux-x64-gnu.node",
-    specifier: /(\/sail-sdk\.[^/]*\.node|^@sailresearch\/sdk-[^/]+(\/package\.json)?)$/,
+    specifier: /(\/sail-sdk\.[^/]*\.(node|cjs)|^@sailresearch\/sdk-[^/]+(\/package\.json)?)$/,
     unshipped: 'throw new Error("only the linux-x64-gnu Sail binary ships beside the bundle");',
     fromPackage: "@sailresearch/sdk-linux-x64-gnu",
   },
