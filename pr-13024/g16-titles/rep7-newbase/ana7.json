@@ -1,0 +1,54 @@
+{
+ "search-cold1": {
+  "first_change": 90,
+  "first_frame": "flat, 11 blank frames (f90-f100)",
+  "title_first": 101,
+  "items_first": 101,
+  "header_in": 101,
+  "header_in_ms": 183,
+  "last_frame": 144,
+  "ms_past_header": 717,
+  "large_to_end": true,
+  "not_large_frames": [],
+  "load_start": "9.05"
+ },
+ "search-cold2": {
+  "first_change": 94,
+  "first_frame": "flat, 11 blank frames (f94-f104)",
+  "title_first": 105,
+  "items_first": 105,
+  "header_in": 105,
+  "header_in_ms": 183,
+  "last_frame": 148,
+  "ms_past_header": 717,
+  "large_to_end": true,
+  "not_large_frames": [],
+  "load_start": "7.32"
+ },
+ "search-cold3": {
+  "first_change": 94,
+  "first_frame": "flat, 11 blank frames (f94-f104)",
+  "title_first": 105,
+  "items_first": 105,
+  "header_in": 105,
+  "header_in_ms": 183,
+  "last_frame": 148,
+  "ms_past_header": 717,
+  "large_to_end": true,
+  "not_large_frames": [],
+  "load_start": "5.72"
+ },
+ "search-warm1": {
+  "first_change": 96,
+  "first_frame": "prepared body",
+  "title_first": 96,
+  "items_first": 96,
+  "header_in": 96,
+  "header_in_ms": 0,
+  "last_frame": 145,
+  "ms_past_header": 817,
+  "large_to_end": true,
+  "not_large_frames": [],
+  "load_start": "4.32"
+ }
+}
