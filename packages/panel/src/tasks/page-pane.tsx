@@ -932,7 +932,10 @@ export function PagePane({
             actions={
               <>
                 {page.version > 1 ? (
-                  <div className="page-view-versions mr-page-versions-end flex items-center gap-list-gap">
+                  <div
+                    className="page-view-versions mr-page-versions-end flex items-center gap-list-gap"
+                    data-beside={beside === undefined ? undefined : "true"}
+                  >
                     <VersionStep
                       label="Earlier version"
                       to={version > 1 ? version - 1 : undefined}
