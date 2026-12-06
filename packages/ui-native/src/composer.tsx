@@ -115,8 +115,6 @@ function roundModifiers(colors: ReturnType<typeof useColors>, round: number) {
   ];
 }
 
-const DISABLED_OPACITY = 0.5;
-
 function DisabledSend() {
   const colors = useColors();
   const round = useScaledSize(SEND_SIZE);
@@ -126,11 +124,10 @@ function DisabledSend() {
     <Button
       modifiers={[
         buttonStyle("plain"),
-        foregroundStyle(colors.GROUND),
+        foregroundStyle(colors.TEXT_MUTED),
         frame({ width: round, height: round }),
-        SwiftModifiers.background(colors.TEXT, SwiftModifiers.shapes.circle()),
+        SwiftModifiers.background(colors.FILL_STRONG, SwiftModifiers.shapes.circle()),
         ...roundFrame(round),
-        SwiftModifiers.opacity(DISABLED_OPACITY),
         SwiftModifiers.disabled(true),
         accessibilityLabel("Send"),
       ]}

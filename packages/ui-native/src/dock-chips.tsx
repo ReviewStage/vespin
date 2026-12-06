@@ -171,8 +171,7 @@ export function DockChips({
             fixedSize({ horizontal: true }),
             padding({
               vertical: GLASS_SHADOW_ROOM,
-              leading: BAR_MARGIN,
-              trailing: atEnd === undefined ? BAR_MARGIN : ROW_GAP,
+              trailing: atEnd === undefined ? 0 : ROW_GAP,
             }),
           ]}
         >
@@ -197,10 +196,10 @@ export function DockChips({
         </HStack>
       )}
       {chips.length === 0 && atEnd === undefined ? null : (
-        <HStack spacing={0}>
+        <HStack spacing={0} modifiers={[padding({ horizontal: BAR_MARGIN })]}>
           {capsules}
           {atEnd === undefined ? null : (
-            <HStack modifiers={[padding({ vertical: GLASS_SHADOW_ROOM, trailing: BAR_MARGIN })]}>
+            <HStack modifiers={[padding({ vertical: GLASS_SHADOW_ROOM })]}>
               <JumpToLatest onPress={atEnd.onPress} />
             </HStack>
           )}

@@ -87,8 +87,12 @@ builds a control of its own.
   chip on an
   agent's own page alone (`trailing`, whose sheet holds the model, effort,
   Fast and the permission mode, each once, a popover from the chip in a
-  regular window, `ModelChoicePopover`), Dictate, and
-  its round button, Send, or, with nothing typed, Stop while an agent works,
+  regular window, `ModelChoicePopover`; in a compact window only the
+  model's provider mark and its chevron, its words left to VoiceOver, so
+  the placeholder keeps its room, as the panel's narrow chip stands),
+  Dictate, and its round button, Send (with nothing to send still standing
+  whole, its glyph muted on `FILL_STRONG`, never a dimmed copy of the
+  filled round, STAG-11407), or, with nothing typed, Stop while an agent works,
   a dictation under way standing its strip in Dictate's and the round's
   place (✕, how long it has run, the voice's wave as it is heard, ✓, then
   Transcribing), and a call's presses in the chip's and Dictate's place
@@ -116,7 +120,9 @@ builds a control of its own.
   page), a cloud agent's ports ("Ports", or "Sharing 3000" in copper while
   one is shared, opening the sheet of its ports), and its queue ("2 queued", opening its `QueuedLines`, with Steer
   and Delete, under the row, held open while one is edited), the row
-  scrolling sideways where it outruns the column; and its head, inside the same glass,
+  scrolling sideways where it outruns the column, inside the pill's own
+  edges (`BAR_MARGIN`), so its first and last capsules stand flush with
+  the glass under them; and its head, inside the same glass,
   holds a thread's open ask (its `ChoiceList`, `StepList`, or
   `AnswerFields`), as the panel's box holds an ask's controls as its body
   over the field, an agent's

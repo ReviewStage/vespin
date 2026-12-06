@@ -29,6 +29,7 @@ import {
   scrollDismissesKeyboard,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import type { ModelProvider } from "@repo/features/models-wire";
 import type { ReactNode } from "react";
 import { useAnnounced, useScaledSize } from "./accessibility.js";
 import { COMPOSER_CALL } from "./call.js";
@@ -58,13 +59,15 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { dropPictures } from "./interactions.js";
 import { choiceContent, type MenuChoice } from "./list-row.js";
-import { RepositoryPicture } from "./marks.js";
+import { HarnessMark, RepositoryPicture } from "./marks.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
 import { STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, READING_WIDTH, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
+import { useWindowSizeClass } from "./use-window-size-class.js";
+import { WINDOW_SIZE_CLASS } from "./window-size-class.js";
 
 export const MENU_CHIP_LOOK = {
   COMPOSER: "composer",
@@ -86,8 +89,17 @@ export type ChipMenu = {
 };
 
 type ChipLead =
-  | { readonly symbol?: Glyph | undefined; readonly repository?: undefined }
-  | { readonly repository: string; readonly symbol?: undefined };
+  | {
+      readonly symbol?: Glyph | undefined;
+      readonly repository?: undefined;
+      readonly harness?: undefined;
+    }
+  | { readonly repository: string; readonly symbol?: undefined; readonly harness?: undefined }
+  | {
+      readonly harness: ModelProvider;
+      readonly symbol?: undefined;
+      readonly repository?: undefined;
+    };
 
 type MenuChipProps = ChipLead & {
   readonly label: string;
@@ -134,6 +146,18 @@ function ChipLabel({ label, symbol, repository }: ChipLead & { readonly label: s
   );
 }
 
+function ChipMark({ symbol, repository, harness }: ChipLead) {
+  const markSize = useScaledSize(MARK_SIZE.PROVIDER);
+  const type = font({ textStyle: TYPE_ROLE.ROW_TITLE });
+
+  if (harness !== undefined) return <HarnessMark provider={harness} size={markSize} />;
+
+  if (repository !== undefined)
+    return <RepositoryPicture repository={repository} size={markSize} />;
+
+  return <Image {...glyphImage(symbol ?? GLYPH.MODELS)} modifiers={[type]} />;
+}
+
 function chipStyle(look: MenuChipLook): readonly ModifierConfig[] {
   switch (look) {
     case MENU_CHIP_LOOK.COMPOSER:
@@ -155,15 +179,23 @@ export function MenuChip(props: MenuChipProps) {
   const look = props.look ?? MENU_CHIP_LOOK.PAGE;
   const content = <ChipLabel label={label} {...leadOf(props)} />;
   const found = testId === undefined ? [] : [accessibilityIdentifier(testId)];
+  const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
 
   if (props.onOpen !== undefined) {
+    const marked = compact && look === MENU_CHIP_LOOK.COMPOSER;
+
     return (
       <SwiftUIButton
         onPress={props.onOpen}
-        modifiers={[...chipStyle(look), tint(colors.TEXT), ...found]}
+        modifiers={[
+          ...chipStyle(look),
+          tint(colors.TEXT),
+          ...(marked ? [accessibilityLabel(label)] : []),
+          ...found,
+        ]}
       >
         <HStack spacing={SPACE.S1}>
-          {content}
+          {marked ? <ChipMark {...leadOf(props)} /> : content}
           <Image
             {...glyphImage(GLYPH.MENU_OPENS)}
             modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE })]}
@@ -281,6 +313,8 @@ function GroupChoices({ group }: { readonly group: ChipMenuGroup }) {
 }
 
 function leadOf(props: ChipLead): ChipLead {
+  if (props.harness !== undefined) return { harness: props.harness };
+
   if (props.repository !== undefined) return { repository: props.repository };
 
   return { symbol: props.symbol };
