@@ -9,7 +9,7 @@ import { NativeText as Text } from "./native-text.js";
 import { NoteLine } from "./note-line.js";
 import { Press } from "./press.js";
 import { toneColor, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import { LAYOUT_SIZE, MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { STATUS_TONE } from "./tokens/status-tone.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import {
@@ -24,7 +24,7 @@ const HEARD = {
   HINT: "Shows or hides why",
 } as const;
 
-const CARD_PADDING = SPACE.ROW;
+const CARD_PADDING = SPACE_OFF_GRID.S2_5;
 
 const NOTICE_GLYPH = {
   [NOTICE_MARK.COMPACTED]: GLYPH.COMPACTED,
@@ -41,25 +41,25 @@ const styles = StyleSheet.create({
   card: {
     alignSelf: "stretch",
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: RADIUS.CARD,
+    borderRadius: RADIUS.L,
     overflow: "hidden",
   },
   head: {
     flexDirection: "row",
     alignItems: "center",
-    gap: SPACE.ROW - 2,
-    minHeight: 28,
+    gap: SPACE.S2,
+    minHeight: LAYOUT_SIZE.CARD_LINE,
     paddingHorizontal: CARD_PADDING,
-    paddingVertical: SPACE.TIGHT + 2,
+    paddingVertical: SPACE_OFF_GRID.S1_5,
   },
   lost: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: SPACE.ROW,
+    gap: SPACE_OFF_GRID.S2_5,
     padding: CARD_PADDING,
   },
-  lostWords: { flex: 1, gap: 2 },
-  limitPress: { alignSelf: "flex-start", marginTop: SPACE.TIGHT },
+  lostWords: { flex: 1, gap: SPACE_OFF_GRID.S0_5 },
+  limitPress: { alignSelf: "flex-start", marginTop: SPACE.S1 },
   body: { borderTopWidth: StyleSheet.hairlineWidth, padding: CARD_PADDING },
 });
 
@@ -177,7 +177,7 @@ function GoalCard({
   const colors = useColors();
   const large = useAccessibilitySize();
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
-  const chevron = useScaledSize(MARK_SIZE.GLYPH - 3);
+  const chevron = useScaledSize(MARK_SIZE.CHEVRON);
   const folds = notice.reason !== undefined;
   const lines = large ? undefined : 1;
 
@@ -238,7 +238,7 @@ function GoalCard({
             words={notice.reason}
             repository={repository}
             onOpenLink={onOpenLink}
-            width={width - 2 * CARD_PADDING}
+            width={width - CARD_PADDING - CARD_PADDING}
           />
         </View>
       ) : null}

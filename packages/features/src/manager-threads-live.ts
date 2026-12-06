@@ -174,6 +174,35 @@ export function withChatReplies(
   };
 }
 
+type ThreadMessagesStep = (
+  messages: readonly ManagerThreadMessage[],
+) => readonly ManagerThreadMessage[];
+
+function threadWithMessages(
+  thread: ManagerThreadView,
+  agentId: string,
+  step: ThreadMessagesStep,
+): ManagerThreadView {
+  if (thread.agentId !== agentId) return thread;
+  const [root = thread.root] = step([thread.root]);
+  const askedEarlier = step(thread.askedEarlier);
+  const replies = step(thread.replies);
+
+  return root === thread.root && askedEarlier === thread.askedEarlier && replies === thread.replies
+    ? thread
+    : { ...thread, root, askedEarlier, replies };
+}
+
+export function threadsWithMessages<Page extends ManagerThreadsPageView>(
+  page: Page,
+  agentId: string,
+  step: ThreadMessagesStep,
+): Page {
+  const threads = page.threads.map((thread) => threadWithMessages(thread, agentId, step));
+
+  return threads.every((thread, at) => thread === page.threads[at]) ? page : { ...page, threads };
+}
+
 export function threadClientKeys(thread: ManagerThreadView): ReadonlySet<string> {
   return new Set(
     [thread.root, ...thread.askedEarlier, ...thread.replies].map((message) => message.clientKey),

@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { it } from "@effect/vitest";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { and, eq } from "drizzle-orm";
+import { Effect } from "effect";
+import { Database } from "../../core/query.js";
+import { inboxMessage } from "../../schemas/inbox-message.js";
+import {
+  getTestDB,
+  openAccount,
+  openInboxItem,
+  openManagerAgent,
+  openWorkspace,
+} from "../../testing/index.js";
+import {
+  editManagerChatMessage,
+  MANAGER_CHAT_OUTCOME,
+  type ManagerChatWrite,
+  readManagerChatThread,
+  writeManagerChatMessage,
+} from "../manager-chat-messages.js";
+
+const NOW = new Date("2026-12-06T12:00:00Z");
+
+const said = (agentId: string, write: Partial<ManagerChatWrite>): ManagerChatWrite => ({
+  agentId,
+  id: "a1b2c3d4",
+  clientKey: randomUUID(),
+  authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+  authorUserId: null,
+  authorName: "Release manager",
+  text: "Ship the new icon?",
+  attachments: [],
+  inReplyTo: null,
+  broadcast: false,
+  turnId: null,
+  lineId: null,
+  now: NOW,
+  ...write,
+});
+
+it.layer(getTestDB())("a Manager's chat", (it) => {
+  it.effect(
+    "a member's reply on its chat ask is one message, so an edit in the chat is what the Inbox thread reads",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const owner = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const itemId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
+        const asked = yield* writeManagerChatMessage(owner, said(manager.id, {}));
+        assert.equal(asked.status, MANAGER_CHAT_OUTCOME.DONE);
+
+        const [reply] = yield* db
+          .insert(inboxMessage)
+          .values({
+            itemId,
+            author: INBOX_MESSAGE_AUTHOR.MEMBER,
+            userId: owner,
+            text: "Looks good",
+            clientKey: randomUUID(),
+            createdAt: NOW,
+          })
+          .returning({ id: inboxMessage.id });
+
+        const inboxMessageId = reply?.id ?? assert.fail("the reply was not written");
+
+        yield* writeManagerChatMessage(
+          owner,
+          said(manager.id, {
+            id: "0f0f0f0f",
+            authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+            authorUserId: owner,
+            authorName: "Ada Lovelace",
+            text: "Looks good",
+            inReplyTo: "a1b2c3d4",
+            inboxMessageId,
+          }),
+        );
+
+        yield* editManagerChatMessage(owner, {
+          agentId: manager.id,
+          messageId: "0f0f0f0f",
+          text: "Looks good, ship it",
+          now: NOW,
+        });
+
+        const inboxWords = yield* db
+          .select({ text: inboxMessage.text })
+          .from(inboxMessage)
+          .where(
+            and(
+              eq(inboxMessage.itemId, itemId),
+              eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
+            ),
+          );
+
+        const thread = yield* readManagerChatThread(owner, manager.id, "a1b2c3d4");
+
+        assert.deepEqual(
+          {
+            inbox: inboxWords.map((row) => row.text),
+            chat: thread.map((message) => [message.id, message.text, message.inboxMessageId]),
+          },
+          {
+            inbox: ["Looks good, ship it"],
+            chat: [
+              ["a1b2c3d4", "Ship the new icon?", null],
+              ["0f0f0f0f", "Looks good, ship it", inboxMessageId],
+            ],
+          },
+        );
+      }),
+  );
+
+  it.effect("a member's Inbox reply takes its place in the chat when it reaches the chat", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      const itemId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
+      yield* writeManagerChatMessage(owner, said(manager.id, {}));
+
+      const [reply] = yield* db
+        .insert(inboxMessage)
+        .values({
+          itemId,
+          author: INBOX_MESSAGE_AUTHOR.MEMBER,
+          userId: owner,
+          text: "Looks good",
+          clientKey: randomUUID(),
+          createdAt: NOW,
+        })
+        .returning({ id: inboxMessage.id });
+
+      const inboxMessageId = reply?.id ?? assert.fail("the reply was not written");
+
+      yield* writeManagerChatMessage(
+        owner,
+        said(manager.id, { id: "1e1e1e1e", text: "Still on it", inReplyTo: "a1b2c3d4" }),
+      );
+
+      yield* writeManagerChatMessage(
+        owner,
+        said(manager.id, {
+          id: "0f0f0f0f",
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: owner,
+          authorName: "Ada Lovelace",
+          text: "Looks good",
+          inReplyTo: "a1b2c3d4",
+          inboxMessageId,
+        }),
+      );
+
+      const thread = yield* readManagerChatThread(owner, manager.id, "a1b2c3d4");
+
+      assert.deepEqual(
+        thread.map((message) => message.id),
+        ["a1b2c3d4", "1e1e1e1e", "0f0f0f0f"],
+      );
+    }),
+  );
+});

@@ -28,6 +28,7 @@ import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-ke
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
+import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -133,6 +134,8 @@ const RELAY_INSTALLATION: InstallationFixture = {
   login: RELAY.owner,
   repositories: [RELAY],
 };
+
+const RELAY_ELSEWHERE: InstallationFixture = { ...RELAY_INSTALLATION, id: 8 };
 
 const NO_KEYS: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
@@ -325,7 +328,10 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const repositoryAgent = (api: ReturnType<typeof runnerSandboxApi>) =>
+const repositoryAgent = (
+  api: ReturnType<typeof runnerSandboxApi>,
+  installation = RELAY_INSTALLATION,
+) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
     yield* Effect.flatMap(Database, (db) =>
@@ -333,7 +339,7 @@ const repositoryAgent = (api: ReturnType<typeof runnerSandboxApi>) =>
     );
     yield* savePlan(userId);
     const task = yield* startTask(userId, { name: "Relay", repository: RELAY_FULL_NAME });
-    yield* connectWorkspaceGitHub(task.workspaceId, RELAY_INSTALLATION);
+    yield* connectWorkspaceGitHub(task.workspaceId, installation);
 
     const started = yield* createAgent(userId, {
       taskId: task.id,
@@ -348,7 +354,7 @@ const repositoryAgent = (api: ReturnType<typeof runnerSandboxApi>) =>
 
     const agent = Option.getOrThrow(started).agent;
 
-    const github = githubReaching([RELAY_INSTALLATION], undefined, {}, (sent) =>
+    const github = githubReaching([installation], undefined, {}, (sent) =>
       new URL(sent.url).hostname === "vercel.com"
         ? api.respond(sent.url, {
             method: sent.method,
@@ -374,6 +380,9 @@ const repositoryAgent = (api: ReturnType<typeof runnerSandboxApi>) =>
 
     return { userId, agent, sessions };
   });
+
+const settingUp = (command: { readonly command: string; readonly args: readonly string[] }) =>
+  command.command === "bash" && (command.args.at(-1) ?? "").includes("vespin-setup");
 
 const isClone = (run: { readonly env: Readonly<Record<string, string>> }) =>
   Object.hasOwn(run.env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL);
@@ -846,6 +855,46 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const visible = JSON.stringify([api.commands, api.runs, api.sandboxes]);
         assert.equal(visible.includes(GITHUB_FIXTURE_INSTALLATION_TOKEN), false);
         assert.equal(visible.includes(writeHeader), false);
+      }),
+  );
+
+  it.effect(
+    "a relaunch that sets its resumed sandbox up again uploads the runner while the setup starts, and starts the runner after both",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const { agent, sessions } = yield* repositoryAgent(api, RELAY_ELSEWHERE);
+        yield* setInstallScript(agent.organizationId, "echo installed", new Date(0));
+        const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(agent.id);
+        api.idleStop();
+        const setUpBefore = api.commands.filter(settingUp).length;
+        const uploaded = Promise.withResolvers<void>();
+        api.hooks.runExit = (args) => (args.join(" ") === "-e /var/lib/vespin/readied" ? 1 : 0);
+
+        api.hooks.onWrite = (files) => {
+          if ([...files.keys()].some((path) => path.startsWith("/tmp/agent-runner/"))) {
+            uploaded.resolve();
+          }
+        };
+
+        api.hooks.onStart = async (command) => {
+          if (settingUp(command)) await uploaded.promise;
+        };
+
+        const sent = yield* sessions.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "Now the tests."),
+        );
+
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        const setUp = api.commands.findLastIndex(settingUp);
+        const runner = api.commands.findLastIndex((command) => command.command === "node");
+        assert.equal(api.commands.filter(settingUp).length, setUpBefore + 1);
+        assert.ok(setUp >= 0 && setUp < runner);
       }),
   );
 

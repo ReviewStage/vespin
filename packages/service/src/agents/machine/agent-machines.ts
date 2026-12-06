@@ -60,9 +60,9 @@ function routedMachine(cloud: AgentMachineService, mac: DeviceMachineService): A
     deliverCredentials: (agent, credentials) =>
       of(agent.machine).deliverCredentials(agent, credentials),
     open: (ask, use) => of(ask.agent.machine).open(ask, use),
-    resume: (found, agent, setup) => of(found.machine).resume(found, agent, setup),
-    checkOutMissing: (place, target, agent, setup) =>
-      of(place.machine).checkOutMissing(place, target, agent, setup),
+    resume: (found, agent) => of(found.machine).resume(found, agent),
+    checkOutMissing: (place, target, agent, setup, setUpDue) =>
+      of(place.machine).checkOutMissing(place, target, agent, setup, setUpDue),
     launchRunner: (place, launch) => of(place.machine).launchRunner(place, launch),
   };
 }

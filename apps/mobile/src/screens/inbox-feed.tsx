@@ -39,8 +39,10 @@ import {
   CHAT_ASK,
   CHAT_THREAD_LINE,
   type ChatAskResolve,
+  chatAnswerShown,
   chatAskMessage,
   chatAskOf,
+  chatLineAnswer,
   chatResolveShown,
   chatThreadAsk,
   chatThreadLines,
@@ -151,13 +153,13 @@ function feedCardPress(ask: FootAsk, onPress: () => void): ReactNode {
 }
 
 function FeedFootSlot({
-  onScreen,
+  shown,
   ask,
   elsewhere = false,
   onOpenThread,
   box,
 }: {
-  readonly onScreen: boolean;
+  readonly shown: boolean;
   readonly ask: FootAsk;
   readonly elsewhere?: boolean | undefined;
   readonly onOpenThread: () => void;
@@ -165,7 +167,7 @@ function FeedFootSlot({
 }) {
   const press = feedCardPress(ask, onOpenThread);
 
-  return feedFootOf({ onScreen, elsewhere }) === FEED_FOOT.BOX ? box(press) : press;
+  return feedFootOf({ shown, elsewhere }) === FEED_FOOT.BOX ? box(press) : press;
 }
 
 function TaskCardBox({
@@ -590,9 +592,9 @@ function TaskThreadCard({
         onInView={doors.inView(entry.key)}
         thread={body}
         onOpenThread={open}
-        foot={(onScreen) => (
+        foot={(shown) => (
           <FeedFootSlot
-            onScreen={onScreen}
+            shown={shown}
             ask={rowAsk(item, readerId)}
             onOpenThread={open}
             box={(press) => (
@@ -965,14 +967,31 @@ function ManagerThreadCard({
         ? reminderOn(standing, line.message.id, removeThread, heldMark).reminded
         : drawn?.reminded;
 
+    const answer =
+      line.kind === CHAT_THREAD_LINE.CHAT
+        ? chatAnswerShown({ ...chatLineAnswer(line), message: line.message })
+        : undefined;
+
     return drawn === undefined
       ? []
-      : [{ ...drawn, held: held ?? drawn.held, own: ownMessage(drawn, readerId), reminded }];
+      : [
+          {
+            ...drawn,
+            ...answer,
+            held: held ?? drawn.held,
+            own: ownMessage(drawn, readerId),
+            reminded,
+          },
+        ];
   });
 
   const messages = withResolveLines(
     laidMessages,
-    lines.flatMap((line) => (line.kind === CHAT_THREAD_LINE.RESOLVED ? [line.resolve] : [])),
+    lines.flatMap((line) =>
+      line.kind === CHAT_THREAD_LINE.RESOLVED || line.kind === CHAT_THREAD_LINE.CHAT
+        ? (line.resolve ?? [])
+        : [],
+    ),
     { agentName: name, readerId, memberName: (userId) => memberOf(userId)?.name },
   );
 
@@ -1048,9 +1067,9 @@ function ManagerThreadCard({
         onInView={doors.inView(entry.key)}
         thread={body}
         onOpenThread={open}
-        foot={(onScreen) => (
+        foot={(shown) => (
           <FeedFootSlot
-            onScreen={onScreen}
+            shown={shown}
             ask={ask}
             elsewhere={elsewhere}
             onOpenThread={open}

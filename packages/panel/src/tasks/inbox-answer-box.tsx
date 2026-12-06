@@ -315,10 +315,10 @@ function AnswerCard({
         }}
         maxLength={INBOX_BOUNDS.MAX_MESSAGE_CHARS}
         takesFocus={false}
+        over={
+          archived ? <ArchivedDock place={ARCHIVED_DOCK_PLACE.ROOM} shared={shared} /> : undefined
+        }
         answer={{
-          over: archived ? (
-            <ArchivedDock place={ARCHIVED_DOCK_PLACE.ROOM} shared={shared} />
-          ) : undefined,
           question: asks ? controls : undefined,
           under:
             newThread === undefined ? undefined : (

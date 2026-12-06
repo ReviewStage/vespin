@@ -21,6 +21,7 @@ import { DeviceGlyph, DeviceStandingGlyph } from "../tasks/runs-on.js";
 
 const STANDING_SAID = {
   [DEVICE_STANDING.SETTING_UP]: SETTINGS_ROW_STATE.PLAIN,
+  [DEVICE_STANDING.SETUP_INTERRUPTED]: SETTINGS_ROW_STATE.ATTENTION,
   [DEVICE_STANDING.FAILED]: SETTINGS_ROW_STATE.ATTENTION,
 } as const;
 
@@ -77,7 +78,10 @@ export function MachineStandingLine({
   agentsPaused?: boolean | undefined;
   facts?: MachineAgentFacts | undefined;
 }): React.JSX.Element {
-  const said = standing === DEVICE_STANDING.SETTING_UP || standing === DEVICE_STANDING.FAILED;
+  const said =
+    standing === DEVICE_STANDING.SETTING_UP ||
+    standing === DEVICE_STANDING.SETUP_INTERRUPTED ||
+    standing === DEVICE_STANDING.FAILED;
 
   return (
     <SettingsFacts>

@@ -1,6 +1,7 @@
 import { Host, HStack, VStack } from "@expo/ui/swift-ui";
 import {
   defaultScrollAnchorForRole,
+  fixedSize,
   frame,
   glassEffect,
   type ModifierConfig,
@@ -28,7 +29,7 @@ import { DockLatestProvider } from "./dock-latest.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { clearOf, useColors } from "./tokens/colors.js";
-import { BAR_HEIGHT, PRESS_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { BAR_RADIUS, READING_WIDTH, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 
 const DOCK_ROOM_UNMEASURED = 72;
 
@@ -44,30 +45,32 @@ const DockInset = createContext<number | undefined>(undefined);
 
 const DockMeasure = createContext<((room: number) => void) | undefined>(undefined);
 
-const ABOVE_GAP = SPACE.TIGHT * 2;
+const ABOVE_GAP = SPACE.S2;
 
-export const BAR_RADIUS = BAR_HEIGHT / 2;
+export const BAR_EDGE = SPACE_OFF_GRID.S0_5;
 
-export const BAR_EDGE = (BAR_HEIGHT - PRESS_SIZE) / 2;
-
-export const BAR_MARGIN = SPACE.EDGE;
+export const BAR_MARGIN = SPACE.S4;
 
 export const BAR_ROW_SPACING = 0;
 
-export const BAR_FOOT_GAP = SPACE.TIGHT;
+export const BAR_FOOT_GAP = SPACE.S1;
 
 export const BAR_HEAD_INSET = {
-  leading: SPACE.ROW + 2,
-  trailing: SPACE.TIGHT + 2,
-  top: SPACE.TIGHT + 2,
+  leading: SPACE.S3,
+  trailing: SPACE_OFF_GRID.S1_5,
+  top: SPACE_OFF_GRID.S1_5,
 } as const;
 
-const BACKING_FADE = { ABOVE: SPACE.ROW, INTO: SPACE.TIGHT * 2 } as const;
+const BACKING_FADE = {
+  ABOVE: SPACE_OFF_GRID.S2_5,
+  INTO: SPACE.S2,
+  HEIGHT: SPACE_OFF_GRID.S4_5,
+} as const;
 
 const HEAD_SHARE = 0.35;
 
 const styles = StyleSheet.create({
-  gap: { paddingBottom: SPACE.ROW },
+  gap: { paddingBottom: SPACE_OFF_GRID.S2_5 },
   content: { flexGrow: 1 },
   dock: { flex: 1 },
   docked: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
@@ -83,7 +86,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     top: -BACKING_FADE.ABOVE,
-    height: BACKING_FADE.ABOVE + BACKING_FADE.INTO,
+    height: BACKING_FADE.HEIGHT,
   },
   column: { width: "100%" },
   above: { marginBottom: ABOVE_GAP },
@@ -146,7 +149,8 @@ export function BarHead({
     <Scroll
       bar={SCROLL_BAR.APART}
       modifiers={[
-        frame({ height: Math.min(tall, most) }),
+        frame({ maxHeight: most }),
+        fixedSize({ vertical: true }),
         scrollDisabled(!scrolls),
         defaultScrollAnchorForRole("bottom", "sizeChanges"),
       ]}
@@ -178,13 +182,13 @@ function DockedFoot({
       : (event: LayoutChangeEvent) => {
           const { height } = event.nativeEvent.layout;
 
-          if (height > unsized) measure(height + SPACE.ROW);
+          if (height > unsized) measure(height + SPACE_OFF_GRID.S2_5);
         };
 
   return (
     <SafeAreaView
       edges={told ? ["left", "right"] : ["bottom", "left", "right"]}
-      style={told ? [styles.gap, { paddingBottom: SPACE.ROW + inset }] : styles.gap}
+      style={told ? [styles.gap, { paddingBottom: SPACE_OFF_GRID.S2_5 + inset }] : styles.gap}
     >
       <View onLayout={onLayout}>{children}</View>
     </SafeAreaView>
@@ -243,7 +247,7 @@ export function GlassBar({
       {alone ? (
         row
       ) : (
-        <VStack alignment="leading" spacing={SPACE.TIGHT * 2} modifiers={[...modifiers, ...glass]}>
+        <VStack alignment="leading" spacing={SPACE.S2} modifiers={[...modifiers, ...glass]}>
           {head === undefined ? null : <BarHead>{head}</BarHead>}
           {foot === undefined ? (
             row

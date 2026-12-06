@@ -162,7 +162,7 @@
     },
     {
       "paths": ["apps/mobile/src/split-columns.tsx", "apps/mobile/src/thread-panel.tsx"],
-      "flows": ["manager-chat-dock"]
+      "flows": ["manager-chat-dock", "settings-skills", "portrait-detail"]
     },
     {
       "paths": ["apps/mobile/modules/keyboard-dock/"],
@@ -203,19 +203,23 @@
     {
       "paths": [
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/_layout.tsx",
+        "apps/mobile/src/router-kept-while-hidden.tsx",
         "packages/ui-native/src/frozen-when-hidden.tsx",
         "apps/mobile/src/tab-prepare.ts",
-        "apps/mobile/maestro/tabs-frozen-keep.yaml"
+        "apps/mobile/maestro/tabs-frozen-keep.yaml",
+        "apps/mobile/maestro/tabs-frozen-page-kept.yaml"
       ],
       "flows": [
         "tabs-frozen-keep",
+        "tabs-frozen-page-kept",
         "skeleton",
         "navigation",
         "transcript-open",
         "search",
         "tasks",
         "tabs-turn-keeps",
-        "tab-bar-conversation"
+        "tab-bar-conversation",
+        "settings-skills"
       ]
     },
     {
@@ -242,11 +246,11 @@
         "apps/mobile/src/settings-button.tsx",
         "packages/ui-native/src/settings-form.tsx"
       ],
-      "flows": ["settings", "workspace", "tasks-view"]
+      "flows": ["settings", "workspace", "tasks-view", "automations", "automation-editor"]
     },
     {
       "paths": ["packages/ui-native/src/form-rows.tsx"],
-      "flows": ["managers", "settings"]
+      "flows": ["managers", "settings", "automation-editor"]
     },
     {
       "paths": ["packages/ui-native/src/icon-picker"],
@@ -519,7 +523,7 @@
         "packages/ui-native/src/model-choice-sheet.tsx",
         "packages/ui-native/src/start-page.tsx"
       ],
-      "flows": ["new-agent"]
+      "flows": ["new-agent", "automation-editor"]
     },
 
     {
@@ -728,6 +732,16 @@
       "flows": ["pull-request", "pull-request-files", "dms-pull-request-file"]
     },
     {
+      "paths": ["apps/mobile/src/host/fixture-host.ts"],
+      "flows": [
+        "home-first-read",
+        "lists-new-above",
+        "inbox-feed",
+        "inbox-feed-landing-focus",
+        "manager-chat-new-below"
+      ]
+    },
+    {
       "paths": [
         "apps/mobile/src/automations/",
         "apps/mobile/src/app/(app)/(tabs)/(automations)/",
@@ -833,6 +847,7 @@
         "share-page",
         "parent-row-menu",
         "description-blank",
+        "automations",
         "task-row-marks"
       ]
     },

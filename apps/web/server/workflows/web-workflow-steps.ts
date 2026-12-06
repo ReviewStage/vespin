@@ -5,15 +5,16 @@ import {
   agentCopyStarted,
 } from "@repo/service/agents/agent-repository-copy";
 import type { AgentImage } from "@repo/service/agents/coder-host/agent-image";
-import { DRIVE_BROKEN, reportedBroken } from "@repo/service/agents/workspace-drive";
 import {
   driveBuildClosed,
   driveBuildOpened,
   driveRoundPolled,
   driveRoundStarted,
+  driveStepTried,
 } from "@repo/service/agents/workspace-drive-build";
 import type { WebServices } from "@repo/service/runtime";
 import { Cause, Effect } from "effect";
+import { getStepMetadata } from "workflow";
 import { agentImage } from "../native-agents.js";
 import { runWeb } from "../runtime.js";
 import { installWorkflowSteps } from "./workflow-steps.js";
@@ -23,14 +24,7 @@ function driveStep<A, E>(
   step: Effect.Effect<A, E, WebServices | AgentImage>,
 ): Promise<A> {
   return runWeb(
-    step.pipe(
-      Effect.provide(agentImage),
-      Effect.tapCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.void
-          : reportedBroken(workspaceId, DRIVE_BROKEN.BUILD_FAILED, causeKind(cause)),
-      ),
-    ),
+    driveStepTried(workspaceId, getStepMetadata(), step.pipe(Effect.provide(agentImage))),
   );
 }
 

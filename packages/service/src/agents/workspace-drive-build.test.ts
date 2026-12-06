@@ -6,8 +6,21 @@ import {
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
+import { SANDBOX_IDLE, SandboxUnavailable } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { Effect, Layer, Option } from "effect";
+import {
+  Cause,
+  Clock,
+  Duration,
+  Effect,
+  ErrorReporter,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Predicate,
+} from "effect";
+import { TestClock } from "effect/testing";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -21,6 +34,7 @@ import {
   driveBuildOpened,
   driveRoundPolled,
   driveRoundStarted,
+  driveStepTried,
 } from "./workspace-drive-build.js";
 
 const EPOCH = new Date(0);
@@ -130,6 +144,45 @@ it.layer(getTestDB())("a workspace drive's build", (it) => {
     }),
   );
 
+  it.effect(
+    "a round whose GitHub reads outlast the builder's idle window keeps the builder up until it copies",
+    () =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const workspaceId = yield* openConnectedWorkspace(installation);
+        const read = Promise.withResolvers<void>();
+        const answered = Promise.withResolvers<void>();
+        let holding = false;
+        const sandbox = memorySandbox();
+
+        const github = githubReaching([installation], undefined, undefined, async (sent) => {
+          if (!holding || !sent.url.endsWith("/repos/Acme/Relay")) return undefined;
+          holding = false;
+          read.resolve();
+          await answered.promise;
+
+          return undefined;
+        });
+
+        const services = Layer.mergeAll(sandbox.layer, github.layer, IMAGE);
+        const builder = yield* driveBuildOpened(workspaceId).pipe(Effect.provide(services));
+        assert.ok(builder !== null);
+        holding = true;
+
+        const starting = yield* Effect.forkChild(
+          driveRoundStarted(builder, 1).pipe(Effect.provide(services)),
+        );
+
+        yield* Effect.promise(() => read.promise);
+        yield* TestClock.adjust(Duration.sum(SANDBOX_IDLE, Duration.minutes(1)));
+        answered.resolve();
+        assert.ok((yield* Fiber.join(starting)) !== null);
+
+        const kept = sandbox.state.sandboxes.get(builder.name)?.expiresAt ?? 0;
+        assert.ok(kept > (yield* Clock.currentTimeMillis));
+      }),
+  );
+
   it.effect("a builder that stopped mid-round ends the build and blames no repository", () =>
     Effect.gen(function* () {
       const installation = ownInstallation();
@@ -150,3 +203,39 @@ it.layer(getTestDB())("a workspace drive's build", (it) => {
     }),
   );
 });
+
+it.effect(
+  "a drive step that fails on every attempt reports the build broken once, on its last",
+  () =>
+    Effect.gen(function* () {
+      const reported: unknown[] = [];
+
+      const recorder = ErrorReporter.make(({ cause }) => {
+        const defect = Cause.squash(cause);
+
+        reported.push(
+          Predicate.isTagged(defect, "WorkspaceDriveBroken") &&
+            Predicate.hasProperty(defect, "broken") &&
+            Predicate.hasProperty(defect, "detail")
+            ? { broken: defect.broken, detail: defect.detail }
+            : defect,
+        );
+      });
+
+      const failing = Effect.fail(new SandboxUnavailable({ detail: "sandbox_stopped" }));
+
+      const exits = yield* Effect.forEach([1, 2, 3, 4], (attempt) =>
+        Effect.exit(
+          driveStepTried("workspace-1", { attempt, maxAttempts: 4 }, failing).pipe(
+            Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([recorder])),
+          ),
+        ),
+      );
+
+      assert.deepEqual(
+        exits.map((exit) => Exit.isFailure(exit)),
+        [true, true, true, true],
+      );
+      assert.deepEqual(reported, [{ broken: "fill_failed", detail: "SandboxUnavailable" }]);
+    }),
+);

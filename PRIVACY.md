@@ -378,7 +378,11 @@ Service does not send Sentry what was sent to or returned by a model, though an
 error's own words can quote what an agent was working on. The Mac app also sends
 Sentry diagnostic data about its resource use, such as processor usage, and
 how long its main process stopped answering whenever it did, with the stack of
-its own functions it stood still in, never the values they held. The
+its own functions it stood still in, never the values they held. Where it stood
+still outside its own scripts for half a second, at most once every ten
+minutes, macOS's `sample` tool reads that process for a second and the app
+sends the names and addresses of the functions its main thread ran, and of the
+system libraries they came from, never their values or your files' paths. The
 Service sends processor profiles of the traces Sentry keeps, and about one in
 ten of the Mac app's windows of the time they are in use, from a click,
 keystroke, or scroll until ten seconds without one: which of their own

@@ -15,6 +15,7 @@ import {
   DEVICE_AGENT_LINE_KIND,
   DEVICE_ARCH,
   DEVICE_PLATFORM,
+  DEVICE_SETUP,
   type DeviceAgentLine,
   type DeviceAgentRelease,
   deviceAgentAttachmentsFolder,
@@ -374,6 +375,29 @@ const followingDevice = (
       worktreeBranches,
     };
   });
+
+it.effect(
+  "a setup whose tools never finish is registered as failed, saying why, once 45 minutes pass",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { registered } = yield* followingDevice((preparing) =>
+          Effect.andThen(preparing, Effect.never),
+        );
+
+        yield* until(() => registered.some((device) => device.setup === DEVICE_SETUP.PREPARING));
+        yield* TestClock.adjust(Duration.minutes(44));
+        assert.ok(registered.every((device) => device.setup !== DEVICE_SETUP.FAILED));
+        yield* TestClock.adjust(Duration.minutes(1));
+        yield* until(() => registered.some((device) => device.setup === DEVICE_SETUP.FAILED));
+
+        assert.equal(
+          registered.at(-1)?.setupFailure,
+          "Setting up the agents' tools didn't finish in 45 minutes",
+        );
+      }),
+    ),
+);
 
 it.effect(
   "a launch whose claim landed but whose answer was lost is claimed again under the same token and launched once",

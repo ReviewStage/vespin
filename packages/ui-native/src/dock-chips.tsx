@@ -33,7 +33,7 @@ const OPEN_HEARD = { OPEN: "Expanded", FOLDED: "Collapsed" } as const;
 
 const FILE_ADDRESS = "file://";
 
-const ROW_GAP = SPACE.TIGHT * 2;
+const ROW_GAP = SPACE.S2;
 
 const JUMP_TO_LATEST = "Jump to latest";
 

@@ -6,18 +6,18 @@ import { GLYPH, glyphSymbol } from "./glyph.js";
 import { InlineHost } from "./inline-host.js";
 import { NativeText as Text } from "./native-text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { LAYOUT_SIZE, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
 const styles = StyleSheet.create({
   well: {
     alignItems: "center",
     justifyContent: "center",
-    gap: SPACE.TIGHT,
-    padding: SPACE.ROW,
+    gap: SPACE.S1,
+    padding: SPACE_OFF_GRID.S2_5,
   },
-  said: { alignItems: "center", gap: SPACE.TIGHT },
-  grows: { aspectRatio: undefined, minHeight: 120, overflow: "visible" },
+  said: { alignItems: "center", gap: SPACE.S1 },
+  grows: { aspectRatio: undefined, minHeight: LAYOUT_SIZE.MEDIA_LEAST_HEIGHT, overflow: "visible" },
 });
 
 export function MediaFailed({

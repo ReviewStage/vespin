@@ -59,13 +59,16 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
   CHAT_THREAD_LINE,
+  type ChatAskQuiet,
   type ChatAskResolve,
+  type ChatLineAnswer,
   type ChatThreadAsk,
   chatAskMessage,
   chatAskOf,
   chatAsksByMessage,
+  chatLineAnswer,
   chatThreadAsk,
-  chatThreadLines,
+  chatThreadLinesWithQuiet,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
@@ -182,6 +185,7 @@ import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { useChatMessageActions, useMessageActions } from "./chat-message-actions.js";
 import {
   AskAnswerMessage,
+  AskEvents,
   AskResolvedMessage,
   ChatThreadMessage,
   FEED_WRITER,
@@ -268,6 +272,11 @@ const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as cons
 const FEED_PAGE = 20;
 
 const NO_MESSAGES: readonly InboxMessage[] = [];
+
+const NO_ASK_EVENTS: Pick<ChatThreadAsk<InboxItem>, "resolves" | "quiet"> = {
+  resolves: [],
+  quiet: [],
+};
 
 const FEED_SKELETON_CARDS = [
   { place: "120px", messages: [["92%", "64%"], ["48%"]] },
@@ -939,8 +948,8 @@ function TaskThreadBody({
 
   const finding = useFindOpen();
 
-  const resolves = useMemo(
-    () => (item === undefined ? [] : chatThreadAsk(item, thread).resolves),
+  const { resolves, quiet } = useMemo(
+    () => (item === undefined ? NO_ASK_EVENTS : chatThreadAsk(item, thread)),
     [item, thread],
   );
 
@@ -961,6 +970,18 @@ function TaskThreadBody({
 
     return after;
   }, [resolves, drawnThread]);
+
+  const quietAfter = useMemo(() => {
+    const after = new Map<string, ChatAskQuiet[]>();
+
+    for (const event of quiet ?? []) {
+      const stands = drawnThread.findLast((each) => each.createdAt <= event.at) ?? drawnThread[0];
+
+      if (stands !== undefined) after.set(stands.id, [...(after.get(stands.id) ?? []), event]);
+    }
+
+    return after;
+  }, [quiet, drawnThread]);
 
   const [root, ...replies] = drawnThread;
   const latest = useShownReplies(row.id, item !== undefined && boxed, replies, false);
@@ -1058,6 +1079,9 @@ function TaskThreadBody({
         : (resolvedAfter.get(each.id) ?? []).map((resolve) => (
             <AskResolvedMessage key={resolve.id} item={item} resolve={resolve} images={images} />
           ))}
+      {quietAfter.has(each.id) ? (
+        <AskEvents quiet={quietAfter.get(each.id) ?? []} agentName={writer.name} />
+      ) : null}
     </>
   );
 
@@ -1249,6 +1273,7 @@ export function InboxThreadTab({
 function ThreadMessageLine({
   thread,
   message,
+  answer,
   manager,
   models,
   readerId,
@@ -1263,6 +1288,7 @@ function ThreadMessageLine({
 }: {
   thread: ManagerThreadView;
   message: ManagerThreadMessage;
+  answer: ChatLineAnswer;
   manager: ListedAgent | undefined;
   models: AgentsControl["models"];
   readerId: string | undefined;
@@ -1309,6 +1335,7 @@ function ThreadMessageLine({
   return (
     <ChatThreadMessage
       message={message}
+      answer={answer}
       writer={writer}
       reminded={reminded}
       remindedAt={remindedAt}
@@ -1335,7 +1362,7 @@ function ThreadMessageLine({
 function managerCardLines(
   thread: ManagerThreadView,
   asks: ManagerAsks | undefined,
-): ReturnType<typeof chatThreadLines<ManagerThreadMessage, InboxItem>> {
+): ReturnType<typeof chatThreadLinesWithQuiet<ManagerThreadMessage, InboxItem>> {
   const drawn = [thread.root, ...thread.replies];
   const held = [thread.root, ...thread.askedEarlier, ...thread.replies];
 
@@ -1350,8 +1377,14 @@ function managerCardLines(
   const newest = Math.max(...drawn.map((message) => message.createdAt));
   const folding = thread.replyCount > thread.replies.length;
 
-  return chatThreadLines(drawn, threadAsks, held).filter((line) => {
+  return chatThreadLinesWithQuiet(drawn, threadAsks, held).filter((line) => {
     if (line.kind === CHAT_THREAD_LINE.CHAT) return true;
+
+    if (line.kind === CHAT_THREAD_LINE.QUIET) {
+      return (
+        !folding || firstShown === undefined || line.quiet.every((each) => each.at >= firstShown)
+      );
+    }
 
     if (line.kind === CHAT_THREAD_LINE.RESOLVED) {
       const asked = chatAskMessage(line.item);
@@ -1480,6 +1513,10 @@ function ManagerThreadCard({
   };
 
   const { manager, asks } = useManagerAsks(thread.agentId, tasks, agents);
+
+  const managerName =
+    manager === undefined ? thread.root.authorName : agentName(manager, agents.models);
+
   const scope = useRef<HTMLDivElement>(null);
   const pictures = useAgentPictureDoor(thread.agentId);
   const react = useChatReact(thread.agentId);
@@ -1564,11 +1601,12 @@ function ManagerThreadCard({
     });
   };
 
-  const line = (message: ManagerThreadMessage) => (
+  const line = (message: ManagerThreadMessage, answer: ChatLineAnswer) => (
     <ThreadMessageLine
       key={message.id}
       thread={thread}
       message={message}
+      answer={answer}
       manager={manager}
       models={agents.models}
       readerId={readerId}
@@ -1588,6 +1626,10 @@ function ManagerThreadCard({
       <AgentPicturesProvider value={pictures}>
         <div ref={scope} className="contents">
           {managerCardLines(thread, asks).map((each) => {
+            if (each.kind === CHAT_THREAD_LINE.QUIET) {
+              return <AskEvents key={each.key} quiet={each.quiet} agentName={managerName} />;
+            }
+
             if (each.kind === CHAT_THREAD_LINE.RESOLVED) {
               return asks === undefined ? null : (
                 <AskResolvedMessage
@@ -1618,7 +1660,7 @@ function ManagerThreadCard({
               <div key={each.message.id} className="contents">
                 {at === 0 ? <EarlierFold count={earlier} onOpen={viewThread} /> : null}
                 {at !== undefined && at === newAt ? <NewRule /> : null}
-                {line(each.message)}
+                {line(each.message, chatLineAnswer(each))}
               </div>
             );
           })}

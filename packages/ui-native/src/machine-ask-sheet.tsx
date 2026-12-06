@@ -35,7 +35,7 @@ import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { useTickingNow } from "./ticking-now.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import { MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const MACHINE_ASK_WORDS = {
@@ -85,7 +85,7 @@ function AskHead({ machine, expiresAt }: { readonly machine: string; readonly ex
       : MACHINE_ASK_WORDS.left(timeLeftText(expiresAt - now));
 
   return (
-    <HStack spacing={SPACE.ROW}>
+    <HStack spacing={SPACE_OFF_GRID.S2_5}>
       <Image
         {...glyphImage(GLYPH.MAC)}
         size={MARK_SIZE.GLYPH}
@@ -135,7 +135,7 @@ function AskApp({ app }: { readonly app: MachineAskSheetApp }) {
   const colors = useColors();
 
   return (
-    <HStack spacing={SPACE.ROW}>
+    <HStack spacing={SPACE_OFF_GRID.S2_5}>
       {app.icon === undefined ? (
         <Image
           {...glyphImage(GLYPH.APP)}
@@ -153,7 +153,7 @@ function AskApp({ app }: { readonly app: MachineAskSheetApp }) {
           ]}
         />
       )}
-      <VStack alignment="leading" spacing={SPACE.TIGHT / 2}>
+      <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
         <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE }), foregroundStyle(colors.TEXT)]}>
           {app.name}
         </Text>
@@ -195,10 +195,10 @@ function AskSubject({ subject }: { readonly subject: MachineAskSheetSubject }) {
         font({ textStyle: TYPE_ROLE.ROW_TITLE, design: "monospaced" }),
         foregroundStyle(colors.TEXT),
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        padding({ all: SPACE.ROW + SPACE.TIGHT / 2 }),
+        padding({ all: SPACE.S3 }),
         background(
           colors.GROUPED,
-          SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.CARD }),
+          SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.L }),
         ),
       ]}
     >
@@ -209,17 +209,17 @@ function AskSubject({ subject }: { readonly subject: MachineAskSheetSubject }) {
 
 function SheetFace({ says, acts }: { readonly says: ReactNode; readonly acts: ReactNode }) {
   return (
-    <VStack spacing={SPACE.EDGE}>
+    <VStack spacing={SPACE.S4}>
       <Scroll bar={SCROLL_BAR.APART}>
         <VStack
           alignment="leading"
-          spacing={SPACE.EDGE}
+          spacing={SPACE.S4}
           modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
         >
           {says}
         </VStack>
       </Scroll>
-      <VStack spacing={SPACE.ROW}>{acts}</VStack>
+      <VStack spacing={SPACE_OFF_GRID.S2_5}>{acts}</VStack>
     </VStack>
   );
 }
@@ -301,10 +301,10 @@ function DenyFaceView({
               textFieldStyle("plain"),
               font({ textStyle: TYPE_ROLE.ROW_TITLE }),
               foregroundStyle(colors.TEXT),
-              padding({ all: SPACE.ROW + SPACE.TIGHT / 2 }),
+              padding({ all: SPACE.S3 }),
               background(
                 colors.GROUPED,
-                SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.CARD }),
+                SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.L }),
               ),
             ]}
           />
@@ -362,7 +362,11 @@ export function MachineAskSheet({
         >
           <VStack
             modifiers={[
-              padding({ horizontal: SPACE.PAGE, top: SPACE.PAGE + SPACE.ROW, bottom: SPACE.ROW }),
+              padding({
+                horizontal: SPACE.S5,
+                top: SPACE_OFF_GRID.S7_5,
+                bottom: SPACE_OFF_GRID.S2_5,
+              }),
             ]}
           >
             {face === ASK_FACE.DENY ? (

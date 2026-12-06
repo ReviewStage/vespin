@@ -12,7 +12,7 @@ import { font } from "./font.js";
 import type { Face } from "./marks.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { SPACE } from "./tokens/space.js";
+import { SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 type PageHeaderProps = {
@@ -32,7 +32,7 @@ export type StandingMenus = {
   readonly assignee?: FieldMenu | undefined;
 };
 
-const CHIP_GAP = SPACE.TIGHT * 2;
+const CHIP_GAP = SPACE.S2;
 
 export type PageFollowing = {
   readonly label: string;
@@ -76,8 +76,8 @@ export function PageHeader(props: PageHeaderProps) {
   return (
     <VStack
       alignment="leading"
-      spacing={SPACE.ROW}
-      modifiers={[padding({ horizontal: SPACE.EDGE, top: SPACE.TIGHT, bottom: SPACE.ROW })]}
+      spacing={SPACE_OFF_GRID.S2_5}
+      modifiers={[padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE_OFF_GRID.S2_5 })]}
     >
       <Text
         modifiers={[

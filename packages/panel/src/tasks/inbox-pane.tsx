@@ -14,7 +14,6 @@ import {
   inboxThreadEvents,
   knownAsk,
   readersItem,
-  sentStamp,
 } from "@repo/features/inbox-list-model";
 import {
   filesLost,
@@ -24,13 +23,10 @@ import {
   type UndeliveredReply,
 } from "@repo/features/inbox-undelivered";
 import {
-  fieldValueWords,
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   INBOX_STATUS,
-  type InboxAnswers,
-  type InboxFormValue,
   type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
@@ -55,17 +51,14 @@ import {
   type Crumb,
   ErrorState,
   Fill,
-  GAP,
   INLINE_REF_FIT,
   INLINE_REF_LOOK,
   InlineRef,
-  LAYOUT_ELEMENT,
   MessageFailedMark,
   MoreButton,
   moreLabel,
   SidePanelIcon,
   STATUS_TONE,
-  Stack,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -85,7 +78,6 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace, VirtualRowsHandle } from "@repo/ui/virtual-rows";
-import { isWireString } from "@repo/wire";
 
 import { CheckIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -118,7 +110,6 @@ import {
 } from "./inbox-answer-box.js";
 import {
   ANSWERED,
-  AnsweredCard,
   AskControls,
   DraftQuestion,
   HeldAsk,
@@ -127,6 +118,7 @@ import {
   INBOX_ASK_STANDING,
   QuestionResolve,
   sendFromPane,
+  ThreadAnswer,
   useOptionNumbers,
   WaitingMarker,
   WithdrawnWhy,
@@ -150,9 +142,7 @@ import {
 import { type InboxPager, InboxPagerControls } from "./inbox-pager.js";
 import type { InboxReminder } from "./inbox-remind.js";
 import { ResolvedComment } from "./inbox-resolved.js";
-import { InboxStamp } from "./inbox-stamp.js";
 import { REPLY_SCOPE, ReplyDoorProvider } from "./reply-to-selection.js";
-import { SentWords } from "./skill-chip.js";
 import { TAB_KIND, tabLook } from "./tab-look.js";
 import type { AgentsControl } from "./use-agents.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
@@ -201,11 +191,13 @@ function DraftReply({
 function PendingReply({
   readerId,
   reply,
+  thread,
   now,
   place,
 }: {
   readerId: string | undefined;
   reply: PendingInboxReply;
+  thread: readonly InboxMessage[];
   now: number;
   place: VirtualRowPlace;
 }): React.JSX.Element {
@@ -225,6 +217,7 @@ function PendingReply({
         </Text>
       }
     >
+      <ThreadAnswer thread={thread} answers={reply.answers} />
       <SendingReplyWords text={reply.text} attachments={reply.attachments} />
     </InboxComment>
   );
@@ -240,7 +233,6 @@ function UndeliveredReplyRow({
   itemId,
   readerId,
   reply,
-  title,
   thread,
   now,
   place,
@@ -249,15 +241,12 @@ function UndeliveredReplyRow({
   itemId: string;
   readerId: string | undefined;
   reply: UndeliveredReply;
-  title: string;
   thread: readonly InboxMessage[];
   now: number;
   place: VirtualRowPlace;
   doors: UndeliveredDoors;
 }): React.JSX.Element {
   const reader = useReader(readerId);
-  const { answers } = reply;
-  const answered = answers === undefined ? undefined : answeredAsk(thread, answers);
 
   return (
     <InboxComment
@@ -312,52 +301,13 @@ function UndeliveredReplyRow({
         </>
       }
     >
-      {answers === undefined ? null : answered !== undefined && knownAsk(answered) ? (
-        <AnsweredCard ask={answered} title={title} answers={answers} />
-      ) : (
-        <>
-          <InboxStamp stamp={sentStamp(answers, answered)} />
-          <AnswerValues values={answers.values ?? []} texts={NO_TEXT_LABELS} />
-        </>
-      )}
+      <ThreadAnswer thread={thread} answers={reply.answers} />
       <SendingReplyWords text={reply.text} attachments={reply.attachments} uploading={false} />
     </InboxComment>
   );
 }
 
 const NO_MESSAGES: readonly InboxMessage[] = [];
-
-function AnswerValues({
-  values,
-  texts,
-}: {
-  values: readonly InboxFormValue[];
-  texts: ReadonlySet<string>;
-}): React.JSX.Element | null {
-  if (values.length === 0) return null;
-
-  return (
-    <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.TIGHT} className="inbox-values" data-inbox-values="">
-      {values.map(({ label, value }) => (
-        <li
-          key={label}
-          className="inbox-value flex min-w-0 flex-wrap items-baseline gap-x-control-gap gap-y-list-gap"
-        >
-          <span className="inbox-value-label min-w-0 max-w-full flex-none text-muted-foreground wrap-anywhere">
-            {label}
-          </span>
-          <div className="inbox-value-words m-0 min-w-0 flex-[1_1_16ch] wrap-anywhere select-text">
-            {texts.has(label) && isWireString(value) ? (
-              <SentWords text={value} />
-            ) : (
-              fieldValueWords(value)
-            )}
-          </div>
-        </li>
-      ))}
-    </Stack>
-  );
-}
 
 function ThreadOlderRow({
   older,
@@ -609,15 +559,6 @@ function AskBox({
   );
 }
 
-function answeredAsk(
-  thread: readonly InboxMessage[],
-  answers: InboxAnswers,
-): InboxReadAsk | undefined {
-  return thread.find((message) => message.id === answers.ask)?.ask;
-}
-
-const NO_TEXT_LABELS: ReadonlySet<string> = new Set();
-
 const ThreadMessage = memo(function ThreadMessage({
   itemId,
   title,
@@ -648,8 +589,6 @@ const ThreadMessage = memo(function ThreadMessage({
     message.addressedTo ??
     (message.ask?.status === INBOX_ASK_STATUS.OPEN ? threadAddressedTo : undefined);
 
-  const answered = answers === undefined ? undefined : answeredAsk(thread, answers);
-
   return (
     <InboxComment
       place={place}
@@ -661,14 +600,7 @@ const ThreadMessage = memo(function ThreadMessage({
       now={now}
       trailing={addressedTo === undefined ? undefined : <AddressedTo to={addressedTo} />}
     >
-      {answers === undefined ? null : answered !== undefined && knownAsk(answered) ? (
-        <AnsweredCard ask={answered} title={title} answers={answers} />
-      ) : (
-        <>
-          <InboxStamp stamp={sentStamp(answers, answered)} />
-          <AnswerValues values={answers.values ?? []} texts={NO_TEXT_LABELS} />
-        </>
-      )}
+      <ThreadAnswer thread={thread} answers={answers} />
       <MessageWords itemId={itemId} message={message} images={images} />
       {message.ask === undefined ? null : (
         <AskBox
@@ -1383,7 +1315,6 @@ export function InboxPane({
                             itemId={item.id}
                             readerId={readerId}
                             reply={row.reply}
-                            title={askTitle}
                             thread={thread}
                             now={now}
                             place={place}
@@ -1401,6 +1332,7 @@ export function InboxPane({
                           <PendingReply
                             readerId={readerId}
                             reply={row.reply}
+                            thread={thread}
                             now={now}
                             place={place}
                           />

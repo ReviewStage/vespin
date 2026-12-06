@@ -32,6 +32,7 @@ import { fakeAppServer } from "./testing/fake-app-server.js";
 import { fakeCheckoutSnapshots } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
+import { fakeSentry, SENTRY_TRACE, sentSpan } from "./testing/fake-sentry.js";
 import { ANSWER, type Answer, makeFakeService } from "./testing/fake-service.js";
 import {
   ASKED_COMMAND,
@@ -40,8 +41,10 @@ import {
   BASH_ASK,
   SHORT_TURN,
   STOPPED_TURN,
+  STREAMED_TURN,
   type Step,
 } from "./testing/recorded-stream.js";
+import { RUNNER_SPAN } from "./trace.js";
 
 const BEARER = "runner-bearer-for-tests";
 
@@ -791,5 +794,25 @@ it.effect.each(RESUMES)(
       vi.restoreAllMocks();
 
       assert.equal(JSON.parse(String(init?.body)).fromLatestCompaction, fromLatestCompaction);
+    }),
+);
+
+it.effect(
+  "times Claude's first streamed block from the prompt it was handed, the span carrying the request's input tokens",
+  () =>
+    Effect.gen(function* () {
+      const sentry = yield* fakeSentry;
+      const { write, run } = yield* launch(STREAMED_TURN, fakeService());
+
+      yield* write({
+        ...CONFIG,
+        trace: { dsn: sentry.dsn, environment: "test", sentryTrace: SENTRY_TRACE },
+      });
+      yield* write(FIRST_MESSAGE);
+      yield* Fiber.join(run);
+
+      const chunk = sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK);
+
+      assert.deepEqual([chunk?.status, chunk?.attributes.input_tokens], ["ok", 152_000]);
     }),
 );

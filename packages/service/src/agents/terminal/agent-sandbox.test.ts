@@ -134,12 +134,12 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
           [
             {
               hosts: {
-                "github.com": [
-                  {
-                    path: { startsWith: `/${REPOSITORY}.git/` },
+                "github.com": ["info/refs", "git-upload-pack", "git-receive-pack"].map(
+                  (endpoint) => ({
+                    path: { exact: `/${REPOSITORY}.git/${endpoint}` },
                     set: { authorization: basic },
-                  },
-                ],
+                  }),
+                ),
                 "api.github.com": [
                   { path: { exact: `/repos/${REPOSITORY}` }, set: { authorization: bearer } },
                   { path: { startsWith: `/repos/${REPOSITORY}/` }, set: { authorization: bearer } },

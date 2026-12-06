@@ -33,6 +33,8 @@ import { readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type AwaitingLineMetadata,
   type ConversationTarget,
+  type LineDispatched,
+  type LineRefused,
   type LineSender,
   type LostLine,
   STORE_WRITE_EFFECT,
@@ -87,7 +89,12 @@ import { messageCredentialMissing } from "./agent-runtime-choice.js";
 import { chatOfLine } from "./manager-chat-line.js";
 import { harnessOf, nativeRuntimeOfSession } from "./native-runtime.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
-import { failedCallRefusal, NativeAgentSessions, routedSessions } from "./runtime-sessions.js";
+import {
+  failedCallRefusal,
+  NativeAgentSessions,
+  refusedLineEnd,
+  routedSessions,
+} from "./runtime-sessions.js";
 import { switchedBeforeSend } from "./switch.js";
 import { TURN_PUBLISH, TurnQueue } from "./turn-delivery.js";
 
@@ -282,6 +289,7 @@ const admittedRuntime = /* @__PURE__ */ Effect.fnUntraced(function* (
 
 interface HandOverOutcome {
   refused: HostedRefusal | undefined;
+  kept: LineRefused | undefined;
   ended: boolean;
 }
 
@@ -301,6 +309,7 @@ const handedToHarness = (
 
       if (sent.outcome === SESSION_SEND_OUTCOME.FAILED) {
         outcome.refused = failedCallRefusal(sent);
+        outcome.kept = refusedLineEnd(sent);
 
         return false;
       }
@@ -320,6 +329,7 @@ const handedToHarness = (
 
     if (opened.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
       outcome.refused = failedCallRefusal(opened);
+      outcome.kept = refusedLineEnd(opened);
 
       return false;
     }
@@ -569,7 +579,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     keptHandedImages(target, line.attachments ?? []),
   );
 
-  const outcome: HandOverOutcome = { refused: undefined, ended: false };
+  const outcome: HandOverOutcome = { refused: undefined, kept: undefined, ended: false };
 
   const message = {
     conversationId: agent.conversationId,
@@ -589,6 +599,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   });
 
   const services = yield* Effect.context<DatabaseServices>();
+  const keepsRefused = line.sender.kind === MESSAGE_SENDER.MEMBER;
 
   const servers =
     line.sender.kind === MESSAGE_SENDER.AGENT || reviewers
@@ -606,6 +617,9 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
         ),
         false,
       ),
+    ),
+    Effect.map(
+      (taken): LineDispatched => taken || (keepsRefused ? (outcome.kept ?? false) : false),
     ),
     Effect.provide(services),
   );
@@ -801,7 +815,7 @@ export const resendLostLines = /* @__PURE__ */ Effect.fn("web/resendLostLines")(
   cutOff?: string,
 ): Effect.fn.Return<number, HostedRefusal, DatabaseServices> {
   const target = { userId: agent.userId, conversationId: agent.conversationId };
-  const outcome: HandOverOutcome = { refused: undefined, ended: false };
+  const outcome: HandOverOutcome = { refused: undefined, kept: undefined, ended: false };
   const services = yield* Effect.context<DatabaseServices>();
 
   const dispatch = (line: LostLine) =>
@@ -852,6 +866,18 @@ export const resendLostLines = /* @__PURE__ */ Effect.fn("web/resendLostLines")(
   return resent.success.taken.length;
 });
 
+const resentOnRepeat = (
+  agentSessions: AgentSessions<TypedTurn>,
+  writer: Effect.Effect<StoreWriter>,
+  userId: string,
+  agent: Agent,
+) =>
+  resendLostLines(agentSessions, writer, userId, agent).pipe(
+    Effect.catch((refusal: HostedRefusal) =>
+      Effect.logWarning(`a repeated line's lost lines were not handed over: ${refusal.error}`),
+    ),
+  );
+
 export const steerMemberWords = /* @__PURE__ */ Effect.fn("web/steerMemberWords")(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -872,7 +898,13 @@ export const steerMemberWords = /* @__PURE__ */ Effect.fn("web/steerMemberWords"
     sender: { kind: MESSAGE_SENDER.MEMBER, userId },
   });
 
-  if (written.outcome !== STEER_OUTCOME.REPEATED) yield* followAsMessaged(userId, agent);
+  if (written.outcome === STEER_OUTCOME.REPEATED) {
+    if (!retry) yield* resentOnRepeat(agentSessions, writer, userId, agent);
+
+    return written;
+  }
+
+  yield* followAsMessaged(userId, agent);
 
   if (written.sent !== undefined) {
     yield* recordServerEvent(

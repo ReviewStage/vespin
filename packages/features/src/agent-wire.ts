@@ -218,6 +218,7 @@ export const DEVICE_STANDING = {
   UNKNOWN: "unknown",
   CHECKING: "checking",
   SETTING_UP: "setting_up",
+  SETUP_INTERRUPTED: "setup_interrupted",
   FAILED: "failed",
 } as const;
 

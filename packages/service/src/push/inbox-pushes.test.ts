@@ -5,14 +5,21 @@ import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
 import { stampPresence } from "@repo/database/models/presence-store";
 import { registerPushDevice, setPushDeviceNotify } from "@repo/database/models/push-device-store";
+import {
+  type SettledAgentTurn,
+  SettledTurnListener,
+  storeWriter,
+} from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
+import { TURN_FAILURE } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
+import { eq } from "drizzle-orm";
 import { DateTime, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { dueCheckListener } from "../due-checks/due-checks.js";
@@ -36,7 +43,7 @@ const memberAwayPhone = Effect.gen(function* () {
   return userId;
 });
 
-const failedTurnOf = (userId: string) =>
+const agentConversationOf = (userId: string) =>
   Effect.gen(function* () {
     const task = yield* startTask(userId, { name: "Relay" });
 
@@ -52,7 +59,13 @@ const failedTurnOf = (userId: string) =>
     });
 
     assert.ok(Option.isSome(started));
-    const { conversationId } = started.value.agent;
+
+    return started.value.agent.conversationId;
+  });
+
+const failedTurnOf = (userId: string) =>
+  Effect.gen(function* () {
+    const conversationId = yield* agentConversationOf(userId);
     const now = yield* DateTime.nowAsDate;
 
     const [turn] = yield* (yield* Database)
@@ -79,6 +92,62 @@ const failedTurnOf = (userId: string) =>
       ranMs: 0,
     };
   });
+
+const refusedTurnsOf = (userId: string) =>
+  Effect.gen(function* () {
+    const conversationId = yield* agentConversationOf(userId);
+    const writer = yield* storeWriter({ tools: {} });
+    const heard: SettledAgentTurn[] = [];
+
+    yield* (yield* Database)
+      .update(turns)
+      .set({ status: TURN_STATUS.SETTLED, settledAt: yield* DateTime.nowAsDate })
+      .where(eq(turns.conversationId, conversationId));
+
+    yield* writer
+      .writeAwaitingLine(
+        { userId, conversationId },
+        {
+          text: "Ship it.",
+          clientKey: randomUUID(),
+          sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+        },
+        Effect.succeed({
+          refused: {
+            failure: TURN_FAILURE.MODEL,
+            failureDetail: "Not run: the plan is signed out.",
+          },
+        }),
+      )
+      .pipe(
+        Effect.provideService(SettledTurnListener, {
+          heard: (turn) => Effect.sync(() => heard.push(turn)),
+        }),
+      );
+
+    return heard;
+  });
+
+it.layer(getTestDB())("a failed turn's phone alert", (it) => {
+  it.effect("goes out for a failed turn, and never for a message refused at its hand-over", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const userId = yield* memberAwayPhone;
+      yield* pushSettledTurn(yield* failedTurnOf(userId));
+      const refused = yield* refusedTurnsOf(userId);
+      yield* Effect.forEach(refused, pushSettledTurn, { discard: true });
+
+      assert.deepEqual(
+        [sender.sent.length, refused.map((turn) => turn.status)],
+        [1, [TURN_STATUS.FAILED]],
+      );
+    }).pipe(
+      Effect.provide(dueCheckListener),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+});
 
 it.layer(getTestDB())("a held phone alert", (it) => {
   it.effect("is re-armed while its member stays active and released once they are away", () => {

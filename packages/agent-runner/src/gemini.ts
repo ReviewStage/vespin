@@ -80,6 +80,7 @@ import {
   GEMINI_SILENT_DETAIL,
   GEMINI_TOOLS_MISSING_DETAIL,
   GEMINI_UNANSWERED,
+  GEMINI_UPDATE,
   type GeminiConfig,
   type GeminiEffort,
   type GeminiNotification,
@@ -123,14 +124,6 @@ type ConfigOptionKind = (typeof CONFIG_OPTION)[keyof typeof CONFIG_OPTION];
 const ASKING_MODE = "default";
 
 const SESSION_NOT_FOUND = -32002;
-
-const UPDATE = {
-  USER_MESSAGE_CHUNK: "user_message_chunk",
-  AGENT_MESSAGE_CHUNK: "agent_message_chunk",
-  AGENT_THOUGHT_CHUNK: "agent_thought_chunk",
-  TOOL_CALL: "tool_call",
-  TOOL_CALL_UPDATE: "tool_call_update",
-} as const;
 
 const CALL_UNDER_WAY: ReadonlySet<string> = new Set(["pending", "in_progress"]);
 
@@ -520,15 +513,16 @@ function hear(heard: Heard, update: Schema.Json, now: number) {
   const { sessionUpdate, toolCallId, status, content } = read.value;
 
   if (
-    sessionUpdate === UPDATE.AGENT_MESSAGE_CHUNK ||
-    sessionUpdate === UPDATE.AGENT_THOUGHT_CHUNK
+    sessionUpdate === GEMINI_UPDATE.AGENT_MESSAGE_CHUNK ||
+    sessionUpdate === GEMINI_UPDATE.AGENT_THOUGHT_CHUNK
   ) {
     heard.calls.clear();
   }
 
-  if (sessionUpdate === UPDATE.AGENT_MESSAGE_CHUNK) heard.said += content?.text ?? "";
+  if (sessionUpdate === GEMINI_UPDATE.AGENT_MESSAGE_CHUNK) heard.said += content?.text ?? "";
 
-  const isCall = sessionUpdate === UPDATE.TOOL_CALL || sessionUpdate === UPDATE.TOOL_CALL_UPDATE;
+  const isCall =
+    sessionUpdate === GEMINI_UPDATE.TOOL_CALL || sessionUpdate === GEMINI_UPDATE.TOOL_CALL_UPDATE;
 
   if (!isCall || toolCallId === undefined || status === undefined || status === null) return;
 
@@ -547,7 +541,7 @@ function takeNotification(seen: Seen, method: string, message: Schema.Json): Eff
   const heard = decodeHeardUpdate(notification.params.update);
 
   if (!seen.posting) {
-    if (Option.isSome(heard) && heard.value.sessionUpdate === UPDATE.USER_MESSAGE_CHUNK) {
+    if (Option.isSome(heard) && heard.value.sessionUpdate === GEMINI_UPDATE.USER_MESSAGE_CHUNK) {
       seen.replayedMember = true;
     }
 
@@ -747,7 +741,7 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
           error: failure.detail,
         }),
     }),
-    Effect.flatMap((signal) => Queue.offer(signals, signal)),
+    Effect.flatMap((signal) => Effect.andThen(context.trace.settled, Queue.offer(signals, signal))),
   );
 
   const silent = watchSilence(
@@ -758,6 +752,7 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
     "the Gemini prompt",
   );
 
+  yield* context.trace.prompted;
   yield* Effect.forkScoped(Effect.andThen(Effect.forkChild(silent), answered));
 });
 

@@ -402,6 +402,7 @@ env:
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
+      notVisible: "Open in browser"
     commands:
       - tapOn: "More"
 - assertVisible: "Copy"
@@ -422,6 +423,7 @@ env:
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
+      notVisible: "Open in browser"
     commands:
       - tapOn: "More"
 - assertVisible: "Permanently delete"

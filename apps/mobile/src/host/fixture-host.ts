@@ -1070,8 +1070,9 @@ const MINUTE = 60_000;
 function heldTasksView(view: TasksView, hold: TasksReadHold | undefined): TasksView {
   if (hold === undefined) return view;
 
-  if (!hold.reading) return { ...view, listStatus: TASKS_READ.READY, listAnswered: true };
-  const { listAnswered: _answered, ...reading } = view;
+  if (!hold.reading)
+    return { ...view, listStatus: TASKS_READ.READY, listAnswered: true, listed: true };
+  const { listAnswered: _answered, listed: _listed, ...reading } = view;
 
   return { ...reading, listStatus: TASKS_READ.READING };
 }

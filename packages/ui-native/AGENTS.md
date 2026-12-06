@@ -77,7 +77,7 @@ builds a control of its own.
   Native bar can stand, such as a split view's detail. Every conversation's
   stands as one glass pill (`COMPOSER_LOOK.PILL`, the developer's round 4,
   Nov 27, 2026): an agent's page, a Manager's chat, a thread, a comment's
-  reply, and a pull request thread's, `BAR_HEIGHT` tall and `BAR_MARGIN` in
+  reply, and a pull request thread's, 48 pt tall and `BAR_MARGIN` in
   from the edges, as Messages stands its field: the +, the field, which grows
   as its words wrap with the presses on its last line, the model chip on an
   agent's own page alone (`trailing`, whose sheet holds the model, effort,

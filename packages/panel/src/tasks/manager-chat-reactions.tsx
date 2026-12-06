@@ -21,7 +21,7 @@ import {
   MANAGER_CHAT_REACTION_FACES,
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace } from "@repo/features/manager-face";
-import type { ManagerThreadView } from "@repo/features/manager-threads-live";
+import { threadsWithMessages } from "@repo/features/manager-threads-live";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { slackEmojiIndex } from "@repo/features/slack-emoji";
 import { ACT_KIND } from "@repo/host/acts";
@@ -94,20 +94,6 @@ function withChatPress(
   };
 }
 
-function threadWithPress(
-  thread: ManagerThreadView,
-  agentId: string,
-  press: ManagerChatReactionPress,
-): ManagerThreadView {
-  if (thread.agentId !== agentId) return thread;
-  const [root] = withReactionPress([thread.root], press);
-  const replies = withReactionPress(thread.replies, press);
-
-  return root === thread.root && replies === thread.replies
-    ? thread
-    : { ...thread, root: root ?? thread.root, replies };
-}
-
 function withThreadsPress(
   state: AppStateSnapshot,
   agentId: string,
@@ -121,12 +107,15 @@ function withThreadsPress(
       const page = read.rows;
 
       if (page === undefined) return [account, read];
-      const threads = page.threads.map((thread) => threadWithPress(thread, agentId, press));
 
-      if (threads.every((thread, at) => thread === page.threads[at])) return [account, read];
+      const laid = threadsWithMessages(page, agentId, (messages) =>
+        withReactionPress(messages, press),
+      );
+
+      if (laid === page) return [account, read];
       changed = true;
 
-      return [account, { ...read, rows: { ...page, threads } }];
+      return [account, { ...read, rows: laid }];
     }),
   );
 

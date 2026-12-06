@@ -138,11 +138,17 @@ it.effect(
             stored: owner.rows.stored,
             loaded: owner.rows.loaded,
             ids: yield* keptIds(pool),
+            onDisk: pool.standing(STORED)?.onDisk,
           };
         }),
       );
 
-      assert.deepEqual(next, { stored: { at: "7" }, loaded: true, ids: ["a", "b"] });
+      assert.deepEqual(next, {
+        stored: { at: "7" },
+        loaded: true,
+        ids: ["a", "b"],
+        onDisk: true,
+      });
     }),
 );
 
@@ -337,7 +343,7 @@ it.effect(
 );
 
 it.effect(
-  "a stored kind held in memory because no database opened keeps neither its rows nor its kept read's cursor in the rows store, so the next launch reads it whole",
+  "a stored kind held in memory because no database opened keeps neither its rows nor its kept read's cursor in the rows store, so the next launch reads it whole, and stands as not on disk",
   () =>
     Effect.gen(function* () {
       const kept: string[] = [];
@@ -366,13 +372,14 @@ it.effect(
             stored: owner.rows.stored,
             loaded: owner.rows.loaded,
             held: owner.rows.rows().map((row) => row.id),
+            onDisk: pool.standing(STORED)?.onDisk,
           };
         }),
       );
 
       assert.deepEqual(
         { ...reading, kept },
-        { stored: undefined, loaded: false, held: [ADA.id, BO.id], kept: [] },
+        { stored: undefined, loaded: false, held: [ADA.id, BO.id], onDisk: false, kept: [] },
       );
     }),
 );

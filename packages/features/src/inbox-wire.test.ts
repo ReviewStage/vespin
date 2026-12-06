@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
+import { sentStamp } from "./inbox-list-model.js";
 import {
+  answeredAsk,
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
   INBOX_STATUS,
+  type InboxAnswers,
   type InboxMessage,
   type InboxReadAsk,
+  inboxAnswerMessage,
+  inboxAnswersReply,
   inboxStartTitle,
   inboxThreadLetGo,
   inboxThreadOlderDrawn,
@@ -14,6 +20,7 @@ import {
   inboxThreadOlderSlidOn,
   inboxThreadSlideOf,
   inboxThreadWithOlder,
+  inboxTodoTicks,
   standingAsk,
 } from "./inbox-wire.js";
 
@@ -44,6 +51,55 @@ test("an ask kept open reads as the item holds it: open, replaced, answered, or 
     }),
     { ...DECIDE, status: INBOX_ASK_STATUS.WITHDRAWN, withdrawnReason: "Found the key." },
   );
+});
+
+const CHECKLIST: InboxReadAsk = {
+  type: INBOX_ASK.DO,
+  steps: ["Add the TXT record", "Add the CNAME record", "Verify the domain"],
+  status: INBOX_ASK_STATUS.ANSWERED,
+};
+
+const ANSWERED_ITEM = { key: "f82e823f", title: "Domain: verified?" };
+
+function lineWords(ask: InboxReadAsk, answers: InboxAnswers): string {
+  const item = { ...ANSWERED_ITEM, thread: [{ ...said(1), id: ASK_ID, ask }] };
+
+  const line = inboxAnswerMessage(
+    item,
+    inboxAnswersReply(answers, ""),
+    inboxTodoTicks(item, answers),
+  );
+
+  const head = line.slice(line.indexOf("): ") + 3).split("\n")[0] ?? "";
+
+  return head.endsWith(".") ? head.slice(0, -1) : head;
+}
+
+test.each([
+  {
+    answer: "none of these",
+    ask: { ...DECIDE, status: INBOX_ASK_STATUS.ANSWERED },
+    answers: { ask: ASK_ID, reply: INBOX_REPLY.CHOSE, choices: [] },
+    words: "Chose none of these",
+  },
+  {
+    answer: "a checklist partly ticked",
+    ask: CHECKLIST,
+    answers: { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED, steps: [0, 2] },
+    words: "Ticked 2 of 3 steps",
+  },
+])("$answer reads the same on the stamp as in the agent's line", ({ ask, answers, words }) => {
+  assert.equal(sentStamp(answers, ask).words, words);
+  assert.equal(lineWords(ask, answers), words);
+});
+
+test("a pick whose ask is not loaded still draws its chip, from the answer alone", () => {
+  const answered = answeredAsk(undefined, {
+    reply: INBOX_REPLY.CHOSE,
+    choices: ["Offer a resend"],
+  });
+
+  assert.deepEqual(answered.picks, [{ label: "Offer a resend", recommended: false }]);
 });
 
 test("a thread started with neither words nor a file is titled Untitled item", () => {

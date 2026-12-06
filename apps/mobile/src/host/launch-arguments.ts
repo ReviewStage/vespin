@@ -50,7 +50,9 @@ type LaunchValues = Partial<Record<LaunchArgument, LaunchValue>>;
 
 const decodeLaunchValue = Schema.decodeUnknownOption(LaunchValueSchema);
 
-const decodeKeptLaunch = Schema.decodeUnknownOption(Schema.Record(Schema.String, LaunchValueSchema));
+const decodeKeptLaunch = Schema.decodeUnknownOption(
+  Schema.Record(Schema.String, LaunchValueSchema),
+);
 
 const KEPT_FIXTURE_LAUNCH = "keptFixtureLaunch";
 

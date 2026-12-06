@@ -1,7 +1,7 @@
 import { AGENT_KIND, type AgentKind } from "./agent-wire.js";
 import type { InboxDigest } from "./inbox-digest.js";
-import { answerOf } from "./inbox-draft.js";
 import {
+  ANSWER_TONE,
   INBOX_THREAD_EVENT,
   type InboxCloser,
   type InboxEventNames,
@@ -11,15 +11,18 @@ import {
   inboxThreadEvents,
   knownAsk,
   readersItem,
+  sentStamp,
 } from "./inbox-list-model.js";
 import {
-  INBOX_ASK_STATUS,
+  fieldValueWords,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_SETTLED_REASON,
   INBOX_STATUS,
   type InboxAnswers,
   type InboxItem,
   type InboxMessage,
   type InboxPerson,
+  type InboxSettledReason,
   inboxThreadOrder,
   inboxWaitsOn,
   openAskOf,
@@ -37,14 +40,58 @@ const CHAT_MESSAGE_ID = /^[0-9a-f]{8}$/u;
 export const CHAT_ASK = {
   READER: "reader",
   OTHER: "other",
-  ANSWERED: "answered",
 } as const;
 
 export const CHAT_THREAD_LINE = {
   CHAT: "chat",
   INBOX: "inbox",
   RESOLVED: "resolved",
+  QUIET: "quiet",
 } as const;
+
+export const CHAT_ASK_QUIET = {
+  WITHDRAWN: "withdrawn",
+  CLOSED: "closed",
+} as const;
+
+export type ChatAskQuietKind = (typeof CHAT_ASK_QUIET)[keyof typeof CHAT_ASK_QUIET];
+
+export interface ChatAskQuiet {
+  readonly key: string;
+  readonly kind: ChatAskQuietKind;
+  readonly reason: string;
+  readonly at: number;
+}
+
+const CLOSED_WORDS = {
+  [INBOX_SETTLED_REASON.TASK_DONE]: "Closed when the task was marked Done",
+  [INBOX_SETTLED_REASON.TASK_CANCELED]: "Closed when the task was canceled",
+  [INBOX_SETTLED_REASON.AGENT_ARCHIVED]: "Closed when the agent was archived",
+} as const satisfies Record<InboxSettledReason, string>;
+
+const CLOSED_BY_REASON: ReadonlyMap<string, string> = new Map(Object.entries(CLOSED_WORDS));
+
+const WITHDREW_ASK = "withdrew this ask";
+
+export interface ChatAskQuietShown {
+  readonly key: string;
+  readonly kind: ChatAskQuietKind;
+  readonly words: string;
+  readonly reason: string | undefined;
+  readonly at: number;
+}
+
+export function chatAskQuietShown(quiet: ChatAskQuiet, agentName: string): ChatAskQuietShown {
+  const closed = CLOSED_BY_REASON.get(quiet.reason);
+
+  return {
+    key: quiet.key,
+    kind: quiet.kind,
+    words: closed ?? `${agentName} ${WITHDREW_ASK}`,
+    reason: closed === undefined ? quiet.reason : undefined,
+    at: quiet.at,
+  };
+}
 
 export interface ChatAskResolve {
   readonly key: string;
@@ -55,7 +102,12 @@ export interface ChatAskResolve {
 }
 
 export type ChatThreadLine<Message, Item> =
-  | { readonly kind: typeof CHAT_THREAD_LINE.CHAT; readonly message: Message }
+  | {
+      readonly kind: typeof CHAT_THREAD_LINE.CHAT;
+      readonly message: Message;
+      readonly asked?: ChatThreadAsk<Item>;
+      readonly resolve?: ChatAskResolve;
+    }
   | {
       readonly kind: typeof CHAT_THREAD_LINE.INBOX;
       readonly item: Item;
@@ -67,10 +119,21 @@ export type ChatThreadLine<Message, Item> =
       readonly resolve: ChatAskResolve;
     };
 
+interface ChatThreadQuietLine {
+  readonly kind: typeof CHAT_THREAD_LINE.QUIET;
+  readonly key: string;
+  readonly quiet: readonly ChatAskQuiet[];
+}
+
 export interface ChatThreadAsk<Item> {
   readonly item: Item;
   readonly thread: readonly InboxMessage[];
   readonly resolves: readonly ChatAskResolve[];
+  readonly quiet?: readonly ChatAskQuiet[];
+}
+
+function quietKind(reason: string): ChatAskQuietKind {
+  return CLOSED_BY_REASON.has(reason) ? CHAT_ASK_QUIET.CLOSED : CHAT_ASK_QUIET.WITHDRAWN;
 }
 
 export function chatThreadAsk<Item extends Omit<InboxItem, "thread">>(
@@ -97,7 +160,20 @@ export function chatThreadAsk<Item extends Omit<InboxItem, "thread">>(
     (resolve, at) => read.findLastIndex((each) => each.id === resolve.id) === at,
   );
 
-  return { item, thread, resolves };
+  const quiet = lines.flatMap((line): ChatAskQuiet[] =>
+    line.kind === INBOX_THREAD_EVENT.WITHDRAWN
+      ? [
+          {
+            key: line.key,
+            kind: quietKind(line.reason),
+            reason: line.reason,
+            at: line.at ?? item.settledAt ?? item.updatedAt,
+          },
+        ]
+      : [],
+  );
+
+  return { item, thread, resolves, quiet };
 }
 
 export type ChatAsk =
@@ -107,13 +183,6 @@ export type ChatAsk =
       readonly item: InboxItem;
       readonly ask: InboxKnownAsk;
       readonly waitsOn: InboxPerson;
-    }
-  | {
-      readonly kind: typeof CHAT_ASK.ANSWERED;
-      readonly item: InboxItem;
-      readonly ask: InboxKnownAsk;
-      readonly answers: InboxAnswers;
-      readonly reply: InboxMessage;
     };
 
 export function chatAskMessage(item: Pick<InboxItem, "key">): string | undefined {
@@ -142,6 +211,49 @@ export function chatAsksByMessage(
   return byMessage;
 }
 
+interface ChatLaidMessage {
+  readonly id: string;
+  readonly createdAt: number;
+  readonly inboxMessageId?: string | null;
+  readonly answers?: InboxAnswers | null;
+}
+
+interface ChatLineAsks<Item> {
+  readonly byMessage: ReadonlyMap<string, ChatThreadAsk<Item>>;
+  readonly byNote: ReadonlyMap<string, ChatAskResolve>;
+}
+
+function chatLineAsks<Item>(asks: readonly ChatThreadAsk<Item>[]): ChatLineAsks<Item> {
+  return {
+    byMessage: new Map(
+      asks.flatMap((asked) => asked.thread.map((message) => [message.id, asked] as const)),
+    ),
+    byNote: new Map(
+      asks.flatMap((asked) =>
+        asked.resolves.flatMap((resolve) =>
+          resolve.note === undefined ? [] : [[resolve.note.id, resolve] as const],
+        ),
+      ),
+    ),
+  };
+}
+
+function chatLineOf<Message extends ChatLaidMessage, Item>(
+  message: Message,
+  lineAsks: ChatLineAsks<Item>,
+): ChatThreadLine<Message, Item> {
+  const noted = message.inboxMessageId ?? undefined;
+  const resolve = noted === undefined ? undefined : lineAsks.byNote.get(noted);
+
+  if (resolve !== undefined) return { kind: CHAT_THREAD_LINE.CHAT, message, resolve };
+  const answers = message.answers ?? undefined;
+  const asked = answers === undefined ? undefined : lineAsks.byMessage.get(answers.ask);
+
+  return asked === undefined
+    ? { kind: CHAT_THREAD_LINE.CHAT, message }
+    : { kind: CHAT_THREAD_LINE.CHAT, message, asked };
+}
+
 interface LaidLine<Line> {
   readonly after: number;
   readonly createdAt: number;
@@ -149,23 +261,22 @@ interface LaidLine<Line> {
   readonly line: Line;
 }
 
-export function chatThreadLines<
-  Message extends {
-    readonly id: string;
-    readonly createdAt: number;
-    readonly inboxMessageId?: string | null;
-  },
-  Item extends Pick<InboxItem, "key">,
->(
+export type ChatThreadLineWithQuiet<Message, Item> =
+  | ChatThreadLine<Message, Item>
+  | ChatThreadQuietLine;
+
+function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<InboxItem, "key">>(
   messages: readonly Message[],
   asks: readonly ChatThreadAsk<Item>[],
-  held: readonly Pick<Message, "inboxMessageId">[] = messages,
-): readonly ChatThreadLine<Message, Item>[] {
+  held: readonly Pick<Message, "inboxMessageId">[],
+  withQuiet: boolean,
+): readonly ChatThreadLineWithQuiet<Message, Item>[] {
   const at = new Map(messages.map((message, index) => [message.id, index] as const));
   const mirrored = new Set(held.flatMap((row) => row.inboxMessageId ?? []));
+  const drawnNotes = new Set(messages.flatMap((row) => row.inboxMessageId ?? []));
 
   const laid = asks.flatMap(
-    ({ item, thread, resolves }): LaidLine<ChatThreadLine<Message, Item>>[] => {
+    ({ item, thread, resolves, quiet }): LaidLine<ChatThreadLineWithQuiet<Message, Item>>[] => {
       const asked = chatAskMessage(item);
 
       if (asked === undefined) return [];
@@ -179,49 +290,153 @@ export function chatThreadLines<
 
       const notes = new Set(resolves.flatMap(({ note }) => (note === undefined ? [] : [note.id])));
 
-      const replies = thread.flatMap((message): LaidLine<ChatThreadLine<Message, Item>>[] =>
-        message.author === INBOX_MESSAGE_AUTHOR.MEMBER &&
-        !mirrored.has(message.id) &&
-        !notes.has(message.id)
-          ? [
-              {
-                after: afterAt(message.createdAt),
-                createdAt: message.createdAt,
-                id: message.id,
-                line: { kind: CHAT_THREAD_LINE.INBOX, item, message },
-              },
-            ]
-          : [],
+      const replies = thread.flatMap(
+        (message): LaidLine<ChatThreadLineWithQuiet<Message, Item>>[] =>
+          message.author === INBOX_MESSAGE_AUTHOR.MEMBER &&
+          !mirrored.has(message.id) &&
+          !notes.has(message.id)
+            ? [
+                {
+                  after: afterAt(message.createdAt),
+                  createdAt: message.createdAt,
+                  id: message.id,
+                  line: { kind: CHAT_THREAD_LINE.INBOX, item, message },
+                },
+              ]
+            : [],
       );
 
-      const resolved = resolves.map(
-        (resolve): LaidLine<ChatThreadLine<Message, Item>> => ({
-          after: afterAt(resolve.at),
-          createdAt: resolve.at,
-          id: resolve.id,
-          line: { kind: CHAT_THREAD_LINE.RESOLVED, item, resolve },
+      const resolved = resolves.flatMap(
+        (resolve): LaidLine<ChatThreadLineWithQuiet<Message, Item>>[] =>
+          resolve.note !== undefined && drawnNotes.has(resolve.note.id)
+            ? []
+            : [
+                {
+                  after: afterAt(resolve.at),
+                  createdAt: resolve.at,
+                  id: resolve.id,
+                  line: { kind: CHAT_THREAD_LINE.RESOLVED, item, resolve },
+                },
+              ],
+      );
+
+      const quieted = (withQuiet ? (quiet ?? []) : []).map(
+        (event): LaidLine<ChatThreadLineWithQuiet<Message, Item>> => ({
+          after: afterAt(event.at),
+          createdAt: event.at,
+          id: event.key,
+          line: { kind: CHAT_THREAD_LINE.QUIET, key: event.key, quiet: [event] },
         }),
       );
 
-      return [...replies, ...resolved];
+      return [...replies, ...resolved, ...quieted];
     },
   );
 
-  const following = new Map<number, ChatThreadLine<Message, Item>[]>();
+  const following = new Map<number, ChatThreadLineWithQuiet<Message, Item>[]>();
 
   for (const { after, line } of laid.toSorted(inboxThreadOrder)) {
     following.set(after, [...(following.get(after) ?? []), line]);
   }
 
   const inboxAfter = (index: number) => following.get(index) ?? [];
+  const lineAsks = chatLineAsks(asks);
 
   return [
     ...inboxAfter(-1),
-    ...messages.flatMap((message, index): ChatThreadLine<Message, Item>[] => [
-      { kind: CHAT_THREAD_LINE.CHAT, message },
+    ...messages.flatMap((message, index): ChatThreadLineWithQuiet<Message, Item>[] => [
+      chatLineOf(message, lineAsks),
       ...inboxAfter(index),
     ]),
   ];
+}
+
+function isQuietLine(line: { readonly kind: string }): line is ChatThreadQuietLine {
+  return line.kind === CHAT_THREAD_LINE.QUIET;
+}
+
+function quietRuns<Line extends { readonly kind: string }>(
+  lines: readonly (Line | ChatThreadQuietLine)[],
+): readonly (Line | ChatThreadQuietLine)[] {
+  const runs: (Line | ChatThreadQuietLine)[] = [];
+
+  for (const line of lines) {
+    const last = runs.at(-1);
+
+    if (isQuietLine(line) && last !== undefined && isQuietLine(last)) {
+      runs[runs.length - 1] = { ...last, quiet: [...last.quiet, ...line.quiet] };
+    } else {
+      runs.push(line);
+    }
+  }
+
+  return runs;
+}
+
+export function chatThreadLines<
+  Message extends ChatLaidMessage,
+  Item extends Pick<InboxItem, "key">,
+>(
+  messages: readonly Message[],
+  asks: readonly ChatThreadAsk<Item>[],
+  held: readonly Pick<Message, "inboxMessageId">[] = messages,
+): readonly ChatThreadLine<Message, Item>[] {
+  return laidThreadLines(messages, asks, held, false).filter(
+    (line): line is ChatThreadLine<Message, Item> => !isQuietLine(line),
+  );
+}
+
+export function chatThreadLinesWithQuiet<
+  Message extends ChatLaidMessage,
+  Item extends Pick<InboxItem, "key">,
+>(
+  messages: readonly Message[],
+  asks: readonly ChatThreadAsk<Item>[],
+  held: readonly Pick<Message, "inboxMessageId">[] = messages,
+): readonly ChatThreadLineWithQuiet<Message, Item>[] {
+  return quietRuns(laidThreadLines(messages, asks, held, true));
+}
+
+export interface ChatLineAnswer {
+  readonly askThread?: readonly InboxMessage[];
+  readonly resolve?: ChatAskResolve;
+}
+
+export function chatLineAnswer(
+  line: Pick<
+    Extract<ChatThreadLine<unknown, unknown>, { kind: typeof CHAT_THREAD_LINE.CHAT }>,
+    "asked" | "resolve"
+  >,
+): ChatLineAnswer {
+  return {
+    ...(line.asked === undefined ? undefined : { askThread: line.asked.thread }),
+    ...(line.resolve === undefined ? undefined : { resolve: line.resolve }),
+  };
+}
+
+export interface ChatAnswerShown {
+  readonly stamp: { readonly words: string; readonly ahead: boolean };
+  readonly values?: readonly { readonly label: string; readonly words: string }[];
+}
+
+export function chatAnswerShown(
+  line: ChatLineAnswer & { readonly message: { readonly answers?: InboxAnswers | null } },
+): ChatAnswerShown | undefined {
+  const answers = line.message.answers ?? undefined;
+
+  if (answers === undefined) return undefined;
+  const ask = line.askThread?.find((message) => message.id === answers.ask)?.ask;
+  const stamp = sentStamp(answers, ask);
+
+  const values = (answers.values ?? []).map(({ label, value }) => ({
+    label,
+    words: fieldValueWords(value),
+  }));
+
+  return {
+    stamp: { words: stamp.words, ahead: stamp.tone === ANSWER_TONE.AHEAD },
+    ...(values.length === 0 ? undefined : { values }),
+  };
 }
 
 export type ChatThreadReplier =
@@ -384,22 +599,7 @@ export function chatThreadSummaryReplies<Item extends Pick<InboxItem, "key">>(
   };
 }
 
-function answeredAsk(item: InboxItem): ChatAsk | undefined {
-  const thread = item.thread ?? [];
-  const asked = thread.findLast((message) => message.ask?.status === INBOX_ASK_STATUS.ANSWERED);
-  const reply = asked === undefined ? undefined : answerOf(thread, asked.id);
-  const answers = reply?.answers;
-
-  if (asked?.ask === undefined || reply === undefined || answers === undefined) return undefined;
-
-  return knownAsk(asked.ask)
-    ? { kind: CHAT_ASK.ANSWERED, item, ask: asked.ask, answers, reply }
-    : undefined;
-}
-
 export function chatAskOf(item: InboxItem, readerId: string | undefined): ChatAsk | undefined {
-  if (item.status === INBOX_STATUS.ANSWERED) return answeredAsk(item);
-
   const asking = item.status === INBOX_STATUS.OPEN ? openAskOf(item.thread ?? []) : undefined;
   const ask = asking !== undefined && knownAsk(asking.ask) ? asking.ask : undefined;
 
