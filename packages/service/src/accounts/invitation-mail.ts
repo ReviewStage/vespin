@@ -126,21 +126,20 @@ function initialOf(name: string): string {
 
 function picture(
   url: string | undefined,
-  alt: string,
   side: number,
   radius: number,
   stand: { readonly initial: string; readonly className: string; readonly style: string },
 ): string {
   const box = `width:${side}px;height:${side}px;border-radius:${radius}px`;
+  const face = `${stand.style};${box};line-height:${side}px;${EMAIL_STYLE.FONT}`;
 
-  if (url !== undefined) {
-    const src = escapeHtml(githubAvatarAt(url, side * PICTURE_DENSITY));
-
-    return `<img src="${src}" alt="${escapeHtml(alt)}" width="${side}" height="${side}" style="${EMAIL_STYLE.PICTURE};${box}">`;
-  }
+  const drawn =
+    url === undefined
+      ? stand.initial
+      : `<img src="${escapeHtml(githubAvatarAt(url, side * PICTURE_DENSITY))}" alt="${stand.initial}" width="${side}" height="${side}" class="${stand.className}" style="${EMAIL_STYLE.PICTURE};${face}">`;
 
   return table(
-    `<td class="${stand.className}" width="${side}" height="${side}" style="${stand.style};${box};line-height:${side}px;${EMAIL_STYLE.FONT}">${stand.initial}</td>`,
+    `<td class="${stand.className}" width="${side}" height="${side}" style="${face}">${drawn}</td>`,
   );
 }
 
@@ -156,17 +155,14 @@ function invitationEmail(letter: InvitationLetter) {
   const link = escapeHtml(acceptUrl);
   const site = new URL("/", acceptUrl);
 
-  const workspacePicture = picture(
-    letter.workspacePictureUrl,
-    workspaceName,
-    PICTURE_SIDE.WORKSPACE,
-    12,
-    { initial: initialOf(workspaceName), className: "v-tile", style: EMAIL_STYLE.TILE },
-  );
+  const workspacePicture = picture(letter.workspacePictureUrl, PICTURE_SIDE.WORKSPACE, 12, {
+    initial: initialOf(workspaceName),
+    className: "v-tile",
+    style: EMAIL_STYLE.TILE,
+  });
 
   const inviterPicture = picture(
     letter.inviterPictureUrl,
-    "",
     PICTURE_SIDE.INVITER,
     PICTURE_SIDE.INVITER / 2,
     { initial: initialOf(inviterLabel), className: "v-disc", style: EMAIL_STYLE.DISC },

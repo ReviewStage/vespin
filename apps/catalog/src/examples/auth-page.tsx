@@ -8,6 +8,7 @@ import {
   AuthMark,
   AuthPage,
   AuthStepFoot,
+  AuthWorkspaceMark,
   BUTTON_VARIANT,
   Button,
   ChoiceList,
@@ -222,6 +223,24 @@ function AuthPages(): React.JSX.Element {
               title={`${PRODUCT_NAME} could not reach Notion`}
               description="Try again in a moment."
               action={OPEN_APP}
+            />
+          </div>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="auth-workspace" title="A workspace's own mark, offered and joined">
+        <div className="catalog-screens">
+          <div className="catalog-screen catalog-screen-phone">
+            <AuthPage
+              mark={<AuthWorkspaceMark name="Character Quilt" />}
+              title="Join Character Quilt"
+              description={`Dean invited you to join Character Quilt on ${PRODUCT_NAME}.`}
+            />
+          </div>
+          <div className="catalog-screen catalog-screen-phone">
+            <AuthPage
+              mark={<AuthWorkspaceMark name="Character Quilt" tone={LANDING_TONE.COMPLETE} />}
+              title="You joined Character Quilt"
+              description={`Open ${PRODUCT_NAME} on your Mac to get started.`}
             />
           </div>
         </div>

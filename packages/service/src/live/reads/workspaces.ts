@@ -78,6 +78,7 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
         columns: {
           workspaceId: githubInstallation.organizationId,
           installationId: sql<number>`${githubInstallation.installationId}::float8`,
+          accountId: sql<number>`${githubInstallation.accountId}::float8`,
           login: githubInstallation.accountLogin,
           active: sql<boolean>`${githubInstallation.status} = ${GITHUB_INSTALLATION_STATUS.ACTIVE}`,
         },

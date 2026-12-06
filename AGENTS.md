@@ -236,7 +236,13 @@ component, or add the component or variant there.
   the account, unreachable at once and purged from storage within about a
   minute. The model sees it only as its harness handed it, never from the
   store; session replay masks the transcript's pictures; and none of it goes
-  into a trace, a counted event, or a fixture. And Sentry's SDKs run
+  into a trace, a counted event, or a fixture. And a workspace's uploaded logo
+  is served without sign-in (`GET /api/workspaces/logo?workspace=&version=`,
+  `packages/service/src/accounts/workspace-logo.ts`) to anyone who holds the
+  workspace's id and the logo's current version, as an invitation's email and
+  its accept page carry them, so whoever is sent or forwarded an invitation may
+  load it while it stands; a replaced or removed logo, or a deleted workspace,
+  answers not found. And Sentry's SDKs run
   with their default data collection, but that the service's
   leaves out model inputs and outputs and request bodies
   (`packages/service/src/observability/sentry.ts`, the desktop's

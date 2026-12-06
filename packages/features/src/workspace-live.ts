@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { pictureOf, pinnedPictureUrl } from "./account-picture.js";
+import { pictureOf, pinnedPictureUrl, soleGitHubAccountAvatarUrl } from "./account-picture.js";
 import { refuses } from "./contract/base.js";
 import {
   LIVE_MODE,
@@ -58,6 +58,7 @@ export const WORKSPACES_READ = liveRead({
       row: Schema.Struct({
         workspaceId: Schema.String,
         installationId: countedNumber,
+        accountId: Schema.optionalKey(countedNumber),
         login: Schema.String,
         active: Schema.Boolean,
         linkedAt: countedNumber,
@@ -99,16 +100,23 @@ function workspaceOfLiveRow(
   installations: readonly WorkspaceInstallationLiveRow[],
   experiments: readonly WorkspaceExperimentLiveRow[],
 ): Workspace {
-  const githubInstallations = orderedLiveRows(
-    WORKSPACES_READ.parts.installations,
-    installations,
-  ).map(({ installationId, login, active }) => ({ installationId, login, active }));
+  const ordered = orderedLiveRows(WORKSPACES_READ.parts.installations, installations);
+
+  const githubInstallations = ordered.map(({ installationId, login, active }) => ({
+    installationId,
+    login,
+    active,
+  }));
 
   const first = githubInstallations.find((one) => one.active) ?? githubInstallations[0];
 
   const inviterName = row.inviterName ?? null;
 
-  const pictureUrl = row.photoVersion === null ? pinnedPictureUrl(row.ownerImage) : undefined;
+  const pictureUrl =
+    row.photoVersion === null
+      ? (soleGitHubAccountAvatarUrl(ordered.map((one) => one.accountId)) ??
+        pinnedPictureUrl(row.ownerImage))
+      : undefined;
 
   return {
     id: row.id,

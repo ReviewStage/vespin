@@ -12,9 +12,7 @@ import { QUERY_ROOT } from "@repo/panel/query-keys";
 import {
   AuthMark,
   AuthPage,
-  AVATAR_OUTLINE,
-  AVATAR_SIZE,
-  Avatar,
+  AuthWorkspaceMark,
   BUTTON_VARIANT,
   Button,
   ButtonLink,
@@ -71,14 +69,23 @@ type View =
   | {
       readonly kind: typeof VIEW.OPENING;
       readonly title: string;
+      readonly workspace: JoinedWorkspace;
     }
-  | {
+  | ({
       readonly kind: typeof VIEW.OFFER;
       readonly id: string;
-      readonly name: string;
       readonly inviter: string | undefined;
       readonly role: WorkspaceInvitation["role"];
-    };
+    } & JoinedWorkspace);
+
+interface JoinedWorkspace {
+  readonly name: string;
+  readonly pictureUrl: string | undefined;
+}
+
+interface OfferedWorkspace extends JoinedWorkspace {
+  readonly id: string;
+}
 
 const WORKING: View = { kind: VIEW.WORKING };
 
@@ -98,8 +105,8 @@ function signIn(title: string, body: string, footnote?: string): View {
     : { kind: VIEW.SIGN_IN, title, body, footnote };
 }
 
-function inWorkspace(title: string): View {
-  return { kind: VIEW.OPENING, title };
+function inWorkspace(title: string, workspace: JoinedWorkspace): View {
+  return { kind: VIEW.OPENING, title, workspace };
 }
 
 interface Addresses {
@@ -172,9 +179,9 @@ function offerView(
   signedIn: string,
 ): View {
   if ("member" in answer) {
-    const { workspaceName } = answer.member;
+    const { workspaceName, pictureUrl } = answer.member;
 
-    return inWorkspace(`You're already in ${workspaceName}`);
+    return inWorkspace(`You're already in ${workspaceName}`, { name: workspaceName, pictureUrl });
   }
 
   if ("refused" in answer) {
@@ -191,6 +198,7 @@ function offerView(
     kind: VIEW.OFFER,
     id,
     name: answer.offer.workspaceName,
+    pictureUrl: answer.offer.pictureUrl,
     inviter: answer.offer.inviter?.name,
     role: answer.offer.role,
   };
@@ -224,12 +232,15 @@ function readView(
   return offerView(answer, query.id, query, signedIn);
 }
 
-async function accept(offer: { id: string; name: string }, addresses: Addresses): Promise<View> {
+async function accept(offer: OfferedWorkspace, addresses: Addresses): Promise<View> {
   const accepted = await authClient.organization.acceptInvitation({ invitationId: offer.id });
 
   if (accepted.error) return refused(accepted.error, addresses);
 
-  return inWorkspace(`You joined ${offer.name}`);
+  return inWorkspace(`You joined ${offer.name}`, {
+    name: offer.name,
+    pictureUrl: offer.pictureUrl,
+  });
 }
 
 function titleOf(view: View): string {
@@ -261,13 +272,17 @@ function descriptionOf(view: View, platform: LinkPlatform): React.ReactNode {
 }
 
 function markOf(view: View): React.JSX.Element {
-  if (view.kind === VIEW.OFFER) {
+  if (view.kind === VIEW.OFFER) return <AuthWorkspaceMark name={view.name} src={view.pictureUrl} />;
+
+  if (view.kind === VIEW.OPENING) {
     return (
-      <Avatar name={view.name} size={AVATAR_SIZE.PAGE} outline={AVATAR_OUTLINE.TILE} decorative />
+      <AuthWorkspaceMark
+        name={view.workspace.name}
+        src={view.workspace.pictureUrl}
+        tone={LANDING_TONE.COMPLETE}
+      />
     );
   }
-
-  if (view.kind === VIEW.OPENING) return <AuthMark tone={LANDING_TONE.COMPLETE} />;
 
   return <AuthMark tone={view.kind === VIEW.SAID ? view.tone : undefined} />;
 }
@@ -350,7 +365,7 @@ function AcceptInvitation(): React.JSX.Element {
   const offer = useQuery(invitationOfferQuery(query.id, signedIn, verified));
 
   const joining = useMutation({
-    mutationFn: (invitation: { id: string; name: string }) =>
+    mutationFn: (invitation: OfferedWorkspace) =>
       accept(invitation, { invited: query.email, signedIn: signedIn ?? "" }),
   });
 
@@ -360,7 +375,7 @@ function AcceptInvitation(): React.JSX.Element {
 
   useOpenWorkspace(view, platform);
 
-  const join = (invitation: { id: string; name: string }) => {
+  const join = (invitation: OfferedWorkspace) => {
     if (joining.isPending) return;
     joining.mutate(invitation);
   };

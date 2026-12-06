@@ -14,6 +14,14 @@ function httpsUrl(value: string | null | undefined): URL | undefined {
   return url?.protocol === "https:" ? url : undefined;
 }
 
+function githubAccountAvatarUrl(accountId: number): string {
+  const url = new URL(`https://${GITHUB_PICTURE_HOST}/`);
+  url.pathname = `/u/${encodeURIComponent(String(accountId))}`;
+  url.searchParams.set("v", GITHUB_AVATAR_REVISION);
+
+  return url.toString();
+}
+
 export function pinnedPictureUrl(value: string | null | undefined): string | undefined {
   const url = httpsUrl(value);
 
@@ -44,12 +52,12 @@ export function githubUserAvatarUrl(person: { readonly login: string }): string 
   return url.toString();
 }
 
-export function githubAccountAvatarUrl(accountId: number): string {
-  const url = new URL(`https://${GITHUB_PICTURE_HOST}/`);
-  url.pathname = `/u/${encodeURIComponent(String(accountId))}`;
-  url.searchParams.set("v", GITHUB_AVATAR_REVISION);
+export function soleGitHubAccountAvatarUrl(
+  accountIds: readonly (number | undefined)[],
+): string | undefined {
+  const [only, ...others] = accountIds;
 
-  return url.toString();
+  return only === undefined || others.length > 0 ? undefined : githubAccountAvatarUrl(only);
 }
 
 export function githubAppAvatarUrl(appId: number): string {

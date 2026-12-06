@@ -14,7 +14,6 @@ import {
   listWorkspaces,
   personalWorkspaceOf,
   readWorkspacePhoto,
-  workspaceGitHubAccountId,
 } from "@repo/database/models/workspace-store";
 import { member, organization, user } from "@repo/database/schemas/auth";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
@@ -204,8 +203,10 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
             { experiment: EXPERIMENT.REPLY_BUTTONS, on: false, changedBy: "Teammate" },
           ],
         );
-        assert.deepEqual(yield* workspaceGitHubAccountId(teammate, acme.id), Option.some(902));
-        assert.deepEqual(yield* workspaceGitHubAccountId(outsider, acme.id), Option.none());
+        yield* connectInstallation(beta.id, 903, GITHUB_INSTALLATION_STATUS.ACTIVE, now);
+        const betaListed = (yield* listWorkspaces(teammate)).find((one) => one.id === beta.id);
+        assert.equal(betaListed?.pictureUrl, "https://avatars.githubusercontent.com/u/903?v=4");
+        assert.deepEqual(yield* liveWorkspacesOf(teammate), yield* listWorkspaces(teammate));
 
         const own = Option.getOrThrow(yield* personalWorkspaceOf(owner));
 
