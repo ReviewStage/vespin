@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
+import { BASE_SNAPSHOT_STATE } from "@repo/database/base-snapshot-vocabulary";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type BaseSnapshotKey,
   baseSnapshotBuildFailed,
+  baseSnapshotBuildOf,
   baseSnapshotBuilt,
   baseSnapshotExpired,
   claimBaseSnapshotBuild,
@@ -12,6 +14,7 @@ import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   ImageNotReady,
+  isSandboxError,
   Sandbox,
   type SandboxRunning,
   SandboxUnavailable,
@@ -67,6 +70,8 @@ const IMAGE_MISSING = "the agents' image could not be read";
 
 const BASE_UNREAD = "the base snapshot could not be read";
 
+const BUILD_REFUSED = "the sandbox image could not be built";
+
 const buildMessageSchema = Schema.Struct({ provisionHash: Schema.String, vcpus: Schema.Number });
 
 type BaseSnapshotMessage = typeof buildMessageSchema.Type;
@@ -111,6 +116,14 @@ const keyFor = (provision: Provision, vcpus: number | undefined) =>
 
 const staleBefore = (now: Date) =>
   new Date(now.getTime() - Duration.toMillis(BASE_SNAPSHOT_BUILD.STALE_AFTER));
+
+const buildFailure = (failure: { readonly _tag: string }) => {
+  if (failure instanceof BaseSnapshotUnprovisioned) {
+    return `provisioning exited ${failure.exitCode}`;
+  }
+
+  return isSandboxError(failure) ? failure.message : failureKind(failure);
+};
 
 const filesUnder = (folder: string, files: readonly ImageFile[]) =>
   files.map((file) => ({
@@ -197,7 +210,7 @@ const consumeBaseSnapshotBuild = (
           ? `a base snapshot's provisioning exited ${built.failure.exitCode}: ${built.failure.stderrTail}`
           : `a base snapshot build failed: ${failureKind(built.failure)}`,
       );
-      yield* baseSnapshotBuildFailed(key, claimedAt, settledAt);
+      yield* baseSnapshotBuildFailed(key, claimedAt, settledAt, buildFailure(built.failure));
 
       return QUEUE_ACKNOWLEDGED;
     }
@@ -276,6 +289,33 @@ export const baseSnapshotBuildsFromEnvironment = Layer.effect(
   ),
 );
 
+const waitedOn = (key: BaseSnapshotKey) =>
+  Effect.gen(function* () {
+    const build = yield* baseSnapshotBuildOf(key).pipe(
+      Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: BASE_UNREAD })),
+    );
+
+    const now = yield* DateTime.nowAsDate;
+
+    if (Option.isNone(build)) return yield* new ImageNotReady({});
+    const { state, failure, buildStartedAt, updatedAt } = build.value;
+
+    if (state === BASE_SNAPSHOT_STATE.FAILED && updatedAt > staleBefore(now)) {
+      return yield* new SandboxUnavailable({
+        retryable: false,
+        detail: failure === null ? BUILD_REFUSED : `${BUILD_REFUSED}: ${failure}`,
+      });
+    }
+
+    if (state !== BASE_SNAPSHOT_STATE.BUILDING) return yield* new ImageNotReady({});
+
+    return yield* new ImageNotReady({
+      buildingForMinutes: Math.floor(
+        Duration.toMinutes(Duration.millis(now.getTime() - buildStartedAt.getTime())),
+      ),
+    });
+  });
+
 const chosenBase = (provision: Provision, vcpus: number | undefined) =>
   Effect.gen(function* () {
     const key = yield* keyFor(provision, vcpus);
@@ -295,7 +335,7 @@ const chosenBase = (provision: Provision, vcpus: number | undefined) =>
       );
     }
 
-    if (Option.isNone(chosen)) return yield* new ImageNotReady({});
+    if (Option.isNone(chosen)) return yield* waitedOn(key);
 
     return { snapshotId: chosen.value.snapshotId } satisfies AgentSnapshotSource;
   });

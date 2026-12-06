@@ -59,6 +59,7 @@ const claimOne = SqlSchema.findAll({
           set: {
             state: BASE_SNAPSHOT_STATE.BUILDING,
             snapshotId: null,
+            failure: null,
             buildStartedAt: now,
             readyAt: null,
             updatedAt: now,
@@ -77,17 +78,25 @@ const settleOne = SqlSchema.findAll({
     key: keySchema,
     claimedAt: Schema.Date,
     now: Schema.Date,
-    snapshotId: Schema.NullOr(Schema.String),
+    settled: Schema.Union([
+      Schema.Struct({ snapshotId: Schema.String }),
+      Schema.Struct({ failure: Schema.String }),
+    ]),
   }),
   Result: Schema.Struct({ vcpus: Schema.Number }),
-  execute: ({ key, claimedAt, now, snapshotId }) =>
+  execute: ({ key, claimedAt, now, settled }) =>
     Database.use((db) =>
       db
         .update(baseSnapshotTable)
         .set(
-          snapshotId === null
-            ? { state: BASE_SNAPSHOT_STATE.FAILED, updatedAt: now }
-            : { state: BASE_SNAPSHOT_STATE.READY, snapshotId, readyAt: now, updatedAt: now },
+          "failure" in settled
+            ? { state: BASE_SNAPSHOT_STATE.FAILED, failure: settled.failure, updatedAt: now }
+            : {
+                state: BASE_SNAPSHOT_STATE.READY,
+                snapshotId: settled.snapshotId,
+                readyAt: now,
+                updatedAt: now,
+              },
         )
         .where(
           and(
@@ -127,6 +136,33 @@ const expireOne = SqlSchema.findAll({
           provisionHash: baseSnapshotTable.provisionHash,
           vcpus: baseSnapshotTable.vcpus,
         }),
+    ),
+});
+
+const buildSchema = Schema.Struct({
+  state: Schema.Literals(Object.values(BASE_SNAPSHOT_STATE)),
+  buildStartedAt: Schema.Date,
+  updatedAt: Schema.Date,
+  failure: Schema.NullOr(Schema.String),
+});
+
+export type BaseSnapshotBuild = typeof buildSchema.Type;
+
+const buildOne = SqlSchema.findOneOption({
+  Request: keySchema,
+  Result: buildSchema,
+  execute: (key) =>
+    Database.use((db) =>
+      db
+        .select({
+          state: baseSnapshotTable.state,
+          buildStartedAt: baseSnapshotTable.buildStartedAt,
+          updatedAt: baseSnapshotTable.updatedAt,
+          failure: baseSnapshotTable.failure,
+        })
+        .from(baseSnapshotTable)
+        .where(keyIs(key))
+        .limit(1),
     ),
 });
 
@@ -176,15 +212,25 @@ export function baseSnapshotBuilt(
   now: Date,
   snapshotId: string,
 ): BaseSnapshotEffect<boolean> {
-  return Effect.map(settleOne({ key, claimedAt, now, snapshotId }), (rows) => rows.length > 0);
+  return Effect.map(
+    settleOne({ key, claimedAt, now, settled: { snapshotId } }),
+    (rows) => rows.length > 0,
+  );
 }
 
 export function baseSnapshotBuildFailed(
   key: BaseSnapshotKey,
   claimedAt: Date,
   now: Date,
+  failure: string,
 ): BaseSnapshotEffect<void> {
-  return Effect.asVoid(settleOne({ key, claimedAt, now, snapshotId: null }));
+  return Effect.asVoid(settleOne({ key, claimedAt, now, settled: { failure } }));
+}
+
+export function baseSnapshotBuildOf(
+  key: BaseSnapshotKey,
+): BaseSnapshotEffect<Option.Option<BaseSnapshotBuild>> {
+  return buildOne(key);
 }
 
 export function baseSnapshotExpired(

@@ -39,6 +39,8 @@ export type MemoryCall = (typeof MEMORY_CALL)[keyof typeof MEMORY_CALL];
 export interface MemoryRefusal {
   readonly status: number;
   readonly message: string;
+  readonly code?: string;
+  readonly retryable?: boolean;
 }
 
 export interface MemorySandboxRecord {
@@ -147,8 +149,15 @@ const SCRIPT_KIND = {
   READ: REPLY_END,
 } as const;
 
-function refusal(status: number, message: string): Error {
-  return Object.assign(new Error(`Status code ${status} is not ok: ${message}`), { status });
+function refusal(status: number, message: string, said: Partial<MemoryRefusal> = {}): Error {
+  const answered = `Status code ${status} is not ok: ${message}`;
+
+  return Object.assign(
+    said.code === undefined && said.retryable === undefined
+      ? new Error(answered)
+      : new Error(answered, { cause: Object.assign(new Error(message), said) }),
+    { status },
+  );
 }
 
 function counter(prefix: string): () => string {
@@ -356,7 +365,12 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
   const refused = (call: MemoryCall, name: string, ask?: DetachedCommandAsk) => {
     const refusing = hooks.refuse?.(call, name, ask);
 
-    if (refusing !== undefined) throw refusal(refusing.status, refusing.message);
+    if (refusing !== undefined) {
+      throw refusal(refusing.status, refusing.message, {
+        ...(refusing.code === undefined ? undefined : { code: refusing.code }),
+        ...(refusing.retryable === undefined ? undefined : { retryable: refusing.retryable }),
+      });
+    }
   };
 
   const recordOf = (handle: MemoryHandle) => {
