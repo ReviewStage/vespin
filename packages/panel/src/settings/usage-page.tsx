@@ -9,22 +9,92 @@ import {
   SettingsRowsSkeleton,
   SettingsSection,
 } from "@repo/ui";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { billingTokensQuery } from "../billing.js";
 import { useHeld, workspaceMembersQuery, workspaceMembersRetryMutation } from "../live-reads.js";
 import { ReadFailed } from "./marks.js";
-import { UsageActivitySections } from "./usage-activity.js";
-import { UsageTokensSections } from "./usage-tokens.js";
+import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { UsageActivitySection } from "./usage-activity.js";
+import { UsageOverview, UsageOverviewSkeleton } from "./usage-overview.js";
+import { defaultUsageRange, UsageRangePicker, usageToday } from "./usage-range.js";
+import { UsageTokenBreakdown, UsageTokenBreakdownSkeleton } from "./usage-token-breakdown.js";
 
 const WORDS = {
   READING: "usage",
   FORMER: "Former member",
   MEMBERS_READ_FAILED: "Members could not be read, so usage by member is left out.",
+  TOKENS_READ_FAILED: "Tokens could not be read.",
 } as const;
 
 const ROW_SKELETON: SettingsRowSkeletonLayout = {
   described: true,
   controls: [SETTINGS_SKELETON_CONTROL.VALUE],
 };
+
+function TokenSections({
+  workspaceId,
+  workspaceStep,
+  manages,
+  nameOf,
+}: {
+  workspaceId: string;
+  workspaceStep: string;
+  manages: boolean;
+  nameOf: ((userId: string) => string) | undefined;
+}): React.JSX.Element {
+  const [today] = useState(usageToday);
+  const [range, setRange] = useState(() => defaultUsageRange(today));
+  const tokens = useQuery(billingTokensQuery(workspaceId, range, manages));
+
+  if (tokens.data === undefined) {
+    return (
+      <>
+        {tokens.isError ? (
+          <SettingsSection
+            {...settingsSectionHead(SECTION.USAGE_OVERVIEW)}
+            action={<UsageRangePicker range={range} today={today} onRange={setRange} />}
+          >
+            <ReadFailed
+              line={WORDS.TOKENS_READ_FAILED}
+              surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
+              error={tokens.error}
+              onRetry={() => void tokens.refetch()}
+            />
+          </SettingsSection>
+        ) : (
+          <>
+            <UsageOverviewSkeleton range={range} today={today} onRange={setRange} />
+            <UsageTokenBreakdownSkeleton />
+          </>
+        )}
+        <UsageActivitySection workspaceId={workspaceId} manages={manages} />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <UsageOverview
+        workspaceId={workspaceId}
+        range={range}
+        today={today}
+        answer={tokens.data}
+        manages={manages}
+        onRange={setRange}
+      />
+      <UsageTokenBreakdown
+        workspaceId={workspaceId}
+        workspaceStep={workspaceStep}
+        range={range}
+        manages={manages}
+        answer={tokens.data}
+        nameOf={nameOf}
+      />
+      <UsageActivitySection workspaceId={workspaceId} manages={manages} />
+    </>
+  );
+}
 
 function UsageSections({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const manages = managesWorkspace(workspace);
@@ -54,15 +124,9 @@ function UsageSections({ workspace }: { workspace: Workspace }): React.JSX.Eleme
           />
         </SettingsSection>
       ) : null}
-      <UsageTokensSections
+      <TokenSections
         workspaceId={workspace.id}
-        month={undefined}
-        manages={manages}
-        nameOf={nameOf}
-      />
-      <UsageActivitySections
-        workspaceId={workspace.id}
-        month={undefined}
+        workspaceStep={workspace.slug ?? workspace.id}
         manages={manages}
         nameOf={nameOf}
       />

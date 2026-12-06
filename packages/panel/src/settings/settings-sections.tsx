@@ -102,11 +102,9 @@ export const SECTION = {
   WORKSPACE_CONNECTIONS: SETTINGS_SECTION.GITHUB_REPOSITORIES,
   GITHUB_ACCOUNTS: "workspace-github-accounts",
   SLACK_CHANNELS: "workspace-slack-channels",
-  USAGE_TOKENS: SETTINGS_SEARCH_ROW.USAGE_TOKENS,
-  USAGE_TOKEN_MEMBERS: SETTINGS_SEARCH_ROW.USAGE_TOKEN_MEMBERS,
+  USAGE_OVERVIEW: SETTINGS_SEARCH_ROW.USAGE_OVERVIEW,
+  USAGE_BREAKDOWN: SETTINGS_SEARCH_ROW.USAGE_BREAKDOWN,
   USAGE_ACTIVITY: SETTINGS_SEARCH_ROW.USAGE_ACTIVITY,
-  USAGE_ACTIVITY_MEMBERS: SETTINGS_SEARCH_ROW.USAGE_ACTIVITY_MEMBERS,
-  USAGE_ACTIVITY_REPOSITORIES: SETTINGS_SEARCH_ROW.USAGE_ACTIVITY_REPOSITORIES,
   BILLING_USAGE: SETTINGS_SEARCH_ROW.BILLING_USAGE,
   BILLING_MEMBERS: SETTINGS_SEARCH_ROW.BILLING_MEMBERS,
   BILLING_DAILY: SETTINGS_SEARCH_ROW.BILLING_DAILY,
@@ -195,39 +193,28 @@ const SETTINGS_SECTIONS = {
     found: SECTION_FOUND.PAGE,
     head: "Channels",
   },
-  [SECTION.USAGE_TOKENS]: {
+  [SECTION.USAGE_OVERVIEW]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.USAGE,
-    head: "Tokens by model",
-    words: "usage tokens by model models input output cached turns llm ai this month",
+    head: "Overview",
+    words:
+      "usage overview month picker past months history tokens by day daily chart models agents started pull requests merged prs cache hit rate change",
     drawn: workspaceShown,
   },
-  [SECTION.USAGE_TOKEN_MEMBERS]: {
+  [SECTION.USAGE_BREAKDOWN]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.USAGE,
-    head: "Tokens by member",
-    words: "usage tokens by member members people team who input output turns",
-    drawn: workspaceManaged,
+    head: "Where tokens went",
+    words:
+      "usage breakdown tokens by model repository repositories repo agent agents top member members people input output cached turns agents started pull requests merged prs",
+    drawn: workspaceShown,
   },
   [SECTION.USAGE_ACTIVITY]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.USAGE,
     head: "Activity",
-    words: "usage activity agents started pull requests merged prs shipped work output this month",
-    drawn: workspaceShown,
-  },
-  [SECTION.USAGE_ACTIVITY_MEMBERS]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.USAGE,
-    head: "Activity by member",
-    words: "usage activity by member members people agents started pull requests merged prs",
-    drawn: workspaceManaged,
-  },
-  [SECTION.USAGE_ACTIVITY_REPOSITORIES]: {
-    found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.USAGE,
-    head: "Activity by repository",
-    words: "usage activity by repository repositories repo agents started pull requests merged prs",
+    words:
+      "usage activity calendar heatmap contributions year agents started per day streak week by week",
     drawn: workspaceShown,
   },
   [SECTION.BILLING_USAGE]: {

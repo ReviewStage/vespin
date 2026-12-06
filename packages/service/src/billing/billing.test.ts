@@ -24,7 +24,7 @@ import { USAGE_KIND } from "@repo/database/usage-vocabulary";
 import { CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { Effect, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
@@ -358,7 +358,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
   );
 
   it.effect(
-    "answers a month's tokens with their list-price estimate, every member's to an owner and a member their own alone",
+    "answers a month's or a range's tokens with their list-price estimate, a range held to 90 days, every member's to an owner and a member their own alone",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
@@ -370,6 +370,11 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         const ranTurn = Effect.fnUntraced(function* (userId: string, model: string) {
           const conversationId = yield* openAgentConversation(userId, acme);
           const at = new Date("2026-11-10T00:00:00Z");
+
+          yield* db
+            .update(agentTable)
+            .set({ createdAt: new Date("2026-10-05T00:00:00Z") })
+            .where(eq(agentTable.conversationId, conversationId));
 
           yield* db.insert(turns).values({
             userId,
@@ -403,7 +408,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           { id: "anthropic/unpriced", name: "Unpriced", provider: "anthropic", efforts: ["high"] },
         ]);
 
-        const all = yield* billingTokens(owner, acme, undefined).pipe(Effect.provide(catalog));
+        const all = yield* billingTokens(owner, acme, {}).pipe(Effect.provide(catalog));
 
         assert.deepEqual(
           new Map(all.rows.map((row) => [row.userId, [row.model, row.listPriceMicroUsd]])),
@@ -413,11 +418,58 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           ]),
         );
 
-        const own = yield* billingTokens(member, acme, "2026-11").pipe(Effect.provide(catalog));
+        assert.deepEqual(
+          {
+            months: all.months,
+            days: new Map(all.days.map((row) => [row.userId, [row.day, row.model, row.tokens]])),
+            repositories: all.repositories,
+            agents: new Map(
+              all.agents.map((row) => [row.userId, row.inputTokens + row.outputTokens]),
+            ),
+          },
+          {
+            months: ["2026-11", "2026-10"],
+            days: new Map([
+              [owner, ["2026-11-10", "anthropic/priced", 1_100]],
+              [member, ["2026-11-10", "anthropic/unpriced", 1_100]],
+            ]),
+            repositories: [
+              {
+                repository: "acme/api",
+                inputTokens: 2_000,
+                outputTokens: 200,
+                cachedInputTokens: 0,
+              },
+            ],
+            agents: new Map([
+              [owner, 1_100],
+              [member, 1_100],
+            ]),
+          },
+        );
+
+        const own = yield* billingTokens(member, acme, { month: "2026-11" }).pipe(
+          Effect.provide(catalog),
+        );
 
         assert.deepEqual(
           own.rows.map((row) => [row.userId, row.inputTokens, row.outputTokens, row.turns]),
           [[member, 1_000, 100, 1]],
+        );
+
+        const after = yield* billingTokens(owner, acme, {
+          from: "2026-11-11",
+          to: "2026-11-20",
+        }).pipe(Effect.provide(catalog));
+
+        const long = yield* billingTokens(owner, acme, {
+          from: "2026-01-01",
+          to: "2026-11-10",
+        }).pipe(Effect.provide(catalog));
+
+        assert.deepEqual(
+          [after.rows.length, [long.from, long.to], long.rows.length],
+          [0, ["2026-08-13", "2026-11-10"], 2],
         );
       }),
   );
@@ -456,7 +508,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         yield* openedPullRequest(member, members, merged);
         yield* openedPullRequest(owner, ownersSecond, merged, "Acme/API");
 
-        const all = yield* billingActivity(owner, acme, undefined);
+        const all = yield* billingActivity(owner, acme, {});
 
         assert.deepEqual(
           {
@@ -476,12 +528,23 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           },
         );
 
-        const own = yield* billingActivity(member, acme, "2026-12");
+        const startedOn = (calendar: typeof all.calendar) =>
+          calendar
+            .filter((row) => row.agentsStarted > 0)
+            .map((row) => [row.day, row.agentsStarted]);
+
+        assert.deepEqual(
+          [all.calendar.length, all.calendar.at(-1)?.day, startedOn(all.calendar)],
+          [371, "2026-12-03", [["2026-12-01", 3]]],
+        );
+
+        const own = yield* billingActivity(member, acme, { month: "2026-12" });
 
         assert.deepEqual(
           own.members.map((row) => [row.userId, row.agentsStarted, row.pullRequestsMerged]),
           [[member, 1, 1]],
         );
+        assert.deepEqual(startedOn(own.calendar), [["2026-12-01", 1]]);
       }),
   );
 });

@@ -5,12 +5,27 @@ import { CatalogSection } from "../section";
 
 const TODAY = "2026-10-20";
 
-function OneDay({ from, picked }: { from: string; picked: string }): React.JSX.Element {
+function OneDay({
+  from,
+  picked,
+  latest,
+}: {
+  from: string;
+  picked: string;
+  latest?: string;
+}): React.JSX.Element {
   const [month, setMonth] = useState(from);
   const [day, setDay] = useState(picked);
 
   return (
-    <Calendar month={month} today={TODAY} start={day} onPick={setDay} onShowMonth={setMonth} />
+    <Calendar
+      month={month}
+      today={TODAY}
+      start={day}
+      latest={latest}
+      onPick={setDay}
+      onShowMonth={setMonth}
+    />
   );
 }
 
@@ -56,6 +71,9 @@ function Calendars(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="calendar-today" title="Today picked">
         <OneDay from="2026-10" picked={TODAY} />
+      </CatalogSection>
+      <CatalogSection id="calendar-latest" title="No day after today">
+        <OneDay from="2026-10" picked="2026-10-12" latest={TODAY} />
       </CatalogSection>
     </>
   );
