@@ -218,7 +218,6 @@ export {
   setupInvitedOf,
   setupPlaceOf,
   setupSteps,
-  setupStepsOn,
 } from "./setup-model.js";
 
 export {
