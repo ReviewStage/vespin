@@ -74,6 +74,7 @@ import { useAutomationsRoute } from "../automations-route.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { useChosenWorkspace } from "../desktop/chosen-workspace.js";
 import { showAgentsColumn } from "../desktop/main-tabs.js";
+import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
 import { keptItemHome, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
 import {
   heldTaskQuery,
@@ -324,6 +325,7 @@ export interface TasksControl {
   inboxView: InboxViewControl;
   onThreadsShown: (agentId: string | undefined) => void;
   agentThreads: AgentThreadViews;
+  managerPages: ManagerPagesHeld;
   agentView: AgentViewControl;
   onOpenPerson: (userId: string, name?: string, workspaceId?: string) => void;
   onAutomationRuns: (shown: boolean) => void;
@@ -1039,6 +1041,7 @@ export function useTasksTab(input: {
   }, [draftInView, blankDraft, columnSettled]);
   const [threadsShown, setThreadsShown] = useState<string | undefined>(undefined);
   const agentThreads = useAgentThreadViews();
+  const [managerPages] = useState(() => new ManagerPagesHeld());
 
   const inboxTranscript =
     stateShown &&
@@ -2787,6 +2790,7 @@ export function useTasksTab(input: {
     inboxShown: shownInbox,
     onThreadsShown: setThreadsShown,
     agentThreads,
+    managerPages,
     inboxView: {
       onClear: () => backs.list(ROUTED_PLACE.INBOX, routedInbox.listAddress, routedInbox.onClear),
       single: inboxView !== undefined && inboxSingle,

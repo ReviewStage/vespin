@@ -17,6 +17,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { AutomationsRoute } from "../automations-route.js";
+import { useManagerStep } from "../desktop/manager-page-held.js";
 import type { InboxRoute } from "../inbox-route.js";
 import { useRouteAccess } from "../route-gates.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -606,6 +607,7 @@ export function useWindowHistory(input: {
     | "workspaces"
     | "agentsCarried"
     | "agentThreads"
+    | "managerPages"
   >;
 }): WindowHistory & TaskVisits & HistoryBehind & RecentSteps {
   const { tasks, rows } = input;
@@ -636,6 +638,11 @@ export function useWindowHistory(input: {
   const access = useRouteAccess();
   const router = useRouter();
   const { automations, inbox } = input;
+
+  const managerShown =
+    routed?.place === ROUTED_PLACE.AGENT && !narrow ? routed.params.agentId : undefined;
+
+  const managerStep = useManagerStep(tasks.managerPages, managerShown);
 
   const { reachable, standsIn, historyTaskOf } = useStepReach({
     access,
@@ -703,9 +710,12 @@ export function useWindowHistory(input: {
     if (routedAddress !== undefined) {
       const side = inboxOpen && (inboxChosen !== undefined || besideFeed) ? sideHeld : undefined;
 
-      return side === undefined
-        ? routedPlace(routedAddress)
-        : { ...routedPlace(routedAddress), side };
+      const here =
+        managerStep === undefined
+          ? routedPlace(routedAddress)
+          : { ...routedPlace(routedAddress), manager: managerStep };
+
+      return side === undefined ? here : { ...here, side };
     }
 
     if (linkedStands && openNow !== boundFor) return undefined;
@@ -742,6 +752,7 @@ export function useWindowHistory(input: {
     inboxOpen,
     inboxChosen,
     besideFeed,
+    managerStep,
     linkedStands,
     openNow,
   ]);
@@ -797,7 +808,12 @@ export function useWindowHistory(input: {
     const matches = matchesAt(router, to.address);
 
     if (routedPlaceOf(matches, access)?.overThePlan !== true) return;
-    const { itemId } = placeParamsOf(matches);
+    const { itemId, agentId } = placeParamsOf(matches);
+
+    if (agentId !== undefined && to.manager !== undefined) {
+      tasks.managerPages.of(agentId).stand(to.manager);
+    }
+
     const chosen = itemId === undefined ? undefined : inbox.choiceOf(itemId);
     const holder = chosen === undefined ? undefined : choiceHolder(chosen);
 
