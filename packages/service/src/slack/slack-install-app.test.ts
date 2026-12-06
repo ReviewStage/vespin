@@ -243,15 +243,29 @@ it.layer(getTestDB())("Add to Slack", (it) => {
       const { admin, workspaceId } = yield* team;
 
       const canceled = (yield* group.install(admin, workspaceId)).state ?? assert.fail("no state");
-      const cancel = yield* group.returned({ error: "access_denied", state: canceled });
-      const afterCancel = yield* group.returned({ code: CODE, state: canceled });
-      const madeUp = yield* group.returned({ code: CODE, state: "not-a-state" });
-      const missing = yield* group.returned({ code: CODE });
+      const cancel = yield* group.returned({ error: "access_denied", state: canceled }, admin);
+      const afterCancel = yield* group.returned({ code: CODE, state: canceled }, admin);
+      const madeUp = yield* group.returned({ code: CODE, state: "not-a-state" }, admin);
+      const missing = yield* group.returned({ code: CODE }, admin);
 
       assert.equal(cancel, landed(INTEGRATION_LANDING_STATUS.NOT_COMPLETED));
       assert.equal(afterCancel, landed(INTEGRATION_LANDING_STATUS.EXPIRED));
       assert.equal(madeUp, landed(INTEGRATION_LANDING_STATUS.EXPIRED));
       assert.equal(missing, landed(INTEGRATION_LANDING_STATUS.EXPIRED));
+      assert.deepEqual(group.slack.heard, []);
+      assert.equal(Option.isNone(yield* workspaceSlackInstallation(workspaceId)), true);
+    }),
+  );
+
+  it.effect("a browser not signed in as the admin who began the install installs nothing", () =>
+    Effect.gen(function* () {
+      const group = yield* standing(SETTINGS);
+      const { member, admin, workspaceId } = yield* team;
+
+      const state = (yield* group.install(admin, workspaceId)).state ?? assert.fail("no state");
+      const landing = yield* group.returned({ code: CODE, state }, member);
+
+      assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.EXPIRED));
       assert.deepEqual(group.slack.heard, []);
       assert.equal(Option.isNone(yield* workspaceSlackInstallation(workspaceId)), true);
     }),
