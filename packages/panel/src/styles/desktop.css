@@ -3,6 +3,7 @@
   --sidebar-plan-mark: var(--ui-space-24);
   --zoom: 1;
   --comment-card-width: 288px;
+  --comment-card-most-height: 480px;
   --comment-margin-gap: var(--ui-space-48);
   --comment-margin-room: calc(var(--comment-margin-gap) + var(--comment-card-width));
 }
