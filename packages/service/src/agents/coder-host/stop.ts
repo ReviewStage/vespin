@@ -29,6 +29,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
+import { PROVIDER_DEFAULT_VCPUS } from "../sandbox-home.js";
 import {
   type AgentSessions,
   describeUnreachable,
@@ -60,6 +61,7 @@ export const standingsReached = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const vcpusOfWorkspace = yield* workspaceSandboxVcpusOf(
     booting.flatMap((agent) => agent.organizationId ?? []),
+    PROVIDER_DEFAULT_VCPUS,
   );
 
   const vcpusOf = new Map(

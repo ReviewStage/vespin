@@ -97,6 +97,7 @@ import {
   type RepositorySandbox,
   runInSandbox,
 } from "../repository-shell.js";
+import { offeredVcpus } from "../sandbox-home.js";
 import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import {
   recordedSandboxBooted,
@@ -288,8 +289,9 @@ function setupExits(
 
 const workspaceVcpusOf = (
   agent: Agent,
+  unchosen: SandboxVcpus,
 ): Effect.Effect<SandboxVcpus | undefined, never, DatabaseServices> =>
-  readWorkspaceSandboxVcpus(agent.organizationId).pipe(
+  readWorkspaceSandboxVcpus(agent.organizationId, unchosen).pipe(
     Effect.catch((failure) =>
       Effect.as(
         Effect.logWarning(`an agent's sandbox size was not read: ${failure._tag}`),
@@ -871,7 +873,7 @@ export function sandboxMachine(
         sessionId,
         agentId: agent.id,
         tags: agentSandboxTags(sessionId, agent),
-        vcpus: yield* workspaceVcpusOf(agent),
+        vcpus: yield* workspaceVcpusOf(agent, offeredVcpus(api.defaultVcpus)),
         ...(attempt.snapshot === undefined ? undefined : { snapshot: attempt.snapshot }),
         ...(attempt.savedAs === undefined ? undefined : { savedAs: attempt.savedAs }),
       }).pipe(Effect.provideService(Sandbox, api));
