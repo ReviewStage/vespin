@@ -1678,6 +1678,13 @@ svg.lucide {
   object-position: top;
 }
 
+.transcript-pictures > .picture-block:not(:only-child) .picture-frame > .picture-pending {
+  width: 100%;
+  min-width: 0;
+  min-height: calc(100cqw / 2);
+  max-height: calc(100cqw * 4 / 3);
+}
+
 .editor-picture-drawn > .picture-block {
   margin-top: 0;
 }

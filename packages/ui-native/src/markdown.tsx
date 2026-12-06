@@ -76,7 +76,13 @@ import {
 import { MediaBox } from "./media-box.js";
 import { MediaCaption } from "./media-caption.js";
 import { MediaFailed } from "./media-failed.js";
-import { COLUMN_BOUNDS, type MediaBounds, type MediaSize, mediaFrame } from "./media-frame.js";
+import {
+  COLUMN_BOUNDS,
+  failedFrame,
+  type MediaBounds,
+  type MediaSize,
+  mediaFrame,
+} from "./media-frame.js";
 import { NativeText as Text } from "./native-text.js";
 import {
   LoaderImage,
@@ -1359,7 +1365,7 @@ export function Picture({
 
   if (source === null) {
     return (
-      <MediaBox frame={frame}>
+      <MediaBox frame={frame === undefined ? undefined : failedFrame(frame)}>
         <HeldMenu acts={lead}>
           <MediaFailed
             line={MEDIA_READ_WORDS.PICTURE_FAILED}
