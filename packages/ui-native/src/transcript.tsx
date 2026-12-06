@@ -679,6 +679,7 @@ function ChannelSaid({
                   words={words}
                   look={MARKDOWN_LOOK.CONVERSATION}
                   typed={!sender.manager}
+                  linkCards
                   repository={drawing.repository}
                   linkStanding={drawing.linkStanding}
                   onOpenLink={drawing.onOpenLink}
@@ -697,7 +698,12 @@ function ChannelSaid({
       )}
       <ChatReactionChips item={item} drawing={drawing} />
       {thread === undefined || open === undefined ? null : (
-        <ThreadReplies thread={thread} faces={faces} onOpen={open} />
+        <ThreadReplies
+          thread={thread}
+          faces={faces}
+          askHeld={chatAsk !== undefined && chatAsk !== null}
+          onOpen={open}
+        />
       )}
       <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
     </MessageRow>
