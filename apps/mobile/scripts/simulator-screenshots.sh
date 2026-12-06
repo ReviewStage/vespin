@@ -528,6 +528,15 @@ switcher_hidden_flows() {
     done | sort -u
 }
 
+reboot_for_rerun() {
+    shutdown_simulator "$1" || return 1
+    boot_simulator "$1" || return 1
+    simctl install "$1" "$app" || return 1
+    warm_notifications "$1" || return 1
+    answer_link_consent "$1" || return 1
+    set_appearance "$1" "$2"
+}
+
 rerun_switcher_hidden() {
     local hidden failed count flow named=()
     failed=$(failed_flows "$2")
@@ -539,12 +548,7 @@ rerun_switcher_hidden() {
         printf '%s, %s: the app switcher hid %s flows, run again after a reboot: %s\n\n' \
             "$name" "$3" "$count" "$(printf '%s' "$hidden" | tr '\n' ' ')" >>"$GITHUB_STEP_SUMMARY"
     fi
-    shutdown_simulator "$1" || return 1
-    boot_simulator "$1" || return 1
-    simctl install "$1" "$app" || return 1
-    warm_notifications "$1" || return 1
-    answer_link_consent "$1" || return 1
-    set_appearance "$1" "$3"
+    reboot_for_rerun "$1" "$3" || return 1
     while IFS= read -r flow; do
         named+=("$flow")
     done <<<"$hidden"
@@ -587,12 +591,7 @@ rerun_hung() {
         printf '%s, %s: Maestro hung in %s, run again after a reboot with the %s flows left\n\n' \
             "$name" "$3" "$hung" "${#left[@]}" >>"$GITHUB_STEP_SUMMARY"
     fi
-    shutdown_simulator "$1" || return 1
-    boot_simulator "$1" || return 1
-    simctl install "$1" "$app" || return 1
-    warm_notifications "$1" || return 1
-    answer_link_consent "$1" || return 1
-    set_appearance "$1" "$3" || return 1
+    reboot_for_rerun "$1" "$3" || return 1
     ((${#left[@]} > 0)) || return 1
     if ! run_suite "$1" "$2/after-hang" "${left[@]}"; then
         if [[ -f "$2/after-hang/hung" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
@@ -623,10 +622,39 @@ run_sampled_maestro() {
     return "$status"
 }
 
+debug_flows() {
+    [[ -d "$1/debug" ]] || return 0
+    find "$1/debug" -mindepth 1 -maxdepth 1 -type d | sort
+}
+
+failed_flow_switcher_hidden() {
+    local flow
+    while IFS= read -r flow; do
+        grep -q '"FAILED"' "$flow/commands.json" 2>/dev/null || continue
+        grep -qs 'SBSwitcherWindow' "$flow"/screen-hierarchy/*.json
+        return
+    done < <(comm -13 <(printf '%s\n' "$2") <(debug_flows "$1"))
+    return 1
+}
+
+run_notification_round_or_rerun() {
+    local before
+    before=$(debug_flows "$2")
+    run_notification_round "$1" "$2" "$4" "$5" && return 0
+    failed_flow_switcher_hidden "$2" "$before" || return 1
+    echo "==> the app switcher hid the $5 notification round; rebooting and running it again" >&2
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+        printf '%s, %s: the app switcher hid the %s notification round, run again after a reboot\n\n' \
+            "$name" "$3" "$5" >>"$GITHUB_STEP_SUMMARY"
+    fi
+    reboot_for_rerun "$1" "$3" || return 1
+    run_notification_round "$1" "$2/rerun" "$4" "$5"
+}
+
 run_notification_flow() {
     local failed=0
-    run_notification_round "$1" "$2" ask.apns open.yaml || failed=1
-    run_notification_round "$1" "$2" manager.apns open-manager.yaml || failed=1
+    run_notification_round_or_rerun "$1" "$2" "$3" ask.apns open.yaml || failed=1
+    run_notification_round_or_rerun "$1" "$2" "$3" manager.apns open-manager.yaml || failed=1
     return "$failed"
 }
 
@@ -655,7 +683,7 @@ run_flows() {
         fi
     fi
     if ((notification)); then
-        run_notification_flow "$1" "$2/notification" || failed=1
+        run_notification_flow "$1" "$2/notification" "$3" || failed=1
         granted=1
     fi
     prune_device_logs "$2"
