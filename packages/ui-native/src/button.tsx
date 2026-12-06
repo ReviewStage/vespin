@@ -204,6 +204,7 @@ export const CHIP_LOOK = {
   BORDERED: "bordered",
   OPTION: "option",
   RECOMMENDED: "recommended",
+  QUIET: "quiet",
 } as const;
 
 type ChipLook = (typeof CHIP_LOOK)[keyof typeof CHIP_LOOK];
@@ -218,16 +219,19 @@ type ChipProps = {
 function OptionChip({ label, symbol, onPress, look }: ChipProps) {
   const colors = useColors();
   const recommended = look === CHIP_LOOK.RECOMMENDED;
+  const quiet = look === CHIP_LOOK.QUIET;
 
   return (
     <SwiftUIButton
       {...actContent(label, symbol, "body")}
       onPress={onPress}
       modifiers={[
-        buttonStyle(recommended ? BUTTON_LOOK.PROMINENT : BUTTON_LOOK.BORDERED),
+        buttonStyle(
+          recommended ? BUTTON_LOOK.PROMINENT : quiet ? BUTTON_LOOK.PLAIN : BUTTON_LOOK.BORDERED,
+        ),
         SwiftModifiers.buttonBorderShape("capsule"),
         controlSize(BUTTON_SIZE.REGULAR),
-        tint(recommended ? colors.ACCENT : colors.TEXT),
+        tint(recommended ? colors.ACCENT : quiet ? colors.TEXT_MUTED : colors.TEXT),
         ...(recommended ? [foregroundStyle(colors.ON_ACCENT)] : []),
         ...(recommended ? [accessibilityValue(RECOMMENDED)] : []),
       ]}
@@ -239,7 +243,8 @@ export function Chip(props: ChipProps) {
   const colors = useColors();
   const { label, symbol, onPress, look = CHIP_LOOK.BORDERED } = props;
 
-  if (look === CHIP_LOOK.OPTION || look === CHIP_LOOK.RECOMMENDED) return <OptionChip {...props} />;
+  if (look === CHIP_LOOK.OPTION || look === CHIP_LOOK.RECOMMENDED || look === CHIP_LOOK.QUIET)
+    return <OptionChip {...props} />;
 
   return (
     <SwiftUIButton

@@ -99,6 +99,7 @@ import {
   BAR_TITLE,
   type BarAction,
   type BarMenu,
+  BarScopes,
   BUTTON_LOOK,
   CHIP_MARK,
   ChipPullRequestsProvider,
@@ -226,8 +227,6 @@ import { useRemind } from "./inbox-remind.js";
 const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
 const INBOX_TITLE = IOS_PLACE_WORDS.INBOX;
-
-const INBOX_FEED_OPTIONS = { title: INBOX_TITLE, headerLargeTitleEnabled: true };
 
 const READING_THREAD = readingWords("the thread");
 
@@ -1263,6 +1262,7 @@ function feedView(
   screen: ReturnType<typeof useInboxFeedScreen>,
   held: InboxHeld,
   onOpenItem: (id: string) => void,
+  scopes: ListScopes | undefined,
 ) {
   const { shown } = screen;
   const listing = shown.entries.length > 0;
@@ -1275,7 +1275,7 @@ function feedView(
       onOpenItem={onOpenItem}
       onRefresh={screen.refresh}
       narrowing={screen.view === FEED_VIEW.INBOX}
-      scopes={screen.scopes}
+      scopes={scopes}
       messageMenu={held.remind.messageMenu}
       removeDue={held.remind.removeDue}
       failure={
@@ -1296,7 +1296,7 @@ function inboxFeedColumn(
 ) {
   return {
     chosen: false,
-    view: feedView(screen, held, select),
+    view: feedView(screen, held, select, screen.scopes),
     bar: { title: INBOX_TITLE, action: screen.markAllAct },
   };
 }
@@ -1326,15 +1326,27 @@ function useFeedPush(
 
 const InboxFeedBar = memo(function InboxFeedBar({
   markAllAct,
+  scopes,
 }: {
   readonly markAllAct: BarAction;
+  readonly scopes: ListScopes;
 }) {
+  const colors = useColors();
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
 
+  const options = useMemo(
+    () => ({
+      title: INBOX_TITLE,
+      headerLargeTitleEnabled: false,
+      headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
+    }),
+    [colors.TEXT],
+  );
+
   return (
     <>
-      <Stack.Screen options={INBOX_FEED_OPTIONS} />
+      <Stack.Screen options={options} />
       <SettingsBarButton switcher={switcher} />
       <Stack.Toolbar placement="right">
         {railSwitcher}
@@ -1346,6 +1358,9 @@ const InboxFeedBar = memo(function InboxFeedBar({
         >
           {markAllAct.label}
         </Stack.Toolbar.Button>
+        <Stack.Toolbar.View hidesSharedBackground>
+          <BarScopes label={scopes.label} scopes={scopes.scopes} />
+        </Stack.Toolbar.View>
       </Stack.Toolbar>
     </>
   );
@@ -1357,8 +1372,8 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
 
   return (
     <>
-      <InboxFeedBar markAllAct={screen.markAllAct} />
-      <Screen>{feedView(screen, held, open)}</Screen>
+      <InboxFeedBar markAllAct={screen.markAllAct} scopes={screen.scopes} />
+      <Screen>{feedView(screen, held, open, undefined)}</Screen>
     </>
   );
 }
@@ -1371,8 +1386,11 @@ function InboxFeedPage({ held }: { readonly held: InboxHeld }) {
 
   return (
     <>
-      <StackColumnBar bar={{ title: INBOX_TITLE, action: screen.markAllAct, lead }} />
-      <Screen>{feedView(screen, held, open)}</Screen>
+      <StackColumnBar
+        bar={{ title: INBOX_TITLE, action: screen.markAllAct, lead }}
+        scopes={screen.scopes}
+      />
+      <Screen>{feedView(screen, held, open, undefined)}</Screen>
     </>
   );
 }
@@ -1493,7 +1511,7 @@ function AgentFeedStack({
   return (
     <>
       <AgentFeedBar agentId={agentId} views={views} markAllAct={screen.markAllAct} />
-      <Screen>{feedView(screen, held, open)}</Screen>
+      <Screen>{feedView(screen, held, open, screen.scopes)}</Screen>
     </>
   );
 }

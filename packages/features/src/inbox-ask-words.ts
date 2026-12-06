@@ -24,7 +24,27 @@ export function askHeadWords(
   }
 }
 
+function askNames(ask: InboxAsk | InboxAskRead): readonly string[] {
+  switch (ask.type) {
+    case INBOX_ASK.DECIDE:
+      return ask.options.map((option) => option.label);
+    case INBOX_ASK.DO:
+      return [];
+    case INBOX_ASK.ANSWER:
+      return (ask.fields ?? []).map((field) => field.label);
+  }
+}
+
+export function askSummaryWords(ask: InboxAsk | InboxAskRead): string {
+  const head = askHeadWords(ask, undefined);
+  const names = askNames(ask);
+
+  return names.length === 0 ? head : `${head}${PART}${names.join(", ")}`;
+}
+
 export const WRITE_AN_ANSWER = "Write an answer";
+
+export const ANSWER_IN_THREAD = "Answer…";
 
 export function fillInWords(labels: readonly string[]): string {
   return `Fill in ${labels.join(", ")}`;
