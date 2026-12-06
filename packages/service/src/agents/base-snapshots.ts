@@ -61,7 +61,7 @@ const PROVISION_DIRECTORY = "/tmp/agent-provision";
 
 const PROVISION_FILE_MODE = 0o644;
 
-const STDERR_TAIL = 2000;
+const OUTPUT_TAIL = 4000;
 
 const BASE_GONE_TRIES = 8;
 
@@ -79,7 +79,7 @@ const decodeBuildMessage = Schema.decodeUnknownEffect(buildMessageSchema);
 
 class BaseSnapshotUnprovisioned extends Data.TaggedError("BaseSnapshotUnprovisioned")<{
   readonly exitCode: number;
-  readonly stderrTail: string;
+  readonly outputTail: string;
 }> {}
 
 interface BaseSnapshotBuildsService {
@@ -150,7 +150,7 @@ const provisioned = (running: SandboxRunning, provision: Provision, runner: read
     if (ran.exitCode !== 0) {
       return yield* new BaseSnapshotUnprovisioned({
         exitCode: ran.exitCode,
-        stderrTail: ran.stderr.slice(-STDERR_TAIL),
+        outputTail: `${ran.stdout}\n${ran.stderr}`.slice(-OUTPUT_TAIL),
       });
     }
 
@@ -206,7 +206,7 @@ const consumeBaseSnapshotBuild = (
     if (Result.isFailure(built)) {
       yield* Effect.logWarning(
         Predicate.isTagged(built.failure, "BaseSnapshotUnprovisioned")
-          ? `a base snapshot's provisioning exited ${built.failure.exitCode}: ${built.failure.stderrTail}`
+          ? `a base snapshot's provisioning exited ${built.failure.exitCode}: ${built.failure.outputTail}`
           : `a base snapshot build failed: ${failureKind(built.failure)}`,
       );
       yield* baseSnapshotBuildFailed(key, claimedAt, settledAt, buildFailure(built.failure));
