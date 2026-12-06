@@ -124,12 +124,12 @@ const FILLED_LOOKS: ReadonlySet<ButtonLook> = new Set([
   BUTTON_LOOK.GLASS_PROMINENT,
 ]);
 
-function outlinedModifiers(colors: BrandColors) {
+function outlinedModifiers(colors: BrandColors, accent: boolean) {
   return [
     buttonStyle(BUTTON_LOOK.BORDERED),
     SwiftModifiers.buttonBorderShape("capsule"),
     tint(clearOf(colors.SURFACE)),
-    foregroundStyle(colors.TEXT),
+    foregroundStyle(accent ? colors.TEXT : colors.DANGER_TEXT),
     background(colors.SURFACE, SwiftModifiers.shapes.capsule()),
     strokeBorder({
       content: colors.CHIP_EDGE_STRONG,
@@ -141,10 +141,10 @@ function outlinedModifiers(colors: BrandColors) {
 }
 
 function lookModifiers(look: ButtonLook, colors: BrandColors, accent: boolean, filled: boolean) {
-  if (look === BUTTON_LOOK.OUTLINED && accent) return outlinedModifiers(colors);
+  if (look === BUTTON_LOOK.OUTLINED) return outlinedModifiers(colors, accent);
 
   return [
-    buttonStyle(look === BUTTON_LOOK.OUTLINED ? BUTTON_LOOK.BORDERED : look),
+    buttonStyle(look),
     ...(accent ? [tint(filled ? colors.ACCENT : colors.TEXT)] : []),
     ...(filled ? [foregroundStyle(colors.ON_ACCENT)] : []),
   ];

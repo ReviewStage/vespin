@@ -2,6 +2,7 @@ import {
   Divider,
   HStack,
   Image,
+  Overlay,
   Spacer,
   Button as SwiftUIButton,
   TextField,
@@ -371,9 +372,11 @@ export function ResolvableAsk({
       spacing={CARD_SIZE.GAP}
       modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
     >
-      <HStack spacing={GLYPH_GAP.ROW}>
+      <Overlay alignment="trailing">
         <VStack
           modifiers={[
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            ...(resolve === undefined ? [] : [padding({ trailing: PRESS_SIZE })]),
             SwiftModifiers.accessibilityElement("combine"),
             accessibilityLabel(head.words),
             accessibilityAddTraits(["isHeader"]),
@@ -382,26 +385,28 @@ export function ResolvableAsk({
           <AskHeadWords glyph={head.glyph} words={head.words} />
         </VStack>
         {resolve === undefined ? null : (
-          <SwiftUIButton
-            onPress={resolve.onPress}
-            modifiers={[
-              buttonStyle("plain"),
-              accessibilityLabel(resolve.label),
-              accessibilityIdentifier(RESOLVE_ASK_ID),
-            ]}
-          >
-            <Image
-              {...glyphImage(GLYPH.CLOSE)}
-              size={MARK_SIZE.GLYPH}
-              color={colors.TEXT_MUTED}
+          <Overlay.Content>
+            <SwiftUIButton
+              onPress={resolve.onPress}
               modifiers={[
-                frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE, alignment: "trailing" }),
-                SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+                buttonStyle("plain"),
+                accessibilityLabel(resolve.label),
+                accessibilityIdentifier(RESOLVE_ASK_ID),
               ]}
-            />
-          </SwiftUIButton>
+            >
+              <Image
+                {...glyphImage(GLYPH.CLOSE)}
+                size={MARK_SIZE.GLYPH}
+                color={colors.TEXT_MUTED}
+                modifiers={[
+                  frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE, alignment: "trailing" }),
+                  SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+                ]}
+              />
+            </SwiftUIButton>
+          </Overlay.Content>
         )}
-      </HStack>
+      </Overlay>
       {children}
     </VStack>
   );
