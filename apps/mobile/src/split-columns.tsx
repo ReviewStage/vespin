@@ -155,20 +155,24 @@ export function showPickedPage(): void {
 
 const PLACE_ROOT_SEGMENTS = 2;
 
+type TabPlace = { readonly group: string; readonly path: string };
+
 export function useShowPushedPage(): void {
   const inTab = tabSegmentsOf(useSegments());
   const pathname = usePathname();
-  const tabPath = inTab.length === 0 ? undefined : pathname;
+  const group = inTab[0];
   const pushed = inTab.length > PLACE_ROOT_SEGMENTS;
-  const lastTabPath = useRef<string | undefined>(undefined);
+  const last = useRef<TabPlace | undefined>(undefined);
 
   useEffect(() => {
-    if (tabPath === undefined || tabPath === lastTabPath.current) return;
+    if (group === undefined) return;
 
-    lastTabPath.current = tabPath;
+    if (last.current?.group === group && last.current.path === pathname) return;
+
+    last.current = { group, path: pathname };
 
     if (pushed) showPickedPage();
-  }, [tabPath, pushed]);
+  }, [group, pathname, pushed]);
 }
 
 const SIDEBAR_ASIDE_MODE = DISPLAY_MODE.ONE_BESIDE;
