@@ -27,7 +27,6 @@ import {
   foregroundStyle,
   frame,
   hidden,
-  layoutPriority,
   lineLimit,
   listRowBackground,
   listRowInsets,
@@ -835,28 +834,21 @@ export function RowHead({
       </HStack>
     );
 
-  const spareMarks = (spare: RowSpare, key?: number) => (
-    <HStack key={key} spacing={0}>
-      {spare.after === undefined ? null : (
-        <HStack modifiers={[padding({ leading: SPACE.TIGHT }), fixedSize()]}>{spare.after}</HStack>
-      )}
-      <Spacer minLength={spare.end === undefined ? SPACE.ROW : 2 * SPACE.ROW} />
+  const spareLine = (spare: RowSpare, key?: number) => (
+    <HStack key={key} spacing={SPACE.ROW}>
+      {wordsWith(spare.after)}
+      <Spacer minLength={0} />
       {spare.end}
     </HStack>
   );
 
   const fitted =
-    spares === undefined || stacked ? undefined : (
-      <HStack spacing={0}>
-        <HStack modifiers={[layoutPriority(1)]}>{titled}</HStack>
-        {spares.length === 1 ? (
-          spareMarks(spares[0])
-        ) : (
-          <ViewThatFits axes="horizontal">
-            {spares.map((spare, at) => spareMarks(spare, at))}
-          </ViewThatFits>
-        )}
-      </HStack>
+    spares === undefined || stacked ? undefined : spares.length === 1 ? (
+      spareLine(spares[0])
+    ) : (
+      <ViewThatFits axes="horizontal">
+        {spares.map((spare, at) => spareLine(spare, at))}
+      </ViewThatFits>
     );
 
   const line = (
@@ -1202,6 +1194,7 @@ const BLOCKED_WORDS = "Blocked";
 const SPARED_MARK = {
   BADGE: "badge",
   AGENTS: "agents",
+  SUB_TASKS: "subTasks",
 } as const;
 
 type SparedMark = (typeof SPARED_MARK)[keyof typeof SPARED_MARK];
@@ -1430,11 +1423,6 @@ export function TaskRow(props: TaskRowProps) {
 
   const needsYouMark = needsYou > 0 ? <NeedsYouDot count={needsYou} /> : null;
 
-  const subTasksMark =
-    props.subTasks === undefined ? null : (
-      <SubTaskProgress done={props.subTasks.finished} total={props.subTasks.total} />
-    );
-
   const kept =
     props.assignee !== undefined ||
     props.unassigned === true ||
@@ -1442,12 +1430,17 @@ export function TaskRow(props: TaskRowProps) {
     taskKey !== undefined;
 
   const spareOf = (aside: ReadonlySet<SparedMark>) => {
+    const subTasks =
+      props.subTasks === undefined || aside.has(SPARED_MARK.SUB_TASKS) ? null : (
+        <SubTaskProgress done={props.subTasks.finished} total={props.subTasks.total} />
+      );
+
     const agents =
       !agentsMarked || aside.has(SPARED_MARK.AGENTS) ? null : (
         <TaskAgentsMark agents={props.agents} />
       );
 
-    const marks = [blockedMark, needsYouMark, subTasksMark, agents].some(Predicate.isNotNull);
+    const marks = [blockedMark, needsYouMark, subTasks, agents].some(Predicate.isNotNull);
 
     return {
       after:
@@ -1457,13 +1450,11 @@ export function TaskRow(props: TaskRowProps) {
       end: marks ? (
         <HStack
           spacing={END_GAP}
-          modifiers={
-            kept ? [padding({ trailing: END_GAP - SPACE.ROW }), fixedSize()] : [fixedSize()]
-          }
+          modifiers={kept ? [padding({ trailing: END_GAP - SPACE.ROW })] : []}
         >
           {blockedMark}
           {needsYouMark}
-          {subTasksMark}
+          {subTasks}
           {agents}
         </HStack>
       ) : undefined,
@@ -1473,6 +1464,7 @@ export function TaskRow(props: TaskRowProps) {
   const [fullest, ...lesser] = sparedAside([
     ...(badged ? [SPARED_MARK.BADGE] : []),
     ...(agentsMarked ? [SPARED_MARK.AGENTS] : []),
+    ...(props.subTasks === undefined ? [] : [SPARED_MARK.SUB_TASKS]),
   ]);
 
   const row: ReactElement = (
