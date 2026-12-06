@@ -69,6 +69,10 @@ function BarMenu({ menu }: { menu: PaneBarMenu }): React.JSX.Element {
   );
 }
 
+type PaneBarHeading =
+  | { readonly title?: string | undefined; readonly path?: never }
+  | { readonly title?: never; readonly path?: ReactNode };
+
 export function PaneBar({
   size = PANE_BAR_SIZE.REGULAR,
   start,
@@ -81,12 +85,10 @@ export function PaneBar({
   actions,
   menu,
   end,
-}: {
+}: PaneBarHeading & {
   size?: PaneBarSize | undefined;
   start?: ReactNode;
   mark?: ReactNode;
-  title?: string | undefined;
-  path?: ReactNode;
   titleReplayUnmasked?: boolean | undefined;
   detail?: ReactNode;
   middle?: ReactNode;

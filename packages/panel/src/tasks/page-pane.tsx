@@ -924,8 +924,7 @@ export function PagePane({
           settings.sheet
         ) : (
           <PaneBar
-            title={"agentId" in place ? page.title : undefined}
-            path={beside}
+            {...("agentId" in place ? { title: page.title } : { path: beside })}
             actions={
               <>
                 {page.version > 1 ? (
