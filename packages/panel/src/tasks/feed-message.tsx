@@ -9,12 +9,13 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   type ChatAskQuiet,
   type ChatAskResolve,
+  type ChatLineAnswer,
   chatAskQuietShown,
 } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { AskEventLines, ChannelMessage, TIME_LOOK, Time } from "@repo/ui";
+import { AskEventLines, ChannelMessage, ResolveSummary, TIME_LOOK, Time } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import type { ReactNode } from "react";
@@ -30,7 +31,10 @@ import { InboxPictures } from "./inbox-pictures.js";
 import type { MessageRemind } from "./inbox-remind.js";
 import { ResolvedComment } from "./inbox-resolved.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
+import type { SentMessageBody } from "./skill-chip.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
+
+const NO_ANSWER: ChatLineAnswer = {};
 
 export const FEED_WRITER = {
   AGENT: "agent",
@@ -223,6 +227,37 @@ export function AskResolvedMessage({
   );
 }
 
+export function ChatRowAnswered({
+  line,
+  body,
+}: {
+  line: ChatLineAnswer & { readonly message: ManagerChatLiveMessage };
+  body: SentMessageBody;
+}): React.JSX.Element {
+  const answers = line.message.answers ?? undefined;
+
+  if (line.resolve === undefined && answers === undefined) {
+    return (
+      <>
+        {body.files}
+        {body.words}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {line.resolve === undefined ? (
+        <ThreadAnswer thread={line.askThread ?? []} answers={answers} />
+      ) : (
+        <ResolveSummary />
+      )}
+      {body.words}
+      {body.files}
+    </>
+  );
+}
+
 export function AskEvents({
   quiet,
   agentName,
@@ -302,6 +337,7 @@ export function HeldItemMessage({
 
 export function ChatThreadMessage({
   message,
+  answer = NO_ANSWER,
   writer,
   reminded = false,
   remindedAt,
@@ -310,6 +346,7 @@ export function ChatThreadMessage({
   under,
 }: {
   message: ManagerChatLiveMessage;
+  answer?: ChatLineAnswer | undefined;
   writer: FeedWriter;
   reminded?: boolean | undefined;
   remindedAt?: number | undefined;
@@ -331,12 +368,18 @@ export function ChatThreadMessage({
           actions={actions}
           under={under}
         >
-          {body.files}
-          {body.words === null ? null : (
-            <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
-              {body.words}
-            </div>
-          )}
+          <ChatRowAnswered
+            line={{ ...answer, message }}
+            body={{
+              files: body.files,
+              words:
+                body.words === null ? null : (
+                  <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+                    {body.words}
+                  </div>
+                ),
+            }}
+          />
         </FeedMessage>
       )}
     </ChatMessageBody>

@@ -39,8 +39,10 @@ import {
   CHAT_ASK,
   CHAT_THREAD_LINE,
   type ChatAskResolve,
+  chatAnswerShown,
   chatAskMessage,
   chatAskOf,
+  chatLineAnswer,
   chatResolveShown,
   chatThreadAsk,
   chatThreadLines,
@@ -965,14 +967,31 @@ function ManagerThreadCard({
         ? reminderOn(standing, line.message.id, removeThread, heldMark).reminded
         : drawn?.reminded;
 
+    const answer =
+      line.kind === CHAT_THREAD_LINE.CHAT
+        ? chatAnswerShown({ ...chatLineAnswer(line), message: line.message })
+        : undefined;
+
     return drawn === undefined
       ? []
-      : [{ ...drawn, held: held ?? drawn.held, own: ownMessage(drawn, readerId), reminded }];
+      : [
+          {
+            ...drawn,
+            ...answer,
+            held: held ?? drawn.held,
+            own: ownMessage(drawn, readerId),
+            reminded,
+          },
+        ];
   });
 
   const messages = withResolveLines(
     laidMessages,
-    lines.flatMap((line) => (line.kind === CHAT_THREAD_LINE.RESOLVED ? [line.resolve] : [])),
+    lines.flatMap((line) =>
+      line.kind === CHAT_THREAD_LINE.RESOLVED || line.kind === CHAT_THREAD_LINE.CHAT
+        ? (line.resolve ?? [])
+        : [],
+    ),
     { agentName: name, readerId, memberName: (userId) => memberOf(userId)?.name },
   );
 

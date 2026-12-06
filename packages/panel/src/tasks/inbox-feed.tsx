@@ -61,10 +61,12 @@ import {
   CHAT_THREAD_LINE,
   type ChatAskQuiet,
   type ChatAskResolve,
+  type ChatLineAnswer,
   type ChatThreadAsk,
   chatAskMessage,
   chatAskOf,
   chatAsksByMessage,
+  chatLineAnswer,
   chatThreadAsk,
   chatThreadLinesWithQuiet,
 } from "@repo/features/manager-chat-ask";
@@ -1271,6 +1273,7 @@ export function InboxThreadTab({
 function ThreadMessageLine({
   thread,
   message,
+  answer,
   manager,
   models,
   readerId,
@@ -1285,6 +1288,7 @@ function ThreadMessageLine({
 }: {
   thread: ManagerThreadView;
   message: ManagerThreadMessage;
+  answer: ChatLineAnswer;
   manager: ListedAgent | undefined;
   models: AgentsControl["models"];
   readerId: string | undefined;
@@ -1331,6 +1335,7 @@ function ThreadMessageLine({
   return (
     <ChatThreadMessage
       message={message}
+      answer={answer}
       writer={writer}
       reminded={reminded}
       remindedAt={remindedAt}
@@ -1596,11 +1601,12 @@ function ManagerThreadCard({
     });
   };
 
-  const line = (message: ManagerThreadMessage) => (
+  const line = (message: ManagerThreadMessage, answer: ChatLineAnswer) => (
     <ThreadMessageLine
       key={message.id}
       thread={thread}
       message={message}
+      answer={answer}
       manager={manager}
       models={agents.models}
       readerId={readerId}
@@ -1654,7 +1660,7 @@ function ManagerThreadCard({
               <div key={each.message.id} className="contents">
                 {at === 0 ? <EarlierFold count={earlier} onOpen={viewThread} /> : null}
                 {at !== undefined && at === newAt ? <NewRule /> : null}
-                {line(each.message)}
+                {line(each.message, chatLineAnswer(each))}
               </div>
             );
           })}

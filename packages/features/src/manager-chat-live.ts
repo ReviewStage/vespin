@@ -3,7 +3,7 @@ import { Schema as EffectSchema, Struct } from "effect";
 import { AGENT_BOUNDS } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
 import { inboxOfLiveRows, SCOPE_INBOX_PARTS } from "./inbox-live.js";
-import { type InboxItem, inboxItemSchema } from "./inbox-wire.js";
+import { type InboxItem, inboxAnswersSchema, inboxItemSchema } from "./inbox-wire.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,
@@ -212,6 +212,7 @@ export const managerChatMessageRowFields = {
   turnId: EffectSchema.NullOr(EffectSchema.String),
   lineId: EffectSchema.NullOr(EffectSchema.String),
   inboxMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  answers: EffectSchema.optionalKey(EffectSchema.NullOr(inboxAnswersSchema)),
   createdAt: countedNumber,
   editedAt: EffectSchema.NullOr(countedNumber),
   reactionKinds: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionKindSchema)),
