@@ -21,6 +21,7 @@ readonly SOURCE
 readonly PLAYWRIGHT_BROWSERS=/usr/local/lib/node_modules/playwright/node_modules/playwright-core/.local-browsers
 readonly CLAUDE_BINARY=/opt/agent/claude-agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude
 readonly CURSOR_PLATFORM_MANIFEST=/opt/agent/cursor-sdk/node_modules/@cursor/sdk-linux-x64/package.json
+readonly SERVICE_START_POLICY=/usr/sbin/policy-rc.d
 
 export DEBIAN_FRONTEND=noninteractive
 export HOME=/root
@@ -34,6 +35,13 @@ for argument in "$@"; do
     *) echo "provision.sh: unknown argument $argument" >&2; exit 2 ;;
   esac
 done
+
+hold_service_starts() {
+  if [ -e "$SERVICE_START_POLICY" ]; then return; fi
+  printf '#!/bin/sh\nexit 101\n' > "$SERVICE_START_POLICY"
+  chmod 0755 "$SERVICE_START_POLICY"
+  trap 'rm -f "$SERVICE_START_POLICY"' EXIT
+}
 
 apt_install() {
   apt-get update
@@ -198,6 +206,7 @@ provision_workspace() {
   install -d -o "$DEFAULT_USER" -g "$(id -gn "$DEFAULT_USER")" /workspace
 }
 
+hold_service_starts
 provision_base
 provision_packages
 provision_playwright
