@@ -1,5 +1,10 @@
 import { agentAtWork } from "./agent-status.js";
-import { type AgentPullRequest, type ListedAgent, PULL_REQUEST_STATE } from "./agent-wire.js";
+import {
+  AGENT_STATUS,
+  type AgentPullRequest,
+  type ListedAgent,
+  PULL_REQUEST_STATE,
+} from "./agent-wire.js";
 import type { PersonAgent } from "./person-page-model.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
 import { TASK_ORDER, taskTime } from "./task-list-model.js";
@@ -120,6 +125,17 @@ interface CardAgent {
 interface CardPullRequest {
   readonly agentId: string;
   readonly state: AgentPullRequest["state"];
+}
+
+/** Whether a Manager whose own turn finished is still at work through the agents it started. */
+export function managerWorkingByDelegation(
+  status: ListedAgent["status"] | undefined,
+  counts: readonly ManagerCardCount[],
+): boolean {
+  return (
+    status === AGENT_STATUS.COMPLETED &&
+    counts.some(({ label, count }) => label === MANAGER_CARD_WORDS.AT_WORK && count > 0)
+  );
 }
 
 function pullRequestOpen(state: AgentPullRequest["state"]): boolean {
