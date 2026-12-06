@@ -1,0 +1,55 @@
+# m5fee-dark-r1
+app: Vmain-5feec86d5f copy
+flow: rig-main-feed.yaml (fixture inbox, dueReminder true, 10 one-way 2 s swipes), iPhone 18 Pro 27.2 (42E2A76B), no debugger
+start_utc 2026-12-06T09:07:02Z
+start_uptime  4:07  up 2 days, 17:17, 7 users, load averages: 6.22 5.82 9.51
+end_utc 2026-12-06T09:11:14Z
+end_uptime  4:11  up 2 days, 17:21, 7 users, load averages: 3.86 4.82 8.13
+app launch (host epoch, pid, ps lstart):
+1796548038.120 65379 Sun Dec  6 04:07:18 2026    
+maestro rc 1 (the flow's last assert, Reminder visible, fails on both arms as in the earlier main-feed runs)
+holdsPlace/keepsFieldInView lines (log stream predicate: holdsPlace OR keepsFieldInView):
+   2026-12-06 04:08:24.796948-0500 65379 [Vespin] holdsPlace moved the offset -42.0 pt for rows above
+device log: maestro/.maestro/tests/2026-12-06_040705/rig-main-feed/logs/device-simulator.log holds 1 matching lines
+frame numbers are cfr60.mp4's (ffmpeg fps=60 cfr from simctl recordVideo); dy from a vertical-shift tracker on 200x434 gray frames, content band 15-88% of the screen; + = the list moved forward (down the feed), - = back
+
+run m5fee-dark-r1
+frames 14752; video frame 0 taken as rec-start-before (the screenshots put it within about 0.3 s); first list motion came 0.35 s after swipe 1 was sent
+swipe N0->N1 frames 2332-2519 moved +0.31 screens
+swipe N1->N2 frames 3558-3739 moved +0.81 screens
+swipe N2->N3 frames 4768-4954 moved +1.05 screens
+swipe N3->N4 frames 5985-6165 moved +0.29 screens
+swipe N4->N5 frames 7197-7377 moved +0.30 screens
+swipe N5->N6 frames 8407-8602 moved +0.23 screens
+swipe N6->N7 frames 9636-9840 moved +0.03 screens
+swipe N7->N8 frames 10874-11078 moved +0.03 screens
+swipe N8->N9 frames 12107-12311 moved +0.02 screens
+swipe N9->N10 frames 13342-13546 moved +0.03 screens
+analysis from frame 2338 (main-feed-0 shot)
+no-gesture motion over 0.5 screen (+ = list moved forward/down the feed, - = back):
+  total jumps: 0
+smaller no-gesture motion (0.05-0.5 screen), with seconds after the last swipe ended:
+unmatched big changes outside gestures (err>12 and e0>20):
+fast motion events (>=8 px/frame, faster than any finger here; sum >= 0.25 screen):
+  EVENT frames 3590-3590 (59.83-59.83 s, 09:08:02.556Z) +0.53 screens forward, during swipe N1->N2
+  EVENT frames 4846-4853 (80.77-80.88 s, 09:08:23.489Z) +0.84 screens forward, during swipe N2->N3
+  over 0.5 screen: 2
+
+OCR check of each jump (Vision OCR of cfr60 frames before, inside and after; shared text lines give the shift; BLANK = no text drawn):
+run m5fee-dark-r1 event 4846-4853
+  frame 4851: 0 text lines (BLANK)
+  frame 4852: 0 text lines (BLANK)
+  OCR shift 4843->4856: no shared text (>~0.75 screen or content replaced)
+  OCR shift 4856->4883: +0.08 screens (7 shared lines)
+  OCR shift 4843->4883: no shared text (>~0.75 screen or content replaced)
+  first lines pre: the provider's login, then | add relay.example.com on | its Domains page.
+  first lines post: accepted page: | The recording is under this. The expired | page is still the placeholder.
+[in#0 @ 0x752301c000] Error opening input: No such file or directory
+Error opening input file /Users/deanstratakos/vespin-mini-rig/out/pr13001/addon/vid.noindex/e-light-r2/cfr60.mp4.
+Error opening input files: No such file or directory
+Traceback (most recent call last):
+  File "/Users/deanstratakos/vespin-mini-rig/out/pr13001/addon/vid.noindex/tools/ocrjump.py", line 9, in <module>
+    subprocess.run(['nice', '-n', '10', 'ffmpeg', '-v', 'error', '-y', '-i', os.path.join(V, run, 'cfr60.mp4'), '-vf', "select='%s'" % sel, '-fps_mode', 'passthrough', os.path.join(d, 'f%03d.png')], check=True)
+  File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/subprocess.py", line 528, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['nice', '-n', '10', 'ffmpeg', '-v', 'error', '-y', '-i', '/Users/deanstratakos/vespin-mini-rig/out/pr13001/addon/vid.noindex/e-light-r2/cfr60.mp4', '-vf', "select='eq(n\\,4968)+eq(n\\,4970)+eq(n\\,4971)+eq(n\\,4972)+eq(n\\,4973)+eq(n\\,4974)+eq(n\\,4975)+eq(n\\,4976)+eq(n\\,4977)+eq(n\\,4978)+eq(n\\,4979)+eq(n\\,4980)+eq(n\\,4981)+eq(n\\,4982)+eq(n\\,4983)+eq(n\\,4984)+eq(n\\,4985)+eq(n\\,4986)+eq(n\\,4987)+eq(n\\,4988)+eq(n\\,4989)+eq(n\\,4990)+eq(n\\,4991)+eq(n\\,4992)+eq(n\\,4993)+eq(n\\,4994)+eq(n\\,4995)+eq(n\\,4996)+eq(n\\,4997)+eq(n\\,4998)+eq(n\\,4999)+eq(n\\,5000)+eq(n\\,5001)+eq(n\\,5002)+eq(n\\,5003)+eq(n\\,5004)+eq(n\\,5005)+eq(n\\,5006)+eq(n\\,5007)+eq(n\\,5008)+eq(n\\,5009)+eq(n\\,5010)+eq(n\\,5096)+eq(n\\,5123)'", '-fps_mode', 'passthrough', '/Users/deanstratakos/vespin-mini-rig/out/pr13001/addon/vid.noindex/peek.noindex/e-light-r2-4971/f%03d.png']' returned non-zero exit status 254.

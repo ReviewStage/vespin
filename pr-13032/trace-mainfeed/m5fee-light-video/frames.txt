@@ -1,0 +1,48 @@
+# m5fee-light-r1
+app: Vmain-5feec86d5f copy
+flow: rig-main-feed.yaml (fixture inbox, dueReminder true, 10 one-way 2 s swipes), iPhone 18 Pro 27.2 (42E2A76B), no debugger
+start_utc 2026-12-06T08:57:59Z
+start_uptime  3:57  up 2 days, 17:08, 7 users, load averages: 4.36 6.69 12.99
+end_utc 2026-12-06T09:02:09Z
+end_uptime  4:02  up 2 days, 17:12, 7 users, load averages: 5.04 5.84 11.00
+app launch (host epoch, pid, ps lstart):
+1796547495.086 44213 Sun Dec  6 03:58:14 2026    
+maestro rc 1 (the flow's last assert, Reminder visible, fails on both arms as in the earlier main-feed runs)
+holdsPlace/keepsFieldInView lines (log stream predicate: holdsPlace OR keepsFieldInView):
+   none
+device log: maestro/.maestro/tests/2026-12-06_035802/rig-main-feed/logs/device-simulator.log holds 0 matching lines
+frame numbers are cfr60.mp4's (ffmpeg fps=60 cfr from simctl recordVideo); dy from a vertical-shift tracker on 200x434 gray frames, content band 15-88% of the screen; + = the list moved forward (down the feed), - = back
+
+run m5fee-light-r1
+frames 14661; video frame 0 taken as rec-start-before (the screenshots put it within about 0.3 s); first list motion came 0.20 s after swipe 1 was sent
+swipe N0->N1 frames 2305-2485 moved +0.29 screens
+swipe N1->N2 frames 3524-3703 moved +0.00 screens
+swipe N2->N3 frames 4734-4914 moved +0.00 screens
+swipe N3->N4 frames 5944-6124 moved +0.00 screens
+swipe N4->N5 frames 7155-7334 moved +0.00 screens
+swipe N5->N6 frames 8362-8540 moved +0.00 screens
+swipe N6->N7 frames 9571-9750 moved +0.00 screens
+swipe N7->N8 frames 10786-10988 moved +0.00 screens
+swipe N8->N9 frames 12020-12222 moved +0.00 screens
+swipe N9->N10 frames 13257-13458 moved +0.00 screens
+analysis from frame 2311 (main-feed-0 shot)
+no-gesture motion over 0.5 screen (+ = list moved forward/down the feed, - = back):
+  JUMP frames 6155-6275 (102.58-104.58 s, 08:59:42.251Z) +0.79 screens forward
+  total jumps: 1
+smaller no-gesture motion (0.05-0.5 screen), with seconds after the last swipe ended:
+  frames 2524-2642 +0.29 screens, starts 0.65 s after a swipe ended, lasts 1.97 s
+  frames 3734-3851 +0.28 screens, starts 0.52 s after a swipe ended, lasts 1.95 s
+  frames 4945-5065 +0.32 screens, starts 0.52 s after a swipe ended, lasts 2.00 s
+  frames 7360-7482 +0.31 screens, starts 0.43 s after a swipe ended, lasts 2.03 s
+  frames 8571-8690 +0.27 screens, starts 0.52 s after a swipe ended, lasts 1.98 s
+  frames 9785-9889 +0.21 screens, starts 0.58 s after a swipe ended, lasts 1.73 s
+  frames 9905-9921 -0.10 screens, starts 2.58 s after a swipe ended, lasts 0.27 s
+  frames 11018-11106 +0.16 screens, starts 0.50 s after a swipe ended, lasts 1.47 s
+  frames 11122-11156 -0.14 screens, starts 2.23 s after a swipe ended, lasts 0.57 s
+unmatched big changes outside gestures (err>12 and e0>20):
+  frame 6181 dy 227 err 13.8 e0 20.1
+fast motion events (>=8 px/frame, faster than any finger here; sum >= 0.25 screen):
+  EVENT frames 6181-6181 (103.02-103.02 s, 08:59:42.684Z) +0.52 screens forward, no finger on screen: 0.95 s after swipe N3->N4 lifted
+  over 0.5 screen: 1
+
+OCR check of each jump (Vision OCR of cfr60 frames before, inside and after; shared text lines give the shift; BLANK = no text drawn):

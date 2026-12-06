@@ -1,0 +1,52 @@
+# h5fee-dark-r1
+app: Vpr13032-on5fee (merge 60bb9def2d) copy
+flow: rig-main-feed.yaml (fixture inbox, dueReminder true, 10 one-way 2 s swipes), iPhone 18 Pro 27.2 (42E2A76B), no debugger
+start_utc 2026-12-06T09:02:31Z
+start_uptime  4:02  up 2 days, 17:13, 7 users, load averages: 6.62 6.12 10.97
+end_utc 2026-12-06T09:06:40Z
+end_uptime  4:06  up 2 days, 17:17, 7 users, load averages: 6.63 5.86 9.61
+app launch (host epoch, pid, ps lstart):
+1796547766.861 54755 Sun Dec  6 04:02:46 2026    
+maestro rc 1 (the flow's last assert, Reminder visible, fails on both arms as in the earlier main-feed runs)
+holdsPlace/keepsFieldInView lines (log stream predicate: holdsPlace OR keepsFieldInView):
+   none
+device log: maestro/.maestro/tests/2026-12-06_040234/rig-main-feed/logs/device-simulator.log holds 0 matching lines
+frame numbers are cfr60.mp4's (ffmpeg fps=60 cfr from simctl recordVideo); dy from a vertical-shift tracker on 200x434 gray frames, content band 15-88% of the screen; + = the list moved forward (down the feed), - = back
+
+run h5fee-dark-r1
+frames 14630; video frame 0 taken as rec-start-before (the screenshots put it within about 0.3 s); first list motion came 0.19 s after swipe 1 was sent
+swipe N0->N1 frames 2326-2505 moved +0.30 screens
+swipe N1->N2 frames 3544-3722 moved +0.28 screens
+swipe N2->N3 frames 4756-4936 moved +0.28 screens
+swipe N3->N4 frames 5967-6145 moved +0.29 screens
+swipe N4->N5 frames 7181-7361 moved +0.29 screens
+swipe N5->N6 frames 8398-8578 moved -0.38 screens
+swipe N6->N7 frames 9615-9795 moved +0.29 screens
+swipe N7->N8 frames 10831-11010 moved +0.27 screens
+swipe N8->N9 frames 12040-12217 moved +0.31 screens
+swipe N9->N10 frames 13251-13430 moved +0.30 screens
+analysis from frame 2332 (main-feed-0 shot)
+no-gesture motion over 0.5 screen (+ = list moved forward/down the feed, - = back):
+  total jumps: 0
+smaller no-gesture motion (0.05-0.5 screen), with seconds after the last swipe ended:
+unmatched big changes outside gestures (err>12 and e0>20):
+fast motion events (>=8 px/frame, faster than any finger here; sum >= 0.25 screen):
+  EVENT frames 8427-8444 (140.45-140.73 s, 09:04:51.864Z) -0.62 screens back, during swipe N5->N6
+  over 0.5 screen: 1
+
+OCR check of each jump (Vision OCR of cfr60 frames before, inside and after; shared text lines give the shift; BLANK = no text drawn):
+run h5fee-dark-r1 event 8427-8444
+  OCR shift 8424->8447: -0.32 screens (3 shared lines)
+  OCR shift 8447->8474: +0.09 screens (17 shared lines)
+  OCR shift 8424->8474: -0.23 screens (3 shared lines)
+  first lines pre: + Add a note | Release manager • Asked you | Release manager 31m
+  first lines post: I he member who sent it | Admins can't touch someone | else's invite.
+[in#0 @ 0x753101c000] Error opening input: No such file or directory
+Error opening input file /Users/deanstratakos/vespin-mini-rig/out/pr13001/addon/vid.noindex/e-dark-r1/cfr60.mp4.
+Error opening input files: No such file or directory
+Traceback (most recent call last):
+  File "/Users/deanstratakos/vespin-mini-rig/out/pr13001/addon/vid.noindex/tools/ocrjump.py", line 9, in <module>
+    subprocess.run(['nice', '-n', '10', 'ffmpeg', '-v', 'error', '-y', '-i', os.path.join(V, run, 'cfr60.mp4'), '-vf', "select='%s'" % sel, '-fps_mode', 'passthrough', os.path.join(d, 'f%03d.png')], check=True)
+  File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/subprocess.py", line 528, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['nice', '-n', '10', 'ffmpeg', '-v', 'error', '-y', '-i', '/Users/deanstratakos/vespin-mini-rig/out/pr13001/addon/vid.noindex/e-dark-r1/cfr60.mp4', '-vf', "select='eq(n\\,3587)+eq(n\\,3589)+eq(n\\,3590)+eq(n\\,3591)+eq(n\\,3593)+eq(n\\,3620)'", '-fps_mode', 'passthrough', '/Users/deanstratakos/vespin-mini-rig/out/pr13001/addon/vid.noindex/peek.noindex/e-dark-r1-3590/f%03d.png']' returned non-zero exit status 254.

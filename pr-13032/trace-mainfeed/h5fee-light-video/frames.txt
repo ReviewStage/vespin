@@ -1,0 +1,56 @@
+# h5fee-light-r1
+app: Vpr13032-on5fee (merge 60bb9def2d) copy
+flow: rig-main-feed.yaml (fixture inbox, dueReminder true, 10 one-way 2 s swipes), iPhone 18 Pro 27.2 (42E2A76B), no debugger
+start_utc 2026-12-06T08:53:24Z
+start_uptime  3:53  up 2 days, 17:04, 6 users, load averages: 8.78 10.01 16.20
+end_utc 2026-12-06T08:57:37Z
+end_uptime  3:57  up 2 days, 17:08, 7 users, load averages: 4.40 6.90 13.25
+app launch (host epoch, pid, ps lstart):
+1796547286.830 35111 Sun Dec  6 03:53:41 2026    
+maestro rc 1 (the flow's last assert, Reminder visible, fails on both arms as in the earlier main-feed runs)
+holdsPlace/keepsFieldInView lines (log stream predicate: holdsPlace OR keepsFieldInView):
+   none
+device log: maestro/.maestro/tests/2026-12-06_035327/rig-main-feed/logs/device-simulator.log holds 0 matching lines
+frame numbers are cfr60.mp4's (ffmpeg fps=60 cfr from simctl recordVideo); dy from a vertical-shift tracker on 200x434 gray frames, content band 15-88% of the screen; + = the list moved forward (down the feed), - = back
+
+run h5fee-light-r1
+frames 14869; video frame 0 taken as rec-start-before (the screenshots put it within about 0.3 s); first list motion came 0.34 s after swipe 1 was sent
+swipe N0->N1 frames 2390-2568 moved +0.30 screens
+swipe N1->N2 frames 3600-3780 moved +0.28 screens
+swipe N2->N3 frames 4814-4994 moved +0.28 screens
+swipe N3->N4 frames 6024-6248 moved +0.67 screens
+swipe N4->N5 frames 7279-7482 moved +0.03 screens
+swipe N5->N6 frames 8518-8720 moved +0.02 screens
+swipe N6->N7 frames 9752-9954 moved +0.01 screens
+swipe N7->N8 frames 10987-11188 moved +0.02 screens
+swipe N8->N9 frames 12222-12424 moved +0.02 screens
+swipe N9->N10 frames 13460-13662 moved +0.02 screens
+analysis from frame 2396 (main-feed-0 shot)
+no-gesture motion over 0.5 screen (+ = list moved forward/down the feed, - = back):
+  total jumps: 0
+smaller no-gesture motion (0.05-0.5 screen), with seconds after the last swipe ended:
+unmatched big changes outside gestures (err>12 and e0>20):
+fast motion events (>=8 px/frame, faster than any finger here; sum >= 0.25 screen):
+  EVENT frames 6129-6135 (102.15-102.25 s, 08:55:06.831Z) +1.37 screens forward, during swipe N3->N4
+  EVENT frames 6138-6158 (102.30-102.63 s, 08:55:06.981Z) -0.92 screens back, during swipe N3->N4
+  over 0.5 screen: 2
+
+OCR check of each jump (Vision OCR of cfr60 frames before, inside and after; shared text lines give the shift; BLANK = no text drawn):
+run h5fee-light-r1 event 6129-6158
+  frame 6135: 0 text lines (BLANK)
+  frame 6136: 0 text lines (BLANK)
+  frame 6137: 0 text lines (BLANK)
+  OCR shift 6126->6161: no shared text (>~0.75 screen or content replaced)
+  OCR shift 6161->6188: +0.00 screens (15 shared lines)
+  OCR shift 6126->6188: no shared text (>~0.75 screen or content replaced)
+  first lines pre: Open the task | • Teammate invitations for | the provider's login, then
+  first lines post: The test plan I followed: | + Reply | O Usage alerts
+[in#0 @ 0x77a301c000] Error opening input: No such file or directory
+Error opening input file /Users/deanstratakos/vespin-mini-rig/out/pr13001/addon/vid.noindex/e-light-r1/cfr60.mp4.
+Error opening input files: No such file or directory
+Traceback (most recent call last):
+  File "/Users/deanstratakos/vespin-mini-rig/out/pr13001/addon/vid.noindex/tools/ocrjump.py", line 9, in <module>
+    subprocess.run(['nice', '-n', '10', 'ffmpeg', '-v', 'error', '-y', '-i', os.path.join(V, run, 'cfr60.mp4'), '-vf', "select='%s'" % sel, '-fps_mode', 'passthrough', os.path.join(d, 'f%03d.png')], check=True)
+  File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/subprocess.py", line 528, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['nice', '-n', '10', 'ffmpeg', '-v', 'error', '-y', '-i', '/Users/deanstratakos/vespin-mini-rig/out/pr13001/addon/vid.noindex/e-light-r1/cfr60.mp4', '-vf', "select='eq(n\\,6152)+eq(n\\,6154)+eq(n\\,6155)+eq(n\\,6156)+eq(n\\,6157)+eq(n\\,6158)+eq(n\\,6159)+eq(n\\,6160)+eq(n\\,6161)+eq(n\\,6162)+eq(n\\,6163)+eq(n\\,6164)+eq(n\\,6165)+eq(n\\,6166)+eq(n\\,6167)+eq(n\\,6168)+eq(n\\,6169)+eq(n\\,6170)+eq(n\\,6171)+eq(n\\,6172)+eq(n\\,6173)+eq(n\\,6174)+eq(n\\,6175)+eq(n\\,6176)+eq(n\\,6177)+eq(n\\,6178)+eq(n\\,6179)+eq(n\\,6180)+eq(n\\,6181)+eq(n\\,6182)+eq(n\\,6183)+eq(n\\,6184)+eq(n\\,6185)+eq(n\\,6186)+eq(n\\,6187)+eq(n\\,6188)+eq(n\\,6189)+eq(n\\,6190)+eq(n\\,6191)+eq(n\\,6192)+eq(n\\,6193)+eq(n\\,6194)+eq(n\\,6278)+eq(n\\,6305)'", '-fps_mode', 'passthrough', '/Users/deanstratakos/vespin-mini-rig/out/pr13001/addon/vid.noindex/peek.noindex/e-light-r1-6155/f%03d.png']' returned non-zero exit status 254.

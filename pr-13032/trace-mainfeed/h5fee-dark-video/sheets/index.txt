@@ -1,0 +1,1 @@
+sheet-f8427-8444.jpg: frames 8367..8504 every 6th, left to right then down, 10 per row; event frames 8427-8444

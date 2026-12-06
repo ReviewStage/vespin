@@ -1,0 +1,2 @@
+sheet-f6226-6232.jpg: frames 6166..6292 every 6th, left to right then down, 10 per row; event frames 6226-6232
+sheet-f6235-6238.jpg: frames 6175..6298 every 6th, left to right then down, 10 per row; event frames 6235-6238
