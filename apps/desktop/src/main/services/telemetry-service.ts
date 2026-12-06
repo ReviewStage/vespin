@@ -53,6 +53,8 @@ const CRASH_REPORT_FLUSH_MS = 2_000;
 
 const STALL_GC_SETTLE_MS = 250;
 
+const NATIVE_CALL_GRAPH_FILE = "main-thread.sample.txt";
+
 const SpanStatus = Data.taggedEnum<Tracer.SpanStatus>();
 
 declare const PACKAGED_SENTRY_DSN: string;
@@ -278,33 +280,42 @@ function reportMainStall(
     },
   });
 
+  const native = stall.native;
   const frames = stall.frames ?? [];
 
-  if (frames.length === 0 || frames.some((frame) => frame.function === mainLoopTick.name)) return;
+  if (
+    native === undefined &&
+    (frames.length === 0 || frames.some((frame) => frame.function === mainLoopTick.name))
+  )
+    return;
   const heap = getHeapStatistics();
   const memory = process.memoryUsage();
 
-  Sentry.captureEvent({
+  const event: Sentry.Event = {
     level: "warning",
     exception: {
       values: [
         {
           type: "MainProcessStall",
           value: `The main process stopped answering, held by ${heldBy}`,
-          stacktrace: { frames: [...frames] },
+          stacktrace: { frames: native === undefined ? [...frames] : [...native.frames] },
           mechanism: { type: "auto.electron.main.stall", handled: true, synthetic: true },
         },
       ],
     },
     fingerprint:
-      heldBy === STALL_HELD_BY.SCRIPT ? ["{{ default }}"] : ["main-process-stall", heldBy],
-    tags: { "stall.held_by": heldBy },
+      heldBy === STALL_HELD_BY.SCRIPT || native !== undefined
+        ? ["{{ default }}"]
+        : ["main-process-stall", heldBy],
+    tags: { "stall.held_by": heldBy, "stall.native_sampled": native !== undefined },
     contexts: {
       stall: {
         duration_ms: stall.durationMs,
         held_by: heldBy,
         pause_wait_ms: stall.pauseWaitMs,
         frame_count: frames.length,
+        native_samples: native?.samples,
+        native_busy_samples: native?.busySamples,
         gc_ms: collected.gcMs,
         major_gc_ms: collected.majorGcMs,
         heap_used_bytes: heap.used_heap_size,
@@ -315,6 +326,19 @@ function reportMainStall(
         array_buffers_bytes: memory.arrayBuffers,
       },
     },
+  };
+
+  if (native === undefined) {
+    Sentry.captureEvent(event);
+
+    return;
+  }
+
+  event.debug_meta = { images: [...native.images] };
+  Sentry.captureEvent(event, {
+    attachments: [
+      { filename: NATIVE_CALL_GRAPH_FILE, data: native.callGraph, contentType: "text/plain" },
+    ],
   });
 }
 
