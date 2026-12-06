@@ -119,7 +119,7 @@ import {
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
 
 const NO_NARROWING: ListNarrowing = [];
@@ -139,6 +139,7 @@ const SIDEBAR_HEAD_LINES = { STANDARD: 1, ACCESSIBILITY: 3 } as const;
 export const SECTION_LOOK = {
   CAPTION: "caption",
   GROUP: "group",
+  HOME: "home",
 } as const;
 
 export type SectionLook = (typeof SECTION_LOOK)[keyof typeof SECTION_LOOK];
@@ -146,7 +147,17 @@ export type SectionLook = (typeof SECTION_LOOK)[keyof typeof SECTION_LOOK];
 const HEADER_VERTICAL = {
   [SECTION_LOOK.CAPTION]: SPACE_OFF_GRID.S2_5,
   [SECTION_LOOK.GROUP]: ROW_INSET.VERTICAL,
+  [SECTION_LOOK.HOME]: SPACE.S3,
 } as const satisfies Record<SectionLook, number>;
+
+const HEADER_TYPE = {
+  [SECTION_LOOK.CAPTION]: { style: TYPE_ROLE.GROUP_HEADER, weight: "medium" },
+  [SECTION_LOOK.GROUP]: { style: TYPE_ROLE.SECTION_HEAD, weight: "bold" },
+  [SECTION_LOOK.HOME]: { style: TYPE_ROLE.HOME_HEAD, weight: "semibold" },
+} as const satisfies Record<
+  SectionLook,
+  { readonly style: TypeRole; readonly weight: "medium" | "semibold" | "bold" }
+>;
 
 export const LIST_LOOK = {
   PLAIN: "plain",
@@ -619,14 +630,14 @@ function GroupHeader({
   const dark = useColorScheme() === "dark";
   const reduceMotion = useReduceMotion();
   const stacked = useAccessibilitySize();
-  const group = look === SECTION_LOOK.GROUP;
+  const group = look !== SECTION_LOOK.CAPTION;
   const leadColumn = sidebar && ownColumn !== undefined ? LEAD_COLUMN.SIDEBAR : ownColumn;
   const chevron = useScaledSize(MARK_SIZE.FOLD);
   const leadSize = group ? MARK_SIZE.SECTION_GLYPH : (leadColumn?.mark ?? MARK_SIZE.INLINE_GLYPH);
   const glyphSize = useScaledSize(leadSize);
   const leadWidth = useScaledSize(leadColumn?.width ?? MARK_SIZE.LEAD);
   const rolling = useRollingCount(progress === undefined ? (count ?? 0) : progressKey(progress));
-  const textStyle = group ? TYPE_ROLE.SECTION_HEAD : TYPE_ROLE.GROUP_HEADER;
+  const textStyle = HEADER_TYPE[look].style;
 
   const lead =
     owner !== undefined ? (
@@ -679,7 +690,7 @@ function GroupHeader({
               lineLimit(stacked ? SIDEBAR_HEAD_LINES.ACCESSIBILITY : SIDEBAR_HEAD_LINES.STANDARD),
             ]
           : [
-              font({ textStyle, weight: group ? "bold" : "medium" }),
+              font({ textStyle, weight: HEADER_TYPE[look].weight }),
               foregroundStyle(group ? colors.TEXT : colors.TEXT_MUTED),
             ]
       }
@@ -1137,10 +1148,23 @@ export function ListSection({
     frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" as const }),
   ];
 
+  const plainList = look !== LIST_LOOK.DETAIL && !sidebar;
+
+  const headRow =
+    header === undefined || !plainList || sectionLook !== SECTION_LOOK.HOME ? undefined : (
+      <VStack
+        spacing={0}
+        modifiers={[edges, listRowBackground("clear"), listRowSeparator("hidden")]}
+      >
+        {parted ? <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} /> : null}
+        <HStack modifiers={padded}>{header}</HStack>
+      </VStack>
+    );
+
   const grounded =
-    header === undefined || look === LIST_LOOK.DETAIL || sidebar ? (
+    headRow !== undefined ? undefined : header === undefined || !plainList ? (
       header
-    ) : sectionLook === SECTION_LOOK.GROUP && parted ? (
+    ) : sectionLook !== SECTION_LOOK.CAPTION && parted ? (
       <VStack spacing={0} modifiers={[edges, padding({ top: SPACE_OFF_GRID.S5_5 })]}>
         <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
         <HStack modifiers={padded}>{header}</HStack>
@@ -1163,6 +1187,7 @@ export function ListSection({
         ? {}
         : { footer: <SectionFooter words={footer} tone={footerTone} link={footerLink} /> })}
     >
+      {headRow}
       {folds && folded ? [] : children}
     </Section>
   );

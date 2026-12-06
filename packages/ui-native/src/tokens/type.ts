@@ -8,6 +8,7 @@ export const TYPE_ROLE = {
   COUNT: "footnote",
   BADGE: "caption2",
   SECTION_HEAD: "body",
+  HOME_HEAD: "callout",
   SCREEN_TITLE: "headline",
   PAGE_HEADING: "title3",
   SIDEBAR_TITLE: "body",
