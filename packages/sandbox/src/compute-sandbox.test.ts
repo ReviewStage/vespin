@@ -5,7 +5,7 @@ import { TestClock } from "effect/testing";
 import type { SandboxService } from "./sandbox.js";
 import { MEMORY_CALL } from "./testing/memory-provider.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
-import { COMMAND_GONE, SANDBOX_STATUS, type SandboxError } from "./vocabulary.js";
+import { COMMAND_GONE, SANDBOX_IDS, SANDBOX_STATUS, type SandboxError } from "./vocabulary.js";
 
 const NAME = "agent-sandbox-fixture";
 const PROVIDER_ID = "sbx_fixture0123";
@@ -188,6 +188,49 @@ it.effect("a sandbox is reached by the id its provider answered, never its label
     yield* memory.service.delete(PROVIDER_ID);
 
     assert.deepEqual(memory.state.deleted, [PROVIDER_ID]);
+  }),
+);
+
+it.effect.each([
+  {
+    said: "an opaque provider's client code names no sandbox, so the open creates",
+    ids: SANDBOX_IDS.OPAQUE,
+    refusal: { message: 'sailbox id must start with "sb_"', code: "InvalidArgument" },
+    answered: { got: "none", created: true },
+  },
+  {
+    said: "an opaque provider's 400 names no sandbox, so the open creates",
+    ids: SANDBOX_IDS.OPAQUE,
+    refusal: { status: 400, message: "malformed sandbox id" },
+    answered: { got: "none", created: true },
+  },
+  {
+    said: "a labeled provider's 400 stays unavailable, never read as gone",
+    ids: SANDBOX_IDS.LABELED,
+    refusal: { status: 400, message: "malformed sandbox id" },
+    answered: { got: "SandboxUnavailable", created: undefined },
+  },
+])("an id refused as malformed: $said", ({ ids, refusal, answered }) =>
+  Effect.gen(function* () {
+    const memory = memorySandbox(
+      {
+        idOf: () => PROVIDER_ID,
+        refuse: (call, name) => (call === MEMORY_CALL.GET && name === NAME ? refusal : undefined),
+      },
+      { ids },
+    );
+
+    const got = yield* memory.service.get(NAME).pipe(
+      Effect.map(() => "none"),
+      Effect.catch((failure) => Effect.succeed(failure._tag)),
+    );
+
+    const opened = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME }).pipe(
+      Effect.map((each) => each.created),
+      Effect.catch(() => Effect.succeed(undefined)),
+    );
+
+    assert.deepEqual({ got, created: opened }, answered);
   }),
 );
 

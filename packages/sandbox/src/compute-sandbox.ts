@@ -61,6 +61,7 @@ const STATUS_OF_INSTANCE = {
 } as const satisfies Record<InstanceInfo["status"], SandboxStatus>;
 
 const ANSWERED = {
+  MALFORMED: 400,
   NOT_FOUND: 404,
   NAME_TAKEN: 409,
   GONE: 410,
@@ -109,6 +110,8 @@ const PLAN_LIMIT_CODES: ReadonlySet<string> = new Set([
   "template_not_allowed",
   "spec_not_allowed",
 ]);
+
+const MALFORMED_CODES: ReadonlySet<string> = new Set(["InvalidArgument", "invalid_argument"]);
 
 const takenOf = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
 
@@ -294,6 +297,13 @@ function isGone(refusal: Refused): boolean {
   return refusal.status === ANSWERED.NOT_FOUND;
 }
 
+function isMalformedId(refusal: Refused): boolean {
+  return (
+    refusal.status === ANSWERED.MALFORMED ||
+    (refusal.code !== undefined && MALFORMED_CODES.has(refusal.code))
+  );
+}
+
 function gone(call: SandboxCall, detail: string): Refused {
   return new Refused({ call, status: ANSWERED.NOT_FOUND, detail });
 }
@@ -353,11 +363,17 @@ function boundedAsk(ask: CommandAsk, within: Duration.Duration): CommandAsk {
 export function computeSandbox(provider: Provider, config: ComputeSandboxConfig): SandboxService {
   const lifetime = provider.instances.lifetime;
 
+  const opaqueIds = (config.ids ?? SANDBOX_IDS.LABELED) === SANDBOX_IDS.OPAQUE;
+
   const instanceOf = (call: SandboxCall, name: string) =>
-    Effect.flatMap(
-      called(call, () => provider.instances.getById(name)),
-      (found) =>
+    called(call, () => provider.instances.getById(name)).pipe(
+      Effect.catchIf(
+        (refusal) => opaqueIds && isMalformedId(refusal),
+        () => Effect.fail(gone(call, "no sandbox has that id")),
+      ),
+      Effect.flatMap((found) =>
         found === null ? Effect.fail(gone(call, "no such sandbox")) : Effect.succeed(found),
+      ),
     );
 
   const standing = (call: SandboxCall, name: string) =>
