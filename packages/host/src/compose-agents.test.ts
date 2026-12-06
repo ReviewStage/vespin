@@ -412,6 +412,28 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a message refused before the agent's transcript answered a page is drawn with why, never lost",
+  () =>
+    Effect.gen(function* () {
+      const { acts, held, answerMessage, holdNewest } = yield* subject();
+      holdNewest(Effect.never);
+      yield* acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      answerMessage({ failure: AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT });
+      yield* acts.AGENTS_MESSAGE(SENT);
+      yield* settled;
+
+      assert.deepEqual(
+        (held().at(-1)?.sending ?? []).map(({ clientKey, refused }) => [
+          clientKey,
+          refused?.failure,
+        ]),
+        [[SENT_KEY, AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT]],
+      );
+    }),
+);
+
 function signedInLocal(
   stateRoot: string,
   harness: Effect.Success<ReturnType<typeof queueFollowed>>,
@@ -2398,6 +2420,35 @@ it.effect(
       assert.deepEqual(
         { sent, sending: chat?.sending, landed: chat?.messages.some((each) => each.seq === 180) },
         { sent: 1, sending: undefined, landed: true },
+      );
+    }),
+);
+
+it.effect(
+  "a message refused before a Manager's chat answered a page is drawn with why, never lost",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ agentListed: () => AGENT });
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+      harness.answerChat({ failure: AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT });
+
+      yield* harness.acts.AGENTS_CHAT_SEND({
+        agentId: AGENT_ID,
+        clientKey: SENT_KEY,
+        text: "Plan my week",
+      });
+
+      yield* settled;
+      const sending = harness.managerChats().at(-1)?.[AGENT_ID]?.rows?.sending ?? [];
+
+      assert.deepEqual(
+        sending.map(({ clientKey, refused }) => [
+          clientKey,
+          refused !== undefined && "failure" in refused ? refused.failure : undefined,
+        ]),
+        [[SENT_KEY, AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT]],
       );
     }),
 );

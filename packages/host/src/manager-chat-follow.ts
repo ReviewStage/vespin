@@ -148,6 +148,8 @@ const encodeKeptSend = Schema.encodeSync(keptSendSchema);
 
 const UNSENT: ManagerChatRefusal = { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
+const NO_PAGE: AppManagerChat = { messages: [] };
+
 function keptSendOf(agentId: string, message: ManagerChatSending): KeptSend | undefined {
   const { clientKey, text, sentAt, threadRoot, attachments, refused = UNSENT } = message;
 
@@ -647,7 +649,9 @@ export function heldManagerChats(
     const redraw = (agentId: string) => {
       const chat = slice.rowsOf(agentId);
 
-      if (chat !== undefined) slice.lay(agentId, drawn(agentId, chat));
+      if (chat !== undefined || sendings.has(agentId)) {
+        slice.lay(agentId, drawn(agentId, chat ?? NO_PAGE));
+      }
     };
 
     const repliesLanded = (agentId: string, page: ManagerChatPageView) => {
