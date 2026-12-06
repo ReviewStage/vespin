@@ -1,6 +1,6 @@
 import type { Provider } from "computesdk";
 import { Clock, Effect, Layer } from "effect";
-import { computeSandbox } from "../compute-sandbox.js";
+import { type ComputeSandboxConfig, computeSandbox } from "../compute-sandbox.js";
 import { Sandbox, type SandboxService } from "../sandbox.js";
 import { SANDBOX_STATUS } from "../vocabulary.js";
 import {
@@ -24,7 +24,10 @@ export interface MemorySandbox {
   readonly exited: (commandId: string, code: number) => void;
 }
 
-export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
+export function memorySandbox(
+  hooks: MemorySandboxHooks = {},
+  config: Partial<ComputeSandboxConfig> = {},
+): MemorySandbox {
   const state: MemorySandboxState = {
     sandboxes: new Map(),
     made: [],
@@ -42,7 +45,7 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
 
   const clock = { now: () => Date.now() };
   const provider = memoryProvider({ state, hooks, now: () => clock.now() })({});
-  const service = computeSandbox(provider, { vcpus: MEMORY_VCPUS });
+  const service = computeSandbox(provider, { vcpus: MEMORY_VCPUS, ...config });
 
   return {
     layer: Layer.effect(
