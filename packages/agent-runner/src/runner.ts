@@ -456,6 +456,7 @@ const handToCli = Effect.fn("agent-runner/handToCli")(function* (
     yield* launch.sink.emit(move);
   }
 
+  if (!running) yield* launch.trace.prompted;
   yield* Queue.offer(launch.prompts, userMessage(prompt, content, running));
 });
 
