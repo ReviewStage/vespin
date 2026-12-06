@@ -728,6 +728,16 @@
       "flows": ["pull-request", "pull-request-files", "dms-pull-request-file"]
     },
     {
+      "paths": ["apps/mobile/src/host/fixture-host.ts"],
+      "flows": [
+        "home-first-read",
+        "lists-new-above",
+        "inbox-feed",
+        "inbox-feed-landing-focus",
+        "manager-chat-new-below"
+      ]
+    },
+    {
       "paths": [
         "apps/mobile/src/automations/",
         "apps/mobile/src/app/(app)/(tabs)/(automations)/",
