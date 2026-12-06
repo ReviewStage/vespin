@@ -265,10 +265,7 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   const offered = yield* hostedStoreOrUnavailable(
     markedUnconnected(
       userId,
-      withGeminiModels(
-        withCursorModels(offeredToAccount(read, fastOffer), cursor, cursorModels),
-        true,
-      ),
+      withGeminiModels(withCursorModels(offeredToAccount(read, fastOffer), cursor, cursorModels)),
       keys,
     ),
   );

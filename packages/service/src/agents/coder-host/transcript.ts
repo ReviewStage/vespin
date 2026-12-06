@@ -511,7 +511,7 @@ const withUsage = (
 
     const priced = usageOfTurns(rows, offered);
     const usage = priced === undefined || payer === null ? priced : { ...priced, payer };
-    const context = contextOf(held, routing, withGeminiModels(offered, true));
+    const context = contextOf(held, routing, withGeminiModels(offered));
 
     return {
       ...page,

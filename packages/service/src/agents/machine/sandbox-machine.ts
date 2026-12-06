@@ -155,6 +155,7 @@ import {
   repositorySandboxOver,
   runUnder,
   type SandboxRunner,
+  WORKSPACE_TO_AGENT,
 } from "./sandbox-checkout.js";
 import { fileProbeOf, probeFileAsk, uploadFileAsk } from "./sandbox-upload.js";
 
@@ -209,12 +210,6 @@ const LINK_TOOLS_DIRECTORY = `if [ -d ${SANDBOX_TOOLS_DIRECTORY_BEFORE_RENAME} ]
 
 const JOIN_DOCKER_GROUP = `if getent group docker > /dev/null && ! id -nG ${AGENT_USER} | grep -qw docker; then usermod -aG docker ${AGENT_USER}; fi`;
 
-const DRIVE_PNPM_STORE = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/.pnpm-store`;
-
-const OPEN_DRIVE_STORE = `if [ -d ${DRIVE_PNPM_STORE} ]; then chgrp --reference=${DRIVE_PNPM_STORE} ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}; chmod g+w ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}; fi`;
-
-const HAND_INSTALL_TO_AGENT = `if [ -d ${CODER.CHECKOUT_PATH}/node_modules ] && [ "$(stat -c %U ${CODER.CHECKOUT_PATH}/node_modules)" != ${AGENT_USER} ]; then find ${CODER.CHECKOUT_PATH} -mindepth 1 -maxdepth 1 ! -name .git -exec chown -R ${AGENT_USER} {} +; if [ -d ${DRIVE_PNPM_STORE} ]; then chown -R ${AGENT_USER} ${DRIVE_PNPM_STORE}; fi; fi`;
-
 function sharedCheckout(path: string): readonly string[] {
   return [
     `git config --system --get-all safe.directory 2>/dev/null | grep -Fxq ${path} || git config --system --add safe.directory ${path}`,
@@ -242,8 +237,6 @@ function readyScript(): string {
     `if [ -d ${NATIVE_SKILLS_PATH.UPLOAD} ]; then rm -rf ${NATIVE_SKILLS_PATH.INSTALLED} && mkdir -p $(dirname ${NATIVE_SKILLS_PATH.INSTALLED}) && mv ${NATIVE_SKILLS_PATH.UPLOAD} ${NATIVE_SKILLS_PATH.INSTALLED} && chown -R root:root ${NATIVE_SKILLS_PATH.INSTALLED} && chmod -R u=rwX,go=rX ${NATIVE_SKILLS_PATH.INSTALLED}; fi`,
     ...sharedCheckout(CODER.CHECKOUT_PATH),
     SHARE_DRIVE_REPOSITORIES,
-    OPEN_DRIVE_STORE,
-    HAND_INSTALL_TO_AGENT,
     ...LINK_SHARED_FILES,
     ...LINK_AGY_SESSIONS,
     `install -d -m 0755 $(dirname ${READIED_MARK}) && : > ${READIED_MARK}`,
@@ -844,7 +837,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         args: ["-c", SETUP_RUN_SCRIPT],
         cwd: CODER.CHECKOUT_PATH,
         env: setup.environment,
-        sudo: false,
+        user: AGENT_USER,
       });
 
       yield* recordedSetup(context, later, agent, opened, commandId, ranAt, setup);
@@ -867,6 +860,13 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
       yield* setUp(context, later, agent, opened, yield* setup);
     });
 
+  const workspaceHanded = (opened: SandboxRunning) =>
+    Effect.flatMap(api.run(opened, WORKSPACE_TO_AGENT), (ran) =>
+      ran.exitCode === 0
+        ? Effect.void
+        : Effect.fail(new CheckoutRefused({ reason: REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE })),
+    );
+
   const checkedOutIn = (
     context: Context.Context<DatabaseServices>,
     later: Option.Option<AfterResponse["Service"]>,
@@ -878,7 +878,10 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
       const userId = checkout.agent.userId;
       const github = repositoryCredentialOf(checkout.read);
       const sandbox = checkoutOver(context, opened, userId, { github }, github.fullName);
-      yield* writeAgentCredential(sandbox, github);
+      yield* Effect.all([workspaceHanded(opened), writeAgentCredential(sandbox, github)], {
+        concurrency: "unbounded",
+        discard: true,
+      });
       yield* checkedOutAs(checkout.agent, sandbox, checkout.read, from);
       yield* setUp(context, later, checkout.agent, opened, yield* checkout.setup);
     });
@@ -917,20 +920,21 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           ...(attempt.snapshot === undefined ? undefined : { snapshot: attempt.snapshot }),
           ...(attempt.drive === undefined ? undefined : { drive: attempt.drive }),
         },
-        checkout === undefined
-          ? undefined
-          : (opened) =>
-              runUnder(
-                run,
-                parent,
-                checkedOutIn(context, later, checkout, attempt.from, runningOf(opened)).pipe(
-                  Effect.tapError((failure) =>
-                    Effect.sync(() => {
-                      refused = failure;
-                    }),
-                  ),
-                ),
+        (opened) =>
+          runUnder(
+            run,
+            parent,
+            (checkout === undefined
+              ? workspaceHanded(runningOf(opened))
+              : checkedOutIn(context, later, checkout, attempt.from, runningOf(opened))
+            ).pipe(
+              Effect.tapError((failure) =>
+                Effect.sync(() => {
+                  if (failure instanceof CheckoutRefused) refused = failure;
+                }),
               ),
+            ),
+          ),
       ).pipe(
         Effect.provideService(Sandbox, api),
         Effect.mapError((failure) => refused ?? failure),
@@ -1132,7 +1136,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         );
       }).pipe(Effect.tapError(() => recordedSandboxBootFailed(agentSandboxName(ask.session)))),
 
-    resume: (found, agent, setup) =>
+    resume: (found, agent) =>
       Effect.gen(function* () {
         const legacy = found.name !== agentSandboxName(found.session);
 
@@ -1160,8 +1164,6 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           (yield* api.run({ name, running }, { command: "test", args: ["-e", READIED_MARK] }))
             .exitCode !== 0;
 
-        if ((created && driveKept) || remade) yield* setUpAgain(agent, { name, running }, setup);
-
         if (created || remade) {
           yield* agentRepositoryCopyStarted(agent.id, agent.userId, found.session);
         }
@@ -1169,16 +1171,15 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         return {
           place: sandboxPlace(found.session, name, running),
           created: (created && from === CREATED_FROM.IMAGE) || remade,
+          setUpDue: (created && driveKept) || remade,
         };
       }).pipe(Effect.tapError(() => recordedSandboxBootFailed(agentSandboxName(found.session)))),
 
-    checkOutMissing: (place, target, agent, setup) =>
+    checkOutMissing: (place, target, agent, setup, setUpDue) =>
       Effect.gen(function* () {
-        if (!hasRepository(agent)) return;
+        const restored = hasRepository(agent) && (yield* ownCheckoutRestored(place, target, agent));
 
-        if (yield* ownCheckoutRestored(place, target, agent)) {
-          yield* setUpAgain(agent, place, setup);
-        }
+        if (restored || setUpDue) yield* setUpAgain(agent, place, setup);
       }),
 
     launchRunner: (place, launch) =>

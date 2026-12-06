@@ -585,6 +585,7 @@ export type AppHistories = AppHeldById<DescriptionRevisionsAnswer>;
 export interface AppManagerChat extends ManagerChatPageView {
   readonly sending?: readonly ManagerChatSending[];
   readonly gaps?: readonly ManagerChatGap[];
+  readonly failed?: { readonly cause?: FailureFacts };
 }
 
 export interface ManagerChatGap {

@@ -397,6 +397,8 @@ export function pushSettledTurn(
     return Effect.void;
   }
 
+  if (turn.handOverRefused === true) return Effect.void;
+
   return Effect.gen(function* () {
     const found = yield* readAgentOfConversation(turn.userId, turn.conversationId);
 

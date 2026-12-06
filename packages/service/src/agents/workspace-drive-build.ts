@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { AGENT_USER } from "@repo/agent-runner/pins";
 import { workspaceDriveOwner } from "@repo/database/models/base-drive-repositories";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import {
@@ -21,7 +22,7 @@ import { Cause, DateTime, Duration, Effect, Option } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
 import { AgentImage } from "./coder-host/agent-image.js";
-import { firewallSessionOf } from "./machine/sandbox-checkout.js";
+import { firewallSessionOf, WORKSPACE_TO_AGENT } from "./machine/sandbox-checkout.js";
 import {
   COPY_OUTCOME,
   COPY_STATE,
@@ -141,9 +142,19 @@ const builderOpened = (workspaceId: string) =>
       tags: { [ORGANIZATION_TAG]: workspaceId },
       vcpus: SANDBOX_SIZE.VCPUS,
       env: {},
+      user: { name: AGENT_USER, homeFolders: [] },
     });
 
-    return { name, running: created.running } satisfies SandboxRunning;
+    const place = { name, running: created.running } satisfies SandboxRunning;
+    const handed = yield* api.run(place, WORKSPACE_TO_AGENT);
+
+    if (handed.exitCode !== 0) {
+      return yield* new SandboxUnavailable({
+        detail: "the drive was not handed to the agent's user",
+      });
+    }
+
+    return place;
   });
 
 const PRUNE_SCRIPT = [

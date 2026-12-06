@@ -56,7 +56,7 @@ import {
 import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
-import { MessageWashProvider, PictureSetProvider } from "./held-menu.js";
+import { PictureSetProvider } from "./held-menu.js";
 import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js";
 import { useRowSwipes } from "./list-row.js";
 import { AgentTile, FailedMark, TaskStatusMark } from "./marks.js";
@@ -540,7 +540,7 @@ function FeedHead({
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
-  const asks = need !== undefined || reminder !== undefined;
+  const asks = reminder !== undefined;
 
   return (
     <VStack alignment="leading" spacing={0}>
@@ -674,7 +674,6 @@ export function FeedCard({
   const body = [
     padding({ top: SPACE_OFF_GRID.S2_5 }),
     frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-    ...(need === undefined ? [] : [background(colors.ATTENTION_WASH)]),
   ];
 
   return (
@@ -687,45 +686,43 @@ export function FeedCard({
         need={need}
         reminder={reminder}
       />
-      <MessageWashProvider color={need === undefined ? undefined : colors.ATTENTION_WASH}>
-        <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5} modifiers={body}>
-          {root === undefined ? null : <MessageView message={root} head {...drawing} />}
-          {(root?.after ?? []).map((event) => (
-            <EventLine key={event.key} event={event} />
-          ))}
-          {earlier === 0 ? null : (
-            <WordsLine>
-              <Button
-                onPress={onOpenThread}
+      <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5} modifiers={body}>
+        {root === undefined ? null : <MessageView message={root} head {...drawing} />}
+        {(root?.after ?? []).map((event) => (
+          <EventLine key={event.key} event={event} />
+        ))}
+        {earlier === 0 ? null : (
+          <WordsLine>
+            <Button
+              onPress={onOpenThread}
+              modifiers={[
+                buttonStyle("plain"),
+                accessibilityAddTraits(["isLink"]),
+                accessibilityHint(EARLIER_HINT),
+              ]}
+            >
+              <Text
                 modifiers={[
-                  buttonStyle("plain"),
-                  accessibilityAddTraits(["isLink"]),
-                  accessibilityHint(EARLIER_HINT),
+                  font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
+                  foregroundStyle(colors.TEXT_MUTED),
                 ]}
               >
-                <Text
-                  modifiers={[
-                    font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
-                    foregroundStyle(colors.TEXT_MUTED),
-                  ]}
-                >
-                  {earlierRepliesWords(earlier)}
-                </Text>
-              </Button>
-            </WordsLine>
-          )}
-          {replies.map((reply, at) => (
-            <VStack key={reply.id} alignment="leading" spacing={SPACE_OFF_GRID.S2_5}>
-              {at === newAt ? <NewRule /> : null}
-              <MessageView message={reply} head {...drawing} />
-              {(reply.after ?? []).map((event) => (
-                <EventLine key={event.key} event={event} />
-              ))}
-            </VStack>
-          ))}
-          {foot === undefined ? null : <CardFoot key={row} foot={foot} />}
-        </VStack>
-      </MessageWashProvider>
+                {earlierRepliesWords(earlier)}
+              </Text>
+            </Button>
+          </WordsLine>
+        )}
+        {replies.map((reply, at) => (
+          <VStack key={reply.id} alignment="leading" spacing={SPACE_OFF_GRID.S2_5}>
+            {at === newAt ? <NewRule /> : null}
+            <MessageView message={reply} head {...drawing} />
+            {(reply.after ?? []).map((event) => (
+              <EventLine key={event.key} event={event} />
+            ))}
+          </VStack>
+        ))}
+        {foot === undefined ? null : <CardFoot key={row} foot={foot} />}
+      </VStack>
     </VStack>
   );
 }

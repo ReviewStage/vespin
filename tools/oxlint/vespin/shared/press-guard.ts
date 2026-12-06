@@ -1,10 +1,8 @@
 import { matchesGlob } from "node:path";
 
-import { repositoryPathOf } from "./repository-path.ts";
+import { repositoryPathOf, UI_PACKAGE } from "./repository-path.ts";
 
 export const PRESS_GUARD_RULE = "vespin/no-raw-press-outside-ui";
-
-const UI_PACKAGE = "packages/ui/";
 
 export const RAW_CONTROL_ELEMENTS: ReadonlySet<string> = new Set([
   "button",

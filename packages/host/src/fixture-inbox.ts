@@ -730,11 +730,15 @@ const INVITES_ITEMS: readonly InboxItem[] = [
             attachmentId: RECORDED.PICTURE,
             name: "invite-page.png",
             mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+            width: 320,
+            height: 180,
           },
           {
             attachmentId: RECORDED.SCREENSHOT,
             name: "invite-settings.png",
             mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+            width: 390,
+            height: 560,
           },
         ],
       },
@@ -815,6 +819,8 @@ const DIGEST_ITEMS: readonly InboxItem[] = [
             attachmentId: DIGEST_PICTURE,
             name: "Picture 1",
             mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+            width: 320,
+            height: 180,
           },
         ],
       },
@@ -2680,6 +2686,33 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
 
 const MANAGER_CHAT: AppManagerChat = {
   messages: [
+    {
+      id: "f2b8d415",
+      clientKey: "fixture-manager-chat-f2b8d415",
+      seq: 8,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ADA.userId,
+      authorName: ADA.name,
+      text: "Merge it, the dialog looks right.",
+      attachments: [],
+      threadRoot: MANAGER_THREAD_ROOT,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      inboxMessageId: fixtureId(621),
+      answers: { ask: fixtureId(620), reply: INBOX_REPLY.CHOSE, choices: ["Merge now"] },
+      createdAt: MANAGER_STARTED + 8 * MINUTE,
+      editedAt: null,
+      reactions: [
+        {
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          count: 1,
+          reacted: false,
+          by: ["Release manager"],
+          byUserIds: [""],
+        },
+      ],
+    },
     {
       id: "e0a7c3d9",
       clientKey: "fixture-manager-chat-e0a7c3d9",

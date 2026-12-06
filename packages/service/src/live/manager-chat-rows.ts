@@ -1,9 +1,10 @@
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
+import { chatColumns, chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
+import type { InboxAnswers } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_REACTION,
@@ -41,8 +42,8 @@ function reactionListOf<Value>(
         min(${managerChatReaction.emoji}) as emoji,
         min(${managerChatReaction.createdAt}) as given_at
       from ${managerChatReaction}
-      where ${managerChatReaction.agentId} = ${managerChatMessage.agentId}
-        and ${managerChatReaction.messageId} = ${managerChatMessage.id}
+      where ${managerChatReaction.agentId} = ${chatColumns.agentId}
+        and ${managerChatReaction.messageId} = ${chatColumns.id}
       group by ${managerChatReaction.kind}
     ) as given
     order by array_position(${REACTION_ORDER}, given.kind), given.given_at, given.kind
@@ -71,8 +72,8 @@ function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof
       left join ${user} on ${user.id} = ${managerChatReaction.reactorUserId}
       left join ${agentTable} on ${agentTable.id} = ${managerChatReaction.agentId}
         and ${managerChatReaction.reactorUserId} is null
-      where ${managerChatReaction.agentId} = ${managerChatMessage.agentId}
-        and ${managerChatReaction.messageId} = ${managerChatMessage.id}
+      where ${managerChatReaction.agentId} = ${chatColumns.agentId}
+        and ${managerChatReaction.messageId} = ${chatColumns.id}
         and ${managerChatReaction.reactorUserId} is distinct from ${userId}
     ) as giver
     where giver.place <= ${sql.raw(String(MANAGER_CHAT_REACTION_NAMES))}
@@ -82,26 +83,27 @@ function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof
 
 export const SLACK_MIRRORED = sql<boolean>`exists (
   select 1 from ${slackAgentThread}
-  where ${slackAgentThread.agentId} = ${managerChatMessage.agentId}
-    and ${slackAgentThread.chatRoot} = ${managerChatMessage.id}
+  where ${slackAgentThread.agentId} = ${chatColumns.agentId}
+    and ${slackAgentThread.chatRoot} = ${chatColumns.id}
 )`;
 
 export function managerChatMessageColumns(userId: string) {
   return {
     columns: {
-      id: managerChatMessage.id,
-      seq: sql<number>`(${managerChatMessage.seq})::float8`,
-      clientKey: managerChatMessage.clientKey,
-      authorKind: managerChatMessage.authorKind,
-      authorUserId: managerChatMessage.authorUserId,
-      authorName: managerChatMessage.authorName,
-      text: managerChatMessage.text,
-      attachments: sql<readonly ManagerChatAttachment[]>`${managerChatMessage.attachments}`,
-      threadRoot: managerChatMessage.threadRoot,
-      broadcast: managerChatMessage.broadcast,
-      turnId: sql<string | null>`${managerChatMessage.turnId}`,
-      lineId: sql<string | null>`${managerChatMessage.lineId}`,
-      inboxMessageId: sql<string | null>`${managerChatMessage.inboxMessageId}`,
+      id: chatColumns.id,
+      seq: sql<number>`(${chatColumns.seq})::float8`,
+      clientKey: chatColumns.clientKey,
+      authorKind: chatColumns.authorKind,
+      authorUserId: chatColumns.authorUserId,
+      authorName: chatColumns.authorName,
+      text: chatColumns.text,
+      attachments: sql<readonly ManagerChatAttachment[]>`${chatColumns.attachments}`,
+      threadRoot: chatColumns.threadRoot,
+      broadcast: chatColumns.broadcast,
+      turnId: sql<string | null>`${chatColumns.turnId}`,
+      lineId: sql<string | null>`${chatColumns.lineId}`,
+      inboxMessageId: sql<string | null>`${chatColumns.inboxMessageId}`,
+      answers: sql<InboxAnswers | null>`${inboxMessage.answers}`,
       reactionKinds: reactionListOf<string>(userId, REACTION_LIST.KINDS),
       reactionCounts: reactionListOf<number>(userId, REACTION_LIST.COUNTS),
       reactionsReacted: reactionListOf<boolean>(userId, REACTION_LIST.REACTED),
@@ -110,13 +112,13 @@ export function managerChatMessageColumns(userId: string) {
       reactorNames: reactorListOf(userId, REACTOR_LIST.NAMES),
       reactorUserIds: reactorListOf(userId, REACTOR_LIST.USER_IDS),
     },
-    instants: { createdAt: managerChatMessage.createdAt, editedAt: managerChatMessage.editedAt },
+    instants: { createdAt: chatColumns.createdAt, editedAt: chatColumns.editedAt },
   } as const;
 }
 
-const reply = alias(managerChatMessage, "reply");
+const reply = chatColumnsOf(alias(inboxMessage, "reply"));
 
-const REPLIES = sql`${managerChatMessage} as ${sql.identifier("reply")}`;
+const REPLIES = sql`${inboxMessage} as ${sql.identifier("reply")}`;
 
 const REPLIER_LIST = {
   KINDS: "kind",
@@ -136,8 +138,8 @@ function replierListOf<Value>(field: (typeof REPLIER_LIST)[keyof typeof REPLIER_
         min(${reply.seq}) as first,
         floor(extract(epoch from (min(${reply.createdAt}) at time zone 'UTC')) * 1000)::float8 as first_at
       from ${REPLIES}
-      where ${reply.agentId} = ${managerChatMessage.agentId}
-        and ${reply.threadRoot} = ${managerChatMessage.id}
+      where ${reply.agentId} = ${chatColumns.agentId}
+        and ${reply.threadRoot} = ${chatColumns.id}
       group by case
         when ${reply.authorKind} = ${MANAGER_CHAT_AUTHOR.AGENT} then ''
         else coalesce(${reply.authorUserId}, ${reply.authorName})
@@ -168,8 +170,8 @@ export function managerChatThreadColumns(summarized: boolean) {
     columns: {
       replyCount: sql<number | null>`(
         select count(*)::int from ${REPLIES}
-        where ${reply.agentId} = ${managerChatMessage.agentId}
-          and ${reply.threadRoot} = ${managerChatMessage.id}
+        where ${reply.agentId} = ${chatColumns.agentId}
+          and ${reply.threadRoot} = ${chatColumns.id}
       )`,
       replierKinds: replierListOf<ManagerChatAuthor>(REPLIER_LIST.KINDS),
       replierUserIds: replierListOf<string | null>(REPLIER_LIST.USER_IDS),
@@ -177,8 +179,8 @@ export function managerChatThreadColumns(summarized: boolean) {
       replierFirstAts: replierListOf<number>(REPLIER_LIST.FIRST_ATS),
       askedReplyIds: sql<string[]>`array(
         select ${reply.id} from ${REPLIES}
-        where ${reply.agentId} = ${managerChatMessage.agentId}
-          and ${reply.threadRoot} = ${managerChatMessage.id}
+        where ${reply.agentId} = ${chatColumns.agentId}
+          and ${reply.threadRoot} = ${chatColumns.id}
           and exists (
             select 1 from ${inboxItem}
             where ${inboxItem.agentId} = ${reply.agentId} and ${inboxItem.key} = ${reply.id}
@@ -189,8 +191,8 @@ export function managerChatThreadColumns(summarized: boolean) {
     instants: {
       lastReplyAt: sql<Date | null>`(
         select max(${reply.createdAt}) from ${REPLIES}
-        where ${reply.agentId} = ${managerChatMessage.agentId}
-          and ${reply.threadRoot} = ${managerChatMessage.id}
+        where ${reply.agentId} = ${chatColumns.agentId}
+          and ${reply.threadRoot} = ${chatColumns.id}
       )`,
     },
   } as const;

@@ -175,6 +175,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           newest.messages.map(({ clientKey: _key, ...message }) => message),
           held.map((message) => ({
             ...message,
+            answers: null,
             attachments: [...message.attachments],
             createdAt: message.createdAt.getTime(),
             editedAt: message.editedAt?.getTime() ?? null,

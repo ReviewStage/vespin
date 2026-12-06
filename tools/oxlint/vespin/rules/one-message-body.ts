@@ -1,13 +1,7 @@
 import { defineRule } from "@oxlint/plugins";
-import {
-  BODY_DRAWERS,
-  BODY_PARTS,
-  BODY_ROWS,
-  BODY_WORDS,
-  isBodyExemptFile,
-  isBodyModule,
-} from "../shared/message-body-guard.ts";
-import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
+import { BODY_DRAWERS, BODY_PARTS, BODY_ROWS, BODY_WORDS } from "../shared/message-body-guard.ts";
+import { isSpecifierOf, repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
+import { isTestOrSupportFile } from "../shared/test-guard.ts";
 
 export const oneMessageBodyRule = defineRule({
   meta: {
@@ -34,7 +28,7 @@ export const oneMessageBodyRule = defineRule({
         if (
           !TYPESCRIPT_SOURCE.test(file) ||
           BODY_DRAWERS[file] !== undefined ||
-          isBodyExemptFile(file)
+          isTestOrSupportFile(file)
         ) {
           return false;
         }
@@ -56,12 +50,12 @@ export const oneMessageBodyRule = defineRule({
               ? specifier.imported.name
               : String(specifier.imported.value);
           const row = BODY_ROWS.get(part);
-          if (row !== undefined && isBodyModule(source, row)) rows.set(specifier.local.name, part);
+          if (row !== undefined && isSpecifierOf(source, row)) rows.set(specifier.local.name, part);
           const word = BODY_WORDS.get(part);
-          if (word !== undefined && isBodyModule(source, word))
+          if (word !== undefined && isSpecifierOf(source, word))
             words.set(specifier.local.name, part);
           const from = BODY_PARTS.get(part);
-          if (from === undefined || !isBodyModule(source, from)) continue;
+          if (from === undefined || !isSpecifierOf(source, from)) continue;
           context.report({ node: specifier, messageId: "partOutsideBody", data: { part } });
         }
       },
@@ -70,7 +64,7 @@ export const oneMessageBodyRule = defineRule({
         if (node.property.type !== "Identifier") return;
         const source = namespaces.get(node.object.name);
         const from = BODY_PARTS.get(node.property.name);
-        if (source === undefined || from === undefined || !isBodyModule(source, from)) return;
+        if (source === undefined || from === undefined || !isSpecifierOf(source, from)) return;
         context.report({ node, messageId: "partOutsideBody", data: { part: node.property.name } });
       },
       JSXOpeningElement(node) {
@@ -89,7 +83,7 @@ export const oneMessageBodyRule = defineRule({
         if (node.object.type !== "JSXIdentifier") return;
         const source = namespaces.get(node.object.name);
         const from = BODY_PARTS.get(node.property.name);
-        if (source === undefined || from === undefined || !isBodyModule(source, from)) return;
+        if (source === undefined || from === undefined || !isSpecifierOf(source, from)) return;
         context.report({ node, messageId: "partOutsideBody", data: { part: node.property.name } });
       },
     };

@@ -42,7 +42,12 @@ function keptImage(
 ): Effect.Effect<KeptImage, TaskStoreFailure | BlobStoreFailure, DatabaseServices> {
   return Effect.map(
     keepPictureNote(target, new Uint8Array(Buffer.from(file.data, "base64"))),
-    (note): KeptImage => ("picture" in note ? { id: note.picture.id } : { omitted: note.omitted }),
+    (note): KeptImage => {
+      if (!("picture" in note)) return { omitted: note.omitted };
+      const { id, width, height } = note.picture;
+
+      return { id, width, height };
+    },
   );
 }
 

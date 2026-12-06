@@ -651,6 +651,7 @@ function ChannelSaid({
               key: picture.key,
               source: picture.url ?? saidSource(drawing, picture.pictureId),
               alt: picture.name,
+              size: picture.size,
               onRetry:
                 picture.pictureId === undefined ? undefined : retryOf(drawing, picture.pictureId),
             }))}
@@ -669,6 +670,11 @@ function ChannelSaid({
           />
         ))}
       </HeldLeadProvider>
+      {item.answer === undefined ? null : (
+        <InlineHost matchContents={{ vertical: true }}>
+          <MessageAnswer message={item.answer} />
+        </InlineHost>
+      )}
       {inboxReply === undefined ? null : (
         <InboxReplyBody reply={inboxReply} at={item.at} width={width} drawing={drawing} />
       )}
@@ -1783,6 +1789,7 @@ function ShownMediaView({
           source={source}
           alt={shown.label}
           caption={shown.caption}
+          size={shown.size}
           onRetry={onRetry}
         />
       );
@@ -2009,6 +2016,7 @@ function LineSaid({
             key: picture.key,
             source: picture.url ?? saidSource(drawing, picture.pictureId),
             alt: picture.name,
+            size: picture.size,
             onRetry:
               picture.pictureId === undefined ? undefined : retryOf(drawing, picture.pictureId),
           }))}

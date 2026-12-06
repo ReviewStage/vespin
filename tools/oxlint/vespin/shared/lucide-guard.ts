@@ -1,14 +1,8 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const PLUGIN_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+import { readPluginFile } from "./repository-path.ts";
 
 export const LUCIDE_GUARD_RULE = "vespin/no-lucide-outside-door";
 
 const DOOR_DIRECTORY = "packages/ui/src/icons/";
-
-const BASELINE_FILE = path.join(PLUGIN_DIRECTORY, "lucide-baseline.json");
 
 export function isLucideModule(specifier: unknown): boolean {
   return typeof specifier === "string" && /^lucide-react(?:\/|$)/u.test(specifier);
@@ -36,5 +30,5 @@ function parseBaseline(text: string): ReadonlyMap<string, number> {
 }
 
 export const LUCIDE_BASELINE: ReadonlyMap<string, number> = parseBaseline(
-  readFileSync(BASELINE_FILE, "utf8"),
+  readPluginFile("lucide-baseline.json"),
 );

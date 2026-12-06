@@ -178,6 +178,7 @@ function asUserCommand(
 type Hooks = {
   onStart?: ((command: FakeCommand) => Promise<void>) | undefined;
   onStop?: ((sessionId: string) => Promise<void>) | undefined;
+  onWrite?: ((files: ReadonlyMap<string, string>) => void) | undefined;
   runExit?: ((args: readonly string[]) => number) | undefined;
   runStdout?: ((args: readonly string[]) => string | undefined) | undefined;
   onRun?:
@@ -499,7 +500,9 @@ export function runnerSandboxApi() {
       assert.equal(new Headers(init.headers).get("content-type"), "application/gzip");
 
       if (!Predicate.isString(init.body)) {
-        uploads.push(untar(new Uint8Array(await new Response(init.body).arrayBuffer())));
+        const files = untar(new Uint8Array(await new Response(init.body).arrayBuffer()));
+        uploads.push(files);
+        hooks.onWrite?.(files);
       }
 
       return Response.json({});

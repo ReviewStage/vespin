@@ -6,10 +6,10 @@ import {
   ARCHIVE_COLUMNS,
   ARCHIVE_WRITERS,
   isStoreModule,
-  isTestFile,
   WRITE_METHODS,
 } from "../shared/archive-write-guard.ts";
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
+import { isTestOrSupportFile } from "../shared/test-guard.ts";
 
 function keyName(property: ESTree.ObjectExpression["properties"][number]): string | undefined {
   if (property.type !== "Property" || property.computed) return undefined;
@@ -39,7 +39,9 @@ export const archiveThroughAgentChangeRule = defineRule({
       before() {
         const file = repositoryPathOf(context.filename);
         return (
-          TYPESCRIPT_SOURCE.test(file) && ARCHIVE_ALLOWED[file] === undefined && !isTestFile(file)
+          TYPESCRIPT_SOURCE.test(file) &&
+          ARCHIVE_ALLOWED[file] === undefined &&
+          !isTestOrSupportFile(file)
         );
       },
       ImportDeclaration(node) {
