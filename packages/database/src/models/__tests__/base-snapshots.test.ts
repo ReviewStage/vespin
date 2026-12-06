@@ -7,6 +7,7 @@ import { getTestDB } from "../../testing/index.js";
 import {
   type BaseSnapshotKey,
   baseSnapshotBuildFailed,
+  baseSnapshotBuildOf,
   baseSnapshotBuilt,
   baseSnapshotExpired,
   claimBaseSnapshotBuild,
@@ -116,9 +117,18 @@ it.layer(getTestDB())("a base snapshot", (it) => {
 
       assert.deepEqual(yield* chosenId(key), Option.none());
 
-      yield* baseSnapshotBuildFailed(key, claimedAt, yield* DateTime.nowAsDate);
+      yield* baseSnapshotBuildFailed(
+        key,
+        claimedAt,
+        yield* DateTime.nowAsDate,
+        "provisioning exited 1",
+      );
 
       assert.deepEqual(yield* chosenId(key), Option.none());
+      assert.deepEqual(
+        Option.map(yield* baseSnapshotBuildOf(key), ({ state, failure }) => ({ state, failure })),
+        Option.some({ state: "failed", failure: "provisioning exited 1" }),
+      );
       assert.equal((yield* claimed(key)).won, false);
     }),
   );

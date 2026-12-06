@@ -46,6 +46,7 @@ import {
   SandboxGone,
   type SandboxIds,
   SandboxNameTaken,
+  SandboxPlanLimit,
   type SandboxStatus,
   type SandboxTarget,
   SandboxUnavailable,
@@ -86,6 +87,27 @@ const AnsweredSchema = Schema.Struct({
 });
 
 const answeredOf = Schema.decodeUnknownOption(AnsweredSchema);
+
+const ClassifiedSchema = Schema.Struct({
+  code: Schema.optionalKey(Schema.String),
+  retryable: Schema.optionalKey(Schema.Boolean),
+});
+
+type Classified = typeof ClassifiedSchema.Type;
+
+const classifiedOf = Schema.decodeUnknownOption(ClassifiedSchema);
+
+const PLAN_LIMIT_CODES: ReadonlySet<string> = new Set([
+  "quota_exceeded",
+  "credit_exhausted",
+  "spend_limit_reached",
+  "subscription_required",
+  "payment_method_required",
+  "payment_failed",
+  "template_limit",
+  "template_not_allowed",
+  "spec_not_allowed",
+]);
 
 const takenOf = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
 
@@ -140,6 +162,8 @@ class Refused extends Data.TaggedError("Refused")<{
   readonly call: SandboxCall;
   readonly status?: number;
   readonly detail?: string;
+  readonly code?: string;
+  readonly retryable?: boolean;
 }> {}
 
 function said(text: string): string {
@@ -171,6 +195,30 @@ function answeredStatus(cause: unknown): number | undefined {
   return written === undefined ? undefined : Number(written);
 }
 
+function causeChain(cause: unknown): readonly unknown[] {
+  const chain: unknown[] = [cause];
+
+  while (chain.length < CAUSE_DEPTH) {
+    const at = chain.at(-1);
+
+    if (!(at instanceof Error) || at.cause === undefined) break;
+    chain.push(at.cause);
+  }
+
+  return chain;
+}
+
+function classifiedBy(cause: unknown): Classified {
+  const said = causeChain(cause).map((each) => Option.getOrUndefined(classifiedOf(each)));
+  const code = said.find((each) => each?.code !== undefined)?.code;
+  const retryable = said.find((each) => each?.retryable !== undefined)?.retryable;
+
+  return {
+    ...(code === undefined ? undefined : { code }),
+    ...(retryable === undefined ? undefined : { retryable }),
+  };
+}
+
 function refusedBy(call: SandboxCall, cause: unknown): Refused {
   if (cause instanceof Refused) return cause;
   const status = answeredStatus(cause);
@@ -179,6 +227,7 @@ function refusedBy(call: SandboxCall, cause: unknown): Refused {
     call,
     ...(status === undefined ? undefined : { status }),
     detail: causeDetail(cause),
+    ...classifiedBy(cause),
   });
 }
 
@@ -199,9 +248,18 @@ function neutralOf(refusal: Refused): SandboxError {
 
   if (status === ANSWERED.ENDING && ENDING_SAID.test(detail)) return new SandboxEnding({ call });
 
+  if (refusal.code !== undefined && PLAN_LIMIT_CODES.has(refusal.code)) {
+    return new SandboxPlanLimit({
+      call,
+      code: refusal.code,
+      ...(refusal.detail === undefined ? undefined : { detail: refusal.detail }),
+    });
+  }
+
   const retryable =
-    status !== undefined &&
-    (status === ANSWERED.TOO_MANY_REQUESTS || status >= ANSWERED.SERVER_ERROR);
+    refusal.retryable ??
+    (status !== undefined &&
+      (status === ANSWERED.TOO_MANY_REQUESTS || status >= ANSWERED.SERVER_ERROR));
 
   return new SandboxUnavailable({
     call,

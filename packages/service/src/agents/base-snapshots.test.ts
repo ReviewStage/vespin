@@ -7,9 +7,9 @@ import { readyBaseSnapshotFor } from "@repo/database/models/base-snapshots";
 import { getTestDB } from "@repo/database/testing";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { Sandbox } from "@repo/sandbox";
-import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
+import { MEMORY_CALL, MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Predicate } from "effect";
 import type { TestContext } from "vitest";
 import { agentImageFromDirectory } from "./base-snapshots.js";
 import {
@@ -132,6 +132,45 @@ it.layer(getTestDB())("an agent's expired base snapshot", (it) => {
       const rebuilt = yield* builtFor(image);
 
       assert.notEqual(rebuilt, expired);
+    }),
+  );
+});
+
+it.layer(getTestDB())("an agent's refused base snapshot", (it) => {
+  it.effect("fails the open waiting on it with the provider's reason", (t) =>
+    Effect.gen(function* () {
+      const sandbox = memorySandbox({
+        refuse: (call) =>
+          call === MEMORY_CALL.CREATE
+            ? {
+                status: 429,
+                message: "monthly quota used",
+                code: "quota_exceeded",
+                retryable: false,
+              }
+            : undefined,
+      });
+
+      const image = yield* imageOf(yield* deployed(t, "refused"), sandbox);
+      let waited = yield* Effect.flip(image.base(SANDBOX_SIZE.VCPUS));
+
+      for (
+        let poll = 0;
+        poll < BUILD_POLLS && Predicate.isTagged(waited, "ImageNotReady");
+        poll += 1
+      ) {
+        yield* Effect.yieldNow;
+        waited = yield* Effect.flip(image.base(SANDBOX_SIZE.VCPUS));
+      }
+
+      assert.equal(waited._tag, "SandboxUnavailable");
+      assert.equal("retryable" in waited && waited.retryable, false);
+      assert.equal(
+        waited.message.includes(
+          "the sandbox image could not be built: the sandbox provider refused: plan limit (`quota_exceeded`)",
+        ),
+        true,
+      );
     }),
   );
 });
