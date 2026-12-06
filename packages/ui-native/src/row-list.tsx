@@ -86,7 +86,7 @@ import {
   stackScrollEdge,
 } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
-import type { LongPressGroup } from "./list-row.js";
+import { type LongPressGroup, ROW_HEAD_LOOK } from "./list-row.js";
 import { Avatar, RepositoryPicture, ToneGlyph } from "./marks.js";
 import { type ListNarrowing, NewAbovePill, useListNewAbove } from "./new-above.js";
 import { OFFLINE_READ, useServiceReached } from "./offline-read-model.js";
@@ -149,6 +149,12 @@ const HEADER_VERTICAL = {
   [SECTION_LOOK.GROUP]: ROW_INSET.VERTICAL,
   [SECTION_LOOK.HOME]: SPACE.S3,
 } as const satisfies Record<SectionLook, number>;
+
+const HEADER_GAP = {
+  [SECTION_LOOK.CAPTION]: { lead: SPACE_OFF_GRID.S2_5, parts: GLYPH_GAP.REGULAR },
+  [SECTION_LOOK.GROUP]: { lead: SPACE_OFF_GRID.S2_5, parts: GLYPH_GAP.REGULAR },
+  [SECTION_LOOK.HOME]: { lead: ROW_HEAD_LOOK.AGENTS.gap, parts: SPACE.S2 },
+} as const satisfies Record<SectionLook, { readonly lead: number; readonly parts: number }>;
 
 const HEADER_TYPE = {
   [SECTION_LOOK.CAPTION]: { style: TYPE_ROLE.GROUP_HEADER, weight: "medium" },
@@ -725,13 +731,12 @@ function GroupHeader({
     accessibilityAddTraits(["isHeader"]),
   ];
 
+  const gaps = HEADER_GAP[sidebar ? SECTION_LOOK.GROUP : look];
+  const leadGap = leadColumn === undefined ? gaps.parts : gaps.lead;
+
   if (stacked && !sidebar) {
     const under =
-      leadColumn !== undefined
-        ? leadWidth + SPACE_OFF_GRID.S2_5
-        : lead === null
-          ? 0
-          : glyphSize + GLYPH_GAP.REGULAR;
+      leadColumn !== undefined ? leadWidth + leadGap : lead === null ? 0 : glyphSize + leadGap;
 
     const endLine = toned !== null || figures !== null || chevronMark !== null || endRoom;
 
@@ -741,7 +746,7 @@ function GroupHeader({
         spacing={SPACE.S1}
         modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }), ...whole]}
       >
-        <HStack spacing={leadColumn === undefined ? GLYPH_GAP.REGULAR : SPACE_OFF_GRID.S2_5}>
+        <HStack spacing={leadGap}>
           {leadColumn === undefined ? (
             lead
           ) : (
@@ -751,7 +756,7 @@ function GroupHeader({
         </HStack>
         {endLine ? (
           <HStack
-            spacing={GLYPH_GAP.REGULAR}
+            spacing={gaps.parts}
             modifiers={[
               padding({ leading: under, trailing: endRoom ? ADD_TARGET.WIDTH : 0 }),
               frame({ minHeight: endRoom ? ADD_TARGET.HEIGHT : 0 }),
@@ -768,8 +773,8 @@ function GroupHeader({
   }
 
   return (
-    <HStack spacing={GLYPH_GAP.REGULAR} modifiers={whole}>
-      <HStack spacing={leadColumn === undefined ? GLYPH_GAP.REGULAR : SPACE_OFF_GRID.S2_5}>
+    <HStack spacing={gaps.parts} modifiers={whole}>
+      <HStack spacing={leadGap}>
         {leadColumn === undefined ? (
           lead
         ) : (

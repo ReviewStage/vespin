@@ -921,7 +921,10 @@ export function RowHead({
 
   const line = (
     <HStack spacing={SPACE_OFF_GRID.S2_5} alignment={stacked ? "top" : "center"}>
-      <HStack spacing={look.gap} alignment={stacked ? "top" : "center"}>
+      <HStack
+        spacing={system ? ROW_HEAD_LOOK.HOME.gap : look.gap}
+        alignment={stacked ? "top" : "center"}
+      >
         {led}
         {named}
       </HStack>
