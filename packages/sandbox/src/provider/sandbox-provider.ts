@@ -17,12 +17,15 @@ const SANDBOX_PROVIDERS = {
       ),
     lifetime: SANDBOX_UNEXTENDED_LIFETIME,
     ids: SANDBOX_IDS.LABELED,
+    vcpus: 2,
   },
 } as const;
 
 export type SandboxProviderKey = keyof typeof SANDBOX_PROVIDERS;
 
 export const ACTIVE_SANDBOX_PROVIDER: SandboxProviderKey = "vercel";
+
+export const ACTIVE_SANDBOX_VCPUS: number = SANDBOX_PROVIDERS[ACTIVE_SANDBOX_PROVIDER].vcpus;
 
 export function activeSandboxLayer(): Layer.Layer<Sandbox> {
   const entry: (typeof SANDBOX_PROVIDERS)[SandboxProviderKey] =
@@ -33,6 +36,7 @@ export function activeSandboxLayer(): Layer.Layer<Sandbox> {
       name: ACTIVE_SANDBOX_PROVIDER,
       lifetime: entry.lifetime,
       ids: entry.ids,
+      vcpus: entry.vcpus,
     }),
   );
 }

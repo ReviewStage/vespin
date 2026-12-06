@@ -1,4 +1,4 @@
-import { SANDBOX_SIZE, SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/features/sandbox-size";
+import { SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/features/sandbox-size";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -41,22 +41,26 @@ const upsertVcpus = SqlSchema.void({
     ),
 });
 
-export function readWorkspaceSandboxVcpus(organizationId: string): SizeEffect<SandboxVcpus> {
+export function readWorkspaceSandboxVcpus(
+  organizationId: string,
+  unchosen: SandboxVcpus,
+): SizeEffect<SandboxVcpus> {
   return Effect.map(
     findVcpus(organizationId),
-    Option.match({ onNone: () => SANDBOX_SIZE.VCPUS, onSome: (row) => row.vcpus }),
+    Option.match({ onNone: () => unchosen, onSome: (row) => row.vcpus }),
   );
 }
 
 export function workspaceSandboxVcpusOf(
   organizationIds: readonly string[],
+  unchosen: SandboxVcpus,
 ): SizeEffect<(organizationId: string) => SandboxVcpus> {
-  if (organizationIds.length === 0) return Effect.succeed(() => SANDBOX_SIZE.VCPUS);
+  if (organizationIds.length === 0) return Effect.succeed(() => unchosen);
 
   return Effect.map(findAllVcpus([...new Set(organizationIds)]), (rows) => {
     const chosen = new Map(rows.map((row) => [row.organizationId, row.vcpus]));
 
-    return (organizationId) => chosen.get(organizationId) ?? SANDBOX_SIZE.VCPUS;
+    return (organizationId) => chosen.get(organizationId) ?? unchosen;
   });
 }
 
