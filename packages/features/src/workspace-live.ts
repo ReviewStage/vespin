@@ -108,8 +108,7 @@ function workspaceOfLiveRow(
 
   const inviterName = row.inviterName ?? null;
 
-  const pictureUrl =
-    row.photoVersion === null && row.own ? pinnedPictureUrl(row.ownerImage) : undefined;
+  const pictureUrl = row.photoVersion === null ? pinnedPictureUrl(row.ownerImage) : undefined;
 
   return {
     id: row.id,
