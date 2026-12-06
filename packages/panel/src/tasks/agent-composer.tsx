@@ -118,7 +118,6 @@ export function ComposerCard({
 }
 
 interface ComposerAnswer {
-  readonly over?: ReactNode;
   readonly question: ReactNode;
   readonly under: ReactNode;
   readonly sendable: boolean;
@@ -168,6 +167,7 @@ export function AgentComposer({
   takesFiles = true,
   wording,
   sendSays,
+  over,
   maxLength = AGENT_BOUNDS.MAX_MESSAGE_CHARS,
   tools,
   actions,
@@ -216,6 +216,7 @@ export function AgentComposer({
   inPlace?: boolean;
   wording?: ComposerWords | undefined;
   sendSays?: string | undefined;
+  over?: ReactNode;
   maxLength?: number;
   tools?: ((narrow: boolean) => ReactNode) | undefined;
   actions?: ((narrow: boolean) => ReactNode) | undefined;
@@ -570,7 +571,7 @@ export function AgentComposer({
       inPlace={inPlace}
       {...files.drop.target}
     >
-      {answer?.over}
+      {over}
       <MessageBox
         box={box}
         className={closed ? "opacity-60" : answer === undefined ? undefined : "inbox-answer"}
