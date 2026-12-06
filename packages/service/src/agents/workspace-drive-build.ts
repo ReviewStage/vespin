@@ -22,7 +22,11 @@ import { Cause, DateTime, Duration, Effect, Option } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
 import { AgentImage } from "./coder-host/agent-image.js";
-import { firewallSessionOf, WORKSPACE_TO_AGENT } from "./machine/sandbox-checkout.js";
+import {
+  firewallSessionOf,
+  handoverWarned,
+  WORKSPACE_TO_AGENT,
+} from "./machine/sandbox-checkout.js";
 import {
   COPY_OUTCOME,
   COPY_STATE,
@@ -153,6 +157,8 @@ const builderOpened = (workspaceId: string) =>
         detail: "the drive was not handed to the agent's user",
       });
     }
+
+    yield* handoverWarned(handed);
 
     return place;
   });

@@ -1,6 +1,6 @@
 import { AGENT_USER } from "@repo/agent-runner/pins";
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { CommandAsk, SandboxRunning, SandboxService } from "@repo/sandbox";
+import type { CommandAsk, CommandRun, SandboxRunning, SandboxService } from "@repo/sandbox";
 import { Context, Effect, Option, Tracer } from "effect";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import type {
@@ -19,7 +19,7 @@ const WORKSPACE = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE;
 const FOLDERS_TO_AGENT = [
   `for folder in ${WORKSPACE}/*; do`,
   `  if [ ! -e "$folder" ] || [ -L "$folder" ] || [ "$folder" = ${WORKSPACE}/lost+found ] || [ "$(stat -c %U "$folder")" = ${AGENT_USER} ]; then continue; fi`,
-  `  find "$folder" -xdev -depth ! -user ${AGENT_USER} -exec chown -h ${AGENT_USER} {} + || echo "$folder was not wholly handed to ${AGENT_USER}" >&2`,
+  `  if find "$folder" -xdev -mindepth 1 ! -user ${AGENT_USER} -exec chown -h ${AGENT_USER} {} +; then chown -h ${AGENT_USER} "$folder"; else echo "$folder was not wholly handed to ${AGENT_USER}" >&2; fi`,
   "done",
 ];
 
@@ -37,6 +37,13 @@ export const WORKSPACE_TO_AGENT: CommandAsk = {
     ].join("\n"),
   ],
 };
+
+export const handoverWarned = (ran: CommandRun) =>
+  ran.stderr.trim() === ""
+    ? Effect.void
+    : Effect.logWarning(
+        `a sandbox's workspace was not wholly handed to its agent: ${ran.stderr.trim()}`,
+      );
 
 function asAgent(ask: SandboxRunOptions): CommandAsk {
   const names = Object.keys(ask.env ?? {});

@@ -151,6 +151,7 @@ import {
 } from "./phone-video.js";
 import {
   firewallSessionOf,
+  handoverWarned,
   repositoryFirewallOver,
   repositorySandboxOver,
   runUnder,
@@ -863,7 +864,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
   const workspaceHanded = (opened: SandboxRunning) =>
     Effect.flatMap(api.run(opened, WORKSPACE_TO_AGENT), (ran) =>
       ran.exitCode === 0
-        ? Effect.void
+        ? handoverWarned(ran)
         : Effect.fail(new CheckoutRefused({ reason: REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE })),
     );
 
