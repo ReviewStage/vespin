@@ -63,8 +63,22 @@ function sectionsOf(headings: readonly OutlineHeading[]): readonly OutlineSectio
   return sections;
 }
 
+interface OutlineFolds {
+  readonly reading: string | undefined;
+  readonly open: ReadonlyMap<string, boolean>;
+}
+
+const NO_FOLDS: OutlineFolds = { reading: undefined, open: new Map() };
+
 function holds(section: OutlineSection, current: string | undefined): boolean {
   return section.heading.key === current || section.subs.some((sub) => sub.key === current);
+}
+
+function readingOf(
+  sections: readonly OutlineSection[],
+  current: string | undefined,
+): string | undefined {
+  return sections.find((section) => holds(section, current))?.heading.key;
 }
 
 function OutlineRow({
@@ -99,14 +113,19 @@ export function DocumentOutline({
   label: string;
   onJump: (key: string) => void;
 }): React.JSX.Element {
-  const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const [folds, setFolds] = useState<OutlineFolds>(NO_FOLDS);
+  const sections = sectionsOf(headings);
+  const reading = readingOf(sections, current);
+  const chosen = folds.reading === reading ? folds.open : NO_FOLDS.open;
+
+  if (folds.reading !== reading && folds.open.size > 0) setFolds(NO_FOLDS);
 
   return (
     <nav aria-label={label} className="ui-document-outline min-w-0">
       <ol className={LIST}>
-        {sectionsOf(headings).map((section) => {
+        {sections.map((section) => {
           const { key, words } = section.heading;
-          const open = folds.get(key) ?? holds(section, current);
+          const open = chosen.get(key) ?? holds(section, current);
           const folding = section.subs.length > 0;
 
           return (
@@ -123,7 +142,7 @@ export function DocumentOutline({
                     }
                     label={open ? OUTLINE_WORDS.fold(words) : OUTLINE_WORDS.open(words)}
                     aria-expanded={open}
-                    onClick={() => setFolds(new Map(folds).set(key, !open))}
+                    onClick={() => setFolds({ reading, open: new Map(chosen).set(key, !open) })}
                   />
                 ) : null}
               </div>

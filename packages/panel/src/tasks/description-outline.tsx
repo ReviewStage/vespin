@@ -65,6 +65,8 @@ const END_SLACK = 2;
 
 const LANDING_WAIT = 700;
 
+const SCROLL_QUIET = 150;
+
 const REVEAL_MARGIN = 16;
 
 const RELEASES = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
@@ -153,18 +155,38 @@ function currentOf(scroller: HTMLElement, elements: readonly HTMLElement[]): num
   );
 }
 
-function landAfterScroll(scroller: HTMLElement, element: HTMLElement): void {
-  let landed = false;
+function landAfterScroll(
+  scroller: HTMLElement,
+  element: HTMLElement,
+  landed: () => void,
+): () => void {
+  let waiting = true;
+
+  const stop = () => {
+    waiting = false;
+    scroller.removeEventListener("scrollend", light);
+    scroller.removeEventListener("scroll", wait);
+    window.clearTimeout(timer);
+  };
 
   const light = () => {
-    if (landed) return;
-    landed = true;
-    scroller.removeEventListener("scrollend", light);
+    if (!waiting) return;
+    stop();
     land(element);
+    landed();
+  };
+
+  let timer = window.setTimeout(light, LANDING_WAIT);
+
+  const wait = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(light, SCROLL_QUIET);
   };
 
   scroller.addEventListener("scrollend", light);
-  window.setTimeout(light, LANDING_WAIT);
+  scroller.addEventListener("scroll", wait, { passive: true });
+
+  return stop;
 }
 
 export function revealMargin(scroller: HTMLElement): number {
@@ -183,6 +205,7 @@ export function useDescriptionOutline(
   door: DescriptionOutlineDoor | undefined,
   scroller: RefObject<HTMLElement | null>,
   column: RefObject<HTMLElement | null>,
+  taskId: string,
 ): void {
   useEffect(() => {
     const box = scroller.current;
@@ -191,7 +214,9 @@ export function useDescriptionOutline(
     if (door === undefined || box === null || body === null) return;
     let elements: readonly HTMLElement[] = [];
     let held: number | undefined;
+    let settled = false;
     let frame = 0;
+    let stopLanding: () => void = () => undefined;
 
     const read = () => {
       frame = 0;
@@ -215,6 +240,11 @@ export function useDescriptionOutline(
       soon();
     };
 
+    const scrolled = () => {
+      if (settled) release();
+      soon();
+    };
+
     door.answer((key) => {
       const at = Number(key);
       const element = elements[at];
@@ -227,9 +257,13 @@ export function useDescriptionOutline(
         box.getBoundingClientRect().top -
         revealMargin(box);
 
+      stopLanding();
       held = at;
+      settled = false;
       box.scrollTo({ top, behavior: motionHeld() ? "auto" : "smooth" });
-      landAfterScroll(box, element);
+      stopLanding = landAfterScroll(box, element, () => {
+        settled = true;
+      });
       read();
     });
 
@@ -238,22 +272,23 @@ export function useDescriptionOutline(
     const sized = new ResizeObserver(soon);
     sized.observe(box);
     sized.observe(body);
-    box.addEventListener("scroll", soon, { passive: true });
+    box.addEventListener("scroll", scrolled, { passive: true });
 
     for (const kind of RELEASES) box.addEventListener(kind, release, { passive: true });
     read();
 
     return () => {
       cancelAnimationFrame(frame);
+      stopLanding();
       changed.disconnect();
       sized.disconnect();
-      box.removeEventListener("scroll", soon);
+      box.removeEventListener("scroll", scrolled);
 
       for (const kind of RELEASES) box.removeEventListener(kind, release);
       door.answer(undefined);
       door.set(NO_OUTLINE);
     };
-  }, [door, scroller, column]);
+  }, [door, scroller, column, taskId]);
 }
 
 function useOutlineState(door: DescriptionOutlineDoor): OutlineState {

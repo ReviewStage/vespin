@@ -1290,7 +1290,9 @@ function DescriptionDocument({
       }}
       actions={
         <>
-          {pane === TASK_PANE.OVERVIEW ? <DescriptionOutlineButton door={outline} /> : null}
+          {pane === TASK_PANE.OVERVIEW ? (
+            <DescriptionOutlineButton key={task.id} door={outline} />
+          ) : null}
           <PlaceMore
             thing={PHONE_THING[pane]}
             shown={tasks.shown}
@@ -1373,7 +1375,9 @@ function DescriptionDocument({
                               onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
                             />
                           )}
-                          {overviewShown ? <DescriptionOutlineButton door={outline} /> : null}
+                          {overviewShown ? (
+                            <DescriptionOutlineButton key={task.id} door={outline} />
+                          ) : null}
                           <CopyChord copy={tasks.copy} />
                           {terminalDoors.terminals ? (
                             <TerminalCommands
