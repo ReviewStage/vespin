@@ -286,6 +286,12 @@
   display: none;
 }
 
+@container side-panel (width < 480px) {
+  .page-view-versions[data-beside="true"] {
+    display: none;
+  }
+}
+
 @container side-panel (width < 360px) {
   .page-view-version-words {
     display: none;

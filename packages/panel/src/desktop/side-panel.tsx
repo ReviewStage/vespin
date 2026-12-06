@@ -26,7 +26,7 @@ import {
 } from "@repo/features/page-wire";
 import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { cardTitle } from "@repo/features/plain-words";
-import type { TaskPullRequestLine } from "@repo/features/task-wire";
+import type { TaskPullRequestLine, TaskSummary } from "@repo/features/task-wire";
 import type { TaskNames } from "@repo/features/tasks-model";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import {
@@ -54,6 +54,7 @@ import {
   ListRow,
   type MenuRow,
   MenuRowList,
+  ONE_LINE_END,
   POPOVER_ALIGN,
   POPOVER_BOUNDS,
   RESIZE_EDGE_SIDE,
@@ -132,6 +133,7 @@ import { useMemberDirectory } from "../member-directory.js";
 import { LINK_ROUTED_PLACE } from "../places/link-places.js";
 import { ADDRESS, type Address } from "../places/pressed-address.js";
 import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { stateEndMark } from "../state-glyph.js";
 import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import { useNamedTask } from "../task-list-collections.js";
@@ -314,6 +316,43 @@ const BESIDE_WORDS = {
   OPEN_TASK: "Open task",
   PATH: "Tab's task",
 } as const;
+
+function BesideTaskCrumb({
+  task,
+  onOpen,
+}: {
+  task: TaskSummary;
+  onOpen: () => void;
+}): React.JSX.Element {
+  return (
+    <Breadcrumbs
+      label={BESIDE_WORDS.PATH}
+      crumbs={[
+        {
+          label: task.name,
+          glyph: <PlanGlyph status={task.status} />,
+          end: ONE_LINE_END.ELLIPSIS,
+          hint: task.name,
+          card: (
+            <TaskChipCard
+              taskId={task.id}
+              fallback={
+                <HoverCard data-task-card="">
+                  <HoverCardHead glyph={<PlanGlyph status={task.status} />} name={task.name} />
+                </HoverCard>
+              }
+            />
+          ),
+          onPress: onOpen,
+        },
+      ]}
+    />
+  );
+}
+
+function isPageTab(tab: SidePanelTab): boolean {
+  return !Predicate.isString(tab) && tab.kind === STRIP_TAB_KIND.PAGE;
+}
 
 export interface TaskOfTab {
   readonly typedNames: TaskNames;
@@ -1891,6 +1930,7 @@ function useKeptPages(
 function KeptPageTabs({
   pages,
   tab,
+  beside,
   findActive,
   agents,
   onOpenTarget,
@@ -1898,6 +1938,7 @@ function KeptPageTabs({
 }: {
   pages: readonly DrawnPage[];
   tab: SidePanelTab;
+  beside: React.ReactNode;
   findActive: boolean;
   agents: AgentsControl;
   onOpenTarget: (target: ToolTarget) => void;
@@ -1914,6 +1955,7 @@ function KeptPageTabs({
               <TaskPagePane
                 place={place}
                 page={page}
+                beside={shown ? beside : undefined}
                 findActive={shown && findActive}
                 doors={{
                   agents: {
@@ -2563,11 +2605,24 @@ export function SidePanel({
   const ownTask = taskId;
   const tabTask = tab === undefined ? undefined : tabTaskOf(tab, panel.pages, files);
 
+  const phoneRoom = usePhoneRoom();
+
   const besideTask = useNamedTask(
     tabTask === undefined || tabTask === ownTask || taskOfTab === undefined ? undefined : tabTask,
     taskOfTab?.typedNames ?? NO_TYPED_NAMES,
   );
 
+  const openBeside =
+    tab === undefined || besideTask === undefined || taskOfTab === undefined
+      ? undefined
+      : () => taskOfTab.onShowPanelTab(besideTask.id, tab);
+
+  const beside =
+    openBeside === undefined || besideTask === undefined
+      ? undefined
+      : { crumb: <BesideTaskCrumb task={besideTask} onOpen={openBeside} />, open: openBeside };
+
+  const pageHoldsBeside = tab !== undefined && isPageTab(tab) && !phoneRoom;
   const keys = shown;
   const { heldIds } = agents;
   const { onCarry } = panel;
@@ -2657,38 +2712,10 @@ export function SidePanel({
               onCloseShown={tab === undefined ? undefined : () => panel.onClose(tab)}
             />
           ) : null}
-          {listing ||
-          tab === undefined ||
-          besideTask === undefined ||
-          taskOfTab === undefined ? null : (
+          {listing || tab === undefined || beside === undefined || pageHoldsBeside ? null : (
             <TabNotice>
-              <div className="flex min-w-0 flex-1">
-                <Breadcrumbs
-                  label={BESIDE_WORDS.PATH}
-                  crumbs={[
-                    {
-                      label: besideTask.name,
-                      glyph: <PlanGlyph status={besideTask.status} />,
-                      hint: besideTask.name,
-                      card: (
-                        <TaskChipCard
-                          taskId={besideTask.id}
-                          fallback={
-                            <HoverCard data-task-card="">
-                              <HoverCardHead
-                                glyph={<PlanGlyph status={besideTask.status} />}
-                                name={besideTask.name}
-                              />
-                            </HoverCard>
-                          }
-                        />
-                      ),
-                      onPress: () => taskOfTab.onShowPanelTab(besideTask.id, tab),
-                    },
-                  ]}
-                />
-              </div>
-              <Button onClick={() => taskOfTab.onShowPanelTab(besideTask.id, tab)}>
+              <div className="flex min-w-0 flex-1">{beside.crumb}</div>
+              <Button onClick={beside.open}>
                 <ReplayUnmask>{BESIDE_WORDS.OPEN_TASK}</ReplayUnmask>
               </Button>
             </TabNotice>
@@ -2750,6 +2777,7 @@ export function SidePanel({
           <KeptPageTabs
             pages={keptPages}
             tab={tab}
+            beside={pageHoldsBeside ? beside?.crumb : undefined}
             findActive={keys && focused}
             agents={agents}
             onOpenTarget={onOpenTarget}
