@@ -3,10 +3,12 @@ import { test } from "vitest";
 import { type InboxRow, inboxRowOf } from "./inbox-digest.js";
 import {
   FEED_ENTRY,
+  FEED_HANDLING,
   FEED_NEED,
   FEED_NOTHING_LAID,
   type FeedNeed,
   type FeedTaskThread,
+  feedEntryHandling,
   feedFresh,
   feedLaidRead,
   feedLay,
@@ -128,7 +130,10 @@ function message(id: string, at: number, own: boolean): InboxMessage {
     : { id, author: INBOX_MESSAGE_AUTHOR.AGENT, text: "Theirs.", createdAt: at };
 }
 
-function taskThread(thread: readonly InboxMessage[]): FeedTaskThread<undefined, InboxRow> {
+function taskThread(
+  thread: readonly InboxMessage[],
+  settled: Pick<InboxItem, "status" | "closedReason"> = { status: INBOX_STATUS.OPEN },
+): FeedTaskThread<undefined, InboxRow> {
   const updatedAt = Math.max(...thread.map((each) => each.createdAt));
 
   const item: InboxItem = {
@@ -139,7 +144,7 @@ function taskThread(thread: readonly InboxMessage[]): FeedTaskThread<undefined, 
     version: INBOX_WIRE_VERSION,
     title: "A thread",
     needsReply: false,
-    status: INBOX_STATUS.OPEN,
+    ...settled,
     thread,
     postedAt: 1,
     updatedAt,
@@ -182,3 +187,27 @@ test("the replies counted new on a card are those someone else sent since the fe
     undefined,
   );
 });
+
+test.each([
+  { settled: { status: INBOX_STATUS.OPEN }, handling: { handling: FEED_HANDLING.OPEN } },
+  {
+    settled: { status: INBOX_STATUS.ANSWERED },
+    handling: { handling: FEED_HANDLING.HANDLED, settled: "Answered" },
+  },
+  {
+    settled: { status: INBOX_STATUS.CLOSED },
+    handling: { handling: FEED_HANDLING.HANDLED, settled: "Resolved" },
+  },
+  {
+    settled: { status: INBOX_STATUS.CLOSED, closedReason: "Fixed on main" },
+    handling: { handling: FEED_HANDLING.WITHDRAWN, settled: "Withdrawn" },
+  },
+])(
+  "a card whose thread is $settled.status reads as $handling.handling",
+  ({ settled, handling }) => {
+    assert.deepEqual(
+      feedEntryHandling(taskThread([message("1", 10, false)], settled), READER, 100),
+      handling,
+    );
+  },
+);

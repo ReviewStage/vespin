@@ -1,4 +1,5 @@
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import { TASK_STATUS } from "@repo/features/task-wire";
 import {
   AVATAR_SIZE,
   Avatar,
@@ -196,6 +197,71 @@ function FeedCards(): React.JSX.Element {
             >
               <Text>Should an invitation expire after a week, or a month?</Text>
             </ChannelMessage>
+          </FeedCard>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="feed-card-standing"
+        title="An open card's standing as the task status ring at the head's start, pressed to resolve it; one waiting on someone else as the half ring"
+      >
+        <div className="catalog-frame flex flex-col gap-block-gap">
+          <FeedCard
+            place="Release manager"
+            onOpenPlace={() => {}}
+            need="Asked you"
+            standing={{
+              status: TASK_STATUS.TODO,
+              label: "Resolve",
+              press: { onPress: () => {} },
+            }}
+          >
+            <ChannelMessage
+              avatar={MANAGER_AVATAR}
+              name="Release manager"
+              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            >
+              <Text>Cut the release tonight, or wait for the invitations fix?</Text>
+            </ChannelMessage>
+          </FeedCard>
+          <FeedCard
+            place="Expire invitations after a week"
+            onOpenPlace={() => {}}
+            standing={{
+              status: TASK_STATUS.IN_PROGRESS,
+              label: "Resolve",
+              press: { onPress: () => {} },
+            }}
+          >
+            <ChannelMessage
+              avatar={ADA_AVATAR}
+              name="Ada Lovelace"
+              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            >
+              <Text>Should an invitation expire after a week, or a month?</Text>
+            </ChannelMessage>
+          </FeedCard>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="feed-card-handled"
+        title="A handled card folded to its head: the done mark, how it settled after the place, and the chevron that shows the thread; a withdrawn one with the canceled mark"
+      >
+        <div className="catalog-frame flex flex-col gap-block-gap">
+          <FeedCard
+            place="Release manager"
+            onOpenPlace={() => {}}
+            standing={{ status: TASK_STATUS.DONE, label: "Answered", settled: "Answered" }}
+            fold={{ open: false, onToggle: () => {} }}
+          >
+            <Text>Cut the release tonight.</Text>
+          </FeedCard>
+          <FeedCard
+            place="Ledger rounding"
+            onOpenPlace={() => {}}
+            standing={{ status: TASK_STATUS.CANCELED, label: "Withdrawn", settled: "Withdrawn" }}
+            fold={{ open: false, onToggle: () => {} }}
+          >
+            <Text>Round half to even?</Text>
           </FeedCard>
         </div>
       </CatalogSection>

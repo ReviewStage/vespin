@@ -1,15 +1,84 @@
+import type { TaskStatus } from "@repo/features/task-wire";
+import type { KeyedCommand } from "@repo/settings/shortcuts";
 import type { ReactNode } from "react";
+import { TaskStatusMark } from "../../marks/task-marks.js";
 import { STATUS_TONE } from "../../status-tone.js";
+import { BUTTON_SIZE, IconButton } from "../button/button.js";
 import { CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
+import { DisclosureChevron } from "../disclosure/disclosure.js";
 import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
 import { REMINDER_MARK_TONE, ReminderMark } from "../message/reminder-mark.js";
 import { MetaReason } from "../meta-reason/meta-reason.js";
 import { Skeleton } from "../skeleton/skeleton.js";
+import { Tooltip } from "../tooltip/hint.js";
 
 export interface FeedCardReminder {
   readonly at?: number | undefined;
   readonly onRemove?: (() => void) | undefined;
+}
+
+export interface FeedCardStanding {
+  readonly status: TaskStatus;
+  readonly label: string;
+  readonly settled?: string | undefined;
+  readonly press?:
+    | { readonly onPress: () => void; readonly command?: KeyedCommand | undefined }
+    | undefined;
+}
+
+export interface FeedCardFold {
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}
+
+export const FEED_CARD_FOLD_WORDS = {
+  SHOW: "Show thread",
+  HIDE: "Hide thread",
+} as const;
+
+function StandingMark({ standing }: { standing: FeedCardStanding }): React.JSX.Element {
+  const { press } = standing;
+  const mark = <TaskStatusMark status={standing.status} />;
+
+  if (press === undefined) {
+    return (
+      <span
+        className="ui-feed-card-standing inline-grid size-chip-compact flex-none place-items-center"
+        role="img"
+        aria-label={standing.label}
+      >
+        {mark}
+      </span>
+    );
+  }
+
+  return (
+    <Tooltip label={standing.label} command={press.command}>
+      <IconButton
+        icon={mark}
+        label={standing.label}
+        size={BUTTON_SIZE.COMPACT}
+        onClick={press.onPress}
+      />
+    </Tooltip>
+  );
+}
+
+function FoldToggle({ fold }: { fold: FeedCardFold }): React.JSX.Element {
+  const label = fold.open ? FEED_CARD_FOLD_WORDS.HIDE : FEED_CARD_FOLD_WORDS.SHOW;
+
+  return (
+    <Tooltip label={label}>
+      <IconButton
+        icon={<DisclosureChevron open={fold.open} />}
+        label={label}
+        size={BUTTON_SIZE.COMPACT}
+        aria-expanded={fold.open}
+        onClick={fold.onToggle}
+      />
+    </Tooltip>
+  );
 }
 
 function FeedCardFrame({
@@ -17,12 +86,14 @@ function FeedCardFrame({
   inert,
   washed = false,
   current = false,
+  folded = false,
   children,
 }: {
   head: ReactNode;
   inert?: boolean | undefined;
   washed?: boolean | undefined;
   current?: boolean | undefined;
+  folded?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -35,15 +106,18 @@ function FeedCardFrame({
       <div
         className={`ui-feed-card relative isolate rounded-card ${washed ? "bg-attention-wash" : ""}`}
         aria-current={current ? "true" : undefined}
+        data-folded={folded ? "true" : undefined}
       >
         <div
-          className={`ui-feed-card-head relative flex min-w-0 items-center gap-icon-gap rounded-t-card border-b border-card-edge px-card-head-inline py-ui-6 ${washed ? "bg-attention-tint" : "bg-muted"}`}
+          className={`ui-feed-card-head relative flex min-w-0 items-center gap-icon-gap px-card-head-inline py-ui-6 ${folded ? "rounded-card" : "rounded-t-card border-b border-card-edge"} ${washed ? "bg-attention-tint" : "bg-muted"}`}
         >
           {head}
         </div>
-        <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap px-card-head-inline pt-ui-2 pb-card-head-block">
-          {children}
-        </div>
+        {folded ? null : (
+          <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap px-card-head-inline pt-ui-2 pb-card-head-block">
+            {children}
+          </div>
+        )}
         {current ? (
           <span
             className="ui-feed-card-edge pointer-events-none absolute inset-0 z-3 rounded-card shadow-selected-edge"
@@ -64,6 +138,8 @@ export function FeedCard({
   reminder,
   actions,
   current,
+  standing,
+  fold,
   children,
 }: {
   place: string;
@@ -74,14 +150,20 @@ export function FeedCard({
   reminder?: FeedCardReminder | undefined;
   actions?: ReactNode;
   current?: boolean | undefined;
+  standing?: FeedCardStanding | undefined;
+  fold?: FeedCardFold | undefined;
   children: ReactNode;
 }): React.JSX.Element {
+  const folded = fold !== undefined && !fold.open;
+
   return (
     <FeedCardFrame
       washed={reminder !== undefined}
       current={current}
+      folded={folded}
       head={
         <>
+          {standing === undefined ? null : <StandingMark standing={standing} />}
           <span
             className={`ui-feed-card-place flex min-w-0 flex-1 items-center gap-icon-gap-compact text-caption ${unread ? "font-ui-semibold" : ""}`}
           >
@@ -108,10 +190,16 @@ export function FeedCard({
             {need === undefined || reminder !== undefined ? null : (
               <MetaReason reason={{ words: need, tone: STATUS_TONE.ATTENTION }} />
             )}
+            {standing?.settled === undefined ||
+            need !== undefined ||
+            reminder !== undefined ? null : (
+              <MetaReason reason={{ words: standing.settled, tone: STATUS_TONE.NEUTRAL }} />
+            )}
           </span>
-          {actions === undefined || actions === null ? null : (
+          {(actions === undefined || actions === null) && fold === undefined ? null : (
             <span className="ui-feed-card-actions flex flex-none items-center gap-ui-2">
               {actions}
+              {fold === undefined ? null : <FoldToggle fold={fold} />}
             </span>
           )}
         </>

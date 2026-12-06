@@ -384,6 +384,83 @@ export function managerThreadReason(
   }
 }
 
+export const FEED_HANDLING = {
+  NEEDS_YOU: "needs-you",
+  WAITING: "waiting",
+  OPEN: "open",
+  HANDLED: "handled",
+  WITHDRAWN: "withdrawn",
+} as const;
+
+export type FeedHandling = (typeof FEED_HANDLING)[keyof typeof FEED_HANDLING];
+
+export type FeedHandlingStanding =
+  | {
+      readonly handling:
+        | typeof FEED_HANDLING.NEEDS_YOU
+        | typeof FEED_HANDLING.WAITING
+        | typeof FEED_HANDLING.OPEN;
+    }
+  | {
+      readonly handling: typeof FEED_HANDLING.HANDLED | typeof FEED_HANDLING.WITHDRAWN;
+      readonly settled: string;
+    };
+
+function itemsHandling(
+  items: readonly InboxRow[],
+  readerId: string | undefined,
+  now: number,
+): FeedHandlingStanding {
+  const standing = threadAskStanding(items, readerId, now);
+
+  if (standing?.kind === THREAD_ASK.NEEDS_YOU) return { handling: FEED_HANDLING.NEEDS_YOU };
+
+  if (standing?.kind === THREAD_ASK.WAITING_ON) return { handling: FEED_HANDLING.WAITING };
+
+  if (items.some((item) => item.status === INBOX_STATUS.OPEN)) {
+    return { handling: FEED_HANDLING.OPEN };
+  }
+
+  const kept = items
+    .map(inboxSettledStanding)
+    .find((settled) => settled !== INBOX_SETTLED_STANDING.WITHDRAWN);
+
+  return kept === undefined
+    ? { handling: FEED_HANDLING.WITHDRAWN, settled: INBOX_SETTLED_STANDING.WITHDRAWN }
+    : { handling: FEED_HANDLING.HANDLED, settled: kept };
+}
+
+export function feedEntryHandling<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entry: FeedEntry<Holder, Item, Agent>,
+  readerId: string | undefined,
+  now: number,
+): FeedHandlingStanding | undefined {
+  switch (entry.kind) {
+    case FEED_ENTRY.TASK_THREAD:
+      return itemsHandling([entry.item], readerId, now);
+    case FEED_ENTRY.MANAGER_THREAD:
+      return entry.asks.length === 0
+        ? undefined
+        : itemsHandling(
+            entry.asks.map(({ item }) => item),
+            readerId,
+            now,
+          );
+    case FEED_ENTRY.AGENT_FAILED:
+      return undefined;
+  }
+}
+
+export function feedEntryHandled<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entry: FeedEntry<Holder, Item, Agent>,
+  readerId: string | undefined,
+  now: number,
+): boolean {
+  const handling = feedEntryHandling(entry, readerId, now)?.handling;
+
+  return handling === FEED_HANDLING.HANDLED || handling === FEED_HANDLING.WITHDRAWN;
+}
+
 function managerEntry<Holder, Item extends InboxRow>(
   thread: ManagerThreadView,
   asks: readonly FeedItem<Holder, Item>[],
@@ -684,6 +761,7 @@ export const INBOX_FEED_WORDS = {
   INBOX: "Inbox",
   ALL: "All",
   AGENT_FAILED: "Agent failed",
+  HANDLED: "Handled",
 } as const;
 
 export const FEED_VIEW = {
