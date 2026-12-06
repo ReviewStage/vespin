@@ -146,6 +146,8 @@ export * from "./components/dialog/dialog-actions.js";
 
 export * from "./components/disclosure/disclosure.js";
 
+export * from "./components/document-outline/document-outline.js";
+
 export * from "./components/document-rule/document-rule.js";
 
 export * from "./components/draft-card/draft-card.js";

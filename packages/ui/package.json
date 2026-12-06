@@ -35,6 +35,7 @@
     "./markdown-trees": "./src/markdown/markdown-trees.js",
     "./virtual-rows": "./src/components/virtual-rows/virtual-rows.js",
     "./find-skip": "./src/find-skip.js",
+    "./outline-current": "./src/outline-current.js",
     "./tokens.css": "./src/tokens/tokens.css",
     "./styles.css": "./src/styles.css",
     "./microphone-access": "./src/microphone-access.js",
