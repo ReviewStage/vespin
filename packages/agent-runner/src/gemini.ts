@@ -741,7 +741,7 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
           error: failure.detail,
         }),
     }),
-    Effect.flatMap((signal) => Queue.offer(signals, signal)),
+    Effect.flatMap((signal) => Effect.andThen(context.trace.settled, Queue.offer(signals, signal))),
   );
 
   const silent = watchSilence(

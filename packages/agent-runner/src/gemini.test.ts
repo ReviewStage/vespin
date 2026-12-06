@@ -467,6 +467,7 @@ interface SentSpan {
   readonly name: string;
   readonly traceId: string;
   readonly end: number;
+  readonly status: string;
 }
 
 function sentSpansOf(envelope: string): readonly SentSpan[] {
@@ -475,10 +476,11 @@ function sentSpansOf(envelope: string): readonly SentSpan[] {
     .filter((line) => line.startsWith('{"version":2,"items":'))
     .flatMap((line) =>
       JSON.parse(line).items.map(
-        (span: { name: string; trace_id: string; end_timestamp: number }) => ({
+        (span: { name: string; trace_id: string; end_timestamp: number; status: string }) => ({
           name: span.name,
           traceId: span.trace_id,
           end: span.end_timestamp,
+          status: span.status,
         }),
       ),
     );
@@ -510,6 +512,17 @@ const fakeSentry = Effect.acquireRelease(
   (sentry) => Effect.sync(() => sentry.server.close()),
 );
 
+function tracedConfig(dsn: string): GeminiConfig {
+  return {
+    ...CONFIG,
+    trace: { dsn, environment: "test", sentryTrace: `${TRACE_ID}-1a2b3c4d5e6f7a8b-1` },
+  };
+}
+
+function sentSpan(spans: readonly SentSpan[], name: string): SentSpan | undefined {
+  return spans.find((span) => span.name === name && span.traceId === TRACE_ID);
+}
+
 it.effect(
   "times agy's first streamed chunk: the launch's first request and the prompt's own first-chunk span both end there, before the turn does",
   () =>
@@ -522,25 +535,42 @@ it.effect(
         service,
       );
 
-      yield* write({
-        ...CONFIG,
-        trace: {
-          dsn: sentry.dsn,
-          environment: "test",
-          sentryTrace: `${TRACE_ID}-1a2b3c4d5e6f7a8b-1`,
-        },
-      });
+      yield* write(tracedConfig(sentry.dsn));
       yield* write(message("Still there?", LINE.FIRST));
       yield* service.seen;
       const stoppedAt = Date.now() / 1000;
       yield* write({ type: INPUT_LINE.STOP });
       yield* Fiber.join(run);
 
-      const endOf = (name: string) =>
-        sentry.spans.find((span) => span.name === name && span.traceId === TRACE_ID)?.end ??
-        Number.POSITIVE_INFINITY;
+      const endOf = (name: string) => sentSpan(sentry.spans, name)?.end ?? Number.POSITIVE_INFINITY;
 
       assert.ok(endOf(RUNNER_SPAN.FIRST_REQUEST) <= stoppedAt);
       assert.ok(endOf(RUNNER_SPAN.FIRST_CHUNK) <= stoppedAt);
+    }),
+);
+
+it.effect(
+  "marks a prompt agy refuses before streaming as unanswered on the launch's first request and the prompt's first chunk",
+  () =>
+    Effect.gen(function* () {
+      const sentry = yield* fakeSentry;
+      const service = fakeService();
+
+      const { write, run } = yield* launch(
+        [{ prompts: [{ error: { code: -32603, message: "the model is unavailable" } }] }],
+        service,
+      );
+
+      yield* write(tracedConfig(sentry.dsn));
+      yield* write(message("Still there?", LINE.FIRST));
+      yield* Fiber.join(run);
+
+      assert.deepEqual(
+        [
+          sentSpan(sentry.spans, RUNNER_SPAN.FIRST_REQUEST)?.status,
+          sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK)?.status,
+        ],
+        ["error", "error"],
+      );
     }),
 );
