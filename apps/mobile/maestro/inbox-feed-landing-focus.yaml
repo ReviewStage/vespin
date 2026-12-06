@@ -13,8 +13,14 @@ appId: dev.vespin.ios
     visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - scrollUntilVisible:
+    element: "Merge it, the dialog looks right."
+    direction: DOWN
+    timeout: 120000
+    centerElement: true
+- scrollUntilVisible:
     element:
       id: "feed-card-composer-field"
+      below: "Merge it, the dialog looks right."
     direction: DOWN
     timeout: 30000
     centerElement: true
@@ -25,6 +31,7 @@ appId: dev.vespin.ios
     commands:
       - tapOn:
           id: "feed-card-composer-field"
+          below: "Merge it, the dialog looks right."
           index: 0
       - extendedWaitUntil:
           visible: "space|[Dd]elete"
