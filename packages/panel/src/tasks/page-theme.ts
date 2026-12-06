@@ -26,6 +26,7 @@ const ROLE_OF: Readonly<Record<PageThemeVariable, string>> = {
   [PAGE_THEME_VARIABLE.BORDER]: "--ui-color-border",
   [PAGE_THEME_VARIABLE.BORDER_STRONG]: "--ui-color-border-strong",
   [PAGE_THEME_VARIABLE.ACCENT]: "--ui-color-accent",
+  [PAGE_THEME_VARIABLE.ACCENT_FOREGROUND]: "--ui-color-on-accent",
   [PAGE_THEME_VARIABLE.ACCENT_TEXT]: "--ui-color-accent-text",
   [PAGE_THEME_VARIABLE.SUCCESS]: "--ui-color-complete",
   [PAGE_THEME_VARIABLE.WARNING]: "--ui-color-attention",
