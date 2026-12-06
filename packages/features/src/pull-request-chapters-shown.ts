@@ -126,6 +126,19 @@ function orderedChapters(chapters: readonly Chapter[]): readonly Chapter[] {
   ];
 }
 
+export interface ChaptersLoaded {
+  readonly files: boolean;
+  readonly pullRequest: string | undefined;
+}
+
+export function chaptersStaleWarned(shown: ChaptersShown, loaded: ChaptersLoaded): boolean {
+  return (
+    shown.kind === CHAPTERS_SHOWN.READY &&
+    shown.stale &&
+    (loaded.files || loaded.pullRequest !== undefined)
+  );
+}
+
 export function chaptersShown(
   answer: PullRequestChaptersAnswerView | undefined,
   generating: number | undefined,

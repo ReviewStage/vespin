@@ -36,7 +36,11 @@ import { type LinkStanding, PULL_REQUEST_MOMENT } from "@repo/features/link-stan
 import { formatCount } from "@repo/features/number-format";
 import { pendingThreadsOf } from "@repo/features/pending-review";
 import { chapterPaths, chapterViewed } from "@repo/features/pull-request-chapters";
-import { CHAPTERS_SHOWN, chaptersShown } from "@repo/features/pull-request-chapters-shown";
+import {
+  CHAPTERS_SHOWN,
+  chaptersShown,
+  chaptersStaleWarned,
+} from "@repo/features/pull-request-chapters-shown";
 import {
   CHECK_WORDS,
   checksCountOf,
@@ -2149,7 +2153,7 @@ function chaptersTabCount(
   if (state.kind !== CHAPTERS_SHOWN.READY) return undefined;
   const total = state.chapters.length;
 
-  if (state.stale && (files !== undefined || chapters.head !== undefined)) {
+  if (chaptersStaleWarned(state, { files: files !== undefined, pullRequest: chapters.head })) {
     return [
       {
         text: formatCount(total),

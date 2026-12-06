@@ -32,6 +32,7 @@ import {
   CHAPTERS_WORDS,
   type ChaptersShown,
   chaptersShown,
+  chaptersStaleWarned,
 } from "@repo/features/pull-request-chapters-shown";
 import {
   CHECK_SUMMARY_WORDS,
@@ -420,7 +421,7 @@ const CHAPTERS_ROW_HEARD = {
 
 function chaptersRowCount(
   shown: ChaptersShown,
-  headKnown: boolean,
+  staleWarned: boolean,
   viewed: (chapter: Chapter) => boolean,
 ): RowCount | undefined {
   switch (shown.kind) {
@@ -442,7 +443,7 @@ function chaptersRowCount(
       const total = shown.chapters.length;
       const words = formatCount(total);
 
-      return shown.stale && headKnown
+      return staleWarned
         ? {
             words,
             tone: STATUS_TONE.ATTENTION,
@@ -468,6 +469,16 @@ interface ChangesRowsProps {
 function ChangesRows({ chapters, headSha, published, held, viewed }: ChangesRowsProps) {
   const filesHead = held === undefined ? headSha : held.headSha;
 
+  const shown = chaptersShown(chapters.answer, chapters.generating, {
+    pullRequest: headSha,
+    files: filesHead,
+  });
+
+  const staleWarned = chaptersStaleWarned(shown, {
+    files: held !== undefined,
+    pullRequest: headSha,
+  });
+
   const chapterIsViewed = (chapter: Chapter) =>
     held !== undefined && chapterViewed(chapterPaths(chapter, held.files), viewed);
 
@@ -477,14 +488,7 @@ function ChangesRows({ chapters, headSha, published, held, viewed }: ChangesRows
         id={PAGE_ROW.CHAPTERS}
         mark={{ symbol: GLYPH.CHAPTERS, tone: STATUS_TONE.NEUTRAL }}
         title={PAGE_ROW_WORDS.CHAPTERS}
-        count={chaptersRowCount(
-          chaptersShown(chapters.answer, chapters.generating, {
-            pullRequest: headSha,
-            files: filesHead,
-          }),
-          headSha !== undefined,
-          chapterIsViewed,
-        )}
+        count={chaptersRowCount(shown, staleWarned, chapterIsViewed)}
         pushes
       />
       <MarkRow
