@@ -119,6 +119,42 @@ export const SHORT_TURN: readonly Step[] = [
   { emit: result("success") },
 ];
 
+function streamEvent(event: Recorded): Recorded {
+  return {
+    type: "stream_event",
+    event,
+    parent_tool_use_id: null,
+    session_id: SESSION,
+    uuid: nextUuid(),
+  };
+}
+
+const STREAMED_INPUT_TOKENS = {
+  input_tokens: 40,
+  cache_read_input_tokens: 151_000,
+  cache_creation_input_tokens: 960,
+};
+
+export const STREAMED_TURN: readonly Step[] = [
+  { emit: INIT },
+  {
+    emit: streamEvent({
+      type: "message_start",
+      message: { id: "msg_streamed", role: "assistant", content: [], usage: STREAMED_INPUT_TOKENS },
+    }),
+  },
+  {
+    emit: streamEvent({
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "thinking", thinking: "", signature: "" },
+    }),
+  },
+  { emit: said("Done.") },
+  { stopHook: NOTHING_IN_FLIGHT },
+  { emit: result("success") },
+];
+
 export const ASKED_COMMAND = `cat > notes.md <<'EOF'\n${"A line the agent wrote.\n".repeat(400)}EOF`;
 
 export const BASH_ASK: PermissionAsk = {

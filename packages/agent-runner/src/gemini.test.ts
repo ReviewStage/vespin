@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gunzipSync } from "node:zlib";
 import { it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Cause, Effect, Fiber, Layer, Queue, type Schema, Stream } from "effect";
@@ -33,6 +30,7 @@ import { FAKE_SESSION, type FakeAgyScript, fakeAgy, receivedParams } from "./tes
 import { fakeCheckoutSnapshots, fakeSnapshotOf } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
+import { fakeSentry, SENTRY_TRACE, sentSpan } from "./testing/fake-sentry.js";
 import { makeFakeService } from "./testing/fake-service.js";
 import { RUNNER_SPAN } from "./trace.js";
 
@@ -461,84 +459,41 @@ it.effect.each([
   }),
 );
 
-const TRACE_ID = "4f1d2c3b4a5968778695a4b3c2d1e0f1";
-
-interface SentSpan {
-  readonly name: string;
-  readonly traceId: string;
-  readonly end: number;
-  readonly status: string;
-}
-
-function sentSpansOf(envelope: string): readonly SentSpan[] {
-  return envelope
-    .split("\n")
-    .filter((line) => line.startsWith('{"version":2,"items":'))
-    .flatMap((line) =>
-      JSON.parse(line).items.map(
-        (span: { name: string; trace_id: string; end_timestamp: number; status: string }) => ({
-          name: span.name,
-          traceId: span.trace_id,
-          end: span.end_timestamp,
-          status: span.status,
-        }),
-      ),
-    );
-}
-
-const fakeSentry = Effect.acquireRelease(
-  Effect.callback<{ readonly dsn: string; readonly spans: SentSpan[]; readonly server: Server }>(
-    (resume) => {
-      const spans: SentSpan[] = [];
-
-      const server = createServer((request, response) => {
-        const chunks: Buffer[] = [];
-        request.on("data", (chunk: Buffer) => chunks.push(chunk));
-        request.on("end", () => {
-          const body = Buffer.concat(chunks);
-          const bytes = request.headers["content-encoding"] === "gzip" ? gunzipSync(body) : body;
-          spans.push(...sentSpansOf(bytes.toString("utf8")));
-          response.end("{}");
-        });
-      });
-
-      server.listen(0, "127.0.0.1", () => {
-        // SAFETY: a server listening on a TCP port answers its address as one.
-        const { port } = server.address() as AddressInfo;
-        resume(Effect.succeed({ dsn: `http://public@127.0.0.1:${port}/1`, spans, server }));
-      });
-    },
-  ),
-  (sentry) => Effect.sync(() => sentry.server.close()),
-);
-
 function tracedConfig(dsn: string): GeminiConfig {
   return {
     ...CONFIG,
-    trace: { dsn, environment: "test", sentryTrace: `${TRACE_ID}-1a2b3c4d5e6f7a8b-1` },
+    trace: { dsn, environment: "test", sentryTrace: SENTRY_TRACE },
   };
 }
 
-function sentSpan(spans: readonly SentSpan[], name: string): SentSpan | undefined {
-  return spans.find((span) => span.name === name && span.traceId === TRACE_ID);
-}
-
 it.effect(
-  "times agy's first streamed chunk: the launch's first request and the prompt's own first-chunk span both end there, before the turn does",
+  "times agy's first streamed chunk: the launch's first request and the prompt's own first-chunk span both end there, before the turn does, the span carrying the session's input tokens",
   () =>
     Effect.gen(function* () {
       const sentry = yield* fakeSentry;
       const service = fakeService(GEMINI_UPDATE.AGENT_THOUGHT_CHUNK);
 
       const { write, run } = yield* launch(
-        [{ prompts: [{ updates: [RECORDED_TURN[0] ?? {}], hang: true }] }],
+        [
+          {
+            prompts: [
+              {
+                updates: [
+                  { sessionUpdate: GEMINI_UPDATE.USAGE_UPDATE, used: 182_000, size: 1_048_576 },
+                  RECORDED_TURN[0] ?? {},
+                ],
+                hang: true,
+              },
+            ],
+          },
+        ],
         service,
       );
 
       yield* write(tracedConfig(sentry.dsn));
       yield* write(message("Still there?", LINE.FIRST));
       yield* service.seen;
-      const stoppedAt = Date.now() / 1000;
+      const stoppedAt = (performance.timeOrigin + performance.now()) / 1000;
       yield* write({ type: INPUT_LINE.STOP });
       yield* Fiber.join(run);
 
@@ -546,6 +501,7 @@ it.effect(
 
       assert.ok(endOf(RUNNER_SPAN.FIRST_REQUEST) <= stoppedAt);
       assert.ok(endOf(RUNNER_SPAN.FIRST_CHUNK) <= stoppedAt);
+      assert.equal(sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK)?.inputTokens, 182_000);
     }),
 );
 
