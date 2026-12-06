@@ -44,6 +44,8 @@ const PLACEHOLDER_BYTES = 32;
 
 const GITHUB_HOST = { GIT: "github.com", API: "api.github.com" } as const;
 
+const GIT_ENDPOINTS = ["info/refs", "git-upload-pack", "git-receive-pack"] as const;
+
 export interface RepositoryCredential {
   readonly token: Redacted.Redacted;
   readonly fullName: string;
@@ -199,6 +201,12 @@ function gitBasic(token: Redacted.Redacted, access: GitHubTokenAccess): string {
   return `Basic ${Buffer.from(`${gitUsername(access)}:${Redacted.value(token)}`).toString("base64")}`;
 }
 
+function gitEndpointRules(fullName: string, authorization: string): readonly HeaderRule[] {
+  return GIT_ENDPOINTS.map((endpoint) =>
+    authorizing(authorization, { exact: `/${fullName}.git/${endpoint}` }),
+  );
+}
+
 function githubEntry(credential: RepositoryCredential): FirewallEntry {
   const { token, fullName, access } = credential;
 
@@ -214,7 +222,7 @@ function githubEntry(credential: RepositoryCredential): FirewallEntry {
   const bearer = `Bearer ${Redacted.value(token)}`;
 
   return entryOf([
-    [GITHUB_HOST.GIT, [authorizing(gitBasic(token, access), { startsWith: `/${fullName}.git/` })]],
+    [GITHUB_HOST.GIT, gitEndpointRules(fullName, gitBasic(token, access))],
     [
       GITHUB_HOST.API,
       [
@@ -226,9 +234,7 @@ function githubEntry(credential: RepositoryCredential): FirewallEntry {
 }
 
 function cloneEntry({ fullName, token, access }: RepositoryCredential): FirewallEntry {
-  return entryOf([
-    [GITHUB_HOST.GIT, [authorizing(gitBasic(token, access), { startsWith: `/${fullName}.git/` })]],
-  ]);
+  return entryOf([[GITHUB_HOST.GIT, gitEndpointRules(fullName, gitBasic(token, access))]]);
 }
 
 export function placeholderSwap(swap: PlaceholderSwap): FirewallEntry {
