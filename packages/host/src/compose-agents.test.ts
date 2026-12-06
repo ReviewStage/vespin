@@ -2411,7 +2411,7 @@ it.effect(
       yield* harness.open;
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
       yield* settled;
-      const taking = yield* Deferred.make<{ readonly changed: true }>();
+      const taking = yield* Deferred.make<{ readonly changed: boolean }>();
       vi.spyOn(harness.client, "chatReact").mockReturnValue(Deferred.await(taking));
 
       const reacting = yield* Effect.forkChild(
