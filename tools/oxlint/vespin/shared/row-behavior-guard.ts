@@ -1,12 +1,7 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { Schema } from "effect";
+import { readPluginFile } from "./repository-path.ts";
 
 export const ROW_BEHAVIOR_GUARD_RULE = "vespin/row-behavior-in-row";
-
-const PLUGIN_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const NonEmpty = Schema.NonEmptyString;
 
@@ -20,7 +15,7 @@ const RowBehaviorFileSchema = Schema.Struct({
 
 const ROW_BEHAVIOR_FILE = Schema.decodeUnknownSync(Schema.fromJsonString(RowBehaviorFileSchema), {
   onExcessProperty: "error",
-})(readFileSync(path.join(PLUGIN_DIRECTORY, "row-behavior.json"), "utf8"));
+})(readPluginFile("row-behavior.json"));
 
 export interface GuardedRow {
   readonly from: string;
@@ -35,11 +30,3 @@ export const GUARDED_ROWS: ReadonlyMap<string, GuardedRow> = new Map(
 );
 
 export const ROW_DRAWERS: Readonly<Record<string, string>> = ROW_BEHAVIOR_FILE.drawers;
-
-export function isRowModule(source: string, from: string): boolean {
-  return source === from || source.endsWith(`/${from}`);
-}
-
-export function isTestFile(file: string): boolean {
-  return /\.test\.[cm]?[jt]sx?$/u.test(file) || /(?:^|\/)(?:tests|testing)\//u.test(file);
-}

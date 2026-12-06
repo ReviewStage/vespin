@@ -5,12 +5,12 @@ import { baselineProblems } from "../shared/baseline.ts";
 import {
   isDoorFile,
   isKeptStorageModule,
-  isTestFile,
   KEPT_STORAGE_BASELINE,
   NOT_VIEW_STORAGE,
   STORAGE_OBJECTS,
 } from "../shared/kept-guard.ts";
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
+import { isTestOrSupportFile } from "../shared/test-guard.ts";
 
 function storageNamed(node: ESTree.MemberExpression): string | undefined {
   const { object, property } = node;
@@ -49,7 +49,8 @@ export const noDirectViewStorageRule = defineRule({
     return {
       before() {
         file = repositoryPathOf(context.filename);
-        if (!TYPESCRIPT_SOURCE.test(file) || isDoorFile(file) || isTestFile(file)) return false;
+        if (!TYPESCRIPT_SOURCE.test(file) || isDoorFile(file) || isTestOrSupportFile(file))
+          return false;
         places = [];
         expected = KEPT_STORAGE_BASELINE[file] ?? 0;
         allowed = NOT_VIEW_STORAGE[file] !== undefined;
