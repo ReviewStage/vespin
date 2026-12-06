@@ -28,6 +28,7 @@ import {
   type InstallCallbackSeams,
   type RefusedLanding,
   refusedInitiatorLanding,
+  signedInAs,
 } from "../../auth/install-initiator.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import {
@@ -157,7 +158,11 @@ const installedLanding = Effect.fn("web/sentryInstalledLanding")(function* (
   const { userId, organizationId } = intent.value;
   const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, organizationId));
 
-  if (Option.isNone(workspace) || !managesWorkspace(workspace.value)) {
+  if (
+    Option.isNone(workspace) ||
+    !managesWorkspace(workspace.value) ||
+    Option.isNone(yield* signedInAs(seams, request, userId))
+  ) {
     return yield* refusedInitiatorLanding(seams, request, userId, REFUSED_LANDING);
   }
 
