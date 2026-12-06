@@ -21,7 +21,7 @@ const SHOWN_ON_HOVER =
 const REPLIER_FACES = 3;
 
 const GUTTER_TIME =
-  "ui-channel-message-gutter-time whitespace-nowrap text-body leading-reading opacity-0 transition-opacity duration-(--ui-duration-hover) group-hover/message:opacity-100 group-has-[:focus-visible]/message:opacity-100 group-data-[held]/message:opacity-100 no-hover:hidden";
+  "ui-channel-message-gutter-time whitespace-nowrap text-body leading-reading opacity-0 transition-opacity duration-(--ui-duration-hover) group-hover/message:opacity-100 group-[:is(:where(:root[data-keyboard=true])_:focus-within)]/message:opacity-100 group-data-[held]/message:opacity-100 no-hover:hidden";
 
 function ContinuedGutter({
   reminded,
