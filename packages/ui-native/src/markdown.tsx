@@ -1352,7 +1352,8 @@ export function Picture({
   const drawn = useRef<ComponentRef<typeof View>>(null);
   const show = usePictureView(uri, heard, drawn, caption === "" ? undefined : caption);
 
-  const frame = tileAspect === undefined ? mediaFrame(size ?? natural, bounds) : undefined;
+  const known = source === null ? undefined : (size ?? natural);
+  const frame = tileAspect === undefined ? mediaFrame(known, bounds) : undefined;
 
   const well = [
     styles.picture,

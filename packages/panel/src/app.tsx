@@ -682,7 +682,7 @@ function AppWindow(): React.JSX.Element {
   useMenuCommands(true);
   useMenuOffers();
   useWorkspaceKeys(tasks, !accountGated);
-  useHistoryMouseButtons(history, true);
+  useHistoryMouseButtons(history);
 
   const requestMicrophone = useCallback(
     () =>

@@ -28,7 +28,7 @@ import { sinceText } from "./time-format.js";
 import { MCP_SERVER_LABEL, noMatchWords, showMoreWords, TERM } from "./words.js";
 import { namesTaskKey } from "./workspace-key.js";
 
-export const MENTION_OFFER_GROUP = {
+const MENTION_OFFER_GROUP = {
   SUGGESTED: "Suggested",
   DATES: "Dates",
   AGENTS: "Agents",
@@ -166,7 +166,7 @@ export interface MentionCandidate {
   readonly written?: string | undefined;
 }
 
-export type MentionNarrow =
+type MentionNarrow =
   | { readonly from: MentionOfferFrom }
   | {
       readonly from: typeof MENTION_FROM.SERVER;
@@ -243,7 +243,7 @@ export type MentionServer =
     }
   | { readonly provider?: undefined; readonly connection: string; readonly name: string };
 
-export interface MentionWalked {
+interface MentionWalked {
   readonly path: string;
   readonly entry: string;
 }

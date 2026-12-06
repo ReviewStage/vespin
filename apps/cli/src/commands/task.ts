@@ -23,6 +23,7 @@ import type { Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
 import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { fileRefused } from "../file-refusal.js";
+import { taskArgument } from "../flags.js";
 import { originRepository } from "../git.js";
 import { answer, CommandFailed, columns, confirmOrYes, note, readInput } from "../output.js";
 import { askService, session } from "../session.js";
@@ -145,9 +146,7 @@ const listCommand = Command.make(
 const viewCommand = Command.make(
   "view",
   {
-    task: Argument.String("task").pipe(
-      Argument.withDescription("The task, by its id, its number, or its key such as ACME-42"),
-    ),
+    task: taskArgument,
   },
   ({ task }) =>
     Effect.gen(function* () {
@@ -368,9 +367,7 @@ function blockChangesOf(named: {
 const updateCommand = Command.make(
   "update",
   {
-    task: Argument.String("task").pipe(
-      Argument.withDescription("The task, by its id, its number, or its key such as ACME-42"),
-    ),
+    task: taskArgument,
     status: Flag.Literals("status", TASK_STATUS_ORDER).pipe(
       Flag.optional,
       Flag.withDescription("Where it stands; done marks it done"),
@@ -515,9 +512,7 @@ const updateCommand = Command.make(
 const deleteCommand = Command.make(
   "delete",
   {
-    task: Argument.String("task").pipe(
-      Argument.withDescription("The task, by its id, its number, or its key such as ACME-42"),
-    ),
+    task: taskArgument,
     yes: Flag.Boolean("yes").pipe(
       Flag.withAlias("y"),
       Flag.withDefault(false),
@@ -576,9 +571,7 @@ const relatedFlag = (kind: TaskRelationKind, words: string) =>
 const relateCommand = Command.make(
   "relate",
   {
-    task: Argument.String("task").pipe(
-      Argument.withDescription("The task, by its id, its number, or its key such as ACME-42"),
-    ),
+    task: taskArgument,
     blockedBy: relatedFlag(TASK_RELATION_KIND.BLOCKED_BY, "The other task, made to block it"),
     blocks: relatedFlag(TASK_RELATION_KIND.BLOCKS, "The other task, made to wait on it"),
     subTask: relatedFlag(TASK_RELATION_KIND.SUB_TASK, "The other task, made its sub-task"),
@@ -756,9 +749,7 @@ const memberFlags = (description: string) =>
 const followCommand = Command.make(
   "follow",
   {
-    task: Argument.String("task").pipe(
-      Argument.withDescription("The task, by its id, its number, or its key such as ACME-42"),
-    ),
+    task: taskArgument,
     member: memberFlags("A member to add as a follower, by email, name, or id; again for each"),
   },
   ({ task, member }) =>
@@ -793,9 +784,7 @@ const followCommand = Command.make(
 const unfollowCommand = Command.make(
   "unfollow",
   {
-    task: Argument.String("task").pipe(
-      Argument.withDescription("The task, by its id, its number, or its key such as ACME-42"),
-    ),
+    task: taskArgument,
     member: memberFlags("A follower to remove, by email, name, or id; again for each"),
   },
   ({ task, member }) =>
@@ -825,10 +814,6 @@ const unfollowCommand = Command.make(
       description: "Remove a teammate as a follower",
     },
   ]),
-);
-
-const taskArgument = Argument.String("task").pipe(
-  Argument.withDescription("The task, by its id, its number, or its key such as ACME-42"),
 );
 
 const commitFlag = Flag.String("commit").pipe(

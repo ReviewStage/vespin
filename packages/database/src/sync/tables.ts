@@ -59,7 +59,7 @@ import {
 } from "../schemas/workspace-sandbox-script.js";
 import { workspaceSandboxSize } from "../schemas/workspace-sandbox-size.js";
 import { TOPIC } from "./notification.js";
-import { defineSyncTable, LOG, type SyncTable } from "./sync-table.js";
+import { defineSyncTable, LOG, type SyncTable, TOPIC_ON } from "./sync-table.js";
 
 export const taskSync = defineSyncTable(task, {
   topics: [
@@ -113,6 +113,12 @@ export const agentSync = defineSyncTable(agentTable, {
     { kind: TOPIC.AGENT, column: agentTable.id },
     { kind: TOPIC.TASK, column: agentTable.taskId },
     { kind: TOPIC.WORKSPACE, column: agentTable.organizationId },
+    {
+      kind: TOPIC.WORKSPACE_MANAGER_CHATS,
+      column: agentTable.organizationId,
+      on: TOPIC_ON.DELETE,
+      changes: [agentTable.title, agentTable.face],
+    },
   ],
   ignore: [agentTable.lastStep, agentTable.publishedRead, agentTable.instructions],
   log: LOG.EVERY,
@@ -187,7 +193,7 @@ export const voiceCallSync = defineSyncTable(voiceCallTable, {
   ignore: [voiceCallTable.leaseEpoch, voiceCallTable.leaseUntil, voiceCallTable.toldSeq],
 });
 
-export const managerChatMessageSync = defineSyncTable(managerChatMessage, {
+const managerChatMessageSync = defineSyncTable(managerChatMessage, {
   topics: [
     { kind: TOPIC.AGENT, column: managerChatMessage.agentId },
     {
@@ -200,7 +206,15 @@ export const managerChatMessageSync = defineSyncTable(managerChatMessage, {
 });
 
 export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
-  topics: [{ kind: TOPIC.AGENT, column: managerChatReaction.agentId }],
+  topics: [
+    { kind: TOPIC.AGENT, column: managerChatReaction.agentId },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: managerChatReaction.agentId,
+      topics: [{ kind: TOPIC.WORKSPACE_MANAGER_CHATS, column: agentTable.organizationId }],
+    },
+  ],
 });
 
 export const memberSync = defineSyncTable(member, {
@@ -469,9 +483,17 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
         { kind: TOPIC.AGENT, column: inboxItem.agentId },
       ],
     },
+    { kind: TOPIC.AGENT, column: inboxMessage.agentId },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: inboxMessage.agentId,
+      topics: [{ kind: TOPIC.WORKSPACE_MANAGER_CHATS, column: agentTable.organizationId }],
+    },
   ],
   ignore: [inboxMessage.slackDm],
-  log: LOG.EVERY,
+  log: LOG.ROWS,
+  logUpdatesOf: [inboxMessage.itemId, inboxMessage.ask, inboxMessage.editedAt],
 });
 
 export const inboxItemReadSync = defineSyncTable(inboxItemRead, {

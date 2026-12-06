@@ -45,6 +45,8 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   ruleLine: { flex: 1, height: StyleSheet.hairlineWidth },
+  dayRule: { flexDirection: "row", alignItems: "center", gap: SPACE.S3 },
+  dayWords: { flexShrink: 1, fontSize: ROLE_SIZE.TIME, fontWeight: "600", textAlign: "center" },
 });
 
 export function ThreadReplies({
@@ -120,6 +122,20 @@ export function NewRule({ words }: { readonly words: string }) {
       <Text style={{ fontSize: ROLE_SIZE.TIME, fontWeight: "600", color: colors.ACCENT_TEXT }}>
         {words}
       </Text>
+    </View>
+  );
+}
+
+export function DayRule({ words }: { readonly words: string }) {
+  const colors = useColors();
+
+  return (
+    <View style={styles.dayRule}>
+      <View style={[styles.ruleLine, { backgroundColor: colors.CHIP_EDGE }]} />
+      <Text accessibilityRole="header" style={[styles.dayWords, { color: colors.TEXT }]}>
+        {words}
+      </Text>
+      <View style={[styles.ruleLine, { backgroundColor: colors.CHIP_EDGE }]} />
     </View>
   );
 }

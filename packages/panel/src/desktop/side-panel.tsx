@@ -2371,7 +2371,7 @@ export function SidePanel({
     [agents, drawnTranscripts, chosenTab, shownAgent, pagePlace, links],
   );
 
-  const files = panel.files.filter((file) => file.browsedOn === taskId);
+  const { files } = panel;
 
   const changes = panel.changes.filter((each) =>
     drawsChanges(each, { taskAgents: agents.heldIds }),

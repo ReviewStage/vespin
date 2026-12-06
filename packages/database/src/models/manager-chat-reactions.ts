@@ -1,12 +1,12 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
-import { and, asc, eq, inArray, isNull, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { user } from "../schemas/auth.js";
-import { managerChatMessage } from "../schemas/manager-chat-message.js";
+import { inboxMessage } from "../schemas/inbox-message.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 import { agentReachableBy } from "./workspace-store.js";
@@ -68,19 +68,19 @@ const holdMessage = SqlSchema.findAll({
   execute: ({ userId, agentId, messageId }) =>
     Database.use((db) =>
       db
-        .select({ id: managerChatMessage.id })
-        .from(managerChatMessage)
-        .innerJoin(agentTable, eq(agentTable.id, managerChatMessage.agentId))
+        .select({ id: sql<string>`${inboxMessage.chatId}` })
+        .from(inboxMessage)
+        .innerJoin(agentTable, eq(agentTable.id, inboxMessage.agentId))
         .where(
           reachedManager(
             userId,
             agentId,
-            eq(managerChatMessage.agentId, agentId),
-            eq(managerChatMessage.id, messageId),
+            eq(inboxMessage.agentId, agentId),
+            eq(inboxMessage.chatId, messageId),
           ),
         )
         .limit(1)
-        .for("key share", { of: managerChatMessage }),
+        .for("key share", { of: inboxMessage }),
     ),
 });
 

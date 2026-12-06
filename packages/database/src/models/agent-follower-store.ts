@@ -1,7 +1,13 @@
 import { and, asc, eq, exists, isNull, ne, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { SqlSchema } from "effect/sql";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  queryBuilder,
+  type StoreFailure,
+} from "../core/query.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentFollower } from "../schemas/agent-follower.js";
@@ -190,12 +196,6 @@ function writtenOf(
   );
 }
 
-function transaction<A, E>(
-  effect: Effect.Effect<A, E, DatabaseServices>,
-): Effect.Effect<A, E | StoreFailure, DatabaseServices> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(effect));
-}
-
 export function listAgentFollowers(
   userId: string,
   agentId: string,
@@ -215,7 +215,7 @@ export function followAgent(
 ): AgentFollowerEffect<Option.Option<AgentFollowersWritten>> {
   const { agentId, followerId, machines } = write;
 
-  return transaction(
+  return inTransaction(
     Effect.gen(function* () {
       const reached = yield* findReachableAgent({ agentId, userId });
 
@@ -242,7 +242,7 @@ export function unfollowAgent(
   agentId: string,
   followerId: string = userId,
 ): AgentFollowerEffect<Option.Option<AgentFollowersWritten>, AgentFollowerIsOwner> {
-  return transaction(
+  return inTransaction(
     Effect.gen(function* () {
       const reached = yield* findReachableAgent({ agentId, userId });
 
@@ -261,7 +261,7 @@ export function setAgentFollowerMachines(
   agentId: string,
   machines: boolean,
 ): AgentFollowerEffect<Option.Option<AgentFollowersWritten>, AgentFollowerIsOwner> {
-  return transaction(
+  return inTransaction(
     Effect.gen(function* () {
       const reached = yield* findReachableAgent({ agentId, userId });
 

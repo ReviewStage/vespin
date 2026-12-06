@@ -30,6 +30,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FORWARD_PORT } from "@repo/features/sandbox-tunnel-wire";
 import { Duration, Effect, Option, Ref, Result, Schedule } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+import { agentArgument, taskArgument } from "../flags.js";
 import { checkoutFromOrigin, originHasBranch, originRepository, treeIsClean } from "../git.js";
 import { answer, CommandFailed, columns, note, readInput, streamLines } from "../output.js";
 import { askService, session } from "../session.js";
@@ -357,12 +358,6 @@ function endedWith(exit: number) {
         new CommandFailed({ exit: CLI_EXIT.TURN_FAILED, message: "The turn did not complete." }),
       );
 }
-
-const agentArgument = Argument.String("agent").pipe(Argument.withDescription("The agent's id"));
-
-const taskArgument = Argument.String("task").pipe(
-  Argument.withDescription("The task, by its id, its number, or its key such as ACME-42"),
-);
 
 const promptFlag = Flag.String("file").pipe(
   Flag.withAlias("F"),

@@ -2,13 +2,9 @@ import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 import { attributeName } from "../shared/jsx.ts";
 import { JSX_SOURCE } from "../shared/press-guard.ts";
-import { repositoryPathOf } from "../shared/repository-path.ts";
-import {
-  GUARDED_ROWS,
-  isRowModule,
-  isTestFile,
-  ROW_DRAWERS,
-} from "../shared/row-behavior-guard.ts";
+import { isSpecifierOf, repositoryPathOf } from "../shared/repository-path.ts";
+import { GUARDED_ROWS, ROW_DRAWERS } from "../shared/row-behavior-guard.ts";
+import { isTestOrSupportFile } from "../shared/test-guard.ts";
 
 function rowOf(
   name: ESTree.JSXElementName,
@@ -19,7 +15,7 @@ function rowOf(
   if (name.type !== "JSXMemberExpression" || name.object.type !== "JSXIdentifier") return undefined;
   const source = namespaces.get(name.object.name);
   const row = GUARDED_ROWS.get(name.property.name);
-  return source !== undefined && row !== undefined && isRowModule(source, row.from)
+  return source !== undefined && row !== undefined && isSpecifierOf(source, row.from)
     ? name.property.name
     : undefined;
 }
@@ -45,7 +41,11 @@ export const rowBehaviorInRowRule = defineRule({
     return {
       before() {
         const file = repositoryPathOf(context.filename);
-        if (!JSX_SOURCE.test(file) || ROW_DRAWERS[file] !== undefined || isTestFile(file)) {
+        if (
+          !JSX_SOURCE.test(file) ||
+          ROW_DRAWERS[file] !== undefined ||
+          isTestOrSupportFile(file)
+        ) {
           return false;
         }
         rows = new Map();
@@ -65,7 +65,7 @@ export const rowBehaviorInRowRule = defineRule({
               ? specifier.imported.name
               : String(specifier.imported.value);
           const row = GUARDED_ROWS.get(imported);
-          if (row !== undefined && isRowModule(source, row.from)) {
+          if (row !== undefined && isSpecifierOf(source, row.from)) {
             rows.set(specifier.local.name, imported);
           }
         }

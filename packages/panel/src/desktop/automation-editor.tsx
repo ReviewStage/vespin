@@ -1444,12 +1444,10 @@ function ShownSecretRow({
 
 function WebhookRows({
   automation,
-  writes,
   secret,
   onSecret,
 }: {
   automation: AutomationSummary | undefined;
-  writes: AutomationWrites;
   secret: string | undefined;
   onSecret: (secret: string | undefined) => void;
 }): React.JSX.Element {
@@ -1949,7 +1947,6 @@ const githubEventOf = optionValue(GITHUB_EVENTS);
 function EditorForm({
   draft,
   automation,
-  writes,
   problems,
   taskBacked,
   workspace,
@@ -1966,7 +1963,6 @@ function EditorForm({
 }: {
   draft: AutomationDraft;
   automation: AutomationSummary | undefined;
-  writes: AutomationWrites;
   problems: DraftProblems;
   taskBacked: boolean;
   workspace: Workspace | undefined;
@@ -2092,12 +2088,7 @@ function EditorForm({
                 onDraft={onDraft}
               />
             ) : (
-              <WebhookRows
-                automation={automation}
-                writes={writes}
-                secret={shownSecret}
-                onSecret={onSecret}
-              />
+              <WebhookRows automation={automation} secret={shownSecret} onSecret={onSecret} />
             )
           }
         </RevealChoice>
@@ -2602,7 +2593,6 @@ export function AutomationEditor({
           <EditorForm
             draft={draft}
             automation={automation}
-            writes={writes}
             problems={shownProblems ? problems : {}}
             taskBacked={taskBacked}
             workspace={workspace}

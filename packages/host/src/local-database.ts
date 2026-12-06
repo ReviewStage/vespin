@@ -194,7 +194,7 @@ export interface KeptCollectionsDatabase {
   readonly generations?: CacheGenerations | undefined;
 }
 
-export interface CacheGenerations {
+interface CacheGenerations {
   readonly claimCacheGeneration?: (collectionId: string) => Promise<{ readonly claimId: string }>;
   readonly rotateCacheGeneration?: (
     collectionId: string,

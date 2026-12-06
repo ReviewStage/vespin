@@ -38,10 +38,10 @@ import {
 import { MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
 import { sniffImageType } from "@repo/features/image-signature";
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
-import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { startsLikePdf } from "@repo/features/media-signature";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
+import { escapeHtmlText } from "@repo/features/text-escape";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   EXCESS_KEYS,
@@ -71,7 +71,7 @@ import { lastSaid } from "../agents/coder-host/starter-report.js";
 import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { fencedWithin } from "../agents/fenced-text.js";
-import { workspaceStepOf } from "../agents/written-mentions.js";
+import { agentLink } from "../agents/written-mentions.js";
 import { runResultContent } from "../automations/automation-slack-delivery.js";
 import { TURN_FAILURE } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
@@ -86,7 +86,6 @@ import {
   type SlackUpload,
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
-import { slackEscaped } from "./slack-markdown.js";
 import { slackSenderOf } from "./slack-sender.js";
 import { slackPostFiring } from "./slack-trigger.js";
 import { threadDmAt } from "./thread-dms.js";
@@ -407,7 +406,7 @@ const sharedFiles = Effect.fnUntraced(function* (
 function plainReply(text: string): SlackMessageContent {
   return {
     text,
-    blocks: [{ type: "section", text: { type: "mrkdwn", text: slackEscaped(text) } }],
+    blocks: [{ type: "section", text: { type: "mrkdwn", text: escapeHtmlText(text) } }],
   };
 }
 
@@ -555,11 +554,6 @@ function managerFollowUpPrompt(
     `A member wrote this in ${where}, ${messageAt(addressed)}. Your first act is \`react_slack\` with \`eyes\` on it, or \`+1\` for an acknowledgment with nothing new to add, never a message. ${managerReplyPlace(chatRoot)} You hear every reply in that thread, not only those that mention you: answer only where you add something, and stay out where people in the thread are talking to each other.`,
   ].join("\n\n");
 }
-
-const agentLink = (userId: string, organizationId: string, agentId: string) =>
-  Effect.map(workspaceStepOf(userId, organizationId), (step) =>
-    linkOf({ kind: LINK_DESTINATION.AGENT, agentId }, step),
-  );
 
 const continueFromSlack = Effect.fnUntraced(function* (
   bot: SlackWorkspaceBot,

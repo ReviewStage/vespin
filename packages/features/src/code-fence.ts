@@ -45,7 +45,7 @@ export function codeLanguage(language: string): CodeLanguageResult {
   return { id, extension, name: LANGUAGE_NAMES.get(extension) };
 }
 
-export function codeTitle(language: string): string {
+function codeTitle(language: string): string {
   const { id, name } = codeLanguage(language);
 
   return name ?? (id === "" ? PLAIN_LANGUAGE : id);
@@ -73,11 +73,11 @@ export function codeLanguageChoice(language: string): CodeLanguageChoice | undef
   return CODE_LANGUAGE_CHOICES.find((choice) => choice.id !== "" && choice.name === name);
 }
 
-export const SUGGESTION_LANGUAGE = "suggestion";
+const SUGGESTION_LANGUAGE = "suggestion";
 
 export const SUGGESTED_CHANGE_LANGUAGE = "suggested-change";
 
-export const DIFF_LANGUAGE = "diff";
+const DIFF_LANGUAGE = "diff";
 
 const SUGGESTION_TITLE = "Suggested change";
 

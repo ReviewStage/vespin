@@ -1,8 +1,5 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { Schema } from "effect";
+import { readPluginFile } from "./repository-path.ts";
 
 export const ARCHIVE_WRITE_GUARD_RULE = "vespin/archive-through-agent-change";
 
@@ -11,8 +8,6 @@ export const ARCHIVE_COLUMNS: ReadonlySet<string> = new Set(["archivedAt", "arch
 export const WRITE_METHODS: ReadonlySet<string> = new Set(["set", "values"]);
 
 const COLUMN_WRITE = /\.(?:set|values)\(\s*\{[^}]*\barchived(?:At|By)\b/u;
-
-const PLUGIN_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const NonEmpty = Schema.NonEmptyString;
 
@@ -24,7 +19,7 @@ const ArchiveWritesFileSchema = Schema.Struct({
 const ARCHIVE_WRITES_FILE = Schema.decodeUnknownSync(
   Schema.fromJsonString(ArchiveWritesFileSchema),
   { onExcessProperty: "error" },
-)(readFileSync(path.join(PLUGIN_DIRECTORY, "archive-writes.json"), "utf8"));
+)(readPluginFile("archive-writes.json"));
 
 export const ARCHIVE_WRITERS: ReadonlyMap<string, string> = new Map(
   Object.entries(ARCHIVE_WRITES_FILE.writers),
@@ -42,8 +37,4 @@ export function namesArchiveWrite(text: string): boolean {
     COLUMN_WRITE.test(text) ||
     [...ARCHIVE_WRITERS.keys()].some((writer) => new RegExp(`\\b${writer}\\b`, "u").test(text))
   );
-}
-
-export function isTestFile(file: string): boolean {
-  return /\.test\.[cm]?[jt]sx?$/u.test(file) || /(?:^|\/)(?:tests|testing)\//u.test(file);
 }

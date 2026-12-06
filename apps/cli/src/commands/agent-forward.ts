@@ -5,6 +5,7 @@ import { type ForwardedPort, forwardPort } from "@repo/features/port-forward-tun
 import { FORWARD_PORT } from "@repo/features/sandbox-tunnel-wire";
 import { Duration, Effect, Option, Schedule } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+import { agentArgument } from "../flags.js";
 import { answer, CommandFailed, note } from "../output.js";
 import { askService, session } from "../session.js";
 
@@ -44,7 +45,7 @@ function forwardingLines(
 export const forwardCommand = Command.make(
   "forward",
   {
-    agent: Argument.String("agent").pipe(Argument.withDescription("The agent's id")),
+    agent: agentArgument,
     ports: Argument.Int("port").pipe(
       Argument.filter(forwardable, () => PORT_RANGE),
       Argument.variadic(),

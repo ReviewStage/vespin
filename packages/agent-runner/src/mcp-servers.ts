@@ -16,7 +16,7 @@ export const MCP_STARTUP = {
   BACKGROUND: "background",
 } as const;
 
-export type McpStartup = (typeof MCP_STARTUP)[keyof typeof MCP_STARTUP];
+type McpStartup = (typeof MCP_STARTUP)[keyof typeof MCP_STARTUP];
 
 export interface McpServer {
   readonly name: string;

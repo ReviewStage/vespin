@@ -1,11 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { Schema } from "effect";
 
-import type { Baseline } from "./baseline.ts";
+import { type Baseline, BaselineSchema } from "./baseline.ts";
 import { isLucideModule } from "./lucide-guard.ts";
+import { PLUGIN_DIRECTORY } from "./repository-path.ts";
 import { scanCss } from "./style-guard.ts";
 
 export const RETIRED_GUARD_RULE = "vespin/retired";
@@ -18,7 +18,6 @@ export const RETIRED_KIND = {
 } as const;
 type RetiredKind = (typeof RETIRED_KIND)[keyof typeof RETIRED_KIND];
 
-const PLUGIN_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const RETIRED_DIRECTORY = path.join(PLUGIN_DIRECTORY, "retired");
 
 const PREFIX_MARK = "*";
@@ -31,8 +30,6 @@ const SOURCE_EXTENSION = /\.(?:[cm]?js|jsx|tsx?)$/u;
 export const GLYPH_REGISTRY = "GLYPH";
 
 const NonEmpty = Schema.NonEmptyString;
-
-const BaselineSchema = Schema.Record(NonEmpty, Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)));
 
 const PLACE_FIELDS = {
   allow: Schema.Array(NonEmpty),

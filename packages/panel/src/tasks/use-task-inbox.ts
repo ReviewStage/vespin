@@ -85,6 +85,7 @@ export interface PendingInboxReply {
   readonly key: string;
   readonly text: string;
   readonly attachments: readonly AgentAttachment[];
+  readonly answers?: InboxAnswers | undefined;
   readonly at: number;
 }
 
@@ -256,7 +257,7 @@ function keyFor(attempts: Map<string, Attempt>, itemId: string, words: string): 
 interface QueuedReply {
   readonly params: AgentInboxMessageParams;
   readonly at: number;
-  readonly shown: PendingInboxReply | undefined;
+  readonly shown: PendingInboxReply;
 }
 
 interface UndeliveredStart {
@@ -290,7 +291,7 @@ function queuedReply(itemId: string, sent: ReplySent, key: string): QueuedReply 
       clientKey: key,
     },
     at,
-    shown: answers === undefined ? { key, text, attachments, at } : undefined,
+    shown: { key, text, attachments, ...(answers === undefined ? undefined : { answers }), at },
   };
 }
 
@@ -396,7 +397,7 @@ type InboxCardDrafts = Pick<
   "draftOf" | "placeOf" | "drafted" | "onDraft" | "onPicks" | "onHeld"
 >;
 
-export type InboxPicks = Pick<InboxDraft, "choices" | "values" | "steps" | "press">;
+type InboxPicks = Pick<InboxDraft, "choices" | "values" | "steps" | "press">;
 
 export type HeldTaskInboxControl = Omit<TaskInboxControl, keyof InboxCardDrafts> & {
   readonly whole: readonly InboxItem[] | undefined;
@@ -556,7 +557,7 @@ export function useHeldTaskInbox(input: {
       setQueuedOn((standing) =>
         standing.has(itemId) === next.length > 0 ? standing : new Set(queued.current.keys()),
       );
-      const shown = next.flatMap((reply) => (reply.shown === undefined ? [] : [reply.shown]));
+      const shown = next.map((reply) => reply.shown);
       setPendingReplies((standing) => {
         if (shown.length === 0 && !standing.has(itemId)) return standing;
         const drawn = new Map(standing);

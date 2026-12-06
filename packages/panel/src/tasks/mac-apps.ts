@@ -11,7 +11,7 @@ const APPS_FRESH_MS = 30_000;
 
 const NO_APPS: readonly MacApp[] = [];
 
-export type MachineAllowedApps = MachineAllowedAppsAnswer["machines"][number];
+type MachineAllowedApps = MachineAllowedAppsAnswer["machines"][number];
 
 const NO_MACHINES: readonly MachineAllowedApps[] = [];
 

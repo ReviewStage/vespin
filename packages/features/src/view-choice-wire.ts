@@ -24,12 +24,12 @@ import {
 } from "./tasks-page-model.js";
 import { MANAGER_SORT } from "./workspace-managers-model.js";
 
-export const VIEW_CHOICE_SCOPE = {
+const VIEW_CHOICE_SCOPE = {
   ACCOUNT: "account",
   WORKSPACE: "workspace",
 } as const;
 
-export type ViewChoiceScope = (typeof VIEW_CHOICE_SCOPE)[keyof typeof VIEW_CHOICE_SCOPE];
+type ViewChoiceScope = (typeof VIEW_CHOICE_SCOPE)[keyof typeof VIEW_CHOICE_SCOPE];
 
 export const VIEW_CHOICE_KEY = {
   MANAGER_SORT: "managerSort",
@@ -80,7 +80,7 @@ function viewChoice<S extends ViewChoiceSchema>(
   return { key, scope, schema };
 }
 
-export const MAX_OPENED_TASKS = 200;
+const MAX_OPENED_TASKS = 200;
 
 export function openedTasksBounded(opened: readonly string[]): readonly string[] {
   return opened.length > MAX_OPENED_TASKS ? opened.slice(-MAX_OPENED_TASKS) : opened;

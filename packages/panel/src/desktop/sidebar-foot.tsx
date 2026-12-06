@@ -167,7 +167,7 @@ function SidebarUpdate({ updates }: { updates: UpdateControl }): React.JSX.Eleme
   );
 }
 
-export function AccountHeading({
+function AccountHeading({
   account,
 }: {
   account: Extract<AccountSnapshot, { status: typeof ACCOUNT_STATUS.SIGNED_IN }>;

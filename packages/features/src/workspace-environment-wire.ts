@@ -15,7 +15,7 @@ export const workspaceVariableNameSchema = EffectSchema.String.check(
   EffectSchema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/u),
 );
 
-export const workspaceVariableValueSchema = EffectSchema.String.check(
+const workspaceVariableValueSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(WORKSPACE_ENVIRONMENT_BOUNDS.MAX_VALUE_CHARS),
 );
 

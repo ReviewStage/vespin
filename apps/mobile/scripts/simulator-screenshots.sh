@@ -530,9 +530,9 @@ switcher_hidden_flows() {
 
 rerun_switcher_hidden() {
     local hidden failed count flow named=()
-    hidden=$(switcher_hidden_flows "$2")
-    [[ -n "$hidden" ]] || return 1
     failed=$(failed_flows "$2")
+    hidden=$(comm -12 <(printf '%s\n' "$failed") <(switcher_hidden_flows "$2"))
+    [[ -n "$hidden" ]] || return 1
     count=$(printf '%s\n' "$hidden" | grep -c .)
     echo "==> the app switcher hid $count flows; rebooting and running them again: $(printf '%s' "$hidden" | tr '\n' ' ')" >&2
     if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then

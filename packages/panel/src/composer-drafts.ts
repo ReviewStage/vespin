@@ -869,7 +869,7 @@ export function useDraft(place: DraftPlace): DraftControl {
   return { draft, update: (next) => changeOwned({ place, next }) };
 }
 
-export type DraftBeside = Omit<Draft, "text">;
+type DraftBeside = Omit<Draft, "text">;
 
 export interface DraftBesideControl {
   readonly draft: DraftBeside;

@@ -35,7 +35,7 @@ const KIND_ORDER: readonly ShareDestinationKind[] = [
   SHARE_DESTINATION_KIND.AGENT,
 ];
 
-export interface ShareKindSection {
+interface ShareKindSection {
   readonly kind: ShareDestinationKind;
   readonly rows: readonly ShareDestination[];
 }

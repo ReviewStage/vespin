@@ -428,3 +428,21 @@ export function writeAccountPreferences(
     return { ...snapshotOf(row), txid: row.txid };
   });
 }
+
+export const lockAccount = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: (userId) =>
+    Database.use((db) =>
+      db.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update"),
+    ),
+});
+
+export const findUserName = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ name: Schema.String }),
+  execute: (userId) =>
+    Database.use((db) =>
+      db.select({ name: user.name }).from(user).where(eq(user.id, userId)).limit(1),
+    ),
+});

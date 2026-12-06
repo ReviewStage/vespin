@@ -1,7 +1,6 @@
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
-import { isTestFile } from "../shared/busy-guard.ts";
 import { attributeName, isNode } from "../shared/jsx.ts";
 import { JSX_SOURCE } from "../shared/press-guard.ts";
 import { repositoryPathOf } from "../shared/repository-path.ts";
@@ -11,6 +10,7 @@ import {
   MENU_ROW_CONTROLS,
   SETTINGS_ROW,
 } from "../shared/settings-row-end-guard.ts";
+import { isTestFile } from "../shared/test-guard.ts";
 
 type Node = ESTree.Node;
 

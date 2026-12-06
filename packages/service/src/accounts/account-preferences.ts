@@ -130,7 +130,6 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const offered = withGeminiModels(
     withCursorModels(offeredToAccount(catalog, fastOffer), cursor, cursorModels),
-    true,
   );
 
   const validated = validateModelChoice(offered, read.success);

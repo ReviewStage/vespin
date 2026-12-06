@@ -167,13 +167,18 @@ export function fixtureTopReleaseManager(
     throw new Error("The release Manager's chat holds neither thread the top page summarizes.");
 
   const answeredReplies = chat.messages.filter((message) => message.threadRoot === answered.id);
+
+  const countedReplies = answeredReplies.filter(
+    (message) => (message.answers ?? undefined) === undefined,
+  );
+
   const replies = longReplies(long, teammate);
   const newest = replies.slice(0, LONG_THREAD.PAGE);
   const oldest = newest.at(-1);
 
   const summarized = top.map((message) =>
     message.id === answered.id
-      ? { ...message, thread: summaryOf(answered, answeredReplies, roots.asked) }
+      ? { ...message, thread: summaryOf(answered, countedReplies, roots.asked) }
       : message.id === long.id
         ? { ...message, thread: summaryOf(long, replies, []) }
         : message,

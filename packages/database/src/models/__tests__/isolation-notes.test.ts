@@ -61,7 +61,6 @@ import {
   readManagerChatMessage,
   readManagerChatPage,
   readManagerChatThread,
-  searchManagerChat,
   writeManagerChatMessage,
 } from "../manager-chat-messages.js";
 import {
@@ -529,9 +528,8 @@ it.layer(getTestDB())(
               Option.isNone(yield* readManagerChatMessage(outsider, agentId, root.id)),
               yield* readManagerChatPage(outsider, agentId, { limit: 10 }),
               yield* readManagerChatThread(outsider, agentId, root.id),
-              yield* searchManagerChat(outsider, agentId, "private", 10),
             ],
-            [{ status: MANAGER_CHAT_OUTCOME.NO_CHAT }, true, [], [], []],
+            [{ status: MANAGER_CHAT_OUTCOME.NO_CHAT }, true, [], []],
           );
 
           yield* deleteDroppedManagerChat(outsider, agentId, {

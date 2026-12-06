@@ -1,4 +1,17 @@
+import { Schema } from "effect";
+
+import { readPluginFile } from "./repository-path.ts";
+
 export type Baseline = Readonly<Record<string, number>>;
+
+export const BaselineSchema = Schema.Record(
+  Schema.NonEmptyString,
+  Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+);
+
+export function readBaseline(name: string): Baseline {
+  return Schema.decodeUnknownSync(Schema.fromJsonString(BaselineSchema))(readPluginFile(name));
+}
 
 export interface BaselineProblem {
   readonly file: string;

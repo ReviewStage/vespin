@@ -11,7 +11,7 @@ interface CountedBoxes {
   boxes: number;
 }
 
-export interface TaskItem {
+interface TaskItem {
   readonly at: number | undefined;
   readonly index: number;
   readonly counted: CountedBoxes;

@@ -105,7 +105,7 @@ interface FeedStanding {
   readonly need?: FeedNeed;
 }
 
-export interface FeedItem<Holder, Item extends InboxRow> {
+interface FeedItem<Holder, Item extends InboxRow> {
   readonly holder: Holder;
   readonly item: Item;
 }
@@ -477,7 +477,7 @@ function failedForReader(
   );
 }
 
-export function feedFailedAgents<Agent extends FeedAgent>(
+function feedFailedAgents<Agent extends FeedAgent>(
   agents: readonly Agent[],
   readerId: string | undefined,
 ): readonly FeedAgentFailed<Agent>[] {

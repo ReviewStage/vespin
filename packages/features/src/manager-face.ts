@@ -101,10 +101,6 @@ export function managerFaceName(face: ManagerFace): string {
   return `${color} ${MANAGER_FACE_CHARACTER_NAME[face.character].toLowerCase()}`;
 }
 
-export const MANAGER_FACES: readonly ManagerFace[] = Object.values(MANAGER_FACE_CHARACTER).flatMap(
-  (character) => MANAGER_FACE_PICK_COLORS.map((color) => ({ character, color })),
-);
-
 export const MANAGER_FACE_FAILED = "Couldn't change the Manager's face.";
 
 export function sameManagerFace(

@@ -111,7 +111,7 @@ export function openRunAgent(
   else collections.paging.landed({ agentIds: [agentId], agentsOfTasks: [] }, open);
 }
 
-export function runAgentOf<Agent extends RunStarted>(agents: readonly Agent[]): Agent | undefined {
+function runAgentOf<Agent extends RunStarted>(agents: readonly Agent[]): Agent | undefined {
   return agents
     .filter((agent) => automationRun(agent)?.name !== undefined)
     .reduce<Agent | undefined>(

@@ -104,6 +104,7 @@ const TOUCH = { LEAST: Duration.seconds(30), LONGEST_RUN: Duration.hours(24) } a
 const SANDBOX_API = {
   PAGE: 50,
   EXIT_WAIT: Duration.seconds(2),
+  HELD_SESSIONS: 256,
 } as const;
 
 const SESSIONS_API = {
@@ -405,6 +406,15 @@ function sessionGone(refusal: Refused): boolean {
   return (
     isGone(refusal) ||
     (refusal.status === SESSION_STOPPED.STATUS && refusal.code === SESSION_STOPPED.CODE)
+  );
+}
+
+function sessionOver(refusal: Refused): boolean {
+  return (
+    sessionGone(refusal) ||
+    (refusal.status === SESSION_ENDING.STATUS &&
+      refusal.code !== undefined &&
+      SESSION_ENDING.CODES.has(refusal.code))
   );
 }
 
@@ -904,16 +914,46 @@ function vercelSandbox(
   const found = (call: SandboxCall, name: string) =>
     asked(call, (signal, under) => SdkSandbox.get({ ...under, name, resume: false, signal }));
 
-  const sessionOf = (call: SandboxCall, target: SandboxTarget) =>
-    Effect.flatMap(
-      found(call, Predicate.isString(target) ? target : target.name).pipe(
-        Effect.catchIf(isGone, () => Effect.fail(sessionEnded(call))),
-      ),
-      (sandbox) => {
-        const current = sandbox.currentSession();
+  const held = new Map<string, { readonly token: string; readonly sandbox: SdkSandbox }>();
 
-        return Predicate.isString(target) || current.sessionId === target.running
-          ? Effect.succeed({ sandbox, session: current })
+  const heldFor = (target: SandboxTarget, token: string) => {
+    if (Predicate.isString(target)) return undefined;
+    const kept = held.get(target.running);
+
+    return kept?.token === token && kept.sandbox.name === target.name ? kept.sandbox : undefined;
+  };
+
+  const holding = (token: string, sandbox: SdkSandbox) => {
+    const running = sandbox.currentSession().sessionId;
+    held.delete(running);
+    held.set(running, { token, sandbox });
+    const oldest = held.keys().next();
+
+    if (held.size > SANDBOX_API.HELD_SESSIONS && oldest.done !== true) held.delete(oldest.value);
+
+    return sandbox;
+  };
+
+  const letGo = (target: SandboxTarget) =>
+    Effect.sync(() => {
+      if (!Predicate.isString(target)) held.delete(target.running);
+    });
+
+  const sessionOf = (call: SandboxCall, target: SandboxTarget, under: Under) =>
+    Effect.flatMap(
+      sdkCall(call, (signal) =>
+        SdkSandbox.get({
+          ...under,
+          name: Predicate.isString(target) ? target : target.name,
+          resume: false,
+          signal,
+        }),
+      ).pipe(Effect.catchIf(isGone, () => Effect.fail(sessionEnded(call)))),
+      (sandbox) => {
+        if (Predicate.isString(target)) return Effect.succeed(sandbox);
+
+        return sandbox.currentSession().sessionId === target.running
+          ? Effect.sync(() => holding(under.token, sandbox))
           : Effect.fail(sessionEnded(call));
       },
     );
@@ -923,9 +963,21 @@ function vercelSandbox(
     target: SandboxTarget,
     run: (session: Session, signal: AbortSignal, sandbox: SdkSandbox) => Promise<A>,
   ) =>
-    Effect.flatMap(sessionOf(call, target), ({ sandbox, session }) =>
-      sdkCall(call, (signal) => run(session, signal, sandbox)),
-    );
+    Effect.flatMap(credentials(call), (under) => {
+      const onHandle = (sandbox: SdkSandbox) =>
+        sdkCall(call, (signal) => run(sandbox.currentSession(), signal, sandbox));
+
+      const fresh = Effect.flatMap(sessionOf(call, target, under), onHandle);
+      const standing = heldFor(target, under.token);
+
+      return (
+        standing === undefined
+          ? fresh
+          : onHandle(standing).pipe(
+              Effect.catchIf(sessionOver, () => Effect.andThen(letGo(target), fresh)),
+            )
+      ).pipe(Effect.tapError((refusal) => (sessionOver(refusal) ? letGo(target) : Effect.void)));
+    });
 
   const onCommand = <A>(
     call: SandboxCall,
@@ -1095,12 +1147,15 @@ function vercelSandbox(
                   throw cause;
                 });
 
-                if (standing !== undefined) return await idleTimed(standing, signal);
+                if (standing !== undefined) {
+                  return holding(under.token, await idleTimed(standing, signal));
+                }
               }
 
               return await openedWithDrive(ask, under, signal, async (mounted, stands) => {
                 const setUp = async (created: SdkSandbox) => {
                   stands();
+                  holding(under.token, created);
 
                   if (ask.user !== undefined) await madeUser(created, ask.user, signal);
                   await onCreate?.({ ...openedOf(created), driveKept: mounted?.kept === true });
@@ -1127,7 +1182,7 @@ function vercelSandbox(
 
                   stands();
 
-                  return await idleTimed(opened, signal);
+                  return holding(under.token, await idleTimed(opened, signal));
                 } catch (failure) {
                   if (
                     !(failure instanceof APIError) ||
@@ -1146,7 +1201,7 @@ function vercelSandbox(
 
                   await setUp(joined);
 
-                  return await idleTimed(joined, signal);
+                  return holding(under.token, await idleTimed(joined, signal));
                 }
               });
             }),
@@ -1192,6 +1247,7 @@ function vercelSandbox(
         on(SANDBOX_CALL.STOP, target, (session, signal) => session.stop({ signal })).pipe(
           Effect.asVoid,
           Effect.catchIf(isGone, () => Effect.void),
+          Effect.ensuring(letGo(target)),
         ),
       ),
     updateTags: (name, tags) =>
@@ -1328,7 +1384,7 @@ function vercelSandbox(
           const expiration = Duration.isFinite(expiresAfter) ? Duration.toMillis(expiresAfter) : 0;
 
           return (await session.snapshot({ expiration, signal })).snapshotId;
-        }),
+        }).pipe(Effect.ensuring(letGo(target))),
       ),
     touch: (name, bound = {}) =>
       said(

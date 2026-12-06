@@ -893,6 +893,15 @@ export interface GeminiPromptEnded {
 
 export const GEMINI_SESSION_UPDATE = "session/update";
 
+export const GEMINI_UPDATE = {
+  USER_MESSAGE_CHUNK: "user_message_chunk",
+  AGENT_MESSAGE_CHUNK: "agent_message_chunk",
+  AGENT_THOUGHT_CHUNK: "agent_thought_chunk",
+  TOOL_CALL: "tool_call",
+  TOOL_CALL_UPDATE: "tool_call_update",
+  USAGE_UPDATE: "usage_update",
+} as const;
+
 export interface GeminiNotification {
   readonly jsonrpc?: "2.0";
   readonly method: typeof GEMINI_SESSION_UPDATE;

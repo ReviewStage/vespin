@@ -49,7 +49,7 @@ function oneLine(text: string): string {
   return text.replace(/\s+/gu, " ").trim();
 }
 
-function bytesOf(text: string): number {
+export function bytesOf(text: string): number {
   return UTF8.encode(text).length;
 }
 

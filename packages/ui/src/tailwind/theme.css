@@ -869,6 +869,11 @@
   --spacing-image-diff-side: 200px;
   --spacing-snippet-pending: calc(var(--snippet-rows) * var(--snippet-row));
   --spacing-picture-held: var(--picture-held-height);
+  --spacing-picture-box: min(
+    var(--picture-box-width),
+    calc(var(--spacing-picture-most) * var(--picture-box-ratio))
+  );
+  --aspect-picture-box: var(--picture-box-ratio);
   --color-status-letter: color-mix(in srgb, currentcolor 14%, transparent);
   --color-voice-app: var(--voice-app);
   --spacing-pull-request-page: max(

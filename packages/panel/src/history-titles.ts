@@ -31,9 +31,9 @@ export const NEW_AUTOMATION_WORDS = "New automation";
 
 export const HOME_WORDS = "Home";
 
-export const DESCRIPTION_WORDS = "Description";
+const DESCRIPTION_WORDS = "Description";
 
-export const THREADS_WORDS = "Threads";
+const THREADS_WORDS = "Threads";
 
 type StepNameTasks = Pick<TasksControl, "typedNames" | "activeTaskId" | "agents" | "pages"> & {
   readonly rows: HistoryRows;

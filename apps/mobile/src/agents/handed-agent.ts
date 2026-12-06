@@ -1,6 +1,5 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -25,10 +24,6 @@ export function useHandedAgentSignOut(signedIn: boolean): void {
   useEffect(() => {
     if (!signedIn) handed = undefined;
   }, [signedIn]);
-}
-
-function selectAccountId(state: AppStateSnapshot): string | undefined {
-  return signedInAccountId(state.account);
 }
 
 export function useHandAgent(): (agent: FollowedAgent) => void {

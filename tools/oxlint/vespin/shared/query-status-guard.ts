@@ -1,12 +1,7 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { Schema } from "effect";
+import { readPluginFile } from "./repository-path.ts";
 
 export const QUERY_STATUS_GUARD_RULE = "vespin/no-query-status-gate";
-
-const PLUGIN_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export const QUERY_HOOKS: ReadonlySet<string> = new Set([
   "useQuery",
@@ -39,7 +34,7 @@ const ExceptionsSchema = Schema.Record(
 export const QUERY_STATUS_EXCEPTIONS: Readonly<
   Record<string, { readonly task: string; readonly reason: string }>
 > = Schema.decodeUnknownSync(ExceptionsSchema)(
-  JSON.parse(readFileSync(path.join(PLUGIN_DIRECTORY, "query-status-exceptions.json"), "utf8")),
+  JSON.parse(readPluginFile("query-status-exceptions.json")),
 );
 
 const LIVE_READS_PACKAGE = "@repo/panel/live-reads";

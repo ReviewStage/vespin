@@ -6,6 +6,7 @@ import { type DescriptionRevisionLine, TASK_BOUNDS } from "@repo/features/task-w
 import { withoutTrailingNewlines } from "@repo/features/trailing-newlines";
 import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+import { taskArgument } from "../flags.js";
 import { answer, CommandFailed, columns, readInput } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveTaskId } from "../tasks.js";
@@ -32,10 +33,6 @@ export function writeDescription(taskId: string, base: string, value: string) {
     });
   });
 }
-
-const taskArgument = Argument.String("task").pipe(
-  Argument.withDescription("The task, by its id, its number, or its key such as ACME-42"),
-);
 
 const NO_REVISION_WORDS = {
   [HOSTED_API_ERROR.NOT_FOUND]:

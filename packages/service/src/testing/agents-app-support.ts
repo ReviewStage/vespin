@@ -55,6 +55,7 @@ import { type SandboxDeleteReach, sessionSandboxesLayer } from "../agents/sessio
 import {
   type AgentSessions,
   MACHINE_UP,
+  type PlanRefusal,
   SESSION_CANCEL_OUTCOME,
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
@@ -258,6 +259,7 @@ export function fakeAgentSessions(
     readonly resetSees?: Effect.Effect<boolean>;
     readonly canceling?: Effect.Effect<void>;
     readonly answers?: RunnerAnswer;
+    readonly refusing?: () => PlanRefusal | undefined;
   } = {},
 ) {
   const together = Latch.makeUnsafe(options.cancelsTogether === undefined);
@@ -323,6 +325,12 @@ export function fakeAgentSessions(
             sessionId,
             deliveryId: `delivery-${deliveries}`,
           } as const;
+        }
+
+        const planRefusal = options.refusing?.();
+
+        if (planRefusal !== undefined) {
+          return { outcome: SESSION_SEND_OUTCOME.FAILED, status: 403, planRefusal };
         }
 
         sent.push({ authorization, sessionId, message });

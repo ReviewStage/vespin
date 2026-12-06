@@ -35,7 +35,7 @@ export const COMMAND_PRESENTATION = {
 
 type CommandPresentation = (typeof COMMAND_PRESENTATION)[keyof typeof COMMAND_PRESENTATION];
 
-export interface CommandGroupAct {
+interface CommandGroupAct {
   readonly label: string;
   readonly heard?: string | undefined;
   readonly onPress: () => void;
