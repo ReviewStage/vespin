@@ -4,6 +4,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { formatMonth } from "@repo/features/time-format";
 import { countWords, readingWords, TERM } from "@repo/features/words";
 import {
+  SETTINGS_SECTION_FRAME,
   SETTINGS_SKELETON_CONTROL,
   SettingsRow,
   type SettingsRowSkeletonLayout,
@@ -14,17 +15,22 @@ import {
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
+import {
+  ActivityCalendar,
+  ActivityCalendarSkeleton,
+  CALENDAR_MEASURE,
+} from "../admin/charts/activity-calendar.js";
 import { billingActivityQuery } from "../billing.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
 const WORDS = {
-  caption: (month: string) =>
-    `Coding agents started, and pull requests agents merged, in ${month}. Deleted agents and their pull requests aren't counted.`,
+  CALENDAR_CAPTION:
+    "Coding agents started each day over the trailing year, whatever month is picked. Deleted agents aren't counted.",
+  WORKSPACE_WHOSE: "The workspace's",
+  OWN_WHOSE: "Your",
   membersCaption: (month: string) => `Each member's agents' work in ${month}.`,
   repositoriesCaption: (month: string) => `Work in ${month} by repository.`,
-  AGENTS_STARTED: "Coding agents started",
-  PULL_REQUESTS_MERGED: "Pull requests merged",
   NO_REPOSITORY: "No repository",
   NONE: "No activity",
   READING: "activity",
@@ -79,27 +85,43 @@ function NoActivityRow(): React.JSX.Element {
   );
 }
 
-function TotalsSection({ answer }: { answer: BillingActivityAnswer }): React.JSX.Element {
+function CalendarSection({
+  answer,
+  manages,
+}: {
+  answer: BillingActivityAnswer;
+  manages: boolean;
+}): React.JSX.Element {
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.USAGE_ACTIVITY)}
-      caption={WORDS.caption(formatMonth(answer.month))}
+      caption={WORDS.CALENDAR_CAPTION}
+      frame={SETTINGS_SECTION_FRAME.NONE}
     >
-      <SettingsRow label={WORDS.AGENTS_STARTED}>
-        {() => (
-          <SettingsRowValue>
-            <ReplayMask>{formatCount(answer.agentsStarted)}</ReplayMask>
-          </SettingsRowValue>
-        )}
-      </SettingsRow>
-      <SettingsRow label={WORDS.PULL_REQUESTS_MERGED}>
-        {() => (
-          <SettingsRowValue>
-            <ReplayMask>{formatCount(answer.pullRequestsMerged)}</ReplayMask>
-          </SettingsRowValue>
-        )}
-      </SettingsRow>
+      <ReplayMask>
+        <ActivityCalendar
+          daily={answer.calendar.map((each) => ({ day: each.day, count: each.agentsStarted }))}
+          whose={manages ? WORDS.WORKSPACE_WHOSE : WORDS.OWN_WHOSE}
+          measure={CALENDAR_MEASURE.AGENTS_STARTED}
+          generatedAt={answer.generatedAt}
+        />
+      </ReplayMask>
     </SettingsSection>
+  );
+}
+
+function ActivitySkeleton(): React.JSX.Element {
+  return (
+    <>
+      <SettingsSection
+        {...settingsSectionHead(SECTION.USAGE_ACTIVITY)}
+        caption={WORDS.CALENDAR_CAPTION}
+        frame={SETTINGS_SECTION_FRAME.NONE}
+      >
+        <ActivityCalendarSkeleton measure={CALENDAR_MEASURE.AGENTS_STARTED} />
+      </SettingsSection>
+      <SettingsRowsSkeleton label={readingWords(WORDS.READING)} rows={[ROW_SKELETON]} />
+    </>
   );
 }
 
@@ -179,18 +201,11 @@ export function UsageActivitySections({
     );
   }
 
-  if (activity.data === undefined) {
-    return (
-      <SettingsRowsSkeleton
-        label={readingWords(WORDS.READING)}
-        rows={[ROW_SKELETON, ROW_SKELETON]}
-      />
-    );
-  }
+  if (activity.data === undefined) return <ActivitySkeleton />;
 
   return (
     <>
-      <TotalsSection answer={activity.data} />
+      <CalendarSection answer={activity.data} manages={manages} />
       {nameOf === undefined ? null : <MembersSection answer={activity.data} nameOf={nameOf} />}
       <RepositoriesSection answer={activity.data} />
     </>

@@ -102,8 +102,12 @@ export const SECTION = {
   WORKSPACE_CONNECTIONS: SETTINGS_SECTION.GITHUB_REPOSITORIES,
   GITHUB_ACCOUNTS: "workspace-github-accounts",
   SLACK_CHANNELS: "workspace-slack-channels",
+  USAGE_OVERVIEW: SETTINGS_SEARCH_ROW.USAGE_OVERVIEW,
+  USAGE_TOKENS_BY_DAY: SETTINGS_SEARCH_ROW.USAGE_TOKENS_BY_DAY,
   USAGE_TOKENS: SETTINGS_SEARCH_ROW.USAGE_TOKENS,
   USAGE_TOKEN_MEMBERS: SETTINGS_SEARCH_ROW.USAGE_TOKEN_MEMBERS,
+  USAGE_TOKEN_REPOSITORIES: SETTINGS_SEARCH_ROW.USAGE_TOKEN_REPOSITORIES,
+  USAGE_TOKEN_AGENTS: SETTINGS_SEARCH_ROW.USAGE_TOKEN_AGENTS,
   USAGE_ACTIVITY: SETTINGS_SEARCH_ROW.USAGE_ACTIVITY,
   USAGE_ACTIVITY_MEMBERS: SETTINGS_SEARCH_ROW.USAGE_ACTIVITY_MEMBERS,
   USAGE_ACTIVITY_REPOSITORIES: SETTINGS_SEARCH_ROW.USAGE_ACTIVITY_REPOSITORIES,
@@ -195,6 +199,21 @@ const SETTINGS_SECTIONS = {
     found: SECTION_FOUND.PAGE,
     head: "Channels",
   },
+  [SECTION.USAGE_OVERVIEW]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.USAGE,
+    head: "Overview",
+    words:
+      "usage overview month picker past months history tokens agents started pull requests merged prs cache hit rate change",
+    drawn: workspaceShown,
+  },
+  [SECTION.USAGE_TOKENS_BY_DAY]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.USAGE,
+    head: "Tokens by day",
+    words: "usage tokens by day daily chart graph models trend",
+    drawn: workspaceShown,
+  },
   [SECTION.USAGE_TOKENS]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.USAGE,
@@ -209,11 +228,26 @@ const SETTINGS_SECTIONS = {
     words: "usage tokens by member members people team who input output turns",
     drawn: workspaceManaged,
   },
+  [SECTION.USAGE_TOKEN_REPOSITORIES]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.USAGE,
+    head: "Tokens by repository",
+    words: "usage tokens by repository repositories repo projects input output cached",
+    drawn: workspaceShown,
+  },
+  [SECTION.USAGE_TOKEN_AGENTS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.USAGE,
+    head: "Top agents",
+    words: "usage top agents most tokens heaviest agent tasks input output",
+    drawn: workspaceShown,
+  },
   [SECTION.USAGE_ACTIVITY]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.USAGE,
     head: "Activity",
-    words: "usage activity agents started pull requests merged prs shipped work output this month",
+    words:
+      "usage activity calendar heatmap contributions year agents started per day streak week by week",
     drawn: workspaceShown,
   },
   [SECTION.USAGE_ACTIVITY_MEMBERS]: {

@@ -9,22 +9,87 @@ import {
   SettingsRowsSkeleton,
   SettingsSection,
 } from "@repo/ui";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { billingTokensQuery } from "../billing.js";
 import { useHeld, workspaceMembersQuery, workspaceMembersRetryMutation } from "../live-reads.js";
 import { ReadFailed } from "./marks.js";
+import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { UsageActivitySections } from "./usage-activity.js";
-import { UsageTokensSections } from "./usage-tokens.js";
+import { UsageOverview, UsageOverviewSkeleton } from "./usage-overview.js";
+import { UsageTokensSections, UsageTokensSkeleton } from "./usage-tokens.js";
 
 const WORDS = {
   READING: "usage",
   FORMER: "Former member",
   MEMBERS_READ_FAILED: "Members could not be read, so usage by member is left out.",
+  TOKENS_READ_FAILED: "Tokens could not be read.",
 } as const;
 
 const ROW_SKELETON: SettingsRowSkeletonLayout = {
   described: true,
   controls: [SETTINGS_SKELETON_CONTROL.VALUE],
 };
+
+function TokenSections({
+  workspaceId,
+  manages,
+  nameOf,
+}: {
+  workspaceId: string;
+  manages: boolean;
+  nameOf: ((userId: string) => string) | undefined;
+}): React.JSX.Element {
+  const [month, setMonth] = useState<string | undefined>(undefined);
+  const tokens = useQuery(billingTokensQuery(workspaceId, month, manages));
+
+  if (tokens.data === undefined) {
+    return (
+      <>
+        {tokens.isError ? (
+          <SettingsSection {...settingsSectionHead(SECTION.USAGE_OVERVIEW)}>
+            <ReadFailed
+              line={WORDS.TOKENS_READ_FAILED}
+              surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
+              error={tokens.error}
+              onRetry={() => void tokens.refetch()}
+            />
+          </SettingsSection>
+        ) : (
+          <>
+            <UsageOverviewSkeleton />
+            <UsageTokensSkeleton />
+          </>
+        )}
+        <UsageActivitySections
+          workspaceId={workspaceId}
+          month={month}
+          manages={manages}
+          nameOf={nameOf}
+        />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <UsageOverview
+        workspaceId={workspaceId}
+        month={month}
+        answer={tokens.data}
+        manages={manages}
+        onMonth={setMonth}
+      />
+      <UsageTokensSections answer={tokens.data} nameOf={nameOf} />
+      <UsageActivitySections
+        workspaceId={workspaceId}
+        month={month}
+        manages={manages}
+        nameOf={nameOf}
+      />
+    </>
+  );
+}
 
 function UsageSections({ workspace }: { workspace: Workspace }): React.JSX.Element {
   const manages = managesWorkspace(workspace);
@@ -54,18 +119,7 @@ function UsageSections({ workspace }: { workspace: Workspace }): React.JSX.Eleme
           />
         </SettingsSection>
       ) : null}
-      <UsageTokensSections
-        workspaceId={workspace.id}
-        month={undefined}
-        manages={manages}
-        nameOf={nameOf}
-      />
-      <UsageActivitySections
-        workspaceId={workspace.id}
-        month={undefined}
-        manages={manages}
-        nameOf={nameOf}
-      />
+      <TokenSections workspaceId={workspace.id} manages={manages} nameOf={nameOf} />
     </>
   );
 }

@@ -6,7 +6,12 @@ import type {
 import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { samePrefix } from "@repo/features/allowed-command-model";
 import type { AllowedCommand } from "@repo/features/allowed-command-wire";
-import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
+import type {
+  BillingActivityAnswer,
+  BillingDailyUsageAnswer,
+  BillingStatusAnswer,
+  BillingTokensAnswer,
+} from "@repo/features/billing-wire";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import type { CustomMcpAddView } from "@repo/features/custom-mcp-view";
 import {
@@ -667,6 +672,17 @@ const STAGED_USAGE_SHARES = [
   { userId: null, amountMicroUsd: 250_000, weights: [0, 0, 0, 0, 1] },
 ] as const;
 
+function spread(total: number, weights: readonly number[], days: number): number[] {
+  const shares = Array.from({ length: days }, (_, at): number => weights[at % weights.length] ?? 0);
+  const sum = shares.reduce((all, share) => all + share, 0);
+  const amounts = shares.map((share) => Math.floor((total * share) / sum));
+  const last = shares.findLastIndex((share) => share > 0);
+
+  amounts[last] = (amounts[last] ?? 0) + total - amounts.reduce((all, each) => all + each, 0);
+
+  return amounts;
+}
+
 function stagedDailyUsage(month: string, through: number, scale: number) {
   const first = Date.parse(`${month}-01T00:00:00Z`);
   const days = Math.floor((through - first) / DAY) + 1;
@@ -674,18 +690,7 @@ function stagedDailyUsage(month: string, through: number, scale: number) {
   return STAGED_USAGE_SHARES.flatMap(({ userId, amountMicroUsd, weights }) => {
     const total = Math.round(amountMicroUsd * scale);
 
-    const shares = Array.from(
-      { length: days },
-      (_, at): number => weights[at % weights.length] ?? 0,
-    );
-
-    const sum = shares.reduce((all, share) => all + share, 0);
-    const amounts = shares.map((share) => Math.floor((total * share) / sum));
-    const last = shares.findLastIndex((share) => share > 0);
-
-    amounts[last] = (amounts[last] ?? 0) + total - amounts.reduce((all, each) => all + each, 0);
-
-    return amounts.flatMap((amount, at) =>
+    return spread(total, weights, days).flatMap((amount, at) =>
       amount === 0
         ? []
         : [
@@ -759,6 +764,224 @@ function stagedTokens(
     cacheWriteTokens: 0,
     reasoningTokens: 0,
     listPriceMicroUsd,
+  };
+}
+
+const STAGED_USAGE_SCALE: ReadonlyMap<string, number> = new Map([
+  ["2026-10", 1],
+  ["2026-09", 0.82],
+  ["2026-08", 0.64],
+  ["2026-07", 0.47],
+  ["2026-06", 0.3],
+  ["2026-05", 0.12],
+]);
+
+const STAGED_USAGE_MONTHS = [...STAGED_USAGE_SCALE.keys()];
+
+const STAGED_TOKEN_ROWS = [
+  stagedTokens(
+    FIXTURE_PERSON.MAYA,
+    "anthropic/claude-opus-5.5",
+    214,
+    48_200_000,
+    41_300_000,
+    910_000,
+    18_640_000,
+  ),
+  stagedTokens(
+    FIXTURE_PERSON.MAYA,
+    "openai/gpt-6-astra",
+    63,
+    9_700_000,
+    7_100_000,
+    240_000,
+    2_910_000,
+  ),
+  stagedTokens(
+    FIXTURE_PERSON.ADA,
+    "anthropic/claude-sonnet-5.5",
+    158,
+    22_400_000,
+    19_800_000,
+    520_000,
+    5_380_000,
+  ),
+  stagedTokens(FIXTURE_PERSON.ADA, "cursor/composer-2.5", 37, 3_100_000, 2_600_000, 110_000, null),
+  stagedTokens(
+    FIXTURE_PERSON.THEO,
+    "anthropic/claude-opus-5.5",
+    41,
+    7_900_000,
+    6_800_000,
+    160_000,
+    3_060_000,
+  ),
+];
+
+const STAGED_TOKEN_REPOSITORY_SHARES = [
+  { repository: "acme/relay", share: 0.53 },
+  { repository: "acme/web", share: 0.3 },
+  { repository: "acme/api", share: 0.16 },
+  { repository: null, share: 0.01 },
+] as const;
+
+const STAGED_TOKEN_AGENTS = [
+  {
+    title: "Fix the relay's reconnect backoff",
+    repository: "acme/relay",
+    person: FIXTURE_PERSON.MAYA,
+    share: 0.234,
+  },
+  { title: "Usage alerts", repository: "acme/relay", person: FIXTURE_PERSON.ADA, share: 0.14 },
+  {
+    title: "Move checkout to the new pricing table",
+    repository: "acme/web",
+    person: FIXTURE_PERSON.MAYA,
+    share: 0.127,
+  },
+  { title: "Flaky export test", repository: "acme/api", person: FIXTURE_PERSON.THEO, share: 0.087 },
+  {
+    title: "Dark mode for the dashboard",
+    repository: "acme/web",
+    person: FIXTURE_PERSON.ADA,
+    share: 0.069,
+  },
+] as const;
+
+const CALENDAR_DAYS = 371;
+
+const CALENDAR_FIRST_ACTIVE = Date.parse("2026-05-04T00:00:00Z");
+
+function usageScale(month: string): number {
+  return STAGED_USAGE_SCALE.get(month) ?? 0;
+}
+
+function monthLength(month: string): number {
+  const [year = 0, index = 1] = month.split("-").map(Number);
+
+  return new Date(Date.UTC(year, index, 0)).getUTCDate();
+}
+
+function stagedMonthDays(month: string): readonly string[] {
+  const first = Date.parse(`${month}-01T00:00:00Z`);
+  const through = Math.min(monthLength(month), Math.floor((NOW - first) / DAY) + 1);
+
+  return Array.from({ length: through }, (_, at) =>
+    new Date(first + at * DAY).toISOString().slice(0, 10),
+  );
+}
+
+function scaledCounts(
+  counts: { inputTokens: number; outputTokens: number; cachedInputTokens: number },
+  scale: number,
+) {
+  return {
+    inputTokens: Math.round(counts.inputTokens * scale),
+    outputTokens: Math.round(counts.outputTokens * scale),
+    cachedInputTokens: Math.round(counts.cachedInputTokens * scale),
+  };
+}
+
+function stagedTokenDays(month: string, rows: typeof STAGED_TOKEN_ROWS) {
+  const days = stagedMonthDays(month);
+
+  return rows.flatMap((row) => {
+    const weights = STAGED_USAGE_SHARES.find((share) => share.userId === row.userId)?.weights ?? [
+      1,
+    ];
+
+    return spread(row.inputTokens + row.outputTokens, weights, days.length).flatMap((tokens, at) =>
+      tokens === 0
+        ? []
+        : [{ day: days[at] ?? month, userId: row.userId, model: row.model, tokens }],
+    );
+  });
+}
+
+function stagedTokensAnswer(month: string): BillingTokensAnswer {
+  const scale = usageScale(month);
+
+  const rows = STAGED_TOKEN_ROWS.map((row) => ({
+    ...row,
+    ...scaledCounts(row, scale),
+    turns: Math.round(row.turns * scale),
+    listPriceMicroUsd:
+      row.listPriceMicroUsd === null ? null : Math.round(row.listPriceMicroUsd * scale),
+  }));
+
+  const total = {
+    inputTokens: rows.reduce((sum, row) => sum + row.inputTokens, 0),
+    outputTokens: rows.reduce((sum, row) => sum + row.outputTokens, 0),
+    cachedInputTokens: rows.reduce((sum, row) => sum + row.cachedInputTokens, 0),
+  };
+
+  return {
+    month,
+    months: STAGED_USAGE_MONTHS,
+    generatedAt: NOW,
+    days: stagedTokenDays(month, rows),
+    repositories: STAGED_TOKEN_REPOSITORY_SHARES.map(({ repository, share }) => ({
+      repository,
+      ...scaledCounts(total, share),
+    })),
+    agents: STAGED_TOKEN_AGENTS.map(({ title, repository, person, share }, index) => ({
+      agentId: `7a1c0e00-0000-4000-8000-00000000001${index}`,
+      title,
+      repository,
+      userId: person.userId,
+      ...scaledCounts(total, share),
+    })),
+    rows,
+  };
+}
+
+function stagedCalendarCount(at: number, day: number): number {
+  if (day < CALENDAR_FIRST_ACTIVE) return 0;
+  const ramp = 0.4 + (day - CALENDAR_FIRST_ACTIVE) / (NOW - CALENDAR_FIRST_ACTIVE);
+  const weekend = [0, 6].includes(new Date(day).getUTCDay());
+  const noise = (at * 7_919) % 5;
+
+  return Math.round(((weekend ? 0.2 : 1.4) + noise * (weekend ? 0.15 : 0.7)) * ramp);
+}
+
+function stagedCalendar(): BillingActivityAnswer["calendar"] {
+  const today = Math.floor(NOW / DAY) * DAY;
+
+  return Array.from({ length: CALENDAR_DAYS }, (_, at) => {
+    const day = today - (CALENDAR_DAYS - 1 - at) * DAY;
+
+    return {
+      day: new Date(day).toISOString().slice(0, 10),
+      agentsStarted: stagedCalendarCount(at, day),
+    };
+  });
+}
+
+function stagedActivityAnswer(month: string): BillingActivityAnswer {
+  const scale = usageScale(month);
+  const scaled = (count: number) => Math.round(count * scale);
+
+  const counts = (agentsStarted: number, pullRequestsMerged: number) => ({
+    agentsStarted: scaled(agentsStarted),
+    pullRequestsMerged: scaled(pullRequestsMerged),
+  });
+
+  return {
+    month,
+    ...counts(38, 21),
+    generatedAt: NOW,
+    calendar: stagedCalendar(),
+    members: [
+      { userId: FIXTURE_PERSON.MAYA.userId, ...counts(17, 11) },
+      { userId: FIXTURE_PERSON.ADA.userId, ...counts(14, 8) },
+      { userId: FIXTURE_PERSON.THEO.userId, ...counts(7, 3) },
+    ],
+    repositories: [
+      { repository: "acme/relay", ...counts(19, 12) },
+      { repository: "acme/web", ...counts(11, 6) },
+      { repository: "acme/api", ...counts(7, 3) },
+      { repository: null, ...counts(1, 0) },
+    ],
   };
 }
 
@@ -1104,72 +1327,8 @@ const ANSWERS: StagedAnswers = {
       stagedAgent(4, "Dark mode for the dashboard", "acme/web", FIXTURE_PERSON.ADA, 980_000),
     ],
   }),
-  [ACT_KIND.WORKSPACE_BILLING_TOKENS]: ({ month = "2026-10" }) => ({
-    month,
-    rows: [
-      stagedTokens(
-        FIXTURE_PERSON.MAYA,
-        "anthropic/claude-opus-5.5",
-        214,
-        48_200_000,
-        41_300_000,
-        910_000,
-        18_640_000,
-      ),
-      stagedTokens(
-        FIXTURE_PERSON.MAYA,
-        "openai/gpt-6-astra",
-        63,
-        9_700_000,
-        7_100_000,
-        240_000,
-        2_910_000,
-      ),
-      stagedTokens(
-        FIXTURE_PERSON.ADA,
-        "anthropic/claude-sonnet-5.5",
-        158,
-        22_400_000,
-        19_800_000,
-        520_000,
-        5_380_000,
-      ),
-      stagedTokens(
-        FIXTURE_PERSON.ADA,
-        "cursor/composer-2.5",
-        37,
-        3_100_000,
-        2_600_000,
-        110_000,
-        null,
-      ),
-      stagedTokens(
-        FIXTURE_PERSON.THEO,
-        "anthropic/claude-opus-5.5",
-        41,
-        7_900_000,
-        6_800_000,
-        160_000,
-        3_060_000,
-      ),
-    ],
-  }),
-  [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: ({ month = "2026-10" }) => ({
-    month,
-    agentsStarted: 38,
-    pullRequestsMerged: 21,
-    members: [
-      { userId: FIXTURE_PERSON.MAYA.userId, agentsStarted: 17, pullRequestsMerged: 11 },
-      { userId: FIXTURE_PERSON.ADA.userId, agentsStarted: 14, pullRequestsMerged: 8 },
-      { userId: FIXTURE_PERSON.THEO.userId, agentsStarted: 7, pullRequestsMerged: 3 },
-    ],
-    repositories: [
-      { repository: "acme/relay", agentsStarted: 19, pullRequestsMerged: 12 },
-      { repository: "acme/web", agentsStarted: 11, pullRequestsMerged: 6 },
-      { repository: "acme/api", agentsStarted: 7, pullRequestsMerged: 3 },
-      { repository: null, agentsStarted: 1, pullRequestsMerged: 0 },
-    ],
-  }),
+  [ACT_KIND.WORKSPACE_BILLING_TOKENS]: ({ month = "2026-10" }) => stagedTokensAnswer(month),
+  [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: ({ month = "2026-10" }) => stagedActivityAnswer(month),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => {
     acmeSandboxSize = { ...acmeSandboxSize, vcpus };
