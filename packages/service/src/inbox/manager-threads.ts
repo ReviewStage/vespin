@@ -102,7 +102,7 @@ export function threadsMemberIsIn(
       and(
         eq(THREAD_REPLY.agentId, THREAD_ROOT.agentId),
         eq(THREAD_REPLY.threadRoot, THREAD_ROOT.id),
-        sql`not ${settlesAsk(THREAD_REPLY_TABLE.itemId, THREAD_REPLY_TABLE.clientKey)}`,
+        sql`not ${settlesAsk(THREAD_REPLY_TABLE)}`,
       ),
     )
     .innerJoin(agentTable, eq(agentTable.id, THREAD_ROOT.agentId))

@@ -56,7 +56,7 @@ interface PageSpan {
 function shownTo(settledRows: string): SQL | undefined {
   return settledRows === MANAGER_CHAT_SETTLED_ROWS.SERVED
     ? undefined
-    : sql`not ${settlesAsk(inboxMessage.itemId, inboxMessage.clientKey)}`;
+    : sql`not ${settlesAsk(inboxMessage)}`;
 }
 
 function settledRowsFor(request: Request): string {

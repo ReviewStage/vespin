@@ -21,7 +21,7 @@ import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storag
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { expectTopicsFire, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
+import { INBOX_REPLY, INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_PAGE,
@@ -410,7 +410,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
   );
 
   it.effect(
-    "draws a member's answer to an ask in its thread for a client that reads answers as chat rows, and keeps it out of the thread's summary and an older client's read",
+    "draws a member's answers and resolve notes on an ask in its thread for a client that reads them as chat rows, and keeps them out of the thread's summary and an older client's read, a re-asked answer included",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -419,6 +419,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const asked = yield* say(owner, agentId, "App icon: sign off?");
         const said = yield* say(owner, agentId, "Looks good", asked.id);
         const answer = yield* say(owner, agentId, "Ship it.", asked.id);
+        const note = yield* say(owner, agentId, "Shipped the old one after all.", asked.id);
         const db = yield* Database;
 
         const [item] = yield* db
@@ -429,13 +430,14 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
             agentId,
             addresseeId: owner,
             key: asked.id,
-            revision: 2,
+            revision: 3,
             version: INBOX_WIRE_VERSION,
             title: "App icon: sign off?",
             needsReply: false,
-            status: INBOX_STATUS.ANSWERED,
-            answeredBy: owner,
-            answerKey: answer.clientKey,
+            status: INBOX_STATUS.CLOSED,
+            answeredBy: null,
+            closedBy: owner,
+            answerKey: note.clientKey,
             postedAt: SENT_AT,
             updatedAt: SENT_AT,
           })
@@ -443,8 +445,16 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
 
         yield* db
           .update(inboxMessage)
-          .set({ itemId: item?.id ?? "" })
+          .set({
+            itemId: item?.id ?? "",
+            answers: { ask: randomUUID(), reply: INBOX_REPLY.ANSWERED },
+          })
           .where(eq(inboxMessage.clientKey, answer.clientKey));
+
+        yield* db
+          .update(inboxMessage)
+          .set({ itemId: item?.id ?? "" })
+          .where(eq(inboxMessage.clientKey, note.clientKey));
 
         const current = yield* liveThreadOf(owner, agentId, asked.id);
         const older = yield* liveThreadOf(owner, agentId, asked.id, "");
@@ -455,7 +465,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
             older: older.messages.map((message) => message.id),
             count: current.root?.thread?.count,
           },
-          { current: [answer.id, said.id], older: [said.id], count: 1 },
+          { current: [note.id, answer.id, said.id], older: [said.id], count: 1 },
         );
       }),
   );

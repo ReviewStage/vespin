@@ -81,11 +81,17 @@ function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof
   )`;
 }
 
-export function settlesAsk(itemId: SQLWrapper, clientKey: SQLWrapper): SQL<boolean> {
-  return sql<boolean>`(${itemId} is not null and exists (
+interface SaidRow {
+  readonly itemId: SQLWrapper;
+  readonly clientKey: SQLWrapper;
+  readonly answers: SQLWrapper;
+}
+
+export function settlesAsk(row: SaidRow): SQL<boolean> {
+  return sql<boolean>`(${row.itemId} is not null and (${row.answers} is not null or exists (
     select 1 from ${inboxItem}
-    where ${inboxItem.id} = ${itemId} and ${inboxItem.answerKey} = ${clientKey}
-  ))`;
+    where ${inboxItem.id} = ${row.itemId} and ${inboxItem.answerKey} = ${row.clientKey}
+  )))`;
 }
 
 export const SLACK_MIRRORED = sql<boolean>`exists (
@@ -127,7 +133,7 @@ const REPLY_TABLE = alias(inboxMessage, "reply");
 
 const reply = chatColumnsOf(REPLY_TABLE);
 
-const SAID_REPLY = sql`not ${settlesAsk(REPLY_TABLE.itemId, REPLY_TABLE.clientKey)}`;
+const SAID_REPLY = sql`not ${settlesAsk(REPLY_TABLE)}`;
 
 const REPLIES = sql`${inboxMessage} as ${sql.identifier("reply")}`;
 
