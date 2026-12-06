@@ -515,7 +515,7 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   Slack polish, Dec 6, 2026), Inbox standing as its Needs you and New
   sections (`FeedList`'s `sections`), and Mark all as read as the panel's ✓✓
   in its bar (Dean, Dec 4, 2026). A feed card's open ask ends in its options
-  as chips that answer in place, where the list's rows draw them
+  as small chips that answer in place, where the list's rows draw them
   (`inboxActivity`'s `decide`) and they fit one line, else in one line of
   the ask's summary; either way "Answer…" opens the thread with the whole
   ask (`FeedAskFoot`). `Chip` is a capsule an act or a choice stands in, such as a

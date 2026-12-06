@@ -52,6 +52,7 @@ import {
   Button as ActButton,
   BUTTON_LOOK,
   BUTTON_SIZE,
+  CHIP_SIZE,
   type ListScopes,
   ScopeControl,
 } from "./button.js";
@@ -872,7 +873,12 @@ export function FeedAskFoot({
       {options.length === 0 ? (
         press
       ) : (
-        <OptionChips options={options} more={{ label: act, onPress: onOpen }} fallback={press} />
+        <OptionChips
+          options={options}
+          more={{ label: act, onPress: onOpen }}
+          fallback={press}
+          size={CHIP_SIZE.SMALL}
+        />
       )}
       {note === undefined ? null : <AskNote words={note} />}
     </VStack>

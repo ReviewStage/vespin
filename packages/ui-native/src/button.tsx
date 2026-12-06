@@ -209,28 +209,41 @@ export const CHIP_LOOK = {
 
 type ChipLook = (typeof CHIP_LOOK)[keyof typeof CHIP_LOOK];
 
+export const CHIP_SIZE = {
+  SMALL: "small",
+  REGULAR: "regular",
+} as const;
+
+export type ChipSize = (typeof CHIP_SIZE)[keyof typeof CHIP_SIZE];
+
+const CHIP_TEXT = {
+  [CHIP_SIZE.SMALL]: "subheadline",
+  [CHIP_SIZE.REGULAR]: "body",
+} as const satisfies Record<ChipSize, string>;
+
 type ChipProps = {
   readonly label: string;
   readonly symbol?: Glyph | undefined;
   readonly onPress: () => void;
   readonly look?: ChipLook | undefined;
+  readonly size?: ChipSize | undefined;
 };
 
-function OptionChip({ label, symbol, onPress, look }: ChipProps) {
+function OptionChip({ label, symbol, onPress, look, size = CHIP_SIZE.REGULAR }: ChipProps) {
   const colors = useColors();
   const recommended = look === CHIP_LOOK.RECOMMENDED;
   const quiet = look === CHIP_LOOK.QUIET;
 
   return (
     <SwiftUIButton
-      {...actContent(label, symbol, "body")}
+      {...actContent(label, symbol, CHIP_TEXT[size])}
       onPress={onPress}
       modifiers={[
         buttonStyle(
           recommended ? BUTTON_LOOK.PROMINENT : quiet ? BUTTON_LOOK.PLAIN : BUTTON_LOOK.BORDERED,
         ),
         SwiftModifiers.buttonBorderShape("capsule"),
-        controlSize(BUTTON_SIZE.REGULAR),
+        controlSize(size),
         tint(recommended ? colors.ACCENT : quiet ? colors.TEXT_MUTED : colors.TEXT),
         ...(recommended ? [foregroundStyle(colors.ON_ACCENT)] : []),
         ...(recommended ? [accessibilityValue(RECOMMENDED)] : []),
