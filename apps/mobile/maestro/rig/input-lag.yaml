@@ -49,12 +49,12 @@ env:
     env:
       TAB: Tasks
 - extendedWaitUntil:
-    visible: ".* so it holds under load"
+    visible: ".* the .* \\([0-9]+\\)"
     timeout: 120000
 - runFlow:
     file: ../subflows/row-menu.yaml
     env:
-      ROW: ".* so it holds under load"
+      ROW: ".* the .* \\([0-9]+\\)"
       ITEM: Rename
 - assertVisible: "Rename"
 - runFlow:
@@ -62,7 +62,7 @@ env:
 - runFlow:
     file: ../subflows/row-menu.yaml
     env:
-      ROW: ".* so it holds under load"
+      ROW: ".* the .* \\([0-9]+\\)"
       ITEM: Rename
 - runFlow:
     file: ../subflows/dismiss.yaml
