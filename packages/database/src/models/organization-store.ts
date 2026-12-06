@@ -116,7 +116,7 @@ export function setWorkspaceLogo(
   return updateLogo({ organizationId, logo });
 }
 
-const lockOrganizationRow = SqlSchema.findOneOption({
+export const lockOrganizationRow = SqlSchema.findOneOption({
   Request: Schema.String,
   Result: Schema.Struct({ id: Schema.String }),
   execute: (organizationId) =>

@@ -7,10 +7,10 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
-import { organization } from "../schemas/auth.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
 import { task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
+import { lockOrganizationRow } from "./organization-store.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 export type MemoryStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -227,19 +227,6 @@ const findManager = SqlSchema.findOneOption({
     ),
 });
 
-const lockWorkspace = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: (organizationId) =>
-    Database.use((db) =>
-      db
-        .select({ id: organization.id })
-        .from(organization)
-        .where(eq(organization.id, organizationId))
-        .for("update"),
-    ),
-});
-
 const insertMemory = SqlSchema.findOneOption({
   Request: Schema.Struct({
     organizationId: Schema.String,
@@ -452,7 +439,7 @@ export function rememberMemory(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        const workspace = yield* lockWorkspace(organizationId);
+        const workspace = yield* lockOrganizationRow(organizationId);
 
         if (Option.isNone(workspace)) return { kind: MEMORY_OUTCOME.NOT_FOUND } as const;
 
@@ -546,7 +533,7 @@ export function forgetMemory(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        if (Option.isNone(yield* lockWorkspace(organizationId))) {
+        if (Option.isNone(yield* lockOrganizationRow(organizationId))) {
           return { outcome: MEMORY_FORGET.FORGOTTEN };
         }
 

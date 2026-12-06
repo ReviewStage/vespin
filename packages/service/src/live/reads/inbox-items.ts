@@ -29,7 +29,7 @@ import { ITEM_GATES, SCOPE_INBOX_READS } from "./scope-inbox.js";
 
 const ITEMS_A_PAGE = 25;
 
-function itemsReaderOf(params: {
+export function itemsReaderOf(params: {
   readonly userId: string;
   readonly settledSince: string;
 }): AccountItemsReader {

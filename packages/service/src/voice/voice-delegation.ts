@@ -2,6 +2,7 @@ import { VOICE_SPEAKER, type VoiceSpeaker } from "@repo/features/agent-wire";
 import { EXCESS_KEYS, unparsedWire, type WireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Result, Schema, Stream } from "effect";
+import { bytesOf } from "./voice-instructions.js";
 
 const LIVE_SERVER_EVENT = {
   INPUT_TRANSCRIPT_DELTA: "session.input_transcript.delta",
@@ -171,13 +172,7 @@ const SENTENCES = new Intl.Segmenter("en", { granularity: "sentence" });
 
 const WORDS = new Intl.Segmenter("en", { granularity: "word" });
 
-const UTF8 = new TextEncoder();
-
 const ELLIPSIS = "…";
-
-function bytesOf(text: string): number {
-  return UTF8.encode(text).length;
-}
 
 function prefixWithin(pieces: Iterable<string>, maxBytes: number): string {
   let kept = "";

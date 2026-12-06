@@ -26,10 +26,10 @@ import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
-import { user } from "../schemas/auth.js";
 import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-message.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
 import { messages } from "../schemas/storage.js";
+import { findUserName } from "./account-store.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { type AgentStoreEffect, containing } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -207,15 +207,6 @@ const findChatOfConversation = SqlSchema.findOneOption({
           ),
         )
         .limit(1),
-    ),
-});
-
-const findUserName = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: Schema.Struct({ name: Schema.String }),
-  execute: (userId) =>
-    Database.use((db) =>
-      db.select({ name: user.name }).from(user).where(eq(user.id, userId)).limit(1),
     ),
 });
 

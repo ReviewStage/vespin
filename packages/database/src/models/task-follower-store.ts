@@ -1,7 +1,13 @@
 import { and, asc, eq, exists, inArray, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
-import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
+import { SqlSchema } from "effect/sql";
+import {
+  Database,
+  type DatabaseServices,
+  inTransaction,
+  queryBuilder,
+  type StoreFailure,
+} from "../core/query.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
 import { member, user } from "../schemas/auth.js";
 import { task } from "../schemas/task.js";
@@ -246,12 +252,6 @@ function writtenOf(
   });
 }
 
-function transaction<A, E>(
-  effect: Effect.Effect<A, E, DatabaseServices>,
-): Effect.Effect<A, E | StoreFailure, DatabaseServices> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(effect));
-}
-
 export function listTaskFollowers(
   userId: string,
   taskId: string,
@@ -296,7 +296,7 @@ export function followTask(
 ): TaskFollowerEffect<Option.Option<TaskFollowersWritten>> {
   const { taskId, followerId, machines } = write;
 
-  return transaction(
+  return inTransaction(
     Effect.gen(function* () {
       const followable = yield* findFollowableTask({ taskId, userId, followerId });
 
@@ -314,7 +314,7 @@ export function unfollowTask(
   taskId: string,
   followerId: string = userId,
 ): TaskFollowerEffect<Option.Option<TaskFollowersWritten>, TaskFollowerIsAssignee> {
-  return transaction(
+  return inTransaction(
     Effect.gen(function* () {
       const reached = yield* lockReachableTask({ taskId, userId });
 
@@ -333,7 +333,7 @@ export function setFollowerMachines(
   taskId: string,
   machines: boolean,
 ): TaskFollowerEffect<Option.Option<TaskFollowersWritten>> {
-  return transaction(
+  return inTransaction(
     Effect.gen(function* () {
       if (Option.isNone(yield* findReachableTask({ taskId, userId }))) return Option.none();
       const written = yield* updateMachines({ taskId, userId, machines });

@@ -16,9 +16,9 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
-import { user } from "../schemas/auth.js";
 import { task } from "../schemas/task.js";
 import { agentSectionEntry, taskSection, taskSectionEntry } from "../schemas/task-section.js";
+import { lockAccount } from "./account-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import {
@@ -206,15 +206,6 @@ const countSections = SqlSchema.findAll({
   execute: (userId) =>
     Database.use((db) =>
       db.select({ held: count() }).from(taskSection).where(eq(taskSection.userId, userId)),
-    ),
-});
-
-const lockAccount = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: (userId) =>
-    Database.use((db) =>
-      db.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update"),
     ),
 });
 
