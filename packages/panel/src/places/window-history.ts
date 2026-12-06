@@ -971,11 +971,9 @@ export function useWindowHistory(input: {
   });
 }
 
-export function useHistoryMouseButtons(history: NavigationHistory, enabled: boolean): void {
+export function useHistoryMouseButtons(history: NavigationHistory): void {
   const { onBack, onForward } = history;
   useEffect(() => {
-    if (!enabled) return;
-
     const handleUp = (event: MouseEvent) => {
       if (event.button !== MOUSE_BUTTON.BACK && event.button !== MOUSE_BUTTON.FORWARD) return;
       event.preventDefault();
@@ -987,5 +985,5 @@ export function useHistoryMouseButtons(history: NavigationHistory, enabled: bool
     window.addEventListener("mouseup", handleUp);
 
     return () => window.removeEventListener("mouseup", handleUp);
-  }, [enabled, onBack, onForward]);
+  }, [onBack, onForward]);
 }

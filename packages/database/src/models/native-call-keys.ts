@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { DateTime, Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -55,39 +55,4 @@ export function nativeCallKeyOf(
 
     return row.key;
   }).pipe(Effect.catchTag("NoSuchElementError", (error) => Effect.die(error)));
-}
-
-const findKeys = SqlSchema.findAll({
-  Request: Schema.Struct({
-    userId: Schema.String,
-    conversationId: Schema.String,
-    digests: Schema.Array(Schema.String),
-  }),
-  Result: Schema.Struct({ digest: Schema.String, key: Schema.String }),
-  execute: ({ userId, conversationId, digests }) =>
-    Database.use((db) =>
-      db
-        .select({ digest: nativeCallKey.digest, key: nativeCallKey.key })
-        .from(nativeCallKey)
-        .where(
-          and(
-            eq(nativeCallKey.userId, userId),
-            eq(nativeCallKey.conversationId, conversationId),
-            inArray(nativeCallKey.digest, [...digests]),
-          ),
-        ),
-    ),
-});
-
-export function readNativeCallKeys(
-  userId: string,
-  conversationId: string,
-  digests: readonly string[],
-): Effect.Effect<ReadonlyMap<string, string>, StoreFailure, DatabaseServices> {
-  if (digests.length === 0) return Effect.succeed(new Map());
-
-  return Effect.map(
-    findKeys({ userId, conversationId, digests }),
-    (rows) => new Map(rows.map((row) => [row.digest, row.key])),
-  );
 }
