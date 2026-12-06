@@ -1436,12 +1436,15 @@ export function ManagerChatTab({
   const bootLine = bootLineOf(transcript.boot, undefined);
   const workingLine = bootLine === undefined ? turnLine : undefined;
 
+  const readFailed = chat?.failed;
+
   const trailing =
     workingLine === undefined &&
     bootLine === undefined &&
     asks.length === 0 &&
     ended === undefined &&
-    endTrail === undefined ? null : (
+    endTrail === undefined &&
+    readFailed === undefined ? null : (
       <>
         {asks.length === 0 ? null : (
           <ApprovalsProvider asks={asks}>
@@ -1486,6 +1489,13 @@ export function ManagerChatTab({
             )}
             {endTrail}
           </div>
+        )}
+        {readFailed === undefined ? null : (
+          <TranscriptReadFailed
+            failedWith={readFailed.cause}
+            agentId={agent.id}
+            onRetry={() => retryChat({ agentId: agent.id })}
+          />
         )}
       </>
     );

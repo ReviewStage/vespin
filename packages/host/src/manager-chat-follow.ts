@@ -601,6 +601,8 @@ export function heldManagerChats(
   return Effect.gen(function* () {
     const apart = dependencies.threadsApart === true;
     const sendings = new Map<string, readonly ManagerChatSending[]>();
+    const failedReads = new Map<string, NonNullable<AppManagerChat["failed"]>>();
+    const answeredReads = new Set<string>();
     const moves = yield* PubSub.unbounded<void>();
 
     const sendingsAre = (agentId: string, sending: readonly ManagerChatSending[]) => {
@@ -635,11 +637,41 @@ export function heldManagerChats(
       return sending.length === 0 ? page : { ...page, sending };
     };
 
+    const failuresNoted = (
+      agentId: string,
+      answers: HeldAnswers<AppManagerChat>,
+    ): HeldAnswers<AppManagerChat> => {
+      const failedWith = (cause: FailureFacts | undefined) => {
+        if (answeredReads.has(agentId)) return;
+        failedReads.set(agentId, cause === undefined ? {} : { cause });
+
+        if (sendings.has(agentId)) redraw(agentId);
+      };
+
+      return {
+        ...answers,
+        answered: (rows, confirmed) => {
+          answeredReads.add(agentId);
+          failedReads.delete(agentId);
+          answers.answered(rows, confirmed);
+        },
+        unanswered: (cause) => {
+          answers.unanswered(cause);
+          failedWith(cause);
+        },
+        refused: (cause) => {
+          answers.refused(cause);
+          failedWith(cause);
+        },
+      };
+    };
+
     const slice = yield* heldSlice<typeof LIVE_READ.MANAGER_CHAT, string>({
       empty: NO_KEYS_HELD,
       path: (agentId) => [agentId],
       gate: dependencies.gate,
-      follow: (agentId, answers) => followChat(dependencies, agentId, answers, drawn),
+      follow: (agentId, answers) =>
+        followChat(dependencies, agentId, failuresNoted(agentId, answers), drawn),
       tell: dependencies.tell,
       pause: true,
       kept:
@@ -649,9 +681,10 @@ export function heldManagerChats(
     const redraw = (agentId: string) => {
       const chat = slice.rowsOf(agentId);
 
-      if (chat !== undefined || sendings.has(agentId)) {
-        slice.lay(agentId, drawn(agentId, chat ?? NO_PAGE));
-      }
+      if (chat === undefined && !(sendings.has(agentId) && slice.held(agentId))) return;
+      const page = drawn(agentId, chat ?? NO_PAGE);
+      const failed = page.messages.length === 0 ? failedReads.get(agentId) : undefined;
+      slice.lay(agentId, failed === undefined ? page : { ...page, failed });
     };
 
     const repliesLanded = (agentId: string, page: ManagerChatPageView) => {
