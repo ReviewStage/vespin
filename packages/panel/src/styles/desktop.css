@@ -1809,6 +1809,17 @@ body,
   > .desktop-task
   > .agent-page
   ~ .side-panel
+  > .ui-resize-edge {
+  z-index: calc(var(--ui-z-menu) - 1);
+  top: 0;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  > .desktop-task
+  > .agent-page
+  ~ .side-panel
   > .ui-tab-notice {
   box-sizing: border-box;
   min-height: var(--ui-pane-bar-height);
