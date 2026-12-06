@@ -103,7 +103,7 @@ export function chatColumnsOf(table: { readonly [Key in keyof InboxMessageColumn
   return {
     agentId: sql<string>`${table.agentId}`,
     id: sql<string>`${table.chatId}`,
-    seq: sql<number>`${table.seq}`,
+    seq: sql<number>`${table.seq}`.mapWith(table.seq),
     authorKind: sql<ManagerChatAuthor>`case ${table.author} when ${literal(INBOX_MESSAGE_AUTHOR.MEMBER)} then ${literal(MANAGER_CHAT_AUTHOR.PERSON)} else ${literal(MANAGER_CHAT_AUTHOR.AGENT)} end`,
     authorUserId: sql<string | null>`${table.userId}`,
     authorName: sql<string>`${table.authorName}`,
