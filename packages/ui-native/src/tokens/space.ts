@@ -82,6 +82,7 @@ export const MARK_SIZE = {
   SCRUB_PRESS: 28,
   WAVE: 20,
   WAVE_BAR: 2,
+  WAVE_GAP: 2,
   ICON_CHOICE: 30,
   PICKER_MARK: 22,
   RULE: 2,
@@ -144,6 +145,10 @@ export const LINK_CARD_SIZE = {
   TILE: SPACE.S10,
   TILE_RADIUS: RADIUS.S,
   GLYPH: MARK_SIZE.LEAD,
+} as const;
+
+export const COMPOSER_SIZE = {
+  ROUND_MARGIN: 6,
 } as const;
 
 export const PRESS_SIZE = 44;
