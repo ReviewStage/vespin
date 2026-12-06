@@ -1487,9 +1487,10 @@ export function useTasksTab(input: {
         navigations.current += 1;
         chooseListed(workspaceId);
 
-        if (!isTaskPlace(to) && openWorkspaceId !== undefined && openWorkspaceId !== workspaceId) {
-          unbindTask();
-        }
+        const open = standingNow.current.open;
+        const openIn = open === undefined ? undefined : listedRows.task(open)?.workspaceId;
+
+        if (!isTaskPlace(to) && openIn !== undefined && openIn !== workspaceId) unbindTask();
       });
 
     if (lands) return;
