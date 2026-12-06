@@ -6,7 +6,7 @@ import { readAgent } from "@repo/database/models/agent-store";
 import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { createTask } from "@repo/database/models/task-store";
 import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
-import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
+import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
 import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
@@ -230,9 +230,9 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           .where(eq(messages.conversationId, agent.conversationId));
 
         const chat = yield* db
-          .select({ id: managerChatMessage.id })
-          .from(managerChatMessage)
-          .where(eq(managerChatMessage.agentId, agent.id));
+          .select({ id: chatColumns.id })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.agentId, agent.id));
 
         assert.deepEqual(
           [
