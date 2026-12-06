@@ -273,6 +273,9 @@ export const selectInboxOn = (state: AppState): boolean => state.settings?.store
 export const selectNewAgentServersOff = (state: AppStateSnapshot): readonly string[] =>
   newAgentServersOffFrom(state.settings?.stored.newAgentServersOff);
 
+export const selectWorkspaceOrder = (state: AppStateSnapshot): string | undefined =>
+  state.settings?.stored.workspaceOrder;
+
 export const selectStoredExperimentChoices = (state: AppState): ExperimentChoices =>
   state.settings?.experiments ?? NO_EXPERIMENTS;
 

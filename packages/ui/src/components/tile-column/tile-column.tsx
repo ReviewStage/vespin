@@ -1,6 +1,10 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, PointerEventHandler, ReactNode, RefCallback } from "react";
 
 const TILE_COLUMN = "ui-tile-column flex min-h-0 flex-col items-center gap-section-gap";
+
+const TILE_COLUMN_LIST = "ui-tile-column-list";
+
+const TILE_COLUMN_ITEM = "ui-tile-column-item";
 
 const WORKSPACE_TILE_PRESS =
   "ui-workspace-tile-press relative flex size-workspace-tile flex-none items-center justify-center rounded-ui-10 border-0 bg-transparent p-0 cursor-press transition-[box-shadow] duration-(--ui-duration-hover) ease-plain aria-[current=page]:shadow-workspace-tile-current";
@@ -24,6 +28,29 @@ export function TileColumn({ label, children }: TileColumnProps): React.JSX.Elem
       {children}
     </nav>
   );
+}
+
+export type TileColumnListProps = {
+  children: ReactNode;
+  onPointerDown?: PointerEventHandler<HTMLElement> | undefined;
+  ref?: RefCallback<HTMLElement> | undefined;
+} & { readonly [attribute: `data-${string}`]: string | undefined };
+
+export function TileColumnList({
+  children,
+  onPointerDown,
+  ref,
+  ...marks
+}: TileColumnListProps): React.JSX.Element {
+  return (
+    <ul ref={ref} className={TILE_COLUMN_LIST} onPointerDown={onPointerDown} {...marks}>
+      {children}
+    </ul>
+  );
+}
+
+export function TileColumnItem({ children }: { children: ReactNode }): React.JSX.Element {
+  return <li className={TILE_COLUMN_ITEM}>{children}</li>;
 }
 
 export type WorkspaceTilePressProps = TileHintProps & {

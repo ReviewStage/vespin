@@ -8,7 +8,13 @@ import {
 } from "@repo/features/workspace-tile";
 import type { Workspace } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectAccount, selectAdminAccess, selectWorkspaces } from "@repo/host/app-state-reads";
+import {
+  selectAccount,
+  selectAdminAccess,
+  selectWorkspaceOrder,
+  selectWorkspaces,
+} from "@repo/host/app-state-reads";
+import { inWorkspaceOrder } from "@repo/settings";
 import {
   adminAction,
   MARK_SIZE,
@@ -85,6 +91,8 @@ export function useWorkspaceSwitcher(): SwitcherProps | undefined {
     select: selectWorkspaces,
   });
 
+  const { data: order } = useQuery({ ...appStateQuery, select: selectWorkspaceOrder });
+  const listed = useMemo(() => inWorkspaceOrder(workspaces, order), [workspaces, order]);
   const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
   const admin = useQuery({ ...appStateQuery, select: selectAdminAccess }).data === true;
   const { data: signedInAccount } = useQuery({ ...appStateQuery, select: selectAccount });
@@ -97,7 +105,7 @@ export function useWorkspaceSwitcher(): SwitcherProps | undefined {
         : `${signedInAccount.name}${SIGNED_IN_PART}${signedInAccount.email}`;
 
   const { chosen, choose } = useChosenWorkspace(workspaces);
-  const ids = useMemo(() => workspaces.map((workspace) => workspace.id), [workspaces]);
+  const ids = useMemo(() => listed.map((workspace) => workspace.id), [listed]);
   const totals = useInboxWaitingIn(ids);
   const shown = useInboxShown();
   const signedIn = account !== undefined;
@@ -129,7 +137,7 @@ export function useWorkspaceSwitcher(): SwitcherProps | undefined {
     const waiting = waitingInOthers(ids, chosen.id, (id) => totalOf.get(id) ?? 0);
 
     return {
-      workspaces: workspaces.map((workspace, at) =>
+      workspaces: listed.map((workspace, at) =>
         switcherWorkspace(
           workspace,
           workspace.id === first,
@@ -164,6 +172,7 @@ export function useWorkspaceSwitcher(): SwitcherProps | undefined {
     };
   }, [
     workspaces,
+    listed,
     ids,
     totals,
     shown,

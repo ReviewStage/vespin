@@ -179,3 +179,16 @@ it.layer(getTestDB())("the new agents' servers off as a client writes them", (it
       }),
   );
 });
+
+it.layer(getTestDB())("the workspace order a member places", (it) => {
+  it.effect("answers the order to the member who placed it and to no other account", () =>
+    Effect.gen(function* () {
+      const { owner, other, ask } = yield* openAccounts;
+      const order = JSON.stringify(["workspace-b", "workspace-a"]);
+
+      yield* ask(request(owner, { workspaceOrder: order }));
+      assert.equal(partOf(yield* ask(request(owner)), "workspaceOrder"), order);
+      assert.equal(partOf(yield* ask(request(other)), "workspaceOrder"), undefined);
+    }),
+  );
+});

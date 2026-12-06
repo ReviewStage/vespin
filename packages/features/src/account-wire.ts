@@ -17,6 +17,7 @@ const OWN_PART_FIELDS = {
   introsSeen: EffectSchema.optionalKey(EffectSchema.Unknown),
   githubWakesOff: EffectSchema.optionalKey(EffectSchema.Unknown),
   newAgentServersOff: EffectSchema.optionalKey(EffectSchema.Unknown),
+  workspaceOrder: EffectSchema.optionalKey(EffectSchema.Unknown),
   inbox: EffectSchema.optionalKey(EffectSchema.Unknown),
   lineNumbers: EffectSchema.optionalKey(EffectSchema.Unknown),
   wordWrap: EffectSchema.optionalKey(EffectSchema.Unknown),

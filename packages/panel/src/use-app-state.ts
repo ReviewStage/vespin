@@ -63,6 +63,7 @@ export {
   selectTaskSendRefused,
   selectTasks,
   selectVoiceCall,
+  selectWorkspaceOrder,
   selectWorkspaces,
   supportAccessStanding,
 } from "@repo/host/app-state-reads";
