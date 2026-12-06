@@ -187,7 +187,7 @@ export const voiceCallSync = defineSyncTable(voiceCallTable, {
   ignore: [voiceCallTable.leaseEpoch, voiceCallTable.leaseUntil, voiceCallTable.toldSeq],
 });
 
-export const managerChatMessageSync = defineSyncTable(managerChatMessage, {
+const managerChatMessageSync = defineSyncTable(managerChatMessage, {
   topics: [
     { kind: TOPIC.AGENT, column: managerChatMessage.agentId },
     {
