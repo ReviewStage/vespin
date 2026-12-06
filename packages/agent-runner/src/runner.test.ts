@@ -813,6 +813,6 @@ it.effect(
 
       const chunk = sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK);
 
-      assert.deepEqual([chunk?.status, chunk?.inputTokens], ["ok", 152_000]);
+      assert.deepEqual([chunk?.status, chunk?.attributes.input_tokens], ["ok", 152_000]);
     }),
 );

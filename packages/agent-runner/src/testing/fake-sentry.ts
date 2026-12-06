@@ -12,7 +12,9 @@ export interface SentSpan {
   readonly traceId: string;
   readonly end: number;
   readonly status: string;
-  readonly inputTokens: number | undefined;
+  readonly attributes: Readonly<
+    Partial<Record<"input_tokens" | "tool" | "tool_reached" | "harness_version", string | number>>
+  >;
 }
 
 interface StreamedSpan {
@@ -20,7 +22,7 @@ interface StreamedSpan {
   readonly trace_id: string;
   readonly end_timestamp: number;
   readonly status: string;
-  readonly attributes?: { readonly input_tokens?: { readonly value: number } };
+  readonly attributes?: Readonly<Record<string, { readonly value: string | number }>>;
 }
 
 function sentSpansOf(envelope: string): readonly SentSpan[] {
@@ -33,7 +35,9 @@ function sentSpansOf(envelope: string): readonly SentSpan[] {
         traceId: span.trace_id,
         end: span.end_timestamp,
         status: span.status,
-        inputTokens: span.attributes?.input_tokens?.value,
+        attributes: Object.fromEntries(
+          Object.entries(span.attributes ?? {}).map(([key, { value }]) => [key, value]),
+        ),
       })),
     );
 }
