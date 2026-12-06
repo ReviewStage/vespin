@@ -65,7 +65,7 @@ export function ThreadReplies({
   const large = useAccessibilitySize();
   const reason = shownReason(thread, askHeld);
 
-  if (thread.replies === 0 && reason === undefined) return null;
+  if (thread.replies === 0 && thread.reason === undefined) return null;
 
   const heard = [thread.words, reason?.words, thread.last].filter((words) => words !== undefined);
 
@@ -73,7 +73,7 @@ export function ThreadReplies({
     <Press
       accessibilityRole="button"
       accessibilityLabel={heard.join(", ")}
-      hitSlop={{ top: MESSAGE_FOOT.PRESS_REACH, bottom: MESSAGE_FOOT.PRESS_REACH }}
+      hitSlop={{ bottom: MESSAGE_FOOT.PRESS_REACH }}
       style={styles.summary}
       onPress={() => onOpen(thread.root)}
     >
