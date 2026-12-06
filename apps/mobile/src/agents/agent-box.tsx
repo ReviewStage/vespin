@@ -1,5 +1,5 @@
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
-import { modelLabel } from "@repo/features/model-label";
+import { modelLabel, providerOf } from "@repo/features/model-label";
 import { agentRunsOnWords, RUNS_ON_WORDS } from "@repo/features/task-agents-model";
 import { MCP_SERVER_LABEL } from "@repo/features/words";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
@@ -49,8 +49,16 @@ function AgentModelChip({
   const model =
     pick.models.find((option) => option.id === pick.model)?.label ?? modelLabel(pick.model);
 
+  const harness = providerOf(pick.model);
+
   return (
-    <MenuChip look={MENU_CHIP_LOOK.COMPOSER} label={model} onOpen={onOpen} testId={MODEL_CHIP_ID} />
+    <MenuChip
+      look={MENU_CHIP_LOOK.COMPOSER}
+      label={model}
+      {...(harness === undefined ? {} : { harness })}
+      onOpen={onOpen}
+      testId={MODEL_CHIP_ID}
+    />
   );
 }
 
