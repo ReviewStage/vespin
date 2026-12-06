@@ -384,7 +384,7 @@ const CAMERA_USAGE = "Vespin never uses the camera: a call with an agent is audi
 const MICROPHONE_USAGE =
   "Vespin uses the microphone while you talk with an agent on a call or dictate a message.";
 
-const VERSION = "0.1.7";
+const VERSION = "0.1.8";
 
 const SENTRY = {
   ORGANIZATION: "stage-review",
