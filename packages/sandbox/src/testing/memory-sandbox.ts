@@ -11,6 +11,8 @@ import {
   memorySessionStart,
 } from "./memory-provider.js";
 
+const MEMORY_VCPUS = 2;
+
 export interface MemorySandbox {
   readonly layer: Layer.Layer<Sandbox>;
   readonly state: MemorySandboxState;
@@ -40,7 +42,7 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
 
   const clock = { now: () => Date.now() };
   const provider = memoryProvider({ state, hooks, now: () => clock.now() })({});
-  const service = computeSandbox(provider);
+  const service = computeSandbox(provider, { vcpus: MEMORY_VCPUS });
 
   return {
     layer: Layer.effect(

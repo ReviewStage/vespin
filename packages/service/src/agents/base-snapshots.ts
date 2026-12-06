@@ -10,7 +10,6 @@ import {
   claimBaseSnapshotBuild,
   readyBaseSnapshotFor,
 } from "@repo/database/models/base-snapshots";
-import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   ImageNotReady,
@@ -110,7 +109,7 @@ const keyFor = (provision: Provision, vcpus: number | undefined) =>
       provider: sandbox.provider,
       namespace: sandbox.namespace,
       provisionHash: provision.hash,
-      vcpus: vcpus ?? SANDBOX_SIZE.VCPUS,
+      vcpus: vcpus ?? sandbox.defaultVcpus,
     }),
   );
 

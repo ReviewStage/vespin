@@ -44,12 +44,13 @@ import {
   type DeviceLaunchStep,
   type DeviceLaunchUnstarted,
 } from "@repo/features/device-agent-wire";
-import { SANDBOX_SIZE, type SandboxVcpus } from "@repo/features/sandbox-size";
+import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import { SANDBOX_CAPABILITY } from "@repo/sandbox";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
 import { sandboxLacks } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
+import { PROVIDER_DEFAULT_VCPUS } from "../sandbox-home.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
 import { CODER_REFUSAL, HANDOVER_REFUSAL } from "./bounds.js";
 import { permissionModeOf } from "./permission-mode.js";
@@ -429,7 +430,7 @@ function summaryFields(
       : undefined),
     ...(agent.machine === AGENT_MACHINE.DEVICE
       ? { machine: agent.machine }
-      : { sandboxVcpus: standing.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }),
+      : { sandboxVcpus: standing.sandboxVcpus ?? PROVIDER_DEFAULT_VCPUS }),
     ...(mac === undefined ? undefined : { mac }),
     ...(sandboxLacks(agent, SANDBOX_CAPABILITY.PORTS) ? { portsUnavailable: true } : undefined),
     ...(sandboxLacks(agent, SANDBOX_CAPABILITY.INTERACTIVE)
