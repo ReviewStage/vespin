@@ -666,6 +666,7 @@ export function FeedCard({
   readonly onInView?: ((inView: boolean) => void) | undefined;
   readonly drawing: ThreadDrawing;
 }) {
+  const colors = useColors();
   const { root, earlier, replies, newAt } = thread;
   const viewed = useInViewModifiers(onInView);
   const row = useRecycledRow();
