@@ -379,6 +379,11 @@
   --agent-composer-field-cap: calc(var(--page-comment-card-height) * 0.3);
 }
 
+.page-comment-float .comment-field .ui-composer-files {
+  max-height: calc(var(--page-comment-card-height) * 0.25);
+  overflow-y: auto;
+}
+
 :where(:root):not([data-ui-room="narrow"]) :is(.page-view-room, .file-view-body) {
   overflow: clip;
   border-radius: 0 0 var(--sheet-radius, 0) var(--sheet-radius, 0);
