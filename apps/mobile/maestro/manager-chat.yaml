@@ -42,8 +42,9 @@ env:
     timeout: 5000
 - tapOn: "37 replies.*"
 - extendedWaitUntil:
-    visible: "Ship without it"
+    visible: "Thread"
     timeout: 3000
+- assertVisible: "Ship without it"
 - assertVisible: "Left before it ships.*"
 - assertNotVisible: "Reading the thread"
 - assertNotVisible: "Audit log step 37 of 37."
