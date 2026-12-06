@@ -613,7 +613,7 @@ export function sandboxLifecycle(
 
         if (recorded !== undefined && recorded !== found.name) yield* api.delete(recorded);
         yield* forgetSessionSandbox(found.session, recorded ?? found.name);
-      }),
+      }).pipe(Effect.provideService(Sandbox, api)),
 
     writeFiles: (place, files) => api.writeFiles(place, files),
 
@@ -917,7 +917,11 @@ export function sandboxMachine(
   ) =>
     Effect.gen(function* () {
       const read = yield* repositoryRead;
-      const source = agent.startedFrom?.snapshot;
+
+      const source =
+        (agent.startedFrom?.snapshotNamespace ?? "") === api.namespace
+          ? agent.startedFrom?.snapshot
+          : undefined;
 
       const checkout =
         hasRepository(agent) && read !== undefined ? { agent, read, setup } : undefined;
@@ -1059,6 +1063,7 @@ export function sandboxMachine(
         Effect.tapError(() =>
           withRecordedSandbox(ask.session, (sandboxName) => recordedSandboxBootFailed(sandboxName)),
         ),
+        Effect.provideService(Sandbox, api),
       ),
 
     resume: (found, agent, setup) =>
@@ -1107,6 +1112,7 @@ export function sandboxMachine(
             recordedSandboxBootFailed(sandboxName),
           ),
         ),
+        Effect.provideService(Sandbox, api),
       ),
 
     checkOutMissing: (place, target, agent, setup) =>

@@ -1,7 +1,7 @@
 import { idleAgentSandboxes } from "@repo/database/models/agent-sandboxes";
 import { SANDBOX_IDLE, SANDBOX_STOP_AFTER, Sandbox } from "@repo/sandbox";
-import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { Duration, Effect, Option } from "effect";
+import { sandboxHome } from "../sandbox-home.js";
 import { sandboxPutAwayIfIdle } from "./runner-sessions.js";
 
 const PUT_AWAY_SWEEP = {
@@ -21,7 +21,7 @@ export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSa
         : new Date(now - Duration.toMillis(Duration.sum(untouchedLifetime, SANDBOX_STOP_AFTER)));
 
     const idle = yield* idleAgentSandboxes(
-      ACTIVE_SANDBOX_PROVIDER,
+      yield* sandboxHome,
       new Date(now - Duration.toMillis(SANDBOX_IDLE)),
       usedAfter,
       PUT_AWAY_SWEEP.LIMIT,

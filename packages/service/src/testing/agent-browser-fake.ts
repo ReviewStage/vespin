@@ -201,6 +201,7 @@ const FAKE_RECORDING_PATH = `/home/vercel-sandbox/${SANDBOX_RECORDING.VIDEO}`;
 export const recordedFakeSandbox = (userId: string, sessionId: string) =>
   recordedSessionSandbox(userId, sessionId, {
     provider: ACTIVE_SANDBOX_PROVIDER,
+    namespace: "",
     instanceId: FAKE_SANDBOX.RECORDED_NAME,
   });
 

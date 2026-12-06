@@ -483,7 +483,10 @@ function agentSandboxOver(
       ),
     attach: (sessionId, terminalId, environment) =>
       Effect.gen(function* () {
-        const recorded = Effect.provideContext(recordedSandboxName(sessionId), context);
+        const recorded = recordedSandboxName(sessionId).pipe(
+          Effect.provideService(Sandbox, api),
+          Effect.provideContext(context),
+        );
 
         const heldIn = (sandboxName: string | undefined) =>
           sandboxName === undefined
