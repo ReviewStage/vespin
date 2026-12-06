@@ -287,7 +287,7 @@ function SmallOptionChip({ label, onPress, look }: ChipProps) {
     >
       <HStack
         modifiers={[
-          frame({ minHeight: PRESS_SIZE }),
+          frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE }),
           SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
         ]}
       >
@@ -327,7 +327,8 @@ function OptionChip({ label, symbol, onPress, look }: ChipProps) {
         controlSize(BUTTON_SIZE.REGULAR),
         tint(recommended ? colors.ACCENT : quiet ? colors.TEXT_MUTED : colors.TEXT),
         ...(recommended ? [foregroundStyle(colors.ON_ACCENT)] : []),
-        ...(recommended ? [accessibilityValue(RECOMMENDED)] : []),
+        ...(look === CHIP_LOOK.RECOMMENDED ? [accessibilityValue(RECOMMENDED)] : []),
+        ...(look === CHIP_LOOK.PICKED ? [accessibilityAddTraits(["isSelected"])] : []),
       ]}
     />
   );
