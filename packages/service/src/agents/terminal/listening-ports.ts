@@ -57,7 +57,9 @@ const containerOf = (argv) => {
     try { rows = execFileSync("docker", ["ps", "--format", "{{.Names}}\t{{.Ports}}"], { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] }); } catch {}
     for (const row of rows.split("\n")) {
       const [name, ports = ""] = row.split("\t");
-      for (const match of ports.matchAll(/:(\d+)->/g)) published.set(match[1], name);
+      for (const [, first, last = first] of ports.matchAll(/:(\d+)(?:-(\d+))?->[^,]*\/tcp/g)) {
+        for (let port = Number(first); port <= Number(last); port++) published.set(String(port), name);
+      }
     }
   }
   return published.get(argv[at + 1]);
