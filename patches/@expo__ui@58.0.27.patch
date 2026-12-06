@@ -461,7 +461,7 @@ index 56dc559f87456e0b6b86f1b91529d9395d4c6a61..495964269db54444a1344d045cb893a4
    }
  }
 diff --git a/ios/DataListForEachView.swift b/ios/DataListForEachView.swift
-index 54537d46a6cca2858468222db5378de244d3327f..eaf1adca7696b087a7b6e287e4e7e328c1538ad4 100644
+index 54537d46a6cca2858468222db5378de244d3327f..e44f2fc05a55207addc3f009fc28e386dbaece30 100644
 --- a/ios/DataListForEachView.swift
 +++ b/ios/DataListForEachView.swift
 @@ -66,7 +66,11 @@ struct DataListForEachItemView: ExpoSwiftUI.View {
@@ -497,7 +497,7 @@ index 54537d46a6cca2858468222db5378de244d3327f..eaf1adca7696b087a7b6e287e4e7e328
    }
  
    // A `Group`, not a stack, so the row's traits reach `List`.
-@@ -186,8 +192,10 @@ private struct DataListForEachSlotContent: View {
+@@ -186,8 +192,31 @@ private struct DataListForEachSlotContent: View {
    // we use this state so swiftui re-layouts when the slot is reused for a different item
    @State private var showsContent = false
  
@@ -506,10 +506,40 @@ index 54537d46a6cca2858468222db5378de244d3327f..eaf1adca7696b087a7b6e287e4e7e328
    private var matches: Bool {
 -    props.itemKey == itemKey && props.index == index && props.revision == revision
 +    props.itemKey == itemKey
++  }
++
++  // Note that a slot already holding its row's item draws it from its first frame (patched), never
++  // its placeholder first, so a row scrolled into view changes the list once rather than twice.
++  init(
++    props: DataListForEachItemProps,
++    itemKey: String,
++    index: Int,
++    revision: Int,
++    estimatedSize: CGFloat,
++    axis: DataListForEachAxis,
++    window: DataListForEachWindow
++  ) {
++    self.props = props
++    self.itemKey = itemKey
++    self.index = index
++    self.revision = revision
++    self.estimatedSize = estimatedSize
++    self.axis = axis
++    self.window = window
++    _showsContent = State(initialValue: props.itemKey == itemKey)
    }
  
    var body: some View {
-@@ -238,8 +246,10 @@ private final class DataListForEachWindow: ObservableObject {
+@@ -211,7 +240,7 @@ private struct DataListForEachSlotContent: View {
+         )
+       }
+     }
+-    .onAppear { showsContent = matches }
++    .onAppear { if showsContent != matches { showsContent = matches } }
+     .onChange(of: matches) { showsContent = $0 }
+   }
+ }
+@@ -238,8 +267,10 @@ private final class DataListForEachWindow: ObservableObject {
        return
      }
      revision = props.revision

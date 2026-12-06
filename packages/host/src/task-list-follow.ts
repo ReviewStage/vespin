@@ -8,6 +8,8 @@ import {
 import { Effect } from "effect";
 import {
   droppedParts,
+  type FirstRead,
+  firstRead,
   followTakingRows,
   LIVE_GONE,
   type LiveBroken,
@@ -41,7 +43,7 @@ export interface TaskListFollowDependencies {
 
 function followRows(
   dependencies: TaskListFollowDependencies,
-  first: TaskListLiveAnswer,
+  first: FirstRead<TaskListLiveAnswer>,
 ): Effect.Effect<void, LiveBroken> {
   const { onTxWait, behind, dropped } = dependencies;
 
@@ -76,7 +78,7 @@ function followRows(
 
 function followSealed(
   dependencies: TaskListFollowDependencies,
-  sealed: Sealed,
+  sealed: FirstRead<TaskListLiveAnswer> | LiveFailure,
 ): Effect.Effect<boolean> {
   if ("failure" in sealed) {
     if (sealed.gone !== true) dependencies.failed(sealed.cause);
@@ -96,9 +98,9 @@ function followSealed(
 }
 
 export function followTaskList(dependencies: TaskListFollowDependencies): Effect.Effect<void> {
-  const attempt = Effect.suspend(() => dependencies.live(dependencies.from?.() ?? "")).pipe(
-    Effect.flatMap((sealed) => followSealed(dependencies, sealed)),
-  );
+  const attempt = Effect.suspend(() =>
+    firstRead(dependencies.live(dependencies.from?.() ?? "")),
+  ).pipe(Effect.flatMap((sealed) => followSealed(dependencies, sealed)));
 
   return restarting(attempt);
 }

@@ -1103,7 +1103,12 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
   const acts = useInboxActs();
   const hostActs = useHostActs();
 
-  useAppReadyCount(shown.held > 0 || standingHolds(shown.inbox), PRODUCT_LANDING.INBOX);
+  useAppReadyCount(
+    shown.held > 0 || standingHolds(shown.inbox),
+    PRODUCT_LANDING.INBOX,
+    undefined,
+    shown.inbox === HELD_STANDING.NEVER_FAILED,
+  );
 
   const markAll = () => {
     const items = shown.unread.flatMap((entry) =>

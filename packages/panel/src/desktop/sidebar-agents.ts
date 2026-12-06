@@ -1,7 +1,8 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import {
   type AgentHolds,
-  type GroupedTask,
+  agentRowUnread,
+  groupedTasksOf,
   OPEN_PULL_REQUEST_STATES,
   type PinnedAgent,
   pinnedAgentsOf,
@@ -9,11 +10,7 @@ import {
 } from "@repo/features/sidebar-agents-model";
 import { type DrawnSection, sectionedTasks } from "@repo/features/task-sections-model";
 import type { TaskManagerRef, TaskSummary } from "@repo/features/task-wire";
-import {
-  isChiefOfStaff,
-  isManager,
-  managerChatUnread,
-} from "@repo/features/workspace-managers-model";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { agentOfTab } from "@repo/ui/tab-strip-model";
 import { caseWhen, coalesce, eq, gt, useLiveQuery } from "@tanstack/react-db";
 import { useMemo } from "react";
@@ -34,18 +31,6 @@ interface TaskLook {
   readonly assignee?: TaskSummary["assignee"] | undefined;
   readonly markedUnread?: boolean | undefined;
   readonly changedSinceRead: boolean;
-}
-
-function groupedTasksOf(looks: ReadonlyMap<string, TaskLook>): ReadonlyMap<string, GroupedTask> {
-  return new Map(
-    [...looks.values()].map((look) => [
-      look.id,
-      {
-        ...(look.manager === undefined ? undefined : { manager: look.manager }),
-        ...(look.assignee === undefined ? undefined : { assignee: look.assignee }),
-      },
-    ]),
-  );
 }
 
 export interface SidebarAgentLists {
@@ -83,16 +68,16 @@ function useTaskLooks(workspaceId: string | undefined): ReadonlyMap<string, Task
   return useMemo(() => new Map((data ?? []).map((look) => [look.id, look])), [data]);
 }
 
-function shownAgentOf(open: SidebarOpen, marking: boolean): string | undefined {
+function shownAgentOf(open: SidebarOpen): string | undefined {
   const { agentView, mainTabs, boundFor } = open.tasks;
 
   if (agentView.agentId !== undefined) return agentView.agentId;
 
-  return marking && boundFor !== undefined ? agentOfTab(mainTabs.tab) : undefined;
+  return open.marking && boundFor !== undefined ? agentOfTab(mainTabs.tab) : undefined;
 }
 
-export function useShownAgent(marking: boolean): string | undefined {
-  return useSidebarOpen((open) => shownAgentOf(open, marking));
+export function useShownAgent(): string | undefined {
+  return useSidebarOpen(shownAgentOf);
 }
 
 function listedIds(
@@ -114,7 +99,6 @@ function listedIds(
 export function useSidebarAgents({
   tasks,
   folds,
-  marking,
   staged,
   sectionsShown,
   chief,
@@ -122,7 +106,6 @@ export function useSidebarAgents({
 }: {
   tasks: SidebarTasksControl & Pins;
   folds: FoldedGroups;
-  marking: boolean;
   staged: boolean;
   sectionsShown: boolean;
   chief: ListedAgent | undefined;
@@ -194,17 +177,11 @@ export function useSidebarAgents({
 
   const grouped = useMemo(() => {
     const holdsFor = (shown: string | undefined): AgentHolds => ({
-      unread: (agent) => {
-        if (staged) return false;
-
-        if (isManager(agent)) return managerChatUnread(agent);
-        const look = agent.taskId === null ? undefined : looks.get(agent.taskId);
-
-        return (
-          look !== undefined &&
-          (look.markedUnread === true || (look.id !== watched && look.changedSinceRead))
-        );
-      },
+      unread: (agent) =>
+        agentRowUnread(agent, agent.taskId === null ? undefined : looks.get(agent.taskId), {
+          watched,
+          staged,
+        }),
       waiting: new Set(waits.keys()),
       pullRequestOpen: new Set(
         [...pullRequests].flatMap(([agentId, pullRequest]) =>
@@ -220,7 +197,7 @@ export function useSidebarAgents({
       sidebarAgentGroups({
         agents,
         managerIds,
-        taskById: groupedTasksOf(looks),
+        taskById: groupedTasksOf(looks.values()),
         readerId: me,
         holds: holdsFor(shown),
         apart,
@@ -232,7 +209,7 @@ export function useSidebarAgents({
   }, [agents, managerIds, looks, me, staged, watched, waits, pullRequests, pinned, sectioned]);
 
   const shown = useSidebarOpen((open) => {
-    const agentId = shownAgentOf(open, marking);
+    const agentId = shownAgentOf(open);
 
     return agentId === undefined || (!folds.agentsFolded && grouped.listed.has(agentId))
       ? undefined
@@ -245,8 +222,8 @@ export function useSidebarAgents({
   );
 
   const rows = useMemo(
-    (): SidebarAgentRows => ({ marking, pullRequests, waits, onOpen }),
-    [marking, pullRequests, waits, onOpen],
+    (): SidebarAgentRows => ({ pullRequests, waits, onOpen }),
+    [pullRequests, waits, onOpen],
   );
 
   const groups = useMemo(

@@ -1,5 +1,6 @@
 import { IOS_TAB, type IosTab, iosRouteOnTab, iosTabOfGroup } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
+import { LIST_SHOWS, listShows } from "@repo/features/list-read-model";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import {
   GLYPH,
@@ -191,7 +192,7 @@ export function AppSidebarPane() {
             />
             <SidebarRule />
           </ListSection>
-          {read || drawn.length > 0 ? <AgentListSections /> : null}
+          {listShows(drawn.length > 0, read) === LIST_SHOWS.READING ? null : <AgentListSections />}
           <SidebarFoot />
         </RowList>
       }

@@ -6,7 +6,11 @@ import {
   followAppStateOver,
   shareAppState,
 } from "@repo/host/app-state-reads";
-import { type TaskListCollections, taskListFollowing } from "@repo/host/task-list-following";
+import {
+  type TaskListAsks,
+  type TaskListCollections,
+  taskListFollowing,
+} from "@repo/host/task-list-following";
 import { type QueryClient, queryOptions, useQueryClient } from "@tanstack/react-query";
 import { Data, Effect, Predicate } from "effect";
 import { useSyncExternalStore } from "react";
@@ -76,7 +80,7 @@ const firstRead: Effect.Effect<AppStateSnapshot, AppStateUnread> = Effect.flatMa
     try: () => appBridge().requestAppState(),
     catch: (cause) => new AppStateUnread({ cause }),
   }),
-  ({ taskList: _lists, ...read }) =>
+  ({ taskList: _lists, taskListMore: _more, taskListAnswered: _answered, ...read }) =>
     read.run.fixtureMode ? Effect.promise(() => staged(read)) : Effect.succeed(read),
 );
 
@@ -175,10 +179,31 @@ export interface AppStateFollowing {
   readonly stop: () => void;
 }
 
+function afterPaint(then: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const frame = requestAnimationFrame(() => {
+    timer = setTimeout(then, 0);
+  });
+
+  return () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
+}
+
+function taskListAsks(): TaskListAsks {
+  return {
+    page: (ask) => appBridge().pageTaskList(ask),
+    want: (ask, wanted) => appBridge().wantTaskListRows(ask, wanted),
+    afterPaint,
+  };
+}
+
 export function followAppState(client: QueryClient): AppStateFollowing {
   let following = true;
   let staging: Promise<void> | undefined;
-  const taskList = taskListFollowing();
+  const taskList = taskListFollowing(taskListAsks());
   let fixtureRun: boolean | undefined;
   let rowsHeard: TaskListDelivery[] = [];
 
@@ -197,6 +222,7 @@ export function followAppState(client: QueryClient): AppStateFollowing {
 
   const shown = (state: AppStateSnapshot): void => {
     writeHanded(client, state);
+    taskList.loaded(state.tasks.listStatus === TASKS_READ.READY);
 
     const staged = loadedTasksFixture()?.fixtureTasksView(state.run);
 
@@ -243,10 +269,10 @@ export function followAppState(client: QueryClient): AppStateFollowing {
       if (fixtureRun === undefined) rowsHeard.push(rows);
       else if (!fixtureRun) taskList.deliver(rows);
     },
-    read: (read, lists) => {
+    read: (read, lists, pages) => {
       if (fixtureRun === undefined) heardRun(read.run.fixtureMode);
 
-      if (!fixtureRun) taskList.write(read.version, lists);
+      if (!fixtureRun) taskList.write(read.version, lists, pages);
     },
   };
 

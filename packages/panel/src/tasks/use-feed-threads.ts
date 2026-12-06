@@ -5,9 +5,11 @@ import { useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
-import { useManagerWorkspaces } from "../task-list-collections.js";
+import { useAgentsPending, useManagerWorkspaces } from "../task-list-collections.js";
 
 const NO_THREADS: readonly ManagerThreadView[] = [];
+
+const NO_AGENT_IDS: readonly string[] = [];
 
 export interface FeedThreads {
   readonly threads: readonly ManagerThreadView[];
@@ -23,9 +25,21 @@ export function useFeedThreads(
   const held = useHeld(managerThreadsQuery(readerId));
   const managerWorkspaces = useManagerWorkspaces();
   const page = heldValue(held);
-  const pending = held.standing === HELD_STANDING.NEVER;
   const before = page?.before;
   const every = page?.threads ?? NO_THREADS;
+
+  const unplaced = useMemo(
+    () =>
+      workspaceId === undefined
+        ? NO_AGENT_IDS
+        : every.flatMap((thread) =>
+            managerWorkspaces.has(thread.agentId) ? [] : [thread.agentId],
+          ),
+    [every, managerWorkspaces, workspaceId],
+  );
+
+  const placing = useAgentsPending(unplaced);
+  const pending = held.standing === HELD_STANDING.NEVER || placing;
 
   const asked = useRef<number | undefined>(undefined);
   const latest = useRef<number | undefined>(undefined);

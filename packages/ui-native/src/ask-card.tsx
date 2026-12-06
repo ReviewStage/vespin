@@ -40,14 +40,23 @@ import { fieldValueWords, INBOX_ASK, type InboxAsk } from "@repo/features/inbox-
 import { linkLabels } from "@repo/features/mention-link";
 import { FIELD_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
-import { createContext, Fragment, type ReactNode, useContext, useRef, useState } from "react";
+import {
+  createContext,
+  Fragment,
+  type ReactNode,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Pressable } from "react-native";
 import { ASK_ACTS_LAYOUT, askActsLayout } from "./ask-acts-fit-model.js";
 import { AskNote } from "./ask-note.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
-import { HostedViews } from "./hosted-views.js";
+import { heldValue, useHeldValue } from "./held-value.js";
+import { HostedRoomInset, HostedViews } from "./hosted-views.js";
 import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
 import { PickedCheck } from "./picked-check.js";
 import { useSteppedBack } from "./stepped-back.js";
@@ -87,10 +96,38 @@ function cardLook(colors: ReturnType<typeof useColors>) {
   ];
 }
 
+export const ROW_MARK = {
+  BARE: "bare",
+  TAG: "tag",
+  CHECK: "check",
+  TAGGED_CHECK: "taggedCheck",
+  TICK: "tick",
+} as const;
+
+export type RowMark = (typeof ROW_MARK)[keyof typeof ROW_MARK];
+
+const rowMarkWidths = heldValue<Readonly<Partial<Record<RowMark, number>>>>({});
+
 const AskRowSide = createContext<number>(ROW_SIDE.BARE);
 
 export function useAskRowPadding() {
   return { horizontal: useContext(AskRowSide), vertical: ROW_VERTICAL };
+}
+
+export function useRowMarkWidth(mark: RowMark, fallback: number) {
+  const width = useHeldValue(rowMarkWidths, (held) => held[mark]) ?? fallback;
+
+  const measure = useMemo(
+    () =>
+      onGeometryChange(({ width: drawn }) => {
+        const held = rowMarkWidths.read();
+
+        if (held[mark] !== drawn) rowMarkWidths.set({ ...held, [mark]: drawn });
+      }),
+    [mark],
+  );
+
+  return { width, measure };
 }
 
 function useWordsInset() {
@@ -431,6 +468,7 @@ function StepRow({
   const heard = linkLabels(step);
   const stepped = useSteppedBack();
   const heardAs = accessibilityLabel(ticked ? `${heard}, ${TICKED}` : heard);
+  const tick = useRowMarkWidth(ROW_MARK.TICK, MARK_SIZE.LEAD);
 
   return (
     <HStack
@@ -442,24 +480,26 @@ function StepRow({
       ]}
     >
       {onPress === undefined ? (
-        <HStack modifiers={[SwiftModifiers.accessibilityElement("combine"), heardAs]}>
+        <HStack modifiers={[SwiftModifiers.accessibilityElement("combine"), heardAs, tick.measure]}>
           <TickMark ticked={ticked} />
         </HStack>
       ) : (
-        <SwiftUIButton onPress={onPress} modifiers={[buttonStyle("plain"), heardAs]}>
+        <SwiftUIButton onPress={onPress} modifiers={[buttonStyle("plain"), heardAs, tick.measure]}>
           <TickMark ticked={ticked} />
         </SwiftUIButton>
       )}
-      <HostedViews matchContents={{ vertical: true }}>
-        <Pressable accessible={false} onPress={onPress}>
-          <Markdown
-            words={step}
-            look={stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE}
-            repository={repository}
-            onOpenLink={onOpenLink}
-          />
-        </Pressable>
-      </HostedViews>
+      <HostedRoomInset inset={rowPadding.horizontal * 2 + SPACE.ROW + tick.width}>
+        <HostedViews matchContents={{ vertical: true }}>
+          <Pressable accessible={false} onPress={onPress}>
+            <Markdown
+              words={step}
+              look={stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE}
+              repository={repository}
+              onOpenLink={onOpenLink}
+            />
+          </Pressable>
+        </HostedViews>
+      </HostedRoomInset>
     </HStack>
   );
 }

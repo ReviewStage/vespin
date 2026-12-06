@@ -49,6 +49,7 @@ import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
+  firstRead,
   followTakingRows,
   LIVE_GONE,
   restarting,
@@ -117,7 +118,7 @@ function followPreferences(
 
   const attempt = Effect.scoped(
     Effect.gen(function* () {
-      const first = yield* seal(false);
+      const first = yield* firstRead(seal(false));
 
       if ("failure" in first) {
         if (first.failure === LIVE_SIGNED_OUT.failure) return false;

@@ -65,6 +65,7 @@ import {
 import type { HeldAnswers } from "./live-collection.js";
 import {
   decodedLiveRows,
+  firstReadOf,
   followBackoffWhile,
   LIVE_STATE,
   type LiveState,
@@ -288,7 +289,7 @@ export function transcriptFollows<Key = TranscriptKey>(
                     polledAnswer(answer, dependencies.accountId() === userId),
                   ),
               },
-              followedRead(first.value),
+              firstReadOf(followedRead(first.value)),
               AGENT_TRANSCRIPT_READ.rows,
               joinedWindowRows,
             ),

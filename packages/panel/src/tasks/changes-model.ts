@@ -16,6 +16,13 @@ import {
   HUNK_COUNTS,
   patchHunks,
 } from "@repo/features/diff-hunks";
+import {
+  type DrawnLines,
+  openable,
+  patchLines,
+  type ThreadOnLine,
+  threadsOnPath,
+} from "@repo/features/diff-threads";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import { HUNK_HEADER, threadLines } from "@repo/features/review-thread-lines";
 import { isSecretFile } from "@repo/features/task-wire";
@@ -160,11 +167,6 @@ const SELECTION_SIDE = {
   [DIFF_SIDE.RIGHT]: DIFF_SELECTION_SIDE.ADDITIONS,
 } as const satisfies Record<DiffSide, DiffSelection["side"]>;
 
-interface DrawnLines {
-  readonly [DIFF_SIDE.LEFT]: ReadonlySet<number>;
-  readonly [DIFF_SIDE.RIGHT]: ReadonlySet<number>;
-}
-
 const DRAWN_LINES = new WeakMap<AgentChangedFile, DrawnLines>();
 
 function drawnLines(file: AgentChangedFile): DrawnLines {
@@ -196,17 +198,7 @@ function wholeLines(whole: DiffFileTexts): DrawnLines {
 }
 
 function linesDrawnBy(file: AgentChangedFile): DrawnLines {
-  const patch = fileNotice(file) === undefined ? file.patch : null;
-  const rows = patch === null ? [] : (patchHunks(patch) ?? []).flatMap((hunk) => hunk.rows);
-
-  return {
-    [DIFF_SIDE.LEFT]: new Set(
-      rows.flatMap((row) => (row.oldLine === undefined ? [] : [row.oldLine])),
-    ),
-    [DIFF_SIDE.RIGHT]: new Set(
-      rows.flatMap((row) => (row.newLine === undefined ? [] : [row.newLine])),
-    ),
-  };
+  return patchLines(fileNotice(file) === undefined ? file.patch : null);
 }
 
 function hunkEnds(patch: string): readonly { readonly old: number; readonly now: number }[] {
@@ -225,10 +217,6 @@ function gapLineOf(file: AgentChangedFile, side: DiffSide, line: number): number
   const before = hunkEnds(file.patch).findLast((end) => end.old <= line);
 
   return before === undefined ? line : line + before.now - before.old;
-}
-
-function openable(thread: ReviewThread): thread is ReviewThread & { readonly line: number } {
-  return thread.line !== null && !thread.outdated;
 }
 
 export function gapLines(
@@ -260,10 +248,7 @@ export function threadsOn(
   whole?: DiffFileTexts | undefined,
   opened?: ReadonlySet<number> | undefined,
 ): FileThreads {
-  const placed: PlacedThread[] = [];
-  const above: PlacedThread[] = [];
-
-  if (!threads.some((thread) => thread.path === file.path)) return { placed, above };
+  if (!threads.some((thread) => thread.path === file.path)) return { placed: [], above: [] };
   const lines = whole === undefined ? drawnLines(file) : wholeLines(whole);
 
   const inGap = (thread: ReviewThread) => {
@@ -275,19 +260,14 @@ export function threadsOn(
     return gap !== undefined && opened.has(gap);
   };
 
-  for (const thread of threads) {
-    const key = thread.comments[0]?.url;
+  const sided = (one: ThreadOnLine): PlacedThread => ({
+    ...one,
+    side: SELECTION_SIDE[one.thread.side],
+  });
 
-    if (thread.path !== file.path || key === undefined) continue;
-    const side = SELECTION_SIDE[thread.side];
-    const line = thread.line;
+  const { placed, above } = threadsOnPath(threads, file.path, lines, inGap);
 
-    if (line !== null && (lines[thread.side].has(line) || inGap(thread))) {
-      placed.push({ thread, key, side, line });
-    } else above.push({ thread, key, side, line: line ?? thread.originalLine ?? 0 });
-  }
-
-  return { placed, above };
+  return { placed: placed.map(sided), above: above.map(sided) };
 }
 
 export function changeMarks(

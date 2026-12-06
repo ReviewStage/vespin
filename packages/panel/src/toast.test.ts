@@ -16,11 +16,12 @@ import { installShownFailureReporter } from "./failure-report.js";
 import { testQueryClientNow, withQueryClient } from "./testing/copy-feedback.js";
 import { listedTaskRows } from "./testing/history-rows.js";
 import { standingToastWords } from "./testing/toast.js";
-import { ToastHost, type ToastNotice, useToast, useToastsOwner } from "./toast.js";
+import { ToastHost, type ToastNotice, useToast, useToastsOwner, useWorkingToast } from "./toast.js";
 import { forgetUndo, type PressedRows, pressRows, ROW_WRITE } from "./undo-stack.js";
 
 let root: Root | undefined;
 let show: ((notice: ToastNotice) => void) | undefined;
+let work: ((words: string) => (notice: ToastNotice) => void) | undefined;
 
 afterEach(() => {
   forgetUndo();
@@ -71,6 +72,7 @@ function refusedStart(): ToastNotice {
 function Shower({ account }: { account: string | undefined }): null {
   useToastsOwner(account);
   show = useToast();
+  work = useWorkingToast();
 
   return null;
 }
@@ -234,4 +236,27 @@ test("another account signing in sends the last one's toasts away", () => {
   signIn("grace");
 
   assert.deepEqual(standing(), []);
+});
+
+test("a working toast that settles with a chip keeps the focus it held", () => {
+  mount();
+  let settle: ((notice: ToastNotice) => void) | undefined;
+  act(() => {
+    settle = work?.("Opening the task");
+  });
+
+  const dismiss = document.querySelector<HTMLButtonElement>(".ui-toast button");
+  assert.ok(dismiss);
+  act(() => dismiss.focus());
+
+  act(() =>
+    settle?.({
+      words: "Opened",
+      tone: STATUS_TONE.COMPLETE,
+      chip: { glyph: null, label: "Teammate invitations" },
+    }),
+  );
+
+  assert.deepEqual(standing(), ["Opened Teammate invitations"]);
+  assert.equal(document.activeElement, dismiss);
 });

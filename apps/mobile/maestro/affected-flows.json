@@ -3,7 +3,7 @@
   "smoke": ["skeleton", "navigation", "transcript-open"],
   "limit": 8,
   "simulators": {
-    "$comment": "The simulators a pull request's flows run on, read by scripts/affected-flows.sh --simulators, each pinned to its iOS version after an @ as scripts/simulator-screenshots.sh takes it. A simulator with no paths and no flows runs on every pull request; any other runs where a changed path matches one of its paths, as an area's paths match, or where a flow the change runs starts with one of its flows. A changed path matching a pattern under every runs them all, since a native change can break any of them; every lists what `fingerprint.config.js` and Expo's fingerprint hash as the app's native inputs.",
+    "$comment": "The simulators a pull request's flows run on, read by scripts/affected-flows.sh --simulators, each pinned to its iOS version after an @ as scripts/simulator-screenshots.sh takes it. A simulator with no paths and no flows runs on every pull request; any other runs where a changed path matches one of its paths, as an area's paths match, or where a flow the change runs starts with one of its flows. A changed path matching a pattern under every runs them all, since a native change can break any of them; every lists what `fingerprint.config.js` and Expo's fingerprint hash as the app's native inputs. A change of flows and subflows alone runs them all too, so a flow's fix runs where it failed.",
     "every": [
       "patches/",
       "*.swift",
@@ -93,6 +93,7 @@
         "paths": [
           "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/_layout.tsx",
           "packages/ui-native/src/frozen-when-hidden.tsx",
+          "apps/mobile/src/tab-prepare.ts",
           "apps/mobile/src/agents/chief-ask.ts",
           "apps/mobile/maestro/accessibility.yaml",
           "apps/mobile/maestro/answer-unpick.yaml",
@@ -114,6 +115,7 @@
           "apps/mobile/maestro/pull-request-chip.yaml",
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
+          "apps/mobile/maestro/sign-in.yaml",
           "apps/mobile/maestro/subflows/open-foot-row.yaml",
           "apps/mobile/maestro/subflows/slow-search.yaml",
           "apps/mobile/maestro/subflows/show-sidebar.yaml",
@@ -202,6 +204,7 @@
       "paths": [
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/_layout.tsx",
         "packages/ui-native/src/frozen-when-hidden.tsx",
+        "apps/mobile/src/tab-prepare.ts",
         "apps/mobile/maestro/tabs-frozen-keep.yaml"
       ],
       "flows": [
@@ -239,11 +242,11 @@
         "apps/mobile/src/settings-button.tsx",
         "packages/ui-native/src/settings-form.tsx"
       ],
-      "flows": ["settings", "workspace", "tasks-view"]
+      "flows": ["settings", "workspace", "tasks-view", "automations", "automation-editor"]
     },
     {
       "paths": ["packages/ui-native/src/form-rows.tsx"],
-      "flows": ["managers", "settings"]
+      "flows": ["managers", "settings", "automation-editor"]
     },
     {
       "paths": ["packages/ui-native/src/icon-picker"],
@@ -516,7 +519,7 @@
         "packages/ui-native/src/model-choice-sheet.tsx",
         "packages/ui-native/src/start-page.tsx"
       ],
-      "flows": ["new-agent"]
+      "flows": ["new-agent", "automation-editor"]
     },
 
     {
@@ -725,6 +728,16 @@
       "flows": ["pull-request", "pull-request-files", "dms-pull-request-file"]
     },
     {
+      "paths": ["apps/mobile/src/host/fixture-host.ts"],
+      "flows": [
+        "home-first-read",
+        "lists-new-above",
+        "inbox-feed",
+        "inbox-feed-landing-focus",
+        "manager-chat-new-below"
+      ]
+    },
+    {
       "paths": [
         "apps/mobile/src/automations/",
         "apps/mobile/src/app/(app)/(tabs)/(automations)/",
@@ -829,7 +842,8 @@
         "transcript-open",
         "share-page",
         "parent-row-menu",
-        "description-blank"
+        "description-blank",
+        "automations"
       ]
     },
     {

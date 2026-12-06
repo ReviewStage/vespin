@@ -70,14 +70,14 @@ env:
     commands:
       - tapOn:
           text: "Invites sent in the staging workspace.*"
-          point: "4%,80%"
+          point: "50%,80%"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - tapOn:
           text: "Invites sent in the staging workspace.*"
-          point: "4%,80%"
+          point: "50%,80%"
 - waitForAnimationToEnd
 - assertNotVisible: "Reply"
 - takeScreenshot: page-comment-elsewhere

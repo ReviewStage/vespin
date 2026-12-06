@@ -34,7 +34,13 @@ import {
   type HeldSlice,
   heldSlice,
 } from "./live-collection.js";
-import { followTakingRows, LIVE_GONE, type LiveFailure, restarting } from "./live-follow.js";
+import {
+  firstRead,
+  followTakingRows,
+  LIVE_GONE,
+  type LiveFailure,
+  restarting,
+} from "./live-follow.js";
 
 interface EnvironmentRow {
   readonly workspaceId: string;
@@ -161,7 +167,7 @@ function followEnvironment(
   const attempt = (kept: StoodRow | undefined) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const first = yield* seal(false);
+        const first = yield* firstRead(seal(false));
 
         if ("failure" in first) {
           if (first.gone !== true) {

@@ -41,14 +41,21 @@ import {
   Tooltip,
 } from "@repo/ui";
 import { ArrowUpRight, GLYPH, LaptopIcon, LinkIcon, PlugIcon } from "@repo/ui/icons";
-import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  hashKey,
+  type QueryClient,
+  QueryObserver,
+  queryOptions,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { askAct, pressAct, toastActFailure } from "../act.js";
 import { appPlatform } from "../app-platform.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { showToast, useToast } from "../toast.js";
-import { appStateQuery, selectCapability, selectPortForwarding } from "../use-app-state.js";
+import { selectCapability, selectPortForwarding, useAppStateSlice } from "../use-app-state.js";
 import { linkPressOf } from "./use-open-link.js";
 
 const OFF: PortForwardingAnswer = { on: false, running: false, ports: [] };
@@ -183,11 +190,8 @@ type UseForwardingResult = {
 };
 
 function useForwarding(agent: Pick<AgentSummary, "id" | "machine">): UseForwardingResult {
-  const capable =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.PORT_FORWARDS) }).data ===
-    true;
-
-  const forwarding = useQuery({ ...appStateQuery, select: selectPortForwarding }).data;
+  const capable = useAppStateSlice(selectCapability(HOST_CAPABILITY.PORT_FORWARDS)) === true;
+  const forwarding = useAppStateSlice(selectPortForwarding);
   const cloud = agent.machine !== AGENT_MACHINE.DEVICE;
 
   return {
@@ -234,12 +238,12 @@ function agentPortsQuery(agentId: string, reading: boolean) {
   });
 }
 
-function agentSharedPortQuery(agentId: string, drawn: boolean, open: boolean) {
+function agentSharedPortQuery(agentId: string, drawn: boolean, reading: boolean) {
   return queryOptions({
     queryKey: [QUERY_ROOT.AGENT_SHARED_PORT, agentId],
     queryFn: () => askAct(ACT_KIND.AGENTS_PORT_SHARED, { agentId }),
     enabled: drawn,
-    refetchInterval: open ? PORTS_LOOK_EVERY_MS : false,
+    refetchInterval: reading ? PORTS_LOOK_EVERY_MS : false,
     retry: false,
   });
 }
@@ -278,15 +282,42 @@ async function unshareAsked(queryClient: QueryClient, agentId: string): Promise<
   else actFailed(ACT_KIND.AGENTS_PORT_UNSHARE, agentId, answer, WORDS.NOT_UNSHARED);
 }
 
-function useHostedPorts(
+function useSharedPort(
   agentId: string,
-  asked: boolean,
+  drawn: boolean,
   reading: boolean,
-  open: boolean,
-): PlugPorts {
+): AgentSharedPortAnswerView | undefined {
+  const queryClient = useQueryClient();
+  const query = agentSharedPortQuery(agentId, drawn, reading);
+  const hash = hashKey(query.queryKey);
+
+  useEffect(() => {
+    const observer = new QueryObserver(queryClient, {
+      ...agentSharedPortQuery(agentId, drawn, reading),
+      notifyOnChangeProps: [],
+    });
+
+    return observer.subscribe(() => undefined);
+  }, [queryClient, agentId, drawn, reading]);
+
+  const subscribe = useCallback(
+    (heard: () => void) =>
+      queryClient.getQueryCache().subscribe((event) => {
+        if (event.query.queryHash === hash) heard();
+      }),
+    [queryClient, hash],
+  );
+
+  const now = () => queryClient.getQueryData(query.queryKey);
+
+  return useSyncExternalStore(subscribe, now, now);
+}
+
+function useHostedPorts(agentId: string, asked: boolean, reading: boolean): PlugPorts {
   const queryClient = useQueryClient();
   const listed = useQuery(agentPortsQuery(agentId, asked && reading)).data;
-  const linked = useQuery(agentSharedPortQuery(agentId, asked, asked && open)).data;
+  const linked = useSharedPort(agentId, asked, asked && reading);
+
   const hosted = hostedPorts(listed, linked);
   const read = listed === undefined || "failure" in listed ? undefined : listed;
 
@@ -323,7 +354,7 @@ function usePlugPorts(agent: PlugAgent, open: boolean): UsePlugPortsResult {
   const { cloud, offered, answer } = useForwarding(agent);
   const forwarded = offered && answer.on;
   const reading = open || (offered && turnUnderWay(agent));
-  const hosted = useHostedPorts(agent.id, cloud && !forwarded, reading, open);
+  const hosted = useHostedPorts(agent.id, cloud && !forwarded, reading);
 
   return { cloud, offered, forwarded, view: forwarded ? forwardedPorts(agent.id, answer) : hosted };
 }

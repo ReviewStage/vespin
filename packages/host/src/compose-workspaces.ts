@@ -131,7 +131,7 @@ import {
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import type { KeptContent } from "./kept-content.js";
-import { FOLLOW_BACKOFF, LIVE_GONE, LiveBroken } from "./live-follow.js";
+import { FOLLOW_BACKOFF, firstRead, LIVE_GONE, LiveBroken } from "./live-follow.js";
 import { keptPersonMachines, PersonMachinesKey } from "./person-page-reads.js";
 import type { RunMode } from "./run-mode.js";
 import { type TokenRepositoryWrites, tokenRepositoryWrites } from "./token-repository-writes.js";
@@ -617,7 +617,7 @@ function workspacesFollowed(
           );
 
     const attempt = Effect.gen(function* () {
-      const sealed = yield* seal(false);
+      const sealed = yield* firstRead(seal(false));
 
       if ("failure" in sealed) return yield* Effect.fail(sealed.failure);
       const moves = workspacesMoves({ poll: (after) => seal(true, after) }, sealed);
