@@ -9,6 +9,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { agyPath } from "./agy-install.js";
 import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
+import { AGY_PIN } from "./pins.js";
 import {
   GEMINI_EVENT,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
@@ -501,7 +502,10 @@ it.effect(
 
       assert.ok(endOf(RUNNER_SPAN.FIRST_REQUEST) <= stoppedAt);
       assert.ok(endOf(RUNNER_SPAN.FIRST_CHUNK) <= stoppedAt);
-      assert.equal(sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK)?.inputTokens, 182_000);
+      assert.equal(
+        sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK)?.attributes.input_tokens,
+        182_000,
+      );
     }),
 );
 
@@ -527,6 +531,49 @@ it.effect(
           sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK)?.status,
         ],
         ["error", "error"],
+      );
+    }),
+);
+
+it.effect(
+  "times each agy tool call from its pending call to agy starting it, naming whether the tool is an MCP tool and which agy held it",
+  () =>
+    Effect.gen(function* () {
+      const sentry = yield* fakeSentry;
+      const service = fakeService();
+      const call = { toolCallId: "call-start-1", name: "mcp_team_chat_send", kind: "other" };
+
+      const { write, run } = yield* launch(
+        [
+          {
+            prompts: [
+              {
+                updates: [
+                  { sessionUpdate: GEMINI_UPDATE.TOOL_CALL, status: "pending", ...call },
+                  { sessionUpdate: GEMINI_UPDATE.TOOL_CALL_UPDATE, status: "in_progress", ...call },
+                  { sessionUpdate: GEMINI_UPDATE.TOOL_CALL_UPDATE, status: "completed", ...call },
+                ],
+              },
+            ],
+          },
+        ],
+        service,
+      );
+
+      yield* write(tracedConfig(sentry.dsn));
+      yield* write(message("Still there?", LINE.FIRST));
+      yield* Fiber.join(run);
+
+      const started = sentSpan(sentry.spans, RUNNER_SPAN.TOOL_START);
+
+      assert.deepEqual(
+        [
+          started?.status,
+          started?.attributes.tool,
+          started?.attributes.tool_reached,
+          started?.attributes.harness_version,
+        ],
+        ["ok", "mcp", "in_progress", AGY_PIN.VERSION],
       );
     }),
 );
