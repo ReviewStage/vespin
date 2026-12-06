@@ -1,6 +1,12 @@
 import { Clock, Duration, Effect, Option, Queue, Stream } from "effect";
 import type { LaunchContext, LaunchOutcome } from "./launch.js";
-import { RUNNER_CONTROL, RUNNER_END, RUNNER_WARM, type RunnerEnd } from "./protocol.js";
+import {
+  type ContentBlock,
+  RUNNER_CONTROL,
+  RUNNER_END,
+  RUNNER_WARM,
+  type RunnerEnd,
+} from "./protocol.js";
 
 export const LOOP_SIGNAL = {
   LINE: "line",
@@ -21,6 +27,40 @@ interface ControlLoop<Signal, E, R> {
   readonly config: { readonly warmForMs?: number | undefined };
   readonly warm: () => boolean;
   readonly take: (signal: Signal) => Effect.Effect<LaunchOutcome | undefined, E, R>;
+}
+
+export interface Outgoing {
+  readonly lines: readonly string[];
+  readonly text: string;
+  readonly images: readonly { readonly data: string; readonly mimeType: string }[];
+}
+
+export function detailOf(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+export function outgoingOf(lineId: string, content: readonly ContentBlock[]): Outgoing {
+  return {
+    lines: [lineId],
+    text: content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n\n"),
+    images: content.flatMap((block) =>
+      block.type === "image"
+        ? [{ data: block.source.data, mimeType: block.source.media_type }]
+        : [],
+    ),
+  };
+}
+
+export function merged(messages: readonly Outgoing[]): Outgoing {
+  return {
+    lines: messages.flatMap((message) => message.lines),
+    text: messages.flatMap((message) => (message.text === "" ? [] : [message.text])).join("\n\n"),
+    images: messages.flatMap((message) => message.images),
+  };
+}
+
+export function withInstructions(instructions: string, text: string): string {
+  return `<coder_instructions>\n${instructions}\n</coder_instructions>\n\n${text}`;
 }
 
 export const monotonicMillis = Effect.map(Clock.monotonicTimeNanos, (nanos) =>

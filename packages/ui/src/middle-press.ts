@@ -2,6 +2,10 @@ import type { MouseEvent } from "react";
 
 const MIDDLE_BUTTON = 1;
 
+export function preventFocusMove(event: MouseEvent<Element>): void {
+  event.preventDefault();
+}
+
 export function middlePressOf<Target extends Element>(
   press: (event: MouseEvent<Target>) => void,
 ): (event: MouseEvent<Target>) => void {

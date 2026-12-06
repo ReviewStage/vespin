@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { LIST_READ, type ListRead } from "@repo/features/list-read-model";
 import {
@@ -15,6 +14,7 @@ import { NO_TASK_SECTIONS } from "@repo/features/task-sections-model";
 import { foldsPressed } from "@repo/features/view-choice-folds";
 import { isManager } from "@repo/features/workspace-managers-model";
 import type { AppStateSnapshot } from "@repo/host/app-state";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { type HeldValue, heldValue, useHeldValue } from "@repo/ui-native";
@@ -47,10 +47,6 @@ import { useChiefOfStaff, useWorkspaceManagersRead } from "./use-managers.js";
 const NO_GROUPS: readonly (string | null)[] = [];
 
 const NO_SECTIONS: readonly string[] = [];
-
-function selectAccountId(state: AppStateSnapshot): string | undefined {
-  return signedInAccountId(state.account);
-}
 
 function selectSections(state: AppStateSnapshot) {
   return state.tasks.taskSections ?? NO_TASK_SECTIONS;

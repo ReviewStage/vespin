@@ -6,7 +6,7 @@ import {
   type Ref,
   useContext,
 } from "react";
-import { middleOpensTab, middlePressOf } from "../../middle-press.js";
+import { middleOpensTab, middlePressOf, preventFocusMove } from "../../middle-press.js";
 import { said } from "../../said.js";
 import { STATUS_TONE, type StatusTone } from "../../status-tone.js";
 import { CountFigure } from "../count-figure/count-figure.js";
@@ -93,10 +93,6 @@ export type NavItemProps = HintProps & {
   "aria-label"?: string | undefined;
   "aria-describedby"?: string | undefined;
 };
-
-function preventFocusMove(event: MouseEvent<HTMLButtonElement>): void {
-  event.preventDefault();
-}
 
 function Glyph({ icon }: { icon: ReactNode }): React.JSX.Element {
   return (

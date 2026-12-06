@@ -45,7 +45,7 @@ import {
   sameAria,
   type TaskBoxDrawer,
 } from "./contract.js";
-import { descriptionMentions } from "./description-mentions.js";
+import { descriptionMentions, opensSection } from "./description-mentions.js";
 import { descriptionSlash } from "./description-slash.js";
 import { dividerLines } from "./divider-lines.js";
 import {
@@ -92,8 +92,6 @@ const HEADING_PLACEHOLDERS: ReadonlyMap<number, string> = new Map([
   [2, WRITING_SHORTCUTS[WRITING_BLOCK.HEADING_2].label],
   [3, WRITING_SHORTCUTS[WRITING_BLOCK.HEADING_3].label],
 ]);
-
-const SECTION_LEVELS = new Set([1, 2]);
 
 const DocumentHeading = Heading.extend({
   renderHTML({ node }) {
@@ -360,10 +358,6 @@ function placeholderOf(description: string, offersBlocks: boolean) {
 
     return offersBlocks && node.type.name === "paragraph" ? LINE_PLACEHOLDER : "";
   };
-}
-
-function opensSection(node: PmNode): boolean {
-  return node.type.name === "heading" && SECTION_LEVELS.has(Number(node.attrs.level));
 }
 
 function sectionStarts(doc: PmNode): number[] {

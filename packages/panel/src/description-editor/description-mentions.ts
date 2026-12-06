@@ -85,7 +85,7 @@ function reported(
   mentions.onTrigger(next);
 }
 
-function opensSection(node: PmNode): boolean {
+export function opensSection(node: PmNode): boolean {
   return node.type.name === "heading" && SECTION_LEVELS.has(Number(node.attrs.level));
 }
 

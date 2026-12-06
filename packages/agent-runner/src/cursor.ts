@@ -5,7 +5,6 @@ import type {
   ModelSelection,
   RunResultStatus,
   SDKCustomTool,
-  SDKImage,
   SDKMessage,
   SendOptions,
   SteerAckOutcome,
@@ -38,18 +37,22 @@ import {
   awaitCancel,
   cancelUnanswered,
   controlLoop,
+  detailOf,
   ended,
   forwardLines,
   type Heard,
   LOOP_SIGNAL,
+  merged,
   monotonicMillis,
+  type Outgoing,
+  outgoingOf,
   watchSilence,
   wentSilent,
+  withInstructions,
 } from "./launch-loop.js";
 import { mcpServersOf } from "./mcp-servers.js";
 import {
   type CheckoutSnapshot,
-  type ContentBlock,
   CURSOR_AGENT_PREFIX,
   CURSOR_MODEL_CALL,
   CURSOR_SIGNED_OUT_DETAIL,
@@ -114,10 +117,6 @@ const RUN_STARTED = {
 
 class CursorFailed extends Data.TaggedError("CursorFailed")<{ readonly detail: string }> {}
 
-function detailOf(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
 const SIGNAL = {
   ...LOOP_SIGNAL,
   RUN_ENDED: "run_ended",
@@ -160,12 +159,6 @@ type LaunchState =
     };
 
 const IDLE: LaunchState = { kind: LAUNCH_STATE.IDLE, warm: false };
-
-interface Outgoing {
-  readonly lines: readonly string[];
-  readonly text: string;
-  readonly images: readonly SDKImage[];
-}
 
 interface CursorLaunch {
   readonly context: LaunchContext<CursorConfig>;
@@ -224,30 +217,6 @@ function agentOptions(
       ...(config.permissionMode === PERMISSION_MODE.AUTO ? { autoReview: true } : undefined),
     },
   };
-}
-
-function outgoingOf(lineId: string, content: readonly ContentBlock[]): Outgoing {
-  return {
-    lines: [lineId],
-    text: content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n\n"),
-    images: content.flatMap((block) =>
-      block.type === "image"
-        ? [{ data: block.source.data, mimeType: block.source.media_type }]
-        : [],
-    ),
-  };
-}
-
-function merged(messages: readonly Outgoing[]): Outgoing {
-  return {
-    lines: messages.flatMap((message) => message.lines),
-    text: messages.flatMap((message) => (message.text === "" ? [] : [message.text])).join("\n\n"),
-    images: messages.flatMap((message) => message.images),
-  };
-}
-
-function withInstructions(instructions: string, text: string): string {
-  return `<coder_instructions>\n${instructions}\n</coder_instructions>\n\n${text}`;
 }
 
 const accepted = Effect.fn("agent-runner/cursor/accepted")(function* (

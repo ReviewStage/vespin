@@ -1,6 +1,7 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from "react";
 import { cn } from "../../cn.js";
+import { preventFocusMove } from "../../middle-press.js";
 import { useLinkAddress } from "../menu/link-address.js";
 
 export const TEXT_BUTTON_TONE = {
@@ -45,10 +46,6 @@ const TEXT_TONE = {
   quiet: `${UNDERLINE_ON_HOVER} hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline`,
   accent: `${UNDERLINE_ON_HOVER} text-accent-ink data-[tone=accent]:font-label hover:underline focus-visible:underline`,
 } as const satisfies Record<TextButtonTone, string>;
-
-function preventFocusMove(event: MouseEvent<HTMLButtonElement>): void {
-  event.preventDefault();
-}
 
 export function TextButton({
   tone = TEXT_BUTTON_TONE.QUIET,
