@@ -46,6 +46,7 @@ import {
   chatResolveShown,
   chatThreadAsk,
   chatThreadLines,
+  RESOLVE_SHOWN,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
 import {
@@ -970,7 +971,9 @@ function ManagerThreadCard({
     const answer =
       line.kind === CHAT_THREAD_LINE.CHAT
         ? chatAnswerShown({ ...chatLineAnswer(line), message: line.message })
-        : undefined;
+        : line.kind === CHAT_THREAD_LINE.RESOLVED && line.resolve.note !== undefined
+          ? RESOLVE_SHOWN
+          : undefined;
 
     return drawn === undefined
       ? []
@@ -988,8 +991,8 @@ function ManagerThreadCard({
   const messages = withResolveLines(
     laidMessages,
     lines.flatMap((line) =>
-      line.kind === CHAT_THREAD_LINE.RESOLVED || line.kind === CHAT_THREAD_LINE.CHAT
-        ? (line.resolve ?? [])
+      line.kind === CHAT_THREAD_LINE.RESOLVED && line.resolve.note === undefined
+        ? [line.resolve]
         : [],
     ),
     { agentName: name, readerId, memberName: (userId) => memberOf(userId)?.name },

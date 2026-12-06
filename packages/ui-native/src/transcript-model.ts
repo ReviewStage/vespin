@@ -105,6 +105,7 @@ import {
   chatLineAnswer,
   chatResolveShown,
   chatThreadLines,
+  RESOLVE_SHOWN,
 } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -2976,6 +2977,7 @@ function inboxReplyItem(
   item: Pick<InboxItem, "id">,
   message: InboxMessage,
   reading: ItemsReading,
+  answer?: ChatAnswerShown,
 ): TranscriptItem {
   const userId = message.member?.userId;
   const own = userId !== undefined && userId === reading.readerId;
@@ -2990,6 +2992,7 @@ function inboxReplyItem(
     stamp: undefined,
     joinsAbove: false,
     joinsBelow: false,
+    ...(answer === undefined ? undefined : { answer }),
     channel: {
       name,
       manager: message.author !== INBOX_MESSAGE_AUTHOR.MEMBER,
@@ -3032,10 +3035,9 @@ function resolvedItems(
   resolve: ChatAskResolve,
   reading: ItemsReading,
 ): readonly TranscriptItem[] {
-  return [
-    ...(resolve.note === undefined ? [] : [inboxReplyItem(item, resolve.note, reading)]),
-    resolvedNotice(resolve, reading),
-  ];
+  return resolve.note === undefined
+    ? [resolvedNotice(resolve, reading)]
+    : [inboxReplyItem(item, resolve.note, reading, RESOLVE_SHOWN)];
 }
 
 export function managerThreadItems(
@@ -3087,7 +3089,6 @@ export function managerThreadItems(
       ...(gaps.over.get(reply.message.id) ?? []),
       ...(reply.message.id === reading.newLine ? [newRuleItem(reply.message.id)] : []),
       ...chatLineItems({ ...reply, ...chatLineAnswer(line) }, view, read, undefined),
-      ...(line.resolve === undefined ? [] : [resolvedNotice(line.resolve, read)]),
     ];
   });
 
