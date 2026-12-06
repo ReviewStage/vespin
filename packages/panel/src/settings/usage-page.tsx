@@ -16,8 +16,8 @@ import { useHeld, workspaceMembersQuery, workspaceMembersRetryMutation } from ".
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { UsageActivitySection } from "./usage-activity.js";
-import { MonthSelectRow } from "./usage-by-day.js";
 import { UsageOverview, UsageOverviewSkeleton } from "./usage-overview.js";
+import { defaultUsageRange, UsageRangePicker, usageToday } from "./usage-range.js";
 import { UsageTokenBreakdown, UsageTokenBreakdownSkeleton } from "./usage-token-breakdown.js";
 
 const WORDS = {
@@ -43,19 +43,18 @@ function TokenSections({
   manages: boolean;
   nameOf: ((userId: string) => string) | undefined;
 }): React.JSX.Element {
-  const [month, setMonth] = useState<string | undefined>(undefined);
-  const tokens = useQuery(billingTokensQuery(workspaceId, month, manages));
-  const current = useQuery(billingTokensQuery(workspaceId, undefined, manages));
-  const offered = month === undefined ? undefined : current.data;
+  const [today] = useState(usageToday);
+  const [range, setRange] = useState(() => defaultUsageRange(today));
+  const tokens = useQuery(billingTokensQuery(workspaceId, range, manages));
 
   if (tokens.data === undefined) {
     return (
       <>
         {tokens.isError ? (
-          <SettingsSection {...settingsSectionHead(SECTION.USAGE_OVERVIEW)}>
-            {offered === undefined || month === undefined ? null : (
-              <MonthSelectRow month={month} months={offered.months} onMonth={setMonth} />
-            )}
+          <SettingsSection
+            {...settingsSectionHead(SECTION.USAGE_OVERVIEW)}
+            action={<UsageRangePicker range={range} today={today} onRange={setRange} />}
+          >
             <ReadFailed
               line={WORDS.TOKENS_READ_FAILED}
               surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
@@ -65,7 +64,7 @@ function TokenSections({
           </SettingsSection>
         ) : (
           <>
-            <UsageOverviewSkeleton />
+            <UsageOverviewSkeleton range={range} today={today} onRange={setRange} />
             <UsageTokenBreakdownSkeleton />
           </>
         )}
@@ -78,15 +77,16 @@ function TokenSections({
     <>
       <UsageOverview
         workspaceId={workspaceId}
-        month={month}
+        range={range}
+        today={today}
         answer={tokens.data}
         manages={manages}
-        onMonth={setMonth}
+        onRange={setRange}
       />
       <UsageTokenBreakdown
         workspaceId={workspaceId}
         workspaceStep={workspaceStep}
-        month={month}
+        range={range}
         manages={manages}
         answer={tokens.data}
         nameOf={nameOf}

@@ -21,6 +21,13 @@ import {
   type CustomMcpAddRequest,
   type CustomMcpServersAnswer,
 } from "@repo/features/custom-mcp-wire";
+import {
+  type DayRange,
+  dayOf,
+  monthRange,
+  rangeDays,
+  rangeThrough,
+} from "@repo/features/day-range";
 import { DEVICE_ARCH, DEVICE_PLATFORM, HOST_UPDATE } from "@repo/features/device-agent-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import {
@@ -862,13 +869,21 @@ function monthLength(month: string): number {
   return new Date(Date.UTC(year, index, 0)).getUTCDate();
 }
 
-function stagedMonthDays(month: string): readonly string[] {
-  const first = Date.parse(`${month}-01T00:00:00Z`);
-  const through = Math.min(monthLength(month), Math.floor((NOW - first) / DAY) + 1);
+function stagedRange(asked: { month?: string; from?: string; to?: string }): DayRange {
+  const range =
+    asked.from !== undefined && asked.to !== undefined
+      ? { from: asked.from, to: asked.to }
+      : monthRange(asked.month ?? "2026-10");
 
-  return Array.from({ length: through }, (_, at) =>
-    new Date(first + at * DAY).toISOString().slice(0, 10),
-  );
+  return rangeThrough(range, dayOf(new Date(NOW)));
+}
+
+function rangeScale(days: readonly string[]): number {
+  return days.reduce((sum, day) => {
+    const month = day.slice(0, 7);
+
+    return sum + usageScale(month) / monthLength(month);
+  }, 0);
 }
 
 function scaledCounts(
@@ -882,24 +897,21 @@ function scaledCounts(
   };
 }
 
-function stagedTokenDays(month: string, rows: typeof STAGED_TOKEN_ROWS) {
-  const days = stagedMonthDays(month);
-
+function stagedTokenDays(days: readonly string[], rows: typeof STAGED_TOKEN_ROWS) {
   return rows.flatMap((row) => {
     const weights = STAGED_USAGE_SHARES.find((share) => share.userId === row.userId)?.weights ?? [
       1,
     ];
 
     return spread(row.inputTokens + row.outputTokens, weights, days.length).flatMap((tokens, at) =>
-      tokens === 0
-        ? []
-        : [{ day: days[at] ?? month, userId: row.userId, model: row.model, tokens }],
+      tokens === 0 ? [] : [{ day: days[at] ?? "", userId: row.userId, model: row.model, tokens }],
     );
   });
 }
 
-function stagedTokensAnswer(month: string): BillingTokensAnswer {
-  const scale = usageScale(month);
+function stagedTokensAnswer(range: DayRange): BillingTokensAnswer {
+  const days = rangeDays(range);
+  const scale = rangeScale(days);
 
   const rows = STAGED_TOKEN_ROWS.map((row) => ({
     ...row,
@@ -916,10 +928,12 @@ function stagedTokensAnswer(month: string): BillingTokensAnswer {
   };
 
   return {
-    month,
+    month: range.to.slice(0, 7),
+    from: range.from,
+    to: range.to,
     months: STAGED_USAGE_MONTHS,
     generatedAt: NOW,
-    days: stagedTokenDays(month, rows),
+    days: stagedTokenDays(days, rows),
     repositories: STAGED_TOKEN_REPOSITORY_SHARES.map(({ repository, share }) => ({
       repository,
       ...scaledCounts(total, share),
@@ -957,8 +971,8 @@ function stagedCalendar(): BillingActivityAnswer["calendar"] {
   });
 }
 
-function stagedActivityAnswer(month: string): BillingActivityAnswer {
-  const scale = usageScale(month);
+function stagedActivityAnswer(range: DayRange): BillingActivityAnswer {
+  const scale = rangeScale(rangeDays(range));
   const scaled = (count: number) => Math.round(count * scale);
 
   const counts = (agentsStarted: number, pullRequestsMerged: number) => ({
@@ -967,7 +981,9 @@ function stagedActivityAnswer(month: string): BillingActivityAnswer {
   });
 
   return {
-    month,
+    month: range.to.slice(0, 7),
+    from: range.from,
+    to: range.to,
     ...counts(38, 21),
     generatedAt: NOW,
     calendar: stagedCalendar(),
@@ -1327,8 +1343,8 @@ const ANSWERS: StagedAnswers = {
       stagedAgent(4, "Dark mode for the dashboard", "acme/web", FIXTURE_PERSON.ADA, 980_000),
     ],
   }),
-  [ACT_KIND.WORKSPACE_BILLING_TOKENS]: ({ month = "2026-10" }) => stagedTokensAnswer(month),
-  [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: ({ month = "2026-10" }) => stagedActivityAnswer(month),
+  [ACT_KIND.WORKSPACE_BILLING_TOKENS]: (asked) => stagedTokensAnswer(stagedRange(asked)),
+  [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: (asked) => stagedActivityAnswer(stagedRange(asked)),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => {
     acmeSandboxSize = { ...acmeSandboxSize, vcpus };

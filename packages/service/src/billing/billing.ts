@@ -9,25 +9,34 @@ import {
 } from "@repo/database/models/usage-charges";
 import {
   earliestWorkspaceAgent,
+  workspaceAgentsStarted,
   workspaceAgentsStartedByDay,
-  workspaceMonthAgentsStarted,
-  workspaceMonthMergedPullRequests,
+  workspaceMergedPullRequests,
 } from "@repo/database/models/workspace-activity";
 import { workspaceBilling } from "@repo/database/models/workspace-billing";
 import {
   type WorkspaceTokenTotal,
-  workspaceMonthTokenTotals,
+  workspaceTokenTotals,
 } from "@repo/database/models/workspace-token-usage";
 import { billableMicroUsd, INCLUDED_USAGE_MICRO_USD } from "@repo/database/usage-vocabulary";
-import type {
-  BillingActivityAnswer,
-  BillingBreakdownAnswer,
-  BillingDailyUsageAnswer,
-  BillingMemberUsageAnswer,
-  BillingSessionAnswer,
-  BillingStatusAnswer,
-  BillingTokensAnswer,
+import {
+  BILLING_RANGE_MAX_DAYS,
+  type BillingActivityAnswer,
+  type BillingBreakdownAnswer,
+  type BillingDailyUsageAnswer,
+  type BillingMemberUsageAnswer,
+  type BillingRangeRequest,
+  type BillingSessionAnswer,
+  type BillingStatusAnswer,
+  type BillingTokensAnswer,
 } from "@repo/features/billing-wire";
+import {
+  cappedRange,
+  type DayRange,
+  dayStart,
+  monthRange,
+  shiftedDay,
+} from "@repo/features/day-range";
 import { standardModelIdOf } from "@repo/features/models-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { Clock, Effect, Option, Result } from "effect";
@@ -331,27 +340,51 @@ function topTokenAgents(totals: readonly WorkspaceTokenTotal[]): readonly TokenA
     .slice(0, TOP_TOKEN_AGENTS);
 }
 
+type BillingWindow = Omit<BillingRangeRequest, "workspaceId">;
+
+interface ReadWindow extends DayRange {
+  readonly month: string;
+  readonly start: Date;
+  readonly end: Date;
+}
+
+function readWindow(asked: BillingWindow, now: number): ReadWindow {
+  const range =
+    asked.from !== undefined && asked.to !== undefined
+      ? cappedRange({ from: asked.from, to: asked.to }, BILLING_RANGE_MAX_DAYS)
+      : monthRange(asked.month ?? utcMonthName(new Date(now)));
+
+  return {
+    ...range,
+    month: range.to.slice(0, 7),
+    start: dayStart(range.from),
+    end: dayStart(shiftedDay(range.to, 1)),
+  };
+}
+
 export const billingTokens = Effect.fn("web/billingTokens")(function* (
   userId: string,
   workspaceId: string,
-  month: string | undefined,
+  asked: BillingWindow,
 ): Effect.fn.Return<BillingTokensAnswer, HostedRefusal, DatabaseServices | ModelCatalog> {
   const workspace = yield* answeredWorkspace(userId, workspaceId);
   const now = yield* Clock.currentTimeMillis;
   const member = managesWorkspace(workspace) ? null : userId;
-  const read = month ?? utcMonthName(new Date(now));
+  const read = readWindow(asked, now);
   const catalog = yield* ModelCatalog;
 
   const totals = yield* hostedStoreOrUnavailable(
-    workspaceMonthTokenTotals(workspace.id, utcMonthStart(read), member),
+    workspaceTokenTotals(workspace.id, read.start, read.end, member),
   );
 
   const offered = Result.getOrElse(yield* Effect.result(catalog.read), () => []);
   const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceAgent(workspace.id, member));
 
   return {
-    month: read,
-    months: offeredMonths(earliest, now, read),
+    month: read.month,
+    from: read.from,
+    to: read.to,
+    months: offeredMonths(earliest, now, read.month),
     generatedAt: now,
     days: tokenDays(totals),
     repositories: tokenRepositories(totals),
@@ -405,20 +438,19 @@ function denseCalendar(
 export const billingActivity = Effect.fn("web/billingActivity")(function* (
   userId: string,
   workspaceId: string,
-  month: string | undefined,
+  asked: BillingWindow,
 ): Effect.fn.Return<BillingActivityAnswer, HostedRefusal, DatabaseServices> {
   const workspace = yield* answeredWorkspace(userId, workspaceId);
   const now = yield* Clock.currentTimeMillis;
   const member = managesWorkspace(workspace) ? null : userId;
-  const read = month ?? utcMonthName(new Date(now));
-  const start = utcMonthStart(read);
+  const read = readWindow(asked, now);
 
   const started = yield* hostedStoreOrUnavailable(
-    workspaceMonthAgentsStarted(workspace.id, start, member),
+    workspaceAgentsStarted(workspace.id, read.start, read.end, member),
   );
 
   const merged = yield* hostedStoreOrUnavailable(
-    workspaceMonthMergedPullRequests(workspace.id, start, member),
+    workspaceMergedPullRequests(workspace.id, read.start, read.end, member),
   );
 
   const span = calendarSpan(now);
@@ -470,7 +502,9 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
   }
 
   return {
-    month: read,
+    month: read.month,
+    from: read.from,
+    to: read.to,
     generatedAt: now,
     calendar: denseCalendar(span, startedByDay),
     agentsStarted: started.reduce((sum, row) => sum + row.agents, 0),

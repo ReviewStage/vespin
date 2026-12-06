@@ -232,14 +232,26 @@ export function StatCards<T>({
 
 export function AdminSection({
   title,
+  caption,
+  action,
+  anchor,
   children,
 }: {
-  title?: string | undefined;
+  title?: React.ReactNode;
+  caption?: React.ReactNode;
+  action?: React.ReactNode;
+  anchor?: string | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
     <div className="@container/admin-section">
-      <SettingsSection title={title} frame={SETTINGS_SECTION_FRAME.NONE}>
+      <SettingsSection
+        title={title}
+        caption={caption}
+        action={action}
+        anchor={anchor}
+        frame={SETTINGS_SECTION_FRAME.NONE}
+      >
         {children}
       </SettingsSection>
     </div>

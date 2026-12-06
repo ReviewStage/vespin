@@ -8,9 +8,9 @@ import { user } from "../../schemas/auth.js";
 import { conversations, type StoredTurnUsage, turns } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
 import { getTestDB, openAgentConversation, openWorkspace } from "../../testing/index.js";
-import { workspaceMonthTokenTotals } from "../workspace-token-usage.js";
+import { workspaceTokenTotals } from "../workspace-token-usage.js";
 
-const NOVEMBER = new Date("2026-11-16T12:00:00Z");
+const NOVEMBER = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-12-01T00:00:00Z") };
 
 const OPUS = "anthropic/claude-opus-5.5";
 
@@ -92,7 +92,7 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
         yield* settledTurn(ada, adas, OPUS, null, "2026-11-13T00:00:00Z");
         yield* settledTurn(ada, elsewhere, OPUS, counts(80_000, 8_000), "2026-11-13T00:00:00Z");
 
-        const totals = yield* workspaceMonthTokenTotals(acme, NOVEMBER, null);
+        const totals = yield* workspaceTokenTotals(acme, NOVEMBER.from, NOVEMBER.to, null);
 
         const byMember = new Map<string, Map<string | null, readonly number[]>>();
 
@@ -141,7 +141,7 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
         );
 
         assert.deepEqual(
-          (yield* workspaceMonthTokenTotals(acme, NOVEMBER, grace)).map((row) => [
+          (yield* workspaceTokenTotals(acme, NOVEMBER.from, NOVEMBER.to, grace)).map((row) => [
             row.userId,
             row.inputTokens,
           ]),

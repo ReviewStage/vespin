@@ -1,8 +1,8 @@
 import type { BillingActivityAnswer, BillingTokensAnswer } from "@repo/features/billing-wire";
+import { type DayRange, sameRange } from "@repo/features/day-range";
 import { encodeMention, MENTION_KIND, type Mention } from "@repo/features/mention-link";
 import { modelLabel } from "@repo/features/model-label";
 import { formatCompact, formatCount, formatPercent } from "@repo/features/number-format";
-import { formatMonth } from "@repo/features/time-format";
 import { countWords, readingWords, TERM } from "@repo/features/words";
 import {
   CHOICE_BAR_LOOK,
@@ -42,8 +42,8 @@ const BREAKDOWN_LABEL = {
 
 const WORDS = {
   SWITCH: "Break tokens down by",
-  caption: (month: string) => `Tokens agents and their workers read and wrote in ${month}.`,
-  agentsCaption: (month: string) => `The agents that read and wrote the most in ${month}.`,
+  CAPTION: "Tokens agents and their workers read and wrote in the days picked above.",
+  AGENTS_CAPTION: "The agents that read and wrote the most in the days picked above.",
   UNKNOWN_MODEL: "Unknown model",
   NO_REPOSITORY: "No repository",
   UNTITLED: "Untitled agent",
@@ -269,21 +269,25 @@ function NoTokensRow(): React.JSX.Element {
 export function UsageTokenBreakdown({
   workspaceId,
   workspaceStep,
-  month,
+  range,
   manages,
   answer,
   nameOf,
 }: {
   workspaceId: string;
   workspaceStep: string;
-  month: string | undefined;
+  range: DayRange;
   manages: boolean;
   answer: BillingTokensAnswer;
   nameOf: ((userId: string) => string) | undefined;
 }): React.JSX.Element {
   const [chosen, setChosen] = useState<Breakdown>(BREAKDOWN.MODEL);
-  const activity = useQuery(billingActivityQuery(workspaceId, month, manages));
-  const activityRead = activity.data?.month === answer.month ? activity.data : undefined;
+  const activity = useQuery(billingActivityQuery(workspaceId, range, manages));
+
+  const activityRead =
+    activity.data !== undefined && sameRange(activity.data, { from: answer.from, to: answer.to })
+      ? activity.data
+      : undefined;
 
   const offered = Object.values(BREAKDOWN).filter(
     (each) => each !== BREAKDOWN.MEMBER || nameOf !== undefined,
@@ -292,14 +296,11 @@ export function UsageTokenBreakdown({
   const breakdown = offered.includes(chosen) ? chosen : BREAKDOWN.MODEL;
   const lines = linesOf(breakdown, answer, activityRead, { workspaceStep, nameOf });
   const total = answer.rows.reduce((sum, row) => sum + tokensOf(row), 0);
-  const shownMonth = formatMonth(answer.month);
 
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.USAGE_BREAKDOWN)}
-      caption={
-        breakdown === BREAKDOWN.AGENT ? WORDS.agentsCaption(shownMonth) : WORDS.caption(shownMonth)
-      }
+      caption={breakdown === BREAKDOWN.AGENT ? WORDS.AGENTS_CAPTION : WORDS.CAPTION}
       action={
         <ChoiceBar
           label={WORDS.SWITCH}

@@ -358,7 +358,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
   );
 
   it.effect(
-    "answers a month's tokens with their list-price estimate, every member's to an owner and a member their own alone",
+    "answers a month's or a range's tokens with their list-price estimate, a range held to 90 days, every member's to an owner and a member their own alone",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
@@ -408,7 +408,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           { id: "anthropic/unpriced", name: "Unpriced", provider: "anthropic", efforts: ["high"] },
         ]);
 
-        const all = yield* billingTokens(owner, acme, undefined).pipe(Effect.provide(catalog));
+        const all = yield* billingTokens(owner, acme, {}).pipe(Effect.provide(catalog));
 
         assert.deepEqual(
           new Map(all.rows.map((row) => [row.userId, [row.model, row.listPriceMicroUsd]])),
@@ -448,11 +448,28 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           },
         );
 
-        const own = yield* billingTokens(member, acme, "2026-11").pipe(Effect.provide(catalog));
+        const own = yield* billingTokens(member, acme, { month: "2026-11" }).pipe(
+          Effect.provide(catalog),
+        );
 
         assert.deepEqual(
           own.rows.map((row) => [row.userId, row.inputTokens, row.outputTokens, row.turns]),
           [[member, 1_000, 100, 1]],
+        );
+
+        const after = yield* billingTokens(owner, acme, {
+          from: "2026-11-11",
+          to: "2026-11-20",
+        }).pipe(Effect.provide(catalog));
+
+        const long = yield* billingTokens(owner, acme, {
+          from: "2026-01-01",
+          to: "2026-11-10",
+        }).pipe(Effect.provide(catalog));
+
+        assert.deepEqual(
+          [after.rows.length, [long.from, long.to], long.rows.length],
+          [0, ["2026-08-13", "2026-11-10"], 2],
         );
       }),
   );
@@ -491,7 +508,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         yield* openedPullRequest(member, members, merged);
         yield* openedPullRequest(owner, ownersSecond, merged, "Acme/API");
 
-        const all = yield* billingActivity(owner, acme, undefined);
+        const all = yield* billingActivity(owner, acme, {});
 
         assert.deepEqual(
           {
@@ -521,7 +538,7 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           [371, "2026-12-03", [["2026-12-01", 3]]],
         );
 
-        const own = yield* billingActivity(member, acme, "2026-12");
+        const own = yield* billingActivity(member, acme, { month: "2026-12" });
 
         assert.deepEqual(
           own.members.map((row) => [row.userId, row.agentsStarted, row.pullRequestsMerged]),

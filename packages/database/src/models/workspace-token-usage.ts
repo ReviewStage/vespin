@@ -5,7 +5,6 @@ import { Database } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { conversations, turns } from "../schemas/storage.js";
 import type { AgentStoreEffect } from "./agent-store.js";
-import { utcMonthOf } from "./usage-charges.js";
 
 const TURN_SHARES = sql`jsonb_array_elements(case when jsonb_typeof(${turns.usage}->'byModel') = 'array' and jsonb_array_length(${turns.usage}->'byModel') > 0 then ${turns.usage}->'byModel' else jsonb_build_array(${turns.usage} || jsonb_build_object('model', ${turns.model}::text)) end)`;
 
@@ -107,10 +106,11 @@ const findTokenTotals = SqlSchema.findAll({
     }),
 });
 
-export function workspaceMonthTokenTotals(
+export function workspaceTokenTotals(
   organizationId: string,
-  instant: Date,
+  from: Date,
+  to: Date,
   member: string | null,
 ): AgentStoreEffect<readonly WorkspaceTokenTotal[]> {
-  return findTokenTotals({ organizationId, member, ...utcMonthOf(instant) });
+  return findTokenTotals({ organizationId, member, from, to });
 }

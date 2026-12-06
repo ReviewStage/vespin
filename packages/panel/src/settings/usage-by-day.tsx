@@ -132,8 +132,33 @@ function chartRows(
   }));
 }
 
-export function DayStackChart({
+function MonthSelectRow({
   month,
+  months,
+  onMonth,
+}: {
+  month: string;
+  months: readonly string[];
+  onMonth: (month: string) => void;
+}): React.JSX.Element {
+  return (
+    <SelectRow
+      label={WORDS.MONTH}
+      labelReplayUnmasked
+      value={month}
+      options={months.map((each) => ({ value: each, label: formatMonth(each) }))}
+      parse={(raw) => months.find((each) => each === raw)}
+      onChange={onMonth}
+    />
+  );
+}
+
+function MonthSelectRowSkeleton({ label }: { label: string }): React.JSX.Element {
+  return <SettingsRowsSkeleton label={readingWords(label)} rows={[MONTH_ROW_SKELETON]} />;
+}
+
+export function DayStackChart({
+  days,
   generatedAt,
   entries,
   nameOf,
@@ -142,7 +167,7 @@ export function DayStackChart({
   tick,
   valueFormatter,
 }: {
-  month: string;
+  days: readonly string[];
   generatedAt: number;
   entries: readonly DayEntry[];
   nameOf: (key: StackKey) => string;
@@ -164,7 +189,7 @@ export function DayStackChart({
       <Stack gap={GAP.FIELD}>
         <DailyBars
           config={config}
-          data={chartRows(monthDays(month, generatedAt), entries, series)}
+          data={chartRows(days, entries, series)}
           series={series}
           stack="usage"
           axis={{ width: 56, tickFormatter: tick }}
@@ -191,31 +216,6 @@ export function DayStackChartSkeleton(): React.JSX.Element {
   );
 }
 
-export function MonthSelectRow({
-  month,
-  months,
-  onMonth,
-}: {
-  month: string;
-  months: readonly string[];
-  onMonth: (month: string) => void;
-}): React.JSX.Element {
-  return (
-    <SelectRow
-      label={WORDS.MONTH}
-      labelReplayUnmasked
-      value={month}
-      options={months.map((each) => ({ value: each, label: formatMonth(each) }))}
-      parse={(raw) => months.find((each) => each === raw)}
-      onChange={onMonth}
-    />
-  );
-}
-
-export function MonthSelectRowSkeleton({ label }: { label: string }): React.JSX.Element {
-  return <SettingsRowsSkeleton label={readingWords(label)} rows={[MONTH_ROW_SKELETON]} />;
-}
-
 export function UsageByDaySection({
   answer,
   days,
@@ -232,7 +232,7 @@ export function UsageByDaySection({
       <MonthSelectRow month={answer.month} months={answer.months} onMonth={onMonth} />
       <SettingsBlock>
         <DayStackChart
-          month={answer.month}
+          days={monthDays(answer.month, answer.generatedAt)}
           generatedAt={answer.generatedAt}
           entries={days.map((row) => ({
             day: row.day,

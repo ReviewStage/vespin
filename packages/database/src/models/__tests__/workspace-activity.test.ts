@@ -17,12 +17,12 @@ import {
 } from "../../testing/index.js";
 import {
   earliestWorkspaceAgent,
+  workspaceAgentsStarted,
   workspaceAgentsStartedByDay,
-  workspaceMonthAgentsStarted,
-  workspaceMonthMergedPullRequests,
+  workspaceMergedPullRequests,
 } from "../workspace-activity.js";
 
-const NOVEMBER = new Date("2026-11-16T12:00:00Z");
+const NOVEMBER = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-12-01T00:00:00Z") };
 
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
@@ -95,7 +95,7 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
 
         const startedBy = new Map<string, Map<string | null, number>>();
 
-        for (const row of yield* workspaceMonthAgentsStarted(acme, NOVEMBER, null)) {
+        for (const row of yield* workspaceAgentsStarted(acme, NOVEMBER.from, NOVEMBER.to, null)) {
           startedBy.set(
             row.userId,
             (startedBy.get(row.userId) ?? new Map()).set(row.repository, row.agents),
@@ -104,7 +104,12 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
 
         const merged = new Map<string, Map<string, Set<number>>>();
 
-        for (const row of yield* workspaceMonthMergedPullRequests(acme, NOVEMBER, null)) {
+        for (const row of yield* workspaceMergedPullRequests(
+          acme,
+          NOVEMBER.from,
+          NOVEMBER.to,
+          null,
+        )) {
           const ofMember = merged.get(row.userId) ?? new Map<string, Set<number>>();
           ofMember.set(row.repository, (ofMember.get(row.repository) ?? new Set()).add(row.number));
           merged.set(row.userId, ofMember);
@@ -125,10 +130,9 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
           ]),
         );
         assert.deepEqual(
-          (yield* workspaceMonthMergedPullRequests(acme, NOVEMBER, grace)).map((row) => [
-            row.userId,
-            row.number,
-          ]),
+          (yield* workspaceMergedPullRequests(acme, NOVEMBER.from, NOVEMBER.to, grace)).map(
+            (row) => [row.userId, row.number],
+          ),
           [[grace, 1]],
         );
       }),

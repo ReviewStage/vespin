@@ -1824,10 +1824,10 @@ function workspaceBillingActs(
       workspaceAsked(reach, client.workspaces.billingDaily(workspaceId, month)),
     WORKSPACE_BILLING_BREAKDOWN: ({ workspaceId, month }) =>
       workspaceAsked(reach, client.workspaces.billingBreakdown(workspaceId, month)),
-    WORKSPACE_BILLING_TOKENS: ({ workspaceId, month }) =>
-      workspaceAsked(reach, client.workspaces.billingTokens(workspaceId, month)),
-    WORKSPACE_BILLING_ACTIVITY: ({ workspaceId, month }) =>
-      workspaceAsked(reach, client.workspaces.billingActivity(workspaceId, month)),
+    WORKSPACE_BILLING_TOKENS: (request) =>
+      workspaceAsked(reach, client.workspaces.billingTokens(request)),
+    WORKSPACE_BILLING_ACTIVITY: (request) =>
+      workspaceAsked(reach, client.workspaces.billingActivity(request)),
     WORKSPACE_BILLING_SETUP: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.billingSetup(workspaceId)),
     WORKSPACE_BILLING_PORTAL: ({ workspaceId }) =>

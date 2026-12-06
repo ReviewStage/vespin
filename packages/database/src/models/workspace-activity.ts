@@ -6,7 +6,6 @@ import { Database } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import type { AgentStoreEffect } from "./agent-store.js";
-import { utcMonthOf } from "./usage-charges.js";
 
 const MonthSchema = Schema.Struct({
   organizationId: Schema.String,
@@ -142,20 +141,22 @@ const findEarliest = SqlSchema.findAll({
     ),
 });
 
-export function workspaceMonthAgentsStarted(
+export function workspaceAgentsStarted(
   organizationId: string,
-  instant: Date,
+  from: Date,
+  to: Date,
   member: string | null,
 ): AgentStoreEffect<readonly WorkspaceAgentsStarted[]> {
-  return findStarted({ organizationId, member, ...utcMonthOf(instant) });
+  return findStarted({ organizationId, member, from, to });
 }
 
-export function workspaceMonthMergedPullRequests(
+export function workspaceMergedPullRequests(
   organizationId: string,
-  instant: Date,
+  from: Date,
+  to: Date,
   member: string | null,
 ): AgentStoreEffect<readonly WorkspaceMergedPullRequest[]> {
-  return findMerged({ organizationId, member, ...utcMonthOf(instant) });
+  return findMerged({ organizationId, member, from, to });
 }
 
 export function workspaceAgentsStartedByDay(

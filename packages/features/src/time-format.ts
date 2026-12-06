@@ -54,6 +54,13 @@ const UTC_DAY_TICK = new Intl.DateTimeFormat(LOCALE, {
 
 const UTC_DAY_HEADING = new Intl.DateTimeFormat(LOCALE, { dateStyle: "long", timeZone: "UTC" });
 
+const UTC_DAY_SPAN = new Intl.DateTimeFormat(LOCALE, {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
 const UTC_MONTH = new Intl.DateTimeFormat(LOCALE, {
   month: "long",
   year: "numeric",
@@ -281,6 +288,13 @@ export function formatDayTick(day: string): string {
 
 export function formatDayHeading(day: string): string {
   return UTC_DAY_HEADING.format(new Date(`${day}T00:00:00.000Z`));
+}
+
+export function formatDayRange(from: string, to: string): string {
+  return UTC_DAY_SPAN.formatRange(
+    new Date(`${from}T00:00:00.000Z`),
+    new Date(`${to}T00:00:00.000Z`),
+  );
 }
 
 export function formatMonth(month: string): string {

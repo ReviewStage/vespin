@@ -444,6 +444,7 @@
     "./automation-editor-words": "./src/automation-editor-words.js",
     "./trigger-catalog": "./src/trigger-catalog.js",
     "./time-format": "./src/time-format.js",
+    "./day-range": "./src/day-range.js",
     "./number-format": "./src/number-format.js",
     "./length-count": "./src/length-count.js",
     "./tool-call-block": "./src/tool-call-block.js",
