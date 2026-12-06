@@ -21,6 +21,7 @@ import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { fenceAfter } from "@repo/features/markdown-fence";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
+import { escapePattern } from "@repo/features/text-escape";
 import type { GitHubFailure } from "@repo/github";
 import { causeKind } from "@repo/runtime/effect";
 import {
@@ -119,10 +120,6 @@ export interface GitHubMention {
 
 export type MentionServices = StartServices | HostedEnvironment;
 
-function escaped(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-
 function unfenced(words: string): string {
   let fence: string | undefined;
   const kept: string[] = [];
@@ -139,7 +136,7 @@ function unfenced(words: string): string {
 }
 
 function mentionsBot(words: string, slug: string): boolean {
-  const handles = [slug, PRODUCT_NAME.toLowerCase()].map(escaped).join("|");
+  const handles = [slug, PRODUCT_NAME.toLowerCase()].map(escapePattern).join("|");
   const mention = new RegExp(`(?:^|[^A-Za-z0-9_./-])@(?:${handles})(?![A-Za-z0-9-])`, "iu");
   const outside = unfenced(words);
   const addressed = NOT_ADDRESSED.reduce((left, unread) => left.replace(unread, " "), outside);

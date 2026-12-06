@@ -41,6 +41,7 @@ import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
 import { startsLikePdf } from "@repo/features/media-signature";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
+import { escapeHtmlText } from "@repo/features/text-escape";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   EXCESS_KEYS,
@@ -85,7 +86,6 @@ import {
   type SlackUpload,
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
-import { slackEscaped } from "./slack-markdown.js";
 import { slackSenderOf } from "./slack-sender.js";
 import { slackPostFiring } from "./slack-trigger.js";
 import { threadDmAt } from "./thread-dms.js";
@@ -406,7 +406,7 @@ const sharedFiles = Effect.fnUntraced(function* (
 function plainReply(text: string): SlackMessageContent {
   return {
     text,
-    blocks: [{ type: "section", text: { type: "mrkdwn", text: slackEscaped(text) } }],
+    blocks: [{ type: "section", text: { type: "mrkdwn", text: escapeHtmlText(text) } }],
   };
 }
 
