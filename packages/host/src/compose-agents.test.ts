@@ -2403,7 +2403,7 @@ it.effect(
 );
 
 it.effect(
-  "a reaction the service took stands on its Inbox feed thread before the feed's read next answers",
+  "a reaction stands on its Inbox feed thread over a page the feed's read answered while the service took it",
   () =>
     Effect.gen(function* () {
       const harness = yield* subject({ agentListed: () => AGENT });
@@ -2411,13 +2411,23 @@ it.effect(
       yield* harness.open;
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
       yield* settled;
+      const taking = yield* Deferred.make<{ readonly changed: true }>();
+      vi.spyOn(harness.client, "chatReact").mockReturnValue(Deferred.await(taking));
 
-      yield* harness.acts.AGENTS_CHAT_REACT({
-        agentId: AGENT_ID,
-        messageId: "root-101",
-        kind: MANAGER_CHAT_REACTION.THUMBS_UP,
-        reacted: true,
-      });
+      const reacting = yield* Effect.forkChild(
+        harness.acts.AGENTS_CHAT_REACT({
+          agentId: AGENT_ID,
+          messageId: "root-101",
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          reacted: true,
+        }),
+      );
+
+      yield* settled;
+      harness.live.managerThreads.set(threadsRows([[101, 101]]));
+      yield* nextPoll;
+      yield* Deferred.succeed(taking, { changed: true });
+      yield* Fiber.join(reacting);
 
       const root = harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.root;
 
