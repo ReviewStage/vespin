@@ -866,6 +866,18 @@ export const resendLostLines = /* @__PURE__ */ Effect.fn("web/resendLostLines")(
   return resent.success.taken.length;
 });
 
+const resentOnRepeat = (
+  agentSessions: AgentSessions<TypedTurn>,
+  writer: Effect.Effect<StoreWriter>,
+  userId: string,
+  agent: Agent,
+) =>
+  resendLostLines(agentSessions, writer, userId, agent).pipe(
+    Effect.catch((refusal: HostedRefusal) =>
+      Effect.logWarning(`a repeated line's lost lines were not handed over: ${refusal.error}`),
+    ),
+  );
+
 export const steerMemberWords = /* @__PURE__ */ Effect.fn("web/steerMemberWords")(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -887,7 +899,7 @@ export const steerMemberWords = /* @__PURE__ */ Effect.fn("web/steerMemberWords"
   });
 
   if (written.outcome === STEER_OUTCOME.REPEATED) {
-    if (!retry) yield* resendLostLines(agentSessions, writer, userId, agent);
+    if (!retry) yield* resentOnRepeat(agentSessions, writer, userId, agent);
 
     return written;
   }

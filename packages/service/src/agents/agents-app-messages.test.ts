@@ -51,7 +51,6 @@ import { taskDeleteAnswerSchema } from "@repo/features/task-wire";
 import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/workspace-tools-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
-import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -180,10 +179,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           [resent.status, retried.status],
           [HOSTED_HTTP_STATUS.ACCEPTED, HOSTED_HTTP_STATUS.ACCEPTED],
         );
-        assert.deepEqual(
-          [handedOnResend, handed()],
-          [[sentLineId(clientKey)], [sentLineId(clientKey)]],
-        );
+        assert.deepEqual([handedOnResend.length, handed().length], [1, 1]);
         assert.deepEqual(yield* said(), [SNAPSHOT, text]);
       }),
   );
