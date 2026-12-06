@@ -47,7 +47,6 @@ export const COMPUTER_HELPER_OP = {
   DESCRIBE_APP: "describe_app",
   LIST_INSTALLED_APPS: "list_installed_apps",
   PERMISSIONS: "permissions",
-  REQUEST_PERMISSIONS: "request_permissions",
   RELEASE_CURSOR: "release_cursor",
 } as const;
 
@@ -71,13 +70,13 @@ export type ComputerHelperRequest =
   | {
       readonly op:
         | typeof COMPUTER_HELPER_OP.LIST_INSTALLED_APPS
-        | typeof COMPUTER_HELPER_OP.PERMISSIONS
-        | typeof COMPUTER_HELPER_OP.REQUEST_PERMISSIONS;
+        | typeof COMPUTER_HELPER_OP.PERMISSIONS;
     };
 
 export interface ComputerPermissions {
   readonly screenRecording: boolean;
   readonly accessibility: boolean;
+  readonly fullDiskAccess: boolean;
 }
 
 export interface ComputerHelperRecording {
@@ -91,7 +90,7 @@ export type ComputerHelperAnswer =
   | { readonly outcome: ComputerOutcome }
   | { readonly recording: ComputerHelperRecording }
   | { readonly described: ComputerApp; readonly pid?: number }
-  | { readonly permissions: ComputerPermissions }
+  | { readonly permissions: ComputerPermissions; readonly restarting?: true }
   | { readonly failure: string; readonly message: string };
 
 export interface ComputerUseHelperSeam {
@@ -152,6 +151,8 @@ const helperLineSchema = Schema.fromJsonString(
       ok: Schema.Literal(true),
       screen_recording: Schema.Boolean,
       accessibility: Schema.Boolean,
+      full_disk_access: Schema.optionalKey(Schema.Boolean),
+      restarting: Schema.optionalKey(Schema.Boolean),
     }),
     Schema.Struct({
       id: Schema.Number,
@@ -227,7 +228,12 @@ function answerOf(line: HelperLine): ComputerHelperAnswer {
 
   if ("screen_recording" in line) {
     return {
-      permissions: { screenRecording: line.screen_recording, accessibility: line.accessibility },
+      permissions: {
+        screenRecording: line.screen_recording,
+        accessibility: line.accessibility,
+        fullDiskAccess: line.full_disk_access ?? false,
+      },
+      ...(line.restarting === true ? { restarting: true } : undefined),
     };
   }
 
@@ -342,7 +348,14 @@ export function computerUseHelperProcess(
           Duration.millis(left),
         ).pipe(Effect.onInterrupt(() => ended(current)));
 
-        if (Option.isSome(answer) && Option.isSome(answer.value)) return answer.value.value;
+        if (Option.isSome(answer) && Option.isSome(answer.value)) {
+          const answered = answer.value.value;
+
+          if ("restarting" in answered) yield* ended(current);
+
+          return answered;
+        }
+
         yield* ended(current);
 
         return failed(

@@ -12,6 +12,7 @@ import type { HandoffActivity } from "@repo/features/ios-system-activity";
 import type { StandingCall, VoiceCallPress } from "@repo/features/voice-wire";
 import { actPortFor, type PlatformActProcedures } from "@repo/host/act-port";
 import { CONTACT_MAILTO, WINDOW_SURFACE_ACT_KIND } from "@repo/host/contract";
+import { GUIDED_PERMISSION_PANE } from "@repo/settings/mac-permissions";
 import {
   MICROPHONE_STATUS,
   type MicrophoneRoute,
@@ -22,7 +23,9 @@ import { Effect } from "effect";
 import type { WebContents } from "electron";
 import type { ReportHandlers } from "../bridge-host";
 import type { MicrophoneRouteWatch } from "../native/microphone-route";
+import type { NotificationPrompt } from "../window/notification-prompt";
 import type { PanelManager } from "../window/panel-manager";
+import type { PermissionGuideWindow } from "../window/permission-guide-window";
 
 const MICROPHONE_STATUS_COUNTED_AS = {
   [MICROPHONE_STATUS.GRANTED]: PRODUCT_PERMISSION_RESULT.GRANTED,
@@ -51,6 +54,12 @@ interface WindowSurfaceDependencies {
   tellHandoff: (sender: WebContents, activity: HandoffActivity | null) => void;
   tellVoiceCall: (sender: WebContents, call: StandingCall | null) => void;
   pressVoiceCall: (sender: WebContents, press: VoiceCallPress) => boolean;
+  permissionGuide: Pick<
+    PermissionGuideWindow,
+    "open" | "close" | "drag" | "fit" | "art" | "paneOpened" | "paneLeft"
+  >;
+  notificationPrompt: Pick<NotificationPrompt, "ask">;
+  notificationSettingsUrl: () => string;
 }
 
 type WindowSurfaceActKind = (typeof WINDOW_SURFACE_ACT_KIND)[keyof typeof WINDOW_SURFACE_ACT_KIND];
@@ -108,25 +117,42 @@ export function windowSurfaceProcedures(
     }),
     [WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_OPEN_SETTINGS]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_OPEN_SETTINGS
-    ].handler(() =>
-      dependencies.openExternal(
-        "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
-      ),
-    ),
-    [WINDOW_SURFACE_ACT_KIND.SCREEN_RECORDING_OPEN_SETTINGS]: surfacePort[
-      WINDOW_SURFACE_ACT_KIND.SCREEN_RECORDING_OPEN_SETTINGS
-    ].handler(() =>
-      dependencies.openExternal(
-        "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
-      ),
-    ),
-    [WINDOW_SURFACE_ACT_KIND.ACCESSIBILITY_OPEN_SETTINGS]: surfacePort[
-      WINDOW_SURFACE_ACT_KIND.ACCESSIBILITY_OPEN_SETTINGS
-    ].handler(() =>
-      dependencies.openExternal(
-        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-      ),
-    ),
+    ].handler(() => {
+      dependencies.permissionGuide.paneLeft();
+
+      return dependencies.openExternal(dependencies.notificationSettingsUrl());
+    }),
+    [WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_REQUEST]: surfacePort[
+      WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_REQUEST
+    ].handler(() => dependencies.notificationPrompt.ask()),
+    [WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_OPEN]: surfacePort[
+      WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_OPEN
+    ].handler(({ input }) => dependencies.permissionGuide.open(input.permission)),
+    [WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_CLOSE]: surfacePort[
+      WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_CLOSE
+    ].handler(() => dependencies.permissionGuide.close()),
+    [WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_DRAG]: surfacePort[
+      WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_DRAG
+    ].handler(({ context, errors }) => {
+      if (!dependencies.permissionGuide.drag(context.actor.sender)) throw errors.REFUSED();
+    }),
+    [WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_FIT]: surfacePort[
+      WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_FIT
+    ].handler(({ input, context, errors }) => {
+      if (!dependencies.permissionGuide.fit(context.actor.sender, input.height)) {
+        throw errors.REFUSED();
+      }
+    }),
+    [WINDOW_SURFACE_ACT_KIND.PERMISSION_PANE_OPEN]: surfacePort[
+      WINDOW_SURFACE_ACT_KIND.PERMISSION_PANE_OPEN
+    ].handler(({ input }) => {
+      dependencies.permissionGuide.paneOpened(input.permission);
+
+      return dependencies.openExternal(GUIDED_PERMISSION_PANE[input.permission]);
+    }),
+    [WINDOW_SURFACE_ACT_KIND.PERMISSION_ART]: surfacePort[
+      WINDOW_SURFACE_ACT_KIND.PERMISSION_ART
+    ].handler(() => dependencies.permissionGuide.art()),
     [WINDOW_SURFACE_ACT_KIND.LOGIN_ITEMS_OPEN_SETTINGS]: surfacePort[
       WINDOW_SURFACE_ACT_KIND.LOGIN_ITEMS_OPEN_SETTINGS
     ].handler(() => dependencies.openLoginItems()),

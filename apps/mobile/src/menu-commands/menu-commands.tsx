@@ -3,6 +3,7 @@ import { inboxRowOf } from "@repo/features/inbox-digest";
 import { holderTask, holderWorkspaceId, isUnread } from "@repo/features/inbox-list-model";
 import { REMIND_TIMES } from "@repo/features/inbox-remind-times";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
+import { IOS_NEW_AGENT_ROUTE } from "@repo/features/ios-app-links";
 import {
   MENU_COMMAND,
   MENU_OWN_PAGE,
@@ -41,7 +42,6 @@ import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { CONTACT_MAILTO } from "@repo/host/contract";
 import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
 import { WINDOW_READ } from "@repo/host/read-window";
-import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { BUZZ, ConfirmAsk, useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { openURL } from "expo-linking";
@@ -54,6 +54,7 @@ import {
 } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { useAgentPinned } from "../agents/agent-pins-drawn.js";
+import { askChief } from "../agents/chief-ask.js";
 import { useAgentRowActs } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -65,12 +66,15 @@ import { SETTINGS_ROUTE, useOpenSettings } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSignOut } from "../sign-out.js";
 import { showPlaceList } from "../split-columns.js";
-import { useAgentRow, useAgentWindowRead, useTaskRow } from "../tasks/task-windows.js";
+import { useOnTab } from "../tab-route.js";
+import { useAgentRow, useAgentsOnTasksRead, useTaskRow } from "../tasks/task-windows.js";
 import { useHeldTasksNamed } from "../tasks/use-found-task.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { menuCommandsModule } from "./menu-commands-module.js";
 import { type NavigatorState, tabStackBacks, tabsInFront } from "./window-back.js";
+
+const NO_TASK_IDS: readonly string[] = [];
 
 const SIGN_OUT_ASK = {
   TITLE: `Sign out of ${PRODUCT_NAME}?`,
@@ -79,14 +83,12 @@ const SIGN_OUT_ASK = {
 
 const SHEET_ROUTE = {
   SETTINGS: "/settings",
-  NEW_TASK: "/start-task",
-  NEW_AGENT: "/start-agent",
 } as const;
 
 const SIGNED_IN_COMMANDS: readonly MenuCommand[] = [
   MENU_COMMAND.SETTINGS,
   MENU_COMMAND.SIGN_OUT,
-  MENU_COMMAND.NEW_TASK,
+  MENU_COMMAND.MESSAGE_CHIEF,
   MENU_COMMAND.INBOX,
   MENU_COMMAND.TASKS,
   MENU_COMMAND.SEARCH,
@@ -252,11 +254,7 @@ function useSubject(signedIn: boolean): Subject {
 }
 
 function useWorkingAgents(task: TaskSummary | undefined): number {
-  const onTask = useAgentWindowRead(
-    task === undefined
-      ? undefined
-      : { kind: AGENT_WINDOW.ON_TASKS, taskIds: [task.id], archived: false },
-  );
+  const onTask = useAgentsOnTasksRead(task === undefined ? NO_TASK_IDS : [task.id], false);
 
   const listed = onTask.status === WINDOW_READ.ROWS && onTask.settled ? onTask.rows : undefined;
 
@@ -274,6 +272,7 @@ type Ask = (typeof ASK)[keyof typeof ASK];
 
 export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   const router = useRouter();
+  const onTab = useOnTab();
   const pathname = usePathname();
   const acts = useHostActs();
   const write = useWrite();
@@ -390,13 +389,11 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
 
       case MENU_COMMAND.SIGN_OUT:
         return setAsking(ASK.SIGN_OUT);
-      case MENU_COMMAND.NEW_TASK:
-        if (!standing(SHEET_ROUTE.NEW_TASK)) router.push(SHEET_ROUTE.NEW_TASK);
-
-        return;
+      case MENU_COMMAND.MESSAGE_CHIEF:
+        return askChief();
       case MENU_COMMAND.NEW_AGENT:
-        if (task !== undefined && !standing(SHEET_ROUTE.NEW_AGENT))
-          router.push({ pathname: SHEET_ROUTE.NEW_AGENT, params: { task: task.id } });
+        if (task !== undefined && !standing(IOS_NEW_AGENT_ROUTE))
+          router.push({ pathname: onTab(IOS_NEW_AGENT_ROUTE), params: { task: task.id } });
 
         return;
       case MENU_COMMAND.INBOX:

@@ -13,7 +13,7 @@ import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { CHECK_LOOK, githubLineLook } from "./pull-request-look.js";
 import { toneColor, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import { LAYOUT_SIZE, MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
 
 const HEARD = {
@@ -22,40 +22,39 @@ const HEARD = {
   OPEN_ON_GITHUB: { name: "openOnGitHub", label: "Open on GitHub" },
 } as const;
 
-const CARD_PADDING = SPACE.ROW;
+const CARD_PADDING = SPACE_OFF_GRID.S2_5;
 
 const styles = StyleSheet.create({
   card: {
     alignSelf: "stretch",
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: RADIUS.CARD,
+    borderRadius: RADIUS.L,
     overflow: "hidden",
   },
   head: {
     flexDirection: "row",
     alignItems: "center",
-    gap: SPACE.ROW - 2,
-    minHeight: 28,
+    gap: SPACE.S2,
+    minHeight: LAYOUT_SIZE.CARD_LINE,
     paddingHorizontal: CARD_PADDING,
-    paddingVertical: SPACE.TIGHT + 2,
+    paddingVertical: SPACE_OFF_GRID.S1_5,
   },
-  headWords: { flex: 1, flexDirection: "row", alignItems: "center", gap: 5, minWidth: 0 },
+  headWords: { flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.S1, minWidth: 0 },
   wrapped: { flexWrap: "wrap" },
   chip: {
     flexShrink: 0,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: RADIUS.TAG,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
+    borderRadius: RADIUS.S,
+    paddingHorizontal: SPACE.S1,
   },
   body: {
-    gap: SPACE.ROW,
+    gap: SPACE_OFF_GRID.S2_5,
     borderTopWidth: StyleSheet.hairlineWidth,
     padding: CARD_PADDING,
   },
-  comment: { gap: SPACE.TIGHT },
-  where: { flexDirection: "row", alignItems: "center", gap: 6 },
-  check: { flexDirection: "row", alignItems: "center", gap: SPACE.ROW - 2 },
+  comment: { gap: SPACE.S1 },
+  where: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S1_5 },
+  check: { flexDirection: "row", alignItems: "center", gap: SPACE.S2 },
 });
 
 function LookGlyph({ look, size }: { readonly look: MarkLook; readonly size: number }) {
@@ -84,7 +83,7 @@ function FoldBody({
 }) {
   const colors = useColors();
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
-  const words = width - 2 * CARD_PADDING;
+  const words = width - CARD_PADDING - CARD_PADDING;
 
   return (
     <View style={[styles.body, { borderTopColor: colors.CHIP_EDGE }]}>
@@ -182,7 +181,7 @@ export function GitHubLineCard({
   const colors = useColors();
   const large = useAccessibilitySize();
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
-  const chevron = useScaledSize(MARK_SIZE.GLYPH - 3);
+  const chevron = useScaledSize(MARK_SIZE.CHEVRON);
   const lines = large ? undefined : 1;
   const openPage = () => onOpenLink(fold.page);
 

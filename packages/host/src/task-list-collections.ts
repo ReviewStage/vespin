@@ -3,38 +3,30 @@ import {
   agentGraceEnd,
   type ContinuedBy,
   standsLive,
-  TASK_LIST_READ,
   type TaskListLiveRows,
 } from "@repo/features/task-list-live";
-import {
-  type ListedPullRequest,
-  TASK_SETTLED,
-  type TaskAgentPin,
-  type TaskListAnswer,
-  type TaskPullRequests,
+import type {
+  ListedPullRequest,
+  TaskAgentPin,
+  TaskListAnswer,
+  TaskPullRequests,
 } from "@repo/features/task-wire";
 import {
   type Answered,
   type Confirmation,
   type EntityPool,
-  type FieldChange,
   fieldKind,
   type HeldRows,
   KEPT_BY_SCOPE,
   type PoolRead,
-  type RowKind,
   scopedCollection,
 } from "@repo/sync";
 import {
-  and,
   createCollection,
   createLiveQueryCollection,
-  inArray,
-  isNull,
   localOnlyCollectionOptions,
-  lt,
 } from "@tanstack/db";
-import { Deferred, Effect, FiberSet, Hash, Option, Schema, type Scope, Semaphore } from "effect";
+import { Deferred, Effect, FiberSet, Option, Schema, type Scope, Semaphore } from "effect";
 import { drawnRows } from "./drawn-rows.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { keyedListLog } from "./list-moves.js";
@@ -48,8 +40,6 @@ import { planTallies } from "./task-list-tallies.js";
 import { apartPlans, taskListTasks } from "./task-list-tasks.js";
 import { timeOrdered } from "./time-ordered.js";
 
-const STORED_AGE_EVERY_MILLIS = 60 * 60 * 1000;
-
 const RECHECKS = 3;
 
 const KEPT_COLD_TASKS = 200;
@@ -57,43 +47,6 @@ const KEPT_COLD_TASKS = 200;
 export const PLAN = fieldKind((row: PlanRow) => row.id);
 
 export const AGENT = fieldKind((row: AgentRow) => row.id);
-
-export const TASK_LIST_KEEPING = {
-  WHOLE: "whole",
-  STORED: "stored",
-} as const;
-
-export type TaskListKeeping = (typeof TASK_LIST_KEEPING)[keyof typeof TASK_LIST_KEEPING];
-
-export interface TaskListKinds {
-  readonly plan: RowKind<PlanRow, FieldChange<PlanRow>>;
-  readonly agent: RowKind<AgentRow, FieldChange<AgentRow>>;
-  readonly stored: boolean;
-}
-
-const WHOLE_KINDS: TaskListKinds = { plan: PLAN, agent: AGENT, stored: false };
-
-const TASK_LIST_KEPT_GENERATION = 1;
-
-function storedVersion(): number {
-  const keptRows = JSON.stringify({
-    generation: TASK_LIST_KEPT_GENERATION,
-    rows: Schema.toJsonSchemaDocument(TASK_LIST_READ.rows),
-  });
-
-  return Hash.string(keptRows) >>> 0;
-}
-
-export function taskListKinds(keeping: TaskListKeeping): TaskListKinds {
-  if (keeping === TASK_LIST_KEEPING.WHOLE) return WHOLE_KINDS;
-  const version = storedVersion();
-
-  return {
-    plan: { ...PLAN, stored: { name: "plan", version } },
-    agent: { ...AGENT, stored: { name: "agent", version } },
-    stored: true,
-  };
-}
 
 export interface LiveTaskList {
   readonly list: TaskListAnswer;
@@ -110,7 +63,6 @@ export interface TaskListDependencies {
   readonly draw: (read: LiveTaskList) => void;
   readonly txWait: () => TxWait | undefined;
   readonly readAgain: (id: string) => Effect.Effect<TaskListLiveRows | undefined>;
-  readonly kinds?: TaskListKinds;
 }
 
 export interface TaskListCollections {
@@ -178,87 +130,6 @@ function agedOut(
   return left;
 }
 
-function storedAged(
-  pool: EntityPool,
-  kinds: TaskListKinds,
-  liveSince: number,
-): Effect.Effect<{ readonly plans: readonly string[]; readonly agents: readonly string[] }> {
-  return Effect.gen(function* () {
-    const plans = yield* pool.collection(kinds.plan);
-    const agents = yield* pool.collection(kinds.agent);
-    const pending = pool.standing(kinds.plan)?.pending;
-
-    const candidates = yield* loadedOnce(() =>
-      createLiveQueryCollection({
-        query: (q) =>
-          q
-            .from({ plan: plans })
-            .where(({ plan }) =>
-              and(
-                inArray(plan.status, [...TASK_SETTLED]),
-                isNull(plan.pinnedAt),
-                lt(plan.updatedAt, liveSince),
-              ),
-            )
-            .select(({ plan }) => ({ id: plan.id })),
-        startSync: true,
-        gcTime: 0,
-      }),
-    );
-
-    const ids = candidates.map(({ id }) => id).filter((id) => pending?.has(id) !== true);
-
-    if (ids.length === 0) return { plans: [], agents: [] };
-
-    const theirs = yield* loadedOnce(() =>
-      createLiveQueryCollection({
-        query: (q) =>
-          q
-            .from({ agent: agents })
-            .where(({ agent }) => inArray(agent.taskId, ids))
-            .select(({ agent }) => ({
-              id: agent.id,
-              taskId: agent.taskId,
-              pinnedAt: agent.pinnedAt,
-            })),
-        startSync: true,
-        gcTime: 0,
-      }),
-    );
-
-    const pinned = new Set(
-      theirs.flatMap(({ taskId, pinnedAt }) => (pinnedAt === null ? [] : [taskId])),
-    );
-
-    const aged = new Set(ids.filter((id) => !pinned.has(id)));
-
-    return {
-      plans: [...aged],
-      agents: theirs.flatMap(({ id, taskId }) => (taskId !== null && aged.has(taskId) ? [id] : [])),
-    };
-  });
-}
-
-function loadedOnce<Row extends object>(
-  made: () => {
-    readonly preload: () => Promise<void>;
-    readonly toArray: readonly Row[];
-    readonly cleanup: () => Promise<void>;
-  },
-): Effect.Effect<readonly Row[]> {
-  return Effect.promise(async () => {
-    const read = made();
-
-    try {
-      await read.preload();
-
-      return read.toArray;
-    } finally {
-      await read.cleanup();
-    }
-  });
-}
-
 function concatenated<Value>(live: readonly Value[], apart: readonly Value[]): readonly Value[] {
   return apart.length === 0 ? live : [...live, ...apart];
 }
@@ -294,7 +165,6 @@ export function taskListCollections(
     const taskOfAgent = new Map<string, string>();
     let answers = 0;
     const letGoAt = new Map<string, number>();
-    let agedThrough: number | undefined;
     let coldAsked = 0;
     const coldDrawnBy = new Map<string, number>();
     let open = true;
@@ -363,15 +233,11 @@ export function taskListCollections(
         return ticks.drawn;
       });
 
-    const kinds = dependencies.kinds ?? WHOLE_KINDS;
-    const owns = kinds.stored ? ({ owns: true } as const) : undefined;
-
-    const plans: HeldRows<PlanRow> = yield* pool.stand(kinds.plan, {
+    const plans: HeldRows<PlanRow> = yield* pool.stand(PLAN, {
       redraw: plansRedraw,
       confirmation,
       adopts: () => true,
       kept: KEPT_LIST.TASK_LIST_PLANS,
-      ...owns,
     });
 
     const agentsDrawn = (keys: readonly string[]) => {
@@ -421,11 +287,10 @@ export function taskListCollections(
         return ticks.drawn;
       });
 
-    const agents: HeldRows<AgentRow> = yield* pool.stand(kinds.agent, {
+    const agents: HeldRows<AgentRow> = yield* pool.stand(AGENT, {
       redraw: agentsRedraw,
       confirmation,
       kept: KEPT_LIST.TASK_LIST_AGENTS,
-      ...owns,
     });
 
     let keptCold: ReadonlySet<string> = new Set();
@@ -738,7 +603,15 @@ export function taskListCollections(
       answer: (answeredRows, standing, liveSince, kept) =>
         Effect.suspend(() => {
           const past = standing?.past !== undefined;
-          const gone = new Set(past ? standing.gone : []);
+          const carried = standing?.carried;
+
+          const gone = new Set([
+            ...(past ? standing.gone : []),
+            ...(carried === undefined
+              ? []
+              : [...planKeys, ...agentKeys].filter((id) => !carried.has(id))),
+          ]);
+
           const answeredPlans = new Map(answeredRows.tasks.map((row) => [row.id, row]));
           const answeredAgents = new Map(answeredRows.agents.map((row) => [row.id, row]));
           const planOf = (id: string) => answeredPlans.get(id) ?? plans.row(id);
@@ -799,30 +672,15 @@ export function taskListCollections(
             ? [...gone, ...leftAgents].filter((id) => agentKeys.has(id))
             : [...agentKeys].filter((id) => !answeredAgents.has(id) || leftAgents.has(id));
 
-          const letGoKeys = plans.onDisk ? [...gone, ...left] : [...plansGone, ...agentsGone];
+          const letGoKeys = [...plansGone, ...agentsGone];
 
           const still =
-            past && rows.plans.length + rows.agents.length === 0 && letGoKeys.length === 0;
+            past &&
+            answers > 0 &&
+            rows.plans.length + rows.agents.length === 0 &&
+            letGoKeys.length === 0;
 
-          const keptAgedOut = Effect.suspend(() => {
-            if (!plans.onDisk || liveSince === undefined) return Effect.void;
-
-            if (agedThrough !== undefined && liveSince - agedThrough < STORED_AGE_EVERY_MILLIS) {
-              return Effect.void;
-            }
-
-            agedThrough = liveSince;
-
-            return Effect.gen(function* () {
-              const aged = yield* storedAged(pool, kinds, liveSince);
-
-              if (aged.agents.length > 0) yield* agents.answer([], { gone: aged.agents });
-
-              if (aged.plans.length > 0) yield* plans.answer([], { gone: aged.plans });
-            });
-          });
-
-          if (still) return Effect.as(answering(keptAgedOut), false);
+          if (still) return Effect.as(answering(Effect.void), false);
           answers += 1;
           const first = answers === 1;
 
@@ -855,8 +713,6 @@ export function taskListCollections(
               Effect.gen(function* () {
                 const plansTaken = yield* plans.answer(rows.plans, plansAnswered);
                 const agentsTaken = yield* agents.answer(rows.agents, agentsAnswered);
-
-                yield* keptAgedOut;
 
                 yield* settleCold;
 

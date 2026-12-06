@@ -13,12 +13,6 @@ import { handState } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { BillingPage } from "./billing-page.js";
 
-/**
- * Settings › Billing over a bridge answering as the host would: a member
- * reads their own usage alone, from the usage the host holds, never the
- * status the service refuses them. Synthetic workspaces and amounts.
- */
-
 const ACME: Workspace = {
   id: "workspace-acme",
   name: "Acme",
@@ -43,7 +37,6 @@ test("a member reads their own rows alone, though the read holds every member's,
     },
   });
 
-  // Every member's rows, as a read made while the reader still managed the workspace holds them.
   const usage: BillingDailyUsageAnswer = {
     live: true,
     month: "2026-11",

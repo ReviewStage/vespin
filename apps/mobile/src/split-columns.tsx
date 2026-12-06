@@ -2,7 +2,6 @@ import {
   type BarAction,
   type ColumnWidth,
   GLYPH,
-  ListComposeContext,
   listColumnWidth,
   PAGE_LEAST_WIDTH,
   Screen,
@@ -362,20 +361,16 @@ export function useSplitSidebar(listAside: boolean) {
 
 export function SplitSidebarProvider({
   sidebar,
-  compose,
   children,
 }: {
   readonly sidebar: ReturnType<typeof useSplitSidebar>;
-  readonly compose: BarAction;
   readonly children: ReactNode;
 }) {
   return (
     <SplitExpandedContext value={sidebar.expanded}>
       <ListStandsContext value={sidebar.listStands}>
         <PageButtonContext value={sidebar.pageButton}>
-          <ShowSidebarContext value={sidebar.showSidebar}>
-            <ListComposeContext value={compose}>{children}</ListComposeContext>
-          </ShowSidebarContext>
+          <ShowSidebarContext value={sidebar.showSidebar}>{children}</ShowSidebarContext>
         </PageButtonContext>
       </ListStandsContext>
     </SplitExpandedContext>

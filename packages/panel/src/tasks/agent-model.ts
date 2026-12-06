@@ -1,7 +1,6 @@
 import { settledFailure } from "@repo/features/agent-continue-model";
 import { AGENT_PART, agentParts, endTurnSummary } from "@repo/features/agent-parts";
 import { PLAN_PAYER_WORDS } from "@repo/features/agent-refusal-words";
-import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { agentAtWork, newerTurn, turnAgentStatus, turnOpen } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import {
@@ -330,8 +329,10 @@ export const UNHEARD_OFFLINE = {
 } as const;
 
 export const ARCHIVED_AGENT_WORDS = {
-  NOTE: "This agent is archived.",
+  NOTE: "This agent is archived",
   UNARCHIVE: "Unarchive",
+  UNARCHIVING: "Unarchiving",
+  SEND: "Unarchive and send",
 } as const;
 
 export const CONTINUED_IN = "Continued in";
@@ -400,12 +401,9 @@ export function modelConnectWords(model: CatalogModel): string | undefined {
 }
 
 export function modelsRunOn(
-  read: readonly CatalogModel[] | undefined,
+  models: readonly CatalogModel[] | undefined,
   device: Pick<MacOffer, "providers"> | undefined,
-  geminiOn: boolean,
 ): readonly CatalogModel[] | undefined {
-  const models = read === undefined ? undefined : modelsInWorkspace(read, geminiOn);
-
   if (models === undefined || device === undefined) return models;
 
   const runsThere = (model: CatalogModel) =>

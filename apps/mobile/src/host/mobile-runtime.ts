@@ -107,7 +107,6 @@ export async function startMobileHost(
       opened: runtime.runPromise(host.opened),
       acts: host.acts,
       inboxRows: host.inboxRows,
-      taskListRows: host.taskListRows,
       follow,
       close: () => runtime.dispose(),
     };

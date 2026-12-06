@@ -3,6 +3,7 @@ onFlowComplete:
   - setOrientation: PORTRAIT
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -11,7 +12,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - assertVisible: "Pinned"
 - assertVisible: "Weekly digest email"
 - runFlow:
@@ -132,13 +133,47 @@ env:
     when:
       notVisible: "No task selected"
     commands:
-      - swipe:
-          from:
-            text: "Weekly digest email"
-          direction: RIGHT
+      - runFlow:
+          when:
+            true: ${FLOATING_TABS != 'true' && SIDE_RAIL != 'true'}
+          commands:
+            - swipe:
+                from:
+                  text: "Weekly digest email"
+                direction: RIGHT
+      - runFlow:
+          when:
+            true: ${SIDE_RAIL == 'true'}
+          commands:
+            - swipe:
+                start: "12%, 42%"
+                end: "28%, 42%"
+                duration: 600
+      - runFlow:
+          when:
+            true: ${FLOATING_TABS == 'true'}
+          commands:
+            - swipe:
+                start: "14%, 15%"
+                end: "31%, 15%"
+                duration: 600
       - waitForAnimationToEnd
+      - runFlow:
+          when:
+            true: ${FLOATING_TABS == 'true' || SIDE_RAIL == 'true'}
+          commands:
+            - assertVisible: "Unpin"
       - takeScreenshot: tasks-swipe-leading
       - tapOn: "Weekly digest email"
+      - waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible:
+        text: "Weekly digest email"
+        id: "task-row"
+    commands:
+      - tapOn:
+          id: "BackButton"
       - waitForAnimationToEnd
 - runFlow:
     file: subflows/row-menu.yaml
@@ -225,12 +260,22 @@ env:
       QUESTION: "Mark as Done?"
 - waitForAnimationToEnd
 - assertVisible: "Weekly digest email"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Weekly digest email"
+          direction: UP
+          centerElement: true
+          timeout: 5000
+          optional: true
 - tapOn: "Weekly digest email"
 - assertVisible: "Created by .*"
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - takeScreenshot: tasks-row-read
 - runFlow:
     file: subflows/open-row.yaml
@@ -357,6 +402,7 @@ env:
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
+      notVisible: "Open in browser"
     commands:
       - tapOn: "More"
 - assertVisible: "Copy"
@@ -377,6 +423,7 @@ env:
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
+      notVisible: "Open in browser"
     commands:
       - tapOn: "More"
 - assertVisible: "Permanently delete"
@@ -403,13 +450,18 @@ env:
     text: "New sub-task"
     above: "Link existing task"
     index: -1
-- assertVisible: "Describe the task"
-- assertVisible: "Sub-task of.*"
-- runFlow:
-    file: subflows/lower-keyboard.yaml
-- takeScreenshot: new-sub-task
-- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- assertNotVisible: "Describe the task"
 - waitForAnimationToEnd
+- takeScreenshot: new-sub-task
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible:
+      id: "quick-add-field"
+    timeout: 5000
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
@@ -432,7 +484,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - assertVisible: "Pinned"
 - setOrientation: LANDSCAPE_LEFT
 - waitForAnimationToEnd
@@ -446,13 +498,6 @@ env:
     commands:
       - runFlow:
           file: subflows/list-search.yaml
-- runFlow:
-    when:
-      notVisible: "Search tasks"
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Show Sidebar"
-      - waitForAnimationToEnd
 - tapOn: "Search tasks"
 - inputText: "rounding"
 - assertVisible: "Ledger rounding"
@@ -505,11 +550,13 @@ env:
 - takeScreenshot: task-agents-archived
 - tapOn: "Fix ledger rounding"
 - extendedWaitUntil:
-    visible: "This agent is archived"
+    visible:
+      id: "archived-chip"
     timeout: 20000
 - assertVisible:
-    text: "Unarchive"
-    rightOf: "This agent is archived"
+    id: "archived-chip"
+- assertVisible:
+    id: "composer-field"
 - waitForAnimationToEnd
 - takeScreenshot: agent-archived
 - tapOn:

@@ -9,6 +9,7 @@ import {
   discardAgent,
   readAgentByKey,
   readNewestAgentPlace,
+  taskNamesOf,
 } from "@repo/database/models/agent-store";
 import { devicesNamed } from "@repo/database/models/device-store";
 import { hostRemoved } from "@repo/database/models/host-store";
@@ -20,7 +21,6 @@ import {
   readTask,
   type StoredTask,
 } from "@repo/database/models/task-store";
-import { workspaceExperimentOn } from "@repo/database/models/workspace-experiment-store";
 import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import {
   type AwaitingLineMetadata,
@@ -28,7 +28,7 @@ import {
   type LineSender,
 } from "@repo/database/models/writer";
 import type { StoredAutomationOrigin, StoredStartedFrom } from "@repo/database/schemas/agent";
-import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import {
   firstMessageText,
@@ -95,11 +95,7 @@ import {
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentSpansAnnotated } from "../../observability/sentry.js";
 import { CursorModelCatalog, withCursorModels } from "../../providers/cursor-models.js";
-import {
-  geminiChoiceTaken,
-  geminiInAnyWorkspace,
-  withGeminiModels,
-} from "../../providers/gemini-models.js";
+import { geminiChoiceTaken, withGeminiModels } from "../../providers/gemini-models.js";
 import {
   ModelCatalog,
   ModelChoiceRefused,
@@ -187,6 +183,7 @@ export type StartAsk = StartPlace & {
   readonly permissionMode?: AgentPermissionMode | undefined;
   readonly suggestedBy?: SuggestedBy | undefined;
   readonly byTool?: boolean | undefined;
+  readonly forTeammate?: boolean | undefined;
 };
 
 export interface StartReach {
@@ -241,11 +238,10 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
 > {
   const catalog = yield* ModelCatalog;
 
-  const { preferences, keys, read, gemini } = yield* Effect.all(
+  const { preferences, keys, read } = yield* Effect.all(
     {
       preferences: hostedStoreOrUnavailable(readAccountPreferences(userId)),
       keys: hostedStoreOrUnavailable(listAccountProviderKeyRows(userId)),
-      gemini: geminiInAnyWorkspace(userId),
       read: catalog.read.pipe(
         Effect.catchTag("ModelCatalogUnavailable", (unavailable) =>
           Effect.logWarning(
@@ -271,7 +267,7 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
       userId,
       withGeminiModels(
         withCursorModels(offeredToAccount(read, fastOffer), cursor, cursorModels),
-        gemini,
+        true,
       ),
       keys,
     ),
@@ -716,14 +712,50 @@ const ownDeviceOf = Effect.fnUntraced(function* (
   };
 });
 
-const keptPick = (userId: string, ask: Pick<StartAsk, "runsOn" | "byTool" | "automationOrigin">) =>
-  ask.runsOn === undefined || ask.byTool === true || ask.automationOrigin !== undefined
+const keptPick = (
+  userId: string,
+  ask: Pick<StartAsk, "runsOn" | "byTool" | "automationOrigin" | "forTeammate">,
+) =>
+  ask.runsOn === undefined ||
+  ask.byTool === true ||
+  ask.automationOrigin !== undefined ||
+  ask.forTeammate === true
     ? Effect.void
     : keepRunsOnPick(userId, ask.runsOn).pipe(
         Effect.catch((failure) =>
           Effect.logWarning(`the last Runs on pick could not be kept: ${failure._tag}`),
         ),
       );
+
+const startedAsOf = Effect.fnUntraced(function* (
+  userId: string,
+  ask: StartAsk,
+): Effect.fn.Return<string, HostedRefusal, DatabaseServices> {
+  const { runsOn } = ask;
+
+  if (runsOn?.machine !== AGENT_MACHINE.DEVICE || ask.forTeammate === true) return userId;
+  const found = yield* hostedStoreOrUnavailable(devicesNamed([runsOn.deviceId]));
+  const device = found.get(runsOn.deviceId);
+
+  if (device === undefined || device.userId === userId) return userId;
+  const owner = device.userId;
+
+  const seen =
+    ask.taskId === null
+      ? isWorkspaceMember(owner, ask.workspaceId)
+      : Effect.map(taskNamesOf(owner, [ask.taskId]), (names) => names.has(ask.taskId));
+
+  if (yield* hostedStoreOrUnavailable(seen)) return owner;
+
+  const name = (yield* hostedStoreOrUnavailable(readAccountNames([owner]))).get(owner);
+
+  return yield* Effect.fail(
+    localAgentRefused(LOCAL_AGENT_REFUSAL.NOT_OWNER, {
+      name: device.name,
+      ...(name === undefined ? undefined : { owner: name }),
+    }),
+  );
+});
 
 const extrasReached = Effect.fnUntraced(function* (
   landing: StartLanding,
@@ -758,6 +790,14 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
   userId: string,
   ask: StartAsk,
 ): Effect.fn.Return<AgentStarted, HostedRefusal | ModelChoiceRefused, StartServices> {
+  const startedAs = yield* startedAsOf(userId, ask);
+
+  if (startedAs !== userId) {
+    const { reached: _reached, ...asOwner } = ask;
+
+    return yield* startAgent(agentSessions, startedAs, { ...asOwner, forTeammate: true });
+  }
+
   const taken = yield* takeoverOf(userId, ask);
 
   if (taken.made !== undefined) {
@@ -824,15 +864,6 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 
   const where = yield* machineOfStart(userId, ask, rules.source, landing.task);
   const runtime = yield* startRuntimeOf(userId, choice.model, keys, where.asked.machine);
-
-  if (
-    runtime.runtime === CONVERSATION_RUNTIME.GEMINI &&
-    !(yield* hostedStoreOrUnavailable(
-      workspaceExperimentOn(landing.workspaceId, EXPERIMENT.GEMINI),
-    ))
-  ) {
-    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-  }
 
   const startingMode = startingPermissionMode(
     runtime.runtime,

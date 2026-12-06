@@ -22,31 +22,15 @@ import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { tasksProcedures } from "./tasks-procedures.js";
 
-/**
- * A member starting a plan related to others through the hosted oRPC
- * router, as the web route answers it, over a real dialect: the plan starts
- * as a sub-task of another, as its parent, or blocking or blocked by it,
- * through the old door's one `relation` or several at once, and every
- * relation is written with it. A start naming two parents, a plan twice, or
- * both doors is refused by its shape, a start as a plan's parent is refused
- * where that plan has a parent already, taking back the relations before
- * it, a start naming another repository than the tree's is refused as a
- * sub-task and as a parent alike, and a member who does not reach every
- * other plan is refused, each making nothing. Synthetic accounts, plans,
- * and tokens throughout.
- */
-
 const ORIGIN = "https://app.test";
 const SIDE = { owner: "octo-member", name: "side" } as const;
 
-/** GitHub's `GET /repos/{owner}/{repo}` on any member's token: the repository, pushable; nothing else is reached. */
 function answer(sent: SentToGitHub): Response {
   return new URL(sent.url).pathname === `/repos/${SIDE.owner}/${SIDE.name}`
     ? Response.json(memberRepositoryJson(SIDE, true))
     : Response.json({ message: "Not Found" }, { status: 404 });
 }
 
-/** The plans procedures over the test's store and GitHub, each bearer answering for the account it maps to. */
 const starting = (bearers: ReadonlyMap<string, string>) =>
   Effect.gen(function* () {
     const github = fakeGitHub(answer, GITHUB_APP_WITH_TOKENS);
@@ -88,12 +72,10 @@ const starting = (bearers: ReadonlyMap<string, string>) =>
           webServices,
         );
 
-        // SAFETY: the router answers JSON; the test compares it as the wire value it is.
         return { status: response.status, body: JSON.parse(await response.text()) };
       });
   });
 
-/** The ids of every task the account reaches, sorted, since two started in one instant list in no fixed order. */
 const listedIds = (userId: string) =>
   Effect.map(listTasks(userId), (tasks) => tasks.map((each) => each.id).sort());
 
@@ -121,7 +103,6 @@ it.layer(getTestDB())("a plan started in a relation to another", (it) => {
           ]),
         );
 
-        // The stranger's own plan comes first, so reaching it must not carry the start past the owner's.
         const byStranger = yield* send("Bearer stranger", {
           name: "Blocked",
           workspaceId: strangerWorkspace,
@@ -137,7 +118,6 @@ it.layer(getTestDB())("a plan started in a relation to another", (it) => {
           relation: { kind: TASK_CREATE_RELATION_KIND.PARENT_OF, taskId: side },
         });
 
-        // An id the owner's plan holds is refused in the same words, so the answer names nothing of it.
         const underItsId = yield* send("Bearer stranger", {
           id: side,
           name: "Taken",

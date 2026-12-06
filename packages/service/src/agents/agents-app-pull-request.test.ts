@@ -1,7 +1,3 @@
-/**
- * agents-app-pull-request.test.ts -- an agent's pull request through the hosted router: its changes, its reviews and labels, and the kept pull request, over a faked GitHub.
- */
-
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { updateAgentBranch } from "@repo/database/models/agent-store";
@@ -31,7 +27,6 @@ import {
 } from "../testing/agents-app-support.js";
 import type { RepositoryScript } from "../testing/github-app-fake.js";
 
-/** A change to the agent's pull request as the bearer given, with the fields beside its action given. */
 function actionAs(
   bearer: string,
   agentId: string,
@@ -45,21 +40,14 @@ function actionAs(
   });
 }
 
-/** Where a list GitHub's GraphQL answered whole stands: no older page left. */
 const NO_OLDER_PAGE = { hasPreviousPage: false, startCursor: null } as const;
 
-/** One of the pull request's pending reviews as GitHub answers it: its id, whether the asker wrote it, and the commit it was started on where told. */
 interface PendingNode {
   readonly id: string;
   readonly viewerDidAuthor: boolean;
   readonly commit?: { readonly oid: string };
 }
 
-/**
- * GitHub answering a review's calls: the pull request's id, the pending
- * reviews given for its read of them, and each mutation as `mutation`
- * says, an empty answer by default.
- */
 function reviewsAnswering(
   pending: readonly PendingNode[],
   mutation: (call: GraphqlCall) => Response = () => Response.json({ data: {} }),
@@ -75,18 +63,15 @@ function reviewsAnswering(
   };
 }
 
-/** The GitHub mutation a document makes, by the name its first field spells. */
 function mutationName(query: string): string {
   return /\{\s*(\w+)\(/u.exec(query)?.[1] ?? "";
 }
 
-/** GitHub answering a line comment's and a discard's calls: the member's pending reviews as given, and an empty answer to every mutation. */
 function linesAnswering(pending: readonly PendingNode[]): (call: GraphqlCall) => Response {
   return reviewsAnswering(pending);
 }
 
 it.layer(getTestDB())("changing an agent's pull request", (it) => {
-  /** The owner's plan with an agent that published a pull request, and the other account where the test makes it a member. */
   const published = (options: {
     readonly answer?: (call: GraphqlCall) => Response;
     readonly repository?: RepositoryScript;
@@ -179,7 +164,6 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
             ["dequeuePullRequest", { id }],
           ],
         );
-        // Only the merge and each auto-merge turned on are counted, under the member; turning it off and leaving the queue are not.
         assert.deepEqual(countedWith(other, SERVER_EVENT.PULL_REQUEST_ACTION), [
           { action: "merge" },
           { action: "auto_merge" },
@@ -192,7 +176,6 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
     "a member's edit of the description is written on their own token where GitHub's still reads as the one they opened, line endings aside, and refused as changed with nothing written where it moved on GitHub",
     () =>
       Effect.gen(function* () {
-        // GitHub holds the description as github.com saves it, with Windows line endings.
         const onGitHub = "Invitations expire.\r\n\r\n- weekly";
 
         const { other, agent, calls, ask } = yield* published({
@@ -439,7 +422,6 @@ it.layer(getTestDB())("changing an agent's pull request", (it) => {
     "a member edits and deletes a comment of their own pending review on this pull request, and is refused in words for another's, a published one, or one on another pull request",
     () =>
       Effect.gen(function* () {
-        // The comments GitHub answers for, by id, as the member's token reads them.
         const commentNode = (viewerDidAuthor: boolean, state: string, pullRequest: string) => ({
           viewerDidAuthor,
           state,

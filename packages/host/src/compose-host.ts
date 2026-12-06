@@ -4,6 +4,7 @@ import {
   HostedAgentClient,
   HostedAgentPortsClient,
   HostedAutomationClient,
+  HostedCustomMcpClient,
   HostedDeviceAgentClient,
   HostedGitHubConnectionClient,
   HostedIntegrationsClient,
@@ -33,9 +34,6 @@ import {
   computerUseAppsOf,
   computerUseAppsStored,
   computerUseAppsWith,
-  EXPERIMENT,
-  experimentOn,
-  NO_EXPERIMENTS,
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { entityPool } from "@repo/sync";
@@ -105,8 +103,6 @@ import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
-import { TASK_LIST_KEEPING, taskListKinds } from "./task-list-collections.js";
-import { taskListRowsSource } from "./task-list-kept-rows.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
@@ -156,10 +152,6 @@ function macComputerUse(settings: SettingsComposer, helper: ComputerUseHelperSea
 
   return {
     helper,
-    offered: Effect.map(
-      Effect.orElseSucceed(settings.store.snapshot(), () => ({ experiments: NO_EXPERIMENTS })),
-      (snapshot) => experimentOn(snapshot.experiments, EXPERIMENT.COMPUTER_USE),
-    ),
     enabled: Effect.map(stored, (values) => values.computerUse),
     allowedApps: Effect.map(stored, (values) => computerUseAppsOf(values.computerUseApps)),
     allowApp: (app) =>
@@ -369,7 +361,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const memoryWords = keptWordsInMemory();
     const keptWords = local?.words ?? heardWords(() => memoryWords);
-    const listKinds = taskListKinds(TASK_LIST_KEEPING.WHOLE);
 
     const pool = yield* entityPool(
       kernel.runMode.requiresAccount
@@ -400,6 +391,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
         }),
+        customMcp: new HostedCustomMcpClient({
+          serviceBaseUrl: kernel.hostedServiceBaseUrl,
+          credential: account.credential,
+        }),
         openExternal: (url) =>
           Effect.map(
             kernel.nodes.invoke(HOST_NODE_CAPABILITY.OPEN_EXTERNAL, {
@@ -422,7 +417,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         offlineRefused,
         recordProductEvent: settings.recordProductEvent,
-        taskListKinds: listKinds,
         held,
         keptPageVersions: held,
         client: new HostedTaskClient({
@@ -476,7 +470,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         drawsGaps: yield* DrawsGaps,
         threadsApart: yield* ReadsThreadsApart,
         inboxKeeping: local?.keepsCollections === true ? INBOX_KEEPING.LEAN : INBOX_KEEPING.WHOLE,
-        taskListKinds: listKinds,
         keptWords,
         account,
         accountId,
@@ -656,7 +649,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
               Effect.succeed({ permissions: { screenRecording: false, accessibility: false } }),
             COMPUTER_USE_APPS: () => Effect.succeed({ apps: [] }),
             COMPUTER_USE_APP_ICON: () => Effect.succeed({}),
-            COMPUTER_USE_ASK_PERMISSIONS: () => Effect.fail(new ActRefused({})),
             COMPUTER_USE_STATUS_FOLLOW: { hold: () => Effect.void, retry: () => Effect.void },
           },
         };
@@ -899,7 +891,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       concerns: new Set(Object.values(HOST_CONCERN).filter(running)),
       startOrder: HOST_START_ORDER.flatMap((name) => (running(name) ? [concerns[name]] : [])),
       inboxRows: inboxRowsSource(pool, keptWords),
-      taskListRows: taskListRowsSource(pool, listKinds),
       armed: Effect.gen(function* () {
         if (account.capabilitiesActive()) yield* openCapabilities;
         yield* Effect.forkScoped(account.session.refreshOnce());

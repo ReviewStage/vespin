@@ -41,13 +41,14 @@ import {
   type GoTo,
   goToCommandLabel,
   goToShown,
-  startTaskLabel,
 } from "@repo/features/search-go-to-model";
 import { RECENT_WORDS } from "@repo/features/search-recent-model";
+import { searchTokens } from "@repo/features/search-tokens";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { NO_RESULTS_HINT, noResultsForWords, readingWords } from "@repo/features/words";
 import { MEMBER_WORDS, WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
+import type { SettingsView } from "@repo/settings/settings-views";
 import {
   AUTOMATION_ROW_LOOK,
   AutomationRow,
@@ -55,7 +56,6 @@ import {
   firingLook,
   GLYPH,
   type Glyph,
-  glyphSymbol,
   LIST_LOOK,
   LinkRow,
   ListColumn,
@@ -88,6 +88,7 @@ import {
   startTransition,
   useCallback,
   useContext,
+  useDeferredValue,
   useEffect,
   useState,
 } from "react";
@@ -109,12 +110,13 @@ import {
 } from "../search/use-search.js";
 import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
 import { SettingsBarButton, useOpenSettings, useRailSwitcher } from "../settings-button.js";
+import { phonePage, phonePageTitle, useFoundSettingsPages } from "../settings-pages.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { showPickedPage, TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { OwnTabContext, tabGroupOf, useOnTab } from "../tab-route.js";
 import { type TasksListing, useListingAsks, useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
-import { useComposeAction, useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
+import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
 import { useRemind } from "./inbox-remind.js";
 import { InboxItemRow, InboxItemRows } from "./inbox-screens.js";
 import {
@@ -133,9 +135,20 @@ const SEARCH_TITLE = "Search";
 
 const READING_TASKS = readingWords("your tasks");
 
+const READING_RECENT = readingWords("your recent places");
+
 const READING_PEOPLE = readingWords("the members");
 
 const READING_AUTOMATIONS = readingWords("the automations");
+
+const READING_AGENTS = readingWords("the agents");
+
+const READING_SETTINGS = readingWords("settings");
+
+const SETTINGS_SEARCHED: ReadonlySet<SearchScope> = new Set([
+  SEARCH_SCOPE.ALL,
+  SEARCH_SCOPE.SETTINGS,
+]);
 
 const DETAIL_BEFORE_TYPED = {
   TITLE: "Search",
@@ -162,8 +175,6 @@ const GO_TO_GLYPH = {
   [GO_TO.SETTINGS]: GLYPH.SETTINGS,
 } as const satisfies Record<GoTo, Glyph>;
 
-const NEW_TASK_ROUTE = "/start-task";
-
 function taskRoute(task: TaskSummary): string | undefined {
   return iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: task.id });
 }
@@ -176,7 +187,9 @@ function threadRoute({ holder, item }: InboxListed<InboxAnyHolder>): string | un
   });
 }
 
-function foundRoutes(found: SearchFound): ReadonlyMap<string, string | undefined> {
+function foundRoutes(
+  found: Pick<SearchFound, "tasks" | "inbox" | "agents" | "people" | "automations">,
+): ReadonlyMap<string, string | undefined> {
   return new Map([
     ...found.tasks.map((task) => [task.id, taskRoute(task)] as const),
     ...found.inbox.map((listed) => [listed.item.id, threadRoute(listed)] as const),
@@ -367,27 +380,7 @@ function GoToSection({
   );
 }
 
-function StartTaskSection({ query }: { readonly query: string }) {
-  const router = useRouter();
-  const label = startTaskLabel(query);
-
-  if (label === undefined) return null;
-
-  return (
-    <ListSection>
-      <LinkRow
-        symbol={GLYPH.ADD}
-        label={label}
-        onPress={() => {
-          lowerKeyboard();
-          router.push({ pathname: NEW_TASK_ROUTE, params: { prompt: query.trim() } });
-        }}
-      />
-    </ListSection>
-  );
-}
-
-function scopeReading(found: SearchFound, scope: SearchScope): string | undefined {
+function scopeReading(found: FoundHere, scope: SearchScope): string | undefined {
   switch (scope) {
     case SEARCH_SCOPE.PEOPLE:
       return found.peopleReading ? READING_PEOPLE : undefined;
@@ -401,14 +394,22 @@ function scopeReading(found: SearchFound, scope: SearchScope): string | undefine
           : undefined;
     case SEARCH_SCOPE.TASKS:
       return found.tasksReading ? READING_TASKS : undefined;
+    case SEARCH_SCOPE.AGENTS:
+      return found.agentsReading ? READING_AGENTS : undefined;
+    case SEARCH_SCOPE.SETTINGS:
+      return found.settingsReading ? READING_SETTINGS : undefined;
     case SEARCH_SCOPE.ALL:
       return found.inboxReading
         ? READING_INBOX
         : found.tasksReading
           ? READING_TASKS
-          : found.inboxSearching
-            ? SEARCHING_OLDER_INBOX
-            : undefined;
+          : found.agentsReading
+            ? READING_AGENTS
+            : found.inboxSearching
+              ? SEARCHING_OLDER_INBOX
+              : found.settingsReading
+                ? READING_SETTINGS
+                : undefined;
   }
 }
 
@@ -462,6 +463,24 @@ function FoundAutomationRow({
   );
 }
 
+function FoundSettingsRow({ view }: { readonly view: SettingsView }) {
+  const openSettings = useOpenSettings();
+  const page = phonePage(view);
+
+  if (page === undefined) return null;
+
+  return (
+    <LinkRow
+      symbol={page.symbol}
+      label={phonePageTitle(view, page)}
+      onPress={() => {
+        lowerKeyboard();
+        openSettings(page.route);
+      }}
+    />
+  );
+}
+
 function FoundPersonRow({
   member,
   readerId,
@@ -485,6 +504,20 @@ function FoundPersonRow({
   );
 }
 
+type FoundHere = SearchFound & {
+  readonly settings: readonly SettingsView[];
+  readonly settingsReading: boolean;
+};
+
+function useFoundHere(found: SearchFound, scope: SearchScope): FoundHere {
+  const tokens = searchTokens(found.answered);
+  const active = tokens.length > 0 && SETTINGS_SEARCHED.has(scope);
+  const { groups, reading } = useFoundSettingsPages(tokens, active);
+  const settings = active ? groups.flatMap(({ pages }) => pages) : [];
+
+  return { ...found, settings, settingsReading: active && reading };
+}
+
 type SearchWords = {
   readonly query: string;
   readonly setQuery: (query: string) => void;
@@ -506,7 +539,7 @@ function FoundList({
   empty,
   after,
 }: {
-  readonly found: SearchFound;
+  readonly found: FoundHere;
   readonly query: string;
   readonly scope: SearchScope;
   readonly setScope: (scope: SearchScope) => void;
@@ -626,6 +659,17 @@ function FoundList({
               beside={picked !== undefined}
               onOpen={() => onOpen(automation.id)}
             />
+          ))}
+        </ListSection>
+      )}
+      {shown.settings.length === 0 ? null : (
+        <ListSection
+          title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.SETTINGS] : undefined}
+          count={found.settings.length}
+          {...cut(SEARCH_SECTION.SETTINGS)}
+        >
+          {shown.settings.map((view) => (
+            <FoundSettingsRow key={view} view={view} />
           ))}
         </ListSection>
       )}
@@ -759,6 +803,14 @@ function SearchStartList({ leave }: { readonly leave: (() => void) | undefined }
   );
 }
 
+function SearchOpening() {
+  return (
+    <Screen>
+      <EmptyState title={READING_RECENT} symbol={GLYPH.SEARCH} loading />
+    </Screen>
+  );
+}
+
 function SearchRecentList({ leave }: { readonly leave: (() => void) | undefined }) {
   const { results, status, deletion, remind } = useRecentScreen({ leave });
 
@@ -775,7 +827,7 @@ function SearchRecentList({ leave }: { readonly leave: (() => void) | undefined 
 function useSearchTabBegun(): boolean {
   const shown = iosTabOfGroup(tabGroupOf(useSegments())) === IOS_TAB.SEARCH;
   const settled = useLaunchSettled();
-  const [begun, begin] = useState(false);
+  const [begun, begin] = useState(settled);
 
   useEffect(() => {
     if (shown || settled) startTransition(() => begin(true));
@@ -785,17 +837,16 @@ function useSearchTabBegun(): boolean {
 }
 
 function useSearchScreen({ query, scope, setScope }: SearchWords, opens: SearchOpens) {
-  const found = useSearchFound(query);
+  const found = useFoundHere(useSearchFound(query), scope);
   const inboxShown = useInboxShown();
   const doors = useTaskRowDoors();
   const { listing, status, deletion } = useListingAsks(found.listing, doors);
   const remind = useRemind();
   const asking = useAgentRowAsk();
-  const open = useOpenPicked(foundRoutes(found), opens);
+  const shown = scopedFound(found, scope);
+  const open = useOpenPicked(foundRoutes(shown), opens);
   const goTo = useGoTo(opens.leave);
   const places = scope === SEARCH_SCOPE.ALL ? goToShown(goTo.reached, found.answered) : [];
-
-  const shown = scopedFound(found, scope);
   const reading = scopeReading(found, scope);
   const none = places.length === 0 && Object.values(shown).every((rows) => rows.length === 0);
 
@@ -820,12 +871,7 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, opens: SearchO
       remindMenu={remind.itemMenu}
       asking={asking}
       picked={opens.beside}
-      after={
-        <>
-          <GoToSection places={places} look={GO_TO_LOOK.COMMANDS} onGo={goTo.go} />
-          <StartTaskSection query={query} />
-        </>
-      }
+      after={<GoToSection places={places} look={GO_TO_LOOK.COMMANDS} onGo={goTo.go} />}
       empty={
         !empty ? undefined : reading !== undefined ? (
           <EmptyState title={reading} symbol={GLYPH.SEARCH} loading />
@@ -867,10 +913,10 @@ function SearchStackScreen(words: SearchWords) {
   const field = useRefilledSearchField(query);
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
-  const compose = useComposeAction();
   const regular = useWindowSizeClass() !== WINDOW_SIZE_CLASS.COMPACT;
   const router = useRouter();
   const begun = useSearchTabBegun();
+  const drawn = useDeferredValue(true, false);
   const leave = regular ? () => field.current?.cancelSearch() : undefined;
 
   const { [SEARCH_FOCUS_PARAM]: focusAsked } = useLocalSearchParams<{
@@ -897,18 +943,11 @@ function SearchStackScreen(words: SearchWords) {
         />
       </Stack.Screen>
       <SettingsBarButton switcher={switcher} />
-      <Stack.Toolbar placement="right">
-        {railSwitcher}
-        <Stack.Toolbar.Button
-          icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
-          accessibilityLabel={compose.label}
-          onPress={compose.onPress}
-        >
-          {compose.label}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+      <Stack.Toolbar placement="right">{railSwitcher}</Stack.Toolbar>
       {query.trim() !== "" ? (
         <SearchStackFound {...words} leave={leave} />
+      ) : !drawn ? (
+        <SearchOpening />
       ) : begun ? (
         <SearchRecentList leave={leave} />
       ) : (

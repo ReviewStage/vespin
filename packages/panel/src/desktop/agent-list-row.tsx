@@ -57,7 +57,7 @@ import { RunsOnPlace } from "../tasks/runs-on.js";
 import { AgentGlyph, agentEndMark } from "../tasks/tab-look.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { useAgentPinWrite } from "../tasks/use-pin-writes.js";
-import { useUnreadTasks } from "../tasks/use-task-looks.js";
+import { useTaskUnread } from "../tasks/use-task-looks.js";
 import { appStateQuery, selectFixtureStaged, selectSignedIn } from "../use-app-state.js";
 import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { type MenuEntry, rowMenu } from "./action-menu.js";
@@ -89,11 +89,6 @@ export const AGENT_ROW_CELLS = [
 
 const AGENT_THING = "Agent";
 
-/**
- * Whether the reader may pin `agent` or put it in a section: an archived
- * agent stands in neither, and a Chief of Staff heads the sidebar's list
- * apart from both, so a pin or a section of its own would stand nowhere.
- */
 function placeable(agent: AgentSummary): boolean {
   return agent.archivedAt === undefined && !isChiefOfStaff(agent);
 }
@@ -165,7 +160,6 @@ export function AgentListRow({
   fold?: ListRowFold | undefined;
   started?: StartedAgentsStanding | undefined;
   look?: AgentRowLook | undefined;
-  /** The app's key that opens the agent, drawn on the sidebar's row: a Chief of Staff's Home. */
   shortcut?: ListRowShortcut | undefined;
   onPress: () => void;
   onOpenPullRequest: () => void;
@@ -184,12 +178,13 @@ export function AgentListRow({
 
   const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
   const markedUnread = useChatMarkedUnread(agent.id);
-  const taskUnread = useUnreadTasks({ staged });
 
   const sidebarTask = useTaskListRow(
     useTaskListCollections().tasks,
     look === AGENT_ROW_LOOK.SIDEBAR && !isManager(agent) ? (agent.taskId ?? undefined) : undefined,
   );
+
+  const taskUnread = useTaskUnread(sidebarTask, staged);
 
   const selectPinned = useMemo(() => selectAgentPinned(agent.id), [agent.id]);
   const pinned = useQuery({ ...appStateQuery, select: selectPinned }).data === true;
@@ -254,7 +249,6 @@ export function AgentListRow({
       />
     );
 
-  // Note that the sidebar draws the pull request's mark alone, its number left to the card and the mark's words.
   const pullRequestChip =
     pullRequest === undefined ? null : (
       <ReplayMask>
@@ -320,10 +314,7 @@ export function AgentListRow({
           true,
         );
 
-  const unread =
-    sidebarTask === undefined
-      ? !staged && (!current || markedUnread) && managerChatUnread(agent)
-      : taskUnread(sidebarTask);
+  const unread = taskUnread ?? (!staged && (!current || markedUnread) && managerChatUnread(agent));
 
   const hint = card === undefined || editing ? undefined : { Hint: RowHint, label: name };
 

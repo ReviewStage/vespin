@@ -18,6 +18,7 @@ import {
   strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
+import { emojiPresentation } from "@repo/features/emoji-wire";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
 import { NEEDS_YOU, needsYouWords } from "@repo/features/inbox-list-model";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
@@ -74,8 +75,8 @@ import {
 import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
-import { COUNT_INSET, GLYPH_GAP, MARK_SIZE } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { COUNT_INSET, GLYPH_GAP, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
 import { tileHue } from "./workspace-tile-model.js";
 
 const FADED_OPACITY = 0.45;
@@ -110,7 +111,7 @@ export function ToneGlyph({
 }: {
   readonly glyph: Glyph;
   readonly tone: StatusTone;
-  readonly textStyle?: (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE];
+  readonly textStyle?: TypeRole;
   readonly hidden?: boolean;
 }) {
   const colors = useColors();
@@ -380,12 +381,12 @@ export const MANAGER_FACE_SEAT = {
 
 export type ManagerFaceSeat = (typeof MANAGER_FACE_SEAT)[keyof typeof MANAGER_FACE_SEAT];
 
-const FACE_DISC_LEAST = 12;
+const FACE_DISC_LEAST = MARK_SIZE.FACE_DISC_LEAST;
 
 const FACE_DISC_SCALE = 0.5;
 const FACE_DISC_MARK_SCALE = 2 / 3;
 
-const FACE_DISC_OUT = 2;
+const FACE_DISC_OUT = SPACE_OFF_GRID.S0_5;
 
 export const ManagerFace = memo(function ManagerFace({
   face,
@@ -443,7 +444,7 @@ export const ManagerFace = memo(function ManagerFace({
           <Text
             modifiers={[font({ size: size * MANAGER_FACE_EMOJI_SCALE }), lineLimit(1), fixedSize()]}
           >
-            {face.emoji}
+            {emojiPresentation(face.emoji)}
           </Text>
         </ZStack>
       )}
@@ -639,7 +640,7 @@ export function SubTaskProgress({
   const colors = useColors();
   const ink = useRowInk(colors.TEXT_MUTED);
   const ring = useRowTint(colors.WORKING);
-  const size = useScaledSize(MARK_SIZE.GLYPH - 2);
+  const size = useScaledSize(MARK_SIZE.INLINE_GLYPH);
 
   return (
     <HStack spacing={GLYPH_GAP.COMPACT} modifiers={[accessibilityHidden(true)]}>

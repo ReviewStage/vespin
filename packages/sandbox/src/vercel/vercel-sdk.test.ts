@@ -4,7 +4,12 @@ import { Effect, Layer, Predicate } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Sandbox } from "../sandbox.js";
 import type { SandboxError } from "../vocabulary.js";
-import { fixtureToken, sandboxFetchOver, sandboxFound } from "./testing/vercel-sandbox-fake.js";
+import {
+  commandAnswered,
+  fixtureToken,
+  sandboxFetchOver,
+  sandboxFound,
+} from "./testing/vercel-sandbox-fake.js";
 import { vercelSandboxLayer } from "./vercel-sdk.js";
 
 const SESSION = "sbs_fixture";
@@ -12,7 +17,6 @@ const NAME = "luke-native-fixture";
 const SECRET_ENV = "fixture-secret-env-value";
 const CREATED_AT = Date.UTC(2026, 10, 5);
 
-/** The longest drive name Vercel's API takes, as its OpenAPI states it. */
 const DRIVE_NAME_MOST = 64;
 
 const RUNNING_SANDBOX = {
@@ -111,5 +115,34 @@ it.effect("a deployment's prefix never pushes a drive name past Vercel's limit",
 
     yield* api.delete(prefixed);
     assert.ok(asked.some((drive) => drive.length > 0));
+  }),
+);
+
+it.effect("a command started as a user carries its env's values outside its arguments", () =>
+  Effect.gen(function* () {
+    const sent: { args?: readonly string[]; command?: string; env?: Record<string, string> }[] = [];
+
+    const api = yield* apiOver(async (url, init) => {
+      if (!new URL(url).pathname.endsWith("/cmd"))
+        return Response.json(sandboxFound(RUNNING_SANDBOX));
+      sent.push(JSON.parse(String(init.body)));
+
+      return Response.json(
+        commandAnswered({ id: "cmd_fixture", sessionId: SESSION, exitCode: null }),
+      );
+    });
+
+    yield* api.start(NAME, {
+      user: "agent",
+      command: "node",
+      args: ["runner.mjs"],
+      cwd: "/workspace",
+      env: { SECRET: SECRET_ENV },
+    });
+
+    const [command] = sent;
+    assert.ok(command !== undefined);
+    assert.equal(JSON.stringify([command.command, command.args]).includes(SECRET_ENV), false);
+    assert.equal(command.env?.SECRET, SECRET_ENV);
   }),
 );

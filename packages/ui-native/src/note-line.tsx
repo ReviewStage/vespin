@@ -4,11 +4,16 @@ import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { type Glyph, glyphSymbol } from "./glyph.js";
 import { NativeText as Text } from "./native-text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { LAYOUT_SIZE, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
 const styles = StyleSheet.create({
-  line: { flexDirection: "row", alignItems: "center", gap: SPACE.ROW - 2, minHeight: 28 },
+  line: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACE.S2,
+    minHeight: LAYOUT_SIZE.CARD_LINE,
+  },
 });
 
 export function NoteLine({

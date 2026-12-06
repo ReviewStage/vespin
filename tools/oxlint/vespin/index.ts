@@ -11,7 +11,9 @@ import { enforceUpdateWithWhereRule } from "./rules/enforce-update-with-where.ts
 import { entityChoiceThroughHelperRule } from "./rules/entity-choice-through-helper.ts";
 import { githubThroughModuleRule } from "./rules/github-through-module.ts";
 import { liveQueryThroughWindowRule } from "./rules/live-query-through-window.ts";
+import { nativeSizeOnScaleRule } from "./rules/native-size-on-scale.ts";
 import { noBrowserFormValidationRule } from "./rules/no-browser-form-validation.ts";
+import { noCommentsRule } from "./rules/no-comments.ts";
 import { noDirectViewStorageRule } from "./rules/no-direct-view-storage.ts";
 import { noDocumentPressListenerRule } from "./rules/no-document-press-listener.ts";
 import { noFocusedOrSkippedTestRule } from "./rules/no-focused-or-skipped-test.ts";
@@ -59,7 +61,9 @@ const antiSlopPlugin = eslintCompatPlugin({
     "enforce-update-with-where": enforceUpdateWithWhereRule,
     "github-through-module": githubThroughModuleRule,
     "live-query-through-window": liveQueryThroughWindowRule,
+    "native-size-on-scale": nativeSizeOnScaleRule,
     "no-browser-form-validation": noBrowserFormValidationRule,
+    "no-comments": noCommentsRule,
     "no-direct-view-storage": noDirectViewStorageRule,
     "no-document-press-listener": noDocumentPressListenerRule,
     "no-focused-or-skipped-test": noFocusedOrSkippedTestRule,

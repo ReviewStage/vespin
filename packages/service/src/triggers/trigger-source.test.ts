@@ -4,11 +4,6 @@ import { Duration, Redacted } from "effect";
 import { describe, it } from "vitest";
 import { hmacVerifier } from "./trigger-source.js";
 
-/**
- * What every signed delivery shares: an HMAC signature read in constant
- * time that fails closed. Synthetic secrets throughout.
- */
-
 const BODY = new TextEncoder().encode('{"action":"created"}');
 
 describe("an HMAC verifier", () => {

@@ -6,9 +6,17 @@ import { parseArgs } from "node:util";
 interface Scene {
   readonly label: string;
   readonly address: string;
-  readonly setup: string | undefined;
+  readonly once: string | undefined;
+  readonly before: string | undefined;
   readonly press: string | undefined;
   readonly back: string | undefined;
+}
+
+interface Expectation {
+  readonly scene: string;
+  readonly component: string;
+  readonly most: number;
+  readonly drawn: boolean;
 }
 
 interface Build {
@@ -35,6 +43,7 @@ interface StepCost {
   readonly commits: number;
   readonly named: ReadonlyMap<string, number>;
   readonly namedAgain: ReadonlyMap<string, number>;
+  readonly namedStood: ReadonlyMap<string, number>;
   readonly press: PressTiming | undefined;
   readonly settledMs: number | undefined;
 }
@@ -72,10 +81,12 @@ const VIEWPORT = { width: 1280, height: 840 } as const;
 
 const PRESS_WAIT_MS = 5000;
 
+const WHOLE_COUNT = /^\d+$/;
+
 const RENDER_SHIM = `(() => {
   const COMPONENT_TAGS = new Set([0, 1, 11, 14, 15]);
   const PERFORMED_WORK = 1;
-  const tally = { commits: 0, components: 0, again: 0, named: {}, namedAgain: {}, lastCommitAt: undefined };
+  const tally = { commits: 0, components: 0, again: 0, named: {}, namedAgain: {}, namedStood: {}, fresh: new WeakSet(), lastCommitAt: undefined };
   window.__benchRenders = tally;
   const nameOf = (fiber) => {
     const type = fiber.type && fiber.type.type ? fiber.type.type : fiber.type;
@@ -88,9 +99,14 @@ const RENDER_SHIM = `(() => {
       tally.components += 1;
       const name = nameOf(fiber);
       tally.named[name] = (tally.named[name] || 0) + 1;
-      if (previous !== null) {
+      if (previous === null) tally.fresh.add(fiber);
+      else {
         tally.again += 1;
         tally.namedAgain[name] = (tally.namedAgain[name] || 0) + 1;
+        if (tally.fresh.has(fiber) || tally.fresh.has(previous)) {
+          tally.fresh.add(fiber);
+          tally.fresh.add(previous);
+        } else tally.namedStood[name] = (tally.namedStood[name] || 0) + 1;
       }
     }
     if (previous !== null && previous.child === fiber.child) return;
@@ -169,9 +185,11 @@ const TAKE_RENDERS = `(() => {
   const tally = window.__benchRenders;
   const taken = {
     commits: tally.commits, components: tally.components, again: tally.again,
-    named: tally.named, namedAgain: tally.namedAgain, lastCommitAt: tally.lastCommitAt ?? null,
+    named: tally.named, namedAgain: tally.namedAgain, namedStood: tally.namedStood,
+    lastCommitAt: tally.lastCommitAt ?? null,
   };
   tally.commits = 0; tally.components = 0; tally.again = 0; tally.named = {}; tally.namedAgain = {};
+  tally.namedStood = {}; tally.fresh = new WeakSet();
   tally.lastCommitAt = undefined;
   return taken;
 })()`;
@@ -223,6 +241,19 @@ function byLabel(flags: readonly string[] | undefined, what: string): Map<string
   );
 }
 
+function expectationOf(flag: string, drawn: boolean): Expectation {
+  const option = drawn ? "expect-drawn" : "expect";
+  const { label, value } = labeled(flag, option);
+  const at = value.lastIndexOf(":");
+  const bound = value.slice(at + 1);
+
+  if (at <= 0 || !WHOLE_COUNT.test(bound)) {
+    throw new Error(`--${option} takes label=Component:most, not "${flag}"`);
+  }
+
+  return { scene: label, component: value.slice(0, at), most: Number(bound), drawn };
+}
+
 function median(values: readonly number[]): number {
   const sorted = values.toSorted((one, other) => one - other);
   const middle = Math.floor(sorted.length / 2);
@@ -244,6 +275,7 @@ interface Renders {
   readonly again: number;
   readonly named: Record<string, number>;
   readonly namedAgain: Record<string, number>;
+  readonly namedStood: Record<string, number>;
   readonly lastCommitAt: number | null;
 }
 
@@ -254,6 +286,11 @@ async function takeStep(
   step: number,
   settle: number,
 ): Promise<StepCost> {
+  if (scene.before !== undefined) {
+    await page.evaluate(scene.before);
+    await page.waitForTimeout(settle);
+  }
+
   const place =
     scene.press === undefined
       ? undefined
@@ -291,6 +328,7 @@ async function takeStep(
     commits: renders.commits,
     named: new Map(Object.entries(renders.named)),
     namedAgain: new Map(Object.entries(renders.namedAgain)),
+    namedStood: new Map(Object.entries(renders.namedStood)),
     press: press?.timing ?? undefined,
     settledMs:
       press?.startedAt == null || renders.lastCommitAt === null
@@ -319,8 +357,8 @@ async function timeScene(
     });
     await page.waitForTimeout(3000);
 
-    if (scene.setup !== undefined) {
-      await page.evaluate(scene.setup);
+    if (scene.once !== undefined) {
+      await page.evaluate(scene.once);
       await page.waitForTimeout(3000);
     }
 
@@ -429,11 +467,48 @@ function printTop(scene: Scene, rounds: ReadonlyMap<string, StepCost[][]>, top: 
   }
 }
 
+function heldExpectations(
+  scene: Scene,
+  builds: readonly Build[],
+  rounds: ReadonlyMap<string, StepCost[][]>,
+  expectations: readonly Expectation[],
+): boolean {
+  let held = true;
+
+  for (const expectation of expectations) {
+    if (expectation.scene !== scene.label) continue;
+
+    for (const build of builds) {
+      const steps = (rounds.get(build.label) ?? []).flat();
+
+      const most = steps.reduce(
+        (worst, cost) =>
+          Math.max(
+            worst,
+            (expectation.drawn ? cost.named : cost.namedStood).get(expectation.component) ?? 0,
+          ),
+        0,
+      );
+
+      const kept = steps.length > 0 && most <= expectation.most;
+      const seen = steps.some((cost) => cost.named.has(expectation.component));
+      held &&= kept;
+      say(
+        `${kept ? "held" : "BROKEN"}: ${scene.label} · ${build.label} ${expectation.drawn ? "rendered" : "re-rendered"} \`${expectation.component}\` ${most} times in its worst step (at most ${expectation.most})${steps.length === 0 ? ", but timed no step" : seen ? "" : ", and never drew in a step: check the name"}`,
+      );
+    }
+  }
+
+  return held;
+}
+
 const { values } = parseArgs({
   options: {
     build: { type: "string", multiple: true },
     scene: { type: "string", multiple: true },
     setup: { type: "string", multiple: true },
+    once: { type: "string", multiple: true },
+    before: { type: "string", multiple: true },
     press: { type: "string", multiple: true },
     back: { type: "string", multiple: true },
     rounds: { type: "string", default: "3" },
@@ -442,6 +517,8 @@ const { values } = parseArgs({
     settle: { type: "string", default: "150" },
     names: { type: "string", default: "" },
     top: { type: "string", default: "0" },
+    expect: { type: "string", multiple: true },
+    "expect-drawn": { type: "string", multiple: true },
     help: { type: "boolean", default: false },
   },
 });
@@ -451,7 +528,8 @@ if (values.help || values.build === undefined || values.scene === undefined) {
 
   --build    a served build: before=http://localhost:4310 (one or more)
   --scene    an address under each build: open=/app?fixture=tasks-open&scale=large&move=task&every=0
-  --setup    label=<script> run on that scene's page once it stands, a step to another place say
+  --once     label=<script> run once on that scene's page as it first stands, never again between steps
+  --before   label=<script> run before every step, untimed, then --settle waited: where each press must start
   --press    label=<selector> steps that scene by clicking the elements it matches in turn, timing each press to its paint
   --back     label=<selector> clicks the elements it matches in turn after each press, untimed, to stand the window back
   --rounds   interleaved rounds (3)      --steps   steps timed per page (20)
@@ -459,6 +537,8 @@ if (values.help || values.build === undefined || values.scene === undefined) {
   --settle   milliseconds waited after each step for the window to draw (150)
   --names    comma-separated components to count per step: MainTabBars,OverviewAgents
   --top      list each build's N components rendered most per step (0)
+  --expect   label=Component:most fails the run when a step of that scene re-renders Component more than most times
+  --expect-drawn  label=Component:most the same, counting every render, mounts included
 
 See tools/bench/README.md.`);
   process.exit(values.help ? 0 : 1);
@@ -470,7 +550,15 @@ const builds = values.build.map((flag) => {
   return { label, base: value };
 });
 
-const setups = byLabel(values.setup, "setup");
+if (values.setup !== undefined) {
+  say(
+    "--setup is gone: --once runs a script once as the page stands, --before runs one before every step.",
+  );
+  process.exit(1);
+}
+
+const onces = byLabel(values.once, "once");
+const befores = byLabel(values.before, "before");
 const presses = byLabel(values.press, "press");
 const backs = byLabel(values.back, "back");
 
@@ -480,7 +568,8 @@ const scenes: Scene[] = values.scene.map((flag) => {
   return {
     label,
     address: value,
-    setup: setups.get(label),
+    once: onces.get(label),
+    before: befores.get(label),
     press: presses.get(label),
     back: backs.get(label),
   };
@@ -493,6 +582,19 @@ const options = {
 };
 
 const names = values.names.split(",").filter((name) => name !== "");
+
+const expectations = [
+  ...(values.expect ?? []).map((flag) => expectationOf(flag, false)),
+  ...(values["expect-drawn"] ?? []).map((flag) => expectationOf(flag, true)),
+];
+
+const unknownScene = expectations.find(
+  (expectation) => !scenes.some((scene) => scene.label === expectation.scene),
+);
+
+if (unknownScene !== undefined) throw new Error(`--expect names no scene: ${unknownScene.scene}`);
+
+let expectationsHeld = true;
 const browser = await loadPlaywright().chromium.launch();
 
 try {
@@ -510,7 +612,11 @@ try {
     printScene(scene, builds, rounds, names);
 
     if (Number(values.top) > 0) printTop(scene, rounds, Number(values.top));
+
+    if (!heldExpectations(scene, builds, rounds, expectations)) expectationsHeld = false;
   }
+
+  if (!expectationsHeld) process.exitCode = 1;
 } finally {
   await browser.close();
 }

@@ -3,6 +3,7 @@ import {
   INBOX_REACH,
   type InboxReach,
   type InboxRowsSource,
+  inboxKeptSlices,
   inboxRowsMerged,
   inboxRowsWhere,
   type PlacedInboxRow,
@@ -16,6 +17,7 @@ import type { Collection, InitialQueryBuilder } from "@tanstack/react-db";
 import { useCallback, useEffect, useMemo, useReducer, useState, useSyncExternalStore } from "react";
 import { useInboxRowsSource } from "../host/host-provider.js";
 import { useWindow } from "../host/use-window.js";
+import { noteInboxKeptStore, noteInboxThreadsKept } from "./inbox-threads-kept.js";
 
 const NOTHING_TO_HEAR = () => undefined;
 
@@ -60,7 +62,38 @@ function useStanding(source: InboxRowsSource) {
     return stop;
   }, [source]);
 
-  return useMemo(() => (moves >= 0 ? source.standing() : undefined), [source, moves]);
+  const standing = useMemo(() => (moves >= 0 ? source.standing() : undefined), [source, moves]);
+
+  useEffect(() => {
+    if (standing !== undefined) noteInboxKeptStore(standing.onDisk);
+  }, [standing]);
+
+  return standing;
+}
+
+type KeptCollection = NonNullable<ReturnType<InboxRowsSource["standing"]>>["collection"];
+
+function useKeptSlices(
+  collection: KeptCollection | undefined,
+  onDisk: boolean,
+): readonly PlacedInboxRow[] | undefined {
+  const slices = useMemo(
+    () => (collection === undefined ? undefined : inboxKeptSlices(collection, Date.now())),
+    [collection],
+  );
+
+  const subscribe = useCallback(
+    (heard: () => void) => (slices === undefined ? NOTHING_TO_HEAR : slices.watch(heard)),
+    [slices],
+  );
+
+  const read = useSyncExternalStore(subscribe, () => slices?.read());
+
+  useEffect(() => {
+    if (onDisk && read?.whole === true) noteInboxThreadsKept(read.rows.length);
+  }, [onDisk, read]);
+
+  return read?.rows;
 }
 
 export function useInboxRowsPlace(): number {
@@ -73,9 +106,15 @@ export function useInboxRows(reach: InboxReach | undefined): readonly PlacedInbo
   const drawnSource = standing?.drawn;
   const pending = standing?.pending ?? NONE_PENDING;
 
+  const sliced = reach?.kind === INBOX_REACH.WHOLE;
+
   const kept = useWindow((q) =>
-    reach === undefined || collection === undefined ? undefined : rowsQuery(q, collection, reach),
+    reach === undefined || sliced || collection === undefined
+      ? undefined
+      : rowsQuery(q, collection, reach),
   );
+
+  const keptSlices = useKeptSlices(sliced ? collection : undefined, standing?.onDisk === true);
 
   const drawnRows = windowRows(
     useWindow((q) =>
@@ -87,8 +126,11 @@ export function useInboxRows(reach: InboxReach | undefined): readonly PlacedInbo
 
   const holdsLast = reach?.kind !== INBOX_REACH.THREAD;
 
-  const keptRows =
-    kept.status === WINDOW_READ.ROWS && (kept.settled || holdsLast) ? kept.rows : undefined;
+  const keptRows = sliced
+    ? keptSlices
+    : kept.status === WINDOW_READ.ROWS && (kept.settled || holdsLast)
+      ? kept.rows
+      : undefined;
 
   return useMemo(
     () => (keptRows === undefined ? undefined : inboxRowsMerged(keptRows, drawnRows, pending)),

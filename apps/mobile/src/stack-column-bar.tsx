@@ -37,6 +37,16 @@ function stackItem(item: BarFootItem, tint: string): ReactElement {
   );
 }
 
+export function StackBarLead({ lead }: { readonly lead: readonly BarAction[] }) {
+  const colors = useColors();
+
+  if (lead.length === 0) return null;
+
+  return (
+    <Stack.Toolbar placement="left">{lead.map((act) => stackAct(act, colors.TEXT))}</Stack.Toolbar>
+  );
+}
+
 export function StackColumnBar({ bar }: { readonly bar: ColumnBar }) {
   const colors = useColors();
   const title = bar.path?.path.join(PATH_PART) ?? bar.title ?? "";
@@ -55,11 +65,7 @@ export function StackColumnBar({ bar }: { readonly bar: ColumnBar }) {
               : { ...BAR_TITLE.PATH, color: colors.TEXT_MUTED },
         }}
       />
-      {(bar.lead ?? []).length === 0 ? null : (
-        <Stack.Toolbar placement="left">
-          {(bar.lead ?? []).map((act) => stackAct(act, colors.TEXT))}
-        </Stack.Toolbar>
-      )}
+      <StackBarLead lead={bar.lead ?? []} />
       <Stack.Toolbar placement="right">
         {bar.menu === undefined ? null : (
           <Stack.Toolbar.View>

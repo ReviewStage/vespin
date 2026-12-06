@@ -1,7 +1,16 @@
-import { iosAgentRoute, iosRepositoryPullRequestRoute } from "@repo/features/ios-app-links";
-import { pullRequestAddressOf } from "@repo/features/link-grammar";
+import { holderTask, openItems, waitsOnReaderNow } from "@repo/features/inbox-list-model";
 import {
+  iosAgentRoute,
+  iosAppRouteOf,
+  iosRepositoryPullRequestRoute,
+} from "@repo/features/ios-app-links";
+import { LINK_DESTINATION, pullRequestAddressOf } from "@repo/features/link-grammar";
+import {
+  MANAGER_OVERVIEW_ROWS,
+  MANAGER_OVERVIEW_SECTION,
   MANAGER_OVERVIEW_STANDING,
+  MANAGER_OVERVIEW_WORDS,
+  type ManagerOverviewSection,
   type ManagerPullRequest,
   managerOverview,
   managerOverviewStanding,
@@ -9,7 +18,14 @@ import {
 import { agentName } from "@repo/features/model-label";
 import type { PersonAgent } from "@repo/features/person-page-model";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
-import { countWords, readFailedWords, readingWords } from "@repo/features/words";
+import {
+  readFailedWords,
+  readingWords,
+  SHOW_LESS_WORDS,
+  showMoreWords,
+} from "@repo/features/words";
+import { selectInboxReader } from "@repo/host/app-state-reads";
+import { INBOX_REACH, type InboxReach } from "@repo/host/inbox-rows";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BAR_TITLE,
@@ -21,44 +37,64 @@ import {
   PULL_REQUEST_LOOK,
   RowList,
   Screen,
+  StackSubtitle,
   useColors,
   useMinute,
 } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo } from "react";
+import { type ReactNode, useMemo, useState } from "react";
+import { type ManagerViews, managerViewsItem } from "../agents/manager-views.js";
 import { useShownAgentRead } from "../agents/use-agent.js";
+import { appStateQuery } from "../host/app-state-query.js";
+import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
+import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
+import { useMemberPictures } from "../member-pictures.js";
 import { openInSafari } from "../open-link.js";
+import { STAYS_PAGE } from "../split-route.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentPullRequestsOf, useAgentWindow, useTaskWindow } from "../tasks/task-windows.js";
-import { agentLine, useWaiting } from "../tasks/use-tasks.js";
-import { TaskAgentRow, useAgentRowAsk } from "./task-screens.js";
+import { agentLine, useListingAsks, useTasksListing, useWaiting } from "../tasks/use-tasks.js";
+import { useRemind } from "./inbox-remind.js";
+import { InboxItemRows, useAgentLabel } from "./inbox-screens.js";
+import {
+  StatusQuestionAsk,
+  TaskAgentRow,
+  TaskRows,
+  useAgentRowAsk,
+  useTaskRowDoors,
+} from "./task-screens.js";
 
 const OVERVIEW_WORDS = {
   TITLE: "Overview",
-  COUNTS: "At a glance",
-  AGENTS: "Agents",
-  PULL_REQUESTS: "Pull requests",
   NOTHING_YET: "Nothing started yet",
   NOTHING_YET_HINT: "The agents this Manager starts and the pull requests they open stand here.",
   READING: readingWords("the Manager"),
   FAILED: readFailedWords("the Manager"),
 } as const;
 
-const COUNT_PART = " · ";
+type Capped<Row> = {
+  readonly shown: readonly Row[];
+  readonly foot: ReactNode;
+};
 
-const COUNT_NOUN = {
-  WORKING: { one: "agent working", many: "agents working" },
-  OPEN: { one: "pull request open", many: "pull requests open" },
-  DONE: { one: "done this week", many: "done this week" },
-} as const;
+function useCapped<Row>(rows: readonly Row[], section: ManagerOverviewSection): Capped<Row> {
+  const [lifted, setLifted] = useState(false);
+  const cap = MANAGER_OVERVIEW_ROWS[section];
+  const more = rows.length - cap;
 
-function countsWords(overview: ReturnType<typeof managerOverview>): string {
-  return [
-    countWords(overview.working, COUNT_NOUN.WORKING),
-    countWords(overview.openPullRequests, COUNT_NOUN.OPEN),
-    countWords(overview.doneThisWeek.length, COUNT_NOUN.DONE),
-  ].join(COUNT_PART);
+  return {
+    shown: lifted ? rows : rows.slice(0, cap),
+    foot:
+      more <= 0 ? null : (
+        <LinkRow
+          symbol={lifted ? GLYPH.UNFOLDED : GLYPH.FOLDED}
+          label={lifted ? SHOW_LESS_WORDS : showMoreWords(more)}
+          onPress={() => setLifted((was) => !was)}
+        />
+      ),
+  };
 }
 
 function PullRequestRow({
@@ -81,11 +117,39 @@ function PullRequestRow({
   );
 }
 
-export function ManagerOverviewScreen() {
-  const { id = "", workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
+function useManagerWaiting(managerId: string) {
+  const reach = useMemo(
+    (): InboxReach => ({ kind: INBOX_REACH.AGENT, agentId: managerId }),
+    [managerId],
+  );
+
+  const groups = useInboxGroupsIn(undefined, reach);
+  const shown = useInboxShown();
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const now = useMinute();
+
+  const waiting = useMemo(
+    () =>
+      shown
+        ? openItems(groups).filter(
+            ({ item }) => item.agentId === managerId && waitsOnReaderNow(item, readerId, now),
+          )
+        : [],
+    [shown, groups, managerId, readerId, now],
+  );
+
+  return { waiting, readerId };
+}
+
+function ManagerOverviewList({
+  id,
+  workspace,
+}: {
+  readonly id: string;
+  readonly workspace: string | undefined;
+}) {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-  const colors = useColors();
   const now = useMinute();
   const { agent: manager, failed, retry } = useShownAgentRead(id);
   const listedAgents = useAgentWindow({ kind: AGENT_WINDOW.STARTED_BY_AGENT, agentId: id });
@@ -100,33 +164,78 @@ export function ManagerOverviewScreen() {
     workedOn.length === 0 ? undefined : { kind: TASK_WINDOW.IDS, ids: workedOn },
   );
 
-  const made = useTaskWindow({ kind: TASK_WINDOW.MADE_BY_AGENT, workspaceId, agentId: id });
+  const about = useTaskWindow({ kind: TASK_WINDOW.ABOUT_AGENT, workspaceId, agentId: id });
 
   const pullRequests = useAgentPullRequestsOf(
     useMemo(() => listedAgents.map((agent) => agent.id), [listedAgents]),
   );
 
-  const waiting = useWaiting(workspaceId);
-  const { refreshTasks } = useInboxActs();
+  const waitingCounts = useWaiting(workspaceId);
+  const { waiting, readerId } = useManagerWaiting(id);
+  const { mark, resolve, refreshTasks } = useInboxActs();
+  const remind = useRemind();
+  const pictureOf = useMemberPictures();
   const asking = useAgentRowAsk();
 
   const tasks = useMemo(() => {
-    const ids = new Set(made.map((task) => task.id));
+    const ids = new Set(about.map((task) => task.id));
 
-    return [...made, ...onTasks.filter((task) => !ids.has(task.id))].filter(
+    return [...about, ...onTasks.filter((task) => !ids.has(task.id))].filter(
       (task) => task.workspaceId === workspaceId,
     );
-  }, [made, onTasks, workspaceId]);
+  }, [about, onTasks, workspaceId]);
 
   const overview = useMemo(
     () => managerOverview({ managerId: id, tasks, agents: listedAgents, pullRequests, now }),
     [id, tasks, listedAgents, pullRequests, now],
   );
 
-  const agentIds = new Set(overview.agents.map(({ agent }) => agent.id));
+  const shown = useMemo(() => [...overview.openTasks, ...overview.doneThisWeek], [overview]);
+  const read = useTasksListing("", { drawsTree: false, shown });
+  const doors = useTaskRowDoors();
+  const { listing, status, deletion } = useListingAsks(read, doors);
+
+  const waitingRows = useCapped(waiting, MANAGER_OVERVIEW_SECTION.WAITING);
+  const agentRows = useCapped(overview.agents, MANAGER_OVERVIEW_SECTION.AGENTS);
+  const pullRequestRows = useCapped(overview.pullRequests, MANAGER_OVERVIEW_SECTION.PULL_REQUESTS);
+  const openRows = useCapped(overview.openTasks, MANAGER_OVERVIEW_SECTION.OPEN_TASKS);
+  const doneRows = useCapped(overview.doneThisWeek, MANAGER_OVERVIEW_SECTION.DONE);
+
+  const routes = useMemo(
+    () =>
+      new Map<string, string>([
+        ...waiting.map(
+          ({ holder, item }) =>
+            [
+              item.id,
+              iosAppRouteOf({
+                kind: LINK_DESTINATION.INBOX_ITEM,
+                taskId: holderTask(holder)?.id,
+                itemId: item.id,
+              }),
+            ] as const,
+        ),
+        ...overview.agents.map(({ agent }) => [agent.id, iosAgentRoute(agent.id)] as const),
+        ...[...overview.openTasks, ...overview.doneThisWeek].map(
+          (task) =>
+            [task.id, iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: task.id })] as const,
+        ),
+      ]),
+    [waiting, overview],
+  );
+
+  const waitingIds = new Set(waiting.map(({ item }) => item.id));
 
   const open = (rowId: string) => {
-    if (agentIds.has(rowId)) router.push(onOwnTab(iosAgentRoute(rowId)));
+    const route = routes.get(rowId);
+
+    if (route === undefined) return;
+
+    router.push(
+      waitingIds.has(rowId)
+        ? { pathname: onOwnTab(route), params: { [STAYS_PAGE.PARAM]: STAYS_PAGE.PAGE } }
+        : onOwnTab(route),
+    );
   };
 
   const openPullRequest = ({ pullRequest, agent }: ManagerPullRequest) => {
@@ -145,24 +254,13 @@ export function ManagerOverviewScreen() {
     );
   };
 
-  const agentRows = (agents: readonly PersonAgent[]) =>
-    agents.map(({ agent, task }) => (
-      <TaskAgentRow
-        key={agent.id}
-        line={agentLine(agent, waiting.byAgent, pullRequests)}
-        task={task}
-        named
-        asking={asking}
-      />
-    ));
-
-  const bar = (
-    <Stack.Screen
-      options={{
-        title: OVERVIEW_WORDS.TITLE,
-        ...(manager === undefined ? undefined : { headerBackTitle: agentName(manager) }),
-        headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-      }}
+  const agentRow = ({ agent, task }: PersonAgent) => (
+    <TaskAgentRow
+      key={agent.id}
+      line={agentLine(agent, waitingCounts.byAgent, pullRequests)}
+      task={task}
+      named
+      asking={asking}
     />
   );
 
@@ -184,35 +282,124 @@ export function ManagerOverviewScreen() {
       <EmptyState title={OVERVIEW_WORDS.FAILED} symbol={GLYPH.FAILED} readFailed retry={tryAgain} />
     ) : undefined;
 
+  const nothingYet = standing === MANAGER_OVERVIEW_STANDING.NOTHING_YET && waiting.length === 0;
+
   return (
     <>
-      {bar}
       <Screen>
         <RowList look={LIST_LOOK.DETAIL} onSelect={open} onRefresh={refreshTasks} empty={empty}>
-          {empty === undefined ? (
-            <ListSection title={OVERVIEW_WORDS.COUNTS} footer={countsWords(overview)}>
-              {null}
-            </ListSection>
-          ) : null}
-          {standing === MANAGER_OVERVIEW_STANDING.NOTHING_YET ? (
+          {nothingYet ? (
             <ListSection footer={OVERVIEW_WORDS.NOTHING_YET_HINT}>
               <EmptyState title={OVERVIEW_WORDS.NOTHING_YET} symbol={GLYPH.AGENT} />
             </ListSection>
           ) : null}
+          {waiting.length === 0 ? null : (
+            <ListSection
+              title={MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.WAITING]}
+              count={waiting.length}
+            >
+              <InboxItemRows
+                listed={waitingRows.shown}
+                readerId={readerId}
+                pictureOf={pictureOf}
+                onMark={mark}
+                remindMenu={remind.itemMenu}
+                onResolve={resolve}
+              />
+              {waitingRows.foot}
+            </ListSection>
+          )}
           {overview.agents.length === 0 ? null : (
-            <ListSection title={OVERVIEW_WORDS.AGENTS} count={overview.agents.length}>
-              {agentRows(overview.agents)}
+            <ListSection
+              title={MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.AGENTS]}
+              count={overview.agents.length}
+            >
+              {agentRows.shown.map(agentRow)}
+              {agentRows.foot}
             </ListSection>
           )}
           {overview.pullRequests.length === 0 ? null : (
-            <ListSection title={OVERVIEW_WORDS.PULL_REQUESTS} count={overview.pullRequests.length}>
-              {overview.pullRequests.map((each) => (
+            <ListSection
+              title={MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.PULL_REQUESTS]}
+              count={overview.pullRequests.length}
+            >
+              {pullRequestRows.shown.map((each) => (
                 <PullRequestRow key={each.pullRequest.url} each={each} onOpen={openPullRequest} />
               ))}
+              {pullRequestRows.foot}
+            </ListSection>
+          )}
+          {overview.openTasks.length === 0 ? null : (
+            <ListSection
+              title={MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.OPEN_TASKS]}
+              count={overview.openTasks.length}
+            >
+              <TaskRows tasks={openRows.shown} listing={listing} />
+              {openRows.foot}
+            </ListSection>
+          )}
+          {overview.doneThisWeek.length === 0 ? null : (
+            <ListSection
+              title={MANAGER_OVERVIEW_WORDS[MANAGER_OVERVIEW_SECTION.DONE]}
+              count={overview.doneThisWeek.length}
+            >
+              <TaskRows tasks={doneRows.shown} listing={listing} />
+              {doneRows.foot}
             </ListSection>
           )}
         </RowList>
       </Screen>
+      <StatusQuestionAsk question={status} />
+      <StatusQuestionAsk question={deletion} />
+      {remind.sheet}
+    </>
+  );
+}
+
+export function ManagerOverviewScreen() {
+  const { id = "", workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
+  const colors = useColors();
+  const { agent: manager } = useShownAgentRead(id);
+
+  return (
+    <>
+      <Stack.Screen
+        options={{
+          title: OVERVIEW_WORDS.TITLE,
+          ...(manager === undefined ? undefined : { headerBackTitle: agentName(manager) }),
+          headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
+        }}
+      />
+      <ManagerOverviewList id={id} workspace={workspace} />
+    </>
+  );
+}
+
+export function ManagerOverviewPage({
+  id,
+  views,
+}: {
+  readonly id: string;
+  readonly views: ManagerViews;
+}) {
+  const colors = useColors();
+  const { name, face, harness } = useAgentLabel(id);
+
+  return (
+    <>
+      <Stack.Screen
+        options={{
+          title: name,
+          headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
+          unstable_headerRightItems: () => [managerViewsItem(views)],
+        }}
+      />
+      <StackSubtitle
+        words={OVERVIEW_WORDS.TITLE}
+        leading
+        face={{ title: name, face, harness, working: false }}
+      />
+      <ManagerOverviewList id={id} workspace={undefined} />
     </>
   );
 }

@@ -6,7 +6,6 @@ import { type ReactNode, useMemo } from "react";
 import { appPlatform } from "../app-platform.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { MemberDirectory } from "../member-directory.js";
-import { useTaskNames } from "../task-list-collections.js";
 import { repositorySkillsQueryOptions } from "../tasks/agent-reads.js";
 import type { MentionDoors } from "../tasks/mention-chip.js";
 import { keptSkills } from "../tasks/repository-skills.js";
@@ -54,7 +53,7 @@ export function useOwnAgentPlace(
 
   const mentions = useTasklessMentions(
     { workspace: linkWorkspace, workspaceId, repository },
-    { tasks: useTaskNames(tasks.typedNames), models },
+    { typedNames: tasks.typedNames, models },
     tasks.onShowMention,
     onOpenFile,
   );

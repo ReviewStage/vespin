@@ -7,7 +7,6 @@ export const PUSH_KIND = {
   POST: "post",
   RUN_FAILED: "run-failed",
   SETTLED: "settled",
-  SHARE_STARTED: "share-started",
 } as const;
 
 export const PUSH_CATEGORY = {
@@ -53,17 +52,10 @@ const settledPushSchema = EffectSchema.Struct({
   itemId: idSchema,
 });
 
-const shareStartedPushSchema = EffectSchema.Struct({
-  kind: EffectSchema.Literal(PUSH_KIND.SHARE_STARTED),
-  taskId: idSchema,
-  agentId: EffectSchema.optionalKey(idSchema),
-});
-
 const inboxPushSchema = EffectSchema.Union([
   threadPushSchema,
   runFailedPushSchema,
   settledPushSchema,
-  shareStartedPushSchema,
 ]);
 
 export type InboxPush = typeof inboxPushSchema.Type;
@@ -122,12 +114,7 @@ function routeOf(
 ): string | undefined {
   if (push.kind === PUSH_KIND.RUN_FAILED) return iosAgentRoute(push.agentId);
 
-  if (push.kind !== PUSH_KIND.SHARE_STARTED)
-    return iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: push.itemId });
-
-  return push.agentId === undefined
-    ? iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: push.taskId })
-    : iosAgentRoute(push.agentId);
+  return iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: push.itemId });
 }
 
 function pressOf(
@@ -157,10 +144,7 @@ export function inboxPushResponseOf(
 
   if (route === undefined) return undefined;
 
-  const press =
-    push.kind === PUSH_KIND.RUN_FAILED || push.kind === PUSH_KIND.SHARE_STARTED
-      ? undefined
-      : pressOf(push, action);
+  const press = push.kind === PUSH_KIND.RUN_FAILED ? undefined : pressOf(push, action);
 
   return press === undefined ? { route } : { route, press };
 }

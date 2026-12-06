@@ -18,6 +18,10 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - takeScreenshot: sign-in
 - tapOn: "Continue with GitHub"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Know when an agent needs you"
     timeout: 30000
@@ -42,6 +46,14 @@ appId: dev.vespin.ios
     arguments:
       authServer: stub
 - extendedWaitUntil:
+    visible: "Agents|No agent selected"
+    timeout: 30000
+- assertNotVisible: "Sign in to Vespin"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000
 - assertNotVisible: "Sign in to Vespin"
@@ -59,7 +71,9 @@ appId: dev.vespin.ios
 - assertVisible: "Ada's workspace"
 - waitForAnimationToEnd
 - takeScreenshot: settings
-- tapOn: "Ada Lovelace"
+- tapOn:
+    text: "Ada Lovelace"
+    below: "Account"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Sign out"

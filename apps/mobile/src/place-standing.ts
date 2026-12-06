@@ -2,7 +2,6 @@ import { IOS_TAB, type IosTab, iosTabOfGroup } from "@repo/features/ios-app-link
 import { useSegments } from "expo-router";
 import { useEffect, useState } from "react";
 import { useInboxShown } from "./inbox/inbox-shown.js";
-import { useInboxFeedOn } from "./inbox/use-inbox-feed.js";
 import { tabGroupOf } from "./tab-route.js";
 
 export function usePlaceStanding(): IosTab {
@@ -17,9 +16,17 @@ export function usePlaceStanding(): IosTab {
   return here ?? kept ?? landing;
 }
 
-export function useFeedStandsAlone(): boolean {
-  const place = usePlaceStanding();
-  const feedOn = useInboxFeedOn();
+const LIST_ASIDE: ReadonlySet<IosTab> = new Set([
+  IOS_TAB.INBOX,
+  IOS_TAB.TASKS,
+  IOS_TAB.AUTOMATIONS,
+  IOS_TAB.AGENTS,
+]);
 
-  return place === IOS_TAB.INBOX && feedOn;
+export function listStandsAside(place: IosTab | undefined): boolean {
+  return place !== undefined && LIST_ASIDE.has(place);
+}
+
+export function useListStandsAside(): boolean {
+  return listStandsAside(usePlaceStanding());
 }

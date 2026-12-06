@@ -1,5 +1,4 @@
 import type { ComputerApps } from "@repo/features/agent-parts";
-import { offersStop } from "@repo/features/agent-status";
 import type { AgentSummary } from "@repo/features/agent-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { AGENT_ENTER } from "@repo/settings";
@@ -10,13 +9,19 @@ import { appStateQuery, selectAppSettingsView } from "../use-app-state.js";
 import type { AgentBox } from "./agent-box.js";
 import { AgentComposer, type ComposerWords } from "./agent-composer.js";
 import type { CallRoute } from "./agent-machines.js";
+import { ARCHIVED_AGENT_WORDS } from "./agent-model.js";
 import {
   type AgentPictureDoor,
   AgentPicturesProvider,
   ComputerAppsProvider,
 } from "./agent-pictures.js";
 import type { TranscriptCards } from "./agent-tab.js";
-import { ArchivedComposerNote } from "./archived-note.js";
+import {
+  ARCHIVED_DOCK_PLACE,
+  ArchivedDock,
+  type SharedUnarchive,
+  useSharedUnarchive,
+} from "./archived-dock.js";
 import { SuggestionChip } from "./fork-action.js";
 import type { SkillSource } from "./skill-picker.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
@@ -33,6 +38,20 @@ export function boxTakesWords(stands: {
   readonly closed: string | undefined;
 }): boolean {
   return !stands.archived && !stands.continued && stands.closed === undefined;
+}
+
+function unarchivingSend(
+  composer: HeldComposer,
+  archived: boolean,
+  shared: SharedUnarchive,
+): HeldComposer {
+  if (!archived) return composer;
+
+  return {
+    ...composer,
+    sending: composer.sending || shared.unarchiving,
+    send: () => shared.unarchiveThen(composer.send),
+  };
 }
 
 function DrawnComposerDock({
@@ -55,7 +74,6 @@ function DrawnComposerDock({
   talks = true,
   takesFocus = true,
   sendable = true,
-  archivedField = false,
 }: {
   agent: AgentSummary;
   box: AgentBox;
@@ -63,7 +81,7 @@ function DrawnComposerDock({
   transcript: Pick<AgentTranscriptControl, "usage" | "payer" | "payerSubscriptionId" | "context">;
   approvalsWaiting: number;
   onStop: () => Promise<boolean>;
-  onUnarchive: (() => void | Promise<void>) | undefined;
+  onUnarchive: (() => Promise<boolean>) | undefined;
   continuedNote: ReactNode;
   cards: TranscriptCards | undefined;
   keywords: readonly string[] | undefined;
@@ -72,10 +90,8 @@ function DrawnComposerDock({
   closedRemedy: ReactNode;
   queue:
     | {
-        readonly controls: boolean;
         readonly working: boolean;
         readonly editing: QueueEditing;
-        /** Whether a queued message may go now (`queuedMayGoNow`); absent where it always may. */
         readonly mayGoNow?: boolean | undefined;
       }
     | undefined;
@@ -89,24 +105,25 @@ function DrawnComposerDock({
   talks?: boolean | undefined;
   takesFocus?: boolean | undefined;
   sendable?: boolean | undefined;
-  archivedField?: boolean | undefined;
 }): ReactNode {
   const enterQueues = useQuery({ ...appStateQuery, select: selectEnterQueues }).data === true;
   const queueEditing = queue?.editing;
+  const shared = useSharedUnarchive(onUnarchive);
 
-  if (onUnarchive !== undefined && !archivedField) {
-    return (
-      <ArchivedComposerNote
-        onUnarchive={onUnarchive}
-        stop={offersStop(agent) ? onStop : undefined}
-      />
+  const archivedDock =
+    onUnarchive === undefined ? null : (
+      <ArchivedDock place={ARCHIVED_DOCK_PLACE.DOCK} shared={shared} />
     );
-  }
+
+  if (archivedDock !== null && continuedNote !== undefined) return archivedDock;
 
   if (continuedNote !== undefined) return continuedNote;
 
+  const archived = onUnarchive !== undefined;
+
   return (
     <>
+      {archivedDock}
       {composer.suggestion === undefined ? null : (
         <SuggestionChip
           suggestion={composer.suggestion}
@@ -120,11 +137,10 @@ function DrawnComposerDock({
           <ComputerAppsProvider value={place.computerApps}>
             <AgentComposer
               {...box}
-              talksIn={talks ? agent.taskId : undefined}
+              talksIn={talks && !archived ? agent.taskId : undefined}
               takesFocus={takesFocus}
               sendable={sendable}
-              onUnarchive={archivedField ? onUnarchive : undefined}
-              composer={composer}
+              composer={unarchivingSend(composer, archived, shared)}
               usage={transcript.usage}
               payer={transcript.payer}
               payerSubscriptionId={transcript.payerSubscriptionId}
@@ -133,16 +149,18 @@ function DrawnComposerDock({
               brief={agent.brief}
               onStop={onStop}
               followsUp
+              pooledAs={box.agentId}
               keywords={keywords}
               skills={skills}
               replyDoor={replyDoor}
               closedRemedy={closedRemedy}
               wording={wording}
+              sendSays={archived ? ARCHIVED_AGENT_WORDS.SEND : undefined}
               queueing={
+                archived ||
                 queue === undefined ||
                 queueEditing === undefined ||
                 agent.runtime === undefined ||
-                !queue.controls ||
                 composer.suggestion !== undefined
                   ? undefined
                   : {

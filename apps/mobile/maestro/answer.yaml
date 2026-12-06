@@ -1,19 +1,24 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Who can withdraw an invite\\?"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000001"
 - assertVisible: "The member who sent it"
 - waitForAnimationToEnd
 - takeScreenshot: answer-decide
@@ -35,13 +40,17 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Run the memberships migration on preview\\?"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000002"
 - assertVisible: "Decline"
 - tapOn: "Approve"
 - tapOn: "Send"
@@ -84,13 +93,17 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Invite limits"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000003"
 - assertVisible: "Every member, Recommended"
 - waitForAnimationToEnd
 - takeScreenshot: answer-fields
@@ -153,13 +166,17 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Verify the digest's sender domain"
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000b"
 - assertVisible: "Mark done"
 - tapOn: ".*Add the three DNS records.*"
 - assertVisible: ".*your registrar\\., ticked"
@@ -201,13 +218,17 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "The digest's subject line"
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000000c"
 - tapOn:
     id: "composer-field"
 - waitForAnimationToEnd
@@ -231,13 +252,17 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "acceptInvite can add a member twice"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000004"
 - assertVisible: "Reply"
 - tapOn:
     id: "composer-field"
@@ -258,14 +283,25 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "What the expired invite page says"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000005"
 - waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Next inbox item"
+          timeout: 10000
 - runFlow:
     file: subflows/bar-act.yaml
     env:
@@ -282,13 +318,17 @@ env:
     arguments:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXL
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Verify the digest's sender domain"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Who can withdraw an invite\\?"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000001"
 - extendedWaitUntil:
     visible: "The member who sent it.*"
     timeout: 5000
@@ -299,7 +339,9 @@ env:
     commands:
       - swipe:
           from:
-            text: "The member who sent it.*|Any admin.*"
+            text: "The member who sent it|Any admin"
+            above: "Add a note"
+            index: -1
           direction: UP
 - assertVisible: "Both, Recommended.*"
 - waitForAnimationToEnd:

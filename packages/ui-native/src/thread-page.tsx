@@ -84,7 +84,7 @@ import {
   PictureOriginProvider,
   PictureSetProvider,
 } from "./held-menu.js";
-import { HostedViews } from "./hosted-views.js";
+import { HostedRoom, HostedViews } from "./hosted-views.js";
 import {
   MARKDOWN_LOOK,
   Markdown,
@@ -112,7 +112,14 @@ import {
 import { Text } from "./text.js";
 import { newestRuns, threadRuns } from "./thread-group-model.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, RADIUS, READING_WIDTH, SPACE } from "./tokens/space.js";
+import {
+  GLYPH_GAP,
+  MARK_SIZE,
+  RADIUS_OFF_GRID,
+  READING_WIDTH,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
 import { Video } from "./video.js";
@@ -127,11 +134,11 @@ const WRITER_GAP = GLYPH_GAP.ROW;
 
 const FIRST_DRAWN = 10;
 
-const RUN_GAP = SPACE.TIGHT * 2;
+const RUN_GAP = SPACE.S2;
 
-const WORDS_INSET = SPACE.EDGE + MESSAGE_SEAT;
+const WORDS_INSET = SPACE.S4 + MESSAGE_SEAT;
 
-const PAGE_GAP = SPACE.MESSAGE;
+const PAGE_GAP = SPACE_OFF_GRID.S7;
 
 const THREAD_END = "thread-end";
 
@@ -142,8 +149,8 @@ const THREAD_MORE = "thread-more";
 const THREAD_OLDER = "thread-older";
 
 const styles = StyleSheet.create({
-  body: { gap: SPACE.ROW },
-  excerpt: { paddingHorizontal: SPACE.EDGE },
+  body: { gap: SPACE_OFF_GRID.S2_5 },
+  excerpt: { paddingHorizontal: SPACE.S4 },
 });
 
 function useFirstMeasureBound(inset = 0) {
@@ -281,7 +288,7 @@ function OlderLine({
 
   const modifiers = useMemo(
     () => [
-      padding({ leading: WORDS_INSET, trailing: SPACE.EDGE }),
+      padding({ leading: WORDS_INSET, trailing: SPACE.S4 }),
       id(THREAD_OLDER),
       onGeometryChange(({ y, height }) => onStanding(y + height > 0 && y < viewport)),
       onDisappear(() => onStanding(false)),
@@ -292,7 +299,7 @@ function OlderLine({
   return (
     <Group modifiers={modifiers}>
       {failed ? (
-        <HStack spacing={SPACE.ROW}>
+        <HStack spacing={SPACE_OFF_GRID.S2_5}>
           <ProblemLine text={words} />
           <Button onPress={onRetry} modifiers={[buttonStyle("plain")]}>
             <Text
@@ -341,15 +348,15 @@ function ThreadHead({
   return (
     <VStack
       alignment="leading"
-      spacing={SPACE.TIGHT}
-      modifiers={[padding({ horizontal: SPACE.EDGE, top: SPACE.TIGHT })]}
+      spacing={SPACE.S1}
+      modifiers={[padding({ horizontal: SPACE.S4, top: SPACE.S1 })]}
     >
       {path}
       {gone === undefined ? null : (
         <HStack spacing={GLYPH_GAP.COMPACT} modifiers={[accessibilityElement("combine")]}>
           <Image
             {...glyphImage(GLYPH.DELETE)}
-            size={MARK_SIZE.GLYPH - 2}
+            size={MARK_SIZE.INLINE_GLYPH}
             color={colors.TEXT_MUTED}
             modifiers={[accessibilityHidden()]}
           />
@@ -441,7 +448,7 @@ const STAMP_HEARD = { AHEAD: "Went ahead", HELD: "Held back" } as const;
 
 function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   return (
-    <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
+    <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.S4 })]}>
       <ReminderMark at={reminded.at} onRemove={reminded.onRemove} />
       <Spacer />
     </HStack>
@@ -455,7 +462,7 @@ function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["sta
     <HStack spacing={GLYPH_GAP.COMPACT}>
       <Image
         {...glyphImage(stamp.ahead ? GLYPH.CHECK : GLYPH.UNDO)}
-        size={MARK_SIZE.GLYPH - 2}
+        size={MARK_SIZE.INLINE_GLYPH}
         color={stamp.ahead ? colors.COMPLETE : colors.TEXT_MUTED}
         modifiers={[accessibilityLabel(stamp.ahead ? STAMP_HEARD.AHEAD : STAMP_HEARD.HELD)]}
       />
@@ -488,9 +495,9 @@ export function EventLine({
   return (
     <VStack
       alignment="leading"
-      spacing={SPACE.TIGHT}
+      spacing={SPACE.S1}
       modifiers={[
-        padding({ horizontal: SPACE.EDGE }),
+        padding({ horizontal: SPACE.S4 }),
         accessibilityElement("ignore"),
         accessibilityLabel(heard),
       ]}
@@ -498,7 +505,7 @@ export function EventLine({
       <HStack spacing={GLYPH_GAP.MESSAGE} alignment="firstTextBaseline">
         <Image
           {...glyphImage(glyph)}
-          size={MARK_SIZE.GLYPH - 2}
+          size={MARK_SIZE.INLINE_GLYPH}
           color={colors.TEXT_MUTED}
           modifiers={[frame({ width: MARK_SIZE.MESSAGE_FACE }), accessibilityHidden()]}
         />
@@ -536,9 +543,9 @@ function RepliesRule({ count }: { readonly count: number }) {
 
   return (
     <HStack
-      spacing={SPACE.ROW}
+      spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[
-        padding({ horizontal: SPACE.EDGE }),
+        padding({ horizontal: SPACE.S4 }),
         accessibilityElement("ignore"),
         accessibilityLabel(words),
         id(THREAD_REPLIES),
@@ -575,13 +582,13 @@ function AnswerValues({ values }: { readonly values: NonNullable<ThreadMessage["
   );
 
   return (
-    <VStack alignment="leading" spacing={SPACE.TIGHT}>
+    <VStack alignment="leading" spacing={SPACE.S1}>
       {values.map(({ label: name, words }) =>
         stacked ? (
           <VStack
             key={name}
             alignment="leading"
-            spacing={2}
+            spacing={SPACE_OFF_GRID.S0_5}
             modifiers={[accessibilityElement("combine")]}
           >
             {label(name)}
@@ -591,7 +598,7 @@ function AnswerValues({ values }: { readonly values: NonNullable<ThreadMessage["
           <HStack
             key={name}
             alignment="firstTextBaseline"
-            spacing={SPACE.TIGHT * 2}
+            spacing={SPACE.S2}
             modifiers={[accessibilityElement("combine")]}
           >
             {label(name)}
@@ -631,7 +638,7 @@ export function MessageAnswer({
   if (stamp === undefined && answered === undefined && values === undefined) return null;
 
   return (
-    <VStack alignment="leading" spacing={SPACE.TIGHT}>
+    <VStack alignment="leading" spacing={SPACE.S1}>
       {stamp === undefined ? null : <AnswerStamp stamp={stamp} />}
       {answered}
       {values === undefined ? null : <AnswerValues values={values} />}
@@ -692,7 +699,7 @@ export function HeldAsk({ card, waiting }: { readonly card: ReactNode; readonly 
   const colors = useColors();
 
   return (
-    <VStack alignment="leading" spacing={SPACE.TIGHT}>
+    <VStack alignment="leading" spacing={SPACE.S1}>
       {card}
       <Text
         modifiers={[
@@ -740,7 +747,7 @@ export function MessageView({
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
-  const bound = useFirstMeasureBound(WORDS_INSET + SPACE.EDGE);
+  const room = useFirstMeasureBound(WORDS_INSET + SPACE.S4).maxWidth;
   const { writer } = message;
   const moment = now ?? Date.now();
 
@@ -787,7 +794,7 @@ export function MessageView({
   const pending = message.pending === true ? <PendingTag /> : null;
 
   const nameLine = large ? (
-    <VStack alignment="leading" spacing={2}>
+    <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
       {name}
       {pending}
       {time}
@@ -842,7 +849,7 @@ export function MessageView({
     <CopyWordsSwiftMenu words={message.words} groups={message.menu}>
       <VStack
         alignment="leading"
-        spacing={SPACE.TIGHT}
+        spacing={SPACE.S1}
         modifiers={[
           ...(head
             ? []
@@ -852,10 +859,10 @@ export function MessageView({
               ]),
           ...(message.reminded !== undefined
             ? [
-                padding({ vertical: SPACE.TIGHT }),
+                padding({ vertical: SPACE.S1 }),
                 background(
                   colors.ATTENTION_TINT,
-                  SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.BLOCK }),
+                  SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS_OFF_GRID.BLOCK }),
                 ),
               ]
             : []),
@@ -865,62 +872,63 @@ export function MessageView({
         <HStack
           alignment="top"
           spacing={GLYPH_GAP.MESSAGE}
-          modifiers={[padding({ leading: head ? SPACE.EDGE : WORDS_INSET, trailing: SPACE.EDGE })]}
+          modifiers={[padding({ leading: head ? SPACE.S4 : WORDS_INSET, trailing: SPACE.S4 })]}
         >
           {head ? seat : null}
-          <VStack
-            alignment="leading"
-            spacing={SPACE.TIGHT}
-            modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
-          >
-            {head ? writerHead : null}
-            <MessageAnswer message={message} />
-            <HostedViews matchContents={{ vertical: true }}>
-              <PictureOriginProvider origin={{ by: writer.name, at: message.at }}>
-                <MessageBody
-                  message={message}
-                  drawing={{
-                    repository,
-                    githubWords,
-                    onOpenLink,
-                    pictureSource,
-                    pictureSize,
-                    onRetryPicture,
-                    videoAt,
-                    linkStanding,
-                    now,
-                  }}
-                  style={bound}
-                />
-              </PictureOriginProvider>
-            </HostedViews>
-            {message.held}
-            {message.settled === undefined ? null : (
-              <AnswerStamp stamp={{ words: message.settled, ahead: true }} />
-            )}
-            {message.undelivered === undefined ? null : (
-              <HStack>
-                <UndeliveredMark line={message.undelivered} />
-                <Spacer />
-              </HStack>
-            )}
-            {message.reactions === undefined || message.reactions.length === 0 ? null : (
-              <HStack>
-                <ReactionPills pills={message.reactions} />
-                <Spacer />
-              </HStack>
-            )}
-            {message.edited === true ? (
-              <Text
-                modifiers={[
-                  font({ textStyle: TYPE_ROLE.TIME }),
-                  foregroundStyle(colors.TEXT_MUTED),
-                ]}
-              >
-                {EDITED_WORDS}
-              </Text>
-            ) : null}
-          </VStack>
+          <HostedRoom width={room}>
+            <VStack
+              alignment="leading"
+              spacing={SPACE.S1}
+              modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
+            >
+              {head ? writerHead : null}
+              <MessageAnswer message={message} />
+              <HostedViews matchContents={{ vertical: true }}>
+                <PictureOriginProvider origin={{ by: writer.name, at: message.at }}>
+                  <MessageBody
+                    message={message}
+                    drawing={{
+                      repository,
+                      githubWords,
+                      onOpenLink,
+                      pictureSource,
+                      pictureSize,
+                      onRetryPicture,
+                      videoAt,
+                      linkStanding,
+                      now,
+                    }}
+                  />
+                </PictureOriginProvider>
+              </HostedViews>
+              {message.held}
+              {message.settled === undefined ? null : (
+                <AnswerStamp stamp={{ words: message.settled, ahead: true }} />
+              )}
+              {message.undelivered === undefined ? null : (
+                <HStack>
+                  <UndeliveredMark line={message.undelivered} />
+                  <Spacer />
+                </HStack>
+              )}
+              {message.reactions === undefined || message.reactions.length === 0 ? null : (
+                <HStack>
+                  <ReactionPills pills={message.reactions} />
+                  <Spacer />
+                </HStack>
+              )}
+              {message.edited === true ? (
+                <Text
+                  modifiers={[
+                    font({ textStyle: TYPE_ROLE.TIME }),
+                    foregroundStyle(colors.TEXT_MUTED),
+                  ]}
+                >
+                  {EDITED_WORDS}
+                </Text>
+              ) : null}
+            </VStack>
+          </HostedRoom>
         </HStack>
       </VStack>
     </CopyWordsSwiftMenu>
@@ -953,7 +961,7 @@ function ThreadPageBody(props: ThreadPageProps) {
   const colors = useColors();
 
   const footRoom = useDockRoom();
-  const endRoom = Math.max(0, SPACE.PAGE + footRoom - PAGE_GAP);
+  const endRoom = Math.max(0, SPACE.S5 + footRoom - PAGE_GAP);
   const reduceMotion = useReduceMotion();
   const bound = useFirstMeasureBound();
 
@@ -1067,7 +1075,7 @@ function ThreadPageBody(props: ThreadPageProps) {
                   <Fragment key={first.id}>
                     <VStack alignment="leading" spacing={RUN_GAP} modifiers={[id(first.id)]}>
                       {run.map((message, index) => (
-                        <VStack key={message.id} alignment="leading" spacing={SPACE.EDGE}>
+                        <VStack key={message.id} alignment="leading" spacing={SPACE.S4}>
                           <MessageView message={message} head={index === 0} {...drawing} />
                           {(message.after ?? []).map((event) => (
                             <EventLine key={event.key} event={event} now={drawing.now} />
@@ -1092,7 +1100,7 @@ function ThreadPageBody(props: ThreadPageProps) {
               {more === undefined ? null : (
                 <HStack
                   modifiers={[
-                    padding({ leading: WORDS_INSET, trailing: SPACE.EDGE }),
+                    padding({ leading: WORDS_INSET, trailing: SPACE.S4 }),
                     id(THREAD_MORE),
                   ]}
                 >

@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import Foundation
+import QuartzCore
 
 private let sharesUsageDataKey = "VespinSharesUsageData"
 
@@ -21,6 +22,25 @@ private func processStartedAt() -> Double? {
   return Double(started.tv_sec) * 1000 + Double(started.tv_usec) / 1000
 }
 
+private final class NextFrame: NSObject {
+  private let presented: (Double) -> Void
+
+  init(presented: @escaping (Double) -> Void) {
+    self.presented = presented
+  }
+
+  func start() {
+    CADisplayLink(target: self, selector: #selector(tick(_:))).add(to: .main, forMode: .common)
+  }
+
+  @objc private func tick(_ link: CADisplayLink) {
+    link.invalidate()
+    let untilShown = link.targetTimestamp - CACurrentMediaTime()
+
+    presented(Date().timeIntervalSince1970 * 1000 + untilShown * 1000)
+  }
+}
+
 public final class CrashReportsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("CrashReports")
@@ -36,5 +56,9 @@ public final class CrashReportsModule: Module {
     Function("processStartedAt") { () -> Double? in
       processStartedAt()
     }
+
+    AsyncFunction("nextFrameShownAt") { (promise: Promise) in
+      NextFrame { promise.resolve($0) }.start()
+    }.runOnQueue(.main)
   }
 }

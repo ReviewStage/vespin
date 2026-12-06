@@ -35,7 +35,7 @@ import {
 import { sectionAt } from "@repo/features/description-sections";
 import { and, asc, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
+import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { CURRENT_TXID } from "../core/txid.js";
 import { attachment } from "../schemas/attachment.js";
@@ -43,6 +43,7 @@ import { user } from "../schemas/auth.js";
 import { descriptionComment, descriptionCommentThread } from "../schemas/description-comment.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import {
   type AttachmentBody,
   attachmentBodyFields,
@@ -52,6 +53,7 @@ import {
   type WithStoredFiles,
 } from "./attachment-body.js";
 import { InstantColumnSchema } from "./columns.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import type { TaskStoreEffect } from "./task-store.js";
 import { reachableTask, taskReachableBy } from "./workspace-store.js";
 
@@ -624,7 +626,9 @@ function filesEdited(
     const gone = carried.filter((file) => !named.has(file.id)).map((file) => file.id);
 
     if (gone.length > 0) {
-      yield* Database.use((db) => db.delete(attachment).where(inArray(attachment.id, gone)));
+      yield* deletingAttachments(
+        Database.use((db) => db.delete(attachment).where(inArray(attachment.id, gone))),
+      );
     }
 
     yield* Effect.forEach(kept, (file, position) =>
@@ -974,11 +978,13 @@ function askedOf(
 
 function deletedThread(threadId: string): TaskStoreEffect<DescriptionCommentOutcome> {
   return Effect.map(
-    Database.use((db) =>
-      db
-        .delete(descriptionCommentThread)
-        .where(eq(descriptionCommentThread.id, threadId))
-        .returning({ txid: CURRENT_TXID }),
+    deletingAttachments(
+      Database.use((db) =>
+        db
+          .delete(descriptionCommentThread)
+          .where(eq(descriptionCommentThread.id, threadId))
+          .returning({ txid: CURRENT_TXID }),
+      ),
     ),
     ([row]) => ({
       status: DESCRIPTION_COMMENT_OUTCOME.DONE,
@@ -1084,8 +1090,10 @@ export function actOnDescriptionCommentThread(
           const first = entries.find((each) => each.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT);
 
           if (first?.id === entry.id) return yield* deletedThread(threadId);
-          yield* Database.use((db) =>
-            db.delete(descriptionComment).where(eq(descriptionComment.id, entry.id)),
+          yield* deletingAttachments(
+            Database.use((db) =>
+              db.delete(descriptionComment).where(eq(descriptionComment.id, entry.id)),
+            ),
           );
           const { txid } = yield* movedOn(threadId, now);
 
@@ -1187,5 +1195,5 @@ export function moveDescriptionCommentAnchors(
 }
 
 function inTransaction<A>(write: TaskStoreEffect<A>): TaskStoreEffect<A> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(write));
+  return transactionArmingDueChecks(write);
 }

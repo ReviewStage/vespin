@@ -505,8 +505,6 @@ const macAppIconResultSchema = EffectSchema.Struct({
   }),
 });
 
-export type MacAppIconResult = typeof macAppIconResultSchema.Type;
-
 export const machineCommandResultSchema = EffectSchema.Union([
   macShellResultSchema,
   macComputerResultSchema,
@@ -552,6 +550,7 @@ export const machineCommandModeSchema = EffectSchema.Literals(MACHINE_COMMAND_MO
 
 export const MACHINE_UNREACHED = {
   OFFLINE: "offline",
+  NO_COMMANDS: "no-commands",
   NOT_LET: "not-let",
   COMMANDS_NEVER: "commands-never",
   APPS_OFF: "apps-off",

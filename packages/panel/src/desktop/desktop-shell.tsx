@@ -39,7 +39,6 @@ import {
   Activity,
   createContext,
   type RefObject,
-  useCallback,
   useContext,
   useDeferredValue,
   useEffect,
@@ -48,11 +47,12 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { ACTOR_SIZE, actorMarkWidth } from "../actor-ref.js";
 import { useAdminView } from "../admin/admin-route.js";
 import { AdminCollectionPage, AdminPlaceFrameProvider } from "../admin/chrome/page-header.js";
 import type { AdminView } from "../admin/routing.js";
-import { OffersLeft, useAppCommand } from "../app-commands.js";
+import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import { CallAgentShown, CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
@@ -68,7 +68,7 @@ import {
   useInboxDoor,
   useVersionHistoryDoor,
 } from "../places/routed-doors.js";
-import { ROUTED_PLACE, type RoutedPlace } from "../places/routed-places.js";
+import { ROUTED_PLACE, type RoutedPlace, useRoutesLeft } from "../places/routed-places.js";
 import type { NavigationHistory, WindowHistory } from "../places/window-history.js";
 import type { SettingsPanelProps } from "../settings/settings-panel.js";
 import { type HiddenColumns, hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -76,6 +76,7 @@ import { SignInGate } from "../sign-in-gate.js";
 import { useNamedTask, useTaskListRows } from "../task-list-collections.js";
 import { askChiefComposer } from "../tasks/chief-composer.js";
 import { ChipCards, type TaskFocus } from "../tasks/chip-cards.js";
+import { ComposerPoolProvider } from "../tasks/composer-field.js";
 import { MentionedAgents } from "../tasks/mentioned-place.js";
 import { isOverviewTab } from "../tasks/use-main-tabs.js";
 import { useTaskLooks } from "../tasks/use-task-looks.js";
@@ -472,7 +473,6 @@ function usePlaceCommands(
 
   const openChief = chief === undefined ? tasks.onGoHome : () => tasks.agentView.onOpen(chief.id);
 
-  // Note that ⌘N starts work where work starts, the Chief of Staff's composer, and focuses it once its chat stands.
   useAppCommand(
     APP_COMMAND.NEW_TASK,
     pastGate && tasks.signedIn
@@ -570,13 +570,19 @@ function usePageKept(open: boolean, workspaceId: string | undefined, standing: b
   return standing && keptFor.current !== undefined && keptFor.current === workspaceId;
 }
 
+function sameLook(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((each, at) => Object.is(each, b[at]));
+}
+
 function KeptPage({
   shown,
+  look,
   chipCards,
   mentionedAgents,
   children,
 }: {
   shown: boolean;
+  look: readonly unknown[];
   chipCards: React.ComponentProps<typeof ChipCards>["value"];
   mentionedAgents: React.ComponentProps<typeof MentionedAgents>["value"];
   children: React.ReactNode;
@@ -587,11 +593,41 @@ function KeptPage({
     </MentionedAgents>
   );
 
-  const held = useRef(page);
+  const held = useRef({ page, look });
+  const settled = useDeferredValue(shown);
+  const [pressed, setPressed] = useState(false);
 
-  if (shown) held.current = page;
+  if (!shown && pressed) setPressed(false);
 
-  return <Activity mode={shown ? "visible" : "hidden"}>{held.current}</Activity>;
+  if (shown && (settled || pressed || !sameLook(held.current.look, look))) {
+    held.current = { page, look };
+  }
+
+  const behind = shown && held.current.page !== page;
+  const area = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    const within = area.current;
+
+    if (!behind || within === null) return undefined;
+    const catchUp = () => flushSync(() => setPressed(true));
+
+    within.addEventListener("pointerdown", catchUp, true);
+    window.addEventListener("keydown", catchUp, true);
+
+    return () => {
+      within.removeEventListener("pointerdown", catchUp, true);
+      window.removeEventListener("keydown", catchUp, true);
+    };
+  }, [behind]);
+
+  return (
+    <Activity mode={shown ? "visible" : "hidden"}>
+      <div ref={area} className="contents">
+        {held.current.page}
+      </div>
+    </Activity>
+  );
 }
 
 interface ShellPlacesInput {
@@ -905,7 +941,33 @@ export function DesktopShell({
   );
 }
 
+interface LeftPageHeld {
+  readonly places: ShellPlacesInput;
+  readonly mentionedAgents: React.ComponentProps<typeof MentionedAgents>["value"];
+  readonly chipCards: React.ComponentProps<typeof ChipCards>["value"];
+}
+
+function LeftPageHold(drawn: LeftPageHeld): React.JSX.Element {
+  const left = useRoutesLeft();
+  const held = useRef(drawn);
+
+  if (!left) held.current = drawn;
+  const { places, mentionedAgents, chipCards } = held.current;
+
+  return (
+    <ShellPlacesContext value={places}>
+      <MentionedAgents value={mentionedAgents}>
+        <ChipCards value={chipCards}>
+          <Outlet />
+        </ChipCards>
+      </MentionedAgents>
+    </ShellPlacesContext>
+  );
+}
+
 export function ShellPlaces(): React.JSX.Element {
+  const places = useShellPlaces();
+
   const {
     tab,
     onTabChange,
@@ -925,7 +987,7 @@ export function ShellPlaces(): React.JSX.Element {
     inboxKept,
     phoneAccount,
     watched,
-  } = useShellPlaces();
+  } = places;
 
   const { account } = settings;
   useFocusHandedBack(focusHolder);
@@ -957,85 +1019,104 @@ export function ShellPlaces(): React.JSX.Element {
       data-panel-toggle={String(panelToggle && room !== SHELL_ROOM.NARROW)}
       data-mobile-bar={String(barShown)}
     >
-      <ShellMarks hold={marks.hold}>
-        {room === SHELL_ROOM.NARROW ? null : (
-          <WorkspaceColumn tasks={tasks} onPointerLeave={(event) => leaveFrame(sidebar, event)} />
-        )}
-        <DesktopSidebar
-          sidebar={placed}
-          tasks={tasks}
-          tab={tab}
-          onTabChange={onTabChange}
-          account={account}
-          updates={settings.updates}
-          onSignOut={settings.onSignOut}
-          onPressWithin={keepOverlay}
-          room={room}
-          watched={watched}
-        />
-        {room === SHELL_ROOM.NARROW ? <DrawerScrim open={drawerOver} /> : null}
-        <main
-          className="desktop-main"
-          inert={drawerOver || phoneTasks}
-          data-inbox-shown={String(inboxOpen)}
-        >
-          <MentionedAgents value={mentionedAgents}>
-            <ChipCards value={chipCards}>
-              <Outlet />
-            </ChipCards>
-          </MentionedAgents>
-          {inboxOpen || inboxKept ? (
-            <KeptPage shown={inboxOpen} chipCards={chipCards} mentionedAgents={mentionedAgents}>
-              <DesktopInbox tasks={tasks} room={room} phoneStart={phoneAccount} />
-            </KeptPage>
-          ) : null}
-        </main>
-        {barShown ? <MobileBar tasks={tasks} /> : null}
-        <CallCardDock docked={sidebar.collapsed} surface={CALL_CARD_SURFACE.FLOATING} />
-        {sidebar.overlay !== SIDEBAR_OVERLAY.CLOSED && room === SHELL_ROOM.WIDE ? (
-          <div className="sidebar-float-claim" />
-        ) : null}
-        {sidebar.collapsed &&
-        sidebar.overlay === SIDEBAR_OVERLAY.CLOSED &&
-        room === SHELL_ROOM.WIDE ? (
-          <div
-            className="sidebar-peek-edge"
-            data-sidebar-peek-edge=""
-            onPointerEnter={() => sidebar.onOverlay(SIDEBAR_OVERLAY.PEEK)}
+      <ComposerPoolProvider>
+        <ShellMarks hold={marks.hold}>
+          {room === SHELL_ROOM.NARROW ? null : (
+            <WorkspaceColumn tasks={tasks} onPointerLeave={(event) => leaveFrame(sidebar, event)} />
+          )}
+          <DesktopSidebar
+            sidebar={placed}
+            tasks={tasks}
+            tab={tab}
+            onTabChange={onTabChange}
+            account={account}
+            updates={settings.updates}
+            onSignOut={settings.onSignOut}
+            onPressWithin={keepOverlay}
+            room={room}
+            watched={watched}
           />
-        ) : null}
-        {room === SHELL_ROOM.NARROW ? (
-          <SidebarChord sidebar={sidebar} />
-        ) : (
-          <WindowTitleBar
-            history={history}
-            workspaceName={tasks.workspace?.name}
-            onPointerLeave={(event) => leaveFrame(sidebar, event)}
-            lead={
-              <PanePin as={PANE_PIN_ELEMENT.DIV} className="title-bar-controls" onPin={keepOverlay}>
-                <SidebarToggle sidebar={sidebar} />
-                {sidebar.collapsed ? (
-                  <ReplayUnmask>
-                    <OfflineMark />
-                  </ReplayUnmask>
-                ) : null}
-              </PanePin>
-            }
-          />
-        )}
-        {panelToggle && room === SHELL_ROOM.NARROW ? (
-          <SidePanelChord panel={tasks.sidePanel} disabled={descriptionToggle && !taskDrawn} />
-        ) : panelToggle ? (
-          <div
-            ref={setToggleRoom}
-            className="title-bar-controls"
-            data-edge="end"
-            inert={drawerOver}
+          {room === SHELL_ROOM.NARROW ? <DrawerScrim open={drawerOver} /> : null}
+          <main
+            className="desktop-main"
+            inert={drawerOver || phoneTasks}
+            data-inbox-shown={String(inboxOpen)}
           >
-            <SidePanelToggle panel={tasks.sidePanel} disabled={descriptionToggle && !taskDrawn} />
-          </div>
-        ) : null}
-      </ShellMarks>
+            <LeftPageHold places={places} mentionedAgents={mentionedAgents} chipCards={chipCards} />
+            {inboxOpen || inboxKept ? (
+              <KeptPage
+                shown={inboxOpen}
+                look={[
+                  room,
+                  tasks.shown,
+                  tasks.sidePanel.open,
+                  tasks.sidePanel.fullScreen,
+                  tasks.sidePanel.width,
+                  tasks.typedNames,
+                  tasks.agents.models,
+                  tasks.agentsCarried,
+                  tasks.listKept,
+                  tasks.listRead,
+                  tasks.listFailed,
+                ]}
+                chipCards={chipCards}
+                mentionedAgents={mentionedAgents}
+              >
+                <DesktopInbox tasks={tasks} room={room} phoneStart={phoneAccount} />
+              </KeptPage>
+            ) : null}
+          </main>
+          {barShown ? <MobileBar tasks={tasks} /> : null}
+          <CallCardDock docked={sidebar.collapsed} surface={CALL_CARD_SURFACE.FLOATING} />
+          {sidebar.overlay !== SIDEBAR_OVERLAY.CLOSED && room === SHELL_ROOM.WIDE ? (
+            <div className="sidebar-float-claim" />
+          ) : null}
+          {sidebar.collapsed &&
+          sidebar.overlay === SIDEBAR_OVERLAY.CLOSED &&
+          room === SHELL_ROOM.WIDE ? (
+            <div
+              className="sidebar-peek-edge"
+              data-sidebar-peek-edge=""
+              onPointerEnter={() => sidebar.onOverlay(SIDEBAR_OVERLAY.PEEK)}
+            />
+          ) : null}
+          {room === SHELL_ROOM.NARROW ? (
+            <SidebarChord sidebar={sidebar} />
+          ) : (
+            <WindowTitleBar
+              history={history}
+              workspaceName={tasks.workspace?.name}
+              onPointerLeave={(event) => leaveFrame(sidebar, event)}
+              lead={
+                <PanePin
+                  as={PANE_PIN_ELEMENT.DIV}
+                  className="title-bar-controls"
+                  onPin={keepOverlay}
+                >
+                  <SidebarToggle sidebar={sidebar} />
+                  {sidebar.collapsed ? (
+                    <ReplayUnmask>
+                      <OfflineMark />
+                    </ReplayUnmask>
+                  ) : null}
+                </PanePin>
+              }
+            />
+          )}
+          {panelToggle && room === SHELL_ROOM.NARROW ? (
+            <SidePanelChord panel={tasks.sidePanel} disabled={descriptionToggle && !taskDrawn} />
+          ) : panelToggle ? (
+            <div
+              ref={setToggleRoom}
+              className="title-bar-controls"
+              data-edge="end"
+              inert={drawerOver}
+            >
+              <SidePanelToggle panel={tasks.sidePanel} disabled={descriptionToggle && !taskDrawn} />
+            </div>
+          ) : null}
+        </ShellMarks>
+      </ComposerPoolProvider>
     </div>
   );
 }
@@ -1083,39 +1164,10 @@ function phoneAway(room: ShellRoom, away: TaskHeadBack): TaskHeadBack | undefine
   return room === SHELL_ROOM.NARROW ? away : undefined;
 }
 
-type PageDrawn = { readonly tasks: TasksControl; readonly looks: ReturnType<typeof useTaskLooks> };
-
-function usePageDrawn(tasks: TasksControl, looks: PageDrawn["looks"]): PageDrawn {
-  const now = useMemo((): PageDrawn => ({ tasks, looks }), [tasks, looks]);
-  const drawn = useDeferredValue(now);
-
-  return drawn.tasks.activeTaskId === tasks.activeTaskId ? now : drawn;
-}
-
-function usePageLeft(pageTaskId: string | undefined, taskId: string | undefined): () => boolean {
-  const left = useRef(false);
-  useLayoutEffect(() => {
-    left.current = pageTaskId !== taskId;
-  });
-
-  return useCallback(() => left.current, []);
-}
-
 export function StatePlace(): React.JSX.Element {
   const { tasks, room, looks, away } = useShellPlaces();
-  const page = usePageDrawn(tasks, looks);
-  const pageLeft = usePageLeft(page.tasks.activeTaskId, tasks.activeTaskId);
 
-  return (
-    <OffersLeft value={pageLeft}>
-      <DesktopTasks
-        tasks={page.tasks}
-        looks={page.looks}
-        room={room}
-        away={phoneAway(room, away)}
-      />
-    </OffersLeft>
-  );
+  return <DesktopTasks tasks={tasks} looks={looks} room={room} away={phoneAway(room, away)} />;
 }
 
 export function HomePlace(): React.JSX.Element {

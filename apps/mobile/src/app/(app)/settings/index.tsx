@@ -1,19 +1,11 @@
-import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
-import { FEEDBACK_WORDS } from "@repo/features/feedback";
-import { LINK_PAGE } from "@repo/features/link-home";
-import {
-  PUSH_NOTIFICATIONS_STATE,
-  PUSH_NOTIFICATIONS_TITLE,
-  pushNotifyLabel,
-} from "@repo/features/push-device-model";
+import { searchTokens } from "@repo/features/search-tokens";
 import { SOCIAL_PROVIDER_LABEL } from "@repo/features/sign-in-provider";
-import { WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
-import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
-import { CONTACT_MAILTO } from "@repo/host/contract";
-import { SETTINGS_PAGE_TITLE, SETTINGS_VIEW } from "@repo/settings/settings-views";
+import { noResultsForWords } from "@repo/features/words";
+import { SETTINGS_VIEW, type SettingsView } from "@repo/settings/settings-views";
 import {
   AccountRow,
+  EmptyState,
   GLYPH,
   glyphSymbol,
   ListSection,
@@ -22,69 +14,70 @@ import {
   SCREEN_GROUND,
   Screen,
   SettingsForm,
-  useColors,
-  ValueRow,
-  WorkspaceRow,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
-import { openBrowserAsync } from "expo-web-browser";
-import { buildWords } from "../../../build-words.js";
-import { useChosenWorkspace } from "../../../chosen-workspace.js";
-import { appStateQuery } from "../../../host/app-state-query.js";
+import { useState } from "react";
 import {
-  NOTIFICATION_STANDING,
-  useNotificationPermission,
-} from "../../../notification-permission.js";
-import { openInSafari } from "../../../open-link.js";
-import {
-  notificationsAllowed,
-  useFixtureRun,
-  usePushDeviceKey,
-  usePushDeviceStanding,
-} from "../../../push-device.js";
-import { SETTINGS_ROUTE } from "../../../settings-button.js";
+  phonePage,
+  phonePageTitle,
+  useFoundSettingsPages,
+  useNotificationsDetail,
+} from "../../../settings-pages.js";
 import { useSurfaceOpen } from "../../../surface-open.js";
-import { selectPhotos, switcherWorkspace } from "../../../workspace-switcher.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-const CONTACT_WORDS = { EMAIL: "Email us" } as const;
-
-function openInSheet(address: string, tint: string): void {
-  openBrowserAsync(address, { controlsColor: tint }).catch((cause: unknown) =>
-    console.error("The page did not open.", cause),
-  );
-}
+const SEARCH_WORDS = { PLACEHOLDER: "Search settings" } as const;
 
 export default function SettingsScreen() {
-  const colors = useColors();
   const router = useRouter();
   useSurfaceOpen(PRODUCT_SURFACE.SETTINGS);
-  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { chosen } = useChosenWorkspace(workspaces);
+  const [query, setQuery] = useState("");
+  const tokens = searchTokens(query);
+  const { groups, signedIn } = useFoundSettingsPages(tokens, true);
+  const notificationsDetail = useNotificationsDetail();
 
-  const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
-  const notifications = useNotificationPermission();
-  const device = usePushDeviceKey();
-  const push = usePushDeviceStanding(device);
-  const fixture = useFixtureRun();
-  const allowed = notificationsAllowed(fixture, notifications.standing);
+  const row = (view: SettingsView) => {
+    const page = phonePage(view);
 
-  const notificationsShown =
-    allowed ||
-    notifications.standing === NOTIFICATION_STANDING.REFUSED ||
-    notifications.standing === NOTIFICATION_STANDING.UNASKED;
+    if (page === undefined) return null;
+    const open = () => router.push(page.route);
 
-  const notificationsDetail = !allowed
-    ? PUSH_NOTIFICATIONS_STATE.OFF
-    : push.standing === undefined
-      ? PUSH_NOTIFICATIONS_STATE.ON
-      : pushNotifyLabel(push.standing.notify);
+    if (view === SETTINGS_VIEW.ACCOUNT && signedIn !== undefined && tokens.length === 0) {
+      return (
+        <AccountRow
+          key={view}
+          name={signedIn.name ?? signedIn.email}
+          email={signedIn.email}
+          picture={signedIn.pictureUrl}
+          detail={`Signed in with ${SOCIAL_PROVIDER_LABEL[signedIn.provider]}`}
+          onPress={open}
+        />
+      );
+    }
+
+    return (
+      <PushRow
+        key={view}
+        symbol={page.symbol}
+        label={phonePageTitle(view, page)}
+        detail={view === SETTINGS_VIEW.THIS_MAC ? notificationsDetail : undefined}
+        goes={PUSH_ROW_GOES.PAGE}
+        onPress={open}
+        testId={page.testId}
+      />
+    );
+  };
 
   return (
     <>
+      <Stack.Screen>
+        <Stack.SearchBar
+          placeholder={SEARCH_WORDS.PLACEHOLDER}
+          onChangeText={(event) => setQuery(event.nativeEvent.text)}
+          onCancelButtonPress={() => setQuery("")}
+        />
+      </Stack.Screen>
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
           icon={glyphSymbol(GLYPH.CLOSE)}
@@ -95,122 +88,17 @@ export default function SettingsScreen() {
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen ground={SCREEN_GROUND.GROUPED}>
-        <SettingsForm>
-          {account?.status === ACCOUNT_STATUS.SIGNED_IN ? (
-            <ListSection>
-              <AccountRow
-                name={account.name ?? account.email}
-                email={account.email}
-                picture={account.pictureUrl}
-                detail={`Signed in with ${SOCIAL_PROVIDER_LABEL[account.provider]}`}
-                onPress={() => router.push(SETTINGS_ROUTE.ACCOUNT)}
-              />
-            </ListSection>
-          ) : null}
-          {chosen === undefined ? null : (
-            <ListSection>
-              <WorkspaceRow
-                workspace={switcherWorkspace(chosen, false, photos)}
-                role={WORKSPACE_ROLE_WORDS[chosen.role]}
-                onPress={() => router.push(SETTINGS_ROUTE.WORKSPACE)}
-                testId="settings-workspace"
-              />
-              <PushRow
-                symbol={GLYPH.ENVIRONMENT}
-                label={SETTINGS_PAGE_TITLE[SETTINGS_VIEW.ENVIRONMENT]}
-                goes={PUSH_ROW_GOES.PAGE}
-                onPress={() => router.push(SETTINGS_ROUTE.CLOUD_ENVIRONMENT)}
-                testId="settings-cloud-environment"
-              />
-              <PushRow
-                symbol={GLYPH.MEMORY}
-                label={SETTINGS_PAGE_TITLE[SETTINGS_VIEW.MEMORY]}
-                goes={PUSH_ROW_GOES.PAGE}
-                onPress={() => router.push(SETTINGS_ROUTE.MEMORY)}
-              />
-            </ListSection>
-          )}
-          <ListSection>
-            {notificationsShown ? (
-              <PushRow
-                symbol={GLYPH.NOTIFICATIONS}
-                label={PUSH_NOTIFICATIONS_TITLE}
-                detail={notificationsDetail}
-                goes={PUSH_ROW_GOES.PAGE}
-                onPress={() => router.push(SETTINGS_ROUTE.NOTIFICATIONS)}
-                testId="settings-notifications"
-              />
-            ) : null}
-            <PushRow
-              symbol={GLYPH.AGENT}
-              label={SETTINGS_PAGE_TITLE[SETTINGS_VIEW.AGENTS]}
-              goes={PUSH_ROW_GOES.PAGE}
-              onPress={() => router.push(SETTINGS_ROUTE.AGENTS)}
-            />
-            <PushRow
-              symbol={GLYPH.HOST}
-              label={SETTINGS_PAGE_TITLE[SETTINGS_VIEW.HOSTS]}
-              goes={PUSH_ROW_GOES.PAGE}
-              onPress={() => router.push(SETTINGS_ROUTE.MACHINES)}
-            />
-            <PushRow
-              symbol={GLYPH.PLUG}
-              label={SETTINGS_PAGE_TITLE[SETTINGS_VIEW.INTEGRATIONS]}
-              goes={PUSH_ROW_GOES.PAGE}
-              onPress={() => router.push(SETTINGS_ROUTE.INTEGRATIONS)}
-            />
-            <PushRow
-              symbol={GLYPH.PRODUCT}
-              label={SETTINGS_PAGE_TITLE[SETTINGS_VIEW.MCP]}
-              goes={PUSH_ROW_GOES.PAGE}
-              onPress={() => router.push(SETTINGS_ROUTE.MCP)}
-            />
-            {chosen === undefined ? null : (
-              <PushRow
-                symbol={GLYPH.SKILL}
-                label={SETTINGS_PAGE_TITLE[SETTINGS_VIEW.SKILLS]}
-                goes={PUSH_ROW_GOES.PAGE}
-                onPress={() => router.push(SETTINGS_ROUTE.SKILLS)}
-              />
-            )}
-          </ListSection>
-          <ListSection>
-            <PushRow
-              symbol={GLYPH.EXPERIMENTAL}
-              label={SETTINGS_PAGE_TITLE[SETTINGS_VIEW.EXPERIMENTAL]}
-              goes={PUSH_ROW_GOES.PAGE}
-              onPress={() => router.push(SETTINGS_ROUTE.EXPERIMENTAL)}
-              testId="settings-experimental"
-            />
-          </ListSection>
-          <ListSection>
-            <ValueRow label="Version" value={buildWords()} />
-            <PushRow
-              symbol={GLYPH.WHATS_NEW}
-              label="What's new"
-              goes={PUSH_ROW_GOES.OUT}
-              onPress={() => openInSheet(LINK_PAGE.CHANGELOG, colors.TEXT)}
-            />
-            <PushRow
-              symbol={GLYPH.HELP}
-              label="Help"
-              goes={PUSH_ROW_GOES.OUT}
-              onPress={() => openInSheet(LINK_PAGE.DOCS, colors.TEXT)}
-            />
-            <PushRow
-              symbol={GLYPH.FEEDBACK}
-              label={FEEDBACK_WORDS.TITLE}
-              goes={PUSH_ROW_GOES.PAGE}
-              onPress={() => router.push(SETTINGS_ROUTE.FEEDBACK)}
-            />
-            <PushRow
-              symbol={GLYPH.EMAIL}
-              label={CONTACT_WORDS.EMAIL}
-              goes={PUSH_ROW_GOES.OUT}
-              onPress={() => openInSafari(CONTACT_MAILTO)}
-            />
-          </ListSection>
-        </SettingsForm>
+        {groups.length === 0 ? (
+          <EmptyState title={noResultsForWords(query)} symbol={GLYPH.SEARCH} />
+        ) : (
+          <SettingsForm>
+            {groups.map(({ group, heading, pages }) => (
+              <ListSection key={group} title={heading}>
+                {pages.map(row)}
+              </ListSection>
+            ))}
+          </SettingsForm>
+        )}
       </Screen>
     </>
   );

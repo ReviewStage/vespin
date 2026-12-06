@@ -8,6 +8,8 @@ import {
 import { Effect } from "effect";
 import {
   droppedParts,
+  type FirstRead,
+  firstRead,
   followTakingRows,
   LIVE_GONE,
   type LiveBroken,
@@ -26,7 +28,7 @@ type TaskListBeside = Pick<TaskListLiveAnswer, "taskWorkspaces" | "liveSince">;
 type Sealed = TaskListLiveAnswer | LiveFailure;
 
 export interface TaskListFollowDependencies {
-  readonly live: (sync: string | undefined) => Effect.Effect<Sealed>;
+  readonly live: (sync: string | undefined, page?: string) => Effect.Effect<Sealed>;
   readonly from?: () => string | undefined;
   readonly take: (
     rows: TaskListLiveRows,
@@ -41,13 +43,21 @@ export interface TaskListFollowDependencies {
 
 function followRows(
   dependencies: TaskListFollowDependencies,
-  first: TaskListLiveAnswer,
+  first: FirstRead<TaskListLiveAnswer>,
 ): Effect.Effect<void, LiveBroken> {
   const { onTxWait, behind, dropped } = dependencies;
 
   return followTakingRows<"tasks" | "agents", TaskListLiveRows, TaskListLiveAnswer>(
     {
-      poll: (_after, _cursor, sync) => dependencies.live(sync),
+      poll: (_after, _cursor, sync, page) => dependencies.live(sync, page),
+      pages: {
+        keysOf: (rows) => [...rows.tasks, ...rows.agents].map((row) => row.id),
+        join: (held, page) => ({
+          ...page,
+          tasks: [...held.tasks, ...page.tasks],
+          agents: [...held.agents, ...page.agents],
+        }),
+      },
       behind,
       ...(onTxWait === undefined ? undefined : { onTxWait }),
     },
@@ -66,26 +76,31 @@ function followRows(
   );
 }
 
+function followSealed(
+  dependencies: TaskListFollowDependencies,
+  sealed: FirstRead<TaskListLiveAnswer> | LiveFailure,
+): Effect.Effect<boolean> {
+  if ("failure" in sealed) {
+    if (sealed.gone !== true) dependencies.failed(sealed.cause);
+
+    return Effect.succeed(sealed.gone !== true);
+  }
+
+  return followRows(dependencies, sealed).pipe(
+    Effect.as(false),
+    Effect.catch((broken) => Effect.succeed(broken.reason === LIVE_GONE)),
+    Effect.map((gone) => {
+      if (!gone) dependencies.behind();
+
+      return !gone;
+    }),
+  );
+}
+
 export function followTaskList(dependencies: TaskListFollowDependencies): Effect.Effect<void> {
-  const attempt = Effect.gen(function* () {
-    const sealed = yield* dependencies.live(dependencies.from?.() ?? "");
-
-    if ("failure" in sealed) {
-      if (sealed.gone === true) return false;
-      dependencies.failed(sealed.cause);
-
-      return true;
-    }
-
-    const gone = yield* followRows(dependencies, sealed).pipe(
-      Effect.as(false),
-      Effect.catch((broken) => Effect.succeed(broken.reason === LIVE_GONE)),
-    );
-
-    if (!gone) dependencies.behind();
-
-    return !gone;
-  });
+  const attempt = Effect.suspend(() =>
+    firstRead(dependencies.live(dependencies.from?.() ?? "")),
+  ).pipe(Effect.flatMap((sealed) => followSealed(dependencies, sealed)));
 
   return restarting(attempt);
 }

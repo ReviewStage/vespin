@@ -34,7 +34,7 @@ import { askAct } from "./act.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "./confirm-act.js";
 import { confirmFailure } from "./failure-report.js";
 import { providerKeysQuery } from "./live-reads.js";
-import { TranscriptAgent } from "./tasks/line-cards.js";
+import { TranscriptAgent } from "./tasks/transcript-agent.js";
 import { selectAccount, useAppStateSlice } from "./use-app-state.js";
 
 const WORDS = {

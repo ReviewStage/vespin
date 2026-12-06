@@ -58,8 +58,6 @@ const RANGE_JOIN = / (?:to|until|-|–|→) | ?→ ?/u;
 
 const CLOCK_WORDS = /^(?:(\d{1,2})(?::(\d{2}))?\s*(?:([ap])\.?(?:m\.?)?)?|(noon|midnight))$/iu;
 
-// Note that a bare hour is left out here, because at the end of a date's words
-// it is the day of the month ("Dec 9"), never a time.
 const TRAILING_TIME =
   /(?:^| )(?:at )?(\d{1,2}(?::\d{2})? ?[ap]\.?(?:m\.?)?|\d{1,2}:\d{2}|noon|midnight)$/u;
 
@@ -280,11 +278,6 @@ function clockOf(hour: number, minute: number, half: string | undefined): Clock 
   return { hour: (hour % 12) + (pm ? 12 : 0), minute };
 }
 
-/**
- * The time of day a person typed: `9`, `21:30`, `9am`, `9:30 p.m.`, `9 PM`,
- * `noon` or `midnight`. The one reading of a typed clock, for a date's words
- * and the automation editor's Time field alike.
- */
 export function clockOfWords(text: string): Clock | undefined {
   const typed = CLOCK_WORDS.exec(text.trim());
 
@@ -680,8 +673,17 @@ export function dateToday(now: number, zone: string): string | undefined {
   return today === undefined ? undefined : isoDay(today);
 }
 
+interface DefaultZoneFormats {
+  readonly getDefaultTimeZone: () => string;
+}
+
 export function readerZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const formats = Intl.DateTimeFormat;
+
+  if (!("getDefaultTimeZone" in formats)) return formats().resolvedOptions().timeZone;
+
+  // SAFETY: an `Intl.DateTimeFormat` that says its default zone is FormatJS's polyfill, whose `getDefaultTimeZone` is the zone a new formatter resolves to.
+  return (formats as DefaultZoneFormats).getDefaultTimeZone();
 }
 
 export const timeZoneSchema = Schema.String.check(

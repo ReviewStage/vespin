@@ -1,16 +1,40 @@
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
 - runFlow:
     file: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "settings-about"
+          centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "settings-about"
+- tapOn:
+    id: "settings-about"
 - waitForAnimationToEnd
 - runFlow:
     file: subflows/scroll-in.yaml
@@ -31,7 +55,9 @@ appId: dev.vespin.ios
 - assertNotVisible: "The Inbox count lags.*"
 - takeScreenshot: feedback-prompt
 - tapOn: "Feedback"
-- tapOn: "Send"
+- tapOn:
+    text: "Send"
+    enabled: true
 - waitForAnimationToEnd
 - assertVisible: "Feedback sent. Thank you."
 - takeScreenshot: feedback-sent

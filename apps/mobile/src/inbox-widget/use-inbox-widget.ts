@@ -4,8 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import { appStateQuery } from "../host/app-state-query.js";
+import { useChosenInbox } from "../inbox/inbox-groups.js";
 import { useInboxStanding } from "../inbox/inbox-standing.js";
-import { useChosenInbox } from "../inbox/use-inbox.js";
 import { forgetInboxWidget, keepInboxWidgetNow, keepInboxWidgetSoon } from "./inbox-widget-file.js";
 
 export function useInboxWidget(signedIn: boolean): void {

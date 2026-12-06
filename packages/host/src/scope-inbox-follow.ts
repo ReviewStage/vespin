@@ -27,6 +27,7 @@ import {
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
+  firstRead,
   followTakingRows,
   LIVE_STATE,
   type LiveState,
@@ -301,7 +302,9 @@ export function scopeInboxes(
           yield* drawn;
         }
 
-        const first = yield* seal(false, undefined, bySync ? (from?.at ?? "") : undefined);
+        const first = yield* firstRead(
+          seal(false, undefined, bySync ? (from?.at ?? "") : undefined),
+        );
 
         if ("failure" in first) {
           const failure =

@@ -10,6 +10,7 @@ import type { TokenVault } from "@repo/host";
 import {
   DrawsGaps,
   GateWatch,
+  ReadsThreadsApart,
   runModeFor,
   ServiceCallWatch,
   type WatchGate,
@@ -77,7 +78,6 @@ import type { InboxRowsSource } from "@repo/host/inbox-rows";
 import { LocalDatabaseDriver, type LocalDatabaseDriverSeam } from "@repo/host/local-database";
 import { effectServiceLayer } from "@repo/host/service-layer";
 import { plainCodeLines } from "@repo/host/task-code-remote";
-import type { TaskListRowsSource } from "@repo/host/task-list-kept-rows";
 import { ForegroundClock } from "@repo/runtime/effect";
 import { Cause, ConfigProvider, Context, Effect, Layer, Path, Queue, Stream } from "effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -87,7 +87,7 @@ import { onLandTasksRead } from "./land-tasks-read-link.js";
 
 const LANDED_THREAD_EVERY = "8 seconds";
 
-const LANDED_THREADS = 6;
+const LANDED_THREADS = 12;
 
 const LANDED_CHAT_EVERY = "10 seconds";
 
@@ -95,7 +95,7 @@ const LANDED_CHAT_MESSAGES = 4;
 
 const LANDED_ROWS_EVERY = "5 seconds";
 
-const LANDED_ROWS = 40;
+const LANDED_ROWS = 80;
 
 const SHARE_TOKEN_LIFETIME_MS = 50 * 60 * 1000;
 
@@ -110,7 +110,6 @@ export interface MobileHost {
   readonly opened: Effect.Effect<void>;
   readonly acts: ActPortClient;
   readonly inboxRows: InboxRowsSource;
-  readonly taskListRows: TaskListRowsSource;
 }
 
 export class MobileHostTag extends Context.Service<MobileHostTag, MobileHost>()(
@@ -145,10 +144,10 @@ export interface MobileHostOptions {
   readonly fixtureMachineAsk?: boolean | undefined;
   readonly fixtureSetupOwed?: boolean | undefined;
   readonly fixtureInboxOff?: boolean | undefined;
-  readonly fixtureInboxFeed?: boolean | undefined;
   readonly fixtureSuggestion?: boolean | undefined;
+  readonly fixtureEmptyTasks?: boolean | undefined;
+  readonly fixtureNoChiefOfStaff?: boolean | undefined;
   readonly fixtureDueReminder?: boolean | undefined;
-  /** Stages the invite recording thread's message of pull requests' chips and GitHub's answer for #128 (`-pullRequestChips true`). */
   readonly fixturePullRequestChips?: boolean | undefined;
   readonly fixtureLandThreads?: boolean | undefined;
   readonly fixtureLandManagerChat?: boolean | undefined;
@@ -220,6 +219,7 @@ function seamLayers(options: MobileHostOptions) {
       : Layer.succeed(LocalDatabaseDriver, device.localDatabaseDriver),
     Layer.succeed(PlatformScreensInProcess, true),
     Layer.succeed(DrawsGaps, true),
+    Layer.succeed(ReadsThreadsApart, true),
   );
 }
 
@@ -333,7 +333,6 @@ const stagedFixture = (
   setupOwed: boolean,
   inboxOff: boolean,
   resetCredits: boolean,
-  inboxFeed: boolean,
   landThreads: boolean,
   landManagerChat: boolean,
   dueReminder: boolean,
@@ -343,6 +342,8 @@ const stagedFixture = (
   descriptionDiagram: boolean,
   suggestion: boolean,
   pullRequestChips: boolean,
+  emptyTasks: boolean,
+  noChiefOfStaff: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -357,12 +358,13 @@ const stagedFixture = (
         setupOwed,
         inboxOff,
         resetCredits,
-        inboxFeed,
         dueReminder,
         longLists,
         descriptionDiagram,
         suggestion,
         pullRequestChips,
+        emptyTasks,
+        noChiefOfStaff,
       );
       yield* publishAppStateChanges(
         state,
@@ -397,7 +399,6 @@ const stagedFixture = (
         );
       }
 
-      // Note that the held read lands as the flow's link asks (`land-tasks-read-link.ts`), never on a clock, so a slow runner's launch never lands it before the reader scrolled.
       if (holdTasksRead) {
         yield* Effect.acquireRelease(
           Effect.sync(() => onLandTasksRead(() => fixtureHost.landTasksRead(state))),
@@ -494,7 +495,6 @@ const composedMobile = (options: MobileHostOptions) =>
         operator,
         state,
         inboxRows: assembly.inboxRows,
-        taskListRows: assembly.taskListRows,
       };
     }),
   );
@@ -538,7 +538,6 @@ export function composeMobile(
             bridge: mobile.bridge,
             opened: opening.opened,
             inboxRows: mobile.inboxRows,
-            taskListRows: mobile.taskListRows,
             acts:
               fixture === undefined || fixtureHost === undefined
                 ? mobile.acts
@@ -566,7 +565,6 @@ export function composeMobile(
               options.fixtureSetupOwed === true,
               options.fixtureInboxOff === true,
               options.fixtureResetCredits === true,
-              options.fixtureInboxFeed === true,
               options.fixtureLandThreads === true,
               options.fixtureLandManagerChat === true,
               options.fixtureDueReminder === true,
@@ -576,6 +574,8 @@ export function composeMobile(
               options.fixtureDescriptionDiagram === true,
               options.fixtureSuggestion === true,
               options.fixturePullRequestChips === true,
+              options.fixtureEmptyTasks === true,
+              options.fixtureNoChiefOfStaff === true,
             );
 
       const opening = Layer.effectDiscard(Effect.flatMap(HostOpeningTag, (held) => held.begin));

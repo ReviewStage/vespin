@@ -55,7 +55,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
+import { LAYOUT_SIZE, MARK_SIZE, PRESS_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const UNDO = "Undo";
@@ -66,11 +66,11 @@ const STANDS_FOR = {
   SCREEN_READER: 10_000,
 } as const;
 
-const ARRIVAL = 120;
+const ARRIVAL = LAYOUT_SIZE.NOTICE_DROP;
 
 const SLIDE_MS = 500;
 
-const BANNER_INSET = SPACE.ROW + 2;
+const BANNER_INSET = SPACE.S3;
 
 const SWIPE_AWAY = 24;
 
@@ -89,8 +89,8 @@ const NOTICE_SYMBOL = {
 
 const styles = StyleSheet.create({
   edge: { position: "absolute", left: 0, right: 0 },
-  lane: { paddingHorizontal: SPACE.ROW + 2, paddingTop: SPACE.TIGHT, alignItems: "center" },
-  banner: { width: "100%", maxWidth: 560 },
+  lane: { paddingHorizontal: SPACE.S3, paddingTop: SPACE.S1, alignItems: "center" },
+  banner: { width: "100%", maxWidth: LAYOUT_SIZE.NOTICE_WIDTH },
   layer: { flex: 1 },
 });
 
@@ -158,9 +158,9 @@ function NoticeBody({
   return (
     <Host matchContents={{ vertical: true }} style={styles.banner}>
       <HStack
-        spacing={SPACE.ROW}
+        spacing={SPACE_OFF_GRID.S2_5}
         modifiers={[
-          padding({ leading: SPACE.EDGE, trailing: SPACE.ROW, vertical: BANNER_INSET }),
+          padding({ leading: SPACE.S4, trailing: SPACE_OFF_GRID.S2_5, vertical: BANNER_INSET }),
           ...BAR_GLASS,
           accessibilityElement("contain"),
           accessibilityIdentifier("failure-notice"),

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
+  drawableManagerFace,
   MANAGER_FACE_CHARACTER,
   MANAGER_FACE_COLOR,
   MANAGER_FACE_PICK_COLORS,
@@ -86,9 +87,10 @@ export const pickManagerFace = (
 ): Effect.Effect<ManagerFace, StoreFailure, DatabaseServices> =>
   Effect.gen(function* () {
     if (picked !== undefined) {
-      yield* storeFace({ agentId, face: picked });
+      const drawable = drawableManagerFace(picked);
+      yield* storeFace({ agentId, face: drawable });
 
-      return picked;
+      return drawable;
     }
 
     const client = yield* SqlClient.SqlClient;

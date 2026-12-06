@@ -1,11 +1,14 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { WORKSPACE_ROLE_WORDS } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAppSettingsView, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   APP_SETTING_SCHEMA,
+  joinedTeamOf,
   SETUP_AUDIENCE,
+  SETUP_AUDIENCE_CHOICES,
   SETUP_STEP,
-  type SetupAudience,
+  SETUP_WORDS,
   type SetupStep,
   SURVEY_OPTIONS,
   SURVEY_OTHER,
@@ -28,6 +31,7 @@ import {
   ValueRow,
   WORDS_LOOK,
   WordsField,
+  WorkspaceRow,
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
@@ -39,13 +43,12 @@ import {
   useAgentKeyRemoval,
   useAgentKeys,
 } from "../agent-keys/agent-keys.js";
+import { askChief, forgetChiefAsk } from "../agents/chief-ask.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { GitHubSection } from "../github/github-connection.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import {
-  askNewTaskAfterSetup,
-  letGoNewTaskAfterSetup,
   SETUP_STEP_ROUTE,
   type SetupPlaceRead,
   useLivePlace,
@@ -55,6 +58,7 @@ import { useSurvey } from "../setup/use-survey.js";
 import { useSignOut } from "../sign-out.js";
 import { useWorkspaceRepositories } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
+import { selectPhotos, switcherWorkspace } from "../workspace-switcher.js";
 import {
   NEW_WORKSPACE_FORM_WORDS,
   NewWorkspaceSection,
@@ -64,12 +68,15 @@ import {
 const WORDS = {
   READING: "Reading your account",
   WELCOME: `Welcome to ${PRODUCT_NAME}`,
-  AUDIENCE: "Who you'll use it with",
+  JOINING: (team: string) => `You're joining ${team}`,
+  INVITED_BY: (inviter: string) => `Invited by ${inviter}`,
   SURVEY: "Tell us about yourself",
   OTHER: "Tell us more",
   TEAM_MADE: "Your team workspace",
   AGENT: "Connect an agent",
-  GITHUB: "Connect GitHub",
+  GITHUB: SETUP_WORDS.GITHUB,
+  GITHUB_FOR: (workspace: string) => `Agents in ${workspace} reach the repositories you add.`,
+  PERSONAL: "your personal workspace",
   TOOLS: "Connect your tools",
   TOOLS_PURPOSE:
     "Agents read and update Linear, Slack, Sentry, and Notion with your own access. Connect them anytime in Settings › Integrations.",
@@ -80,10 +87,10 @@ const WORDS = {
   SIGN_OUT: "Sign out",
 } as const;
 
-const AUDIENCES = [
-  { id: SETUP_AUDIENCE.ME, label: "Just me" },
-  { id: SETUP_AUDIENCE.TEAM, label: "With my team" },
-] as const satisfies readonly { id: SetupAudience; label: string }[];
+const AUDIENCES = SETUP_AUDIENCE_CHOICES.map((choice) => ({
+  id: choice.value,
+  label: choice.label,
+}));
 
 interface StepPress {
   readonly label: string;
@@ -101,6 +108,7 @@ function useSetupWorkspace(read: SetupPlaceRead) {
   return {
     workspaces,
     personal,
+    joined: joinedTeamOf(workspaces),
     choose,
     workspaceId: (audience === SETUP_AUDIENCE.TEAM ? team : personal) ?? chosen?.id,
   };
@@ -199,9 +207,35 @@ function WelcomeStep({ read, at, forward }: StepProps) {
       title={WORDS.WELCOME}
       press={{ label: WORDS.CONTINUE, onPress: forward }}
     >
-      <ListSection title={WORDS.AUDIENCE}>
+      <ListSection title={SETUP_WORDS.AUDIENCE}>
         <PickRows options={AUDIENCES} picked={audience} onPick={pick} />
       </ListSection>
+    </StepFrame>
+  );
+}
+
+function JoiningStep({ read, at, forward }: StepProps) {
+  const { joined } = useSetupWorkspace(read);
+  const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
+  const inviter = joined?.invitedBy?.name;
+
+  return (
+    <StepFrame
+      read={read}
+      at={at}
+      title={joined === undefined ? WORDS.WELCOME : WORDS.JOINING(joined.name)}
+      press={{ label: WORDS.CONTINUE, onPress: forward }}
+    >
+      {joined === undefined ? null : (
+        <ListSection>
+          <WorkspaceRow
+            workspace={switcherWorkspace(joined, false, photos)}
+            line={
+              inviter === undefined ? WORKSPACE_ROLE_WORDS[joined.role] : WORDS.INVITED_BY(inviter)
+            }
+          />
+        </ListSection>
+      )}
     </StepFrame>
   );
 }
@@ -362,7 +396,8 @@ function AgentStep({ read, at, forward }: StepProps) {
 }
 
 function GitHubStep({ read, at, forward }: StepProps) {
-  const { workspaceId } = useSetupWorkspace(read);
+  const { workspaces, workspaceId } = useSetupWorkspace(read);
+  const connected = workspaces.find((workspace) => workspace.id === workspaceId);
   const reached = useWorkspaceRepositories(workspaceId).listed.length > 0;
 
   return (
@@ -373,38 +408,42 @@ function GitHubStep({ read, at, forward }: StepProps) {
       press={{ label: reached ? WORDS.CONTINUE : WORDS.SKIP, onPress: forward, skip: !reached }}
     >
       {workspaceId === undefined ? null : (
-        <GitHubSection key={workspaceId} workspaceId={workspaceId} />
+        <GitHubSection
+          key={workspaceId}
+          workspaceId={workspaceId}
+          footer={
+            connected === undefined
+              ? undefined
+              : WORDS.GITHUB_FOR(connected.personal === true ? WORDS.PERSONAL : connected.name)
+          }
+        />
       )}
     </StepFrame>
   );
 }
 
 function ToolsStep({ read, at, forward }: StepProps) {
-  const { workspaceId } = useSetupWorkspace(read);
-  const reached = useWorkspaceRepositories(workspaceId).listed.length > 0;
-
-  const finish = () => {
-    if (reached) askNewTaskAfterSetup();
-    forward();
-  };
-
   return (
     <StepFrame
       read={read}
       at={at}
       title={WORDS.TOOLS}
-      press={{ label: WORDS.FINISH, onPress: finish }}
+      press={{ label: WORDS.FINISH, onPress: forward }}
     >
       <ListSection footer={WORDS.TOOLS_PURPOSE}>{null}</ListSection>
     </StepFrame>
   );
 }
 
-function useFinishSetup(): () => void {
+function useFinishSetup(read: SetupPlaceRead): () => void {
   const acts = useHostActs();
   const write = useWrite();
+  const { joined, choose } = useSetupWorkspace(read);
 
-  return () =>
+  return () => {
+    if (read.place.audience === SETUP_AUDIENCE.INVITED && joined !== undefined) choose(joined.id);
+    askChief();
+
     void write(
       () =>
         acts[ACT_KIND.SETTING_UPDATE]({
@@ -413,8 +452,9 @@ function useFinishSetup(): () => void {
         }),
       { refused: actionRefused, retry: true },
     ).then((went) => {
-      if (!went) letGoNewTaskAfterSetup();
+      if (!went) forgetChiefAsk();
     });
+  };
 }
 
 export function SetupWaitScreen() {
@@ -428,7 +468,7 @@ export function SetupWaitScreen() {
 export function SetupStepScreen({ step }: { readonly step: SetupStep }) {
   const router = useRouter();
   const read = useSetupPlace();
-  const finish = useFinishSetup();
+  const finish = useFinishSetup(read);
   const at = read.steps.indexOf(step);
   useLivePlace(step);
 
@@ -440,7 +480,6 @@ export function SetupStepScreen({ step }: { readonly step: SetupStep }) {
 
   if (at < 0) return <Redirect href="/setup" />;
 
-  // Note that the next step is read at the press, because Welcome's next step differs by audience and the one just picked is written but not yet read back.
   const forward = () => {
     const next = read.latestSteps()[at + 1];
 
@@ -454,6 +493,8 @@ export function SetupStepScreen({ step }: { readonly step: SetupStep }) {
   switch (step) {
     case SETUP_STEP.WELCOME:
       return <WelcomeStep {...props} />;
+    case SETUP_STEP.JOINING:
+      return <JoiningStep {...props} />;
     case SETUP_STEP.SURVEY:
       return <SurveyStep {...props} />;
     case SETUP_STEP.TEAM:

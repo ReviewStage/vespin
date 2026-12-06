@@ -12,6 +12,7 @@ import {
   ASSISTANT_MESSAGE_METADATA,
   type AssistantMessageMetadata,
   isRecord,
+  isWireArray,
   isWireString,
   MESSAGE_ROLE,
   SCHEMA_REFUSAL,
@@ -82,7 +83,7 @@ function withoutRetiredToolParts(
   tools: ToolSet,
 ): UnparsedWireValue[] {
   return messages.map((message) => {
-    if (!isRecord(message) || !Array.isArray(message.parts)) return message;
+    if (!isRecord(message) || !isWireArray(message.parts)) return message;
     const parts = message.parts.filter((part) => !namesRetiredTool(part, tools));
 
     return parts.length === message.parts.length ? message : { ...message, parts };
@@ -94,7 +95,7 @@ function unregisteredToolPart(
   tools: ToolSet,
 ): SchemaPath | undefined {
   for (const [messageIndex, message] of messages.entries()) {
-    if (!isRecord(message) || !Array.isArray(message.parts)) continue;
+    if (!isRecord(message) || !isWireArray(message.parts)) continue;
 
     for (const [partIndex, part] of message.parts.entries()) {
       if (!isRecord(part) || !isWireString(part.type)) continue;
@@ -193,7 +194,7 @@ export function readStoredUIMessagesEither(
   tools: ToolSet,
   unregistered: UnregisteredToolPart = UNREGISTERED_TOOL_PART.REFUSE,
 ): Effect.Effect<Result.Result<StoredUIMessage[], SchemaRefusalError>> {
-  if (!Array.isArray(rows)) return Effect.succeed(refuse(SCHEMA_REFUSAL.MALFORMED, []));
+  if (!isWireArray(rows)) return Effect.succeed(refuse(SCHEMA_REFUSAL.MALFORMED, []));
 
   if (rows.length === 0) return Effect.succeed(Result.succeed([]));
   const storedRow = unregistered === UNREGISTERED_TOOL_PART.DROP;

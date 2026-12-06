@@ -4,7 +4,12 @@ import { TASK_REGION } from "@repo/features/tasks-model";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { SETTINGS_PAGE_TITLE } from "@repo/settings/settings-views";
 import type { StripTab } from "@repo/ui/tab-strip-model";
-import { type HistoryLocation, type RouterHistory, useRouter } from "@tanstack/react-router";
+import {
+  type HistoryLocation,
+  type RouterHistory,
+  useRouter,
+  useRouterState,
+} from "@tanstack/react-router";
 import { useMemo, useSyncExternalStore } from "react";
 import { adminLinkFields, adminViewWords } from "../admin/routing.js";
 import {
@@ -494,11 +499,7 @@ export const ROUTED_PLACE = {
     claims: everyAddress,
     gate: (params, access) =>
       params.workspace === undefined ? access.inbox : inboxRouteStands(params.workspace, access),
-    stillThere: (params, search, there) => {
-      const narrowed = params.taskId ?? search.get("task") ?? undefined;
-
-      return narrowed === undefined || there.taskStands(narrowed);
-    },
+    stillThere: () => true,
     binding: PLACE_BINDING.KEPT,
     overThePlan: true,
     inTaskPlace: true,
@@ -506,23 +507,19 @@ export const ROUTED_PLACE = {
     title: (tasks, under, views) => {
       if (!views.inbox.open) return under();
       const holder = listedChoiceTask(views.inbox.chosen, tasks);
-      const detail = taskName(tasks, holder) ?? taskName(tasks, views.inbox.narrowed);
+      const detail = taskName(tasks, holder);
 
       return { label: INBOX_WORDS, detail };
     },
     named: (params, search, { itemTask }) => {
       const holder = params.itemId === undefined ? undefined : itemTask(params.itemId);
-      const narrowed = params.taskId ?? search.get("task") ?? undefined;
 
-      return { kind: NAMED_STEP.INBOX, taskId: holder ?? narrowed, itemId: params.itemId };
+      return { kind: NAMED_STEP.INBOX, taskId: holder, itemId: params.itemId };
     },
     links: ({ tasks, rows, views, at, listed, under }) => {
       if (!views.inbox.open) return under();
 
-      const inboxPlace: LinkDestination =
-        at.inboxTask === undefined
-          ? { kind: LINK_DESTINATION.INBOX }
-          : { kind: LINK_DESTINATION.INBOX, taskId: at.inboxTask };
+      const inboxPlace: LinkDestination = { kind: LINK_DESTINATION.INBOX };
 
       const inbox = stepLink(inboxPlace, LINK_THING.INBOX, listed);
 
@@ -654,6 +651,28 @@ function useHistoryLocation(): HistoryLocation {
   const { history } = useRouter();
 
   return useSyncExternalStore(history.subscribe, () => entryOf(history));
+}
+
+function sameRouteIds(
+  shown: readonly { readonly routeId: string }[],
+  asked: readonly { readonly routeId: string }[],
+): boolean {
+  return (
+    shown.length === asked.length &&
+    shown.every((match, at) => match.routeId === asked[at]?.routeId)
+  );
+}
+
+export function useRoutesLeft(): boolean {
+  const router = useRouter();
+
+  const shown = useRouterState({
+    select: (state) => (state.status === "pending" ? state.matches : undefined),
+  });
+
+  const { pathname } = useHistoryLocation();
+
+  return shown !== undefined && !sameRouteIds(shown, matchesAt(router, pathname));
 }
 
 export interface WindowPlace {

@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Option, Schedule, type Scope } from "effect";
+import { Context, Duration, Effect, Schedule, type Scope } from "effect";
 import type { WebSocket } from "ws";
 import {
   type CommandAsk,
@@ -19,7 +19,6 @@ import {
   type SandboxRunning,
   type SandboxSession,
   type SandboxTarget,
-  type SandboxUser,
   UP_STATUSES,
 } from "./vocabulary.js";
 
@@ -91,11 +90,6 @@ export interface SandboxService {
   readonly touch: (name: string, bound?: TouchBound) => Effect.Effect<boolean, SandboxError>;
 }
 
-/**
- * How far a touch keeps a running session up: `SANDBOX_IDLE` from now, or on to `until` where that
- * is later, and only where the session would end within `endingWithin` ms, where named. A touch
- * never pulls a session's end in, and answers whether it pushed it on.
- */
 export interface TouchBound {
   readonly until?: number;
   readonly endingWithin?: number;
@@ -154,58 +148,7 @@ export const touchedWhileOpen = (
     ),
   );
 
-export interface DriveFill {
-  readonly name: string;
-  readonly drive: string;
-  readonly at: string;
-  readonly image: string;
-  readonly vcpus?: number;
-  readonly tags?: Readonly<Record<string, string>>;
-  readonly user?: SandboxUser;
-}
-
-export const filledDrive = <E, R>(
-  ask: DriveFill,
-  steps: (running: SandboxRunning) => Effect.Effect<void, E, R>,
-) =>
-  Effect.gen(function* () {
-    const sandbox = yield* Sandbox;
-
-    const created = yield* sandbox
-      .create({
-        name: ask.name,
-        from: { image: ask.image },
-        drive: { fill: ask.drive, at: ask.at },
-        tags: ask.tags ?? {},
-        ...(ask.vcpus === undefined ? undefined : { vcpus: ask.vcpus }),
-        ...(ask.user === undefined ? undefined : { user: ask.user }),
-        env: {},
-      })
-      .pipe(
-        Effect.map(Option.some),
-        Effect.catchTag("SandboxNameTaken", () => Effect.succeed(Option.none<OpenedSandbox>())),
-      );
-
-    if (Option.isNone(created)) return false;
-    const running = { name: ask.name, running: created.value.running };
-    yield* Effect.gen(function* () {
-      yield* touchSandbox(ask.name).pipe(
-        Effect.delay(SANDBOX_TOUCH_EVERY),
-        Effect.forever,
-        Effect.forkScoped,
-      );
-      yield* steps(running);
-    }).pipe(
-      Effect.scoped,
-      Effect.tapError(() => Effect.ignore(sandbox.stop(running))),
-    );
-    yield* sandbox.stop(running);
-    yield* sandbox.delete(ask.name);
-
-    return true;
-  }).pipe(Effect.withSpan("web/fillDrive"));
-
-export const deletedFilledDrive = (fill: Pick<DriveFill, "name" | "drive">) =>
+export const deletedFilledDrive = (fill: { readonly name: string; readonly drive: string }) =>
   Effect.gen(function* () {
     const sandbox = yield* Sandbox;
     const found = yield* sandbox.get(fill.name);

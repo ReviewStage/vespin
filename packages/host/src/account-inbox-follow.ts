@@ -32,6 +32,7 @@ import {
 import { answeredCollection, rowsOf } from "./live-collection.js";
 import {
   confirmWrite,
+  firstRead,
   followTakingRows,
   LIVE_STATE,
   type LiveFailure,
@@ -42,7 +43,6 @@ import {
 
 const IDLE = Duration.seconds(30);
 
-/** How often at most the account's answer is written to disk while it moves, in milliseconds; the latest is written again as its follow is let go. */
 const KEEP_EVERY_MILLIS = 10_000;
 
 type AnsweredPart = Exclude<
@@ -81,30 +81,15 @@ export interface AccountInboxDependencies {
   readonly pool: EntityPool;
   readonly inboxKeeping?: InboxKeeping;
   readonly accountWide: AccountWideReads;
-  /** Where the account's last answer is kept on its disk for the next launch (`keptAccountInbox`); none keeps it in memory alone. */
   readonly kept?: HeldKept<string, AccountInboxAnswer> | undefined;
 }
 
-/**
- * The account inbox's follows, one a reader, each let go a while after its
- * last holder leaves, and the last answer each told, which outlives its
- * follow: in memory for this process, and on the account's disk for the
- * next launch, where it is kept.
- */
 export interface AccountInboxes {
   readonly standings: RcMap.RcMap<string, Standing>;
-  /** The last answer `userId`'s follow told: this process's, else the one its disk kept; none where neither. */
   readonly held: (userId: string) => Effect.Effect<AccountInboxAnswer | undefined>;
-  /** Lets go of the answers held in memory, as a sign-out asks; the disk's go with the account's folder. */
   readonly forget: Effect.Effect<void>;
 }
 
-/**
- * The account inbox's last answer kept in `store`, one reader's alone,
- * since each account keeps a store of its own. Note that a build that
- * changes the answer's shape moves `version`, so a kept answer it cannot
- * read is none and the follow waits on the service as before.
- */
 export function keptAccountInbox(store: HeldKeptStore): HeldKept<string, AccountInboxAnswer> {
   return keptHeld(store, {
     read: "account-inbox",
@@ -134,11 +119,6 @@ function answersOf(rows: AccountInboxLiveRows): Stream.Stream<AccountInboxAnswer
   );
 }
 
-/**
- * A kept answer as it stands now and as each of its failed runs ages past
- * the window, so one kept on an earlier day never draws a failure the
- * service would no longer answer, however long the service stays silent.
- */
 export function keptAnswers(kept: AccountInboxAnswer): Stream.Stream<AccountInboxAnswer> {
   return Stream.unwrap(
     Effect.map(Clock.currentTimeMillis, (at) => {
@@ -236,7 +216,6 @@ export function accountInboxes(
     const keptAt = new Map<string, number>();
     let session = 0;
 
-    // Note that the disk is written at most every few seconds while the answer moves, and the latest as the follow is let go, so a busy inbox asks SQLite little; and that a follow opened before a sign-out keeps nothing after it, so no answer lands in the next account's store.
     const keeper = (): Keeper => {
       const opened = session;
 
@@ -278,7 +257,6 @@ export function accountInboxes(
   });
 }
 
-/** Keeps `answer` as `userId`'s last, on disk too where it is `now` or the last write was a while ago. */
 type Keeper = (userId: string, answer: AccountInboxAnswer, now: boolean) => Effect.Effect<void>;
 
 function standingInboxes(
@@ -291,7 +269,7 @@ function standingInboxes(
     lookup: (userId: string) =>
       Effect.gen(function* () {
         const kept = keeper();
-        const first = yield* dependencies.seal(userId, false, undefined, true);
+        const first = yield* firstRead(dependencies.seal(userId, false, undefined, true));
 
         if ("failure" in first) return { kind: LIVE_STATE.BROKEN } as const;
         const inbox = yield* SubscriptionRef.make<AccountInboxState>({ kind: LIVE_STATE.WAITING });
@@ -366,7 +344,7 @@ function standingInboxes(
         const follow = followTakingRows<AnsweredPart, AccountInboxLiveRows>(
           {
             poll: (after) => dependencies.seal(userId, true, after),
-            heldOn: heldOnOf(first.queries),
+            heldOn: heldOnOf(first.peek().queries),
             onTxWait: (handed) => {
               wait = handed;
             },

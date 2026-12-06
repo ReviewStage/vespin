@@ -1,6 +1,12 @@
 import { MemoryPublisher } from "@orpc/publisher/memory";
 import type { TaskListParts } from "@repo/features/tasks-view";
-import { type AppStateSnapshot, appStateDelivery, taskListDelivery } from "../app-state.js";
+import {
+  type AppStateSnapshot,
+  appStateDelivery,
+  pagedTaskListDelivery,
+  type TaskListPaged,
+  type TaskListRowsWanted,
+} from "../app-state.js";
 import {
   type EventPushName,
   PUSH,
@@ -8,6 +14,7 @@ import {
   type PushEvent,
   type PushPayload,
 } from "../contract/index.js";
+import { type TaskListPages, taskListPages } from "../task-list-pages.js";
 import { actPort } from "./base.js";
 
 const PUSHED = "pushed";
@@ -27,8 +34,10 @@ interface Handed {
 
 interface WindowStream {
   readonly publisher: MemoryPublisher<{ [PUSHED]: Queued }>;
+  readonly pages: () => TaskListPages;
   unsent: Handed | undefined;
   sent: Handed | undefined;
+  shown: TaskListPaged | undefined;
   marked: boolean;
   held: boolean;
 }
@@ -45,9 +54,11 @@ function takeUnsent(stream: WindowStream): PushEvent | undefined {
 
   if (latest === undefined) return undefined;
   const { document, taskList } = latest;
-  const rows = taskListDelivery(stream.sent?.taskList, taskList, document.version);
+  const shown = stream.pages().shown(taskList, document.tasks.listStatus);
+  const rows = pagedTaskListDelivery(stream.shown, shown, document.version);
   const delivery = appStateDelivery(stream.sent?.document, document, rows);
   stream.sent = latest;
+  stream.shown = shown;
 
   return delivery === undefined ? undefined : { push: PUSH.APP_STATE, payload: delivery };
 }
@@ -59,6 +70,21 @@ function offerEvent(stream: WindowStream, event: EventPush): void {
   void stream.publisher.publish(PUSHED, event);
 }
 
+function offerAgain(stream: WindowStream): void {
+  stream.unsent ??= stream.sent;
+
+  if (!stream.held) mark(stream);
+}
+
+function takeRead(stream: WindowStream, read: Handed, shown: TaskListPaged): void {
+  stream.sent = read;
+  stream.shown = shown;
+
+  if (stream.unsent !== undefined && stream.unsent.document.version <= read.document.version) {
+    stream.unsent = undefined;
+  }
+}
+
 function offerDocument(stream: WindowStream, document: Handed): void {
   stream.unsent = document;
 
@@ -68,6 +94,17 @@ function offerDocument(stream: WindowStream, document: Handed): void {
 export class WindowPushes<Sender = unknown> {
   readonly #windows = new Map<Sender, Set<WindowStream>>();
   readonly #held = new Set<Sender>();
+  readonly #pages = new Map<Sender, TaskListPages>();
+
+  #pagesOf(sender: Sender): TaskListPages {
+    const held = this.#pages.get(sender);
+
+    if (held !== undefined) return held;
+    const pages = taskListPages();
+    this.#pages.set(sender, pages);
+
+    return pages;
+  }
 
   push<Name extends EventPushName>(
     sender: Sender,
@@ -95,6 +132,27 @@ export class WindowPushes<Sender = unknown> {
     return true;
   }
 
+  readWhole(sender: Sender, document: AppStateSnapshot, taskList: TaskListParts): TaskListPaged {
+    const shown = this.#pagesOf(sender).shown(taskList, document.tasks.listStatus);
+    const newest = [...(this.#windows.get(sender) ?? [])].at(-1);
+
+    if (newest !== undefined) takeRead(newest, { document, taskList }, shown);
+
+    return shown;
+  }
+
+  askPage(sender: Sender, ask: number): void {
+    this.#pagesOf(sender).askPage(ask);
+
+    for (const stream of this.#windows.get(sender) ?? []) offerAgain(stream);
+  }
+
+  wantRows(sender: Sender, ask: number, wanted: TaskListRowsWanted): void {
+    this.#pagesOf(sender).want(ask, wanted);
+
+    for (const stream of this.#windows.get(sender) ?? []) offerAgain(stream);
+  }
+
   holdState(sender: Sender, held: boolean): void {
     if (held) this.#held.add(sender);
     else if (!this.#held.delete(sender)) return;
@@ -112,9 +170,11 @@ export class WindowPushes<Sender = unknown> {
 
   stream(sender: Sender, signal: AbortSignal | undefined): AsyncIteratorObject<PushEvent> {
     const stream: WindowStream = {
+      pages: () => this.#pagesOf(sender),
       publisher: new MemoryPublisher<{ [PUSHED]: Queued }>({ maxBufferedEvents: UNBOUNDED }),
       unsent: undefined,
       sent: undefined,
+      shown: undefined,
       marked: false,
       held: this.#held.has(sender),
     };
@@ -126,7 +186,9 @@ export class WindowPushes<Sender = unknown> {
     const close = () => {
       if (!streams.delete(stream)) return;
 
-      if (streams.size === 0 && this.#windows.get(sender) === streams) this.#windows.delete(sender);
+      if (streams.size > 0 || this.#windows.get(sender) !== streams) return;
+      this.#windows.delete(sender);
+      this.#pages.delete(sender);
     };
 
     signal?.addEventListener("abort", close, { once: true });

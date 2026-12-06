@@ -3,7 +3,7 @@ import { managerFaceSchema } from "@repo/features/manager-face";
 import { managerOfAgent } from "@repo/features/manager-of-agent";
 import { pushEnvironmentSchema, pushNotifySchema } from "@repo/features/push-device-wire";
 import { TURN_STATUS } from "@repo/wire";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
@@ -36,6 +36,7 @@ const LiveActivityPhoneSchema = Schema.Struct({
   startedAt: Schema.NullOr(InstantColumnSchema),
   sentAt: Schema.NullOr(InstantColumnSchema),
   sentState: Schema.NullOr(Schema.String),
+  refreshDueAt: Schema.NullOr(InstantColumnSchema),
 });
 
 export type LiveActivityPhone = typeof LiveActivityPhoneSchema.Type;
@@ -57,6 +58,11 @@ const SeenManagerSchema = Schema.Struct({
 });
 
 export type SeenManager = typeof SeenManagerSchema.Type;
+
+export interface OverdueMember {
+  readonly userId: string;
+  readonly dueAt: Date;
+}
 
 export interface LiveActivityPush {
   readonly sentAt: Date;
@@ -284,6 +290,7 @@ const findOwnActivities = SqlSchema.findAll({
           startedAt: liveActivity.startedAt,
           sentAt: liveActivity.sentAt,
           sentState: liveActivity.sentState,
+          refreshDueAt: liveActivity.refreshDueAt,
         })
         .from(liveActivity)
         .innerJoin(pushDevice, eq(pushDevice.id, liveActivity.pushDeviceId))
@@ -321,6 +328,46 @@ const takeStandingMembers = SqlSchema.findAll({
         )
         .returning({ userId: pushDevice.userId }),
     ),
+});
+
+const updateOwnRefreshDue = SqlSchema.findAll({
+  Request: Schema.Struct({
+    ...OwnRowSchema.fields,
+    read: Schema.NullOr(Schema.Date),
+    dueAt: Schema.NullOr(Schema.Date),
+  }),
+  Result: ClaimedRowSchema,
+  execute: ({ userId, pushDeviceId, read, dueAt }) =>
+    Database.use((db) =>
+      db
+        .update(liveActivity)
+        .set({ refreshDueAt: dueAt })
+        .where(
+          and(
+            ownRow(userId, pushDeviceId),
+            read === null ? isNull(liveActivity.refreshDueAt) : eq(liveActivity.refreshDueAt, read),
+          ),
+        )
+        .returning({ pushDeviceId: liveActivity.pushDeviceId }),
+    ),
+});
+
+const findOverdueMembers = SqlSchema.findAll({
+  Request: Schema.Struct({ before: Schema.Date, limit: Schema.Int }),
+  Result: Schema.Struct({ userId: Schema.String, dueAt: InstantColumnSchema }),
+  execute: ({ before, limit }) =>
+    Database.use((db) => {
+      const dueAt = sql<Date>`min(${liveActivity.refreshDueAt})`.mapWith(liveActivity.refreshDueAt);
+
+      return db
+        .select({ userId: pushDevice.userId, dueAt })
+        .from(liveActivity)
+        .innerJoin(pushDevice, eq(pushDevice.id, liveActivity.pushDeviceId))
+        .where(lte(liveActivity.refreshDueAt, before))
+        .groupBy(pushDevice.userId)
+        .orderBy(asc(dueAt))
+        .limit(limit);
+    }),
 });
 
 const findRunningAgentTurns = SqlSchema.findAll({
@@ -559,4 +606,22 @@ export function listLiveActivityMembers(limit: number): LiveActivityEffect<reado
 
     return [...new Set(rows.map((row) => row.userId))];
   });
+}
+
+export function recordLiveActivityRefreshDue(
+  userId: string,
+  pushDeviceId: string,
+  due: { readonly read: Date | null; readonly dueAt: Date | null },
+): LiveActivityEffect<boolean> {
+  return Effect.map(
+    updateOwnRefreshDue({ userId, pushDeviceId, ...due }),
+    (rows) => rows.length > 0,
+  );
+}
+
+export function listOverdueLiveActivityMembers(
+  before: Date,
+  limit: number,
+): LiveActivityEffect<readonly OverdueMember[]> {
+  return findOverdueMembers({ before, limit });
 }

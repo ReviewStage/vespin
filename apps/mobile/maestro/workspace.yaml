@@ -4,8 +4,12 @@ appId: dev.vespin.ios
     clearState: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher-shown.yaml
@@ -22,22 +26,26 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - takeScreenshot: workspace-menu
 - tapOn: "Relay, 6 members"
-- assertNotVisible: "Recorded the invite flow"
+- assertNotVisible: "Release manager"
 - waitForAnimationToEnd
 - takeScreenshot: workspace-switched
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - assertNotVisible: "Weekly digest email"
 - stopApp
 - launchApp:
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000
-- assertNotVisible: "Recorded the invite flow"
+- assertNotVisible: "Release manager"
 - runFlow:
     file: subflows/switcher.yaml
 - tapOn: "New workspace"
@@ -59,4 +67,4 @@ appId: dev.vespin.ios
     file: subflows/tab.yaml
     env:
       TAB: Inbox
-- assertVisible: "Recorded the invite flow"
+- assertVisible: "Inbox [1-9][0-9]*"

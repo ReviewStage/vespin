@@ -38,6 +38,7 @@ import {
   webContents,
 } from "electron";
 import { type ReportHandlers, registerBridgeHost } from "../bridge-host";
+import { appNotificationSettings } from "../native/app-bundle";
 import { installCli } from "../native/cli-install";
 import { photoAsJpeg } from "../native/mac-photo";
 import { readMacResources } from "../native/mac-resources";
@@ -54,6 +55,8 @@ import { macTerminalProcedures } from "./mac-terminal-acts";
 import { whenPageGone } from "./page-gone";
 import { updateProcedures } from "./update-acts";
 import { windowSurfaceProcedures, windowSurfaceReports } from "./window-surface";
+
+const MORE_PAGES = { taskListMore: true } as const;
 
 function portTo<Ticket, Outbound>(channel: string) {
   return (sender: WebContents, ticket: Ticket) => {
@@ -172,6 +175,9 @@ export function registerDesktopIpc(services: DesktopServices): void {
       tellHandoff: services.handoff.tell,
       tellVoiceCall: windows.tellVoiceCall,
       pressVoiceCall: windows.pressVoiceCall,
+      permissionGuide: windows.permissionGuide,
+      notificationPrompt: windows.notificationPrompt,
+      notificationSettingsUrl: appNotificationSettings,
       saveFile: async (sender, name, text) => {
         const window = BrowserWindow.fromWebContents(sender);
         const options = { defaultPath: name };
@@ -192,8 +198,9 @@ export function registerDesktopIpc(services: DesktopServices): void {
   const reports: ReportHandlers = {
     ...windowSurfaceReports({ recordProductEvent }),
     reportOnline: (_context, online) => services.tellOnline(online),
+    pageTaskList: (context, ask) => windowPushes.askPage(context.sender, ask),
+    wantTaskListRows: (context, ask, wanted) => windowPushes.wantRows(context.sender, ask, wanted),
     notifyReady: async (context) => {
-      // Note that only a panel's first frame is heard: the call window shows itself on its own terms.
       if (!panels.owns(context.sender)) return;
       panels.drawn(context.sender);
       endLaunchTrace();
@@ -261,7 +268,16 @@ export function registerDesktopIpc(services: DesktopServices): void {
       await run(operator.readBootstrap());
       native.refreshMicrophoneStatus();
 
-      return { ...windows.appStateFor(sender), taskList: state.taskList() };
+      const document = windows.appStateFor(sender);
+      const taskList = windows.taskListFor(sender);
+      const shown = windowPushes.readWhole(sender, document, taskList);
+
+      return {
+        ...document,
+        taskList: shown.parts,
+        ...(shown.more ? MORE_PAGES : undefined),
+        ...(shown.answered > 0 ? { taskListAnswered: shown.answered } : undefined),
+      };
     },
   });
 }

@@ -45,6 +45,7 @@ export function heldMachineAsks(
           pool: dependencies.pool,
           kind: MACHINE_ASK,
           endsFollow: () => false,
+          beside: () => undefined,
           draw: (rows) => machineAsksOfLiveRows(rows),
         },
         answers,

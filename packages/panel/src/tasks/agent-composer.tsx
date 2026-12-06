@@ -16,10 +16,10 @@ import { harnessOfProvider } from "@repo/features/harness-spec";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
-  isSlashCommand,
-  leadingCommand,
+  commandLine,
   SLASH_COMMAND,
   type SlashCommand,
+  typedCommand,
 } from "@repo/features/slash-command";
 import type { ShortcutChord } from "@repo/settings/shortcuts";
 import { type ComposerNote, type ComposerRefusal, NOTE_LINE_LOOK, NoteLine } from "@repo/ui";
@@ -44,13 +44,7 @@ import { PANEL_SPAN } from "../panel-spans.js";
 import type { AgentModeControl } from "./agent-approvals.js";
 import { AgentContextRing, ContextRingIcon } from "./agent-context.js";
 import { contextHint } from "./agent-context-model.js";
-import {
-  ARCHIVED_AGENT_WORDS,
-  noteWhileOffline,
-  paidByOf,
-  planNameOf,
-  providerOf,
-} from "./agent-model.js";
+import { noteWhileOffline, paidByOf, planNameOf, providerOf } from "./agent-model.js";
 import { AgentModelChip } from "./agent-model-chip.js";
 import { PayerValue, usePayerPlan } from "./agent-payer.js";
 import { type AgentServersControl, serversMenuPanel } from "./agent-servers.js";
@@ -124,6 +118,7 @@ export function ComposerCard({
 }
 
 interface ComposerAnswer {
+  readonly over?: ReactNode;
   readonly question: ReactNode;
   readonly under: ReactNode;
   readonly sendable: boolean;
@@ -138,7 +133,6 @@ export interface ComposerQueueing {
   readonly onQueue: () => void;
   readonly editing: boolean;
   readonly onSave: () => void;
-  /** Steers the queued message being edited; none while it may not go now (`queuedMayGoNow`). */
   readonly onSteer: (() => void) | undefined;
   readonly onCancel: () => void;
 }
@@ -173,6 +167,7 @@ export function AgentComposer({
   inPlace = false,
   takesFiles = true,
   wording,
+  sendSays,
   maxLength = AGENT_BOUNDS.MAX_MESSAGE_CHARS,
   tools,
   actions,
@@ -185,11 +180,11 @@ export function AgentComposer({
   listSide = MENTION_MENU_SIDE.ABOVE,
   queueing,
   answer,
-  onUnarchive,
   mode,
   approvalsWaiting = 0,
   onClear,
   startsGoal = false,
+  pooledAs,
 }: {
   agentId?: string | undefined;
   talksIn?: string | null | undefined;
@@ -220,6 +215,7 @@ export function AgentComposer({
   takesFiles?: boolean;
   inPlace?: boolean;
   wording?: ComposerWords | undefined;
+  sendSays?: string | undefined;
   maxLength?: number;
   tools?: ((narrow: boolean) => ReactNode) | undefined;
   actions?: ((narrow: boolean) => ReactNode) | undefined;
@@ -232,10 +228,10 @@ export function AgentComposer({
   listSide?: MentionMenuSide;
   queueing?: ComposerQueueing | undefined;
   answer?: ComposerAnswer | undefined;
-  onUnarchive?: (() => void | Promise<void>) | undefined;
   mode?: AgentModeControl | undefined;
   approvalsWaiting?: number;
   onClear?: (() => Promise<boolean>) | undefined;
+  pooledAs?: string | undefined;
   startsGoal?: boolean | undefined;
 }): React.JSX.Element {
   const connected = useConnected();
@@ -314,6 +310,7 @@ export function AgentComposer({
     keywords,
     servers: {
       statuses,
+      workspaceId: servers?.workspaceId,
       place: {
         disabled: servers?.disabled ?? [],
         handed: steers ? SERVER_HANDED.STEERS : SERVER_HANDED.OPENS,
@@ -326,6 +323,7 @@ export function AgentComposer({
     takesFocus,
     focusedByOwner,
     keystrokeSpan: answer === undefined ? undefined : PANEL_SPAN.KEYSTROKE_INBOX_ANSWER,
+    pooledAs,
   });
 
   const talk = useAgentTalk(
@@ -392,7 +390,7 @@ export function AgentComposer({
             remedyWords === undefined || retriesBesideRemedy(sendNote) ? composer.retry : undefined,
         });
 
-  const sendLabel = wording?.send ?? BUTTON.SEND;
+  const sendLabel = sendSays ?? wording?.send ?? BUTTON.SEND;
 
   const refocus = useRef(false);
   const [sends, setSends] = useState(0);
@@ -450,13 +448,10 @@ export function AgentComposer({
   const runCommand = (name: SlashCommand, chosen: boolean) => {
     switch (name) {
       case SLASH_COMMAND.COMPACT:
-      case SLASH_COMMAND.GOAL: {
-        const after = leadingCommand(words.get())?.words ?? "";
-
-        if (chosen) editor.current?.replace(`/${name} ${after}`);
+      case SLASH_COMMAND.GOAL:
+        if (chosen) editor.current?.replace(commandLine(name, words.get()));
 
         return;
-      }
 
       case SLASH_COMMAND.MODEL:
         editor.current?.clear();
@@ -482,28 +477,8 @@ export function AgentComposer({
     }
   };
 
-  const typedCommand = (): SlashCommand | undefined => {
-    if (editingQueued) return undefined;
-    const typed = leadingCommand(words.get());
-
-    if (typed === undefined || !isSlashCommand(typed.name)) return undefined;
-
-    switch (typed.name) {
-      case SLASH_COMMAND.MODEL:
-        return reach.model ? typed.name : undefined;
-      case SLASH_COMMAND.COMPACT:
-      case SLASH_COMMAND.GOAL:
-        return undefined;
-      case SLASH_COMMAND.CLEAR:
-      case SLASH_COMMAND.NEW:
-        return reach.session && typed.words === "" ? typed.name : undefined;
-      default:
-        return absurd(typed.name);
-    }
-  };
-
   const submit = () => {
-    const command = typedCommand();
+    const command = editingQueued ? undefined : typedCommand(words.get(), reach);
 
     if (command !== undefined) return runCommand(command, false);
 
@@ -595,6 +570,7 @@ export function AgentComposer({
       inPlace={inPlace}
       {...files.drop.target}
     >
+      {answer?.over}
       <MessageBox
         box={box}
         className={closed ? "opacity-60" : answer === undefined ? undefined : "inbox-answer"}
@@ -658,19 +634,7 @@ export function AgentComposer({
             ? { label: BUTTON.STOP, onStop: stop, busy: stopping, busyLabel: BUTTON.STOPPING }
             : undefined
         }
-        notes={[
-          answer?.note,
-          onUnarchive === undefined
-            ? undefined
-            : {
-                ...refusedNote(ARCHIVED_AGENT_WORDS.NOTE),
-                remedy: {
-                  label: ARCHIVED_AGENT_WORDS.UNARCHIVE,
-                  onClick: () => void onUnarchive(),
-                },
-              },
-          boxNote,
-        ]}
+        notes={[answer?.note, boxNote]}
       />
       {answer?.under}
     </ComposerCard>

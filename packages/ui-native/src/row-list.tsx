@@ -72,7 +72,6 @@ import {
   useScaledSize,
 } from "./accessibility.js";
 import { type ListScopes, ScopeControl } from "./button.js";
-import { FloatingRoomRow } from "./floating-action.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
@@ -118,6 +117,7 @@ import {
   ROW_INSET,
   ROW_MIN_HEIGHT,
   SPACE,
+  SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
@@ -144,7 +144,7 @@ export const SECTION_LOOK = {
 export type SectionLook = (typeof SECTION_LOOK)[keyof typeof SECTION_LOOK];
 
 const HEADER_VERTICAL = {
-  [SECTION_LOOK.CAPTION]: SPACE.ROW,
+  [SECTION_LOOK.CAPTION]: SPACE_OFF_GRID.S2_5,
   [SECTION_LOOK.GROUP]: ROW_INSET.VERTICAL,
 } as const satisfies Record<SectionLook, number>;
 
@@ -416,7 +416,6 @@ export function RowList({
                   </RowChoosingContext>
                 </RowSearchedContext>
                 {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
-                <FloatingRoomRow />
               </RowSidebarPickedContext>
             </RowSelectedContext>
           </RowOpenContext>
@@ -446,6 +445,26 @@ export function PartedSections({ children }: { readonly children: ReactNode }) {
       {section}
     </SectionPartedContext>
   ));
+}
+
+export function SidebarRule() {
+  const colors = useColors();
+  const inset = useRowInset();
+
+  return (
+    <VStack
+      spacing={0}
+      modifiers={[
+        frame({ maxWidth: Number.POSITIVE_INFINITY }),
+        listRowInsets({ leading: inset.margin, trailing: inset.margin, top: 0, bottom: 0 }),
+        listRowBackground("clear"),
+        listRowSeparator("hidden"),
+        accessibilityHidden(true),
+      ]}
+    >
+      <Divider modifiers={[overlay({ color: colors.CHIP_EDGE_STRONG })]} />
+    </VStack>
+  );
 }
 
 type RowForEachProps<Item> = {
@@ -603,7 +622,7 @@ function GroupHeader({
   const group = look === SECTION_LOOK.GROUP;
   const leadColumn = sidebar && ownColumn !== undefined ? LEAD_COLUMN.SIDEBAR : ownColumn;
   const chevron = useScaledSize(MARK_SIZE.FOLD);
-  const leadSize = group ? MARK_SIZE.SECTION_GLYPH : (leadColumn?.mark ?? MARK_SIZE.GLYPH - 2);
+  const leadSize = group ? MARK_SIZE.SECTION_GLYPH : (leadColumn?.mark ?? MARK_SIZE.INLINE_GLYPH);
   const glyphSize = useScaledSize(leadSize);
   const leadWidth = useScaledSize(leadColumn?.width ?? MARK_SIZE.LEAD);
   const rolling = useRollingCount(progress === undefined ? (count ?? 0) : progressKey(progress));
@@ -698,7 +717,7 @@ function GroupHeader({
   if (stacked && !sidebar) {
     const under =
       leadColumn !== undefined
-        ? leadWidth + SPACE.ROW
+        ? leadWidth + SPACE_OFF_GRID.S2_5
         : lead === null
           ? 0
           : glyphSize + GLYPH_GAP.REGULAR;
@@ -708,10 +727,10 @@ function GroupHeader({
     return (
       <VStack
         alignment="leading"
-        spacing={SPACE.TIGHT}
+        spacing={SPACE.S1}
         modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }), ...whole]}
       >
-        <HStack spacing={leadColumn === undefined ? GLYPH_GAP.REGULAR : SPACE.ROW}>
+        <HStack spacing={leadColumn === undefined ? GLYPH_GAP.REGULAR : SPACE_OFF_GRID.S2_5}>
           {leadColumn === undefined ? (
             lead
           ) : (
@@ -739,14 +758,14 @@ function GroupHeader({
 
   return (
     <HStack spacing={GLYPH_GAP.REGULAR} modifiers={whole}>
-      <HStack spacing={leadColumn === undefined ? GLYPH_GAP.REGULAR : SPACE.ROW}>
+      <HStack spacing={leadColumn === undefined ? GLYPH_GAP.REGULAR : SPACE_OFF_GRID.S2_5}>
         {leadColumn === undefined ? (
           lead
         ) : (
           <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
         )}
         {countUnder ? (
-          <VStack alignment="leading" spacing={SPACE.TIGHT / 2}>
+          <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
             {words}
             {figures}
           </VStack>
@@ -882,6 +901,61 @@ function SectionWordsButton({ more }: { readonly more: SectionWordsAct }) {
         {more.label}
       </Text>
     </Button>
+  );
+}
+
+export function SectionHeadRow({
+  title,
+  count,
+  children,
+}: {
+  readonly title: string;
+  readonly count?: number | undefined;
+  readonly children?: ReactNode;
+}) {
+  const inset = useRowInset();
+  const shown = count === 0 ? undefined : count;
+
+  return (
+    <VStack
+      alignment="leading"
+      spacing={0}
+      modifiers={[
+        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+        listRowSeparator("hidden"),
+        listRowBackground("clear"),
+        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+      ]}
+    >
+      <HStack
+        modifiers={[
+          padding({
+            leading: inset.lead,
+            trailing: inset.margin,
+            vertical: HEADER_VERTICAL[SECTION_LOOK.CAPTION],
+          }),
+          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        ]}
+      >
+        <GroupHeader
+          title={title}
+          count={shown}
+          progress={undefined}
+          mark={undefined}
+          glyph={undefined}
+          glyphColor={undefined}
+          emoji={undefined}
+          repository={undefined}
+          owner={undefined}
+          leadColumn={undefined}
+          look={SECTION_LOOK.CAPTION}
+          sidebar={false}
+          folded={undefined}
+          endRoom={false}
+        />
+      </HStack>
+      {children}
+    </VStack>
   );
 }
 
@@ -1067,7 +1141,7 @@ export function ListSection({
     header === undefined || look === LIST_LOOK.DETAIL || sidebar ? (
       header
     ) : sectionLook === SECTION_LOOK.GROUP && parted ? (
-      <VStack spacing={0} modifiers={[edges, padding({ top: SPACE.SECTION })]}>
+      <VStack spacing={0} modifiers={[edges, padding({ top: SPACE_OFF_GRID.S5_5 })]}>
         <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
         <HStack modifiers={padded}>{header}</HStack>
       </VStack>

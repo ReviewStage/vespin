@@ -1,3 +1,4 @@
+import { MANAGER_THREAD_REPLIES_SHOWN } from "@repo/features/manager-threads-live";
 import {
   type NewLine,
   type NewLineMessage,
@@ -5,7 +6,7 @@ import {
   newLineAt,
 } from "@repo/features/new-line-model";
 
-export const FEED_REPLIES_SHOWN = 3;
+export const FEED_REPLIES_SHOWN = MANAGER_THREAD_REPLIES_SHOWN;
 
 export interface FeedThread<Message extends NewLineMessage> extends NewLineThread {
   readonly root: Message | undefined;
@@ -38,10 +39,10 @@ export const FEED_FOOT = { PRESS: "press", BOX: "box" } as const;
 export type FeedFoot = (typeof FEED_FOOT)[keyof typeof FEED_FOOT];
 
 export interface FeedFootStanding {
-  readonly onScreen: boolean;
+  readonly shown: boolean;
   readonly elsewhere: boolean;
 }
 
 export function feedFootOf(standing: FeedFootStanding): FeedFoot {
-  return standing.onScreen && !standing.elsewhere ? FEED_FOOT.BOX : FEED_FOOT.PRESS;
+  return standing.shown && !standing.elsewhere ? FEED_FOOT.BOX : FEED_FOOT.PRESS;
 }

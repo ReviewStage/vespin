@@ -1,15 +1,3 @@
-/**
- * preview.ts -- reaching a Preview as the test account: its origin, never production's, and the credential the check holds.
- *
- * The account is reached by a CLI access token sent as its bearer
- * (`VESPIN_E2E_TOKEN`), never printed; or, where none is set, by the vespin
- * CLI's own sign-in to the Preview, every call one `vespin api` run
- * (`cli-transport.ts`), the binary `VESPIN_E2E_CLI` names. A direct request
- * to the Preview carries Vercel's bypass header where one is set and follows
- * no redirect, so neither the token nor the bypass reaches another host.
- * Either way a 401 is marked, which the check stops on with what to do.
- */
-
 import { cliIdentity } from "@repo/credentials/cli";
 import { type CallCredential, fixedBearer, NO_CREDENTIAL } from "@repo/features";
 import { CLIENT_PLATFORM, layerNamedOnService } from "@repo/features/client-identity";
@@ -31,11 +19,6 @@ export const ENVIRONMENT = {
   GEMINI_KEY: "E2E_GEMINI_KEY",
 } as const;
 
-/**
- * The production deployment's hosts and Vercel's production aliases of it,
- * each refused with every subdomain. Note that a production deployment's own
- * hashed `*.vercel.app` address cannot be told from a Preview's by its name.
- */
 const PRODUCTION_HOSTS: readonly string[] = [
   "vespin.dev",
   "vespin.page",
@@ -47,7 +30,6 @@ const PRODUCTION_HOSTS: readonly string[] = [
   "vespin-git-main-stage-review.vercel.app",
 ];
 
-/** Hosts a fake service may stand on over plain HTTP; every other origin must be HTTPS. */
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 const HTTPS = "https:";
@@ -69,7 +51,6 @@ export type Access =
   | { readonly kind: typeof ACCESS.TOKEN; readonly secret: Redacted.Redacted }
   | { readonly kind: typeof ACCESS.CLI; readonly binary: string };
 
-/** The Preview as the check reaches it: its origin, its credential, and whether it refused that credential. */
 export interface Preview {
   readonly origin: string;
   readonly access: Access;
@@ -84,7 +65,6 @@ function refusedWords(access: Access): string {
     : `The vespin CLI is not signed in to the Preview: run vespin login --url $${ENVIRONMENT.URL}`;
 }
 
-/** The headers every direct request to the Preview carries beside the client's own. */
 function previewHeaders(bypass: Option.Option<Redacted.Redacted>) {
   return Option.match(bypass, {
     onNone: () => ({}),
@@ -92,7 +72,6 @@ function previewHeaders(bypass: Option.Option<Redacted.Redacted>) {
   });
 }
 
-/** The origin `url` names, refused where it is production's or plain HTTP beyond this machine. */
 export function previewOrigin(url: string): Effect.Effect<string, CheckFailed> {
   if (!URL.canParse(url)) {
     return Effect.fail(new CheckFailed({ message: `${ENVIRONMENT.URL} is no address.` }));
@@ -112,12 +91,10 @@ export function previewOrigin(url: string): Effect.Effect<string, CheckFailed> {
   return Effect.succeed(origin);
 }
 
-/** The credential the hosted clients send: the token as a bearer, or none where the CLI sends its own. */
 export function callCredential(access: Access): CallCredential {
   return access.kind === ACCESS.TOKEN ? fixedBearer(Redacted.value(access.secret)) : NO_CREDENTIAL;
 }
 
-/** The transport the hosted clients ask through: Fetch named as the CLI, or the CLI itself, either marking a 401. */
 export function previewHttp(preview: Preview, bypass: Option.Option<Redacted.Redacted>) {
   const headers = previewHeaders(bypass);
   const own = (url: string) => url.startsWith(`${preview.origin}/`);
@@ -149,7 +126,6 @@ export function previewHttp(preview: Preview, bypass: Option.Option<Redacted.Red
   ).pipe(Layer.provide(transport));
 }
 
-/** Fails with what to do where the Preview has refused the credential. */
 export function credentialHeld(preview: Preview): Effect.Effect<void, CheckFailed> {
   return Effect.flatMap(Ref.get(preview.refused), (refused) =>
     refused ? Effect.fail(new CheckFailed({ message: refusedWords(preview.access) })) : Effect.void,
@@ -180,14 +156,12 @@ const cliUserId = Effect.fnUntraced(function* (preview: Preview, binary: string)
   return "id" in identity ? identity.id : undefined;
 });
 
-/** Renews the CLI's sign-in where it is near its end, before calls that run side by side; nothing for a token. */
 export const signInFresh = Effect.fnUntraced(function* (preview: Preview) {
   const { access } = preview;
 
   if (access.kind === ACCESS.CLI) yield* cliUserId(preview, access.binary);
 });
 
-/** The account the credential answers for, by its user id. */
 export const accountId = Effect.fnUntraced(function* (preview: Preview) {
   const { access } = preview;
 

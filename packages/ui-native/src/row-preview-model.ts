@@ -71,7 +71,7 @@ import { CHECK_SUMMARY_LOOK } from "./pull-request-look.js";
 import { STATUS_MARK_SYMBOL } from "./status-mark-model.js";
 import type { BrandColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
-import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { TRANSCRIPT_ITEM, type TranscriptItem } from "./transcript-model.js";
@@ -163,7 +163,7 @@ export function latestStep(items: readonly TranscriptItem[]): string | undefined
   return undefined;
 }
 
-const PREVIEW_WIDTH = 340;
+const PREVIEW_WIDTH = LAYOUT_SIZE.PREVIEW_WIDTH;
 
 const PREVIEW_LINES = { PATH: 1, HEADING: 2, LINE: 2, MESSAGE: 3, STEP: 4 } as const;
 
@@ -689,7 +689,7 @@ function body(words: string, lines: number | undefined, look: PreviewLook): Prev
 }
 
 function messageNode(message: PreviewMessage, look: PreviewLook): PreviewNode {
-  return column(SPACE.TIGHT, [
+  return column(SPACE.S1, [
     row(GLYPH_GAP.REGULAR, [
       message.agent
         ? agentTile(message.harness, MARK_SIZE.WRITER, look)
@@ -784,7 +784,7 @@ function agentNodes(
 
   return [
     taskPath(facts.task, look),
-    row(SPACE.ROW, [
+    row(SPACE_OFF_GRID.S2_5, [
       agentTile(facts.harness, MARK_SIZE.AVATAR, look, facts.face),
       heading(facts.name, look),
     ]),
@@ -830,7 +830,7 @@ function countNode(count: ManagerCardCount, look: PreviewLook): PreviewNode {
   const ink =
     count.label === MANAGER_CARD_WORDS.WAITING ? look.colors.ACCENT_TEXT : look.colors.TEXT_BODY;
 
-  return row(SPACE.TIGHT + 2, [
+  return row(SPACE_OFF_GRID.S1_5, [
     {
       kind: PREVIEW_NODE.TEXT,
       words: String(count.count),
@@ -852,11 +852,11 @@ function managerNodes(
   const delegated = managerWorkingByDelegation(facts.status, facts.counts);
 
   return [
-    row(SPACE.ROW, [
+    row(SPACE_OFF_GRID.S2_5, [
       agentTile(undefined, MARK_SIZE.AVATAR, look, facts.face),
       heading(facts.name, look),
     ]),
-    row(SPACE.TIGHT + 2, [
+    row(SPACE_OFF_GRID.S1_5, [
       facts.archived
         ? undefined
         : agentStateMark(delegated ? AGENT_STATUS.RUNNING : facts.status, look),
@@ -893,7 +893,7 @@ function changedNode(
     fixed: true,
   });
 
-  return row(SPACE.TIGHT, [
+  return row(SPACE.S1, [
     count(PULL_REQUEST_WORDS.ADDED(lines.additions), look.tone(STATUS_TONE.COMPLETE)),
     count(PULL_REQUEST_WORDS.REMOVED(lines.deletions), look.tone(STATUS_TONE.DANGER)),
     files === undefined ? undefined : line(PULL_REQUEST_WORDS.ACROSS(files), look),
@@ -1028,9 +1028,9 @@ export function previewTree(preview: RowPreview, look: PreviewLook): PreviewTree
 
   return {
     width: PREVIEW_WIDTH,
-    padding: SPACE.EDGE,
+    padding: SPACE.S4,
     ground: look.colors.GROUND,
-    root: column(SPACE.ROW, nodes),
+    root: column(SPACE_OFF_GRID.S2_5, nodes),
     heard: preview.kind === ROW_PREVIEW.PULL_REQUEST ? pullRequestHeard(preview) : undefined,
   };
 }

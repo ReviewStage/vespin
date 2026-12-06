@@ -8,15 +8,17 @@ import {
   memberSearchSubject,
   rankedBySearch,
   SEARCH_FOUND_KIND,
-  taskSearchSubject,
+  type SearchFoundKind,
+  searchDrawn,
 } from "@repo/features/search-found-model";
 import { type RecentRow, recentRows } from "@repo/features/search-recent-model";
 import type { TaskSummary } from "@repo/features/task-wire";
-import { TASKS_READ } from "@repo/features/tasks-view";
+import { TASKS_READ, type TasksRead } from "@repo/features/tasks-view";
 import { isManager } from "@repo/features/workspace-managers-model";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING } from "@repo/host/held-read";
+import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useMemo } from "react";
@@ -26,7 +28,12 @@ import { useWholeListRead } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxListing } from "../inbox/use-inbox.js";
 import { useHeldMembers } from "../member-pictures.js";
-import { useAgentPullRequestsOf, useAgentWindow, useTaskWindow } from "../tasks/task-windows.js";
+import {
+  useAgentPullRequestsOf,
+  useAgentWindow,
+  useAgentWindowRead,
+  useTaskWindow,
+} from "../tasks/task-windows.js";
 import {
   agentLine,
   type ReadListing,
@@ -37,8 +44,6 @@ import {
 import { useRecentOpened } from "./recent-opened.js";
 
 const NO_IDS: readonly string[] = [];
-
-type TasksRead = (typeof TASKS_READ)[keyof typeof TASKS_READ];
 
 const TASKS_STILL_READING: ReadonlySet<TasksRead> = new Set([TASKS_READ.IDLE, TASKS_READ.READING]);
 
@@ -59,6 +64,7 @@ export interface SearchFound {
   readonly inboxReading: boolean;
   readonly inboxSearching: boolean;
   readonly tasksReading: boolean;
+  readonly agentsReading: boolean;
   readonly tasksById: ReadonlyMap<string, TaskSummary>;
   readonly peopleReading: boolean;
   readonly automationsReading: boolean;
@@ -68,7 +74,7 @@ export interface SearchFound {
 
 export function useSearchFound(typed: string): SearchFound {
   const query = useDeferredValue(typed);
-  const listing = useTasksListing(query, { drawsTree: false });
+  const listing = useTasksListing(query, { drawsTree: false, ranksFound: true });
 
   const inbox = useInboxListing({
     show: INBOX_SHOW.ALL,
@@ -82,11 +88,13 @@ export function useSearchFound(typed: string): SearchFound {
   const workspace = listing.workspace;
   const searching = reading && query.trim() !== "";
 
-  const listedAgents = useAgentWindow(
+  const agentsRead = useAgentWindowRead(
     searching
       ? { kind: AGENT_WINDOW.WORKSPACE, workspaceId: workspace?.id, archived: false }
       : undefined,
   );
+
+  const listedAgents = windowRows(agentsRead);
 
   const agentTaskIds = useMemo(
     () => [...new Set(listedAgents.flatMap(({ taskId }) => (taskId === null ? [] : [taskId])))],
@@ -97,17 +105,16 @@ export function useSearchFound(typed: string): SearchFound {
     agentTaskIds.length === 0 ? undefined : { kind: TASK_WINDOW.IDS, ids: agentTaskIds },
   );
 
-  const pullRequests = useAgentPullRequestsOf(
-    useMemo(() => listedAgents.map(({ id }) => id), [listedAgents]),
-  );
-
   const waiting = useWaiting(workspace?.id);
   const members = useHeldMembers(workspace?.id);
   const automations = useWorkspaceAutomations(workspace?.id);
 
-  const ranked = useMemo(() => {
-    const tasksById = new Map(listedTasks.map((task) => [task.id, task]));
+  const tasksById = useMemo(
+    () => new Map(listedTasks.map((task) => [task.id, task])),
+    [listedTasks],
+  );
 
+  const rankedAgents = useMemo(() => {
     const agents = listedAgents.filter(
       (agent) =>
         agent.archivedAt === undefined &&
@@ -115,37 +122,40 @@ export function useSearchFound(typed: string): SearchFound {
         (workspace === undefined || agent.workspaceId === workspace.id),
     );
 
-    return {
-      tasks: rankedBySearch(listing.found, query, (task) =>
-        taskSearchSubject(task, workspace?.name),
+    return rankedBySearch(agents, query, (agent) =>
+      agentSearchSubject(
+        agent,
+        agent.taskId === null ? undefined : tasksById.get(agent.taskId)?.name,
       ),
-      inbox: inboxShown
+    );
+  }, [listedAgents, tasksById, workspace, query]);
+
+  const pullRequests = useAgentPullRequestsOf(
+    useMemo(() => searchDrawn(rankedAgents).map(({ id }) => id), [rankedAgents]),
+  );
+
+  const agents = useMemo(
+    () => rankedAgents.map((agent) => agentLine(agent, waiting.byAgent, pullRequests)),
+    [rankedAgents, waiting, pullRequests],
+  );
+
+  const inboxFound = useMemo(
+    () =>
+      inboxShown
         ? rankedBySearch(inbox.listed, query, (listed) => inboxSearchSubject(listed, inbox.wordsOf))
         : [],
-      agents: rankedBySearch(agents, query, (agent) =>
-        agentSearchSubject(
-          agent,
-          agent.taskId === null ? undefined : tasksById.get(agent.taskId)?.name,
-        ),
-      ).map((agent) => agentLine(agent, waiting.byAgent, pullRequests)),
-      people: rankedBySearch(members.members ?? [], query, memberSearchSubject),
-      automations: rankedBySearch(automations.rows ?? [], query, automationSearchSubject),
-      tasksById,
-    };
-  }, [
-    listing.found,
-    inbox.listed,
-    inbox.wordsOf,
-    inboxShown,
-    listedTasks,
-    listedAgents,
-    pullRequests,
-    members.members,
-    automations.rows,
-    workspace,
-    waiting,
-    query,
-  ]);
+    [inboxShown, inbox.listed, inbox.wordsOf, query],
+  );
+
+  const people = useMemo(
+    () => rankedBySearch(members.members ?? [], query, memberSearchSubject),
+    [members.members, query],
+  );
+
+  const automationsFound = useMemo(
+    () => rankedBySearch(automations.rows ?? [], query, automationSearchSubject),
+    [automations.rows, query],
+  );
 
   const inboxReading = inboxShown && inbox.held === HELD_STANDING.NEVER;
   const inboxSearching = inboxShown && inbox.searching;
@@ -157,15 +167,22 @@ export function useSearchFound(typed: string): SearchFound {
     automations.rows === undefined && automations.failed ? automations.retry : undefined;
 
   const tasksReading = !reading || listStatus === undefined || TASKS_STILL_READING.has(listStatus);
+  const agentsReading = tasksReading || (searching && agentsRead.status === WINDOW_READ.READING);
 
   return useMemo(
     () => ({
-      ...ranked,
+      tasks: listing.found,
+      inbox: inboxFound,
+      agents,
+      people,
+      automations: automationsFound,
+      tasksById,
       listing,
       readerId: inbox.readerId,
       inboxReading,
       inboxSearching,
       tasksReading,
+      agentsReading,
       peopleReading,
       automationsReading,
       peopleUnread,
@@ -174,12 +191,17 @@ export function useSearchFound(typed: string): SearchFound {
       answered: query,
     }),
     [
-      ranked,
+      inboxFound,
+      agents,
+      people,
+      automationsFound,
+      tasksById,
       listing,
       inbox.readerId,
       inboxReading,
       inboxSearching,
       tasksReading,
+      agentsReading,
       peopleReading,
       automationsReading,
       peopleUnread,
@@ -206,7 +228,7 @@ export function useSearchRecent(): SearchRecent {
   const reading = useWholeListRead();
 
   const recentIds = useMemo(() => {
-    const ofKind = (kind: (typeof SEARCH_FOUND_KIND)[keyof typeof SEARCH_FOUND_KIND]) =>
+    const ofKind = (kind: SearchFoundKind) =>
       kept.flatMap((opened) => (opened.kind === kind ? [opened.id] : []));
 
     return { tasks: ofKind(SEARCH_FOUND_KIND.TASKS), agents: ofKind(SEARCH_FOUND_KIND.AGENTS) };

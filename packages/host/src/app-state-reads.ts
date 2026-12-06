@@ -26,7 +26,7 @@ import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
 import { agentName } from "@repo/features/model-label";
 import type { ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import type { TaskRunsOnRequest, TaskSummary } from "@repo/features/task-wire";
+import type { TaskSummary } from "@repo/features/task-wire";
 import type { TaskListParts } from "@repo/features/tasks-view";
 import { HOST_LIVE, TASKS_READ } from "@repo/features/tasks-view";
 import { formatInstant } from "@repo/features/time-format";
@@ -64,6 +64,7 @@ import {
   NO_INBOX_STARTS,
   OWN_TRANSCRIPT,
   sharesUsageData,
+  type TaskListPagesHeard,
   withAppStateDelivery,
 } from "./app-state.js";
 import { HELD_STANDING, type HeldStanding, heldRead } from "./held-read.js";
@@ -88,7 +89,11 @@ export interface FollowedAppState {
 
 export interface AppStateBeside {
   readonly heard: (delivery: AppStateDelivery) => void;
-  readonly read: (read: AppStateSnapshot, taskList: TaskListParts) => void;
+  readonly read: (
+    read: AppStateSnapshot,
+    taskList: TaskListParts,
+    pages: TaskListPagesHeard,
+  ) => void;
 }
 
 export function followAppStateOver(
@@ -106,12 +111,14 @@ export function followAppStateOver(
     reading = true;
 
     return bridge.requestAppState().then(
-      ({ taskList, ...read }) => {
+      ({ taskList, taskListMore, taskListAnswered, ...read }) => {
         reading = false;
 
         if (!following) return undefined;
 
-        if (taskList !== undefined) beside?.read(read, taskList);
+        const pages = { more: taskListMore === true, answered: taskListAnswered ?? 0 };
+
+        if (taskList !== undefined) beside?.read(read, taskList, pages);
         held = early.reduce(adoptAppStateDelivery, read);
         early = [];
 
@@ -191,7 +198,6 @@ export const selectInboxWaiting = (state: AppStateSnapshot) => state.inbox.waiti
 export const selectInboxTasks = (state: AppStateSnapshot) => state.inbox.tasks;
 export const selectFailedRuns = (state: AppStateSnapshot) => state.inbox.failedRuns;
 
-/** The Inbox thread starts still on their way, none before the host told any. */
 export const selectInboxStarts = (state: AppStateSnapshot): AppInboxStarts =>
   state.inboxStarts ?? NO_INBOX_STARTS;
 
@@ -206,6 +212,7 @@ export const selectSessionReplay = (state: AppStateSnapshot) => state.sessionRep
 export const selectPortForwarding = (state: AppStateSnapshot) => state.portForwarding;
 export const selectMirrors = (state: AppStateSnapshot) => state.mirrors;
 export const selectVoiceCall = (state: AppStateSnapshot) => state.voiceCall;
+export const selectPermissionCoach = (state: AppStateSnapshot) => state.permissionCoach;
 
 export const selectManagerThreads = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MANAGER_THREADS][accountId];
@@ -352,7 +359,7 @@ const SHARE_DEPTH = 500;
 
 function itemId<T>(item: T): string | undefined {
   if (!isPlainObject(item)) return undefined;
-  const id = item["id"];
+  const id = item.id;
 
   return Predicate.isString(id) ? id : undefined;
 }
@@ -401,6 +408,7 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
   // SAFETY: `nextKeys` is absent only where `array` holds, so `next` is a plain array.
   const nextSize = nextKeys?.length ?? (next as readonly unknown[]).length;
   let partners: ReadonlyMap<string, unknown> | undefined;
+  let members: ReadonlySet<unknown> | undefined;
   const parts: unknown[] = [];
   let keptHeld = 0;
   let keptNext = 0;
@@ -419,8 +427,17 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
 
     const heldItem = moved ? partners?.get(id) : placed;
 
+    const unplaced = heldItem !== nextItem && array && id === undefined && isObject(nextItem);
+
+    if (unplaced) {
+      // SAFETY: `unplaced` holds only where `array` does, so `held` is a plain array.
+      members ??= new Set(held as readonly unknown[]);
+    }
+
+    const known = heldItem === nextItem || (unplaced && members?.has(nextItem) === true);
+
     const shared =
-      heldItem === nextItem || !isObject(heldItem) || !isObject(nextItem)
+      known || !isObject(heldItem) || !isObject(nextItem)
         ? nextItem
         : shareAppState(heldItem, nextItem, depth + 1);
 
@@ -521,7 +538,7 @@ export function selectInboxFound(
 
 const besideHeld = new WeakMap<AppInboxItems, WeakMap<AppInboxItems, AppInboxItems>>();
 
-export function inboxBeyondFeed(
+function inboxBeyondFeed(
   older: AppInboxItems | undefined,
   found: AppInboxItems | undefined,
 ): AppInboxItems | undefined {
@@ -814,22 +831,6 @@ export function selectWorkspaceExperiment(
   return (state) => workspaceExperimentOnIn(state, workspaceId, experiment);
 }
 
-/** Whether `experiment` is on in any of `workspaces`, as a write of the account's own, which names none, asks. */
-function experimentInAnyWorkspace(
-  workspaces: readonly ChoosingWorkspace[],
-  experiment: WorkspaceExperiment,
-): boolean {
-  return workspaces.some((workspace) =>
-    experimentOn(workspaceExperimentChoicesFrom(workspace.experiments), experiment),
-  );
-}
-
-export function selectExperimentInAnyWorkspace(
-  experiment: WorkspaceExperiment,
-): (state: AppStateSnapshot) => boolean {
-  return (state) => experimentInAnyWorkspace(state.tasks.workspaces, experiment);
-}
-
 export type FollowedAgent = ListedAgent;
 
 export function selectTranscript(
@@ -870,7 +871,6 @@ export function selectManagerChat(
   return (state) => state[LIVE_READ.MANAGER_CHAT][agentId];
 }
 
-/** One thread of a Manager's chat as a window holds its read apart, kept or answered; none where none holds it. */
 export function selectManagerChatThread(
   agentId: string,
   root: string,
@@ -923,12 +923,6 @@ export function selectWorkspaceMemories(
 
 const NO_CHAT_ASKS: ReadonlyMap<string, InboxItem> = new Map();
 
-/**
- * The asks the Manager `managerId`'s chat messages carry, by the message's
- * id: as the chat's own read carries them beside its messages, so a message
- * and the ask on it are drawn in one frame; from the account's Inbox items
- * where the chat's read carries none, as a service before them answers.
- */
 export function selectManagerChatAsks(
   managerId: string,
 ): (state: AppStateSnapshot) => ReadonlyMap<string, InboxItem> {
@@ -958,14 +952,6 @@ export function selectAgentDefault(state: AppStateSnapshot): ModelChoice | undef
   if (preferences?.rows === undefined && preferences?.failed !== true) return undefined;
 
   return agentDefaultOf(preferences?.rows?.agent, state[LIVE_READ.MODELS][accountId] ?? {});
-}
-
-export function selectRunsOnPick(state: AppStateSnapshot): TaskRunsOnRequest | undefined {
-  const accountId = signedInAccountId(state.account);
-
-  return accountId === undefined
-    ? undefined
-    : state[LIVE_READ.ACCOUNT_PREFERENCES][accountId]?.rows?.runsOn;
 }
 
 export function selectRepositoryList(

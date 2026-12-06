@@ -18,6 +18,7 @@ import {
   type TaskStatus,
   type TaskSummary,
 } from "@repo/features/task-wire";
+import type { TaskNames } from "@repo/features/tasks-model";
 import { noMatchWords, TERM } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
@@ -52,25 +53,15 @@ import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { memberReadNote, memberRows } from "../member-rows.js";
 import { Highlighted } from "../search-field.js";
 import { Picker } from "../settings/picker-row.js";
+import { useParentTask } from "../task-list-collections.js";
 import { useTaskCard } from "./chip-cards.js";
 import { FollowingChip } from "./following-chip.js";
 import { type RepositoryChooser, useRepositoryMenu } from "./repository-chip.js";
+import { PRIORITY_ROWS, STATUS_ROWS } from "./standing-rows.js";
 import { TaskRelationAsked, type TaskRelationsDoor } from "./task-relation-menu.js";
 import { useManagerChoices } from "./workspace-managers.js";
 
 export const TASK_CARD_STANDING = "task-card-standing flex flex-wrap items-center gap-tight-gap";
-
-export const STATUS_ROWS: readonly MenuRow[] = TASK_STATUS_ORDER.map((status) => ({
-  id: status,
-  label: TASK_STATUS_WORDS[status],
-  icon: <TaskStatusMark status={status} />,
-}));
-
-export const PRIORITY_ROWS: readonly MenuRow[] = TASK_PRIORITY_ORDER.map((priority) => ({
-  id: priority,
-  label: TASK_PRIORITY_WORDS[priority],
-  icon: <TaskPriorityMark priority={priority} />,
-}));
 
 function statusOf(id: string): TaskStatus | undefined {
   return TASK_STATUS_ORDER.find((status) => status === id);
@@ -268,7 +259,7 @@ export interface TaskStandingDoor {
   readonly workspaceName: string;
   readonly onSet?: ((standing: TaskStanding) => void | Promise<void>) | undefined;
   readonly repository?: TaskRepositoryDoor | undefined;
-  readonly tasks?: readonly TaskSummary[] | undefined;
+  readonly typedNames: TaskNames;
   readonly onOpenTask?: ((taskId: string) => void) | undefined;
   readonly relations?: TaskRelationsDoor | undefined;
   readonly inSight?: boolean | undefined;
@@ -307,15 +298,6 @@ export function TaskKey({
 }
 
 const PATH_LABEL = "Task path";
-
-export function parentOf(
-  task: TaskSummary,
-  tasks: readonly TaskSummary[],
-): TaskSummary | undefined {
-  const parentId = tasks.find((each) => each.id === task.id)?.parentTaskId ?? task.parentTaskId;
-
-  return parentId === undefined ? undefined : tasks.find((each) => each.id === parentId);
-}
 
 function useParentCrumb(
   parent: TaskSummary | undefined,
@@ -452,7 +434,7 @@ export function TaskPath({
   door: TaskStandingDoor;
 }): React.JSX.Element | null {
   const parent = useParentCrumb(
-    parentOf(task, door.tasks ?? []),
+    useParentTask(task, door.typedNames),
     door.workspaceName,
     door.onOpenTask,
   );

@@ -17,7 +17,6 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   APP_RUNS_HOST_WORDS,
   appRefusesCommand,
-  CURSOR_LOGIN_EXIT,
   connectHostDevice,
   cursorLogin,
   HOST_CONNECT_OUTCOME,
@@ -573,7 +572,7 @@ function main(argv: readonly string[]): Effect.Effect<number, unknown, HostServi
       deviceName: runtime.os.deviceName(),
       again: values.again === true,
       say: (line) => process.stdout.write(`${line}\n`),
-    }).pipe(Effect.orElseSucceed(() => CURSOR_LOGIN_EXIT.FAILED));
+    });
   }
 
   if (command === COMMAND.CONNECT) {

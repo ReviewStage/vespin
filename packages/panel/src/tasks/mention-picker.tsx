@@ -1,4 +1,3 @@
-import type { NamedServer } from "@repo/features/agent-servers-model";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { AgentPullRequest, AgentSummary } from "@repo/features/agent-wire";
 import { automationTriggerText } from "@repo/features/automation-list-model";
@@ -28,6 +27,7 @@ import {
   type MentionOfferedKind,
   type MentionOfferFrom,
   type MentionOfferRow,
+  type MentionServer,
   machineCandidates,
   mentionBack,
   mentionGroups,
@@ -56,6 +56,7 @@ import type { SkillOption } from "@repo/features/skill-mention";
 import { TASK_TREE_ENTRY, type TaskSummary, type TaskTreeAnswer } from "@repo/features/task-wire";
 import { readFailedWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
+import { managersFirst } from "@repo/features/workspace-managers-model";
 import {
   type Workspace,
   type WorkspaceMachine,
@@ -196,7 +197,7 @@ export interface MentionSkills {
   readonly onChoose: (name: string) => void;
 }
 
-const NO_SERVERS: readonly NamedServer[] = [];
+const NO_SERVERS: readonly MentionServer[] = [];
 
 const SEARCH_PAUSE = Duration.millis(250);
 
@@ -959,7 +960,7 @@ export function useMentionPicker({
   source: MentionSource | undefined;
   self?: string | undefined;
   skills?: MentionSkills | undefined;
-  servers?: readonly NamedServer[] | undefined;
+  servers?: readonly MentionServer[] | undefined;
   macApps?: boolean | undefined;
   room: RefObject<HTMLElement | null>;
   side: MentionMenuSide;
@@ -1206,7 +1207,9 @@ export function useMentionPicker({
   const workspaceAgentsRead = agentsQuery.data;
 
   const tools = useIntegrationTools(
-    (open ? servers : NO_SERVERS).map((server) => server.connection),
+    (open ? servers : NO_SERVERS).flatMap((server) =>
+      server.provider === undefined ? [] : [server.connection],
+    ),
   );
 
   const narrow = scope?.kind?.narrow;
@@ -1249,7 +1252,10 @@ export function useMentionPicker({
             tasks: taskRowsOffered,
             pages: pagesOffered,
             agents: agentRows(
-              offeredAgents(own, workspaceAgentsRead ?? NO_AGENTS, self, term.trim() !== ""),
+              managersFirst(
+                offeredAgents(own, workspaceAgentsRead ?? NO_AGENTS, self, term.trim() !== ""),
+                (agent) => agent.summary,
+              ),
               agentPlace,
               slug,
             ),

@@ -49,7 +49,7 @@ const OMISSION_WORDS = {
   [PICTURE_OMISSION.UNSUPPORTED]: "it is no PNG, JPEG, or WebP whose header states its size",
 } as const satisfies Record<PictureOmission, string>;
 
-export function keptImageMetadata(kept: KeptImage): ProviderMetadata {
+function keptImageMetadata(kept: KeptImage): ProviderMetadata {
   return {
     [KEPT_IMAGE_PROVIDER_KEY]: "id" in kept ? { attachmentId: kept.id } : { omitted: kept.omitted },
   };

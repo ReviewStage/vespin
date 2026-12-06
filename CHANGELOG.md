@@ -74,6 +74,228 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.54.0 — 2026-12-05
+
+### Work on any teammate's agent
+
+Everyone in a workspace can now message, steer, stop, switch, continue, or
+fork any agent they can see, a teammate's included. Pick a teammate's Mac in
+the Machine picker to start an agent there, and edit or run any of the
+workspace's automations.
+
+[#12758](https://github.com/ReviewStage/vespin/pull/12758),
+[#12779](https://github.com/ReviewStage/vespin/pull/12779),
+[#12777](https://github.com/ReviewStage/vespin/pull/12777),
+[#12782](https://github.com/ReviewStage/vespin/pull/12782),
+[#12707](https://github.com/ReviewStage/vespin/pull/12707)
+
+### Improvements
+
+- Switching tasks and agents, and going back to the Inbox, now feel quicker
+  ([#12902](https://github.com/ReviewStage/vespin/pull/12902),
+  [#12897](https://github.com/ReviewStage/vespin/pull/12897),
+  [#12900](https://github.com/ReviewStage/vespin/pull/12900),
+  [#12905](https://github.com/ReviewStage/vespin/pull/12905),
+  [#12918](https://github.com/ReviewStage/vespin/pull/12918),
+  [#12924](https://github.com/ReviewStage/vespin/pull/12924),
+  [#12960](https://github.com/ReviewStage/vespin/pull/12960),
+  [#12966](https://github.com/ReviewStage/vespin/pull/12966),
+  [#13007](https://github.com/ReviewStage/vespin/pull/13007),
+  [#12959](https://github.com/ReviewStage/vespin/pull/12959),
+  [#12954](https://github.com/ReviewStage/vespin/pull/12954),
+  [#12967](https://github.com/ReviewStage/vespin/pull/12967),
+  [#12968](https://github.com/ReviewStage/vespin/pull/12968),
+  [#12972](https://github.com/ReviewStage/vespin/pull/12972),
+  [#13023](https://github.com/ReviewStage/vespin/pull/13023))
+- Big workspaces now open and keep up faster, with less memory
+  ([#12995](https://github.com/ReviewStage/vespin/pull/12995),
+  [#10890](https://github.com/ReviewStage/vespin/pull/10890),
+  [#12916](https://github.com/ReviewStage/vespin/pull/12916),
+  [#12984](https://github.com/ReviewStage/vespin/pull/12984),
+  [#12986](https://github.com/ReviewStage/vespin/pull/12986),
+  [#12990](https://github.com/ReviewStage/vespin/pull/12990),
+  [#12991](https://github.com/ReviewStage/vespin/pull/12991),
+  [#12992](https://github.com/ReviewStage/vespin/pull/12992),
+  [#12994](https://github.com/ReviewStage/vespin/pull/12994),
+  [#13011](https://github.com/ReviewStage/vespin/pull/13011))
+- A new Chief of Staff now checks in each weekday morning, only when
+  something needs you
+  ([#12882](https://github.com/ReviewStage/vespin/pull/12882),
+  [#12880](https://github.com/ReviewStage/vespin/pull/12880))
+- Your Chief of Staff and Managers now lead the @ list, however busy the
+  workspace
+  ([#12883](https://github.com/ReviewStage/vespin/pull/12883),
+  [#12887](https://github.com/ReviewStage/vespin/pull/12887))
+- The Mac permissions guide now stays beside System Settings, moves where
+  you drag it, and covers Notifications
+  ([#12894](https://github.com/ReviewStage/vespin/pull/12894),
+  [#12896](https://github.com/ReviewStage/vespin/pull/12896))
+- Connect an agent and Settings › Agents now read with less clutter
+  ([#12876](https://github.com/ReviewStage/vespin/pull/12876))
+
+### Fixes
+
+- Fixed page links in the Inbox and chats opening the task but not the page
+  ([#12881](https://github.com/ReviewStage/vespin/pull/12881),
+  [#12886](https://github.com/ReviewStage/vespin/pull/12886))
+- Fixed Screen Recording staying ungranted in the permissions guide after
+  you allowed it ([#12894](https://github.com/ReviewStage/vespin/pull/12894))
+- Fixed "Couldn't mark this task as read" toasts piling up
+  ([#12921](https://github.com/ReviewStage/vespin/pull/12921))
+- Fixed Cancel and Discard looking smaller than Send in review boxes
+  ([#12877](https://github.com/ReviewStage/vespin/pull/12877))
+- Fixed agents calling a headless host offline instead of saying it takes no
+  commands ([#12890](https://github.com/ReviewStage/vespin/pull/12890))
+- Fixed cloud agents' environment variable values showing in their
+  sandbox's command records
+  ([#12878](https://github.com/ReviewStage/vespin/pull/12878))
+
+### Misc
+
+- Updated Codex to 0.174.0 and the Claude Agent SDK to 0.3.336
+  ([#12930](https://github.com/ReviewStage/vespin/pull/12930),
+  [#12929](https://github.com/ReviewStage/vespin/pull/12929))
+- Updated dependencies to close this week's security advisories
+  ([#12926](https://github.com/ReviewStage/vespin/pull/12926))
+
+## 0.53.0 — 2026-12-04
+
+### Gemini for everyone
+
+Gemini's models are now available in every workspace. Start or switch an
+agent to Gemini, make it your default model, and add a Gemini API key or
+connect your Google AI plan in Settings › Agents. It's no longer an
+experiment.
+
+[#12862](https://github.com/ReviewStage/vespin/pull/12862),
+[#12867](https://github.com/ReviewStage/vespin/pull/12867),
+[#12841](https://github.com/ReviewStage/vespin/pull/12841)
+
+### Switch providers mid-chat
+
+Move a running agent to another provider's model, from Claude Code to Codex,
+Gemini, or the others, without starting over: it carries the chat so far into
+its new session. It's no longer an experiment.
+
+[#12859](https://github.com/ReviewStage/vespin/pull/12859),
+[#12863](https://github.com/ReviewStage/vespin/pull/12863)
+
+### Improvements
+
+- The first launch after an update now shows your tasks, Inbox, and chats at
+  once, without a long wait
+  ([#12837](https://github.com/ReviewStage/vespin/pull/12837),
+  [#12842](https://github.com/ReviewStage/vespin/pull/12842))
+- Setup and Settings › This Mac now ask for Mac permissions with a guide
+  beside System Settings, Vespin's icon to drag in, and Full Disk Access
+  ([#12858](https://github.com/ReviewStage/vespin/pull/12858),
+  [#12860](https://github.com/ReviewStage/vespin/pull/12860),
+  [#12865](https://github.com/ReviewStage/vespin/pull/12865),
+  [#12870](https://github.com/ReviewStage/vespin/pull/12870),
+  [#12871](https://github.com/ReviewStage/vespin/pull/12871))
+- Cloud agents now start at once and get the workspace's other repositories
+  in the background
+  ([#12651](https://github.com/ReviewStage/vespin/pull/12651),
+  [#12705](https://github.com/ReviewStage/vespin/pull/12705),
+  [#12730](https://github.com/ReviewStage/vespin/pull/12730))
+- A Manager's typing dots now move as smoothly as an agent's
+  ([#12850](https://github.com/ReviewStage/vespin/pull/12850))
+
+### Fixes
+
+- Fixed the Inbox jumping while you scroll and losing your place when you
+  come back
+  ([#12840](https://github.com/ReviewStage/vespin/pull/12840),
+  [#12844](https://github.com/ReviewStage/vespin/pull/12844))
+
+## 0.52.0 — 2026-12-04
+
+### Computer use
+
+An agent can now use the Mac apps you allow: it sees their windows, clicks,
+and types, the way you would. Pick the apps under Settings › Machines, and
+mention one with @ to point an agent at it. It's no longer an experiment.
+
+[#12721](https://github.com/ReviewStage/vespin/pull/12721)
+
+![A Relay window on a Mac, its Members page open, with an agent's copper cursor labeled Test invites pressing Send invite, and a Vespin chip below it reading Computer use, Relay always allowed](apps/web/public/changelog/0.37.0/computer-use.png)
+
+### Your own MCP servers
+
+Add your own remote MCP servers in Settings › Integrations, switch them on or
+off for each agent, and @-mention them. It's no longer an experiment.
+
+[#12824](https://github.com/ReviewStage/vespin/pull/12824),
+[#12806](https://github.com/ReviewStage/vespin/pull/12806)
+
+### Improvements
+
+- A reaction's hover card now shows who reacted, with their faces
+  ([#12787](https://github.com/ReviewStage/vespin/pull/12787))
+- The sidebar's Inbox now reads bold when something needs you, instead of a
+  count ([#12785](https://github.com/ReviewStage/vespin/pull/12785))
+
+### Fixes
+
+- Agents on your Mac or host keep full access when they move onto a Settings
+  plan or API key at your machine's Claude limit
+  ([#12826](https://github.com/ReviewStage/vespin/pull/12826),
+  [#12827](https://github.com/ReviewStage/vespin/pull/12827))
+- Fixed a link to a Manager's page opening the Manager without the page
+  ([#12781](https://github.com/ReviewStage/vespin/pull/12781))
+- Fixed some Managers' emoji faces showing as a blank circle
+  ([#12791](https://github.com/ReviewStage/vespin/pull/12791))
+- Fixed the face picker cutting off its last column
+  ([#12788](https://github.com/ReviewStage/vespin/pull/12788))
+- Fixed the desktop app pausing briefly while it saved answers
+  ([#12792](https://github.com/ReviewStage/vespin/pull/12792))
+
+### Misc
+
+- Updated dependencies to close two security advisories
+  ([#12800](https://github.com/ReviewStage/vespin/pull/12800))
+
+## 0.51.0 — 2026-12-03
+
+### The Inbox is now a feed
+
+Every thread you're in now shows as one feed of cards in the Inbox, newest
+first, with what needs you on top. Read, answer, or reply right in the card.
+It's no longer an experiment, and it lays itself afresh when you come back.
+
+[#12722](https://github.com/ReviewStage/vespin/pull/12722),
+[#12755](https://github.com/ReviewStage/vespin/pull/12755),
+[#12759](https://github.com/ReviewStage/vespin/pull/12759)
+
+### Screens work the same everywhere
+
+Screens and actions that Vespin had built twice now behave one way on the
+desktop, the web, and iOS: sounds rename in place, and an app too old to
+connect always shows its update screen. It's no longer an experiment.
+
+[#12681](https://github.com/ReviewStage/vespin/pull/12681)
+
+### Improvements
+
+- Invited teammates now set up the team they joined, and see who invited
+  them ([#12632](https://github.com/ReviewStage/vespin/pull/12632),
+  [#12636](https://github.com/ReviewStage/vespin/pull/12636))
+- Every setup step now names the workspace it sets up
+  ([#12643](https://github.com/ReviewStage/vespin/pull/12643))
+- An archived agent now says so above its message box, and Send unarchives it
+  ([#12767](https://github.com/ReviewStage/vespin/pull/12767),
+  [#12768](https://github.com/ReviewStage/vespin/pull/12768))
+- Settings › Machines now lets you pause any machine from taking new agents
+  ([#12714](https://github.com/ReviewStage/vespin/pull/12714),
+  [#12726](https://github.com/ReviewStage/vespin/pull/12726))
+
+### Fixes
+
+- Fixed the joined-invitation page leaving you with no way into Vespin
+  ([#12621](https://github.com/ReviewStage/vespin/pull/12621))
+- Fixed Connect GitHub waiting forever when another workspace holds that
+  account ([#12622](https://github.com/ReviewStage/vespin/pull/12622))
+
 ## 0.50.0 — 2026-12-03
 
 ### Agents on your Mac keep going at their usage limit
@@ -84,6 +306,14 @@ stopping.
 
 [#12586](https://github.com/ReviewStage/vespin/pull/12586),
 [#12590](https://github.com/ReviewStage/vespin/pull/12590)
+
+### Screens show what you had at once
+
+Every workspace now draws what your device already has the moment you open a
+screen, closes a confirm as soon as you press it, and loads older rows as you
+scroll. It's no longer an experiment.
+
+[#12588](https://github.com/ReviewStage/vespin/pull/12588)
 
 ### Improvements
 
@@ -1023,7 +1253,7 @@ on screen, each one is labeled with its agent's name.
 [#9530](https://github.com/ReviewStage/vespin/pull/9530),
 [#9533](https://github.com/ReviewStage/vespin/pull/9533)
 
-![Safari and Reminders side by side on a Mac, each with an agent's copper cursor: one labeled Test signup types a password into a Create your account form, the other labeled Launch prep checks off the first item of a Launch list](apps/web/public/changelog/0.37.0/a-cursor-for-each-agent.png)
+![A Relay window on a Mac, its Members page open, with an agent's copper cursor labeled Test invites pressing Send invite, and a Vespin chip below it reading Computer use, Relay always allowed](apps/web/public/changelog/0.37.0/computer-use.png)
 
 ### Improvements
 

@@ -10,10 +10,11 @@ import {
   lineLimit,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
-import { ArchivedNote } from "./agent-end.js";
-import { AskNote } from "./ask-card.js";
+import { AskNote } from "./ask-note.js";
 import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
@@ -22,20 +23,29 @@ import {
   AvatarPhoto,
   FileTypeMark,
   HarnessMark,
+  IntegrationMark,
   MANAGER_FACE_SEAT,
   ManagerFace,
 } from "./marks.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { toneColor, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
+import {
+  GLYPH_GAP,
+  LAYOUT_SIZE,
+  MARK_SIZE,
+  PRESS_SIZE,
+  RADIUS,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-const THUMBNAIL = { SIZE: 56, CORNER: 10 } as const;
+const THUMBNAIL = { SIZE: MARK_SIZE.THUMBNAIL, CORNER: RADIUS.M } as const;
 
-const DETACH_MARK = 9;
+const DETACH_MARK = MARK_SIZE.DETACH;
 
-const DETACH_INSET = SPACE.TIGHT;
+const DETACH_INSET = SPACE.S1;
 
 function detachWords(name: string): string {
   return `Remove ${name}`;
@@ -48,7 +58,7 @@ export type AttachedPicture = {
   readonly detail?: string | undefined;
 };
 
-const FILE_CHIP_WIDTH = 200;
+const FILE_CHIP_WIDTH = LAYOUT_SIZE.FILE_CHIP_WIDTH;
 
 function ignore() {}
 
@@ -63,9 +73,9 @@ function TextFileChip({
 
   return (
     <HStack
-      spacing={SPACE.TIGHT * 2}
+      spacing={SPACE.S2}
       modifiers={[
-        SwiftModifiers.padding({ leading: SPACE.ROW, trailing: SPACE.ROW + DETACH_MARK * 2 }),
+        SwiftModifiers.padding({ leading: SPACE_OFF_GRID.S2_5, trailing: SPACE_OFF_GRID.S7 }),
         frame({
           minHeight: THUMBNAIL.SIZE,
           maxHeight: THUMBNAIL.SIZE,
@@ -118,7 +128,7 @@ export function AttachedPictures({
 
   return (
     <ScrollView axes="horizontal" showsIndicators={false}>
-      <HStack spacing={SPACE.TIGHT * 2}>
+      <HStack spacing={SPACE.S2}>
         {pictures.map((picture) => (
           <ZStack
             key={picture.id}
@@ -168,7 +178,7 @@ export type SkillSuggestion = {
 
 const SUGGESTIONS_SHOWN = 4;
 
-const SUGGESTION_HEIGHT = PRESS_SIZE + 6;
+const SUGGESTION_HEIGHT = LAYOUT_SIZE.SUGGESTION_ROW;
 
 function SuggestionMark({
   glyph,
@@ -244,7 +254,7 @@ function SuggestionRow({
   return (
     <Button onPress={onPress} modifiers={[buttonStyle("plain"), accessibilityLabel(title)]}>
       <HStack
-        spacing={SPACE.ROW}
+        spacing={SPACE_OFF_GRID.S2_5}
         modifiers={[
           frame({
             minHeight: SUGGESTION_HEIGHT,
@@ -255,7 +265,7 @@ function SuggestionRow({
         ]}
       >
         <SuggestionMark glyph={glyph} mark={mark} />
-        <VStack alignment="leading" spacing={1}>
+        <VStack alignment="leading" spacing={0}>
           <Text
             modifiers={[
               font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "medium" }),
@@ -308,7 +318,7 @@ function MentionCrumbRow({ crumb }: { readonly crumb: MentionCrumb }) {
       ]}
     >
       <HStack
-        spacing={SPACE.TIGHT}
+        spacing={SPACE.S1}
         modifiers={[
           frame({
             minHeight: PRESS_SIZE,
@@ -348,6 +358,7 @@ export type MentionSuggestion = {
   readonly name: string;
   readonly detail?: string | undefined;
   readonly opens?: boolean | undefined;
+  readonly leading?: boolean | undefined;
 };
 
 export type MentionSuggestionGroup = {
@@ -387,7 +398,7 @@ export function MentionSuggestions({
   return (
     <VStack alignment="leading" spacing={0}>
       {head}
-      <VStack alignment="leading" spacing={SPACE.TIGHT}>
+      <VStack alignment="leading" spacing={SPACE.S1}>
         {groups.map((group) => (
           <VStack key={group.title} alignment="leading" spacing={0}>
             {crumb === undefined ? (
@@ -487,6 +498,26 @@ export function HeadNote({ words }: { readonly words: string }) {
 
 const EDITING_WORDS = { LINE: "Editing message", CANCEL: "Cancel" } as const;
 
+function SlackThreadNote() {
+  const colors = useColors();
+  const glyph = useScaledSize(MARK_SIZE.GLYPH);
+
+  return (
+    <HStack spacing={GLYPH_GAP.ROW}>
+      <IntegrationMark provider={INTEGRATION_PROVIDER.SLACK} size={glyph} ink={colors.TEXT_MUTED} />
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.ROW_LINE }),
+          foregroundStyle(colors.TEXT_MUTED),
+          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        ]}
+      >
+        {CHAT_THREAD_WORDS.SLACK_REPLIES}
+      </Text>
+    </HStack>
+  );
+}
+
 export function EditingLine({ onCancel }: { readonly onCancel: () => void }) {
   const colors = useColors();
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
@@ -527,34 +558,34 @@ export type SkillOffered = {
 
 export type ComposerHeadParts = {
   readonly lead?: ReactNode | undefined;
-  readonly onUnarchive?: (() => void) | undefined;
   readonly controls?: ReactNode | undefined;
   readonly skills?: SkillOffered | undefined;
   readonly onCancelEdit?: (() => void) | undefined;
   readonly note?: string | undefined;
+  readonly slack?: boolean | undefined;
 };
 
 export function composerHead(parts: ComposerHeadParts): ReactNode | undefined {
-  const { lead, onUnarchive, controls, skills, onCancelEdit, note } = parts;
+  const { lead, controls, skills, onCancelEdit, note, slack = false } = parts;
 
   const empty =
     lead === undefined &&
-    onUnarchive === undefined &&
     controls === undefined &&
     skills === undefined &&
     onCancelEdit === undefined &&
-    note === undefined;
+    note === undefined &&
+    !slack;
 
   if (empty) return undefined;
 
   return (
     <>
       {lead}
-      {onUnarchive === undefined ? null : <ArchivedNote onUnarchive={onUnarchive} />}
       {controls}
       {skills === undefined ? null : (
         <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.pick} />
       )}
+      {slack ? <SlackThreadNote /> : null}
       {onCancelEdit === undefined ? null : <EditingLine onCancel={onCancelEdit} />}
       {note === undefined ? null : <AskNote words={note} />}
     </>

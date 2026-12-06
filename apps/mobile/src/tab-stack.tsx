@@ -1,4 +1,5 @@
 import { iosRouteHidesTabs } from "@repo/features/ios-app-links";
+import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import {
   BAR_TITLE,
   type BarAction,
@@ -13,7 +14,6 @@ import {
 import { Stack } from "expo-router";
 import type { ReactElement } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { useInboxChoosingOn } from "./inbox/inbox-choosing.js";
 import { standsAsDetailRoot } from "./menu-commands/window-back.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
@@ -37,11 +37,32 @@ const TAB_ROOT = {
 
 const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
 
+const AGENTS_ROOT = "agents/index";
+
+const ROOT_TITLES: ReadonlyMap<string, string> = new Map([
+  [AGENTS_ROOT, IOS_PLACE_WORDS.AGENTS],
+  [TAB_ROOT.INBOX, IOS_PLACE_WORDS.INBOX],
+  [TAB_ROOT.TASKS, IOS_PLACE_WORDS.TASKS],
+  [TAB_ROOT.SEARCH, IOS_PLACE_WORDS.SEARCH],
+  [TAB_ROOT.AUTOMATIONS, IOS_PLACE_WORDS.AUTOMATIONS],
+]);
+
 const INDEX_SEGMENT = /(^|\/)index$/u;
 
-function hidesTabs(routeName: string, choosing: boolean): boolean {
-  if (routeName === SPLIT_ROOT.INBOX) return choosing;
+function rootTitle(routeName: string, regular: boolean): string {
+  const columnBarTitled =
+    APP_SIDEBAR && (routeName === AGENTS_ROOT || (routeName === TAB_ROOT.SEARCH && regular));
 
+  return columnBarTitled ? "" : (ROOT_TITLES.get(routeName) ?? "");
+}
+
+function drawsLargeTitle(routeName: string, compact: boolean): boolean {
+  if (!TAB_ROOTS.has(routeName)) return false;
+
+  return !APP_SIDEBAR || (routeName === TAB_ROOT.INBOX && compact);
+}
+
+function hidesTabs(routeName: string): boolean {
   return iosRouteHidesTabs(`/${routeName.replace(INDEX_SEGMENT, "")}`);
 }
 
@@ -79,8 +100,9 @@ export function TabStack() {
   const scheme = useBarScheme();
   const agentBarReads = useAgentRouteBarReads();
   const rail = useSideRail();
-  const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
-  const choosing = useInboxChoosingOn();
+  const sizeClass = useWindowSizeClass();
+  const compact = sizeClass === WINDOW_SIZE_CLASS.COMPACT;
+  const regular = sizeClass === WINDOW_SIZE_CLASS.REGULAR;
   const pagesLead = useShowSidebarAct();
 
   const stack = (
@@ -95,21 +117,21 @@ export function TabStack() {
       })}
       {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
       screenOptions={({ route }) => ({
+        title: rootTitle(route.name, regular),
         headerUserInterfaceStyle: scheme,
         headerTintColor: colors.TEXT,
         headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         headerBackButtonDisplayMode: "minimal",
         headerShadowVisible: false,
         contentStyle: { backgroundColor: colors.GROUND },
-        ...(TAB_ROOTS.has(route.name) &&
-          !APP_SIDEBAR && {
-            headerLargeTitleEnabled: true,
-            headerLargeTitleStyle: { color: colors.TEXT },
-            headerLargeTitleShadowVisible: false,
-          }),
-        ...(SPLIT_ROOTS.has(route.name) && { headerShown: false }),
+        ...(drawsLargeTitle(route.name, compact) && {
+          headerLargeTitleEnabled: true,
+          headerLargeTitleStyle: { color: colors.TEXT },
+          headerLargeTitleShadowVisible: false,
+        }),
+        ...(SPLIT_ROOTS.has(route.name) && !compact && !APP_SIDEBAR && { headerShown: false }),
         ...(compact &&
-          hidesTabs(route.name, choosing) && {
+          hidesTabs(route.name) && {
             unstable_nativeProps: { hidesBottomBarWhenPushed: true },
           }),
         ...(pagesLead !== undefined &&

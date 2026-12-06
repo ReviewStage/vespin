@@ -1,9 +1,33 @@
 import { agentAtWork } from "./agent-status.js";
-import type { AgentSummary } from "./agent-wire.js";
+import { type AgentSummary, type ListedAgent, PULL_REQUEST_STATE } from "./agent-wire.js";
 import { type ManagedAgent, managerOfAgent } from "./manager-of-agent.js";
+import { inPinOrder, type PinPlace } from "./pin-order.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
-import type { TaskSummary } from "./task-wire.js";
-import { isManager } from "./workspace-managers-model.js";
+import { TASK_ORDER, taskTime } from "./task-list-model.js";
+import type { TaskSection, TaskSections } from "./task-section-wire.js";
+import { sectionedTasks } from "./task-sections-model.js";
+import type { TaskAgentPin, TaskSummary } from "./task-wire.js";
+import {
+  isChiefOfStaff,
+  isManager,
+  type ManagerSort,
+  managerChatUnread,
+  sortedManagers,
+} from "./workspace-managers-model.js";
+
+export const SIDEBAR_AGENT_HEAD = {
+  CHIEF_OF_STAFF: "Chief of Staff",
+  PINNED: "Pinned",
+  MANAGERS: "Managers",
+  OTHER_AGENTS: "Other agents",
+} as const;
+
+export const OTHER_AGENTS_FOLD = "other-agents";
+
+export const OPEN_PULL_REQUEST_STATES: ReadonlySet<string> = new Set([
+  PULL_REQUEST_STATE.OPEN,
+  PULL_REQUEST_STATE.DRAFT,
+]);
 
 export type GroupedAgent = ManagedAgent &
   Pick<
@@ -19,6 +43,59 @@ export type GroupedAgent = ManagedAgent &
   > & { readonly settledAt?: number };
 
 export type GroupedTask = Pick<TaskSummary, "manager" | "assignee">;
+
+export interface UnreadTask {
+  readonly id: string;
+  readonly markedUnread?: boolean | undefined;
+  readonly changedSinceRead: boolean;
+}
+
+export interface UnreadPlace {
+  readonly watched: string | undefined;
+  readonly staged: boolean;
+}
+
+export function unreadTaskOf(task: TaskSummary): UnreadTask {
+  return {
+    id: task.id,
+    markedUnread: task.markedUnread,
+    changedSinceRead:
+      task.readThrough !== undefined && taskTime(task, TASK_ORDER.UPDATED) > task.readThrough,
+  };
+}
+
+export function agentRowUnread(
+  agent: Pick<AgentSummary, "kind" | "taskId" | "saidAt" | "readThrough" | "markedUnread">,
+  task: UnreadTask | undefined,
+  place: UnreadPlace,
+): boolean {
+  if (place.staged) return false;
+
+  if (isManager(agent)) return managerChatUnread(agent);
+
+  return (
+    task !== undefined &&
+    (task.markedUnread === true || (task.id !== place.watched && task.changedSinceRead))
+  );
+}
+
+export function groupedTasksOf(
+  tasks: Iterable<{
+    readonly id: string;
+    readonly manager?: GroupedTask["manager"] | undefined;
+    readonly assignee?: GroupedTask["assignee"] | undefined;
+  }>,
+): ReadonlyMap<string, GroupedTask> {
+  return new Map(
+    [...tasks].map((task) => [
+      task.id,
+      {
+        ...(task.manager === undefined ? undefined : { manager: task.manager }),
+        ...(task.assignee === undefined ? undefined : { assignee: task.assignee }),
+      },
+    ]),
+  );
+}
 
 export interface AgentHolds {
   readonly unread: (agent: GroupedAgent) => boolean;
@@ -94,4 +171,114 @@ export function sidebarAgentGroups<Agent extends GroupedAgent>(input: {
   for (const group of byManager.values()) group.sort(newestMovedFirst);
 
   return { byManager, other: other.length === 0 ? NONE : other.sort(newestMovedFirst) };
+}
+
+export interface PinnedAgent<Agent = ListedAgent> {
+  readonly agent: Agent;
+  readonly place: PinPlace;
+}
+
+export function pinnedAgentsOf<Agent extends Pick<AgentSummary, "archivedAt">>(
+  pins: readonly TaskAgentPin[],
+  agentOf: (agentId: string) => Agent | undefined,
+): PinnedAgent<Agent>[] {
+  const pinned = pins.flatMap((pin): PinnedAgent<Agent>[] => {
+    const agent = agentOf(pin.agentId);
+
+    return agent === undefined || agent.archivedAt !== undefined
+      ? []
+      : [{ agent, place: { position: pin.pinPosition, at: pin.pinnedAt } }];
+  });
+
+  return inPinOrder(pinned, (each) => each.place);
+}
+
+interface SidebarAgentSection {
+  readonly section: TaskSection;
+  readonly agents: readonly ListedAgent[];
+}
+
+export interface SidebarAgentList extends SidebarAgentGroups<ListedAgent> {
+  readonly chief: ListedAgent | undefined;
+  readonly pinned: readonly ListedAgent[];
+  readonly sections: readonly SidebarAgentSection[];
+  readonly managers: readonly ListedAgent[];
+}
+
+export function sidebarAgentList(input: {
+  readonly workspaceId: string | undefined;
+  readonly agents: readonly ListedAgent[];
+  readonly managers: readonly ListedAgent[];
+  readonly chief: ListedAgent | undefined;
+  readonly pins: readonly TaskAgentPin[];
+  readonly sections: TaskSections;
+  readonly sort: ManagerSort;
+  readonly taskById: ReadonlyMap<string, GroupedTask>;
+  readonly readerId: string | undefined;
+  readonly holds: AgentHolds;
+}): SidebarAgentList {
+  const { agents, chief } = input;
+  const byId = new Map(agents.map((agent) => [agent.id, agent]));
+
+  const pinned = pinnedAgentsOf(input.pins, (agentId) => {
+    const agent = byId.get(agentId);
+
+    return agent === undefined || isChiefOfStaff(agent) ? undefined : agent;
+  }).map(({ agent }) => agent);
+
+  const pinnedIds = new Set(pinned.map((agent) => agent.id));
+
+  const sectioned = sectionedTasks(
+    input.sections,
+    input.workspaceId,
+    [],
+    agents.filter((agent) => !pinnedIds.has(agent.id) && !isChiefOfStaff(agent)),
+  );
+
+  const apart = new Set([...pinnedIds, ...sectioned.agentIds]);
+
+  const managerIds = new Set([
+    ...input.managers.map((manager) => manager.id),
+    ...(chief === undefined ? [] : [chief.id]),
+  ]);
+
+  const groups = sidebarAgentGroups({
+    agents,
+    managerIds,
+    taskById: input.taskById,
+    readerId: input.readerId,
+    holds: input.holds,
+    apart,
+  });
+
+  const managers = sortedManagers(
+    input.managers.filter((manager) => !apart.has(manager.id) && !isChiefOfStaff(manager)),
+    input.sort,
+  );
+
+  return {
+    chief,
+    pinned,
+    sections: sectioned.sections.map((drawn) => ({
+      section: drawn.section,
+      agents: drawn.managers.map(({ agent }) => agent),
+    })),
+    managers,
+    byManager: groups.byManager,
+    other: groups.other,
+  };
+}
+
+export function sidebarAgentsDrawn(list: SidebarAgentList): readonly ListedAgent[] {
+  const tops = [
+    ...(list.chief === undefined ? [] : [list.chief]),
+    ...list.pinned,
+    ...list.sections.flatMap((drawn) => drawn.agents),
+    ...list.managers,
+  ];
+
+  return [
+    ...tops.flatMap((agent) => [agent, ...(list.byManager.get(agent.id) ?? NONE)]),
+    ...list.other,
+  ];
 }

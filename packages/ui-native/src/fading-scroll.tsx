@@ -3,7 +3,7 @@ import { foregroundStyle, frame, useScrollGeometryChange } from "@expo/ui/swift-
 import { type ComponentProps, type ReactNode, useState } from "react";
 import { SPACE } from "./tokens/space.js";
 
-const EDGE_FADE = SPACE.EDGE * 2;
+const EDGE_FADE = SPACE.S8;
 
 const MASK_INK = { SHOWN: "black", HIDDEN: "clear" } as const;
 

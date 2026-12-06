@@ -1,12 +1,21 @@
 import {
+  PRODUCT_BUILD_LAUNCH,
   PRODUCT_FIRST_ROWS,
+  PRODUCT_LANDING,
   PRODUCT_READ_STATE,
   PRODUCT_READY_AFTER,
   PRODUCT_SURFACE_EVENT,
+  type ProductBuildLaunch,
+  type ProductFirstRows,
+  type ProductLanding,
   type ProductLaunchSeconds,
   type ProductReadState,
+  type ProductReadyAfter,
   productLaunchSeconds,
+  productLoadCount,
+  productOpenMilliseconds,
   productSessionCountBucket,
+  productThreadCount,
 } from "@repo/features/analytics";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { TASKS_READ } from "@repo/features/tasks-view";
@@ -14,23 +23,27 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { atForeground } from "@repo/runtime/effect";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Constants from "expo-constants";
-import { File, Paths } from "expo-file-system";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { AppState } from "react-native";
+import { useIsFocused } from "expo-router";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { AppState, Settings } from "react-native";
 import { finishLaunchTrace } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
+import { FIRST_FRAME_WAIT_MS } from "./first-frame.js";
 import { appStateQuery } from "./host/app-state-query.js";
-import { hostStateRootIn } from "./host/expo-file-system.js";
-import { useHostCount } from "./host/host-provider.js";
+import { type HostCount, useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
+import { forgetInboxKept, inboxKeptStore, inboxThreadsKept } from "./inbox/inbox-threads-kept.js";
+import { type LaunchLongTask, launchLongTasksWithin } from "./launch-load.js";
 import {
   hearLaunchPhases,
   LAUNCH_PHASE,
   type LaunchPhase,
   launchDelivered,
   launchPhaseMs,
+  launchPhaseNoted,
   launchPhasesReached,
   launchStood,
+  noteLaunchPhase,
   sinceLaunch,
 } from "./launch-phases.js";
 import {
@@ -40,6 +53,7 @@ import {
   launchFrontAt,
   launchLeftFront,
 } from "./launch-state.js";
+import { RIG_FILE, writeRigFile } from "./rig-files.js";
 
 const NOT_READY_MS = 10_000;
 
@@ -57,13 +71,13 @@ let leftSinceSignIn = false;
 
 let stopWatching: () => void = () => undefined;
 
-const RIG_READY_FILE = `file://${hostStateRootIn(Paths.document.uri)}/busy-account/app-ready.json`;
+let readyClaims = 0;
 
-const RIG_STAGES_FILE = `file://${hostStateRootIn(Paths.document.uri)}/busy-account/launch-stages.json`;
+const claimListeners = new Set<() => void>();
 
 if (launchBusyAccount()) {
   hearLaunchPhases(() => {
-    new File(RIG_STAGES_FILE).writeSync(JSON.stringify(launchPhasesReached()));
+    writeRigFile(RIG_FILE.LAUNCH_STAGES, JSON.stringify(launchPhasesReached()));
   });
 }
 
@@ -74,6 +88,30 @@ const LAUNCH_STARTED_AT = (() => {
 })();
 
 const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
+
+const LAUNCHED_BUILD_KEY = "launchedBuild";
+
+const BUILD_LAUNCH: ProductBuildLaunch | undefined =
+  BUILD_NUMBER === undefined
+    ? undefined
+    : Settings.get(LAUNCHED_BUILD_KEY) === BUILD_NUMBER
+      ? PRODUCT_BUILD_LAUNCH.LATER
+      : PRODUCT_BUILD_LAUNCH.FIRST;
+
+let landedOn: ProductLanding | undefined;
+
+export function noteLanding(landing: ProductLanding): void {
+  landedOn ??= landing;
+}
+
+function launchMarks(landing: ProductLanding | undefined) {
+  if (BUILD_NUMBER !== undefined) Settings.set({ [LAUNCHED_BUILD_KEY]: BUILD_NUMBER });
+
+  return {
+    landing: landing ?? landedOn ?? PRODUCT_LANDING.OTHER,
+    ...(BUILD_LAUNCH === undefined ? undefined : { build_launch: BUILD_LAUNCH }),
+  };
+}
 
 function stageRungs(rung: (ms: number | undefined) => ProductLaunchSeconds | undefined) {
   const kept = rung(launchPhaseMs(LAUNCH_PHASE.KEPT));
@@ -99,6 +137,19 @@ function stageRungs(rung: (ms: number | undefined) => ProductLaunchSeconds | und
     ...(gateAgents === undefined ? undefined : { gate_agents_seconds: gateAgents }),
     ...(gateOpen === undefined ? undefined : { gate_open_seconds: gateOpen }),
   };
+}
+
+function heldOnTheWayToScreens(): readonly LaunchLongTask[] | undefined {
+  const started = launchPhaseMs(LAUNCH_PHASE.STARTED);
+  const screens = launchPhaseMs(LAUNCH_PHASE.SCREENS);
+
+  return started === undefined || screens === undefined
+    ? undefined
+    : launchLongTasksWithin(started, screens);
+}
+
+function heldMs(tasks: readonly LaunchLongTask[]): number {
+  return tasks.reduce((sum, task) => sum + task.to - task.from, 0);
 }
 
 function inboxReadOf(state: AppStateSnapshot): ProductReadState {
@@ -145,6 +196,163 @@ function sinceProcessStart(ms: number): number | undefined {
   }
 }
 
+function hearClaims(listener: () => void): () => void {
+  claimListeners.add(listener);
+
+  return () => {
+    claimListeners.delete(listener);
+  };
+}
+
+function shiftClaims(by: number): void {
+  readyClaims += by;
+
+  for (const listener of claimListeners) listener();
+}
+
+function unclaimed(): boolean {
+  return readyClaims === 0;
+}
+
+interface ReadyAt {
+  readonly after: ProductReadyAfter;
+  readonly from: number;
+  readonly elapsed: number;
+  readonly firstRows: ProductFirstRows;
+  readonly landing: ProductLanding | undefined;
+}
+
+function countReady(count: HostCount, ready: ReadyAt): void {
+  const { after, from, elapsed, firstRows, landing } = ready;
+
+  const sinceFront = (ms: number | undefined) =>
+    after === PRODUCT_READY_AFTER.SIGN_IN || ms === undefined ? undefined : Math.max(0, ms - from);
+
+  const stood = sinceFront(launchStood()?.ms);
+  const phase = (reachedPhase: LaunchPhase) => sinceFront(launchPhaseMs(reachedPhase));
+
+  const evaluated = phase(LAUNCH_PHASE.EVALUATED);
+  const account = phase(LAUNCH_PHASE.ACCOUNT);
+  const local = phase(LAUNCH_PHASE.LOCAL);
+  const started = phase(LAUNCH_PHASE.STARTED);
+  const screens = phase(LAUNCH_PHASE.SCREENS);
+  const committed = phase(LAUNCH_PHASE.COMMITTED);
+  const firstFrame = phase(LAUNCH_PHASE.FIRST_FRAME);
+  const drawn = phase(LAUNCH_PHASE.ROWS_DRAWN);
+  const inbox = phase(LAUNCH_PHASE.INBOX);
+  const held = after === PRODUCT_READY_AFTER.SIGN_IN ? undefined : heldOnTheWayToScreens();
+
+  const stages = stageRungs((ms) => {
+    const since = sinceFront(ms);
+
+    return since === undefined ? undefined : productLaunchSeconds(since);
+  });
+
+  const activeAt = after === PRODUCT_READY_AFTER.LAUNCH ? launchActiveAt() : undefined;
+
+  const fromProcess = after === PRODUCT_READY_AFTER.LAUNCH ? sinceProcessStart(elapsed) : undefined;
+
+  const native = after === PRODUCT_READY_AFTER.LAUNCH ? sinceProcessStart(0) : undefined;
+
+  if (after === PRODUCT_READY_AFTER.LAUNCH) finishLaunchTrace(elapsed, activeAt, held ?? []);
+  const marks = launchMarks(landing);
+
+  if (launchBusyAccount()) {
+    writeRigFile(
+      RIG_FILE.APP_READY,
+      JSON.stringify({
+        launch_ms: elapsed,
+        process_ms: fromProcess,
+        local_ms: local,
+        started_ms: started,
+        screens_ms: screens,
+        committed_ms: committed,
+        first_frame_ms: firstFrame,
+        screens_long_tasks: held?.length,
+        screens_long_task_ms: held === undefined ? undefined : heldMs(held),
+        inbox_ms: inbox,
+        kept_rows_ms: phase(LAUNCH_PHASE.KEPT_ROWS),
+        active_ms: activeAt,
+        first_rows: firstRows,
+        landing: marks.landing,
+      }),
+    );
+  }
+
+  const threads = inboxThreadsKept();
+  const keptStore = inboxKeptStore();
+
+  count(PRODUCT_SURFACE_EVENT.APP_READY, {
+    launch_seconds: productLaunchSeconds(elapsed),
+    ...(fromProcess === undefined
+      ? undefined
+      : { process_seconds: productLaunchSeconds(fromProcess) }),
+    ...(native === undefined ? undefined : { native_seconds: productLaunchSeconds(native) }),
+    ...(evaluated === undefined
+      ? undefined
+      : { evaluated_seconds: productLaunchSeconds(evaluated) }),
+    ...(committed === undefined
+      ? undefined
+      : { committed_seconds: productLaunchSeconds(committed) }),
+    ...(firstFrame === undefined
+      ? undefined
+      : { first_frame_seconds: productLaunchSeconds(firstFrame) }),
+    ...(held === undefined
+      ? undefined
+      : {
+          screens_long_tasks: productLoadCount(held.length),
+          screens_long_task_ms: productOpenMilliseconds(heldMs(held)),
+        }),
+    ...(drawn === undefined ? undefined : { rows_drawn_seconds: productLaunchSeconds(drawn) }),
+    ...(account === undefined ? undefined : { account_seconds: productLaunchSeconds(account) }),
+    ...(local === undefined ? undefined : { local_seconds: productLaunchSeconds(local) }),
+    ...(started === undefined ? undefined : { started_seconds: productLaunchSeconds(started) }),
+    ...(screens === undefined ? undefined : { screens_seconds: productLaunchSeconds(screens) }),
+    ...(inbox === undefined ? undefined : { inbox_seconds: productLaunchSeconds(inbox) }),
+    ...stages,
+    ...(activeAt === undefined ? undefined : { active_seconds: productLaunchSeconds(activeAt) }),
+    ...(after === PRODUCT_READY_AFTER.SIGN_IN
+      ? undefined
+      : { deliveries: productSessionCountBucket(launchDelivered()) }),
+    ...(threads === undefined ? undefined : { inbox_threads: productThreadCount(threads) }),
+    ...(keptStore === undefined ? undefined : { kept_store: keptStore }),
+    ...(stood === undefined ? undefined : { standing_seconds: productLaunchSeconds(stood) }),
+    ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),
+    first_rows: firstRows,
+    ready_after: after,
+    ...marks,
+  });
+}
+
+function afterFrameSettled(then: () => void): void {
+  if (launchPhaseNoted(LAUNCH_PHASE.FIRST_FRAME)) {
+    then();
+
+    return;
+  }
+
+  let settled = false;
+
+  const settle = () => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(given);
+    stopPhases();
+    away.remove();
+    then();
+  };
+
+  const given = setTimeout(settle, FIRST_FRAME_WAIT_MS);
+
+  const stopPhases = hearLaunchPhases(() => {
+    if (launchPhaseNoted(LAUNCH_PHASE.FIRST_FRAME)) settle();
+  });
+
+  const away = AppState.addEventListener("change", (next) => {
+    if (next !== "active") settle();
+  });
+}
+
 export function noteSignedIn(): void {
   stopWatching();
   signedInAt = performance.now();
@@ -152,6 +360,8 @@ export function noteSignedIn(): void {
   counted = false;
   firstShownKept = undefined;
   firstShownAt = undefined;
+  landedOn = undefined;
+  forgetInboxKept();
 
   const subscription = AppState.addEventListener("change", (state) => {
     if (state === "background") leftSinceSignIn = true;
@@ -163,18 +373,48 @@ export function noteSignedIn(): void {
   };
 }
 
-export function useAppReadyCount(shown: boolean): void {
+function useReadyCount(
+  shown: boolean,
+  landing: ProductLanding | undefined,
+  rowsKept: boolean | undefined,
+  failed: boolean,
+): void {
   const count = useHostCount();
+
+  useEffect(() => {
+    if (landing !== undefined) noteLanding(landing);
+  }, [landing]);
 
   const splashGone = useSyncExternalStore(
     hearLaunchPhases,
     () => launchPhaseMs(LAUNCH_PHASE.SCREENS) !== undefined,
   );
 
-  const { data: keptRows = false } = useQuery({
+  const rowsDrawn = useSyncExternalStore(
+    hearLaunchPhases,
+    () => launchPhaseMs(LAUNCH_PHASE.ROWS_DRAWN) !== undefined,
+  );
+
+  useEffect(() => {
+    if (!shown) return undefined;
+    const frame = requestAnimationFrame(() => noteLaunchPhase(LAUNCH_PHASE.ROWS_DRAWN));
+
+    return () => cancelAnimationFrame(frame);
+  }, [shown]);
+
+  useEffect(() => {
+    if (!failed) return undefined;
+    const frame = requestAnimationFrame(() => noteLaunchPhase(LAUNCH_PHASE.FRONT_FAILED));
+
+    return () => cancelAnimationFrame(frame);
+  }, [failed]);
+
+  const { data: inboxKept = false } = useQuery({
     ...appStateQuery,
     select: (state) => state[LIVE_READ.INBOX_ITEMS].kept === true,
   });
+
+  const keptRows = rowsKept ?? inboxKept;
 
   const [active, setActive] = useState(AppState.currentState === "active");
   useEffect(() => {
@@ -207,7 +447,7 @@ export function useAppReadyCount(shown: boolean): void {
 
     if (!active || AppState.currentState !== "active") return;
 
-    if (after === PRODUCT_READY_AFTER.LAUNCH && !splashGone) return;
+    if (after === PRODUCT_READY_AFTER.LAUNCH && (!splashGone || !rowsDrawn)) return;
     const from = after === PRODUCT_READY_AFTER.FRONT ? launchFrontAt() : 0;
 
     if (from === undefined) return;
@@ -226,74 +466,51 @@ export function useAppReadyCount(shown: boolean): void {
 
     if (elapsed === undefined) return;
 
-    const sinceFront = (ms: number | undefined) =>
-      after === PRODUCT_READY_AFTER.SIGN_IN || ms === undefined
-        ? undefined
-        : Math.max(0, ms - from);
+    const firstRows = firstShownKept ? PRODUCT_FIRST_ROWS.KEPT : PRODUCT_FIRST_ROWS.FEED;
+    const send = () => countReady(count, { after, from, elapsed, firstRows, landing });
 
-    const stood = sinceFront(launchStood()?.ms);
-    const phase = (reachedPhase: LaunchPhase) => sinceFront(launchPhaseMs(reachedPhase));
+    if (after === PRODUCT_READY_AFTER.LAUNCH) afterFrameSettled(send);
+    else send();
+  }, [count, shown, landing, active, keptRows, splashGone, rowsDrawn]);
+}
 
-    const evaluated = phase(LAUNCH_PHASE.EVALUATED);
-    const account = phase(LAUNCH_PHASE.ACCOUNT);
-    const local = phase(LAUNCH_PHASE.LOCAL);
-    const started = phase(LAUNCH_PHASE.STARTED);
-    const screens = phase(LAUNCH_PHASE.SCREENS);
-    const inbox = phase(LAUNCH_PHASE.INBOX);
+export function useAppReadyCount(
+  shown: boolean,
+  landing: ProductLanding | undefined,
+  rowsKept: boolean | undefined,
+  failed: boolean,
+): void {
+  const inFront = useIsFocused();
 
-    const stages = stageRungs((ms) => {
-      const since = sinceFront(ms);
+  useLayoutEffect(() => {
+    if (!inFront) return undefined;
+    shiftClaims(1);
 
-      return since === undefined ? undefined : productLaunchSeconds(since);
-    });
+    return () => shiftClaims(-1);
+  }, [inFront]);
 
-    const activeAt = after === PRODUCT_READY_AFTER.LAUNCH ? launchActiveAt() : undefined;
+  useReadyCount(inFront && shown, inFront ? landing : undefined, rowsKept, inFront && failed);
+}
 
-    const fromProcess =
-      after === PRODUCT_READY_AFTER.LAUNCH ? sinceProcessStart(elapsed) : undefined;
+export function useAppReadyFallback(waiting: boolean): void {
+  const open = useSyncExternalStore(hearClaims, unclaimed) && !waiting;
+  const [settled, settle] = useState(false);
 
-    if (after === PRODUCT_READY_AFTER.LAUNCH) finishLaunchTrace(elapsed, activeAt);
+  useEffect(() => {
+    if (!open) {
+      settle(false);
 
-    if (launchBusyAccount()) {
-      new File(RIG_READY_FILE).writeSync(
-        JSON.stringify({
-          launch_ms: elapsed,
-          process_ms: fromProcess,
-          local_ms: local,
-          started_ms: started,
-          screens_ms: screens,
-          inbox_ms: inbox,
-          kept_rows_ms: phase(LAUNCH_PHASE.KEPT_ROWS),
-          active_ms: activeAt,
-          first_rows: firstShownKept ? PRODUCT_FIRST_ROWS.KEPT : PRODUCT_FIRST_ROWS.FEED,
-        }),
-      );
+      return undefined;
     }
 
-    count(PRODUCT_SURFACE_EVENT.APP_READY, {
-      launch_seconds: productLaunchSeconds(elapsed),
-      ...(fromProcess === undefined
-        ? undefined
-        : { process_seconds: productLaunchSeconds(fromProcess) }),
-      ...(evaluated === undefined
-        ? undefined
-        : { evaluated_seconds: productLaunchSeconds(evaluated) }),
-      ...(account === undefined ? undefined : { account_seconds: productLaunchSeconds(account) }),
-      ...(local === undefined ? undefined : { local_seconds: productLaunchSeconds(local) }),
-      ...(started === undefined ? undefined : { started_seconds: productLaunchSeconds(started) }),
-      ...(screens === undefined ? undefined : { screens_seconds: productLaunchSeconds(screens) }),
-      ...(inbox === undefined ? undefined : { inbox_seconds: productLaunchSeconds(inbox) }),
-      ...stages,
-      ...(activeAt === undefined ? undefined : { active_seconds: productLaunchSeconds(activeAt) }),
-      ...(after === PRODUCT_READY_AFTER.SIGN_IN
-        ? undefined
-        : { deliveries: productSessionCountBucket(launchDelivered()) }),
-      ...(stood === undefined ? undefined : { standing_seconds: productLaunchSeconds(stood) }),
-      ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),
-      first_rows: firstShownKept ? PRODUCT_FIRST_ROWS.KEPT : PRODUCT_FIRST_ROWS.FEED,
-      ready_after: after,
-    });
-  }, [count, shown, active, keptRows, splashGone]);
+    const frame = requestAnimationFrame(() => settle(unclaimed()));
+
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
+  const shown = open && settled;
+
+  useReadyCount(shown, shown ? PRODUCT_LANDING.OTHER : undefined, undefined, false);
 }
 
 export function useAppNotReadyCount(signedIn: boolean): void {
@@ -315,7 +532,9 @@ export function useAppNotReadyCount(signedIn: boolean): void {
         ms === undefined ? undefined : productLaunchSeconds(ms);
 
       const stood = rung(launchStood()?.ms);
+      const native = rung(sinceProcessStart(0));
       const evaluated = rung(launchPhaseMs(LAUNCH_PHASE.EVALUATED));
+      const committed = rung(launchPhaseMs(LAUNCH_PHASE.COMMITTED));
       const account = rung(launchPhaseMs(LAUNCH_PHASE.ACCOUNT));
       const local = rung(launchPhaseMs(LAUNCH_PHASE.LOCAL));
       const started = rung(launchPhaseMs(LAUNCH_PHASE.STARTED));
@@ -326,7 +545,9 @@ export function useAppNotReadyCount(signedIn: boolean): void {
 
       count(PRODUCT_SURFACE_EVENT.APP_NOT_READY, {
         ...(stood === undefined ? undefined : { standing_seconds: stood }),
+        ...(native === undefined ? undefined : { native_seconds: native }),
         ...(evaluated === undefined ? undefined : { evaluated_seconds: evaluated }),
+        ...(committed === undefined ? undefined : { committed_seconds: committed }),
         ...(account === undefined ? undefined : { account_seconds: account }),
         ...(local === undefined ? undefined : { local_seconds: local }),
         ...(started === undefined ? undefined : { started_seconds: started }),
@@ -340,6 +561,7 @@ export function useAppNotReadyCount(signedIn: boolean): void {
         inbox_read: inboxReadOf(state),
         tasks_read: tasksReadOf(state),
         workspaces_read: workspacesReadOf(state),
+        ...launchMarks(undefined),
       });
     });
   }, [signedIn, count, client]);

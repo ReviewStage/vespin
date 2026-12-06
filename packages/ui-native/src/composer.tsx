@@ -46,7 +46,7 @@ import {
 } from "./accessibility.js";
 import { COMPOSER_CALL, type ComposerCall, ComposerCallPresses } from "./call.js";
 import type { CaretAtWord } from "./caret-at-word.js";
-import { type ComposerSend, pressSend } from "./composer-press.js";
+import { type ComposerSend, type ComposerSendLater, pressSend } from "./composer-press.js";
 import { levelOfPower, pushedWave, QUIET_WAVE, type Wave } from "./dictation-wave-model.js";
 import { useDockAbove } from "./dock-chips.js";
 import { useSaySent } from "./dock-latest.js";
@@ -78,11 +78,12 @@ import {
   ROUND_EDGE,
   ROW_INSET,
   SPACE,
+  SPACE_OFF_GRID,
 } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { LINE_HEIGHT_SCALE, PROSE_SIZE, TYPE_ROLE } from "./tokens/type.js";
 import { heightClass, WINDOW_SIZE_CLASS } from "./window-size-class.js";
 
-const SEND_SIZE = 32;
+const SEND_SIZE = MARK_SIZE.ROUND_BUTTON;
 
 const PRESS_FRAME = [
   frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE }),
@@ -93,10 +94,10 @@ function roundMark(round: number) {
   return [frame({ width: round - ROUND_EDGE, height: round - ROUND_EDGE })];
 }
 
-const ROUND_MARGIN = (PRESS_SIZE - SEND_SIZE) / 2;
+const ROUND_MARGIN = SPACE_OFF_GRID.S1_5;
 
 function roundFrame(round: number) {
-  const side = round + ROUND_MARGIN * 2;
+  const side = round + ROUND_MARGIN + ROUND_MARGIN;
 
   return [
     frame({ minWidth: side, minHeight: side }),
@@ -157,21 +158,29 @@ function RoundSpinner({ label }: { readonly label: string }) {
   );
 }
 
-const FIELD_INSET = SPACE.TIGHT * 2 - BAR_EDGE;
+const FIELD_INSET = SPACE.S2 - BAR_EDGE;
 
 const PILL_FIELD_INSET = ROW_INSET.VERTICAL;
 
-const FIELD_LEAST_WIDTH = PRESS_SIZE * 3;
+const FIELD_LEAST_PRESSES = 3;
+
+const FIELD_LEAST_WIDTH = PRESS_SIZE * FIELD_LEAST_PRESSES;
 
 const ON_PRESS_LINE = frame({ minHeight: PRESS_SIZE });
 
-const FIELD_LEADING = SPACE.ROW + 4 - BAR_EDGE;
+const FIELD_LEADING = SPACE_OFF_GRID.S3_5 - BAR_EDGE;
 
 const FIELD_ROW_GAP = BAR_FOOT_GAP;
 
-const FIELD_TRAILING = SPACE.TIGHT;
+const FIELD_TRAILING = SPACE.S1;
 
 const FIELD_LINES = { REGULAR: 6, LARGE: 3, ONE_LINE: 1 } as const;
+
+const WRAPPED_LINES = 1.5;
+
+function wrapsPast(height: number, textScale: number): boolean {
+  return height > PROSE_SIZE * LINE_HEIGHT_SCALE * textScale * WRAPPED_LINES;
+}
 
 const PAGE_FIELD_LINES = { REGULAR: 10, LARGE: 4, SHORT: 3 } as const;
 
@@ -226,9 +235,10 @@ type ComposerProps = {
   readonly words?: string | undefined;
   readonly onWords?: ((words: string) => void) | undefined;
   readonly sendable?: boolean | undefined;
-  readonly onSend?: ComposerSend | undefined;
+  readonly onSend?: ComposerSendLater | undefined;
   readonly sendHeld?: boolean | undefined;
   readonly sendAs?: ComposerSendAs | undefined;
+  readonly sendLabel?: string | undefined;
   readonly onAdd?: (() => void) | undefined;
   readonly addMenu?: ComposerMenu | undefined;
   readonly call?: ComposerCall | undefined;
@@ -238,6 +248,7 @@ type ComposerProps = {
   readonly above?: ReactNode;
   readonly saving?: ComposerSaving | undefined;
   readonly autoFocus?: boolean | undefined;
+  readonly editable?: boolean | undefined;
   readonly focusAsk?: number | undefined;
   readonly sendAsk?: number | undefined;
   readonly onDropPictures?: ((uris: readonly string[], unreadable: number) => void) | undefined;
@@ -273,12 +284,12 @@ const DICTATION_WORDS = {
   TRANSCRIBING: "Transcribing",
 } as const;
 
-const ROW_SIDES = padding({ horizontal: SPACE.TIGHT });
+const ROW_SIDES = padding({ horizontal: SPACE.S1 });
 
-const WAVE_HEIGHT = 20;
+const WAVE_HEIGHT = MARK_SIZE.WAVE;
 
-const WAVE_BAR_WIDTH = 2;
-const WAVE_BAR_GAP = 2;
+const WAVE_BAR_WIDTH = MARK_SIZE.WAVE_BAR;
+const WAVE_BAR_GAP = SPACE_OFF_GRID.S0_5;
 
 const WAVE_REST = 0.08;
 
@@ -315,7 +326,7 @@ function DictationPress({
   readonly onPress: () => void;
 }) {
   const colors = useColors();
-  const size = useScaledSize(MARK_SIZE.LEAD + 2);
+  const size = useScaledSize(MARK_SIZE.ACTION_GLYPH);
 
   return (
     <Button
@@ -508,6 +519,7 @@ function SendButton({
   held,
   onSend,
   sendAs,
+  sendLabel,
   onStop,
   stopping,
   onTalk,
@@ -517,13 +529,14 @@ function SendButton({
   readonly held: boolean;
   readonly onSend: (() => void) | undefined;
   readonly sendAs: ComposerSendAs | undefined;
+  readonly sendLabel: string | undefined;
   readonly onStop: (() => void) | undefined;
   readonly stopping: boolean;
   readonly onTalk: (() => void) | undefined;
 }) {
   const colors = useColors();
   const round = useScaledSize(SEND_SIZE);
-  const stopSize = useScaledSize(MARK_SIZE.GLYPH - 2);
+  const stopSize = useScaledSize(MARK_SIZE.INLINE_GLYPH);
   const sendSize = useScaledSize(MARK_SIZE.GLYPH);
 
   if (empty && onStop !== undefined && stopping)
@@ -560,7 +573,10 @@ function SendButton({
   return (
     <Button
       onPress={onSend}
-      modifiers={[...roundModifiers(colors, round), accessibilityLabel(act?.label ?? "Send")]}
+      modifiers={[
+        ...roundModifiers(colors, round),
+        accessibilityLabel(act?.label ?? sendLabel ?? "Send"),
+      ]}
     >
       <Image
         {...glyphImage(act?.symbol ?? GLYPH.SEND)}
@@ -604,7 +620,7 @@ export function AddMenuItems({ menu }: { readonly menu: ComposerMenu }) {
 
 function AddMenu({ menu, testId }: { readonly menu: ComposerMenu; readonly testId: string }) {
   const colors = useColors();
-  const addSize = useScaledSize(MARK_SIZE.LEAD + 2);
+  const addSize = useScaledSize(MARK_SIZE.ACTION_GLYPH);
 
   return (
     <Menu
@@ -635,7 +651,7 @@ export function AddPress({
   readonly testId?: string | undefined;
 }) {
   const colors = useColors();
-  const addSize = useScaledSize(MARK_SIZE.LEAD + 2);
+  const addSize = useScaledSize(MARK_SIZE.ACTION_GLYPH);
 
   if (menu !== undefined) return <AddMenu menu={menu} testId={testId} />;
 
@@ -661,6 +677,7 @@ export function AddPress({
 }
 
 interface ComposerParts {
+  readonly apart: boolean;
   readonly field: ReactElement;
   readonly call: ReactElement | null;
   readonly send: ReactElement;
@@ -706,6 +723,11 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   };
 
   const empty = words.trim() === "" && !sendable;
+  const [wrapped, setWrapped] = useState(false);
+  useEffect(() => {
+    if (words === "") setWrapped(false);
+  }, [words]);
+  const textScale = useTextScale();
   const large = useAccessibilitySize();
   const short = heightClass(useWindowDimensions().height) === WINDOW_SIZE_CLASS.COMPACT;
   const page = props.look === COMPOSER_LOOK.PAGE;
@@ -718,7 +740,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
         ? FIELD_LINES.LARGE
         : FIELD_LINES.REGULAR;
 
-  const takeFor = (act: ComposerSend) => {
+  const takeFor = (act: ComposerSendLater) => {
     const field = door.current;
 
     if (field === null) return;
@@ -743,8 +765,8 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
     onSend === undefined
       ? undefined
       : () =>
-          takeFor((words) => {
-            const went = onSend(words);
+          takeFor(async (words) => {
+            const went = await onSend(words);
 
             if (went) saySent?.();
 
@@ -765,13 +787,19 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   const { onSave, onSteer } = props.saving ?? {};
 
   const pill = standsAsPill(props.look);
-  const leads = pill && (props.addMenu !== undefined || props.onAdd !== undefined);
+  const wraps = pill && !oneLine;
+  const apart = wraps && wrapped && words !== "";
+  const leads = pill && !apart && (props.addMenu !== undefined || props.onAdd !== undefined);
+
+  const heardHeight = (height: number) => {
+    if (wrapsPast(height, textScale)) setWrapped(true);
+  };
 
   const room = page
     ? padding({ all: 0 })
     : padding({
         top: pill ? PILL_FIELD_INSET : FIELD_INSET,
-        bottom: pill ? PILL_FIELD_INSET : 0,
+        bottom: pill && !apart ? PILL_FIELD_INSET : 0,
         trailing: FIELD_TRAILING,
         leading: leads ? 0 : FIELD_LEADING,
       });
@@ -797,9 +825,11 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           maxLines={lines}
           onAtWord={pills?.onAtWord}
           onFocusChange={pills?.onFocusChange}
+          onHeight={wraps ? heardHeight : undefined}
           offer={pills?.offer}
           keySurface={pills?.keySurface}
           autoFocus={props.autoFocus === true}
+          editable={props.editable !== false}
           testID={testIds?.field ?? "composer-field"}
         />
       </HostedViews>
@@ -807,6 +837,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   );
 
   return {
+    apart,
     field,
     call:
       call?.kind === COMPOSER_CALL.ON_CALL ? <ComposerCallPresses presses={call.presses} /> : null,
@@ -818,6 +849,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           held={props.sendHeld === true}
           onSend={send}
           sendAs={sendAs}
+          sendLabel={props.sendLabel}
           onStop={onStop}
           stopping={stopping}
           onTalk={call?.kind === COMPOSER_CALL.TALK ? call.onTalk : undefined}
@@ -831,7 +863,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   };
 }
 
-const TOOL_SPACING = SPACE.TIGHT * 2;
+const TOOL_SPACING = SPACE.S2;
 
 function CapsuleScroll({
   children,
@@ -848,7 +880,7 @@ function CapsuleScroll({
         spacing={TOOL_SPACING}
         modifiers={[
           onGeometryChange(({ width }) => onWhole(width)),
-          padding({ trailing: SPACE.ROW, vertical: shadowRoom }),
+          padding({ trailing: SPACE_OFF_GRID.S2_5, vertical: shadowRoom }),
         ]}
       >
         {children}
@@ -869,7 +901,7 @@ type RowWidths = {
 const UNMEASURED: RowWidths = { row: 0, add: 0, end: 0, capsules: 0, picked: 0, presses: 0 };
 
 function capsulesOwnLine(widths: RowWidths): boolean {
-  const room = widths.row - widths.add - widths.end - TOOL_SPACING * 2;
+  const room = widths.row - widths.add - widths.end - TOOL_SPACING - TOOL_SPACING;
 
   return widths.row > 0 && widths.capsules > room;
 }
@@ -1063,15 +1095,26 @@ function FieldLine({
   const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
   const pickedApart = pill && large && props.trailing !== undefined && !calling && !dictating;
 
+  const add = pill ? (
+    <AddPress menu={props.addMenu} onAdd={props.onAdd} testId={props.testIds?.add} />
+  ) : null;
+
+  const end = pill ? <PillEnd props={props} parts={parts} pickedApart={pickedApart} /> : null;
+
   return (
     <VStack alignment="trailing" spacing={TOOL_SPACING}>
       <HStack alignment="bottom" spacing={BAR_ROW_SPACING}>
-        {pill ? (
-          <AddPress menu={props.addMenu} onAdd={props.onAdd} testId={props.testIds?.add} />
-        ) : null}
+        {parts.apart ? null : add}
         {parts.field}
-        {pill ? <PillEnd props={props} parts={parts} pickedApart={pickedApart} /> : null}
+        {parts.apart ? null : end}
       </HStack>
+      {parts.apart ? (
+        <HStack spacing={BAR_ROW_SPACING}>
+          {add}
+          <Spacer />
+          {end}
+        </HStack>
+      ) : null}
       {pickedApart ? (
         <HStack modifiers={[ON_PRESS_LINE, padding({ trailing: FIELD_TRAILING })]}>
           {props.trailing}
@@ -1129,14 +1172,14 @@ function GlassComposer({
   const glass = [
     padding({ all: BAR_EDGE }),
     ...BAR_GLASS,
-    ...(margin ? [padding({ horizontal: BAR_MARGIN, bottom: SPACE.ROW })] : []),
+    ...(margin ? [padding({ horizontal: BAR_MARGIN, bottom: SPACE_OFF_GRID.S2_5 })] : []),
     ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
   ];
 
   return (
-    <VStack spacing={SPACE.TIGHT * 2}>
+    <VStack spacing={SPACE.S2}>
       {above ?? null}
-      <VStack alignment="leading" spacing={SPACE.TIGHT * 2} modifiers={glass}>
+      <VStack alignment="leading" spacing={SPACE.S2} modifiers={glass}>
         {props.head === undefined ? null : <BarHead inPlace={margin}>{props.head}</BarHead>}
         <VStack alignment="leading" spacing={FIELD_ROW_GAP}>
           <FieldLine props={props} parts={parts} />

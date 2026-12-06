@@ -31,7 +31,10 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import type { ReactNode } from "react";
 import { useAnnounced, useScaledSize } from "./accessibility.js";
+import { COMPOSER_CALL } from "./call.js";
 import {
+  COMPOSER_LOOK,
+  Composer,
   type ComposerDictation,
   type ComposerMenu,
   ComposerPageField,
@@ -60,7 +63,7 @@ import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
 import { STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, READING_WIDTH, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 export const MENU_CHIP_LOOK = {
@@ -159,7 +162,7 @@ export function MenuChip(props: MenuChipProps) {
         onPress={props.onOpen}
         modifiers={[...chipStyle(look), tint(colors.TEXT), ...found]}
       >
-        <HStack spacing={SPACE.TIGHT}>
+        <HStack spacing={SPACE.S1}>
           {content}
           <Image
             {...glyphImage(GLYPH.MENU_OPENS)}
@@ -348,16 +351,16 @@ function StartSheetPage(props: StartPageProps) {
       <Scroll bar={SCROLL_BAR.APART} modifiers={[scrollDismissesKeyboard("immediately")]}>
         <VStack
           alignment="leading"
-          spacing={SPACE.ROW}
+          spacing={SPACE_OFF_GRID.S2_5}
           modifiers={[
-            padding({ horizontal: SPACE.EDGE }),
+            padding({ horizontal: SPACE.S4 }),
             frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
             frame({ maxWidth: Number.POSITIVE_INFINITY }),
-            padding({ top: SPACE.ROW, bottom: room + keyboard }),
+            padding({ top: SPACE_OFF_GRID.S2_5, bottom: room + keyboard }),
             ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
           ]}
         >
-          <VStack alignment="leading" spacing={SPACE.ROW}>
+          <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5}>
             {title === undefined ? null : <Text modifiers={muted}>{title}</Text>}
             {head}
           </VStack>
@@ -381,7 +384,7 @@ function StartSheetPage(props: StartPageProps) {
   );
 }
 
-function startOffer({ skills }: StartPageProps): ReactNode {
+function startOffer({ skills }: Pick<StartPageProps, "skills">): ReactNode {
   if (skills === undefined) return undefined;
 
   return <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.onPick} />;
@@ -392,7 +395,7 @@ function StartTools(props: StartPageProps) {
   const offer = startOffer(props);
 
   return (
-    <VStack alignment="leading" spacing={SPACE.TIGHT * 2}>
+    <VStack alignment="leading" spacing={SPACE.S2}>
       {offer === undefined ? null : (
         <VStack
           alignment="leading"
@@ -428,19 +431,19 @@ function StartFittedPage(props: StartPageProps) {
       <Scroll bar={SCROLL_BAR.APART} modifiers={[scrollDismissesKeyboard("immediately")]}>
         <VStack
           alignment="leading"
-          spacing={SPACE.ROW}
+          spacing={SPACE_OFF_GRID.S2_5}
           modifiers={[
             frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-            padding({ top: SPACE.ROW, bottom: SPACE.EDGE }),
+            padding({ top: SPACE_OFF_GRID.S2_5, bottom: SPACE.S4 }),
             ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
           ]}
         >
           <VStack
             alignment="leading"
-            spacing={SPACE.ROW}
-            modifiers={[padding({ horizontal: SPACE.EDGE })]}
+            spacing={SPACE_OFF_GRID.S2_5}
+            modifiers={[padding({ horizontal: SPACE.S4 })]}
           >
-            <VStack alignment="leading" spacing={SPACE.ROW}>
+            <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5}>
               {title === undefined ? null : <Text modifiers={muted}>{title}</Text>}
               {head}
             </VStack>
@@ -480,6 +483,97 @@ export function StartPage(props: StartPageProps & { readonly layout?: StartLayou
       }
     >
       <StartSheetPage {...page} />
+    </GlassDock>
+  );
+}
+
+type ConversationStartPageProps = Pick<
+  StartPageProps,
+  | "words"
+  | "skills"
+  | "onDropPictures"
+  | "notes"
+  | "add"
+  | "dictation"
+  | "onTalk"
+  | "testIds"
+  | "pills"
+  | "onStart"
+> & {
+  readonly title?: string | undefined;
+  readonly trailing?: ReactNode;
+  readonly ready: boolean;
+};
+
+function ConversationStartHead({
+  title,
+  onDropPictures,
+}: Pick<ConversationStartPageProps, "title" | "onDropPictures">) {
+  const colors = useColors();
+  const muted = [font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)];
+
+  return (
+    <Host style={{ flex: 1, backgroundColor: colors.GROUND }} modifiers={[tint(colors.TEXT)]}>
+      <Scroll
+        bar={SCROLL_BAR.APART}
+        modifiers={[
+          scrollDismissesKeyboard("immediately"),
+          ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
+        ]}
+      >
+        <VStack
+          alignment="leading"
+          modifiers={[
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            padding({ horizontal: SPACE.S4, top: SPACE_OFF_GRID.S2_5 }),
+          ]}
+        >
+          {title === undefined ? null : <Text modifiers={muted}>{title}</Text>}
+        </VStack>
+      </Scroll>
+    </Host>
+  );
+}
+
+export function ConversationStartPage(props: ConversationStartPageProps) {
+  const { words, notes, add, ready, onStart, onTalk } = props;
+  const offer = startOffer(props);
+
+  const head =
+    offer === undefined && notes.length === 0 ? undefined : (
+      <>
+        {offer ?? null}
+        {notes.map((note) => (
+          <StartNote key={note} words={note} />
+        ))}
+      </>
+    );
+
+  return (
+    <GlassDock
+      bar={
+        <Composer
+          look={COMPOSER_LOOK.PILL}
+          placeholder={words.placeholder}
+          words={words.words}
+          onWords={words.onWords}
+          onLongPaste={words.onLongPaste}
+          sendable={ready}
+          onSend={ready ? onStart : undefined}
+          addMenu={add.menu}
+          onAdd={add.onAdd}
+          call={onTalk === undefined ? undefined : { kind: COMPOSER_CALL.TALK, onTalk }}
+          head={head}
+          trailing={props.trailing}
+          dictation={props.dictation}
+          autoFocus
+          onDropPictures={props.onDropPictures}
+          testIds={props.testIds}
+          pills={props.pills}
+        />
+      }
+    >
+      <ConversationStartHead title={props.title} onDropPictures={props.onDropPictures} />
     </GlassDock>
   );
 }

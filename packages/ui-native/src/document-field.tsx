@@ -15,6 +15,7 @@ import {
   writtenPieces,
 } from "@repo/features/document-blocks";
 import { drawnPictureAddresses } from "@repo/features/drawn-pictures";
+import type { LinkStanding } from "@repo/features/link-standing-model";
 import { markdownTree, markdownTreeKept } from "@repo/features/markdown-tree";
 import { PILL_RUN, type Pill, pillRuns } from "@repo/features/pill-words";
 import {
@@ -59,7 +60,10 @@ import {
   commentableBlocks,
   commentPlace,
   type DocumentComments,
+  drawnBlockSpans,
+  drawnDocument,
   keptWrites,
+  markedDrawn,
   readSpans,
   type WrittenSpans,
   writtenSpans,
@@ -79,13 +83,14 @@ import {
   type NativeFormatAct,
   type NativeFormats,
   type NativeMedia,
-  type NativeOpening,
   type NativeTable,
   type NativeToldLine,
   type NativeToldRun,
 } from "./document-field-native.js";
 import { fieldTable } from "./document-field-table.js";
 import { GLYPH, WRITING_GLYPH } from "./glyph.js";
+import { useKeptOpen, usePicturesView } from "./held-menu.js";
+import { KEPT_KIND } from "./keep-model.js";
 import { Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
 import type { MarkdownReading } from "./markdown-model.js";
 import {
@@ -94,13 +99,16 @@ import {
   type PictureEvents,
   type PictureRef,
   type PictureSource,
+  peekPicture,
+  pictureUri,
   type RemotePicture,
   usePictureEvents,
   usePictureRef,
 } from "./picture-source.js";
 import { pillLook } from "./pill-look.js";
 import { askForWords, WORDS_KIND, type WordsAct } from "./system-asks.js";
-import { useColors } from "./tokens/colors.js";
+import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
+import { PRESS_SIZE } from "./tokens/space.js";
 
 const CARD_TITLE: Readonly<Record<LockedKind, string>> = {
   [LOCKED_KIND.TABLE]: "Table",
@@ -189,12 +197,6 @@ export interface DocumentFieldHandle {
   readonly flush: () => void;
 }
 
-export type DocumentFieldOpening =
-  | { readonly at: number; readonly x: number; readonly y: number }
-  | typeof OPENS_AT_START;
-
-export const OPENS_AT_START = "start";
-
 interface DocumentFieldProps {
   readonly ref?: Ref<DocumentFieldHandle> | undefined;
   readonly value: string;
@@ -208,10 +210,12 @@ interface DocumentFieldProps {
   readonly testID?: string | undefined;
   readonly fitsWords?: boolean | undefined;
   readonly keepClear?: number | undefined;
-  readonly opensAt?: DocumentFieldOpening | undefined;
   readonly media?: DocumentMedia | undefined;
   readonly comments?: DocumentComments | undefined;
-  readonly onBlur?: (() => void) | undefined;
+  readonly tapsToEdit?: boolean | undefined;
+  readonly onOpenLink?: ((address: string) => void) | undefined;
+  readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
+  readonly onFocusChange?: ((focused: boolean) => void) | undefined;
   readonly onComment?: ((commented: DocumentCommented) => void) | undefined;
 }
 
@@ -243,23 +247,7 @@ interface PendingLines {
 
 const NO_BLOCKS: readonly DocumentBlock[] = [];
 
-function blockAt(blocks: readonly DocumentBlock[], markdown: string, at: number): number {
-  let held = 0;
-  let from = 0;
-
-  blocks.forEach((block, index) => {
-    const start = markdown.indexOf(block.source, from);
-
-    if (start === -1) return;
-
-    if (start <= at) held = index;
-    from = start + block.source.length;
-  });
-
-  return held;
-}
-
-const FIT_LEAST = 44;
+const FIT_LEAST = PRESS_SIZE;
 
 const NO_FILES: ReadonlySet<string> = new Set();
 
@@ -565,11 +553,17 @@ function nativeRun(
   reading: MarkdownReading,
   markOf: ChipMarkOf,
   drawn: DrawnBlocks | undefined,
+  linkStanding: ((page: string) => LinkStanding | undefined) | undefined,
+  colors: BrandColors,
 ): NativeDocumentRun {
   if (run.kind === INLINE_RUN.WORDS) return { text: run.text, marks: run.marks, link: run.link };
 
-  if (run.kind === INLINE_RUN.PILL)
-    return { pill: { markdown: run.pill.markdown, ...pillLook(run.pill, reading, markOf) } };
+  if (run.kind === INLINE_RUN.PILL) {
+    const { tone, ...look } = pillLook(run.pill, reading, markOf, linkStanding);
+    const tint = tone === undefined ? undefined : toneColor(colors, tone);
+
+    return { pill: { markdown: run.pill.markdown, ...look, tint } };
+  }
 
   if (line.kind === BLOCK_KIND.LOCKED) {
     const code = drawn?.diagrams.get(run.source);
@@ -653,10 +647,12 @@ function FieldWords({
   testID,
   fitsWords = false,
   keepClear,
-  opensAt,
   media,
   comments,
-  onBlur,
+  tapsToEdit = false,
+  onOpenLink,
+  linkStanding,
+  onFocusChange,
   onComment,
 }: DocumentFieldProps) {
   const colors = useColors();
@@ -708,12 +704,14 @@ function FieldWords({
     const lines = laid.map(
       (line): NativeDocumentLine => ({
         ...line,
-        runs: line.runs.map((run) => nativeRun(run, line, reading, markOf, drawn)),
+        runs: line.runs.map((run) =>
+          nativeRun(run, line, reading, markOf, drawn, linkStanding, colors),
+        ),
       }),
     );
 
     return { markdown: base, value: { lines, seen } };
-  }, [own, told, read, base, repository, seen, markOf, drawn]);
+  }, [own, told, read, base, repository, seen, markOf, drawn, linkStanding, colors]);
 
   const [landed, setLanded] = useState(NOTHING_LANDED);
 
@@ -748,6 +746,27 @@ function FieldWords({
     [comments, opened, own, told],
   );
 
+  const marked = useMemo(() => {
+    const spans = comments?.marked;
+
+    if (!tapsToEdit || spans === undefined || spans.length === 0 || value !== comments?.markdown) {
+      return undefined;
+    }
+
+    const shown = drawnBlockSpans(comments.markdown, opened, own ? told.written : undefined);
+
+    if (shown === undefined) return undefined;
+
+    const drawnMarks = markedDrawn(
+      comments.markdown,
+      shown,
+      drawnDocument(handed.value.lines),
+      spans,
+    );
+
+    return { ink: colors.ATTENTION, spans: drawnMarks };
+  }, [tapsToEdit, comments, value, handed, colors, opened, own, told]);
+
   const commentable = useMemo(
     () =>
       comments === undefined || anchored === undefined
@@ -763,6 +782,28 @@ function FieldWords({
         : blockThreads(anchored, comments),
     [anchored, comments],
   );
+
+  const viewPictures = usePicturesView();
+  const openKept = useKeptOpen();
+
+  const openMedia = (address: string, alt: string) => {
+    const file = media?.fileAt(address);
+
+    if (file !== undefined) {
+      const name = alt.trim() === "" ? UNNAMED_FILE : alt.trim();
+      openKept?.({ kind: KEPT_KIND.FILE, source: file.source, name, mediaType: file.mediaType });
+
+      return;
+    }
+
+    const source = peekPicture(media?.pictureSource(address));
+
+    if (source == null || viewPictures === undefined) return;
+    viewPictures(
+      [{ source: pictureUri(source), title: alt, subtitle: undefined, caption: undefined }],
+      0,
+    );
+  };
 
   const onMediaElsewhere = ({ nativeEvent }: NativeSyntheticEvent<{ readonly address: string }>) =>
     media?.videoAt(nativeEvent.address)?.onOpenElsewhere?.();
@@ -831,8 +872,9 @@ function FieldWords({
     });
   };
 
-  const onFocusChange = ({ nativeEvent }: NativeSyntheticEvent<{ readonly focused: boolean }>) => {
-    if (!nativeEvent.focused && !linkAsking.current) onBlur?.();
+  const focusChanged = ({ nativeEvent }: NativeSyntheticEvent<{ readonly focused: boolean }>) => {
+    if (!nativeEvent.focused && linkAsking.current) return;
+    onFocusChange?.(nativeEvent.focused);
   };
 
   const pending = useRef<PendingLines | undefined>(undefined);
@@ -884,18 +926,6 @@ function FieldWords({
   useEffect(() => {
     latest.current = write;
   });
-
-  const opening = useMemo((): NativeOpening | undefined => {
-    if (opensAt === undefined) return undefined;
-
-    if (opensAt === OPENS_AT_START) return { nonce: 1, start: true, line: 0, x: 0, y: 0 };
-
-    const block = blockAt(read, base, opensAt.at);
-    const found = handed.value.lines.findIndex((each) => each.from === block);
-    const line = Math.max(0, found);
-
-    return { nonce: 1, start: false, line, x: opensAt.x, y: opensAt.y };
-  }, [opensAt, read, base, handed]);
 
   const commented = ({ nativeEvent }: NativeSyntheticEvent<NativeCommented>) => {
     if (frame.current !== undefined) cancelAnimationFrame(frame.current);
@@ -968,7 +998,6 @@ function FieldWords({
         style={fitsWords ? [style, { height: height ?? FIT_LEAST }] : style}
         fitsWords={fitsWords}
         keepClear={keepClear}
-        opening={opening}
         onHeight={fitsWords ? ({ nativeEvent }) => setHeight(nativeEvent.height) : undefined}
         value={handed.value}
         media={shelf?.held}
@@ -976,6 +1005,8 @@ function FieldWords({
         onCommentOpen={({ nativeEvent }) => threaded?.opens.get(nativeEvent.block)?.()}
         blockComment={anchored === undefined ? undefined : COMMENT_ACT}
         commentableBlocks={commentable}
+        marked={marked}
+        onOpenMarked={({ nativeEvent }) => comments?.onOpenMarked?.(nativeEvent.id)}
         onBlockComment={({ nativeEvent }) => {
           const span = anchored?.find((each) => each.block === nativeEvent.block);
 
@@ -996,7 +1027,10 @@ function FieldWords({
         onLinkAsk={onLinkAsk}
         onCaret={onCaret}
         onLines={onLines}
-        onFocusChange={onFocusChange}
+        onFocusChange={focusChanged}
+        tapsToEdit={tapsToEdit}
+        onOpenLink={({ nativeEvent }) => onOpenLink?.(nativeEvent.address)}
+        onOpenMedia={({ nativeEvent }) => openMedia(nativeEvent.address, nativeEvent.alt)}
         onMediaElsewhere={onMediaElsewhere}
         onMediaFailed={onMediaFailed}
       />

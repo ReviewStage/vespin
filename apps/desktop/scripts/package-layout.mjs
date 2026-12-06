@@ -14,6 +14,11 @@ export const NATIVE_HELPERS = [
     frameworks: ["ServiceManagement"],
   },
   {
+    source: "PermissionGuide.swift",
+    binary: "mac-permission-guide",
+    frameworks: ["AppKit", "CoreGraphics"],
+  },
+  {
     source: "ComputerUse.swift",
     binary: "mac-computer-use",
     frameworks: [

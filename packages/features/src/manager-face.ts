@@ -1,6 +1,6 @@
 import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
-import { emojiSchema } from "./emoji-wire.js";
+import { emojiPresentation, emojiSchema } from "./emoji-wire.js";
 import { glyphSchema } from "./glyph-wire.js";
 
 export const MANAGER_FACE_CHARACTER = {
@@ -105,19 +105,6 @@ export const MANAGER_FACES: readonly ManagerFace[] = Object.values(MANAGER_FACE_
   (character) => MANAGER_FACE_PICK_COLORS.map((color) => ({ character, color })),
 );
 
-export function managerFacesFound(query: string): readonly ManagerFace[] {
-  const words = query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((word) => word !== "");
-
-  return MANAGER_FACES.filter((face) => {
-    const name = managerFaceName(face).toLowerCase();
-
-    return words.every((word) => name.includes(word));
-  });
-}
-
 export const MANAGER_FACE_FAILED = "Couldn't change the Manager's face.";
 
 export function sameManagerFace(
@@ -130,6 +117,10 @@ export function sameManagerFace(
     one?.emoji === other?.emoji &&
     one?.glyph === other?.glyph
   );
+}
+
+export function drawableManagerFace(face: ManagerFace): ManagerFace {
+  return face.emoji === undefined ? face : { ...face, emoji: emojiPresentation(face.emoji) };
 }
 
 export function glyphManagerFace(

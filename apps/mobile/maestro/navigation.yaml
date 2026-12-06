@@ -9,19 +9,67 @@ onFlowComplete:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible:
+      id: "composer-field"
+    timeout: 30000
+- assertVisible: "Chief of Staff"
+- waitForAnimationToEnd
+- takeScreenshot: opening-chief
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertNotVisible:
+          id: "agents-tab"
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible:
+            id: "agents-tab"
+          timeout: 10000
+      - assertVisible:
+          id: "inbox-tab"
+      - assertVisible:
+          id: "tasks-tab"
+      - assertVisible:
+          id: "automations-tab"
+      - assertVisible:
+          id: "search-tab"
+      - assertVisible: "Chief of Staff"
+      - waitForAnimationToEnd
+      - takeScreenshot: opening-agents
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+            noChiefOfStaff: "true"
+      - extendedWaitUntil:
+          visible:
+            id: "agents-tab"
+          timeout: 30000
+      - assertNotVisible:
+          id: "BackButton"
+      - waitForAnimationToEnd
+      - takeScreenshot: opening-no-chief
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn:
-          point: "85%, 50%"
-      - waitForAnimationToEnd
-- runFlow:
-    when:
-      visible: "No item selected"
     commands:
       - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd
@@ -29,22 +77,30 @@ onFlowComplete:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Home
-      - assertVisible: "Pinned"
+            TAB: Tasks
+      - assertVisible: "Search tasks"
+      - assertNotVisible: "No task selected"
       - takeScreenshot: ipad-tabs-tasks
       - tapOn: "Weekly digest email"
       - assertVisible: "Created by .*"
       - waitForAnimationToEnd
       - takeScreenshot: ipad-tabs-task
-      - tapOn: "New task"
-      - assertVisible: "Describe the task"
-      - takeScreenshot: ipad-compose
-      - tapOn: "Cancel"
-      - waitForAnimationToEnd
+      - assertNotVisible: "Message Chief of Staff"
       - setOrientation: PORTRAIT
       - waitForAnimationToEnd
       - assertVisible: "Created by .*"
       - takeScreenshot: ipad-tabs-task-portrait
+      - assertNotVisible:
+          id: "place-row"
+          text: "Tasks"
+      - tapOn:
+          id: "BackButton"
+      - waitForAnimationToEnd
+      - assertNotVisible: "Created by .*"
+      - assertVisible: "Search tasks"
+      - tapOn: "Weekly digest email"
+      - waitForAnimationToEnd
+      - assertVisible: "Created by .*"
       - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd
       - assertVisible: "Created by .*"
@@ -79,7 +135,6 @@ onFlowComplete:
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
-      notVisible: "No item selected"
     commands:
       - runFlow:
           file: subflows/switcher.yaml
@@ -98,7 +153,7 @@ onFlowComplete:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Home
+            TAB: Tasks
       - assertVisible: "Weekly digest email"
       - waitForAnimationToEnd
       - takeScreenshot: tab-bar

@@ -13,7 +13,6 @@ export const GO_TO_TITLE = {
 export const GO_TO_WORDS = {
   TITLE: "Go to",
   COMMANDS: "Commands",
-  START: "Start a task",
   MANAGERS: "Managers",
 } as const;
 
@@ -27,10 +26,4 @@ export function goToShown(reached: readonly GoTo[], typed: string): readonly GoT
   if (words === "") return reached;
 
   return reached.filter((place) => goToCommandLabel(place).toLowerCase().includes(words));
-}
-
-export function startTaskLabel(typed: string): string | undefined {
-  const words = typed.trim();
-
-  return words === "" ? undefined : `${GO_TO_WORDS.START}: “${words}”`;
 }

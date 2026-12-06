@@ -29,30 +29,17 @@ import {
 } from "../../testing/github-app-fake.js";
 import { EVIDENCE_WORDS, postPullRequestEvidence } from "./pull-request-evidence.js";
 
-/**
- * A coding agent's How I checked this section: written into its pull
- * request's description between hidden marks, replaced whole by a later
- * call, its pictures put on `pr-assets` in one commit where that branch
- * stands and drawn from there, in words alone where it does not, and
- * refused before anything is written for a picture its own transcript did
- * not show with `show_media`. GitHub is a script and the store PGlite;
- * synthetic accounts throughout.
- */
-
 const RELAY = { owner: "Acme", name: "Relay", defaultBranch: "trunk" } as const;
 const RELAY_FULL_NAME = `${RELAY.owner}/${RELAY.name}`;
 const REPO = `/repos/${RELAY_FULL_NAME}`;
 const NUMBER = 12;
 
-/** A teammate's pull request in the same repository, from a branch the agent does not work on. */
 const TEAMMATE_NUMBER = 13;
 const HEAD_BRANCH = "agent/invitation-expiry";
 
-/** A description that quotes the section's marks in its words, which no call may take for the section. */
 const DESCRIPTION =
   "Invitations now expire after a week. The section stands between `<!-- vespin:checked -->` and `<!-- /vespin:checked -->`.";
 
-/** What the author saves to the description while the pictures go up. */
 const AUTHOR_EDIT = "- [x] Ticked while the pictures went up.";
 
 const LINES = [
@@ -60,7 +47,6 @@ const LINES = [
   "Opened an invitation link after a week and saw it refused.",
 ];
 
-/** The fields of the bodies the tool sends that the suite reads. */
 interface SentBody {
   readonly body?: string;
   readonly content?: string;
@@ -69,12 +55,10 @@ interface SentBody {
   readonly message?: string;
 }
 
-/** How the repository's `pr-assets` branch stands: there, missing, or there but refusing the files. */
 const ASSETS = { STANDS: "stands", MISSING: "missing", REFUSING: "refusing" } as const;
 
 type Assets = (typeof ASSETS)[keyof typeof ASSETS];
 
-/** GitHub holding the pull request and a `pr-assets` branch as given, whose first move is refused as another push's race; every write written down. */
 function repository(assets: Assets) {
   const sent: { method: string; path: string; body: SentBody }[] = [];
   let body = DESCRIPTION;
@@ -82,7 +66,6 @@ function repository(assets: Assets) {
 
   const script = (request: SentToGitHub): Response | undefined => {
     const path = decodeURIComponent(new URL(request.url).pathname);
-    // SAFETY: the client sends every body of these routes as one JSON object, whose fields the suite reads as `SentBody` names them.
     const asked: SentBody = request.body === "" ? {} : JSON.parse(request.body);
     const key = `${request.method} ${path}`;
 
@@ -140,7 +123,6 @@ function repository(assets: Assets) {
   return { sent, script, body: () => body };
 }
 
-/** An agent of a signed-in developer on the repository, writing as the App. */
 const openAgent = (installationId: number) =>
   Effect.gen(function* () {
     const installation: InstallationFixture = {
@@ -182,7 +164,6 @@ const openAgent = (installationId: number) =>
     };
   });
 
-/** A picture kept beside the transcript, its id; and, where `shown`, the `show_media` call that answered it, as its journal stores one. */
 const keptBeside = (
   target: ConversationTarget,
   mark: number,
@@ -221,7 +202,6 @@ const keptBeside = (
     return kept.id;
   });
 
-/** One call against the GitHub given. */
 const post = (
   opened: Effect.Success<ReturnType<typeof openAgent>>,
   github: ReturnType<typeof repository>,

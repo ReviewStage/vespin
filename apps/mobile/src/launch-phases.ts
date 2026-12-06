@@ -8,6 +8,10 @@ export const LAUNCH_PHASE = {
   LOCAL: "local",
   STARTED: "started",
   SCREENS: "screens",
+  COMMITTED: "committed",
+  FIRST_FRAME: "firstFrame",
+  ROWS_DRAWN: "rowsDrawn",
+  FRONT_FAILED: "frontFailed",
   KEPT: "kept",
   KEPT_TOLD: "keptTold",
   KEPT_ROWS: "keptRows",
@@ -46,6 +50,10 @@ export function noteHostStarting(): void {
   reached.delete(LAUNCH_PHASE.ACCOUNT);
   reached.delete(LAUNCH_PHASE.LOCAL);
   reached.delete(LAUNCH_PHASE.STARTED);
+  reached.delete(LAUNCH_PHASE.COMMITTED);
+  reached.delete(LAUNCH_PHASE.FIRST_FRAME);
+  reached.delete(LAUNCH_PHASE.ROWS_DRAWN);
+  reached.delete(LAUNCH_PHASE.FRONT_FAILED);
   reached.delete(LAUNCH_PHASE.INBOX);
   reached.delete(LAUNCH_PHASE.KEPT);
   reached.delete(LAUNCH_PHASE.KEPT_TOLD);
@@ -69,11 +77,15 @@ export function launchDelivered(): number {
 
 const hearers = new Set<() => void>();
 
-export function noteLaunchPhase(phase: LaunchPhase): void {
+export function noteLaunchPhaseAt(phase: LaunchPhase, ms: number | undefined): void {
   if (reached.has(phase)) return;
-  reached.set(phase, sinceLaunch());
+  reached.set(phase, ms);
 
   for (const heard of hearers) heard();
+}
+
+export function noteLaunchPhase(phase: LaunchPhase): void {
+  noteLaunchPhaseAt(phase, sinceLaunch());
 }
 
 export function hearLaunchPhases(heard: () => void): () => void {
@@ -90,6 +102,10 @@ export function launchStartedAt(): number | undefined {
   const since = sinceLaunch();
 
   return since === undefined ? undefined : Date.now() - since;
+}
+
+export function launchPhaseNoted(phase: LaunchPhase): boolean {
+  return reached.has(phase);
 }
 
 export function launchPhaseMs(phase: LaunchPhase): number | undefined {

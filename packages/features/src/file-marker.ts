@@ -144,18 +144,6 @@ export function fileMarkers(text: string): readonly FileMarkerToken[] {
   return writtenMarkers(text).filter((marker) => !insideCode(text, marker.start));
 }
 
-export function wordsWithoutMarkers(text: string): string {
-  let words = "";
-  let at = 0;
-
-  for (const marker of fileMarkers(text)) {
-    words += text.slice(at, marker.start);
-    at = marker.end;
-  }
-
-  return words + text.slice(at);
-}
-
 export function markersAsNames(text: string, kept?: Pick<ReadonlySet<string>, "has">): string {
   let words = "";
   let at = 0;

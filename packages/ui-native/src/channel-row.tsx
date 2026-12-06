@@ -1,12 +1,22 @@
 import type { ThreadReason } from "@repo/features/inbox-feed-model";
-import { StyleSheet, View } from "react-native";
+import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
+import { Image as Photo, StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
+import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
 import { type MessageFaces, SenderFace } from "./message-row.js";
 import { MetaReason } from "./meta-reason.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, MESSAGE_FOOT, PRESS_SIZE, SPACE } from "./tokens/space.js";
+import {
+  GLYPH_GAP,
+  MARK_SIZE,
+  MESSAGE_FOOT,
+  PRESS_SIZE,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatThreadMark } from "./transcript-model.js";
 
@@ -23,7 +33,17 @@ const styles = StyleSheet.create({
   summaryWords: { flex: 1, minWidth: 0, fontSize: ROLE_SIZE.ROW_LINE },
   summaryCount: { fontWeight: "700" },
   faces: { flexDirection: "row", gap: MESSAGE_FOOT.FACE_GAP },
-  rule: { flexDirection: "row", alignItems: "center", gap: SPACE.ROW },
+  rule: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S2_5 },
+  slack: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "center",
+    gap: GLYPH_GAP.COMPACT,
+    paddingHorizontal: SPACE.S2,
+    paddingVertical: SPACE_OFF_GRID.S0_5,
+    borderRadius: SPACE.S5,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
   ruleLine: { flex: 1, height: StyleSheet.hairlineWidth },
 });
 
@@ -69,6 +89,25 @@ export function ThreadReplies({
         {thread.reason === undefined ? null : <MetaReason reason={thread.reason} />}
       </Text>
     </Press>
+  );
+}
+
+export function SlackThreadMark() {
+  const colors = useColors();
+  const size = useScaledSize(ROLE_SIZE.TIME);
+
+  return (
+    <View style={[styles.slack, { borderColor: colors.CHIP_EDGE }]} accessible>
+      <Photo
+        source={{ uri: INTEGRATION_MARK_ASSET[INTEGRATION_PROVIDER.SLACK] }}
+        style={{ width: size, height: size }}
+        resizeMode="contain"
+        accessibilityElementsHidden
+      />
+      <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
+        {CHAT_THREAD_WORDS.SLACK}
+      </Text>
+    </View>
   );
 }
 

@@ -11,12 +11,16 @@ import type { InboxItem } from "@repo/features/inbox-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { chatAsksByMessage, managerAskMessage } from "@repo/features/manager-chat-ask";
+import {
+  MANAGER_VIEW,
+  MANAGER_VIEW_WORDS,
+  type ManagerView,
+} from "@repo/features/manager-overview-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
 import { readingWords } from "@repo/features/words";
-import { EXPERIMENT } from "@repo/settings";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
@@ -65,13 +69,17 @@ import { Predicate } from "effect";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { readFailedShown } from "../failure-report.js";
-import { FindScope } from "../find-in-tab.js";
+import { FIND_PAGE, FindScope } from "../find-in-tab.js";
 import { focusSeek } from "../focus-seek.js";
 import { HERE } from "../places/pressed-address.js";
 import { useInboxDoor } from "../places/routed-doors.js";
 import { useShortcutTarget } from "../shortcut-target.js";
 import { useSteadyDoor } from "../steady-door.js";
-import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
+import {
+  useAgentPending,
+  useTaskListCollections,
+  useTaskListRow,
+} from "../task-list-collections.js";
 import { agentName } from "../tasks/agent-model.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
@@ -82,7 +90,11 @@ import { useInboxResolver } from "../tasks/inbox-close.js";
 import { ManagerInboxFeed } from "../tasks/inbox-feed.js";
 import { type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
-import { ChatPlaceProvider, ThreadDoorsProvider } from "../tasks/manager-chat-threads.js";
+import {
+  ChatPlaceProvider,
+  ThreadDoorsProvider,
+  ThreadSlackMark,
+} from "../tasks/manager-chat-threads.js";
 import { useManagerNeedsYouCount } from "../tasks/manager-inbox-count.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { useMessageAsked } from "../tasks/message-links.js";
@@ -97,18 +109,15 @@ import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff } from "../tasks/workspace-managers.js";
-import { appStateQuery, selectExperiment, selectManagerChatAsks } from "../use-app-state.js";
+import { appStateQuery, selectManagerChatAsks } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
-import { AgentThreads as AgentThreadsView } from "./agent-threads.js";
 import { AgentPane } from "./main-tabs.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { ManagerOverview } from "./manager-overview.js";
 import {
-  MANAGER_VIEW,
   type ManagerPageHeld,
   type ManagerPagesHeld,
-  type ManagerView,
   THREAD_PANE_OPENS_AT,
 } from "./manager-page-held.js";
 import { type OwnAgentPlace, OwnAgentPlaceProvider, useOwnAgentPlace } from "./own-agent-place.js";
@@ -145,9 +154,22 @@ function managerViews(open: number): readonly ChoiceItem<ManagerView>[] {
   const count: readonly CountPart[] | undefined = open === 0 ? undefined : [{ text: String(open) }];
 
   return [
-    { value: MANAGER_VIEW.MESSAGES, label: "Messages", icon: <GLYPH.COMMENT /> },
-    { value: MANAGER_VIEW.INBOX, label: TAB_WORDS.INBOX, count, icon: <GLYPH.INBOX /> },
-    { value: MANAGER_VIEW.OVERVIEW, label: "Overview", icon: <GLYPH.STATUS /> },
+    {
+      value: MANAGER_VIEW.MESSAGES,
+      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.MESSAGES],
+      icon: <GLYPH.COMMENT />,
+    },
+    {
+      value: MANAGER_VIEW.INBOX,
+      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX],
+      count,
+      icon: <GLYPH.INBOX />,
+    },
+    {
+      value: MANAGER_VIEW.OVERVIEW,
+      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.OVERVIEW],
+      icon: <GLYPH.STATUS />,
+    },
   ];
 }
 
@@ -165,7 +187,7 @@ const THREAD_PANE_WORDS = {
   BACK_PLACE: "messages",
 } as const;
 
-const MANAGER_VIEWS_LABEL = "Manager views";
+const MANAGER_VIEWS_LABEL = MANAGER_VIEW_WORDS.LABEL;
 
 const SETTINGS = "Settings";
 
@@ -191,10 +213,13 @@ function placeFound(agent: ListedAgent): AgentFound {
 
 function useAgentFound(tasks: TasksControl, agentId: string): AgentFound {
   const listed = useTaskListRow(useTaskListCollections().agents, agentId);
-  const unlisted = listed === undefined && (tasks.agentsCarried || tasks.listFailed);
+  const pending = useAgentPending(agentId);
+  const unlisted = listed === undefined && !pending && (tasks.agentsCarried || tasks.listFailed);
   const read = useQuery({ ...agentPageQueryOptions(agentId), enabled: unlisted });
 
   if (listed !== undefined) return placeFound(listed);
+
+  if (pending) return { reading: true };
 
   if (read.isPending) return { reading: true };
   const answer = read.data;
@@ -467,13 +492,18 @@ function OwnAgentPage({
 }): React.JSX.Element {
   useShellMark(SHELL_MARK.TASK_PAGE);
   const { sidePanel } = tasks;
-  const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.onTabKeysTaken);
+  const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
   const area = useRef<HTMLDivElement | null>(null);
 
   const holdArea = useCallback(
     (element: HTMLDivElement | null) => {
       area.current = element;
-      onArea(element);
+      const left = onArea(element);
+
+      return () => {
+        area.current = null;
+        left?.();
+      };
     },
     [onArea],
   );
@@ -508,9 +538,6 @@ function OwnAgentPage({
   const agents = useOwnAgents(tasks, agent, place);
 
   const manager = agent.kind === AGENT_KIND.MANAGER;
-
-  const feedOn =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.INBOX_FEED) }).data === true;
 
   const tabbed = manager && away === undefined;
   const chosenView = useSelector(held.view);
@@ -586,6 +613,12 @@ function OwnAgentPage({
   const findSubject = useMemo(() => ({ agent: agent.id }), [agent.id]);
   const drawing = useSidePanelDrawing(sidePanel);
   const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);
+
+  const viewFind = (page: typeof FIND_PAGE.MANAGER_INBOX | typeof FIND_PAGE.MANAGER_OVERVIEW) => ({
+    active: tasks.shown && !sideFocused,
+    subject: { page, at: agent.id },
+  });
+
   const optionKeys = useOptionKeysIn(area);
 
   const openPullRequest = useSteadyDoor((pullRequest: NumberedAddress) =>
@@ -606,6 +639,7 @@ function OwnAgentPage({
         {
           kind: HERE.TASK,
           taskId: undefined,
+          agentId: agent.id,
           workspaceId,
           repository,
           agentIds: agents.agentIds,
@@ -614,22 +648,26 @@ function OwnAgentPage({
         openPullRequest,
         openPageBeside,
       ),
-    [workspaceId, repository, agents.agentIds, agents.heldIds, openPullRequest, openPageBeside],
+    [
+      agent.id,
+      workspaceId,
+      repository,
+      agents.agentIds,
+      agents.heldIds,
+      openPullRequest,
+      openPageBeside,
+    ],
   );
 
   const ids = useId();
 
   const needsYou = useManagerNeedsYouCount({
-    on: manager && feedOn,
+    on: manager,
     readerId: tasks.me,
     inbox,
     holder,
     managerId: agent.id,
   });
-
-  const openThreads = feedOn
-    ? needsYou
-    : inbox.board.open.filter((item) => item.agentId === agent.id).length;
 
   const panels = (value: ManagerView) => ({ tab: `${ids}tab-${value}`, panel: `${ids}panel` });
   const chat = manager && view === MANAGER_VIEW.MESSAGES;
@@ -771,6 +809,7 @@ function OwnAgentPage({
           }
           title={TAB_WORDS.THREAD}
           titleReplayUnmasked
+          detail={<ThreadSlackMark agentId={agent.id} root={besideThread} />}
           end={
             <Tooltip label={THREAD_PANE_WORDS.CLOSE} command={APP_COMMAND.CLOSE_THREAD}>
               <IconButton
@@ -839,7 +878,7 @@ function OwnAgentPage({
                   middle={
                     <ChoiceBar
                       label={MANAGER_VIEWS_LABEL}
-                      items={managerViews(openThreads)}
+                      items={managerViews(needsYou)}
                       value={view}
                       look={CHOICE_BAR_LOOK.UNDERLINE}
                       panels={panels}
@@ -849,46 +888,39 @@ function OwnAgentPage({
                 />
               ) : null}
               {manager && view === MANAGER_VIEW.OVERVIEW ? (
-                <Fill id={panels(view).panel} role="tabpanel" aria-labelledby={panels(view).tab}>
+                <FindScope
+                  {...viewFind(FIND_PAGE.MANAGER_OVERVIEW)}
+                  id={panels(view).panel}
+                  role="tabpanel"
+                  aria-labelledby={panels(view).tab}
+                >
                   <ManagerOverview
                     tasks={tasks}
                     manager={agent}
                     threads={threads}
                     staged={staged}
                   />
-                </Fill>
+                </FindScope>
               ) : manager && view === MANAGER_VIEW.INBOX ? (
-                <Fill id={panels(view).panel} role="tabpanel" aria-labelledby={panels(view).tab}>
-                  {feedOn ? (
-                    <ManagerInboxFeed
-                      tasks={tasks}
-                      agents={agents}
-                      inbox={inbox}
-                      holder={holder}
-                      managerId={agent.id}
-                      workspaceId={agent.workspaceId}
-                      shown={tasks.shown && !sidePanel.fullScreen}
-                      focus={chosenThread}
-                      keysAside={sideFocused}
-                      onFeedKeys={() => setFocus(COLUMN.MAIN)}
-                    />
-                  ) : (
-                    <AgentThreadsView
-                      agentId={agent.id}
-                      holder={holder}
-                      tasks={tasks}
-                      agentsOf={agents}
-                      inbox={inbox}
-                      chosen={chosenThread}
-                      shown={tasks.shown && !sidePanel.fullScreen}
-                      active={tasks.shown && !sideFocused}
-                      onChoose={setChosenThread}
-                      onOpenElsewhere={landInChatThread}
-                      onBack={() => setView(MANAGER_VIEW.MESSAGES)}
-                      tabbed
-                    />
-                  )}
-                </Fill>
+                <FindScope
+                  {...viewFind(FIND_PAGE.MANAGER_INBOX)}
+                  id={panels(view).panel}
+                  role="tabpanel"
+                  aria-labelledby={panels(view).tab}
+                >
+                  <ManagerInboxFeed
+                    tasks={tasks}
+                    agents={agents}
+                    inbox={inbox}
+                    holder={holder}
+                    managerId={agent.id}
+                    workspaceId={agent.workspaceId}
+                    shown={tasks.shown && !sidePanel.fullScreen}
+                    focus={chosenThread}
+                    keysAside={sideFocused}
+                    onFeedKeys={() => setFocus(COLUMN.MAIN)}
+                  />
+                </FindScope>
               ) : (
                 <Fill
                   id={tabbed ? panels(view).panel : undefined}
@@ -1004,13 +1036,6 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
   );
 }
 
-/**
- * The workspace's root: the reader's Chief of Staff, opened as soon as the
- * window holds it. Note that until then it draws the Manager page's
- * skeleton, never an empty state, because a Chief of Staff the loaded list
- * holds none of is one still being made (setup's Finish lets the app in
- * before the service makes it), and none can be archived.
- */
 export function ChiefOfStaffHome({
   tasks,
   away,

@@ -43,6 +43,7 @@ import { type IntegrationStatuses, useIntegrationStatuses } from "../integration
 import { useIntegrationToolReads } from "../integration-tools.js";
 import { focusSearchField } from "../search-field.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
+import { CustomMcpServersSection } from "./custom-mcp-servers.js";
 import { IntegrationProviderPage } from "./integration-provider-page.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -288,6 +289,7 @@ function SearchedRows({
     <>
       <FilterField filter={shown} />
       <IntegrationRows filter={shown} onOpen={onOpen} />
+      <CustomMcpServersSection />
     </>
   );
 }

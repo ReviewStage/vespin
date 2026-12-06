@@ -2,6 +2,7 @@ import { DESCRIPTION_MARKDOWN_MAX_CHARS } from "@repo/features/description-markd
 import { type FeedbackSubmission, feedbackSubmission } from "@repo/features/feedback";
 import { handoffActivitySchema } from "@repo/features/ios-system-activity";
 import { standingCallSchema, voiceCallPressSchema } from "@repo/features/voice-wire";
+import { GUIDED_PERMISSIONS, MAC_PERMISSION } from "@repo/settings/mac-permissions";
 import {
   LID_STATE,
   MICROPHONE_STATUS,
@@ -46,6 +47,14 @@ const microphoneRouteSchema: EffectSchema.Codec<MicrophoneRoute> = EffectSchema.
   builtInName: EffectSchema.optionalKey(EffectSchema.String),
 });
 
+const permissionArtSchema = EffectSchema.Struct({
+  appIcon: EffectSchema.String,
+  symbols: EffectSchema.Record(
+    EffectSchema.Literals(Object.values(MAC_PERMISSION)),
+    EffectSchema.String,
+  ),
+});
+
 const feedbackResultSchema = EffectSchema.Struct({
   delivered: EffectSchema.Boolean,
   reason: EffectSchema.optionalKey(EffectSchema.String),
@@ -72,16 +81,37 @@ export const windowSurfaceActsContract = {
   )
     .input(exactInput(EffectSchema.Undefined))
     .output(EffectSchema.Void),
-  [WINDOW_SURFACE_ACT_KIND.SCREEN_RECORDING_OPEN_SETTINGS]: actProcedure(
-    "Could not open the Screen Recording privacy settings.",
+  [WINDOW_SURFACE_ACT_KIND.NOTIFICATIONS_REQUEST]: actProcedure(
+    "Could not ask macOS for notifications.",
   )
     .input(exactInput(EffectSchema.Undefined))
     .output(EffectSchema.Void),
-  [WINDOW_SURFACE_ACT_KIND.ACCESSIBILITY_OPEN_SETTINGS]: actProcedure(
-    "Could not open the Accessibility privacy settings.",
+  [WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_OPEN]: actProcedure(
+    "Could not open System Settings for that permission.",
   )
+    .input(
+      exactInput(EffectSchema.Struct({ permission: EffectSchema.Literals(GUIDED_PERMISSIONS) })),
+    )
+    .output(EffectSchema.Void),
+  [WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_CLOSE]: actProcedure("Could not close the guide.")
     .input(exactInput(EffectSchema.Undefined))
     .output(EffectSchema.Void),
+  [WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_DRAG]: actProcedure("Could not start the drag.")
+    .input(exactInput(EffectSchema.Undefined))
+    .output(EffectSchema.Void),
+  [WINDOW_SURFACE_ACT_KIND.PERMISSION_GUIDE_FIT]: actProcedure("Could not size the guide.")
+    .input(exactInput(EffectSchema.Struct({ height: EffectSchema.Finite })))
+    .output(EffectSchema.Void),
+  [WINDOW_SURFACE_ACT_KIND.PERMISSION_PANE_OPEN]: actProcedure(
+    "Could not open System Settings for that permission.",
+  )
+    .input(
+      exactInput(EffectSchema.Struct({ permission: EffectSchema.Literals(GUIDED_PERMISSIONS) })),
+    )
+    .output(EffectSchema.Void),
+  [WINDOW_SURFACE_ACT_KIND.PERMISSION_ART]: actProcedure("Could not read the permission icons.")
+    .input(exactInput(EffectSchema.Undefined))
+    .output(permissionArtSchema),
   [WINDOW_SURFACE_ACT_KIND.LOGIN_ITEMS_OPEN_SETTINGS]: actProcedure(
     "Could not open the login items settings.",
   )

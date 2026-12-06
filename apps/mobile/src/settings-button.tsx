@@ -9,7 +9,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
-import { type ReactElement, useCallback } from "react";
+import { type ReactElement, useCallback, useMemo } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
 import { railSwitcher } from "./stack-bar-menu.js";
 import type { SwitcherProps } from "./workspace-switcher.js";
@@ -18,8 +18,10 @@ const SETTINGS = "Settings";
 
 export const SETTINGS_ROUTE = {
   MAIN: "/settings",
+  ABOUT: "/settings/about",
   ACCOUNT: "/settings/account",
   AGENTS: "/settings/agents",
+  BILLING: "/settings/billing",
   CLOUD_ENVIRONMENT: "/settings/cloud-environment",
   VARIABLE_VALUE: "/variable-value",
   GITHUB: "/settings/github",
@@ -32,6 +34,7 @@ export const SETTINGS_ROUTE = {
   MEMBER: "/settings/member",
   INVITATION: "/settings/invitation",
   NOTIFICATIONS: "/settings/notifications",
+  PREFERENCES: "/settings/preferences",
   MEMORY: "/settings/memory",
   MEMORY_EDIT: "/settings/memory-edit",
   EXPERIMENTAL: "/settings/experimental",
@@ -93,7 +96,10 @@ export function SettingsBarButton({ switcher }: { readonly switcher?: SwitcherPr
 
 export function useRailSwitcher(switcher: SwitcherProps | undefined): ReactElement | null {
   const rail = useSideRail();
-  const colors = useColors();
+  const attention = useColors().ATTENTION;
 
-  return rail && switcher !== undefined ? railSwitcher(switcher, colors.ATTENTION) : null;
+  return useMemo(
+    () => (rail && switcher !== undefined ? railSwitcher(switcher, attention) : null),
+    [rail, switcher, attention],
+  );
 }

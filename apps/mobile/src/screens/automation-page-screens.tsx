@@ -240,7 +240,6 @@ function AutomationPage({
   const acts = useAutomationActs();
   const hostActs = useHostActs();
   const automation = read.rows?.find((each) => each.id === automationId);
-  // Note that the workspace's members are followed here, since a link may open an automation of another workspace than the one whose members the tabs follow, and who made it, and its Take over, read them.
   useLiveFollow(workspace.id, (id) =>
     hostActs[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }),
   );
@@ -323,6 +322,19 @@ function AutomationDetail({
               onPress={() => acts.runNow(automation)}
             />
           </ListSection>
+          <ListSection title={AUTOMATION_PHONE_WORDS.SHARING}>
+            <ValueRow
+              label={AUTOMATION_PHONE_WORDS.OWNER}
+              value={automationOwnerName(
+                automationOwner(automation),
+                workspace.name,
+                automation.mine === true,
+              )}
+            />
+            {maker === undefined ? null : (
+              <ValueRow label={AUTOMATION_PHONE_WORDS.CREATED_BY} value={maker.name} />
+            )}
+          </ListSection>
           <ListSection
             title={AUTOMATION_PHONE_WORDS.TRIGGER}
             footer={
@@ -372,19 +384,6 @@ function AutomationDetail({
               label={AUTOMATION_PHONE_WORDS.SLACK_DELIVERY}
               value={onOff(automation.slackDelivery === true)}
             />
-          </ListSection>
-          <ListSection title={AUTOMATION_PHONE_WORDS.SHARING}>
-            <ValueRow
-              label={AUTOMATION_PHONE_WORDS.OWNER}
-              value={automationOwnerName(
-                automationOwner(automation),
-                workspace.name,
-                automation.mine === true,
-              )}
-            />
-            {maker === undefined ? null : (
-              <ValueRow label={AUTOMATION_PHONE_WORDS.CREATED_BY} value={maker.name} />
-            )}
           </ListSection>
           <RecentRuns automationId={automation.id} workspaceId={workspace.id} now={now} />
         </SettingsForm>
@@ -495,9 +494,7 @@ export function AutomationRunsScreen({
   workspace,
 }: {
   readonly automationId: string;
-  /** The workspace the automation stands in, as the route that pushed this page named it; none pages nothing. */
   readonly workspaceId: string | undefined;
-  /** The workspace a link names the automation under, by its slug, where a link opened this page. */
   readonly workspace?: string | undefined;
 }) {
   const linked = useAutomationWorkspace(workspace);
@@ -508,7 +505,6 @@ export function AutomationRunsScreen({
   const now = useMinute();
   const runs = read.rows;
   const name = listed.rows?.find((each) => each.id === automationId)?.name;
-  // Note that a route naming a workspace that does not list the automation pages nothing, since the host gates by the workspace it is handed.
   const owned = listed.rows?.some((each) => each.id === automationId) === true;
   const older = useOlderRuns(automationId, owned ? workspaceId : undefined, runs?.at(-1)?.id);
   const loadOlder = older.load;
@@ -572,7 +568,6 @@ export function WorkspaceRunsList({
   tabs,
   search,
 }: {
-  /** The workspace the runs stand in, whose older runs it pages. */
   readonly workspaceId: string;
   readonly read: AutomationsRead<readonly AutomationWorkspaceRun[]>;
   readonly tabs: ListScopes;
@@ -584,7 +579,6 @@ export function WorkspaceRunsList({
   const now = useMinute();
   const [shown, setShown] = useState<RunsShown>(RUNS_SHOWN.ALL);
   const rows = read.rows;
-  // Note that the page is read below the oldest run held, as the host reads it below its own window, and only while every run is drawn, since a narrowing or a search that draws few or none would keep the list's end in view through every page of the history.
   const older = useWorkspaceOlderRuns(workspaceId, rows?.at(-1)?.id);
   const paging = shown === RUNS_SHOWN.ALL && searchTokens(search).length === 0;
   const loadOlder = paging ? older.load : undefined;
@@ -596,7 +590,6 @@ export function WorkspaceRunsList({
     [loadOlder],
   );
 
-  // Note that a run is narrowed before it is searched, so a run held below the newest page, which `shownRuns` never shows running, does not come back as running once a search leaves fewer runs above it.
   const narrowed = useCallback(
     (each: RunsShown) => {
       const tokens = searchTokens(search);

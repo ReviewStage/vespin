@@ -1,4 +1,4 @@
-import type { WireValue } from "@repo/wire";
+import { isWireArray, type WireValue } from "@repo/wire";
 import { Predicate } from "effect";
 
 export const TOOL_STATE = {
@@ -60,9 +60,9 @@ function leafWords(value: WireValue, indent: string): string {
 }
 
 function readableLines(value: WireValue, indent: string): string[] {
-  if (Array.isArray(value) && value.length === 0) return [`${indent}${NONE}`];
+  if (isWireArray(value) && value.length === 0) return [`${indent}${NONE}`];
 
-  if (Array.isArray(value)) {
+  if (isWireArray(value)) {
     return value.flatMap((item) => {
       const [first = "", ...rest] = readableLines(item, `${indent}  `);
 
@@ -94,7 +94,7 @@ export function readableBlock(block: ToolBlock): ToolBlock {
   if (!isContainer(value)) return block;
   const [only, ...more] = Object.values(value);
 
-  if (!Array.isArray(value) && Predicate.isString(only) && more.length === 0) {
+  if (!isWireArray(value) && Predicate.isString(only) && more.length === 0) {
     return { kind: TOOL_BLOCK.TEXT, text: only };
   }
 
@@ -105,7 +105,7 @@ function acknowledges(block: ToolBlock): boolean {
   if (block.kind !== TOOL_BLOCK.JSON) return false;
   const value = blockValue(block);
 
-  if (!isContainer(value) || Array.isArray(value)) return ACKNOWLEDGMENTS.has(value);
+  if (!isContainer(value) || isWireArray(value)) return ACKNOWLEDGMENTS.has(value);
   const entries = Object.entries(value);
 
   return (

@@ -4,6 +4,7 @@ export const ATTACHMENT_REFUSAL = {
   TOO_LARGE: (name: string) => `${name} is too large to attach.`,
   EMPTY: (name: string) => `${name} is empty.`,
   UNREADABLE: (name: string) => `${name} couldn't be read.`,
+  MOVED: (name: string) => `${name} was moved or can't be read.`,
   FULL: (most: number) => `A message can carry up to ${most} files.`,
   TOO_MUCH: "These files are too large to send together.",
 } as const;

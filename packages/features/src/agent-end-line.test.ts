@@ -1,5 +1,3 @@
-// agent-end-line.test.ts -- the press a failed agent's end line offers, as every client draws it.
-
 import { describe, expect, it } from "vitest";
 import { END_LINE_PRESS, endLinePress } from "./agent-end-line.js";
 import { AGENT_FAILURE, AGENT_STATUS } from "./agent-wire.js";

@@ -10,7 +10,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - assertVisible: "Weekly digest email"
 - runFlow:
     file: subflows/to-row.yaml

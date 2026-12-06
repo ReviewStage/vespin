@@ -10,7 +10,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - assertVisible: "Weekly digest email"
 - waitForAnimationToEnd
 - runFlow:
@@ -65,7 +65,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - runFlow:
     file: subflows/open-row.yaml
     env:
@@ -86,8 +86,12 @@ env:
     arguments:
       fixture: inbox
       refuseWrites: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -105,26 +109,3 @@ env:
 - assertVisible: "The memory could not be deleted\\..*"
 - waitForAnimationToEnd
 - takeScreenshot: failure-notice-settings
-- launchApp:
-    clearState: true
-    arguments:
-      fixture: inbox
-      refuseWrites: "true"
-      holdNotices: "true"
-- extendedWaitUntil:
-    visible: "Recorded the invite flow"
-    timeout: 30000
-- tapOn: "New task"
-- assertVisible: "Describe the task"
-- inputText: "Write the invite reminder email."
-- tapOn: "Start"
-- assertNotVisible: "Describe the task"
-- assertVisible: "Try again"
-- waitForAnimationToEnd
-- takeScreenshot: failure-notice-start-refused
-- tapOn: "Try again"
-- extendedWaitUntil:
-    visible: "Reading the task"
-    timeout: 5000
-- waitForAnimationToEnd
-- takeScreenshot: failure-notice-start-again

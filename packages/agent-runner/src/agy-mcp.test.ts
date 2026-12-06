@@ -5,7 +5,6 @@ import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { it } from "@effect/vitest";
 import { Effect, Fiber, Redacted } from "effect";
-import { TestClock } from "effect/testing";
 import {
   AGY_RELAY_LISTED_DIR,
   agyServersUnlisted,
@@ -18,18 +17,10 @@ import {
 } from "./agy-mcp.js";
 import { mcpServersOf } from "./mcp-servers.js";
 
-/**
- * The stdio relay agy runs for each of our MCP servers: what agy writes goes
- * to the server under the runner's bearer through the MCP SDK's transports,
- * and what the server answers comes back to agy as a line. Synthetic bearer
- * and server.
- */
-
 const SERVER = "https://app.test/api/agents/mcp";
 
 const BEARER = "relay-bearer-for-tests";
 
-/** Our MCP endpoint as the relay reaches it: a notification taken, a call refused, anything else answered. */
 function fakeServer(authorizations: (string | null)[]) {
   return async (_url: string | URL, init?: RequestInit): Promise<Response> => {
     if (init?.method !== "POST") return new Response(null, { status: 405 });
@@ -53,7 +44,6 @@ it.effect(
       const stdout = new PassThrough();
       const written: string[] = [];
 
-      // Note that both requests are answered, the notification not, so two lines are all agy is owed.
       const answered = new Promise<void>((done) => {
         stdout.on("data", (chunk) => {
           written.push(...String(chunk).split("\n").filter(Boolean));
@@ -164,10 +154,8 @@ it.effect(
 
       const tools = listing.result.tools.map((tool: { name: string }) => tool.name);
 
-      // Note that agy names a tool `mcp_<server>_<tool>` within 64 characters, so ycombinator's leave 48.
       assert.deepEqual(tools, ["search_companies", "profile_get", `long_${"x".repeat(43)}`]);
       assert.deepEqual(called, ["search.companies"]);
-      // Note that the relay marks itself listed once agy has its listing, which the launch waits on before its first prompt.
       const unlisted = yield* agyServersUnlisted(listedDir, ["ycombinator"], () => false);
       rmSync(listedDir, { recursive: true, force: true });
       assert.deepEqual(unlisted, []);
@@ -249,26 +237,6 @@ it.effect(
     }),
 );
 
-it.effect(
-  "gives up on a server's listing that stalls at ten seconds, so agy's launch is held no longer",
-  () =>
-    Effect.gen(function* () {
-      const stalled = () => new Promise<Response>(() => undefined);
-
-      const planning = yield* agyToolPlanFor(
-        SERVERS.slice(0, 1),
-        Redacted.make(BEARER),
-        stalled,
-      ).pipe(Effect.forkChild);
-
-      yield* TestClock.adjust("10 seconds");
-
-      // Note that our own server unlisted leaves the agent no way to answer, so there is no plan to launch on.
-      assert.equal(yield* Fiber.join(planning), undefined);
-    }),
-);
-
-/** Our server, then the integrations "big", "small", and "down", as the runner reads them. */
 const SERVERS = mcpServersOf({
   mcpUrl: SERVER,
   integrations: ["big", "small", "down"].map((name) => ({
@@ -277,24 +245,20 @@ const SERVERS = mcpServersOf({
   })),
 });
 
-function tool(name: string, readOnly = false) {
-  return {
-    name,
-    inputSchema: { type: "object" as const },
-    annotations: { readOnlyHint: readOnly },
-  };
+function listing(names: readonly string[], readOnly: readonly string[] = []) {
+  return { names, readOnly };
 }
 
 it("declares only our answering tools upfront and hands agy the integrations' tool names within one allowance, read-only tools kept first", () => {
-  // Note that 2,500 names of 10 characters spend 11 each with their line's end, past the 24,000 left once "small" keeps its 6.
-  const bigTools = Array.from({ length: 2_500 }, (_, index) =>
-    tool(`tool_${String(index).padStart(5, "0")}`, index === 2_499),
+  const bigTools = Array.from(
+    { length: 2_500 },
+    (_, index) => `tool_${String(index).padStart(5, "0")}`,
   );
 
   const listings = [
-    [tool("chat_send"), tool("read_task"), tool("message_agent")],
-    bigTools,
-    [tool("a"), tool("b"), tool("c")],
+    listing(["chat_send", "read_task", "message_agent"]),
+    listing(bigTools, ["tool_02499"]),
+    listing(["a", "b", "c"]),
     undefined,
   ];
 
@@ -306,7 +270,6 @@ it("declares only our answering tools upfront and hands agy the integrations' to
     enabled: enabled === undefined ? "all" : [enabled.length, enabled[0], enabled[1]],
   }));
 
-  // Note that 23,994 characters keep 2,181 of big's names, its one read-only tool first.
   assert.deepEqual(handed, [
     { server: "team", eager: ["chat_send", "message_agent"], enabled: "all" },
     { server: "small", eager: [], enabled: "all" },
@@ -317,7 +280,6 @@ it("declares only our answering tools upfront and hands agy the integrations' to
     "- down: none of its tools, since it could not be reached as you started",
   ]);
 
-  // Note that an earlier launch's entry for "down" would hand agy all of its names past the allowance, so it is taken out.
   const home = mkdtempSync(join(tmpdir(), "agy-mcp-"));
   const config = join(home, ".gemini", "config", "mcp_config.json");
   mkdirSync(dirname(config), { recursive: true });
@@ -333,3 +295,18 @@ it("declares only our answering tools upfront and hands agy the integrations' to
 
   assert.deepEqual(written.sort(), ["big", "mine", "small", "team"]);
 });
+
+it.effect(
+  "reads a server the launch was handed no listing for as unlisted, whatever its name",
+  () =>
+    Effect.gen(function* () {
+      const servers = mcpServersOf({
+        mcpUrl: SERVER,
+        integrations: [{ name: "constructor", url: `${SERVER}/integrations/constructor` }],
+      });
+
+      const plan = yield* agyToolPlanFor(servers, { team: listing(["chat_send"]) });
+
+      assert.deepEqual(plan?.unlisted, ["constructor"]);
+    }),
+);

@@ -9,15 +9,15 @@ import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { type MessageReminded, NativeReminderMark } from "./reminder-mark.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, RADIUS_OFF_GRID, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatSender } from "./transcript-model.js";
 
-export const MESSAGE_SEAT = MARK_SIZE.MESSAGE_FACE + GLYPH_GAP.MESSAGE;
+export const MESSAGE_SEAT = SPACE.S12;
 
-const NAME_REACH = { top: 10, bottom: 10 } as const;
+const NAME_REACH = { top: SPACE_OFF_GRID.S2_5, bottom: SPACE_OFF_GRID.S2_5 } as const;
 
-const FACE_REACH = (PRESS_SIZE - MARK_SIZE.MESSAGE_FACE) / 2;
+const FACE_REACH = SPACE.S1;
 
 const SENDER_HINT = "Opens their page";
 
@@ -26,15 +26,15 @@ const HOLD_OPENS_NOTHING = () => undefined;
 const styles = StyleSheet.create({
   seated: { flexDirection: "row", alignItems: "flex-start" },
   reminded: {
-    marginHorizontal: -SPACE.TIGHT,
-    paddingHorizontal: SPACE.TIGHT,
-    paddingVertical: SPACE.TIGHT,
-    borderRadius: RADIUS.BLOCK,
+    marginHorizontal: -SPACE.S1,
+    paddingHorizontal: SPACE.S1,
+    paddingVertical: SPACE.S1,
+    borderRadius: RADIUS_OFF_GRID.BLOCK,
   },
   reminder: { paddingStart: MESSAGE_SEAT },
   seat: { width: MESSAGE_SEAT, alignSelf: "stretch" },
   face: { position: "absolute", top: 0, start: 0 },
-  body: { flex: 1, minWidth: 0, gap: SPACE.TIGHT },
+  body: { flex: 1, minWidth: 0, gap: SPACE.S1 },
   head: { flexDirection: "row", alignItems: "baseline", gap: GLYPH_GAP.ROW },
   stackedHead: { alignItems: "flex-start" },
   name: { flexShrink: 1, fontWeight: "700" },
@@ -141,6 +141,7 @@ export function MessageRow({
   opens,
   address,
   stamp,
+  mark,
   onOpenLink,
   reminded,
   children,
@@ -151,6 +152,7 @@ export function MessageRow({
   readonly address?: string | undefined;
   readonly onOpenLink?: ((address: string) => void) | undefined;
   readonly stamp?: string | undefined;
+  readonly mark?: ReactNode | undefined;
   readonly reminded?: MessageReminded | undefined;
   readonly children: ReactNode;
 }) {
@@ -183,6 +185,7 @@ export function MessageRow({
             {stamp === undefined ? null : (
               <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{stamp}</Text>
             )}
+            {mark}
           </View>
         ) : null}
         {children}
@@ -191,7 +194,7 @@ export function MessageRow({
   );
 
   return (
-    <View style={{ paddingTop: opens ? SPACE.MESSAGE : SPACE.TIGHT }}>
+    <View style={{ paddingTop: opens ? SPACE_OFF_GRID.S7 : SPACE.S1 }}>
       {reminded === undefined ? (
         seated
       ) : (

@@ -4,10 +4,13 @@ appId: dev.vespin.ios
     clearState: true
     arguments:
       fixture: inbox
-      inboxFeed: "true"
       landThreads: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Needs you.*"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - extendedWaitUntil:
     visible:

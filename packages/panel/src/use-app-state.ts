@@ -6,7 +6,11 @@ import {
   followAppStateOver,
   shareAppState,
 } from "@repo/host/app-state-reads";
-import { type TaskListCollections, taskListFollowing } from "@repo/host/task-list-following";
+import {
+  type TaskListAsks,
+  type TaskListCollections,
+  taskListFollowing,
+} from "@repo/host/task-list-following";
 import { type QueryClient, queryOptions, useQueryClient } from "@tanstack/react-query";
 import { Data, Effect, Predicate } from "effect";
 import { useSyncExternalStore } from "react";
@@ -39,12 +43,14 @@ export {
   selectInboxWaiting,
   selectMachineCommandDevice,
   selectMachineCommands,
+  selectManagerChat,
   selectManagerChatAsks,
   selectManagerChatThread,
   selectMirrors,
   selectNetwork,
   selectNewAgentServersOff,
   selectNotifications,
+  selectPermissionCoach,
   selectPortForwarding,
   selectRefusedAgents,
   selectRepositoryList,
@@ -74,7 +80,7 @@ const firstRead: Effect.Effect<AppStateSnapshot, AppStateUnread> = Effect.flatMa
     try: () => appBridge().requestAppState(),
     catch: (cause) => new AppStateUnread({ cause }),
   }),
-  ({ taskList: _lists, ...read }) =>
+  ({ taskList: _lists, taskListMore: _more, taskListAnswered: _answered, ...read }) =>
     read.run.fixtureMode ? Effect.promise(() => staged(read)) : Effect.succeed(read),
 );
 
@@ -126,11 +132,21 @@ function aheadOf(client: QueryClient): DrawnAhead {
   return made;
 }
 
+function writeAppState(client: QueryClient, state: AppStateSnapshot): AppStateSnapshot | undefined {
+  const stamped = client.getQueryState(appStateQuery.queryKey)?.dataUpdatedAt;
+
+  return client.setQueryData(
+    appStateQuery.queryKey,
+    state,
+    stamped === undefined ? undefined : { updatedAt: stamped },
+  );
+}
+
 function writeHanded(client: QueryClient, state: AppStateSnapshot): void {
   const ahead = aheadOf(client);
   ahead.handed = state;
-  ahead.written = client.setQueryData(
-    appStateQuery.queryKey,
+  ahead.written = writeAppState(
+    client,
     ahead.patches.reduce((drawn, patch) => patch(drawn), state),
   );
 }
@@ -144,7 +160,7 @@ export function drawAhead(
   ahead.patches = [...ahead.patches, patch];
   const now = appStateIn(client);
 
-  if (now !== undefined) ahead.written = client.setQueryData(appStateQuery.queryKey, patch(now));
+  if (now !== undefined) ahead.written = writeAppState(client, patch(now));
 
   const done = () => {
     ahead.patches = ahead.patches.filter((each) => each !== patch);
@@ -163,10 +179,31 @@ export interface AppStateFollowing {
   readonly stop: () => void;
 }
 
+function afterPaint(then: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const frame = requestAnimationFrame(() => {
+    timer = setTimeout(then, 0);
+  });
+
+  return () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
+}
+
+function taskListAsks(): TaskListAsks {
+  return {
+    page: (ask) => appBridge().pageTaskList(ask),
+    want: (ask, wanted) => appBridge().wantTaskListRows(ask, wanted),
+    afterPaint,
+  };
+}
+
 export function followAppState(client: QueryClient): AppStateFollowing {
   let following = true;
   let staging: Promise<void> | undefined;
-  const taskList = taskListFollowing();
+  const taskList = taskListFollowing(taskListAsks());
   let fixtureRun: boolean | undefined;
   let rowsHeard: TaskListDelivery[] = [];
 
@@ -185,6 +222,7 @@ export function followAppState(client: QueryClient): AppStateFollowing {
 
   const shown = (state: AppStateSnapshot): void => {
     writeHanded(client, state);
+    taskList.loaded(state.tasks.listStatus === TASKS_READ.READY);
 
     const staged = loadedTasksFixture()?.fixtureTasksView(state.run);
 
@@ -231,10 +269,10 @@ export function followAppState(client: QueryClient): AppStateFollowing {
       if (fixtureRun === undefined) rowsHeard.push(rows);
       else if (!fixtureRun) taskList.deliver(rows);
     },
-    read: (read, lists) => {
+    read: (read, lists, pages) => {
       if (fixtureRun === undefined) heardRun(read.run.fixtureMode);
 
-      if (!fixtureRun) taskList.write(read.version, lists);
+      if (!fixtureRun) taskList.write(read.version, lists, pages);
     },
   };
 

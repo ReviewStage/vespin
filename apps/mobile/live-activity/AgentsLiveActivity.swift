@@ -9,7 +9,7 @@ struct AgentsWidgets: WidgetBundle {
     AgentsLiveActivity()
     CallLiveActivity()
     InboxWidget()
-    NewTaskControl()
+    MessageChiefControl()
   }
 }
 
@@ -194,13 +194,19 @@ struct ManagerRow: View {
 
 struct ManagerFaceMark: View {
   static let emojiScale: CGFloat = 0.62
+  static let glyphScale: CGFloat = 0.8
 
   @Environment(\.colorScheme) private var scheme
   let face: AgentsActivityAttributes.Face
   let size: CGFloat
 
   var body: some View {
-    if let emoji = face.emoji {
+    if let glyph = face.glyph.flatMap(Self.held(glyph:)) {
+      Image(glyph)
+        .font(.system(size: size * Self.glyphScale))
+        .foregroundStyle(Color(Self.held(color: "ManagerFaces/ink-\(face.color)") ?? Self.defaultInk))
+        .frame(width: size, height: size)
+    } else if let emoji = face.emoji {
       Text(emoji)
         .font(.system(size: size * Self.emojiScale))
         .lineLimit(1)
@@ -223,9 +229,14 @@ struct ManagerFaceMark: View {
 
   private static let defaultCharacter = "ManagerFaces/ghost-rest-yellow"
   private static let defaultFill = "ManagerFaces/fill-yellow"
+  private static let defaultInk = "Text"
 
   private static func held(color name: String) -> String? { UIColor(named: name) == nil ? nil : name }
   private static func held(image name: String) -> String? { UIImage(named: name) == nil ? nil : name }
+
+  private static func held(glyph name: String) -> String? {
+    held(image: name.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined())
+  }
 }
 
 struct AgentList: View {
@@ -429,10 +440,11 @@ extension AgentsActivityAttributes.ContentState {
         startedAt: Date.now.addingTimeInterval(-8).timeIntervalSince1970 * 1000),
     ])
   fileprivate static let managed = Self(
-    running: 4, waiting: 1, agents: working.agents,
+    running: 5, waiting: 1, agents: working.agents,
     managers: [
       .init(id: "m1", name: "Release manager", face: .init(character: "planet", color: "blue"), working: 2),
       .init(id: "m3", name: "Triage manager", face: .init(character: "ghost", color: "purple", emoji: "🧭"), working: 1),
+      .init(id: "m5", name: "iOS engineer", face: .init(character: "ghost", color: "teal", glyph: "smartphone"), working: 1),
     ],
     unmanaged: [working.agents[2]])
   fileprivate static let managersOnly = Self(
@@ -441,7 +453,7 @@ extension AgentsActivityAttributes.ContentState {
       .init(id: "m1", name: "Release manager", face: .init(character: "planet", color: "blue"), working: 2),
       .init(id: "m2", name: "Docs manager", face: .init(character: "mug", color: "green"), working: 1),
       .init(id: "m3", name: "Triage manager", face: .init(character: "ghost", color: "purple", emoji: "🧭"), working: 1),
-      .init(id: "m4", name: "Alerts manager", face: .init(character: "planet", color: "orange"), working: 1),
+      .init(id: "m4", name: "Alerts manager", face: .init(character: "planet", color: "orange", glyph: "siren"), working: 1),
     ],
     unmanaged: [])
   fileprivate static let waitingOnYou = Self(running: 2, waiting: 1, agents: Array(working.agents.prefix(2)))

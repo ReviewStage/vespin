@@ -84,11 +84,6 @@ const InvoiceSchema = Schema.Struct({ customer: Schema.NullOr(Schema.String) });
 
 const readInvoice = readEither(InvoiceSchema, { excess: EXCESS_KEYS.DROP });
 
-/**
- * The header's parts, each a key and its whole value: a part split at its
- * first `=` alone, so anything trailing a value is read as the value's and
- * refused with it, never cut away.
- */
 function signatureParts(header: string): readonly (readonly [string, string | undefined])[] {
   return header.split(",").map((part) => {
     const equals = part.indexOf("=");
@@ -97,11 +92,6 @@ function signatureParts(header: string): readonly (readonly [string, string | un
   });
 }
 
-/**
- * Stripe's signature: `t=` the seconds it was signed at, and one `v1=` hex
- * HMAC-SHA256 or more over that timestamp and the body, any one of which
- * holds, within the tolerance of now either way.
- */
 const signatureHolds = hmacVerifier({
   header: SIGNATURE_HEADER,
   encoding: "hex",

@@ -3,7 +3,19 @@ import type { InboxFields, InboxRow } from "@repo/features/inbox-digest";
 import { inboxInOrder } from "@repo/features/inbox-live";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
 import { ROW_GONE, type RowCollection, type RowKind, rowOf, type StandingRows } from "@repo/sync";
-import { eq, type IR, inArray, isUndefined, not, or, type Ref } from "@tanstack/db";
+import {
+  and,
+  createLiveQueryCollection,
+  eq,
+  gte,
+  type IR,
+  inArray,
+  isUndefined,
+  lt,
+  not,
+  or,
+  type Ref,
+} from "@tanstack/db";
 import type { AppInboxItems } from "./app-state.js";
 import {
   type InboxHoldings,
@@ -17,6 +29,14 @@ import type { HeardWords } from "./kept-words.js";
 export type { PlacedInboxRow } from "./inbox-collections.js";
 
 export { type ThreadMessage, threadOfRows } from "./inbox-messages.js";
+
+const FIRST_SPAN_MS = 24 * 60 * 60 * 1000;
+
+const SLICE_ROWS = 200;
+
+const FIRST_SCREEN_ROWS = 40;
+
+const SPAN_GROWTH = 4;
 
 export const INBOX_REACH = {
   ATTENTION: "attention",
@@ -228,4 +248,152 @@ export function inboxHoldingsOfRows(
     agents: Object.fromEntries(agents),
     stored: true,
   };
+}
+
+interface SliceEdges {
+  readonly from: number | undefined;
+  readonly below: number | undefined;
+}
+
+interface Slice {
+  readonly rows: () => readonly PlacedInboxRow[];
+  readonly size: () => number;
+  readonly read: () => boolean;
+}
+
+interface InboxKeptRead {
+  readonly rows: readonly PlacedInboxRow[];
+  readonly whole: boolean;
+}
+
+export interface InboxKeptSlices {
+  readonly read: () => InboxKeptRead | undefined;
+  readonly watch: (heard: () => void) => () => void;
+}
+
+const sliced = new WeakMap<RowCollection<PlacedInboxRow, string>, InboxKeptSlices>();
+
+function sliceWhere(row: Ref<PlacedInboxRow>, edges: SliceEdges): IR.BasicExpression<boolean> {
+  const { from, below } = edges;
+
+  if (from === undefined) {
+    if (below === undefined) throw new Error("a slice is bounded on a side");
+
+    return lt(row.updatedAt, below);
+  }
+
+  return below === undefined
+    ? gte(row.updatedAt, from)
+    : and(gte(row.updatedAt, from), lt(row.updatedAt, below));
+}
+
+function nextSpan(span: number, rows: number): number {
+  const scale = Math.min(SPAN_GROWTH, Math.max(1 / SPAN_GROWTH, SLICE_ROWS / Math.max(rows, 1)));
+
+  return Math.max(1, Math.round(span * scale));
+}
+
+function olderEdges(edges: SliceEdges, span: number): SliceEdges {
+  const below = edges.from;
+
+  if (below === undefined) throw new Error("the oldest slice has none below it");
+  const from = below - span;
+
+  return { from: from > 0 ? from : undefined, below };
+}
+
+async function readSlice(
+  collection: RowCollection<PlacedInboxRow, string>,
+  edges: SliceEdges,
+  opened: (slice: Slice) => void,
+  changed: (slice: Slice) => void,
+): Promise<Slice> {
+  const query = createLiveQueryCollection({
+    query: (q) => q.from({ row: collection }).where(({ row }) => sliceWhere(row, edges)),
+    startSync: true,
+    gcTime: 0,
+  });
+
+  let read = false;
+  const slice: Slice = { rows: () => query.toArray, size: () => query.size, read: () => read };
+  query.subscribeChanges(() => changed(slice), { includeInitialState: false });
+  opened(slice);
+  await query.preload();
+  read = true;
+
+  return slice;
+}
+
+function keptSlices(
+  collection: RowCollection<PlacedInboxRow, string>,
+  now: number,
+): InboxKeptSlices {
+  const listeners = new Set<() => void>();
+  const slices: Slice[] = [];
+  let started = false;
+  let whole = false;
+  let drawn: InboxKeptRead | undefined;
+
+  const publish = () => {
+    drawn = { rows: slices.flatMap((slice) => slice.rows()), whole };
+
+    for (const heard of listeners) heard();
+  };
+
+  const read = (edges: SliceEdges) =>
+    readSlice(
+      collection,
+      edges,
+      (slice) => slices.push(slice),
+      (slice) => {
+        if (slice.read() && drawn !== undefined) publish();
+      },
+    );
+
+  const readAll = async () => {
+    let edges: SliceEdges = { from: now - FIRST_SPAN_MS, below: undefined };
+    let span = FIRST_SPAN_MS;
+
+    while (!whole) {
+      const slice = await read(edges);
+      whole = edges.from === undefined;
+      const held = slices.reduce((count, each) => count + each.size(), 0);
+
+      if (whole || (drawn === undefined && held >= FIRST_SCREEN_ROWS)) publish();
+
+      if (!whole) {
+        span = nextSpan(span, slice.size());
+        edges = olderEdges(edges, span);
+      }
+    }
+  };
+
+  return {
+    read: () => drawn,
+    watch: (heard) => {
+      listeners.add(heard);
+
+      if (!started) {
+        started = true;
+        readAll().catch(() => sliced.delete(collection));
+      }
+
+      return () => {
+        listeners.delete(heard);
+      };
+    },
+  };
+}
+
+export function inboxKeptSlices(
+  collection: RowCollection<PlacedInboxRow, string>,
+  now: number,
+): InboxKeptSlices {
+  const held = sliced.get(collection);
+
+  if (held !== undefined) return held;
+  const made = keptSlices(collection, now);
+  sliced.set(collection, made);
+
+  return made;
 }

@@ -22,7 +22,7 @@ import {
 } from "../../core.js";
 import type { HostedRefusal } from "../../http/http-effect.js";
 import { settledTaskRefusal } from "../../tasks/task-finish.js";
-import { handedAs, senderWrites } from "../agent-reach.js";
+import { handedAs } from "../agent-reach.js";
 import {
   type AgentCall,
   type AgentToolServices,
@@ -82,8 +82,7 @@ export const MESSAGE_AGENT_REFUSAL = {
     `Bring it back first with ${AGENT_TOOL.UNARCHIVE_AGENT} (its agentId), then call again.`,
   STARTER_LEFT:
     "Not sent: the member who started that agent has left your workspace, so nothing reaches it.",
-  NOT_PERMITTED:
-    "Not sent: that agent runs on its starter's own GitHub token or plan, so only they and their agents can message it.",
+  NOT_PERMITTED: "Not sent: the member this message is for is no longer in that agent's workspace.",
   NOT_REACHABLE:
     "Not sent: the GitHub installation connected to the workspace no longer reaches that agent's repository.",
   NOT_READY:
@@ -318,10 +317,6 @@ export function runMessageAgent(
       if (Option.isSome(settled)) return agentToolRejected(settled.value);
 
       if (target.archivedAt !== null) return agentToolRejected(MESSAGE_AGENT_REFUSAL.ARCHIVED);
-
-      if (handedAs(userId, target) !== userId && !(yield* senderWrites(userId, target))) {
-        return agentToolRejected(MESSAGE_AGENT_REFUSAL.NOT_PERMITTED);
-      }
 
       const sent = yield* steerAgentMessage(call, sender, target, workspace.value, text);
 

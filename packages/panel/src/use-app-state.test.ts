@@ -11,14 +11,6 @@ import { deliveryOf, signedInAs, stateWith } from "./testing/app-state.js";
 import { readAppState, testQueryClientNow, withQueryClient } from "./testing/copy-feedback.js";
 import { appStateQuery, drawAhead } from "./use-app-state.js";
 
-/**
- * use-app-state.test.ts -- what a window's readers hold across deliveries of
- * the document: each delivery is a new tree, as it is after crossing into the
- * window, and what a reader holds of a slice the delivery did not move is the
- * object it already held; a chip that reads a slice every row shares is drawn
- * again as that slice moves.
- */
-
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
@@ -35,19 +27,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Lets every promise settled so far run its continuations. */
 async function settle(): Promise<void> {
   await act(async () => {
     for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
   });
 }
 
-/**
- * A window reading the document through `useQuery(appStateQuery)`, first answered
- * `first`; what it answers is each snapshot the reader drew, a door to
- * deliver the next one whole, and one to push a delivery of what moved as
- * main's stream would, a new tree each time.
- */
 async function window(first: AppStateSnapshot): Promise<{
   drawn: AppStateSnapshot[];
   deliver: (snapshot: AppStateSnapshot) => Promise<void>;
@@ -138,7 +123,6 @@ test("a delivery heard after the window's second read is refused asks for the wh
   act(() => root?.render(withQueryClient(createElement("div"))));
   await settle();
 
-  // The account moved on main while the window could not read it, so this delivery was built on Bo's document, not Ada's.
   act(() => {
     for (const listener of listeners) {
       listener({ version: 3, entries: { network: { online: false, reachable: true } } });
@@ -181,7 +165,6 @@ test("a write drawn ahead that is refused leaves the window on the document main
   await settle();
   assert.equal(held(), "a2", "the write is drawn at once");
 
-  // Note that main puts a refused write back before it answers the ask.
   await deliver({ ...placed("a0"), version: 2 });
   assert.equal(held(), "a2", "the write is drawn over main's document while it is asked");
   refuse(false);

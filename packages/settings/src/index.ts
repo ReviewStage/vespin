@@ -39,6 +39,7 @@ export {
   type AccountExperiment,
   type AccountExperimentChoices,
   accountExperimentChoices,
+  CUSTOM_MCP_SERVERS_GRADUATED_AT,
   DESCRIPTIONS_GRADUATED_AT,
   EXPERIMENT,
   EXPERIMENT_SCOPE,
@@ -51,9 +52,11 @@ export {
   experimentOn,
   experimentScope,
   experimentsIn,
+  GEMINI_GRADUATED_AT,
   GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   GRADUATED_WORKSPACE_EXPERIMENT,
   type GraduatedWorkspaceExperiment,
+  HARNESS_SWITCH_GRADUATED_AT,
   isExperiment,
   isWorkspaceExperiment,
   LISTED_EXPERIMENTS,
@@ -196,6 +199,7 @@ export {
   settingFieldForId,
   settingFromOption,
   settingIdVisible,
+  settingLabel,
   settingRowsDrawnForPage,
   settingRowsForPage,
   settingsScopeChanged,
@@ -204,12 +208,17 @@ export {
 } from "./schema-access.js";
 
 export {
+  joinedTeamOf,
   SETUP_GATE,
   SETUP_STEP,
   type SetupGate,
   type SetupStep,
+  setupAtOf,
   setupGate,
+  setupInvitedOf,
+  setupPlaceOf,
   setupSteps,
+  setupStepsOn,
 } from "./setup-model.js";
 
 export {
@@ -220,6 +229,8 @@ export {
   setupPlaceFrom,
   setupPlaceStored,
 } from "./setup-place.js";
+
+export { SETUP_AUDIENCE_CHOICES, SETUP_WORDS } from "./setup-words.js";
 
 export {
   isSoundWhen,

@@ -1,6 +1,5 @@
-
 import { AGENT_CALL_FAILURE, type ReplyButtonPressParams } from "@repo/features/agent-view";
-import { iosAgentRoute } from "@repo/features/ios-app-links";
+import { IOS_NEW_AGENT_ROUTE, iosAgentRoute } from "@repo/features/ios-app-links";
 import { type LinkDestination, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
@@ -152,14 +151,17 @@ export function useSuggestionLooks(
       const onPress = () => {
         if (action.kind === REPLY_BUTTON_ACTION.START) {
           if (taskId !== undefined)
-            router.push({ pathname: "/start-agent", params: { task: taskId, ...params } });
+            router.push({
+              pathname: onTab(IOS_NEW_AGENT_ROUTE),
+              params: { task: taskId, ...params },
+            });
 
           return;
         }
 
         if (view.sendTo !== null) {
           router.push({
-            pathname: onTab("/tasks/agent/[id]"),
+            pathname: onTab("/agents/[id]"),
             params: { id: view.sendTo.id, ...params },
           });
         }

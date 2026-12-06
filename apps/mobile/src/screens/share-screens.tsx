@@ -3,6 +3,7 @@ import { shareSendsOf } from "@repo/features/ios-share-send";
 import { randomUUID } from "expo-crypto";
 import { useNavigation, useRouter } from "expo-router";
 import { useRef, useState } from "react";
+import { StackShareBar } from "../share/share-bar.js";
 import { SharePage } from "../share/share-page.js";
 import { useShareSend } from "../share/use-share-send.js";
 import { useShareDestinations } from "../share-sheet.js";
@@ -13,7 +14,12 @@ export interface ShareDraftOpened {
   readonly prompt: string;
   readonly destinations: readonly string[];
   readonly pictures: readonly string[] | undefined;
-  readonly repository: string | undefined;
+  readonly keys: ReadonlyMap<string, string>;
+}
+
+interface KeyedWords {
+  readonly words: string;
+  readonly keys: Map<string, string>;
 }
 
 export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }) {
@@ -26,26 +32,41 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
   const [sending, setSending] = useState(false);
   const pictures = useAttachedPictures(setNote, draft.pictures);
   const field = usePillField(words, setWords, pictures);
-  const keys = useRef(new Map<string, string>());
-  const [taskId] = useState(randomUUID);
+
+  const [firstKeyed] = useState<KeyedWords>(() => ({
+    words: draft.prompt,
+    keys: new Map(draft.keys),
+  }));
+
+  const keyed = useRef(firstKeyed);
 
   const keyOf = (to: string) => {
-    const kept = keys.current.get(to) ?? randomUUID();
-    keys.current.set(to, kept);
+    const kept = keyed.current.keys.get(to) ?? randomUUID();
+    keyed.current.keys.set(to, kept);
 
     return kept;
   };
 
-  const onSend = (to: readonly string[], sent: string) => {
+  const onSend = (
+    to: readonly string[],
+    sent: string,
+    leftTicked: (places: readonly string[]) => void,
+  ) => {
     if (destinations === undefined || sending || pictures.opening) return false;
+
+    if (sent.trim() !== keyed.current.words.trim()) {
+      keyed.current = { words: sent, keys: new Map() };
+    }
 
     const sends = shareSendsOf({
       to,
-      rows: destinations.rows,
+      rows:
+        destinations.chief === undefined
+          ? destinations.rows
+          : [destinations.chief, ...destinations.rows],
       text: sent,
       attachments: pictures.files ?? [],
       keyOf,
-      newTask: { taskId, workspaceId: destinations.workspaceId, repository: draft.repository },
     });
 
     setSending(true);
@@ -59,6 +80,7 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
         return;
       }
 
+      leftTicked(failed);
       setNote(SHARE_PAGE_WORDS.notSent(failed.length));
     });
 
@@ -67,6 +89,7 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
 
   return (
     <SharePage
+      Bar={StackShareBar}
       destinations={destinations}
       words={words}
       onWords={setWords}

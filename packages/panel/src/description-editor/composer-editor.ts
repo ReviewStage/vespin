@@ -50,19 +50,14 @@ import {
   type Schema,
   Slice,
 } from "@tiptap/pm/model";
-import {
-  type EditorState,
-  Plugin,
-  PluginKey,
-  TextSelection,
-  type Transaction,
-} from "@tiptap/pm/state";
+import { EditorState, Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { EditorProps, EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { enterKeyHint, enterSends, modEnterSends } from "../enter-sends.js";
 import { chipOverSelection, chipSpacing, spacedChip, typedAtChipSpace } from "./chip-spacing.js";
 import {
   COMPOSER_INPUT,
+  type ComposerDraft,
   type ComposerEditorHandle,
   type ComposerEditorProps,
   type ComposerInput,
@@ -790,6 +785,11 @@ interface ComposerState {
   mentionTrigger: ReturnType<typeof triggerAt>;
   readonly mentions: boolean;
   readonly escapes: boolean;
+  marks: Map<symbol, number>;
+}
+
+interface ParkedDraft {
+  readonly state: EditorState;
   readonly marks: Map<symbol, number>;
 }
 
@@ -1358,6 +1358,70 @@ export function messageClipboard(
   return { html: host.innerHTML, text: unescapedMarkers(words) };
 }
 
+const PARKED_MOST = 32;
+
+function blankState(editor: Editor): EditorState {
+  return EditorState.create({ schema: editor.schema, plugins: editor.state.plugins });
+}
+
+function parkedAway(
+  editor: Editor,
+  state: ComposerState,
+  parked: Map<string, ParkedDraft>,
+  owner: string,
+): void {
+  parked.delete(owner);
+  parked.set(owner, { state: editor.state, marks: state.marks });
+
+  for (const oldest of parked.keys()) {
+    if (parked.size <= PARKED_MOST) break;
+    parked.delete(oldest);
+  }
+
+  state.marks = new Map();
+  editor.view.updateState(blankState(editor));
+  editor.view.dom.remove();
+}
+
+function inputSet(editor: Editor, state: ComposerState, input: ComposerInput): void {
+  state.input = input;
+  editor.setEditable(input !== COMPOSER_INPUT.DISABLED, false);
+  attributed(editor, {
+    "aria-disabled": input === COMPOSER_INPUT.DISABLED ? "true" : undefined,
+    "aria-readonly": input === COMPOSER_INPUT.READ_ONLY ? "true" : undefined,
+  });
+}
+
+function resumed(
+  editor: Editor,
+  state: ComposerState,
+  parked: Map<string, ParkedDraft>,
+  draft: ComposerDraft,
+): void {
+  const parkedDraft = parked.get(draft.owner);
+  parked.delete(draft.owner);
+
+  const saved =
+    parkedDraft !== undefined && sentText(parkedDraft.state.doc, state.escapes) === draft.text
+      ? parkedDraft
+      : undefined;
+
+  draft.host.append(editor.view.dom);
+  inputSet(editor, state, draft.input);
+  state.marks = saved?.marks ?? new Map();
+  state.skills = draft.skills;
+  state.files = draft.files ?? new Set();
+  state.emitted = draft.text;
+  state.reported = undefined;
+  state.trigger = undefined;
+  state.mentionReported = undefined;
+  state.mentionTrigger = undefined;
+  editor.view.updateState(saved?.state ?? blankState(editor));
+
+  if (saved === undefined) laidIn(editor, state, draft.text);
+  else editor.view.dispatch(editor.state.tr.setMeta("addToHistory", false));
+}
+
 export function mountComposer(host: HTMLElement, props: ComposerEditorProps): ComposerEditorHandle {
   const state: ComposerState = {
     skills: props.skills,
@@ -1405,6 +1469,7 @@ export function mountComposer(host: HTMLElement, props: ComposerEditorProps): Co
   laidIn(editor, state, props.text);
 
   if (props.focus) editor.view.focus();
+  const parked = new Map<string, ParkedDraft>();
 
   return {
     ...editorFormatting(editor),
@@ -1440,14 +1505,7 @@ export function mountComposer(host: HTMLElement, props: ComposerEditorProps): Co
       state.files = files;
     },
     removeFiles: (names) => removedFiles(editor, names),
-    setInput: (input) => {
-      state.input = input;
-      editor.setEditable(input !== COMPOSER_INPUT.DISABLED, false);
-      attributed(editor, {
-        "aria-disabled": input === COMPOSER_INPUT.DISABLED ? "true" : undefined,
-        "aria-readonly": input === COMPOSER_INPUT.READ_ONLY ? "true" : undefined,
-      });
-    },
+    setInput: (input) => inputSet(editor, state, input),
     setAria: (aria) => {
       if (sameAria(state.aria, aria) || editor.isDestroyed) return;
       state.aria = aria;
@@ -1455,6 +1513,10 @@ export function mountComposer(host: HTMLElement, props: ComposerEditorProps): Co
       if (!editor.view.composing) editor.view.updateState(editor.state);
     },
     blur: () => editor.view.dom.blur(),
+    composing: () => editor.view.composing,
+    park: (owner) => parkedAway(editor, state, parked, owner),
+    holds: (owner) => parked.has(owner),
+    resume: (draft) => resumed(editor, state, parked, draft),
     destroy: () => editor.destroy(),
   };
 }

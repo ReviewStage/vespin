@@ -1,0 +1,24 @@
+@layer components {
+  .ui-permission-mark {
+    width: var(--ui-space-32);
+    height: var(--ui-space-32);
+    border-radius: var(--ui-radius-8);
+    background: var(--ui-color-neutral-tint);
+    box-shadow: inset 0 0 0 1px var(--ui-color-border);
+    color: var(--ui-color-text-muted);
+  }
+
+  .ui-permission-mark > :is(svg, img) {
+    width: var(--ui-space-20);
+    height: var(--ui-space-20);
+  }
+
+  .ui-permission-granted {
+    gap: var(--ui-icon-gap-compact);
+  }
+
+  .ui-permission-granted > svg {
+    width: var(--ui-control-icon);
+    height: var(--ui-control-icon);
+  }
+}

@@ -6,8 +6,12 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
@@ -56,6 +60,14 @@ env:
     commands:
       - tapOn:
           id: "BackButton"
+      - waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+      notVisible: "Weekly digest email"
+      visible: "Show Sidebar"
+    commands:
+      - tapOn: "Show Sidebar"
       - waitForAnimationToEnd
 - assertVisible: "Weekly digest email"
 - assertNotVisible: "release-notes"

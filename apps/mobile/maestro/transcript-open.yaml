@@ -26,6 +26,16 @@ env:
       ELEMENT: "Compare with https://ledger.*"
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
+      PARTIAL: "true"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - swipe:
+          start: "50%, 40%"
+          end: "50%, 55%"
+          duration: 1200
+- assertVisible: "Compare with https://ledger.*"
 - waitForAnimationToEnd
 - takeScreenshot: transcript-open-link
 - runFlow:
@@ -51,7 +61,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - runFlow:
     when:
       notVisible: "Search tasks"

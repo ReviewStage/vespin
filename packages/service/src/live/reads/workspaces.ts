@@ -1,16 +1,18 @@
 import { queryBuilder } from "@repo/database/core/query";
 import { GITHUB_INSTALLATION_STATUS } from "@repo/database/github-installation-vocabulary";
+import { SERVED_EXPERIMENT_ROWS } from "@repo/database/models/workspace-experiment-store";
 import {
   FORMER_SLUGS,
+  INVITED_BY_NAME,
   LIVE_PHOTO_VERSION,
   WORKSPACE_NAME,
 } from "@repo/database/models/workspace-store";
 import { member, organization, user } from "@repo/database/schemas/auth";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
-import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
 import {
   githubInstallationSync,
+  invitationSync,
   memberSync,
   organizationSync,
   personalWorkspaceSync,
@@ -32,6 +34,7 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
     githubInstallationSync,
     workspaceFormerSlugSync,
     workspaceExperimentSync,
+    invitationSync,
   ],
   topics: ({ userId }) => readerAndWorkspaceTopics(userId),
   statements: ({ userId }) => ({
@@ -50,6 +53,7 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
           photoVersion: LIVE_PHOTO_VERSION,
           ownerImage: sql<string | null>`${user.image}`,
           formerSlugs: FORMER_SLUGS,
+          inviterName: INVITED_BY_NAME,
         },
       },
       (selection) =>
@@ -91,20 +95,20 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
       {
         ordered: false,
         columns: {
-          workspaceId: workspaceExperiment.organizationId,
-          experiment: workspaceExperiment.experiment,
-          on: workspaceExperiment.on,
-          changedById: workspaceExperiment.changedBy,
+          workspaceId: SERVED_EXPERIMENT_ROWS.organizationId,
+          experiment: SERVED_EXPERIMENT_ROWS.experiment,
+          on: SERVED_EXPERIMENT_ROWS.on,
+          changedById: SERVED_EXPERIMENT_ROWS.changedBy,
           changedByName: sql<string | null>`${user.name}`,
         },
-        instants: { changedAt: workspaceExperiment.changedAt },
+        instants: { changedAt: SERVED_EXPERIMENT_ROWS.changedAt },
       },
       (selection) =>
         queryBuilder
           .select(selection)
-          .from(workspaceExperiment)
-          .innerJoin(member, eq(member.organizationId, workspaceExperiment.organizationId))
-          .leftJoin(user, eq(user.id, workspaceExperiment.changedBy))
+          .from(SERVED_EXPERIMENT_ROWS)
+          .innerJoin(member, eq(member.organizationId, SERVED_EXPERIMENT_ROWS.organizationId))
+          .leftJoin(user, eq(user.id, SERVED_EXPERIMENT_ROWS.changedBy))
           .where(eq(member.userId, userId)),
     ),
   }),

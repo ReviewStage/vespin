@@ -53,7 +53,6 @@ import { formatBytes } from "@repo/features/number-format";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { searchTokens } from "@repo/features/search-tokens";
 import { TASKS_READ } from "@repo/features/tasks-view";
-import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems, AppStateSnapshot } from "@repo/host/app-state";
 import {
@@ -69,7 +68,6 @@ import {
   selectInboxOlder,
   selectInboxReader,
   selectTaskListStatus,
-  selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import type { HeldStanding } from "@repo/host/held-read";
 import { INBOX_ATTENTION, INBOX_REACH, INBOX_WHOLE, type InboxReach } from "@repo/host/inbox-rows";
@@ -85,7 +83,6 @@ import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cachedFile, cachedPicture, cachedPlayed } from "../cached-media.js";
-import { useChosenWorkspace } from "../chosen-workspace.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
@@ -95,13 +92,12 @@ import { useTaskRow } from "../tasks/task-windows.js";
 import { useOwnersPictures } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import {
+  useChosenInbox,
   useInboxGroupsRead,
   useInboxThreadRowRead,
-  useInboxWaiting,
   useInboxWholeGroupsIn,
 } from "./inbox-groups.js";
 import { useSearchedWords, useThreadMessages } from "./inbox-rows.js";
-import { useInboxShown } from "./inbox-shown.js";
 import { useInboxStanding } from "./inbox-standing.js";
 import { useInboxRunFolds } from "./inbox-view-choices.js";
 import { type InboxOlderPages, useInboxOlderPages } from "./use-inbox-older-pages.js";
@@ -111,7 +107,6 @@ import {
   SETTLE,
   type SettledThread,
   useSendsDrawn,
-  useSendsDrawnOnRows,
   useSettleUndo,
 } from "./use-thread-answer.js";
 
@@ -128,52 +123,6 @@ const CLOSE_WENT = {
   UNTAKEN: "untaken",
   UNREACHED: "unreached",
 } as const;
-
-type UseChosenInboxResult = {
-  readonly groups: readonly InboxGroup<InboxAnyHolder>[];
-  readonly listed: readonly InboxGroup<InboxAnyHolder>[];
-  readonly whole: readonly InboxGroup<InboxAnyHolder, InboxItem>[];
-  readonly read: boolean;
-  readonly chosen: Workspace | undefined;
-  readonly workspaces: number;
-};
-
-export function useChosenInbox(
-  reach: InboxReach = INBOX_ATTENTION,
-  place?: InboxSearchPlace | undefined,
-): UseChosenInboxResult {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { chosen } = useChosenWorkspace(workspaces);
-
-  const {
-    groups: read,
-    listed: readListed,
-    read: answered,
-  } = useInboxGroupsRead(chosen?.id, reach, place);
-
-  const listed = useSendsDrawnOnRows(readListed);
-  const groups = useMemo(() => countedOf(read, readListed, listed), [read, readListed, listed]);
-  const whole = useSendsDrawn(useInboxWholeGroupsIn(chosen?.id, reach));
-
-  return { groups, listed, whole, read: answered, chosen, workspaces: workspaces.length };
-}
-
-function countedOf(
-  counted: readonly InboxGroup<InboxAnyHolder>[],
-  listed: readonly InboxGroup<InboxAnyHolder>[],
-  drawn: readonly InboxGroup<InboxAnyHolder>[],
-): readonly InboxGroup<InboxAnyHolder>[] {
-  if (counted === listed) return drawn;
-  const ids = new Set(counted.flatMap(({ items }) => items.map(({ id }) => id)));
-
-  return drawn.flatMap((group) => {
-    const items = group.items.filter(({ id }) => ids.has(id));
-
-    if (items.length === 0) return [];
-
-    return items.length === group.items.length ? [group] : [{ ...group, items }];
-  });
-}
 
 export interface InboxListing {
   readonly listed: readonly InboxListed<InboxAnyHolder>[];
@@ -193,7 +142,6 @@ function selectInboxHeldPastFeed(state: AppStateSnapshot): AppInboxItems {
 
 const NO_FOLDS: ReadonlySet<InboxRun> = new Set();
 
-/** Whether any item the kept older rows hold stands among `drawn`, the list's items the screen displays. */
 function holdsDrawn(
   older: AppInboxItems | undefined,
   drawn: readonly { readonly item: { readonly id: string } }[],
@@ -309,11 +257,9 @@ export function useInboxListing(view: {
     return { standing, list };
   }, [groups, listedGroups, wordsOf, readerId, show, search, chosen, pinnedFirst, whose, folded]);
 
-  // Note that the row stays until an older item the list displays stands: rows kept for another workspace and rows in a folded run hide nothing.
   const { data: olderHeld } = useQuery({ ...appStateQuery, select: selectInboxOlder });
 
   const keptOlder = useMemo(() => {
-    // Note that sections draw only their unfolded runs, and the flat list draws every item where no section stands.
     const runs = inboxPinnedRuns(list);
     const displayed = runs === undefined ? list.items : runs.flatMap((run) => run.items);
 
@@ -397,14 +343,6 @@ export function useStandFrontSteps(
 
 export function useFrontSteps(): FrontSteps {
   return useHeldValue(frontSteps, (stood) => stood.steps);
-}
-
-export function useInboxBadge(): number {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { chosen } = useChosenWorkspace(workspaces);
-  const waiting = useInboxWaiting(chosen?.id).total;
-
-  return useInboxShown() ? waiting : 0;
 }
 
 type UseInboxThreadResult = {

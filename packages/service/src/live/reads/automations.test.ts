@@ -21,12 +21,6 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { automationWorkspaceRunsRead } from "./automations.js";
 
-/**
- * A workspace's runs, as their live read seals them, hold only the runs of
- * the automations the account may read.
- */
-
-/** An account, as the auth plugin would leave its row. */
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
   const id = `user-${randomUUID()}`;
@@ -35,7 +29,6 @@ const openAccount = Effect.gen(function* () {
   return id;
 });
 
-/** A workspace the accounts named are plain members of. */
 const openWorkspace = (...members: readonly string[]) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -54,7 +47,6 @@ const openWorkspace = (...members: readonly string[]) =>
     return id;
   });
 
-/** An automation of `userId`'s in the workspace, under `scope`, that ran once at `firedAt`. */
 const ranOnce = (
   userId: string,
   organizationId: string,
@@ -86,7 +78,7 @@ const ranOnce = (
 
 it.layer(getTestDB())("the automations' live reads", (it) => {
   it.effect(
-    "a workspace's runs hold its shared automations' and the account's own, newest first, and no teammate's personal one or another workspace's",
+    "a workspace's runs hold its shared automations' and the account's own, newest first, a teammate's personal one among them, and no other workspace's",
     () =>
       Effect.gen(function* () {
         const reader = yield* openAccount;
@@ -116,7 +108,7 @@ it.layer(getTestDB())("the automations' live reads", (it) => {
 
         assert.deepEqual(
           automationWorkspaceRunsOfLiveRows(rows, 5_000).map((run) => run.automation.name),
-          ["Shared", "Mine"],
+          ["Teammate's own", "Shared", "Mine"],
         );
       }),
   );

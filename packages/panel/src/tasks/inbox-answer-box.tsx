@@ -22,10 +22,11 @@ import { useToast } from "../toast.js";
 import { type AgentBox, threadReplyBox, useAgentBox } from "./agent-box.js";
 import { AgentComposer } from "./agent-composer.js";
 import { ARCHIVED_AGENT_WORDS } from "./agent-model.js";
+import { ARCHIVED_DOCK_PLACE, ArchivedDock, useSharedUnarchive } from "./archived-dock.js";
 import { useWordsOf } from "./box-words.js";
 import { useInboxAcknowledger } from "./inbox-acknowledge.js";
 import { focusMissing } from "./inbox-ask-controls.js";
-import { inboxNoteReading } from "./inbox-model.js";
+import { inboxNoteWords } from "./inbox-model.js";
 import { ReplyToSelection } from "./reply-to-selection.js";
 import type { SkillSource } from "./skill-picker.js";
 import type { AgentComposerControl } from "./use-agent-composer.js";
@@ -106,10 +107,8 @@ interface AnswerBoxProps {
   onQuoted?: (() => void) | undefined;
   onUnarchiveAgent: () => Promise<ActionResult>;
   newThread?: AnswerNewThread | undefined;
-  threadReply?: boolean | undefined;
 }
 
-/** Where a start drawn at once stands: its item's workspace, and the task whose Inbox it is started in, none for the account's own. */
 export interface InstantStartIn {
   readonly workspaceId: string;
   readonly taskId: string | null;
@@ -119,13 +118,11 @@ export interface NewThreadStart {
   readonly text: string;
   readonly attachments: readonly AgentAttachment[];
   readonly clientKey: string;
-  /** Where the item it is started from stands, where its workspace is known, so the host draws it beside that item while it goes and keeps it across a relaunch: the workspace, and the task whose Inbox holds it. */
   readonly instantIn?: InstantStartIn | undefined;
 }
 
 export interface AnswerNewThread {
   readonly agent: ReactNode;
-  /** Whether the start stands at once as Sending on the thread, so the box takes the next words while it goes (`NewThreadStart.instantIn`). */
   readonly instant: boolean;
   readonly onStart: (start: NewThreadStart) => Promise<string | undefined>;
 }
@@ -145,7 +142,6 @@ function AnswerCard({
   onQuoted,
   onUnarchiveAgent,
   newThread,
-  threadReply,
 }: Omit<AnswerBoxProps, "agents"> & { agentBox: AgentBox }): React.JSX.Element {
   const connected = useConnected();
   const toast = useToast();
@@ -184,25 +180,39 @@ function AnswerCard({
       : INBOX_BOX_WORDS.REPLY_PLACEHOLDER;
 
   const kept = control.notes.get(item.id);
-  const noted = kept === undefined ? undefined : inboxNoteReading(kept, agent, connected);
+  const noted = kept === undefined ? undefined : inboxNoteWords(kept, agent, connected);
+  const archived = agent?.archivedAt !== undefined;
 
   const unarchive = () =>
-    void onUnarchiveAgent().then((result) => {
-      if (result.status !== ACTION_RESULT_STATUS.ACCEPTED) {
-        toast({
-          replayUnmasked: true,
-          words: result.reason,
-          tone: STATUS_TONE.DANGER,
-          failure: {
-            surface: FAILURE_SURFACE.AGENT_ARCHIVE,
-            cause: result,
-            about: { inboxItemId: item.id, agentId: item.agentId },
-          },
-        });
-      } else if (kept !== undefined) control.onDropNote(item.id, kept);
+    onUnarchiveAgent().then((result) => {
+      if (result.status === ACTION_RESULT_STATUS.ACCEPTED) {
+        if (kept !== undefined) control.onDropNote(item.id, kept);
+
+        return true;
+      }
+
+      toast({
+        replayUnmasked: true,
+        words: result.reason,
+        tone: STATUS_TONE.DANGER,
+        failure: {
+          surface: FAILURE_SURFACE.AGENT_ARCHIVE,
+          cause: result,
+          about: { inboxItemId: item.id, agentId: item.agentId },
+        },
+      });
+
+      return false;
     });
 
-  const words = noted?.words ?? refusal;
+  const shared = useSharedUnarchive(archived ? unarchive : undefined);
+
+  const unarchived = (then: () => void) => {
+    if (!archived) return then();
+    shared.unarchiveThen(then);
+  };
+
+  const words = noted ?? refusal;
 
   const note: ComposerNote | undefined =
     words === undefined
@@ -215,10 +225,6 @@ function AnswerCard({
             about: { inboxItemId: item.id },
             refused: true,
           }),
-          remedy:
-            noted?.unarchive === true
-              ? { label: ARCHIVED_AGENT_WORDS.UNARCHIVE, onClick: unarchive }
-              : undefined,
         };
 
   const message = () => {
@@ -243,7 +249,6 @@ function AnswerCard({
     void offer.onStart({ text, attachments, clientKey: crypto.randomUUID() }).then((refused) => {
       setStarting(false);
 
-      // Note that an instant start let go of Send as new as it went, so a choice made since stands.
       if (!offer.instant) setAsNew(false);
 
       if (refused !== undefined) setRefusal(refused);
@@ -253,14 +258,14 @@ function AnswerCard({
   const composer: AgentComposerControl = {
     held: { words: typed, attachments: beside.attachments },
     updateHeld: (next) => control.onHeld(item, next),
-    sending,
+    sending: sending || shared.unarchiving,
     note: undefined,
     closed: undefined,
     send: () => {
-      if (starts) start(newThread);
+      if (starts) unarchived(() => start(newThread));
       else if (nod) acknowledge();
       else if (missing !== undefined) refuse(missing);
-      else message();
+      else unarchived(message);
     },
     retry: noRetry,
     sent: [],
@@ -293,6 +298,7 @@ function AnswerCard({
         usage={undefined}
         onStop={neverStops}
         followsUp
+        pooledAs={item.id}
         keywords={keywords}
         skills={skills}
         replyDoor={replyDoor}
@@ -301,18 +307,18 @@ function AnswerCard({
           label: placeholder,
           send: nod
             ? INBOX_BOX_WORDS.GOT_IT
-            : starts
-              ? INBOX_BOX_WORDS.START_THREAD
-              : INBOX_BOX_WORDS.SEND,
+            : archived
+              ? ARCHIVED_AGENT_WORDS.SEND
+              : starts
+                ? INBOX_BOX_WORDS.START_THREAD
+                : INBOX_BOX_WORDS.SEND,
         }}
         maxLength={INBOX_BOUNDS.MAX_MESSAGE_CHARS}
         takesFocus={false}
-        onUnarchive={
-          threadReply === true && agent?.archivedAt !== undefined && noted?.unarchive !== true
-            ? unarchive
-            : undefined
-        }
         answer={{
+          over: archived ? (
+            <ArchivedDock place={ARCHIVED_DOCK_PLACE.ROOM} shared={shared} />
+          ) : undefined,
           question: asks ? controls : undefined,
           under:
             newThread === undefined ? undefined : (

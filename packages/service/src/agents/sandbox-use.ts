@@ -85,9 +85,6 @@ export const keptUpIfEnding = (
     return extended;
   });
 
-// Note that the touch reaches the turn's own deadline, bounded by RUNNING_TURN_KEEP_UP, because a
-// running session's deadline can only be pushed on, never pulled back, so a turn that settles
-// leaves its sandbox up no longer than that bound.
 export const touchRunningTurnSandbox = (
   sandboxName: string,
   target: { readonly userId: string; readonly conversationId: string },
@@ -149,8 +146,6 @@ export const recordedSandboxStopped = (
     ),
   );
 
-// Note that a beat written touches the sandbox too, so a held sandbox stays up on its holder's
-// beats alone; a beat is written at most once a minute, which bounds the touches it costs.
 export const recordedSandboxBeat = (
   sandboxName: string,
   beat: AgentSandboxBeat,

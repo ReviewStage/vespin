@@ -3,12 +3,14 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
+import { registerDevice, saveCommandDeviceSettings } from "@repo/database/models/device-store";
 import { createTask } from "@repo/database/models/task-store";
 import { setWorkspaceAppRepositoryChecked } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { messages } from "@repo/database/schemas/storage";
-import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -37,29 +39,11 @@ import {
 import { startManager } from "./manager-start.js";
 import { type StartAsk, startAgent } from "./start.js";
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
-
-/**
- * coder-start.test.ts -- an agent started on a task, by hand or as an automation's run starts one.
- *
- * The Start opens one agent on the task, on its repository, handed the
- * prompt, and a retry under its key is that agent and opens nothing again;
- * a member who did not make the task starts one as well, an account outside it starts nothing, and a
- * repository the workspace's installation does not reach is refused before
- * the harness is asked, and a Start whose session never opened leaves no agent. A Start
- * whose repository its workspace's drive does not hold yet waits for the
- * drive's build, its machine not opened. An agent started on a task moves it into progress from the
- * backlog or to do, and on a task stored in pilot mode it is a coder. The
- * agent's sessions are a fake, GitHub a script,
- * the catalog fixed, and the store PGlite. Synthetic accounts and words
- * throughout.
- */
 
 const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_REPOSITORY = `${RELAY.owner}/${RELAY.name}`;
 
-/** One installation for each test's workspace, since one installation connects to one workspace and the suite's tests share a database. */
 const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 19 }, (_, index) => ({
   id: 8_000 + index,
   login: RELAY.owner,
@@ -71,12 +55,10 @@ let installationsConnected = 0;
 
 const TASK = "Find the flakiest test in CI this week and fix it.";
 
-/** The agent's sessions, writing down the first message of every session opened. */
 function fakeAgentSessions() {
   const opened: SessionMessage[] = [];
 
   const sessions: AgentSessions = {
-    // Note that the machine is up at once, so the first message the Start queued goes as its boot answers.
     boot: () =>
       Effect.succeed({
         outcome: SESSION_SEND_OUTCOME.ACCEPTED,
@@ -104,7 +86,6 @@ function fakeAgentSessions() {
   return { opened, sessions, agentSessions };
 }
 
-/** The catalog every Start is checked against. */
 const catalog = modelCatalogOf([
   {
     id: AGENT_DEFAULT_CHOICE.model,
@@ -114,10 +95,8 @@ const catalog = modelCatalogOf([
   },
 ]);
 
-/** What a Start reaches beside the store: GitHub reaching the repository, and the catalog. */
 const services = Layer.mergeAll(githubReaching(INSTALLATIONS).layer, catalog);
 
-/** A workspace connected to an installation reaching the repository, and its owner. */
 const openConnectedWorkspace = Effect.gen(function* () {
   const owner = yield* openGithubUser();
   yield* connectAgentApiKeys(owner);
@@ -129,7 +108,6 @@ const openConnectedWorkspace = Effect.gen(function* () {
   return { owner, workspaceId };
 });
 
-/** A Start handed the prompt on a task the owner makes in the workspace on the repository, under a fresh key. */
 const promptAsk = (owner: string, workspaceId: string, repository = RELAY_REPOSITORY) =>
   Effect.map(
     createTask(owner, { organizationId: workspaceId, repository }),
@@ -195,7 +173,6 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         yield* openWorkspace(outsider);
         const { opened, agentSessions } = fakeAgentSessions();
 
-        // Note that a released client still names the repositories its New Manager picked.
         const request: ManagerCreateRequest = {
           idempotencyKey: randomUUID(),
           workspaceId,
@@ -277,6 +254,43 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             "Call `chat_send` once per line, in this order. Send the first two with no ask, and the last with a decide ask whose options are its three suggestions, recommending none.",
           ].join("\n"),
           "the kickoff is the script for a Manager with instructions, its name filled in",
+        );
+      }),
+  );
+
+  it.effect(
+    "a Manager made on a teammate's Mac is that Mac's owner's, and its first turn opens on its kickoff",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const teammate = yield* openGithubUser();
+        yield* joinWorkspace(workspaceId, teammate);
+        const studio = randomUUID();
+        yield* registerDevice(teammate, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
+        yield* saveCommandDeviceSettings(teammate, studio, {
+          commandMode: MACHINE_COMMAND_MODE.ASK,
+          alwaysAllowedApps: [],
+        });
+        const { opened, agentSessions } = fakeAgentSessions();
+
+        const started = yield* startManager(agentSessions, owner, {
+          idempotencyKey: randomUUID(),
+          workspaceId,
+          name: "Billing",
+          repositories: [],
+          runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId: studio },
+          model: AGENT_DEFAULT_CHOICE.model,
+          effort: "high",
+          face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
+          instructions: "",
+        }).pipe(Effect.provide(services));
+
+        const agent = Option.getOrThrow(yield* readAgent(teammate, started.agent.id));
+
+        assert.deepEqual([agent.userId, agent.deviceId], [teammate, studio]);
+        assert.ok(
+          opened.some((each) => each.conversationId === agent.conversationId),
+          "its kickoff opened its first turn",
         );
       }),
   );

@@ -30,21 +30,8 @@ import { startFromOf } from "./coder-host/takeover.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import type { TypedTurn } from "./sessions/agent-sessions.js";
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
-/**
- * Who controls a coding agent that runs on its starter's own GitHub token,
- * over a real dialect: a teammate whose own verified token reads its
- * repository reaches it, but its messages and a start from it, continued or
- * forked, are refused before its harness, GitHub, or its sandbox is asked; a
- * teammate who keeps no token reaches nothing. And an agent the App reaches,
- * on a task on its owner's token, takes no message from a teammate who
- * reaches the agent but not the task, nor reads its pull requests. Synthetic accounts, tasks, and words
- * throughout; the harness and GitHub answer nothing.
- */
-
-/** An agent on its starter's own token, with a teammate whose token reads its repository and one who keeps none. */
 const openTokenAgent = Effect.gen(function* () {
   const owner = yield* openGithubUser();
   const reader = yield* openTokenMember({ token: "fixture-reader-token" });
@@ -80,46 +67,10 @@ const openTokenAgent = Effect.gen(function* () {
 
 it.layer(SUITE)("an agent on its starter's own GitHub token", (it) => {
   it.effect(
-    "a teammate who sees it is refused its messages and a start from it, and a teammate who keeps no token reaches it not at all",
-    () =>
-      Effect.gen(function* () {
-        const { reader, tokenless, task, agent } = yield* openTokenAgent;
-        const agentSessions = yield* routedSessions<TypedTurn>(reader);
-
-        const steer = (userId: string) =>
-          steerAgent(agentSessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, {
-            text: "Carry on.",
-            clientKey: randomUUID(),
-            sender: { kind: MESSAGE_SENDER.MEMBER, userId },
-          });
-
-        const startFrom = (userId: string, messageId?: string) =>
-          startFromOf(
-            userId,
-            { taskId: task.id },
-            { agentId: agent.id, ...(messageId === undefined ? undefined : { messageId }) },
-            [],
-            randomUUID(),
-          );
-
-        assert.ok(Option.isSome(yield* readAgent(reader, agent.id)));
-        assert.ok(Option.isNone(yield* readAgent(tokenless, agent.id)));
-        assert.deepEqual(yield* Effect.flip(steer(reader)), HOSTED_REFUSAL.NOT_PERMITTED);
-        assert.deepEqual(yield* Effect.flip(startFrom(reader)), HOSTED_REFUSAL.NOT_PERMITTED);
-        assert.deepEqual(
-          yield* Effect.flip(startFrom(reader, randomUUID())),
-          HOSTED_REFUSAL.NOT_PERMITTED,
-        );
-        assert.deepEqual(yield* Effect.flip(startFrom(tokenless)), HOSTED_REFUSAL.NOT_FOUND);
-      }).pipe(Effect.provide(NO_GITHUB)),
-  );
-
-  it.effect(
     "a teammate who reaches the agent but not its task's GitHub visibility is refused its messages and its pull requests",
     () =>
       Effect.gen(function* () {
         const { owner, tokenless, workspace, task } = yield* openTokenAgent;
-        // Note that a native runtime with no payer asks for no API key, so the send reaches the task's gate.
         const repository = "octo-member/app-side";
 
         const started = yield* createAgent(owner, {
@@ -149,7 +100,6 @@ it.layer(SUITE)("an agent on its starter's own GitHub token", (it) => {
 
         assert.deepEqual(refused, HOSTED_REFUSAL.NOT_FOUND);
 
-        // The workspace's installation reaches the agent's repository, so only the task's visibility refuses the read.
         const installation: InstallationFixture = {
           id: 300,
           login: "octo-member",
@@ -171,7 +121,7 @@ it.layer(SUITE)("an agent on its starter's own GitHub token", (it) => {
 
 it.layer(SUITE)("an agent on its starter's own Mac", (it) => {
   it.effect(
-    "a teammate who sees it is refused its messages, but continues or forks it from the branch it pushed, reading nothing of the Mac",
+    "a teammate continues or forks it from the branch it pushed, reading nothing of the Mac",
     () =>
       Effect.gen(function* () {
         const owner = yield* openGithubUser();
@@ -199,15 +149,6 @@ it.layer(SUITE)("an agent on its starter's own Mac", (it) => {
         });
 
         const onMac = Option.getOrThrow(started).agent;
-        const agentSessions = yield* routedSessions<TypedTurn>(teammate);
-
-        const refused = yield* Effect.flip(
-          steerAgent(agentSessions, storeWriter({ tools: CODER_TOOL_SET }), teammate, onMac, {
-            text: "Carry on.",
-            clientKey: randomUUID(),
-            sender: { kind: MESSAGE_SENDER.MEMBER, userId: teammate },
-          }),
-        );
 
         const from = yield* startFromOf(
           teammate,
@@ -217,7 +158,6 @@ it.layer(SUITE)("an agent on its starter's own Mac", (it) => {
           randomUUID(),
         );
 
-        assert.deepEqual(refused, HOSTED_REFUSAL.NOT_PERMITTED);
         assert.deepEqual(from.told.work, {
           on: TAKEN_ON.COPY,
           copy: { copied: false, miss: SNAPSHOT_MISS.ON_DEVICE },

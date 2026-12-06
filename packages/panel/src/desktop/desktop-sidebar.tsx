@@ -5,6 +5,7 @@ import { GLYPH_STATE } from "@repo/features/glyph-state";
 import { LINK_DESTINATION, type LinkDestination, linkOf } from "@repo/features/link-grammar";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { OTHER_AGENTS_FOLD } from "@repo/features/sidebar-agents-model";
 import {
   type DrawnSection,
   placeMemberWrites,
@@ -97,8 +98,8 @@ import { PhoneAccount } from "./phone-account.js";
 import { PhoneHead } from "./phone-head.js";
 import { useInboxViewCount } from "./places-waiting.js";
 import { ProductIdentity } from "./product-identity.js";
-import { SidebarAgentGroupsContext, standsUnderFold, withNested } from "./sidebar-agent-rows.js";
-import { type SidebarAgentLists, useSidebarAgents } from "./sidebar-agents.js";
+import { SidebarAgentContexts, standsUnderFold, withNested } from "./sidebar-agent-rows.js";
+import { type SidebarAgentLists, useShownAgent, useSidebarAgents } from "./sidebar-agents.js";
 import {
   SIDEBAR_WIDTH,
   type SidebarCollapse,
@@ -110,7 +111,6 @@ import { SidebarInboxRow } from "./sidebar-inbox-row.js";
 import {
   ChiefOfStaffGroup,
   MANAGERS_DROP_ZONE,
-  OTHER_AGENTS_FOLD,
   OtherAgents,
   SidebarManagers,
   useManagerTops,
@@ -119,6 +119,7 @@ import {
   SidebarOpenProvider,
   type SidebarTasksControl,
   useHeldSidebarTasks,
+  useSidebarMarking,
   useSidebarOpen,
 } from "./sidebar-open.js";
 import { PinnedSection, pinAgentAt } from "./sidebar-pinned.js";
@@ -432,13 +433,12 @@ function walkedAgents(
 
 function SidebarWalk({
   walked,
-  shown,
   onOpen,
 }: {
   walked: readonly ListedAgent[];
-  shown: string | undefined;
   onOpen: (agent: ListedAgent) => void;
 }): null {
+  const shown = useShownAgent();
   const boundFor = useSidebarOpen((open) => open.tasks.boundFor);
   const asked = useRef<ListedAgent | undefined>(undefined);
 
@@ -476,7 +476,7 @@ function SidebarWalk({
   return null;
 }
 
-interface DesktopSidebarProps extends Omit<SidebarColumnProps, "tasks"> {
+interface DesktopSidebarProps extends Omit<SidebarColumnProps, "tasks" | "placeStands"> {
   tasks: TasksControl;
   watched: string | undefined;
 }
@@ -484,6 +484,7 @@ interface DesktopSidebarProps extends Omit<SidebarColumnProps, "tasks"> {
 interface SidebarColumnProps {
   sidebar: SidebarCollapse;
   tasks: SidebarTasksControl;
+  placeStands: boolean;
   tab: PanelTab;
   onTabChange: (tab: PanelTab) => void;
   account: AccountSnapshot;
@@ -507,9 +508,20 @@ function useFirstUsableSpan(tasks: SidebarTasksControl): void {
   }, [listStanding, collections]);
 }
 
+const HeldChiefOfStaff = memo(ChiefOfStaffGroup);
+
+const HeldPinned = memo(PinnedSection);
+
+const HeldSections = memo(SidebarSections);
+
+const HeldManagers = memo(SidebarManagers);
+
+const HeldOtherAgents = memo(OtherAgents);
+
 function SidebarColumn({
   sidebar,
   tasks: control,
+  placeStands,
   tab,
   onTabChange,
   account,
@@ -613,7 +625,6 @@ function SidebarColumn({
 
   const phone = room === SHELL_ROOM.NARROW;
 
-  // Note that a phone heads no list with the Chief of Staff, its bar opening it instead, so there its agents stand under Other agents.
   const chief = useChiefOfStaff(
     tasks.workspace?.id,
     tasks.me,
@@ -635,13 +646,13 @@ function SidebarColumn({
   const folds = useFoldedGroups(sidebar.staged);
   const newSectionButton = useRef<HTMLButtonElement | null>(null);
   const edge = useSidebarEdge(sidebar, sidebar.onToggle);
-  const marking = onTasks && !standingIn && tasks.taskPlaceStands;
+  const marking = onTasks && !standingIn && placeStands;
+  useSidebarMarking(marking);
   const sectionsShown = tasks.signedIn && tasks.workspace !== undefined;
 
   const lists = useSidebarAgents({
     tasks,
     folds,
-    marking,
     staged: sidebar.staged,
     sectionsShown,
     chief,
@@ -655,7 +666,6 @@ function SidebarColumn({
     () =>
       walkedAgents(
         { chief, pinned: pinnedAgents, sections: sectionsDrawn, other, groups },
-        // Note that a Manager still on its way names no Manager yet, so the walk passes it by.
         managerTops.sorted.filter((agent) => !isPendingManager(agent)),
         folds,
       ),
@@ -719,13 +729,49 @@ function SidebarColumn({
     tasks.onWriteSections(placeMemberWrites(order, { agentId }, zone, slot, Date.now()));
   };
 
-  const drops = sectionsShown ? { onDropOut: dropAgent, onCarried: setCarrying } : undefined;
+  const dropOut = useSteadyDoor(dropAgent);
 
-  const askNewSection = () => {
+  const drops = useMemo(
+    () => (sectionsShown ? { onDropOut: dropOut, onCarried: setCarrying } : undefined),
+    [sectionsShown, dropOut],
+  );
+
+  const askNewSection = useSteadyDoor(() => {
     const { workspace } = tasks;
 
     if (workspace !== undefined) sectionEdits.beginCreate(workspace.id, newSectionButton.current);
-  };
+  });
+
+  const newSection = useMemo(
+    () => (sectionsShown ? { ref: newSectionButton, onAsk: askNewSection } : undefined),
+    [sectionsShown, askNewSection],
+  );
+
+  const onOpenManager = useSteadyDoor(chosen(openManager));
+
+  const sectionsContext = useMemo(
+    () => ({
+      tasks,
+      dialogs: sectionDialogs,
+      edits: sectionEdits,
+      inSight: overlay.inSight,
+      folded: folds.sectionFolded,
+      onToggle: folds.toggleSection,
+      runs: runsPlace,
+      onDropAgent: dropOut,
+      onCarried: setCarrying,
+    }),
+    [
+      tasks,
+      sectionDialogs,
+      sectionEdits,
+      overlay.inSight,
+      folds.sectionFolded,
+      folds.toggleSection,
+      runsPlace,
+      dropOut,
+    ],
+  );
 
   const listedStep =
     tasks.workspace === undefined ? undefined : (tasks.workspace.slug ?? tasks.workspace.id);
@@ -750,7 +796,7 @@ function SidebarColumn({
       <SidebarPlaces>
         {inboxOn ? (
           <HeldInboxRow
-            count={inboxCount}
+            unread={inboxCount.value > 0}
             current={inInbox}
             disabled={!tasks.signedIn}
             onOpen={placeDoors.onInbox}
@@ -797,7 +843,7 @@ function SidebarColumn({
       onPointerLeave={overlay.onPointerLeave}
       onKeyDown={overlay.onKeyDown}
     >
-      <SidebarWalk walked={walked} shown={lists.groups.shown} onOpen={openAgent} />
+      <SidebarWalk walked={walked} onOpen={openAgent} />
       <SidebarDoors tasks={tasks} keep={keepDoors} />
       {phone ? (
         <PhoneHead
@@ -831,14 +877,14 @@ function SidebarColumn({
       <ReplayUnmask>
         <Fill className="sidebar-section -my-ring-reach -ms-ring-reach -me-column-inset">
           <ScrollArea ref={scroller}>
-            <SidebarAgentGroupsContext value={lists.groups}>
+            <SidebarAgentContexts groups={lists.groups}>
               <div
                 {...roving}
                 ref={bodyRef}
                 className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
               >
                 {places}
-                <ChiefOfStaffGroup
+                <HeldChiefOfStaff
                   chief={chief}
                   tasks={tasks}
                   drops={drops}
@@ -847,7 +893,7 @@ function SidebarColumn({
                 />
                 {listUnread}
                 {tasks.signedIn && (pinned.length > 0 || (sectionsShown && carrying)) ? (
-                  <PinnedSection
+                  <HeldPinned
                     pinned={pinned}
                     tasks={tasks}
                     folds={folds}
@@ -858,34 +904,22 @@ function SidebarColumn({
                     carried={carrying}
                   />
                 ) : null}
-                <SidebarSections
+                <HeldSections
                   sections={lists.sections}
                   workspaceId={sectionsShown ? tasks.workspace?.id : undefined}
-                  context={{
-                    tasks,
-                    dialogs: sectionDialogs,
-                    edits: sectionEdits,
-                    inSight: overlay.inSight,
-                    folded: folds.sectionFolded,
-                    onToggle: folds.toggleSection,
-                    runs: runsPlace,
-                    onDropAgent: dropAgent,
-                    onCarried: setCarrying,
-                  }}
+                  context={sectionsContext}
                 />
-                <SidebarManagers
+                <HeldManagers
                   tasks={tasks}
                   tops={managerTops}
                   drops={drops}
                   folds={folds}
                   inSight={overlay.inSight}
                   runs={runsPlace}
-                  newSection={
-                    sectionsShown ? { ref: newSectionButton, onAsk: askNewSection } : undefined
-                  }
-                  onOpen={chosen(openManager)}
+                  newSection={newSection}
+                  onOpen={onOpenManager}
                 />
-                <OtherAgents
+                <HeldOtherAgents
                   agents={lists.other}
                   tasks={tasks}
                   drops={drops}
@@ -900,7 +934,7 @@ function SidebarColumn({
                   <NoteLine look={NOTE_LINE_LOOK.ROWS}>Sign in to start a task.</NoteLine>
                 )}
               </div>
-            </SidebarAgentGroupsContext>
+            </SidebarAgentContexts>
           </ScrollArea>
         </Fill>
 
@@ -938,7 +972,12 @@ export const DesktopSidebar = memo(function DesktopSidebar({
     <LinkWorkspaceProvider value={workspace?.slug ?? workspace?.id}>
       <MemberDirectory workspace={workspace} readerId={tasks.me}>
         <SidebarOpenProvider tasks={tasks} watched={watched}>
-          <HeldSidebarColumn {...column} tasks={held} onTabChange={tabChange} />
+          <HeldSidebarColumn
+            {...column}
+            tasks={held}
+            placeStands={tasks.taskPlaceStands}
+            onTabChange={tabChange}
+          />
         </SidebarOpenProvider>
       </MemberDirectory>
     </LinkWorkspaceProvider>

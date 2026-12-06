@@ -230,20 +230,18 @@ export interface MentionSources<Row extends MentionCandidate = MentionCandidate>
   readonly servers?:
     | ((connection: string | undefined, tools: boolean) => readonly Row[])
     | undefined;
+  readonly connected?: readonly MentionServer[] | undefined;
   readonly dates: (words: string) => readonly Row[];
   readonly pending?: ReadonlySet<MentionOfferFrom> | undefined;
 }
 
-export interface PickedMention {
-  readonly name: string;
-  readonly target: string;
-}
-
-export interface MentionServer {
-  readonly provider: IntegrationProvider;
-  readonly connection: string;
-  readonly name: string;
-}
+export type MentionServer =
+  | {
+      readonly provider: IntegrationProvider;
+      readonly connection: string;
+      readonly name: string;
+    }
+  | { readonly provider?: undefined; readonly connection: string; readonly name: string };
 
 export interface MentionWalked {
   readonly path: string;
@@ -525,7 +523,6 @@ export function offeredAgents<
   });
 }
 
-/** The tasks an `@` offers in a box on the task `taskId`: every one but that task itself, which the box's own description stands for. */
 export function offeredTasks<Task extends { readonly id: string }>(
   tasks: readonly Task[],
   taskId: string | undefined,
@@ -533,7 +530,6 @@ export function offeredTasks<Task extends { readonly id: string }>(
   return taskId === undefined ? tasks : tasks.filter((task) => task.id !== taskId);
 }
 
-/** The threads an `@` offers in a box on the task `taskId`: that task's own first, then the newest changed first. */
 export function offeredThreads<
   Thread extends { readonly holderTaskId: string; readonly updatedAt: number },
 >(threads: readonly Thread[], taskId: string | undefined): readonly Thread[] {
@@ -879,7 +875,10 @@ export function serverCandidates(
 ): readonly MentionCandidate[] {
   return servers.flatMap(({ provider, connection, name }) => {
     const account = connection === provider ? undefined : { connection };
-    const mention: Mention = { kind: MENTION_KIND.SERVER, provider, ...account };
+
+    const own = provider === undefined ? { server: connection } : { provider, ...account };
+
+    const mention: Mention = { kind: MENTION_KIND.SERVER, ...own };
     const target = encodeMention(mention, place);
 
     const server: MentionCandidate = {
@@ -897,7 +896,7 @@ export function serverCandidates(
 
     const rows = read.flatMap((tool): MentionCandidate[] => {
       if (!isMentionableTool(tool.name)) return [];
-      const named: Mention = { kind: MENTION_KIND.TOOL, provider, ...account, tool: tool.name };
+      const named: Mention = { kind: MENTION_KIND.TOOL, ...own, tool: tool.name };
       const written = encodeMention(named, place);
 
       return [
@@ -943,15 +942,18 @@ export function mentionKinds(
 
   const named = new Set<IntegrationProvider>();
 
-  const connected = servers.map(({ provider, connection, name }): MentionOfferedKind => {
+  const connected = servers.flatMap(({ provider, connection, name }): MentionOfferedKind[] => {
+    if (provider === undefined) return [];
     const first = !named.has(provider);
     named.add(provider);
 
-    return {
-      narrow: { from: MENTION_FROM.SERVER, connection, provider },
-      name,
-      keyword: first ? provider : undefined,
-    };
+    return [
+      {
+        narrow: { from: MENTION_FROM.SERVER, connection, provider },
+        name,
+        keyword: first ? provider : undefined,
+      },
+    ];
   });
 
   return [...own, ...connected];
@@ -1217,7 +1219,14 @@ function walkedByWords(
 }
 
 export function mentionOffer(sources: MentionSources, query: string): MentionOffered {
-  const kinds = mentionKinds(heldKinds(sources), []);
+  const connected = sources.connected ?? [];
+  const held = heldKinds(sources);
+
+  const kinds = mentionKinds(
+    connected.length === 0 ? held : new Set([...held, MENTION_FROM.SERVERS]),
+    connected,
+  );
+
   const scope = mentionScope({ start: 0, query }, undefined, kinds);
   const walked = walkedByWords(sources.files, scope, query);
   const groups = mentionGroups(sources, walked?.scope ?? scope, kinds);

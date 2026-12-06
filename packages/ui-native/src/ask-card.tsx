@@ -40,30 +40,44 @@ import { fieldValueWords, INBOX_ASK, type InboxAsk } from "@repo/features/inbox-
 import { linkLabels } from "@repo/features/mention-link";
 import { FIELD_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
-import { createContext, Fragment, type ReactNode, useContext, useRef, useState } from "react";
+import {
+  createContext,
+  Fragment,
+  type ReactNode,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Pressable } from "react-native";
-import { useAnnounced } from "./accessibility.js";
 import { ASK_ACTS_LAYOUT, askActsLayout } from "./ask-acts-fit-model.js";
+import { AskNote } from "./ask-note.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
-import { HostedViews } from "./hosted-views.js";
+import { heldValue, useHeldValue } from "./held-value.js";
+import { HostedRoomInset, HostedViews } from "./hosted-views.js";
 import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
 import { PickedCheck } from "./picked-check.js";
-import { ProblemLine } from "./problem-line.js";
 import { useSteppedBack } from "./stepped-back.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import {
+  GLYPH_GAP,
+  MARK_SIZE,
+  PRESS_SIZE,
+  RADIUS,
+  ROW_INSET,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
-
-const ASK_NOTE_ID = "ask-note";
 
 const RESOLVE_ASK_ID = "resolve-ask";
 
-const ROW_SIDE = { BARE: 0, CARDED: SPACE.EDGE - 2 } as const;
+const ROW_SIDE = { BARE: 0, CARDED: SPACE_OFF_GRID.S3_5 } as const;
 
-const ROW_VERTICAL = SPACE.ROW + 1;
+const ROW_VERTICAL = ROW_INSET.VERTICAL;
 
 const HAIRLINE = 0.5;
 
@@ -79,16 +93,28 @@ export const ASK_GLYPH = {
 
 function cardLook(colors: ReturnType<typeof useColors>) {
   return [
-    background(colors.CARD, SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.CARD })),
+    background(colors.CARD, SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.L })),
     strokeBorder({
       content: colors.CHIP_EDGE,
       // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
       shape: "roundedRectangle",
-      cornerRadius: RADIUS.CARD,
+      cornerRadius: RADIUS.L,
       style: { lineWidth: HAIRLINE },
     }),
   ];
 }
+
+export const ROW_MARK = {
+  BARE: "bare",
+  TAG: "tag",
+  CHECK: "check",
+  TAGGED_CHECK: "taggedCheck",
+  TICK: "tick",
+} as const;
+
+export type RowMark = (typeof ROW_MARK)[keyof typeof ROW_MARK];
+
+const rowMarkWidths = heldValue<Readonly<Partial<Record<RowMark, number>>>>({});
 
 const AskRowSide = createContext<number>(ROW_SIDE.BARE);
 
@@ -96,10 +122,26 @@ export function useAskRowPadding() {
   return { horizontal: useContext(AskRowSide), vertical: ROW_VERTICAL };
 }
 
+export function useRowMarkWidth(mark: RowMark, fallback: number) {
+  const width = useHeldValue(rowMarkWidths, (held) => held[mark]) ?? fallback;
+
+  const measure = useMemo(
+    () =>
+      onGeometryChange(({ width: drawn }) => {
+        const held = rowMarkWidths.read();
+
+        if (held[mark] !== drawn) rowMarkWidths.set({ ...held, [mark]: drawn });
+      }),
+    [mark],
+  );
+
+  return { width, measure };
+}
+
 function useWordsInset() {
   const side = useContext(AskRowSide);
 
-  return { BARE: side, MARKED: side + MARK_SIZE.LEAD + SPACE.ROW };
+  return { BARE: side, MARKED: side + MARK_SIZE.LEAD + SPACE_OFF_GRID.S2_5 };
 }
 
 function CardDivider({ inset }: { readonly inset: number }) {
@@ -158,7 +200,7 @@ export function AskRows({
 }) {
   const colors = useColors();
   const side = carded ? ROW_SIDE.CARDED : ROW_SIDE.BARE;
-  const inset = marked ? side + MARK_SIZE.LEAD + SPACE.ROW : side;
+  const inset = marked ? side + MARK_SIZE.LEAD + SPACE_OFF_GRID.S2_5 : side;
   const card = cardLook(colors);
 
   return (
@@ -182,12 +224,6 @@ export function AskRows({
   );
 }
 
-export function AskNote({ words }: { readonly words: string }) {
-  useAnnounced(words, true);
-
-  return <ProblemLine text={words} id={ASK_NOTE_ID} />;
-}
-
 export function RecommendedTag() {
   const colors = useColors();
 
@@ -199,12 +235,12 @@ export function RecommendedTag() {
         lineLimit(1),
         minimumScaleFactor(TAG_SMALLEST),
         layoutPriority(1),
-        padding({ horizontal: 5, vertical: 1 }),
+        padding({ horizontal: SPACE.S1 }),
         strokeBorder({
           content: colors.CHIP_EDGE,
           // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
           shape: "roundedRectangle",
-          cornerRadius: RADIUS.TAG,
+          cornerRadius: RADIUS.S,
           style: { lineWidth: TAG_EDGE },
         }),
       ]}
@@ -245,7 +281,7 @@ export function AskActs({
     );
 
     return act.recommended === true ? (
-      <HStack key={act.label} spacing={SPACE.TIGHT * 2}>
+      <HStack key={act.label} spacing={SPACE.S2}>
         {button}
         <RecommendedTag />
       </HStack>
@@ -256,12 +292,12 @@ export function AskActs({
 
   const shown =
     layout === ASK_ACTS_LAYOUT.LINE ? (
-      <HStack spacing={SPACE.TIGHT * 2} modifiers={[fixedSize()]}>
+      <HStack spacing={SPACE.S2} modifiers={[fixedSize()]}>
         {buttons}
       </HStack>
     ) : (
       (rows ?? (
-        <VStack alignment="leading" spacing={SPACE.TIGHT * 2}>
+        <VStack alignment="leading" spacing={SPACE.S2}>
           {buttons}
         </VStack>
       ))
@@ -278,7 +314,7 @@ export function AskActs({
       {shown}
       <HStack modifiers={[frame({ width: 0, height: 0 }), hidden(), accessibilityHidden(true)]}>
         <HStack
-          spacing={SPACE.TIGHT * 2}
+          spacing={SPACE.S2}
           modifiers={[fixedSize(), onGeometryChange(({ width }) => setLine(width))]}
         >
           {buttons}
@@ -308,7 +344,7 @@ export function OpenAskCard({
   return (
     <VStack
       alignment="leading"
-      spacing={SPACE.ROW}
+      spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
         padding({ all: ROW_SIDE.CARDED }),
@@ -440,10 +476,11 @@ function StepRow({
   const heard = linkLabels(step);
   const stepped = useSteppedBack();
   const heardAs = accessibilityLabel(ticked ? `${heard}, ${TICKED}` : heard);
+  const tick = useRowMarkWidth(ROW_MARK.TICK, MARK_SIZE.LEAD);
 
   return (
     <HStack
-      spacing={SPACE.ROW}
+      spacing={SPACE_OFF_GRID.S2_5}
       alignment="top"
       modifiers={[
         padding(rowPadding),
@@ -451,24 +488,26 @@ function StepRow({
       ]}
     >
       {onPress === undefined ? (
-        <HStack modifiers={[SwiftModifiers.accessibilityElement("combine"), heardAs]}>
+        <HStack modifiers={[SwiftModifiers.accessibilityElement("combine"), heardAs, tick.measure]}>
           <TickMark ticked={ticked} />
         </HStack>
       ) : (
-        <SwiftUIButton onPress={onPress} modifiers={[buttonStyle("plain"), heardAs]}>
+        <SwiftUIButton onPress={onPress} modifiers={[buttonStyle("plain"), heardAs, tick.measure]}>
           <TickMark ticked={ticked} />
         </SwiftUIButton>
       )}
-      <HostedViews matchContents={{ vertical: true }}>
-        <Pressable accessible={false} onPress={onPress}>
-          <Markdown
-            words={step}
-            look={stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE}
-            repository={repository}
-            onOpenLink={onOpenLink}
-          />
-        </Pressable>
-      </HostedViews>
+      <HostedRoomInset inset={rowPadding.horizontal * 2 + SPACE_OFF_GRID.S2_5 + tick.width}>
+        <HostedViews matchContents={{ vertical: true }}>
+          <Pressable accessible={false} onPress={onPress}>
+            <Markdown
+              words={step}
+              look={stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE}
+              repository={repository}
+              onOpenLink={onOpenLink}
+            />
+          </Pressable>
+        </HostedViews>
+      </HostedRoomInset>
     </HStack>
   );
 }
@@ -489,7 +528,7 @@ export function StepList({
   readonly onOpenLink: (address: string) => void;
 }) {
   return (
-    <VStack alignment="leading" spacing={SPACE.ROW}>
+    <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5}>
       {steps.length === 0 ? null : (
         <AskRows marked carded={onToggle === undefined}>
           {steps.map((step, index) => (
@@ -569,7 +608,7 @@ function TypedFieldRow({
   };
 
   return (
-    <VStack alignment="leading" spacing={SPACE.TIGHT} modifiers={[padding(rowPadding)]}>
+    <VStack alignment="leading" spacing={SPACE.S1} modifiers={[padding(rowPadding)]}>
       <FieldWords
         label={field.label}
         optional={false}
@@ -620,7 +659,7 @@ function SelectOptionRow({
       ]}
     >
       <HStack
-        spacing={SPACE.TIGHT + 2}
+        spacing={SPACE_OFF_GRID.S1_5}
         modifiers={[
           padding(rowPadding),
           SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
@@ -693,7 +732,7 @@ function BooleanRow({
       modifiers={[buttonStyle("plain"), accessibilityLabel(ticked ? `${heard}, ${TICKED}` : heard)]}
     >
       <HStack
-        spacing={SPACE.ROW}
+        spacing={SPACE_OFF_GRID.S2_5}
         alignment="top"
         modifiers={[
           padding(rowPadding),
@@ -723,7 +762,7 @@ function HeldFieldRow({ field }: { readonly field: AnswerField }) {
 
     return (
       <HStack
-        spacing={SPACE.ROW}
+        spacing={SPACE_OFF_GRID.S2_5}
         modifiers={[
           padding(rowPadding),
           SwiftModifiers.accessibilityElement("combine"),
@@ -750,7 +789,7 @@ function HeldFieldRow({ field }: { readonly field: AnswerField }) {
   return (
     <VStack
       alignment="leading"
-      spacing={SPACE.TIGHT}
+      spacing={SPACE.S1}
       modifiers={[
         padding(rowPadding),
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),

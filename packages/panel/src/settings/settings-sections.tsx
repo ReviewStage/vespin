@@ -3,9 +3,16 @@ import { MACHINES_WORDS } from "@repo/features/machines-settings-words";
 import { SKILLS_LINE, workspaceGroupTitle } from "@repo/features/skills-settings-words";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
+import { SETTING_SECTION } from "@repo/settings";
 import { EXPERIMENTAL_WORDS } from "@repo/settings/experimental-page";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
-import { SETTINGS_SECTION, SETTINGS_VIEW, type SettingsView } from "@repo/settings/settings-views";
+import {
+  PREFERENCES_SECTION_HEAD,
+  SETTINGS_SECTION,
+  SETTINGS_VIEW,
+  type SettingsView,
+  WORKSPACE_CONNECTIONS_HEADING,
+} from "@repo/settings/settings-views";
 import {
   CHAPTERS_GROUP_TITLE,
   FILES_CHANGED_GROUP_TITLE,
@@ -14,7 +21,7 @@ import {
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import type { SettingsSearchEntry, SettingsSearchInput } from "../settings-search.js";
-import { WORKSPACE_CONNECTIONS } from "./pages.js";
+import { CUSTOM_MCP_WORDS } from "./custom-mcp-form.js";
 
 const SECTION_FOUND = {
   HEAD: "head",
@@ -132,6 +139,7 @@ export const SECTION = {
   YOUR_SOUNDS: "your-sounds",
   APPEARANCE_GROUP: "appearance-group",
   INTEGRATIONS_GROUP: "integrations-group",
+  CUSTOM_MCP_SERVERS: SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS,
   INTEGRATION_ACCOUNTS: "integration-accounts",
   ABOUT_UPDATES: "about-updates",
   SHORTCUTS_GROUP: "shortcuts-group",
@@ -146,12 +154,12 @@ const SETTINGS_SECTIONS = {
   [SECTION.PREFERENCES_GENERAL]: {
     found: SECTION_FOUND.ROWS,
     rows: SECTION_ROWS.SCHEMA,
-    head: "General",
+    head: PREFERENCES_SECTION_HEAD[SETTING_SECTION.GENERAL],
   },
   [SECTION.PREFERENCES_AGENTS]: {
     found: SECTION_FOUND.ROWS,
     rows: SECTION_ROWS.SCHEMA,
-    head: "Agents",
+    head: PREFERENCES_SECTION_HEAD[SETTING_SECTION.AGENTS],
   },
   [SECTION.PRIVACY]: {
     found: SECTION_FOUND.ROWS,
@@ -177,7 +185,7 @@ const SETTINGS_SECTIONS = {
   [SECTION.WORKSPACE_CONNECTIONS]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.WORKSPACE,
-    head: WORKSPACE_CONNECTIONS,
+    head: WORKSPACE_CONNECTIONS_HEADING,
     words: "integrations GitHub repositories connect choose manage disconnect organization",
     drawn: workspaceShown,
   },
@@ -346,6 +354,13 @@ const SETTINGS_SECTIONS = {
   [SECTION.INTEGRATIONS_GROUP]: {
     found: SECTION_FOUND.ROWS,
     rows: SECTION_ROWS.INTEGRATIONS,
+  },
+  [SECTION.CUSTOM_MCP_SERVERS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.INTEGRATIONS,
+    head: CUSTOM_MCP_WORDS.SECTION,
+    words: "custom mcp server servers remote url add header api key authorization tools own",
+    drawn: (input) => input.accountDrawn,
   },
   [SECTION.INTEGRATION_ACCOUNTS]: {
     found: SECTION_FOUND.ROWS,

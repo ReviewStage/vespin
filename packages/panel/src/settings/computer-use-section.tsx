@@ -3,7 +3,16 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import type { ComputerUseStatus } from "@repo/host/contract";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { AccessibilityIcon, ScreenRecordingIcon } from "@repo/ui";
+import { type GuidedPermission, MAC_PERMISSION } from "@repo/settings/mac-permissions";
+import {
+  AccessibilityIcon,
+  FullDiskAccessIcon,
+  PERMISSION_STANDING,
+  PermissionMark,
+  PermissionRow,
+  type PermissionStanding,
+  ScreenRecordingIcon,
+} from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { actFailureWords, askAct } from "../act.js";
 import { pressMutation } from "../act-mutations.js";
@@ -12,7 +21,7 @@ import { computerUseStatusQuery, computerUseStatusRetryMutation, useHeld } from 
 import { QUERY_ROOT } from "../query-keys.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { useForwardOnGrant, useGrantFlow } from "./forward-on-grant.js";
-import { PERMISSION_STANDING, PermissionRow } from "./permission-row.js";
+import { usePermissionArt } from "./permission-art.js";
 import type { SettingRefusal } from "./row-write.js";
 
 const STATUS_READ_EVERY_MS = 1000;
@@ -23,7 +32,7 @@ interface ComputerUseRead {
   readonly readAgain: () => void;
 }
 
-function useComputerUseStatus(background: boolean): ComputerUseRead {
+export function useComputerUseStatus(background: boolean): ComputerUseRead {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const held = useHeld(computerUseStatusQuery(accountId));
   const { mutateAsync: askAgain } = useMutation(computerUseStatusRetryMutation());
@@ -48,88 +57,100 @@ function useComputerUseStatus(background: boolean): ComputerUseRead {
   };
 }
 
-const COMPUTER_USE_GRANTS = [
+const STATUS_KEY = {
+  FULL_DISK_ACCESS: "fullDiskAccess",
+  SCREEN_RECORDING: "screenRecording",
+  ACCESSIBILITY: "accessibility",
+} as const satisfies Record<string, keyof ComputerUseStatus["permissions"]>;
+
+export const GUIDED_GRANTS = [
   {
-    key: "screenRecording",
+    permission: MAC_PERMISSION.FULL_DISK_ACCESS,
+    key: STATUS_KEY.FULL_DISK_ACCESS,
+    icon: FullDiskAccessIcon,
+    label: "Full Disk Access",
+    purpose: "To let agents on this Mac open files in protected folders without asking each time.",
+  },
+  {
+    permission: MAC_PERMISSION.SCREEN_RECORDING,
+    key: STATUS_KEY.SCREEN_RECORDING,
     icon: ScreenRecordingIcon,
     label: "Screen Recording",
     purpose: "To let agents see the windows of the apps you allow.",
   },
   {
-    key: "accessibility",
+    permission: MAC_PERMISSION.ACCESSIBILITY,
+    key: STATUS_KEY.ACCESSIBILITY,
     icon: AccessibilityIcon,
     label: "Accessibility",
     purpose: "To let agents click and type in the apps you allow.",
   },
 ] as const satisfies readonly {
+  permission: GuidedPermission;
   key: keyof ComputerUseStatus["permissions"];
   icon: () => React.JSX.Element;
   label: string;
   purpose: string;
 }[];
 
+function grantStanding(held: boolean | undefined): PermissionStanding {
+  if (held === undefined) return PERMISSION_STANDING.UNKNOWN;
+
+  return held ? PERMISSION_STANDING.ALLOWED : PERMISSION_STANDING.ASK;
+}
+
 export function ComputerUsePermissionRows(): React.JSX.Element | null {
   const flow = useGrantFlow();
+  const art = usePermissionArt();
 
   const { status, fresh, readAgain } = useComputerUseStatus(flow.open);
 
-  const asking = useMutation({
-    mutationFn: () => askAct(ACT_KIND.COMPUTER_USE_ASK_PERMISSIONS, {}),
+  const guiding = useMutation({
+    mutationFn: (permission: GuidedPermission) =>
+      askAct(ACT_KIND.PERMISSION_GUIDE_OPEN, { permission }),
     onSettled: readAgain,
   });
 
-  const { mutate: openScreenRecordingSettings } = useMutation(
-    pressMutation(ACT_KIND.SCREEN_RECORDING_OPEN_SETTINGS),
-  );
+  const { mutate: openPane } = useMutation(pressMutation(ACT_KIND.PERMISSION_PANE_OPEN));
 
-  const { mutate: openAccessibilitySettings } = useMutation(
-    pressMutation(ACT_KIND.ACCESSIBILITY_OPEN_SETTINGS),
-  );
-
-  const openSettings = {
-    screenRecording: () => openScreenRecordingSettings(),
-    accessibility: () => openAccessibilitySettings(),
-  } as const satisfies Record<(typeof COMPUTER_USE_GRANTS)[number]["key"], () => void>;
-
-  const askRefused: SettingRefusal | undefined =
-    asking.error === null
+  const guideRefused: SettingRefusal | undefined =
+    guiding.error === null
       ? undefined
-      : { words: actFailureWords(asking.error), cause: asking.error };
+      : { words: actFailureWords(guiding.error), cause: guiding.error };
 
   const permissions = status?.permissions;
 
   useForwardOnGrant(
     flow,
-    COMPUTER_USE_GRANTS.map((grant) => fresh?.permissions[grant.key] ?? true),
+    GUIDED_GRANTS.map((grant) => fresh?.permissions[grant.key] ?? true),
   );
 
   if (permissions === undefined) return null;
-  const firstMissing = COMPUTER_USE_GRANTS.find((grant) => !permissions[grant.key]);
-  const missing = firstMissing !== undefined;
+  const missing = GUIDED_GRANTS.some((grant) => permissions[grant.key] === false);
 
   return (
     <>
-      {COMPUTER_USE_GRANTS.map((grant) => (
+      {GUIDED_GRANTS.map((grant) => (
         <PermissionRow
           key={grant.key}
-          icon={<grant.icon />}
+          mark={<PermissionMark glyph={<grant.icon />} symbol={art.symbolOf(grant.permission)} />}
           label={grant.label}
-          standing={permissions[grant.key] ? PERMISSION_STANDING.ALLOWED : PERMISSION_STANDING.ASK}
+          standing={grantStanding(permissions[grant.key])}
           purpose={grant.purpose}
           error={
-            firstMissing === grant
-              ? refusalShown(askRefused, FAILURE_SURFACE.COMPUTER_USE_PERMISSIONS)
+            guiding.variables === grant.permission
+              ? refusalShown(guideRefused, FAILURE_SURFACE.COMPUTER_USE_PERMISSIONS)
               : undefined
           }
-          onOpenSettings={flow.sent(openSettings[grant.key], missing)}
-          onAllow={flow.sent(
+          onGrant={flow.sent(
             () =>
-              asking.mutateAsync().then(
+              guiding.mutateAsync(grant.permission).then(
                 () => undefined,
                 () => undefined,
               ),
             missing,
           )}
+          onOpenSettings={() => openPane({ permission: grant.permission })}
         />
       ))}
     </>

@@ -17,8 +17,12 @@ appId: dev.vespin.ios
           arguments:
             fixture: inbox-asks
             UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXXXL
+- runFlow:
+    file: tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Verify the digest's sender domain"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000

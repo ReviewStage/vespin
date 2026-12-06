@@ -2,11 +2,15 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { readFirewallLaunch } from "@repo/database/models/sandbox-firewall-store";
+import {
+  readFirewallClones,
+  readFirewallLaunch,
+} from "@repo/database/models/sandbox-firewall-store";
 import { createTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, openTaskAgent, openWorkspace } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import type { HeaderRule, NetworkPolicy } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { Effect, Redacted } from "effect";
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
@@ -34,10 +38,10 @@ const BEARER_RULE = {
 
 const WRITE_RULE = { set: { authorization: basic(WRITE_TOKEN) } };
 
-const CLONE_RULE = {
-  path: { startsWith: `/${REPOSITORY}.git/` },
+const CLONE_RULES = ["info/refs", "git-upload-pack", "git-receive-pack"].map((endpoint) => ({
+  path: { exact: `/${REPOSITORY}.git/${endpoint}` },
   set: { authorization: basic(READ_TOKEN) },
-};
+}));
 
 const write = { token: Redacted.make(WRITE_TOKEN), fullName: REPOSITORY, access: APP };
 const read = { token: Redacted.make(READ_TOKEN), fullName: REPOSITORY, access: APP };
@@ -110,7 +114,7 @@ it.layer(getTestDB())("a sandbox session's firewall", (it) => {
           },
           {
             hosts: {
-              "github.com": [WRITE_RULE, CLONE_RULE],
+              "github.com": [WRITE_RULE, ...CLONE_RULES],
               "api.github.com": [WRITE_RULE],
               [SERVICE_HOST]: [BEARER_RULE],
             },
@@ -124,20 +128,61 @@ it.layer(getTestDB())("a sandbox session's firewall", (it) => {
         }
       }),
   );
+
+  it.effect(
+    "the clones an agent's copy keeps stand in every write until it keeps none, held sealed",
+    () =>
+      Effect.gen(function* () {
+        const session = yield* ownSession;
+        const { firewall, policies } = standing(session);
+
+        const sealed = yield* Effect.gen(function* () {
+          yield* firewall.keepClones(session, session.agentId, [read]);
+          yield* firewall.write(session, { github: write });
+          const kept = yield* readFirewallClones(session);
+          yield* firewall.keepClones(session, session.agentId, []);
+          yield* firewall.write(session, { github: write });
+
+          return kept;
+        }).pipe(Effect.provide(LOCAL_AGENT_ENVIRONMENT));
+
+        assert.deepEqual(policies(), [
+          { hosts: { "github.com": [WRITE_RULE, ...CLONE_RULES], "api.github.com": [WRITE_RULE] } },
+          { hosts: { "github.com": [WRITE_RULE], "api.github.com": [WRITE_RULE] } },
+        ]);
+        assert.ok(sealed !== undefined);
+        assert.equal(sealed.includes(READ_TOKEN), false);
+      }),
+  );
 });
 
-it("a batch's clones each carry their own read token, on their own repository's git endpoint alone", () => {
-  const other = { token: Redacted.make("ghs_other_fixture"), fullName: "Acme/Ledger", access: APP };
+const pathMatches = (rule: HeaderRule, path: string) =>
+  rule.path === undefined ||
+  ("exact" in rule.path ? path === rule.path.exact : path.startsWith(rule.path.startsWith));
 
-  assert.deepEqual(composePolicy({ clones: [read, other] }, new Map()), {
-    hosts: {
-      "github.com": [
-        CLONE_RULE,
-        {
-          path: { startsWith: "/Acme/Ledger.git/" },
-          set: { authorization: basic("ghs_other_fixture") },
-        },
-      ],
-    },
-  });
+const authorizationOn = (policy: NetworkPolicy, path: string) =>
+  policy.hosts["github.com"]?.find((rule) => pathMatches(rule, path))?.set.authorization;
+
+it("a batch's clones each carry their own read token, on their own repository's git endpoints alone", () => {
+  const other = { token: Redacted.make("ghs_other_fixture"), fullName: "Acme/Ledger", access: APP };
+  const policy = composePolicy({ clones: [read, other] }, new Map());
+
+  assert.deepEqual(
+    [
+      "/Acme/Relay.git/info/refs",
+      "/Acme/Relay.git/git-upload-pack",
+      "/Acme/Relay.git/git-receive-pack",
+      "/Acme/Ledger.git/git-upload-pack",
+      "/Acme/Relay.git/../../Acme/Vault.git/info/refs",
+      "/Acme/Relay.git/info/../../Ledger.git/git-upload-pack",
+    ].map((path) => authorizationOn(policy, path)),
+    [
+      basic(READ_TOKEN),
+      basic(READ_TOKEN),
+      basic(READ_TOKEN),
+      basic("ghs_other_fixture"),
+      undefined,
+      undefined,
+    ],
+  );
 });

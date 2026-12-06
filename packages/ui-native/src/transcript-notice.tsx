@@ -1,5 +1,3 @@
-// transcript-notice.tsx -- a quiet notice an agent's transcript keeps between its stretches of work, as the panel draws each: a line where the session was compacted, cleared, or moved, or where its goal moved; a card where the agent lost its connection; a card that folds a goal's verdict; and the warning card where it reached its usage limit, offering Use reset on a pause.
-
 import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
@@ -11,7 +9,7 @@ import { NativeText as Text } from "./native-text.js";
 import { NoteLine } from "./note-line.js";
 import { Press } from "./press.js";
 import { toneColor, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import { LAYOUT_SIZE, MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { STATUS_TONE } from "./tokens/status-tone.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import {
@@ -21,16 +19,13 @@ import {
   type TranscriptNotice,
 } from "./transcript-model.js";
 
-/** What VoiceOver hears of a goal card's fold. */
 const HEARD = {
   COLLAPSED: "Collapsed",
   HINT: "Shows or hides why",
 } as const;
 
-/** How far a card's words stand in from its edge. */
-const CARD_PADDING = SPACE.ROW;
+const CARD_PADDING = SPACE_OFF_GRID.S2_5;
 
-/** The glyph each notice's line leads with, the panel's own for it. */
 const NOTICE_GLYPH = {
   [NOTICE_MARK.COMPACTED]: GLYPH.COMPACTED,
   [NOTICE_MARK.NEW_SESSION]: GLYPH.NEW_SESSION,
@@ -46,29 +41,28 @@ const styles = StyleSheet.create({
   card: {
     alignSelf: "stretch",
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: RADIUS.CARD,
+    borderRadius: RADIUS.L,
     overflow: "hidden",
   },
   head: {
     flexDirection: "row",
     alignItems: "center",
-    gap: SPACE.ROW - 2,
-    minHeight: 28,
+    gap: SPACE.S2,
+    minHeight: LAYOUT_SIZE.CARD_LINE,
     paddingHorizontal: CARD_PADDING,
-    paddingVertical: SPACE.TIGHT + 2,
+    paddingVertical: SPACE_OFF_GRID.S1_5,
   },
   lost: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: SPACE.ROW,
+    gap: SPACE_OFF_GRID.S2_5,
     padding: CARD_PADDING,
   },
-  lostWords: { flex: 1, gap: 2 },
-  limitPress: { alignSelf: "flex-start", marginTop: SPACE.TIGHT },
+  lostWords: { flex: 1, gap: SPACE_OFF_GRID.S0_5 },
+  limitPress: { alignSelf: "flex-start", marginTop: SPACE.S1 },
   body: { borderTopWidth: StyleSheet.hairlineWidth, padding: CARD_PADDING },
 });
 
-/** Where the agent lost the connection to its model's provider: the loss, then that it waits or when it came back, its glyph in the working tone while it waits, as the panel's card says it. */
 function ConnectionLostCard({
   words,
   caption,
@@ -107,21 +101,13 @@ function ConnectionLostCard({
   );
 }
 
-/** A reset credit a usage limit's pause offers, as the screen's press stands: its words, whether a spend is under way, and the press that asks first. */
 export interface UsageLimitReset {
   readonly words: string;
-  /** What the press says while a spend is under way. */
   readonly running: string;
   readonly busy: boolean;
   readonly use: () => void;
 }
 
-/**
- * Where the agent reached its usage limit, as the panel's warning card: the
- * clock in the attention tone, the limit reached, what comes next where it
- * says (a worker's says its title alone), and Use reset where a pause
- * offers a credit on the agent's plan.
- */
 function UsageLimitCard({
   title,
   next,
@@ -175,13 +161,6 @@ function UsageLimitCard({
   );
 }
 
-/**
- * A verdict on the goal, or another end of it, as the panel's card: the
- * chevron where its reason folds, the goal's glyph (blocked's where the
- * checker judged it can never hold), what happened, the reason's first line,
- * and the turn it came on; a press on the head opens the reason whole.
- * Closed as it lands, its head already saying what happened.
- */
 function GoalCard({
   notice,
   width,
@@ -198,7 +177,7 @@ function GoalCard({
   const colors = useColors();
   const large = useAccessibilitySize();
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
-  const chevron = useScaledSize(MARK_SIZE.GLYPH - 3);
+  const chevron = useScaledSize(MARK_SIZE.CHEVRON);
   const folds = notice.reason !== undefined;
   const lines = large ? undefined : 1;
 
@@ -259,7 +238,7 @@ function GoalCard({
             words={notice.reason}
             repository={repository}
             onOpenLink={onOpenLink}
-            width={width - 2 * CARD_PADDING}
+            width={width - CARD_PADDING - CARD_PADDING}
           />
         </View>
       ) : null}
@@ -267,7 +246,6 @@ function GoalCard({
   );
 }
 
-/** A notice as the panel draws it, in the transcript's row. */
 export function NoticeRow({
   notice,
   width,
@@ -277,12 +255,9 @@ export function NoticeRow({
   onOpenLink,
 }: {
   readonly notice: TranscriptNotice;
-  /** How wide the row's words stand, known before it is laid out. */
   readonly width: number;
   readonly repository: string | null | undefined;
-  /** The reset credit the agent's plan offers, which a usage limit's pause still standing draws as its press; none where it offers none. */
   readonly reset?: UsageLimitReset | undefined;
-  /** Opens or closes a goal card's reason. */
   readonly onToggle: () => void;
   readonly onOpenLink: (address: string) => void;
 }) {
@@ -294,7 +269,6 @@ export function NoticeRow({
         <NoteLine
           glyph={NOTICE_GLYPH[notice.mark]}
           words={notice.words}
-          // Note that a met goal's tick stands in the complete tone, as the panel's does.
           glyphInk={
             notice.mark === NOTICE_MARK.GOAL_MET
               ? toneColor(colors, STATUS_TONE.COMPLETE)

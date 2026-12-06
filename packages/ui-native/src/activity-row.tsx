@@ -17,7 +17,7 @@ import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard } from "@repo/features/time-format";
 import { useContext, useState } from "react";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
-import { AskNote } from "./ask-card.js";
+import { AskNote } from "./ask-note.js";
 import { CHIP_LOOK, Chip } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
@@ -29,7 +29,7 @@ import { ReminderDue } from "./reminder-mark.js";
 import { RowChoosingContext } from "./row-open.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const TITLE_LINES = { STANDARD: 2, ACCESSIBILITY: 4 } as const;
@@ -139,17 +139,17 @@ function OptionChips({ options }: { readonly options: readonly ActivityOption[] 
       ]}
     >
       {stacked ? (
-        <VStack alignment="leading" spacing={SPACE.CHIP}>
+        <VStack alignment="leading" spacing={SPACE.S2}>
           {chips}
         </VStack>
       ) : (
-        <HStack spacing={SPACE.CHIP} modifiers={[fixedSize()]}>
+        <HStack spacing={SPACE.S2} modifiers={[fixedSize()]}>
           {chips}
         </HStack>
       )}
       <HStack modifiers={[frame({ width: 0, height: 0 }), hidden(), accessibilityHidden(true)]}>
         <HStack
-          spacing={SPACE.CHIP}
+          spacing={SPACE.S2}
           modifiers={[fixedSize(), onGeometryChange(({ width }) => setLine(width))]}
         >
           {chips}
@@ -204,7 +204,7 @@ export function ActivityRow(props: ActivityRowProps) {
       </HStack>
       <HStack alignment="top" spacing={GLYPH_GAP.MESSAGE}>
         <KindFace face={face} kind={kind} needsYou={needsYou} />
-        <VStack alignment="leading" spacing={SPACE.ROW}>
+        <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5}>
           <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
             {large ? (
               <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
@@ -212,7 +212,7 @@ export function ActivityRow(props: ActivityRowProps) {
                 {end}
               </VStack>
             ) : (
-              <HStack alignment="firstTextBaseline" spacing={SPACE.ROW}>
+              <HStack alignment="firstTextBaseline" spacing={SPACE_OFF_GRID.S2_5}>
                 {whoDid}
                 <Spacer />
                 {end}

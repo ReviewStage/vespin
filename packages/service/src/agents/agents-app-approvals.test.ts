@@ -4,17 +4,16 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { listPendingApprovals, recordApprovalAsked } from "@repo/database/models/agent-approvals";
-import { agentTable } from "@repo/database/schemas/agent";
 import { conversations } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace } from "@repo/database/testing";
+import { getTestDB } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
 import {
   AGENT_PERMISSION_MODE,
   APPROVAL_ANSWER,
   PERMISSION_MODE_APPLIES,
 } from "@repo/features/agent-approval-wire";
-import { AGENT_MACHINE, agentAnswerSchema } from "@repo/features/agent-wire";
+import { agentAnswerSchema } from "@repo/features/agent-wire";
 import { NO_EFFORT } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { EXPERIMENT } from "@repo/settings";
@@ -32,25 +31,10 @@ import {
   startAs,
 } from "../testing/agents-app-support.js";
 
-/**
- * An agent's permission mode and the asks its runner holds, over the hosted
- * router: a mode is set by a member who controls a Claude Code agent and
- * reaches it from its next turn; an answer is written to the agent's runner
- * and settles its ask, by a member who controls the agent alone; and an ask
- * that no longer waits is refused with how it stands, writing nothing. A
- * new Claude Code agent starts on the mode its Start names, else on its
- * starter's Default permissions, and one whose harness lacks that mode on
- * the strictest it has, never on full access.
- * Synthetic accounts, agents, and calls throughout; the store is PGlite.
- */
-
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
-/** Where a member answers one ask of an agent. */
 const approvalPath = (approvalId: string) => `/api/agents/{id}/approvals/${approvalId}`;
 
-/** A call of the agent's held for a member's answer under its running turn, by the CLI's id given, answering the ask's own id. */
 const asked = (started: Effect.Success<ReturnType<typeof messagedAgent>>, requestId: string) =>
   Effect.gen(function* () {
     yield* recordApprovalAsked({
@@ -73,19 +57,13 @@ const asked = (started: Effect.Success<ReturnType<typeof messagedAgent>>, reques
     return ask.id;
   });
 
-/** The agent kept to its starter: on the starter's own Mac, which only its starter drives, though every member sees it. */
-const keptToStarter = (agentId: string) =>
-  Database.use((db) =>
-    db.update(agentTable).set({ machine: AGENT_MACHINE.DEVICE }).where(eq(agentTable.id, agentId)),
-  );
-
 it.layer(SUITE)("an agent's permission mode and its asks", (it) => {
   it.effect(
-    "a mode that asks takes on a Claude Code agent from its next turn, and is refused for a Codex agent and a member who does not control the agent",
+    "a mode that asks takes on a Claude Code agent from its next turn, and is taken for a Codex agent",
     () =>
       Effect.gen(function* () {
         const started = yield* messagedAgent(fakeAgentSessions(), undefined);
-        const { agent, ask, other, owner, task } = started;
+        const { agent, ask, owner } = started;
 
         const changed = (as: string, permissionMode: string) =>
           ask(request(AGENT, as, { method: "PATCH", id: agent.id, body: { permissionMode } }));
@@ -96,9 +74,6 @@ it.layer(SUITE)("an agent's permission mode and its asks", (it) => {
           yield* changed(owner, AGENT_PERMISSION_MODE.ASK),
         );
 
-        yield* joinWorkspace(task.workspaceId, other);
-        yield* keptToStarter(agent.id);
-        const teammate = yield* changed(other, AGENT_PERMISSION_MODE.AUTO);
         yield* Database.use((db) =>
           db
             .update(conversations)
@@ -120,51 +95,33 @@ it.layer(SUITE)("an agent's permission mode and its asks", (it) => {
 
         assert.equal(taken.agent.permissionMode, AGENT_PERMISSION_MODE.ASK);
         assert.equal(taken.permissionModeApplies, PERMISSION_MODE_APPLIES.NEXT_TURN);
-        assert.deepEqual(
-          teammate,
-          refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
-        );
-        // Codex asks in its own terms, so it takes a mode that asks too.
         assert.equal(onCodex.agent.permissionMode, AGENT_PERMISSION_MODE.AUTO);
-        // Full access is any harness's, and is said by saying nothing.
         assert.equal(backToFull.agent.permissionMode, undefined);
       }),
   );
 
-  it.effect(
-    "a member outside the agent's workspace does not find its ask, and a teammate who does not control the agent may not answer it",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions();
-        const started = yield* messagedAgent(agentSessions, { running: true });
-        const { agent, ask, other, owner, task } = started;
-        const approvalId = yield* asked(started, "request-1");
+  it.effect("a member outside the agent's workspace does not find its ask", () =>
+    Effect.gen(function* () {
+      const agentSessions = fakeAgentSessions();
+      const started = yield* messagedAgent(agentSessions, { running: true });
+      const { agent, ask, other, owner } = started;
+      const approvalId = yield* asked(started, "request-1");
 
-        const answer = () =>
-          ask(
-            request(approvalPath(approvalId), other, {
-              method: "POST",
-              id: agent.id,
-              body: { answer: APPROVAL_ANSWER.ALLOW },
-            }),
-          );
-
-        const outside = yield* answer();
-        yield* joinWorkspace(task.workspaceId, other);
-        yield* keptToStarter(agent.id);
-        const teammate = yield* answer();
-
-        assert.deepEqual(
-          outside,
-          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+      const answer = () =>
+        ask(
+          request(approvalPath(approvalId), other, {
+            method: "POST",
+            id: agent.id,
+            body: { answer: APPROVAL_ANSWER.ALLOW },
+          }),
         );
-        assert.deepEqual(
-          teammate,
-          refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
-        );
-        assert.deepEqual(agentSessions.answered, []);
-        assert.equal((yield* listPendingApprovals(owner, agent.id)).length, 1);
-      }),
+
+      const outside = yield* answer();
+
+      assert.deepEqual(outside, refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND));
+      assert.deepEqual(agentSessions.answered, []);
+      assert.equal((yield* listPendingApprovals(owner, agent.id)).length, 1);
+    }),
   );
 
   it.effect(

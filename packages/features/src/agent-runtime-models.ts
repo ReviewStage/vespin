@@ -153,20 +153,10 @@ export function runtimeModels<
     });
 }
 
-export function modelsInWorkspace<M extends { readonly provider: string }>(
-  models: readonly M[],
-  geminiOn: boolean,
-): readonly M[] {
-  if (geminiOn || !models.some((model) => model.provider === MODEL_PROVIDER.GOOGLE)) {
-    return models;
-  }
-
-  return models.filter((model) => model.provider !== MODEL_PROVIDER.GOOGLE);
-}
-
 export interface SwitchReach {
   readonly permissionMode: AgentPermissionMode | undefined;
-  readonly macProviders: readonly ModelProvider[] | undefined;
+  readonly macProviders: readonly string[] | undefined;
+  readonly paidProviders?: readonly string[] | undefined;
 }
 
 function reachesHarness(reach: SwitchReach, harness: Harness): boolean {
@@ -181,6 +171,15 @@ function reachesHarness(reach: SwitchReach, harness: Harness): boolean {
 
 function paysOnMac(reach: SwitchReach, provider: string): boolean {
   return reach.macProviders?.some((each) => each === provider) === true;
+}
+
+function paidFor(
+  reach: SwitchReach,
+  model: { readonly provider: string; readonly credentialMissing?: boolean },
+): boolean {
+  return reach.paidProviders === undefined
+    ? model.credentialMissing !== true
+    : reach.paidProviders.includes(model.provider);
 }
 
 export function switchModels<
@@ -204,7 +203,7 @@ export function switchModels<
   const others = Object.values(RUNNER_HARNESS)
     .filter((harness) => harness !== runtime && reachesHarness(reach, harness))
     .flatMap((harness) => runtimeModels(models, harness))
-    .filter((model) => model.credentialMissing !== true || paysOnMac(reach, model.provider));
+    .filter((model) => paidFor(reach, model) || paysOnMac(reach, model.provider));
 
   return [...own, ...others];
 }

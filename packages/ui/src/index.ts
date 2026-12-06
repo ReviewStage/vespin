@@ -310,6 +310,12 @@ export * from "./components/pane-pin/pane-pin.js";
 
 export * from "./components/pdf-pages/pdf-pages-skeleton.js";
 
+export * from "./components/permission-coach/permission-coach.js";
+
+export * from "./components/permission-guide/permission-guide.js";
+
+export * from "./components/permission-row/permission-row.js";
+
 export * from "./components/photo-pick/photo-pick.js";
 
 export * from "./components/pick-outline/pick-outline.js";
@@ -417,6 +423,8 @@ export * from "./components/side-split/side-split.js";
 export * from "./components/sidebar/sidebar.js";
 
 export * from "./components/skeleton/skeleton.js";
+
+export * from "./components/slack-thread/slack-thread.js";
 
 export * from "./components/slider/slider.js";
 

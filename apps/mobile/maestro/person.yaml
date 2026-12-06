@@ -22,6 +22,19 @@ env:
 - assertVisible: "Release manager"
 - waitForAnimationToEnd
 - takeScreenshot: person-managers
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Weekly digest"
+- assertVisible: "Automations.*"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "build-box"
+- assertVisible: "Machines.*"
+- assertVisible: "Ada's MacBook Pro"
+- waitForAnimationToEnd
+- takeScreenshot: person-automations-machines
 - launchApp:
     clearState: true
     arguments:

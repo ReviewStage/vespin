@@ -1,4 +1,12 @@
-import { createContext, type RefObject, useContext, useEffect, useMemo, useRef } from "react";
+import {
+  createContext,
+  type RefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 
 const VIEW_DWELL_MS = 1_000;
 
@@ -17,12 +25,13 @@ const FeedViewReadsContext = createContext<FeedViewReads | undefined>(undefined)
 
 export const FeedViewReadsProvider = FeedViewReadsContext.Provider;
 
-export function useViewedCard(element: Element | null, key: string): void {
+export function useViewedCard(key: string): (element: Element | null) => (() => void) | undefined {
   const reads = useContext(FeedViewReadsContext);
 
-  useEffect(
-    () => (reads === undefined || element === null ? undefined : reads.watch(element, key)),
-    [reads, element, key],
+  return useCallback(
+    (element: Element | null) =>
+      reads === undefined || element === null ? undefined : reads.watch(element, key),
+    [reads, key],
   );
 }
 
@@ -30,6 +39,7 @@ interface HeldViews {
   readonly keys: Map<Element, string>;
   readonly since: Map<string, number>;
   readonly told: Map<string, number | undefined>;
+  readonly waiting: Set<Element>;
   observer: IntersectionObserver | undefined;
   ticker: ReturnType<typeof setInterval> | undefined;
 }
@@ -65,6 +75,7 @@ export function useFeedViewReads({
     keys: new Map(),
     since: new Map(),
     told: new Map(),
+    waiting: new Set(),
     observer: undefined,
     ticker: undefined,
   });
@@ -151,13 +162,28 @@ export function useFeedViewReads({
       return held.observer;
     };
 
+    const observeWaiting = () => {
+      if (held.waiting.size === 0) return;
+      const watching = observer();
+
+      for (const element of held.waiting) watching.observe(element);
+      held.waiting.clear();
+    };
+
     return {
       watch: (element, key) => {
         if (typeof IntersectionObserver === "undefined") return () => undefined;
         held.keys.set(element, key);
-        observer().observe(element);
+
+        if (held.observer === undefined && root.current === null) {
+          held.waiting.add(element);
+          queueMicrotask(observeWaiting);
+        } else {
+          observer().observe(element);
+        }
 
         return () => {
+          held.waiting.delete(element);
           held.observer?.unobserve(element);
           held.keys.delete(element);
           held.since.delete(key);

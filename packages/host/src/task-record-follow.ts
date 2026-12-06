@@ -4,7 +4,13 @@ import {
   type TaskRecordLiveRows,
 } from "@repo/features/task-record-live";
 import { Effect } from "effect";
-import { followTakingRows, type LiveBroken, type LiveFailure, type TxWait } from "./live-follow.js";
+import {
+  type FirstRead,
+  followTakingRows,
+  type LiveBroken,
+  type LiveFailure,
+  type TxWait,
+} from "./live-follow.js";
 
 export interface TaskRecordMove {
   readonly descriptionSavedAt: number | undefined;
@@ -23,7 +29,7 @@ function descriptionMarkOf(rows: TaskRecordLiveRows): string {
 
 export function followTaskRecord(
   dependencies: TaskRecordFollowDependencies,
-  first: TaskRecordLiveAnswer,
+  first: FirstRead<TaskRecordLiveAnswer>,
   moved: (move: TaskRecordMove) => Effect.Effect<void>,
 ): Effect.Effect<void, LiveBroken> {
   let before: string | undefined;

@@ -21,7 +21,7 @@ import { workspaceToolsQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { showToast } from "../toast.js";
-import { TranscriptAgent } from "./line-cards.js";
+import { TranscriptAgent } from "./transcript-agent.js";
 import { OnMachine } from "./transcript-blocks.js";
 import { MachineGlyph } from "./workspace-machines.js";
 
@@ -56,6 +56,8 @@ function WhyWords({
           {name ?? "The machine"} is offline, or {PRODUCT_NAME} isn't running on it.
         </>
       );
+    case MACHINE_UNREACHED.NO_COMMANDS:
+      return <>{name ?? "The machine"} runs agents but takes no commands.</>;
     case MACHINE_UNREACHED.NOT_LET:
       return (
         <>

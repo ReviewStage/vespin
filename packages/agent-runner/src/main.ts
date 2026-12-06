@@ -51,7 +51,6 @@ const main = runAgent({ lines: stdinLines, env: process.env }).pipe(
   ),
 );
 
-// The bundle runs as one of agy's MCP relays where agy starts it so (`agy-mcp.ts`), and as the runner otherwise.
 const [relayUrl, relayServer, relayToolTimeout] =
   process.argv[2] === AGY_MCP_RELAY_ARG ? [process.argv[3], process.argv[4], process.argv[5]] : [];
 
@@ -69,8 +68,6 @@ const relay = Effect.gen(function* () {
     return RUNNER_EXIT.UNCONFIGURED;
   }
 
-  // Note that the relay's requests keep no clock of their own: our server answers a tool call only once it ends, which a
-  // Mac command may take minutes past Node's default 300 s for headers, and agy already bounds each call (`timeoutSeconds`).
   const { Agent, setGlobalDispatcher } = yield* Effect.promise(() => import("undici"));
   setGlobalDispatcher(new Agent({ headersTimeout: 0, bodyTimeout: 0 }));
   yield* runAgyMcpRelay(relayUrl, relayServer, toolTimeoutSeconds, bearer, {

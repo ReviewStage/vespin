@@ -6,9 +6,12 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-      inboxFeed: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000

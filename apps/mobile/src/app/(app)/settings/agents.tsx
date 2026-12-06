@@ -1,6 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { DEFAULT_SAVE_FAILED_NOTE } from "@repo/features/agent-refusal-words";
-import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { choiceAtModel, effortFor, effortsOf } from "@repo/features/model-effort";
 import { pickedModelId, readModelChoice, speedOffer, speedRead } from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice, ModelSpeed } from "@repo/features/models-wire";
@@ -13,12 +12,8 @@ import {
   selectAppSettingsView,
 } from "@repo/host/app-state-reads";
 import {
-  AGENT_ENTER,
-  AGENT_ENTER_TOUCH_DETAIL,
-  APP_SETTING_ID,
   APP_SETTING_SCHEMA,
   type AppSettingField,
-  isAgentEnter,
   isPermissionMode,
   SETTING_SECTION,
   SETTINGS_PAGE,
@@ -42,11 +37,10 @@ import {
   SettingsForm,
   SpeedRow,
   type SpeedRowChoice,
-  ToggleRow,
 } from "@repo/ui-native";
 import { actionRefused } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useState } from "react";
 import { AgentKeySections, useAgentKeyRemoval } from "../../../agent-keys/agent-keys.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
@@ -78,11 +72,7 @@ const ABOUT_SEPARATOR = " · ";
 const SCHEMA_GROUP = {
   VOICE: { page: SETTINGS_PAGE.AGENTS, section: SETTING_SECTION.VOICE },
   NEW_AGENTS: { page: SETTINGS_PAGE.AGENTS, section: SETTING_SECTION.NEW_AGENTS },
-  PREFERENCES: { page: SETTINGS_PAGE.PREFERENCES, section: SETTING_SECTION.AGENTS },
-  GENERAL: { page: SETTINGS_PAGE.PREFERENCES, section: SETTING_SECTION.GENERAL },
 } as const satisfies Record<string, { page: SettingsPage; section: SettingSection }>;
-
-const INBOX_FIELD = APP_SETTING_SCHEMA.inbox.field;
 
 type SchemaRow = ReturnType<typeof settingRowsForPage>[number];
 
@@ -99,8 +89,7 @@ export default function AgentsScreen() {
   const removal = useAgentKeyRemoval();
   const sample = useVoiceSample();
   const calling = useCallStands();
-  const listed = useModelCatalog()?.models ?? NO_MODELS;
-  const catalog = useMemo(() => modelsInWorkspace(listed, false), [listed]);
+  const catalog = useModelCatalog()?.models ?? NO_MODELS;
   const { data: current } = useQuery({ ...appStateQuery, select: selectAgentDefault });
   const { data: settings } = useQuery({ ...appStateQuery, select: selectAppSettingsView });
   const { data: capabilities = [] } = useQuery({ ...appStateQuery, select: selectCapabilities });
@@ -171,20 +160,6 @@ export default function AgentsScreen() {
       });
   };
 
-  const storeInbox = (on: boolean) => {
-    void setting
-      .run(INBOX_FIELD, String(on), () =>
-        acts[ACT_KIND.SETTING_UPDATE]({ field: INBOX_FIELD, value: on }).then(actionRefused),
-      )
-      .then((landed) => {
-        if (!landed) {
-          setSettingRounds((rounds) =>
-            new Map(rounds).set(INBOX_FIELD, (rounds.get(INBOX_FIELD) ?? 0) + 1),
-          );
-        }
-      });
-  };
-
   const rowsOf = (group: (typeof SCHEMA_GROUP)[keyof typeof SCHEMA_GROUP]): readonly SchemaRow[] =>
     view === undefined
       ? []
@@ -195,23 +170,10 @@ export default function AgentsScreen() {
   const voiceRows = rowsOf(SCHEMA_GROUP.VOICE);
   const voice = settings?.voice ?? DEFAULT_LIVE_VOICE;
   const newAgentRows = rowsOf(SCHEMA_GROUP.NEW_AGENTS);
-  const preferenceRows = rowsOf(SCHEMA_GROUP.PREFERENCES);
-
-  const inboxRow =
-    view === undefined
-      ? undefined
-      : settingRowsForPage(SCHEMA_GROUP.GENERAL.page, SCHEMA_GROUP.GENERAL.section, view).find(
-          (row) => row.field === INBOX_FIELD,
-        );
 
   const refusalOf = (rows: readonly SchemaRow[], also: readonly string[] = []) =>
     [...also, ...rows.flatMap((row) => setting.refusals.get(row.field) ?? [])].join(" ") ||
     undefined;
-
-  const detailOf = ({ entry, control }: SchemaRow) =>
-    entry.id !== APP_SETTING_ID.AGENT_ENTER || control === undefined
-      ? entry.detail
-      : AGENT_ENTER_TOUCH_DETAIL[isAgentEnter(control.value) ? control.value : AGENT_ENTER.STEER];
 
   const voiceFooterOf = ({ entry, control }: SchemaRow) => {
     const picked = control?.options.find((option) => option.value === control.value);
@@ -309,28 +271,6 @@ export default function AgentsScreen() {
                 </Fragment>
               )}
               {newAgentRows.map(pickRow)}
-            </ListSection>
-          )}
-          {preferenceRows.map((row) => (
-            <ListSection
-              key={row.entry.id}
-              footer={refusalOf([row]) ?? detailOf(row)}
-              footerTone={footerToneOf(refusalOf([row]))}
-            >
-              {pickRow(row)}
-            </ListSection>
-          ))}
-          {inboxRow === undefined || settings === undefined ? null : (
-            <ListSection
-              footer={refusalOf([inboxRow]) ?? inboxRow.entry.detail}
-              footerTone={footerToneOf(refusalOf([inboxRow]))}
-            >
-              <ToggleRow
-                key={settingRounds.get(INBOX_FIELD) ?? 0}
-                label={inboxRow.entry.label}
-                on={settings.inbox !== false}
-                onChange={storeInbox}
-              />
             </ListSection>
           )}
         </SettingsForm>

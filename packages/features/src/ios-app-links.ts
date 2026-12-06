@@ -57,9 +57,10 @@ export const IOS_APP_LINK_COMPONENTS: readonly AppLinkComponent[] = [
 ];
 
 const IOS_ROUTE = {
+  AGENTS: "/agents",
   INBOX: "/inbox",
   TASKS: "/tasks",
-  AGENT: "/tasks/agent",
+  NEW_AGENT: "/tasks/new-agent",
   PAGE: "/tasks/page",
   AGENT_PAGE: "page",
   PULL_REQUEST: "pull",
@@ -191,8 +192,12 @@ function iosAutomationRoute(
     : `${route}?${new URLSearchParams({ [IOS_AUTOMATION_WORKSPACE_PARAM]: workspace })}`;
 }
 
+export const IOS_NEW_AGENT_ROUTE = IOS_ROUTE.NEW_AGENT;
+
+export const IOS_AGENTS_ROUTE = IOS_ROUTE.AGENTS;
+
 export function iosAgentRoute(agentId: string): string {
-  return `${IOS_ROUTE.AGENT}/${encodeURIComponent(agentId)}`;
+  return `${IOS_ROUTE.AGENTS}/${encodeURIComponent(agentId)}`;
 }
 
 const IOS_AGENT_MESSAGE_PARAM = "message";
@@ -330,11 +335,11 @@ export function iosPullRequestLineCommentRoute(
 }
 
 export const IOS_TAB = {
+  AGENTS: "agents",
   INBOX: "inbox",
   TASKS: "tasks",
-  SEARCH: "search",
   AUTOMATIONS: "automations",
-  DMS: "dms",
+  SEARCH: "search",
 } as const;
 
 export type IosTab = (typeof IOS_TAB)[keyof typeof IOS_TAB];
@@ -353,7 +358,7 @@ export function iosRouteTab(route: string): IosTab | undefined {
   return tabNamed(route.split(/[/?#]/u).find((segment) => segment !== ""));
 }
 
-const UNLISTED_ROUTES: readonly string[] = [IOS_ROUTE.PERSON];
+const UNLISTED_ROUTES: readonly string[] = [IOS_ROUTE.PERSON, IOS_ROUTE.NEW_AGENT];
 
 function splitViewLists(route: string): boolean {
   const path = route.split(/[?#]/u)[0] ?? "";
@@ -369,43 +374,52 @@ export function iosRouteStanding(
   return compact || !splitViewLists(route) ? standing : undefined;
 }
 
-const PUSHED_ROOTS: readonly IosTab[] = [IOS_TAB.AUTOMATIONS];
-
 export function iosRouteOnTab(route: string, standing: IosTab | undefined): string {
   const [first, second] = route.split(/[/?#]/u).filter((segment) => segment !== "");
   const own = tabNamed(first);
 
   if (own === undefined) return route;
-  const pushed = second !== undefined || PUSHED_ROOTS.includes(own);
-  const tab = pushed && standing !== undefined ? standing : own;
+  const tab = second !== undefined && standing !== undefined ? standing : own;
 
   return `/(${tab})${route}`;
 }
 
 export function iosRouteHidesTabs(pathname: string): boolean {
-  const [tab, first, second, third] = pathname.split("/").filter((segment) => segment !== "");
+  const [tab, first, second] = pathname.split("/").filter((segment) => segment !== "");
   const route = `/${tab ?? ""}`;
 
   if (route === IOS_ROUTE.INBOX) return first !== undefined;
 
   if (`${route}/${first ?? ""}` === IOS_ROUTE.REPOSITORY_PULL_REQUEST) return second !== undefined;
 
-  if (`${route}/${first ?? ""}` !== IOS_ROUTE.AGENT || second === undefined) return false;
+  if (`${route}/${first ?? ""}` === IOS_ROUTE.NEW_AGENT) return true;
+
+  if (route !== IOS_ROUTE.AGENTS || first === undefined) return false;
 
   return (
-    third === undefined ||
-    third === IOS_ROUTE.PULL_REQUEST ||
-    third === IOS_ROUTE.CHAT_THREAD ||
-    third === IOS_ROUTE.WORKER
+    second === undefined ||
+    second === IOS_ROUTE.PULL_REQUEST ||
+    second === IOS_ROUTE.CHAT_THREAD ||
+    second === IOS_ROUTE.WORKER
   );
 }
 
 export function iosRouteAgent(pathname: string): string | undefined {
-  const [tab, first, agentId, under] = pathname.split("/").filter((segment) => segment !== "");
+  const [tab, agentId, under] = pathname.split("/").filter((segment) => segment !== "");
 
-  if (`/${tab ?? ""}/${first ?? ""}` !== IOS_ROUTE.AGENT || under !== undefined) return undefined;
+  if (`/${tab ?? ""}` !== IOS_ROUTE.AGENTS || under !== undefined) return undefined;
 
   return agentId;
+}
+
+const RENAMED_ROUTES: readonly { readonly was: RegExp; readonly now: string }[] = [
+  { was: /^(\/\([^()/]+\))?\/tasks\/agent(?=[/?#]|$)/u, now: `$1${IOS_ROUTE.AGENTS}` },
+  { was: /^\/\(dms\)(?=[/?#]|$)/u, now: `/(${IOS_TAB.AGENTS})` },
+  { was: /^(\/\([^()/]+\))?\/dms(?=[?#]|\/?$)/u, now: `$1${IOS_ROUTE.AGENTS}` },
+];
+
+export function iosRouteRenamed(route: string): string {
+  return RENAMED_ROUTES.reduce((renamed, { was, now }) => renamed.replace(was, now), route);
 }
 
 export function iosAppRouteOfAddress(

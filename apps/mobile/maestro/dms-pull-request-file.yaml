@@ -9,17 +9,20 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: DMs
+      TAB: Agents
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Chief of Staff"
     timeout: 30000
-- tapOn: "Release manager"
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Release manager"
 - extendedWaitUntil:
     visible: "Left before it ships.*"
     timeout: 15000
 - tapOn: "Overview"
 - extendedWaitUntil:
-    visible: "At a glance"
+    visible: "Pull requests(, \\d+)?"
     timeout: 10000
 - runFlow:
     file: subflows/open-row.yaml

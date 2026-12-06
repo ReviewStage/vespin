@@ -5,13 +5,17 @@ appId: dev.vespin.ios
     arguments:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryXL
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Invite limits"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000003"
 - extendedWaitUntil:
     visible:
       id: "answer-field-Invites a member may send a day"

@@ -1,78 +1,17 @@
-import { IOS_TAB, type IosTab, iosRouteOnTab, iosTabOfGroup } from "@repo/features/ios-app-links";
-import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import {
   AccountBarItem,
-  type BarAction,
   type ColumnBar,
-  FloatingActionDock,
-  GLYPH,
-  LIST_LOOK,
-  ListSection,
   MARK_SIZE,
-  PlaceRow,
-  RowList,
-  SidebarColumn,
   SWITCHER_LOOK,
   WorkspaceSwitcherItem,
-  WorkspaceSwitcherRow,
 } from "@repo/ui-native";
-import { useIsFocused, useRouter, useSegments } from "expo-router";
+import { useIsFocused } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
-import { useDmsBadge } from "../agents/use-dms.js";
-import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
-import { useInboxShown } from "../inbox/inbox-shown.js";
-import { useInboxFeedOn, useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { useSettingsAccount } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
-import { useSidebarTasks } from "../sidebar-tasks.js";
-import {
-  SIDEBAR_STEP,
-  type SidebarStep,
-  stepSidebarAside,
-  useListStands,
-  useShowSidebarAct,
-} from "../split-columns.js";
-import { SPLIT_TAB, usePickInPlace, useSplitPicked } from "../split-route.js";
-import { tabGroupOf } from "../tab-route.js";
-import { useStandingCallCard } from "../voice-call.js";
+import { useListStands, useShowSidebarAct } from "../split-columns.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
-
-const NEW_TASK = { label: "New task", symbol: GLYPH.NEW_TASK } as const;
-
-const SIDEBAR_PLACE = {
-  CALL: "place-call",
-  SEARCH: "place-search",
-  INBOX: "place-inbox",
-  DMS: "place-dms",
-  TASKS: "place-tasks",
-  AUTOMATIONS: "place-automations",
-} as const;
-
-type SidebarPlace = (typeof SIDEBAR_PLACE)[keyof typeof SIDEBAR_PLACE];
-
-function sidebarStep(id: string, feedOn: boolean): SidebarStep {
-  switch (id) {
-    case SIDEBAR_PLACE.SEARCH:
-    case SIDEBAR_PLACE.DMS:
-    case SIDEBAR_PLACE.TASKS:
-    case SIDEBAR_PLACE.AUTOMATIONS:
-      return SIDEBAR_STEP.LIST;
-    case SIDEBAR_PLACE.INBOX:
-      return feedOn ? SIDEBAR_STEP.LIST_ASIDE : SIDEBAR_STEP.LIST;
-    default:
-      return SIDEBAR_STEP.PAGE;
-  }
-}
-
-const PLACE_WORDS = {
-  [SIDEBAR_PLACE.CALL]: IOS_PLACE_WORDS.CALL,
-  [SIDEBAR_PLACE.SEARCH]: IOS_PLACE_WORDS.SEARCH,
-  [SIDEBAR_PLACE.INBOX]: IOS_PLACE_WORDS.INBOX,
-  [SIDEBAR_PLACE.DMS]: IOS_PLACE_WORDS.DMS,
-  [SIDEBAR_PLACE.TASKS]: IOS_PLACE_WORDS.TASKS,
-  [SIDEBAR_PLACE.AUTOMATIONS]: IOS_PLACE_WORDS.AUTOMATIONS,
-} as const satisfies Record<SidebarPlace, string>;
 
 type ListColumn = {
   readonly view: ReactNode;
@@ -90,158 +29,13 @@ type FirstColumn = SidebarVisibility & {
   readonly sidebarBar: ColumnBar;
 };
 
-const TAB_PLACE = {
-  [IOS_TAB.INBOX]: SIDEBAR_PLACE.INBOX,
-  [IOS_TAB.TASKS]: SIDEBAR_PLACE.TASKS,
-  [IOS_TAB.AUTOMATIONS]: SIDEBAR_PLACE.AUTOMATIONS,
-  [IOS_TAB.SEARCH]: SIDEBAR_PLACE.SEARCH,
-  [IOS_TAB.DMS]: SIDEBAR_PLACE.DMS,
-} as const satisfies Record<IosTab, SidebarPlace>;
-
-function useSidebarHere(): string | undefined {
-  const segments: readonly string[] = useSegments();
-  const tab = iosTabOfGroup(tabGroupOf(segments));
-  const pickedTask = useSplitPicked(SPLIT_TAB.TASKS);
-
-  const here =
-    tab === undefined
-      ? undefined
-      : tab === IOS_TAB.TASKS
-        ? (pickedTask ?? TAB_PLACE[tab])
-        : TAB_PLACE[tab];
-
-  const [kept, keep] = useState(here);
-
-  useEffect(() => {
-    if (here !== undefined) keep(here);
-  }, [here]);
-
-  return here ?? kept;
-}
-
-export function AppSidebarPane() {
-  const router = useRouter();
-  const switcher = useWorkspaceSwitcher();
-  const inboxShown = useInboxShown();
-  const waiting = useInboxTabBadge();
-  const unreadDms = useDmsBadge();
-  const tasks = useSidebarTasks();
-  const here = useSidebarHere();
-  const call = useStandingCallCard();
-  const pickTask = usePickInPlace(SPLIT_TAB.TASKS);
-  const feedOn = useInboxFeedOn();
-
-  const go = (id: string) => {
-    stepSidebarAside(sidebarStep(id, feedOn));
-
-    switch (id) {
-      case SIDEBAR_PLACE.CALL:
-        return call?.open();
-      case SIDEBAR_PLACE.SEARCH:
-        return router.navigate("/search");
-      case SIDEBAR_PLACE.INBOX:
-        return router.navigate("/inbox");
-      case SIDEBAR_PLACE.DMS:
-        return router.navigate("/dms");
-      case SIDEBAR_PLACE.TASKS:
-        return router.navigate(SPLIT_TAB.TASKS);
-      case SIDEBAR_PLACE.AUTOMATIONS:
-        return router.navigate(iosRouteOnTab(AUTOMATIONS_ROUTE, undefined));
-    }
-
-    pickTask(id);
-  };
-
-  return (
-    <SidebarColumn
-      view={
-        <RowList look={LIST_LOOK.SIDEBAR} selected={here} onSelect={go}>
-          {switcher === undefined ? null : <WorkspaceSwitcherRow {...switcher} />}
-          <ListSection>
-            {call === undefined ? null : (
-              <PlaceRow
-                id={SIDEBAR_PLACE.CALL}
-                symbol={GLYPH.MICROPHONE}
-                label={`${PLACE_WORDS[SIDEBAR_PLACE.CALL]} · ${call.card.agentName}`}
-              />
-            )}
-            <PlaceRow
-              id={SIDEBAR_PLACE.SEARCH}
-              symbol={GLYPH.SEARCH}
-              label={PLACE_WORDS[SIDEBAR_PLACE.SEARCH]}
-            />
-            {inboxShown ? (
-              <PlaceRow
-                id={SIDEBAR_PLACE.INBOX}
-                symbol={GLYPH.ACTIVITY}
-                label={PLACE_WORDS[SIDEBAR_PLACE.INBOX]}
-                count={waiting}
-              />
-            ) : null}
-            <PlaceRow
-              id={SIDEBAR_PLACE.DMS}
-              symbol={GLYPH.DMS}
-              label={PLACE_WORDS[SIDEBAR_PLACE.DMS]}
-              count={unreadDms}
-            />
-            <PlaceRow
-              id={SIDEBAR_PLACE.TASKS}
-              symbol={GLYPH.TASK}
-              label={PLACE_WORDS[SIDEBAR_PLACE.TASKS]}
-            />
-            <PlaceRow
-              id={SIDEBAR_PLACE.AUTOMATIONS}
-              symbol={GLYPH.AUTOMATION}
-              label={PLACE_WORDS[SIDEBAR_PLACE.AUTOMATIONS]}
-            />
-          </ListSection>
-          {tasks?.sections}
-        </RowList>
-      }
-    />
-  );
-}
-
-export function useComposeAction(): BarAction {
-  const router = useRouter();
-
-  return { ...NEW_TASK, onPress: () => router.push("/start-task") };
-}
-
-export const COMPOSE_FLOATS = !APP_SIDEBAR;
-
-const NEW_TASK_FLOATING_ID = "new-task-floating";
-
-export function NewTaskFloats({
-  floats = true,
-  children,
-}: {
-  readonly floats?: boolean | undefined;
-  readonly children: ReactNode;
-}) {
-  const compose = useComposeAction();
-
-  const act =
-    COMPOSE_FLOATS && floats
-      ? {
-          label: compose.label,
-          symbol: GLYPH.NEW_TASK,
-          onPress: compose.onPress,
-          testId: NEW_TASK_FLOATING_ID,
-        }
-      : undefined;
-
-  return <FloatingActionDock act={act}>{children}</FloatingActionDock>;
-}
-
 export function useDetailColumnBar(bar: ColumnBar | undefined): ColumnBar {
-  const compose = useComposeAction();
   const listStands = useListStands();
   const showSidebar = useShowSidebarAct();
 
   if (APP_SIDEBAR && listStands) return { ...bar, lead: [] };
 
-  return { ...bar, lead: showSidebar === undefined ? [compose] : [showSidebar, compose] };
+  return { ...bar, lead: showSidebar === undefined ? [] : [showSidebar] };
 }
 
 export function useSplitBuild(): number {

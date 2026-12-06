@@ -3,14 +3,9 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
-import { recordRepositoryReads } from "@repo/database/models/github-repository-reads";
-import { readGitHubTokenRow } from "@repo/database/models/github-token-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
-import { createTask } from "@repo/database/models/task-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace, openWorkspace, startTask } from "@repo/database/testing";
-import { HOSTED_API_ERROR } from "@repo/features";
-import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { getTestDB, startTask } from "@repo/database/testing";
 import {
   SANDBOX_STATE,
   type SandboxState,
@@ -23,7 +18,7 @@ import { SqlClient } from "effect/sql";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics } from "../events/server-events.js";
 import type { WebServices } from "../runtime.js";
-import { openGithubUser, openTokenMember } from "../testing/github-app-fake.js";
+import { openGithubUser } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { agentPortsProcedures } from "./agent-ports-procedures.js";
@@ -31,22 +26,7 @@ import { agentsProcedures } from "./agents-procedures.js";
 import { SessionSandboxes } from "./session-sandboxes.js";
 import { AgentSandbox, type AgentSandboxService, SHELL_REFUSAL } from "./terminal/agent-sandbox.js";
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
-
-/**
- * A coding agent's terminals as its tab reaches them, through the hosted
- * oRPC router as the web route answers it, over a real dialect and
- * a sandbox that answers from a script: the agent is reached by the one rule
- * every agent route keeps, so another account reads it as none, an archived
- * agent is gone, and a list answers the sandbox's shells and where it
- * stands; a list never wakes a stopped sandbox, and a shell started in one
- * resumes it first and opens there; and a sandbox that did not answer is the upstream's
- * failure, apart from the service's own. An agent on its starter's own
- * GitHub token gives its sandbox to its starter alone: a teammate who sees it
- * is refused, and one who does not reads it as none. Synthetic accounts,
- * tasks, and sessions throughout.
- */
 
 const ORIGIN = "https://app.test";
 
@@ -58,13 +38,10 @@ const SHELL: TerminalSummary = {
   running: false,
 };
 
-/** The ports a running sandbox listens on. */
 const PORTS = [3000, 5173];
 
-/** A sandbox standing as given, keeping what it was asked: lists, starts, and resumes, by session. */
 function scriptedSandbox(state: SandboxState) {
   const asked: { readonly what: string; readonly sessionId: string }[] = [];
-  // Note that a resume runs the sandbox, as the real one does once it answers.
   let standing = state;
   const shells = () => (standing === SANDBOX_STATE.RUNNING ? [SHELL] : []);
 
@@ -113,7 +90,6 @@ function scriptedSandbox(state: SandboxState) {
   return { layer: Layer.succeed(AgentSandbox, service), service, asked };
 }
 
-/** An account with an agent on a task, its session claimed unless it says none, as a started agent stands. */
 const openAgentWith = (options: { readonly claimed: boolean }) =>
   Effect.gen(function* () {
     const userId = yield* openGithubUser();
@@ -124,7 +100,6 @@ const openAgentWith = (options: { readonly claimed: boolean }) =>
       idempotencyKey: `start-${randomUUID()}`,
       model: "anthropic/claude-opus-5.5",
       effort: "high",
-      // Started blank, so no first turn is on its way and the agent can be archived at once.
       descriptionSnapshot: null,
       prompt: null,
       repository: "acme/relay",
@@ -148,56 +123,8 @@ const openAgentWith = (options: { readonly claimed: boolean }) =>
 
 const openAgent = openAgentWith({ claimed: true });
 
-/**
- * An agent on its starter's own GitHub token, its session claimed, in a
- * workspace with a teammate whose own verified token reads its repository
- * and one who keeps no token.
- */
-const openTokenAgent = Effect.gen(function* () {
-  const userId = yield* openGithubUser();
-  const reader = yield* openTokenMember({ token: "fixture-reader-token" });
-  const tokenless = yield* openGithubUser();
-  const workspace = yield* openWorkspace(userId);
-
-  for (const each of [reader, tokenless]) yield* joinWorkspace(workspace, each);
-  const now = new Date(yield* Clock.currentTimeMillis);
-  const sealed = (yield* readGitHubTokenRow(reader))?.sealedToken ?? "";
-  const side = [{ repository: "octo-member/side", readable: true }];
-  yield* recordRepositoryReads(reader, sealed, side, now);
-
-  const task = yield* createTask(userId, {
-    organizationId: workspace,
-    repository: "octo-member/side",
-    githubAccess: GITHUB_ACCESS.TOKEN,
-  });
-
-  const started = yield* createAgent(userId, {
-    taskId: task.id,
-    idempotencyKey: `start-${randomUUID()}`,
-    model: "anthropic/claude-opus-5.5",
-    effort: "high",
-    descriptionSnapshot: "# Side\n",
-    prompt: null,
-    repository: "octo-member/side",
-    githubAccess: GITHUB_ACCESS.TOKEN,
-    runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-  });
-
-  assert.ok(Option.isSome(started));
-  const { agent } = started.value;
-  yield* claimRuntimeSession(
-    { userId, conversationId: agent.conversationId },
-    `wrun_${randomUUID()}`,
-    now,
-  );
-
-  return { userId, reader, tokenless, agent };
-});
-
-/** What the routes counted, across the file; a test reads its own account's. */
 const ANALYTICS = recordingProductAnalytics();
 
-/** The deployment's environment with no key of its own, so a run action runs with no workspace variables. */
 const NO_KEYS: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
   posthogProjectId: undefined,
@@ -211,7 +138,6 @@ const NO_KEYS: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
-/** The agents procedures over the test's store and the sandbox given, each bearer answering for the account it maps to. */
 const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<AgentSandbox>) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<SqlClient.SqlClient | Database>().pipe(
@@ -249,7 +175,6 @@ const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<Age
     // SAFETY: the terminal procedures yield the store and the network alone, which is all a test provides of the web runtime's services.
     const webServices = services as Context.Context<WebServices>;
 
-    /** One request's answer as it left the handler: its status, the two headers a caller reads, and its bytes. */
     const bytes = (
       path: string,
       bearer: string | undefined,
@@ -291,7 +216,7 @@ const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<Age
   });
 
 const terminalsOf = (agentId: string) => `/api/agents/${agentId}/terminals`;
-const resumeOf = (agentId: string) => `/api/agents/${agentId}/sandbox/resume`;
+const _resumeOf = (agentId: string) => `/api/agents/${agentId}/sandbox/resume`;
 const portsOf = (agentId: string) => `/api/agents/${agentId}/ports`;
 const terminalOf = (agentId: string, terminalId: string) => `${terminalsOf(agentId)}/${terminalId}`;
 
@@ -329,46 +254,6 @@ it.layer(SUITE)("the agent terminals procedures", (it) => {
           { what: "terminals", sessionId },
           { what: "ports", sessionId },
         ]);
-      }),
-  );
-
-  it.effect(
-    "an agent on its starter's own GitHub token gives its shells to its starter alone: a teammate who sees it is refused, and one who does not reads it as none",
-    () =>
-      Effect.gen(function* () {
-        const { userId, reader, tokenless, agent } = yield* openTokenAgent;
-        const sandbox = scriptedSandbox(SANDBOX_STATE.RUNNING);
-
-        const call = yield* standing(
-          new Map([
-            ["Bearer owner", userId],
-            ["Bearer reader", reader],
-            ["Bearer tokenless", tokenless],
-          ]),
-          sandbox.layer,
-        );
-
-        const refused = { status: 403, body: { error: HOSTED_API_ERROR.NOT_PERMITTED } };
-
-        assert.equal((yield* call(terminalsOf(agent.id), "Bearer owner")).status, 200);
-        assert.equal(
-          (yield* call(terminalsOf(agent.id), "Bearer owner", { method: "POST", body: {} })).status,
-          201,
-        );
-        const asked = sandbox.asked.length;
-        assert.deepEqual(yield* call(terminalsOf(agent.id), "Bearer reader"), refused);
-        assert.deepEqual(
-          yield* call(terminalsOf(agent.id), "Bearer reader", { method: "POST", body: {} }),
-          refused,
-        );
-        assert.deepEqual(
-          yield* call(resumeOf(agent.id), "Bearer reader", { method: "POST" }),
-          refused,
-        );
-        assert.deepEqual(yield* call(portsOf(agent.id), "Bearer reader"), refused);
-        assert.equal((yield* call(terminalsOf(agent.id), "Bearer tokenless")).status, 404);
-        assert.equal((yield* call(portsOf(agent.id), "Bearer tokenless")).status, 404);
-        assert.equal(sandbox.asked.length, asked, "no refused call reaches the sandbox");
       }),
   );
 

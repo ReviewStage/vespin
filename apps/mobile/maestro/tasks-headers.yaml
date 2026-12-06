@@ -9,7 +9,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - assertVisible: "Pinned"
 - runFlow:
     when:
@@ -51,13 +51,25 @@ env:
             ROW: "New task in ledger"
       - takeScreenshot: tasks-headers-repository-add
       - tapOn: "New task in ledger"
-- assertVisible: "Describe the task"
-- assertVisible: "ada/ledger"
-- waitForAnimationToEnd
-- takeScreenshot: tasks-headers-repository-new-task
-- tapOn: "Cancel"
 - extendedWaitUntil:
-    notVisible: "Describe the task"
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- assertNotVisible: "Describe the task"
+- inputText: "Pin the ledger export"
+- waitForAnimationToEnd
+- takeScreenshot: tasks-headers-repository-quick-add
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- assertNotVisible:
+    id: "quick-add-note"
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible:
+      id: "quick-add-field"
     timeout: 5000
 - runFlow:
     file: subflows/to-row.yaml
@@ -77,7 +89,15 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Experiments"
+          direction: DOWN
+          centerElement: true
 - runFlow:
     file: subflows/to-row.yaml
     env:
@@ -118,7 +138,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - runFlow:
     file: subflows/row-menu.yaml
     env:
@@ -147,7 +167,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - scrollUntilVisible:
     element:
       text: "My tasks"
@@ -168,7 +188,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - scrollUntilVisible:
     element:
       text: "My tasks"

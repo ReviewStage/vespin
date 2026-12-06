@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 const NEAR_MARGIN = "100% 0px";
 
@@ -26,39 +26,70 @@ function standsNear(box: DOMRect, root: HTMLElement | null): boolean {
   return box.bottom >= shown.top - room && box.top <= shown.bottom + room;
 }
 
-export function useNearView(): [(element: HTMLElement | null) => void, NearView] {
-  const [element, setElement] = useState<HTMLElement | null>(null);
+function drawnAt(element: HTMLElement): boolean {
+  return element.getClientRects().length > 0;
+}
 
+export function useNearView(
+  holds?: (element: HTMLElement) => boolean,
+  farAt?: number,
+): [(element: HTMLElement | null) => (() => void) | undefined, NearView] {
   const [view, setView] = useState<NearView>(() => ({
     near: typeof IntersectionObserver === "undefined",
-    height: undefined,
+    height: farAt,
   }));
 
-  useLayoutEffect(() => {
-    if (element === null || typeof IntersectionObserver === "undefined") return undefined;
-    const root = scrollerOf(element);
+  const place = useCallback(
+    (element: HTMLElement | null) => {
+      if (element === null || typeof IntersectionObserver === "undefined") return undefined;
+      const root = scrollerOf(element);
 
-    const follow = (near: boolean, box: DOMRectReadOnly) =>
-      setView((now) =>
-        now.near === near ? now : { near, height: near ? now.height : box.height },
+      const follow = (near: boolean, box: DOMRectReadOnly) => {
+        if (!drawnAt(element) || (!near && holds?.(element) === true)) return;
+
+        setView((now) => {
+          if (near) return now.near ? now : { near, height: now.height };
+
+          return !now.near && now.height !== undefined ? now : { near, height: box.height };
+        });
+      };
+
+      const look = () => {
+        const box = element.getBoundingClientRect();
+        follow(standsNear(box, root), box);
+      };
+
+      const first = element.getBoundingClientRect();
+
+      if (standsNear(first, root)) follow(true, first);
+
+      const left = (event: FocusEvent) => {
+        if (!(event.relatedTarget instanceof Node && element.contains(event.relatedTarget))) look();
+      };
+
+      const observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries.at(-1);
+
+          if (entry !== undefined) follow(entry.isIntersecting, entry.boundingClientRect);
+        },
+        { root, rootMargin: NEAR_MARGIN },
       );
 
-    follow(standsNear(element.getBoundingClientRect(), root), element.getBoundingClientRect());
+      observer.observe(element);
+      const sized = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(look);
+      sized?.observe(element);
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries.at(-1);
+      if (holds !== undefined) element.addEventListener("focusout", left);
 
-        if (entry !== undefined) follow(entry.isIntersecting, entry.boundingClientRect);
-      },
-      { root, rootMargin: NEAR_MARGIN },
-    );
-
-    observer.observe(element);
-
-    return () => observer.disconnect();
-  }, [element]);
-  const place = useCallback((next: HTMLElement | null) => setElement(next), []);
+      return () => {
+        observer.disconnect();
+        sized?.disconnect();
+        element.removeEventListener("focusout", left);
+      };
+    },
+    [holds],
+  );
 
   return [place, view];
 }

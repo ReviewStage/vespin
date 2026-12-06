@@ -1,9 +1,14 @@
 import type { AppBridge } from "@repo/host/bridge";
 import type { ActPortClient } from "@repo/host/contract";
 import type { InboxRowsSource } from "@repo/host/inbox-rows";
+import { type ReadWindow, readWindow } from "@repo/host/read-window";
 import type { TaskListCollections } from "@repo/host/task-list-following";
-import type { TaskListRowsSource } from "@repo/host/task-list-kept-rows";
-import { listenToRow } from "@repo/host/task-list-row-readers";
+import {
+  listenToGroups,
+  listenToRow,
+  type RowGroupOf,
+  rowKeysInGroup,
+} from "@repo/host/task-list-row-readers";
 import type { Collection } from "@tanstack/react-db";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Effect } from "effect";
@@ -31,7 +36,7 @@ import {
   noteLaunchPhase,
 } from "../launch-phases.js";
 import { HostFailedScreen } from "../screens/host-failed.js";
-import { releaseSplashAfterFrame, releaseSplashForLanding } from "../splash.js";
+import { releaseSplashAfterFrame } from "../splash.js";
 import { type FollowedAppStateInto, followAppStateInto } from "./app-state-query.js";
 import { busyAccountAnswer, busyAccountAt } from "./busy-account-server.js";
 import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js";
@@ -40,9 +45,9 @@ import {
   launchBusyAccountOrigin,
   launchDescriptionDiagram,
   launchDueReminder,
+  launchEmptyTasks,
   launchFixtureProfile,
   launchHoldsTasksRead,
-  launchInboxFeed,
   launchInboxOff,
   launchLandManagerChat,
   launchLandRows,
@@ -50,6 +55,7 @@ import {
   launchLongLists,
   launchMachineAsk,
   launchMediaOrigin,
+  launchNoChiefOfStaff,
   launchPullRequestChips,
   launchRefusesWrites,
   launchResetCredits,
@@ -82,7 +88,6 @@ type Standing =
       readonly follow: HostFollow;
       readonly count: HostCount;
       readonly inboxRows: InboxRowsSource;
-      readonly taskListRows: TaskListRowsSource;
     }
   | { readonly failed: true };
 
@@ -95,17 +100,6 @@ const HostCounts = createContext<HostCount | undefined>(undefined);
 const TaskListCollectionsContext = createContext<TaskListCollections | undefined>(undefined);
 
 const InboxRowsContext = createContext<InboxRowsSource | undefined>(undefined);
-
-const TaskListRowsContext = createContext<TaskListRowsSource | undefined>(undefined);
-
-export function useTaskListRowsSource(): TaskListRowsSource {
-  const source = useContext(TaskListRowsContext);
-
-  if (source === undefined)
-    throw new Error("A screen read the task list outside the host's provider.");
-
-  return source;
-}
 
 export function useInboxRowsSource(): InboxRowsSource {
   const source = useContext(InboxRowsContext);
@@ -153,6 +147,26 @@ const NO_ROWS: readonly never[] = [];
 
 const LISTEN_TO_NOTHING = (): (() => void) => () => {};
 
+interface GroupsHeld<Row> {
+  readonly ready: boolean;
+  readonly failed: boolean;
+  readonly members: readonly Row[];
+  readonly read: ReadWindow<Row>;
+}
+
+function sameRows<Row>(one: readonly Row[], other: readonly Row[]): boolean {
+  return one.length === other.length && one.every((row, at) => row === other[at]);
+}
+
+function useSameKeys(keys: readonly string[]): readonly string[] {
+  const [held, hold] = useState(keys);
+  const same = sameRows(held, keys);
+
+  if (!same) hold(keys);
+
+  return same ? held : keys;
+}
+
 export function useTaskListRow<Row extends object>(
   collection: Collection<Row, string>,
   key: string | undefined,
@@ -188,8 +202,9 @@ export function useTaskListHoldsAny<Row extends object>(
 
 export function useTaskListRowsOf<Row extends object>(
   collection: Collection<Row, string>,
-  keys: readonly string[],
+  asked: readonly string[],
 ): readonly Row[] {
+  const keys = useSameKeys(asked);
   const held = useRef<readonly Row[]>(NO_ROWS);
 
   const subscribe = useCallback(
@@ -217,6 +232,71 @@ export function useTaskListRowsOf<Row extends object>(
 
     return rows;
   });
+}
+
+export function useTaskListGroupsRead<Row extends object>(
+  collection: Collection<Row, string>,
+  groupOf: RowGroupOf<Row>,
+  asked: readonly string[],
+  order: (one: Row, other: Row) => number,
+): ReadWindow<Row> {
+  const groups = useSameKeys(asked);
+  const held = useRef<GroupsHeld<Row> | undefined>(undefined);
+
+  const read = useCallback((): ReadWindow<Row> => {
+    const ready = collection.isReady();
+    const failed = collection.status === "error" || collection.status === "crashed";
+
+    const members = !ready
+      ? NO_ROWS
+      : groups.flatMap((group) =>
+          [...rowKeysInGroup(collection, groupOf, group)].flatMap((key) => {
+            const row = collection.get(key);
+
+            return row === undefined ? [] : [row];
+          }),
+        );
+
+    const last = held.current;
+
+    if (
+      last !== undefined &&
+      last.ready === ready &&
+      last.failed === failed &&
+      sameRows(last.members, members)
+    )
+      return last.read;
+
+    const rows = members.toSorted(order);
+    const next = readWindow({ enabled: true, ready, failed, rows }, undefined);
+    held.current = { ready, failed, members, read: next };
+
+    return next;
+  }, [collection, groupOf, groups, order]);
+
+  const subscribe = useCallback(
+    (heard: () => void) => {
+      const hear = (): void => {
+        const was = held.current?.read;
+
+        if (read() !== was) heard();
+      };
+
+      const stopGroups = listenToGroups(collection, groupOf, (touched) => {
+        if (groups.some((group) => touched.has(group))) hear();
+      });
+
+      const stopStatus = collection.on("status:change", hear);
+
+      return () => {
+        stopGroups();
+        stopStatus();
+      };
+    },
+    [collection, groupOf, groups, read],
+  );
+
+  return useSyncExternalStore(subscribe, read);
 }
 
 const LAUNCH_SETTLED_IDLE_MS = 2000;
@@ -289,8 +369,9 @@ function launchOptions(): MobileHostStartOptions {
     fixtureMachineAsk: launchMachineAsk(),
     fixtureSetupOwed: launchSetupOwed(),
     fixtureInboxOff: launchInboxOff(),
-    fixtureInboxFeed: launchInboxFeed(),
     fixtureSuggestion: launchSuggestion(),
+    fixtureEmptyTasks: launchEmptyTasks(),
+    fixtureNoChiefOfStaff: launchNoChiefOfStaff(),
     fixtureDueReminder: launchDueReminder(),
     fixturePullRequestChips: launchPullRequestChips(),
     fixtureLandThreads: launchLandThreads(),
@@ -409,7 +490,6 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
                   follow: host.follow,
                   count: host.bridge.recordSurfaceEvent,
                   inboxRows: host.inboxRows,
-                  taskListRows: host.taskListRows,
                 },
           );
         } else void host.close();
@@ -425,8 +505,6 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
   }, [attempt]);
   useEffect(() => {
     if (standing === undefined) return undefined;
-
-    if ("failed" in standing) releaseSplashForLanding();
 
     return releaseSplashAfterFrame();
   }, [standing]);
@@ -444,9 +522,7 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
           <HostCounts.Provider value={standing.count}>
             <TaskListCollectionsContext.Provider value={standing.taskList}>
               <InboxRowsContext.Provider value={standing.inboxRows}>
-                <TaskListRowsContext.Provider value={standing.taskListRows}>
-                  {children}
-                </TaskListRowsContext.Provider>
+                {children}
               </InboxRowsContext.Provider>
             </TaskListCollectionsContext.Provider>
           </HostCounts.Provider>

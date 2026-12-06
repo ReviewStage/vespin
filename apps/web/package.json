@@ -55,7 +55,8 @@
     "posthog-js": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "tailwindcss": "catalog:"
+    "tailwindcss": "catalog:",
+    "workflow": "5.9.0"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
@@ -72,8 +73,9 @@
     "@types/react-dom": "catalog:",
     "@typescript/typescript6": "6.0.2",
     "@vitejs/plugin-react": "catalog:",
+    "@workflow/builders": "5.1.9",
     "esbuild": "catalog:",
-    "fake-indexeddb": "6.2.8",
+    "fake-indexeddb": "6.2.9",
     "jsdom": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:",

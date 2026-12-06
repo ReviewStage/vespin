@@ -6,22 +6,27 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Who can withdraw an invite?"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: activity-list
 - runFlow:
-    file: subflows/to-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "Cut the release\\?"
+      ITEM: "81e2a425-6d9f-4ab7-92df-00000000003c"
 - assertVisible: "Cut it now"
 - waitForAnimationToEnd
 - takeScreenshot: activity-decide
 - tapOn: "Cut it now"
+- tapOn: "Send"
 - extendedWaitUntil:
-    notVisible: "Cut the release\\?"
+    visible: "Answered"
     timeout: 10000
-- assertNotVisible: "Cut it now"
+- assertNotVisible: "Add a note"
 - waitForAnimationToEnd
 - takeScreenshot: activity-answered

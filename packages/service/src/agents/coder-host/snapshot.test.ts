@@ -23,30 +23,12 @@ import {
 import type { RepositoryCredential } from "../sandbox-firewall.js";
 import { SNAPSHOT, SNAPSHOT_MISS, snapshotSource } from "./snapshot.js";
 
-/**
- * The source agent's work copied for an agent started from it, over Vercel
- * Sandbox's REST API answering from a script and the sandbox's shell standing
- * as a real POSIX shell with git, in a checkout and a remote the test made
- * (`testing/source-sandbox.ts`): what it committed, changed, staged, and
- * made, bar what git ignores and files named like credentials, lands as one commit on the branch asked for,
- * and the source's own index and working tree are as they were; a checkout
- * with nothing uncommitted pushes its `HEAD`; a retry pushes over its own
- * branch; a stopped sandbox is woken and left to its own idle stop, and a
- * running one is left running; and a sandbox gone, a failed copy, or one
- * past its bound is a miss, and a failed copy logs the end of its stderr,
- * bounded and redacted. The
- * firewall's record is kept in the test's own database, under the source's
- * account and a key ring of the suite's.
- */
-
 const SESSION = SOURCE_SANDBOX.SESSION;
 
-/** The account whose agent the source is. */
 const SOURCE_OWNER = "user-snapshot-source";
 const BRANCH = "luke/fix-invites-continued-0a1b2c3d";
 const MESSAGE = "Snapshot of Fix invites for continued agent";
 
-/** The repository's credential as the App mints it. */
 const CREDENTIAL = {
   APP: {
     token: Redacted.make("ghs_fixture_installation_token"),
@@ -55,11 +37,9 @@ const CREDENTIAL = {
   },
 } as const;
 
-/** A checkout of this test's own. */
 const checkoutFor = (t: TestContext) =>
   Effect.promise(async () => sourceCheckout(await temporaryDirectory(t, "snapshot-")));
 
-/** What the source's own checkout stands at, which the copy must leave alone. */
 function standing({ checkout, sh }: SourceCheckout) {
   return {
     head: sh(checkout, "git", "rev-parse", "HEAD"),
@@ -68,7 +48,6 @@ function standing({ checkout, sh }: SourceCheckout) {
   };
 }
 
-/** The copy asked of the sandbox over the responder given, through the credential given. */
 function copyOver(
   respond: Parameters<typeof vercelSandboxOver>[0],
   credential: RepositoryCredential = CREDENTIAL.APP,
@@ -98,7 +77,6 @@ function copyOver(
   );
 }
 
-/** A request as the double reads it. */
 async function sentOf(url: string, init: RequestInit): Promise<SentToSandbox> {
   return {
     url,
@@ -108,17 +86,14 @@ async function sentOf(url: string, init: RequestInit): Promise<SentToSandbox> {
   };
 }
 
-/** The double's answer to a request, failing the test on one it has none for. */
 async function answerOf(sandbox: SourceSandbox, url: string, init: RequestInit): Promise<Response> {
   return sandbox.answer(await sentOf(url, init)) ?? assert.fail(`no Vercel answer for ${url}`);
 }
 
-/** The copy asked of the double. */
 function copy(sandbox: SourceSandbox, credential?: RepositoryCredential) {
   return copyOver((url, init) => answerOf(sandbox, url, init), credential);
 }
 
-/** Every warning logged while the effect runs, its words joined, the fibers it forked included. */
 function logging(logged: string[]) {
   return Effect.provide(
     Logger.layer([
@@ -129,7 +104,6 @@ function logging(logged: string[]) {
   );
 }
 
-/** The pushed branch's commit, as the remote holds it. */
 function pushed({ remote, sh }: SourceCheckout): string {
   return sh(remote, "git", "rev-parse", `refs/heads/${BRANCH}`);
 }

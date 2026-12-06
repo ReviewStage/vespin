@@ -1,12 +1,12 @@
 import { StyleSheet, Text, View } from "react-native";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MESSAGE_FOOT, PRESS_SIZE } from "./tokens/space.js";
+import { GLYPH_GAP, MESSAGE_FOOT, RADIUS, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
 const LIT_WASH = "1a";
 
-const PRESS_REACH = (PRESS_SIZE - MESSAGE_FOOT.CHIP_HEIGHT) / 2;
+const PRESS_REACH = SPACE.S2;
 
 const REACTIONS_WORDS = "Reactions";
 
@@ -23,7 +23,7 @@ const styles = StyleSheet.create({
     gap: GLYPH_GAP.COMPACT,
     minHeight: MESSAGE_FOOT.CHIP_HEIGHT,
     paddingHorizontal: MESSAGE_FOOT.CHIP_INSET,
-    borderRadius: MESSAGE_FOOT.CHIP_HEIGHT / 2,
+    borderRadius: RADIUS.L,
     borderWidth: StyleSheet.hairlineWidth,
   },
   emoji: { fontSize: ROLE_SIZE.ROW_LINE },

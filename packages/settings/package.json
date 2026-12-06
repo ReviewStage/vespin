@@ -16,6 +16,8 @@
     "./dev-build": "./src/dev-build.js",
     "./diff-view": "./src/diff-view.js",
     "./shortcuts": "./src/shortcuts.js",
+    "./mac-permissions": "./src/mac-permissions.js",
+    "./permission-guide-placement": "./src/permission-guide-placement.js",
     "./microphone": "./src/microphone.js",
     "./settings-controls": "./src/settings-controls.js"
   },

@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -9,25 +10,69 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: DMs
+      TAB: Agents
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Docs manager"
     timeout: 30000
 - assertVisible:
     text: "Docs manager"
     below:
-      text: "Release manager"
+      text: "Chief of Staff"
 - assertVisible:
     text: "Alerts manager"
     below:
       text: "Docs manager"
-- assertVisible: "Triage manager"
+- assertVisible:
+    text: "Triage manager"
+    below:
+      text: "Alerts manager"
+- assertVisible: "Pinned(, 2)?"
+- assertVisible: "Experiments(, 1)?"
+- assertVisible: "Ideas"
 - waitForAnimationToEnd
-- takeScreenshot: dms-list
+- takeScreenshot: agents-list
+- scrollUntilVisible:
+    element: "Send the weekly digest"
+    direction: DOWN
+- assertVisible: "Managers(, 1)?"
+- assertVisible:
+    text: "Send the weekly digest"
+    below:
+      text: "Release manager"
+- assertVisible: "Build teammate invitations"
+- waitForAnimationToEnd
+- takeScreenshot: agents-list-managers
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - longPressOn:
+          text: "Managers"
+          childOf: "Managers, [0-9]+"
+      - assertVisible: "New Manager"
+      - assertVisible: "New section"
+      - tapOn: "View options"
+      - extendedWaitUntil:
+          visible: "Sort by"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - takeScreenshot: agents-managers-menu
+      - runFlow:
+          file: subflows/dismiss.yaml
+      - scrollUntilVisible:
+          element: "Docs manager"
+          direction: UP
+      - tapOn: "Pinned(, 2)?"
+      - waitForAnimationToEnd
+      - assertNotVisible: "Docs manager"
+      - takeScreenshot: agents-pinned-folded
+      - tapOn: "Pinned(, 2)?"
+      - waitForAnimationToEnd
+      - assertVisible: "Docs manager"
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - extendedWaitUntil:
     visible: "Weekly digest email"
     timeout: 30000
@@ -36,34 +81,56 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: DMs
+      TAB: Agents
 - extendedWaitUntil:
-    visible: "Release manager"
+    visible: "Docs manager"
     timeout: 30000
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
-      notVisible: "No conversation selected"
+      notVisible: "No agent selected"
     commands:
-      - swipe:
-          start: "12%, 16%"
-          end: "45%, 16%"
-          duration: 800
+      - scrollUntilVisible:
+          element: "Release manager"
+          direction: DOWN
+      - longPressOn: "Release manager"
+      - extendedWaitUntil:
+          visible: "Hide agents"
+          timeout: 10000
       - waitForAnimationToEnd
-      - takeScreenshot: managers-swipe-pin
-      - tapOn: "Pin"
+      - takeScreenshot: managers-menu-pin
+      - tapOn:
+          text: "Pin"
+          below: "Hide agents"
+          above: "Copy link"
+      - runFlow:
+          when:
+            true: ${SIDE_RAIL == 'true'}
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Pinned, 3"
+            DIRECTION: UP
+      - extendedWaitUntil:
+          visible: "Pinned, 3"
+          timeout: 10000
       - waitForAnimationToEnd
-      - swipe:
-          start: "12%, 16%"
-          end: "45%, 16%"
-          duration: 800
-      - waitForAnimationToEnd
-      - takeScreenshot: managers-swipe-unpin
+      - takeScreenshot: managers-pinned
+      - scrollUntilVisible:
+          element: "Release manager"
+          direction: UP
+      - longPressOn: "Release manager"
+      - extendedWaitUntil:
+          visible: "Unpin"
+          timeout: 10000
       - tapOn: "Unpin"
+      - extendedWaitUntil:
+          visible: "Pinned, 2"
+          timeout: 10000
       - waitForAnimationToEnd
+      - takeScreenshot: managers-unpinned
 - scrollUntilVisible:
     element: "Release manager"
-    direction: UP
+    direction: DOWN
 - waitForAnimationToEnd
 - longPressOn: "Release manager"
 - extendedWaitUntil:
@@ -94,12 +161,29 @@ env:
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: DMs
-- tapOn: "More"
-- extendedWaitUntil:
-    visible: "Sort by"
-    timeout: 10000
-- takeScreenshot: dms-menu
+            TAB: Agents
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "More"
+      - extendedWaitUntil:
+          visible: "Sort by"
+          timeout: 10000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Managers"
+            ROW_ID: "none"
+      - longPressOn: "Managers(, [0-9]+)?"
+      - extendedWaitUntil:
+          visible: "View options"
+          timeout: 10000
+- takeScreenshot: agents-menu
 - tapOn: "New Manager"
 - extendedWaitUntil:
     visible: "Repositories"
@@ -116,13 +200,19 @@ env:
 - extendedWaitUntil:
     visible: "Left before it ships.*"
     timeout: 15000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      DIRECTION: UP
+      PARTIAL: "true"
 - assertVisible: "On it. The invitations agent has its pull request open.*"
 - assertNotVisible: "Reading the invitations task before I answer."
 - assertVisible: "Ship invites without the audit log line\\?"
 - assertVisible: "Ship without it"
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat
-- assertVisible: "You and Grace Hopper reacted with thumbs up"
+- assertVisible: "You, Grace Hopper, and Release manager reacted with thumbs up"
 - assertVisible: "Release manager reacted with :tada:"
 - assertVisible: "Grace Hopper reacted with :eyes:"
 - longPressOn: "On it. The invitations agent has its pull request open.*"
@@ -131,7 +221,7 @@ env:
 - takeScreenshot: managers-chat-add-reaction
 - tapOn: "Thumbs up"
 - extendedWaitUntil:
-    visible: "Grace Hopper reacted with thumbs up"
+    visible: "Grace Hopper and Release manager reacted with thumbs up"
     timeout: 10000
 - longPressOn: "On it. The invitations agent has its pull request open.*"
 - assertVisible: "Thumbs up"
@@ -139,7 +229,7 @@ env:
 - takeScreenshot: managers-chat-quick-row-unreacted
 - tapOn: "Thumbs up"
 - extendedWaitUntil:
-    visible: "You and Grace Hopper reacted with thumbs up"
+    visible: "You, Grace Hopper, and Release manager reacted with thumbs up"
     timeout: 10000
 - longPressOn: "On it. The invitations agent has its pull request open.*"
 - tapOn: "More emoji…"
@@ -300,15 +390,36 @@ env:
 - tapOn: "Cancel"
 - tapOn: "Overview"
 - extendedWaitUntil:
-    visible: "At a glance"
+    visible: "Agents, 2"
     timeout: 10000
-- assertVisible: "2 agents working.*"
 - assertVisible: "Build teammate invitations"
 - scrollUntilVisible:
     element: "Invite a teammate by email"
+- assertVisible: "Pull requests(, \\d+)?"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-overview
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - assertVisible: "Messages"
+      - tapOn:
+          text: "Inbox.*"
+          rightOf: "Messages"
+      - extendedWaitUntil:
+          visible: "Mark all as read"
+          timeout: 10000
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: managers-ipad-inbox
+      - tapOn: "Messages"
+      - extendedWaitUntil:
+          visible: "Left before it ships.*"
+          timeout: 15000
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: managers-ipad-messages
 - runFlow:
     file: subflows/tab.yaml
     env:

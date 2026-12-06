@@ -29,7 +29,7 @@ import {
 import { githubPageAsked } from "@repo/features/link-standing-model";
 import { type AlertKind, alertMarkerOf } from "@repo/features/markdown-alert";
 import { markdownTooDeep } from "@repo/features/markdown-nesting";
-import { markdownTree } from "@repo/features/markdown-tree";
+import { keptMarkdownTree } from "@repo/features/markdown-tree";
 import {
   isBareLink,
   LINK_CHIP,
@@ -54,7 +54,6 @@ import type {
   Nodes,
   Paragraph,
   PhrasingContent,
-  Root,
   RootContent,
   Table,
   Text,
@@ -386,7 +385,7 @@ export function markdownReplyButtons(
   reading: MarkdownReading,
 ): readonly ReplyButtonLink[] {
   if (markdownTooDeep(words)) return [];
-  const tree = markdownTree(words);
+  const tree = keptMarkdownTree(words);
   const links = replyButtonsUnder(tree, { reading, definitions: definitionsIn(tree) });
 
   return links.filter(
@@ -397,13 +396,9 @@ export function markdownReplyButtons(
   );
 }
 
-export function markdownGithubPages(
-  words: string,
-  reading: MarkdownReading,
-  parse: (words: string) => Root = markdownTree,
-): readonly string[] {
+export function markdownGithubPages(words: string, reading: MarkdownReading): readonly string[] {
   if (markdownTooDeep(words)) return [];
-  const tree = parse(words);
+  const tree = keptMarkdownTree(words);
 
   return [...new Set(githubPagesUnder(tree, { reading, definitions: definitionsIn(tree) }))];
 }
@@ -1342,7 +1337,7 @@ export function markdownBlocks(
   const kept = reading.pictures === undefined ? undefined : picturesKept(written, reading.pictures);
 
   const words = kept?.words ?? written;
-  const tree = markdownTree(words);
+  const tree = keptMarkdownTree(words);
   const spelled = kept === undefined ? undefined : spelledMarkers(words);
 
   const blocks = blocksOf(tree.children, {

@@ -26,7 +26,7 @@ import type { HeldComposer } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
 
 export interface AgentEndDoors {
-  readonly unarchive: (() => void | Promise<void>) | undefined;
+  readonly unarchive: (() => Promise<boolean>) | undefined;
   readonly endPress: ReactNode;
   readonly endTrail: ReactNode;
   readonly continuedNote: ReactNode;
@@ -57,13 +57,12 @@ export function useAgentEndDoors({
       : (agentId: string) => onOpenTarget({ kind: TOOL_TARGET.AGENT, agent: agentId });
 
   const unarchive =
-    control.onUnarchive ??
-    (agent.archivedAt === undefined
+    agent.archivedAt === undefined
       ? undefined
       : () =>
           control.onArchive(agent.id, false).then(
             (result) => {
-              if (result.status === ACTION_RESULT_STATUS.ACCEPTED) return;
+              if (result.status === ACTION_RESULT_STATUS.ACCEPTED) return true;
               toast({
                 words: result.reason,
                 tone: STATUS_TONE.DANGER,
@@ -73,9 +72,11 @@ export function useAgentEndDoors({
                   about: { agentId: agent.id },
                 },
               });
+
+              return false;
             },
-            () => undefined,
-          ));
+            () => false,
+          );
 
   const continued = continuedByIds(agent, control.agents, control.archived);
 
@@ -116,7 +117,7 @@ export function useAgentEndDoors({
       />
     ) : press === END_LINE_PRESS.OTHER_MODEL ? (
       <RefusalContinue agent={agent} control={control} carry={carry} />
-    ) : press === END_LINE_PRESS.TRY_AGAIN && control.onUnarchive === undefined ? (
+    ) : press === END_LINE_PRESS.TRY_AGAIN ? (
       <TryAgainPress onPress={() => control.onRetry(agent.id, RETRY_LINE)} />
     ) : undefined;
 

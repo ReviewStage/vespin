@@ -1,3 +1,4 @@
+import { DEVICE_BEAT, MAC_PRESENCE } from "@repo/features/agent-wire";
 import {
   DEVICE_ARCH,
   DEVICE_CAPABILITY,
@@ -32,6 +33,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  lte,
   ne,
   type SQL,
   sql,
@@ -44,7 +46,10 @@ import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { member } from "../schemas/auth.js";
 import { device } from "../schemas/device.js";
 import { machineCommandDeviceListener } from "../schemas/machine-command.js";
+import { armDueCheck, DUE_CHECK_KIND } from "./due-checks.js";
 import { workspaceReachableBy } from "./workspace-store.js";
+
+export const MACHINE_LISTENER_FRESH_MS = 45_000;
 
 type DeviceEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -134,6 +139,12 @@ export type DeviceRegistration = Omit<
     readonly setup?: DeviceSetup | undefined;
     readonly setupFailure?: string | undefined;
   };
+
+const hostStandsOnline: SQL | undefined = and(
+  isNull(device.awayAt),
+  isNull(device.removedAt),
+  isNotNull(device.home),
+);
 
 const upsertDevice = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -228,10 +239,22 @@ const touchDevice = SqlSchema.findAll({
       }),
     ),
   }),
-  Result: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, wasAway: Schema.Boolean }),
   execute: ({ userId, id, now, updating }) =>
-    Database.use((db) =>
-      db
+    Database.use((db) => {
+      const prior = db.$with("prior").as(
+        db
+          .select({
+            id: device.id,
+            wasAway: sql<boolean>`${device.awayAt} is not null`.as("was_away"),
+          })
+          .from(device)
+          .where(and(eq(device.id, id), eq(device.userId, userId)))
+          .for("update"),
+      );
+
+      return db
+        .with(prior)
         .update(device)
         .set({
           lastSeenAt: now,
@@ -240,8 +263,48 @@ const touchDevice = SqlSchema.findAll({
             ? undefined
             : { updatePhase: updating.phase, updateFailure: updating.failure }),
         })
-        .where(and(eq(device.id, id), eq(device.userId, userId)))
+        .from(prior)
+        .where(eq(device.id, prior.id))
+        .returning({ id: device.id, wasAway: prior.wasAway });
+    }),
+});
+
+const findAwayDue = SqlSchema.findOneOption({
+  Request: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ lastSeenAt: Schema.Date }),
+  execute: ({ id }) =>
+    Database.use((db) =>
+      db
+        .select({ lastSeenAt: device.lastSeenAt })
+        .from(device)
+        .where(and(eq(device.id, id), hostStandsOnline)),
+    ),
+});
+
+const markOneAway = SqlSchema.findAll({
+  Request: Schema.Struct({ id: Schema.String, now: Schema.Date, staleBy: Schema.Date }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ id, now, staleBy }) =>
+    Database.use((db) =>
+      db
+        .update(device)
+        .set({ awayAt: now })
+        .where(and(eq(device.id, id), hostStandsOnline, lte(device.lastSeenAt, staleBy)))
         .returning({ id: device.id }),
+    ),
+});
+
+const findOverdueAway = SqlSchema.findAll({
+  Request: Schema.Struct({ staleBefore: Schema.Date, limit: Schema.Int }),
+  Result: Schema.Struct({ id: Schema.String, lastSeenAt: Schema.Date }),
+  execute: ({ staleBefore, limit }) =>
+    Database.use((db) =>
+      db
+        .select({ id: device.id, lastSeenAt: device.lastSeenAt })
+        .from(device)
+        .where(and(hostStandsOnline, lt(device.lastSeenAt, staleBefore)))
+        .orderBy(asc(device.lastSeenAt), asc(device.id))
+        .limit(limit),
     ),
 });
 
@@ -253,14 +316,7 @@ const markAway = SqlSchema.findAll({
       db
         .update(device)
         .set({ awayAt: now })
-        .where(
-          and(
-            isNull(device.awayAt),
-            isNull(device.removedAt),
-            isNotNull(device.home),
-            lt(device.lastSeenAt, staleBefore),
-          ),
-        )
+        .where(and(hostStandsOnline, lt(device.lastSeenAt, staleBefore)))
         .returning({ id: device.id, lastSeenAt: device.lastSeenAt }),
     ),
 });
@@ -585,12 +641,81 @@ const markCommandsAway = SqlSchema.findAll({
         )
         .returning({
           id: device.id,
-          // Note that the stale listener the update found is the oldest one, since any one stale is enough to mark the device.
-          listenerSeenAt:
-            sql<Date>`(select min(${machineCommandDeviceListener.seenAt}) from ${machineCommandDeviceListener} where ${machineCommandDeviceListener.deviceId} = ${device.id})`.mapWith(
-              machineCommandDeviceListener.seenAt,
-            ),
+          listenerSeenAt: sql<Date>`(${queryBuilder
+            .select({ seenAt: machineCommandDeviceListener.seenAt })
+            .from(machineCommandDeviceListener)
+            .where(eq(machineCommandDeviceListener.deviceId, device.id))})`.mapWith(
+            machineCommandDeviceListener.seenAt,
+          ),
         }),
+    ),
+});
+
+const listenerStandsOnline: SQL | undefined = and(
+  isNull(device.commandsAwayAt),
+  isNull(device.removedAt),
+);
+
+const findCommandsAwayDue = SqlSchema.findOneOption({
+  Request: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({ seenAt: Schema.Date }),
+  execute: ({ id }) =>
+    Database.use((db) =>
+      db
+        .select({ seenAt: machineCommandDeviceListener.seenAt })
+        .from(device)
+        .innerJoin(
+          machineCommandDeviceListener,
+          eq(machineCommandDeviceListener.deviceId, device.id),
+        )
+        .where(and(eq(device.id, id), listenerStandsOnline)),
+    ),
+});
+
+const markOneCommandsAway = SqlSchema.findAll({
+  Request: Schema.Struct({ id: Schema.String, now: Schema.Date, staleBy: Schema.Date }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ id, now, staleBy }) =>
+    Database.use((db) =>
+      db
+        .update(device)
+        .set({ commandsAwayAt: now })
+        .where(
+          and(
+            eq(device.id, id),
+            listenerStandsOnline,
+            exists(
+              db
+                .select({ one: sql`1` })
+                .from(machineCommandDeviceListener)
+                .where(
+                  and(
+                    eq(machineCommandDeviceListener.deviceId, device.id),
+                    lte(machineCommandDeviceListener.seenAt, staleBy),
+                  ),
+                ),
+            ),
+          ),
+        )
+        .returning({ id: device.id }),
+    ),
+});
+
+const findOverdueCommandsAway = SqlSchema.findAll({
+  Request: Schema.Struct({ staleBefore: Schema.Date, limit: Schema.Int }),
+  Result: Schema.Struct({ id: Schema.String, seenAt: Schema.Date }),
+  execute: ({ staleBefore, limit }) =>
+    Database.use((db) =>
+      db
+        .select({ id: device.id, seenAt: machineCommandDeviceListener.seenAt })
+        .from(device)
+        .innerJoin(
+          machineCommandDeviceListener,
+          eq(machineCommandDeviceListener.deviceId, device.id),
+        )
+        .where(and(listenerStandsOnline, lt(machineCommandDeviceListener.seenAt, staleBefore)))
+        .orderBy(asc(machineCommandDeviceListener.seenAt), asc(device.id))
+        .limit(limit),
     ),
 });
 
@@ -683,12 +808,31 @@ const findWorkspaceMachines = SqlSchema.findAll({
     ),
 });
 
+export function awayDueAt(seenAt: number, freshMs: number): number {
+  return Math.ceil((seenAt + freshMs) / DEVICE_BEAT.EVERY_MS) * DEVICE_BEAT.EVERY_MS;
+}
+
+const armHostAway = (id: string, seenAt: Date) =>
+  armDueCheck({
+    kind: DUE_CHECK_KIND.HOST_AWAY,
+    id,
+    dueAt: awayDueAt(seenAt.getTime(), MAC_PRESENCE.FRESH_MS),
+  });
+
+export function armCommandsAway(id: string, seenAt: Date): DeviceEffect<void> {
+  return armDueCheck({
+    kind: DUE_CHECK_KIND.COMMANDS_AWAY,
+    id,
+    dueAt: awayDueAt(seenAt.getTime(), MACHINE_LISTENER_FRESH_MS),
+  });
+}
+
 export function registerDevice(
   userId: string,
   registered: { readonly id: string; readonly name: string } & DeviceRegistration,
 ): DeviceEffect<boolean> {
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(
+    Effect.flatMap(
       upsertDevice({
         userId,
         ...registered,
@@ -701,7 +845,8 @@ export function registerDevice(
           registered.setup === DEVICE_SETUP.FAILED ? (registered.setupFailure ?? null) : null,
         now,
       }),
-      (rows) => rows.length > 0,
+      (rows) =>
+        Effect.as(rows.length > 0 ? armHostAway(registered.id, now) : Effect.void, rows.length > 0),
     ),
   );
 }
@@ -734,16 +879,93 @@ export function beatDevice(
         };
 
   return Effect.flatMap(DateTime.nowAsDate, (now) =>
-    Effect.map(touchDevice({ userId, id, now, updating: said }), (rows) => rows.length > 0),
+    Effect.flatMap(touchDevice({ userId, id, now, updating: said }), ([touched]) =>
+      touched === undefined
+        ? Effect.succeed(false)
+        : Effect.as(touched.wasAway ? armHostAway(id, now) : Effect.void, true),
+    ),
   );
 }
 
-/** Stamps the devices whose beats stopped `freshMs` before `now` away, answering when each was last seen. */
+export function hostAwayDue(id: string): DeviceEffect<Option.Option<Date>> {
+  return Effect.map(
+    findAwayDue({ id }),
+    Option.map((row) => row.lastSeenAt),
+  );
+}
+
+export function markHostAway(id: string, now: number, freshMs: number): DeviceEffect<boolean> {
+  return Effect.map(
+    markOneAway({ id, now: new Date(now), staleBy: new Date(now - freshMs) }),
+    (rows) => rows.length > 0,
+  );
+}
+
+export function hostsOverdueAway(
+  staleBefore: number,
+  limit: number,
+): DeviceEffect<readonly { readonly id: string; readonly seenAt: Date }[]> {
+  return Effect.map(findOverdueAway({ staleBefore: new Date(staleBefore), limit }), (rows) =>
+    rows.map((row) => ({ id: row.id, seenAt: row.lastSeenAt })),
+  );
+}
+
 export function markAwayDevices(now: number, freshMs: number): DeviceEffect<readonly Date[]> {
   return Effect.map(
     markAway({ now: new Date(now), staleBefore: new Date(now - freshMs) }),
     (rows) => rows.map((row) => row.lastSeenAt),
   );
+}
+
+const sharer = alias(member, "sharer");
+
+const findTeammatesSeen = SqlSchema.findAll({
+  Request: Schema.Struct({ readerId: Schema.String, since: Schema.Date }),
+  Result: Schema.Struct({ ...DeviceSchema.fields, workspaceId: Schema.String }),
+  execute: ({ readerId, since }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: device.id,
+          userId: device.userId,
+          name: device.name,
+          platform: device.platform,
+          machineId: device.machineId,
+          model: device.model,
+          lastSeenAt: device.lastSeenAt,
+          codexExecutable: device.codexExecutable,
+          cursorSdk: device.cursorSdk,
+          setup: device.setup,
+          setupFailure: device.setupFailure,
+          agentsPausedAt: device.agentsPausedAt,
+          workspaceId: member.organizationId,
+        })
+        .from(device)
+        .innerJoin(member, eq(member.userId, device.userId))
+        .innerJoin(
+          sharer,
+          and(eq(sharer.organizationId, member.organizationId), eq(sharer.userId, readerId)),
+        )
+        .where(
+          and(
+            ne(device.userId, readerId),
+            gte(device.lastSeenAt, since),
+            isNotNull(device.home),
+            isNotNull(device.tempFolder),
+            isNotNull(device.attachmentsFolder),
+            isNull(device.removedAt),
+            isNull(device.agentsPausedAt),
+          ),
+        )
+        .orderBy(asc(device.name), asc(device.id), asc(member.organizationId)),
+    ),
+});
+
+export function teammateDevicesSeenSince(
+  readerId: string,
+  since: Date,
+): DeviceEffect<readonly (Device & { readonly workspaceId: string })[]> {
+  return findTeammatesSeen({ readerId, since });
 }
 
 export function devicesSeenSince(userId: string, since: Date): DeviceEffect<readonly Device[]> {
@@ -897,7 +1119,6 @@ export function removeMachine(userId: string, id: string): DeviceEffect<string |
   );
 }
 
-/** Stamps the devices whose command listener went quiet `freshMs` before `now`, answering when each one's oldest listener was last seen. */
 export function markCommandsAwayDevices(
   now: number,
   freshMs: number,
@@ -906,6 +1127,31 @@ export function markCommandsAwayDevices(
     markCommandsAway({ now: new Date(now), staleBefore: new Date(now - freshMs) }),
     (rows) => rows.map((row) => row.listenerSeenAt),
   );
+}
+
+export function commandsAwayDue(id: string): DeviceEffect<Option.Option<Date>> {
+  return Effect.map(
+    findCommandsAwayDue({ id }),
+    Option.map((row) => row.seenAt),
+  );
+}
+
+export function markCommandsAwayDevice(
+  id: string,
+  now: number,
+  freshMs: number,
+): DeviceEffect<boolean> {
+  return Effect.map(
+    markOneCommandsAway({ id, now: new Date(now), staleBy: new Date(now - freshMs) }),
+    (rows) => rows.length > 0,
+  );
+}
+
+export function commandsOverdueAway(
+  staleBefore: number,
+  limit: number,
+): DeviceEffect<readonly { readonly id: string; readonly seenAt: Date }[]> {
+  return findOverdueCommandsAway({ staleBefore: new Date(staleBefore), limit });
 }
 
 export interface WorkspaceMachine {

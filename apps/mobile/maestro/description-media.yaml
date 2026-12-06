@@ -7,13 +7,17 @@ env:
     arguments:
       fixture: inbox
       descriptionDiagram: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - runFlow:
     file: subflows/open-row.yaml
     env:
@@ -26,6 +30,7 @@ env:
       - scrollUntilVisible:
           element: "Links"
           centerElement: true
+          timeout: 60000
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -42,26 +47,15 @@ env:
 - waitForAnimationToEnd
 - tapOn: "Links"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
 - waitForAnimationToEnd
 - assertVisible: "space"
 - assertVisible: "Send the invite"
 - takeScreenshot: description-media-table
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done editing description"
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000
 - runFlow:
     when:
@@ -70,6 +64,7 @@ env:
       - scrollUntilVisible:
           element: "Checks"
           centerElement: true
+          timeout: 60000
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -86,74 +81,77 @@ env:
 - waitForAnimationToEnd
 - tapOn: "Checks"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
 - waitForAnimationToEnd
 - assertVisible: "space"
 - assertVisible: "Invite flow spec.*"
 - takeScreenshot: description-media-file
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done editing description"
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000
 - runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "The invite page"
-      BESIDE: ${FLOATING_TABS}
-- runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - swipe:
-          start: "50%, 70%"
-          end: "50%, 40%"
-          duration: 1200
+      - scrollUntilVisible:
+          element: ".*A withdrawn link grants nothing"
+          centerElement: true
+          timeout: 60000
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: ".*A withdrawn link grants nothing"
+            BESIDE: "true"
       - swipe:
-          start: "85%, 70%"
-          end: "85%, 40%"
+          start: "85%, 65%"
+          end: "85%, 45%"
           duration: 1200
 - waitForAnimationToEnd
 - tapOn:
-    text: "A withdrawn link grants nothing"
+    text: ".*A withdrawn link grants nothing"
     point: "80%,50%"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
 - waitForAnimationToEnd
 - assertVisible: "space"
 - assertVisible: "The invite page"
 - takeScreenshot: description-media-picture
+- tapOn: "Done editing description"
+- extendedWaitUntil:
+    notVisible: "Bold"
+    timeout: 10000
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - tapOn: "Done editing description"
+      - scrollUntilVisible:
+          element: "Flow"
+          centerElement: true
+          timeout: 60000
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
-      - tapOn: "Done"
-- extendedWaitUntil:
-    notVisible:
-      id: "description-words"
-    timeout: 10000
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Flow"
+            BESIDE: "true"
+      - swipe:
+          start: "85%, 65%"
+          end: "85%, 45%"
+          duration: 1200
+- waitForAnimationToEnd
+- assertVisible:
+    text: "1 comment"
+    above: "Diagram"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -161,6 +159,7 @@ env:
       - scrollUntilVisible:
           element: "Each invite takes one path through it."
           centerElement: true
+          timeout: 60000
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -177,31 +176,17 @@ env:
 - waitForAnimationToEnd
 - tapOn: "Each invite takes one path through it."
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
 - waitForAnimationToEnd
 - assertVisible: "space"
 - extendedWaitUntil:
     visible: "Diagram"
     timeout: 10000
-- assertVisible:
-    text: "1 comment"
-    above: "Diagram"
 - takeScreenshot: description-media-diagram
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done editing description"
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000
 - runFlow:
     when:
@@ -211,6 +196,7 @@ env:
           element: "Only an admin can add.*"
           direction: UP
           centerElement: true
+          timeout: 60000
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -228,8 +214,7 @@ env:
 - waitForAnimationToEnd
 - tapOn: "Only an admin can add.*"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Bold"
     timeout: 10000
 - inputText: "A line typed above. "
 - pressKey: Enter
@@ -243,19 +228,9 @@ env:
     text: "(?s).*GoalA line typed above.*"
 - assertVisible: "1 comment"
 - takeScreenshot: description-media-comments
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "Done editing description"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Done"
+- tapOn: "Done editing description"
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Bold"
     timeout: 10000
 - runFlow:
     file: subflows/scroll-in.yaml

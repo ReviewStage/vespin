@@ -23,7 +23,11 @@ import {
 } from "@repo/features/agent-wire";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { LIVE_SIGNED_OUT, type TranscriptNowAnswer } from "@repo/features/live-wire";
-import { joinedWindowRows, windowMessagesOf } from "@repo/features/transcript-window";
+import {
+  joinedWindowRows,
+  keptWindowMessages,
+  type WindowMessages,
+} from "@repo/features/transcript-window";
 import { MESSAGE_ROLE, type WireBoundaryInput } from "@repo/wire";
 import {
   Clock,
@@ -61,6 +65,7 @@ import {
 import type { HeldAnswers } from "./live-collection.js";
 import {
   decodedLiveRows,
+  firstReadOf,
   followBackoffWhile,
   LIVE_STATE,
   type LiveState,
@@ -177,7 +182,7 @@ function canonical<Value>(value: Value): string {
   );
 }
 
-function drawnOf(rows: AgentTranscriptLiveRows): Drawn {
+function drawnOf(rows: AgentTranscriptLiveRows, windowMessagesOf: WindowMessages): Drawn {
   const seqs = rows.window.map((row) => row.seq);
   const revisions = rows.conversation.map((row) => row.revision);
   const queue = (rows.queueRevision ?? []).map((row) => row.revision);
@@ -274,6 +279,7 @@ export function transcriptFollows<Key = TranscriptKey>(
 
         if (Option.isNone(first)) return { kind: LIVE_STATE.REFUSED } as const;
         const state = yield* SubscriptionRef.make<TranscriptState>({ kind: LIVE_STATE.WAITING });
+        const windowMessagesOf = keptWindowMessages();
         yield* Effect.forkScoped(
           Stream.runForEach(
             decodedLiveRows(
@@ -283,7 +289,7 @@ export function transcriptFollows<Key = TranscriptKey>(
                     polledAnswer(answer, dependencies.accountId() === userId),
                   ),
               },
-              followedRead(first.value),
+              firstReadOf(followedRead(first.value)),
               AGENT_TRANSCRIPT_READ.rows,
               joinedWindowRows,
             ),
@@ -291,7 +297,7 @@ export function transcriptFollows<Key = TranscriptKey>(
               SubscriptionRef.set(state, {
                 kind: LIVE_STATE.STANDING,
                 digest: digestOf(decoded),
-                drawn: drawnOf(decoded),
+                drawn: drawnOf(decoded, windowMessagesOf),
               }),
           ).pipe(
             Effect.catch((broken) =>
@@ -793,7 +799,11 @@ export function followTranscript<Key>(
 
         const told = new Map<
           string,
-          { readonly said: string; readonly at: number | undefined; readonly paged: boolean }
+          {
+            readonly message: AgentTranscriptMessage;
+            readonly at: number | undefined;
+            readonly paged: boolean;
+          }
         >();
 
         const heardPaged = (messages: readonly AgentTranscriptMessage[], cursor: string) => {
@@ -804,7 +814,7 @@ export function followTranscript<Key>(
 
             if (was !== undefined && !was.paged && was.at !== undefined && was.at > at)
               return false;
-            told.set(message.id, { said: canonical(message), at, paged: true });
+            told.set(message.id, { message, at, paged: true });
 
             return true;
           });
@@ -812,10 +822,15 @@ export function followTranscript<Key>(
 
         const heardDrawn = ({ messages, revision }: Drawn) =>
           messages.filter((message) => {
-            const said = canonical(message);
             const was = told.get(message.id);
 
-            if (was?.said === said) return false;
+            if (was?.message === message) return false;
+
+            if (was !== undefined && canonical(was.message) === canonical(message)) {
+              told.set(message.id, { ...was, message });
+
+              return false;
+            }
 
             const pagedLater =
               was?.paged === true &&
@@ -824,7 +839,7 @@ export function followTranscript<Key>(
               was.at >= revision;
 
             if (pagedLater) return false;
-            told.set(message.id, { said, at: revision, paged: false });
+            told.set(message.id, { message, at: revision, paged: false });
 
             return true;
           });

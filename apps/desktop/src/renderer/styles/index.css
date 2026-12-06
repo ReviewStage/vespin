@@ -15,3 +15,20 @@ html.call-window #root {
   align-items: center;
   justify-content: center;
 }
+
+html.permission-guide-window,
+html.permission-guide-window body,
+html.permission-guide-window #root {
+  background: transparent;
+}
+
+html.permission-guide-window #root {
+  height: auto;
+  overflow: visible;
+}
+
+html.permission-coach-window,
+html.permission-coach-window body,
+html.permission-coach-window #root {
+  background: transparent;
+}

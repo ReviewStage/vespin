@@ -137,6 +137,7 @@ final class TableAttachment: NSTextAttachment {
   let grid: TableGrid
   let look: Look
   weak var standing: NSHashTable<UIView>?
+  weak var shown: TableView?
 
   init(table: TableModel, look: Look, standing: NSHashTable<UIView>) {
     self.table = table
@@ -173,6 +174,7 @@ final class TableViewProvider: NSTextAttachmentViewProvider {
     guard let attachment = textAttachment as? TableAttachment else { return }
     let shown = TableView(grid: attachment.grid, look: attachment.look)
     attachment.standing?.add(shown)
+    attachment.shown = shown
     view = shown
   }
 
@@ -245,6 +247,25 @@ final class TableView: UIView {
   override func traitCollectionDidChange(_ previous: UITraitCollection?) {
     super.traitCollectionDidChange(previous)
     box.layer.borderColor = look.edge.cgColor
+  }
+
+  func link(at point: CGPoint, from space: UIView) -> String? {
+    let inGrid = space.convert(point, to: scroller)
+    guard let cell = cells.first(where: { $0.frame.contains(inGrid) }), let words = cell.attributedText, words.length > 0 else { return nil }
+    let storage = NSTextStorage(attributedString: words)
+    let aligned = NSMutableParagraphStyle()
+    aligned.alignment = cell.textAlignment
+    storage.addAttribute(.paragraphStyle, value: aligned, range: NSRange(location: 0, length: storage.length))
+    let layout = NSLayoutManager()
+    let container = NSTextContainer(size: CGSize(width: cell.bounds.width, height: .greatestFiniteMagnitude))
+    container.lineFragmentPadding = 0
+    layout.addTextContainer(container)
+    storage.addLayoutManager(layout)
+    let local = scroller.convert(inGrid, to: cell)
+    let glyph = layout.glyphIndex(for: local, in: container)
+    guard layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).contains(local) else { return nil }
+    let at = layout.characterIndexForGlyph(at: glyph)
+    return at < storage.length ? storage.attribute(cellLinkKey, at: at, effectiveRange: nil) as? String : nil
   }
 
   override func layoutSubviews() {

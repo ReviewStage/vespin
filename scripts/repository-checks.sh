@@ -54,7 +54,6 @@ node --input-type=module -e '
         "app-state-reads.ts",
         "inbox-rows.ts",
         "task-list-windows.ts",
-        "task-list-kept-rows.ts",
         "fixture-stage.ts",
         "fixture-inbox.ts",
         "follow-stream.ts",
@@ -144,6 +143,14 @@ pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/strict-read-sets.
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loopback-page.ts --check
 
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/boot-frame.ts --check
+
+if ! (cd "$APP_REPO_ROOT" && git ls-files -z -- '*.css' '*.sh' '*.bash' '*.swift' '*.yml' '*.yaml' \
+    '*.json' '*.jsonc' '*.html' '*.rb' '*.podspec' '*.py' '**/Podfile' '**/Gemfile' '**/Fastfile' \
+    .agents tools/oxlint/vespin |
+    env -u INIT_CWD xargs -0 node tools/strip-comments/src/cli.ts --check); then
+  printf 'error: the files above hold comments, which vespin/no-comments bans where oxlint cannot see (CSS, shell, Swift, YAML, JSON, HTML, Ruby, Python): strip them with `pnpm --filter @repo/strip-comments strip <file>`; only a comment a tool reads stays (tools/strip-comments/src/rules.ts)\n' >&2
+  exit 1
+fi
 
 pnpm --dir "$APP_REPO_ROOT/apps/web" exec tsx scripts/api-callers.ts
 
@@ -460,6 +467,31 @@ fi
 if [[ -n "$provider_shaped_literals" ]]; then
     printf 'error: a tracked file holds a literal shaped like a provider credential; use a low-entropy fake or build the value at run time:\n%s\n' \
         "$provider_shaped_literals" >&2
+    exit 1
+fi
+
+share_extension="$APP_REPO_ROOT/apps/mobile/share-extension"
+share_token_reads=$(grep -rno --include='*.swift' 'ShareToken\.read()' "$share_extension" \
+    "$APP_REPO_ROOT/apps/mobile/modules/share-extension" | sed "s|^$APP_REPO_ROOT/||" || true)
+if [[ "$(grep -c . <<<"$share_token_reads")" != 1 || "$share_token_reads" != apps/mobile/share-extension/ShareViewController.swift:* ]]; then
+    printf 'error: the share extension reads its token once, in ShareViewController.swift'"'"'s accessToken; found:\n%s\n' \
+        "$share_token_reads" >&2
+    exit 1
+fi
+share_token_asks=$(grep -rno 'accessToken()' "$APP_REPO_ROOT/apps/mobile/src/share" "$APP_REPO_ROOT/apps/mobile/share.ts" |
+    sed "s|^$APP_REPO_ROOT/||" | grep -v '^apps/mobile/src/share/share-extension-module.ts:' || true)
+if [[ "$(grep -c . <<<"$share_token_asks")" != 1 || "$share_token_asks" != apps/mobile/src/share/share-extension-page.tsx:* ]]; then
+    printf 'error: the share page asks for the token only as it sends, in share-extension-page.tsx; found:\n%s\n' \
+        "$share_token_asks" >&2
+    exit 1
+fi
+share_logs=$( (grep -rnE '\b(Logger|os_log|NSLog|print|debugPrint|dump)\(' "$share_extension" "$APP_REPO_ROOT/apps/mobile/modules/share-extension" \
+    "$APP_REPO_ROOT/apps/mobile/modules/share-token/ios/ShareToken.swift" |
+    grep -v '^[^:]*/ShareGate\.swift:' || true; grep -nE '\bconsole\.' "$APP_REPO_ROOT"/apps/mobile/src/share/share-extension-*.ts* \
+    "$APP_REPO_ROOT/apps/mobile/src/share/share-page.tsx" "$APP_REPO_ROOT/apps/mobile/share.ts" || true) | sed "s|^$APP_REPO_ROOT/||")
+if [[ -n "$share_logs" ]]; then
+    printf 'error: the share extension logs nothing but its own measure (ShareGate.swift), since what it holds may be the token:\n%s\n' \
+        "$share_logs" >&2
     exit 1
 fi
 

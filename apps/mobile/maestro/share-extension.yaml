@@ -1,0 +1,79 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Inbox [1-9][0-9]*|Chief of Staff"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Inbox [1-9][0-9]*"
+    commands:
+      - scrollUntilVisible:
+          element: "Release manager"
+          direction: DOWN
+          timeout: 30000
+- waitForAnimationToEnd
+- launchApp:
+    appId: com.apple.mobileslideshow
+- extendedWaitUntil:
+    visible: "Select|Continue"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Continue"
+    commands:
+      - tapOn: "Continue"
+      - waitForAnimationToEnd
+- tapOn: "Select"
+- tapOn:
+    text: "Photo, [^,]+, [^,]+, [^,]+"
+    index: 0
+- runFlow:
+    when:
+      visible: "Continue"
+    commands:
+      - tapOn: "Continue"
+      - waitForAnimationToEnd
+- runFlow:
+    when:
+      visible: "Select"
+    commands:
+      - tapOn: "Select"
+      - tapOn:
+          text: "Photo, [^,]+, [^,]+, [^,]+"
+          index: 0
+- runFlow:
+    when:
+      visible: "Select Items"
+    commands:
+      - tapOn:
+          text: "Photo, [^,]+, [^,]+, [^,]+"
+          index: 0
+- assertVisible: "Show Selected.*"
+- tapOn: "Share"
+- extendedWaitUntil:
+    visible: "Vespin"
+    timeout: 10000
+- tapOn: "Vespin"
+- extendedWaitUntil:
+    visible:
+      id: "share-field"
+    timeout: 60000
+- assertVisible: "Send to"
+- assertVisible: "Chief of Staff"
+- assertVisible: "Recent"
+- waitForAnimationToEnd
+- takeScreenshot: share-extension
+- tapOn: "Chief of Staff"
+- assertVisible:
+    id: "share-to"
+- takeScreenshot: share-extension-chief
+- tapOn:
+    id: "share-close"
+- assertNotVisible:
+    id: "share-field"

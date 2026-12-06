@@ -112,11 +112,6 @@ const ACP = {
 
 const ACP_PROTOCOL_VERSION = 1;
 
-/**
- * The categories ACP reserves for a session's pickers, which agy answers
- * as `configOptions` on `session/new` and `session/load`. An option is read
- * by its category, or by its id where it names none.
- */
 const CONFIG_OPTION = {
   MODEL: "model",
   THOUGHT_LEVEL: "thought_level",
@@ -125,13 +120,6 @@ const CONFIG_OPTION = {
 
 type ConfigOptionKind = (typeof CONFIG_OPTION)[keyof typeof CONFIG_OPTION];
 
-/**
- * agy's mode that asks before edits and commands, so every tool call
- * reaches `session/request_permission` and our own rules
- * (`gemini-permissions.ts`) decide it, in Ask, Auto, and Full access alike.
- * Note that we never take its `accept-edits` or `auto`, because agy would
- * then approve calls without asking us.
- */
 const ASKING_MODE = "default";
 
 const SESSION_NOT_FOUND = -32002;
@@ -148,12 +136,6 @@ const CALL_UNDER_WAY: ReadonlySet<string> = new Set(["pending", "in_progress"]);
 
 const STOP_CANCELED = "cancelled";
 
-/**
- * How agy writes an error in the agent's place before it ends the prompt as
- * if the agent had answered: one line, `"\n⚠ %s\n"`, whatever went wrong (a
- * provider's quota refusal, a model it could not reach), which the model's
- * own words never open with.
- */
 const AGY_ERROR = /^\n⚠ [^\n]+\n?$/u;
 
 const OPTION_KIND = {
@@ -172,7 +154,6 @@ const OPTION_CHOICE = {
 
 type OptionChoice = (typeof OPTION_CHOICE)[keyof typeof OPTION_CHOICE];
 
-/** ACP's option kinds for each answer, the one-time kind first. */
 const OPTION_KINDS_OF: Record<OptionChoice, readonly OptionKind[]> = {
   [OPTION_CHOICE.ALLOW]: [OPTION_KIND.ALLOW_ONCE, OPTION_KIND.ALLOW_ALWAYS],
   [OPTION_CHOICE.REJECT]: [OPTION_KIND.REJECT_ONCE, OPTION_KIND.REJECT_ALWAYS],
@@ -182,8 +163,6 @@ const CANCELED_OUTCOME = { outcome: { outcome: "cancelled" } } as const;
 
 const COMPACT_COMMAND = "/compact";
 
-// Note that the log stays on disk and is never surfaced in a trace or a failure
-// detail, because agy's log may carry a key or token and nothing here can prove it does not.
 const AGY_LOG_FILE = `${AGY_FOLDER.IN_HOME}/vespin-acp.log`;
 
 function agyArgs(home: string): readonly string[] {
@@ -192,7 +171,6 @@ function agyArgs(home: string): readonly string[] {
 
 const AGY_ENV = { AGY_CLI_DISABLE_AUTO_UPDATE: "true" } as const;
 
-/** How agy runs our MCP relays: this runner's own bundle under the Node that runs it (`agy-mcp.ts`). */
 const AGY_RELAY = { command: process.execPath, script: process.argv[1] ?? "" } as const;
 
 const REQUEST_TIMEOUT = {
@@ -300,7 +278,6 @@ const decodeRequestPermission = Schema.decodeUnknownOption(RequestPermissionSche
 const decodeSessionUpdate = Schema.decodeUnknownOption(SessionUpdateSchema);
 const decodeHeardUpdate = Schema.decodeUnknownOption(HeardUpdateSchema);
 
-/** One of agy's session pickers, its values flattened out of any groups. */
 interface ConfigOption {
   readonly id: string;
   readonly category: string | undefined;
@@ -309,7 +286,6 @@ interface ConfigOption {
 }
 
 interface Heard extends LoopHeard {
-  /** The agent's words in this prompt so far, read for agy's own executor error. */
   said: string;
 }
 
@@ -389,9 +365,7 @@ interface GeminiLaunch {
   model: string;
   effort: GeminiEffort;
   modelId: string;
-  /** agy's session pickers as it last answered them; none where it offers none. */
   configOptions: readonly ConfigOption[] | undefined;
-  /** What of its integrations agy does not hold this launch (`agyTrimNoteOf`), told with the launch's first prompt, its instructions or not. */
   readonly toolNote: string | undefined;
   toolNoteDue: boolean;
   instructionsDue: boolean;
@@ -407,10 +381,6 @@ function modelIdOf(model: string, effort: GeminiEffort): string {
   return `${model}-${effort}`;
 }
 
-/**
- * The pickers a session answer lists, skipping one it cannot read (a kind
- * ACP adds later); none where agy lists no `configOptions` at all.
- */
 function configOptionsOf(result: Schema.Json): readonly ConfigOption[] | undefined {
   const listed = Option.getOrUndefined(decodeSessionConfig(result))?.configOptions;
 
@@ -440,11 +410,6 @@ function configOptionOf(
   return options?.find((option) => (option.category ?? option.id) === kind);
 }
 
-/**
- * The thinking level agy offers for an effort: the effort itself where the
- * model takes it, else the nearest below it (Carbon at `xhigh` thinks at
- * `high`), so a saved effort a model lacks never fails the launch.
- */
 function thinkingLevelOf(effort: GeminiEffort, offered: readonly string[]): string {
   const efforts: readonly string[] = Object.values(GEMINI_EFFORT);
   const below = efforts.slice(0, efforts.indexOf(effort) + 1).reverse();
@@ -495,7 +460,6 @@ function agyEnvironment(
     ...AGY_ENV,
     ...(login.kind === GEMINI_LOGIN.PLAN ? PLAN_AGY_ENV : undefined),
     [RUNNER_ENV.GEMINI_API_KEY]: login.kind === GEMINI_LOGIN.API_KEY ? login.apiKey : undefined,
-    // Note that agy's MCP relays read the bearer here, which the BASH_ENV file unsets for every shell agy runs.
     [AGY_RELAY_BEARER]: Redacted.value(bearer),
     [AGY_RELAY_LISTED_DIR]: listed,
     [BASH_ENV]: bashEnv,
@@ -597,10 +561,6 @@ function takeNotification(seen: Seen, method: string, message: Schema.Json): Eff
   });
 }
 
-/**
- * Note that we fall back to the `*_always` kind where agy offers no `*_once` one, and fail
- * the request where it offers neither, because ACP keeps its cancel outcome for a canceled turn.
- */
 function selected(
   options: readonly { readonly optionId: string; readonly kind: string }[],
   choice: OptionChoice,
@@ -629,8 +589,6 @@ function answerPermission(
   const answer = permissionAnswer(toolCall, seen.rules);
 
   if (answer === PERMISSION_ANSWER.ALLOW) return selected(options, OPTION_CHOICE.ALLOW);
-
-  if (answer === PERMISSION_ANSWER.REFUSE) return selected(options, OPTION_CHOICE.REJECT);
 
   const toolName = toolCall.name ?? toolCall.kind ?? "tool";
 
@@ -664,11 +622,6 @@ function answerPermission(
   );
 }
 
-/**
- * Sets one of agy's pickers to a value it lists, matched by value and never
- * by label, and keeps the pickers agy answers, since a model's thinking
- * levels change with the model. A picker agy does not offer is let be.
- */
 const chooseOption = Effect.fn("agent-runner/gemini/chooseOption")(function* (
   launch: GeminiLaunch,
   kind: ConfigOptionKind,
@@ -706,10 +659,6 @@ const chooseOption = Effect.fn("agent-runner/gemini/chooseOption")(function* (
   launch.configOptions = configOptionsOf(answered) ?? launch.configOptions;
 });
 
-/**
- * Puts the session in agy's asking mode. Where agy offers no such mode, it
- * is logged and the launch goes on in agy's own.
- */
 const applyMode = Effect.fn("agent-runner/gemini/applyMode")(function* (launch: GeminiLaunch) {
   const values = configOptionOf(launch.configOptions, CONFIG_OPTION.MODE)?.values ?? [];
 
@@ -722,11 +671,6 @@ const applyMode = Effect.fn("agent-runner/gemini/applyMode")(function* (launch: 
   yield* chooseOption(launch, CONFIG_OPTION.MODE, ASKING_MODE);
 });
 
-/**
- * Sets the model, then its thinking level, through agy's config options;
- * only where agy lists none does it take the old `session/set_model`, which
- * ACP removed, naming both in one id.
- */
 const applyModel = Effect.fn("agent-runner/gemini/applyModel")(function* (launch: GeminiLaunch) {
   const modelId = modelIdOf(launch.model, launch.effort);
 
@@ -754,15 +698,6 @@ const applyModel = Effect.fn("agent-runner/gemini/applyModel")(function* (launch
   launch.modelId = modelId;
 });
 
-/**
- * The error agy wrote in the agent's place, where it is the whole of the
- * agent's words in the prompt; none where the agent said anything of its
- * own, so a reply quoting such an error (explaining a 429, say) is never
- * read as one, and a working key is never marked refused. Note that agy
- * ends such a prompt as answered, so the turn would settle with the refusal
- * as the agent's reply, and the service, which reads a provider's refusal
- * off a failed end (`gemini-moments.ts`), would never see it.
- */
 function agyErrorOf(said: string): string | undefined {
   return AGY_ERROR.test(said) ? said.trim() : undefined;
 }
@@ -790,7 +725,6 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
         }
 
         const { stopReason, usage } = read.value;
-        // Note that a canceled prompt's words are let be, since the stop is the member's.
         const refused = stopReason === STOP_CANCELED ? undefined : agyErrorOf(heard.said);
 
         return context.sink
@@ -1202,7 +1136,6 @@ const openSession = Effect.fn("agent-runner/gemini/openSession")(function* (
 
   if (session === undefined) return yield* made;
 
-  // Note that a session agy cannot load is lost, so the service hands its replay to a fresh one.
   if (!loads) {
     yield* Effect.logWarning("agent-runner: agy cannot load a session");
 
@@ -1246,7 +1179,6 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   const { config, env, bearer } = context;
   const snapshots = yield* CheckoutSnapshots;
   const signals = yield* Queue.unbounded<Signal>();
-  // Note that a launch cut off or whose agy exits stops waiting on agy's tools at once, its signal telling why.
   let ended = false;
   yield* context.cutOff.pipe(
     Effect.tap(() => Effect.sync(() => (ended = true))),
@@ -1264,7 +1196,6 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     rules: {
       mode: config.permissionMode ?? PERMISSION_MODE.FULL_ACCESS,
       cwd: config.cwd,
-      home,
       servers: servers.map((server) => server.name),
       allowedCommands: config.allowedCommands ?? [],
       allowedForAgent,
@@ -1275,8 +1206,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     heard: undefined,
   };
 
-  // Note that our servers reach agy through its own config, never ACP's `session/new`, which loads every tool eagerly and drops what overflows (`agy-mcp.ts`).
-  const plan = yield* agyToolPlanFor(servers, bearer);
+  const plan = yield* agyToolPlanFor(servers, config.toolLists);
 
   if (plan === undefined) return yield* new GeminiFailed({ detail: GEMINI_TOOLS_MISSING_DETAIL });
 
@@ -1307,7 +1237,6 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
         Effect.sync(() => rmSync(join(bashEnv, ".."), { recursive: true, force: true })),
       );
 
-      // Note that each relay marks itself here once agy has listed its tools, in the folder the launch removes as it ends.
       const listed = join(bashEnv, "..", "listed");
 
       yield* Effect.try({
@@ -1362,7 +1291,6 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       const loads = capabilities?.loadSession === true;
       const session = yield* openSession(agent, config, loads);
 
-      // Note that agy declares to the model only the tools of servers it has listed, so the first prompt waits on them.
       const unlisted = yield* agyServersUnlisted(
         listed,
         plan.servers.map(({ server }) => server.name),
@@ -1462,8 +1390,6 @@ const closeLaunch = Effect.fn("agent-runner/gemini/closeLaunch")(function* (
   const { state } = launch;
 
   if (state.kind === LAUNCH_STATE.PROMPT) {
-    // Note that we answer waiting asks before the cancel, because ACP has a client that
-    // cancels answer every pending permission request with its cancel outcome.
     yield* denyWaiting(launch.approvals, APPROVAL_BY.ENDED);
     yield* launch.agent.notify(ACP.CANCEL, { sessionId: launch.sessionId });
     yield* promptAnswered(launch, state.prompt).pipe(

@@ -12,6 +12,7 @@ import {
 } from "@repo/sync";
 import { Effect, Equal, type Scope } from "effect";
 import type { AppTokenRepositories } from "./app-state.js";
+import { drawnByKey } from "./fetch-beside.js";
 
 interface TokenRepositoriesRow {
   readonly workspaceId: string;
@@ -99,25 +100,11 @@ export function tokenRepositoryWrites(
         },
       });
 
-    const drawn = (lists: AppTokenRepositories): AppTokenRepositories => {
-      const standing = beside.standing();
-
-      if (standing.length === 0) return lists;
-
-      return Object.fromEntries(
-        Object.entries(lists).map(([workspaceId, read]) => {
-          const { rows } = read;
-
-          if (rows === undefined) return [workspaceId, read];
-
-          const listed = standing
-            .filter((change) => change.workspaceId === workspaceId)
-            .reduce((each, change) => change.listed(each), rows);
-
-          return [workspaceId, listed === rows ? read : { ...read, rows: listed }];
-        }),
+    const drawn = (lists: AppTokenRepositories): AppTokenRepositories =>
+      drawnByKey(
+        lists,
+        beside.standing().map((change) => ({ key: change.workspaceId, change: change.listed })),
       );
-    };
 
     const set = <Answer>(
       send: (set: TokenRepositorySet) => Effect.Effect<TokenRepositorySetWritten<Answer>>,

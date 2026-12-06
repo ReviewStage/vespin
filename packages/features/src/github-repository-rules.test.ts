@@ -4,7 +4,6 @@ import { SKILL_PASTE_KIND } from "./installed-skill-route-wire.js";
 import { pullRequestAddressOf } from "./link-grammar.js";
 import { parseSkillPaste } from "./skill-paste.js";
 
-/** Where the copies of GitHub's repository rules disagreed, the one rule each side now reads. */
 describe("GitHub's repository rules", () => {
   it.each([
     [

@@ -1,6 +1,12 @@
 import { Session } from "node:inspector";
 import { parentPort, workerData } from "node:worker_threads";
-import { MAIN_STALL, type MainStall, type StallFrame, stallFrames } from "@repo/host/main-stall";
+import {
+  MAIN_STALL,
+  type MainStall,
+  type StallFrame,
+  stallClockMs,
+  stallFrames,
+} from "@repo/host/main-stall";
 
 export interface StallWatchData {
   readonly ticks: SharedArrayBuffer;
@@ -20,26 +26,28 @@ let stalled: { readonly since: number; readonly count: number } | undefined;
 
 let caught: readonly StallFrame[] | undefined;
 
-let pausedAt = Number.NEGATIVE_INFINITY;
+let pauseAskedAt: number | undefined;
+
+let pauseWaitMs: number | undefined;
+
+let stackedAt = Number.NEGATIVE_INFINITY;
 
 function waitForStall(): void {
-  let ticked = Date.now();
+  let ticked = stallClockMs();
 
   for (;;) {
     const seen = Atomics.load(ticks, 0);
 
     if (Atomics.wait(ticks, 0, seen, STALLED_AFTER_MS) === "timed-out") break;
 
-    ticked = Date.now();
+    ticked = stallClockMs();
   }
 
   stalled = { since: ticked, count: Atomics.load(ticks, 0) };
   caught = undefined;
-
-  if (Date.now() - pausedAt >= MAIN_STALL.STACK_GAP_MS) {
-    pausedAt = Date.now();
-    session.post("Debugger.pause");
-  }
+  pauseWaitMs = undefined;
+  pauseAskedAt = stallClockMs();
+  session.post("Debugger.pause");
 
   waitForTick();
 }
@@ -53,9 +61,18 @@ function waitForTick(): void {
     return;
   }
 
-  const stall: MainStall = { durationMs: Date.now() - stalled.since - tickMs, frames: caught };
+  const endedAt = stallClockMs();
+
+  const stall: MainStall = {
+    startedAt: stalled.since,
+    endedAt,
+    durationMs: endedAt - stalled.since - tickMs,
+    frames: caught,
+    pauseWaitMs,
+  };
 
   stalled = undefined;
+  pauseAskedAt = undefined;
   parentPort?.postMessage(stall);
   setImmediate(waitForStall);
 }
@@ -67,9 +84,18 @@ session.on("Debugger.scriptParsed", ({ params }) => {
 });
 
 session.on("Debugger.paused", ({ params }) => {
+  const pausedAt = stallClockMs();
   const stillStalled = stalled !== undefined && Atomics.load(ticks, 0) === stalled.count;
 
-  if (stillStalled) caught = stallFrames(params.callFrames, scripts);
+  if (stillStalled && pauseAskedAt !== undefined) {
+    pauseWaitMs = pausedAt - pauseAskedAt;
+    pauseAskedAt = undefined;
+
+    if (pausedAt - stackedAt >= MAIN_STALL.STACK_GAP_MS) {
+      stackedAt = pausedAt;
+      caught = stallFrames(params.callFrames, scripts);
+    }
+  }
 
   session.post("Debugger.resume");
 });

@@ -34,7 +34,7 @@ const SHARED_FAILURE_NOTE = {
   [AGENT_CALL_FAILURE.GITHUB_UNANSWERED]: "GitHub didn't answer.",
   [AGENT_CALL_FAILURE.MESSAGE_TOO_LONG]: "That message is too long.",
   [AGENT_CALL_FAILURE.AGENT_NOT_READY]: "The agent is still starting. Try again in a moment.",
-  [AGENT_CALL_FAILURE.NOT_PERMITTED]: "Only the member who started this agent can do this.",
+  [AGENT_CALL_FAILURE.NOT_PERMITTED]: "You can't do this on this agent.",
   [AGENT_CALL_FAILURE.NATIVE_AGENT_NOT_HERE]: "This agent cannot be reached from here yet.",
   [AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT]:
     "The plan paying for this agent is signed out. Its starter connects it again in Settings.",
@@ -120,7 +120,7 @@ export function localAgentRefusalWords(
     case LOCAL_AGENT_REFUSAL.SETUP_FAILED:
       return `${name} couldn't set up local agents. Try again in a few minutes, ${RUN_IN_CLOUD}.`;
     case LOCAL_AGENT_REFUSAL.NOT_OWNER:
-      return `This task runs on ${device?.name ?? "another member's device"}. Only ${device?.owner ?? "its owner"} can start agents on it.`;
+      return `${device?.name ?? "This device"} can't take this agent. ${device?.owner ?? "Its owner"} can't see this task.`;
     case LOCAL_AGENT_REFUSAL.GITHUB_SIGN_IN:
       return `${name} runs an older vespin-host, which can't work in a repository on its own GitHub sign-in. Update its host, ${RUN_IN_CLOUD}.`;
     case LOCAL_AGENT_REFUSAL.PERMISSION_MODES:
@@ -317,7 +317,6 @@ function planPayer(payer: AgentPayer | undefined): payer is keyof typeof PLAN_PA
   return payer !== undefined && payer in PLAN_PAYER_WORDS;
 }
 
-/** The one way a signed-out plan is said, naming its provider's plan where the payer is known. */
 function planSignedOutWords(payer: AgentPayer | undefined, purpose = ""): string {
   const plan = planPayer(payer) ? PLAN_PAYER_WORDS[payer] : "plan";
 
@@ -424,7 +423,6 @@ export function startRefusalNote(
   );
 }
 
-/** A note's words where no Settings button stands beside them, so a refusal that sends the reader to Settings says so itself. */
 function wordsAlone(
   refused: RefusedCall,
   note: Failure,

@@ -20,15 +20,6 @@ import { HostedEnvironment } from "../environment.js";
 import { NO_GITHUB, openGithubUser, openTokenMember } from "../testing/github-app-fake.js";
 import { relayDependencies } from "./production.js";
 
-/**
- * The Terminal's reach as the deployment stands it, over a real dialect: a
- * teammate reaches an agent the App reaches and an account outside its
- * workspace does not, and a teammate whose own token reads the repository
- * of an agent on its starter's own token sees the agent but opens no shell
- * in it, which its starter does.
- * Synthetic accounts throughout; no sandbox or GitHub is asked.
- */
-
 const REPOSITORY = "acme/api";
 
 const SUITE = Layer.mergeAll(
@@ -55,7 +46,7 @@ const SUITE = Layer.mergeAll(
 
 it.layer(SUITE)("the Terminal's reach", (it) => {
   it.effect(
-    "a teammate reaches an agent and an outsider does not, and an agent on its starter's own token is its starter's alone",
+    "a teammate reaches an agent and an outsider does not, an agent on its starter's own token included",
     () =>
       Effect.gen(function* () {
         const starter = yield* openGithubUser();
@@ -88,7 +79,7 @@ it.layer(SUITE)("the Terminal's reach", (it) => {
         assert.ok(Option.isNone(yield* reach(outsider, shared)));
         assert.ok(Option.isSome(yield* reach(starter, own)));
         assert.ok(Option.isSome(yield* readVisibleAgent(reader, own)));
-        assert.ok(Option.isNone(yield* reach(reader, own)));
+        assert.ok(Option.isSome(yield* reach(reader, own)));
       }),
   );
 });

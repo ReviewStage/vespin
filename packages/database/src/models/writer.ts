@@ -98,7 +98,12 @@ import {
   turnlessUserLine,
   turns,
 } from "../schemas/storage.js";
-import { CONVERSATION_KIND, MESSAGE_SENDER, messageSenderSchema } from "../storage-vocabulary.js";
+import {
+  CONVERSATION_KIND,
+  type ConversationKind,
+  MESSAGE_SENDER,
+  messageSenderSchema,
+} from "../storage-vocabulary.js";
 import { expireTurnApprovals } from "./agent-approvals.js";
 import { dataUrl, type HandedFile, lineParts, receivedPartsOf } from "./attached-file-parts.js";
 import { EpochMillisColumnSchema, InstantColumnSchema, nullable } from "./columns.js";
@@ -110,6 +115,7 @@ import {
   takeDispatchClaim,
   waitingOutDispatchClaim,
 } from "./dispatch-claim.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import { switchPendingSql } from "./handed-switch.js";
 import {
   deleteDroppedManagerChat,
@@ -669,7 +675,7 @@ const insertMessageRow = SqlSchema.findOneOption({
 
 const BUMPED_REVISION = "bumped";
 
-export const bumpedRevision = (conversationId: string) =>
+const bumpedRevision = (conversationId: string) =>
   queryBuilder.$with(BUMPED_REVISION, { journalRevision: conversations.journalRevision }).as(
     sql`update ${conversations}
         set ${sql.identifier(conversations.journalRevision.name)} = ${conversations.journalRevision} + 1
@@ -677,7 +683,7 @@ export const bumpedRevision = (conversationId: string) =>
         returning ${conversations.journalRevision}`,
   );
 
-export const landedRevision = (bumped: ReturnType<typeof bumpedRevision>) =>
+const landedRevision = (bumped: ReturnType<typeof bumpedRevision>) =>
   sql<number>`(select ${bumped.journalRevision} from ${bumped})`;
 
 const updateMessageParts = SqlSchema.void({
@@ -918,7 +924,7 @@ interface WriterContext {
   readonly tools: ToolSet;
   readonly now: Date;
   readonly target: ConversationTarget;
-  readonly kind: (typeof CONVERSATION_KIND)[keyof typeof CONVERSATION_KIND];
+  readonly kind: ConversationKind;
   readonly switchPending: boolean;
   readonly journals: Map<string, HeldJournal>;
   readonly settled: SettledAgentTurn[];
@@ -2742,29 +2748,27 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
     write: (context: WriterContext) => Effect.Effect<A, StoreFailure | E, DatabaseServices>,
     absent: () => A,
   ): Effect.Effect<A, StoreFailure | E, DatabaseServices> {
-    return Effect.flatMap(SqlClient.SqlClient, (client) => {
+    return Effect.suspend(() => {
       const after: AfterCommit = { settled: [], queued: [], started: [] };
 
-      return client
-        .withTransaction(
-          Effect.gen(function* () {
-            const row = yield* lockConversation(target);
+      return transactionArmingDueChecks(
+        Effect.gen(function* () {
+          const row = yield* lockConversation(target);
 
-            return yield* lockedWrite(target, row, after, write, absent);
-          }),
-        )
-        .pipe(
-          Effect.tap(() =>
-            Effect.all(
-              [
-                startedAfterCommit(after.started),
-                settledAfterCommit(after.settled),
-                queuedAfterCommit(after.queued),
-              ],
-              { discard: true },
-            ),
+          return yield* lockedWrite(target, row, after, write, absent);
+        }),
+      ).pipe(
+        Effect.tap(() =>
+          Effect.all(
+            [
+              startedAfterCommit(after.started),
+              settledAfterCommit(after.settled),
+              queuedAfterCommit(after.queued),
+            ],
+            { discard: true },
           ),
-        );
+        ),
+      );
     });
   }
 

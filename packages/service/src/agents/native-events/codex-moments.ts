@@ -1,5 +1,5 @@
 import { CODEX_ERROR_INFO, codexErrorKind } from "@repo/agent-runner/protocol";
-import { CODEX_TOOL, storedToolName, WORKSPACE_MCP_SERVER_NAMES } from "@repo/features/agent-tools";
+import { CODEX_TOOL, WORKSPACE_MCP_SERVER_NAMES } from "@repo/features/agent-tools";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import { type UnparsedWireValue, type WireValue, WireValueSchema } from "@repo/wire";
 import { USAGE_LIMIT_AGENT } from "@repo/wire/ui-messages";
@@ -249,7 +249,7 @@ type StoredMcpCallResult = { readonly name: string; readonly input: UnparsedWire
 
 function storedMcpCall(call: typeof McpToolCallSchema.Type, args: WireValue): StoredMcpCallResult {
   if (WORKSPACE_MCP_SERVER_NAMES.has(call.server)) {
-    return { name: storedToolName(call.tool), input: args };
+    return { name: call.tool, input: args };
   }
 
   return (

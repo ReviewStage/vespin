@@ -2,7 +2,6 @@ import { CURSOR_MODEL_CALL, parseMcpToolName } from "@repo/agent-runner/protocol
 import {
   CURSOR_TOOL,
   claudeCodeWorkspaceTool,
-  storedToolName,
   WORKSPACE_MCP_SERVER_NAMES,
 } from "@repo/features/agent-tools";
 import type { ToolCallSettlement } from "@repo/features/turn-run";
@@ -15,6 +14,7 @@ import {
   PICTURE_STAND_IN,
   runnerMoments,
   toolAnswerSettlement,
+  withOpenCallsSettled,
 } from "./runner-moments.js";
 
 const MESSAGE = {
@@ -167,7 +167,7 @@ function storedMcpCall(callId: string, args: WireValue | undefined): StoredCall 
       : claudeCodeWorkspaceTool(named);
 
   if (workspaceTool !== undefined) {
-    return { name: storedToolName(workspaceTool), input, workspaceTool };
+    return { name: workspaceTool, input, workspaceTool };
   }
 
   const parsed = named === undefined ? undefined : parseMcpToolName(named);
@@ -391,21 +391,10 @@ function messageMoments(
   }
 }
 
-function withOpenCallsSettled(moments: readonly NativeMoment[]): readonly NativeMoment[] {
-  if (!moments.some((moment) => moment.kind === NATIVE_MOMENT.ENDED)) return moments;
-
-  const settlement = toolAnswerSettlement(
-    { workspaceTool: false, text: UNANSWERED, output: UNANSWERED },
-    true,
-  );
-
-  return [{ kind: NATIVE_MOMENT.OPEN_CALLS_SETTLED, settlement }, ...moments];
-}
-
 export function cursorMoments(message: WireValue, held: NativeHeld): readonly NativeMoment[] {
   const own = runnerMoments(message);
 
-  if (Option.isSome(own)) return withOpenCallsSettled(own.value);
+  if (Option.isSome(own)) return withOpenCallsSettled(own.value, UNANSWERED);
   const read = readMessage(message);
 
   if (Option.isNone(read)) return [];

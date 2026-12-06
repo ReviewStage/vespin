@@ -3,6 +3,7 @@ import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { Effect, Option, type Schema, type Scope } from "effect";
 import { drawnAtEdges } from "./live-collection.js";
 import {
+  firstRead,
   followTakingRows,
   LIVE_GONE,
   restarting,
@@ -33,7 +34,7 @@ export function followAutomationRead<Part extends string, Rows>(
   dependencies: AutomationFollowDependencies<Part, Rows>,
 ): Effect.Effect<void> {
   const attempt = Effect.gen(function* () {
-    const sealed = yield* dependencies.live(false);
+    const sealed = yield* firstRead(dependencies.live(false));
 
     if ("failure" in sealed) {
       if (sealed.failure === LIVE_SIGNED_OUT.failure) return false;

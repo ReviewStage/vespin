@@ -1,3 +1,4 @@
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   managerCreateRefusalWords,
   messageFailureWords,
@@ -20,16 +21,23 @@ import {
 } from "@repo/features/new-line-model";
 import { READ_MARK } from "@repo/features/read-mark";
 import { openedChatStay, readMarkStay, unreadChatStay } from "@repo/features/read-mark-stay";
-import { sortedManagers, workspaceManagersOf } from "@repo/features/workspace-managers-model";
+import {
+  chiefOfStaffOf,
+  sortedManagers,
+  workspaceManagersOf,
+} from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppStateSnapshot } from "@repo/host/app-state";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { BUZZ, type MessageFaces } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
@@ -73,6 +81,39 @@ export function useWorkspaceManagersRead(workspaceId: string | undefined): Works
   );
 
   return { managers, read: window.status !== WINDOW_READ.READING };
+}
+
+function selectAccountId(state: AppStateSnapshot): string | undefined {
+  return signedInAccountId(state.account);
+}
+
+export interface ChiefOfStaffRead {
+  readonly agent: ListedAgent | undefined;
+  readonly read: boolean;
+  readonly listed: boolean;
+}
+
+export function useChiefOfStaff(workspaceId: string | undefined): ChiefOfStaffRead {
+  const window = useAgentWindowRead(
+    workspaceId === undefined ? undefined : { kind: AGENT_WINDOW.MANAGERS, workspaceId },
+  );
+
+  const held = windowRows(window);
+  const read = window.status !== WINDOW_READ.READING;
+  const listed = window.status === WINDOW_READ.ROWS && window.settled;
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+
+  return useMemo(
+    () => ({
+      agent:
+        workspaceId === undefined || readerId === undefined
+          ? undefined
+          : chiefOfStaffOf(held, workspaceId, readerId),
+      read,
+      listed: listed && readerId !== undefined,
+    }),
+    [held, read, listed, workspaceId, readerId],
+  );
 }
 
 export function useMarkManagerRead(): (agentId: string) => void {
@@ -273,7 +314,6 @@ export interface ManagerAsk {
   readonly face?: ManagerFace | undefined;
 }
 
-/** What came of a Create: why it was refused, or that it stands as Starting while it goes (`pending-managers.ts`). */
 export type ManagerMade = { readonly refused: string } | { readonly pending: true };
 
 const MANAGER_PENDING = { pending: true } as const;
@@ -294,12 +334,6 @@ function createRefusalWords(refused: RefusedCall): string {
   return managerCreateRefusalWords(refused.failure) ?? startRefusalWords(refused, null);
 }
 
-/**
- * Creates a Manager in `workspaceId`. It answers at once that the Manager
- * stands as Starting in DMs while it goes, `onMade` told the Manager the
- * service made, and a refusal said in the
- * failure notice, whose Try again asks for it again under the same key.
- */
 export function useCreateManager(
   workspaceId: string | undefined,
   onMade: (agentId: string) => void,

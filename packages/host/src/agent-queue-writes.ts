@@ -409,8 +409,6 @@ function keptOf(
   message: SendingMessage,
   refused: AgentMessageRefusal,
 ): KeptRefused {
-  const { cause: _cause, ...why } = refused;
-
   return {
     agentId,
     id: message.id,
@@ -425,7 +423,7 @@ function keptOf(
     ...(message.restoresFiles === undefined ? undefined : { restoresFiles: message.restoresFiles }),
     ...(message.taskId === undefined ? undefined : { taskId: message.taskId }),
     ...(message.comment === undefined ? undefined : { comment: message.comment }),
-    refused: why,
+    refused,
   };
 }
 
@@ -608,7 +606,6 @@ export function agentQueues(
 
                 if (queue !== undefined) yield* taken(queue);
                 yield* wentAfterAll(agentId, rows.messages);
-                // Note that what a launch keeps of the transcript is its queue as the service answered it, never a write drawn over it that the service may yet refuse.
                 answers.answered(
                   laid(rows, outboxes.row(agentId), refusedOf(agentId), accountId()),
                   () => laid(rows, outboxes.synced()[0], [], accountId()),

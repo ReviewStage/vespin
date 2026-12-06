@@ -1,10 +1,16 @@
 import type { KeptAnswer, KeptLoad, KeptName, RowsStore } from "@repo/sync";
-import { Effect, Predicate, Schema } from "effect";
-import type { LocalDatabaseConnection, LocalDatabaseStatement } from "./local-database.js";
+import { Effect, Predicate, Schema, Semaphore } from "effect";
+import type {
+  LocalDatabaseConnection,
+  LocalDatabaseRow,
+  LocalDatabaseValue,
+} from "./local-database.js";
 
 const NO_WORKSPACE = "";
 
 const LOAD_SLICE_CHARACTERS = 512_000;
+
+const PARSE_SLICE_CHARACTERS = 64_000;
 
 const heldRowSchema = Schema.Struct({ key: Schema.String, position: Schema.Number });
 
@@ -12,14 +18,34 @@ const lastPositionSchema = Schema.Struct({ last: Schema.NullOr(Schema.Number) })
 
 const heldKeySchema = Schema.Struct({ kind: Schema.String, key: Schema.String });
 
-const cursorRowSchema = Schema.Struct({
-  cursor: Schema.NullOr(Schema.fromJsonString(Schema.Unknown)),
+const storedReadRowSchema = Schema.Struct({
+  cursor: Schema.NullOr(Schema.String),
+  kind: Schema.NullOr(Schema.String),
+  key: Schema.NullOr(Schema.String),
 });
 
 const decodeHeldRows = Schema.decodeUnknownSync(Schema.Array(heldRowSchema));
 const decodeLastPosition = Schema.decodeUnknownSync(Schema.Array(lastPositionSchema));
-const decodeHeldKeys = Schema.decodeUnknownSync(Schema.Array(heldKeySchema));
-const decodeCursorRows = Schema.decodeUnknownSync(Schema.Array(cursorRowSchema));
+const decodeStoredReadRows = Schema.decodeUnknownEffect(Schema.Array(storedReadRowSchema));
+
+const decodeCursor = Schema.decodeUnknownEffect(
+  Schema.NullOr(Schema.fromJsonString(Schema.Unknown)),
+);
+
+const STORED_READ =
+  "SELECT CASE WHEN ROW_NUMBER() OVER (ORDER BY h.position) = 1 THEN c.cursor END AS cursor, h.kind AS kind, h.key AS key FROM cursor AS c LEFT JOIN held AS h ON h.read = c.read AND h.workspace = c.workspace WHERE c.read = ? AND c.workspace = ? ORDER BY h.position";
+
+function rowsRead(
+  connection: LocalDatabaseConnection,
+  sql: string,
+  parameters: readonly LocalDatabaseValue[],
+) {
+  const { allAsync } = connection;
+
+  return allAsync === undefined
+    ? Effect.try(() => connection.prepare(sql).all(...parameters))
+    : Effect.tryPromise(() => allAsync(sql, parameters));
+}
 
 function inTransaction(connection: LocalDatabaseConnection, step: () => void): void {
   connection.exec("BEGIN IMMEDIATE;");
@@ -100,6 +126,37 @@ function appendedWritten(
   return answer.deleted;
 }
 
+const ROWS_WRITTEN_A_SLICE = 500;
+
+function rowsWritten(
+  connection: LocalDatabaseConnection,
+  kind: string,
+  slice: KeptAnswer["upserted"],
+): void {
+  inTransaction(connection, () => {
+    const { rowKept } = statementsOf(connection);
+
+    for (const { key, row } of slice) rowKept.run(kind, key, JSON.stringify(row));
+  });
+}
+
+const writtenInSlices = Effect.fnUntraced(function* (
+  connection: LocalDatabaseConnection,
+  answer: KeptAnswer,
+) {
+  const last = Math.max(0, answer.upserted.length - ROWS_WRITTEN_A_SLICE);
+
+  for (let at = 0; at < last; at += ROWS_WRITTEN_A_SLICE) {
+    const slice = answer.upserted.slice(at, Math.min(at + ROWS_WRITTEN_A_SLICE, last));
+    yield* Effect.try(() => rowsWritten(connection, answer.kind, slice));
+    yield* Effect.yieldNow;
+  }
+
+  yield* Effect.try(() =>
+    written(connection, { ...answer, upserted: answer.upserted.slice(last) }),
+  );
+});
+
 function written(connection: LocalDatabaseConnection, answer: KeptAnswer): void {
   const workspace = answer.workspace ?? NO_WORKSPACE;
   const cursor = answer.cursor === undefined ? null : JSON.stringify(answer.cursor);
@@ -131,48 +188,67 @@ interface StoredRead {
   readonly cursor: unknown;
 }
 
-function storedOf(connection: LocalDatabaseConnection, name: KeptName): StoredRead | undefined {
-  const workspace = name.workspace ?? NO_WORKSPACE;
+const storedOf = Effect.fnUntraced(function* (connection: LocalDatabaseConnection, name: KeptName) {
+  const named = [name.read, name.workspace ?? NO_WORKSPACE];
+  const stored = yield* decodeStoredReadRows(yield* rowsRead(connection, STORED_READ, named));
+  const [first] = stored;
 
-  const [stored] = decodeCursorRows(
-    connection
-      .prepare("SELECT cursor FROM cursor WHERE read = ? AND workspace = ?")
-      .all(name.read, workspace),
+  if (first === undefined) return undefined;
+
+  const cursor = yield* decodeCursor(first.cursor);
+
+  const keys = stored.flatMap(({ kind, key }) =>
+    kind === null || key === null ? [] : [{ kind, key }],
   );
 
-  if (stored === undefined) return undefined;
-
-  const keys = decodeHeldKeys(
-    connection
-      .prepare("SELECT kind, key FROM held WHERE read = ? AND workspace = ? ORDER BY position")
-      .all(name.read, workspace),
-  );
-
-  return { keys, cursor: stored.cursor ?? undefined };
-}
+  return { keys, cursor: cursor ?? undefined } satisfies StoredRead;
+});
 
 const LOAD_SLICE_KEYS = { FIRST: 32, FEWEST: 16, MOST: 4096 } as const;
 
 const SLICE_ROWS =
   "SELECT r.row AS row FROM json_each(?) AS j JOIN row AS r ON r.kind = json_extract(j.value, '$[0]') AND r.key = json_extract(j.value, '$[1]') ORDER BY j.key";
 
-function sliceLoaded(
-  sliceRows: LocalDatabaseStatement,
-  slice: StoredRead["keys"],
-  rows: unknown[],
-): number {
-  let characters = 0;
+interface Parsed {
+  readonly at: number;
+  readonly characters: number;
+}
 
-  for (const found of sliceRows.all(JSON.stringify(slice.map(({ kind, key }) => [kind, key])))) {
-    const text = found["row"];
+function parsedFrom(found: readonly LocalDatabaseRow[], from: number, rows: unknown[]): Parsed {
+  let characters = 0;
+  let at = from;
+
+  while (at < found.length && characters < PARSE_SLICE_CHARACTERS) {
+    const text = found[at]?.["row"];
 
     if (!Predicate.isString(text)) throw new TypeError("a kept row is not text");
     rows.push(JSON.parse(text));
     characters += text.length;
+    at += 1;
+  }
+
+  return { at, characters };
+}
+
+const sliceLoaded = Effect.fnUntraced(function* (
+  connection: LocalDatabaseConnection,
+  slice: StoredRead["keys"],
+  rows: unknown[],
+) {
+  const keys = JSON.stringify(slice.map(({ kind, key }) => [kind, key]));
+  const found = yield* rowsRead(connection, SLICE_ROWS, [keys]);
+  let at = 0;
+  let characters = 0;
+
+  while (at < found.length) {
+    yield* Effect.yieldNow;
+    const parsed = yield* Effect.try(() => parsedFrom(found, at, rows));
+    at = parsed.at;
+    characters += parsed.characters;
   }
 
   return characters;
-}
+});
 
 function nextSliceKeys(read: number, characters: number): number {
   const perKey = characters / Math.max(1, read);
@@ -185,19 +261,17 @@ const loadedFrom = Effect.fnUntraced(function* (
   connection: LocalDatabaseConnection,
   name: KeptName,
 ) {
-  const stored = yield* Effect.try(() => storedOf(connection, name));
+  const stored = yield* storedOf(connection, name);
 
   if (stored === undefined) return undefined;
 
-  const sliceRows = yield* Effect.try(() => connection.prepare(SLICE_ROWS));
   const rows: unknown[] = [];
   let at = 0;
   let size: number = LOAD_SLICE_KEYS.FIRST;
 
   while (at < stored.keys.length) {
-    if (at > 0) yield* Effect.yieldNow;
     const slice = stored.keys.slice(at, at + size);
-    const characters = yield* Effect.try(() => sliceLoaded(sliceRows, slice, rows));
+    const characters = yield* sliceLoaded(connection, slice, rows);
     at += slice.length;
     size = nextSliceKeys(slice.length, characters);
   }
@@ -206,9 +280,12 @@ const loadedFrom = Effect.fnUntraced(function* (
 });
 
 export function localRows(connection: LocalDatabaseConnection): RowsStore {
+  const writing = Semaphore.makeUnsafe(1);
+
   return {
     answered: (answer) =>
-      Effect.try(() => written(connection, answer)).pipe(
+      writtenInSlices(connection, answer).pipe(
+        writing.withPermits(1),
         Effect.catch((failure) =>
           Effect.logWarning(`the local rows of ${answer.read} were not written: ${failure._tag}`),
         ),

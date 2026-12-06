@@ -33,13 +33,10 @@ const LOG_END_PROPERTY = "--conversation-log-end";
 
 const NEAR_TOP_SCREENS = 1;
 
-/** The events only a reader gives a log: a wheel, a touch, a key, or a press on its scroller or scrollbar. */
 const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
-/** How long after the reader's wheel, touch, or scrolling key, or a scroll of theirs, a scroll is still theirs, as the scroll they started runs on. */
 const READER_SCROLL_MS = 500;
 
-/** The keys that scroll a log, as `VirtualRows` reads them. */
 const SCROLL_KEYS: ReadonlySet<string> = new Set([
   "ArrowUp",
   "ArrowDown",
@@ -50,13 +47,10 @@ const SCROLL_KEYS: ReadonlySet<string> = new Set([
   " ",
 ]);
 
-/** The keys that scroll a log toward its top. */
 const KEYS_TOWARD_TOP: ReadonlySet<string> = new Set(["PageUp", "Home", "ArrowUp"]);
 
-/** The main button of a pointer, the one that drags a scrollbar. */
 const MAIN_BUTTON = 0;
 
-/** Whether `target` takes typed words, where a key moves the caret rather than the log. */
 function typesWords(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
@@ -64,14 +58,6 @@ function typesWords(target: EventTarget | null): boolean {
   );
 }
 
-/**
- * The reader's own moves of a log (`useReaderMoves`): whether now is still
- * theirs, as a scroll that runs now is; taking the one read of older
- * messages their latest move licenses, where it is still theirs, the page
- * above the log's top only for a move toward it (`up`); and a door that
- * hears each move as it is made, saying whether it goes toward the log's
- * top.
- */
 interface ReaderMoves {
   readonly theirs: () => boolean;
   readonly take: (up: boolean) => boolean;
@@ -100,26 +86,11 @@ interface ConversationScroll {
   readonly hold: (rows: RefObject<VirtualRowsHandle | null>) => () => void;
   readonly onScroll: (event: UIEvent<HTMLDivElement>) => void;
   readonly reader: ReaderMoves;
-  /** Whether older messages stand above the log, which the reader reaches by moving it (`onNearTop`). */
   readonly older: boolean;
 }
 
 const ConversationContext = createContext<ConversationScroll | undefined>(undefined);
 
-/**
- * The reader's own moves of the log `list` holds: a wheel, a scrolling key
- * not typed into a field, a touch, or a press of the main button, as on its
- * scrollbar, each make the next moment theirs, and holding the button keeps
- * it theirs until it is let go however it goes (a context menu or the window
- * losing focus among them). Checking never extends it. Each move licenses at
- * most one read of older messages, by the log's top or a gap, spent as it
- * asks (`take`), so one move reads one page however fast pages land; and only
- * a move toward the top, or a press, as on the scrollbar, licenses the page
- * above the log's top, so a move away from it never reads one as the log's
- * own scroll moves up. Note
- * that time is read from `performance`, the clock every check reads alike,
- * whether an event or a page landing asks.
- */
 function useReaderMoves(list: RefObject<HTMLDivElement | null>): ReaderMoves {
   const at = useRef(Number.NEGATIVE_INFINITY);
   const pressed = useRef(false);
@@ -171,7 +142,6 @@ function useReaderMoves(list: RefObject<HTMLDivElement | null>): ReaderMoves {
 
     const keyed = (event: KeyboardEvent) => {
       if (typesWords(event.target) || !SCROLL_KEYS.has(event.key)) return;
-      // Note that Shift with Space scrolls up as Page Up does.
       moved(KEYS_TOWARD_TOP.has(event.key) || (event.key === " " && event.shiftKey));
     };
 
@@ -237,7 +207,6 @@ function useConversation(): ConversationScroll {
 export type ConversationProps = ComponentProps<"div"> & {
   list?: RefObject<HTMLDivElement | null> | undefined;
   onNearTop?: (() => void) | undefined;
-  /** Whether older messages stand above the log, which keeps its tab stop while a read of them is out; whether it reads them (`onNearTop`) where none is said. */
   older?: boolean | undefined;
   overEnd?: number | undefined;
   keys?: readonly string[] | undefined;
@@ -346,13 +315,11 @@ export function Conversation({
     [list, reader],
   );
 
-  // Note that the page above is read only as the reader moves toward it, never as the log opens, grows, or is measured, since a page laid above the rows drawn moves every one of them: a wheel turned up, a touch drawn down, or a key toward the top asks for it at once, which reaches it where the log stands too short to scroll.
   useEffect(
     () => reader.hear((towardTop) => (towardTop ? askOlder() : undefined)),
     [reader, askOlder],
   );
 
-  // Note that a scroll asks only while it is the reader's (`useReaderMoves`), so a row measured, a link brought in, or the log widening never reads the page above.
   const onScroll = useCallback(
     (event: UIEvent<HTMLDivElement>) => {
       const element = event.currentTarget;
@@ -451,7 +418,6 @@ export function ConversationContent({
   }, [className, log, sayLogEnd]);
 
   return (
-    // Note that the log takes a tab stop while older messages stand above it, so a reader on keys alone reaches them with Page Up even where it is too short to scroll, which a browser gives no stop of its own.
     <ScrollArea
       ref={list}
       role="log"
@@ -633,7 +599,6 @@ export function ConversationGap({
   const reach = useRef(onReach);
   reach.current = onReach;
 
-  // Note that a gap is read once where it stands (`at`), and only while the reader moves the log (`useReaderMoves`), so a page landing inside it, which moves it, reads the next one only on the reader's next move, never as a chain from one.
   useEffect(() => {
     const box = list.current;
     const element = gap.current;

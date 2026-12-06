@@ -12,28 +12,98 @@ onFlowComplete:
           clearState: true
           arguments:
             fixture: inbox
-      - extendedWaitUntil:
-          visible: "Recorded the invite flow"
-          timeout: 30000
-      - setOrientation: LANDSCAPE_LEFT
-      - waitForAnimationToEnd
-      - takeScreenshot: sidebar-landscape
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Home
-      - tapOn: "Weekly digest email"
-      - assertVisible: "Created by .*"
+            TAB: Inbox
+      - extendedWaitUntil:
+          visible: "(Show|Hide) Sidebar"
+          timeout: 30000
+      - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd
-      - takeScreenshot: sidebar-task-picked
-      - tapOn:
-          text: "Pinned"
-          index: 0
+      - runFlow:
+          file: subflows/show-sidebar.yaml
+      - extendedWaitUntil:
+          visible:
+            id: "place-row"
+            text: "Tasks"
+          timeout: 30000
+      - assertVisible:
+          id: "place-row"
+          text: "Search"
+      - assertVisible:
+          id: "place-row"
+          text: "Inbox"
+      - assertVisible:
+          id: "place-row"
+          text: "Automations"
+      - assertNotVisible:
+          id: "place-row"
+          text: "Agents"
+      - assertVisible:
+          id: "task-row"
+          text: "Chief of Staff"
+      - assertVisible: "Pinned(, [0-9]+)?"
       - waitForAnimationToEnd
-      - takeScreenshot: sidebar-pinned-folded
+      - takeScreenshot: sidebar-landscape
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Managers"
+            ROW_ID: "none"
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Release manager"
+      - waitForAnimationToEnd
+      - takeScreenshot: sidebar-managers
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Settings"
+            ROW_ID: "place-row"
+      - assertVisible:
+          id: "place-row"
+          text: "Ada Lovelace"
+      - takeScreenshot: sidebar-foot
       - tapOn:
-          text: "Pinned"
-          index: 0
+          id: "place-row"
+          text: "Settings"
+      - extendedWaitUntil:
+          visible:
+            id: "settings-.*"
+          timeout: 10000
+      - takeScreenshot: sidebar-settings
+      - runFlow:
+          file: subflows/close-sheet.yaml
+      - extendedWaitUntil:
+          notVisible:
+            id: "settings-.*"
+          timeout: 5000
+      - tapOn:
+          id: "place-row"
+          text: "Ada Lovelace"
+      - extendedWaitUntil:
+          visible: ".*Signed in with GitHub.*"
+          timeout: 10000
+      - runFlow:
+          file: subflows/close-sheet.yaml
+      - extendedWaitUntil:
+          notVisible: ".*Signed in with GitHub.*"
+          timeout: 5000
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Managers"
+            DIRECTION: UP
+            ROW_ID: "none"
+      - tapOn: "Managers(, [0-9]+)?"
+      - waitForAnimationToEnd
+      - assertNotVisible:
+          id: "task-row"
+          text: "Release manager"
+      - takeScreenshot: sidebar-managers-folded
+      - tapOn: "Managers(, [0-9]+)?"
       - waitForAnimationToEnd
       - setOrientation: PORTRAIT
       - waitForAnimationToEnd

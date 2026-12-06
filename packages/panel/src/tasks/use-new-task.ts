@@ -1,5 +1,10 @@
 import { FAILURE_REASON, type Failure } from "@repo/features/failure-remedy";
-import type { CatalogModel, MacOffer } from "@repo/features/models-wire";
+import {
+  type CatalogModel,
+  type MacOffer,
+  pickableMacs,
+  type TeammateMac,
+} from "@repo/features/models-wire";
 import { SENTRY_SEND_SPAN } from "@repo/features/sentry-tracing";
 import type { TaskStanding } from "@repo/features/task-wire";
 import { startFailureNote } from "@repo/features/tasks-model";
@@ -86,13 +91,17 @@ export interface NewTask {
   repositoriesIn: (workspaceId: string | undefined) => RepositoryChooser;
   models: readonly CatalogModel[] | undefined;
   devices: readonly MacOffer[] | undefined;
+  teammateMacs: readonly TeammateMac[] | undefined;
   modelsFailed: boolean;
   readModels: () => void;
 }
 
 export interface NewTaskDoors {
   readonly workspaceId: string | undefined;
-  readonly agents: Pick<AgentsControl, "models" | "macs" | "modelsFailed" | "readModels">;
+  readonly agents: Pick<
+    AgentsControl,
+    "models" | "macs" | "teammateMacs" | "modelsFailed" | "readModels"
+  >;
   readonly modelsRead: ModelsRead;
 }
 
@@ -108,13 +117,16 @@ export function useNewTask(doors: NewTaskDoors): NewTaskTab {
     useQuery({ ...appStateQuery, select: selectListedWorkspaces }).data ?? NO_WORKSPACES;
 
   const repositoriesIn = useRepositoriesIn();
+  const macs = agents.macs;
+  const devices = useMemo(() => (macs === undefined ? undefined : pickableMacs(macs)), [macs]);
 
   const newTask: NewTask = {
     workspaces,
     workspaceId: doors.workspaceId,
     repositoriesIn,
     models: agents.models,
-    devices: agents.macs,
+    devices,
+    teammateMacs: agents.teammateMacs,
     modelsFailed: agents.modelsFailed,
     readModels: agents.readModels,
   };

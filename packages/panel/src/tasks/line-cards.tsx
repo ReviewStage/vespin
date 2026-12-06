@@ -34,7 +34,7 @@ import type {
   SuggestedBy,
   ThreadLineMetadata,
 } from "@repo/wire";
-import { createContext, type ReactNode, useContext, useMemo } from "react";
+import { type ReactNode, useContext, useMemo } from "react";
 import { PLAN_BODY_LAYOUT, Plan, PlanContent, PlanHeader, PlanIcon } from "../ai-elements/plan.js";
 import { CheckList, CheckRow } from "./agent-pull-request-tab.js";
 import { FileTypeIcon } from "./file-type-icon.js";
@@ -42,13 +42,12 @@ import { ChipOrLink, linkChip, type MentionDoors } from "./mention-chip.js";
 import { ReviewBadge } from "./pull-request-people.js";
 import { EntryPictures, usePictureDrawer } from "./pull-request-pictures.js";
 import { useMentionDoors } from "./task-mentions.js";
+import { TranscriptAgent } from "./transcript-agent.js";
 import { type GitHubPictureDrawer, GitHubWords } from "./transcript-blocks.js";
 
 function leadOf(lead: LineLead, received: boolean): string {
   return received ? lead.AFTER_NAME : lead.OWN;
 }
-
-export const TranscriptAgent = createContext<string | undefined>(undefined);
 
 function threadLink(
   agentId: string | undefined,

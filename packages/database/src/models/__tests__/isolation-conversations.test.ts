@@ -1,13 +1,3 @@
-/**
- * isolation-conversations.test.ts -- an agent's conversation and its lines, which no account outside its reach reads or writes.
- *
- * Over a real dialect, an agent's conversation, its lines, transcript, pictures, and queue, reach
- * none but the account, member, or workspace they belong to: each case
- * writes as one synthetic account and reads, changes, or deletes as
- * another, a teammate, or an outsider. The cases share one PGlite, so each
- * opens its own accounts and workspaces and never reads a table whole.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "@effect/vitest";
@@ -33,6 +23,7 @@ import { conversations, messages, turns } from "../../schemas/storage.js";
 import {
   CONVERSATION_KIND,
   CONVERSATION_RUNTIME,
+  type ConversationKind,
   MESSAGE_SENDER,
 } from "../../storage-vocabulary.js";
 import { getTestDB, openAccount, startTask } from "../../testing/index.js";
@@ -109,12 +100,6 @@ it.layer(getTestDB())(
 
       const WORDS = [{ type: "text", text: "Words." }] as const;
 
-      /**
-       * The rows the count reads: a carry-on line, a line of the developer's, the
-       * agent's own answer, which a turn of its own writes, and a turn's row that
-       * holds only the notice of a usage limit, as a harness out of its plan writes
-       * before the model is ever called.
-       */
       const LINE = {
         CARRY_ON: {
           role: MESSAGE_ROLE.USER,
@@ -143,7 +128,6 @@ it.layer(getTestDB())(
         },
       } as const;
 
-      /** One row of the agent's conversation at the place given. */
       const written = (
         agent: { readonly userId: string; readonly conversationId: string },
         seq: number,
@@ -186,12 +170,10 @@ it.layer(getTestDB())(
             const agent = yield* openAgent(owner);
             const target = { userId: owner, conversationId: agent.conversationId };
 
-            // Before the agent ever answered, every carry-on counts.
             yield* written(agent, 1, LINE.TYPED);
             yield* written(agent, 2, LINE.CARRY_ON);
             assert.equal(yield* carryOnsUnanswered(target), 1);
 
-            // Its answer resets the count; the developer's own line counts for nothing.
             yield* written(agent, 3, LINE.ANSWER);
             assert.equal(yield* carryOnsUnanswered(target), 0);
             yield* written(agent, 4, LINE.CARRY_ON);
@@ -230,7 +212,6 @@ it.layer(getTestDB())(
           return Option.getOrThrow(started).agent.id;
         });
 
-      /** The instant the member's mark of the agent reads through and whether it stands marked unread by hand, or none where they never looked. */
       const markOf = (userId: string, agentId: string) =>
         Effect.gen(function* () {
           const db = yield* Database;
@@ -265,7 +246,6 @@ it.layer(getTestDB())(
     });
 
     describe("an agent's queue", () => {
-      /** An account holding one agent. */
       const openAccount = Effect.gen(function* () {
         const db = yield* Database;
         const userId = `user-${randomUUID()}`;
@@ -327,7 +307,6 @@ it.layer(getTestDB())(
             Option.isNone(yield* claimQueuedMessage(other.userId, owner.agentId, theirs.id)),
           );
 
-          // Nothing the other account tried moved the queue on: its revision is the owner's two changes.
           assert.deepEqual(Option.getOrThrow(yield* readAgentQueue(owner.userId, owner.agentId)), {
             messages: [theirs],
             paused: { because: QUEUE_PAUSE.STOPPED, refusal: undefined },
@@ -349,13 +328,11 @@ it.layer(getTestDB())(
         message: { role: "user", content: uuid },
       });
 
-      /** A key's whole transcript as the account reads it, none read as no entries. */
       const loaded = (userId: string, conversationId: string, key: typeof MAIN | typeof SUBAGENT) =>
         loadSessionEntries(userId, conversationId, key).pipe(
           Effect.map(Option.getOrElse(() => [])),
         );
 
-      /** A key's transcript read page by page from its first, each page's entries in its own list. */
       const paged = (
         userId: string,
         conversationId: string,
@@ -382,7 +359,6 @@ it.layer(getTestDB())(
           return pages;
         });
 
-      /** An account of its own with an agent of its own, by the agent's conversation. */
       const openAgent = Effect.gen(function* () {
         const userId = `user-${randomUUID()}`;
         yield* Effect.flatMap(Database, (db) =>
@@ -428,7 +404,6 @@ it.layer(getTestDB())(
             const owner = yield* openAgent;
             const other = yield* openAgent;
 
-            // Note that each entry of three megabytes holds more than a page's bytes alone, though far fewer than its count.
             const large = ["a", "b", "c"].map((uuid) => ({
               ...entry(uuid),
               toolOutput: uuid.repeat(3 * 1024 * 1024),
@@ -446,7 +421,6 @@ it.layer(getTestDB())(
     });
 
     describe("a conversation's pictures", () => {
-      /** A synthetic picture, its bytes told apart by `mark` and uploaded afresh under a new id each time it is handed in; the store keeps what it is handed and sniffs nothing. */
       function picture(mark: number): PictureToKeep {
         const id = randomUUID();
 
@@ -547,7 +521,6 @@ it.layer(getTestDB())(
 
       type Target = Effect.Success<typeof openConversation>;
 
-      /** A turn queued at the instant given, settled. */
       const turnAt = (target: Target, at: number) =>
         Effect.gen(function* () {
           const db = yield* Database;
@@ -563,7 +536,6 @@ it.layer(getTestDB())(
           return id;
         });
 
-      /** A row of the conversation at the sequence given, by the role and turn given; answers its id. */
       const rowAt = (
         target: Target,
         seq: number,
@@ -591,7 +563,6 @@ it.layer(getTestDB())(
           return id;
         });
 
-      /** Two answered lines and a third awaiting its turn. */
       const threeLines = (target: Target) =>
         Effect.gen(function* () {
           const first = yield* turnAt(target, 1_000);
@@ -605,7 +576,6 @@ it.layer(getTestDB())(
           return { first, firstLine, second, secondLine, answer };
         });
 
-      /** What stands of the conversation: its rows' sequences, its turns, and how it is marked. */
       const standing = (target: Target) =>
         Effect.gen(function* () {
           const db = yield* Database;
@@ -672,7 +642,6 @@ it.layer(getTestDB())(
           return id;
         });
 
-      /** A developer's line no turn owns, written at `at` where given. */
       const writeLine = (userId: string, conversationId: string, seq: number, at = new Date()) =>
         Database.use((db) =>
           db.insert(messages).values({
@@ -738,7 +707,6 @@ it.layer(getTestDB())(
               ),
               [],
             );
-            // A read on from a place answers the oldest rows at or above it, oldest first.
             assert.deepEqual(
               seqsOf(yield* listMessagesFrom(owner, conversation, {}, 2, 2)),
               [2, 3],
@@ -782,7 +750,6 @@ it.layer(getTestDB())(
     describe("native call keys", () => {
       const WINDOW_MS = 10 * 60_000;
 
-      /** A new account with a coding agent's conversation of its own, answering both ids. */
       const openConversation = Effect.gen(function* () {
         const userId = `user-${randomUUID()}`;
         yield* Database.use((db) =>
@@ -824,7 +791,6 @@ it.layer(getTestDB())(
       const openConversation = Effect.gen(function* () {
         const db = yield* Database;
         const userId = `user-${randomUUID()}`;
-        // Note that each agent's runner holds a digest of its own, which the store keeps unique.
         const digest = randomUUID();
         yield* db
           .insert(user)
@@ -848,7 +814,6 @@ it.layer(getTestDB())(
         return { userId, conversationId: agent.conversationId, agentId: agent.id, digest };
       });
 
-      /** What the conversation's projection reads as now, saving nothing. */
       const readBack = (target: { userId: string; conversationId: string; digest: string }) =>
         withNativeProjection(target, target.digest, (held) => Effect.succeed({ result: held }));
 
@@ -925,7 +890,6 @@ it.layer(getTestDB())(
 
       const LIMIT = 50;
 
-      /** An account holding one agent. */
       const openAccount = Effect.gen(function* () {
         const db = yield* Database;
         const userId = `user-${randomUUID()}`;
@@ -950,7 +914,6 @@ it.layer(getTestDB())(
         return { userId, agentId: agent.id, conversationId: agent.conversationId };
       });
 
-      /** A developer's line to the agent written as its send writes it, with the turn it awaits, under the line id it is queued for the runner by. */
       const lineSent = (account: { userId: string; conversationId: string }, clientKey: string) =>
         Effect.gen(function* () {
           const writer = yield* storeWriter({ tools: {} });
@@ -963,7 +926,6 @@ it.layer(getTestDB())(
           return sentLineId(clientKey);
         });
 
-      /** The texts a launch reads past its cursor. */
       const textsPast = (userId: string, agentId: string, launch: number, after = 0) =>
         Effect.map(runnerLinesPast(userId, agentId, { launch, after, limit: LIMIT }), (lines) =>
           lines.map((line) => line.text),
@@ -990,7 +952,6 @@ it.layer(getTestDB())(
           assert.ok(Option.isNone(foreign));
           assert.deepEqual(yield* textsPast(other.userId, owner.agentId, LAUNCH.FIRST), []);
           yield* acceptRunnerLine(other.userId, owner.agentId, lineId);
-          // The next launch is the session's, recorded in the agent's mode, as a sandbox's is before its runner reads.
           const sessionId = randomUUID();
           const target = { userId: owner.userId, conversationId: owner.conversationId };
           assert.equal(yield* claimRuntimeSession(target, sessionId, new Date(0)), true);
@@ -1009,12 +970,11 @@ it.layer(getTestDB())(
     });
 
     describe("the store writer's awaiting lines", () => {
-      /** The one tool the turn calls, whose input and output the journal takes as they come. */
       const TOOLS = {
         bash: wireValidatedTool("Runs a command.", Schema.Struct({ command: Schema.String })),
       };
 
-      const openConversation = (kind: (typeof CONVERSATION_KIND)[keyof typeof CONVERSATION_KIND]) =>
+      const openConversation = (kind: ConversationKind) =>
         Effect.gen(function* () {
           const db = yield* Database;
           const userId = `user-${randomUUID()}`;
@@ -1038,7 +998,6 @@ it.layer(getTestDB())(
               { text: "Draft the plan.", clientKey: "plan", sender: { kind: MESSAGE_SENDER.APP } },
               Effect.succeed(true),
             );
-            // The launch fails after the line was written, as the service writes it: the turn the line queued settled failed.
             yield* TestClock.adjust(Duration.seconds(1));
             yield* settleRunnerLostTurns(writer, target.conversationId, 1000, "the sandbox failed");
             const handed: string[] = [];

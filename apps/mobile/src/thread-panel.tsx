@@ -29,7 +29,7 @@ import { ManagerThread } from "./screens/manager-thread-screens.js";
 import { APP_SIDEBAR } from "./sidebar-shown.js";
 import { OwnTabContext, tabGroupOf, useOnOwnTab, useOwnTab } from "./tab-route.js";
 
-const THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
+const THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
 const NO_PAGE: StandingPage = { pathname: "", tab: undefined };
 
@@ -143,6 +143,12 @@ export function ThreadPanel() {
       </OwnTabContext>
     </SafeAreaProvider>
   );
+}
+
+export function useInspectorThread(agentId: string): string | undefined {
+  const open = use(ThreadPanelContext)?.open;
+
+  return open?.agentId === agentId ? open.root : undefined;
 }
 
 export function useOpenChatThread(agentId: string): (root: string) => void {

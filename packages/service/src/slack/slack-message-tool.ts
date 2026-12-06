@@ -37,7 +37,7 @@ import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import type { SlackBot, SlackMessage, SlackUpload, SlackWorkspaceBot } from "./slack-bot.js";
 import { slackClipped, slackMarkdownBlock } from "./slack-markdown.js";
-import { reachChannel, reachSlack, SLACK_USE, type SlackReach, slackAsker } from "./slack-reach.js";
+import { reachChannel, reachSlack, SLACK_USE, type SlackReach } from "./slack-reach.js";
 import { slackSenderOf } from "./slack-sender.js";
 
 const SLACK_MESSAGE_CHARS = 4_000;
@@ -204,7 +204,7 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
 
     posted = yield* bot.dm(userId, content, input.thread);
   } else {
-    keptFor = yield* slackAsker(reach);
+    keptFor = reach.agent.userId;
     const current = Option.getOrUndefined(reach.thread);
     const named = input.channel ?? current?.channelId;
 

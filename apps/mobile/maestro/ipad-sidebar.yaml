@@ -1,0 +1,170 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+onFlowComplete:
+  - setOrientation: PORTRAIT
+---
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+      - extendedWaitUntil:
+          visible: "(Show|Hide) Sidebar"
+          timeout: 30000
+      - setOrientation: LANDSCAPE_LEFT
+      - waitForAnimationToEnd
+      - runFlow:
+          file: subflows/show-sidebar.yaml
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Release manager"
+      - tapOn:
+          id: "task-row"
+          text: "Release manager"
+      - extendedWaitUntil:
+          visible: "Left before it ships.*"
+          timeout: 30000
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertVisible:
+          id: "place-row"
+          text: "Tasks"
+      - assertNotVisible:
+          id: "BackButton"
+      - assertNotVisible: "No agent selected"
+      - takeScreenshot: ipad-sidebar-agent
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Fix ledger rounding"
+      - tapOn:
+          id: "task-row"
+          text: "Fix ledger rounding"
+      - extendedWaitUntil:
+          visible: "Rounding is settled.*"
+          timeout: 30000
+      - assertNotVisible: "No agent selected"
+      - longPressOn:
+          id: "task-row"
+          text: "Fix ledger rounding"
+      - tapOn: "Archive"
+      - tapOn: "Archive agent"
+      - extendedWaitUntil:
+          visible: "No agent selected"
+          timeout: 10000
+      - assertNotVisible: "Rounding is settled.*"
+      - waitForAnimationToEnd
+      - takeScreenshot: ipad-sidebar-agent-archived
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Tasks
+      - extendedWaitUntil:
+          visible: "Search tasks"
+          timeout: 20000
+      - assertVisible: "Weekly digest email"
+      - assertNotVisible: "No task selected"
+      - assertNotVisible: "Left before it ships.*"
+      - assertVisible:
+          id: "place-row"
+          text: "Tasks"
+      - waitForAnimationToEnd
+      - takeScreenshot: ipad-sidebar-tasks
+      - tapOn: "Weekly digest email"
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 20000
+      - assertVisible:
+          id: "BackButton"
+      - waitForAnimationToEnd
+      - takeScreenshot: ipad-sidebar-task-pushed
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible: "Search tasks"
+          timeout: 10000
+      - assertNotVisible: "Created by .*"
+      - takeScreenshot: ipad-sidebar-task-back
+      - tapOn: "Weekly digest email"
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 20000
+      - tapOn:
+          id: "place-row"
+          text: "Tasks"
+      - extendedWaitUntil:
+          visible: "Search tasks"
+          timeout: 10000
+      - assertNotVisible: "Created by .*"
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Automations
+      - extendedWaitUntil:
+          visible: "Runs.*"
+          timeout: 20000
+      - assertNotVisible: "No automation selected"
+      - waitForAnimationToEnd
+      - takeScreenshot: ipad-sidebar-automations
+      - scrollUntilVisible:
+          element: "Create with an agent"
+          direction: DOWN
+      - tapOn: "Create with an agent"
+      - extendedWaitUntil:
+          visible:
+            id: "composer-field"
+          timeout: 20000
+      - assertVisible: "Make me an automation that.*"
+      - assertVisible:
+          id: "task-row"
+          text: "Chief of Staff"
+      - assertNotVisible:
+          id: "BackButton"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: ipad-sidebar-chief-ask
+      - swipe:
+          start: "65%, 20%"
+          end: "65%, 90%"
+          duration: 800
+      - waitForAnimationToEnd
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Release manager"
+      - tapOn:
+          id: "task-row"
+          text: "Release manager"
+      - extendedWaitUntil:
+          visible: "Left before it ships.*"
+          timeout: 30000
+      - setOrientation: PORTRAIT
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertVisible: "Left before it ships.*"
+      - assertNotVisible:
+          id: "place-row"
+          text: "Tasks"
+      - takeScreenshot: ipad-sidebar-portrait
+      - runFlow:
+          file: subflows/show-sidebar.yaml
+      - assertVisible: "Hide Sidebar"
+      - assertVisible:
+          id: "place-row"
+          text: "Tasks"
+      - waitForAnimationToEnd
+      - takeScreenshot: ipad-sidebar-portrait-overlay
+      - tapOn:
+          id: "place-row"
+          text: "Tasks"
+      - extendedWaitUntil:
+          visible: "Search tasks"
+          timeout: 20000
+      - assertNotVisible: "Hide Sidebar"
+      - waitForAnimationToEnd
+      - takeScreenshot: ipad-sidebar-portrait-tasks

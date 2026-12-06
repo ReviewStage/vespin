@@ -1,17 +1,33 @@
-import { SETUP_AUDIENCE, type SetupAudience } from "./setup-place.js";
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import { SETUP_AUDIENCE, type SetupAudience, type SetupPlace } from "./setup-place.js";
 
 export const SETUP_STEP = {
   WELCOME: "welcome",
   SURVEY: "survey",
+  JOINING: "joining",
   TEAM: "team",
   AGENT: "agent",
   GITHUB: "github",
   TOOLS: "tools",
+  PERMISSIONS: "permissions",
 } as const;
 
 export type SetupStep = (typeof SETUP_STEP)[keyof typeof SETUP_STEP];
 
-// Note that the survey comes first for every audience, because asked after Just me or With my team it stood between choosing a team and setting it up.
+const SETUP_START: SetupPlace = { audience: SETUP_AUDIENCE.ME, at: 0 };
+
+const INVITED_STEP_OF: Partial<Record<SetupStep, SetupStep>> = {
+  [SETUP_STEP.WELCOME]: SETUP_STEP.JOINING,
+};
+
+type JoinedReading = Pick<Workspace, "personal" | "role">;
+
+export function setupStepsOn(audience: SetupAudience, onMac: boolean): readonly SetupStep[] {
+  const steps = setupSteps(audience);
+
+  return onMac ? [...steps, SETUP_STEP.PERMISSIONS] : steps;
+}
+
 export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
   switch (audience) {
     case SETUP_AUDIENCE.TEAM:
@@ -24,7 +40,7 @@ export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
         SETUP_STEP.TOOLS,
       ];
     case SETUP_AUDIENCE.INVITED:
-      return [SETUP_STEP.SURVEY, SETUP_STEP.AGENT];
+      return [SETUP_STEP.JOINING, SETUP_STEP.SURVEY, SETUP_STEP.AGENT];
     case SETUP_AUDIENCE.ME:
       return [
         SETUP_STEP.SURVEY,
@@ -34,6 +50,46 @@ export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
         SETUP_STEP.TOOLS,
       ];
   }
+}
+
+export function setupAtOf(place: SetupPlace, onMac = false): number {
+  return Math.min(Math.max(place.at, 0), setupStepsOn(place.audience, onMac).length - 1);
+}
+
+export function joinedTeamOf<Listed extends JoinedReading>(
+  workspaces: readonly Listed[],
+): Listed | undefined {
+  return workspaces.find(
+    (workspace) => workspace.personal !== true && workspace.role !== WORKSPACE_ROLE.OWNER,
+  );
+}
+
+export function setupInvitedOf(
+  workspaces: readonly JoinedReading[],
+  readFailed: boolean,
+): boolean | undefined {
+  if (workspaces.length === 0) return readFailed ? false : undefined;
+
+  return joinedTeamOf(workspaces) !== undefined;
+}
+
+export function setupPlaceOf(
+  kept: SetupPlace | undefined,
+  workspaces: readonly JoinedReading[],
+): SetupPlace {
+  const place = kept ?? SETUP_START;
+  const own = place.audience !== SETUP_AUDIENCE.ME || place.team !== undefined;
+
+  if (own || joinedTeamOf(workspaces) === undefined) return place;
+  const invited = setupSteps(SETUP_AUDIENCE.INVITED);
+
+  const passed = setupSteps(place.audience)
+    .slice(0, setupAtOf(place))
+    .map((step) => INVITED_STEP_OF[step] ?? step);
+
+  const next = invited.findIndex((step) => !passed.includes(step));
+
+  return { audience: SETUP_AUDIENCE.INVITED, at: next < 0 ? invited.length - 1 : next };
 }
 
 export const SETUP_GATE = {

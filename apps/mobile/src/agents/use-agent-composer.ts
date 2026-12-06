@@ -1,3 +1,4 @@
+import { runsGoal } from "@repo/features/agent-goal-model";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import {
   pausedWords,
@@ -13,6 +14,7 @@ import {
   STOP_NOTHING_YET,
 } from "@repo/features/agent-refusal-words";
 import { editSendAsk } from "@repo/features/agent-rewind-model";
+import { teammateStarter } from "@repo/features/agent-starter";
 import { agentAtWork, offersStop, queuedMayGoNow, turnUnderWay } from "@repo/features/agent-status";
 import {
   AGENT_CALL_FAILURE,
@@ -29,6 +31,7 @@ import {
 } from "@repo/features/agent-wire";
 import { PRODUCT_KEY_SURFACE } from "@repo/features/analytics";
 import type { DraftEnd } from "@repo/features/inbox-draft";
+import { chiefWordsLaid } from "@repo/features/ios-chief-ask-link";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import {
   QUEUE_EDIT_SEND,
@@ -37,8 +40,8 @@ import {
   queueEditLeft,
 } from "@repo/features/queue-edit-model";
 import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
+import { SLASH_COMMAND } from "@repo/features/slash-command";
 import { type SuggestionSendResult, suggestedWords } from "@repo/features/suggestion-model";
-import { controlsQueue } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppTranscript } from "@repo/host/app-state";
 import {
@@ -66,9 +69,10 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-attached-pictures.js";
 import { useComposerPills } from "../use-composer-pills.js";
-import { type SkillsOffered, useSkillOffer } from "../use-skill-offer.js";
+import { ranTypedCommand, type SkillCommands } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
-import { keepDraft, keepThreadPictures, keptDraft, keptThreadPictures } from "./composer-drafts.js";
+import { useChiefAskLaid } from "./chief-ask.js";
+import { keepDraft, keepPictures, keptDraft, keptPictures } from "./composer-drafts.js";
 import { suggestionGone } from "./use-suggestions.js";
 
 const PLACEHOLDER = "Send a follow-up";
@@ -138,7 +142,6 @@ export interface AgentComposer {
   readonly cancelEdit: ((id: string) => void) | undefined;
   readonly saving: ComposerSaving | undefined;
   readonly note: string | undefined;
-  readonly skills: SkillsOffered | undefined;
   readonly pills: ComposerPills;
   readonly editMessage: (line: MessageEdit) => void;
   readonly cancelMessageEdit: (() => void) | undefined;
@@ -194,6 +197,8 @@ export function useAgentComposer(
   onMessage?: (taken: Promise<boolean>) => void,
   offered?: SuggestedSend | undefined,
   thread?: string | undefined,
+  draftAs: string | undefined = thread,
+  openModels?: (() => void) | undefined,
 ): AgentComposer {
   const acts = useHostActs();
   const write = useWrite();
@@ -204,8 +209,8 @@ export function useAgentComposer(
   });
 
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const [words, setWords] = useState(() => keptDraft(agentId, thread)?.words ?? "");
-  const [laidFor, setLaidFor] = useState(() => keptDraft(agentId, thread)?.laidFor);
+  const [words, setWords] = useState(() => keptDraft(agentId, draftAs)?.words ?? "");
+  const [laidFor, setLaidFor] = useState(() => keptDraft(agentId, draftAs)?.laidFor);
 
   const [editing, setEditing] = useState<EditStash | undefined>(undefined);
   const [rewriting, setRewriting] = useState<Rewriting | undefined>(undefined);
@@ -216,10 +221,10 @@ export function useAgentComposer(
   useEffect(() => {
     keepDraft(
       agentId,
-      thread,
+      draftAs,
       ownWords === "" && laidFor === undefined ? undefined : { words: ownWords, laidFor },
     );
-  }, [agentId, thread, ownWords, laidFor]);
+  }, [agentId, draftAs, ownWords, laidFor]);
 
   if (offered !== undefined && offered.key !== laidFor) {
     setLaidFor(offered.key);
@@ -243,16 +248,26 @@ export function useAgentComposer(
     editingNow.current = editing;
   }, [editing]);
 
-  const pictures = useAttachedPictures(
-    setNote,
-    undefined,
-    undefined,
-    thread === undefined
-      ? undefined
-      : {
-          held: keptThreadPictures(agentId, thread),
-          keep: (held) => keepThreadPictures(agentId, thread, held),
-        },
+  const stashed = editing ?? rewriting;
+
+  const pictures = useAttachedPictures(setNote, undefined, undefined, {
+    held: keptPictures(agentId, draftAs),
+    keep: (held) => keepPictures(agentId, draftAs, stashed?.pictures ?? held),
+  });
+
+  const ownDraftShown = editing === undefined && rewriting === undefined;
+
+  useChiefAskLaid(
+    agentId,
+    thread === undefined && ownDraftShown,
+    (ask) => {
+      const asked = ask.words;
+
+      if (asked !== undefined) setWords((typed) => chiefWordsLaid(typed, asked));
+
+      if (ask.pictures !== undefined && ask.pictures.length > 0) pictures.drop(ask.pictures, 0);
+    },
+    () => setFocusAsk((count) => count + 1),
   );
 
   const [stopping, setStopping] = useState(false);
@@ -269,9 +284,7 @@ export function useAgentComposer(
       read: transcript?.word !== undefined || transcript?.failure !== undefined,
     });
 
-  const reachesQueue =
-    agent?.runtime !== undefined &&
-    controlsQueue({ starterId: agent.startedBy?.userId, machine: agent.machine }, readerId);
+  const reachesQueue = agent?.runtime !== undefined;
 
   const sendQueues = suggested === undefined && writing && enterQueues && reachesQueue;
 
@@ -282,13 +295,56 @@ export function useAgentComposer(
   const { data: chatHeld } = useQuery({ ...appStateQuery, select: chatSelect });
   const chatSending = chatHeld?.rows?.sending;
   const taskId = agent?.taskId ?? undefined;
-  const skills = useSkillOffer(words, setWords, taskId === undefined ? undefined : { taskId });
+
+  const [clearing, setClearing] = useState(false);
+  const editingLine = editing !== undefined || rewriting !== undefined;
+  const teammate = teammateStarter(agent?.startedBy, readerId) !== undefined;
+
+  const session =
+    thread === undefined &&
+    !chat &&
+    suggested === undefined &&
+    agent?.runtime !== undefined &&
+    !teammate &&
+    !editingLine;
+
+  const reachesModel = openModels !== undefined && !editingLine;
+  const reachesGoal = runsGoal(agent?.runtime) && session;
+
+  const commands = useMemo(
+    (): SkillCommands => ({
+      reach: { model: reachesModel, session, goal: reachesGoal },
+      onRun: (name) => {
+        if (name === SLASH_COMMAND.MODEL) return openModels?.();
+
+        if (name !== SLASH_COMMAND.CLEAR && name !== SLASH_COMMAND.NEW) return;
+        setNote(undefined);
+        setClearing(true);
+        write(() => acts[ACT_KIND.AGENTS_CLEAR]({ agentId }).finally(() => setClearing(false)), {
+          went: BUZZ.SUCCESS,
+          refused: (answer) =>
+            "failure" in answer ? messageFailureWords(answer.failure) : undefined,
+          unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          inPlace: setNote,
+        });
+      },
+    }),
+    [reachesModel, session, reachesGoal, openModels, write, acts, agentId],
+  );
 
   const pills = useComposerPills(
     { words, onWords: setWords, pictures },
-    { workspaceId: agent?.workspaceId, taskId, agentId, repository: agent?.repository },
-    skills === undefined,
+    {
+      workspaceId: agent?.workspaceId,
+      taskId,
+      agentId,
+      repository: agent?.repository,
+      apps: true,
+      servers: true,
+    },
+    taskId === undefined ? undefined : { taskId },
     thread === undefined ? PRODUCT_KEY_SURFACE.AGENT : PRODUCT_KEY_SURFACE.THREAD_REPLY,
+    commands,
   );
 
   const mounted = useRef(true);
@@ -345,6 +401,10 @@ export function useAgentComposer(
   const send = (typed: string): boolean => {
     if (editing !== undefined) return sendEdit(QUEUE_EDIT_SEND.SAVE, typed);
 
+    if (clearing) return false;
+
+    if (rewriting === undefined && ranTypedCommand(typed, commands)) return true;
+
     if (rewriting !== undefined) {
       if (rewriting.line.cuts && typed.trim() !== "") {
         setAskingEdit(true);
@@ -365,6 +425,8 @@ export function useAgentComposer(
 
       return false;
     }
+
+    if (pictures.reading) return false;
 
     const held = pictures.take();
 
@@ -864,7 +926,7 @@ export function useAgentComposer(
       setWords(typed);
       setNote(undefined);
     },
-    sendable: pictures.files !== undefined,
+    sendable: pictures.files !== undefined && !clearing,
     send,
     attach: takesFiles ? pictures.attach : undefined,
     dropPictures: takesFiles ? pictures.drop : undefined,
@@ -911,7 +973,6 @@ export function useAgentComposer(
             onSteer: queuedGoes ? (typed) => sendEdit(QUEUE_EDIT_SEND.STEER, typed) : undefined,
           },
     note,
-    skills,
     pills,
     editMessage,
     cancelMessageEdit: rewriting === undefined ? undefined : () => giveBackRewritten(rewriting),

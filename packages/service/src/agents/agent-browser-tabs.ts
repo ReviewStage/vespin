@@ -27,7 +27,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { controlsAgent, reachedAgentById } from "./agent-reach.js";
+import { reachedAgentById } from "./agent-reach.js";
 import { BROWSER_UNREACHABLE } from "./browser/agent-browser.js";
 import { connectRestoring } from "./browser/restore-tabs.js";
 
@@ -97,8 +97,6 @@ const openedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   const visible = yield* hostedStoreOrUnavailable(readVisibleAgentWorkspace(userId, agent.id));
 
   if (Option.isNone(visible)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-  if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
 
@@ -187,7 +185,6 @@ export const takeOverAgentBrowserTab = /* @__PURE__ */ Effect.fnUntraced(functio
 ) {
   const { tab, agent } = yield* reachedTab(userId, place, tabId);
 
-  if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   const now = yield* DateTime.nowAsDate;
   const heldUntil = new Date(now.getTime() + BROWSER_TAKEOVER_HOLD_MS);
   const taken = yield* hostedStoreOrUnavailable(takeOverBrowserTab(tab.id, userId, heldUntil, now));

@@ -89,11 +89,6 @@ export const billingStatus = Effect.fn("web/billingStatus")(function* (
   };
 });
 
-/**
- * This month's usage by member, from the same ledger read as the status's
- * total: an owner or admin reads every member's, the usage that was no
- * member's among them, and any other member reads their own alone.
- */
 export const billingMemberUsage = Effect.fn("web/billingMemberUsage")(function* (
   userId: string,
   workspaceId: string,
@@ -116,17 +111,14 @@ export const billingMemberUsage = Effect.fn("web/billingMemberUsage")(function* 
   };
 });
 
-/** The UTC month (`YYYY-MM`) the instant falls in. */
 function utcMonthName(instant: Date): string {
   return instant.toISOString().slice(0, 7);
 }
 
-/** The first instant of the UTC month named `YYYY-MM`. */
 function utcMonthStart(month: string): Date {
   return new Date(`${month}-01T00:00:00Z`);
 }
 
-/** Each UTC month (`YYYY-MM`) from the one `from` falls in through the one `through` falls in, the newest first. */
 function monthsBetween(from: Date, through: Date): readonly string[] {
   const months: string[] = [];
 
@@ -141,12 +133,6 @@ function monthsBetween(from: Date, through: Date): readonly string[] {
   return months.toReversed();
 }
 
-/**
- * A UTC month's usage by day and member, this month where none is named,
- * from the same ledger the status totals: an owner or admin reads every
- * member's, the usage that was no member's among them, and any other member
- * reads their own alone, both the days and the first month there are any in.
- */
 export const billingDailyUsage = Effect.fn("web/billingDailyUsage")(function* (
   userId: string,
   workspaceId: string,
@@ -164,18 +150,12 @@ export const billingDailyUsage = Effect.fn("web/billingDailyUsage")(function* (
   );
 
   const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceUsage(workspace.id, member));
-  // Note that every month from the first charged through this one is offered, and the month read, though nothing is charged in some.
   const charged = monthsBetween(earliest ?? new Date(now), new Date(now));
   const months = [...new Set([...charged, read])].toSorted().toReversed();
 
   return { live, month: read, months, generatedAt: now, days };
 });
 
-/**
- * A UTC month's usage by repository and its most costly agents, this month
- * where none is named, from the same ledger the status totals: an owner or
- * admin reads every member's, and any other member reads their own alone.
- */
 export const billingBreakdown = Effect.fn("web/billingBreakdown")(function* (
   userId: string,
   workspaceId: string,
@@ -202,12 +182,6 @@ type TokenRow = BillingTokensAnswer["rows"][number];
 
 const MICRO_USD_PER_USD = 1_000_000;
 
-/**
- * A member's tokens on a model at the catalog's list prices, in
- * micro-dollars, and under the model its steps were billed at: a fast
- * version's at its base model's where its fast steps were refused, as the
- * agent's own total prices them (`../agents/coder-host/usage.ts`).
- */
 function pricedTokenRow(row: WorkspaceTokenTotal, offered: readonly OfferedModel[]): TokenRow {
   const usage = {
     inputTokens: row.inputTokens,
@@ -228,7 +202,6 @@ function pricedTokenRow(row: WorkspaceTokenTotal, offered: readonly OfferedModel
   };
 }
 
-/** Rows of one member on one model summed, as a fast version's refused turns land on its base model beside its plain ones; a price only where every part has one. */
 function mergedTokenRows(rows: readonly TokenRow[]): readonly TokenRow[] {
   const merged = new Map<string, Map<string | null, TokenRow>>();
 
@@ -260,13 +233,6 @@ function mergedTokenRows(rows: readonly TokenRow[]): readonly TokenRow[] {
   return [...merged.values()].flatMap((ofMember) => [...ofMember.values()]);
 }
 
-/**
- * A UTC month's tokens by member and model, this month where none is named,
- * from each settled turn's recorded usage: an owner or admin reads every
- * member's, and any other member their own alone. Each row is priced at the
- * model catalog's list prices as an estimate; a catalog that cannot be read
- * leaves every row unpriced rather than failing the tokens.
- */
 export const billingTokens = Effect.fn("web/billingTokens")(function* (
   userId: string,
   workspaceId: string,
@@ -290,13 +256,11 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
   };
 });
 
-/** A month's counts of work, growing as rows are added onto them. */
 interface ActivityCounts {
   agentsStarted: number;
   pullRequestsMerged: number;
 }
 
-/** The counts kept under the key, begun at none. */
 function countsUnder<Key>(totals: Map<Key, ActivityCounts>, key: Key): ActivityCounts {
   const held = totals.get(key) ?? { agentsStarted: 0, pullRequestsMerged: 0 };
   totals.set(key, held);
@@ -304,15 +268,6 @@ function countsUnder<Key>(totals: Map<Key, ActivityCounts>, key: Key): ActivityC
   return held;
 }
 
-/**
- * A UTC month's work, this month where none is named: the coding agents
- * started and the pull requests merged, by member, by repository, and in
- * all; an owner or admin reads every member's, and any other member their
- * own alone. A repository is told apart by its name in any case, as GitHub
- * names it, so an agent's spelling and a pull request's land on one row;
- * a pull request counts once in all and once under its repository, though
- * agents of two members are linked to it.
- */
 export const billingActivity = Effect.fn("web/billingActivity")(function* (
   userId: string,
   workspaceId: string,
@@ -334,7 +289,6 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
 
   const byMember = new Map<string, ActivityCounts>();
   const byRepository = new Map<string | null, ActivityCounts>();
-  // The first spelling each repository was met in, keyed by its name in lower case.
   const spelled = new Map<string, string>();
 
   const repositoryKey = (repository: string | null) => {
@@ -351,7 +305,6 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
     countsUnder(byRepository, repositoryKey(row.repository)).agentsStarted += row.agents;
   }
 
-  // Each pull request met, by its repository's key and its number, in all and under each member.
   const counted = new Map<string, Set<number>>();
   const countedOf = new Map<string, Map<string, Set<number>>>();
 
@@ -365,7 +318,6 @@ export const billingActivity = Effect.fn("web/billingActivity")(function* (
     countedOf.set(row.userId, ofMember);
     counted.set(key, numbers);
 
-    // Note that a member's two agents may name one repository in two cases, which is still one pull request.
     if (!memberNumbers.has(row.number)) {
       memberNumbers.add(row.number);
       countsUnder(byMember, row.userId).pullRequestsMerged += 1;

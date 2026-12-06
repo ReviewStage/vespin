@@ -14,7 +14,7 @@ import {
 import { type ReactNode, useMemo, useState } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useFindOpen } from "../find-in-tab.js";
-import { NAMED_ORDER, useNamedTasksAtRest } from "../task-list-collections.js";
+import { TASKS_BELOW, useTasksBelow } from "../task-list-collections.js";
 import type { DescriptionRoom } from "../tasks/description-body.js";
 import { useListedTaskPullRequests } from "../tasks/use-task-work.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -95,13 +95,17 @@ export function RelatedTasks({
   const rowTab = taskRowTab(tasks);
   const opened = openedTaskOf(tasks);
 
-  const ofWorkspace = useNamedTasksAtRest(
-    tasks.typedNames,
-    NAMED_ORDER.PINNED_FIRST,
-    rows[0]?.task.workspaceId,
-  );
+  const keys = useMemo(() => rows.map(({ task }) => task.id), [rows]);
+  const children = useTasksBelow(keys, TASKS_BELOW.CHILDREN, rows[0]?.task.workspaceId);
 
-  const subTasks = useMemo(() => childTaskCounts(ofWorkspace), [ofWorkspace]);
+  const subTasks = useMemo(() => {
+    const shown = new Map(rows.map(({ task }) => [task.id, task]));
+
+    for (const child of children) shown.set(child.id, child);
+
+    return childTaskCounts([...shown.values()]);
+  }, [rows, children]);
+
   const [list, setList] = useState<HTMLDivElement | null>(null);
   const pullRequests = useListedTaskPullRequests();
   const filled = drawnCells(rows, subTasks, pullRequests);
@@ -113,7 +117,6 @@ export function RelatedTasks({
   const cells = filled.filter((cell) => !isListColumn(cell) || fitted.includes(cell));
   const more = !useCoarsePointer();
   const nests = nestsOf(rows.map(({ depth = 0 }) => ({ depth })));
-  const keys = useMemo(() => rows.map(({ task }) => task.id), [rows]);
 
   const fit = useMemo(
     () =>

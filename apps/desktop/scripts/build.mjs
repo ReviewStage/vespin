@@ -178,6 +178,14 @@ await fs.mkdir(path.join(outputRoot, "icon"), { recursive: true });
 const WINDOW_ENTRIES = {
   panel: { source: "src/renderer/index.tsx", document: "index.html" },
   call: { source: "src/renderer/call/index.tsx", document: "call.html" },
+  "permission-guide": {
+    source: "src/renderer/permission-guide/index.tsx",
+    document: "permission-guide.html",
+  },
+  "permission-coach": {
+    source: "src/renderer/permission-coach/index.tsx",
+    document: "permission-coach.html",
+  },
 };
 
 const SIDE_BUNDLE_ENTRIES = {

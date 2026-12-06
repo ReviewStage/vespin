@@ -41,16 +41,18 @@ import {
 } from "../core/query.js";
 import { GITHUB_INSTALLATION_STATUS } from "../github-installation-vocabulary.js";
 import { agentTable } from "../schemas/agent.js";
-import { member, organization, user } from "../schemas/auth.js";
+import { invitation, member, organization, user } from "../schemas/auth.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubRepositoryRead } from "../schemas/github-repository-read.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
 import { conversations } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
-import { workspaceExperiment } from "../schemas/workspace-experiment.js";
+import { taskPageVersion } from "../schemas/task-page.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
 import { InstantColumnSchema } from "./columns.js";
+import { INVITATION_STATUS } from "./invitation-store.js";
+import { SERVED_EXPERIMENT_ROWS } from "./workspace-experiment-store.js";
 import {
   PERSONAL_WORKSPACE_METADATA,
   type WorkspaceCreation,
@@ -67,6 +69,10 @@ export type Workspace = WireWorkspace;
 export const WORKSPACE_NAME = sql<string>`coalesce((select "owner"."name" from ${personalWorkspace} as "personal" inner join ${user} as "owner" on "owner"."id" = "personal"."user_id" where "personal"."organization_id" = ${organization.id}), ${organization.name})`;
 
 export const FORMER_SLUGS = sql<string>`coalesce((select string_agg("former"."slug", ' ' order by "former"."slug") from ${workspaceFormerSlug} as "former" where "former"."organization_id" = ${organization.id}), '')`;
+
+export const INVITED_BY_NAME = sql<
+  string | null
+>`(select case when exists(select 1 from ${member} as "inviter_member" where "inviter_member"."organization_id" = ${member.organizationId} and "inviter_member"."user_id" = "accepted"."inviter_id") then "inviter"."name" end from ${invitation} as "accepted" inner join ${user} as "invitee" on "invitee"."id" = ${member.userId} inner join ${user} as "inviter" on "inviter"."id" = "accepted"."inviter_id" where "accepted"."organization_id" = ${member.organizationId} and "accepted"."status" = ${INVITATION_STATUS.ACCEPTED} and lower("accepted"."email") = lower("invitee"."email") order by "accepted"."created_at" desc limit 1)`;
 
 export type WorkspaceStoreEffect<A, E = never> = Effect.Effect<
   A,
@@ -87,6 +93,7 @@ const WorkspaceRowSchema = Schema.Struct({
   logo: Schema.NullOr(Schema.String),
   ownerImage: Schema.NullOr(Schema.String),
   formerSlugs: Schema.String,
+  invitedByName: Schema.NullOr(Schema.String),
 });
 
 const InstallationRowSchema = Schema.Struct({
@@ -365,6 +372,7 @@ function workspaceRows(db: DatabaseClient, userId: string, organizationId?: stri
       logo: organization.logo,
       ownerImage: user.image,
       formerSlugs: FORMER_SLUGS,
+      invitedByName: INVITED_BY_NAME,
     })
     .from(member)
     .innerJoin(organization, eq(organization.id, member.organizationId))
@@ -423,25 +431,25 @@ const findInstallations = SqlSchema.findAll({
 function experimentRows(db: DatabaseClient, userId: string, organizationId?: string) {
   return db
     .select({
-      organizationId: workspaceExperiment.organizationId,
-      experiment: workspaceExperiment.experiment,
-      on: workspaceExperiment.on,
-      changedById: workspaceExperiment.changedBy,
+      organizationId: SERVED_EXPERIMENT_ROWS.organizationId,
+      experiment: SERVED_EXPERIMENT_ROWS.experiment,
+      on: SERVED_EXPERIMENT_ROWS.on,
+      changedById: SERVED_EXPERIMENT_ROWS.changedBy,
       changedByName: user.name,
-      changedAt: workspaceExperiment.changedAt,
+      changedAt: SERVED_EXPERIMENT_ROWS.changedAt,
     })
-    .from(workspaceExperiment)
-    .innerJoin(member, eq(member.organizationId, workspaceExperiment.organizationId))
-    .leftJoin(user, eq(user.id, workspaceExperiment.changedBy))
+    .from(SERVED_EXPERIMENT_ROWS)
+    .innerJoin(member, eq(member.organizationId, SERVED_EXPERIMENT_ROWS.organizationId))
+    .leftJoin(user, eq(user.id, SERVED_EXPERIMENT_ROWS.changedBy))
     .where(
       and(
         eq(member.userId, userId),
         organizationId === undefined
           ? undefined
-          : eq(workspaceExperiment.organizationId, organizationId),
+          : eq(SERVED_EXPERIMENT_ROWS.organizationId, organizationId),
       ),
     )
-    .orderBy(asc(workspaceExperiment.experiment));
+    .orderBy(asc(SERVED_EXPERIMENT_ROWS.experiment));
 }
 
 const findAllExperiments = SqlSchema.findAll({
@@ -538,6 +546,7 @@ function workspaceOfRow(
     memberCount: row.memberCount,
     ...faceOfRow(row),
     ...formerSlugsOf(row.formerSlugs),
+    ...(row.invitedByName === null ? undefined : { invitedBy: { name: row.invitedByName } }),
     ...(experiments.length === 0 ? undefined : { experiments: experiments.map(experimentOfRow) }),
   };
 
@@ -740,6 +749,21 @@ export function taskReachedByJoin(userId: string): SQL {
   const membership = sql`(${eq(member.organizationId, task.organizationId)} and ${eq(member.userId, userId)})`;
 
   return taskReachedThrough(userId, membership);
+}
+
+export function pageReadableBy(userId: string): SQL {
+  return memberOfWorkspace(userId, taskPageVersion.workspaceId);
+}
+
+export function pageRevisableIn(userId: string, workspaceId: string): SQL {
+  return and(pageReadableBy(userId), eq(taskPageVersion.workspaceId, workspaceId)) ?? sql`false`;
+}
+
+export function agentOfMemberWorkspace(userId: string, agentId: string): SQL {
+  return (
+    and(eq(agentTable.id, agentId), memberOfWorkspace(userId, agentTable.organizationId)) ??
+    sql`false`
+  );
 }
 
 export function reachableTask(userId: string, taskId: string): SQL | undefined {

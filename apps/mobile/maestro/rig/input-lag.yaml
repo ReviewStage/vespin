@@ -1,12 +1,26 @@
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-- extendedWaitUntil:
-    visible: "Thread 2: decide how a partial cent rounds in the billing rounding"
-    timeout: 120000
 - runFlow:
-    file: ../subflows/open-row.yaml
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "BackButton|(agents|inbox|tasks|automations|search)-tab"
+          timeout: 120000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "(Show|Hide) Sidebar"
+          timeout: 120000
+- runFlow:
+    file: ../subflows/open-item.yaml
     env:
-      ROW: "Thread 2: decide how a partial cent rounds in the billing rounding"
+      ITEM: "5eed0004-0000-4000-8000-0000003d0901"
 - extendedWaitUntil:
     visible:
       id: "composer-field"
@@ -31,19 +45,24 @@ appId: dev.vespin.ios
 - inputText: "n"
 - assertVisible: "round to even"
 - runFlow:
-    file: ../subflows/leave-thread.yaml
+    file: ../subflows/tab.yaml
+    env:
+      TAB: Tasks
+- extendedWaitUntil:
+    visible: ".* the .* \\([0-9]+\\)"
+    timeout: 120000
 - runFlow:
     file: ../subflows/row-menu.yaml
     env:
-      ROW: "Thread 2: decide how a partial cent rounds in the billing rounding"
-      ITEM: Open
-- assertVisible: "Mark as read|Mark as unread"
+      ROW: ".* the .* \\([0-9]+\\)"
+      ITEM: Rename
+- assertVisible: "Rename"
 - runFlow:
     file: ../subflows/dismiss.yaml
 - runFlow:
     file: ../subflows/row-menu.yaml
     env:
-      ROW: "Thread 2: decide how a partial cent rounds in the billing rounding"
-      ITEM: Open
+      ROW: ".* the .* \\([0-9]+\\)"
+      ITEM: Rename
 - runFlow:
     file: ../subflows/dismiss.yaml

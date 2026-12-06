@@ -351,7 +351,6 @@ export function liveRead<
     input: Schema.Struct({ ...params, ...MODE_FIELDS[spec.mode] }) as Schema.Struct<
       InputFields<Params, Mode, Query>
     >,
-    // SAFETY: the fields are those `AnswerFields` names, built from the same records.
     answer: Schema.Struct({
       url: Schema.String,
       queries: Schema.Struct(queries),

@@ -16,24 +16,12 @@ import { installShownFailureReporter } from "./failure-report.js";
 import { testQueryClientNow, withQueryClient } from "./testing/copy-feedback.js";
 import { listedTaskRows } from "./testing/history-rows.js";
 import { standingToastWords } from "./testing/toast.js";
-import { ToastHost, type ToastNotice, useToast, useToastsOwner } from "./toast.js";
+import { ToastHost, type ToastNotice, useToast, useToastsOwner, useWorkingToast } from "./toast.js";
 import { forgetUndo, type PressedRows, pressRows, ROW_WRITE } from "./undo-stack.js";
-
-/**
- * toast.test.ts -- the window's toasts as the window shows them: a toast
- * with an action is dismissed by its × or Escape; work under way settles
- * into its own card in place, a refusal said as an alert; an act's Undo
- * toast takes the act back and stands for the Undo hold, a row write's
- * taken back once, as ⌘Z's entry, which the key then finds gone, and
- * leaving once its entry is pushed off the undo list; another account
- * signing in sends the last one's toasts away; and a failure toast reports
- * what failed to Sentry, which a recording SDK stands in for, and copies
- * the details of that report, but is not shown where the connection already
- * says why. Synthetic throughout.
- */
 
 let root: Root | undefined;
 let show: ((notice: ToastNotice) => void) | undefined;
+let work: ((words: string) => (notice: ToastNotice) => void) | undefined;
 
 afterEach(() => {
   forgetUndo();
@@ -45,18 +33,14 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** The trace a recording SDK says a report went in. */
 const TRACE_FIXTURE = "0af7651916cd43dd8448eb211c80319c";
 
-/** What a recording SDK answers of the trace standing: the scope's, with no span. */
 const TRACED: Pick<ShownFailureSentry, "getActiveSpan" | "getCurrentScope"> = {
   getActiveSpan: () => undefined,
   getCurrentScope: () => ({ getPropagationContext: () => ({ traceId: TRACE_FIXTURE }) }),
 };
 
-/** An agent's Stop that we never heard back on, the fetch beneath it naming a credential. */
 function unheardStop(): ToastNotice {
-  // A credential in the cause's code as well as its message, since a code is sent as a tag and grouped by.
   const unreached = Object.assign(new TypeError("fetch failed with token=fixture-secret"), {
     status: 503,
     code: "sk-fixturecode01",
@@ -73,7 +57,6 @@ function unheardStop(): ToastNotice {
   };
 }
 
-/** A message the service refused as too long. */
 function refusedStart(): ToastNotice {
   return {
     words: "Messages are limited to 20,000 characters.",
@@ -86,15 +69,14 @@ function refusedStart(): ToastNotice {
   };
 }
 
-/** Hands the test the window's way of showing a toast, the account signed in held as the window's root holds it. */
 function Shower({ account }: { account: string | undefined }): null {
   useToastsOwner(account);
   show = useToast();
+  work = useWorkingToast();
 
   return null;
 }
 
-/** The toasts, mounted as the window's root mounts them, with the account signed in; signs another in on each call after. */
 function mount(account?: string): (next: string) => void {
   const container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
@@ -118,7 +100,6 @@ function mount(account?: string): (next: string) => void {
   return render;
 }
 
-/** A toast that stands until it is dismissed, as an agent's end does. */
 function persisting(words: string): ToastNotice {
   return {
     words,
@@ -128,12 +109,10 @@ function persisting(words: string): ToastNotice {
   };
 }
 
-/** What each toast standing says, oldest first, as the stack shows them up the window from its newest at the bottom. */
 function standing(): string[] {
   return standingToastWords();
 }
 
-/** The task a pin is pressed on. */
 const PINNED_TASK = {
   id: "3f2c8a51-6d0e-4b7a-9c14-2e5f7a9b0d36",
   workspaceId: "workspace-personal",
@@ -143,7 +122,6 @@ const PINNED_TASK = {
   repository: null,
 } as const;
 
-/** A pin of the task pressed as its menu presses it and drawn as the host draws it once kept, each undo it is sent kept in `sent`. */
 function pinPressed(sent: TasksPinParams[] = []): PressedRows {
   let drawn: readonly TaskSummary[] = [PINNED_TASK];
 
@@ -191,7 +169,6 @@ test("a failure toast reports what failed: an unexpected one as an error line an
   act(() => show?.(refusedStart()));
   uninstall();
 
-  // A window whose document is not read yet says it is online and its account unread.
   const unexpected = {
     "failure.surface": "agent.stop",
     "failure.kind": "unexpected",
@@ -244,7 +221,6 @@ test("a failure toast reports what failed: an unexpected one as an error line an
     },
   });
   assert.equal(issue?.error.message, "No answer came back.");
-  // Sentry reads the causes beneath an issue's error too, so they go redacted, their frames among them.
   const beneath = issue?.error.cause;
   assert.ok(beneath instanceof Error);
   assert.equal(beneath.name, "TypeError");
@@ -260,4 +236,27 @@ test("another account signing in sends the last one's toasts away", () => {
   signIn("grace");
 
   assert.deepEqual(standing(), []);
+});
+
+test("a working toast that settles with a chip keeps the focus it held", () => {
+  mount();
+  let settle: ((notice: ToastNotice) => void) | undefined;
+  act(() => {
+    settle = work?.("Opening the task");
+  });
+
+  const dismiss = document.querySelector<HTMLButtonElement>(".ui-toast button");
+  assert.ok(dismiss);
+  act(() => dismiss.focus());
+
+  act(() =>
+    settle?.({
+      words: "Opened",
+      tone: STATUS_TONE.COMPLETE,
+      chip: { glyph: null, label: "Teammate invitations" },
+    }),
+  );
+
+  assert.deepEqual(standing(), ["Opened Teammate invitations"]);
+  assert.equal(document.activeElement, dismiss);
 });

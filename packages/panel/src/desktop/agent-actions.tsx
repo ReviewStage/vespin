@@ -353,10 +353,8 @@ export function useAgentActions(
   const unarchive = useAgentUnarchive(agent.id, agents);
   const deletion = useAgentDelete(agent, agents, { shown, onDeleted });
   const manager = agent.kind === AGENT_KIND.MANAGER;
-  const listed = agents.onUnarchive === undefined;
-  // Note that a Chief of Staff keeps its name and is never archived or deleted, so it is offered none of the three.
   const lasting = isChiefOfStaff(agent);
-  const renamable = listed && !lasting;
+  const renamable = !lasting;
   const deleting = lasting ? undefined : deletion.action;
 
   const archiving = lasting
@@ -421,8 +419,7 @@ export function useAgentActions(
     },
   };
 
-  const faced = manager && listed;
-  const editsFace = faced && renamable && faceIn === FACE_IN.EDITOR;
+  const editsFace = manager && renamable && faceIn === FACE_IN.EDITOR;
 
   const face: AgentFaceEdit | undefined = editsFace
     ? {
@@ -442,7 +439,7 @@ export function useAgentActions(
     doors: {
       onCopy: copied(read),
       onRename: renamable ? renamed.begin : undefined,
-      changeFace: !faced
+      changeFace: !manager
         ? undefined
         : editsFace
           ? {
@@ -467,7 +464,7 @@ export function useAgentActions(
                 />
               ),
             },
-      onSettings: manager && listed ? settings.ask : undefined,
+      onSettings: manager ? settings.ask : undefined,
       onOpenTerminal: agent.archivedAt !== undefined ? undefined : terminal,
       onOpenLocal:
         agent.archivedAt !== undefined || local || onOpenLocal === undefined

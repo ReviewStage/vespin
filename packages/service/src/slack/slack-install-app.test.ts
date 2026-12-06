@@ -32,16 +32,6 @@ import { SlackApp, type SlackAppSettings, slackAppService } from "./slack-app.js
 import { slackBotProcedures } from "./slack-bot-procedures.js";
 import { slackInstallApp } from "./slack-install-app.js";
 
-/**
- * Add to Slack, as the install procedure and the Redirect URL answer it: an
- * owner or admin is sent to Slack's authorize page, Slack returns the
- * browser with a code the route exchanges for the bot token, and the team is
- * linked and the token sealed only where the Slack user who approved is the
- * member who began. The store is the real one on PGlite; Slack's Web API is
- * the one network double, which grants a token for the code it minted alone.
- * Synthetic accounts, codes, tokens, and Slack ids throughout.
- */
-
 const ORIGIN = "https://app.test";
 const CALLBACK = `${ORIGIN}${HOSTED_SERVICE_PATH.SLACK_OAUTH_CALLBACK}`;
 
@@ -70,10 +60,8 @@ const TEAM = { id: "T0TEAM", name: "Acme" };
 const CODE = "1234.5678.abcd";
 const BOT_TOKEN = "xoxb-test-token";
 
-/** Our client as HTTP Basic, as `oauth.v2.access` recommends it be sent. */
 const CLIENT_BASIC = `Basic ${btoa(`${SETTINGS.clientId}:${Redacted.value(SETTINGS.clientSecret)}`)}`;
 
-/** An account with a user row; its id, which its email is spelled from. */
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
   const userId = `user-${randomUUID()}`;
@@ -86,7 +74,6 @@ function emailOf(userId: string): string {
   return `${userId}@app.test`;
 }
 
-/** A workspace with an owner, an admin, and a member, and a stranger to it. */
 const team = Effect.gen(function* () {
   const owner = yield* openAccount;
   const admin = yield* openAccount;
@@ -99,17 +86,11 @@ const team = Effect.gen(function* () {
   return { owner, admin, member, stranger, workspaceId };
 });
 
-/** One call Slack heard: its method and its form. */
 interface SlackCall {
   readonly method: string;
   readonly form: Readonly<Record<string, string>>;
 }
 
-/**
- * Slack's Web API: `oauth.v2.access` grants the bot token for our client's
- * own code, sent as HTTP Basic, and the Redirect URL the authorize address named;
- * `auth.test` answers on that token.
- */
 function slackApi() {
   const heard: SlackCall[] = [];
 
@@ -151,7 +132,6 @@ function slackApi() {
   return { layer, heard };
 }
 
-/** The procedure and the route over the test's database, the app as `settings` configures it, and Slack. */
 const standing = (settings: SlackAppSettings | undefined) =>
   Effect.gen(function* () {
     const slack = slackApi();
@@ -189,7 +169,6 @@ const standing = (settings: SlackAppSettings | undefined) =>
     // SAFETY: the install yields the database, the Slack app, and the HTTP client alone, which is all a test provides of the web runtime's services.
     const webServices = context as Context.Context<WebServices>;
 
-    /** An install begun by the account: the status, the body, and the authorize address's query. */
     const install = (userId: string, workspaceId: string) =>
       Effect.gen(function* () {
         const response = yield* Effect.promise(() =>
@@ -213,7 +192,6 @@ const standing = (settings: SlackAppSettings | undefined) =>
         return { status: response.status, body, url, state: url?.searchParams.get("state") };
       });
 
-    /** Slack returning the browser with this query; where it was sent on. */
     const returned = (query: Record<string, string>, signedIn?: string) =>
       Effect.gen(function* () {
         const response = yield* Effect.promise(() =>
@@ -265,15 +243,29 @@ it.layer(getTestDB())("Add to Slack", (it) => {
       const { admin, workspaceId } = yield* team;
 
       const canceled = (yield* group.install(admin, workspaceId)).state ?? assert.fail("no state");
-      const cancel = yield* group.returned({ error: "access_denied", state: canceled });
-      const afterCancel = yield* group.returned({ code: CODE, state: canceled });
-      const madeUp = yield* group.returned({ code: CODE, state: "not-a-state" });
-      const missing = yield* group.returned({ code: CODE });
+      const cancel = yield* group.returned({ error: "access_denied", state: canceled }, admin);
+      const afterCancel = yield* group.returned({ code: CODE, state: canceled }, admin);
+      const madeUp = yield* group.returned({ code: CODE, state: "not-a-state" }, admin);
+      const missing = yield* group.returned({ code: CODE }, admin);
 
       assert.equal(cancel, landed(INTEGRATION_LANDING_STATUS.NOT_COMPLETED));
       assert.equal(afterCancel, landed(INTEGRATION_LANDING_STATUS.EXPIRED));
       assert.equal(madeUp, landed(INTEGRATION_LANDING_STATUS.EXPIRED));
       assert.equal(missing, landed(INTEGRATION_LANDING_STATUS.EXPIRED));
+      assert.deepEqual(group.slack.heard, []);
+      assert.equal(Option.isNone(yield* workspaceSlackInstallation(workspaceId)), true);
+    }),
+  );
+
+  it.effect("a browser not signed in as the admin who began the install installs nothing", () =>
+    Effect.gen(function* () {
+      const group = yield* standing(SETTINGS);
+      const { member, admin, workspaceId } = yield* team;
+
+      const state = (yield* group.install(admin, workspaceId)).state ?? assert.fail("no state");
+      const landing = yield* group.returned({ code: CODE, state }, member);
+
+      assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.EXPIRED));
       assert.deepEqual(group.slack.heard, []);
       assert.equal(Option.isNone(yield* workspaceSlackInstallation(workspaceId)), true);
     }),

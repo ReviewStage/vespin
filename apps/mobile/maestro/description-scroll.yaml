@@ -6,13 +6,17 @@ env:
     clearState: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - runFlow:
     file: subflows/open-row.yaml
     env:
@@ -52,8 +56,6 @@ env:
                 end: "50%, 42%"
                 duration: 250
             - waitForAnimationToEnd
-            - assertNotVisible:
-                id: "description-words"
             - assertNotVisible: "Bold"
             - assertNotVisible: "Done editing description"
             - assertVisible: "Only an admin can add.*"
@@ -62,8 +64,6 @@ env:
                 end: "50%, 50%"
                 duration: 250
             - waitForAnimationToEnd
-            - assertNotVisible:
-                id: "description-words"
             - assertNotVisible: "Bold"
             - assertNotVisible: "Done editing description"
             - assertVisible: "Only an admin can add.*"
@@ -76,8 +76,6 @@ env:
                 end: "85%, 47%"
                 duration: 250
             - waitForAnimationToEnd
-            - assertNotVisible:
-                id: "description-words"
             - assertNotVisible: "Bold"
             - assertVisible: "Only an admin can add.*"
             - swipe:
@@ -85,8 +83,6 @@ env:
                 end: "85%, 55%"
                 duration: 250
             - waitForAnimationToEnd
-            - assertNotVisible:
-                id: "description-words"
             - assertNotVisible: "Bold"
             - assertVisible: "Only an admin can add.*"
 - waitForAnimationToEnd
@@ -106,8 +102,6 @@ env:
           direction: UP
           duration: 600
       - waitForAnimationToEnd
-      - assertNotVisible:
-          id: "description-words"
       - runFlow:
           file: subflows/scroll-to.yaml
           env:
@@ -125,7 +119,6 @@ env:
       BESIDE: ${FLOATING_TABS}
 - tapOn: "Only an admin can add.*"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Done editing description"
     timeout: 10000
 - assertVisible: "Bold"

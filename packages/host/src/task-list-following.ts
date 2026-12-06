@@ -3,7 +3,12 @@ import type { ListedPullRequest, TaskPullRequests, TaskSummary } from "@repo/fea
 import type { TaskListParts } from "@repo/features/tasks-view";
 import { keepIdentity } from "@repo/wire";
 import { BasicIndex, type Collection, type CollectionConfig, createCollection } from "@tanstack/db";
-import type { TaskListDelivery, TaskListPartMoved } from "./app-state.js";
+import type {
+  TaskListDelivery,
+  TaskListPagesHeard,
+  TaskListPartMoved,
+  TaskListRowsWanted,
+} from "./app-state.js";
 
 interface RowWritten<Row> {
   readonly row: Row;
@@ -14,6 +19,13 @@ interface PartChange<Row> {
   readonly written: readonly RowWritten<Row>[];
   readonly gone: readonly Row[];
 }
+
+const CODE_UNIT_COLLATION = { stringSort: "lexical" } as const;
+
+const CODE_UNIT_INDEX = {
+  indexType: BasicIndex,
+  options: { compareOptions: { direction: "asc", nulls: "first", ...CODE_UNIT_COLLATION } },
+} as const;
 
 const FEED_TOLD = {
   CHANGE: "change",
@@ -140,6 +152,7 @@ function partCollectionOptions<Row extends object>(
     getKey: part.keyOf,
     startSync: true,
     gcTime: Infinity,
+    defaultStringCollation: CODE_UNIT_COLLATION,
     sync: {
       rowUpdateMode: "full",
       sync: ({ begin, write, commit, markReady, reportError, reportHealthy }) => {
@@ -198,23 +211,160 @@ function partCollectionOptions<Row extends object>(
   };
 }
 
+interface TaskListPaging {
+  readonly complete: () => boolean;
+  readonly answered: () => number;
+  readonly listen: (heard: () => void) => () => void;
+  readonly want: (wanted: TaskListRowsWanted) => number;
+  readonly landed: (wanted: TaskListRowsWanted, then: () => void) => () => void;
+}
+
 export interface TaskListCollections {
   readonly tasks: Collection<TaskSummary, string>;
   readonly agents: Collection<ListedAgent, string>;
   readonly taskPullRequests: Collection<TaskPullRequests, string>;
   readonly agentPullRequests: Collection<ListedPullRequest, string>;
+  readonly paging: TaskListPaging;
+}
+
+export interface TaskListAsks {
+  readonly page: (ask: number) => void;
+  readonly want: (ask: number, wanted: TaskListRowsWanted) => void;
+  readonly afterPaint: (then: () => void) => () => void;
 }
 
 export interface TaskListFollowing {
   readonly collections: TaskListCollections;
-  readonly write: (version: number, lists: TaskListParts) => void;
+  readonly write: (version: number, lists: TaskListParts, pages?: TaskListPagesHeard) => void;
+  readonly loaded: (loaded: boolean) => void;
   readonly deliver: (delivery: TaskListDelivery) => void;
   readonly trouble: (cause: unknown) => void;
   readonly index: () => void;
   readonly stop: () => void;
 }
 
-export function taskListFollowing(): TaskListFollowing {
+const ALL_PAGES: TaskListPagesHeard = { more: false, answered: 0 };
+
+const NO_ASKS: TaskListAsks = {
+  page: () => undefined,
+  want: () => undefined,
+  afterPaint: () => () => undefined,
+};
+
+interface TaskListPager {
+  readonly paging: TaskListPaging;
+  readonly heard: (pages: TaskListPagesHeard) => void;
+  readonly loaded: (loaded: boolean) => void;
+  readonly stop: () => void;
+}
+
+function taskListPager(asks: TaskListAsks): TaskListPager {
+  const listeners = new Set<() => void>();
+  const wantedAt = new Map<string, number>();
+  let more = true;
+  let answered = 0;
+  let asked = 0;
+  let pageAsk: number | undefined;
+  let loaded = false;
+  let cancel: (() => void) | undefined;
+
+  const askPage = (): void => {
+    cancel = undefined;
+
+    if (!more || !loaded) return;
+    asked += 1;
+    pageAsk = asked;
+    asks.page(asked);
+  };
+
+  const consider = (): void => {
+    const waiting = pageAsk !== undefined && answered < pageAsk;
+
+    if (!more || !loaded || waiting || cancel !== undefined) return;
+    cancel = asks.afterPaint(askPage);
+  };
+
+  const keyAsk = (keys: readonly string[]): number =>
+    keys.reduce((latest, key) => Math.max(latest, wantedAt.get(key) ?? 0), 0);
+
+  const want = (wanted: TaskListRowsWanted): number => {
+    if (!more) return answered;
+
+    const fresh = {
+      agentIds: wanted.agentIds.filter((id) => !wantedAt.has(id)),
+      agentsOfTasks: wanted.agentsOfTasks.filter((id) => !wantedAt.has(id)),
+    };
+
+    if (fresh.agentIds.length + fresh.agentsOfTasks.length > 0) {
+      asked += 1;
+
+      for (const key of [...fresh.agentIds, ...fresh.agentsOfTasks]) wantedAt.set(key, asked);
+      asks.want(asked, fresh);
+    }
+
+    return keyAsk([...wanted.agentIds, ...wanted.agentsOfTasks]);
+  };
+
+  const landed = (wanted: TaskListRowsWanted, then: () => void): (() => void) => {
+    const ask = want(wanted);
+    const answer = (): boolean => !more || answered >= ask;
+
+    if (answer()) {
+      then();
+
+      return () => undefined;
+    }
+
+    const heard = (): void => {
+      if (!answer()) return;
+      listeners.delete(heard);
+      then();
+    };
+
+    listeners.add(heard);
+
+    return () => {
+      listeners.delete(heard);
+    };
+  };
+
+  return {
+    paging: {
+      complete: () => !more,
+      answered: () => answered,
+      listen: (heard) => {
+        listeners.add(heard);
+
+        return () => {
+          listeners.delete(heard);
+        };
+      },
+      want,
+      landed,
+    },
+    heard: (pages) => {
+      const moved = pages.more !== more || pages.answered !== answered;
+      more = pages.more;
+      answered = Math.max(answered, pages.answered);
+
+      if (!more) wantedAt.clear();
+
+      if (moved) for (const heard of listeners) heard();
+      consider();
+    },
+    loaded: (now) => {
+      loaded = now;
+      consider();
+    },
+    stop: () => {
+      cancel?.();
+      cancel = undefined;
+      listeners.clear();
+    },
+  };
+}
+
+export function taskListFollowing(asks: TaskListAsks = NO_ASKS): TaskListFollowing {
   let version = -1;
   let laid = false;
   let indexed = false;
@@ -227,7 +377,9 @@ export function taskListFollowing(): TaskListFollowing {
     agentPullRequests: partFeed(AGENT_PULL_REQUESTS_PART),
   };
 
-  const collections: TaskListCollections = {
+  const pager = taskListPager(asks);
+
+  const lists = {
     tasks: createCollection(partCollectionOptions(TASKS_PART, feeds.tasks)),
     agents: createCollection(partCollectionOptions(AGENTS_PART, feeds.taskAgents)),
     taskPullRequests: createCollection(
@@ -237,6 +389,8 @@ export function taskListFollowing(): TaskListFollowing {
       partCollectionOptions(AGENT_PULL_REQUESTS_PART, feeds.agentPullRequests),
     ),
   };
+
+  const collections: TaskListCollections = { ...lists, paging: pager.paging };
 
   const current = (at: number): boolean => {
     if (at < version) return false;
@@ -273,6 +427,7 @@ export function taskListFollowing(): TaskListFollowing {
 
     if (delivery.whole !== undefined) lay(delivery.whole);
     else for (const move of delivery.moved ?? []) moveIn(move);
+    pager.heard({ more: delivery.more === true, answered: delivery.answered ?? 0 });
   };
 
   const takeEarly = (): void => {
@@ -284,11 +439,13 @@ export function taskListFollowing(): TaskListFollowing {
 
   return {
     collections,
-    write: (at, lists) => {
+    write: (at, parts, pages = ALL_PAGES) => {
       if (!current(at)) return;
-      lay(lists);
+      lay(parts);
+      pager.heard(pages);
       takeEarly();
     },
+    loaded: pager.loaded,
     deliver: (delivery) => {
       if (!laid && delivery.whole === undefined) {
         early.push(delivery);
@@ -305,13 +462,14 @@ export function taskListFollowing(): TaskListFollowing {
     index: () => {
       if (indexed) return;
       indexed = true;
-      collections.tasks.createIndex((task) => task.id, { indexType: BasicIndex });
-      collections.tasks.createIndex((task) => task.parentTaskId, { indexType: BasicIndex });
-      collections.agents.createIndex((agent) => agent.taskId, { indexType: BasicIndex });
+      collections.tasks.createIndex((task) => task.id, CODE_UNIT_INDEX);
+      collections.tasks.createIndex((task) => task.parentTaskId, CODE_UNIT_INDEX);
+      collections.agents.createIndex((agent) => agent.taskId, CODE_UNIT_INDEX);
     },
     stop: () => {
-      for (const collection of Object.values(collections))
-        void collection.cleanup({ dependents: true });
+      pager.stop();
+
+      for (const collection of Object.values(lists)) void collection.cleanup({ dependents: true });
     },
   };
 }

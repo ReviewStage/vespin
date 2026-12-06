@@ -18,7 +18,12 @@ import {
   pullRequestAddressOf,
 } from "@repo/features/link-grammar";
 import type { ModelChoice } from "@repo/features/models-wire";
-import type { PageLine, PagePlace } from "@repo/features/page-wire";
+import {
+  type PageLine,
+  type PagePlace,
+  pagePlaceId,
+  type TaskPagePlace,
+} from "@repo/features/page-wire";
 import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { cardTitle } from "@repo/features/plain-words";
 import type { TaskPullRequestLine } from "@repo/features/task-wire";
@@ -289,7 +294,7 @@ function fileReadsOf(file: OpenFile, own: FileReads): FileReads {
 const NO_PLACES: readonly PagePlace[] = [];
 
 function pageStandsOn(tab: OpenPage, place: PagePlace): boolean {
-  return tab.place === undefined || tab.place.taskId === place.taskId;
+  return tab.place === undefined || pagePlaceId(tab.place) === pagePlaceId(place);
 }
 
 function placesBeside(tabs: readonly OpenPage[], own: PagePlace): readonly PagePlace[] {
@@ -297,7 +302,7 @@ function placesBeside(tabs: readonly OpenPage[], own: PagePlace): readonly PageP
 
   for (const tab of tabs) {
     if (tab.place !== undefined && !pageStandsOn(tab, own)) {
-      places.set(tab.place.taskId, tab.place);
+      places.set(pagePlaceId(tab.place), tab.place);
     }
   }
 
@@ -378,24 +383,23 @@ export function offeredPanelKinds(holder: SidePanelHolder): readonly FixedSidePa
 }
 
 export interface ColumnFocus {
-  readonly onArea: (area: HTMLDivElement | null) => void;
+  readonly onArea: (area: HTMLDivElement | null) => (() => void) | undefined;
   readonly focus: Column;
   readonly setFocus: (column: Column) => void;
 }
 
 export function useColumnFocus(
   keys: ColumnKeys | undefined,
-  onTaken: (ask: number) => void,
+  take: (ask: number) => boolean,
 ): ColumnFocus {
   const [focus, setFocus] = useState<Column>(COLUMN.MAIN);
   useLayoutEffect(() => {
-    if (keys === undefined) return;
+    if (keys === undefined || !take(keys.ask)) return;
     setFocus(keys.column);
-    onTaken(keys.ask);
-  }, [keys, onTaken]);
-  const [area, onArea] = useState<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (area === null) return;
+  }, [keys, take]);
+
+  const onArea = useCallback((area: HTMLDivElement | null) => {
+    if (area === null) return undefined;
 
     const hear = (event: Event) => {
       const side = event.target instanceof Element && event.target.closest(".side-panel") !== null;
@@ -409,7 +413,7 @@ export function useColumnFocus(
       area.removeEventListener("pointerdown", hear);
       area.removeEventListener("focusin", hear);
     };
-  }, [area]);
+  }, []);
 
   return { onArea, focus, setFocus };
 }
@@ -615,7 +619,7 @@ function usePullRequestNames(
 export interface PanelCards {
   readonly agents: AgentsControl;
   readonly held: HeldTranscripts;
-  readonly pagePlace: PagePlace;
+  readonly pagePlace: TaskPagePlace;
   readonly shownAgent: string | undefined;
   readonly onOpenAgent: (agentId: string) => void;
   readonly people: ReadonlyMap<string, HeldPeople>;
@@ -980,7 +984,7 @@ function stripTabs(input: {
   copied: TranscriptCopier;
   onOpenAgent: (agentId: string) => void;
   shownAgent: string | undefined;
-  pagePlace: PagePlace;
+  pagePlace: TaskPagePlace;
   thread: boolean;
   people: ReadonlyMap<string, HeldPeople>;
   account: string | undefined;
@@ -1251,7 +1255,7 @@ function PanelTabs({
   panel: SidePanelControl;
   holder: SidePanelHolder;
   taskId: string;
-  pagePlace: PagePlace;
+  pagePlace: TaskPagePlace;
   keys: boolean;
   unread: readonly StripTab[];
   agents: AgentsControl;
@@ -1744,7 +1748,7 @@ export function taskCards(input: {
   agents: HeldAgents;
   held: HeldTranscripts;
   chosen: (tab: StripTab) => boolean;
-  pages: PagePlace | undefined;
+  pages: TaskPagePlace | undefined;
   task?: BriefTask | undefined;
   links?: PlainLinkNames | undefined;
 }): TaskCards {
@@ -1947,7 +1951,7 @@ function TabContent({
   tab: SidePanelTab;
   taskId: string;
   workspaceId: string | undefined;
-  pagePlace: PagePlace;
+  pagePlace: TaskPagePlace;
   repository: string | null;
   codeFilesRead: boolean;
   files: readonly OpenFile[];
@@ -2478,7 +2482,8 @@ export function SidePanel({
 
   const besidePages = useQueries({
     queries: besidePlaces.map((place) => pagesQuery(place)),
-    combine: (reads) => new Map(besidePlaces.map((place, at) => [place.taskId, reads[at]?.data])),
+    combine: (reads) =>
+      new Map(besidePlaces.map((place, at) => [pagePlaceId(place), reads[at]?.data])),
   });
 
   const pageTabs = panel.pages.flatMap((tab): DrawnPage[] => {
@@ -2487,7 +2492,7 @@ export function SidePanel({
     const listed = pageStandsOn(tab, pagePlace)
       ? taskPages
       : pagesElsewhere.includes(tab)
-        ? besidePages.get(place.taskId)
+        ? besidePages.get(pagePlaceId(place))
         : undefined;
 
     const line = listed?.find((each) => each.id === tab.page);

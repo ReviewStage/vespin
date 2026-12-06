@@ -76,6 +76,8 @@ export const FIND_PAGE = {
   VERSION_HISTORY: "version-history",
   PERSON: "person",
   ADMIN: "admin",
+  MANAGER_INBOX: "manager-inbox",
+  MANAGER_OVERVIEW: "manager-overview",
 } as const;
 
 type FindPage = (typeof FIND_PAGE)[keyof typeof FIND_PAGE];
@@ -117,12 +119,14 @@ interface FindScopeDoors {
   readonly offer: (source: FindSource | undefined) => void;
   readonly press: (chord: FindChord) => void;
   readonly offerDetails: (offered: boolean) => void;
+  readonly hold: () => () => void;
 }
 
 const FindScopeContext = createContext<FindScopeDoors>({
   offer: () => undefined,
   press: () => undefined,
   offerDetails: () => undefined,
+  hold: () => () => undefined,
 });
 
 const FindDetailsContext = createContext(true);
@@ -146,11 +150,13 @@ function useFindMatches(
   query: string,
   leftOut: string | undefined,
   kept: { readonly at: number; readonly onAt: (at: number) => void },
+  held: { readonly now: () => boolean; readonly drawing: boolean },
 ): FindMatches {
   const painting = useRef<FindPainting>(NO_PAINTING);
   const folds = useRef(new Set<HTMLDetailsElement>());
   const [tally, setTally] = useState<FindTally>({ count: 0, at: -1 });
   const { onAt } = kept;
+  const { now: drawingNow, drawing } = held;
 
   const paint = useCallback(
     (next: FindPainting) => {
@@ -170,6 +176,8 @@ function useFindMatches(
 
       return;
     }
+
+    if (drawing || drawingNow()) return;
 
     const search = (shown: boolean) => {
       const held = painting.current;
@@ -192,7 +200,7 @@ function useFindMatches(
     search(true);
 
     return watchText(root, () => search(false));
-  }, [root, query, leftOut, paint]);
+  }, [root, query, leftOut, paint, drawing, drawingNow]);
 
   useEffect(() => () => repaint(painting.current, NO_PAINTING), []);
 
@@ -284,7 +292,7 @@ function FindBar({
 }: {
   query: string;
   onQuery: (query: string) => void;
-  tally: FindTally;
+  tally: FindTally | undefined;
   details: BarDetails | undefined;
   summons: number;
   leaving: boolean;
@@ -293,7 +301,7 @@ function FindBar({
   onClose: () => void;
 }): React.JSX.Element {
   const left =
-    details === undefined || details.searched || query.length === 0 ? 0 : (tally.left ?? 0);
+    details === undefined || details.searched || query.length === 0 ? 0 : (tally?.left ?? 0);
 
   const field = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
@@ -320,7 +328,7 @@ function FindBar({
             value={query}
             onChange={onQuery}
             tally={
-              query.length === 0
+              query.length === 0 || tally === undefined
                 ? undefined
                 : {
                     count: tally.count,
@@ -347,14 +355,14 @@ function FindBar({
       <BarButton
         label="Previous match"
         command={APP_COMMAND.FIND_PREVIOUS}
-        disabled={tally.count === 0}
+        disabled={(tally?.count ?? 0) === 0}
         onPress={() => onStep(FIND_STEP.PREVIOUS)}
         icon={<ChevronUpIcon aria-hidden="true" />}
       />
       <BarButton
         label="Next match"
         command={APP_COMMAND.FIND_NEXT}
-        disabled={tally.count === 0}
+        disabled={(tally?.count ?? 0) === 0}
         onPress={() => onStep(FIND_STEP.NEXT)}
         icon={<ChevronDownIcon aria-hidden="true" />}
       />
@@ -399,6 +407,11 @@ export function useFindSource(source: FindSource | undefined): void {
   }, [offer, source]);
 }
 
+export function useFindWait(drawing: boolean): void {
+  const { hold } = useContext(FindScopeContext);
+  useLayoutEffect(() => (drawing ? hold() : undefined), [hold, drawing]);
+}
+
 export function useFindPress(): (chord: FindChord) => void {
   return useContext(FindScopeContext).press;
 }
@@ -441,6 +454,9 @@ export function FindScope({
   const drawn = useDisclosure(open);
   const [source, setSource] = useState<FindSource | undefined>(undefined);
   const [offerings, setOfferings] = useState(0);
+  const holds = useRef(0);
+  const [drawing, setDrawing] = useState(false);
+  const drawingNow = useCallback(() => holds.current > 0, []);
   const offered = offerings > 0;
 
   const { value: detailsSearched, choose: setDetailsSearched } = useAccountChoice(
@@ -458,6 +474,7 @@ export function FindScope({
     open ? query : "",
     searchesDetails ? undefined : FIND_DETAILS_LEFT_OUT,
     { at, onAt },
+    { now: drawingNow, drawing },
   );
 
   const sourceMatches = useSourceMatches(source, open ? query : "");
@@ -504,6 +521,16 @@ export function FindScope({
     offer: setSource,
     press: (chord) => pressed.current(chord),
     offerDetails: (offering) => setOfferings((held) => held + (offering ? 1 : -1)),
+    hold: () => {
+      holds.current += 1;
+      setDrawing(true);
+
+      return () => {
+        holds.current -= 1;
+
+        if (holds.current === 0) setDrawing(false);
+      };
+    },
   }));
 
   return (
@@ -516,7 +543,7 @@ export function FindScope({
         <FindBar
           query={query}
           onQuery={setQuery}
-          tally={tallied}
+          tally={drawing ? undefined : tallied}
           details={
             offered ? { searched: detailsSearched, onSearched: setDetailsSearched } : undefined
           }

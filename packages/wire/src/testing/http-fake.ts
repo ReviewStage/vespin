@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import type { Layer } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { HTTP_STATUS as BOUNDARY_HTTP_STATUS } from "../json.js";
@@ -80,11 +79,4 @@ export function recordingHttpClient(
   });
 
   return { layer, requests };
-}
-
-export function recordedRequest(requests: readonly RecordedRequest[], index = 0): RecordedRequest {
-  const request = requests[index];
-  assert.ok(request, `no request was recorded at index ${index}`);
-
-  return request;
 }

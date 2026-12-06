@@ -29,7 +29,7 @@ import type { MediaSize } from "./media-frame.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
-import { SPACE } from "./tokens/space.js";
+import { LAYOUT_SIZE, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
 const HANDED_IN = "about:blank";
@@ -50,9 +50,15 @@ const ROLE_COLOR = {
 } as const satisfies Record<DiagramRole, keyof BrandColors>;
 
 const styles = StyleSheet.create({
-  renderer: { position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none" },
+  renderer: {
+    position: "absolute",
+    width: LAYOUT_SIZE.HIDDEN_VIEW,
+    height: LAYOUT_SIZE.HIDDEN_VIEW,
+    opacity: 0,
+    pointerEvents: "none",
+  },
   head: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  card: { gap: SPACE.TIGHT },
+  card: { gap: SPACE.S1 },
 });
 
 export interface DiagramPicture {

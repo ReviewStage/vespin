@@ -1,13 +1,3 @@
-/**
- * isolation-workspaces.test.ts -- a workspace's rows, which no other workspace or outsider reads or writes.
- *
- * Over a real dialect, a workspace's own settings, installations, skills, and automations reach
- * none but the account, member, or workspace they belong to: each case
- * writes as one synthetic account and reads, changes, or deletes as
- * another, a teammate, or an outsider. The cases share one PGlite, so each
- * opens its own accounts and workspaces and never reads a table whole.
- */
-
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { describe, it } from "@effect/vitest";
@@ -30,6 +20,7 @@ import {
 import { EXPERIMENT } from "@repo/settings";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Redacted, Result } from "effect";
+import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import {
   INTEGRATION_INSTALLATION_STATUS,
@@ -49,6 +40,7 @@ import { integrationConnection } from "../../schemas/integration.js";
 import { slackInstallation } from "../../schemas/slack-installation.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
+  acceptInvitation,
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
@@ -188,7 +180,6 @@ it.layer(getTestDB())(
               const [ada, grace] = [yield* openAccount, yield* openAccount];
               const shared = yield* openWorkspace(ada);
               yield* joinWorkspace(shared, grace);
-              // Grace is left alone in a second workspace whose owner left.
               const alone = yield* openWorkspace(ada);
               yield* joinWorkspace(alone, grace);
               yield* leaveWorkspace(alone, ada);
@@ -206,6 +197,63 @@ it.layer(getTestDB())(
             }),
         );
       });
+      describe("who invited a member", () => {
+        it.effect(
+          "names the inviter to the member they invited alone, and to no one once the inviter has left",
+          () =>
+            Effect.gen(function* () {
+              const db = yield* Database;
+
+              const [ada, grace, alan, linus] = [
+                yield* openAccount,
+                yield* openAccount,
+                yield* openAccount,
+                yield* openAccount,
+              ];
+
+              yield* db.update(user).set({ name: "Ada" }).where(eq(user.id, ada));
+              const acme = yield* openWorkspace(ada);
+              yield* acceptInvitation(acme, { inviterId: ada, inviteeId: grace });
+              yield* joinWorkspace(acme, alan);
+              const own = yield* openWorkspace(grace);
+              const left = yield* openWorkspace(ada);
+              yield* acceptInvitation(left, { inviterId: ada, inviteeId: grace });
+              yield* leaveWorkspace(left, ada);
+              const rejoined = yield* openWorkspace(ada);
+              yield* joinWorkspace(rejoined, linus);
+              yield* acceptInvitation(rejoined, { inviterId: ada, inviteeId: grace });
+              yield* leaveWorkspace(rejoined, grace);
+              yield* TestClock.adjust("1 minute");
+              yield* acceptInvitation(rejoined, { inviterId: linus, inviteeId: grace });
+              yield* leaveWorkspace(rejoined, linus);
+
+              const invitedBy = (userId: string) =>
+                Effect.map(listWorkspaces(userId), (workspaces) =>
+                  workspaces
+                    .map(({ id, invitedBy }) => ({ id, invitedBy }))
+                    .toSorted((a, b) => a.id.localeCompare(b.id)),
+                );
+
+              assert.deepEqual(
+                yield* invitedBy(grace),
+                [
+                  { id: acme, invitedBy: { name: "Ada" } },
+                  { id: own, invitedBy: undefined },
+                  { id: left, invitedBy: undefined },
+                  { id: rejoined, invitedBy: undefined },
+                ].toSorted((a, b) => a.id.localeCompare(b.id)),
+              );
+              assert.deepEqual(yield* invitedBy(alan), [{ id: acme, invitedBy: undefined }]);
+              assert.deepEqual(
+                yield* invitedBy(ada),
+                [
+                  { id: acme, invitedBy: undefined },
+                  { id: rejoined, invitedBy: undefined },
+                ].toSorted((a, b) => a.id.localeCompare(b.id)),
+              );
+            }),
+        );
+      });
       describe("the workspaces holding a task", () => {
         it.effect(
           "name each workspace with a task the account reaches, a finished one too, and none of another account's",
@@ -214,7 +262,6 @@ it.layer(getTestDB())(
               const [ada, grace] = [yield* openAccount, yield* openAccount];
               const own = yield* openWorkspace(ada);
               yield* startTask(ada, { name: "Teammate invitations", status: TASK_STATUS.DONE });
-              // Grace's own workspace, with a task Ada is no member to read, and an empty one Ada shares.
               yield* startTask(grace, { name: "Billing export" });
               const shared = yield* openWorkspace(grace);
               yield* joinWorkspace(shared, ada);
@@ -334,30 +381,29 @@ it.layer(getTestDB())(
             const [ada, bob] = [yield* openAccount, yield* openAccount];
             const acme = yield* openWorkspace(ada);
             yield* openWorkspace(bob);
-            const before = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.GEMINI);
+            const before = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.REPLY_BUTTONS);
             yield* setWorkspaceExperiment({
               organizationId: acme,
-              experiment: EXPERIMENT.GEMINI,
+              experiment: EXPERIMENT.REPLY_BUTTONS,
               on: true,
               by: ada,
             });
 
             const read = {
-              ada: yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.GEMINI),
-              bob: yield* experimentOnInAnyWorkspaceOf(bob, EXPERIMENT.GEMINI),
-              other: yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.REPLY_BUTTONS),
+              ada: yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.REPLY_BUTTONS),
+              bob: yield* experimentOnInAnyWorkspaceOf(bob, EXPERIMENT.REPLY_BUTTONS),
             };
 
             yield* setWorkspaceExperiment({
               organizationId: acme,
-              experiment: EXPERIMENT.GEMINI,
+              experiment: EXPERIMENT.REPLY_BUTTONS,
               on: false,
               by: ada,
             });
-            const after = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.GEMINI);
+            const after = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.REPLY_BUTTONS);
 
             assert.equal(before, false);
-            assert.deepEqual(read, { ada: true, bob: false, other: false });
+            assert.deepEqual(read, { ada: true, bob: false });
             assert.equal(after, false);
           }),
       );
@@ -679,7 +725,6 @@ it.layer(getTestDB())(
     });
 
     describe("the organization plugin's rows", () => {
-      /** Who is in a workspace, by account and role, in a fixed order. */
       const membersOf = (organizationId: string) =>
         Database.use((db) =>
           db
@@ -689,7 +734,6 @@ it.layer(getTestDB())(
             .orderBy(member.userId),
         );
 
-      /** A pending invitation to the workspace from the inviter. */
       const invite = (organizationId: string, inviterId: string) =>
         Effect.gen(function* () {
           const now = yield* DateTime.nowAsDate;
@@ -705,7 +749,6 @@ it.layer(getTestDB())(
           );
         });
 
-      /** How many member rows and invitation rows name the workspace. */
       const rowsOf = (organizationId: string) =>
         Effect.gen(function* () {
           const db = yield* Database;
@@ -902,7 +945,6 @@ it.layer(getTestDB())(
             const opened = yield* openSlackBot(ring, ours);
             const theirsBefore = yield* openSlackBot(ring, theirs);
 
-            // Copy our sealed token onto their row, which its seal must refuse.
             const [row] = yield* db
               .select()
               .from(slackInstallation)
@@ -1100,7 +1142,6 @@ it.layer(getTestDB())(
           rows.map((row) => `${row.scope}:${row.name}`),
         );
 
-      /** Whether the account's removal of the skill removed it. */
       const removed = (userId: string, id: string) =>
         Effect.map(removeInstalledSkill(userId, id), Option.isSome);
 
@@ -1188,7 +1229,6 @@ it.layer(getTestDB())(
       const MODEL = "test-model";
       const CHAPTERS = { chapters: [{ title: "Synthetic chapter" }] };
 
-      /** A member and the workspace they own, with a Generate for the pull request's head at the instant given. */
       const openPullRequest = Effect.gen(function* () {
         const requestedBy = yield* openAccount;
         const organizationId = yield* openWorkspace(requestedBy);
@@ -1253,7 +1293,6 @@ it.layer(getTestDB())(
         permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
       } as const;
 
-      /** Every agent the account owns, as a Chief of Staff is read. */
       const ownedAgents = (userId: string) =>
         Effect.flatMap(Database, (db) =>
           db
@@ -1299,7 +1338,6 @@ it.layer(getTestDB())(
     });
 
     describe("the automation store", () => {
-      /** A workspace the account owns, as the organization plugin would leave the rows. */
       const openWorkspace = (userId: string) =>
         Effect.gen(function* () {
           const db = yield* Database;
@@ -1523,7 +1561,6 @@ it.layer(getTestDB())(
     });
 
     describe("the GitHub mention store", () => {
-      /** An account with the GitHub account given linked to it, as Better Auth's sign-in leaves the row. */
       const openLinkedAccount = (githubUserId: string) =>
         Effect.gen(function* () {
           const db = yield* Database;
@@ -1540,7 +1577,6 @@ it.layer(getTestDB())(
           return id;
         });
 
-      /** A fresh installation's GitHub ids. */
       const installationOf = (seed: number) => ({
         installationId: seed,
         accountId: seed + 1,
@@ -1558,7 +1594,6 @@ it.layer(getTestDB())(
 
             assert.deepEqual(yield* githubMentionWorkspace(71_001), Option.some(ours));
             assert.deepEqual(yield* githubMentionMember(ours, "9001"), Option.some(writer));
-            // A member of another workspace is no one here, though their GitHub account is linked.
             assert.deepEqual(yield* githubMentionMember(ours, "9002"), Option.none());
             yield* joinWorkspace(theirs, writer);
             assert.deepEqual(yield* githubMentionMember(theirs, "9001"), Option.some(writer));

@@ -4,7 +4,6 @@ import {
   BLOCK_LIST_ELEMENT,
   BlockList,
   BlockListItem,
-  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   COMPOSER_LOOK,
@@ -149,7 +148,6 @@ function ReviewPanel({
             <Tooltip label={REVIEW_PANEL_WORDS.DISCARD}>
               <IconButton
                 variant={BUTTON_VARIANT.DANGER_QUIET}
-                size={BUTTON_SIZE.COMPACT}
                 icon={<GLYPH.DELETE />}
                 label={REVIEW_PANEL_WORDS.DISCARD}
                 disabled={sending}
@@ -159,7 +157,7 @@ function ReviewPanel({
           )
         }
         beforeSend={
-          <Button variant={BUTTON_VARIANT.QUIET} size={BUTTON_SIZE.COMPACT} onClick={onClose}>
+          <Button variant={BUTTON_VARIANT.QUIET} onClick={onClose}>
             <ReplayUnmask>{REVIEW_PANEL_WORDS.CANCEL}</ReplayUnmask>
           </Button>
         }

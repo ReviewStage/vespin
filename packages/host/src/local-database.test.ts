@@ -1,25 +1,27 @@
-// local-database.test.ts -- the account's local database on real `node:sqlite`: its tables and its file's mode, its cached lists cleared and its queues kept across a moved schema hash, its folder forgotten, one account's never another's, and a missing binding answered as a typed failure.
 import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { Effect, Exit, Layer, Path } from "effect";
+import { Effect, Exit, Fiber, Layer, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { afterEach, vi } from "vitest";
-import { openLocalDatabase } from "./local-database.js";
+import { localHeldKept } from "./held-kept.js";
+import { KEPT_LIST } from "./kept-lists.js";
+import { type LocalDatabaseConnection, openLocalDatabase } from "./local-database.js";
+import { localRows } from "./local-rows.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 
 const ACCOUNT = "account-1";
+
+const WRITTEN_AT_READ = 1;
 
 const platform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer);
 
 afterEach(() => vi.restoreAllMocks());
 
-/** The account's database file under `root`, as the plan names it. */
 const databaseFile = (root: string, accountId: string) =>
   Effect.map(Path.Path, (path) => path.join(root, "accounts", accountId, "local.sqlite"));
 
-/** How many rows `table` holds in the database `open` answers. */
 const count = (root: string, accountId: string, table: string) =>
   Effect.scoped(
     Effect.map(
@@ -28,7 +30,6 @@ const count = (root: string, accountId: string, table: string) =>
     ),
   );
 
-/** One row in each table, as the later leaves will write them. */
 const filled = (root: string, accountId: string) =>
   Effect.scoped(
     Effect.map(openLocalDatabase(root, accountId), (database) => {
@@ -67,28 +68,204 @@ it.effect("opens a database the user alone may read, holding every table", () =>
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
+it.effect("keeps the kept rows and held reads an older build left at older shapes", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    const { name: read, kind } = KEPT_LIST.SIDEBAR_PINS;
+    const pins = { read, kind, workspace: undefined };
+    const pin = { repository: "acme/widgets", pinnedAt: 1 };
+    const held = { read: "memories", version: 1, key: "workspace-1" };
+    const answer = '"older \u{1F642}"';
+
+    yield* filled(root, ACCOUNT);
+    yield* Effect.scoped(
+      Effect.map(openLocalDatabase(root, ACCOUNT), (database) => {
+        database.exec(`
+          DELETE FROM meta;
+          INSERT INTO meta VALUES ('schemaHash', 'older shapes');
+          DROP TABLE held_read;
+          CREATE TABLE held_read (
+            read TEXT NOT NULL,
+            key TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            at INTEGER NOT NULL,
+            json TEXT NOT NULL,
+            PRIMARY KEY (read, key)
+          ) WITHOUT ROWID;
+        `);
+        database
+          .prepare("INSERT INTO held_read VALUES (?, ?, ?, ?, ?)")
+          .run(held.read, held.key, held.version, 1, answer);
+        database
+          .prepare("INSERT INTO row VALUES (?, ?, ?)")
+          .run(pins.kind, pin.repository, JSON.stringify(pin));
+        database.prepare("INSERT INTO row VALUES (?, ?, ?)").run(pins.kind, "gone/shape", "{}");
+
+        for (const [position, key] of [pin.repository, "gone/shape"].entries())
+          database
+            .prepare("INSERT INTO held VALUES (?, ?, ?, ?, ?)")
+            .run(pins.read, "", pins.kind, key, position);
+        database.prepare("INSERT INTO cursor VALUES (?, ?, ?)").run(pins.read, "", '"7"');
+      }),
+    );
+
+    const [loaded, kept, size] = yield* Effect.scoped(
+      Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) =>
+        Effect.all([
+          localRows(database).loaded(pins),
+          localHeldKept(database).loaded(held),
+          Effect.sync(() => database.prepare("SELECT size FROM held_read").all()[0]?.size),
+        ]),
+      ),
+    );
+
+    assert.deepEqual(loaded, { rows: [pin], cursor: undefined });
+    assert.equal(kept, answer);
+    assert.equal(size, answer.length);
+    assert.equal(yield* count(root, ACCOUNT, "outbox"), 1);
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
 it.effect(
-  "keeps the lists at the same row shapes, and clears them but not the queues at others",
+  "loads a kept read's keys with its own cursor and its rows as they stand, through async reads a write lands between",
   () =>
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped();
-      yield* filled(root, ACCOUNT);
+      const { name: read, kind } = KEPT_LIST.TASK_LIST_PLANS;
+      const plans = { read, kind, workspace: undefined };
+      const padding = "x".repeat(4_000);
+      const keys = Array.from({ length: 200 }, (_, at) => `p${at}`);
+      const plan = (key: string, title: string) => ({ id: key, title, padding });
 
-      assert.equal(yield* count(root, ACCOUNT, "row"), 1);
+      const loaded = yield* Effect.scoped(
+        Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) => {
+          for (const [position, key] of keys.entries()) {
+            database
+              .prepare("INSERT INTO row VALUES (?, ?, ?)")
+              .run(kind, key, JSON.stringify(plan(key, "kept")));
+            database
+              .prepare("INSERT INTO held VALUES (?, ?, ?, ?, ?)")
+              .run(read, "", kind, key, position);
+          }
 
-      // An older build's shapes, as a database it kept would hold them.
-      yield* Effect.scoped(
-        Effect.map(openLocalDatabase(root, ACCOUNT), (database) =>
-          database.prepare("UPDATE meta SET value = ?").run("older shapes"),
-        ),
+          database.prepare("INSERT INTO cursor VALUES (?, ?, ?)").run(read, "", '"7"');
+
+          let reads = 0;
+
+          const writtenMeanwhile = () => {
+            database.prepare("DELETE FROM held WHERE read = ? AND key = ?").run(read, "p100");
+            database.prepare("DELETE FROM row WHERE kind = ? AND key = ?").run(kind, "p100");
+            database
+              .prepare("UPDATE row SET row = ? WHERE kind = ? AND key = ?")
+              .run(JSON.stringify(plan("p5", "renamed")), kind, "p5");
+            database
+              .prepare("INSERT INTO row VALUES (?, ?, ?)")
+              .run(kind, "p200", JSON.stringify(plan("p200", "kept")));
+            database
+              .prepare("INSERT INTO held VALUES (?, ?, ?, ?, ?)")
+              .run(read, "", kind, "p200", keys.length);
+            database.prepare("UPDATE cursor SET cursor = ? WHERE read = ?").run('"8"', read);
+          };
+
+          const waiting: LocalDatabaseConnection = {
+            ...database,
+            allAsync: async (sql, parameters) => {
+              await Promise.resolve();
+
+              if (reads === WRITTEN_AT_READ) writtenMeanwhile();
+              reads += 1;
+
+              return database.prepare(sql).all(...parameters);
+            },
+          };
+
+          return localRows(waiting).loaded(plans);
+        }),
       );
 
-      const after = yield* Effect.all(
-        ["row", "held", "cursor", "outbox", "refused"].map((table) => count(root, ACCOUNT, table)),
-      );
-
-      assert.deepEqual(after, [0, 0, 0, 1, 1]);
+      assert.deepEqual(loaded, {
+        rows: keys
+          .filter((key) => key !== "p100")
+          .map((key) => plan(key, key === "p5" ? "renamed" : "kept")),
+        cursor: "7",
+      });
     }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.effect("keeps a kept answer too big for one transaction whole, with its cursor", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    const { name: read, kind } = KEPT_LIST.TASK_LIST_PLANS;
+    const keys = Array.from({ length: 1_201 }, (_, at) => `p${at}`);
+    const plan = (key: string) => ({ id: key, title: `Plan ${key}` });
+
+    const loaded = yield* Effect.scoped(
+      Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) =>
+        Effect.andThen(
+          localRows(database).answered({
+            read,
+            kind,
+            workspace: undefined,
+            cursor: "7",
+            upserted: keys.map((key) => ({ key, row: plan(key) })),
+            deleted: [],
+            held: { every: keys },
+          }),
+          localRows(database).loaded({ read, kind, workspace: undefined }),
+        ),
+      ),
+    );
+
+    assert.deepEqual(loaded, { rows: keys.map(plan), cursor: "7" });
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.effect("keeps the row of an answer written while a bigger one is still being written", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    const { name: read, kind } = KEPT_LIST.TASK_LIST_PLANS;
+    const other = KEPT_LIST.TASK_LIST_AGENTS.name;
+    const keys = Array.from({ length: 1_201 }, (_, at) => `p${at}`);
+    const plan = (key: string, title: string) => ({ id: key, title });
+
+    const loaded = yield* Effect.scoped(
+      Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) =>
+        Effect.gen(function* () {
+          const rows = localRows(database);
+
+          const writing = yield* Effect.forkChild(
+            rows.answered({
+              read,
+              kind,
+              workspace: undefined,
+              upserted: keys.map((key) => ({ key, row: plan(key, "first") })),
+              deleted: [],
+              held: { every: keys },
+              cursor: undefined,
+            }),
+          );
+
+          yield* Effect.yieldNow;
+
+          yield* rows.answered({
+            read: other,
+            kind,
+            workspace: undefined,
+            upserted: [{ key: "p1200", row: plan("p1200", "renamed") }],
+            deleted: [],
+            held: { every: ["p1200"] },
+            cursor: undefined,
+          });
+
+          yield* Fiber.join(writing);
+
+          return yield* rows.loaded({ read: other, kind, workspace: undefined });
+        }),
+      ),
+    );
+
+    assert.deepEqual(loaded?.rows, [plan("p1200", "renamed")]);
+  }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
 it.effect("never opens another account's database", () =>
@@ -101,5 +278,67 @@ it.effect("never opens another account's database", () =>
 
     const climbed = yield* Effect.exit(Effect.scoped(openLocalDatabase(root, "../account-1")));
     assert.ok(Exit.isFailure(climbed));
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.effect("keeps and loads held reads in a database an older build kept them in", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    const name = { read: "memories", version: 1, key: "workspace-1" };
+
+    yield* Effect.scoped(
+      Effect.map(openLocalDatabase(root, ACCOUNT), (database) => {
+        database.exec(`
+          DROP TABLE held_read;
+          CREATE TABLE held_read (
+            read TEXT NOT NULL,
+            key TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            at INTEGER NOT NULL,
+            json TEXT NOT NULL,
+            PRIMARY KEY (read, key)
+          ) WITHOUT ROWID;
+        `);
+        database
+          .prepare("INSERT INTO held_read VALUES (?, ?, ?, ?, ?)")
+          .run(name.read, name.key, name.version, 1, '"older"');
+      }),
+    );
+
+    const loaded = yield* Effect.scoped(
+      Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) => {
+        const held = localHeldKept(database);
+
+        return Effect.andThen(
+          held.kept(name, '"newer"', { entries: 10, characters: 1024 }),
+          held.loaded(name),
+        );
+      }),
+    );
+
+    assert.equal(loaded, '"newer"');
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.effect("lets go of a held read an older build kept in a sized table at the next open", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+    const name = { read: "memories", version: 1, key: "workspace-1" };
+
+    yield* Effect.scoped(
+      Effect.map(openLocalDatabase(root, ACCOUNT), (database) =>
+        database
+          .prepare("INSERT INTO held_read (read, key, version, at, json) VALUES (?, ?, ?, ?, ?)")
+          .run(name.read, name.key, name.version, 1, '"unsized"'),
+      ),
+    );
+
+    const loaded = yield* Effect.scoped(
+      Effect.flatMap(openLocalDatabase(root, ACCOUNT), (database) =>
+        localHeldKept(database).loaded(name),
+      ),
+    );
+
+    assert.equal(loaded, undefined);
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );

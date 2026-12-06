@@ -19,6 +19,8 @@ import { showToast } from "../toast.js";
 
 const LOOK_REFUSED = "Couldn't mark this task as read.";
 
+const LOOK_REFUSED_SUBJECT = "task-look-refused";
+
 interface Visit {
   readonly taskId: string | undefined;
   readonly readerId: string | undefined;
@@ -126,6 +128,7 @@ export function useTaskLooks(
           showToast({
             replayUnmasked: true,
             words: LOOK_REFUSED,
+            subject: LOOK_REFUSED_SUBJECT,
             tone: STATUS_TONE.DANGER,
             failure: {
               surface: FAILURE_SURFACE.ACT,
@@ -173,6 +176,19 @@ export function useTaskLooks(
 
 export function useUnreadTasks({ staged }: { staged: boolean }): (task: TaskSummary) => boolean {
   return useUnreadWatching({ staged, watched: useSelector(watchedStore) });
+}
+
+export function useTaskUnread(task: TaskSummary | undefined, staged: boolean): boolean | undefined {
+  const taskId = task?.id;
+
+  const watchedHere = useSelector(
+    watchedStore,
+    (watched) => watched !== undefined && watched === taskId,
+  );
+
+  if (task === undefined) return undefined;
+
+  return unreadWatching(task, staged, watchedHere ? task.id : undefined);
 }
 
 function useUnreadWatching({

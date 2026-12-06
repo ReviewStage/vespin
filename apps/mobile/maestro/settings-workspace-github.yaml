@@ -1,18 +1,40 @@
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - launchApp:
     clearState: true
     arguments:
       fixture: "inbox"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher.yaml
 - tapOn: "Workspace settings"
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "GitHub"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - repeat:
+          times: 2
+          commands:
+            - swipe:
+                start: "50%, 70%"
+                end: "50%, 35%"
+                duration: 800
+      - waitForAnimationToEnd
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "GitHub"
 - takeScreenshot: settings-workspace-github
 - tapOn: "GitHub"
 - waitForAnimationToEnd

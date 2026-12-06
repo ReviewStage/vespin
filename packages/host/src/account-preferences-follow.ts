@@ -49,6 +49,7 @@ import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
+  firstRead,
   followTakingRows,
   LIVE_GONE,
   restarting,
@@ -117,7 +118,7 @@ function followPreferences(
 
   const attempt = Effect.scoped(
     Effect.gen(function* () {
-      const first = yield* seal(false);
+      const first = yield* firstRead(seal(false));
 
       if ("failure" in first) {
         if (first.failure === LIVE_SIGNED_OUT.failure) return false;
@@ -409,13 +410,11 @@ export function soundChosen(
   };
 }
 
-/** A sound added as the pool holds it: what was asked, and the id it is drawn under until the service names its own. */
 export interface SoundAdding {
   readonly add: SoundAddParams;
   readonly drawnId: string;
 }
 
-/** `sounds` with `sound` among them where it is not yet, playing in `slot` where one is named. */
 function soundWith(
   sounds: AccountSounds,
   sound: Sound,
@@ -427,14 +426,6 @@ function soundWith(
   };
 }
 
-/**
- * A sound added, in the list at once under an id the host mints, and
- * playing in the slot the press named, as the service plays it. An add
- * answers no transaction, so once the service answers, the sound it kept
- * is taken in the drawn one's place until the read carries it. Its hash is
- * unknown until then (`UNSAVED_SOUND_SHA256`), so nothing names it by its
- * minted id or finds its clip by its hash while it is drawn.
- */
 export function soundAdded(
   send: (add: SoundAddParams) => Effect.Effect<SoundAddAnswerView>,
   readerId: () => string | undefined,

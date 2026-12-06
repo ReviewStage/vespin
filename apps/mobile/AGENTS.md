@@ -27,7 +27,7 @@ Every command here runs from `apps/mobile`.
 | `xcrun simctl launch booted dev.vespin.ios -fixture inbox -holdNotices true` | Launch it on the Inbox fixture with each notice standing until it is pressed or swiped away, never going on its own, as `maestro/undo.yaml` does to press Undo; read only on a fixture run |
 | `xcrun simctl launch booted dev.vespin.ios -sentryTest js` | Send Sentry a test report from a live launch (`native` crashes the app instead, sent on the next launch), to check a build's reports arrive symbolicated (`src/crash-reports.ts`); `xcrun devicectl device process launch --device <iPhone> dev.vespin.ios -sentryTest js` does it on a connected iPhone |
 | `scripts/simulator-build.sh` | Generate `ios/` and build a Release app for the simulator, its bundle embedded, naming the `.app` on its last line |
-| `scripts/simulator-bundle.sh <base .app> <output .app>` | Copy a simulator app built before with this checkout's JavaScript as its bundle, and the images it requires, signed ad hoc with the base's entitlements, naming the copy on its last line: a JavaScript change seen in a minute rather than a native build, over a base built from the same native sources, which `pnpm exec fingerprint fingerprint:generate --platform ios` hashes |
+| `scripts/simulator-bundle.sh <base .app> <output .app>` | Copy a simulator app built before with this checkout's JavaScript as its bundle and its share extension's, and the images they require, signed ad hoc with the base's entitlements, naming the copy on its last line: a JavaScript change seen in a minute rather than a native build, over a base built from the same native sources, which `pnpm exec fingerprint fingerprint:generate --platform ios` hashes |
 | `scripts/simulator-screenshots.sh [--flows inbox,tasks] <app> <output> <simulator>...` | Install that app on each named simulator, pinned to an iOS version by an `@` where named so (`"iPad Pro 11-inch (M5)@26.5"`), run every flow under `maestro/` on it, or only those `--flows` names (`notification` for the notification flow), in the light appearance and the dark, with the screenshots under `<output>/<simulator slug>/<appearance>/`, and shut the simulator down |
 | `git diff --name-only origin/main... \| scripts/affected-flows.sh` | Name the flows a change runs, as the pull request's device check chooses them, comma-separated, saying why on standard error |
 | `git diff --name-only origin/main... \| scripts/affected-flows.sh --simulators` | Name the simulators those flows run on, as the device check chooses them, saying why on standard error |
@@ -125,13 +125,14 @@ Revyl or any other cloud device service, and never dispatch
   where a native input changed (`patches/`, Swift or Objective-C, a
   podspec, a plist, an entitlement, `app.config.ts`, `simulator-build.sh`,
   an extension's folder, the native assets: what `fingerprint.config.js`
-  hashes), as
+  hashes) or the change is flows and subflows alone, so a flow's fix runs
+  on every simulator it may have failed on, as
   `scripts/affected-flows.sh --simulators` reads them; by hand, all three,
   or those its `simulators` input names. A change only the iPad or the Duo
   draws adds its paths to that simulator's in the map. No iOS 26 lane runs
   there: the image has no iOS 26 runtime, and the 26.5 one it downloads has
   failed its first boot, so iOS 26's launches are checked on the Mac mini. Each simulator's flows are split
-  into shards of at most 20, each shard a job of its own on its own runner,
+  into shards of at most 8, each shard a job of its own on its own runner,
   in parallel, and each shard's screenshots are uploaded as an artifact of
   its own, `mobile-screenshots-<simulator slug>-<shard>`, the slug ending in
   its version (`iphone-18-pro-ios-27.2`), kept whether or not the flows
@@ -167,7 +168,12 @@ a suite whose Maestro hung (its log five minutes quiet, "Device became
 unreachable", or one flow past 45 minutes) is stopped, the simulator
 rebooted, and the flow it hung in run once more with every flow it never
 reached, under `<light|dark>/after-hang/`; a second hang fails. Each rerun is
-counted in the job's summary. The notification flow, whose push Maestro cannot
+counted in the job's summary. Every other wait is bounded too, so a wedged
+simulator fails in minutes, naming what it waited on, rather than at the
+step's limit hours later: each `xcrun simctl` call but the log stream, and
+the applesimutils call, stops after ten minutes, and the warm-ups and the
+notification flow are watched as the suite is, a Maestro that never writes
+its log counting as quiet. The notification flow, whose push Maestro cannot
 send, runs apart: the script installs the app afresh, lets it notify through
 the applesimutils Maestro installs (Maestro's own `permissions` cannot grant
 notifications), runs `maestro/notification/background.yaml`, pushes
@@ -219,7 +225,7 @@ Inbox profile's threads and the tasks holding them among it
 (`@repo/host/fixture-inbox`), the acts the profile stages, such as a mark,
 a thread's file read, a reply or a resolve, an agent's message, queue
 change, Stop, change of model, permission mode, or MCP servers, rename, pin,
-or archive, its task's skills, or a New agent or New task start, answered by the fixture,
+or archive, its task's skills, or a New agent start or a quick add, answered by the fixture,
 the models and repositories those sheets pick among staged, the
 migration's approval unanswered so a flow sees an answer standing Not delivered
 (`fixtureActs` in `src/host/fixture-host.ts`), which is how the Maestro
@@ -345,31 +351,73 @@ without the module copies through expo-clipboard. Pasting into Messages
 ## The share extension
 
 Vespin stands in the system's share sheet for text, a web link and up to
-four pictures: a share
-extension `app.config.ts` adds beside the other two, whose Swift is under
-`share-extension/`. An extension runs with no React Native and no host, so
-its sheet is plain SwiftUI, drawn from a snapshot the app keeps in their
-App Group (`src/share-sheet.tsx`, `@repo/features/ios-share-wire`): the
-workspace the phone works in, each workspace, and the repositories each
-reaches, and where Start is sent. Start sends the task as New task does
-(`share-extension/ShareStart.swift`), under the account's current access
-token, which the app keeps in one Keychain item it and the extension alone
-share (`modules/share-token/`, written through `@repo/host`'s `issued-token-account-source.ts`
-on every sign-in and renewal and deleted on sign-out; the Keychain group is
-each target's `VespinShareKeychainGroup`). The refresh token never leaves the
-app, since it rotates on every use. Once the task is made, the sheet names
-it and posts a local notification (`share-extension/ShareNotice.swift`) whose
-tap the app routes as a push of `PUSH_KIND.SHARE_STARTED`
-(`@repo/features/inbox-push-wire`), to the agent's page or the task, since
-no public API lets an extension open its app. With no token, a stale one, or no answer,
-Start keeps the words and picks as a draft in the group instead, its
-pictures as JPEGs beside it under fixed names
-(`SHARE_DRAFT_PICTURE_FILES`), and the app opens New task on it, prefilled
-and with the pictures attached, the next time it comes forward, since no
-public API lets an extension bring its app forward. Every file the app
-and its extensions share goes through `src/app-group.ts`, flat JSON at the
-group's root but for those pictures, and each Swift target reads the group from its Info.plist's
-`VespinAppGroup`.
+four pictures: a share extension `app.config.ts` adds beside the other two,
+whose sheet is the app's own share page (`src/share/share-page.tsx`), drawn
+by React Native from the extension's own JavaScript entry, `share.ts`. Xcode
+bundles that entry into the extension as `share.jsbundle` (Hermes bytecode,
+named apart from the app's `main.jsbundle`), in Debug too, since a share
+sheet has no Metro to reach. Its Swift, under `share-extension/`, hosts the
+page through Expo's React Native factory under the system's own bar (the
+title, the search field stacked under it, the close button), reads what was
+shared, and is the page's host behind the extension's own module
+(`modules/share-extension/`, which the Podfile links into the extension and
+leaves out of the app). The extension's Podfile target links Expo's modules
+but those the app alone stands on (`EXCLUDED_EXPO_MODULES`: notifications,
+background tasks, the database, the Live Activity, calls, updates and the
+rest) and only the community modules the page's components load
+(`COMMUNITY_MODULES`); a module the page comes to load, which the build
+leaves out, kills the extension as its JavaScript first reaches it, so a
+change to what the page imports is checked against that list. A share
+extension is held to a small memory, so its polyfills are
+`src/host/polyfills-core.ts` (no dates, whose zone data is the heaviest),
+and the page draws through `@repo/ui-native/share-sheet` alone. Both
+bundles load lazily (`metro.config.js`): each module runs as it is first
+used (`inlineRequires`) rather than as its importer loads, and `effect`'s
+barrel loads each of its modules as it is first read. A module whose
+top-level work must start at launch (a listener, an observer, a handler) is
+imported for its effect in `index.ts`, since a module imported for a name
+runs only when that name is first read, and so does one a file imports both
+for its effect and for a name.
+
+The page runs with no host. It reads the snapshot the app writes into their
+App Group as it leaves the front (`src/share-sheet.tsx`, through `src/app-group.ts`,
+decoded by `@repo/features/ios-share-wire`'s `shareSnapshotRead`): the
+account, where its calls go, and where a share may go in the workspace the
+phone works in: the reader's Chief of Staff first, then the places last
+worked in. What was shared
+lands in its field as pills (`@repo/features/ios-share-extension`'s
+`sharedField`): the words, the link as its chip, and each picture, which
+the Swift writes as a JPEG within the service's bounds
+(`share-extension/SharedItems.swift`). Send sends each place ticked the
+write its own composer makes (`@repo/features/ios-share-send`), through the
+hosted clients the app's acts call, named as the app is, under the
+account's current access token. The token is read only there, only as the
+page sends, through `ShareToken.swift`, which reads an expired token as
+none: the app keeps it in one Keychain item it and the extension alone share
+(`modules/share-token/`, written through `@repo/host`'s
+`issued-token-account-source.ts` on every sign-in and renewal and deleted on
+sign-out; the Keychain group is each target's `VespinShareKeychainGroup`),
+and it never enters the snapshot, a draft, a log, or a notification. The
+refresh token never leaves the app, since it rotates on every use. Where
+any place did not take it, or no token stood, the page
+keeps the share as a draft in the group naming the places it did not reach,
+its pictures as JPEGs beside it under fixed names
+(`SHARE_DRAFT_PICTURE_FILES`), and the app opens the share page again on it
+(`/share`) the next time it comes forward, since no public API lets an
+extension bring its app forward. Every file the app and its
+extensions share goes through `src/app-group.ts`, flat JSON at the group's
+root but for those pictures, and each Swift target reads the group from its
+Info.plist's `VespinAppGroup`.
+
+The extension logs its own peak memory and cold start (process start to the
+page's first frame) to the subsystem `dev.vespin.ios.share` as public
+numbers and nothing else (`share-extension/ShareGate.swift`); read them with
+`log stream --predicate 'subsystem == "dev.vespin.ios.share"'` beside
+`footprint -p` on its pid. iOS ends a share extension past its memory limit,
+so a change to what the page loads is measured there before it ships.
+`scripts/simulator-bundle.sh` rebundles the extension with the app, so a
+change to its JavaScript needs no native build over a base that already has
+it, and `maestro/share-extension.yaml` shares a picture from Photos into it.
 
 ## Tests
 
@@ -457,21 +505,17 @@ A flow is written one way throughout:
   the window's width into a compact or regular size class. A compact window
   keeps the system's tab bar with stack navigation. A regular one, whether
   it is an iPad's, the unfolded iPhone Duo's, or a Split View pane, stands
-  list and detail side by side in `NavigationSplitView`, and New task is
-  the compose button leading the detail's bar, as Mail stands compose over
-  the message. On an iPad, which stands no tab bar, it leads the first
-  content column's bar instead, the list's (or Activity's feed's), whether
-  the sidebar stands or not (STAG-1359), and the page's only when no list
-  stands at all, beside the page or over it. A compact window ends each tab
-  root's own bar with it, and the tab bar holds no round + (the developer,
-  Nov 24, 2026).
+  list and detail side by side in `NavigationSplitView`. No bar holds a
+  compose button: work starts through the reader's Chief of Staff, whose
+  chat ⌘N, the Home Screen's quick action, Siri, the widget, and the share
+  sheet open (`src/agents/chief-ask.ts`), as the desktop's ⌘N does.
   The tab bar is `sidebarAdaptable`, so a regular window stands iPadOS's
   own tab sidebar beside each tab's list and detail, as Apple's tab
   guidance has it, and the Tasks list draws Pinned, Following, and the
   member's sections as groups atop its list. Settings opens from the
   switcher's menu and ⌘,. Whether the list stands beside its detail is one
   answer every tab shares (`src/sidebar-shown.ts`).
-- **Words match the panel's**: Inbox, Tasks, New task, Mark done, ask, and
+- **Words match the panel's**: Inbox, Tasks, Mark done, ask, and
   `docs/DESIGN.md`'s copy rules.
 - **Every write goes through `useWrite`** (`src/use-write.ts`). What went
   is silent but for its buzz, as iOS's own apps are, and what did not says

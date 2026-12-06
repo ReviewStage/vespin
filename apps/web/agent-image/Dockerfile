@@ -3,11 +3,11 @@
 # Dockerfile -- the image every cloud agent's sandbox boots from, as a Vercel Sandbox custom image
 # (https://vercel.com/docs/sandbox/concepts/images).
 #
-# CI's `agent-image` job stages this folder with the runner's unit and the recording pointer beside
-# it (`apps/web/scripts/agent-image.ts`), tags the image with a digest of what it staged, and pushes it
-# to the project's registry, waiting until Vercel has it ready, before any deploy names that tag. It
-# builds on Vercel's own Node image: Ubuntu with Node, pnpm, git, and sudo, and the `ubuntu` user the
-# sandbox's API runs commands as. The `agent` user each harness runs as is the SDK's, made as a
+# CI's `agent-image` job stages this folder with the runner's unit, the recording pointer, and the
+# runner's agy install script beside it (`apps/web/scripts/agent-image.ts`), tags the image with a
+# digest of what it staged, and pushes it to the project's registry, waiting until Vercel has it
+# ready, before any deploy names that tag. It builds on Vercel's own Node image: Ubuntu with Node,
+# pnpm, git, and sudo, and the `ubuntu` user the sandbox's API runs commands as. The `agent` user each harness runs as is the SDK's, made as a
 # sandbox opens (`packages/service/src/agents/machine/vercel-machine.ts`).
 #
 # The versions and paths are `@repo/agent-runner/pins`'s, whose versions
@@ -16,10 +16,10 @@
 FROM vcr.vercel.com/vercel/sandbox/node:24
 
 ARG PLAYWRIGHT_VERSION=1.64.1
-ARG CLAUDE_AGENT_SDK_VERSION=0.3.332
-ARG CLAUDE_CODE_VERSION=2.1.332
-ARG CODEX_VERSION=0.173.0
-ARG CURSOR_SDK_VERSION=1.5.3
+ARG CLAUDE_AGENT_SDK_VERSION=0.3.337
+ARG CLAUDE_CODE_VERSION=2.1.337
+ARG CODEX_VERSION=0.174.0
+ARG CURSOR_SDK_VERSION=1.5.5
 ARG GH_STACK_VERSION=v0.2.1
 
 USER root
@@ -84,6 +84,18 @@ RUN npm install --prefix /opt/agent/cursor-sdk --no-audit --no-fund --save-exact
  && node -p "require('/opt/agent/cursor-sdk/node_modules/@cursor/sdk-linux-x64/package.json').version" \
       | grep -Fxq "${CURSOR_SDK_VERSION}" \
  && npm cache clean --force
+
+# agy, Antigravity's CLI the Gemini runner drives, at `AGY_PIN`'s build where the runner looks for
+# it, so a sandbox resumed from this image never downloads it again. The script is the runner's
+# own (`agy-install.ts`), staged beside this file (`apps/web/scripts/agent-image.ts`), so the image
+# holds no pin of its own: it checks the tarball's pinned size and SHA-512 as Google's install.sh
+# checks the manifest's (https://antigravity.google/cli/install.sh). Its self-updater stays off, as
+# Google's troubleshooting page says (https://antigravity.google/docs/cli/troubleshooting.md).
+ENV AGY_CLI_DISABLE_AUTO_UPDATE=true
+COPY --chmod=0444 agy-install.sh /tmp/agy-install.sh
+RUN sh /tmp/agy-install.sh \
+ && rm /tmp/agy-install.sh \
+ && test -x "$(readlink -f /usr/local/bin/agy)"
 
 # `gh` with a token of no worth, so it asks GitHub at all: the sandbox's firewall sets the
 # repository's own credential on GitHub's hosts in its place (`sandbox-firewall.ts`). Its `stack`

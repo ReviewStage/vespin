@@ -28,11 +28,25 @@ export function writeAppGroupFile(name: AppGroupFile, json: string): void {
 export function readAppGroupFile(name: AppGroupFile): string | undefined {
   const file = groupFile(name);
 
-  return file?.exists === true ? file.textSync() : undefined;
+  if (file?.exists !== true) return undefined;
+
+  try {
+    return file.textSync();
+  } catch {
+    return undefined;
+  }
 }
 
-export function removeAppGroupFile(name: AppGroupFile): void {
+export function removeAppGroupFile(name: AppGroupFile): boolean {
   const file = groupFile(name);
 
-  if (file?.exists === true) file.delete();
+  if (file?.exists !== true) return false;
+
+  try {
+    file.delete();
+
+    return true;
+  } catch {
+    return false;
+  }
 }

@@ -6,7 +6,6 @@ import type { LinkStanding } from "@repo/features/link-standing-model";
 import { ALERT_KIND, ALERT_TITLE, type AlertKind } from "@repo/features/markdown-alert";
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { heldChipName } from "@repo/features/place-chip-model";
-import { pullRequestMarkState } from "@repo/features/pull-request-model";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
 import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
@@ -34,18 +33,19 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import { useScaledSize } from "./accessibility.js";
+import { useSizeScale } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { type ChipMark, type ChipMarkOf, entityFound } from "./chip-mark-model.js";
 import { useChipNames } from "./chip-names.js";
 import { useChipPullRequest } from "./chip-pull-requests.js";
+import { chipStanding, type StandingLook } from "./chip-standing-model.js";
 import { ContextMenu } from "./context-menu.js";
 import { DiagramBlock, DiagramRenderer } from "./diagram.js";
 import { DraftCard } from "./draft-card.js";
 import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { FileChip } from "./file-chip.js";
-import { ALERT_GLYPH, GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
+import { ALERT_GLYPH, GLYPH, glyphSymbol } from "./glyph.js";
 import {
   HeldMenu,
   PictureSetProvider,
@@ -55,7 +55,6 @@ import {
   usePicturesView,
   usePictureView,
 } from "./held-menu.js";
-import { ISSUE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import { inlineChipDrop } from "./inline-chip-model.js";
 import { KEPT_KIND, type Kept } from "./keep-model.js";
 import {
@@ -104,7 +103,15 @@ import {
   toneColor,
   useColors,
 } from "./tokens/colors.js";
-import { RADIUS, SPACE } from "./tokens/space.js";
+import {
+  LAYOUT_SIZE,
+  MARK_SIZE,
+  RADIUS,
+  RADIUS_OFF_GRID,
+  RULED_WORDS_INSET,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { MONOSPACE_FONT, PROSE_LEADING, PROSE_SIZE, ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
 import { Video } from "./video.js";
 
@@ -123,9 +130,9 @@ const TEXT_ALIGN: Readonly<Record<ColumnAlign, TextStyle["textAlign"]>> = {
   [COLUMN_ALIGN.END]: "right",
 };
 
-const COLUMN_WIDTH = { MIN: 48, MAX: 260 } as const;
+const COLUMN_WIDTH = LAYOUT_SIZE.TABLE_COLUMN;
 
-const EDGE_FADE = 24;
+const EDGE_FADE = SPACE.S6;
 
 const EDGE_SLACK = 1;
 
@@ -133,9 +140,9 @@ const SCROLL_EDGE = { START: "left", END: "right" } as const;
 
 type ScrollEdge = (typeof SCROLL_EDGE)[keyof typeof SCROLL_EDGE];
 
-const THUMBNAIL_LIFT = 2;
+const THUMBNAIL_LIFT = SPACE_OFF_GRID.S0_5;
 
-const THUMBNAIL_CORNER = 4;
+const THUMBNAIL_CORNER = RADIUS_OFF_GRID.BADGE;
 
 const PICTURE_CHIP_HINT = {
   OPENS: "Opens full screen",
@@ -160,43 +167,47 @@ type OnFirstLine = ((line: FirstLine) => void) | undefined;
 
 const ROW_TINT_ALPHA = "24";
 
-const QUOTE_RULE = 3;
+const QUOTE_RULE = MARK_SIZE.QUOTE_RULE;
 
-export const QUOTE_INSET = QUOTE_RULE + SPACE.ROW;
+export const QUOTE_INSET = RULED_WORDS_INSET;
 
 const styles = StyleSheet.create({
   marker: { position: "absolute", left: 0, top: 0 },
-  quote: { borderLeftWidth: QUOTE_RULE, paddingLeft: SPACE.ROW },
-  well: { borderRadius: RADIUS.BLOCK, paddingVertical: SPACE.ROW, overflow: "hidden" },
-  wellLines: { paddingHorizontal: SPACE.ROW },
-  wellTitle: { paddingHorizontal: SPACE.ROW, paddingBottom: SPACE.TIGHT },
+  quote: { borderLeftWidth: QUOTE_RULE, paddingLeft: SPACE_OFF_GRID.S2_5 },
+  well: {
+    borderRadius: RADIUS_OFF_GRID.BLOCK,
+    paddingVertical: SPACE_OFF_GRID.S2_5,
+    overflow: "hidden",
+  },
+  wellLines: { paddingHorizontal: SPACE_OFF_GRID.S2_5 },
+  wellTitle: { paddingHorizontal: SPACE_OFF_GRID.S2_5, paddingBottom: SPACE.S1 },
   rows: { alignSelf: "flex-start", minWidth: "100%" },
-  codeRow: { paddingHorizontal: SPACE.ROW },
+  codeRow: { paddingHorizontal: SPACE_OFF_GRID.S2_5 },
   excerptRow: { borderLeftWidth: 3 },
   table: {
     alignSelf: "stretch",
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: RADIUS.BLOCK,
+    borderRadius: RADIUS_OFF_GRID.BLOCK,
     overflow: "hidden",
   },
   fade: { position: "absolute", top: 0, bottom: 0, width: EDGE_FADE, pointerEvents: "none" },
   row: { flexDirection: "row" },
-  cell: { paddingHorizontal: SPACE.ROW, paddingVertical: 6 },
+  cell: { paddingHorizontal: SPACE_OFF_GRID.S2_5, paddingVertical: SPACE_OFF_GRID.S1_5 },
   chip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    borderRadius: RADIUS.TAG,
-    paddingLeft: 4,
-    paddingRight: 6,
+    gap: SPACE.S1,
+    borderRadius: RADIUS.S,
+    paddingLeft: SPACE.S1,
+    paddingRight: SPACE_OFF_GRID.S1_5,
   },
-  picture: { width: "100%", borderRadius: RADIUS.BLOCK },
-  captioned: { gap: SPACE.TIGHT },
+  picture: { width: "100%", borderRadius: RADIUS_OFF_GRID.BLOCK },
+  captioned: { gap: SPACE.S1 },
   pending: { alignItems: "center", justifyContent: "center" },
-  pictureChip: { paddingLeft: 2, borderWidth: StyleSheet.hairlineWidth },
+  pictureChip: { paddingLeft: SPACE_OFF_GRID.S0_5, borderWidth: StyleSheet.hairlineWidth },
   measured: { alignSelf: "stretch" },
-  alertTitle: { flexDirection: "row", alignItems: "center", gap: SPACE.TIGHT, marginBottom: 4 },
-  summary: { flexDirection: "row", alignItems: "center", gap: SPACE.TIGHT },
+  alertTitle: { flexDirection: "row", alignItems: "center", gap: SPACE.S1, marginBottom: SPACE.S1 },
+  summary: { flexDirection: "row", alignItems: "center", gap: SPACE.S1 },
   summaryWords: { flexShrink: 1 },
 });
 
@@ -244,44 +255,8 @@ interface Drawing {
   readonly openMarked: ((id: string) => void) | undefined;
 }
 
-type StandingLook = {
-  readonly glyph: Glyph;
-  readonly tone: StatusTone;
-  readonly name: string;
-  readonly heard: string;
-};
-
-function standingHeard(chip: MarkdownChip, name: string, state: string | undefined): string {
-  const word = entityWordHeard(chip.entity, name);
-  const named = word === undefined ? name : `${word} ${name}`;
-
-  return state === undefined ? named : `${named}, ${state}`;
-}
-
 function standingLook(chip: MarkdownChip, drawing: Drawing): StandingLook | undefined {
-  const standing = chip.github === undefined ? undefined : drawing.linkStanding(chip.github);
-
-  if (standing?.pullRequest !== undefined) {
-    const look = PULL_REQUEST_LOOK[pullRequestMarkState(standing.pullRequest)];
-    const name = `#${standing.pullRequest.number}`;
-
-    return {
-      ...look,
-      glyph: look.symbol,
-      name,
-      heard: standingHeard(chip, name, standing.state),
-    };
-  }
-
-  if (standing?.issue !== undefined) {
-    const look = ISSUE_LOOK[standing.issue.state];
-    const name = `#${standing.issue.number} ${standing.title}`;
-    const heard = standingHeard(chip, name, standing.state);
-
-    return { ...look, glyph: look.symbol, name, heard };
-  }
-
-  return undefined;
+  return chipStanding(chip, drawing.linkStanding);
 }
 
 function chipHeard(chip: MarkdownChip, drawing: Drawing): string {
@@ -322,7 +297,7 @@ function useChipPreview(
   onOpen: (() => void) | undefined,
 ): { readonly tree: PreviewTree; readonly onPress: () => void } | undefined {
   const synced = useChipPullRequest(chip.github);
-  const scale = useScaledSize(1);
+  const scale = useSizeScale();
   const dark = useColorScheme() === "dark";
 
   if (chip.github === undefined || onOpen === undefined) return undefined;
@@ -405,7 +380,7 @@ function MentionChip({
         groups={menu}
         title={preview === undefined ? name : undefined}
         preview={preview}
-        corner={RADIUS.TAG}
+        corner={RADIUS.S}
       >
         <Press
           onPress={onPress}
@@ -1049,7 +1024,7 @@ function ListView({
   readonly block: Extract<MarkdownBlock, { kind: typeof MARKDOWN_BLOCK.LIST }>;
   readonly drawing: Drawing;
 }) {
-  const indent = PROSE_SIZE * MARKER_WIDTH * drawing.fontScale + SPACE.TIGHT;
+  const indent = PROSE_SIZE * MARKER_WIDTH * drawing.fontScale + SPACE.S1;
 
   const itemGap = PROSE_SIZE * BLOCK_GAP.ITEM * drawing.fontScale;
 
@@ -1901,7 +1876,7 @@ export function Markdown({
     fontScale,
     prose,
     lineSize: prose.fontSize ?? PROSE_SIZE,
-    lineWidth: measured ?? known ?? width - SPACE.PAGE * 2,
+    lineWidth: measured ?? known ?? width - SPACE.S10,
     openLink: onOpenLink,
     pictureSource,
     pictureSize,

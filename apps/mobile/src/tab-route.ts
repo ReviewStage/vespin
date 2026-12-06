@@ -1,16 +1,19 @@
 import {
-  IOS_TAB,
   type IosTab,
   iosRouteOnTab,
   iosRouteStanding,
-  iosRouteTab,
   iosTabOfGroup,
 } from "@repo/features/ios-app-links";
 import { useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
-import { useSegments } from "expo-router";
-import { createContext, useCallback, useContext, useLayoutEffect } from "react";
+import { useNavigation, useRoute, useSegments } from "expo-router";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useSyncExternalStore,
+} from "react";
 import { standingWithoutInbox, useInboxShown } from "./inbox/inbox-shown.js";
-import { APP_SIDEBAR } from "./sidebar-shown.js";
 
 export const OwnTabContext = createContext<IosTab | undefined>(undefined);
 
@@ -19,6 +22,22 @@ export function useOwnTab(): IosTab | undefined {
 }
 
 const TABS_SEGMENT = "(tabs)";
+
+export function useTabSelected(): boolean {
+  const navigation = useNavigation();
+  const { key } = useRoute();
+
+  const subscribe = useCallback(
+    (heard: () => void) => navigation.addListener("state", heard),
+    [navigation],
+  );
+
+  return useSyncExternalStore(subscribe, () => {
+    const tabs = navigation.getState();
+
+    return tabs !== undefined && tabs.routes[tabs.index]?.key === key;
+  });
+}
 
 export function tabGroupOf(segments: readonly string[]): string | undefined {
   const at = segments.indexOf(TABS_SEGMENT);
@@ -45,12 +64,6 @@ export function useKeepStandingTab(): void {
   }, [group]);
 }
 
-function opensFrom(route: string, standing: IosTab | undefined, compact: boolean) {
-  if (!APP_SIDEBAR && iosRouteTab(route) === IOS_TAB.AUTOMATIONS) return standing;
-
-  return iosRouteStanding(route, standing, compact);
-}
-
 export function useOnTab(): (route: string) => string {
   const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
   const shown = useInboxShown();
@@ -59,7 +72,7 @@ export function useOnTab(): (route: string) => string {
     (route) =>
       iosRouteOnTab(
         route,
-        standingWithoutInbox(opensFrom(route, iosTabOfGroup(standingGroup), compact), shown),
+        standingWithoutInbox(iosRouteStanding(route, iosTabOfGroup(standingGroup), compact), shown),
       ),
     [compact, shown],
   );

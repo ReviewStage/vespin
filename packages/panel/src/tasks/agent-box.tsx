@@ -1,14 +1,17 @@
 import { teammateStarter } from "@repo/features/agent-starter";
 import { offersStop, turnUnderWay } from "@repo/features/agent-status";
-import { AGENT_STATUS, type AgentStatus, type AgentSummary } from "@repo/features/agent-wire";
-import type { CatalogModel, ModelProvider } from "@repo/features/models-wire";
-import { EXPERIMENT } from "@repo/settings";
+import {
+  AGENT_STATUS,
+  type AgentStatus,
+  type AgentSummary,
+  type AgentSwitchReach,
+} from "@repo/features/agent-wire";
+import type { CatalogModel } from "@repo/features/models-wire";
 import type { Actor } from "@repo/ui/actor-model";
 import { type ReactNode, useCallback, useMemo } from "react";
 import { usePerson } from "../member-directory.js";
 import { STEADY_DOORS, useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { type AgentModeControl, useAgentPermissionMode } from "./agent-approvals.js";
 import { ForwardChip } from "./agent-forward.js";
 import { modelsRunOn } from "./agent-model.js";
@@ -36,8 +39,6 @@ export interface AgentBox {
   readonly place: (narrow: boolean) => ReactNode;
 }
 
-const NO_PROVIDERS: readonly ModelProvider[] = [];
-
 const NO_TOOLS = (): null => null;
 
 export function threadReplyBox(box: AgentBox): AgentBox {
@@ -57,8 +58,9 @@ export function useAgentBox(input: {
   agent: AgentSummary | undefined;
   agents: AgentsControl;
   goalRuns?: boolean | undefined;
+  reach?: AgentSwitchReach | undefined;
 }): AgentBox {
-  const { agentId, agent, agents, goalRuns } = input;
+  const { agentId, agent, agents, goalRuns, reach } = input;
 
   const starter = usePerson(agent?.startedBy);
   const teammate = teammateStarter(agent?.startedBy, agents.me) !== undefined;
@@ -66,16 +68,14 @@ export function useAgentBox(input: {
   const deviceId = agent?.mac?.deviceId;
   const device = agents.macs?.find((each) => each.deviceId === deviceId);
   const workspaceId = useTaskListRow(useTaskListCollections().agents, agentId)?.workspaceId;
-  const switchOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.HARNESS_SWITCH);
-  const own = agents.me !== undefined && agent?.startedBy?.userId === agents.me;
   const permissionMode = agent?.permissionMode;
-  const macProviders = agent?.mac === undefined ? undefined : (device?.providers ?? NO_PROVIDERS);
-
-  const switches = switchOn && own && goalRuns === false;
 
   const switchReach = useMemo(
-    () => (switches ? { permissionMode, macProviders } : undefined),
-    [switches, permissionMode, macProviders],
+    () =>
+      goalRuns === false && reach !== undefined
+        ? { permissionMode, macProviders: reach.macProviders, paidProviders: reach.paidProviders }
+        : undefined,
+    [goalRuns, reach, permissionMode],
   );
 
   const model = useSteadyDoors(
@@ -88,18 +88,14 @@ export function useAgentBox(input: {
   const servers = useSteadyDoors(
     useAgentServers({
       agent: agent ?? { id: agentId },
+      workspaceId,
       write: agents.onSwitchServers,
       onOpenSettings: agents.onOpenIntegrations,
     }),
     STEADY_DOORS.OWN_FUNCTIONS,
   );
 
-  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
-
-  const models = useMemo(
-    () => modelsRunOn(agents.models, device, geminiOn),
-    [agents.models, device, geminiOn],
-  );
+  const models = useMemo(() => modelsRunOn(agents.models, device), [agents.models, device]);
 
   const tools = useCallback(
     (narrow: boolean) =>

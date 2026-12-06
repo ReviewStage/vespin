@@ -34,8 +34,7 @@ import {
   setTaskParent,
   type TaskChanges,
 } from "@repo/database/models/task-store";
-import { startAsker, turnAsker } from "@repo/database/models/turn-asker";
-import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
+import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import type { ConversationTarget, StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
 import {
@@ -79,7 +78,7 @@ import {
 import { deviceAgentRegisterRequestSchema } from "@repo/features/device-agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { harnessOfProvider } from "@repo/features/harness-spec";
-import { cleanMachineName } from "@repo/features/machine-name";
+import { cleanMachineName, machineName } from "@repo/features/machine-name";
 import { type ManagerFace, managerFacePickSchema } from "@repo/features/manager-face";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { contextWindowsOf, windowOf } from "@repo/features/model-effort";
@@ -88,8 +87,9 @@ import {
   type ContextWindows,
   type ModelChoice,
   modelChoiceSchema,
+  type TeammateMac,
 } from "@repo/features/models-wire";
-import { READ_PAGE_VERSION } from "@repo/features/page-wire";
+import { PAGE_OWNER, READ_PAGE_VERSION } from "@repo/features/page-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import {
@@ -149,9 +149,9 @@ import {
   changedAgent,
   choiceRouteOf,
 } from "./agent-change.js";
-import { agentStarterName, controlsAgent, startsFromAgent } from "./agent-reach.js";
 import { answerableAgents, answerableTaskIds, answerReachOf } from "./answer-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
+import { teammateMacOffers } from "./coder-host/agent-runtime-choice.js";
 import {
   forwardedImageRefusalWords,
   forwardedImages,
@@ -309,8 +309,7 @@ export const READ_PAGE_CHARS = 40_000;
 
 export const READ_PAGE_REFUSAL = {
   UNREADABLE: `Not read: name the page by its id in pageId, and the version to read in version: a whole number from 1, or "${READ_PAGE_VERSION.NEWEST}" for the newest.`,
-  NO_PAGE:
-    "Not read: no page of a task of your workspace has that id, or that page has no such version.",
+  NO_PAGE: "Not read: no page of your workspace has that id, or that page has no such version.",
 } as const;
 
 const IN_THE_CLOUD_WORDS = JSON.stringify({ machine: AGENT_MACHINE.VERCEL });
@@ -472,7 +471,7 @@ function notOwnerWords(device: RefusedDevice | undefined): string {
   const where = device === undefined ? "another member's device" : device.name;
   const who = device?.owner ?? "its owner";
 
-  return `Not started: it would run on ${where}. Only ${who} can start agents on it, so ask them to, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`;
+  return `Not started: it would run on ${where}, and ${who} cannot see where the agent would work, so it would be theirs on a task they cannot open. Ask them to join it, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`;
 }
 
 function listedDevice(device: Pick<Device, "id" | "name" | "lastSeenAt">, now: number): string {
@@ -490,23 +489,54 @@ function namedMachines<M extends { readonly name: string }>(
   return machines.filter((machine) => cleanMachineName(machine.name).toLowerCase() === wanted);
 }
 
+function teammateMacNames(mac: TeammateMac): readonly string[] {
+  const full = cleanMachineName(mac.owner?.name ?? "");
+
+  return [
+    mac.name,
+    machineName(mac, [], undefined),
+    ...(full === "" ? [] : [`${full}'s ${mac.name}`]),
+  ];
+}
+
+function namedTeammateMacs(macs: readonly TeammateMac[], name: string): readonly TeammateMac[] {
+  const wanted = cleanMachineName(name).toLowerCase();
+
+  return macs.filter((mac) =>
+    teammateMacNames(mac).some((each) => cleanMachineName(each).toLowerCase() === wanted),
+  );
+}
+
+function listedTeammateMac(mac: TeammateMac): string {
+  return `${JSON.stringify(machineName(mac, [], undefined))} (deviceId ${mac.deviceId})`;
+}
+
 function deviceNameRefusal(
   name: string,
   matched: number,
   devices: readonly Device[],
+  teammates: readonly TeammateMac[],
   now: number,
 ): string {
-  if (devices.length === 0) return START_AGENT_REFUSAL.NO_DEVICES;
+  if (devices.length === 0 && teammates.length === 0) return START_AGENT_REFUSAL.NO_DEVICES;
   const named = JSON.stringify(name);
 
   const why =
     matched === 0
-      ? `no device of the member's is named ${named}`
-      : `${matched} devices of the member's are named ${named}, so name the one you mean by its deviceId`;
+      ? `no device of the member's or their teammates' is named ${named}`
+      : `${matched} devices are named ${named}, so name the one you mean by its owner's name, as "Dean's MacBook Pro", or its deviceId`;
 
-  const listed = devices.map((device) => listedDevice(device, now)).join("; ");
+  const theirs =
+    devices.length === 0
+      ? ""
+      : ` Their devices: ${devices.map((device) => listedDevice(device, now)).join("; ")}.`;
 
-  return `Not started: ${why}. Their devices: ${listed}. Name one by its name or its deviceId, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`;
+  const teammatesListed =
+    teammates.length === 0
+      ? ""
+      : ` Teammates' Macs: ${teammates.map(listedTeammateMac).join("; ")}.`;
+
+  return `Not started: ${why}.${theirs}${teammatesListed} Name one by its name or its deviceId, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`;
 }
 
 export const AGENT_CALLER = {
@@ -676,10 +706,11 @@ const START_WORDS = {
 const START_RUNS_ON_WORDS =
   `Where the agent runs: ${IN_THE_CLOUD_WORDS} for the cloud, ` +
   `${JSON.stringify({ machine: AGENT_MACHINE.DEVICE, device: "<name>" })} for one of the ` +
-  "member's own devices (a Mac or a host) by its name, or " +
+  "member's own devices (a Mac or a host) by its name, or a teammate's Mac by its name or " +
+  `its owner's, as "Dean's MacBook Pro", or ` +
   `${JSON.stringify({ machine: AGENT_MACHINE.DEVICE, deviceId: "<id>" })} by its id; it ` +
   "must be online, and a name matching none of those devices, or several, is refused with " +
-  "them listed. " +
+  "them listed. An agent started on a teammate's Mac is theirs. " +
   `${AGENT_TOOL.LIST_MACHINES} lists each place with the runsOn to pass. `;
 
 const START_MODE_WORDS =
@@ -713,7 +744,7 @@ const START_CHOICE_FIELDS = {
     permissionMode: Schema.optionalKey(
       describeWire(
         agentPermissionModeSchema,
-        START_MODE_WORDS + "Leave it out to run on your own permission mode, with from too.",
+        `${START_MODE_WORDS}Leave it out to run on your own permission mode, with from too.`,
       ),
     ),
     runsOn: Schema.optionalKey(
@@ -742,7 +773,7 @@ const START_CHOICE_FIELDS = {
     ),
     permissionMode: describeWire(
       agentPermissionModeSchema,
-      START_MODE_WORDS + "Every start names it, one with from included.",
+      `${START_MODE_WORDS}Every start names it, one with from included.`,
     ),
     runsOn: Schema.optionalKey(
       describeWire(
@@ -1054,10 +1085,6 @@ export const UPDATE_AGENT_REFUSAL = {
     "Not changed: only a Manager wears a face or keeps instructions, and that agent is a coding agent; leave face and instructions out.",
   CHIEF_OF_STAFF_NAME:
     "Not changed: a Chief of Staff's name is fixed; leave title out. Its face and model may change.",
-  INSTRUCTIONS_NOT_PERMITTED:
-    "Not changed: that Manager runs on its starter's own Mac or GitHub token, so only its starter and their agents may change its instructions; leave instructions out.",
-  SWITCH_NOT_PERMITTED:
-    "Not changed: only its starter and their agents can move that agent to another provider's model.",
   SWITCH_BUSY:
     "Not changed: that agent is working, or its goal runs, so it cannot move to another provider's model now; try again once it is idle.",
   SWITCH_MODE:
@@ -1467,16 +1494,6 @@ export function callerAgent(caller: AgentCaller): Agent | undefined {
 
 export function callerUserId(caller: AgentCaller): string {
   return caller.kind === AGENT_CALLER.AGENT ? caller.agent.userId : caller.userId;
-}
-
-export function askingMember(
-  caller: AgentCaller,
-): Effect.Effect<string, StoreFailure, DatabaseServices> {
-  const agent = callerAgent(caller);
-
-  if (agent?.kind !== AGENT_KIND.MANAGER) return Effect.succeed(callerUserId(caller));
-
-  return turnAsker({ userId: agent.userId, conversationId: agent.conversationId });
 }
 
 export function callerWorkspaceId(caller: AgentCaller): string {
@@ -2083,10 +2100,6 @@ const sourceLanding = (
     if (Option.isNone(found)) return Result.fail(START_AGENT_REFUSAL.NO_SOURCE);
     const { agent: source, workspaceId } = found.value;
 
-    if (!startsFromAgent(callerUserId(caller), source)) {
-      return Result.fail(`Not started: only ${yield* agentStarterName(source)} can do this.`);
-    }
-
     if (named !== source.taskId) {
       return Result.fail(START_AGENT_REFUSAL.SOURCE_OTHER_TASK);
     }
@@ -2281,33 +2294,22 @@ const runsOnOfStart = Effect.fnUntraced(function* (
       return Result.succeed({ machine: AGENT_MACHINE.DEVICE, deviceId: only.id });
     }
 
-    const now = yield* Clock.currentTimeMillis;
+    const teammates = matched.length === 0 ? yield* teammateMacOffers(userId) : [];
+    const theirs = namedTeammateMacs(teammates, runsOn.device);
+    const [their] = theirs;
 
-    return Result.fail(deviceNameRefusal(runsOn.device, matched.length, devices, now));
+    if (theirs.length === 1 && their !== undefined) {
+      return Result.succeed({ machine: AGENT_MACHINE.DEVICE, deviceId: their.deviceId });
+    }
+
+    const now = yield* Clock.currentTimeMillis;
+    const count = matched.length + theirs.length;
+
+    return Result.fail(deviceNameRefusal(runsOn.device, count, devices, teammates, now));
   }
 
   return Result.succeed(runsOn);
 });
-
-const startAccountOf = (caller: AgentCaller, from: AgentStartFrom | undefined) =>
-  Effect.gen(function* () {
-    const calling = callerAgent(caller);
-    const owner = callerUserId(caller);
-
-    if (calling?.kind !== AGENT_KIND.MANAGER || from !== undefined) return owner;
-
-    return yield* startAsker({ userId: calling.userId, conversationId: calling.conversationId });
-  });
-
-function askerCredentialWords(asker: string | undefined): string {
-  const who = asker ?? "the member who asked";
-
-  return (
-    `Not started: an agent you start is ${who}'s, who asked for this work, and no subscription or API key of theirs ` +
-    `pays for that model, and ${PRODUCT_NAME}'s key pays for no agent. Start it on a model whose provider ` +
-    `they connected, or tell them to connect one in Settings › Agents.`
-  );
-}
 
 export function runStartAgent(
   call: AgentCall,
@@ -2366,11 +2368,10 @@ export function runStartAgent(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const account = yield* startAccountOf(caller, from);
       const elsewhere = from !== undefined || taskRef !== ownTask;
 
       if (elsewhere || asked.success.images !== undefined) {
-        const before = yield* startedBefore(call, account);
+        const before = yield* startedBefore(call, userId);
 
         if (Option.isSome(before)) return before.value;
       }
@@ -2392,7 +2393,7 @@ export function runStartAgent(
           : undefined;
 
       if (branchless !== undefined) {
-        const before = yield* startedBefore(call, account);
+        const before = yield* startedBefore(call, userId);
 
         return Option.isSome(before) ? before.value : agentToolRejected(branchless);
       }
@@ -2420,7 +2421,7 @@ export function runStartAgent(
         return agentToolRejected(`Not started: ${forwardedImageRefusalWords(images.failure)}`);
       }
 
-      const runsOn = yield* runsOnOfStart(account, runsOnAsked);
+      const runsOn = yield* runsOnOfStart(userId, runsOnAsked);
 
       if (Result.isFailure(runsOn)) return agentToolRejected(runsOn.failure);
       const place: StartWhere = landing?.success.place ?? { taskId };
@@ -2428,9 +2429,7 @@ export function runStartAgent(
       const note =
         calling === undefined ? asked.success.note : startedByNote(calling, asked.success.note);
 
-      const sessions = account === userId ? agentSessions : call.agentSessionsAs(account);
-
-      const started = yield* startAgent(Effect.succeed(sessions), account, {
+      const started = yield* startAgent(Effect.succeed(agentSessions), userId, {
         ...place,
         idempotencyKey: call.clientKey,
         choice,
@@ -2462,12 +2461,6 @@ export function runStartAgent(
               ? ownChoiceRefusal(choice, refusal.offered)
               : choiceRefusal(choice, refusal.offered),
           );
-        }
-
-        if (account !== userId && refusal.error === HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING) {
-          const names = yield* readAccountNames([account]);
-
-          return agentToolRejected(askerCredentialWords(names.get(account)));
         }
 
         return agentToolRejected(startFromRefusalWords(refusal, from));
@@ -2619,8 +2612,6 @@ function switchRefusalWords(refusal: HostedRefusal): string {
       return UPDATE_AGENT_REFUSAL.SWITCH_MAC;
     case HOSTED_API_ERROR.NOT_FOUND:
       return AGENT_TOOL_REFUSAL.NO_AGENT;
-    case HOSTED_API_ERROR.NOT_PERMITTED:
-      return UPDATE_AGENT_REFUSAL.SWITCH_NOT_PERMITTED;
     case HOSTED_API_ERROR.AGENT_NOT_READY:
       return UPDATE_AGENT_REFUSAL.SWITCH_BUSY;
     case HOSTED_API_ERROR.PERMISSION_MODE_REFUSED:
@@ -2885,20 +2876,15 @@ export function runUpdateTask(
   );
 }
 
-const stopRefusalWords = (refusal: HostedRefusal, agent: Agent) =>
-  Effect.gen(function* () {
-    if (refusal.error === HOSTED_API_ERROR.NOT_FOUND) return AGENT_TOOL_REFUSAL.NO_AGENT;
+function stopRefusalWords(refusal: HostedRefusal): string {
+  if (refusal.error === HOSTED_API_ERROR.NOT_FOUND) return AGENT_TOOL_REFUSAL.NO_AGENT;
 
-    if (refusal.error === HOSTED_API_ERROR.NOT_PERMITTED) {
-      return `Not stopped: ${yield* agentStarterName(agent)}'s own subscription pays for that agent, so only they and their agents can stop it.`;
-    }
+  if (refusal.error === HOSTED_API_ERROR.NATIVE_AGENT_NOT_HERE) {
+    return STOP_AGENT_REFUSAL.NATIVE_NOT_HERE;
+  }
 
-    if (refusal.error === HOSTED_API_ERROR.NATIVE_AGENT_NOT_HERE) {
-      return STOP_AGENT_REFUSAL.NATIVE_NOT_HERE;
-    }
-
-    return STOP_AGENT_REFUSAL.UNAVAILABLE;
-  });
+  return STOP_AGENT_REFUSAL.UNAVAILABLE;
+}
 
 function stopStands(turn: AgentLatestTurn | undefined): boolean {
   return (
@@ -2959,7 +2945,7 @@ export function runStopAgent(
       const stop = yield* Effect.result(stopOf(call, agent));
 
       if (Result.isFailure(stop)) {
-        return agentToolRejected(yield* stopRefusalWords(stop.failure, agent));
+        return agentToolRejected(stopRefusalWords(stop.failure));
       }
 
       const { stopped, status } = stop.success;
@@ -2981,22 +2967,17 @@ export function runStopAgent(
 
 class TaskChangeRefused extends Data.TaggedError("TaskChangeRefused")<{ readonly words: string }> {}
 
-const archiveRefusalWords = (refusal: HostedRefusal, agent: Agent) =>
-  Effect.gen(function* () {
-    if (refusal.error === HOSTED_API_ERROR.NOT_FOUND) return AGENT_TOOL_REFUSAL.NO_AGENT;
+function archiveRefusalWords(refusal: HostedRefusal): string {
+  if (refusal.error === HOSTED_API_ERROR.NOT_FOUND) return AGENT_TOOL_REFUSAL.NO_AGENT;
 
-    if (refusal.error === HOSTED_API_ERROR.AGENT_NOT_READY) return ARCHIVE_AGENT_REFUSAL.NOT_READY;
+  if (refusal.error === HOSTED_API_ERROR.AGENT_NOT_READY) return ARCHIVE_AGENT_REFUSAL.NOT_READY;
 
-    if (refusal.error === HOSTED_API_ERROR.NOT_PERMITTED) {
-      return `Not archived: ${yield* agentStarterName(agent)}'s own subscription pays for that agent, so only they and their agents can stop and archive it.`;
-    }
+  if (refusal.error === HOSTED_API_ERROR.NATIVE_AGENT_NOT_HERE) {
+    return ARCHIVE_AGENT_REFUSAL.NATIVE_NOT_HERE;
+  }
 
-    if (refusal.error === HOSTED_API_ERROR.NATIVE_AGENT_NOT_HERE) {
-      return ARCHIVE_AGENT_REFUSAL.NATIVE_NOT_HERE;
-    }
-
-    return ARCHIVE_AGENT_REFUSAL.UNAVAILABLE;
-  });
+  return ARCHIVE_AGENT_REFUSAL.UNAVAILABLE;
+}
 
 function archiveAnswer(agent: Agent, task: AgentTaskReading): WireRecord {
   return {
@@ -3041,7 +3022,7 @@ const archiveOrBringBack = (
       );
 
       if (Result.isFailure(written)) {
-        return agentToolRejected(yield* archiveRefusalWords(written.failure, agent));
+        return agentToolRejected(archiveRefusalWords(written.failure));
       }
 
       if (Option.isNone(written.success)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
@@ -3165,11 +3146,7 @@ export function runUpdateAgent(
       }
 
       const choice = accepted === undefined ? undefined : Result.getOrUndefined(accepted);
-      const member = yield* askingMember(caller);
-
-      if (instructions !== undefined && !controlsAgent(member, found.value.agent)) {
-        return agentToolRejected(UPDATE_AGENT_REFUSAL.INSTRUCTIONS_NOT_PERMITTED);
-      }
+      const member = callerUserId(caller);
 
       const changes = { title, pinned, disabledServers, face, instructions };
 
@@ -3408,10 +3385,13 @@ function pageCut(html: string): PageCut {
   return { html: cut.text, leftOutChars: cut.leftOutChars };
 }
 
-interface PageStanding {
-  readonly task: { readonly id: string; readonly name: string | null };
-  readonly isYourTask: boolean;
-}
+type PageStanding =
+  | {
+      readonly task: { readonly id: string; readonly name: string | null };
+      readonly isYourTask: boolean;
+    }
+  | { readonly agent: { readonly id: string } }
+  | Record<string, never>;
 
 const pageStandingOf = (caller: AgentCaller, taskId: string) =>
   Effect.gen(function* () {
@@ -3461,8 +3441,14 @@ export function runReadPage(
       );
 
       if (Option.isNone(found)) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
-      const { taskId, page, newestVersion } = found.value;
-      const standing = yield* pageStandingOf(caller, taskId);
+      const { workspaceId, home, page, newestVersion } = found.value;
+
+      if (workspaceId !== workspace.value) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
+
+      const standing =
+        home?.kind === PAGE_OWNER.TASK
+          ? yield* pageStandingOf(caller, home.taskId)
+          : Option.some<PageStanding>(home === null ? {} : { agent: { id: home.agentId } });
 
       if (Option.isNone(standing)) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
       const cut = pageCut(page.html);

@@ -1,19 +1,28 @@
-import { iosRouteOnTab, iosRouteTab } from "@repo/features/ios-app-links";
+import {
+  IOS_AGENTS_ROUTE,
+  iosRouteAgent,
+  iosRouteOnTab,
+  iosRouteTab,
+} from "@repo/features/ios-app-links";
 import { useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
 import {
   type NativeStackNavigationProp,
   useFocusEffect,
   useLocalSearchParams,
   useNavigation,
+  usePathname,
   useRouter,
 } from "expo-router";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { lowerKeyboard } from "./native-interactions-module.js";
+import { APP_SIDEBAR } from "./sidebar-shown.js";
 import { showPickedPage } from "./split-columns.js";
 import { useOwnTab } from "./tab-route.js";
 
 export const SPLIT_TAB = {
   INBOX: "/inbox",
   TASKS: "/tasks",
+  AGENTS: IOS_AGENTS_ROUTE,
 } as const;
 
 export type SplitTab = (typeof SPLIT_TAB)[keyof typeof SPLIT_TAB];
@@ -58,6 +67,8 @@ export function usePickInPlace(tab: SplitTab): (id: string) => void {
     (id) => {
       const pick = rootPicks.get(tab);
 
+      lowerKeyboard();
+
       if (pick !== undefined) return pick(id);
 
       keepPick(tab, id);
@@ -68,8 +79,15 @@ export function usePickInPlace(tab: SplitTab): (id: string) => void {
   );
 }
 
-export function useSplitPicked(tab: SplitTab): string | undefined {
+function useSplitPicked(tab: SplitTab): string | undefined {
   return useSyncExternalStore(subscribe, () => picked.get(tab));
+}
+
+export function useShownAgent(): string | undefined {
+  const pathname = usePathname();
+  const picked = useSplitPicked(SPLIT_TAB.AGENTS);
+
+  return iosRouteAgent(pathname) ?? (pathname === SPLIT_TAB.AGENTS ? picked : undefined);
 }
 
 type RootNavigation = NativeStackNavigationProp<Record<string, { selected?: string } | undefined>>;
@@ -79,6 +97,7 @@ type HeldPick = { readonly id: string; readonly over: string | undefined };
 type UseSplitSelectionResult = {
   readonly selected: string | undefined;
   readonly select: (id: string) => void;
+  readonly unselect: (id: string) => void;
 };
 
 export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelectionResult {
@@ -115,22 +134,34 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
     keepPick(tab, id);
   };
 
+  const unselect = useCallback(
+    (id: string) => {
+      if (picked.get(tab) !== id) return;
+      hold(undefined);
+      keepPick(tab, undefined);
+      router.setParams({ selected: undefined });
+    },
+    [router, tab],
+  );
+
   const select = (id: string) => {
     if (navigation.isFocused()) {
       pick(id);
       router.setParams({ selected: id });
-    } else {
-      const stop = navigation.addListener("transitionEnd", (event) => {
-        if (event.data.closing) return;
-        stop();
-        pick(id);
-        navigation.setParams({ selected: id });
-      });
+      showPickedPage();
 
-      router.dismissTo({ pathname: tab });
+      return;
     }
 
-    showPickedPage();
+    const stop = navigation.addListener("transitionEnd", (event) => {
+      if (event.data.closing) return;
+      stop();
+      pick(id);
+      navigation.setParams({ selected: id });
+      showPickedPage();
+    });
+
+    router.dismissTo({ pathname: tab });
   };
 
   useEffect(() => {
@@ -141,19 +172,25 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
     };
   });
 
-  return { selected: held !== undefined && held.over === routed ? held.id : routed, select };
+  return {
+    selected: held !== undefined && held.over === routed ? held.id : routed,
+    select,
+    unselect,
+  };
 }
 
 export function useHandToSplit(tab: SplitTab, id: string | undefined): boolean {
   const router = useRouter();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const own = useOwnTab();
-  const handing = regular && (own === undefined || own === iosRouteTab(tab));
+  const handing = !APP_SIDEBAR && regular && (own === undefined || own === iosRouteTab(tab));
 
   useFocusEffect(
     useCallback(() => {
-      if (handing && id !== undefined)
-        router.dismissTo({ pathname: tab, params: { selected: id } });
+      if (!handing || id === undefined) return;
+
+      router.dismissTo({ pathname: tab, params: { selected: id } });
+      showPickedPage();
     }, [handing, router, tab, id]),
   );
 

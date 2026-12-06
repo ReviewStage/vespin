@@ -34,6 +34,7 @@ import {
   NATIVE_ENDING,
   NATIVE_MOMENT,
   type NativeContextUsage,
+  type NativeEnding,
   type NativeMoment,
   PLAN_STATUS,
   type PlanStatus,
@@ -711,7 +712,7 @@ class Fold {
   #retried(
     turn: Turn,
     openedForEnd: boolean,
-    ending: (typeof NATIVE_ENDING)[keyof typeof NATIVE_ENDING],
+    ending: NativeEnding,
     resetsAt: number | undefined,
   ): boolean {
     if (turn.limited !== true || openedForEnd || ending === NATIVE_ENDING.STOPPED) return false;
@@ -742,11 +743,7 @@ class Fold {
     return true;
   }
 
-  #replayed(
-    turn: Turn,
-    openedForEnd: boolean,
-    ending: (typeof NATIVE_ENDING)[keyof typeof NATIVE_ENDING],
-  ): boolean {
+  #replayed(turn: Turn, openedForEnd: boolean, ending: NativeEnding): boolean {
     if (turn.sessionLost !== true || turn.replayed === true) return false;
 
     if (openedForEnd || ending === NATIVE_ENDING.STOPPED) return false;
@@ -1086,10 +1083,7 @@ function settledModelTurn(turn: Turn, failure: string | undefined): Turn {
   };
 }
 
-function statusOf(
-  ending: (typeof NATIVE_ENDING)[keyof typeof NATIVE_ENDING],
-  failure: string | undefined,
-): RunStatus {
+function statusOf(ending: NativeEnding, failure: string | undefined): RunStatus {
   switch (ending) {
     case NATIVE_ENDING.DONE:
       return failure === undefined ? RUN_STATUS.SUCCEEDED : RUN_STATUS.FAILED;

@@ -9,7 +9,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Home
+      TAB: Tasks
 - runFlow:
     file: subflows/open-row.yaml
     env:
@@ -97,7 +97,10 @@ env:
     below: "Resolve"
 - longPressOn:
     text: "Should an owner be able to resend an expired invite from this page?"
-    index: -1
+    rightOf:
+      text: "Should an owner be able to resend an expired invite from this page?"
+      id: "inbox-row"
+    above: "Reply"
 - assertVisible: "Copy link"
 - assertVisible: "Edit"
 - assertVisible: "Delete thread"
@@ -111,7 +114,10 @@ env:
 - assertNotVisible: "Editing message"
 - longPressOn:
     text: "Should an owner be able to resend an expired invite from this page?"
-    index: -1
+    rightOf:
+      text: "Should an owner be able to resend an expired invite from this page?"
+      id: "inbox-row"
+    above: "Reply"
 - tapOn: "Delete thread"
 - assertVisible: "Delete this thread?"
 - waitForAnimationToEnd
@@ -151,8 +157,7 @@ env:
           duration: 1200
 - tapOn: "Only an admin can add.*"
 - extendedWaitUntil:
-    visible:
-      id: "description-words"
+    visible: "Done editing description"
     timeout: 10000
 - waitForAnimationToEnd
 - tapOn:
@@ -178,8 +183,7 @@ env:
 - tapOn: "Close"
 - waitForAnimationToEnd
 - extendedWaitUntil:
-    notVisible:
-      id: "description-words"
+    notVisible: "Done editing description"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: description-words-marked

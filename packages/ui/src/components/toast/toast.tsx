@@ -1,6 +1,6 @@
 import { Toast as BaseToast, type ToastObject } from "@base-ui/react/toast";
 import { Duration } from "effect";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { AlertIcon, CircleCheckIcon } from "../../icons/lucide-glyphs.js";
 import { type MarkProvider, PROVIDER_MARK_SIZE, ProviderMark } from "../../marks/provider-mark.js";
 import { ReplayWords } from "../../session-replay-marks.js";
@@ -94,8 +94,19 @@ function wordsClass(named: boolean): string {
 
 const SWIPE_AWAY: ("left" | "right")[] = ["right", "left"];
 
-export function Toast({
-  toast,
+interface ToastBodyProps {
+  readonly tone: ToastTone;
+  readonly glyph?: (() => React.JSX.Element) | undefined;
+  readonly mark?: MarkProvider | undefined;
+  readonly words: string;
+  readonly chip?: ToastChip | undefined;
+  readonly afterChip?: string | undefined;
+  readonly detail?: string | undefined;
+  readonly replayUnmasked?: boolean | undefined;
+  readonly actions: ReactNode;
+}
+
+const ToastBody = memo(function ToastBody({
   tone,
   glyph,
   mark,
@@ -105,74 +116,77 @@ export function Toast({
   detail,
   replayUnmasked = false,
   actions,
-}: {
-  toast: ToastObject<object>;
-  tone: ToastTone;
-  glyph?: (() => React.JSX.Element) | undefined;
-  mark?: MarkProvider | undefined;
-  words: string;
-  chip?: ToastChip | undefined;
-  afterChip?: string | undefined;
-  detail?: string | undefined;
-  replayUnmasked?: boolean | undefined;
-  actions: ReactNode;
-}): React.JSX.Element {
+}: ToastBodyProps): React.JSX.Element {
   const Lead = glyph;
 
   return (
-    <BaseToast.Root toast={toast} swipeDirection={SWIPE_AWAY} className="ui-toast" data-tone={tone}>
-      <ToastFrame>
-        <BaseToast.Content className={TOAST_ROW}>
-          <span
-            className={`${TOAST_GLYPH} ${leadInk(tone, glyph !== undefined, mark !== undefined)}`}
-            aria-hidden="true"
-          >
-            {mark !== undefined ? (
-              <ProviderMark provider={mark} size={PROVIDER_MARK_SIZE.SLOT} />
-            ) : Lead !== undefined ? (
-              <Lead />
-            ) : (
-              <ToneGlyph tone={tone} />
-            )}
-          </span>
-          <span className={TOAST_TEXT}>
-            <BaseToast.Title render={<span className={wordsClass(chip !== undefined)} />}>
-              <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN}>
-                <ReplayWords unmasked={replayUnmasked}>{words}</ReplayWords>
-                {chip === undefined ? null : (
-                  <>
-                    {" "}
-                    <ReplayWords unmasked={false}>
-                      <InlineRef
-                        look={INLINE_REF_LOOK.PILL}
-                        fit={INLINE_REF_FIT.FLOW}
-                        name={chip.name ?? INLINE_REF_NAME.NAME}
-                        glyph={chip.glyph}
-                        label={chip.label}
-                        kind={chip.kind}
-                        hint={false}
-                      />
-                    </ReplayWords>
-                  </>
-                )}
-                {afterChip === undefined ? null : (
-                  <ReplayWords unmasked={replayUnmasked}>{` ${afterChip}`}</ReplayWords>
-                )}
+    <ToastFrame>
+      <BaseToast.Content className={TOAST_ROW}>
+        <span
+          className={`${TOAST_GLYPH} ${leadInk(tone, glyph !== undefined, mark !== undefined)}`}
+          aria-hidden="true"
+        >
+          {mark !== undefined ? (
+            <ProviderMark provider={mark} size={PROVIDER_MARK_SIZE.SLOT} />
+          ) : Lead !== undefined ? (
+            <Lead />
+          ) : (
+            <ToneGlyph tone={tone} />
+          )}
+        </span>
+        <span className={TOAST_TEXT}>
+          <BaseToast.Title render={<span className={wordsClass(chip !== undefined)} />}>
+            <Text variant={TEXT_VARIANT.SECTION} as={TEXT_ELEMENT.SPAN}>
+              <ReplayWords unmasked={replayUnmasked}>{words}</ReplayWords>
+              {chip === undefined ? null : (
+                <>
+                  {" "}
+                  <ReplayWords unmasked={false}>
+                    <InlineRef
+                      look={INLINE_REF_LOOK.PILL}
+                      fit={INLINE_REF_FIT.FLOW}
+                      name={chip.name ?? INLINE_REF_NAME.NAME}
+                      glyph={chip.glyph}
+                      label={chip.label}
+                      kind={chip.kind}
+                      hint={false}
+                    />
+                  </ReplayWords>
+                </>
+              )}
+              {afterChip === undefined ? null : (
+                <ReplayWords unmasked={replayUnmasked}>{` ${afterChip}`}</ReplayWords>
+              )}
+            </Text>
+          </BaseToast.Title>
+          {detail === undefined ? null : (
+            <BaseToast.Description
+              render={<span className="ui-toast-detail line-clamp-2 wrap-anywhere" />}
+            >
+              <Text variant={TEXT_VARIANT.CAPTION} as={TEXT_ELEMENT.SPAN} tone={TEXT_TONE.MUTED}>
+                <ReplayWords unmasked={replayUnmasked}>{detail}</ReplayWords>
               </Text>
-            </BaseToast.Title>
-            {detail === undefined ? null : (
-              <BaseToast.Description
-                render={<span className="ui-toast-detail line-clamp-2 wrap-anywhere" />}
-              >
-                <Text variant={TEXT_VARIANT.CAPTION} as={TEXT_ELEMENT.SPAN} tone={TEXT_TONE.MUTED}>
-                  <ReplayWords unmasked={replayUnmasked}>{detail}</ReplayWords>
-                </Text>
-              </BaseToast.Description>
-            )}
-          </span>
-          {actions}
-        </BaseToast.Content>
-      </ToastFrame>
+            </BaseToast.Description>
+          )}
+        </span>
+        {actions}
+      </BaseToast.Content>
+    </ToastFrame>
+  );
+});
+
+export function Toast({
+  toast,
+  ...body
+}: ToastBodyProps & { readonly toast: ToastObject<object> }): React.JSX.Element {
+  return (
+    <BaseToast.Root
+      toast={toast}
+      swipeDirection={SWIPE_AWAY}
+      className="ui-toast"
+      data-tone={body.tone}
+    >
+      <ToastBody {...body} />
     </BaseToast.Root>
   );
 }

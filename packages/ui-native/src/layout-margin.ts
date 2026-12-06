@@ -1,5 +1,5 @@
 import { useWindowDimensions } from "react-native";
-import { LAYOUT_MARGIN, MARK_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
+import { LAYOUT_MARGIN, MARK_SIZE, ROW_INSET, SPACE_OFF_GRID } from "./tokens/space.js";
 
 export type RowInset = {
   readonly margin: number;
@@ -21,6 +21,6 @@ export function useRowInset(): RowInset {
     margin,
     dotted: margin - MARK_SIZE.UNREAD,
     lead,
-    text: lead + MARK_SIZE.LEAD + SPACE.ROW,
+    text: lead + MARK_SIZE.LEAD + SPACE_OFF_GRID.S2_5,
   };
 }

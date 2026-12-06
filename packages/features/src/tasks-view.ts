@@ -111,6 +111,8 @@ export const TASKS_READ = {
   FAILED: "failed",
 } as const;
 
+export type TasksRead = (typeof TASKS_READ)[keyof typeof TASKS_READ];
+
 const tasksReadSchema = EffectSchema.Literals(Object.values(TASKS_READ));
 
 export const HOST_LIVE = {
@@ -754,11 +756,18 @@ export const tasksPictureKeepAnswerSchema = EffectSchema.Union([
 
 export type TasksPictureKeepAnswer = typeof tasksPictureKeepAnswerSchema.Type;
 
-export const tasksPageParamsSchema = EffectSchema.Struct({
-  taskId: EffectSchema.NonEmptyString,
-  pageId: EffectSchema.NonEmptyString,
-  version: pageVersionNumberSchema,
-});
+export const tasksPageParamsSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    taskId: EffectSchema.NonEmptyString,
+    pageId: EffectSchema.NonEmptyString,
+    version: pageVersionNumberSchema,
+  }),
+  EffectSchema.Struct({
+    agentId: EffectSchema.NonEmptyString,
+    pageId: EffectSchema.NonEmptyString,
+    version: pageVersionNumberSchema,
+  }),
+]);
 
 export type TasksPageParams = typeof tasksPageParamsSchema.Type;
 

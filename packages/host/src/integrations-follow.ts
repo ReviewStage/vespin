@@ -30,7 +30,13 @@ import { Effect, Queue, Schema, type Scope, Stream } from "effect";
 import { type AppIntegrations, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
-import { confirmWrite, followTakingRows, restarting, type TxWait } from "./live-follow.js";
+import {
+  confirmWrite,
+  firstRead,
+  followTakingRows,
+  restarting,
+  type TxWait,
+} from "./live-follow.js";
 import type { LiveReadUnanswered } from "./live-read-follow.js";
 import type { WindowFocus } from "./window-focus.js";
 
@@ -232,7 +238,7 @@ function followIntegrations(
 
     yield* restarting(
       Effect.gen(function* () {
-        const first = yield* sealed(false);
+        const first = yield* firstRead(sealed(false));
 
         if ("failure" in first) {
           answers.unanswered("cause" in first ? first.cause : undefined);

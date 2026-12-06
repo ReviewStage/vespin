@@ -1,3 +1,5 @@
+import { signedInAccountId } from "@repo/credentials/snapshot";
+import { handedServers, type NamedServer } from "@repo/features/agent-servers-model";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { readerZone } from "@repo/features/date-mention";
 import { entityOfDestination } from "@repo/features/entity-kind";
@@ -32,6 +34,7 @@ import { TASK_TREE_ENTRY } from "@repo/features/task-wire";
 import { taskKey } from "@repo/features/workspace-key";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
+import { selectAccount, selectIntegrations } from "@repo/host/app-state-reads";
 import {
   BUZZ,
   buzz,
@@ -54,9 +57,11 @@ import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
+import { useIntegrationTools } from "./integrations/use-integration-tools.js";
 import { useMentionSource } from "./mention-source.js";
 import { useTaskPullRequestsRow } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
+import { useSettledFocus } from "./use-settled-focus.js";
 
 const KIND_GLYPH = {
   [MENTION_OFFER_KIND.AGENT]: GLYPH.AGENT,
@@ -96,6 +101,18 @@ const FROM_GLYPH = {
 } as const satisfies Record<MentionOfferFrom, Glyph>;
 
 const PATHS_QUERY_ROOT = "mention-repository-paths";
+
+const ALLOWED_APPS_QUERY_ROOT = "mention-allowed-apps";
+
+const NO_SERVERS: readonly NamedServer[] = [];
+
+function selectIntegrationTools(
+  state: AppStateSnapshot,
+): AppStateSnapshot[typeof LIVE_READ.INTEGRATION_TOOLS] {
+  return state[LIVE_READ.INTEGRATION_TOOLS];
+}
+
+const ALLOWED_APPS_FRESH_MS = 30_000;
 
 async function repositoryPaths(
   acts: ReturnType<typeof useHostActs>,
@@ -230,21 +247,6 @@ function suggestion(
   };
 }
 
-const SETTLE_TIMEOUT = 600;
-
-function useSettledFocus(focused: boolean): boolean {
-  const [settled, setSettled] = useState(false);
-
-  useEffect(() => {
-    if (!focused) return setSettled(false);
-    const idle = requestIdleCallback(() => setSettled(true), { timeout: SETTLE_TIMEOUT });
-
-    return () => cancelIdleCallback(idle);
-  }, [focused]);
-
-  return focused && settled;
-}
-
 export interface MentionsOffered {
   readonly query: string;
   readonly groups: readonly MentionSuggestionGroup[];
@@ -267,9 +269,12 @@ function useMentionState(
     readonly agentId?: string | undefined;
     readonly repository?: string | null | undefined;
     readonly description?: string | undefined;
+    readonly apps?: boolean | undefined;
+    readonly servers?: boolean | undefined;
   },
   pills: MentionPills,
   ahead: boolean,
+  skills?: MentionSkills | undefined,
 ): MentionsState {
   const { workspaceId, taskId, agentId, description } = place;
   const { word } = pills;
@@ -305,6 +310,42 @@ function useMentionState(
           : { taskId },
       ),
   });
+
+  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const accountId = signedInAccountId(account);
+  const readsApps = reading && place.apps === true && accountId !== undefined;
+
+  const { data: allowedApps, isPending: appsPending } = useQuery({
+    queryKey: [ALLOWED_APPS_QUERY_ROOT, accountId],
+    enabled: readsApps,
+    staleTime: ALLOWED_APPS_FRESH_MS,
+    retry: false,
+    queryFn: async () => {
+      const answer = await acts[ACT_KIND.HOSTS_ALLOWED_APPS]({});
+
+      if ("failure" in answer) throw new Error("The apps your machines allow could not be read.");
+
+      return answer.machines;
+    },
+  });
+
+  const readsServers = reading && place.servers === true;
+  useLiveFollow(readsServers ? accountId : undefined, () => acts[ACT_KIND.INTEGRATIONS_FOLLOW]());
+  const integrations = useQuery({ ...appStateQuery, select: selectIntegrations }).data?.rows;
+
+  const servers = useMemo(
+    () =>
+      !readsServers || integrations === undefined ? undefined : handedServers(integrations, []),
+    [readsServers, integrations],
+  );
+
+  useIntegrationTools(
+    (servers ?? NO_SERVERS).flatMap((server) =>
+      server.provider === undefined ? [] : [server.connection],
+    ),
+  );
+
+  const toolsHeld = useQuery({ ...appStateQuery, select: selectIntegrationTools }).data;
 
   const taskPullRequests = useTaskPullRequestsRow(readTask);
   const markOf = useChipMarkOf();
@@ -358,6 +399,9 @@ function useMentionState(
 
     const unread: readonly [MentionOfferFrom, boolean][] = [
       [MENTION_FROM.PAGES, taskId !== undefined && pages === undefined],
+      [MENTION_FROM.SKILLS, skills?.reading === true],
+      [MENTION_FROM.APPS, readsApps && appsPending],
+      [MENTION_FROM.SERVERS, readsServers && servers === undefined],
       [MENTION_FROM.FILES, readsPaths && pathsPending],
     ];
 
@@ -374,6 +418,14 @@ function useMentionState(
       pages: pageRows,
       pullRequests,
       files: mentionPaths(pathCandidates(paths ?? [], { workspace: step, repository })),
+      skills: skills?.rows,
+      allowedApps: readsApps ? (allowedApps ?? []) : undefined,
+      servers,
+      toolsOf: (connection) => {
+        const read = toolsHeld?.[connection]?.rows;
+
+        return read !== undefined && "tools" in read ? read.tools : undefined;
+      },
       pending,
     });
 
@@ -393,6 +445,13 @@ function useMentionState(
     pathsPending,
     typed,
     found,
+    skills,
+    readsApps,
+    allowedApps,
+    appsPending,
+    readsServers,
+    servers,
+    toolsHeld,
   ]);
 
   const step = shared?.rows.step;
@@ -491,6 +550,11 @@ function useMentionState(
   };
 }
 
+export interface MentionSkills {
+  readonly rows: readonly MentionCandidate[];
+  readonly reading: boolean;
+}
+
 export interface MentionsState {
   readonly offered: MentionsOffered | undefined;
   readonly bare: MentionsOffered | undefined;
@@ -507,6 +571,7 @@ export function useMentionOffer(
 export function useComposerMentions(
   place: Parameters<typeof useMentionState>[0],
   pills: MentionPills,
+  skills?: MentionSkills | undefined,
 ): MentionsState {
-  return useMentionState(place, pills, true);
+  return useMentionState(place, pills, true, skills);
 }

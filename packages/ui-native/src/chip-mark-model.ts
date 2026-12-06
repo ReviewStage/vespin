@@ -145,7 +145,9 @@ export function chipMarkOf(entity: Entity, held: ChipMarksHeld): ChipMark | unde
       return { kind: CHIP_MARK.FILE, asset: fileTypeAsset(entity.path) };
     case ENTITY_KIND.SERVER:
     case ENTITY_KIND.TOOL:
-      return { kind: CHIP_MARK.PROVIDER, provider: entity.provider };
+      return "server" in entity
+        ? undefined
+        : { kind: CHIP_MARK.PROVIDER, provider: entity.provider };
     case ENTITY_KIND.APP:
       return { kind: CHIP_MARK.BRAND };
     case ENTITY_KIND.MAC_APP:

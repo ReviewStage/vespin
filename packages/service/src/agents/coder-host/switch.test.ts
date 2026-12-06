@@ -11,7 +11,6 @@ import {
 import { registerDevice } from "@repo/database/models/device-store";
 import { sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -27,7 +26,6 @@ import {
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { GOAL_PART } from "@repo/wire/ui-messages";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
@@ -52,15 +50,6 @@ import type { RunnerSessionsOptions } from "./runner-sessions.js";
 import { NativeAgentSessions } from "./runtime-sessions.js";
 import { switchedAgent } from "./switch.js";
 
-/**
- * An agent switched mid-chat to another provider's harness and back, end to
- * end through the service: the switch (`switchedAgent`), each harness's
- * sessions, the events route, and the store are the service's own; only the
- * runner, Vercel, and the summary's model are faked. Synthetic accounts,
- * tokens, and ids throughout.
- */
-
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
 const CLAUDE = "anthropic/claude-opus-5.5";
@@ -68,7 +57,6 @@ const GPT = "openai/gpt-6.1-sol";
 const CURSOR = "cursor/composer-2.5";
 const GEMINI = "google/gemini-4-neon";
 
-/** The runtime an agent started on the model given runs on. */
 function runtimeOfModel(model: string) {
   if (model === GPT) return CONVERSATION_RUNTIME.CODEX;
 
@@ -77,7 +65,6 @@ function runtimeOfModel(model: string) {
   return model === GEMINI ? CONVERSATION_RUNTIME.GEMINI : CONVERSATION_RUNTIME.CLAUDE_CODE;
 }
 
-/** A goal set, as a turn's notice keeps it. */
 const GOAL_SET = {
   type: GOAL_PART,
   data: {
@@ -90,7 +77,6 @@ const GOAL_SET = {
   },
 };
 
-/** An API key of the provider's saved for the account, sealed as Settings saves it. */
 const savedKey = (userId: string, provider: ProviderKeyProvider) => {
   const owner = { userId, provider, kind: PROVIDER_KEY_KIND.API_KEY };
 
@@ -105,18 +91,14 @@ const savedKey = (userId: string, provider: ProviderKeyProvider) => {
   );
 };
 
-/** What an account of a case keeps and runs. */
 interface AccountAsked {
   readonly keys: readonly ProviderKeyProvider[];
   readonly model: string;
-  readonly switchOn: boolean;
   readonly onMac?: boolean;
   readonly permissionMode?: AgentPermissionMode;
-  /** The harness its conversation runs on, where not the one its model runs on. */
   readonly runtime?: (typeof CONVERSATION_RUNTIME)[keyof typeof CONVERSATION_RUNTIME];
 }
 
-/** An account keeping an API key of each provider named, its workspace's switch on or off, and one agent on the model given, in no repository. */
 const accountWith = (asked: AccountAsked) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
@@ -127,7 +109,6 @@ const accountWith = (asked: AccountAsked) =>
     for (const provider of asked.keys) yield* savedKey(userId, provider);
     const deviceId = randomUUID();
 
-    // Note that the Mac registered no Codex, so it runs Claude Code alone.
     if (asked.onMac === true) {
       yield* registerDevice(userId, { id: deviceId, name: "Studio", ...DEVICE_LAYOUT });
     }
@@ -151,19 +132,9 @@ const accountWith = (asked: AccountAsked) =>
 
     const agent = Option.getOrThrow(started).agent;
 
-    if (asked.switchOn) {
-      yield* setWorkspaceExperiment({
-        organizationId: agent.organizationId,
-        experiment: EXPERIMENT.HARNESS_SWITCH,
-        on: true,
-        by: userId,
-      });
-    }
-
     return { userId, agent };
   });
 
-/** Each harness's sessions acting for the account, over one sandbox fake, and the layer that reaches them by runtime. */
 const harnessesOf = (userId: string) =>
   Effect.gen(function* () {
     const api = runnerSandboxApi();
@@ -179,6 +150,7 @@ const harnessesOf = (userId: string) =>
       picturesUrl: `${RIG_ORIGIN}/api/agents/runner-pictures`,
       tokenUrl: `${RIG_ORIGIN}/api/agents/runner-token`,
       integrations: () => Effect.succeed([]),
+      agyToolLists: () => Effect.succeed({}),
       instructions: () => Effect.succeed("You are a Vespin coding agent."),
       nextSequence: () => Effect.sync(() => sequence.next),
     };
@@ -217,7 +189,6 @@ const harnessesOf = (userId: string) =>
     return { api, sequence, claude, codex, reached, launches };
   });
 
-/** The agent as its row stands now. */
 const agentNow = (agent: Agent) =>
   Effect.map(readAgent(agent.userId, agent.id), (read) => Option.getOrThrow(read));
 
@@ -226,12 +197,10 @@ afterEach(() => {
 });
 
 it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
-  /** A refusal: what the account keeps, how its agent stands, and who asks for which model. */
   interface RefusedCase {
     readonly name: string;
     readonly asked: AccountAsked;
     readonly to: string;
-    readonly byAnother?: true;
     readonly standing?: (agent: Agent) => Effect.Effect<unknown, StoreFailure, DatabaseServices>;
     readonly error: HostedApiError;
   }
@@ -240,24 +209,10 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
 
   const REFUSED: readonly RefusedCase[] = [
     {
-      name: "the workspace's switch off, as another provider's model always was",
-      asked: { keys: KEYS, model: CLAUDE, switchOn: false },
-      to: GPT,
-      error: HOSTED_API_ERROR.INVALID_REQUEST,
-    },
-    {
-      name: "a teammate asking for a Mac agent's starter",
-      asked: { keys: KEYS, model: CLAUDE, switchOn: true, onMac: true },
-      to: GPT,
-      byAnother: true,
-      error: HOSTED_API_ERROR.NOT_PERMITTED,
-    },
-    {
       name: "a mode the new harness does not take",
       asked: {
         keys: KEYS,
         model: CLAUDE,
-        switchOn: true,
         permissionMode: AGENT_PERMISSION_MODE.ASK,
       },
       to: CURSOR,
@@ -265,19 +220,19 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
     },
     {
       name: "a Mac that runs no such harness",
-      asked: { keys: KEYS, model: CLAUDE, switchOn: true, onMac: true },
+      asked: { keys: KEYS, model: CLAUDE, onMac: true },
       to: GPT,
       error: HOSTED_API_ERROR.LOCAL_AGENT_REFUSED,
     },
     {
       name: "no payer for the new provider",
-      asked: { keys: [PROVIDER_KEY_PROVIDER.ANTHROPIC], model: CLAUDE, switchOn: true },
+      asked: { keys: [PROVIDER_KEY_PROVIDER.ANTHROPIC], model: CLAUDE },
       to: GPT,
       error: HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING,
     },
     {
       name: "a goal running",
-      asked: { keys: KEYS, model: GPT, switchOn: true },
+      asked: { keys: KEYS, model: GPT },
       to: CLAUDE,
       standing: (agent) => transcriptRow(agent, 1_000, MESSAGE_ROLE.ASSISTANT, [GOAL_SET]),
       error: HOSTED_API_ERROR.AGENT_NOT_READY,
@@ -289,10 +244,9 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       const { userId, agent } = yield* accountWith(refusedCase.asked);
       const { reached } = yield* harnessesOf(userId);
       yield* refusedCase.standing?.(agent) ?? Effect.void;
-      const account = refusedCase.byAnother === true ? `user-${randomUUID()}` : userId;
 
       const switched = yield* Effect.result(
-        switchedAgent(account, agent, { model: refusedCase.to, effort: "high" }).pipe(
+        switchedAgent(userId, agent, { model: refusedCase.to, effort: "high" }).pipe(
           Effect.provide(reached),
         ),
       );
@@ -310,7 +264,6 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
     }),
   );
 
-  /** Every provider's key, so a switch to any harness has its payer. */
   const EVERY_KEY = Object.values(PROVIDER_KEY_PROVIDER);
 
   it.effect.each([
@@ -356,14 +309,6 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       const { userId, agent } = yield* accountWith({
         keys: EVERY_KEY,
         model: row.model,
-        switchOn: true,
-      });
-
-      yield* setWorkspaceExperiment({
-        organizationId: agent.organizationId,
-        experiment: EXPERIMENT.GEMINI,
-        on: true,
-        by: userId,
       });
 
       const { reached } = yield* harnessesOf(userId);

@@ -425,6 +425,15 @@ export interface ComposerMark {
   readonly release: () => void;
 }
 
+export interface ComposerDraft {
+  readonly host: HTMLElement;
+  readonly owner: string;
+  readonly text: string;
+  readonly skills: ReadonlySet<string>;
+  readonly files: ReadonlySet<string> | undefined;
+  readonly input: ComposerInput;
+}
+
 export interface ComposerEditorHandle extends EditorFormatting {
   readonly clear: () => void;
   readonly replace: (text: string) => void;
@@ -442,6 +451,10 @@ export interface ComposerEditorHandle extends EditorFormatting {
   readonly setInput: (input: ComposerInput) => void;
   readonly setAria: (aria: EditorAria) => void;
   readonly blur: () => void;
+  readonly composing: () => boolean;
+  readonly park: (owner: string) => void;
+  readonly holds: (owner: string) => boolean;
+  readonly resume: (draft: ComposerDraft) => void;
   readonly destroy: () => void;
 }
 

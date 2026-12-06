@@ -1,15 +1,3 @@
-/**
- * resize-observer.ts -- the browser's ResizeObserver, which jsdom lacks, reporting when a test says the layout changed.
- *
- * jsdom lays out nothing, so nothing it holds ever resizes of its own accord:
- * an observer here is silent until a test that has staged a layout calls
- * `relayout`, as the window would report a resize. Installed wherever the
- * environment has none of its own: for every test file by the panel's
- * setup, and for a test of `@repo/ui`'s by importing it, since a chart there
- * measures itself differently where one stands.
- */
-
-/** Every observer still watching something, across the window. */
 const watching = new Set<StandInResizeObserver>();
 
 class StandInResizeObserver implements ResizeObserver {
@@ -49,7 +37,6 @@ class StandInResizeObserver implements ResizeObserver {
   }
 }
 
-/** Reports a resize to every observer watching, as the window does once a layout has changed; where `changed` names the boxes whose size changed, only to the observers watching one of them. */
 export function relayout(changed?: readonly Element[]): void {
   for (const observer of [...watching]) observer.report(changed);
 }

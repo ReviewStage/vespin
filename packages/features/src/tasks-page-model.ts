@@ -437,14 +437,6 @@ export function showsSettledInFull(filter: TasksFilter, display: TasksDisplay): 
   return display.completed === COMPLETED_WINDOW.ALL;
 }
 
-export function standsCompleted(
-  task: TaskSummary,
-  completed: CompletedWindow,
-  now: number,
-): boolean {
-  return !isTaskSettled(statusOf(task)) || inWindow(completed, taskFinishedAt(task), now);
-}
-
 export function mayHoldSettled(head: TasksGroupHead): boolean {
   return head.kind !== TASKS_GROUP.STATUS || isTaskSettled(head.status);
 }

@@ -1,93 +1,32 @@
 import { createHash } from "node:crypto";
-import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type BaseDriveWorkspace,
   baseDriveWorkspaceOfInstallation,
   workspaceDriveOwner,
 } from "@repo/database/models/base-drive-repositories";
-import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import {
-  forgetWorkspaceDriveRepositories,
-  recordWorkspaceDriveRepositories,
+  workspaceDriveFailures,
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
-import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
-import { causeKind } from "@repo/runtime/effect";
-import {
-  deletedIfStill,
-  filledDrive,
-  isSandboxError,
-  type ListedSandbox,
-  SANDBOX_STATUS,
-  Sandbox,
-  type SandboxError,
-  SandboxUnavailable,
-  UP_STATUSES,
-} from "@repo/sandbox";
-import {
-  Cause,
-  Context,
-  Data,
-  DateTime,
-  Duration,
-  Effect,
-  ErrorReporter,
-  Layer,
-  Option,
-  Predicate,
-} from "effect";
-import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
+import { type ListedSandbox, SANDBOX_STATUS, UP_STATUSES } from "@repo/sandbox";
+import { Cause, Clock, Context, Data, Duration, Effect, ErrorReporter, Option } from "effect";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
-import { AgentImage } from "./coder-host/agent-image.js";
-import {
-  firewallSessionOf,
-  repositoryFirewallOver,
-  repositorySandboxOver,
-  type SandboxRunner,
-} from "./machine/sandbox-checkout.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
-import {
-  prunedWorkspaceFolders,
-  type RepositorySandbox,
-  syncedWorkspaceRepositories,
-} from "./repository-shell.js";
 
 const REPOSITORY_DRIVE_PREFIX = "agent-base-drive-";
 
 export const WORKSPACE_DRIVE = {
   NAME_PREFIX: "agent-workspace-drive-",
   MOUNT: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
-  BATCH: 16,
-  DEADLINE: Duration.minutes(10),
+  FAILED_LATELY: Duration.hours(24),
 } as const;
-
-interface WorkspaceDriveFillsService {
-  readonly run: SandboxRunner;
-  readonly image: Effect.Effect<string, unknown>;
-}
-
-export class WorkspaceDriveFills extends Context.Service<
-  WorkspaceDriveFills,
-  WorkspaceDriveFillsService
->()("WorkspaceDriveFills") {}
-
-export function workspaceDriveFillsLayer(
-  run: SandboxRunner,
-): Layer.Layer<WorkspaceDriveFills, never, AgentImage> {
-  return Layer.effect(
-    WorkspaceDriveFills,
-    Effect.map(AgentImage, (agentImage) => ({ run, image: agentImage.reference })),
-  );
-}
 
 export const DRIVE_BROKEN = {
   REPOSITORY_FAILED: "repository_failed",
-  FILL_FAILED: "fill_failed",
-  UNFINISHED: "unfinished",
+  BUILD_FAILED: "fill_failed",
 } as const;
 
 type DriveBroken = (typeof DRIVE_BROKEN)[keyof typeof DRIVE_BROKEN];
@@ -98,7 +37,7 @@ class WorkspaceDriveBroken extends Data.TaggedError("WorkspaceDriveBroken")<{
   readonly detail: string | undefined;
 }> {
   override get message(): string {
-    return `a workspace's drive is not whole (${this.broken}), so its agents start from the image and clone`;
+    return `a workspace's drive is not whole (${this.broken}), so its agents copy what it misses themselves`;
   }
 
   override get [ErrorReporter.attributes]() {
@@ -108,32 +47,6 @@ class WorkspaceDriveBroken extends Data.TaggedError("WorkspaceDriveBroken")<{
       ...(this.detail === undefined ? undefined : { detail: this.detail }),
     };
   }
-}
-
-class WorkspaceDriveDeadline extends Data.TaggedError("WorkspaceDriveDeadline")<{
-  readonly workspaceId: string;
-  readonly landed: number;
-}> {
-  override get message(): string {
-    return "a workspace's drive fill ran past its deadline";
-  }
-}
-
-export function cutOffWithProgress(cause: Cause.Cause<unknown>): boolean {
-  const failure = Cause.squash(cause);
-
-  return failure instanceof WorkspaceDriveDeadline && failure.landed > 0;
-}
-
-const isSandboxFailure = (failure: unknown): failure is SandboxError =>
-  Predicate.hasProperty(failure, "_tag") &&
-  Predicate.isString(failure._tag) &&
-  isSandboxError({ _tag: failure._tag });
-
-export function brokenDetail(cause: Cause.Cause<unknown>): string {
-  const failure = Cause.squash(cause);
-
-  return isSandboxFailure(failure) ? failure.message : causeKind(cause);
 }
 
 export function reportedBroken(
@@ -151,17 +64,9 @@ export function reportedBroken(
   );
 }
 
-export const DRIVE_STATE = { READY: "ready", FILLING: "filling", WANTED: "wanted" } as const;
+export const DRIVE_STATE = { READY: "ready", BUILDING: "building" } as const;
 
-type DriveRead =
-  | { readonly state: typeof DRIVE_STATE.READY }
-  | { readonly state: typeof DRIVE_STATE.FILLING }
-  | { readonly state: typeof DRIVE_STATE.WANTED; readonly stale: ListedSandbox };
-
-interface HeldRepository {
-  readonly fullName: string;
-  readonly member: string | undefined;
-}
+export type DriveState = (typeof DRIVE_STATE)[keyof typeof DRIVE_STATE];
 
 export function workspaceDriveName(workspaceId: string): string {
   const digest = createHash("sha256").update(workspaceId).update("\0").digest("hex");
@@ -169,16 +74,12 @@ export function workspaceDriveName(workspaceId: string): string {
   return `${WORKSPACE_DRIVE.NAME_PREFIX}${digest.slice(0, 32)}`;
 }
 
-function stillFilling(found: ListedSandbox): boolean {
-  return UP_STATUSES.has(found.status) || found.status === SANDBOX_STATUS.STOPPING;
-}
+export function driveStateOf(builder: ListedSandbox | undefined): DriveState {
+  if (builder === undefined) return DRIVE_STATE.READY;
 
-export function readOf(found: ListedSandbox | undefined): DriveRead {
-  if (found === undefined) return { state: DRIVE_STATE.READY };
-
-  if (stillFilling(found)) return { state: DRIVE_STATE.FILLING };
-
-  return { state: DRIVE_STATE.WANTED, stale: found };
+  return UP_STATUSES.has(builder.status) || builder.status === SANDBOX_STATUS.STOPPING
+    ? DRIVE_STATE.BUILDING
+    : DRIVE_STATE.READY;
 }
 
 export function baseDriveName(workspaceId: string, fullName: string): string {
@@ -196,14 +97,18 @@ export function workspaceFolderOf(fullName: string): string {
   return fullName.toLowerCase();
 }
 
-const heldRepositories = (workspace: BaseDriveWorkspace) =>
+export interface ConnectedRepository {
+  readonly fullName: string;
+  readonly member: string | undefined;
+}
+
+export const connectedRepositories = (workspace: BaseDriveWorkspace) =>
   Effect.gen(function* () {
     const listed = yield* (yield* GitHubApp).workspaceRepositories(workspace.workspaceId);
 
-    const installed: HeldRepository[] = Option.getOrElse(listed, () => []).map((repository) => ({
-      fullName: repository.fullName,
-      member: undefined,
-    }));
+    const installed: ConnectedRepository[] = Option.getOrElse(listed, () => []).map(
+      (repository) => ({ fullName: repository.fullName, member: undefined }),
+    );
 
     const seen = new Set(installed.map((each) => workspaceFolderOf(each.fullName)));
     const added = yield* listWorkspaceTokenRepositories(workspace.userId, workspace.workspaceId);
@@ -215,246 +120,111 @@ const heldRepositories = (workspace: BaseDriveWorkspace) =>
     return [...installed, ...onTokens];
   });
 
-export const workspaceDriveWanted = Effect.fn("web/workspaceDriveWanted")(function* (
-  workspaceId: string,
-) {
+const workspaceDriveWanted = Effect.fn("web/workspaceDriveWanted")(function* (workspaceId: string) {
   const owner = yield* workspaceDriveOwner(workspaceId);
 
   if (Option.isNone(owner)) return [];
 
-  return (yield* heldRepositories(owner.value)).map((each) => workspaceFolderOf(each.fullName));
+  return (yield* connectedRepositories(owner.value)).map((each) =>
+    workspaceFolderOf(each.fullName),
+  );
 });
 
-const reportedFailed = (workspaceId: string) => (cause: Cause.Cause<unknown>) =>
-  Cause.hasInterruptsOnly(cause)
-    ? Effect.failCause(cause)
-    : reportedBroken(workspaceId, DRIVE_BROKEN.REPOSITORY_FAILED, brokenDetail(cause));
+const UNREACHED = "the workspace's GitHub no longer reaches it";
 
-const heldBatch = (
-  sandbox: RepositorySandbox,
-  workspaceId: string,
-  held: readonly HeldRepository[],
-  landed: string[],
-) =>
+export const credentialsOf = (workspaceId: string, repositories: readonly ConnectedRepository[]) =>
   Effect.gen(function* () {
     const app = yield* GitHubApp;
 
-    const reached = yield* Effect.forEach(
-      held,
+    const minted = yield* Effect.forEach(
+      repositories,
       (each) =>
-        app
-          .repositoryReadToken(workspaceId, each.fullName, each.member)
-          .pipe(
-            Effect.catchCause((cause) =>
-              Effect.as(reportedFailed(workspaceId)(cause), Option.none()),
-            ),
+        app.repositoryReadToken(workspaceId, each.fullName, each.member).pipe(
+          Effect.map((token) =>
+            Option.isSome(token)
+              ? { each, token: token.value, why: undefined }
+              : { each, token: undefined, why: UNREACHED },
           ),
+          Effect.catch((failure) =>
+            Effect.succeed({
+              each,
+              token: undefined,
+              why: `GitHub could not be read for it: ${failure._tag}`,
+            }),
+          ),
+        ),
       { concurrency: "unbounded" },
     );
 
-    const batch = reached.flatMap((each) =>
-      Option.isNone(each)
-        ? []
-        : [
-            {
-              fullName: each.value.repository.fullName,
-              branch: each.value.repository.defaultBranch,
-              folder: workspaceFolderOf(each.value.repository.fullName),
-              token: each.value.bearer.token,
-              access: each.value.access,
-            },
-          ],
-    );
-
-    if (batch.length === 0) return;
-
-    const failed = yield* syncedWorkspaceRepositories(sandbox, batch, (folder) =>
-      Effect.sync(() => void landed.push(folder)),
-    );
-
-    yield* Effect.forEach(
-      failed,
-      () => reportedBroken(workspaceId, DRIVE_BROKEN.REPOSITORY_FAILED, "the sync failed"),
-      { discard: true },
-    );
+    return {
+      reached: minted.flatMap(({ each, token }) => (token === undefined ? [] : [{ each, token }])),
+      unreached: minted.flatMap(({ each, why }) => (why === undefined ? [] : [{ each, why }])),
+    };
   });
 
-const lockedFill = <E, R, E2, R2>(
-  run: SandboxRunner,
-  image: string,
-  workspace: BaseDriveWorkspace,
-  steps: (sandbox: RepositorySandbox) => Effect.Effect<void, E, R>,
-  whole: Effect.Effect<void, E2, R2>,
-) =>
-  Effect.gen(function* () {
-    const api = yield* Sandbox;
-    const name = workspaceDriveName(workspace.workspaceId);
-    const read = readOf(yield* api.get(name));
+interface WorkspaceDriveBuildsService {
+  readonly started: (workspaceId: string) => Effect.Effect<void>;
+}
 
-    if (read.state === DRIVE_STATE.FILLING) return false;
-
-    if (read.state === DRIVE_STATE.WANTED && !(yield* deletedIfStill(read.stale))) return false;
-    const context = yield* Effect.context<DatabaseServices>();
-    let cutOff = false;
-
-    yield* recordSandboxOwner({
-      sandboxName: name,
-      organizationId: workspace.workspaceId,
-      agentId: null,
-      userId: null,
-      createdAt: yield* DateTime.nowAsDate,
-    });
-    yield* bookSandboxUsageCheck(name).pipe(
-      Effect.mapError(
-        () => new SandboxUnavailable({ retryable: true, detail: "its usage check was not booked" }),
-      ),
-    );
-
-    const filled = yield* filledDrive(
-      {
-        name,
-        drive: name,
-        at: WORKSPACE_DRIVE.MOUNT,
-        image,
-        vcpus: SANDBOX_SIZE.VCPUS,
-        tags: { [ORGANIZATION_TAG]: workspace.workspaceId },
-      },
-      (running) =>
-        steps(
-          repositorySandboxOver(
-            api,
-            running,
-            run,
-            repositoryFirewallOver(api, context, firewallSessionOf(running, workspace.userId), {}),
-          ),
-        ).pipe(
-          Effect.timeoutOrElse({
-            duration: WORKSPACE_DRIVE.DEADLINE,
-            orElse: () =>
-              Effect.sync(() => {
-                cutOff = true;
-              }),
-          }),
+export const WorkspaceDriveBuilds = Context.Reference<WorkspaceDriveBuildsService>(
+  "@repo/service/WorkspaceDriveBuilds",
+  {
+    defaultValue: () => ({
+      started: (workspaceId) =>
+        Effect.logDebug("a workspace's drive is built only on a Vercel deployment").pipe(
+          Effect.annotateLogs({ workspaceId }),
         ),
-    );
+    }),
+  },
+);
 
-    if (!filled) return false;
-    yield* whole;
-
-    if (cutOff) {
-      return yield* new WorkspaceDriveDeadline({ workspaceId: workspace.workspaceId, landed: 0 });
-    }
-
-    return true;
-  });
-
-export const fillWorkspaceDrive = Effect.fn("web/fillWorkspaceDrive")(function* (
-  run: SandboxRunner,
-  image: string,
-  workspace: BaseDriveWorkspace,
-  repositories: readonly string[],
-) {
-  const wanted = new Set(repositories.map(workspaceFolderOf));
-  const reached = yield* heldRepositories(workspace);
-  const adding = reached.filter((held) => wanted.has(workspaceFolderOf(held.fullName)));
-  const landed: string[] = [];
-
-  const filled = yield* lockedFill(
-    run,
-    image,
-    workspace,
-    (sandbox) =>
-      Effect.gen(function* () {
-        for (let at = 0; at < adding.length; at += WORKSPACE_DRIVE.BATCH) {
-          const batch = adding.slice(at, at + WORKSPACE_DRIVE.BATCH);
-          yield* heldBatch(sandbox, workspace.workspaceId, batch, landed);
-        }
-      }),
-    Effect.flatMap(DateTime.nowAsDate, (now) =>
-      recordWorkspaceDriveRepositories(workspace.workspaceId, landed, now),
-    ),
-  ).pipe(
-    Effect.mapError((failure) =>
-      failure instanceof WorkspaceDriveDeadline
-        ? new WorkspaceDriveDeadline({ workspaceId: failure.workspaceId, landed: landed.length })
-        : failure,
-    ),
+export const workspaceDriveBuildStarted = (workspaceId: string) =>
+  Effect.flatMap(WorkspaceDriveBuilds, (builds) =>
+    afterResponse("a workspace's drive build", builds.started(workspaceId)),
   );
 
-  return filled ? landed : false;
-});
-
-export const pruneWorkspaceDriveTo = Effect.fn("web/pruneWorkspaceDriveTo")(function* (
-  run: SandboxRunner,
-  image: string,
-  workspace: BaseDriveWorkspace,
-  keep: readonly string[],
-) {
-  const kept = new Set(keep);
-
-  return yield* lockedFill(
-    run,
-    image,
-    workspace,
-    (sandbox) => prunedWorkspaceFolders(sandbox, keep),
-    Effect.flatMap(workspaceDriveRepositories(workspace.workspaceId), (recorded) =>
-      forgetWorkspaceDriveRepositories(
-        workspace.workspaceId,
-        recorded.filter((repository) => !kept.has(repository)),
-      ),
-    ),
-  );
-});
-
-const pruneWorkspaceDrive = Effect.fn("web/pruneWorkspaceDrive")(function* (
-  run: SandboxRunner,
-  image: string,
-  workspace: BaseDriveWorkspace,
-) {
-  const keep = (yield* heldRepositories(workspace)).map((held) => workspaceFolderOf(held.fullName));
-
-  return yield* pruneWorkspaceDriveTo(run, image, workspace, keep);
-});
-
-const prunedFor = (workspace: Option.Option<BaseDriveWorkspace>) =>
-  Effect.gen(function* () {
-    const fills = yield* Effect.serviceOption(WorkspaceDriveFills);
-    const sandbox = yield* Effect.serviceOption(Sandbox);
-
-    if (Option.isNone(fills) || Option.isNone(sandbox) || Option.isNone(workspace)) return;
-    const { run, image } = fills.value;
-    yield* afterResponse(
-      "A workspace's drive",
-      Effect.flatMap(image, (reference) =>
-        pruneWorkspaceDrive(run, reference, workspace.value),
-      ).pipe(
-        Effect.tapCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.void
-            : reportedBroken(
-                workspace.value.workspaceId,
-                DRIVE_BROKEN.FILL_FAILED,
-                brokenDetail(cause),
-              ),
-        ),
-        Effect.provideService(Sandbox, sandbox.value),
-      ),
-    );
-  });
-
-export const workspaceDrivePruned = (workspaceId: string) =>
-  Effect.flatMap(
-    Effect.orElseSucceed(Effect.tapError(workspaceDriveOwner(workspaceId), logStoreFailure), () =>
-      Option.none(),
-    ),
-    prunedFor,
-  );
-
-export const installationDrivePruned = (installationId: number) =>
+export const installationDriveBuilt = (installationId: number) =>
   Effect.flatMap(
     Effect.orElseSucceed(
       Effect.tapError(baseDriveWorkspaceOfInstallation(installationId), logStoreFailure),
       () => Option.none(),
     ),
-    prunedFor,
+    (workspace) =>
+      Option.isNone(workspace)
+        ? Effect.void
+        : workspaceDriveBuildStarted(workspace.value.workspaceId),
   );
+
+const driveMissesAny = (workspaceId: string) =>
+  Effect.gen(function* () {
+    const since = new Date(
+      (yield* Clock.currentTimeMillis) - Duration.toMillis(WORKSPACE_DRIVE.FAILED_LATELY),
+    );
+
+    const held = new Set(yield* workspaceDriveRepositories(workspaceId));
+
+    const failed = new Set(
+      (yield* workspaceDriveFailures(workspaceId, since)).map((each) => each.repository),
+    );
+
+    const wanted = yield* workspaceDriveWanted(workspaceId);
+
+    return wanted.some((folder) => !held.has(folder) && !failed.has(folder));
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.as(Effect.logWarning(`a workspace's drive was not compared: ${failure._tag}`), false),
+    ),
+  );
+
+export const launchDriveBuilt = Effect.fn("web/launchDriveBuilt")(function* (workspaceId: string) {
+  const app = yield* Effect.serviceOption(GitHubApp);
+
+  if (Option.isNone(app)) return;
+  yield* afterResponse(
+    "a launch's workspace drive build",
+    Effect.gen(function* () {
+      if (!(yield* driveMissesAny(workspaceId))) return;
+      yield* (yield* WorkspaceDriveBuilds).started(workspaceId);
+    }).pipe(Effect.provideService(GitHubApp, app.value)),
+  );
+});

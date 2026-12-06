@@ -1,4 +1,6 @@
-export const MEDIA_BOUNDS = { WIDTH: 280, HEIGHT: 360 } as const;
+import { LAYOUT_SIZE } from "./tokens/space.js";
+
+export const MEDIA_BOUNDS = LAYOUT_SIZE.MEDIA;
 
 export interface MediaBounds {
   readonly WIDTH: number;

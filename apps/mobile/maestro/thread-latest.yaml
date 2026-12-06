@@ -19,13 +19,17 @@ env:
           arguments:
             fixture: inbox
             UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityL
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Verify the digest's sender domain"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - runFlow:
-    file: subflows/open-row.yaml
+    file: subflows/open-item.yaml
     env:
-      ROW: "What the expired invite page says"
+      ITEM: "81e2a425-6d9f-4ab7-92df-000000000005"
 - extendedWaitUntil:
     visible: ".*runs long on a phone.*"
     timeout: 5000

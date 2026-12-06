@@ -13,22 +13,24 @@ import {
 } from "@repo/ui-native";
 import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
-import { useEffect, useMemo } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo } from "react";
 import { useColorScheme } from "react-native";
 import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
+import { timeFirstFrame } from "../first-frame.js";
 import { HostProvider } from "../host/host-provider.js";
 import { launchHoldsNotices } from "../host/launch-arguments.js";
-import { InboxAttentionProvider } from "../inbox/inbox-groups.js";
+import { InboxGroupsProvider } from "../inbox/inbox-groups.js";
 import { noteKey } from "../input-lag.js";
 import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
-import { useFeedStandsAlone } from "../place-standing.js";
+import { useListStandsAside } from "../place-standing.js";
+import { forgetRetiredSettings } from "../retired-settings.js";
 import { notePick } from "../row-picks.js";
-import { AppSidebarPane, useComposeAction } from "../screens/app-sidebar.js";
+import { AppSidebarPane } from "../screens/app-sidebar-pane.js";
+import { AgentListProvider } from "../screens/dms-screens.js";
 import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
-import { SidebarTasksProvider } from "../screens/task-screens.js";
 import { ServiceReachedByPhone } from "../service-reached.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { holdSplash } from "../splash.js";
@@ -42,6 +44,7 @@ import {
 } from "../split-columns.js";
 import { useAskedAppIcon, useChipMarks } from "../tasks/chip-marks.js";
 import { useChipNames } from "../tasks/chip-names.js";
+import { SectionIconAsking } from "../tasks/section-icon-ask.js";
 import { ThreadPanel, ThreadPanelProvider, useInspectorProps } from "../thread-panel.js";
 import { VoiceCallProvider } from "../voice-call.js";
 
@@ -74,22 +77,21 @@ function AppFrame() {
   if (!APP_SIDEBAR) return <Slot />;
 
   return (
-    <SidebarTasksProvider>
+    <SectionIconAsking>
       <PlacesHeldProvider>
         <ThreadPanelProvider>
           <AppSplitView placesStand={placesStand} />
         </ThreadPanelProvider>
       </PlacesHeldProvider>
-    </SidebarTasksProvider>
+    </SectionIconAsking>
   );
 }
 
 function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
-  const feedAlone = useFeedStandsAlone();
-  const sidebar = useSplitSidebar(feedAlone);
-  const compose = useComposeAction();
+  const listAside = useListStandsAside();
+  const sidebar = useSplitSidebar(listAside);
   const inspector = useInspectorProps();
-  const widths = useColumnWidths(feedAlone);
+  const widths = useColumnWidths(listAside);
 
   useEffect(() => {
     if (!placesStand) showPickedPage();
@@ -106,7 +108,7 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
   };
 
   return (
-    <SplitSidebarProvider sidebar={sidebar} compose={compose}>
+    <SplitSidebarProvider sidebar={sidebar}>
       <SplitView
         ref={keepSplitHost}
         onDisplayModeWillChange={sidebar.props.onDisplayModeWillChange}
@@ -150,22 +152,31 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
   );
 }
 
+function ChipMarks({ children }: { readonly children: ReactNode }) {
+  return <ChipMarkProvider markOf={useChipMarks()}>{children}</ChipMarkProvider>;
+}
+
 function KeptScreens() {
+  useLayoutEffect(() => noteLaunchPhase(LAUNCH_PHASE.COMMITTED), []);
+  useEffect(timeFirstFrame, []);
+
   return (
     <KeepingProvider keeping={useKeeping()}>
-      <ChipMarkProvider markOf={useChipMarks()}>
+      <ChipMarks>
         <AppIconAskProvider useAsked={useAskedAppIcon}>
           <ChipNamesProvider useNames={useChipNames}>
             <RowPickContext value={notePick}>
               <KeyHeardContext value={noteKey}>
                 <MentionSourceProvider>
-                  <AppFrame />
+                  <AgentListProvider>
+                    <AppFrame />
+                  </AgentListProvider>
                 </MentionSourceProvider>
               </KeyHeardContext>
             </RowPickContext>
           </ChipNamesProvider>
         </AppIconAskProvider>
-      </ChipMarkProvider>
+      </ChipMarks>
     </KeepingProvider>
   );
 }
@@ -174,11 +185,12 @@ function RootLayout() {
   const dark = useColorScheme() === "dark";
   const colors = useColors();
   const theme = useMemo(() => navigationTheme(colors, dark), [colors, dark]);
+  useEffect(forgetRetiredSettings, []);
 
   return (
     <ThemeProvider value={theme}>
       <HostProvider>
-        <InboxAttentionProvider>
+        <InboxGroupsProvider>
           <FailureNoticeProvider held={launchHoldsNotices()}>
             <ServiceReachedByPhone>
               <VoiceCallProvider>
@@ -186,7 +198,7 @@ function RootLayout() {
               </VoiceCallProvider>
             </ServiceReachedByPhone>
           </FailureNoticeProvider>
-        </InboxAttentionProvider>
+        </InboxGroupsProvider>
       </HostProvider>
     </ThemeProvider>
   );

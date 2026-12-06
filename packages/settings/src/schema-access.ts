@@ -300,6 +300,10 @@ export function describedSettings(
   return APP_SETTING_FIELDS.flatMap((field) => [...descriptionsFor(field, read)]);
 }
 
+export function settingLabel(field: AppSettingField): string | undefined {
+  return descriptionsFor(field, () => undefined)[0]?.label;
+}
+
 export function settingVisible(field: AppSettingField, view: SettingsVisibility): boolean {
   return APP_SETTING_SCHEMA[field].visible?.(view) ?? true;
 }

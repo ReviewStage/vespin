@@ -101,9 +101,20 @@ export function useBoardRoute(): BoardRoute {
   return { open, standingIn, onOpen, onTurn, onPreload };
 }
 
+export function usePersonPreload(): PersonRoute["onPreload"] {
+  const router = useRouter();
+
+  return (to, toWorkspace) => {
+    void router.preloadRoute({
+      to: "/$workspace/person/$userId",
+      params: { workspace: toWorkspace, userId: to },
+    });
+  };
+}
+
 export function usePersonRoute(): PersonRoute {
   const exits = useRoutedExits();
-  const router = useRouter();
+  const onPreload = usePersonPreload();
   const navigate = useNavigate();
   const here = useWindowPlace();
   const { personNames: names, personLanding: landings } = useRoutedMemory();
@@ -147,13 +158,6 @@ export function usePersonRoute(): PersonRoute {
     });
   };
 
-  const onPreload = (to: string, toWorkspace: string) => {
-    void router.preloadRoute({
-      to: "/$workspace/person/$userId",
-      params: { workspace: toWorkspace, userId: to },
-    });
-  };
-
   return {
     userId,
     name,
@@ -170,7 +174,7 @@ export interface RoutedViews {
   readonly person: Pick<PersonRoute, "userId" | "name" | "workspace">;
   readonly automations: AutomationsPlace | undefined;
   readonly automationName: string | undefined;
-  readonly inbox: Pick<InboxRoute, "open" | "chosen" | "narrowed">;
+  readonly inbox: Pick<InboxRoute, "open" | "chosen">;
   readonly admin: AdminView | undefined;
   readonly settings: SettingsView | undefined;
 }
@@ -201,7 +205,7 @@ export function useRoutedViews(): RoutedViews {
     person: { userId, name, workspace },
     automations: automations.open ? place : undefined,
     automationName: editing === undefined ? undefined : automationName,
-    inbox: { open: inbox.open, chosen: inbox.chosen, narrowed: inbox.narrowed },
+    inbox: { open: inbox.open, chosen: inbox.chosen },
     admin: here.place === ROUTED_PLACE.ADMIN ? admin : undefined,
     settings:
       here.place === ROUTED_PLACE.SETTINGS ? settingsViewNamed(here.params.page) : undefined,

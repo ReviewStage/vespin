@@ -116,6 +116,12 @@ export const PRODUCT_EVENT_PROPERTY = {
   STANDING_SECONDS: "standing_seconds",
   PROCESS_SECONDS: "process_seconds",
   EVALUATED_SECONDS: "evaluated_seconds",
+  NATIVE_SECONDS: "native_seconds",
+  COMMITTED_SECONDS: "committed_seconds",
+  FIRST_FRAME_SECONDS: "first_frame_seconds",
+  SCREENS_LONG_TASKS: "screens_long_tasks",
+  SCREENS_LONG_TASK_MS: "screens_long_task_ms",
+  ROWS_DRAWN_SECONDS: "rows_drawn_seconds",
   ACCOUNT_SECONDS: "account_seconds",
   LOCAL_SECONDS: "local_seconds",
   STARTED_SECONDS: "started_seconds",
@@ -133,10 +139,14 @@ export const PRODUCT_EVENT_PROPERTY = {
   GATE_OPEN_SECONDS: "gate_open_seconds",
   ACTIVE_SECONDS: "active_seconds",
   DELIVERIES: "deliveries",
+  INBOX_THREADS: "inbox_threads",
+  KEPT_STORE: "kept_store",
   ROW_KIND: "row_kind",
   DROPPED: "dropped",
   APP_BUILD: "app_build",
   FIRST_ROWS: "first_rows",
+  LANDING: "landing",
+  BUILD_LAUNCH: "build_launch",
   READY_AFTER: "ready_after",
   INBOX_READ: "inbox_read",
   TASKS_READ: "tasks_read",
@@ -350,7 +360,6 @@ export const PRODUCT_EXPERIMENT = {
   HARNESS_SWITCH: "harness-switch",
   GEMINI: "gemini",
   INSTANT_SURFACES: "instant-surfaces",
-  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   UNIFIED_SURFACES: "unified-surfaces",
   CUSTOM_MCP_SERVERS: "custom-mcp-servers",
   MANAGER_ACTS_FOR_ASKER: "manager-acts-for-asker",
@@ -447,6 +456,28 @@ export const PRODUCT_FIRST_ROWS = {
 } as const;
 
 export type ProductFirstRows = (typeof PRODUCT_FIRST_ROWS)[keyof typeof PRODUCT_FIRST_ROWS];
+
+export const PRODUCT_KEPT_STORE = {
+  DISK: "disk",
+  MEMORY: "memory",
+} as const;
+
+export type ProductKeptStore = (typeof PRODUCT_KEPT_STORE)[keyof typeof PRODUCT_KEPT_STORE];
+
+export const PRODUCT_LANDING = {
+  CHIEF: "chief",
+  INBOX: "inbox",
+  OTHER: "other",
+} as const;
+
+export type ProductLanding = (typeof PRODUCT_LANDING)[keyof typeof PRODUCT_LANDING];
+
+export const PRODUCT_BUILD_LAUNCH = {
+  FIRST: "first",
+  LATER: "later",
+} as const;
+
+export type ProductBuildLaunch = (typeof PRODUCT_BUILD_LAUNCH)[keyof typeof PRODUCT_BUILD_LAUNCH];
 
 export const PRODUCT_READY_AFTER = {
   LAUNCH: "launch",
@@ -585,6 +616,30 @@ export function productLoadCount(count: number): ProductLoadCount {
   if (!Number.isFinite(count)) return PRODUCT_LOAD_COUNT.NONE;
 
   return PRODUCT_LOAD_COUNT_LADDER.find((rung) => count >= rung) ?? PRODUCT_LOAD_COUNT.NONE;
+}
+
+const PRODUCT_THREAD_COUNT = {
+  NONE: 0,
+  ONE: 1,
+  TENS: 10,
+  HUNDRED: 100,
+  HUNDREDS: 300,
+  THOUSAND: 1000,
+  THOUSANDS: 3000,
+  TEN_THOUSAND: 10000,
+  TENS_OF_THOUSANDS: 30000,
+} as const;
+
+export type ProductThreadCount = (typeof PRODUCT_THREAD_COUNT)[keyof typeof PRODUCT_THREAD_COUNT];
+
+const PRODUCT_THREAD_COUNT_LADDER: readonly ProductThreadCount[] = Object.values(
+  PRODUCT_THREAD_COUNT,
+).sort((left, right) => right - left);
+
+export function productThreadCount(count: number): ProductThreadCount {
+  if (!Number.isFinite(count)) return PRODUCT_THREAD_COUNT.NONE;
+
+  return PRODUCT_THREAD_COUNT_LADDER.find((rung) => count >= rung) ?? PRODUCT_THREAD_COUNT.NONE;
 }
 
 export function productResumeCounted(leftAt: number, launchWindowEnd: number): boolean {
@@ -852,6 +907,12 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.STANDING_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.PROCESS_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.EVALUATED_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.NATIVE_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.COMMITTED_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.FIRST_FRAME_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.SCREENS_LONG_TASKS]: ProductLoadCount;
+  [PRODUCT_EVENT_PROPERTY.SCREENS_LONG_TASK_MS]: ProductOpenMilliseconds;
+  [PRODUCT_EVENT_PROPERTY.ROWS_DRAWN_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.ACCOUNT_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.LOCAL_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.STARTED_SECONDS]: ProductLaunchSeconds;
@@ -869,10 +930,14 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.DELIVERIES]: ProductSessionCountBucket;
+  [PRODUCT_EVENT_PROPERTY.INBOX_THREADS]: ProductThreadCount;
+  [PRODUCT_EVENT_PROPERTY.KEPT_STORE]: ProductKeptStore;
   [PRODUCT_EVENT_PROPERTY.ROW_KIND]: ProductRowKind;
   [PRODUCT_EVENT_PROPERTY.DROPPED]: ProductSessionCountBucket;
   [PRODUCT_EVENT_PROPERTY.APP_BUILD]: string;
   [PRODUCT_EVENT_PROPERTY.FIRST_ROWS]: ProductFirstRows;
+  [PRODUCT_EVENT_PROPERTY.LANDING]: ProductLanding;
+  [PRODUCT_EVENT_PROPERTY.BUILD_LAUNCH]: ProductBuildLaunch;
   [PRODUCT_EVENT_PROPERTY.READY_AFTER]: ProductReadyAfter;
   [PRODUCT_EVENT_PROPERTY.LAUNCHED_IN]: ProductLaunchedIn;
   [PRODUCT_EVENT_PROPERTY.INBOX_READ]: ProductReadState;
@@ -936,6 +1001,12 @@ type EnumeratedProductEventProperty = Exclude<
   | typeof PRODUCT_EVENT_PROPERTY.STANDING_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.PROCESS_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.EVALUATED_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.NATIVE_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.COMMITTED_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.FIRST_FRAME_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.SCREENS_LONG_TASKS
+  | typeof PRODUCT_EVENT_PROPERTY.SCREENS_LONG_TASK_MS
+  | typeof PRODUCT_EVENT_PROPERTY.ROWS_DRAWN_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.ACCOUNT_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.LOCAL_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.STARTED_SECONDS
@@ -953,6 +1024,7 @@ type EnumeratedProductEventProperty = Exclude<
   | typeof PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.DELIVERIES
+  | typeof PRODUCT_EVENT_PROPERTY.INBOX_THREADS
   | typeof PRODUCT_EVENT_PROPERTY.DROPPED
   | typeof PRODUCT_EVENT_PROPERTY.APP_BUILD
   | typeof PRODUCT_EVENT_PROPERTY.LONG_TASKS
@@ -992,6 +1064,9 @@ const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.REPLY_KIND]: Object.values(PRODUCT_REPLY_KIND),
   [PRODUCT_EVENT_PROPERTY.STANDING_FIELD]: Object.values(PRODUCT_STANDING_FIELD),
   [PRODUCT_EVENT_PROPERTY.FIRST_ROWS]: Object.values(PRODUCT_FIRST_ROWS),
+  [PRODUCT_EVENT_PROPERTY.KEPT_STORE]: Object.values(PRODUCT_KEPT_STORE),
+  [PRODUCT_EVENT_PROPERTY.LANDING]: Object.values(PRODUCT_LANDING),
+  [PRODUCT_EVENT_PROPERTY.BUILD_LAUNCH]: Object.values(PRODUCT_BUILD_LAUNCH),
   [PRODUCT_EVENT_PROPERTY.READY_AFTER]: Object.values(PRODUCT_READY_AFTER),
   [PRODUCT_EVENT_PROPERTY.LAUNCHED_IN]: Object.values(PRODUCT_LAUNCHED_IN),
   [PRODUCT_EVENT_PROPERTY.INBOX_READ]: Object.values(PRODUCT_READ_STATE),
@@ -1119,7 +1194,13 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
   [PRODUCT_EVENT.APP_READY]: [
     PRODUCT_EVENT_PROPERTY.STANDING_SECONDS,
     PRODUCT_EVENT_PROPERTY.PROCESS_SECONDS,
+    PRODUCT_EVENT_PROPERTY.NATIVE_SECONDS,
     PRODUCT_EVENT_PROPERTY.EVALUATED_SECONDS,
+    PRODUCT_EVENT_PROPERTY.COMMITTED_SECONDS,
+    PRODUCT_EVENT_PROPERTY.FIRST_FRAME_SECONDS,
+    PRODUCT_EVENT_PROPERTY.SCREENS_LONG_TASKS,
+    PRODUCT_EVENT_PROPERTY.SCREENS_LONG_TASK_MS,
+    PRODUCT_EVENT_PROPERTY.ROWS_DRAWN_SECONDS,
     PRODUCT_EVENT_PROPERTY.ACCOUNT_SECONDS,
     PRODUCT_EVENT_PROPERTY.LOCAL_SECONDS,
     PRODUCT_EVENT_PROPERTY.STARTED_SECONDS,
@@ -1137,13 +1218,19 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS,
     PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS,
     PRODUCT_EVENT_PROPERTY.DELIVERIES,
+    PRODUCT_EVENT_PROPERTY.INBOX_THREADS,
+    PRODUCT_EVENT_PROPERTY.KEPT_STORE,
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
     PRODUCT_EVENT_PROPERTY.FIRST_ROWS,
     PRODUCT_EVENT_PROPERTY.READY_AFTER,
+    PRODUCT_EVENT_PROPERTY.LANDING,
+    PRODUCT_EVENT_PROPERTY.BUILD_LAUNCH,
   ],
   [PRODUCT_EVENT.APP_NOT_READY]: [
     PRODUCT_EVENT_PROPERTY.STANDING_SECONDS,
+    PRODUCT_EVENT_PROPERTY.NATIVE_SECONDS,
     PRODUCT_EVENT_PROPERTY.EVALUATED_SECONDS,
+    PRODUCT_EVENT_PROPERTY.COMMITTED_SECONDS,
     PRODUCT_EVENT_PROPERTY.ACCOUNT_SECONDS,
     PRODUCT_EVENT_PROPERTY.LOCAL_SECONDS,
     PRODUCT_EVENT_PROPERTY.STARTED_SECONDS,
@@ -1162,6 +1249,8 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS,
     PRODUCT_EVENT_PROPERTY.DELIVERIES,
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
+    PRODUCT_EVENT_PROPERTY.LANDING,
+    PRODUCT_EVENT_PROPERTY.BUILD_LAUNCH,
   ],
   [PRODUCT_EVENT.OPEN_DRAWN]: [
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
@@ -1301,6 +1390,12 @@ function openReader(value: UnparsedWireValue): ProductOpenMilliseconds | undefin
   return isProductOpenMilliseconds(value) ? value : undefined;
 }
 
+const isProductThreadCount = Schema.is(Schema.Literals(Object.values(PRODUCT_THREAD_COUNT)));
+
+function threadCountReader(value: UnparsedWireValue): ProductThreadCount | undefined {
+  return isProductThreadCount(value) ? value : undefined;
+}
+
 const isProductLoadCount = Schema.is(Schema.Literals(Object.values(PRODUCT_LOAD_COUNT)));
 
 function loadCountReader(value: UnparsedWireValue): ProductLoadCount | undefined {
@@ -1363,6 +1458,12 @@ const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {
   [PRODUCT_EVENT_PROPERTY.STANDING_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.PROCESS_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.EVALUATED_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.NATIVE_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.COMMITTED_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.FIRST_FRAME_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.SCREENS_LONG_TASKS]: loadCountReader,
+  [PRODUCT_EVENT_PROPERTY.SCREENS_LONG_TASK_MS]: openReader,
+  [PRODUCT_EVENT_PROPERTY.ROWS_DRAWN_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.ACCOUNT_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.LOCAL_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.STARTED_SECONDS]: launchReader,
@@ -1380,6 +1481,7 @@ const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {
   [PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.DELIVERIES]: bucketReader,
+  [PRODUCT_EVENT_PROPERTY.INBOX_THREADS]: threadCountReader,
   [PRODUCT_EVENT_PROPERTY.DROPPED]: bucketReader,
   [PRODUCT_EVENT_PROPERTY.APP_BUILD]: buildNumberReader,
   [PRODUCT_EVENT_PROPERTY.LONG_TASKS]: loadCountReader,

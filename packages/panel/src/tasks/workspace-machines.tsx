@@ -31,8 +31,8 @@ import { useMemberDirectory } from "../member-directory.js";
 import { useOpenSettings } from "../open-settings.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
-import { TranscriptAgent } from "./line-cards.js";
 import { DeviceGlyph, DeviceStandingGlyph } from "./runs-on.js";
+import { TranscriptAgent } from "./transcript-agent.js";
 import { useOpenLink } from "./use-open-link.js";
 
 const FRESH_FOR = Duration.seconds(30);

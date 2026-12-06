@@ -1,7 +1,6 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
 import {
-  AUTOMATION_ACCESS,
   listAutomationRuns,
   listAutomations,
   readAutomation,
@@ -41,7 +40,7 @@ import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire"
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import type { Sandbox } from "@repo/sandbox";
-import { isRecord } from "@repo/wire";
+import { isRecord, isWireArray } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Clock, Effect, Option, Predicate, Result, Schema, Struct } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -71,8 +70,8 @@ import {
   type AgentReadCall,
   AUTOMATION_RUNS_ON,
   agentToolRejected,
-  askingMember,
   callerAgent,
+  callerUserId,
   callerWorkspace,
   choiceRefusal,
   orStoreRefusal,
@@ -124,10 +123,6 @@ export const AUTOMATION_TOOL_REFUSAL = {
   NO_AUTOMATION:
     "Not run: no automation of your workspace that the developer you work for may read has that " +
     `id; ${AGENT_TOOL.LIST_AUTOMATIONS} names them.`,
-  NOT_PERMITTED:
-    "Not run: the developer you work for may read that automation but not change or delete it. " +
-    "A personal automation is its creator's alone, and a workspace's its creator's, owners', and " +
-    "admins'; only its toggle is open to more of the workspace.",
   NO_REPOSITORY:
     "Not run: a GitHub trigger fires on events of the automation's repositories, so name at " +
     "least one, as owner/name.",
@@ -170,9 +165,6 @@ export const AUTOMATION_TOOL_REFUSAL = {
   UNKNOWN_SERVERS:
     "Not run: name each MCP server in disabledServers by its server name, such as `linear` for " +
     "`mcp__linear__…`; these name none:",
-  NOT_RUNNABLE:
-    "Not run: the developer you work for may read that automation but not run it. A personal " +
-    "automation is its creator's to run, and a workspace's every member's.",
   UNAVAILABLE:
     "Not run: the automations could not be written just now. The call may be made again.",
 } as const;
@@ -321,7 +313,7 @@ const RUNS_ON = describeWire(
 
 const SCOPE = describeWire(
   automationScopeSchema,
-  "personal is its creator's alone; workspace is every member's.",
+  "personal is for the creator's own use and workspace is shared with every member; any member may change, run, or delete either.",
 );
 
 const ARCHIVE_SUCCESSFUL = describeWire(
@@ -498,8 +490,6 @@ function refusalWords(refusal: HostedRefusal): string {
   switch (refusal.error) {
     case HOSTED_API_ERROR.NOT_FOUND:
       return AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION;
-    case HOSTED_API_ERROR.NOT_PERMITTED:
-      return AUTOMATION_TOOL_REFUSAL.NOT_PERMITTED;
     case HOSTED_API_ERROR.NO_REPOSITORY:
       return AUTOMATION_TOOL_REFUSAL.NO_REPOSITORY;
     case HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE:
@@ -516,7 +506,7 @@ function refusalWords(refusal: HostedRefusal): string {
 function unknownServers(input: UnparsedWireValue): readonly string[] {
   const named = isRecord(input) ? input.disabledServers : undefined;
 
-  if (!Array.isArray(named)) return [];
+  if (!isWireArray(named)) return [];
 
   return named.filter(
     (name): name is string =>
@@ -814,7 +804,7 @@ export function runListAutomations(
       const workspace = yield* callerWorkspace(call.caller);
 
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
-      const userId = yield* askingMember(call.caller);
+      const userId = callerUserId(call.caller);
 
       const found =
         automationId === undefined
@@ -898,7 +888,7 @@ export function runCreateAutomation(
       const workspace = yield* callerWorkspace(call.caller);
 
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
-      const userId = yield* askingMember(call.caller);
+      const userId = callerUserId(call.caller);
       const id = calledId(userId, call.clientKey);
       const already = yield* workspaceAutomation(userId, workspace.value, id);
 
@@ -1036,7 +1026,7 @@ export function runUpdateAutomation(
       const workspace = yield* callerWorkspace(call.caller);
 
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
-      const userId = yield* askingMember(call.caller);
+      const userId = callerUserId(call.caller);
       const found = yield* workspaceAutomation(userId, workspace.value, automationId);
 
       if (Option.isNone(found)) return agentToolRejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION);
@@ -1057,13 +1047,6 @@ export function runUpdateAutomation(
       const model = yield* choiceRefused(userId, choice, "Not changed");
 
       if (model !== undefined) return agentToolRejected(model);
-
-      const changeable =
-        runsOn === undefined
-          ? true
-          : Option.isSome(yield* readAutomation(userId, automationId, AUTOMATION_ACCESS.CHANGE));
-
-      if (!changeable) return agentToolRejected(AUTOMATION_TOOL_REFUSAL.NOT_PERMITTED);
 
       const machine =
         runsOn === undefined
@@ -1142,7 +1125,7 @@ export function runDeleteAutomation(
       const workspace = yield* callerWorkspace(call.caller);
 
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
-      const userId = yield* askingMember(call.caller);
+      const userId = callerUserId(call.caller);
       const found = yield* workspaceAutomation(userId, workspace.value, automationId);
 
       if (Option.isNone(found)) return agentToolRejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION);
@@ -1184,17 +1167,14 @@ export function runRunAutomation(
       const workspace = yield* callerWorkspace(call.caller);
 
       if (Option.isNone(workspace)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_WORKSPACE);
-      const userId = yield* askingMember(call.caller);
+      const userId = callerUserId(call.caller);
       const found = yield* workspaceAutomation(userId, workspace.value, automationId);
 
       if (Option.isNone(found)) return agentToolRejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION);
-      const runnable = yield* readAutomation(userId, automationId, AUTOMATION_ACCESS.RUN);
-
-      if (Option.isNone(runnable)) return agentToolRejected(AUTOMATION_TOOL_REFUSAL.NOT_RUNNABLE);
 
       const ran = yield* runAutomationNowAs(
         userId,
-        runnable.value,
+        found.value,
         calledId(userId, call.clientKey),
         (account) => Effect.succeed(agentSessionsAs(account)),
       ).pipe(Effect.result);
@@ -1203,7 +1183,7 @@ export function runRunAutomation(
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        automation: { id: runnable.value.id, name: runnable.value.name },
+        automation: { id: found.value.id, name: found.value.name },
         run: runReading(ran.success.run),
         alreadyRan: !ran.success.made,
       };

@@ -8,6 +8,10 @@ onFlowComplete:
     clearState: true
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Inbox"
     timeout: 30000
@@ -156,3 +160,30 @@ onFlowComplete:
 - assertVisible: "Recent"
 - assertVisible: "Ledger rounding"
 - takeScreenshot: search-recent
+- tapOn: "Search .+"
+- inputText: "rounding"
+- tapOn:
+    id: "Agents"
+- waitForAnimationToEnd
+- assertVisible: "Fix ledger rounding"
+- assertNotVisible:
+    text: "Ledger rounding"
+    id: "task-row"
+- takeScreenshot: search-scope-agents
+- tapOn:
+    id: "All"
+- waitForAnimationToEnd
+- tapOn: "rounding"
+- eraseText
+- inputText: "machine"
+- scrollUntilVisible:
+    element: "Machines"
+    direction: DOWN
+- waitForAnimationToEnd
+- takeScreenshot: search-settings-found
+- tapOn: "Machines"
+- extendedWaitUntil:
+    visible: "Ada's MacBook Pro"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: search-settings-page

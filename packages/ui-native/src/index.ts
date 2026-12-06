@@ -4,7 +4,14 @@ export { AccountBarItem, AccountButton, type BarAccount } from "./account-button
 
 export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-row.js";
 
-export { ArchivedBar, ArchivedNote } from "./agent-end.js";
+export { ARCHIVED_SEND_LABEL, archivedChip } from "./agent-end.js";
+
+export {
+  AGENTS_FOLD,
+  AgentTree,
+  type AgentTreeGroup,
+  type AgentTreeTop,
+} from "./agent-tree.js";
 
 export {
   ANSWER_FIELD,
@@ -14,13 +21,14 @@ export {
   ASK_GLYPH,
   type AskAct,
   AskActs,
-  AskNote,
   type AskResolve,
   type AskStep,
   OpenAskCard,
   ResolvableAsk,
   StepList,
 } from "./ask-card.js";
+
+export { AskNote } from "./ask-note.js";
 
 export {
   ConfirmAsk,
@@ -41,6 +49,7 @@ export {
   BAR_PRESS_LOOK,
   type BarPress,
   type BarPressLook,
+  BarScopes,
   BUTTON_LOOK,
   BUTTON_SIZE,
   Button,
@@ -155,8 +164,6 @@ export {
   type DocumentCommented,
   DocumentField,
   type DocumentFieldHandle,
-  type DocumentFieldOpening,
-  OPENS_AT_START,
 } from "./document-field.js";
 
 export type { DocumentComments } from "./document-field-comments.js";
@@ -187,8 +194,10 @@ export {
   FeedCard,
   type FeedCardThread,
   FeedList,
+  type FeedListSection,
   FeedNotice,
   type FeedPlaceMark,
+  type FeedReadFailure,
   FeedReplyPress,
   type FeedSwipes,
 } from "./feed-card.js";
@@ -208,12 +217,6 @@ export { releaseFields } from "./field-focus.js";
 export { type FiringLook, firingLook } from "./firing-look.js";
 
 export {
-  type FloatingActionAct,
-  FloatingActionDock,
-  useFloatingRoom,
-} from "./floating-action.js";
-
-export {
   AttachRow,
   DATE_PICK_PART,
   DatePickRow,
@@ -221,6 +224,8 @@ export {
   WORDS_LOOK,
   WordsField,
 } from "./form-rows.js";
+
+export { FrozenWhenHidden, useHeldWhileHidden } from "./frozen-when-hidden.js";
 
 export { GlassBar, GlassDock, useDockRoom } from "./glass-bar.js";
 
@@ -381,9 +386,12 @@ export { NewerAskCard } from "./newer-ask-card.js";
 
 export {
   type FieldOffer,
+  OFFER_SIGIL,
+  type OfferedWord,
   type OfferPress,
   type OfferSource,
   offerPressed,
+  skillSource,
   useOfferTrees,
 } from "./offer-tree.js";
 
@@ -457,6 +465,8 @@ export { ConversationSkeleton, PullRequestHeadSkeleton } from "./pull-request-sk
 
 export { type QueuedLine, QueuedLines } from "./queued-lines.js";
 
+export { type QuickAddPending, QuickAddRows } from "./quick-add.js";
+
 export { RemindPickSheet } from "./remind-sheet.js";
 
 export type { MessageReminded } from "./reminder-mark.js";
@@ -477,6 +487,7 @@ export {
   type RowPicking,
   SECTION_LOOK,
   type SectionLook,
+  SidebarRule,
 } from "./row-list.js";
 
 export {
@@ -588,7 +599,6 @@ export {
   isBarMenu,
   isMenuEntry,
   ListColumn,
-  ListComposeContext,
   menuOfGroups,
   menuWithout,
   PATH_PART,
@@ -601,6 +611,7 @@ export {
 export {
   type ChipMenu,
   type ChipMenuGroup,
+  ConversationStartPage,
   MENU_CHIP_LOOK,
   MenuChip,
   START_LAYOUT,
@@ -682,7 +693,15 @@ export {
 
 export { LUCIDE_SYMBOL } from "./tokens/lucide-symbols.js";
 
-export { LEAD_COLUMN, type LeadColumn, MARK_SIZE, SPACE } from "./tokens/space.js";
+export {
+  LEAD_COLUMN,
+  type LeadColumn,
+  MARK_SIZE,
+  RADIUS,
+  RADIUS_OFF_GRID,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 
 export { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 

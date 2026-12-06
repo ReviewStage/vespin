@@ -12,26 +12,33 @@ env:
             fixture: inbox
             longLists: "true"
       - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Inbox
+      - runFlow:
           file: subflows/large-title.yaml
           env:
             TITLE: Inbox
-            FIRST: Recorded the invite flow
+            FIRST: Release manager
             SHOT: large-title-activity-list
       - runFlow:
           file: subflows/tab.yaml
           env:
-            TAB: Home
+            TAB: Tasks
       - runFlow:
           file: subflows/large-title.yaml
           env:
-            TITLE: Home
-            FIRST: Automations
-            SHOT: large-title-home
+            TITLE: Tasks
+            FIRST: Pinned
+            SHOT: large-title-tasks
       - launchApp:
           clearState: true
           arguments:
             fixture: inbox
-            inboxFeed: "true"
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Inbox
       - runFlow:
           file: subflows/large-title.yaml
           env:

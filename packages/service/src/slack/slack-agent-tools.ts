@@ -20,7 +20,6 @@ import {
   SLACK_REACH_REFUSAL,
   SLACK_USE,
   type SlackReach,
-  slackAsker,
 } from "./slack-reach.js";
 
 const READ_LIMIT = { DEFAULT: 15, MAX: 50 } as const;
@@ -191,7 +190,7 @@ const readMessages = Effect.fn("web/slackReadMessages")(function* (
   messages: readonly SlackThreadMessage[],
 ) {
   const names = yield* authorNames(reach, messages);
-  const own = yield* reach.bot.memberSlackId(yield* slackAsker(reach));
+  const own = yield* reach.bot.memberSlackId(reach.agent.userId);
 
   return messages.map((message): WireRecord => {
     const byBot =

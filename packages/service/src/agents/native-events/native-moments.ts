@@ -48,7 +48,7 @@ export const NATIVE_ENDING = {
   FAILED: "failed",
 } as const;
 
-type NativeEnding = (typeof NATIVE_ENDING)[keyof typeof NATIVE_ENDING];
+export type NativeEnding = (typeof NATIVE_ENDING)[keyof typeof NATIVE_ENDING];
 
 export const PLAN_STATUS = {
   VERIFIED: PROVIDER_KEY_STATUS.VERIFIED,

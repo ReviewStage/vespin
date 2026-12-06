@@ -4,7 +4,6 @@ import {
   linkStandingOf,
 } from "@repo/features/link-standing-model";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { keptMarkdownTree, markdownTree } from "@repo/features/markdown-tree";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
@@ -27,7 +26,6 @@ export function useLinkStandings(
   words: readonly string[],
   repository: string | null,
   workspace: Workspace | undefined,
-  whole = false,
 ): (page: string) => LinkStanding | undefined {
   const acts = useHostActs();
   const workspaceId = workspace?.github?.active === true ? workspace.id : undefined;
@@ -36,10 +34,8 @@ export function useLinkStandings(
     if (workspaceId === undefined) return NO_PAGES;
     const reading = { repository, now: 0, zone: "UTC" };
 
-    const parse = whole ? keptMarkdownTree : markdownTree;
-
-    return [...new Set(words.flatMap((each) => markdownGithubPages(each, reading, parse)))];
-  }, [words, repository, workspaceId, whole]);
+    return [...new Set(words.flatMap((each) => markdownGithubPages(each, reading)))];
+  }, [words, repository, workspaceId]);
 
   useLiveFollows(
     pages,
@@ -65,7 +61,6 @@ export function useLinkStandings(
   );
 }
 
-/** What GitHub holds of the pages a transcript's chips name, followed for its rows' words that name one, read in its agent's workspace, so a pull request's chip there says it and lifts it as a thread's does. */
 export function useTranscriptLinkStandings(
   items: readonly TranscriptItem[],
   repository: string | null,
@@ -73,7 +68,6 @@ export function useTranscriptLinkStandings(
 ): (page: string) => LinkStanding | undefined {
   const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const built = useMemo(() => transcriptGithubWords(items), [items]);
-  // Note that the words are kept while the same, so a row streaming in that names no GitHub page reads none of them again.
   const words = useKept(built, keptItems);
 
   return useLinkStandings(

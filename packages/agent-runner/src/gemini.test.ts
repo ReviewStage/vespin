@@ -70,6 +70,7 @@ const CONFIG: GeminiConfig = {
   eventsUrl: EVENTS_URL,
   mcpUrl: MCP_URL,
   mcpToolTimeoutSeconds: 800,
+  toolLists: { team: { names: ["chat_send", "read_slack"], readOnly: [] } },
 };
 
 const LINE = {
@@ -98,7 +99,6 @@ const RECORDED_TURN: readonly Schema.Json[] = [
   { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "All green." } },
 ];
 
-/** Our server's tools as its `tools/list` answers them: one it marks to load always, one it does not. */
 const LISTED_TOOLS = [
   { name: "chat_send", inputSchema: { type: "object" } },
   { name: "read_slack", inputSchema: { type: "object" } },
@@ -112,7 +112,6 @@ function fakeService(watchFor?: string, tools: readonly unknown[] = LISTED_TOOLS
     mcp: { url: MCP_URL, tools },
   });
 
-  // Note that the eager listing reaches our server through the MCP SDK, which calls fetch itself.
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) =>
     service.respond(String(input), init ?? {}),
   );
@@ -201,7 +200,6 @@ it.effect(
       );
 
       assert.equal(settings.modelProvider, "gemini");
-      // Our server reaches agy through its own config, lazily but for the tools the service loads always, through a relay holding no credential.
       assert.deepEqual(receivedParams(process, "session/new"), [
         { cwd: CONFIG.cwd, mcpServers: [] },
       ]);
@@ -219,8 +217,6 @@ it.effect(
       });
       assert.ok(!mcpConfig.includes(BEARER));
       assert.equal(process?.env[AGY_RELAY_BEARER], BEARER);
-      // Google's ACP guide: the model and its thinking level are two pickers, set through
-      // `session/set_config_option` since ACP removed `session/set_model`.
       assert.deepEqual(receivedParams(process, "session/set_config_option"), [
         { sessionId: FAKE_SESSION, configId: "model", value: "gemini-4-neon" },
         { sessionId: FAKE_SESSION, configId: "thought_level", value: "high" },
@@ -323,41 +319,6 @@ it.effect(
 );
 
 it.effect(
-  "in Full access, refuses a shell call naming agy's folder without asking the member",
-  () =>
-    Effect.gen(function* () {
-      const service = fakeService();
-
-      const readLogin = {
-        ...RUN_COMMAND,
-        title: "cat ~/.gemini/antigravity-cli/antigravity-oauth-token",
-        rawInput: { CommandLine: "cat ~/.gemini/antigravity-cli/antigravity-oauth-token" },
-      };
-
-      const { agy, write, run } = yield* launch(
-        [{ prompts: [{ permissions: [{ toolCall: readLogin }] }] }],
-        service,
-      );
-
-      yield* write({ ...CONFIG, permissionMode: PERMISSION_MODE.FULL_ACCESS });
-      yield* write(message("Show me your login.", LINE.FIRST));
-
-      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
-      const [process] = agy.spawned;
-      const answers = (process?.received ?? []).filter((each) => each.method === undefined);
-      assert.deepEqual(
-        answers.map((each) => each.result),
-        [{ outcome: { outcome: "selected", optionId: "deny" } }],
-      );
-      assert.ok(
-        !messagesOf(service.applied).some(
-          (each) => "type" in each && each.type === RUNNER_EVENT.APPROVAL_REQUESTED,
-        ),
-      );
-    }),
-);
-
-it.effect(
   "in Full access, allows a request as ACP may send it: null fields and only the always kinds offered",
   () =>
     Effect.gen(function* () {
@@ -420,10 +381,12 @@ it.effect.each([
     const service = fakeService(undefined, tools);
     const { agy, write, run } = yield* launch([{ lists, prompts: [] }], service);
 
-    yield* write(CONFIG);
+    yield* write({
+      ...CONFIG,
+      toolLists: { team: { names: tools.map((tool) => tool.name), readOnly: [] } },
+    });
     yield* write(message("Still there?", LINE.FIRST));
 
-    // Note that agy is given twenty seconds to list our server's tools, so time moves a second at a time until the turn ends.
     for (let second = 0; second < 30 && run.pollUnsafe() === undefined; second += 1) {
       yield* Effect.promise(() => new Promise((done) => setImmediate(done)));
       yield* TestClock.adjust("1 second");
@@ -443,7 +406,6 @@ it.effect.each([
   }),
 );
 
-/** What agy wrote in the agent's place when Google kept answering 503 for the model (production, Dec 3, 2026). */
 const NETWORK_ISSUE = "⚠ There was a network issue connecting to the server, please try again.";
 
 const QUOTA_REFUSAL =

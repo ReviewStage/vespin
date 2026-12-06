@@ -37,10 +37,6 @@ function pushed<Payload>(payload: Payload) {
   return { content: { data: null }, trigger: { type: "push", payload } };
 }
 
-function posted<Data>(data: Data) {
-  return { content: { data }, trigger: { class: "UNNotificationTrigger", type: "unknown" } };
-}
-
 const TAP = { actionId: "expo.modules.notifications.actions.DEFAULT" };
 
 describe("inboxPushResponseOf", () => {
@@ -85,19 +81,7 @@ describe("inboxPushResponseOf", () => {
       name: "a failed run opens its agent's page",
       request: pushed(RUN_FAILED),
       action: TAP,
-      response: { route: "/tasks/agent/agent-3" },
-    },
-    {
-      name: "a task the share sheet started opens its agent's page",
-      request: posted({ kind: "share-started", taskId: "task-4", agentId: "agent-4" }),
-      action: TAP,
-      response: { route: "/tasks/agent/agent-4" },
-    },
-    {
-      name: "a task the share sheet started with no agent opens the task",
-      request: posted({ kind: "share-started", taskId: "task-5" }),
-      action: TAP,
-      response: { route: "/tasks/task-5" },
+      response: { route: "/agents/agent-3" },
     },
     {
       name: "a settled thread's background push opens nothing",

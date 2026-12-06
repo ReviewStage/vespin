@@ -13,6 +13,7 @@ export type { AccountTokenUsageDailyBucket } from "./AccountTokenUsageDailyBucke
 export type { AccountTokenUsageSummary } from "./AccountTokenUsageSummary.js";
 export type { AccountUpdateReason } from "./AccountUpdateReason.js";
 export type { AccountUpdatedNotification } from "./AccountUpdatedNotification.js";
+export type { AccountVoiceOption } from "./AccountVoiceOption.js";
 export type { ActivePermissionProfile } from "./ActivePermissionProfile.js";
 export type { AddCreditsNudgeCreditType } from "./AddCreditsNudgeCreditType.js";
 export type { AddCreditsNudgeEmailStatus } from "./AddCreditsNudgeEmailStatus.js";
@@ -143,10 +144,12 @@ export type { DesktopOnboardingEntrypoint } from "./DesktopOnboardingEntrypoint.
 export type { DynamicToolCallOutputContentItem } from "./DynamicToolCallOutputContentItem.js";
 export type { DynamicToolCallParams } from "./DynamicToolCallParams.js";
 export type { DynamicToolCallResponse } from "./DynamicToolCallResponse.js";
+export type { DynamicToolCallResult } from "./DynamicToolCallResult.js";
 export type { DynamicToolCallStatus } from "./DynamicToolCallStatus.js";
 export type { DynamicToolFunctionSpec } from "./DynamicToolFunctionSpec.js";
 export type { DynamicToolNamespaceSpec } from "./DynamicToolNamespaceSpec.js";
 export type { DynamicToolNamespaceTool } from "./DynamicToolNamespaceTool.js";
+export type { DynamicToolResultFormat } from "./DynamicToolResultFormat.js";
 export type { DynamicToolSpec } from "./DynamicToolSpec.js";
 export type { EnvironmentConnectionNotification } from "./EnvironmentConnectionNotification.js";
 export type { EnvironmentSkillsParams } from "./EnvironmentSkillsParams.js";
@@ -450,6 +453,7 @@ export type { ProjectChangeType } from "./ProjectChangeType.js";
 export type { ProjectChangedNotification } from "./ProjectChangedNotification.js";
 export type { ProjectRoot } from "./ProjectRoot.js";
 export type { ProjectSortKey } from "./ProjectSortKey.js";
+export type { PromptWellbeingResult } from "./PromptWellbeingResult.js";
 export type { ProviderSettings } from "./ProviderSettings.js";
 export type { ProviderSettingsPatch } from "./ProviderSettingsPatch.js";
 export type { QueuedSubmission } from "./QueuedSubmission.js";

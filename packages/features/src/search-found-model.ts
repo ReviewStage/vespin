@@ -11,6 +11,8 @@ import { agentName } from "./model-label.js";
 import { cardTitle } from "./plain-words.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { type SearchSubject, searchHit } from "./search-score.js";
+import { searchTokens } from "./search-tokens.js";
+import { searchedTasks } from "./task-tree-model.js";
 import type { TaskSummary } from "./task-wire.js";
 import { countWords, type Noun, TERM } from "./words.js";
 import { taskKey } from "./workspace-key.js";
@@ -28,6 +30,7 @@ export const SEARCH_SECTION = {
   ...SEARCH_FOUND_KIND,
   PEOPLE: "people",
   AUTOMATIONS: "automations",
+  SETTINGS: "settings",
 } as const;
 
 export type SearchSection = (typeof SEARCH_SECTION)[keyof typeof SEARCH_SECTION];
@@ -38,14 +41,17 @@ export const SEARCH_FOUND_TITLE = {
   [SEARCH_SECTION.AGENTS]: "Agents",
   [SEARCH_SECTION.PEOPLE]: "People",
   [SEARCH_SECTION.AUTOMATIONS]: "Automations",
+  [SEARCH_SECTION.SETTINGS]: "Settings",
 } as const satisfies Record<SearchSection, string>;
 
 export const SEARCH_SCOPE = {
   ALL: "all",
   TASKS: SEARCH_SECTION.TASKS,
+  AGENTS: SEARCH_SECTION.AGENTS,
   INBOX: SEARCH_SECTION.INBOX,
   PEOPLE: SEARCH_SECTION.PEOPLE,
   AUTOMATIONS: SEARCH_SECTION.AUTOMATIONS,
+  SETTINGS: SEARCH_SECTION.SETTINGS,
 } as const;
 
 export type SearchScope = (typeof SEARCH_SCOPE)[keyof typeof SEARCH_SCOPE];
@@ -53,9 +59,11 @@ export type SearchScope = (typeof SEARCH_SCOPE)[keyof typeof SEARCH_SCOPE];
 export const SEARCH_SCOPE_TITLE = {
   [SEARCH_SCOPE.ALL]: "All",
   [SEARCH_SCOPE.TASKS]: SEARCH_FOUND_TITLE[SEARCH_SECTION.TASKS],
+  [SEARCH_SCOPE.AGENTS]: SEARCH_FOUND_TITLE[SEARCH_SECTION.AGENTS],
   [SEARCH_SCOPE.INBOX]: SEARCH_FOUND_TITLE[SEARCH_SECTION.INBOX],
   [SEARCH_SCOPE.PEOPLE]: SEARCH_FOUND_TITLE[SEARCH_SECTION.PEOPLE],
   [SEARCH_SCOPE.AUTOMATIONS]: SEARCH_FOUND_TITLE[SEARCH_SECTION.AUTOMATIONS],
+  [SEARCH_SCOPE.SETTINGS]: SEARCH_FOUND_TITLE[SEARCH_SECTION.SETTINGS],
 } as const satisfies Record<SearchScope, string>;
 
 export function sectionScope(section: SearchSection): SearchScope | undefined {
@@ -86,6 +94,7 @@ const SEARCH_FOUND_NOUN = {
   [SEARCH_SECTION.AGENTS]: TERM.AGENT,
   [SEARCH_SECTION.PEOPLE]: TERM.MEMBER,
   [SEARCH_SECTION.AUTOMATIONS]: TERM.AUTOMATION,
+  [SEARCH_SECTION.SETTINGS]: { one: "settings page", many: "settings pages" },
 } as const satisfies Record<SearchSection, Noun>;
 
 export function showAllHeard(kind: SearchSection, total: number): string {
@@ -96,18 +105,19 @@ export function shownOfWords(shown: number, total: number): string {
   return `Showing ${shown} of ${total}.`;
 }
 
-export type FoundByKind<Task, Item, Agent, Person, Automation> = {
+export type FoundByKind<Task, Item, Agent, Person, Automation, Setting> = {
   readonly [SEARCH_SECTION.TASKS]: readonly Task[];
   readonly [SEARCH_SECTION.INBOX]: readonly Item[];
   readonly [SEARCH_SECTION.AGENTS]: readonly Agent[];
   readonly [SEARCH_SECTION.PEOPLE]: readonly Person[];
   readonly [SEARCH_SECTION.AUTOMATIONS]: readonly Automation[];
+  readonly [SEARCH_SECTION.SETTINGS]: readonly Setting[];
 };
 
-export function scopedFound<Task, Item, Agent, Person, Automation>(
-  found: FoundByKind<Task, Item, Agent, Person, Automation>,
+export function scopedFound<Task, Item, Agent, Person, Automation, Setting>(
+  found: FoundByKind<Task, Item, Agent, Person, Automation, Setting>,
   scope: SearchScope,
-): FoundByKind<Task, Item, Agent, Person, Automation> {
+): FoundByKind<Task, Item, Agent, Person, Automation, Setting> {
   const rowsOf = (section: SearchSection) =>
     scope === SEARCH_SCOPE.ALL ? SCOPE_ROWS.ALL : scope === section ? SCOPE_ROWS.KIND : 0;
 
@@ -119,6 +129,10 @@ export function scopedFound<Task, Item, Agent, Person, Automation>(
     [SEARCH_SECTION.AUTOMATIONS]: found[SEARCH_SECTION.AUTOMATIONS].slice(
       0,
       rowsOf(SEARCH_SECTION.AUTOMATIONS),
+    ),
+    [SEARCH_SECTION.SETTINGS]: found[SEARCH_SECTION.SETTINGS].slice(
+      0,
+      rowsOf(SEARCH_SECTION.SETTINGS),
     ),
   };
 }
@@ -138,10 +152,33 @@ export function rankedBySearch<Item>(
     .map((each) => each.item);
 }
 
-export function taskSearchSubject(
-  task: TaskSummary,
-  workspaceName: string | undefined,
-): SearchSubject {
+export function searchDrawn<Item>(ranked: readonly Item[]): readonly Item[] {
+  return ranked.slice(0, SCOPE_ROWS.KIND);
+}
+
+export interface SearchFoundTasks {
+  readonly found: readonly TaskSummary[];
+  readonly drawn: readonly TaskSummary[];
+}
+
+export function searchFoundTasks(input: {
+  readonly tasks: readonly TaskSummary[];
+  readonly workspaceId: string | undefined;
+  readonly workspaceName: string | undefined;
+  readonly query: string;
+}): SearchFoundTasks {
+  const { query, workspaceName } = input;
+
+  const found = rankedBySearch(
+    searchedTasks({ ...input, tokens: searchTokens(query) }),
+    query,
+    (task) => taskSearchSubject(task, workspaceName),
+  );
+
+  return { found, drawn: searchDrawn(found) };
+}
+
+function taskSearchSubject(task: TaskSummary, workspaceName: string | undefined): SearchSubject {
   const key =
     workspaceName === undefined || task.number === undefined
       ? undefined

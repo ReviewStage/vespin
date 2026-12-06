@@ -7,7 +7,6 @@ import {
   remedyLabel,
 } from "@repo/features/failure-remedy";
 import type { ModelChoice } from "@repo/features/models-wire";
-import { EXPERIMENT } from "@repo/settings";
 import {
   ANNOUNCE,
   BANNER_LOOK,
@@ -34,9 +33,7 @@ import { ActorMark } from "../actor-ref.js";
 import { DRAFT_PLACE, type Draft, EMPTY_DRAFT, useDraftWriter } from "../composer-drafts.js";
 import { ActionMenu } from "../desktop/action-menu.js";
 import { useAgentArchive } from "../desktop/agent-archive.js";
-import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { COMPOSER_ROOM_CLASS } from "./agent-composer.js";
 import { CONTINUED_IN, modelLabel, modelsRunOn } from "./agent-model.js";
 import { AgentActorRef, type AgentSubject, agentSubject, NOTHING_HELD } from "./agent-ref.js";
@@ -189,13 +186,9 @@ export function RefusalContinue({
   const root = useRef<HTMLSpanElement>(null);
   const remedy = useRepositoryRemedy();
 
-  const workspaceId = useTaskListRow(useTaskListCollections().agents, agent.id)?.workspaceId;
-  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
-
   const models = modelsRunOn(
     control.models,
     control.macs?.find((device) => device.deviceId === agent.mac?.deviceId),
-    geminiOn,
   );
 
   if (control.continueAgent === undefined || models === undefined) return null;

@@ -5,8 +5,12 @@ appId: dev.vespin.ios
     arguments:
       fixture: inbox
       liveActivity: "one"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000
 - pressKey: Home
 - waitForAnimationToEnd
@@ -49,6 +53,10 @@ appId: dev.vespin.ios
 - launchApp:
     arguments:
       fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
+    visible: "Inbox [1-9][0-9]*"
     timeout: 30000

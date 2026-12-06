@@ -24,6 +24,9 @@ const OPENING_FIELDS = [
   "mainTabs",
   "sidePanel",
   "agents",
+  "tabKeys",
+  "taskPlaceStands",
+  "agentView",
 ] as const satisfies readonly (keyof TasksControl)[];
 
 type OpeningField = (typeof OPENING_FIELDS)[number];
@@ -31,12 +34,14 @@ type OpeningField = (typeof OPENING_FIELDS)[number];
 export type SidebarTasksControl = Omit<TasksControl, OpeningField> & {
   readonly sidePanel: Pick<SidePanelControl, "pins" | "onPlacePins" | "onUnpin">;
   readonly agents: Pick<TaskAgentsControl, "models">;
+  readonly agentView: Pick<TasksControl["agentView"], "onOpen">;
 };
 
 export interface SidebarOpen {
   readonly tasks: TasksControl;
   readonly opened: OpenedTask | undefined;
   readonly watched: string | undefined;
+  readonly marking: boolean;
 }
 
 export interface OpenMarks {
@@ -79,11 +84,12 @@ function heldOf(tasks: TasksControl): SidebarTasksControl {
   const held = Object.fromEntries(Object.entries(tasks).filter(([key]) => !opening.includes(key)));
   const { pins, onPlacePins, onUnpin } = tasks.sidePanel;
 
-  // SAFETY: `held` is the tab's own fields less the opening ones, which is the column's tab without its side panel and agents, given here.
+  // SAFETY: `held` is the tab's own fields less the opening ones, which is the column's tab without its side panel, agents, and agent view, given here.
   return {
     ...(held as Omit<TasksControl, OpeningField>),
     sidePanel: { pins, onPlacePins, onUnpin },
     agents: { models: tasks.agents.models },
+    agentView: { onOpen: tasks.agentView.onOpen },
   };
 }
 
@@ -95,16 +101,25 @@ function sameHeld(was: SidebarTasksControl, now: SidebarTasksControl): boolean {
   const { sidePanel: panelNow } = now;
 
   return (
-    keys.every((key) => key === "sidePanel" || key === "agents" || was[key] === now[key]) &&
+    keys.every(
+      (key) =>
+        key === "sidePanel" || key === "agents" || key === "agentView" || was[key] === now[key],
+    ) &&
     panelWas.pins === panelNow.pins &&
     panelWas.onPlacePins === panelNow.onPlacePins &&
     panelWas.onUnpin === panelNow.onUnpin &&
-    was.agents.models === now.agents.models
+    was.agents.models === now.agents.models &&
+    was.agentView.onOpen === now.agentView.onOpen
   );
 }
 
 function sameOpen(was: SidebarOpen, now: SidebarOpen): boolean {
-  return was.tasks === now.tasks && was.opened === now.opened && was.watched === now.watched;
+  return (
+    was.tasks === now.tasks &&
+    was.opened === now.opened &&
+    was.watched === now.watched &&
+    was.marking === now.marking
+  );
 }
 
 function useOpenStore(): OpenStore {
@@ -140,14 +155,26 @@ export function SidebarOpenProvider({
   watched: string | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
-  const open: SidebarOpen = { tasks, opened: useOpenedTask(tasks), watched };
-  const [store] = useState(() => openStore(open));
+  const opened = useOpenedTask(tasks);
+  const [store] = useState(() => openStore({ tasks, opened, watched, marking: false }));
 
   useLayoutEffect(() => {
+    const open: SidebarOpen = { tasks, opened, watched, marking: store.now().marking };
+
     if (!sameOpen(store.now(), open)) store.set(open);
   });
 
   return <SidebarOpenContext value={store}>{children}</SidebarOpenContext>;
+}
+
+export function useSidebarMarking(marking: boolean): void {
+  const store = useOpenStore();
+
+  useLayoutEffect(() => {
+    const open = store.now();
+
+    if (open.marking !== marking) store.set({ ...open, marking });
+  }, [store, marking]);
 }
 
 export function useSidebarOpen<Answer>(

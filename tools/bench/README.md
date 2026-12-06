@@ -72,12 +72,13 @@ node tools/bench/bench.ts \
   --build before=http://localhost:4310 --build after=http://localhost:4311 \
   --scene 'task=/app?fixture=tasks-open&scale=large&move=task&every=0' \
   --scene 'overview=/app?fixture=tasks-open&scale=large&move=task&every=0' \
-  --setup "overview=[...document.querySelectorAll('button')].find((b) => b.textContent === 'Invite links: redesign').click()" \
+  --once "overview=[...document.querySelectorAll('button')].find((b) => b.textContent === 'Invite links: redesign').click()" \
   --names DescriptionDocument,OverviewRelations,RelatedTasks --top 10
 ```
 
-- **`--setup label=<script>`:** runs on that scene's page once it stands. The
-  one above opens the open task's Overview by its title. A step to another
+- **`--once label=<script>`:** runs on that scene's page once, as it first
+  stands, and never again between steps. The one above opens the open task's
+  Overview by its title. A step to another
   place works too, such as
   `history.pushState(null, '', '/personal/agent/<id>'); dispatchEvent(new PopStateEvent('popstate'))`.
 - **`--names`:** adds a row for each named component: how many times it
@@ -108,7 +109,7 @@ node tools/bench/bench.ts \
   --scene "open=$STAGE" --press "open=$MY_TASKS" \
   --scene "new=$STAGE" --press 'new=button[aria-label="New task"]' --back "new=$MY_TASKS" \
   --scene "inbox=$STAGE" --press 'inbox=main li.ui-list-row:not([data-current]) .ui-list-row-main' \
-  --setup "inbox=[...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('Inbox')).click()" \
+  --once "inbox=[...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('Inbox')).click()" \
   --warm 5 --steps 15 --settle 400 --rounds 3 --top 20
 ```
 
@@ -121,6 +122,77 @@ node tools/bench/bench.ts \
 counted press lands on a page opened before, as most do. `--settle 400`
 waits for what a press draws after its paint, the transcript and the tab
 strip, before the next.
+
+## Holding a press to what it may redraw
+
+`--expect label=Component:most` fails the run, exiting 1, when any timed step
+of that scene re-renders `Component` more than `most` times. A re-render is a
+component that stood before the step and ran again: mounting what the press
+opened never counts, nor does what it opened running again as its reads land.
+A run that timed no step fails rather than holds. It checks every
+build of the run and prints a line per build, `held` or `BROKEN` with its
+worst step, so time the build you are guarding alone, or read the line for
+it:
+
+```sh
+node tools/bench/bench.ts --build after=http://localhost:4311 \
+  --scene "agents=$STAGE" \
+  --press 'agents=nav[aria-label="Other agents"] li.ui-list-row:not([data-current]) .ui-list-row-main' \
+  --warm 5 --steps 10 --settle 400 --rounds 1 \
+  --expect agents=AgentListRow:6
+```
+
+An agent row's press redraws the row it leaves and the row it opens, a few
+times each as the page's reads land; every other row of the sidebar stands
+still. Before a row read only whether its own task is the watched one, the
+same press re-rendered `AgentListRow` 32 times in its worst step, and the
+run above failed. Name `--expect` as often as a scene needs; a label that
+names no scene is refused before anything runs.
+
+`--expect-drawn label=Component:most` holds the same bound counting every
+render of `Component` in the step, mounts included, for a press that opens a
+surface afresh, where nothing re-renders but everything it mounts costs:
+
+```sh
+node tools/bench/bench.ts --build after=http://localhost:4311 \
+  --scene "relay=$STAGE" --press 'relay=.sidebar-places > button:first-child' \
+  --warm 3 --steps 10 --settle 400 --rounds 1 \
+  --expect-drawn relay=FeedEntryCard:14
+```
+
+Inbox pressed while the Inbox stands lays its feed afresh, mounting the
+cards near the view and keeping the rest as placeholders of their height;
+when every card was drawn, the same press rendered `FeedEntryCard` 29 times
+a step, and the run above failed.
+
+## Where each press starts
+
+A press is timed from wherever the last step left the window, so a scene
+whose step does not stand it back times a different press after its first.
+Inbox pressed from a task is Back to the kept Inbox; pressed again, from
+the Inbox, it is a re-lay, the press above. `--once` runs only as the page
+first stands, so it can never stand the window back between steps; one of
+these does:
+
+- **`--back label=<selector>`:** presses the next of its elements after each
+  timed press, untimed. A real Back opens a thread's task from the Inbox:
+
+  ```sh
+  node tools/bench/bench.ts --build after=http://localhost:4311 \
+    --scene "back=$STAGE" --press 'back=.sidebar-places > button:first-child' \
+    --back 'back=section[aria-label="Inbox"] button.ui-inline-ref' \
+    --warm 3 --steps 10 --settle 400 --rounds 3 \
+    --expect back=FeedEntryCard:5 --expect-drawn back=AgentComposer:15
+  ```
+
+  Back shows the kept Inbox as it stood: its near cards redraw a few times
+  and its reply boxes stand rather than mount again. Before #12972, the same
+  Back rendered `FeedEntryCard` 10 times and `AgentComposer` 17 times a
+  step, and the run above failed.
+
+- **`--before label=<script>`:** runs before every step, untimed, and waits
+  `--settle`, where standing the window back takes more than one press:
+  opening a menu, say, before timing a choice in it.
 
 ## What it reports
 
@@ -207,3 +279,63 @@ What it reports:
   the draw tick passing. The median and p95 of the steps after the first 20.
 - **per moved task:** the same for one live plan's own row, its status
   alternating and its update time advancing.
+
+## The host under a busy hour
+
+`host-load.ts` runs the desktop main process's host in Node for a compressed
+hour and reports its memory: the real `hostAssemblyLayer`, `AppStateStore`,
+operator client, and `publishAppStateChanges`, with windows that each take
+`requestAppState` and then drain their `WindowPushes` stream through
+`JSON.stringify`. A fake service in a worker thread, so its heap stays out of
+the host's, answers the live reads over the seed's 3,240 plans and 5,400
+agents: the task list, the Inbox, Manager threads, and a followed transcript
+for each of the first live agents.
+
+```sh
+pnpm --filter @repo/bench host-load -- --settle 45 --load 480 --sample-at 45 --sample-for 60
+```
+
+- **Phases:** `--settle` seconds with nothing moving, `--load` seconds of
+  load, then `--tail` seconds still. Under load, `--streaming` (5) of the
+  followed transcripts stream text every 100 to 300 ms, the streaming agents'
+  rows and one open plan move every second, an Inbox item arrives every 8 s,
+  and a Manager thread takes a reply every 5 s.
+- **The account:** `--transcripts` (10) followed transcripts, sized evenly
+  from `--min-messages` (500) to `--max-messages` (3000); `--inbox-items`
+  (150); `--manager-threads` (50, each a root and 3 replies).
+- **Windows:** `--windows` (2) open `--windows-at` seconds after the start
+  (0, as a launch does; later, onto a full document, as a reload does).
+- **The allocation profile:** a sampling heap profile from `--sample-at`
+  seconds into the load for `--sample-for` seconds, every
+  `--sample-interval` bytes (32768), collected objects included.
+- **State:** `--state <dir>` keeps the host's state root there rather than
+  in a temporary directory removed at the end, so a second run onto it is a
+  warm relaunch over the rows the first one kept, and a run onto an empty
+  one is a first launch.
+- **Snapshots:** `--snapshots` writes heap snapshots after a forced GC at the
+  load's start, middle, and end, beside `--out`.
+
+It prints, and writes as JSON to `--out` (`$TMPDIR/host-load.json`):
+
+- **heap timeline:** every 10 s, heap used and total, RSS (the service's
+  worker included), old, large-object, and new space, the event loop's
+  longest delay, and the window pushes and their bytes;
+- **GC per minute:** major, incremental marking, and minor collections, with
+  their count, total and longest pause;
+- **event loop delay** for each phase, its max and p99. The harness's own
+  work on the host's thread (stopping the allocation profile and building
+  its report, writing a snapshot, and breaking down and replaying the pushes
+  it reports) is left out of it, the timeline, and the GC counts;
+- **first draw per window:** the `requestAppState` document's bytes and
+  `JSON.stringify` time, and the stream's first push's, with
+  `appStateDelivery` and `taskListDelivery` replayed on the document that
+  push carried and timed; each broken down by `entries.<slice>`,
+  `moved.<slice>`, the task list's parts, and the transcripts by holder; and
+  the same breakdown for every later push of 1 MB or more;
+- **allocation:** the total MB/s and the top sites by nearest repository
+  frame, by a path of four repository frames, and by the allocating frame,
+  each line mapped to its source through the loaded modules' source maps.
+
+It runs the checkout it is in. A sandbox's numbers compare only with each
+other, so compare builds from runs on one machine, and read RSS knowing the
+service's worker and `tsx`'s compiled sources sit inside it.

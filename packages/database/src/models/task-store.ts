@@ -54,15 +54,18 @@ import { attachment } from "../schemas/attachment.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { conversations } from "../schemas/storage.js";
 import { task, taskNumberCounter } from "../schemas/task.js";
+import { taskPageVersion } from "../schemas/task-page.js";
 import { taskPin } from "../schemas/task-pin.js";
 import { taskRead } from "../schemas/task-read.js";
 import { taskSectionEntry } from "../schemas/task-section.js";
 import { agentAutomationNameSql } from "./agent-name.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { ArchivedByColumnSchema, InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { readDescriptionFileTypes } from "./description-attachments.js";
 import { readLastEdit, readSectionWriters } from "./description-revisions.js";
 import { type Device, devicesNamed } from "./device-store.js";
+import { transactionArmingDueChecks } from "./due-checks.js";
 import { settleAgentInboxItems, settleTaskInboxItems } from "./inbox-settle.js";
 import { taskMadeByRun } from "./run-tasks.js";
 import {
@@ -1522,6 +1525,12 @@ const followingAgentsAndInbox = Effect.fnUntraced(function* (
   yield* Database.use((db) =>
     db.update(attachment).set({ organizationId }).where(eq(attachment.taskId, taskId)),
   );
+  yield* Database.use((db) =>
+    db
+      .update(taskPageVersion)
+      .set({ workspaceId: organizationId })
+      .where(eq(taskPageVersion.taskId, taskId)),
+  );
 });
 
 const TaskStandingAgentSchema = Schema.Struct({
@@ -2131,37 +2140,35 @@ export function deleteTaskCommitted<R = never>(
   TaskStoreFailure | TaskAgentUnstopped,
   DatabaseServices | R
 > {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const locked = yield* lockTask({ userId, taskId });
+  return transactionArmingDueChecks(
+    Effect.gen(function* () {
+      const locked = yield* lockTask({ userId, taskId });
 
-        if (Option.isNone(locked)) return Option.none();
-        const agents = yield* findAgentConversations({ userId, taskId });
+      if (Option.isNone(locked)) return Option.none();
+      const agents = yield* findAgentConversations({ userId, taskId });
 
-        if (guard !== undefined && agents.some(({ id }) => !guard.stoppedAgentIds.has(id))) {
+      if (guard !== undefined && agents.some(({ id }) => !guard.stoppedAgentIds.has(id))) {
+        return yield* new TaskAgentUnstopped();
+      }
+
+      const conversationIds = agents.map((agent) => agent.conversationId);
+
+      if (guard?.standing !== undefined) {
+        const standing = yield* lockStandingAgents({ taskId, withArchived: true });
+
+        if (!(yield* guard.standing.standsStopped(standing))) {
           return yield* new TaskAgentUnstopped();
         }
 
-        const conversationIds = agents.map((agent) => agent.conversationId);
+        yield* guard.standing.beforeDelete(conversationIds);
+      }
 
-        if (guard?.standing !== undefined) {
-          const standing = yield* lockStandingAgents({ taskId, withArchived: true });
+      const removed = yield* deletingAttachments(removeTask({ userId, taskId }));
 
-          if (!(yield* guard.standing.standsStopped(standing))) {
-            return yield* new TaskAgentUnstopped();
-          }
+      if (Option.isNone(removed)) return Option.none();
+      yield* deleteConversations(conversationIds);
 
-          yield* guard.standing.beforeDelete(conversationIds);
-        }
-
-        const removed = yield* removeTask({ userId, taskId });
-
-        if (Option.isNone(removed)) return Option.none();
-        yield* deleteConversations(conversationIds);
-
-        return Option.some({ txid: removed.value.txid });
-      }),
-    ),
+      return Option.some({ txid: removed.value.txid });
+    }),
   );
 }

@@ -31,6 +31,7 @@ import { placeholderLinksIn } from "@repo/features/mention-link";
 import { PICTURE_BOUNDS } from "@repo/features/picture-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { trimmedText } from "@repo/features/text-schema";
+import { isWireArray } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Data, Effect, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -151,7 +152,7 @@ export function editedTaskOf(input: UnparsedWireValue): string | undefined {
 }
 
 function notesOf(input: UnparsedWireValue): readonly DescriptionNote[] | undefined {
-  if (!isRecord(input) || !Array.isArray(input.notes)) return undefined;
+  if (!isRecord(input) || !isWireArray(input.notes)) return undefined;
   const { notes, unread } = readNotes(input);
 
   return unread > 0 ? undefined : notes;

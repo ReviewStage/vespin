@@ -2,7 +2,6 @@ import { INBOX_IMAGE_TYPE, type InboxImageType } from "./inbox-wire.js";
 
 export const SIGNATURE_BYTES = 12;
 
-/** Every picture type any reader of bytes here tells apart; the wire's own three are `INBOX_IMAGE_TYPE`. */
 export const PICTURE_TYPE = {
   ...INBOX_IMAGE_TYPE,
   GIF: "image/gif",
@@ -28,7 +27,6 @@ function isInboxImageType(type: PictureType): type is InboxImageType {
   return INBOX_IMAGE_TYPES.has(type);
 }
 
-/** The one reading of a picture's opening bytes, every signature checked whole. */
 export function sniffPictureType(bytes: Uint8Array): PictureType | undefined {
   if (startsWith(bytes, PNG_SIGNATURE)) return PICTURE_TYPE.PNG;
 
@@ -43,7 +41,6 @@ export function sniffPictureType(bytes: Uint8Array): PictureType | undefined {
   return undefined;
 }
 
-/** The picture's type where it is one the wire carries (`INBOX_IMAGE_TYPE`), so a GIF or an icon is none here. */
 export function sniffImageType(bytes: Uint8Array): InboxImageType | undefined {
   const type = sniffPictureType(bytes);
 
