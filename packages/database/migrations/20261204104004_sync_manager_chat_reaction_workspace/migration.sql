@@ -47,7 +47,7 @@ DECLARE
 BEGIN
 	IF TG_OP <> 'INSERT' THEN
 		sync_topics := sync_topics || jsonb_build_array(jsonb_build_array('agent', OLD."id"::text), jsonb_build_array('task', OLD."task_id"::text), jsonb_build_array('workspace', OLD."organization_id"::text));
-		IF TG_OP = 'DELETE' THEN
+		IF TG_OP = 'DELETE' OR OLD."title" IS DISTINCT FROM NEW."title" OR OLD."face" IS DISTINCT FROM NEW."face" THEN
 			sync_topics := sync_topics || jsonb_build_array(jsonb_build_array('workspace-manager-chats', OLD."organization_id"::text));
 		END IF;
 	END IF;

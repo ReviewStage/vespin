@@ -221,8 +221,40 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
       }),
   );
 
+  it.effect("a reaction wakes the read of a member in its thread and is answered in it", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount("Dean Stratakos");
+      const reader = yield* openAccount("Charles Pan");
+      const workspace = yield* openWorkspace(owner);
+      yield* joinWorkspace(workspace, reader);
+      const manager = yield* openManager(owner, workspace);
+      const root = yield* say(reader, manager, "Ship the fix?", 0);
+      yield* say(owner, manager, "Yes", 1, root);
+      const watched = yield* topicsOf(reader);
+      const listening = yield* (yield* SyncListener).listen;
+
+      const reacted = yield* reactManagerChat(owner, {
+        agentId: manager,
+        messageId: root,
+        by: MANAGER_CHAT_AUTHOR.PERSON,
+        kind: "thumbsup",
+        emoji: "👍",
+        reacted: true,
+        now: at(2),
+      });
+
+      assert.equal(reacted.status, MANAGER_CHAT_REACTION_OUTCOME.DONE);
+      assert.ok(wakes(yield* changesSent(listening), watched), "the reaction wakes the read");
+      const [thread] = yield* threadsOf(reader);
+      assert.deepEqual(
+        thread?.root.reactions?.map((reaction) => [reaction.kind, reaction.count]),
+        [["thumbsup", 1]],
+      );
+    }),
+  );
+
   it.effect(
-    "a reaction wakes the read of a member in its thread and is answered in it, while a write to the Manager's own row wakes no member's read",
+    "a write to the Manager's own row wakes no member's read, while its rename wakes the read and is answered in it",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -234,37 +266,29 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         yield* say(owner, manager, "Yes", 1, root);
         const watched = yield* topicsOf(reader);
         const listening = yield* (yield* SyncListener).listen;
-
-        const reacted = yield* reactManagerChat(owner, {
-          agentId: manager,
-          messageId: root,
-          by: MANAGER_CHAT_AUTHOR.PERSON,
-          kind: "thumbsup",
-          emoji: "👍",
-          reacted: true,
-          now: at(2),
-        });
-
-        assert.equal(reacted.status, MANAGER_CHAT_REACTION_OUTCOME.DONE);
-        assert.ok(wakes(yield* changesSent(listening), watched), "the reaction wakes the read");
-        const [thread] = yield* threadsOf(reader);
-        assert.deepEqual(
-          thread?.root.reactions?.map((reaction) => [reaction.kind, reaction.count]),
-          [["thumbsup", 1]],
-        );
-
         const db = yield* Database;
+
         yield* db
           .update(agentTable)
           .set({ saidAt: at(3) })
           .where(eq(agentTable.id, manager));
-        const touched = yield* changesSent(listening);
+        const said = yield* changesSent(listening);
         assert.ok(
-          touched.some((change) =>
+          said.some((change) =>
             change.t.some(([kind, id]) => kind === TOPIC.AGENT && id === manager),
           ),
         );
-        assert.ok(!wakes(touched, watched), "the Manager's own row wakes nothing");
+        assert.ok(!wakes(said, watched), "a write the read never shows wakes nothing");
+
+        yield* db
+          .update(agentTable)
+          .set({ title: "Release manager" })
+          .where(eq(agentTable.id, manager));
+        assert.ok(wakes(yield* changesSent(listening), watched), "the rename wakes the read");
+        assert.deepEqual(
+          (yield* threadsOf(reader)).map((thread) => thread.managerTitle),
+          ["Release manager"],
+        );
       }),
   );
 

@@ -49,15 +49,26 @@ function topicsAdded(topics: readonly SyncColumnTopic[], record: Record): string
   return `sync_topics := sync_topics || jsonb_build_array(${pairs});`;
 }
 
+function deletedOrChanged(topic: SyncColumnTopic): string {
+  const changed = topic.changes.map(
+    (column) => `OLD.${quoteIdentifier(column)} IS DISTINCT FROM NEW.${quoteIdentifier(column)}`,
+  );
+
+  return ["TG_OP = 'DELETE'", ...changed].join(" OR ");
+}
+
 function ownTopics(table: SyncTable, record: Record): readonly string[] {
   const written = table.topics.filter((topic) => topic.on === TOPIC_ON.WRITE);
   const deleted = table.topics.filter((topic) => topic.on === TOPIC_ON.DELETE);
 
   return [
     ...(written.length === 0 ? [] : [topicsAdded(written, record)]),
-    ...(deleted.length === 0 || record !== RECORD.OLD
-      ? []
-      : [`IF TG_OP = 'DELETE' THEN\n\t\t\t${topicsAdded(deleted, record)}\n\t\tEND IF;`]),
+    ...(record === RECORD.OLD
+      ? deleted.map(
+          (topic) =>
+            `IF ${deletedOrChanged(topic)} THEN\n\t\t\t${topicsAdded([topic], record)}\n\t\tEND IF;`,
+        )
+      : []),
   ];
 }
 
