@@ -73,6 +73,10 @@
     flex-grow: 9;
   }
 
+  .ui-breadcrumbs[data-variant="caption"] li:only-child {
+    flex-shrink: 1;
+  }
+
   .ui-breadcrumbs[data-variant="caption"]
     li:is(
       [data-fixed="true"],

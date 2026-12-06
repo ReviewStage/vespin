@@ -7,6 +7,7 @@ import {
   CopyIcon,
   DownloadIcon,
   IconButton,
+  ONE_LINE_END,
   PaneBar,
   type PaneBarMenu,
   TerminalIcon,
@@ -91,13 +92,18 @@ function PaneBars(): React.JSX.Element {
           detail="· this Mac · Connected"
         />
       </CatalogSection>
-      <CatalogSection id="pane-bar-path" title="A path in the title's seat wraps when cut">
+      <CatalogSection
+        id="pane-bar-path"
+        title="A path in the title's seat ends in an ellipsis when cut"
+      >
         <div className="catalog-narrow">
           <PaneBar
             path={
               <Breadcrumbs
                 label="Page's task"
-                crumbs={[{ label: "Teammate invitations", onPress: stay }]}
+                crumbs={[
+                  { label: "Teammate invitations", end: ONE_LINE_END.ELLIPSIS, onPress: stay },
+                ]}
               />
             }
             actions={<ViewSource />}

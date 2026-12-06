@@ -53,6 +53,7 @@ import {
   ListRow,
   type MenuRow,
   MenuRowList,
+  ONE_LINE_END,
   POPOVER_ALIGN,
   POPOVER_BOUNDS,
   RESIZE_EDGE_SIDE,
@@ -329,6 +330,7 @@ function BesideTaskCrumb({
         {
           label: task.name,
           glyph: <PlanGlyph status={task.status} />,
+          end: ONE_LINE_END.ELLIPSIS,
           hint: task.name,
           card: (
             <TaskChipCard

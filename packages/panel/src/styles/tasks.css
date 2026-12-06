@@ -286,6 +286,12 @@
   display: none;
 }
 
+@container side-panel (width < 480px) {
+  .page-view:has(.ui-pane-bar-path) .page-view-versions {
+    display: none;
+  }
+}
+
 @container side-panel (width < 360px) {
   .page-view-version-words {
     display: none;
