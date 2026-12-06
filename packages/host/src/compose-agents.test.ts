@@ -29,7 +29,7 @@ import {
   type SealedLiveQueryWire,
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
 import type {
   RepositoryOverviewConversationAnswerView,
   RepositoryPullRequestParams,
@@ -2398,6 +2398,32 @@ it.effect(
       assert.deepEqual(
         { sent, sending: chat?.sending, landed: chat?.messages.some((each) => each.seq === 180) },
         { sent: 1, sending: undefined, landed: true },
+      );
+    }),
+);
+
+it.effect(
+  "a reaction the service took stands on its Inbox feed thread before the feed's read next answers",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ agentListed: () => AGENT });
+      harness.live.managerThreads.set(threadsRows([[101, 101]]));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+
+      yield* harness.acts.AGENTS_CHAT_REACT({
+        agentId: AGENT_ID,
+        messageId: "root-101",
+        kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+        reacted: true,
+      });
+
+      const root = harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.root;
+
+      assert.deepEqual(
+        root?.reactions?.map(({ kind, count, reacted }) => ({ kind, count, reacted })),
+        [{ kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 1, reacted: true }],
       );
     }),
 );

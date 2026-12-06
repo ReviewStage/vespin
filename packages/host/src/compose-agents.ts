@@ -101,8 +101,9 @@ import {
   MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
   MANAGER_CHAT_THREAD_READ,
+  withReactionPress,
 } from "@repo/features/manager-chat-live";
-import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
+import { MANAGER_THREADS_READ, threadsWithMessages } from "@repo/features/manager-threads-live";
 import type { ModelsAnswer } from "@repo/features/models-wire";
 import { pinStampsAfter } from "@repo/features/pin-order";
 import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
@@ -1713,6 +1714,22 @@ function composed(
       asked(client.chatReact(agentId, messageId, { kind, reacted })),
   );
 
+  const chatReactDeclared = declaredWrite(dependencies.pool, chatReacted);
+
+  const chatReactedInFeed = (params: ManagerChatReactParams) =>
+    Effect.suspend(() => {
+      const askedAs = dependencies.accountId();
+
+      return Effect.tap(chatReactDeclared(params), (answer) => {
+        if ("failure" in answer) return Effect.void;
+        const { agentId, ...press } = params;
+
+        return managerThreads.taken(askedAs, (page) =>
+          threadsWithMessages(page, agentId, (messages) => withReactionPress(messages, press)),
+        );
+      });
+    });
+
   const chatEdited = queues.inTurn(({ agentId, messageId, ...request }: ManagerChatEditParams) =>
     asked(client.chatEdit(agentId, messageId, request)),
   );
@@ -2133,7 +2150,7 @@ function composed(
     }),
     AGENTS_CHAT_SEND: managerChats.sending(declaredWrite(dependencies.pool, chatSent)),
     AGENTS_CHAT_UNSEND: managerChats.unsend,
-    AGENTS_CHAT_REACT: managerChats.reacting(declaredWrite(dependencies.pool, chatReacted)),
+    AGENTS_CHAT_REACT: managerChats.reacting(chatReactedInFeed),
     AGENTS_CHAT_EDIT: managerChats.editing(declaredWrite(dependencies.pool, chatEdited)),
     AGENTS_CHOOSE: declaredWrite(dependencies.pool, chosen),
     AGENTS_RENAME: declaredWrite(dependencies.pool, renamed),
