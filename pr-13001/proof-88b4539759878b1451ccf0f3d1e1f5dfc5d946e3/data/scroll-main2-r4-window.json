@@ -1,0 +1,1 @@
+{"commands": "maestro/.maestro/tests/2026-12-05_212411/s9159-scroll-tasks/commands.json", "swipes": 18, "window_trace_s": [4.669, 53.854], "window_s": 49.185, "js": {"samples": 3352, "count": 7, "total_ms": 532, "longest_ms": 88}, "main": {"samples": 12667, "longest_ms": 351}}

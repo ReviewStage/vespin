@@ -1,0 +1,6 @@
+tasks228 start 2026-12-06T03:17:52Z
+main2(75a5c9879a) r1 exit=1 Tap on "Status", Below "Mark as (un)?read", Right of id: task-row... FAILED 03:19:33
+head2(f61cc53c12) r1 exit=1 Tap on "Status", Below "Mark as (un)?read", Right of id: task-row... FAILED 03:21:08
+main2(75a5c9879a) r2 exit=1 Tap on "Status", Below "Mark as (un)?read", Right of id: task-row... FAILED 03:22:44
+head2(f61cc53c12) r2 exit=1 Tap on "Status", Below "Mark as (un)?read", Right of id: task-row... FAILED 03:24:20
+tasks228 done 2026-12-06T03:24:22Z
