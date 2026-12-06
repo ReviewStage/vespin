@@ -31,6 +31,8 @@ const AGENT_FAILURE_WORDS = {
   [AGENT_FAILURE.REFUSAL]: "the model provider's safeguards flagged this conversation",
   [AGENT_FAILURE.CONNECTION_LOST]:
     "the connection to the model's provider was lost and did not come back",
+  [AGENT_FAILURE.PLAN_MISSING]:
+    "no plan is connected to pay for this agent; its starter connects one in Settings",
   [AGENT_FAILURE.PLAN_SIGNED_OUT]:
     "the plan paying for this agent is signed out; its starter connects it again in Settings",
   [AGENT_FAILURE.PLAN_UNREADABLE]:

@@ -20,6 +20,7 @@ const AGENT_FAILURE_LABEL = {
   [AGENT_FAILURE.PLAN_LIMIT]: "Plan limit, never relaunched",
   [AGENT_FAILURE.REFUSAL]: "Model refused",
   [AGENT_FAILURE.CONNECTION_LOST]: "Provider connection lost, never back",
+  [AGENT_FAILURE.PLAN_MISSING]: "No plan",
   [AGENT_FAILURE.PLAN_SIGNED_OUT]: "Plan signed out",
   [AGENT_FAILURE.PLAN_UNREADABLE]: "Plan unreadable",
   [AGENT_FAILURE.PLAN_UNREACHABLE]: "Plan's provider unreachable",

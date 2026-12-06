@@ -281,6 +281,7 @@ export const AGENT_FAILURE = {
   PLAN_LIMIT: "plan_limit",
   REFUSAL: "refusal",
   CONNECTION_LOST: "connection_lost",
+  PLAN_MISSING: "plan_missing",
   PLAN_SIGNED_OUT: "plan_signed_out",
   PLAN_UNREADABLE: "plan_unreadable",
   PLAN_UNREACHABLE: "plan_unreachable",
