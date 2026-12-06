@@ -17,7 +17,7 @@ import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
-import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
+import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { fenceAfter } from "@repo/features/markdown-fence";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
@@ -47,7 +47,7 @@ import { lastSaid } from "../agents/coder-host/starter-report.js";
 import { agentTakingMessage, STEER_OUTCOME, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { fencedWithin } from "../agents/fenced-text.js";
-import { workspaceStepOf } from "../agents/written-mentions.js";
+import { agentLink } from "../agents/written-mentions.js";
 import { TURN_FAILURE } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import { HOSTED_API_ERROR } from "../http/http.js";
@@ -231,11 +231,6 @@ function mentionLine(mention: GitHubMention): GitHubLineMetadata {
     outside_words: false,
   };
 }
-
-const agentLink = (userId: string, organizationId: string, agentId: string) =>
-  Effect.map(workspaceStepOf(userId, organizationId), (step) =>
-    linkOf({ kind: LINK_DESTINATION.AGENT, agentId }, step),
-  );
 
 function refusalWords(what: string, cause: unknown): string {
   const slug =

@@ -14,15 +14,10 @@ import { Effect } from "effect";
 import { pullRequestNumberOf } from "../../agents/asked-pull-request.js";
 import { reachedRepository } from "../../github/repository-pull-request.js";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
+import { wholeParam } from "../../sync/live-param.js";
 import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.js";
 
 const NO_REPOSITORY_ID = 0;
-
-function wholeParam(param: string): number {
-  const number = Number(param);
-
-  return Number.isSafeInteger(number) && number > 0 ? number : 0;
-}
 
 export const repositoryPullRequestMovedRead = bindLiveRead(REPOSITORY_PULL_REQUEST_MOVED_READ, {
   reads: [githubPullRequestMoveSync, memberSync, githubPersonalTokenSync, githubRepositoryReadSync],

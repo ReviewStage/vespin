@@ -7,8 +7,9 @@ import type {
   TriggerEvent,
   TriggerProvider,
 } from "@repo/features/trigger-catalog";
-import type { UnparsedWireValue } from "@repo/wire";
-import { Duration, type Effect, type Option, Redacted } from "effect";
+import { EXCESS_KEYS, type UnparsedWireValue } from "@repo/wire";
+import { readEither } from "@repo/wire/effect";
+import { Duration, type Effect, type Option, Redacted, type Schema } from "effect";
 
 export const TRIGGER_VERIFICATION = {
   VALID: "valid",
@@ -124,6 +125,13 @@ function signedAheadOf(
   if (Math.abs(nowMillis - instant) > Duration.toMillis(timestamp.tolerance)) return undefined;
 
   return timestamp.signedAhead(spelled);
+}
+
+export function readDelivery<S extends Schema.ConstraintDecoder<unknown>>(
+  schema: S,
+  payload: UnparsedWireValue,
+) {
+  return readEither(schema, { excess: EXCESS_KEYS.DROP })(payload);
 }
 
 export function hmacVerifier(signature: HmacSignature) {

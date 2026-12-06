@@ -5,7 +5,6 @@ import { isUuid } from "@repo/wire";
 import { Clock, Effect, Option, Schema } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
-  type AccountItemsReader,
   accountOlderItemsKeyed,
   accountOlderItemsPage,
   accountOlderItemsPageStatements,
@@ -13,6 +12,7 @@ import {
 } from "../../inbox/inbox-store.js";
 import { instantParam } from "../../sync/live-param.js";
 import { bindLiveRead } from "../live-read-binding.js";
+import { itemsReaderOf } from "./inbox-items.js";
 import { SCOPE_INBOX_READS } from "./scope-inbox.js";
 import { inboxHoldersStatements, TASK_LIST_TABLES } from "./tasks.js";
 
@@ -45,18 +45,11 @@ function keysOf(pageKeys: string): readonly string[] {
 
 const encodeKeys = Schema.encodeSync(PageKeys);
 
-function readerOf(params: {
-  readonly userId: string;
-  readonly settledSince: string;
-}): AccountItemsReader {
-  return { userId: params.userId, settledSince: instantParam(params.settledSince) };
-}
-
 export const inboxOlderRead = bindLiveRead(INBOX_OLDER_READ, {
   reads: [...new Set([...SCOPE_INBOX_READS, ...TASK_LIST_TABLES])],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   statements: (params) => {
-    const reader = readerOf(params);
+    const reader = itemsReaderOf(params);
     const keys = keysOf(params.pageKeys);
 
     return {
@@ -73,7 +66,7 @@ export const inboxOlderRead = bindLiveRead(INBOX_OLDER_READ, {
       const settledSince = String(now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS);
 
       const page = yield* hostedStoreOrUnavailable(
-        accountOlderItemsPage(readerOf({ userId, settledSince }), past.value),
+        accountOlderItemsPage(itemsReaderOf({ userId, settledSince }), past.value),
       );
 
       return {

@@ -2,14 +2,7 @@ import { deleteSlackTeamInstallations } from "@repo/database/models/slack-instal
 import { storeWriter } from "@repo/database/models/writer";
 import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_REPLY, knownAsk } from "@repo/features/inbox-wire";
 import { causeKind } from "@repo/runtime/effect";
-import {
-  EXCESS_KEYS,
-  HTTP_METHOD,
-  type UnparsedWireValue,
-  type WireValue,
-  WireValueSchema,
-} from "@repo/wire";
-import { readEither } from "@repo/wire/effect";
+import { HTTP_METHOD, type UnparsedWireValue, type WireValue, WireValueSchema } from "@repo/wire";
 import { send } from "@vercel/queue";
 import {
   Clock,
@@ -44,7 +37,7 @@ import { answerAsMember } from "../inbox/inbox-procedures.js";
 import { INBOX_ASK_ANSWER, readInboxItem } from "../inbox/inbox-store.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD } from "../route.js";
-import { hmacVerifier } from "../triggers/trigger-source.js";
+import { hmacVerifier, readDelivery } from "../triggers/trigger-source.js";
 import { slackEventInbound } from "./slack-agent-starts.js";
 import { SlackBot, type SlackMessage } from "./slack-bot.js";
 import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
@@ -142,13 +135,6 @@ const LifecycleEventSchema = Schema.Struct({
 });
 
 type LifecycleEvent = typeof LifecycleEventSchema.Type;
-
-function readRequest<S extends Schema.ConstraintDecoder<unknown>>(
-  schema: S,
-  payload: UnparsedWireValue,
-) {
-  return readEither(schema, { excess: EXCESS_KEYS.DROP })(payload);
-}
 
 const signatureHolds = hmacVerifier({
   header: SLACK_SIGNATURE.HEADER,
@@ -345,13 +331,13 @@ const InboundMessageSchema = Schema.Struct({
 type InboundMessage = typeof InboundMessageSchema.Type;
 
 function requestKey(payload: WireValue): string | undefined {
-  const read = readRequest(RequestKeySchema, payload);
+  const read = readDelivery(RequestKeySchema, payload);
 
   return Result.isSuccess(read) ? (read.success.event_id ?? read.success.trigger_id) : undefined;
 }
 
 function inboundOf(payload: UnparsedWireValue, retried: boolean) {
-  const press = readRequest(BlockActionsSchema, payload);
+  const press = readDelivery(BlockActionsSchema, payload);
 
   if (Result.isSuccess(press)) {
     return {
@@ -497,7 +483,7 @@ const eventsEndpoint = Effect.gen(function* () {
   }
 
   const payload = yield* requestPayload(request.headers["content-type"], body);
-  const check = readRequest(UrlVerificationSchema, payload);
+  const check = readDelivery(UrlVerificationSchema, payload);
 
   if (Result.isSuccess(check)) {
     yield* Effect.logInfo("A Slack request was heard", {
@@ -507,7 +493,7 @@ const eventsEndpoint = Effect.gen(function* () {
     return hostedJsonResponse(200, { challenge: check.success.challenge });
   }
 
-  const lifecycle = readRequest(LifecycleEventSchema, payload);
+  const lifecycle = readDelivery(LifecycleEventSchema, payload);
 
   if (Result.isSuccess(lifecycle)) {
     yield* Effect.logInfo("A Slack request was heard", { kind: lifecycle.success.event.type });
