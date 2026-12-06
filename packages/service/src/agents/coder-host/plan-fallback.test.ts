@@ -695,6 +695,11 @@ const GOOGLE_REFUSALS = [
     stored: [PROVIDER_KEY_STATUS.INELIGIBLE, undefined],
   },
   {
+    code: "agy's 5-hour usage limit",
+    detail: "5-hour usage limit reached",
+    stored: [PROVIDER_KEY_STATUS.LIMIT_REACHED, Date.UTC(2026, 11, 3, 15, 50)],
+  },
+  {
     code: "payment_required",
     detail:
       '{"error":{"code":"payment_required","message":"Your Prepay credit balance is depleted."}}',
