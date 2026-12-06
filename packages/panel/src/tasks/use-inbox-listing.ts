@@ -44,7 +44,7 @@ function listedHoldings(
   return holdings.filter((holding) => listed.task(holding.taskId) !== undefined);
 }
 
-export function choiceOf({ holder, item }: InboxListed): InboxChoice {
+function choiceOf({ holder, item }: InboxListed): InboxChoice {
   return { taskId: holder.task.id, itemAgentId: item.agentId, itemId: item.id };
 }
 
@@ -75,7 +75,7 @@ function openedAmong(
   return [...onTask, ...onAgent][0];
 }
 
-export function onTask(listed: InboxListed<InboxAnyHolder>): InboxListed | undefined {
+function onTask(listed: InboxListed<InboxAnyHolder>): InboxListed | undefined {
   const { holder, item } = listed;
 
   return "task" in holder ? { holder, item } : undefined;

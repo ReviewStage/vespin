@@ -55,7 +55,7 @@ export const BAR_ROW_SPACING = 0;
 
 export const BAR_FOOT_GAP = SPACE.S1;
 
-export const BAR_HEAD_INSET = {
+const BAR_HEAD_INSET = {
   leading: SPACE.S3,
   trailing: SPACE_OFF_GRID.S1_5,
   top: SPACE_OFF_GRID.S1_5,

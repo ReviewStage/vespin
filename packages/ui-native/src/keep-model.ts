@@ -44,7 +44,7 @@ export type Kept =
       readonly mediaType: string;
     };
 
-export interface RemoteVideo {
+interface RemoteVideo {
   readonly uri: string;
   readonly headers?: Readonly<Record<string, string>> | undefined;
 }

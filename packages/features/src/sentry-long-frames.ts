@@ -19,7 +19,7 @@ export interface LongFrame {
   readonly scripts: readonly LongFrameScript[];
 }
 
-export const LONG_FRAME_ATTRIBUTE = {
+const LONG_FRAME_ATTRIBUTE = {
   COUNT: "long_frames.count",
   BLOCKING: "long_frames.blocking_ms",
   LONGEST: "long_frames.longest_ms",
@@ -112,7 +112,7 @@ function scriptAttributes(script: LongFrameScript): LongFrameAttributes {
   };
 }
 
-export function longFrameAttributes(
+function longFrameAttributes(
   frames: readonly LongFrame[],
   startTime: number,
   endTime: number,
@@ -157,7 +157,7 @@ export function longFrameHistory(): LongFrameHistory {
   };
 }
 
-export interface InteractionEvent {
+interface InteractionEvent {
   readonly interactionId: number;
   readonly startTime: number;
   readonly duration: number;

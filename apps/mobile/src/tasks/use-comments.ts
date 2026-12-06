@@ -549,7 +549,7 @@ export function useCommentSettle(taskId: string): (thread: DescriptionCommentThr
   };
 }
 
-export interface CommentEditing {
+interface CommentEditing {
   readonly entryId: string;
   readonly was: string;
   readonly words: string;
@@ -557,7 +557,7 @@ export interface CommentEditing {
   readonly note?: string | undefined;
 }
 
-export interface CommentDeleting {
+interface CommentDeleting {
   readonly act: typeof COMMENT_ACT.DELETE | typeof COMMENT_ACT.DELETE_THREAD;
   readonly entryId: string;
 }

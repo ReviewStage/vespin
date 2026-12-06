@@ -45,7 +45,7 @@ export const TASK_TREE_GROUP = {
   ALL: "all",
 } as const;
 
-export type TaskTreeGroupKind = (typeof TASK_TREE_GROUP)[keyof typeof TASK_TREE_GROUP];
+type TaskTreeGroupKind = (typeof TASK_TREE_GROUP)[keyof typeof TASK_TREE_GROUP];
 
 export const NO_REPOSITORY_KEY = "";
 

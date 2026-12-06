@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 
-export interface AgentThreadsShown {
+interface AgentThreadsShown {
   readonly itemId: string | undefined;
 }
 

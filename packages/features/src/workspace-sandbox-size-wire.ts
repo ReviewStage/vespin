@@ -5,7 +5,7 @@ import { workspaceIdSchema } from "./task-wire.js";
 
 export const WORKSPACE_SANDBOX_SIZE_QUERY = { WORKSPACE_ID: "workspaceId" } as const;
 
-export const sandboxVcpusSchema = EffectSchema.Literals(SANDBOX_VCPU_SIZES);
+const sandboxVcpusSchema = EffectSchema.Literals(SANDBOX_VCPU_SIZES);
 
 export const workspaceSandboxSizeAnswerSchema = EffectSchema.Struct({
   vcpus: countedNumber,

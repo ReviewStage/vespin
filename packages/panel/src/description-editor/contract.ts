@@ -275,7 +275,7 @@ export interface DescriptionEditorMentions {
   readonly keyTargets: ReadonlyMap<string, string>;
 }
 
-export type NamesChip = (target: string) => boolean;
+type NamesChip = (target: string) => boolean;
 
 export type ChipsRead = Pick<DescriptionEditorMentions, "namesChip" | "keyTargets">;
 

@@ -50,7 +50,7 @@ export type CommentEvent = DescriptionCommentEntry & {
   readonly kind: keyof typeof COMMENT_EVENT_WORDS;
 };
 
-export interface CommentWithEvents {
+interface CommentWithEvents {
   readonly comment: DescriptionCommentEntry;
   readonly after: readonly CommentEvent[];
 }
@@ -70,7 +70,7 @@ export function threadComments(
   return thread.entries.filter((entry) => entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT);
 }
 
-export function commentPreview(words: string): string {
+function commentPreview(words: string): string {
   return plainWords(markersAsNames(words));
 }
 

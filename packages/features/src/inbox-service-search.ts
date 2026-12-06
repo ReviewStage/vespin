@@ -9,7 +9,7 @@ export const INBOX_SEARCH_PLACE = {
 
 export type InboxSearchPlace = (typeof INBOX_SEARCH_PLACE)[keyof typeof INBOX_SEARCH_PLACE];
 
-export const INBOX_SEARCH_MIN_CHARS = 2;
+const INBOX_SEARCH_MIN_CHARS = 2;
 
 const INBOX_SEARCH_PAUSE_MILLIS = 250;
 
