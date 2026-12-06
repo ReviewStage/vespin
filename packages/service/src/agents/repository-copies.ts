@@ -1,3 +1,4 @@
+import { AGENT_USER } from "@repo/agent-runner/pins";
 import { CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
 import type { SandboxService, SandboxTarget } from "@repo/sandbox";
 import { Effect } from "effect";
@@ -180,7 +181,7 @@ export const copiesStarted = Effect.fn("web/copiesStarted")(function* (
     args: ["-c", COPY_SCRIPT, "copy", folder],
     cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
     env: { ...COPY_ENVIRONMENT, [COPY_ONE_VARIABLE]: COPY_ONE_SCRIPT },
-    sudo: false,
+    user: AGENT_USER,
   });
 });
 

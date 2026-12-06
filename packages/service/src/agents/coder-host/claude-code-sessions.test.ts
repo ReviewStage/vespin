@@ -157,7 +157,7 @@ function machineOver<E, R>(
 }
 
 function readyingScript(api: ReturnType<typeof runnerSandboxApi>): string {
-  return api.runs.find((run) => run.args[0] === "-n" && run.args[2] === "-c")?.args[3] ?? "";
+  return api.runs.findLast((run) => run.args[0] === "-n" && run.args[2] === "-c")?.args[3] ?? "";
 }
 
 const FIXTURE_IMAGE = Layer.succeed(AgentImage, {
