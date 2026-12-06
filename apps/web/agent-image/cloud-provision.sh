@@ -92,11 +92,37 @@ provision_packages() {
     curl jq ripgrep unzip zstd procps bind9-dnsutils ffmpeg \
     poppler-utils libheif-examples libheif-plugin-libde265
   install -m 0644 "$SOURCE/tmux.conf" /etc/tmux.conf
+  provision_docker
+}
+
+package_installed() {
+  dpkg-query -W -f='${Status}' "$1" 2> /dev/null | grep -qx 'install ok installed'
+}
+
+provision_docker_ce_plugins() {
+  local missing=()
+  for plugin in docker-buildx-plugin docker-compose-plugin; do
+    if ! package_installed "$plugin"; then missing+=("$plugin"); fi
+  done
+  if [ "${#missing[@]}" -gt 0 ]; then apt_install "${missing[@]}"; fi
+}
+
+provision_distribution_docker() {
   local compose=docker-compose-v2
   apt-get update
   if ! apt-cache show "$compose" > /dev/null 2>&1; then compose=docker-compose; fi
   apt_install docker.io "$compose" docker-buildx
   if [ ! -x /usr/bin/docker ]; then apt_install docker-cli; fi
+}
+
+provision_docker() {
+  if package_installed docker-ce || package_installed containerd.io; then
+    provision_docker_ce_plugins
+  else
+    provision_distribution_docker
+  fi
+  /usr/bin/docker buildx version > /dev/null
+  /usr/bin/docker compose version > /dev/null
   usermod -aG docker "$DEFAULT_USER"
   install -d -m 0755 /etc/docker
   printf '{\n  "data-root": "/workspace/.agent/docker"\n}\n' > /etc/docker/daemon.json
