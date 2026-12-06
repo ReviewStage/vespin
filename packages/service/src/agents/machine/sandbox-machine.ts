@@ -4,6 +4,7 @@ import {
   AGY_FOLDER,
   CODEX_PIN,
   CURSOR_SDK_ENTRY,
+  PLAYWRIGHT_PIN,
   RUNNER_DIRECTORY,
   RUNNER_UNIT,
   SANDBOX_TOOLS_DIRECTORY,
@@ -183,6 +184,12 @@ const LINK_AGY_SESSIONS = [
   ),
 ];
 
+const AGENT_PLAYWRIGHT_CACHE = `/home/${AGENT_USER}/.cache/ms-playwright`;
+
+const IMAGE_PLAYWRIGHT_LINK = `${AGENT_PLAYWRIGHT_CACHE}/.links/vespin-image`;
+
+const LINK_IMAGE_BROWSERS = `runuser -u ${AGENT_USER} -- sh -c 'mkdir -p ${AGENT_PLAYWRIGHT_CACHE}/.links && for browser in ${PLAYWRIGHT_PIN.BROWSERS}/*; do link=${AGENT_PLAYWRIGHT_CACHE}/$(basename "$browser"); [ -e "$link" ] || [ -L "$link" ] || ln -s "$browser" "$link"; done && printf %s ${PLAYWRIGHT_PIN.CORE} > ${IMAGE_PLAYWRIGHT_LINK}'`;
+
 const SANDBOX_LAYOUT: MachineLayout = {
   checkoutPath: CODER.CHECKOUT_PATH,
   installedSkills: NATIVE_SKILLS_PATH.INSTALLED,
@@ -239,6 +246,7 @@ function readyScript(): string {
     SHARE_DRIVE_REPOSITORIES,
     ...LINK_SHARED_FILES,
     ...LINK_AGY_SESSIONS,
+    LINK_IMAGE_BROWSERS,
     `install -d -m 0755 $(dirname ${READIED_MARK}) && : > ${READIED_MARK}`,
   ].join("\n");
 }

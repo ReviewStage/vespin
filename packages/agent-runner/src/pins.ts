@@ -2,10 +2,13 @@ export const AGENT_USER = "agent";
 
 export const SHARED_FILES_DIRECTORY = "/tmp/shared";
 
+const PLAYWRIGHT_CORE = "/usr/local/lib/node_modules/playwright/node_modules/playwright-core";
+
 export const PLAYWRIGHT_PIN = {
   VERSION: "1.64.1",
   PREFIX: "/usr/local",
-  BROWSERS: "/usr/local/lib/node_modules/playwright/node_modules/playwright-core/.local-browsers",
+  CORE: PLAYWRIGHT_CORE,
+  BROWSERS: `${PLAYWRIGHT_CORE}/.local-browsers`,
 } as const;
 
 export const SANDBOX_BROWSER_PIN = {
@@ -15,7 +18,6 @@ export const SANDBOX_BROWSER_PIN = {
 } as const;
 
 export const SANDBOX_TOOL_ENV = {
-  PLAYWRIGHT_BROWSERS_PATH: "0",
   NODE_PATH: `${PLAYWRIGHT_PIN.PREFIX}/lib/node_modules`,
 } as const;
 
