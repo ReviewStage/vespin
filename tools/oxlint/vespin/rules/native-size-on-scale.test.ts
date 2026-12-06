@@ -78,7 +78,19 @@ tester.run("native-size-on-scale", nativeSizeOnScaleRule, {
       name: "a literal size scaled by a named count",
       code: "const GAP = 5;\nconst TWICE = 2;\nexport const row = { gap: GAP * TWICE };",
       filename: STYLE_FILE,
+      errors: [{ messageId: "literal" }, { messageId: "literal" }],
+    },
+    {
+      name: "a literal size behind a leading factor",
+      code: "const GAP = 5;\nexport const row = { gap: 0.5 * GAP };",
+      filename: STYLE_FILE,
       errors: [{ messageId: "literal" }],
+    },
+    {
+      name: "a token scaled by a named fraction",
+      code: `${TOKENS}const HALF = 0.5;\nexport const row = { gap: SPACE.S1 * HALF };`,
+      filename: STYLE_FILE,
+      errors: [{ messageId: "arithmetic" }],
     },
     {
       name: "a product of two literals",

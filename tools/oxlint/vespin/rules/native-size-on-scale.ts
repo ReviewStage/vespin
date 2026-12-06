@@ -143,8 +143,16 @@ export const nativeSizeOnScaleRule = defineRule({
       return target !== undefined && isCount(target.target, target.seen);
     }
 
+    function isWholeCount(node: ESTree.Node, seen: ReadonlySet<ESTree.Node>): boolean {
+      const bare = unwrapped(node);
+      if (bare.type === "Literal") return Number.isInteger(bare.value);
+      if (isToken(bare)) return false;
+      const target = resolved(bare, seen);
+      return target !== undefined && isWholeCount(target.target, target.seen);
+    }
+
     function isNamedCount(node: ESTree.Node, seen: ReadonlySet<ESTree.Node>): boolean {
-      return unwrapped(node).type === "Identifier" && isCount(node, seen);
+      return unwrapped(node).type === "Identifier" && isWholeCount(node, seen);
     }
 
     function isScaledToken(node: ESTree.BinaryExpression, seen: ReadonlySet<ESTree.Node>): boolean {
@@ -188,12 +196,11 @@ export const nativeSizeOnScaleRule = defineRule({
       seen: ReadonlySet<ESTree.Node>,
     ): readonly ESTree.Node[] {
       if (isScaledToken(node, seen)) return [];
-      const leftCount = isCount(node.left, seen);
-      const rightCount = isCount(node.right, seen);
-      if (leftCount && rightCount) return [node.left];
-      return [leftCount ? undefined : node.left, rightCount ? undefined : node.right].filter(
-        (side) => side !== undefined,
-      );
+      const sides = [node.left, node.right];
+      const sizes = sides.filter((side) => !isCount(side, seen));
+      if (sizes.length > 0) return sizes;
+      const named = sides.filter((side) => unwrapped(side).type !== "Literal");
+      return named.length > 0 ? named : [node.left];
     }
 
     function reportLiterals(
