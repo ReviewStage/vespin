@@ -27,6 +27,7 @@ import { type ReactNode, useMemo } from "react";
 import { ActorRef, commentAuthor } from "../actor-ref.js";
 import { unreadShown } from "../failure-report.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
+import { knownPictureSize } from "../picture-block.js";
 import { pictureQuery } from "../picture-query.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
@@ -34,7 +35,12 @@ import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
 import { markedPictureFiles, useWordFiles, WordFilesContext } from "./file-chips.js";
 import type { InboxCodeDoors } from "./inbox-code-card.js";
 import { inboxFileChips } from "./inbox-model.js";
-import { InboxPicture, InboxPictures, InboxPictureTile } from "./inbox-pictures.js";
+import {
+  InboxPicture,
+  InboxPictureSizes,
+  InboxPictures,
+  InboxPictureTile,
+} from "./inbox-pictures.js";
 import { LoneLinkCards } from "./lone-link-card.js";
 import { SentWords } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
@@ -139,6 +145,7 @@ function CommentFiles({
               key={file.attachmentId}
               attachmentId={file.attachmentId}
               name={file.name}
+              size={knownPictureSize(file.width, file.height)}
             />
           ))}
         </PictureSet>
@@ -230,28 +237,30 @@ export function MessageWords({
   const besides = (at: number) => shown.beside.some((chip) => chip === marked.files[at]);
 
   return (
-    <WordFilesContext value={named}>
-      <CommentFiles
-        itemId={itemId}
-        files={files.filter((_, at) => besides(at))}
-        named={files.filter((_, at) => !besides(at))}
-        words={message.text}
-        reads={reads}
-      />
-      {marked.words === "" ? null : (
-        <div
-          className="inbox-message-words m-0 leading-reading select-text"
-          data-inbox-message-text=""
-        >
-          {fromAgent ? (
-            <TranscriptWords text={message.text} asDocument />
-          ) : (
-            <SentWords text={marked.words} asDocument />
-          )}
-        </div>
-      )}
-      {viewer}
-    </WordFilesContext>
+    <InboxPictureSizes files={files}>
+      <WordFilesContext value={named}>
+        <CommentFiles
+          itemId={itemId}
+          files={files.filter((_, at) => besides(at))}
+          named={files.filter((_, at) => !besides(at))}
+          words={message.text}
+          reads={reads}
+        />
+        {marked.words === "" ? null : (
+          <div
+            className="inbox-message-words m-0 leading-reading select-text"
+            data-inbox-message-text=""
+          >
+            {fromAgent ? (
+              <TranscriptWords text={message.text} asDocument />
+            ) : (
+              <SentWords text={marked.words} asDocument />
+            )}
+          </div>
+        )}
+        {viewer}
+      </WordFilesContext>
+    </InboxPictureSizes>
   );
 }
 
