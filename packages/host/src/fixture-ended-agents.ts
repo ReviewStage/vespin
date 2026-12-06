@@ -12,7 +12,7 @@ import type { AppTranscript } from "./app-state.js";
 
 const MINUTE = 60_000;
 
-export const FIXTURE_ENDED_AGENT = {
+const FIXTURE_ENDED_AGENT = {
   STOPPED: "d637f97a-b2e3-4f0c-87ce-e3f4051627a1",
   FAILED_CONTINUE: "d637f97a-b2e3-4f0c-87ce-e3f4051627a2",
   FAILED_RETRY: "d637f97a-b2e3-4f0c-87ce-e3f4051627a3",

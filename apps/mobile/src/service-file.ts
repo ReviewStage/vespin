@@ -28,7 +28,7 @@ const REFUSED = 401;
 
 const FILE_UNREAD = "The file could not be downloaded.";
 
-export class FileUnread extends Error {
+class FileUnread extends Error {
   constructor() {
     super(FILE_UNREAD);
   }

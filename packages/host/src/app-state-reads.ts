@@ -529,7 +529,7 @@ export function selectInboxOlder(state: AppStateSnapshot): AppInboxItems {
   return state[LIVE_READ.INBOX_OLDER].rows ?? NO_OLDER;
 }
 
-export function selectInboxFound(
+function selectInboxFound(
   state: AppStateSnapshot,
   place: InboxSearchPlace,
 ): AppInboxItems | undefined {

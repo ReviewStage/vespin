@@ -7,7 +7,7 @@ export const BILLING_REFUSAL = {
 
 export type BillingRefusal = (typeof BILLING_REFUSAL)[keyof typeof BILLING_REFUSAL];
 
-export const billingRefusalSchema = EffectSchema.Literals(Object.values(BILLING_REFUSAL));
+const billingRefusalSchema = EffectSchema.Literals(Object.values(BILLING_REFUSAL));
 
 export const billingRequiredDataSchema = EffectSchema.Struct({
   billingRefusal: EffectSchema.optionalKey(billingRefusalSchema),

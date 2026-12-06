@@ -158,7 +158,7 @@ export function sameStep(one: Place | undefined, other: Place): boolean {
   return one !== undefined && samePage(one, other) && sameStepShown(shownOf(one), shownOf(other));
 }
 
-export function sameScreen(one: Place, other: Place): boolean {
+function sameScreen(one: Place, other: Place): boolean {
   return samePage(one, other) && stoodAlike(shownOf(one), shownOf(other));
 }
 

@@ -19,7 +19,7 @@ function ordered(value: UnparsedWireValue): WireBoundaryInput {
   );
 }
 
-export function nativeCallDigest(tool: string, input: UnparsedWireValue): string {
+function nativeCallDigest(tool: string, input: UnparsedWireValue): string {
   return createHash("sha256")
     .update(JSON.stringify([tool, ordered(input)]))
     .digest("hex");

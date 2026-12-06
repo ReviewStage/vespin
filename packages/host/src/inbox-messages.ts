@@ -7,7 +7,7 @@ import {
 import type { RowKind } from "@repo/sync";
 import { Schema } from "effect";
 
-export const threadMessageSchema = Schema.Struct({
+const threadMessageSchema = Schema.Struct({
   ...inboxMessageSchema.fields,
   threadId: Schema.String,
 });
@@ -24,7 +24,7 @@ export function threadMessagesOf(item: InboxItem): readonly ThreadMessage[] {
   return (item.thread ?? []).map((message) => ({ ...message, threadId: item.id }));
 }
 
-export function messageOf(row: ThreadMessage): InboxMessage {
+function messageOf(row: ThreadMessage): InboxMessage {
   const read = messagesOf.get(row);
 
   if (read !== undefined) return read;

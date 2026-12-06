@@ -9,7 +9,7 @@ export const TASK_HELD = {
   READ: "read",
 } as const;
 
-export type TaskHeldKind = (typeof TASK_HELD)[keyof typeof TASK_HELD];
+type TaskHeldKind = (typeof TASK_HELD)[keyof typeof TASK_HELD];
 
 interface HeldAssignee {
   readonly userId: string;

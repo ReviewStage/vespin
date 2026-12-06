@@ -57,7 +57,7 @@ function codePointWords(written: string, point: number): string {
   return point > 0 && point <= MAX_CODE_POINT ? String.fromCodePoint(point) : written;
 }
 
-export function htmlWords(words: string): string {
+function htmlWords(words: string): string {
   return words.replace(REFERENCE, (written, decimal?: string, hex?: string, name?: string) => {
     if (decimal !== undefined) return codePointWords(written, Number.parseInt(decimal, 10));
 

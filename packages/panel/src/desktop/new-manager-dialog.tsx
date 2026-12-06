@@ -177,7 +177,7 @@ function ManagerTemplateLine({ start }: { start: ManagerCardStart }): React.JSX.
   );
 }
 
-export interface ManagerCardModel {
+interface ManagerCardModel {
   readonly choice: ModelChoice | undefined;
   readonly choose: (next: ModelChoice) => void;
   readonly runtime: AgentRuntime | undefined;

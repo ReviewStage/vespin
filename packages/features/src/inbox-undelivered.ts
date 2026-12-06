@@ -94,7 +94,7 @@ export function undeliveredOn(
   return on.length === 0 ? NO_UNDELIVERED : on;
 }
 
-export function threadHoldsKey(thread: readonly InboxMessage[] | undefined, key: string): boolean {
+function threadHoldsKey(thread: readonly InboxMessage[] | undefined, key: string): boolean {
   return (thread ?? []).some((message) => message.clientKey === key);
 }
 

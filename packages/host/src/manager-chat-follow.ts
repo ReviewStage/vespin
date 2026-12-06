@@ -63,7 +63,7 @@ type ChatSealed = SealedRead<ChatPart>;
 
 type ChatRows = Readonly<Record<ChatPart, readonly unknown[]>>;
 
-export interface ManagerChatPageAsked {
+interface ManagerChatPageAsked {
   readonly agentId: string;
   readonly userId: string;
   readonly before?: number;

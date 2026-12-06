@@ -14,7 +14,7 @@ const EDGE_ALPHA = "40";
 
 type Rgb = readonly [number, number, number];
 
-export interface LabelInks {
+interface LabelInks {
   readonly fill: string;
   readonly edge: string;
   readonly words: string;

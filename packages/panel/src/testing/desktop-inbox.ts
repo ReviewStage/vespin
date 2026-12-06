@@ -218,7 +218,7 @@ class InboxWorld {
   members: readonly WorkspaceMember[] = [];
 }
 
-export interface OlderPage {
+interface OlderPage {
   readonly items: Readonly<Record<string, readonly InboxItem[]>>;
   readonly next?: string;
 }
