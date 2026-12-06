@@ -136,26 +136,6 @@ export function threadsMemberIsIn(
     );
 }
 
-const findReachedManagers = SqlSchema.findAll({
-  Request: Schema.String,
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: (userId) =>
-    Database.use((db) =>
-      db
-        .select({ id: agentTable.id })
-        .from(agentTable)
-        .innerJoin(
-          member,
-          and(eq(member.organizationId, agentTable.organizationId), eq(member.userId, userId)),
-        )
-        .where(and(eq(agentTable.kind, AGENT_KIND.MANAGER), agentVisibleTo(userId))),
-    ),
-});
-
-export function reachedManagerIds(userId: string): InboxStoreEffect<readonly string[]> {
-  return Effect.map(findReachedManagers(userId), (rows) => rows.map((row) => row.id));
-}
-
 const findUnreadThreads = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, workspaceId: Schema.NullOr(Schema.String) }),
   Result: Schema.Struct({

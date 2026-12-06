@@ -8,6 +8,7 @@ import {
   type SyncTable,
   type SyncTableLog,
   type SyncTableLookup,
+  TOPIC_ON,
 } from "./sync-table.js";
 
 export const SYNC_TRIGGER = {
@@ -42,11 +43,22 @@ function topicJson(topic: SyncColumnTopic, owner: string): string {
   return `jsonb_build_array(${quoteLiteral(topic.kind)}, ${owner}.${quoteIdentifier(topic.column)}::text)`;
 }
 
-function ownTopics(table: SyncTable, record: Record): readonly string[] {
-  if (table.topics.length === 0) return [];
-  const pairs = table.topics.map((topic) => topicJson(topic, record)).join(", ");
+function topicsAdded(topics: readonly SyncColumnTopic[], record: Record): string {
+  const pairs = topics.map((topic) => topicJson(topic, record)).join(", ");
 
-  return [`sync_topics := sync_topics || jsonb_build_array(${pairs});`];
+  return `sync_topics := sync_topics || jsonb_build_array(${pairs});`;
+}
+
+function ownTopics(table: SyncTable, record: Record): readonly string[] {
+  const written = table.topics.filter((topic) => topic.on === TOPIC_ON.WRITE);
+  const deleted = table.topics.filter((topic) => topic.on === TOPIC_ON.DELETE);
+
+  return [
+    ...(written.length === 0 ? [] : [topicsAdded(written, record)]),
+    ...(deleted.length === 0 || record !== RECORD.OLD
+      ? []
+      : [`IF TG_OP = 'DELETE' THEN\n\t\t\t${topicsAdded(deleted, record)}\n\t\tEND IF;`]),
+  ];
 }
 
 function lookupTopics(lookup: SyncTableLookup, record: Record): string {
