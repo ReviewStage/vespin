@@ -80,9 +80,25 @@ export class SandboxEnding extends Data.TaggedError("SandboxEnding")<{
 
 export class ImageNotReady extends Data.TaggedError("ImageNotReady")<{
   readonly call?: SandboxCall;
+  readonly buildingForMinutes?: number;
 }> {
   override get message(): string {
-    return `${asked(this.call)} met an image not yet ready`;
+    if (this.buildingForMinutes === undefined)
+      return `${asked(this.call)} met an image not yet ready`;
+
+    return `the sandbox image is still building (started ${this.buildingForMinutes} min ago); send the message again in a few minutes`;
+  }
+}
+
+export class SandboxPlanLimit extends Data.TaggedError("SandboxPlanLimit")<{
+  readonly call?: SandboxCall;
+  readonly code: string;
+  readonly detail?: string;
+}> {
+  override get message(): string {
+    const refused = `the sandbox provider refused: plan limit (\`${this.code}\`)`;
+
+    return this.detail === undefined ? refused : `${refused}: ${this.detail}`;
   }
 }
 
@@ -100,7 +116,8 @@ export type SandboxError =
   | SnapshotGone
   | SandboxEnding
   | ImageNotReady
-  | SandboxNameTaken;
+  | SandboxNameTaken
+  | SandboxPlanLimit;
 
 const SANDBOX_ERROR_TAGS: ReadonlySet<string> = new Set([
   "SandboxUnavailable",
@@ -108,6 +125,7 @@ const SANDBOX_ERROR_TAGS: ReadonlySet<string> = new Set([
   "SnapshotGone",
   "SandboxEnding",
   "ImageNotReady",
+  "SandboxPlanLimit",
   "SandboxNameTaken",
 ]);
 

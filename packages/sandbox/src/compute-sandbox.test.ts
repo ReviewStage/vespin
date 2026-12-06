@@ -30,6 +30,54 @@ it.effect("a secret a provider echoes back is redacted from the detail", () =>
   }),
 );
 
+it.effect.each([
+  {
+    said: "a plan limit is its own refusal and never taken again",
+    refusal: {
+      status: 429,
+      message: "machine cap reached",
+      code: "quota_exceeded",
+      retryable: false,
+    },
+    answered: { tag: "SandboxPlanLimit", retryable: false },
+  },
+  {
+    said: "a 429 the provider marks retryable is taken again",
+    refusal: {
+      status: 429,
+      message: "too many in flight",
+      code: "concurrency_limit",
+      retryable: true,
+    },
+    answered: { tag: "SandboxUnavailable", retryable: true },
+  },
+  {
+    said: "a refusal the provider marks not retryable is not taken again, whatever its status",
+    refusal: { status: 503, message: "spec cannot run", code: "invalid_spec", retryable: false },
+    answered: { tag: "SandboxUnavailable", retryable: false },
+  },
+])("$said", ({ refusal, answered }) =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      refuse: (call) => (call === MEMORY_CALL.CREATE ? refusal : undefined),
+    });
+
+    const failure = yield* Effect.flip(memory.service.create(CREATE_ASK));
+
+    assert.deepEqual(
+      {
+        tag: failure._tag,
+        retryable: Predicate.isTagged(failure, "SandboxUnavailable") && failure.retryable === true,
+      },
+      answered,
+    );
+    assert.equal(
+      failure.message.includes(`(\`${refusal.code}\`)`),
+      answered.tag === "SandboxPlanLimit",
+    );
+  }),
+);
+
 it.effect("deleting a sandbox the provider no longer has succeeds", () =>
   Effect.gen(function* () {
     const memory = memorySandbox({
