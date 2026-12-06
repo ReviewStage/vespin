@@ -4,6 +4,7 @@ import {
   INSTANCE_SIZE_PROFILES,
   type InstanceInfo,
   type InstanceSizeClass,
+  isInstanceSizeManager,
   type ProcessHandle,
   type Provider,
   type ProviderInstance,
@@ -60,6 +61,7 @@ const STATUS_OF_INSTANCE = {
 } as const satisfies Record<InstanceInfo["status"], SandboxStatus>;
 
 const ANSWERED = {
+  PAYMENT_REQUIRED: 402,
   NOT_FOUND: 404,
   NAME_TAKEN: 409,
   GONE: 410,
@@ -68,7 +70,10 @@ const ANSWERED = {
   SERVER_ERROR: 500,
 } as const;
 
-const STATUS_SAID = /\bstatus(?: code)? (\d{3})\b/iu;
+const STATUS_SAID: readonly RegExp[] = [
+  /\bstatus(?: code)? (\d{3})\b/iu,
+  /\b(?:error|failed) \((\d{3})\)/iu,
+];
 
 const SNAPSHOT_SAID = /snapshot/iu;
 
@@ -97,6 +102,20 @@ type Classified = typeof ClassifiedSchema.Type;
 
 const classifiedOf = Schema.decodeUnknownOption(ClassifiedSchema);
 
+const AnsweredBodySchema = Schema.Struct({
+  code: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(
+    Schema.Union([Schema.String, Schema.Struct({ code: Schema.optionalKey(Schema.String) })]),
+  ),
+  retryable: Schema.optionalKey(Schema.Boolean),
+});
+
+const answeredBodyOf = Schema.decodeUnknownOption(Schema.fromJsonString(AnsweredBodySchema));
+
+const ERROR_CODE_WORD = /^[a-z][a-z0-9_]*$/u;
+
+const PAYMENT_REQUIRED_CODE = "payment_required";
+
 const PLAN_LIMIT_CODES: ReadonlySet<string> = new Set([
   "quota_exceeded",
   "credit_exhausted",
@@ -107,6 +126,8 @@ const PLAN_LIMIT_CODES: ReadonlySet<string> = new Set([
   "template_limit",
   "template_not_allowed",
   "spec_not_allowed",
+  "concurrent_sprite_limit_exceeded",
+  PAYMENT_REQUIRED_CODE,
 ]);
 
 const takenOf = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
@@ -190,7 +211,11 @@ function answeredStatus(cause: unknown): number | undefined {
   const carried = answered?.status ?? answered?.statusCode ?? answered?.response?.status;
 
   if (carried !== undefined) return carried;
-  const written = cause instanceof Error ? STATUS_SAID.exec(cause.message)?.[1] : undefined;
+
+  const written =
+    cause instanceof Error
+      ? STATUS_SAID.map((pattern) => pattern.exec(cause.message)?.[1]).find(Predicate.isString)
+      : undefined;
 
   return written === undefined ? undefined : Number(written);
 }
@@ -208,8 +233,30 @@ function causeChain(cause: unknown): readonly unknown[] {
   return chain;
 }
 
+function bodyClassified(message: string): Classified | undefined {
+  const opens = message.indexOf("{");
+
+  const body =
+    opens === -1 ? undefined : Option.getOrUndefined(answeredBodyOf(message.slice(opens)));
+
+  if (body === undefined) return undefined;
+  const named = Predicate.isString(body.error) ? body.error : body.error?.code;
+
+  const code =
+    body.code ?? (named !== undefined && ERROR_CODE_WORD.test(named) ? named : undefined);
+
+  return {
+    ...(code === undefined ? undefined : { code }),
+    ...(body.retryable === undefined ? undefined : { retryable: body.retryable }),
+  };
+}
+
 function classifiedBy(cause: unknown): Classified {
-  const said = causeChain(cause).map((each) => Option.getOrUndefined(classifiedOf(each)));
+  const said = causeChain(cause).flatMap((each) => [
+    Option.getOrUndefined(classifiedOf(each)),
+    each instanceof Error ? bodyClassified(each.message) : undefined,
+  ]);
+
   const code = said.find((each) => each?.code !== undefined)?.code;
   const retryable = said.find((each) => each?.retryable !== undefined)?.retryable;
 
@@ -248,10 +295,13 @@ function neutralOf(refusal: Refused): SandboxError {
 
   if (status === ANSWERED.ENDING && ENDING_SAID.test(detail)) return new SandboxEnding({ call });
 
-  if (refusal.code !== undefined && PLAN_LIMIT_CODES.has(refusal.code)) {
+  const limitCode =
+    refusal.code ?? (status === ANSWERED.PAYMENT_REQUIRED ? PAYMENT_REQUIRED_CODE : undefined);
+
+  if (limitCode !== undefined && PLAN_LIMIT_CODES.has(limitCode)) {
     return new SandboxPlanLimit({
       call,
-      code: refusal.code,
+      code: limitCode,
       ...(refusal.detail === undefined ? undefined : { detail: refusal.detail }),
     });
   }
@@ -347,6 +397,10 @@ function boundedAsk(ask: CommandAsk, within: Duration.Duration): CommandAsk {
 export function computeSandbox(provider: Provider, config: ComputeSandboxConfig): SandboxService {
   const lifetime = provider.instances.lifetime;
 
+  const unsized =
+    isInstanceSizeManager(provider.sizes) &&
+    provider.sizes.list().every((resolution) => resolution.status === "unsupported");
+
   const instanceOf = (call: SandboxCall, name: string) =>
     Effect.flatMap(
       called(call, () => provider.instances.getById(name)),
@@ -422,7 +476,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           ...("snapshotId" in ask.from ? { snapshotId: ask.from.snapshotId } : undefined),
           envs: { ...ask.env },
           metadata: { ...ask.tags },
-          ...(sizeClass === undefined ? undefined : { sizeClass }),
+          ...(sizeClass === undefined || unsized ? undefined : { sizeClass }),
           ...lifetimeAsk(),
         }),
       );

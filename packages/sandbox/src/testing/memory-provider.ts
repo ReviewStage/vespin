@@ -88,6 +88,7 @@ export interface MemorySandboxHooks {
   ) => MemoryRefusal | undefined;
   readonly snapshotLeaves?: SandboxStatus;
   readonly idOf?: (label: string) => string;
+  readonly unsized?: boolean;
 }
 
 export interface MemorySandboxState {
@@ -618,10 +619,10 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
 
   return defineProvider<MemoryHandle>({
     name: MEMORY_PROVIDER,
-    sizes: (_config, profile) => ({
-      status: "supported",
-      nativeOptions: { vcpus: profile.vcpus },
-    }),
+    sizes: (_config, profile) =>
+      hooks.unsized === true
+        ? { status: "unsupported", reason: "every sandbox has one fixed shape" }
+        : { status: "supported", nativeOptions: { vcpus: profile.vcpus } },
     methods: {
       instances: {
         create: async (_config, options) => {

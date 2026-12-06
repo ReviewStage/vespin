@@ -1,0 +1,33 @@
+diff --git a/dist/index.js b/dist/index.js
+index 2b78af4c33fc6bd62a4b5d3619c06a97a60d62ce..34d9f3d0083e63e8e184c172c258787ebfee473c 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -310,7 +310,7 @@ var sprites = (0, import_provider.defineProvider)({
+           return {
+             id: data.id || name,
+             provider: "sprites",
+-            status: data.status === "running" ? "running" : data.status === "warm" ? "running" : "stopped",
++            status: ["running", "warm", "cold", "suspended"].includes(data.status) ? "running" : data.status === "error" ? "error" : "stopped",
+             createdAt: new Date(data.created_at),
+             timeout: 3e5,
+             metadata: { name: data.name, organization: data.organization, url: data.url, urlSettings: data.url_settings, lastStartedAt: data.last_started_at, lastActiveAt: data.last_active_at }
+diff --git a/package.json b/package.json
+index 7c3da4aebfcbeb0c125ce8ec493a877bbfde8563..eac7a8cd602f01bce1659bd49d7e624899962945 100644
+--- a/package.json
++++ b/package.json
+@@ -5,13 +5,12 @@
+   "author": "Garrison",
+   "license": "MIT",
+   "main": "./dist/index.js",
+-  "module": "./dist/index.mjs",
++  "module": "./dist/index.js",
+   "types": "./dist/index.d.ts",
+   "exports": {
+     ".": {
+       "types": "./dist/index.d.ts",
+-      "import": "./dist/index.mjs",
+-      "require": "./dist/index.js"
++      "default": "./dist/index.js"
+     }
+   },
+   "files": [

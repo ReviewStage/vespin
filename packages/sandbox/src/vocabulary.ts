@@ -14,8 +14,6 @@ export const UP_STATUSES: ReadonlySet<SandboxStatus | undefined> = new Set([
   SANDBOX_STATUS.RUNNING,
 ]);
 
-export const SANDBOX_ROUTED_PORT = 9400;
-
 export const COMMAND_GONE = "gone";
 
 export type CommandExit = number | null | typeof COMMAND_GONE;

@@ -39,7 +39,20 @@ it.effect.each([
       code: "quota_exceeded",
       retryable: false,
     },
-    answered: { tag: "SandboxPlanLimit", retryable: false },
+    answered: { tag: "SandboxPlanLimit", retryable: false, code: "quota_exceeded" },
+  },
+  {
+    said: "a plan limit named only in the provider's JSON body is its own refusal",
+    refusal: {
+      status: 429,
+      message:
+        '{"error":"concurrent_sprite_limit_exceeded","message":"3 sprites already run","upgrade_available":true}',
+    },
+    answered: {
+      tag: "SandboxPlanLimit",
+      retryable: false,
+      code: "concurrent_sprite_limit_exceeded",
+    },
   },
   {
     said: "a 429 the provider marks retryable is taken again",
@@ -49,12 +62,12 @@ it.effect.each([
       code: "concurrency_limit",
       retryable: true,
     },
-    answered: { tag: "SandboxUnavailable", retryable: true },
+    answered: { tag: "SandboxUnavailable", retryable: true, code: undefined },
   },
   {
     said: "a refusal the provider marks not retryable is not taken again, whatever its status",
     refusal: { status: 503, message: "spec cannot run", code: "invalid_spec", retryable: false },
-    answered: { tag: "SandboxUnavailable", retryable: false },
+    answered: { tag: "SandboxUnavailable", retryable: false, code: undefined },
   },
 ])("$said", ({ refusal, answered }) =>
   Effect.gen(function* () {
@@ -68,13 +81,21 @@ it.effect.each([
       {
         tag: failure._tag,
         retryable: Predicate.isTagged(failure, "SandboxUnavailable") && failure.retryable === true,
+        code: Predicate.isTagged(failure, "SandboxPlanLimit") ? failure.code : undefined,
       },
       answered,
     );
-    assert.equal(
-      failure.message.includes(`(\`${refusal.code}\`)`),
-      answered.tag === "SandboxPlanLimit",
-    );
+  }),
+);
+
+it.effect("a provider with one fixed shape opens a sandbox whatever size is asked", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({ unsized: true });
+
+    const opened = yield* memory.service.create({ ...CREATE_ASK, vcpus: 4 });
+
+    assert.equal(opened.name, NAME);
+    assert.equal(memory.state.made.at(-1)?.vcpus, undefined);
   }),
 );
 

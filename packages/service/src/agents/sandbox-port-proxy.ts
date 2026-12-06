@@ -1,18 +1,18 @@
 import { createHash } from "node:crypto";
-import {
-  type CommandAsk,
-  type CommandRun,
-  SANDBOX_ROUTED_PORT,
-  type SandboxError,
-  type SandboxRunning,
-  type SandboxService,
+import type {
+  CommandAsk,
+  CommandRun,
+  SandboxError,
+  SandboxRunning,
+  SandboxService,
 } from "@repo/sandbox";
+import { ACTIVE_SANDBOX_ROUTED_PORT } from "@repo/sandbox/provider";
 import { Data, Duration, Effect, Redacted, type Scope } from "effect";
 import { WebSocket } from "ws";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 
 export const SANDBOX_SERVICE_PORT = {
-  PROXY: SANDBOX_ROUTED_PORT,
+  PROXY: ACTIVE_SANDBOX_ROUTED_PORT,
   TUNNEL_BRIDGE: 9401,
   PREVIEW_RELAY: 9402,
 } as const;
