@@ -348,7 +348,7 @@ function movedTool(startup: Startup, message: RunnerMessage): void {
         parentSpan: startup.span,
         attributes: {
           ...startup.attributes,
-          [ATTRIBUTE.TOOL]: toolClassOf(toolNameOf(update) ?? ""),
+          [ATTRIBUTE.TOOL]: toolClassOf(toolNameOf(update) ?? update.title ?? ""),
         },
         forceTransaction: true,
       }),
