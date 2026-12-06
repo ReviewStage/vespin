@@ -1,0 +1,76 @@
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @37918c79 (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on Rig iPhone 18 Pro s13032x - iOS 27.2 - 2BB23041-953C-4700-8616-2975F60CFF3D
+ > Flow rig-main-feed
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox, dueReminder=true})... COMPLETED
+Run subflows/tab.yaml...
+  Run flow when ${FLOATING_TABS != 'true'} is true...
+    Assert that (Optional) id: BackButton|(agents|inbox|tasks|automations|search)-tab is visible... COMPLETED
+    Wait for animation to end... COMPLETED
+    Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times)...
+      Run flow when "Collapsed" is visible...
+      Run flow when "Collapsed" is visible... SKIPPED
+      Run flow when id: BackButton is visible and id: ${TAB.toLowerCase()}-tab is not visible...
+        Tap on id: BackButton... COMPLETED
+      Run flow when id: BackButton is visible and id: inbox-tab is not visible... COMPLETED
+      Wait for animation to end... COMPLETED
+    Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times)... COMPLETED
+    Assert that id: ${TAB.toLowerCase()}-tab is visible... COMPLETED
+    Tap on id: ${TAB.toLowerCase()}-tab... COMPLETED
+  Run flow when true is true... COMPLETED
+  Run flow when ${FLOATING_TABS == 'true'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when "Show Sidebar" is visible and id: ${TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true...
+  Run flow when "Show Sidebar" is visible and id: Inbox is not visible and false is true... SKIPPED
+  Run flow when id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true...
+  Run flow when id: Inbox is not visible and false is true... SKIPPED
+  Run flow when "${TAB == 'Home' ? 'Tasks' : TAB}", id: place-row is visible and id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true...
+  Run flow when "Inbox", id: place-row is visible and id: Inbox is not visible and false is true... SKIPPED
+  Run flow when ${FLOATING_TABS == 'true' && TAB == 'Agents'} is true...
+  Run flow when false is true... SKIPPED
+  Wait for animation to end... COMPLETED
+  Run flow when "Hide Sidebar" is visible and "Inbox [1-9][0-9]*" is not visible and ${FLOATING_TABS == 'true' && TAB == 'Inbox'} is true...
+  Run flow when "Hide Sidebar" is visible and "Inbox [1-9][0-9]*" is not visible and false is true... SKIPPED
+  Run flow when ${FLOATING_TABS != 'true' && TAB == 'Automations'} is true...
+  Run flow when false is true... SKIPPED
+Run subflows/tab.yaml... COMPLETED
+Assert that "Inbox [1-9][0-9]*" is visible... COMPLETED
+Take screenshot main-feed-0... COMPLETED
+Swipe from (50%,70%) to (50%,35%) in 2000 ms... COMPLETED
+Take screenshot main-feed-1... COMPLETED
+Assert that (Optional) "Which pull request is it?" is visible... WARNED
+Swipe from (50%,70%) to (50%,35%) in 2000 ms... COMPLETED
+Take screenshot main-feed-2... COMPLETED
+Assert that (Optional) "Which pull request is it?" is visible... WARNED
+Swipe from (50%,70%) to (50%,35%) in 2000 ms... COMPLETED
+Take screenshot main-feed-3... COMPLETED
+Assert that (Optional) "Which pull request is it?" is visible... WARNED
+Swipe from (50%,70%) to (50%,35%) in 2000 ms... COMPLETED
+Take screenshot main-feed-4... COMPLETED
+Assert that (Optional) "Which pull request is it?" is visible... WARNED
+Swipe from (50%,70%) to (50%,35%) in 2000 ms... COMPLETED
+Take screenshot main-feed-5... COMPLETED
+Assert that (Optional) "Which pull request is it?" is visible... WARNED
+Swipe from (50%,70%) to (50%,35%) in 2000 ms... COMPLETED
+Take screenshot main-feed-6... COMPLETED
+Assert that (Optional) "Which pull request is it?" is visible... WARNED
+Swipe from (50%,70%) to (50%,35%) in 2000 ms... COMPLETED
+Take screenshot main-feed-7... COMPLETED
+Assert that (Optional) "Which pull request is it?" is visible... WARNED
+Swipe from (50%,70%) to (50%,35%) in 2000 ms... COMPLETED
+Take screenshot main-feed-8... COMPLETED
+Assert that (Optional) "Which pull request is it?" is visible... WARNED
+Swipe from (50%,70%) to (50%,35%) in 2000 ms... COMPLETED
+Take screenshot main-feed-9... COMPLETED
+Assert that (Optional) "Which pull request is it?" is visible... COMPLETED
+Swipe from (50%,70%) to (50%,35%) in 2000 ms... COMPLETED
+Take screenshot main-feed-10... COMPLETED
+Assert that (Optional) "Which pull request is it?" is visible... COMPLETED
+Assert that "Reminder( .*)?" is visible... COMPLETED
+Take screenshot main-feed-final... COMPLETED
+maestro exit 0

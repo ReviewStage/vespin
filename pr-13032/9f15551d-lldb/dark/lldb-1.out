@@ -1,0 +1,69 @@
+(lldb) command source -s 0 '/Users/deanstratakos/vespin-mini-rig/s13032x.noindex/tf120/runs/lldb-dark/lldb-1.cmds'
+Executing commands in '/Users/deanstratakos/vespin-mini-rig/s13032x.noindex/tf120/runs/lldb-dark/lldb-1.cmds'.
+(lldb) command script import /Users/deanstratakos/vespin-mini-rig/s13032x.noindex/tf120/jumps.py
+(lldb) process attach -p 94004
+Process 94004 stopped
+* thread #1, stop reason = signal SIGSTOP
+       frame #0: 0x0000000105b9315c dyld_sim`_Block_object_dispose
+dyld_sim`_Block_object_dispose:
+->  0x105b9315c <+0>:  cmp    w1, #0x8
+    0x105b93160 <+4>:  b.ne   0x105b93168               ; <+12>
+    0x105b93164 <+8>:  ret    
+    0x105b93168 <+12>: stp    x29, x30, [sp, #-0x10]!
+Target 0: (Vespin) stopped.
+Executable binary set to "/Users/deanstratakos/Library/Developer/CoreSimulator/Devices/2BB23041-953C-4700-8616-2975F60CFF3D/data/Containers/Bundle/Application/5BB69FA6-2C62-4F9A-8264-67313ECF2753/dev.vespin.ios-1796575350745.app/Vespin".
+Architecture set to: arm64-apple-ios-simulator.
+(lldb) target symbols add /Users/deanstratakos/vespin-mini-rig/s13032x.noindex/tf120/Vespin.app.dSYM
+symbol file '/Users/deanstratakos/vespin-mini-rig/s13032x.noindex/tf120/Vespin.app.dSYM/Contents/Resources/DWARF/Vespin' has been added to '/Users/deanstratakos/Library/Developer/CoreSimulator/Devices/2BB23041-953C-4700-8616-2975F60CFF3D/data/Containers/Bundle/Application/5BB69FA6-2C62-4F9A-8264-67313ECF2753/dev.vespin.ios-1796575350745.app/Vespin'
+(lldb) breakpoint set -n "-[UIScrollView setContentOffset:]"
+Breakpoint 1: no locations (pending).
+WARNING:  Unable to resolve breakpoint to any actual locations.
+(lldb) breakpoint command add -F jumps.on_offset
+(lldb) breakpoint set -n "-[UIScrollView setContentOffset:animated:]"
+Breakpoint 2: no locations (pending).
+WARNING:  Unable to resolve breakpoint to any actual locations.
+(lldb) breakpoint command add -F jumps.on_offset_anim
+(lldb) breakpoint set -n "-[UIScrollView setBounds:]"
+Breakpoint 3: no locations (pending).
+WARNING:  Unable to resolve breakpoint to any actual locations.
+(lldb) breakpoint command add -F jumps.on_bounds
+(lldb) breakpoint set -n "-[UIScrollView setContentSize:]"
+Breakpoint 4: no locations (pending).
+WARNING:  Unable to resolve breakpoint to any actual locations.
+(lldb) breakpoint command add -F jumps.on_size
+(lldb) breakpoint set -r "_?scrollRectToVisible"
+Breakpoint 5: where = Vespin`objc_msgSend$scrollRectToVisible:animated:, address = 0x00000001038a9e00
+(lldb) breakpoint command add -F jumps.on_srtv
+(lldb) breakpoint set -r "HoldsPlaceView\.hold\(\)"
+Breakpoint 6: where = Vespin`HoldsPlaceView.hold() + 120 at NativeInteractionsModule.swift:961:12, address = 0x00000001037a9560
+(lldb) breakpoint command add -F jumps.on_hold
+(lldb) breakpoint list -b
+Current breakpoints:
+1: name = '-[UIScrollView setContentOffset:]', locations = 0 (pending)
+2: name = '-[UIScrollView setContentOffset:animated:]', locations = 0 (pending)
+3: name = '-[UIScrollView setBounds:]', locations = 0 (pending)
+4: name = '-[UIScrollView setContentSize:]', locations = 0 (pending)
+5: regex = '_?scrollRectToVisible', locations = 1, resolved = 1, hit count = 0
+6: regex = 'HoldsPlaceView\.hold\(\)', locations = 1, resolved = 1, hit count = 0
+(lldb) process continue
+1 location added to breakpoint 1
+1 location added to breakpoint 2
+1 location added to breakpoint 3
+1 location added to breakpoint 4
+35 locations added to breakpoint 5
+2 locations added to breakpoint 5
+7 locations added to breakpoint 5
+1 location added to breakpoint 5
+warning: Vespin was compiled with optimization - stepping may behave oddly; variables may not be available.
+Process 94004 resuming
+Process 94004 stopped
+* thread #1, queue = 'com.apple.main-thread', stop reason = signal SIGKILL
+       frame #0: 0x0000000106548b5c libsystem_kernel.dylib`mach_msg2_trap + 8
+libsystem_kernel.dylib`mach_msg2_trap:
+->  0x106548b5c <+8>: ret    
+
+libsystem_kernel.dylib`macx_swapon:
+    0x106548b60 <+0>: mov    x16, #-0x30               ; =-48 
+    0x106548b64 <+4>: svc    #0x80
+    0x106548b68 <+8>: ret    
+Target 0: (Vespin) stopped.
