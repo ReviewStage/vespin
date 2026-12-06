@@ -9,8 +9,8 @@ import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { agentTable } from "@repo/database/schemas/agent";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
-import { SANDBOX_STATUS, Sandbox, type SandboxService } from "@repo/sandbox";
-import { type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
+import { SANDBOX_IDS, SANDBOX_STATUS, Sandbox, type SandboxService } from "@repo/sandbox";
+import { MEMORY_CALL, type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -27,6 +27,8 @@ import {
 import { AgentImage } from "./coder-host/agent-image.js";
 
 const PRODUCTION = memorySandbox().service;
+
+const PROVIDER_ID = "sb_fixture0123";
 
 const inProduction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.provideService(effect, Sandbox, PRODUCTION);
@@ -148,6 +150,48 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
 
         assert.equal(found?.name, name);
         assert.equal(yield* inProduction(recordedSandboxName(sessionId)), name);
+      }),
+  );
+
+  it.effect(
+    "one recorded only by the label it was minted with is never asked of a provider that answers its own ids, and opens by creating",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const asked: string[] = [];
+
+        const sandboxes = memorySandbox(
+          {
+            idOf: () => PROVIDER_ID,
+            refuse: (call, id) => {
+              if (call === MEMORY_CALL.GET) asked.push(id);
+
+              return undefined;
+            },
+          },
+          { ids: SANDBOX_IDS.OPAQUE },
+        );
+
+        assert.equal(yield* agentSandboxOf(sandboxes.service, sessionId), undefined);
+
+        const { sandbox, created } = yield* openAgentSandbox({
+          sessionId,
+          agentId,
+          tags: {},
+          vcpus: undefined,
+        }).pipe(
+          Effect.provideService(Sandbox, sandboxes.service),
+          Effect.provideService(AgentImage, fixtureAgentImage()),
+        );
+
+        assert.deepEqual([created, sandbox.name], [true, PROVIDER_ID]);
+        assert.equal(asked.includes(name), false);
+        assert.equal(
+          yield* recordedSandboxName(sessionId).pipe(
+            Effect.provideService(Sandbox, sandboxes.service),
+          ),
+          PROVIDER_ID,
+        );
       }),
   );
 });
