@@ -1023,13 +1023,28 @@ export function landRows(state: Pick<AppStateStore, "snapshot" | "taskList" | "u
 
 const FLIPPED_MARKS = new WeakMap<object, number>();
 
+type ListedTask = TaskListParts["tasks"][number];
+
+function flippedTask(task: ListedTask, blocked: boolean): ListedTask {
+  if (blocked) return { ...task, blocked: true };
+  const { blocked: _blocked, ...unblocked } = task;
+
+  return unblocked;
+}
+
 function flippedMarksList(lists: TaskListParts, flips: number): TaskListParts {
-  if (flips % 2 === 0) return lists;
+  const blocked = flips % 2 === 1;
+
+  const settled = lists.tasks.every(
+    (task) => task.id !== FIXTURE_IDS.TASK || (task.blocked === true) === blocked,
+  );
+
+  if (flips === 0 || settled) return lists;
 
   return {
     ...lists,
     tasks: lists.tasks.map((task) =>
-      task.id === FIXTURE_IDS.TASK ? { ...task, blocked: true } : task,
+      task.id === FIXTURE_IDS.TASK ? flippedTask(task, blocked) : task,
     ),
   };
 }
