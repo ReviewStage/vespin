@@ -1,0 +1,25 @@
+#13032 gate: message-reminder (flow at 60a87eabe3) on h5fee, Rig iPhone 18 Pro 27.2
+App: wt.noindex/apps/Vpr13032-on5fee.app (h5fee)
+
+Full flow message-reminder.yaml: FAIL 3/3, always at command index 86 (step-087),
+  assertVisible "Reminder [0-9A-Z].*" in the MAIN-FEED block, after 10 swipes.
+  Error: Assertion is false: "Reminder [0-9A-Z].*" is visible
+  run          step-087 failed (UTC)        step   start load               notes
+  light #1     2026-12-06T10:54:48Z         17.3s  not recorded             my native build ran 10:48:19-10:54:39Z (ended 9 s before the failure)
+  dark  #1     2026-12-06T10:58:36Z         17.3s  not recorded             no xcodebuild running
+  light rerun  2026-12-06T11:20:26Z         17.4s  {6.22 13.33 24.12} 11:15:58Z  ended 11:20:50Z RC=1
+  No load was sampled at the failing step in any run.
+  Agent-feed block: PASS in every run (after 1 swipe), "Reminder • 3:58 AM" in the Release manager card.
+  Hierarchy at the failure: light "8 pages | 100%", dark "6 pages | 14%".
+
+Cut copy (cut-mainfeed.yaml = message-reminder.yaml minus lines 93-97, the main-feed
+  slow-search + assertVisible; see cut-mainfeed.diff): PASS light 1m50s, PASS dark 1m54s,
+  74 commands, none failed.
+
+Verdict under the Manager's rule: every failure is a step OUTSIDE the cut copy (the removed
+main-feed block), so the cut copy's pass stands. The full flow's failure reproduces at load
+6.22, so it is not load. CI's #13044 run 47628612535 failed the main feed in both appearances too.
+
+Files: <run>-step087.png and <run>-step087-hierarchy.json (Maestro's own per-step files; no
+commands.json or maestro.log). Secret scan: no credential-shaped strings or UDID; only email is
+the fixture's digest@relay.example.com.
