@@ -24,6 +24,11 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-workers
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Find the export's callers"
+      ABOVE: composer-field
 - tapOn: "Find the export's callers"
 - assertVisible: "List every caller of exportCsv in the repository."
 - waitForAnimationToEnd:
