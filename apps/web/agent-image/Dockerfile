@@ -64,6 +64,13 @@ RUN npm install --global --prefix /usr/local --no-audit --no-fund playwright@${P
  && rm -rf /var/lib/apt/lists/* \
  && npm cache clean --force
 
+# A repository's own Playwright, Node's or Python's, from a release older than this Ubuntu refuses
+# to install any browser here, so every command the sandbox runs takes Ubuntu 24.04's builds, which
+# run on it. Note that a newer release then installs 24.04's Firefox and WebKit system packages too,
+# some of which this Ubuntu no longer carries, where it would have installed its own. It is set after
+# the install above, so the image's own browsers stay this Ubuntu's.
+ENV PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64
+
 # The Claude Agent SDK and the `claude` binary it carries, linked as `claude`, and Codex, linked as
 # `codex`, each under a prefix only root writes.
 RUN npm install --prefix /opt/agent/claude-agent-sdk --no-audit --no-fund --save-exact \
