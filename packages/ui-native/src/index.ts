@@ -693,7 +693,15 @@ export {
 
 export { LUCIDE_SYMBOL } from "./tokens/lucide-symbols.js";
 
-export { LEAD_COLUMN, type LeadColumn, MARK_SIZE, SPACE } from "./tokens/space.js";
+export {
+  LEAD_COLUMN,
+  type LeadColumn,
+  MARK_SIZE,
+  RADIUS,
+  RADIUS_OFF_GRID,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 
 export { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 

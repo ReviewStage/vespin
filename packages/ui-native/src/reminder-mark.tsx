@@ -22,7 +22,7 @@ import { NativeText } from "./native-text.js";
 import { Press } from "./press.js";
 import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE, TYPE_ROLE } from "./tokens/type.js";
 
 export interface MessageReminded {
@@ -59,7 +59,7 @@ function RemoveReminder({ onRemove }: { readonly onRemove: () => void }) {
     >
       <Image
         {...glyphImage(GLYPH.CLOSE)}
-        size={MARK_SIZE.GLYPH - 2}
+        size={MARK_SIZE.INLINE_GLYPH}
         color={colors.TEXT_MUTED}
         modifiers={[
           frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE }),
@@ -84,7 +84,7 @@ export function ReminderMark({
   const colors = useColors();
   const moment = now ?? Date.now();
   const ink = markInk(colors, tone);
-  const clock = useScaledSize(MARK_SIZE.GLYPH - 2);
+  const clock = useScaledSize(MARK_SIZE.INLINE_GLYPH);
 
   const mark = (
     <HStack
@@ -179,7 +179,7 @@ export function ReminderDue({
   useToday();
   useMinuteWhile(now === undefined && at - Date.now() >= WEEKDAY_AHEAD_MS);
   const words = dueText(at, now ?? Date.now());
-  const clock = useScaledSize(MARK_SIZE.GLYPH - 4);
+  const clock = useScaledSize(MARK_SIZE.SMALL_GLYPH);
 
   return (
     <HStack spacing={GLYPH_GAP.COMPACT}>
@@ -205,5 +205,5 @@ export function ReminderDue({
 }
 
 const styles = StyleSheet.create({
-  mark: { flexDirection: "row", alignItems: "center", gap: 4 },
+  mark: { flexDirection: "row", alignItems: "center", gap: SPACE.S1 },
 });

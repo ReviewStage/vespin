@@ -12,6 +12,7 @@ import {
   PillField,
   type PillFieldHandle,
   SPACE,
+  SPACE_OFF_GRID,
   useColors,
 } from "@repo/ui-native";
 import { useRef, useState } from "react";
@@ -74,18 +75,18 @@ const WORDS = {
 } as const;
 
 const styles = StyleSheet.create({
-  page: { padding: SPACE.EDGE, gap: SPACE.PAGE },
+  page: { padding: SPACE.S4, gap: SPACE.S5 },
   field: {
-    paddingHorizontal: SPACE.ROW + 2,
-    paddingVertical: SPACE.ROW,
-    borderRadius: SPACE.PAGE,
+    paddingHorizontal: SPACE.S3,
+    paddingVertical: SPACE_OFF_GRID.S2_5,
+    borderRadius: SPACE.S5,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  acts: { flexDirection: "row", flexWrap: "wrap", gap: SPACE.ROW },
+  acts: { flexDirection: "row", flexWrap: "wrap", gap: SPACE_OFF_GRID.S2_5 },
   document: {
     height: 560,
-    padding: SPACE.ROW,
-    borderRadius: SPACE.PAGE,
+    padding: SPACE_OFF_GRID.S2_5,
+    borderRadius: SPACE.S5,
     borderWidth: StyleSheet.hairlineWidth,
   },
   fill: { flex: 1 },

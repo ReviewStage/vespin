@@ -101,7 +101,7 @@
     ],
     "packages/ui-native/src/chat-bubble.tsx": ["CHAT_RUN"],
     "packages/ui-native/src/composer.tsx": ["ADD_LABEL", "AddMenuItems", "AddPress"],
-    "packages/ui-native/src/glass-bar.tsx": ["BAR_HEAD_INSET", "BAR_RADIUS"],
+    "packages/ui-native/src/glass-bar.tsx": ["BAR_HEAD_INSET"],
     "packages/ui-native/src/html-tokens.ts": ["htmlWords"],
     "packages/ui-native/src/line-counts.tsx": ["lineCountsHeard"],
     "packages/ui-native/src/split-view.tsx": ["BAR_ITEM_MENU"],

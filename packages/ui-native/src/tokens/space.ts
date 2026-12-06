@@ -1,19 +1,44 @@
 export const SPACE = {
-  TIGHT: 4,
-  ROW: 10,
-  EDGE: 16,
-  PAGE: 20,
-  SECTION: 22,
-  MESSAGE: 28,
-  CARD: 16,
-  CHIP: 8,
+  S1: 4,
+  S2: 8,
+  S3: 12,
+  S4: 16,
+  S5: 20,
+  S6: 24,
+  S8: 32,
+  S10: 40,
+  S12: 48,
+} as const;
+
+export const SPACE_OFF_GRID = {
+  S0_5: 2,
+  S1_5: 6,
+  S2_5: 10,
+  S3_5: 14,
+  S4_5: 18,
+  S5_5: 22,
+  S7: 28,
+  S7_5: 30,
+} as const;
+
+export const RADIUS = {
+  S: 6,
+  M: 10,
+  L: 14,
+  PILL: 999,
+} as const;
+
+export const RADIUS_OFF_GRID = {
+  BADGE: 4,
+  BLOCK: 8,
+  TILE: 12,
 } as const;
 
 export const GLYPH_GAP = {
-  COMPACT: 4,
-  REGULAR: 6,
-  ROW: 8,
-  MESSAGE: 12,
+  COMPACT: SPACE.S1,
+  REGULAR: SPACE_OFF_GRID.S1_5,
+  ROW: SPACE.S2,
+  MESSAGE: SPACE.S3,
 } as const;
 
 export const READING_WIDTH = 720;
@@ -23,7 +48,11 @@ export const MARK_SIZE = {
   DOT: 6,
   COUNT: 22,
   GLYPH: 16,
+  INLINE_GLYPH: 14,
+  CHEVRON: 13,
+  SMALL_GLYPH: 12,
   LEAD: 20,
+  ACTION_GLYPH: 22,
   ROW_MARK: 24,
   FORM_GLYPH: 17,
   SECTION_GLYPH: 20,
@@ -38,61 +67,122 @@ export const MARK_SIZE = {
   COLUMN_BAR_FACE: 26,
   APP_ICON: 40,
   VIDEO_PLAY: 44,
+  ROUND_BUTTON: 32,
+  THUMBNAIL: 56,
+  AUTH_MARK: 56,
+  DETACH: 9,
+  PROGRESS_BAR: 4,
+  SCRUB_PRESS: 28,
+  WAVE: 20,
+  WAVE_BAR: 2,
+  ICON_CHOICE: 30,
+  PICKER_MARK: 22,
+  RULE: 2,
+  FACE_DISC_LEAST: 12,
+  HEAD_FACE: 72,
+  ACCOUNT_FACE: 36,
+  ROW_FACE: 28,
+  ROW_PICTURE: 28,
+  SETTINGS_GLYPH: 15,
+  PICKED: 15,
+  CONNECTION: 24,
+  PROVIDER: 18,
+  BADGE_OUT: 3,
+  BADGE_RING: 2,
+  SWITCHER_CHEVRON: 10,
+  WAITING_OUT: 3,
+  CHANGE_BAR: 3,
+  QUOTE_RULE: 3,
+  RING: 2,
+  RINGED_ROOM: 10,
 } as const;
 
-export const COUNT_INSET = 6;
+export const LAYOUT_SIZE = {
+  HIDDEN_VIEW: 1,
+  CARD_LINE: 28,
+  SUGGESTION_ROW: 50,
+  SCRUB_LEAST_WIDTH: 80,
+  MEDIA_LEAST_HEIGHT: 120,
+  NOTICE_DROP: 120,
+  NAME_MAX_WIDTH: 180,
+  FILE_CHIP_WIDTH: 200,
+  FOLDED_DESCRIPTION: 264,
+  PREVIEW_WIDTH: 340,
+  AUTH_COLUMN_WIDTH: 360,
+  NOTICE_WIDTH: 560,
+  AUTH_TALLEST: 640,
+  FOLD_FADE: 44,
+  FEED_FOOT: { HEIGHT: 36, RADIUS: 18 },
+  MEDIA: { WIDTH: 280, HEIGHT: 360 },
+  MODEL_POPOVER: { WIDTH: 375, HEIGHT: 600 },
+  TABLE_COLUMN: { MIN: 48, MAX: 260 },
+} as const;
 
-export const BADGE_INSET = { HORIZONTAL: 6, VERTICAL: 2 } as const;
+export const COUNT_INSET = SPACE_OFF_GRID.S1_5;
+
+export const BADGE_INSET = {
+  HORIZONTAL: SPACE_OFF_GRID.S1_5,
+  VERTICAL: SPACE_OFF_GRID.S0_5,
+} as const;
 
 export const MESSAGE_FOOT = {
-  GAP: 6,
+  GAP: SPACE_OFF_GRID.S1_5,
   CHIP_HEIGHT: 28,
-  CHIP_INSET: 10,
-  FACE_GAP: 2,
+  CHIP_INSET: SPACE_OFF_GRID.S2_5,
+  FACE_GAP: SPACE_OFF_GRID.S0_5,
 } as const;
 
 export const PRESS_SIZE = 44;
 
 export const ROW_MIN_HEIGHT = PRESS_SIZE;
 
-export const GLASS_SHADOW_ROOM = 2;
+export const GLASS_SHADOW_ROOM = SPACE_OFF_GRID.S0_5;
 
-export const BAR_HEIGHT = 48;
+export const BAR_RADIUS = 24;
 
 export const ROUND_EDGE = 12;
 
-export const RADIUS = {
-  CARD: 14,
-  TAG: 6,
-  SIDEBAR_ROW: 10,
-  BLOCK: 8,
-  BADGE: 4,
-  TILE: 12,
-} as const;
+export const RULED_WORDS_INSET = 13;
 
 export const LAYOUT_MARGIN = {
-  NARROW: 16,
-  WIDE: 20,
+  NARROW: SPACE.S4,
+  WIDE: SPACE.S5,
   WIDE_MIN_WIDTH: 414,
 } as const;
 
 export const ROW_INSET = {
-  GUTTER: 8,
+  GUTTER: SPACE.S2,
   VERTICAL: 11,
-  MARKED_VERTICAL: (PRESS_SIZE - MARK_SIZE.ROW_MARK) / 2,
-  THREAD_VERTICAL: 8,
+  MARKED_VERTICAL: SPACE_OFF_GRID.S2_5,
+  THREAD_VERTICAL: SPACE.S2,
   THREAD_LINE_GAP: 3,
-  THREAD_PREVIEW_GAP: 2,
-  ACTIVITY_VERTICAL: 12,
-  ACTIVITY_LINE_GAP: 2,
-  FILL: SPACE.TIGHT / 2,
+  THREAD_PREVIEW_GAP: SPACE_OFF_GRID.S0_5,
+  ACTIVITY_VERTICAL: SPACE.S3,
+  ACTIVITY_LINE_GAP: SPACE_OFF_GRID.S0_5,
+  FILL: SPACE_OFF_GRID.S0_5,
+  UNREAD_LEAD: 17,
 } as const;
 
 export const LEAD_COLUMN = {
-  ROW: { gutter: ROW_INSET.GUTTER, width: MARK_SIZE.LEAD, mark: MARK_SIZE.GLYPH - 2 },
-  TASK: { gutter: 0, width: MARK_SIZE.ROW_MARK, mark: MARK_SIZE.ROW_MARK },
-  FORM: { gutter: 0, width: MARK_SIZE.FORM_GLYPH, mark: MARK_SIZE.FORM_GLYPH },
-  SIDEBAR: { gutter: 0, width: MARK_SIZE.ROW_MARK, mark: MARK_SIZE.ROW_MARK },
+  ROW: { gutter: ROW_INSET.GUTTER, width: MARK_SIZE.LEAD, mark: MARK_SIZE.INLINE_GLYPH, span: 28 },
+  TASK: {
+    gutter: 0,
+    width: MARK_SIZE.ROW_MARK,
+    mark: MARK_SIZE.ROW_MARK,
+    span: MARK_SIZE.ROW_MARK,
+  },
+  FORM: {
+    gutter: 0,
+    width: MARK_SIZE.FORM_GLYPH,
+    mark: MARK_SIZE.FORM_GLYPH,
+    span: MARK_SIZE.FORM_GLYPH,
+  },
+  SIDEBAR: {
+    gutter: 0,
+    width: MARK_SIZE.ROW_MARK,
+    mark: MARK_SIZE.ROW_MARK,
+    span: MARK_SIZE.ROW_MARK,
+  },
 } as const;
 
 export type LeadColumn = (typeof LEAD_COLUMN)[keyof typeof LEAD_COLUMN];

@@ -24,6 +24,7 @@ import { LUCIDE_GUARD_RULE } from "./shared/lucide-guard.ts";
 import { MESSAGE_BODY_GUARD_RULE, namesBodyPart } from "./shared/message-body-guard.ts";
 import { MESSAGE_BOX_GUARD_RULE, namesBoxPart } from "./shared/message-box-guard.ts";
 import { isOutsideUiNative, NATIVE_PRESS_GUARD_RULE } from "./shared/native-press-guard.ts";
+import { isNativeStyleSource, NATIVE_SIZE_GUARD_RULE } from "./shared/native-size-guard.ts";
 import { namesObjectKeys, OBJECT_KEYS_GUARD_RULE } from "./shared/object-keys-guard.ts";
 import { OPEN_PAGE_GUARD_RULE } from "./shared/open-page-guard.ts";
 import { namesEllipsisPlaceholder, PLACEHOLDER_GUARD_RULE } from "./shared/placeholder-guard.ts";
@@ -93,6 +94,13 @@ const GUARDS = [
     sources: JSX_SOURCE,
     watches: (absolute: string) => isOutsideUiNative(absolute),
     remedy: "Move the press onto a @repo/ui-native component or variant instead",
+  },
+  {
+    rule: NATIVE_SIZE_GUARD_RULE,
+    sources: TYPESCRIPT_SOURCE,
+    watches: (absolute: string) => isNativeStyleSource(absolute),
+    remedy:
+      "Draw the size with a step of @repo/ui-native's SPACE or RADIUS, or name it in packages/ui-native/src/tokens/space.ts",
   },
   {
     rule: BAR_ITEM_GUARD_RULE,

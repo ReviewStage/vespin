@@ -101,7 +101,7 @@ export function NewItemsPill({
 
 export function NewAbovePill({ count, onShow }: Pick<ListNewAbove, "count" | "onShow">) {
   return (
-    <HStack modifiers={[padding({ top: SPACE.TIGHT })]}>
+    <HStack modifiers={[padding({ top: SPACE.S1 })]}>
       <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} count={count} onShow={onShow} />
     </HStack>
   );

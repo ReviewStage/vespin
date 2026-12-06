@@ -21,7 +21,7 @@ import {
 } from "./glass-bar.js";
 import { ProblemLine } from "./problem-line.js";
 import { useColors } from "./tokens/colors.js";
-import { SPACE } from "./tokens/space.js";
+import { SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 
 export interface DocumentPageMentions {
   readonly groups: readonly MentionSuggestionGroup[];
@@ -46,8 +46,8 @@ interface DocumentPageProps {
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  field: { flex: 1, marginHorizontal: SPACE.EDGE },
-  problem: { paddingHorizontal: SPACE.EDGE, paddingTop: SPACE.ROW },
+  field: { flex: 1, marginHorizontal: SPACE.S4 },
+  problem: { paddingHorizontal: SPACE.S4, paddingTop: SPACE_OFF_GRID.S2_5 },
 });
 
 function PageWords({
@@ -130,7 +130,7 @@ export function MentionFoot({
           modifiers={[
             padding({ all: BAR_EDGE }),
             ...BAR_GLASS,
-            padding({ horizontal: BAR_MARGIN, bottom: SPACE.ROW }),
+            padding({ horizontal: BAR_MARGIN, bottom: SPACE_OFF_GRID.S2_5 }),
             layoutPriority(1),
           ]}
         >
