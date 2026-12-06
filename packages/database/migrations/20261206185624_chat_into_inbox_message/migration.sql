@@ -16,6 +16,7 @@ ALTER TABLE "inbox_message" ADD COLUMN "turn_id" uuid;--> statement-breakpoint
 ALTER TABLE "inbox_message" ADD COLUMN "line_id" uuid;--> statement-breakpoint
 ALTER TABLE "inbox_message" ADD COLUMN "edited_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "inbox_message" ALTER COLUMN "item_id" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "manager_chat_message" DROP CONSTRAINT "manager_chat_message_thread_root";--> statement-breakpoint
 -- A reply's chat copy folds into its Inbox message, which keeps the copy's chat id, place, and order, and its words where the member edited them in the chat.
 UPDATE "inbox_message" AS "m" SET
 	"agent_id" = "c"."agent_id", "chat_id" = "c"."id", "seq" = "c"."seq", "author_name" = "c"."author_name",
@@ -45,7 +46,8 @@ BEGIN
 	ELSE
 		UPDATE "inbox_message" SET
 			"agent_id" = NEW."agent_id", "chat_id" = NEW."id", "author_name" = NEW."author_name", "attachments" = NEW."attachments",
-			"thread_root" = NEW."thread_root", "broadcast" = NEW."broadcast", "turn_id" = NEW."turn_id", "line_id" = NEW."line_id"
+			"thread_root" = NEW."thread_root", "broadcast" = NEW."broadcast", "turn_id" = NEW."turn_id", "line_id" = NEW."line_id",
+			"seq" = nextval(pg_get_serial_sequence('"inbox_message"', 'seq'))
 			WHERE "id" = NEW."inbox_message_id" AND "chat_id" IS NULL;
 		IF NEW."inbox_message_id" IS NULL OR NOT FOUND THEN
 			INSERT INTO "inbox_message" ("item_id", "author", "user_id", "text", "client_key", "agent_id", "chat_id", "author_name", "attachments", "thread_root", "broadcast", "turn_id", "line_id", "created_at", "edited_at")

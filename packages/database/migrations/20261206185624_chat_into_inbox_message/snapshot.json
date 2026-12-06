@@ -24250,19 +24250,6 @@
       "table": "manager_chat_message"
     },
     {
-      "nameExplicit": true,
-      "columns": ["agent_id", "thread_root"],
-      "schemaTo": "public",
-      "tableTo": "manager_chat_message",
-      "columnsTo": ["agent_id", "id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "manager_chat_message_thread_root",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
       "nameExplicit": false,
       "columns": ["agent_id"],
       "schemaTo": "public",

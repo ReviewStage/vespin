@@ -115,4 +115,54 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
         );
       }),
   );
+
+  it.effect("a member's Inbox reply takes its place in the chat when it reaches the chat", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const owner = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      const manager = yield* openManagerAgent(owner, workspaceId);
+      const itemId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
+      yield* writeManagerChatMessage(owner, said(manager.id, {}));
+
+      const [reply] = yield* db
+        .insert(inboxMessage)
+        .values({
+          itemId,
+          author: INBOX_MESSAGE_AUTHOR.MEMBER,
+          userId: owner,
+          text: "Looks good",
+          clientKey: randomUUID(),
+          createdAt: NOW,
+        })
+        .returning({ id: inboxMessage.id });
+
+      const inboxMessageId = reply?.id ?? assert.fail("the reply was not written");
+
+      yield* writeManagerChatMessage(
+        owner,
+        said(manager.id, { id: "1e1e1e1e", text: "Still on it", inReplyTo: "a1b2c3d4" }),
+      );
+
+      yield* writeManagerChatMessage(
+        owner,
+        said(manager.id, {
+          id: "0f0f0f0f",
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: owner,
+          authorName: "Ada Lovelace",
+          text: "Looks good",
+          inReplyTo: "a1b2c3d4",
+          inboxMessageId,
+        }),
+      );
+
+      const thread = yield* readManagerChatThread(owner, manager.id, "a1b2c3d4");
+
+      assert.deepEqual(
+        thread.map((message) => message.id),
+        ["a1b2c3d4", "1e1e1e1e", "0f0f0f0f"],
+      );
+    }),
+  );
 });
