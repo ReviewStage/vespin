@@ -37,7 +37,12 @@ const PICTURE_SIZED_CLASS = "w-picture-box max-w-full aspect-picture-box";
 
 const PICTURE_SIZED_IMAGE_CLASS = `picture-image block h-auto ${PICTURE_SIZED_CLASS} object-contain`;
 
-const PICTURE_SIZED_PENDING_CLASS = `picture-pending grid ${PICTURE_SIZED_CLASS} cursor-default place-items-center`;
+const PICTURE_SIZED_PENDING_CLASS = {
+  [PICTURE_STATE.READING]: `picture-pending grid ${PICTURE_SIZED_CLASS} cursor-default place-items-center`,
+  [PICTURE_STATE.FAILED]: `picture-pending grid ${PICTURE_SIZED_CLASS} min-h-picture-failed-h min-w-picture-failed-w cursor-default place-items-center`,
+} as const;
+
+type PendingState = keyof typeof PICTURE_SIZED_PENDING_CLASS;
 
 export const OUTSIDE_GLYPH_CLASS = "mr-[0.25em] size-picture-glyph align-[-0.12em]";
 
@@ -95,9 +100,11 @@ function PictureImage({
 
 function PendingFrame({
   size,
+  state,
   children,
 }: {
   size: PictureSize | undefined;
+  state: PendingState;
   children: ReactNode;
 }): React.JSX.Element {
   if (size === undefined) {
@@ -120,7 +127,7 @@ function PendingFrame({
       padding={CARD_PADDING.FLUSH}
       className={PICTURE_FRAME_CLASS}
     >
-      <span className={PICTURE_SIZED_PENDING_CLASS} style={sizedStyle(size)}>
+      <span className={PICTURE_SIZED_PENDING_CLASS[state]} style={sizedStyle(size)}>
         {children}
       </span>
     </Card>
@@ -279,7 +286,7 @@ export function PictureBlock({
   if (state.kind === PICTURE_STATE.READING) {
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind}>
-        <PendingFrame size={size}>
+        <PendingFrame size={size} state={PICTURE_STATE.READING}>
           <PictureStandIn state={PICTURE_STATE.READING} words={alt} />
         </PendingFrame>
         {said}
@@ -290,7 +297,7 @@ export function PictureBlock({
   if (state.kind === PICTURE_STATE.FAILED) {
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind}>
-        <PendingFrame size={size}>
+        <PendingFrame size={size} state={PICTURE_STATE.FAILED}>
           <PictureStandIn
             state={PICTURE_STATE.FAILED}
             words={alt}
