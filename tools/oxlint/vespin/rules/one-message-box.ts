@@ -1,11 +1,6 @@
 import { defineRule } from "@oxlint/plugins";
-import {
-  BOX_BUILDERS,
-  BOX_PARTS,
-  isExemptFile,
-  isPartModule,
-} from "../shared/message-box-guard.ts";
-import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
+import { BOX_BUILDERS, BOX_PARTS, isExemptFile } from "../shared/message-box-guard.ts";
+import { isSpecifierOf, repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 
 export const oneMessageBoxRule = defineRule({
   meta: {
@@ -48,7 +43,7 @@ export const oneMessageBoxRule = defineRule({
               ? specifier.imported.name
               : String(specifier.imported.value);
           const from = BOX_PARTS.get(part);
-          if (from === undefined || !isPartModule(source, from)) continue;
+          if (from === undefined || !isSpecifierOf(source, from)) continue;
           context.report({ node: specifier, messageId: "partOutsideBox", data: { part } });
         }
       },
@@ -57,14 +52,14 @@ export const oneMessageBoxRule = defineRule({
         if (node.property.type !== "Identifier") return;
         const source = namespaces.get(node.object.name);
         const from = BOX_PARTS.get(node.property.name);
-        if (source === undefined || from === undefined || !isPartModule(source, from)) return;
+        if (source === undefined || from === undefined || !isSpecifierOf(source, from)) return;
         context.report({ node, messageId: "partOutsideBox", data: { part: node.property.name } });
       },
       JSXMemberExpression(node) {
         if (node.object.type !== "JSXIdentifier") return;
         const source = namespaces.get(node.object.name);
         const from = BOX_PARTS.get(node.property.name);
-        if (source === undefined || from === undefined || !isPartModule(source, from)) return;
+        if (source === undefined || from === undefined || !isSpecifierOf(source, from)) return;
         context.report({ node, messageId: "partOutsideBox", data: { part: node.property.name } });
       },
     };

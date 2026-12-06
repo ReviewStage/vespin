@@ -1,6 +1,3 @@
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { agentPinsGuard } from "./guards/agent-pins.ts";
 import { antiSlopListsGuard } from "./guards/anti-slop-lists.ts";
 import { catalogExamplesGuard } from "./guards/catalog-examples.ts";
@@ -10,13 +7,7 @@ import { launchBundleGuard } from "./guards/launch-bundle.ts";
 import { probeFixturesGuard } from "./guards/probe-fixtures.ts";
 import { standardRunnersGuard } from "./guards/standard-runners.ts";
 import { webPagesGuard } from "./guards/web-pages.ts";
-
-const REPOSITORY_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-);
+import { REPOSITORY_ROOT } from "./shared/repository-path.ts";
 
 const GUARDS: Readonly<Record<string, RepositoryGuard>> = {
   "agent-pins": agentPinsGuard,
