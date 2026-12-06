@@ -6,9 +6,20 @@ import {
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
-import { SANDBOX_IDLE } from "@repo/sandbox";
+import { SANDBOX_IDLE, SandboxUnavailable } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { Clock, Duration, Effect, Fiber, Layer, Option } from "effect";
+import {
+  Cause,
+  Clock,
+  Duration,
+  Effect,
+  ErrorReporter,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Predicate,
+} from "effect";
 import { TestClock } from "effect/testing";
 import {
   connectWorkspaceGitHub,
@@ -23,6 +34,7 @@ import {
   driveBuildOpened,
   driveRoundPolled,
   driveRoundStarted,
+  driveStepTried,
 } from "./workspace-drive-build.js";
 
 const EPOCH = new Date(0);
@@ -191,3 +203,39 @@ it.layer(getTestDB())("a workspace drive's build", (it) => {
     }),
   );
 });
+
+it.effect(
+  "a drive step that fails on every attempt reports the build broken once, on its last",
+  () =>
+    Effect.gen(function* () {
+      const reported: unknown[] = [];
+
+      const recorder = ErrorReporter.make(({ cause }) => {
+        const defect = Cause.squash(cause);
+
+        reported.push(
+          Predicate.isTagged(defect, "WorkspaceDriveBroken") &&
+            Predicate.hasProperty(defect, "broken") &&
+            Predicate.hasProperty(defect, "detail")
+            ? { broken: defect.broken, detail: defect.detail }
+            : defect,
+        );
+      });
+
+      const failing = Effect.fail(new SandboxUnavailable({ detail: "sandbox_stopped" }));
+
+      const exits = yield* Effect.forEach([1, 2, 3, 4], (attempt) =>
+        Effect.exit(
+          driveStepTried("workspace-1", { attempt, maxAttempts: 4 }, failing).pipe(
+            Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([recorder])),
+          ),
+        ),
+      );
+
+      assert.deepEqual(
+        exits.map((exit) => Exit.isFailure(exit)),
+        [true, true, true, true],
+      );
+      assert.deepEqual(reported, [{ broken: "fill_failed", detail: "SandboxUnavailable" }]);
+    }),
+);
