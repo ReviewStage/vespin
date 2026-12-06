@@ -36,7 +36,7 @@ import { useQueries } from "@tanstack/react-query";
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { askAct } from "../act.js";
 import { pictureUnread } from "../failure-report.js";
-import { PictureBlock } from "../picture-block.js";
+import { knownPictureSize, PictureBlock } from "../picture-block.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { useAddToDescription } from "./add-to-description.js";
 import { AttachedFileChips } from "./attached-file-chips.js";
@@ -221,6 +221,11 @@ function ShownOne({
       state={state}
       alt={video && shown.caption !== "" ? shown.caption : shown.name}
       caption={shown.caption === "" ? undefined : shown.caption}
+      size={
+        isPlayedType(shown.picture.mediaType)
+          ? undefined
+          : knownPictureSize(shown.picture.width, shown.picture.height)
+      }
       onOpen={onOpen}
     />
   );

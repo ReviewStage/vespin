@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { ARCHIVE_WRITE_GUARD_RULE, namesArchiveWrite } from "./shared/archive-write-guard.ts";
 import { ARROW_KEY_GUARD_RULE, NAMES_ARROW_KEY } from "./shared/arrow-key-guard.ts";
 import { BAR_ITEM_GUARD_RULE } from "./shared/bar-item-guard.ts";
@@ -38,7 +37,7 @@ import {
 } from "./shared/press-guard.ts";
 import { PRESS_LISTENER_GUARD_RULE } from "./shared/press-listener-guard.ts";
 import { QUERY_STATUS_GUARD_RULE, watchesQueryStatus } from "./shared/query-status-guard.ts";
-import { TYPESCRIPT_SOURCE } from "./shared/repository-path.ts";
+import { REPOSITORY_ROOT, TYPESCRIPT_SOURCE } from "./shared/repository-path.ts";
 import { namesRetired, RETIRED_GUARD_RULE } from "./shared/retired.ts";
 import { ROW_BEHAVIOR_GUARD_RULE } from "./shared/row-behavior-guard.ts";
 import { namesSandboxDelete, SANDBOX_DELETE_GUARD_RULE } from "./shared/sandbox-delete-guard.ts";
@@ -56,13 +55,6 @@ import {
   TEST_SOURCE,
 } from "./shared/test-guard.ts";
 import { WRITE_MUTATION_GUARD_RULE } from "./shared/write-mutation-guard.ts";
-
-const REPOSITORY_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-);
 
 function sourceFiles(): readonly string[] {
   const listed = spawnSync(

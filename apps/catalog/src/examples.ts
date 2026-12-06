@@ -3,6 +3,7 @@ import { ACCOUNT_WORDS_EXAMPLE } from "./examples/account-words";
 import { ADDRESS_FIELDS_EXAMPLE } from "./examples/address-fields";
 import { ANCHORED_POPOVER_EXAMPLE } from "./examples/anchored-popover";
 import { ANNOUNCER_EXAMPLE } from "./examples/announcer";
+import { ANSWER_SUMMARIES_EXAMPLE } from "./examples/answer-summaries";
 import { APP_ASK_EXAMPLE } from "./examples/app-ask";
 import { APPROVAL_ACTIONS_EXAMPLE } from "./examples/approval-actions";
 import { ARTWORK_EXAMPLE } from "./examples/artwork";
@@ -187,6 +188,7 @@ export const EXAMPLES: readonly Example[] = [
   ARTWORK_EXAMPLE,
   ANCHORED_POPOVER_EXAMPLE,
   ANNOUNCER_EXAMPLE,
+  ANSWER_SUMMARIES_EXAMPLE,
   APPROVAL_ACTIONS_EXAMPLE,
   TYPOGRAPHY_EXAMPLE,
   LAYOUT_EXAMPLE,

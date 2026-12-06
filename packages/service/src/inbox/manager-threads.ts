@@ -5,7 +5,7 @@ import { agentVisibleTo } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
+import { chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { threadRead } from "@repo/database/schemas/thread-read";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -16,9 +16,13 @@ import { SqlSchema } from "effect/sql";
 import { outerJoined } from "../live/live-read-binding.js";
 import { askedOrAnsweredBy, type InboxStoreEffect, markInboxRead } from "./inbox-store.js";
 
-export const THREAD_ROOT = alias(managerChatMessage, "thread_root_message");
+const THREAD_ROOT_TABLE = alias(inboxMessage, "thread_root_message");
 
-const THREAD_REPLY = alias(managerChatMessage, "thread_reply");
+export const THREAD_ROOT = chatColumnsOf(THREAD_ROOT_TABLE);
+
+const THREAD_REPLY_TABLE = alias(inboxMessage, "thread_reply");
+
+const THREAD_REPLY = chatColumnsOf(THREAD_REPLY_TABLE);
 
 export const THREAD_LATEST_SEQ = sql<number>`(coalesce(max(${THREAD_REPLY.seq}), ${THREAD_ROOT.seq}))::float8`;
 
@@ -91,9 +95,9 @@ export function threadsMemberIsIn(
 ) {
   return queryBuilder
     .select(selection)
-    .from(THREAD_ROOT)
+    .from(THREAD_ROOT_TABLE)
     .leftJoin(
-      THREAD_REPLY,
+      THREAD_REPLY_TABLE,
       and(
         eq(THREAD_REPLY.agentId, THREAD_ROOT.agentId),
         eq(THREAD_REPLY.threadRoot, THREAD_ROOT.id),
@@ -122,6 +126,7 @@ export function threadsMemberIsIn(
       ),
     )
     .groupBy(
+      THREAD_ROOT_TABLE.id,
       THREAD_ROOT.agentId,
       THREAD_ROOT.id,
       agentTable.id,
@@ -134,26 +139,6 @@ export function threadsMemberIsIn(
     .having(
       and(IS_THREAD, memberIsIn(userId), before, unreadOnly ? threadUnreadFor(userId) : undefined),
     );
-}
-
-const findReachedManagers = SqlSchema.findAll({
-  Request: Schema.String,
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: (userId) =>
-    Database.use((db) =>
-      db
-        .select({ id: agentTable.id })
-        .from(agentTable)
-        .innerJoin(
-          member,
-          and(eq(member.organizationId, agentTable.organizationId), eq(member.userId, userId)),
-        )
-        .where(and(eq(agentTable.kind, AGENT_KIND.MANAGER), agentVisibleTo(userId))),
-    ),
-});
-
-export function reachedManagerIds(userId: string): InboxStoreEffect<readonly string[]> {
-  return Effect.map(findReachedManagers(userId), (rows) => rows.map((row) => row.id));
 }
 
 const findUnreadThreads = SqlSchema.findAll({
@@ -169,8 +154,8 @@ const findUnreadThreads = SqlSchema.findAll({
         threadsMemberIsIn(
           userId,
           {
-            agentId: THREAD_ROOT.agentId,
-            threadId: THREAD_ROOT.id,
+            agentId: THREAD_ROOT.agentId.as("agent_id"),
+            threadId: THREAD_ROOT.id.as("thread_id"),
             lastActiveAt: THREAD_LAST_ACTIVE.as("last_active_at"),
           },
           { workspaceId: workspaceId ?? undefined, unreadOnly: true },

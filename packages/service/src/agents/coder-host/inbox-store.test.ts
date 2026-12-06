@@ -9,7 +9,7 @@ import { createAutomation } from "@repo/database/models/automation-store";
 import { createTask, updateTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -41,6 +41,7 @@ import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_CURSOR_START,
+  INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
   INBOX_STATUS,
   type InboxItem,
@@ -51,7 +52,6 @@ import {
   type InboxSending,
   inboxSendingDrawn,
 } from "@repo/features/inbox-writes";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { eq, inArray } from "drizzle-orm";
@@ -294,8 +294,8 @@ const openChatThread = (agentId: string, rootId: string, replyId: string) =>
 
     const message = (id: string, threadRoot: string | null) => ({
       agentId,
-      id,
-      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      chatId: id,
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
       authorName: "Manager",
       text: "Which name should the invite email use?",
       threadRoot,
@@ -303,8 +303,8 @@ const openChatThread = (agentId: string, rootId: string, replyId: string) =>
       createdAt: new Date("2026-11-29T20:00:00Z"),
     });
 
-    yield* db.insert(managerChatMessage).values(message(rootId, null));
-    yield* db.insert(managerChatMessage).values(message(replyId, rootId));
+    yield* db.insert(inboxMessage).values(message(rootId, null));
+    yield* db.insert(inboxMessage).values(message(replyId, rootId));
   });
 
 const askStatusesOf = (agent: InboxAgent, key: string) =>

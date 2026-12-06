@@ -56,6 +56,7 @@ export const MACHINE_STANDING_WORDS = {
   [DEVICE_STANDING.ONLINE]: "Online",
   [DEVICE_STANDING.OFFLINE]: "Offline",
   [DEVICE_STANDING.SETTING_UP]: "Setting up…",
+  [DEVICE_STANDING.SETUP_INTERRUPTED]: "Setup interrupted",
   [DEVICE_STANDING.FAILED]: "Failed",
 } as const satisfies Partial<Record<DeviceStanding, string>>;
 
@@ -81,7 +82,9 @@ function setupStanding(host: HostLine, now: number): HostStanding | undefined {
     return waited > CALL_IN_CEILING_MS ? DEVICE_STANDING.FAILED : DEVICE_STANDING.SETTING_UP;
   }
 
-  return host.setup === DEVICE_SETUP.PREPARING ? DEVICE_STANDING.SETTING_UP : undefined;
+  if (host.setup !== DEVICE_SETUP.PREPARING) return undefined;
+
+  return host.away === true ? DEVICE_STANDING.SETUP_INTERRUPTED : DEVICE_STANDING.SETTING_UP;
 }
 
 export function hostStanding(host: HostLine, now: number): HostStanding {

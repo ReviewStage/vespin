@@ -110,20 +110,16 @@ function DrawnComposerDock({
   const queueEditing = queue?.editing;
   const shared = useSharedUnarchive(onUnarchive);
 
-  const archivedDock =
-    onUnarchive === undefined ? null : (
-      <ArchivedDock place={ARCHIVED_DOCK_PLACE.DOCK} shared={shared} />
-    );
+  const archived = onUnarchive !== undefined;
 
-  if (archivedDock !== null && continuedNote !== undefined) return archivedDock;
+  if (archived && continuedNote !== undefined) {
+    return <ArchivedDock place={ARCHIVED_DOCK_PLACE.DOCK} shared={shared} />;
+  }
 
   if (continuedNote !== undefined) return continuedNote;
 
-  const archived = onUnarchive !== undefined;
-
   return (
     <>
-      {archivedDock}
       {composer.suggestion === undefined ? null : (
         <SuggestionChip
           suggestion={composer.suggestion}
@@ -156,6 +152,11 @@ function DrawnComposerDock({
               closedRemedy={closedRemedy}
               wording={wording}
               sendSays={archived ? ARCHIVED_AGENT_WORDS.SEND : undefined}
+              over={
+                archived ? (
+                  <ArchivedDock place={ARCHIVED_DOCK_PLACE.ROOM} shared={shared} />
+                ) : undefined
+              }
               queueing={
                 archived ||
                 queue === undefined ||

@@ -52,12 +52,13 @@ export function modelsProcedures(seams: ModelsProcedureSeams) {
         ? yield* (yield* CursorModelCatalog).forAccount(context.userId)
         : [];
 
-      const geminiOffered = readsGemini(context.request);
-
-      const offered = withGeminiModels(
-        withCursorModels(offeredToAccount(models, fastOffer), cursorOn, cursorModels),
-        geminiOffered,
+      const withCursor = withCursorModels(
+        offeredToAccount(models, fastOffer),
+        cursorOn,
+        cursorModels,
       );
+
+      const offered = readsGemini(context.request) ? withGeminiModels(withCursor) : withCursor;
 
       const macs = macsWithCursor(
         yield* hostedStoreOrUnavailable(macOffers(context.userId)),

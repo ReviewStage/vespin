@@ -82,7 +82,7 @@ interface FeedEntriesRead {
   readonly retryOlder: (() => void) | undefined;
 }
 
-function useFeedEntries(on: boolean, scope: FeedScope): FeedEntriesRead {
+function useFeedEntries(scope: FeedScope): FeedEntriesRead {
   const { agent } = scope;
   const failures = scope.failures && agent === undefined;
 
@@ -103,7 +103,7 @@ function useFeedEntries(on: boolean, scope: FeedScope): FeedEntriesRead {
   const scoped = useAgentRow(agent);
 
   const threadsOn =
-    on && (agent === undefined || scoped === undefined || scoped.kind === AGENT_KIND.MANAGER);
+    agent === undefined || scoped === undefined || scoped.kind === AGENT_KIND.MANAGER;
 
   const managerThreads = useManagerThreads(threadsOn);
   const threads = threadsOn ? managerThreads.standing : HELD_STANDING.LIVE;
@@ -114,7 +114,7 @@ function useFeedEntries(on: boolean, scope: FeedScope): FeedEntriesRead {
   const now = useMinute();
 
   const agents = useAgentWindow(
-    !on || !failures || readerId === undefined
+    !failures || readerId === undefined
       ? undefined
       : { kind: AGENT_WINDOW.STARTED_BY_MEMBER, workspaceId, userId: readerId },
   );
@@ -128,17 +128,15 @@ function useFeedEntries(on: boolean, scope: FeedScope): FeedEntriesRead {
 
   const entries = useMemo(
     () =>
-      on
-        ? inboxFeedEntries({
-            groups,
-            threads: workspaceThreads,
-            agents: failures ? agents : NO_THREADS,
-            readerId,
-            now,
-            managerId: agent,
-          })
-        : NO_THREADS,
-    [on, failures, groups, workspaceThreads, agents, readerId, now, agent],
+      inboxFeedEntries({
+        groups,
+        threads: workspaceThreads,
+        agents: failures ? agents : NO_THREADS,
+        readerId,
+        now,
+        managerId: agent,
+      }),
+    [failures, groups, workspaceThreads, agents, readerId, now, agent],
   );
 
   return {
@@ -154,7 +152,7 @@ function useFeedEntries(on: boolean, scope: FeedScope): FeedEntriesRead {
 }
 
 export function useInboxTabBadge(): number {
-  const { entries } = useFeedEntries(true, TAB_BADGE_SCOPE);
+  const { entries } = useFeedEntries(TAB_BADGE_SCOPE);
   const shown = useInboxShown();
 
   return shown ? feedNeedsYouCount(entries) : 0;
@@ -199,7 +197,7 @@ export function useInboxFeed(view: FeedView, agent?: string): InboxFeedShown {
     workspaceId,
     onAtEnd,
     retryOlder,
-  } = useFeedEntries(true, { failures: true, agent });
+  } = useFeedEntries({ failures: true, agent });
 
   const acts = useHostActs();
   const inbox = useInboxStanding(read);

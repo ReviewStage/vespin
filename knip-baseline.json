@@ -37,7 +37,6 @@
     "packages/features/src/length-count.ts": ["COUNTER_FROM"],
     "packages/features/src/live-read.ts": ["liveRowsMeta"],
     "packages/features/src/long-paste.ts": ["pastedName"],
-    "packages/features/src/manager-chat-ask.ts": ["CHAT_THREAD_LINE"],
     "packages/features/src/manager-chat-live.ts": [
       "managerChatReactionCountSchema",
       "managerChatReactionKindSchema"

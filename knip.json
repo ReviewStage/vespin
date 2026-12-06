@@ -1,16 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreDependencies": ["effect", "emojibase-data", "oxlint", "turbo"],
-  "ignoreBinaries": [
-    "afconvert",
-    "iconutil",
-    "ditto",
-    "openssl",
-    "shasum",
-    "sips",
-    "tiffutil",
-    "xcode-select"
-  ],
+  "ignoreDependencies": ["emojibase-data", "oxlint", "turbo"],
+  "ignoreBinaries": ["openssl", "shasum", "sips", "tiffutil", "xcode-select"],
   "workspaces": {
     ".": {
       "entry": [
@@ -58,8 +49,6 @@
       ],
       "project": ["src/**", "scripts/**"],
       "ignoreDependencies": [
-        "effect",
-        "@expo/ui",
         "expo-haptics",
         "expo-video",
         "@expo-google-fonts/geist",

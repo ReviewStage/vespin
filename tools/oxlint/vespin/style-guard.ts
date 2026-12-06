@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { type Baseline, baselineProblems, shrunkBaseline } from "./shared/baseline.ts";
+import { REPOSITORY_ROOT } from "./shared/repository-path.ts";
 import {
   RETIRED,
   RETIRED_KIND,
@@ -22,12 +22,6 @@ import {
   themeNames,
 } from "./shared/style-guard.ts";
 
-const REPOSITORY_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-);
 const BASELINES = path.join(REPOSITORY_ROOT, "tools", "oxlint", "vespin", "style-baselines");
 const THEME_SHEET = path.join(REPOSITORY_ROOT, "packages", "ui", "src", "tailwind", "theme.css");
 const SHRINK_FLAG = "--shrink";

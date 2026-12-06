@@ -1,8 +1,10 @@
 import {
   INBOX_ASK_STATUS,
   INBOX_ASK_STATUS_MOVES,
+  INBOX_SETTLED_REASON,
   INBOX_STATUS,
   INBOX_STATUS_MOVES,
+  type InboxSettledReason,
   statusesMovingTo,
 } from "@repo/features/inbox-wire";
 import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
@@ -16,14 +18,6 @@ import { inboxMessage } from "../schemas/inbox-message.js";
 type SettleEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
 const ASK_STATUS = sql<string>`${inboxMessage.ask} ->> 'status'`;
-
-const INBOX_SETTLED_REASON = {
-  TASK_DONE: "Its task is done.",
-  TASK_CANCELED: "Its task was canceled.",
-  AGENT_ARCHIVED: "Its agent was archived.",
-} as const;
-
-type InboxSettledReason = (typeof INBOX_SETTLED_REASON)[keyof typeof INBOX_SETTLED_REASON];
 
 function taskSettledReason(status: TaskStatus): InboxSettledReason | undefined {
   if (status === TASK_STATUS.DONE) return INBOX_SETTLED_REASON.TASK_DONE;

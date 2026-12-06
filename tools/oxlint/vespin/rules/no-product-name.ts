@@ -1,20 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 import { Schema } from "effect";
 
-import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
-
-const REPOSITORY_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-  "..",
-);
+import { REPOSITORY_ROOT, repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 
 const NAME_MODULE = "packages/features/src/product-name.ts";
 
