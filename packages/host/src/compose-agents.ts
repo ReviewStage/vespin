@@ -52,6 +52,7 @@ import {
   agentStartParamsSchema,
   agentTurnChangesAnswerViewSchema,
   type ManagerChatEditParams,
+  type ManagerChatReactAnswerView,
   type ManagerChatReactParams,
   type ReplyButtonPressParams,
 } from "@repo/features/agent-view";
@@ -101,8 +102,9 @@ import {
   MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
   MANAGER_CHAT_THREAD_READ,
+  withReactionPress,
 } from "@repo/features/manager-chat-live";
-import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
+import { MANAGER_THREADS_READ, threadsWithMessages } from "@repo/features/manager-threads-live";
 import type { ModelsAnswer } from "@repo/features/models-wire";
 import { pinStampsAfter } from "@repo/features/pin-order";
 import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
@@ -1760,7 +1762,8 @@ function composed(
       asked(client.markRead(agentId, readMark, key, { unreadFrom: unreadFrom?.messageId })),
   );
 
-  const threadWrite = <Input extends { readonly thread?: string | undefined }, Answer>(
+  const threadWrite = <Input, Answer>(
+    keyOf: (input: Input) => string | undefined,
     change: (input: Input) => ThreadsChange,
     send: (input: Input, key: string | undefined) => Effect.Effect<Answer>,
     took: (answer: Answer) => boolean,
@@ -1771,7 +1774,11 @@ function composed(
       heldToAccount(
         {
           kind: MANAGER_THREADS_KIND,
-          keys: ({ thread }: Input) => (thread === undefined ? [] : [thread]),
+          keys: (input: Input) => {
+            const key = keyOf(input);
+
+            return key === undefined ? [] : [key];
+          },
           change,
           send: (input: Input, { key }) =>
             Effect.suspend(() => {
@@ -1800,6 +1807,7 @@ function composed(
 
   const threadWritten = {
     marked: threadWrite<AgentMarkReadParams, AgentAgentAnswer>(
+      ({ thread }) => thread,
       ({ agentId, thread, readMark, unreadFrom }) =>
         thread === undefined
           ? (page) => page
@@ -1817,11 +1825,21 @@ function composed(
       { failure: AGENT_CALL_FAILURE.UNANSWERED },
     ),
     reminded: threadWrite<AgentRemindThreadParams, AgentRemindThreadView>(
+      ({ thread }) => thread,
       ({ agentId, thread, until, messageId }) =>
         threadReminderChange({ agentId, thread, until, messageId }),
       ({ agentId, thread, until, messageId }, key) =>
         asked(client.remindThread(agentId, thread, reminderBody(until, messageId, undefined), key)),
       (answer) => "thread" in answer,
+      { failure: AGENT_CALL_FAILURE.UNANSWERED },
+    ),
+    reacted: threadWrite<ManagerChatReactParams, ManagerChatReactAnswerView>(
+      ({ messageId }) => messageId,
+      ({ agentId, ...press }) =>
+        (page) =>
+          threadsWithMessages(page, agentId, (messages) => withReactionPress(messages, press)),
+      declaredWrite(dependencies.pool, chatReacted),
+      (answer) => !("failure" in answer),
       { failure: AGENT_CALL_FAILURE.UNANSWERED },
     ),
   };
@@ -2133,7 +2151,7 @@ function composed(
     }),
     AGENTS_CHAT_SEND: managerChats.sending(declaredWrite(dependencies.pool, chatSent)),
     AGENTS_CHAT_UNSEND: managerChats.unsend,
-    AGENTS_CHAT_REACT: managerChats.reacting(declaredWrite(dependencies.pool, chatReacted)),
+    AGENTS_CHAT_REACT: managerChats.reacting(threadWritten.reacted),
     AGENTS_CHAT_EDIT: managerChats.editing(declaredWrite(dependencies.pool, chatEdited)),
     AGENTS_CHOOSE: declaredWrite(dependencies.pool, chosen),
     AGENTS_RENAME: declaredWrite(dependencies.pool, renamed),
