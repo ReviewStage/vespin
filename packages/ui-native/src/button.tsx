@@ -63,7 +63,7 @@ import {
 import { ROW_ACTION_TONE } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, type StatusTone, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 export const BUTTON_LOOK = {
@@ -204,10 +204,12 @@ export const CHIP_LOOK = {
   BORDERED: "bordered",
   OPTION: "option",
   RECOMMENDED: "recommended",
+  PICKED: "picked",
   QUIET: "quiet",
+  SEND: "send",
 } as const;
 
-type ChipLook = (typeof CHIP_LOOK)[keyof typeof CHIP_LOOK];
+export type ChipLook = (typeof CHIP_LOOK)[keyof typeof CHIP_LOOK];
 
 export const CHIP_SIZE = {
   SMALL: "small",
@@ -216,10 +218,15 @@ export const CHIP_SIZE = {
 
 export type ChipSize = (typeof CHIP_SIZE)[keyof typeof CHIP_SIZE];
 
-const CHIP_TEXT = {
-  [CHIP_SIZE.SMALL]: "subheadline",
-  [CHIP_SIZE.REGULAR]: "body",
-} as const satisfies Record<ChipSize, string>;
+const SMALL_CHIP_PADDING = { horizontal: SPACE.S3, vertical: SPACE.S1 } as const;
+
+const OPTION_LOOKS: ReadonlySet<ChipLook> = new Set([
+  CHIP_LOOK.OPTION,
+  CHIP_LOOK.RECOMMENDED,
+  CHIP_LOOK.PICKED,
+  CHIP_LOOK.QUIET,
+  CHIP_LOOK.SEND,
+]);
 
 type ChipProps = {
   readonly label: string;
@@ -229,21 +236,95 @@ type ChipProps = {
   readonly size?: ChipSize | undefined;
 };
 
-function OptionChip({ label, symbol, onPress, look, size = CHIP_SIZE.REGULAR }: ChipProps) {
+function smallChipInk(look: ChipLook | undefined, colors: BrandColors): string {
+  switch (look) {
+    case CHIP_LOOK.PICKED:
+      return colors.ON_ACCENT;
+    case CHIP_LOOK.RECOMMENDED:
+    case CHIP_LOOK.SEND:
+      return colors.ACCENT_TEXT;
+    case CHIP_LOOK.QUIET:
+      return colors.TEXT_MUTED;
+    default:
+      return colors.TEXT;
+  }
+}
+
+function smallChipCapsule(look: ChipLook | undefined, colors: BrandColors) {
+  if (look === CHIP_LOOK.QUIET || look === CHIP_LOOK.SEND) return [];
+
+  if (look === CHIP_LOOK.PICKED)
+    return [
+      padding(SMALL_CHIP_PADDING),
+      background(colors.ACCENT, SwiftModifiers.shapes.capsule()),
+    ];
+
+  return [
+    padding(SMALL_CHIP_PADDING),
+    background(colors.SURFACE, SwiftModifiers.shapes.capsule()),
+    strokeBorder({
+      content: look === CHIP_LOOK.RECOMMENDED ? colors.ACCENT : colors.CHIP_EDGE,
+      // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+      shape: "capsule",
+      style: { lineWidth: HAIRLINE },
+    }),
+  ];
+}
+
+function SmallOptionChip({ label, onPress, look }: ChipProps) {
   const colors = useColors();
   const recommended = look === CHIP_LOOK.RECOMMENDED;
-  const quiet = look === CHIP_LOOK.QUIET;
 
   return (
     <SwiftUIButton
-      {...actContent(label, symbol, CHIP_TEXT[size])}
+      onPress={onPress}
+      modifiers={[
+        buttonStyle("plain"),
+        accessibilityLabel(label),
+        ...(recommended ? [accessibilityValue(RECOMMENDED)] : []),
+        ...(look === CHIP_LOOK.PICKED ? [accessibilityAddTraits(["isSelected"])] : []),
+      ]}
+    >
+      <HStack
+        modifiers={[
+          frame({ minHeight: PRESS_SIZE }),
+          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        ]}
+      >
+        <Text
+          modifiers={[
+            font({
+              textStyle: TYPE_ROLE.ROW_LINE,
+              weight: look === CHIP_LOOK.SEND ? "semibold" : "regular",
+            }),
+            foregroundStyle(smallChipInk(look, colors)),
+            lineLimit(1),
+            fixedSize(),
+            ...smallChipCapsule(look, colors),
+          ]}
+        >
+          {label}
+        </Text>
+      </HStack>
+    </SwiftUIButton>
+  );
+}
+
+function OptionChip({ label, symbol, onPress, look }: ChipProps) {
+  const colors = useColors();
+  const recommended = look === CHIP_LOOK.RECOMMENDED || look === CHIP_LOOK.PICKED;
+  const quiet = look === CHIP_LOOK.QUIET || look === CHIP_LOOK.SEND;
+
+  return (
+    <SwiftUIButton
+      {...actContent(label, symbol, "body")}
       onPress={onPress}
       modifiers={[
         buttonStyle(
           recommended ? BUTTON_LOOK.PROMINENT : quiet ? BUTTON_LOOK.PLAIN : BUTTON_LOOK.BORDERED,
         ),
         SwiftModifiers.buttonBorderShape("capsule"),
-        controlSize(size),
+        controlSize(BUTTON_SIZE.REGULAR),
         tint(recommended ? colors.ACCENT : quiet ? colors.TEXT_MUTED : colors.TEXT),
         ...(recommended ? [foregroundStyle(colors.ON_ACCENT)] : []),
         ...(recommended ? [accessibilityValue(RECOMMENDED)] : []),
@@ -256,8 +337,12 @@ export function Chip(props: ChipProps) {
   const colors = useColors();
   const { label, symbol, onPress, look = CHIP_LOOK.BORDERED } = props;
 
-  if (look === CHIP_LOOK.OPTION || look === CHIP_LOOK.RECOMMENDED || look === CHIP_LOOK.QUIET)
-    return <OptionChip {...props} />;
+  if (OPTION_LOOKS.has(look))
+    return props.size === CHIP_SIZE.SMALL ? (
+      <SmallOptionChip {...props} />
+    ) : (
+      <OptionChip {...props} />
+    );
 
   return (
     <SwiftUIButton

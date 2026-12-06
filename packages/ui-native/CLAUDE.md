@@ -515,10 +515,14 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   Slack polish, Dec 6, 2026), Inbox standing as its Needs you and New
   sections (`FeedList`'s `sections`), and Mark all as read as the panel's ✓✓
   in its bar (Dean, Dec 4, 2026). A feed card's open ask ends in its options
-  as small chips that answer in place, where the list's rows draw them
-  (`inboxActivity`'s `decide`) and they fit one line, else in one line of
-  the ask's summary; either way "Answer…" opens the thread with the whole
-  ask (`FeedAskFoot`). `Chip` is a capsule an act or a choice stands in, such as a
+  as small chips answered in place in two taps, where the list's rows draw
+  them (`inboxActivity`'s `decide`) and they fit one line, else in one line
+  of the ask's summary: a tap picks a chip, filling it in copper, and turns
+  "Answer…" into Send, a second tap on it unpicks it, and the pick stands
+  in the thread's draft (the Manager's pick, Dec 6, 2026, since an answer
+  sent cannot be taken back); each chip takes a 44 pt press however small
+  its capsule, and "Answer…" opens the thread with the whole ask
+  (`FeedAskFoot`). `Chip` is a capsule an act or a choice stands in, such as a
   pull request card's acts; `FieldChip` and `StatusChip` read a task's
   status, priority and assignee, and where handed a `FieldMenu`, open the
   system's pull-down menu of the field's values, as Reminders' fields do.

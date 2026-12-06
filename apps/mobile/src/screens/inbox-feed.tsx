@@ -1,9 +1,13 @@
 import type { ManagerChatSending } from "@repo/features/agent-view";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
-import { ANSWER_IN_THREAD, askSummaryWords, RESOLVE } from "@repo/features/inbox-ask-words";
+import {
+  ANSWER_IN_THREAD,
+  askSummaryWords,
+  INBOX_BOX_WORDS,
+  RESOLVE,
+} from "@repo/features/inbox-ask-words";
 import { INBOX_PREVIEW_TAIL, type InboxRow, inboxDigestThread } from "@repo/features/inbox-digest";
-import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
   FEED_ENTRY,
   FEED_NEED_WORDS,
@@ -111,7 +115,7 @@ import {
   useThreadsMedia,
 } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
-import { pendingThreadFile, useThreadAnswer } from "../inbox/use-thread-answer.js";
+import { pendingThreadFile, useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
 import { useWriterOpen } from "../inbox/writer-open.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { NotificationAskCard, useNotificationAsked } from "../notification-ask.js";
@@ -168,12 +172,19 @@ function FeedDecideFoot({
   }, [item, holder]);
 
   const answer = useThreadAnswer(listed, readerId);
+  const { draft } = useThreadDraft(answer);
   const recommended = recommendedLabels(decide);
+  const picked = decide.options.find(({ label }) => draft.choices.includes(label))?.label;
 
   const options = decide.options.map((option) => ({
     label: option.label,
     recommended: recommended.includes(option.label),
-    onPress: () => answer.sendAnswer({ ...EMPTY_INBOX_DRAFT, choices: [option.label] }),
+    picked: option.label === picked,
+    onPress: () =>
+      answer.onDraft((now) => ({
+        ...now,
+        choices: now.choices.includes(option.label) ? [] : [option.label],
+      })),
   }));
 
   return (
@@ -182,6 +193,11 @@ function FeedDecideFoot({
       glyph={ASK_GLYPH[decide.type]}
       act={ANSWER_IN_THREAD}
       options={options}
+      send={
+        picked === undefined
+          ? undefined
+          : { label: INBOX_BOX_WORDS.SEND, onPress: () => answer.send() }
+      }
       note={answer.note}
       onOpen={onOpenThread}
     />

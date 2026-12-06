@@ -52,6 +52,7 @@ import {
   Button as ActButton,
   BUTTON_LOOK,
   BUTTON_SIZE,
+  CHIP_LOOK,
   CHIP_SIZE,
   type ListScopes,
   ScopeControl,
@@ -67,7 +68,7 @@ import { AgentTile, FailedMark, TaskStatusMark } from "./marks.js";
 import { MetaReasonText } from "./meta-reason.js";
 import { NewAbovePill, useListNewAbove } from "./new-above.js";
 import { useServiceReached } from "./offline-read-model.js";
-import { type ChipOption, OptionChips } from "./option-chips.js";
+import { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
 import { ProblemLine } from "./problem-line.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type MessageReminded, REMINDER_MARK_TONE, ReminderMark } from "./reminder-mark.js";
@@ -856,6 +857,7 @@ export function FeedAskFoot({
   glyph,
   act,
   options,
+  send,
   note,
   onOpen,
 }: {
@@ -863,22 +865,21 @@ export function FeedAskFoot({
   readonly glyph: Glyph;
   readonly act: string;
   readonly options: readonly ChipOption[];
+  readonly send?: ChipAct | undefined;
   readonly note: string | undefined;
   readonly onOpen: () => void;
 }) {
   const press = <FeedReplyPress words={words} glyph={glyph} asks act={act} onPress={onOpen} />;
+
+  const more =
+    send === undefined ? { label: act, onPress: onOpen } : { ...send, look: CHIP_LOOK.SEND };
 
   return (
     <VStack alignment="leading" spacing={SPACE.S2}>
       {options.length === 0 ? (
         press
       ) : (
-        <OptionChips
-          options={options}
-          more={{ label: act, onPress: onOpen }}
-          fallback={press}
-          size={CHIP_SIZE.SMALL}
-        />
+        <OptionChips options={options} more={more} fallback={press} size={CHIP_SIZE.SMALL} />
       )}
       {note === undefined ? null : <AskNote words={note} />}
     </VStack>
