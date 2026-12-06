@@ -17,18 +17,18 @@ appId: dev.vespin.ios
     direction: DOWN
     timeout: 120000
     centerElement: true
-- scrollUntilVisible:
-    element:
-      id: "feed-card-composer-field"
-      below: "Merge it, the dialog looks right."
-    direction: DOWN
-    timeout: 30000
-    centerElement: true
 - repeat:
     while:
       notVisible: "space|[Dd]elete"
     times: 3
     commands:
+      - scrollUntilVisible:
+          element:
+            id: "feed-card-composer-field"
+            below: "Merge it, the dialog looks right."
+          direction: DOWN
+          timeout: 30000
+          centerElement: true
       - tapOn:
           id: "feed-card-composer-field"
           below: "Merge it, the dialog looks right."
