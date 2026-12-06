@@ -520,7 +520,8 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   of the ask's summary: a tap picks a chip, filling it in copper, and turns
   "Answer…" into Send, a second tap on it unpicks it, and the pick stands
   in the thread's draft (the Manager's pick, Dec 6, 2026, since an answer
-  sent cannot be taken back); each chip takes a 44 pt press however small
+  sent cannot be taken back), where Send sends the pick alone and leaves the
+  draft's note and files, which the card does not show; each chip takes a 44 pt press however small
   its capsule, and "Answer…" opens the thread with the whole ask
   (`FeedAskFoot`). `Chip` is a capsule an act or a choice stands in, such as a
   pull request card's acts; `FieldChip` and `StatusChip` read a task's

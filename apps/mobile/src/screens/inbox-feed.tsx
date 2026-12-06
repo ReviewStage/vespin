@@ -8,6 +8,7 @@ import {
   RESOLVE,
 } from "@repo/features/inbox-ask-words";
 import { INBOX_PREVIEW_TAIL, type InboxRow, inboxDigestThread } from "@repo/features/inbox-digest";
+import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
   FEED_ENTRY,
   FEED_NEED_WORDS,
@@ -197,7 +198,13 @@ function FeedDecideFoot({
       send={
         picked === undefined
           ? undefined
-          : { label: INBOX_BOX_WORDS.SEND, onPress: () => answer.send() }
+          : {
+              label: INBOX_BOX_WORDS.SEND,
+              onPress: () => {
+                if (answer.sendAnswer({ ...EMPTY_INBOX_DRAFT, choices: [picked] }))
+                  answer.onDraft((now) => ({ ...now, choices: [] }));
+              },
+            }
       }
       note={answer.note}
       onOpen={onOpenThread}
