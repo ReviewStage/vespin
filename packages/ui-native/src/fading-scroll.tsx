@@ -11,6 +11,16 @@ const SCROLL_END_SLACK = 1;
 
 type RowOverflow = { readonly before: boolean; readonly after: boolean };
 
+type FadeInset = { readonly leading: number; readonly trailing: number };
+
+const NO_INSET: FadeInset = { leading: 0, trailing: 0 };
+
+function MaskGap({ width }: { readonly width: number }) {
+  if (width === 0) return null;
+
+  return <Rectangle modifiers={[frame({ width }), foregroundStyle(MASK_INK.HIDDEN)]} />;
+}
+
 function EdgeFade({ toward }: { readonly toward: "leading" | "trailing" }) {
   const ends = [MASK_INK.SHOWN, MASK_INK.HIDDEN];
 
@@ -31,9 +41,11 @@ function EdgeFade({ toward }: { readonly toward: "leading" | "trailing" }) {
 
 export function FadingScroll({
   modifiers = [],
+  inset = NO_INSET,
   children,
 }: {
   readonly modifiers?: ComponentProps<typeof ScrollView>["modifiers"];
+  readonly inset?: FadeInset | undefined;
   readonly children: ReactNode;
 }) {
   const [overflow, setOverflow] = useState<RowOverflow>({ before: false, after: false });
@@ -55,9 +67,19 @@ export function FadingScroll({
       </ScrollView>
       <Mask.Content>
         <HStack spacing={0}>
-          {overflow.before ? <EdgeFade toward="leading" /> : null}
+          {overflow.before ? (
+            <>
+              <MaskGap width={inset.leading} />
+              <EdgeFade toward="leading" />
+            </>
+          ) : null}
           <Rectangle modifiers={[foregroundStyle(MASK_INK.SHOWN)]} />
-          {overflow.after ? <EdgeFade toward="trailing" /> : null}
+          {overflow.after ? (
+            <>
+              <EdgeFade toward="trailing" />
+              <MaskGap width={inset.trailing} />
+            </>
+          ) : null}
         </HStack>
       </Mask.Content>
     </Mask>

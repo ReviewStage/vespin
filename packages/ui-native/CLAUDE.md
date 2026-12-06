@@ -120,9 +120,10 @@ builds a control of its own.
   page), a cloud agent's ports ("Ports", or "Sharing 3000" in copper while
   one is shared, opening the sheet of its ports), and its queue ("2 queued", opening its `QueuedLines`, with Steer
   and Delete, under the row, held open while one is edited), the row
-  scrolling sideways where it outruns the column, inside the pill's own
-  edges (`BAR_MARGIN`), so its first and last capsules stand flush with
-  the glass under them; and its head, inside the same glass,
+  scrolling sideways where it outruns the column, starting flush with the
+  pill under it and fading out by the pill's own edges (`FadingScroll`'s
+  `inset`), while its scroll still reaches the screen's edge so no glass
+  edge or shadow is clipped (#11225); and its head, inside the same glass,
   holds a thread's open ask (its `ChoiceList`, `StepList`, or
   `AnswerFields`), as the panel's box holds an ask's controls as its body
   over the field, an agent's
