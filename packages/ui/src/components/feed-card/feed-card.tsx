@@ -78,7 +78,7 @@ export function FeedCard({
 }): React.JSX.Element {
   return (
     <FeedCardFrame
-      washed={need !== undefined || reminder !== undefined}
+      washed={reminder !== undefined}
       current={current}
       head={
         <>
