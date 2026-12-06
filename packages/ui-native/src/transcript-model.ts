@@ -1949,20 +1949,29 @@ function joinsRun(last: SaidItem, next: SaidItem): boolean {
   return next.at >= last.at && next.at - last.at <= RUN_REACH_MS;
 }
 
+function crossesDay(last: number | undefined, next: number | undefined): boolean {
+  return last !== undefined && next !== undefined && !sameDay(last, next);
+}
+
 function inRuns(
   items: readonly TranscriptItem[],
   now: number,
   chatRuns: ReadonlyMap<string, ChatRunPlace> | undefined,
 ): readonly TranscriptItem[] {
+  let lastAt: number | undefined;
+
   const timed = items.map((item, index): TranscriptItem => {
     if (item.kind !== TRANSCRIPT_ITEM.SAID) return item;
 
     const before = items[index - 1];
 
-    const joinsAbove =
+    const runs =
       chatRuns === undefined
         ? before?.kind === TRANSCRIPT_ITEM.SAID && joinsRun(before, item)
         : chatRuns.get(item.place.message)?.opens === false;
+
+    const joinsAbove = runs && !crossesDay(lastAt, item.at);
+    lastAt = item.at ?? lastAt;
 
     const stamp = !joinsAbove && item.at !== undefined ? timeOfDayText(item.at) : undefined;
 
@@ -2872,6 +2881,7 @@ export function managerChatItems(
     first !== undefined &&
     first !== fresh &&
     !gaps.over.has(first.message.id) &&
+    first.message.slackMirrored !== true &&
     first.message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
 
   const runs = new Map<string, ChatRunPlace>([

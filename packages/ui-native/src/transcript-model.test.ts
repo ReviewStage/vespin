@@ -194,36 +194,66 @@ describe("a Manager's chat read by its own messages", () => {
   });
 });
 
+const GREETING = "Hi, I'm your Chief of Staff.";
+
+function headsDrawn(
+  newestFirst: readonly ManagerChatLiveMessage[],
+  greeting: string | undefined,
+): readonly string[] {
+  const view = managerChatView(newestFirst, [], { running: undefined });
+
+  const items = managerChatItems(view, [], {
+    writing: false,
+    readerId: undefined,
+    toggles: { folds: new Map(), calls: new Set(), thoughts: new Map(), liveWork: false },
+    now: new Date(2026, 11, 6, 12, 0).getTime(),
+    pullRequests: [],
+    greeting,
+  });
+
+  return items.map((item) => {
+    if (item.kind === TRANSCRIPT_ITEM.RULE) return item.words;
+
+    if (item.kind !== TRANSCRIPT_ITEM.SAID) return item.kind;
+
+    return item.stamp?.replace(/\s/gu, " ") ?? "joined";
+  });
+}
+
 describe("a Manager's chat parted by day", () => {
   it("heads the Chief's greeting with its first message's time, joins that message under it, and opens each day with one rule", () => {
     const wednesday = new Date(2026, 11, 2, 11, 34).getTime();
     const sunday = new Date(2026, 11, 6, 9, 31).getTime();
 
-    const messages = [
-      { ...said(3), createdAt: sunday + 60_000 },
-      { ...said(2), createdAt: sunday },
-      { ...said(1), createdAt: wednesday },
-    ];
-
-    const view = managerChatView(messages, [], { running: undefined });
-
-    const items = managerChatItems(view, [], {
-      writing: false,
-      readerId: undefined,
-      toggles: { folds: new Map(), calls: new Set(), thoughts: new Map(), liveWork: false },
-      now: new Date(2026, 11, 6, 12, 0).getTime(),
-      pullRequests: [],
-      greeting: "Hi, I'm your Chief of Staff.",
-    });
-
-    const drawn = items.map((item) => {
-      if (item.kind === TRANSCRIPT_ITEM.RULE) return item.words;
-
-      if (item.kind !== TRANSCRIPT_ITEM.SAID) return item.kind;
-
-      return item.stamp?.replace(/\s/gu, " ") ?? "joined";
-    });
+    const drawn = headsDrawn(
+      [
+        { ...said(3), createdAt: sunday + 60_000 },
+        { ...said(2), createdAt: sunday },
+        { ...said(1), createdAt: wednesday },
+      ],
+      GREETING,
+    );
 
     expect(drawn).toEqual(["Wednesday, Dec 2", "11:34 AM", "joined", "Today", "9:31 AM", "joined"]);
+  });
+
+  it("opens a new day's first message with its own head and rule, even a minute after the same writer's last", () => {
+    const drawn = headsDrawn(
+      [
+        { ...said(2), createdAt: new Date(2026, 11, 6, 0, 1).getTime() },
+        { ...said(1), createdAt: new Date(2026, 11, 5, 23, 58).getTime() },
+      ],
+      undefined,
+    );
+
+    expect(drawn).toEqual(["Yesterday", "11:58 PM", "Today", "12:01 AM"]);
+  });
+
+  it("keeps a first message mirrored from Slack under its own head beside the greeting", () => {
+    const at = new Date(2026, 11, 6, 9, 31).getTime();
+
+    const drawn = headsDrawn([{ ...said(1), createdAt: at, slackMirrored: true }], GREETING);
+
+    expect(drawn).toEqual(["Today", "9:31 AM", "9:31 AM"]);
   });
 });
