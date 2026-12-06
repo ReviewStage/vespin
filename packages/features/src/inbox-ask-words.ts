@@ -3,6 +3,8 @@ import { PRODUCT_NAME } from "./product-name.js";
 
 const PART = " · ";
 
+const SUMMARY_NAMES_MOST = 4;
+
 export function askHeadWords(
   ask: InboxAsk | InboxAskRead,
   ticked: readonly number[] | undefined,
@@ -38,8 +40,11 @@ function askNames(ask: InboxAsk | InboxAskRead): readonly string[] {
 export function askSummaryWords(ask: InboxAsk | InboxAskRead): string {
   const head = askHeadWords(ask, undefined);
   const names = askNames(ask);
+  const shown = names.slice(0, SUMMARY_NAMES_MOST);
+  const rest = names.length - shown.length;
+  const more = rest === 0 ? [] : [`${rest} more`];
 
-  return names.length === 0 ? head : `${head}${PART}${names.join(", ")}`;
+  return names.length === 0 ? head : `${head}${PART}${[...shown, ...more].join(", ")}`;
 }
 
 export const WRITE_AN_ANSWER = "Write an answer";

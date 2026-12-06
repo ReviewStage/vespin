@@ -1096,6 +1096,34 @@ function useSteadyMarkAll(markAll: () => void, disabled: boolean): BarAction {
   );
 }
 
+function feedScopesOf(
+  look: ScopeLook,
+  view: FeedView,
+  counted: number,
+  chooseView: (view: FeedView) => void,
+): ListScopes {
+  const counts = {
+    [FEED_VIEW.INBOX]: counted,
+    [FEED_VIEW.ALL]: undefined,
+  } as const satisfies Record<FeedView, number | undefined>;
+
+  const viewWords = {
+    [FEED_VIEW.INBOX]: INBOX_FEED_WORDS.INBOX,
+    [FEED_VIEW.ALL]: INBOX_FEED_WORDS.ALL,
+  } as const satisfies Record<FeedView, string>;
+
+  return {
+    label: INBOX_FEED_WORDS.LIST,
+    look,
+    scopes: Object.values(FEED_VIEW).map((each) => ({
+      label: viewWords[each],
+      count: counts[each],
+      selected: each === view,
+      onPress: () => chooseView(each),
+    })),
+  };
+}
+
 function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
   const { view, chooseView } = held.feedView;
   const shown = useInboxFeed(view, held.agent);
@@ -1138,26 +1166,10 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
     shown.layRead();
   };
 
-  const counts = {
-    [FEED_VIEW.INBOX]: shown.counted,
-    [FEED_VIEW.ALL]: undefined,
-  } as const satisfies Record<FeedView, number | undefined>;
-
-  const viewWords = {
-    [FEED_VIEW.INBOX]: INBOX_FEED_WORDS.INBOX,
-    [FEED_VIEW.ALL]: INBOX_FEED_WORDS.ALL,
-  } as const satisfies Record<FeedView, string>;
-
-  const scopes: ListScopes = {
-    label: INBOX_FEED_WORDS.LIST,
-    look,
-    scopes: Object.values(FEED_VIEW).map((each) => ({
-      label: viewWords[each],
-      count: counts[each],
-      selected: each === view,
-      onPress: () => chooseView(each),
-    })),
-  };
+  const scopes = useMemo(
+    () => feedScopesOf(look, view, shown.counted, chooseView),
+    [look, view, shown.counted, chooseView],
+  );
 
   const markAllAct = useSteadyMarkAll(markAll, shown.unread.length === 0);
 
