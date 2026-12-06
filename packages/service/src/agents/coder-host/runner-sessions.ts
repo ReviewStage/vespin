@@ -56,6 +56,7 @@ import {
   waitingRunnerFiles,
   withdrawRunnerLine,
 } from "@repo/database/models/runner-line-store";
+import { taskKeyOfAgent } from "@repo/database/models/task-number-store";
 import { turnAwaitedByLine } from "@repo/database/models/turn-state";
 import {
   listWorkspaceVariables,
@@ -122,6 +123,8 @@ import {
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import { agentSpanAttributes, sentryRunnerTrace } from "../../observability/sentry.js";
+import { PageLinks } from "../../pages/page-links.js";
+import { previewNameOf, previewOrigin } from "../../previews/preview-links.js";
 import { agentSandboxName, agentSandboxOf } from "../agent-sandbox-open.js";
 import { writtenFileLine, writtenTextLine } from "../attached-files.js";
 import {
@@ -248,6 +251,10 @@ export interface HarnessLaunch {
 export interface HarnessAhead {
   readonly lines: readonly InputLine[];
 }
+
+const PREVIEW_ORIGIN_VARIABLE = "VESPIN_PREVIEW_ORIGIN";
+
+const NO_ENVIRONMENT: Readonly<Record<string, string>> = {};
 
 const FINGERPRINT_CHARS = 32;
 
@@ -545,15 +552,43 @@ function recordOf(found: FoundPlace, userId: string, agentId: string) {
   return { machine: found.machine, session: found.session, name: found.name, userId, agentId };
 }
 
-export function workspaceEnvironmentOf(agent: Agent, machine: AgentMachineKind) {
+function sealedEnvironmentOf(agent: Agent) {
   return Effect.gen(function* () {
-    if (machine !== AGENT_MACHINE.VERCEL) return {};
     const keys = (yield* HostedEnvironment).providerKeyEncryptionKeys;
     const ring = keys === undefined ? undefined : parseKeyRing(keys);
 
     if (ring === undefined || Result.isFailure(ring)) return {};
 
     return yield* openWorkspaceEnvironment(ring.success, agent.organizationId);
+  });
+}
+
+function previewEnvironmentOf(agent: Agent) {
+  return Effect.gen(function* () {
+    const sandbox = Option.getOrUndefined(yield* Effect.serviceOption(PageLinks))?.sandbox;
+
+    if (sandbox === undefined) return NO_ENVIRONMENT;
+    const key = yield* taskKeyOfAgent(agent.userId, agent.id);
+
+    return Option.match(key, {
+      onNone: () => NO_ENVIRONMENT,
+      onSome: ({ slug, number }) => ({
+        [PREVIEW_ORIGIN_VARIABLE]: previewOrigin(sandbox, previewNameOf(slug, number, agent.id)),
+      }),
+    });
+  });
+}
+
+export function workspaceEnvironmentOf(agent: Agent, machine: AgentMachineKind) {
+  return Effect.gen(function* () {
+    if (machine !== AGENT_MACHINE.VERCEL) return NO_ENVIRONMENT;
+
+    const [sealed, preview] = yield* Effect.all(
+      [sealedEnvironmentOf(agent), previewEnvironmentOf(agent)],
+      { concurrency: "unbounded" },
+    );
+
+    return { ...sealed, ...preview };
   });
 }
 

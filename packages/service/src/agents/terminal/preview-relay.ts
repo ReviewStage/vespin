@@ -16,6 +16,8 @@ export const STARTING_HEADER = "x-vespin-preview-starting";
 
 export const NOT_RUNNING_HEADER = "x-vespin-preview-not-running";
 
+export const PREVIEW_ORIGIN_HEADER = "x-vespin-preview-origin";
+
 const RELAY_SOURCE = `"use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -87,9 +89,20 @@ else {
   restore(kept);
 }
 const host = "localhost:" + port;
+const headersOf = (raw) => {
+  const named = raw.findIndex((name, at) => at % 2 === 0 && name.toLowerCase() === "${PREVIEW_ORIGIN_HEADER}");
+  let origin;
+  try { origin = named < 0 ? undefined : new URL(raw[named + 1]); } catch {}
+  const replaced = new Set(["host", "${PREVIEW_ORIGIN_HEADER}", ...(origin ? ["x-forwarded-host", "x-forwarded-proto"] : [])]);
+  const kept = [];
+  for (let at = 0; at < raw.length; at += 2) if (!replaced.has(raw[at].toLowerCase())) kept.push(raw[at], raw[at + 1]);
+  kept.push("Host", host);
+  if (origin) kept.push("X-Forwarded-Host", origin.host, "X-Forwarded-Proto", origin.protocol.slice(0, -1));
+  return kept;
+};
 const server = http.createServer((req, res) => {
   const upstream = http.request(
-    { host: "127.0.0.1", port, method: req.method, path: req.url, headers: { ...req.headers, host } },
+    { host: "127.0.0.1", port, method: req.method, path: req.url, headers: headersOf(req.rawHeaders) },
     (answer) => { res.writeHead(answer.statusCode, answer.rawHeaders); pipeline(answer, res, () => {}); },
   );
   upstream.on("error", (error) => {
@@ -104,10 +117,8 @@ const server = http.createServer((req, res) => {
 server.on("upgrade", (req, socket, head) => {
   const upstream = net.connect(port, "127.0.0.1", () => {
     const lines = [req.method + " " + req.url + " HTTP/1.1"];
-    for (let i = 0; i < req.rawHeaders.length; i += 2) {
-      const name = req.rawHeaders[i];
-      lines.push(name + ": " + (name.toLowerCase() === "host" ? host : req.rawHeaders[i + 1]));
-    }
+    const headers = headersOf(req.rawHeaders);
+    for (let at = 0; at < headers.length; at += 2) lines.push(headers[at] + ": " + headers[at + 1]);
     upstream.write(lines.join("\\r\\n") + "\\r\\n\\r\\n");
     if (head.length > 0) upstream.write(head);
     upstream.pipe(socket);
