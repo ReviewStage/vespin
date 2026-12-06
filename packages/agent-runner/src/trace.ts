@@ -1,8 +1,16 @@
 import * as Sentry from "@sentry/node";
-import { Context, Effect, type Scope } from "effect";
+import { Context, Effect, Schema, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import type { Harness, RunnerMessage, RunnerTrace } from "./protocol.js";
+import {
+  GEMINI_EVENT,
+  GEMINI_SESSION_UPDATE,
+  GEMINI_UPDATE,
+  type GeminiNotification,
+  type Harness,
+  type RunnerMessage,
+  type RunnerTrace,
+} from "./protocol.js";
 
 export const RUNNER_SPAN = {
   STARTUP: "runner/startup",
@@ -11,6 +19,7 @@ export const RUNNER_SPAN = {
   CLI: "runner/cli",
   HANDSHAKE: "runner/handshake",
   FIRST_REQUEST: "runner/firstRequest",
+  FIRST_CHUNK: "runner/firstChunk",
 } as const;
 
 type RunnerSpan = (typeof RUNNER_SPAN)[keyof typeof RUNNER_SPAN];
@@ -30,6 +39,20 @@ const CLAUDE_REQUESTING = "requesting";
 
 const CODEX_TURN_STARTED = "turn/started";
 
+const isGeminiModelOutput = Schema.is(
+  Schema.Struct({
+    sessionUpdate: Schema.Literals([
+      GEMINI_UPDATE.AGENT_THOUGHT_CHUNK,
+      GEMINI_UPDATE.AGENT_MESSAGE_CHUNK,
+      GEMINI_UPDATE.TOOL_CALL,
+    ]),
+  }),
+);
+
+const SPAN_STATUS_ERROR = 2;
+
+const PROMPT_UNANSWERED = "the prompt ended before the model streamed";
+
 export interface LaunchTrace {
   readonly traced: <A, E, R>(
     effect: Effect.Effect<A, E, R>,
@@ -40,6 +63,7 @@ export interface LaunchTrace {
     effect: Effect.Effect<A, E, R>,
   ) => Effect.Effect<A, E, R>;
   readonly taken: Effect.Effect<void>;
+  readonly prompted: Effect.Effect<void>;
   readonly observe: (message: RunnerMessage) => Effect.Effect<void>;
 }
 
@@ -48,6 +72,7 @@ const UNTRACED: LaunchTrace = {
   headers: {},
   step: (_name, effect) => effect,
   taken: Effect.void,
+  prompted: Effect.void,
   observe: () => Effect.void,
 };
 
@@ -105,7 +130,21 @@ const loadedProfiler: Effect.Effect<ProfilingNode | undefined> = Effect.flatMap(
   ),
 );
 
+function isGeminiNotification(message: RunnerMessage): message is GeminiNotification {
+  return "method" in message && message.method === GEMINI_SESSION_UPDATE;
+}
+
+function isModelOutput(message: RunnerMessage): boolean {
+  return isGeminiNotification(message) && isGeminiModelOutput(message.params.update);
+}
+
+function isPromptEnded(message: RunnerMessage): boolean {
+  return "type" in message && message.type === GEMINI_EVENT.PROMPT_ENDED;
+}
+
 function isModelRequest(message: RunnerMessage): boolean {
+  if (isGeminiNotification(message)) return isGeminiModelOutput(message.params.update);
+
   if ("method" in message) return message.method === CODEX_TURN_STARTED;
 
   return (
@@ -120,6 +159,7 @@ interface Startup {
   readonly attributes: Readonly<Record<string, string>>;
   firstRequest: Sentry.Span | undefined;
   requested: boolean;
+  prompt: Sentry.Span | undefined;
 }
 
 function childSpan(
@@ -141,13 +181,42 @@ function endStartup(startup: Startup): void {
   startup.span.end();
 }
 
-function observed(startup: Startup, message: RunnerMessage): boolean {
+function endPrompt(startup: Startup): void {
+  startup.prompt?.end();
+  startup.prompt = undefined;
+}
+
+function startedRequest(startup: Startup, message: RunnerMessage): boolean {
   if (startup.firstRequest === undefined || startup.requested || !isModelRequest(message))
     return false;
   startup.requested = true;
   endStartup(startup);
 
   return true;
+}
+
+function answeredPrompt(startup: Startup, message: RunnerMessage): boolean {
+  const { prompt } = startup;
+
+  if (prompt === undefined) return false;
+
+  if (isModelOutput(message)) {
+    endPrompt(startup);
+
+    return true;
+  }
+
+  if (!isPromptEnded(message)) return false;
+  prompt.setStatus({ code: SPAN_STATUS_ERROR, message: PROMPT_UNANSWERED });
+  endPrompt(startup);
+
+  return true;
+}
+
+function observed(startup: Startup, message: RunnerMessage): boolean {
+  const answered = answeredPrompt(startup, message);
+
+  return startedRequest(startup, message) || answered;
 }
 
 function begunStartup(
@@ -181,6 +250,7 @@ function begunStartup(
     attributes,
     firstRequest: undefined,
     requested: false,
+    prompt: undefined,
   };
 
   childSpan(startup, RUNNER_SPAN.CONFIG, span, processStart).end();
@@ -221,6 +291,15 @@ function tracedLaunch(startup: Startup): LaunchTrace {
       if (startup.firstRequest !== undefined) return;
       startup.firstRequest = childSpan(startup, RUNNER_SPAN.FIRST_REQUEST);
     }),
+    prompted: Effect.sync(() => {
+      endPrompt(startup);
+      startup.prompt = Sentry.startInactiveSpan({
+        name: RUNNER_SPAN.FIRST_CHUNK,
+        parentSpan: startup.span,
+        attributes: startup.attributes,
+        forceTransaction: true,
+      });
+    }),
     observe: (message) =>
       Effect.suspend(() =>
         observed(startup, message) ? Effect.asVoid(Effect.forkDetach(flushed)) : Effect.void,
@@ -239,7 +318,10 @@ export const launchTrace = (
           Effect.map(loadedProfiler, (profiling) => begunStartup(trace, harness, profiling)),
           (startup) =>
             Effect.andThen(
-              Effect.sync(() => endStartup(startup)),
+              Effect.sync(() => {
+                endPrompt(startup);
+                endStartup(startup);
+              }),
               flushed,
             ),
         ),
