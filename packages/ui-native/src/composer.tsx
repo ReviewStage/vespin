@@ -564,9 +564,7 @@ function SendButton({
     );
   }
 
-  if (held) return <DisabledSend />;
-
-  if (empty) return null;
+  if (empty || held) return <DisabledSend />;
 
   if (onSend === undefined) return <RoundSpinner label={SPINNER_WORDS.WAITING} />;
 
