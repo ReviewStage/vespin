@@ -1,10 +1,10 @@
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { useQuery } from "@tanstack/react-query";
 import { File, Paths } from "expo-file-system";
 import { useEffect } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
 import { forgetPictureFiles } from "./picture-files.js";
 import { forgetServiceFiles } from "./service-file.js";
-import { selectAccountId } from "./signed-in-account.js";
 
 const ACCOUNT_MARK = "kept-files-account";
 

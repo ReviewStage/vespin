@@ -13,6 +13,7 @@ import {
   picturePathOf,
 } from "@repo/features/picture-source-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import {
   PICTURE_CACHE,
   type PictureById,
@@ -37,7 +38,6 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
 import { pictureFile } from "./picture-files.js";
 import { usePictureShownCount } from "./picture-shown.js";
-import { selectAccountId } from "./signed-in-account.js";
 
 const PICTURE_QUERY = "picture-source";
 

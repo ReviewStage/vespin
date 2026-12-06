@@ -47,6 +47,7 @@ import type {
 } from "@repo/host/app-state";
 import {
   type FollowedAgent,
+  selectAccountId,
   selectManagerChat,
   selectManagerChatThread,
   selectTranscript,
@@ -74,7 +75,6 @@ import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
 import { type PictureShown, usePictureShownCount } from "../picture-shown.js";
 import { serviceFile } from "../service-file.js";
-import { selectAccountId } from "../signed-in-account.js";
 import { useAgentPullRequestRow, useAgentRow } from "../tasks/task-windows.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { sendAgentPin } from "./agent-pins-drawn.js";

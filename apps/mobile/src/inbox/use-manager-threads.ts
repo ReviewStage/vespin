@@ -3,7 +3,7 @@ import type {
   ManagerThreadView,
 } from "@repo/features/manager-threads-live";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectManagerThreads } from "@repo/host/app-state-reads";
+import { selectAccountId, selectManagerThreads } from "@repo/host/app-state-reads";
 import { type HeldStanding, heldValue } from "@repo/host/held-read";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -11,7 +11,6 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
-import { selectAccountId } from "../signed-in-account.js";
 
 export interface ManagerThreadsHeld {
   readonly page: ManagerThreadsPageView | undefined;

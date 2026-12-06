@@ -18,6 +18,7 @@ import {
 } from "@repo/features/inbox-feed-model";
 import { agentInboxGroups, type InboxAnyHolder } from "@repo/features/inbox-list-model";
 import { ACT_KIND } from "@repo/host/acts";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldStanding, inboxFeedStanding } from "@repo/host/held-read";
 import { INBOX_REACH, INBOX_WHOLE, type InboxReach } from "@repo/host/inbox-rows";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
@@ -28,7 +29,6 @@ import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { useAwayFromFront } from "../away-from-front.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { selectAccountId } from "../signed-in-account.js";
 import { useAgentRow, useAgentWindow } from "../tasks/task-windows.js";
 import { useChosenInbox } from "./inbox-groups.js";
 import { useInboxShown } from "./inbox-shown.js";

@@ -1,8 +1,8 @@
 import type { FollowedAgent } from "@repo/host/app-state-reads";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { selectAccountId } from "../signed-in-account.js";
 
 const HAND_LIFE_MILLIS = 3000;
 

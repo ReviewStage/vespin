@@ -27,6 +27,7 @@ import {
 } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
@@ -39,7 +40,6 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
-import { selectAccountId } from "../signed-in-account.js";
 import { useAgentWindowRead } from "../tasks/task-windows.js";
 import { runsOnOf } from "../tasks/use-start.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";

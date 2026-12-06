@@ -14,6 +14,7 @@ import { NO_TASK_SECTIONS } from "@repo/features/task-sections-model";
 import { foldsPressed } from "@repo/features/view-choice-folds";
 import { isManager } from "@repo/features/workspace-managers-model";
 import type { AppStateSnapshot } from "@repo/host/app-state";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { type HeldValue, heldValue, useHeldValue } from "@repo/ui-native";
@@ -30,7 +31,6 @@ import {
 import { useDeviceFold } from "../device-folds.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { SIDEBAR_FOLD } from "../sidebar-folds.js";
-import { selectAccountId } from "../signed-in-account.js";
 import { useDrawnSections } from "../tasks/sidebar-drawn.js";
 import {
   useAgentPullRequestsOf,
