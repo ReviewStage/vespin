@@ -14,10 +14,12 @@ import {
   STEP_START_PART,
   settledToolPart,
   TURN_FAILURE,
+  type TurnFailure,
   toolPartType,
   UI_PART_STATE,
   UI_PART_TYPE,
 } from "@repo/features/turn-run";
+import { sessionKey } from "@repo/runtime/vocabulary";
 import {
   type AgentMessageMetadata,
   type AppLineMetadata,
@@ -178,6 +180,7 @@ export interface SettledAgentTurn {
   readonly failure: string | null;
   readonly ranMs: number;
   readonly switchPending?: boolean;
+  readonly handOverRefused?: true;
 }
 
 export class SettledTurnListener extends Context.Service<
@@ -416,6 +419,12 @@ type AwaitingLineTake =
 
 const AWAITING_LINE_DISPATCH_DEADLINE = Duration.seconds(30);
 
+export interface LineRefused {
+  readonly refused: { readonly failure: TurnFailure; readonly failureDetail: string };
+}
+
+export type LineDispatched = boolean | LineRefused;
+
 type AwaitingLineTaken = Result.Result<readonly string[], typeof NO_CONVERSATION | typeof NO_TURN>;
 
 export interface StoreWriter {
@@ -429,7 +438,7 @@ export interface StoreWriter {
   writeAwaitingLine(
     target: ConversationTarget,
     line: AwaitingLineWrite,
-    dispatch: Effect.Effect<boolean>,
+    dispatch: Effect.Effect<LineDispatched>,
   ): Write<AwaitingLineWritten>;
   takeAwaitingLine(target: ConversationTarget, take: AwaitingLineTake): Write<AwaitingLineTaken>;
   recordVoiceLine(target: ConversationTarget, line: VoiceLineWrite): Write<VoiceLineWritten>;
@@ -1816,10 +1825,10 @@ function coalescedRun<Row extends { readonly parts: Parts }>(
   return [];
 }
 
-function dispatchedWithinDeadline(
-  dispatch: Effect.Effect<boolean>,
+function dispatchedWithinDeadline<A extends LineDispatched>(
+  dispatch: Effect.Effect<A>,
   conversationId: string,
-): Effect.Effect<boolean> {
+): Effect.Effect<A | false> {
   return Effect.gen(function* () {
     const running = yield* Effect.forkDetach(dispatch);
 
@@ -2233,6 +2242,17 @@ const markLineWithdrawn = SqlSchema.void({
     ),
 });
 
+function refusalKept(
+  dispatched: LineDispatched,
+  claimed: { readonly queuedTurnId: string | undefined; readonly adopted?: readonly string[] },
+): { readonly turnId: string; readonly refused: LineRefused["refused"] } | undefined {
+  if (dispatched === true || dispatched === false) return undefined;
+
+  if (claimed.adopted !== undefined || claimed.queuedTurnId === undefined) return undefined;
+
+  return { turnId: claimed.queuedTurnId, refused: dispatched.refused };
+}
+
 function recordedLine(
   target: ConversationTarget,
   claimed: {
@@ -2242,7 +2262,7 @@ function recordedLine(
     readonly adopted?: readonly string[];
     readonly chat?: AwaitingChatMessage;
   },
-  taken: boolean,
+  kept: boolean,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     recordedWithinExpiry(
@@ -2250,7 +2270,7 @@ function recordedLine(
         Effect.gen(function* () {
           yield* releaseDispatchClaim(target.conversationId, claimed.claim);
 
-          if (taken) return;
+          if (kept) return;
 
           if (claimed.adopted !== undefined) {
             yield* releaseCallerLines({
@@ -2779,10 +2799,52 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
     });
   }
 
+  function refusedTurnEnded(
+    target: ConversationTarget,
+    turnId: string,
+    refused: LineRefused["refused"],
+  ): Write<boolean> {
+    return Effect.gen(function* () {
+      const ended = yield* locked<StoreWriteResult>(
+        target,
+        (context) =>
+          Effect.tap(
+            consume(context, {
+              kind: RUN_EVENT.TURN_ENDED,
+              conversationId: sessionKey(target.conversationId),
+              turnId,
+              sequence: 1,
+              status: RUN_STATUS.FAILED,
+              ...refused,
+              responseIds: [],
+              at: context.now.getTime(),
+            }),
+            () =>
+              Effect.sync(() => {
+                const at = context.settled.findIndex((each) => each.turnId === turnId);
+                const settled = context.settled[at];
+
+                if (settled !== undefined)
+                  context.settled[at] = { ...settled, handOverRefused: true };
+              }),
+          ),
+        () => Result.fail(NO_CONVERSATION),
+      );
+
+      if (Result.isSuccess(ended)) return true;
+
+      yield* Effect.logWarning(
+        `a refused line's turn was not failed, so the line is withdrawn: ${ended.failure.refusal}`,
+      ).pipe(Effect.annotateLogs({ conversationId: target.conversationId, turnId }));
+
+      return false;
+    });
+  }
+
   function dispatchedLine(
     target: ConversationTarget,
     line: AwaitingLineWrite,
-    dispatch: Effect.Effect<boolean>,
+    dispatch: Effect.Effect<LineDispatched>,
   ): Write<AwaitingLineWritten> {
     return Effect.gen(function* () {
       const claimed = yield* waitingOutDispatchClaim(target.conversationId, (place) =>
@@ -2807,15 +2869,25 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
 
       if (!("claim" in written)) return Result.succeed(Option.some(written));
 
-      const taken = yield* dispatchedWithinDeadline(dispatch, target.conversationId).pipe(
+      const dispatched = yield* dispatchedWithinDeadline(dispatch, target.conversationId).pipe(
         Effect.tapCause(() =>
           Effect.ignore(releaseDispatchClaim(target.conversationId, written.claim)),
         ),
       );
 
-      yield* recordedLine(target, written, taken);
+      const refusal = refusalKept(dispatched, written);
 
-      if (!taken) return Result.succeed(Option.none());
+      const kept =
+        refusal !== undefined &&
+        (yield* refusedTurnEnded(target, refusal.turnId, refusal.refused).pipe(
+          Effect.tapCause(() =>
+            Effect.ignore(releaseDispatchClaim(target.conversationId, written.claim)),
+          ),
+        ));
+
+      yield* recordedLine(target, written, dispatched === true || kept);
+
+      if (dispatched !== true) return Result.succeed(Option.none());
 
       if (written.queuedTurnId !== undefined) {
         yield* queuedAfterCommit([{ ...target, turnId: written.queuedTurnId }]);
