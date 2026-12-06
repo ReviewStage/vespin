@@ -1,17 +1,26 @@
 import type { BillingActivityAnswer, BillingTokensAnswer } from "@repo/features/billing-wire";
+import { modelLabel } from "@repo/features/model-label";
 import { formatCompact, formatCount, formatPercent } from "@repo/features/number-format";
 import { formatMonth } from "@repo/features/time-format";
-import { SettingsSection } from "@repo/ui";
+import { SettingsBlock, SettingsSection } from "@repo/ui";
 import { formatTrendMove } from "@repo/ui/admin-format";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { AdminSection, STAT_LAYOUT, StatCards, type StatSpec } from "../admin/charts/stat-card.js";
 import { billingActivityQuery, billingTokensQuery } from "../billing.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
-import { MonthSelectRow, MonthSelectRowSkeleton } from "./usage-by-day.js";
+import {
+  DayStackChart,
+  DayStackChartSkeleton,
+  MonthSelectRow,
+  MonthSelectRowSkeleton,
+} from "./usage-by-day.js";
 
 const WORDS = {
   CAPTION: "The month every section below reads, in UTC. Activity always shows the trailing year.",
+  UNKNOWN_MODEL: "Unknown model",
+  OTHER_MODELS: "Other models",
+  NONE_THIS_MONTH: "No tokens in this month.",
   TOKENS: "Tokens",
   AGENTS_STARTED: "Coding agents started",
   PULL_REQUESTS_MERGED: "Pull requests merged",
@@ -154,6 +163,39 @@ function usePriorFigures(
   };
 }
 
+function modelName(model: string | null): string {
+  return model === null ? WORDS.UNKNOWN_MODEL : modelLabel(model);
+}
+
+function TokensByDay({ answer }: { answer: BillingTokensAnswer }): React.JSX.Element {
+  return (
+    <SettingsSection>
+      <SettingsBlock>
+        <DayStackChart
+          month={answer.month}
+          generatedAt={answer.generatedAt}
+          entries={answer.days.map((row) => ({ day: row.day, key: row.model, value: row.tokens }))}
+          nameOf={modelName}
+          restLabel={WORDS.OTHER_MODELS}
+          emptyWords={WORDS.NONE_THIS_MONTH}
+          tick={formatCompact}
+          valueFormatter={formatCount}
+        />
+      </SettingsBlock>
+    </SettingsSection>
+  );
+}
+
+function TokensByDaySkeleton(): React.JSX.Element {
+  return (
+    <SettingsSection>
+      <SettingsBlock>
+        <DayStackChartSkeleton />
+      </SettingsBlock>
+    </SettingsSection>
+  );
+}
+
 export function UsageOverview({
   workspaceId,
   month,
@@ -183,6 +225,7 @@ export function UsageOverview({
         <MonthSelectRow month={answer.month} months={answer.months} onMonth={onMonth} />
       </SettingsSection>
       <OverviewTiles overview={overview} />
+      <TokensByDay answer={answer} />
     </>
   );
 }
@@ -194,6 +237,7 @@ export function UsageOverviewSkeleton(): React.JSX.Element {
         <MonthSelectRowSkeleton label={WORDS.READING} />
       </SettingsSection>
       <OverviewTiles overview={undefined} />
+      <TokensByDaySkeleton />
     </>
   );
 }

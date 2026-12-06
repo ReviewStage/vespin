@@ -15,9 +15,9 @@ import { billingTokensQuery } from "../billing.js";
 import { useHeld, workspaceMembersQuery, workspaceMembersRetryMutation } from "../live-reads.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
-import { UsageActivitySections } from "./usage-activity.js";
+import { UsageActivitySection } from "./usage-activity.js";
 import { UsageOverview, UsageOverviewSkeleton } from "./usage-overview.js";
-import { UsageTokensSections, UsageTokensSkeleton } from "./usage-tokens.js";
+import { UsageTokenBreakdown, UsageTokenBreakdownSkeleton } from "./usage-token-breakdown.js";
 
 const WORDS = {
   READING: "usage",
@@ -33,10 +33,12 @@ const ROW_SKELETON: SettingsRowSkeletonLayout = {
 
 function TokenSections({
   workspaceId,
+  workspaceStep,
   manages,
   nameOf,
 }: {
   workspaceId: string;
+  workspaceStep: string;
   manages: boolean;
   nameOf: ((userId: string) => string) | undefined;
 }): React.JSX.Element {
@@ -58,15 +60,10 @@ function TokenSections({
         ) : (
           <>
             <UsageOverviewSkeleton />
-            <UsageTokensSkeleton />
+            <UsageTokenBreakdownSkeleton />
           </>
         )}
-        <UsageActivitySections
-          workspaceId={workspaceId}
-          month={month}
-          manages={manages}
-          nameOf={nameOf}
-        />
+        <UsageActivitySection workspaceId={workspaceId} month={month} manages={manages} />
       </>
     );
   }
@@ -80,13 +77,15 @@ function TokenSections({
         manages={manages}
         onMonth={setMonth}
       />
-      <UsageTokensSections answer={tokens.data} nameOf={nameOf} />
-      <UsageActivitySections
+      <UsageTokenBreakdown
         workspaceId={workspaceId}
+        workspaceStep={workspaceStep}
         month={month}
         manages={manages}
+        answer={tokens.data}
         nameOf={nameOf}
       />
+      <UsageActivitySection workspaceId={workspaceId} month={month} manages={manages} />
     </>
   );
 }
@@ -119,7 +118,12 @@ function UsageSections({ workspace }: { workspace: Workspace }): React.JSX.Eleme
           />
         </SettingsSection>
       ) : null}
-      <TokenSections workspaceId={workspace.id} manages={manages} nameOf={nameOf} />
+      <TokenSections
+        workspaceId={workspace.id}
+        workspaceStep={workspace.slug ?? workspace.id}
+        manages={manages}
+        nameOf={nameOf}
+      />
     </>
   );
 }
