@@ -409,8 +409,6 @@ function keptOf(
   message: SendingMessage,
   refused: AgentMessageRefusal,
 ): KeptRefused {
-  const { cause: _cause, ...why } = refused;
-
   return {
     agentId,
     id: message.id,
@@ -425,7 +423,7 @@ function keptOf(
     ...(message.restoresFiles === undefined ? undefined : { restoresFiles: message.restoresFiles }),
     ...(message.taskId === undefined ? undefined : { taskId: message.taskId }),
     ...(message.comment === undefined ? undefined : { comment: message.comment }),
-    refused: why,
+    refused,
   };
 }
 

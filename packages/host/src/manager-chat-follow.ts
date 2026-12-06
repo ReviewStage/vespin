@@ -152,7 +152,6 @@ function keptSendOf(agentId: string, message: ManagerChatSending): KeptSend | un
   const { clientKey, text, sentAt, threadRoot, attachments, refused = UNSENT } = message;
 
   if (attachments !== undefined && attachments.length > 0) return undefined;
-  const { cause: _cause, ...why } = refused;
 
   return {
     managerChat: {
@@ -161,7 +160,7 @@ function keptSendOf(agentId: string, message: ManagerChatSending): KeptSend | un
       text,
       sentAt,
       ...(threadRoot === undefined ? undefined : { threadRoot }),
-      refused: why,
+      refused,
     },
   };
 }
