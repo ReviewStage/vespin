@@ -157,7 +157,10 @@ function ModelChip({
   }
 
   const model = labelOf(pick.models, pick.model) ?? WORDS.MODEL;
-  const harness = pick.models.find((option) => option.id === pick.model)?.provider;
+
+  const harness =
+    pick.models.find((option) => option.id === pick.model)?.provider ??
+    (pick.model === undefined ? undefined : providerOf(pick.model));
 
   return (
     <MenuChip
