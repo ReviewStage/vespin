@@ -44,7 +44,9 @@ env:
 - extendedWaitUntil:
     visible: "Thread"
     timeout: 3000
-- assertVisible: "Ship without it"
+- extendedWaitUntil:
+    visible: "Ship without it"
+    timeout: 3000
 - assertVisible: "Left before it ships.*"
 - assertNotVisible: "Reading the thread"
 - assertNotVisible: "Audit log step 37 of 37."
