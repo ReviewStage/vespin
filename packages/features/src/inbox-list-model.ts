@@ -24,6 +24,8 @@ import {
   threadNeedsReader,
 } from "./inbox-digest.js";
 import {
+  answeredAsk,
+  answerWords,
   fieldValueWords,
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -37,7 +39,6 @@ import {
   type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
-  type InboxReplyKind,
   inboxWaitsOn,
   optionFileIds,
   optionsCarryMedia,
@@ -128,16 +129,7 @@ export interface AnswerStamp {
   readonly words: string;
 }
 
-const DONE_WORDS: ReadonlyMap<string, string> = new Map([
-  ["Approve", "Approved"],
-  ["Decline", "Declined"],
-  ["Request changes", "Changes requested"],
-]);
-
-function buttonPick(
-  answers: InboxAnswers,
-  ask: InboxReadAsk | undefined,
-): { readonly label: string; readonly tone: AnswerTone } | undefined {
+function buttonTone(answers: InboxAnswers, ask: InboxReadAsk | undefined): AnswerTone | undefined {
   if (ask === undefined || !knownAsk(ask) || ask.type !== INBOX_ASK.DECIDE) return undefined;
 
   if (!decideButtons(ask) || answers.reply !== INBOX_REPLY.CHOSE) return undefined;
@@ -146,67 +138,21 @@ function buttonPick(
 
   if (label === undefined || at < 0) return undefined;
 
-  return { label, tone: at === 0 ? ANSWER_TONE.AHEAD : ANSWER_TONE.BACK };
-}
-
-function stepCount(answers: InboxAnswers, ask: InboxReadAsk | undefined): string | undefined {
-  if (ask === undefined || !knownAsk(ask) || ask.type !== INBOX_ASK.DO) return undefined;
-
-  if (ask.steps.length === 0) return undefined;
-
-  return `${(answers.steps ?? []).length}/${ask.steps.length}`;
-}
-
-function counting(words: string, count: string | undefined): string {
-  return count === undefined ? words : `${words} ${count}`;
+  return at === 0 ? ANSWER_TONE.AHEAD : ANSWER_TONE.BACK;
 }
 
 function toneOf(answers: InboxAnswers, ask: InboxReadAsk | undefined): AnswerTone {
-  const pick = buttonPick(answers, ask);
+  const button = buttonTone(answers, ask);
 
-  if (pick !== undefined) return pick.tone;
+  if (button !== undefined) return button;
 
   return answers.reply === INBOX_REPLY.NOT_DONE || answers.reply === INBOX_REPLY.DECLINED
     ? ANSWER_TONE.BACK
     : ANSWER_TONE.AHEAD;
 }
 
-const SENT_WORDS = {
-  [INBOX_REPLY.CHOSE]: "chose",
-  [INBOX_REPLY.APPROVED]: "approved",
-  [INBOX_REPLY.DECLINED]: "declined",
-  [INBOX_REPLY.ANSWERED]: "answered",
-  [INBOX_REPLY.DONE]: "done",
-  [INBOX_REPLY.NOT_DONE]: "couldn't do it",
-  [INBOX_REPLY.SUBMITTED]: "submitted",
-  [INBOX_REPLY.ACKNOWLEDGED]: "got it",
-} as const satisfies Record<InboxReplyKind, string>;
-
 export function sentStamp(answers: InboxAnswers, ask: InboxReadAsk | undefined): AnswerStamp {
-  const tone = toneOf(answers, ask);
-  const pick = buttonPick(answers, ask);
-  const chose = `Chose ${(answers.choices ?? []).join(", ")}`;
-
-  const words = (() => {
-    switch (answers.reply) {
-      case INBOX_REPLY.CHOSE:
-        return pick === undefined ? chose : (DONE_WORDS.get(pick.label) ?? chose);
-      case INBOX_REPLY.DONE:
-        return counting("Done", stepCount(answers, ask));
-      case INBOX_REPLY.NOT_DONE:
-        return counting("Couldn't do it", stepCount(answers, ask));
-      case INBOX_REPLY.ANSWERED: {
-        const count = answers.steps === undefined ? undefined : stepCount(answers, ask);
-
-        return count === undefined ? sentenceCased(SENT_WORDS[answers.reply]) : `Ticked ${count}`;
-      }
-
-      default:
-        return sentenceCased(SENT_WORDS[answers.reply]);
-    }
-  })();
-
-  return { tone, words };
+  return { tone: toneOf(answers, ask), words: answerWords(answeredAsk(ask, answers)) };
 }
 
 function closedByMember(item: InboxFields): boolean {
@@ -230,10 +176,6 @@ function filesWords(files: readonly unknown[] | undefined): string | undefined {
   if (count === 0) return undefined;
 
   return count === 1 ? "Sent a file" : `Sent ${count} files`;
-}
-
-function sentenceCased(words: string): string {
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
 export function inboxPreview(

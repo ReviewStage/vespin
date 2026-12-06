@@ -21,6 +21,7 @@ import type { ReactNode } from "react";
 import { ACTOR_SIZE, ActorRef } from "../actor-ref.js";
 import { failureShown } from "../failure-report.js";
 import { usePerson } from "../member-directory.js";
+import { ThreadAnswer } from "./inbox-ask-controls.js";
 import { SendingReplyWords, useReader } from "./inbox-message.js";
 import {
   type PendingInboxReply,
@@ -132,6 +133,7 @@ export function HeldReplyMessage({
       at={held.sending ? SENDING : <UndeliveredMark inbox={inbox} item={item} reply={held.reply} />}
       faded={!sending}
     >
+      <ThreadAnswer thread={item.thread ?? []} answers={reply.answers} />
       {words}
     </ChannelMessage>
   );

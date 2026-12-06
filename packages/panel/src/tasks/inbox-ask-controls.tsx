@@ -6,7 +6,6 @@ import {
   unnamedStep,
 } from "@repo/features/inbox-ask-words";
 import {
-  answeredDraft,
   askNumberedPick,
   doDecision,
   EMPTY_INBOX_DRAFT,
@@ -40,14 +39,17 @@ import {
   type InboxField,
   type InboxForm,
   type InboxItem,
+  type InboxMessage,
   type InboxPerson,
   type InboxReadAsk,
   NONE_OF_THESE,
   optionsCarryMedia,
   recommendedLabels,
+  threadAnswered,
 } from "@repo/features/inbox-wire";
 import { FIELD_WORDS } from "@repo/features/words";
 import {
+  AnswerSummary,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
@@ -107,7 +109,7 @@ const CHOICE_LEGEND = "Options";
 
 const NONE_VALUE = "\u0000none";
 
-function useAskWords(): WordsDrawer {
+export function useAskWords(): WordsDrawer {
   const openLink = useOpenLink();
   const link = useMentionLink();
 
@@ -937,25 +939,18 @@ function stepsOf(ask: Extract<InboxAsk, { type: typeof INBOX_ASK.DO }>, title: s
   return title === undefined ? [] : [title];
 }
 
-export function AnsweredCard({
-  ask,
-  title,
+export function ThreadAnswer({
+  thread,
   answers,
 }: {
-  ask: InboxAsk;
-  title: string | undefined;
-  answers: InboxAnswers;
+  thread: readonly InboxMessage[];
+  answers: InboxAnswers | undefined;
 }): React.JSX.Element | null {
-  if (!askHasControls(ask)) return null;
+  const words = useAskWords();
 
-  return (
-    <div
-      className="inbox-ask-answered mb-tight-gap flex min-w-0 flex-col gap-block-gap"
-      data-inbox-answered=""
-    >
-      <HeldControls ask={ask} title={title} draft={answeredDraft(ask, answers)} />
-    </div>
-  );
+  if (answers === undefined) return null;
+
+  return <AnswerSummary answered={threadAnswered(thread, answers)} words={words} />;
 }
 
 export function HeldAsk({
