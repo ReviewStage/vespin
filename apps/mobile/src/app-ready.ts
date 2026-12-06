@@ -32,7 +32,7 @@ import { FIRST_FRAME_WAIT_MS } from "./first-frame.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { type HostCount, useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
-import { inboxThreadsKept } from "./inbox/inbox-threads-kept.js";
+import { inboxKeptStore, inboxThreadsKept } from "./inbox/inbox-threads-kept.js";
 import { type LaunchLongTask, launchLongTasksWithin } from "./launch-load.js";
 import {
   hearLaunchPhases,
@@ -280,6 +280,7 @@ function countReady(count: HostCount, ready: ReadyAt): void {
   }
 
   const threads = inboxThreadsKept();
+  const keptStore = inboxKeptStore();
 
   count(PRODUCT_SURFACE_EVENT.APP_READY, {
     launch_seconds: productLaunchSeconds(elapsed),
@@ -314,6 +315,7 @@ function countReady(count: HostCount, ready: ReadyAt): void {
       ? undefined
       : { deliveries: productSessionCountBucket(launchDelivered()) }),
     ...(threads === undefined ? undefined : { inbox_threads: productThreadCount(threads) }),
+    ...(keptStore === undefined ? undefined : { kept_store: keptStore }),
     ...(stood === undefined ? undefined : { standing_seconds: productLaunchSeconds(stood) }),
     ...(BUILD_NUMBER === undefined ? undefined : { app_build: BUILD_NUMBER }),
     first_rows: firstRows,
