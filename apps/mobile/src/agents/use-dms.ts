@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { LIST_READ, type ListRead } from "@repo/features/list-read-model";
 import {
@@ -31,6 +30,7 @@ import {
 import { useDeviceFold } from "../device-folds.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { SIDEBAR_FOLD } from "../sidebar-folds.js";
+import { selectAccountId } from "../signed-in-account.js";
 import { useDrawnSections } from "../tasks/sidebar-drawn.js";
 import {
   useAgentPullRequestsOf,
@@ -47,10 +47,6 @@ import { useChiefOfStaff, useWorkspaceManagersRead } from "./use-managers.js";
 const NO_GROUPS: readonly (string | null)[] = [];
 
 const NO_SECTIONS: readonly string[] = [];
-
-function selectAccountId(state: AppStateSnapshot): string | undefined {
-  return signedInAccountId(state.account);
-}
 
 function selectSections(state: AppStateSnapshot) {
   return state.tasks.taskSections ?? NO_TASK_SECTIONS;

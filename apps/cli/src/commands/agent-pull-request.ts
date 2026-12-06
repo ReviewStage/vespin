@@ -14,6 +14,7 @@ import {
 } from "@repo/features/pull-request-write-wire";
 import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+import { agentArgument } from "../flags.js";
 import { answer, CommandFailed, columns, note } from "../output.js";
 import { askService, session } from "../session.js";
 
@@ -34,8 +35,6 @@ const DONE_WORDS = {
 } as const satisfies Record<PrChange, string>;
 
 const NO_FILE = "/dev/null";
-
-const agentArgument = Argument.String("agent").pipe(Argument.withDescription("The agent's id"));
 
 const numberFlag = Flag.Int("number").pipe(
   Flag.optional,

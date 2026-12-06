@@ -1,10 +1,10 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
+import { selectAccountId } from "../signed-in-account.js";
 import { useTaskRow } from "./task-windows.js";
 import { taskListedOnce } from "./use-tasks.js";
 
@@ -28,10 +28,6 @@ export function useHandedTaskSignOut(signedIn: boolean): void {
   useEffect(() => {
     if (!signedIn) handed = undefined;
   }, [signedIn]);
-}
-
-function selectAccountId(state: AppStateSnapshot): string | undefined {
-  return signedInAccountId(state.account);
 }
 
 export function useHandTask(): (task: TaskSummary) => void {

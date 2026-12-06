@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { type AgentPartCut, WHOLE_PART, type WholePartRead } from "@repo/features/agent-parts";
 import {
   ARCHIVE_FAILED,
@@ -75,6 +74,7 @@ import { useHostActs, useHostFollow } from "../host/host-provider.js";
 import { useHeld } from "../host/use-held.js";
 import { type PictureShown, usePictureShownCount } from "../picture-shown.js";
 import { serviceFile } from "../service-file.js";
+import { selectAccountId } from "../signed-in-account.js";
 import { useAgentPullRequestRow, useAgentRow } from "../tasks/task-windows.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { sendAgentPin } from "./agent-pins-drawn.js";
@@ -108,10 +108,6 @@ function refused(what: string): (cause: unknown) => void {
 
 function selectTasksListStatus(state: AppStateSnapshot): TasksRead {
   return state.tasks.listStatus;
-}
-
-function selectAccountId(state: AppStateSnapshot): string | undefined {
-  return signedInAccountId(state.account);
 }
 
 function agentOfAnswer(answer: AgentPageAnswerView): ListedAgent | undefined {

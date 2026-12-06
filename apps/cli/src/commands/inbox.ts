@@ -25,6 +25,7 @@ import {
 import { countWords, TERM } from "@repo/features/words";
 import { Clock, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+import { agentArgument } from "../flags.js";
 import { answer, CommandFailed, readInput } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
@@ -516,7 +517,7 @@ const remindCommand = Command.make(
 const startCommand = Command.make(
   "start",
   {
-    agent: Argument.String("agent").pipe(Argument.withDescription("The agent's id")),
+    agent: agentArgument,
     title: Flag.String("title").pipe(
       Flag.withAlias("t"),
       Flag.optional,

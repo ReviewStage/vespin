@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   PRODUCT_PICTURE_FROM,
   PRODUCT_PICTURE_KIND,
@@ -14,7 +13,6 @@ import {
   picturePathOf,
 } from "@repo/features/picture-source-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
   PICTURE_CACHE,
   type PictureById,
@@ -39,6 +37,7 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
 import { pictureFile } from "./picture-files.js";
 import { usePictureShownCount } from "./picture-shown.js";
+import { selectAccountId } from "./signed-in-account.js";
 
 const PICTURE_QUERY = "picture-source";
 
@@ -51,10 +50,6 @@ const PLAYED_DATA = /^data:((?:video|audio)\/[^;,]+);base64,/u;
 const UNRENEWED = PICTURE_SOURCE_FAILURE.UNRENEWED;
 
 const UNREAD: PictureSourceView = { failure: PICTURE_SOURCE_FAILURE.UNOFFERED };
-
-function selectAccountId(state: AppStateSnapshot): string | undefined {
-  return signedInAccountId(state.account);
-}
 
 function drawnFrom(
   view: PictureSourceView | undefined,

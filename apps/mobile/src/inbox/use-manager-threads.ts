@@ -1,10 +1,8 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import type {
   ManagerThreadsPageView,
   ManagerThreadView,
 } from "@repo/features/manager-threads-live";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectManagerThreads } from "@repo/host/app-state-reads";
 import { type HeldStanding, heldValue } from "@repo/host/held-read";
 import { useQuery } from "@tanstack/react-query";
@@ -13,10 +11,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useHeld } from "../host/use-held.js";
-
-function selectAccountId(state: AppStateSnapshot): string | undefined {
-  return signedInAccountId(state.account);
-}
+import { selectAccountId } from "../signed-in-account.js";
 
 export interface ManagerThreadsHeld {
   readonly page: ManagerThreadsPageView | undefined;

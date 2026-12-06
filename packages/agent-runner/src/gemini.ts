@@ -54,13 +54,18 @@ import {
   awaitCancel,
   cancelUnanswered,
   controlLoop,
+  detailOf,
   ended,
   forwardLines,
   LOOP_SIGNAL,
   type Heard as LoopHeard,
+  merged,
   monotonicMillis,
+  type Outgoing,
+  outgoingOf,
   watchSilence,
   wentSilent,
+  withInstructions,
 } from "./launch-loop.js";
 import { mcpServersOf } from "./mcp-servers.js";
 import { AGY_FOLDER } from "./pins.js";
@@ -70,7 +75,6 @@ import {
   type ApprovalBy,
   type ApprovalDecision,
   type CheckoutSnapshot,
-  type ContentBlock,
   GEMINI_CLOUD_ONLY_DETAIL,
   GEMINI_EFFORT,
   GEMINI_EVENT,
@@ -202,10 +206,6 @@ const NO_HOME = "the launch's environment names no HOME for agy";
 
 class GeminiFailed extends Data.TaggedError("GeminiFailed")<{ readonly detail: string }> {}
 
-function detailOf(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
 const InitializeResultSchema = Schema.Struct({
   protocolVersion: Schema.optionalKey(Schema.Number),
   agentCapabilities: Schema.optionalKey(
@@ -325,12 +325,6 @@ type LaunchState =
 
 const IDLE: LaunchState = { kind: LAUNCH_STATE.IDLE, warm: false };
 
-interface Outgoing {
-  readonly lines: readonly string[];
-  readonly text: string;
-  readonly images: readonly { readonly data: string; readonly mimeType: string }[];
-}
-
 interface Seen {
   readonly context: LaunchContext<GeminiConfig>;
   readonly signals: Queue.Queue<Signal>;
@@ -412,30 +406,6 @@ function thinkingLevelOf(effort: GeminiEffort, offered: readonly string[]): stri
 
 function isGeminiEffort(effort: string): effort is GeminiEffort {
   return Object.values<string>(GEMINI_EFFORT).includes(effort);
-}
-
-function outgoingOf(lineId: string, content: readonly ContentBlock[]): Outgoing {
-  return {
-    lines: [lineId],
-    text: content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n\n"),
-    images: content.flatMap((block) =>
-      block.type === "image"
-        ? [{ data: block.source.data, mimeType: block.source.media_type }]
-        : [],
-    ),
-  };
-}
-
-function merged(messages: readonly Outgoing[]): Outgoing {
-  return {
-    lines: messages.flatMap((message) => message.lines),
-    text: messages.flatMap((message) => (message.text === "" ? [] : [message.text])).join("\n\n"),
-    images: messages.flatMap((message) => message.images),
-  };
-}
-
-function withInstructions(instructions: string, text: string): string {
-  return `<coder_instructions>\n${instructions}\n</coder_instructions>\n\n${text}`;
 }
 
 function agyEnvironment(

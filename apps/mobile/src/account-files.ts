@@ -1,17 +1,12 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { useQuery } from "@tanstack/react-query";
 import { File, Paths } from "expo-file-system";
 import { useEffect } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
 import { forgetPictureFiles } from "./picture-files.js";
 import { forgetServiceFiles } from "./service-file.js";
+import { selectAccountId } from "./signed-in-account.js";
 
 const ACCOUNT_MARK = "kept-files-account";
-
-function selectAccountId(state: AppStateSnapshot): string | undefined {
-  return signedInAccountId(state.account);
-}
 
 function keptAccount(mark: File): string | undefined {
   return mark.exists ? mark.textSync() : undefined;
