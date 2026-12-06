@@ -113,7 +113,7 @@ export interface ManagerChatDropped {
 
 const MESSAGE_COLUMNS = {
   id: sql<string>`${chatColumns.id}`,
-  seq: sql<number>`(${chatColumns.seq})::float8`,
+  seq: chatColumns.seq,
   authorKind: chatColumns.authorKind,
   authorUserId: chatColumns.authorUserId,
   authorName: sql<string>`${chatColumns.authorName}`,
