@@ -1934,7 +1934,14 @@ const chatMessageOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   const attachments = (line.attachments ?? []).map(
     (file): ManagerChatAttachment =>
       file.kept !== undefined && "id" in file.kept
-        ? { id: file.kept.id, mediaType: file.mediaType, name: file.name }
+        ? {
+            id: file.kept.id,
+            mediaType: file.mediaType,
+            name: file.name,
+            ...(file.kept.width === undefined || file.kept.height === undefined
+              ? undefined
+              : { width: file.kept.width, height: file.kept.height }),
+          }
         : { name: file.name, mediaType: file.mediaType, url: dataUrl(file.mediaType, file.data) },
   );
 

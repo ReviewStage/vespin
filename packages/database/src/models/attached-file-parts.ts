@@ -39,7 +39,13 @@ function mentionedTextOf(part: UIMessage["parts"][number]): string | undefined {
   return Option.getOrUndefined(Option.map(readMentionedPart(part), (read) => read.data.text));
 }
 
-export type KeptImage = { readonly id: string } | { readonly omitted: PictureOmission };
+export type KeptImage =
+  | {
+      readonly id: string;
+      readonly width?: number | undefined;
+      readonly height?: number | undefined;
+    }
+  | { readonly omitted: PictureOmission };
 
 export type HandedFile = AgentAttachment & { readonly kept?: KeptImage | undefined };
 
@@ -50,8 +56,14 @@ const OMISSION_WORDS = {
 } as const satisfies Record<PictureOmission, string>;
 
 function keptImageMetadata(kept: KeptImage): ProviderMetadata {
+  if (!("id" in kept)) return { [KEPT_IMAGE_PROVIDER_KEY]: { omitted: kept.omitted } };
+  const { id, width, height } = kept;
+
   return {
-    [KEPT_IMAGE_PROVIDER_KEY]: "id" in kept ? { attachmentId: kept.id } : { omitted: kept.omitted },
+    [KEPT_IMAGE_PROVIDER_KEY]: {
+      attachmentId: id,
+      ...(width === undefined || height === undefined ? undefined : { width, height }),
+    },
   };
 }
 
@@ -60,7 +72,13 @@ export function keptImageOf(part: FileUIPart): KeptImage | undefined {
 
   if (kept === undefined) return undefined;
 
-  return "attachmentId" in kept ? { id: kept.attachmentId } : { omitted: kept.omitted };
+  if (!("attachmentId" in kept)) return { omitted: kept.omitted };
+  const { attachmentId, width, height } = kept;
+
+  return {
+    id: attachmentId,
+    ...(width === undefined || height === undefined ? undefined : { width, height }),
+  };
 }
 
 export function keptImageLine(name: string, kept: KeptImage): string {

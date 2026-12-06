@@ -651,6 +651,7 @@ function ChannelSaid({
               key: picture.key,
               source: picture.url ?? saidSource(drawing, picture.pictureId),
               alt: picture.name,
+              size: picture.size,
               onRetry:
                 picture.pictureId === undefined ? undefined : retryOf(drawing, picture.pictureId),
             }))}
@@ -2009,6 +2010,7 @@ function LineSaid({
             key: picture.key,
             source: picture.url ?? saidSource(drawing, picture.pictureId),
             alt: picture.name,
+            size: picture.size,
             onRetry:
               picture.pictureId === undefined ? undefined : retryOf(drawing, picture.pictureId),
           }))}
