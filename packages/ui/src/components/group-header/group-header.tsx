@@ -17,6 +17,7 @@ import {
   type DisclosureControl,
   DisclosureScope,
   useDisclosureFold,
+  useDisclosureFound,
 } from "../disclosure/disclosure.js";
 import { GLYPH_PLACE_CONTROL } from "../glyph-slot/glyph-slot.js";
 import { INLINE_EDIT_FIELD, INLINE_EDIT_LOOK } from "../inline-edit/inline-edit.js";
@@ -396,7 +397,8 @@ export function GroupHeader({
     fold !== undefined && "open" in fold ? fold : undefined,
   );
 
-  const rows = (!folds || state.open) && said(children);
+  const rows = said(children);
+  const { state: shown, drawn, rest } = useDisclosureFound<HTMLDivElement>(state, folds && rows);
   const Heading = heading;
 
   const counted =
@@ -406,7 +408,7 @@ export function GroupHeader({
           ...count,
           shown:
             count.shown ??
-            (surface === GROUP_SURFACE.NARROW && state.open
+            (surface === GROUP_SURFACE.NARROW && shown.open
               ? NAV_COUNT_SHOWN.ON_HOVER
               : NAV_COUNT_SHOWN.ALWAYS),
         };
@@ -431,9 +433,9 @@ export function GroupHeader({
     <button
       type="button"
       className={`${leadBox} ${PRESSED_AS_ROW.LEAD} ${band ? BAND.LEAD_PRESSED : ""}`}
-      aria-expanded={state.open}
-      aria-controls={rows ? rowsId : undefined}
-      onClick={state.toggle}
+      aria-expanded={shown.open}
+      aria-controls={rows && drawn ? rowsId : undefined}
+      onClick={shown.toggle}
     >
       {lead}
     </button>
@@ -456,7 +458,7 @@ export function GroupHeader({
   );
 
   return (
-    <DisclosureScope state={state}>
+    <DisclosureScope state={shown}>
       <div
         className={`ui-group-header min-w-0 ${subgrid ? SUBGRID.ROOT : ""}`}
         data-folds={folds ? "true" : undefined}
@@ -495,8 +497,9 @@ export function GroupHeader({
             ) : null}
           </div>
         )}
-        {rows ? (
+        {rows && drawn ? (
           <div
+            ref={rest}
             id={rowsId}
             className={`ui-disclosure-body ${subgrid ? SUBGRID.BODY : ""}`}
             data-inset="none"
@@ -504,7 +507,7 @@ export function GroupHeader({
             {children}
           </div>
         ) : null}
-        {folds && !state.open && said(standing) ? standing : null}
+        {folds && !shown.open && said(standing) ? standing : null}
       </div>
     </DisclosureScope>
   );
