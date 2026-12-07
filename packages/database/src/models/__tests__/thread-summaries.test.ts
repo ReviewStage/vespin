@@ -12,7 +12,6 @@ import {
   type ManagerChatWrite,
   writeManagerChatMessage,
 } from "../manager-chat-messages.js";
-import { summarizeThreadRoots } from "../thread-summaries.js";
 
 const ROOT = "a1a1a1a1";
 
@@ -42,13 +41,13 @@ const write = (userId: string, message: ManagerChatWrite) =>
     Effect.sync(() => assert.equal(outcome.status, MANAGER_CHAT_OUTCOME.DONE)),
   );
 
-const storedSummary = (agentId: string) =>
+const storedSummary = (agentId: string, rootId = ROOT) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
     const [root] = yield* sql<{
       summary: InboxThreadSummary | null;
-    }>`select thread_summary as summary from inbox_message where agent_id = ${agentId} and chat_id = ${ROOT}`;
+    }>`select thread_summary as summary from inbox_message where agent_id = ${agentId} and chat_id = ${rootId}`;
 
     const summary = root?.summary ?? null;
 
@@ -129,17 +128,21 @@ it.layer(getTestDB())("a thread root's stored summary", (it) => {
       }),
   );
 
-  it.effect("is backfilled by the sweep onto a root written before it, once", () =>
+  it.effect("follows a reply moved to another thread under a new id, in one statement", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const { agentId } = yield* openThread;
-      const kept = yield* storedSummary(agentId);
+      const { owner, agentId } = yield* openThread;
 
-      yield* sql`update inbox_message set thread_summary = null where thread_summary is not null`;
+      yield* write(owner, said(agentId, { id: "d1d1d1d1", text: "Another topic" }));
+      yield* sql`update inbox_message set id = gen_random_uuid(), thread_root = 'd1d1d1d1' where agent_id = ${agentId} and chat_id = 'c1c1c1c1'`;
 
-      assert.equal(yield* summarizeThreadRoots(100), 1);
-      assert.deepEqual(yield* storedSummary(agentId), kept);
-      assert.equal(yield* summarizeThreadRoots(100), 0, "a summarized root is not due again");
+      assert.deepEqual(
+        [
+          (yield* storedSummary(agentId))?.count,
+          (yield* storedSummary(agentId, "d1d1d1d1"))?.count,
+        ],
+        [1, 1],
+      );
     }),
   );
 });

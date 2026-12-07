@@ -1,4 +1,3 @@
-import { THREAD_SUMMARY } from "@repo/database/models/thread-summaries";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -154,7 +153,7 @@ export function managerChatMessageColumns(userId: string) {
 
 const REPLIER = sql.raw("replier");
 
-const REPLIERS = sql`jsonb_array_elements(coalesce(${THREAD_SUMMARY} -> 'repliers', '[]'::jsonb)) with ordinality as ${REPLIER}(value, place)`;
+const REPLIERS = sql`jsonb_array_elements(coalesce(${inboxMessage.threadSummary} -> 'repliers', '[]'::jsonb)) with ordinality as ${REPLIER}(value, place)`;
 
 function replierListOf<Value>(field: SQL) {
   return sql<Value[]>`array(
@@ -181,19 +180,19 @@ export function managerChatThreadColumns(summarized: boolean) {
 
   return {
     columns: {
-      replyCount: sql<number | null>`coalesce((${THREAD_SUMMARY} ->> 'count')::int, 0)`,
+      replyCount: sql<number | null>`coalesce((${inboxMessage.threadSummary} ->> 'count')::int, 0)`,
       replierKinds: replierListOf<ManagerChatAuthor>(sql`${REPLIER}.value ->> 'kind'`),
       replierUserIds: replierListOf<string | null>(sql`${REPLIER}.value ->> 'userId'`),
       replierNames: replierListOf<string>(sql`${REPLIER}.value ->> 'name'`),
       replierFirstAts: replierListOf<number>(sql`(${REPLIER}.value ->> 'firstAt')::float8`),
       askedReplyIds: sql<string[]>`array(
         select asked.id
-        from jsonb_array_elements_text(coalesce(${THREAD_SUMMARY} -> 'asked', '[]'::jsonb)) with ordinality as asked(id, place)
+        from jsonb_array_elements_text(coalesce(${inboxMessage.threadSummary} -> 'asked', '[]'::jsonb)) with ordinality as asked(id, place)
         order by asked.place
       )`,
     },
     instants: {
-      lastReplyAt: sql<Date | null>`(${THREAD_SUMMARY} ->> 'lastAt')::timestamptz`,
+      lastReplyAt: sql<Date | null>`(${inboxMessage.threadSummary} ->> 'lastAt')::timestamptz`,
     },
   } as const;
 }
