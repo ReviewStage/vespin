@@ -541,10 +541,13 @@ export function listMessagesPast(
       limit: pageSize,
     });
 
-    const last = changed.at(-1);
+    if (changed.length >= pageSize) {
+      const cutoff = changed.at(-1)?.revision;
 
-    if (changed.length >= pageSize && last !== undefined && last.revision !== null) {
-      const cutoff = last.revision;
+      if (cutoff === undefined || cutoff === null) {
+        return yield* Effect.die(new Error("a full page of changed rows ended on no revision"));
+      }
+
       const tied = yield* findChangedAt({ ...target, revision: cutoff });
       const sent = [...changed.filter((row) => (row.revision ?? 0) < cutoff), ...tied];
 
