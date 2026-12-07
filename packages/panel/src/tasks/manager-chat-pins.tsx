@@ -1,4 +1,3 @@
-import { LIVE_READ } from "@repo/features/live-wire";
 import {
   isChatPinned,
   type ManagerChatLiveMessage,
@@ -8,7 +7,6 @@ import {
 import { CHAT_PIN_WORDS } from "@repo/features/manager-chat-view";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { STATUS_TONE } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -18,34 +16,9 @@ import type { MenuAction } from "../desktop/action-menu.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { showToast } from "../toast.js";
 import { drawAhead } from "../use-app-state.js";
-import { chatMessageHeld, withChatMessagesDrawn } from "./manager-chat-drawn.js";
+import { withChatMessagesDrawn } from "./manager-chat-drawn.js";
 
 export type ChatPin = (messageId: string, pinned: boolean) => void;
-
-function withPinsListed(
-  state: AppStateSnapshot,
-  agentId: string,
-  press: ManagerChatPinPress,
-): AppStateSnapshot {
-  const lists = state[LIVE_READ.MANAGER_CHAT_PINS];
-  const held = lists[agentId];
-  const listed = held?.rows;
-
-  if (held === undefined || listed === undefined) return state;
-  const message = chatMessageHeld(state, agentId, press.messageId);
-  const standing = listed.messages.some((each) => each.id === press.messageId);
-
-  if (press.pinned && (standing || message === undefined)) return state;
-  const rest = listed.messages.filter((each) => each.id !== press.messageId);
-
-  const messages =
-    press.pinned && message !== undefined ? [...withPinPress([message], press), ...rest] : rest;
-
-  return {
-    ...state,
-    [LIVE_READ.MANAGER_CHAT_PINS]: { ...lists, [agentId]: { ...held, rows: { messages } } },
-  };
-}
 
 function useOwnName(): string | undefined {
   const { members, readerId } = useMemberDirectory();
@@ -72,11 +45,7 @@ export function useChatPin(agentId: string): ChatPin {
       drawAhead(
         client,
         (state) =>
-          withPinsListed(
-            withChatMessagesDrawn(state, agentId, (messages) => withPinPress(messages, press)),
-            agentId,
-            press,
-          ),
+          withChatMessagesDrawn(state, agentId, (messages) => withPinPress(messages, press)),
         settled,
       );
 

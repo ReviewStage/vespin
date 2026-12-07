@@ -914,7 +914,14 @@ function OwnAgentPage({
                 </FindScope>
               ) : manager && view === MANAGER_VIEW.CHAT_PINS ? (
                 <Fill id={panels(view).panel} role="tabpanel" aria-labelledby={panels(view).tab}>
-                  <ManagerChatPinsTab tasks={tasks} agents={agents} managerId={agent.id} />
+                  <ManagerChatPinsTab
+                    tasks={tasks}
+                    agents={agents}
+                    inbox={inbox}
+                    holder={holder}
+                    managerId={agent.id}
+                    workspaceId={agent.workspaceId}
+                  />
                 </Fill>
               ) : manager && view === MANAGER_VIEW.INBOX ? (
                 <FindScope

@@ -78,8 +78,13 @@ import {
   SETTLED_SAID,
   type SettledSaid,
 } from "@repo/features/manager-chat-ask";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import { type ChatRunMark, chatRunOpens, inboxRunMark } from "@repo/features/manager-chat-view";
+import { isChatPinned, MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import {
+  CHAT_PINS_TAB_WORDS,
+  type ChatRunMark,
+  chatRunOpens,
+  inboxRunMark,
+} from "@repo/features/manager-chat-view";
 import {
   MANAGER_THREAD_REPLIES_SHOWN,
   type ManagerThreadMessage,
@@ -145,7 +150,7 @@ import {
   ConversationLanding,
   ConversationScrollButton,
 } from "@repo/ui/conversation";
-import { CheckCheckIcon } from "@repo/ui/icons";
+import { CheckCheckIcon, GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import {
   type InboxThreadStripTab,
@@ -614,7 +619,7 @@ function holderEntity(holder: InboxAnyHolder, agentId: string): Entity {
     : { kind: ENTITY_KIND.PLAN, taskId: task.id };
 }
 
-export function listedSubject(
+function listedSubject(
   agent: ListedAgent,
   models: AgentsControl["models"],
   readerId: string | undefined,
@@ -1674,14 +1679,20 @@ export function FeedManagerThreadTab({
   );
 }
 
+interface CardPinned {
+  readonly onUnpin: () => void;
+}
+
 function ManagerThreadCard({
   entry,
   doors,
   near,
+  pinned,
 }: {
   entry: FeedManagerThread<InboxAnyHolder, InboxRow>;
   doors: CardDoors;
   near: boolean;
+  pinned?: CardPinned | undefined;
 }): React.JSX.Element {
   const { tasks, agents, acts, onViewThread } = doors;
   const readerId = tasks.me;
@@ -1697,7 +1708,14 @@ function ManagerThreadCard({
 
   const kept = useShownReplies(entry.key, near, read.replies, true);
   const newest = new Map([...read.askedEarlier, ...read.replies].map((reply) => [reply.id, reply]));
-  const shown = kept.map((reply) => newest.get(reply.id) ?? reply);
+  const keptIds = new Set(kept.map((reply) => reply.id));
+
+  const pinnedEarlier =
+    pinned === undefined
+      ? []
+      : read.replies.filter((reply) => isChatPinned(reply) && !keptIds.has(reply.id));
+
+  const shown = [...pinnedEarlier, ...kept].map((reply) => newest.get(reply.id) ?? reply);
   const shownIds = new Set(shown.map((reply) => reply.id));
 
   const thread: ManagerThreadView = {
@@ -1911,6 +1929,18 @@ function ManagerThreadCard({
       reminder={feedReminderMark(entry, onRemoveDue)}
       standing={handling.standing}
       fold={handling.fold}
+      actions={
+        pinned === undefined ? undefined : (
+          <Tooltip label={CHAT_PINS_TAB_WORDS.UNPIN}>
+            <IconButton
+              icon={<GLYPH.UNPIN />}
+              label={CHAT_PINS_TAB_WORDS.UNPIN}
+              size={BUTTON_SIZE.COMPACT}
+              onClick={pinned.onUnpin}
+            />
+          </Tooltip>
+        )
+      }
     >
       <CardOptionKeys current={current}>
         {manager === undefined ? (
@@ -3226,5 +3256,71 @@ export function ManagerInboxFeed({
       keysAside={keysAside}
       onFeedKeys={onFeedKeys}
     />
+  );
+}
+
+const NO_FAILED_AGENTS: readonly ListedAgent[] = [];
+
+export function PinnedThreadCards({
+  tasks,
+  agents,
+  inbox,
+  holder,
+  managerId,
+  workspaceId,
+  threads,
+}: {
+  tasks: TasksControl;
+  agents: AgentsControl;
+  inbox: Pick<HeldTaskInboxControl, "board">;
+  holder: InboxAnyHolder;
+  managerId: string;
+  workspaceId: string;
+  threads: readonly ManagerThreadView[];
+}): React.JSX.Element {
+  const readerId = tasks.me;
+  const now = useMinute();
+  const marks = useInboxReadMarks({ workspaceId, readerId });
+  const acts = useFeedActs(marks);
+  const resolve = useInboxResolver();
+  const pin = useChatPin(managerId);
+  const groups = useManagerFeedGroups(holder, inbox.board.open, inbox.board.settled);
+
+  const entries = useMemo(
+    () =>
+      inboxFeedEntries({
+        groups,
+        threads,
+        agents: NO_FAILED_AGENTS,
+        readerId,
+        now,
+        managerId,
+      }).filter((entry) => entry.kind === FEED_ENTRY.MANAGER_THREAD),
+    [groups, threads, readerId, now, managerId],
+  );
+
+  const doors: CardDoors = useMemo(
+    () => ({ tasks, agents, acts, resolve, onViewThread: undefined }),
+    [tasks, agents, acts, resolve],
+  );
+
+  const unpinAll = (thread: ManagerThreadView) => {
+    for (const message of [thread.root, ...thread.askedEarlier, ...thread.replies]) {
+      if (isChatPinned(message)) pin(message.id, false);
+    }
+  };
+
+  return (
+    <FeedCards>
+      {entries.map((entry) => (
+        <ManagerThreadCard
+          key={entry.key}
+          entry={entry}
+          doors={doors}
+          near
+          pinned={{ onUnpin: () => unpinAll(entry.thread) }}
+        />
+      ))}
+    </FeedCards>
   );
 }

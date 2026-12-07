@@ -1,6 +1,6 @@
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { threadsWithMessages } from "@repo/features/manager-threads-live";
+import { pinnedThreadsOnly, threadsWithMessages } from "@repo/features/manager-threads-live";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 
 type MessagesStep = <Message extends ManagerChatLiveMessage>(
@@ -99,39 +99,14 @@ function withPinsDrawn(
   const listed = held?.rows;
 
   if (held === undefined || listed === undefined) return state;
-  const messages = step(listed.messages);
+  const laid = pinnedThreadsOnly(threadsWithMessages(listed, agentId, step));
 
-  if (messages === listed.messages) return state;
+  if (laid === listed) return state;
 
   return {
     ...state,
-    [LIVE_READ.MANAGER_CHAT_PINS]: { ...lists, [agentId]: { ...held, rows: { messages } } },
+    [LIVE_READ.MANAGER_CHAT_PINS]: { ...lists, [agentId]: { ...held, rows: laid } },
   };
-}
-
-export function chatMessageHeld(
-  state: AppStateSnapshot,
-  agentId: string,
-  messageId: string,
-): ManagerChatLiveMessage | undefined {
-  const fromChat = state[LIVE_READ.MANAGER_CHAT][agentId]?.rows?.messages.find(
-    (each) => each.id === messageId,
-  );
-
-  if (fromChat !== undefined) return fromChat;
-
-  for (const read of Object.values(state[LIVE_READ.MANAGER_CHAT_THREAD][agentId] ?? {})) {
-    const thread = read.rows;
-
-    const found = [
-      ...(thread?.messages ?? []),
-      ...(thread?.root === undefined ? [] : [thread.root]),
-    ].find((each) => each.id === messageId);
-
-    if (found !== undefined) return found;
-  }
-
-  return undefined;
 }
 
 export function withChatMessagesDrawn(

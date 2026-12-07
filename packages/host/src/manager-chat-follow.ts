@@ -20,24 +20,28 @@ import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   MANAGER_CHAT_PAGE,
   MANAGER_CHAT_PAGING,
-  MANAGER_CHAT_PINS_READ,
   MANAGER_CHAT_READ,
   MANAGER_CHAT_THREAD_PAGE,
   MANAGER_CHAT_THREAD_READ,
   MANAGER_CHAT_TOP_PAGE,
   type ManagerChatLiveMessage,
   type ManagerChatPageView,
-  type ManagerChatPinPress,
   type ManagerChatThreadView,
   managerChatPageOf,
   managerChatPageViewSchema,
-  managerChatPinsOf,
   managerChatThreadPageOf,
   managerChatThreadViewSchema,
   withEditPress,
   withPinPress,
   withReactionPress,
 } from "@repo/features/manager-chat-live";
+import {
+  MANAGER_CHAT_PINS_READ,
+  type ManagerThreadMessage,
+  managerChatPinsOf,
+  pinnedThreadsOnly,
+  threadsWithMessages,
+} from "@repo/features/manager-threads-live";
 import { agentGoneFacts } from "@repo/features/shown-agent-read";
 import { Clock, Data, Effect, Option, PubSub, Schema, type Scope, Stream } from "effect";
 import {
@@ -601,31 +605,16 @@ function followPins(
           })
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
     decode: (rows) =>
-      Option.map(decodePins(rows), (pins) => ({ messages: managerChatPinsOf(pins) })),
+      Option.map(decodePins(rows), (pins) => ({ threads: managerChatPinsOf(pins).threads })),
     publish: (pins, cause) =>
       Effect.sync(() => {
         if (pins === undefined) {
-          return refused ? answers.refused(cause) : answers.unanswered(cause);
+          return refused ? answers.refused(agentGoneFacts(cause)) : answers.unanswered(cause);
         }
 
         answers.answered(pins);
       }),
   });
-}
-
-function withPinListed(
-  pins: AppManagerChatPins,
-  press: ManagerChatPinPress,
-  message: ManagerChatLiveMessage | undefined,
-): AppManagerChatPins {
-  const listed = pins.messages.some((each) => each.id === press.messageId);
-
-  if (press.pinned && (listed || message === undefined)) return pins;
-  const rest = pins.messages.filter((each) => each.id !== press.messageId);
-
-  return press.pinned && message !== undefined
-    ? { messages: [...withPinPress([message], press), ...rest] }
-    : { messages: rest };
 }
 
 const KEPT_THREAD_RUNS = { MANAGERS: 4, EACH: 10 } as const;
@@ -794,14 +783,14 @@ export function heldManagerChats(
 
     const pinsLaid = (
       agentId: string,
-      step: (messages: readonly ManagerChatLiveMessage[]) => readonly ManagerChatLiveMessage[],
+      step: (messages: readonly ManagerThreadMessage[]) => readonly ManagerThreadMessage[],
     ) => {
       const listed = pins.rowsOf(agentId);
 
       if (listed === undefined) return;
-      const messages = step(listed.messages);
+      const laid = pinnedThreadsOnly(threadsWithMessages(listed, agentId, step));
 
-      if (messages !== listed.messages) pins.lay(agentId, { messages });
+      if (laid !== listed) pins.lay(agentId, laid);
     };
 
     const threadsLaid = (
@@ -1006,23 +995,13 @@ export function heldManagerChats(
           };
 
           const chat = slice.rowsOf(params.agentId);
-          let pressed = chat?.messages.find((message) => message.id === params.messageId);
 
           if (chat !== undefined) {
             slice.lay(params.agentId, { ...chat, messages: withPinPress(chat.messages, press) });
           }
 
-          threadsLaid(params.agentId, (messages) => {
-            pressed ??= messages.find((message) => message.id === params.messageId);
-
-            return withPinPress(messages, press);
-          });
-
-          const listed = pins.rowsOf(params.agentId);
-
-          if (listed !== undefined) {
-            pins.lay(params.agentId, withPinListed(listed, press, pressed));
-          }
+          threadsLaid(params.agentId, (messages) => withPinPress(messages, press));
+          pinsLaid(params.agentId, (messages) => withPinPress(messages, press));
 
           return answer;
         });

@@ -25,12 +25,8 @@ import { liveProcedure } from "../live-read.js";
 import { MACHINE_ASKS_READ } from "../machine-ask-live.js";
 import { MACHINE_COMMANDS_READ } from "../machine-command-live.js";
 import { MACHINES_READ } from "../machine-live.js";
-import {
-  MANAGER_CHAT_PINS_READ,
-  MANAGER_CHAT_READ,
-  MANAGER_CHAT_THREAD_READ,
-} from "../manager-chat-live.js";
-import { MANAGER_THREADS_READ } from "../manager-threads-live.js";
+import { MANAGER_CHAT_READ, MANAGER_CHAT_THREAD_READ } from "../manager-chat-live.js";
+import { MANAGER_CHAT_PINS_READ, MANAGER_THREADS_READ } from "../manager-threads-live.js";
 import { WORKSPACE_MEMORIES_READ } from "../memory-live.js";
 import {
   PULL_REQUEST_CHAPTERS_READ,

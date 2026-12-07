@@ -53,7 +53,10 @@ import { LIVE_READ, type LiveRead } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
 import type { MachineLine } from "@repo/features/machine-live";
 import type { ManagerChatLiveMessage, ManagerChatPageView } from "@repo/features/manager-chat-live";
-import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
+import type {
+  ManagerThreadsPageView,
+  ManagerThreadView,
+} from "@repo/features/manager-threads-live";
 import type { McpClientsAnswer } from "@repo/features/mcp-client-wire";
 import type { MemorySummary } from "@repo/features/memory-wire";
 import type { MirrorStandings } from "@repo/features/mirror-steps";
@@ -601,7 +604,7 @@ export type AppManagerChatThread = Omit<AppManagerChat, "sending"> & {
 };
 
 export interface AppManagerChatPins {
-  readonly messages: readonly ManagerChatLiveMessage[];
+  readonly threads: readonly ManagerThreadView[];
 }
 
 export type AppManagerChatThreads = Readonly<
@@ -967,8 +970,8 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.MANAGER_CHAT_PINS]: {
     keys: READ_KEYS.ONE,
     on: KEYS_ON.SLICE,
-    rowId: "id" satisfies keyof ManagerChatLiveMessage,
-    rowsAt: "messages" satisfies keyof AppManagerChatPins,
+    rowId: "rootId" satisfies keyof ManagerThreadView,
+    rowsAt: "threads" satisfies keyof AppManagerChatPins,
   },
   [LIVE_READ.MANAGER_THREADS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.BROWSER_TABS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },

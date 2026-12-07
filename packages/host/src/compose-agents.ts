@@ -103,12 +103,15 @@ import { INBOX_THREADS, LIVE_READ, type LiveRead, pagedSyncParams } from "@repo/
 import {
   MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
-  MANAGER_CHAT_PINS_READ,
   MANAGER_CHAT_THREAD_READ,
   withPinPress,
   withReactionPress,
 } from "@repo/features/manager-chat-live";
-import { MANAGER_THREADS_READ, threadsWithMessages } from "@repo/features/manager-threads-live";
+import {
+  MANAGER_CHAT_PINS_READ,
+  MANAGER_THREADS_READ,
+  threadsWithMessages,
+} from "@repo/features/manager-threads-live";
 import type { ModelsAnswer } from "@repo/features/models-wire";
 import { pinStampsAfter } from "@repo/features/pin-order";
 import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
