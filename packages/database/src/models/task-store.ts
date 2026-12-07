@@ -16,8 +16,10 @@ import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import {
   assigneeAfterChange,
   DESCRIPTION_ACTOR,
+  type DescriptionEdits,
   type DescriptionLastEdit,
   type DescriptionSectionEdit,
+  descriptionEditsSchema,
   isTaskSettled,
   TASK_BLOCK_RELATION,
   TASK_MODE,
@@ -229,6 +231,7 @@ const TASK_COLUMNS = {
   ...TASK_SUMMARY_COLUMNS,
   agentEdits: task.agentEdits,
   description: task.description,
+  descriptionEdits: task.descriptionEdits,
   brief: task.brief,
 };
 
@@ -286,6 +289,7 @@ const TaskRowSchema = Schema.Struct({
   ...TaskSummaryRowSchema.fields,
   agentEdits: Schema.Array(descriptionAgentEditSchema),
   description: Schema.String,
+  descriptionEdits: Schema.NullOr(descriptionEditsSchema),
   brief: Schema.NullOr(Schema.String),
 });
 
@@ -498,6 +502,55 @@ function journaledEdit(edit: LabeledAgentEdit): DescriptionLastEdit {
   };
 }
 
+const sameEdits = Schema.toEquivalence(descriptionEditsSchema);
+
+const keepDescriptionEdits = SqlSchema.void({
+  Request: Schema.Struct({
+    taskId: Schema.String,
+    savedAt: Schema.Date,
+    edits: descriptionEditsSchema,
+  }),
+  execute: ({ taskId, savedAt, edits }) =>
+    Database.use((db) =>
+      db
+        .update(task)
+        .set({ descriptionEdits: edits })
+        .where(
+          and(
+            eq(task.id, taskId),
+            sql`date_trunc('milliseconds', ${task.updatedAt}) = ${savedAt.toISOString()}::timestamptz`,
+          ),
+        ),
+    ),
+});
+
+export const forgetDescriptionEdits = SqlSchema.void({
+  Request: Schema.String,
+  execute: (taskId) =>
+    Database.use((db) =>
+      db.update(task).set({ descriptionEdits: null }).where(eq(task.id, taskId)),
+    ),
+});
+
+function descriptionEditsOf(read: Task): DescriptionEdits {
+  const { fileTypes, agentEdits, lastEdit, sectionEdits } = read;
+
+  return {
+    ...(fileTypes === undefined ? undefined : { fileTypes }),
+    ...(agentEdits === undefined ? undefined : { agentEdits }),
+    ...(lastEdit === undefined ? undefined : { lastEdit }),
+    ...(sectionEdits === undefined ? undefined : { sectionEdits }),
+  };
+}
+
+function editsKept(row: TaskRow, read: Task): TaskStoreEffect<void> {
+  const edits = descriptionEditsOf(read);
+
+  return row.descriptionEdits !== null && sameEdits(row.descriptionEdits, edits)
+    ? Effect.void
+    : keepDescriptionEdits({ taskId: row.id, savedAt: row.updatedAt, edits });
+}
+
 function storedTaskOf(userId: string, row: TaskRow): TaskStoreEffect<StoredTask> {
   return Effect.gen(function* () {
     const devices = yield* devicesOf([row]);
@@ -543,16 +596,20 @@ function storedTaskOf(userId: string, row: TaskRow): TaskStoreEffect<StoredTask>
       Option.map(Option.fromUndefinedOr(agentEdits.at(-1)), journaledEdit),
     );
 
+    const described: Task = {
+      ...summary,
+      agentEdits: agentEdits.map(({ agentId, label, at }) => ({ agentId, label, at })),
+      ...(Option.isSome(lastEdit) ? { lastEdit: lastEdit.value } : undefined),
+      description: { body: row.description, assumptions: [] },
+      ...(Object.keys(read.fileTypes).length === 0 ? undefined : { fileTypes: read.fileTypes }),
+      sectionEdits: sectionWriters.map((writer) => sectionEditOf(writer, labels)),
+      ...Option.getOrUndefined(read.blocks),
+    };
+
+    yield* editsKept(row, described);
+
     return {
-      task: {
-        ...summary,
-        agentEdits: agentEdits.map(({ agentId, label, at }) => ({ agentId, label, at })),
-        ...(Option.isSome(lastEdit) ? { lastEdit: lastEdit.value } : undefined),
-        description: { body: row.description, assumptions: [] },
-        ...(Object.keys(read.fileTypes).length === 0 ? undefined : { fileTypes: read.fileTypes }),
-        sectionEdits: sectionWriters.map((writer) => sectionEditOf(writer, labels)),
-        ...Option.getOrUndefined(read.blocks),
-      },
+      task: described,
       ownerId: row.userId,
       githubAccess: row.githubAccess,
       text: row.description,
@@ -1251,6 +1308,15 @@ export interface TaskStartCommitted extends TaskCommitted<StoredTask> {
   readonly made: boolean;
 }
 
+function ownTaskOf(
+  userId: string,
+  task: StoredTask,
+): Effect.Effect<TaskStartCommitted, TaskIdTaken> {
+  return task.ownerId === userId
+    ? Effect.succeed({ task, made: false })
+    : Effect.fail(new TaskIdTaken());
+}
+
 export function createTaskCommittedOnce(
   userId: string,
   started: NewTask & { readonly id: string },
@@ -1265,7 +1331,7 @@ export function createTaskCommittedOnce(
       Effect.gen(function* () {
         const before = yield* readTask(userId, started.id);
 
-        if (Option.isSome(before)) return { task: before.value, made: false };
+        if (Option.isSome(before)) return yield* ownTaskOf(userId, before.value);
         const values = yield* startedValues(userId, started, holding);
         const inserted = yield* insertTaskOnce(values);
 
@@ -1284,7 +1350,7 @@ export function createTaskCommittedOnce(
 
         if (Option.isNone(raced)) return yield* new TaskIdTaken();
 
-        return { task: raced.value, made: false };
+        return yield* ownTaskOf(userId, raced.value);
       }),
     ),
   );

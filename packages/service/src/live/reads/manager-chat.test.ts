@@ -167,9 +167,13 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         ]);
 
         assert.ok(
-          managerChatRead
-            .topics({ userId: teammate, id: agentId, before: "", paging: "", settledRows: "" })
-            .some((topic) => topic[0] === chatTopic[0] && topic[1] === chatTopic[1]),
+          (yield* managerChatRead.topics({
+            userId: teammate,
+            id: agentId,
+            before: "",
+            paging: "",
+            settledRows: "",
+          })).some((topic) => topic[0] === chatTopic[0] && topic[1] === chatTopic[1]),
         );
         const written = [first.value];
 
@@ -210,6 +214,11 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           newestFirst.slice(MANAGER_CHAT_PAGE).map((message) => message.id),
         );
         assert.equal(older.before, undefined);
+        assert.deepEqual(
+          (yield* livePageOf(outsider, agentId, undefined, MANAGER_CHAT_PAGING.TOP)).messages,
+          [],
+          "a member of another workspace reads no message and no thread's summary",
+        );
 
         assert.deepEqual(yield* livePageOf(outsider, agentId), { messages: [], asks: [] });
       }),
@@ -291,7 +300,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
                   {
                     kind: MANAGER_CHAT_AUTHOR.PERSON,
                     userId: teammate,
-                    name: "Dean Stratakos",
+                    name: "Charles Pan",
                     firstAt: at,
                   },
                 ],
@@ -307,7 +316,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
                   {
                     kind: MANAGER_CHAT_AUTHOR.PERSON,
                     userId: teammate,
-                    name: "Dean Stratakos",
+                    name: "Charles Pan",
                     firstAt: at,
                   },
                 ],

@@ -2,13 +2,17 @@ import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { Effect, Exit, Fiber, Layer, Path } from "effect";
+import { entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
+import { Effect, Exit, Fiber, Layer, Path, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { afterEach, vi } from "vitest";
 import { localHeldKept } from "./held-kept.js";
+import { INBOX_THREAD } from "./inbox-collections.js";
 import { KEPT_LIST } from "./kept-lists.js";
+import { localCopy } from "./local-copy.js";
 import { type LocalDatabaseConnection, openLocalDatabase } from "./local-database.js";
 import { localRows } from "./local-rows.js";
+import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 
 const ACCOUNT = "account-1";
@@ -341,4 +345,48 @@ it.effect("lets go of a held read an older build kept in a sized table at the ne
 
     assert.equal(loaded, undefined);
   }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.effect(
+  "the desktop opens no kept store, and keeps no stored kind on disk, until a family names one, so the Inbox stands in memory and reads whole",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* temporaryDirectoryScoped("local-database-desktop-");
+        const local = yield* localCopy(yield* sqliteBackend(root));
+
+        yield* local.open(ACCOUNT, {
+          kept: () => [],
+          moves: Stream.empty,
+          restored: () => Effect.void,
+        });
+
+        const pool = yield* entityPool({
+          mintKey: () => "key",
+          replayRefused: Effect.void,
+          store: local.store,
+        });
+
+        yield* pool.stand(INBOX_THREAD, {
+          owns: true,
+          kept: ephemeral(NOT_KEPT.KIND),
+          redraw: () => Effect.void,
+          confirmation: () => undefined,
+        });
+
+        const path = yield* Path.Path;
+        const fileSystem = yield* FileSystem.FileSystem;
+
+        assert.deepEqual(
+          {
+            storeOpened: yield* fileSystem.exists(
+              path.join(root, "accounts", ACCOUNT, "collections.sqlite"),
+            ),
+            inboxKept: local.keepsInbox,
+            onDisk: pool.standing(INBOX_THREAD)?.onDisk,
+          },
+          { storeOpened: false, inboxKept: false, onDisk: false },
+        );
+      }),
+    ).pipe(Effect.provide(platform)),
 );

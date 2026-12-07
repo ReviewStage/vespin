@@ -286,7 +286,7 @@ export function takeoverRules(from: StartFrom | undefined, ask: TakeoverAsk): Ta
   };
 }
 
-const madeInPlace = Effect.fnUntraced(function* (
+export const madeInPlace = Effect.fnUntraced(function* (
   userId: string,
   made: Agent,
   place: StartWhere,

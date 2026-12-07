@@ -312,6 +312,8 @@ function AppWindow(): React.JSX.Element {
   const [feedbackKind, setFeedbackKind] = useState<FeedbackKind>();
   const [feedbackAbout, setFeedbackAbout] = useState<Experiment>();
 
+  const closeFeedback = useCallback(() => setFeedbackKind(undefined), []);
+
   const openFeedbackAbout = useCallback((about: Experiment) => {
     setFeedbackAbout(about);
     setFeedbackKind(FEEDBACK_KIND.FEEDBACK);
@@ -363,32 +365,20 @@ function AppWindow(): React.JSX.Element {
   const { history: routerHistory } = useRouter();
   const { stayed } = placeLeave;
 
-  const changeTab = useCallback(
-    (next: PanelTab) => {
-      if (next === PANEL_TAB.SETTINGS) {
-        goSettings({ page: SETTINGS_VIEW.ACCOUNT, listed: true });
+  const changeTab = useSteadyDoor((next: PanelTab) => {
+    if (next === PANEL_TAB.SETTINGS) {
+      goSettings({ page: SETTINGS_VIEW.ACCOUNT, listed: true });
 
-        return;
-      }
+      return;
+    }
 
-      if (!routedStanding) return;
-      const from = routedHere.address;
-      const kept = stayed();
-      arrive(() => {
-        if (!kept && routerHistory.location.href === from) routedExits.leave();
-      }, countTasksTab);
-    },
-    [
-      arrive,
-      stayed,
-      goSettings,
-      routedStanding,
-      routedHere,
-      routerHistory,
-      routedExits,
-      countTasksTab,
-    ],
-  );
+    if (!routedStanding) return;
+    const from = routedHere.address;
+    const kept = stayed();
+    arrive(() => {
+      if (!kept && routerHistory.location.href === from) routedExits.leave();
+    }, countTasksTab);
+  });
 
   const openSettings = useCallback((link: SettingsLink) => goSettings(link), [goSettings]);
   const openHostConnect = useOpenHostConnect();
@@ -857,7 +847,7 @@ function AppWindow(): React.JSX.Element {
                                 about={feedbackAbout}
                                 account={account}
                                 onKind={setFeedbackKind}
-                                onClose={() => setFeedbackKind(undefined)}
+                                onClose={closeFeedback}
                               />
                               <WindowNotices />
                               <ShellRoomContext value={room}>

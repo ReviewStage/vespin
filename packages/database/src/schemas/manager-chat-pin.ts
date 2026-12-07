@@ -1,0 +1,38 @@
+import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "@repo/features/manager-chat-live";
+import { sql } from "drizzle-orm";
+import { check, foreignKey, index, pgTable, primaryKey, text, uuid } from "drizzle-orm/pg-core";
+import { literal, timestamptz } from "./_helpers.js";
+import { agentTable } from "./agent.js";
+import { user } from "./auth.js";
+import { inboxMessage } from "./inbox-message.js";
+
+export const managerChatPin = pgTable(
+  "manager_chat_pin",
+  {
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agentTable.id, { onDelete: "cascade" }),
+    messageId: text("message_id").notNull(),
+    pinnedByKind: text("pinned_by_kind").$type<ManagerChatAuthor>().notNull(),
+    pinnedByUserId: text("pinned_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    pinnedAt: timestamptz("pinned_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.agentId, table.messageId] }),
+    foreignKey({
+      name: "manager_chat_pin_message",
+      columns: [table.agentId, table.messageId],
+      foreignColumns: [inboxMessage.agentId, inboxMessage.chatId],
+    }).onDelete("cascade"),
+    index("manager_chat_pin_newest").on(table.agentId, table.pinnedAt),
+    index("manager_chat_pin_user")
+      .on(table.pinnedByUserId)
+      .where(sql`${table.pinnedByUserId} is not null`),
+    check(
+      "manager_chat_pin_pinner",
+      sql`${table.pinnedByKind} in (${literal(MANAGER_CHAT_AUTHOR.PERSON)}, ${literal(MANAGER_CHAT_AUTHOR.AGENT)}) and (${table.pinnedByKind} = ${literal(MANAGER_CHAT_AUTHOR.PERSON)} or ${table.pinnedByUserId} is null)`,
+    ),
+  ],
+);

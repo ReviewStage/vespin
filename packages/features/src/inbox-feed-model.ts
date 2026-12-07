@@ -759,45 +759,47 @@ function keptPlaces(
 }
 
 export const INBOX_FEED_WORDS = {
-  LIST: "Show",
   NEEDS_YOU: "Needs you",
   NEW: "New",
-  INBOX: "Inbox",
-  ALL: "All",
   AGENT_FAILED: "Agent failed",
+  EARLIER: "Earlier",
   HANDLED: "Handled",
 } as const;
-
-export const FEED_VIEW = {
-  INBOX: "inbox",
-  ALL: "all",
-} as const;
-
-export type FeedView = (typeof FEED_VIEW)[keyof typeof FEED_VIEW];
 
 export const FEED_SECTION = {
   NEEDS_YOU: "needs-you",
   NEW: "new",
+  EARLIER: "earlier",
+  HANDLED: "handled",
 } as const;
 
-type FeedSection = (typeof FEED_SECTION)[keyof typeof FEED_SECTION];
+export type FeedSection = (typeof FEED_SECTION)[keyof typeof FEED_SECTION];
+
+export type FeedSectionsOpen = Readonly<Record<FeedSection, boolean>>;
+
+export const FEED_SECTIONS_OPEN_AT_FIRST: FeedSectionsOpen = {
+  [FEED_SECTION.NEEDS_YOU]: true,
+  [FEED_SECTION.NEW]: true,
+  [FEED_SECTION.EARLIER]: true,
+  [FEED_SECTION.HANDLED]: false,
+};
 
 export interface FeedLaid {
   readonly sections: ReadonlyMap<string, FeedSection>;
   readonly activity: ReadonlyMap<string, number>;
-  readonly marked: ReadonlySet<string>;
 }
 
 export const FEED_NOTHING_LAID: FeedLaid = {
   sections: new Map(),
   activity: new Map(),
-  marked: new Set(),
 };
 
 export interface FeedLaidOut<Entry> {
   readonly laid: FeedLaid;
   readonly needsYou: readonly Entry[];
   readonly fresh: readonly Entry[];
+  readonly earlier: readonly Entry[];
+  readonly handled: readonly Entry[];
 }
 
 function sectionNow(entry: FeedStanding): FeedSection | undefined {
@@ -806,51 +808,55 @@ function sectionNow(entry: FeedStanding): FeedSection | undefined {
   return entry.unread ? FEED_SECTION.NEW : undefined;
 }
 
+function sectionHeld(
+  held: FeedSection | undefined,
+  now: FeedSection | undefined,
+): held is FeedSection {
+  return held !== undefined && now !== FEED_SECTION.NEEDS_YOU;
+}
+
+const NONE_SETTLED = () => false;
+
 export function feedLay<Entry extends FeedStanding>(
   entries: readonly Entry[],
   laid: FeedLaid,
   focus?: string | undefined,
+  settled: (entry: Entry) => boolean = NONE_SETTLED,
 ): FeedLaidOut<Entry> {
   const sections = new Map<string, FeedSection>();
   const activity = new Map(laid.activity);
-  const marked = new Set<string>();
-  const needsYou: Entry[] = [];
-  const fresh: Entry[] = [];
+
+  const out: Record<FeedSection, Entry[]> = {
+    [FEED_SECTION.NEEDS_YOU]: [],
+    [FEED_SECTION.NEW]: [],
+    [FEED_SECTION.EARLIER]: [],
+    [FEED_SECTION.HANDLED]: [],
+  };
 
   for (const entry of entries) {
     const now = sectionNow(entry);
-    const known = activity.get(entry.key);
-    const at = known ?? entry.activityAt;
-    activity.set(entry.key, at);
+    activity.set(entry.key, activity.get(entry.key) ?? entry.activityAt);
     const held = laid.sections.get(entry.key);
-    const waiting = laid.marked.has(entry.key) && entry.unread && entry.activityAt <= at;
 
-    if (waiting) marked.add(entry.key);
-    const section = waiting ? undefined : now === FEED_SECTION.NEEDS_YOU ? now : (held ?? now);
-
-    if (section === undefined) {
-      if (entry.key === focus) fresh.push(entry);
+    if (now === undefined && held === undefined && entry.key === focus) {
+      out[FEED_SECTION.NEW].push(entry);
       continue;
     }
 
+    const section = sectionHeld(held, now)
+      ? held
+      : (now ?? (settled(entry) ? FEED_SECTION.HANDLED : FEED_SECTION.EARLIER));
+
     sections.set(entry.key, section);
-    (section === FEED_SECTION.NEEDS_YOU ? needsYou : fresh).push(entry);
+    out[section].push(entry);
   }
 
-  return { laid: { sections, activity, marked }, needsYou, fresh };
-}
-
-export function feedLaidRead(entries: readonly FeedStanding[]): FeedLaid {
   return {
-    sections: new Map(
-      entries.flatMap((entry) =>
-        entry.need === FEED_NEED.ASK ? [[entry.key, FEED_SECTION.NEEDS_YOU] as const] : [],
-      ),
-    ),
-    activity: new Map(entries.map((entry) => [entry.key, entry.activityAt] as const)),
-    marked: new Set(
-      entries.flatMap((entry) => (entry.need !== FEED_NEED.ASK && entry.unread ? [entry.key] : [])),
-    ),
+    laid: { sections, activity },
+    needsYou: out[FEED_SECTION.NEEDS_YOU],
+    fresh: out[FEED_SECTION.NEW],
+    earlier: out[FEED_SECTION.EARLIER],
+    handled: out[FEED_SECTION.HANDLED],
   };
 }
 
@@ -924,10 +930,6 @@ export function feedFresh<Holder, Item extends InboxRow, Agent extends FeedAgent
   return first === undefined
     ? undefined
     : { count: landed.length, more, first: { id: first.id, at: first.at } };
-}
-
-export function feedInboxCount(entries: readonly FeedStanding[]): number {
-  return entries.filter((entry) => sectionNow(entry) !== undefined).length;
 }
 
 export function feedUnreadCount(entries: readonly FeedStanding[]): number {

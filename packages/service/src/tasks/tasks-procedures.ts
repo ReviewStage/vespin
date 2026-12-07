@@ -272,7 +272,7 @@ function createRefused(
   )
     return Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-  if (Predicate.isTagged(failure, "TaskIdTaken")) return Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  if (Predicate.isTagged(failure, "TaskIdTaken")) return Effect.fail(HOSTED_REFUSAL.ID_TAKEN);
 
   return relationRefused(failure);
 }

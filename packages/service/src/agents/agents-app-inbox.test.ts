@@ -14,8 +14,8 @@ import {
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { getTestDB, startTask } from "@repo/database/testing";
-import { HOSTED_API_ERROR } from "@repo/features";
+import { getTestDB, joinWorkspace, startTask } from "@repo/database/testing";
+import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
 import { AGENT_KIND, agentMessagesAnswerSchema } from "@repo/features/agent-wire";
 import {
@@ -33,6 +33,7 @@ import {
   INBOX_REPLY,
   inboxAnswerSchema,
   inboxItemHomeSchema,
+  inboxMessagedSchema,
   inboxReadAllSchema,
   inboxReadStateSchema,
   inboxTakenBackSchema,
@@ -598,6 +599,130 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           ),
           refusal(HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED, HOSTED_API_ERROR.METHOD_NOT_ALLOWED),
         );
+      }),
+  );
+
+  it.effect(
+    "a member's thread message naming its own id lands under it once however often it is sent, and the id must be its key",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { post, message, transcript } = yield* openInbox(agentSessions);
+        const thread = yield* post(QUESTION);
+
+        assert.ok(Result.isSuccess(thread));
+        const id = randomUUID();
+
+        const send = (asked: { readonly text: string; readonly clientKey: string }) =>
+          message(thread.success.id, { id, ...asked, attachments: [] });
+
+        const sent = [
+          yield* send({ text: "Keep it short.", clientKey: id }),
+          yield* send({ text: "Keep it short.", clientKey: id }),
+          yield* send({ text: "Keep it short.", clientKey: randomUUID() }),
+        ];
+
+        assert.deepEqual(
+          sent.map((answered) => answered.status),
+          [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.BAD_REQUEST],
+        );
+
+        const heard = (yield* transcript()).lines.filter(
+          (line) => line !== undefined && line.includes("Keep it short."),
+        );
+
+        assert.equal(heard.length, 1, JSON.stringify(heard));
+      }),
+  );
+
+  it.effect(
+    "a thread message's id held on another thread or by a teammate is refused as taken, and an account outside the workspace finds nothing",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, other, task, post, message } = yield* openInbox(agentSessions);
+        const first = yield* post(QUESTION);
+        const second = yield* post({ ...QUESTION, key: "invite-subject" });
+
+        assert.ok(Result.isSuccess(first) && Result.isSuccess(second));
+        const id = randomUUID();
+
+        const send = (itemId: string, bearer: string) =>
+          message(itemId, { id, text: "Keep it short.", clientKey: id, attachments: [] }, bearer);
+
+        assert.equal((yield* send(first.success.id, owner)).status, HOSTED_HTTP_STATUS.OK);
+
+        const taken = refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ID_TAKEN);
+
+        assert.deepEqual(yield* send(second.success.id, owner), taken);
+        assert.deepEqual(
+          yield* send(first.success.id, other),
+          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+        );
+        yield* joinWorkspace(task.workspaceId, other);
+        assert.deepEqual(yield* send(first.success.id, other), taken);
+      }),
+  );
+  it.effect(
+    "a thread started under an id its starter chose answers the starter's retry with that thread, and refuses a teammate as taken",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, other, task, agent, ask } = yield* openInbox(agentSessions);
+        const id = randomUUID();
+
+        const start = (bearer: string) =>
+          ask(
+            request(HOSTED_SERVICE_PATH.INBOX, bearer, {
+              method: "POST",
+              body: { agentId: agent.id, text: "Check the invite copy.", clientKey: id, id },
+            }),
+          );
+
+        const started = readAnswer(inboxMessagedSchema, HOSTED_HTTP_STATUS.OK, yield* start(owner));
+        const again = readAnswer(inboxMessagedSchema, HOSTED_HTTP_STATUS.OK, yield* start(owner));
+
+        assert.deepEqual([started.item.id, again.item.id], [id, id]);
+        yield* joinWorkspace(task.workspaceId, other);
+        assert.deepEqual(
+          yield* start(other),
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ID_TAKEN),
+        );
+      }),
+  );
+
+  it.effect(
+    "a close's words under an id its closer chose answer the closer's retry, and the id held on another thread or by a teammate's close is refused as taken",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, other, task, post, close } = yield* openInbox(agentSessions);
+        const first = yield* post(QUESTION);
+        const second = yield* post({ ...QUESTION, key: "invite-subject" });
+
+        assert.ok(Result.isSuccess(first) && Result.isSuccess(second));
+        const id = randomUUID();
+
+        const closing = (thread: typeof first.success, bearer: string) =>
+          close(
+            thread.id,
+            { id, clientKey: id, revision: thread.revision, text: "Not needed now." },
+            bearer,
+          );
+
+        const closed = yield* closing(first.success, owner);
+        const again = yield* closing(first.success, owner);
+
+        assert.deepEqual(
+          [closed.status, again.status],
+          [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK],
+        );
+
+        const taken = refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ID_TAKEN);
+
+        assert.deepEqual(yield* closing(second.success, owner), taken);
+        yield* joinWorkspace(task.workspaceId, other);
+        assert.deepEqual(yield* closing(first.success, other), taken);
       }),
   );
 });

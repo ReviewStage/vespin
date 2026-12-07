@@ -1,0 +1,386 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { NodeFileSystem } from "@effect/platform-node";
+import { it } from "@effect/vitest";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import { MESSAGES_READ, type MessageRow, THREAD_KEY } from "@repo/features/messages-live";
+import { temporaryDirectoryScoped } from "@repo/runtime/testing";
+import { type CollectionsStore, entityPool, type RowCollection, rowOf } from "@repo/sync";
+import { nodeKeptCollections } from "@repo/sync/testing";
+import { createLiveQueryCollection, eq, isNull } from "@tanstack/db";
+import { Duration, Effect, Exit, Option, Queue, Schema, Scope } from "effect";
+import { TestClock } from "effect/testing";
+import type { AppPoolRows } from "./app-state.js";
+import { PIN } from "./message-pins.js";
+import {
+  MESSAGE,
+  type MessagesAnswer,
+  type MessagesSeal,
+  messagesPool,
+  type PooledMessage,
+  type ThreadKey,
+} from "./messages-pool.js";
+import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
+import { heldPoolRows } from "./pool-rows-read.js";
+
+const AGENT = "manager-a";
+
+const TOP: ThreadKey = { kind: THREAD_KEY.CHAT, agentId: AGENT };
+
+const folder = Effect.provide(temporaryDirectoryScoped("messages-pool-"), NodeFileSystem.layer);
+
+function message(id: string, seq: number, fields: Partial<MessageRow> = {}): MessageRow {
+  return {
+    id,
+    itemId: null,
+    agentId: AGENT,
+    chatId: `chat-${id}`,
+    seq,
+    clientKey: null,
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    userId: null,
+    name: "Release manager",
+    text: `message ${id}`,
+    ask: null,
+    answers: null,
+    addresseeId: null,
+    addresseeName: null,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    growing: false,
+    createdAt: seq,
+    editedAt: null,
+    reactionKinds: [],
+    reactionCounts: [],
+    reactionsReacted: [],
+    reactionEmoji: [],
+    reactorKinds: [],
+    reactorNames: [],
+    reactorUserIds: [],
+    pinnedAt: null,
+    pinnedByName: null,
+    thread: null,
+    slackMirrored: false,
+    ...fields,
+  };
+}
+
+const encodeMessages = Schema.encodeSync(Schema.Array(MESSAGES_READ.parts.messages.row));
+
+interface Said {
+  readonly rows: readonly MessageRow[];
+  readonly next: string;
+  readonly past?: string;
+  readonly gone?: readonly string[];
+}
+
+function answerOf(said: Said): MessagesAnswer {
+  const query = (rows: readonly unknown[]): SealedLiveQueryWire => ({
+    capability: LIVE_POLL_URL,
+    queryFingerprint: LIVE_POLL_URL,
+    expiresAt: 0,
+    digest: said.next,
+    rows,
+    sync: { ...(said.past === undefined ? undefined : { past: said.past }), next: said.next },
+    ...(said.past === undefined ? undefined : { gone: said.gone ?? [] }),
+  });
+
+  return {
+    url: LIVE_POLL_URL,
+    queries: { messages: query(encodeMessages(said.rows)), files: query([]) },
+  };
+}
+
+function poolOn(file: string) {
+  return Effect.gen(function* () {
+    const database = nodeKeptCollections(file);
+    const scope = yield* Scope.make();
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.promise(() => database.close()),
+    );
+    const collections: CollectionsStore = { keep: database.keep, scope };
+
+    const pool = yield* Scope.provide(scope)(
+      entityPool({
+        mintKey: () => "key",
+        replayRefused: Effect.void,
+        store: { collections: () => collections },
+      }),
+    );
+
+    return { pool, close: Scope.close(scope, Exit.void) };
+  });
+}
+
+function scripted(file: string, key?: ThreadKey) {
+  return Effect.gen(function* () {
+    const opened = yield* poolOn(file);
+    const asked = yield* Queue.unbounded<MessagesSeal>();
+
+    const waiting = yield* Queue.unbounded<
+      MessagesAnswer | { readonly failure: string; readonly gone: true }
+    >();
+
+    const scope = yield* Scope.make();
+
+    const messages = yield* Scope.provide(scope)(
+      messagesPool({
+        pool: opened.pool,
+        on: () => true,
+        seal: (seal) => Effect.andThen(Queue.offer(asked, seal), Queue.take(waiting)),
+      }),
+    );
+
+    if (key !== undefined) yield* Effect.forkIn(messages.follow(key), scope);
+
+    const sealed: Effect.Effect<MessagesSeal> = Effect.flatMap(Queue.poll(asked), (taken) =>
+      Option.match(taken, {
+        onSome: Effect.succeed,
+        onNone: () => Effect.andThen(TestClock.adjust(Duration.seconds(1)), sealed),
+      }),
+    );
+
+    const close = Effect.andThen(Scope.close(scope, Exit.void), opened.close);
+
+    const said = (answer: Said) => Queue.offer(waiting, answerOf(answer));
+
+    const answered = (answer: Said) =>
+      Effect.flatMap(sealed, (seal) => Effect.as(said(answer), seal));
+
+    const refused = Queue.offer(waiting, { failure: "not-found", gone: true });
+
+    return { pool: opened.pool, messages, answered, said, sealed, refused, close };
+  });
+}
+
+function rowsOf(collection: RowCollection<PooledMessage, string>, key: ThreadKey) {
+  return Effect.gen(function* () {
+    const query = createLiveQueryCollection({
+      query: (q) =>
+        q
+          .from({ message: collection })
+          .where(({ message }) =>
+            key.kind === THREAD_KEY.ITEM
+              ? eq(message.itemId, key.itemId)
+              : eq(message.agentId, key.agentId),
+          ),
+      startSync: true,
+      gcTime: 0,
+    });
+
+    yield* Effect.promise(() => query.preload());
+    const rows = query.toArray.map((row) => rowOf<PooledMessage, object>(row));
+    yield* Effect.promise(() => query.cleanup());
+
+    return rows;
+  });
+}
+
+const OLD = [message("one", 1), message("two", 2), message("three", 3)];
+
+it.effect(
+  "a whole answer over rows kept on the device moves no drawn row, and the next open resumes from the kept cursor",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const first = yield* scripted(file, TOP);
+      assert.equal((yield* first.answered({ rows: OLD, next: "10" })).sync, "");
+      yield* first.sealed;
+      yield* first.close;
+
+      const reopened = yield* scripted(file, TOP);
+
+      const collection = yield* reopened.pool.collection(MESSAGE);
+
+      const drawn = createLiveQueryCollection({
+        query: (q) =>
+          q
+            .from({ message: collection })
+            .where(({ message }) => isNull(message.threadRoot))
+            .orderBy(({ message }) => message.seq, "desc")
+            .limit(50),
+        startSync: true,
+        gcTime: 0,
+      });
+
+      yield* Effect.promise(() => drawn.preload());
+      assert.deepEqual(
+        drawn.toArray.map(({ id }) => id),
+        ["three", "two", "one"],
+      );
+      const heard: string[] = [];
+
+      const subscription = drawn.subscribeChanges(
+        (changes) => {
+          for (const change of changes) heard.push(`${change.type} ${String(change.key)}`);
+        },
+        { includeInitialState: false },
+      );
+
+      const resumed = yield* reopened.answered({ rows: [...OLD, message("four", 4)], next: "12" });
+      assert.equal(resumed.sync, "10");
+      yield* reopened.sealed;
+      subscription.unsubscribe();
+      yield* Effect.promise(() => drawn.cleanup());
+
+      assert.deepEqual(heard, ["insert four"]);
+      yield* reopened.close;
+    }),
+);
+
+it.effect(
+  "a delta lays a reply of the home beside the key, drops a deleted message, a whole answer drops only what its window no longer holds, and a refusal drops the home",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const root = message("root", 1);
+      const other = message("other", 2);
+      const reply = message("reply", 3, { threadRoot: "chat-other" });
+      const deleted = message("deleted", 4);
+
+      const follow = yield* scripted(file, TOP);
+      yield* follow.answered({ rows: [root, other, deleted], next: "10" });
+      yield* follow.answered({ rows: [reply], past: "10", next: "11", gone: ["deleted"] });
+      yield* follow.sealed;
+      const collection = yield* follow.pool.collection(MESSAGE);
+      const afterDelta = yield* rowsOf(collection, TOP);
+
+      assert.deepEqual(afterDelta.map(({ id, threadRoot }) => [id, threadRoot]).sort(), [
+        ["other", null],
+        ["reply", "chat-other"],
+        ["root", null],
+      ]);
+
+      yield* follow.said({ rows: [root], next: "12" });
+      yield* follow.sealed;
+      const afterWhole = yield* rowsOf(collection, TOP);
+
+      assert.deepEqual(afterWhole.map(({ id }) => id).sort(), ["reply", "root"]);
+
+      yield* follow.refused;
+
+      const emptied: Effect.Effect<void> = Effect.flatMap(rowsOf(collection, TOP), (rows) =>
+        rows.length === 0
+          ? Effect.void
+          : Effect.andThen(TestClock.adjust(Duration.seconds(1)), emptied),
+      );
+
+      yield* emptied;
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "pins keep the 200 a Manager pinned last, and leave as their message is unpinned, which keeps the message",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const PINNED: ThreadKey = { kind: THREAD_KEY.PINNED, agentId: AGENT };
+
+      const pins = Array.from({ length: 200 }, (_, at) =>
+        message(`pinned-${at}`, at + 1, { pinnedAt: 1000 + at, pinnedByName: "A member" }),
+      );
+
+      const newest = message("newest", 500, { pinnedAt: 5000, pinnedByName: "A member" });
+      const newer = message("newer", 400, { pinnedAt: 4000, pinnedByName: "A member" });
+      const unpinned = { ...(pins[199] ?? newest), pinnedAt: null, pinnedByName: null };
+      const follow = yield* scripted(file, PINNED);
+      yield* follow.answered({ rows: pins, next: "10" });
+      yield* follow.answered({ rows: [newest, newer, unpinned], past: "10", next: "11" });
+      yield* follow.sealed;
+      const pinned = yield* follow.pool.collection(PIN);
+
+      const pinIds = Effect.gen(function* () {
+        const query = createLiveQueryCollection({
+          query: (q) => q.from({ pin: pinned }).where(({ pin }) => eq(pin.agentId, AGENT)),
+          startSync: true,
+          gcTime: 0,
+        });
+
+        yield* Effect.promise(() => query.preload());
+        const ids = query.toArray.map(({ id }) => id);
+        yield* Effect.promise(() => query.cleanup());
+
+        return ids;
+      });
+
+      const kept = yield* pinIds;
+
+      assert.equal(kept.length, 200);
+      assert.ok(kept.includes("newest") && kept.includes("newer"));
+      assert.ok(!kept.includes("pinned-0"));
+      assert.ok(!kept.includes("pinned-199"));
+
+      yield* follow.said({ rows: [newest], next: "12" });
+      yield* follow.sealed;
+      const messages = yield* rowsOf(yield* follow.pool.collection(MESSAGE), PINNED);
+      const left = messages.find(({ id }) => id === "newer");
+
+      assert.equal(left?.pinnedAt, null);
+      assert.ok(!(yield* pinIds).includes("newer"));
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a thread's rows draw by its root's id from what the device kept, newest first, its read follows the root's chat, an unheard root draws empty, and forgetting the account empties it",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const root = message("root", 1);
+      const reply = message("reply", 2, { threadRoot: "chat-root" });
+      const seeded = yield* scripted(file, TOP);
+      yield* seeded.answered({ rows: [root], next: "10" });
+      yield* seeded.answered({ rows: [reply], past: "10", next: "11" });
+      yield* seeded.sealed;
+      yield* seeded.close;
+
+      const reopened = yield* scripted(file);
+      const told = yield* Queue.unbounded<AppPoolRows>();
+
+      const reads = yield* heldPoolRows({
+        pool: reopened.pool,
+        messages: reopened.messages,
+        gate: () => true,
+        tell: (held) => void Queue.offerUnsafe(told, held),
+      });
+
+      yield* reads.hold({ kind: POOL_KIND.MESSAGE, index: POOL_INDEX.THREAD, value: root.id });
+
+      const drawnAt = (
+        value: string,
+        settled: (ids: readonly string[]) => boolean,
+      ): Effect.Effect<readonly string[]> =>
+        Effect.flatMap(Queue.take(told), (held) => {
+          // SAFETY: what a message index draws is that kind's rows.
+          const rows = held[POOL_KIND.MESSAGE]?.[POOL_INDEX.THREAD]?.[value]?.rows as
+            | readonly PooledMessage[]
+            | undefined;
+
+          const ids = rows?.map(({ id }) => id);
+
+          return ids !== undefined && settled(ids) ? Effect.succeed(ids) : drawnAt(value, settled);
+        });
+
+      const drawn = drawnAt(root.id, (ids) => ids.length > 0);
+
+      assert.deepEqual(yield* drawn, ["reply", "root"]);
+      assert.deepEqual((yield* reopened.sealed).key, {
+        kind: THREAD_KEY.CHAT,
+        agentId: AGENT,
+        root: "chat-root",
+      });
+
+      yield* reads.hold({ kind: POOL_KIND.MESSAGE, index: POOL_INDEX.THREAD, value: "unheard" });
+      assert.deepEqual(yield* drawnAt("unheard", () => true), []);
+
+      yield* reopened.messages.forget;
+      assert.deepEqual(yield* drawnAt(root.id, (ids) => ids.length === 0), []);
+      yield* reopened.close;
+    }),
+);

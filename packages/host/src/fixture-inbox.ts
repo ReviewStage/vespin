@@ -19,7 +19,12 @@ import {
   type AgentFollowersAnswerView,
 } from "@repo/features/agent-followers-view";
 import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
-import { type AgentQueue, QUEUE_PAUSE, type QueuedMessage } from "@repo/features/agent-queue-wire";
+import {
+  type AgentQueue,
+  QUEUE_PAUSE,
+  type QueuedMessage,
+  queueReordered,
+} from "@repo/features/agent-queue-wire";
 import {
   AGENT_CALL_FAILURE,
   type AgentTranscriptOlderAnswer,
@@ -118,11 +123,15 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
 import type { MachineLine } from "@repo/features/machine-live";
 import {
+  isChatPinned,
   MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_REACTION,
   type ManagerChatEditPress,
+  type ManagerChatLiveMessage,
+  type ManagerChatPinPress,
   type ManagerChatReactionPress,
   withEditPress,
+  withPinPress,
   withReactionPress,
 } from "@repo/features/manager-chat-live";
 import {
@@ -197,6 +206,7 @@ import {
   type AppInboxTask,
   type AppInboxTaskHolding,
   type AppManagerChat,
+  type AppManagerChatPins,
   type AppManagerChatThreads,
   type AppStateSnapshot,
   type AppTranscript,
@@ -2987,6 +2997,21 @@ let managerChatPresses: readonly ManagerChatReactionPress[] = [];
 
 let managerChatEdits: readonly ManagerChatEditPress[] = [];
 
+let managerChatPins: readonly ManagerChatPinPress[] = [
+  {
+    messageId: "e0f5a612",
+    pinned: true,
+    pinnedAt: MANAGER_STARTED + 20 * MINUTE,
+    pinnedByName: GRACE.name,
+  },
+  {
+    messageId: "c81f0b37",
+    pinned: true,
+    pinnedAt: MANAGER_STARTED + 40 * MINUTE,
+    pinnedByName: ADA.name,
+  },
+];
+
 const managerInstructions = new Map<string, string>();
 
 function instructionsOf(agentId: string): { readonly instructions?: string } {
@@ -2997,14 +3022,59 @@ function instructionsOf(agentId: string): { readonly instructions?: string } {
 
 function reactedManagerThreads(): ManagerThreadsPageView {
   return threadsWithMessages(MANAGER_THREADS, AGENT.MANAGER, (messages) =>
-    managerChatPresses.reduce(withReactionPress, messages),
+    managerChatPins.reduce(withPinPress, managerChatPresses.reduce(withReactionPress, messages)),
   );
+}
+
+function pinnedThreadOf(root: ManagerChatLiveMessage): ManagerThreadView {
+  const [staged] = MANAGER_THREADS.threads;
+  const held = reactedManagerThreads().threads.find((thread) => thread.rootId === root.id);
+
+  if (held !== undefined) return held;
+
+  if (staged === undefined) throw new Error("The release Manager holds no staged thread.");
+
+  return {
+    ...staged,
+    rootId: root.id,
+    rootSeq: root.seq,
+    latestSeq: root.seq,
+    replyCount: 0,
+    lastActivityAt: root.createdAt,
+    unread: false,
+    readThrough: null,
+    root: { ...root, agentId: AGENT.MANAGER },
+    replies: [],
+    askedEarlier: [],
+  };
+}
+
+function pinnedManagerChat(): AppManagerChatPins {
+  const messages = reactedManagerChat().messages;
+  const newest = new Map<string, number>();
+
+  for (const message of messages.filter(isChatPinned)) {
+    const root = message.threadRoot ?? message.id;
+    newest.set(root, Math.max(newest.get(root) ?? 0, message.pinnedAt ?? 0));
+  }
+
+  const roots = [...newest].toSorted(([, a], [, b]) => b - a);
+
+  return {
+    threads: roots.flatMap(([rootId]) => {
+      const root = messages.find((each) => each.id === rootId);
+
+      return root === undefined ? [] : [pinnedThreadOf(root)];
+    }),
+  };
 }
 
 function reactedManagerChat(): AppManagerChat {
   const edited = managerChatEdits.reduce(withEditPress, MANAGER_CHAT.messages);
 
-  return { messages: managerChatPresses.reduce(withReactionPress, edited) };
+  const reacted = managerChatPresses.reduce(withReactionPress, edited);
+
+  return { messages: managerChatPins.reduce(withPinPress, reacted) };
 }
 
 function withQueued(transcript: AppTranscript): AppTranscript {
@@ -3361,15 +3431,8 @@ function changedMessages(queue: AgentQueue, change: AgentQueueChange): readonly 
     case QUEUE_CHANGE.DELETE:
     case QUEUE_CHANGE.STEER:
       return queue.messages.filter((message) => message.id !== change.messageId);
-    case QUEUE_CHANGE.REORDER: {
-      const at = (message: QueuedMessage) => {
-        const place = change.order.indexOf(message.id);
-
-        return place === -1 ? change.order.length : place;
-      };
-
-      return queue.messages.toSorted((one, other) => at(one) - at(other));
-    }
+    case QUEUE_CHANGE.REORDER:
+      return queueReordered(queue.messages, change.order);
 
     case QUEUE_CHANGE.RESUME:
       return queue.messages;
@@ -3628,6 +3691,10 @@ export function inboxAppState(
                   : reactedManagerChat(),
       },
       [AGENT.CHIEF_OF_STAFF]: { rows: CHIEF_OF_STAFF_CHAT },
+    },
+    [LIVE_READ.MANAGER_CHAT_PINS]: {
+      ...state[LIVE_READ.MANAGER_CHAT_PINS],
+      [AGENT.MANAGER]: { rows: pinnedManagerChat() },
     },
     [LIVE_READ.MANAGER_THREADS]: {
       [ADA.userId]: {
@@ -4782,6 +4849,23 @@ const ANSWERS: StagedAnswers = {
     managerChatPresses = [...others, { messageId, kind, reacted, emoji }];
 
     return { changed: message !== undefined && mine !== reacted };
+  },
+  [ACT_KIND.AGENTS_CHAT_PIN]: ({ agentId, messageId, pinned, pinnedByName }) => {
+    if (agentId !== AGENT.MANAGER) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+
+    const message = reactedManagerChat().messages.find((each) => each.id === messageId);
+    const was = message !== undefined && isChatPinned(message);
+
+    const press = {
+      messageId,
+      pinned,
+      pinnedAt: MANAGER_STARTED + HOUR,
+      pinnedByName: pinnedByName ?? ADA.name,
+    };
+
+    managerChatPins = [...managerChatPins.filter((each) => each.messageId !== messageId), press];
+
+    return { changed: message !== undefined && was !== pinned };
   },
   [ACT_KIND.AGENTS_CHAT_EDIT]: ({ agentId, messageId, text }) => {
     if (agentId !== AGENT.MANAGER) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };

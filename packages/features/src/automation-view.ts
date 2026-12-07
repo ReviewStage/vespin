@@ -11,6 +11,7 @@ import { HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
 
 export const AUTOMATION_RENAMES = {
   [HOSTED_API_ERROR.INVALID_REQUEST]: "invalid",
+  [HOSTED_API_ERROR.ID_TAKEN]: "invalid",
   [HOSTED_API_ERROR.GITHUB_UNANSWERED]: "unanswered",
 } as const;
 

@@ -53,6 +53,7 @@ node --input-type=module -e '
         "task-code.ts",
         "app-state-reads.ts",
         "inbox-rows.ts",
+        "pool-rows.ts",
         "task-list-windows.ts",
         "fixture-stage.ts",
         "fixture-inbox.ts",
@@ -139,6 +140,13 @@ if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ -n "${GITHUB_SHA:-}" ] && [ -z "${STR
   export STRICT_READ_SETS_BASE="$GITHUB_SHA^1"
 fi
 pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/strict-read-sets.ts --check
+
+if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ -n "${GITHUB_SHA:-}" ]; then
+  git -C "$APP_REPO_ROOT" fetch --quiet --no-tags --depth=2 origin "$GITHUB_SHA"
+  export FETCHED_READS_BASE="${FETCHED_READS_BASE:-$GITHUB_SHA^1}"
+  export OVERLAY_BASELINE_BASE="${OVERLAY_BASELINE_BASE:-$GITHUB_SHA^1}"
+fi
+pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/fetched-reads.ts
 
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loopback-page.ts --check
 

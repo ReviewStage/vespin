@@ -3,9 +3,16 @@ import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import type { TaskRecordLiveAnswer } from "@repo/features/task-record-live";
 import { type Task, taskSchema } from "@repo/features/task-wire";
 import { type HeldTask, TASK_CALL_FAILURE, type TaskCallFailure } from "@repo/features/tasks-view";
+import type { EntityPool } from "@repo/sync";
 import { Effect, Equal, FiberMap, Option, Queue, Schedule, Schema, type Scope } from "effect";
 import { type AppHeldTasks, NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import {
+  type HeldKeeping,
+  type HeldKept,
+  type HeldKeptStore,
+  keptHeld,
+  NOT_STORED,
+} from "./held-kept.js";
 import { type HeldAnswers, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -15,7 +22,8 @@ import {
   type LiveFailure,
   type TxWait,
 } from "./live-follow.js";
-import { followTaskRecord } from "./task-record-follow.js";
+import { followTaskRecord, type RecordedDescription } from "./task-record-follow.js";
+import { pooledDescriptions } from "./task-record-kept.js";
 
 const DESCRIPTION_GONE: HeldTask = { gone: true };
 
@@ -40,6 +48,23 @@ function keptDescriptions(store: HeldKeptStore): HeldKept<string, HeldTask> {
 
 const OVERTAKEN = "overtaken";
 
+function describedTask(base: Task, recorded: RecordedDescription): Task {
+  const {
+    fileTypes: _fileTypes,
+    agentEdits: _agentEdits,
+    lastEdit: _lastEdit,
+    sectionEdits: _sectionEdits,
+    ...rest
+  } = base;
+
+  return {
+    ...rest,
+    ...recorded.edits,
+    description: { ...base.description, body: recorded.body },
+    updatedAt: recorded.savedAt,
+  };
+}
+
 function isGone(held: HeldTask | undefined): boolean {
   return held !== undefined && "gone" in held;
 }
@@ -52,7 +77,28 @@ interface Followed {
   confirming: number;
   seen: boolean;
   reachedAgain: boolean;
+  recorded: boolean;
+  described: RecordedDescription | undefined;
   readonly ask: () => void;
+}
+
+function switched<Key, Rows>(
+  on: () => boolean,
+  pooled: HeldKept<Key, Rows>,
+  kept: HeldKeeping<Key, Rows>,
+): HeldKeeping<Key, Rows> {
+  const legacy = "ephemeral" in kept ? undefined : kept;
+
+  return {
+    loaded: (key) =>
+      Effect.suspend(() => (on() ? pooled.loaded(key) : (legacy?.loaded(key) ?? Effect.undefined))),
+    keep: (key, rows) =>
+      Effect.suspend(() =>
+        on() ? pooled.keep(key, rows) : (legacy?.keep(key, rows) ?? Effect.void),
+      ),
+    forget: (key) =>
+      Effect.suspend(() => (on() ? pooled.forget(key) : (legacy?.forget(key) ?? Effect.void))),
+  };
 }
 
 export interface HeldTaskReadsDependencies {
@@ -69,6 +115,7 @@ export interface HeldTaskReadsDependencies {
   readonly tell: (held: AppHeldTasks) => void;
   readonly held?: HeldKeptStore | undefined;
   readonly gone?: ((taskId: string) => Effect.Effect<void>) | undefined;
+  readonly synced?: { readonly pool: EntityPool; readonly on: () => boolean } | undefined;
 }
 
 export interface HeldTaskReads {
@@ -88,8 +135,9 @@ export interface HeldTaskReads {
 export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(function* (
   dependencies: HeldTaskReadsDependencies,
 ): Effect.fn.Return<HeldTaskReads, never, Scope.Scope> {
-  const { gate } = dependencies;
+  const { gate, synced } = dependencies;
   const followed = new Map<string, Followed>();
+  const syncs = () => synced?.on() === true;
 
   function laidNow(entry: Followed, read: number): boolean {
     if (read < entry.laid) return false;
@@ -98,11 +146,22 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
     return true;
   }
 
+  function keptCurrent(rows: HeldTask | undefined, entry: Followed): rows is { task: Task } {
+    return (
+      rows !== undefined &&
+      "task" in rows &&
+      entry.descriptionSavedAt !== undefined &&
+      entry.descriptionSavedAt <= rows.task.updatedAt
+    );
+  }
+
   function wanted(taskId: string, entry: Followed, answers: HeldAnswers<HeldTask>): boolean {
     if (!gate() || entry.confirming > 0) return false;
     const rows = held.rowsOf(taskId);
 
-    if (rows === undefined || answers.kept()) return true;
+    if (rows === undefined) return true;
+
+    if (answers.kept()) return !syncs() || (entry.recorded && !keptCurrent(rows, entry));
 
     if (!("task" in rows)) return entry.reachedAgain;
 
@@ -122,6 +181,34 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
 
   function readWhereSaved(taskId: string, entry: Followed, answers: HeldAnswers<HeldTask>) {
     const once = Effect.gen(function* () {
+      const standing = held.rowsOf(taskId);
+      const recorded = syncs() ? entry.described : undefined;
+
+      if (
+        recorded !== undefined &&
+        standing !== undefined &&
+        "task" in standing &&
+        recorded.savedAt >= standing.task.updatedAt &&
+        gate()
+      ) {
+        if (recorded.savedAt === standing.task.updatedAt && !answers.kept()) return;
+        entry.started += 1;
+        entry.laid = entry.started;
+        entry.seen = true;
+        answers.answered({ task: dependencies.listed(describedTask(standing.task, recorded)) });
+
+        return;
+      }
+
+      if (syncs() && answers.kept() && keptCurrent(standing, entry) && gate()) {
+        entry.started += 1;
+        entry.laid = entry.started;
+        entry.seen = true;
+        answers.answered({ task: dependencies.listed(standing.task) });
+
+        return;
+      }
+
       if (!wanted(taskId, entry, answers)) return;
       entry.started += 1;
       const read = entry.started;
@@ -141,12 +228,10 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
         return;
       }
 
-      const standing = answers.kept() ? undefined : held.rowsOf(taskId);
+      const drawn = answers.kept() ? undefined : held.rowsOf(taskId);
 
       const older =
-        standing !== undefined &&
-        "task" in standing &&
-        opened.answer.updatedAt < standing.task.updatedAt;
+        drawn !== undefined && "task" in drawn && opened.answer.updatedAt < drawn.task.updatedAt;
 
       entry.seen = true;
 
@@ -193,7 +278,15 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
     const attempt = Effect.gen(function* () {
       const sealed = yield* firstRead(seal(false));
 
-      if ("failure" in sealed) return yield* Effect.fail(sealed);
+      if ("failure" in sealed) {
+        if (!sealed.gone && !entry.recorded && syncs()) {
+          entry.recorded = true;
+          entry.ask();
+        }
+
+        return yield* Effect.fail(sealed);
+      }
+
       entry.seen = true;
 
       if (isGone(held.rowsOf(taskId))) {
@@ -211,13 +304,16 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
           },
         },
         sealed,
-        ({ descriptionSavedAt }) =>
+        ({ descriptionSavedAt, described }) =>
           Effect.sync(() => {
             delivered = true;
+            const first = !entry.recorded;
+            entry.recorded = true;
+            entry.described = described;
 
-            if (descriptionSavedAt === undefined) return;
-            entry.descriptionSavedAt = descriptionSavedAt;
-            entry.ask();
+            if (descriptionSavedAt !== undefined) entry.descriptionSavedAt = descriptionSavedAt;
+
+            if (descriptionSavedAt !== undefined || (first && syncs())) entry.ask();
           }),
       ).pipe(Effect.ignore);
 
@@ -253,6 +349,8 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
           confirming: 0,
           seen: false,
           reachedAgain: false,
+          recorded: false,
+          described: undefined,
           ask: () => {
             Queue.offerUnsafe(asked, true);
           },
@@ -271,7 +369,11 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
         yield* followRecord(
           taskId,
           entry,
-          Effect.suspend(() => (entry.seen ? foundGone(taskId, entry, answers) : Effect.void)),
+          Effect.suspend(() =>
+            entry.seen || (syncs() && answers.kept())
+              ? foundGone(taskId, entry, answers)
+              : Effect.void,
+          ),
         );
 
         return yield* Effect.never;
@@ -279,13 +381,21 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
     );
   }
 
+  const legacy: HeldKeeping<string, HeldTask> =
+    dependencies.held === undefined ? NOT_STORED : keptDescriptions(dependencies.held);
+
+  const kept =
+    synced === undefined
+      ? legacy
+      : switched(syncs, yield* pooledDescriptions(synced.pool, legacy), legacy);
+
   const held = yield* heldSlice<typeof LIVE_READ.HELD_TASK, string>({
     empty: NO_KEYS_HELD,
     path: (taskId) => [taskId],
     gate,
     follow: followDescription,
     tell: dependencies.tell,
-    kept: dependencies.held === undefined ? NOT_STORED : keptDescriptions(dependencies.held),
+    kept,
     denied: (held) => "gone" in held,
   });
 

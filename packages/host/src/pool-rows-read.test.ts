@@ -1,0 +1,217 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { it } from "@effect/vitest";
+import {
+  type CollectionsStore,
+  type EntityPool,
+  entityPool,
+  ephemeral,
+  NOT_KEPT,
+} from "@repo/sync";
+import { nodeKeptCollections } from "@repo/sync/testing";
+import { Duration, Effect, Exit, Fiber, Queue, Scope } from "effect";
+import { TestClock } from "effect/testing";
+import { vi } from "vitest";
+import type { AppPoolRows } from "./app-state.js";
+import {
+  INBOX_CHANGE,
+  INBOX_THREAD,
+  type InboxChange,
+  type PlacedInboxRow,
+  placedRow,
+} from "./inbox-collections.js";
+import { POOL_INDEX, POOL_KIND, type PoolRowsKey } from "./pool-rows.js";
+import { heldPoolRows } from "./pool-rows-read.js";
+import { ITEM } from "./testing/agents-subject.js";
+
+const folder = Effect.acquireRelease(
+  Effect.sync(() => mkdtempSync(join(tmpdir(), "pool-rows-"))),
+  (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),
+);
+
+function thread(id: string, agentId: string): PlacedInboxRow {
+  return placedRow({ ...ITEM, id, key: id, agentId }, null);
+}
+
+const FIRST = thread("first", "agent-a");
+
+const SECOND = thread("second", "agent-a");
+
+const ELSEWHERE = thread("elsewhere", "agent-b");
+
+const OF_AGENT_A: PoolRowsKey = {
+  kind: POOL_KIND.INBOX_THREAD,
+  index: POOL_INDEX.AGENT,
+  value: "agent-a",
+};
+
+function poolOn(file: string) {
+  return Effect.gen(function* () {
+    const database = nodeKeptCollections(file);
+    const scope = yield* Scope.make();
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.promise(() => database.close()),
+    );
+
+    const collections: CollectionsStore = { keep: database.keep, scope };
+
+    const pool = yield* Scope.provide(scope)(
+      entityPool({
+        mintKey: () => "key",
+        replayRefused: Effect.void,
+        store: { collections: () => collections },
+      }),
+    );
+
+    return { pool, close: Scope.close(scope, Exit.void) };
+  });
+}
+
+function keptOnDisk(file: string, rows: readonly PlacedInboxRow[]) {
+  return Effect.gen(function* () {
+    const { pool, close } = yield* poolOn(file);
+
+    const held = yield* pool.stand(INBOX_THREAD, {
+      redraw: () => Effect.void,
+      confirmation: () => undefined,
+      kept: ephemeral(NOT_KEPT.KIND),
+      owns: true,
+    });
+
+    yield* held.answer(rows);
+    yield* close;
+  });
+}
+
+function heldOver(pool: EntityPool, key: PoolRowsKey) {
+  return Effect.gen(function* () {
+    const told = yield* Queue.unbounded<AppPoolRows>();
+
+    const reads = yield* heldPoolRows({
+      pool,
+      gate: () => true,
+      tell: (held) => void Queue.offerUnsafe(told, held),
+    });
+
+    yield* reads.hold(key);
+
+    const drawn = (
+      until: (rows: readonly PlacedInboxRow[]) => boolean,
+    ): Effect.Effect<readonly PlacedInboxRow[]> =>
+      Effect.flatMap(Queue.take(told), (held) => {
+        // SAFETY: what an Inbox thread's index draws is that kind's rows.
+        const rows = held[key.kind]?.[key.index]?.[key.value]?.rows as
+          | readonly PlacedInboxRow[]
+          | undefined;
+
+        return rows !== undefined && until(rows) ? Effect.succeed(rows) : drawn(until);
+      });
+
+    return drawn;
+  });
+}
+
+const ids = (rows: readonly PlacedInboxRow[]) => rows.map(({ id }) => id).sort();
+
+it.effect("rows by kind and index draw from the kind kept on the device, with no read open", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "pool.sqlite");
+    yield* keptOnDisk(file, [FIRST, SECOND, ELSEWHERE]);
+    const { pool } = yield* poolOn(file);
+
+    const drawn = yield* heldOver(pool, OF_AGENT_A);
+
+    const rows = yield* drawn((each) => each.length > 0);
+
+    assert.deepEqual(ids(rows), [FIRST.id, SECOND.id]);
+  }),
+);
+
+it.effect(
+  "a write laid over the pool draws at once in the rows of its index, in the row's place",
+  () =>
+    Effect.gen(function* () {
+      const { pool } = yield* poolOn(join(yield* folder, "pool.sqlite"));
+
+      const held = yield* pool.stand(INBOX_THREAD, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.KIND),
+        owns: true,
+      });
+
+      yield* held.answer([FIRST, SECOND, ELSEWHERE]);
+      const drawn = yield* heldOver(pool, OF_AGENT_A);
+      const before = (yield* drawn((rows) => rows.length === 2)).map(({ id }) => id);
+      const changed = before[0];
+      assert.ok(changed !== undefined);
+
+      const marked: InboxChange = {
+        kind: INBOX_CHANGE.MARKED,
+        itemIds: new Set([changed]),
+        unread: true,
+      };
+
+      const writing = yield* Effect.forkChild(
+        pool.write(
+          {
+            kind: INBOX_THREAD,
+            keys: () => [changed],
+            change: () => marked,
+            send: () => Effect.never,
+          },
+          undefined,
+        ),
+      );
+
+      const rows = yield* drawn((each) => each.some((row) => row.unread === true));
+
+      assert.deepEqual(
+        rows.map(({ id, unread }) => [id, unread === true]),
+        before.map((id) => [id, id === changed]),
+      );
+      yield* Fiber.interrupt(writing);
+    }),
+);
+
+it.effect("a read that fails replaces the rows it drew with a failure, then reads them again", () =>
+  Effect.gen(function* () {
+    const { pool } = yield* poolOn(join(yield* folder, "pool.sqlite"));
+
+    const held = yield* pool.stand(INBOX_THREAD, {
+      redraw: () => Effect.void,
+      confirmation: () => undefined,
+      kept: ephemeral(NOT_KEPT.KIND),
+      owns: true,
+    });
+
+    yield* held.answer([FIRST]);
+    vi.spyOn(pool, "collection").mockImplementationOnce(() =>
+      Effect.die(new Error("the kept rows could not be opened")),
+    );
+    const told = yield* Queue.unbounded<AppPoolRows>();
+
+    const reads = yield* heldPoolRows({
+      pool,
+      gate: () => true,
+      tell: (laid) => void Queue.offerUnsafe(told, laid),
+    });
+
+    const readOf = (laid: AppPoolRows) =>
+      laid[OF_AGENT_A.kind]?.[OF_AGENT_A.index]?.[OF_AGENT_A.value];
+
+    const until = (which: (read: ReturnType<typeof readOf>) => boolean): Effect.Effect<void> =>
+      Effect.flatMap(Queue.take(told), (laid) =>
+        which(readOf(laid)) ? Effect.void : until(which),
+      );
+
+    yield* reads.hold(OF_AGENT_A);
+    yield* until((read) => read?.failed === true && read.rows === undefined);
+    yield* TestClock.adjust(Duration.seconds(1));
+    yield* until((read) => read?.rows?.length === 1 && read.failed !== true);
+    vi.restoreAllMocks();
+  }),
+);

@@ -49,17 +49,18 @@ const SAVE_MEMORY_SCOPE = {
   MANAGER: "manager",
 } as const;
 
+export const NEW_MEMORY = { NEW: "new" } as const;
+
 const REMEMBER_INPUT = Schema.Struct({
   text: describeWire(
     Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(MEMORY_BOUNDS.MAX_CHARS)),
     "The fact or convention, as one self-contained statement a later task can read without " +
       'this call, such as "The web server\'s tests run on PGlite through `test:store`."',
   ),
-  replaces: Schema.optionalKey(
-    describeWire(
-      memoryIdSchema,
-      `The id of the memory this one corrects, as ${AGENT_TOOL.SEARCH_MEMORY} answered it; leave it out for a new memory.`,
-    ),
+  replaces: describeWire(
+    Schema.Union([Schema.Literal(NEW_MEMORY.NEW), memoryIdSchema]),
+    `The id of the memory this one says again or changes, as ${AGENT_TOOL.SEARCH_MEMORY} answered it, ` +
+      `or "${NEW_MEMORY.NEW}" where no memory it answered holds the fact.`,
   ),
 });
 
@@ -113,7 +114,9 @@ const readList = Schema.decodeUnknownResult(LIST_INPUT);
 const readForget = Schema.decodeUnknownResult(FORGET_INPUT);
 
 const MEMORY_REFUSAL = {
-  UNREADABLE_REMEMBER: `Not remembered: give the memory as text of at most ${MEMORY_BOUNDS.MAX_CHARS} characters.`,
+  UNREADABLE_REMEMBER:
+    `Not remembered: give the memory as text of at most ${MEMORY_BOUNDS.MAX_CHARS} characters, and replaces ` +
+    `as the id of a memory ${AGENT_TOOL.SEARCH_MEMORY} answered, or "${NEW_MEMORY.NEW}".`,
   UNREADABLE_RECALL:
     `Not recalled: give query as a few words naming the area at hand, at most ${MEMORY_BOUNDS.MAX_QUERY_CHARS} ` +
     `characters; to read the memories kept most recently, call ${AGENT_TOOL.LIST_MEMORIES}.`,
@@ -129,8 +132,8 @@ const MEMORY_REFUSAL = {
     "Not remembered: it looks like it holds a credential. Never keep a key, token, or " +
     "password; keep the fact without it.",
   NOT_FOUND:
-    "Not remembered: the memory it replaces no longer exists, as a member may have " +
-    "forgotten it. Remember it without replaces if it still matters.",
+    "Not remembered: no memory of this workspace has the id replaces names, or a member " +
+    `forgot it. Call ${AGENT_TOOL.SEARCH_MEMORY} again and pass an id it answers, or "${NEW_MEMORY.NEW}".`,
   UNAVAILABLE: "Memory is unavailable right now; carry on without it.",
 } as const;
 
@@ -144,11 +147,10 @@ const SAVE_MEMORY_WORDS =
   `${MEMORY_BOUNDS.MAX_CHARS} characters, when it looks like a credential, key, token, or ` +
   "password, and on a turn an automation opened or one that read the web, drove the " +
   "browser, or used the computer tool, so keep what was settled before you browse, or on a later turn a member's own " +
-  "words open. When what was said contradicts a " +
-  `memory ${AGENT_TOOL.SEARCH_MEMORY} answered, pass ` +
-  "that memory's id as replaces with the corrected statement, so the old one is rewritten " +
-  `rather than kept beside it, now in your starter's name, or folded into another memory that ` +
-  "already holds the corrected words. Do it quietly: never ask the developer whether to keep something and " +
+  `words open. Call ${AGENT_TOOL.SEARCH_MEMORY} on the fact's subject first: where a memory it answers ` +
+  "says the same thing or something this changes, pass that memory's id as replaces, so it is " +
+  `rewritten rather than kept beside it, now in your starter's name; pass "${NEW_MEMORY.NEW}" only ` +
+  "where none does. Do it quietly: never ask the developer whether to keep something and " +
   "never mention a memory you kept unless they ask.";
 
 export const SAVE_MEMORY_TOOL = {
@@ -264,6 +266,7 @@ const SAVE_REFUSAL_WORDS = {
   [WORKSPACE_MEMORY_SAVE.NOT_MEMBER]: MEMORY_REFUSAL.UNAVAILABLE,
   [WORKSPACE_MEMORY_SAVE.CREDENTIAL]: MEMORY_REFUSAL.CREDENTIAL,
   [WORKSPACE_MEMORY_SAVE.NOT_FOUND]: MEMORY_REFUSAL.NOT_FOUND,
+  [WORKSPACE_MEMORY_SAVE.ID_TAKEN]: MEMORY_REFUSAL.UNAVAILABLE,
 } as const;
 
 export function runRemember(
@@ -273,7 +276,8 @@ export function runRemember(
   const asked = readRemember(input);
 
   if (Result.isFailure(asked)) return Effect.succeed(rejected(MEMORY_REFUSAL.UNREADABLE_REMEMBER));
-  const { text, replaces, scope } = asked.success;
+  const { text, replaces: named, scope } = asked.success;
+  const replaces = named === NEW_MEMORY.NEW ? undefined : named;
 
   return orUnavailable(
     Effect.map(

@@ -875,7 +875,7 @@ Keeps a fact or convention in the workspace's memory as your own words. A memory
 | --- | --- | --- |
 | `workspace` | string, required | The workspace whose shared memory to act on, by the slug list_workspaces answered. (1–48 characters) |
 | `text` | string, required | The fact or convention, as one self-contained statement a later task can read without this call. (1–400 characters) |
-| `replaces` | string | The id of the memory this one corrects, as search_memory answered it; leave it out for a new memory. |
+| `replaces` | string, required | The id of the memory this one says again or changes, as search_memory answered it, or `"new"` where none holds the fact. |
 
 ### list_memories
 

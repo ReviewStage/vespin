@@ -150,6 +150,10 @@ const commentAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   outcome: DescriptionCommentOutcome,
   comment: MentioningComment,
 ) {
+  if (outcome.status === DESCRIPTION_COMMENT_OUTCOME.ID_TAKEN) {
+    return yield* Effect.fail(HOSTED_REFUSAL.ID_TAKEN);
+  }
+
   if (outcome.status !== DESCRIPTION_COMMENT_OUTCOME.DONE) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   }

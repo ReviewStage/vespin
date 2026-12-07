@@ -48,6 +48,7 @@ import {
 import { pinStampsAfter } from "@repo/features/pin-order";
 import { markedAs, readMarkOf } from "@repo/features/read-mark";
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
+import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
 import { revisionsOfLiveRows, TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_READ,
@@ -467,6 +468,7 @@ export interface TasksDependencies {
   recordProductEvent: RecordProductEvent;
   held?: HeldKeptStore | undefined;
   keptPageVersions?: HeldKeptStore | undefined;
+  syncs?: (family: SyncSwitch) => boolean;
 }
 
 const TASK_LIST_ROW_KIND = {
@@ -1210,6 +1212,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     listed: asListed,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_HELD_FOLLOW),
     held: dependencies.held,
+    synced: {
+      pool: dependencies.pool,
+      on: () => dependencies.syncs?.(SYNC_FAMILY.TASKS.switch) === true,
+    },
     gone: (taskId) =>
       Effect.all(
         [
@@ -1951,12 +1957,14 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
     if (listed === undefined) return task;
     const { agents: _agents, ...row } = listed;
-    const { updatedAt, description, agentEdits, lastEdit, sectionEdits, blockedBy, blocks } = task;
+    const { updatedAt, description, fileTypes, agentEdits, lastEdit, sectionEdits } = task;
+    const { blockedBy, blocks } = task;
 
     return {
       ...row,
       updatedAt,
       description,
+      ...(fileTypes === undefined ? undefined : { fileTypes }),
       ...(agentEdits === undefined ? undefined : { agentEdits }),
       ...(lastEdit === undefined ? undefined : { lastEdit }),
       ...(sectionEdits === undefined ? undefined : { sectionEdits }),

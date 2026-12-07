@@ -81,7 +81,7 @@ const listedIds = (userId: string) =>
 
 it.layer(getTestDB())("a plan started in a relation to another", (it) => {
   it.effect(
-    "a start related to a plan its member does not reach, or of another workspace, or under its id, is not found, and nothing is made",
+    "a start related to a plan its member does not reach, or of another workspace, is not found, one under its id is refused as taken, and nothing is made",
     () =>
       Effect.gen(function* () {
         const owner = yield* openTokenMember();
@@ -127,7 +127,7 @@ it.layer(getTestDB())("a plan started in a relation to another", (it) => {
         const notFound = { status: 404, body: { error: HOSTED_API_ERROR.NOT_FOUND } };
         assert.deepEqual(
           [byStranger, acrossWorkspaces, underItsId],
-          [notFound, notFound, notFound],
+          [notFound, notFound, { status: 409, body: { error: HOSTED_API_ERROR.ID_TAKEN } }],
         );
         assert.deepEqual(yield* listedIds(owner), [side]);
         assert.deepEqual(yield* listedIds(stranger), [own]);
