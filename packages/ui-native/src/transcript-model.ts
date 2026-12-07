@@ -2779,14 +2779,16 @@ function chatLineItems(
     reactions: message.reactions ?? [],
   } as const;
 
+  const answer = chatAnswerShown(line);
+  const answered = answer === undefined ? undefined : { answer };
+
   if (message.authorKind === MANAGER_CHAT_AUTHOR.PERSON) {
     const own = message.authorUserId !== null && message.authorUserId === reading.readerId;
-    const answer = chatAnswerShown(line);
 
     return [
       {
         ...said,
-        ...(answer === undefined ? undefined : { answer }),
+        ...answered,
         ...personSaid(message.text, message.attachments.map(chatFileChip)),
         sender: own ? undefined : message.authorName,
         received: !own,
@@ -2802,6 +2804,7 @@ function chatLineItems(
   return [
     {
       ...said,
+      ...answered,
       ...chatSaidFiles(message.text, carried),
       shown: media.length === 0 ? undefined : media,
       sender: undefined,

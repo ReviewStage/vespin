@@ -1690,6 +1690,7 @@ export type InboxThreadEventLine = { readonly key: string } & (
   | {
       readonly kind: typeof INBOX_THREAD_EVENT.WITHDRAWN;
       readonly reason: string;
+      readonly note: InboxMessage | undefined;
       readonly at: number | undefined;
     }
   | {
@@ -1727,6 +1728,21 @@ function closeNote(
       message.answers === undefined &&
       message.createdAt === at &&
       (closerId === undefined || message.member?.userId === closerId),
+  );
+}
+
+function withdrawNote(
+  thread: readonly InboxMessage[],
+  at: number | undefined,
+): InboxMessage | undefined {
+  if (at === undefined) return undefined;
+
+  return thread.find(
+    (message) =>
+      message.author === INBOX_MESSAGE_AUTHOR.AGENT &&
+      message.ask === undefined &&
+      message.answers === undefined &&
+      message.createdAt === at,
   );
 }
 
@@ -1789,7 +1805,9 @@ function askEvent(
 
   if (ask.withdrawnReason !== undefined) {
     const reason = ask.withdrawnReason;
-    const line = { key, kind: INBOX_THREAD_EVENT.WITHDRAWN, reason, at: ask.withdrawnAt } as const;
+    const at = ask.withdrawnAt;
+    const note = withdrawNote(thread, at);
+    const line = { key, kind: INBOX_THREAD_EVENT.WITHDRAWN, reason, note, at } as const;
 
     return { after: standsAfter(thread, index, ask.withdrawnAt), line };
   }
@@ -1848,17 +1866,31 @@ export function inboxThreadEvents(
   return events;
 }
 
-export function inboxCloseNotes(events: InboxThreadEventsAfter): ReadonlySet<string> {
+function eventNotes(
+  events: InboxThreadEventsAfter,
+  kind: typeof INBOX_THREAD_EVENT.RESOLVED | typeof INBOX_THREAD_EVENT.WITHDRAWN,
+): ReadonlySet<string> {
   const notes = new Set<string>();
 
   for (const lines of events.values()) {
     for (const line of lines) {
-      if (line.kind === INBOX_THREAD_EVENT.RESOLVED && line.note !== undefined)
-        notes.add(line.note.id);
+      if (line.kind === kind && line.note !== undefined) notes.add(line.note.id);
     }
   }
 
   return notes;
+}
+
+export function inboxCloseNotes(events: InboxThreadEventsAfter): ReadonlySet<string> {
+  return eventNotes(events, INBOX_THREAD_EVENT.RESOLVED);
+}
+
+export function inboxWithdrawNotes(events: InboxThreadEventsAfter): ReadonlySet<string> {
+  return eventNotes(events, INBOX_THREAD_EVENT.WITHDRAWN);
+}
+
+export function inboxEventStands(line: InboxThreadEventLine): boolean {
+  return line.kind !== INBOX_THREAD_EVENT.WITHDRAWN || line.note === undefined;
 }
 
 export interface InboxThreadEventShown {
@@ -1935,7 +1967,7 @@ export function inboxThreadEventsShown(
 
   for (const [after, lines] of inboxThreadEvents(item, item.thread ?? [])) {
     const standing = lines.filter(
-      (line) => line.kind !== INBOX_THREAD_EVENT.RESOLVED || line.note === undefined,
+      (line) => line.kind === INBOX_THREAD_EVENT.REPLACED || line.note === undefined,
     );
 
     if (standing.length > 0)
@@ -1950,8 +1982,4 @@ export function inboxThreadEventsShown(
 
 export function inboxNoteSays(note: Pick<InboxMessage, "text" | "files">): boolean {
   return note.text.trim() !== "" || (note.files?.length ?? 0) > 0;
-}
-
-export function inboxResolveNotes(item: InboxItem): ReadonlySet<string> {
-  return inboxCloseNotes(inboxThreadEvents(item, item.thread ?? []));
 }

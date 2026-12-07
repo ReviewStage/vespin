@@ -337,7 +337,7 @@ describe("a Manager's thread on an ask a member resolved", () => {
       { words: "Step 300.", answer: undefined },
       {
         words: "",
-        answer: { stamp: { words: "Resolved without an answer", ahead: false, resolved: true } },
+        answer: { stamp: { words: "Resolved without an answer", ahead: false, mark: "resolved" } },
       },
     ]);
   });

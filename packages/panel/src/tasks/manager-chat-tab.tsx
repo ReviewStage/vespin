@@ -400,12 +400,18 @@ function ManagerMessage({
               </>
             }
           >
-            {body.files}
-            {body.words === null ? null : (
-              <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
-                {body.words}
-              </div>
-            )}
+            <ChatRowAnswered
+              line={line}
+              body={{
+                files: body.files,
+                words:
+                  body.words === null ? null : (
+                    <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+                      {body.words}
+                    </div>
+                  ),
+              }}
+            />
           </ChannelMessage>
           {actions.menu}
         </>

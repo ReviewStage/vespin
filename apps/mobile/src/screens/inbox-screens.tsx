@@ -35,7 +35,6 @@ import {
   type InboxListed,
   inboxActivity,
   inboxMemberName,
-  inboxResolveNotes,
   inboxSettledStanding,
   inboxThreadEventsShown,
   inboxThreadMessages,
@@ -64,7 +63,7 @@ import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
-import { managerAskMessage, RESOLVE_SHOWN } from "@repo/features/manager-chat-ask";
+import { inboxNoteStamps, managerAskMessage } from "@repo/features/manager-chat-ask";
 import {
   heldThreadRootOf,
   rootOfThreadRead,
@@ -672,7 +671,7 @@ function ThreadDetail({
     [item, agentName, readerId, memberFace],
   );
 
-  const resolveNotes = useMemo(() => inboxResolveNotes(item), [item]);
+  const noteStamps = useMemo(() => inboxNoteStamps(item), [item]);
 
   const media = useMemo(
     () => [...messagesMedia(messages), ...openAskMedia(item)],
@@ -847,7 +846,7 @@ function ThreadDetail({
       ...message,
       after: events.get(index),
       ...answeredParts(message, answered, { title: cardTitle(item.title), links }),
-      ...(resolveNotes.has(message.id) ? RESOLVE_SHOWN : undefined),
+      ...noteStamps.get(message.id),
       held:
         held !== undefined ? (
           <HeldAskCard ask={held} title={cardTitle(item.title)} links={links} />
