@@ -11,6 +11,7 @@ import { HoverCard, HoverCardHead } from "../hover-card/hover-card.js";
 import { OneLine } from "../one-line/one-line.js";
 import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 import type { MenuRow } from "../searchable-menu/searchable-menu.js";
+import { SettingsRowMark } from "../settings-row/settings-row.js";
 import { Tooltip } from "../tooltip/hint.js";
 import {
   VIRTUAL_ROWS_ANCHOR,
@@ -57,6 +58,24 @@ export function RepositoryPicture({
 
 export function NoRepositoryGlyph(): React.JSX.Element {
   return <FolderXIcon />;
+}
+
+export function RepositoryRowMark({
+  repository,
+  pictures,
+}: {
+  repository: string | null;
+  pictures: boolean;
+}): React.JSX.Element {
+  return (
+    <SettingsRowMark>
+      {repository === null ? (
+        <NoRepositoryGlyph />
+      ) : (
+        <RepositoryPicture repository={repository} pictures={pictures} size={AVATAR_SIZE.ROW} />
+      )}
+    </SettingsRowMark>
+  );
 }
 
 export function RepositoryName({
