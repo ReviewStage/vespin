@@ -21,6 +21,7 @@ import {
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { PointerEventHandler, ReactNode } from "react";
 import { runAppCommand } from "../app-commands.js";
+import { MemberDirectory } from "../member-directory.js";
 import type { NavigationHistory } from "../places/window-history.js";
 import { SHELL_ROOM } from "../shell-room.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -40,19 +41,23 @@ function searchWords(name: string | undefined): ReactNode {
 export function WindowTitleBar({
   lead,
   history,
-  workspaceName,
+  tasks,
   onPointerLeave,
 }: {
   lead: ReactNode;
   history: NavigationHistory;
-  workspaceName: string | undefined;
+  tasks: Pick<TasksControl, "workspace" | "me">;
   onPointerLeave: PointerEventHandler<HTMLElement>;
 }): React.JSX.Element {
+  const workspaceName = tasks.workspace?.name;
+
   return (
     <header className="window-title-bar" onPointerLeave={onPointerLeave}>
       <div className="window-title-bar-start">
         {lead}
-        <HistoryButtons history={history} room={SHELL_ROOM.WIDE} />
+        <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
+          <HistoryButtons history={history} room={SHELL_ROOM.WIDE} />
+        </MemberDirectory>
       </div>
       <ReplayUnmask>
         <TitleSearch

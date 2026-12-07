@@ -1,17 +1,15 @@
 import type { AgentSummary, ListedAgent } from "@repo/features/agent-wire";
-import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { agentName, automationRun } from "@repo/features/model-label";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { APP_COMMAND, commandForKey } from "@repo/settings/shortcuts";
 import { createWait, DIALOG_SIZE, Dialog, TabCard, TabCards, VisuallyHidden } from "@repo/ui";
+import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { useQuery } from "@tanstack/react-query";
 import { Effect } from "effect";
-import { HistoryIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { overlayHoldsKeyboard, useAppCommand, useOverlayHold } from "../app-commands.js";
-import { EntityGlyph } from "../entities/entity-glyph.js";
+import { StepGlyph } from "../entities/step-glyph.js";
 import {
   ADMIN_WORDS,
   AUTOMATIONS_WORDS,
@@ -20,14 +18,14 @@ import {
   SETTINGS_WORDS,
   VERSION_HISTORY_WORDS,
 } from "../history-titles.js";
-import { MemberDirectory, usePerson } from "../member-directory.js";
+import { MemberDirectory } from "../member-directory.js";
 import { ROUTED_PLACE, type RoutedPlace } from "../places/routed-places.js";
 import type { TaskStep } from "../places/task-step.js";
 import type { RecentStep, RecentSteps } from "../places/window-history.js";
 import type { StepTitle } from "../places/window-steps.js";
 import { useNamedTask, useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { stripTabLook } from "../tasks/strip-tab-kinds.js";
-import { agentEndMark, type KindLook, PlanGlyph, TAB_KIND, tabLook } from "../tasks/tab-look.js";
+import { agentEndMark, type KindLook, tabLook } from "../tasks/tab-look.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -54,23 +52,14 @@ const STEP_OF = {
   [APP_COMMAND.PREVIOUS_RECENT_TAB]: SWITCH_STEP.BACK,
 } as const satisfies Record<(typeof SWITCH_COMMANDS)[number], SwitchStep>;
 
-const PLACE_LOOKS: ReadonlyMap<
-  RoutedPlace,
-  { readonly icon: React.JSX.Element; readonly word: string }
-> = new Map<RoutedPlace, { readonly icon: React.JSX.Element; readonly word: string }>([
-  [ROUTED_PLACE.HOME, { icon: <EntityGlyph kind={ENTITY_KIND.HOME} />, word: HOME_WORDS }],
-  [ROUTED_PLACE.INBOX, { icon: <EntityGlyph kind={ENTITY_KIND.INBOX} />, word: INBOX_WORDS }],
-  [ROUTED_PLACE.BOARD, { icon: <EntityGlyph kind={ENTITY_KIND.BOARD} />, word: "Tasks" }],
-  [
-    ROUTED_PLACE.AUTOMATIONS,
-    { icon: <EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />, word: AUTOMATIONS_WORDS },
-  ],
-  [
-    ROUTED_PLACE.SETTINGS,
-    { icon: <EntityGlyph kind={ENTITY_KIND.SETTINGS} />, word: SETTINGS_WORDS },
-  ],
-  [ROUTED_PLACE.ADMIN, { icon: <EntityGlyph kind={ENTITY_KIND.ADMIN} />, word: ADMIN_WORDS }],
-  [ROUTED_PLACE.VERSION_HISTORY, { icon: <HistoryIcon />, word: VERSION_HISTORY_WORDS }],
+const PLACE_WORDS: ReadonlyMap<RoutedPlace, string> = new Map<RoutedPlace, string>([
+  [ROUTED_PLACE.HOME, HOME_WORDS],
+  [ROUTED_PLACE.INBOX, INBOX_WORDS],
+  [ROUTED_PLACE.BOARD, "Tasks"],
+  [ROUTED_PLACE.AUTOMATIONS, AUTOMATIONS_WORDS],
+  [ROUTED_PLACE.SETTINGS, SETTINGS_WORDS],
+  [ROUTED_PLACE.ADMIN, ADMIN_WORDS],
+  [ROUTED_PLACE.VERSION_HISTORY, VERSION_HISTORY_WORDS],
 ]);
 
 const SCREEN_WORDS = "Page";
@@ -81,7 +70,8 @@ const PERSON_WORDS = "Profile";
 
 const holdWait = createWait();
 
-interface CardLook extends KindLook {
+interface CardLook {
+  readonly label: string;
   readonly labelReplayUnmasked?: boolean | undefined;
   readonly detail: string | undefined;
   readonly detailIcon?: React.JSX.Element | undefined;
@@ -108,10 +98,6 @@ function automationDetail(
       };
 }
 
-function PersonStopFace({ userId, name }: { userId: string; name: string }): React.JSX.Element {
-  return <ActorMark actor={usePerson({ userId, name })} size={ACTOR_SIZE.INLINE} />;
-}
-
 function taskLook(
   step: TaskStep,
   title: StepTitle | undefined,
@@ -133,7 +119,6 @@ function taskLook(
   const words = [column?.label, panel?.label].filter((word) => word !== undefined);
 
   return {
-    icon: <PlanGlyph status={task?.status} />,
     label: title?.label ?? TASK_WORDS,
     labelReplayUnmasked: title?.label === undefined,
     detail: title?.detail ?? (words.join(" · ") || undefined),
@@ -145,14 +130,14 @@ function taskLook(
 function agentLook(agent: ListedAgent | undefined, tasks: TasksControl): CardLook {
   if (agent === undefined) {
     return {
-      ...tabLook({ kind: TAB_KIND.AGENT, name: undefined, agent: undefined }),
+      label: TAB_WORDS.AGENT,
       labelReplayUnmasked: true,
       detail: undefined,
     };
   }
 
   return {
-    ...tabLook({ kind: TAB_KIND.AGENT, name: agentName(agent, tasks.agents.models), agent }),
+    label: agentName(agent, tasks.agents.models),
     ...automationDetail(agent, agent.workspaceId),
     endMark: agentEndMark(agent, false),
   };
@@ -173,21 +158,17 @@ function cardLook(
   }
 
   if (routed === ROUTED_PLACE.PERSON && params.userId !== undefined) {
-    const name = title?.label ?? PERSON_WORDS;
-
     return {
-      icon: <PersonStopFace userId={params.userId} name={name} />,
-      label: name,
+      label: title?.label ?? PERSON_WORDS,
       labelReplayUnmasked: title?.label === undefined,
       detail: title?.detail,
     };
   }
 
-  const look = routed === undefined ? undefined : PLACE_LOOKS.get(routed);
+  const word = routed === undefined ? undefined : PLACE_WORDS.get(routed);
 
   return {
-    icon: look?.icon ?? <EntityGlyph kind={ENTITY_KIND.HOME} />,
-    label: title?.label ?? look?.word ?? SCREEN_WORDS,
+    label: title?.label ?? word ?? SCREEN_WORDS,
     labelReplayUnmasked: title?.label === undefined,
     detail: title?.detail,
   };
@@ -215,7 +196,7 @@ function ScreenCard({
 
   return (
     <TabCard
-      icon={look.icon}
+      icon={<StepGlyph step={step} />}
       label={look.label}
       labelReplayUnmasked={look.labelReplayUnmasked}
       detail={look.detail}

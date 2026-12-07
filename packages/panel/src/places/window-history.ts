@@ -59,6 +59,7 @@ import {
   routedPlace,
   STEP_WRITE,
   type StepEntry,
+  type StepRouting,
   type StepTitle,
   type StepWrite,
   samePage,
@@ -66,6 +67,7 @@ import {
   sameReading,
   sameStep,
   savedStepOf,
+  stepRoutingOf,
   type Titled,
   taskPlace,
   useStepNames,
@@ -107,12 +109,10 @@ export interface NavigationHistory {
   onGoTo: (number: number) => void;
 }
 
-export interface RecentStep {
+export interface RecentStep extends StepRouting {
   readonly place: Place;
   readonly standing: boolean;
   readonly title: StepTitle | undefined;
-  readonly routed: RoutedPlace | undefined;
-  readonly params: PlaceParams;
 }
 
 export interface RecentSteps {
@@ -944,17 +944,12 @@ export function useWindowHistory(input: {
     recent: () => {
       const standingNow = standingPlace();
 
-      return recent().map((place) => {
-        const matches = matchesAt(router, place.address);
-
-        return {
-          place,
-          standing: place === standingNow,
-          title: named(place),
-          routed: routedPlaceOf(matches, access),
-          params: placeParamsOf(matches),
-        };
-      });
+      return recent().map((place) => ({
+        ...stepRoutingOf(router, access, place),
+        place,
+        standing: place === standingNow,
+        title: named(place),
+      }));
     },
     standingStep: standingPlace,
     onVisitStep: visitStep,

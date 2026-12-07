@@ -39,6 +39,8 @@ const THREADS_WORDS = "Threads";
 
 const THREAD_WORDS = "Thread";
 
+const PANES_JOIN = ", ";
+
 type StepNameTasks = Pick<TasksControl, "typedNames" | "activeTaskId" | "agents" | "pages"> & {
   readonly rows: HistoryRows;
   readonly itemTitle?: ((itemId: string) => string | undefined) | undefined;
@@ -71,7 +73,7 @@ function columnTabLabel(tab: MainTab, taskId: string, tasks: StepNameTasks): str
 }
 
 function withThreads(column: string, threads: boolean): string {
-  return threads ? `${column} · ${THREADS_WORDS}` : column;
+  return threads ? [column, THREADS_WORDS].join(PANES_JOIN) : column;
 }
 
 function sideTabLabel(tab: SidePanelTab, taskId: string, tasks: StepNameTasks): string | undefined {
@@ -144,7 +146,7 @@ function stateStepTitle(tasks: StepTitleTasks): StepTitle | undefined {
 
   if (shown.length === 0) return { label: name, detail: undefined };
 
-  return { label: name, detail: shown.join(" · "), panes: { column, side } };
+  return { label: name, detail: shown.join(PANES_JOIN), panes: { column, side } };
 }
 
 export const NAMED_STEP = {
@@ -207,7 +209,7 @@ function liveTaskTitle(
   if (columnName === undefined || sideName === undefined) return { label, detail: kept?.detail };
   const shown = [columnName, sideName].filter((part) => part !== null);
 
-  return { label, detail: shown.length === 0 ? undefined : shown.join(" · ") };
+  return { label, detail: shown.length === 0 ? undefined : shown.join(PANES_JOIN) };
 }
 
 function managerStepDetail(agentId: string, step: ManagerStep, tasks: StepNameTasks): string {
@@ -216,7 +218,7 @@ function managerStepDetail(agentId: string, step: ManagerStep, tasks: StepNameTa
   if (root === undefined) return MANAGER_VIEW_WORDS[step.view];
   const said = tasks.threadTitle?.(agentId, root);
 
-  return said === undefined || said.length === 0 ? THREAD_WORDS : `${THREAD_WORDS} · ${said}`;
+  return said === undefined || said.length === 0 ? THREAD_WORDS : said;
 }
 
 function liveManagerTitle(
@@ -252,12 +254,9 @@ export function liveStepTitle(
     case NAMED_STEP.INBOX: {
       const task = kept?.detail === undefined ? undefined : taskName(tasks, step.taskId);
       const thread = step.itemId === undefined ? undefined : tasks.itemTitle?.(step.itemId);
-      const shown = [thread, task ?? kept?.detail].filter((part) => part !== undefined);
+      const said = thread === undefined || thread.length === 0 ? undefined : thread;
 
-      return {
-        label: kept?.label ?? INBOX_WORDS,
-        detail: shown.length === 0 ? undefined : shown.join(" · "),
-      };
+      return { label: kept?.label ?? INBOX_WORDS, detail: said ?? task ?? kept?.detail };
     }
 
     case NAMED_STEP.MANAGER:
