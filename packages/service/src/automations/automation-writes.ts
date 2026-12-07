@@ -440,16 +440,23 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Option.isNone(created)) {
     if (id === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-    const standing = yield* ownRowOfClientId(
+    const held = yield* ownRowOfClientId(
       hostedStoreOrUnavailable(readAutomation(userId, id)),
       (automation) => automation.userId === userId,
     );
 
-    if (Option.isNone(standing)) return yield* Effect.fail(HOSTED_REFUSAL.ID_TAKEN);
-    yield* cadenceOrUnavailable(cadence.keep(standing.value));
+    if (Option.isNone(held)) {
+      const member = yield* hostedStoreOrUnavailable(
+        isWorkspaceMember(userId, standing.organizationId),
+      );
+
+      return yield* Effect.fail(member ? HOSTED_REFUSAL.ID_TAKEN : HOSTED_REFUSAL.NOT_FOUND);
+    }
+
+    yield* cadenceOrUnavailable(cadence.keep(held.value));
 
     return {
-      automation: yield* summaryOf(userId, standing.value),
+      automation: yield* summaryOf(userId, held.value),
       webhookSecret: undefined,
       txid: undefined,
     };
