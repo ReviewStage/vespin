@@ -835,6 +835,38 @@ it.layer(getTestDB())(
         Effect.map(listMemories(workspaceId), (memories) => memories.map((kept) => kept.text));
 
       it.effect(
+        "a memory kept under an id its keeper chose answers the keeper's retry, and refuses a teammate or another workspace as taken",
+        () =>
+          Effect.gen(function* () {
+            const { owner, teammate, workspaceId } = yield* openTeam;
+            const elsewhere = yield* openWorkspace(owner);
+            const id = randomUUID();
+
+            const keep = (userId: string, workspace: string, words: string) =>
+              Effect.map(
+                rememberMemory(workspace, userId, words, undefined, undefined, undefined, id),
+                (outcome) => [outcome.kind, "memory" in outcome ? outcome.memory.id : undefined],
+              );
+
+            assert.deepEqual(
+              [
+                yield* keep(owner, workspaceId, DEPLOYS),
+                yield* keep(owner, workspaceId, DEPLOYS),
+                yield* keep(teammate, workspaceId, TESTS_RUN),
+                yield* keep(owner, elsewhere, TESTS_RUN),
+              ],
+              [
+                [MEMORY_OUTCOME.KEPT, id],
+                [MEMORY_OUTCOME.ALREADY_KEPT, id],
+                [MEMORY_OUTCOME.ID_TAKEN, undefined],
+                [MEMORY_OUTCOME.ID_TAKEN, undefined],
+              ],
+            );
+            assert.deepEqual(yield* wordsOf(workspaceId), [DEPLOYS]);
+          }),
+      );
+
+      it.effect(
         "where a memory came from is read, with its agent's task, only by a member of its workspace who may open that task",
         () =>
           Effect.gen(function* () {
