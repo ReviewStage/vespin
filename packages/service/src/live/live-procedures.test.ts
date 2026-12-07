@@ -3653,6 +3653,68 @@ it.layer(getTestDB())("the messages read", (it) => {
   );
 
   it.effect(
+    "an Inbox item's reader is answered a reaction on its reply that stands in its Manager's chat",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+
+        const item = Result.getOrThrow(
+          yield* postInboxThread(
+            { userId: dana, taskId: null, agentId },
+            { key: "rollout", title: "Roll it out?", body: "It is behind the flag." },
+          ),
+        );
+
+        const replyId = randomUUID();
+        yield* postInboxMessage(dana, item.id, {
+          text: "Ship it",
+          clientKey: randomUUID(),
+          id: replyId,
+        });
+
+        const chatId = randomUUID().slice(0, 8);
+        yield* writeManagerChatMessage(dana, {
+          agentId,
+          id: chatId,
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: dana,
+          authorName: "Test User",
+          text: "Ship it",
+          attachments: [],
+          inReplyTo: null,
+          inboxMessageId: replyId,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: new Date("2026-11-24T12:00:00Z"),
+        });
+
+        const query = `kind=${THREAD_KEY.ITEM}&id=${item.id}`;
+        const whole = yield* askMessages(dana, query, "");
+        assert.deepEqual(chatRowOf(whole.messages, chatId).reactionKinds, []);
+        const past = whole.messages.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* reactManagerChat(dana, {
+          agentId,
+          messageId: chatId,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          emoji: "👍",
+          reacted: true,
+          now: new Date("2026-11-24T12:01:00Z"),
+        });
+
+        const moved = yield* askMovedMessages(dana, query, past);
+        assert.deepEqual(chatRowOf(moved.messages, chatId).reactionKinds, [
+          MANAGER_CHAT_REACTION.THUMBS_UP,
+        ]);
+      }),
+  );
+
+  it.effect(
     "a chat pages newest first with a token to the older rest, a before page answers only older rows, and a held reader who leaves the workspace is answered whole and empty",
     () =>
       Effect.gen(function* () {

@@ -1,6 +1,5 @@
 import { liveKeysBound, liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { THREAD_SUMMARY } from "@repo/database/models/thread-summaries";
 import { agentReachableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
@@ -171,7 +170,7 @@ const THREAD = sql<HeldThread>`(
   ) end
   from (
     select case when ${inboxMessage.chatId} is not null and ${inboxMessage.threadRoot} is null
-      then ${THREAD_SUMMARY} end as ${HELD}
+      then ${inboxMessage.threadSummary} end as ${HELD}
   ) as ${SUMMARY}
 )`;
 
@@ -267,17 +266,28 @@ function partsOf(userId: string, where: SQL) {
   return { messages: messagesStatement(userId, where), files: filesStatement(where) };
 }
 
-function newestOf(key: ThreadKey): SQL {
-  const newest = queryBuilder
+function newestIdsOf(key: ThreadKey, limit: number) {
+  return queryBuilder
     .select({ id: inboxMessage.id })
     .from(inboxMessage)
     .where(keyRows(key))
     .orderBy(desc(inboxMessage.seq))
-    .limit(key.kind === THREAD_KEY.PINNED ? MESSAGES_PINNED : MESSAGES_PAGE + 1);
+    .limit(limit);
+}
 
-  const anchors = anchorsOf(key);
+function newestOf(key: ThreadKey): SQL {
+  const newest = newestIdsOf(
+    key,
+    key.kind === THREAD_KEY.PINNED ? MESSAGES_PINNED : MESSAGES_PAGE + 1,
+  );
 
-  return sql`(${homeOf(key)} and ${or(inArray(inboxMessage.id, newest), anchors)})`;
+  return sql`(${homeOf(key)} and ${or(inArray(inboxMessage.id, newest), anchorsOf(key))})`;
+}
+
+function pageParentsOf(key: ThreadKey): SQL {
+  return key.kind === THREAD_KEY.PINNED
+    ? sql`(${keyRows(key)} and ${inArray(inboxMessage.id, newestIdsOf(key, MESSAGES_PINNED))})`
+    : keyRows(key);
 }
 
 function pageOf(key: ThreadKey, seqs: readonly string[], first: boolean): SQL {
@@ -286,10 +296,8 @@ function pageOf(key: ThreadKey, seqs: readonly string[], first: boolean): SQL {
   return sql`(${homeOf(key)} and ${or(liveKeysBound(inboxMessage.seq, seqs), anchors)})`;
 }
 
-function movedMessages(key: ThreadKey, moved: SyncMoved): SQL {
+function movedMessages(moved: SyncMoved): SQL {
   const messages = liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id));
-
-  if (key.kind === THREAD_KEY.ITEM) return messages;
 
   const marked = [
     ...moved.keys(managerChatReactionSync, managerChatReaction.messageId),
@@ -305,7 +313,7 @@ function movedIdsOf(where: SQL) {
 
 function deltaOf(key: ThreadKey, moved: SyncMoved) {
   const home = homeOf(key);
-  const messages = sql`(${home} and ${movedMessages(key, moved)})`;
+  const messages = sql`(${home} and ${movedMessages(moved)})`;
   const files = liveKeysIn(attachment.id, moved.keys(attachmentSync, attachment.id));
 
   return {
@@ -423,7 +431,7 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
     page: {
       size: MESSAGES_PAGE,
       order: [[inboxMessage.seq, ORDER.DESC]],
-      parents: (params) => ({ table: inboxMessage, where: keyRows(keyOf(params)) }),
+      parents: (params) => ({ table: inboxMessage, where: pageParentsOf(keyOf(params)) }),
       statements: (params, { keys, first }) => {
         const key = keyOf(params);
 
