@@ -306,6 +306,7 @@
     "./manager-chat-thread-read": "./src/manager-chat-thread-read.js",
     "./manager-chat-thread-summary": "./src/manager-chat-thread-summary.js",
     "./manager-threads-live": "./src/manager-threads-live.js",
+    "./messages-live": "./src/messages-live.js",
     "./agent-followers-live": "./src/agent-followers-live.js",
     "./agent-followers-view": "./src/agent-followers-view.js",
     "./agent-followers-wire": "./src/agent-followers-wire.js",
