@@ -37,6 +37,8 @@ const DESCRIPTION_WORDS = "Description";
 
 const THREADS_WORDS = "Threads";
 
+const THREAD_WORDS = "Thread";
+
 const PANES_JOIN = ", ";
 
 type StepNameTasks = Pick<TasksControl, "typedNames" | "activeTaskId" | "agents" | "pages"> & {
@@ -209,6 +211,10 @@ function liveTaskTitle(
   return { label, detail: shown.length === 0 ? undefined : shown.join(PANES_JOIN) };
 }
 
+function managerStepDetail(step: ManagerStep): string {
+  return step.threads?.itemId === undefined ? MANAGER_VIEW_WORDS[step.view] : THREAD_WORDS;
+}
+
 function liveManagerTitle(
   step: Extract<NamedStep, { kind: typeof NAMED_STEP.MANAGER }>,
   kept: StepTitle | undefined,
@@ -217,7 +223,7 @@ function liveManagerTitle(
   const listed = tasks.rows.agent(step.agentId);
   const label = listed === undefined ? kept?.label : agentName(listed, tasks.agents.models);
 
-  return label === undefined ? undefined : { label, detail: MANAGER_VIEW_WORDS[step.step.view] };
+  return label === undefined ? undefined : { label, detail: managerStepDetail(step.step) };
 }
 
 export function liveStepTitle(
