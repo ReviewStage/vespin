@@ -11,7 +11,9 @@ import {
   NOT_KEPT,
 } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
-import { Effect, Exit, Fiber, Queue, Scope } from "effect";
+import { Duration, Effect, Exit, Fiber, Queue, Scope } from "effect";
+import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 import type { AppPoolRows } from "./app-state.js";
 import {
   INBOX_CHANGE,
@@ -173,4 +175,43 @@ it.effect(
       );
       yield* Fiber.interrupt(writing);
     }),
+);
+
+it.effect("a read that fails replaces the rows it drew with a failure, then reads them again", () =>
+  Effect.gen(function* () {
+    const { pool } = yield* poolOn(join(yield* folder, "pool.sqlite"));
+
+    const held = yield* pool.stand(INBOX_THREAD, {
+      redraw: () => Effect.void,
+      confirmation: () => undefined,
+      kept: ephemeral(NOT_KEPT.KIND),
+      owns: true,
+    });
+
+    yield* held.answer([FIRST]);
+    vi.spyOn(pool, "collection").mockImplementationOnce(() =>
+      Effect.die(new Error("the kept rows could not be opened")),
+    );
+    const told = yield* Queue.unbounded<AppPoolRows>();
+
+    const reads = yield* heldPoolRows({
+      pool,
+      gate: () => true,
+      tell: (laid) => void Queue.offerUnsafe(told, laid),
+    });
+
+    const readOf = (laid: AppPoolRows) =>
+      laid[OF_AGENT_A.kind]?.[OF_AGENT_A.index]?.[OF_AGENT_A.value];
+
+    const until = (which: (read: ReturnType<typeof readOf>) => boolean): Effect.Effect<void> =>
+      Effect.flatMap(Queue.take(told), (laid) =>
+        which(readOf(laid)) ? Effect.void : until(which),
+      );
+
+    yield* reads.hold(OF_AGENT_A);
+    yield* until((read) => read?.failed === true && read.rows === undefined);
+    yield* TestClock.adjust(Duration.seconds(1));
+    yield* until((read) => read?.rows?.length === 1 && read.failed !== true);
+    vi.restoreAllMocks();
+  }),
 );
