@@ -332,7 +332,7 @@ import {
 } from "./line-cards.js";
 import { LogGap } from "./log-gap.js";
 import { useMachineAskHeld } from "./machine-ask-waiting.js";
-import { MachineRefusalCard } from "./machine-refusal-card.js";
+import { MachineCallCard } from "./machine-refusal-card.js";
 import { CHIP_OR_LINK_FRAME, ChipOrLink, linkChip } from "./mention-chip.js";
 import {
   agentMessagePlace,
@@ -655,7 +655,7 @@ export function ToolCallView({
         />
       )}
       <ComputerPermissionNote tool={part.tool} output={part.output} />
-      <MachineRefusalCard tool={part.tool} output={part.output} />
+      <MachineCallCard tool={part.tool} output={part.output} />
       {part.outOfMemory === undefined ? null : <OutOfMemoryOffer outOfMemory={part.outOfMemory} />}
       {limit === undefined ? null : (
         <UsageLimitNotice notice={limit} look={USAGE_LIMIT_NOTICE_LOOK.TITLE} />

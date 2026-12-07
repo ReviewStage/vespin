@@ -1,12 +1,31 @@
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { DESKTOP_DOWNLOAD_URL } from "@repo/features/desktop-download";
+import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { MACHINE_UNREACHED, type MachineUnreached } from "@repo/features/machine-command-wire";
 import { machineName } from "@repo/features/machine-name";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SENTRY_SEND_SPAN } from "@repo/features/sentry-tracing";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { type CallMachine, machineRefusalOf } from "@repo/features/tool-call-model";
+import {
+  type CallMachine,
+  type MachineRefusal,
+  macConnectOf,
+  machineRefusalOf,
+} from "@repo/features/tool-call-model";
 import { ACT_KIND } from "@repo/host/acts";
-import { BANNER_GLYPH, BUTTON_VARIANT, Button, NoticeCard, STATUS_TONE } from "@repo/ui";
+import {
+  BANNER_GLYPH,
+  BUTTON_VARIANT,
+  Button,
+  ButtonLink,
+  COPY_CHIP_LOOK,
+  COPY_LOOK,
+  CopyButton,
+  DownloadIcon,
+  NoticeCard,
+  STATUS_TONE,
+} from "@repo/ui";
 import { personActor } from "@repo/ui/actor-model";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayWords } from "@repo/ui/session-replay-marks";
@@ -17,12 +36,16 @@ import { type ReactNode, useContext, useRef, useState } from "react";
 import { type ActResult, askAct, toastActFailure } from "../act.js";
 import { sendMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
-import { workspaceToolsQuery } from "../live-reads.js";
+import { browserOnMac } from "../app-platform.js";
+import { copyThroughShell } from "../copy-feedback.js";
+import { machinesQuery, workspaceToolsQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { showToast } from "../toast.js";
+import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { TranscriptAgent } from "./transcript-agent.js";
 import { OnMachine } from "./transcript-blocks.js";
+import { useKnownNames } from "./use-known-names.js";
 import { MachineGlyph } from "./workspace-machines.js";
 
 const MACHINE_REFUSAL_WORDS = {
@@ -31,6 +54,20 @@ const MACHINE_REFUSAL_WORDS = {
   USING: "Setting the default",
   REFUSED: "The default machine could not be changed.",
   UNSENT: "The default machine changed, but the agent could not be told to try again.",
+} as const;
+
+const MAC_CONNECT_WORDS = {
+  SOME_AGENT: "This agent",
+  NEEDS: "needs your Mac",
+  LOOKED: "looked for your Mac",
+  GET_APP: `Get the ${PRODUCT_NAME} app and sign in. The agent can then use your Mac, but only as you allow.`,
+  ELSEWHERE: `The ${PRODUCT_NAME} app runs on macOS 14 or later. Download it on your Mac and sign in.`,
+  DOWNLOAD: "Download for Mac",
+  LINK: "download link",
+  HAS_NONE: "hasn't connected a Mac",
+  RUNS_ON: "runs this on",
+  CONNECTED: "is connected",
+  TRY_AGAIN: "Try again on",
 } as const;
 
 const MACHINE_TOOLS: ReadonlySet<string> = new Set([AGENT_TOOL.RUN_ON_MAC, AGENT_TOOL.COMPUTER]);
@@ -85,7 +122,7 @@ function WhyWords({
     case MACHINE_UNREACHED.NO_MACHINE:
       return "None of the machines this agent may use could take it.";
     case MACHINE_UNREACHED.NO_MAC:
-      return `This agent's owner has no Mac connected to ${PRODUCT_NAME}.`;
+      return `The member this agent's calls go to has no Mac connected to ${PRODUCT_NAME}.`;
     case MACHINE_UNREACHED.OWN_SHELL:
       return (
         <>
@@ -129,13 +166,7 @@ async function moveDefault(
   return false;
 }
 
-export function MachineRefusalCard({
-  tool,
-  output,
-}: {
-  tool: string;
-  output: UnparsedWireValue | undefined;
-}): ReactNode {
+function useDefaultOffers(others: readonly CallMachine[]) {
   const agentId = useContext(TranscriptAgent);
   const thisMac = useThisMac();
   const { members, readerId, former } = useMemberDirectory();
@@ -147,12 +178,6 @@ export function MachineRefusalCard({
   const { mutateAsync: sendMessage } = useMutation(
     sendMutation(ACT_KIND.AGENTS_MESSAGE, () => SENTRY_SEND_SPAN.AGENT_SEND),
   );
-
-  const refusal = MACHINE_TOOLS.has(tool) ? machineRefusalOf(output) : undefined;
-
-  if (refusal === undefined) return null;
-  const { others } = refusal;
-  const listed = others.map((machine) => ({ deviceId: machine.id, name: machine.name }));
 
   const use = (machine: CallMachine) => {
     if (agentId === undefined || taken.current) return;
@@ -181,6 +206,10 @@ export function MachineRefusalCard({
     );
   };
 
+  const pressing = (machine: CallMachine) => pressed?.id === machine.id && !pressed.moved;
+
+  const listed = others.map((machine) => ({ deviceId: machine.id, name: machine.name }));
+
   const offers =
     agentId === undefined || others.length === 0
       ? undefined
@@ -195,7 +224,7 @@ export function MachineRefusalCard({
                 }}
               />
             }
-            {...(pressed?.id === machine.id && !pressed.moved
+            {...(pressing(machine)
               ? { busy: true, busyLabel: MACHINE_REFUSAL_WORDS.USING }
               : undefined)}
             disabled={pressed !== undefined}
@@ -215,16 +244,172 @@ export function MachineRefusalCard({
           </Button>
         ));
 
+  return {
+    use,
+    offers,
+    pressing,
+    pressed: pressed !== undefined,
+  };
+}
+
+function RefusalCard({ refusal }: { refusal: MachineRefusal }): ReactNode {
+  const { others } = refusal;
+  const { offers } = useDefaultOffers(others);
+
+  return (
+    <NoticeCard
+      tone={STATUS_TONE.DANGER}
+      glyph={<GLYPH.FAILED />}
+      glyphLook={BANNER_GLYPH.MARK}
+      actions={offers}
+      title={<WhyWords why={refusal.why} machine={refusal.machine} />}
+      line={others.length === 0 ? MACHINE_REFUSAL_WORDS.NO_OTHER : MACHINE_REFUSAL_WORDS.OFFER}
+    />
+  );
+}
+
+function useOwnMac(
+  owner: CallMachine["owner"],
+  accountId: string | undefined,
+): CallMachine | undefined {
+  const own = owner.userId === accountId;
+  const machines = useQuery(machinesQuery(own ? accountId : undefined)).data;
+  const macs = machines?.filter((machine) => machine.platform === DEVICE_PLATFORM.DARWIN) ?? [];
+  const mac = macs.find((machine) => machine.listening) ?? macs[0];
+
+  return mac === undefined ? undefined : { id: mac.id, name: mac.name, owner };
+}
+
+function MacConnectCard({
+  owner,
+  refused,
+  others,
+}: {
+  owner: CallMachine["owner"];
+  refused: boolean;
+  others: readonly CallMachine[];
+}): ReactNode {
+  const agentId = useContext(TranscriptAgent);
+  const { members, readerId, former } = useMemberDirectory();
+  const named = useKnownNames().agents.get(agentId ?? "");
+  const agent = named ?? MAC_CONNECT_WORDS.SOME_AGENT;
+  const accountId = signedInAccountId(useAppStateSlice(selectAccount));
+  const mac = useOwnMac(owner, accountId);
+  const { use, offers, pressing, pressed } = useDefaultOffers(others);
+
+  if (owner.userId !== accountId) {
+    const person = personActor(owner, members, readerId, former);
+
+    return (
+      <NoticeCard
+        glyph={<GLYPH.DESKTOP />}
+        title={
+          <>
+            <ActorRef actor={person} sentence /> {MAC_CONNECT_WORDS.HAS_NONE}
+          </>
+        }
+        line={
+          <>
+            <ReplayWords masked>{agent}</ReplayWords> {MAC_CONNECT_WORDS.RUNS_ON}{" "}
+            <ActorRef actor={person} possessive /> Mac.
+          </>
+        }
+      />
+    );
+  }
+
+  if (mac !== undefined) {
+    return (
+      <NoticeCard
+        tone={STATUS_TONE.COMPLETE}
+        glyph={<GLYPH.DESKTOP />}
+        title={
+          <>
+            <ReplayWords masked>{mac.name}</ReplayWords> {MAC_CONNECT_WORDS.CONNECTED}
+          </>
+        }
+        actions={
+          refused ? (
+            <Button
+              variant={BUTTON_VARIANT.PRIMARY}
+              {...(pressing(mac)
+                ? { busy: true, busyLabel: MACHINE_REFUSAL_WORDS.USING }
+                : undefined)}
+              disabled={pressed}
+              onClick={() => use(mac)}
+            >
+              {MAC_CONNECT_WORDS.TRY_AGAIN} <ReplayWords masked>{mac.name}</ReplayWords>
+            </Button>
+          ) : undefined
+        }
+      />
+    );
+  }
+
+  const onMac = browserOnMac();
+
+  return (
+    <NoticeCard
+      glyph={<GLYPH.DESKTOP />}
+      title={
+        <>
+          <ReplayWords masked>{agent}</ReplayWords>{" "}
+          {refused ? MAC_CONNECT_WORDS.NEEDS : MAC_CONNECT_WORDS.LOOKED}
+        </>
+      }
+      line={onMac ? MAC_CONNECT_WORDS.GET_APP : MAC_CONNECT_WORDS.ELSEWHERE}
+      actions={
+        <>
+          {onMac ? (
+            <ButtonLink
+              href={DESKTOP_DOWNLOAD_URL}
+              variant={BUTTON_VARIANT.PRIMARY}
+              endIcon={<DownloadIcon />}
+            >
+              {MAC_CONNECT_WORDS.DOWNLOAD}
+            </ButtonLink>
+          ) : (
+            <CopyButton
+              look={COPY_LOOK.CHIP}
+              face={COPY_CHIP_LOOK.TOOLBAR}
+              lead={GLYPH.LINK}
+              text={DESKTOP_DOWNLOAD_URL}
+              what={MAC_CONNECT_WORDS.LINK}
+              copy={copyThroughShell}
+            />
+          )}
+          {offers}
+        </>
+      }
+    />
+  );
+}
+
+export function MachineCallCard({
+  tool,
+  output,
+}: {
+  tool: string;
+  output: UnparsedWireValue | undefined;
+}): ReactNode {
+  const owner = macConnectOf(tool, output);
+  const refusal = MACHINE_TOOLS.has(tool) ? machineRefusalOf(output) : undefined;
+
+  if (owner === undefined && refusal === undefined) return null;
+
   return (
     <div className="mt-list-gap mr-0 mb-item-gap ml-transcript-gutter">
-      <NoticeCard
-        tone={STATUS_TONE.DANGER}
-        glyph={<GLYPH.FAILED />}
-        glyphLook={BANNER_GLYPH.MARK}
-        actions={offers === undefined ? undefined : <>{offers}</>}
-        title={<WhyWords why={refusal.why} machine={refusal.machine} />}
-        line={others.length === 0 ? MACHINE_REFUSAL_WORDS.NO_OTHER : MACHINE_REFUSAL_WORDS.OFFER}
-      />
+      {owner === undefined ? (
+        refusal === undefined ? null : (
+          <RefusalCard refusal={refusal} />
+        )
+      ) : (
+        <MacConnectCard
+          owner={owner}
+          refused={refusal !== undefined}
+          others={refusal?.others ?? []}
+        />
+      )}
     </div>
   );
 }
