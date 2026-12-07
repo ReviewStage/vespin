@@ -16,9 +16,11 @@ import {
 } from "../../testing/index.js";
 import {
   editManagerChatMessage,
+  growManagerChatLine,
   MANAGER_CHAT_OUTCOME,
   type ManagerChatWrite,
   readManagerChatThread,
+  settleManagerChatLines,
   writeManagerChatMessage,
 } from "../manager-chat-messages.js";
 
@@ -163,6 +165,35 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
         thread.map((message) => message.id),
         ["a1b2c3d4", "1e1e1e1e", "0f0f0f0f"],
       );
+    }),
+  );
+
+  it.effect("keeps a voice line growing until the next line opens or the call ends", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const owner = yield* openAccount;
+      const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
+      const conversationId = manager.conversationId ?? assert.fail("the Manager has no chat");
+      const firstKey = randomUUID();
+      const secondKey = randomUUID();
+
+      const line = (clientKey: string, text: string) =>
+        growManagerChatLine(owner, { conversationId, clientKey, callerId: null, text, now: NOW });
+
+      const growing = db
+        .select({ clientKey: inboxMessage.clientKey, text: inboxMessage.text })
+        .from(inboxMessage)
+        .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.growing, true)));
+
+      yield* line(firstKey, "Cutting");
+      yield* line(firstKey, "Cutting the release");
+      assert.deepEqual(yield* growing, [{ clientKey: firstKey, text: "Cutting the release" }]);
+
+      yield* line(secondKey, "Done");
+      assert.deepEqual(yield* growing, [{ clientKey: secondKey, text: "Done" }]);
+
+      yield* settleManagerChatLines(manager.id);
+      assert.deepEqual(yield* growing, []);
     }),
   );
 });

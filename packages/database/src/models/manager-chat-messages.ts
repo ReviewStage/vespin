@@ -278,6 +278,7 @@ const insertMessage = SqlSchema.findAll({
     turnId: Schema.NullOr(Schema.String),
     lineId: Schema.NullOr(Schema.String),
     inboxMessageId: Schema.NullOr(Schema.String),
+    growing: Schema.optionalKey(Schema.Boolean),
     now: Schema.Date,
   }),
   Result: ManagerChatMessageSchema,
@@ -341,9 +342,20 @@ const growMessageText = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(inboxMessage)
-        .set({ text })
+        .set({ text, growing: true })
         .where(and(eq(chatColumns.agentId, agentId), eq(chatColumns.id, id)))
         .returning(MESSAGE_COLUMNS),
+    ),
+});
+
+const settleGrowing = SqlSchema.void({
+  Request: Schema.String,
+  execute: (agentId) =>
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({ growing: false })
+        .where(and(eq(inboxMessage.agentId, agentId), eq(inboxMessage.growing, true))),
     ),
 });
 
@@ -557,6 +569,7 @@ const insertedLine = Effect.fnUntraced(function* (
       turnId: null,
       lineId: null,
       inboxMessageId: null,
+      growing: true,
       now,
     });
 
@@ -654,10 +667,16 @@ export function growManagerChatLine(
           return { status: MANAGER_CHAT_OUTCOME.DONE, message: grown ?? standing } as const;
         }
 
+        yield* settleGrowing(manager.id);
+
         return yield* insertedLine(manager, { ...line, text });
       }),
     ),
   );
+}
+
+export function settleManagerChatLines(agentId: string): AgentStoreEffect<void> {
+  return settleGrowing(agentId);
 }
 
 export function readManagerChatMessage(

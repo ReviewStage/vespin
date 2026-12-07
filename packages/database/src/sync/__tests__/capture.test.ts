@@ -215,7 +215,7 @@ const loggedRows = (table: string, txids: readonly string[]) =>
 
 it.layer(getTestDB())("a Manager chat's capture", (it) => {
   it.effect(
-    "wakes the workspace's Manager chats on a message, a reaction, and a pin, and logs each reaction and pin",
+    "wakes the workspace's Manager chats on a message, its settle, a reaction, and a pin, logs each reaction and pin, and stays silent on a voice line's growth",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -227,7 +227,7 @@ it.layer(getTestDB())("a Manager chat's capture", (it) => {
         const messageKey = { agent_id: agentId, message_id: "a1a1a1a1" };
 
         yield* expectTopicsFire(
-          sql`insert into inbox_message (author, text, agent_id, chat_id, author_name, client_key, created_at) values ('agent', 'Cutting', ${agentId}, 'a1a1a1a1', 'Release manager', ${randomUUID()}, now())`,
+          sql`insert into inbox_message (author, text, agent_id, chat_id, author_name, client_key, created_at, growing) values ('agent', 'Cutting', ${agentId}, 'a1a1a1a1', 'Release manager', ${randomUUID()}, now(), true)`,
           [agent, chats],
         );
 
@@ -238,6 +238,11 @@ it.layer(getTestDB())("a Manager chat's capture", (it) => {
 
         yield* expectTopicsFire(
           sql`update inbox_message set text = 'Cutting the release' where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`,
+          [agent],
+        );
+
+        yield* expectTopicsFire(
+          sql`update inbox_message set growing = false where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`,
           [agent, chats],
         );
 
