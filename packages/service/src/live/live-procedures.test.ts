@@ -53,13 +53,17 @@ import {
 } from "@repo/database/models/workspace-sandbox-script-store";
 import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
+import { accountViewChoice } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
 import { member, user } from "@repo/database/schemas/auth";
+import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { device } from "@repo/database/schemas/device";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { repositoryPin } from "@repo/database/schemas/repository-pin";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
+import { taskSection } from "@repo/database/schemas/task-section";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { inboxItemSync } from "@repo/database/sync/tables";
 import {
@@ -108,6 +112,7 @@ import {
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import { INTEGRATION_STATUSES_READ, integrationLiveRowsOf } from "@repo/features/integration-live";
 import { INTEGRATION_PROVIDER, INTEGRATION_STATUS } from "@repo/features/integration-wire";
+import type { AnyLiveRead } from "@repo/features/live-read";
 import {
   INBOX_THREADS,
   LIVE_FIRST_PAGE,
@@ -115,6 +120,7 @@ import {
   LIVE_POLL_URL,
   LIVE_USER_QUERY,
   liveDigestOf,
+  type SealedLiveQueryWire,
 } from "@repo/features/live-wire";
 import {
   MACHINE_COMMANDS_READ,
@@ -134,12 +140,16 @@ import {
   pullRequestMovedOfLive,
   REPOSITORY_PULL_REQUEST_MOVED_READ,
 } from "@repo/features/pull-request-moved-live";
+import { SIDEBAR_READ } from "@repo/features/sidebar-live";
 import { SOUND_CLIP_SLOT, SOUND_CLIP_TYPE } from "@repo/features/sound-clip-wire";
 import { TASK_HISTORY_READ } from "@repo/features/task-history-live";
-import { TASK_LIST_READ } from "@repo/features/task-list-live";
+import { PERSON_PAGE_READ, TASK_LIST_READ, TASK_ROWS_READ } from "@repo/features/task-list-live";
 import { AGENT_PAGES_READ, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
+import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
+import { VIEW_CHOICES_READ } from "@repo/features/view-choice-live";
+import { VIEW_CHOICE_KEY, type ViewChoiceKey } from "@repo/features/view-choice-wire";
 import {
   WORKSPACE_ENVIRONMENT_READ,
   workspaceVariablesOfLive,
@@ -3189,6 +3199,246 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
             ),
           ),
           [deleted],
+        );
+      }),
+  );
+});
+
+const keysOf = <Key extends string>(
+  part: { readonly rows?: readonly unknown[] } | undefined,
+  key: Key,
+) =>
+  // SAFETY: a part's rows are the read's own rows, each keyed by the part's key.
+  (part?.rows ?? [])
+    .map((row) => String((row as Readonly<Record<Key, string | number>>)[key]))
+    .toSorted();
+
+const askParts = (read: AnyLiveRead, bearer: string, path: string, sync: string) =>
+  Effect.map(askHeld(bearer, path, sync), (body) => {
+    // SAFETY: a live read's answer schema decodes its parts under `queries`, each a sealed part.
+    const answer = Schema.decodeUnknownSync(read.answer)(body) as {
+      readonly queries: Readonly<Record<string, SealedLiveQueryWire>>;
+    };
+
+    return answer.queries;
+  });
+
+it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
+  it.effect(
+    "a member past its sync id is answered its own sections, pins and view choices that moved, a deleted pin gone, and none of a teammate's, rows or gone",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId } = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(workspaceId, eli);
+        const db = yield* Database;
+        const now = new Date(yield* Clock.currentTimeMillis);
+
+        const section = (userId: string, title: string) =>
+          Effect.map(
+            db
+              .insert(taskSection)
+              .values({
+                id: randomUUID(),
+                userId,
+                organizationId: workspaceId,
+                title,
+                createdAt: now,
+              })
+              .returning({ id: taskSection.id }),
+            ([row]) => row?.id ?? assert.fail("no section"),
+          );
+
+        const pin = (userId: string, repository: string) =>
+          db.insert(repositoryPin).values({ userId, repository, pinnedAt: now });
+
+        const choice = (userId: string, key: ViewChoiceKey) =>
+          Effect.map(
+            db
+              .insert(accountViewChoice)
+              .values({ userId, key, organizationId: workspaceId, value: true, updatedAt: now })
+              .returning({ id: accountViewChoice.id }),
+            ([row]) => row?.id ?? assert.fail("no choice"),
+          );
+
+        const danasSection = yield* section(dana, "Launch");
+        yield* section(eli, "Billing");
+        yield* pin(dana, "acme/relay");
+        yield* pin(eli, "acme/ledger");
+        yield* choice(eli, VIEW_CHOICE_KEY.SIDEBAR_PINNED_FOLDED);
+
+        const sidebar = yield* askParts(SIDEBAR_READ, dana, "/api/live/sidebar", "");
+        const choices = yield* askParts(VIEW_CHOICES_READ, dana, "/api/live/view-choices", "");
+        assert.deepEqual(keysOf(sidebar.sections, "id"), [danasSection]);
+        assert.deepEqual(keysOf(sidebar.pins, "repository"), ["acme/relay"]);
+        assert.deepEqual(keysOf(choices.choices, "id"), []);
+
+        const danasNext = yield* section(dana, "Docs");
+        yield* section(eli, "Hiring");
+        yield* pin(eli, "acme/web");
+        yield* db
+          .delete(repositoryPin)
+          .where(and(eq(repositoryPin.userId, dana), eq(repositoryPin.repository, "acme/relay")));
+        const danasChoice = yield* choice(dana, VIEW_CHOICE_KEY.SIDEBAR_PINNED_FOLDED);
+        yield* choice(eli, VIEW_CHOICE_KEY.SIDEBAR_FOLLOWING_FOLDED);
+
+        const movedSidebar = yield* askParts(
+          SIDEBAR_READ,
+          dana,
+          "/api/live/sidebar",
+          sidebar.sections?.sync?.next ?? assert.fail("no sync id"),
+        );
+
+        const movedChoices = yield* askParts(
+          VIEW_CHOICES_READ,
+          dana,
+          "/api/live/view-choices",
+          choices.choices?.sync?.next ?? assert.fail("no sync id"),
+        );
+
+        assert.deepEqual(
+          [
+            keysOf(movedSidebar.sections, "id"),
+            movedSidebar.sections?.gone,
+            keysOf(movedSidebar.pins, "repository"),
+            movedSidebar.pins?.gone,
+            keysOf(movedChoices.choices, "id"),
+            movedChoices.choices?.gone,
+          ],
+          [[danasNext], undefined, [], ["acme/relay"], [danasChoice], undefined],
+        );
+      }),
+  );
+
+  it.effect(
+    "a reader past its sync id is answered its task's record, revisions and pages that moved, and nothing of a task in another workspace",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const started = yield* startTask(dana, { name: "Teammate invitations" });
+        const elis = yield* startTask(eli, { name: "Billing" });
+        const agentId = yield* openTaskAgent(dana, started.workspaceId, started.id);
+        const db = yield* Database;
+        const now = new Date(yield* Clock.currentTimeMillis);
+
+        const revise = (taskId: string, seq: number) =>
+          db.insert(descriptionRevision).values({
+            taskId,
+            seq,
+            actor: DESCRIPTION_ACTOR.DEVELOPER,
+            userId: dana,
+            description: `# Save ${seq}`,
+            changes: 1,
+            startedAt: now,
+            at: now,
+          });
+
+        const show = (title: string) =>
+          Effect.map(
+            writePage(
+              dana,
+              taskPageOwner(started.id),
+              { title, html: "<p>12 sent</p>" },
+              { kind: PAGE_SHOWER.AGENT, agentId },
+            ),
+            (shown) => Option.getOrThrow(shown).id,
+          );
+
+        yield* revise(started.id, 1);
+        const firstPage = yield* show("Invite funnel");
+        const of = (read: string) => `/api/live/${read}?id=${started.id}`;
+        const record = yield* askParts(TASK_RECORD_READ, dana, of("task-record"), "");
+        const history = yield* askParts(TASK_HISTORY_READ, dana, of("task-history"), "");
+        const pages = yield* askParts(TASK_PAGES_READ, dana, of("task-pages"), "");
+        assert.deepEqual(keysOf(record.pages, "pageId"), [firstPage]);
+        assert.deepEqual(keysOf(history.revisions, "seq"), ["1"]);
+
+        const nextOf = (part: SealedLiveQueryWire | undefined) =>
+          part?.sync?.next ?? assert.fail("no sync id");
+
+        yield* revise(started.id, 2);
+        yield* revise(elis.id, 1);
+        const secondPage = yield* show("Expiry");
+        yield* db.update(task).set({ name: "Invites" }).where(eq(task.id, started.id));
+        yield* db.update(task).set({ name: "Invoices" }).where(eq(task.id, elis.id));
+
+        const movedRecord = yield* askParts(
+          TASK_RECORD_READ,
+          dana,
+          of("task-record"),
+          nextOf(record.description),
+        );
+
+        const movedHistory = yield* askParts(
+          TASK_HISTORY_READ,
+          dana,
+          of("task-history"),
+          nextOf(history.revisions),
+        );
+
+        const movedPages = yield* askParts(
+          TASK_PAGES_READ,
+          dana,
+          of("task-pages"),
+          nextOf(pages.pages),
+        );
+
+        assert.deepEqual(
+          [
+            keysOf(movedRecord.description, "taskId"),
+            keysOf(movedRecord.pages, "pageId"),
+            keysOf(movedHistory.revisions, "seq"),
+            movedHistory.revisions?.gone,
+            keysOf(movedPages.pages, "id"),
+          ],
+          [[started.id], [secondPage], ["2"], undefined, [secondPage]],
+        );
+      }),
+  );
+
+  it.effect(
+    "a reader past its sync id is answered the task rows and person page counts that moved, and nothing of another workspace's task",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const started = yield* startTask(dana, { name: "Teammate invitations" });
+        const elis = yield* startTask(eli, { name: "Billing" });
+        const rowsPath = `/api/live/task-rows?id=${started.id}`;
+        const personPath = `/api/live/person-page?workspaceId=${started.workspaceId}&personId=${dana}`;
+        const rows = yield* askParts(TASK_ROWS_READ, dana, rowsPath, "");
+        const person = yield* askParts(PERSON_PAGE_READ, dana, personPath, "");
+        assert.deepEqual(keysOf(rows.tasks, "id"), [started.id]);
+        assert.deepEqual(keysOf(person.tasks, "id"), [started.id]);
+
+        const db = yield* Database;
+        yield* db.update(task).set({ name: "Invites" }).where(eq(task.id, started.id));
+        yield* db.update(task).set({ name: "Invoices" }).where(eq(task.id, elis.id));
+
+        const movedRows = yield* askParts(
+          TASK_ROWS_READ,
+          dana,
+          rowsPath,
+          rows.tasks?.sync?.next ?? assert.fail("no sync id"),
+        );
+
+        const movedPerson = yield* askParts(
+          PERSON_PAGE_READ,
+          dana,
+          personPath,
+          person.tasks?.sync?.next ?? assert.fail("no sync id"),
+        );
+
+        assert.deepEqual(
+          [
+            keysOf(movedRows.tasks, "id"),
+            movedRows.tasks?.gone,
+            keysOf(movedPerson.tasks, "id"),
+            keysOf(movedPerson.counts, "personId"),
+          ],
+          [[started.id], undefined, [started.id], [dana]],
         );
       }),
   );
