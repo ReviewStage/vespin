@@ -6,6 +6,8 @@ import type { PageSandbox } from "../pages/page-links.js";
 export const PREVIEW_LINK = {
   SIGN_IN_PATH: PREVIEW_SIGN_IN.PATH,
   PROXY_PATH: "/api/previews/proxy",
+  SOCKET_PATH: "/api/previews/socket",
+  SOCKET_PATH_QUERY: "vespin-preview-path",
   SESSION_PATH: "/__vespin/session",
   STATUS_PATH: "/__vespin/status",
   QUERY: { PREVIEW: "preview", RETURN: "return", TOKEN: "token" },
@@ -152,6 +154,25 @@ export const mintPreviewSession = (sandbox: PageSandbox, member: PreviewMember, 
 
 export const readPreviewSession = (sandbox: PageSandbox, token: string, now: number) =>
   readToken(sandbox, PREVIEW_TOKEN_PURPOSE.SESSION, token, now);
+
+export function previewCookieOf(header: string): string | undefined {
+  for (const part of header.split(";")) {
+    const [name, ...value] = part.trim().split("=");
+
+    if (name === PREVIEW_LINK.COOKIE) return value.join("=");
+  }
+
+  return undefined;
+}
+
+export function cookiesBesidePreview(header: string): string | undefined {
+  const kept = header
+    .split(";")
+    .map((part) => part.trim())
+    .filter((part) => part !== "" && !part.startsWith(`${PREVIEW_LINK.COOKIE}=`));
+
+  return kept.length === 0 ? undefined : kept.join("; ");
+}
 
 export function previewReturnPath(asked: string | null): string {
   return asked !== null && /^\/(?![/\\])/u.test(asked) && !/[\t\n\r]/u.test(asked) ? asked : "/";
