@@ -38,7 +38,7 @@ import { FaceAsking } from "../agents/face-ask.js";
 import { useFollowedAgent } from "../agents/use-agent.js";
 import { AgentListContext, type DmsShown, useAgentListHeld, useDms } from "../agents/use-dms.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
-import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
+import { TitledBarLead, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { SPLIT_TAB, useShownAgent, useSplitSelection } from "../split-route.js";
@@ -75,6 +75,8 @@ const AGENTS_WORDS = {
 } as const;
 
 const NEW_MANAGER_ROUTE = "/new-manager";
+
+const HOME_BAR = { title: AGENTS_WORDS.TITLE, headerTitle: "" } as const;
 
 const GROUP_KEY = { CHIEF: "chief-of-staff", PINNED: "pinned", MANAGERS: "managers" } as const;
 
@@ -292,20 +294,12 @@ function agentGroups(
   return [...chief, ...pinned, ...sections, managers, ...other];
 }
 
-function badgedOf(dms: DmsShown): ReadonlySet<string> {
-  return new Set([
-    ...dms.list.pinned.map((agent) => agent.id),
-    ...dms.list.sections.flatMap(({ agents }) => agents.map((agent) => agent.id)),
-  ]);
-}
-
 export function AgentListSections() {
   const dms = useDms();
   const placing = useTaskPlacing(dms.workspaceId);
   const acts = useAgentListActs(dms, placing);
   const asking: AgentAsking = useAgentRowAsk();
   const askIcon = useSectionIconAsk();
-  const badged = badgedOf(dms);
 
   return (
     <AgentTree
@@ -317,7 +311,6 @@ export function AgentListSections() {
             agent,
             unread: dms.unread(agent),
             needsYou: dms.needsYou(agent.id),
-            badged: badged.has(agent.id),
             fold,
           }}
           asking={asking}
@@ -373,8 +366,8 @@ function DmsStackScreen() {
   return (
     <FaceAsking>
       <SectionIconAsking>
-        <Stack.Screen options={{ title: AGENTS_WORDS.TITLE }} />
-        <SettingsBarButton switcher={switcher} />
+        <Stack.Screen options={HOME_BAR} />
+        <TitledBarLead title={AGENTS_WORDS.TITLE} switcher={switcher} />
         <Stack.Toolbar placement="right">
           {railSwitcher}
           {stackBarMenu(barMenuOf(acts), rail)}

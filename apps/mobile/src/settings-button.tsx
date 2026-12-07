@@ -6,6 +6,7 @@ import {
   useColors,
   useSideRail,
   WorkspaceSwitcher,
+  WorkspaceTitleLead,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
@@ -90,6 +91,30 @@ export function SettingsBarButton({ switcher }: { readonly switcher?: SwitcherPr
   return (
     <Stack.Toolbar placement="left">
       <Stack.Toolbar.View>{lead}</Stack.Toolbar.View>
+    </Stack.Toolbar>
+  );
+}
+
+export function TitledBarLead({
+  title,
+  switcher,
+}: {
+  readonly title: string;
+  readonly switcher: SwitcherProps | undefined;
+}) {
+  const account = useSettingsAccount();
+  const rail = useSideRail();
+
+  return (
+    <Stack.Toolbar placement="left">
+      {switcher === undefined && account !== undefined ? (
+        <Stack.Toolbar.View>
+          <AccountButton {...account} />
+        </Stack.Toolbar.View>
+      ) : null}
+      <Stack.Toolbar.View hidesSharedBackground>
+        <WorkspaceTitleLead title={title} switcher={rail ? undefined : switcher} />
+      </Stack.Toolbar.View>
     </Stack.Toolbar>
   );
 }

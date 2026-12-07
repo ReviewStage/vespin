@@ -265,7 +265,7 @@ builds a control of its own.
   Slack's channel rows stand; its status ring, or a Manager's or an agent's
   tile with its `KindBadge`, MANAGER or AGENT, after its name, but
   without the badge under a heading that already names its kind, such as
-  Managers, or in an iPad's sidebar, as the desktop's sidebar draws none; its name,
+  Managers, on Home's Agents list, or in an iPad's sidebar, as the desktop's sidebar draws none; its name,
   set in bold while it has news with no unread dot; and at its end the
   stop sign of a blocked task, the count of its threads that need you
   (`NeedsYouDot`'s count, in the attention fill), its sub-tasks as a
@@ -345,7 +345,10 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   Nov 20, 2026). A tab's root (Tasks, Search) names itself in the
   stack's large title under its bar, collapsing into the bar as its list
   scrolls, as Mail, Notes and Reminders do, its photo, switcher, ⋯ and View
-  options staying in the bar above it. A split view's list stands its title
+  options staying in the bar above it. Home, the Agents tab's root, names
+  itself in its bar instead, in title 2 bold at the bar's leading edge
+  beside the workspace switcher's tile (`WorkspaceTitleLead`, Dean, Dec 7,
+  2026), as Slack's Home does. A split view's list stands its title
   large under its bar too (`toolbarTitleDisplayMode("large")`), never
   leading it, since its bar also holds the switcher, ⋯ and the sidebar
   button, which a leading title folds into an overflow, and its search

@@ -794,6 +794,7 @@ export {
   WorkspaceSwitcher,
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,
+  WorkspaceTitleLead,
   workspaceSettingsAction,
 } from "./workspace-switcher.js";
 
