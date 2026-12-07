@@ -436,3 +436,50 @@ it.effect(
       );
     }),
 );
+
+it.effect(
+  "a stored kind kept off disk keeps its kept read's rows and cursor in the rows store wherever its collection is not on disk",
+  () =>
+    Effect.gen(function* () {
+      const kept: string[] = [];
+
+      const reading = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const pool = yield* entityPool({
+            mintKey: () => "key",
+            replayRefused: Effect.void,
+            store: {
+              collections: () => undefined,
+              rows: {
+                answered: (answer) =>
+                  Effect.sync(() => {
+                    kept.push(answer.read);
+                  }),
+                loaded: () => Effect.succeed({ rows: [ADA], cursor: { at: "9" } }),
+              },
+            },
+          });
+
+          const rows: HeldRows<Row, FieldChange<Row>> = yield* pool.stand(
+            { ...STORED, keptOffDisk: true },
+            {
+              redraw: () => Effect.void,
+              confirmation: () => undefined,
+              kept: KEPT,
+              owns: true,
+            },
+          );
+
+          const loaded = rows.rows().map((row) => row.id);
+          yield* rows.answer([ADA, BO], { cursor: { at: "7" } });
+
+          return { stored: rows.stored, loaded, onDisk: rows.onDisk };
+        }),
+      );
+
+      assert.deepEqual(
+        { ...reading, kept },
+        { stored: { at: "9" }, loaded: [ADA.id], onDisk: false, kept: [KEPT.name] },
+      );
+    }),
+);
