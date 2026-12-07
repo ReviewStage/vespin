@@ -181,6 +181,28 @@ const CHAT_READS = [
   ...SCOPE_INBOX_READS,
 ];
 
+function pinnedSpan(agentId: string): PageSpan {
+  const newest = queryBuilder
+    .select({ id: managerChatPin.messageId })
+    .from(managerChatPin)
+    .innerJoin(
+      inboxMessage,
+      and(
+        eq(chatColumns.agentId, managerChatPin.agentId),
+        eq(chatColumns.id, managerChatPin.messageId),
+      ),
+    )
+    .where(eq(managerChatPin.agentId, agentId))
+    .orderBy(desc(managerChatPin.pinnedAt), desc(chatColumns.seq))
+    .limit(MANAGER_CHAT_PINS_SHOWN);
+
+  return {
+    from: inArray(chatColumns.id, newest),
+    limit: MANAGER_CHAT_PINS_SHOWN,
+    summarized: true,
+  };
+}
+
 function admitManager({ userId, id }: { readonly userId: string; readonly id: string }) {
   return Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgentKind(userId, id)), (kind) =>
     Option.contains(kind, AGENT_KIND.MANAGER) ? Effect.void : Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
@@ -233,21 +255,6 @@ export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
   serve: (_params, _query, request) => Effect.succeed({ settledRows: settledRowsFor(request) }),
   admitBeside: admitManager,
 });
-
-function pinnedSpan(agentId: string): PageSpan {
-  const newest = queryBuilder
-    .select({ id: managerChatPin.messageId })
-    .from(managerChatPin)
-    .where(eq(managerChatPin.agentId, agentId))
-    .orderBy(desc(managerChatPin.pinnedAt))
-    .limit(MANAGER_CHAT_PINS_SHOWN);
-
-  return {
-    from: inArray(chatColumns.id, newest),
-    limit: MANAGER_CHAT_PINS_SHOWN,
-    summarized: true,
-  };
-}
 
 export const managerChatPinsRead = bindLiveRead(MANAGER_CHAT_PINS_READ, {
   reads: CHAT_READS,
