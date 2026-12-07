@@ -510,11 +510,10 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   (`ScopePicker`), so another scope is one tap away. The Inbox's list stands
   its scopes in its ⋯ menu instead, the one shown checked over its other
   acts, as Mail's filter does, the checked one saying which is shown; the
-  Inbox feed stands its title inline and the panel's views, Inbox with its
-  count and All, as the segmented control in its one bar (`BarScopes`, the
-  Slack polish, Dec 6, 2026), Inbox standing as its Needs you and New
-  sections (`FeedList`'s `sections`), and Mark all as read as the panel's ✓✓
-  in its bar (Dean, Dec 4, 2026). A feed card's open ask ends in its options
+  Inbox feed stands its title inline and one view, as the panel's: its
+  Needs you and New sections, then Handled folded under its header
+  (`FeedList`'s `sections`, a section's `fold`), with no switch of views
+  and no Mark all as read (Dean, Dec 7, 2026). A feed card's open ask ends in its options
   as small chips answered in place in two taps, where the list's rows draw
   them (`inboxActivity`'s `decide`) and they fit one line, else in one line
   of the ask's summary: a tap picks a chip, filling it in copper, and turns

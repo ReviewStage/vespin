@@ -159,24 +159,18 @@ const DrawnInbox = memo(function DrawnInbox({
     else tasks.onShowAgent(target.task, target.agent);
   };
 
-  const head = (actions: React.ReactNode) =>
-    phone ? (
-      <PhoneHead
-        place="inbox"
-        start={phoneStart}
-        title={INBOX_TITLE}
-        titleReplayUnmasked
-        end={actions}
-        corners={TOOLBAR_CORNERS.FIT}
-      />
-    ) : (
-      <Toolbar
-        title={INBOX_TITLE}
-        titleReplayUnmasked
-        actions={actions}
-        end={TOOLBAR_INSET.COLUMN}
-      />
-    );
+  const head = phone ? (
+    <PhoneHead
+      place="inbox"
+      start={phoneStart}
+      title={INBOX_TITLE}
+      titleReplayUnmasked
+      end={null}
+      corners={TOOLBAR_CORNERS.FIT}
+    />
+  ) : (
+    <Toolbar title={INBOX_TITLE} titleReplayUnmasked end={TOOLBAR_INSET.COLUMN} />
+  );
 
   return (
     <LinkWorkspaceProvider value={tasks.workspace?.slug ?? tasks.workspace?.id}>
@@ -207,7 +201,6 @@ const DrawnInbox = memo(function DrawnInbox({
                   workspaceId={tasks.workspace?.id}
                   focus={chosen?.item.id}
                   head={head}
-                  phone={phone}
                   onViewThread={viewThread}
                   keysAside={sideFocused}
                   onFeedKeys={feedKeys}

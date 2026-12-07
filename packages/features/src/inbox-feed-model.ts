@@ -455,16 +455,6 @@ export function feedEntryHandling<Holder, Item extends InboxRow, Agent extends F
   }
 }
 
-export function feedEntryHandled<Holder, Item extends InboxRow, Agent extends FeedAgent>(
-  entry: FeedEntry<Holder, Item, Agent>,
-  readerId: string | undefined,
-  now: number,
-): boolean {
-  const handling = feedEntryHandling(entry, readerId, now)?.handling;
-
-  return handling === FEED_HANDLING.HANDLED || handling === FEED_HANDLING.WITHDRAWN;
-}
-
 function managerEntry<Holder, Item extends InboxRow>(
   thread: ManagerThreadView,
   asks: readonly FeedItem<Holder, Item>[],
@@ -759,25 +749,16 @@ function keptPlaces(
 }
 
 export const INBOX_FEED_WORDS = {
-  LIST: "Show",
   NEEDS_YOU: "Needs you",
   NEW: "New",
-  INBOX: "Inbox",
-  ALL: "All",
   AGENT_FAILED: "Agent failed",
   HANDLED: "Handled",
 } as const;
 
-export const FEED_VIEW = {
-  INBOX: "inbox",
-  ALL: "all",
-} as const;
-
-export type FeedView = (typeof FEED_VIEW)[keyof typeof FEED_VIEW];
-
 export const FEED_SECTION = {
   NEEDS_YOU: "needs-you",
   NEW: "new",
+  HANDLED: "handled",
 } as const;
 
 type FeedSection = (typeof FEED_SECTION)[keyof typeof FEED_SECTION];
@@ -785,19 +766,18 @@ type FeedSection = (typeof FEED_SECTION)[keyof typeof FEED_SECTION];
 export interface FeedLaid {
   readonly sections: ReadonlyMap<string, FeedSection>;
   readonly activity: ReadonlyMap<string, number>;
-  readonly marked: ReadonlySet<string>;
 }
 
 export const FEED_NOTHING_LAID: FeedLaid = {
   sections: new Map(),
   activity: new Map(),
-  marked: new Set(),
 };
 
 export interface FeedLaidOut<Entry> {
   readonly laid: FeedLaid;
   readonly needsYou: readonly Entry[];
   readonly fresh: readonly Entry[];
+  readonly handled: readonly Entry[];
 }
 
 function sectionNow(entry: FeedStanding): FeedSection | undefined {
@@ -813,23 +793,18 @@ export function feedLay<Entry extends FeedStanding>(
 ): FeedLaidOut<Entry> {
   const sections = new Map<string, FeedSection>();
   const activity = new Map(laid.activity);
-  const marked = new Set<string>();
   const needsYou: Entry[] = [];
   const fresh: Entry[] = [];
+  const handled: Entry[] = [];
 
   for (const entry of entries) {
     const now = sectionNow(entry);
-    const known = activity.get(entry.key);
-    const at = known ?? entry.activityAt;
-    activity.set(entry.key, at);
+    activity.set(entry.key, activity.get(entry.key) ?? entry.activityAt);
     const held = laid.sections.get(entry.key);
-    const waiting = laid.marked.has(entry.key) && entry.unread && entry.activityAt <= at;
-
-    if (waiting) marked.add(entry.key);
-    const section = waiting ? undefined : now === FEED_SECTION.NEEDS_YOU ? now : (held ?? now);
+    const section = now === FEED_SECTION.NEEDS_YOU ? now : (held ?? now);
 
     if (section === undefined) {
-      if (entry.key === focus) fresh.push(entry);
+      (entry.key === focus ? fresh : handled).push(entry);
       continue;
     }
 
@@ -837,21 +812,7 @@ export function feedLay<Entry extends FeedStanding>(
     (section === FEED_SECTION.NEEDS_YOU ? needsYou : fresh).push(entry);
   }
 
-  return { laid: { sections, activity, marked }, needsYou, fresh };
-}
-
-export function feedLaidRead(entries: readonly FeedStanding[]): FeedLaid {
-  return {
-    sections: new Map(
-      entries.flatMap((entry) =>
-        entry.need === FEED_NEED.ASK ? [[entry.key, FEED_SECTION.NEEDS_YOU] as const] : [],
-      ),
-    ),
-    activity: new Map(entries.map((entry) => [entry.key, entry.activityAt] as const)),
-    marked: new Set(
-      entries.flatMap((entry) => (entry.need !== FEED_NEED.ASK && entry.unread ? [entry.key] : [])),
-    ),
-  };
+  return { laid: { sections, activity }, needsYou, fresh, handled };
 }
 
 export interface FeedFresh {
@@ -924,10 +885,6 @@ export function feedFresh<Holder, Item extends InboxRow, Agent extends FeedAgent
   return first === undefined
     ? undefined
     : { count: landed.length, more, first: { id: first.id, at: first.at } };
-}
-
-export function feedInboxCount(entries: readonly FeedStanding[]): number {
-  return entries.filter((entry) => sectionNow(entry) !== undefined).length;
 }
 
 export function feedUnreadCount(entries: readonly FeedStanding[]): number {

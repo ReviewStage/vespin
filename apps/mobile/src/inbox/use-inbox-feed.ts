@@ -2,14 +2,10 @@ import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
   FEED_NOTHING_LAID,
-  FEED_VIEW,
   type FeedEntry,
   type FeedLaid,
   type FeedLaidOut,
   type FeedOrdered,
-  type FeedView,
-  feedInboxCount,
-  feedLaidRead,
   feedLay,
   feedNeedsYouCount,
   feedOrder,
@@ -43,11 +39,10 @@ export interface InboxFeedShown {
   readonly entries: readonly PhoneFeedEntry[];
   readonly needsYou: readonly PhoneFeedEntry[];
   readonly fresh: readonly PhoneFeedEntry[];
+  readonly handled: readonly PhoneFeedEntry[];
   readonly unreads: number;
   readonly needing: number;
-  readonly counted: number;
   readonly held: number;
-  readonly unread: readonly PhoneFeedEntry[];
   readonly standing: HeldStanding;
   readonly inbox: HeldStanding;
   readonly retry: () => void;
@@ -56,7 +51,6 @@ export interface InboxFeedShown {
   readonly workspaceId: string | undefined;
   readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
   readonly retryOlder: (() => void) | undefined;
-  readonly layRead: () => void;
 }
 
 interface FeedScope {
@@ -154,7 +148,6 @@ export function useInboxTabBadge(): number {
 }
 
 interface FeedStands {
-  readonly view: FeedView;
   readonly away: boolean;
   readonly landed: boolean;
 }
@@ -170,19 +163,17 @@ function heldFeed(
   was: HeldFeed | undefined,
   entries: readonly PhoneFeedEntry[],
   stands: FeedStands,
-  laid?: FeedLaid,
 ): HeldFeed {
   const ordered = feedOrder(was?.ordered.order, entries);
   const returned = was?.away === true && !stands.away;
-  const fresh = was === undefined || was.view !== stands.view || returned;
-  const from = laid ?? (fresh ? FEED_NOTHING_LAID : was.kept);
+  const from = was === undefined || returned ? FEED_NOTHING_LAID : was.kept;
   const laidOut = feedLay(ordered.entries, from);
-  const kept = stands.landed || laid !== undefined ? laidOut.laid : from;
+  const kept = stands.landed ? laidOut.laid : from;
 
   return { ...stands, entries, ordered, laidOut, kept };
 }
 
-export function useInboxFeed(view: FeedView, agent?: string): InboxFeedShown {
+export function useInboxFeed(agent?: string): InboxFeedShown {
   const {
     entries,
     groupsRead: read,
@@ -196,7 +187,7 @@ export function useInboxFeed(view: FeedView, agent?: string): InboxFeedShown {
 
   const acts = useHostActs();
   const inbox = useInboxStanding(read);
-  const { list: drawnFrom, threadsFailed } = inboxFeedStanding(view, inbox, threads);
+  const { list: drawnFrom, threadsFailed } = inboxFeedStanding(inbox, threads);
 
   const retry = useCallback(() => {
     if (threads === HELD_STANDING.NEVER_FAILED) retryThreads();
@@ -215,31 +206,24 @@ export function useInboxFeed(view: FeedView, agent?: string): InboxFeedShown {
   if (
     standing === undefined ||
     standing.entries !== entries ||
-    standing.view !== view ||
     standing.away !== away ||
     standing.landed !== landed
   ) {
-    standing = heldFeed(standing, entries, { view, away, landed });
+    standing = heldFeed(standing, entries, { away, landed });
     setHeld(standing);
   }
 
   const { ordered, laidOut } = standing;
 
-  const layRead = useCallback(
-    () => setHeld((was) => heldFeed(was, entries, { view, away, landed }, feedLaidRead(entries))),
-    [entries, view, away, landed],
-  );
-
   return useMemo(
     () => ({
-      entries: view === FEED_VIEW.INBOX ? [...laidOut.needsYou, ...laidOut.fresh] : ordered.entries,
+      entries: [...laidOut.needsYou, ...laidOut.fresh, ...laidOut.handled],
       needsYou: laidOut.needsYou,
       fresh: laidOut.fresh,
+      handled: laidOut.handled,
       unreads: feedUnreadCount(ordered.entries),
       needing: feedNeedsYouCount(ordered.entries),
-      counted: feedInboxCount(ordered.entries),
       held: ordered.entries.length,
-      unread: ordered.entries.filter((entry) => entry.unread),
       standing: drawnFrom,
       inbox,
       retry,
@@ -248,13 +232,10 @@ export function useInboxFeed(view: FeedView, agent?: string): InboxFeedShown {
       workspaceId,
       onAtEnd,
       retryOlder,
-      layRead,
     }),
     [
-      view,
       ordered,
       laidOut,
-      layRead,
       drawnFrom,
       threadsFailed,
       inbox,

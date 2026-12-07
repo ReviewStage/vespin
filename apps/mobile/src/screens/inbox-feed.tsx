@@ -92,7 +92,6 @@ import {
   feedCardBody,
   feedFootOf,
   GLYPH,
-  type ListScopes,
   type MarkdownWordPicture,
   type MessageReminded,
   ROW_ACTION_TONE,
@@ -283,11 +282,11 @@ function rowAsk(item: InboxRow, readerId: string | undefined): InboxAsk | undefi
   return asking.ask;
 }
 
-export function dueItemIds(entry: PhoneFeedEntry): readonly string[] {
+function dueItemIds(entry: PhoneFeedEntry): readonly string[] {
   return feedEntryRead(entry).dueItems.map(({ item }) => item.id);
 }
 
-export function clearDue(
+function clearDue(
   itemIds: readonly string[],
   remindMany: (itemIds: readonly string[], until: number | null) => void,
 ): void {
@@ -1315,16 +1314,12 @@ export function InboxFeedList({
   onOpenItem,
   onRefresh,
   empty,
-  narrowing,
-  scopes,
   messageMenu,
   removeDue,
   failure,
   onAtEnd,
 }: {
   readonly sections: readonly FeedListSection<PhoneFeedEntry>[];
-  readonly narrowing: boolean;
-  readonly scopes: ListScopes | undefined;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
   readonly onOpenItem: (id: string) => void;
@@ -1403,8 +1398,6 @@ export function InboxFeedList({
       swipesOf={swipesOf}
       onRefresh={onRefresh}
       empty={empty}
-      narrowing={narrowing}
-      scopes={scopes}
       lead={<NotificationAskCard asked={asked} />}
       leadShown={asked !== undefined}
       failure={failure}
