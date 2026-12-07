@@ -74,6 +74,102 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.56.0 — 2026-12-07
+
+### Mark Inbox cards handled
+
+Every Inbox card now starts with a status mark, as a task does. Press the
+ring to mark a card handled, and handled cards fold down to one line, so
+what still needs you stands out. Press a folded card's head to open it again.
+
+[#13150](https://github.com/ReviewStage/vespin/pull/13150),
+[#13214](https://github.com/ReviewStage/vespin/pull/13214)
+
+### See your token usage
+
+Settings › Usage shows every member where their tokens went, by model and
+by repository, each row marked with its provider or the repository's
+picture.
+
+[#12831](https://github.com/ReviewStage/vespin/pull/12831),
+[#13223](https://github.com/ReviewStage/vespin/pull/13223),
+[#13233](https://github.com/ReviewStage/vespin/pull/13233)
+
+### Improvements
+
+- The title bar, workspace rail, and sidebar rows are now more compact
+  ([#13197](https://github.com/ReviewStage/vespin/pull/13197))
+- Your answer to an agent's question now shows the whole question, your
+  pick marked
+  ([#13202](https://github.com/ReviewStage/vespin/pull/13202))
+- Answering a Manager's question now posts your answer as your own message
+  ([#13109](https://github.com/ReviewStage/vespin/pull/13109))
+- Back and Forward now step through a Manager's tabs and threads, each
+  step shown with its icon
+  ([#13154](https://github.com/ReviewStage/vespin/pull/13154),
+  [#13236](https://github.com/ReviewStage/vespin/pull/13236),
+  [#13250](https://github.com/ReviewStage/vespin/pull/13250))
+- An agent that can't find your Mac now offers to connect it, and web
+  setup on a Mac offers the Mac app
+  ([#13212](https://github.com/ReviewStage/vespin/pull/13212),
+  [#13234](https://github.com/ReviewStage/vespin/pull/13234),
+  [#13224](https://github.com/ReviewStage/vespin/pull/13224),
+  [#13215](https://github.com/ReviewStage/vespin/pull/13215))
+- Invite emails, join pages, and the app now show your workspace's logo
+  ([#13152](https://github.com/ReviewStage/vespin/pull/13152))
+- Back-to-back messages from one person in an Inbox thread now group
+  together ([#13156](https://github.com/ReviewStage/vespin/pull/13156))
+- A description's outline now nests every heading level, and folds
+  ([#13261](https://github.com/ReviewStage/vespin/pull/13261))
+- Managers now ask you only for what only you can give
+  ([#13196](https://github.com/ReviewStage/vespin/pull/13196))
+- Cloud agents now keep their Docker images and build cache between
+  sessions ([#13138](https://github.com/ReviewStage/vespin/pull/13138))
+- A Manager's threads now open faster
+  ([#13222](https://github.com/ReviewStage/vespin/pull/13222),
+  [#13225](https://github.com/ReviewStage/vespin/pull/13225),
+  [#13231](https://github.com/ReviewStage/vespin/pull/13231))
+- The Chief of Staff's setup rows now match the message box's rows
+  ([#13216](https://github.com/ReviewStage/vespin/pull/13216))
+
+### Fixes
+
+- Fixed Back and Forward no longer reaching your other workspaces' pages
+  ([#13249](https://github.com/ReviewStage/vespin/pull/13249),
+  [#13147](https://github.com/ReviewStage/vespin/pull/13147))
+- Fixed shared dev server links failing to load pages or live reload
+  ([#13253](https://github.com/ReviewStage/vespin/pull/13253),
+  [#13252](https://github.com/ReviewStage/vespin/pull/13252),
+  [#13255](https://github.com/ReviewStage/vespin/pull/13255),
+  [#13258](https://github.com/ReviewStage/vespin/pull/13258),
+  [#13260](https://github.com/ReviewStage/vespin/pull/13260))
+- Fixed a forwarded integration sign-in link finishing in someone else's
+  browser ([#13201](https://github.com/ReviewStage/vespin/pull/13201))
+- Fixed Manager threads still saying Mentioned you after you read them
+  ([#13243](https://github.com/ReviewStage/vespin/pull/13243))
+- Fixed the sidebar not marking an agent whose message wasn't delivered
+  ([#13245](https://github.com/ReviewStage/vespin/pull/13245))
+- Fixed the Inbox's new-items pill stepping one card at a time
+  ([#13189](https://github.com/ReviewStage/vespin/pull/13189))
+- Fixed a question with no replies saying Reply in thread under it
+  ([#13240](https://github.com/ReviewStage/vespin/pull/13240))
+- Fixed a skill at the end of a sentence not showing as a skill
+  ([#13268](https://github.com/ReviewStage/vespin/pull/13268))
+- Fixed a Manager's pull request automations never running
+  ([#13184](https://github.com/ReviewStage/vespin/pull/13184))
+- Fixed your Chief of Staff being unable to name what only you can see
+  ([#13213](https://github.com/ReviewStage/vespin/pull/13213))
+- Fixed the Automations page leaving out the Chief of Staff as a Manager
+  ([#13228](https://github.com/ReviewStage/vespin/pull/13228))
+- Fixed a moved workspace jumping back in the rail for a moment
+  ([#13148](https://github.com/ReviewStage/vespin/pull/13148))
+- Fixed the workspace switcher missing from the Chief of Staff on a phone
+  ([#13193](https://github.com/ReviewStage/vespin/pull/13193))
+- Fixed Gemini sign-ins in Settings › Agents showing Google's G
+  ([#13209](https://github.com/ReviewStage/vespin/pull/13209))
+- Fixed a cloud agent sometimes failing to start from another's drive
+  ([#13220](https://github.com/ReviewStage/vespin/pull/13220))
+
 ## 0.55.0 — 2026-12-06
 
 ### An outline for every task description
