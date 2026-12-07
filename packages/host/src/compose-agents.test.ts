@@ -48,7 +48,6 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type EntityPool, entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
-import { nodeKeptCollections } from "@repo/sync/testing";
 import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Deferred, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
@@ -932,10 +931,12 @@ const keptPlatform = Layer.mergeAll(
     LocalDatabaseDriver,
     Effect.gen(function* () {
       const driver = yield* LocalDatabaseDriver;
+      const { collections } = driver;
+      assert.ok(collections);
 
       return {
         ...driver,
-        collections: async (file: string) => nodeKeptCollections(file),
+        collections: { ...collections, stores: () => true },
         words: async (file: string) => nodeWordsDatabase(file),
       };
     }),

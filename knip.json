@@ -18,6 +18,7 @@
         "src/preload/index.ts",
         "src/utility/task-code.ts",
         "src/utility/mirror-match.ts",
+        "src/utility/kept-collections.ts",
         "src/utility/stall-watch.ts",
         "src/renderer/index.tsx",
         "src/renderer/call/index.tsx",

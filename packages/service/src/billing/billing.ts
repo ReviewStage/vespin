@@ -22,6 +22,7 @@ import { billableMicroUsd, INCLUDED_USAGE_MICRO_USD } from "@repo/database/usage
 import {
   BILLING_RANGE_MAX_DAYS,
   type BillingActivityAnswer,
+  type BillingActivityRequest,
   type BillingBreakdownAnswer,
   type BillingDailyUsageAnswer,
   type BillingMemberUsageAnswer,
@@ -342,6 +343,8 @@ function topTokenAgents(totals: readonly WorkspaceTokenTotal[]): readonly TokenA
 
 type BillingWindow = Omit<BillingRangeRequest, "workspaceId">;
 
+type ActivityWindow = Omit<BillingActivityRequest, "workspaceId">;
+
 interface ReadWindow extends DayRange {
   readonly month: string;
   readonly start: Date;
@@ -438,11 +441,11 @@ function denseCalendar(
 export const billingActivity = Effect.fn("web/billingActivity")(function* (
   userId: string,
   workspaceId: string,
-  asked: BillingWindow,
+  asked: ActivityWindow,
 ): Effect.fn.Return<BillingActivityAnswer, HostedRefusal, DatabaseServices> {
   const workspace = yield* answeredWorkspace(userId, workspaceId);
   const now = yield* Clock.currentTimeMillis;
-  const member = managesWorkspace(workspace) ? null : userId;
+  const member = managesWorkspace(workspace) ? (asked.userId ?? null) : userId;
   const read = readWindow(asked, now);
 
   const started = yield* hostedStoreOrUnavailable(

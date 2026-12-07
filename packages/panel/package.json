@@ -39,6 +39,7 @@
     "./panel-root": "./src/panel-root.js",
     "./panel-router": "./src/panel-router.js",
     "./panel-spans": "./src/panel-spans.js",
+    "./surface-open-span": "./src/surface-open-span.js",
     "./places/link-places": "./src/places/link-places.js",
     "./places/window-steps": "./src/places/window-steps.js",
     "./send-traces": "./src/send-traces.js",

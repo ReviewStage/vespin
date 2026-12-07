@@ -4,7 +4,6 @@ import { agentReachableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member } from "@repo/database/schemas/auth";
 import { chatColumns, chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
-import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   agentSync,
@@ -21,8 +20,6 @@ import { presentedClient } from "@repo/features/client-identity";
 import {
   MANAGER_CHAT_PAGE,
   MANAGER_CHAT_PAGING,
-  MANAGER_CHAT_PINS_READ,
-  MANAGER_CHAT_PINS_SHOWN,
   MANAGER_CHAT_READ,
   MANAGER_CHAT_SETTLED_ROWS,
   MANAGER_CHAT_THREAD_PAGE,
@@ -181,29 +178,7 @@ const CHAT_READS = [
   ...SCOPE_INBOX_READS,
 ];
 
-function pinnedSpan(agentId: string): PageSpan {
-  const newest = queryBuilder
-    .select({ id: managerChatPin.messageId })
-    .from(managerChatPin)
-    .innerJoin(
-      inboxMessage,
-      and(
-        eq(chatColumns.agentId, managerChatPin.agentId),
-        eq(chatColumns.id, managerChatPin.messageId),
-      ),
-    )
-    .where(eq(managerChatPin.agentId, agentId))
-    .orderBy(desc(managerChatPin.pinnedAt), desc(chatColumns.seq))
-    .limit(MANAGER_CHAT_PINS_SHOWN);
-
-  return {
-    from: inArray(chatColumns.id, newest),
-    limit: MANAGER_CHAT_PINS_SHOWN,
-    summarized: true,
-  };
-}
-
-function admitManager({ userId, id }: { readonly userId: string; readonly id: string }) {
+export function admitManager({ userId, id }: { readonly userId: string; readonly id: string }) {
   return Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgentKind(userId, id)), (kind) =>
     Option.contains(kind, AGENT_KIND.MANAGER) ? Effect.void : Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
   );
@@ -254,14 +229,4 @@ export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
   },
   serve: (_params, _query, request) => Effect.succeed({ settledRows: settledRowsFor(request) }),
   admitBeside: admitManager,
-});
-
-export const managerChatPinsRead = bindLiveRead(MANAGER_CHAT_PINS_READ, {
-  reads: CHAT_READS,
-  topics: ({ userId, id }) => [
-    [TOPIC.AGENT, id],
-    [TOPIC.ACCOUNT, userId],
-  ],
-  statements: ({ userId, id }) => ({ messages: messagesStatement(userId, id, pinnedSpan(id)) }),
-  admit: admitManager,
 });

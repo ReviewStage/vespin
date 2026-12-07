@@ -1,6 +1,6 @@
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { threadsWithMessages } from "@repo/features/manager-threads-live";
+import { pinnedThreadsOnly, threadsWithMessages } from "@repo/features/manager-threads-live";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 
 type MessagesStep = <Message extends ManagerChatLiveMessage>(
@@ -89,14 +89,36 @@ function withFeedDrawn(
   return changed ? { ...state, [LIVE_READ.MANAGER_THREADS]: drawn } : state;
 }
 
+function withPinsDrawn(
+  state: AppStateSnapshot,
+  agentId: string,
+  step: MessagesStep,
+): AppStateSnapshot {
+  const lists = state[LIVE_READ.MANAGER_CHAT_PINS];
+  const held = lists[agentId];
+  const listed = held?.rows;
+
+  if (held === undefined || listed === undefined) return state;
+  const laid = pinnedThreadsOnly(threadsWithMessages(listed, agentId, step));
+
+  if (laid === listed) return state;
+
+  return {
+    ...state,
+    [LIVE_READ.MANAGER_CHAT_PINS]: { ...lists, [agentId]: { ...held, rows: laid } },
+  };
+}
+
 export function withChatMessagesDrawn(
   state: AppStateSnapshot,
   agentId: string,
   step: MessagesStep,
 ): AppStateSnapshot {
-  return withFeedDrawn(
+  const drawn = withFeedDrawn(
     withThreadPagesDrawn(withChatDrawn(state, agentId, step), agentId, step),
     agentId,
     step,
   );
+
+  return withPinsDrawn(drawn, agentId, step);
 }

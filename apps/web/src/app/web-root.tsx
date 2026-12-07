@@ -1,5 +1,6 @@
 import { CLIENT_PLATFORM, layerNamedOnService } from "@repo/features/client-identity";
 import type { LinkPlatform } from "@repo/features/link-open";
+import { SURFACE_PLATFORM } from "@repo/features/surface-open";
 import type { DuplicateGatewayMethod, DuplicateHostAct, HostTag } from "@repo/host/effect";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { installActPort, installAppBridge } from "@repo/panel/app-bridge";
@@ -9,6 +10,7 @@ import { PanelRoot } from "@repo/panel/panel-root";
 import { createPanelRouter, PanelRouterProvider } from "@repo/panel/panel-router";
 import { queryClient } from "@repo/panel/query-client";
 import { installSendTracer } from "@repo/panel/send-traces";
+import { installSurfaceOpenRecorder } from "@repo/panel/surface-open-span";
 import { followAppState } from "@repo/panel/use-app-state";
 import { liftBootFrame } from "@repo/ui/boot-frame";
 import { RELOAD_ROOM, ReloadState } from "@repo/ui/error-boundary";
@@ -92,6 +94,7 @@ export async function mountWebApp(
     installed.push(installAppPlatform(web.platform));
     installed.push(installShownFailureReporter(sentry.reportShownFailure, queryClient));
     installed.push(installSendTracer(sentry.traceSend));
+    installed.push(installSurfaceOpenRecorder(sentry.recordSpan, SURFACE_PLATFORM.WEB));
     const following = followAppState(queryClient);
     installed.push(following.stop);
     taskList = following.taskList;

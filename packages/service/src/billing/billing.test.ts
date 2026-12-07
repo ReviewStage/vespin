@@ -545,6 +545,21 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           [[member, 1, 1]],
         );
         assert.deepEqual(startedOn(own.calendar), [["2026-12-01", 1]]);
+
+        const named = yield* billingActivity(owner, acme, { userId: member });
+
+        assert.deepEqual(
+          [named.agentsStarted, startedOn(named.calendar)],
+          [1, [["2026-12-01", 1]]],
+        );
+
+        const reaching = yield* billingActivity(member, acme, { userId: owner });
+
+        assert.deepEqual(
+          reaching.members.map((row) => row.userId),
+          [member],
+        );
+        assert.deepEqual(startedOn(reaching.calendar), [["2026-12-01", 1]]);
       }),
   );
 });

@@ -9,7 +9,6 @@ import {
   readManagerChatPage,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
-import { pinManagerChat } from "@repo/database/models/manager-chat-pins";
 import {
   claimSlackThreadChatRoot,
   recordSlackAgentThread,
@@ -27,20 +26,18 @@ import {
   MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_PAGE,
   MANAGER_CHAT_PAGING,
-  MANAGER_CHAT_PINS_READ,
   MANAGER_CHAT_READ,
   MANAGER_CHAT_SETTLED_ROWS,
   MANAGER_CHAT_THREAD_READ,
   MANAGER_CHAT_TOP_PAGE,
   type ManagerChatPaging,
   managerChatPageOf,
-  managerChatPinsOf,
   managerChatThreadPageOf,
 } from "@repo/features/manager-chat-live";
 import { eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { managerChatPinsRead, managerChatRead, managerChatThreadRead } from "./manager-chat.js";
+import { managerChatRead, managerChatThreadRead } from "./manager-chat.js";
 
 const SENT_AT = new Date("2026-11-24T12:00:00Z");
 
@@ -149,79 +146,7 @@ const liveThreadOf = (
     return managerChatThreadPageOf(rows);
   });
 
-const livePinsOf = (reader: string, agentId: string) =>
-  Effect.gen(function* () {
-    const statements = Option.getOrThrow(
-      managerChatPinsRead.statements({ userId: reader, id: agentId }),
-    );
-
-    const rows = yield* Schema.decodeUnknownEffect(MANAGER_CHAT_PINS_READ.rows)({
-      messages: yield* runLive(statements.messages),
-    });
-
-    return managerChatPinsOf(rows);
-  });
-
 it.layer(getTestDB())("a Manager's chat followed live", (it) => {
-  it.effect(
-    "lists its pinned messages, replies among them, newest pinned first with who pinned each, marks them on the chat's page, and shows an outsider none",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount("Dean Stratakos");
-        const teammate = yield* openAccount("Charles Pan");
-        const outsider = yield* openAccount("Eve");
-        const workspace = yield* openWorkspace(owner);
-        yield* joinWorkspace(workspace, teammate);
-        const agentId = yield* openManager(owner, workspace);
-        const root = yield* say(owner, agentId, "Cut the release?");
-        const reply = yield* say(owner, agentId, "Yes, at noon", root.id);
-        yield* say(owner, agentId, "Unpinned");
-
-        const pin = (userId: string, messageId: string, now: Date) =>
-          pinManagerChat(userId, {
-            agentId,
-            messageId,
-            by: MANAGER_CHAT_AUTHOR.PERSON,
-            pinned: true,
-            now,
-          });
-
-        yield* pin(owner, root.id, new Date("2026-11-24T13:00:00Z"));
-        yield* pin(teammate, reply.id, new Date("2026-11-24T14:00:00Z"));
-
-        const pinned = yield* livePinsOf(teammate, agentId);
-        const page = yield* livePageOf(owner, agentId);
-
-        assert.deepEqual(
-          pinned.map(({ id, pinnedAt, pinnedByName, thread }) => ({
-            id,
-            pinnedAt,
-            pinnedByName,
-            replies: thread?.count,
-          })),
-          [
-            {
-              id: reply.id,
-              pinnedAt: Date.parse("2026-11-24T14:00:00Z"),
-              pinnedByName: "Charles Pan",
-              replies: 0,
-            },
-            {
-              id: root.id,
-              pinnedAt: Date.parse("2026-11-24T13:00:00Z"),
-              pinnedByName: "Dean Stratakos",
-              replies: 1,
-            },
-          ],
-        );
-        assert.deepEqual(
-          page.messages.filter((message) => message.pinnedAt !== undefined).map(({ id }) => id),
-          [reply.id, root.id],
-        );
-        assert.deepEqual(yield* livePinsOf(outsider, agentId), []);
-      }),
-  );
-
   it.effect(
     "answers the held read's page newest first, then the older page before it, to a teammate, and nothing to a member of another workspace",
     () =>

@@ -90,6 +90,7 @@ import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.
 import { useInboxResolver } from "../tasks/inbox-close.js";
 import { ManagerInboxFeed } from "../tasks/inbox-feed.js";
 import { type ManagerAsks, ManagerAsksProvider } from "../tasks/manager-chat-ask.js";
+import { ManagerChatPinsTab } from "../tasks/manager-chat-pins-tab.js";
 import { ManagerThreadTab } from "../tasks/manager-chat-tab.js";
 import {
   ChatPlaceProvider,
@@ -161,6 +162,11 @@ function managerViews(open: number): readonly ChoiceItem<ManagerView>[] {
       label: MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX],
       count,
       icon: <GLYPH.INBOX />,
+    },
+    {
+      value: MANAGER_VIEW.CHAT_PINS,
+      label: MANAGER_VIEW_WORDS[MANAGER_VIEW.CHAT_PINS],
+      icon: <GLYPH.PIN />,
     },
     {
       value: MANAGER_VIEW.OVERVIEW,
@@ -906,6 +912,17 @@ function OwnAgentPage({
                     staged={staged}
                   />
                 </FindScope>
+              ) : manager && view === MANAGER_VIEW.CHAT_PINS ? (
+                <Fill id={panels(view).panel} role="tabpanel" aria-labelledby={panels(view).tab}>
+                  <ManagerChatPinsTab
+                    tasks={tasks}
+                    agents={agents}
+                    inbox={inbox}
+                    holder={holder}
+                    managerId={agent.id}
+                    workspaceId={agent.workspaceId}
+                  />
+                </Fill>
               ) : manager && view === MANAGER_VIEW.INBOX ? (
                 <FindScope
                   {...viewFind(FIND_PAGE.MANAGER_INBOX)}

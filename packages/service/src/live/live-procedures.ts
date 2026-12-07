@@ -76,12 +76,8 @@ import { integrationStatusesRead } from "./reads/integration-statuses.js";
 import { machineAsksRead } from "./reads/machine-asks.js";
 import { machineCommandsRead } from "./reads/machine-commands.js";
 import { machinesRead } from "./reads/machines.js";
-import {
-  managerChatPinsRead,
-  managerChatRead,
-  managerChatThreadRead,
-} from "./reads/manager-chat.js";
-import { managerThreadsRead } from "./reads/manager-threads.js";
+import { managerChatRead, managerChatThreadRead } from "./reads/manager-chat.js";
+import { managerChatPinsRead, managerThreadsRead } from "./reads/manager-threads.js";
 import { agentPagesRead, taskPagesRead } from "./reads/pages.js";
 import {
   pullRequestChaptersRead,
