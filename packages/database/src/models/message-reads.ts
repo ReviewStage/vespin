@@ -450,7 +450,9 @@ export interface MessagePagePast {
   readonly cursor: MessageCursor;
 }
 
-const findChangedPast = SqlSchema.findAll({
+const RANKED_PAST = "ranked_past";
+
+const findMessagesPast = SqlSchema.findAll({
   Request: Schema.Struct({
     conversationId: Schema.String,
     userId: Schema.String,
@@ -458,49 +460,50 @@ const findChangedPast = SqlSchema.findAll({
     revision: Schema.Number,
     limit: Schema.Number,
   }),
-  Result: SelectedMessageRowSchema,
-  execute: (options) =>
-    Database.use((db) =>
-      db
-        .select(MESSAGE_FIELDS)
-        .from(messages)
-        .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
-        .where(
-          and(
-            eq(messages.conversationId, options.conversationId),
-            eq(messages.userId, options.userId),
-            lte(messages.seq, options.seq),
-            gt(messages.revision, options.revision),
-          ),
-        )
-        .orderBy(asc(messages.revision), asc(messages.seq))
-        .limit(options.limit),
-    ),
-});
-
-const findChangedAt = SqlSchema.findAll({
-  Request: Schema.Struct({
-    conversationId: Schema.String,
-    userId: Schema.String,
-    seq: Schema.Number,
-    revision: Schema.Number,
+  Result: Schema.Struct({
+    ...SELECTED_MESSAGE_FIELDS,
+    changed: Schema.Boolean,
+    place: EpochMillisColumnSchema,
   }),
-  Result: SelectedMessageRowSchema,
   execute: (options) =>
-    Database.use((db) =>
-      db
-        .select(MESSAGE_FIELDS)
-        .from(messages)
-        .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
-        .where(
-          and(
-            eq(messages.conversationId, options.conversationId),
-            eq(messages.userId, options.userId),
-            lte(messages.seq, options.seq),
-            eq(messages.revision, options.revision),
+    Database.use((db) => {
+      const ranked = db.$with(RANKED_PAST).as(
+        db
+          .select({
+            id: messages.id,
+            revision: messages.revision,
+            changed: sql<boolean>`${messages.seq} <= ${options.seq}`.as("changed"),
+            place:
+              sql<number>`row_number() over (order by ${messages.seq} > ${options.seq}, case when ${messages.seq} <= ${options.seq} then ${messages.revision} end, ${messages.seq})`.as(
+                "place",
+              ),
+          })
+          .from(messages)
+          .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
+          .where(
+            and(
+              eq(messages.conversationId, options.conversationId),
+              eq(messages.userId, options.userId),
+              or(
+                gt(messages.seq, options.seq),
+                and(lte(messages.seq, options.seq), gt(messages.revision, options.revision)),
+              ),
+            ),
           ),
-        ),
-    ),
+      );
+
+      const cutoff = sql`(select ${ranked.revision} from ${ranked} where ${ranked.place} = ${options.limit} and ${ranked.changed})`;
+
+      return db
+        .with(ranked)
+        .select({ ...MESSAGE_FIELDS, changed: ranked.changed, place: ranked.place })
+        .from(messages)
+        .innerJoin(ranked, eq(ranked.id, messages.id))
+        .where(
+          or(lte(ranked.place, options.limit), and(ranked.changed, eq(ranked.revision, cutoff))),
+        )
+        .orderBy(asc(ranked.place));
+    }),
 });
 
 const findJournalRevision = SqlSchema.findOneOption({
@@ -520,6 +523,34 @@ const findJournalRevision = SqlSchema.findOneOption({
     ),
 });
 
+function cursorPast(
+  cursor: MessageCursor,
+  selected: readonly {
+    readonly seq: number;
+    readonly revision: number | null;
+    readonly changed: boolean;
+    readonly place: number;
+  }[],
+  pageSize: number,
+  journalRevision: number,
+): MessageCursor {
+  const last = selected.find((row) => row.place === pageSize);
+
+  if (last === undefined) {
+    const seq = selected.reduce(
+      (highest, row) => (row.changed ? highest : Math.max(highest, row.seq)),
+      cursor.seq,
+    );
+
+    return { seq, revision: journalRevision };
+  }
+
+  if (!last.changed) return { seq: last.seq, revision: journalRevision };
+  if (last.revision === null) throw new Error("a changed row past the cursor holds no revision");
+
+  return { seq: cursor.seq, revision: last.revision };
+}
+
 export function listMessagesPast(
   userId: string,
   conversationId: string,
@@ -532,44 +563,22 @@ export function listMessagesPast(
 
     if (Option.isNone(standing)) return { read: { ok: true, value: [] }, cursor };
 
-    const target = { conversationId, userId, seq: cursor.seq };
     const pageSize = pageLimit({ ...(limit === undefined ? undefined : { limit }) });
 
-    const changed = yield* findChangedPast({
-      ...target,
+    const selected = yield* findMessagesPast({
+      conversationId,
+      userId,
+      seq: cursor.seq,
       revision: cursor.revision,
       limit: pageSize,
     });
 
-    if (changed.length >= pageSize) {
-      const cutoff = changed.at(-1)?.revision;
+    const read = yield* readSelected(
+      selected.map(({ changed: _changed, place: _place, ...row }) => row).toSorted(bySeq),
+      tools,
+    );
 
-      if (cutoff === undefined || cutoff === null) {
-        return yield* Effect.die(new Error("a full page of changed rows ended on no revision"));
-      }
-
-      const tied = yield* findChangedAt({ ...target, revision: cutoff });
-      const sent = [...changed.filter((row) => (row.revision ?? 0) < cutoff), ...tied];
-
-      return {
-        read: yield* readSelected(sent.toSorted(bySeq), tools),
-        cursor: { seq: cursor.seq, revision: cutoff },
-      };
-    }
-
-    const fresh = yield* findMessagesFrom({
-      conversationId,
-      userId,
-      from: cursor.seq + 1,
-      limit: pageSize - changed.length,
-    });
-
-    const seq = fresh.reduce((highest, row) => Math.max(highest, row.seq), cursor.seq);
-
-    return {
-      read: yield* readSelected([...changed, ...fresh].toSorted(bySeq), tools),
-      cursor: { seq, revision: standing.value.journalRevision },
-    };
+    return { read, cursor: cursorPast(cursor, selected, pageSize, standing.value.journalRevision) };
   });
 }
 

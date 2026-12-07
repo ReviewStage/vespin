@@ -678,7 +678,7 @@ it.layer(getTestDB())(
       );
 
       it.effect(
-        "a reader catching up on more changed rows than a page holds is sent every one of them across the pages it asks again for",
+        "a reader catching up on more changed rows than a page holds is sent every one of them across the pages it asks again for, rows changed together never split between two",
         () =>
           Effect.gen(function* () {
             const owner = yield* openAccount;
@@ -687,11 +687,16 @@ it.layer(getTestDB())(
             for (const seq of [1, 2, 3, 4, 5]) yield* writeLine(owner, conversation, seq);
             const held = yield* messageCursorNow(owner, conversation);
 
-            for (const [revision, seq] of [1, 2, 3].entries()) {
+            for (const [seq, revision] of [
+              [1, 1],
+              [2, 2],
+              [3, 2],
+              [4, 3],
+            ] as const) {
               yield* Database.use((db) =>
                 db
                   .update(messages)
-                  .set({ revision: revision + 1 })
+                  .set({ revision })
                   .where(and(eq(messages.conversationId, conversation), eq(messages.seq, seq))),
               );
             }
@@ -715,7 +720,7 @@ it.layer(getTestDB())(
               if (rows.length < 2) break;
             }
 
-            assert.deepEqual(sent.toSorted(), [1, 2, 3]);
+            assert.deepEqual(sent.toSorted(), [1, 2, 3, 4]);
             assert.deepEqual(cursor, { seq: 5, revision: 3 });
           }),
       );
