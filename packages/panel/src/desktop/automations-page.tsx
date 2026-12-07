@@ -106,7 +106,7 @@ import { useTaskListCollections } from "../task-list-collections.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import { askChiefComposer } from "../tasks/chief-composer.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { useChiefOfStaff, useWorkspaceManagers } from "../tasks/workspace-managers.js";
+import { useChiefOfStaff, useManagerChoices } from "../tasks/workspace-managers.js";
 import { appStateQuery, selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKeptLeaving } from "../use-kept.js";
 import { useAccountChoice, useDeviceFold } from "../view-choices.js";
@@ -133,8 +133,6 @@ import {
 } from "./use-automation-runs.js";
 import { useAutomations } from "./use-automations.js";
 import { resetViewAction, VIEW_OPTIONS, ViewOptions } from "./view-options.js";
-
-const NO_MANAGERS: readonly ListedAgent[] = [];
 
 const NO_RUNS: readonly AutomationWorkspaceRun[] = [];
 
@@ -601,11 +599,7 @@ function ListPage({
     useKeptLeaving(KEPT_ORDER),
   );
 
-  const { managers = NO_MANAGERS } = useWorkspaceManagers(
-    workspace?.id,
-    tasks.signedIn,
-    tasks.agentsCarried,
-  );
+  const managers = useManagerChoices(workspace?.id);
 
   const workspacesUnread = workspace === undefined && workspacesRead.failed;
 
