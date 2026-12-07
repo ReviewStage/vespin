@@ -19,7 +19,12 @@ import {
   type AgentFollowersAnswerView,
 } from "@repo/features/agent-followers-view";
 import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
-import { type AgentQueue, QUEUE_PAUSE, type QueuedMessage } from "@repo/features/agent-queue-wire";
+import {
+  type AgentQueue,
+  QUEUE_PAUSE,
+  type QueuedMessage,
+  queueReordered,
+} from "@repo/features/agent-queue-wire";
 import {
   AGENT_CALL_FAILURE,
   type AgentTranscriptOlderAnswer,
@@ -3361,15 +3366,8 @@ function changedMessages(queue: AgentQueue, change: AgentQueueChange): readonly 
     case QUEUE_CHANGE.DELETE:
     case QUEUE_CHANGE.STEER:
       return queue.messages.filter((message) => message.id !== change.messageId);
-    case QUEUE_CHANGE.REORDER: {
-      const at = (message: QueuedMessage) => {
-        const place = change.order.indexOf(message.id);
-
-        return place === -1 ? change.order.length : place;
-      };
-
-      return queue.messages.toSorted((one, other) => at(one) - at(other));
-    }
+    case QUEUE_CHANGE.REORDER:
+      return queueReordered(queue.messages, change.order);
 
     case QUEUE_CHANGE.RESUME:
       return queue.messages;
