@@ -180,14 +180,16 @@ export function syncedCollection<Row extends object, Key extends string>(
       if (mark !== undefined) writer.metadata?.collection.set(mark.name, mark.value);
       const receipt = writer.commit();
 
-      if (keep !== undefined && receipt !== true) {
+      const accepted = keep === undefined ? true : whenSyncAccepted(receipt);
+
+      if (accepted !== true) {
         unaccepted += 1;
 
-        const accepted = whenSyncAccepted(receipt).finally(() => {
+        const settled = accepted.finally(() => {
           unaccepted -= 1;
         });
 
-        durable = Promise.allSettled([durable, accepted]);
+        durable = Promise.allSettled([durable, settled]);
       }
 
       for (const change of changes) {
