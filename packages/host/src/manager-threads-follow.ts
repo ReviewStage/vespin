@@ -341,9 +341,9 @@ function threadMarked(held: ThreadView, press: ThreadMarkPress, now: number): Th
 
   switch (press.readMark) {
     case READ_MARK.READ:
-      return { ...held, readThrough, markedUnread: false, unread: false };
+      return { ...held, readThrough, markedUnread: false, unread: false, mentionsUnread: false };
     case READ_MARK.SEEN:
-      return { ...held, readThrough, unread: held.markedUnread };
+      return { ...held, readThrough, unread: held.markedUnread, mentionsUnread: false };
     case READ_MARK.UNREAD:
       return press.unreadFrom === undefined
         ? held

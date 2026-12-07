@@ -18,6 +18,7 @@ import {
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
+import { FEED_NEED, FEED_NEED_WORDS, managerThreadReason } from "@repo/features/inbox-feed-model";
 import {
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
@@ -2332,6 +2333,46 @@ it.effect(
 
       assert.equal(toldThread(after, "root-140")?.unread, false);
     }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "a thread read past the newest page that mentioned the account no longer says so once the account reads it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+
+      const older = threadsRows(threadsDown(101, 51));
+
+      harness.live.managerThreadsOlder.set({
+        ...older,
+        threads: older.threads.map((thread) =>
+          thread.rootId === "root-60" ? { ...thread, mentionsUnread: true } : thread,
+        ),
+      });
+
+      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
+      const mentioned = toldThread(harness, "root-60");
+
+      yield* harness.acts.AGENTS_MARK_READ({
+        agentId: AGENT_ID,
+        readMark: READ_MARK.READ,
+        thread: "root-60",
+      });
+
+      yield* nextPoll;
+      const read = toldThread(harness, "root-60");
+
+      assert.deepEqual(
+        [mentioned, read].map((thread) =>
+          thread === undefined ? undefined : managerThreadReason(thread, [], "user-dana", NOW),
+        ),
+        [{ words: FEED_NEED_WORDS[FEED_NEED.MENTION], needsReader: true }, undefined],
+      );
+    }),
 );
 
 function chatRow(seq: number) {
