@@ -118,6 +118,7 @@ export function syncedCollection<Row extends object, Key extends string>(
     let whole = false;
     const handedSync = yield* Deferred.make<void>();
     let durable: Promise<unknown> = Promise.resolve();
+    let unaccepted = 0;
 
     const config: RowCollectionConfig<Row, Key> = {
       getKey,
@@ -180,7 +181,12 @@ export function syncedCollection<Row extends object, Key extends string>(
       const receipt = writer.commit();
 
       if (keep !== undefined && receipt !== true) {
-        const accepted = whenSyncAccepted(receipt);
+        unaccepted += 1;
+
+        const accepted = whenSyncAccepted(receipt).finally(() => {
+          unaccepted -= 1;
+        });
+
         durable = Promise.allSettled([durable, accepted]);
       }
 
@@ -267,6 +273,7 @@ export function syncedCollection<Row extends object, Key extends string>(
         return stored === undefined ? undefined : rowOf<Row, typeof stored>(stored);
       },
       accepted: () => {
+        if (unaccepted === 0) return Effect.void;
         const written = durable;
 
         return Effect.promise(() => written);
