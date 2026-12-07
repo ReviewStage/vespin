@@ -111,7 +111,7 @@ it.layer(getTestDB())("a description's restore over the route", (it) => {
   );
 
   it.effect(
-    "an edit that conflicts and is sent again under its key answers its conflict again",
+    "an edit that conflicts answers its conflict again under its key, and one that saved is written once",
     () =>
       Effect.gen(function* () {
         const userId = yield* openTokenMember();
@@ -130,6 +130,18 @@ it.layer(getTestDB())("a description's restore over the route", (it) => {
         assert.equal(first.status, 200);
         assert.ok("conflict" in first.body);
         assert.deepEqual(again, first);
+
+        const current = first.body.conflict.current;
+        const fixed = { description: { base: current, value: `${current}\n\nInvites expire.` } };
+        const saved = yield* send(`${taskId}/description`, "edit-once", fixed);
+        const resent = yield* send(`${taskId}/description`, "edit-once", fixed);
+
+        assert.equal(saved.status, 200);
+        assert.ok("task" in saved.body);
+        assert.deepEqual(resent, {
+          status: 409,
+          body: { error: HOSTED_API_ERROR.ALREADY_WRITTEN },
+        });
       }),
   );
 });
