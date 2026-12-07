@@ -215,7 +215,7 @@ const loggedRows = (table: string, txids: readonly string[]) =>
 
 it.layer(getTestDB())("a Manager chat's capture", (it) => {
   it.effect(
-    "wakes the workspace's Manager chats on a message, a reaction, and a pin, logs each reaction and pin, and stays silent on a voice line's growth",
+    "wakes the workspace's Manager chats on a message, a reaction, and a pin, and logs each reaction and pin",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -232,8 +232,13 @@ it.layer(getTestDB())("a Manager chat's capture", (it) => {
         );
 
         yield* expectTopicsFire(
-          sql`update inbox_message set text = 'Cutting the release' where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`,
+          sql`update inbox_message set line_id = gen_random_uuid() where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`,
           [agent],
+        );
+
+        yield* expectTopicsFire(
+          sql`update inbox_message set text = 'Cutting the release' where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`,
+          [agent, chats],
         );
 
         const reacted = yield* expectTopicsFire(
