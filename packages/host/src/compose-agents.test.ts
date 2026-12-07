@@ -17,6 +17,7 @@ import {
   type ConversationEntry,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import {
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
@@ -2422,6 +2423,26 @@ it.effect(
         { sent: 1, sending: undefined, landed: true },
       );
     }),
+);
+
+it.effect("a Manager's chat refused as not found, its agent deleted, says so", () =>
+  Effect.gen(function* () {
+    const harness = yield* subject({ agentListed: () => AGENT });
+    harness.live.managerChat.refuse({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
+
+    yield* harness.open;
+    yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+    yield* settled;
+    const chat = harness.managerChats().at(-1)?.[AGENT_ID];
+
+    assert.deepEqual(
+      { failed: chat?.failed, cause: chat?.cause },
+      {
+        failed: true,
+        cause: { _tag: FAILURE_FACT.HOSTED_REFUSED, refusal: AGENT_CALL_FAILURE.NOT_FOUND },
+      },
+    );
+  }),
 );
 
 function chatRefusedAfter(read: "pending" | "failed") {
