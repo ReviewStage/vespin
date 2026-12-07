@@ -24,6 +24,7 @@ import {
   MessageLine,
   MessageNotSent,
   MetaReason,
+  MetaReasonWords,
   NewMessagesRule,
   REMINDER_MARK_TONE,
   ReminderDue,
@@ -460,6 +461,7 @@ function Messages(): React.JSX.Element {
           />
           <ThreadRule count={3} mark={{ words: "Answered", tone: STATUS_TONE.NEUTRAL }} />
           <MetaReason reason={{ words: "Reminder", tone: STATUS_TONE.ATTENTION }} />
+          <MetaReasonWords reason={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }} />
         </div>
       </CatalogSection>
       <CatalogSection
