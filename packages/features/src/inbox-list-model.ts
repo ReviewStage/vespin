@@ -1979,7 +1979,3 @@ export function inboxThreadEventsShown(
 
   return shown;
 }
-
-export function inboxNoteSays(note: Pick<InboxMessage, "text" | "files">): boolean {
-  return note.text.trim() !== "" || (note.files?.length ?? 0) > 0;
-}
