@@ -18,8 +18,7 @@ import {
 import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { causeKind } from "@repo/runtime/effect";
 import type { Sandbox } from "@repo/sandbox";
-import { EXCESS_KEYS, HTTP_METHOD, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
-import { readEither } from "@repo/wire/effect";
+import { HTTP_METHOD, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import { send } from "@vercel/queue";
 import {
   Clock,
@@ -59,7 +58,7 @@ import {
 } from "../http/http-effect.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
-import { hmacVerifier } from "../triggers/trigger-source.js";
+import { hmacVerifier, readDelivery } from "../triggers/trigger-source.js";
 import { agentWakeOf, checksCompletedWakeOf, wakeAgents } from "./agent-wakes.js";
 import { clearRevokedAuthorization, GitHubApp } from "./github-app.js";
 import { GITHUB_DELIVERY_READ } from "./github-delivery-read-bounds.js";
@@ -228,13 +227,6 @@ const AuthorizationDeliverySchema = Schema.Struct({
   action: Schema.String,
   sender: Schema.Struct({ id: Schema.Number }),
 });
-
-function readDelivery<S extends Schema.ConstraintDecoder<unknown>>(
-  schema: S,
-  payload: UnparsedWireValue,
-) {
-  return readEither(schema, { excess: EXCESS_KEYS.DROP })(payload);
-}
 
 interface DeliveryTarget {
   readonly repository: string;

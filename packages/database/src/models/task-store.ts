@@ -112,7 +112,7 @@ export interface TaskDeleteGuard<R = never> {
   readonly standing?: TaskStandingGuard<R>;
 }
 
-export interface TaskStandingGuard<R> {
+interface TaskStandingGuard<R> {
   readonly standsStopped: (
     agents: readonly TaskStandingAgent[],
   ) => Effect.Effect<boolean, StoreFailure, R>;

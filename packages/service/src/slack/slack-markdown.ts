@@ -7,10 +7,6 @@ const CUT_MARK = "…";
 
 const WEB_LINK = /^https?:\/\//iu;
 
-export function slackEscaped(text: string): string {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
 export function slackClipped(words: string, bound: number): string {
   return words.length <= bound ? words : `${words.slice(0, bound - CUT_MARK.length)}${CUT_MARK}`;
 }

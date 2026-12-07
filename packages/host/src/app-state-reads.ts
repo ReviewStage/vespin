@@ -273,6 +273,9 @@ export const selectInboxOn = (state: AppState): boolean => state.settings?.store
 export const selectNewAgentServersOff = (state: AppStateSnapshot): readonly string[] =>
   newAgentServersOffFrom(state.settings?.stored.newAgentServersOff);
 
+export const selectWorkspaceOrder = (state: AppStateSnapshot): string | undefined =>
+  state.settings?.stored.workspaceOrder;
+
 export const selectStoredExperimentChoices = (state: AppState): ExperimentChoices =>
   state.settings?.experiments ?? NO_EXPERIMENTS;
 
@@ -309,6 +312,10 @@ export function supportAccessStanding(state: AppStateSnapshot, now: number): Sup
 }
 
 const experimentSelects = new Map<AccountExperiment, (state: AppState) => boolean>();
+
+export function selectAccountId(state: AppStateSnapshot): string | undefined {
+  return signedInAccountId(state.account);
+}
 
 export function selectExperiment(experiment: AccountExperiment): (state: AppState) => boolean {
   const held = experimentSelects.get(experiment);
@@ -529,7 +536,7 @@ export function selectInboxOlder(state: AppStateSnapshot): AppInboxItems {
   return state[LIVE_READ.INBOX_OLDER].rows ?? NO_OLDER;
 }
 
-export function selectInboxFound(
+function selectInboxFound(
   state: AppStateSnapshot,
   place: InboxSearchPlace,
 ): AppInboxItems | undefined {

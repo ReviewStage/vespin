@@ -926,7 +926,7 @@ export const agentPinParamsSchema = EffectSchema.Struct({
 
 export type AgentPinParams = typeof agentPinParamsSchema.Type;
 
-export const agentUnreadFromSchema = EffectSchema.Struct({
+const agentUnreadFromSchema = EffectSchema.Struct({
   messageId: EffectSchema.NonEmptyString,
   sentAt: countedNumber,
 });
@@ -1020,12 +1020,6 @@ const agentPullRequestAnswerViewSchema = answerView(agentPullRequestsContract.pu
 
 export type AgentPullRequestAnswerView = typeof agentPullRequestAnswerViewSchema.Type;
 
-export const agentChangesAnswerViewSchema = answerView(agentsContract.changes, {
-  as: AGENT_NOT_FOUND_RENAMES,
-});
-
-export type AgentChangesAnswerView = typeof agentChangesAnswerViewSchema.Type;
-
 export const agentTurnChangesAnswerViewSchema = answerView(agentsContract.turnChanges);
 
 export type AgentTurnChangesAnswerView = typeof agentTurnChangesAnswerViewSchema.Type;
@@ -1043,7 +1037,7 @@ export const agentDefaultMachineParamsSchema = EffectSchema.Struct({
   machineId: EffectSchema.NonEmptyString,
 });
 
-export const agentPullRequestWriteAnswerViewSchema = answerView(agentPullRequestsContract.action, {
+const agentPullRequestWriteAnswerViewSchema = answerView(agentPullRequestsContract.action, {
   as: PULL_REQUEST_WRITE_VIEW_RENAMES,
 });
 

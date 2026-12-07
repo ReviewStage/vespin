@@ -41,7 +41,7 @@ function goal(event: GoalNotice["event"], said: Partial<GoalNotice> = {}): WireR
   };
 }
 
-function ran(callId: string, command: string, stdout: string): WireRecord {
+export function ran(callId: string, command: string, stdout: string): WireRecord {
   return {
     type: `tool-${AGENT_TOOL.BASH}`,
     toolCallId: callId,
@@ -51,7 +51,7 @@ function ran(callId: string, command: string, stdout: string): WireRecord {
   };
 }
 
-function said(
+export function said(
   id: string,
   at: number,
   text: string,

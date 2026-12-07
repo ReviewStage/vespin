@@ -104,7 +104,7 @@ export const MEMORY_VIEW_WORDS = {
   [MEMORY_VIEW.UNUSED]: "Unused",
 } as const satisfies Record<MemoryView, string>;
 
-export const MEMORY_NEW_DAYS = 7;
+const MEMORY_NEW_DAYS = 7;
 
 function inView(memory: MemorySummary, view: MemoryView, now: number): boolean {
   if (view === MEMORY_VIEW.NEW) return memory.createdAt > now - MEMORY_NEW_DAYS * DAY_MS;

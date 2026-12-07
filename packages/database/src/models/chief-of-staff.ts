@@ -12,8 +12,9 @@ import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { literal } from "../schemas/_helpers.js";
 import { agentTable } from "../schemas/agent.js";
-import { member, user } from "../schemas/auth.js";
+import { member } from "../schemas/auth.js";
 import type { ConversationRuntime } from "../storage-vocabulary.js";
+import { findUserName } from "./account-store.js";
 import { createAgent } from "./agent-store.js";
 
 const CHIEF_OF_STAFF_NAME = "Chief of Staff";
@@ -127,15 +128,6 @@ export function hasChiefOfStaff(
   return Effect.map(findAnyChiefOfStaffId(userId), Option.isSome);
 }
 
-const findMemberName = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: Schema.Struct({ name: Schema.String }),
-  execute: (userId) =>
-    Database.use((db) =>
-      db.select({ name: user.name }).from(user).where(eq(user.id, userId)).limit(1),
-    ),
-});
-
 export function ensureChiefOfStaff(
   membership: WorkspaceMembership,
   choice: ChiefOfStaffChoice,
@@ -144,7 +136,7 @@ export function ensureChiefOfStaff(
     const { userId, workspaceId } = membership;
 
     if (Option.isSome(yield* findChiefOfStaffId(membership))) return Option.none();
-    const member = yield* findMemberName(userId);
+    const member = yield* findUserName(userId);
 
     const made = yield* createAgent(userId, {
       taskId: null,

@@ -1394,6 +1394,14 @@ export function inboxTodoTicks(
   return steps.length === 0 ? undefined : { steps, ticked: answers.steps ?? [] };
 }
 
+function answerLines(header: string, reply: InboxReply, todo: InboxTodoTicks | undefined): string {
+  const checklist = checklistLines(todo);
+  const values = reply.values === undefined ? "" : valueLines(reply.values);
+  const note = reply.note?.trim() ?? "";
+
+  return [header, checklist, values, note].filter((part) => part !== "").join("\n\n");
+}
+
 export function inboxAnswerMessage(
   item: Pick<InboxItem, "key" | "title">,
   reply: InboxReply,
@@ -1401,11 +1409,29 @@ export function inboxAnswerMessage(
 ): string {
   const title = item.title.replace(/\s+/gu, " ").trim();
   const header = `${INBOX_ANSWER_LEAD} on "${title}" (key ${item.key}): ${answerWords(replyAnswered(reply, todo))}.`;
-  const checklist = checklistLines(todo);
-  const values = reply.values === undefined ? "" : valueLines(reply.values);
-  const note = reply.note?.trim() ?? "";
 
-  return [header, checklist, values, note].filter((part) => part !== "").join("\n\n");
+  return answerLines(header, reply, todo);
+}
+
+export function chatAnswerMessage(
+  item: Pick<InboxItem, "title">,
+  reply: InboxReply,
+  todo?: InboxTodoTicks,
+): string {
+  const title = item.title.replace(/\s+/gu, " ").trim();
+
+  return answerLines(
+    `Answering your ask "${title}": ${answerWords(replyAnswered(reply, todo))}.`,
+    reply,
+    todo,
+  );
+}
+
+export function chatClosedMessage(item: Pick<InboxItem, "title">, note: string): string {
+  const title = item.title.replace(/\s+/gu, " ").trim();
+  const header = `Resolved your ask "${title}" without an answer.`;
+
+  return note.trim() === "" ? header : `${header}\n\n${note.trim()}`;
 }
 
 function fieldTakes(field: InboxField, value: InboxFieldValue): boolean {

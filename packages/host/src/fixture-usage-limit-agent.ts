@@ -1,6 +1,5 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
-  AGENT_SENDER,
   AGENT_STATUS,
   type AgentSummary,
   type AgentTranscriptMessage,
@@ -14,6 +13,7 @@ import {
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART, type UsageLimitNotice } from "@repo/wire/ui-messages";
 import type { AppTranscript } from "./app-state.js";
+import { ran, said } from "./fixture-notices-agent.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -49,31 +49,6 @@ export function fixtureResetPlan(now: number): SubscriptionKeySummary {
 
 function limit(notice: Omit<UsageLimitNotice, "agent">): WireRecord {
   return { type: USAGE_LIMIT_PART, data: { agent: USAGE_LIMIT_AGENT.CODEX, ...notice } };
-}
-
-function ran(callId: string, command: string, stdout: string): WireRecord {
-  return {
-    type: `tool-${AGENT_TOOL.BASH}`,
-    toolCallId: callId,
-    state: "output-available",
-    input: { command, description: command },
-    output: { stdout, stderr: "", exitCode: 0 },
-  };
-}
-
-function said(
-  id: string,
-  at: number,
-  text: string,
-  starter: { readonly userId: string; readonly name: string },
-): AgentTranscriptMessage {
-  return {
-    id,
-    role: MESSAGE_ROLE.USER,
-    parts: [{ type: "text", text }],
-    sentAt: at,
-    sentBy: { kind: AGENT_SENDER.MEMBER, userId: starter.userId, name: starter.name },
-  };
 }
 
 export function fixtureUsageLimitAgent(base: AgentSummary): AgentSummary {

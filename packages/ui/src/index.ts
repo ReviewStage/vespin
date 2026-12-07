@@ -120,6 +120,8 @@ export * from "./components/comment/comment.js";
 
 export * from "./components/comment/comment-pin.js";
 
+export * from "./components/comment/comment-quote.js";
+
 export * from "./components/composer-frame/composer-body.js";
 
 export * from "./components/composer-frame/composer-foot.js";
@@ -143,6 +145,8 @@ export * from "./components/dialog/dialog.js";
 export * from "./components/dialog/dialog-actions.js";
 
 export * from "./components/disclosure/disclosure.js";
+
+export * from "./components/document-outline/document-outline.js";
 
 export * from "./components/document-rule/document-rule.js";
 

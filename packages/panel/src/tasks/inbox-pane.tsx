@@ -11,6 +11,7 @@ import {
   type InboxThreadEventLine,
   type InboxThreadEventsAfter,
   inboxCloseNotes,
+  inboxNoteSays,
   inboxThreadEvents,
   knownAsk,
   readersItem,
@@ -457,7 +458,7 @@ function ThreadEvent({
         now={now}
         place={place}
       >
-        {line.note === undefined ? undefined : (
+        {line.note === undefined || !inboxNoteSays(line.note) ? undefined : (
           <MessageWords itemId={itemId} message={line.note} images={images} />
         )}
       </ResolvedComment>
@@ -818,7 +819,7 @@ export interface InboxPaneDoors {
   readonly keys?: boolean | undefined;
 }
 
-export interface NewThreadRefused {
+interface NewThreadRefused {
   readonly words: string;
   readonly unheard: boolean;
 }

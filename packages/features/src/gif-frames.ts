@@ -32,7 +32,7 @@ function pastSubBlocks(bytes: Uint8Array, at: number): number {
   return bytes.length + 1;
 }
 
-export function isGif(bytes: Uint8Array): boolean {
+function isGif(bytes: Uint8Array): boolean {
   return startsWith(bytes, GIF87A) || startsWith(bytes, GIF89A);
 }
 

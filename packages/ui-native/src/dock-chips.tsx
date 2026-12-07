@@ -6,6 +6,7 @@ import {
   accessibilityLabel,
   accessibilityValue,
   buttonStyle,
+  fixedSize,
   foregroundStyle,
   frame,
   hidden,
@@ -167,6 +168,7 @@ export function DockChips({
         <HStack
           spacing={ROW_GAP}
           modifiers={[
+            fixedSize({ horizontal: true }),
             padding({
               vertical: GLASS_SHADOW_ROOM,
               leading: BAR_MARGIN,

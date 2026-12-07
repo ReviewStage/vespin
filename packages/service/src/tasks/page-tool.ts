@@ -93,6 +93,8 @@ const PAGE_LAYOUT_WORDS =
   "centers what it holds unless it sets its own `justify-content`, and scrolls from its start where it overflows. " +
   "Draw with the app's theme, handed as CSS variables in its light or dark, " +
   `\`color-scheme\` set to match: ${THEME_VARIABLES_SAID}. ` +
+  `Words on a \`${PAGE_THEME_VARIABLE.ACCENT}\` fill, such as a selected button or tag, take \`${PAGE_THEME_VARIABLE.ACCENT_FOREGROUND}\`. ` +
+  `\`${PAGE_THEME_VARIABLE.ACCENT_TEXT}\` is accent-colored words on the page's own ground, never on \`${PAGE_THEME_VARIABLE.ACCENT}\`. ` +
   "Let the content set the height: no `vh` units or `height: 100%` on `html` or `body`, and a " +
   "chart a fixed height in pixels. ";
 

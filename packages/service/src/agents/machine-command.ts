@@ -187,7 +187,7 @@ export function machineCommandNotRun(reason: string): MachineCommandAnswer {
   return { status: MACHINE_COMMAND_STATUS.NOT_RUN, reason };
 }
 
-export function macListening(userId: string): TaskStoreEffect<boolean> {
+function macListening(userId: string): TaskStoreEffect<boolean> {
   return Effect.flatMap(Clock.currentTimeMillis, (now) =>
     macListeningSince(
       userId,
@@ -280,7 +280,7 @@ function isRecorded(result: MachineCommandResult): boolean {
   return "computer" in result && "recorded" in result.computer;
 }
 
-export function askMacHeard(
+function askMacHeard(
   userId: string,
   ask: MachineCommandAsk,
   deviceId?: string,

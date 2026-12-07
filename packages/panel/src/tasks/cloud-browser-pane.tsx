@@ -99,6 +99,7 @@ import {
   noteOpenedCloudTab,
 } from "./cloud-browser-tabs.js";
 import {
+  COMMENT_CARD_LEAST,
   HeldComments,
   HeldPin,
   NewCommentCard,
@@ -928,6 +929,7 @@ export function CloudBrowserPane({
             open={heldNote !== undefined}
             anchor={() => (heldNote === undefined ? undefined : boxInWindow(heldNote.picked.box))}
             side={POPOVER_SIDE.BELOW}
+            least={COMMENT_CARD_LEAST}
             onPressAway={() => {
               if (!review.editing) setHeldOpen(undefined);
             }}
@@ -938,6 +940,7 @@ export function CloudBrowserPane({
             open={writing !== undefined}
             anchor={() => (writing === undefined ? undefined : boxInWindow(writing.element.box))}
             side={POPOVER_SIDE.BELOW}
+            least={COMMENT_CARD_LEAST}
             onPressAway={() => {
               if (starting.current?.querySelector('[data-held="true"]') === null) {
                 setWriting(undefined);

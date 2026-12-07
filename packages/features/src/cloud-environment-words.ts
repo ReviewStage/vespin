@@ -82,7 +82,7 @@ export function variableCreatedAt(variable: WorkspaceVariable): number {
   return variable.createdAt ?? variable.updatedAt;
 }
 
-export function variableChanged(variable: WorkspaceVariable): boolean {
+function variableChanged(variable: WorkspaceVariable): boolean {
   return variable.updatedBy !== undefined || variable.updatedAt > variableCreatedAt(variable);
 }
 

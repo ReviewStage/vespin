@@ -1,3 +1,4 @@
+import { inboxNoteSays } from "@repo/features/inbox-list-model";
 import {
   answerCopyWords,
   INBOX_MESSAGE_AUTHOR,
@@ -218,7 +219,7 @@ export function AskResolvedMessage({
     <InboxPictures itemId={item.id} control={images}>
       <div className="py-ui-4" data-message-id={resolve.id}>
         <ResolvedComment closer={resolve.closer} noteId={resolve.note?.id} at={resolve.at}>
-          {resolve.note === undefined ? undefined : (
+          {resolve.note === undefined || !inboxNoteSays(resolve.note) ? undefined : (
             <MessageWords itemId={item.id} message={resolve.note} images={images} />
           )}
         </ResolvedComment>

@@ -24,13 +24,8 @@ import { pullRequestNumberOf } from "../../agents/asked-pull-request.js";
 import { generatorFor, keptUnder } from "../../chapters/pull-request-chapters-procedures.js";
 import { reachedRepository } from "../../github/repository-pull-request.js";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
+import { wholeParam } from "../../sync/live-param.js";
 import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.js";
-
-function pullRequestNumberParam(param: string): number {
-  const number = Number(param);
-
-  return Number.isSafeInteger(number) && number > 0 ? number : 0;
-}
 
 const CHAPTERS_COLUMNS = {
   ordered: false,
@@ -81,7 +76,7 @@ export const pullRequestChaptersRead = bindLiveRead(PULL_REQUEST_CHAPTERS_READ, 
               and(
                 eq(agentTable.id, id),
                 agentVisibleTo(userId),
-                eq(pullRequestChapters.pullRequestNumber, pullRequestNumberParam(number)),
+                eq(pullRequestChapters.pullRequestNumber, wholeParam(number)),
               ),
             )
             .orderBy(...NEWEST_CLAIM)
@@ -122,7 +117,7 @@ export const repositoryPullRequestChaptersRead = bindLiveRead(
                 and(
                   eq(pullRequestChapters.organizationId, workspaceId),
                   eq(pullRequestChapters.repository, fullName),
-                  eq(pullRequestChapters.pullRequestNumber, pullRequestNumberParam(number)),
+                  eq(pullRequestChapters.pullRequestNumber, wholeParam(number)),
                   workspaceReachableBy(userId, workspaceId),
                 ),
               )

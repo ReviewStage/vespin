@@ -105,6 +105,7 @@ import {
   chatLineAnswer,
   chatResolveShown,
   chatThreadLines,
+  RESOLVE_SHOWN,
 } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -141,8 +142,11 @@ import { type PullRequestMarkState, pullRequestMarkState } from "@repo/features/
 import { SUGGESTION_LEAD, suggestionWords } from "@repo/features/reply-button-wire";
 import {
   callHeading,
+  dayRuleText,
   repliedText,
+  sameDay,
   sinceText,
+  timeOfDayText,
   WORKING_LINE,
   workedForText,
 } from "@repo/features/time-format";
@@ -321,6 +325,7 @@ const TRANSCRIPT_PIECE = {
   CALL_START: "call-start",
   CALL_END: "call-end",
   GAP: "gap",
+  DAY: "day",
 } as const;
 
 type TranscriptPiece = (typeof TRANSCRIPT_PIECE)[keyof typeof TRANSCRIPT_PIECE];
@@ -328,6 +333,7 @@ type TranscriptPiece = (typeof TRANSCRIPT_PIECE)[keyof typeof TRANSCRIPT_PIECE];
 export const RULE_LOOK = {
   REPLIES: "replies",
   NEW: "new",
+  DAY: "day",
 } as const;
 
 export type RuleLook = (typeof RULE_LOOK)[keyof typeof RULE_LOOK];
@@ -461,6 +467,7 @@ export interface SaidCard {
 
 export interface TurnHead {
   readonly stamp: string | undefined;
+  readonly at: number | undefined;
 }
 
 export type TranscriptItem = {
@@ -1962,32 +1969,74 @@ function joinsRun(last: SaidItem, next: SaidItem): boolean {
   return next.at >= last.at && next.at - last.at <= RUN_REACH_MS;
 }
 
+function crossesDay(last: number | undefined, next: number | undefined): boolean {
+  return last !== undefined && next !== undefined && !sameDay(last, next);
+}
+
 function inRuns(
   items: readonly TranscriptItem[],
   now: number,
   chatRuns: ReadonlyMap<string, ChatRunPlace> | undefined,
 ): readonly TranscriptItem[] {
+  let lastAt: number | undefined;
+
   const timed = items.map((item, index): TranscriptItem => {
     if (item.kind !== TRANSCRIPT_ITEM.SAID) return item;
 
     const before = items[index - 1];
 
-    const joinsAbove =
+    const runs =
       chatRuns === undefined
         ? before?.kind === TRANSCRIPT_ITEM.SAID && joinsRun(before, item)
         : chatRuns.get(item.place.message)?.opens === false;
 
-    const stamp = !joinsAbove && item.at !== undefined ? callHeading(item.at, now) : undefined;
+    const joinsAbove = runs && !crossesDay(lastAt, item.at);
+    lastAt = item.at ?? lastAt;
+
+    const stamp = !joinsAbove && item.at !== undefined ? timeOfDayText(item.at) : undefined;
 
     return { ...item, joinsAbove, stamp, chat: chatRuns !== undefined };
   });
 
-  return timed.map((item, index): TranscriptItem => {
+  const joined = timed.map((item, index): TranscriptItem => {
     const after = timed[index + 1];
 
     if (item.kind !== TRANSCRIPT_ITEM.SAID || after?.kind !== TRANSCRIPT_ITEM.SAID) return item;
 
     return { ...item, joinsBelow: after.joinsAbove };
+  });
+
+  return withDayRules(joined, now);
+}
+
+function headAt(item: TranscriptItem): number | undefined {
+  if (item.opensTurn !== undefined) return item.opensTurn.at;
+
+  if (item.kind !== TRANSCRIPT_ITEM.SAID || item.joinsAbove) return undefined;
+
+  return item.at;
+}
+
+function dayRuleItem(over: TranscriptItem, at: number, now: number): TranscriptItem {
+  return {
+    place: pieceOf(over.place, TRANSCRIPT_PIECE.DAY),
+    depth: 0,
+    kind: TRANSCRIPT_ITEM.RULE,
+    words: dayRuleText(at, now),
+    look: RULE_LOOK.DAY,
+  };
+}
+
+function withDayRules(items: readonly TranscriptItem[], now: number): readonly TranscriptItem[] {
+  let day: number | undefined;
+
+  return items.flatMap((item) => {
+    const at = headAt(item);
+
+    if (at === undefined || (day !== undefined && sameDay(day, at))) return [item];
+    day = at;
+
+    return [dayRuleItem(item, at, now), item];
   });
 }
 
@@ -2118,6 +2167,7 @@ function workItems(
 function greetingItems(
   greeting: string | undefined,
   managerName: string | undefined,
+  at: number,
 ): readonly TranscriptItem[] {
   if (greeting === undefined) return [];
 
@@ -2132,7 +2182,7 @@ function greetingItems(
       manager: true,
       channel: { name: managerName ?? "", manager: true, userId: undefined },
       by: undefined,
-      at: undefined,
+      at,
       stamp: undefined,
       joinsAbove: false,
       joinsBelow: false,
@@ -2160,14 +2210,19 @@ export function standsUnderWriter(item: TranscriptItem): boolean {
 
 function underWriter(
   items: readonly TranscriptItem[],
-  stamp: string | undefined,
+  startedAt: number | undefined,
 ): readonly TranscriptItem[] {
   const first = items.findIndex((item) => UNDER_WRITER.has(item.kind));
+
+  const head: TurnHead = {
+    stamp: startedAt === undefined ? undefined : timeOfDayText(startedAt),
+    at: startedAt,
+  };
 
   return items.map((item, at) => {
     if (!UNDER_WRITER.has(item.kind)) return item;
 
-    return { ...item, underWriter: true, opensTurn: at === first ? { stamp } : undefined };
+    return { ...item, underWriter: true, opensTurn: at === first ? head : undefined };
   });
 }
 
@@ -2375,14 +2430,14 @@ export function transcriptItems(
 
     const own = isAgentTurn(message);
 
-    const turn = turnStretches(rows).flatMap((stretch, at) =>
+    const stretches = turnStretches(rows);
+
+    const turn = stretches.flatMap((stretch, at) =>
       stretch.line === undefined
         ? own
           ? underWriter(
               rowItems(stretch.rows, message.id, 0, read),
-              at === 0 && message.startedAt !== undefined
-                ? callHeading(message.startedAt, reading.now)
-                : undefined,
+              at === 0 ? message.startedAt : stretches[at - 1]?.line?.sentAt,
             )
           : rowItems(stretch.rows, message.id, 0, read)
         : [
@@ -2845,14 +2900,26 @@ export function managerChatItems(
   const going = sendingTo(reading.sending, undefined);
   const sending = chatSendingItems(going, view.sending.channel, reading);
 
+  const first = view.top[0];
+
+  const greeted =
+    reading.greeting !== undefined &&
+    first !== undefined &&
+    first !== fresh &&
+    !gaps.over.has(first.message.id) &&
+    first.message.slackMirrored !== true &&
+    first.message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
+
   const runs = new Map<string, ChatRunPlace>([
     ...view.top.map(
       (line) =>
         [
           line.message.id,
-          line === fresh || gaps.over.has(line.message.id)
-            ? { ...line.place, opens: true }
-            : line.place,
+          line === first && greeted
+            ? { ...line.place, opens: false }
+            : line === fresh || gaps.over.has(line.message.id)
+              ? { ...line.place, opens: true }
+              : line.place,
         ] as const,
     ),
     ...sending.map(
@@ -2866,7 +2933,11 @@ export function managerChatItems(
 
   const drawn = inRuns(
     [
-      ...greetingItems(reading.greeting, reading.managerName),
+      ...greetingItems(
+        reading.greeting,
+        reading.managerName,
+        first?.message.createdAt ?? reading.now,
+      ),
       ...items,
       ...gaps.after,
       ...sending.map(({ item }) => item),
@@ -2906,6 +2977,7 @@ function inboxReplyItem(
   item: Pick<InboxItem, "id">,
   message: InboxMessage,
   reading: ItemsReading,
+  answer?: ChatAnswerShown,
 ): TranscriptItem {
   const userId = message.member?.userId;
   const own = userId !== undefined && userId === reading.readerId;
@@ -2920,6 +2992,7 @@ function inboxReplyItem(
     stamp: undefined,
     joinsAbove: false,
     joinsBelow: false,
+    ...(answer === undefined ? undefined : { answer }),
     channel: {
       name,
       manager: message.author !== INBOX_MESSAGE_AUTHOR.MEMBER,
@@ -2962,10 +3035,9 @@ function resolvedItems(
   resolve: ChatAskResolve,
   reading: ItemsReading,
 ): readonly TranscriptItem[] {
-  return [
-    ...(resolve.note === undefined ? [] : [inboxReplyItem(item, resolve.note, reading)]),
-    resolvedNotice(resolve, reading),
-  ];
+  return resolve.note === undefined
+    ? [resolvedNotice(resolve, reading)]
+    : [inboxReplyItem(item, resolve.note, reading, RESOLVE_SHOWN)];
 }
 
 export function managerThreadItems(
@@ -3017,7 +3089,6 @@ export function managerThreadItems(
       ...(gaps.over.get(reply.message.id) ?? []),
       ...(reply.message.id === reading.newLine ? [newRuleItem(reply.message.id)] : []),
       ...chatLineItems({ ...reply, ...chatLineAnswer(line) }, view, read, undefined),
-      ...(line.resolve === undefined ? [] : [resolvedNotice(line.resolve, read)]),
     ];
   });
 

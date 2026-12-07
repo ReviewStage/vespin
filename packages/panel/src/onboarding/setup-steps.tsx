@@ -5,7 +5,6 @@ import { NEW_WORKSPACE_WORDS } from "@repo/features/workspace-settings-words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   APP_SETTING_SCHEMA,
-  HOST_CAPABILITY,
   joinedTeamOf,
   SETUP_AUDIENCE,
   SETUP_AUDIENCE_CHOICES,
@@ -21,7 +20,7 @@ import {
   setupPlaceFrom,
   setupPlaceOf,
   setupPlaceStored,
-  setupStepsOn,
+  setupSteps,
 } from "@repo/settings";
 import {
   AuthPage,
@@ -31,7 +30,6 @@ import {
   ConfirmConsequences,
   ConfirmDialog,
   ProductMark,
-  SettingsSection,
   useConfirmDialog,
 } from "@repo/ui";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
@@ -47,15 +45,9 @@ import { confirmFailure } from "../failure-report.js";
 import { workspaceMembersQuery } from "../live-reads.js";
 import { signOutSayingFailure } from "../settings/account-section.js";
 import { AgentConnectSection } from "../settings/agent-auth-section.js";
-import { SystemPermissionRows } from "../settings/permissions-section.js";
 import { DELETE_WORDS } from "../settings/workspace-page.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import {
-  appStateQuery,
-  selectAppSettingsView,
-  selectCapability,
-  selectWorkspacesFailed,
-} from "../use-app-state.js";
+import { appStateQuery, selectAppSettingsView, selectWorkspacesFailed } from "../use-app-state.js";
 import { keptKey, useKept } from "../use-kept.js";
 import { GitHubSetup } from "./setup-github.js";
 import { SurveyQuestions, useSurvey } from "./setup-survey.js";
@@ -75,11 +67,6 @@ const TEAM_DELETE_WORDS = {
   KEEP: "Keep it and finish",
   RUNNING: "Deleting",
   UNNAMED: "your team workspace",
-} as const;
-
-const SETUP_PERMISSIONS_WORDS = {
-  TITLE: `Allow ${PRODUCT_NAME} on this Mac`,
-  PURPOSE: "Each is optional. Change them anytime in Settings › This Mac.",
 } as const;
 
 const NAMES_LISTED = new Intl.ListFormat("en", { type: "conjunction" });
@@ -222,13 +209,8 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const onConnected = useCallback((connected: boolean) => setAgent(connected), []);
   const onReached = useCallback((now: boolean) => setReached(now), []);
   const survey = useSurvey();
-
-  const onMac =
-    useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.DESKTOP_APP) }).data ===
-    true;
-
-  const steps = setupStepsOn(audience, onMac);
-  const at = setupAtOf(place, onMac);
+  const steps = setupSteps(audience);
+  const at = setupAtOf(place);
   const step = steps[at] ?? SETUP_STEP.TOOLS;
   const last = at === steps.length - 1;
   const leftTeam = audience === SETUP_AUDIENCE.ME ? team : undefined;
@@ -486,36 +468,18 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
 
   const leftName = workspaces.find((one) => one.id === leftTeam)?.name;
   const teamName = leftName ?? TEAM_DELETE_WORDS.UNNAMED;
-  const finishLabel = last ? "Finish" : "Continue";
 
-  const page =
-    step === SETUP_STEP.PERMISSIONS ? (
-      <AuthPage
-        mark={<ProductMark />}
-        title={SETUP_PERMISSIONS_WORDS.TITLE}
-        description={SETUP_PERMISSIONS_WORDS.PURPOSE}
-        foot={foot(!leftUnread, finishLabel)}
-        exit={exit}
-      >
-        <SettingsSection>
-          <SystemPermissionRows />
-        </SettingsSection>
-      </AuthPage>
-    ) : (
+  return (
+    <>
       <AuthPage
         mark={<ProductMark />}
         title="Connect your tools"
         description={TOOLS_PURPOSE}
-        foot={foot(!last || !leftUnread, finishLabel)}
+        foot={foot(!leftUnread, "Finish")}
         exit={exit}
       >
         <ToolRows />
       </AuthPage>
-    );
-
-  return (
-    <>
-      {page}
       <ConfirmDialog
         open
         confirm={teamDelete}

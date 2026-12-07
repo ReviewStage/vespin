@@ -57,6 +57,7 @@ import {
   chatResolveShown,
   chatThreadAsk,
   chatThreadLines,
+  RESOLVE_SHOWN,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
 import {
@@ -213,14 +214,14 @@ function FeedDecideFoot({
 }
 
 function FeedFootSlot({
-  shown,
+  onScreen,
   asking,
   readerId,
   elsewhere = false,
   onOpenThread,
   box,
 }: {
-  readonly shown: boolean;
+  readonly onScreen: boolean;
   readonly asking: FeedAsking | undefined;
   readonly readerId: string | undefined;
   readonly elsewhere?: boolean | undefined;
@@ -254,7 +255,7 @@ function FeedFootSlot({
 
   const press = <FeedReplyPress words={REPLY_WORDS} onPress={onOpenThread} />;
 
-  return feedFootOf({ shown, elsewhere }) === FEED_FOOT.BOX ? box(press) : press;
+  return feedFootOf({ onScreen, elsewhere }) === FEED_FOOT.BOX ? box(press) : press;
 }
 
 function TaskCardBox({
@@ -647,9 +648,9 @@ function TaskThreadCard({
         onInView={doors.inView(entry.key)}
         thread={body}
         onOpenThread={open}
-        foot={(shown) => (
+        foot={(onScreen) => (
           <FeedFootSlot
-            shown={shown}
+            onScreen={onScreen}
             asking={entry}
             readerId={readerId}
             onOpenThread={open}
@@ -1026,7 +1027,9 @@ function ManagerThreadCard({
     const answer =
       line.kind === CHAT_THREAD_LINE.CHAT
         ? chatAnswerShown({ ...chatLineAnswer(line), message: line.message })
-        : undefined;
+        : line.kind === CHAT_THREAD_LINE.RESOLVED && line.resolve.note !== undefined
+          ? RESOLVE_SHOWN
+          : undefined;
 
     return drawn === undefined
       ? []
@@ -1044,8 +1047,8 @@ function ManagerThreadCard({
   const messages = withResolveLines(
     laidMessages,
     lines.flatMap((line) =>
-      line.kind === CHAT_THREAD_LINE.RESOLVED || line.kind === CHAT_THREAD_LINE.CHAT
-        ? (line.resolve ?? [])
+      line.kind === CHAT_THREAD_LINE.RESOLVED && line.resolve.note === undefined
+        ? [line.resolve]
         : [],
     ),
     { agentName: name, readerId, memberName: (userId) => memberOf(userId)?.name },
@@ -1122,9 +1125,9 @@ function ManagerThreadCard({
         onInView={doors.inView(entry.key)}
         thread={body}
         onOpenThread={open}
-        foot={(shown) => (
+        foot={(onScreen) => (
           <FeedFootSlot
-            shown={shown}
+            onScreen={onScreen}
             asking={asking}
             readerId={readerId}
             elsewhere={elsewhere}

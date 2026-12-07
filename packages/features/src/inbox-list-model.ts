@@ -642,7 +642,7 @@ export function inboxMessageWords(message: InboxMessage): readonly string[] {
 
 const itemWords = new WeakMap<InboxItem, readonly string[]>();
 
-export function inboxItemWords(item: InboxItem): readonly string[] {
+function inboxItemWords(item: InboxItem): readonly string[] {
   const kept = itemWords.get(item);
 
   if (kept !== undefined) return kept;
@@ -847,7 +847,7 @@ export const INBOX_RUN_LABEL = {
   [INBOX_RUN.REST]: "Everything else",
 } as const satisfies Record<InboxRun, string>;
 
-export interface InboxRunsView {
+interface InboxRunsView {
   readonly counts: Readonly<Record<InboxRun, number>>;
   readonly folded: ReadonlySet<InboxRun>;
 }
@@ -977,7 +977,7 @@ export function threadsWords(count: number): string {
   return countWords(count, TERM.THREAD);
 }
 
-export const AGENT_THREADS_WAITING_WORDS = "Inbox";
+const AGENT_THREADS_WAITING_WORDS = "Inbox";
 
 export interface AgentThreadsLine {
   readonly words: string;
@@ -1357,7 +1357,7 @@ const NOTHING_OPEN = "Nothing open";
 
 const NOTHING_QUESTIONS = "No questions wait on you";
 
-export const INBOX_SHOW_INSTEAD = {
+const INBOX_SHOW_INSTEAD = {
   [INBOX_SHOW.OPEN]: "Show open",
   [INBOX_SHOW.ALL]: "Show all",
 } as const;
@@ -1495,12 +1495,12 @@ export interface InboxThreadMessage {
   readonly values?: readonly InboxAnswerValue[] | undefined;
 }
 
-export interface InboxAnswerValue {
+interface InboxAnswerValue {
   readonly label: string;
   readonly words: string;
 }
 
-export interface InboxDrawnMedia extends CarriedSize {
+interface InboxDrawnMedia extends CarriedSize {
   readonly kind: Exclude<InboxMediaKind, typeof INBOX_MEDIA.FILE>;
   readonly attachmentId: string;
 }
@@ -1934,11 +1934,24 @@ export function inboxThreadEventsShown(
   const shown = new Map<number, readonly InboxThreadEventShown[]>();
 
   for (const [after, lines] of inboxThreadEvents(item, item.thread ?? [])) {
-    shown.set(
-      after,
-      lines.map((line) => inboxEventShown(line, names)),
+    const standing = lines.filter(
+      (line) => line.kind !== INBOX_THREAD_EVENT.RESOLVED || line.note === undefined,
     );
+
+    if (standing.length > 0)
+      shown.set(
+        after,
+        standing.map((line) => inboxEventShown(line, names)),
+      );
   }
 
   return shown;
+}
+
+export function inboxNoteSays(note: Pick<InboxMessage, "text" | "files">): boolean {
+  return note.text.trim() !== "" || (note.files?.length ?? 0) > 0;
+}
+
+export function inboxResolveNotes(item: InboxItem): ReadonlySet<string> {
+  return inboxCloseNotes(inboxThreadEvents(item, item.thread ?? []));
 }

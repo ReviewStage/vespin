@@ -6,6 +6,7 @@ import {
   COMMENT_PIN_LOOK,
   Comment,
   CommentPin,
+  CommentQuote,
   GAP,
   LAYOUT_ELEMENT,
   MoreButton,
@@ -118,6 +119,18 @@ function Comments(): React.JSX.Element {
               onPress={() => undefined}
               onHover={() => undefined}
             />
+          </Stack>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="comment-quote" title="What a comment is on, folded to three lines">
+        <div className="catalog-frame">
+          <Stack gap={GAP.BLOCK}>
+            <CommentQuote words="single-use link" />
+            <CommentQuote
+              words="Docker keeps its images and volumes on the sandbox's root disk, and a sandbox is remade from the image after every idle, so Supabase, MinIO, and the rest are pulled and seeded again on every wake. Moving Docker's data onto the agent's drive, which survives a stop, is a small change."
+              show={{ label: "Show on the page", onShow: () => undefined }}
+            />
+            <CommentQuote words="The invite expires after seven days." struck />
           </Stack>
         </div>
       </CatalogSection>

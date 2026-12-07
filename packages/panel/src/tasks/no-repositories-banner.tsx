@@ -49,7 +49,7 @@ const GITHUB_STATE = {
   },
 } as const;
 
-export type GitHubState = (typeof GITHUB_STATE)[keyof typeof GITHUB_STATE];
+type GitHubState = (typeof GITHUB_STATE)[keyof typeof GITHUB_STATE];
 
 function gitHubState(installed: boolean, connected: boolean): GitHubState {
   if (installed) return GITHUB_STATE.NONE_REACHED;

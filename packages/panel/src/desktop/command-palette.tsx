@@ -524,12 +524,8 @@ function ranked<Item>(
     .map((each) => each.item);
 }
 
-function filesAtHand(
-  panel: Pick<SidePanelControl, "files" | "order">,
-  taskId: string | undefined,
-): readonly string[] {
-  const drawn = panel.files.filter((file) => file.browsedOn === taskId);
-  const placed = inTaskOrder(drawn, panel.order, (file) => fileTab(file.path));
+function filesAtHand(panel: Pick<SidePanelControl, "files" | "order">): readonly string[] {
+  const placed = inTaskOrder(panel.files, panel.order, (file) => fileTab(file.path));
 
   return [...new Set(placed.map((file) => file.path))];
 }
@@ -2077,7 +2073,7 @@ export function CommandPalette({
   const matchedPaths =
     paths === undefined || listedPaths === undefined
       ? rankedPaths
-      : leadingPaths(paths, listedPaths, filesAtHand(tasks.sidePanel, taskId), limit);
+      : leadingPaths(paths, listedPaths, filesAtHand(tasks.sidePanel), limit);
 
   const byRow = (row: PaletteRow) => rowScore(row, sought);
   const runCommand = (command: AppCommand) => choose(() => runAppCommand(command));

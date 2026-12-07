@@ -102,7 +102,7 @@ export interface CloudBrowserLive {
   pick(point: CloudBrowserPoint): void;
 }
 
-export interface CloudBrowserPoint {
+interface CloudBrowserPoint {
   readonly x: number;
   readonly y: number;
 }

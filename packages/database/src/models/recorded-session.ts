@@ -89,18 +89,6 @@ function reachableConversation(userId: string): SQL | undefined {
   );
 }
 
-const findReachableConversation = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, conversationId }) =>
-    Database.use((db) =>
-      db
-        .select({ id: conversations.id })
-        .from(conversations)
-        .where(and(eq(conversations.id, conversationId), reachableConversation(userId))),
-    ),
-});
-
 const findSessionRuntime = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, runtimeSessionId: Schema.String }),
   Result: Schema.Struct({
@@ -216,13 +204,6 @@ export function recordedSessionRuntime(
   return Effect.map(findSessionRuntime({ userId, runtimeSessionId }), (row) =>
     Option.isSome(row) ? (row.value.runtime ?? undefined) : undefined,
   );
-}
-
-export function conversationReachableBy(
-  userId: string,
-  conversationId: string,
-): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
-  return Effect.map(findReachableConversation({ userId, conversationId }), Option.isSome);
 }
 
 export const claimRuntimeSession = /* @__PURE__ */ Effect.fn("web/claimRuntimeSession")(function* (

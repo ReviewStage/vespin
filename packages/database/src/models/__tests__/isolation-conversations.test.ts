@@ -64,7 +64,7 @@ import {
   messageCursorNow,
   readMessageById,
 } from "../message-reads.js";
-import { nativeCallKeyOf, readNativeCallKeys } from "../native-call-keys.js";
+import { nativeCallKeyOf } from "../native-call-keys.js";
 import {
   readNativeProjection,
   readNativeSequence,
@@ -768,22 +768,24 @@ it.layer(getTestDB())(
         return { userId, conversationId: row.id };
       });
 
-      it.effect(
-        "a read answers the keys the conversation holds for its digests, and none of another's",
-        () =>
-          Effect.gen(function* () {
-            const own = yield* openConversation;
-            const other = yield* openConversation;
-            const [kept, unkept] = [`digest-${randomUUID()}`, `digest-${randomUUID()}`];
-            const key = yield* nativeCallKeyOf(own.userId, own.conversationId, kept, WINDOW_MS);
-            yield* nativeCallKeyOf(other.userId, other.conversationId, unkept, WINDOW_MS);
+      it.effect("a digest keys its own conversation's call, never another's", () =>
+        Effect.gen(function* () {
+          const own = yield* openConversation;
+          const other = yield* openConversation;
+          const digest = `digest-${randomUUID()}`;
+          const key = yield* nativeCallKeyOf(own.userId, own.conversationId, digest, WINDOW_MS);
+          const again = yield* nativeCallKeyOf(own.userId, own.conversationId, digest, WINDOW_MS);
 
-            const read = yield* readNativeCallKeys(own.userId, own.conversationId, [kept, unkept]);
-            const theirs = yield* readNativeCallKeys(other.userId, other.conversationId, [kept]);
+          const theirs = yield* nativeCallKeyOf(
+            other.userId,
+            other.conversationId,
+            digest,
+            WINDOW_MS,
+          );
 
-            assert.deepEqual([...read], [[kept, key]]);
-            assert.deepEqual([...theirs], []);
-          }),
+          assert.notEqual(theirs, key);
+          assert.equal(again, key);
+        }),
       );
     });
 

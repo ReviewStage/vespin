@@ -20,6 +20,7 @@ import {
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { escapeHtml, escapePattern } from "@repo/features/text-escape";
 import type { GitHubFailure } from "@repo/github";
 import {
   ACTION_RESULT_STATUS,
@@ -173,14 +174,6 @@ function slugOf(caption: string): string {
   return slug === "" ? "picture" : slug;
 }
 
-function attributeText(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
-
 function unmarked(text: string): string {
   let rest = text.replace(/\s*\n\s*/gu, " ");
 
@@ -214,7 +207,7 @@ function evidenceSection(
   const stills = files.flatMap((each) =>
     each.drawn === DRAWN.STILL
       ? [
-          `<img src="${address(each.name)}" alt="${attributeText(unmarked(each.caption))}" width="${EVIDENCE_BOUNDS.STILL_WIDTH}">`,
+          `<img src="${address(each.name)}" alt="${escapeHtml(unmarked(each.caption))}" width="${EVIDENCE_BOUNDS.STILL_WIDTH}">`,
         ]
       : [],
   );
@@ -236,13 +229,9 @@ function evidenceSection(
 }
 
 const STANDING_SECTION = new RegExp(
-  `(?<=^|\\n)${escapedPattern(SECTION_MARK.OPEN)}\\n[\\s\\S]*?\\n${escapedPattern(SECTION_MARK.CLOSE)}(?=\\n|$)`,
+  `(?<=^|\\n)${escapePattern(SECTION_MARK.OPEN)}\\n[\\s\\S]*?\\n${escapePattern(SECTION_MARK.CLOSE)}(?=\\n|$)`,
   "u",
 );
-
-function escapedPattern(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
 
 function withEvidence(body: string, section: string): string {
   if (STANDING_SECTION.test(body)) return body.replace(STANDING_SECTION, () => section);

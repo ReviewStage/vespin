@@ -15,10 +15,10 @@ import {
   PULL_REQUEST_MOMENT,
   type PullRequestMoment,
 } from "@repo/features/automation-wire";
-import { EXCESS_KEYS, type UnparsedWireValue } from "@repo/wire";
-import { readEither } from "@repo/wire/effect";
+import type { UnparsedWireValue } from "@repo/wire";
 import { Clock, Effect, Result, Schema } from "effect";
 import { isAgentBranch } from "../agents/coder-host/bounds.js";
+import { readDelivery } from "../triggers/trigger-source.js";
 import { AutomationCadence, type AutomationCadenceUnavailable } from "./automation-cadence.js";
 
 const GITHUB_EVENT = {
@@ -181,13 +181,6 @@ function pullRequestSender(
   const agentOpened = !fork && agentBranch && (merged || AGENT_OPENING_ACTIONS.has(read.action));
 
   return sender === GITHUB_SENDER.PEOPLE && agentOpened ? GITHUB_SENDER.APP_AGENTS : sender;
-}
-
-function readDelivery<S extends Schema.ConstraintDecoder<unknown>>(
-  schema: S,
-  payload: UnparsedWireValue,
-) {
-  return readEither(schema, { excess: EXCESS_KEYS.DROP })(payload);
 }
 
 function itemEvent(

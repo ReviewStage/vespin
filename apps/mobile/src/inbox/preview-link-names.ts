@@ -42,7 +42,7 @@ function lineIdsOf(places: readonly ReadLink[]): LineIds {
   return { tasks, numbers, agents, people };
 }
 
-export function usePlainLinkNames(places: readonly ReadLink[]): PlainLinkNames | undefined {
+function usePlainLinkNames(places: readonly ReadLink[]): PlainLinkNames | undefined {
   const ids = useMemo(() => lineIdsOf(places), [places]);
   const byId = useTaskRowsOf(ids.tasks);
   const agentRows = useAgentRowsOf(ids.agents);

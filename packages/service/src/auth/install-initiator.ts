@@ -1,3 +1,7 @@
+import {
+  INTEGRATION_LANDING_STATUS,
+  type IntegrationLandingStatus,
+} from "@repo/features/integration-wire";
 import { Effect, Option } from "effect";
 import type { SessionUserIdResolver } from "../http/http-effect.js";
 import { sessionCredential } from "./session-credential.js";
@@ -10,6 +14,11 @@ export interface RefusedLanding<S> {
   readonly notPermitted: S;
   readonly expired: S;
 }
+
+export const INTEGRATION_REFUSED_LANDING = {
+  notPermitted: INTEGRATION_LANDING_STATUS.NOT_PERMITTED,
+  expired: INTEGRATION_LANDING_STATUS.EXPIRED,
+} as const satisfies RefusedLanding<IntegrationLandingStatus>;
 
 export function signedInAs(
   seams: InstallCallbackSeams,

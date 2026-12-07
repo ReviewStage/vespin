@@ -3,6 +3,7 @@
   --sidebar-plan-mark: var(--ui-space-24);
   --zoom: 1;
   --comment-card-width: 288px;
+  --comment-card-most-height: 480px;
   --comment-margin-gap: var(--ui-space-48);
   --comment-margin-room: calc(var(--comment-margin-gap) + var(--comment-card-width));
 }
@@ -745,6 +746,8 @@ body,
 
 .desktop-document {
   --comment-gutter: var(--ui-page-inset);
+
+  position: relative;
 }
 
 [data-ui-profile="web"] .desktop-document {
@@ -759,6 +762,17 @@ body,
   .desktop-document .description-document-body {
     padding-left: var(--ui-page-inset-narrow);
   }
+}
+
+.description-outline {
+  position: absolute;
+  z-index: 1;
+  top: var(--ui-page-inset);
+  left: var(--ui-space-16);
+  width: var(--description-outline-width);
+  max-height: calc(100% - 2 * var(--ui-page-inset));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .desktop-document .description-body,
@@ -1441,6 +1455,11 @@ body,
   grid-row: 2;
 }
 
+.ui-tile-column-list > .ui-tile-column-item[data-lifted="true"] {
+  border-radius: var(--ui-radius-10);
+  background: none;
+}
+
 :where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-sidebar {
   margin-bottom: var(--sheet-gap);
   border-start-start-radius: var(--frame-radius);
@@ -1801,6 +1820,17 @@ body,
   > .agent-page
   ~ .side-panel {
   --ui-pane-bar-height: calc(var(--frame-head-tabs-height) + 1px);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  > .desktop-task
+  > .agent-page
+  ~ .side-panel
+  > .ui-resize-edge {
+  z-index: calc(var(--ui-z-menu) - 1);
+  top: 0;
 }
 
 :where(:root):not([data-ui-room="narrow"])

@@ -59,6 +59,8 @@ env:
 - assertVisible: "Rename"
 - runFlow:
     file: ../subflows/dismiss.yaml
+    env:
+      POINT: "50%, 12%"
 - runFlow:
     file: ../subflows/row-menu.yaml
     env:
@@ -66,3 +68,5 @@ env:
       ITEM: Rename
 - runFlow:
     file: ../subflows/dismiss.yaml
+    env:
+      POINT: "50%, 12%"

@@ -189,6 +189,7 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
     body.introsSeen === undefined &&
     body.githubWakesOff === undefined &&
     body.newAgentServersOff === undefined &&
+    body.workspaceOrder === undefined &&
     body.inbox === undefined &&
     DIFF_DISPLAY_FIELDS.every((field) => body[field] === undefined) &&
     body.agent === undefined &&
@@ -337,6 +338,13 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
 
     if (newAgentServersOff === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     write.newAgentServersOff = newAgentServersOff;
+  }
+
+  if (body.workspaceOrder !== undefined) {
+    const workspaceOrder = ownPreferenceFromWire("workspaceOrder", body.workspaceOrder);
+
+    if (workspaceOrder === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    write.workspaceOrder = workspaceOrder;
   }
 
   if (body.inbox !== undefined) {

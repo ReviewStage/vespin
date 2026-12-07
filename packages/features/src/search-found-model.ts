@@ -75,7 +75,7 @@ const SCOPE_ROWS = {
   KIND: 50,
 } as const;
 
-export const SEARCH_EVERYTHING = `Search ${PRODUCT_NAME}`;
+const SEARCH_EVERYTHING = `Search ${PRODUCT_NAME}`;
 
 export function searchPlaceholder(scope: SearchScope): string {
   return scope === SEARCH_SCOPE.ALL

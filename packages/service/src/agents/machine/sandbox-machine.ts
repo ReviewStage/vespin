@@ -4,6 +4,7 @@ import {
   AGY_FOLDER,
   CODEX_PIN,
   CURSOR_SDK_ENTRY,
+  PLAYWRIGHT_PIN,
   RUNNER_DIRECTORY,
   RUNNER_UNIT,
   SANDBOX_TOOLS_DIRECTORY,
@@ -151,6 +152,7 @@ import {
 } from "./phone-video.js";
 import {
   firewallSessionOf,
+  handoverWarned,
   repositoryFirewallOver,
   repositorySandboxOver,
   runUnder,
@@ -181,6 +183,17 @@ const LINK_AGY_SESSIONS = [
     (folder) =>
       `if [ ! -L ${HOME_AGY_FOLDER}/${folder} ]; then if [ -d ${HOME_AGY_FOLDER}/${folder} ]; then cp -a ${HOME_AGY_FOLDER}/${folder}/. ${DRIVE_AGY_SESSIONS}/${folder}/; rm -rf ${HOME_AGY_FOLDER}/${folder}; fi; ln -s ${DRIVE_AGY_SESSIONS}/${folder} ${HOME_AGY_FOLDER}/${folder}; chown -h ${AGENT_USER}:${AGENT_USER} ${HOME_AGY_FOLDER}/${folder}; fi`,
   ),
+];
+
+const DRIVE_PLAYWRIGHT_CACHE = `${DRIVE_STATE_FOLDER}/ms-playwright`;
+
+const HOME_PLAYWRIGHT_CACHE = `/home/${AGENT_USER}/.cache/ms-playwright`;
+
+const LINK_PLAYWRIGHT_CACHE = [
+  `install -d -o ${AGENT_USER} -g ${AGENT_USER} -m 0755 ${DRIVE_PLAYWRIGHT_CACHE} ${DRIVE_PLAYWRIGHT_CACHE}/.links`,
+  `runuser -u ${AGENT_USER} -- mkdir -p $(dirname ${HOME_PLAYWRIGHT_CACHE})`,
+  `if [ ! -L ${HOME_PLAYWRIGHT_CACHE} ]; then if [ -d ${HOME_PLAYWRIGHT_CACHE} ]; then cp -a ${HOME_PLAYWRIGHT_CACHE}/. ${DRIVE_PLAYWRIGHT_CACHE}/ && rm -rf ${HOME_PLAYWRIGHT_CACHE}; fi; ln -s ${DRIVE_PLAYWRIGHT_CACHE} ${HOME_PLAYWRIGHT_CACHE}; chown -h ${AGENT_USER}:${AGENT_USER} ${HOME_PLAYWRIGHT_CACHE}; fi`,
+  `runuser -u ${AGENT_USER} -- sh -c 'for browser in ${PLAYWRIGHT_PIN.BROWSERS}/*; do link=${DRIVE_PLAYWRIGHT_CACHE}/$(basename "$browser"); [ -e "$link" ] || [ -L "$link" ] || ln -s "$browser" "$link"; done && printf %s ${PLAYWRIGHT_PIN.CORE} > ${DRIVE_PLAYWRIGHT_CACHE}/.links/vespin-image'`,
 ];
 
 const SANDBOX_LAYOUT: MachineLayout = {
@@ -239,6 +252,7 @@ function readyScript(): string {
     SHARE_DRIVE_REPOSITORIES,
     ...LINK_SHARED_FILES,
     ...LINK_AGY_SESSIONS,
+    ...LINK_PLAYWRIGHT_CACHE,
     `install -d -m 0755 $(dirname ${READIED_MARK}) && : > ${READIED_MARK}`,
   ].join("\n");
 }
@@ -863,7 +877,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
   const workspaceHanded = (opened: SandboxRunning) =>
     Effect.flatMap(api.run(opened, WORKSPACE_TO_AGENT), (ran) =>
       ran.exitCode === 0
-        ? Effect.void
+        ? handoverWarned(ran)
         : Effect.fail(new CheckoutRefused({ reason: REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE })),
     );
 

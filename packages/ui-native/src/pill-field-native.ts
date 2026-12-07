@@ -52,7 +52,7 @@ export interface NativeWord {
   readonly text: string;
 }
 
-export interface NativeTaken {
+interface NativeTaken {
   readonly runs: readonly NativeToldRun[];
   readonly changes: number;
 }

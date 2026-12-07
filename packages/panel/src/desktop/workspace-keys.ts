@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { overlayHoldsKeyboard } from "../app-commands.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
+import { useWorkspaceOrder } from "./workspace-order.js";
 
 const NO_CHORDS: readonly ShortcutChord[] = [];
 
@@ -19,9 +20,10 @@ export function useWorkspaceChords(): readonly ShortcutChord[] {
 export function useWorkspaceKeys(tasks: TasksControl, available: boolean): void {
   const chords = useWorkspaceChords();
   const answers = available && chords.length > 0;
-  const latest = useRef(tasks);
+  const ordered = useWorkspaceOrder(tasks.workspaces).workspaces;
+  const latest = useRef({ tasks, ordered });
   useLayoutEffect(() => {
-    latest.current = tasks;
+    latest.current = { tasks, ordered };
   });
 
   useEffect(() => {
@@ -32,7 +34,8 @@ export function useWorkspaceKeys(tasks: TasksControl, available: boolean): void 
       const index = workspaceIndexFor(event);
 
       if (index === undefined) return;
-      const { workspaces, workspace, onChooseWorkspace } = latest.current;
+      const { tasks: current, ordered: workspaces } = latest.current;
+      const { workspace, onChooseWorkspace } = current;
       const chosen = workspaces[index];
 
       if (chosen === undefined) return;

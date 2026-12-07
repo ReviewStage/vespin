@@ -54,7 +54,7 @@ export interface ChatSendingMark {
   readonly threadRoot?: string;
 }
 
-export interface ChatSendingPlaces {
+interface ChatSendingPlaces {
   readonly messages: ReadonlyMap<string, ChatRunPlace>;
   readonly channel: ReadonlyMap<string, ChatRunPlace>;
 }

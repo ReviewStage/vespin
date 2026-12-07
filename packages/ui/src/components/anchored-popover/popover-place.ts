@@ -38,6 +38,7 @@ export interface PopoverPlace {
   width: number;
   most: number;
   room: number;
+  shift: number;
 }
 
 function clamp(value: number, low: number, high: number): number {
@@ -51,6 +52,7 @@ export function popoverPlace(input: {
   height: number;
   align: PopoverAlign;
   side?: PopoverSide | undefined;
+  least?: number | undefined;
 }): PopoverPlace {
   const { anchor, room, align } = input;
   const most = room.right - room.left - 2 * POPOVER_MARGIN;
@@ -77,13 +79,18 @@ export function popoverPlace(input: {
   const turns = own < input.height && (across >= input.height || across > own);
   const side = turns ? turned : wanted;
   const inset = align === POPOVER_ALIGN.START ? left - anchor.left : anchor.right - left - width;
+  const open = side === POPOVER_SIDE.BELOW ? below : above;
+  const whole = room.bottom - room.top - POPOVER_GAP - 2 * POPOVER_MARGIN;
+  const least = Math.min(input.least ?? 0, whole);
+  const shift = open < least && input.height >= open ? least - open : 0;
 
   return {
     side,
     inset,
     width,
     most,
-    room: Math.max(side === POPOVER_SIDE.BELOW ? below : above, 0),
+    room: Math.max(open + shift, 0),
+    shift,
   };
 }
 
@@ -94,6 +101,7 @@ export function samePlace(a: PopoverPlace | undefined, b: PopoverPlace): boolean
     a.inset === b.inset &&
     a.width === b.width &&
     a.most === b.most &&
-    a.room === b.room
+    a.room === b.room &&
+    a.shift === b.shift
   );
 }

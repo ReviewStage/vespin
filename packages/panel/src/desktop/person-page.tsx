@@ -784,7 +784,7 @@ const PersonWaiting = memo(function PersonWaiting({
       tone={you ? STATUS_TONE.ATTENTION : undefined}
       fold={PERSON_SECTION_FOLD}
     >
-      <InboxItemRows label={title} listed={listed} tasks={tasks} needsYouShown={you} moves />
+      <InboxItemRows label={title} listed={listed} tasks={tasks} needsYouShown={you} />
     </PersonSectionFrame>
   );
 });

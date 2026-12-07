@@ -372,7 +372,7 @@ export interface OwnTask {
   readonly id: string;
 }
 
-export interface OwnDeveloper {
+interface OwnDeveloper {
   readonly userId: string;
   readonly name: string | undefined;
 }
