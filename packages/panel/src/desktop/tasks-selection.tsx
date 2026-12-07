@@ -14,7 +14,7 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { type Store, useCreateStore, useSelector } from "@tanstack/react-store";
 import { Predicate } from "effect";
-import { createContext, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { commandHead, PANEL_COMMAND } from "../command-items.js";
 import { useConfirmAct } from "../confirm-act.js";
@@ -219,7 +219,3 @@ export function chosenRowMenu(thing: string, chosen: ChosenRows, shown: boolean)
     shown,
   };
 }
-
-export const ChosenTasksContext = createContext<(taskId: string) => ChosenRows | undefined>(
-  () => undefined,
-);
