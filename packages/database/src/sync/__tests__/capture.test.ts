@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { timestamptz } from "../../schemas/_helpers.js";
-import { getTestDB, installSyncTables, syncDrift } from "../../testing/index.js";
+import { expectTopicsFire, getTestDB, installSyncTables, syncDrift } from "../../testing/index.js";
 import { TOPIC } from "../notification.js";
-import { defineSyncTable } from "../sync-table.js";
+import { defineSyncTable, TOPIC_ON } from "../sync-table.js";
 import { SYNC_TABLES } from "../tables.js";
 
 const PROBE_PARENT = pgTable("sync_probe_parent", {
@@ -113,6 +114,82 @@ it.layer(getTestDB())("the drift check on the migrated database", (it) => {
         yield* syncDrift(SYNC_TABLES),
         [],
         "regenerate the drifted tables' capture: pnpm --filter @repo/database sync:render <migration> <table>…",
+      );
+    }),
+  );
+});
+
+const CHANGE_PROBE = pgTable("sync_change_probe", {
+  id: uuid("id").primaryKey(),
+  workspaceId: text("workspace_id").notNull(),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+});
+
+const changeProbeDB = Layer.provideMerge(
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const client = yield* SqlClient.SqlClient;
+
+      yield* client.unsafe(
+        "create table sync_change_probe (id uuid primary key, workspace_id text not null, title text not null, body text not null)",
+      );
+
+      yield* installSyncTables([
+        defineSyncTable(CHANGE_PROBE, {
+          topics: [
+            {
+              kind: TOPIC.WORKSPACE,
+              column: CHANGE_PROBE.workspaceId,
+              on: TOPIC_ON.CHANGE,
+              changes: [CHANGE_PROBE.title],
+            },
+          ],
+        }),
+      ]);
+    }),
+  ),
+  getTestDB(),
+);
+
+it.layer(changeProbeDB)("a topic that fires on a change", (it) => {
+  it.effect("fires on an insert, a listed column's update, a move, and a delete", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const id = randomUUID();
+
+      yield* expectTopicsFire(
+        sql`insert into sync_change_probe values (${id}, 'workspace-a', 'Draft', '')`,
+        [[TOPIC.WORKSPACE, "workspace-a"]],
+      );
+
+      yield* expectTopicsFire(sql`update sync_change_probe set title = 'Plan' where id = ${id}`, [
+        [TOPIC.WORKSPACE, "workspace-a"],
+      ]);
+
+      yield* expectTopicsFire(
+        sql`update sync_change_probe set workspace_id = 'workspace-b' where id = ${id}`,
+        [
+          [TOPIC.WORKSPACE, "workspace-a"],
+          [TOPIC.WORKSPACE, "workspace-b"],
+        ],
+      );
+
+      yield* expectTopicsFire(sql`delete from sync_change_probe where id = ${id}`, [
+        [TOPIC.WORKSPACE, "workspace-b"],
+      ]);
+    }),
+  );
+
+  it.effect("stays silent on an update to an unlisted column", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const id = randomUUID();
+      yield* sql`insert into sync_change_probe values (${id}, 'workspace-a', 'Draft', '')`;
+
+      yield* expectTopicsFire(
+        sql`update sync_change_probe set body = 'streamed text' where id = ${id}`,
+        [],
       );
     }),
   );
