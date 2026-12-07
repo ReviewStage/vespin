@@ -61,11 +61,7 @@ const BAR_HEAD_INSET = {
   top: SPACE_OFF_GRID.S1_5,
 } as const;
 
-const BACKING_FADE = {
-  ABOVE: SPACE_OFF_GRID.S2_5,
-  INTO: SPACE.S2,
-  HEIGHT: SPACE_OFF_GRID.S4_5,
-} as const;
+const BACKING_FADE = { ABOVE: SPACE_OFF_GRID.S2_5, INTO: SPACE.S2 } as const;
 
 const HEAD_SHARE = 0.35;
 
@@ -86,7 +82,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     top: -BACKING_FADE.ABOVE,
-    height: BACKING_FADE.HEIGHT,
+    height: BACKING_FADE.ABOVE + BACKING_FADE.INTO,
   },
   column: { width: "100%" },
   above: { marginBottom: ABOVE_GAP },
