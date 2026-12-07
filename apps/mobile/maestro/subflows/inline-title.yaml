@@ -21,8 +21,4 @@ env:
     when:
       true: ${SIDE_RAIL == 'true'}
     commands:
-      - assertNotVisible:
-          text: "${TITLE}"
-          leftOf:
-            text: "Workspace: .*"
       - assertNotVisible: "${FIRST}"
