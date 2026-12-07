@@ -1,13 +1,17 @@
 appId: dev.vespin.ios
 ---
 - repeat:
-    times: 4
+    times: 6
     while:
       notVisible: "${MENU_ITEM}"
     commands:
-      - longPressOn: "${LINE}"
-      - waitForAnimationToEnd:
-          timeout: 3000
+      - runFlow:
+          when:
+            visible: "${LINE}"
+          commands:
+            - longPressOn: "${LINE}"
+            - waitForAnimationToEnd:
+                timeout: 3000
       - runFlow:
           when:
             notVisible: "${MENU_ITEM}"
