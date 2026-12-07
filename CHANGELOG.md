@@ -165,7 +165,8 @@ picture.
   ([#13148](https://github.com/ReviewStage/vespin/pull/13148))
 - Fixed the workspace switcher missing from the Chief of Staff on a phone
   ([#13193](https://github.com/ReviewStage/vespin/pull/13193))
-- Fixed Gemini sign-ins in Settings › Agents showing Google's G
+- Fixed Gemini sign-ins in Settings › Agents showing Google's logo, not
+  Gemini's
   ([#13209](https://github.com/ReviewStage/vespin/pull/13209))
 - Fixed a cloud agent sometimes failing to start from another's drive
   ([#13220](https://github.com/ReviewStage/vespin/pull/13220))
