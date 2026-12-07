@@ -150,7 +150,7 @@ throwaway jsdom render of the shot that checks its key text and the absence of
 "1969", deleted before the diff. Where the sandbox refuses Electron (its
 single-instance lock needs a socket the sandbox may not grant), a release
 from 0.21.0 on previews instead in headless Chromium through the web app's
-fixture switch: `apps/web`'s `vite` and `/app.html?fixture=shot-<name>` stage
+fixture switch: `apps/web`'s `vite` and `/app?fixture=shot-<name>` stage
 the same shot module, the panel only. Merge the shots by copying each agent's
 `shots/` files into one worktree over the foundation, not by stacking patches:
 an untracked `shots/` folder makes `git diff` patches overlap.
@@ -197,7 +197,7 @@ stages late, such as a menu reopened after the activation, takes
 ### Phone pictures (0.21.0 on)
 
 From 0.21.0 the web app draws the panel on fixture data at
-`/app.html?fixture=<profile>`, a shot profile among them, so a phone picture
+`/app?fixture=<profile>`, a shot profile among them, so a phone picture
 is the staged web app in Safari on an iPhone simulator. Check out and install
 the release with its staging (`APP_SHOT_PATCH_DIST=0 build.sh`), then:
 
