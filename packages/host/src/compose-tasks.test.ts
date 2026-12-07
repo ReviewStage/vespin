@@ -24,7 +24,7 @@ import {
 import { COMMENT_SUBJECT, TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool } from "@repo/sync";
-import { Deferred, Duration, Effect, Exit, Layer, Scope, Stream } from "effect";
+import { Deferred, Duration, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { type AppDescriptionComments, type AppState, AT_HEAD, NO_REPOSITORY } from "./app-state.js";
@@ -635,6 +635,34 @@ function polledRecord(service: FakeService, taskId: string) {
     }),
   );
 }
+
+it.effect(
+  "an edit the service did not answer waits in the outbox and is sent once more under its key, and an answer that it was already written reads as saved",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+      const pool = yield* entityPool({ mintKey: () => "edit-key", replayRefused: Effect.void });
+      const { call } = yield* subject(service, { pool });
+
+      const answered = yield* Effect.forkChild(
+        call("TASKS_EDIT", {
+          taskId: INVITES,
+          edit: {
+            description: { base: INVITES_TEXT, value: `${INVITES_TEXT}\n\nInvites expire.` },
+          },
+        }),
+      );
+
+      yield* followSettled;
+      service.editUntaken = WRITE_UNTAKEN.ALREADY_WRITTEN;
+      yield* pool.resend;
+
+      assert.deepEqual(yield* Fiber.join(answered), { saved: true });
+      assert.deepEqual(service.editKeys, ["edit-key", "edit-key"]);
+      assert.deepEqual(pool.queued(), []);
+    }),
+);
 
 it.effect("a read answering an older save than the held description lands nothing", () =>
   Effect.gen(function* () {

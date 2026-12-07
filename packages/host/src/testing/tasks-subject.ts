@@ -134,6 +134,11 @@ import { type PolledLive, polledLive } from "./polled-live.js";
 
 type TasksActName = keyof typeof TASKS_ACTS;
 
+type EditFailure =
+  | typeof TASK_CALL_FAILURE.UNANSWERED
+  | typeof TASK_CALL_FAILURE.NOT_FOUND
+  | typeof WRITE_UNTAKEN.ALREADY_WRITTEN;
+
 export const INVITES = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 
 export const INVITES_TEXT = "# Teammate invitations";
@@ -222,6 +227,8 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   pictures: Map<string, Map<string, { contentType: PictureType; base64: string }>>;
   editAnswer: DescriptionEditAnswer | undefined;
   editTxid: string | undefined;
+  editUntaken: Exclude<EditFailure, typeof TASK_CALL_FAILURE.NOT_FOUND> | undefined;
+  editKeys: (string | undefined)[];
   pins: RepositoryPin[];
   pinsFail: boolean;
   pinTxid: string | undefined;
@@ -705,6 +712,8 @@ export function fakeService(tasks: Task[]): FakeService {
       }),
     editAnswer: undefined,
     editTxid: undefined,
+    editUntaken: undefined,
+    editKeys: [],
     pins: [],
     pinsFail: false,
     pinTxid: undefined,
@@ -1197,8 +1206,12 @@ export function fakeService(tasks: Task[]): FakeService {
           ? { ok: false, failure: WRITE_UNTAKEN.REFUSED }
           : { ok: true, answer: sections };
       }).pipe(Effect.tap(() => service.sectionAnswered)),
-    edit: (taskId, edit) =>
-      Effect.sync((): TaskCallResult<DescriptionEditAnswer, typeof TASK_CALL_FAILURE.NOT_FOUND> => {
+    edit: (taskId, edit, key) =>
+      Effect.sync((): TaskCallResult<DescriptionEditAnswer, EditFailure> => {
+        service.editKeys.push(key);
+
+        if (service.editUntaken !== undefined) return { ok: false, failure: service.editUntaken };
+
         if (service.editAnswer !== undefined) return { ok: true, answer: service.editAnswer };
         const found = service.tasks.find((candidate) => candidate.id === taskId);
 

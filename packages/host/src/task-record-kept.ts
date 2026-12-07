@@ -3,6 +3,8 @@ import type { HeldTask } from "@repo/features/tasks-view";
 import {
   type EntityPool,
   ephemeral,
+  type FieldChange,
+  fieldKind,
   type HeldRows,
   NOT_KEPT,
   type RowCollection,
@@ -15,11 +17,10 @@ import type { HeldKeeping, HeldKept } from "./held-kept.js";
 import { pooledOrElse } from "./pooled-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
-const TASK_RECORD: RowKind<Task, never> = {
-  key: (task) => task.id,
+export const TASK_RECORD: RowKind<Task, FieldChange<Task>> = {
+  ...fieldKind<Task>((task) => task.id),
   stored: SWITCHED_STORED.TASK_RECORD,
   indexed: [{ field: (task) => task.id }],
-  drawn: () => undefined,
 };
 
 const isTask = Schema.is(taskSchema);
@@ -28,7 +29,7 @@ const orElse = pooledOrElse("host.taskRecord.pooledUnread");
 
 interface Stood {
   readonly collection: RowCollection<Task, string>;
-  readonly rows: HeldRows<Task>;
+  readonly rows: HeldRows<Task, FieldChange<Task>>;
 }
 
 function loadedFromDisk(
