@@ -504,6 +504,8 @@ it, and it starts and follows the agents for you.
 [#12248](https://github.com/ReviewStage/vespin/pull/12248),
 [#12135](https://github.com/ReviewStage/vespin/pull/12135)
 
+![Vespin open on Dean's Chief of Staff at the top of the sidebar: Dean asks to ship teammate invitations this week, and the Chief of Staff hands it to the Release manager, who started Build teammate invitations, then reports that #128 waits on his review](apps/web/public/changelog/0.48.0/chief-of-staff.png)
+
 ### Work organized by Manager
 
 The sidebar now lists your agents under their Managers, and a task can be put
@@ -620,6 +622,8 @@ plain words.
 [#11737](https://github.com/ReviewStage/vespin/pull/11737),
 [#11741](https://github.com/ReviewStage/vespin/pull/11741)
 
+![A Codex agent working toward the goal the members page loads in under 200 ms with 5,000 pending invites: its /goal line, a Goal not met yet note at 420 ms, and the goal's row over the message box](apps/web/public/changelog/0.47.0/goals.png)
+
 ### Improvements
 
 - A task's side panel tabs now line up with its agents' tabs
@@ -678,6 +682,8 @@ message.
 [#11405](https://github.com/ReviewStage/vespin/pull/11405),
 [#11314](https://github.com/ReviewStage/vespin/pull/11314),
 [#11423](https://github.com/ReviewStage/vespin/pull/11423)
+
+![An agent's Browser tab on Relay's Members page beside its transcript: comment pins held on Pending invites and a Resend button, Review showing 2, and a comment being written on Invite teammates](apps/web/public/changelog/0.46.0/comment-on-your-agents-browser.png)
 
 ### Improvements
 
