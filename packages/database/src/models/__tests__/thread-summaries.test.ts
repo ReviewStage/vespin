@@ -97,6 +97,7 @@ it.layer(getTestDB())("a thread root's stored summary", (it) => {
         const ada = {
           kind: MANAGER_CHAT_AUTHOR.PERSON,
           userId: owner,
+          name: "Ada Lovelace",
           firstAt: LAST_AT.getTime(),
         };
 

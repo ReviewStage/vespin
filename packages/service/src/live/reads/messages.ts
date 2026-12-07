@@ -1,6 +1,5 @@
 import { liveKeysBound, liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { type DatabaseServices, queryBuilder, type StoreFailure } from "@repo/database/core/query";
-import { readVisibleAgentWorkspace } from "@repo/database/models/agent-store";
 import { agentReachableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
@@ -46,7 +45,7 @@ import type { SyncMoved } from "../../sync/live-query.js";
 import { answerSpanAnnotated } from "../answer-span.js";
 import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.js";
 import { managerChatMessageColumns, replierNameOf, SLACK_MIRRORED } from "../manager-chat-rows.js";
-import { admitManager } from "./manager-chat.js";
+import { admitManager, managerChatTopics } from "./manager-chat.js";
 import { ITEM_GATES } from "./scope-inbox.js";
 
 const SEQ = /^\d{1,15}$/u;
@@ -463,19 +462,7 @@ function topicsOf(
 ): Effect.Effect<readonly SyncTopic[], StoreFailure, DatabaseServices> {
   const account: SyncTopic = [TOPIC.ACCOUNT, key.userId];
 
-  if (key.kind !== THREAD_KEY.ITEM) {
-    return Effect.map(
-      readVisibleAgentWorkspace(key.userId, key.id),
-      Option.match({
-        onNone: (): readonly SyncTopic[] => [[TOPIC.AGENT, key.id], account],
-        onSome: (workspaceId): readonly SyncTopic[] => [
-          [TOPIC.AGENT, key.id],
-          [TOPIC.WORKSPACE_PEOPLE, workspaceId],
-          account,
-        ],
-      }),
-    );
-  }
+  if (key.kind !== THREAD_KEY.ITEM) return managerChatTopics(key);
 
   return Effect.map(
     readInboxItemHome(key.userId, key.id),

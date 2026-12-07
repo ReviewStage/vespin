@@ -34,7 +34,7 @@ import { turns } from "./storage.js";
 export interface InboxThreadReplier {
   readonly kind: ManagerChatAuthor;
   readonly userId: string | null;
-  readonly name?: string;
+  readonly name: string;
   readonly firstAt: number;
 }
 
