@@ -63,7 +63,6 @@ import {
   MessageFailedMark,
   MoreButton,
   moreLabel,
-  SettledGlyph,
   SidePanelIcon,
   STATUS_TONE,
   TEXT_ELEMENT,
@@ -468,7 +467,7 @@ function ThreadEvent({
       <InboxComment
         place={place}
         kind={COMMENT.WITHDRAWN}
-        author={{ ...agent.author, face: <SettledGlyph settled={SETTLED_SAID.WITHDREW} /> }}
+        author={agent.author}
         nameRef={agent.nameRef}
         said={SETTLED_DID[SETTLED_SAID.WITHDREW]}
         at={line.at}
@@ -594,11 +593,7 @@ const ThreadMessage = memo(function ThreadMessage({
       place={place}
       kind={COMMENT.MESSAGE}
       messageId={message.id}
-      author={
-        settled === undefined
-          ? writer.author
-          : { ...writer.author, face: <SettledGlyph settled={settled} /> }
-      }
+      author={writer.author}
       nameRef={writer.nameRef}
       said={settled === undefined ? undefined : SETTLED_DID[settled]}
       at={message.createdAt}

@@ -123,6 +123,7 @@ import {
   type ScopeLook,
   Screen,
   StackSubtitle,
+  type ThreadEvent,
   type ThreadMessage,
   ThreadPage,
   TRY_AGAIN_WORDS,
@@ -836,6 +837,14 @@ function ThreadDetail({
 
   const undeliveredLines = new Map(undelivered.lines.map((line) => [line.key, line]));
 
+  const eventsOf = (at: number): readonly ThreadEvent[] | undefined =>
+    events.get(at)?.map((event) => ({
+      ...event,
+      who: event.who.agent
+        ? { ...event.who, harness, manager: writerManager }
+        : { ...event.who, picture: pictureOf(event.who.id) },
+    }));
+
   const drawn: readonly ThreadMessage[] = messages.map((message, index) => {
     const answered = settledAsks.answered.get(message.id);
     const held = settledAsks.held.get(message.id);
@@ -845,7 +854,7 @@ function ThreadDetail({
     return {
       ...message,
       settles: noteSaid.get(message.id),
-      after: events.get(index),
+      after: eventsOf(index),
       ...answeredParts(message, answered, { title: cardTitle(item.title), links }),
       held:
         held !== undefined ? (
@@ -941,7 +950,7 @@ function ThreadDetail({
       messages={drawn}
       replies={replies}
       older={olderLine(older, carried)}
-      opening={events.get(-1)}
+      opening={eventsOf(-1)}
       repository={holderRepository(holder)}
       onOpenLink={openLink}
       pictureSource={pictureSource}

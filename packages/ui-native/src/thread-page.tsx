@@ -80,7 +80,7 @@ import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { font } from "./font.js";
 import { useDockRoom } from "./glass-bar.js";
-import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
+import { GLYPH, glyphImage } from "./glyph.js";
 import {
   CopyWordsSwiftMenu,
   MessageWords,
@@ -98,7 +98,7 @@ import {
 } from "./markdown.js";
 import { AgentTile, Avatar, type Face } from "./marks.js";
 import type { MediaSize } from "./media-frame.js";
-import { MESSAGE_SEAT, SETTLED_GLYPH } from "./message-row.js";
+import { MESSAGE_SEAT } from "./message-row.js";
 import { PictureSet, type SetPicture } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
 import { ProblemLine } from "./problem-line.js";
@@ -202,12 +202,15 @@ export type ThreadMedia =
       readonly size: string | undefined;
     };
 
+type ThreadWriter = Face & {
+  readonly agent: boolean;
+  readonly harness?: ModelProvider | undefined;
+  readonly manager?: { readonly face: ManagerFaceValue; readonly working: boolean } | undefined;
+};
+
 export type ThreadMessage = {
   readonly id: string;
-  readonly writer: Face & {
-    readonly agent: boolean;
-    readonly harness?: ModelProvider | undefined;
-    readonly manager?: { readonly face: ManagerFaceValue; readonly working: boolean } | undefined;
+  readonly writer: ThreadWriter & {
     readonly onOpen?: (() => void) | undefined;
   };
   readonly at: number;
@@ -242,11 +245,10 @@ type ThreadOlderLine = {
 
 export type ThreadEvent = {
   readonly key: string;
-  readonly who: { readonly name: string; readonly agent: boolean };
+  readonly who: ThreadWriter;
   readonly did: string;
   readonly at: number | undefined;
   readonly reason?: string | undefined;
-  readonly glyph?: Glyph | undefined;
 };
 
 type ThreadPageProps = {
@@ -491,18 +493,20 @@ function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["sta
   );
 }
 
-function SettledSeat({ settles }: { readonly settles: SettledSaid }) {
-  const colors = useColors();
-
-  return (
-    <Image
-      {...glyphImage(SETTLED_GLYPH[settles])}
-      size={MARK_SIZE.INLINE_GLYPH}
-      color={colors.TEXT_MUTED}
-      modifiers={[
-        frame({ width: MARK_SIZE.MESSAGE_FACE, height: MARK_SIZE.MESSAGE_FACE }),
-        accessibilityHidden(),
-      ]}
+function WriterFace({ writer }: { readonly writer: ThreadWriter }) {
+  return writer.agent ? (
+    <AgentTile
+      harness={writer.harness}
+      face={writer.manager?.face}
+      working={writer.manager?.working}
+      size={MARK_SIZE.MESSAGE_FACE}
+    />
+  ) : (
+    <Avatar
+      name={writer.name}
+      id={writer.id}
+      picture={writer.picture}
+      size={MARK_SIZE.MESSAGE_FACE}
     />
   );
 }
@@ -525,7 +529,6 @@ export function EventLine({
   readonly now?: number | undefined;
 }) {
   const colors = useColors();
-  const glyph = event.glyph ?? (event.who.agent ? GLYPH.UNDO : GLYPH.RESOLVED);
   const moment = now ?? Date.now();
   const when = event.at === undefined ? undefined : sinceText(event.at, moment);
   const heard = `${event.who.name} ${event.did}${event.at === undefined ? "" : `, ${sinceHeard(event.at, moment)}`}${event.reason === undefined ? "" : `. ${event.reason}`}`;
@@ -541,15 +544,7 @@ export function EventLine({
       ]}
     >
       <HStack spacing={GLYPH_GAP.MESSAGE} alignment="top">
-        <Image
-          {...glyphImage(glyph)}
-          size={MARK_SIZE.INLINE_GLYPH}
-          color={colors.TEXT_MUTED}
-          modifiers={[
-            frame({ width: MARK_SIZE.MESSAGE_FACE, height: MARK_SIZE.MESSAGE_FACE }),
-            accessibilityHidden(),
-          ]}
-        />
+        <WriterFace writer={event.who} />
         <VStack alignment="leading" spacing={SPACE.S1}>
           <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
             <Text
@@ -860,24 +855,7 @@ export function MessageView({
     </Text>
   );
 
-  const face =
-    message.settles !== undefined ? (
-      <SettledSeat settles={message.settles} />
-    ) : writer.agent ? (
-      <AgentTile
-        harness={writer.harness}
-        face={writer.manager?.face}
-        working={writer.manager?.working}
-        size={MARK_SIZE.MESSAGE_FACE}
-      />
-    ) : (
-      <Avatar
-        name={writer.name}
-        id={writer.id}
-        picture={writer.picture}
-        size={MARK_SIZE.MESSAGE_FACE}
-      />
-    );
+  const face = <WriterFace writer={writer} />;
 
   const pending = message.pending === true ? <PendingTag /> : null;
 

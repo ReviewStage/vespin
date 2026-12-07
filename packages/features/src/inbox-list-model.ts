@@ -1897,7 +1897,11 @@ export function inboxEventStands(line: InboxThreadEventLine): boolean {
 
 export interface InboxThreadEventShown {
   readonly key: string;
-  readonly who: { readonly name: string; readonly agent: boolean };
+  readonly who: {
+    readonly name: string;
+    readonly agent: boolean;
+    readonly id?: string | undefined;
+  };
   readonly did: string;
   readonly at: number | undefined;
   readonly reason?: string | undefined;
@@ -1934,7 +1938,11 @@ export function inboxEventShown(
     case INBOX_THREAD_EVENT.RESOLVED:
       return {
         key: line.key,
-        who: { name: closerName(line.closer, names.readerId, names.memberName), agent: false },
+        who: {
+          name: closerName(line.closer, names.readerId, names.memberName),
+          agent: false,
+          id: line.closer?.userId,
+        },
         did: INBOX_EVENT_WORDS.RESOLVED,
         at,
       };

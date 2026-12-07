@@ -274,8 +274,6 @@ export * from "./components/message/message-not-sent.js";
 
 export * from "./components/message/reminder-mark.js";
 
-export * from "./components/message/settled-glyph.js";
-
 export * from "./components/meta-reason/meta-reason.js";
 
 export * from "./components/more-button/more-button.js";

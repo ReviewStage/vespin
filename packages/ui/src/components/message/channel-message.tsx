@@ -15,7 +15,6 @@ import { OneLine } from "../one-line/one-line.js";
 import { TIME_LOOK, Time } from "../time/time.js";
 import { MessageActions, MessageFrame } from "./message.js";
 import { ReminderGlyph, ReminderMark } from "./reminder-mark.js";
-import { SettledGlyph } from "./settled-glyph.js";
 
 const SHOWN_ON_HOVER =
   "opacity-0 transition-opacity duration-(--ui-duration-hover) group-hover/thread-bar:opacity-100 group-focus-visible/thread-bar:opacity-100";
@@ -98,13 +97,7 @@ export function ChannelMessage({
       data-message-id={messageId}
     >
       <span className="ui-channel-message-avatar inline-flex w-channel-avatar flex-none items-start justify-center">
-        {joined ? (
-          <ContinuedGutter reminded={reminded} sentAt={sentAt} />
-        ) : settled === undefined ? (
-          avatar
-        ) : (
-          <SettledGlyph settled={settled} />
-        )}
+        {joined ? <ContinuedGutter reminded={reminded} sentAt={sentAt} /> : avatar}
       </span>
       <div
         className="ui-channel-message-body flex min-w-0 flex-1 flex-col gap-ui-4"

@@ -33,6 +33,7 @@ import {
   type InboxAnyHolder,
   type InboxDecideAsk,
   type InboxEventNames,
+  type InboxThreadEventShown,
   type InboxThreadMessage,
   inboxActivity,
   inboxThreadMessages,
@@ -100,6 +101,7 @@ import {
   type RowAction,
   THREAD_MEDIA,
   type ThreadDrawing,
+  type ThreadEvent,
   type ThreadMedia,
   type ThreadMessage,
 } from "@repo/ui-native";
@@ -442,17 +444,31 @@ function itemCardMessages(
   );
 }
 
+function eventWithFace(
+  event: InboxThreadEventShown,
+  pictureOf: (userId: string) => string | undefined,
+): ThreadEvent {
+  return {
+    ...event,
+    who: {
+      ...event.who,
+      picture: event.who.id === undefined ? undefined : pictureOf(event.who.id),
+    },
+  };
+}
+
 function withResolveLines<Message extends ThreadMessage>(
   messages: readonly Message[],
   resolves: readonly ChatAskResolve[],
   names: InboxEventNames,
+  pictureOf: (userId: string) => string | undefined,
 ): readonly Message[] {
   if (resolves.length === 0) return messages;
 
   return messages.map((message, index) => {
     const after = resolves.flatMap((resolve) =>
       messages.findLastIndex((each) => each.at <= resolve.at) === index
-        ? [chatResolveShown(resolve, names)]
+        ? [eventWithFace(chatResolveShown(resolve, names), pictureOf)]
         : [],
     );
 
@@ -567,6 +583,7 @@ function TaskThreadCard({
         }),
         chatThreadAsk(item, item.digest.tail).resolves,
         { agentName, readerId, memberName: (userId) => memberOf(userId)?.name },
+        (userId) => memberOf(userId)?.picture,
       ),
     [
       memberOf,
@@ -1059,6 +1076,7 @@ function ManagerThreadCard({
         : [],
     ),
     { agentName: name, readerId, memberName: (userId) => memberOf(userId)?.name },
+    (userId) => memberOf(userId)?.picture,
   );
 
   const sending = going.map((sent) => {

@@ -1,10 +1,8 @@
-import { SETTLED_DID, SETTLED_SAID, type SettledSaid } from "@repo/features/manager-chat-ask";
+import { SETTLED_DID, type SettledSaid } from "@repo/features/manager-chat-ask";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
-import { SymbolView } from "expo-symbols";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
-import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { MessageWashProvider } from "./held-menu.js";
 import { InlineHost } from "./inline-host.js";
 import { Avatar, ManagerFace } from "./marks.js";
@@ -17,13 +15,6 @@ import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatSender } from "./transcript-model.js";
 
 export const MESSAGE_SEAT = SPACE.S12;
-
-export const SETTLED_GLYPH = {
-  [SETTLED_SAID.RESOLVED]: GLYPH.RESOLVED,
-  [SETTLED_SAID.WITHDREW]: GLYPH.UNDO,
-} as const satisfies Record<SettledSaid, Glyph>;
-
-const SETTLED_GLYPH_SHARE = 0.6;
 
 const NAME_REACH = { top: SPACE.S3, bottom: SPACE.S3 } as const;
 
@@ -53,7 +44,6 @@ const styles = StyleSheet.create({
   },
   stackedHead: { alignItems: "flex-start" },
   name: { flexShrink: 1, fontWeight: "700" },
-  settledFace: { alignItems: "center", justifyContent: "center" },
   sender: { flexShrink: 1 },
   time: { fontSize: ROLE_SIZE.TIME },
 });
@@ -85,30 +75,6 @@ export function SenderFace({
     );
 
   return <FaceHost size={size}>{face}</FaceHost>;
-}
-
-export function SettledFace({
-  settled,
-  size,
-}: {
-  readonly settled: SettledSaid;
-  readonly size: number;
-}) {
-  const colors = useColors();
-
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={[styles.settledFace, { width: size, height: size }]}
-    >
-      <SymbolView
-        name={glyphSymbol(SETTLED_GLYPH[settled])}
-        size={size * SETTLED_GLYPH_SHARE}
-        tintColor={colors.TEXT_MUTED}
-      />
-    </View>
-  );
 }
 
 export function FaceHost({

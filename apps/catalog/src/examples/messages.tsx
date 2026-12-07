@@ -306,7 +306,7 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="channel-message-settled"
-        title="A resolve and a withdraw as their writer's line: the glyph in the face's place, what they did muted after the name, the note under it, and never a run's continuation"
+        title="A resolve and a withdraw as their writer's line: what they did muted after the name, the note under it, and never a run's continuation"
       >
         <div className="catalog-frame">
           <ChannelMessage
