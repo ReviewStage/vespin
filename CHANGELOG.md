@@ -110,6 +110,10 @@ picture.
 
 - The title bar, workspace rail, and sidebar rows are now more compact
   ([#13197](https://github.com/ReviewStage/vespin/pull/13197))
+- A person's page now opens with their usage and activity calendar
+  ([#13272](https://github.com/ReviewStage/vespin/pull/13272))
+- A Manager's @ picker now offers files from every workspace repository
+  ([#13281](https://github.com/ReviewStage/vespin/pull/13281))
 - Your answer to an agent's question now shows the whole question, your
   pick marked
   ([#13202](https://github.com/ReviewStage/vespin/pull/13202))
