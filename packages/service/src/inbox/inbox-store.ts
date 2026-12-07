@@ -139,7 +139,7 @@ import {
   type ThreadMessages,
 } from "../later/later-reminders.js";
 import { columnAs, liveRowsStatement, outerJoined } from "../live/live-read-binding.js";
-import { wordlessHidden } from "../live/manager-chat-rows.js";
+import { wordlessHidden, wordlessNote } from "../live/manager-chat-rows.js";
 import {
   type AttachmentUploads,
   phoneCopyType,
@@ -942,6 +942,33 @@ const findServedAttachment = SqlSchema.findOneOption({
   }),
   execute: ({ playable, ...ask }) => attachmentQuery(ask, playable),
 });
+
+const findWordlessClose = SqlSchema.findOneOption({
+  Request: Schema.Struct({ agentId: Schema.String, key: Schema.String }),
+  Result: Schema.Struct({ itemId: Schema.String, clientKey: Schema.String }),
+  execute: ({ agentId, key }) =>
+    Database.use((db) =>
+      db
+        .select({ itemId: inboxItem.id, clientKey: sql<string>`${inboxMessage.clientKey}` })
+        .from(inboxItem)
+        .innerJoin(
+          inboxMessage,
+          and(
+            eq(inboxMessage.itemId, inboxItem.id),
+            eq(inboxMessage.clientKey, inboxItem.answerKey),
+          ),
+        )
+        .where(
+          and(eq(inboxItem.agentId, agentId), eq(inboxItem.key, key), wordlessNote(inboxMessage)),
+        ),
+    ),
+});
+
+function dropWordlessClose(agentId: string, key: string): InboxStoreEffect<void> {
+  return Effect.flatMap(findWordlessClose({ agentId, key }), (found) =>
+    Option.isSome(found) ? deleteMessageRow(found.value) : Effect.void,
+  );
+}
 
 const upsertItem = SqlSchema.findOne({
   Request: PostWriteSchema,
@@ -2820,6 +2847,8 @@ function keepPost(
   const { organizationId } = workspace;
 
   return Effect.gen(function* () {
+    yield* dropWordlessClose(agent.agentId, post.key);
+
     const { id: itemId } = yield* upsertItem({
       ...agent,
       organizationId,

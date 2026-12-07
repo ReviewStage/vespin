@@ -125,7 +125,7 @@ function keyedAnswer(row: SaidRow): SQL<boolean> {
   )`;
 }
 
-function wordlessNote(row: SaidRow): SQL<boolean> {
+export function wordlessNote(row: SaidRow): SQL<boolean> {
   return sql<boolean>`(${row.itemId} is not null and ${row.author} = ${INBOX_MESSAGE_AUTHOR.MEMBER}
     and ${row.answers} is null and ${row.text} = '' and ${row.attachments} = '[]'::jsonb
     and not exists (select 1 from ${attachment} where ${attachment.inboxMessageId} = ${row.id}))`;
