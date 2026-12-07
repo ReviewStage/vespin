@@ -55,8 +55,8 @@ function Landing(): React.JSX.Element {
     <LandingPage
       bar={<Bar />}
       badge={<LandingBackedBy href="https://www.ycombinator.com/companies" />}
-      title="Your own engineering team, at your command."
-      lead="Hand off features, bug fixes, and flaky tests. Get back pull requests ready to merge."
+      title="Your engineering team, at your command."
+      lead="A Chief of Staff and long-lived Managers that run your Claude Code, Codex, Gemini, and Cursor agents, and only come to you for decisions."
       actions={<Button variant={BUTTON_VARIANT.PRIMARY}>Download for Mac</Button>}
       close={{
         title: "Free and open source.",
@@ -77,7 +77,7 @@ function Landing(): React.JSX.Element {
       />
       <LandingSection
         title="Bring your own subscriptions and keys."
-        lead="Run agents on your Codex or Claude plan, or bring your own API keys."
+        lead="Run agents on your Claude, Codex, Gemini, or Cursor plan, or bring your own API keys."
         scene={LANDING_SCENE.KEYS}
         aside={
           <LandingFacts

@@ -2250,9 +2250,9 @@
     }
 
     .ui-landing-keys {
-      --ui-landing-key-tile: 60px;
-      --ui-landing-key-mark: 26px;
-      mask-image: linear-gradient(to right, transparent, black 25%, black 75%, transparent);
+      --ui-landing-key-tile: 50px;
+      --ui-landing-key-mark: 22px;
+      mask-image: linear-gradient(to right, transparent, black 8%, black 92%, transparent);
     }
 
     .ui-landing-stage:is([data-scene="inbox"], [data-scene="managers"]) .ui-landing-card {

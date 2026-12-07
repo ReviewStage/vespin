@@ -93,8 +93,8 @@ export function App(): React.JSX.Element {
       bar={<SiteNavigation current={{ page: SITE_PAGE.HOME }} />}
       barCall={<SiteBarDownload />}
       badge={<LandingBackedBy href={Y_COMBINATOR_PAGE} />}
-      title="Your own engineering team, at your command."
-      lead="Hand off features, bug fixes, and flaky tests. Get back pull requests ready to merge."
+      title="Your engineering team, at your command."
+      lead="A Chief of Staff and long-lived Managers that run your Claude Code, Codex, Gemini, and Cursor agents, and only come to you for decisions."
       actions={
         <>
           <SiteDownload />
@@ -104,7 +104,7 @@ export function App(): React.JSX.Element {
         </>
       }
       close={{
-        title: "Wake up to pull requests.",
+        title: `Try ${PRODUCT_NAME} today.`,
         actions: (
           <>
             <SiteDownload />
@@ -145,7 +145,7 @@ export function App(): React.JSX.Element {
       />
       <LandingSection
         title="Bring your own subscriptions and keys."
-        lead="Run agents on your Codex or Claude plan, or bring your own API keys."
+        lead="Run agents on your Claude, Codex, Gemini, or Cursor plan, or bring your own API keys."
         more={{ label: "Connect an agent", href: `${DOCS_URL}/install#connect-an-agent` }}
         scene={LANDING_SCENE.KEYS}
       />
