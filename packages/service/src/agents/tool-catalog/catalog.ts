@@ -494,7 +494,7 @@ const CATALOG = [
   served(
     PULL_REQUEST_EVIDENCE_TOOL,
     (admitted, input) => runAgentPostPullRequestEvidence(admitted, input),
-    { gates: [TOOL_GATE.REPOSITORY] },
+    { gates: [TOOL_GATE.REPOSITORY], alwaysLoad: true },
   ),
   served(
     EDIT_DESCRIPTION_TOOL,
@@ -596,7 +596,7 @@ const CATALOG = [
   agentTool(READ_SLACK_TOOL, runReadSlack, SLACK_BOT),
   agentTool(REACT_SLACK_TOOL, runReactSlack, SLACK_BOT),
   agentTool(DRAFT_MCP_SERVER_TOOL, runDraftMcpServer),
-  agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup),
+  agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup, LOADED),
   agentTool(SEND_TO_USER_TOOL, runSendToUser, {
     ...LOADED,
     gates: [TOOL_GATE.MANAGER],
