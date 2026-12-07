@@ -10,7 +10,16 @@ import {
   rowOf,
 } from "@repo/sync";
 import { createLiveQueryCollection, eq, type Ref } from "@tanstack/db";
-import { Cause, Deferred, Duration, Effect, Equal, type Scope } from "effect";
+import {
+  Cause,
+  Deferred,
+  Duration,
+  Effect,
+  Equal,
+  MutableHashMap,
+  Option,
+  type Scope,
+} from "effect";
 import { type AppPoolRows, NO_KEYS_HELD } from "./app-state.js";
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
@@ -23,6 +32,7 @@ import {
   type PoolKindIndex,
   type PoolKindRows,
   type PoolRow,
+  type PoolRowsFollow,
   type PoolRowsKey,
 } from "./pool-rows.js";
 
@@ -216,6 +226,7 @@ function followed(
   dependencies: PoolRowsDependencies,
   key: PoolRowsKey,
   answers: HeldAnswers<readonly PoolRow[]>,
+  shows: number | undefined,
 ): Effect.Effect<void> {
   const { pool, messages } = dependencies;
 
@@ -227,7 +238,7 @@ function followed(
     case POOL_KIND.MESSAGE:
       return messages === undefined
         ? Effect.sync(() => answers.answered([]))
-        : followedOf((answered) => messages.drawn(key.index, key.value, answered), answers);
+        : followedOf((answered) => messages.drawn(key.index, key.value, answered, shows), answers);
   }
 }
 
@@ -238,16 +249,55 @@ export interface PoolRowsDependencies {
   readonly tell: (held: AppPoolRows) => void;
 }
 
+function keyOf(follow: PoolRowsFollow): PoolRowsKey {
+  return follow.kind === POOL_KIND.MESSAGE
+    ? { kind: follow.kind, index: follow.index, value: follow.value }
+    : follow;
+}
+
+function shownBy(follow: PoolRowsFollow): number | undefined {
+  return follow.kind === POOL_KIND.MESSAGE ? follow.shows : undefined;
+}
+
+type HeldPoolRows = Omit<HeldSlice<PoolRowsKey>, "hold"> & {
+  readonly hold: (follow: PoolRowsFollow) => Effect.Effect<void, never, Scope.Scope>;
+};
+
 export function heldPoolRows(
   dependencies: PoolRowsDependencies,
-): Effect.Effect<HeldSlice<PoolRowsKey>, never, Scope.Scope> {
-  return heldSlice<typeof LIVE_READ.POOL_ROWS, PoolRowsKey>({
-    empty: NO_KEYS_HELD,
-    path: (key) => [key.kind, key.index, key.value],
-    gate: dependencies.gate,
-    follow: (key, answers) => followed(dependencies, key, answers),
-    tell: dependencies.tell,
-    pause: true,
-    kept: ephemeral(NOT_KEPT.POOL),
+): Effect.Effect<HeldPoolRows, never, Scope.Scope> {
+  return Effect.gen(function* () {
+    const shown = MutableHashMap.empty<PoolRowsKey, number>();
+
+    const slice = yield* heldSlice<typeof LIVE_READ.POOL_ROWS, PoolRowsKey>({
+      empty: NO_KEYS_HELD,
+      path: (key) => [key.kind, key.index, key.value],
+      gate: dependencies.gate,
+      follow: (key, answers) =>
+        followed(dependencies, key, answers, Option.getOrUndefined(MutableHashMap.get(shown, key))),
+      tell: dependencies.tell,
+      pause: true,
+      kept: ephemeral(NOT_KEPT.POOL),
+    });
+
+    const hold = (follow: PoolRowsFollow) => {
+      const key = keyOf(follow);
+      const shows = shownBy(follow);
+
+      if (shows === undefined) return slice.hold(key);
+
+      return Effect.andThen(
+        Effect.acquireRelease(
+          Effect.sync(() => MutableHashMap.set(shown, key, shows)),
+          () =>
+            Effect.sync(() => {
+              if (!slice.held(key)) MutableHashMap.remove(shown, key);
+            }),
+        ),
+        slice.hold(key),
+      );
+    };
+
+    return { ...slice, hold };
   });
 }

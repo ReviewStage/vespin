@@ -28,30 +28,41 @@ export interface PoolKindRows {
 
 export type PoolRow = PoolKindRows[PoolKind];
 
-export const poolRowsKeySchema = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal(POOL_KIND.INBOX_THREAD),
-    index: Schema.Literals([POOL_INDEX.AGENT, POOL_INDEX.TASK]),
-    value: Schema.NonEmptyString,
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(POOL_KIND.INBOX_MESSAGE),
-    index: Schema.Literal(POOL_INDEX.THREAD),
-    value: Schema.NonEmptyString,
-  }),
-  Schema.Struct({
-    kind: Schema.Literal(POOL_KIND.MESSAGE),
-    index: Schema.Literals([
-      POOL_INDEX.ITEM,
-      POOL_INDEX.CHAT,
-      POOL_INDEX.THREAD,
-      POOL_INDEX.PINNED,
-    ]),
-    value: Schema.NonEmptyString,
-  }),
-]);
+const POOL_ROWS_SHOWN = { FEWEST: 1, MOST: 500 } as const;
+
+const inboxThreadKey = Schema.Struct({
+  kind: Schema.Literal(POOL_KIND.INBOX_THREAD),
+  index: Schema.Literals([POOL_INDEX.AGENT, POOL_INDEX.TASK]),
+  value: Schema.NonEmptyString,
+});
+
+const inboxMessageKey = Schema.Struct({
+  kind: Schema.Literal(POOL_KIND.INBOX_MESSAGE),
+  index: Schema.Literal(POOL_INDEX.THREAD),
+  value: Schema.NonEmptyString,
+});
+
+const messageKey = Schema.Struct({
+  kind: Schema.Literal(POOL_KIND.MESSAGE),
+  index: Schema.Literals([POOL_INDEX.ITEM, POOL_INDEX.CHAT, POOL_INDEX.THREAD, POOL_INDEX.PINNED]),
+  value: Schema.NonEmptyString,
+});
+
+const poolRowsKeySchema = Schema.Union([inboxThreadKey, inboxMessageKey, messageKey]);
 
 export type PoolRowsKey = typeof poolRowsKeySchema.Type;
+
+const shownSchema = Schema.Int.check(
+  Schema.isBetween({ minimum: POOL_ROWS_SHOWN.FEWEST, maximum: POOL_ROWS_SHOWN.MOST }),
+);
+
+export const poolRowsFollowSchema = Schema.Union([
+  inboxThreadKey,
+  inboxMessageKey,
+  Schema.Struct({ ...messageKey.fields, shows: Schema.optional(shownSchema) }),
+]);
+
+export type PoolRowsFollow = typeof poolRowsFollowSchema.Type;
 
 export type PoolKindIndex<Kind extends PoolKind> = Extract<
   PoolRowsKey,

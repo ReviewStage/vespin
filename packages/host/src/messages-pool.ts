@@ -102,6 +102,7 @@ export interface MessagesPool {
     index: MessagesIndex,
     value: string,
     answered: (rows: readonly PooledMessage[]) => void,
+    shows?: number,
   ) => Effect.Effect<void>;
   readonly older: (index: MessagesIndex, value: string) => Effect.Effect<boolean>;
   readonly forget: Effect.Effect<void>;
@@ -193,7 +194,11 @@ function anchorOf(key: ThreadKey) {
   return (message: MessageRefs) => and(eq(message.agentId, agentId), eq(message.chatId, root));
 }
 
-function drawnQueries(collection: RowCollection<PooledMessage, string>, key: ThreadKey) {
+function drawnQueries(
+  collection: RowCollection<PooledMessage, string>,
+  key: ThreadKey,
+  shows: number,
+) {
   const window = createLiveQueryCollection({
     query: (q) =>
       q
@@ -203,7 +208,7 @@ function drawnQueries(collection: RowCollection<PooledMessage, string>, key: Thr
           ({ message }) => (key.kind === THREAD_KEY.PINNED ? message.pinnedAt : message.seq),
           "desc",
         )
-        .limit(MESSAGES_FIRST_DRAWN),
+        .limit(shows),
     startSync: true,
     gcTime: 0,
   });
@@ -966,7 +971,7 @@ export function messagesPool(
         }),
       );
 
-    const drawn: MessagesPool["drawn"] = (index, value, answered) =>
+    const drawn: MessagesPool["drawn"] = (index, value, answered, shows) =>
       Effect.scoped(
         Effect.gen(function* () {
           const collection = yield* pool.collection(MESSAGE);
@@ -977,7 +982,13 @@ export function messagesPool(
           if (dependencies.on()) yield* Effect.forkScoped(follow(key));
 
           const { window, queries } = yield* Effect.acquireRelease(
-            Effect.sync(() => drawnQueries(collection, key)),
+            Effect.sync(() =>
+              drawnQueries(
+                collection,
+                key,
+                Math.min(shows ?? MESSAGES_FIRST_DRAWN, MESSAGES_DRAWN),
+              ),
+            ),
             (made) =>
               Effect.promise(() => Promise.all(made.queries.map((query) => query.cleanup()))),
           );

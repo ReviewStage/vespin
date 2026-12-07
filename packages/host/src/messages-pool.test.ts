@@ -244,6 +244,51 @@ it.effect(
 );
 
 it.effect(
+  "a hold that names the rows its surface shows draws that many of the newest first, then widens to the whole window",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const seeded = yield* scripted(file, TOP);
+      yield* seeded.answered({ rows: OLD, next: "10" });
+      yield* seeded.sealed;
+      yield* seeded.close;
+
+      const reopened = yield* scripted(file);
+      const told = yield* Queue.unbounded<readonly string[]>();
+
+      const reads = yield* heldPoolRows({
+        pool: reopened.pool,
+        messages: reopened.messages,
+        gate: () => true,
+        tell: (held) => {
+          // SAFETY: what a message index draws is that kind's rows.
+          const rows = held[POOL_KIND.MESSAGE]?.[POOL_INDEX.CHAT]?.[AGENT]?.rows as
+            | readonly PooledMessage[]
+            | undefined;
+
+          if (rows !== undefined && rows.length > 0) {
+            Queue.offerUnsafe(
+              told,
+              rows.map(({ id }) => id),
+            );
+          }
+        },
+      });
+
+      yield* reads.hold({
+        kind: POOL_KIND.MESSAGE,
+        index: POOL_INDEX.CHAT,
+        value: AGENT,
+        shows: 2,
+      });
+
+      assert.deepEqual(yield* Queue.take(told), ["three", "two"]);
+      assert.deepEqual(yield* Queue.take(told), ["three", "two", "one"]);
+      yield* reopened.close;
+    }),
+);
+
+it.effect(
   "a delta lays a reply of the home beside the key, drops a deleted message, a whole answer drops only what its window no longer holds, and a refusal drops the home",
   () =>
     Effect.gen(function* () {
