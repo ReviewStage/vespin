@@ -154,7 +154,7 @@ it.effect(
 
       const tools = listing.result.tools.map((tool: { name: string }) => tool.name);
 
-      assert.deepEqual(tools, ["search_companies", "profile_get", `long_${"x".repeat(43)}`]);
+      assert.deepEqual(tools, [`long_${"x".repeat(43)}`, "profile_get", "search_companies"]);
       assert.deepEqual(called, ["search.companies"]);
       const unlisted = yield* agyServersUnlisted(listedDir, ["ycombinator"], () => false);
       rmSync(listedDir, { recursive: true, force: true });
@@ -249,7 +249,7 @@ function listing(names: readonly string[], readOnly: readonly string[] = []) {
   return { names, readOnly };
 }
 
-it("declares only our answering tools upfront and hands agy the integrations' tool names within one allowance, read-only tools kept first", () => {
+it("declares only our answering tools upfront and hands agy the integrations' tool names within one allowance, read-only tools kept first, an unlisted integration keeping its share", () => {
   const bigTools = Array.from(
     { length: 2_500 },
     (_, index) => `tool_${String(index).padStart(5, "0")}`,
@@ -273,10 +273,19 @@ it("declares only our answering tools upfront and hands agy the integrations' to
   assert.deepEqual(handed, [
     { server: "team", eager: ["chat_send", "message_agent"], enabled: "all" },
     { server: "small", eager: [], enabled: "all" },
-    { server: "big", eager: [], enabled: [2_181, "tool_02499", "tool_00000"] },
+    { server: "big", eager: [], enabled: [1_090, "tool_02499", "tool_00000"] },
   ]);
+
+  const downListed = agyToolPlanOf(
+    SERVERS.map((server, index) => [server, listings[index] ?? listing(bigTools)] as const),
+  );
+
+  assert.deepEqual(
+    downListed?.servers.find(({ server }) => server.name === "big")?.enabled,
+    plan?.servers.find(({ server }) => server.name === "big")?.enabled,
+  );
   assert.deepEqual(plan === undefined ? undefined : agyTrimNoteOf(plan)?.split("\n").slice(1, 3), [
-    "- big: 2181 of its 2500 tools",
+    "- big: 1090 of its 2500 tools",
     "- down: none of its tools, since it could not be reached as you started",
   ]);
 

@@ -197,17 +197,18 @@ export function agyToolPlanOf(
     )
     .sort((one, other) => sumChars(one.names) - sumChars(other.names));
 
+  const unlisted = listed.flatMap(([server, tools]) => (tools === undefined ? [server.name] : []));
+  const shares = integrations.length + unlisted.length;
   let left = AGY_INTEGRATION_NAME_CHARS;
 
   const cut = integrations.map(({ server, of, names }, index) => {
-    const kept = keptWithin(names, left / (integrations.length - index));
+    const kept = keptWithin(names, left / (shares - index));
     left -= sumChars(kept);
 
     return { server, of, kept, whole: kept.length === of };
   });
 
   const handed = cut.filter(({ kept }) => kept.length > 0);
-  const unlisted = listed.flatMap(([server, tools]) => (tools === undefined ? [server.name] : []));
 
   return {
     servers: [
@@ -332,9 +333,11 @@ function listedForAgy(
     report(`agy-mcp relay: ${server} tool ${name} dropped: agy's name for it is held by another`);
   }
 
-  const tools = result.tools.flatMap((tool) =>
-    shown.has(tool.name) ? [{ ...tool, name: agyToolNameOf(server, tool.name) }] : [],
-  );
+  const tools = result.tools
+    .flatMap((tool) =>
+      shown.has(tool.name) ? [{ ...tool, name: agyToolNameOf(server, tool.name) }] : [],
+    )
+    .sort((one, other) => (one.name < other.name ? -1 : one.name > other.name ? 1 : 0));
 
   return { ...result, tools } satisfies ListToolsResult;
 }
