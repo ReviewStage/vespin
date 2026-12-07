@@ -11,7 +11,7 @@ const PREVIEW_ORIGIN = "https://acme-42-a1b2c3.vespin.page";
 
 const SIBLING_ORIGIN = "https://acme-43-d4e5f6.vespin.page";
 
-const LOW_PORTS = { FIRST: 20_000, SPAN: 10_000 } as const;
+const LOW_PORTS = { FIRST: 28_300, SPAN: 4_400 } as const;
 
 const READY_TRIES = 200;
 
@@ -44,7 +44,13 @@ function asked(port: number, headers: Record<string, string>): Promise<http.Inco
       const chunks: Buffer[] = [];
 
       answer.on("data", (chunk: Buffer) => chunks.push(chunk));
-      answer.on("end", () => resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
+      answer.on("end", () => {
+        try {
+          resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        } catch (error) {
+          reject(error);
+        }
+      });
     });
 
     request.on("error", reject);
