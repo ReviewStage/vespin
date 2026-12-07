@@ -2110,6 +2110,20 @@ function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="inbox-feed-cards flex min-w-0 flex-col gap-block-gap">{children}</div>;
 }
 
+function sectionHolding<Entry extends { readonly key: string }>(
+  laidOut: FeedLaidOut<Entry>,
+  key: string,
+): FeedSection | undefined {
+  const sections = [
+    [FEED_SECTION.NEEDS_YOU, laidOut.needsYou],
+    [FEED_SECTION.NEW, laidOut.fresh],
+    [FEED_SECTION.EARLIER, laidOut.earlier],
+    [FEED_SECTION.HANDLED, laidOut.handled],
+  ] as const;
+
+  return sections.find(([, entries]) => entries.some((entry) => entry.key === key))?.[0];
+}
+
 function InboxSections({
   drawn,
   laidOut,
@@ -2752,6 +2766,16 @@ function OpenedFeed({
   });
 
   const [sectionsOpen, setSectionsOpen] = useState(FEED_SECTIONS_OPEN_AT_FIRST);
+  const [revealed, setRevealed] = useState<string | undefined>(undefined);
+
+  if (revealed !== focusKey) {
+    setRevealed(focusKey);
+    const holding = focusKey === undefined ? undefined : sectionHolding(laidOut, focusKey);
+
+    if (holding !== undefined && !sectionsOpen[holding]) {
+      setSectionsOpen((held) => ({ ...held, [holding]: true }));
+    }
+  }
 
   const openSection = useCallback(
     (section: FeedSection, open: boolean) =>
@@ -2931,7 +2955,7 @@ function OpenedFeed({
   const newAbove = useNewAbove({
     scroller: stream,
     keys: countedKeys,
-    narrowing: undefined,
+    narrowing: sectionsOpen,
     holding: centering,
     anchor: SCROLL_ANCHOR.BROWSER,
     keeping: {
@@ -2998,7 +3022,7 @@ function OpenedFeed({
     return letGo;
   }, [landed, focusKey]);
 
-  const waiting = !landed && cards.length === 0;
+  const waiting = !landed && ordered.entries.length === 0;
 
   const olderReach =
     landed && olderThreads !== undefined && !olderFailed ? (
@@ -3063,7 +3087,7 @@ function OpenedFeed({
             ) : null}
             {waiting && !readFailed ? (
               <InboxFeedSkeleton />
-            ) : cards.length === 0 && laidOut.handled.length === 0 ? (
+            ) : ordered.entries.length === 0 ? (
               readFailed ? null : (
                 <>
                   <InboxEmpty />
