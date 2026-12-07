@@ -18,7 +18,6 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Skills"
-    centerElement: true
 - tapOn: "Skills"
 - waitForAnimationToEnd
 - tapOn: "New skill"
