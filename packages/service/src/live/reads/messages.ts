@@ -26,7 +26,10 @@ import {
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { SCOPE_INBOX_PARTS } from "@repo/features/inbox-live";
 import { ORDER } from "@repo/features/live-read";
-import { MANAGER_CHAT_THREAD_REPLIERS } from "@repo/features/manager-chat-live";
+import {
+  MANAGER_CHAT_AUTHOR,
+  MANAGER_CHAT_THREAD_REPLIERS,
+} from "@repo/features/manager-chat-live";
 import {
   MESSAGES_PAGE,
   MESSAGES_PINNED,
@@ -329,6 +332,7 @@ function markedByManagerOf(renamed: readonly string[]): SQL | undefined {
         eq(managerChatPin.agentId, inboxMessage.agentId),
         eq(managerChatPin.messageId, inboxMessage.chatId),
         isNull(managerChatPin.pinnedByUserId),
+        eq(managerChatPin.pinnedByKind, MANAGER_CHAT_AUTHOR.AGENT),
         liveKeysIn(managerChatPin.agentId, renamed),
       ),
     );
