@@ -535,30 +535,43 @@ it.effect(
     }),
 );
 
-it.effect(
-  "times each agy tool call from its pending call to agy starting it, naming whether the tool is an MCP tool and which agy held it",
-  () =>
+const UNSAMPLED_TRACE = SENTRY_TRACE.replace(/-1$/u, "-0");
+
+const TOOL_HELD = { toolCallId: "call-start-1", kind: "other" } as const;
+
+it.effect.each([
+  {
+    name: "a call agy holds pending before it runs, as its monitors do",
+    call: { ...TOOL_HELD, title: "Run mcp_team_chat_send" },
+    statuses: ["pending", "in_progress", "completed"],
+    tool: "mcp",
+  },
+  {
+    name: "an MCP call agy starts, then holds pending for its permission, then runs",
+    call: { ...TOOL_HELD, name: "call_mcp_tool", title: "MCP Tool read_task" },
+    statuses: ["in_progress", "pending", "in_progress", "completed"],
+    tool: "mcp",
+  },
+  {
+    name: "a built-in call agy runs at once",
+    call: { ...TOOL_HELD, name: "read_file", title: "File src/index.ts" },
+    statuses: ["in_progress", "completed"],
+    tool: "built_in",
+  },
+])(
+  "times how long agy holds each tool call before running it, naming whether the tool is an MCP tool: $name",
+  ({ call, statuses, tool }) =>
     Effect.gen(function* () {
       const sentry = yield* fakeSentry;
       const service = fakeService();
-      const call = { toolCallId: "call-start-1", title: "Run mcp_team_chat_send", kind: "other" };
 
-      const { write, run } = yield* launch(
-        [
-          {
-            prompts: [
-              {
-                updates: [
-                  { sessionUpdate: GEMINI_UPDATE.TOOL_CALL, status: "pending", ...call },
-                  { sessionUpdate: GEMINI_UPDATE.TOOL_CALL_UPDATE, status: "in_progress", ...call },
-                  { sessionUpdate: GEMINI_UPDATE.TOOL_CALL_UPDATE, status: "completed", ...call },
-                ],
-              },
-            ],
-          },
-        ],
-        service,
-      );
+      const updates = statuses.map((status, index) => ({
+        sessionUpdate: index === 0 ? GEMINI_UPDATE.TOOL_CALL : GEMINI_UPDATE.TOOL_CALL_UPDATE,
+        status,
+        ...call,
+      }));
+
+      const { write, run } = yield* launch([{ prompts: [{ updates }] }], service);
 
       yield* write(tracedConfig(sentry.dsn));
       yield* write(message("Still there?", LINE.FIRST));
@@ -573,7 +586,30 @@ it.effect(
           started?.attributes.tool_reached,
           started?.attributes.harness_version,
         ],
-        ["ok", "mcp", "in_progress", AGY_PIN.VERSION],
+        ["ok", tool, "in_progress", AGY_PIN.VERSION],
       );
     }),
+);
+
+it.effect("traces a Gemini launch whose caller's trace was not sampled", () =>
+  Effect.gen(function* () {
+    const sentry = yield* fakeSentry;
+    const service = fakeService();
+
+    const { write, run } = yield* launch([{ prompts: [{ updates: RECORDED_TURN }] }], service);
+
+    yield* write({
+      ...CONFIG,
+      trace: { dsn: sentry.dsn, environment: "test", sentryTrace: UNSAMPLED_TRACE },
+    });
+    yield* write(message("Run the tests.", LINE.FIRST));
+    yield* Fiber.join(run);
+
+    assert.deepEqual(
+      [RUNNER_SPAN.STARTUP, RUNNER_SPAN.FIRST_CHUNK].map(
+        (name) => sentSpan(sentry.spans, name)?.status,
+      ),
+      ["ok", "ok"],
+    );
+  }),
 );
