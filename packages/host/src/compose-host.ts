@@ -389,7 +389,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const messages = yield* messagesPool({
       pool,
       on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
-      seal: ({ key, poll, after, sync }) => {
+      seal: ({ key, poll, after, sync, before }) => {
         const userId = accountId();
 
         if (userId === undefined) return Effect.succeed(LIVE_SIGNED_OUT);
@@ -398,7 +398,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           served(
             agentClient.liveRead(
               MESSAGES_READ,
-              { ...messagesParams(key), userId, sync },
+              {
+                ...messagesParams(key),
+                userId,
+                ...(sync === undefined ? undefined : { sync }),
+                ...(before === undefined ? undefined : { before }),
+              },
               poll ? { after } : undefined,
             ),
           ),
