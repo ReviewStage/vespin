@@ -13,7 +13,7 @@ import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-s
 import { keepWriteReceipt, writeReceiptStands } from "@repo/database/models/write-receipts";
 import { IDEMPOTENCY_KEY } from "@repo/features";
 import { type HostedContract, hostedContract } from "@repo/features/contract";
-import { Clock, Context, Effect, Option, References, Result, Tracer } from "effect";
+import { Clock, Context, Effect, Option, Predicate, References, Result, Tracer } from "effect";
 import { Headers } from "effect/http";
 import {
   admittedHostVersion,
@@ -247,31 +247,46 @@ export const keyRingMiddleware = middlewareGen<HostedContext, { readonly ring: K
   },
 );
 
-export const writeReceiptMiddleware = middlewareGen<HostedContext & HostedCaller>(function* ({
-  context,
-  next,
-}) {
-  const key = context.request.headers.get(IDEMPOTENCY_KEY.HEADER);
+const RECEIPT_KEPT = {
+  ANSWERED: "answered",
+  SAVED: "saved",
+} as const;
 
-  if (key === null) return yield* next();
+type ReceiptKept = (typeof RECEIPT_KEPT)[keyof typeof RECEIPT_KEPT];
 
-  if (key.length === 0 || key.length > IDEMPOTENCY_KEY.MAX_LENGTH) {
-    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-  }
+function receiptMiddleware(kept: ReceiptKept) {
+  return middlewareGen<HostedContext & HostedCaller>(function* ({ context, next }) {
+    const key = context.request.headers.get(IDEMPOTENCY_KEY.HEADER);
 
-  const { userId } = context;
+    if (key === null) return yield* next();
 
-  if (yield* hostedStoreOrUnavailable(writeReceiptStands(userId, key))) {
-    return yield* Effect.fail(HOSTED_REFUSAL.ALREADY_WRITTEN);
-  }
+    if (key.length === 0 || key.length > IDEMPOTENCY_KEY.MAX_LENGTH) {
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    }
 
-  const answered = yield* next();
-  yield* keepWriteReceipt(userId, key, WRITE_RECEIPT_KEPT_MS).pipe(
-    Effect.catch((failure) => Effect.logWarning("a write's receipt was not kept", failure)),
-  );
+    const { userId } = context;
 
-  return answered;
-});
+    if (yield* hostedStoreOrUnavailable(writeReceiptStands(userId, key))) {
+      return yield* Effect.fail(HOSTED_REFUSAL.ALREADY_WRITTEN);
+    }
+
+    const answered = yield* next();
+
+    if (kept === RECEIPT_KEPT.SAVED && !Predicate.hasProperty(answered.output, "task")) {
+      return answered;
+    }
+
+    yield* keepWriteReceipt(userId, key, WRITE_RECEIPT_KEPT_MS).pipe(
+      Effect.catch((failure) => Effect.logWarning("a write's receipt was not kept", failure)),
+    );
+
+    return answered;
+  });
+}
+
+export const writeReceiptMiddleware = receiptMiddleware(RECEIPT_KEPT.ANSWERED);
+
+export const savedReceiptMiddleware = receiptMiddleware(RECEIPT_KEPT.SAVED);
 
 export function sessionMiddleware(resolveSessionUserId: SessionUserIdResolver) {
   return middlewareGen<HostedContext, AccountContext<HostedSessionCaller>>(function* ({
