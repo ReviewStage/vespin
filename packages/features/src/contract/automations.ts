@@ -47,7 +47,7 @@ export const automationsContract = {
     .input(automationListQuerySchema)
     .output(EffectSchema.flip(automationListAnswerSchema)),
   create: declaredProcedure
-    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, ...REPOSITORY_REFUSALS))
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.ID_TAKEN, ...REPOSITORY_REFUSALS))
     .meta(bodyCap(BODY_BYTES))
     .meta(
       openapi({
