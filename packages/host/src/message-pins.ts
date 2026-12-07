@@ -71,13 +71,18 @@ function overCap(pins: readonly PinRow[]): readonly string[] {
 
 export function pinsLanded(held: HeldPins, landing: PinsLanding): Effect.Effect<void> {
   return Effect.gen(function* () {
-    const pinned = landing.rows.flatMap((message) => pinOf(message) ?? []);
+    const { agentId } = landing;
+
+    const pinned = landing.rows.flatMap((message) => {
+      const pin = pinOf(message);
+
+      return pin !== undefined && pin.agentId === agentId ? [pin] : [];
+    });
 
     const unpinned = landing.rows.flatMap((message) =>
       message.pinnedAt === null ? [message.id] : [],
     );
 
-    const { agentId } = landing;
     const reread = agentId !== undefined && (landing.whole || pinned.length > 0);
     const kept = reread ? yield* keptPins(held.collection, agentId) : [];
     const answered = new Set(pinned.map((pin) => pin.id));
@@ -89,7 +94,7 @@ export function pinsLanded(held: HeldPins, landing: PinsLanding): Effect.Effect<
     const gone = new Set([...landing.gone, ...unpinned, ...dropped]);
     const standing = new Map(kept.filter((pin) => !gone.has(pin.id)).map((pin) => [pin.id, pin]));
 
-    for (const pin of pinned) if (pin.agentId === agentId) standing.set(pin.id, pin);
+    for (const pin of pinned) standing.set(pin.id, pin);
     const evicted = overCap([...standing.values()]);
 
     yield* held.rows.answer(
