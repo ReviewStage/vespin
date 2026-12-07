@@ -84,7 +84,7 @@ const MAC_APP_WORDS = {
   PURPOSE:
     "Agents can then run commands, use apps, and start Claude Code or Codex on your Mac, but only as you allow. Without it, agents still run in the cloud.",
   DOWNLOAD: "Download for Mac",
-  REQUIRES: "macOS 14 or later. Open it and sign in with this account.",
+  REQUIRES: "Apple silicon, macOS 14 or later. Open it and sign in with this account.",
 } as const;
 
 const NAMES_LISTED = new Intl.ListFormat("en", { type: "conjunction" });

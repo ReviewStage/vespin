@@ -53,7 +53,7 @@ describe("setupStepsOn", () => {
       const last: SetupPlace = { audience, at: steps.length - 1 };
 
       expect(steps.at(-1)).toBe(SETUP_STEP.MAC);
-      expect(steps.slice(0, -1)).toEqual(setupStepsOn(audience, SETUP_SURFACE.ELSEWHERE));
+      expect(steps.slice(0, -1)).toEqual(setupSteps(audience));
       expect(steps[setupAtOf(last, SETUP_SURFACE.MAC_BROWSER)]).toBe(SETUP_STEP.MAC);
     },
   );
