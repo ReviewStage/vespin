@@ -243,7 +243,15 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
     const attempt = Effect.gen(function* () {
       const sealed = yield* firstRead(seal(false));
 
-      if ("failure" in sealed) return yield* Effect.fail(sealed);
+      if ("failure" in sealed) {
+        if (!sealed.gone && !entry.recorded && syncs()) {
+          entry.recorded = true;
+          entry.ask();
+        }
+
+        return yield* Effect.fail(sealed);
+      }
+
       entry.seen = true;
 
       if (isGone(held.rowsOf(taskId))) {
@@ -324,7 +332,11 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
         yield* followRecord(
           taskId,
           entry,
-          Effect.suspend(() => (entry.seen ? foundGone(taskId, entry, answers) : Effect.void)),
+          Effect.suspend(() =>
+            entry.seen || (syncs() && answers.kept())
+              ? foundGone(taskId, entry, answers)
+              : Effect.void,
+          ),
         );
 
         return yield* Effect.never;

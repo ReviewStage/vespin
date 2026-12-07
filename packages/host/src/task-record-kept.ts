@@ -1,5 +1,6 @@
 import { type Task, taskSchema } from "@repo/features/task-wire";
 import type { HeldTask } from "@repo/features/tasks-view";
+import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import {
   type EntityPool,
   ephemeral,
@@ -10,7 +11,7 @@ import {
   rowOf,
 } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
-import { Effect, Schema, Scope, Semaphore } from "effect";
+import { Cause, Effect, Schema, Scope, Semaphore } from "effect";
 import type { HeldKeeping, HeldKept } from "./held-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
@@ -23,9 +24,25 @@ const TASK_RECORD: RowKind<Task, never> = {
 
 const isTask = Schema.is(taskSchema);
 
+const POOLED_UNREAD = "host.taskRecord.pooledUnread";
+
 interface Stood {
   readonly collection: RowCollection<Task, string>;
   readonly rows: HeldRows<Task>;
+}
+
+function orElse<Value>(
+  pooled: Effect.Effect<Value>,
+  beside: Effect.Effect<Value>,
+): Effect.Effect<Value> {
+  return Effect.catchCause(pooled, (cause) =>
+    Cause.hasInterruptsOnly(cause)
+      ? Effect.failCause(cause)
+      : Effect.andThen(
+          reportUnexpected(POOLED_UNREAD, { cause: failureKind(Cause.squash(cause)) }),
+          beside,
+        ),
+  );
 }
 
 function loadedFromDisk(
@@ -90,34 +107,46 @@ export function pooledDescriptions(
       Effect.gen(function* () {
         const { collection } = yield* standing;
 
-        const found =
-          pool.row(TASK_RECORD, taskId) ??
-          (onDisk() ? yield* loadedFromDisk(collection, taskId) : undefined);
+        if (!onDisk()) return undefined;
+        const found = pool.row(TASK_RECORD, taskId) ?? (yield* loadedFromDisk(collection, taskId));
 
-        return found !== undefined && isTask(found) ? found : undefined;
+        return isTask(found) ? found : undefined;
       });
+
+    const besideLoaded = (taskId: string) => kept?.loaded(taskId) ?? Effect.undefined;
+    const besideKept = (taskId: string, held: HeldTask) => kept?.keep(taskId, held) ?? Effect.void;
 
     return {
       loaded: (taskId) =>
-        Effect.flatMap(pooled(taskId), (task) =>
-          task !== undefined
-            ? Effect.succeed({ task })
-            : (kept?.loaded(taskId) ?? Effect.undefined),
+        orElse(
+          Effect.flatMap(pooled(taskId), (task) =>
+            task !== undefined ? Effect.succeed({ task }) : besideLoaded(taskId),
+          ),
+          besideLoaded(taskId),
         ),
       keep: (taskId, held) =>
-        Effect.gen(function* () {
-          if (!("task" in held)) return;
-          const { rows } = yield* standing;
-          yield* rows.answer([held.task], { gone: [] });
+        orElse(
+          Effect.gen(function* () {
+            if (!("task" in held)) return;
+            const { rows } = yield* standing;
 
-          if (!onDisk()) yield* kept?.keep(taskId, held) ?? Effect.void;
-        }),
+            if (!onDisk()) return yield* besideKept(taskId, held);
+            yield* rows.answer([held.task], { gone: [] });
+          }),
+          besideKept(taskId, held),
+        ),
       forget: (taskId) =>
-        Effect.gen(function* () {
-          const { rows } = yield* standing;
-          yield* rows.answer([], { gone: [taskId] });
-          yield* kept?.forget(taskId) ?? Effect.void;
-        }),
+        Effect.andThen(
+          orElse(
+            Effect.gen(function* () {
+              const { rows } = yield* standing;
+
+              if (onDisk()) yield* rows.answer([], { gone: [taskId] });
+            }),
+            Effect.void,
+          ),
+          kept?.forget(taskId) ?? Effect.void,
+        ),
     };
   });
 }

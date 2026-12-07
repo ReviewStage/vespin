@@ -26,12 +26,15 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool } from "@repo/sync";
 import { Deferred, Duration, Effect, Exit, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { afterEach, vi } from "vitest";
 import { type AppDescriptionComments, type AppState, AT_HEAD, NO_REPOSITORY } from "./app-state.js";
 import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import { localCopy } from "./local-copy.js";
+import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
+import { SWITCHED_KINDS, SWITCHED_STORED } from "./sync-switches.js";
 import { PLAN } from "./task-list-collections.js";
 import { localPlatform, localStore } from "./testing/local-store.js";
 import { memoryKept } from "./testing/memory-kept.js";
@@ -644,8 +647,139 @@ it.effect("a read answering an older save than the held description lands nothin
   }),
 );
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const SYNCED_PLATFORM = Layer.mergeAll(
+  NodeFileSystem.layer,
+  NodePath.layer,
+  Layer.effect(
+    LocalDatabaseDriver,
+    Effect.gen(function* () {
+      const driver = yield* LocalDatabaseDriver;
+      const { collections } = driver;
+      assert.ok(collections);
+
+      return { ...driver, collections: { ...collections, kept: SWITCHED_KINDS } };
+    }),
+  ).pipe(Layer.provide(nodeSqliteDriverLayer)),
+);
+
+function syncedLaunch(directory: string, service: FakeService) {
+  return Effect.gen(function* () {
+    const quit = yield* Scope.make();
+    const { pool } = yield* Scope.provide(quit)(launchedOver(directory, "synced-key"));
+    const launch = yield* Scope.provide(quit)(subject(service, { pool, syncs: true }));
+
+    return { ...launch, pool, quit: Scope.close(quit, Exit.void) };
+  });
+}
+
+function keptAtItsSave(directory: string, service: FakeService) {
+  return Effect.gen(function* () {
+    const first = yield* syncedLaunch(directory, service);
+    yield* first.openTask(INVITES);
+    yield* followSettled;
+    yield* TestClock.adjust(Duration.minutes(1));
+    yield* followSettled;
+    yield* first.quit;
+  });
+}
+
+const descriptionOpens = (service: FakeService) =>
+  service.reads.filter((read) => read === `open:${INVITES}`).length;
+
 it.effect(
-  "with the tasks family synced, a description the device kept at its record's save opens with no read of the service",
+  "with the tasks family synced, a description the device kept at its record's save opens after a relaunch with no read of the service",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-synced-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      service.recordLives[INVITES] = polledRecord(service, INVITES);
+      yield* keptAtItsSave(directory, service);
+      const opened = descriptionOpens(service);
+
+      const after = yield* syncedLaunch(directory, service);
+      yield* after.holdDescription(INVITES);
+      yield* followSettled;
+
+      assert.equal(descriptionOpens(service), opened, "the kept description was not read again");
+      assert.equal(after.description(INVITES)?.description.body, INVITES_TEXT);
+      assert.notEqual(after.held(INVITES)?.kept, true, "the record confirmed it live");
+      yield* after.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "with the tasks family synced, a kept description is let go when its record's first answer is that the task is gone",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-synced-gone-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const record = polledRecord(service, INVITES);
+      service.recordLives[INVITES] = record;
+      yield* keptAtItsSave(directory, service);
+      service.tasks = [];
+      record.refuse(NOT_FOUND_LIVE);
+
+      const after = yield* syncedLaunch(directory, service);
+      yield* after.holdDescription(INVITES);
+      yield* followSettled;
+
+      assert.deepEqual(after.held(INVITES)?.rows, { gone: true });
+      yield* after.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "with the tasks family synced, a kept description whose record does not answer is read from the service",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-synced-unanswered-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      service.recordLives[INVITES] = polledRecord(service, INVITES);
+      yield* keptAtItsSave(directory, service);
+      delete service.recordLives[INVITES];
+      const opened = descriptionOpens(service);
+
+      const after = yield* syncedLaunch(directory, service);
+      yield* after.holdDescription(INVITES);
+      yield* followSettled;
+
+      assert.equal(descriptionOpens(service), opened + 1);
+      assert.notEqual(after.held(INVITES)?.kept, true, "the read confirmed it live");
+      yield* after.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "with the tasks family synced, a description whose kept collection fails to load is read from the service",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-synced-unloaded-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      service.recordLives[INVITES] = polledRecord(service, INVITES);
+      yield* keptAtItsSave(directory, service);
+
+      const after = yield* syncedLaunch(directory, service);
+      const { collection } = after.pool;
+
+      vi.spyOn(after.pool, "collection").mockImplementation((kind) =>
+        kind.stored?.name === SWITCHED_STORED.TASK_RECORD.name
+          ? Effect.die(new Error("The kept collection did not open."))
+          : collection(kind),
+      );
+      yield* after.holdDescription(INVITES);
+      yield* followSettled;
+
+      assert.equal(after.description(INVITES)?.description.body, INVITES_TEXT);
+      yield* after.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "with the tasks family synced on a device that keeps nothing on disk, a description is read again for the next account",
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
@@ -656,16 +790,13 @@ it.effect(
       yield* followSettled;
       yield* TestClock.adjust(Duration.minutes(1));
       yield* followSettled;
-      const opens = () => service.reads.filter((read) => read === `open:${INVITES}`).length;
-      const opened = opens();
+      const opened = descriptionOpens(service);
 
-      const reopened = yield* subject(service, { pool, syncs: true });
-      yield* reopened.holdDescription(INVITES);
+      const next = yield* subject(service, { pool, syncs: true, accountId: () => "user-sam" });
+      yield* next.holdDescription(INVITES);
       yield* followSettled;
 
-      assert.equal(opens(), opened, "the kept description was not read again");
-      assert.equal(reopened.description(INVITES)?.description.body, INVITES_TEXT);
-      assert.notEqual(reopened.held(INVITES)?.kept, true, "the record confirmed it live");
+      assert.equal(descriptionOpens(service), opened + 1);
     }),
 );
 
