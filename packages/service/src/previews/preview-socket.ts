@@ -167,7 +167,8 @@ const passedThrough = (
       if (head.length > 0) through.write(head);
       through.on("error", () => socket.destroy());
       through.on("close", () => {
-        if (!through.readableEnded) socket.destroy();
+        if (!through.readableEnded || socket.writableFinished) socket.destroy();
+        else socket.once("finish", () => socket.destroy());
         end();
       });
       socket.on("close", () => through.destroy());
