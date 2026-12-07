@@ -41,6 +41,13 @@ export const GLYPH_GAP = {
   MESSAGE: SPACE.S3,
 } as const;
 
+export const CARD_SIZE = {
+  RADIUS: RADIUS.M,
+  EDGE: 1,
+  PADDING: SPACE.S3,
+  GAP: SPACE.S2,
+} as const;
+
 export const READING_WIDTH = 720;
 
 export const MARK_SIZE = {

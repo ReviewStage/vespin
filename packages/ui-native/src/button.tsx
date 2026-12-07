@@ -62,13 +62,21 @@ import {
 } from "./marks.js";
 import { ROW_ACTION_TONE } from "./row-menu-model.js";
 import { Text } from "./text.js";
-import { type BrandColors, type StatusTone, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { type BrandColors, clearOf, type StatusTone, useColors } from "./tokens/colors.js";
+import {
+  CARD_SIZE,
+  GLYPH_GAP,
+  MARK_SIZE,
+  PRESS_SIZE,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 export const BUTTON_LOOK = {
   PROMINENT: "borderedProminent",
   BORDERED: "bordered",
+  OUTLINED: "outlined",
   PLAIN: "borderless",
   GLASS: "glass",
   GLASS_PROMINENT: "glassProminent",
@@ -123,6 +131,32 @@ const FILLED_LOOKS: ReadonlySet<ButtonLook> = new Set([
   BUTTON_LOOK.GLASS_PROMINENT,
 ]);
 
+function outlinedModifiers(colors: BrandColors, accent: boolean) {
+  return [
+    buttonStyle(BUTTON_LOOK.BORDERED),
+    SwiftModifiers.buttonBorderShape("capsule"),
+    tint(clearOf(colors.SURFACE)),
+    foregroundStyle(accent ? colors.TEXT : colors.DANGER_TEXT),
+    background(colors.SURFACE, SwiftModifiers.shapes.capsule()),
+    strokeBorder({
+      content: colors.CHIP_EDGE_STRONG,
+      // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+      shape: "capsule",
+      style: { lineWidth: CARD_SIZE.EDGE },
+    }),
+  ];
+}
+
+function lookModifiers(look: ButtonLook, colors: BrandColors, accent: boolean, filled: boolean) {
+  if (look === BUTTON_LOOK.OUTLINED) return outlinedModifiers(colors, accent);
+
+  return [
+    buttonStyle(look),
+    ...(accent ? [tint(filled ? colors.ACCENT : colors.TEXT)] : []),
+    ...(filled ? [foregroundStyle(colors.ON_ACCENT)] : []),
+  ];
+}
+
 export function Button(props: ButtonProps) {
   const { label, symbol, look = BUTTON_LOOK.PROMINENT, size = BUTTON_SIZE.REGULAR } = props;
   const colors = useColors();
@@ -141,11 +175,9 @@ export function Button(props: ButtonProps) {
       role={props.destructive === true ? "destructive" : "default"}
       onPress={props.onPress}
       modifiers={[
-        buttonStyle(look),
+        ...lookModifiers(look, colors, accent, filled),
         controlSize(size),
         ...(size === BUTTON_SIZE.SMALL ? [SwiftModifiers.buttonBorderShape("capsule")] : []),
-        ...(accent ? [tint(filled ? colors.ACCENT : colors.TEXT)] : []),
-        ...(filled ? [foregroundStyle(colors.ON_ACCENT)] : []),
         disabledModifier(props.disabled === true),
         ...(props.selected === true ? [accessibilityAddTraits(["isSelected"])] : []),
       ]}

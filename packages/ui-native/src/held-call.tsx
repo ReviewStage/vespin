@@ -19,7 +19,7 @@ import { GLYPH, glyphImage } from "./glyph.js";
 import { askForWords, WORDS_KIND } from "./system-asks.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 export const HELD_ANSWER = {
@@ -80,14 +80,14 @@ function ApprovalPresses({
       <Button
         key={deny}
         label={deny}
-        look={BUTTON_LOOK.BORDERED}
+        look={BUTTON_LOOK.OUTLINED}
         disabled={out}
         onPress={() => askWhyDenied(onAnswer)}
       />
       <Button
         key={always}
         label={always}
-        look={BUTTON_LOOK.BORDERED}
+        look={BUTTON_LOOK.OUTLINED}
         disabled={out}
         onPress={() => onAnswer(HELD_ANSWER.ALLOW_FOR_AGENT)}
       />
@@ -105,7 +105,7 @@ function ApprovalPresses({
       {presses}
     </VStack>
   ) : (
-    <HStack spacing={SPACE_OFF_GRID.S2_5}>{presses}</HStack>
+    <HStack spacing={SPACE.S2}>{presses}</HStack>
   );
 
   if (command === undefined) return row;
@@ -177,7 +177,7 @@ export function HeldCallBanner({
 
   return (
     <VStack alignment="leading" spacing={SPACE.S2}>
-      <HStack spacing={SPACE_OFF_GRID.S2_5}>
+      <HStack spacing={GLYPH_GAP.ROW}>
         <Image
           {...glyphImage(GLYPH.ASK_FIRST)}
           size={hand}
