@@ -5,15 +5,20 @@ import { type InboxRow, inboxDigestThread } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
   FEED_ENTRY,
+  FEED_NEED,
   FEED_NEED_WORDS,
   FEED_SETTLE,
   type FeedManagerThread,
+  type FeedNeed,
   type FeedTaskThread,
   feedEntryMark,
   feedEntryRead,
   feedEntryTitle,
   feedReminderMark,
   INBOX_FEED_WORDS,
+  itemMessageReminder,
+  type MessageReminder,
+  threadMessageReminder,
   threadReminderDue,
 } from "@repo/features/inbox-feed-model";
 import {
@@ -59,6 +64,7 @@ import {
   type FeedSwipes,
   feedFootOf,
   GLYPH,
+  type MessageReminded,
   ROW_ACTION_TONE,
   type RowAction,
 } from "@repo/ui-native";
@@ -265,6 +271,31 @@ function feedStanding(entry: PhoneFeedEntry, doors: FeedDoors): FeedCardStanding
   return { status, label, settled, onPress: doors.settle(entry)?.onPress };
 }
 
+function heldReminded(
+  reminders: HeldReminders,
+  key: string,
+  standing: MessageReminder | undefined,
+  stands: boolean,
+  onRemove: (() => void) | undefined,
+): MessageReminded | undefined {
+  const held = reminders.held(key, true, standing, stands);
+
+  if (standing?.due === true) return { at: standing.at, onRemove };
+
+  return held === undefined ? undefined : { at: held.at };
+}
+
+function needWords(
+  entry: { readonly need?: FeedNeed | undefined },
+  reminder: MessageReminded | undefined,
+): string | undefined {
+  if (entry.need === undefined) return undefined;
+
+  return entry.need === FEED_NEED.REMINDER && reminder !== undefined
+    ? undefined
+    : FEED_NEED_WORDS[entry.need];
+}
+
 function lettingGo<Action extends { readonly onPress: () => void }>(
   reminders: HeldReminders,
   key: string,
@@ -315,7 +346,7 @@ function itemLatest(
         }
       : { name: writer.name, agent: false, id: writer.userId, picture: pictureOf(writer.userId) },
     at: newest.at,
-    words: newest.words,
+    words: newest.words.trim().length === 0 ? (newest.stamp?.words ?? "") : newest.words,
     files: newest.media.length,
   };
 }
@@ -354,6 +385,15 @@ function TaskThreadCard({
     [entry.due, doors.remind, doors.reminders, item],
   );
 
+  const reminder =
+    heldReminded(
+      doors.reminders,
+      item.id,
+      itemMessageReminder(item, Date.now(), entry.dueAt),
+      item.remindAt !== undefined || entry.dueAt !== undefined,
+      removeDue?.onPress,
+    ) ?? feedReminderMark(entry, removeDue?.onPress);
+
   return (
     <FeedCard
       title={cardTitle(item.title, links)}
@@ -361,8 +401,8 @@ function TaskThreadCard({
       mark={holderMark(holder)}
       standing={feedStanding(entry, doors)}
       unread={entry.unread}
-      need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
-      reminder={feedReminderMark(entry, removeDue?.onPress)}
+      need={needWords(entry, reminder)}
+      reminder={reminder}
       latest={latest}
       onInView={doors.inView(entry.key)}
       onOpenThread={open}
@@ -464,13 +504,16 @@ function ManagerThreadCard({
     );
 
     const sent = going.at(-1);
+    const writer = { name, face: thread.managerFace };
+    const landedNewest = chatLatest(thread.replies.at(-1) ?? thread.root, writer, pictureOf);
 
-    const chatNewest =
+    const pending =
       sent === undefined
-        ? (thread.replies.at(-1) ?? thread.root)
-        : sendingMessage(sent, agentId, readerId, memberOf);
+        ? undefined
+        : chatLatest(sendingMessage(sent, agentId, readerId, memberOf), writer, pictureOf);
 
-    const fromChat = chatLatest(chatNewest, { name, face: thread.managerFace }, pictureOf);
+    const fromChat =
+      pending === undefined || pending.at <= landedNewest.at ? landedNewest : pending;
 
     return asks
       .flatMap(({ item }) => {
@@ -502,6 +545,29 @@ function ManagerThreadCard({
       )
     : undefined;
 
+  const now = Date.now();
+
+  const askReminders = asks.map(({ item }) =>
+    heldReminded(
+      doors.reminders,
+      item.id,
+      itemMessageReminder(item, now),
+      item.remindAt !== undefined,
+      lettingGo(doors.reminders, item.id, doors.remind.removeDue({ itemIds: [item.id] }))?.onPress,
+    ),
+  );
+
+  const reminder =
+    heldReminded(
+      doors.reminders,
+      entry.key,
+      threadMessageReminder(thread, now),
+      thread.remindAt !== null && thread.remindAt > now,
+      removeDue?.onPress,
+    ) ??
+    askReminders.find((each) => each !== undefined) ??
+    feedReminderMark(entry, removeDue?.onPress);
+
   const asking = asks.findLast(({ item }) => rowAsk(item, readerId) !== undefined);
   const elsewhere = useThreadBoxClaimed(agentId, rootId);
 
@@ -512,8 +578,8 @@ function ManagerThreadCard({
       mark={{ face: thread.managerFace ?? undefined }}
       standing={feedStanding(entry, doors)}
       unread={entry.unread}
-      need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
-      reminder={feedReminderMark(entry, removeDue?.onPress)}
+      need={needWords(entry, reminder)}
+      reminder={reminder}
       latest={latest}
       onInView={doors.inView(entry.key)}
       onOpenThread={open}

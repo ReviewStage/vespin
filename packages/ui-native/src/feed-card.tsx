@@ -650,7 +650,9 @@ export type FeedLatest = Pick<ThreadMessage, "writer" | "at" | "words"> & {
 function latestPreview(latest: FeedLatest | undefined, title: string): string | undefined {
   if (latest === undefined) return undefined;
   const said = plainWords(latest.words);
-  const after = said.startsWith(title) ? said.slice(title.length).trim() : said;
+
+  const after =
+    said === title ? "" : said.startsWith(`${title} `) ? said.slice(title.length).trim() : said;
 
   if (after.length > 0 || latest.files === 0) return after;
 
@@ -685,8 +687,7 @@ export function FeedCard({
   const viewed = useInViewModifiers(onInView);
   const row = useRecycledRow();
   const preview = latestPreview(latest, title);
-  const shownNeed = reminder === undefined ? need : undefined;
-  const settled = shownNeed === undefined ? standing?.settled : undefined;
+  const settled = need === undefined ? standing?.settled : undefined;
 
   const reminded =
     reminder === undefined ? null : (
@@ -713,11 +714,11 @@ export function FeedCard({
       title={title}
       at={latest?.at}
       unread={unread}
-      context={<FeedContext place={place} mark={mark} need={shownNeed} settled={settled} />}
+      context={<FeedContext place={place} mark={mark} need={need} settled={settled} />}
       preview={preview}
       heard={summaryHeard([
         unread ? UNREAD_WORDS : undefined,
-        shownNeed ?? settled,
+        need ?? settled,
         place,
         latest === undefined ? undefined : `${latest.writer.name}: ${preview ?? ""}`,
         latest === undefined ? undefined : sinceHeard(latest.at, Date.now()),
