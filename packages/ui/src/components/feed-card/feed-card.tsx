@@ -154,8 +154,20 @@ function FeedCardFrame({
   );
 }
 
+function FeedCardTitle({ title }: { title: string }): React.JSX.Element {
+  return (
+    <>
+      <span className="text-muted-foreground" aria-hidden="true">
+        ·
+      </span>
+      <span className="ui-feed-card-title min-w-0 truncate text-foreground">{title}</span>
+    </>
+  );
+}
+
 export function FeedCard({
   place,
+  title,
   glyph,
   onOpenPlace,
   unread = false,
@@ -168,6 +180,7 @@ export function FeedCard({
   children,
 }: {
   place: string;
+  title?: string | undefined;
   glyph?: ReactNode;
   onOpenPlace: () => void;
   unread?: boolean | undefined;
@@ -199,14 +212,23 @@ export function FeedCard({
           <span
             className={`ui-feed-card-place flex min-w-0 flex-1 items-center gap-icon-gap-compact text-caption ${unread ? "font-ui-semibold" : ""}`}
           >
-            <InlineRef
-              look={INLINE_REF_LOOK.WASH}
-              fit={INLINE_REF_FIT.LINE}
-              glyph={glyph}
-              label={place}
-              onPress={onOpenPlace}
-              hint={false}
-            />
+            <span
+              className={
+                title === undefined
+                  ? "contents"
+                  : "ui-feed-card-place-ref flex min-w-0 max-w-1/2 flex-none items-center"
+              }
+            >
+              <InlineRef
+                look={INLINE_REF_LOOK.WASH}
+                fit={INLINE_REF_FIT.LINE}
+                glyph={glyph}
+                label={place}
+                onPress={onOpenPlace}
+                hint={false}
+              />
+            </span>
+            {title === undefined ? null : <FeedCardTitle title={title} />}
             {reminder === undefined ? null : (
               <>
                 <span className="text-muted-foreground" aria-hidden="true">

@@ -10,10 +10,13 @@ import {
   type FeedNeed,
   type FeedTaskThread,
   feedEntryHandling,
+  feedEntryTitle,
   feedFresh,
   feedLay,
 } from "./inbox-feed-model.js";
 import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
@@ -166,35 +169,56 @@ test("the replies counted new on a card are those someone else sent since the fe
   );
 });
 
+const ASK_MESSAGE: InboxMessage = {
+  ...message("0", 5, false),
+  ask: { type: INBOX_ASK.DO, steps: ["Rotate the keys."], status: INBOX_ASK_STATUS.OPEN },
+};
+
 test.each([
-  { settled: { status: INBOX_STATUS.OPEN }, handling: { handling: FEED_HANDLING.OPEN } },
+  {
+    settled: { status: INBOX_STATUS.OPEN },
+    asked: true,
+    handling: { handling: FEED_HANDLING.OPEN, asked: true },
+  },
+  {
+    settled: { status: INBOX_STATUS.OPEN },
+    asked: false,
+    handling: { handling: FEED_HANDLING.OPEN, asked: false },
+  },
   {
     settled: { status: INBOX_STATUS.ANSWERED },
+    asked: true,
     handling: { handling: FEED_HANDLING.HANDLED, settled: "Answered" },
   },
   {
     settled: { status: INBOX_STATUS.CLOSED },
+    asked: true,
     handling: { handling: FEED_HANDLING.HANDLED, settled: "Resolved" },
   },
   {
+    settled: { status: INBOX_STATUS.CLOSED },
+    asked: false,
+    handling: { handling: FEED_HANDLING.HANDLED, settled: "Done" },
+  },
+  {
     settled: { status: INBOX_STATUS.CLOSED, closedReason: "Fixed on main" },
+    asked: false,
     handling: { handling: FEED_HANDLING.WITHDRAWN, settled: "Withdrawn" },
   },
 ])(
-  "a card whose thread is $settled.status reads as $handling.handling",
-  ({ settled, handling }) => {
-    assert.deepEqual(
-      feedEntryHandling(taskThread([message("1", 10, false)], settled), READER, 100),
-      handling,
-    );
+  "a card whose thread is $settled.status, asked $asked, reads as $handling",
+  ({ settled, asked, handling }) => {
+    const thread = asked ? [ASK_MESSAGE, message("1", 10, false)] : [message("1", 10, false)];
+
+    assert.deepEqual(feedEntryHandling(taskThread(thread, settled), READER, 100), handling);
   },
 );
 
-test("a Manager's card whose asks were answered and resolved reads as answered, whichever came first", () => {
-  const resolved = taskThread([message("1", 10, false)], { status: INBOX_STATUS.CLOSED });
-  const answered = taskThread([message("2", 20, false)], { status: INBOX_STATUS.ANSWERED });
-
-  const manager: FeedManagerThread<undefined, InboxRow> = {
+function managerThread(
+  asks: readonly FeedTaskThread<undefined, InboxRow>[],
+  doneThrough: number | null = null,
+): FeedManagerThread<undefined, InboxRow> {
+  return {
     kind: FEED_ENTRY.MANAGER_THREAD,
     key: "manager-thread",
     activityAt: 20,
@@ -209,6 +233,7 @@ test("a Manager's card whose asks were answered and resolved reads as answered, 
       managerTitle: "Release manager",
       managerFace: null,
       lastActivityAt: 20,
+      doneThrough,
       unread: false,
       readThrough: null,
       markedUnread: false,
@@ -234,12 +259,43 @@ test("a Manager's card whose asks were answered and resolved reads as answered, 
       replies: [],
       askedEarlier: [],
     },
-    asks: [resolved, answered],
+    asks,
     dueAsks: [],
   };
+}
+
+test("a Manager's card whose asks were answered and resolved reads as answered, whichever came first", () => {
+  const resolved = taskThread([message("1", 10, false)], { status: INBOX_STATUS.CLOSED });
+  const answered = taskThread([message("2", 20, false)], { status: INBOX_STATUS.ANSWERED });
+
+  const manager = managerThread([resolved, answered]);
 
   assert.deepEqual(feedEntryHandling(manager, READER, 100), {
     handling: FEED_HANDLING.HANDLED,
     settled: "Answered",
   });
+});
+
+test("a Manager's card with no ask reads as done while no message is newer than the reader's mark", () => {
+  assert.deepEqual(feedEntryHandling(managerThread([]), READER, 100), {
+    handling: FEED_HANDLING.OPEN,
+    asked: false,
+  });
+  assert.deepEqual(feedEntryHandling(managerThread([], 20), READER, 100), {
+    handling: FEED_HANDLING.HANDLED,
+    settled: "Done",
+  });
+  assert.deepEqual(feedEntryHandling(managerThread([], 10), READER, 100), {
+    handling: FEED_HANDLING.OPEN,
+    asked: false,
+  });
+});
+
+test("a Manager's card is titled by its first ask, else by its first message's first line", () => {
+  const asked = taskThread([message("1", 10, false)]);
+
+  assert.deepEqual(
+    [feedEntryTitle(managerThread([asked])), feedEntryTitle(managerThread([]))],
+    ["A thread", "Two asks."],
+  );
 });

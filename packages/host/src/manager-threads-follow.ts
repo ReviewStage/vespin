@@ -46,6 +46,12 @@ export interface ThreadMarkPress {
   readonly unreadFrom?: { readonly messageId: string; readonly sentAt: number };
 }
 
+export interface ThreadDonePress {
+  readonly agentId: string;
+  readonly thread: string;
+  readonly done: boolean;
+}
+
 export interface ThreadReminderPress {
   readonly agentId: string;
   readonly thread: string;
@@ -381,6 +387,14 @@ function threadReminded(held: ThreadView, { until, messageId }: ThreadReminderPr
         remindThrough: held.lastActivityAt,
         remindMessageId: messageId ?? null,
       };
+}
+
+export function threadDoneChange(press: ThreadDonePress): ThreadsChange {
+  return (page) =>
+    withThread(page, press.agentId, press.thread, (held) => ({
+      ...held,
+      doneThrough: press.done ? held.lastActivityAt : null,
+    }));
 }
 
 export function heldManagerThreads(

@@ -11,11 +11,14 @@ import { INBOX_PREVIEW_TAIL, type InboxRow, inboxDigestThread } from "@repo/feat
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
   FEED_ENTRY,
+  FEED_HANDLING_STATUS,
   FEED_NEED_WORDS,
   type FeedManagerThread,
   type FeedTaskThread,
   type FeedThreadPlace,
+  feedEntryHandling,
   feedEntryRead,
+  feedEntryTitle,
   feedReminderMark,
   feedThreadPlace,
   INBOX_FEED_WORDS,
@@ -85,6 +88,7 @@ import {
   FEED_REPLIES_SHOWN,
   FeedAskFoot,
   FeedCard,
+  type FeedCardStanding,
   FeedList,
   type FeedListSection,
   FeedNotice,
@@ -151,6 +155,8 @@ const UNNAMED_MANAGER = "Manager";
 const UNLISTED_AGENT = "Agent";
 
 const MARK_REFUSED = "The thread wasn't marked.";
+
+const DONE_REFUSED = "The thread wasn't marked done.";
 
 type FeedAsking = FeedManagerThread<InboxAnyHolder, InboxRow>["asks"][number];
 
@@ -318,6 +324,21 @@ interface FeedDoors {
   readonly shownReplies: ShownHolds;
   readonly shownLines: ShownHolds;
   readonly reminders: HeldReminders;
+  readonly settle: FeedSettle;
+}
+
+type FeedSettle = (entry: PhoneFeedEntry) => RowAction | undefined;
+
+function feedStanding(entry: PhoneFeedEntry, doors: FeedDoors): FeedCardStanding | undefined {
+  const handling = feedEntryHandling(entry, doors.readerId, Date.now());
+
+  if (handling === undefined) return undefined;
+  const status = FEED_HANDLING_STATUS[handling.handling];
+
+  if ("settled" in handling) return { status, label: handling.settled, settled: handling.settled };
+  const settle = doors.settle(entry);
+
+  return { status, label: settle?.label ?? RESOLVE, onPress: settle?.onPress };
 }
 
 function lettingGo<Action extends { readonly onPress: () => void }>(
@@ -663,6 +684,8 @@ function TaskThreadCard({
     >
       <FeedCard
         place={holderName(holder)}
+        title={feedEntryTitle(entry)}
+        standing={feedStanding(entry, doors)}
         mark={holderMark(holder)}
         onOpenPlace={openPlace}
         unread={entry.unread}
@@ -1147,6 +1170,8 @@ function ManagerThreadCard({
     >
       <FeedCard
         place={name}
+        title={feedEntryTitle(entry)}
+        standing={feedStanding(entry, doors)}
         mark={{ face: thread.managerFace ?? undefined }}
         onOpenPlace={() => router.push(onOwnTab(iosAgentRoute(agentId)))}
         unread={entry.unread}
@@ -1228,34 +1253,89 @@ function itemsOf(entry: PhoneFeedEntry): readonly InboxRow[] {
   return feedEntryRead(entry).items;
 }
 
-function useFeedSwipes(): (entry: PhoneFeedEntry) => FeedSwipes {
-  const acts = useInboxActs();
+type MarkAgent = Parameters<ReturnType<typeof useHostActs>[typeof ACT_KIND.AGENTS_MARK_READ]>[0];
+
+function useMarkAgent(): (marked: MarkAgent) => void {
   const hostActs = useHostActs();
   const write = useWrite();
 
   return useCallback(
+    (marked: MarkAgent) => {
+      const send = () => hostActs[ACT_KIND.AGENTS_MARK_READ](marked);
+
+      const refused = (answer: Awaited<ReturnType<typeof send>>) =>
+        "failure" in answer ? MARK_REFUSED : undefined;
+
+      if (marked.thread === undefined) {
+        void write(send, { refused, retry: true });
+
+        return;
+      }
+
+      void write(send, {
+        refused,
+        retry: true,
+        subject: { kind: WRITE_SUBJECT.THREAD_READ, id: marked.thread },
+      });
+    },
+    [hostActs, write],
+  );
+}
+
+function useFeedSettle(readerId: string | undefined): FeedSettle {
+  const acts = useInboxActs();
+  const hostActs = useHostActs();
+  const write = useWrite();
+  const markAgent = useMarkAgent();
+
+  return useCallback(
     (entry: PhoneFeedEntry) => {
-      const markAgent = (
-        marked: Parameters<(typeof hostActs)[typeof ACT_KIND.AGENTS_MARK_READ]>[0],
-      ) => {
-        const send = () => hostActs[ACT_KIND.AGENTS_MARK_READ](marked);
+      const handling = feedEntryHandling(entry, readerId, Date.now());
 
-        const refused = (answer: Awaited<ReturnType<typeof send>>) =>
-          "failure" in answer ? MARK_REFUSED : undefined;
+      if (handling === undefined || "settled" in handling) return undefined;
+      const settle = { symbol: GLYPH.RESOLVED, tone: ROW_ACTION_TONE.DONE };
 
-        if (marked.thread === undefined) {
-          void write(send, { refused, retry: true });
+      if (entry.kind === FEED_ENTRY.MANAGER_THREAD && entry.asks.length === 0) {
+        const { agentId, rootId } = entry.thread;
 
-          return;
-        }
+        const send = () =>
+          hostActs[ACT_KIND.AGENTS_DONE_THREAD]({ agentId, thread: rootId, done: true });
 
-        void write(send, {
-          refused,
-          retry: true,
-          subject: { kind: WRITE_SUBJECT.THREAD_READ, id: marked.thread },
-        });
+        return {
+          ...settle,
+          label: INBOX_FEED_WORDS.MARK_DONE,
+          onPress: () => {
+            if (entry.unread) markAgent({ agentId, readMark: READ_MARK.READ, thread: rootId });
+            void write(send, {
+              refused: (answer) => ("failure" in answer ? DONE_REFUSED : undefined),
+              retry: true,
+              subject: { kind: WRITE_SUBJECT.THREAD_DONE, id: rootId },
+            });
+          },
+        };
+      }
+
+      const open = openItemsOf(entry);
+      const [only] = open;
+
+      if (only === undefined) return undefined;
+
+      return {
+        ...settle,
+        label: RESOLVE,
+        onPress: () => (open.length === 1 ? acts.resolve(only) : acts.resolveMany(open)),
       };
+    },
+    [readerId, acts, hostActs, write, markAgent],
+  );
+}
 
+function useFeedSwipes(settle: FeedSettle): (entry: PhoneFeedEntry) => FeedSwipes {
+  const acts = useInboxActs();
+  const markAgent = useMarkAgent();
+
+  return useCallback(
+    (entry: PhoneFeedEntry) => {
       const read = () => {
         acts.readEach(itemsOf(entry));
         clearDue(dueItemIds(entry), acts.remindMany);
@@ -1287,7 +1367,7 @@ function useFeedSwipes(): (entry: PhoneFeedEntry) => FeedSwipes {
             : undefined;
 
       const toggle = entry.unread ? read : unread;
-      const open = openItemsOf(entry);
+      const settled = settle(entry);
 
       return {
         leading:
@@ -1301,25 +1381,10 @@ function useFeedSwipes(): (entry: PhoneFeedEntry) => FeedSwipes {
                   onPress: toggle,
                 },
               ],
-        trailing:
-          open.length === 0
-            ? []
-            : [
-                {
-                  label: RESOLVE,
-                  symbol: GLYPH.RESOLVED,
-                  tone: ROW_ACTION_TONE.DONE,
-                  onPress: () => {
-                    const [only] = open;
-
-                    if (open.length === 1 && only !== undefined) acts.resolve(only);
-                    else acts.resolveMany(open);
-                  },
-                },
-              ],
+        trailing: settled === undefined ? [] : [settled],
       };
     },
-    [acts, hostActs, write],
+    [acts, markAgent, settle],
   );
 }
 
@@ -1363,7 +1428,8 @@ export function InboxFeedList({
 }) {
   const pictureOf = useMemberPictures();
   const writerOpen = useWriterOpen();
-  const swipesOf = useFeedSwipes();
+  const settle = useFeedSettle(readerId);
+  const swipesOf = useFeedSwipes(settle);
   const openLink = useOpenLink(workspaceId);
   const drawing = useMemo(() => ({ onOpenLink: openLink }), [openLink]);
   const entries = useMemo(() => sections.flatMap((section) => section.entries), [sections]);
@@ -1400,6 +1466,7 @@ export function InboxFeedList({
           reminders,
           shownReplies,
           shownLines,
+          settle,
         }}
       />
     ),
@@ -1416,6 +1483,7 @@ export function InboxFeedList({
       reminders,
       shownReplies,
       shownLines,
+      settle,
     ],
   );
 

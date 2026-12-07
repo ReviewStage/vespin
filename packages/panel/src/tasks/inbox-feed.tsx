@@ -8,6 +8,7 @@ import {
   earlierRepliesWords,
   FEED_ENTRY,
   FEED_HANDLING,
+  FEED_HANDLING_STATUS,
   FEED_NEED_WORDS,
   FEED_NOTHING_LAID,
   FEED_SECTION,
@@ -15,7 +16,6 @@ import {
   type FeedAgentFailed,
   type FeedEntry,
   type FeedFresh,
-  type FeedHandling,
   type FeedLaid,
   type FeedLaidOut,
   type FeedManagerThread,
@@ -26,6 +26,7 @@ import {
   feedEntryHandled,
   feedEntryHandling,
   feedEntryRead,
+  feedEntryTitle,
   feedFresh,
   feedLay,
   feedNeedsYouCount,
@@ -103,7 +104,6 @@ import {
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type ShownHolds, type ShownReply, shownHolds } from "@repo/features/shown-replies-model";
-import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
 import { readFailedWords, readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
@@ -181,6 +181,7 @@ import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { useFindOpen, useFindWait } from "../find-in-tab.js";
 import { managerChatQuery } from "../live-reads.js";
+import { useMutationCalls } from "../mutation-calls.js";
 import { centerWithin, topWithin } from "../scroll-within.js";
 import {
   useFailedAgents,
@@ -189,6 +190,8 @@ import {
   useTaskListRow,
 } from "../task-list-collections.js";
 import { showToast } from "../toast.js";
+import { toastChip } from "../toast-chip.js";
+import { pressTakeBack, type TakeBackWrite } from "../undo-stack.js";
 import { useWindowReturned } from "../use-page-visible.js";
 import { agentName } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
@@ -266,6 +269,8 @@ const FEED_WORDS = {
   READING: readingWords("your inbox"),
   MARK_REFUSED: "Couldn't mark the thread. Try again.",
   REMIND_REFUSED: "Couldn't set the thread's reminder. Try again.",
+  DONE_REFUSED: "Couldn't mark the thread done. Try again.",
+  UNDONE_REFUSED: "Couldn't reopen the thread. Try again.",
   OLDER_NOT_READ: readFailedWords("your earlier Manager threads"),
   EARLIER_MESSAGES: INBOX_EARLIER_WORDS.EARLIER_MESSAGES,
   READING_EARLIER: INBOX_EARLIER_WORDS.READING_EARLIER,
@@ -309,7 +314,44 @@ interface FeedActs {
     readonly until: number | null;
     readonly messageId?: string;
   }) => void;
+  readonly doneThread: (press: ThreadDonePress) => void;
 }
+
+interface ThreadDonePress {
+  readonly agentId: string;
+  readonly thread: string;
+  readonly title: string;
+}
+
+type DoneThreadAnswer = ActResult<typeof ACT_KIND.AGENTS_DONE_THREAD>;
+
+interface DoneThreadDoors {
+  readonly done: (input: {
+    readonly agentId: string;
+    readonly thread: string;
+    readonly done: boolean;
+  }) => Promise<DoneThreadAnswer>;
+}
+
+function doneRefusal(words: string, answer: DoneThreadAnswer) {
+  return "failure" in answer
+    ? { words, failure: { surface: FAILURE_SURFACE.ACT, cause: answer } }
+    : undefined;
+}
+
+const DONE_WRITE = {
+  words: () => FEED_WORDS.MARKED_DONE,
+  chip: ({ title }) => toastChip(ENTITY_KIND.INBOX_ITEM, title),
+  unmasked: () => true,
+  act: ({ done }, { agentId, thread }) => done({ agentId, thread, done: true }),
+  undo: ({ done }, { agentId, thread }) => done({ agentId, thread, done: false }),
+  refused: (_, answer) => {
+    const refusal = doneRefusal(FEED_WORDS.DONE_REFUSED, answer);
+
+    return refusal === undefined ? undefined : { ...refusal, whole: true };
+  },
+  unheld: (_, answer) => doneRefusal(FEED_WORDS.UNDONE_REFUSED, answer),
+} satisfies TakeBackWrite<DoneThreadDoors, ThreadDonePress, DoneThreadAnswer, DoneThreadAnswer>;
 
 type ThreadWriteAnswer =
   | ActResult<typeof ACT_KIND.AGENTS_MARK_READ>
@@ -343,6 +385,7 @@ function useFeedActs(marks: InboxReadMarks): FeedActs {
   });
 
   const { mutate: remind } = useMutation(actMutation(ACT_KIND.AGENTS_INBOX_REMIND));
+  const { mutateAsync: done } = useMutationCalls(actMutation(ACT_KIND.AGENTS_DONE_THREAD));
 
   return useMemo(
     () => ({
@@ -350,8 +393,9 @@ function useFeedActs(marks: InboxReadMarks): FeedActs {
       markAgent: (input) => markAgent(input),
       letGo: (itemId, dueAt) => remind({ itemId, until: null, dueAt }),
       remindThread: (input) => remindThread(input),
+      doneThread: (press) => void pressTakeBack(DONE_WRITE, { done }, press),
     }),
-    [marks, markAgent, remind, remindThread],
+    [marks, markAgent, remind, remindThread, done],
   );
 }
 
@@ -721,14 +765,6 @@ interface CardDoors {
   readonly onViewThread: ((viewed: ViewedThread) => void) | undefined;
 }
 
-const HANDLING_MARK = {
-  [FEED_HANDLING.NEEDS_YOU]: TASK_STATUS.TODO,
-  [FEED_HANDLING.WAITING]: TASK_STATUS.IN_PROGRESS,
-  [FEED_HANDLING.OPEN]: TASK_STATUS.TODO,
-  [FEED_HANDLING.HANDLED]: TASK_STATUS.DONE,
-  [FEED_HANDLING.WITHDRAWN]: TASK_STATUS.CANCELED,
-} as const satisfies Record<FeedHandling, TaskStatus>;
-
 interface CardFolds {
   readonly chosen: Store<ReadonlyMap<string, boolean>>;
   readonly onChoose: (key: string, open: boolean) => void;
@@ -758,6 +794,17 @@ function settleEntry(
   acts: FeedActs,
   resolve: InboxResolver,
 ): void {
+  if (entry.kind === FEED_ENTRY.MANAGER_THREAD && entry.asks.length === 0) {
+    readEntry(entry, acts);
+    acts.doneThread({
+      agentId: entry.thread.agentId,
+      thread: entry.thread.rootId,
+      title: feedEntryTitle(entry) ?? "",
+    });
+
+    return;
+  }
+
   const open = resolvedItems(entry).filter((item) => item.status === INBOX_STATUS.OPEN);
   const closing = new Set(open.map((item) => item.id));
 
@@ -786,7 +833,7 @@ function useCardStanding(
   const handling = feedEntryHandling(entry, tasks.me, now);
 
   if (handling === undefined) return {};
-  const status = HANDLING_MARK[handling.handling];
+  const status = FEED_HANDLING_STATUS[handling.handling];
 
   if ("settled" in handling) {
     return {
@@ -801,7 +848,10 @@ function useCardStanding(
   return {
     standing: {
       status,
-      label: RESOLVE,
+      label:
+        handling.handling === FEED_HANDLING.OPEN && !handling.asked
+          ? FEED_WORDS.MARK_DONE
+          : RESOLVE,
       press: {
         onPress: () => settleEntry(entry, acts, resolve),
         command: APP_COMMAND.RESOLVE,
@@ -1349,6 +1399,7 @@ function TaskThreadCard({
     <FeedCard
       current={current}
       place={place}
+      title={feedEntryTitle(entry)}
       glyph={<PlaceMark entity={holderEntity(holder, entry.item.agentId)} name={place} />}
       onOpenPlace={openPlace}
       unread={entry.unread}
@@ -1906,6 +1957,7 @@ function ManagerThreadCard({
     <FeedCard
       current={current}
       place={place}
+      title={feedEntryTitle(entry)}
       glyph={
         <PlaceMark entity={{ kind: ENTITY_KIND.AGENT, agentId: thread.agentId }} name={place} />
       }

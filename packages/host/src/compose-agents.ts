@@ -18,6 +18,8 @@ import {
   type AgentChatSendParams,
   type AgentChooseParams,
   type AgentDeleteAnswerView,
+  type AgentDoneThreadParams,
+  type AgentDoneThreadView,
   type AgentFaceParams,
   type AgentInboxAnsweredView,
   type AgentInboxAnswerParams,
@@ -294,6 +296,7 @@ import {
   heldManagerThreads,
   MANAGER_THREADS_KIND,
   type ThreadsChange,
+  threadDoneChange,
   threadMarkChange,
   threadReminderChange,
 } from "./manager-threads-follow.js";
@@ -386,6 +389,7 @@ export type AgentClient = Pick<
   | "pin"
   | "markRead"
   | "remindThread"
+  | "doneThread"
   | "stop"
   | "rewind"
   | "clear"
@@ -1854,6 +1858,13 @@ function composed(
       (answer) => "thread" in answer,
       { failure: AGENT_CALL_FAILURE.UNANSWERED },
     ),
+    done: threadWrite<AgentDoneThreadParams, AgentDoneThreadView>(
+      ({ thread }) => thread,
+      ({ agentId, thread, done }) => threadDoneChange({ agentId, thread, done }),
+      ({ agentId, thread, done }, key) => asked(client.doneThread(agentId, thread, done, key)),
+      (answer) => "thread" in answer,
+      { failure: AGENT_CALL_FAILURE.UNANSWERED },
+    ),
     reacted: threadWrite<ManagerChatReactParams, ManagerChatReactAnswerView>(
       ({ messageId }) => messageId,
       ({ agentId, ...press }) =>
@@ -2234,6 +2245,7 @@ function composed(
       declaredWrite(dependencies.pool, markedRead),
     ),
     AGENTS_REMIND_THREAD: threadWritten.reminded,
+    AGENTS_DONE_THREAD: threadWritten.done,
     AGENTS_MANAGER_THREADS_OLDER: ({ before }) => managerThreads.older(before),
     AGENTS_STOP: ({ agentId }) => asked(client.stop(agentId)),
     AGENTS_REWIND: declaredWrite(dependencies.pool, rewound),
