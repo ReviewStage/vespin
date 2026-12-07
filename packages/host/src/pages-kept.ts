@@ -24,20 +24,24 @@ interface PageOwnerOf {
   readonly id: string;
 }
 
-const pooledPageSchema = Schema.Struct({ ...pageLineSchema.fields, taskId: Schema.String });
+const pooledPageSchema = Schema.Struct({
+  ...pageLineSchema.fields,
+  taskId: Schema.optionalKey(Schema.String),
+  agentId: Schema.optionalKey(Schema.String),
+});
 
 type PooledPage = typeof pooledPageSchema.Type;
 
 const PAGE: RowKind<PooledPage, never> = {
   key: (page) => page.id,
   stored: SWITCHED_STORED.PAGE,
-  indexed: [(page) => page.taskId],
+  indexed: [(page) => page.taskId, (page) => page.agentId],
   drawn: () => undefined,
 };
 
 const isPooledPage = Schema.is(pooledPageSchema);
 
-const orElse = pooledOrElse("host.taskPages.pooledUnread");
+const orElse = pooledOrElse("host.pages.pooledUnread");
 
 const NEWEST_FIRST: Order.Order<PageLine> = Order.combine(
   Order.mapInput(Order.flip(Order.Number), (page: PageLine) => page.at),
@@ -51,14 +55,21 @@ interface Stood {
 
 function pagesOnDisk(
   collection: RowCollection<PooledPage, string>,
-  taskId: string,
+  owner: PageOwnerOf,
 ): Effect.Effect<readonly PooledPage[]> {
   return Effect.scoped(
     Effect.gen(function* () {
       const query = yield* Effect.acquireRelease(
         Effect.sync(() =>
           createLiveQueryCollection({
-            query: (q) => q.from({ page: collection }).where(({ page }) => eq(page.taskId, taskId)),
+            query: (q) =>
+              q
+                .from({ page: collection })
+                .where(({ page }) =>
+                  owner.kind === PAGE_OWNER.TASK
+                    ? eq(page.taskId, owner.id)
+                    : eq(page.agentId, owner.id),
+                ),
             startSync: true,
             gcTime: 0,
           }),
@@ -73,11 +84,17 @@ function pagesOnDisk(
   );
 }
 
-function lineOf({ taskId: _taskId, ...line }: PooledPage): PageLine {
+function lineOf({ taskId: _taskId, agentId: _agentId, ...line }: PooledPage): PageLine {
   return line;
 }
 
-export function pooledTaskPages<Key extends PageOwnerOf>(
+function pooledOf(owner: PageOwnerOf, page: PageLine): PooledPage {
+  return owner.kind === PAGE_OWNER.TASK
+    ? { ...page, taskId: owner.id }
+    : { ...page, agentId: owner.id };
+}
+
+export function pooledPages<Key extends PageOwnerOf>(
   pool: EntityPool,
   beside: HeldKeeping<Key, readonly PageLine[]>,
 ): Effect.Effect<HeldKept<Key, readonly PageLine[]>, never, Scope.Scope> {
@@ -110,20 +127,20 @@ export function pooledTaskPages<Key extends PageOwnerOf>(
 
     const onDisk = () => pool.standing(PAGE)?.onDisk === true;
 
-    const pooled = (taskId: string) =>
+    const pooled = (owner: Key) =>
       Effect.gen(function* () {
         const { collection } = yield* standing;
 
         if (!onDisk()) return undefined;
-        const pages = yield* pagesOnDisk(collection, taskId);
+        const pages = yield* pagesOnDisk(collection, owner);
 
         return pages.length === 0 ? undefined : pages.map(lineOf).toSorted(NEWEST_FIRST);
       });
 
-    const goneOf = (taskId: string, held: ReadonlySet<string>) =>
+    const goneOf = (owner: Key, held: ReadonlySet<string>) =>
       Effect.gen(function* () {
         const { collection } = yield* standing;
-        const pages = yield* pagesOnDisk(collection, taskId);
+        const pages = yield* pagesOnDisk(collection, owner);
 
         return pages.map((page) => page.id).filter((id) => !held.has(id));
       });
@@ -137,47 +154,41 @@ export function pooledTaskPages<Key extends PageOwnerOf>(
 
     return {
       loaded: (owner) =>
-        owner.kind !== PAGE_OWNER.TASK
-          ? besideLoaded(owner)
-          : orElse(
-              Effect.flatMap(pooled(owner.id), (pages) =>
-                pages !== undefined ? Effect.succeed(pages) : besideLoaded(owner),
-              ),
-              besideLoaded(owner),
-            ),
+        orElse(
+          Effect.flatMap(pooled(owner), (pages) =>
+            pages !== undefined ? Effect.succeed(pages) : besideLoaded(owner),
+          ),
+          besideLoaded(owner),
+        ),
       keep: (owner, pages) =>
-        owner.kind !== PAGE_OWNER.TASK
-          ? besideKept(owner, pages)
-          : orElse(
-              Effect.gen(function* () {
-                const { rows } = yield* standing;
+        orElse(
+          Effect.gen(function* () {
+            const { rows } = yield* standing;
 
-                if (!onDisk()) return yield* besideKept(owner, pages);
-                const gone = yield* goneOf(owner.id, new Set(pages.map((page) => page.id)));
-                yield* rows.answer(
-                  pages.map((page) => ({ ...page, taskId: owner.id })),
-                  { gone },
-                );
-              }),
-              besideKept(owner, pages),
-            ),
+            if (!onDisk()) return yield* besideKept(owner, pages);
+            const gone = yield* goneOf(owner, new Set(pages.map((page) => page.id)));
+            yield* rows.answer(
+              pages.map((page) => pooledOf(owner, page)),
+              { gone },
+            );
+          }),
+          besideKept(owner, pages),
+        ),
       forget: (owner) =>
-        owner.kind !== PAGE_OWNER.TASK
-          ? besideForgot(owner)
-          : Effect.andThen(
-              orElse(
-                Effect.gen(function* () {
-                  const { rows } = yield* standing;
+        Effect.andThen(
+          orElse(
+            Effect.gen(function* () {
+              const { rows } = yield* standing;
 
-                  if (!onDisk()) return;
-                  const gone = yield* goneOf(owner.id, new Set());
+              if (!onDisk()) return;
+              const gone = yield* goneOf(owner, new Set());
 
-                  if (gone.length > 0) yield* rows.answer([], { gone });
-                }),
-                Effect.void,
-              ),
-              besideForgot(owner),
-            ),
+              if (gone.length > 0) yield* rows.answer([], { gone });
+            }),
+            Effect.void,
+          ),
+          besideForgot(owner),
+        ),
     };
   });
 }

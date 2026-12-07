@@ -222,6 +222,7 @@ import {
 } from "./live-follow.js";
 import { pushLive } from "./live-push.js";
 import { pageVersionsKept } from "./page-versions-kept.js";
+import { pooledPages } from "./pages-kept.js";
 import { keptPersonPages, PersonPageKey } from "./person-page-reads.js";
 import { switchedKept } from "./pooled-kept.js";
 import {
@@ -243,7 +244,6 @@ import { PLAN, type TaskListCollections, taskListCollections } from "./task-list
 import { followTaskList } from "./task-list-follow.js";
 import { type TaskListDrawn, type TaskListMoved, taskListMoved } from "./task-list-moved.js";
 import type { PlanRow } from "./task-list-rows.js";
-import { pooledTaskPages } from "./task-pages-kept.js";
 import type { WindowFocus } from "./window-focus.js";
 import { followSidebarRows } from "./workspaces-follow.js";
 
@@ -1165,11 +1165,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     gate,
     follow: followPages,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PAGES_FOLLOW),
-    kept: switchedKept(
-      syncsTasks,
-      yield* pooledTaskPages(dependencies.pool, legacyPages),
-      legacyPages,
-    ),
+    kept: switchedKept(syncsTasks, yield* pooledPages(dependencies.pool, legacyPages), legacyPages),
   });
 
   const heldBrowserTabs = yield* heldSlice<typeof LIVE_READ.BROWSER_TABS, BrowserTabsOwnerKey>({

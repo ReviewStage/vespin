@@ -737,7 +737,7 @@ it.effect(
 );
 
 it.effect(
-  "with the tasks family synced, a task's pages the device kept draw after a relaunch before the service answers, without a page that left it",
+  "with the tasks family synced, a task's and an agent's pages the device kept draw after a relaunch before the service answers, without a page that left them",
   () =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-synced-pages-");
@@ -752,32 +752,39 @@ it.effect(
       };
 
       const hidden = { ...page, id: "0b8e4f2a-7c19-4d5e-a3b6-91f0c2d7e845", title: "Old funnel" };
+      const own = { ...page, id: "3d9a7e51-2b84-4c6f-8e0d-5f1a9c7b2e64", title: "Scout notes" };
+      const agentId = "agent-scout";
       const pages = polledLive<"pages", typeof NOT_FOUND_LIVE>(["pages"]);
+      const agentPages = polledLive<"pages", typeof NOT_FOUND_LIVE>(["pages"]);
       pages.set({ pages: [page, hidden] });
+      agentPages.set({ pages: [own] });
       service.pageLives[INVITES] = pages;
+      service.pageLives[agentId] = agentPages;
 
-      const first = yield* syncedLaunch(directory, service);
-      yield* first.follow("TASKS_PAGES_FOLLOW", { taskId: INVITES });
-      yield* followSettled;
-      yield* first.quit;
+      const launched = () =>
+        Effect.gen(function* () {
+          const launch = yield* syncedLaunch(directory, service);
+          yield* launch.follow("TASKS_PAGES_FOLLOW", { taskId: INVITES });
+          yield* launch.follow("TASKS_PAGES_FOLLOW", { agentId });
+          yield* followSettled;
 
+          return launch;
+        });
+
+      yield* (yield* launched()).quit;
       pages.set({ pages: [page] });
-      const second = yield* syncedLaunch(directory, service);
-      yield* second.follow("TASKS_PAGES_FOLLOW", { taskId: INVITES });
-      yield* followSettled;
-      yield* second.quit;
+      yield* (yield* launched()).quit;
 
       delete service.pageLives[INVITES];
-      const after = yield* syncedLaunch(directory, service);
-      yield* after.follow("TASKS_PAGES_FOLLOW", { taskId: INVITES });
-      yield* followSettled;
+      delete service.pageLives[agentId];
+      const after = yield* launched();
 
       const told = after.pushed.findLast(([kind]) => kind === LIVE_READ.PAGES)?.[1];
       // SAFETY: the host tells its held pages whole as this event's payload.
-      const drawn = (told as AppState[typeof LIVE_READ.PAGES] | undefined)?.task[INVITES];
-      assert.deepEqual(drawn?.rows, [
-        { id: page.id, title: page.title, version: page.version, at: page.at },
-      ]);
+      const drawn = told as AppState[typeof LIVE_READ.PAGES] | undefined;
+      const line = ({ id, title, version, at }: typeof page) => ({ id, title, version, at });
+      assert.deepEqual(drawn?.task[INVITES]?.rows, [line(page)]);
+      assert.deepEqual(drawn?.agent[agentId]?.rows, [line(own)]);
       yield* after.quit;
     }).pipe(Effect.provide(SYNCED_PLATFORM)),
 );
