@@ -27,6 +27,12 @@ env:
 - assertNotVisible: "The reminder wasn't set."
 - waitForAnimationToEnd:
     timeout: 5000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      DIRECTION: UP
+      PARTIAL: "true"
 - longPressOn: "On it. The invitations agent has its pull request open.*"
 - assertVisible: "Change reminder"
 - tapOn: "Change reminder"
@@ -35,6 +41,12 @@ env:
 - tapOn: "Remove reminder"
 - waitForAnimationToEnd:
     timeout: 5000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "On it. The invitations agent has its pull request open.*"
+      DIRECTION: UP
+      PARTIAL: "true"
 - longPressOn: "On it. The invitations agent has its pull request open.*"
 - assertVisible: "Remind me about this"
 - runFlow:
