@@ -137,6 +137,50 @@ test.each([
     current: "columns",
     drawn: ["Approach", "  Schema", "    *Columns", "Testing"],
   },
+  {
+    name: "a level below 1 stands at the top",
+    headings: [
+      { key: "goal", words: "Goal", level: 2 },
+      { key: "loose", words: "Loose", level: 0 },
+    ],
+    current: "loose",
+    drawn: ["Goal", "*Loose"],
+  },
 ])("nests by heading level: $name", ({ headings, current, drawn }) => {
   expect(rows(draw({ headings, first: current }))).toEqual(drawn);
+});
+
+test("reopens a nested part folded by hand once the reader comes back to it", () => {
+  const headings: readonly OutlineHeading[] = [
+    { key: "approach", words: "Approach", level: 2 },
+    { key: "schema", words: "Schema", level: 3 },
+    { key: "columns", words: "Columns", level: 4 },
+    { key: "email", words: "Email", level: 3 },
+  ];
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+
+  const read = (current: string) =>
+    act(() =>
+      root.render(
+        createElement(DocumentOutline, {
+          headings,
+          current,
+          label: "Sections",
+          onJump: () => undefined,
+        }),
+      ),
+    );
+
+  read("columns");
+  act(() =>
+    container.querySelector<HTMLElement>('[aria-label="Hide the parts of Schema"]')?.click(),
+  );
+  read("email");
+  read("columns");
+
+  expect(rows(container)).toEqual(["Approach", "  Schema", "    *Columns", "  Email"]);
 });

@@ -57,8 +57,14 @@ function entriesOf(headings: readonly OutlineHeading[]): readonly OutlineEntry[]
   for (const heading of headings) {
     const entry: OutlineEntry = { heading, parts: [] };
 
-    while ((open.at(-1)?.heading.level ?? 0) >= heading.level) open.pop();
-    (open.at(-1)?.parts ?? top).push(entry);
+    let parent = open.at(-1);
+
+    while (parent !== undefined && parent.heading.level >= heading.level) {
+      open.pop();
+      parent = open.at(-1);
+    }
+
+    (parent?.parts ?? top).push(entry);
     open.push(entry);
   }
 
@@ -80,7 +86,11 @@ function readingOf(
   entries: readonly OutlineEntry[],
   current: string | undefined,
 ): string | undefined {
-  return entries.find((entry) => holds(entry, current))?.heading.key;
+  const holding = entries.find((entry) => holds(entry, current));
+
+  if (holding === undefined || holding.heading.key === current) return undefined;
+
+  return readingOf(holding.parts, current) ?? holding.heading.key;
 }
 
 function OutlineRow({
