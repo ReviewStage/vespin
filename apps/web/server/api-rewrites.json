@@ -215,6 +215,10 @@
     "dest": "/api/default.js?route=triggers/sentry/installed"
   },
   {
+    "src": "/api/workspaces/logo",
+    "dest": "/api/default.js?route=workspaces/logo"
+  },
+  {
     "src": "/api/maintenance/reconcile",
     "dest": "/api/maintenance-reconcile.js?route=maintenance/reconcile"
   },
