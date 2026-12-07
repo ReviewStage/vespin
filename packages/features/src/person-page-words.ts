@@ -7,6 +7,8 @@ export const PERSON_PAGE_WORDS = {
   MANAGERS: "Managers",
   AUTOMATIONS: "Automations",
   MACHINES: "Machines",
+  USAGE: "Usage",
+  OPEN_USAGE: "Open in Settings",
   FORMER: "Former member",
   OUTSIDE: "Not in this workspace",
   COPY_EMAIL: "Copy email",

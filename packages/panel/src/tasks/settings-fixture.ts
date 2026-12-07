@@ -176,6 +176,18 @@ const SIGNED_IN_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.AUTOMATIONS_RUNS,
 ]);
 
+const PERSON_USAGE_KINDS: ReadonlySet<PortActKind> = new Set<PortActKind>([
+  ACT_KIND.WORKSPACE_BILLING_TOKENS,
+  ACT_KIND.WORKSPACE_BILLING_ACTIVITY,
+]);
+
+function answersAct(profile: string, kind: PortActKind): boolean {
+  return (
+    SIGNED_IN_PROFILES.has(profile) ||
+    (profile === RUN_PROFILE.PERSON && PERSON_USAGE_KINDS.has(kind))
+  );
+}
+
 const ACCOUNT_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.AGENT_VOICE,
   RUN_PROFILE.AGENT_VOICE_LIVE,
@@ -1865,7 +1877,7 @@ export function settingsActAnswer(
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
 ): { readonly answer: PortActResult<PortActKind> } | undefined {
-  if (!SIGNED_IN_PROFILES.has(profile)) return undefined;
+  if (!answersAct(profile, kind)) return undefined;
   // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
   const answer = ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;
 

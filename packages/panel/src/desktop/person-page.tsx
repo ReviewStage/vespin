@@ -29,12 +29,17 @@ import { ASSIGNED_TO } from "@repo/features/task-list-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { type Noun, readingWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import { type WorkspaceMachine, workspaceOfSlug } from "@repo/features/workspace-wire";
+import {
+  type Workspace,
+  type WorkspaceMachine,
+  workspaceOfSlug,
+} from "@repo/features/workspace-wire";
 import type { AppPersonPage } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SECTION, SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   DetailPage,
@@ -79,7 +84,7 @@ import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { changesTab } from "@repo/ui/tab-strip-model";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ListFilterIcon, MailIcon, UsersIcon } from "lucide-react";
+import { ChartColumnIcon, ListFilterIcon, MailIcon, UsersIcon } from "lucide-react";
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ACTOR_SIZE, ActorMark, YouBadge } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
@@ -101,6 +106,7 @@ import { useOpenSettings } from "../open-settings.js";
 import { useAutomationsDoor } from "../places/routed-doors.js";
 import type { PersonLanding } from "../places/routed-exits.js";
 import { centerWithin, scrollerOf } from "../scroll-within.js";
+import { MemberUsage } from "../settings/usage-overview.js";
 import { useShortcutTargetsOf } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor, useSteadyList } from "../steady-door.js";
@@ -537,6 +543,41 @@ function PersonActions({
         </>
       )}
     </>
+  );
+}
+
+function PersonUsage({
+  workspace,
+  userId,
+}: {
+  workspace: Workspace;
+  userId: string;
+}): React.JSX.Element {
+  const openSettings = useOpenSettings();
+  const title = PERSON_PAGE_WORDS.USAGE;
+
+  return (
+    <PersonSectionFrame
+      label={title}
+      title={title}
+      fold={PERSON_SECTION_FOLD}
+      actions={
+        <Button
+          variant={BUTTON_VARIANT.QUIET}
+          size={BUTTON_SIZE.COMPACT}
+          icon={<ChartColumnIcon />}
+          onClick={() => openSettings({ page: SETTINGS_VIEW.USAGE, workspaceId: workspace.id })}
+        >
+          {PERSON_PAGE_WORDS.OPEN_USAGE}
+        </Button>
+      }
+    >
+      <MemberUsage
+        workspaceId={workspace.id}
+        userId={userId}
+        manages={managesWorkspace(workspace)}
+      />
+    </PersonSectionFrame>
   );
 }
 
@@ -998,6 +1039,10 @@ function PersonColumn({
   }
 
   const theirs = you ? "your" : "their";
+  const usageWorkspace = tasks.workspace;
+
+  const usageShown =
+    !unnamed && usageWorkspace !== undefined && (you || managesWorkspace(usageWorkspace));
 
   const note =
     refused && unnamed ? (
@@ -1044,6 +1089,7 @@ function PersonColumn({
       >
         <PersonBody>
           <PersonTop>{note}</PersonTop>
+          {usageShown ? <PersonUsage workspace={usageWorkspace} userId={userId} /> : null}
           {tasks.listFailed ? (
             <div className="home-note my-tight-gap">
               <ErrorState
