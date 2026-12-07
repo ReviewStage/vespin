@@ -473,11 +473,13 @@ function createSection(
       now,
     });
 
-    if (Option.isNone(yield* findSection({ userId, id: write.id }))) {
-      return yield* new TaskSectionIdTaken();
-    }
+    const own = Option.isSome(yield* findSection({ userId, id: write.id }));
 
-    return done(written);
+    if (written.length > 0) return own ? done(written) : REFUSED;
+
+    if (!own) return yield* new TaskSectionIdTaken();
+
+    return UNCHANGED;
   });
 }
 
