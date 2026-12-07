@@ -7,7 +7,9 @@ import {
 } from "@repo/features/messages-live";
 import {
   type EntityPool,
+  ephemeral,
   type HeldRows,
+  NOT_KEPT,
   type RowCollection,
   type RowKind,
   rowOf,
@@ -25,6 +27,7 @@ import {
   type SyncStanding,
   syncIdOf,
 } from "./live-follow.js";
+import { type HeldPins, PIN, pinsLanded } from "./message-pins.js";
 
 type MessagesRows = typeof MESSAGES_READ.rows.Type;
 
@@ -89,6 +92,7 @@ export interface MessagesPool {
 interface Stood {
   readonly collection: RowCollection<PooledMessage, string>;
   readonly rows: HeldRows<PooledMessage>;
+  readonly pins: HeldPins;
   cursors: MessageCursors;
 }
 
@@ -315,6 +319,12 @@ function landed(
       ...(at === undefined ? undefined : { at }),
       cursor: stood.cursors,
     });
+    yield* pinsLanded(stood.pins, {
+      agentId: key.kind === THREAD_KEY.ITEM ? undefined : key.agentId,
+      rows: landing.rows,
+      gone: landing.gone,
+      whole: whole && key.kind === THREAD_KEY.PINNED,
+    });
   });
 }
 
@@ -330,8 +340,9 @@ export function messagesPool(
     const standing = turns.withPermits(1)(
       Effect.gen(function* () {
         const collection = yield* pool.collection(MESSAGE);
+        const pinned = yield* pool.collection(PIN);
 
-        if (stood?.collection === collection) return stood;
+        if (stood?.collection === collection && stood.pins.collection === pinned) return stood;
 
         const rows = yield* Scope.provide(scope)(
           pool.stand(MESSAGE, {
@@ -342,9 +353,19 @@ export function messagesPool(
           }),
         );
 
+        const pins = yield* Scope.provide(scope)(
+          pool.stand(PIN, {
+            redraw: () => Effect.void,
+            confirmation: () => undefined,
+            kept: ephemeral(NOT_KEPT.POOL),
+            owns: true,
+          }),
+        );
+
         stood = {
           collection,
           rows,
+          pins: { collection: pinned, rows: pins },
           cursors: Option.getOrElse(decodeCursors(rows.stored), () => NO_CURSORS),
         };
 

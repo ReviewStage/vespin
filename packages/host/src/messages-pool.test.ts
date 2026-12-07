@@ -11,6 +11,7 @@ import { nodeKeptCollections } from "@repo/sync/testing";
 import { createLiveQueryCollection, eq, isNull } from "@tanstack/db";
 import { Duration, Effect, Exit, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
+import { PIN } from "./message-pins.js";
 import {
   MESSAGE,
   type MessagesAnswer,
@@ -256,4 +257,40 @@ it.effect(
       assert.deepEqual(afterWhole.map(({ id }) => id).sort(), ["reply", "root"]);
       yield* follow.close;
     }),
+);
+
+it.effect("pins keep the 200 a Manager pinned last, and leave as their message is unpinned", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "pool.sqlite");
+    const PINNED: ThreadKey = { kind: THREAD_KEY.PINNED, agentId: AGENT };
+
+    const pins = Array.from({ length: 200 }, (_, at) =>
+      message(`pinned-${at}`, at + 1, { pinnedAt: 1000 + at, pinnedByName: "A member" }),
+    );
+
+    const newest = message("newest", 500, { pinnedAt: 5000, pinnedByName: "A member" });
+    const newer = message("newer", 400, { pinnedAt: 4000, pinnedByName: "A member" });
+    const unpinned = { ...(pins[199] ?? newest), pinnedAt: null, pinnedByName: null };
+    const follow = yield* scripted(file, PINNED);
+    yield* follow.answered({ rows: pins, next: "10" });
+    yield* follow.answered({ rows: [newest, newer, unpinned], past: "10", next: "11" });
+    yield* follow.sealed;
+    const collection = yield* follow.pool.collection(PIN);
+
+    const query = createLiveQueryCollection({
+      query: (q) => q.from({ pin: collection }).where(({ pin }) => eq(pin.agentId, AGENT)),
+      startSync: true,
+      gcTime: 0,
+    });
+
+    yield* Effect.promise(() => query.preload());
+    const kept = query.toArray.map(({ id }) => id);
+    yield* Effect.promise(() => query.cleanup());
+
+    assert.equal(kept.length, 200);
+    assert.ok(kept.includes("newest") && kept.includes("newer"));
+    assert.ok(!kept.includes("pinned-0"));
+    assert.ok(!kept.includes("pinned-199"));
+    yield* follow.close;
+  }),
 );
