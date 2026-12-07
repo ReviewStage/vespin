@@ -623,7 +623,8 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   decide's options in the chat, the reader's to answer or another's held,
   as 32 pt outlined buttons side by side, stacked once they outrun the
   column (`ChoiceList`'s `CHOICE_LIST_LOOK.BUTTONS`, `ChoiceButton`), rows
-  again where an option carries a detail or media; an agent's calls as one
+  again where an option carries a detail, media, or a link or markup only a
+  row draws; an agent's calls as one
   card whose one-line rows are ruled apart (`CallGroup`); and a short
   transcript laid from its top, its first row clear of the bar, the bar's
   height its content's own top inset (`AgentTranscript`'s `bar`) rather
