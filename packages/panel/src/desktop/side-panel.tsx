@@ -112,6 +112,7 @@ import { absurd, Predicate } from "effect";
 import {
   Activity,
   Fragment,
+  memo,
   type ReactNode,
   useCallback,
   useEffect,
@@ -181,7 +182,7 @@ import {
   TAB_KIND,
   tabLook,
 } from "../tasks/tab-look.js";
-import { COLUMN, type Column, type ColumnKeys } from "../tasks/tab-press.js";
+import { COLUMN, type Column, type ColumnKeysHeard } from "../tasks/tab-press.js";
 import {
   type FixedSidePanelTab,
   PULL_REQUEST_VIEW,
@@ -428,14 +429,19 @@ export interface ColumnFocus {
   readonly setFocus: (column: Column) => void;
 }
 
-export function useColumnFocus(
-  keys: ColumnKeys | undefined,
-  take: (ask: number) => boolean,
-): ColumnFocus {
+export function useColumnFocus(keys: ColumnKeysHeard, take: (ask: number) => boolean): ColumnFocus {
   const [focus, setFocus] = useState<Column>(COLUMN.MAIN);
   useLayoutEffect(() => {
-    if (keys === undefined || !take(keys.ask)) return;
-    setFocus(keys.column);
+    const hear = () => {
+      const asked = keys.now();
+
+      if (asked === undefined || !take(asked.ask)) return;
+      setFocus(asked.column);
+    };
+
+    hear();
+
+    return keys.listen(hear);
   }, [keys, take]);
 
   const onArea = useCallback((area: HTMLDivElement | null) => {
@@ -2251,17 +2257,18 @@ function TabContent({
   }
 }
 
-export function SidePanelToggle({
-  panel,
+export const SidePanelToggle = memo(function SidePanelToggle({
+  open,
+  fullScreenOnly,
+  toggleAsked,
+  onToggle,
   disabled,
-}: {
-  panel: SidePanelControl;
+}: Pick<SidePanelControl, "open" | "fullScreenOnly" | "toggleAsked" | "onToggle"> & {
   disabled: boolean;
 }): React.JSX.Element {
-  const closes = panel.open && panel.fullScreenOnly;
-  const label = closes ? "Close panel" : panel.open ? "Hide panel" : "Show panel";
-  const offer = (run: () => void) => (disabled ? undefined : run);
-  useAppCommand(APP_COMMAND.TOGGLE_SIDE_PANEL, offer(panel.onToggle));
+  const closes = open && fullScreenOnly;
+  const label = closes ? "Close panel" : open ? "Hide panel" : "Show panel";
+  useAppCommand(APP_COMMAND.TOGGLE_SIDE_PANEL, disabled ? undefined : onToggle);
 
   return (
     <>
@@ -2270,14 +2277,14 @@ export function SidePanelToggle({
         <IconButton
           icon={closes ? <CloseIcon /> : <SidePanelIcon />}
           label={label}
-          aria-expanded={panel.open || panel.toggleAsked}
+          aria-expanded={open || toggleAsked}
           disabled={disabled}
-          onClick={panel.onToggle}
+          onClick={onToggle}
         />
       </Tooltip>
     </>
   );
-}
+});
 
 export function SidePanelChord({
   panel,
