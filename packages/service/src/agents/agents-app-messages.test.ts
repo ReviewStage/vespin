@@ -816,7 +816,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "a Manager chat message held while its Manager boots keeps its id: a teammate naming it is refused as taken, and its sender's resend queues nothing more",
+    "a Manager chat message held while its Manager boots keeps its id: a teammate naming it, or a send naming the key of one queued under another id, is refused as taken, and its sender's resend queues nothing more",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
@@ -879,6 +879,28 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           HOSTED_HTTP_STATUS.ACCEPTED,
         );
         assert.deepEqual(yield* queued(), [{ userId: owner, text: "Cut the release." }]);
+
+        const unnamed = randomUUID();
+
+        const queueUnnamed = yield* ask(
+          request(AGENT_CHAT_MESSAGES, owner, {
+            method: "POST",
+            id: agent.id,
+            body: { text: "Tag it.", clientKey: unnamed },
+          }),
+        );
+
+        assert.equal(queueUnnamed.status, HOSTED_HTTP_STATUS.ACCEPTED);
+        assert.deepEqual(
+          yield* ask(
+            request(AGENT_CHAT_MESSAGES, owner, {
+              method: "POST",
+              id: agent.id,
+              body: { id: unnamed, text: "Tag it.", clientKey: unnamed },
+            }),
+          ),
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ID_TAKEN),
+        );
       }),
   );
 

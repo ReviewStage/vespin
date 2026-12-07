@@ -619,11 +619,14 @@ export function queueLineInLock(
 
 const findSendKeyHolder = SqlSchema.findOneOption({
   Request: Schema.Struct({ agentId: Schema.String, sendKey: Schema.String }),
-  Result: Schema.Struct({ userId: Schema.String }),
+  Result: Schema.Struct({ userId: Schema.String, chatId: Schema.NullOr(Schema.String) }),
   execute: ({ agentId, sendKey }) =>
     Database.use((db) =>
       db
-        .select({ userId: queuedMessage.userId })
+        .select({
+          userId: queuedMessage.userId,
+          chatId: sql<string | null>`${queuedMessage.line} -> 'chat' ->> 'id'`,
+        })
         .from(queuedMessage)
         .where(and(eq(queuedMessage.agentId, agentId), eq(queuedMessage.sendKey, sendKey))),
     ),
@@ -632,7 +635,7 @@ const findSendKeyHolder = SqlSchema.findOneOption({
 export function readQueuedSendKeyHolder(
   agentId: string,
   sendKey: string,
-): AgentQueueEffect<Option.Option<{ readonly userId: string }>> {
+): AgentQueueEffect<Option.Option<{ readonly userId: string; readonly chatId: string | null }>> {
   return findSendKeyHolder({ agentId, sendKey });
 }
 
