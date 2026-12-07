@@ -30,7 +30,7 @@ import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-voc
 import { getTestDB, joinWorkspace, leaveWorkspace, startTask } from "@repo/database/testing";
 import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
-import type { AgentRunsOnRequest } from "@repo/features/agent-wire";
+import { AGENT_KIND, type AgentRunsOnRequest } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -339,6 +339,41 @@ it.layer(SUITE)("an automation's runs", (it) => {
           1,
           "nothing was sent to the agent its creator does not see",
         );
+      }),
+  );
+
+  it.effect(
+    "a run handed to a Manager tells it to say what needs a member in its chat, never to post a thread",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, automation, workspaceId } = yield* openAutomation();
+
+        const made = yield* createAgent(owner, {
+          taskId: null,
+          workspaceId,
+          idempotencyKey: randomUUID(),
+          model: SOL,
+          effort: "low",
+          repository: null,
+          descriptionSnapshot: null,
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          kind: AGENT_KIND.MANAGER,
+        });
+
+        const manager = Option.getOrThrow(made).agent;
+        yield* claimRuntimeSession(
+          { userId: owner, conversationId: manager.conversationId },
+          "wrun_manager",
+          new Date("2026-10-15T12:00:00Z"),
+        );
+        const aimed = yield* toSameAgent(automation, manager.id);
+        yield* agentOfRun(agentSessions, yield* runNow(aimed));
+
+        const said = JSON.stringify(agentSessions.sent.map((each) => each.message.message));
+        assert.ok(said.includes("in your chat with `chat_send`"), said);
+        assert.ok(!said.includes("post a thread"), said);
       }),
   );
 
