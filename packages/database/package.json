@@ -139,7 +139,6 @@
     "./schemas/github-personal-token": "./src/schemas/github-personal-token.js",
     "./schemas/auth": "./src/schemas/auth.js",
     "./schemas/workspace-environment-variable": "./src/schemas/workspace-environment-variable.js",
-    "./schemas/journal-image-move": "./src/schemas/journal-image-move.js",
     "./schemas/automation": "./src/schemas/automation.js",
     "./schemas/agent": "./src/schemas/agent.js",
     "./schemas/agent-approval": "./src/schemas/agent-approval.js",
