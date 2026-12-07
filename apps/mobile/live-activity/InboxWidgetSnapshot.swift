@@ -46,14 +46,17 @@ struct InboxWidgetSnapshot: Codable, Equatable {
     news id: String, workspaceId: String?, title: String?, ask: String?, asks: Bool
   ) -> InboxWidgetSnapshot {
     var next = self
-    let known = ids.contains(id)
-    let ours = wholeAccount || (workspaceId != nil && workspaceId == self.workspaceId)
-    guard known || (asks && ours) else { return next }
-    if !known { next.waiting += 1 }
     let held = rows.first { $0.id == id }
+    let counted = ids.contains(id) || held != nil
+    let ours = wholeAccount || (workspaceId != nil && workspaceId == self.workspaceId)
+    let whole = ids.count < Self.maxIds
+    guard counted || (asks && ours && whole) else { return next }
+    if !counted {
+      next.waiting += 1
+      next.ids = Array(([id] + ids).prefix(Self.maxIds))
+    }
     let row = Row(
       id: id, title: Self.clipped(title ?? held?.title ?? ""), task: held?.task ?? "", ask: ask)
-    next.ids = Array(([id] + ids.filter { $0 != id }).prefix(Self.maxIds))
     next.rows = Array(
       ([row] + rows.filter { $0.id != id }).prefix(min(Self.maxRows, next.waiting)))
     return next
