@@ -1,5 +1,5 @@
 import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
-import { CHAT_STAMP_MARK, type ChatThreadAsk } from "@repo/features/manager-chat-ask";
+import type { ChatThreadAsk } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatLiveMessage,
@@ -284,7 +284,7 @@ describe("a member's picture in a Manager's chat", () => {
 });
 
 describe("a Manager's thread on an ask a member resolved", () => {
-  it("draws a resolve with no words as the member's own message stamped resolved, with no resolved line beside it", () => {
+  it("draws a resolve with no words as the member's own message saying it resolved, with no resolved line beside it", () => {
     const ask = said(300);
 
     const note = {
@@ -335,16 +335,7 @@ describe("a Manager's thread on an ask a member resolved", () => {
       ),
     ).toEqual([
       { words: "Step 300.", answer: undefined },
-      {
-        words: "",
-        answer: {
-          stamp: {
-            words: "Resolved without an answer",
-            ahead: false,
-            mark: CHAT_STAMP_MARK.RESOLVED,
-          },
-        },
-      },
+      { words: "Resolved without an answer", answer: undefined },
     ]);
   });
 });

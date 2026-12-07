@@ -11,9 +11,8 @@ import {
 import {
   CHAT_THREAD_LINE,
   type ChatThreadAsk,
-  chatAnswerShown,
   chatLineAnswer,
-  chatLineOpens,
+  chatLineWords,
   chatThreadAsk,
   chatThreadLines,
   chatThreadLinesWithQuiet,
@@ -163,7 +162,7 @@ const WITHDRAWN_ITEM: Omit<InboxItem, "thread"> = {
 const WITHDRAWN = chatThreadAsk(WITHDRAWN_ITEM, [WITHDRAWN_ASK, WITHDRAW_NOTE]);
 
 describe("an agent's withdraw of its ask in a Manager's chat", () => {
-  it("draws the agent's own chat row stamped as the withdraw, with no quiet line beside it", () => {
+  it("draws the agent's own chat row saying it withdrew, with its reason, and no quiet line beside it", () => {
     const root = chatRow(ASK_ROW, { createdAt: 500 });
 
     const row = chatRow("c41d7a20", {
@@ -178,35 +177,10 @@ describe("an agent's withdraw of its ask in a Manager's chat", () => {
     expect(
       lines.map((line) =>
         line.kind === CHAT_THREAD_LINE.CHAT
-          ? chatAnswerShown({ ...chatLineAnswer(line), message: line.message })?.stamp.words
+          ? chatLineWords(chatLineAnswer(line), line.message.text)
           : line.kind,
       ),
-    ).toEqual([undefined, "Withdrew this ask"]);
-  });
-
-  it("opens the withdraw's row under its own head even right after the agent's own reply", () => {
-    const root = chatRow(ASK_ROW, { createdAt: 500 });
-
-    const said = chatRow("b7e2f913", {
-      text: "Checking the runbook.",
-      threadRoot: ASK_ROW,
-      createdAt: 2_900,
-    });
-
-    const row = chatRow("c41d7a20", {
-      text: REASON,
-      threadRoot: ASK_ROW,
-      inboxMessageId: WITHDRAW_NOTE.id,
-      createdAt: 3_000,
-    });
-
-    const lines = chatThreadLines([root, said, row], [WITHDRAWN]);
-
-    expect(lines.map((line, at) => chatLineOpens(line, lines[at - 1]))).toEqual([
-      false,
-      false,
-      true,
-    ]);
+    ).toEqual(["", `Withdrew this ask: ${REASON}`]);
   });
 
   it("counts the withdraw among the thread's replies where the summary leaves its row out", () => {

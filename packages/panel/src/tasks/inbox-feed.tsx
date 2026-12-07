@@ -1785,11 +1785,7 @@ function ManagerThreadCard({
     cardLines.flatMap((each) => {
       if (each.kind !== CHAT_THREAD_LINE.CHAT) return [RUN_BREAK];
       const at = replyAt.get(each.message.id);
-
-      const broken =
-        (at === 0 && earlier > 0) ||
-        (at !== undefined && at === newAt) ||
-        each.withdraw !== undefined;
+      const broken = (at === 0 && earlier > 0) || (at !== undefined && at === newAt);
 
       return [...(broken ? [RUN_BREAK] : []), { key: each.message.id, mark: each.message }];
     }),

@@ -39,7 +39,6 @@ import {
   strikethrough,
 } from "@expo/ui/swift-ui/modifiers";
 import type { LinkStanding } from "@repo/features/link-standing-model";
-import { CHAT_STAMP_MARK, type ChatStampMark } from "@repo/features/manager-chat-ask";
 import { repliesWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -217,9 +216,7 @@ export type ThreadMessage = {
   readonly wordPictures?: Pick<ReadonlySet<string>, "has"> | undefined;
   readonly wordPicture?: ((name: string) => MarkdownWordPicture | undefined) | undefined;
   readonly pictureScope?: ((drawn: ReactNode) => ReactNode) | undefined;
-  readonly stamp?:
-    | { readonly words: string; readonly ahead: boolean; readonly mark?: ChatStampMark }
-    | undefined;
+  readonly stamp?: { readonly words: string; readonly ahead: boolean } | undefined;
   readonly after?: readonly ThreadEvent[] | undefined;
   readonly answered?: ReactNode | undefined;
   readonly held?: ReactNode | undefined;
@@ -450,22 +447,9 @@ function MediaView({ media }: { readonly media: ThreadMedia }) {
   }
 }
 
-const STAMP_HEARD = {
-  AHEAD: "Went ahead",
-  HELD: "Held back",
-  RESOLVED: "Resolved",
-  WITHDREW: "Withdrew",
-} as const;
+const STAMP_HEARD = { AHEAD: "Went ahead", HELD: "Held back" } as const;
 
 function stampLook(stamp: NonNullable<ThreadMessage["stamp"]>) {
-  if (stamp.mark === CHAT_STAMP_MARK.RESOLVED) {
-    return { glyph: GLYPH.RESOLVED, heard: STAMP_HEARD.RESOLVED };
-  }
-
-  if (stamp.mark === CHAT_STAMP_MARK.WITHDREW) {
-    return { glyph: GLYPH.WITHDRAWN, heard: STAMP_HEARD.WITHDREW };
-  }
-
   return stamp.ahead
     ? { glyph: GLYPH.CHECK, heard: STAMP_HEARD.AHEAD }
     : { glyph: GLYPH.UNDO, heard: STAMP_HEARD.HELD };

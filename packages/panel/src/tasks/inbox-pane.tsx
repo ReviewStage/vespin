@@ -38,6 +38,7 @@ import {
   inboxWaitsOn,
   openAskOf,
 } from "@repo/features/inbox-wire";
+import { SETTLED_SAID, settledWords } from "@repo/features/manager-chat-ask";
 import { cardTitle } from "@repo/features/plain-words";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -71,7 +72,6 @@ import {
   Toolbar,
   useMenu,
   useMinute,
-  WithdrawSummary,
 } from "@repo/ui";
 import {
   Conversation,
@@ -379,7 +379,6 @@ type ThreadRow =
       readonly kind: typeof THREAD_ROW.MESSAGE;
       readonly key: string;
       readonly message: InboxMessage;
-      readonly withdrew: boolean;
     }
   | { readonly kind: typeof THREAD_ROW.OLDER; readonly key: string }
   | {
@@ -420,9 +419,11 @@ function threadRows(
 
   for (const [at, message] of thread.entries()) {
     if (!notes.has(message.id)) {
-      const withdrew = withdrawNotes.has(message.id);
+      const said = withdrawNotes.has(message.id)
+        ? { ...message, text: settledWords(SETTLED_SAID.WITHDREW, message.text) }
+        : message;
 
-      rows.push({ kind: THREAD_ROW.MESSAGE, key: message.id, message, withdrew });
+      rows.push({ kind: THREAD_ROW.MESSAGE, key: message.id, message: said });
     }
 
     if (at === 0 && earlier !== undefined) rows.push({ kind: earlier, key: earlier });
@@ -574,7 +575,6 @@ const ThreadMessage = memo(function ThreadMessage({
   title,
   threadAddressedTo,
   message,
-  withdrew,
   thread,
   by,
   now,
@@ -586,7 +586,6 @@ const ThreadMessage = memo(function ThreadMessage({
   title: string;
   threadAddressedTo: InboxItem["waitsOn"];
   message: InboxMessage;
-  withdrew: boolean;
   thread: readonly InboxMessage[];
   by: ItemAgent;
   now: number;
@@ -612,11 +611,7 @@ const ThreadMessage = memo(function ThreadMessage({
       now={now}
       trailing={addressedTo === undefined ? undefined : <AddressedTo to={addressedTo} />}
     >
-      {withdrew ? (
-        <WithdrawSummary />
-      ) : (
-        <ThreadAnswer thread={thread} answers={answers} title={title} />
-      )}
+      <ThreadAnswer thread={thread} answers={answers} title={title} />
       <MessageWords itemId={itemId} message={message} images={images} />
       {message.ask === undefined ? null : (
         <AskBox
@@ -1313,7 +1308,6 @@ export function InboxPane({
                             title={askTitle}
                             threadAddressedTo={inboxAddressedTo(item)}
                             message={row.message}
-                            withdrew={row.withdrew}
                             thread={thread}
                             by={by}
                             now={now}

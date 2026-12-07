@@ -54,10 +54,12 @@ import {
   chatAnswerShown,
   chatAskMessage,
   chatLineAnswer,
+  chatLineWords,
   chatResolveShown,
   chatThreadAsk,
   chatThreadLines,
-  RESOLVE_SHOWN,
+  SETTLED_SAID,
+  settledWords,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
 import {
@@ -1027,9 +1029,16 @@ function ManagerThreadCard({
     const answer =
       line.kind === CHAT_THREAD_LINE.CHAT
         ? chatAnswerShown({ ...chatLineAnswer(line), message: line.message })
-        : line.kind === CHAT_THREAD_LINE.RESOLVED && line.resolve.note !== undefined
-          ? RESOLVE_SHOWN
-          : undefined;
+        : undefined;
+
+    const words =
+      drawn === undefined
+        ? ""
+        : line.kind === CHAT_THREAD_LINE.CHAT
+          ? chatLineWords(chatLineAnswer(line), drawn.words)
+          : line.kind === CHAT_THREAD_LINE.RESOLVED
+            ? settledWords(SETTLED_SAID.RESOLVED, drawn.words)
+            : drawn.words;
 
     return drawn === undefined
       ? []
@@ -1037,6 +1046,7 @@ function ManagerThreadCard({
           {
             ...drawn,
             ...answer,
+            words,
             held: held ?? drawn.held,
             own: ownMessage(drawn, readerId),
             reminded,

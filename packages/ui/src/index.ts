@@ -12,7 +12,6 @@ export * from "./components/anchored-popover/press-away.js";
 
 export * from "./components/announcer/announcer.js";
 
-export * from "./components/answer-summary/answer-summary.js";
 
 export * from "./components/answer-summary/ask-event-lines.js";
 

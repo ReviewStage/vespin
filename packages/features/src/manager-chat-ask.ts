@@ -276,7 +276,7 @@ export function chatLineOpens(
 ): boolean {
   if (line.kind !== CHAT_THREAD_LINE.CHAT) return false;
 
-  return line.withdraw !== undefined || (before !== undefined && before.kind !== line.kind);
+  return before !== undefined && before.kind !== line.kind;
 }
 
 interface LaidLine<Line> {
@@ -454,42 +454,40 @@ export function chatLineAnswer(
   };
 }
 
-export const CHAT_STAMP_MARK = {
-  RESOLVED: "resolved",
-  WITHDREW: "withdrew",
+export const SETTLED_SAID = {
+  RESOLVED: "Resolved without an answer",
+  WITHDREW: "Withdrew this ask",
 } as const;
 
-export type ChatStampMark = (typeof CHAT_STAMP_MARK)[keyof typeof CHAT_STAMP_MARK];
+export type SettledSaid = (typeof SETTLED_SAID)[keyof typeof SETTLED_SAID];
 
 export interface ChatAnswerShown {
-  readonly stamp: {
-    readonly words: string;
-    readonly ahead: boolean;
-    readonly mark?: ChatStampMark;
-  };
+  readonly stamp: { readonly words: string; readonly ahead: boolean };
   readonly values?: readonly { readonly label: string; readonly words: string }[];
 }
 
-export const RESOLVE_SHOWN: ChatAnswerShown = {
-  stamp: { words: "Resolved without an answer", ahead: false, mark: CHAT_STAMP_MARK.RESOLVED },
-};
-
-export const WITHDRAW_SHOWN: ChatAnswerShown = {
-  stamp: { words: "Withdrew this ask", ahead: false, mark: CHAT_STAMP_MARK.WITHDREW },
-};
-
-function settleShown(line: ChatLineAnswer): ChatAnswerShown | undefined {
-  if (line.resolve !== undefined) return RESOLVE_SHOWN;
-
-  return line.withdraw === undefined ? undefined : WITHDRAW_SHOWN;
+export function settledWords(said: SettledSaid, words: string): string {
+  return words.trim() === "" ? said : `${said}: ${words}`;
 }
 
-export function inboxNoteStamps(item: InboxItem): ReadonlyMap<string, ChatAnswerShown> {
+function lineSettled(line: ChatLineAnswer): SettledSaid | undefined {
+  if (line.resolve !== undefined) return SETTLED_SAID.RESOLVED;
+
+  return line.withdraw === undefined ? undefined : SETTLED_SAID.WITHDREW;
+}
+
+export function chatLineWords(line: ChatLineAnswer, words: string): string {
+  const said = lineSettled(line);
+
+  return said === undefined ? words : settledWords(said, words);
+}
+
+export function inboxNoteSaid(item: InboxItem): ReadonlyMap<string, SettledSaid> {
   const events = inboxThreadEvents(item, item.thread ?? []);
 
   return new Map([
-    ...[...inboxCloseNotes(events)].map((id) => [id, RESOLVE_SHOWN] as const),
-    ...[...inboxWithdrawNotes(events)].map((id) => [id, WITHDRAW_SHOWN] as const),
+    ...[...inboxCloseNotes(events)].map((id) => [id, SETTLED_SAID.RESOLVED] as const),
+    ...[...inboxWithdrawNotes(events)].map((id) => [id, SETTLED_SAID.WITHDREW] as const),
   ]);
 }
 
@@ -498,7 +496,7 @@ export function chatAnswerShown(
 ): ChatAnswerShown | undefined {
   const answers = line.message.answers ?? undefined;
 
-  if (answers === undefined) return settleShown(line);
+  if (answers === undefined) return undefined;
   const ask = line.askThread?.find((message) => message.id === answers.ask)?.ask;
   const stamp = sentStamp(answers, ask);
 

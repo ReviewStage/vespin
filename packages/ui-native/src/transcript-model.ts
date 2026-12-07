@@ -104,9 +104,11 @@ import {
   chatAskMessage,
   chatLineAnswer,
   chatLineOpens,
+  chatLineWords,
   chatResolveShown,
   chatThreadLines,
-  RESOLVE_SHOWN,
+  SETTLED_SAID,
+  settledWords,
 } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -2763,12 +2765,13 @@ function chatLineItems(
   threads: ChatThreadsReading | undefined,
 ): readonly TranscriptItem[] {
   const { message } = line;
+  const text = chatLineWords(line, message.text);
   const base = { place: linePlace(message.id, message.id), depth: 0 };
 
   const said = {
     ...base,
     kind: TRANSCRIPT_ITEM.SAID,
-    words: message.text,
+    words: text,
     at: message.createdAt,
     stamp: undefined,
     joinsAbove: false,
@@ -2790,7 +2793,7 @@ function chatLineItems(
       {
         ...said,
         ...answered,
-        ...personSaid(message.text, message.attachments.map(chatFileChip)),
+        ...personSaid(text, message.attachments.map(chatFileChip)),
         sender: own ? undefined : message.authorName,
         received: !own,
         by: own ? undefined : (message.authorUserId ?? undefined),
@@ -2806,7 +2809,7 @@ function chatLineItems(
     {
       ...said,
       ...answered,
-      ...chatSaidFiles(message.text, carried),
+      ...chatSaidFiles(text, carried),
       shown: media.length === 0 ? undefined : media,
       sender: undefined,
       received: true,
@@ -2981,7 +2984,6 @@ function inboxReplyItem(
   item: Pick<InboxItem, "id">,
   message: InboxMessage,
   reading: ItemsReading,
-  answer?: ChatAnswerShown,
 ): TranscriptItem {
   const userId = message.member?.userId;
   const own = userId !== undefined && userId === reading.readerId;
@@ -2996,7 +2998,6 @@ function inboxReplyItem(
     stamp: undefined,
     joinsAbove: false,
     joinsBelow: false,
-    ...(answer === undefined ? undefined : { answer }),
     channel: {
       name,
       manager: message.author !== INBOX_MESSAGE_AUTHOR.MEMBER,
@@ -3041,7 +3042,13 @@ function resolvedItems(
 ): readonly TranscriptItem[] {
   return resolve.note === undefined
     ? [resolvedNotice(resolve, reading)]
-    : [inboxReplyItem(item, resolve.note, reading, RESOLVE_SHOWN)];
+    : [
+        inboxReplyItem(
+          item,
+          { ...resolve.note, text: settledWords(SETTLED_SAID.RESOLVED, resolve.note.text) },
+          reading,
+        ),
+      ];
 }
 
 export function managerThreadItems(

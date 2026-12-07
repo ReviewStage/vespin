@@ -12,18 +12,12 @@ import {
   type ChatAskResolve,
   type ChatLineAnswer,
   chatAskQuietShown,
+  chatLineWords,
 } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
-import {
-  AskEventLines,
-  ChannelMessage,
-  ResolveSummary,
-  TIME_LOOK,
-  Time,
-  WithdrawSummary,
-} from "@repo/ui";
+import { AskEventLines, ChannelMessage, TIME_LOOK, Time } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import type { ReactNode } from "react";
@@ -271,7 +265,7 @@ export function ChatRowAnswered({
   const asks = useChatAsks();
   const answers = line.message.answers ?? undefined;
 
-  if (line.resolve === undefined && line.withdraw === undefined && answers === undefined) {
+  if (answers === undefined) {
     return (
       <>
         {body.files}
@@ -282,19 +276,9 @@ export function ChatRowAnswered({
 
   return (
     <>
-      {line.resolve !== undefined ? (
-        <ResolveSummary />
-      ) : line.withdraw !== undefined ? (
-        <WithdrawSummary />
-      ) : (
-        <AskedPictures itemId={line.askItem?.id} control={asks?.inbox.images}>
-          <ThreadAnswer
-            thread={line.askThread ?? []}
-            answers={answers}
-            title={line.askItem?.title}
-          />
-        </AskedPictures>
-      )}
+      <AskedPictures itemId={line.askItem?.id} control={asks?.inbox.images}>
+        <ThreadAnswer thread={line.askThread ?? []} answers={answers} title={line.askItem?.title} />
+      </AskedPictures>
       {body.words}
       {body.files}
     </>
@@ -403,7 +387,7 @@ export function ChatThreadMessage({
   under: ReactNode;
 }): React.JSX.Element {
   return (
-    <ChatMessageBody message={message}>
+    <ChatMessageBody message={{ ...message, text: chatLineWords(answer, message.text) }}>
       {(body) => (
         <FeedMessage
           messageId={message.id}

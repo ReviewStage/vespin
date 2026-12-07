@@ -30,6 +30,7 @@ import {
   chatAsksByMessage,
   chatLineAnswer,
   chatLineOpens,
+  chatLineWords,
   chatThreadAsk,
   chatThreadLinesWithQuiet,
 } from "@repo/features/manager-chat-ask";
@@ -370,7 +371,7 @@ function ManagerMessage({
   const workRest = useUntilFound<HTMLDivElement>(workDrawn && !toggle.shown, toggle.onShow);
 
   return (
-    <ChatMessageBody message={message}>
+    <ChatMessageBody message={{ ...message, text: chatLineWords(line, message.text) }}>
       {(body) => (
         <>
           <ChannelMessage
@@ -463,7 +464,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
   }
 
   return (
-    <ChatMessageBody message={message}>
+    <ChatMessageBody message={{ ...message, text: chatLineWords(line, message.text) }}>
       {(body) => (
         <PersonMessageRow
           line={line}
