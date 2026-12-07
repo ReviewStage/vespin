@@ -646,7 +646,12 @@ export const agentChatSendRequestSchema = EffectSchema.Struct({
   retry: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   threadRoot: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS)),
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
-}).check(EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments)));
+}).check(
+  EffectSchema.makeFilter(
+    ({ id, text, clientKey, attachments }) =>
+      hasWordsOrFiles(text, attachments) && (id === undefined || id === clientKey),
+  ),
+);
 
 export type AgentChatSendRequest = typeof agentChatSendRequestSchema.Type;
 

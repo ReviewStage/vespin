@@ -617,6 +617,25 @@ export function queueLineInLock(
   });
 }
 
+const findSendKeyHolder = SqlSchema.findOneOption({
+  Request: Schema.Struct({ agentId: Schema.String, sendKey: Schema.String }),
+  Result: Schema.Struct({ userId: Schema.String }),
+  execute: ({ agentId, sendKey }) =>
+    Database.use((db) =>
+      db
+        .select({ userId: queuedMessage.userId })
+        .from(queuedMessage)
+        .where(and(eq(queuedMessage.agentId, agentId), eq(queuedMessage.sendKey, sendKey))),
+    ),
+});
+
+export function readQueuedSendKeyHolder(
+  agentId: string,
+  sendKey: string,
+): AgentQueueEffect<Option.Option<{ readonly userId: string }>> {
+  return findSendKeyHolder({ agentId, sendKey });
+}
+
 export function queueWhileBooting(
   agentId: string,
   userId: string,

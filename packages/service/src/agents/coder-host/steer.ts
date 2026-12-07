@@ -887,7 +887,17 @@ export const steerMemberWords = /* @__PURE__ */ Effect.fn("web/steerMemberWords"
 ) {
   const agentSessions = yield* routedSessions<TypedTurn>(userId);
 
-  if (retry && (yield* resendLostLines(agentSessions, writer, userId, agent)) > 0) {
+  if (
+    retry &&
+    (yield* resendLostLines(agentSessions, writer, userId, agent)) > 0 &&
+    (yield* hostedStoreOrUnavailable(
+      sentLineStands(
+        agent.userId,
+        agent.conversationId,
+        sentLineId(line.adopts?.at(-1) ?? line.clientKey),
+      ),
+    ))
+  ) {
     const sent: SteerWritten = { outcome: STEER_OUTCOME.SENT };
 
     return sent;
