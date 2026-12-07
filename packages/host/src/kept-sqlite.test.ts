@@ -120,6 +120,7 @@ function requestsFor(equals: readonly number[]) {
 
     return {
       label: `${window.direction} ${window.nulls} ${window.offset}+${window.limit}`,
+      equality: false,
       asked: { orderBy, limit: window.limit, offset: window.offset },
       whole: { where: EVERY_ROW, orderBy, limit: window.limit, offset: window.offset },
     };
@@ -130,6 +131,7 @@ function requestsFor(equals: readonly number[]) {
 
     return {
       label: `rank = ${value}`,
+      equality: true,
       asked: { where },
       whole: { where: new IR.Func("and", [where, EVERY_ROW]) },
     };
@@ -201,7 +203,7 @@ it.effect(
 );
 
 it.effect(
-  "a window pushed down to SQL answers the rows the full read answers, and reads fewer only where SQLite orders like it",
+  "a window or an equality pushed down to SQL answers the rows the full read answers, and a window reads fewer only where SQLite orders like it",
   () =>
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
@@ -243,7 +245,7 @@ it.effect(
         const target = managedStorageTarget(claim.storageCollectionId, claim.claimId);
         const ctx = { cacheGenerationClaimId: claim.claimId };
 
-        for (const { label, asked, whole } of requestsFor(equals)) {
+        for (const { label, equality, asked, whole } of requestsFor(equals)) {
           read.rows = 0;
 
           const answered = yield* Effect.promise(() =>
@@ -257,11 +259,16 @@ it.effect(
             kind: kind.name,
             label,
             same: answered.map((row) => row.key).join() === full.map((row) => row.key).join(),
+            equality,
             pushed: readForAsk < rows.size,
           });
         }
 
-        assert.ok(answers.every((answer) => answer.kind !== kind.name || answer.pushed === pushed));
+        assert.ok(
+          answers.every(
+            (answer) => answer.kind !== kind.name || answer.pushed === (answer.equality || pushed),
+          ),
+        );
       }
 
       assert.deepEqual(
@@ -312,5 +319,142 @@ it.effect(
       yield* Effect.promise(() => synced.collection.stateWhenReady());
 
       assert.equal(yield* keysOf(window.asked), yield* keysOf(window.whole));
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+interface Owned {
+  readonly id: string;
+  readonly owner?: string | number;
+  readonly top?: boolean | number;
+  readonly rank?: number | null;
+}
+
+const OWNED: readonly Omit<Owned, "id">[] = [
+  { owner: "a", top: true, rank: 5 },
+  { owner: "a", top: true, rank: 3 },
+  { owner: "a", top: true, rank: 3 },
+  { owner: "a", top: true, rank: null },
+  { owner: "a", top: true, rank: 9 },
+  { owner: "a", top: true, rank: 1 },
+  { owner: "a", top: true },
+  ...Array.from({ length: 9 }, (_, n) => ({ owner: "a", top: true, rank: 12 + n })),
+  { owner: "a", top: false, rank: 8 },
+  { owner: "a", top: 1, rank: 7 },
+  { owner: "a", rank: 6 },
+  { owner: "b", top: true, rank: 4 },
+  { owner: "b", top: true, rank: 6 },
+  { owner: 3, top: true, rank: 2 },
+  { owner: "3", top: true, rank: 10 },
+  { top: true, rank: 11 },
+];
+
+const OWNER = new IR.PropRef(["owner"]);
+
+const TOP = new IR.PropRef(["top"]);
+
+const eqOf = (field: IR.PropRef, value: string | number | boolean) =>
+  new IR.Func("eq", [field, new IR.Value(value)]);
+
+const SELECTIONS = [
+  {
+    label: "owner a, top",
+    where: new IR.Func("and", [eqOf(OWNER, "a"), eqOf(TOP, true)]),
+    wider: true,
+  },
+  {
+    label: "top, owner 3",
+    where: new IR.Func("and", [eqOf(TOP, true), eqOf(OWNER, 3)]),
+    wider: false,
+  },
+  { label: "owner b", where: eqOf(OWNER, "b"), wider: false },
+];
+
+it.effect(
+  "a window of equal fields pushed down to SQL answers the rows the full read answers, and reads fewer where the selection is wider than the window",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+      const read = { rows: 0 };
+      const primitives = nodeSqlitePrimitives(file);
+
+      const store = yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          keptSqliteStore(
+            {
+              ...primitives,
+              all: async (sql, params) => {
+                const rows = await primitives.all(sql, params);
+
+                read.rows += rows.filter((row) => "value" in row).length;
+
+                return rows;
+              },
+            },
+            UNBOUNDED,
+          ),
+        ),
+        (opened) => Effect.promise(() => opened.close()),
+      );
+
+      const kind = { name: "owned", version: 1 };
+
+      const synced = yield* syncedCollection(
+        (row: Owned) => row.id,
+        keptCollectionsOver(store).keep(kind),
+      );
+
+      synced.take(
+        new Map(OWNED.map((row, n) => [`o${String(n).padStart(2, "0")}`, { id: `o${n}`, ...row }])),
+      );
+      yield* Effect.promise(() => synced.collection.stateWhenReady());
+
+      const claim = yield* Effect.promise(async () =>
+        store.adapter.claimCacheGeneration?.(kind.name),
+      );
+
+      assert.ok(claim);
+      const target = managedStorageTarget(claim.storageCollectionId, claim.claimId);
+      const ctx = { cacheGenerationClaimId: claim.claimId };
+      const answers = [];
+
+      for (const selection of SELECTIONS) {
+        for (const window of WINDOWS) {
+          const orderBy = [
+            {
+              expression: RANK,
+              compareOptions: { direction: window.direction, nulls: window.nulls },
+            },
+          ];
+
+          const paged = { orderBy, limit: window.limit, offset: window.offset };
+          read.rows = 0;
+
+          const answered = yield* Effect.promise(() =>
+            store.adapter.loadSubset(target, { ...paged, where: selection.where }, ctx),
+          );
+
+          const readForAsk = read.rows;
+          read.rows = 0;
+
+          const full = yield* Effect.promise(() =>
+            store.adapter.loadSubset(
+              target,
+              { ...paged, where: new IR.Func("and", [selection.where, EVERY_ROW]) },
+              ctx,
+            ),
+          );
+
+          answers.push({
+            label: `${selection.label}, ${window.direction} ${window.nulls} ${window.offset}+${window.limit}`,
+            same: answered.map((row) => row.key).join() === full.map((row) => row.key).join(),
+            pushed: !selection.wider || readForAsk < read.rows,
+          });
+        }
+      }
+
+      assert.deepEqual(
+        answers.filter((answer) => !answer.same || !answer.pushed),
+        [],
+      );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
