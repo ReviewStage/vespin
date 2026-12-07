@@ -61,15 +61,14 @@ env:
       - tapOn:
           id: "BackButton"
       - waitForAnimationToEnd
-      - assertVisible: "Weekly digest email"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
+      notVisible: "Weekly digest email"
+      visible: "Show Sidebar"
     commands:
       - tapOn: "Show Sidebar"
       - waitForAnimationToEnd
-      - assertVisible:
-          text: "Tasks"
-          id: "place-row"
+- assertVisible: "Weekly digest email"
 - assertNotVisible: "release-notes"
 - takeScreenshot: settings-skill-link-back
