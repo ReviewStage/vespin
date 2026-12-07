@@ -43,6 +43,7 @@ interface Indexed<Row extends object> {
 export interface RowKind<Row extends object, Change> {
   readonly key: (row: Row) => string;
   readonly stored?: StoredKind;
+  readonly keptOffDisk?: true;
   readonly indexed?: readonly Indexed<Row>[];
   readonly drawn: (change: Change, row: Row | undefined) => Row | typeof ROW_GONE | undefined;
 }
@@ -913,7 +914,8 @@ function stood<Row extends object, Change>(
     release,
   );
 
-  const rowsStore = rows.kind.stored === undefined ? store : undefined;
+  const rowsStore =
+    rows.kind.stored === undefined || rows.kind.keptOffDisk === true ? store : undefined;
 
   return Effect.map(
     Effect.flatMap(acquired, (holding) =>
