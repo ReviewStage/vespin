@@ -90,6 +90,7 @@ import { openInSafari, useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
+import { threadAskHead } from "./inbox-ask.js";
 import { InboxItemBox } from "./inbox-item-box.js";
 
 const NO_CHAT: AppManagerChat = { messages: [] };
@@ -586,6 +587,12 @@ export function ManagerThread({
 
   const { ask, reading: askReading } = useChatThreadAsk(id, threadMessages);
   const askKnown = !askReading && threadMessages.includes(root);
+  const askHead = ask === undefined ? undefined : threadAskHead(ask.listed.item);
+
+  const transcriptAsking =
+    ask === undefined || askHead === undefined
+      ? undefined
+      : { messageId: ask.messageId, head: askHead };
 
   useThreadBoxCarry(
     id,
@@ -670,6 +677,7 @@ export function ManagerThread({
           undelivered={undelivered}
           inboxReply={askDrawing.inboxReply}
           chatAsk={askDrawing.chatAsk}
+          asking={transcriptAsking}
         />
       </PicturesProvider>
       {reminders.sheet}

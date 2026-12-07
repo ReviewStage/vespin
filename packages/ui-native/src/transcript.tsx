@@ -65,7 +65,7 @@ import { useCardStyle } from "./card.js";
 import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
 import { ChipMarkView } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
-import { LATEST_REACH, useLandedBelow, useOfferLatest } from "./dock-latest.js";
+import { LATEST_REACH, useLandedBelow, useOfferAsk, useOfferLatest } from "./dock-latest.js";
 import { EmptyState, type EmptyStateProps, TRY_AGAIN_WORDS } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { GitHubLineCard } from "./github-line-card.js";
@@ -2591,7 +2591,17 @@ type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction" | "onHo
   readonly reveal?: TranscriptReveal | undefined;
   readonly onRowsShown?: ((items: readonly TranscriptItem[]) => void) | undefined;
   readonly onDrawn?: (() => void) | undefined;
+  readonly asking?: TranscriptAsking | undefined;
 };
+
+export type TranscriptAsking = {
+  readonly messageId: string;
+  readonly head: { readonly glyph: Glyph; readonly words: string };
+};
+
+function asksAt(item: TranscriptItem, messageId: string | undefined): boolean {
+  return item.kind === TRANSCRIPT_ITEM.SAID && item.place.row === messageId;
+}
 
 type HandedDrawing = Omit<
   RowDrawing,
@@ -2751,8 +2761,15 @@ export function AgentTranscript({
   reveal,
   onRowsShown,
   onDrawn,
+  asking,
   ...drawing
 }: AgentTranscriptProps) {
+  const askingId = asking?.messageId;
+  const askingNow = useRef(askingId);
+  useEffect(() => {
+    askingNow.current = askingId;
+  }, [askingId]);
+  const [askShown, setAskShown] = useState(true);
   const colors = useColors();
   const shownTold = useRef(onRowsShown);
   useEffect(() => {
@@ -2782,6 +2799,9 @@ export function AgentTranscript({
 
       setShownGaps((was) =>
         was.size === gaps.size && [...gaps].every((gap) => was.has(gap)) ? was : gaps,
+      );
+      setAskShown(
+        askingNow.current === undefined || items.some((item) => asksAt(item, askingNow.current)),
       );
       shownTold.current?.(items);
     },
@@ -2928,6 +2948,36 @@ export function AgentTranscript({
 
     return () => offerLatest(undefined);
   }, [offerLatest, away, jumpToLatest, landedBelowReader]);
+
+  const offerAsk = useOfferAsk();
+  const askGlyph = asking?.head.glyph;
+  const askWords = asking?.head.words;
+
+  useEffect(() => {
+    const unseen = askingId !== undefined && !askShown;
+
+    if (offerAsk === undefined || !unseen || askGlyph === undefined || askWords === undefined)
+      return;
+
+    offerAsk({
+      glyph: askGlyph,
+      words: askWords,
+      onPress: () => {
+        const index = itemsNow.current.findIndex((item) => asksAt(item, askingId));
+
+        if (index < 0) return;
+        opened.current = undefined;
+        setFollowsEnd(false);
+        void list.current?.scrollToIndex({ index, viewPosition: 0, animated: !reduceMotion });
+      },
+    });
+
+    return () => offerAsk(undefined);
+  }, [offerAsk, askingId, askGlyph, askWords, askShown, reduceMotion, setFollowsEnd]);
+
+  useEffect(() => {
+    if (askingId === undefined) setAskShown(true);
+  }, [askingId]);
 
   const releaseGone = useCallback(() => {
     const held = opened.current;

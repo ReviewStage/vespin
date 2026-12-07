@@ -1,0 +1,58 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-asks
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Inbox [1-9][0-9]*"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://inbox/81e2a425-6d9f-4ab7-92df-00000000004a"
+- extendedWaitUntil:
+    visible: ".*after one more look at the numbers.*"
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 5000
+- extendedWaitUntil:
+    visible:
+      id: "dock-ask"
+    timeout: 10000
+- assertNotVisible: "Monday morning, Recommended.*"
+- assertVisible: "Add a note"
+- takeScreenshot: ask-scroll-away
+- tapOn:
+    id: "dock-ask"
+- waitForAnimationToEnd:
+    timeout: 5000
+- extendedWaitUntil:
+    visible: "Monday morning, Recommended.*"
+    timeout: 5000
+- extendedWaitUntil:
+    notVisible:
+      id: "dock-ask"
+    timeout: 5000
+- takeScreenshot: ask-scroll-back
+- tapOn: "Monday morning, Recommended.*"
+- assertVisible:
+    text: "Send"
+    enabled: true
+- takeScreenshot: ask-scroll-picked
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Answered"
+    timeout: 5000
+- extendedWaitUntil:
+    notVisible:
+      id: "dock-ask"
+    timeout: 5000
+- waitForAnimationToEnd
+- takeScreenshot: ask-scroll-sent

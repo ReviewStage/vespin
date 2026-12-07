@@ -38,6 +38,7 @@ export function threadRuns<Message extends Grouped & { readonly id: string }>(
   messages: readonly Message[],
   alone?: string | undefined,
   leads?: string | undefined,
+  asking?: string | undefined,
 ): readonly (readonly Message[])[] {
   const runs: Message[][] = [];
 
@@ -51,6 +52,7 @@ export function threadRuns<Message extends Grouped & { readonly id: string }>(
       last.id !== alone &&
       message.id !== alone &&
       message.id !== leads &&
+      message.id !== asking &&
       joins(last, message);
 
     if (joinsRun) run.push(message);

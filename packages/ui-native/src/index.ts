@@ -82,6 +82,8 @@ export {
   type StandingCallCard,
 } from "./call.js";
 
+export { Card } from "./card.js";
+
 export type { CaretAtWord } from "./caret-at-word.js";
 
 export { ChangedFileRow } from "./changed-file-row.js";
@@ -674,6 +676,7 @@ export {
   HeldAsk,
   type MessageParts,
   THREAD_MEDIA,
+  type ThreadAsking,
   type ThreadDrawing,
   type ThreadEvent,
   type ThreadMedia,
@@ -715,6 +718,7 @@ export {
   type GapStanding,
   type MessageItem,
   type OlderPages,
+  type TranscriptAsking,
   type TranscriptReveal,
   type TranscriptWriters,
 } from "./transcript.js";

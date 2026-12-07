@@ -101,14 +101,10 @@ env:
 - assertVisible: "Decline"
 - tapOn:
     text: "Approve"
-    rightOf:
-      id: "composer-add"
     index: -1
 - assertVisible:
     text: "Approve(, Recommended)?"
     selected: true
-    rightOf:
-      id: "composer-add"
 - assertVisible:
     text: "Send"
     enabled: true
@@ -116,14 +112,10 @@ env:
 - takeScreenshot: unpick-approval-pressed
 - tapOn:
     text: "Approve"
-    rightOf:
-      id: "composer-add"
     index: -1
 - assertNotVisible:
     text: "Approve(, Recommended)?"
     selected: true
-    rightOf:
-      id: "composer-add"
 - assertNotVisible:
     text: "Send"
     enabled: true

@@ -26,6 +26,7 @@ import {
   type RowMessageLinks,
   rowItem,
   rowMessageParts,
+  ThreadAskInChat,
 } from "../screens/inbox-ask.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { PicturesProvider } from "../use-pictures.js";
@@ -37,12 +38,14 @@ function InPlaceThreadAsk({
   doors,
   fallback,
   frame,
+  composed = false,
 }: {
   readonly itemId: string;
   readonly files: RowFiles;
   readonly doors: Omit<OptionMediaDoors, "source" | "retry" | "openVideoElsewhere">;
   readonly fallback: ReactNode;
   readonly frame: (card: ReactNode) => ReactNode;
+  readonly composed?: boolean | undefined;
 }) {
   const { listed, readerId } = useInboxThread(itemId);
   const router = useRouter();
@@ -51,16 +54,20 @@ function InPlaceThreadAsk({
   if (listed === undefined || chatAskOf(listed.item, readerId)?.kind !== CHAT_ASK.READER)
     return fallback;
 
-  const card = (
+  const askDoors: OptionMediaDoors = {
+    ...doors,
+    source: files.files.sourceOf,
+    retry: files.files.retry,
+    openVideoElsewhere: files.openElsewhere,
+  };
+
+  const card = composed ? (
+    <ThreadAskInChat listed={listed} readerId={readerId} doors={askDoors} />
+  ) : (
     <InPlaceAsk
       listed={listed}
       readerId={readerId}
-      doors={{
-        ...doors,
-        source: files.files.sourceOf,
-        retry: files.files.retry,
-        openVideoElsewhere: files.openElsewhere,
-      }}
+      doors={askDoors}
       onOpenThread={() =>
         router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId })))
       }
@@ -209,13 +216,19 @@ export function useChatAskDrawing({
   );
 
   const inPlace = useCallback(
-    (itemId: string, fallback: ReactNode, frame: (card: ReactNode) => ReactNode) => (
+    (
+      itemId: string,
+      fallback: ReactNode,
+      frame: (card: ReactNode) => ReactNode,
+      composed?: boolean,
+    ) => (
       <InPlaceThreadAsk
         itemId={itemId}
         files={rowFiles(itemId)}
         doors={{ openPage, openLink: links.openLink, repository: links.repository }}
         fallback={fallback}
         frame={frame}
+        composed={composed}
       />
     ),
     [rowFiles, openPage, links],
@@ -225,12 +238,8 @@ export function useChatAskDrawing({
     (messageId: string) => {
       const row = rows.get(messageId);
 
-      if (
-        thread === undefined &&
-        row !== undefined &&
-        chatAskOf(rowItem(row), readerId)?.kind === CHAT_ASK.READER
-      )
-        return inPlace(row.id, null, AS_IT_STANDS);
+      if (row !== undefined && chatAskOf(rowItem(row), readerId)?.kind === CHAT_ASK.READER)
+        return inPlace(row.id, null, AS_IT_STANDS, thread !== undefined);
 
       return heldChatAsk(row, readerId, links, (itemId) => ({
         files: rowFiles(itemId),

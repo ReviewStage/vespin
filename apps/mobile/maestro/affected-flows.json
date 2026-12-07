@@ -334,7 +334,7 @@
         "apps/mobile/notification-content/",
         "apps/mobile/notification-service/"
       ],
-      "flows": ["notification-ask", "notification"]
+      "flows": ["notification-ask", "notification", "answer", "answer-field-focus", "ask-scroll"]
     },
 
     {
@@ -364,7 +364,7 @@
         "packages/ui-native/src/thread-group-model.ts",
         "packages/ui-native/src/inbox-line-model.ts"
       ],
-      "flows": ["inbox", "thread-latest", "agent"]
+      "flows": ["inbox", "thread-latest", "agent", "ask-scroll"]
     },
     {
       "paths": [
@@ -568,7 +568,8 @@
         "tabs-turn-keeps",
         "start-work",
         "suggestion",
-        "manager-chat-dock"
+        "manager-chat-dock",
+        "ask-scroll"
       ]
     },
     {

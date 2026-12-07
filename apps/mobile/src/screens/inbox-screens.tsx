@@ -218,6 +218,7 @@ import {
   openAskMedia,
   ThreadComposer,
   threadActs,
+  threadAsking,
   threadMenu,
   undeliveredOf,
 } from "./inbox-ask.js";
@@ -952,6 +953,7 @@ function ThreadDetail({
       standing={
         item.status === INBOX_STATUS.OPEN ? undefined : inboxSettledStanding(inboxRowOf(item))
       }
+      asking={threadAsking(item, answer, askDoors)}
       {...(inStack
         ? {}
         : {
