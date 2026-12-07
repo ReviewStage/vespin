@@ -624,6 +624,12 @@ function laid(
   );
 }
 
+function owe(stood: Stood, key: ThreadKey): void {
+  const { counts, id } = homeCounts(stood.owed, key);
+
+  counts.set(id, 1);
+}
+
 function committed<A>(stood: Stood, committing: Effect.Effect<A>): Effect.Effect<A> {
   return stood.commits.withPermits(1)(committing);
 }
@@ -638,6 +644,7 @@ function landed(
     stood,
     Effect.gen(function* () {
       counted(stood.generations, key, 1);
+      owe(stood, key);
       const answered = pooledOf(rows);
       const whole = standing?.past === undefined;
 
@@ -674,20 +681,18 @@ function capped(stood: Stood, key: ThreadKey, held: () => boolean): Effect.Effec
   return committed(
     stood,
     Effect.gen(function* () {
+      if (held()) return;
       const { counts: owed, id } = homeCounts(stood.owed, key);
-
-      if (held()) {
-        owed.set(id, 1);
-
-        return;
-      }
-
-      owed.delete(id);
       const home = homeOf(key);
       const rows = yield* readOnce(() => homeQuery(stood.collection, key));
       const out = cappedOut(home, rows);
 
-      if (out.gone.length === 0) return;
+      if (out.gone.length === 0) {
+        owed.delete(id);
+
+        return;
+      }
+
       const goneIds = new Set(out.gone);
       const left = rows.filter((message) => !goneIds.has(message.id));
       const agentId = key.kind === THREAD_KEY.ITEM ? undefined : key.agentId;
@@ -713,6 +718,7 @@ function capped(stood: Stood, key: ThreadKey, held: () => boolean): Effect.Effec
         }),
         true,
       );
+      owed.delete(id);
     }),
   );
 }
@@ -781,6 +787,7 @@ function pageLanded(
     stood,
     Effect.suspend(() => {
       if (countOf(stood.generations, key) !== generation) return Effect.succeed(PAGE.STALE);
+      owe(stood, key);
 
       return Effect.map(
         Effect.flatMap(pageLanding(stood, key, answered, before), (landing) =>
