@@ -54,6 +54,8 @@ import {
   type ListScopes,
   ScopeControl,
 } from "./button.js";
+import { rowsHoldingField } from "./feed-card-model.js";
+import { type FieldRow, FieldRowContext } from "./field-row.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
@@ -202,6 +204,36 @@ function feedRows<Entry>(
   ]);
 }
 
+interface HeldField {
+  readonly key: string;
+  readonly scope: string | undefined;
+}
+
+const NOT_AT_END = () => undefined;
+
+function heldAfter(
+  was: HeldField | undefined,
+  held: HeldField,
+  holds: boolean,
+): HeldField | undefined {
+  if (holds) return was?.key === held.key ? was : held;
+
+  return was?.key === held.key ? undefined : was;
+}
+
+function useRowsHoldingField<Row extends { readonly key: string }>(
+  next: readonly Row[],
+  holding: string | undefined,
+): readonly Row[] {
+  const [drawn, setDrawn] = useState({ next, holding, rows: next });
+
+  if (drawn.next === next && drawn.holding === holding) return drawn.rows;
+  const rows = rowsHoldingField(drawn.rows, next, holding);
+  setDrawn({ next, holding, rows });
+
+  return rows;
+}
+
 function FeedSectionHead<Entry>({ section }: { readonly section: FeedListSection<Entry> }) {
   const colors = useColors();
   const quiet = section.entries.length === 0 ? section.quiet : undefined;
@@ -237,6 +269,7 @@ export function FeedList<Entry>({
   leadShown,
   failure,
   onAtEnd,
+  scope,
 }: {
   readonly sections: readonly FeedListSection<Entry>[];
   readonly lead?: ReactNode | undefined;
@@ -250,9 +283,23 @@ export function FeedList<Entry>({
   readonly onRefresh?: (() => Promise<void>) | undefined;
   readonly empty?: ReactNode | undefined;
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
+  readonly scope?: string | undefined;
 }) {
   const colors = useColors();
-  const rows = useMemo(() => feedRows(sections, keyOf), [sections, keyOf]);
+  const listed = useMemo(() => feedRows(sections, keyOf), [sections, keyOf]);
+  const [holding, setHolding] = useState<HeldField | undefined>(undefined);
+  const rows = useRowsHoldingField(listed, holding?.key);
+  const holds = holding !== undefined && rows.some((row) => row.key === holding.key);
+  const lettingGo = holding !== undefined && holding.scope !== scope ? holding.key : undefined;
+
+  const fieldRowOf = useCallback(
+    (key: string): FieldRow => ({
+      heard: (focused: boolean) => setHolding((was) => heldAfter(was, { key, scope }, focused)),
+      letGo: key === lettingGo,
+    }),
+    [scope, lettingGo],
+  );
+
   const rowKeys = useMemo(() => rows.map(feedRowKey), [rows]);
 
   const keys = useMemo(
@@ -263,7 +310,7 @@ export function FeedList<Entry>({
   const lastKey = keys.at(-1);
   const narrowed = useMemo(() => [narrowing === true], [narrowing]);
   const landed = useListNewAbove(keys, narrowed, undefined);
-  const shown = empty === undefined || empty === null;
+  const shown = empty === undefined || empty === null || holds;
   const reached = useServiceReached();
   const failed = reached ? failure : undefined;
 
@@ -282,17 +329,19 @@ export function FeedList<Entry>({
 
       return (
         <RecycledRow value={key}>
-          {onAtEnd !== undefined && key === lastKey ? (
-            <RunEnd key={key} onAtEnd={onAtEnd}>
-              {drawn}
-            </RunEnd>
-          ) : (
-            drawn
-          )}
+          <FieldRowContext value={fieldRowOf(key)}>
+            {onAtEnd === undefined ? (
+              drawn
+            ) : (
+              <RunEnd key={key} onAtEnd={key === lastKey ? onAtEnd : NOT_AT_END}>
+                {drawn}
+              </RunEnd>
+            )}
+          </FieldRowContext>
         </RecycledRow>
       );
     },
-    [card, swipesOf, onAtEnd, lastKey],
+    [card, swipesOf, onAtEnd, lastKey, fieldRowOf],
   );
 
   return (
