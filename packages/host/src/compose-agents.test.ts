@@ -18,6 +18,7 @@ import {
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
+import { FEED_NEED, FEED_NEED_WORDS, managerThreadReason } from "@repo/features/inbox-feed-model";
 import {
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
@@ -2332,6 +2333,67 @@ it.effect(
 
       assert.equal(toldThread(after, "root-140")?.unread, false);
     }).pipe(Effect.provide(localPlatform)),
+);
+
+const MENTIONING_REPLY = {
+  ...rootRow("reply-60", 1000),
+  threadRoot: "root-60",
+  text: "Ready when [@Dana](https://vespin.dev/stage/person/user-dana) is.",
+  createdAt: NOW - 1000,
+};
+
+function threadReasonOf(
+  harness: { readonly managerThreads: () => readonly AppManagerThreads[] },
+  root: string,
+) {
+  const thread = toldThread(harness, root);
+  assert.ok(thread, `${root} is still held`);
+
+  return managerThreadReason(thread, [], "user-dana", NOW)?.words;
+}
+
+it.effect(
+  "a thread read past the newest page that mentioned the account says so only while the mention stands unread",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+
+      const older = threadsRows(threadsDown(101, 51));
+
+      harness.live.managerThreadsOlder.set({
+        threads: older.threads.map((thread) =>
+          thread.rootId === "root-60" ? { ...thread, replyCount: 1, mentionsUnread: true } : thread,
+        ),
+        messages: [...older.messages, MENTIONING_REPLY],
+      });
+
+      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
+      const mentioned = threadReasonOf(harness, "root-60");
+      const mark = { agentId: AGENT_ID, thread: "root-60" };
+
+      yield* harness.acts.AGENTS_MARK_READ({ ...mark, readMark: READ_MARK.READ });
+      yield* nextPoll;
+      const read = threadReasonOf(harness, "root-60");
+
+      yield* harness.acts.AGENTS_MARK_READ({
+        ...mark,
+        readMark: READ_MARK.UNREAD,
+        unreadFrom: { messageId: MENTIONING_REPLY.id, sentAt: MENTIONING_REPLY.createdAt },
+      });
+
+      yield* nextPoll;
+      const unread = threadReasonOf(harness, "root-60");
+      const mention = FEED_NEED_WORDS[FEED_NEED.MENTION];
+
+      assert.deepEqual(
+        { mentioned, read, unread },
+        { mentioned: mention, read: undefined, unread: mention },
+      );
+    }),
 );
 
 function chatRow(seq: number) {
