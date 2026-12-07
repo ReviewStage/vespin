@@ -126,6 +126,10 @@ env:
           direction: UP
 - tapOn: "Email the sender when an invite is accepted, Optional"
 - assertVisible: "Email the sender when an invite is accepted, Optional, ticked"
+- swipe:
+    from:
+      text: "Every member.*|Admins"
+    direction: DOWN
 - scrollUntilVisible:
     element:
       id: "answer-field-Invites a member may send a day"
