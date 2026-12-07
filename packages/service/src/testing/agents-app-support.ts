@@ -155,7 +155,7 @@ const AGENT_APPROVAL_PATH = /^\/api\/agents\/[^/]+\/approvals\/[^/]+$/u;
 const AGENT_BUTTON_PATH = /^\/api\/agents\/[^/]+\/buttons\/[^/]+(?:\/press)?$/u;
 
 const CHAT_MESSAGE_PATH =
-  /^\/api\/agents\/[^/]+\/(?:chat-messages\/[^/]+(?:\/reactions)?|chat-threads\/[^/]+\/remind)$/u;
+  /^\/api\/agents\/[^/]+\/(?:chat-messages\/[^/]+(?:\/reactions)?|chat-threads\/[^/]+\/(?:remind|done))$/u;
 
 export const RELAY = { owner: "Acme", name: "Relay" } as const;
 export const RELAY_FULL_NAME = `${RELAY.owner}/${RELAY.name}`;
@@ -628,6 +628,9 @@ export const chatMessagePath = (messageId: string) =>
 
 export const chatThreadRemindPath = (thread: string) =>
   `/api/agents/${ID_SEGMENT}/chat-threads/${encodeURIComponent(thread)}/remind`;
+
+export const chatThreadDonePath = (thread: string) =>
+  `/api/agents/${ID_SEGMENT}/chat-threads/${encodeURIComponent(thread)}/done`;
 
 export function request(
   path: string,

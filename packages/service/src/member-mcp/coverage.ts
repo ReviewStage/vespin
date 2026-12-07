@@ -275,6 +275,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     clear: NOT_YET_BUILT,
     move: RETIRED,
     remindThread: NOT_YET_BUILT,
+    doneThread: NOT_YET_BUILT,
     readButton: SCREEN_ONLY,
     pressButton: SCREEN_ONLY,
   },
