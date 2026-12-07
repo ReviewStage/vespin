@@ -1,6 +1,5 @@
 import {
   ASSIGNED_TO,
-  type AssignedTo,
   DEFAULT_TASK_LIST_VIEW,
   TASK_GROUPING,
   type TaskGrouping,
@@ -39,7 +38,6 @@ const KEPT = { VIEWS: keptKey("app.sidebarTaskViews", storedViews) } as const;
 export interface TaskListViewControl {
   readonly view: TaskListView;
   readonly onGrouping: (grouping: TaskGrouping) => void;
-  readonly onAssignedTo: (assignedTo: AssignedTo) => void;
   readonly onFinishedSubTasks: (shown: boolean) => void;
 }
 
@@ -74,7 +72,6 @@ export function useTaskListView(
   return {
     view,
     onGrouping: (grouping) => change((standing) => ({ ...standing, grouping })),
-    onAssignedTo: (assignedTo) => change((standing) => ({ ...standing, assignedTo })),
     onFinishedSubTasks: (finishedSubTasks) =>
       change((standing) => ({ ...standing, finishedSubTasks })),
   };
