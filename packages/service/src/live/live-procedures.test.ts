@@ -173,6 +173,7 @@ import {
   Schema,
 } from "effect";
 import { SqlClient } from "effect/sql";
+import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -901,8 +902,18 @@ it.layer(getTestDB())("a task's live reads", (it) => {
           ["Ship the table?"],
         );
 
+        const down: SqlClient.SqlClient = Object.assign(Object.create(yield* SqlClient.SqlClient), {
+          unsafe: () =>
+            Effect.fail(
+              new SqlError({
+                reason: new UnknownError({ cause: new Error("down"), message: "down" }),
+              }),
+            ),
+        });
+
         for (const refused of [
           { bearer: eli, taskId: manager, path },
+          { bearer: eli, taskId: manager, path, sql: down },
           { bearer: dana, taskId: coder, path },
         ]) {
           assert.deepEqual(yield* askTask(refused), {
