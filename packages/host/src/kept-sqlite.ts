@@ -128,12 +128,26 @@ async function evictedOverBudget(
   budgetBytes: number,
 ): Promise<void> {
   const oldestFirst = await driver.query<OpenedRow>("SELECT name FROM kind_opened ORDER BY at");
+  let evicted = false;
 
   for (const { name } of oldestFirst) {
-    if ((await usedBytes(driver)) <= budgetBytes) return;
+    if ((await usedBytes(driver)) <= budgetBytes) break;
     await dropped(generations, name);
     await driver.run("DELETE FROM kind_opened WHERE name = ?", [name]);
+    evicted = true;
   }
+
+  if (!evicted) return;
+  await driver.exec("PRAGMA incremental_vacuum");
+  await driver.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+}
+
+async function prepared(driver: SQLiteDriver, generations: Generations, budgetBytes: number) {
+  await driver.exec("PRAGMA auto_vacuum = INCREMENTAL");
+  await driver.exec("PRAGMA journal_mode = WAL");
+  await driver.exec("PRAGMA synchronous = NORMAL");
+  await driver.exec(OPENED_TABLE);
+  await evictedOverBudget(driver, generations, budgetBytes);
 }
 
 export async function keptCollectionsOver(
@@ -142,33 +156,31 @@ export async function keptCollectionsOver(
 ): Promise<KeptCollectionsDatabase> {
   const driver = queuedSqliteDriver(primitives);
 
-  await driver.exec("PRAGMA journal_mode = WAL");
-  await driver.exec("PRAGMA synchronous = NORMAL");
-  await driver.exec(OPENED_TABLE);
-
   const persistence = {
     adapter: createSQLiteCorePersistenceAdapter({ driver }),
     coordinator: new SingleProcessCoordinator(),
   };
 
-  await evictedOverBudget(driver, persistence.adapter, budgetBytes);
+  await prepared(driver, persistence.adapter, budgetBytes).catch(async (cause: unknown) => {
+    await primitives.close();
+    throw cause;
+  });
 
   const opened = (stored: StoredKind) => {
     driver.run(KIND_OPENED, [stored.name]).catch(() => undefined);
   };
 
   return {
-    keep: (stored) => {
+    keep: (stored) => (config) => {
       opened(stored);
 
-      return (config) =>
-        persistedCollectionOptions({
-          ...config,
-          id: stored.name,
-          schemaVersion: stored.version,
-          persistence,
-          syncMode: "on-demand",
-        });
+      return persistedCollectionOptions({
+        ...config,
+        id: stored.name,
+        schemaVersion: stored.version,
+        persistence,
+        syncMode: "on-demand",
+      });
     },
     close: () => driver.exec("PRAGMA optimize").then(primitives.close, primitives.close),
     generations: persistence.adapter,

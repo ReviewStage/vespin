@@ -62,7 +62,7 @@ import {
 import { INBOX_KEEPING, INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { type LocalCopy, localCopy } from "./local-copy.js";
-import { LocalDatabaseDriver, openLocalDatabase } from "./local-database.js";
+import { KEPT_KINDS, LocalDatabaseDriver, openLocalDatabase } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 import { AGENT as AGENT_KIND } from "./task-list-collections.js";
@@ -936,7 +936,7 @@ const keptPlatform = Layer.mergeAll(
 
       return {
         ...driver,
-        collections: { ...collections, stores: () => true },
+        collections: { ...collections, kept: KEPT_KINDS.EVERY },
         words: async (file: string) => nodeWordsDatabase(file),
       };
     }),

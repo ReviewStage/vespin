@@ -31,7 +31,7 @@ const nodeSqliteDriver: LocalDatabaseDriverSeam = {
   collections: {
     open: (file) =>
       keptCollectionsOver(nodeSqlitePrimitives(file), DESKTOP_COLLECTIONS_BUDGET_BYTES),
-    stores: () => false,
+    kept: new Set(),
   },
 };
 

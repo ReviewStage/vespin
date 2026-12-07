@@ -205,10 +205,19 @@ interface CacheGenerations {
 
 const RETIRED_STORED = ["inboxItem"] as const;
 
+export const KEPT_KINDS = { EVERY: "every" } as const;
+
+export type KeptKinds = ReadonlySet<StoredKind["name"]> | typeof KEPT_KINDS.EVERY;
+
 export interface KeptCollectionsDriver {
   readonly open: (file: string) => Promise<KeptCollectionsDatabase>;
-  readonly stores: (stored: StoredKind) => boolean;
+  readonly kept: KeptKinds;
 }
+
+export const keepsKind = (kept: KeptKinds, stored: StoredKind) =>
+  kept === KEPT_KINDS.EVERY || kept.has(stored.name);
+
+const keepsNoKind = (kept: KeptKinds) => kept !== KEPT_KINDS.EVERY && kept.size === 0;
 
 export interface LocalDatabaseDriverSeam {
   readonly open: (file: string) => LocalDatabaseConnection;
@@ -437,7 +446,7 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
 > {
   const { collections, words } = yield* LocalDatabaseDriver;
 
-  if (collections === undefined) return undefined;
+  if (collections === undefined || keepsNoKind(collections.kept)) return undefined;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const folder = yield* accountFolder(stateRoot, accountId);
@@ -464,7 +473,7 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
   const retired = retiredCollectionsDropped(opened.generations, accountId);
 
   const keep = (stored: StoredKind) =>
-    collections.stores(stored) ? opened.keep(stored) : undefined;
+    keepsKind(collections.kept, stored) ? opened.keep(stored) : undefined;
 
   if (words === undefined) return { keep, words: keptWordsInMemory(), retired };
   const wordsFile = yield* placedFile(WORDS_FILE).pipe(Effect.option);

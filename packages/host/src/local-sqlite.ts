@@ -6,6 +6,7 @@ import { INBOX_MESSAGE } from "./inbox-messages.js";
 import type { LocalStoreBackendSeam } from "./local-copy.js";
 import {
   forgetLocalDatabase,
+  keepsKind,
   LocalDatabaseDriver,
   openKeptCollections,
   openLocalDatabase,
@@ -26,7 +27,9 @@ export const sqliteBackend = Effect.fn("host/sqliteBackend")(function* (stateRoo
 
   const keepsInbox =
     collections !== undefined &&
-    INBOX_KINDS.every((kind) => kind.stored !== undefined && collections.stores(kind.stored));
+    INBOX_KINDS.every(
+      (kind) => kind.stored !== undefined && keepsKind(collections.kept, kind.stored),
+    );
 
   return {
     keepsInbox,

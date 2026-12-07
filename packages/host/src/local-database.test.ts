@@ -348,7 +348,7 @@ it.effect("lets go of a held read an older build kept in a sized table at the ne
 );
 
 it.effect(
-  "the desktop's store opens yet keeps no stored kind on disk until a family names it, so the Inbox stands in memory and reads whole",
+  "the desktop opens no kept store, and keeps no stored kind on disk, until a family names one, so the Inbox stands in memory and reads whole",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -385,7 +385,7 @@ it.effect(
             inboxKept: local.keepsInbox,
             onDisk: pool.standing(INBOX_THREAD)?.onDisk,
           },
-          { storeOpened: true, inboxKept: false, onDisk: false },
+          { storeOpened: false, inboxKept: false, onDisk: false },
         );
       }),
     ).pipe(Effect.provide(platform)),

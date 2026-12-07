@@ -20,9 +20,7 @@ const FAMILY_OF_STORED: ReadonlyMap<string, SyncFamily> = new Map(
   ),
 );
 
-export function switchedKind(stored: StoredKind): boolean {
-  return FAMILY_OF_STORED.has(stored.name);
-}
+export const SWITCHED_KINDS: ReadonlySet<StoredKind["name"]> = new Set(FAMILY_OF_STORED.keys());
 
 export interface SyncSwitches {
   readonly on: (family: SyncFamily) => boolean;
