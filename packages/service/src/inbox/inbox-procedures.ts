@@ -10,6 +10,8 @@ import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import {
+  chatAnswerMessage,
+  chatClosedMessage,
   INBOX_ASK_STATUS,
   INBOX_CURSOR_START,
   INBOX_REPLY,
@@ -165,6 +167,7 @@ const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly attachments: readonly AgentAttachment[];
   },
   counted: Effect.Effect<void, never, DatabaseServices>,
+  asChat?: ChatSaid,
 ) {
   const { text, clientKey, attachments } = message;
   const { id: itemId, agentId } = item;
@@ -174,9 +177,16 @@ const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
 
     if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
     const agentSessions = yield* routedSessions<TypedTurn>(userId);
-    const note = yield* chatThreadNote(agent.value, item.key);
+
+    const heard = yield* heardAs(
+      userId,
+      agent.value,
+      { text, clientKey, askKey: item.key },
+      asChat,
+    );
+
     yield* steerAgent(agentSessions, writer, userId, agent.value, {
-      text: `${text}${note}`,
+      ...heard,
       attachments,
       clientKey,
       sender: { kind: MESSAGE_SENDER.MEMBER, userId },
@@ -311,7 +321,20 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     inboxTodoTicks(item, answers, answered.value.ask),
   );
 
-  yield* handedAnswer(writer, userId, item, { text: message, clientKey, attachments }, counted);
+  const asChat = {
+    item,
+    note: text,
+    said: chatAnswerMessage(item, reply, inboxTodoTicks(item, answers, answered.value.ask)),
+  };
+
+  yield* handedAnswer(
+    writer,
+    userId,
+    item,
+    { text: message, clientKey, attachments },
+    counted,
+    asChat,
+  );
 
   return { item, outcome, ...writtenIn };
 });
@@ -393,8 +416,20 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 
     if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
     const agentSessions = yield* routedSessions<TypedTurn>(userId);
+
+    const asChat = noted
+      ? { item: taken, note: note.text, said: chatClosedMessage(taken, note.text) }
+      : undefined;
+
+    const heard = yield* heardAs(
+      userId,
+      agent.value,
+      { text: inboxClosedMessage(taken, note.text), clientKey },
+      asChat,
+    );
+
     yield* steerAgent(agentSessions, writer, userId, agent.value, {
-      text: inboxClosedMessage(taken, note.text),
+      ...heard,
       attachments: note.files,
       clientKey,
       sender: { kind: MESSAGE_SENDER.MEMBER, userId },
@@ -463,6 +498,33 @@ const takeBackAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   }
 
   return { item: reopened.value, outcome: INBOX_TAKE_BACK.TAKEN };
+});
+
+interface ChatSaid {
+  readonly item: InboxItem;
+  readonly note: string;
+  readonly said: string;
+}
+
+const heardAs = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agent: Agent,
+  line: { readonly text: string; readonly clientKey: string; readonly askKey?: string },
+  asChat: ChatSaid | undefined,
+) {
+  const chat =
+    asChat === undefined
+      ? undefined
+      : yield* replyChatOf(userId, agent, asChat.item, {
+          text: asChat.note,
+          clientKey: line.clientKey,
+        });
+
+  if (chat !== undefined && asChat !== undefined) return { text: asChat.said, chat };
+
+  if (line.askKey === undefined) return { text: line.text };
+
+  return { text: `${line.text}${yield* chatThreadNote(agent, line.askKey)}` };
 });
 
 function replyChatOf(

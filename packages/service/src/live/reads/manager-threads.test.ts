@@ -15,6 +15,7 @@ import {
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { SyncListener, type SyncListening } from "@repo/database/sync/listener";
 import {
@@ -25,10 +26,10 @@ import {
 } from "@repo/database/sync/notification";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
+import { INBOX_REPLY, INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { MANAGER_THREADS_READ, managerThreadsPageOf } from "@repo/features/manager-threads-live";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Effect, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { managerThreadsRead } from "./manager-threads.js";
@@ -102,21 +103,26 @@ const askKeyedBy = (
   Effect.gen(function* () {
     const db = yield* Database;
 
-    yield* db.insert(inboxItem).values({
-      userId: starterId,
-      organizationId: workspaceId,
-      agentId,
-      addresseeId,
-      key: messageId,
-      revision: 1,
-      version: INBOX_WIRE_VERSION,
-      title: "Ship it?",
-      needsReply: false,
-      status: answered === undefined ? INBOX_STATUS.OPEN : INBOX_STATUS.ANSWERED,
-      answeredBy: answered?.by ?? null,
-      postedAt: at(30),
-      updatedAt: at(30),
-    });
+    const [item] = yield* db
+      .insert(inboxItem)
+      .values({
+        userId: starterId,
+        organizationId: workspaceId,
+        agentId,
+        addresseeId,
+        key: messageId,
+        revision: 1,
+        version: INBOX_WIRE_VERSION,
+        title: "Ship it?",
+        needsReply: false,
+        status: answered === undefined ? INBOX_STATUS.OPEN : INBOX_STATUS.ANSWERED,
+        answeredBy: answered?.by ?? null,
+        postedAt: at(30),
+        updatedAt: at(30),
+      })
+      .returning({ id: inboxItem.id });
+
+    return item?.id ?? "";
   });
 
 const runLive = (statement: LiveStatement) =>
@@ -192,6 +198,17 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
 
         for (const minutes of [2, 3, 4])
           yield* say(owner, first, `Reply ${minutes}`, minutes, wrote);
+
+        const answer = yield* say(owner, first, "Approved", 14, wrote);
+        const wroteAsk = yield* askKeyedBy(owner, workspace, first, wrote, owner, { by: owner });
+
+        yield* (yield* Database)
+          .update(inboxMessage)
+          .set({
+            itemId: wroteAsk,
+            answers: { ask: randomUUID(), reply: INBOX_REPLY.ANSWERED },
+          })
+          .where(and(eq(inboxMessage.agentId, first), eq(inboxMessage.chatId, answer)));
 
         const mentioned = yield* say(owner, second, `Mentioned ${mention}`, 5);
         yield* say(owner, second, "Noted", 6, mentioned);

@@ -14,6 +14,7 @@ import { alias, type SelectedFields } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { outerJoined } from "../live/live-read-binding.js";
+import { settlesAsk } from "../live/manager-chat-rows.js";
 import { askedOrAnsweredBy, type InboxStoreEffect, markInboxRead } from "./inbox-store.js";
 
 const THREAD_ROOT_TABLE = alias(inboxMessage, "thread_root_message");
@@ -101,6 +102,7 @@ export function threadsMemberIsIn(
       and(
         eq(THREAD_REPLY.agentId, THREAD_ROOT.agentId),
         eq(THREAD_REPLY.threadRoot, THREAD_ROOT.id),
+        sql`not ${settlesAsk(THREAD_REPLY_TABLE)}`,
       ),
     )
     .innerJoin(agentTable, eq(agentTable.id, THREAD_ROOT.agentId))

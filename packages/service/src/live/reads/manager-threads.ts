@@ -35,7 +35,7 @@ import {
   threadUnreadFor,
 } from "../../inbox/manager-threads.js";
 import { bindLiveRead, liveRowsStatement, outerJoined, ownOrder } from "../live-read-binding.js";
-import { managerChatMessageColumns, SLACK_MIRRORED } from "../manager-chat-rows.js";
+import { managerChatMessageColumns, SLACK_MIRRORED, settlesAsk } from "../manager-chat-rows.js";
 
 const SEQ = /^\d{1,15}$/u;
 
@@ -103,6 +103,7 @@ const AMONG_LATEST_REPLIES = sql`(${queryBuilder
       eq(LATER_REPLY.agentId, chatColumns.agentId),
       eq(LATER_REPLY.threadRoot, chatColumns.threadRoot),
       sql`${LATER_REPLY.seq} > ${chatColumns.seq}`,
+      sql`not ${settlesAsk(LATER_REPLY_TABLE)}`,
     ),
   )}) < ${MANAGER_THREAD_REPLIES_SHOWN}`;
 
@@ -127,7 +128,13 @@ function messagesStatement(userId: string, before: string) {
       queryBuilder
         .select(selection)
         .from(inboxMessage)
-        .where(and(inPage, or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED))),
+        .where(
+          and(
+            inPage,
+            sql`not ${settlesAsk(inboxMessage)}`,
+            or(isNull(chatColumns.threadRoot), AMONG_LATEST_REPLIES, ASK_KEYED),
+          ),
+        ),
   );
 }
 
