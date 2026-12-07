@@ -1,6 +1,6 @@
 import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
-import { countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
+import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
 import { trimmedText } from "./text-schema.js";
 
@@ -65,11 +65,12 @@ export const MEMORY_SAVED = {
 } as const;
 
 export const memorySaveRequestSchema = EffectSchema.Struct({
+  id: EffectSchema.optionalKey(chosenIdSchema),
   workspaceId: workspaceIdSchema,
   text: trimmedText(MEMORY_BOUNDS.MAX_CHARS),
   replaces: EffectSchema.optionalKey(memoryIdSchema),
   [MEMORY_QUERY.MANAGER_ID]: memoryManagerIdSchema,
-});
+}).check(EffectSchema.makeFilter(({ id, replaces }) => id === undefined || replaces === undefined));
 
 export const memorySaveAnswerSchema = EffectSchema.Struct({
   outcome: literalsReadingUnknown(Object.values(MEMORY_SAVED), MEMORY_SAVED.KEPT),
