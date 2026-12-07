@@ -89,7 +89,7 @@ export interface MessagesPoolDependencies {
   readonly on: () => boolean;
 }
 
-export type MessagesIndex = PoolKindIndex<typeof POOL_KIND.MESSAGE>;
+type MessagesIndex = PoolKindIndex<typeof POOL_KIND.MESSAGE>;
 
 export interface MessagesPool {
   readonly follow: (key: ThreadKey) => Effect.Effect<void>;
@@ -98,6 +98,7 @@ export interface MessagesPool {
     value: string,
     answered: (rows: readonly PooledMessage[]) => void,
   ) => Effect.Effect<void>;
+  readonly forget: Effect.Effect<void>;
 }
 
 interface Stood {
@@ -162,6 +163,7 @@ function drawnQuery(collection: RowCollection<PooledMessage, string>, key: Threa
 function rootFound(
   collection: RowCollection<PooledMessage, string>,
   messageId: string,
+  missing: () => void,
 ): Effect.Effect<ThreadKey> {
   return Effect.scoped(
     Effect.gen(function* () {
@@ -196,6 +198,8 @@ function rootFound(
       yield* Effect.promise(() => query.preload());
       look();
 
+      if (!(yield* Deferred.isDone(found))) missing();
+
       return yield* Deferred.await(found);
     }),
   );
@@ -205,6 +209,7 @@ function threadOf(
   collection: RowCollection<PooledMessage, string>,
   index: MessagesIndex,
   value: string,
+  missing: () => void,
 ): Effect.Effect<ThreadKey> {
   switch (index) {
     case POOL_INDEX.ITEM:
@@ -214,7 +219,7 @@ function threadOf(
     case POOL_INDEX.PINNED:
       return Effect.succeed({ kind: THREAD_KEY.PINNED, agentId: value });
     case POOL_INDEX.THREAD:
-      return rootFound(collection, value);
+      return rootFound(collection, value, missing);
   }
 }
 
@@ -266,6 +271,19 @@ function cursorsWith(cursors: MessageCursors, key: ThreadKey, next: string): Mes
   }
 }
 
+function cursorsWithoutHome(cursors: MessageCursors, key: ThreadKey): MessageCursors {
+  if (key.kind === THREAD_KEY.ITEM) {
+    const { [key.itemId]: _item, ...item } = cursors.item;
+
+    return { ...cursors, item };
+  }
+
+  const { [key.agentId]: _chat, ...chat } = cursors.chat;
+  const { [key.agentId]: _pinned, ...pinned } = cursors.pinned;
+
+  return { ...cursors, chat, pinned };
+}
+
 function windowOf(key: ThreadKey): number {
   return key.kind === THREAD_KEY.PINNED ? MESSAGES_PINNED : MESSAGES_PAGE + 1;
 }
@@ -314,8 +332,16 @@ function homeQuery(collection: RowCollection<PooledMessage, string>, key: Thread
   });
 }
 
+function everyQuery(collection: RowCollection<PooledMessage, string>) {
+  return createLiveQueryCollection({
+    query: (q) => q.from({ message: collection }),
+    startSync: true,
+    gcTime: 0,
+  });
+}
+
 function readOnce(
-  make: () => ReturnType<typeof homeQuery>,
+  make: () => ReturnType<typeof homeQuery> | ReturnType<typeof everyQuery>,
 ): Effect.Effect<readonly PooledMessage[]> {
   return Effect.scoped(
     Effect.gen(function* () {
@@ -462,7 +488,7 @@ function refused(stood: Stood, key: ThreadKey): Effect.Effect<boolean> {
   return Effect.gen(function* () {
     const held = yield* readOnce(() => homeQuery(stood.collection, key));
     const gone = held.map((message) => message.id);
-    stood.cursors = cursorsWith(stood.cursors, key, "");
+    stood.cursors = cursorsWithoutHome(stood.cursors, key);
 
     yield* pinsLanded(stood.pins, {
       agentId: key.kind === THREAD_KEY.ITEM ? undefined : key.agentId,
@@ -569,7 +595,7 @@ export function messagesPool(
       Effect.scoped(
         Effect.gen(function* () {
           const collection = yield* pool.collection(MESSAGE);
-          const key = yield* threadOf(collection, index, value);
+          const key = yield* threadOf(collection, index, value, () => answered([]));
 
           if (dependencies.on()) yield* Effect.forkScoped(follow(key));
 
@@ -608,6 +634,15 @@ export function messagesPool(
         }),
       );
 
-    return { follow, drawn };
+    const forget = Effect.gen(function* () {
+      const held = yield* standing;
+      const gone = (yield* readOnce(() => everyQuery(held.collection))).map(({ id }) => id);
+      held.cursors = NO_CURSORS;
+
+      yield* held.pins.turns.withPermits(1)(held.pins.rows.answer([], { gone }));
+      yield* held.rows.answer([], { gone, cursor: held.cursors });
+    });
+
+    return { follow, drawn, forget };
   });
 }

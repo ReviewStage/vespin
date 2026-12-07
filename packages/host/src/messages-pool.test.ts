@@ -328,7 +328,7 @@ it.effect(
 );
 
 it.effect(
-  "a thread's rows draw by its root's id from what the device kept, newest first, and its read follows the root's chat",
+  "a thread's rows draw by its root's id from what the device kept, newest first, its read follows the root's chat, an unheard root draws empty, and forgetting the account empties it",
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "pool.sqlite");
@@ -352,16 +352,22 @@ it.effect(
 
       yield* reads.hold({ kind: POOL_KIND.MESSAGE, index: POOL_INDEX.THREAD, value: root.id });
 
-      const drawn: Effect.Effect<readonly string[]> = Effect.flatMap(Queue.take(told), (held) => {
-        // SAFETY: what a message index draws is that kind's rows.
-        const rows = held[POOL_KIND.MESSAGE]?.[POOL_INDEX.THREAD]?.[root.id]?.rows as
-          | readonly PooledMessage[]
-          | undefined;
+      const drawnAt = (
+        value: string,
+        settled: (ids: readonly string[]) => boolean,
+      ): Effect.Effect<readonly string[]> =>
+        Effect.flatMap(Queue.take(told), (held) => {
+          // SAFETY: what a message index draws is that kind's rows.
+          const rows = held[POOL_KIND.MESSAGE]?.[POOL_INDEX.THREAD]?.[value]?.rows as
+            | readonly PooledMessage[]
+            | undefined;
 
-        return rows === undefined || rows.length === 0
-          ? drawn
-          : Effect.succeed(rows.map(({ id }) => id));
-      });
+          const ids = rows?.map(({ id }) => id);
+
+          return ids !== undefined && settled(ids) ? Effect.succeed(ids) : drawnAt(value, settled);
+        });
+
+      const drawn = drawnAt(root.id, (ids) => ids.length > 0);
 
       assert.deepEqual(yield* drawn, ["reply", "root"]);
       assert.deepEqual((yield* reopened.sealed).key, {
@@ -369,6 +375,12 @@ it.effect(
         agentId: AGENT,
         root: "chat-root",
       });
+
+      yield* reads.hold({ kind: POOL_KIND.MESSAGE, index: POOL_INDEX.THREAD, value: "unheard" });
+      assert.deepEqual(yield* drawnAt("unheard", () => true), []);
+
+      yield* reopened.messages.forget;
+      assert.deepEqual(yield* drawnAt(root.id, (ids) => ids.length === 0), []);
       yield* reopened.close;
     }),
 );

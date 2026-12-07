@@ -832,6 +832,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* account.forgetAccess;
       yield* forgetEntities;
       yield* poolRows.end;
+      yield* messages.forget;
       yield* workspaces.reset;
       yield* tasks.reset;
       yield* agents.reset;
