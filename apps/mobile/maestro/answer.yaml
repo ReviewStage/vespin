@@ -111,6 +111,10 @@ env:
 - assertVisible:
     text: "Every member, Recommended"
     selected: true
+- swipe:
+    from:
+      text: "Every member.*|Admins"
+    direction: UP
 - repeat:
     times: 3
     while:
