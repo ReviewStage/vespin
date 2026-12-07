@@ -189,6 +189,7 @@
     "./harness-spec": "./src/harness-spec.js",
     "./conversation-picture-wire": "./src/conversation-picture-wire.js",
     "./date-mention": "./src/date-mention.js",
+    "./desktop-download": "./src/desktop-download.js",
     "./desktop-session-wire": "./src/desktop-session-wire.js",
     "./dictation-wire": "./src/dictation-wire.js",
     "./draft-text": "./src/draft-text.js",

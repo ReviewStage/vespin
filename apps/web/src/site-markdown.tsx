@@ -1,3 +1,4 @@
+import { REPOSITORY_URL } from "@repo/features/desktop-download";
 import { markdownTree } from "@repo/features/markdown-tree";
 import {
   MARKDOWN_HTML_STEP,
@@ -12,7 +13,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { parse as parseYaml } from "yaml";
 import type { Release, ReleaseImage } from "./changelog-releases";
 import type { Guide, GuideQuestion } from "./guides";
-import { REPOSITORY_URL } from "./SiteChrome";
 
 export interface PolicySection {
   readonly title: string | null;
