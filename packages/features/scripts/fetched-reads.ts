@@ -17,7 +17,16 @@ type ReadState = (typeof READ_STATE)[keyof typeof READ_STATE];
 
 const DRAWN_FROM_POOL: ReadonlySet<ReadState> = new Set([LIVE_MODE.DELTA, LIVE_MODE.CURSOR]);
 
-const isoDay = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u));
+function isCalendarDay(day: string): boolean {
+  const parsed = new Date(`${day}T00:00:00Z`);
+
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day;
+}
+
+const isoDay = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u),
+  Schema.makeFilter(isCalendarDay, { expected: "a calendar day as YYYY-MM-DD" }),
+);
 
 const baselineSchema = Schema.Struct({
   due: Schema.Record(Schema.String, isoDay),
@@ -61,6 +70,12 @@ function baseBaseline(): FetchedBaseline | undefined {
 
   const git = (args: ReadonlyArray<string>) =>
     execFileSync("git", args, { cwd: scriptPath(""), encoding: "utf8" });
+
+  try {
+    git(["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
+  } catch {
+    throw new Error(`FETCHED_READS_BASE names ${base}, which is no commit this checkout holds`);
+  }
 
   try {
     git(["cat-file", "-e", object]);

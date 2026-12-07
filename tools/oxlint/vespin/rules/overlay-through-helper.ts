@@ -21,13 +21,21 @@ function nameOf(node: ESTree.Node): string | undefined {
   return undefined;
 }
 
-function overlayPrimitive(node: ESTree.CallExpression): string | undefined {
+function importedName(node: ESTree.ImportSpecifier): string {
+  return node.imported.type === "Identifier" ? node.imported.name : String(node.imported.value);
+}
+
+function overlayPrimitive(
+  node: ESTree.CallExpression,
+  optimisticHooks: ReadonlySet<string>,
+): string | undefined {
   const { callee } = node;
   const called = nameOf(callee);
 
   if (called === undefined) return undefined;
 
-  if (called === OPTIMISTIC_HOOK) return called;
+  if (called === OPTIMISTIC_HOOK || (callee.type === "Identifier" && optimisticHooks.has(called)))
+    return OPTIMISTIC_HOOK;
 
   if (callee.type !== "MemberExpression") return undefined;
 
@@ -56,6 +64,7 @@ export const overlayThroughHelperRule = defineRule({
   },
   createOnce(context) {
     let overlays: { node: ESTree.Node; primitive: string }[] = [];
+    let optimisticHooks = new Set<string>();
     let expected = 0;
     let file = "";
 
@@ -65,12 +74,16 @@ export const overlayThroughHelperRule = defineRule({
 
         if (!isOverlayWatched(file)) return false;
         overlays = [];
+        optimisticHooks = new Set();
         expected = OVERLAY_BASELINE[file] ?? 0;
 
         return true;
       },
+      ImportSpecifier(node) {
+        if (importedName(node) === OPTIMISTIC_HOOK) optimisticHooks.add(node.local.name);
+      },
       CallExpression(node) {
-        const primitive = overlayPrimitive(node);
+        const primitive = overlayPrimitive(node, optimisticHooks);
 
         if (primitive !== undefined) overlays.push({ node, primitive });
       },

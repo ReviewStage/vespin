@@ -471,6 +471,7 @@
   "types": "./src/index.ts",
   "scripts": {
     "emoji:data": "tsx scripts/emoji-data.ts",
+    "fetched-reads": "tsx scripts/fetched-reads.ts",
     "strict-read-sets": "tsx scripts/strict-read-sets.ts --write",
     "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"

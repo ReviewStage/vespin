@@ -29,9 +29,10 @@ tester.run("overlay-through-helper", overlayThroughHelperRule, {
   ],
   invalid: [
     {
-      code: "const [shown, lay] = useOptimistic(rows);\nqueryClient.setQueriesData(filter, rows);\nthis.tasksCollection.insert(row);",
+      code: 'import { useOptimistic as layDraft } from "react";\nconst [shown, lay] = layDraft(rows);\nconst [other] = useOptimistic(rows);\nqueryClient.setQueriesData(filter, rows);\nthis.tasksCollection.insert(row);',
       filename: PANEL_FILE,
       errors: [
+        { messageId: "overlay", data: { primitive: "useOptimistic" } },
         { messageId: "overlay", data: { primitive: "useOptimistic" } },
         { messageId: "overlay", data: { primitive: "setQueriesData" } },
         { messageId: "overlay", data: { primitive: "tasksCollection.insert" } },
