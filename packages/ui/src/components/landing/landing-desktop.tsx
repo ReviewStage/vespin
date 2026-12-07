@@ -29,6 +29,8 @@ import {
   LIST_ROW_INK,
   List,
   ListRow,
+  type ListRowFold,
+  type ListRowNest,
 } from "../list-row/list-row.js";
 import {
   MANAGER_FACE_SIZE,
@@ -199,6 +201,8 @@ export function SidePanelToggle(): React.JSX.Element {
 
 const MANAGER_IDLE_MINUTES = 60 * 24;
 
+const MANAGER_FOLD = { open: true, onOpenChange: still } as const;
+
 export function DesktopPlaces({
   place,
   unread = false,
@@ -234,10 +238,12 @@ export function DesktopPlaces({
 function RosterTaskRow({
   task,
   current,
+  nest,
   onOpen,
 }: {
   task: RosterTask;
   current: boolean;
+  nest: ListRowNest;
   onOpen?: (() => void) | undefined;
 }): React.JSX.Element {
   return (
@@ -245,6 +251,7 @@ function RosterTaskRow({
       density={LIST_DENSITY.DENSE}
       ink={LIST_ROW_INK.SIDEBAR}
       depth={1}
+      nest={nest}
       leading={<TaskStatusMark status={task.status} />}
       title={task.name}
       meta={
@@ -264,18 +271,21 @@ function ManagerRow({
   current,
   working,
   ago,
+  fold,
   onOpen,
 }: {
   manager: ManagerId;
   current: boolean;
   working: boolean;
   ago: number;
+  fold?: ListRowFold | undefined;
   onOpen?: (() => void) | undefined;
 }): React.JSX.Element {
   return (
     <ListRow
       density={LIST_DENSITY.DENSE}
       ink={LIST_ROW_INK.SIDEBAR}
+      fold={fold}
       leading={<ManagerMark manager={manager} working={working} />}
       title={TEAM[manager].name}
       meta={
@@ -324,21 +334,33 @@ export function TeamRoster({
       </List>
       <GroupHeader heading={GROUP_HEADING.NONE} glyph={<GLYPH.MANAGER />} label="Managers" />
       <List label="Managers" density={LIST_DENSITY.DENSE}>
-        {MANAGERS_LISTED.flatMap((manager) => [
-          <ManagerRow
-            key={manager}
-            manager={manager}
-            current={current === manager}
-            working={working.includes(manager)}
-            ago={latest(manager)}
-            onOpen={open(manager)}
-          />,
-          ...tasks
-            .filter((task) => task.manager === manager)
-            .map((task) => (
-              <RosterTaskRow key={task.id} task={task} current={task.id === openTask} />
+        {MANAGERS_LISTED.flatMap((manager) => {
+          const owned = tasks.filter((task) => task.manager === manager);
+
+          return [
+            <ManagerRow
+              key={manager}
+              manager={manager}
+              current={current === manager}
+              working={working.includes(manager)}
+              ago={latest(manager)}
+              fold={
+                owned.length === 0
+                  ? undefined
+                  : { ...MANAGER_FOLD, label: `Hide ${TEAM[manager].name}'s tasks` }
+              }
+              onOpen={open(manager)}
+            />,
+            ...owned.map((task, at) => (
+              <RosterTaskRow
+                key={task.id}
+                task={task}
+                current={task.id === openTask}
+                nest={{ position: at + 1, size: owned.length }}
+              />
             )),
-        ])}
+          ];
+        })}
       </List>
     </nav>
   );

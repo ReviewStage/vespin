@@ -75,15 +75,13 @@ const MORE_FEATURES: readonly LandingMoreItem[] = [
     id: "memory",
     icon: <LightbulbIcon />,
     title: "Memory",
-    words:
-      "Decide once. Your agents keep your workspace's facts and conventions for every later task.",
+    words: "Agents remember your team's decisions and conventions.",
   },
   {
     id: "automations",
     icon: <EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />,
     title: "Automations",
-    words:
-      "Start agents, or message a Manager, on a schedule, on GitHub and Sentry events, or from a webhook.",
+    words: "Start agents on a schedule, on GitHub and Sentry events, or from a webhook.",
   },
 ];
 
@@ -95,8 +93,8 @@ export function App(): React.JSX.Element {
       bar={<SiteNavigation current={{ page: SITE_PAGE.HOME }} />}
       barCall={<SiteBarDownload />}
       badge={<LandingBackedBy href={Y_COMBINATOR_PAGE} />}
-      title="Put an engineering team on your roadmap."
-      lead="Tell your Chief of Staff what's next. It hands each piece to a Manager, who runs Claude Code and Codex agents on it day and night and brings you pull requests to merge."
+      title="Your own engineering team, at your command."
+      lead="Tell it what to build. Get back pull requests ready to merge."
       actions={
         <>
           <SiteDownload />
@@ -124,25 +122,25 @@ export function App(): React.JSX.Element {
       cast={LANDING_CAST}
     >
       <LandingSection
-        title="Start with your Chief of Staff."
-        lead="Every member gets one, and only you see yours. Press ⌘N and say what you want: it sets up your Managers, hands them the work, and checks in on how it's going."
+        title="Ask for anything in one place."
+        lead="Your Chief of Staff turns requests into work and keeps you posted."
         more={{ label: "Learn more", href: `${DOCS_URL}/managers#chief-of-staff` }}
         scene={LANDING_SCENE.CHIEF}
       />
       <LandingSection
-        title="Give every area a Manager."
-        lead="Start from a Backend, Frontend, QA, or Security template, or write your own. Each Manager keeps its own instructions and memories, and stays on the job until you archive it."
+        title="A Manager for every part of your product."
+        lead="Each one owns its area and remembers how your team works."
         scene={LANDING_SCENE.MANAGERS}
       />
       <LandingSection
-        title="They run the agents. You make the calls."
-        lead="A Manager's agents report to it, not to you. Your Inbox only hears about the decisions that are yours."
+        title="They do the work. You make the calls."
+        lead="You only hear about the decisions that need you."
         more={{ label: "Learn more", href: `${GUIDES_PATH}/how-the-vespin-inbox-works` }}
         scene={LANDING_SCENE.INBOX}
       />
       <LandingSection
-        title="Talk to your team from Slack."
-        lead="Your Chief of Staff and Managers post in Slack under their own name and face, and your reply in their thread reaches them. The vespin CLI works from your terminal."
+        title="Work with them from Slack or your terminal."
+        lead="Your team posts updates where you already talk."
         scene={LANDING_SCENE.STARTS}
       />
       <LandingSection
