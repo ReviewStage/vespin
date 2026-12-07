@@ -539,6 +539,7 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
             inboxMessage.ask,
             inboxMessage.answers,
             inboxMessage.editedAt,
+            inboxMessage.threadSummary,
           ],
         },
       ],
@@ -554,6 +555,7 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
     inboxMessage.ask,
     inboxMessage.answers,
     inboxMessage.editedAt,
+    inboxMessage.threadSummary,
   ],
 });
 

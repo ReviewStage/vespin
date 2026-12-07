@@ -215,7 +215,7 @@ const loggedRows = (table: string, txids: readonly string[]) =>
 
 it.layer(getTestDB())("a Manager chat's capture", (it) => {
   it.effect(
-    "wakes the workspace's Manager chats on a message, a reaction, and a pin, and logs each reaction and pin",
+    "wakes the workspace's Manager chats on a message, a reaction, a pin, and a root's summary, and logs each reaction, pin, and summary",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -259,6 +259,22 @@ it.layer(getTestDB())("a Manager chat's capture", (it) => {
         const unpinned = yield* expectTopicsFire(
           sql`delete from manager_chat_pin where agent_id = ${agentId}`,
           [agent, chats],
+        );
+
+        const [root] = yield* sql<{
+          id: string;
+        }>`select id from inbox_message where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`;
+
+        const replied = yield* expectTopicsFire(
+          sql`insert into inbox_message (author, text, agent_id, chat_id, thread_root, author_name, client_key, created_at) values ('agent', 'Cut', ${agentId}, 'b1b1b1b1', 'a1a1a1a1', 'Release manager', ${randomUUID()}, now())`,
+          [agent, chats],
+        );
+
+        assert.ok(
+          (yield* loggedRows("inbox_message", replied.txids)).some(
+            (row) => JSON.stringify(row.key) === JSON.stringify([{ id: root?.id }]),
+          ),
+          "a reply logs its root's summary, in the reply's own transaction",
         );
 
         for (const [table, write] of [

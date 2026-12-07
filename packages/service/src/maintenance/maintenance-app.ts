@@ -2,6 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { markAwayDevices, markCommandsAwayDevices } from "@repo/database/models/device-store";
 import { pruneMachineAsks } from "@repo/database/models/machine-command-ask-store";
 import { pruneSyncLog } from "@repo/database/models/sync-log";
+import { summarizeThreadRoots } from "@repo/database/models/thread-summaries";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import type { Sandbox } from "@repo/sandbox";
 import { Clock, Duration, Effect, Layer } from "effect";
@@ -21,7 +22,11 @@ import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { purgeAttachmentBlobs } from "../storage/attachment-blob-purge.js";
 import { BlobStore } from "../storage/blob-store.js";
 import { type LateCatches, lateAmong } from "./late-catch.js";
-import { MAINTENANCE_SWEEP, MAINTENANCE_SWEEP_PATH } from "./maintenance-bounds.js";
+import {
+  MAINTENANCE_SWEEP,
+  MAINTENANCE_SWEEP_PATH,
+  THREAD_SUMMARY_BACKFILL,
+} from "./maintenance-bounds.js";
 import { handleMaintenanceSweep } from "./maintenance-sweep.js";
 
 const SWEEP_MONITOR: CronMonitor = {
@@ -79,6 +84,7 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     releaseSandboxes: releaseUnusedSandboxes,
     purgeAttachmentBlobs: (_now, late) =>
       Effect.provideService(purgeAttachmentBlobs(late), BlobStore, blobs),
+    summarizeThreads: () => summarizeThreadRoots(THREAD_SUMMARY_BACKFILL.ROOTS_PER_SWEEP),
   });
 });
 
