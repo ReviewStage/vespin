@@ -42,4 +42,15 @@ describe("chatRunOpens", () => {
       chatRunOpens([first, second, third, fourth, fifth, sixth, seventh, undefined, eighth]),
     ).toEqual([true, false, true, false, true, true, true, true, true]);
   });
+
+  it("never groups two messages whose sender is unknown", () => {
+    const gone = (at: number): InboxMessage => ({
+      id: String(at),
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      text: "Ok",
+      createdAt: at,
+    });
+
+    expect(chatRunOpens([gone(0), gone(MINUTE)].map(inboxRunMark))).toEqual([true, true]);
+  });
 });

@@ -113,7 +113,9 @@ export type ChatRunMark = Pick<
 function sameSender(a: ChatRunMark, b: ChatRunMark): boolean {
   if (a.authorKind !== b.authorKind) return false;
 
-  return a.authorKind === MANAGER_CHAT_AUTHOR.AGENT || a.authorUserId === b.authorUserId;
+  if (a.authorKind === MANAGER_CHAT_AUTHOR.AGENT) return true;
+
+  return a.authorUserId !== null && a.authorUserId === b.authorUserId;
 }
 
 function continuesRun(before: ChatRunMark, next: ChatRunMark): boolean {
