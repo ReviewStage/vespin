@@ -29,7 +29,7 @@ import { DockLatestProvider } from "./dock-latest.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { clearOf, useColors } from "./tokens/colors.js";
-import { BAR_HEIGHT, PRESS_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { BAR_HEIGHT, PRESS_SIZE, READING_WIDTH, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 
 const DOCK_ROOM_UNMEASURED = 72;
 
