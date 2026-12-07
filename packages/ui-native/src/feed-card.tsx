@@ -8,6 +8,7 @@ import {
   accessibilityLabel,
   background,
   buttonStyle,
+  fixedSize,
   foregroundStyle,
   frame,
   labelStyle,
@@ -43,10 +44,13 @@ import {
 } from "react";
 import { useWindowDimensions } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { AskNote } from "./ask-note.js";
 import {
   Button as ActButton,
   BUTTON_LOOK,
   BUTTON_SIZE,
+  CHIP_LOOK,
+  CHIP_SIZE,
   type ListScopes,
   ScopeControl,
 } from "./button.js";
@@ -56,10 +60,12 @@ import { GlyphImage } from "./glyph-label.js";
 import { PictureSetProvider } from "./held-menu.js";
 import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js";
 import { useRowSwipes } from "./list-row.js";
+import { MARKDOWN_LOOK } from "./markdown.js";
 import { AgentTile, FailedMark, TaskStatusMark } from "./marks.js";
 import { MetaReasonText } from "./meta-reason.js";
 import { NewAbovePill, useListNewAbove } from "./new-above.js";
 import { useServiceReached } from "./offline-read-model.js";
+import { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
 import { ProblemLine } from "./problem-line.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type MessageReminded, REMINDER_MARK_TONE, ReminderMark } from "./reminder-mark.js";
@@ -70,24 +76,16 @@ import { Text } from "./text.js";
 import {
   EventLine,
   MessageView,
+  MessageWordsLookProvider,
   THREAD_WORDS_INSET,
   type ThreadDrawing,
   type ThreadMessage,
 } from "./thread-page.js";
 import { useColors } from "./tokens/colors.js";
-import {
-  GLYPH_GAP,
-  LAYOUT_SIZE,
-  MARK_SIZE,
-  READING_WIDTH,
-  SPACE,
-  SPACE_OFF_GRID,
-} from "./tokens/space.js";
+import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const PLACE_HINT = "Opens where the thread stands";
-
-const BAND_INSET = SPACE_OFF_GRID.S1_5;
 
 const EARLIER_HINT = "Opens the whole thread";
 
@@ -145,7 +143,7 @@ export interface FeedReadFailure {
 function FeedFailedRow({ failure }: { readonly failure: FeedReadFailure }) {
   return (
     <HStack
-      spacing={SPACE_OFF_GRID.S2_5}
+      spacing={SPACE.S2}
       modifiers={[
         ...PLAIN_ROW,
         padding({ horizontal: SPACE.S4, bottom: CARD_GAP }),
@@ -388,16 +386,15 @@ function FeedHead({
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
-  const asks = reminder !== undefined;
 
   return (
     <VStack alignment="leading" spacing={0}>
+      <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
       <HStack
-        spacing={SPACE_OFF_GRID.S2_5}
+        spacing={SPACE.S2}
         modifiers={[
-          padding({ horizontal: SPACE.S4, vertical: BAND_INSET }),
+          padding({ horizontal: SPACE.S4, vertical: SPACE.S2 }),
           frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-          background(asks ? colors.ATTENTION_TINT : colors.CARD),
         ]}
       >
         <Button
@@ -441,7 +438,6 @@ function FeedHead({
         )}
         <Spacer />
       </HStack>
-      <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
     </VStack>
   );
 }
@@ -460,7 +456,7 @@ function NewRule() {
 
   return (
     <HStack
-      spacing={SPACE_OFF_GRID.S2_5}
+      spacing={SPACE.S2}
       modifiers={[
         padding({ horizontal: SPACE.S4 }),
         accessibilityElement("ignore"),
@@ -519,10 +515,7 @@ export function FeedCard({
   const viewed = useInViewModifiers(onInView);
   const row = useRecycledRow();
 
-  const body = [
-    padding({ top: SPACE_OFF_GRID.S2_5 }),
-    frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-  ];
+  const body = [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })];
 
   return (
     <VStack alignment="leading" spacing={0} modifiers={viewed}>
@@ -534,43 +527,45 @@ export function FeedCard({
         need={need}
         reminder={reminder}
       />
-      <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5} modifiers={body}>
-        {root === undefined ? null : <MessageView message={root} head {...drawing} />}
-        {(root?.after ?? []).map((event) => (
-          <EventLine key={event.key} event={event} />
-        ))}
-        {earlier === 0 ? null : (
-          <WordsLine>
-            <Button
-              onPress={onOpenThread}
-              modifiers={[
-                buttonStyle("plain"),
-                accessibilityAddTraits(["isLink"]),
-                accessibilityHint(EARLIER_HINT),
-              ]}
-            >
-              <Text
+      <MessageWordsLookProvider look={MARKDOWN_LOOK.FEED}>
+        <VStack alignment="leading" spacing={SPACE.S2} modifiers={body}>
+          {root === undefined ? null : <MessageView message={root} head {...drawing} />}
+          {(root?.after ?? []).map((event) => (
+            <EventLine key={event.key} event={event} />
+          ))}
+          {earlier === 0 ? null : (
+            <WordsLine>
+              <Button
+                onPress={onOpenThread}
                 modifiers={[
-                  font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
-                  foregroundStyle(colors.TEXT_MUTED),
+                  buttonStyle("plain"),
+                  accessibilityAddTraits(["isLink"]),
+                  accessibilityHint(EARLIER_HINT),
                 ]}
               >
-                {earlierRepliesWords(earlier)}
-              </Text>
-            </Button>
-          </WordsLine>
-        )}
-        {replies.map((reply, at) => (
-          <VStack key={reply.id} alignment="leading" spacing={SPACE_OFF_GRID.S2_5}>
-            {at === newAt ? <NewRule /> : null}
-            <MessageView message={reply} head {...drawing} />
-            {(reply.after ?? []).map((event) => (
-              <EventLine key={event.key} event={event} />
-            ))}
-          </VStack>
-        ))}
-        {foot === undefined ? null : <CardFoot key={row} foot={foot} />}
-      </VStack>
+                <Text
+                  modifiers={[
+                    font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
+                    foregroundStyle(colors.TEXT_MUTED),
+                  ]}
+                >
+                  {earlierRepliesWords(earlier)}
+                </Text>
+              </Button>
+            </WordsLine>
+          )}
+          {replies.map((reply, at) => (
+            <VStack key={reply.id} alignment="leading" spacing={SPACE.S2}>
+              {at === newAt ? <NewRule /> : null}
+              <MessageView message={reply} head {...drawing} />
+              {(reply.after ?? []).map((event) => (
+                <EventLine key={event.key} event={event} />
+              ))}
+            </VStack>
+          ))}
+          {foot === undefined ? null : <CardFoot key={row} foot={foot} />}
+        </VStack>
+      </MessageWordsLookProvider>
     </VStack>
   );
 }
@@ -634,14 +629,17 @@ export function FeedReplyPress({
   words,
   glyph = GLYPH.REPLY,
   asks = false,
+  act,
   onPress,
 }: {
   readonly words: string;
   readonly glyph?: Glyph | undefined;
   readonly asks?: boolean | undefined;
+  readonly act?: string | undefined;
   readonly onPress: () => void;
 }) {
   const colors = useColors();
+  const large = useAccessibilitySize();
 
   return (
     <Button
@@ -653,7 +651,7 @@ export function FeedReplyPress({
           colors.WELL,
           SwiftModifiers.shapes.roundedRectangle({ cornerRadius: FOOT_RADIUS }),
         ),
-        accessibilityLabel(words),
+        accessibilityLabel(act === undefined ? words : `${words}, ${act}`),
       ]}
     >
       <HStack spacing={GLYPH_GAP.COMPACT} modifiers={[padding({ horizontal: SPACE.S3 })]}>
@@ -666,14 +664,60 @@ export function FeedReplyPress({
           modifiers={[
             font({ textStyle: TYPE_ROLE.ROW_LINE }),
             foregroundStyle(asks ? colors.TEXT : colors.TEXT_MUTED),
-            lineLimit(1),
+            lineLimit(large ? 3 : 1),
           ]}
         >
           {words}
         </Text>
         <Spacer />
+        {act === undefined ? null : (
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE }),
+              foregroundStyle(colors.TEXT_MUTED),
+              lineLimit(1),
+              fixedSize(),
+            ]}
+          >
+            {act}
+          </Text>
+        )}
       </HStack>
     </Button>
+  );
+}
+
+export function FeedAskFoot({
+  words,
+  glyph,
+  act,
+  options,
+  send,
+  note,
+  onOpen,
+}: {
+  readonly words: string;
+  readonly glyph: Glyph;
+  readonly act: string;
+  readonly options: readonly ChipOption[];
+  readonly send?: ChipAct | undefined;
+  readonly note: string | undefined;
+  readonly onOpen: () => void;
+}) {
+  const press = <FeedReplyPress words={words} glyph={glyph} asks act={act} onPress={onOpen} />;
+
+  const more =
+    send === undefined ? { label: act, onPress: onOpen } : { ...send, look: CHIP_LOOK.SEND };
+
+  return (
+    <VStack alignment="leading" spacing={SPACE.S2}>
+      {options.length === 0 ? (
+        press
+      ) : (
+        <OptionChips options={options} more={more} fallback={press} size={CHIP_SIZE.SMALL} />
+      )}
+      {note === undefined ? null : <AskNote words={note} />}
+    </VStack>
   );
 }
 
@@ -701,7 +745,7 @@ export function FeedNotice({
   const viewed = useInViewModifiers(onInView);
 
   return (
-    <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5} modifiers={viewed}>
+    <VStack alignment="leading" spacing={SPACE.S2} modifiers={viewed}>
       <FeedHead place={place} mark={mark} onOpenPlace={onOpenPlace} unread={false} />
       <Button
         onPress={onOpen}
