@@ -103,7 +103,7 @@ const FORK_ASK = {
   drive: { fork: { ownedBy: SOURCE }, at: "/workspace" },
 } as const;
 
-function detachingSource(heldReads: number) {
+function detachingSource(attachedOn: (read: number) => boolean) {
   const forkedWhileHeld: boolean[] = [];
   const state = { reads: 0, forkedWhileHeld };
   const waiting = new Map<number, () => void>();
@@ -111,7 +111,7 @@ function detachingSource(heldReads: number) {
   const respond: Responder = (url, init) => {
     const path = new URL(url).pathname;
     const drive = /\/drives\/([^/]+)(\/fork)?$/u.exec(path);
-    const held = state.reads <= heldReads;
+    const held = attachedOn(state.reads);
 
     if (drive?.[1] === `${SOURCE}-drive` && drive[2] !== undefined) {
       state.forkedWhileHeld.push(held);
@@ -125,7 +125,7 @@ function detachingSource(heldReads: number) {
       const answered = driveAnswered({ id: "drv_source", name: drive[1] });
 
       return Response.json(
-        state.reads <= heldReads
+        attachedOn(state.reads)
           ? { drive: { ...answered.drive, currentSessionId: "sbs_source" } }
           : answered,
       );
@@ -301,7 +301,7 @@ it.effect("a session's handle never reaches the session a stop and resume made",
 it.effect("a drive is forked only once Vercel no longer holds it attached to a sandbox", () =>
   Effect.gen(function* () {
     const heldReads = 2;
-    const source = detachingSource(heldReads);
+    const source = detachingSource((read) => read <= heldReads);
     const api = yield* apiOver(source.respond);
     const opening = yield* Effect.forkChild(api.getOrCreate(FORK_ASK));
 
@@ -317,7 +317,7 @@ it.effect("a drive is forked only once Vercel no longer holds it attached to a s
 
 it.effect("a drive Vercel never lets go of is not forked, and the open may be taken again", () =>
   Effect.gen(function* () {
-    const source = detachingSource(Number.POSITIVE_INFINITY);
+    const source = detachingSource(() => true);
     const api = yield* apiOver(source.respond);
     const opening = yield* Effect.forkChild(Effect.flip(api.getOrCreate(FORK_ASK)));
 
@@ -328,5 +328,31 @@ it.effect("a drive Vercel never lets go of is not forked, and the open may be ta
     assert.equal(failure._tag, "SandboxUnavailable");
     assert.equal(Predicate.isTagged(failure, "SandboxUnavailable") && failure.retryable, true);
     assert.deepEqual(source.state.forkedWhileHeld, []);
+  }),
+);
+
+it.effect(
+  "a drive that reattaches after the wait is not forked, and the open may be taken again",
+  () =>
+    Effect.gen(function* () {
+      const source = detachingSource((read) => read === 2);
+      const api = yield* apiOver(source.respond);
+
+      const failure = yield* Effect.flip(api.getOrCreate(FORK_ASK));
+      assert.equal(Predicate.isTagged(failure, "SandboxUnavailable") && failure.retryable, true);
+      assert.deepEqual(source.state.forkedWhileHeld, []);
+    }),
+);
+
+it.effect("a standing sandbox is resumed though the drive it would fork from is gone", () =>
+  Effect.gen(function* () {
+    const api = yield* apiOver((url) =>
+      new URL(url).pathname.includes("/drives/")
+        ? Response.json({ error: { code: "not_found", message: "gone" } }, { status: 404 })
+        : Response.json(sandboxFound(RUNNING_SANDBOX)),
+    );
+
+    const opened = yield* api.getOrCreate(FORK_ASK);
+    assert.equal(opened.name, NAME);
   }),
 );
