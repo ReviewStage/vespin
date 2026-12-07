@@ -135,6 +135,7 @@ function managerRowsOf(
     );
 
     const rows = new Map<string, LiveActivityManager>();
+    const turnsUnder = new Map<string, RunningAgentTurn[]>();
     const loose: RunningAgentTurn[] = [];
 
     for (const turn of running) {
@@ -145,6 +146,7 @@ function managerRowsOf(
         continue;
       }
 
+      turnsUnder.set(manager.id, [...(turnsUnder.get(manager.id) ?? []), turn]);
       const row = rows.get(manager.id);
       rows.set(
         manager.id,
@@ -159,12 +161,18 @@ function managerRowsOf(
       );
     }
 
-    if (rows.size === 0) return {};
-
-    const managers = [...rows.values()]
+    const [top, ...rest] = [...rows.values()]
       .sort((a, b) => b.working - a.working)
       .slice(0, LIVE_ACTIVITY_BOUNDS.MAX_ROWS);
 
+    if (top === undefined) return {};
+
+    const topAgents = yield* listedAgents(
+      userId,
+      (turnsUnder.get(top.id) ?? []).slice(0, LIVE_ACTIVITY_BOUNDS.MAX_MANAGER_AGENTS),
+    );
+
+    const managers = [{ ...top, agents: topAgents }, ...rest];
     const room = LIVE_ACTIVITY_BOUNDS.MAX_ROWS - managers.length;
 
     return { managers, unmanaged: yield* listedAgents(userId, loose.slice(0, room)) };

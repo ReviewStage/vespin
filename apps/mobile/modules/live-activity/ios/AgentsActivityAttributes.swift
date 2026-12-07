@@ -24,6 +24,7 @@ struct AgentsActivityAttributes: ActivityAttributes {
     var name: String
     var face: Face
     var working: Int
+    var agents: [Agent]?
   }
 
   struct Face: Codable, Hashable {

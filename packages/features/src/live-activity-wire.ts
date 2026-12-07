@@ -10,6 +10,7 @@ export const LIVE_ACTIVITY_BOUNDS = {
   MAX_AGENTS: 3,
   MAX_TITLE_CHARS: 80,
   MAX_ROWS: 4,
+  MAX_MANAGER_AGENTS: 2,
 } as const;
 
 const liveActivityAgentSchema = EffectSchema.Struct({
@@ -30,6 +31,11 @@ const liveActivityManagerSchema = EffectSchema.Struct({
   name: EffectSchema.String.check(EffectSchema.isMaxLength(LIVE_ACTIVITY_BOUNDS.MAX_TITLE_CHARS)),
   face: managerFaceSchema,
   working: EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(1)),
+  agents: EffectSchema.optionalKey(
+    EffectSchema.Array(liveActivityAgentSchema).check(
+      EffectSchema.isMaxLength(LIVE_ACTIVITY_BOUNDS.MAX_MANAGER_AGENTS),
+    ),
+  ),
 });
 
 export type LiveActivityManager = typeof liveActivityManagerSchema.Type;

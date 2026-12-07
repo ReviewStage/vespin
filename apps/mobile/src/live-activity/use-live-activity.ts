@@ -58,6 +58,7 @@ function fixtureContentState(now: number): LiveActivityContentState {
         name: "Release manager",
         face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.BLUE },
         working: 2,
+        agents: agents.slice(1, 3),
       },
       {
         id: "fixture-live-activity-triage-manager",
