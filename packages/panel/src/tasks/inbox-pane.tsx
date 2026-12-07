@@ -22,6 +22,7 @@ import {
   UNDELIVERED_WORDS,
   UNHEARD_UNDELIVERED,
   type UndeliveredReply,
+  undeliveredCause,
 } from "@repo/features/inbox-undelivered";
 import {
   INBOX_ASK,
@@ -37,7 +38,7 @@ import {
   openAskOf,
 } from "@repo/features/inbox-wire";
 import { cardTitle } from "@repo/features/plain-words";
-import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { VERB } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -295,7 +296,7 @@ function UndeliveredReplyRow({
             ]}
             failure={failureShown({
               surface: FAILURE_SURFACE.INBOX_ANSWER,
-              cause: FAILURE_CONDITION.NOT_KEPT,
+              cause: undeliveredCause(reply),
               about: { inboxItemId: itemId },
             })}
           />
