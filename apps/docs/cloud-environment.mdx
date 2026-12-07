@@ -21,7 +21,7 @@ The agent can read a variable's value, so anything it prints may reach its model
 
 ## Install software
 
-The install script runs as root each time a sandbox boots, including when a stopped one starts again, before the repository's setup script. If it fails, the setup script is skipped. Use it for system packages:
+The install script runs as root each time a sandbox boots, including when a stopped one starts again, before the repository's setup script. If it fails, the setup script is skipped. A stopped sandbox starts again on a fresh machine that keeps only `/workspace`, so anything installed outside it, such as system packages or Playwright's system libraries, belongs here, not in the setup script, which runs once per checkout. Use it for system packages:
 
 ```sh
 apt-get install -y postgresql-client

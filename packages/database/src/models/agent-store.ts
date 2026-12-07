@@ -1092,6 +1092,19 @@ const findVisibleAgentWorkspace = SqlSchema.findOneOption({
     ),
 });
 
+const findVisibleAgentKind = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  Result: Schema.Struct({ kind: Schema.Literals(Object.values(AGENT_KIND)) }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .select({ kind: agentTable.kind })
+        .from(agentTable)
+        .where(and(eq(agentTable.id, agentId), agentVisibleTo(userId)))
+        .limit(1),
+    ),
+});
+
 function reachableAgentConversation(userId: string, agentId: string): SQL {
   return inArray(
     conversations.id,
@@ -3205,6 +3218,16 @@ export function readAgentRouting(
   return Effect.map(
     findAgentRouting({ userId, agentId }),
     Option.map((row) => ({ ...row, runtime: row.runtime ?? CONVERSATION_RUNTIME.RETIRED })),
+  );
+}
+
+export function readVisibleAgentKind(
+  userId: string,
+  agentId: string,
+): AgentStoreEffect<Option.Option<AgentKind>> {
+  return Effect.map(
+    findVisibleAgentKind({ userId, agentId }),
+    Option.map((row) => row.kind),
   );
 }
 

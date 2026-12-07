@@ -633,7 +633,6 @@
   --spacing-actor-badge-glyph: 8px;
   --spacing-actor-overlap: 5px;
   --spacing-sidebar-row-age: 3.5ch;
-  --spacing-sidebar-row-repository: 7em;
   --spacing-sidebar-slot-start: calc(
     var(--ui-row-inset) +
     var(--ui-control-icon) +

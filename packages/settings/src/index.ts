@@ -211,13 +211,16 @@ export {
   joinedTeamOf,
   SETUP_GATE,
   SETUP_STEP,
+  SETUP_SURFACE,
   type SetupGate,
   type SetupStep,
+  type SetupSurface,
   setupAtOf,
   setupGate,
   setupInvitedOf,
   setupPlaceOf,
   setupSteps,
+  setupStepsOn,
 } from "./setup-model.js";
 
 export {

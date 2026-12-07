@@ -782,7 +782,14 @@ function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Read>) {
     const bound = { ...params, ...served } as LiveReadParams<Read>;
 
     if (read.admit !== undefined) yield* read.admit(bound, asked);
-    const sealed = yield* boundParts(read, bound, asked, context.request);
+    const parts = Effect.result(boundParts(read, bound, asked, context.request));
+
+    const [, partsRead] = yield* Effect.all(
+      [read.admitBeside === undefined ? Effect.void : read.admitBeside(bound, asked), parts],
+      { concurrency: 2 },
+    );
+
+    const sealed = yield* Effect.fromResult(partsRead);
 
     if (read.answered !== undefined) yield* read.answered(sealed.queries);
 

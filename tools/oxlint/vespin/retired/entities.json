@@ -243,7 +243,6 @@
         "packages/panel/src/desktop/main-tabs.tsx": 1,
         "packages/panel/src/desktop/side-panel.tsx": 3,
         "packages/panel/src/desktop/tab-switcher.tsx": 2,
-        "packages/panel/src/desktop/task-actions.tsx": 1,
         "packages/panel/src/desktop/task-card.tsx": 2,
         "packages/panel/src/tasks/agent-menu-row.tsx": 1,
         "packages/panel/src/tasks/agent-tab.tsx": 1,
