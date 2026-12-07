@@ -41,6 +41,7 @@ import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { useBarRoom } from "../use-bar-room.js";
 
 const NO_PULL_REQUESTS = [] as const;
 
@@ -60,6 +61,7 @@ export function WorkerScreen() {
   const shown = useShownAgent(id);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const held = useAgentTranscript(id, call);
+  const barRoom = useBarRoom();
   const transcript = held?.rows;
   const owner = useHeldTranscript(id)?.rows;
   const standing = owner?.word?.subagents?.find((each) => each.callId === call);
@@ -126,6 +128,7 @@ export function WorkerScreen() {
       <GlassDock bar={<LatestFoot />}>
         <AgentTranscript
           items={items}
+          bar={barRoom}
           writers={writers}
           head={null}
           empty={{

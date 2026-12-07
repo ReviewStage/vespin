@@ -617,10 +617,21 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   red, and its acts outlined; a press on it opens its own page). A file's
   chip stands on `CARD`, the soft gray in light, so it reads off the page's
   white as iOS's own cards do rather than by a faint hairline alone.
-  Under a chat message, on its words' column, stand its reactions as 30 pt
-  pills (`ReactionChips`), then one replies line (`ThreadReplies`: 20 pt
-  faces, the count in the accent, the last reply's time), which leaves out
-  a "Waiting on …" the held ask over it already says (STAG-11398).
+  A chat stands at Slack's proportions (R2, STAG-11449, Dec 7, 2026): a
+  message's words at 16 pt on 21.5 pt lines (`MARKDOWN_LOOK.CONVERSATION`),
+  20 pt between writers and 4 within a run (`LAYOUT_SIZE.MESSAGE`); a
+  decide's options in the chat, the reader's to answer or another's held,
+  as 32 pt outlined buttons side by side, stacked once they outrun the
+  column (`ChoiceList`'s `CHOICE_LIST_LOOK.BUTTONS`, `ChoiceButton`), rows
+  again where an option carries a detail or media; an agent's calls as one
+  card whose one-line rows are ruled apart (`CallGroup`); and a short
+  transcript laid from its top, its first row clear of the bar, the bar's
+  height its content's own top inset (`AgentTranscript`'s `bar`) rather
+  than UIKit's adjusted one, which React Native's scroll clamp ignores.
+  Under a chat message, on its words' column, stand its reactions as 26 pt
+  pills (`ReactionChips`), then one 24 pt replies line (`ThreadReplies`:
+  20 pt faces, the count in the accent, the last reply's time), which leaves
+  out a "Waiting on …" the held ask over it already says (STAG-11398).
 - **A pull request's page** reads as the panel's Pull request tab, from the
   same model (`@repo/features/pull-request-model`): its state as a chip in
   GitHub's color, the merge queue's in the attention ink with its place

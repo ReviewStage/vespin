@@ -4,15 +4,13 @@ import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MESSAGE_FOOT, RADIUS } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
-const LIT_WASH = "1a";
-
 const REACTIONS_WORDS = "Reactions";
 
 const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: MESSAGE_FOOT.GAP,
+    gap: MESSAGE_FOOT.PILL_GAP,
     paddingTop: MESSAGE_FOOT.GAP,
   },
   chip: {
@@ -24,8 +22,8 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.PILL,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  emoji: { fontSize: ROLE_SIZE.ROW_LINE },
-  count: { fontSize: ROLE_SIZE.ROW_LINE, fontVariant: ["tabular-nums"], fontWeight: "600" },
+  emoji: { fontSize: ROLE_SIZE.TIME },
+  count: { fontSize: ROLE_SIZE.TIME, fontVariant: ["tabular-nums"], fontWeight: "600" },
 });
 
 export interface ReactionChipLook {
@@ -63,7 +61,7 @@ export function ReactionChips({
           style={[
             styles.chip,
             reaction.reacted
-              ? { backgroundColor: `${colors.ACCENT}${LIT_WASH}`, borderColor: colors.ACCENT }
+              ? { backgroundColor: colors.ACCENT_WASH, borderColor: colors.ACCENT }
               : { backgroundColor: colors.CHIP, borderColor: colors.CHIP_EDGE },
           ]}
         >

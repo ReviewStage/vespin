@@ -20,10 +20,12 @@ import {
   useAskRowPadding,
   useRowMarkWidth,
 } from "./ask-card.js";
+import { CHIP_SIZE } from "./button.js";
 import { type ChoiceMedia, ChoiceMediaTiles } from "./choice-media.js";
 import { font } from "./font.js";
 import { HostedRoomInset, HostedViews } from "./hosted-views.js";
 import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
+import { OptionChips } from "./option-chips.js";
 import { PickedCheck } from "./picked-check.js";
 import { useSteppedBack } from "./stepped-back.js";
 import { Text } from "./text.js";
@@ -36,6 +38,13 @@ export type Choice = {
   readonly detail?: string | undefined;
   readonly media?: readonly ChoiceMedia[] | undefined;
 };
+
+export const CHOICE_LIST_LOOK = {
+  ROWS: "rows",
+  BUTTONS: "buttons",
+} as const;
+
+export type ChoiceListLook = (typeof CHOICE_LIST_LOOK)[keyof typeof CHOICE_LIST_LOOK];
 
 export type NoneChoice = {
   readonly label: string;
@@ -51,6 +60,7 @@ type ChoiceListProps = {
   readonly onChange?: ((picked: readonly string[]) => void) | undefined;
   readonly title?: string | undefined;
   readonly none?: NoneChoice | undefined;
+  readonly look?: ChoiceListLook | undefined;
   readonly repository: string | null | undefined;
   readonly onOpenLink: (address: string) => void;
 };
@@ -63,6 +73,10 @@ function nextPicked(
   if (picked.includes(label)) return picked.filter((each) => each !== label);
 
   return multiple ? [...picked, label] : [label];
+}
+
+function fitsButton(choice: Choice): boolean {
+  return choice.detail === undefined && (choice.media === undefined || choice.media.length === 0);
 }
 
 function rowMarkOf(tagged: boolean, picked: boolean): RowMark {
@@ -198,11 +212,15 @@ export function ChoiceList(props: ChoiceListProps) {
     onChange,
     title,
     none,
+    look = CHOICE_LIST_LOOK.ROWS,
     repository,
     onOpenLink,
   } = props;
 
   const colors = useColors();
+
+  const buttons =
+    look === CHOICE_LIST_LOOK.BUTTONS && none === undefined && choices.every(fitsButton);
 
   return (
     <VStack alignment="leading" spacing={SPACE.S2}>
@@ -216,42 +234,57 @@ export function ChoiceList(props: ChoiceListProps) {
           {title}
         </Text>
       )}
-      <AskRows marked={false} carded={onChange === undefined}>
-        {[
-          ...choices.map((choice) => (
-            <VStack key={choice.label} alignment="leading" spacing={0}>
-              <ChoiceRow
-                choice={choice}
-                picked={picked.includes(choice.label)}
-                recommended={recommended.includes(choice.label)}
-                onPress={
-                  onChange === undefined
-                    ? undefined
-                    : () => onChange(nextPicked(picked, choice.label, multiple))
-                }
-                repository={repository}
-                onOpenLink={onOpenLink}
-              />
-              {choice.media === undefined || choice.media.length === 0 ? null : (
-                <ChoiceMediaBlock media={choice.media} />
-              )}
-            </VStack>
-          )),
-          ...(none === undefined
-            ? []
-            : [
+      {buttons ? (
+        <OptionChips
+          size={CHIP_SIZE.BUTTON}
+          options={choices.map((choice) => ({
+            label: linkLabels(choice.label),
+            recommended: recommended.includes(choice.label),
+            picked: picked.includes(choice.label),
+            onPress:
+              onChange === undefined
+                ? undefined
+                : () => onChange(nextPicked(picked, choice.label, multiple)),
+          }))}
+        />
+      ) : (
+        <AskRows marked={false} carded={onChange === undefined}>
+          {[
+            ...choices.map((choice) => (
+              <VStack key={choice.label} alignment="leading" spacing={0}>
                 <ChoiceRow
-                  key={none.label}
-                  choice={{ label: none.label }}
-                  picked={none.picked}
-                  recommended={false}
-                  onPress={none.onPress}
+                  choice={choice}
+                  picked={picked.includes(choice.label)}
+                  recommended={recommended.includes(choice.label)}
+                  onPress={
+                    onChange === undefined
+                      ? undefined
+                      : () => onChange(nextPicked(picked, choice.label, multiple))
+                  }
                   repository={repository}
                   onOpenLink={onOpenLink}
-                />,
-              ]),
-        ]}
-      </AskRows>
+                />
+                {choice.media === undefined || choice.media.length === 0 ? null : (
+                  <ChoiceMediaBlock media={choice.media} />
+                )}
+              </VStack>
+            )),
+            ...(none === undefined
+              ? []
+              : [
+                  <ChoiceRow
+                    key={none.label}
+                    choice={{ label: none.label }}
+                    picked={none.picked}
+                    recommended={false}
+                    onPress={none.onPress}
+                    repository={repository}
+                    onOpenLink={onOpenLink}
+                  />,
+                ]),
+          ]}
+        </AskRows>
+      )}
     </VStack>
   );
 }

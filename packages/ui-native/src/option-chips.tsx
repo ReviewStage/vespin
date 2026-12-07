@@ -7,7 +7,14 @@ import {
   onGeometryChange,
 } from "@expo/ui/swift-ui/modifiers";
 import { type ReactNode, useState } from "react";
-import { CHIP_LOOK, CHIP_SIZE, Chip, type ChipLook, type ChipSize } from "./button.js";
+import {
+  CHIP_LOOK,
+  CHIP_SIZE,
+  Chip,
+  type ChipLook,
+  type ChipSize,
+  ChoiceButton,
+} from "./button.js";
 import { SPACE } from "./tokens/space.js";
 
 const ROUNDING = 1;
@@ -16,7 +23,7 @@ export type ChipOption = {
   readonly label: string;
   readonly recommended: boolean;
   readonly picked?: boolean | undefined;
-  readonly onPress: () => void;
+  readonly onPress?: (() => void) | undefined;
 };
 
 export type ChipAct = {
@@ -47,15 +54,24 @@ export function OptionChips({
   const stacked = line !== undefined && room !== undefined && line > room + ROUNDING;
 
   const chips = [
-    ...options.map((option) => (
-      <Chip
-        key={option.label}
-        label={option.label}
-        look={optionLook(option)}
-        size={size}
-        onPress={option.onPress}
-      />
-    )),
+    ...options.map((option) =>
+      size === CHIP_SIZE.BUTTON || option.onPress === undefined ? (
+        <ChoiceButton
+          key={option.label}
+          label={option.label}
+          look={optionLook(option)}
+          onPress={option.onPress}
+        />
+      ) : (
+        <Chip
+          key={option.label}
+          label={option.label}
+          look={optionLook(option)}
+          size={size}
+          onPress={option.onPress}
+        />
+      ),
+    ),
     ...(more === undefined
       ? []
       : [

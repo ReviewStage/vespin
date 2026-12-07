@@ -1807,8 +1807,8 @@ function proseOf(look: MarkdownLook, colors: BrandColors): TextStyle {
       return { fontSize: PROSE_SIZE, color: colors.TEXT_BODY };
     case MARKDOWN_LOOK.CONVERSATION:
       return {
-        fontSize: PROSE_SIZE,
-        lineHeight: PROSE_SIZE * PROSE_LEADING,
+        fontSize: ROLE_SIZE.MESSAGE.SIZE,
+        lineHeight: ROLE_SIZE.MESSAGE.LINE_HEIGHT,
         color: colors.TEXT_BODY,
       };
     case MARKDOWN_LOOK.FEED:

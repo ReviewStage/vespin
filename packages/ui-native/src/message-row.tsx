@@ -10,7 +10,7 @@ import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { type MessageReminded, NativeReminderMark } from "./reminder-mark.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, RADIUS_OFF_GRID, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, LAYOUT_SIZE, RADIUS_OFF_GRID, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatSender } from "./transcript-model.js";
 
@@ -210,7 +210,11 @@ export function MessageRow({
   );
 
   return (
-    <View style={{ paddingTop: opens ? SPACE.S6 : SPACE.S1 }}>
+    <View
+      style={{
+        paddingTop: opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP,
+      }}
+    >
       {reminded === undefined ? (
         seated
       ) : (

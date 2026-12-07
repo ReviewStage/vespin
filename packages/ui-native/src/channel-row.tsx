@@ -23,11 +23,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     alignSelf: "stretch",
     gap: GLYPH_GAP.ROW,
-    paddingTop: MESSAGE_FOOT.GAP,
+    minHeight: MESSAGE_FOOT.REPLIES_HEIGHT,
+    marginTop: MESSAGE_FOOT.GAP,
   },
-  summaryWords: { flex: 1, minWidth: 0, fontSize: ROLE_SIZE.ROW_LINE },
+  summaryWords: { flex: 1, minWidth: 0, fontSize: ROLE_SIZE.TIME },
   summaryCount: { fontWeight: "600" },
-  summaryLast: { fontSize: ROLE_SIZE.TIME },
   faces: { flexDirection: "row", gap: MESSAGE_FOOT.FACE_GAP },
   rule: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S2_5 },
   slack: {
@@ -96,7 +96,7 @@ export function ThreadReplies({
         <Text style={[styles.summaryCount, { color: colors.ACCENT_TEXT }]}>{thread.words}</Text>
         {reason === undefined ? null : <MetaReason reason={reason} />}
         {thread.replies === 0 || thread.last === undefined ? null : (
-          <Text style={styles.summaryLast}>{`${LAST_SEPARATOR}${thread.last}`}</Text>
+          <Text>{`${LAST_SEPARATOR}${thread.last}`}</Text>
         )}
       </Text>
     </Press>

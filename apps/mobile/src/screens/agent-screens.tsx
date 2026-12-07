@@ -247,6 +247,7 @@ import { useAgentRow, useHeldAgentOf, useTaskRow } from "../tasks/task-windows.j
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useTranscriptLinkStandings } from "../tasks/use-link-standings.js";
 import { useChatThreadPanel, useInspectorThread, useOpenChatThread } from "../thread-panel.js";
+import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pictures.js";
 import { useAgentTalk, useStandingCallCard } from "../voice-call.js";
@@ -802,6 +803,7 @@ const AgentConversation = memo(function AgentConversation({
   const onTab = useOnTab();
   const navigation = useNavigation();
   const colors = useColors();
+  const barRoom = useBarRoom();
   const rail = useSideRail();
   const agent = useFollowedAgent(id);
   const { agent: shown, settled: shownSettled, failed: shownFailed } = useShownAgentRead(id);
@@ -1633,6 +1635,7 @@ const AgentConversation = memo(function AgentConversation({
         <ChipMarkProvider markOf={keptMarks}>
           <AgentTranscript
             items={endRows}
+            bar={barRoom}
             onRowsShown={showRows}
             onDrawn={transcriptDrawn}
             reveal={reveal}

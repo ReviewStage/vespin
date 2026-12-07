@@ -75,9 +75,11 @@ import {
   type BarAction,
   type BarFootItem,
   type BarMenu,
+  CHOICE_LIST_LOOK,
   CHOICE_MEDIA,
   type Choice,
   ChoiceList,
+  type ChoiceListLook,
   type ChoiceMedia,
   Composer,
   ComposerFoot,
@@ -344,6 +346,7 @@ function AskControls({
         picked={picks}
         multiple={ask.multiple === true}
         title={inPlace && ask.multiple === true ? askHeadWords(ask, undefined) : undefined}
+        look={inPlace ? CHOICE_LIST_LOOK.BUTTONS : CHOICE_LIST_LOOK.ROWS}
         onChange={pick}
         repository={doors.repository}
         onOpenLink={doors.openLink}
@@ -432,12 +435,14 @@ function SettledAskCard({
   title,
   links,
   doors,
+  look,
 }: {
   readonly ask: InboxKnownAsk;
   readonly draft: InboxDraft;
   readonly title: string;
   readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
   readonly doors?: OptionMediaDoors | undefined;
+  readonly look?: ChoiceListLook | undefined;
 }): ReactNode {
   const linked = { repository: links.repository, onOpenLink: links.openLink };
 
@@ -452,6 +457,7 @@ function SettledAskCard({
         recommended={recommendedLabels(ask)}
         picked={draft.choices}
         multiple={ask.multiple === true}
+        look={look}
         none={
           optionsCarryMedia(ask) ? { label: NONE_OF_THESE, picked: picksNone(draft) } : undefined
         }
@@ -584,7 +590,13 @@ export function heldChatAsk(
         };
 
   const card = (
-    <HeldAskCard ask={ask.ask} title={cardTitle(row.title)} links={links} doors={doors} />
+    <HeldAskCard
+      ask={ask.ask}
+      title={cardTitle(row.title)}
+      links={links}
+      doors={doors}
+      look={CHOICE_LIST_LOOK.BUTTONS}
+    />
   );
 
   return (
@@ -681,11 +693,13 @@ export function HeldAskCard({
   title,
   links,
   doors,
+  look,
 }: {
   readonly ask: InboxKnownAsk;
   readonly title: string;
   readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
   readonly doors?: OptionMediaDoors | undefined;
+  readonly look?: ChoiceListLook | undefined;
 }) {
   return (
     <SteppedBack>
@@ -695,6 +709,7 @@ export function HeldAskCard({
         title={title}
         links={links}
         doors={doors}
+        look={look}
       />
     </SteppedBack>
   );

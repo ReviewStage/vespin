@@ -88,6 +88,7 @@ import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useNewestNote } from "../newest-note.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
+import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { InboxItemBox } from "./inbox-item-box.js";
@@ -224,6 +225,7 @@ export function ManagerThread({
   readonly subtitled?: boolean | undefined;
 }) {
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  const barRoom = useBarRoom();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const agent = useFollowedAgent(id);
@@ -638,6 +640,7 @@ export function ManagerThread({
       <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
         <AgentTranscript
           items={rows}
+          bar={barRoom}
           head={null}
           empty={empty}
           reveal={reveal}

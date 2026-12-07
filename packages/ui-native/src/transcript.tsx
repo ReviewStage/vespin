@@ -174,12 +174,11 @@ const DEPTH_INSET = SPACE_OFF_GRID.S4_5;
 const AUTOSCROLL_SHARE = 0.1;
 
 const FOLLOWING_END = {
-  startRenderingFromBottom: true,
   autoscrollToBottomThreshold: AUTOSCROLL_SHARE,
   animateAutoScrollToBottom: false,
 } as const;
 
-const HOLDING_PLACE = { startRenderingFromBottom: true } as const;
+const HOLDING_PLACE = { disabled: false } as const;
 
 const OPEN_PAST_NEWEST = Number.MAX_SAFE_INTEGER;
 
@@ -240,6 +239,8 @@ const GAP_WORDS = {
 
 const BODY_STEP = SPACE.S6;
 
+const CONTENT_EDGE = SPACE.S3;
+
 const styles = StyleSheet.create({
   chatWorking: { flexDirection: "row", alignItems: "center", paddingVertical: SPACE_OFF_GRID.S2_5 },
   chatWorkingSeat: {
@@ -250,7 +251,7 @@ const styles = StyleSheet.create({
   chatWorkingHead: { flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.S2 },
   list: { flex: 1 },
   unplaced: { opacity: 0 },
-  content: { paddingVertical: SPACE_OFF_GRID.S2_5 },
+  content: { paddingVertical: CONTENT_EDGE },
   emptyContent: { flexGrow: 1 },
   emptyHost: { flex: 1 },
   landed: {
@@ -2598,6 +2599,7 @@ type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction" | "onHo
   readonly reveal?: TranscriptReveal | undefined;
   readonly onRowsShown?: ((items: readonly TranscriptItem[]) => void) | undefined;
   readonly onDrawn?: (() => void) | undefined;
+  readonly bar?: number | undefined;
 };
 
 type HandedDrawing = Omit<
@@ -2758,6 +2760,7 @@ export function AgentTranscript({
   reveal,
   onRowsShown,
   onDrawn,
+  bar,
   ...drawing
 }: AgentTranscriptProps) {
   const colors = useColors();
@@ -3139,8 +3142,10 @@ export function AgentTranscript({
                 styles.content,
                 hasRows ? undefined : styles.emptyContent,
                 { paddingLeft: sides, paddingRight: sides },
+                bar === undefined ? undefined : { paddingTop: bar + CONTENT_EDGE },
               ]}
-              contentInsetAdjustmentBehavior="automatic"
+              contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
+              scrollIndicatorInsets={bar === undefined ? undefined : { top: bar }}
               initialScrollIndex={
                 !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
               }
