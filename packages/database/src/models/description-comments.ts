@@ -289,25 +289,48 @@ const findTaskPageVersion = SqlSchema.findOneOption({
     ),
 });
 
-const findThreadTask = SqlSchema.findOneOption({
+const findThreadOpener = SqlSchema.findOneOption({
   Request: Schema.Struct({ threadId: Schema.String }),
-  Result: Schema.Struct({ taskId: Schema.String }),
+  Result: Schema.Struct({
+    taskId: Schema.String,
+    actor: descriptionCommentActorSchema,
+    userId: Schema.NullOr(Schema.String),
+    agentId: Schema.NullOr(Schema.String),
+  }),
   execute: ({ threadId }) =>
     Database.use((db) =>
       db
-        .select({ taskId: descriptionCommentThread.taskId })
+        .select({
+          taskId: descriptionCommentThread.taskId,
+          actor: descriptionComment.actor,
+          userId: descriptionComment.userId,
+          agentId: descriptionComment.agentId,
+        })
         .from(descriptionCommentThread)
-        .where(eq(descriptionCommentThread.id, threadId)),
+        .innerJoin(descriptionComment, eq(descriptionComment.threadId, descriptionCommentThread.id))
+        .where(eq(descriptionCommentThread.id, threadId))
+        .orderBy(asc(descriptionComment.seq))
+        .limit(1),
     ),
 });
 
 const findKeyedThread = SqlSchema.findOneOption({
   Request: Schema.Struct({ taskId: Schema.String, clientKey: Schema.String }),
-  Result: Schema.Struct({ threadId: Schema.String }),
+  Result: Schema.Struct({
+    threadId: Schema.String,
+    actor: descriptionCommentActorSchema,
+    userId: Schema.NullOr(Schema.String),
+    agentId: Schema.NullOr(Schema.String),
+  }),
   execute: ({ taskId, clientKey }) =>
     Database.use((db) =>
       db
-        .select({ threadId: descriptionComment.threadId })
+        .select({
+          threadId: descriptionComment.threadId,
+          actor: descriptionComment.actor,
+          userId: descriptionComment.userId,
+          agentId: descriptionComment.agentId,
+        })
         .from(descriptionComment)
         .where(
           and(eq(descriptionComment.taskId, taskId), eq(descriptionComment.clientKey, clientKey)),
@@ -692,7 +715,10 @@ function refused(refusal: DescriptionCommentRefusal): DescriptionCommentOutcome 
   return { status: DESCRIPTION_COMMENT_OUTCOME.DONE, answer: { refused: refusal } };
 }
 
-function writtenBy(row: EntryRow, writer: DescriptionCommentWriterRef): boolean {
+function writtenBy(
+  row: Pick<EntryRow, "actor" | "userId" | "agentId">,
+  writer: DescriptionCommentWriterRef,
+): boolean {
   if (row.actor !== writer.actor) return false;
 
   if (writer.actor === DESCRIPTION_COMMENT_ACTOR.AGENT) return row.agentId === writer.agentId;
@@ -822,13 +848,17 @@ export function startDescriptionCommentThread(
       if (Option.isNone(locked)) return { status: DESCRIPTION_COMMENT_OUTCOME.NO_TASK } as const;
       const taken = yield* findKeyedThread({ taskId, clientKey: request.clientKey });
 
-      if (Option.isSome(taken)) return yield* answeredAgain(taskId, taken.value.threadId);
+      if (Option.isSome(taken)) {
+        return writtenBy(taken.value, writer)
+          ? yield* answeredAgain(taskId, taken.value.threadId)
+          : ({ status: DESCRIPTION_COMMENT_OUTCOME.ID_TAKEN } as const);
+      }
 
       if (request.id !== undefined) {
-        const held = yield* findThreadTask({ threadId: request.id });
+        const held = yield* findThreadOpener({ threadId: request.id });
 
         if (Option.isSome(held)) {
-          return held.value.taskId === taskId
+          return held.value.taskId === taskId && writtenBy(held.value, writer)
             ? yield* answeredAgain(taskId, request.id)
             : ({ status: DESCRIPTION_COMMENT_OUTCOME.ID_TAKEN } as const);
         }

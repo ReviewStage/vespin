@@ -958,6 +958,9 @@ export const tasksCommentActParamsSchema = EffectSchema.Struct({
 
 export type TasksCommentActParams = typeof tasksCommentActParamsSchema.Type;
 
-export const tasksCommentAnswerSchema = answerView(descriptionCommentsContract.act);
+export const tasksCommentAnswerSchema = EffectSchema.Union([
+  answerView(descriptionCommentsContract.act),
+  answerView(descriptionCommentsContract.start),
+]);
 
 export type TasksCommentAnswer = typeof tasksCommentAnswerSchema.Type;
