@@ -182,7 +182,7 @@ import { useOpenDrawnCount } from "../open-drawn.js";
 import { useOpenLink } from "../open-link.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { useNoteOpened } from "../search/recent-opened.js";
-import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
+import { TitledBarLead, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns, useShowSidebarAct } from "../split-columns.js";
 import { SPLIT_TAB, STAYS_PAGE, useHandToSplit, useSplitSelection } from "../split-route.js";
@@ -1219,7 +1219,6 @@ function feedView(
       workspaceId={shown.workspaceId}
       onOpenItem={onOpenItem}
       onRefresh={screen.refresh}
-      messageMenu={held.remind.messageMenu}
       removeDue={held.remind.removeDue}
       failure={
         listing && shown.retryThreads !== undefined
@@ -1267,24 +1266,16 @@ function useFeedPush(
   };
 }
 
+const INBOX_BAR = { title: INBOX_TITLE, headerTitle: "" } as const;
+
 const InboxFeedBar = memo(function InboxFeedBar() {
-  const colors = useColors();
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
 
-  const options = useMemo(
-    () => ({
-      title: INBOX_TITLE,
-      headerLargeTitleEnabled: false,
-      headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
-    }),
-    [colors.TEXT],
-  );
-
   return (
     <>
-      <Stack.Screen options={options} />
-      <SettingsBarButton switcher={switcher} />
+      <Stack.Screen options={INBOX_BAR} />
+      <TitledBarLead title={INBOX_TITLE} switcher={switcher} />
       <Stack.Toolbar placement="right">{railSwitcher}</Stack.Toolbar>
     </>
   );

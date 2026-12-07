@@ -6,8 +6,6 @@ import {
   threadNeedsReader,
 } from "./inbox-digest.js";
 import {
-  holderRepository,
-  holderWorkspaceId,
   INBOX_SETTLED_STANDING,
   type InboxAnyHolder,
   inboxItemAtNow,
@@ -146,11 +144,6 @@ export interface FeedAgentFailed<Agent extends FeedAgent = FeedAgent> extends Fe
   readonly kind: typeof FEED_ENTRY.AGENT_FAILED;
   readonly agent: Agent;
   readonly failedAt: number;
-}
-
-export interface FeedThreadPlace {
-  readonly workspaceId: string;
-  readonly repository: string | null;
 }
 
 export type FeedEntry<
@@ -618,22 +611,6 @@ export function inboxFeedEntries<Holder, Item extends InboxRow, Agent extends Fe
   const failed = managerId === undefined ? feedFailedAgents(sources.agents, readerId) : [];
 
   return [...items, ...managers, ...failed];
-}
-
-export function feedThreadPlace(
-  entry: FeedTaskThread<InboxAnyHolder, InboxRow> | FeedManagerThread<InboxAnyHolder, InboxRow>,
-  manager: FeedThreadPlace | undefined,
-): FeedThreadPlace | undefined {
-  if (entry.kind === FEED_ENTRY.MANAGER_THREAD) {
-    return manager === undefined
-      ? undefined
-      : { workspaceId: manager.workspaceId, repository: manager.repository };
-  }
-
-  return {
-    workspaceId: holderWorkspaceId(entry.holder),
-    repository: holderRepository(entry.holder),
-  };
 }
 
 export interface MessageReminder {

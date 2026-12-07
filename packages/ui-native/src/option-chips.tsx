@@ -43,31 +43,37 @@ export function OptionChips({
   readonly size?: ChipSize | undefined;
 }) {
   const [line, setLine] = useState<number | undefined>(undefined);
+  const [optionsLine, setOptionsLine] = useState<number | undefined>(undefined);
   const [room, setRoom] = useState<number | undefined>(undefined);
-  const stacked = line !== undefined && room !== undefined && line > room + ROUNDING;
 
-  const chips = [
-    ...options.map((option) => (
+  const fits = (width: number | undefined) =>
+    width === undefined || room === undefined || width <= room + ROUNDING;
+
+  const stacked = !fits(line);
+  const moreBelow = stacked && more !== undefined && fits(optionsLine);
+
+  const optionChips = options.map((option) => (
+    <Chip
+      key={option.label}
+      label={option.label}
+      look={optionLook(option)}
+      size={size}
+      onPress={option.onPress}
+    />
+  ));
+
+  const moreChip =
+    more === undefined ? null : (
       <Chip
-        key={option.label}
-        label={option.label}
-        look={optionLook(option)}
+        key={more.label}
+        label={more.label}
+        look={more.look ?? CHIP_LOOK.QUIET}
         size={size}
-        onPress={option.onPress}
+        onPress={more.onPress}
       />
-    )),
-    ...(more === undefined
-      ? []
-      : [
-          <Chip
-            key={more.label}
-            label={more.label}
-            look={more.look ?? CHIP_LOOK.QUIET}
-            size={size}
-            onPress={more.onPress}
-          />,
-        ]),
-  ];
+    );
+
+  const chips = moreChip === null ? optionChips : [...optionChips, moreChip];
 
   return (
     <ZStack
@@ -77,7 +83,14 @@ export function OptionChips({
         onGeometryChange(({ width }) => setRoom(width)),
       ]}
     >
-      {stacked ? (
+      {moreBelow ? (
+        <VStack alignment="leading" spacing={SPACE.S2}>
+          <HStack spacing={SPACE.S2} modifiers={[fixedSize()]}>
+            {optionChips}
+          </HStack>
+          {moreChip}
+        </VStack>
+      ) : stacked ? (
         (fallback ?? (
           <VStack alignment="leading" spacing={SPACE.S2}>
             {chips}
@@ -94,6 +107,12 @@ export function OptionChips({
           modifiers={[fixedSize(), onGeometryChange(({ width }) => setLine(width))]}
         >
           {chips}
+        </HStack>
+        <HStack
+          spacing={SPACE.S2}
+          modifiers={[fixedSize(), onGeometryChange(({ width }) => setOptionsLine(width))]}
+        >
+          {optionChips}
         </HStack>
       </HStack>
     </ZStack>

@@ -32,7 +32,7 @@ const REMIND_TIME_GLYPH: ReadonlyMap<string, Glyph> = new Map([
   [REMIND_WORDS.NEXT_WEEK, GLYPH.DATE],
 ]);
 
-export type RemindMenu = RowSubmenu & BarMenu & { readonly actions: readonly RowAction[] };
+type RemindMenu = RowSubmenu & BarMenu & { readonly actions: readonly RowAction[] };
 
 type UseRemindResult = {
   readonly menu: (items: readonly InboxFields[], after?: () => void) => RemindMenu;

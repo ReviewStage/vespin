@@ -2,10 +2,10 @@ import { Button, Divider, HStack, List, Overlay, Spacer, VStack } from "@expo/ui
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityAddTraits,
-  accessibilityElement,
   accessibilityHidden,
   accessibilityHint,
   accessibilityLabel,
+  accessibilityValue,
   background,
   buttonStyle,
   fixedSize,
@@ -20,18 +20,17 @@ import {
   onAppear,
   onDisappear,
   onGeometryChange,
-  overlay,
   padding,
   refreshable,
   scrollContentBackground,
 } from "@expo/ui/swift-ui/modifiers";
 import { standsInView } from "@repo/features/feed-view-dwell";
-import { earlierRepliesWords } from "@repo/features/inbox-feed-model";
-import { CHAT_NEW_WORDS } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
+import { plainWords } from "@repo/features/plain-words";
 import type { TaskStatus } from "@repo/features/task-wire";
-import { sinceHeard, sinceText } from "@repo/features/time-format";
+import { sinceHeard } from "@repo/features/time-format";
+import { countWords } from "@repo/features/words";
 import {
   type ReactElement,
   type ReactNode,
@@ -53,10 +52,9 @@ import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
 import { PictureSetProvider } from "./held-menu.js";
 import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js";
-import { useRowSwipes } from "./list-row.js";
-import { MARKDOWN_LOOK } from "./markdown.js";
-import { AgentTile, FailedMark, TaskStatusMark } from "./marks.js";
-import { MetaReasonText } from "./meta-reason.js";
+import { useRowInset } from "./layout-margin.js";
+import { RowTime, useRowSwipes } from "./list-row.js";
+import { AgentTile, FailedMark, TaskStatusMark, UnreadDot } from "./marks.js";
 import { type ListNarrowing, NewAbovePill, useListNewAbove } from "./new-above.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
@@ -67,21 +65,34 @@ import { RunEnd, type SectionFold, SectionHeadRow } from "./row-list.js";
 import type { RowSwipe } from "./row-menu-model.js";
 import { InsidePageScroll } from "./scroll.js";
 import { Text } from "./text.js";
-import {
-  EventLine,
-  MessageView,
-  MessageWordsLookProvider,
-  THREAD_WORDS_INSET,
-  type ThreadDrawing,
-  type ThreadMessage,
-} from "./thread-page.js";
+import { type ThreadMessage, WriterFace } from "./thread-page.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
+import {
+  GLYPH_GAP,
+  LAYOUT_SIZE,
+  MARK_SIZE,
+  READING_WIDTH,
+  ROW_INSET,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-const PLACE_HINT = "Opens where the thread stands";
-
 const EARLIER_HINT = "Opens the whole thread";
+
+const CONTEXT_PART = "·";
+
+const UNREAD_WORDS = "Unread";
+
+const MEDIA_NOUN = { one: "file", many: "files" } as const;
+
+const MEDIA_SENT = "Sent";
+
+const TITLE_LINES = { ACCESSIBILITY: 3 } as const;
+
+const CONTEXT_LINES = { ACCESSIBILITY: 3 } as const;
+
+const PREVIEW_LINES = { STANDARD: 2, ACCESSIBILITY: 5 } as const;
 
 const CARD_GAP = SPACE.S4;
 
@@ -118,7 +129,6 @@ function FeedRow({
       modifiers={[
         ...(swiped === undefined ? [] : [swiped]),
         ...PLAIN_ROW,
-        padding({ bottom: CARD_GAP }),
         frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
         frame({ maxWidth: Number.POSITIVE_INFINITY }),
       ]}
@@ -411,204 +421,241 @@ function PlaceMark({ mark }: { readonly mark: FeedPlaceMark }) {
   return <AgentTile face={mark.face} harness={mark.harness} size={size} />;
 }
 
-function FeedHead({
+function FeedContext({
   place,
   mark,
-  onOpenPlace,
-  unread,
   need,
   reminder,
+  failed,
 }: {
-  readonly place: string;
+  readonly place?: string | undefined;
   readonly mark?: FeedPlaceMark | undefined;
-  readonly onOpenPlace: () => void;
-  readonly unread: boolean;
   readonly need?: string | undefined;
   readonly reminder?: MessageReminded | undefined;
+  readonly failed?: string | undefined;
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
+  const muted = [font({ textStyle: TYPE_ROLE.INBOX_CONTEXT }), foregroundStyle(colors.TEXT_MUTED)];
+  const said = failed ?? (reminder === undefined ? need : undefined);
 
   return (
-    <VStack alignment="leading" spacing={0}>
-      <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
-      <HStack
-        spacing={SPACE.S2}
-        modifiers={[
-          padding({ horizontal: SPACE.S4, vertical: SPACE.S2 }),
-          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        ]}
-      >
-        <Button
-          onPress={onOpenPlace}
+    <HStack spacing={GLYPH_GAP.REGULAR}>
+      {failed === undefined ? null : <FailedMark />}
+      {said === undefined ? null : (
+        <Text
           modifiers={[
-            buttonStyle("plain"),
-            accessibilityElement("combine"),
-            accessibilityAddTraits(["isLink"]),
-            accessibilityHint(PLACE_HINT),
+            font({ textStyle: TYPE_ROLE.INBOX_CONTEXT, weight: "semibold" }),
+            foregroundStyle(failed === undefined ? colors.ACCENT_TEXT : colors.TEXT),
+            lineLimit(1),
+            fixedSize(),
           ]}
         >
-          <HStack spacing={GLYPH_GAP.COMPACT}>
-            {mark === undefined ? null : <PlaceMark mark={mark} />}
-            <Text
-              modifiers={[
-                font({ textStyle: TYPE_ROLE.ROW_LINE, weight: unread ? "semibold" : "regular" }),
-                foregroundStyle(colors.TEXT),
-                lineLimit(large ? 3 : 1),
-              ]}
-            >
-              {place}
-            </Text>
+          {said}
+        </Text>
+      )}
+      {reminder === undefined ? null : (
+        <ReminderMark
+          at={reminder.at}
+          tone={REMINDER_MARK_TONE.ATTENTION}
+          onRemove={reminder.onRemove}
+        />
+      )}
+      {place === undefined ? null : (
+        <HStack spacing={GLYPH_GAP.REGULAR}>
+          {said === undefined && reminder === undefined ? null : (
+            <Text modifiers={[...muted, accessibilityHidden()]}>{CONTEXT_PART}</Text>
+          )}
+          {mark === undefined ? null : <PlaceMark mark={mark} />}
+          <Text modifiers={[...muted, lineLimit(large ? CONTEXT_LINES.ACCESSIBILITY : 1)]}>
+            {place}
+          </Text>
+        </HStack>
+      )}
+    </HStack>
+  );
+}
+
+function FeedSummary({
+  face,
+  title,
+  at,
+  unread,
+  context,
+  preview,
+  heard,
+  onOpen,
+  foot,
+  viewed,
+}: {
+  readonly face: ReactNode;
+  readonly title: string;
+  readonly at: number | undefined;
+  readonly unread: boolean;
+  readonly context: ReactNode;
+  readonly preview: string | undefined;
+  readonly heard: string;
+  readonly onOpen: () => void;
+  readonly foot?: ReactNode | undefined;
+  readonly viewed: ReturnType<typeof useInViewModifiers>;
+}) {
+  const colors = useColors();
+  const large = useAccessibilitySize();
+  const inset = useRowInset();
+  const faceSize = LAYOUT_SIZE.INBOX_ROW.FACE;
+  const words = inset.margin + faceSize + GLYPH_GAP.MESSAGE;
+  const time = at === undefined ? null : <RowTime at={at} />;
+
+  const titleLine = (
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.INBOX_TITLE, weight: "bold" }),
+        foregroundStyle(colors.TEXT),
+        lineLimit(large ? TITLE_LINES.ACCESSIBILITY : 1),
+      ]}
+    >
+      {title}
+    </Text>
+  );
+
+  return (
+    <VStack
+      alignment="leading"
+      spacing={0}
+      modifiers={[...viewed, frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
+    >
+      <Button
+        onPress={onOpen}
+        modifiers={[
+          buttonStyle("plain"),
+          accessibilityLabel(title),
+          accessibilityValue(heard),
+          accessibilityAddTraits(["isLink"]),
+          accessibilityHint(EARLIER_HINT),
+        ]}
+      >
+        <HStack
+          alignment="top"
+          spacing={0}
+          modifiers={[
+            padding({ trailing: inset.margin, vertical: SPACE_OFF_GRID.S2_5 }),
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+          ]}
+        >
+          <HStack modifiers={[frame({ width: inset.margin, height: faceSize })]}>
+            <UnreadDot unread={unread} />
           </HStack>
-        </Button>
-        {reminder === undefined ? null : (
-          <HStack spacing={GLYPH_GAP.COMPACT}>
-            <Text
-              modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
-            >
-              ·
-            </Text>
-            <ReminderMark
-              at={reminder.at}
-              tone={REMINDER_MARK_TONE.ATTENTION}
-              onRemove={reminder.onRemove}
-            />
+          <HStack alignment="top" spacing={GLYPH_GAP.MESSAGE}>
+            {face}
+            <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
+              {large ? (
+                <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
+                  {titleLine}
+                  {time}
+                </VStack>
+              ) : (
+                <HStack alignment="firstTextBaseline" spacing={GLYPH_GAP.ROW}>
+                  {titleLine}
+                  <Spacer />
+                  {time}
+                </HStack>
+              )}
+              {context}
+              {preview === undefined || preview.length === 0 ? null : (
+                <Text
+                  modifiers={[
+                    font({ textStyle: TYPE_ROLE.INBOX_PREVIEW }),
+                    foregroundStyle(colors.TEXT),
+                    lineLimit(large ? PREVIEW_LINES.ACCESSIBILITY : PREVIEW_LINES.STANDARD),
+                    frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+                  ]}
+                >
+                  {preview}
+                </Text>
+              )}
+            </VStack>
           </HStack>
-        )}
-        {need === undefined || reminder !== undefined ? null : (
-          <MetaReasonText reason={{ words: need, needsReader: true }} />
-        )}
-        <Spacer />
-      </HStack>
+        </HStack>
+      </Button>
+      {foot === undefined || foot === null ? null : (
+        <HStack
+          modifiers={[
+            padding({ leading: words, trailing: inset.margin, bottom: SPACE_OFF_GRID.S2_5 }),
+          ]}
+        >
+          {foot}
+        </HStack>
+      )}
+      <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE), padding({ leading: words })]} />
     </VStack>
   );
 }
 
-function WordsLine({ children }: { readonly children: ReactNode }) {
-  return (
-    <HStack modifiers={[padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.S4 })]}>
-      {children}
-      <Spacer />
-    </HStack>
-  );
+function summaryHeard(parts: readonly (string | undefined)[]): string {
+  return parts.filter((part) => part !== undefined && part.length > 0).join(", ");
 }
 
-function NewRule() {
-  const colors = useColors();
-
-  return (
-    <HStack
-      spacing={SPACE.S2}
-      modifiers={[
-        padding({ horizontal: SPACE.S4 }),
-        accessibilityElement("ignore"),
-        accessibilityLabel(CHAT_NEW_WORDS),
-      ]}
-    >
-      <VStack>
-        <Divider modifiers={[overlay({ color: colors.ACCENT })]} />
-      </VStack>
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
-          foregroundStyle(colors.ACCENT_TEXT),
-        ]}
-      >
-        {CHAT_NEW_WORDS}
-      </Text>
-    </HStack>
-  );
-}
-
-export type FeedCardThread = {
-  readonly root: ThreadMessage | undefined;
-  readonly earlier: number | undefined;
-  readonly replies: readonly ThreadMessage[];
-  readonly newAt: number | undefined;
+export type FeedLatest = Pick<ThreadMessage, "writer" | "at" | "words"> & {
+  readonly files: number;
 };
 
+function latestPreview(latest: FeedLatest | undefined, title: string): string | undefined {
+  if (latest === undefined) return undefined;
+  const said = plainWords(latest.words);
+  const after = said.startsWith(title) ? said.slice(title.length).trim() : said;
+
+  if (after.length > 0 || latest.files === 0) return after;
+
+  return `${MEDIA_SENT} ${countWords(latest.files, MEDIA_NOUN)}`;
+}
+
 export function FeedCard({
+  title,
   place,
   mark,
-  onOpenPlace,
   unread,
   need,
   reminder,
-  thread,
+  latest,
   onOpenThread,
   foot,
   onInView,
-  drawing,
 }: {
+  readonly title: string;
   readonly place: string;
   readonly mark?: FeedPlaceMark | undefined;
-  readonly onOpenPlace: () => void;
   readonly unread: boolean;
   readonly need?: string | undefined;
   readonly reminder?: MessageReminded | undefined;
-  readonly thread: FeedCardThread;
+  readonly latest: FeedLatest | undefined;
   readonly onOpenThread: () => void;
   readonly foot?: ((onScreen: boolean) => ReactNode) | undefined;
   readonly onInView?: ((inView: boolean) => void) | undefined;
-  readonly drawing: ThreadDrawing;
 }) {
-  const colors = useColors();
-  const { root, earlier, replies, newAt } = thread;
   const viewed = useInViewModifiers(onInView);
   const row = useRecycledRow();
-
-  const body = [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })];
+  const preview = latestPreview(latest, title);
 
   return (
-    <VStack alignment="leading" spacing={0} modifiers={viewed}>
-      <FeedHead
-        place={place}
-        mark={mark}
-        onOpenPlace={onOpenPlace}
-        unread={unread}
-        need={need}
-        reminder={reminder}
-      />
-      <MessageWordsLookProvider look={MARKDOWN_LOOK.FEED}>
-        <VStack alignment="leading" spacing={SPACE.S2} modifiers={body}>
-          {root === undefined ? null : <MessageView message={root} head {...drawing} />}
-          {(root?.after ?? []).map((event) => (
-            <EventLine key={event.key} event={event} />
-          ))}
-          {earlier === 0 ? null : (
-            <WordsLine>
-              <Button
-                onPress={onOpenThread}
-                modifiers={[
-                  buttonStyle("plain"),
-                  accessibilityAddTraits(["isLink"]),
-                  accessibilityHint(EARLIER_HINT),
-                ]}
-              >
-                <Text
-                  modifiers={[
-                    font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
-                    foregroundStyle(colors.TEXT_MUTED),
-                  ]}
-                >
-                  {earlierRepliesWords(earlier)}
-                </Text>
-              </Button>
-            </WordsLine>
-          )}
-          {replies.map((reply, at) => (
-            <VStack key={reply.id} alignment="leading" spacing={SPACE.S2}>
-              {at === newAt ? <NewRule /> : null}
-              <MessageView message={reply} head {...drawing} />
-              {(reply.after ?? []).map((event) => (
-                <EventLine key={event.key} event={event} />
-              ))}
-            </VStack>
-          ))}
-          {foot === undefined ? null : <CardFoot key={row} foot={foot} />}
-        </VStack>
-      </MessageWordsLookProvider>
-    </VStack>
+    <FeedSummary
+      face={latest === undefined ? null : <WriterFace writer={latest.writer} />}
+      title={title}
+      at={latest?.at}
+      unread={unread}
+      context={<FeedContext place={place} mark={mark} need={need} reminder={reminder} />}
+      preview={preview}
+      heard={summaryHeard([
+        unread ? UNREAD_WORDS : undefined,
+        reminder === undefined ? need : undefined,
+        place,
+        latest === undefined ? undefined : `${latest.writer.name}: ${preview ?? ""}`,
+        latest === undefined ? undefined : sinceHeard(latest.at, Date.now()),
+      ])}
+      onOpen={onOpenThread}
+      foot={foot === undefined ? undefined : <CardFoot key={row} foot={foot} />}
+      viewed={viewed}
+    />
   );
 }
 
@@ -657,7 +704,7 @@ function CardFoot({ foot }: { readonly foot: (onScreen: boolean) => ReactNode })
 
   const modifiers = useMemo(
     () => [
-      padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.S4 }),
+      frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
       onAppear(() => show(true)),
       onDisappear(() => show(false)),
     ],
@@ -764,60 +811,35 @@ export function FeedAskFoot({
 }
 
 export function FeedNotice({
-  place,
-  mark,
-  onOpenPlace,
+  title,
+  agent,
   words,
   at,
-  now,
   onOpen,
   onInView,
 }: {
-  readonly place: string;
-  readonly mark?: FeedPlaceMark | undefined;
-  readonly onOpenPlace: () => void;
+  readonly title: string;
+  readonly agent: Omit<Extract<FeedPlaceMark, { readonly status?: undefined }>, "status">;
   readonly words: string;
   readonly at: number;
-  readonly now?: number | undefined;
   readonly onOpen: () => void;
   readonly onInView?: ((inView: boolean) => void) | undefined;
 }) {
-  const colors = useColors();
-  const moment = now ?? Date.now();
   const viewed = useInViewModifiers(onInView);
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S2} modifiers={viewed}>
-      <FeedHead place={place} mark={mark} onOpenPlace={onOpenPlace} unread={false} />
-      <Button
-        onPress={onOpen}
-        modifiers={[
-          buttonStyle("plain"),
-          accessibilityLabel(`${words}, ${sinceHeard(at, moment)}`),
-        ]}
-      >
-        <HStack
-          spacing={GLYPH_GAP.COMPACT}
-          modifiers={[padding({ horizontal: SPACE.S4 }), frame({ minHeight: MARK_SIZE.WRITER })]}
-        >
-          <FailedMark />
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_LINE }),
-              foregroundStyle(colors.TEXT),
-              lineLimit(2),
-            ]}
-          >
-            {words}
-          </Text>
-          <Spacer />
-          <Text
-            modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
-          >
-            {sinceText(at, moment)}
-          </Text>
-        </HStack>
-      </Button>
-    </VStack>
+    <FeedSummary
+      face={
+        <AgentTile face={agent.face} harness={agent.harness} size={LAYOUT_SIZE.INBOX_ROW.FACE} />
+      }
+      title={title}
+      at={at}
+      unread={false}
+      context={<FeedContext failed={words} />}
+      preview={undefined}
+      heard={summaryHeard([words, sinceHeard(at, Date.now())])}
+      onOpen={onOpen}
+      viewed={viewed}
+    />
   );
 }
