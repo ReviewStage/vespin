@@ -24,13 +24,16 @@ const NOT_OPEN = "the kept collections' database is not open";
 
 const decodeCoded = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.String }));
 
+type OpenStoreRequest = Exclude<KeptStoreRequest, { readonly call: typeof KEPT_STORE_CALL.CLOSE }>;
+
 function failureOf(cause: unknown): KeptStoreFailure {
   if (!(cause instanceof Error)) return { name: "Error", message: String(cause) };
   const coded = decodeCoded(cause);
+  const stack = cause.stack === undefined ? {} : { stack: cause.stack };
 
   return Option.isSome(coded)
-    ? { name: cause.name, message: cause.message, code: coded.value.code }
-    : { name: cause.name, message: cause.message };
+    ? { name: cause.name, message: cause.message, code: coded.value.code, ...stack }
+    : { name: cause.name, message: cause.message, ...stack };
 }
 
 type AdapterMethod = (...args: readonly KeptStoreArgument[]) => Promise<KeptStoreValue>;
@@ -60,7 +63,9 @@ export function serveKeptStore(
     return store;
   };
 
-  const resolvedFor = async (request: KeptStoreRequest): Promise<KeptStoreValue> => {
+  const accepted = new Set<Promise<void>>();
+
+  const resolvedFor = async (request: OpenStoreRequest): Promise<KeptStoreValue> => {
     switch (request.call) {
       case KEPT_STORE_CALL.OPEN: {
         const [file, budgetBytes] = request.args;
@@ -79,15 +84,6 @@ export function serveKeptStore(
         return undefined;
       }
 
-      case KEPT_STORE_CALL.CLOSE: {
-        const closing = held();
-
-        store = undefined;
-        await (await closing).close();
-
-        return undefined;
-      }
-
       default:
         // SAFETY: the request's arguments are those the main process's adapter method of this name was handed.
         return calledOn(
@@ -98,17 +94,40 @@ export function serveKeptStore(
     }
   };
 
-  const answered = async (request: KeptStoreRequest) => {
+  const replied = async (id: number, resolve: () => Promise<KeptStoreValue>) => {
     try {
-      port.postMessage({ id: request.id, value: await resolvedFor(request) });
+      port.postMessage({ id, value: await resolve() });
     } catch (cause) {
-      port.postMessage({ id: request.id, failed: failureOf(cause) });
+      port.postMessage({ id, failed: failureOf(cause) });
     }
+  };
+
+  const closedAfter = (id: number, earlier: readonly Promise<void>[]) => {
+    const closing = store;
+    store = undefined;
+
+    return replied(id, async () => {
+      await Promise.allSettled(earlier);
+
+      if (closing === undefined) throw new Error(NOT_OPEN);
+      await (await closing).close();
+
+      return undefined;
+    });
   };
 
   port.onMessage((message) => {
     const request = decodeRequest(message);
 
-    if (Option.isSome(request)) void answered(request.value);
+    if (Option.isNone(request)) return;
+    const asked = request.value;
+
+    const answering =
+      asked.call === KEPT_STORE_CALL.CLOSE
+        ? closedAfter(asked.id, [...accepted])
+        : replied(asked.id, () => resolvedFor(asked));
+
+    accepted.add(answering);
+    void answering.finally(() => accepted.delete(answering));
   });
 }

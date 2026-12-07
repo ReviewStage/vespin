@@ -74,6 +74,7 @@ const keptStoreFailureSchema = Schema.Struct({
   name: Schema.String,
   message: Schema.String,
   code: Schema.optionalKey(Schema.String),
+  stack: Schema.optionalKey(Schema.String),
 });
 
 const keptStoreAnswerSchema = Schema.Struct({
@@ -100,8 +101,13 @@ function transported(options: LoadSubsetOptions): LoadSubsetOptions {
   return toTransportedLoadSubsetOptions(options) as LoadSubsetOptions;
 }
 
-function failureOf({ name, message, code }: KeptStoreFailure): Error {
-  return Object.assign(new Error(message), { name }, code === undefined ? {} : { code });
+function failureOf({ name, message, code, stack }: KeptStoreFailure): Error {
+  return Object.assign(
+    new Error(message),
+    { name },
+    code === undefined ? {} : { code },
+    stack === undefined ? {} : { stack },
+  );
 }
 
 export function portedKeptStore(

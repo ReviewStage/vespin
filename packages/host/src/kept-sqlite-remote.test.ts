@@ -6,9 +6,11 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type StoredKind, syncedCollection } from "@repo/sync";
 import type { WireBoundaryInput } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
+import { managedStorageTarget } from "@tanstack/db-sqlite-persistence-core";
 import { Effect, Option, Schema } from "effect";
-import { keptCollectionsOver } from "./kept-sqlite.js";
+import { keptCollectionsOver, type SqlitePrimitives } from "./kept-sqlite.js";
 import {
+  KEPT_STORE_CALL,
   type KeptStoreAnswer,
   type KeptStoreRequest,
   portedKeptStore,
@@ -35,50 +37,118 @@ function cloned(message: KeptStoreAnswer | KeptStoreRequest): WireBoundaryInput 
   return structuredClone(message) as WireBoundaryInput;
 }
 
-const inThisProcess: SpawnKeptStoreProcess = (parent) => {
-  let heard: ((message: WireBoundaryInput) => void) | undefined;
-  let killed = false;
+const decodeRowsAnswer = Schema.decodeUnknownOption(
+  Schema.Struct({ value: Schema.Array(Schema.Unknown) }),
+);
 
-  serveKeptStore(
-    {
-      onMessage: (listener) => {
-        heard = listener;
+const rowsAnswered = (message: WireBoundaryInput) =>
+  Option.match(decodeRowsAnswer(message), { onNone: () => 0, onSome: ({ value }) => value.length });
+
+const inProcessOver =
+  (open: (file: string) => SqlitePrimitives): SpawnKeptStoreProcess =>
+  (parent) => {
+    let heard: ((message: WireBoundaryInput) => void) | undefined;
+    let killed = false;
+
+    serveKeptStore(
+      {
+        onMessage: (listener) => {
+          heard = listener;
+        },
+        postMessage: (message) => queueMicrotask(() => parent.onMessage(cloned(message))),
       },
-      postMessage: (message) => queueMicrotask(() => parent.onMessage(cloned(message))),
-    },
-    (file) => nodeSqlitePrimitives(file),
-  );
+      open,
+    );
 
-  return {
-    send: (message) => {
-      if (!killed) queueMicrotask(() => heard?.(cloned(message)));
-    },
-    kill: () => {
-      killed = true;
-      parent.onExit();
-    },
+    return {
+      send: (message) => {
+        if (!killed) queueMicrotask(() => heard?.(cloned(message)));
+      },
+      kill: () => {
+        killed = true;
+        parent.onExit();
+      },
+    };
   };
-};
 
-const ported = (file: string) =>
+const inThisProcess = inProcessOver((file) => nodeSqlitePrimitives(file));
+
+const portedOver = (spawn: SpawnKeptStoreProcess, file: string) =>
   Effect.acquireRelease(
-    Effect.promise(async () =>
-      keptCollectionsOver(await portedKeptStore(inThisProcess, file, UNBOUNDED)),
-    ),
+    Effect.promise(async () => keptCollectionsOver(await portedKeptStore(spawn, file, UNBOUNDED))),
     (database) => Effect.promise(() => database.close()),
   );
+
+const ported = (file: string) => portedOver(inThisProcess, file);
+
+const seeded = (file: string) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const database = yield* ported(file);
+      const synced = yield* syncedCollection((row: Row) => row.id, database.keep(KIND));
+      synced.take(ROWS);
+    }),
+  );
+
+const newestTen = (spawn: SpawnKeptStoreProcess, file: string) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const database = yield* portedOver(spawn, file);
+      const synced = yield* syncedCollection((row: Row) => row.id, database.keep(KIND));
+
+      return yield* Effect.promise(async () => {
+        const query = createLiveQueryCollection({
+          query: (q) =>
+            q
+              .from({ row: synced.collection })
+              .orderBy(({ row }) => row.id, { direction: "desc", stringSort: "lexical" })
+              .limit(10),
+          startSync: true,
+          gcTime: 0,
+        });
+
+        await query.preload();
+        const ids = query.toArray.map((row) => row.id);
+        await query.cleanup();
+
+        return ids;
+      });
+    }),
+  );
+
+function heldUntilReleased(primitives: SqlitePrimitives) {
+  let held: Promise<void> | undefined;
+  let release = () => {};
+
+  const waited =
+    <Args extends unknown[], T>(step: (...args: Args) => Promise<T>) =>
+    async (...args: Args) => {
+      await held;
+
+      return step(...args);
+    };
+
+  return {
+    primitives: {
+      exec: waited(primitives.exec),
+      all: waited(primitives.all),
+      run: waited(primitives.run),
+      close: primitives.close,
+    },
+    hold: () => {
+      held = new Promise((resolve) => {
+        release = resolve;
+      });
+    },
+    release: () => release(),
+  };
+}
 
 it.effect("rows a kind keeps through the port read back after the store opens again", () =>
   Effect.gen(function* () {
     const file = join(yield* temporaryDirectoryScoped("kept-sqlite-remote-"), "collections.sqlite");
 
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        const database = yield* ported(file);
-        const synced = yield* syncedCollection((row: Row) => row.id, database.keep(KIND));
-        synced.take(ROWS);
-      }),
-    );
+    yield* seeded(file);
 
     const read = yield* Effect.scoped(
       Effect.gen(function* () {
@@ -122,13 +192,6 @@ it.effect("a call after the store's process exits fails rather than waiting on i
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
-const decodeRowsAnswer = Schema.decodeUnknownOption(
-  Schema.Struct({ value: Schema.Array(Schema.Unknown) }),
-);
-
-const rowsAnswered = (message: WireBoundaryInput) =>
-  Option.match(decodeRowsAnswer(message), { onNone: () => 0, onSome: ({ value }) => value.length });
-
 it.effect(
   "a newest-first window on a kind brings its own rows across the port, not the kind's",
   () =>
@@ -138,14 +201,7 @@ it.effect(
         "collections.sqlite",
       );
 
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const database = yield* ported(file);
-          const synced = yield* syncedCollection((row: Row) => row.id, database.keep(KIND));
-          synced.take(ROWS);
-        }),
-      );
-
+      yield* seeded(file);
       let rowsAcross = 0;
 
       const counted: SpawnKeptStoreProcess = (parent) =>
@@ -157,36 +213,7 @@ it.effect(
           },
         });
 
-      const window = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const database = yield* Effect.acquireRelease(
-            Effect.promise(async () =>
-              keptCollectionsOver(await portedKeptStore(counted, file, UNBOUNDED)),
-            ),
-            (opened) => Effect.promise(() => opened.close()),
-          );
-
-          const synced = yield* syncedCollection((row: Row) => row.id, database.keep(KIND));
-
-          return yield* Effect.promise(async () => {
-            const query = createLiveQueryCollection({
-              query: (q) =>
-                q
-                  .from({ row: synced.collection })
-                  .orderBy(({ row }) => row.id, { direction: "desc", stringSort: "lexical" })
-                  .limit(10),
-              startSync: true,
-              gcTime: 0,
-            });
-
-            await query.preload();
-            const ids = query.toArray.map((row) => row.id);
-            await query.cleanup();
-
-            return ids;
-          });
-        }),
-      );
+      const window = yield* newestTen(counted, file);
 
       assert.deepEqual(
         { window, rowsAcross },
@@ -196,4 +223,51 @@ it.effect(
         },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("a close lets the calls the store took before it finish first", () =>
+  Effect.gen(function* () {
+    const file = join(yield* temporaryDirectoryScoped("kept-sqlite-remote-"), "collections.sqlite");
+    yield* seeded(file);
+    const held = heldUntilReleased(nodeSqlitePrimitives(file));
+    const served = inProcessOver(() => held.primitives);
+
+    const releasedOnClose: SpawnKeptStoreProcess = (parent) => {
+      const child = served(parent);
+
+      return {
+        send: (message) => {
+          child.send(message);
+
+          if (message.call === KEPT_STORE_CALL.CLOSE)
+            queueMicrotask(() => queueMicrotask(held.release));
+        },
+        kill: child.kill,
+      };
+    };
+
+    const store = yield* Effect.promise(() => portedKeptStore(releasedOnClose, file, UNBOUNDED));
+
+    const claim = yield* Effect.promise(async () =>
+      store.adapter.claimCacheGeneration?.(KIND.name),
+    );
+
+    assert.ok(claim);
+    held.hold();
+
+    const read = store.adapter
+      .loadSubset(
+        managedStorageTarget(claim.storageCollectionId, claim.claimId),
+        {},
+        { cacheGenerationClaimId: claim.claimId },
+      )
+      .then(
+        (rows) => rows.length,
+        (cause: Error) => cause.message,
+      );
+
+    yield* Effect.promise(() => store.close());
+
+    assert.equal(yield* Effect.promise(() => read), ROWS.size);
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
