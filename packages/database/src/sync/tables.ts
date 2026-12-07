@@ -228,6 +228,7 @@ const managerChatPinSync = defineSyncTable(managerChatPin, {
       topics: [{ kind: TOPIC.WORKSPACE_MANAGER_CHATS, column: agentTable.organizationId }],
     },
   ],
+  log: LOG.ROWS,
 });
 
 export const memberSync = defineSyncTable(member, {

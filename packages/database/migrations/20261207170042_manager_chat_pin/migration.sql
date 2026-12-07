@@ -24,6 +24,7 @@ DECLARE
 	sync_topic jsonb;
 	sync_batch text := '';
 	sync_txid text := pg_current_xact_id()::text;
+	sync_keys jsonb := '[]';
 BEGIN
 	IF TG_OP <> 'INSERT' THEN
 		sync_topics := sync_topics || jsonb_build_array(jsonb_build_array('agent', OLD."agent_id"::text));
@@ -40,6 +41,18 @@ BEGIN
 			CROSS JOIN LATERAL (VALUES (jsonb_build_array('workspace-manager-chats', "agent"."organization_id"::text))) AS "sync_lookup"("topic")
 			WHERE "agent"."id" = NEW."agent_id"
 		), '[]');
+	END IF;
+	IF TG_OP <> 'UPDATE' THEN
+		IF TG_OP <> 'INSERT' THEN
+			sync_keys := sync_keys || jsonb_build_array(jsonb_build_object('agent_id', OLD."agent_id", 'message_id', OLD."message_id"));
+		END IF;
+		IF TG_OP <> 'DELETE' THEN
+			sync_keys := sync_keys || jsonb_build_array(jsonb_build_object('agent_id', NEW."agent_id", 'message_id', NEW."message_id"));
+		END IF;
+		INSERT INTO "sync_log" ("txid", "table_name", "key", "topics") SELECT
+			pg_current_xact_id()::text::bigint, 'manager_chat_pin',
+			(SELECT jsonb_agg(DISTINCT "value") FROM jsonb_array_elements(sync_keys)),
+			coalesce((SELECT jsonb_agg(DISTINCT "value") FROM jsonb_array_elements(sync_topics) WHERE "value" ->> 1 IS NOT NULL), '[]');
 	END IF;
 	FOR sync_topic IN
 		SELECT DISTINCT "value" FROM jsonb_array_elements(sync_topics) WHERE "value" ->> 1 IS NOT NULL ORDER BY "value"
