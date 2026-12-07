@@ -34,12 +34,6 @@ function spellsText(bytes: Uint8Array): boolean {
   }
 }
 
-const FILE_GONE_ERRORS: ReadonlySet<string> = new Set(["NotFoundError", "NotReadableError"]);
-
-function isFileGone(cause: unknown): boolean {
-  return cause instanceof DOMException && FILE_GONE_ERRORS.has(cause.name);
-}
-
 type FileRead = { readonly attachment: AgentAttachment } | { readonly refusal: string };
 
 async function stillGifOf(file: File): Promise<string | undefined> {
@@ -82,26 +76,16 @@ async function attachmentOf(file: File): Promise<FileRead> {
     return { refusal: REFUSAL.TOO_LARGE(name) };
   }
 
-  const read = await file.arrayBuffer().then(
-    (buffer) => ({ bytes: new Uint8Array(buffer) }),
+  const bytes = await file.arrayBuffer().then(
+    (buffer) => new Uint8Array(buffer),
     (cause: unknown) => {
-      const gone = isFileGone(cause);
+      reportShownFailure({ surface: FAILURE_SURFACE.ATTACHMENT_READ, cause }, Date.now());
 
-      reportShownFailure(
-        {
-          surface: FAILURE_SURFACE.ATTACHMENT_READ,
-          cause,
-          ...(gone && { refused: true as const }),
-        },
-        Date.now(),
-      );
-
-      return { refusal: gone ? REFUSAL.MOVED(name) : REFUSAL.UNREADABLE(name) };
+      return undefined;
     },
   );
 
-  if ("refusal" in read) return read;
-  const { bytes } = read;
+  if (bytes === undefined) return { refusal: REFUSAL.UNREADABLE(name) };
 
   if (bytes.length === 0) return { refusal: REFUSAL.EMPTY(name) };
 
