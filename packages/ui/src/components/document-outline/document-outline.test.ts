@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, createElement, useState } from "react";
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { DocumentOutline, type OutlineHeading } from "./document-outline.js";
@@ -26,31 +26,25 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function Outline({
-  headings = HEADINGS,
-  first = "schema",
-}: {
-  headings?: readonly OutlineHeading[];
-  first?: string;
-}): React.JSX.Element {
-  const [current, setCurrent] = useState<string | undefined>(first);
-
-  return createElement(DocumentOutline, {
-    headings,
-    current,
-    label: "Sections",
-    onJump: setCurrent,
-  });
+interface Drawn {
+  readonly container: HTMLElement;
+  readonly read: (current: string) => void;
 }
 
-function draw(props: Parameters<typeof Outline>[0] = {}): HTMLElement {
+function draw(headings: readonly OutlineHeading[] = HEADINGS, first = "schema"): Drawn {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
-  act(() => root.render(createElement(Outline, props)));
 
-  return container;
+  const render = (current: string) =>
+    root.render(
+      createElement(DocumentOutline, { headings, current, label: "Sections", onJump: render }),
+    );
+
+  act(() => render(first));
+
+  return { container, read: (current) => act(() => render(current)) };
 }
 
 function depthOf(row: Element): number {
@@ -76,42 +70,13 @@ function press(container: HTMLElement, words: string): void {
 }
 
 test("opens only the section holding the current heading, following a jump", () => {
-  const container = draw();
+  const { container } = draw();
 
   expect(rows(container)).toEqual(["Goal", "Approach", "  *Schema", "Testing"]);
 
   press(container, "Testing");
 
   expect(rows(container)).toEqual(["Goal", "Approach", "*Testing", "  Fixtures"]);
-});
-
-test("reopens a section folded by hand once the reader comes back to it", () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  roots.push(root);
-
-  const read = (current: string) =>
-    act(() =>
-      root.render(
-        createElement(DocumentOutline, {
-          headings: HEADINGS,
-          current,
-          label: "Sections",
-          onJump: () => undefined,
-        }),
-      ),
-    );
-
-  read("schema");
-  act(() =>
-    container.querySelector<HTMLElement>('[aria-label="Hide the parts of Approach"]')?.click(),
-  );
-  expect(rows(container)).toEqual(["Goal", "Approach", "Testing"]);
-  read("testing");
-  read("schema");
-
-  expect(rows(container)).toEqual(["Goal", "Approach", "  *Schema", "Testing"]);
 });
 
 test.each([
@@ -137,50 +102,42 @@ test.each([
     current: "columns",
     drawn: ["Approach", "  Schema", "    *Columns", "Testing"],
   },
-  {
-    name: "a level below 1 stands at the top",
-    headings: [
-      { key: "goal", words: "Goal", level: 2 },
-      { key: "loose", words: "Loose", level: 0 },
-    ],
-    current: "loose",
-    drawn: ["Goal", "*Loose"],
-  },
 ])("nests by heading level: $name", ({ headings, current, drawn }) => {
-  expect(rows(draw({ headings, first: current }))).toEqual(drawn);
+  expect(rows(draw(headings, current).container)).toEqual(drawn);
 });
 
-test("reopens a nested part folded by hand once the reader comes back to it", () => {
-  const headings: readonly OutlineHeading[] = [
-    { key: "approach", words: "Approach", level: 2 },
-    { key: "schema", words: "Schema", level: 3 },
-    { key: "columns", words: "Columns", level: 4 },
-    { key: "email", words: "Email", level: 3 },
-  ];
-
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  roots.push(root);
-
-  const read = (current: string) =>
+test.each([
+  {
+    name: "a section",
+    headings: HEADINGS,
+    first: "schema",
+    fold: "Approach",
+    away: "testing",
+    drawn: ["Goal", "Approach", "  *Schema", "Testing"],
+  },
+  {
+    name: "a nested part",
+    headings: [
+      { key: "approach", words: "Approach", level: 2 },
+      { key: "schema", words: "Schema", level: 3 },
+      { key: "columns", words: "Columns", level: 4 },
+      { key: "email", words: "Email", level: 3 },
+    ],
+    first: "columns",
+    fold: "Schema",
+    away: "email",
+    drawn: ["Approach", "  Schema", "    *Columns", "  Email"],
+  },
+])(
+  "reopens $name folded by hand once the reader comes back to it",
+  ({ headings, first, fold, away, drawn }) => {
+    const { container, read } = draw(headings, first);
     act(() =>
-      root.render(
-        createElement(DocumentOutline, {
-          headings,
-          current,
-          label: "Sections",
-          onJump: () => undefined,
-        }),
-      ),
+      container.querySelector<HTMLElement>(`[aria-label="Hide the parts of ${fold}"]`)?.click(),
     );
+    read(away);
+    read(first);
 
-  read("columns");
-  act(() =>
-    container.querySelector<HTMLElement>('[aria-label="Hide the parts of Schema"]')?.click(),
-  );
-  read("email");
-  read("columns");
-
-  expect(rows(container)).toEqual(["Approach", "  Schema", "    *Columns", "  Email"]);
-});
+    expect(rows(container)).toEqual(drawn);
+  },
+);

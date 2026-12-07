@@ -57,14 +57,8 @@ function entriesOf(headings: readonly OutlineHeading[]): readonly OutlineEntry[]
   for (const heading of headings) {
     const entry: OutlineEntry = { heading, parts: [] };
 
-    let parent = open.at(-1);
-
-    while (parent !== undefined && parent.heading.level >= heading.level) {
-      open.pop();
-      parent = open.at(-1);
-    }
-
-    (parent?.parts ?? top).push(entry);
+    while ((open.at(-1)?.heading.level ?? 0) >= heading.level) open.pop();
+    (open.at(-1)?.parts ?? top).push(entry);
     open.push(entry);
   }
 
