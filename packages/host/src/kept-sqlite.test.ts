@@ -5,7 +5,7 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type StoredKind, syncedCollection } from "@repo/sync";
-import { createLiveQueryCollection, IR } from "@tanstack/db";
+import { BasicIndex, createLiveQueryCollection, IR } from "@tanstack/db";
 import { managedStorageTarget } from "@tanstack/db-sqlite-persistence-core";
 import { Effect } from "effect";
 import { keptCollectionsOver, keptSqliteStore } from "./kept-sqlite.js";
@@ -84,7 +84,7 @@ const RANKED_KINDS = [
     kind: { name: "lone-surrogates", version: 1 },
     rows: ranked(["\uDC00", "😀", "a", "\uD800x", "z"]),
     pushed: false,
-    equals: [],
+    equals: ["\uDC00", "\uD800x"],
   },
   {
     kind: { name: "orders-part", version: 1 },
@@ -105,7 +105,12 @@ const RANK = new IR.PropRef(["rank"]);
 
 const EVERY_ROW = new IR.Value(true);
 
-function requestsFor(equals: readonly number[]) {
+interface RankedKind {
+  readonly pushed: boolean;
+  readonly equals: readonly (number | string)[];
+}
+
+function requestsFor({ pushed, equals }: RankedKind) {
   const windows = WINDOWS.map((window) => {
     const orderBy = [
       {
@@ -120,7 +125,7 @@ function requestsFor(equals: readonly number[]) {
 
     return {
       label: `${window.direction} ${window.nulls} ${window.offset}+${window.limit}`,
-      equality: false,
+      pushes: pushed,
       asked: { orderBy, limit: window.limit, offset: window.offset },
       whole: { where: EVERY_ROW, orderBy, limit: window.limit, offset: window.offset },
     };
@@ -131,13 +136,20 @@ function requestsFor(equals: readonly number[]) {
 
     return {
       label: `rank = ${value}`,
-      equality: true,
+      pushes: true,
       asked: { where },
       whole: { where: new IR.Func("and", [where, EVERY_ROW]) },
     };
   });
 
-  return [...windows, ...equalities];
+  const nothingAsked = {
+    label: "an empty and",
+    pushes: false,
+    asked: { where: new IR.Func("and", []) },
+    whole: { where: EVERY_ROW },
+  };
+
+  return [...windows, ...equalities, nothingAsked];
 }
 
 const opened = (file: string, budgetBytes: number) =>
@@ -232,7 +244,8 @@ it.effect(
       const database = keptCollectionsOver(store);
       const answers = [];
 
-      for (const { kind, rows, pushed, equals } of RANKED_KINDS) {
+      for (const ranks of RANKED_KINDS) {
+        const { kind, rows } = ranks;
         const synced = yield* syncedCollection((row: Ranked) => row.id, database.keep(kind));
         synced.take(rows);
         yield* Effect.promise(() => synced.collection.stateWhenReady());
@@ -245,7 +258,7 @@ it.effect(
         const target = managedStorageTarget(claim.storageCollectionId, claim.claimId);
         const ctx = { cacheGenerationClaimId: claim.claimId };
 
-        for (const { label, equality, asked, whole } of requestsFor(equals)) {
+        for (const { label, pushes, asked, whole } of requestsFor(ranks)) {
           read.rows = 0;
 
           const answered = yield* Effect.promise(() =>
@@ -259,20 +272,13 @@ it.effect(
             kind: kind.name,
             label,
             same: answered.map((row) => row.key).join() === full.map((row) => row.key).join(),
-            equality,
-            pushed: readForAsk < rows.size,
+            pushedAsExpected: readForAsk < rows.size === pushes,
           });
         }
-
-        assert.ok(
-          answers.every(
-            (answer) => answer.kind !== kind.name || answer.pushed === (answer.equality || pushed),
-          ),
-        );
       }
 
       assert.deepEqual(
-        answers.filter((answer) => !answer.same),
+        answers.filter((answer) => !answer.same || !answer.pushedAsExpected),
         [],
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
@@ -303,7 +309,7 @@ it.effect(
       assert.ok(claim);
       const target = managedStorageTarget(claim.storageCollectionId, claim.claimId);
       const ctx = { cacheGenerationClaimId: claim.claimId };
-      const [window] = requestsFor([]);
+      const [window] = requestsFor({ pushed: true, equals: [] });
 
       assert.ok(window);
 
@@ -403,6 +409,10 @@ it.effect(
         keptCollectionsOver(store).keep(kind),
       );
 
+      synced.collection.createIndex((row) => row.owner, {
+        indexType: BasicIndex,
+        options: { persistedWith: [["top"], ["rank"]] },
+      });
       synced.take(
         new Map(OWNED.map((row, n) => [`o${String(n).padStart(2, "0")}`, { id: `o${n}`, ...row }])),
       );
@@ -451,6 +461,14 @@ it.effect(
           });
         }
       }
+
+      const indexes = yield* Effect.promise(() =>
+        primitives.all("SELECT sql FROM sqlite_master WHERE type = 'index'", []),
+      );
+
+      assert.ok(
+        indexes.some(({ sql }) => /'\$\.owner'[\s\S]*'\$\.top'[\s\S]*'\$\.rank'/.test(String(sql))),
+      );
 
       assert.deepEqual(
         answers.filter((answer) => !answer.same || !answer.pushed),
