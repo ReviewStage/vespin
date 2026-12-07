@@ -280,32 +280,21 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher(props: Workspac
   );
 });
 
-export const WorkspaceTitleLead = memo(function WorkspaceTitleLead({
-  title,
-  switcher,
-}: {
-  readonly title: string;
-  readonly switcher: WorkspaceSwitcherProps | undefined;
-}) {
+export const BarLeadTitle = memo(function BarLeadTitle({ title }: { readonly title: string }) {
   const colors = useColors();
 
   return (
     <Host matchContents>
-      <HStack spacing={LAYOUT_SIZE.BAR_LEAD.GAP}>
-        {switcher === undefined ? null : (
-          <WorkspaceSwitcherItem {...switcher} look={SWITCHER_LOOK.TILE} />
-        )}
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.BAR_TITLE, weight: "bold" }),
-            foregroundStyle(colors.TEXT),
-            lineLimit(1),
-            accessibilityAddTraits(["isHeader"]),
-          ]}
-        >
-          {title}
-        </Text>
-      </HStack>
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.BAR_TITLE, weight: "bold" }),
+          foregroundStyle(colors.TEXT),
+          lineLimit(1),
+          accessibilityAddTraits(["isHeader"]),
+        ]}
+      >
+        {title}
+      </Text>
     </Host>
   );
 });

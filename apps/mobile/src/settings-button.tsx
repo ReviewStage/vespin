@@ -3,10 +3,10 @@ import { selectAccount } from "@repo/host/app-state-reads";
 import {
   AccountButton,
   type BarAccount,
+  BarLeadTitle,
   useColors,
   useSideRail,
   WorkspaceSwitcher,
-  WorkspaceTitleLead,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
@@ -73,18 +73,17 @@ export function useSettingsAccount(): BarAccount | undefined {
   };
 }
 
-export function SettingsBarButton({ switcher }: { readonly switcher?: SwitcherProps | undefined }) {
+function useBarLead(switcher: SwitcherProps | undefined): ReactElement | undefined {
   const account = useSettingsAccount();
   const rail = useSideRail();
 
-  const lead =
-    switcher !== undefined ? (
-      rail ? undefined : (
-        <WorkspaceSwitcher {...switcher} />
-      )
-    ) : account !== undefined ? (
-      <AccountButton {...account} />
-    ) : undefined;
+  if (switcher !== undefined) return rail ? undefined : <WorkspaceSwitcher {...switcher} />;
+
+  return account === undefined ? undefined : <AccountButton {...account} />;
+}
+
+export function SettingsBarButton({ switcher }: { readonly switcher?: SwitcherProps | undefined }) {
+  const lead = useBarLead(switcher);
 
   if (lead === undefined) return null;
 
@@ -102,18 +101,13 @@ export function TitledBarLead({
   readonly title: string;
   readonly switcher: SwitcherProps | undefined;
 }) {
-  const account = useSettingsAccount();
-  const rail = useSideRail();
+  const lead = useBarLead(switcher);
 
   return (
     <Stack.Toolbar placement="left">
-      {switcher === undefined && account !== undefined ? (
-        <Stack.Toolbar.View>
-          <AccountButton {...account} />
-        </Stack.Toolbar.View>
-      ) : null}
+      {lead === undefined ? null : <Stack.Toolbar.View>{lead}</Stack.Toolbar.View>}
       <Stack.Toolbar.View hidesSharedBackground>
-        <WorkspaceTitleLead title={title} switcher={rail ? undefined : switcher} />
+        <BarLeadTitle title={title} />
       </Stack.Toolbar.View>
     </Stack.Toolbar>
   );

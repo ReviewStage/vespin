@@ -281,9 +281,9 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   stack's large title under its bar, collapsing into the bar as its list
   scrolls, as Mail, Notes and Reminders do, its photo, switcher, ⋯ and View
   options staying in the bar above it. Home, the Agents tab's root, names
-  itself in its bar instead, in title 2 bold at the bar's leading edge
-  beside the workspace switcher's tile (`WorkspaceTitleLead`, Dean, Dec 7,
-  2026), as Slack's Home does. A split view's list stands its title
+  itself in its bar instead, in title 2 bold at the bar's leading edge,
+  a glassless item of its own after the workspace switcher's glass button
+  (`BarLeadTitle`, Dean, Dec 7, 2026), as Slack's Home does. A split view's list stands its title
   large under its bar too (`toolbarTitleDisplayMode("large")`), never
   leading it, since its bar also holds the switcher, ⋯ and the sidebar
   button, which a leading title folds into an overflow, and its search

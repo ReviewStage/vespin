@@ -783,6 +783,7 @@ export {
 
 export {
   adminAction,
+  BarLeadTitle,
   newWorkspaceAction,
   SWITCHER_LOOK,
   SWITCHER_SETTINGS,
@@ -794,7 +795,6 @@ export {
   WorkspaceSwitcher,
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,
-  WorkspaceTitleLead,
   workspaceSettingsAction,
 } from "./workspace-switcher.js";
 

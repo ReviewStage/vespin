@@ -1168,13 +1168,7 @@ export function ListSection({
         ]}
       >
         {parted ? <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} /> : null}
-        <HStack
-          modifiers={[
-            frame({ minHeight: LAYOUT_SIZE.SECTION_PART.HEAD_HEIGHT }),
-            ...padded,
-            padding({ top: parted ? LAYOUT_SIZE.SECTION_PART.OVER_HEAD : 0 }),
-          ]}
-        >
+        <HStack modifiers={[frame({ minHeight: LAYOUT_SIZE.SECTION_PART.HEAD_HEIGHT }), ...padded]}>
           {header}
         </HStack>
       </VStack>
