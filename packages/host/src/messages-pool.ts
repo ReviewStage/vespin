@@ -68,8 +68,8 @@ export const MESSAGE: RowKind<PooledMessage, never> = {
   indexed: [
     { field: (message) => message.agentId, after: ["topLevel", "seq"] },
     { field: (message) => message.itemId, after: ["seq"] },
-    { field: (message) => message.threadRoot, after: ["seq"] },
-    { field: (message) => message.chatId, after: ["seq"] },
+    { field: (message) => message.threadRoot, after: ["agentId", "seq"] },
+    { field: (message) => message.chatId, after: ["agentId", "seq"] },
   ],
   drawn: () => undefined,
 };
@@ -173,7 +173,7 @@ function chosenBy(key: ThreadKey, message: MessageRefs) {
     case THREAD_KEY.CHAT:
       return key.root === undefined
         ? and(eq(message.agentId, key.agentId), eq(message.topLevel, true))
-        : eq(message.threadRoot, key.root);
+        : and(eq(message.agentId, key.agentId), eq(message.threadRoot, key.root));
   }
 }
 
@@ -185,9 +185,9 @@ function anchorOf(key: ThreadKey) {
   }
 
   if (key.kind !== THREAD_KEY.CHAT || key.root === undefined) return undefined;
-  const { root } = key;
+  const { agentId, root } = key;
 
-  return (message: MessageRefs) => eq(message.chatId, root);
+  return (message: MessageRefs) => and(eq(message.agentId, agentId), eq(message.chatId, root));
 }
 
 function drawnQueries(collection: RowCollection<PooledMessage, string>, key: ThreadKey) {
@@ -535,7 +535,7 @@ function deltaLanding(
   );
 }
 
-export function pooled(message: MessageRow, files: readonly MessageFile[]): PooledMessage {
+function pooled(message: MessageRow, files: readonly MessageFile[]): PooledMessage {
   return {
     ...message,
     files: filesInOrder(files),

@@ -338,7 +338,7 @@ it.effect(
 );
 
 it.effect(
-  "a thread's rows draw by its root's id from what the device kept, newest first, its read follows the root's chat, an unheard root draws empty, and forgetting the account empties it",
+  "a thread's rows draw by its root's id from what the device kept, newest first and apart from another Manager's chat of the same id, its read follows the root's chat, an unheard root draws empty, and forgetting the account empties it",
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "pool.sqlite");
@@ -349,6 +349,15 @@ it.effect(
       yield* seeded.answered({ rows: [reply], past: "10", next: "11" });
       yield* seeded.sealed;
       yield* seeded.close;
+
+      const OTHER = "manager-b";
+      const otherRoot = message("other-root", 3, { agentId: OTHER, chatId: "chat-root" });
+      const otherReply = message("other-reply", 4, { agentId: OTHER, threadRoot: "chat-root" });
+      const other = yield* scripted(file, { kind: THREAD_KEY.CHAT, agentId: OTHER });
+      yield* other.answered({ rows: [otherRoot], next: "10" });
+      yield* other.answered({ rows: [otherReply], past: "10", next: "11" });
+      yield* other.sealed;
+      yield* other.close;
 
       const reopened = yield* scripted(file);
       const told = yield* Queue.unbounded<AppPoolRows>();
