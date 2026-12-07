@@ -189,6 +189,15 @@ env:
 - scrollUntilVisible:
     element: "Unpin"
     direction: DOWN
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - swipe:
+          start: "55%, 85%"
+          end: "55%, 60%"
+          duration: 1500
+      - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Permanently delete"
     direction: DOWN
@@ -203,10 +212,26 @@ env:
 - tapOn: "Cancel"
 - waitForAnimationToEnd
 - runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
     file: subflows/row-menu.yaml
     env:
       ROW: Weekly digest email
       ITEM: Permanently delete
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: Weekly digest email
+            ITEM: Open
+      - swipe:
+          start: "55%, 85%"
+          end: "55%, 60%"
+          duration: 1500
+      - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Permanently delete"
     direction: DOWN
