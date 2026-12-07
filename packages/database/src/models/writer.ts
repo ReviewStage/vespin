@@ -2943,7 +2943,7 @@ export function storeWriter({ tools }: StoreWriterOptions): Effect.Effect<StoreW
           yield* queuedAfterCommit([{ ...target, turnId: held.queuedTurnId }]);
         }
 
-        taken.push(line.id);
+        taken.push(line.clientId);
       }
 
       return Result.succeed({ taken, stopped: false });
