@@ -208,6 +208,7 @@ it.layer(getTestDB())("a shared port's preview host", (it) => {
         );
 
         assert.equal(answer.status, HOSTED_HTTP_STATUS.NOT_FOUND);
+        assert.equal(answer.headers.get("cache-control"), "private, no-store");
         const html = yield* Effect.promise(() => answer.text());
         const href = /<a [^>]*href="([^"]*)"/u.exec(html)?.[1]?.replaceAll("&amp;", "&") ?? "";
         const signIn = new URL(href, "https://tryluke.dev");

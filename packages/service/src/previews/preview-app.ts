@@ -113,7 +113,7 @@ function notThisAccount(signIn: string) {
   return HttpServerResponse.text(page, {
     status: HOSTED_HTTP_STATUS.NOT_FOUND,
     contentType: "text/html; charset=utf-8",
-    headers: NEVER_KEPT,
+    headers: { ...NEVER_KEPT, "Cache-Control": "private, no-store" },
   });
 }
 
@@ -229,11 +229,13 @@ const signInEndpoint = (seams: PreviewSignInSeams) =>
       Effect.catch((refusal) => {
         if (!isPageLoad(request)) return Effect.fail(refusal);
 
-        return Effect.succeed(
-          refusal.error === HOSTED_REFUSAL.NOT_FOUND.error
-            ? notThisAccount(signIn)
-            : noPreview(request, HOSTED_REFUSAL_STATUS[refusal.error]),
-        );
+        if (refusal.error === HOSTED_REFUSAL.NOT_FOUND.error)
+          return Effect.succeed(notThisAccount(signIn));
+
+        if (refusal.error === HOSTED_REFUSAL.AGENT_RETIRED.error)
+          return Effect.succeed(noPreview(request, HOSTED_REFUSAL_STATUS[refusal.error]));
+
+        return Effect.fail(refusal);
       }),
     );
   });
