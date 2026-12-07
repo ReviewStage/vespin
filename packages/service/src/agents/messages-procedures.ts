@@ -1,11 +1,13 @@
 import { middlewareGen } from "@orpc/experimental-effect";
 import { ORPCError } from "@orpc/server";
+import { readQueuedSendKeyHolder } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { childTitlesOf } from "@repo/database/models/child-titles";
 import { readRewoundRevision } from "@repo/database/models/conversation-rewind";
 import { childConversationId } from "@repo/database/models/ids";
 import {
   editManagerChatMessage,
+  type ManagerChatMessage,
   readManagerChatMessage,
   readManagerChatMessageByKey,
 } from "@repo/database/models/manager-chat-messages";
@@ -281,12 +283,27 @@ const chatMessageIdOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   return landed.value.id;
 });
 
-const ownChatMessageOf = (userId: string, agentId: string, id: string) =>
-  ownRowOfClientId(
+const chatIdHeldByNoOther = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agentId: string,
+  id: string,
+) {
+  const sentBy = (message: ManagerChatMessage) =>
+    message.authorKind === MANAGER_CHAT_AUTHOR.PERSON && message.authorUserId === userId;
+
+  yield* ownRowOfClientId(
     hostedStoreOrUnavailable(readManagerChatMessage(userId, agentId, id)),
-    (message) =>
-      message.authorKind === MANAGER_CHAT_AUTHOR.PERSON && message.authorUserId === userId,
+    sentBy,
   );
+  yield* ownRowOfClientId(
+    hostedStoreOrUnavailable(readManagerChatMessageByKey(userId, agentId, id)),
+    (message) => sentBy(message) && message.id === id,
+  );
+  yield* ownRowOfClientId(
+    hostedStoreOrUnavailable(readQueuedSendKeyHolder(agentId, id)),
+    (queued) => queued.userId === userId,
+  );
+});
 
 const mirroredReply = (userId: string, agent: Agent, threadRoot: string, text: string) =>
   Effect.gen(function* () {
@@ -425,13 +442,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
         const { id, retry, threadRoot, broadcast: _broadcast, ...words } = input.body;
         const sender = { kind: MESSAGE_SENDER.MEMBER, userId: context.userId } as const;
 
-        if (id !== undefined) {
-          const own = yield* ownChatMessageOf(context.userId, agent.id, id);
-
-          if (Option.isSome(own)) {
-            return { agent: yield* summaryOf(context.userId, agent), messageId: own.value.id };
-          }
-        }
+        if (id !== undefined) yield* chatIdHeldByNoOther(context.userId, agent.id, id);
 
         const chat = yield* chatOfLine(context.userId, agent, { sender }, threadRoot, id);
 
