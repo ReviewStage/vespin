@@ -168,6 +168,7 @@ const passedThrough = (
       through.on("error", () => socket.destroy());
       through.on("close", () => {
         if (!through.readableEnded) socket.destroy();
+        end();
       });
       socket.on("close", () => through.destroy());
       through.pipe(socket);
