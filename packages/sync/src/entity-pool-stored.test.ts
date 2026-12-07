@@ -498,31 +498,34 @@ it.effect(
 );
 
 it.effect(
-  "an owning read that restores holds the rows its kind kept at the last launch before the service answers, and no row it never kept, and its next whole answer lets go of the rest, while a read that owns nothing restores nothing",
+  "a read that restores holds the rows it kept at the last launch, cut by what it keeps, before the service answers, and an owner's next whole answer deletes every row no read holds",
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
+      const cold = { name: "cold", kind: "row", keeps: (row: Row) => row.id !== CY.id } as const;
 
       yield* launch(file, (pool) =>
         Effect.gen(function* () {
-          const owner = yield* standing(pool, { owns: true, kept: KEPT });
-          yield* owner.rows.answer([ADA, BO], { cursor: { at: "7" } });
-          yield* owner.letGo;
+          const owner = yield* standing(pool, { owns: true, restores: true, kept: KEPT });
+          const colder = yield* standing(pool, { restores: true, kept: cold });
+          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "7" } });
+          yield* colder.rows.answer([BO, CY]);
+          yield* owner.rows.answer([ADA, CY], { cursor: { at: "8" } });
         }),
       );
 
       const next = yield* launch(file, (pool) =>
         Effect.gen(function* () {
           const owner = yield* standing(pool, { owns: true, restores: true, kept: KEPT });
+          const colder = yield* standing(pool, { restores: true, kept: cold });
           const restored = owner.rows.rows().map((row) => row.name);
-          const bystander = yield* standing(pool, { restores: true });
-          const claimed = bystander.rows.rows().map((row) => row.name);
-          const unkept = owner.rows.holds(CY.id);
-          yield* owner.rows.answer([BO], { cursor: { at: "8" } });
+          const coldRestored = colder.rows.rows().map((row) => row.name);
+          const unkept = owner.rows.holds("d");
+          yield* owner.rows.answer([ADA], { cursor: { at: "9" } });
 
           return {
             restored,
-            claimed,
+            coldRestored,
             unkept,
             answered: owner.rows.rows().map((row) => row.name),
             ids: yield* keptIds(pool),
@@ -531,11 +534,11 @@ it.effect(
       );
 
       assert.deepEqual(next, {
-        restored: ["Ada", "Bo"],
-        claimed: [],
+        restored: ["Ada", "Cy"],
+        coldRestored: ["Bo"],
         unkept: false,
-        answered: ["Bo"],
-        ids: ["b"],
+        answered: ["Ada"],
+        ids: ["a", "b"],
       });
     }),
 );

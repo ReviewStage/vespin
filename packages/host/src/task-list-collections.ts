@@ -314,6 +314,7 @@ export function taskListCollections(
       kept: { ...KEPT_LIST.COLD_PLANS, keeps: (row) => keptCold.has(row.id) },
       redraw: plansRedraw,
       confirmation: () => undefined,
+      restores: true,
     });
 
     const coldAgents: HeldRows<AgentRow> = yield* pool.stand(AGENT, {
@@ -323,6 +324,7 @@ export function taskListCollections(
       },
       redraw: agentsRedraw,
       confirmation: () => undefined,
+      restores: true,
     });
 
     const answering = (yield* Semaphore.make(1)).withPermits(1);
