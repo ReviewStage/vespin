@@ -244,7 +244,7 @@ function FeedCards(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="feed-card-handled"
-        title="A handled card folded to its head: the done mark, how it settled after the place, and the chevron that shows the thread; a withdrawn one with the canceled mark"
+        title="A handled card folded to its head: the done mark, how it settled after the place, and the chevron that shows the thread, its head as tall as the open card's beneath; a withdrawn one with the canceled mark"
       >
         <div className="catalog-frame flex flex-col gap-block-gap">
           <FeedCard
@@ -262,6 +262,24 @@ function FeedCards(): React.JSX.Element {
             fold={{ open: false, onToggle: () => {} }}
           >
             <Text>Round half to even?</Text>
+          </FeedCard>
+          <FeedCard
+            place="Expire invitations after a week"
+            onOpenPlace={() => {}}
+            need="Asked you"
+            standing={{
+              status: TASK_STATUS.TODO,
+              label: "Resolve",
+              press: { onPress: () => {} },
+            }}
+          >
+            <ChannelMessage
+              avatar={ADA_AVATAR}
+              name="Ada Lovelace"
+              at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            >
+              <Text>Should an invitation expire after a week, or a month?</Text>
+            </ChannelMessage>
           </FeedCard>
         </div>
       </CatalogSection>

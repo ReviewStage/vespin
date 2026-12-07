@@ -1,11 +1,11 @@
 import type { TaskStatus } from "@repo/features/task-wire";
 import type { KeyedCommand } from "@repo/settings/shortcuts";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { TaskStatusMark } from "../../marks/task-marks.js";
 import { STATUS_TONE } from "../../status-tone.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
 import { CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
-import { DisclosureChevron } from "../disclosure/disclosure.js";
+import { DisclosureChevron, pressOnBareGround } from "../disclosure/disclosure.js";
 import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
 import { REMINDER_MARK_TONE, ReminderMark } from "../message/reminder-mark.js";
@@ -44,7 +44,7 @@ function StandingMark({ standing }: { standing: FeedCardStanding }): React.JSX.E
   if (press === undefined) {
     return (
       <span
-        className="ui-feed-card-standing inline-grid size-chip-compact flex-none place-items-center"
+        className="ui-feed-card-standing inline-grid size-ui-24 flex-none place-items-center [&>svg]:size-control-icon"
         role="img"
         aria-label={standing.label}
       >
@@ -83,21 +83,31 @@ function FoldToggle({ fold }: { fold: FeedCardFold }): React.JSX.Element {
   );
 }
 
+function foldPress(event: MouseEvent<HTMLElement>, toggle: () => void): void {
+  if (!pressOnBareGround(event)) return;
+
+  if (window.getSelection()?.isCollapsed === false) return;
+
+  toggle();
+}
+
 function FeedCardFrame({
   head,
   inert,
   washed = false,
   current = false,
-  folded = false,
+  fold,
   children,
 }: {
   head: ReactNode;
   inert?: boolean | undefined;
   washed?: boolean | undefined;
   current?: boolean | undefined;
-  folded?: boolean | undefined;
+  fold?: FeedCardFold | undefined;
   children: ReactNode;
 }): React.JSX.Element {
+  const folded = fold !== undefined && !fold.open;
+
   return (
     <Card
       as={CARD_ELEMENT.ARTICLE}
@@ -110,13 +120,16 @@ function FeedCardFrame({
         aria-current={current ? "true" : undefined}
         data-folded={folded ? "true" : undefined}
       >
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: the head's bare ground folds as its chevron does, for the pointer alone; the chevron is the keyboard's. */}
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents: a key on a control inside reaches it as a click, which the head leaves to the control. */}
         <div
-          className={`ui-feed-card-head relative flex min-w-0 items-center gap-icon-gap px-card-head-inline py-ui-6 ${folded ? "rounded-card" : "rounded-t-card border-b border-card-edge"} ${washed ? "bg-attention-tint" : "bg-muted"}`}
+          className={`ui-feed-card-head relative flex min-w-0 items-center gap-icon-gap px-card-head-inline py-ui-6 ${folded ? "rounded-card" : "rounded-t-card"} ${fold === undefined ? "" : "cursor-press"} ${washed ? "bg-attention-tint" : "bg-muted"}`}
+          onClick={fold === undefined ? undefined : (event) => foldPress(event, fold.onToggle)}
         >
           {head}
         </div>
         {folded ? null : (
-          <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap px-card-head-inline pt-ui-2 pb-card-head-block">
+          <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap border-t border-card-edge px-card-head-inline pt-ui-2 pb-card-head-block">
             {children}
           </div>
         )}
@@ -156,13 +169,11 @@ export function FeedCard({
   fold?: FeedCardFold | undefined;
   children: ReactNode;
 }): React.JSX.Element {
-  const folded = fold !== undefined && !fold.open;
-
   return (
     <FeedCardFrame
       washed={reminder !== undefined}
       current={current}
-      folded={folded}
+      fold={fold}
       head={
         <>
           {standing === undefined ? null : <StandingMark standing={standing} />}
