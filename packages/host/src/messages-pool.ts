@@ -749,6 +749,7 @@ function capped(stood: Stood, key: ThreadKey, held: () => boolean): Effect.Effec
       if (held()) return;
       const home = homeOf(key);
       const rows = yield* readOnce(() => homeQuery(stood.collection, key));
+
       const out = cappedOut(
         home,
         rows.filter((message) => !local(message)),
@@ -1073,6 +1074,7 @@ export function messagesPool(
             const rows = unreplaced(
               pendingLaid(key, [...byId.values()], pool.standing(MESSAGE)?.pending),
             );
+
             answered(gap === undefined ? rows : aboveGap(key, rows, gap));
 
             if (gap !== undefined && gap.above !== prefetched) {
