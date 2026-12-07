@@ -485,7 +485,7 @@ it.effect(
 );
 
 it.effect(
-  "an owning read that restores holds the rows its kind kept at the last launch before the service answers, and its next whole answer lets go of the rest",
+  "an owning read that restores holds the rows its kind kept at the last launch before the service answers, and no row it never kept, and its next whole answer lets go of the rest, while a read that owns nothing restores nothing",
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
@@ -502,10 +502,15 @@ it.effect(
         Effect.gen(function* () {
           const owner = yield* standing(pool, { owns: true, restores: true, kept: KEPT });
           const restored = owner.rows.rows().map((row) => row.name);
+          const bystander = yield* standing(pool, { restores: true });
+          const claimed = bystander.rows.rows().map((row) => row.name);
+          const unkept = owner.rows.holds(CY.id);
           yield* owner.rows.answer([BO], { cursor: { at: "8" } });
 
           return {
             restored,
+            claimed,
+            unkept,
             answered: owner.rows.rows().map((row) => row.name),
             ids: yield* keptIds(pool),
           };
@@ -514,6 +519,8 @@ it.effect(
 
       assert.deepEqual(next, {
         restored: ["Ada", "Bo"],
+        claimed: [],
+        unkept: false,
         answered: ["Bo"],
         ids: ["b"],
       });

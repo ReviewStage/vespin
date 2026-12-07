@@ -928,7 +928,7 @@ function stood<Row extends object, Change>(
         reported: new Map(),
         reportsWhole: true,
         unreported: new Set(),
-        showsAll: rows.synced.kept && read.owns === true,
+        showsAll: rows.synced.kept && read.owns === true && read.restores !== true,
       };
 
       rows.reads.add(holding);
@@ -949,7 +949,12 @@ function stood<Row extends object, Change>(
     Effect.flatMap(acquired, (holding) =>
       Effect.map(
         rows.synced.kept
-          ? Effect.as(read.restores === true ? keptRestored(rows, holding) : Effect.void, undefined)
+          ? Effect.as(
+              read.owns === true && read.restores === true
+                ? keptRestored(rows, holding)
+                : Effect.void,
+              undefined,
+            )
           : rowsStore === undefined
             ? Effect.undefined
             : loadedFrom(rows, holding, rowsStore),
