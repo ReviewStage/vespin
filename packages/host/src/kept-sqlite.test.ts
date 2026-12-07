@@ -349,6 +349,11 @@ const OWNED: readonly Omit<Owned, "id">[] = [
   { owner: "a", rank: 6 },
   { owner: "b", top: true, rank: 4 },
   { owner: "b", top: true, rank: 6 },
+  { owner: "c", top: true, rank: 2 },
+  { owner: "c", top: true, rank: Number.NaN },
+  { owner: "c", top: true, rank: Number.POSITIVE_INFINITY },
+  { owner: "c", top: true, rank: null },
+  { owner: "c", top: true, rank: 1 },
   { owner: 3, top: true, rank: 2 },
   { owner: "3", top: true, rank: 10 },
   { top: true, rank: 11 },
@@ -373,6 +378,7 @@ const SELECTIONS = [
     wider: false,
   },
   { label: "owner b", where: eqOf(OWNER, "b"), wider: false },
+  { label: "owner c", where: eqOf(OWNER, "c"), wider: false },
 ];
 
 it.effect(

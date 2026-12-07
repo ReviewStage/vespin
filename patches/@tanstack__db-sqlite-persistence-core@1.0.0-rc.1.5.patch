@@ -15,7 +15,7 @@ index 0609cf1484880f1dfb24d2904197904862b1220d..391f11dc3b283faa0f527b4f09806225
  				name: index.name ?? null,
  				resolver: toStableSerializable(index.resolver),
 diff --git a/dist/cjs/sqlite-core-adapter.cjs b/dist/cjs/sqlite-core-adapter.cjs
-index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..83c8a34471bb59e431180d5ac14db9fef9f6da47 100644
+index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..43ba295fc6e4e8e42a57be5bb848a76dc9a14eeb 100644
 --- a/dist/cjs/sqlite-core-adapter.cjs
 +++ b/dist/cjs/sqlite-core-adapter.cjs
 @@ -1218,7 +1218,15 @@ var SQLiteCorePersistenceAdapter = class {
@@ -35,7 +35,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..83c8a34471bb59e431180d5ac14db9fe
  		const access = require_persisted.resolvePersistedStorageTarget(target, tx.cacheGenerationClaimId);
  		const collectionId = access.collectionId;
  		tx = {
-@@ -1771,7 +1779,144 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1771,7 +1779,151 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
@@ -133,18 +133,21 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..83c8a34471bb59e431180d5ac14db9fe
 +		const field = this.pushableFieldOf(ref);
 +		if (!field || literal?.type !== `val`) return void 0;
 +		const { value } = literal;
-+		if (typeof value === `string`) return !value.isWellFormed() ? void 0 : [{ sql: `${field.sql} = ? AND json_type(value, ?) = 'text'`, params: [value, field.jsonPath] }];
-+		if (typeof value === `boolean`) return [{ sql: `${field.sql} = ? AND json_type(value, ?) = ?`, params: [value ? 1 : 0, field.jsonPath, value ? `true` : `false`] }];
-+		if (typeof value === `number` && Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER) return [{ sql: `${field.sql} = ? AND json_type(value, ?) IN ('integer', 'real')`, params: [value, field.jsonPath] }];
++		const key = `${field.sql} = ?`;
++		if (typeof value === `string`) return !value.isWellFormed() ? void 0 : [{ key, keyParams: [value], sql: `${key} AND json_type(value, ?) = 'text'`, params: [value, field.jsonPath] }];
++		if (typeof value === `boolean`) return [{ key, keyParams: [value ? 1 : 0], sql: `${key} AND json_type(value, ?) = ?`, params: [value ? 1 : 0, field.jsonPath, value ? `true` : `false`] }];
++		if (typeof value === `number` && Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER) return [{ key, keyParams: [value], sql: `${key} AND json_type(value, ?) IN ('integer', 'real')`, params: [value, field.jsonPath] }];
 +		return void 0;
 +	}
-+	async selectionOrdersLikeMemory(table, where, params, field, driver) {
-+		const [mixed] = await driver.query(`SELECT 1 AS mixed FROM ${table} WHERE ${where} AND ${field.sql} IS NOT NULL AND (json_type(value, ?) NOT IN ('integer', 'real') OR ${field.sql} NOT BETWEEN -9007199254740991 AND 9007199254740991) LIMIT 1`, [...params, field.jsonPath]);
++	async selectionOrdersLikeMemory(table, selection, field, driver) {
++		const sort = field.sql;
++		const [mixed] = await driver.query(`SELECT 1 AS mixed FROM ${table} WHERE ${selection.keyWhere} AND (typeof(${sort}) NOT IN ('integer', 'real', 'null') OR ${sort} NOT BETWEEN -9007199254740991 AND 9007199254740991 OR (${sort} IS NULL AND json_type(value, ?) = 'object')) LIMIT 1`, [...selection.keyParams, field.jsonPath]);
 +		return mixed === void 0;
 +	}
-+	async loadEqualWindowRows(table, where, params, order, reach, driver) {
++	async loadEqualWindowRows(table, selection, order, reach, driver) {
++		const { where, params } = selection;
 +		const field = this.pushableFieldOf(order.expression);
-+		if (!field || !await this.selectionOrdersLikeMemory(table, where, params, field, driver)) return void 0;
++		if (!field || !await this.selectionOrdersLikeMemory(table, selection, field, driver)) return void 0;
 +		const columns = `SELECT key, value, metadata, row_version FROM ${table}`;
 +		const descending = order.compareOptions.direction === `desc`;
 +		const nullsLead = order.compareOptions.nulls === `first` !== descending;
@@ -157,19 +160,23 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..83c8a34471bb59e431180d5ac14db9fe
 +		const trailing = nullsLead || head.length >= room ? [] : await nullsOf();
 +		return [...new Map([...leading, ...head, ...ties, ...trailing].map((row) => [row.key, row])).values()];
 +	}
-+	async equalRowsOf(table, where, params, options, driver) {
-+		if (options.limit === void 0) return driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE ${where}`, params);
++	async equalRowsOf(table, selection, options, driver) {
++		if (options.limit === void 0) return driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE ${selection.where}`, selection.params);
 +		const [order, ...more] = options.orderBy ?? [];
 +		if (order === void 0 || more.length > 0) return void 0;
-+		return this.loadEqualWindowRows(table, where, params, order, (options.offset ?? 0) + options.limit, driver);
++		return this.loadEqualWindowRows(table, selection, order, (options.offset ?? 0) + options.limit, driver);
 +	}
 +	async loadEqualRows(tableMapping, options, driver) {
 +		const clauses = options.where && this.equalityClausesOf(options.where);
 +		if (!clauses || clauses.length === 0) return void 0;
 +		const table = quoteIdentifier(tableMapping.tableName);
-+		const where = clauses.map((clause) => `(${clause.sql})`).join(` AND `);
-+		const params = clauses.flatMap((clause) => clause.params);
-+		const rows = await this.equalRowsOf(table, where, params, options, driver);
++		const selection = {
++			where: clauses.map((clause) => `(${clause.sql})`).join(` AND `),
++			params: clauses.flatMap((clause) => clause.params),
++			keyWhere: clauses.map((clause) => `(${clause.key})`).join(` AND `),
++			keyParams: clauses.flatMap((clause) => clause.keyParams)
++		};
++		const rows = await this.equalRowsOf(table, selection, options, driver);
 +		if (!rows) return void 0;
 +		const matched = this.applyInMemoryWhere(decodeStoredSqliteRows(rows), options.where);
 +		return this.applyInMemoryPagination(this.applyInMemoryOrderBy(matched, options.orderBy), options.limit, options.offset);
@@ -180,7 +187,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..83c8a34471bb59e431180d5ac14db9fe
  		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
  		const whereCompiled = options.where ? compileSqlExpression(options.where) : {
  			supported: false,
-@@ -1889,7 +2034,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1889,7 +2041,15 @@ var SQLiteCorePersistenceAdapter = class {
         WHERE collection_id = ?
         LIMIT 1`, [collectionId]))[0];
  	}
@@ -197,7 +204,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..83c8a34471bb59e431180d5ac14db9fe
  		const managedAtAdmission = cacheGenerationClaimId !== void 0 || hasCacheGenerationIdPrefix(collectionId) && (await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0] !== void 0;
  		let registration = await this.loadCollectionRegistration(collectionId);
  		if (!registration) {
-@@ -2024,7 +2177,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -2024,7 +2184,15 @@ var SQLiteCorePersistenceAdapter = class {
           WHERE collection_id = ${collectionIdLiteral};
         END`);
  	}
@@ -231,7 +238,7 @@ index fa04f8e7230198d74bc6bdf2754fea7b3a0945dd..aeeb2880cfc85d9324f90e2f1be9d04e
  				name: index.name ?? null,
  				resolver: toStableSerializable(index.resolver),
 diff --git a/dist/esm/sqlite-core-adapter.js b/dist/esm/sqlite-core-adapter.js
-index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ac943f4095b3d2b73dc1458b1b299da572bd8308 100644
+index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..95c9d74cc7c0978ed6d6a33c4ca9bd72737822bf 100644
 --- a/dist/esm/sqlite-core-adapter.js
 +++ b/dist/esm/sqlite-core-adapter.js
 @@ -1218,7 +1218,15 @@ var SQLiteCorePersistenceAdapter = class {
@@ -251,7 +258,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ac943f4095b3d2b73dc1458b1b299da5
  		const access = resolvePersistedStorageTarget(target, tx.cacheGenerationClaimId);
  		const collectionId = access.collectionId;
  		tx = {
-@@ -1771,7 +1779,144 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1771,7 +1779,151 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
@@ -349,18 +356,21 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ac943f4095b3d2b73dc1458b1b299da5
 +		const field = this.pushableFieldOf(ref);
 +		if (!field || literal?.type !== `val`) return void 0;
 +		const { value } = literal;
-+		if (typeof value === `string`) return !value.isWellFormed() ? void 0 : [{ sql: `${field.sql} = ? AND json_type(value, ?) = 'text'`, params: [value, field.jsonPath] }];
-+		if (typeof value === `boolean`) return [{ sql: `${field.sql} = ? AND json_type(value, ?) = ?`, params: [value ? 1 : 0, field.jsonPath, value ? `true` : `false`] }];
-+		if (typeof value === `number` && Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER) return [{ sql: `${field.sql} = ? AND json_type(value, ?) IN ('integer', 'real')`, params: [value, field.jsonPath] }];
++		const key = `${field.sql} = ?`;
++		if (typeof value === `string`) return !value.isWellFormed() ? void 0 : [{ key, keyParams: [value], sql: `${key} AND json_type(value, ?) = 'text'`, params: [value, field.jsonPath] }];
++		if (typeof value === `boolean`) return [{ key, keyParams: [value ? 1 : 0], sql: `${key} AND json_type(value, ?) = ?`, params: [value ? 1 : 0, field.jsonPath, value ? `true` : `false`] }];
++		if (typeof value === `number` && Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER) return [{ key, keyParams: [value], sql: `${key} AND json_type(value, ?) IN ('integer', 'real')`, params: [value, field.jsonPath] }];
 +		return void 0;
 +	}
-+	async selectionOrdersLikeMemory(table, where, params, field, driver) {
-+		const [mixed] = await driver.query(`SELECT 1 AS mixed FROM ${table} WHERE ${where} AND ${field.sql} IS NOT NULL AND (json_type(value, ?) NOT IN ('integer', 'real') OR ${field.sql} NOT BETWEEN -9007199254740991 AND 9007199254740991) LIMIT 1`, [...params, field.jsonPath]);
++	async selectionOrdersLikeMemory(table, selection, field, driver) {
++		const sort = field.sql;
++		const [mixed] = await driver.query(`SELECT 1 AS mixed FROM ${table} WHERE ${selection.keyWhere} AND (typeof(${sort}) NOT IN ('integer', 'real', 'null') OR ${sort} NOT BETWEEN -9007199254740991 AND 9007199254740991 OR (${sort} IS NULL AND json_type(value, ?) = 'object')) LIMIT 1`, [...selection.keyParams, field.jsonPath]);
 +		return mixed === void 0;
 +	}
-+	async loadEqualWindowRows(table, where, params, order, reach, driver) {
++	async loadEqualWindowRows(table, selection, order, reach, driver) {
++		const { where, params } = selection;
 +		const field = this.pushableFieldOf(order.expression);
-+		if (!field || !await this.selectionOrdersLikeMemory(table, where, params, field, driver)) return void 0;
++		if (!field || !await this.selectionOrdersLikeMemory(table, selection, field, driver)) return void 0;
 +		const columns = `SELECT key, value, metadata, row_version FROM ${table}`;
 +		const descending = order.compareOptions.direction === `desc`;
 +		const nullsLead = order.compareOptions.nulls === `first` !== descending;
@@ -373,19 +383,23 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ac943f4095b3d2b73dc1458b1b299da5
 +		const trailing = nullsLead || head.length >= room ? [] : await nullsOf();
 +		return [...new Map([...leading, ...head, ...ties, ...trailing].map((row) => [row.key, row])).values()];
 +	}
-+	async equalRowsOf(table, where, params, options, driver) {
-+		if (options.limit === void 0) return driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE ${where}`, params);
++	async equalRowsOf(table, selection, options, driver) {
++		if (options.limit === void 0) return driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE ${selection.where}`, selection.params);
 +		const [order, ...more] = options.orderBy ?? [];
 +		if (order === void 0 || more.length > 0) return void 0;
-+		return this.loadEqualWindowRows(table, where, params, order, (options.offset ?? 0) + options.limit, driver);
++		return this.loadEqualWindowRows(table, selection, order, (options.offset ?? 0) + options.limit, driver);
 +	}
 +	async loadEqualRows(tableMapping, options, driver) {
 +		const clauses = options.where && this.equalityClausesOf(options.where);
 +		if (!clauses || clauses.length === 0) return void 0;
 +		const table = quoteIdentifier(tableMapping.tableName);
-+		const where = clauses.map((clause) => `(${clause.sql})`).join(` AND `);
-+		const params = clauses.flatMap((clause) => clause.params);
-+		const rows = await this.equalRowsOf(table, where, params, options, driver);
++		const selection = {
++			where: clauses.map((clause) => `(${clause.sql})`).join(` AND `),
++			params: clauses.flatMap((clause) => clause.params),
++			keyWhere: clauses.map((clause) => `(${clause.key})`).join(` AND `),
++			keyParams: clauses.flatMap((clause) => clause.keyParams)
++		};
++		const rows = await this.equalRowsOf(table, selection, options, driver);
 +		if (!rows) return void 0;
 +		const matched = this.applyInMemoryWhere(decodeStoredSqliteRows(rows), options.where);
 +		return this.applyInMemoryPagination(this.applyInMemoryOrderBy(matched, options.orderBy), options.limit, options.offset);
@@ -396,7 +410,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ac943f4095b3d2b73dc1458b1b299da5
  		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
  		const whereCompiled = options.where ? compileSqlExpression(options.where) : {
  			supported: false,
-@@ -1889,7 +2034,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1889,7 +2041,15 @@ var SQLiteCorePersistenceAdapter = class {
         WHERE collection_id = ?
         LIMIT 1`, [collectionId]))[0];
  	}
@@ -413,7 +427,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ac943f4095b3d2b73dc1458b1b299da5
  		const managedAtAdmission = cacheGenerationClaimId !== void 0 || hasCacheGenerationIdPrefix(collectionId) && (await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0] !== void 0;
  		let registration = await this.loadCollectionRegistration(collectionId);
  		if (!registration) {
-@@ -2024,7 +2177,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -2024,7 +2184,15 @@ var SQLiteCorePersistenceAdapter = class {
           WHERE collection_id = ${collectionIdLiteral};
         END`);
  	}
