@@ -34,7 +34,7 @@ const FLIP_WORDS = {
     on: (workspace: string) =>
       `Lets members of ${workspace} give each Manager its own Slack app, created and installed in their own Slack.`,
     off: (workspace: string) =>
-      `Stops Managers in ${workspace} from using their own Slack apps, so they post through the shared Vespin bot again. Their apps stay in Slack.`,
+      `Stops Managers in ${workspace} from using their own Slack apps, so they post through the shared Slack bot again. Their apps stay in Slack.`,
   },
 } as const satisfies Record<
   WorkspaceExperiment,
