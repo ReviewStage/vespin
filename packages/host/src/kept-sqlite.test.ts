@@ -35,6 +35,65 @@ function rowsOf(kind: StoredKind, count: number, size: number): ReadonlyMap<stri
   );
 }
 
+interface Ranked {
+  readonly id: string;
+  readonly rank?: number | string | null;
+}
+
+const ranked = (ranks: readonly (number | string | null | undefined)[]) =>
+  new Map<string, Ranked>(
+    ranks.map((rank, n) => {
+      const id = `r${String(ranks.length - n).padStart(2, "0")}`;
+
+      return [id, rank === undefined ? { id } : { id, rank }];
+    }),
+  );
+
+const RANKED_KINDS = [
+  {
+    kind: { name: "numbers", version: 1 },
+    rows: ranked([5, 3, null, 3, 9, undefined, 1.5, 3, -2, 7, null, 12, 0, 3, 8]),
+    pushed: true,
+  },
+  {
+    kind: { name: "texts", version: 1 },
+    rows: ranked(["pear", "Apple", "apple", null, "😀 pin", "zeta", "apple", "Äpfel", "b", "a b"]),
+    pushed: true,
+  },
+  {
+    kind: { name: "mixed", version: 1 },
+    rows: ranked([3, "3", 10, "10", null, 2, "b", 1]),
+    pushed: false,
+  },
+  {
+    kind: { name: "unsafe-integers", version: 1 },
+    rows: ranked([1, 2 ** 60 + 256, 5, 2 ** 60, null, 3]),
+    pushed: false,
+  },
+  {
+    kind: { name: "after-nul", version: 1 },
+    rows: ranked(["a\u0000\uE000", "a\u0000😀", "b", null, "a"]),
+    pushed: false,
+  },
+  {
+    kind: { name: "lone-surrogates", version: 1 },
+    rows: ranked(["\uDC00", "😀", "a", "\uD800x", "z"]),
+    pushed: false,
+  },
+  {
+    kind: { name: "orders-part", version: 1 },
+    rows: ranked(["", "😀", "a", "�", "𝄞", "z", null, "m"]),
+    pushed: false,
+  },
+] as const;
+
+const WINDOWS = [
+  { direction: "asc", nulls: "first", limit: 3, offset: 0 },
+  { direction: "asc", nulls: "last", limit: 4, offset: 2 },
+  { direction: "desc", nulls: "first", limit: 3, offset: 0 },
+  { direction: "desc", nulls: "last", limit: 5, offset: 1 },
+] as const;
+
 const opened = (file: string, budgetBytes: number) =>
   Effect.acquireRelease(
     Effect.promise(async () =>
@@ -97,56 +156,12 @@ it.effect(
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
-interface Ranked {
-  readonly id: string;
-  readonly rank?: number | string | null;
-}
-
-const ranked = (ranks: readonly (number | string | null | undefined)[]) =>
-  new Map<string, Ranked>(
-    ranks.map((rank, n) => {
-      const id = `r${String(ranks.length - n).padStart(2, "0")}`;
-
-      return [id, rank === undefined ? { id } : { id, rank }];
-    }),
-  );
-
-const RANKED_KINDS = [
-  {
-    kind: { name: "numbers", version: 1 },
-    rows: ranked([5, 3, null, 3, 9, undefined, 1.5, 3, -2, 7, null, 12, 0, 3, 8]),
-    pushed: true,
-  },
-  {
-    kind: { name: "texts", version: 1 },
-    rows: ranked(["pear", "Apple", "apple", null, "😀 pin", "zeta", "apple", "Äpfel", "b", "a b"]),
-    pushed: true,
-  },
-  {
-    kind: { name: "mixed", version: 1 },
-    rows: ranked([3, "3", 10, "10", null, 2, "b", 1]),
-    pushed: false,
-  },
-  {
-    kind: { name: "orders-part", version: 1 },
-    rows: ranked(["", "😀", "a", "�", "𝄞", "z", null, "m"]),
-    pushed: false,
-  },
-] as const;
-
-const WINDOWS = [
-  { direction: "asc", nulls: "first", limit: 3, offset: 0 },
-  { direction: "asc", nulls: "last", limit: 4, offset: 2 },
-  { direction: "desc", nulls: "first", limit: 3, offset: 0 },
-  { direction: "desc", nulls: "last", limit: 5, offset: 1 },
-] as const;
-
 it.effect(
   "a window pushed down to SQL answers the rows the full read answers, and reads fewer only where SQLite orders like it",
   () =>
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
-      const read = { most: 0 };
+      const read = { rows: 0 };
       const primitives = nodeSqlitePrimitives(file);
 
       const store = yield* Effect.acquireRelease(
@@ -157,8 +172,7 @@ it.effect(
               all: async (sql, params) => {
                 const rows = await primitives.all(sql, params);
 
-                if (sql.startsWith("SELECT key, value"))
-                  read.most = Math.max(read.most, rows.length);
+                if (sql.startsWith("SELECT key, value")) read.rows += rows.length;
 
                 return rows;
               },
@@ -197,7 +211,7 @@ it.effect(
             },
           ];
 
-          read.most = 0;
+          read.rows = 0;
 
           const windowed = yield* Effect.promise(() =>
             store.adapter.loadSubset(
@@ -207,7 +221,7 @@ it.effect(
             ),
           );
 
-          const readForWindow = read.most;
+          const readForWindow = read.rows;
 
           const whole = yield* Effect.promise(() =>
             store.adapter.loadSubset(

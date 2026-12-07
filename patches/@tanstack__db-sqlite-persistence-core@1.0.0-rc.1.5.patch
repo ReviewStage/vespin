@@ -1,45 +1,51 @@
 diff --git a/dist/cjs/sqlite-core-adapter.cjs b/dist/cjs/sqlite-core-adapter.cjs
-index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..62da3a91510ae707f8d080efa3ff24f79ec7c58a 100644
+index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..b1f4bbe4d5226e1ad544f4489b16deb90291d336 100644
 --- a/dist/cjs/sqlite-core-adapter.cjs
 +++ b/dist/cjs/sqlite-core-adapter.cjs
-@@ -1771,7 +1771,46 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1771,7 +1771,52 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
-+	/**
-+	* Reads an unfiltered window ordered by one plain field with its LIMIT in
-+	* SQL, when SQLite orders that field's values exactly as
-+	* applyInMemoryOrderBy does: every value a JSON number or null, or every
-+	* value a JSON string or null under a lexical sort, with no kind holding
-+	* both a code point in U+E000..U+FFFF and one past U+FFFF (where UTF-8 and
-+	* UTF-16 orders part). Rows tied with the window's last value are read as
-+	* well, so the in-memory sort still settles every tie. Any other request
-+	* answers undefined and takes the full read.
-+	*/
-+	async loadOrderedWindow(tableMapping, options, driver) {
++	orderedWindowPath(options) {
 +		if (options.where || options.limit === void 0 || options.orderBy?.length !== 1) return void 0;
-+		const [clause] = options.orderBy;
-+		const path = clause.expression.type === `ref` ? clause.expression.path : void 0;
-+		if (!path || path.length === 0 || !path.every((segment) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(segment))) return void 0;
++		const expression = options.orderBy[0].expression;
++		if (expression.type !== `ref` || expression.path.length === 0) return void 0;
++		if (!expression.path.every((segment) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(segment))) return void 0;
++		return `$.${expression.path.join(`.`)}`;
++	}
++	async ordersLikeMemory(table, jsonPath, compareOptions, driver) {
++		const [found] = await driver.query(`SELECT
++         MAX(kind = 'integer' OR kind = 'real') AS numbers,
++         MAX(kind = 'text') AS texts,
++         MAX(kind IS NOT NULL AND kind NOT IN ('integer', 'real', 'text', 'null')) AS others,
++         MAX(kind = 'integer' AND (field > 9007199254740991 OR field < -9007199254740991)) AS unsafe,
++         MAX(kind = 'text' AND (instr(bytes, x'EE') > 0 OR instr(bytes, x'EF') > 0 OR hex(bytes) GLOB '*ED[AB]*')) AS upper,
++         MAX(kind = 'text' AND (instr(bytes, x'F0') > 0 OR instr(bytes, x'F1') > 0 OR instr(bytes, x'F2') > 0 OR instr(bytes, x'F3') > 0 OR instr(bytes, x'F4') > 0)) AS astral
++       FROM (SELECT json_type(value, ?) AS kind, json_extract(value, ?) AS field, CAST(json_extract(value, ?) AS BLOB) AS bytes FROM ${table})`, [jsonPath, jsonPath, jsonPath]);
++		if (!found || found.others || found.numbers && found.texts) return false;
++		if (found.numbers) return !found.unsafe;
++		if (!found.texts) return true;
++		const lexical = compareOptions.stringSort !== `locale` && compareOptions.stringSort !== `custom`;
++		return lexical && !(found.upper && found.astral);
++	}
++	async loadWindowTies(table, jsonPath, head, reach, driver) {
++		const last = head.at(-1);
++		if (head.length < reach || last === void 0) return [];
++		if (last.window_boundary === null) return driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE json_extract(value, ?) IS NULL`, [jsonPath]);
++		return driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE json_extract(value, ?) = ?`, [jsonPath, last.window_boundary]);
++	}
++	async loadOrderedWindow(tableMapping, options, driver) {
++		const jsonPath = this.orderedWindowPath(options);
++		if (!jsonPath) return void 0;
 +		const table = quoteIdentifier(tableMapping.tableName);
-+		const jsonPath = `$.${path.join(`.`)}`;
-+		const types = (await driver.query(`SELECT DISTINCT json_type(value, ?) AS type FROM ${table}`, [jsonPath])).map((row) => row.type ?? `null`);
-+		const numeric = types.every((type) => type === `integer` || type === `real` || type === `null`);
-+		const lexicalSort = clause.compareOptions.stringSort !== `locale` && clause.compareOptions.stringSort !== `custom`;
-+		const textual = lexicalSort && types.every((type) => type === `text` || type === `null`);
-+		if (!numeric && !textual) return void 0;
-+		if (!numeric) {
-+			const holds = async (from, to) => (await driver.query(`SELECT 1 AS found FROM ${table} WHERE json_type(value, ?) = 'text' AND json_extract(value, ?) GLOB ('*[' || char(${from}) || '-' || char(${to}) || ']*') LIMIT 1`, [jsonPath, jsonPath])).length > 0;
-+			if (await holds(57344, 65535) && await holds(65536, 1114111)) return void 0;
-+		}
-+		const descending = clause.compareOptions.direction === `desc`;
-+		const nullsLead = clause.compareOptions.nulls === `first` !== descending;
++		const { compareOptions } = options.orderBy[0];
++		if (!await this.ordersLikeMemory(table, jsonPath, compareOptions, driver)) return void 0;
++		const descending = compareOptions.direction === `desc`;
++		const nullsLead = compareOptions.nulls === `first` !== descending;
 +		const reach = (options.offset ?? 0) + options.limit;
 +		const head = await driver.query(`SELECT key, value, metadata, row_version, json_extract(value, ?) AS window_boundary FROM ${table} ORDER BY json_extract(value, ?) ${descending ? `DESC` : `ASC`} ${nullsLead ? `NULLS FIRST` : `NULLS LAST`} LIMIT ?`, [jsonPath, jsonPath, reach]);
-+		const last = head.at(-1);
-+		const tied = head.length < reach || last === void 0 ? [] : last.window_boundary === null ? await driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE json_extract(value, ?) IS NULL`, [jsonPath]) : await driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE json_extract(value, ?) = ?`, [jsonPath, last.window_boundary]);
 +		const byKey = new Map(head.map((row) => [row.key, row]));
-+		for (const row of tied) byKey.set(row.key, row);
++		for (const row of await this.loadWindowTies(table, jsonPath, head, reach, driver)) byKey.set(row.key, row);
 +		const orderedRows = this.applyInMemoryOrderBy(decodeStoredSqliteRows([...byKey.values()]), options.orderBy);
 +		return this.applyInMemoryPagination(orderedRows, options.limit, options.offset);
 +	}
@@ -50,47 +56,53 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..62da3a91510ae707f8d080efa3ff24f7
  		const whereCompiled = options.where ? compileSqlExpression(options.where) : {
  			supported: false,
 diff --git a/dist/esm/sqlite-core-adapter.js b/dist/esm/sqlite-core-adapter.js
-index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..f4f231bb65c87435b2114f38b87951563f39f576 100644
+index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..734f7c81a01b37d99931cf93e176ac9bcb13c571 100644
 --- a/dist/esm/sqlite-core-adapter.js
 +++ b/dist/esm/sqlite-core-adapter.js
-@@ -1771,7 +1771,46 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1771,7 +1771,52 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
-+	/**
-+	* Reads an unfiltered window ordered by one plain field with its LIMIT in
-+	* SQL, when SQLite orders that field's values exactly as
-+	* applyInMemoryOrderBy does: every value a JSON number or null, or every
-+	* value a JSON string or null under a lexical sort, with no kind holding
-+	* both a code point in U+E000..U+FFFF and one past U+FFFF (where UTF-8 and
-+	* UTF-16 orders part). Rows tied with the window's last value are read as
-+	* well, so the in-memory sort still settles every tie. Any other request
-+	* answers undefined and takes the full read.
-+	*/
-+	async loadOrderedWindow(tableMapping, options, driver) {
++	orderedWindowPath(options) {
 +		if (options.where || options.limit === void 0 || options.orderBy?.length !== 1) return void 0;
-+		const [clause] = options.orderBy;
-+		const path = clause.expression.type === `ref` ? clause.expression.path : void 0;
-+		if (!path || path.length === 0 || !path.every((segment) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(segment))) return void 0;
++		const expression = options.orderBy[0].expression;
++		if (expression.type !== `ref` || expression.path.length === 0) return void 0;
++		if (!expression.path.every((segment) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(segment))) return void 0;
++		return `$.${expression.path.join(`.`)}`;
++	}
++	async ordersLikeMemory(table, jsonPath, compareOptions, driver) {
++		const [found] = await driver.query(`SELECT
++         MAX(kind = 'integer' OR kind = 'real') AS numbers,
++         MAX(kind = 'text') AS texts,
++         MAX(kind IS NOT NULL AND kind NOT IN ('integer', 'real', 'text', 'null')) AS others,
++         MAX(kind = 'integer' AND (field > 9007199254740991 OR field < -9007199254740991)) AS unsafe,
++         MAX(kind = 'text' AND (instr(bytes, x'EE') > 0 OR instr(bytes, x'EF') > 0 OR hex(bytes) GLOB '*ED[AB]*')) AS upper,
++         MAX(kind = 'text' AND (instr(bytes, x'F0') > 0 OR instr(bytes, x'F1') > 0 OR instr(bytes, x'F2') > 0 OR instr(bytes, x'F3') > 0 OR instr(bytes, x'F4') > 0)) AS astral
++       FROM (SELECT json_type(value, ?) AS kind, json_extract(value, ?) AS field, CAST(json_extract(value, ?) AS BLOB) AS bytes FROM ${table})`, [jsonPath, jsonPath, jsonPath]);
++		if (!found || found.others || found.numbers && found.texts) return false;
++		if (found.numbers) return !found.unsafe;
++		if (!found.texts) return true;
++		const lexical = compareOptions.stringSort !== `locale` && compareOptions.stringSort !== `custom`;
++		return lexical && !(found.upper && found.astral);
++	}
++	async loadWindowTies(table, jsonPath, head, reach, driver) {
++		const last = head.at(-1);
++		if (head.length < reach || last === void 0) return [];
++		if (last.window_boundary === null) return driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE json_extract(value, ?) IS NULL`, [jsonPath]);
++		return driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE json_extract(value, ?) = ?`, [jsonPath, last.window_boundary]);
++	}
++	async loadOrderedWindow(tableMapping, options, driver) {
++		const jsonPath = this.orderedWindowPath(options);
++		if (!jsonPath) return void 0;
 +		const table = quoteIdentifier(tableMapping.tableName);
-+		const jsonPath = `$.${path.join(`.`)}`;
-+		const types = (await driver.query(`SELECT DISTINCT json_type(value, ?) AS type FROM ${table}`, [jsonPath])).map((row) => row.type ?? `null`);
-+		const numeric = types.every((type) => type === `integer` || type === `real` || type === `null`);
-+		const lexicalSort = clause.compareOptions.stringSort !== `locale` && clause.compareOptions.stringSort !== `custom`;
-+		const textual = lexicalSort && types.every((type) => type === `text` || type === `null`);
-+		if (!numeric && !textual) return void 0;
-+		if (!numeric) {
-+			const holds = async (from, to) => (await driver.query(`SELECT 1 AS found FROM ${table} WHERE json_type(value, ?) = 'text' AND json_extract(value, ?) GLOB ('*[' || char(${from}) || '-' || char(${to}) || ']*') LIMIT 1`, [jsonPath, jsonPath])).length > 0;
-+			if (await holds(57344, 65535) && await holds(65536, 1114111)) return void 0;
-+		}
-+		const descending = clause.compareOptions.direction === `desc`;
-+		const nullsLead = clause.compareOptions.nulls === `first` !== descending;
++		const { compareOptions } = options.orderBy[0];
++		if (!await this.ordersLikeMemory(table, jsonPath, compareOptions, driver)) return void 0;
++		const descending = compareOptions.direction === `desc`;
++		const nullsLead = compareOptions.nulls === `first` !== descending;
 +		const reach = (options.offset ?? 0) + options.limit;
 +		const head = await driver.query(`SELECT key, value, metadata, row_version, json_extract(value, ?) AS window_boundary FROM ${table} ORDER BY json_extract(value, ?) ${descending ? `DESC` : `ASC`} ${nullsLead ? `NULLS FIRST` : `NULLS LAST`} LIMIT ?`, [jsonPath, jsonPath, reach]);
-+		const last = head.at(-1);
-+		const tied = head.length < reach || last === void 0 ? [] : last.window_boundary === null ? await driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE json_extract(value, ?) IS NULL`, [jsonPath]) : await driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE json_extract(value, ?) = ?`, [jsonPath, last.window_boundary]);
 +		const byKey = new Map(head.map((row) => [row.key, row]));
-+		for (const row of tied) byKey.set(row.key, row);
++		for (const row of await this.loadWindowTies(table, jsonPath, head, reach, driver)) byKey.set(row.key, row);
 +		const orderedRows = this.applyInMemoryOrderBy(decodeStoredSqliteRows([...byKey.values()]), options.orderBy);
 +		return this.applyInMemoryPagination(orderedRows, options.limit, options.offset);
 +	}
