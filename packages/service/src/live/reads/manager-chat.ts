@@ -37,7 +37,7 @@ import {
   managerChatThreadColumns,
   SLACK_MIRRORED,
   settlesAsk,
-  wordlessNote,
+  wordlessHidden,
   wordlessShownTo,
 } from "../manager-chat-rows.js";
 import { SCOPE_INBOX_READS } from "./scope-inbox.js";
@@ -56,12 +56,10 @@ interface PageSpan {
   readonly summarized: boolean;
 }
 
-function shownTo(settledRows: string): SQL | undefined {
-  if (settledRows === MANAGER_CHAT_SETTLED_ROWS.WORDLESS) return undefined;
+function shownTo(settledRows: string): SQL {
+  if (settledRows === "") return sql`not ${settlesAsk(inboxMessage)}`;
 
-  return settledRows === MANAGER_CHAT_SETTLED_ROWS.SERVED
-    ? sql`not ${wordlessNote(inboxMessage)}`
-    : sql`not ${settlesAsk(inboxMessage)}`;
+  return sql`not ${wordlessHidden(inboxMessage, settledRows === MANAGER_CHAT_SETTLED_ROWS.WORDLESS)}`;
 }
 
 function settledRowsFor(request: Request): string {

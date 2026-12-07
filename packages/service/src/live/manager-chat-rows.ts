@@ -8,7 +8,7 @@ import { managerChatReaction } from "@repo/database/schemas/manager-chat-reactio
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
 import { presentedClient } from "@repo/features/client-identity";
 import { WORDLESS_NOTES } from "@repo/features/inbox-live";
-import type { InboxAnswers } from "@repo/features/inbox-wire";
+import { INBOX_MESSAGE_AUTHOR, type InboxAnswers } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_REACTION,
@@ -109,24 +109,36 @@ const PINNED_BY_NAME = sql<string | null>`(
 )`;
 
 interface SaidRow {
+  readonly id: SQLWrapper;
   readonly itemId: SQLWrapper;
   readonly clientKey: SQLWrapper;
+  readonly author: SQLWrapper;
+  readonly text: SQLWrapper;
   readonly answers: SQLWrapper;
+  readonly attachments: SQLWrapper;
+}
+
+function keyedAnswer(row: SaidRow): SQL<boolean> {
+  return sql<boolean>`exists (
+    select 1 from ${inboxItem}
+    where ${inboxItem.id} = ${row.itemId} and ${inboxItem.answerKey} = ${row.clientKey}
+  )`;
+}
+
+export function wordlessNote(row: SaidRow): SQL<boolean> {
+  return sql<boolean>`(${row.itemId} is not null and ${row.author} = ${INBOX_MESSAGE_AUTHOR.MEMBER}
+    and ${row.answers} is null and ${row.text} = '' and ${row.attachments} = '[]'::jsonb
+    and not exists (select 1 from ${attachment} where ${attachment.inboxMessageId} = ${row.id}))`;
 }
 
 export function settlesAsk(row: SaidRow): SQL<boolean> {
-  return sql<boolean>`(${row.itemId} is not null and (${row.answers} is not null or exists (
-    select 1 from ${inboxItem}
-    where ${inboxItem.id} = ${row.itemId} and ${inboxItem.answerKey} = ${row.clientKey}
-  )))`;
+  return sql<boolean>`(${row.itemId} is not null and (${row.answers} is not null or ${keyedAnswer(row)} or ${wordlessNote(row)}))`;
 }
 
-export function wordlessNote(
-  row: SaidRow & { readonly id: SQLWrapper; readonly text: SQLWrapper },
-): SQL<boolean> {
-  return sql<boolean>`(${row.answers} is null and ${row.text} = '' and ${settlesAsk(row)} and not exists (
-    select 1 from ${attachment} where ${attachment.inboxMessageId} = ${row.id}
-  ))`;
+export function wordlessHidden(row: SaidRow, shown: boolean): SQL<boolean> {
+  return shown
+    ? sql<boolean>`(${wordlessNote(row)} and not ${keyedAnswer(row)})`
+    : wordlessNote(row);
 }
 
 export function wordlessShownTo(request: Request): boolean {

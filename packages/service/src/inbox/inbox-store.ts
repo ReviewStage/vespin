@@ -139,7 +139,7 @@ import {
   type ThreadMessages,
 } from "../later/later-reminders.js";
 import { columnAs, liveRowsStatement, outerJoined } from "../live/live-read-binding.js";
-import { wordlessNote } from "../live/manager-chat-rows.js";
+import { wordlessHidden } from "../live/manager-chat-rows.js";
 import {
   type AttachmentUploads,
   phoneCopyType,
@@ -1584,16 +1584,14 @@ export interface InboxReader {
   readonly wordless: boolean;
 }
 
-const WORDLESS_NOTE = wordlessNote({
-  id: MESSAGE.id,
-  text: MESSAGE.text,
-  answers: MESSAGE.answers,
-  clientKey: MESSAGE.clientKey,
+const SAID_ROW = {
+  ...MESSAGE,
   itemId: qualified(inboxMessage, inboxMessage.itemId),
-});
+  attachments: qualified(inboxMessage, inboxMessage.attachments),
+};
 
-function drawnBy({ wordless }: InboxReader): SQL | undefined {
-  return wordless ? undefined : sql`not ${WORDLESS_NOTE}`;
+function drawnBy({ wordless }: InboxReader): SQL {
+  return sql`not ${wordlessHidden(SAID_ROW, wordless)}`;
 }
 
 function scopeLiveStatements(scope: InboxScope, wordless: boolean) {

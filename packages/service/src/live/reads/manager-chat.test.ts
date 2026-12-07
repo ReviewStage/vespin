@@ -488,7 +488,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
   );
 
   it.effect(
-    "draws a member's resolve without a word on an ask as its own row, and its thread's ask with it, only for a client that draws one",
+    "draws a member's resolve without a word on an ask as its own row, and its thread's ask with it, only for a client that draws one, and for none once the ask is asked again",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -539,6 +539,24 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           {
             drawing: { chat: [resolve.id, said.id], ask: [""] },
             released: { chat: [said.id], ask: [] },
+          },
+        );
+
+        yield* db
+          .update(inboxItem)
+          .set({ status: INBOX_STATUS.OPEN, answerKey: null, closedBy: null })
+          .where(eq(inboxItem.id, item?.id ?? ""));
+
+        assert.deepEqual(
+          {
+            drawing: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.WORDLESS),
+            released: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.SERVED),
+            oldest: yield* drawn(""),
+          },
+          {
+            drawing: { chat: [said.id], ask: [] },
+            released: { chat: [said.id], ask: [] },
+            oldest: { chat: [said.id], ask: [] },
           },
         );
       }),
