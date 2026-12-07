@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   readManagerChatPage,
@@ -13,6 +14,7 @@ import { readManagerChatReactions } from "@repo/database/models/manager-chat-rea
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import { createTask, readTask } from "@repo/database/models/task-store";
 import { readThreadMarks } from "@repo/database/models/thread-reads";
+import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { queuedMessage } from "@repo/database/schemas/agent-queue";
@@ -59,6 +61,7 @@ import { taskDeleteAnswerSchema } from "@repo/features/task-wire";
 import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/workspace-tools-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
+import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -93,6 +96,7 @@ import {
   userTexts,
 } from "../testing/agents-app-support.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
+import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { PLAN_REFUSAL, type PlanRefusal } from "./sessions/agent-sessions.js";
 
 const TRANSCRIPT_ANSWER = Schema.Struct({
@@ -204,6 +208,30 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual([handedOnResend.length, handed().length], [1, 1]);
         assert.deepEqual(yield* said(), [SNAPSHOT, text]);
       }),
+  );
+
+  it.effect("a retry of a message its failed turn never took hands it over again", () =>
+    Effect.gen(function* () {
+      const agentSessions = fakeAgentSessions();
+      const { owner, agent, ask } = yield* messagedAgent(agentSessions, { running: false });
+      const clientKey = randomUUID();
+      const send = (body: WireBoundaryInput) => ask(messageAs(owner, agent.id, body));
+
+      yield* send({ text: "Ship the invite links.", clientKey });
+      const stored = yield* readAgent(owner, agent.id);
+
+      assert.ok(Option.isSome(stored));
+      const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+      const now = yield* Clock.currentTimeMillis;
+      yield* settleRunnerLostTurns(writer, stored.value.conversationId, now, "the sandbox failed");
+      const retried = yield* send({ text: "Ship the invite links.", clientKey, retry: true });
+
+      assert.equal(retried.status, HOSTED_HTTP_STATUS.ACCEPTED);
+      assert.deepEqual(
+        agentSessions.sent.map((each) => each.message.lineId),
+        [sentLineId(clientKey), sentLineId(clientKey)],
+      );
+    }),
   );
 
   it.effect(

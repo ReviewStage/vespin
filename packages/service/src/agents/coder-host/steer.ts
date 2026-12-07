@@ -813,7 +813,7 @@ export const resendLostLines = /* @__PURE__ */ Effect.fn("web/resendLostLines")(
   userId: string,
   agent: Agent,
   cutOff?: string,
-): Effect.fn.Return<number, HostedRefusal, DatabaseServices> {
+): Effect.fn.Return<readonly string[], HostedRefusal, DatabaseServices> {
   const target = { userId: agent.userId, conversationId: agent.conversationId };
   const outcome: HandOverOutcome = { refused: undefined, kept: undefined, ended: false };
   const services = yield* Effect.context<DatabaseServices>();
@@ -863,7 +863,7 @@ export const resendLostLines = /* @__PURE__ */ Effect.fn("web/resendLostLines")(
     return yield* Effect.fail(outcome.refused ?? HOSTED_REFUSAL.UNAVAILABLE);
   }
 
-  return resent.success.taken.length;
+  return resent.success.taken;
 });
 
 const resentOnRepeat = (
@@ -887,19 +887,11 @@ export const steerMemberWords = /* @__PURE__ */ Effect.fn("web/steerMemberWords"
 ) {
   const agentSessions = yield* routedSessions<TypedTurn>(userId);
 
-  const ownLineStands = hostedStoreOrUnavailable(
-    sentLineStands(
-      agent.userId,
-      agent.conversationId,
-      sentLineId(line.adopts?.at(-1) ?? line.clientKey),
-    ),
-  );
-
   if (
     retry &&
-    !(yield* ownLineStands) &&
-    (yield* resendLostLines(agentSessions, writer, userId, agent)) > 0 &&
-    (yield* ownLineStands)
+    (yield* resendLostLines(agentSessions, writer, userId, agent)).includes(
+      sentLineId(line.adopts?.at(-1) ?? line.clientKey),
+    )
   ) {
     const sent: SteerWritten = { outcome: STEER_OUTCOME.SENT };
 
