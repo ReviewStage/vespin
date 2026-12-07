@@ -36,6 +36,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { iosAgentRoute } from "@repo/features/ios-app-links";
 import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
+import type { ManagerFace } from "@repo/features/manager-face";
 import {
   type ManagerThreadMessage,
   type ManagerThreadView,
@@ -43,6 +44,7 @@ import {
   withChatReplies,
 } from "@repo/features/manager-threads-live";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
+import type { ModelProvider } from "@repo/features/models-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import { READ_MARK } from "@repo/features/read-mark";
 import { ACT_KIND } from "@repo/host/acts";
@@ -270,6 +272,45 @@ function lettingGo<Action extends { readonly onPress: () => void }>(
       };
 }
 
+interface FeedAgentWriter {
+  readonly name: string;
+  readonly harness?: ModelProvider | undefined;
+  readonly face?: ManagerFace | null | undefined;
+}
+
+function itemLatest(
+  item: InboxRow,
+  agent: FeedAgentWriter,
+  readerId: string | undefined,
+  pictureOf: PictureOf,
+): FeedLatest | undefined {
+  const newest = inboxThreadMessages(
+    { ...item, thread: item.digest.tail },
+    agent.name,
+    readerId,
+  ).at(-1);
+
+  if (newest === undefined) return undefined;
+  const { writer } = newest;
+
+  return {
+    writer: writer.agent
+      ? {
+          name: writer.name,
+          agent: true,
+          harness: agent.harness,
+          manager:
+            agent.face === undefined || agent.face === null
+              ? undefined
+              : { face: agent.face, working: false },
+        }
+      : { name: writer.name, agent: false, id: writer.userId, picture: pictureOf(writer.userId) },
+    at: newest.at,
+    words: newest.words,
+    files: newest.media.length,
+  };
+}
+
 function TaskThreadCard({
   entry,
   doors,
@@ -283,35 +324,13 @@ function TaskThreadCard({
   const harness = agent === undefined ? undefined : providerOf(agent.model);
   const { readerId, pictureOf, onOpenItem, opened } = doors;
   const links = useRowLinkNames(item);
-  const mark = holderMark(holder);
 
-  const latest = useMemo((): FeedLatest | undefined => {
-    const newest = inboxThreadMessages(
-      { ...item, thread: item.digest.tail },
-      agentName,
-      readerId,
-    ).at(-1);
+  const managerFace = "agent" in holder ? holder.agent.face : undefined;
 
-    if (newest === undefined) return undefined;
-    const { writer } = newest;
-
-    return {
-      writer: writer.agent
-        ? {
-            name: writer.name,
-            agent: true,
-            harness,
-            manager:
-              mark.status === undefined && mark.face !== undefined
-                ? { face: mark.face, working: false }
-                : undefined,
-          }
-        : { name: writer.name, agent: false, id: writer.userId, picture: pictureOf(writer.userId) },
-      at: newest.at,
-      words: newest.words,
-      files: newest.media.length,
-    };
-  }, [item, agentName, readerId, harness, mark, pictureOf]);
+  const latest = useMemo(
+    () => itemLatest(item, { name: agentName, harness, face: managerFace }, readerId, pictureOf),
+    [item, agentName, harness, managerFace, readerId, pictureOf],
+  );
 
   const open = useCallback(() => {
     opened(entry.key);
@@ -330,7 +349,7 @@ function TaskThreadCard({
     <FeedCard
       title={cardTitle(item.title, links)}
       place={holderName(holder)}
-      mark={mark}
+      mark={holderMark(holder)}
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
       reminder={feedReminderMark(entry, removeDue?.onPress)}
@@ -436,13 +455,21 @@ function ManagerThreadCard({
 
     const sent = going.at(-1);
 
-    const newest =
+    const chatNewest =
       sent === undefined
         ? (thread.replies.at(-1) ?? thread.root)
         : sendingMessage(sent, agentId, readerId, memberOf);
 
-    return chatLatest(newest, { name, face: thread.managerFace }, pictureOf);
-  }, [thread, chat?.sending, rootId, agentId, readerId, memberOf, name, pictureOf]);
+    const fromChat = chatLatest(chatNewest, { name, face: thread.managerFace }, pictureOf);
+
+    return asks
+      .flatMap(({ item }) => {
+        const said = itemLatest(item, { name, face: thread.managerFace }, readerId, pictureOf);
+
+        return said === undefined ? [] : [said];
+      })
+      .reduce((newest, said) => (said.at > newest.at ? said : newest), fromChat);
+  }, [thread, chat?.sending, rootId, agentId, readerId, memberOf, name, pictureOf, asks]);
 
   const open = () => {
     doors.opened(entry.key);
@@ -470,7 +497,7 @@ function ManagerThreadCard({
 
   return (
     <FeedCard
-      title={cardTitle((asking ?? asks.at(-1))?.item.title ?? chatCardPictures(thread.root).words)}
+      title={cardTitle(asking?.item.title ?? chatCardPictures(thread.root).words)}
       place={name}
       mark={{ face: thread.managerFace ?? undefined }}
       unread={entry.unread}

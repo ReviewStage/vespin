@@ -425,19 +425,17 @@ function FeedContext({
   place,
   mark,
   need,
-  reminder,
   failed,
 }: {
   readonly place?: string | undefined;
   readonly mark?: FeedPlaceMark | undefined;
   readonly need?: string | undefined;
-  readonly reminder?: MessageReminded | undefined;
   readonly failed?: string | undefined;
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
   const muted = [font({ textStyle: TYPE_ROLE.INBOX_CONTEXT }), foregroundStyle(colors.TEXT_MUTED)];
-  const said = failed ?? (reminder === undefined ? need : undefined);
+  const said = failed ?? need;
 
   return (
     <HStack spacing={GLYPH_GAP.REGULAR}>
@@ -454,16 +452,9 @@ function FeedContext({
           {said}
         </Text>
       )}
-      {reminder === undefined ? null : (
-        <ReminderMark
-          at={reminder.at}
-          tone={REMINDER_MARK_TONE.ATTENTION}
-          onRemove={reminder.onRemove}
-        />
-      )}
       {place === undefined ? null : (
         <HStack spacing={GLYPH_GAP.REGULAR}>
-          {said === undefined && reminder === undefined ? null : (
+          {said === undefined ? null : (
             <Text modifiers={[...muted, accessibilityHidden()]}>{CONTEXT_PART}</Text>
           )}
           {mark === undefined ? null : <PlaceMark mark={mark} />}
@@ -636,6 +627,26 @@ export function FeedCard({
   const viewed = useInViewModifiers(onInView);
   const row = useRecycledRow();
   const preview = latestPreview(latest, title);
+  const shownNeed = reminder === undefined ? need : undefined;
+
+  const reminded =
+    reminder === undefined ? null : (
+      <ReminderMark
+        at={reminder.at}
+        tone={REMINDER_MARK_TONE.ATTENTION}
+        onRemove={reminder.onRemove}
+      />
+    );
+
+  const footed =
+    foot === undefined ? (
+      reminded
+    ) : (
+      <VStack alignment="leading" spacing={SPACE.S2}>
+        {reminded}
+        <CardFoot key={row} foot={foot} />
+      </VStack>
+    );
 
   return (
     <FeedSummary
@@ -643,17 +654,17 @@ export function FeedCard({
       title={title}
       at={latest?.at}
       unread={unread}
-      context={<FeedContext place={place} mark={mark} need={need} reminder={reminder} />}
+      context={<FeedContext place={place} mark={mark} need={shownNeed} />}
       preview={preview}
       heard={summaryHeard([
         unread ? UNREAD_WORDS : undefined,
-        reminder === undefined ? need : undefined,
+        shownNeed,
         place,
         latest === undefined ? undefined : `${latest.writer.name}: ${preview ?? ""}`,
         latest === undefined ? undefined : sinceHeard(latest.at, Date.now()),
       ])}
       onOpen={onOpenThread}
-      foot={foot === undefined ? undefined : <CardFoot key={row} foot={foot} />}
+      foot={footed}
       viewed={viewed}
     />
   );
