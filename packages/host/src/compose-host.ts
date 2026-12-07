@@ -1,5 +1,6 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import {
+  HOSTED_API_ERROR,
   HostedAdminClient,
   HostedAgentClient,
   HostedAgentPortsClient,
@@ -19,8 +20,11 @@ import { agentAtWork } from "@repo/features/agent-status";
 import { type ClientIdentity, clientNamedOnService } from "@repo/features/client-identity";
 import { HostedInstalledSkillClient } from "@repo/features/installed-skill-client";
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
+import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
+import { MESSAGES_READ } from "@repo/features/messages-live";
 import { agentName } from "@repo/features/model-label";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
 import {
   carried,
   GATEWAY_EVENT,
@@ -101,6 +105,7 @@ import { liveSocketClient } from "./live-socket.js";
 import { LocalStoreBackend, type LocalStoreBackendSeam, localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
+import { messagesParams, messagesPool } from "./messages-pool.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
 import { heldPoolRows } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
@@ -381,8 +386,33 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const held = local?.held;
 
+    const messages = yield* messagesPool({
+      pool,
+      on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
+      seal: ({ key, poll, after, sync }) => {
+        const userId = accountId();
+
+        if (userId === undefined) return Effect.succeed(LIVE_SIGNED_OUT);
+
+        return Effect.map(
+          served(
+            agentClient.liveRead(
+              MESSAGES_READ,
+              { ...messagesParams(key), userId, sync },
+              poll ? { after } : undefined,
+            ),
+          ),
+          (answer) =>
+            "failure" in answer
+              ? { ...answer, gone: answer.failure === HOSTED_API_ERROR.NOT_FOUND }
+              : answer,
+        );
+      },
+    });
+
     const poolRows = yield* heldPoolRows({
       pool,
+      messages,
       gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
       tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_ROWS_FOLLOW),
     });
@@ -802,6 +832,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* account.forgetAccess;
       yield* forgetEntities;
       yield* poolRows.end;
+      yield* messages.forget;
       yield* workspaces.reset;
       yield* tasks.reset;
       yield* agents.reset;

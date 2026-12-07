@@ -15,6 +15,7 @@ import { type AppPoolRows, NO_KEYS_HELD } from "./app-state.js";
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
+import type { MessagesPool } from "./messages-pool.js";
 import {
   POOL_INDEX,
   POOL_KIND,
@@ -40,7 +41,10 @@ const POOL_KINDS = {
     indexes: { [POOL_INDEX.THREAD]: "threadId" },
   },
 } as const satisfies {
-  readonly [Kind in PoolKind]: PoolKindDeclaration<PoolKindRows[Kind], PoolKindIndex<Kind>>;
+  readonly [Kind in Exclude<PoolKind, typeof POOL_KIND.MESSAGE>]: PoolKindDeclaration<
+    PoolKindRows[Kind],
+    PoolKindIndex<Kind>
+  >;
 };
 
 const REREAD = { FIRST: Duration.seconds(1), MOST: Duration.minutes(1) } as const;
@@ -157,11 +161,8 @@ function followedOnce<Row extends object>(
   );
 }
 
-function followedOf<Row extends PoolRow, Index extends string>(
-  pool: EntityPool,
-  declared: PoolKindDeclaration<Row, Index>,
-  index: Index,
-  value: string,
+function followedOf<Row extends PoolRow>(
+  read: (answered: (rows: readonly Row[]) => void) => Effect.Effect<void>,
   answers: HeldAnswers<readonly PoolRow[]>,
 ): Effect.Effect<void> {
   let last: readonly Row[] | undefined;
@@ -181,7 +182,7 @@ function followedOf<Row extends PoolRow, Index extends string>(
       }),
     );
 
-  const once = followedOnce(pool, declared, declared.indexes[index], value, answered).pipe(
+  const once = read(answered).pipe(
     Effect.as(true),
     Effect.catchCause((cause) =>
       Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.as(failed(cause), false),
@@ -198,21 +199,41 @@ function followedOf<Row extends PoolRow, Index extends string>(
   return following(0);
 }
 
-function followed(
+function indexedOf<Row extends PoolRow, Index extends string>(
   pool: EntityPool,
+  declared: PoolKindDeclaration<Row, Index>,
+  index: Index,
+  value: string,
+  answers: HeldAnswers<readonly PoolRow[]>,
+): Effect.Effect<void> {
+  return followedOf<Row>(
+    (answered) => followedOnce(pool, declared, declared.indexes[index], value, answered),
+    answers,
+  );
+}
+
+function followed(
+  dependencies: PoolRowsDependencies,
   key: PoolRowsKey,
   answers: HeldAnswers<readonly PoolRow[]>,
 ): Effect.Effect<void> {
+  const { pool, messages } = dependencies;
+
   switch (key.kind) {
     case POOL_KIND.INBOX_THREAD:
-      return followedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
+      return indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
     case POOL_KIND.INBOX_MESSAGE:
-      return followedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
+      return indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
+    case POOL_KIND.MESSAGE:
+      return messages === undefined
+        ? Effect.sync(() => answers.answered([]))
+        : followedOf((answered) => messages.drawn(key.index, key.value, answered), answers);
   }
 }
 
 export interface PoolRowsDependencies {
   readonly pool: EntityPool;
+  readonly messages?: MessagesPool | undefined;
   readonly gate: () => boolean;
   readonly tell: (held: AppPoolRows) => void;
 }
@@ -224,7 +245,7 @@ export function heldPoolRows(
     empty: NO_KEYS_HELD,
     path: (key) => [key.kind, key.index, key.value],
     gate: dependencies.gate,
-    follow: (key, answers) => followed(dependencies.pool, key, answers),
+    follow: (key, answers) => followed(dependencies, key, answers),
     tell: dependencies.tell,
     pause: true,
     kept: ephemeral(NOT_KEPT.POOL),

@@ -2,6 +2,7 @@ import { MESSAGES_PINNED, type MessageRow } from "@repo/features/messages-live";
 import { type HeldRows, type RowCollection, type RowKind, rowOf } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import { Effect, type Semaphore } from "effect";
+import { SWITCHED_STORED } from "./sync-switches.js";
 
 export interface PinRow {
   readonly id: string;
@@ -14,7 +15,7 @@ export interface PinRow {
 
 export const PIN: RowKind<PinRow, never> = {
   key: (pin) => pin.id,
-  stored: { name: "pin", version: 1 },
+  stored: SWITCHED_STORED.PIN,
   indexed: [(pin) => pin.agentId, (pin) => pin.pinnedAt],
   drawn: () => undefined,
 };
