@@ -885,9 +885,6 @@ importers:
       '@tanstack/browser-db-sqlite-persistence':
         specifier: 'catalog:'
         version: 1.0.0-rc.1.5(@journeyapps/wa-sqlite@1.7.2)(typescript@7.0.2)
-      '@tanstack/db-sqlite-persistence-core':
-        specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=d795176fb096eecc3f69336a5d9873cd0c9b95deead13cdaf8776e740cd50294)(typescript@7.0.2)
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.108.5(@types/react@19.2.18)(react@19.2.8)

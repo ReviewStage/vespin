@@ -24,6 +24,7 @@ import { Clock, Effect, Option, Schema } from "effect";
 import {
   type CollectionsDisk,
   forgetAccountFolders,
+  type WhileUnheld,
   webKeptCollections,
 } from "./web-kept-collections";
 
@@ -796,6 +797,16 @@ function tabQueues(standing: Standing, rows: Standing): LocalQueues {
   };
 }
 
+function whileUnheld(locks: TabLocks | undefined): WhileUnheld {
+  return async (accountId, remove) => {
+    if (locks === undefined) return remove();
+
+    await locks.request(storeName(accountId), { ifAvailable: true }, (lock) =>
+      lock === null ? undefined : remove(),
+    );
+  };
+}
+
 function writerLock(locks: TabLocks | undefined, name: string) {
   return Effect.acquireRelease(
     Effect.promise(
@@ -925,7 +936,9 @@ export function webLocalStore({
         yield* Effect.sync(() => void forgetTabStores(databases, accountId));
         yield* Effect.forkScoped(
           Effect.ignore(
-            Effect.tryPromise(() => forgetAccountFolders(disk, (other) => other !== accountId)),
+            Effect.tryPromise(() =>
+              forgetAccountFolders(disk, (other) => other !== accountId, whileUnheld(locks)),
+            ),
           ),
         );
         const lock = yield* writerLock(locks, name);
@@ -1009,7 +1022,7 @@ export function webLocalStore({
             ...[storeName(accountId), heldStoreName(accountId), queuesStoreName(accountId)].map(
               (name) => requested(databases.deleteDatabase(name)),
             ),
-            forgetAccountFolders(disk, (forgotten) => forgotten === accountId),
+            forgetAccountFolders(disk, (forgotten) => forgotten === accountId, whileUnheld(locks)),
           ]),
         catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
       }).pipe(Effect.asVoid),

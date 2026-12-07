@@ -9,7 +9,7 @@ import {
 } from "@repo/host/local-database";
 import { Duration, Effect, Option, type Scope } from "effect";
 
-export const WEB_COLLECTIONS_BUDGET_BYTES = 256 * 1024 * 1024;
+const WEB_COLLECTIONS_BUDGET_BYTES = 256 * 1024 * 1024;
 
 const ACCOUNTS_FOLDER = "vespin-collections";
 
@@ -17,12 +17,12 @@ const DATABASE_FILE = "collections.sqlite";
 
 const OPEN_TIMEOUT = Duration.seconds(10);
 
-export interface AccountsFolder {
+interface AccountsFolder {
   readonly keys: () => AsyncIterable<string>;
   readonly removeEntry: (name: string, options: { readonly recursive: boolean }) => Promise<void>;
 }
 
-export interface CollectionsRoot {
+interface CollectionsRoot {
   readonly getDirectoryHandle: (
     name: string,
     options: { readonly create: boolean },
@@ -34,6 +34,21 @@ export interface CollectionsDisk {
   readonly open: (path: string) => Promise<KeptCollectionsDatabase>;
 }
 
+export type WhileUnheld = (accountId: string, remove: () => Promise<void>) => Promise<void>;
+
+function databasePath(accountId: string): string {
+  return `${ACCOUNTS_FOLDER}/${accountId}/${DATABASE_FILE}`;
+}
+
+function isGone(cause: unknown): boolean {
+  return cause instanceof DOMException && cause.name === "NotFoundError";
+}
+
+function unlessGone(cause: unknown): undefined {
+  if (isGone(cause)) return undefined;
+  throw cause;
+}
+
 export const OPFS_DISK: CollectionsDisk = {
   root: () => navigator.storage.getDirectory(),
   open: async (path) => {
@@ -43,19 +58,18 @@ export const OPFS_DISK: CollectionsDisk = {
   },
 };
 
-function databasePath(accountId: string): string {
-  return `${ACCOUNTS_FOLDER}/${accountId}/${DATABASE_FILE}`;
-}
-
 export async function forgetAccountFolders(
   disk: CollectionsDisk | undefined,
   forgotten: (accountId: string) => boolean,
+  whileUnheld: WhileUnheld,
 ): Promise<void> {
-  if (disk === undefined) return;
+  const root = await disk?.root().catch(() => undefined);
 
-  const folder = await (await disk.root())
+  if (root === undefined) return;
+
+  const folder = await root
     .getDirectoryHandle(ACCOUNTS_FOLDER, { create: false })
-    .catch(() => undefined);
+    .catch(unlessGone);
 
   if (folder === undefined) return;
   const accounts: string[] = [];
@@ -64,7 +78,9 @@ export async function forgetAccountFolders(
 
   await Promise.all(
     accounts.map((accountId) =>
-      folder.removeEntry(accountId, { recursive: true }).catch(() => undefined),
+      whileUnheld(accountId, async () => {
+        await folder.removeEntry(accountId, { recursive: true }).catch(unlessGone);
+      }),
     ),
   );
 }

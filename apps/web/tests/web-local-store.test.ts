@@ -173,7 +173,9 @@ const diskIn = (directory: string): CollectionsDisk => ({
   root: async () => ({
     getDirectoryHandle: async (name) => {
       const folder = join(directory, name);
-      await readdir(folder);
+      await readdir(folder).catch(() => {
+        throw new DOMException(name, "NotFoundError");
+      });
 
       return {
         keys: async function* () {
@@ -240,6 +242,22 @@ it.effect(
         { reopened: ["turn-1"], signedBackIn: [], next: [] },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("keeps another account's kept rows on disk while a tab of it still holds its store", () =>
+  Effect.gen(function* () {
+    const disk = diskIn(yield* temporaryDirectoryScoped("web-kept-"));
+    const tab = { ...browser(), kept: new Set([KEPT_TURN.name]), disk };
+    yield* keptTurns(webLocalStore(tab), ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
+
+    const held = yield* Scope.make();
+    yield* webLocalStore(tab).open(ACCOUNT, KEEPS_EVERY_KIND).pipe(Scope.provide(held));
+    yield* keptTurns(webLocalStore(tab), "user-lee");
+    yield* webLocalStore(tab).forget("user-lee");
+    yield* Scope.close(held, Exit.void);
+
+    assert.deepEqual(yield* keptTurns(webLocalStore(tab), ACCOUNT), ["turn-1"]);
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
 it.effect("deletes every other account's store as an account signs in, and keeps its own", () =>

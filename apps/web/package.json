@@ -45,7 +45,6 @@
     "@sentry/browser": "11.9.0",
     "@tailwindcss/vite": "catalog:",
     "@tanstack/browser-db-sqlite-persistence": "catalog:",
-    "@tanstack/db-sqlite-persistence-core": "catalog:",
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "catalog:",
     "@vercel/functions": "catalog:",
