@@ -12,8 +12,6 @@ env:
             id: "workspace-switcher"
           leftOf:
             text: "${FIRST}"
-          above:
-            id: "inbox-tab"
 - runFlow:
     when:
       true: ${SIDE_RAIL == 'true'}
