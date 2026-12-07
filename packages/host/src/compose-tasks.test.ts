@@ -603,7 +603,19 @@ function polledRecord(service: FakeService, taskId: string) {
     () => ({
       description: service.tasks
         .filter((each) => each.id === taskId)
-        .map((each) => ({ taskId, savedAt: each.updatedAt })),
+        .map((each) => ({
+          taskId,
+          savedAt: each.updatedAt,
+          body: each.description.body,
+          edits: Object.fromEntries(
+            Object.entries({
+              fileTypes: each.fileTypes,
+              agentEdits: each.agentEdits,
+              lastEdit: each.lastEdit,
+              sectionEdits: each.sectionEdits,
+            }).filter(([, value]) => value !== undefined),
+          ),
+        })),
       pages: [],
       calls: [],
       code: [],
@@ -797,6 +809,29 @@ it.effect(
       yield* followSettled;
 
       assert.equal(descriptionOpens(service), opened + 1);
+    }),
+);
+
+it.effect(
+  "with the tasks family synced, a description saved elsewhere reaches its hold through the record, with no read of the service",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const record = polledRecord(service, INVITES);
+      service.recordLives[INVITES] = record;
+      const { openTask, description } = yield* subject(service, { syncs: true });
+      yield* openTask(INVITES);
+      yield* followSettled;
+      const opened = descriptionOpens(service);
+
+      const elsewhere = `${INVITES_TEXT}\n\nInvites expire after a week.`;
+      service.tasks = [task(INVITES, "Teammate invitations", elsewhere, EDITED_AT)];
+      record.move();
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* followSettled;
+
+      assert.equal(description(INVITES)?.description.body, elsewhere);
+      assert.equal(descriptionOpens(service), opened, "the record carried it");
     }),
 );
 
