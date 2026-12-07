@@ -9,8 +9,8 @@
 }
 
 :root[data-ui-profile="desktop"] {
-  --traffic-lights-end: calc(79px / var(--zoom));
-  --traffic-lights-middle: 25px;
+  --traffic-lights-end: calc(73px / var(--zoom));
+  --traffic-lights-middle: 19px;
   --title-bar-middle: var(--traffic-lights-middle);
   --title-bar-inset: var(--ui-space-8);
   --title-bar-left: calc(var(--traffic-lights-end) + var(--title-bar-inset));
@@ -1383,7 +1383,7 @@ body,
 
 :where(:root):not([data-ui-room="narrow"]) .places-shell {
   --frame-bar-height: calc(2 * var(--title-bar-middle));
-  --frame-workspace-inset: var(--ui-space-16);
+  --frame-workspace-inset: var(--ui-space-12);
   --frame-workspaces: calc(
     var(--ui-space-32) +
     var(--ui-space-4) +
