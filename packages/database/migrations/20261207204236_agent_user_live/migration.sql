@@ -6,7 +6,8 @@
 -- index took the heaviest member's count from 2,482 pages read to 62. As 20261105144345_agent_on_branch_indexes
 -- does, the agent row's SHARE lock is taken first under a short lock_timeout of its own, letting it go and
 -- backing off holding none between attempts, so no turn's write queues behind a build waiting on a long
--- transaction, and the lock is then held for the build's milliseconds alone.
+-- transaction. Once taken, the lock is held until the deploy's pending migrations commit together; the build
+-- itself reads the whole heap, as 20261203220433_agent_org_kind's read 14,110 rows in 17 ms.
 SET LOCAL statement_timeout = '150s';
 --> statement-breakpoint
 DO $$
