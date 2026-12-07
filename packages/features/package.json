@@ -80,6 +80,7 @@
     "./sentry-tracing": "./src/sentry-tracing.js",
     "./sentry-tunnel": "./src/sentry-tunnel.js",
     "./sentry-usage-data": "./src/sentry-usage-data.js",
+    "./surface-open": "./src/surface-open.js",
     "./shown-failure": "./src/shown-failure.js",
     "./held-reminder-model": "./src/held-reminder-model.js",
     "./shown-replies-model": "./src/shown-replies-model.js",

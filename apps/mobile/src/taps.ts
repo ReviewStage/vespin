@@ -1,5 +1,7 @@
 export const TOUCH_ENDS: ReadonlySet<string> = new Set(["touchend", "pointerup", "click"]);
 
+const TOUCH_STARTS: ReadonlySet<string> = new Set(["touchstart", "pointerdown"]);
+
 const EVENT_TIMING_FLOOR_MS = 16;
 
 const SAME_TOUCH_MS = 1;
@@ -18,26 +20,35 @@ const EVENT_WATCH: EventTimingInit = {
 
 const touchEnds: number[] = [];
 
-function keepTouchEnds(entries: readonly Pick<PerformanceEntry, "name" | "startTime">[]): void {
-  for (const entry of entries) {
-    if (!TOUCH_ENDS.has(entry.name)) continue;
+const touchStarts: number[] = [];
 
-    if (!touchEnds.some((at) => Math.abs(at - entry.startTime) < SAME_TOUCH_MS)) {
-      touchEnds.push(entry.startTime);
+type TouchEntry = Pick<PerformanceEntry, "name" | "startTime">;
+
+function keepTouches(kept: number[], names: ReadonlySet<string>, entries: readonly TouchEntry[]) {
+  for (const entry of entries) {
+    if (!names.has(entry.name)) continue;
+
+    if (!kept.some((at) => Math.abs(at - entry.startTime) < SAME_TOUCH_MS)) {
+      kept.push(entry.startTime);
     }
   }
 
-  touchEnds.sort((left, right) => left - right);
+  kept.sort((left, right) => left - right);
 
-  if (touchEnds.length > KEPT_TOUCHES) touchEnds.splice(0, touchEnds.length - KEPT_TOUCHES);
+  if (kept.length > KEPT_TOUCHES) kept.splice(0, kept.length - KEPT_TOUCHES);
 }
 
-const touchWatch = new PerformanceObserver((list) => keepTouchEnds(list.getEntries()));
+function keepTouchTimes(entries: readonly TouchEntry[]): void {
+  keepTouches(touchEnds, TOUCH_ENDS, entries);
+  keepTouches(touchStarts, TOUCH_STARTS, entries);
+}
+
+const touchWatch = new PerformanceObserver((list) => keepTouchTimes(list.getEntries()));
 
 touchWatch.observe(EVENT_WATCH);
 
 export function keepTapEnd(at: number): void {
-  keepTouchEnds([{ name: "touchend", startTime: at }]);
+  keepTouchTimes([{ name: "touchend", startTime: at }]);
 }
 
 export function lastTapAt(): number | undefined {
@@ -45,7 +56,13 @@ export function lastTapAt(): number | undefined {
 }
 
 export function lastTouchBetween(from: number, to: number): number | undefined {
-  keepTouchEnds(touchWatch.takeRecords());
+  keepTouchTimes(touchWatch.takeRecords());
 
   return touchEnds.findLast((at) => at > from && at <= to);
+}
+
+export function lastPressInBetween(from: number, to: number): number | undefined {
+  keepTouchTimes(touchWatch.takeRecords());
+
+  return touchStarts.findLast((at) => at > from && at <= to);
 }
