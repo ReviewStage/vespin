@@ -8,7 +8,6 @@ env:
     when:
       true: ${BESIDE != 'true' && DIRECTION == 'UP'}
     commands:
-      - evalScript: ${output.scrollInClimbed = false}
       - repeat:
           times: 40
           while:
@@ -18,15 +17,22 @@ env:
                 start: "50%, 40%"
                 end: "50%, 65%"
                 duration: 1200
-            - evalScript: ${output.scrollInClimbed = true}
       - runFlow:
           when:
-            true: ${PARTIAL == 'true' && output.scrollInClimbed}
+            true: ${PARTIAL == 'true'}
+            visible: "Vertical scroll bar.*"
           commands:
-            - swipe:
-                start: "50%, 40%"
-                end: "50%, 55%"
-                duration: 1200
+            - repeat:
+                times: 3
+                while:
+                  notVisible:
+                    text: "${ELEMENT}"
+                    below: "Vertical scroll bar.*"
+                commands:
+                  - swipe:
+                      start: "50%, 40%"
+                      end: "50%, 55%"
+                      duration: 1200
       - runFlow:
           when:
             true: ${PARTIAL != 'true'}
