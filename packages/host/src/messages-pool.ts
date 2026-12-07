@@ -7,7 +7,9 @@ import {
 } from "@repo/features/messages-live";
 import {
   type EntityPool,
+  ephemeral,
   type HeldRows,
+  NOT_KEPT,
   type RowCollection,
   type RowKind,
   rowOf,
@@ -25,6 +27,7 @@ import {
   type SyncStanding,
   syncIdOf,
 } from "./live-follow.js";
+import { type HeldPins, PIN, pinsLanded } from "./message-pins.js";
 
 type MessagesRows = typeof MESSAGES_READ.rows.Type;
 
@@ -74,7 +77,7 @@ export interface MessagesSeal {
   readonly key: ThreadKey;
   readonly poll: boolean;
   readonly after: string | undefined;
-  readonly sync: string | undefined;
+  readonly sync: string;
 }
 
 export interface MessagesPoolDependencies {
@@ -89,6 +92,7 @@ export interface MessagesPool {
 interface Stood {
   readonly collection: RowCollection<PooledMessage, string>;
   readonly rows: HeldRows<PooledMessage>;
+  readonly pins: HeldPins;
   cursors: MessageCursors;
 }
 
@@ -239,13 +243,21 @@ function wholeLanding(
       const floor = floorOf(key, answered);
       const carried = new Set(answered.map((message) => message.id));
 
-      const gone = held.flatMap((message) =>
-        inThread(key, message) && message.seq >= floor && !carried.has(message.id)
-          ? [message.id]
-          : [],
+      const left = held.filter(
+        (message) => inThread(key, message) && message.seq >= floor && !carried.has(message.id),
       );
 
-      return { rows: answered, gone };
+      if (key.kind === THREAD_KEY.PINNED) {
+        const unpinned = left.map((message) => ({
+          ...message,
+          pinnedAt: null,
+          pinnedByName: null,
+        }));
+
+        return { rows: [...answered, ...unpinned], gone: [] };
+      }
+
+      return { rows: answered, gone: left.map((message) => message.id) };
     },
   );
 }
@@ -310,11 +322,35 @@ function landed(
     if (next !== undefined && next !== "") stood.cursors = cursorsWith(stood.cursors, key, next);
     const at = syncIdOf(standing);
 
+    yield* pinsLanded(stood.pins, {
+      agentId: key.kind === THREAD_KEY.ITEM ? undefined : key.agentId,
+      rows: landing.rows,
+      gone: landing.gone,
+      whole: whole && key.kind === THREAD_KEY.PINNED,
+    });
     yield* stood.rows.answer(landing.rows, {
       gone: landing.gone,
       ...(at === undefined ? undefined : { at }),
       cursor: stood.cursors,
     });
+  });
+}
+
+function refused(stood: Stood, key: ThreadKey): Effect.Effect<boolean> {
+  return Effect.gen(function* () {
+    const held = yield* readOnce(() => homeQuery(stood.collection, key));
+    const gone = held.map((message) => message.id);
+    stood.cursors = cursorsWith(stood.cursors, key, "");
+
+    yield* pinsLanded(stood.pins, {
+      agentId: key.kind === THREAD_KEY.ITEM ? undefined : key.agentId,
+      rows: [],
+      gone,
+      whole: false,
+    });
+    yield* stood.rows.answer([], { gone, cursor: stood.cursors });
+
+    return false;
   });
 }
 
@@ -330,8 +366,9 @@ export function messagesPool(
     const standing = turns.withPermits(1)(
       Effect.gen(function* () {
         const collection = yield* pool.collection(MESSAGE);
+        const pinned = yield* pool.collection(PIN);
 
-        if (stood?.collection === collection) return stood;
+        if (stood?.collection === collection && stood.pins.collection === pinned) return stood;
 
         const rows = yield* Scope.provide(scope)(
           pool.stand(MESSAGE, {
@@ -342,9 +379,19 @@ export function messagesPool(
           }),
         );
 
+        const pins = yield* Scope.provide(scope)(
+          pool.stand(PIN, {
+            redraw: () => Effect.void,
+            confirmation: () => undefined,
+            kept: ephemeral(NOT_KEPT.POOL),
+            owns: true,
+          }),
+        );
+
         stood = {
           collection,
           rows,
+          pins: { collection: pinned, rows: pins, turns: yield* Semaphore.make(1) },
           cursors: Option.getOrElse(decodeCursors(rows.stored), () => NO_CURSORS),
         };
 
@@ -357,23 +404,25 @@ export function messagesPool(
         Effect.gen(function* () {
           const held = yield* standing;
 
-          const sealed = (poll: boolean, after: string | undefined, sync: string | undefined) =>
+          const sealed = (poll: boolean, after: string | undefined, sync: string) =>
             dependencies.seal({ key, poll, after, sync });
 
           const first: FirstRead<MessagesAnswer> | LiveFailure = yield* firstRead(
-            sealed(false, undefined, cursorOf(held.cursors, key)),
+            sealed(false, undefined, cursorOf(held.cursors, key) ?? ""),
           );
 
-          if ("failure" in first) return first.gone !== true;
+          if ("failure" in first) return first.gone === true ? yield* refused(held, key) : true;
 
           return yield* followTakingRows(
-            { poll: (after, _cursor, sync) => sealed(true, after, sync) },
+            { poll: (after, _cursor, sync) => sealed(true, after, sync ?? "") },
             first,
             MESSAGES_READ.rows,
             (rows, said) => landed(held, key, rows, said),
           ).pipe(
             Effect.as(true),
-            Effect.catch((broken) => Effect.succeed(broken.reason !== LIVE_GONE)),
+            Effect.catch((broken) =>
+              broken.reason === LIVE_GONE ? refused(held, key) : Effect.succeed(true),
+            ),
           );
         }),
       );

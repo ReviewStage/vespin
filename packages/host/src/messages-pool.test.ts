@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { MESSAGES_READ, type MessageRow, THREAD_KEY } from "@repo/features/messages-live";
+import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type CollectionsStore, entityPool, type RowCollection, rowOf } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { createLiveQueryCollection, eq, isNull } from "@tanstack/db";
 import { Duration, Effect, Exit, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
+import { PIN } from "./message-pins.js";
 import {
   MESSAGE,
   type MessagesAnswer,
@@ -24,10 +25,7 @@ const AGENT = "manager-a";
 
 const TOP: ThreadKey = { kind: THREAD_KEY.CHAT, agentId: AGENT };
 
-const folder = Effect.acquireRelease(
-  Effect.sync(() => mkdtempSync(join(tmpdir(), "messages-pool-"))),
-  (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),
-);
+const folder = Effect.provide(temporaryDirectoryScoped("messages-pool-"), NodeFileSystem.layer);
 
 function message(id: string, seq: number, fields: Partial<MessageRow> = {}): MessageRow {
   return {
@@ -120,7 +118,10 @@ function scripted(file: string, key: ThreadKey) {
   return Effect.gen(function* () {
     const opened = yield* poolOn(file);
     const asked = yield* Queue.unbounded<MessagesSeal>();
-    const waiting = yield* Queue.unbounded<MessagesAnswer>();
+
+    const waiting = yield* Queue.unbounded<
+      MessagesAnswer | { readonly failure: string; readonly gone: true }
+    >();
 
     const scope = yield* Scope.make();
 
@@ -147,7 +148,9 @@ function scripted(file: string, key: ThreadKey) {
     const answered = (answer: Said) =>
       Effect.flatMap(sealed, (seal) => Effect.as(said(answer), seal));
 
-    return { pool: opened.pool, answered, said, sealed, close };
+    const refused = Queue.offer(waiting, { failure: "not-found", gone: true });
+
+    return { pool: opened.pool, answered, said, sealed, refused, close };
   });
 }
 
@@ -182,7 +185,7 @@ it.effect(
     Effect.gen(function* () {
       const file = join(yield* folder, "pool.sqlite");
       const first = yield* scripted(file, TOP);
-      assert.equal((yield* first.answered({ rows: OLD, next: "10" })).sync, undefined);
+      assert.equal((yield* first.answered({ rows: OLD, next: "10" })).sync, "");
       yield* first.sealed;
       yield* first.close;
 
@@ -227,7 +230,7 @@ it.effect(
 );
 
 it.effect(
-  "a delta lays a reply of the home beside the key, drops a deleted message, and a whole answer drops only what its window no longer holds",
+  "a delta lays a reply of the home beside the key, drops a deleted message, a whole answer drops only what its window no longer holds, and a refusal drops the home",
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "pool.sqlite");
@@ -254,6 +257,68 @@ it.effect(
       const afterWhole = yield* rowsOf(collection, TOP);
 
       assert.deepEqual(afterWhole.map(({ id }) => id).sort(), ["reply", "root"]);
+
+      yield* follow.refused;
+
+      const emptied: Effect.Effect<void> = Effect.flatMap(rowsOf(collection, TOP), (rows) =>
+        rows.length === 0
+          ? Effect.void
+          : Effect.andThen(TestClock.adjust(Duration.seconds(1)), emptied),
+      );
+
+      yield* emptied;
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "pins keep the 200 a Manager pinned last, and leave as their message is unpinned, which keeps the message",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const PINNED: ThreadKey = { kind: THREAD_KEY.PINNED, agentId: AGENT };
+
+      const pins = Array.from({ length: 200 }, (_, at) =>
+        message(`pinned-${at}`, at + 1, { pinnedAt: 1000 + at, pinnedByName: "A member" }),
+      );
+
+      const newest = message("newest", 500, { pinnedAt: 5000, pinnedByName: "A member" });
+      const newer = message("newer", 400, { pinnedAt: 4000, pinnedByName: "A member" });
+      const unpinned = { ...(pins[199] ?? newest), pinnedAt: null, pinnedByName: null };
+      const follow = yield* scripted(file, PINNED);
+      yield* follow.answered({ rows: pins, next: "10" });
+      yield* follow.answered({ rows: [newest, newer, unpinned], past: "10", next: "11" });
+      yield* follow.sealed;
+      const pinned = yield* follow.pool.collection(PIN);
+
+      const pinIds = Effect.gen(function* () {
+        const query = createLiveQueryCollection({
+          query: (q) => q.from({ pin: pinned }).where(({ pin }) => eq(pin.agentId, AGENT)),
+          startSync: true,
+          gcTime: 0,
+        });
+
+        yield* Effect.promise(() => query.preload());
+        const ids = query.toArray.map(({ id }) => id);
+        yield* Effect.promise(() => query.cleanup());
+
+        return ids;
+      });
+
+      const kept = yield* pinIds;
+
+      assert.equal(kept.length, 200);
+      assert.ok(kept.includes("newest") && kept.includes("newer"));
+      assert.ok(!kept.includes("pinned-0"));
+      assert.ok(!kept.includes("pinned-199"));
+
+      yield* follow.said({ rows: [newest], next: "12" });
+      yield* follow.sealed;
+      const messages = yield* rowsOf(yield* follow.pool.collection(MESSAGE), PINNED);
+      const left = messages.find(({ id }) => id === "newer");
+
+      assert.equal(left?.pinnedAt, null);
+      assert.ok(!(yield* pinIds).includes("newer"));
       yield* follow.close;
     }),
 );
