@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, PointerEventHandler, ReactNode, RefCallback } from "react";
 
-const TILE_COLUMN = "ui-tile-column flex min-h-0 flex-col items-center gap-section-gap";
+const TILE_COLUMN = "ui-tile-column flex min-h-0 flex-col items-center gap-block-gap";
 
 const TILE_COLUMN_LIST = "ui-tile-column-list";
 
