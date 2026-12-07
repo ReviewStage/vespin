@@ -169,7 +169,7 @@ export function ThreadReplies({
       <span className="flex min-w-0 flex-1 items-center gap-ui-8">
         <span className="flex min-w-0 shrink items-center gap-icon-gap-compact">
           <span className="ui-thread-replies-count flex-none font-ui-semibold text-accent-ink">
-            {count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count)}
+            {repliesWords(count)}
           </span>
           {mark === undefined ? null : (
             <span className="min-w-0 overflow-hidden whitespace-nowrap">
