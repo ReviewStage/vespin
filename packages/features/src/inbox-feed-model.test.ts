@@ -6,10 +6,12 @@ import {
   FEED_HANDLING,
   FEED_NEED,
   FEED_NOTHING_LAID,
+  FEED_SETTLE,
   type FeedManagerThread,
   type FeedNeed,
   type FeedTaskThread,
   feedEntryHandling,
+  feedEntryMark,
   feedEntryTitle,
   feedFresh,
   feedLay,
@@ -297,5 +299,38 @@ test("a Manager's card is titled by its first ask, else by its first message's f
   assert.deepEqual(
     [feedEntryTitle(managerThread([asked])), feedEntryTitle(managerThread([]))],
     ["A thread", "Two asks."],
+  );
+});
+
+test("a card's ring marks a no-ask thread done, resolves an ask, and offers nothing once settled", () => {
+  const unasked = taskThread([message("1", 10, false)]);
+  const asked = taskThread([ASK_MESSAGE, message("1", 10, false)]);
+  const settled = taskThread([message("1", 10, false)], { status: INBOX_STATUS.CLOSED });
+
+  const press = (entry: Parameters<typeof feedEntryMark>[0]) => {
+    const mark = feedEntryMark(entry, READER, 100);
+
+    return [
+      mark?.label,
+      mark?.settle?.kind,
+      mark?.settle?.kind === FEED_SETTLE.RESOLVE ? mark.settle.words : undefined,
+    ];
+  };
+
+  assert.deepEqual(
+    [
+      press(managerThread([])),
+      press(unasked),
+      press(asked),
+      press(managerThread([], 20)),
+      press(settled),
+    ],
+    [
+      ["Mark done", FEED_SETTLE.MARK_DONE, undefined],
+      ["Mark done", FEED_SETTLE.RESOLVE, "Marked done"],
+      ["Resolve", FEED_SETTLE.RESOLVE, undefined],
+      ["Done", undefined, undefined],
+      ["Done", undefined, undefined],
+    ],
   );
 });

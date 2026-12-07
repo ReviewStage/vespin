@@ -1,22 +1,17 @@
 import type { ManagerChatSending } from "@repo/features/agent-view";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
-import {
-  ANSWER_IN_THREAD,
-  askSummaryWords,
-  INBOX_BOX_WORDS,
-  RESOLVE,
-} from "@repo/features/inbox-ask-words";
+import { ANSWER_IN_THREAD, askSummaryWords, INBOX_BOX_WORDS } from "@repo/features/inbox-ask-words";
 import { INBOX_PREVIEW_TAIL, type InboxRow, inboxDigestThread } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
   FEED_ENTRY,
-  FEED_HANDLING_STATUS,
   FEED_NEED_WORDS,
+  FEED_SETTLE,
   type FeedManagerThread,
   type FeedTaskThread,
   type FeedThreadPlace,
-  feedEntryHandling,
+  feedEntryMark,
   feedEntryRead,
   feedEntryTitle,
   feedReminderMark,
@@ -44,12 +39,7 @@ import {
   knownAsk,
   readersItem,
 } from "@repo/features/inbox-list-model";
-import {
-  INBOX_STATUS,
-  type InboxAsk,
-  openAskOf,
-  recommendedLabels,
-} from "@repo/features/inbox-wire";
+import { type InboxAsk, openAskOf, recommendedLabels } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
@@ -324,21 +314,18 @@ interface FeedDoors {
   readonly shownReplies: ShownHolds;
   readonly shownLines: ShownHolds;
   readonly reminders: HeldReminders;
-  readonly settle: FeedSettle;
+  readonly settle: FeedSettleAction;
 }
 
-type FeedSettle = (entry: PhoneFeedEntry) => RowAction | undefined;
+type FeedSettleAction = (entry: PhoneFeedEntry) => RowAction | undefined;
 
 function feedStanding(entry: PhoneFeedEntry, doors: FeedDoors): FeedCardStanding | undefined {
-  const handling = feedEntryHandling(entry, doors.readerId, Date.now());
+  const mark = feedEntryMark(entry, doors.readerId, Date.now());
 
-  if (handling === undefined) return undefined;
-  const status = FEED_HANDLING_STATUS[handling.handling];
+  if (mark === undefined) return undefined;
+  const { status, label, settled } = mark;
 
-  if ("settled" in handling) return { status, label: handling.settled, settled: handling.settled };
-  const settle = doors.settle(entry);
-
-  return { status, label: settle?.label ?? RESOLVE, onPress: settle?.onPress };
+  return { status, label, settled, onPress: doors.settle(entry)?.onPress };
 }
 
 function lettingGo<Action extends { readonly onPress: () => void }>(
@@ -1245,10 +1232,6 @@ function AgentFailedCard({
   );
 }
 
-function openItemsOf(entry: PhoneFeedEntry): readonly InboxRow[] {
-  return itemsOf(entry).filter((item) => item.status === INBOX_STATUS.OPEN);
-}
-
 function itemsOf(entry: PhoneFeedEntry): readonly InboxRow[] {
   return feedEntryRead(entry).items;
 }
@@ -1282,7 +1265,7 @@ function useMarkAgent(): (marked: MarkAgent) => void {
   );
 }
 
-function useFeedSettle(readerId: string | undefined): FeedSettle {
+function useFeedSettle(readerId: string | undefined): FeedSettleAction {
   const acts = useInboxActs();
   const hostActs = useHostActs();
   const write = useWrite();
@@ -1290,20 +1273,21 @@ function useFeedSettle(readerId: string | undefined): FeedSettle {
 
   return useCallback(
     (entry: PhoneFeedEntry) => {
-      const handling = feedEntryHandling(entry, readerId, Date.now());
+      const mark = feedEntryMark(entry, readerId, Date.now());
 
-      if (handling === undefined || "settled" in handling) return undefined;
-      const settle = { symbol: GLYPH.RESOLVED, tone: ROW_ACTION_TONE.DONE };
+      if (mark?.settle === undefined) return undefined;
+      const { label, settle } = mark;
+      const action = { label, symbol: GLYPH.RESOLVED, tone: ROW_ACTION_TONE.DONE };
 
-      if (entry.kind === FEED_ENTRY.MANAGER_THREAD && entry.asks.length === 0) {
+      if (settle.kind === FEED_SETTLE.MARK_DONE) {
+        if (entry.kind !== FEED_ENTRY.MANAGER_THREAD) return undefined;
         const { agentId, rootId } = entry.thread;
 
         const send = () =>
           hostActs[ACT_KIND.AGENTS_DONE_THREAD]({ agentId, thread: rootId, done: true });
 
         return {
-          ...settle,
-          label: INBOX_FEED_WORDS.MARK_DONE,
+          ...action,
           onPress: () => {
             if (entry.unread) markAgent({ agentId, readMark: READ_MARK.READ, thread: rootId });
             void write(send, {
@@ -1315,22 +1299,20 @@ function useFeedSettle(readerId: string | undefined): FeedSettle {
         };
       }
 
-      const open = openItemsOf(entry);
-      const [only] = open;
-
-      if (only === undefined) return undefined;
+      const { items } = settle;
+      const [only] = items;
 
       return {
-        ...settle,
-        label: RESOLVE,
-        onPress: () => (open.length === 1 ? acts.resolve(only) : acts.resolveMany(open)),
+        ...action,
+        onPress: () =>
+          items.length === 1 && only !== undefined ? acts.resolve(only) : acts.resolveMany(items),
       };
     },
     [readerId, acts, hostActs, write, markAgent],
   );
 }
 
-function useFeedSwipes(settle: FeedSettle): (entry: PhoneFeedEntry) => FeedSwipes {
+function useFeedSwipes(settle: FeedSettleAction): (entry: PhoneFeedEntry) => FeedSwipes {
   const acts = useInboxActs();
   const markAgent = useMarkAgent();
 

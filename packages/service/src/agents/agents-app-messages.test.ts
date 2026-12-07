@@ -1127,13 +1127,16 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           yield* done(owner, true),
         );
 
-        yield* markThreadDone(
+        const stale = yield* markThreadDone(
           owner,
           { agentId: agent.id, kind: THREAD_KIND.MANAGER_CHAT, threadId: release },
           new Date(0),
         );
 
-        assert.deepEqual([again.txid, yield* doneMarks(owner)], [undefined, [repliedAt]]);
+        assert.deepEqual(
+          [again.txid, stale.doneThrough?.getTime(), yield* doneMarks(owner)],
+          [undefined, repliedAt, [repliedAt]],
+        );
 
         yield* done(owner, false);
 

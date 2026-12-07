@@ -1793,6 +1793,7 @@ function composed(
     send: (input: Input, key: string | undefined) => Effect.Effect<Answer>,
     took: (answer: Answer) => boolean,
     elsewhere: Answer,
+    takenAs: (input: Input, answer: Answer) => ThreadsChange = change,
   ) =>
     declaredWrite(
       dependencies.pool,
@@ -1813,7 +1814,7 @@ function composed(
                 send(input, key),
                 (answer): Effect.Effect<Written<ThreadsChange, Answer> | Refused<Answer>> =>
                   took(answer)
-                    ? Effect.as(managerThreads.taken(askedAs, change(input)), {
+                    ? Effect.as(managerThreads.taken(askedAs, takenAs(input, answer)), {
                         answer,
                         txid: undefined,
                         carried: managerThreads.carried,
@@ -1864,6 +1865,8 @@ function composed(
       ({ agentId, thread, done }, key) => asked(client.doneThread(agentId, thread, done, key)),
       (answer) => "thread" in answer,
       { failure: AGENT_CALL_FAILURE.UNANSWERED },
+      (press, answer) =>
+        threadDoneChange("doneThrough" in answer ? { ...press, kept: answer.doneThrough } : press),
     ),
     reacted: threadWrite<ManagerChatReactParams, ManagerChatReactAnswerView>(
       ({ messageId }) => messageId,

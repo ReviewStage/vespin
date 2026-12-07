@@ -272,12 +272,28 @@ export function clearThreadReminder(
   return Effect.map(clearReminder(threadRequest(userId, thread)), txidOf);
 }
 
+export interface ThreadDoneKept {
+  readonly doneThrough: Date | null;
+  readonly txid?: string | undefined;
+}
+
 export function markThreadDone(
   userId: string,
   thread: ThreadRef,
   through: Date | null,
-): AgentStoreEffect<string | undefined> {
-  return Effect.map(setDone({ ...threadRequest(userId, thread), through }), txidOf);
+): AgentStoreEffect<ThreadDoneKept> {
+  return Effect.flatMap(setDone({ ...threadRequest(userId, thread), through }), (rows) => {
+    const txid = txidOf(rows);
+
+    if (txid !== undefined) return Effect.succeed({ doneThrough: through, txid });
+
+    return Effect.map(
+      readThreadMarks(userId, thread.kind, [
+        { agentId: thread.agentId, threadId: thread.threadId },
+      ]),
+      ([kept]) => ({ doneThrough: kept?.doneThrough ?? null }),
+    );
+  });
 }
 
 export function readThreadMarks(

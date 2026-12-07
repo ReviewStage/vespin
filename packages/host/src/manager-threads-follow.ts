@@ -50,6 +50,7 @@ export interface ThreadDonePress {
   readonly agentId: string;
   readonly thread: string;
   readonly done: boolean;
+  readonly kept?: number | null | undefined;
 }
 
 export interface ThreadReminderPress {
@@ -393,7 +394,7 @@ export function threadDoneChange(press: ThreadDonePress): ThreadsChange {
   return (page) =>
     withThread(page, press.agentId, press.thread, (held) => ({
       ...held,
-      doneThrough: press.done ? held.lastActivityAt : null,
+      doneThrough: press.kept !== undefined ? press.kept : press.done ? held.lastActivityAt : null,
     }));
 }
 
