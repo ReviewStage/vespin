@@ -185,6 +185,7 @@ import {
   descriptionCommentReads,
 } from "./description-comment-reads.js";
 import { descriptionCommentWrites } from "./description-comment-writes.js";
+import { descriptionWrites } from "./description-writes.js";
 import { droppedRowsCount } from "./dropped-rows.js";
 import { lateService } from "./effect/kernel.js";
 import { fixtureNewestPage, fixturePage } from "./fixture-stage.js";
@@ -1238,6 +1239,30 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   });
 
   const editWaits = yield* FiberMap.make<string>();
+
+  const descriptionWritten = descriptionWrites({
+    edit: (taskId, edit, key) =>
+      gate()
+        ? serial(served(client.edit(taskId, edit, key)))
+        : Effect.succeed({ ok: false, failure: TASK_CALL_FAILURE.UNANSWERED }),
+    reread: (taskId) =>
+      Effect.map(served(client.open(taskId)), (opened) => (opened.ok ? opened.answer : undefined)),
+    saved: (task, txid) =>
+      Effect.suspend(() => {
+        const held = takeAnswered(task);
+
+        return Effect.asVoid(
+          FiberMap.run(
+            editWaits,
+            task.id,
+            Effect.all(
+              [documents.confirmed(task.id, txid), heldOverList(held.taskId, held.fields, txid)],
+              { concurrency: "unbounded" },
+            ),
+          ),
+        );
+      }),
+  });
 
   function withoutAssignee<T extends { readonly assignee?: unknown; readonly manager?: unknown }>(
     standing: T,
@@ -3082,43 +3107,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           reach: relationReachOf(read.taskId, read.relation.taskId),
         })),
     }),
-    TASKS_EDIT: ({ taskId, edit }) =>
-      Effect.gen(function* () {
-        if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };
-
-        const edited = yield* serial(
-          Effect.gen(function* () {
-            const written = yield* served(client.edit(taskId, edit));
-
-            if (!written.ok) return { answer: { failure: written.failure } };
-            const answer = written.answer;
-
-            if ("conflict" in answer) return { answer: { conflict: answer.conflict } };
-
-            if ("refused" in answer) return { answer: { failure: answer.refused } };
-
-            return {
-              answer: { saved: true } as const,
-              held: takeAnswered(answer.task),
-              txid: answer.txid,
-            };
-          }),
-        );
-
-        if (edited.held !== undefined) {
-          const { held, txid } = edited;
-          yield* FiberMap.run(
-            editWaits,
-            taskId,
-            Effect.all(
-              [documents.confirmed(taskId, txid), heldOverList(held.taskId, held.fields, txid)],
-              { concurrency: "unbounded" },
-            ),
-          );
-        }
-
-        return edited.answer;
-      }),
+    TASKS_EDIT: declaredWrite(dependencies.pool, descriptionWritten.edited),
   };
 
   const methods: HostMethodTable = {
@@ -3229,6 +3218,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     queueable: [
       anyWrite(started),
       anyWrite(renamed),
+      anyWrite(descriptionWritten.edited),
       anyWrite(stood),
       anyWrite(pinned),
       anyWrite(sidebarWritten.pinned),
