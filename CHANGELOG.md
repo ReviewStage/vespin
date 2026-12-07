@@ -85,6 +85,8 @@ window the outline moves into a Sections button in the toolbar.
 [#13141](https://github.com/ReviewStage/vespin/pull/13141),
 [#13145](https://github.com/ReviewStage/vespin/pull/13145)
 
+![The Teammate invitations task's description, scrolled to its Approach section. In the margin beside it, the outline lists Context, Goal, Approach, Interfaces, Alternatives, Hard parts, Not doing, Testing, Open questions, and Assumptions. Approach is unfolded, and Sending an invite is marked as the section being read, above Accepting an invite](apps/web/public/changelog/0.55.0/an-outline-for-every-task-description.png)
+
 ### Improvements
 
 - Your answers to an agent's questions now show just what you picked,
