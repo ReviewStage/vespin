@@ -14,7 +14,7 @@ import { Effect, Schema, Scope, Semaphore } from "effect";
 import type { HeldKeeping, HeldKept } from "./held-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
-export const TASK_RECORD: RowKind<Task, never> = {
+const TASK_RECORD: RowKind<Task, never> = {
   key: (task) => task.id,
   stored: SWITCHED_STORED.TASK_RECORD,
   indexed: [(task) => task.id],
