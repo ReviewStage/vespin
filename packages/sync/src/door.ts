@@ -52,6 +52,10 @@ export function declaredWrite<
   steps: {
     readonly read?: (input: Input) => Effect.Effect<WriteInput, ReadRefusal>;
     readonly answered?: (answer: Answer) => Effect.Effect<Output, AnswerRefusal>;
+    readonly within?: (
+      input: Input,
+      write: Effect.Effect<Output, ReadRefusal | AnswerRefusal>,
+    ) => Effect.Effect<Output, ReadRefusal | AnswerRefusal>;
   } = {},
 ): DeclaredHandler<(input: Input) => Effect.Effect<Output, ReadRefusal | AnswerRefusal>> {
   // SAFETY: with no `read`, `Input` is the write's own input, by its default.
@@ -61,10 +65,15 @@ export function declaredWrite<
   const answered =
     steps.answered ?? ((answer: Answer) => Effect.succeed(answer as Answer & Output));
 
+  const within = steps.within ?? ((_input: Input, write) => write);
+
   const handler = (input: Input) =>
-    read(input).pipe(
-      Effect.flatMap((written) => pool.write(declaration, written)),
-      Effect.flatMap(answered),
+    within(
+      input,
+      read(input).pipe(
+        Effect.flatMap((written) => pool.write(declaration, written)),
+        Effect.flatMap(answered),
+      ),
     );
 
   // SAFETY: the brand is a type no value carries, and it is given only here, in `declaredMethod`, and in `declaredEither`, each to a handler built from a write declaration or choosing among two.

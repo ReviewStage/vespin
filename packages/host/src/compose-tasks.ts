@@ -245,6 +245,7 @@ import { PLAN, type TaskListCollections, taskListCollections } from "./task-list
 import { followTaskList } from "./task-list-follow.js";
 import { type TaskListDrawn, type TaskListMoved, taskListMoved } from "./task-list-moved.js";
 import type { PlanRow } from "./task-list-rows.js";
+import { TASK_RECORD } from "./task-record-kept.js";
 import type { WindowFocus } from "./window-focus.js";
 import { followSidebarRows } from "./workspaces-follow.js";
 
@@ -1239,6 +1240,44 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   });
 
   const editWaits = yield* FiberMap.make<string>();
+
+  function drawLaid(taskId: string): void {
+    const laid = dependencies.pool.row(TASK_RECORD, taskId);
+
+    if (laid === undefined) return;
+    documents.written(taskId, (held) =>
+      held === undefined || held.description === laid.description
+        ? held
+        : { ...held, description: laid.description },
+    );
+  }
+
+  function drawnWhileWritten<Answer, Refusal>(
+    taskId: string,
+    write: Effect.Effect<Answer, Refusal>,
+  ): Effect.Effect<Answer, Refusal> {
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const held = documents.heldTask(taskId);
+
+        if (held === undefined) return yield* write;
+
+        const rows = yield* dependencies.pool.stand(TASK_RECORD, {
+          redraw: (keys) =>
+            Effect.sync(() => (keys.includes(taskId) ? drawLaid(taskId) : undefined)),
+          confirmation: () => undefined,
+          kept: ephemeral(NOT_KEPT.POOL),
+          owns: true,
+        });
+
+        if (dependencies.pool.row(TASK_RECORD, taskId) === undefined) {
+          yield* rows.answer([held], { gone: [] });
+        }
+
+        return yield* write;
+      }),
+    );
+  }
 
   const descriptionWritten = descriptionWrites({
     edit: (taskId, edit, key) =>
@@ -3107,7 +3146,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           reach: relationReachOf(read.taskId, read.relation.taskId),
         })),
     }),
-    TASKS_EDIT: declaredWrite(dependencies.pool, descriptionWritten.edited),
+    TASKS_EDIT: declaredWrite(dependencies.pool, descriptionWritten.edited, {
+      within: ({ taskId }, write) => drawnWhileWritten(taskId, write),
+    }),
   };
 
   const methods: HostMethodTable = {
