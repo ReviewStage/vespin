@@ -79,9 +79,13 @@ function ownTopics(table: SyncTable, record: Record): readonly string[] {
   ];
 }
 
-function lookupTopics(lookup: SyncTableLookup, record: Record): string {
+function lookedUp(
+  lookup: SyncTableLookup,
+  topics: readonly SyncColumnTopic[],
+  record: Record,
+): string {
   const parent = quoteIdentifier(lookup.table);
-  const pairs = lookup.topics.map((topic) => `(${topicJson(topic, parent)})`).join(", ");
+  const pairs = topics.map((topic) => `(${topicJson(topic, parent)})`).join(", ");
 
   return [
     "sync_topics := sync_topics || coalesce((",
@@ -92,12 +96,29 @@ function lookupTopics(lookup: SyncTableLookup, record: Record): string {
   ].join("\n");
 }
 
+function lookupChanged(lookup: SyncTableLookup, topic: SyncColumnTopic): string {
+  return ["TG_OP <> 'UPDATE'", ...[lookup.by, ...topic.changes].map(distinct)].join(" OR ");
+}
+
+function lookupTopics(lookup: SyncTableLookup, record: Record): readonly string[] {
+  const written = lookup.topics.filter((topic) => topic.on === TOPIC_ON.WRITE);
+  const changed = lookup.topics.filter((topic) => topic.on === TOPIC_ON.CHANGE);
+
+  return [
+    ...(written.length === 0 ? [] : [lookedUp(lookup, written, record)]),
+    ...changed.map(
+      (topic) =>
+        `IF ${lookupChanged(lookup, topic)} THEN\n\t\t\t${lookedUp(lookup, [topic], record).replaceAll("\n", "\n\t")}\n\t\tEND IF;`,
+    ),
+  ];
+}
+
 function recordBlock(table: SyncTable, record: Record): string {
   const absentOn = record === RECORD.OLD ? "INSERT" : "DELETE";
 
   const statements = [
     ...ownTopics(table, record),
-    ...table.lookups.map((lookup) => lookupTopics(lookup, record)),
+    ...table.lookups.flatMap((lookup) => lookupTopics(lookup, record)),
   ];
 
   return [

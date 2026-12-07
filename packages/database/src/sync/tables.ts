@@ -213,9 +213,17 @@ export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
       through: agentTable,
       key: agentTable.id,
       by: managerChatReaction.agentId,
-      topics: [{ kind: TOPIC.WORKSPACE_MANAGER_CHATS, column: agentTable.organizationId }],
+      topics: [
+        {
+          kind: TOPIC.WORKSPACE_MANAGER_CHATS,
+          column: agentTable.organizationId,
+          on: TOPIC_ON.CHANGE,
+        },
+      ],
     },
   ],
+  log: LOG.ROWS,
+  logKey: [managerChatReaction.agentId, managerChatReaction.messageId],
 });
 
 export const managerChatPinSync = defineSyncTable(managerChatPin, {
@@ -225,7 +233,13 @@ export const managerChatPinSync = defineSyncTable(managerChatPin, {
       through: agentTable,
       key: agentTable.id,
       by: managerChatPin.agentId,
-      topics: [{ kind: TOPIC.WORKSPACE_MANAGER_CHATS, column: agentTable.organizationId }],
+      topics: [
+        {
+          kind: TOPIC.WORKSPACE_MANAGER_CHATS,
+          column: agentTable.organizationId,
+          on: TOPIC_ON.CHANGE,
+        },
+      ],
     },
   ],
   log: LOG.ROWS,
@@ -507,12 +521,37 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
       through: agentTable,
       key: agentTable.id,
       by: inboxMessage.agentId,
-      topics: [{ kind: TOPIC.WORKSPACE_MANAGER_CHATS, column: agentTable.organizationId }],
+      topics: [
+        {
+          kind: TOPIC.WORKSPACE_MANAGER_CHATS,
+          column: agentTable.organizationId,
+          on: TOPIC_ON.CHANGE,
+          changes: [
+            inboxMessage.itemId,
+            inboxMessage.chatId,
+            inboxMessage.seq,
+            inboxMessage.threadRoot,
+            inboxMessage.broadcast,
+            inboxMessage.attachments,
+            inboxMessage.ask,
+            inboxMessage.answers,
+            inboxMessage.editedAt,
+          ],
+        },
+      ],
     },
   ],
   ignore: [inboxMessage.slackDm],
   log: LOG.ROWS,
-  logUpdatesOf: [inboxMessage.itemId, inboxMessage.ask, inboxMessage.editedAt],
+  logUpdatesOf: [
+    inboxMessage.itemId,
+    inboxMessage.chatId,
+    inboxMessage.seq,
+    inboxMessage.threadRoot,
+    inboxMessage.ask,
+    inboxMessage.answers,
+    inboxMessage.editedAt,
+  ],
 });
 
 export const inboxItemReadSync = defineSyncTable(inboxItemRead, {

@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { timestamptz } from "../../schemas/_helpers.js";
-import { expectTopicsFire, getTestDB, installSyncTables, syncDrift } from "../../testing/index.js";
+import {
+  expectTopicsFire,
+  getTestDB,
+  installSyncTables,
+  openAccount,
+  openManagerAgent,
+  openWorkspace,
+  syncDrift,
+} from "../../testing/index.js";
 import { TOPIC } from "../notification.js";
 import { defineSyncTable, TOPIC_ON } from "../sync-table.js";
 import { SYNC_TABLES } from "../tables.js";
@@ -192,5 +201,69 @@ it.layer(changeProbeDB)("a topic that fires on a change", (it) => {
         [],
       );
     }),
+  );
+});
+
+const loggedRows = (table: string, txids: readonly string[]) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) =>
+      sql<{
+        key: unknown;
+      }>`select key from sync_log where table_name = ${table} and txid::text in ${sql.in(txids)}`,
+  );
+
+it.layer(getTestDB())("a Manager chat's capture", (it) => {
+  it.effect(
+    "wakes the workspace's Manager chats on a message, a reaction, and a pin, logs each reaction and pin, and stays silent on a voice line's growth",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const owner = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        const { id: agentId } = yield* openManagerAgent(owner, workspaceId);
+        const agent = [TOPIC.AGENT, agentId] as const;
+        const chats = [TOPIC.WORKSPACE_MANAGER_CHATS, workspaceId] as const;
+        const messageKey = { agent_id: agentId, message_id: "a1a1a1a1" };
+
+        yield* expectTopicsFire(
+          sql`insert into inbox_message (author, text, agent_id, chat_id, author_name, client_key, created_at) values ('agent', 'Cutting', ${agentId}, 'a1a1a1a1', 'Release manager', ${randomUUID()}, now())`,
+          [agent, chats],
+        );
+
+        yield* expectTopicsFire(
+          sql`update inbox_message set text = 'Cutting the release' where agent_id = ${agentId} and chat_id = 'a1a1a1a1'`,
+          [agent],
+        );
+
+        const reacted = yield* expectTopicsFire(
+          sql`insert into manager_chat_reaction (agent_id, message_id, reactor_kind, kind, emoji, created_at) values (${agentId}, 'a1a1a1a1', ${MANAGER_CHAT_AUTHOR.AGENT}, 'eyes', '👀', now())`,
+          [agent, chats],
+        );
+
+        const unreacted = yield* expectTopicsFire(
+          sql`delete from manager_chat_reaction where agent_id = ${agentId}`,
+          [agent, chats],
+        );
+
+        const pinned = yield* expectTopicsFire(
+          sql`insert into manager_chat_pin (agent_id, message_id, pinned_by_kind, pinned_at) values (${agentId}, 'a1a1a1a1', ${MANAGER_CHAT_AUTHOR.AGENT}, now())`,
+          [agent, chats],
+        );
+
+        const unpinned = yield* expectTopicsFire(
+          sql`delete from manager_chat_pin where agent_id = ${agentId}`,
+          [agent, chats],
+        );
+
+        for (const [table, write] of [
+          ["manager_chat_reaction", reacted],
+          ["manager_chat_reaction", unreacted],
+          ["manager_chat_pin", pinned],
+          ["manager_chat_pin", unpinned],
+        ] as const) {
+          assert.deepEqual(yield* loggedRows(table, write.txids), [{ key: [messageKey] }]);
+        }
+      }),
   );
 });
