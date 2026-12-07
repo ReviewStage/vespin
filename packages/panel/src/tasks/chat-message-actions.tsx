@@ -164,7 +164,7 @@ export function useMessageActions({
       present(workItem),
     ].filter((group) => group.length > 0);
 
-  const moreItems = [...present(pin), ...linkItems, ...present(readItem)];
+  const moreItems = [...linkItems, ...present(readItem)];
 
   const offered =
     leading.some((group) => group.length > 0) ||
@@ -180,6 +180,7 @@ export function useMessageActions({
       ["copy", copyItem],
       ["work", workItem],
       ["edit", editItem],
+      ["pin", pin],
     ] as const
   ).flatMap(([key, item]) => (item === undefined ? [] : [{ key, item }]));
 
