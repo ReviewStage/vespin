@@ -1,5 +1,3 @@
-import { CHAT_STAMP_MARK, type ChatStampMark } from "@repo/features/manager-chat-ask";
-
 const RUN_REACH_MS = 5 * 60 * 1000;
 
 type Grouped = {
@@ -11,7 +9,7 @@ type Grouped = {
   readonly at: number;
   readonly pending?: boolean | undefined;
   readonly after?: readonly unknown[] | undefined;
-  readonly stamp?: { readonly mark?: ChatStampMark } | undefined;
+  readonly settles?: string | undefined;
 };
 
 function sameWriter(last: Grouped["writer"], next: Grouped["writer"]): boolean {
@@ -25,7 +23,7 @@ function sameWriter(last: Grouped["writer"], next: Grouped["writer"]): boolean {
 function joins(last: Grouped, next: Grouped): boolean {
   if ((last.after?.length ?? 0) > 0) return false;
 
-  if (next.stamp?.mark === CHAT_STAMP_MARK.WITHDREW) return false;
+  if (last.settles !== undefined || next.settles !== undefined) return false;
 
   if ((last.pending === true) !== (next.pending === true)) return false;
 

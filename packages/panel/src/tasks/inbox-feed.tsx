@@ -72,8 +72,11 @@ import {
   chatAskOf,
   chatAsksByMessage,
   chatLineAnswer,
+  chatLineSettled,
   chatThreadAsk,
   chatThreadLinesWithQuiet,
+  SETTLED_SAID,
+  type SettledSaid,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { type ChatRunMark, chatRunOpens, inboxRunMark } from "@repo/features/manager-chat-view";
@@ -656,6 +659,7 @@ function ItemMessage({
   onMarkUnread,
   reminding,
   continues,
+  settled,
 }: {
   item: InboxItem;
   line: ItemLine;
@@ -668,6 +672,7 @@ function ItemMessage({
   onMarkUnread: () => void;
   reminding: (messageId: string) => MessageReminding;
   continues: boolean;
+  settled: SettledSaid | undefined;
 }): ReactNode {
   if (line.kind !== ITEM_LINE.HELD) {
     const held: HeldReply =
@@ -696,6 +701,7 @@ function ItemMessage({
       onView={onView}
       onMarkUnread={onMarkUnread}
       continues={continues}
+      settled={settled}
       {...reminding(line.message.id)}
     />
   );
@@ -1097,17 +1103,29 @@ function TaskThreadBody({
     return after;
   }, [resolves, drawnThread]);
 
+  const withdrawNotes = useMemo(
+    () =>
+      new Set(
+        (quiet ?? []).flatMap(({ note }) =>
+          note !== undefined && drawnThread.some((each) => each.id === note.id) ? [note.id] : [],
+        ),
+      ),
+    [quiet, drawnThread],
+  );
+
   const quietAfter = useMemo(() => {
     const after = new Map<string, ChatAskQuiet[]>();
 
     for (const event of quiet ?? []) {
+      if (event.note !== undefined && withdrawNotes.has(event.note.id)) continue;
+
       const stands = drawnThread.findLast((each) => each.createdAt <= event.at) ?? drawnThread[0];
 
       if (stands !== undefined) after.set(stands.id, [...(after.get(stands.id) ?? []), event]);
     }
 
     return after;
-  }, [quiet, drawnThread]);
+  }, [quiet, drawnThread, withdrawNotes]);
 
   const [root, ...replies] = drawnThread;
   const latest = useShownReplies(row.id, item !== undefined && boxed, replies, false);
@@ -1175,7 +1193,9 @@ function TaskThreadBody({
   };
 
   const afterwards = (each: InboxMessage) =>
-    resolvedAfter.has(each.id) || quietAfter.has(each.id) ? [RUN_BREAK] : [];
+    resolvedAfter.has(each.id) || quietAfter.has(each.id) || withdrawNotes.has(each.id)
+      ? [RUN_BREAK]
+      : [];
 
   const continuing = continuingKeys([
     ...(root === undefined
@@ -1212,6 +1232,11 @@ function TaskThreadBody({
         onView={onView}
         onMarkUnread={markUnread}
         continues={continuing.has(key)}
+        settled={
+          line.kind === ITEM_LINE.HELD && withdrawNotes.has(line.message.id)
+            ? SETTLED_SAID.WITHDREW
+            : undefined
+        }
         reminding={(messageId) =>
           withHeld(
             messageReminding(messageId, standing, remindOn, onRemoveDue),
@@ -1785,13 +1810,13 @@ function ManagerThreadCard({
     cardLines.flatMap((each) => {
       if (each.kind !== CHAT_THREAD_LINE.CHAT) return [RUN_BREAK];
       const at = replyAt.get(each.message.id);
+      const broken = (at === 0 && earlier > 0) || (at !== undefined && at === newAt);
 
-      const broken =
-        (at === 0 && earlier > 0) ||
-        (at !== undefined && at === newAt) ||
-        each.withdraw !== undefined;
-
-      return [...(broken ? [RUN_BREAK] : []), { key: each.message.id, mark: each.message }];
+      return [
+        ...(broken ? [RUN_BREAK] : []),
+        { key: each.message.id, mark: each.message },
+        ...(chatLineSettled(each) === undefined ? [] : [RUN_BREAK]),
+      ];
     }),
   );
 

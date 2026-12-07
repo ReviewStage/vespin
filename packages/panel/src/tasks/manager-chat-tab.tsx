@@ -30,6 +30,7 @@ import {
   chatAsksByMessage,
   chatLineAnswer,
   chatLineOpens,
+  chatLineSettled,
   chatThreadAsk,
   chatThreadLinesWithQuiet,
 } from "@repo/features/manager-chat-ask";
@@ -381,6 +382,7 @@ function ManagerMessage({
             sentAt={message.createdAt}
             mark={slackMarkOf(message)}
             continues={!place.opens}
+            settled={chatLineSettled(line)}
             open={thread.open}
             reminded={reminded}
             remindedAt={remindedAt}
@@ -518,6 +520,7 @@ function PersonMessageRow({
         sentAt={message.createdAt}
         mark={slackMarkOf(message)}
         continues={!place.opens}
+        settled={chatLineSettled(line)}
         open={thread.open}
         reminded={reminded}
         remindedAt={remindedAt}

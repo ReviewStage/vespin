@@ -1,3 +1,4 @@
+import { SETTLED_SAID } from "@repo/features/manager-chat-ask";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import {
   AVATAR_SIZE,
@@ -300,6 +301,45 @@ function Messages(): React.JSX.Element {
             at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
           >
             <Text>Let me look at the changelog first.</Text>
+          </ChannelMessage>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="channel-message-settled"
+        title="A resolve and a withdraw as their writer's line: what they did muted after the name, the note under it, and never a run's continuation; a bare resolve and one with a note"
+      >
+        <div className="catalog-frame">
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+          >
+            <Text>Should I cut the tag tonight?</Text>
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            settled={SETTLED_SAID.WITHDREW}
+            continues
+          >
+            <Text>The changelog landed on its own, so the tag can wait.</Text>
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
+            name="Ada Lovelace"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            settled={SETTLED_SAID.RESOLVED}
+          >
+            {null}
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={<Avatar name="Grace Hopper" size={AVATAR_SIZE.CARD} decorative />}
+            name="Grace Hopper"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            settled={SETTLED_SAID.RESOLVED}
+          >
+            <Text>Covered in standup; no tag this week.</Text>
           </ChannelMessage>
         </div>
       </CatalogSection>
