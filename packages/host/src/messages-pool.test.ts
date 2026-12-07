@@ -459,7 +459,7 @@ it.effect(
         "10",
       );
 
-      const cut = yield* drawn((ids) => ids.includes("m-150"));
+      const cut = yield* drawn((ids) => ids.includes("m-150") && ids.includes("m-100"));
       assert.equal(cut.length, 52);
       assert.ok(cut.includes("m-1") && !cut.includes("m-10"));
 
