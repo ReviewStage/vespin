@@ -22,17 +22,21 @@ appId: dev.vespin.ios
     timeout: 60000
 - waitForAnimationToEnd:
     timeout: 5000
-- extendedWaitUntil:
-    visible:
-      id: "dock-ask"
-    timeout: 10000
-- assertNotVisible: "Monday morning, Recommended.*"
-- assertVisible: "Add a note"
-- takeScreenshot: ask-scroll-away
-- tapOn:
-    id: "dock-ask"
-- waitForAnimationToEnd:
-    timeout: 5000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "dock-ask"
+          timeout: 10000
+      - assertNotVisible: "Monday morning, Recommended.*"
+      - assertVisible: "Add a note"
+      - takeScreenshot: ask-scroll-away
+      - tapOn:
+          id: "dock-ask"
+      - waitForAnimationToEnd:
+          timeout: 5000
 - extendedWaitUntil:
     visible: "Monday morning, Recommended.*"
     timeout: 5000
@@ -40,6 +44,7 @@ appId: dev.vespin.ios
     notVisible:
       id: "dock-ask"
     timeout: 5000
+- assertVisible: "Add a note"
 - takeScreenshot: ask-scroll-back
 - tapOn: "Monday morning, Recommended.*"
 - assertVisible:
