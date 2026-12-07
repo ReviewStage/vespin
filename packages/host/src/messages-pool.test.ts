@@ -118,6 +118,7 @@ function scripted(file: string, key: ThreadKey) {
   return Effect.gen(function* () {
     const opened = yield* poolOn(file);
     const asked = yield* Queue.unbounded<MessagesSeal>();
+
     const waiting = yield* Queue.unbounded<
       MessagesAnswer | { readonly failure: string; readonly gone: true }
     >();
