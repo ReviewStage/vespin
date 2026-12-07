@@ -26,7 +26,7 @@ import {
   TASK_BROWSER_TABS_READ,
 } from "@repo/features/browser-tabs-live";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
-import { sameFailureFacts } from "@repo/features/failure-facts";
+import { refusedFacts, sameFailureFacts } from "@repo/features/failure-facts";
 import {
   type GitHubRepositoriesAnswer,
   githubRepositoriesAnswerSchema,
@@ -996,7 +996,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
       if ("failure" in first && first.failure === TASK_CALL_FAILURE.NOT_FOUND) {
         historiesAnswered.delete(taskId);
-        answers.refused();
+        answers.refused(refusedFacts(first.failure, undefined));
 
         if (keptVersions !== undefined) yield* keptVersions.forget(taskId);
 
@@ -1129,11 +1129,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             )
           : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
       decode: (rows) => Option.map(decodePages(rows), pagesOfLiveRows),
-      publish: (pages) =>
+      publish: (pages, cause) =>
         Effect.sync(() => {
           if (pages !== undefined) return answers.answered(pages);
 
-          return refused ? answers.refused() : answers.unanswered();
+          return refused
+            ? answers.refused(refusedFacts(TASK_CALL_FAILURE.NOT_FOUND, cause))
+            : answers.unanswered(cause);
         }),
     });
   }

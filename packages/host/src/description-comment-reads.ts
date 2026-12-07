@@ -3,6 +3,7 @@ import {
   type DescriptionCommentThread,
   descriptionCommentThreadSchema,
 } from "@repo/features/description-comment-wire";
+import { refusedFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   COMMENT_SUBJECT,
@@ -226,8 +227,9 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
           const first = yield* firstRead(seal(false, undefined, ""));
 
           if ("failure" in first) {
-            if (first.failure === TASK_CALL_FAILURE.NOT_FOUND) answers.refused();
-            else answers.unanswered();
+            if (first.failure === TASK_CALL_FAILURE.NOT_FOUND) {
+              answers.refused(refusedFacts(first.failure, undefined));
+            } else answers.unanswered();
 
             return first.gone !== true;
           }

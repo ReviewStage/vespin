@@ -8,6 +8,7 @@ import {
   DESCRIPTION_COMMENT_SCOPE,
   DESCRIPTION_COMMENT_STATUS,
 } from "@repo/features/description-comment-wire";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { LIVE_POLL_URL, LIVE_READ, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
@@ -957,6 +958,27 @@ function historyLaunch(service: FakeService, held: HeldKeptStore) {
     return { ...harness, version };
   });
 }
+
+it.effect("a task's history refused as not found says so, for the failure it draws", () =>
+  Effect.gen(function* () {
+    const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+    const history = polledLive<"revisions", typeof NOT_FOUND_LIVE>(["revisions"]);
+    history.refuse(NOT_FOUND_LIVE);
+    service.historyLives[INVITES] = history;
+    const launch = yield* historyLaunch(service, memoryKept());
+    const told = launch.pushed.findLast(([kind]) => kind === LIVE_READ.HISTORY)?.[1];
+    // SAFETY: the host tells its held histories whole as this event's payload.
+    const drawn = (told as AppState[typeof LIVE_READ.HISTORY] | undefined)?.[INVITES];
+
+    assert.deepEqual(
+      { failed: drawn?.failed, cause: drawn?.cause },
+      {
+        failed: true,
+        cause: { _tag: FAILURE_FACT.HOSTED_REFUSED, refusal: TASK_CALL_FAILURE.NOT_FOUND },
+      },
+    );
+  }),
+);
 
 it.effect(
   "a version read is drawn again from what the device kept only at the very edit it was read at, so a save that rewrote it under the same seq is read from the service",

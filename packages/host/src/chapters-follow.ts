@@ -1,3 +1,4 @@
+import { refusedFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type ChaptersGenerator,
@@ -9,6 +10,7 @@ import {
   type PullRequestChaptersAnswer,
   pullRequestChaptersAnswerSchema,
 } from "@repo/features/pull-request-chapters-wire";
+import { REPOSITORY_PULL_REQUEST_CALL_FAILURE } from "@repo/features/pull-request-view";
 import { Effect, Option, type Scope } from "effect";
 import { type AppRepositoryPullRequestHeld, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
@@ -41,6 +43,8 @@ export interface ChaptersFollowDependencies {
 
 const KEPT_CHAPTERS = 20;
 
+const CHAPTERS_DENIED = refusedFacts(REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND, undefined);
+
 function keptChapters(
   store: HeldKeptStore,
 ): HeldKept<RepositoryPullRequestKey, PullRequestChaptersAnswer> {
@@ -69,7 +73,7 @@ function followChapters(
     if (rows === undefined || generator === undefined) return;
     const drawn = pullRequestChaptersOfLive(rows, key.number, generator);
 
-    if (dependencies.refusals?.refused(key) === true) answers.refused();
+    if (dependencies.refusals?.refused(key) === true) answers.refused(CHAPTERS_DENIED);
     else if ("failure" in drawn) answers.unanswered();
     else answers.answered(drawn);
   };
@@ -85,7 +89,7 @@ function followChapters(
             ),
             Effect.map((sealed) => {
               if ("failure" in sealed) {
-                if (isDenied(sealed)) answers.refused();
+                if (isDenied(sealed)) answers.refused(refusedFacts(sealed.failure, undefined));
 
                 return pushedFailure(sealed, stands());
               }

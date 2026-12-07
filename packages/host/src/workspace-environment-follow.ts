@@ -1,3 +1,4 @@
+import { refusedFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   WORKSPACE_ENVIRONMENT_READ,
@@ -176,7 +177,8 @@ function followEnvironment(
             return true;
           }
 
-          if (first.failure !== LIVE_SIGNED_OUT.failure) answers.refused(first.cause);
+          if (first.failure !== LIVE_SIGNED_OUT.failure)
+            answers.refused(refusedFacts(first.failure, first.cause));
 
           return false;
         }
@@ -207,7 +209,7 @@ function followEnvironment(
         if (!gone) return true;
 
         if (endedBy !== undefined && endedBy.failure !== LIVE_SIGNED_OUT.failure) {
-          answers.refused(endedBy.cause);
+          answers.refused(refusedFacts(endedBy.failure, endedBy.cause));
         }
 
         return false;
