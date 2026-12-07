@@ -118,7 +118,7 @@ export function expoSqliteDriver(
 ): LocalDatabaseDriverSeam {
   return {
     open: (file) => openAt(openDatabase, file),
-    collections: (file) => collectionsAt(openDatabaseAsync, file),
+    collections: { open: (file) => collectionsAt(openDatabaseAsync, file), stores: () => true },
     words: (file) => wordsAt(openDatabaseAsync, file),
   };
 }
