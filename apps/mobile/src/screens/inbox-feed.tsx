@@ -1409,6 +1409,7 @@ export function InboxFeedList({
       leadShown={asked !== undefined}
       failure={failure}
       onAtEnd={onAtEnd}
+      scope={workspaceId}
     />
   );
 }

@@ -1,3 +1,8 @@
 import { createContext } from "react";
 
-export const FieldRowContext = createContext<((holds: boolean) => void) | undefined>(undefined);
+export interface FieldRow {
+  readonly heard: (holds: boolean) => void;
+  readonly letGo: boolean;
+}
+
+export const FieldRowContext = createContext<FieldRow | undefined>(undefined);

@@ -123,7 +123,13 @@ export function PillField({
     heldRow.current = fieldRow;
   });
 
-  useEffect(() => () => heldRow.current?.(false), []);
+  useEffect(() => () => heldRow.current?.heard(false), []);
+
+  const letGo = fieldRow?.letGo === true;
+
+  useEffect(() => {
+    if (letGo) void native.current?.blur();
+  }, [letGo]);
 
   const runsOf = useCallback(
     (markdown: string): NativeRun[] => {
@@ -245,7 +251,7 @@ export function PillField({
         void native.current?.focus();
       }}
       onFocusChange={({ nativeEvent }) => {
-        fieldRow?.(nativeEvent.focused);
+        fieldRow?.heard(nativeEvent.focused);
         onFocusChange?.(nativeEvent.focused);
       }}
       onPillPress={onPillPress}
