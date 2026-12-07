@@ -35,9 +35,9 @@ import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.
 import {
   managerChatMessageColumns,
   managerChatThreadColumns,
+  noteHidden,
   SLACK_MIRRORED,
   settlesAsk,
-  wordlessHidden,
   wordlessShownTo,
 } from "../manager-chat-rows.js";
 import { SCOPE_INBOX_READS } from "./scope-inbox.js";
@@ -59,7 +59,7 @@ interface PageSpan {
 function shownTo(settledRows: string): SQL {
   if (settledRows === "") return sql`not ${settlesAsk(inboxMessage)}`;
 
-  return sql`not ${wordlessHidden(inboxMessage, settledRows === MANAGER_CHAT_SETTLED_ROWS.WORDLESS)}`;
+  return sql`not ${noteHidden(inboxMessage, settledRows === MANAGER_CHAT_SETTLED_ROWS.WORDLESS)}`;
 }
 
 function settledRowsFor(request: Request): string {

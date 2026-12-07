@@ -19,6 +19,10 @@ import {
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { transactionArmingDueChecks } from "@repo/database/models/due-checks";
 import {
+  MANAGER_CHAT_OUTCOME,
+  writeManagerChatMessage,
+} from "@repo/database/models/manager-chat-messages";
+import {
   agentReachableBy,
   agentVisibleTo,
   isWorkspaceMember,
@@ -95,6 +99,7 @@ import {
   statusesMovingTo,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { insideCode } from "@repo/features/mention-link";
 import { unreadThroughOf } from "@repo/features/read-mark";
 import { searchTokens } from "@repo/features/search-tokens";
@@ -139,7 +144,7 @@ import {
   type ThreadMessages,
 } from "../later/later-reminders.js";
 import { columnAs, liveRowsStatement, outerJoined } from "../live/live-read-binding.js";
-import { wordlessHidden, wordlessNote } from "../live/manager-chat-rows.js";
+import { noteHidden, wordlessNote } from "../live/manager-chat-rows.js";
 import {
   type AttachmentUploads,
   phoneCopyType,
@@ -1615,10 +1620,11 @@ const SAID_ROW = {
   ...MESSAGE,
   itemId: qualified(inboxMessage, inboxMessage.itemId),
   attachments: qualified(inboxMessage, inboxMessage.attachments),
+  chatId: qualified(inboxMessage, inboxMessage.chatId),
 };
 
 function drawnBy({ wordless }: InboxReader): SQL {
-  return sql`not ${wordlessHidden(SAID_ROW, wordless)}`;
+  return sql`not ${noteHidden(SAID_ROW, wordless)}`;
 }
 
 function scopeLiveStatements(scope: InboxScope, wordless: boolean) {
@@ -3074,10 +3080,61 @@ export function readServedInboxAttachment(
   );
 }
 
+export interface WithdrawChat {
+  readonly askId: string;
+  readonly chatId: string;
+  readonly clientKey: string;
+  readonly authorName: string;
+}
+
+function keepWithdrawChat(
+  agent: Pick<InboxAgent, "userId" | "agentId">,
+  itemId: string,
+  chat: WithdrawChat,
+  reason: string,
+  now: Date,
+): InboxStoreEffect<void> {
+  return Effect.gen(function* () {
+    const { clientKey } = chat;
+
+    const note = yield* answeringMessage({
+      itemId,
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      userId: null,
+      text: reason,
+      ask: null,
+      answers: null,
+      addresseeId: null,
+      clientKey,
+      now,
+    });
+
+    const placed = yield* writeManagerChatMessage(agent.userId, {
+      agentId: agent.agentId,
+      id: chat.chatId,
+      clientKey,
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: chat.authorName,
+      text: reason,
+      attachments: [],
+      inReplyTo: chat.askId,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      inboxMessageId: note.value.id,
+      now,
+    });
+
+    if (placed.status !== MANAGER_CHAT_OUTCOME.DONE) yield* deleteMessageRow({ itemId, clientKey });
+  });
+}
+
 export function closeInboxItem(
   agent: Pick<InboxAgent, "userId" | "agentId">,
   key: string,
   reason: string,
+  chat?: WithdrawChat,
 ): InboxStoreEffect<Option.Option<InboxItem>> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
@@ -3097,6 +3154,7 @@ export function closeInboxItem(
         });
 
         yield* finishSettledAsksLater(withdrawn);
+        if (chat !== undefined) yield* keepWithdrawChat(agent, itemId, chat, reason, now);
 
         return Option.some(yield* itemAsWritten(agent.userId, itemId));
       }),

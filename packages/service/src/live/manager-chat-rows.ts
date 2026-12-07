@@ -116,6 +116,8 @@ interface SaidRow {
   readonly text: SQLWrapper;
   readonly answers: SQLWrapper;
   readonly attachments: SQLWrapper;
+  readonly ask: SQLWrapper;
+  readonly chatId: SQLWrapper;
 }
 
 function keyedAnswer(row: SaidRow): SQL<boolean> {
@@ -131,14 +133,19 @@ export function wordlessNote(row: SaidRow): SQL<boolean> {
     and not exists (select 1 from ${attachment} where ${attachment.inboxMessageId} = ${row.id}))`;
 }
 
-export function settlesAsk(row: SaidRow): SQL<boolean> {
-  return sql<boolean>`(${row.itemId} is not null and (${row.answers} is not null or ${keyedAnswer(row)} or ${wordlessNote(row)}))`;
+function withdrawNote(row: SaidRow): SQL<boolean> {
+  return sql<boolean>`(${row.itemId} is not null and ${row.author} = ${INBOX_MESSAGE_AUTHOR.AGENT}
+    and ${row.ask} is null and ${row.answers} is null and ${row.chatId} is not null)`;
 }
 
-export function wordlessHidden(row: SaidRow, shown: boolean): SQL<boolean> {
+export function settlesAsk(row: SaidRow): SQL<boolean> {
+  return sql<boolean>`(${row.itemId} is not null and (${row.answers} is not null or ${keyedAnswer(row)} or ${wordlessNote(row)} or ${withdrawNote(row)}))`;
+}
+
+export function noteHidden(row: SaidRow, shown: boolean): SQL<boolean> {
   return shown
     ? sql<boolean>`(${wordlessNote(row)} and not ${keyedAnswer(row)})`
-    : wordlessNote(row);
+    : sql<boolean>`(${wordlessNote(row)} or ${withdrawNote(row)})`;
 }
 
 export function wordlessShownTo(request: Request): boolean {

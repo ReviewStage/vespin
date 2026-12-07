@@ -51,7 +51,7 @@ import type { WireBoundaryInput } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { unparsedWire } from "../core.js";
+import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
 import { answerInboxAsk, postInboxThread } from "../inbox/inbox-store.js";
@@ -83,6 +83,7 @@ import {
 } from "../testing/agents-app-support.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
 import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
+import { withdrawAsk } from "./coder-host/inbox.js";
 import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 
@@ -928,6 +929,46 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           .where(eq(inboxMessage.id, answerId));
 
         assert.deepEqual(answer?.answers?.steps, [1]);
+      }),
+  );
+
+  it.effect(
+    "a Manager's withdraw of its chat ask is its own message, its reason, in the ask's thread",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task, agent } = yield* askedOnManagerChat(fakeAgentSessions());
+        const reason = "Went with the current icon.";
+
+        const withdrawn = yield* withdrawAsk(
+          { userId: owner, taskId: task.id, agentId: agent.id },
+          { key: APP_ICON_ASK.key, reason },
+        );
+
+        assert.equal(withdrawn.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(withdrawn));
+        const thread = yield* readManagerChatThread(owner, agent.id, APP_ICON_ASK.key);
+
+        assert.deepEqual(
+          thread.map((message) => ({
+            author: message.authorKind,
+            name: message.authorName,
+            text: message.text,
+            inThread: message.threadRoot,
+          })),
+          [
+            {
+              author: MANAGER_CHAT_AUTHOR.AGENT,
+              name: "Chief of Staff",
+              text: APP_ICON_ASK.body,
+              inThread: null,
+            },
+            {
+              author: MANAGER_CHAT_AUTHOR.AGENT,
+              name: "Chief of Staff",
+              text: reason,
+              inThread: APP_ICON_ASK.key,
+            },
+          ],
+        );
       }),
   );
 

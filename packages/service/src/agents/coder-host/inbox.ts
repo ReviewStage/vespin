@@ -96,6 +96,7 @@ import {
   readKeptPicture,
   readOwnPicture,
 } from "./inbox-kept-picture.js";
+import { withdrawChatOf } from "./manager-chat-line.js";
 
 const MAX_PICTURE_MB = (INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000).toFixed(1);
 
@@ -1224,7 +1225,8 @@ export function withdrawAsk(
   const { key, reason } = read.success;
 
   return Effect.gen(function* () {
-    const withdrawn = yield* closeInboxItem(agent, key, reason);
+    const chat = yield* withdrawChatOf(agent, key);
+    const withdrawn = yield* closeInboxItem(agent, key, reason, chat);
 
     if (Option.isNone(withdrawn)) return yield* notWithdrawn(agent, key);
     yield* afterResponse("a withdrawn thread's push", pushThreadSettled(withdrawn.value.id));
