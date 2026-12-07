@@ -3300,14 +3300,18 @@ export function closeInboxItemAsMember(
   itemId: string,
   revision: number,
   closeKey: string,
-  note: { readonly text: string; readonly files: readonly AgentAttachment[] } = {
+  note: {
+    readonly text: string;
+    readonly files: readonly AgentAttachment[];
+    readonly id?: string | undefined;
+  } = {
     text: "",
     files: [],
   },
 ): InboxFileWriteEffect<Option.Option<InboxItemWritten>> {
   return withAttachmentUploads(
     Effect.flatMap(memberFilesOf(note.files), (files) =>
-      closeAsMember(userId, itemId, revision, closeKey, { text: note.text, files }),
+      closeAsMember(userId, itemId, revision, closeKey, { text: note.text, files, id: note.id }),
     ),
   );
 }
@@ -3317,9 +3321,14 @@ function closeAsMember(
   itemId: string,
   revision: number,
   closeKey: string,
-  note: { readonly text: string; readonly files: readonly MessageFile[] },
+  note: {
+    readonly text: string;
+    readonly files: readonly MessageFile[];
+    readonly id?: string | undefined;
+  },
 ): InboxStoreEffect<Option.Option<InboxItemWritten>> {
   const noted = note.text !== "" || note.files.length > 0;
+  const { id } = note;
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
@@ -3327,6 +3336,11 @@ function closeAsMember(
         const now = yield* DateTime.nowAsDate;
 
         if (yield* keyTaken(itemId, closeKey)) return Option.none();
+
+        if (noted && id !== undefined && Option.isSome(yield* findMessageHolder({ id }))) {
+          return Option.none();
+        }
+
         const closed = yield* memberCloseItem({ userId, itemId, revision, closeKey, now });
 
         if (Option.isNone(closed)) return Option.none();
@@ -3340,6 +3354,7 @@ function closeAsMember(
             files: note.files,
             answers: null,
             now,
+            id,
           });
         }
 
@@ -3478,11 +3493,13 @@ function keepMemberMessage(write: {
   readonly files: readonly MessageFile[];
   readonly answers: InboxAnswers | null;
   readonly now: Date;
+  readonly id?: string | undefined;
 }): InboxStoreEffect<void> {
   return Effect.gen(function* () {
     const { itemId, now } = write;
 
     const written = yield* answeringMessage({
+      ...(write.id === undefined ? undefined : { id: write.id }),
       itemId,
       author: INBOX_MESSAGE_AUTHOR.MEMBER,
       userId: write.userId,
@@ -4031,6 +4048,7 @@ const insertStartedItem = SqlSchema.findOne({
     memberId: Schema.String,
     clientKey: Schema.String,
     now: Schema.Date,
+    id: Schema.optionalKey(Schema.String),
   }),
   Result: Schema.Struct({ id: Schema.String }),
   execute: ({ memberId, clientKey, now, ...item }) =>
@@ -4086,6 +4104,7 @@ export function startInboxThread(
     readonly text: string;
     readonly clientKey: string;
     readonly files?: readonly AgentAttachment[] | undefined;
+    readonly id?: string | undefined;
   },
 ): InboxFileWriteEffect<Option.Option<InboxMessageWritten>> {
   return withAttachmentUploads(
@@ -4098,10 +4117,15 @@ export function startInboxThread(
 function startThread(
   userId: string,
   agent: InboxAgent,
-  thread: { readonly title: string; readonly text: string; readonly clientKey: string },
+  thread: {
+    readonly title: string;
+    readonly text: string;
+    readonly clientKey: string;
+    readonly id?: string | undefined;
+  },
   files: readonly MessageFile[],
 ): InboxStoreEffect<Option.Option<InboxMessageWritten>> {
-  const { title, text, clientKey } = thread;
+  const { title, text, clientKey, id } = thread;
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
@@ -4138,6 +4162,7 @@ function startThread(
           memberId: userId,
           clientKey,
           now,
+          ...(id === undefined ? undefined : { id }),
         }).pipe(Effect.catchTag("NoSuchElementError", Effect.die));
 
         const message = yield* writtenMessage({
@@ -4190,6 +4215,46 @@ export function retitleInboxThread(
   title: string,
 ): InboxStoreEffect<void> {
   return title === standing ? Effect.void : retitleItem({ itemId, standing, title });
+}
+
+const findThreadHolder = SqlSchema.findOneOption({
+  Request: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({
+    agentId: Schema.String,
+    userId: Schema.NullOr(Schema.String),
+    clientKey: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ id }) =>
+    Database.use((db) =>
+      db
+        .select({
+          agentId: inboxItem.agentId,
+          userId: inboxMessage.userId,
+          clientKey: inboxMessage.clientKey,
+        })
+        .from(inboxItem)
+        .leftJoin(
+          inboxMessage,
+          and(
+            eq(inboxMessage.itemId, inboxItem.id),
+            eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
+            eq(inboxMessage.createdAt, inboxItem.postedAt),
+            eq(inboxMessage.clientKey, id),
+          ),
+        )
+        .where(eq(inboxItem.id, id))
+        .limit(1),
+    ),
+});
+
+export function readInboxThreadHolder(id: string): InboxStoreEffect<
+  Option.Option<{
+    readonly agentId: string;
+    readonly userId: string | null;
+    readonly clientKey: string | null;
+  }>
+> {
+  return findThreadHolder({ id });
 }
 
 export function withdrawInboxThread(

@@ -73,6 +73,7 @@ import {
   readInboxItem,
   readInboxItemHome,
   readInboxMessageHolder,
+  readInboxThreadHolder,
   remindInboxItem,
   retitleInboxThread,
   type StoredInboxItem,
@@ -361,6 +362,18 @@ const answeredByReply = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { item, ...writtenIn };
 });
 
+const idHeldByNoOther = (userId: string, itemId: string, id: string) =>
+  ownRowOfClientId(
+    hostedStoreOrUnavailable(readInboxMessageHolder(id)),
+    (holder) => holder.userId === userId && holder.itemId === itemId && holder.clientKey === id,
+  );
+
+const threadIdHeldByNoOther = (userId: string, agentId: string, id: string) =>
+  ownRowOfClientId(
+    hostedStoreOrUnavailable(readInboxThreadHolder(id)),
+    (holder) => holder.agentId === agentId && holder.userId === userId,
+  );
+
 export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -370,15 +383,22 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly clientKey: string;
     readonly text?: string | undefined;
     readonly attachments?: readonly AgentAttachment[] | undefined;
+    readonly id?: string | undefined;
   },
 ) {
   const stored = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
 
   if (Option.isNone(stored)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const { revision, clientKey } = asked;
-  const note = { text: asked.text ?? "", files: asked.attachments ?? [] };
+  const { revision, clientKey, id } = asked;
+  const note = { text: asked.text ?? "", files: asked.attachments ?? [], id };
   const noted = note.text !== "" || note.files.length > 0;
   const { item, answerKey } = stored.value;
+
+  if (id !== undefined) {
+    if (!noted) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
+    yield* idHeldByNoOther(userId, itemId, id);
+  }
 
   const retried =
     answerKey === clientKey &&
@@ -395,6 +415,12 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
             closeInboxItemAsMember(userId, itemId, revision, clientKey, note),
           ),
         );
+
+  if (id !== undefined) {
+    const holder = yield* idHeldByNoOther(userId, itemId, id);
+
+    if (retried && Option.isNone(holder)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
 
   if (written === undefined) {
     const now = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
@@ -548,12 +574,6 @@ function replyChatOf(
       });
 }
 
-const idHeldByNoOther = (userId: string, itemId: string, id: string) =>
-  ownRowOfClientId(
-    hostedStoreOrUnavailable(readInboxMessageHolder(id)),
-    (holder) => holder.userId === userId && holder.itemId === itemId && holder.clientKey === id,
-  );
-
 export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -659,25 +679,30 @@ export const startAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly clientKey: string;
     readonly attachments: readonly AgentAttachment[];
     readonly titled: boolean;
+    readonly id?: string | undefined;
   },
 ) {
-  const { agentId, title, text, clientKey, attachments } = asked;
+  const { agentId, title, text, clientKey, attachments, id } = asked;
   const agent = yield* hostedStoreOrUnavailable(readVisibleAgent(userId, agentId));
 
   if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
   const { userId: starterId, taskId } = agent.value;
 
+  if (id !== undefined) yield* threadIdHeldByNoOther(userId, agent.value.id, id);
+
   const written = yield* hostedStoreOrUnavailable(
     startInboxThread(
       userId,
       { userId: starterId, taskId, agentId: agent.value.id },
-      { title, text, clientKey, files: attachments },
+      { title, text, clientKey, files: attachments, id },
     ),
   );
 
   if (Option.isNone(written)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const { item, outcome } = written.value;
+
+  if (id !== undefined && item.id !== id) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
   if (outcome === INBOX_MESSAGE_OUTCOME.KEY_REUSED) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -832,7 +857,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       context,
     }) {
       const agentId = yield* pathUuid(input.agentId);
-      const { text, clientKey, attachments = [] } = input;
+      const { text, clientKey, attachments = [], id } = input;
 
       return yield* startAsMember(seams, writer, context.userId, {
         agentId,
@@ -841,6 +866,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
         text,
         clientKey,
         attachments,
+        id,
       });
     }),
     close: signedIn.close.use(writeReceiptMiddleware).effect(function* ({ input, context }) {

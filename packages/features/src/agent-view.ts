@@ -1152,7 +1152,7 @@ export const agentInboxAnswerParamsSchema = EffectSchema.Struct({
 export type AgentInboxAnswerParams = typeof agentInboxAnswerParamsSchema.Type;
 
 export const agentInboxAnsweredViewSchema = factsUnheard(
-  answerView(inboxContract.answer, { as: AGENT_INBOX_WRITE_RENAMES }),
+  answerView(inboxContract.close, { as: AGENT_INBOX_WRITE_RENAMES }),
 );
 
 export type AgentInboxAnsweredView = typeof agentInboxAnsweredViewSchema.Type;

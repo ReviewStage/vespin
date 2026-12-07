@@ -15,7 +15,7 @@ import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { getTestDB, joinWorkspace, startTask } from "@repo/database/testing";
-import { HOSTED_API_ERROR } from "@repo/features";
+import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
 import { AGENT_KIND, agentMessagesAnswerSchema } from "@repo/features/agent-wire";
 import {
@@ -33,6 +33,7 @@ import {
   INBOX_REPLY,
   inboxAnswerSchema,
   inboxItemHomeSchema,
+  inboxMessagedSchema,
   inboxReadAllSchema,
   inboxReadStateSchema,
   inboxTakenBackSchema,
@@ -660,6 +661,68 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         );
         yield* joinWorkspace(task.workspaceId, other);
         assert.deepEqual(yield* send(first.success.id, other), taken);
+      }),
+  );
+  it.effect(
+    "a thread started under an id its starter chose answers the starter's retry with that thread, and refuses a teammate as taken",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, other, task, agent, ask } = yield* openInbox(agentSessions);
+        const id = randomUUID();
+
+        const start = (bearer: string) =>
+          ask(
+            request(HOSTED_SERVICE_PATH.INBOX, bearer, {
+              method: "POST",
+              body: { agentId: agent.id, text: "Check the invite copy.", clientKey: id, id },
+            }),
+          );
+
+        const started = readAnswer(inboxMessagedSchema, HOSTED_HTTP_STATUS.OK, yield* start(owner));
+        const again = readAnswer(inboxMessagedSchema, HOSTED_HTTP_STATUS.OK, yield* start(owner));
+
+        assert.deepEqual([started.item.id, again.item.id], [id, id]);
+        yield* joinWorkspace(task.workspaceId, other);
+        assert.deepEqual(
+          yield* start(other),
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ID_TAKEN),
+        );
+      }),
+  );
+
+  it.effect(
+    "a close's words under an id its closer chose answer the closer's retry, and the id held on another thread or by a teammate's close is refused as taken",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, other, task, post, close } = yield* openInbox(agentSessions);
+        const first = yield* post(QUESTION);
+        const second = yield* post({ ...QUESTION, key: "invite-subject" });
+
+        assert.ok(Result.isSuccess(first) && Result.isSuccess(second));
+        const id = randomUUID();
+
+        const closing = (thread: typeof first.success, bearer: string) =>
+          close(
+            thread.id,
+            { id, clientKey: id, revision: thread.revision, text: "Not needed now." },
+            bearer,
+          );
+
+        const closed = yield* closing(first.success, owner);
+        const again = yield* closing(first.success, owner);
+
+        assert.deepEqual(
+          [closed.status, again.status],
+          [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK],
+        );
+
+        const taken = refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ID_TAKEN);
+
+        assert.deepEqual(yield* closing(second.success, owner), taken);
+        yield* joinWorkspace(task.workspaceId, other);
+        assert.deepEqual(yield* closing(first.success, other), taken);
       }),
   );
 });
