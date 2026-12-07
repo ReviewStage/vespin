@@ -596,6 +596,8 @@ in every workspace, and one can start with no repository.
 [#11742](https://github.com/ReviewStage/vespin/pull/11742),
 [#11773](https://github.com/ReviewStage/vespin/pull/11773)
 
+![The sidebar's Chief of Staff at the top, then the Managers section: Backend Engineer with its agents Invoices page, a pull request open, and Billing webhooks, its pull request merged; Design with Pricing table; and Releases with Cut v0.55 release, each Manager and agent showing how long ago it last moved](apps/web/public/changelog/0.47.0/managers.png)
+
 ### Memory
 
 Your agents now keep and recall your workspace's facts and conventions, so a
