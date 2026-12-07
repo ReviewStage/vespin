@@ -85,6 +85,17 @@ what still needs you stands out. Press a folded card's head to open it again.
 [#13150](https://github.com/ReviewStage/vespin/pull/13150),
 [#13214](https://github.com/ReviewStage/vespin/pull/13214)
 
+### Pin messages in a Manager's chat
+
+Pin any message in a Manager's chat from its menu, and everyone who can open
+the chat sees it marked Pinned by you. A Pinned tab after Inbox lists them,
+and a click opens the message in its thread.
+
+[#13219](https://github.com/ReviewStage/vespin/pull/13219),
+[#13226](https://github.com/ReviewStage/vespin/pull/13226),
+[#13230](https://github.com/ReviewStage/vespin/pull/13230),
+[#13237](https://github.com/ReviewStage/vespin/pull/13237)
+
 ### See your token usage
 
 Settings › Usage shows every member where their tokens went, by model and
