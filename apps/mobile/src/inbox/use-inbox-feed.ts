@@ -159,7 +159,7 @@ interface InboxNeedsYouRead {
 export function useInboxNeedsYou(): InboxNeedsYouRead {
   const { entries, groupsRead, threads } = useFeedEntries(TAB_BADGE_SCOPE);
   const inbox = useInboxStanding(groupsRead);
-  const landed = standingHolds(inbox) && standingHolds(threads);
+  const landed = standingHolds(inbox) && threads !== HELD_STANDING.NEVER;
 
   return useMemo(() => ({ entries, landed }), [entries, landed]);
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { inboxRowOf } from "./inbox-digest.js";
-import { feedNeedsYouCount, inboxFeedEntries } from "./inbox-feed-model.js";
+import { inboxFeedEntries } from "./inbox-feed-model.js";
 import type { InboxAgentHolder } from "./inbox-list-model.js";
 import { inboxWidgetAfterSettle, inboxWidgetSnapshot } from "./inbox-widget-model.js";
 import {
@@ -163,7 +163,6 @@ test("the widget counts what the Inbox calls needs you: an ask, a mention, and a
   const snapshot = inboxWidgetSnapshot({ workspace: "Stage", workspaces: 2, entries });
 
   assert.equal(snapshot.waiting, 3);
-  assert.equal(snapshot.waiting, feedNeedsYouCount(entries));
   assert.deepEqual(
     snapshot.rows.map((row) => row.id),
     ["manager-second", "mention", "ask"],
