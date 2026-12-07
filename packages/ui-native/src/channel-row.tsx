@@ -5,7 +5,7 @@ import { Image as Photo, StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
 import { type MessageFaces, SenderFace } from "./message-row.js";
-import { MetaReason, MetaReasonWords } from "./meta-reason.js";
+import { MetaReason } from "./meta-reason.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
@@ -61,13 +61,11 @@ export function ThreadReplies({
   const colors = useColors();
   const faceSize = useScaledSize(MARK_SIZE.WRITER);
 
-  if (thread.replies === 0 && thread.reason === undefined) return null;
+  if (thread.replies === 0) return null;
 
-  const heard = [
-    thread.replies === 0 ? CHAT_THREAD_WORDS.REPLY : thread.words,
-    thread.reason?.words,
-    thread.last,
-  ].filter((words) => words !== undefined);
+  const heard = [thread.words, thread.reason?.words, thread.last].filter(
+    (words) => words !== undefined,
+  );
 
   return (
     <Press
@@ -89,14 +87,8 @@ export function ThreadReplies({
         </View>
       )}
       <Text style={[styles.summaryWords, { color: colors.TEXT_MUTED }]}>
-        {thread.replies === 0 && thread.reason !== undefined ? (
-          <MetaReasonWords reason={thread.reason} />
-        ) : (
-          <>
-            <Text style={[styles.summaryCount, { color: colors.TEXT }]}>{thread.words}</Text>
-            {thread.reason === undefined ? null : <MetaReason reason={thread.reason} />}
-          </>
-        )}
+        <Text style={[styles.summaryCount, { color: colors.TEXT }]}>{thread.words}</Text>
+        {thread.reason === undefined ? null : <MetaReason reason={thread.reason} />}
       </Text>
     </Press>
   );

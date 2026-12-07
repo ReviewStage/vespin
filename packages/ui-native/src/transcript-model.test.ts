@@ -144,7 +144,7 @@ describe("a Manager's chat read by its own messages", () => {
     });
   });
 
-  it("says only why a thread with no replies yet needs the reader, with no words of its own beside it", () => {
+  it("says no words for a thread with no replies yet, even one that asks the reader", () => {
     const reason = { words: "Asked you", needsReader: true };
     const rows = rowsOf([said(300)], [], undefined, new Map([[idOf(300), reason]]));
 
