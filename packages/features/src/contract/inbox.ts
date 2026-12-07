@@ -55,6 +55,10 @@ const THREAD_REFUSALS = MESSAGE_REFUSALS;
 
 const threadProcedure = declaredProcedure.errors(refuses(...THREAD_REFUSALS));
 
+const threadMessageProcedure = declaredProcedure.errors(
+  refuses(...THREAD_REFUSALS, HOSTED_API_ERROR.ID_TAKEN),
+);
+
 const settleProcedure = declaredProcedure.errors(
   refuses(...THREAD_REFUSALS, HOSTED_API_ERROR.ALREADY_WRITTEN),
 );
@@ -146,7 +150,7 @@ export const inboxContract = {
     )
     .input(exactBodyInput(pathIdSchema, inboxTakeBackRequestSchema))
     .output(EffectSchema.flip(inboxTakenBackSchema)),
-  message: threadProcedure
+  message: threadMessageProcedure
     .meta(bodyCap(MESSAGE_BODY_BYTES))
     .meta(
       openapi({
