@@ -6,6 +6,7 @@ import {
   type FeedLaid,
   type FeedLaidOut,
   type FeedOrdered,
+  feedEntryHandled,
   feedLay,
   feedNeedsYouCount,
   feedOrder,
@@ -39,6 +40,7 @@ export interface InboxFeedShown {
   readonly entries: readonly PhoneFeedEntry[];
   readonly needsYou: readonly PhoneFeedEntry[];
   readonly fresh: readonly PhoneFeedEntry[];
+  readonly earlier: readonly PhoneFeedEntry[];
   readonly handled: readonly PhoneFeedEntry[];
   readonly unreads: number;
   readonly needing: number;
@@ -163,11 +165,12 @@ function heldFeed(
   was: HeldFeed | undefined,
   entries: readonly PhoneFeedEntry[],
   stands: FeedStands,
+  settled: (entry: PhoneFeedEntry) => boolean,
 ): HeldFeed {
   const ordered = feedOrder(was?.ordered.order, entries);
   const returned = was?.away === true && !stands.away;
   const from = was === undefined || returned ? FEED_NOTHING_LAID : was.kept;
-  const laidOut = feedLay(ordered.entries, from);
+  const laidOut = feedLay(ordered.entries, from, undefined, settled);
   const kept = stands.landed ? laidOut.laid : from;
 
   return { ...stands, entries, ordered, laidOut, kept };
@@ -199,6 +202,7 @@ export function useInboxFeed(agent?: string): InboxFeedShown {
   }, [threads, retryThreads, inbox, acts]);
 
   const away = useAwayFromFront();
+  const now = useMinute();
   const landed = read && threads !== HELD_STANDING.NEVER;
   const [held, setHeld] = useState<HeldFeed | undefined>(undefined);
   let standing = held;
@@ -209,7 +213,9 @@ export function useInboxFeed(agent?: string): InboxFeedShown {
     standing.away !== away ||
     standing.landed !== landed
   ) {
-    standing = heldFeed(standing, entries, { away, landed });
+    standing = heldFeed(standing, entries, { away, landed }, (entry) =>
+      feedEntryHandled(entry, readerId, now),
+    );
     setHeld(standing);
   }
 
@@ -217,9 +223,10 @@ export function useInboxFeed(agent?: string): InboxFeedShown {
 
   return useMemo(
     () => ({
-      entries: [...laidOut.needsYou, ...laidOut.fresh, ...laidOut.handled],
+      entries: [...laidOut.needsYou, ...laidOut.fresh, ...laidOut.earlier, ...laidOut.handled],
       needsYou: laidOut.needsYou,
       fresh: laidOut.fresh,
+      earlier: laidOut.earlier,
       handled: laidOut.handled,
       unreads: feedUnreadCount(ordered.entries),
       needing: feedNeedsYouCount(ordered.entries),

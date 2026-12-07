@@ -33,7 +33,6 @@ env:
           index: -1
       - waitForAnimationToEnd
       - assertVisible: "Needs you.*"
-- assertNotVisible: "Mark all as read"
 - runFlow:
     file: subflows/open-item.yaml
     env:

@@ -511,7 +511,8 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   its scopes in its ⋯ menu instead, the one shown checked over its other
   acts, as Mail's filter does, the checked one saying which is shown; the
   Inbox feed stands its title inline and one view, as the panel's: its
-  Needs you and New sections, then Handled folded under its header
+  Needs you and New sections, then Earlier for what is read but not done,
+  then Handled, what is done, folded under its header
   (`FeedList`'s `sections`, a section's `fold`), with no switch of views
   and no Mark all as read (Dean, Dec 7, 2026). A feed card's open ask ends in its options
   as small chips answered in place in two taps, where the list's rows draw

@@ -59,10 +59,22 @@ test("a thread read or answered since the Inbox was laid stays where it stood, k
   assert.deepEqual(keys(held.needsYou), ["ask"]);
   assert.deepEqual(keys(held.fresh), ["reply"]);
 
-  const afresh = feedLay(read, FEED_NOTHING_LAID);
+  const afresh = feedLay(read, FEED_NOTHING_LAID, undefined, (each) => each.key === "ask");
 
   assert.deepEqual([...keys(afresh.needsYou), ...keys(afresh.fresh)], []);
-  assert.deepEqual(keys(afresh.handled), ["ask", "reply"]);
+  assert.deepEqual(keys(afresh.earlier), ["reply"]);
+  assert.deepEqual(keys(afresh.handled), ["ask"]);
+});
+
+test("a card laid in Earlier or Handled stays there through a visit, answered or replied to", () => {
+  const read = [card("open", {}), card("done", {})];
+  const { laid } = feedLay(read, FEED_NOTHING_LAID, undefined, (each) => each.key === "done");
+  const replied = [card("open", { unread: true }), card("done", { unread: true })];
+  const held = feedLay(replied, laid, undefined, () => true);
+
+  assert.deepEqual(keys(held.earlier), ["open"]);
+  assert.deepEqual(keys(held.handled), ["done"]);
+  assert.deepEqual(keys(held.fresh), []);
 });
 
 test("a thread that comes to need the reader stands in Needs you at once, however it was laid", () => {

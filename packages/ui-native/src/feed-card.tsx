@@ -204,8 +204,6 @@ interface HeldField {
 
 const NOT_AT_END = () => undefined;
 
-const NOT_NARROWED: ListNarrowing = [];
-
 function heldAfter(
   was: HeldField | undefined,
   held: HeldField,
@@ -298,8 +296,13 @@ export function FeedList<Entry>({
     [rows],
   );
 
-  const lastKey = keys.at(-1);
-  const landed = useListNewAbove(keys, NOT_NARROWED, undefined);
+  const folds: ListNarrowing = useMemo(
+    () => sections.map((section) => section.fold?.folded),
+    [sections],
+  );
+
+  const lastKey = rowKeys.at(-1);
+  const landed = useListNewAbove(keys, folds, undefined);
   const shown = empty === undefined || empty === null || holds;
   const reached = useServiceReached();
   const failed = reached ? failure : undefined;
@@ -307,9 +310,17 @@ export function FeedList<Entry>({
   const draw = useCallback(
     ({ item: row }: { readonly item: FeedRowOf<Entry> }) => {
       if (row.kind === FEED_ROW.HEAD) {
+        const head = <FeedSectionHead section={row.section} />;
+
         return (
           <RecycledRow value={row.key}>
-            <FeedSectionHead section={row.section} />
+            {onAtEnd === undefined || row.key !== lastKey ? (
+              head
+            ) : (
+              <RunEnd key={row.key} onAtEnd={onAtEnd}>
+                {head}
+              </RunEnd>
+            )}
           </RecycledRow>
         );
       }

@@ -1156,6 +1156,12 @@ function feedSections(
     entries: shown.fresh,
   };
 
+  const earlier = {
+    key: FEED_SECTION.EARLIER,
+    title: INBOX_FEED_WORDS.EARLIER,
+    entries: shown.earlier,
+  };
+
   const handled = {
     key: FEED_SECTION.HANDLED,
     title: INBOX_FEED_WORDS.HANDLED,
@@ -1170,6 +1176,7 @@ function feedSections(
   return [
     needs,
     ...(shown.fresh.length === 0 ? [] : [fresh]),
+    ...(shown.earlier.length === 0 ? [] : [earlier]),
     ...(shown.handled.length === 0 ? [] : [handled]),
   ];
 }
@@ -1224,9 +1231,9 @@ function useFeedPush(
   return (id) => {
     handedOrders.set(
       id,
-      screen.shown.entries.flatMap((entry) =>
-        entry.kind === FEED_ENTRY.TASK_THREAD ? [entry.item.id] : [],
-      ),
+      feedSections(screen)
+        .flatMap((section) => (section.fold?.folded === true ? [] : section.entries))
+        .flatMap((entry) => (entry.kind === FEED_ENTRY.TASK_THREAD ? [entry.item.id] : [])),
     );
 
     const route = onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id }));

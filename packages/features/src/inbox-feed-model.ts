@@ -455,6 +455,16 @@ export function feedEntryHandling<Holder, Item extends InboxRow, Agent extends F
   }
 }
 
+export function feedEntryHandled<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entry: FeedEntry<Holder, Item, Agent>,
+  readerId: string | undefined,
+  now: number,
+): boolean {
+  const handling = feedEntryHandling(entry, readerId, now)?.handling;
+
+  return handling === FEED_HANDLING.HANDLED || handling === FEED_HANDLING.WITHDRAWN;
+}
+
 function managerEntry<Holder, Item extends InboxRow>(
   thread: ManagerThreadView,
   asks: readonly FeedItem<Holder, Item>[],
@@ -752,12 +762,14 @@ export const INBOX_FEED_WORDS = {
   NEEDS_YOU: "Needs you",
   NEW: "New",
   AGENT_FAILED: "Agent failed",
+  EARLIER: "Earlier",
   HANDLED: "Handled",
 } as const;
 
 export const FEED_SECTION = {
   NEEDS_YOU: "needs-you",
   NEW: "new",
+  EARLIER: "earlier",
   HANDLED: "handled",
 } as const;
 
@@ -777,6 +789,7 @@ export interface FeedLaidOut<Entry> {
   readonly laid: FeedLaid;
   readonly needsYou: readonly Entry[];
   readonly fresh: readonly Entry[];
+  readonly earlier: readonly Entry[];
   readonly handled: readonly Entry[];
 }
 
@@ -786,33 +799,56 @@ function sectionNow(entry: FeedStanding): FeedSection | undefined {
   return entry.unread ? FEED_SECTION.NEW : undefined;
 }
 
+function sectionHeld(
+  held: FeedSection | undefined,
+  now: FeedSection | undefined,
+): held is FeedSection {
+  return held !== undefined && now !== FEED_SECTION.NEEDS_YOU;
+}
+
+const NONE_SETTLED = () => false;
+
 export function feedLay<Entry extends FeedStanding>(
   entries: readonly Entry[],
   laid: FeedLaid,
   focus?: string | undefined,
+  settled: (entry: Entry) => boolean = NONE_SETTLED,
 ): FeedLaidOut<Entry> {
   const sections = new Map<string, FeedSection>();
   const activity = new Map(laid.activity);
-  const needsYou: Entry[] = [];
-  const fresh: Entry[] = [];
-  const handled: Entry[] = [];
+
+  const out: Record<FeedSection, Entry[]> = {
+    [FEED_SECTION.NEEDS_YOU]: [],
+    [FEED_SECTION.NEW]: [],
+    [FEED_SECTION.EARLIER]: [],
+    [FEED_SECTION.HANDLED]: [],
+  };
 
   for (const entry of entries) {
     const now = sectionNow(entry);
     activity.set(entry.key, activity.get(entry.key) ?? entry.activityAt);
     const held = laid.sections.get(entry.key);
-    const section = now === FEED_SECTION.NEEDS_YOU ? now : (held ?? now);
 
-    if (section === undefined) {
-      (entry.key === focus ? fresh : handled).push(entry);
+    if (now === undefined && held === undefined && entry.key === focus) {
+      out[FEED_SECTION.NEW].push(entry);
       continue;
     }
 
+    const section = sectionHeld(held, now)
+      ? held
+      : (now ?? (settled(entry) ? FEED_SECTION.HANDLED : FEED_SECTION.EARLIER));
+
     sections.set(entry.key, section);
-    (section === FEED_SECTION.NEEDS_YOU ? needsYou : fresh).push(entry);
+    out[section].push(entry);
   }
 
-  return { laid: { sections, activity }, needsYou, fresh, handled };
+  return {
+    laid: { sections, activity },
+    needsYou: out[FEED_SECTION.NEEDS_YOU],
+    fresh: out[FEED_SECTION.NEW],
+    earlier: out[FEED_SECTION.EARLIER],
+    handled: out[FEED_SECTION.HANDLED],
+  };
 }
 
 export interface FeedFresh {
