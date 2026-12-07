@@ -118,7 +118,9 @@ function scripted(file: string, key: ThreadKey) {
   return Effect.gen(function* () {
     const opened = yield* poolOn(file);
     const asked = yield* Queue.unbounded<MessagesSeal>();
-    const waiting = yield* Queue.unbounded<MessagesAnswer>();
+    const waiting = yield* Queue.unbounded<
+      MessagesAnswer | { readonly failure: string; readonly gone: true }
+    >();
 
     const scope = yield* Scope.make();
 
@@ -145,7 +147,9 @@ function scripted(file: string, key: ThreadKey) {
     const answered = (answer: Said) =>
       Effect.flatMap(sealed, (seal) => Effect.as(said(answer), seal));
 
-    return { pool: opened.pool, answered, said, sealed, close };
+    const refused = Queue.offer(waiting, { failure: "not-found", gone: true });
+
+    return { pool: opened.pool, answered, said, sealed, refused, close };
   });
 }
 
@@ -225,7 +229,7 @@ it.effect(
 );
 
 it.effect(
-  "a delta lays a reply of the home beside the key, drops a deleted message, and a whole answer drops only what its window no longer holds",
+  "a delta lays a reply of the home beside the key, drops a deleted message, a whole answer drops only what its window no longer holds, and a refusal drops the home",
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "pool.sqlite");
@@ -252,6 +256,16 @@ it.effect(
       const afterWhole = yield* rowsOf(collection, TOP);
 
       assert.deepEqual(afterWhole.map(({ id }) => id).sort(), ["reply", "root"]);
+
+      yield* follow.refused;
+
+      const emptied: Effect.Effect<void> = Effect.flatMap(rowsOf(collection, TOP), (rows) =>
+        rows.length === 0
+          ? Effect.void
+          : Effect.andThen(TestClock.adjust(Duration.seconds(1)), emptied),
+      );
+
+      yield* emptied;
       yield* follow.close;
     }),
 );

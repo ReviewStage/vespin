@@ -336,6 +336,24 @@ function landed(
   });
 }
 
+function refused(stood: Stood, key: ThreadKey): Effect.Effect<boolean> {
+  return Effect.gen(function* () {
+    const held = yield* readOnce(() => homeQuery(stood.collection, key));
+    const gone = held.map((message) => message.id);
+    stood.cursors = cursorsWith(stood.cursors, key, "");
+
+    yield* pinsLanded(stood.pins, {
+      agentId: key.kind === THREAD_KEY.ITEM ? undefined : key.agentId,
+      rows: [],
+      gone,
+      whole: false,
+    });
+    yield* stood.rows.answer([], { gone, cursor: stood.cursors });
+
+    return false;
+  });
+}
+
 export function messagesPool(
   dependencies: MessagesPoolDependencies,
 ): Effect.Effect<MessagesPool, never, Scope.Scope> {
@@ -393,7 +411,7 @@ export function messagesPool(
             sealed(false, undefined, cursorOf(held.cursors, key) ?? ""),
           );
 
-          if ("failure" in first) return first.gone !== true;
+          if ("failure" in first) return first.gone === true ? yield* refused(held, key) : true;
 
           return yield* followTakingRows(
             { poll: (after, _cursor, sync) => sealed(true, after, sync ?? "") },
@@ -402,7 +420,9 @@ export function messagesPool(
             (rows, said) => landed(held, key, rows, said),
           ).pipe(
             Effect.as(true),
-            Effect.catch((broken) => Effect.succeed(broken.reason !== LIVE_GONE)),
+            Effect.catch((broken) =>
+              broken.reason === LIVE_GONE ? refused(held, key) : Effect.succeed(true),
+            ),
           );
         }),
       );
