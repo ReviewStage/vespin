@@ -219,7 +219,7 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
         const seal = (poll: boolean, after?: string, sync?: string) =>
           dependencies.gate() && userId !== undefined
             ? dependencies.seal(followOf(subject), userId, poll, after, sync)
-            : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true });
+            : Effect.succeed<LiveFailure>({ ...LIVE_SIGNED_OUT, gone: true });
 
         const attempt = Effect.gen(function* () {
           let held: HeldCommentRows | undefined;
@@ -228,8 +228,8 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
 
           if ("failure" in first) {
             if (first.failure === TASK_CALL_FAILURE.NOT_FOUND) {
-              answers.refused(refusedFacts(first.failure, undefined));
-            } else answers.unanswered();
+              answers.refused(refusedFacts(first.failure, first.cause));
+            } else answers.unanswered(first.cause);
 
             return first.gone !== true;
           }
