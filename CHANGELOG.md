@@ -85,6 +85,8 @@ what still needs you stands out. Press a folded card's head to open it again.
 [#13150](https://github.com/ReviewStage/vespin/pull/13150),
 [#13214](https://github.com/ReviewStage/vespin/pull/13214)
 
+![acme's Inbox in the Vespin window. Under Needs you, two cards still ask Dean, each starting with an empty status ring: the Release manager asking whether to ship invites without the audit log line, and Weekly digest email asking about the digest's subject line. Below them the Handled group is open, its seven cards folded to one line each with a green ring, such as Teammate invitations, Answered, and Ledger rounding, Answered](apps/web/public/changelog/0.56.0/mark-inbox-cards-handled.png)
+
 ### Pin messages in a Manager's chat
 
 Pin any message in a Manager's chat from its menu, and everyone who can open
@@ -96,6 +98,8 @@ and a click opens the message in its thread.
 [#13230](https://github.com/ReviewStage/vespin/pull/13230),
 [#13237](https://github.com/ReviewStage/vespin/pull/13237)
 
+![The Release manager's page with the sidebar folded and the Pinned tab open after Inbox. A pinned thread lists the Release manager's message about #128 marked Pinned by Dean Stratakos, with Dean's replies below it and a Reply box](apps/web/public/changelog/0.56.0/pin-messages-in-a-managers-chat.png)
+
 ### See your token usage
 
 Settings › Usage shows every member where their tokens went, by model and
@@ -105,6 +109,8 @@ picture.
 [#12831](https://github.com/ReviewStage/vespin/pull/12831),
 [#13223](https://github.com/ReviewStage/vespin/pull/13223),
 [#13233](https://github.com/ReviewStage/vespin/pull/13233)
+
+![Settings, Usage for acme: a daily bar chart of tokens over the last 30 days by model, then Where tokens went by model, with Opus 5.5 and Sonnet 5.5 marked with Anthropic's mark, GPT 6 Astra with OpenAI's, and Composer 2.5 with Cursor's, each with its input, output, cached tokens, turns, and share, above the Activity calendar](apps/web/public/changelog/0.56.0/see-your-token-usage.png)
 
 ### Improvements
 
