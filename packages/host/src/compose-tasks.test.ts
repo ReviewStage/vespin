@@ -34,7 +34,7 @@ import { localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
-import { SWITCHED_STORED, switchedKind } from "./sync-switches.js";
+import { SWITCHED_KINDS, SWITCHED_STORED } from "./sync-switches.js";
 import { PLAN } from "./task-list-collections.js";
 import { localPlatform, localStore } from "./testing/local-store.js";
 import { memoryKept } from "./testing/memory-kept.js";
@@ -661,7 +661,7 @@ const SYNCED_PLATFORM = Layer.mergeAll(
       const { collections } = driver;
       assert.ok(collections);
 
-      return { ...driver, collections: { ...collections, stores: switchedKind } };
+      return { ...driver, collections: { ...collections, kept: SWITCHED_KINDS } };
     }),
   ).pipe(Layer.provide(nodeSqliteDriverLayer)),
 );
