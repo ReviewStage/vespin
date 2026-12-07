@@ -675,7 +675,7 @@ async function shootDesktopOnceMore(
 }
 
 function webAddress(base: string, scene: Scene): string {
-  return new URL(`app.html?${new URLSearchParams({ fixture: scene.profile })}`, base).toString();
+  return new URL(`app?${new URLSearchParams({ fixture: scene.profile })}`, base).toString();
 }
 
 function catalogAddress(base: string, shot: Shot): string {
