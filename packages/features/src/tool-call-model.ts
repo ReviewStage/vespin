@@ -295,6 +295,35 @@ export function machineRefusalOf(output: WireValue | undefined): MachineRefusal 
   };
 }
 
+const MAC_CONNECT_TOOLS: ReadonlySet<string> = new Set([
+  AGENT_TOOL.RUN_ON_MAC,
+  AGENT_TOOL.COMPUTER,
+]);
+
+function personOf(value: WireValue | undefined): CallMachine["owner"] | undefined {
+  const userId = stringAt(value, "userId");
+  const name = stringAt(value, "name");
+
+  return userId === undefined || name === undefined ? undefined : { userId, name };
+}
+
+export function macConnectOf(
+  tool: string,
+  output: WireValue | undefined,
+): CallMachine["owner"] | undefined {
+  if (!isRecord(output)) return undefined;
+
+  if (tool === AGENT_TOOL.LIST_MACHINES) {
+    return isRecord(output.connectMac) ? personOf(output.connectMac.owner) : undefined;
+  }
+
+  if (!MAC_CONNECT_TOOLS.has(tool) || output.why !== MACHINE_UNREACHED.NO_MAC) return undefined;
+
+  return stringAt(output, "status") === MACHINE_COMMAND_NOT_RUN
+    ? personOf(output.owner)
+    : undefined;
+}
+
 export function machineCommandMachineId(output: WireValue | undefined): string | undefined {
   return isRecord(output) ? stringAt(output.machine, "id") : undefined;
 }

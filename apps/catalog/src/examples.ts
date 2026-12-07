@@ -89,6 +89,7 @@ import { LINE_BUTTONS_EXAMPLE } from "./examples/line-buttons";
 import { LINK_FIELD_EXAMPLE } from "./examples/link-field";
 import { LIST_ROW_EXAMPLE } from "./examples/list-row";
 import { LOADING_INDICATORS_EXAMPLE } from "./examples/loading-indicators";
+import { MAC_DOWNLOAD_LINK_EXAMPLE } from "./examples/mac-download-link";
 import { MANAGER_FACE_PICKER_EXAMPLE } from "./examples/manager-face-picker";
 import { MANAGER_FACES_EXAMPLE } from "./examples/manager-faces";
 import { MARKDOWN_EXAMPLE } from "./examples/markdown";
@@ -340,6 +341,7 @@ export const EXAMPLES: readonly Example[] = [
   SPINNERS_EXAMPLE,
   STEPS_EXAMPLE,
   LOADING_INDICATORS_EXAMPLE,
+  MAC_DOWNLOAD_LINK_EXAMPLE,
   SPLIT_BARS_EXAMPLE,
   SPLIT_BUTTONS_EXAMPLE,
   SKELETONS_EXAMPLE,
