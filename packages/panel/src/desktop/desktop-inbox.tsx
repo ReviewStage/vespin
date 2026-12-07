@@ -294,6 +294,7 @@ export function startedThreads(
             return {
               words: messageFailureWords(answer.failure),
               unheard: answer.failure === AGENT_CALL_FAILURE.UNANSWERED,
+              failed: answer,
             };
           }
 

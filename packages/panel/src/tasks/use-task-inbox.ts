@@ -117,6 +117,7 @@ export function useRefusedStartsKept(): void {
         files: attachments.length,
         at,
         why: messageFailureWords(failure),
+        failed: { failure },
         startsThread: true as const,
       })),
     ]);
@@ -208,7 +209,11 @@ export interface TaskInboxControl {
   readonly undelivered: readonly UndeliveredReply[];
   readonly onRetryUndelivered: (item: InboxItem, key: string) => void;
   readonly onEditUndelivered: (item: InboxItem, key: string) => void;
-  readonly onUndeliveredStart: (item: InboxItem, start: UndeliveredStart, why: string) => void;
+  readonly onUndeliveredStart: (
+    item: InboxItem,
+    start: UndeliveredStart,
+    undelivered: Undelivered,
+  ) => void;
   readonly onDropUndelivered: (key: string) => void;
   readonly notes: ReadonlyMap<string, InboxNote>;
   readonly onDropNote: (itemId: string, note: InboxNote) => void;
@@ -785,7 +790,7 @@ export function useHeldTaskInbox(input: {
   );
 
   const onUndeliveredStart = useCallback(
-    (item: InboxItem, start: UndeliveredStart, why: string) => {
+    (item: InboxItem, start: UndeliveredStart, { why, failed }: Undelivered) => {
       const { text, attachments, clientKey: key } = start;
 
       undeliveredReplies.set((now) => [
@@ -799,6 +804,7 @@ export function useHeldTaskInbox(input: {
           files: attachments.length,
           at: Date.now(),
           why,
+          failed,
           startsThread: true,
         },
       ]);

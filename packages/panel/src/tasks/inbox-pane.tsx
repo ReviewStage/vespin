@@ -21,6 +21,7 @@ import {
   UNDELIVERED_FILES_LOST,
   UNDELIVERED_WORDS,
   UNHEARD_UNDELIVERED,
+  type UndeliveredFailure,
   type UndeliveredReply,
   undeliveredCause,
 } from "@repo/features/inbox-undelivered";
@@ -823,6 +824,7 @@ export interface InboxPaneDoors {
 interface NewThreadRefused {
   readonly words: string;
   readonly unheard: boolean;
+  readonly failed: UndeliveredFailure;
 }
 
 export interface InboxNewThread {
@@ -841,7 +843,10 @@ function startThread(
 ): Promise<string | undefined> {
   return offer.onStart(item, { ...start, instantIn }).then((refused) => {
     if (refused === undefined) return undefined;
-    control.onUndeliveredStart(item, start, refused.unheard ? UNHEARD_UNDELIVERED : refused.words);
+    control.onUndeliveredStart(item, start, {
+      why: refused.unheard ? UNHEARD_UNDELIVERED : refused.words,
+      failed: refused.failed,
+    });
 
     return refused.unheard ? undefined : refused.words;
   });
