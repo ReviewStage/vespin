@@ -7,7 +7,7 @@ import { user } from "@repo/database/schemas/auth";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { Effect } from "effect";
 import { ACTION_RESULT_STATUS } from "../core.js";
-import { type MemoryCall, runRemember } from "./memory-tools.js";
+import { type MemoryCall, NEW_MEMORY, runRemember } from "./memory-tools.js";
 
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
@@ -43,14 +43,20 @@ it.layer(getTestDB())("the coding agent's memory tools", (it) => {
       ];
 
       for (const text of credentials) {
-        const answer = yield* runRemember(call, { text });
+        const answer = yield* runRemember(call, { text, replaces: NEW_MEMORY.NEW });
         assert.equal(answer.status, ACTION_RESULT_STATUS.REJECTED, text);
       }
 
       const fact =
         "Staging credentials live in the team's 1Password vault, commit 3f2a9c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39.";
 
-      assert.equal((yield* runRemember(call, { text: fact })).outcome, MEMORY_OUTCOME.KEPT);
+      for (const unanswered of [{ text: fact }, { text: fact, replaces: randomUUID() }]) {
+        const answer = yield* runRemember(call, unanswered);
+        assert.equal(answer.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(unanswered));
+      }
+
+      const saved = yield* runRemember(call, { text: fact, replaces: NEW_MEMORY.NEW });
+      assert.equal(saved.outcome, MEMORY_OUTCOME.KEPT);
 
       assert.deepEqual(
         (yield* listMemories(call.workspaceId)).map((kept) => kept.text),
