@@ -3,12 +3,16 @@ import { FAILURE_REASON } from "@repo/features/failure-remedy";
 import { type CatalogModel, MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import {
   BANNER_LOOK,
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  type ButtonSize,
   HarnessMark,
+  LIST_VARIANT,
+  List,
+  ListRow,
   NoticeCard,
   PlugIcon,
-  STATUS_TONE,
 } from "@repo/ui";
 import type { ConnectFailure } from "./agent-model.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
@@ -52,7 +56,6 @@ export function ConnectAgentBanner({
   unpaid: ConnectFailure;
   look?: NoticeLook | undefined;
 }): React.JSX.Element {
-  const card = look === NOTICE_LOOK.CHAT;
   const copy = CONNECT_AGENT_COPY[look];
   const remedy = useRepositoryRemedy();
   const anyPaid = models.some((model) => model.credentialMissing !== true);
@@ -64,23 +67,42 @@ export function ConnectAgentBanner({
   const connect = (provider: ModelProvider) =>
     remedy({ reason: FAILURE_REASON.CONNECT_AGENTS, text: unpaid.text, provider })?.();
 
+  const title = anyPaid ? unpaidTitle(unpaid.provider, look) : copy.NONE_TITLE;
+  const line = anyPaid ? copy.OTHER_DETAIL : copy.NONE_DETAIL;
+
+  const actions = (size: ButtonSize) =>
+    offered.map((provider) => (
+      <Button
+        key={provider}
+        size={size}
+        variant={BUTTON_VARIANT.OUTLINE}
+        icon={<HarnessMark provider={provider} />}
+        onClick={() => connect(provider)}
+      >
+        {`Connect ${harnessNameOf(provider)}`}
+      </Button>
+    ));
+
+  if (look === NOTICE_LOOK.CHAT) {
+    return (
+      <List label={title} variant={LIST_VARIANT.CARD} fingerTall>
+        <ListRow
+          leading={<PlugIcon />}
+          title={title}
+          description={line}
+          actions={actions(BUTTON_SIZE.COMPACT)}
+        />
+      </List>
+    );
+  }
+
   return (
     <NoticeCard
-      look={card ? BANNER_LOOK.CARD : BANNER_LOOK.INSET}
-      tone={card ? STATUS_TONE.ATTENTION : STATUS_TONE.NEUTRAL}
+      look={BANNER_LOOK.INSET}
       glyph={<PlugIcon />}
-      actions={offered.map((provider) => (
-        <Button
-          key={provider}
-          variant={BUTTON_VARIANT.OUTLINE}
-          icon={<HarnessMark provider={provider} />}
-          onClick={() => connect(provider)}
-        >
-          {`Connect ${harnessNameOf(provider)}`}
-        </Button>
-      ))}
-      title={anyPaid ? unpaidTitle(unpaid.provider, look) : copy.NONE_TITLE}
-      line={anyPaid ? copy.OTHER_DETAIL : copy.NONE_DETAIL}
+      actions={actions(BUTTON_SIZE.CONTROL)}
+      title={title}
+      line={line}
     />
   );
 }
