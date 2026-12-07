@@ -33,6 +33,8 @@ env:
       ELEMENT: "On it. The invitations agent has its pull request open.*"
       DIRECTION: UP
       PARTIAL: "true"
+- waitForAnimationToEnd:
+    timeout: 5000
 - longPressOn: "On it. The invitations agent has its pull request open.*"
 - assertVisible: "Change reminder"
 - tapOn: "Change reminder"
@@ -47,6 +49,8 @@ env:
       ELEMENT: "On it. The invitations agent has its pull request open.*"
       DIRECTION: UP
       PARTIAL: "true"
+- waitForAnimationToEnd:
+    timeout: 5000
 - longPressOn: "On it. The invitations agent has its pull request open.*"
 - assertVisible: "Remind me about this"
 - runFlow:
