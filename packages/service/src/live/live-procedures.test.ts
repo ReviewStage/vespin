@@ -35,6 +35,7 @@ import {
 } from "@repo/database/models/integration-installation-store";
 import { queueMachineCommand } from "@repo/database/models/machine-command-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
+import { reactManagerChat } from "@repo/database/models/manager-chat-reactions";
 import { rememberMemory } from "@repo/database/models/memory-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimChapterGeneration } from "@repo/database/models/pull-request-chapters-store";
@@ -60,6 +61,7 @@ import { member, user } from "@repo/database/schemas/auth";
 import { descriptionRevision } from "@repo/database/schemas/description-revision";
 import { device } from "@repo/database/schemas/device";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { repositoryPin } from "@repo/database/schemas/repository-pin";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
@@ -127,8 +129,18 @@ import {
   machineCommandsOfLiveRows,
 } from "@repo/features/machine-command-live";
 import { MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
-import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
+import {
+  MANAGER_CHAT_AUTHOR,
+  MANAGER_CHAT_REACTION,
+  MANAGER_CHAT_READ,
+} from "@repo/features/manager-chat-live";
 import { memoriesOfLiveRows, WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
+import {
+  MESSAGES_PAGE,
+  MESSAGES_READ,
+  type MessageRow,
+  THREAD_KEY,
+} from "@repo/features/messages-live";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import {
@@ -3443,6 +3455,300 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
           [answered.pages?.sync?.past, keysOf(answered.pages, "id")],
           [undefined, []],
         );
+      }),
+  );
+});
+
+const askMessages = (bearer: string, query: string, sync?: string, page?: string) =>
+  Effect.map(
+    askHeld(
+      bearer,
+      `/api/live/messages?${query}`,
+      sync,
+      undefined,
+      page === undefined ? undefined : { page },
+    ),
+    (body) => Schema.decodeUnknownSync(MESSAGES_READ.answer)(body).queries,
+  );
+
+const askMovedMessages = (bearer: string, query: string, sync: string) =>
+  Effect.gen(function* () {
+    const asked = yield* Effect.forkChild(askMessages(bearer, query, sync));
+    yield* TestClock.adjust(Duration.seconds(25));
+
+    return yield* Fiber.join(asked);
+  });
+
+const messageRowsOf = (part: { readonly rows?: readonly unknown[] }): readonly MessageRow[] =>
+  Schema.decodeUnknownSync(MESSAGES_READ.rows.fields.messages)(part.rows ?? []);
+
+const chatIdsOf = (part: { readonly rows?: readonly unknown[] }) =>
+  messageRowsOf(part)
+    .map((row) => row.chatId)
+    .toSorted();
+
+const chatRowOf = (part: { readonly rows?: readonly unknown[] }, chatId: string) =>
+  messageRowsOf(part).find((row) => row.chatId === chatId) ?? assert.fail(`no row ${chatId}`);
+
+const openChat = (userId: string) =>
+  Effect.gen(function* () {
+    const workspaceId = yield* openWorkspace(userId);
+
+    const started = yield* createAgent(userId, {
+      taskId: null,
+      workspaceId,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      repository: null,
+      descriptionSnapshot: null,
+      prompt: null,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      kind: AGENT_KIND.MANAGER,
+    });
+
+    return { workspaceId, agentId: Option.getOrThrow(started).agent.id };
+  });
+
+const sayInChat = (userId: string, agentId: string, text: string, inReplyTo: string | null) =>
+  Effect.gen(function* () {
+    const id = randomUUID().slice(0, 8);
+
+    yield* writeManagerChatMessage(userId, {
+      agentId,
+      id,
+      clientKey: randomUUID(),
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: userId,
+      authorName: "Test User",
+      text,
+      attachments: [],
+      inReplyTo,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      now: new Date("2026-11-24T12:00:00Z"),
+    });
+
+    return id;
+  });
+
+it.layer(getTestDB())("the messages read", (it) => {
+  it.effect(
+    "a member of another workspace is refused a Manager's chat, its pins, and an Inbox item, and is answered none of their words",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        yield* openWorkspace(eli);
+        const { agentId } = yield* openChat(dana);
+        yield* sayInChat(dana, agentId, "Ship the invite table?", null);
+        const itemId = yield* openItem(dana);
+
+        const asked = [
+          `kind=${THREAD_KEY.CHAT}&id=${agentId}`,
+          `kind=${THREAD_KEY.PINNED}&id=${agentId}`,
+          `kind=${THREAD_KEY.ITEM}&id=${itemId}`,
+        ];
+
+        for (const query of asked) {
+          const own = yield* ask({ bearer: dana, path: `/api/live/messages?${query}` });
+          assert.equal(own.status, HOSTED_HTTP_STATUS.OK, query);
+
+          const outsider = yield* ask({ bearer: eli, path: `/api/live/messages?${query}` });
+          assert.deepEqual(outsider, {
+            status: HOSTED_HTTP_STATUS.NOT_FOUND,
+            body: { error: HOSTED_API_ERROR.NOT_FOUND },
+          });
+        }
+
+        const chat = yield* askMessages(dana, `kind=${THREAD_KEY.CHAT}&id=${agentId}`, "");
+        assert.equal(chat.messages.rows?.length, 1);
+        const item = yield* askMessages(dana, `kind=${THREAD_KEY.ITEM}&id=${itemId}`, "");
+        assert.ok((item.messages.rows ?? []).length > 0);
+      }),
+  );
+
+  it.effect(
+    "a thread's reader past its sync id is answered a new reply and its root with the reply counted and a reaction on it, and a deleted reply gone",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const root = yield* sayInChat(dana, agentId, "Ship the invite table?", null);
+        const query = `kind=${THREAD_KEY.CHAT}&id=${agentId}&root=${root}`;
+
+        const whole = yield* askMessages(dana, query, "");
+        assert.deepEqual(chatIdsOf(whole.messages), [root]);
+        assert.equal(chatRowOf(whole.messages, root).thread, null);
+        const past = whole.messages.sync?.next;
+        assert.ok(past !== undefined);
+
+        const reply = yield* sayInChat(dana, agentId, "Yes, behind the flag.", root);
+
+        yield* reactManagerChat(dana, {
+          agentId,
+          messageId: root,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          emoji: "👍",
+          reacted: true,
+          now: new Date("2026-11-24T12:01:00Z"),
+        });
+
+        const moved = yield* askMovedMessages(dana, query, past);
+        assert.equal(moved.messages.sync?.past, past);
+        assert.deepEqual(chatIdsOf(moved.messages), [root, reply].toSorted());
+        const answeredRoot = chatRowOf(moved.messages, root);
+        assert.equal(answeredRoot.thread?.count, 1);
+        assert.deepEqual(answeredRoot.reactionKinds, [MANAGER_CHAT_REACTION.THUMBS_UP]);
+        assert.equal(chatRowOf(moved.messages, reply).threadRoot, root);
+
+        const replyId = chatRowOf(moved.messages, reply).id;
+        const next = moved.messages.sync?.next;
+        assert.ok(next !== undefined);
+        const db = yield* Database;
+        yield* db.delete(inboxMessage).where(eq(inboxMessage.id, replyId));
+
+        const deleted = yield* askMovedMessages(dana, query, next);
+        assert.deepEqual(deleted.messages.gone, [replyId]);
+        assert.equal(chatRowOf(deleted.messages, root).thread, null);
+      }),
+  );
+
+  it.effect(
+    "an Inbox item's reader is answered a reply on it, and nothing and none gone for a reply on another item of the same agent",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const started = yield* startTask(dana, { name: "Teammate invitations" });
+        const agentId = yield* openTaskAgent(dana, started.workspaceId, started.id);
+
+        const [shown, other] = yield* Effect.forEach(["review", "expiry"], (key) =>
+          Effect.map(
+            postInboxThread(
+              { userId: dana, taskId: started.id, agentId },
+              { key, title: `Thread ${key}`, body: "It is up." },
+            ),
+            (posted) => Result.getOrThrow(posted).id,
+          ),
+        );
+
+        assert.ok(shown !== undefined && other !== undefined);
+        const query = `kind=${THREAD_KEY.ITEM}&id=${shown}`;
+        const whole = yield* askMessages(dana, query, "");
+        const past = whole.messages.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* postInboxMessage(dana, other, { text: "Elsewhere", clientKey: randomUUID() });
+        const quiet = yield* askMovedMessages(dana, query, past);
+        assert.deepEqual(idsOf(quiet.messages), []);
+        assert.equal(quiet.messages.gone, undefined);
+
+        yield* postInboxMessage(dana, shown, { text: "Looks right", clientKey: randomUUID() });
+        const moved = yield* askMovedMessages(dana, query, past);
+        assert.deepEqual(textsOf(moved.messages), ["Looks right"]);
+        assert.equal(moved.messages.gone, undefined);
+      }),
+  );
+
+  it.effect(
+    "an Inbox item's reader is answered a reaction on its reply that stands in its Manager's chat",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+
+        const item = Result.getOrThrow(
+          yield* postInboxThread(
+            { userId: dana, taskId: null, agentId },
+            { key: "rollout", title: "Roll it out?", body: "It is behind the flag." },
+          ),
+        );
+
+        const replyId = randomUUID();
+        yield* postInboxMessage(dana, item.id, {
+          text: "Ship it",
+          clientKey: randomUUID(),
+          id: replyId,
+        });
+
+        const chatId = randomUUID().slice(0, 8);
+        yield* writeManagerChatMessage(dana, {
+          agentId,
+          id: chatId,
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: dana,
+          authorName: "Test User",
+          text: "Ship it",
+          attachments: [],
+          inReplyTo: null,
+          inboxMessageId: replyId,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: new Date("2026-11-24T12:00:00Z"),
+        });
+
+        const query = `kind=${THREAD_KEY.ITEM}&id=${item.id}`;
+        const whole = yield* askMessages(dana, query, "");
+        assert.deepEqual(chatRowOf(whole.messages, chatId).reactionKinds, []);
+        const past = whole.messages.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* reactManagerChat(dana, {
+          agentId,
+          messageId: chatId,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          emoji: "👍",
+          reacted: true,
+          now: new Date("2026-11-24T12:01:00Z"),
+        });
+
+        const moved = yield* askMovedMessages(dana, query, past);
+        assert.deepEqual(chatRowOf(moved.messages, chatId).reactionKinds, [
+          MANAGER_CHAT_REACTION.THUMBS_UP,
+        ]);
+      }),
+  );
+
+  it.effect(
+    "a chat pages newest first with a token to the older rest, a before page answers only older rows, and a held reader who leaves the workspace is answered whole and empty",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { workspaceId, agentId } = yield* openChat(dana);
+
+        const said = yield* Effect.forEach(
+          Array.from({ length: MESSAGES_PAGE + 2 }, (_, at) => `Step ${at}`),
+          (text) => sayInChat(dana, agentId, text, null),
+        );
+
+        const query = `kind=${THREAD_KEY.CHAT}&id=${agentId}`;
+        const first = yield* askMessages(dana, query, "", LIVE_FIRST_PAGE);
+        assert.deepEqual(chatIdsOf(first.messages), said.slice(2).toSorted());
+        const token = first.messages.sync?.page;
+        assert.ok(token !== undefined);
+
+        const rest = yield* askMessages(dana, query, "", token);
+        assert.deepEqual(chatIdsOf(rest.messages), said.slice(0, 2).toSorted());
+        assert.equal(rest.messages.sync?.page, undefined);
+
+        const third = chatRowOf(first.messages, said[2] ?? "");
+        const older = yield* askMessages(dana, `${query}&before=${third.seq}`, "");
+        assert.deepEqual(chatIdsOf(older.messages), said.slice(0, 2).toSorted());
+
+        const past = first.messages.sync?.next;
+        assert.ok(past !== undefined);
+        const held = yield* Effect.forkChild(askMessages(dana, query, past));
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* leaveWorkspace(workspaceId, dana);
+        yield* TestClock.adjust(Duration.seconds(25));
+        const left = yield* Fiber.join(held);
+        assert.equal(left.messages.sync?.past, undefined);
+        assert.deepEqual(idsOf(left.messages), []);
       }),
   );
 });

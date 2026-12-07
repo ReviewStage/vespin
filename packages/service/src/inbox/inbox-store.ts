@@ -547,7 +547,7 @@ function itemReachableBy(userId: string): SQL {
   return sql`(${workspaceReachableBy(userId, ITEM_WORKSPACE)} and ${itemAgentSeenBy(userId)})`;
 }
 
-function itemVisibleTo(userId: string): SQL {
+export function itemVisibleTo(userId: string): SQL {
   const taskReached = exists(
     queryBuilder
       .select({ one: task.id })
