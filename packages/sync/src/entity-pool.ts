@@ -35,10 +35,15 @@ export interface StoredKind {
 
 type IndexedField<Row extends object> = Parameters<RowCollection<Row, string>["createIndex"]>[0];
 
+interface Indexed<Row extends object> {
+  readonly field: IndexedField<Row>;
+  readonly after?: readonly (keyof Row & string)[];
+}
+
 export interface RowKind<Row extends object, Change> {
   readonly key: (row: Row) => string;
   readonly stored?: StoredKind;
-  readonly indexed?: readonly IndexedField<Row>[];
+  readonly indexed?: readonly Indexed<Row>[];
   readonly drawn: (change: Change, row: Row | undefined) => Row | typeof ROW_GONE | undefined;
 }
 
@@ -1521,8 +1526,13 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
             Effect.gen(function* () {
               const synced = yield* syncedCollection(kind.key, place.keep);
 
-              for (const field of kind.indexed ?? []) {
-                synced.collection.createIndex(field, { indexType: BasicIndex });
+              for (const { field, after } of kind.indexed ?? []) {
+                const persisted =
+                  after === undefined
+                    ? {}
+                    : { options: { persistedWith: after.map((name) => [name]) } };
+
+                synced.collection.createIndex(field, { indexType: BasicIndex, ...persisted });
               }
 
               const drawn = yield* syncedCollection(kind.key);

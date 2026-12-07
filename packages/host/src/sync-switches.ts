@@ -4,7 +4,7 @@ import type { CollectionsStore, PoolStore, StoredKind } from "@repo/sync";
 
 export const SWITCHED_STORED = {
   TASK_RECORD: { name: "taskRecord", version: 1 },
-  MESSAGE: { name: "message", version: 2 },
+  MESSAGE: { name: "message", version: 3 },
   PIN: { name: "pin", version: 1 },
   PAGE: { name: "page", version: 1 },
   COMMENT_THREAD: { name: "commentThread", version: 1 },

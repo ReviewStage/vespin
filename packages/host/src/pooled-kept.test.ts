@@ -31,7 +31,7 @@ const OWNER = "task-a";
 const NOTE: RowKind<Note, FieldChange<Note>> = {
   ...fieldKind<Note>((note) => note.id),
   stored: { name: "note", version: 1 },
-  indexed: [(note) => note.owner],
+  indexed: [{ field: (note) => note.owner }],
 };
 
 const BY_ID: Order.Order<Note> = Order.mapInput(Order.String, (note: Note) => note.id);
