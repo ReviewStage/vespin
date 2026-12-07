@@ -134,6 +134,8 @@ picture.
 
 ### Fixes
 
+- Fixed an Inbox reply vanishing for a moment after you sent it
+  ([#13273](https://github.com/ReviewStage/vespin/pull/13273))
 - Fixed Back and Forward no longer reaching your other workspaces' pages
   ([#13249](https://github.com/ReviewStage/vespin/pull/13249),
   [#13147](https://github.com/ReviewStage/vespin/pull/13147))
