@@ -1,0 +1,78 @@
+import {
+  type ExperimentChoices,
+  SYNC_FAMILY,
+  type SyncFamily,
+  syncFamiliesOn,
+} from "@repo/settings";
+import type { CollectionsStore, PoolStore, StoredKind } from "@repo/sync";
+
+export const SWITCHED_STORED = {
+  TASK_RECORD: { name: "taskRecord", version: 1 },
+} as const satisfies Record<string, StoredKind>;
+
+const FAMILY_STORED = {
+  [SYNC_FAMILY.TASKS]: [SWITCHED_STORED.TASK_RECORD],
+} as const satisfies Record<SyncFamily, readonly StoredKind[]>;
+
+const FAMILY_OF_STORED: ReadonlyMap<string, SyncFamily> = new Map(
+  Object.values(SYNC_FAMILY).flatMap((family) =>
+    FAMILY_STORED[family].map((kind): [string, SyncFamily] => [kind.name, family]),
+  ),
+);
+
+export function switchedKind(stored: StoredKind): boolean {
+  return FAMILY_OF_STORED.has(stored.name);
+}
+
+export interface SyncSwitches {
+  readonly on: (family: SyncFamily) => boolean;
+  readonly opened: (choices: ExperimentChoices) => void;
+  readonly kept: (store: PoolStore) => PoolStore;
+}
+
+export function syncSwitches(): SyncSwitches {
+  let families: ReadonlySet<SyncFamily> = new Set();
+  const switched = new WeakMap<CollectionsStore, CollectionsStore>();
+
+  const keeps = (stored: StoredKind): boolean => {
+    const family = FAMILY_OF_STORED.get(stored.name);
+
+    return family === undefined || families.has(family);
+  };
+
+  const switchedOf = (collections: CollectionsStore): CollectionsStore => {
+    const made = switched.get(collections);
+
+    if (made !== undefined) return made;
+
+    const kept: CollectionsStore = {
+      keep: (stored) => (keeps(stored) ? collections.keep(stored) : undefined),
+      scope: collections.scope,
+    };
+
+    switched.set(collections, kept);
+
+    return kept;
+  };
+
+  return {
+    on: (family) => families.has(family),
+    opened: (choices) => {
+      families = syncFamiliesOn(choices);
+    },
+    kept: (store) => {
+      const { collections } = store;
+
+      if (collections === undefined) return store;
+
+      return {
+        ...store,
+        collections: () => {
+          const opened = collections();
+
+          return opened === undefined ? undefined : switchedOf(opened);
+        },
+      };
+    },
+  };
+}

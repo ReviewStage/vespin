@@ -664,6 +664,7 @@ const EXPERIMENT_CLIENT_PARITY = {
   ),
   [EXPERIMENT.TURN_CHANGES]: panel(IOS.DIFF),
   [EXPERIMENT.REPLY_BUTTONS]: EVERYWHERE,
+  [EXPERIMENT.SYNC_TASKS]: EVERYWHERE,
   [EXPERIMENT.REWIND_FILES]: panel(
     byDesign(
       "iOS rewinds the conversation alone; putting the agent's files back is the desktop's and the web's",
