@@ -163,7 +163,7 @@
     },
     {
       "paths": ["apps/mobile/src/split-columns.tsx", "apps/mobile/src/thread-panel.tsx"],
-      "flows": ["manager-chat-dock", "settings-skills", "portrait-detail"]
+      "flows": ["manager-chat-dock"]
     },
     {
       "paths": ["apps/mobile/modules/keyboard-dock/"],
