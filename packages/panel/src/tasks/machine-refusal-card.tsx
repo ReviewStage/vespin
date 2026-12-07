@@ -16,13 +16,14 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import {
   BANNER_GLYPH,
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
-  ButtonLink,
-  COPY_CHIP_LOOK,
-  COPY_LOOK,
-  CopyButton,
-  DownloadIcon,
+  type ButtonSize,
+  LIST_VARIANT,
+  List,
+  ListRow,
+  MacDownloadLink,
   NoticeCard,
   STATUS_TONE,
 } from "@repo/ui";
@@ -37,7 +38,7 @@ import { type ActResult, askAct, toastActFailure } from "../act.js";
 import { sendMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { browserOnMac } from "../app-platform.js";
-import { copyThroughShell } from "../copy-feedback.js";
+import { LINK_COPY, useCopyToast } from "../copy-feedback.js";
 import { machinesQuery, workspaceToolsQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory } from "../member-directory.js";
@@ -57,13 +58,13 @@ const MACHINE_REFUSAL_WORDS = {
 } as const;
 
 const MAC_CONNECT_WORDS = {
+  LABEL: "Connect your Mac",
   SOME_AGENT: "This agent",
   NEEDS: "needs your Mac",
   LOOKED: "looked for your Mac",
   GET_APP: `Get the ${PRODUCT_NAME} app and sign in. The agent can then use your Mac, but only as you allow.`,
-  ELSEWHERE: `The ${PRODUCT_NAME} app runs on macOS 14 or later. Download it on your Mac and sign in.`,
-  DOWNLOAD: "Download for Mac",
-  LINK: "download link",
+  ELSEWHERE: `The ${PRODUCT_NAME} app runs on Apple silicon, macOS 14 or later. Download it on your Mac and sign in.`,
+  COPY_LINK: "Copy download link",
   HAS_NONE: "hasn't connected a Mac",
   RUNS_ON: "runs this on",
   CONNECTED: "is connected",
@@ -166,7 +167,7 @@ async function moveDefault(
   return false;
 }
 
-function useDefaultOffers(others: readonly CallMachine[]) {
+function useDefaultOffers(others: readonly CallMachine[], size?: ButtonSize) {
   const agentId = useContext(TranscriptAgent);
   const thisMac = useThisMac();
   const { members, readerId, former } = useMemberDirectory();
@@ -216,6 +217,7 @@ function useDefaultOffers(others: readonly CallMachine[]) {
       : others.map((machine) => (
           <Button
             key={machine.id}
+            size={size}
             variant={BUTTON_VARIANT.OUTLINE}
             icon={
               <MachineGlyph
@@ -274,10 +276,30 @@ function useOwnMac(
 ): CallMachine | undefined {
   const own = owner.userId === accountId;
   const machines = useQuery(machinesQuery(own ? accountId : undefined)).data;
-  const macs = machines?.filter((machine) => machine.platform === DEVICE_PLATFORM.DARWIN) ?? [];
-  const mac = macs.find((machine) => machine.listening) ?? macs[0];
+
+  const mac = machines?.find(
+    (machine) => machine.platform === DEVICE_PLATFORM.DARWIN && machine.listening,
+  );
 
   return mac === undefined ? undefined : { id: mac.id, name: mac.name, owner };
+}
+
+function ConnectRow({
+  leading,
+  title,
+  description,
+  actions,
+}: {
+  leading: ReactNode;
+  title: ReactNode;
+  description?: ReactNode;
+  actions?: ReactNode;
+}): ReactNode {
+  return (
+    <List label={MAC_CONNECT_WORDS.LABEL} variant={LIST_VARIANT.CARD} fingerTall>
+      <ListRow leading={leading} title={title} description={description} actions={actions} />
+    </List>
+  );
 }
 
 function MacConnectCard({
@@ -295,34 +317,35 @@ function MacConnectCard({
   const agent = named ?? MAC_CONNECT_WORDS.SOME_AGENT;
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const mac = useOwnMac(owner, accountId);
-  const { use, offers, pressing, pressed } = useDefaultOffers(others);
+  const { use, offers, pressing, pressed } = useDefaultOffers(others, BUTTON_SIZE.COMPACT);
+  const copyLink = useCopyToast();
 
   if (owner.userId !== accountId) {
     const person = personActor(owner, members, readerId, former);
 
     return (
-      <NoticeCard
-        glyph={<GLYPH.DESKTOP />}
+      <ConnectRow
+        leading={<GLYPH.DESKTOP />}
         title={
           <>
             <ActorRef actor={person} sentence /> {MAC_CONNECT_WORDS.HAS_NONE}
           </>
         }
-        line={
+        description={
           <>
             <ReplayWords masked>{agent}</ReplayWords> {MAC_CONNECT_WORDS.RUNS_ON}{" "}
             <ActorRef actor={person} possessive /> Mac.
           </>
         }
+        actions={offers}
       />
     );
   }
 
   if (mac !== undefined) {
     return (
-      <NoticeCard
-        tone={STATUS_TONE.COMPLETE}
-        glyph={<GLYPH.DESKTOP />}
+      <ConnectRow
+        leading={<MachineGlyph machine={{ online: true }} />}
         title={
           <>
             <ReplayWords masked>{mac.name}</ReplayWords> {MAC_CONNECT_WORDS.CONNECTED}
@@ -331,7 +354,8 @@ function MacConnectCard({
         actions={
           refused ? (
             <Button
-              variant={BUTTON_VARIANT.PRIMARY}
+              size={BUTTON_SIZE.COMPACT}
+              variant={BUTTON_VARIANT.OUTLINE}
               {...(pressing(mac)
                 ? { busy: true, busyLabel: MACHINE_REFUSAL_WORDS.USING }
                 : undefined)}
@@ -349,34 +373,28 @@ function MacConnectCard({
   const onMac = browserOnMac();
 
   return (
-    <NoticeCard
-      glyph={<GLYPH.DESKTOP />}
+    <ConnectRow
+      leading={<GLYPH.DESKTOP />}
       title={
         <>
           <ReplayWords masked>{agent}</ReplayWords>{" "}
           {refused ? MAC_CONNECT_WORDS.NEEDS : MAC_CONNECT_WORDS.LOOKED}
         </>
       }
-      line={onMac ? MAC_CONNECT_WORDS.GET_APP : MAC_CONNECT_WORDS.ELSEWHERE}
+      description={onMac ? MAC_CONNECT_WORDS.GET_APP : MAC_CONNECT_WORDS.ELSEWHERE}
       actions={
         <>
           {onMac ? (
-            <ButtonLink
-              href={DESKTOP_DOWNLOAD_URL}
-              variant={BUTTON_VARIANT.PRIMARY}
-              endIcon={<DownloadIcon />}
-            >
-              {MAC_CONNECT_WORDS.DOWNLOAD}
-            </ButtonLink>
+            <MacDownloadLink size={BUTTON_SIZE.COMPACT} />
           ) : (
-            <CopyButton
-              look={COPY_LOOK.CHIP}
-              face={COPY_CHIP_LOOK.TOOLBAR}
-              lead={GLYPH.LINK}
-              text={DESKTOP_DOWNLOAD_URL}
-              what={MAC_CONNECT_WORDS.LINK}
-              copy={copyThroughShell}
-            />
+            <Button
+              size={BUTTON_SIZE.COMPACT}
+              variant={BUTTON_VARIANT.OUTLINE}
+              icon={<GLYPH.LINK />}
+              onClick={() => copyLink(DESKTOP_DOWNLOAD_URL, LINK_COPY.COPIED)}
+            >
+              {MAC_CONNECT_WORDS.COPY_LINK}
+            </Button>
           )}
           {offers}
         </>

@@ -1,4 +1,3 @@
-import { DESKTOP_DOWNLOAD_URL } from "@repo/features/desktop-download";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { IRREVERSIBLE_WORDS } from "@repo/features/words";
@@ -27,13 +26,11 @@ import {
 import {
   AuthPage,
   AuthStepFoot,
-  BUTTON_VARIANT,
-  ButtonLink,
   ChoiceList,
   CONFIRM_LOSS,
   ConfirmConsequences,
   ConfirmDialog,
-  DownloadIcon,
+  MacDownloadLink,
   ProductMark,
   Stack,
   TEXT_TONE,
@@ -46,7 +43,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import { appPlatform } from "../app-platform.js";
+import { browserOnMac } from "../app-platform.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { useListsTask, welcomed } from "../desktop/desktop-welcome.js";
 import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
@@ -83,7 +80,6 @@ const MAC_APP_WORDS = {
   TITLE: `Download ${PRODUCT_NAME} for Mac`,
   PURPOSE:
     "Agents can then run commands, use apps, and start Claude Code or Codex on your Mac, but only as you allow. Without it, agents still run in the cloud.",
-  DOWNLOAD: "Download for Mac",
   REQUIRES: "Apple silicon, macOS 14 or later. Open it and sign in with this account.",
 } as const;
 
@@ -228,8 +224,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const onReached = useCallback((now: boolean) => setReached(now), []);
   const survey = useSurvey();
 
-  const surface =
-    appPlatform().macAppLink === undefined ? SETUP_SURFACE.ELSEWHERE : SETUP_SURFACE.MAC_BROWSER;
+  const surface = browserOnMac() ? SETUP_SURFACE.MAC_BROWSER : SETUP_SURFACE.ELSEWHERE;
 
   const steps = setupStepsOn(audience, surface);
   const at = setupAtOf(place, surface);
@@ -502,13 +497,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
         exit={exit}
       >
         <Stack>
-          <ButtonLink
-            variant={BUTTON_VARIANT.OUTLINE}
-            icon={<DownloadIcon />}
-            href={DESKTOP_DOWNLOAD_URL}
-          >
-            {MAC_APP_WORDS.DOWNLOAD}
-          </ButtonLink>
+          <MacDownloadLink />
           <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
             {MAC_APP_WORDS.REQUIRES}
           </Text>
