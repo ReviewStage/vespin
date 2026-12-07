@@ -1,4 +1,4 @@
-import { BasicIndex } from "@tanstack/db";
+import { BasicIndex, createLiveQueryCollection } from "@tanstack/db";
 import {
   Deferred,
   Effect,
@@ -20,6 +20,7 @@ import {
   type KeepCollection,
   type RowCollection,
   rowChanges,
+  rowOf,
   type SyncedCollection,
   syncedCollection,
 } from "./synced-collection.js";
@@ -139,6 +140,7 @@ export interface PoolRead<Row, Change = unknown> {
   };
   readonly kept: KeptRead<Row> | Ephemeral;
   readonly owns?: true;
+  readonly restores?: true;
 }
 
 export interface HeldRows<Row extends object, Change = unknown> {
@@ -870,6 +872,32 @@ function unreportedOf<Row extends object, Change>(
   return { upserted, deleted, held: { appended } };
 }
 
+function keptRestored<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  holding: Holding<Row, Change>,
+): Effect.Effect<void> {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const query = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          createLiveQueryCollection({
+            query: (q) => q.from({ row: rows.synced.collection }),
+            startSync: true,
+            gcTime: 0,
+          }),
+        ),
+        (made) => Effect.promise(() => made.cleanup()),
+      );
+
+      yield* Effect.promise(() => query.preload());
+
+      for (const key of rows.synced.adopt(query.toArray.map((each) => rowOf<Row, object>(each)))) {
+        holding.held.add(key);
+      }
+    }),
+  );
+}
+
 function stood<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   read: PoolRead<Row, Change>,
@@ -920,9 +948,11 @@ function stood<Row extends object, Change>(
   return Effect.map(
     Effect.flatMap(acquired, (holding) =>
       Effect.map(
-        rowsStore === undefined || rows.synced.kept
-          ? Effect.undefined
-          : loadedFrom(rows, holding, rowsStore),
+        rows.synced.kept
+          ? Effect.as(read.restores === true ? keptRestored(rows, holding) : Effect.void, undefined)
+          : rowsStore === undefined
+            ? Effect.undefined
+            : loadedFrom(rows, holding, rowsStore),
         (load) => ({ holding, load }),
       ),
     ),
