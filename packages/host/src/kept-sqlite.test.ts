@@ -216,7 +216,7 @@ it.effect(
               all: async (sql, params) => {
                 const rows = await primitives.all(sql, params);
 
-                if (sql.startsWith("SELECT key, value")) read.rows += rows.length;
+                read.rows += rows.filter((row) => "value" in row).length;
 
                 return rows;
               },
