@@ -8,6 +8,9 @@
     "packages/service/src/agents/machine/sandbox-machine.ts": "The sandbox machine's `discard`, which a session's reset and a launch whose agent is gone ask of it.",
     "packages/service/src/agents/base-snapshots.ts": "A base snapshot build's own short-lived sandbox, which no agent owns, deleted once its snapshot is taken or the build fails, and a crashed build's leftover under the same name.",
     "packages/service/src/accounts/gemini-plan-login.ts": "A Google AI plan login's own short-lived sandbox, which no agent owns, deleted once its sign-in is sealed, it fails or lapses, or the member cancels or starts again.",
-    "packages/service/src/agents/agent-sandbox-open.ts": "An agent's put-away: its sandbox deleted, its snapshots kept, once its end-of-turn snapshot is recorded on the session, and a stopped one left under the name before the agent's sandbox is created again from that snapshot."
+    "packages/service/src/agents/agent-sandbox-open.ts": "An agent's put-away: its sandbox deleted, its snapshots kept, once its end-of-turn snapshot is recorded on the session, and a stopped one left under the name before the agent's sandbox is created again from that snapshot.",
+    "packages/service/src/e2e/sandbox-path-steps.ts": "The Preview-only sandbox path check's teardown: a machine its run recorded and the agent's own delete left behind, deleted so the provider answers it gone.",
+    "packages/service/src/e2e/sandbox-path-contract.ts": "The Preview-only sandbox path check's contract steps: the box it created from the base snapshot, deleted once snapshotted, and the box it restored from that snapshot, deleted with the snapshot as the contract clears.",
+    "packages/service/src/e2e/sandbox-path-provider.ts": "The Preview-only sandbox path check's reap: one stray machine the provider lists live for this app and no session, seed or base row names, deleted through ComputeSDK's `instances.destroy` while no run is going."
   }
 }
