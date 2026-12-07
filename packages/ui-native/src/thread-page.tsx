@@ -71,6 +71,7 @@ import { BarContent } from "./bar-content.js";
 import { type ReactionPill, ReactionPills } from "./button.js";
 import { Card } from "./card.js";
 import {
+  ASK_SEEN_REACH,
   DockLatestProvider,
   LATEST_REACH,
   useDockSent,
@@ -145,8 +146,6 @@ const RUN_GAP = SPACE.S2;
 const WORDS_INSET = SPACE.S4 + MESSAGE_SEAT;
 
 const PAGE_GAP = SPACE_OFF_GRID.S7;
-
-const ASK_SEEN_REACH = 120;
 
 const THREAD_END = "thread-end";
 
@@ -291,7 +290,7 @@ export type ThreadAsking = {
   readonly card: ReactNode;
 };
 
-const SCROLL_ANCHOR = { TOP: "top", BOTTOM: "bottom" } as const;
+const SCROLL_ANCHOR = { TOP: "top", CENTER: "center", BOTTOM: "bottom" } as const;
 
 type ScrollAnchor = (typeof SCROLL_ANCHOR)[keyof typeof SCROLL_ANCHOR];
 
@@ -303,25 +302,37 @@ type ScrollAim = {
 
 const ASK_IN_THREAD_ID = "thread-ask";
 
+type AskFrame = { readonly y: number; readonly height: number };
+
+function ThreadRun({
+  runId,
+  onFrame,
+  children,
+}: {
+  readonly runId: string;
+  readonly onFrame: ((frame: AskFrame) => void) | undefined;
+  readonly children: ReactNode;
+}) {
+  const modifiers = useMemo(
+    () => (onFrame === undefined ? [id(runId)] : [id(runId), onGeometryChange(onFrame)]),
+    [runId, onFrame],
+  );
+
+  return (
+    <VStack alignment="leading" spacing={RUN_GAP} modifiers={modifiers}>
+      {children}
+    </VStack>
+  );
+}
+
 function AskInThread({
   card,
-  onShown,
+  onFrame,
 }: {
   readonly card: ReactNode;
-  readonly onShown: (shown: boolean) => void;
+  readonly onFrame: (frame: AskFrame) => void;
 }) {
-  const { height } = useWindowDimensions();
-  const room = useDockRoom();
-
-  const seen = useMemo(
-    () =>
-      onGeometryChange((frame) =>
-        onShown(
-          frame.y + frame.height > ASK_SEEN_REACH && frame.y < height - room - ASK_SEEN_REACH,
-        ),
-      ),
-    [onShown, height, room],
-  );
+  const seen = useMemo(() => onGeometryChange(onFrame), [onFrame]);
 
   return (
     <VStack
@@ -329,6 +340,7 @@ function AskInThread({
       modifiers={[
         padding({ leading: WORDS_INSET, trailing: SPACE.S4 }),
         accessibilityIdentifier(ASK_IN_THREAD_ID),
+        id(ASK_IN_THREAD_ID),
         seen,
       ]}
     >
@@ -1111,21 +1123,40 @@ function ThreadPageBody(props: ThreadPageProps) {
     return () => cancelAnimationFrame(frame);
   }, [aim, position]);
 
-  const aimedTop = aim.anchor === SCROLL_ANCHOR.TOP;
+  const aimedAway = aim.anchor !== SCROLL_ANCHOR.BOTTOM;
 
   const jumpToLatest = useCallback(() => {
     setAway(false);
 
-    if (!aimedTop) {
+    if (!aimedAway) {
       position.value = THREAD_END;
 
       return;
     }
 
     setAim((was) => ({ anchor: SCROLL_ANCHOR.BOTTOM, to: THREAD_END, serial: was.serial + 1 }));
-  }, [position, aimedTop]);
+  }, [position, aimedAway]);
 
   const [askShown, setAskShown] = useState(true);
+  const { height: windowHeight } = useWindowDimensions();
+  const askRunHeight = useRef(0);
+  const askHeight = useRef(0);
+
+  const measureAskRun = useCallback((frame: AskFrame) => {
+    askRunHeight.current = frame.height;
+  }, []);
+
+  const askFramed = useCallback(
+    (frame: AskFrame) => {
+      askHeight.current = frame.height;
+      setAskShown(
+        frame.y + frame.height > ASK_SEEN_REACH &&
+          frame.y < windowHeight - footRoom - ASK_SEEN_REACH,
+      );
+    },
+    [windowHeight, footRoom],
+  );
+
   const offerAsk = useOfferAsk();
   const askGlyph = asking?.head.glyph;
   const askWords = asking?.head.words;
@@ -1139,12 +1170,21 @@ function ThreadPageBody(props: ThreadPageProps) {
     offerAsk({
       glyph: askGlyph,
       words: askWords,
-      onPress: () =>
-        setAim((was) => ({ anchor: SCROLL_ANCHOR.TOP, to: askingId, serial: was.serial + 1 })),
+      onPress: () => {
+        const fits =
+          askRunHeight.current + PAGE_GAP + askHeight.current <
+          windowHeight - footRoom - ASK_SEEN_REACH;
+
+        setAim((was) =>
+          fits
+            ? { anchor: SCROLL_ANCHOR.TOP, to: askingId, serial: was.serial + 1 }
+            : { anchor: SCROLL_ANCHOR.CENTER, to: ASK_IN_THREAD_ID, serial: was.serial + 1 },
+        );
+      },
     });
 
     return () => offerAsk(undefined);
-  }, [offerAsk, askingId, askGlyph, askWords, askShown]);
+  }, [offerAsk, askingId, askGlyph, askWords, askShown, windowHeight, footRoom]);
 
   useEffect(() => {
     if (askingId === undefined) setAskShown(true);
@@ -1224,22 +1264,21 @@ function ThreadPageBody(props: ThreadPageProps) {
                 const first = run[0];
 
                 if (first === undefined) return null;
+                const asks = asking !== undefined && asking.messageId === first.id;
 
                 return (
                   <Fragment key={first.id}>
-                    <VStack alignment="leading" spacing={RUN_GAP} modifiers={[id(first.id)]}>
+                    <ThreadRun runId={first.id} onFrame={asks ? measureAskRun : undefined}>
                       {run.map((message, index) => (
                         <VStack key={message.id} alignment="leading" spacing={SPACE.S4}>
                           <MessageView message={message} head={index === 0} {...drawing} />
-                          {asking !== undefined && asking.messageId === message.id ? (
-                            <AskInThread card={asking.card} onShown={setAskShown} />
-                          ) : null}
                           {(message.after ?? []).map((event) => (
                             <EventLine key={event.key} event={event} now={drawing.now} />
                           ))}
                         </VStack>
                       ))}
-                    </VStack>
+                    </ThreadRun>
+                    {asks ? <AskInThread card={asking.card} onFrame={askFramed} /> : null}
                     {replies !== undefined && replies.count > 0 && first.id === replies.root ? (
                       <RepliesRule count={replies.count} />
                     ) : null}

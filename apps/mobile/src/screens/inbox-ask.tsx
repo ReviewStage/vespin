@@ -354,7 +354,7 @@ export function ThreadAskInChat({
 }): ReactNode {
   const answer = useThreadAnswer({ ...listed, glance: true }, readerId);
 
-  if (!controlsStand(listed.item)) return null;
+  if (!controlsStand(listed.item) || answer.asNew) return null;
 
   return (
     <Card>
@@ -774,6 +774,7 @@ export function ThreadComposer({
   agentName,
   inColumn,
   inCard,
+  askInThread,
   place,
   doors,
   replies,
@@ -789,6 +790,7 @@ export function ThreadComposer({
   readonly agentName: string;
   readonly inColumn?: boolean | undefined;
   readonly inCard?: boolean | undefined;
+  readonly askInThread?: boolean | undefined;
   readonly replies?: ReactNode | undefined;
 }) {
   const { onDraft, note: sendNote, sendTyped, asNew, setAsNew } = answer;
@@ -861,7 +863,7 @@ export function ThreadComposer({
     PRODUCT_KEY_SURFACE.INBOX_ASK,
   );
 
-  const asks = inCard === true && controlsStand(item) && !asNew;
+  const asks = askInThread !== true && controlsStand(item) && !asNew;
 
   const head = composerHead({
     lead: replies,

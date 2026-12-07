@@ -50,6 +50,7 @@ export function threadRuns<Message extends Grouped & { readonly id: string }>(
       run !== undefined &&
       last !== undefined &&
       last.id !== alone &&
+      last.id !== asking &&
       message.id !== alone &&
       message.id !== leads &&
       message.id !== asking &&

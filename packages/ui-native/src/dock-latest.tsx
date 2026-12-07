@@ -13,6 +13,8 @@ import type { Glyph } from "./glyph.js";
 
 export const LATEST_REACH = 240;
 
+export const ASK_SEEN_REACH = 120;
+
 interface Latest {
   readonly onPress: () => void;
   readonly count: number;

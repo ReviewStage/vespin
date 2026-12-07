@@ -196,6 +196,8 @@ interface ThreadSends {
 
 const sends = heldValue<ReadonlyMap<string, ThreadSends>>(new Map());
 
+const NO_THREAD = heldValue(NOTHING_HELD);
+
 function heldOf(itemId: string): HeldValue<ThreadHeld> {
   const kept = threads.get(itemId);
 
@@ -1006,6 +1008,13 @@ export function useThreadAnswer(
     editUndelivered,
     deleteUndelivered: dropUndelivered,
   };
+}
+
+export function useStartsAsNew(itemId: string | undefined): boolean {
+  return useHeldValue(
+    itemId === undefined ? NO_THREAD : heldOf(itemId),
+    (held) => held.asNew === true,
+  );
 }
 
 export function useThreadDraft(answer: ThreadAnswer): ThreadDraftShown {

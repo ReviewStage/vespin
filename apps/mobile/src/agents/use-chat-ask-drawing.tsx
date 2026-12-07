@@ -82,7 +82,7 @@ const AS_IT_STANDS = (card: ReactNode) => card;
 export interface ChatAskDrawing {
   readonly asks: readonly ChatThreadAsk<Parameters<typeof rowMessageParts>[0]>[];
   readonly inboxReply: (reply: ChatInboxReply) => MessageParts | undefined;
-  readonly chatAsk: (messageId: string) => ReactNode;
+  readonly chatAsk: (messageId: string, composed?: boolean) => ReactNode;
   readonly threadAsk: (
     threadId: string,
     row: ReactNode,
@@ -235,11 +235,16 @@ export function useChatAskDrawing({
   );
 
   const chatAsk = useCallback(
-    (messageId: string) => {
+    (messageId: string, composed = false) => {
       const row = rows.get(messageId);
+      const answerable = thread === undefined || composed;
 
-      if (row !== undefined && chatAskOf(rowItem(row), readerId)?.kind === CHAT_ASK.READER)
-        return inPlace(row.id, null, AS_IT_STANDS, thread !== undefined);
+      if (
+        answerable &&
+        row !== undefined &&
+        chatAskOf(rowItem(row), readerId)?.kind === CHAT_ASK.READER
+      )
+        return inPlace(row.id, null, AS_IT_STANDS, composed);
 
       return heldChatAsk(row, readerId, links, (itemId) => ({
         files: rowFiles(itemId),
