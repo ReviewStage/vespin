@@ -40,6 +40,7 @@ const UNANSWERED = { failure: TASK_CALL_FAILURE.UNANSWERED } as const;
 
 function editedBody(edit: DescriptionEditRequest): FieldChange<Task> {
   return (task) => {
+    if (task.description.body === edit.description.value) return {};
     const outcome = applyDocumentEdit(task.description.body, edit);
 
     return "applied" in outcome

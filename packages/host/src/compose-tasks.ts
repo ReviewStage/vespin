@@ -100,6 +100,7 @@ import {
   type TasksChangeRelationAnswer,
   type TasksChangeRelationParams,
   type TasksCommentAnswer,
+  type TasksEditAnswer,
   type TasksFollowersAnswer,
   type TasksFollowParams,
   type TasksMarkReadParams,
@@ -154,6 +155,7 @@ import {
   Predicate,
   PubSub,
   Queue,
+  RcMap,
   Schema,
   Scope,
   Semaphore,
@@ -1241,41 +1243,73 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   const editWaits = yield* FiberMap.make<string>();
 
-  function drawLaid(taskId: string): void {
-    const laid = dependencies.pool.row(TASK_RECORD, taskId);
+  const laidBodies = new Map<string, string>();
 
-    if (laid === undefined) return;
+  function bodyLaid(taskId: string, body: string): void {
     documents.written(taskId, (held) =>
-      held === undefined || held.description === laid.description
+      held === undefined || held.description.body === body
         ? held
-        : { ...held, description: laid.description },
+        : { ...held, description: { ...held.description, body } },
     );
   }
 
-  function drawnWhileWritten<Answer, Refusal>(
-    taskId: string,
-    write: Effect.Effect<Answer, Refusal>,
-  ): Effect.Effect<Answer, Refusal> {
-    return Effect.scoped(
+  function drawPending(taskId: string): void {
+    const pending = dependencies.pool.standing(TASK_RECORD)?.pending.get(taskId);
+
+    if (pending === undefined || pending === ROW_GONE) return;
+    laidBodies.set(taskId, pending.description.body);
+    bodyLaid(taskId, pending.description.body);
+  }
+
+  function takenBackTo(taskId: string, answer: TasksEditAnswer): string | undefined {
+    const laid = laidBodies.get(taskId);
+    laidBodies.delete(taskId);
+
+    if ("saved" in answer) return undefined;
+
+    if ("conflict" in answer) return answer.conflict.current;
+    const base = dependencies.pool.row(TASK_RECORD, taskId);
+
+    return documents.heldTask(taskId)?.description.body === laid
+      ? base?.description.body
+      : undefined;
+  }
+
+  function takenBack(taskId: string, answer: TasksEditAnswer): void {
+    if (dependencies.pool.standing(TASK_RECORD)?.pending.has(taskId) === true) return;
+    const body = takenBackTo(taskId, answer);
+
+    if (body !== undefined) bodyLaid(taskId, body);
+  }
+
+  const editsDrawn = yield* RcMap.make({
+    lookup: (taskId: string) =>
       Effect.gen(function* () {
         const held = documents.heldTask(taskId);
 
-        if (held === undefined) return yield* write;
+        if (held === undefined) return;
 
         const rows = yield* dependencies.pool.stand(TASK_RECORD, {
           redraw: (keys) =>
-            Effect.sync(() => (keys.includes(taskId) ? drawLaid(taskId) : undefined)),
+            Effect.sync(() => (keys.includes(taskId) ? drawPending(taskId) : undefined)),
           confirmation: () => undefined,
           kept: ephemeral(NOT_KEPT.POOL),
           owns: true,
         });
 
-        if (dependencies.pool.row(TASK_RECORD, taskId) === undefined) {
-          yield* rows.answer([held], { gone: [] });
-        }
-
-        return yield* write;
+        yield* rows.answer([held], { gone: [] });
       }),
+  });
+
+  function drawnWhileWritten<Refusal>(
+    taskId: string,
+    write: Effect.Effect<TasksEditAnswer, Refusal>,
+  ): Effect.Effect<TasksEditAnswer, Refusal> {
+    return Effect.scoped(
+      Effect.andThen(
+        RcMap.get(editsDrawn, taskId),
+        Effect.tap(write, (answer) => Effect.sync(() => takenBack(taskId, answer))),
+      ),
     );
   }
 

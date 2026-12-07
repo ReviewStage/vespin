@@ -70,7 +70,7 @@ export function declaredWrite<
   const handler = (input: Input) =>
     within(
       input,
-      read(input).pipe(
+      Effect.suspend(() => read(input)).pipe(
         Effect.flatMap((written) => pool.write(declaration, written)),
         Effect.flatMap(answered),
       ),
