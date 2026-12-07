@@ -7,6 +7,7 @@ import {
   RepositoryLines,
   RepositoryName,
   RepositoryPicture,
+  RepositoryRowMark,
   Stack,
 } from "@repo/ui";
 import type { Example } from "../example";
@@ -52,6 +53,15 @@ function Repositories(): React.JSX.Element {
         <Inline gap={GAP.CONTROL}>
           <RepositoryPicture repository="acme/relay" pictures={false} />
           <NoRepositoryGlyph />
+        </Inline>
+      </CatalogSection>
+      <CatalogSection
+        id="repository-row-marks"
+        title="A settings row's mark: picture, no repository"
+      >
+        <Inline gap={GAP.CONTROL}>
+          <RepositoryRowMark repository="acme/relay" pictures={false} />
+          <RepositoryRowMark repository={null} pictures={false} />
         </Inline>
       </CatalogSection>
       <CatalogSection id="repository-lines" title="A workspace's repositories, scrolling past six">
