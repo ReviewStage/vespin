@@ -154,7 +154,7 @@ it.effect(
 
       const tools = listing.result.tools.map((tool: { name: string }) => tool.name);
 
-      assert.deepEqual(tools, ["search_companies", "profile_get", `long_${"x".repeat(43)}`]);
+      assert.deepEqual(tools, [`long_${"x".repeat(43)}`, "profile_get", "search_companies"]);
       assert.deepEqual(called, ["search.companies"]);
       const unlisted = yield* agyServersUnlisted(listedDir, ["ycombinator"], () => false);
       rmSync(listedDir, { recursive: true, force: true });
