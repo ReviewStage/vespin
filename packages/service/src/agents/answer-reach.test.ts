@@ -22,9 +22,17 @@ const REACH: AnswerReach = {
   ownAgentId: OWN_AGENT,
   ownTaskId: OWN_TASK,
   scope: { ownerId: "owner", repository: "acme/web" },
+  soleReader: undefined,
 };
 
-const ON_APP: AnswerReach = { ownAgentId: OWN_AGENT, ownTaskId: null, scope: undefined };
+const ON_APP: AnswerReach = {
+  ownAgentId: OWN_AGENT,
+  ownTaskId: null,
+  scope: undefined,
+  soleReader: undefined,
+};
+
+const OWNER_ALONE: AnswerReach = { ...ON_APP, soleReader: "owner" };
 
 const theirs = (ownerId: string | null, repository: string | null): GitHubReached => ({
   kind: REACHED_ROW.TASK,
@@ -71,6 +79,18 @@ const CASES: ReadonlyArray<readonly [string, AnswerReach, GitHubReached, boolean
   ["another owner's same repository", REACH, theirs("someone", "acme/web"), false],
   ["a row with no owner", REACH, theirs(null, "acme/web"), false],
   ["a token row, to a reach on the App", ON_APP, theirs("owner", "acme/web"), false],
+  [
+    "its sole reader's token row in any repository",
+    OWNER_ALONE,
+    theirs("owner", "acme/other"),
+    true,
+  ],
+  [
+    "another member's token row, to its sole reader",
+    OWNER_ALONE,
+    theirs("someone", "acme/web"),
+    false,
+  ],
 ];
 
 const answeredInSql = (reach: AnswerReach, row: GitHubReached) =>

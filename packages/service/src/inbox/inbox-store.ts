@@ -1088,6 +1088,7 @@ const PostersSchema = Schema.Struct({
   ownAgentId: Schema.String,
   ownTaskId: Schema.NullOr(Schema.String),
   scope: Schema.UndefinedOr(Schema.Struct({ ownerId: Schema.String, repository: Schema.String })),
+  soleReader: Schema.UndefinedOr(Schema.String),
 });
 
 const ScopeSchema = Schema.Struct({

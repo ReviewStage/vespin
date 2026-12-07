@@ -59,6 +59,8 @@ import {
   AGENT_RUNTIME,
   AGENT_STATUS,
   agentMessageReplyLine,
+  MANAGER_ROLE,
+  type ManagerRole,
 } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
@@ -945,7 +947,11 @@ test("list_agents and read_agent say an agent whose turn its usage limit holds i
   assert.deepEqual(tailTexts(read), [held]);
 });
 
-async function managerOn(userId: string, workspaceId: string): Promise<CallingAgent> {
+async function managerOn(
+  userId: string,
+  workspaceId: string,
+  managerRole?: ManagerRole,
+): Promise<CallingAgent> {
   const started = await database.run(
     createAgent(userId, {
       ...AGENT_CHOICE,
@@ -957,6 +963,7 @@ async function managerOn(userId: string, workspaceId: string): Promise<CallingAg
       prompt: null,
       runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
       kind: AGENT_KIND.MANAGER,
+      managerRole,
     }),
   );
 
@@ -3386,6 +3393,35 @@ test("list_agents, read_agent, and read_agent_changes never name an agent its st
 
   const listed = listedIds(await call(AGENT_TOOL.LIST_AGENTS, {}), "agents");
   assert.ok(!listed.includes(hidden.agent.id) && !listed.includes(sibling.agent.id));
+});
+
+test("a Chief of Staff, whose transcript its owner alone reads, lists and reads an agent its owner started on their own GitHub token, which a shared Manager and a teammate's Chief of Staff never name", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const alice = agents.caller.userId;
+  const hidden = await openTokenTask(alice, workspaceId, "acme/private");
+  const noAgent = { status: ACTION_RESULT_STATUS.REJECTED, reason: AGENT_TOOL_REFUSAL.NO_AGENT };
+
+  const callerOn = async (userId: string, managerRole?: ManagerRole) =>
+    peerCaller(hostOf(), await managerOn(userId, workspaceId, managerRole), agentSessions.services);
+
+  const chief = await callerOn(alice, MANAGER_ROLE.CHIEF_OF_STAFF);
+
+  assert.ok(listedIds(await chief(AGENT_TOOL.LIST_AGENTS, {}), "agents").includes(hidden.agent.id));
+  assert.equal(
+    (await chief(AGENT_TOOL.READ_AGENT, { agentId: hidden.agent.id })).status,
+    ACTION_RESULT_STATUS.ACCEPTED,
+  );
+
+  for (const blind of [
+    await callerOn(alice),
+    await callerOn(agents.teammates.userId, MANAGER_ROLE.CHIEF_OF_STAFF),
+  ]) {
+    assert.ok(
+      !listedIds(await blind(AGENT_TOOL.LIST_AGENTS, {}), "agents").includes(hidden.agent.id),
+    );
+    assert.deepEqual(await blind(AGENT_TOOL.READ_AGENT, { agentId: hidden.agent.id }), noAgent);
+  }
 });
 
 test("list_tasks, read_task, read_page, and update_task's blocks never name a task its starter reached on their own GitHub token to an agent whose transcript every teammate reads, while an agent on it reads it and its repository's other tasks", async () => {
