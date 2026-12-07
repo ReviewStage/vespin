@@ -2312,7 +2312,9 @@ function composed(
     AGENTS_INBOX_ANSWER: declaredEither(keptLean, leanWrites.answer, wholeWrites.answer),
     AGENTS_INBOX_CLOSE: declaredEither(keptLean, leanWrites.close, wholeWrites.close),
     AGENTS_INBOX_TAKE_BACK: declaredEither(keptLean, leanWrites.takeBack, wholeWrites.takeBack),
-    AGENTS_INBOX_MESSAGE: declaredEither(keptLean, leanWrites.message, wholeWrites.message),
+    AGENTS_INBOX_MESSAGE: messageWritten.messaged(
+      declaredEither(keptLean, leanWrites.message, wholeWrites.message),
+    ),
     AGENTS_INBOX_START: ({ from, ...start }) =>
       from !== undefined
         ? threadStarts.start({ ...start, from })

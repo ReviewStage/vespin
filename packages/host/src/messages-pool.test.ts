@@ -2,13 +2,23 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
-import type { AgentChatSendAnswerView } from "@repo/features/agent-view";
+import type {
+  AgentChatSendAnswerView,
+  AgentInboxMessagedView,
+  AgentInboxMessageParams,
+} from "@repo/features/agent-view";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
 import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { MESSAGES_READ, type MessageRow, THREAD_KEY } from "@repo/features/messages-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { type CollectionsStore, entityPool, type RowCollection, rowOf } from "@repo/sync";
+import {
+  type CollectionsStore,
+  declaredWrite,
+  entityPool,
+  type RowCollection,
+  rowOf,
+} from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
 import { createLiveQueryCollection, eq, isNull } from "@tanstack/db";
 import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
@@ -556,13 +566,17 @@ const SENT_KEY = "4f1c2b3a-5d6e-4f70-8a91-b2c3d4e5f607";
 
 const SENT = { agentId: AGENT, clientKey: SENT_KEY, text: "Ship it" };
 
-function chatDrawn(follow: Effect.Success<ReturnType<typeof scripted>>) {
+function chatDrawn(
+  follow: Effect.Success<ReturnType<typeof scripted>>,
+  index: typeof POOL_INDEX.CHAT | typeof POOL_INDEX.ITEM = POOL_INDEX.CHAT,
+  value = AGENT,
+) {
   return Effect.gen(function* () {
     const frames: (readonly PooledMessage[])[] = [];
     const told = yield* Queue.unbounded<readonly PooledMessage[]>();
 
     yield* Effect.forkChild(
-      follow.messages.drawn(POOL_INDEX.CHAT, AGENT, (rows) => {
+      follow.messages.drawn(index, value, (rows) => {
         frames.push(rows);
         Queue.offerUnsafe(told, rows);
       }),
@@ -722,6 +736,53 @@ it.effect(
       assert.deepEqual(yield* Fiber.join(pressing), { failure: AGENT_CALL_FAILURE.UNANSWERED });
       const takenBack = yield* chat.until((rows) => reactionsOf(rows)[0]?.length === 0);
       assert.deepEqual(reactionsOf(takenBack), [[], [], []]);
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "an answer in an Inbox item's thread draws first in that thread, under its client id, before the service answers",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const item = { itemId: "item-a", agentId: null };
+      const asked = message("ask", 1, item);
+      const thread = yield* chatDrawn(follow, POOL_INDEX.ITEM, "item-a");
+      yield* follow.answered({ rows: [asked], next: "10" });
+      yield* thread.until((rows) => rows.length === 1);
+
+      const answered = yield* Queue.unbounded<AgentInboxMessagedView>();
+      const asks = yield* Queue.unbounded<AgentInboxMessageParams>();
+
+      const answer = thread.writes.messaged(
+        declaredWrite(follow.pool, {
+          kind: MESSAGE,
+          keys: () => [],
+          change: () => () => ({}),
+          send: (params: AgentInboxMessageParams) =>
+            Effect.andThen(
+              Queue.offer(asks, params),
+              Effect.map(Queue.take(answered), (taken) => ({ answer: taken, txid: undefined })),
+            ),
+        }),
+      );
+
+      const answers = { ask: "ask", reply: INBOX_REPLY.CHOSE, choices: ["Merge now"] };
+
+      yield* Effect.forkChild(
+        answer({ itemId: "item-a", clientKey: SENT_KEY, text: "Merge now", answers }),
+      );
+
+      const laid = yield* thread.until(holdsSent);
+
+      assert.deepEqual(
+        laid.map(({ id, itemId, answers }) => [id, itemId, answers?.choices]),
+        [
+          [SENT_KEY, "item-a", ["Merge now"]],
+          ["ask", "item-a", undefined],
+        ],
+      );
+      assert.equal("id" in (yield* Queue.take(asks)), false);
       yield* follow.close;
     }),
 );
