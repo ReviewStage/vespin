@@ -1752,6 +1752,7 @@ export type AgentPartAnswer = typeof agentPartAnswerSchema.Type;
 
 const agentTranscriptMessageSchema = EffectSchema.Struct({
   id: EffectSchema.String,
+  seq: EffectSchema.optionalKey(countedNumber),
   origin: optionalReadingUnknown(EffectSchema.Literals(Object.values(TURN_ORIGIN))),
   earlierOmitted: EffectSchema.optionalKey(EffectSchema.Boolean),
   role: itemKind(EffectSchema.Literals(Object.values(MESSAGE_ROLE))),
@@ -1899,6 +1900,10 @@ export const agentOlderAnswerSchema = EffectSchema.Struct({
 
 export type AgentOlderAnswer = typeof agentOlderAnswerSchema.Type;
 
+function movedLater(held: AgentTranscriptMessage, again: AgentTranscriptMessage): boolean {
+  return held.seq !== undefined && again.seq !== undefined && again.seq > held.seq;
+}
+
 export function applyMessagesPage(
   held: readonly AgentTranscriptMessage[],
   page: readonly AgentTranscriptMessage[],
@@ -1906,13 +1911,19 @@ export function applyMessagesPage(
   if (page.length === 0) return held;
   const heard = new Map(page.map((message) => [message.id, message]));
 
-  const joined = held.map((message) => {
+  const stayed = held.filter((message) => {
+    const again = heard.get(message.id);
+
+    return again === undefined || !movedLater(message, again);
+  });
+
+  const joined = stayed.map((message) => {
     const again = heard.get(message.id);
 
     return again === undefined ? message : keepIdentity(message, again);
   });
 
-  const known = new Set(held.map((message) => message.id));
+  const known = new Set(stayed.map((message) => message.id));
   const appended = page.filter((message) => !known.has(message.id));
 
   const unchanged =
