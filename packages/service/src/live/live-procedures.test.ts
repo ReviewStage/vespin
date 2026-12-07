@@ -41,7 +41,9 @@ import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimChapterGeneration } from "@repo/database/models/pull-request-chapters-store";
 import { keepRunsOnPick } from "@repo/database/models/runs-on-pick";
 import {
+  claimSlackThreadChatRoot,
   linkSlackInstallation,
+  recordSlackAgentThread,
   writeSlackChannelRepository,
   writeSlackDefaultRepository,
 } from "@repo/database/models/slack-installation-store";
@@ -66,7 +68,7 @@ import { repositoryPin } from "@repo/database/schemas/repository-pin";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { taskSection } from "@repo/database/schemas/task-section";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { inboxItemSync } from "@repo/database/sync/tables";
 import {
   acceptInvitation,
@@ -3711,6 +3713,56 @@ it.layer(getTestDB())("the messages read", (it) => {
         assert.deepEqual(chatRowOf(moved.messages, chatId).reactionKinds, [
           MANAGER_CHAT_REACTION.THUMBS_UP,
         ]);
+      }),
+  );
+
+  it.effect(
+    "a chat's reader is answered a root again when a Slack thread claims it, and when the Manager that reacted to it is renamed",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { workspaceId, agentId } = yield* openChat(dana);
+        const root = yield* sayInChat(dana, agentId, "Cut the release?", null);
+
+        yield* reactManagerChat(dana, {
+          agentId,
+          messageId: root,
+          by: MANAGER_CHAT_AUTHOR.AGENT,
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          emoji: "👍",
+          reacted: true,
+          now: new Date("2026-11-24T12:01:00Z"),
+        });
+
+        const slackThread = { organizationId: workspaceId, channelId: "C0001", threadTs: "1.1" };
+        yield* linkSlackInstallation({
+          organizationId: workspaceId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: dana,
+        });
+        yield* recordSlackAgentThread({
+          ...slackThread,
+          agentId,
+          userId: dana,
+          origin: SLACK_THREAD_ORIGIN.START,
+        });
+
+        const query = `kind=${THREAD_KEY.CHAT}&id=${agentId}`;
+        const whole = yield* askMessages(dana, query, "");
+        assert.equal(chatRowOf(whole.messages, root).slackMirrored, false);
+        const past = whole.messages.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* claimSlackThreadChatRoot({ ...slackThread, agentId, root });
+        const claimed = yield* askMovedMessages(dana, query, past);
+        assert.equal(chatRowOf(claimed.messages, root).slackMirrored, true);
+        const claimedPast = claimed.messages.sync?.next;
+        assert.ok(claimedPast !== undefined);
+
+        yield* renameAgent(dana, agentId, "Release Manager");
+        const renamed = yield* askMovedMessages(dana, query, claimedPast);
+        assert.deepEqual(chatRowOf(renamed.messages, root).reactorNames, ["Release Manager"]);
       }),
   );
 
