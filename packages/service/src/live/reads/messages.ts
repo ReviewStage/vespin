@@ -1,5 +1,6 @@
 import { liveKeysBound, liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
-import { queryBuilder } from "@repo/database/core/query";
+import { type DatabaseServices, queryBuilder, type StoreFailure } from "@repo/database/core/query";
+import { readVisibleAgentWorkspace } from "@repo/database/models/agent-store";
 import { agentReachableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
@@ -20,6 +21,7 @@ import {
   managerChatReactionSync,
   slackAgentThreadSync,
   taskSync,
+  userSync,
 } from "@repo/database/sync/tables";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { SCOPE_INBOX_PARTS } from "@repo/features/inbox-live";
@@ -334,6 +336,39 @@ function markedByManagerOf(renamed: readonly string[]): SQL | undefined {
   return or(exists(reacted), exists(pinned));
 }
 
+function namedMemberOf(renamed: readonly string[]): SQL | undefined {
+  if (renamed.length === 0) return undefined;
+
+  const reacted = queryBuilder
+    .select({ one: managerChatReaction.messageId })
+    .from(managerChatReaction)
+    .where(
+      and(
+        eq(managerChatReaction.agentId, inboxMessage.agentId),
+        eq(managerChatReaction.messageId, inboxMessage.chatId),
+        liveKeysIn(managerChatReaction.reactorUserId, renamed),
+      ),
+    );
+
+  const pinned = queryBuilder
+    .select({ one: managerChatPin.messageId })
+    .from(managerChatPin)
+    .where(
+      and(
+        eq(managerChatPin.agentId, inboxMessage.agentId),
+        eq(managerChatPin.messageId, inboxMessage.chatId),
+        liveKeysIn(managerChatPin.pinnedByUserId, renamed),
+      ),
+    );
+
+  return or(
+    liveKeysIn(inboxMessage.userId, renamed),
+    liveKeysIn(inboxMessage.addresseeId, renamed),
+    exists(reacted),
+    exists(pinned),
+  );
+}
+
 function movedMessages(moved: SyncMoved): SQL {
   const messages = liveKeysIn(inboxMessage.id, moved.keys(inboxMessageSync, inboxMessage.id));
 
@@ -348,6 +383,7 @@ function movedMessages(moved: SyncMoved): SQL {
       messages,
       liveKeysIn(inboxMessage.chatId, marked),
       markedByManagerOf(renamedManagersOf(moved)),
+      namedMemberOf(moved.keys(userSync, user.id)),
     ) ?? sql`false`
   );
 }
@@ -402,10 +438,24 @@ function lostOf(key: ThreadKey, moved: SyncMoved) {
   );
 }
 
-function topicsOf(key: ThreadKey) {
+function topicsOf(
+  key: ThreadKey,
+): Effect.Effect<readonly SyncTopic[], StoreFailure, DatabaseServices> {
   const account: SyncTopic = [TOPIC.ACCOUNT, key.userId];
 
-  if (key.kind !== THREAD_KEY.ITEM) return [[TOPIC.AGENT, key.id], account] as const;
+  if (key.kind !== THREAD_KEY.ITEM) {
+    return Effect.map(
+      readVisibleAgentWorkspace(key.userId, key.id),
+      Option.match({
+        onNone: (): readonly SyncTopic[] => [[TOPIC.AGENT, key.id], account],
+        onSome: (workspaceId): readonly SyncTopic[] => [
+          [TOPIC.AGENT, key.id],
+          [TOPIC.WORKSPACE_PEOPLE, workspaceId],
+          account,
+        ],
+      }),
+    );
+  }
 
   return Effect.map(
     readInboxItemHome(key.userId, key.id),
@@ -414,6 +464,7 @@ function topicsOf(key: ThreadKey) {
       onSome: (home): readonly SyncTopic[] => [
         [TOPIC.AGENT, home.agentId],
         ...(home.taskId === null ? [] : [[TOPIC.TASK, home.taskId] as const]),
+        [TOPIC.WORKSPACE_PEOPLE, home.workspaceId],
         account,
       ],
     }),
@@ -447,6 +498,7 @@ export const messagesRead = bindLiveRead(MESSAGES_READ, {
     inboxItemSync,
     agentSync,
     taskSync,
+    userSync,
     ...ITEM_GATES,
   ],
   topics: (params) => topicsOf(keyOf(params)),
