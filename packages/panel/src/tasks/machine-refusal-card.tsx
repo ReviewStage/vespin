@@ -84,6 +84,8 @@ function WhyWords({
       return "The agent named a machine this task's agents can't use.";
     case MACHINE_UNREACHED.NO_MACHINE:
       return "None of the machines this agent may use could take it.";
+    case MACHINE_UNREACHED.NO_MAC:
+      return `This agent's owner has no Mac connected to ${PRODUCT_NAME}.`;
     case MACHINE_UNREACHED.OWN_SHELL:
       return (
         <>
