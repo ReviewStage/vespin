@@ -29,6 +29,7 @@ import {
   type ChatThreadAsk,
   chatAsksByMessage,
   chatLineAnswer,
+  chatLineOpens,
   chatThreadAsk,
   chatThreadLinesWithQuiet,
 } from "@repo/features/manager-chat-ask";
@@ -831,13 +832,10 @@ function threadRowsOf(
     if (held === undefined || held === root) return [];
     const chatLine = { ...held, ...chatLineAnswer(line) };
 
-    const before = threadLines[at - 1];
-    const afterAnswer = before !== undefined && before.kind !== CHAT_THREAD_LINE.CHAT;
+    const opens = chatLineOpens(line, threadLines[at - 1]);
 
     return [
-      messageRowOf(
-        afterAnswer ? { ...chatLine, place: { ...chatLine.place, opens: true } } : chatLine,
-      ),
+      messageRowOf(opens ? { ...chatLine, place: { ...chatLine.place, opens: true } } : chatLine),
     ];
   });
 

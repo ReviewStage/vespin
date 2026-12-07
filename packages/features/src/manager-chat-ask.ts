@@ -270,6 +270,15 @@ function chatLineOf<Message extends ChatLaidMessage, Item>(
     : { kind: CHAT_THREAD_LINE.CHAT, message, asked };
 }
 
+export function chatLineOpens(
+  line: ChatThreadLine<unknown, unknown>,
+  before: { readonly kind: string } | undefined,
+): boolean {
+  if (line.kind !== CHAT_THREAD_LINE.CHAT) return false;
+
+  return line.withdraw !== undefined || (before !== undefined && before.kind !== line.kind);
+}
+
 interface LaidLine<Line> {
   readonly after: number;
   readonly createdAt: number;

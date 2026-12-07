@@ -103,6 +103,7 @@ import {
   chatAnswerShown,
   chatAskMessage,
   chatLineAnswer,
+  chatLineOpens,
   chatResolveShown,
   chatThreadLines,
   RESOLVE_SHOWN,
@@ -3070,9 +3071,7 @@ export function managerThreadItems(
 
   const opened = new Set(
     laid.flatMap((line, index) =>
-      line.kind === CHAT_THREAD_LINE.CHAT &&
-      laid[index - 1] !== undefined &&
-      laid[index - 1]?.kind !== CHAT_THREAD_LINE.CHAT
+      line.kind === CHAT_THREAD_LINE.CHAT && chatLineOpens(line, laid[index - 1])
         ? [line.message.id]
         : [],
     ),

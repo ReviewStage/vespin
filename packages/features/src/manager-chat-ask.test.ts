@@ -13,6 +13,7 @@ import {
   type ChatThreadAsk,
   chatAnswerShown,
   chatLineAnswer,
+  chatLineOpens,
   chatThreadAsk,
   chatThreadLines,
   chatThreadLinesWithQuiet,
@@ -181,6 +182,31 @@ describe("an agent's withdraw of its ask in a Manager's chat", () => {
           : line.kind,
       ),
     ).toEqual([undefined, "Withdrew this ask"]);
+  });
+
+  it("opens the withdraw's row under its own head even right after the agent's own reply", () => {
+    const root = chatRow(ASK_ROW, { createdAt: 500 });
+
+    const said = chatRow("b7e2f913", {
+      text: "Checking the runbook.",
+      threadRoot: ASK_ROW,
+      createdAt: 2_900,
+    });
+
+    const row = chatRow("c41d7a20", {
+      text: REASON,
+      threadRoot: ASK_ROW,
+      inboxMessageId: WITHDRAW_NOTE.id,
+      createdAt: 3_000,
+    });
+
+    const lines = chatThreadLines([root, said, row], [WITHDRAWN]);
+
+    expect(lines.map((line, at) => chatLineOpens(line, lines[at - 1]))).toEqual([
+      false,
+      false,
+      true,
+    ]);
   });
 
   it("counts the withdraw among the thread's replies where the summary leaves its row out", () => {

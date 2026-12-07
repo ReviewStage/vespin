@@ -1733,6 +1733,7 @@ function closeNote(
 
 function withdrawNote(
   thread: readonly InboxMessage[],
+  reason: string,
   at: number | undefined,
 ): InboxMessage | undefined {
   if (at === undefined) return undefined;
@@ -1742,7 +1743,8 @@ function withdrawNote(
       message.author === INBOX_MESSAGE_AUTHOR.AGENT &&
       message.ask === undefined &&
       message.answers === undefined &&
-      message.createdAt === at,
+      message.createdAt === at &&
+      message.text === reason,
   );
 }
 
@@ -1806,7 +1808,7 @@ function askEvent(
   if (ask.withdrawnReason !== undefined) {
     const reason = ask.withdrawnReason;
     const at = ask.withdrawnAt;
-    const note = withdrawNote(thread, at);
+    const note = withdrawNote(thread, reason, at);
     const line = { key, kind: INBOX_THREAD_EVENT.WITHDRAWN, reason, note, at } as const;
 
     return { after: standsAfter(thread, index, ask.withdrawnAt), line };
