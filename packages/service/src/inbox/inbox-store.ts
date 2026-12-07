@@ -2173,7 +2173,7 @@ export function chatAskLiveStatements(userId: string, agentId: string, messageId
     userId,
     and(
       inScope({ userId, scope: INBOX_SCOPE.AGENT_OF_WORKSPACE, id: agentId }),
-      inArray(inboxItem.key, messageIds),
+      sql`${inboxItem.key} = any(array(${messageIds}))`,
     ),
   );
 }
