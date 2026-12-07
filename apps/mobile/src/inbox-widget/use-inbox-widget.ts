@@ -1,30 +1,28 @@
-import { INBOX_FEED, selectInboxFeed, selectInboxReader } from "@repo/host/app-state-reads";
-import { standingHolds } from "@repo/host/held-read";
+import { INBOX_FEED, selectInboxFeed } from "@repo/host/app-state-reads";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useChosenInbox } from "../inbox/inbox-groups.js";
-import { useInboxStanding } from "../inbox/inbox-standing.js";
+import { useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
 import { forgetInboxWidget, keepInboxWidgetNow, keepInboxWidgetSoon } from "./inbox-widget-file.js";
 
 export function useInboxWidget(signedIn: boolean): void {
-  const { groups, chosen, workspaces, read } = useChosenInbox();
-  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const standing = useInboxStanding(read);
+  const { chosen, workspaces } = useChosenInbox();
+  const { entries, landed } = useInboxNeedsYou();
 
   const { data: feed = INBOX_FEED.READING } = useQuery({
     ...appStateQuery,
     select: selectInboxFeed,
   });
 
-  const holds = feed === INBOX_FEED.ANSWERED && standingHolds(standing);
+  const holds = feed === INBOX_FEED.ANSWERED && landed;
 
   useEffect(() => {
     if (!signedIn || chosen === undefined || !holds) return;
 
-    keepInboxWidgetSoon({ workspace: chosen.name, workspaces, groups, readerId });
-  }, [signedIn, chosen, workspaces, groups, readerId, holds]);
+    keepInboxWidgetSoon({ workspace: chosen.name, workspaces, entries });
+  }, [signedIn, chosen, workspaces, entries, holds]);
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
       if (state !== "active") keepInboxWidgetNow();

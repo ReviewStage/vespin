@@ -1,13 +1,8 @@
 import { Schema as EffectSchema, Option } from "effect";
-import {
-  holderName,
-  INBOX_LINE,
-  type InboxAnyHolder,
-  type InboxGroup,
-  inboxAtNow,
-  inboxLineKind,
-  waitsOnReaderNow,
-} from "./inbox-list-model.js";
+import type { InboxRow } from "./inbox-digest.js";
+import { FEED_ENTRY, type FeedEntry, feedNeedsYouCount } from "./inbox-feed-model.js";
+import { holderName, INBOX_LINE, type InboxAnyHolder, inboxLineKind } from "./inbox-list-model.js";
+import { INBOX_STATUS } from "./inbox-wire.js";
 import { cardTitle } from "./plain-words.js";
 
 const INBOX_WIDGET_BOUNDS = {
@@ -55,9 +50,14 @@ const readSnapshotJson = EffectSchema.decodeUnknownOption(snapshotJsonSchema);
 export interface InboxWidgetSource {
   readonly workspace: string;
   readonly workspaces: number;
-  readonly groups: readonly InboxGroup<InboxAnyHolder>[];
-  readonly readerId: string | undefined;
-  readonly now: number;
+  readonly entries: readonly FeedEntry[];
+}
+
+interface WaitingThread {
+  readonly activityAt: number;
+  readonly holder: InboxAnyHolder;
+  readonly item: InboxRow;
+  readonly ids: readonly string[];
 }
 
 function rowAsk(kind: ReturnType<typeof inboxLineKind>): Pick<InboxWidgetRow, "ask"> {
@@ -66,13 +66,38 @@ function rowAsk(kind: ReturnType<typeof inboxLineKind>): Pick<InboxWidgetRow, "a
   return ask === undefined ? {} : { ask };
 }
 
-export function inboxWidgetSnapshot(source: InboxWidgetSource): InboxWidgetSnapshot {
-  const { workspace, workspaces, groups, readerId, now } = source;
+function managerThreadWaiting(
+  entry: Extract<FeedEntry, { readonly kind: typeof FEED_ENTRY.MANAGER_THREAD }>,
+): WaitingThread | undefined {
+  const open = entry.asks.filter(({ item }) => item.status === INBOX_STATUS.OPEN);
+  const newest = open.at(-1) ?? entry.asks.at(-1);
 
-  const waiting = inboxAtNow(groups, now)
-    .flatMap(({ holder, items }) => items.map((item) => ({ holder, item })))
-    .filter(({ item }) => waitsOnReaderNow(item, readerId, now))
-    .toSorted((a, b) => b.item.updatedAt - a.item.updatedAt);
+  if (newest === undefined) return undefined;
+
+  const ids = open.length === 1 ? [newest.item.id] : [];
+
+  return { ...newest, activityAt: entry.activityAt, ids };
+}
+
+function waitingThread(entry: FeedEntry): WaitingThread | undefined {
+  if (entry.need === undefined) return undefined;
+
+  switch (entry.kind) {
+    case FEED_ENTRY.TASK_THREAD:
+      return { ...entry, ids: [entry.item.id] };
+    case FEED_ENTRY.MANAGER_THREAD:
+      return managerThreadWaiting(entry);
+    case FEED_ENTRY.AGENT_FAILED:
+      return undefined;
+  }
+}
+
+export function inboxWidgetSnapshot(source: InboxWidgetSource): InboxWidgetSnapshot {
+  const { workspace, workspaces, entries } = source;
+
+  const waiting = entries
+    .flatMap((entry) => waitingThread(entry) ?? [])
+    .toSorted((a, b) => b.activityAt - a.activityAt);
 
   const clipped = (words: string) => words.slice(0, INBOX_WIDGET_BOUNDS.MAX_TITLE_CHARS);
 
@@ -83,25 +108,23 @@ export function inboxWidgetSnapshot(source: InboxWidgetSource): InboxWidgetSnaps
     ...rowAsk(inboxLineKind(item)),
   }));
 
-  const ids = waiting.slice(0, INBOX_WIDGET_BOUNDS.MAX_IDS).map(({ item }) => item.id);
+  const ids = waiting.flatMap((thread) => thread.ids).slice(0, INBOX_WIDGET_BOUNDS.MAX_IDS);
 
-  return { workspace, waiting: waiting.length, wholeAccount: workspaces === 1, ids, rows };
+  return {
+    workspace,
+    waiting: feedNeedsYouCount(entries),
+    wholeAccount: workspaces === 1,
+    ids,
+    rows,
+  };
 }
 
 export function inboxWidgetAfterSettle(
   snapshot: InboxWidgetSnapshot,
   itemId: string,
-  badge: number | undefined,
 ): InboxWidgetSnapshot {
   const held = snapshot.ids.includes(itemId);
-
-  const waiting =
-    snapshot.wholeAccount && badge !== undefined
-      ? Math.max(0, Math.trunc(badge))
-      : held
-        ? Math.max(0, snapshot.waiting - 1)
-        : snapshot.waiting;
-
+  const waiting = held ? Math.max(0, snapshot.waiting - 1) : snapshot.waiting;
   const ids = snapshot.ids.filter((id) => id !== itemId);
   const rows = snapshot.rows.filter((row) => row.id !== itemId).slice(0, waiting);
 
