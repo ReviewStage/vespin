@@ -343,6 +343,10 @@ function unanswered<Answer extends object>(answer: Answer): boolean {
   return "failure" in answer && answer.failure !== AGENT_CALL_FAILURE.NOT_FOUND;
 }
 
+function pageBehind(answer: TranscriptNowAnswer | AgentMessagesAnswerView): boolean {
+  return !("failure" in answer) && answer.messages.length >= AGENT_BOUNDS.MESSAGES_PAGE;
+}
+
 function unansweredPage(cause: FailureFacts): AgentTranscriptPage {
   return { failure: AGENT_CALL_FAILURE.UNANSWERED, cause };
 }
@@ -935,7 +939,7 @@ export function followTranscript<Key>(
             Effect.andThen(Effect.forkScoped(besideRead), timed(reads.after(window.cursor))),
           );
 
-          if (fromHeld && unanswered(answer)) {
+          if (fromHeld && (unanswered(answer) || pageBehind(answer))) {
             yield* forgetCursor(held);
             const newest = yield* readNewest;
 
