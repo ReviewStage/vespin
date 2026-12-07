@@ -389,7 +389,8 @@ function movedTool(startup: Startup, message: RunnerMessage): void {
   }
 
   if (AGY_TOOL_UNDER_WAY.has(status)) {
-    waiting.runningAt = status === AGY_TOOL_STATUS.RUNNING ? nowMillis() : undefined;
+    waiting.runningAt =
+      status === AGY_TOOL_STATUS.RUNNING ? (waiting.runningAt ?? nowMillis()) : undefined;
 
     return;
   }
