@@ -7,7 +7,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type StoredKind, syncedCollection } from "@repo/sync";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Effect } from "effect";
-import { keptCollectionsOver } from "./kept-sqlite.js";
+import { keptCollectionsOver, keptSqliteStore } from "./kept-sqlite.js";
 import { nodeSqlitePrimitives } from "./node/index.js";
 
 interface Row {
@@ -36,7 +36,9 @@ function rowsOf(kind: StoredKind, count: number, size: number): ReadonlyMap<stri
 
 const opened = (file: string, budgetBytes: number) =>
   Effect.acquireRelease(
-    Effect.promise(() => keptCollectionsOver(nodeSqlitePrimitives(file), budgetBytes)),
+    Effect.promise(async () =>
+      keptCollectionsOver(await keptSqliteStore(nodeSqlitePrimitives(file), budgetBytes)),
+    ),
     (database) => Effect.promise(() => database.close()),
   );
 

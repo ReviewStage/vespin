@@ -1,71 +1,114 @@
 import type { WireBoundaryInput } from "@repo/wire";
+import type { PersistenceAdapter } from "@tanstack/db-sqlite-persistence-core";
 import { Option, Schema } from "effect";
-import type { SqlitePrimitives, SqliteRow } from "./kept-sqlite.js";
+import { type KeptSqliteStore, keptSqliteStore, type SqlitePrimitives } from "./kept-sqlite.js";
 import {
-  KEPT_SQLITE_STEP,
-  type KeptSqliteAnswer,
-  type KeptSqliteRequest,
-  keptSqliteRequestSchema,
+  type AdapterCall,
+  KEPT_STORE_CALL,
+  type KeptStoreAnswer,
+  type KeptStoreArgument,
+  type KeptStoreFailure,
+  type KeptStoreRequest,
+  type KeptStoreValue,
+  keptStoreRequestSchema,
 } from "./kept-sqlite-remote.js";
 
-export interface KeptSqliteParentPort {
+export interface KeptStoreParentPort {
   readonly onMessage: (listener: (message: WireBoundaryInput) => void) => void;
-  readonly postMessage: (message: KeptSqliteAnswer) => void;
+  readonly postMessage: (message: KeptStoreAnswer) => void;
 }
 
-const decodeRequest = Schema.decodeUnknownOption(keptSqliteRequestSchema);
+const decodeRequest = Schema.decodeUnknownOption(keptStoreRequestSchema);
 
 const NOT_OPEN = "the kept collections' database is not open";
 
-export function serveKeptSqlite(
-  port: KeptSqliteParentPort,
+const decodeCoded = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.String }));
+
+function failureOf(cause: unknown): KeptStoreFailure {
+  if (!(cause instanceof Error)) return { name: "Error", message: String(cause) };
+  const coded = decodeCoded(cause);
+
+  return Option.isSome(coded)
+    ? { name: cause.name, message: cause.message, code: coded.value.code }
+    : { name: cause.name, message: cause.message };
+}
+
+type AdapterMethod = (...args: readonly KeptStoreArgument[]) => Promise<KeptStoreValue>;
+
+function calledOn(
+  adapter: PersistenceAdapter,
+  call: AdapterCall,
+  args: readonly KeptStoreArgument[],
+): Promise<KeptStoreValue> {
+  const method = adapter[call];
+
+  if (method === undefined) throw new Error(`the kept store answers no ${call}`);
+
+  // SAFETY: the main process's adapter sends each call the arguments its own PersistenceAdapter method of that name was handed.
+  return (method as AdapterMethod).apply(adapter, [...args]);
+}
+
+export function serveKeptStore(
+  port: KeptStoreParentPort,
   open: (file: string) => SqlitePrimitives,
 ): void {
-  let database: SqlitePrimitives | undefined;
-  let turn: Promise<void> = Promise.resolve();
+  let store: Promise<KeptSqliteStore> | undefined;
 
-  const stepped = async (request: KeptSqliteRequest): Promise<readonly SqliteRow[]> => {
-    if (request.step === KEPT_SQLITE_STEP.OPEN) {
-      database ??= open(request.sql);
+  const held = () => {
+    if (store === undefined) throw new Error(NOT_OPEN);
 
-      return [];
-    }
+    return store;
+  };
 
-    if (database === undefined) throw new Error(NOT_OPEN);
+  const resolvedFor = async (request: KeptStoreRequest): Promise<KeptStoreValue> => {
+    switch (request.call) {
+      case KEPT_STORE_CALL.OPEN: {
+        const [file, budgetBytes] = request.args;
 
-    switch (request.step) {
-      case KEPT_SQLITE_STEP.EXEC:
-        await database.exec(request.sql);
+        store ??= keptSqliteStore(open(file), budgetBytes);
+        await store;
 
-        return [];
-      case KEPT_SQLITE_STEP.ALL:
-        return database.all(request.sql, request.params);
-      case KEPT_SQLITE_STEP.RUN:
-        await database.run(request.sql, request.params);
+        return undefined;
+      }
 
-        return [];
-      case KEPT_SQLITE_STEP.CLOSE:
-        await database.close();
-        database = undefined;
+      case KEPT_STORE_CALL.OPENED: {
+        const [name] = request.args;
 
-        return [];
+        await (await held()).opened(name);
+
+        return undefined;
+      }
+
+      case KEPT_STORE_CALL.CLOSE: {
+        const closing = held();
+
+        store = undefined;
+        await (await closing).close();
+
+        return undefined;
+      }
+
+      default:
+        // SAFETY: the request's arguments are those the main process's adapter method of this name was handed.
+        return calledOn(
+          (await held()).adapter,
+          request.call,
+          request.args as readonly KeptStoreArgument[],
+        );
     }
   };
 
-  const answered = async (request: KeptSqliteRequest) => {
+  const answered = async (request: KeptStoreRequest) => {
     try {
-      port.postMessage({ id: request.id, rows: await stepped(request) });
+      port.postMessage({ id: request.id, value: await resolvedFor(request) });
     } catch (cause) {
-      port.postMessage({
-        id: request.id,
-        failed: cause instanceof Error ? cause.message : String(cause),
-      });
+      port.postMessage({ id: request.id, failed: failureOf(cause) });
     }
   };
 
   port.onMessage((message) => {
     const request = decodeRequest(message);
 
-    if (Option.isSome(request)) turn = turn.then(() => answered(request.value));
+    if (Option.isSome(request)) void answered(request.value);
   });
 }

@@ -1,6 +1,6 @@
-import type { StoredKind } from "@repo/sync";
 import {
   createSQLiteCorePersistenceAdapter,
+  type PersistenceAdapter,
   persistedCollectionOptions,
   SingleProcessCoordinator,
   type SQLiteDriver,
@@ -42,7 +42,10 @@ interface OpenedRow {
   readonly name: string;
 }
 
-type Generations = ReturnType<typeof createSQLiteCorePersistenceAdapter>;
+type Generations = Pick<
+  PersistenceAdapter,
+  "claimCacheGeneration" | "rotateCacheGeneration" | "releaseCacheGenerationClaim"
+>;
 
 function bound(params: readonly unknown[]): readonly SqliteValue[] {
   // SAFETY: the persistence binds text, numbers, and null alone, its rows and metadata being JSON text.
@@ -150,29 +153,37 @@ async function prepared(driver: SQLiteDriver, generations: Generations, budgetBy
   await evictedOverBudget(driver, generations, budgetBytes);
 }
 
-export async function keptCollectionsOver(
+export interface KeptSqliteStore {
+  readonly adapter: PersistenceAdapter;
+  readonly opened: (name: string) => Promise<void>;
+  readonly close: () => Promise<void>;
+}
+
+export async function keptSqliteStore(
   primitives: SqlitePrimitives,
   budgetBytes: number,
-): Promise<KeptCollectionsDatabase> {
+): Promise<KeptSqliteStore> {
   const driver = queuedSqliteDriver(primitives);
+  const adapter = createSQLiteCorePersistenceAdapter({ driver });
 
-  const persistence = {
-    adapter: createSQLiteCorePersistenceAdapter({ driver }),
-    coordinator: new SingleProcessCoordinator(),
-  };
-
-  await prepared(driver, persistence.adapter, budgetBytes).catch(async (cause: unknown) => {
+  await prepared(driver, adapter, budgetBytes).catch(async (cause: unknown) => {
     await primitives.close();
     throw cause;
   });
 
-  const opened = (stored: StoredKind) => {
-    driver.run(KIND_OPENED, [stored.name]).catch(() => undefined);
+  return {
+    adapter,
+    opened: (name) => driver.run(KIND_OPENED, [name]),
+    close: () => driver.exec("PRAGMA optimize").then(primitives.close, primitives.close),
   };
+}
+
+export function keptCollectionsOver(store: KeptSqliteStore): KeptCollectionsDatabase {
+  const persistence = { adapter: store.adapter, coordinator: new SingleProcessCoordinator() };
 
   return {
     keep: (stored) => (config) => {
-      opened(stored);
+      store.opened(stored.name).catch(() => undefined);
 
       return persistedCollectionOptions({
         ...config,
@@ -182,7 +193,7 @@ export async function keptCollectionsOver(
         syncMode: "on-demand",
       });
     },
-    close: () => driver.exec("PRAGMA optimize").then(primitives.close, primitives.close),
-    generations: persistence.adapter,
+    close: store.close,
+    generations: store.adapter,
   };
 }
