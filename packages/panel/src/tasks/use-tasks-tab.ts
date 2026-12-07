@@ -147,7 +147,7 @@ import {
 import {
   COLUMN,
   type Column,
-  type ColumnKeys,
+  type ColumnKeysHeard,
   pressTab,
   TAB_PRESS,
   useColumnKeys,
@@ -299,7 +299,7 @@ export interface TasksControl {
   onShowAgent: (taskId: string, agentId: string) => void;
   onShowColumnTab: (taskId: string, tab: MainTab, over?: boolean) => void;
   onShowPanelTab: (taskId: string, tab: SidePanelTab, over?: boolean) => void;
-  tabKeys: ColumnKeys | undefined;
+  tabKeys: ColumnKeysHeard;
   onTabKeys: (column: Column) => void;
   takeTabKeys: (ask: number) => boolean;
   onShowSource: (taskId: string, source: RevisionSource) => void;

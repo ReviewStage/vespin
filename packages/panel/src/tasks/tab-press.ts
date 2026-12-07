@@ -68,21 +68,45 @@ export function pressTab(doors: TabPressDoors, pressed: TabPressed): void {
   }
 }
 
+export interface ColumnKeysHeard {
+  readonly now: () => ColumnKeys | undefined;
+  readonly listen: (heard: () => void) => () => void;
+}
+
 export interface ColumnKeysAsk {
-  readonly keys: ColumnKeys | undefined;
+  readonly keys: ColumnKeysHeard;
   readonly onKeys: (column: Column) => void;
   readonly takeKeys: (ask: number) => boolean;
 }
 
-export function useColumnKeys(): ColumnKeysAsk {
-  const [keys, setKeys] = useState<ColumnKeys | undefined>(undefined);
-  const asks = useRef(0);
-  const taken = useRef(0);
+interface ColumnKeysChannel extends ColumnKeysHeard {
+  readonly ask: (column: Column) => void;
+}
 
-  const onKeys = useCallback((column: Column) => {
-    asks.current += 1;
-    setKeys({ column, ask: asks.current });
-  }, []);
+function columnKeysChannel(): ColumnKeysChannel {
+  let asked: ColumnKeys | undefined;
+  const listeners = new Set<() => void>();
+
+  return {
+    now: () => asked,
+    listen: (heard) => {
+      listeners.add(heard);
+
+      return () => listeners.delete(heard);
+    },
+    ask: (column) => {
+      asked = { column, ask: (asked?.ask ?? 0) + 1 };
+
+      for (const heard of [...listeners]) heard();
+    },
+  };
+}
+
+export function useColumnKeys(): ColumnKeysAsk {
+  const [channel] = useState(columnKeysChannel);
+  const taken = useRef(0);
+  const [keys] = useState<ColumnKeysHeard>(() => ({ now: channel.now, listen: channel.listen }));
+  const onKeys = channel.ask;
 
   const takeKeys = useCallback((ask: number) => {
     if (ask <= taken.current) return false;

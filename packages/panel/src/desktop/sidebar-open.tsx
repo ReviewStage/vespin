@@ -23,7 +23,6 @@ const OPENING_FIELDS = [
   "mainTabs",
   "sidePanel",
   "agents",
-  "tabKeys",
   "taskPlaceStands",
   "agentView",
 ] as const satisfies readonly (keyof TasksControl)[];
