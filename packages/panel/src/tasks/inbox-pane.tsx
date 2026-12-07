@@ -612,7 +612,11 @@ const ThreadMessage = memo(function ThreadMessage({
       now={now}
       trailing={addressedTo === undefined ? undefined : <AddressedTo to={addressedTo} />}
     >
-      {withdrew ? <WithdrawSummary /> : <ThreadAnswer thread={thread} answers={answers} />}
+      {withdrew ? (
+        <WithdrawSummary />
+      ) : (
+        <ThreadAnswer thread={thread} answers={answers} title={title} />
+      )}
       <MessageWords itemId={itemId} message={message} images={images} />
       {message.ask === undefined ? null : (
         <AskBox

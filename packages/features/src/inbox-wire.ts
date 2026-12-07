@@ -1246,7 +1246,7 @@ function valueLines(values: InboxFormValues): string {
   return values.map(({ label, value }) => `- ${label}: ${fieldValueWords(value)}`).join("\n");
 }
 
-export interface AnsweredPick {
+interface AnsweredPick {
   readonly label: string;
   readonly recommended: boolean;
 }

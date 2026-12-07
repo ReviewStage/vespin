@@ -427,20 +427,28 @@ export function chatThreadLinesWithQuiet<
   return quietRuns(laidThreadLines(messages, asks, held, true));
 }
 
+interface ChatAskedItem {
+  readonly id: string;
+  readonly title?: string;
+}
+
 export interface ChatLineAnswer {
   readonly askThread?: readonly InboxMessage[];
+  readonly askItem?: ChatAskedItem;
   readonly resolve?: ChatAskResolve;
   readonly withdraw?: ChatAskQuiet;
 }
 
 export function chatLineAnswer(
   line: Pick<
-    Extract<ChatThreadLine<unknown, unknown>, { kind: typeof CHAT_THREAD_LINE.CHAT }>,
+    Extract<ChatThreadLine<unknown, ChatAskedItem>, { kind: typeof CHAT_THREAD_LINE.CHAT }>,
     "asked" | "resolve" | "withdraw"
   >,
 ): ChatLineAnswer {
   return {
-    ...(line.asked === undefined ? undefined : { askThread: line.asked.thread }),
+    ...(line.asked === undefined
+      ? undefined
+      : { askThread: line.asked.thread, askItem: line.asked.item }),
     ...(line.resolve === undefined ? undefined : { resolve: line.resolve }),
     ...(line.withdraw === undefined ? undefined : { withdraw: line.withdraw }),
   };

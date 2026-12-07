@@ -38,6 +38,7 @@ import { MessageWords, useMessageFiles } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import type { MessageRemind } from "./inbox-remind.js";
 import { ResolvedComment } from "./inbox-resolved.js";
+import { useChatAsks } from "./manager-chat-ask.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import type { SentMessageBody } from "./skill-chip.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
@@ -213,7 +214,7 @@ export function AskAnswerMessage({
         continues={continues}
         actions={actions}
       >
-        <ThreadAnswer thread={item.thread ?? []} answers={message.answers} />
+        <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title} />
         {words}
       </FeedMessage>
     </InboxPictures>
@@ -242,6 +243,24 @@ export function AskResolvedMessage({
   );
 }
 
+function AskedPictures({
+  itemId,
+  control,
+  children,
+}: {
+  itemId: string | undefined;
+  control: InboxImageReads | undefined;
+  children: ReactNode;
+}): React.JSX.Element {
+  if (itemId === undefined || control === undefined) return <>{children}</>;
+
+  return (
+    <InboxPictures itemId={itemId} control={control}>
+      {children}
+    </InboxPictures>
+  );
+}
+
 export function ChatRowAnswered({
   line,
   body,
@@ -249,6 +268,7 @@ export function ChatRowAnswered({
   line: ChatLineAnswer & { readonly message: ManagerChatLiveMessage };
   body: SentMessageBody;
 }): React.JSX.Element {
+  const asks = useChatAsks();
   const answers = line.message.answers ?? undefined;
 
   if (line.resolve === undefined && line.withdraw === undefined && answers === undefined) {
@@ -267,7 +287,13 @@ export function ChatRowAnswered({
       ) : line.withdraw !== undefined ? (
         <WithdrawSummary />
       ) : (
-        <ThreadAnswer thread={line.askThread ?? []} answers={answers} />
+        <AskedPictures itemId={line.askItem?.id} control={asks?.inbox.images}>
+          <ThreadAnswer
+            thread={line.askThread ?? []}
+            answers={answers}
+            title={line.askItem?.title}
+          />
+        </AskedPictures>
       )}
       {body.words}
       {body.files}
@@ -349,7 +375,7 @@ export function HeldItemMessage({
       actions={actions}
       under={under}
     >
-      <ThreadAnswer thread={item.thread ?? []} answers={message.answers} />
+      <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title} />
       <MessageWords itemId={item.id} message={message} images={images} />
     </FeedMessage>
   );
