@@ -464,12 +464,11 @@ private final class StackSubtitleView: UIView {
     let font = UIFont.preferredFont(forTextStyle: .headline)
     let side = font.lineHeight
     let drawnFace = emojiFace.map { emojiFaceImage($0, side: side, traits: traitCollection) }
-    guard let marked, let found = drawnFace ?? UIImage(named: marked.mark, in: nil, compatibleWith: traitCollection) else {
+    guard let marked, let picture = drawnFace ?? inkedMark(marked) else {
       if let writtenTitle, held.attributedTitle == writtenTitle { held.attributedTitle = nil }
       writtenTitle = nil
       return
     }
-    let picture = marked.ink.map { found.withTintColor($0.color(for: traitCollection), renderingMode: .alwaysOriginal) } ?? found
     let gap = CGFloat(marked.gap)
     let spaced = UIGraphicsImageRenderer(size: CGSize(width: side + gap, height: side)).image { _ in
       picture.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
@@ -482,6 +481,12 @@ private final class StackSubtitleView: UIView {
     held.attributedTitle = title
     item = held
     writtenTitle = title
+  }
+
+  private func inkedMark(_ marked: MarkedTitle) -> UIImage? {
+    guard let found = UIImage(named: marked.mark, in: nil, compatibleWith: traitCollection) else { return nil }
+    guard let ink = marked.ink else { return found }
+    return found.withTintColor(ink.color(for: traitCollection), renderingMode: .alwaysOriginal)
   }
 
   private func stand(_ held: UINavigationItem) {

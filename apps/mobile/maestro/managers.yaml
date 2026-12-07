@@ -32,6 +32,9 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: agents-list
 - tapOn: "Triage manager"
+- extendedWaitUntil:
+    visible: "(Send a follow-up|Reply…)"
+    timeout: 15000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: managers-glyph-face-header
