@@ -31,20 +31,6 @@ env:
 - assertVisible: "Ideas"
 - waitForAnimationToEnd
 - takeScreenshot: agents-list
-- tapOn: "Triage manager"
-- extendedWaitUntil:
-    visible: "(Send a follow-up|Reply…)"
-    timeout: 15000
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: managers-glyph-face-header
-- runFlow:
-    when:
-      notVisible: "Docs manager"
-    file: subflows/back.yaml
-- extendedWaitUntil:
-    visible: "Docs manager"
-    timeout: 10000
 - scrollUntilVisible:
     element: "Send the weekly digest"
     direction: DOWN
@@ -452,3 +438,32 @@ env:
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: managers-search
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Agents
+- runFlow:
+    when:
+      visible: "Show Sidebar"
+    file: subflows/show-sidebar.yaml
+- runFlow:
+    when:
+      visible:
+        id: "BackButton"
+    commands:
+      - tapOn:
+          id: "BackButton"
+- runFlow:
+    when:
+      notVisible: "Triage manager"
+    commands:
+      - scrollUntilVisible:
+          element: "Triage manager"
+          direction: UP
+- tapOn: "Triage manager"
+- extendedWaitUntil:
+    visible: "(Send a follow-up|Reply…)"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-glyph-face-header
