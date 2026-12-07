@@ -136,6 +136,7 @@ const DECLARED_TABLES = [
   "slack_agent_thread",
   "slack_channel_repository",
   "slack_installation",
+  "slack_manager_app",
   "slack_member",
   "sync_log",
   "task",
