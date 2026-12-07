@@ -26,26 +26,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("a live read hidden long enough for its query to be cleaned up hands back the rows it held when shown again", async () => {
+async function shownAgainAfterCleanup(id: string, whileHidden: (notes: NotesCollection) => void) {
   vi.useFakeTimers();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-  const notes = createCollection(
-    localOnlyCollectionOptions({
-      id: "notes",
-      getKey: (note: Note) => note.id,
-      initialData: [...NOTES],
-    }),
-  );
-
-  const drawn: unknown[] = [];
+  const notes = notesCollection(id);
+  const drawn: NotesRead[] = [];
 
   function Notes() {
-    const { data } = useLiveQuery((q) =>
-      q.from({ note: notes }).select(({ note }) => ({ id: note.id, words: note.words })),
-    );
+    const read = useNotes(notes);
 
-    drawn.push(data);
+    drawn.push(read);
 
     return null;
   }
@@ -57,15 +48,52 @@ test("a live read hidden long enough for its query to be cleaned up hands back t
   root = createRoot(document.createElement("div"));
   placed("visible");
   const held = drawn.at(-1);
-  assert.ok(Array.isArray(held));
-  assert.equal(held.length, NOTES.length);
 
   placed("hidden");
   await act(() => vi.advanceTimersByTimeAsync(5_000));
+  assert.equal(drawn.at(-1)?.collection.status, "cleaned-up");
+  whileHidden(notes);
   placed("visible");
 
+  return { drawn, held };
+}
+
+type NotesCollection = ReturnType<typeof notesCollection>;
+
+type NotesRead = ReturnType<typeof useNotes>;
+
+function notesCollection(id: string) {
+  return createCollection(
+    localOnlyCollectionOptions({ id, getKey: (note: Note) => note.id, initialData: [...NOTES] }),
+  );
+}
+
+function useNotes(notes: NotesCollection) {
+  return useLiveQuery((q) =>
+    q.from({ note: notes }).select(({ note }) => ({ id: note.id, words: note.words })),
+  );
+}
+
+function wordsOf(read: NotesRead | undefined): readonly string[] | undefined {
+  return read?.data.map((note) => note.words);
+}
+
+test("a live read hidden long enough for its query to be cleaned up hands back the rows it held when shown again", async () => {
+  const { drawn, held } = await shownAgainAfterCleanup("notes-kept", () => undefined);
+
+  assert.deepEqual(wordsOf(held), ["Send the invites", "Count the seats"]);
   assert.deepEqual(
-    drawn.map((data) => data === held),
+    drawn.map((read) => read === held),
     drawn.map(() => true),
   );
+});
+
+test("a live read whose rows changed while it was hidden and cleaned up shows the change when shown again", async () => {
+  const { drawn } = await shownAgainAfterCleanup("notes-edited", (notes) => {
+    notes.update("note-seats", (note) => {
+      Object.assign(note, { words: "Count the seats twice" });
+    });
+  });
+
+  assert.deepEqual(wordsOf(drawn.at(-1)), ["Send the invites", "Count the seats twice"]);
 });
