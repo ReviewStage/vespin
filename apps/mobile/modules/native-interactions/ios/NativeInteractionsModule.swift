@@ -902,17 +902,9 @@ private final class HoldsPlaceView: UIView {
     let top = focusedRow(in: list) ?? list.visibleCells
       .filter { $0.frame.maxY > visibleTop }
       .min { $0.frame.minY < $1.frame.minY }
-    let path = top.flatMap { list.indexPath(for: $0) }
     anchor = top
-    anchorTop = (placedTop(of: top, at: path, in: list) ?? 0) - list.contentOffset.y
-    kept = path.flatMap { keptRow(at: $0, in: list) }
-  }
-
-  private func placedTop(of cell: UICollectionViewCell?, at path: IndexPath?, in list: UICollectionView) -> CGFloat? {
-    guard let path, let placed = list.collectionViewLayout.layoutAttributesForItem(at: path) else {
-      return cell?.frame.minY
-    }
-    return placed.frame.minY
+    anchorTop = (top?.frame.minY ?? 0) - list.contentOffset.y
+    kept = top.flatMap { list.indexPath(for: $0) }.flatMap { keptRow(at: $0, in: list) }
   }
 
   private func focusedRow(in list: UICollectionView) -> UICollectionViewCell? {
