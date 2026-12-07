@@ -292,16 +292,16 @@ const chatIdHeldByNoOther = /* @__PURE__ */ Effect.fnUntraced(function* (
     message.authorKind === MANAGER_CHAT_AUTHOR.PERSON && message.authorUserId === userId;
 
   yield* ownRowOfClientId(
+    hostedStoreOrUnavailable(readQueuedSendKeyHolder(agentId, id)),
+    (queued) => queued.userId === userId && queued.chatId === id,
+  );
+  yield* ownRowOfClientId(
     hostedStoreOrUnavailable(readManagerChatMessage(userId, agentId, id)),
     sentBy,
   );
   yield* ownRowOfClientId(
     hostedStoreOrUnavailable(readManagerChatMessageByKey(userId, agentId, id)),
     (message) => sentBy(message) && message.id === id,
-  );
-  yield* ownRowOfClientId(
-    hostedStoreOrUnavailable(readQueuedSendKeyHolder(agentId, id)),
-    (queued) => queued.userId === userId && queued.chatId === id,
   );
 });
 
@@ -456,9 +456,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           retry === true,
         );
 
-        if (id !== undefined && outcome !== STEER_OUTCOME.SENT) {
-          yield* chatIdHeldByNoOther(context.userId, agent.id, id);
-        }
+        if (id !== undefined) yield* chatIdHeldByNoOther(context.userId, agent.id, id);
 
         const messageId = yield* chatMessageIdOf(context.userId, agent.id, words.clientKey, {
           outcome,
