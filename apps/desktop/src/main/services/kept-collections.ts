@@ -1,8 +1,8 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { DESKTOP_COLLECTIONS_BUDGET_BYTES, keptCollectionsOver } from "@repo/host/kept-sqlite";
-import { portedSqlitePrimitives } from "@repo/host/kept-sqlite-remote";
+import { portedKeptStore } from "@repo/host/kept-sqlite-remote";
 import type { KeptCollectionsDriver } from "@repo/host/local-database";
-import { switchedKind } from "@repo/host/sync-switches";
+import { SWITCHED_KINDS } from "@repo/host/sync-switches";
 import { utilityProcessSpawn } from "./utility-process-spawn";
 
 const ENTRY = "kept-collections.js";
@@ -13,12 +13,12 @@ export function keptCollectionsInUtilityProcess(resourceDirectory: string): Kept
   return {
     open: async (file) =>
       keptCollectionsOver(
-        await portedSqlitePrimitives(
+        await portedKeptStore(
           utilityProcessSpawn(resourceDirectory, ENTRY, SERVICE_NAME),
           file,
+          DESKTOP_COLLECTIONS_BUDGET_BYTES,
         ),
-        DESKTOP_COLLECTIONS_BUDGET_BYTES,
       ),
-    stores: switchedKind,
+    kept: SWITCHED_KINDS,
   };
 }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
@@ -6,7 +7,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type StoredKind, syncedCollection } from "@repo/sync";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Effect } from "effect";
-import { keptCollectionsOver } from "./kept-sqlite.js";
+import { keptCollectionsOver, keptSqliteStore } from "./kept-sqlite.js";
 import { nodeSqlitePrimitives } from "./node/index.js";
 
 interface Row {
@@ -35,7 +36,9 @@ function rowsOf(kind: StoredKind, count: number, size: number): ReadonlyMap<stri
 
 const opened = (file: string, budgetBytes: number) =>
   Effect.acquireRelease(
-    Effect.promise(() => keptCollectionsOver(nodeSqlitePrimitives(file), budgetBytes)),
+    Effect.promise(async () =>
+      keptCollectionsOver(await keptSqliteStore(nodeSqlitePrimitives(file), budgetBytes)),
+    ),
     (database) => Effect.promise(() => database.close()),
   );
 
@@ -62,7 +65,7 @@ const keptCount = (file: string, budgetBytes: number, kind: StoredKind) =>
   );
 
 it.effect(
-  "a store opened over its budget drops whole kinds, the one opened longest ago first, until it fits, and keeps the rest",
+  "a store opened over its budget drops whole kinds, the one opened longest ago first, until it fits on disk, and keeps the rest",
   () =>
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
@@ -86,8 +89,9 @@ it.effect(
         oldest: yield* keptCount(file, MEGABYTE, OLDEST),
         large: yield* keptCount(file, MEGABYTE, LARGE),
         newest: yield* keptCount(file, MEGABYTE, NEWEST),
+        fitsOnDisk: statSync(file).size <= MEGABYTE,
       };
 
-      assert.deepEqual(kept, { oldest: 0, large: 0, newest: 10 });
+      assert.deepEqual(kept, { oldest: 0, large: 0, newest: 10, fitsOnDisk: true });
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );

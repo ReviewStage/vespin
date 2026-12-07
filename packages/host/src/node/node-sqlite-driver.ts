@@ -1,5 +1,9 @@
 import { Layer } from "effect";
-import { DESKTOP_COLLECTIONS_BUDGET_BYTES, keptCollectionsOver } from "../kept-sqlite.js";
+import {
+  DESKTOP_COLLECTIONS_BUDGET_BYTES,
+  keptCollectionsOver,
+  keptSqliteStore,
+} from "../kept-sqlite.js";
 import {
   type LocalDatabaseConnection,
   LocalDatabaseDriver,
@@ -29,9 +33,11 @@ function open(file: string): LocalDatabaseConnection {
 const nodeSqliteDriver: LocalDatabaseDriverSeam = {
   open,
   collections: {
-    open: (file) =>
-      keptCollectionsOver(nodeSqlitePrimitives(file), DESKTOP_COLLECTIONS_BUDGET_BYTES),
-    stores: () => false,
+    open: async (file) =>
+      keptCollectionsOver(
+        await keptSqliteStore(nodeSqlitePrimitives(file), DESKTOP_COLLECTIONS_BUDGET_BYTES),
+      ),
+    kept: new Set(),
   },
 };
 

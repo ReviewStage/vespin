@@ -1,4 +1,5 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { Worker } from "node:worker_threads";
@@ -24,14 +25,18 @@ import { LIVE_POLL_URL } from "@repo/features/live-wire";
 import { TASK_LIST_READ, TASK_ROWS_READ, taskSummaryOf } from "@repo/features/task-list-live";
 import { TASK_PRIORITY, TASK_STATUS } from "@repo/features/task-wire";
 import { workspaceSchema } from "@repo/features/workspace-wire";
-import { DESKTOP_COLLECTIONS_BUDGET_BYTES, keptCollectionsOver } from "@repo/host/kept-sqlite";
-import { portedSqlitePrimitives, type SpawnKeptSqliteProcess } from "@repo/host/kept-sqlite-remote";
+import {
+  DESKTOP_COLLECTIONS_BUDGET_BYTES,
+  keptCollectionsOver,
+  keptSqliteStore,
+} from "@repo/host/kept-sqlite";
+import { portedKeptStore, type SpawnKeptStoreProcess } from "@repo/host/kept-sqlite-remote";
 import { openLocalDatabase } from "@repo/host/local-database";
 import { localRows } from "@repo/host/local-rows";
 import { nodeSqliteDriverLayer, nodeSqlitePrimitives } from "@repo/host/node";
 import { type EntityPool, entityPool, ephemeral, NOT_KEPT, type RowKind } from "@repo/sync";
 import type { WireRecord } from "@repo/wire";
-import { createLiveQueryCollection } from "@tanstack/db";
+import { BasicIndex, createLiveQueryCollection } from "@tanstack/db";
 import { Effect, Layer, Schema } from "effect";
 import { INBOX_THREAD, placedRow } from "../../packages/host/src/inbox-collections.js";
 import { INBOX_MESSAGE, threadMessagesOf } from "../../packages/host/src/inbox-messages.js";
@@ -839,7 +844,7 @@ const stallsInto = (into: Timings) =>
       }),
   );
 
-const threadSpawn: SpawnKeptSqliteProcess = (listeners) => {
+const threadSpawn: SpawnKeptStoreProcess = (listeners) => {
   const thread = new Worker(new URL("./kept-sqlite-thread.ts", import.meta.url), {
     execArgv: ["--import", "tsx"],
   });
@@ -879,9 +884,11 @@ const openedCollections = (file: string, timed: Timings, place: Place) =>
     Effect.promise(async () =>
       keptCollectionsOver(
         place === PLACE.HERE
-          ? nodeSqlitePrimitives(file, timedInto(timed))
-          : await portedSqlitePrimitives(threadSpawn, file),
-        DESKTOP_COLLECTIONS_BUDGET_BYTES,
+          ? await keptSqliteStore(
+              nodeSqlitePrimitives(file, timedInto(timed)),
+              DESKTOP_COLLECTIONS_BUDGET_BYTES,
+            )
+          : await portedKeptStore(threadSpawn, file, DESKTOP_COLLECTIONS_BUDGET_BYTES),
       ),
     ),
     (database) => Effect.promise(() => database.close()),
@@ -914,6 +921,7 @@ const readBack = (pool: EntityPool, took?: Timings) =>
     const started = performance.now();
     const threads = yield* pool.collection(INBOX_THREAD);
     const messages = yield* pool.collection(INBOX_MESSAGE);
+    threads.createIndex((row) => row.updatedAt, { indexType: BasicIndex });
 
     return yield* Effect.promise(async () => {
       const newest = createLiveQueryCollection({
@@ -926,15 +934,16 @@ const readBack = (pool: EntityPool, took?: Timings) =>
         gcTime: 0,
       });
 
+      await newest.preload();
+
+      if (took !== undefined) took.calls = performance.now() - started;
+
       const all = createLiveQueryCollection({
         query: (q) => q.from({ row: messages }),
         startSync: true,
         gcTime: 0,
       });
 
-      await newest.preload();
-
-      if (took !== undefined) took.calls = performance.now() - started;
       await all.preload();
       const read = { threads: newest.size, messages: all.size };
       await Promise.all([newest.cleanup(), all.cleanup()]);
@@ -1135,7 +1144,8 @@ const seed = Effect.gen(function* () {
     Effect.flatMap(pooledOver(collectionsFile, reading), readBack),
   );
 
-  const apartFile = `${root}/collections-apart.sqlite`;
+  const scratch = mkdtempSync(`${tmpdir()}/busy-account-`);
+  const apartFile = `${scratch}/collections-apart.sqlite`;
   const apartWritten = timings();
   yield* keepInboxWhole(apartFile, inbox, apartWritten, PLACE.APART);
   const apartReading = timings();
@@ -1150,12 +1160,11 @@ const seed = Effect.gen(function* () {
     Effect.flatMap(pooledOver(collectionsFile, timings()), (pool) => readBack(pool, hereRead)),
   );
 
-  for (const suffix of ["", "-wal", "-shm"]) rmSync(`${apartFile}${suffix}`, { force: true });
-  const tasksFile = `${root}/tasks-measured.sqlite`;
+  const tasksFile = `${scratch}/tasks-measured.sqlite`;
   const tasksWritten = timings();
   const tasksBytes = yield* measuredTasks(tasksFile, plans, agents, tasksWritten);
 
-  for (const suffix of ["", "-wal", "-shm"]) rmSync(`${tasksFile}${suffix}`, { force: true });
+  rmSync(scratch, { recursive: true, force: true });
   const messageCount = inbox.reduce((sum, { item }) => sum + (item.thread?.length ?? 0), 0);
   yield* keepWords(`${root}/accounts/${ARGS.account}/words.sqlite`, inbox);
 
