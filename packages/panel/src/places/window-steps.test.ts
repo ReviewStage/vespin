@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { MANAGER_VIEW } from "@repo/features/manager-overview-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { type TaskListFollowing, taskListFollowing } from "@repo/host/task-list-following";
 import {
@@ -18,7 +19,15 @@ import { UNREAD_ROUTE_ACCESS } from "../route-gates.js";
 import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import { type ListingTasksControl, tasksControl } from "../testing/tasks-control.js";
 import { useHistoryRows } from "./history-rows.js";
-import { routedPlace, type StepReach, useStepReach } from "./window-steps.js";
+import {
+  type KnownSteps,
+  type Place,
+  routedPlace,
+  STEP_WRITE,
+  type StepReach,
+  useStepReach,
+  visitWrite,
+} from "./window-steps.js";
 
 const ARCHIVED: ListedAgent = {
   id: "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
@@ -132,4 +141,39 @@ test("an agent's page in another workspace is no step back, but stands in its ow
   assert.equal(reach()?.reachable(step), false);
   assert.equal(reach()?.standsIn(step, ACME.id), true);
   assert.equal(reach()?.standsIn(step, PERSONAL.id), false);
+});
+
+test("a Manager's thread opened on its page is a step, over a step saved before Manager steps", () => {
+  const address = `/acme/agent/${ARCHIVED.id}/`;
+  const chat = { view: MANAGER_VIEW.MESSAGES, threads: undefined };
+  const thread = { ...chat, threads: { agentId: ARCHIVED.id, itemId: "root" } };
+
+  const standing = (place: Place): KnownSteps => ({
+    entries: [{ number: 0, address, place }],
+    at: 0,
+  });
+
+  const opened = { ...routedPlace(address), manager: thread };
+  const onTaskRoute = () => false;
+
+  const fromChat = visitWrite(
+    standing({ ...routedPlace(address), manager: chat }),
+    opened,
+    address,
+    undefined,
+    false,
+    onTaskRoute,
+  );
+
+  const fromSaved = visitWrite(
+    standing(routedPlace(address)),
+    opened,
+    address,
+    undefined,
+    false,
+    onTaskRoute,
+  );
+
+  assert.equal(fromChat?.kind, STEP_WRITE.PUSH);
+  assert.equal(fromSaved?.kind, STEP_WRITE.REPLACE);
 });

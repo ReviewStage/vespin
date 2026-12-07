@@ -16,6 +16,7 @@ import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import type { AppHostRead, AppTranscript, AppTranscriptRead } from "@repo/host/app-state";
 import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
+import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
 import type { PlaceLeave } from "../places/place-leave.js";
 import type { RepositoryChooser } from "../tasks/repository-chip.js";
 import { MAIN_TAB, SIDE_PANEL_WIDTH } from "../tasks/task-tab-model.js";
@@ -518,6 +519,7 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
     agentView: { agentId: undefined, onOpen: ignore },
     onThreadsShown: ignore,
     agentThreads: { shown: () => undefined, onOpen: ignore, onClose: ignore },
+    managerPages: new ManagerPagesHeld(),
     onOpenPerson: ignore,
     atHome: false,
     taskPlaceStands: true,

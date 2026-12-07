@@ -10,7 +10,12 @@ import { useRef, useSyncExternalStore } from "react";
 import type { AutomationsRoute } from "../automations-route.js";
 import { liveStepTitle, type NamedStep } from "../history-titles.js";
 import type { InboxRoute } from "../inbox-route.js";
-import { inboxItemsQuery, workspaceMembersQuery } from "../live-reads.js";
+import {
+  inboxItemsQuery,
+  managerChatQuery,
+  managerChatThreadQuery,
+  workspaceMembersQuery,
+} from "../live-reads.js";
 import type { RouteAccess } from "../route-gates.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
@@ -27,6 +32,7 @@ import {
   stepWorkspaceOf,
 } from "./routed-places.js";
 import {
+  type ManagerStep,
   type SideStep,
   STEP_WITHIN,
   type StepShown,
@@ -55,6 +61,7 @@ export interface Place {
   readonly address: string;
   readonly side?: SideStep;
   readonly task?: TaskStep | undefined;
+  readonly manager?: ManagerStep | undefined;
 }
 
 type TaskPlace = Place & { readonly task: TaskStep };
@@ -152,7 +159,7 @@ export function samePage(one: Place, other: Place): boolean {
 }
 
 function shownOf(place: Place): StepShown {
-  return place.task ?? { side: place.side };
+  return place.task ?? { side: place.side, manager: place.manager };
 }
 
 export function sameStep(one: Place | undefined, other: Place): boolean {
@@ -636,6 +643,14 @@ export function useStepNames(input: {
     return item === undefined ? undefined : cardTitle(item.title, links);
   };
 
+  const threadTitle = (agentId: string, root: string) => {
+    const chat = queryClient.getQueryData(managerChatQuery(agentId).queryKey);
+    const thread = queryClient.getQueryData(managerChatThreadQuery(agentId, root).queryKey);
+    const said = chat?.messages.find((each) => each.id === root) ?? thread?.root;
+
+    return said === undefined ? undefined : cardTitle(said.text, links);
+  };
+
   const itemTask = (itemId: string) => {
     const chosen = inbox.choiceOf(itemId);
 
@@ -644,7 +659,13 @@ export function useStepNames(input: {
 
   const routedNamed = (to: Place): NamedStep | undefined => {
     const matches = matchesAt(router, to.address);
-    const naming = { historyTask: historyTaskOf(matches), itemTask, taskStep: to.task };
+
+    const naming = {
+      historyTask: historyTaskOf(matches),
+      itemTask,
+      taskStep: to.task,
+      managerStep: to.manager,
+    };
 
     return stepPlaceOf(matches, access, to.task)?.named(
       placeParamsOf(matches),
@@ -654,7 +675,7 @@ export function useStepNames(input: {
   };
 
   const { typedNames, activeTaskId, agents, pages } = tasks;
-  const naming = { typedNames, activeTaskId, agents, pages, rows, itemTitle };
+  const naming = { typedNames, activeTaskId, agents, pages, rows, itemTitle, threadTitle };
 
   return (to: Place) => liveStepTitle(routedNamed(to), titleOf(to), naming, members);
 }

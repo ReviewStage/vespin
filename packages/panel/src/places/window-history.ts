@@ -1,3 +1,4 @@
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   LINK_DESTINATION,
   type ReadLink,
@@ -17,10 +18,12 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { AutomationsRoute } from "../automations-route.js";
+import { useManagerStep } from "../desktop/manager-page-held.js";
 import type { InboxRoute } from "../inbox-route.js";
 import { useRouteAccess } from "../route-gates.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoors } from "../steady-door.js";
+import { useTaskListCollections } from "../task-list-collections.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
@@ -610,6 +613,7 @@ export function useWindowHistory(input: {
     | "workspaces"
     | "agentsCarried"
     | "agentThreads"
+    | "managerPages"
   >;
 }): WindowHistory & TaskVisits & HistoryBehind & RecentSteps {
   const { tasks, rows } = input;
@@ -640,6 +644,17 @@ export function useWindowHistory(input: {
   const access = useRouteAccess();
   const router = useRouter();
   const { automations, inbox } = input;
+
+  const agentShown =
+    routed?.place === ROUTED_PLACE.AGENT && !narrow ? routed.params.agentId : undefined;
+
+  const heldStep = useManagerStep(tasks.managerPages, agentShown);
+  const listedAgents = useTaskListCollections().agents;
+
+  const managerStep =
+    agentShown !== undefined && listedAgents.get(agentShown)?.kind === AGENT_KIND.MANAGER
+      ? heldStep
+      : undefined;
 
   const { reachable, standsIn, historyTaskOf } = useStepReach({
     access,
@@ -707,9 +722,12 @@ export function useWindowHistory(input: {
     if (routedAddress !== undefined) {
       const side = inboxOpen && (inboxChosen !== undefined || besideFeed) ? sideHeld : undefined;
 
-      return side === undefined
-        ? routedPlace(routedAddress)
-        : { ...routedPlace(routedAddress), side };
+      const here =
+        managerStep === undefined
+          ? routedPlace(routedAddress)
+          : { ...routedPlace(routedAddress), manager: managerStep };
+
+      return side === undefined ? here : { ...here, side };
     }
 
     if (linkedStands && openNow !== boundFor) return undefined;
@@ -746,6 +764,7 @@ export function useWindowHistory(input: {
     inboxOpen,
     inboxChosen,
     besideFeed,
+    managerStep,
     linkedStands,
     openNow,
   ]);
@@ -801,7 +820,12 @@ export function useWindowHistory(input: {
     const matches = matchesAt(router, to.address);
 
     if (routedPlaceOf(matches, access)?.overThePlan !== true) return;
-    const { itemId } = placeParamsOf(matches);
+    const { itemId, agentId } = placeParamsOf(matches);
+
+    if (agentId !== undefined && to.manager !== undefined) {
+      tasks.managerPages.of(agentId).stand(to.manager);
+    }
+
     const chosen = itemId === undefined ? undefined : inbox.choiceOf(itemId);
     const holder = chosen === undefined ? undefined : choiceHolder(chosen);
 

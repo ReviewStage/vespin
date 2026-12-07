@@ -59,7 +59,7 @@ import type { RoutedViews } from "../workspace-routes.js";
 import type { PanelRouteId } from "./link-places.js";
 import { PLACE_BINDING, type PlaceBinding } from "./place-binding.js";
 import { type PlaceParams, placeParamsOf } from "./place-params.js";
-import { openPanelTab, type TaskStep } from "./task-step.js";
+import { type ManagerStep, openPanelTab, type TaskStep } from "./task-step.js";
 import type { StepTitle } from "./window-steps.js";
 
 export const NARROW_BACK = {
@@ -74,6 +74,7 @@ interface PlaceNaming {
   readonly historyTask: string | undefined;
   readonly itemTask: (itemId: string) => string | undefined;
   readonly taskStep: TaskStep | undefined;
+  readonly managerStep: ManagerStep | undefined;
 }
 
 export interface PlaceThere {
@@ -422,7 +423,10 @@ export const ROUTED_PLACE = {
     inTaskPlace: true,
     listedOnly: true,
     title: (tasks, under) => (tasks.agentView.agentId === undefined ? under() : { label: "Agent" }),
-    named: () => undefined,
+    named: (params, _search, { managerStep }) =>
+      params.agentId === undefined || managerStep === undefined
+        ? undefined
+        : { kind: NAMED_STEP.MANAGER, agentId: params.agentId, step: managerStep },
     links: ({ tasks, listed, under }) => {
       const { agentId } = tasks.agentView;
 
