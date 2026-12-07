@@ -26,7 +26,7 @@ function keyValues(row: SyncWindowRow, column: string): readonly string[] {
   return row.key.flatMap((key) => {
     const value = key[column];
 
-    return value === undefined ? [] : [String(value)];
+    return value === undefined || value === null ? [] : [String(value)];
   });
 }
 

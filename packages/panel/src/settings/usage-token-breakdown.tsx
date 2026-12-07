@@ -1,25 +1,31 @@
 import type { BillingActivityAnswer, BillingTokensAnswer } from "@repo/features/billing-wire";
 import { type DayRange, sameRange } from "@repo/features/day-range";
 import { encodeMention, MENTION_KIND, type Mention } from "@repo/features/mention-link";
-import { modelLabel } from "@repo/features/model-label";
+import { catalogIdOf, modelLabel, providerOf } from "@repo/features/model-label";
 import { formatCompact, formatCount, formatPercent } from "@repo/features/number-format";
 import { countWords, readingWords, TERM } from "@repo/features/words";
 import {
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChoiceBar,
+  HarnessMark,
+  RepositoryRowMark,
+  SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
   SettingsRow,
+  SettingsRowMark,
   SettingsRowMeter,
   type SettingsRowSkeletonLayout,
   SettingsRowsSkeleton,
   SettingsRowValue,
   SettingsSection,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { billingActivityQuery } from "../billing.js";
+import { useRepositoryPictures } from "../repository-pictures.js";
 import { linkChip } from "../tasks/mention-chip.js";
 import { useMentionDoors } from "../tasks/task-mentions.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -56,6 +62,7 @@ const WORDS = {
 const ROW_SKELETON: SettingsRowSkeletonLayout = {
   described: true,
   controls: [SETTINGS_SKELETON_CONTROL.VALUE],
+  mark: SETTINGS_ROW_MARK_WIDTH,
 };
 
 type TokenRow = BillingTokensAnswer["rows"][number];
@@ -77,6 +84,7 @@ interface ActivityCounts {
 
 interface ShareLine {
   readonly key: string;
+  readonly mark: ReactNode;
   readonly label: ReactNode;
   readonly detail: string;
   readonly tokens: number;
@@ -85,6 +93,7 @@ interface ShareLine {
 interface Named {
   readonly workspaceStep: string;
   readonly nameOf: ((userId: string) => string) | undefined;
+  readonly pictures: boolean;
 }
 
 const NO_TOKENS: ModelTotal = { turns: 0, inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
@@ -149,9 +158,20 @@ function MentionName({
   return linkChip(target, `@${name}`, doors) ?? name;
 }
 
+function ModelMark({ model }: { model: string | null }): React.JSX.Element {
+  const provider = model === null ? undefined : providerOf(catalogIdOf(model));
+
+  return (
+    <SettingsRowMark>
+      {provider === undefined ? <GLYPH.MODEL /> : <HarnessMark provider={provider} />}
+    </SettingsRowMark>
+  );
+}
+
 function modelLines(answer: BillingTokensAnswer): readonly ShareLine[] {
   return totalsBy(answer.rows, (row) => row.model).map(([model, total]) => ({
     key: model ?? WORDS.UNKNOWN_MODEL,
+    mark: <ModelMark model={model} />,
     label: model === null ? WORDS.UNKNOWN_MODEL : modelLabel(model),
     detail: detailOf([countsWords(total), countWords(total.turns, TERM.TURN, { grouped: true })]),
     tokens: tokensOf(total),
@@ -161,6 +181,7 @@ function modelLines(answer: BillingTokensAnswer): readonly ShareLine[] {
 function repositoryLines(
   answer: BillingTokensAnswer,
   activity: BillingActivityAnswer | undefined,
+  pictures: boolean,
 ): readonly ShareLine[] {
   const counts = new Map(activity?.repositories.map((row) => [row.repository, row]));
 
@@ -171,6 +192,7 @@ function repositoryLines(
     )
     .map((row) => ({
       key: row.repository ?? WORDS.NO_REPOSITORY,
+      mark: <RepositoryRowMark repository={row.repository} pictures={pictures} />,
       label: row.repository ?? WORDS.NO_REPOSITORY,
       detail: detailOf([...activityWords(counts.get(row.repository)), countsWords(row)]),
       tokens: tokensOf(row),
@@ -180,6 +202,7 @@ function repositoryLines(
 function agentLines(answer: BillingTokensAnswer, named: Named): readonly ShareLine[] {
   return answer.agents.map((row) => ({
     key: row.agentId,
+    mark: undefined,
     label: (
       <MentionName
         mention={{ kind: MENTION_KIND.AGENT, agentId: row.agentId }}
@@ -206,6 +229,7 @@ function memberLines(
 
   return totalsBy(answer.rows, (row) => row.userId).map(([userId, total]) => ({
     key: userId,
+    mark: undefined,
     label: (
       <MentionName
         mention={{ kind: MENTION_KIND.PERSON, userId }}
@@ -228,7 +252,7 @@ function linesOf(
     case BREAKDOWN.MODEL:
       return modelLines(answer);
     case BREAKDOWN.REPOSITORY:
-      return repositoryLines(answer, activity);
+      return repositoryLines(answer, activity, named.pictures);
     case BREAKDOWN.AGENT:
       return agentLines(answer, named);
     case BREAKDOWN.MEMBER:
@@ -241,6 +265,7 @@ function ShareRow({ line, total }: { line: ShareLine; total: number }): React.JS
 
   return (
     <SettingsRow
+      leading={line.mark}
       label={<ReplayMask>{line.label}</ReplayMask>}
       description={
         <>
@@ -283,6 +308,7 @@ export function UsageTokenBreakdown({
 }): React.JSX.Element {
   const [chosen, setChosen] = useState<Breakdown>(BREAKDOWN.MODEL);
   const activity = useQuery(billingActivityQuery(workspaceId, range, manages));
+  const pictures = useRepositoryPictures();
 
   const activityRead =
     activity.data !== undefined && sameRange(activity.data, { from: answer.from, to: answer.to })
@@ -294,7 +320,7 @@ export function UsageTokenBreakdown({
   );
 
   const breakdown = offered.includes(chosen) ? chosen : BREAKDOWN.MODEL;
-  const lines = linesOf(breakdown, answer, activityRead, { workspaceStep, nameOf });
+  const lines = linesOf(breakdown, answer, activityRead, { workspaceStep, nameOf, pictures });
   const total = answer.rows.reduce((sum, row) => sum + tokensOf(row), 0);
 
   return (

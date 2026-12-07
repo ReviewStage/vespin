@@ -54,7 +54,7 @@ export function relayCredential(
   return page === undefined ? { status: RELAY_UPGRADE_STATUS.UNAUTHORIZED } : { page };
 }
 
-function refuseUpgrade(socket: Duplex, status: number): void {
+export function refuseUpgrade(socket: Duplex, status: number): void {
   socket.end(`HTTP/1.1 ${status} Refused\r\nConnection: close\r\n\r\n`);
 }
 

@@ -47,6 +47,7 @@ import {
 } from "@repo/host/app-state";
 import { shareAppState } from "@repo/host/app-state-reads";
 import { type HeldRead, heldRead } from "@repo/host/held-read";
+import { type PoolKind, type PoolKindIndex, poolRowsKeySchema } from "@repo/host/pool-rows";
 import {
   hashKey,
   type Query,
@@ -88,6 +89,8 @@ type InboxHolderKey = AgentInboxScope;
 type LinkStandingKey = TasksLinkStandingParams;
 
 const readHolder = Schema.decodeUnknownSync(agentInboxScopeSchema);
+
+const readPoolRowsKey = Schema.decodeUnknownSync(poolRowsKeySchema);
 
 type LiveFollow = (
   ids: readonly LiveReadId[],
@@ -213,6 +216,8 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     }),
   [LIVE_READ.HOLDER_INBOX]: ([kind, id]) =>
     askAct(ACT_KIND.AGENTS_INBOX_FOLLOW, readHolder({ kind, id })),
+  [LIVE_READ.POOL_ROWS]: ([kind, index, value]) =>
+    askAct(ACT_KIND.POOL_ROWS_FOLLOW, readPoolRowsKey({ kind, index, value })),
   [LIVE_READ.LINK_STANDINGS]: ([workspaceId = "", address = ""]) =>
     askAct(ACT_KIND.TASKS_LINK_STANDING_FOLLOW, {
       workspaceId: String(workspaceId),
@@ -271,6 +276,8 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
       agentId: String(agentId),
       root: String(root),
     }),
+  [LIVE_READ.MANAGER_CHAT_PINS]: ([agentId = ""]) =>
+    askAct(ACT_KIND.AGENTS_MANAGER_CHAT_PINS_FOLLOW, { agentId: String(agentId) }),
   [LIVE_READ.MANAGER_THREADS]: () => askAct(ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW),
   [LIVE_READ.INSTALLED_SKILLS]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.INSTALLED_SKILLS_FOLLOW, { workspaceId: String(workspaceId) }),
@@ -383,6 +390,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.INBOX_FOUND,
   LIVE_READ.INBOX_THREAD_OLDER,
   LIVE_READ.HOLDER_INBOX,
+  LIVE_READ.POOL_ROWS,
   LIVE_READ.LINK_STANDINGS,
   LIVE_READ.PAGES,
   LIVE_READ.BROWSER_TABS,
@@ -401,6 +409,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.HISTORY,
   LIVE_READ.MANAGER_CHAT,
   LIVE_READ.MANAGER_CHAT_THREAD,
+  LIVE_READ.MANAGER_CHAT_PINS,
   LIVE_READ.MANAGER_THREADS,
   LIVE_READ.INSTALLED_SKILLS,
   LIVE_READ.INTEGRATIONS,
@@ -801,6 +810,16 @@ export const holderInboxQuery = (holder: InboxHolderKey | undefined) =>
     holder === undefined ? undefined : [holder.kind, holder.id],
   );
 
+export const poolRowsQuery = <Kind extends PoolKind>(
+  kind: Kind,
+  index: PoolKindIndex<Kind>,
+  value: string | undefined,
+) =>
+  liveReadQuery(
+    LIVE_READ.POOL_ROWS,
+    value === undefined || value.length === 0 ? undefined : [kind, index, value],
+  );
+
 export const linkStandingQuery = (link: LinkStandingKey | undefined) =>
   liveReadQuery(
     LIVE_READ.LINK_STANDINGS,
@@ -823,6 +842,12 @@ export const managerChatQuery = (agentId: string | undefined) =>
 
 export const managerChatThreadQuery = (agentId: string, root: string | undefined) =>
   liveReadQuery(LIVE_READ.MANAGER_CHAT_THREAD, root === undefined ? undefined : [agentId, root]);
+
+export const managerChatPinsQuery = (agentId: string) =>
+  liveReadQuery(LIVE_READ.MANAGER_CHAT_PINS, [agentId]);
+
+export const managerChatPinsRetryMutation = () =>
+  actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_PINS_RETRY);
 
 export const pagesQuery = (place: PagePlace | undefined) =>
   liveReadQuery(

@@ -27,6 +27,7 @@ import {
   inArray,
   isNotNull,
   lt,
+  lte,
   max,
   not,
   notExists,
@@ -141,6 +142,10 @@ function refusedRow(
 
     return yield* Effect.die(new Error("a page was refused whole and every row of it read alone"));
   });
+}
+
+function bySeq(first: { readonly seq: number }, second: { readonly seq: number }): number {
+  return first.seq - second.seq;
 }
 
 function pageLimit(cursor: { readonly limit?: number }): number {
@@ -445,6 +450,8 @@ export interface MessagePagePast {
   readonly cursor: MessageCursor;
 }
 
+const RANKED_PAST = "ranked_past";
+
 const findMessagesPast = SqlSchema.findAll({
   Request: Schema.Struct({
     conversationId: Schema.String,
@@ -453,23 +460,50 @@ const findMessagesPast = SqlSchema.findAll({
     revision: Schema.Number,
     limit: Schema.Number,
   }),
-  Result: SelectedMessageRowSchema,
+  Result: Schema.Struct({
+    ...SELECTED_MESSAGE_FIELDS,
+    changed: Schema.Boolean,
+    place: EpochMillisColumnSchema,
+  }),
   execute: (options) =>
-    Database.use((db) =>
-      db
-        .select(MESSAGE_FIELDS)
-        .from(messages)
-        .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
-        .where(
-          and(
-            eq(messages.conversationId, options.conversationId),
-            eq(messages.userId, options.userId),
-            or(gt(messages.seq, options.seq), gt(messages.revision, options.revision)),
+    Database.use((db) => {
+      const ranked = db.$with(RANKED_PAST).as(
+        db
+          .select({
+            id: messages.id,
+            revision: messages.revision,
+            changed: sql<boolean>`${messages.seq} <= ${options.seq}`.as("changed"),
+            place:
+              sql<number>`row_number() over (order by ${messages.seq} > ${options.seq}, case when ${messages.seq} <= ${options.seq} then ${messages.revision} end, ${messages.seq})`.as(
+                "place",
+              ),
+          })
+          .from(messages)
+          .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
+          .where(
+            and(
+              eq(messages.conversationId, options.conversationId),
+              eq(messages.userId, options.userId),
+              or(
+                gt(messages.seq, options.seq),
+                and(lte(messages.seq, options.seq), gt(messages.revision, options.revision)),
+              ),
+            ),
           ),
+      );
+
+      const cutoff = sql`(select ${ranked.revision} from ${ranked} where ${ranked.place} = ${options.limit} and ${ranked.changed})`;
+
+      return db
+        .with(ranked)
+        .select({ ...MESSAGE_FIELDS, changed: ranked.changed, place: ranked.place })
+        .from(messages)
+        .innerJoin(ranked, eq(ranked.id, messages.id))
+        .where(
+          or(lte(ranked.place, options.limit), and(ranked.changed, eq(ranked.revision, cutoff))),
         )
-        .orderBy(asc(messages.seq))
-        .limit(options.limit),
-    ),
+        .orderBy(asc(ranked.place));
+    }),
 });
 
 const findJournalRevision = SqlSchema.findOneOption({
@@ -489,6 +523,35 @@ const findJournalRevision = SqlSchema.findOneOption({
     ),
 });
 
+function cursorPast(
+  cursor: MessageCursor,
+  selected: readonly {
+    readonly seq: number;
+    readonly revision: number | null;
+    readonly changed: boolean;
+    readonly place: number;
+  }[],
+  pageSize: number,
+  journalRevision: number,
+): MessageCursor {
+  const last = selected.find((row) => row.place === pageSize);
+
+  if (last === undefined) {
+    const seq = selected.reduce(
+      (highest, row) => (row.changed ? highest : Math.max(highest, row.seq)),
+      cursor.seq,
+    );
+
+    return { seq, revision: journalRevision };
+  }
+
+  if (!last.changed) return { seq: last.seq, revision: journalRevision };
+
+  if (last.revision === null) throw new Error("a changed row past the cursor holds no revision");
+
+  return { seq: cursor.seq, revision: last.revision };
+}
+
 export function listMessagesPast(
   userId: string,
   conversationId: string,
@@ -501,18 +564,22 @@ export function listMessagesPast(
 
     if (Option.isNone(standing)) return { read: { ok: true, value: [] }, cursor };
 
+    const pageSize = pageLimit({ ...(limit === undefined ? undefined : { limit }) });
+
     const selected = yield* findMessagesPast({
       conversationId,
       userId,
       seq: cursor.seq,
       revision: cursor.revision,
-      limit: pageLimit({ ...(limit === undefined ? undefined : { limit }) }),
+      limit: pageSize,
     });
 
-    const read = yield* readSelected(selected, tools);
-    const seq = selected.reduce((highest, row) => Math.max(highest, row.seq), cursor.seq);
+    const read = yield* readSelected(
+      selected.map(({ changed: _changed, place: _place, ...row }) => row).toSorted(bySeq),
+      tools,
+    );
 
-    return { read, cursor: { seq, revision: standing.value.journalRevision } };
+    return { read, cursor: cursorPast(cursor, selected, pageSize, standing.value.journalRevision) };
   });
 }
 

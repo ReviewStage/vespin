@@ -8,6 +8,7 @@ import {
   DESCRIPTION_COMMENT_SCOPE,
   DESCRIPTION_COMMENT_STATUS,
 } from "@repo/features/description-comment-wire";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { LIVE_POLL_URL, LIVE_READ, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
@@ -25,12 +26,15 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { entityPool } from "@repo/sync";
 import { Deferred, Duration, Effect, Exit, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { afterEach, vi } from "vitest";
 import { type AppDescriptionComments, type AppState, AT_HEAD, NO_REPOSITORY } from "./app-state.js";
 import { CommentSubjectKey, descriptionCommentReads } from "./description-comment-reads.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import { localCopy } from "./local-copy.js";
+import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
+import { SWITCHED_KINDS, SWITCHED_STORED } from "./sync-switches.js";
 import { PLAN } from "./task-list-collections.js";
 import { localPlatform, localStore } from "./testing/local-store.js";
 import { memoryKept } from "./testing/memory-kept.js";
@@ -44,6 +48,7 @@ import {
   type FakeService,
   fakeService,
   followSettled,
+  type HistoryRefusal,
   INVITES,
   INVITES_TEXT,
   NOT_FOUND_LIVE,
@@ -442,7 +447,7 @@ it.effect(
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped("tasks-deleted-");
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
-      const history = polledLive<"revisions", typeof NOT_FOUND_LIVE>(["revisions"]);
+      const history = polledLive<"revisions", HistoryRefusal>(["revisions"]);
       service.historyLives[INVITES] = history;
       const opened = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
 
@@ -640,6 +645,159 @@ it.effect("a read answering an older save than the held description lands nothin
       "the saved description stands over the older read",
     );
   }),
+);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const SYNCED_PLATFORM = Layer.mergeAll(
+  NodeFileSystem.layer,
+  NodePath.layer,
+  Layer.effect(
+    LocalDatabaseDriver,
+    Effect.gen(function* () {
+      const driver = yield* LocalDatabaseDriver;
+      const { collections } = driver;
+      assert.ok(collections);
+
+      return { ...driver, collections: { ...collections, kept: SWITCHED_KINDS } };
+    }),
+  ).pipe(Layer.provide(nodeSqliteDriverLayer)),
+);
+
+function syncedLaunch(directory: string, service: FakeService) {
+  return Effect.gen(function* () {
+    const quit = yield* Scope.make();
+    const { pool } = yield* Scope.provide(quit)(launchedOver(directory, "synced-key"));
+    const launch = yield* Scope.provide(quit)(subject(service, { pool, syncs: true }));
+
+    return { ...launch, pool, quit: Scope.close(quit, Exit.void) };
+  });
+}
+
+function keptAtItsSave(directory: string, service: FakeService) {
+  return Effect.gen(function* () {
+    const first = yield* syncedLaunch(directory, service);
+    yield* first.openTask(INVITES);
+    yield* followSettled;
+    yield* TestClock.adjust(Duration.minutes(1));
+    yield* followSettled;
+    yield* first.quit;
+  });
+}
+
+const descriptionOpens = (service: FakeService) =>
+  service.reads.filter((read) => read === `open:${INVITES}`).length;
+
+it.effect(
+  "with the tasks family synced, a description the device kept at its record's save opens after a relaunch with no read of the service",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-synced-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      service.recordLives[INVITES] = polledRecord(service, INVITES);
+      yield* keptAtItsSave(directory, service);
+      const opened = descriptionOpens(service);
+
+      const after = yield* syncedLaunch(directory, service);
+      yield* after.holdDescription(INVITES);
+      yield* followSettled;
+
+      assert.equal(descriptionOpens(service), opened, "the kept description was not read again");
+      assert.equal(after.description(INVITES)?.description.body, INVITES_TEXT);
+      assert.notEqual(after.held(INVITES)?.kept, true, "the record confirmed it live");
+      yield* after.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "with the tasks family synced, a kept description is let go when its record's first answer is that the task is gone",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-synced-gone-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const record = polledRecord(service, INVITES);
+      service.recordLives[INVITES] = record;
+      yield* keptAtItsSave(directory, service);
+      service.tasks = [];
+      record.refuse(NOT_FOUND_LIVE);
+
+      const after = yield* syncedLaunch(directory, service);
+      yield* after.holdDescription(INVITES);
+      yield* followSettled;
+
+      assert.deepEqual(after.held(INVITES)?.rows, { gone: true });
+      yield* after.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "with the tasks family synced, a kept description whose record does not answer is read from the service",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-synced-unanswered-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      service.recordLives[INVITES] = polledRecord(service, INVITES);
+      yield* keptAtItsSave(directory, service);
+      delete service.recordLives[INVITES];
+      const opened = descriptionOpens(service);
+
+      const after = yield* syncedLaunch(directory, service);
+      yield* after.holdDescription(INVITES);
+      yield* followSettled;
+
+      assert.equal(descriptionOpens(service), opened + 1);
+      assert.notEqual(after.held(INVITES)?.kept, true, "the read confirmed it live");
+      yield* after.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "with the tasks family synced, a description whose kept collection fails to load is read from the service",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-synced-unloaded-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      service.recordLives[INVITES] = polledRecord(service, INVITES);
+      yield* keptAtItsSave(directory, service);
+
+      const after = yield* syncedLaunch(directory, service);
+      const { collection } = after.pool;
+
+      vi.spyOn(after.pool, "collection").mockImplementation((kind) =>
+        kind.stored?.name === SWITCHED_STORED.TASK_RECORD.name
+          ? Effect.die(new Error("The kept collection did not open."))
+          : collection(kind),
+      );
+      yield* after.holdDescription(INVITES);
+      yield* followSettled;
+
+      assert.equal(after.description(INVITES)?.description.body, INVITES_TEXT);
+      yield* after.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "with the tasks family synced on a device that keeps nothing on disk, a description is read again for the next account",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      service.recordLives[INVITES] = polledRecord(service, INVITES);
+      const pool = yield* entityPool();
+      const first = yield* subject(service, { pool, syncs: true });
+      yield* first.openTask(INVITES);
+      yield* followSettled;
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* followSettled;
+      const opened = descriptionOpens(service);
+
+      const next = yield* subject(service, { pool, syncs: true, accountId: () => "user-sam" });
+      yield* next.holdDescription(INVITES);
+      yield* followSettled;
+
+      assert.equal(descriptionOpens(service), opened + 1);
+    }),
 );
 
 function historyRow(seq: number, at: number) {
@@ -958,12 +1116,41 @@ function historyLaunch(service: FakeService, held: HeldKeptStore) {
   });
 }
 
+const TIMED_OUT = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 };
+
+const HISTORY_TIMED_OUT: HistoryRefusal = {
+  failure: TASK_CALL_FAILURE.UNANSWERED,
+  cause: TIMED_OUT,
+};
+
+it.effect.each([
+  [
+    "refused as not found says so",
+    NOT_FOUND_LIVE,
+    { _tag: FAILURE_FACT.HOSTED_REFUSED, refusal: TASK_CALL_FAILURE.NOT_FOUND },
+  ],
+  ["left unanswered says why the service did not answer", HISTORY_TIMED_OUT, TIMED_OUT],
+] as const)("a task's history %s, for the failure it draws", ([, failure, cause]) =>
+  Effect.gen(function* () {
+    const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+    const history = polledLive<"revisions", HistoryRefusal>(["revisions"]);
+    history.refuse(failure);
+    service.historyLives[INVITES] = history;
+    const launch = yield* historyLaunch(service, memoryKept());
+    const told = launch.pushed.findLast(([kind]) => kind === LIVE_READ.HISTORY)?.[1];
+    // SAFETY: the host tells its held histories whole as this event's payload.
+    const drawn = (told as AppState[typeof LIVE_READ.HISTORY] | undefined)?.[INVITES];
+
+    assert.deepEqual({ failed: drawn?.failed, cause: drawn?.cause }, { failed: true, cause });
+  }),
+);
+
 it.effect(
   "a version read is drawn again from what the device kept only at the very edit it was read at, so a save that rewrote it under the same seq is read from the service",
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
-      const history = polledLive<"revisions", typeof NOT_FOUND_LIVE>(["revisions"]);
+      const history = polledLive<"revisions", HistoryRefusal>(["revisions"]);
       service.historyLives[INVITES] = history;
       const held = memoryKept();
       const launch = yield* historyLaunch(service, held);
@@ -999,7 +1186,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
-      const history = polledLive<"revisions", typeof NOT_FOUND_LIVE>(["revisions"]);
+      const history = polledLive<"revisions", HistoryRefusal>(["revisions"]);
       service.historyLives[INVITES] = history;
       const held = memoryKept();
       history.set({ revisions: [historyRow(1, 1_000)] });
@@ -1032,7 +1219,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
-      const history = polledLive<"revisions", typeof NOT_FOUND_LIVE>(["revisions"]);
+      const history = polledLive<"revisions", HistoryRefusal>(["revisions"]);
       service.historyLives[INVITES] = history;
       const held = memoryKept();
       const page = DESCRIPTION_HISTORY_BOUNDS.PAGE;

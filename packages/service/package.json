@@ -187,6 +187,7 @@
     "./pages/page-sandbox-app": "./src/pages/page-sandbox-app.js",
     "./previews/preview-app": "./src/previews/preview-app.js",
     "./previews/preview-links": "./src/previews/preview-links.js",
+    "./previews/preview-socket": "./src/previews/preview-socket.js",
     "./providers/model-catalog": "./src/providers/model-catalog.js",
     "./providers/openai": "./src/providers/openai.js",
     "./providers/posthog": "./src/providers/posthog.js",

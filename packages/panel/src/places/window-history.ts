@@ -59,6 +59,7 @@ import {
   routedPlace,
   STEP_WRITE,
   type StepEntry,
+  type StepRouting,
   type StepTitle,
   type StepWrite,
   samePage,
@@ -66,6 +67,7 @@ import {
   sameReading,
   sameStep,
   savedStepOf,
+  stepRoutingOf,
   type Titled,
   taskPlace,
   useStepNames,
@@ -107,12 +109,10 @@ export interface NavigationHistory {
   onGoTo: (number: number) => void;
 }
 
-export interface RecentStep {
+export interface RecentStep extends StepRouting {
   readonly place: Place;
   readonly standing: boolean;
   readonly title: StepTitle | undefined;
-  readonly routed: RoutedPlace | undefined;
-  readonly params: PlaceParams;
 }
 
 export interface RecentSteps {
@@ -134,9 +134,7 @@ export interface HistoryBehind {
 export interface TaskVisits {
   onVisitTask: (at: TaskAt, step: LinkStep) => boolean;
   onOpenTask: (at: TaskAt, taskId: string) => boolean;
-  onStartStands: () => void;
-  onLeaveStart: () => boolean;
-  onLandIn: (workspaceId: string, landed: (to: Place) => void) => boolean;
+  onLandIn: (workspaceId: string) => boolean;
 }
 
 type StepsHeard = { readonly moved: false } | { readonly moved: true; readonly from: number };
@@ -147,7 +145,6 @@ interface StepRecord {
   standing: number;
   state: HistoryLocation["state"];
   known: KnownSteps;
-  standIn: number | undefined;
   recent: readonly Place[];
   stood: readonly Place[];
   readonly listeners: Set<(heard: StepsHeard) => void>;
@@ -163,8 +160,6 @@ function knownOf(record: StepRecord): KnownSteps {
 
 function tell(record: StepRecord, heard: StepsHeard): void {
   record.known = knownOf(record);
-
-  if (record.standIn !== record.standing) record.standIn = undefined;
 
   for (const listener of [...record.listeners]) listener(heard);
 }
@@ -263,7 +258,6 @@ function recordOf(history: RouterHistory): StepRecord {
     standing: 0,
     state: history.location.state,
     known: { entries: [], at: -1 },
-    standIn: undefined,
     recent: [],
     stood: [],
     listeners: new Set(),
@@ -341,11 +335,9 @@ function useWindowSteps(input: {
   away: AwayStep | undefined;
   stepAway: () => boolean;
   visit: (to: Place, pushOnly?: boolean) => boolean;
-  standIn: () => void;
-  leaveStandIn: () => boolean;
   recent: () => readonly Place[];
   standingPlace: () => Place | undefined;
-  visitStep: (to: Place, landed?: () => void) => void;
+  visitStep: (to: Place) => void;
 } {
   const { record, place, address, reachable, named, placeLeave, opened, onTaskRoute } = input;
   const { samePlace } = input;
@@ -537,7 +529,7 @@ function useWindowSteps(input: {
     stand();
   };
 
-  const visitStep = (to: Place, landed?: () => void) => {
+  const visitStep = (to: Place) => {
     const { placeLeave: leave, stand } = latest.current;
     leave.arrive(
       () => {
@@ -547,10 +539,7 @@ function useWindowSteps(input: {
         if (pushes) record.history.push(to.address, { step });
         else record.history.replace(to.address, { step });
       },
-      () => {
-        landed?.();
-        stand(to);
-      },
+      () => stand(to),
     );
   };
 
@@ -568,15 +557,6 @@ function useWindowSteps(input: {
     stepAway: () =>
       goTo(numberAt(record.known, awayFrom(record.known, latest.current.reachable, samePlace))),
     visit,
-    standIn: () => {
-      record.standIn = standingStep(record) === undefined ? undefined : record.standing;
-    },
-    leaveStandIn: () => {
-      const standsIn = record.standIn !== undefined && record.standIn === record.standing;
-      record.standIn = undefined;
-
-      return standsIn;
-    },
     recent: () => record.recent.filter((each) => latest.current.reachable(each)),
     standingPlace: () => standingStep(record)?.place,
     visitStep,
@@ -614,6 +594,7 @@ export function useWindowHistory(input: {
     | "agentsCarried"
     | "agentThreads"
     | "managerPages"
+    | "onStepIn"
   >;
 }): WindowHistory & TaskVisits & HistoryBehind & RecentSteps {
   const { tasks, rows } = input;
@@ -656,7 +637,7 @@ export function useWindowHistory(input: {
       ? heldStep
       : undefined;
 
-  const { reachable, standsIn, historyTaskOf } = useStepReach({
+  const { reachable, workspaceOf, historyTaskOf } = useStepReach({
     access,
     tasks,
     rows,
@@ -810,6 +791,9 @@ export function useWindowHistory(input: {
 
   const stand = (to: Place) => {
     setFeedAsked(undefined);
+    const home = workspaceOf(to);
+
+    if (home !== undefined && home !== tasks.workspace?.id) tasks.onStepIn(home, to);
 
     if (isTaskPlace(to)) {
       goToTask(to.task);
@@ -904,30 +888,19 @@ export function useWindowHistory(input: {
     [router, access],
   );
 
-  const {
-    backTo,
-    upTo,
-    stepBack,
-    stepAway,
-    visit,
-    standIn,
-    leaveStandIn,
-    recent,
-    standingPlace,
-    visitStep,
-    ...history
-  } = useWindowSteps({
-    record,
-    place,
-    address: routedAddress ?? taskAddress ?? NO_LINK_ADDRESS,
-    reachable,
-    named,
-    stand,
-    placeLeave: tasks.placeLeave,
-    opened: tasks.sidePanel.opened,
-    onTaskRoute,
-    samePlace,
-  });
+  const { backTo, upTo, stepBack, stepAway, visit, recent, standingPlace, visitStep, ...history } =
+    useWindowSteps({
+      record,
+      place,
+      address: routedAddress ?? taskAddress ?? NO_LINK_ADDRESS,
+      reachable,
+      named,
+      stand,
+      placeLeave: tasks.placeLeave,
+      opened: tasks.sidePanel.opened,
+      onTaskRoute,
+      samePlace,
+    });
 
   const placeOf = (to: BackStep): Place => {
     if ("task" in to) return taskPlace(taskAddress ?? NO_LINK_ADDRESS, to.task);
@@ -944,17 +917,12 @@ export function useWindowHistory(input: {
     recent: () => {
       const standingNow = standingPlace();
 
-      return recent().map((place) => {
-        const matches = matchesAt(router, place.address);
-
-        return {
-          place,
-          standing: place === standingNow,
-          title: named(place),
-          routed: routedPlaceOf(matches, access),
-          params: placeParamsOf(matches),
-        };
-      });
+      return recent().map((place) => ({
+        ...stepRoutingOf(router, access, place),
+        place,
+        standing: place === standingNow,
+        title: named(place),
+      }));
     },
     standingStep: standingPlace,
     onVisitStep: visitStep,
@@ -1005,12 +973,12 @@ export function useWindowHistory(input: {
       upTo: (to, stand) => upTo(placeOf(to), stand),
       stepBack,
     },
-    onStartStands: standIn,
-    onLeaveStart: leaveStandIn,
-    onLandIn: (workspaceId: string, landed: (to: Place) => void) => {
-      const last = record.stood.find((each) => standsIn(each, workspaceId));
+    onLandIn: (workspaceId: string) => {
+      const last = record.stood.find(
+        (each) => workspaceOf(each) === workspaceId && reachable(each),
+      );
 
-      if (last !== undefined) visitStep(last, () => landed(last));
+      if (last !== undefined) visitStep(last);
 
       return last !== undefined;
     },

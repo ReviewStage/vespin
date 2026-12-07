@@ -34,6 +34,7 @@ import {
   computerUseAppsOf,
   computerUseAppsStored,
   computerUseAppsWith,
+  NO_EXPERIMENTS,
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { entityPool } from "@repo/sync";
@@ -62,6 +63,7 @@ import { composeThisMacHost } from "./compose-this-mac-host.js";
 import { composeWorkspaces } from "./compose-workspaces.js";
 import type { Composer, DuplicateGatewayMethod, DuplicateHostAct } from "./composer.js";
 import type { ComputerUseHelperSeam } from "./computer-use-helper.js";
+import { POOL_FOLLOWS } from "./contract/index.js";
 import { DrawsGaps, ReadsThreadsApart } from "./draws-gaps.js";
 import { mergedActs, mergedMethods } from "./effect/composer.js";
 import { type HostAssembly, HostAssemblyTag, hostDrain } from "./effect/host.js";
@@ -80,7 +82,7 @@ import {
   type ThisMacHostSeam,
 } from "./effect/seams.js";
 import { GATE_STEP, type GateStep, GateWatch } from "./gate-watch.js";
-import { ActRefused, type HostActTable } from "./host-acts.js";
+import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import {
   HOST_CONCERN,
   HOST_PLATFORM_CONCERN,
@@ -100,9 +102,11 @@ import { LocalStoreBackend, type LocalStoreBackendSeam, localCopy } from "./loca
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
+import { heldPoolRows } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
+import { syncSwitches } from "./sync-switches.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
@@ -362,18 +366,26 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const memoryWords = keptWordsInMemory();
     const keptWords = local?.words ?? heardWords(() => memoryWords);
 
+    const switches = syncSwitches();
+
     const pool = yield* entityPool(
       kernel.runMode.requiresAccount
         ? {
             mintKey: kernel.createId,
             replayRefused: Effect.sync(() => offlineRefused.raise()),
             holder: accountId,
-            store: local?.store,
+            store: local === undefined ? undefined : switches.kept(local.store),
           }
         : undefined,
     );
 
     const held = local?.held;
+
+    const poolRows = yield* heldPoolRows({
+      pool,
+      gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
+      tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_ROWS_FOLLOW),
+    });
 
     const integrations = yield* served(
       composeIntegrations({
@@ -419,6 +431,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         recordProductEvent: settings.recordProductEvent,
         held,
         keptPageVersions: held,
+        syncs: switches.on,
         client: new HostedTaskClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -469,7 +482,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         kernel,
         drawsGaps: yield* DrawsGaps,
         threadsApart: yield* ReadsThreadsApart,
-        inboxKeeping: local?.keepsCollections === true ? INBOX_KEEPING.LEAN : INBOX_KEEPING.WHOLE,
+        inboxKeeping: local?.keepsInbox === true ? INBOX_KEEPING.LEAN : INBOX_KEEPING.WHOLE,
         keptWords,
         account,
         accountId,
@@ -737,6 +750,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       const signedInId = account.signedIn() ? accountId() : undefined;
 
       if (signedInId === undefined || local === undefined) return;
+      const chosen = yield* Effect.orElseSucceed(settings.store.snapshot(), () => undefined);
+      switches.opened(chosen?.experiments ?? NO_EXPERIMENTS);
       const waiting = yield* local.open(signedInId, agents.refused);
       yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable]);
     });
@@ -759,9 +774,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         yield* account.refreshAccess;
         yield* passed(GATE_STEP.ACCESS);
         yield* openLocal;
+        yield* poolRows.open;
         yield* passed(GATE_STEP.LOCAL);
 
-        if (local?.keepsCollections === true) yield* agents.openInbox;
+        if (local?.keepsInbox === true) yield* agents.openInbox;
 
         yield* workspaces.laid;
         yield* accountAsks.laid;
@@ -785,6 +801,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const closeCapabilities = Effect.gen(function* () {
       yield* account.forgetAccess;
       yield* forgetEntities;
+      yield* poolRows.end;
       yield* workspaces.reset;
       yield* tasks.reset;
       yield* agents.reset;
@@ -854,6 +871,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       bootstrapMethods,
     ]);
 
+    const poolActs: HostActTable<typeof POOL_FOLLOWS> = {
+      POOL_ROWS_FOLLOW: { hold: poolRows.hold },
+    };
+
     const acts: HostActTable = yield* mergedActs([
       account.acts,
       agents.acts,
@@ -867,6 +888,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       portForwards.acts,
       tasks.acts,
       workspaces.acts,
+      poolActs,
     ]);
 
     const service = createGatewayService({ nodes: kernel.nodes, methods });

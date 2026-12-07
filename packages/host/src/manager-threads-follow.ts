@@ -336,19 +336,25 @@ function withThread(
   return held === undefined ? page : { ...page, threads: page.threads.with(at, change(held)) };
 }
 
+function readMoved(held: ThreadView): Omit<ThreadView, "mentionsUnread"> {
+  const { mentionsUnread: _mentionsUnread, ...moved } = held;
+
+  return moved;
+}
+
 function threadMarked(held: ThreadView, press: ThreadMarkPress, now: number): ThreadView {
   const readThrough = Math.max(held.readThrough ?? now, now);
 
   switch (press.readMark) {
     case READ_MARK.READ:
-      return { ...held, readThrough, markedUnread: false, unread: false };
+      return { ...readMoved(held), readThrough, markedUnread: false, unread: false };
     case READ_MARK.SEEN:
-      return { ...held, readThrough, unread: held.markedUnread };
+      return { ...readMoved(held), readThrough, unread: held.markedUnread };
     case READ_MARK.UNREAD:
       return press.unreadFrom === undefined
         ? held
         : {
-            ...held,
+            ...readMoved(held),
             readThrough: unreadThroughOf(press.unreadFrom.sentAt),
             markedUnread: true,
             unread: true,

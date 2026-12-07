@@ -37,6 +37,7 @@ import {
   StateRoot,
   TerminalSocket,
 } from "@repo/host/effect";
+import { LocalDatabaseDriver } from "@repo/host/local-database";
 import { armedWatchLayer, mirrorPlatform, nodeSqliteDriverLayer } from "@repo/host/node";
 import { ConfigProvider, Effect, Layer } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -45,6 +46,7 @@ import { computerUseHelperLayer } from "../native/computer-use";
 import { thisMacHostLayer } from "../native/this-mac-host";
 import type { DesktopConfig } from "./desktop-config";
 import { hostedConnection } from "./hosted-connection";
+import { keptCollectionsInUtilityProcess } from "./kept-collections";
 import { watchLaunchGate } from "./launch-trace";
 import { mainLoopStalls } from "./main-loop-stalls";
 import { matchMirrorsInUtilityProcess } from "./mirror-matching";
@@ -78,7 +80,17 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
     Layer.succeed(IdSource, { create: () => randomUUID() }),
     Layer.succeed(PlatformLoopStalls, mainLoopStalls),
     reporterLayer(config.report),
-    nodeSqliteDriverLayer,
+    Layer.effect(
+      LocalDatabaseDriver,
+      Effect.gen(function* () {
+        const driver = yield* LocalDatabaseDriver;
+
+        return {
+          ...driver,
+          collections: keptCollectionsInUtilityProcess(config.resourceDirectory),
+        };
+      }),
+    ).pipe(Layer.provide(nodeSqliteDriverLayer)),
     Layer.succeed(TerminalSocket, openTerminalSocketOverWs),
     Layer.succeed(LoopbackListener, listenOnLoopbackOverNet),
     Layer.effect(

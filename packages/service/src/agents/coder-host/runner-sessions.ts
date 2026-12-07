@@ -161,6 +161,7 @@ import {
   type SessionMessage,
   type SessionTurn,
 } from "../sessions/agent-sessions.js";
+import { PREVIEW_ORIGIN_VARIABLE } from "../terminal/preview-relay.js";
 import { experimentsOnIn, experimentsReadIn } from "../workspace-experiment-on.js";
 import { BEARER_PREFIX, launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { type AgentImage, AgentImageMissing } from "./agent-image.js";
@@ -251,8 +252,6 @@ export interface HarnessLaunch {
 export interface HarnessAhead {
   readonly lines: readonly InputLine[];
 }
-
-const PREVIEW_ORIGIN_VARIABLE = "VESPIN_PREVIEW_ORIGIN";
 
 const NO_ENVIRONMENT: Readonly<Record<string, string>> = {};
 

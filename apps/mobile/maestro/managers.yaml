@@ -408,7 +408,7 @@ env:
           text: "Inbox.*"
           rightOf: "Messages"
       - extendedWaitUntil:
-          visible: "Mark all as read"
+          visible: "Needs you.*"
           timeout: 10000
       - waitForAnimationToEnd:
           timeout: 5000

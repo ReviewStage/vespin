@@ -1,7 +1,8 @@
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
-import { chatColumns, chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
+import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
+import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
 import type { InboxAnswers } from "@repo/features/inbox-wire";
@@ -14,7 +15,6 @@ import {
   type ManagerChatAuthor,
 } from "@repo/features/manager-chat-live";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 
 const REACTION_ORDER = sql`array[${sql.join(
   Object.values(MANAGER_CHAT_REACTION).map((kind) => sql.raw(`'${kind}'`)),
@@ -81,6 +81,23 @@ function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof
   )`;
 }
 
+const PIN_OF_ROW = sql`${managerChatPin.agentId} = ${chatColumns.agentId}
+  and ${managerChatPin.messageId} = ${chatColumns.id}`;
+
+const PINNED_AT = sql<Date | null>`(
+  select ${managerChatPin.pinnedAt} from ${managerChatPin} where ${PIN_OF_ROW}
+)`;
+
+const PINNED_BY_NAME = sql<string | null>`(
+  select coalesce(${user.name}, ${agentTable.title})
+  from ${managerChatPin}
+  left join ${user} on ${user.id} = ${managerChatPin.pinnedByUserId}
+  left join ${agentTable} on ${agentTable.id} = ${managerChatPin.agentId}
+    and ${managerChatPin.pinnedByUserId} is null
+    and ${managerChatPin.pinnedByKind} = ${MANAGER_CHAT_AUTHOR.AGENT}
+  where ${PIN_OF_ROW}
+)`;
+
 interface SaidRow {
   readonly itemId: SQLWrapper;
   readonly clientKey: SQLWrapper;
@@ -124,48 +141,25 @@ export function managerChatMessageColumns(userId: string) {
       reactorKinds: reactorListOf(userId, REACTOR_LIST.KINDS),
       reactorNames: reactorListOf(userId, REACTOR_LIST.NAMES),
       reactorUserIds: reactorListOf(userId, REACTOR_LIST.USER_IDS),
+      pinnedByName: PINNED_BY_NAME,
     },
-    instants: { createdAt: chatColumns.createdAt, editedAt: chatColumns.editedAt },
+    instants: {
+      createdAt: chatColumns.createdAt,
+      editedAt: chatColumns.editedAt,
+      pinnedAt: PINNED_AT,
+    },
   } as const;
 }
 
-const REPLY_TABLE = alias(inboxMessage, "reply");
+const REPLIER = sql.raw("replier");
 
-const reply = chatColumnsOf(REPLY_TABLE);
+const REPLIERS = sql`jsonb_array_elements(coalesce(${inboxMessage.threadSummary} -> 'repliers', '[]'::jsonb)) with ordinality as ${REPLIER}(value, place)`;
 
-const SAID_REPLY = sql`not ${settlesAsk(REPLY_TABLE)}`;
-
-const REPLIES = sql`${inboxMessage} as ${sql.identifier("reply")}`;
-
-const REPLIER_LIST = {
-  KINDS: "kind",
-  USER_IDS: "user_id",
-  NAMES: "name",
-  FIRST_ATS: "first_at",
-} as const;
-
-function replierListOf<Value>(field: (typeof REPLIER_LIST)[keyof typeof REPLIER_LIST]) {
+function replierListOf<Value>(field: SQL) {
   return sql<Value[]>`array(
-    select ${sql.identifier(field)}
-    from (
-      select
-        min(${reply.authorKind}) as kind,
-        min(${reply.authorUserId}) as user_id,
-        (array_agg(${reply.authorName} order by ${reply.seq} desc))[1] as name,
-        min(${reply.seq}) as first,
-        floor(extract(epoch from (min(${reply.createdAt}) at time zone 'UTC')) * 1000)::float8 as first_at
-      from ${REPLIES}
-      where ${reply.agentId} = ${chatColumns.agentId}
-        and ${reply.threadRoot} = ${chatColumns.id}
-        and ${SAID_REPLY}
-      group by case
-        when ${reply.authorKind} = ${MANAGER_CHAT_AUTHOR.AGENT} then ''
-        else coalesce(${reply.authorUserId}, ${reply.authorName})
-      end
-      order by first
-      limit ${sql.raw(String(MANAGER_CHAT_THREAD_REPLIERS))}
-    ) as replier
-    order by replier.first
+    select ${field} from ${REPLIERS}
+    where ${REPLIER}.place <= ${sql.raw(String(MANAGER_CHAT_THREAD_REPLIERS))}
+    order by ${REPLIER}.place
   )`;
 }
 
@@ -186,34 +180,19 @@ export function managerChatThreadColumns(summarized: boolean) {
 
   return {
     columns: {
-      replyCount: sql<number | null>`(
-        select count(*)::int from ${REPLIES}
-        where ${reply.agentId} = ${chatColumns.agentId}
-          and ${reply.threadRoot} = ${chatColumns.id}
-          and ${SAID_REPLY}
-      )`,
-      replierKinds: replierListOf<ManagerChatAuthor>(REPLIER_LIST.KINDS),
-      replierUserIds: replierListOf<string | null>(REPLIER_LIST.USER_IDS),
-      replierNames: replierListOf<string>(REPLIER_LIST.NAMES),
-      replierFirstAts: replierListOf<number>(REPLIER_LIST.FIRST_ATS),
+      replyCount: sql<number | null>`coalesce((${inboxMessage.threadSummary} ->> 'count')::int, 0)`,
+      replierKinds: replierListOf<ManagerChatAuthor>(sql`${REPLIER}.value ->> 'kind'`),
+      replierUserIds: replierListOf<string | null>(sql`${REPLIER}.value ->> 'userId'`),
+      replierNames: replierListOf<string>(sql`${REPLIER}.value ->> 'name'`),
+      replierFirstAts: replierListOf<number>(sql`(${REPLIER}.value ->> 'firstAt')::float8`),
       askedReplyIds: sql<string[]>`array(
-        select ${reply.id} from ${REPLIES}
-        where ${reply.agentId} = ${chatColumns.agentId}
-          and ${reply.threadRoot} = ${chatColumns.id}
-          and exists (
-            select 1 from ${inboxItem}
-            where ${inboxItem.agentId} = ${reply.agentId} and ${inboxItem.key} = ${reply.id}
-          )
-        order by ${reply.seq}
+        select asked.id
+        from jsonb_array_elements_text(coalesce(${inboxMessage.threadSummary} -> 'asked', '[]'::jsonb)) with ordinality as asked(id, place)
+        order by asked.place
       )`,
     },
     instants: {
-      lastReplyAt: sql<Date | null>`(
-        select max(${reply.createdAt}) from ${REPLIES}
-        where ${reply.agentId} = ${chatColumns.agentId}
-          and ${reply.threadRoot} = ${chatColumns.id}
-          and ${SAID_REPLY}
-      )`,
+      lastReplyAt: sql<Date | null>`(${inboxMessage.threadSummary} ->> 'lastAt')::timestamptz`,
     },
   } as const;
 }

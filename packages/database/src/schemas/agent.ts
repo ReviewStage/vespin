@@ -164,6 +164,7 @@ export const agentTable = pgTable(
   (table) => [
     uniqueIndex("agent_user_idempotency").on(table.userId, table.idempotencyKey),
     index("agent_task_created").on(table.taskId, table.createdAt),
+    index("agent_user_live").on(table.userId).where(sql`${table.archivedAt} is null`),
     uniqueIndex("agent_conversation").on(table.conversationId),
     index("agent_org_created").on(table.organizationId, table.createdAt),
     index("agent_org_kind").on(table.organizationId, table.kind),

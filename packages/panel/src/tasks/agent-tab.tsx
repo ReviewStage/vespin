@@ -85,6 +85,7 @@ import {
 import { skillWord } from "@repo/features/skill-word";
 import { GOAL_LINE } from "@repo/features/slash-command";
 import { sentOf } from "@repo/features/suggestion-model";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { TOOL_BLOCK, TOOL_STATE } from "@repo/features/tool-call-block";
 import {
@@ -332,7 +333,7 @@ import {
 } from "./line-cards.js";
 import { LogGap } from "./log-gap.js";
 import { useMachineAskHeld } from "./machine-ask-waiting.js";
-import { MachineRefusalCard } from "./machine-refusal-card.js";
+import { MachineCallCard } from "./machine-refusal-card.js";
 import { CHIP_OR_LINK_FRAME, ChipOrLink, linkChip } from "./mention-chip.js";
 import {
   agentMessagePlace,
@@ -655,7 +656,7 @@ export function ToolCallView({
         />
       )}
       <ComputerPermissionNote tool={part.tool} output={part.output} />
-      <MachineRefusalCard tool={part.tool} output={part.output} />
+      <MachineCallCard tool={part.tool} output={part.output} />
       {part.outOfMemory === undefined ? null : <OutOfMemoryOffer outOfMemory={part.outOfMemory} />}
       {limit === undefined ? null : (
         <UsageLimitNotice notice={limit} look={USAGE_LIMIT_NOTICE_LOOK.TITLE} />
@@ -3343,6 +3344,7 @@ export function AgentTab(props: AgentTabProps): React.JSX.Element {
   const transcript = useAgentTranscript({
     transcript: useMemo(() => ({ kind: TRANSCRIPT_KIND.AGENT, agentId }), [agentId]),
     shown,
+    timesOpen: SURFACE_KIND.TRANSCRIPT,
   });
 
   const { messages, pageStatus, runStartedAt, subagentTitles } = transcript;

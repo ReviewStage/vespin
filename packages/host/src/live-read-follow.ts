@@ -1,4 +1,4 @@
-import type { FailureFacts } from "@repo/features/failure-facts";
+import { type FailureFacts, refusedFacts } from "@repo/features/failure-facts";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type EntityPool,
@@ -59,7 +59,7 @@ export function followLiveRead<
         if (first.failure === LIVE_SIGNED_OUT.failure) return false;
 
         if (read.endsFollow(first.failure)) {
-          answers.refused(first.cause);
+          answers.refused(refusedFacts(first.failure, first.cause));
 
           return false;
         }
@@ -127,7 +127,7 @@ export function followLiveRead<
       if (!gone) return true;
 
       if (endedBy !== undefined && endedBy.failure !== LIVE_SIGNED_OUT.failure) {
-        answers.refused(endedBy.cause);
+        answers.refused(refusedFacts(endedBy.failure, endedBy.cause));
       }
 
       return false;

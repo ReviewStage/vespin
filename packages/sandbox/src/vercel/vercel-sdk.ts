@@ -36,6 +36,7 @@ import {
   COMMAND_GONE,
   type CommandAsk,
   type CommandExit,
+  type DriveOrigin,
   ImageNotReady,
   type ListedSandbox,
   type NetworkPolicy,
@@ -121,6 +122,10 @@ const STOP_WAIT = {
   READ: Duration.seconds(5),
 } as const;
 
+const ORIGIN_ATTACHED_DETAIL = "the drive it forks from is still attached";
+
+const DETACH_WAIT = { POLL: Duration.seconds(1), DEADLINE: Duration.minutes(1) } as const;
+
 const SESSION_END_OF_VERCEL: ReadonlyMap<string, SessionEnd> = new Map([
   ["stopped", SESSION_END.STOPPED],
   ["failed", SESSION_END.FAILED],
@@ -158,6 +163,8 @@ class Refused extends Data.TaggedError("Refused")<{
   readonly detail?: string;
 }> {}
 
+class OriginAttached extends Data.TaggedError("OriginAttached") {}
+
 function refusalDetail(refusal: Refused): string | undefined {
   if (refusal.status === undefined) return refusal.detail;
   const answered = `Vercel answered ${refusal.status}`;
@@ -187,8 +194,9 @@ function neutralOf(refusal: Refused): SandboxError {
   if (code === IMAGE_NOT_READY_CODE) return new ImageNotReady({ call });
 
   const retryable =
-    status !== undefined &&
-    (status === AGAIN_STATUS.TOO_MANY_REQUESTS || status >= AGAIN_STATUS.SERVER_ERROR);
+    code === DRIVE_CODE.ATTACHED ||
+    (status !== undefined &&
+      (status === AGAIN_STATUS.TOO_MANY_REQUESTS || status >= AGAIN_STATUS.SERVER_ERROR));
 
   const detail = refusalDetail(refusal);
 
@@ -374,6 +382,10 @@ function refused(
 function sdkFailure(call: SandboxCall, cause: unknown): Refused {
   if (cause instanceof SessionsUnread) return refused(call, cause);
 
+  if (cause instanceof OriginAttached) {
+    return new Refused({ call, code: DRIVE_CODE.ATTACHED, detail: ORIGIN_ATTACHED_DETAIL });
+  }
+
   if (cause instanceof APIError) {
     return refused(call, { status: cause.response.status, text: cause.text ?? "" });
   }
@@ -482,6 +494,10 @@ function ownDriveName(sandboxName: string): string {
   return driveNameOf(`${sandboxName}${OWN_DRIVE_SUFFIX}`);
 }
 
+function forkOriginName(fork: DriveOrigin): string {
+  return "base" in fork ? driveNameOf(fork.base) : ownDriveName(fork.ownedBy);
+}
+
 interface Under {
   readonly token: string;
   readonly projectId: string;
@@ -524,11 +540,9 @@ async function driveFor(
     return { drive: made, at: asked.at, made: true, kept: false };
   }
 
-  const origin = await Drive.get({
-    ...under,
-    name: "base" in asked.fork ? driveNameOf(asked.fork.base) : ownDriveName(asked.fork.ownedBy),
-    signal,
-  });
+  const origin = await Drive.get({ ...under, name: forkOriginName(asked.fork), signal });
+
+  if (origin.currentSessionId !== undefined) throw new OriginAttached();
 
   return {
     drive: await origin.fork({ name: own, signal }),
@@ -911,6 +925,46 @@ function vercelSandbox(
     );
   };
 
+  const forkOriginDetached = (ask: SandboxCreate): Effect.Effect<void, SandboxError> => {
+    if (ask.drive === undefined || !("fork" in ask.drive)) return Effect.void;
+    const origin = forkOriginName(ask.drive.fork);
+
+    return Effect.gen(function* () {
+      const [own, standing] = yield* asked(SANDBOX_CALL.DRIVE, (signal, under) =>
+        Promise.all([
+          Drive.get({ ...under, name: ownDriveName(ask.name), signal }).catch(absentIfNotFound),
+          SdkSandbox.get({ ...under, name: ask.name, resume: false, signal }).catch(
+            absentIfNotFound,
+          ),
+        ]),
+      );
+
+      if (own !== undefined || standing !== undefined) return;
+
+      yield* asked(SANDBOX_CALL.DRIVE, (signal, under) =>
+        Drive.get({ ...under, name: origin, signal }),
+      ).pipe(
+        Effect.repeat({
+          schedule: Schedule.spaced(DETACH_WAIT.POLL),
+          until: (drive) => drive.currentSessionId === undefined,
+        }),
+      );
+    }).pipe(
+      Effect.mapError(neutralOf),
+      Effect.timeoutOrElse({
+        duration: DETACH_WAIT.DEADLINE,
+        orElse: () =>
+          Effect.fail(
+            new SandboxUnavailable({
+              call: SANDBOX_CALL.DRIVE,
+              retryable: true,
+              detail: ORIGIN_ATTACHED_DETAIL,
+            }),
+          ),
+      }),
+    );
+  };
+
   const found = (call: SandboxCall, name: string) =>
     asked(call, (signal, under) => SdkSandbox.get({ ...under, name, resume: false, signal }));
 
@@ -1125,7 +1179,7 @@ function vercelSandbox(
     getOrCreate: (ask, onCreate) => {
       const captures: DeleteCapture[] = [];
 
-      return said(
+      const gotOrMade = said(
         Effect.map(
           Effect.andThen(
             resizedWhileStopped(ask),
@@ -1208,7 +1262,11 @@ function vercelSandbox(
           ),
           openedOf,
         ),
-      ).pipe(Effect.ensuring(handedOn(captures)));
+      );
+
+      return Effect.andThen(forkOriginDetached(ask), gotOrMade).pipe(
+        Effect.ensuring(handedOn(captures)),
+      );
     },
     delete: (name) =>
       said(

@@ -244,10 +244,6 @@ function unknownMachineWords(machine: string, matched: number): string {
   return `Not run: ${why}. Leave \`machine\` out to send it where your calls go by default.`;
 }
 
-export function macConnectWords(owner: MachinePerson): string {
-  return `${owner.name} has no Mac connected to ${PRODUCT_NAME}. They need the ${PRODUCT_NAME} Mac app, signed in to this account.`;
-}
-
 function noMacWords(owner: MachinePerson): string {
   return `Not run: ${macConnectWords(owner)} Carry on with what you can do without it, and try again once they say it's connected.`;
 }
@@ -269,6 +265,10 @@ function needOf(
 
     return name === undefined ? Option.none() : Option.some({ owner: { userId, name } });
   });
+}
+
+export function macConnectWords(owner: MachinePerson): string {
+  return `${owner.name} has no Mac connected to ${PRODUCT_NAME}. This conversation now shows them a card to get the Mac app, so don't explain how to install it.`;
 }
 
 export function macConnectNeedOf(
@@ -296,6 +296,7 @@ export function routeOf(
   return Effect.gen(function* () {
     const routing = yield* machineRoutingOf(target);
     const candidates = yield* candidatesOf(routing);
+    const ownerListening = yield* Effect.cached(accountListening(routing.userId));
     const whyNotHere = (machine: Candidate) => whyNot(machine, kind);
     const reachable = candidates.filter((machine) => whyNotHere(machine) === undefined);
 
@@ -368,7 +369,7 @@ export function routeOf(
       (machine) => machine.userId === routing.userId && machine.online,
     );
 
-    if (!ownersOnline && (yield* accountListening(routing.userId))) {
+    if (!ownersOnline && (yield* ownerListening)) {
       return { kind: MACHINE_ROUTE.ACCOUNT, userId: routing.userId };
     }
 
@@ -382,7 +383,7 @@ export function routeOf(
       return refusal({ code: MACHINE_UNREACHED.NO_COMMANDS, words }, reachable);
     }
 
-    const need = yield* needOf(routing, candidates, accountListening);
+    const need = yield* needOf(routing, candidates, () => ownerListening);
 
     if (Option.isSome(need)) {
       const { owner } = need.value;

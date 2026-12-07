@@ -1251,6 +1251,15 @@ export interface TaskStartCommitted extends TaskCommitted<StoredTask> {
   readonly made: boolean;
 }
 
+function ownTaskOf(
+  userId: string,
+  task: StoredTask,
+): Effect.Effect<TaskStartCommitted, TaskIdTaken> {
+  return task.ownerId === userId
+    ? Effect.succeed({ task, made: false })
+    : Effect.fail(new TaskIdTaken());
+}
+
 export function createTaskCommittedOnce(
   userId: string,
   started: NewTask & { readonly id: string },
@@ -1265,7 +1274,7 @@ export function createTaskCommittedOnce(
       Effect.gen(function* () {
         const before = yield* readTask(userId, started.id);
 
-        if (Option.isSome(before)) return { task: before.value, made: false };
+        if (Option.isSome(before)) return yield* ownTaskOf(userId, before.value);
         const values = yield* startedValues(userId, started, holding);
         const inserted = yield* insertTaskOnce(values);
 
@@ -1284,7 +1293,7 @@ export function createTaskCommittedOnce(
 
         if (Option.isNone(raced)) return yield* new TaskIdTaken();
 
-        return { task: raced.value, made: false };
+        return yield* ownTaskOf(userId, raced.value);
       }),
     ),
   );

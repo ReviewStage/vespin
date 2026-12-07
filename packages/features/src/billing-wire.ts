@@ -8,6 +8,7 @@ export const BILLING_QUERY = {
   MONTH: "month",
   FROM: "from",
   TO: "to",
+  USER_ID: "userId",
 } as const;
 
 export const BILLING_RANGE_MAX_DAYS = 90;
@@ -60,6 +61,16 @@ export const billingRangeRequestSchema = EffectSchema.Struct({
 });
 
 export type BillingRangeRequest = typeof billingRangeRequestSchema.Type;
+
+export const billingActivityRequestSchema = EffectSchema.Struct({
+  [BILLING_QUERY.WORKSPACE_ID]: workspaceIdSchema,
+  [BILLING_QUERY.MONTH]: EffectSchema.optionalKey(billingMonthSchema),
+  [BILLING_QUERY.FROM]: EffectSchema.optionalKey(billingDaySchema),
+  [BILLING_QUERY.TO]: EffectSchema.optionalKey(billingDaySchema),
+  [BILLING_QUERY.USER_ID]: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type BillingActivityRequest = typeof billingActivityRequestSchema.Type;
 
 export const billingDailyUsageAnswerSchema = EffectSchema.Struct({
   live: EffectSchema.Boolean,

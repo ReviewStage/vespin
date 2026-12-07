@@ -920,17 +920,43 @@ function SectionWordsButton({ more }: { readonly more: SectionWordsAct }) {
   );
 }
 
+export interface SectionFold {
+  readonly folded: boolean;
+  readonly onFold: (folded: boolean) => void;
+}
+
 export function SectionHeadRow({
   title,
   count,
+  fold,
   children,
 }: {
   readonly title: string;
   readonly count?: number | undefined;
+  readonly fold?: SectionFold | undefined;
   readonly children?: ReactNode;
 }) {
   const inset = useRowInset();
   const shown = count === 0 ? undefined : count;
+
+  const head = (
+    <GroupHeader
+      title={title}
+      count={shown}
+      progress={undefined}
+      mark={undefined}
+      glyph={undefined}
+      glyphColor={undefined}
+      emoji={undefined}
+      repository={undefined}
+      owner={undefined}
+      leadColumn={undefined}
+      look={SECTION_LOOK.CAPTION}
+      sidebar={false}
+      folded={fold?.folded}
+      endRoom={false}
+    />
+  );
 
   return (
     <VStack
@@ -953,22 +979,22 @@ export function SectionHeadRow({
           frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
         ]}
       >
-        <GroupHeader
-          title={title}
-          count={shown}
-          progress={undefined}
-          mark={undefined}
-          glyph={undefined}
-          glyphColor={undefined}
-          emoji={undefined}
-          repository={undefined}
-          owner={undefined}
-          leadColumn={undefined}
-          look={SECTION_LOOK.CAPTION}
-          sidebar={false}
-          folded={undefined}
-          endRoom={false}
-        />
+        {fold === undefined ? (
+          head
+        ) : (
+          <Button
+            onPress={() => fold.onFold(!fold.folded)}
+            modifiers={[
+              buttonStyle("plain"),
+              accessibilityAddTraits(["isHeader"]),
+              accessibilityLabel(`${title}${shown === undefined ? "" : `, ${shown}`}`),
+              accessibilityValue(fold.folded ? FOLD_HEARD.SHUT : FOLD_HEARD.OPEN),
+              accessibilityHint(FOLD_HINT),
+            ]}
+          >
+            {head}
+          </Button>
+        )}
       </HStack>
       {children}
     </VStack>

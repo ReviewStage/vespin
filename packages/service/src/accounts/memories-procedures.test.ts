@@ -11,7 +11,7 @@ import { eq } from "drizzle-orm";
 import { Clock, Duration, Effect, Layer, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { runRecall, runRemember } from "../agents/memory-tools.js";
+import { NEW_MEMORY, runRecall, runRemember } from "../agents/memory-tools.js";
 import { ACTION_RESULT_STATUS } from "../core.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -68,7 +68,9 @@ const openTeam = Effect.gen(function* () {
   });
 
   const ask = (request: Request) => answer(procedures, request);
-  const keep = (userId: string, text: string) => runRemember({ workspaceId, userId }, { text });
+
+  const keep = (userId: string, text: string) =>
+    runRemember({ workspaceId, userId }, { text, replaces: NEW_MEMORY.NEW });
 
   return { owner, teammate, outsider, workspaceId, ask, keep };
 });

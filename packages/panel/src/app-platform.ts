@@ -76,6 +76,10 @@ export function opensTabs(): boolean {
   return installed?.openInTab !== undefined;
 }
 
+export function browserOnMac(): boolean {
+  return installed?.browserTab === true && installed.macAppLink !== undefined;
+}
+
 export function assetUrl(path: string): string {
   return new URL(path, appPlatform().assetBase()).href;
 }

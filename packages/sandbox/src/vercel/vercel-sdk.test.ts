@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { Effect, Layer, Predicate } from "effect";
+import { Effect, Fiber, Layer, Predicate } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
 import { Sandbox } from "../sandbox.js";
 import type { SandboxError } from "../vocabulary.js";
 import {
   commandAnswered,
   commandRunStreamed,
+  driveAnswered,
   fixtureToken,
   sandboxFetchOver,
   sandboxFound,
@@ -92,6 +94,60 @@ function resumableSandbox(first: string) {
   const sentTo = (session: string) => asked.filter((path) => path.includes(`/${session}/`)).length;
 
   return { respond, asked, resumedAs, lookups, sentTo };
+}
+
+const SOURCE = "luke-native-source";
+
+const FORK_ASK = {
+  ...CREATE_ASK,
+  drive: { fork: { ownedBy: SOURCE }, at: "/workspace" },
+} as const;
+
+function detachingSource(attachedOn: (read: number) => boolean) {
+  const forkedWhileHeld: boolean[] = [];
+  const state = { reads: 0, forkedWhileHeld };
+  const waiting = new Map<number, () => void>();
+
+  const respond: Responder = (url, init) => {
+    const path = new URL(url).pathname;
+    const drive = /\/drives\/([^/]+)(\/fork)?$/u.exec(path);
+    const held = attachedOn(state.reads);
+
+    if (drive?.[1] === `${SOURCE}-drive` && drive[2] !== undefined) {
+      state.forkedWhileHeld.push(held);
+
+      return Response.json(driveAnswered({ id: "drv_fork", name: `${NAME}-drive` }));
+    }
+
+    if (drive?.[1] === `${SOURCE}-drive`) {
+      state.reads += 1;
+      waiting.get(state.reads)?.();
+      const answered = driveAnswered({ id: "drv_source", name: drive[1] });
+
+      return Response.json(
+        attachedOn(state.reads)
+          ? { drive: { ...answered.drive, currentSessionId: "sbs_source" } }
+          : answered,
+      );
+    }
+
+    if (init.method === "POST" && path.endsWith("/sandboxes")) {
+      return Response.json(sandboxFound(RUNNING_SANDBOX));
+    }
+
+    return Response.json({ error: { code: "not_found", message: "none" } }, { status: 404 });
+  };
+
+  const read = (count: number) =>
+    Effect.promise(
+      () =>
+        new Promise<void>((resolve) => {
+          if (state.reads >= count) resolve();
+          else waiting.set(count, resolve);
+        }),
+    );
+
+  return { respond, read, state };
 }
 
 const TRUE = { command: "true", args: [] } as const;
@@ -239,5 +295,64 @@ it.effect("a session's handle never reaches the session a stop and resume made",
     assert.equal(stopped._tag, "SandboxGone");
     yield* api.run({ name: NAME, running: "sbs_third" }, TRUE);
     assert.equal(sandbox.sentTo("sbs_third"), 1);
+  }),
+);
+
+it.effect("a drive is forked only once Vercel no longer holds it attached to a sandbox", () =>
+  Effect.gen(function* () {
+    const heldReads = 2;
+    const source = detachingSource((read) => read <= heldReads);
+    const api = yield* apiOver(source.respond);
+    const opening = yield* Effect.forkChild(api.getOrCreate(FORK_ASK));
+
+    for (let read = 1; read <= heldReads; read += 1) {
+      yield* Effect.raceFirst(source.read(read), Fiber.await(opening));
+      yield* TestClock.adjust("1 second");
+    }
+
+    yield* Fiber.join(opening);
+    assert.deepEqual(source.state.forkedWhileHeld, [false]);
+  }),
+);
+
+it.effect("a drive Vercel never lets go of is not forked, and the open may be taken again", () =>
+  Effect.gen(function* () {
+    const source = detachingSource(() => true);
+    const api = yield* apiOver(source.respond);
+    const opening = yield* Effect.forkChild(Effect.flip(api.getOrCreate(FORK_ASK)));
+
+    yield* source.read(1);
+    yield* TestClock.adjust("2 minutes");
+
+    const failure = yield* Fiber.join(opening);
+    assert.equal(failure._tag, "SandboxUnavailable");
+    assert.equal(Predicate.isTagged(failure, "SandboxUnavailable") && failure.retryable, true);
+    assert.deepEqual(source.state.forkedWhileHeld, []);
+  }),
+);
+
+it.effect(
+  "a drive that reattaches after the wait is not forked, and the open may be taken again",
+  () =>
+    Effect.gen(function* () {
+      const source = detachingSource((read) => read === 2);
+      const api = yield* apiOver(source.respond);
+
+      const failure = yield* Effect.flip(api.getOrCreate(FORK_ASK));
+      assert.equal(Predicate.isTagged(failure, "SandboxUnavailable") && failure.retryable, true);
+      assert.deepEqual(source.state.forkedWhileHeld, []);
+    }),
+);
+
+it.effect("a standing sandbox is resumed though the drive it would fork from is gone", () =>
+  Effect.gen(function* () {
+    const api = yield* apiOver((url) =>
+      new URL(url).pathname.includes("/drives/")
+        ? Response.json({ error: { code: "not_found", message: "gone" } }, { status: 404 })
+        : Response.json(sandboxFound(RUNNING_SANDBOX)),
+    );
+
+    const opened = yield* api.getOrCreate(FORK_ASK);
+    assert.equal(opened.name, NAME);
   }),
 );

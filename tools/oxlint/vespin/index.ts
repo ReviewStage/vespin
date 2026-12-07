@@ -36,6 +36,7 @@ import { noShortcutFlagRule } from "./rules/no-shortcut-flag.ts";
 import { noSourceReadInTestRule } from "./rules/no-source-read-in-test.ts";
 import { oneMessageBodyRule } from "./rules/one-message-body.ts";
 import { oneMessageBoxRule } from "./rules/one-message-box.ts";
+import { overlayThroughHelperRule } from "./rules/overlay-through-helper.ts";
 import { retiredRule } from "./rules/retired.ts";
 import { rowBehaviorInRowRule } from "./rules/row-behavior-in-row.ts";
 import { sandboxDeleteInOnePlaceRule } from "./rules/sandbox-delete-in-one-place.ts";
@@ -87,6 +88,7 @@ const antiSlopPlugin = eslintCompatPlugin({
     "one-message-box": oneMessageBoxRule,
     retired: retiredRule,
     "no-query-status-gate": noQueryStatusGateRule,
+    "overlay-through-helper": overlayThroughHelperRule,
     "row-behavior-in-row": rowBehaviorInRowRule,
     "sandbox-delete-in-one-place": sandboxDeleteInOnePlaceRule,
     "scroll-names-bar": scrollNamesBarRule,

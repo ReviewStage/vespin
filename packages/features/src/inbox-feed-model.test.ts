@@ -11,7 +11,6 @@ import {
   type FeedTaskThread,
   feedEntryHandling,
   feedFresh,
-  feedLaidRead,
   feedLay,
 } from "./inbox-feed-model.js";
 import {
@@ -60,9 +59,22 @@ test("a thread read or answered since the Inbox was laid stays where it stood, k
   assert.deepEqual(keys(held.needsYou), ["ask"]);
   assert.deepEqual(keys(held.fresh), ["reply"]);
 
-  const afresh = feedLay(read, FEED_NOTHING_LAID);
+  const afresh = feedLay(read, FEED_NOTHING_LAID, undefined, (each) => each.key === "ask");
 
   assert.deepEqual([...keys(afresh.needsYou), ...keys(afresh.fresh)], []);
+  assert.deepEqual(keys(afresh.earlier), ["reply"]);
+  assert.deepEqual(keys(afresh.handled), ["ask"]);
+});
+
+test("a card laid in Earlier or Handled stays there through a visit, answered or replied to", () => {
+  const read = [card("open", {}), card("done", {})];
+  const { laid } = feedLay(read, FEED_NOTHING_LAID, undefined, (each) => each.key === "done");
+  const replied = [card("open", { unread: true }), card("done", { unread: true })];
+  const held = feedLay(replied, laid, undefined, () => true);
+
+  assert.deepEqual(keys(held.earlier), ["open"]);
+  assert.deepEqual(keys(held.handled), ["done"]);
+  assert.deepEqual(keys(held.fresh), []);
 });
 
 test("a thread that comes to need the reader stands in Needs you at once, however it was laid", () => {
@@ -72,42 +84,6 @@ test("a thread that comes to need the reader stands in Needs you at once, howeve
 
   assert.deepEqual(keys(held.needsYou), ["thread", "quiet"]);
   assert.deepEqual(keys(held.fresh), []);
-});
-
-test("a list laid as read holds only what needs the reader, and a thread comes back as something new lands on it", () => {
-  const unread = [
-    card("ask", { need: ASKED, unread: true }),
-    card("reply", { unread: true, at: 1 }),
-  ];
-
-  const laid = feedLaidRead(unread);
-  const stillUnread = feedLay(unread, laid);
-
-  assert.deepEqual(keys(stillUnread.needsYou), ["ask"]);
-  assert.deepEqual(keys(stillUnread.fresh), []);
-
-  const answered = [card("ask", { need: ASKED }), card("reply", { unread: true, at: 2 })];
-
-  assert.deepEqual(keys(feedLay(answered, laid).fresh), ["reply"]);
-});
-
-test("a list laid as read lets a mention and a reminder go, and lets in a thread the reader marks unread once its read landed", () => {
-  const marked = [
-    card("mention", { need: FEED_NEED.MENTION, unread: true }),
-    card("reminder", { need: FEED_NEED.REMINDER, unread: true }),
-    card("later", { unread: true }),
-  ];
-
-  const onItsWay = feedLay(marked, feedLaidRead(marked));
-
-  assert.deepEqual([...keys(onItsWay.needsYou), ...keys(onItsWay.fresh)], []);
-
-  const landed = [card("mention", {}), card("reminder", {}), card("later", {})];
-  const read = feedLay(landed, onItsWay.laid);
-
-  const unreadAgain = [card("mention", {}), card("reminder", {}), card("later", { unread: true })];
-
-  assert.deepEqual(keys(feedLay(unreadAgain, read.laid).fresh), ["later"]);
 });
 
 test("a read card a link asks for stands in New only while it is asked for", () => {

@@ -632,6 +632,7 @@ function ChannelSaid({
     <MessageRow
       name={sender.name}
       face={<SenderFace sender={sender} faces={faces} size={MARK_SIZE.MESSAGE_FACE} />}
+      settled={item.settled}
       address={sender.address}
       opens={!item.joinsAbove}
       stamp={item.stamp}

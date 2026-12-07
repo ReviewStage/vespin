@@ -167,7 +167,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml
@@ -221,7 +221,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml

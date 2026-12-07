@@ -861,6 +861,13 @@
       "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus", "home-first-read"]
     },
     {
+      "paths": [
+        "patches/@tanstack__db-sqlite-persistence-core",
+        "patches/@tanstack__expo-db-sqlite-persistence"
+      ],
+      "flows": ["inbox", "inbox-feed", "inbox-feed-open", "inbox-feed-large"]
+    },
+    {
       "paths": ["patches/@expo__ui@"],
       "flows": [
         "lists-new-above",

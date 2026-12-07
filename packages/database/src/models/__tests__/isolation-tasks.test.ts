@@ -145,6 +145,25 @@ it.layer(getTestDB())(
       });
       describe("a task made under an id its maker chose", () => {
         it.effect(
+          "a start under the id of a teammate's task is refused, while its maker's own retry answers the task it made",
+          () =>
+            Effect.gen(function* () {
+              const { dean, charles, taskId, workspace } = yield* openSharedTask;
+
+              const refused = yield* Effect.flip(
+                createTaskCommittedOnce(charles, { id: taskId, organizationId: workspace }),
+              );
+
+              const retried = yield* createTaskCommittedOnce(dean, {
+                id: taskId,
+                organizationId: workspace,
+              });
+
+              assert.deepEqual(refused, new TaskIdTaken());
+              assert.deepEqual([retried.task.task.id, retried.made], [taskId, false]);
+            }),
+        );
+        it.effect(
           "a start under the id of another account's task is refused carrying nothing of it, and writes nothing",
           () =>
             Effect.gen(function* () {
@@ -884,6 +903,10 @@ it.layer(getTestDB())(
           assert.equal(
             yield* refused(charles, { kind: TASK_SECTION_WRITE.MOVE, id, position: "a1" }),
             true,
+          );
+          assert.equal(
+            (yield* Effect.flip(writeTaskSections(charles, create(workspace, "Mine", id))))._tag,
+            "TaskSectionIdTaken",
           );
           yield* written(charles, { kind: TASK_SECTION_WRITE.DELETE, id });
           assert.equal((yield* listTaskSections(dean)).sections.length, 1);

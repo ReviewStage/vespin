@@ -2,6 +2,7 @@ import { type EarlyReports, reportsOnceStarted } from "@repo/features/sentry-ear
 import { type SentryCapture, sentryReporterLayer } from "@repo/features/sentry-reporting";
 import type { ShownFailureSent } from "@repo/features/shown-failure";
 import type { ShownFailureReporter } from "@repo/panel/failure-report";
+import type { PanelSpanRecorder } from "@repo/panel/panel-spans";
 import { queryClient } from "@repo/panel/query-client";
 import type { SendTracer } from "@repo/panel/send-traces";
 import type { Layer } from "effect";
@@ -18,12 +19,14 @@ export interface WebSentry {
   readonly reportRefusal: (directive: string, origin: string) => void;
   readonly reportShownFailure: ShownFailureReporter;
   readonly traceSend: SendTracer;
+  readonly recordSpan: PanelSpanRecorder;
 }
 
 export interface WebSentryReports {
   readonly reportBlankTab: (error: Error) => void;
   readonly traceSend: SendTracer;
   readonly reportShownFailure: ShownFailureReporter;
+  readonly recordSpan: PanelSpanRecorder;
   readonly errorReporting: Layer.Layer<never>;
   readonly settled: Promise<void>;
 }
@@ -152,6 +155,9 @@ export function startWebSentry(build: WebSentryBuild): WebSentryReports {
     reportBlankTab: (error) => say((sentry) => sentry.reportBlankTab(error)),
     traceSend: (name, send) =>
       standing === undefined ? send(undefined) : standing.traceSend(name, send),
+    recordSpan: (span) => {
+      say((sentry) => sentry.recordSpan(span));
+    },
     reportShownFailure: (report) => {
       let sent: ShownFailureSent | undefined;
       say((sentry) => {

@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+
+import assert from "node:assert/strict";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { ACT_KIND } from "@repo/host/acts";
+import { POOL_INDEX, POOL_KIND, type PoolKindRows, type PoolRowsKey } from "@repo/host/pool-rows";
+import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
+import { act, createElement, Fragment } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, test, vi } from "vitest";
+import { LiveReadSubscription } from "./live-reads.js";
+import { usePoolRows } from "./pool-rows.js";
+import { fakeActPort, heldUntilClosed } from "./testing/app-bridge.js";
+import { signedInAs } from "./testing/app-state.js";
+import {
+  settleQueries,
+  testQueryClientNow,
+  withQueryClient,
+  writeAppState,
+} from "./testing/copy-feedback.js";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+type Message = PoolKindRows[typeof POOL_KIND.INBOX_MESSAGE];
+
+const THREAD_ID = "6f1d2a10-2c1d-4c7a-9a55-5e3b7b0f5f3e";
+
+const document = signedInAs({ id: "user-dana", email: "dana@example.com", name: "Dana" });
+
+function message(id: string, text: string): Message {
+  return {
+    id,
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    text,
+    createdAt: 1_800_000_000_000,
+    threadId: THREAD_ID,
+  };
+}
+
+const ASKED = message("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "Push to the release branch?");
+
+const ANSWERED = message("1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e", "Pushed.");
+
+let root: Root | undefined;
+
+beforeAll(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  testQueryClientNow().clear();
+  vi.restoreAllMocks();
+});
+
+function withMessages(rows: readonly Message[]) {
+  return {
+    ...document,
+    [LIVE_READ.POOL_ROWS]: {
+      [POOL_KIND.INBOX_MESSAGE]: { [POOL_INDEX.THREAD]: { [THREAD_ID]: { rows } } },
+    },
+  };
+}
+
+test("a thread's messages draw from the pool's rows at the thread's index, reading until the host lays them", async () => {
+  const asked: PoolRowsKey[] = [];
+
+  fakeActPort({
+    [ACT_KIND.POOL_ROWS_FOLLOW]: (key) => {
+      asked.push(key);
+
+      return heldUntilClosed(() => undefined);
+    },
+  });
+  writeAppState(document);
+
+  const drawn: ReadWindow<Message>[] = [];
+
+  function Drawing(): null {
+    drawn.push(usePoolRows(POOL_KIND.INBOX_MESSAGE, POOL_INDEX.THREAD, THREAD_ID));
+
+    return null;
+  }
+
+  root = createRoot(globalThis.document.createElement("div"));
+  await act(async () => {
+    root?.render(
+      withQueryClient(
+        createElement(Fragment, null, createElement(LiveReadSubscription), createElement(Drawing)),
+      ),
+    );
+  });
+
+  await settleQueries();
+  const before = drawn.at(-1)?.status;
+  await act(async () => writeAppState(withMessages([ASKED, ANSWERED])));
+  await settleQueries();
+
+  assert.deepEqual(asked.at(-1), {
+    kind: POOL_KIND.INBOX_MESSAGE,
+    index: POOL_INDEX.THREAD,
+    value: THREAD_ID,
+  });
+  assert.equal(before, WINDOW_READ.READING);
+  assert.deepEqual(drawn.at(-1), {
+    status: WINDOW_READ.ROWS,
+    rows: [ASKED, ANSWERED],
+    settled: true,
+  });
+});

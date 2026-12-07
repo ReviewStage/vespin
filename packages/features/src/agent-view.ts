@@ -67,6 +67,7 @@ import {
 import { machineAskAnswerRequestSchema } from "./machine-ask-wire.js";
 import {
   managerChatEditRequestSchema,
+  managerChatPinRequestSchema,
   managerChatReactRequestSchema,
 } from "./manager-chat-live.js";
 import {
@@ -244,6 +245,7 @@ const AGENT_MESSAGE_CALLS = {
     agent: messagesContract.agent,
     agentWorker: messagesContract.agentWorker,
     send: messagesContract.send,
+    chatSend: messagesContract.chatSend,
     queue: messagesContract.queue,
     agentNewest: messagesContract.agentNewest,
     agentWorkerNewest: messagesContract.agentWorkerNewest,
@@ -264,6 +266,7 @@ const AGENT_MESSAGE_CALLS = {
   },
   agents: {
     remindThread: agentsContract.remindThread,
+    doneThread: agentsContract.doneThread,
   },
 };
 
@@ -699,6 +702,19 @@ export const managerChatReactAnswerViewSchema = answerView(messagesContract.chat
 
 export type ManagerChatReactAnswerView = typeof managerChatReactAnswerViewSchema.Type;
 
+export const managerChatPinParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+  ...managerChatPinRequestSchema.fields,
+  pinnedByName: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type ManagerChatPinParams = typeof managerChatPinParamsSchema.Type;
+
+export const managerChatPinAnswerViewSchema = answerView(messagesContract.chatPin);
+
+export type ManagerChatPinAnswerView = typeof managerChatPinAnswerViewSchema.Type;
+
 export const managerChatEditParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,
@@ -954,6 +970,12 @@ export const agentRemindThreadViewSchema = answerView(agentsContract.remindThrea
 });
 
 export type AgentRemindThreadView = typeof agentRemindThreadViewSchema.Type;
+
+const agentDoneThreadViewSchema = answerView(agentsContract.doneThread, {
+  as: AGENT_INBOX_WRITE_RENAMES,
+});
+
+export type AgentDoneThreadView = typeof agentDoneThreadViewSchema.Type;
 
 export const agentStopParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,

@@ -2,14 +2,11 @@ import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
   FEED_NOTHING_LAID,
-  FEED_VIEW,
   type FeedEntry,
   type FeedLaid,
   type FeedLaidOut,
   type FeedOrdered,
-  type FeedView,
-  feedInboxCount,
-  feedLaidRead,
+  feedEntryHandled,
   feedLay,
   feedNeedsYouCount,
   feedOrder,
@@ -19,7 +16,12 @@ import {
 import { agentInboxGroups, type InboxAnyHolder } from "@repo/features/inbox-list-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId } from "@repo/host/app-state-reads";
-import { HELD_STANDING, type HeldStanding, inboxFeedStanding } from "@repo/host/held-read";
+import {
+  HELD_STANDING,
+  type HeldStanding,
+  inboxFeedStanding,
+  standingHolds,
+} from "@repo/host/held-read";
 import { INBOX_REACH, INBOX_WHOLE, type InboxReach } from "@repo/host/inbox-rows";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { useMinute } from "@repo/ui-native";
@@ -43,11 +45,11 @@ export interface InboxFeedShown {
   readonly entries: readonly PhoneFeedEntry[];
   readonly needsYou: readonly PhoneFeedEntry[];
   readonly fresh: readonly PhoneFeedEntry[];
+  readonly earlier: readonly PhoneFeedEntry[];
+  readonly handled: readonly PhoneFeedEntry[];
   readonly unreads: number;
   readonly needing: number;
-  readonly counted: number;
   readonly held: number;
-  readonly unread: readonly PhoneFeedEntry[];
   readonly standing: HeldStanding;
   readonly inbox: HeldStanding;
   readonly retry: () => void;
@@ -56,7 +58,6 @@ export interface InboxFeedShown {
   readonly workspaceId: string | undefined;
   readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
   readonly retryOlder: (() => void) | undefined;
-  readonly layRead: () => void;
 }
 
 interface FeedScope {
@@ -146,6 +147,19 @@ function useFeedEntries(scope: FeedScope): FeedEntriesRead {
   };
 }
 
+interface InboxNeedsYouRead {
+  readonly entries: readonly PhoneFeedEntry[];
+  readonly landed: boolean;
+}
+
+export function useInboxNeedsYou(): InboxNeedsYouRead {
+  const { entries, groupsRead, threads } = useFeedEntries(TAB_BADGE_SCOPE);
+  const inbox = useInboxStanding(groupsRead);
+  const landed = standingHolds(inbox) && threads !== HELD_STANDING.NEVER;
+
+  return useMemo(() => ({ entries, landed }), [entries, landed]);
+}
+
 export function useInboxTabBadge(): number {
   const { entries } = useFeedEntries(TAB_BADGE_SCOPE);
   const shown = useInboxShown();
@@ -154,7 +168,6 @@ export function useInboxTabBadge(): number {
 }
 
 interface FeedStands {
-  readonly view: FeedView;
   readonly away: boolean;
   readonly landed: boolean;
 }
@@ -170,19 +183,18 @@ function heldFeed(
   was: HeldFeed | undefined,
   entries: readonly PhoneFeedEntry[],
   stands: FeedStands,
-  laid?: FeedLaid,
+  settled: (entry: PhoneFeedEntry) => boolean,
 ): HeldFeed {
   const ordered = feedOrder(was?.ordered.order, entries);
   const returned = was?.away === true && !stands.away;
-  const fresh = was === undefined || was.view !== stands.view || returned;
-  const from = laid ?? (fresh ? FEED_NOTHING_LAID : was.kept);
-  const laidOut = feedLay(ordered.entries, from);
-  const kept = stands.landed || laid !== undefined ? laidOut.laid : from;
+  const from = was === undefined || returned ? FEED_NOTHING_LAID : was.kept;
+  const laidOut = feedLay(ordered.entries, from, undefined, settled);
+  const kept = stands.landed ? laidOut.laid : from;
 
   return { ...stands, entries, ordered, laidOut, kept };
 }
 
-export function useInboxFeed(view: FeedView, agent?: string): InboxFeedShown {
+export function useInboxFeed(agent?: string): InboxFeedShown {
   const {
     entries,
     groupsRead: read,
@@ -196,7 +208,7 @@ export function useInboxFeed(view: FeedView, agent?: string): InboxFeedShown {
 
   const acts = useHostActs();
   const inbox = useInboxStanding(read);
-  const { list: drawnFrom, threadsFailed } = inboxFeedStanding(view, inbox, threads);
+  const { list: drawnFrom, threadsFailed } = inboxFeedStanding(inbox, threads);
 
   const retry = useCallback(() => {
     if (threads === HELD_STANDING.NEVER_FAILED) retryThreads();
@@ -208,6 +220,7 @@ export function useInboxFeed(view: FeedView, agent?: string): InboxFeedShown {
   }, [threads, retryThreads, inbox, acts]);
 
   const away = useAwayFromFront();
+  const now = useMinute();
   const landed = read && threads !== HELD_STANDING.NEVER;
   const [held, setHeld] = useState<HeldFeed | undefined>(undefined);
   let standing = held;
@@ -215,31 +228,27 @@ export function useInboxFeed(view: FeedView, agent?: string): InboxFeedShown {
   if (
     standing === undefined ||
     standing.entries !== entries ||
-    standing.view !== view ||
     standing.away !== away ||
     standing.landed !== landed
   ) {
-    standing = heldFeed(standing, entries, { view, away, landed });
+    standing = heldFeed(standing, entries, { away, landed }, (entry) =>
+      feedEntryHandled(entry, readerId, now),
+    );
     setHeld(standing);
   }
 
   const { ordered, laidOut } = standing;
 
-  const layRead = useCallback(
-    () => setHeld((was) => heldFeed(was, entries, { view, away, landed }, feedLaidRead(entries))),
-    [entries, view, away, landed],
-  );
-
   return useMemo(
     () => ({
-      entries: view === FEED_VIEW.INBOX ? [...laidOut.needsYou, ...laidOut.fresh] : ordered.entries,
+      entries: [...laidOut.needsYou, ...laidOut.fresh, ...laidOut.earlier, ...laidOut.handled],
       needsYou: laidOut.needsYou,
       fresh: laidOut.fresh,
+      earlier: laidOut.earlier,
+      handled: laidOut.handled,
       unreads: feedUnreadCount(ordered.entries),
       needing: feedNeedsYouCount(ordered.entries),
-      counted: feedInboxCount(ordered.entries),
       held: ordered.entries.length,
-      unread: ordered.entries.filter((entry) => entry.unread),
       standing: drawnFrom,
       inbox,
       retry,
@@ -248,13 +257,10 @@ export function useInboxFeed(view: FeedView, agent?: string): InboxFeedShown {
       workspaceId,
       onAtEnd,
       retryOlder,
-      layRead,
     }),
     [
-      view,
       ordered,
       laidOut,
-      layRead,
       drawnFrom,
       threadsFailed,
       inbox,

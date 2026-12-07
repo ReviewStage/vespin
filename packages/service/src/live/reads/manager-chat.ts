@@ -10,6 +10,7 @@ import {
   githubPersonalTokenSync,
   githubRepositoryReadSync,
   inboxMessageSync,
+  managerChatPinSync,
   managerChatReactionSync,
   memberSync,
   userSync,
@@ -168,6 +169,7 @@ function asksStatements(userId: string, agentId: string, span: PageSpan) {
 const CHAT_READS = [
   inboxMessageSync,
   managerChatReactionSync,
+  managerChatPinSync,
   agentSync,
   memberSync,
   userSync,
@@ -176,7 +178,7 @@ const CHAT_READS = [
   ...SCOPE_INBOX_READS,
 ];
 
-function admitManager({ userId, id }: { readonly userId: string; readonly id: string }) {
+export function admitManager({ userId, id }: { readonly userId: string; readonly id: string }) {
   return Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgentKind(userId, id)), (kind) =>
     Option.contains(kind, AGENT_KIND.MANAGER) ? Effect.void : Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
   );

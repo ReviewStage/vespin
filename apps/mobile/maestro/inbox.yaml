@@ -11,7 +11,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher-shown.yaml
@@ -19,8 +19,7 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - assertVisible: "Inbox [1-9][0-9]*"
-      - assertVisible: "All"
+      - assertVisible: "Needs you.*[1-9][0-9]*"
       - assertVisible: "Needs you.*"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-feed
@@ -34,7 +33,6 @@ env:
           index: -1
       - waitForAnimationToEnd
       - assertVisible: "Needs you.*"
-- assertVisible: "Mark all as read"
 - runFlow:
     file: subflows/open-item.yaml
     env:

@@ -1,4 +1,5 @@
-import { SENTRY_LOOP_STALL_ATTRIBUTE } from "@repo/features/sentry-tracing";
+import { SENTRY_LOOP_STALL_ATTRIBUTE, SENTRY_SURFACE_SPAN } from "@repo/features/sentry-tracing";
+import type { SurfaceOpenAttributes } from "@repo/features/surface-open";
 import { listenRowPresses } from "@repo/ui/list-row-presses";
 import { useCallback, useRef } from "react";
 
@@ -12,6 +13,7 @@ export const PANEL_SPAN = {
   KEYSTROKE_COMMAND_PALETTE: "keystroke.command_palette",
   KEYSTROKE_INBOX_ANSWER: "keystroke.inbox_answer",
   ROW_PRESS: "press.row",
+  SURFACE_OPEN: SENTRY_SURFACE_SPAN.OPEN,
 } as const;
 
 type PanelSpanName = (typeof PANEL_SPAN)[keyof typeof PANEL_SPAN];
@@ -52,11 +54,14 @@ export const PANEL_SPAN_ATTRIBUTE = {
 
 export type PanelSpanAttribute = (typeof PANEL_SPAN_ATTRIBUTE)[keyof typeof PANEL_SPAN_ATTRIBUTE];
 
+type PanelSpanAttributes = Partial<Readonly<Record<PanelSpanAttribute, number>>> &
+  Partial<SurfaceOpenAttributes>;
+
 export interface PanelSpan {
   readonly name: PanelSpanName;
   readonly startedAt: number;
   readonly endedAt: number;
-  readonly attributes: () => Partial<Readonly<Record<PanelSpanAttribute, number>>>;
+  readonly attributes: () => PanelSpanAttributes;
 }
 
 export type PanelSpanRecorder = (span: PanelSpan) => void;

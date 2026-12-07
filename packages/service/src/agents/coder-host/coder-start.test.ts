@@ -165,6 +165,57 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
+    "a Start under an id its starter chose answers the starter's retry under a new key with that agent, opening nothing again, and refuses a Manager made under the same id as taken",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const { opened, agentSessions } = fakeAgentSessions();
+        const id = randomUUID();
+
+        const ask: StartAsk = {
+          id,
+          taskId: null,
+          workspaceId,
+          repository: RELAY_REPOSITORY,
+          prompt: TASK,
+          idempotencyKey: randomUUID(),
+          choice: undefined,
+        };
+
+        const first = yield* startAgent(agentSessions, owner, ask).pipe(Effect.provide(services));
+
+        const again = yield* startAgent(agentSessions, owner, {
+          ...ask,
+          idempotencyKey: randomUUID(),
+        }).pipe(Effect.provide(services));
+
+        const manager = yield* Effect.result(
+          startManager(
+            agentSessions,
+            owner,
+            {
+              id,
+              idempotencyKey: randomUUID(),
+              workspaceId,
+              name: "Billing",
+              runsOn: { machine: AGENT_MACHINE.VERCEL },
+              model: AGENT_DEFAULT_CHOICE.model,
+              effort: "high",
+            },
+            MANAGER_MAKER.MEMBER,
+          ).pipe(Effect.provide(services)),
+        );
+
+        assert.deepEqual(
+          [first.agent.id, first.created, again.agent.id, again.created, opened.length],
+          [id, true, id, false, 1],
+        );
+        assert.ok(Result.isFailure(manager));
+        assert.equal(manager.failure, HOSTED_REFUSAL.ID_TAKEN);
+      }),
+  );
+
+  it.effect(
     "a Manager is made on no task as its creator's, named as asked, wearing the face picked, keeping the instructions written, in no repository whatever an older client's request names, its first turn opened on the script for those instructions, which its chat never shows, and an account outside the workspace makes none",
     () =>
       Effect.gen(function* () {

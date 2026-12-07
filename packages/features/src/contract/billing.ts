@@ -4,6 +4,7 @@ import { Schema as EffectSchema } from "effect";
 import {
   BILLING_QUERY,
   billingActivityAnswerSchema,
+  billingActivityRequestSchema,
   billingBreakdownAnswerSchema,
   billingDailyUsageAnswerSchema,
   billingMemberUsageAnswerSchema,
@@ -61,7 +62,7 @@ export const billingContract = {
   activity: declaredProcedure
     .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.BILLING_ACTIVITY }))
-    .input(billingRangeRequestSchema)
+    .input(billingActivityRequestSchema)
     .output(EffectSchema.flip(billingActivityAnswerSchema)),
   setup: declaredProcedure
     .errors(refuses(...SESSION_REFUSALS))

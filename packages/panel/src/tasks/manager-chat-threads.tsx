@@ -106,7 +106,7 @@ export function ThreadSummary({
   const mark = useThreadMark(agentId, messages);
   const { count, lastAt, repliers } = useThreadReplies(root, answered, fresh);
 
-  if (count === 0 && mark === undefined) return null;
+  if (count === 0) return null;
 
   return (
     <ThreadReplies

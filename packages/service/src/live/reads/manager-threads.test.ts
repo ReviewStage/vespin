@@ -8,15 +8,21 @@ import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import { pinManagerChat } from "@repo/database/models/manager-chat-pins";
 import {
   MANAGER_CHAT_REACTION_OUTCOME,
   reactManagerChat,
 } from "@repo/database/models/manager-chat-reactions";
+import {
+  claimSlackThreadChatRoot,
+  linkSlackInstallation,
+  recordSlackAgentThread,
+} from "@repo/database/models/slack-installation-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { SyncListener, type SyncListening } from "@repo/database/sync/listener";
 import {
   type SyncChange,
@@ -28,11 +34,16 @@ import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing"
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INBOX_REPLY, INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import { MANAGER_THREADS_READ, managerThreadsPageOf } from "@repo/features/manager-threads-live";
+import {
+  MANAGER_CHAT_PINS_READ,
+  MANAGER_THREADS_READ,
+  managerChatPinsOf,
+  managerThreadsPageOf,
+} from "@repo/features/manager-threads-live";
 import { and, eq } from "drizzle-orm";
 import { Effect, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
-import { managerThreadsRead } from "./manager-threads.js";
+import { managerChatPinsRead, managerThreadsRead } from "./manager-threads.js";
 
 const at = (minutes: number) => new Date(Date.UTC(2026, 10, 24, 12, minutes));
 
@@ -142,6 +153,20 @@ const threadsOf = (reader: string) =>
     return managerThreadsPageOf(rows).threads;
   });
 
+const pinnedOf = (reader: string, agentId: string) =>
+  Effect.gen(function* () {
+    const statements = Option.getOrThrow(
+      managerChatPinsRead.statements({ userId: reader, id: agentId }),
+    );
+
+    const rows = yield* Schema.decodeUnknownEffect(MANAGER_CHAT_PINS_READ.rows)({
+      threads: yield* runLive(statements.threads),
+      messages: yield* runLive(statements.messages),
+    });
+
+    return managerChatPinsOf(rows).threads;
+  });
+
 const topicsOf = (reader: string) =>
   Effect.gen(function* () {
     const looked = managerThreadsRead.topics({ userId: reader, before: "" });
@@ -179,6 +204,59 @@ function wakes(changes: readonly SyncChange[], watched: readonly SyncTopic[]): b
 }
 
 it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
+  it.effect(
+    "lists a Manager's pinned threads whole, newest pinned first, with an older pinned reply among the latest, and none to an outsider",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const teammate = yield* openAccount("Charles Pan");
+        const outsider = yield* openAccount("Someone Else");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, teammate);
+        const agentId = yield* openManager(owner, workspace);
+        const thread = yield* say(owner, agentId, "Cut the release?", 0);
+        const early = yield* say(owner, agentId, "Reply 1", 1, thread);
+
+        for (const minutes of [2, 3, 4, 5])
+          yield* say(owner, agentId, `Reply ${minutes}`, minutes, thread);
+
+        const alone = yield* say(owner, agentId, "Standalone", 6);
+        yield* say(owner, agentId, "Never pinned", 7);
+
+        const pin = (userId: string, messageId: string, minutes: number) =>
+          pinManagerChat(userId, {
+            agentId,
+            messageId,
+            by: MANAGER_CHAT_AUTHOR.PERSON,
+            pinned: true,
+            now: at(minutes),
+          });
+
+        yield* pin(owner, alone, 20);
+        yield* pin(teammate, early, 30);
+
+        const pinned = yield* pinnedOf(teammate, agentId);
+
+        assert.deepEqual(
+          pinned.map((each) => [each.root.text, each.replyCount]),
+          [
+            ["Cut the release?", 5],
+            ["Standalone", 0],
+          ],
+        );
+        assert.deepEqual(
+          pinned[0]?.replies.map((reply) => [reply.text, reply.pinnedByName ?? null]),
+          [
+            ["Reply 1", "Charles Pan"],
+            ["Reply 3", null],
+            ["Reply 4", null],
+            ["Reply 5", null],
+          ],
+        );
+        assert.deepEqual(yield* pinnedOf(outsider, agentId), []);
+      }),
+  );
+
   it.effect(
     "lists the threads they wrote in, are mentioned in, or are asked in, across their Managers, the latest active first, and none of a Manager they can't open",
     () =>
@@ -236,6 +314,37 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
           ["Reply 2", "Reply 3", "Reply 4"],
         );
       }),
+  );
+
+  it.effect("a Slack thread claiming a root wakes the read of a member in its thread", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount("Dean Stratakos");
+      const workspace = yield* openWorkspace(owner);
+      const manager = yield* openManager(owner, workspace);
+      const root = yield* say(owner, manager, "Ship the fix?", 0);
+      yield* say(owner, manager, "Yes", 1, root);
+      const slackThread = { organizationId: workspace, channelId: "C0001", threadTs: "1.1" };
+      yield* linkSlackInstallation({
+        organizationId: workspace,
+        teamId: "T0001",
+        teamName: "Team",
+        userId: owner,
+      });
+      yield* recordSlackAgentThread({
+        ...slackThread,
+        agentId: manager,
+        userId: owner,
+        origin: SLACK_THREAD_ORIGIN.START,
+      });
+      const watched = yield* topicsOf(owner);
+      const listening = yield* (yield* SyncListener).listen;
+
+      yield* claimSlackThreadChatRoot({ ...slackThread, agentId: manager, root });
+
+      assert.ok(wakes(yield* changesSent(listening), watched), "the claim wakes the read");
+      const [thread] = yield* threadsOf(owner);
+      assert.equal(thread?.root.slackMirrored, true);
+    }),
   );
 
   it.effect("a reaction wakes the read of a member in its thread and is answered in it", () =>
