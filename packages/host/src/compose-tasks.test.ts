@@ -644,6 +644,31 @@ it.effect("a read answering an older save than the held description lands nothin
   }),
 );
 
+it.effect(
+  "with the tasks family synced, a description the device kept at its record's save opens with no read of the service",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      service.recordLives[INVITES] = polledRecord(service, INVITES);
+      const pool = yield* entityPool();
+      const first = yield* subject(service, { pool, syncs: true });
+      yield* first.openTask(INVITES);
+      yield* followSettled;
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* followSettled;
+      const opens = () => service.reads.filter((read) => read === `open:${INVITES}`).length;
+      const opened = opens();
+
+      const reopened = yield* subject(service, { pool, syncs: true });
+      yield* reopened.holdDescription(INVITES);
+      yield* followSettled;
+
+      assert.equal(opens(), opened, "the kept description was not read again");
+      assert.equal(reopened.description(INVITES)?.description.body, INVITES_TEXT);
+      assert.notEqual(reopened.held(INVITES)?.kept, true, "the record confirmed it live");
+    }),
+);
+
 function historyRow(seq: number, at: number) {
   return {
     seq,

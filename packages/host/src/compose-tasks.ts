@@ -125,6 +125,7 @@ import {
   tasksSetStandingParamsSchema,
 } from "@repo/features/tasks-view";
 import { carried, GATEWAY_EVENT, GATEWAY_METHOD, readParams } from "@repo/gateway";
+import { SYNC_FAMILY, type SyncFamily } from "@repo/settings";
 import {
   type AnyWrite,
   anyWrite,
@@ -467,6 +468,7 @@ export interface TasksDependencies {
   recordProductEvent: RecordProductEvent;
   held?: HeldKeptStore | undefined;
   keptPageVersions?: HeldKeptStore | undefined;
+  syncs?: (family: SyncFamily) => boolean;
 }
 
 const TASK_LIST_ROW_KIND = {
@@ -1210,6 +1212,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     listed: asListed,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_HELD_FOLLOW),
     held: dependencies.held,
+    synced: {
+      pool: dependencies.pool,
+      on: () => dependencies.syncs?.(SYNC_FAMILY.TASKS) === true,
+    },
     gone: (taskId) =>
       Effect.all(
         [

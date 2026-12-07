@@ -242,6 +242,13 @@ export {
   type SoundWhen,
 } from "./sound-when.js";
 
+export {
+  SYNC_FAMILY,
+  SYNC_FAMILY_SWITCH,
+  type SyncFamily,
+  syncFamiliesOn,
+} from "./sync-families.js";
+
 export { isTheme, THEME, THEME_LIST, type Theme } from "./theme.js";
 
 export { voiceSamplePath } from "./voice-choice.js";
