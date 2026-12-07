@@ -665,6 +665,11 @@ const EXPERIMENT_CLIENT_PARITY = {
     ),
   ),
   [EXPERIMENT.TURN_CHANGES]: panel(IOS.DIFF),
+  [EXPERIMENT.MANAGER_SLACK_APPS]: panel(
+    notYet(
+      "iOS's Settings adds a Manager's own Slack app; creating and installing one stays the desktop's and the web's",
+    ),
+  ),
   [EXPERIMENT.REPLY_BUTTONS]: EVERYWHERE,
   ...bySyncSwitch(() => EVERYWHERE),
   [EXPERIMENT.REWIND_FILES]: panel(
