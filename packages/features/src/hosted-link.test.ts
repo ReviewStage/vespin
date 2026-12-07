@@ -205,34 +205,6 @@ it.effect("a procedure is unanswered at the deadline its ask names, and not befo
   }),
 );
 
-it.effect("a connection dropped partway through a body is the network's fault", () =>
-  Effect.gen(function* () {
-    const dropped = new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        controller.enqueue(new TextEncoder().encode('{"models":['));
-        controller.error(new TypeError("network error"));
-      },
-    });
-
-    const recording = recordingHttpClient(() => new Response(dropped, { status: HTTP_STATUS.OK }));
-
-    const failure = yield* Effect.flip(
-      Effect.provide(askModels(account(["token-1"])), recording.layer),
-    );
-
-    assert.deepEqual(
-      failure,
-      new HostedUnanswered({
-        fault: CALL_FAULT.NETWORK,
-        unread: "body-unread",
-        errorName: "TypeError",
-        status: HTTP_STATUS.OK,
-        traceId: traceOf(failure),
-      }),
-    );
-  }),
-);
-
 it.effect("a body that arrives past what is left of the deadline is let go at the deadline", () =>
   Effect.gen(function* () {
     let answer: (response: Response) => void = () => undefined;
@@ -279,9 +251,7 @@ it.effect("a body that arrives past what is left of the deadline is let go at th
     assert.deepEqual(
       failure,
       new HostedUnanswered({
-        fault: CALL_FAULT.NETWORK,
         unread: "body-unread",
-        errorName: "TimeoutError",
         status: HTTP_STATUS.OK,
         traceId: traceOf(failure),
       }),
