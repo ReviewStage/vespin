@@ -123,7 +123,7 @@ export function App(): React.JSX.Element {
     >
       <LandingSection
         title="Chief of Staff"
-        lead="Tell it what's next. It splits the work across your Managers and reports back with pull requests."
+        lead="Your new point person for all your work. Tell it what needs to get done and it will pass it along to the right agents and see it through."
         more={{ label: "Learn more", href: `${DOCS_URL}/managers#chief-of-staff` }}
         scene={LANDING_SCENE.CHIEF}
       />

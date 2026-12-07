@@ -52,40 +52,26 @@ export function LandingSection({
   const titleId = `${useId()}title`;
   const field = SCENE_FIELD[scene];
 
-  const stage = (
-    <div className="ui-landing-chamber" data-scene={scene}>
-      <div className="ui-landing-stage" data-scene={scene}>
-        {field === null ? null : <LandingField pattern={field} />}
-        <LandingSceneView scene={scene} />
-      </div>
-    </div>
-  );
-
   return (
-    <section
-      className="ui-landing-band ui-landing-section"
-      data-scene={scene}
-      aria-labelledby={titleId}
-    >
+    <section className="ui-landing-band ui-landing-section" aria-labelledby={titleId}>
       <GridJoints />
-      <div className="ui-landing-section-body" data-scene={scene}>
+      <div className="ui-landing-section-body">
         <div className="ui-landing-section-words">
           <h2 className="ui-landing-section-title" id={titleId}>
             {title}
           </h2>
-          <div className="ui-landing-section-copy">
-            <p className="ui-landing-lead">{lead}</p>
-            {more === undefined ? null : (
-              <span className="ui-landing-section-more">
-                <TextLink href={more.href} height={TEXT_LINK_HEIGHT.CONTROL}>
-                  {more.label} →
-                </TextLink>
-              </span>
-            )}
-            {aside}
-          </div>
+          <p className="ui-landing-lead">{lead}</p>
+          {more === undefined ? null : (
+            <TextLink href={more.href} height={TEXT_LINK_HEIGHT.CONTROL}>
+              {more.label} →
+            </TextLink>
+          )}
+          {aside}
         </div>
-        {stage}
+        <div className="ui-landing-stage" data-scene={scene}>
+          {field === null ? null : <LandingField pattern={field} />}
+          <LandingSceneView scene={scene} />
+        </div>
       </div>
     </section>
   );
