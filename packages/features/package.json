@@ -6,6 +6,7 @@
   "description": "The client side of the hosted service: its paths and wire, its clients, the plan domain, the planner's run vocabulary, product events, and feedback delivery",
   "exports": {
     ".": "./src/index.js",
+    "./sync-families": "./src/sync-families.js",
     "./account-inbox-wire": "./src/account-inbox-wire.js",
     "./account-picture": "./src/account-picture.js",
     "./account-preferences-live": "./src/account-preferences-live.js",

@@ -1,3 +1,4 @@
+import { bySyncSwitch } from "@repo/features/sync-families";
 import { EXPERIMENT, type Experiment } from "@repo/settings";
 import { PORT_ACT_KIND, type PortActKind } from "./kinds.js";
 
@@ -664,7 +665,7 @@ const EXPERIMENT_CLIENT_PARITY = {
   ),
   [EXPERIMENT.TURN_CHANGES]: panel(IOS.DIFF),
   [EXPERIMENT.REPLY_BUTTONS]: EVERYWHERE,
-  [EXPERIMENT.SYNC_TASKS]: EVERYWHERE,
+  ...bySyncSwitch(() => EVERYWHERE),
   [EXPERIMENT.REWIND_FILES]: panel(
     byDesign(
       "iOS rewinds the conversation alone; putting the agent's files back is the desktop's and the web's",

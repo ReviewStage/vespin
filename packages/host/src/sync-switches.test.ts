@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { EXPERIMENT } from "@repo/settings";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { CollectionsStore, KeepCollection, StoredKind } from "@repo/sync";
 import { Effect } from "effect";
 import { SWITCHED_STORED, syncSwitches } from "./sync-switches.js";
@@ -21,7 +21,7 @@ it.effect("a family's kinds are kept on disk only once its switch is on at an op
       assert.equal(collections()?.keep(SWITCHED_STORED.TASK_RECORD), undefined);
       assert.equal(collections()?.keep(INBOX), KEPT, "a kind of no family is kept as before");
 
-      switches.opened({ [EXPERIMENT.SYNC_TASKS]: true });
+      switches.opened({ [SYNC_FAMILY.TASKS.switch]: true });
       assert.equal(collections()?.keep(SWITCHED_STORED.TASK_RECORD), KEPT);
     }),
   ),

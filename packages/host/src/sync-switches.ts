@@ -1,9 +1,5 @@
-import {
-  type ExperimentChoices,
-  SYNC_FAMILY,
-  type SyncFamily,
-  syncFamiliesOn,
-} from "@repo/settings";
+import { SYNC_FAMILY, SYNC_SWITCHES, type SyncSwitch } from "@repo/features/sync-families";
+import { type ExperimentChoices, syncFamiliesOn } from "@repo/settings";
 import type { CollectionsStore, PoolStore, StoredKind } from "@repo/sync";
 
 export const SWITCHED_STORED = {
@@ -11,25 +7,25 @@ export const SWITCHED_STORED = {
 } as const satisfies Record<string, StoredKind>;
 
 const FAMILY_STORED = {
-  [SYNC_FAMILY.TASKS]: [SWITCHED_STORED.TASK_RECORD],
-} as const satisfies Record<SyncFamily, readonly StoredKind[]>;
+  [SYNC_FAMILY.TASKS.switch]: [SWITCHED_STORED.TASK_RECORD],
+} as const satisfies Record<SyncSwitch, readonly StoredKind[]>;
 
-const FAMILY_OF_STORED: ReadonlyMap<string, SyncFamily> = new Map(
-  Object.values(SYNC_FAMILY).flatMap((family) =>
-    FAMILY_STORED[family].map((kind): [string, SyncFamily] => [kind.name, family]),
+const FAMILY_OF_STORED: ReadonlyMap<string, SyncSwitch> = new Map(
+  SYNC_SWITCHES.flatMap((family) =>
+    FAMILY_STORED[family].map((kind): [string, SyncSwitch] => [kind.name, family]),
   ),
 );
 
 export const SWITCHED_KINDS: ReadonlySet<StoredKind["name"]> = new Set(FAMILY_OF_STORED.keys());
 
 export interface SyncSwitches {
-  readonly on: (family: SyncFamily) => boolean;
+  readonly on: (family: SyncSwitch) => boolean;
   readonly opened: (choices: ExperimentChoices) => void;
   readonly kept: (store: PoolStore) => PoolStore;
 }
 
 export function syncSwitches(): SyncSwitches {
-  let families: ReadonlySet<SyncFamily> = new Set();
+  let families: ReadonlySet<SyncSwitch> = new Set();
   const switched = new WeakMap<CollectionsStore, CollectionsStore>();
 
   const keeps = (stored: StoredKind): boolean => {
