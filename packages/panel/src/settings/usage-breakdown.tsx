@@ -4,6 +4,8 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { formatMonth } from "@repo/features/time-format";
 import { countWords, readingWords } from "@repo/features/words";
 import {
+  RepositoryRowMark,
+  SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
   SettingsRow,
   type SettingsRowSkeletonLayout,
@@ -15,6 +17,7 @@ import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
 import { billingBreakdownQuery, dollarsOf } from "../billing.js";
+import { useRepositoryPictures } from "../repository-pictures.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
@@ -32,6 +35,7 @@ const WORDS = {
 const ROW_SKELETON: SettingsRowSkeletonLayout = {
   described: true,
   controls: [SETTINGS_SKELETON_CONTROL.VALUE],
+  mark: SETTINGS_ROW_MARK_WIDTH,
 };
 
 function ranWords(sessions: number, billedMinutes: number): string {
@@ -41,16 +45,19 @@ function ranWords(sessions: number, billedMinutes: number): string {
 }
 
 function UsageRow({
+  mark,
   label,
   detail,
   amountMicroUsd,
 }: {
+  mark?: React.ReactNode;
   label: string;
   detail: string;
   amountMicroUsd: number;
 }): React.JSX.Element {
   return (
     <SettingsRow
+      leading={mark}
       label={<ReplayMask>{label}</ReplayMask>}
       description={<ReplayMask>{detail}</ReplayMask>}
     >
@@ -64,6 +71,8 @@ function UsageRow({
 }
 
 function RepositoriesSection({ answer }: { answer: BillingBreakdownAnswer }): React.JSX.Element {
+  const pictures = useRepositoryPictures();
+
   const rows = [...answer.repositories].sort(
     (a, b) =>
       Number(a.repository === null) - Number(b.repository === null) ||
@@ -83,6 +92,7 @@ function RepositoriesSection({ answer }: { answer: BillingBreakdownAnswer }): Re
         rows.map((row) => (
           <Fragment key={row.repository ?? "none"}>
             <UsageRow
+              mark={<RepositoryRowMark repository={row.repository} pictures={pictures} />}
               label={row.repository ?? WORDS.NO_REPOSITORY}
               detail={ranWords(row.sessions, row.billedMinutes)}
               amountMicroUsd={row.amountMicroUsd}

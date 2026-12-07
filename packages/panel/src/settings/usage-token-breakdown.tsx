@@ -5,13 +5,11 @@ import { catalogIdOf, modelLabel, providerOf } from "@repo/features/model-label"
 import { formatCompact, formatCount, formatPercent } from "@repo/features/number-format";
 import { countWords, readingWords, TERM } from "@repo/features/words";
 import {
-  AVATAR_SIZE,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChoiceBar,
   HarnessMark,
-  NoRepositoryGlyph,
-  RepositoryPicture,
+  RepositoryRowMark,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
   SettingsRow,
@@ -170,24 +168,6 @@ function ModelMark({ model }: { model: string | null }): React.JSX.Element {
   );
 }
 
-function RepositoryMark({
-  repository,
-  pictures,
-}: {
-  repository: string | null;
-  pictures: boolean;
-}): React.JSX.Element {
-  return (
-    <SettingsRowMark>
-      {repository === null ? (
-        <NoRepositoryGlyph />
-      ) : (
-        <RepositoryPicture repository={repository} pictures={pictures} size={AVATAR_SIZE.ROW} />
-      )}
-    </SettingsRowMark>
-  );
-}
-
 function modelLines(answer: BillingTokensAnswer): readonly ShareLine[] {
   return totalsBy(answer.rows, (row) => row.model).map(([model, total]) => ({
     key: model ?? WORDS.UNKNOWN_MODEL,
@@ -212,7 +192,7 @@ function repositoryLines(
     )
     .map((row) => ({
       key: row.repository ?? WORDS.NO_REPOSITORY,
-      mark: <RepositoryMark repository={row.repository} pictures={pictures} />,
+      mark: <RepositoryRowMark repository={row.repository} pictures={pictures} />,
       label: row.repository ?? WORDS.NO_REPOSITORY,
       detail: detailOf([...activityWords(counts.get(row.repository)), countsWords(row)]),
       tokens: tokensOf(row),
