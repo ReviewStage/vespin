@@ -174,3 +174,44 @@ it.layer(getTestDB())("an agent's refused base snapshot", (it) => {
     }),
   );
 });
+
+it.layer(getTestDB())("an agent's unprovisioned base snapshot", (it) => {
+  it.effect(
+    "fails the open with the step and the command that failed, its credentials scrubbed",
+    (t) =>
+      Effect.gen(function* () {
+        const credential = "ghs_0123456789abcdefghijABCDEFGHIJ";
+
+        const sandbox = memorySandbox({
+          run: (command) =>
+            command.ask.command === "sudo"
+              ? {
+                  exitCode: 1,
+                  stdout: "== step: provision_node\n== step: provision_browsers\n",
+                  stderr: [
+                    `provision.sh: line 9: 'git clone https://x-access-token:${credential}@github.com/o/r' exited 1`,
+                    "/dev/root 20G 19G 1G 95% /",
+                  ].join("\n"),
+                }
+              : undefined,
+        });
+
+        const image = yield* imageOf(yield* deployed(t, "unprovisioned"), sandbox);
+        let waited = yield* Effect.flip(image.base(SANDBOX_SIZE.VCPUS));
+
+        for (
+          let poll = 0;
+          poll < BUILD_POLLS && Predicate.isTagged(waited, "ImageNotReady");
+          poll += 1
+        ) {
+          yield* Effect.yieldNow;
+          waited = yield* Effect.flip(image.base(SANDBOX_SIZE.VCPUS));
+        }
+
+        assert.equal(
+          waited.message,
+          "the sandbox was unavailable: the sandbox image could not be built: provisioning exited 1 in provision_browsers: provision.sh: line 9: 'git clone https://[redacted]@github.com/o/r' exited 1",
+        );
+      }),
+  );
+});
