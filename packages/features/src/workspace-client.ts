@@ -11,6 +11,7 @@ import {
 } from "./account-call.js";
 import type {
   BillingActivityAnswer,
+  BillingActivityRequest,
   BillingBreakdownAnswer,
   BillingDailyUsageAnswer,
   BillingMemberUsageAnswer,
@@ -639,7 +640,7 @@ export class HostedWorkspaceClient {
   }
 
   billingActivity(
-    request: BillingRangeRequest,
+    request: BillingActivityRequest,
   ): Effect.Effect<WorkspaceCallResult<BillingActivityAnswer>, never, HttpClient.HttpClient> {
     return resultOf(hostedCall(this.#hosted.billing.activity, request), (answer) => answer);
   }
