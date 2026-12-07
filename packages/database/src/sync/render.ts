@@ -49,26 +49,33 @@ function topicsAdded(topics: readonly SyncColumnTopic[], record: Record): string
   return `sync_topics := sync_topics || jsonb_build_array(${pairs});`;
 }
 
-function deletedOrChanged(topic: SyncColumnTopic): string {
-  const changed = topic.changes.map(
-    (column) => `OLD.${quoteIdentifier(column)} IS DISTINCT FROM NEW.${quoteIdentifier(column)}`,
-  );
+function distinct(column: string): string {
+  return `OLD.${quoteIdentifier(column)} IS DISTINCT FROM NEW.${quoteIdentifier(column)}`;
+}
 
-  return ["TG_OP = 'DELETE'", ...changed].join(" OR ");
+function deletedOrChanged(topic: SyncColumnTopic): string {
+  return ["TG_OP = 'DELETE'", ...topic.changes.map(distinct)].join(" OR ");
+}
+
+function writtenOrChanged(topic: SyncColumnTopic): string {
+  return ["TG_OP <> 'UPDATE'", ...[topic.column, ...topic.changes].map(distinct)].join(" OR ");
+}
+
+function topicWhen(condition: string, topic: SyncColumnTopic, record: Record): string {
+  return `IF ${condition} THEN\n\t\t\t${topicsAdded([topic], record)}\n\t\tEND IF;`;
 }
 
 function ownTopics(table: SyncTable, record: Record): readonly string[] {
   const written = table.topics.filter((topic) => topic.on === TOPIC_ON.WRITE);
   const deleted = table.topics.filter((topic) => topic.on === TOPIC_ON.DELETE);
+  const changed = table.topics.filter((topic) => topic.on === TOPIC_ON.CHANGE);
 
   return [
     ...(written.length === 0 ? [] : [topicsAdded(written, record)]),
     ...(record === RECORD.OLD
-      ? deleted.map(
-          (topic) =>
-            `IF ${deletedOrChanged(topic)} THEN\n\t\t\t${topicsAdded([topic], record)}\n\t\tEND IF;`,
-        )
+      ? deleted.map((topic) => topicWhen(deletedOrChanged(topic), topic, record))
       : []),
+    ...changed.map((topic) => topicWhen(writtenOrChanged(topic), topic, record)),
   ];
 }
 

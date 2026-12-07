@@ -16,6 +16,7 @@ type SyncLogWrites = (typeof LOG)[keyof typeof LOG];
 export const TOPIC_ON = {
   WRITE: "write",
   DELETE: "delete",
+  CHANGE: "change",
 } as const;
 
 type TopicOn = (typeof TOPIC_ON)[keyof typeof TOPIC_ON];
@@ -140,7 +141,7 @@ export function defineSyncTable<T extends PgTable>(
   for (const topic of own) {
     assertColumnOf(table, topic.column, "a topic's column");
 
-    if (topic.changes !== undefined && topic.on !== TOPIC_ON.DELETE) {
+    if (topic.changes !== undefined && (topic.on ?? TOPIC_ON.WRITE) === TOPIC_ON.WRITE) {
       throw new Error(`${config.name} names changes on a topic it notifies on every write`);
     }
 
