@@ -89,20 +89,9 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Find a task to add as a sub-task"
     timeout: 5000
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn:
-          text: "New sub-task"
-          below: "Find a task to add as a sub-task"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn:
-          text: "New sub-task"
-          above: "Find a task to add as a sub-task"
+- tapOn:
+    text: "New sub-task"
+    below: "Find a task to add as a sub-task"
 - extendedWaitUntil:
     visible:
       id: "quick-add-field"
