@@ -1,10 +1,17 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import {
+  AGENT_KIND,
+  AGENT_STATUS,
+  type ListedAgent,
+  MANAGER_ROLE,
+} from "@repo/features/agent-wire";
 import { AUTOMATION_CALL_FAILURE } from "@repo/features/automation-view";
 import {
   AUTOMATION_FIRING,
   AUTOMATION_RUN_STATUS,
+  AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { act } from "react";
@@ -134,6 +141,35 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
   await settle();
   assert.equal(copyFieldValue(page, "secret"), undefined, "never shown again");
   assert.ok(!(page.ownerDocument.body.innerHTML ?? "").includes(ROTATED_SECRET));
+});
+
+test("an automation whose runs land on the Chief of Staff names it in the Manager column", async () => {
+  const chief: ListedAgent = {
+    id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+    taskId: null,
+    model: "anthropic/claude-opus-5.5",
+    effort: "high",
+    title: "Chief of Staff",
+    createdAt: 1,
+    status: AGENT_STATUS.COMPLETED,
+    turnId: null,
+    workspaceId: "workspace-acme",
+    repository: null,
+    kind: AGENT_KIND.MANAGER,
+    managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+  };
+
+  world.liveAgents = [chief];
+  world.standing = [
+    automation(4, {
+      name: "Weekday check-in",
+      target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: chief.id },
+    }),
+  ];
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST });
+  await settle();
+
+  assert.match(rowOf(page, "Weekday check-in").textContent ?? "", /Chief of Staff/);
 });
 
 test("a refused Run now says why", async () => {
