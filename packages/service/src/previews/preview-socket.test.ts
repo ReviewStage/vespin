@@ -111,11 +111,14 @@ it.effect(
         const session = mintPreviewSession(SANDBOX, MEMBER, 0);
         const cookie = `${PREVIEW_LINK.COOKIE}=${session}; theme=dark`;
 
-        assert.deepEqual(yield* upgraded(port, { origin, cookie }), { echoed: "echo ping" });
+        assert.deepEqual(yield* upgraded(port, { origin, cookie, constructor: "kept" }), {
+          echoed: "echo ping",
+        });
         assert.equal(server.asked.length, 1);
         assert.equal(server.asked[0]?.url, "/_next/hmr?id=7");
         assert.equal(server.asked[0]?.headers[PREVIEW_ORIGIN_HEADER], origin);
         assert.equal(server.asked[0]?.headers.cookie, "theme=dark");
+        assert.equal(server.asked[0]?.headers.constructor, "kept");
 
         assert.deepEqual(yield* upgraded(port, { origin }), {
           refused: RELAY_UPGRADE_STATUS.UNAUTHORIZED,
