@@ -475,6 +475,23 @@ function shown<Row, Change>(holding: Holding<Row, Change>): readonly string[] {
   return [...holding.held, ...[...holding.adopted].filter((key) => !holding.held.has(key))];
 }
 
+interface Held {
+  readonly window: HeldWindow;
+  readonly ready: Promise<boolean>;
+  readonly scope: Scope.Closeable;
+}
+
+function heldOf(window: HeldWindow, scope: Scope.Scope): Held {
+  return {
+    window,
+    ready: window.preload().then(
+      () => true,
+      () => false,
+    ),
+    scope: Scope.forkUnsafe(scope),
+  };
+}
+
 function idle<Row extends object, Change>(rows: KindRows<Row, Change>): boolean {
   return (
     rows.reads.size === 0 &&
@@ -2139,7 +2156,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
     ): Effect.Effect<KindRows<Row, Change>> =>
       Effect.andThen(settledFor(kind.stored), madeRowsOf(kind));
 
-    const heldWindows = new WeakMap<object, HeldWindow>();
+    const heldWindows = new WeakMap<object, Held>();
 
     const heldFirst = <Row extends object, Change, Window extends HeldWindow>(
       kind: RowKind<Row, Change, Window>,
@@ -2148,26 +2165,25 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
     ) =>
       Effect.gen(function* () {
         const rows = yield* madeRowsOf(kind);
-        // SAFETY: heldWindows maps a kind's rows to the window that kind's own first built
-        const held = heldWindows.get(rows) as Window | undefined;
-        const window = held ?? first(rows.synced.collection);
+        const known = heldWindows.get(rows);
+        const held = known ?? heldOf(first(rows.synced.collection), place.scope);
 
-        if (held === undefined) {
-          heldWindows.set(rows, window);
+        if (known === undefined) {
+          heldWindows.set(rows, held);
           yield* Scope.addFinalizer(
-            place.scope,
-            Effect.ignore(Effect.tryPromise(() => window.cleanup())),
+            held.scope,
+            Effect.ignore(Effect.tryPromise(() => held.window.cleanup())),
           );
         }
 
-        const loaded = yield* Effect.result(Effect.tryPromise(() => window.preload()));
+        const ready = yield* Effect.promise(() => held.ready);
+        // SAFETY: heldWindows is keyed by a kind's rows, so what it holds is the window that kind's own first built.
+        const window = held.window as Window;
 
-        if (Result.isSuccess(loaded)) return window;
+        if (ready) return window;
 
-        if (heldWindows.get(rows) === window) {
-          heldWindows.delete(rows);
-          yield* Effect.ignore(Effect.tryPromise(() => window.cleanup()));
-        }
+        if (heldWindows.get(rows) === held) heldWindows.delete(rows);
+        yield* Scope.close(held.scope, Exit.void);
 
         return undefined;
       });
