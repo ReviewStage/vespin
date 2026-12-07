@@ -1,19 +1,26 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
+import { inboxMessage } from "../../schemas/inbox-message.js";
 import {
   getTestDB,
   joinWorkspace,
   openAccount,
+  openInboxItem,
   openManagerAgent,
   openWorkspace,
 } from "../../testing/index.js";
-import { MANAGER_CHAT_OUTCOME, writeManagerChatMessage } from "../manager-chat-messages.js";
+import {
+  deleteDroppedManagerChat,
+  MANAGER_CHAT_OUTCOME,
+  writeManagerChatMessage,
+} from "../manager-chat-messages.js";
 import {
   MANAGER_CHAT_PIN_OUTCOME,
   type ManagerChatPinWrite,
@@ -28,12 +35,12 @@ const SECOND_PIN = new Date("2026-12-07T14:00:00Z");
 const named = (userId: string, name: string) =>
   Effect.flatMap(Database, (db) => db.update(user).set({ name }).where(eq(user.id, userId)));
 
-const say = (owner: string, agentId: string, id: string) =>
+const say = (owner: string, agentId: string, id: string, clientKey = randomUUID()) =>
   Effect.gen(function* () {
     const written = yield* writeManagerChatMessage(owner, {
       agentId,
       id,
-      clientKey: randomUUID(),
+      clientKey,
       authorKind: MANAGER_CHAT_AUTHOR.AGENT,
       authorUserId: null,
       authorName: "Release manager",
@@ -137,5 +144,65 @@ it.layer(getTestDB())("a Manager chat's pins", (it) => {
       assert.deepEqual(yield* readManagerChatPins(outsider, agentId), []);
       assert.equal((yield* readManagerChatPins(owner, agentId)).length, 1);
     }),
+  );
+
+  it.effect(
+    "go with a member's Inbox reply when its thread is rewound away, leaving the Inbox's copy",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const owner = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const itemId = yield* openInboxItem(owner, workspaceId, null, manager.id, true);
+        const askKey = randomUUID();
+        yield* say(owner, manager.id, "a1a1a1a1", askKey);
+
+        const [reply] = yield* db
+          .insert(inboxMessage)
+          .values({
+            itemId,
+            author: INBOX_MESSAGE_AUTHOR.MEMBER,
+            userId: owner,
+            text: "Ship it",
+            clientKey: randomUUID(),
+            createdAt: SAID_AT,
+          })
+          .returning({ id: inboxMessage.id });
+
+        const inboxMessageId = reply?.id ?? assert.fail("the reply was not written");
+
+        yield* writeManagerChatMessage(owner, {
+          agentId: manager.id,
+          id: "c3c3c3c3",
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: owner,
+          authorName: "Ada",
+          text: "Ship it",
+          attachments: [],
+          inReplyTo: "a1a1a1a1",
+          inboxMessageId,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: SAID_AT,
+        });
+        yield* pinManagerChat(owner, pin(manager.id, "c3c3c3c3"));
+
+        yield* deleteDroppedManagerChat(owner, manager.id, {
+          turnIds: [],
+          lineIds: [],
+          lineKeys: [askKey],
+        });
+
+        const kept = yield* db
+          .select({ text: inboxMessage.text })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.id, inboxMessageId));
+
+        assert.deepEqual(yield* readManagerChatPins(owner, manager.id), []);
+        assert.deepEqual(kept, [{ text: "Ship it" }]);
+      }),
   );
 });
