@@ -771,7 +771,9 @@ function CardFoot({ foot }: { readonly foot: (shown: boolean) => ReactNode }) {
   const place = useContext(FootPlaceContext);
   const row = useRecycledRow();
   const [boxed, box] = useState(() => place === undefined || (place.feet.opening && place.first));
+  const [inView, see] = useState(true);
   const [held] = useState(() => (row === undefined ? undefined : place?.feet.heights.get(row)));
+  const shown = boxed && inView;
 
   useEffect(() => {
     if (boxed || place === undefined) return;
@@ -784,15 +786,19 @@ function CardFoot({ foot }: { readonly foot: (shown: boolean) => ReactNode }) {
 
     return [
       padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.S4 }),
-      ...(boxed || held === undefined ? [] : [frame({ height: held, alignment: "top" })]),
-      ...(boxed && feet !== undefined && row !== undefined
+      ...(shown || held === undefined ? [] : [frame({ height: held, alignment: "top" })]),
+      ...(shown && feet !== undefined && row !== undefined
         ? [onGeometryChange(({ height }) => feet.heights.set(row, height))]
         : []),
-      ...(boxed || feet === undefined ? [] : [onAppear(() => boxWhenShown(feet, () => box(true)))]),
+      onAppear(() => {
+        see(true);
+        if (!boxed && feet !== undefined) boxWhenShown(feet, () => box(true));
+      }),
+      onDisappear(() => see(false)),
     ];
-  }, [boxed, held, place, row]);
+  }, [boxed, held, place, row, shown]);
 
-  return <HStack modifiers={modifiers}>{foot(boxed)}</HStack>;
+  return <HStack modifiers={modifiers}>{foot(shown)}</HStack>;
 }
 
 export function FeedReplyPress({
