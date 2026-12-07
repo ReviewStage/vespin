@@ -9,6 +9,7 @@ import {
   readManagerChatMessage,
   readManagerChatMessageByKey,
 } from "@repo/database/models/manager-chat-messages";
+import { MANAGER_CHAT_PIN_OUTCOME, pinManagerChat } from "@repo/database/models/manager-chat-pins";
 import {
   MANAGER_CHAT_REACTION_OUTCOME,
   reactManagerChat,
@@ -481,6 +482,31 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
 
         return { changed: outcome.changed };
       }),
+
+    chatPin: hosted.messages.use(accountMiddleware(seams.resolveUserId)).chatPin.effect(function* ({
+      input,
+      context,
+    }) {
+      const { agent } = yield* reachedAgent(context.userId, input.params.id);
+
+      if (agent.kind !== AGENT_KIND.MANAGER) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      const outcome = yield* hostedStoreOrUnavailable(
+        pinManagerChat(context.userId, {
+          agentId: agent.id,
+          messageId: input.params.message,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          pinned: input.body.pinned,
+          now: yield* DateTime.nowAsDate,
+        }),
+      );
+
+      if (outcome.status === MANAGER_CHAT_PIN_OUTCOME.NO_MESSAGE) {
+        return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      }
+
+      return { changed: outcome.changed };
+    }),
 
     chatEdit: hosted.messages
       .use(accountMiddleware(seams.resolveUserId))

@@ -11,6 +11,7 @@ import {
   githubRepositoryReadSync,
   inboxItemSync,
   inboxMessageSync,
+  managerChatPinSync,
   managerChatReactionSync,
   memberSync,
   taskSync,
@@ -150,6 +151,7 @@ export const managerThreadsRead = bindLiveRead(MANAGER_THREADS_READ, {
   reads: [
     inboxMessageSync,
     managerChatReactionSync,
+    managerChatPinSync,
     agentSync,
     memberSync,
     userSync,
