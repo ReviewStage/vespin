@@ -474,7 +474,7 @@ function AppWindow(): React.JSX.Element {
     openTask: (at, taskId) => openTaskStep.current(at, taskId),
     startStands: () => startStands.current(),
     leaveStart: () => leaveStart.current(),
-    landIn: (workspaceId, landed) => landIn.current(workspaceId, landed),
+    landIn: (workspaceId) => landIn.current(workspaceId),
   });
 
   listedSlug.current =

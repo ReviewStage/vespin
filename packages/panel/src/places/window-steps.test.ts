@@ -15,7 +15,7 @@ import {
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test } from "vitest";
-import { UNREAD_ROUTE_ACCESS } from "../route-gates.js";
+import { type RouteAccess, UNREAD_ROUTE_ACCESS } from "../route-gates.js";
 import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import { type ListingTasksControl, tasksControl } from "../testing/tasks-control.js";
 import { useHistoryRows } from "./history-rows.js";
@@ -25,6 +25,7 @@ import {
   routedPlace,
   STEP_WRITE,
   type StepReach,
+  taskPlace,
   useStepReach,
   visitWrite,
 } from "./window-steps.js";
@@ -68,12 +69,13 @@ afterEach(() => {
 async function drawnReach(
   tasks: ListingTasksControl,
   following: TaskListFollowing,
+  access: RouteAccess = UNREAD_ROUTE_ACCESS,
 ): Promise<() => StepReach | undefined> {
   let reach: StepReach | undefined;
 
   function Probe() {
     reach = useStepReach({
-      access: UNREAD_ROUTE_ACCESS,
+      access,
       tasks,
       rows: useHistoryRows(),
       columnSeen: false,
@@ -88,10 +90,11 @@ async function drawnReach(
   const workspace = createRoute({ getParentRoute: () => places, path: "/$workspace" });
   const agent = createRoute({ getParentRoute: () => workspace, path: "agent/$agentId" });
   const agentIndex = createRoute({ getParentRoute: () => agent, path: "/", component: Probe });
+  const task = createRoute({ getParentRoute: () => workspace, path: "task/$taskId" });
 
   const router = createRouter({
     routeTree: root.addChildren([
-      places.addChildren([workspace.addChildren([agent.addChildren([agentIndex])])]),
+      places.addChildren([workspace.addChildren([agent.addChildren([agentIndex]), task])]),
     ]),
     history: createMemoryHistory({ initialEntries: [`/acme/agent/${ARCHIVED.id}/`] }),
   });
@@ -125,7 +128,7 @@ test("a step back to an archived agent's page stands while its row is still pagi
   assert.equal(reach()?.reachable(step), false);
 });
 
-test("an agent's page in another workspace is no step back, but stands in its own", async () => {
+test("an agent's page in another workspace is a step back that lands in its workspace", async () => {
   const following = taskListFollowing();
   following.write(1, { tasks: [], taskAgents: [] }, { more: true, answered: 0 });
 
@@ -138,9 +141,38 @@ test("an agent's page in another workspace is no step back, but stands in its ow
   const reach = await drawnReach(tasks, following);
   const step = routedPlace(`/acme/agent/${ARCHIVED.id}/`);
 
-  assert.equal(reach()?.reachable(step), false);
-  assert.equal(reach()?.standsIn(step, ACME.id), true);
-  assert.equal(reach()?.standsIn(step, PERSONAL.id), false);
+  assert.equal(reach()?.reachable(step), true);
+  assert.equal(reach()?.workspaceOf(step), ACME.id);
+});
+
+test("a task step in a workspace no longer yours is no step back", async () => {
+  const following = taskListFollowing();
+  following.write(1, { tasks: [], taskAgents: [] });
+  const tasks = tasksControl({ workspaces: [PERSONAL, ACME], workspace: PERSONAL });
+  const access = { ...UNREAD_ROUTE_ACCESS, workspaces: [PERSONAL, ACME] };
+  const reach = await drawnReach(tasks, following, access);
+
+  assert.equal(reach()?.reachable(routedPlace("/acme/task/STAG-1")), true);
+  assert.equal(reach()?.reachable(routedPlace("/gone/task/STAG-1")), false);
+});
+
+test("a moved task's earlier step lands in the workspace it is in now", async () => {
+  const moved = {
+    id: "5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f",
+    workspaceId: ACME.id,
+    name: "Moved",
+    createdAt: 1,
+    updatedAt: 2,
+    repository: "acme/relay",
+  };
+
+  const following = taskListFollowing();
+  following.write(1, { tasks: [moved], taskAgents: [] });
+  const tasks = tasksControl({ workspaces: [PERSONAL, ACME], workspace: PERSONAL });
+  const reach = await drawnReach(tasks, following);
+  const step = taskPlace(`/personal/task/${moved.id}`, { taskId: moved.id });
+
+  assert.equal(reach()?.workspaceOf(step), ACME.id);
 });
 
 test("a Manager's thread opened on its page is a step, over a step saved before Manager steps", () => {

@@ -136,7 +136,7 @@ export interface TaskVisits {
   onOpenTask: (at: TaskAt, taskId: string) => boolean;
   onStartStands: () => void;
   onLeaveStart: () => boolean;
-  onLandIn: (workspaceId: string, landed: (to: Place) => void) => boolean;
+  onLandIn: (workspaceId: string) => boolean;
 }
 
 type StepsHeard = { readonly moved: false } | { readonly moved: true; readonly from: number };
@@ -345,7 +345,7 @@ function useWindowSteps(input: {
   leaveStandIn: () => boolean;
   recent: () => readonly Place[];
   standingPlace: () => Place | undefined;
-  visitStep: (to: Place, landed?: () => void) => void;
+  visitStep: (to: Place) => void;
 } {
   const { record, place, address, reachable, named, placeLeave, opened, onTaskRoute } = input;
   const { samePlace } = input;
@@ -537,7 +537,7 @@ function useWindowSteps(input: {
     stand();
   };
 
-  const visitStep = (to: Place, landed?: () => void) => {
+  const visitStep = (to: Place) => {
     const { placeLeave: leave, stand } = latest.current;
     leave.arrive(
       () => {
@@ -547,10 +547,7 @@ function useWindowSteps(input: {
         if (pushes) record.history.push(to.address, { step });
         else record.history.replace(to.address, { step });
       },
-      () => {
-        landed?.();
-        stand(to);
-      },
+      () => stand(to),
     );
   };
 
@@ -614,6 +611,7 @@ export function useWindowHistory(input: {
     | "agentsCarried"
     | "agentThreads"
     | "managerPages"
+    | "onStepIn"
   >;
 }): WindowHistory & TaskVisits & HistoryBehind & RecentSteps {
   const { tasks, rows } = input;
@@ -656,7 +654,7 @@ export function useWindowHistory(input: {
       ? heldStep
       : undefined;
 
-  const { reachable, standsIn, historyTaskOf } = useStepReach({
+  const { reachable, workspaceOf, historyTaskOf } = useStepReach({
     access,
     tasks,
     rows,
@@ -810,6 +808,9 @@ export function useWindowHistory(input: {
 
   const stand = (to: Place) => {
     setFeedAsked(undefined);
+    const home = workspaceOf(to);
+
+    if (home !== undefined && home !== tasks.workspace?.id) tasks.onStepIn(home, to);
 
     if (isTaskPlace(to)) {
       goToTask(to.task);
@@ -1002,10 +1003,12 @@ export function useWindowHistory(input: {
     },
     onStartStands: standIn,
     onLeaveStart: leaveStandIn,
-    onLandIn: (workspaceId: string, landed: (to: Place) => void) => {
-      const last = record.stood.find((each) => standsIn(each, workspaceId));
+    onLandIn: (workspaceId: string) => {
+      const last = record.stood.find(
+        (each) => workspaceOf(each) === workspaceId && reachable(each),
+      );
 
-      if (last !== undefined) visitStep(last, () => landed(last));
+      if (last !== undefined) visitStep(last);
 
       return last !== undefined;
     },

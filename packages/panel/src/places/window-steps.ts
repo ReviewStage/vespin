@@ -519,7 +519,7 @@ type RouteMatches = readonly RouteMatchSeen[];
 
 export interface StepReach {
   readonly reachable: (to: Place) => boolean;
-  readonly standsIn: (to: Place, workspaceId: string) => boolean;
+  readonly workspaceOf: (to: Place) => string | undefined;
   readonly historyTaskOf: (matches: RouteMatches) => string | undefined;
 }
 
@@ -527,7 +527,7 @@ export function useStepReach(input: {
   readonly access: RouteAccess;
   readonly tasks: Pick<
     TasksControl,
-    "boundFor" | "listFailed" | "mainTabs" | "workspace" | "workspaces" | "agentsCarried"
+    "boundFor" | "listFailed" | "mainTabs" | "workspaces" | "agentsCarried"
   >;
   readonly rows: HistoryRows;
   readonly columnSeen: boolean;
@@ -542,8 +542,6 @@ export function useStepReach(input: {
   if (columnSeen && boundFor !== undefined) {
     knownColumns.set(boundFor, new Set(tasks.mainTabs.tabs.map(tabKey)));
   }
-
-  const listedWorkspace = tasks.workspace?.id;
 
   const historyTaskOf = (matches: RouteMatches) => {
     if (routedPlaceOf(matches, access) !== ROUTED_PLACE.VERSION_HISTORY) return undefined;
@@ -575,40 +573,31 @@ export function useStepReach(input: {
     return agent === undefined ? !paging.complete() : agent.taskId === null;
   };
 
-  const thereOf = (
-    matches: RouteMatches,
-    taskStep: TaskStep | undefined,
-    listedId: string | undefined,
-  ): PlaceThere => ({
+  const thereOf = (matches: RouteMatches, taskStep: TaskStep | undefined): PlaceThere => ({
     historyTask: historyTaskOf(matches),
     taskStep,
     taskStands,
     columnStands,
     automationStands: (automationId: string) => !automations.deletedNow(automationId),
     agentOnNoTask,
-    listed: (workspace: string) => workspaceOfSlug(tasks.workspaces, workspace)?.id === listedId,
   });
 
-  const standsWith = (to: Place, listedId: string | undefined) => {
+  const reachable = (to: Place) => {
     const matches = matchesAt(router, to.address);
-    const there = thereOf(matches, to.task, listedId);
 
-    return routedStepStands(matches, searchOf(to.address), access, there);
+    return routedStepStands(matches, searchOf(to.address), access, thereOf(matches, to.task));
   };
 
-  const reachable = (to: Place) => standsWith(to, listedWorkspace);
+  const workspaceOf = (to: Place) => {
+    const moved = to.task === undefined ? undefined : rows.task(to.task.taskId)?.workspaceId;
 
-  const standsIn = (to: Place, workspaceId: string) => {
+    if (moved !== undefined) return moved;
     const workspace = stepWorkspaceOf(matchesAt(router, to.address), access, to.task);
 
-    return (
-      workspace !== undefined &&
-      workspaceOfSlug(tasks.workspaces, workspace)?.id === workspaceId &&
-      standsWith(to, workspaceId)
-    );
+    return workspace === undefined ? undefined : workspaceOfSlug(tasks.workspaces, workspace)?.id;
   };
 
-  return { reachable, standsIn, historyTaskOf };
+  return { reachable, workspaceOf, historyTaskOf };
 }
 
 export function stepRoutingOf(

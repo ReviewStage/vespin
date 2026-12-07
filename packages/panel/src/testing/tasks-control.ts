@@ -394,6 +394,7 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
     workspaces: [],
     workspace: undefined,
     onChooseWorkspace: ignore,
+    onStepIn: ignore,
     onLeftWorkspace: ignore,
     onMoveTask,
     moveTask: taskMoveMutation(({ taskId, workspaceId, quiet }) =>

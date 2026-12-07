@@ -272,6 +272,7 @@ export interface TasksControl {
   workspaces: readonly Workspace[];
   workspace: Workspace | undefined;
   onChooseWorkspace: (workspaceId: string) => void;
+  onStepIn: (workspaceId: string, to: Place) => void;
   onLeftWorkspace: (workspaceId: string) => void;
   activeTaskId: string | undefined;
   boundFor: string | undefined;
@@ -475,7 +476,7 @@ export function useTasksTab(input: {
   openTask: (at: TaskAt, taskId: string) => boolean;
   startStands: () => void;
   leaveStart: () => boolean;
-  landIn: (workspaceId: string, landed: (to: Place) => void) => boolean;
+  landIn: (workspaceId: string) => boolean;
 }): TasksTab {
   const { shown, placeLeave } = input;
   const queryClient = useQueryClient();
@@ -1470,37 +1471,40 @@ export function useTasksTab(input: {
       } else if (standTaskPlace(last)) return false;
     }
 
-    const target = workspacesNow.find((each) => each.id === workspaceId);
-
-    if (target === undefined) return false;
-    const step = stepOf(target);
-
-    if (routedBoard.open) turnBoard(step);
-    else if (routedAutomations.standingIn !== undefined) turnAutomations(step);
-    else if (routedInbox.standingIn !== undefined) turnInbox(step);
-    else if (input.homeView.open && boundFor === undefined) turnHome(step);
+    turnListPage(workspaceId);
 
     return false;
   };
 
+  const turnListPage = (workspaceId: string) => {
+    const target = workspacesNow.find((each) => each.id === workspaceId);
+
+    if (target === undefined) return;
+    const step = stepOf(target);
+
+    if (routedBoard.open) turnBoard(step, true);
+    else if (routedAutomations.standingIn !== undefined) turnAutomations(step, true);
+    else if (routedInbox.standingIn !== undefined) turnInbox(step, true);
+    else if (input.homeView.open && boundFor === undefined) turnHome(step, true);
+  };
+
+  const stepIn = (workspaceId: string, to: Place) => {
+    navigations.current += 1;
+    chooseListed(workspaceId);
+
+    const open = standingNow.current.open;
+    const openIn = open === undefined ? undefined : listedRows.task(open)?.workspaceId;
+
+    if (!isTaskPlace(to) && openIn !== undefined && openIn !== workspaceId) unbindTask();
+  };
+
   const chooseWorkspace = (workspaceId: string) => {
-    const lands =
-      workspaceId !== listedId &&
-      input.landIn(workspaceId, (to) => {
-        navigations.current += 1;
-        chooseListed(workspaceId);
-
-        const open = standingNow.current.open;
-        const openIn = open === undefined ? undefined : listedRows.task(open)?.workspaceId;
-
-        if (!isTaskPlace(to) && openIn !== undefined && openIn !== workspaceId) unbindTask();
-      });
-
-    if (lands) return;
+    if (workspaceId !== listedId && input.landIn(workspaceId)) return;
     let left = false;
     placeLeave.arrive(
       (free) => {
-        if (!free) left = switchMove(workspaceId);
+        if (free) turnListPage(workspaceId);
+        else left = switchMove(workspaceId);
       },
       () => switchWorkspace(workspaceId, left),
     );
@@ -2740,6 +2744,7 @@ export function useTasksTab(input: {
     workspaces: viewed.workspaces,
     workspace: listedWorkspace,
     onChooseWorkspace: chooseWorkspace,
+    onStepIn: stepIn,
     onLeftWorkspace: (workspaceId) => {
       const others = viewed.workspaces.filter((each) => each.id !== workspaceId);
       const next = others.find((each) => each.personal === true) ?? others[0];
