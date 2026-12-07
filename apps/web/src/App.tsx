@@ -133,14 +133,14 @@ export function App(): React.JSX.Element {
         scene={LANDING_SCENE.MANAGERS}
       />
       <LandingSection
-        title="They do the work. You make the calls."
-        lead="Your Inbox only holds what needs you: a migration to approve, a design to pick."
+        title="One Inbox for every decision."
+        lead="Approve a migration, pick a design, or answer a question right from the card."
         more={{ label: "Learn more", href: `${GUIDES_PATH}/how-the-vespin-inbox-works` }}
         scene={LANDING_SCENE.INBOX}
       />
       <LandingSection
-        title="Work with them from Slack or your terminal."
-        lead="Managers post progress to your Slack channels. Reply in the thread, or run the vespin CLI."
+        title="Your team in Slack and the CLI."
+        lead="Managers post progress to your Slack channels. Start agents from any repo with the vespin CLI."
         scene={LANDING_SCENE.STARTS}
       />
       <LandingSection
