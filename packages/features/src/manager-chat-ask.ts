@@ -11,6 +11,7 @@ import {
   type InboxThreadEventsAfter,
   inboxCloseNotes,
   inboxEventShown,
+  inboxReplacedDid,
   inboxThreadEvents,
   inboxWithdrawNotes,
   knownAsk,
@@ -57,17 +58,23 @@ export const CHAT_THREAD_LINE = {
 export const CHAT_ASK_QUIET = {
   WITHDRAWN: "withdrawn",
   CLOSED: "closed",
+  REPLACED: "replaced",
 } as const;
 
 export type ChatAskQuietKind = (typeof CHAT_ASK_QUIET)[keyof typeof CHAT_ASK_QUIET];
 
-export interface ChatAskQuiet {
+interface ChatAskQuietAt {
   readonly key: string;
-  readonly kind: ChatAskQuietKind;
-  readonly reason: string;
   readonly note: InboxMessage | undefined;
   readonly at: number;
 }
+
+export type ChatAskQuiet =
+  | (ChatAskQuietAt & {
+      readonly kind: typeof CHAT_ASK_QUIET.WITHDRAWN | typeof CHAT_ASK_QUIET.CLOSED;
+      readonly reason: string;
+    })
+  | (ChatAskQuietAt & { readonly kind: typeof CHAT_ASK_QUIET.REPLACED; readonly did: string });
 
 const CLOSED_WORDS = {
   [INBOX_SETTLED_REASON.TASK_DONE]: "Closed when the task was marked Done",
@@ -86,6 +93,12 @@ export interface ChatAskQuietShown {
 }
 
 export function chatAskQuietShown(quiet: ChatAskQuiet, agentName: string): ChatAskQuietShown {
+  if (quiet.kind === CHAT_ASK_QUIET.REPLACED) {
+    const words = `${agentName} ${quiet.did}`;
+
+    return { key: quiet.key, kind: quiet.kind, words, reason: undefined, at: quiet.at };
+  }
+
   const closed = CLOSED_BY_REASON.get(quiet.reason);
 
   return {
@@ -137,7 +150,7 @@ export interface ChatThreadAsk<Item> {
   readonly quiet?: readonly ChatAskQuiet[];
 }
 
-function quietKind(reason: string): ChatAskQuietKind {
+function quietKind(reason: string): typeof CHAT_ASK_QUIET.WITHDRAWN | typeof CHAT_ASK_QUIET.CLOSED {
   return CLOSED_BY_REASON.has(reason) ? CHAT_ASK_QUIET.CLOSED : CHAT_ASK_QUIET.WITHDRAWN;
 }
 
@@ -165,19 +178,28 @@ export function chatThreadAsk<Item extends Omit<InboxItem, "thread">>(
     (resolve, at) => read.findLastIndex((each) => each.id === resolve.id) === at,
   );
 
-  const quiet = lines.flatMap((line): ChatAskQuiet[] =>
-    line.kind === INBOX_THREAD_EVENT.WITHDRAWN
-      ? [
+  const quiet = lines.flatMap((line): ChatAskQuiet[] => {
+    const at = line.at ?? item.settledAt ?? item.updatedAt;
+
+    switch (line.kind) {
+      case INBOX_THREAD_EVENT.WITHDRAWN:
+        return [
+          { key: line.key, kind: quietKind(line.reason), reason: line.reason, note: line.note, at },
+        ];
+      case INBOX_THREAD_EVENT.REPLACED:
+        return [
           {
             key: line.key,
-            kind: quietKind(line.reason),
-            reason: line.reason,
-            note: line.note,
-            at: line.at ?? item.settledAt ?? item.updatedAt,
+            kind: CHAT_ASK_QUIET.REPLACED,
+            did: inboxReplacedDid(line.by),
+            note: undefined,
+            at,
           },
-        ]
-      : [],
-  );
+        ];
+      default:
+        return [];
+    }
+  });
 
   return { item, thread, resolves, quiet };
 }

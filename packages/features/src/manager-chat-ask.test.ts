@@ -11,6 +11,7 @@ import {
 import {
   CHAT_THREAD_LINE,
   type ChatThreadAsk,
+  chatAskQuietShown,
   chatLineOpens,
   chatLineSettled,
   chatThreadAsk,
@@ -219,5 +220,42 @@ describe("an agent's withdraw of its ask in a Manager's chat", () => {
       count: 3,
       lastAt: 3_000,
     });
+  });
+});
+
+describe("an agent's replace of its ask", () => {
+  it("says the agent replaced it with its newer question, at the newer question's time", () => {
+    const replaced: InboxMessage = {
+      ...ASK,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Merge now" }, { label: "Wait" }],
+        status: INBOX_ASK_STATUS.REPLACED,
+      },
+    };
+
+    const newer: InboxMessage = {
+      id: "0b0e0f0a-0000-4000-8000-000000000004",
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: "Merge #129 instead?",
+      createdAt: 4_000,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Yes" }, { label: "No" }],
+        status: INBOX_ASK_STATUS.OPEN,
+      },
+    };
+
+    const { quiet } = chatThreadAsk(WITHDRAWN_ITEM, [replaced, newer]);
+
+    expect(quiet?.map((each) => chatAskQuietShown(each, "Release manager"))).toEqual([
+      {
+        key: ASK.id,
+        kind: "replaced",
+        words: "Release manager replaced this with a newer question",
+        reason: undefined,
+        at: 4_000,
+      },
+    ]);
   });
 });
