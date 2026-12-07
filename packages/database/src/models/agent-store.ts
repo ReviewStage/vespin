@@ -215,6 +215,21 @@ export type AgentPlace = AgentBriefText &
 
 export class AgentIdTaken extends Data.TaggedError("AgentIdTaken") {}
 
+function startedAgain(
+  held: Agent,
+  userId: string,
+  organizationId: string,
+  started: NewAgent,
+): boolean {
+  return (
+    held.userId === userId &&
+    held.organizationId === organizationId &&
+    held.taskId === started.taskId &&
+    held.kind === (started.kind ?? AGENT_KIND.CODER) &&
+    held.startedFrom?.agentId === started.startedFrom?.agentId
+  );
+}
+
 export type NewAgent = AgentPlace & {
   readonly id?: string | undefined;
   readonly automationId?: string | undefined;
@@ -2306,13 +2321,16 @@ export function createAgent(
         const held =
           started.id === undefined ? Option.none() : yield* findAgentHoldingId(started.id);
 
+        const organizationId = reached.value.organizationId;
+
         if (Option.isSome(held)) {
-          if (held.value.userId !== userId) return yield* new AgentIdTaken();
+          if (!startedAgain(held.value, userId, organizationId, started)) {
+            return yield* new AgentIdTaken();
+          }
 
           return Option.some({ agent: held.value, created: false });
         }
 
-        const organizationId = reached.value.organizationId;
         const now = yield* DateTime.nowAsDate;
 
         const conversation = yield* insertAgentConversation({
@@ -2778,6 +2796,10 @@ export function listAgentsOnHead(
   return Effect.map(findAgentsOnHead({ repository, branches, sha, limit }), (linked) =>
     ownedNewestFirst(linkedFound(linked), limit),
   );
+}
+
+export function readChosenIdHolder(id: string): AgentStoreEffect<Option.Option<Agent>> {
+  return findAgentHoldingId(id);
 }
 
 export function readAgentByKey(

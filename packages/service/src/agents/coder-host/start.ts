@@ -13,6 +13,7 @@ import {
   createAgent,
   discardAgent,
   readAgentByKey,
+  readChosenIdHolder,
   readNewestAgentPlace,
   taskNamesOf,
 } from "@repo/database/models/agent-store";
@@ -43,6 +44,7 @@ import {
   type StartNoteHeading,
 } from "@repo/features/agent-replay";
 import {
+  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_SOURCE,
   type AgentAttachment,
@@ -142,6 +144,7 @@ import {
   type Inherited,
   inheritedPlaceOf,
   landedInheriting,
+  madeInPlace,
   openedTakingOver,
   type ReplayFitter,
   type StartWhere,
@@ -331,6 +334,27 @@ interface StartLanding {
   readonly place: AgentPlace;
   readonly startedFrom: StoredStartedFrom | undefined;
 }
+
+const startedUnderId = Effect.fnUntraced(function* (
+  userId: string,
+  id: string,
+  ask: StartAsk,
+): Effect.fn.Return<Option.Option<Agent>, HostedRefusal, DatabaseServices> {
+  const held = yield* hostedStoreOrUnavailable(readChosenIdHolder(id));
+
+  if (Option.isNone(held)) return held;
+  const made = held.value;
+
+  const again =
+    made.userId === userId &&
+    made.kind === (ask.kind ?? AGENT_KIND.CODER) &&
+    made.startedFrom?.agentId === ask.from?.agentId &&
+    (yield* madeInPlace(userId, made, ask));
+
+  if (!again) return yield* Effect.fail(HOSTED_REFUSAL.ID_TAKEN);
+
+  return held;
+});
 
 function agentCreateRefused(
   failure: StoreFailure | AgentIdTaken,
@@ -803,11 +827,19 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 ): Effect.fn.Return<AgentStarted, HostedRefusal | ModelChoiceRefused, StartServices> {
   const startedAs = yield* startedAsOf(userId, ask);
 
+  if (startedAs !== userId && ask.id !== undefined) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
+
   if (startedAs !== userId) {
     const { reached: _reached, ...asOwner } = ask;
 
     return yield* startAgent(agentSessions, startedAs, { ...asOwner, forTeammate: true });
   }
+
+  const held = ask.id === undefined ? Option.none() : yield* startedUnderId(userId, ask.id, ask);
+
+  if (Option.isSome(held)) return { agent: held.value, created: false };
 
   const taken = yield* takeoverOf(userId, ask);
 
