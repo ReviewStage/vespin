@@ -129,7 +129,7 @@ export function App(): React.JSX.Element {
       />
       <LandingSection
         title="Managers"
-        lead="Put a Manager on backend, releases, or design. Each one runs its own agents, learns your conventions, and only pings you when it needs a decision."
+        lead="Create a Manager for anything. Each one owns its own agents, learns over time, and only pings you when it needs a decision."
         scene={LANDING_SCENE.MANAGERS}
       />
       <LandingSection
