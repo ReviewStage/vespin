@@ -11,7 +11,9 @@ import {
   NOT_KEPT,
 } from "@repo/sync";
 import { nodeKeptCollections } from "@repo/sync/testing";
-import { Effect, Exit, Fiber, Queue, Scope } from "effect";
+import { Duration, Effect, Exit, Fiber, Queue, Scope } from "effect";
+import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 import type { AppPoolRows } from "./app-state.js";
 import {
   INBOX_CHANGE,
@@ -128,7 +130,54 @@ it.effect("rows by kind and index draw from the kind kept on the device, with no
   }),
 );
 
-it.effect("a write laid over the pool draws at once in the rows of its index", () =>
+it.effect(
+  "a write laid over the pool draws at once in the rows of its index, in the row's place",
+  () =>
+    Effect.gen(function* () {
+      const { pool } = yield* poolOn(join(yield* folder, "pool.sqlite"));
+
+      const held = yield* pool.stand(INBOX_THREAD, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.KIND),
+        owns: true,
+      });
+
+      yield* held.answer([FIRST, SECOND, ELSEWHERE]);
+      const drawn = yield* heldOver(pool, OF_AGENT_A);
+      const before = (yield* drawn((rows) => rows.length === 2)).map(({ id }) => id);
+      const changed = before[0];
+      assert.ok(changed !== undefined);
+
+      const marked: InboxChange = {
+        kind: INBOX_CHANGE.MARKED,
+        itemIds: new Set([changed]),
+        unread: true,
+      };
+
+      const writing = yield* Effect.forkChild(
+        pool.write(
+          {
+            kind: INBOX_THREAD,
+            keys: () => [changed],
+            change: () => marked,
+            send: () => Effect.never,
+          },
+          undefined,
+        ),
+      );
+
+      const rows = yield* drawn((each) => each.some((row) => row.unread === true));
+
+      assert.deepEqual(
+        rows.map(({ id, unread }) => [id, unread === true]),
+        before.map((id) => [id, id === changed]),
+      );
+      yield* Fiber.interrupt(writing);
+    }),
+);
+
+it.effect("a read that fails replaces the rows it drew with a failure, then reads them again", () =>
   Effect.gen(function* () {
     const { pool } = yield* poolOn(join(yield* folder, "pool.sqlite"));
 
@@ -139,34 +188,30 @@ it.effect("a write laid over the pool draws at once in the rows of its index", (
       owns: true,
     });
 
-    yield* held.answer([FIRST, ELSEWHERE]);
-    const drawn = yield* heldOver(pool, OF_AGENT_A);
-    yield* drawn((rows) => rows.length === 1);
-
-    const marked: InboxChange = {
-      kind: INBOX_CHANGE.MARKED,
-      itemIds: new Set([FIRST.id]),
-      unread: true,
-    };
-
-    const writing = yield* Effect.forkChild(
-      pool.write(
-        {
-          kind: INBOX_THREAD,
-          keys: () => [FIRST.id],
-          change: () => marked,
-          send: () => Effect.never,
-        },
-        undefined,
-      ),
+    yield* held.answer([FIRST]);
+    vi.spyOn(pool, "collection").mockImplementationOnce(() =>
+      Effect.die(new Error("the kept rows could not be opened")),
     );
+    const told = yield* Queue.unbounded<AppPoolRows>();
 
-    const rows = yield* drawn((each) => each.some((row) => row.unread === true));
+    const reads = yield* heldPoolRows({
+      pool,
+      gate: () => true,
+      tell: (laid) => void Queue.offerUnsafe(told, laid),
+    });
 
-    assert.deepEqual(
-      rows.map(({ id, unread }) => ({ id, unread })),
-      [{ id: FIRST.id, unread: true }],
-    );
-    yield* Fiber.interrupt(writing);
+    const readOf = (laid: AppPoolRows) =>
+      laid[OF_AGENT_A.kind]?.[OF_AGENT_A.index]?.[OF_AGENT_A.value];
+
+    const until = (which: (read: ReturnType<typeof readOf>) => boolean): Effect.Effect<void> =>
+      Effect.flatMap(Queue.take(told), (laid) =>
+        which(readOf(laid)) ? Effect.void : until(which),
+      );
+
+    yield* reads.hold(OF_AGENT_A);
+    yield* until((read) => read?.failed === true && read.rows === undefined);
+    yield* TestClock.adjust(Duration.seconds(1));
+    yield* until((read) => read?.rows?.length === 1 && read.failed !== true);
+    vi.restoreAllMocks();
   }),
 );

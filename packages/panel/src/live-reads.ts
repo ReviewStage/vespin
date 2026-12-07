@@ -814,7 +814,11 @@ export const poolRowsQuery = <Kind extends PoolKind>(
   kind: Kind,
   index: PoolKindIndex<Kind>,
   value: string | undefined,
-) => liveReadQuery(LIVE_READ.POOL_ROWS, value === undefined ? undefined : [kind, index, value]);
+) =>
+  liveReadQuery(
+    LIVE_READ.POOL_ROWS,
+    value === undefined || value.length === 0 ? undefined : [kind, index, value],
+  );
 
 export const linkStandingQuery = (link: LinkStandingKey | undefined) =>
   liveReadQuery(

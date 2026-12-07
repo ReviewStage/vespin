@@ -1,3 +1,4 @@
+import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import type { LIVE_READ } from "@repo/features/live-wire";
 import {
   type EntityPool,
@@ -9,11 +10,11 @@ import {
   rowOf,
 } from "@repo/sync";
 import { createLiveQueryCollection, eq, type Ref } from "@tanstack/db";
-import { Deferred, Effect, type Scope } from "effect";
+import { Cause, Deferred, Duration, Effect, Equal, type Scope } from "effect";
 import { type AppPoolRows, NO_KEYS_HELD } from "./app-state.js";
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
-import { type HeldSlice, heldSlice } from "./live-collection.js";
+import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
   POOL_INDEX,
   POOL_KIND,
@@ -42,6 +43,13 @@ const POOL_KINDS = {
   readonly [Kind in PoolKind]: PoolKindDeclaration<PoolKindRows[Kind], PoolKindIndex<Kind>>;
 };
 
+const REREAD = { FIRST: Duration.seconds(1), MOST: Duration.minutes(1) } as const;
+
+const POOL_ROWS_UNREAD: FailureFacts = {
+  _tag: FAILURE_FACT.LIVE_BROKEN,
+  reason: "The rows kept on this device could not be read",
+};
+
 type RowRefs = Readonly<Record<string, Ref<unknown>>>;
 
 function fieldOf(row: RowRefs, field: string): Ref<unknown> | undefined {
@@ -67,13 +75,38 @@ function laidRows<Row extends object>(
   field: keyof Row & string,
   value: string,
 ): readonly Row[] {
-  const left = pending.size === 0 ? kept : kept.filter((row) => !pending.has(kind.key(row)));
+  const matches = (row: Row | typeof ROW_GONE | undefined): row is Row =>
+    row !== undefined && row !== ROW_GONE && row[field] === value;
 
-  const laid = [...pending.values()].filter(
-    (row): row is Row => row !== ROW_GONE && row[field] === value,
+  if (pending.size === 0) return kept.map((row) => rowOf<Row, Row>(row));
+  const placed = new Set<string>();
+  const laid: Row[] = [];
+
+  for (const row of kept) {
+    const key = kind.key(row);
+    const drawn = pending.has(key) ? pending.get(key) : row;
+    placed.add(key);
+
+    if (matches(drawn)) laid.push(drawn);
+  }
+
+  for (const [key, drawn] of pending) {
+    if (!placed.has(key) && matches(drawn)) laid.push(drawn);
+  }
+
+  return laid.map((row) => rowOf<Row, Row>(row));
+}
+
+function rereadAfter(failures: number): Duration.Duration {
+  return Duration.min(Duration.times(REREAD.FIRST, 2 ** failures), REREAD.MOST);
+}
+
+function sameRows<Row>(before: readonly Row[] | undefined, after: readonly Row[]): boolean {
+  return (
+    before !== undefined &&
+    before.length === after.length &&
+    before.every((row, at) => Equal.equals(row, after[at]))
   );
-
-  return [...left, ...laid].map((row) => rowOf<Row, Row>(row));
 }
 
 function followedOnce<Row extends object>(
@@ -129,21 +162,52 @@ function followedOf<Row extends PoolRow, Index extends string>(
   declared: PoolKindDeclaration<Row, Index>,
   index: Index,
   value: string,
-  answered: (rows: readonly PoolRow[]) => void,
+  answers: HeldAnswers<readonly PoolRow[]>,
 ): Effect.Effect<void> {
-  return Effect.forever(followedOnce(pool, declared, declared.indexes[index], value, answered));
+  let last: readonly Row[] | undefined;
+
+  const answered = (rows: readonly Row[]) => {
+    if (sameRows(last, rows)) return;
+    last = rows;
+    answers.answered(rows);
+  };
+
+  const failed = (cause: Cause.Cause<unknown>) =>
+    Effect.andThen(
+      Effect.logWarning("Pool rows could not be read", cause),
+      Effect.sync(() => {
+        last = undefined;
+        answers.refused(POOL_ROWS_UNREAD);
+      }),
+    );
+
+  const once = followedOnce(pool, declared, declared.indexes[index], value, answered).pipe(
+    Effect.as(true),
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.as(failed(cause), false),
+    ),
+  );
+
+  const following = (failures: number): Effect.Effect<void> =>
+    Effect.flatMap(once, (read) =>
+      read
+        ? following(0)
+        : Effect.andThen(Effect.sleep(rereadAfter(failures)), following(failures + 1)),
+    );
+
+  return following(0);
 }
 
 function followed(
   pool: EntityPool,
   key: PoolRowsKey,
-  answered: (rows: readonly PoolRow[]) => void,
+  answers: HeldAnswers<readonly PoolRow[]>,
 ): Effect.Effect<void> {
   switch (key.kind) {
     case POOL_KIND.INBOX_THREAD:
-      return followedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answered);
+      return followedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
     case POOL_KIND.INBOX_MESSAGE:
-      return followedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answered);
+      return followedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
   }
 }
 
@@ -160,7 +224,7 @@ export function heldPoolRows(
     empty: NO_KEYS_HELD,
     path: (key) => [key.kind, key.index, key.value],
     gate: dependencies.gate,
-    follow: (key, answers) => followed(dependencies.pool, key, answers.answered),
+    follow: (key, answers) => followed(dependencies.pool, key, answers),
     tell: dependencies.tell,
     pause: true,
     kept: ephemeral(NOT_KEPT.POOL),
