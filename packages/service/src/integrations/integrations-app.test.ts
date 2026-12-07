@@ -89,6 +89,7 @@ const standing = (
     readonly declines?: boolean;
     readonly names?: (subject: string) => string | undefined;
     readonly grantsOnce?: boolean;
+    readonly unreachable?: boolean;
   } = {},
   seams: Partial<IntegrationsAppSeams> = {},
 ) =>
@@ -303,6 +304,29 @@ it.layer(getTestDB())("the integrations an account is offered", (it) => {
           yield* group.redirect(callback, { cookieOf: owner }),
           integrationLandingPath(SLACK, INTEGRATION_LANDING_STATUS.CONNECTED),
         );
+      }),
+  );
+
+  it.effect(
+    "a sign-in Vercel Connect could not begin is ended, so it neither stays pending nor settles later",
+    () =>
+      Effect.gen(function* () {
+        const group = yield* standing(SLACK_CONNECTOR, undefined, undefined, { unreachable: true });
+        const owner = yield* openAccount("cy@unreachable-connect.example");
+        const begun = yield* group.connectSlack(owner);
+        // SAFETY: a connect answers the address the client opens.
+        const opened = new URL((begun.body as { url: string }).url);
+
+        assert.equal(
+          yield* group.redirect(`${opened.pathname}${opened.search}`, { cookieOf: owner }),
+          integrationLandingPath(SLACK, INTEGRATION_LANDING_STATUS.UNAVAILABLE),
+        );
+
+        const { body } = yield* group.ask(HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS, {
+          userId: owner,
+        });
+
+        assert.equal(statusIn(body, SLACK), INTEGRATION_STATUS.DISCONNECTED);
       }),
   );
 

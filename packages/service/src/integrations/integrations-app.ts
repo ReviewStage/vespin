@@ -200,6 +200,7 @@ const beginTarget = /* @__PURE__ */ Effect.fnUntraced(function* (
       `Vercel Connect could not begin a ${INTEGRATION_NAME[row.provider]} sign-in`,
       authorized.failure.message,
     );
+    yield* hostedStoreOrUnavailable(seams.endSignIn(row.userId, row.connectionName, state));
 
     return landed(INTEGRATION_LANDING_STATUS.UNAVAILABLE, row.provider);
   }
