@@ -2668,7 +2668,7 @@ function PendingManagerRow({ agent }: { readonly agent: ListedAgent }) {
     <TaskRow
       id={agent.id}
       name={name}
-      agent={{ kind: KIND_BADGE.MANAGER, face: agent.face, working: true }}
+      agent={{ kind: KIND_BADGE.MANAGER, badged: false, face: agent.face, working: true }}
       at={agent.createdAt}
     />
   );
@@ -2697,7 +2697,7 @@ export function AgentListRow({
     <ManagerTaskRow
       agent={agent}
       asking={asking}
-      among={line.badged ? MANAGER_ROW_AMONG.OTHERS : MANAGER_ROW_AMONG.MANAGERS}
+      among={MANAGER_ROW_AMONG.MANAGERS}
       needsYou={line.needsYou}
       unread={line.unread}
       fold={line.fold}
