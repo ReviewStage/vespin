@@ -8,7 +8,7 @@ export const LIVE_ACTIVITY_ATTRIBUTES_TYPE = "AgentsActivityAttributes";
 export const LIVE_ACTIVITY_BOUNDS = {
   MAX_ID_CHARS: 64,
   MAX_AGENTS: 3,
-  MAX_TITLE_CHARS: 80,
+  MAX_TITLE_CHARS: 48,
   MAX_ROWS: 4,
   MAX_MANAGER_AGENTS: 2,
 } as const;
