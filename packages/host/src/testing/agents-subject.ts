@@ -890,6 +890,12 @@ function fakeService() {
 
         return { thread, remindAt: until };
       }),
+    doneThread: (agentId, thread, done) =>
+      Effect.sync(() => {
+        asked.push(`doneThread:${agentId}:${thread}:${done}`);
+
+        return { thread, doneThrough: done ? 0 : null };
+      }),
     agent: (agentId) =>
       Effect.andThen(
         Effect.sync(() => void asked.push(`page:${agentId}`)),

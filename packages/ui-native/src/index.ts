@@ -193,6 +193,7 @@ export { NOTICE_KIND, type NoticeAsk, type NoticeKind } from "./failure-notice-m
 export {
   FeedAskFoot,
   FeedCard,
+  type FeedCardStanding,
   type FeedCardThread,
   FeedList,
   type FeedListSection,

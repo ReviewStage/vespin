@@ -971,7 +971,15 @@ export const agentRemindThreadViewSchema = answerView(agentsContract.remindThrea
 
 export type AgentRemindThreadView = typeof agentRemindThreadViewSchema.Type;
 
-const agentDoneThreadViewSchema = answerView(agentsContract.doneThread, {
+export const agentDoneThreadParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  thread: EffectSchema.NonEmptyString,
+  done: EffectSchema.Boolean,
+});
+
+export type AgentDoneThreadParams = typeof agentDoneThreadParamsSchema.Type;
+
+export const agentDoneThreadViewSchema = answerView(agentsContract.doneThread, {
   as: AGENT_INBOX_WRITE_RENAMES,
 });
 
