@@ -1,0 +1,179 @@
+2026-12-07T17:54:09Z start app=/Users/deanstratakos/vespin-mini-rig/Vs13074-b4f9.app flows=agent,manager-chat-dock,thread-latest sims=Rig iPhone 18 Pro s13074 load={ 4.25 4.47 5.80 }
+==> Rig iPhone 18 Pro s13074 (45D75270-71FF-458E-9661-0EFBD6C5112E)
+Monitoring boot status for Rig iPhone 18 Pro s13074 (45D75270-71FF-458E-9661-0EFBD6C5112E).
+Booting device...
+[2026-12-07 17:54:10 +0000] Status=0, isTerminal=NO, Elapsed=00:00.
+	Booting
+
+[2026-12-07 17:54:10 +0000] Status=2, isTerminal=NO, Elapsed=00:00.
+	Waiting on Data Migration
+		Reason:(null)
+		Migration Elapsed:00:00 seconds
+
+[2026-12-07 17:54:11 +0000] Status=4294967295, isTerminal=YES, Elapsed=00:01.
+	Finished
+==> warming the notification stack at 17:54:19
+Notification sent to 'dev.vespin.ios'
+==> answering the link question at 17:54:29
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @37918c79 (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on Rig iPhone 18 Pro s13074 - iOS 27.2 - 45D75270-71FF-458E-9661-0EFBD6C5112E
+ > Flow link-consent
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox})... COMPLETED
+Assert that (Optional) "Chief of Staff" is visible... COMPLETED
+Open vespin://settings... COMPLETED
+Assert that (Optional) ".*Signed in with GitHub.*|Open in .Vespin.\?" is visible... COMPLETED
+Run flow when "Open in .Vespin.\?" is visible...
+Run flow when "Open in .Vespin.\?" is visible... SKIPPED
+Assert that "Open in .Vespin.\?" is not visible... COMPLETED
+Stop dev.vespin.ios... COMPLETED
+==> warming the app's first launch at 17:55:07
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @37918c79 (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on Rig iPhone 18 Pro s13074 - iOS 27.2 - 45D75270-71FF-458E-9661-0EFBD6C5112E
+ > Flow app-launch
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox})... COMPLETED
+Assert that "Chief of Staff" is visible... COMPLETED
+Run ../subflows/tab.yaml...
+  Run flow when ${FLOATING_TABS != 'true'} is true...
+    Assert that (Optional) id: BackButton|(agents|inbox|tasks|automations|search)-tab is visible... COMPLETED
+    Wait for animation to end... COMPLETED
+    Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times)...
+      Run flow when "Collapsed" is visible...
+      Run flow when "Collapsed" is visible... SKIPPED
+      Run flow when id: BackButton is visible and id: ${TAB.toLowerCase()}-tab is not visible...
+        Tap on id: BackButton... COMPLETED
+      Run flow when id: BackButton is visible and id: tasks-tab is not visible... COMPLETED
+      Wait for animation to end... COMPLETED
+    Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times)... COMPLETED
+    Assert that id: ${TAB.toLowerCase()}-tab is visible... COMPLETED
+    Tap on id: ${TAB.toLowerCase()}-tab... COMPLETED
+  Run flow when true is true... COMPLETED
+  Run flow when ${FLOATING_TABS == 'true'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when "Show Sidebar" is visible and id: ${TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true...
+  Run flow when "Show Sidebar" is visible and id: Tasks is not visible and false is true... SKIPPED
+  Run flow when id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true...
+  Run flow when id: Tasks is not visible and false is true... SKIPPED
+  Run flow when "${TAB == 'Home' ? 'Tasks' : TAB}", id: place-row is visible and id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true...
+  Run flow when "Tasks", id: place-row is visible and id: Tasks is not visible and false is true... SKIPPED
+  Run flow when ${FLOATING_TABS == 'true' && TAB == 'Agents'} is true...
+  Run flow when false is true... SKIPPED
+  Wait for animation to end... COMPLETED
+  Run flow when "Hide Sidebar" is visible and "Inbox [1-9][0-9]*" is not visible and ${FLOATING_TABS == 'true' && TAB == 'Inbox'} is true...
+  Run flow when "Hide Sidebar" is visible and "Inbox [1-9][0-9]*" is not visible and false is true... SKIPPED
+  Run flow when ${FLOATING_TABS != 'true' && TAB == 'Automations'} is true...
+  Run flow when false is true... SKIPPED
+Run ../subflows/tab.yaml... COMPLETED
+Run flow when "Search tasks" is not visible and ${FLOATING_TABS != 'true'} is true...
+  Run ../subflows/list-search.yaml...
+    Run flow when "Tab Bar" is not visible...
+    Run flow when "Tab Bar" is not visible... SKIPPED
+    Run flow when "Tab Bar" is visible...
+      Tap on "Search", Above "Tab Bar"... COMPLETED
+    Run flow when "Tab Bar" is visible... COMPLETED
+  Run ../subflows/list-search.yaml... COMPLETED
+Run flow when "Search tasks" is not visible and true is true... COMPLETED
+Run flow when "Search tasks" is not visible and ${FLOATING_TABS == 'true'} is true...
+Run flow when "Search tasks" is not visible and false is true... SKIPPED
+Tap on "Search tasks"... COMPLETED
+Assert that (Optional) "Speed up your typing.*" is visible... WARNED
+Run flow when "Speed up your typing.*" is visible...
+Run flow when "Speed up your typing.*" is visible... SKIPPED
+Stop dev.vespin.ios... COMPLETED
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @37918c79 (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+
+Waiting for flows to complete...
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+[Passed] thread-latest (1m 10s)
+[Passed] agent (7m 42s)
+[Passed] manager-chat-dock (1m 35s)
+
+3/3 Flows Passed in 10m 28s
+
+==> warming the app's first launch at 18:06:42
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @37918c79 (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+Running on Rig iPhone 18 Pro s13074 - iOS 27.2 - 45D75270-71FF-458E-9661-0EFBD6C5112E
+ > Flow app-launch
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+Launch app "dev.vespin.ios" with clear state (launch arguments: {fixture=inbox})... COMPLETED
+Assert that "Chief of Staff" is visible... COMPLETED
+Run ../subflows/tab.yaml...
+  Run flow when ${FLOATING_TABS != 'true'} is true...
+    Assert that (Optional) id: BackButton|(agents|inbox|tasks|automations|search)-tab is visible... COMPLETED
+    Wait for animation to end... COMPLETED
+    Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times)...
+      Run flow when "Collapsed" is visible...
+      Run flow when "Collapsed" is visible... SKIPPED
+      Run flow when id: BackButton is visible and id: ${TAB.toLowerCase()}-tab is not visible...
+        Tap on id: BackButton... COMPLETED
+      Run flow when id: BackButton is visible and id: tasks-tab is not visible... COMPLETED
+      Wait for animation to end... COMPLETED
+    Repeat while id: ${TAB.toLowerCase()}-tab is not visible (up to 10 times)... COMPLETED
+    Assert that id: ${TAB.toLowerCase()}-tab is visible... COMPLETED
+    Tap on id: ${TAB.toLowerCase()}-tab... COMPLETED
+  Run flow when true is true... COMPLETED
+  Run flow when ${FLOATING_TABS == 'true'} is true...
+  Run flow when false is true... SKIPPED
+  Run flow when "Show Sidebar" is visible and id: ${TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true...
+  Run flow when "Show Sidebar" is visible and id: Tasks is not visible and false is true... SKIPPED
+  Run flow when id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true...
+  Run flow when id: Tasks is not visible and false is true... SKIPPED
+  Run flow when "${TAB == 'Home' ? 'Tasks' : TAB}", id: place-row is visible and id: ${TAB == 'Home' ? 'Tasks' : TAB} is not visible and ${FLOATING_TABS == 'true' && TAB != 'Agents'} is true...
+  Run flow when "Tasks", id: place-row is visible and id: Tasks is not visible and false is true... SKIPPED
+  Run flow when ${FLOATING_TABS == 'true' && TAB == 'Agents'} is true...
+  Run flow when false is true... SKIPPED
+  Wait for animation to end... COMPLETED
+  Run flow when "Hide Sidebar" is visible and "Inbox [1-9][0-9]*" is not visible and ${FLOATING_TABS == 'true' && TAB == 'Inbox'} is true...
+  Run flow when "Hide Sidebar" is visible and "Inbox [1-9][0-9]*" is not visible and false is true... SKIPPED
+  Run flow when ${FLOATING_TABS != 'true' && TAB == 'Automations'} is true...
+  Run flow when false is true... SKIPPED
+Run ../subflows/tab.yaml... COMPLETED
+Run flow when "Search tasks" is not visible and ${FLOATING_TABS != 'true'} is true...
+  Run ../subflows/list-search.yaml...
+    Run flow when "Tab Bar" is not visible...
+    Run flow when "Tab Bar" is not visible... SKIPPED
+    Run flow when "Tab Bar" is visible...
+      Tap on "Search", Above "Tab Bar"... COMPLETED
+    Run flow when "Tab Bar" is visible... COMPLETED
+  Run ../subflows/list-search.yaml... COMPLETED
+Run flow when "Search tasks" is not visible and true is true... COMPLETED
+Run flow when "Search tasks" is not visible and ${FLOATING_TABS == 'true'} is true...
+Run flow when "Search tasks" is not visible and false is true... SKIPPED
+Tap on "Search tasks"... COMPLETED
+Assert that (Optional) "Speed up your typing.*" is visible... WARNED
+Run flow when "Speed up your typing.*" is visible...
+Run flow when "Speed up your typing.*" is visible... SKIPPED
+Stop dev.vespin.ios... COMPLETED
+WARNING: Final field parent in class maestro.cli.command.TestCommand has been mutated reflectively by class picocli.CommandLine$Model$FieldBinding in unnamed module @37918c79 (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/picocli-4.6.3.jar)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+
+Waiting for flows to complete...
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by com.oracle.truffle.api.dsl.InlineSupport$UnsafeField (file:/opt/homebrew/Cellar/maestro/2.13.0/libexec/lib/truffle-api-24.2.0.jar)
+WARNING: Please consider reporting this to the maintainers of class com.oracle.truffle.api.dsl.InlineSupport$UnsafeField
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+[Passed] thread-latest (1m 9s)
+[Passed] agent (7m 49s)
+[Passed] manager-chat-dock (1m 36s)
+
+3/3 Flows Passed in 10m 34s
+
+2026-12-07T18:18:23Z EXIT 0 load={ 7.17 8.30 8.08 }
