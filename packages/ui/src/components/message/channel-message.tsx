@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { ReplayUnmask } from "../../session-replay-marks.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
-import { MetaReason, type MetaReasonValue } from "../meta-reason/meta-reason.js";
+import { MetaReason, type MetaReasonValue, MetaReasonWords } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
 import { TIME_LOOK, Time } from "../time/time.js";
 import { MessageActions, MessageFrame } from "./message.js";
@@ -168,13 +168,21 @@ export function ThreadReplies({
       )}
       <span className="flex min-w-0 flex-1 items-center gap-ui-8">
         <span className="flex min-w-0 shrink items-center gap-icon-gap-compact">
-          <span className="ui-thread-replies-count flex-none font-ui-semibold text-accent-ink">
-            {count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count)}
-          </span>
-          {mark === undefined ? null : (
-            <span className="min-w-0 overflow-hidden whitespace-nowrap">
-              <MetaReason reason={mark} />
+          {count === 0 && mark !== undefined ? (
+            <span className="ui-thread-replies-reason min-w-0 overflow-hidden whitespace-nowrap">
+              <MetaReasonWords reason={mark} />
             </span>
+          ) : (
+            <>
+              <span className="ui-thread-replies-count flex-none font-ui-semibold text-accent-ink">
+                {count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count)}
+              </span>
+              {mark === undefined ? null : (
+                <span className="min-w-0 overflow-hidden whitespace-nowrap">
+                  <MetaReason reason={mark} />
+                </span>
+              )}
+            </>
           )}
         </span>
         {lastAt === undefined ? null : (

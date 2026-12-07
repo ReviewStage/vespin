@@ -2739,12 +2739,7 @@ function threadMarkOf(
   const replies = chatRowThreadReplies(messages, asks, summary);
   const reason = threads.reasons.get(root);
 
-  const words =
-    replies.count > 0
-      ? repliesWords(replies.count)
-      : reason === undefined
-        ? ""
-        : CHAT_THREAD_WORDS.REPLY;
+  const words = replies.count > 0 ? repliesWords(replies.count) : "";
 
   return {
     root,

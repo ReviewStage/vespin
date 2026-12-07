@@ -106,6 +106,7 @@ function rowsOf(
       readonly summary: { count: number; lastAt: number; asked: readonly string[] };
     };
   },
+  threadReasons?: ReadonlyMap<string, { readonly words: string; readonly needsReader: boolean }>,
 ) {
   const view = managerChatView(messages, [], { running: undefined });
 
@@ -117,6 +118,7 @@ function rowsOf(
     pullRequests: [],
     asks,
     readerThreads: threads,
+    threadReasons,
   }).filter((item) => item.kind === TRANSCRIPT_ITEM.SAID);
 }
 
@@ -140,6 +142,13 @@ describe("a Manager's chat read by its own messages", () => {
       expect(thread?.words).toBe(repliesSaid(count));
       expect(thread?.repliers.map(({ name }) => name)).toEqual(count === 0 ? [] : [TEAMMATE.name]);
     });
+  });
+
+  it("says only why a thread with no replies yet needs the reader, with no words of its own beside it", () => {
+    const reason = { words: "Asked you", needsReader: true };
+    const rows = rowsOf([said(300)], [], undefined, new Map([[idOf(300), reason]]));
+
+    expect(threadOf(rows, 300)).toMatchObject({ replies: 0, words: "", reason });
   });
 
   it("counts an answer given in the Inbox to an ask on a reply the row's summary names, its writer's face after the teammate who replied first", () => {

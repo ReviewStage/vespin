@@ -29,20 +29,28 @@ export function MetaReasonText({ reason }: { readonly reason: ThreadReason }) {
   );
 }
 
+export function MetaReasonWords({ reason }: { readonly reason: ThreadReason }) {
+  const colors = useColors();
+
+  return (
+    <NativeText
+      style={{
+        color: reasonInk(colors, reason),
+        fontWeight: reason.needsReader ? "600" : "400",
+      }}
+    >
+      {reason.words}
+    </NativeText>
+  );
+}
+
 export function MetaReason({ reason }: { readonly reason: ThreadReason }) {
   const colors = useColors();
 
   return (
     <NativeText style={{ color: colors.TEXT_MUTED }}>
       {SEPARATOR}
-      <NativeText
-        style={{
-          color: reasonInk(colors, reason),
-          fontWeight: reason.needsReader ? "600" : "400",
-        }}
-      >
-        {reason.words}
-      </NativeText>
+      <MetaReasonWords reason={reason} />
     </NativeText>
   );
 }
