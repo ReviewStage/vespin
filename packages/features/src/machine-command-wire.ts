@@ -557,6 +557,7 @@ export const MACHINE_UNREACHED = {
   DEFAULT_GONE: "default-gone",
   UNKNOWN_MACHINE: "unknown-machine",
   NO_MACHINE: "no-machine",
+  NO_MAC: "no-mac",
   OWN_SHELL: "own-shell",
 } as const;
 

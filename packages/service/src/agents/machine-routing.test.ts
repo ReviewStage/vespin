@@ -32,6 +32,7 @@ import {
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { defaultMachinesOf, MACHINE_ROUTE, type MachineRoute, routeOf } from "./machine-routing.js";
+import { runAgentListMachines } from "./machines-tool.js";
 
 const NO_MACHINE = "Not run: no machine can take it.";
 
@@ -189,6 +190,74 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
           others: [],
         });
       }),
+  );
+
+  it.effect.each([
+    {
+      owner: "with no machine and no listener",
+      open: () => Effect.void,
+      why: MACHINE_UNREACHED.NO_MAC,
+      needs: true,
+      others: [],
+    },
+    {
+      owner: "whose only machine is an offline Mac",
+      open: ({ owner }: { owner: string }) => openMachine(owner, "Laptop", false),
+      why: MACHINE_UNREACHED.OFFLINE,
+      needs: false,
+      others: [],
+    },
+    {
+      owner: "whose only machine is a headless host",
+      open: ({ owner }: { owner: string }) => openMachine(owner, "msa2-linux", false, null),
+      why: MACHINE_UNREACHED.NO_COMMANDS,
+      needs: false,
+      others: [],
+    },
+    {
+      owner: "with no Mac but a follower whose Mac may take it",
+      open: ({ owner, teammate, taskId }: { owner: string; teammate: string; taskId: string }) =>
+        Effect.andThen(
+          openMachine(teammate, "Studio", true),
+          followTask(owner, { taskId, followerId: teammate, machines: true }),
+        ),
+      why: MACHINE_UNREACHED.NO_MAC,
+      needs: true,
+      others: ["Studio (Ben)"],
+    },
+  ])("an owner $owner is told to connect a Mac only where they have none", (row) =>
+    Effect.gen(function* () {
+      const people = yield* openPeople;
+      yield* row.open(people);
+      const ana = { userId: people.owner, name: "Ana" };
+      const refused = yield* route(people.target, {});
+      const listed = yield* runAgentListMachines(people.owner, people.target, {});
+
+      assert.ok(refused.kind === MACHINE_ROUTE.REFUSED);
+      assert.equal(refused.why, row.why);
+      assert.deepEqual(refused.owner, row.needs ? ana : undefined);
+      assert.deepEqual(
+        refused.others.map((machine) => `${machine.name} (${machine.owner.name})`),
+        row.others,
+      );
+      assert.deepEqual(
+        listed.connectMac,
+        row.needs
+          ? {
+              owner: ana,
+              words:
+                "Ana has no Mac connected to Vespin. They need the Vespin Mac app, signed in to this account.",
+            }
+          : undefined,
+      );
+
+      if (row.needs) {
+        assert.match(
+          refused.reason,
+          /^Not run: Ana has no Mac connected to Vespin\. They need the Vespin Mac app, signed in to this account\. Carry on with what you can do without it, and try again once they say it's connected\./u,
+        );
+      }
+    }),
   );
 
   it.effect(
