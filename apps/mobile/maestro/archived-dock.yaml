@@ -54,11 +54,21 @@ env:
       ELEMENT: "The Resend button lands today.*"
 - scrollUntilVisible:
     element:
+      text: "Answer…"
+      below: "The Resend button lands today.*"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    text: "Answer…"
+    below: "The Resend button lands today.*"
+    index: 0
+- extendedWaitUntil:
+    visible:
       id: "archived-chip"
-    centerElement: true
+    timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: archived-inbox-card
+- takeScreenshot: archived-inbox-thread
 - assertVisible:
     id: "archived-chip"
     text: "Unarchive"
