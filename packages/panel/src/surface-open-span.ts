@@ -3,6 +3,7 @@ import {
   type SurfaceOpenStart,
   type SurfacePlatform,
   surfaceOpenAttributes,
+  visitedOpens,
 } from "@repo/features/surface-open";
 import { listenRowPresses } from "@repo/ui/list-row-presses";
 import { PANEL_SPAN, type PanelSpanRecorder } from "./panel-spans.js";
@@ -27,6 +28,8 @@ let lastPressAt: number | undefined;
 let lastOpenAt = Number.NEGATIVE_INFINITY;
 
 const isCold = coldOpens();
+
+const wasVisited = visitedOpens();
 
 function epochOf(pageTime: number): number {
   return Date.now() - performance.now() + pageTime;
@@ -64,13 +67,20 @@ export function installSurfaceOpenRecorder(
   };
 }
 
-export function beginSurfaceOpen(start: SurfaceOpenStart): SurfaceOpening | undefined {
+export function beginSurfaceOpen(
+  start: Omit<SurfaceOpenStart, "visited">,
+  subject: string,
+): SurfaceOpening | undefined {
   if (installed === undefined) return undefined;
   const now = performance.now();
   const startedAt = pressLeading(now) ?? now;
   lastOpenAt = now;
 
-  return { start, startedAt, cold: isCold(start.kind) };
+  return {
+    start: { ...start, visited: wasVisited(start.kind, subject) },
+    startedAt,
+    cold: isCold(start.kind),
+  };
 }
 
 export function endSurfaceOpen(opening: SurfaceOpening, rows: number): void {

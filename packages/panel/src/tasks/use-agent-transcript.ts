@@ -24,7 +24,7 @@ import {
 } from "@repo/features/agent-wire";
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
 import { OLDER_READ, olderAskedHere, olderAskHeldOff } from "@repo/features/older-reads";
-import { SURFACE_FAMILY, type SurfaceKind } from "@repo/features/surface-open";
+import { SURFACE_FAMILY, SURFACE_PLACEHOLDER, type SurfaceKind } from "@repo/features/surface-open";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppTranscript,
@@ -246,12 +246,18 @@ export function useAgentTranscript(input: {
         opening:
           timesOpen === undefined
             ? undefined
-            : beginSurfaceOpen({
-                family: SURFACE_FAMILY.TRANSCRIPTS,
-                kind: timesOpen,
-                heldSome: drawsSome(standing),
-                heldNewest: drawsNewest(standing),
-              }),
+            : beginSurfaceOpen(
+                {
+                  family: SURFACE_FAMILY.TRANSCRIPTS,
+                  kind: timesOpen,
+                  heldSome: drawsSome(standing),
+                  heldNewest: drawsNewest(standing),
+                  placeholder: drawsSome(standing)
+                    ? SURFACE_PLACEHOLDER.NONE
+                    : SURFACE_PLACEHOLDER.BLANK,
+                },
+                agentId,
+              ),
         painted: false,
         caughtUp: false,
         openDrawn: false,

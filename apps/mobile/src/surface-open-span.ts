@@ -3,6 +3,7 @@ import {
   SURFACE_PLATFORM,
   type SurfaceOpenStart,
   surfaceOpenAttributes,
+  visitedOpens,
 } from "@repo/features/surface-open";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { recordSurfaceOpen } from "./crash-reports.js";
@@ -17,7 +18,7 @@ interface SurfaceOpening {
   readonly cold: boolean;
 }
 
-type SurfaceHeld = Pick<SurfaceOpenStart, "heldSome" | "heldNewest">;
+type SurfaceHeld = Pick<SurfaceOpenStart, "heldSome" | "heldNewest" | "placeholder">;
 
 type SurfaceTimed = Pick<SurfaceOpenStart, "family" | "kind">;
 
@@ -40,6 +41,8 @@ export interface SurfaceOpenDraw {
 let lastOpenAt = Number.NEGATIVE_INFINITY;
 
 const isCold = coldOpens();
+
+const wasVisited = visitedOpens();
 
 function epochOf(pageTime: number): number {
   return Date.now() - performance.now() + pageTime;
@@ -85,7 +88,7 @@ export function useSurfaceOpenSpan(
     if (timed === undefined || opening !== undefined) return;
     lastOpenAt = Math.max(lastOpenAt, performance.now());
     setOpening({
-      start: { ...timed, ...snapshot.held },
+      start: { ...timed, ...snapshot.held, visited: wasVisited(timed.kind, snapshot.of) },
       startedAt: snapshot.startedAt,
       cold: isCold(timed.kind),
     });

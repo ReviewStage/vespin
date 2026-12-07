@@ -62,7 +62,7 @@ import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
 import { RUN_ACTION_WORDS, runActionMenuLabel } from "@repo/features/run-actions-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { MESSAGE_SUGGESTION_REFUSAL, sentOf } from "@repo/features/suggestion-model";
-import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
+import { SURFACE_FAMILY, SURFACE_KIND, SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS, VERB } from "@repo/features/words";
@@ -874,6 +874,8 @@ const AgentConversation = memo(function AgentConversation({
     {
       heldSome: (transcript?.messages.length ?? 0) > 0 || (transcript?.pages ?? 0) > 0,
       heldNewest: transcript?.word?.caughtUp === true,
+      placeholder:
+        transcript?.messages === undefined ? SURFACE_PLACEHOLDER.SPINNER : SURFACE_PLACEHOLDER.NONE,
     },
     timesTranscript ? TRANSCRIPT_OPEN : undefined,
     timesTranscript

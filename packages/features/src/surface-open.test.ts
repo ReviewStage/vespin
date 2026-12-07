@@ -3,9 +3,11 @@ import {
   SURFACE_FAMILY,
   SURFACE_KIND,
   SURFACE_OPEN_ATTRIBUTE,
+  SURFACE_PLACEHOLDER,
   SURFACE_PLATFORM,
   SURFACE_SOURCE,
   surfaceOpenAttributes,
+  visitedOpens,
 } from "./surface-open.js";
 
 describe("surfaceOpenAttributes", () => {
@@ -15,10 +17,28 @@ describe("surfaceOpenAttributes", () => {
     { heldSome: false, heldNewest: false, source: SURFACE_SOURCE.NETWORK },
   ])("reads an open holding some $heldSome and the newest $heldNewest as $source", (held) => {
     const attributes = surfaceOpenAttributes(
-      { family: SURFACE_FAMILY.TRANSCRIPTS, kind: SURFACE_KIND.TRANSCRIPT, ...held },
+      {
+        family: SURFACE_FAMILY.TRANSCRIPTS,
+        kind: SURFACE_KIND.TRANSCRIPT,
+        placeholder: SURFACE_PLACEHOLDER.NONE,
+        visited: false,
+        ...held,
+      },
       { rows: 3, cold: true, platform: SURFACE_PLATFORM.IOS },
     );
 
     expect(attributes[SURFACE_OPEN_ATTRIBUTE.SOURCE]).toBe(held.source);
+  });
+});
+
+describe("visitedOpens", () => {
+  it("reads a subject as visited only once it was opened before", () => {
+    const wasVisited = visitedOpens();
+
+    expect([
+      wasVisited(SURFACE_KIND.TRANSCRIPT, "a"),
+      wasVisited(SURFACE_KIND.TRANSCRIPT, "b"),
+      wasVisited(SURFACE_KIND.TRANSCRIPT, "a"),
+    ]).toEqual([false, false, true]);
   });
 });
