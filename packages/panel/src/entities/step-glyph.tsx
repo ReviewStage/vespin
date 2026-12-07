@@ -23,11 +23,6 @@ const PLACE_GLYPHS: ReadonlyMap<RoutedPlace, React.JSX.Element> = new Map<
 
 const PERSON_WORDS = "Profile";
 
-export interface GlyphStep extends StepRouting {
-  readonly place: Place;
-  readonly title: StepTitle | undefined;
-}
-
 function TaskStepGlyph({ taskId }: { taskId: string }): React.JSX.Element {
   const task = useTaskListRow(useTaskListCollections().tasks, taskId);
 
@@ -42,6 +37,11 @@ function AgentStepGlyph({ agentId }: { agentId: string }): React.JSX.Element {
 
 function PersonStepGlyph({ userId, name }: { userId: string; name: string }): React.JSX.Element {
   return <ActorMark actor={usePerson({ userId, name })} size={ACTOR_SIZE.INLINE} />;
+}
+
+export interface GlyphStep extends StepRouting {
+  readonly place: Place;
+  readonly title: StepTitle | undefined;
 }
 
 export function StepGlyph({ step }: { step: GlyphStep }): React.JSX.Element {

@@ -1084,7 +1084,7 @@ export function ShellPlaces(): React.JSX.Element {
           ) : (
             <WindowTitleBar
               history={history}
-              workspaceName={tasks.workspace?.name}
+              tasks={tasks}
               onPointerLeave={(event) => leaveFrame(sidebar, event)}
               lead={
                 <PanePin

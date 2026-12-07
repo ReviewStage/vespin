@@ -254,8 +254,9 @@ export function liveStepTitle(
     case NAMED_STEP.INBOX: {
       const task = kept?.detail === undefined ? undefined : taskName(tasks, step.taskId);
       const thread = step.itemId === undefined ? undefined : tasks.itemTitle?.(step.itemId);
+      const said = thread === undefined || thread.length === 0 ? undefined : thread;
 
-      return { label: kept?.label ?? INBOX_WORDS, detail: thread ?? task ?? kept?.detail };
+      return { label: kept?.label ?? INBOX_WORDS, detail: said ?? task ?? kept?.detail };
     }
 
     case NAMED_STEP.MANAGER:
