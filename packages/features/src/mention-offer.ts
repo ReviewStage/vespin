@@ -1,3 +1,4 @@
+import { repositoryParts } from "@repo/wire";
 import { type ComputerApps, computerAppNamed } from "./agent-parts.js";
 import { fileName } from "./code-ref-words.js";
 import {
@@ -25,7 +26,6 @@ import {
 import { LOOSE_FROM, type SearchSubject, searchHit } from "./search-score.js";
 import { searchTokens } from "./search-tokens.js";
 import { skillWord } from "./skill-word.js";
-import { repositoryLabel } from "./task-list-model.js";
 import { sinceText } from "./time-format.js";
 import { MCP_SERVER_LABEL, noMatchWords, showMoreWords, TERM } from "./words.js";
 import { namesTaskKey } from "./workspace-key.js";
@@ -451,33 +451,46 @@ export interface RepositoryPaths {
   readonly paths: readonly RepositoryPath[];
 }
 
-function repositoryRoot(repository: string, repositories: readonly RepositoryPaths[]): string {
-  return repositoryLabel(
-    repository,
-    repositories.map((each) => ({ repository: each.repository })),
-  );
+function repositoryFolder(
+  id: string,
+  address: string,
+  name: string,
+  detail?: string,
+): MentionCandidate {
+  const target = `${GITHUB_ORIGIN}/${address}`;
+
+  return {
+    id,
+    kind: MENTION_OFFER_KIND.FOLDER,
+    name: `${name}/`,
+    detail,
+    terms: [id],
+    walk: narrowingQuery(MENTION_FROM.FILES, `${id}/`),
+    target,
+    mention: decodeMention(target, null),
+  };
 }
 
-function rootFolders(root: string, repository: string): readonly MentionCandidate[] {
-  const steps = root.split("/");
-  const addressSteps = repository.split("/");
-  const skipped = addressSteps.length - steps.length;
+function ownerFolder(owner: string): MentionCandidate {
+  return { ...repositoryFolder(owner, owner, owner), target: "", mention: undefined };
+}
 
-  return steps.map((step, at) => {
-    const id = steps.slice(0, at + 1).join("/");
-    const target = `${GITHUB_ORIGIN}/${addressSteps.slice(0, skipped + at + 1).join("/")}`;
+function rootFolders(
+  repositories: readonly RepositoryPaths[],
+  qualified: boolean,
+): readonly MentionCandidate[] {
+  const folders = repositories.map(({ repository }) => {
+    const { owner, repo } = repositoryParts(repository);
 
-    return {
-      id,
-      kind: MENTION_OFFER_KIND.FOLDER,
-      name: `${step}/`,
-      detail: at === 0 ? undefined : steps.slice(0, at).join("/"),
-      terms: [id],
-      walk: narrowingQuery(MENTION_FROM.FILES, `${id}/`),
-      target,
-      mention: decodeMention(target, null),
-    };
+    return qualified
+      ? repositoryFolder(repository, repository, repo, owner)
+      : repositoryFolder(repo, repository, repo);
   });
+
+  if (!qualified) return folders;
+  const owners = new Set(repositories.map(({ repository }) => repositoryParts(repository).owner));
+
+  return [...[...owners].map(ownerFolder), ...folders];
 }
 
 export function repositoriesPathCandidates(
@@ -490,17 +503,18 @@ export function repositoriesPathCandidates(
     return pathCandidates(only.paths, { workspace, repository: only.repository });
   }
 
-  const folders = new Map<string, MentionCandidate>();
-  const files: MentionCandidate[] = [];
+  const names = repositories.map(({ repository }) => repositoryParts(repository).repo);
+  const qualified = new Set(names).size < names.length;
 
-  for (const { repository, paths } of repositories) {
-    const root = repositoryRoot(repository, repositories);
+  const files = repositories.flatMap(({ repository, paths }) =>
+    pathCandidates(
+      paths,
+      { workspace, repository },
+      qualified ? repository : repositoryParts(repository).repo,
+    ),
+  );
 
-    for (const folder of rootFolders(root, repository)) folders.set(folder.id, folder);
-    files.push(...pathCandidates(paths, { workspace, repository }, root));
-  }
-
-  return [...folders.values(), ...files];
+  return [...rootFolders(repositories, qualified), ...files];
 }
 
 interface PathsFound<Row> {
@@ -1128,7 +1142,12 @@ function fileRows<Row extends MentionCandidate>(
     folder === undefined
       ? []
       : paths.rows
-          .filter((row) => row.kind === MENTION_OFFER_KIND.FOLDER && row.id === folder)
+          .filter(
+            (row) =>
+              row.kind === MENTION_OFFER_KIND.FOLDER &&
+              row.id === folder &&
+              row.mention !== undefined,
+          )
           .map((row) => ({ ...row, walk: undefined }));
 
   return [...itself, ...entries].slice(0, PER_KIND);

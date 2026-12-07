@@ -12,7 +12,7 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { machineName, type ThisMac } from "@repo/features/machine-name";
 import type { MentionHolder } from "@repo/features/mention-holder";
 import { MENTION_FROM, MENTION_WIDEN, narrowingQuery } from "@repo/features/mention-kind";
-import type { Mention, MentionPlace } from "@repo/features/mention-link";
+import { type Mention, type MentionPlace, pageRepositoryOf } from "@repo/features/mention-link";
 import {
   agentCandidate,
   appCandidates,
@@ -1388,6 +1388,7 @@ export function useMentionPicker({
     if (isPickDate(row)) {
       if (trigger !== undefined) pickNewDate(trigger);
     } else if (isKindChoice(row)) openRow(row);
+    else if (row.kind === MENTION_OFFER_KIND.FOLDER && row.mention === undefined) openRow(row);
     else if (row.kind === MENTION_OFFER_KIND.SKILL) skills?.onChoose(row.id);
     else onChoose({ name: row.written ?? row.name, target: row.target });
   };
@@ -1462,17 +1463,18 @@ export function useMentionPicker({
   const rowGlyph: RowGlyphOf = (row) => <RowGlyph row={row} workspace={place.workspace} />;
 
   const rowCard: RowCardOf = (row) => {
-    const mention = candidateOf(row)?.mention;
+    const candidate = candidateOf(row);
+    const mention = candidate?.mention;
 
-    if (mention === undefined) return undefined;
+    if (candidate === undefined || mention === undefined) return undefined;
 
     return entityCard(entityOfMention(mention), {
       own: undefined,
       glyph: rowGlyph(row),
-      name: candidateOf(row)?.written ?? row.name,
+      name: candidate.written ?? row.name,
       workspace: place.workspace,
       wordsWorkspaceId: tasksWorkspaceId,
-      repository: repository ?? undefined,
+      repository: pageRepositoryOf(candidate.target) ?? repository ?? undefined,
       gone: undefined,
     });
   };

@@ -65,4 +65,30 @@ describe("repositoriesPathCandidates", () => {
       "https://github.com/ReviewStage/site/blob/HEAD/README.md",
     ]);
   });
+
+  it("browses an owner folder rather than linking it, where two repositories share a name", () => {
+    const rows = repositoriesPathCandidates(
+      [
+        { repository: "acme/web", paths: [README] },
+        { repository: "other/web", paths: [README] },
+        { repository: "team/acme", paths: [README] },
+      ],
+      "stage",
+    );
+
+    expect(offeredFiles(rows, "files:").map((row) => row.name)).toEqual([
+      "acme/",
+      "other/",
+      "team/",
+    ]);
+
+    expect(offeredFiles(rows, "files:acme/")).toEqual([
+      { name: "web/", target: "https://github.com/acme/web" },
+    ]);
+
+    expect(offeredFiles(rows, "files:team/acme/")).toEqual([
+      { name: "acme/", target: "https://github.com/team/acme" },
+      { name: "README.md", target: "https://github.com/team/acme/blob/HEAD/README.md" },
+    ]);
+  });
 });

@@ -172,7 +172,9 @@ export function useMentionPathsRead(place: MentionPathsPlace, open: boolean): Me
   };
 
   return {
-    offered: every ? listingReading || reads.length > 0 : repository !== null && reads.length > 0,
+    offered: every
+      ? listingReading || listingFailed || reads.length > 0
+      : repository !== null && reads.length > 0,
     rows,
     reading: listingReading || answers.includes(PATHS_READ.READING),
     failed: listingFailed || answers.includes(PATHS_READ.FAILED),
