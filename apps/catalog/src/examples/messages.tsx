@@ -24,6 +24,7 @@ import {
   MessageLine,
   MessageNotSent,
   MetaReason,
+  MetaReasonWords,
   NewMessagesRule,
   REMINDER_MARK_TONE,
   ReminderDue,
@@ -425,13 +426,19 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="message-thread-asks"
-        title="Slack's thread bar, and why a thread needs the reader inside it and after its rule, a MetaReason: Asked you, Mentioned you, or Reminder in the attention ink, and where its ask stands, muted, once it waits on someone else or was answered"
+        title="Slack's thread bar, and why a thread needs the reader inside it and after its rule, a MetaReason: Asked you, Mentioned you, or Reminder in the attention ink, and where its ask stands, muted, once it waits on someone else or was answered; a root asking before anyone answered says its reason alone"
       >
         <div className="catalog-frame">
           <ThreadReplies
             count={2}
             faces={[]}
             lastAt={SENT_AT}
+            mark={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }}
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={0}
+            faces={[]}
             mark={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }}
             onOpen={() => {}}
           />
@@ -454,6 +461,7 @@ function Messages(): React.JSX.Element {
           />
           <ThreadRule count={3} mark={{ words: "Answered", tone: STATUS_TONE.NEUTRAL }} />
           <MetaReason reason={{ words: "Reminder", tone: STATUS_TONE.ATTENTION }} />
+          <MetaReasonWords reason={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }} />
         </div>
       </CatalogSection>
       <CatalogSection
