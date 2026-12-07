@@ -104,6 +104,7 @@ export interface SyncedCollection<Row extends object, Key extends string> {
   readonly replace: (rows: ReadonlyMap<Key, Row>, mark?: CollectionMark) => readonly Key[];
   readonly mark: (name: string) => CollectionMark | undefined;
   readonly row: (key: Key) => Row | undefined;
+  readonly accepted: Effect.Effect<void>;
 }
 
 export function syncedCollection<Row extends object, Key extends string>(
@@ -265,6 +266,7 @@ export function syncedCollection<Row extends object, Key extends string>(
 
         return stored === undefined ? undefined : rowOf<Row, typeof stored>(stored);
       },
+      accepted: Effect.promise(() => durable),
     };
   });
 }

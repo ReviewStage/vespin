@@ -1256,6 +1256,7 @@ function written<Row extends object, Change, Input, Answer>(
         }
 
         yield* awaitEach(before, (each) => each.dropped);
+        yield* rows.synced.accepted;
       }).pipe(Effect.ensuring(drop));
 
     const takenBack = (refused: Refused<Answer, Change>) =>
