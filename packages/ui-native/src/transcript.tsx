@@ -122,16 +122,7 @@ import type { SuggestionLook } from "./suggestion-look.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
 import { useTickingNow } from "./ticking-now.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
-import {
-  GLYPH_GAP,
-  LAYOUT_SIZE,
-  MARK_SIZE,
-  RADIUS,
-  RADIUS_OFF_GRID,
-  READING_WIDTH,
-  SPACE,
-  SPACE_OFF_GRID,
-} from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, RADIUS, READING_WIDTH, SPACE } from "./tokens/space.js";
 import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
 import { CALL_SYMBOL } from "./transcript-look.js";
@@ -167,7 +158,7 @@ import { Video } from "./video.js";
 
 const SENT_BY_YOU = "You";
 
-const DEPTH_INSET = SPACE_OFF_GRID.S4_5;
+const DEPTH_INSET = 18;
 
 const AUTOSCROLL_SHARE = 0.1;
 
@@ -212,7 +203,7 @@ const WORKER_HINT = {
   FOLDS: "Shows or hides the subagent's task and answer",
 } as const;
 
-const LINE_REACH = { top: SPACE.S2, bottom: SPACE.S2 } as const;
+const LINE_REACH = { top: 8, bottom: 8 } as const;
 
 const PAGE_WORD = "Page";
 
@@ -236,19 +227,19 @@ const GAP_WORDS = {
   HINT: "Reads the messages between these",
 } as const;
 
-const BODY_STEP = SPACE.S6;
+const BODY_STEP = MARK_SIZE.GLYPH + SPACE.ROW - 2;
 
 const styles = StyleSheet.create({
-  chatWorking: { flexDirection: "row", alignItems: "center", paddingVertical: SPACE_OFF_GRID.S2_5 },
+  chatWorking: { flexDirection: "row", alignItems: "center", paddingVertical: SPACE.ROW },
   chatWorkingSeat: {
     width: MESSAGE_SEAT,
     paddingRight: GLYPH_GAP.MESSAGE,
     alignItems: "center",
   },
-  chatWorkingHead: { flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.S2 },
+  chatWorkingHead: { flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.TIGHT * 2 },
   list: { flex: 1 },
   unplaced: { opacity: 0 },
-  content: { paddingVertical: SPACE_OFF_GRID.S2_5 },
+  content: { paddingVertical: SPACE.ROW },
   emptyContent: { flexGrow: 1 },
   emptyHost: { flex: 1 },
   landed: {
@@ -257,81 +248,69 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    marginHorizontal: SPACE.S2,
-    borderRadius: RADIUS.L,
+    marginHorizontal: SPACE.EDGE / 2,
+    borderRadius: RADIUS.CARD,
   },
-  row: { paddingHorizontal: SPACE.S4, paddingVertical: SPACE.S1 },
-  message: { paddingHorizontal: SPACE.S4 },
+  row: { paddingHorizontal: SPACE.EDGE, paddingVertical: SPACE.TIGHT },
+  message: { paddingHorizontal: SPACE.EDGE },
   seated: { paddingLeft: MESSAGE_SEAT },
-  cardRow: { gap: SPACE_OFF_GRID.S1_5, paddingTop: SPACE_OFF_GRID.S7 },
-  undelivered: { alignSelf: "flex-start", paddingTop: SPACE.S1 },
-  turnActs: { alignSelf: "flex-start", marginStart: -SPACE_OFF_GRID.S3_5 },
-  originBody: { alignSelf: "stretch", gap: SPACE.S1 },
+  cardRow: { gap: SPACE.TIGHT + 2, paddingTop: SPACE.MESSAGE },
+  undelivered: { alignSelf: "flex-start", paddingTop: SPACE.TIGHT },
+  turnActs: { alignSelf: "flex-start", marginStart: -(PRESS_SIZE - MARK_SIZE.GLYPH) / 2 },
+  originBody: { alignSelf: "stretch", gap: SPACE.TIGHT },
   openingCard: {
     alignSelf: "stretch",
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: RADIUS.L,
+    borderRadius: RADIUS.CARD,
     overflow: "hidden",
   },
   openingHead: {
     flexDirection: "row",
     alignItems: "center",
-    gap: SPACE.S2,
-    paddingHorizontal: SPACE.S3,
-    paddingVertical: SPACE_OFF_GRID.S2_5,
+    gap: SPACE.ROW - 2,
+    paddingHorizontal: SPACE.EDGE - 4,
+    paddingVertical: SPACE.ROW,
   },
-  openingWords: {
-    gap: SPACE_OFF_GRID.S2_5,
-    paddingHorizontal: SPACE.S3,
-    paddingBottom: SPACE_OFF_GRID.S2_5,
-  },
-  callLine: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SPACE.S2,
-    minHeight: LAYOUT_SIZE.CARD_LINE,
-  },
-  callWords: { flex: 1, flexDirection: "row", alignItems: "center", gap: SPACE.S1, minWidth: 0 },
+  openingWords: { gap: SPACE.ROW, paddingHorizontal: SPACE.EDGE - 4, paddingBottom: SPACE.ROW },
+  callLine: { flexDirection: "row", alignItems: "center", gap: SPACE.ROW - 2, minHeight: 28 },
+  callWords: { flex: 1, flexDirection: "row", alignItems: "center", gap: 5, minWidth: 0 },
   wrapped: { flexWrap: "wrap" },
-  failure: { flexDirection: "row", alignItems: "flex-start", gap: SPACE_OFF_GRID.S1_5 },
-  todos: { gap: SPACE.S1 },
-  todo: { flexDirection: "row", alignItems: "flex-start", gap: SPACE.S2 },
+  failure: { flexDirection: "row", alignItems: "flex-start", gap: SPACE.TIGHT + 2 },
+  todos: { gap: SPACE.TIGHT },
+  todo: { flexDirection: "row", alignItems: "flex-start", gap: SPACE.ROW - 2 },
   todoMark: { alignItems: "center", justifyContent: "center" },
-  lineHead: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: SPACE.S1 },
-  headChip: { flexDirection: "row", alignItems: "center", gap: SPACE.S1 },
-  carryOnWords: { marginLeft: BODY_STEP, paddingTop: SPACE.S1 },
+  lineHead: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5 },
+  headChip: { flexDirection: "row", alignItems: "center", gap: 3 },
+  carryOnWords: { marginLeft: MARK_SIZE.GLYPH + SPACE.ROW - 2, paddingTop: SPACE.TIGHT },
   chip: {
     flexShrink: 1,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: RADIUS.S,
-    paddingHorizontal: SPACE.S1,
+    borderRadius: RADIUS.TAG,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
   },
   body: {
     marginLeft: BODY_STEP,
-    gap: SPACE_OFF_GRID.S1_5,
-    paddingTop: SPACE.S1,
+    gap: SPACE.TIGHT + 2,
+    paddingTop: SPACE.TIGHT,
   },
-  block: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: RADIUS_OFF_GRID.BLOCK,
-    overflow: "hidden",
-  },
-  blockTitle: { paddingHorizontal: SPACE_OFF_GRID.S2_5, paddingTop: SPACE_OFF_GRID.S1_5 },
-  blockText: { padding: SPACE_OFF_GRID.S2_5, paddingTop: SPACE.S1 },
-  media: { gap: SPACE_OFF_GRID.S2_5 },
-  shown: { maxWidth: MEDIA_BOUNDS.WIDTH, alignItems: "flex-start", gap: SPACE.S1 },
+  block: { borderWidth: StyleSheet.hairlineWidth, borderRadius: RADIUS.BLOCK, overflow: "hidden" },
+  blockTitle: { paddingHorizontal: SPACE.ROW, paddingTop: 6 },
+  blockText: { padding: SPACE.ROW, paddingTop: SPACE.TIGHT },
+  media: { gap: SPACE.ROW },
+  shown: { maxWidth: MEDIA_BOUNDS.WIDTH, alignItems: "flex-start", gap: SPACE.TIGHT },
   page: {
     flexDirection: "row",
     alignItems: "center",
-    gap: SPACE_OFF_GRID.S2_5,
+    gap: SPACE.ROW,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: RADIUS.L,
-    paddingHorizontal: SPACE.S3,
-    paddingVertical: SPACE_OFF_GRID.S2_5,
+    borderRadius: RADIUS.CARD,
+    paddingHorizontal: SPACE.EDGE - 4,
+    paddingVertical: SPACE.ROW,
   },
-  headLine: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S1_5 },
-  older: { alignItems: "center", gap: SPACE.S2, paddingVertical: SPACE_OFF_GRID.S2_5 },
-  heldCard: { paddingHorizontal: SPACE.S4, paddingVertical: SPACE.S1 },
+  headLine: { flexDirection: "row", alignItems: "center", gap: 6 },
+  older: { alignItems: "center", gap: SPACE.TIGHT * 2, paddingVertical: SPACE.ROW },
+  heldCard: { paddingHorizontal: SPACE.CARD, paddingVertical: SPACE.TIGHT },
 });
 
 function fromEnd({
@@ -380,11 +359,11 @@ function useOwnSend(
 type InsetResult = { readonly paddingLeft: number; readonly paddingRight?: number };
 
 function inset(depth: number): InsetResult {
-  return { paddingLeft: SPACE.S4 + depth * DEPTH_INSET };
+  return { paddingLeft: SPACE.EDGE + depth * DEPTH_INSET };
 }
 
 function rowWidth(column: number, depth = 0): number {
-  return column - SPACE.S8 - depth * DEPTH_INSET;
+  return column - SPACE.EDGE * 2 - depth * DEPTH_INSET;
 }
 
 function chatWorkShift(item: TranscriptItem, drawing: RowDrawing): number {
@@ -400,20 +379,20 @@ function stepsInCard(item: TranscriptItem): number {
 function cardInset(item: TranscriptItem, drawing: RowDrawing): number {
   const depth = item.group?.depth ?? item.depth;
 
-  if (drawing.channel !== undefined && depth === 0) return SPACE.S4 + MESSAGE_SEAT;
+  if (drawing.channel !== undefined && depth === 0) return SPACE.EDGE + MESSAGE_SEAT;
 
   return inset(depth).paddingLeft + chatWorkShift(item, drawing);
 }
 
 function cardWidth(item: TranscriptItem, drawing: RowDrawing): number {
-  return drawing.column - cardInset(item, drawing) - SPACE.S4 - CALL_GROUP_EDGE * 2;
+  return drawing.column - cardInset(item, drawing) - SPACE.EDGE - CALL_GROUP_EDGE * 2;
 }
 
 function rowInset(item: TranscriptItem, drawing: RowDrawing): InsetResult {
   if (item.group !== undefined)
     return {
-      paddingLeft: SPACE.S4 + stepsInCard(item) * DEPTH_INSET,
-      paddingRight: SPACE.S4,
+      paddingLeft: SPACE.CARD + stepsInCard(item) * DEPTH_INSET,
+      paddingRight: SPACE.CARD,
     };
 
   return { paddingLeft: inset(item.depth).paddingLeft + chatWorkShift(item, drawing) };
@@ -421,7 +400,7 @@ function rowInset(item: TranscriptItem, drawing: RowDrawing): InsetResult {
 
 function rowWidthOf(item: TranscriptItem, drawing: RowDrawing): number {
   if (item.group !== undefined)
-    return cardWidth(item, drawing) - SPACE.S8 - stepsInCard(item) * DEPTH_INSET;
+    return cardWidth(item, drawing) - SPACE.CARD * 2 - stepsInCard(item) * DEPTH_INSET;
 
   return rowWidth(drawing.column, item.depth) - chatWorkShift(item, drawing);
 }
@@ -1282,7 +1261,7 @@ function LineHead({
   readonly drawing: RowDrawing;
 }) {
   const colors = useColors();
-  const glyph = useScaledSize(MARK_SIZE.CHEVRON);
+  const glyph = useScaledSize(MARK_SIZE.GLYPH - 3);
   const { thread, address, subject } = head;
   const onOpenThread = drawing.onOpenThread;
 
@@ -1408,7 +1387,7 @@ function SenderName({
 
 function OriginBody({ body }: { readonly body: string }) {
   const colors = useColors();
-  const chevron = useScaledSize(MARK_SIZE.CHEVRON);
+  const chevron = useScaledSize(MARK_SIZE.GLYPH - 3);
   const column = useScaledSize(MARK_SIZE.GLYPH);
   const [open, setOpen] = useRecycledRowState(false);
 
@@ -1449,7 +1428,7 @@ function OpeningCard({
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
-  const chevron = useScaledSize(MARK_SIZE.CHEVRON);
+  const chevron = useScaledSize(MARK_SIZE.GLYPH - 3);
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
   const { open } = card;
   const look = CARD_LOOK[card.lead];
@@ -1509,7 +1488,7 @@ function OpeningCard({
             repository={drawing.repository}
             linkStanding={drawing.linkStanding}
             onOpenLink={drawing.onOpenLink}
-            width={rowWidth(drawing.column) - SPACE.S6}
+            width={rowWidth(drawing.column) - (SPACE.EDGE - 4) * 2}
             wordPictures={item.wordPictures}
             wordPicture={(name) => wordPictureOf(drawing, item.wordPictures?.get(name))}
           />
@@ -1522,7 +1501,7 @@ function OpeningCard({
 
 function FoldChevron({ open }: { readonly open: boolean }) {
   const colors = useColors();
-  const chevron = useScaledSize(MARK_SIZE.CHEVRON);
+  const chevron = useScaledSize(MARK_SIZE.GLYPH - 3);
   const column = useScaledSize(MARK_SIZE.GLYPH);
 
   return (
@@ -2158,7 +2137,7 @@ function RowBody({
   const colors = useColors();
   const large = useAccessibilitySize();
   const pageMark = useScaledSize(MARK_SIZE.WRITER);
-  const pageChevron = useScaledSize(MARK_SIZE.CHEVRON);
+  const pageChevron = useScaledSize(MARK_SIZE.GLYPH - 3);
   const copyWords = useCopyWords();
 
   switch (item.kind) {
@@ -2179,7 +2158,7 @@ function RowBody({
 
     case TRANSCRIPT_ITEM.FOOT:
       return (
-        <View style={[styles.row, { paddingBottom: SPACE_OFF_GRID.S2_5 }]}>
+        <View style={[styles.row, { paddingBottom: SPACE.ROW }]}>
           <Text selectable style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
             {item.words}
           </Text>
@@ -2196,7 +2175,7 @@ function RowBody({
       if (item.chat === true) return <ChatWorkingRow item={item} drawing={drawing} />;
 
       return (
-        <View style={[styles.row, styles.headLine, { paddingVertical: SPACE_OFF_GRID.S2_5 }]}>
+        <View style={[styles.row, styles.headLine, { paddingVertical: SPACE.ROW }]}>
           <Text
             style={{
               fontSize: ROLE_SIZE.ROW_LINE,
@@ -2225,7 +2204,7 @@ function RowBody({
         );
 
       return (
-        <View style={[styles.row, { paddingVertical: SPACE_OFF_GRID.S2_5 }]}>
+        <View style={[styles.row, { paddingVertical: SPACE.ROW }]}>
           {item.look === RULE_LOOK.NEW ? (
             <NewRule words={item.words} />
           ) : (
@@ -2235,9 +2214,7 @@ function RowBody({
       );
     case TRANSCRIPT_ITEM.WORDS:
       return (
-        <View
-          style={[styles.row, rowInset(item, drawing), { paddingVertical: SPACE_OFF_GRID.S1_5 }]}
-        >
+        <View style={[styles.row, rowInset(item, drawing), { paddingVertical: SPACE.TIGHT + 2 }]}>
           <CopyWordsMenu words={item.words} width={rowWidthOf(item, drawing)}>
             <View>
               <MessageWords>
@@ -2288,7 +2265,7 @@ function RowBody({
       const mediaInset =
         drawing.channel === undefined || item.depth > 0 || item.group !== undefined
           ? rowInset(item, drawing)
-          : { paddingLeft: SPACE.S4 + MESSAGE_SEAT };
+          : { paddingLeft: SPACE.EDGE + MESSAGE_SEAT };
 
       const workActs = turnWorkActs(item, drawing);
 
@@ -2320,7 +2297,7 @@ function RowBody({
               tintColor={colors.TEXT_MUTED}
               accessibilityElementsHidden
             />
-            <View style={{ flex: 1, gap: SPACE_OFF_GRID.S0_5 }}>
+            <View style={{ flex: 1, gap: 2 }}>
               <Text
                 numberOfLines={large ? undefined : 2}
                 style={{ fontSize: ROLE_SIZE.ROW_TITLE, fontWeight: "500", color: colors.TEXT }}
@@ -2344,7 +2321,7 @@ function RowBody({
       return <CarryOnRow item={item} onToggle={drawing.onToggle} />;
     case TRANSCRIPT_ITEM.GITHUB:
       return (
-        <View style={[styles.row, { paddingVertical: SPACE_OFF_GRID.S2_5 }]}>
+        <View style={[styles.row, { paddingVertical: SPACE.ROW }]}>
           <GitHubLineCard
             fold={item.fold}
             open={item.open}
@@ -2358,9 +2335,7 @@ function RowBody({
       );
     case TRANSCRIPT_ITEM.PULL_REQUEST:
       return (
-        <View
-          style={[styles.row, rowInset(item, drawing), { paddingVertical: SPACE_OFF_GRID.S1_5 }]}
-        >
+        <View style={[styles.row, rowInset(item, drawing), { paddingVertical: SPACE.TIGHT + 2 }]}>
           <InlineHost matchContents={{ vertical: true }}>
             <PullRequestCard
               state={item.state}
@@ -2405,7 +2380,7 @@ function RowBody({
       );
     case TRANSCRIPT_ITEM.CALL_MARK:
       return (
-        <View style={[styles.row, { paddingVertical: SPACE_OFF_GRID.S2_5 }]}>
+        <View style={[styles.row, { paddingVertical: SPACE.ROW }]}>
           <CallMarkRule mark={item} onOpenLink={drawing.onOpenLink} />
         </View>
       );
@@ -2413,7 +2388,7 @@ function RowBody({
       return <GapRow item={item} />;
     case TRANSCRIPT_ITEM.NOTICE:
       return (
-        <View style={[styles.row, inset(item.depth), { paddingVertical: SPACE_OFF_GRID.S1_5 }]}>
+        <View style={[styles.row, inset(item.depth), { paddingVertical: SPACE.TIGHT + 2 }]}>
           <NoticeRow
             notice={item.notice}
             width={rowWidth(drawing.column, item.depth)}
@@ -2465,7 +2440,7 @@ const TranscriptRow = memo(function TranscriptRow({
   if (item.group === undefined) return <RowBody item={item} held={held} drawing={drawing} />;
 
   return (
-    <View style={{ paddingLeft: cardInset(item, drawing), paddingRight: SPACE.S4 }}>
+    <View style={{ paddingLeft: cardInset(item, drawing), paddingRight: SPACE.EDGE }}>
       <CallGroup place={item.group.place}>
         <RowBody item={item} held={held} drawing={drawing} />
       </CallGroup>

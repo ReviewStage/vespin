@@ -24,7 +24,7 @@ import {
 import { Press } from "./press.js";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
 import { useColors } from "./tokens/colors.js";
-import { LAYOUT_SIZE, MARK_SIZE, RADIUS_OFF_GRID, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
 const CANNOT_PLAY = "This video can't play here.";
@@ -36,12 +36,12 @@ const OPENS_IN_BROWSER = "Opens the video in the browser";
 const OPENS_FULL_SCREEN = "Opens the video full screen";
 
 const styles = StyleSheet.create({
-  frame: { width: "100%", borderRadius: RADIUS_OFF_GRID.BLOCK, overflow: "hidden" },
+  frame: { width: "100%", borderRadius: RADIUS.BLOCK, overflow: "hidden" },
   unplayable: {
     alignItems: "center",
     justifyContent: "center",
-    padding: SPACE_OFF_GRID.S2_5,
-    gap: SPACE.S1,
+    padding: SPACE.ROW,
+    gap: SPACE.TIGHT,
   },
   playMark: {
     position: "absolute",
@@ -52,7 +52,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  grown: { aspectRatio: undefined, minHeight: LAYOUT_SIZE.MEDIA_LEAST_HEIGHT, overflow: "visible" },
+  grown: { aspectRatio: undefined, minHeight: 120, overflow: "visible" },
 });
 
 function useVideoLength(player: VideoPlayer): number | undefined {
@@ -162,7 +162,7 @@ export function Video({ source: ref, label, onOpenElsewhere, tileAspect, onRetry
                 onPress={onOpenElsewhere}
                 accessibilityRole="link"
                 accessibilityHint={OPENS_IN_BROWSER}
-                hitSlop={SPACE_OFF_GRID.S2_5}
+                hitSlop={SPACE.ROW}
               >
                 <Text
                   style={{

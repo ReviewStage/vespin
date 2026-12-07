@@ -3,11 +3,10 @@ import { useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE } from "./tokens/space.js";
 
 const PICKED_MARK = GLYPH.CHECK;
 
-const PICKED_MARK_SIZE = MARK_SIZE.PICKED;
+const PICKED_MARK_SIZE = 15;
 
 export function PickedCheck() {
   const colors = useColors();

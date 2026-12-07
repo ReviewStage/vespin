@@ -63,7 +63,7 @@ import {
 import { ROW_ACTION_TONE } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, type StatusTone, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 export const BUTTON_LOOK = {
@@ -104,7 +104,7 @@ export type ButtonSize = (typeof BUTTON_SIZE)[keyof typeof BUTTON_SIZE];
 
 const HAIRLINE = 0.5;
 
-const CAPSULE_PADDING = { horizontal: SPACE.S3, vertical: SPACE_OFF_GRID.S1_5 } as const;
+const CAPSULE_PADDING = { horizontal: 12, vertical: 6 } as const;
 
 type ButtonProps = {
   readonly label: string;
@@ -296,10 +296,10 @@ function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
       modifiers={[accessibilityLabel(label), scrollPosition(shown, { anchor: "center" })]}
     >
       <HStack
-        spacing={SPACE.S2}
+        spacing={SPACE.TIGHT * 2}
         modifiers={[
           scrollTargetLayout(),
-          padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 }),
+          padding({ horizontal: SPACE.EDGE, top: SPACE.TIGHT, bottom: SPACE.TIGHT * 2 }),
         ]}
       >
         {scopes.map((scope) => (
@@ -350,7 +350,7 @@ export function ScopeControl({ label, scopes, look = SCOPE_LOOK.SEGMENTED }: Lis
         ...(look === SCOPE_LOOK.MENU
           ? [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]
           : []),
-        padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 }),
+        padding({ horizontal: SPACE.EDGE, top: SPACE.TIGHT, bottom: SPACE.TIGHT * 2 }),
       ]}
     >
       {scopes.map((scope) => (
@@ -462,7 +462,7 @@ function fieldMark(props: FieldChipProps, colors: BrandColors, glyphSize: number
 
 export function FieldChip(props: FieldChipProps) {
   const colors = useColors();
-  const glyphSize = useScaledSize(MARK_SIZE.INLINE_GLYPH);
+  const glyphSize = useScaledSize(MARK_SIZE.GLYPH - 2);
   const { menu } = props;
 
   const words = (
@@ -594,7 +594,7 @@ export function LabelChip({ name, color }: { readonly name: string; readonly col
   );
 }
 
-const FACE_OVERLAP = SPACE.S1;
+const FACE_OVERLAP = 4;
 
 type FollowingChipProps = {
   readonly label: string;
@@ -627,7 +627,7 @@ export function FollowingChip({ label, faces, more, hint, heard, onPress }: Foll
                 font({ textStyle: TYPE_ROLE.TIME, weight: "medium" }),
                 monospacedDigit(),
                 foregroundStyle(colors.TEXT_MUTED),
-                padding({ leading: SPACE_OFF_GRID.S1_5 }),
+                padding({ leading: FACE_OVERLAP + 2 }),
               ]}
             >
               {`+${more}`}
@@ -710,7 +710,7 @@ function ReactionPillView({ pill }: { readonly pill: ReactionPill }) {
 export function ReactionPills({ pills }: { readonly pills: readonly ReactionPill[] }) {
   return (
     <ScrollView axes="horizontal" showsIndicators={false}>
-      <HStack spacing={SPACE.S1}>
+      <HStack spacing={SPACE.TIGHT}>
         {pills.map((pill) => (
           <ReactionPillView key={pill.key} pill={pill} />
         ))}

@@ -12,7 +12,7 @@ import { GLYPH, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const DELETE_ROLE = "destructive";
@@ -36,7 +36,7 @@ export function UndeliveredMark({ line }: { readonly line: UndeliveredLine }) {
     <HStack spacing={GLYPH_GAP.COMPACT}>
       <Image
         {...glyphImage(GLYPH.FAILED)}
-        size={MARK_SIZE.INLINE_GLYPH}
+        size={MARK_SIZE.GLYPH - 2}
         color={colors.DANGER}
         modifiers={[accessibilityHidden(true)]}
       />
@@ -81,7 +81,7 @@ export function UndeliveredReply({
   const colors = useColors();
 
   return (
-    <HStack spacing={SPACE_OFF_GRID.S2_5}>
+    <HStack spacing={SPACE.ROW}>
       <Text
         modifiers={[
           font({ textStyle: TYPE_ROLE.ROW_LINE }),

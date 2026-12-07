@@ -75,7 +75,7 @@ import {
 import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
-import { COUNT_INSET, GLYPH_GAP, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { COUNT_INSET, GLYPH_GAP, MARK_SIZE } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
 import { tileHue } from "./workspace-tile-model.js";
 
@@ -381,12 +381,12 @@ export const MANAGER_FACE_SEAT = {
 
 export type ManagerFaceSeat = (typeof MANAGER_FACE_SEAT)[keyof typeof MANAGER_FACE_SEAT];
 
-const FACE_DISC_LEAST = MARK_SIZE.FACE_DISC_LEAST;
+const FACE_DISC_LEAST = 12;
 
 const FACE_DISC_SCALE = 0.5;
 const FACE_DISC_MARK_SCALE = 2 / 3;
 
-const FACE_DISC_OUT = SPACE_OFF_GRID.S0_5;
+const FACE_DISC_OUT = 2;
 
 export const ManagerFace = memo(function ManagerFace({
   face,
@@ -640,7 +640,7 @@ export function SubTaskProgress({
   const colors = useColors();
   const ink = useRowInk(colors.TEXT_MUTED);
   const ring = useRowTint(colors.WORKING);
-  const size = useScaledSize(MARK_SIZE.INLINE_GLYPH);
+  const size = useScaledSize(MARK_SIZE.GLYPH - 2);
 
   return (
     <HStack spacing={GLYPH_GAP.COMPACT} modifiers={[accessibilityHidden(true)]}>

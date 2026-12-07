@@ -24,7 +24,7 @@ import { RowFrame, RowHead } from "./list-row.js";
 import { FileTypeMark, ToneGlyph, UnreadDot } from "./marks.js";
 import { Text } from "./text.js";
 import { STATUS_TONE, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, ROW_INSET, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { MARK_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const STATUS_TONE_OF = {
@@ -82,7 +82,7 @@ export function ChangedFileRow({
       title={name}
       ink={viewed ? colors.TEXT_MUTED : colors.TEXT_BODY}
       end={
-        <HStack spacing={SPACE.S1}>
+        <HStack spacing={SPACE.TIGHT}>
           {viewed ? <ToneGlyph glyph={GLYPH.CHECK} tone={STATUS_TONE.NEUTRAL} hidden /> : null}
           {count(file.additions, "+", lineCountInk(colors, CHANGES_COUNT.ADDED))}
           {count(file.deletions, "−", lineCountInk(colors, CHANGES_COUNT.REMOVED))}
@@ -95,11 +95,11 @@ export function ChangedFileRow({
     folder === "" ? (
       head
     ) : (
-      <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
+      <VStack alignment="leading" spacing={2}>
         {head}
         <HStack spacing={ROW_INSET.GUTTER}>
           <UnreadDot unread={false} />
-          <HStack spacing={SPACE_OFF_GRID.S2_5}>
+          <HStack spacing={SPACE.ROW}>
             <HStack modifiers={[frame({ width: leadWidth })]}>{null}</HStack>
             <HStack modifiers={[frame({ width: typeSize })]}>{null}</HStack>
             <Text

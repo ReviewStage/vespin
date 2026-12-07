@@ -41,9 +41,9 @@ import { FOOTER_TONE, SectionFooter } from "./row-list.js";
 import { type PickOption, PickRows, ToggleRow } from "./settings-form.js";
 import { Text } from "./text.js";
 import { ElevatedGround, useColors } from "./tokens/colors.js";
-import { LAYOUT_SIZE, MARK_SIZE } from "./tokens/space.js";
+import { MARK_SIZE } from "./tokens/space.js";
 
-const POPOVER_SIZE = LAYOUT_SIZE.MODEL_POPOVER;
+const POPOVER_SIZE = { WIDTH: 375, HEIGHT: 600 } as const;
 
 const CHOICE_WORDS = {
   MODEL: "Model",

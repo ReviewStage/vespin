@@ -12,12 +12,11 @@ import type { Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-const ASK_SPACING = SPACE_OFF_GRID.S2_5;
+const ASK_SPACING = 10;
 
-const ASK_VERTICAL = SPACE.S3;
+const ASK_VERTICAL = 12;
 
 export type PermissionAskProps = {
   readonly glyph: Glyph;
@@ -56,7 +55,7 @@ export function PermissionAsk({
         spacing={ASK_SPACING}
         modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
       >
-        <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
+        <VStack alignment="leading" spacing={2}>
           <Text
             modifiers={[
               font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),

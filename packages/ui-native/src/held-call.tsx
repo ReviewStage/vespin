@@ -19,7 +19,7 @@ import { GLYPH, glyphImage } from "./glyph.js";
 import { askForWords, WORDS_KIND } from "./system-asks.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 export const HELD_ANSWER = {
@@ -101,17 +101,17 @@ function ApprovalPresses({
   );
 
   const row = large ? (
-    <VStack alignment="leading" spacing={SPACE.S2}>
+    <VStack alignment="leading" spacing={SPACE.TIGHT * 2}>
       {presses}
     </VStack>
   ) : (
-    <HStack spacing={SPACE_OFF_GRID.S2_5}>{presses}</HStack>
+    <HStack spacing={SPACE.ROW}>{presses}</HStack>
   );
 
   if (command === undefined) return row;
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S2}>
+    <VStack alignment="leading" spacing={SPACE.TIGHT * 2}>
       {row}
       <Text
         modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
@@ -130,7 +130,7 @@ export function HeldCallBody({ held }: { readonly held: HeldCall }) {
   const colors = useColors();
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S2}>
+    <VStack alignment="leading" spacing={SPACE.TIGHT * 2}>
       <Text
         modifiers={[
           font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "medium" }),
@@ -176,8 +176,8 @@ export function HeldCallBanner({
   const hand = useScaledSize(MARK_SIZE.GLYPH);
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S2}>
-      <HStack spacing={SPACE_OFF_GRID.S2_5}>
+    <VStack alignment="leading" spacing={SPACE.TIGHT * 2}>
+      <HStack spacing={SPACE.ROW}>
         <Image
           {...glyphImage(GLYPH.ASK_FIRST)}
           size={hand}

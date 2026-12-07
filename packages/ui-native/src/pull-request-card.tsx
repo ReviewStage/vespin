@@ -18,7 +18,7 @@ import { type LongPressGroup, LongPressMenu } from "./list-row.js";
 import { ToneGlyph } from "./marks.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { RADIUS, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const HAIRLINE = 0.5;
@@ -56,19 +56,19 @@ export function PullRequestCard({
 
   const card = (
     <HStack
-      spacing={SPACE_OFF_GRID.S2_5}
+      spacing={SPACE.ROW}
       modifiers={[
         accessibilityIdentifier(PULL_REQUEST_CARD_ID),
-        padding({ horizontal: SPACE.S3, vertical: SPACE_OFF_GRID.S2_5 }),
+        padding({ horizontal: SPACE.EDGE - 4, vertical: SPACE.ROW }),
         background(
           colors.SURFACE,
-          SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.L }),
+          SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.CARD }),
         ),
         strokeBorder({
           content: colors.CHIP_EDGE,
           // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
           shape: "roundedRectangle",
-          cornerRadius: RADIUS.L,
+          cornerRadius: RADIUS.CARD,
           style: { lineWidth: HAIRLINE },
         }),
       ]}
@@ -91,7 +91,7 @@ export function PullRequestCard({
   );
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S2}>
+    <VStack alignment="leading" spacing={SPACE.TIGHT * 2}>
       <LongPressMenu groups={menu}>
         {onOpen === undefined ? (
           card
@@ -102,7 +102,7 @@ export function PullRequestCard({
         )}
       </LongPressMenu>
       {acts.length === 0 ? null : (
-        <HStack spacing={SPACE_OFF_GRID.S1_5}>
+        <HStack spacing={SPACE.TIGHT + 2}>
           {acts.map((act) => (
             <Act
               key={act.label}

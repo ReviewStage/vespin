@@ -13,7 +13,7 @@ import {
 import { font } from "./font.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 export const PROVIDER_MARK_ASSET = {
@@ -23,7 +23,7 @@ export const PROVIDER_MARK_ASSET = {
 
 export type ProviderMarkAsset = (typeof PROVIDER_MARK_ASSET)[keyof typeof PROVIDER_MARK_ASSET];
 
-const PROVIDER_MARK_SIZE = MARK_SIZE.PROVIDER;
+const PROVIDER_MARK_SIZE = 18;
 
 type ProviderButtonProps = {
   readonly label: string;
@@ -47,7 +47,7 @@ export function ProviderButton({ label, mark, disabled = false, onPress }: Provi
       ]}
     >
       <HStack
-        spacing={SPACE_OFF_GRID.S2_5}
+        spacing={SPACE.ROW}
         modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY }), foregroundStyle(colors.TEXT)]}
       >
         <Image

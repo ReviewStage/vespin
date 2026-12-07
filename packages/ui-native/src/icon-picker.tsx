@@ -53,28 +53,27 @@ import { MENU_ICON, MENU_NODE, type MenuNode } from "./row-menu-model.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { ElevatedGround, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { RADIUS, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const GRID_COLUMNS = 8;
 
 const GRID_WIDTH = 320;
 
-const CHOICE_SIDE = MARK_SIZE.ICON_CHOICE;
+const CHOICE_SIDE = 30;
 
-const RING_WIDTH = MARK_SIZE.RING;
-
-const RINGED_ROOM = MARK_SIZE.RINGED_ROOM;
+const RING_GAP = 3;
+const RING_WIDTH = 2;
 
 const BARE_EMOJI_SCALE = 0.8;
 
 const GLYPH_SCALE = 0.75;
 
-const BAR_MARK_SIDE = MARK_SIZE.PICKER_MARK;
+const BAR_MARK_SIDE = 22;
 
-const BAR_RULE_HEIGHT = MARK_SIZE.RULE;
+const BAR_RULE_HEIGHT = 2;
 
-const SWATCH_SIDE = MARK_SIZE.PICKER_MARK;
+const SWATCH_SIDE = 22;
 
 const OVERSCAN_ROWS = 12;
 
@@ -209,7 +208,7 @@ const Choice = memo(function Choice({
 }) {
   const colors = useColors();
   const side = useScaledSize(CHOICE_SIDE);
-  const ringed = side + RINGED_ROOM;
+  const ringed = side + 2 * (RING_GAP + RING_WIDTH);
 
   return (
     <SwiftUIButton
@@ -279,7 +278,7 @@ function GroupName({ name }: { readonly name: string }) {
   const colors = useColors();
 
   return (
-    <HStack modifiers={[padding({ top: SPACE.S4, bottom: SPACE.S1 })]}>
+    <HStack modifiers={[padding({ top: SPACE.EDGE, bottom: SPACE.TIGHT })]}>
       <Text
         modifiers={[
           font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "semibold" }),
@@ -300,7 +299,7 @@ function NameBand({ name }: { readonly name: string }) {
   return (
     <VStack
       modifiers={[
-        padding({ horizontal: SPACE.S4 }),
+        padding({ horizontal: SPACE.EDGE }),
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
         background(colors.GROUPED),
         accessibilityHidden(true),
@@ -364,7 +363,7 @@ function GroupBar({
     <HStack
       spacing={0}
       modifiers={[
-        padding({ horizontal: SPACE.S4, top: SPACE.S1 }),
+        padding({ horizontal: SPACE.EDGE, top: SPACE.TIGHT }),
         accessibilityAddTraits(["isTabBar"]),
       ]}
     >
@@ -381,7 +380,10 @@ function GroupBar({
               ...(current ? [accessibilityAddTraits(["isSelected"])] : []),
             ]}
           >
-            <VStack spacing={SPACE.S1} modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY })]}>
+            <VStack
+              spacing={SPACE.TIGHT}
+              modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY })]}
+            >
               <GroupMark group={group} />
               <Rectangle
                 modifiers={[
@@ -461,14 +463,14 @@ function FilterRow({
   const text = useNativeState("");
 
   return (
-    <HStack spacing={SPACE_OFF_GRID.S2_5} modifiers={[padding({ horizontal: SPACE.S4 })]}>
+    <HStack spacing={SPACE.ROW} modifiers={[padding({ horizontal: SPACE.EDGE })]}>
       <HStack
-        spacing={SPACE.S2}
+        spacing={SPACE.TIGHT * 2}
         modifiers={[
-          padding({ horizontal: SPACE_OFF_GRID.S2_5, vertical: SPACE.S2 }),
+          padding({ horizontal: SPACE.ROW, vertical: SPACE.TIGHT * 2 }),
           background(
             colors.RAISED,
-            SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.M }),
+            SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.SIDEBAR_ROW }),
           ),
         ]}
       >
@@ -496,7 +498,7 @@ function IconPickerPage(props: IconPickerSheetProps) {
   const [filtering, setFiltering] = useState(false);
   const [built, setBuilt] = useState(0);
   const { groups, onQuery } = props;
-  const rowSide = useScaledSize(CHOICE_SIDE) + RINGED_ROOM;
+  const rowSide = useScaledSize(CHOICE_SIDE) + 2 * (RING_GAP + RING_WIDTH);
   const columns = gridColumns(rowSide);
   const rows = useMemo(() => gridRows(groups, columns), [groups, columns]);
   const names = useMemo(() => nameRows(rows), [rows]);
@@ -563,7 +565,7 @@ function IconPickerPage(props: IconPickerSheetProps) {
     <NavigationStack modifiers={[tint(colors.TEXT)]}>
       <Toolbar>
         <VStack
-          spacing={SPACE_OFF_GRID.S2_5}
+          spacing={SPACE.ROW}
           modifiers={[
             background(colors.GROUPED),
             navigationTitle(props.title),
@@ -571,7 +573,7 @@ function IconPickerPage(props: IconPickerSheetProps) {
           ]}
         >
           {tabs === undefined ? null : (
-            <HStack modifiers={[padding({ horizontal: SPACE.S4 })]}>
+            <HStack modifiers={[padding({ horizontal: SPACE.EDGE })]}>
               <ScopeControl {...tabs} />
             </HStack>
           )}
@@ -598,15 +600,15 @@ function IconPickerPage(props: IconPickerSheetProps) {
               >
                 <LazyVStack
                   alignment="leading"
-                  spacing={SPACE.S1}
+                  spacing={SPACE.TIGHT}
                   modifiers={[
-                    padding({ horizontal: SPACE.S4, bottom: SPACE.S5 }),
+                    padding({ horizontal: SPACE.EDGE, bottom: SPACE.PAGE }),
                     scrollTargetLayout(),
                   ]}
                 >
                   {groups.length === 0 ? (
                     <Text
-                      modifiers={[foregroundStyle(colors.TEXT_MUTED), padding({ top: SPACE.S4 })]}
+                      modifiers={[foregroundStyle(colors.TEXT_MUTED), padding({ top: SPACE.EDGE })]}
                     >
                       {props.empty}
                     </Text>

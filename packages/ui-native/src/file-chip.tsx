@@ -9,7 +9,7 @@ import { KEPT_KIND, type Kept } from "./keep-model.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, RADIUS_OFF_GRID, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { MARK_SIZE, PRESS_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 
 const PDF_TYPE = "application/pdf";
@@ -29,15 +29,15 @@ const styles = StyleSheet.create({
     alignSelf: "flex-start",
     maxWidth: "100%",
     minHeight: PRESS_SIZE,
-    gap: SPACE_OFF_GRID.S2_5,
-    paddingHorizontal: SPACE.S3,
-    paddingVertical: SPACE.S2,
-    borderRadius: RADIUS_OFF_GRID.TILE,
+    gap: SPACE.ROW,
+    paddingHorizontal: SPACE.ROW + 2,
+    paddingVertical: SPACE.TIGHT * 2,
+    borderRadius: RADIUS.TILE,
     borderWidth: StyleSheet.hairlineWidth,
   },
   atEnd: { alignSelf: "flex-end" },
-  words: { flexShrink: 1 },
-  facts: { flexDirection: "row", flexWrap: "wrap", columnGap: SPACE.S2 },
+  words: { flexShrink: 1, gap: 1 },
+  facts: { flexDirection: "row", flexWrap: "wrap", columnGap: SPACE.ROW - 2 },
 });
 
 function kindOf(name: string, mediaType: string): string {

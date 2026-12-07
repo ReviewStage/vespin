@@ -9,15 +9,15 @@ import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { type MessageReminded, NativeReminderMark } from "./reminder-mark.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, RADIUS_OFF_GRID, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, RADIUS, RADIUS_OFF_GRID, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatSender } from "./transcript-model.js";
 
-export const MESSAGE_SEAT = SPACE.S12;
+export const MESSAGE_SEAT = MARK_SIZE.MESSAGE_FACE + GLYPH_GAP.MESSAGE;
 
-const NAME_REACH = { top: SPACE.S3, bottom: SPACE.S3 } as const;
+const NAME_REACH = { top: 10, bottom: 10 } as const;
 
-const FACE_REACH = SPACE.S1;
+const FACE_REACH = (PRESS_SIZE - MARK_SIZE.MESSAGE_FACE) / 2;
 
 const SENDER_HINT = "Opens their page";
 
@@ -26,10 +26,10 @@ const HOLD_OPENS_NOTHING = () => undefined;
 const styles = StyleSheet.create({
   seated: { flexDirection: "row", alignItems: "flex-start" },
   reminded: {
-    marginHorizontal: -SPACE.S1,
-    paddingHorizontal: SPACE.S1,
-    paddingVertical: SPACE.S1,
-    borderRadius: RADIUS_OFF_GRID.BLOCK,
+    marginHorizontal: -SPACE.TIGHT,
+    paddingHorizontal: SPACE.TIGHT,
+    paddingVertical: SPACE.TIGHT,
+    borderRadius: RADIUS.BLOCK,
   },
   reminder: { paddingStart: MESSAGE_SEAT },
   seat: { width: MESSAGE_SEAT, alignSelf: "stretch" },
@@ -202,7 +202,7 @@ export function MessageRow({
   );
 
   return (
-    <View style={{ paddingTop: opens ? SPACE.S6 : SPACE.S1 }}>
+    <View style={{ paddingTop: opens ? SPACE.MESSAGE : SPACE.TIGHT }}>
       {reminded === undefined ? (
         seated
       ) : (

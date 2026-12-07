@@ -108,7 +108,6 @@ import {
 import { pillLook } from "./pill-look.js";
 import { askForWords, WORDS_KIND, type WordsAct } from "./system-asks.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
-import { PRESS_SIZE } from "./tokens/space.js";
 
 const CARD_TITLE: Readonly<Record<LockedKind, string>> = {
   [LOCKED_KIND.TABLE]: "Table",
@@ -247,7 +246,7 @@ interface PendingLines {
 
 const NO_BLOCKS: readonly DocumentBlock[] = [];
 
-const FIT_LEAST = PRESS_SIZE;
+const FIT_LEAST = 44;
 
 const NO_FILES: ReadonlySet<string> = new Set();
 

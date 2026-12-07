@@ -28,7 +28,7 @@ import { PickedCheck } from "./picked-check.js";
 import { useSteppedBack } from "./stepped-back.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 export type Choice = {
@@ -115,16 +115,16 @@ function ChoiceRow({
 
   return (
     <HStack
-      spacing={SPACE_OFF_GRID.S2_5}
+      spacing={SPACE.ROW}
       modifiers={[
         padding(rowPadding),
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
       ]}
     >
-      <VStack alignment="leading" spacing={SPACE.S1}>
-        <HostedRoomInset inset={rowPadding.horizontal * 2 + SPACE_OFF_GRID.S2_5 + endMark.width}>
+      <VStack alignment="leading" spacing={SPACE.TIGHT}>
+        <HostedRoomInset inset={rowPadding.horizontal * 2 + SPACE.ROW + endMark.width}>
           <HostedViews matchContents={{ vertical: true }}>
-            <Pressable accessible={false} onPress={onPress} style={{ gap: SPACE_OFF_GRID.S0_5 }}>
+            <Pressable accessible={false} onPress={onPress} style={{ gap: 2 }}>
               <Markdown
                 words={choice.label}
                 look={stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE}
@@ -146,7 +146,7 @@ function ChoiceRow({
       </VStack>
       {onPress === undefined ? (
         <HStack
-          spacing={SPACE_OFF_GRID.S2_5}
+          spacing={SPACE.ROW}
           modifiers={[
             frame({ minWidth: markSize, minHeight: markSize }),
             endMark.measure,
@@ -158,7 +158,7 @@ function ChoiceRow({
       ) : (
         <Button onPress={onPress} modifiers={[buttonStyle("plain"), ...heard]}>
           <HStack
-            spacing={SPACE_OFF_GRID.S2_5}
+            spacing={SPACE.ROW}
             modifiers={[
               frame({ minWidth: markSize, minHeight: markSize }),
               endMark.measure,
@@ -197,7 +197,7 @@ export function ChoiceList(props: ChoiceListProps) {
   const colors = useColors();
 
   return (
-    <VStack alignment="leading" spacing={SPACE.S2}>
+    <VStack alignment="leading" spacing={SPACE.TIGHT * 2}>
       {title === undefined ? null : (
         <Text
           modifiers={[

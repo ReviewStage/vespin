@@ -29,7 +29,7 @@ import { DockLatestProvider } from "./dock-latest.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { clearOf, useColors } from "./tokens/colors.js";
-import { BAR_RADIUS, READING_WIDTH, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { BAR_HEIGHT, PRESS_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
 
 const DOCK_ROOM_UNMEASURED = 72;
 
@@ -45,15 +45,17 @@ const DockInset = createContext<number | undefined>(undefined);
 
 const DockMeasure = createContext<((room: number) => void) | undefined>(undefined);
 
-const ABOVE_GAP = SPACE.S2;
+const ABOVE_GAP = SPACE.TIGHT * 2;
 
-export const BAR_EDGE = SPACE_OFF_GRID.S0_5;
+export const BAR_RADIUS = BAR_HEIGHT / 2;
 
-export const BAR_MARGIN = SPACE.S4;
+export const BAR_EDGE = (BAR_HEIGHT - PRESS_SIZE) / 2;
+
+export const BAR_MARGIN = SPACE.EDGE;
 
 export const BAR_ROW_SPACING = 0;
 
-export const BAR_FOOT_GAP = SPACE.S1;
+export const BAR_FOOT_GAP = SPACE.TIGHT;
 
 const BAR_HEAD_INSET = {
   leading: SPACE.S3,
@@ -70,7 +72,7 @@ const BACKING_FADE = {
 const HEAD_SHARE = 0.35;
 
 const styles = StyleSheet.create({
-  gap: { paddingBottom: SPACE_OFF_GRID.S2_5 },
+  gap: { paddingBottom: SPACE.ROW },
   content: { flexGrow: 1 },
   dock: { flex: 1 },
   docked: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
@@ -182,13 +184,13 @@ function DockedFoot({
       : (event: LayoutChangeEvent) => {
           const { height } = event.nativeEvent.layout;
 
-          if (height > unsized) measure(height + SPACE_OFF_GRID.S2_5);
+          if (height > unsized) measure(height + SPACE.ROW);
         };
 
   return (
     <SafeAreaView
       edges={told ? ["left", "right"] : ["bottom", "left", "right"]}
-      style={told ? [styles.gap, { paddingBottom: SPACE_OFF_GRID.S2_5 + inset }] : styles.gap}
+      style={told ? [styles.gap, { paddingBottom: SPACE.ROW + inset }] : styles.gap}
     >
       <View onLayout={onLayout}>{children}</View>
     </SafeAreaView>
@@ -247,7 +249,7 @@ export function GlassBar({
       {alone ? (
         row
       ) : (
-        <VStack alignment="leading" spacing={SPACE.S2} modifiers={[...modifiers, ...glass]}>
+        <VStack alignment="leading" spacing={SPACE.TIGHT * 2} modifiers={[...modifiers, ...glass]}>
           {head === undefined ? null : <BarHead>{head}</BarHead>}
           {foot === undefined ? (
             row

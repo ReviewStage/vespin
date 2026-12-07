@@ -10,7 +10,7 @@ import {
 import { font } from "./font.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { BADGE_INSET, RADIUS_OFF_GRID } from "./tokens/space.js";
+import { BADGE_INSET, RADIUS } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 export const KIND_BADGE = {
@@ -43,7 +43,7 @@ export function KindBadge({ kind }: { readonly kind: KindBadgeKind }) {
         padding({ horizontal: BADGE_INSET.HORIZONTAL, vertical: BADGE_INSET.VERTICAL }),
         background(
           colors.FILL_STRONG,
-          SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS_OFF_GRID.BADGE }),
+          SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.BADGE }),
         ),
         accessibilityHidden(),
       ]}

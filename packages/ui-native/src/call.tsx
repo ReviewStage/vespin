@@ -19,7 +19,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { AgentTile } from "./marks.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 export const COMPOSER_CALL = {
@@ -73,7 +73,7 @@ function CallGlyphPress({
   readonly onPress: () => void;
 }) {
   const colors = useColors();
-  const size = useScaledSize(MARK_SIZE.ACTION_GLYPH);
+  const size = useScaledSize(MARK_SIZE.LEAD + 2);
 
   return (
     <SwiftUIButton
@@ -146,7 +146,7 @@ export function CallCardRow({
   const second = call.line ?? call.taskName;
 
   return (
-    <HStack spacing={SPACE.S1}>
+    <HStack spacing={SPACE.TIGHT}>
       <SwiftUIButton
         onPress={onOpen}
         modifiers={[
@@ -205,7 +205,7 @@ export function CallAccessory({
 }) {
   return (
     <Host style={styles.accessory} alignment="leading">
-      <VStack modifiers={[padding({ leading: SPACE_OFF_GRID.S2_5 })]}>
+      <VStack modifiers={[padding({ leading: SPACE.ROW })]}>
         <CallCardRow call={call} inline={inline} onOpen={onOpen} />
       </VStack>
     </Host>

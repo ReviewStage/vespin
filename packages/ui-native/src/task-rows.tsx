@@ -101,15 +101,11 @@ import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
-  LAYOUT_SIZE,
   MARK_SIZE,
   PRESS_SIZE,
-  RADIUS,
   ROW_INSET,
   ROW_MIN_HEIGHT,
-  RULED_WORDS_INSET,
   SPACE,
-  SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
 
@@ -210,18 +206,18 @@ function RowLine({
   const stacked = useAccessibilitySize();
   const lead = useScaledSize(MARK_SIZE.LEAD);
   const dot = useScaledSize(MARK_SIZE.UNREAD);
-  const inset = padding({ leading: dot + ROW_INSET.GUTTER + lead + SPACE_OFF_GRID.S2_5 + past });
+  const inset = padding({ leading: dot + ROW_INSET.GUTTER + lead + SPACE.ROW + past });
 
   if (stacked) {
     return (
-      <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5} modifiers={[inset]}>
+      <VStack alignment="leading" spacing={2} modifiers={[inset]}>
         {children}
       </VStack>
     );
   }
 
   return (
-    <HStack spacing={SPACE.S1} alignment="center" modifiers={[inset]}>
+    <HStack spacing={SPACE.TIGHT + 1} alignment="center" modifiers={[inset]}>
       {children}
       <Spacer />
     </HStack>
@@ -442,7 +438,7 @@ export function AgentRow(props: AgentRowProps) {
   const row: ReactElement = (
     <VStack
       alignment="leading"
-      spacing={SPACE_OFF_GRID.S0_5}
+      spacing={2}
       modifiers={[
         padding({ leading: depth * column }),
         SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
@@ -876,8 +872,8 @@ export function FailedReadRow({ label, act, onPress }: FailedReadRowProps) {
   if (!reached) return null;
 
   return (
-    <HStack spacing={SPACE_OFF_GRID.S2_5} modifiers={rowPlacement(colors, inset)}>
-      <HStack modifiers={[padding({ leading: ROW_INSET.UNREAD_LEAD })]}>
+    <HStack spacing={SPACE.ROW} modifiers={rowPlacement(colors, inset)}>
+      <HStack modifiers={[padding({ leading: MARK_SIZE.UNREAD + ROW_INSET.GUTTER })]}>
         <ProblemLine text={label} />
       </HStack>
       <Spacer />
@@ -928,14 +924,14 @@ export function FieldRow({
   readonly room?: number | undefined;
   readonly children: ReactNode;
 }) {
-  const insets = { top: SPACE.S1, bottom: SPACE.S5 };
+  const insets = { top: SPACE.TIGHT, bottom: SPACE.PAGE };
 
   return (
     <VStack
       modifiers={[
         listRowBackground("clear"),
         listRowSeparator("hidden"),
-        listRowInsets({ leading: SPACE.S4, trailing: SPACE.S4, ...insets }),
+        listRowInsets({ leading: SPACE.EDGE, trailing: SPACE.EDGE, ...insets }),
         frame({
           maxWidth: Number.POSITIVE_INFINITY,
           minHeight: Math.max(0, (room ?? 0) - insets.top - insets.bottom),
@@ -957,9 +953,9 @@ export const WORDS_EDGE = {
 
 export type WordsEdge = (typeof WORDS_EDGE)[keyof typeof WORDS_EDGE];
 
-const FOLDED_HEIGHT = LAYOUT_SIZE.FOLDED_DESCRIPTION;
+const FOLDED_HEIGHT = 264;
 
-const FOLD_FADE = LAYOUT_SIZE.FOLD_FADE;
+const FOLD_FADE = 44;
 
 const CHANGE_BAR = {
   [VERSION_CHANGE.ADDED]: { color: "COMPLETE", dimmed: false },
@@ -972,7 +968,7 @@ const CHANGE_BAR = {
 
 const STRUCK_OPACITY = 0.62;
 
-const CHANGE_BAR_WIDTH = MARK_SIZE.CHANGE_BAR;
+const CHANGE_BAR_WIDTH = 3;
 
 function unlaid(box: DOMRect): boolean {
   return box.width === 0 && box.height === 0;
@@ -993,14 +989,14 @@ function pressWithin(event: GestureResponderEvent, frame: HostInstance | null) {
 }
 
 const CHANGED_STYLE = StyleSheet.create({
-  words: { paddingLeft: RULED_WORDS_INSET },
+  words: { paddingLeft: CHANGE_BAR_WIDTH + SPACE.ROW },
   bar: {
     position: "absolute",
     left: 0,
     top: 0,
     bottom: 0,
     width: CHANGE_BAR_WIDTH,
-    borderRadius: RADIUS.PILL,
+    borderRadius: CHANGE_BAR_WIDTH / 2,
   },
   struck: { opacity: STRUCK_OPACITY },
 });
@@ -1041,14 +1037,14 @@ function CommentCount({ comments }: { readonly comments: WordsComments }) {
       <HStack
         spacing={GLYPH_GAP.COMPACT}
         modifiers={[
-          padding({ top: SPACE.S1 }),
+          padding({ top: SPACE.TIGHT }),
           frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE, alignment: "top" }),
           SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
         ]}
       >
         <Image
           {...glyphImage(GLYPH.COMMENT)}
-          size={MARK_SIZE.INLINE_GLYPH}
+          size={MARK_SIZE.GLYPH - 2}
           color={colors.TEXT_MUTED}
         />
         <Text
@@ -1116,7 +1112,7 @@ export function WordsRow({
                 onRoom(
                   Math.max(
                     ROW_MIN_HEIGHT,
-                    nativeEvent.layout.height + SPACE.S1 + (last ? SPACE.S5 : SPACE.S1),
+                    nativeEvent.layout.height + SPACE.TIGHT + (last ? SPACE.PAGE : SPACE.TIGHT),
                   ),
                 )
         }
@@ -1148,7 +1144,7 @@ export function WordsRow({
     ) : (
       <VStack
         alignment="leading"
-        spacing={SPACE.S1}
+        spacing={SPACE.TIGHT}
         modifiers={[
           redacted(),
           accessibilityElement("ignore"),
@@ -1167,22 +1163,22 @@ export function WordsRow({
   return (
     <HStack
       alignment="top"
-      spacing={SPACE_OFF_GRID.S2_5}
+      spacing={SPACE.ROW}
       modifiers={[
         listRowBackground("clear"),
         listRowSeparator("hidden"),
         listRowInsets({
-          leading: edge === WORDS_EDGE.ROWS ? inset.lead : SPACE.S4,
-          trailing: edge === WORDS_EDGE.ROWS ? inset.margin : SPACE.S4,
-          top: SPACE.S1,
-          bottom: last ? SPACE.S5 : SPACE.S1,
+          leading: edge === WORDS_EDGE.ROWS ? inset.lead : SPACE.EDGE,
+          trailing: edge === WORDS_EDGE.ROWS ? inset.margin : SPACE.EDGE,
+          top: SPACE.TIGHT,
+          bottom: last ? SPACE.PAGE : SPACE.TIGHT,
         }),
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
       ]}
     >
       <VStack
         alignment="leading"
-        spacing={SPACE.S1}
+        spacing={SPACE.TIGHT}
         modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
       >
         {!folded ? (

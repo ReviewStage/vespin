@@ -366,7 +366,7 @@ export function PathTitle({
       {actions.length === 0 ? null : (
         <Image
           {...glyphImage(GLYPH.UNFOLDED)}
-          size={MARK_SIZE.SMALL_GLYPH}
+          size={MARK_SIZE.GLYPH - 4}
           color={colors.TEXT_MUTED}
           modifiers={[accessibilityHidden(true)]}
         />

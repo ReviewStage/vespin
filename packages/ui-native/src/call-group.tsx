@@ -1,28 +1,28 @@
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { useColors } from "./tokens/colors.js";
-import { RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { RADIUS, SPACE } from "./tokens/space.js";
 import { CALL_GROUP_PLACE, type CallGroupPlace } from "./transcript-model.js";
 
 export const CALL_GROUP_EDGE = StyleSheet.hairlineWidth;
 
-const END_PADDING = SPACE.S3;
+const END_PADDING = SPACE.CARD - SPACE.TIGHT;
 
 const styles = StyleSheet.create({
   slice: { borderLeftWidth: CALL_GROUP_EDGE, borderRightWidth: CALL_GROUP_EDGE },
   opens: {
-    marginTop: SPACE_OFF_GRID.S2_5,
+    marginTop: SPACE.ROW,
     paddingTop: END_PADDING,
     borderTopWidth: CALL_GROUP_EDGE,
-    borderTopLeftRadius: RADIUS.L,
-    borderTopRightRadius: RADIUS.L,
+    borderTopLeftRadius: RADIUS.CARD,
+    borderTopRightRadius: RADIUS.CARD,
   },
   closes: {
-    marginBottom: SPACE_OFF_GRID.S2_5,
+    marginBottom: SPACE.ROW,
     paddingBottom: END_PADDING,
     borderBottomWidth: CALL_GROUP_EDGE,
-    borderBottomLeftRadius: RADIUS.L,
-    borderBottomRightRadius: RADIUS.L,
+    borderBottomLeftRadius: RADIUS.CARD,
+    borderBottomRightRadius: RADIUS.CARD,
   },
 });
 

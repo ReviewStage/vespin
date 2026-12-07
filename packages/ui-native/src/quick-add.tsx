@@ -164,7 +164,9 @@ export function QuickAddRows({
   const lead = useScaledSize(head.column.width);
   const system = useContext(RowSystemLookContext);
 
-  const indent = dot ? 0 : head.column.gutter + lead - LEAD_COLUMN.ROW.span;
+  const indent = dot
+    ? 0
+    : head.column.gutter + lead - (LEAD_COLUMN.ROW.gutter + LEAD_COLUMN.ROW.width);
 
   const placement = rowPlacement(colors, inset, {
     dot,

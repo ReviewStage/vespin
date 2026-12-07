@@ -37,18 +37,18 @@ import { actContent, menuActContent } from "./glyph-label.js";
 import type { MenuPhotoFile } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, LAYOUT_SIZE, LEAD_COLUMN, MARK_SIZE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
 import { tileHue } from "./workspace-tile-model.js";
 
 const SIDEBAR_TILE = LEAD_COLUMN.SIDEBAR;
 
-const NAME_MAX_WIDTH = LAYOUT_SIZE.NAME_MAX_WIDTH;
+const NAME_MAX_WIDTH = 180;
 
 const NAME_LINES = { STANDARD: 1, ACCESSIBILITY: 2 } as const;
 
-const CHEVRON_SIZE = MARK_SIZE.SWITCHER_CHEVRON;
+const CHEVRON_SIZE = 10;
 
 export const SWITCHER_LOOK = {
   NAMED: "named",
@@ -59,7 +59,7 @@ export type SwitcherLook = (typeof SWITCHER_LOOK)[keyof typeof SWITCHER_LOOK];
 
 const WAITING_RING = 1.5;
 
-const WAITING_OUT = MARK_SIZE.WAITING_OUT;
+const WAITING_OUT = 3;
 
 const SWITCHER_ID = "workspace-switcher";
 
@@ -178,7 +178,7 @@ function SwitcherFace({
       spacing={GLYPH_GAP.REGULAR}
       modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
     >
-      <HStack spacing={SPACE_OFF_GRID.S2_5}>
+      <HStack spacing={SPACE.ROW}>
         <HStack modifiers={[frame({ width: column })]}>
           <MarkedTile workspace={chosen} size={tile} marked={marked} />
         </HStack>

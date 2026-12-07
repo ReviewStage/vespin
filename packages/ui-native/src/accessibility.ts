@@ -95,14 +95,10 @@ export function useTextScale(): number {
 
 const SCALED_RANGE = { MIN: 1, MAX: 2 } as const;
 
-export function useSizeScale(): number {
+export function useScaledSize(points: number): number {
   const { fontScale } = useWindowDimensions();
 
-  return Math.min(SCALED_RANGE.MAX, Math.max(SCALED_RANGE.MIN, fontScale));
-}
-
-export function useScaledSize(points: number): number {
-  return points * useSizeScale();
+  return points * Math.min(SCALED_RANGE.MAX, Math.max(SCALED_RANGE.MIN, fontScale));
 }
 
 function announce(words: string): void {

@@ -2,7 +2,7 @@ import { skillWord } from "@repo/features/skill-word";
 import { COMMAND_WORDS, SLASH_COMMAND, type SlashCommand } from "@repo/features/slash-command";
 import { useMemo } from "react";
 import { PixelRatio, useColorScheme } from "react-native";
-import { useSizeScale } from "./accessibility.js";
+import { useScaledSize } from "./accessibility.js";
 import type { MentionCrumb, MentionSuggestionGroup } from "./composer-head.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { type PreviewLook, type PreviewNode, suggestionMark } from "./row-preview-model.js";
@@ -154,7 +154,7 @@ export interface OfferBares {
 
 export function useOfferTrees(current: OfferedWord | undefined, bares: OfferBares): OfferTrees {
   const colors = useColors();
-  const scale = useSizeScale();
+  const scale = useScaledSize(1);
   const dark = useColorScheme() === "dark";
 
   const look = useMemo(

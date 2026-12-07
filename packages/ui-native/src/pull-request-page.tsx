@@ -67,7 +67,7 @@ import { PULL_REQUEST_SKELETON } from "./pull-request-skeleton-words.js";
 import { GoesMark, PUSH_ROW_GOES } from "./settings-form.js";
 import { Text } from "./text.js";
 import { STATUS_TONE, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const BRANCH_ARROW = "←";
@@ -91,10 +91,10 @@ function QuietTag({ words }: { readonly words: string }) {
         foregroundStyle(colors.TEXT_MUTED),
         lineLimit(1),
         fixedSize(),
-        padding({ horizontal: SPACE.S1 }),
+        padding({ horizontal: 5, vertical: 1 }),
         background(
           colors.FILL_STRONG,
-          SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.S }),
+          SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.TAG }),
         ),
       ]}
     >
@@ -195,7 +195,7 @@ function OpenedLine({ opened, wraps }: { readonly opened: Opened; readonly wraps
         <Avatar name={by.name} picture={by.picture} kind={by.kind} size={face} />
       )}
       {by === undefined || !tagged ? null : (
-        <HStack spacing={SPACE.S1}>
+        <HStack spacing={SPACE.TIGHT}>
           <Text
             modifiers={[
               font({ textStyle: TYPE_ROLE.ROW_LINE }),
@@ -234,8 +234,8 @@ const FACE_BADGE_SCALE = 0.62;
 const FACE_DOT_SCALE = 0.44;
 const FACE_BADGE_GLYPH_SCALE = 0.62;
 
-const FACE_BADGE_OUT = MARK_SIZE.BADGE_OUT;
-const FACE_BADGE_RING = MARK_SIZE.BADGE_RING;
+const FACE_BADGE_OUT = 3;
+const FACE_BADGE_RING = 2;
 
 function ReviewerFace({
   reviewer,
@@ -388,14 +388,14 @@ export function PullRequestHead({
   return (
     <VStack
       alignment="leading"
-      spacing={SPACE_OFF_GRID.S2_5}
+      spacing={SPACE.ROW}
       modifiers={[
         listRowBackground("clear"),
         listRowSeparator("hidden"),
         listRowInsets({
           leading: inset.lead,
           trailing: inset.margin,
-          top: SPACE.S1,
+          top: SPACE.TIGHT,
           bottom: 0,
         }),
         ...(placeholder === undefined
@@ -422,11 +422,11 @@ export function PullRequestHead({
         </Text>
       </Text>
       {large ? (
-        <VStack alignment="leading" spacing={SPACE_OFF_GRID.S1_5}>
+        <VStack alignment="leading" spacing={SPACE.TIGHT + 2}>
           {chips}
         </VStack>
       ) : (
-        <HStack spacing={SPACE_OFF_GRID.S1_5}>{chips}</HStack>
+        <HStack spacing={SPACE.TIGHT + 2}>{chips}</HStack>
       )}
       {reviewers.length === 0 ? (
         opened === undefined ? null : (
@@ -438,38 +438,38 @@ export function PullRequestHead({
           <HeadReviewers reviewers={reviewers} />
         </>
       ) : (
-        <HStack spacing={SPACE_OFF_GRID.S2_5}>
+        <HStack spacing={SPACE.ROW}>
           <OpenedLine opened={opened} wraps={false} />
           <HeadReviewers reviewers={reviewers} />
         </HStack>
       )}
       {labels.length === 0 ? null : large ? (
-        <VStack alignment="leading" spacing={SPACE.S1}>
+        <VStack alignment="leading" spacing={SPACE.TIGHT}>
           {labelChips}
         </VStack>
       ) : (
         <ScrollView axes="horizontal" showsIndicators={false}>
-          <HStack spacing={SPACE.S1}>{labelChips}</HStack>
+          <HStack spacing={SPACE.TIGHT}>{labelChips}</HStack>
         </ScrollView>
       )}
       {pickers.length === 0 ? null : large ? (
-        <VStack alignment="leading" spacing={SPACE_OFF_GRID.S1_5}>
+        <VStack alignment="leading" spacing={SPACE.TIGHT + 2}>
           {pickerChips}
         </VStack>
       ) : (
-        <HStack spacing={SPACE_OFF_GRID.S1_5}>{pickerChips}</HStack>
+        <HStack spacing={SPACE.TIGHT + 2}>{pickerChips}</HStack>
       )}
       {branches === undefined && reading ? (
-        <HStack spacing={SPACE_OFF_GRID.S1_5} modifiers={[redacted(), accessibilityHidden()]}>
+        <HStack spacing={SPACE.TIGHT + 2} modifiers={[redacted(), accessibilityHidden()]}>
           <Branch name={PULL_REQUEST_SKELETON.BRANCHES.base} wraps={false} />
           {arrow}
           <Branch name={PULL_REQUEST_SKELETON.BRANCHES.head} wraps={false} />
         </HStack>
       ) : null}
       {branches === undefined ? null : large ? (
-        <VStack alignment="leading" spacing={SPACE.S1}>
+        <VStack alignment="leading" spacing={SPACE.TIGHT}>
           <Branch name={branches.base} wraps />
-          <HStack spacing={SPACE_OFF_GRID.S1_5}>
+          <HStack spacing={SPACE.TIGHT + 2}>
             {arrow}
             <Branch name={branches.head} wraps />
           </HStack>
@@ -478,7 +478,7 @@ export function PullRequestHead({
           )}
         </VStack>
       ) : (
-        <HStack spacing={SPACE_OFF_GRID.S1_5}>
+        <HStack spacing={SPACE.TIGHT + 2}>
           <Branch name={branches.base} wraps={false} />
           {arrow}
           <Branch name={branches.head} wraps={false} />
@@ -667,14 +667,14 @@ export function WriteNoteRow({
   return (
     <HStack
       alignment="top"
-      spacing={SPACE_OFF_GRID.S2_5}
+      spacing={SPACE.ROW}
       modifiers={[
         listRowBackground("clear"),
         listRowInsets({
           leading: inset.lead,
           trailing: inset.margin,
-          top: SPACE.S1,
-          bottom: SPACE.S1,
+          top: SPACE.TIGHT,
+          bottom: SPACE.TIGHT,
         }),
       ]}
     >
@@ -684,7 +684,7 @@ export function WriteNoteRow({
         textStyle={TYPE_ROLE.ROW_LINE}
         hidden
       />
-      <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
+      <VStack alignment="leading" spacing={2}>
         <Text
           modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
         >
@@ -748,8 +748,8 @@ export function MergeActRow({
     listRowInsets({
       leading: inset.lead,
       trailing: inset.margin,
-      top: SPACE.S1,
-      bottom: SPACE.S1,
+      top: SPACE.TIGHT,
+      bottom: SPACE.TIGHT,
     }),
   ];
 

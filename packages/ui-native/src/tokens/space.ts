@@ -1,4 +1,12 @@
 export const SPACE = {
+  TIGHT: 4,
+  ROW: 10,
+  EDGE: 16,
+  PAGE: 20,
+  SECTION: 22,
+  MESSAGE: 28,
+  CARD: 16,
+  CHIP: 8,
   S1: 4,
   S2: 8,
   S3: 12,
@@ -22,6 +30,12 @@ export const SPACE_OFF_GRID = {
 } as const;
 
 export const RADIUS = {
+  CARD: 14,
+  TAG: 6,
+  SIDEBAR_ROW: 10,
+  BLOCK: 8,
+  BADGE: 4,
+  TILE: 12,
   S: 6,
   M: 10,
   L: 14,
@@ -186,3 +200,5 @@ export const LEAD_COLUMN = {
 } as const;
 
 export type LeadColumn = (typeof LEAD_COLUMN)[keyof typeof LEAD_COLUMN];
+
+export const BAR_HEIGHT = 48;

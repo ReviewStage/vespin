@@ -13,7 +13,7 @@ import { font } from "./font.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const SHEET_FRACTION = 0.25;
@@ -54,13 +54,9 @@ export function ReactionSheet({
           <Scroll bar={SCROLL_BAR.APART}>
             <VStack
               alignment="leading"
-              spacing={SPACE.S1}
+              spacing={SPACE.TIGHT}
               modifiers={[
-                padding({
-                  horizontal: SPACE.S5,
-                  top: SPACE_OFF_GRID.S7_5,
-                  bottom: SPACE_OFF_GRID.S2_5,
-                }),
+                padding({ horizontal: SPACE.PAGE, top: SPACE.PAGE + SPACE.ROW, bottom: SPACE.ROW }),
                 frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "topLeading" }),
               ]}
             >

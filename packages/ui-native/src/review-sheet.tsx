@@ -16,7 +16,7 @@ import { font } from "./font.js";
 import { ProblemLine } from "./problem-line.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { RADIUS, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { RADIUS, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const REVIEW_SHEET_WORDS = { CANCEL: "Cancel" } as const;
@@ -66,13 +66,9 @@ export function ReviewSheet({
         >
           <VStack
             alignment="leading"
-            spacing={SPACE_OFF_GRID.S3_5}
+            spacing={SPACE.ROW + SPACE.TIGHT}
             modifiers={[
-              padding({
-                horizontal: SPACE.S5,
-                top: SPACE_OFF_GRID.S7_5,
-                bottom: SPACE_OFF_GRID.S2_5,
-              }),
+              padding({ horizontal: SPACE.PAGE, top: SPACE.PAGE + SPACE.ROW, bottom: SPACE.ROW }),
               frame({
                 maxWidth: Number.POSITIVE_INFINITY,
                 maxHeight: Number.POSITIVE_INFINITY,
@@ -80,7 +76,7 @@ export function ReviewSheet({
               }),
             ]}
           >
-            <VStack alignment="leading" spacing={SPACE.S1}>
+            <VStack alignment="leading" spacing={SPACE.TIGHT}>
               <Text
                 modifiers={[
                   font({ textStyle: TYPE_ROLE.PAGE_HEADING, weight: "semibold" }),
@@ -107,15 +103,15 @@ export function ReviewSheet({
                 textFieldStyle("plain"),
                 font({ textStyle: TYPE_ROLE.ROW_TITLE }),
                 foregroundStyle(colors.TEXT),
-                padding({ all: SPACE.S3 }),
+                padding({ all: SPACE.ROW + SPACE.TIGHT / 2 }),
                 background(
                   colors.GROUPED,
-                  SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.L }),
+                  SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.CARD }),
                 ),
               ]}
             />
             {note === undefined ? null : <ProblemLine text={note} />}
-            <VStack spacing={SPACE.S1}>
+            <VStack spacing={SPACE.TIGHT}>
               <Button
                 label={send}
                 size={BUTTON_SIZE.LARGE}

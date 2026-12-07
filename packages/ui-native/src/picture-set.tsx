@@ -4,7 +4,7 @@ import { MEDIA_BOUNDS, type MediaSize } from "./media-frame.js";
 import type { PictureRef } from "./picture-source.js";
 import { SPACE } from "./tokens/space.js";
 
-const TILE_GAP = SPACE.S1;
+const TILE_GAP = SPACE.TIGHT;
 
 const TILE_SIDE = (MEDIA_BOUNDS.WIDTH - TILE_GAP) / 2;
 
