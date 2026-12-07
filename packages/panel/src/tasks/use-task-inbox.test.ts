@@ -143,7 +143,7 @@ async function answeredReply() {
   await settle();
   assert.deepEqual(drawn().at(-1), WORDS, "the reply stands as the service answered it");
 
-  return { reads, drawn, landed };
+  return { reads, drawn, landed, inbox: () => control ?? assert.fail("the card read its inbox") };
 }
 
 test("a reply the service took stays on its thread, once, while the account's feed moves before it holds the reply, as the feed's card reads it", async () => {
@@ -164,6 +164,20 @@ test("a reply the service took stays on its thread, once, while the account's fe
     [ITEM.thread?.[0]?.text, WORDS],
     "once the feed holds it, it stands once",
   );
+});
+
+test("a reply the service took stays drawn on its item as another read still carries it without the reply, until the feed holds it", async () => {
+  const { reads, inbox, landed } = await answeredReply();
+
+  const shown = (item: InboxItem) =>
+    pendingRepliesOn(inbox().pendingReplies, item).map((reply) => reply.text);
+
+  assert.deepEqual(shown(ITEM), [WORDS], "the reply stands over a read that has yet to hold it");
+
+  act(() => reads.deliverItems(feedOf(landed)));
+  await settle();
+  assert.deepEqual(shown(landed), [], "once the feed holds it, it stands only as the feed's");
+  assert.deepEqual(shown(ITEM), [], "and it is let go of, so no stale read draws it again");
 });
 
 test("a reply the service took is not drawn again on its item once the item left the feed and came back with its thread past the reply", async () => {
