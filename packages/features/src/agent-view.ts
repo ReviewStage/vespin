@@ -245,6 +245,7 @@ const AGENT_MESSAGE_CALLS = {
     agent: messagesContract.agent,
     agentWorker: messagesContract.agentWorker,
     send: messagesContract.send,
+    chatSend: messagesContract.chatSend,
     queue: messagesContract.queue,
     agentNewest: messagesContract.agentNewest,
     agentWorkerNewest: messagesContract.agentWorkerNewest,

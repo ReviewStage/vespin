@@ -46,6 +46,7 @@ import { readEither } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 import { unparsedWire } from "../core.js";
 import { afterResponse } from "../http/after-response.js";
+import { ownRowOfClientId } from "../http/client-id.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -280,6 +281,13 @@ const chatMessageIdOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   return landed.value.id;
 });
 
+const ownChatMessageOf = (userId: string, agentId: string, id: string) =>
+  ownRowOfClientId(
+    hostedStoreOrUnavailable(readManagerChatMessage(userId, agentId, id)),
+    (message) =>
+      message.authorKind === MANAGER_CHAT_AUTHOR.PERSON && message.authorUserId === userId,
+  );
+
 const mirroredReply = (userId: string, agent: Agent, threadRoot: string, text: string) =>
   Effect.gen(function* () {
     const names = yield* readAccountNames([userId]);
@@ -414,9 +422,18 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(tooLongMiddleware)
       .chatSend.effect(function* ({ input, context }) {
         const { agent } = yield* reachedAgent(context.userId, input.params.id);
-        const { retry, threadRoot, broadcast: _broadcast, ...words } = input.body;
+        const { id, retry, threadRoot, broadcast: _broadcast, ...words } = input.body;
         const sender = { kind: MESSAGE_SENDER.MEMBER, userId: context.userId } as const;
-        const chat = yield* chatOfLine(context.userId, agent, { sender }, threadRoot);
+
+        if (id !== undefined) {
+          const own = yield* ownChatMessageOf(context.userId, agent.id, id);
+
+          if (Option.isSome(own)) {
+            return { agent: yield* summaryOf(context.userId, agent), messageId: own.value.id };
+          }
+        }
+
+        const chat = yield* chatOfLine(context.userId, agent, { sender }, threadRoot, id);
 
         if (chat === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 

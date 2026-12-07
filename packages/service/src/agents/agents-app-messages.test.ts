@@ -737,6 +737,72 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
+    "a Manager chat message a member names its own id lands under it once however often it is sent; a teammate naming that id is refused as taken and an account outside the workspace finds nothing, neither one reading or changing the member's words",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+
+        const { owner, other, task, agent, ask } = yield* messagedAgent(agentSessions, {
+          running: false,
+        });
+
+        yield* (yield* Database)
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        const id = randomUUID();
+
+        const sendAs = (userId: string, text: string) =>
+          ask(
+            request(AGENT_CHAT_MESSAGES, userId, {
+              method: "POST",
+              id: agent.id,
+              body: { id, text, clientKey: randomUUID() },
+            }),
+          );
+
+        const landedId = (text: string) =>
+          Effect.map(
+            sendAs(owner, text),
+            (answered) =>
+              readAnswer(agentChatSendAnswerSchema, HOSTED_HTTP_STATUS.ACCEPTED, answered)
+                .messageId,
+          );
+
+        const handed = agentSessions.sent.length;
+        const landed = [yield* landedId("Cut the release."), yield* landedId("Cut it now.")];
+
+        assert.deepEqual(landed, [id, id]);
+        assert.equal(agentSessions.sent.length, handed + 1, "the retry hands the harness nothing");
+
+        assert.deepEqual(
+          yield* sendAs(other, "Hold the release."),
+          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+        );
+        yield* joinWorkspace(task.workspaceId, other);
+        assert.deepEqual(
+          yield* sendAs(other, "Hold the release."),
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ID_TAKEN),
+        );
+        assert.equal(
+          agentSessions.sent.length,
+          handed + 1,
+          "the teammate's words reach no harness",
+        );
+
+        assert.deepEqual(
+          (yield* readManagerChatPage(owner, agent.id, { limit: 10 })).map((message) => [
+            message.id,
+            message.authorUserId,
+            message.text,
+          ]),
+          [[id, owner, "Cut the release."]],
+        );
+      }),
+  );
+
+  it.effect(
     "a member's reminder on a thread of a Manager's chat stands on their own mark of it, on a message of that thread alone; an account outside the workspace sets none",
     () =>
       Effect.gen(function* () {
