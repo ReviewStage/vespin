@@ -10,12 +10,7 @@ import { useRef, useSyncExternalStore } from "react";
 import type { AutomationsRoute } from "../automations-route.js";
 import { liveStepTitle, type NamedStep } from "../history-titles.js";
 import type { InboxRoute } from "../inbox-route.js";
-import {
-  inboxItemsQuery,
-  managerChatQuery,
-  managerChatThreadQuery,
-  workspaceMembersQuery,
-} from "../live-reads.js";
+import { inboxItemsQuery, workspaceMembersQuery } from "../live-reads.js";
 import { type RouteAccess, useRouteAccess } from "../route-gates.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
@@ -672,14 +667,6 @@ export function useStepNames(input: {
     return item === undefined ? undefined : cardTitle(item.title, links);
   };
 
-  const threadTitle = (agentId: string, root: string) => {
-    const chat = queryClient.getQueryData(managerChatQuery(agentId).queryKey);
-    const thread = queryClient.getQueryData(managerChatThreadQuery(agentId, root).queryKey);
-    const said = chat?.messages.find((each) => each.id === root) ?? thread?.root;
-
-    return said === undefined ? undefined : cardTitle(said.text, links);
-  };
-
   const itemTask = (itemId: string) => {
     const chosen = inbox.choiceOf(itemId);
 
@@ -704,7 +691,7 @@ export function useStepNames(input: {
   };
 
   const { typedNames, activeTaskId, agents, pages } = tasks;
-  const naming = { typedNames, activeTaskId, agents, pages, rows, itemTitle, threadTitle };
+  const naming = { typedNames, activeTaskId, agents, pages, rows, itemTitle };
 
   return (to: Place) => liveStepTitle(routedNamed(to), titleOf(to), naming, members);
 }
