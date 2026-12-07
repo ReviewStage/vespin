@@ -647,10 +647,14 @@ export function chatThreadSummaryReplies<Item extends Pick<InboxItem, "key">>(
     repliers.push(replier);
   }
 
-  const latest = [...(summary.lastAt === null ? [] : [summary.lastAt]), ...times];
+  const withdrawn = asks.flatMap(({ quiet }) =>
+    (quiet ?? []).flatMap((event) => (event.note === undefined ? [] : [event.at])),
+  );
+
+  const latest = [...(summary.lastAt === null ? [] : [summary.lastAt]), ...times, ...withdrawn];
 
   return {
-    count: summary.count + lines.length,
+    count: summary.count + lines.length + withdrawn.length,
     lastAt: latest.length === 0 ? undefined : Math.max(...latest),
     repliers,
   };

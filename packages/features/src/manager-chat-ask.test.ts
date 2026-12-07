@@ -16,6 +16,7 @@ import {
   chatThreadAsk,
   chatThreadLines,
   chatThreadLinesWithQuiet,
+  chatThreadSummaryReplies,
 } from "./manager-chat-ask.js";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
 
@@ -124,52 +125,54 @@ describe("a member's chat row on a Manager's ask", () => {
   });
 });
 
+const REASON = "Found the answer in the runbook.";
+
+const WITHDRAWN_ASK: InboxMessage = {
+  ...ASK,
+  ask: {
+    type: INBOX_ASK.DECIDE,
+    options: [{ label: "Merge now" }, { label: "Wait" }],
+    status: INBOX_ASK_STATUS.WITHDRAWN,
+    withdrawnReason: REASON,
+    withdrawnAt: 3_000,
+  },
+};
+
+const WITHDRAW_NOTE: InboxMessage = {
+  id: "0b0e0f0a-0000-4000-8000-000000000003",
+  author: INBOX_MESSAGE_AUTHOR.AGENT,
+  text: REASON,
+  createdAt: 3_000,
+};
+
+const WITHDRAWN_ITEM: Omit<InboxItem, "thread"> = {
+  id: "8a2f6c1e-3b4d-4e5f-9a6b-7c8d9e0f1a2b",
+  agentId: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+  key: ASK_ROW,
+  revision: 1,
+  version: 1,
+  title: "Merge #128",
+  needsReply: true,
+  status: INBOX_STATUS.CLOSED,
+  startedBy: ADA,
+  postedAt: 1_000,
+  updatedAt: 3_000,
+};
+
+const WITHDRAWN = chatThreadAsk(WITHDRAWN_ITEM, [WITHDRAWN_ASK, WITHDRAW_NOTE]);
+
 describe("an agent's withdraw of its ask in a Manager's chat", () => {
   it("draws the agent's own chat row stamped as the withdraw, with no quiet line beside it", () => {
-    const reason = "Found the answer in the runbook.";
-
-    const withdrawn: InboxMessage = {
-      ...ASK,
-      ask: {
-        type: INBOX_ASK.DECIDE,
-        options: [{ label: "Merge now" }, { label: "Wait" }],
-        status: INBOX_ASK_STATUS.WITHDRAWN,
-        withdrawnReason: reason,
-        withdrawnAt: 3_000,
-      },
-    };
-
-    const note: InboxMessage = {
-      id: "0b0e0f0a-0000-4000-8000-000000000003",
-      author: INBOX_MESSAGE_AUTHOR.AGENT,
-      text: reason,
-      createdAt: 3_000,
-    };
-
-    const item: Omit<InboxItem, "thread"> = {
-      id: "8a2f6c1e-3b4d-4e5f-9a6b-7c8d9e0f1a2b",
-      agentId: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
-      key: ASK_ROW,
-      revision: 1,
-      version: 1,
-      title: "Merge #128",
-      needsReply: true,
-      status: INBOX_STATUS.CLOSED,
-      startedBy: ADA,
-      postedAt: 1_000,
-      updatedAt: 3_000,
-    };
-
     const root = chatRow(ASK_ROW, { createdAt: 500 });
 
     const row = chatRow("c41d7a20", {
-      text: reason,
+      text: REASON,
       threadRoot: ASK_ROW,
-      inboxMessageId: note.id,
+      inboxMessageId: WITHDRAW_NOTE.id,
       createdAt: 3_000,
     });
 
-    const lines = chatThreadLinesWithQuiet([root, row], [chatThreadAsk(item, [withdrawn, note])]);
+    const lines = chatThreadLinesWithQuiet([root, row], [WITHDRAWN]);
 
     expect(
       lines.map((line) =>
@@ -178,5 +181,14 @@ describe("an agent's withdraw of its ask in a Manager's chat", () => {
           : line.kind,
       ),
     ).toEqual([undefined, "Withdrew this ask"]);
+  });
+
+  it("counts the withdraw among the thread's replies where the summary leaves its row out", () => {
+    const summary = { count: 2, lastAt: 2_000, repliers: [], asked: [] };
+
+    expect(chatThreadSummaryReplies(summary, [WITHDRAWN])).toMatchObject({
+      count: 3,
+      lastAt: 3_000,
+    });
   });
 });
