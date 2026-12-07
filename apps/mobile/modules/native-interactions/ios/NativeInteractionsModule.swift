@@ -1042,7 +1042,9 @@ private final class KeepsPlaceView: UIView {
     var responder: UIResponder? = next
     while let current = responder {
       if let controller = current as? UIViewController, controller.parent is UINavigationController {
-        return controller.transitionCoordinator
+        guard let coordinator = controller.transitionCoordinator else { return nil }
+        let moving = [UITransitionContextViewControllerKey.from, .to].map { coordinator.viewController(forKey: $0) }
+        return moving.contains { $0 === controller } ? coordinator : nil
       }
       responder = current.next
     }
