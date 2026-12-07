@@ -34,6 +34,7 @@ const threadPushSchema = EffectSchema.Struct({
   messageId: idSchema,
   agentId: idSchema,
   taskId: EffectSchema.optionalKey(idSchema),
+  workspaceId: EffectSchema.optionalKey(idSchema),
   revision: EffectSchema.Int,
   ask: EffectSchema.optionalKey(EffectSchema.String),
   options: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),

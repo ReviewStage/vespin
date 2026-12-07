@@ -1076,7 +1076,12 @@ function postReady(
     const { taskId } = agent;
     yield* afterResponse(
       "a thread's push",
-      pushThreadPost({ item, asked: ready.post.ask !== undefined, taskId }),
+      pushThreadPost({
+        item,
+        asked: ready.post.ask !== undefined,
+        taskId,
+        workspaceId: agent.organizationId,
+      }),
     );
 
     yield* Effect.forEach(
