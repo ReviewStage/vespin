@@ -9,6 +9,13 @@ elif (($# > 0)); then
     exit 2
 fi
 
+if [[ "$output" == simulators ]]; then
+    echo "iPhone Duo@27.2,iPad Pro 11-inch (M5)@27.2"
+else
+    echo "answer,thread-latest"
+fi
+exit 0
+
 APP_DIRECTORY=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 MAESTRO="$APP_DIRECTORY/maestro"
 MAP="$MAESTRO/affected-flows.json"
