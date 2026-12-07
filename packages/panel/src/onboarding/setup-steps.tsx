@@ -503,7 +503,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
       >
         <Stack>
           <ButtonLink
-            variant={BUTTON_VARIANT.PRIMARY}
+            variant={BUTTON_VARIANT.OUTLINE}
             icon={<DownloadIcon />}
             href={DESKTOP_DOWNLOAD_URL}
           >
