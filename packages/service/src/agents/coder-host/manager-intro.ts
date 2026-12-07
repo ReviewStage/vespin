@@ -33,25 +33,28 @@ function introName(agent: Pick<Agent, "managerRole" | "title">): string {
   return title === "" ? INTRO_NAME.UNTITLED : title;
 }
 
+function kickoffScript(name: string, instructed: boolean, maker: ManagerMaker): string[] {
+  const greeting = `Hi, I'm ${name}.`;
+  const charge = "I'll be in charge of {one line on what your instructions have you own}.";
+
+  if (maker === MANAGER_MAKER.MANAGER) return instructed ? [greeting, charge] : [greeting];
+
+  if (!instructed) return [greeting, "What do you want me to be in charge of?"];
+
+  return [
+    greeting,
+    charge,
+    "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
+  ];
+}
+
 function managerKickoff(
   agent: Pick<Agent, "managerRole" | "title" | "instructions">,
   maker: ManagerMaker,
 ): string {
-  const name = introName(agent);
   const instructed = (agent.instructions?.trim() ?? "") !== "";
   const asksToStart = instructed && maker === MANAGER_MAKER.MEMBER;
-  const greeting = `Hi, I'm ${name}.`;
-  const charge = "I'll be in charge of {one line on what your instructions have you own}.";
-
-  const script = asksToStart
-    ? [
-        greeting,
-        charge,
-        "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
-      ]
-    : instructed
-      ? [greeting, charge]
-      : [greeting, "What do you want me to be in charge of?"];
+  const script = kickoffScript(introName(agent), instructed, maker);
 
   const closing = asksToStart
     ? `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order. Send the first two with no ask, and the last with a decide ask whose options are its three suggestions, recommending none.`
