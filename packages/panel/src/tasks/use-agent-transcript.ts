@@ -24,7 +24,7 @@ import {
 } from "@repo/features/agent-wire";
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
 import { OLDER_READ, olderAskedHere, olderAskHeldOff } from "@repo/features/older-reads";
-import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
+import { SURFACE_FAMILY, type SurfaceKind } from "@repo/features/surface-open";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppTranscript,
@@ -209,10 +209,11 @@ function useKeyed<Entry, Value>(
 export function useAgentTranscript(input: {
   transcript: AgentTranscriptKey;
   shown: boolean;
+  timesOpen?: SurfaceKind | undefined;
   older?: TranscriptOlderReader | undefined;
   onStatus?: ((agentId: string, run: AgentRun) => void) | undefined;
 }): AgentTranscriptControl {
-  const { transcript, shown, onStatus } = input;
+  const { transcript, shown, timesOpen, onStatus } = input;
   const read = useHeld({ ...transcriptQuery(transcript), enabled: shown });
   const held = heldValue(read);
   const { mutate: retry } = useMutation(transcriptRetryMutation());
@@ -242,12 +243,15 @@ export function useAgentTranscript(input: {
       return {
         startedAt: Date.now(),
         held: drawsSome(standing),
-        opening: beginSurfaceOpen({
-          family: SURFACE_FAMILY.TRANSCRIPTS,
-          kind: SURFACE_KIND.TRANSCRIPT,
-          heldSome: drawsSome(standing),
-          heldNewest: drawsNewest(standing),
-        }),
+        opening:
+          timesOpen === undefined
+            ? undefined
+            : beginSurfaceOpen({
+                family: SURFACE_FAMILY.TRANSCRIPTS,
+                kind: timesOpen,
+                heldSome: drawsSome(standing),
+                heldNewest: drawsNewest(standing),
+              }),
         painted: false,
         caughtUp: false,
         openDrawn: false,
@@ -262,7 +266,7 @@ export function useAgentTranscript(input: {
 
       if (timing.current === timed) timing.current = undefined;
     };
-  }, [shown, agentId, callId]);
+  }, [shown, agentId, callId, timesOpen]);
 
   useEffect(() => {
     const timed = timing.current;
@@ -286,7 +290,7 @@ export function useAgentTranscript(input: {
     if (timed?.opening === undefined || timed.openDrawn || !drawsNewest(held)) return;
     timed.openDrawn = true;
     endSurfaceOpen(timed.opening, held.messages.length);
-  }, [held]);
+  }, [held, shown, agentId, callId, timesOpen]);
 
   useEffect(() => {
     if (shown && word !== undefined) latest.current.onStatus?.(agentId, word);

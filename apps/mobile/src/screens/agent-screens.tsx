@@ -256,6 +256,11 @@ import { openedVersion, PageScreen } from "./page-screens.js";
 
 const MEDIA_REACH = 5;
 
+const TRANSCRIPT_OPEN = {
+  family: SURFACE_FAMILY.TRANSCRIPTS,
+  kind: SURFACE_KIND.TRANSCRIPT,
+} as const;
+
 const UNLISTED_AGENT = "Agent";
 
 const TRANSCRIPT_WORDS = {
@@ -862,17 +867,18 @@ const AgentConversation = memo(function AgentConversation({
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
   const transcript = held?.rows;
 
+  const timesTranscript = shown !== undefined && shown.kind !== AGENT_KIND.MANAGER;
+
   const surfaceOpenDrawn = useSurfaceOpenSpan(
     id,
     {
-      family: SURFACE_FAMILY.TRANSCRIPTS,
-      kind: SURFACE_KIND.TRANSCRIPT,
       heldSome: (transcript?.messages.length ?? 0) > 0 || (transcript?.pages ?? 0) > 0,
       heldNewest: transcript?.word?.caughtUp === true,
     },
-    shown?.kind === AGENT_KIND.MANAGER
-      ? undefined
-      : { newest: transcript?.word?.caughtUp === true, rows: transcript?.messages.length ?? 0 },
+    timesTranscript ? TRANSCRIPT_OPEN : undefined,
+    timesTranscript
+      ? { newest: transcript?.word?.caughtUp === true, rows: transcript?.messages.length ?? 0 }
+      : undefined,
   );
 
   const transcriptDrawn = useCallback(() => {

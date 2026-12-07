@@ -17,6 +17,16 @@ interface SurfaceOpening {
   readonly cold: boolean;
 }
 
+type SurfaceHeld = Pick<SurfaceOpenStart, "heldSome" | "heldNewest">;
+
+type SurfaceTimed = Pick<SurfaceOpenStart, "family" | "kind">;
+
+interface OpenSnapshot {
+  readonly of: string;
+  readonly held: SurfaceHeld;
+  readonly startedAt: number;
+}
+
 interface FirstDraw {
   readonly at: number;
   readonly newest: boolean;
@@ -44,41 +54,44 @@ function pressedAt(renderedAt: number): number {
   return lastPressInBetween(from, pickedAt) ?? lastTouchBetween(from, pickedAt) ?? pickedAt;
 }
 
-function beganOpening(start: SurfaceOpenStart | undefined): SurfaceOpening | undefined {
-  if (start === undefined) return undefined;
-  const renderedAt = performance.now();
-
-  return { start, startedAt: pressedAt(renderedAt), cold: isCold(start.kind) };
+function snapshotOf(of: string, held: SurfaceHeld): OpenSnapshot {
+  return { of, held, startedAt: pressedAt(performance.now()) };
 }
 
 export function useSurfaceOpenSpan(
   of: string,
-  start: SurfaceOpenStart | undefined,
+  held: SurfaceHeld,
+  timed: SurfaceTimed | undefined,
   draw: SurfaceOpenDraw | undefined,
 ): () => void {
-  const [opened, setOpened] = useState(() => ({ of, opening: beganOpening(start) }));
-
+  const [snapshot, setSnapshot] = useState(() => snapshotOf(of, held));
   const [drawn, setDrawn] = useState<FirstDraw | undefined>(undefined);
+  const [opening, setOpening] = useState<SurfaceOpening | undefined>(undefined);
 
-  if (opened.of !== of) {
-    setOpened({ of, opening: beganOpening(start) });
+  if (snapshot.of !== of) {
+    setSnapshot(snapshotOf(of, held));
     setDrawn(undefined);
+    setOpening(undefined);
   }
 
   const drawNow = useRef(draw);
   const ended = useRef<SurfaceOpening | undefined>(undefined);
 
   useLayoutEffect(() => {
-    lastOpenAt = Math.max(lastOpenAt, performance.now());
-  }, [opened]);
-
-  useLayoutEffect(() => {
     drawNow.current = draw;
   }, [draw]);
 
   useEffect(() => {
-    const { opening } = opened;
+    if (timed === undefined || opening !== undefined) return;
+    lastOpenAt = Math.max(lastOpenAt, performance.now());
+    setOpening({
+      start: { ...timed, ...snapshot.held },
+      startedAt: snapshot.startedAt,
+      cold: isCold(timed.kind),
+    });
+  }, [timed, opening, snapshot]);
 
+  useEffect(() => {
     if (opening === undefined || ended.current === opening || drawn === undefined) return;
 
     if (draw === undefined || !draw.newest) return;
@@ -102,7 +115,7 @@ export function useSurfaceOpenSpan(
     }
 
     requestAnimationFrame(() => end(performance.now()));
-  }, [opened, drawn, draw]);
+  }, [opening, drawn, draw]);
 
   return useCallback(() => {
     setDrawn((was) => was ?? { at: performance.now(), newest: drawNow.current?.newest === true });
