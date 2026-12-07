@@ -287,7 +287,7 @@ patchedDependencies:
     hash: bbe9e8f9bb3faf639cef86aa99fb444f851027a5a8799644bb29866b1734a253
     path: patches/@shopify__flash-list@2.3.2.patch
   '@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.5':
-    hash: 049ac941ee513fb856b2f86e7b0980252b2f19ba42d037dd9434537eba98538c
+    hash: c3cf6c95819341cd7d426cf9e7437ffec40ff9516c1ef345279d986910284bac
     path: patches/@tanstack__db-sqlite-persistence-core@1.0.0-rc.1.5.patch
   '@tanstack/db@1.0.0-rc.1.5':
     hash: aedfc14cba2dc65a1d37d22cadf0cf3e6c487dd23050853daeda2e8677d40c3f
@@ -1338,7 +1338,7 @@ importers:
         version: 1.0.0-rc.1.5(patch_hash=aedfc14cba2dc65a1d37d22cadf0cf3e6c487dd23050853daeda2e8677d40c3f)(typescript@7.0.2)
       '@tanstack/db-sqlite-persistence-core':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=049ac941ee513fb856b2f86e7b0980252b2f19ba42d037dd9434537eba98538c)(typescript@7.0.2)
+        version: 1.0.0-rc.1.5(patch_hash=c3cf6c95819341cd7d426cf9e7437ffec40ff9516c1ef345279d986910284bac)(typescript@7.0.2)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -1777,7 +1777,7 @@ importers:
         version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
       '@tanstack/db-sqlite-persistence-core':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=049ac941ee513fb856b2f86e7b0980252b2f19ba42d037dd9434537eba98538c)(typescript@7.0.2)
+        version: 1.0.0-rc.1.5(patch_hash=c3cf6c95819341cd7d426cf9e7437ffec40ff9516c1ef345279d986910284bac)(typescript@7.0.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -15678,7 +15678,7 @@ snapshots:
       fractional-indexing: 3.4.0
       typescript: 7.0.2
 
-  '@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.5(patch_hash=049ac941ee513fb856b2f86e7b0980252b2f19ba42d037dd9434537eba98538c)(typescript@7.0.2)':
+  '@tanstack/db-sqlite-persistence-core@1.0.0-rc.1.5(patch_hash=c3cf6c95819341cd7d426cf9e7437ffec40ff9516c1ef345279d986910284bac)(typescript@7.0.2)':
     dependencies:
       '@standard-schema/spec': 1.1.0
       '@tanstack/db': 1.0.0-rc.1.5(patch_hash=aedfc14cba2dc65a1d37d22cadf0cf3e6c487dd23050853daeda2e8677d40c3f)(typescript@7.0.2)
@@ -15693,7 +15693,7 @@ snapshots:
 
   '@tanstack/expo-db-sqlite-persistence@1.0.0-rc.1.5(expo-sqlite@58.0.17)(typescript@7.0.2)':
     dependencies:
-      '@tanstack/db-sqlite-persistence-core': 1.0.0-rc.1.5(patch_hash=049ac941ee513fb856b2f86e7b0980252b2f19ba42d037dd9434537eba98538c)(typescript@7.0.2)
+      '@tanstack/db-sqlite-persistence-core': 1.0.0-rc.1.5(patch_hash=c3cf6c95819341cd7d426cf9e7437ffec40ff9516c1ef345279d986910284bac)(typescript@7.0.2)
       expo-sqlite: 58.0.17(expo@58.0.23)(react-native@0.88.1)(react@19.3.0)
       typescript: 7.0.2
 

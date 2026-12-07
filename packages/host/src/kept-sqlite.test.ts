@@ -54,36 +54,43 @@ const RANKED_KINDS = [
     kind: { name: "numbers", version: 1 },
     rows: ranked([5, 3, null, 3, 9, undefined, 1.5, 3, -2, 7, null, 12, 0, 3, 8]),
     pushed: true,
+    equals: [3, 1.5, 42],
   },
   {
     kind: { name: "texts", version: 1 },
     rows: ranked(["pear", "Apple", "apple", null, "😀 pin", "zeta", "apple", "Äpfel", "b", "a b"]),
     pushed: true,
+    equals: [],
   },
   {
     kind: { name: "mixed", version: 1 },
     rows: ranked([3, "3", 10, "10", null, 2, "b", 1]),
     pushed: false,
+    equals: [3],
   },
   {
     kind: { name: "unsafe-integers", version: 1 },
     rows: ranked([1, 2 ** 60 + 256, 5, 2 ** 60, null, 3]),
     pushed: false,
+    equals: [5],
   },
   {
     kind: { name: "after-nul", version: 1 },
     rows: ranked(["a\u0000\uE000", "a\u0000😀", "b", null, "a"]),
     pushed: false,
+    equals: [],
   },
   {
     kind: { name: "lone-surrogates", version: 1 },
     rows: ranked(["\uDC00", "😀", "a", "\uD800x", "z"]),
     pushed: false,
+    equals: [],
   },
   {
     kind: { name: "orders-part", version: 1 },
     rows: ranked(["", "😀", "a", "�", "𝄞", "z", null, "m"]),
     pushed: false,
+    equals: [],
   },
 ] as const;
 
@@ -93,6 +100,43 @@ const WINDOWS = [
   { direction: "desc", nulls: "first", limit: 3, offset: 0 },
   { direction: "desc", nulls: "last", limit: 5, offset: 1 },
 ] as const;
+
+const RANK = new IR.PropRef(["rank"]);
+
+const EVERY_ROW = new IR.Value(true);
+
+function requestsFor(equals: readonly number[]) {
+  const windows = WINDOWS.map((window) => {
+    const orderBy = [
+      {
+        expression: RANK,
+        compareOptions: {
+          direction: window.direction,
+          nulls: window.nulls,
+          stringSort: "lexical" as const,
+        },
+      },
+    ];
+
+    return {
+      label: `${window.direction} ${window.nulls} ${window.offset}+${window.limit}`,
+      asked: { orderBy, limit: window.limit, offset: window.offset },
+      whole: { where: EVERY_ROW, orderBy, limit: window.limit, offset: window.offset },
+    };
+  });
+
+  const equalities = equals.map((value) => {
+    const where = new IR.Func("eq", [RANK, new IR.Value(value)]);
+
+    return {
+      label: `rank = ${value}`,
+      asked: { where },
+      whole: { where: new IR.Func("and", [where, EVERY_ROW]) },
+    };
+  });
+
+  return [...windows, ...equalities];
+}
 
 const opened = (file: string, budgetBytes: number) =>
   Effect.acquireRelease(
@@ -186,7 +230,7 @@ it.effect(
       const database = keptCollectionsOver(store);
       const answers = [];
 
-      for (const { kind, rows, pushed } of RANKED_KINDS) {
+      for (const { kind, rows, pushed, equals } of RANKED_KINDS) {
         const synced = yield* syncedCollection((row: Ranked) => row.id, database.keep(kind));
         synced.take(rows);
         yield* Effect.promise(() => synced.collection.stateWhenReady());
@@ -199,48 +243,19 @@ it.effect(
         const target = managedStorageTarget(claim.storageCollectionId, claim.claimId);
         const ctx = { cacheGenerationClaimId: claim.claimId };
 
-        for (const window of WINDOWS) {
-          const orderBy = [
-            {
-              expression: new IR.PropRef(["rank"]),
-              compareOptions: {
-                direction: window.direction,
-                nulls: window.nulls,
-                stringSort: "lexical" as const,
-              },
-            },
-          ];
-
+        for (const { label, asked, whole } of requestsFor(equals)) {
           read.rows = 0;
-
-          const windowed = yield* Effect.promise(() =>
-            store.adapter.loadSubset(
-              target,
-              { orderBy, limit: window.limit, offset: window.offset },
-              ctx,
-            ),
+          const answered = yield* Effect.promise(() =>
+            store.adapter.loadSubset(target, asked, ctx),
           );
-
-          const readForWindow = read.rows;
-
-          const whole = yield* Effect.promise(() =>
-            store.adapter.loadSubset(
-              target,
-              {
-                where: new IR.Value(true),
-                orderBy,
-                limit: window.limit,
-                offset: window.offset,
-              },
-              ctx,
-            ),
-          );
+          const readForAsk = read.rows;
+          const full = yield* Effect.promise(() => store.adapter.loadSubset(target, whole, ctx));
 
           answers.push({
             kind: kind.name,
-            ...window,
-            same: windowed.map((row) => row.key).join() === whole.map((row) => row.key).join(),
-            pushed: readForWindow < rows.size,
+            label,
+            same: answered.map((row) => row.key).join() === full.map((row) => row.key).join(),
+            pushed: readForAsk < rows.size,
           });
         }
 
