@@ -199,7 +199,7 @@ function useFootPlaces(keys: readonly string[], drawn: boolean) {
   const [feet] = useState<ShownFeet>(() => ({
     opening: true,
     frame: undefined,
-    veil: { frame: undefined, appeared: new Set(), lifts: new Set() },
+    veil: undefined,
     heights: new Map(),
     waiting: new Set(),
   }));
