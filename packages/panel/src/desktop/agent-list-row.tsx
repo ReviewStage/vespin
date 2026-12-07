@@ -29,6 +29,7 @@ import {
   type ListRowFold,
   type ListRowNest,
   type ListRowShortcut,
+  NotDeliveredMark,
   OneLine,
   RowHint,
   RowHintOptions,
@@ -50,6 +51,7 @@ import { useTaskListCollections, useTaskListRow } from "../task-list-collections
 import { RENAME_FAILED } from "../tasks/agent-model.js";
 import type { AgentSubject } from "../tasks/agent-ref.js";
 import { changesAddressOf, useChangesPeople } from "../tasks/changes-people.js";
+import { useFailedAgents } from "../tasks/failed-lines.js";
 import { useChatMarkedUnread } from "../tasks/manager-chat-looks.js";
 import { PullRequestCard, peopleOf } from "../tasks/pull-request-card.js";
 import { PullRequestChip } from "../tasks/pull-request-chip.js";
@@ -194,6 +196,7 @@ export function AgentListRow({
   const rowPlace = useRowPlace();
 
   const asked = machineAsksByAgent(useMachineAsks()).get(agent.id) ?? 0;
+  const sendFailed = useFailedAgents().includes(agent.id) && !current;
   const press = useRef<HTMLButtonElement | null>(null);
   const item = useRef<HTMLElement | null>(null);
   const { rename } = actions;
@@ -270,6 +273,8 @@ export function AgentListRow({
       </ReplayMask>
     );
 
+  const notDelivered = sendFailed ? <NotDeliveredMark /> : null;
+
   const runsOnMark = runsOn ? <RunsOnPlace agent={agent} devices={macs} /> : null;
 
   const endMark =
@@ -342,6 +347,7 @@ export function AgentListRow({
                 {waiting}
                 {working}
                 {pullRequestChip}
+                {notDelivered}
                 <ReplayMask>
                   {runsOnMark}
                   {endMark}
@@ -377,10 +383,13 @@ export function AgentListRow({
           [TASK_ROW_CELL.SUB_TASKS]: working,
           [TASK_ROW_CELL.PULL_REQUESTS]: pullRequestChip,
           [TASK_ROW_CELL.AGENTS]: (
-            <ReplayMask>
-              {runsOnMark}
-              {endMark}
-            </ReplayMask>
+            <>
+              {notDelivered}
+              <ReplayMask>
+                {runsOnMark}
+                {endMark}
+              </ReplayMask>
+            </>
           ),
           [TASK_ROW_CELL.UPDATED]: <Time at={at} hint={false} />,
         }}
