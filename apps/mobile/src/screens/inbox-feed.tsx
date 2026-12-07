@@ -154,13 +154,13 @@ function feedCardPress(ask: FootAsk, onPress: () => void): ReactNode {
 }
 
 function FeedFootSlot({
-  onScreen,
+  shown,
   ask,
   elsewhere = false,
   onOpenThread,
   box,
 }: {
-  readonly onScreen: boolean;
+  readonly shown: boolean;
   readonly ask: FootAsk;
   readonly elsewhere?: boolean | undefined;
   readonly onOpenThread: () => void;
@@ -168,7 +168,7 @@ function FeedFootSlot({
 }) {
   const press = feedCardPress(ask, onOpenThread);
 
-  return feedFootOf({ onScreen, elsewhere }) === FEED_FOOT.BOX ? box(press) : press;
+  return feedFootOf({ shown, elsewhere }) === FEED_FOOT.BOX ? box(press) : press;
 }
 
 function TaskCardBox({
@@ -593,9 +593,9 @@ function TaskThreadCard({
         onInView={doors.inView(entry.key)}
         thread={body}
         onOpenThread={open}
-        foot={(onScreen) => (
+        foot={(shown) => (
           <FeedFootSlot
-            onScreen={onScreen}
+            shown={shown}
             ask={rowAsk(item, readerId)}
             onOpenThread={open}
             box={(press) => (
@@ -1070,9 +1070,9 @@ function ManagerThreadCard({
         onInView={doors.inView(entry.key)}
         thread={body}
         onOpenThread={open}
-        foot={(onScreen) => (
+        foot={(shown) => (
           <FeedFootSlot
-            onScreen={onScreen}
+            shown={shown}
             ask={ask}
             elsewhere={elsewhere}
             onOpenThread={open}

@@ -19,6 +19,7 @@ import {
   onAppear,
   onDisappear,
   onGeometryChange,
+  opacity,
   overlay,
   padding,
   refreshable,
@@ -32,9 +33,11 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import {
+  createContext,
   type ReactElement,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -112,6 +115,128 @@ const PLAIN_ROW = [
   listRowBackground("clear"),
 ];
 
+const FIRST_SCREEN_CARD_HEIGHT = 400;
+
+interface OpeningVeil {
+  frame: number | undefined;
+  readonly appeared: Set<() => void>;
+  readonly lifts: Set<() => void>;
+}
+
+interface ShownFeet {
+  opening: boolean;
+  frame: number | undefined;
+  veil: OpeningVeil | undefined;
+  readonly heights: Map<string, number>;
+  readonly waiting: Set<() => void>;
+}
+
+interface FootPlace {
+  readonly feet: ShownFeet;
+  readonly first: boolean;
+}
+
+const FootPlaceContext = createContext<FootPlace | undefined>(undefined);
+
+function boxNextFoot(feet: ShownFeet) {
+  feet.frame = undefined;
+
+  const [next] = feet.waiting;
+
+  if (next === undefined) return;
+
+  feet.waiting.delete(next);
+  next();
+
+  if (feet.waiting.size > 0) feet.frame = requestAnimationFrame(() => boxNextFoot(feet));
+}
+
+function waitToBoxFoot(feet: ShownFeet, box: () => void): () => void {
+  feet.waiting.add(box);
+  feet.frame ??= requestAnimationFrame(() => boxNextFoot(feet));
+
+  return () => {
+    feet.waiting.delete(box);
+  };
+}
+
+function liftVeil(feet: ShownFeet) {
+  const { veil } = feet;
+
+  if (veil === undefined) return;
+
+  feet.veil = undefined;
+
+  for (const box of veil.appeared) box();
+
+  for (const lift of veil.lifts) lift();
+}
+
+function liftVeilOnceDrawn(feet: ShownFeet) {
+  const { veil } = feet;
+
+  if (veil === undefined || veil.frame !== undefined) return;
+
+  veil.frame = requestAnimationFrame(() => {
+    veil.frame = requestAnimationFrame(() => liftVeil(feet));
+  });
+}
+
+function boxWhenShown(feet: ShownFeet, box: () => void) {
+  if (feet.veil === undefined) box();
+  else feet.veil.appeared.add(box);
+}
+
+function veiledAtOpening(place: FootPlace | undefined): boolean {
+  if (place === undefined) return false;
+
+  return place.feet.opening && !place.first && place.feet.veil !== undefined;
+}
+
+function useFootPlaces(keys: readonly string[], drawn: boolean) {
+  const { height: viewport } = useWindowDimensions();
+
+  const [feet] = useState<ShownFeet>(() => ({
+    opening: true,
+    frame: undefined,
+    veil: { frame: undefined, appeared: new Set(), lifts: new Set() },
+    heights: new Map(),
+    waiting: new Set(),
+  }));
+
+  const places = useMemo(
+    () => ({ first: { feet, first: true }, later: { feet, first: false } }),
+    [feet],
+  );
+
+  const firstKeys = useMemo(
+    () => new Set(keys.slice(0, Math.ceil(viewport / FIRST_SCREEN_CARD_HEIGHT))),
+    [keys, viewport],
+  );
+
+  useEffect(() => {
+    if (drawn) feet.opening = false;
+  }, [feet, drawn]);
+
+  useEffect(
+    () => () => {
+      if (feet.frame !== undefined) cancelAnimationFrame(feet.frame);
+
+      if (feet.veil?.frame !== undefined) cancelAnimationFrame(feet.veil.frame);
+
+      feet.frame = undefined;
+
+      if (feet.veil !== undefined) feet.veil.frame = undefined;
+    },
+    [feet],
+  );
+
+  return useCallback(
+    (key: string): FootPlace => (firstKeys.has(key) ? places.first : places.later),
+    [firstKeys, places],
+  );
+}
+
 function FeedRow({
   swipes,
   children,
@@ -120,11 +245,35 @@ function FeedRow({
   readonly children: ReactNode;
 }) {
   const swiped = useRowSwipes(swipes.trailing, swipes.leading);
+  const place = useContext(FootPlaceContext);
+  const [veiled, lift] = useRecycledRowState(() => veiledAtOpening(place));
+
+  useLayoutEffect(() => {
+    const veil = place?.feet.veil;
+
+    if (!veiled) return;
+
+    if (veil === undefined) {
+      lift(false);
+
+      return;
+    }
+
+    const lifted = () => lift(false);
+
+    veil.lifts.add(lifted);
+
+    return () => {
+      veil.lifts.delete(lifted);
+    };
+  }, [veiled, place, lift]);
 
   return (
     <HStack
       modifiers={[
         ...(swiped === undefined ? [] : [swiped]),
+        ...(place?.feet.veil === undefined ? [] : [onAppear(() => liftVeilOnceDrawn(place.feet))]),
+        ...(veiled ? [opacity(0)] : []),
         ...PLAIN_ROW,
         padding({ bottom: CARD_GAP }),
         frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
@@ -266,6 +415,7 @@ export function FeedList<Entry>({
   const narrowed = useMemo(() => [narrowing === true], [narrowing]);
   const landed = useListNewAbove(keys, narrowed, undefined);
   const shown = empty === undefined || empty === null;
+  const placeOf = useFootPlaces(keys, shown && keys.length > 0);
   const reached = useServiceReached();
   const failed = reached ? failure : undefined;
 
@@ -283,18 +433,20 @@ export function FeedList<Entry>({
       const drawn = <FeedRow swipes={swipesOf?.(entry) ?? NO_SWIPES}>{card(entry)}</FeedRow>;
 
       return (
-        <RecycledRow value={key}>
-          {onAtEnd !== undefined && key === lastKey ? (
-            <RunEnd key={key} onAtEnd={onAtEnd}>
-              {drawn}
-            </RunEnd>
-          ) : (
-            drawn
-          )}
-        </RecycledRow>
+        <FootPlaceContext value={placeOf(key)}>
+          <RecycledRow value={key}>
+            {onAtEnd !== undefined && key === lastKey ? (
+              <RunEnd key={key} onAtEnd={onAtEnd}>
+                {drawn}
+              </RunEnd>
+            ) : (
+              drawn
+            )}
+          </RecycledRow>
+        </FootPlaceContext>
       );
     },
-    [card, swipesOf, onAtEnd, lastKey],
+    [card, swipesOf, onAtEnd, lastKey, placeOf],
   );
 
   return (
@@ -510,7 +662,7 @@ export function FeedCard({
   readonly reminder?: MessageReminded | undefined;
   readonly thread: FeedCardThread;
   readonly onOpenThread: () => void;
-  readonly foot?: ((onScreen: boolean) => ReactNode) | undefined;
+  readonly foot?: ((shown: boolean) => ReactNode) | undefined;
   readonly onInView?: ((inView: boolean) => void) | undefined;
   readonly drawing: ThreadDrawing;
 }) {
@@ -615,19 +767,32 @@ function useInViewModifiers(onInView: ((inView: boolean) => void) | undefined) {
   );
 }
 
-function CardFoot({ foot }: { readonly foot: (onScreen: boolean) => ReactNode }) {
-  const [onScreen, show] = useState(false);
+function CardFoot({ foot }: { readonly foot: (shown: boolean) => ReactNode }) {
+  const place = useContext(FootPlaceContext);
+  const row = useRecycledRow();
+  const [boxed, box] = useState(() => place === undefined || (place.feet.opening && place.first));
+  const [held] = useState(() => (row === undefined ? undefined : place?.feet.heights.get(row)));
 
-  const modifiers = useMemo(
-    () => [
+  useEffect(() => {
+    if (boxed || place === undefined) return;
+
+    return waitToBoxFoot(place.feet, () => box(true));
+  }, [boxed, place]);
+
+  const modifiers = useMemo(() => {
+    const feet = place?.feet;
+
+    return [
       padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.S4 }),
-      onAppear(() => show(true)),
-      onDisappear(() => show(false)),
-    ],
-    [],
-  );
+      ...(boxed || held === undefined ? [] : [frame({ height: held, alignment: "top" })]),
+      ...(boxed && feet !== undefined && row !== undefined
+        ? [onGeometryChange(({ height }) => feet.heights.set(row, height))]
+        : []),
+      ...(boxed || feet === undefined ? [] : [onAppear(() => boxWhenShown(feet, () => box(true)))]),
+    ];
+  }, [boxed, held, place, row]);
 
-  return <HStack modifiers={modifiers}>{foot(onScreen)}</HStack>;
+  return <HStack modifiers={modifiers}>{foot(boxed)}</HStack>;
 }
 
 export function FeedReplyPress({
