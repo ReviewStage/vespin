@@ -1,3 +1,4 @@
+import type { ManagerChatRefusal } from "@repo/features/agent-view";
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   MESSAGES_PAGE,
@@ -9,8 +10,11 @@ import {
 import {
   type EntityPool,
   ephemeral,
+  type FieldChange,
+  fieldKind,
   type HeldRows,
   NOT_KEPT,
+  ROW_GONE,
   type RowCollection,
   type RowKind,
   rowOf,
@@ -60,10 +64,13 @@ type MessageFile = MessagesRows["files"][number];
 export type PooledMessage = MessageRow & {
   readonly files: readonly MessageFile[];
   readonly topLevel: boolean;
+  readonly refused?: ManagerChatRefusal | undefined;
 };
 
-export const MESSAGE: RowKind<PooledMessage, never> = {
-  key: (message) => message.id,
+export const UNSEQUENCED = Number.MAX_SAFE_INTEGER;
+
+export const MESSAGE: RowKind<PooledMessage, FieldChange<PooledMessage>> = {
+  ...fieldKind<PooledMessage>((message) => message.id),
   stored: SWITCHED_STORED.MESSAGE,
   indexed: [
     { field: (message) => message.agentId, after: ["topLevel", "seq"] },
@@ -71,7 +78,6 @@ export const MESSAGE: RowKind<PooledMessage, never> = {
     { field: (message) => message.threadRoot, after: ["agentId", "seq"] },
     { field: (message) => message.chatId, after: ["agentId", "seq"] },
   ],
-  drawn: () => undefined,
 };
 
 const KEPT_MESSAGES = { name: "messages", kind: SWITCHED_STORED.MESSAGE.name } as const;
@@ -450,7 +456,10 @@ function wholeLanding(
     (held) => {
       const floor = floorOf(key, answered);
       const carried = new Set(answered.map((message) => message.id));
-      const kept = held.filter((message) => inThread(key, message));
+
+      const kept = held.filter(
+        (message) => inThread(key, message) && message.refused === undefined,
+      );
 
       const left = kept.filter((message) => message.seq >= floor && !carried.has(message.id));
 
@@ -535,7 +544,7 @@ function deltaLanding(
   );
 }
 
-function pooled(message: MessageRow, files: readonly MessageFile[]): PooledMessage {
+export function pooled(message: MessageRow, files: readonly MessageFile[]): PooledMessage {
   return {
     ...message,
     files: filesInOrder(files),
@@ -568,6 +577,36 @@ function aboveGap(
       (key.kind === THREAD_KEY.ITEM && message.seq === lowest) ||
       (key.kind === THREAD_KEY.CHAT && key.root !== undefined && message.chatId === key.root),
   );
+}
+
+function newestFirst(key: ThreadKey) {
+  const at = (message: PooledMessage) =>
+    key.kind === THREAD_KEY.PINNED ? (message.pinnedAt ?? 0) : message.seq;
+
+  return (one: PooledMessage, other: PooledMessage) =>
+    at(other) - at(one) || other.createdAt - one.createdAt;
+}
+
+function pendingLaid(
+  key: ThreadKey,
+  rows: readonly PooledMessage[],
+  pending: ReadonlyMap<string, PooledMessage | typeof ROW_GONE> | undefined,
+): readonly PooledMessage[] {
+  if (pending === undefined || pending.size === 0) return rows;
+  const placed = new Set<string>();
+
+  const laid = rows.flatMap((row) => {
+    placed.add(row.id);
+    const drawn = pending.get(row.id) ?? row;
+
+    return drawn === ROW_GONE || !inThread(key, drawn) ? [] : [drawn];
+  });
+
+  const added = [...pending].flatMap(([id, drawn]) =>
+    placed.has(id) || drawn === ROW_GONE || !inThread(key, drawn) ? [] : [drawn],
+  );
+
+  return added.length === 0 ? laid : [...added, ...laid].toSorted(newestFirst(key));
 }
 
 function told(stood: Stood, moved: boolean): void {
@@ -992,7 +1031,7 @@ export function messagesPool(
                 .map((row) => [row.id, row]),
             );
 
-            const rows = [...byId.values()];
+            const rows = pendingLaid(key, [...byId.values()], pool.standing(MESSAGE)?.pending);
             answered(gap === undefined ? rows : aboveGap(key, rows, gap));
 
             if (gap !== undefined && gap.above !== prefetched) {

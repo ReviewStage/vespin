@@ -546,6 +546,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         tasksListed,
         reaches: tasks.reaches,
         pool,
+        messagesOn: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
         agentListed,
       }),
     );

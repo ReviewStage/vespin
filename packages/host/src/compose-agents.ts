@@ -300,6 +300,7 @@ import {
   threadMarkChange,
   threadReminderChange,
 } from "./manager-threads-follow.js";
+import { messageWrites } from "./message-writes.js";
 import { heldAgentOrigins } from "./origin-follow.js";
 import {
   agentPullRequests,
@@ -456,6 +457,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   listed?: (txid: string | undefined) => Effect.Effect<void>;
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   pool: EntityPool;
+  messagesOn?: () => boolean;
   agentListed?: (
     agentId: string,
   ) => (AgentSummary & { readonly workspaceId?: string | undefined }) | undefined;
@@ -1744,6 +1746,13 @@ function composed(
     asked(client.chatEdit(agentId, messageId, request)),
   );
 
+  const messageWritten = messageWrites({
+    pool: dependencies.pool,
+    send: declaredWrite(dependencies.pool, chatSent),
+    sender: () => dependencies.reader?.(),
+    now: kernel.now,
+  });
+
   const pressed = queues.inTurn((params: ReplyButtonPressParams) =>
     asked(client.pressReplyButton(params)),
   );
@@ -2200,8 +2209,13 @@ function composed(
           queues.messageAsked,
         ),
     }),
-    AGENTS_CHAT_SEND: managerChats.sending(declaredWrite(dependencies.pool, chatSent)),
-    AGENTS_CHAT_UNSEND: managerChats.unsend,
+    AGENTS_CHAT_SEND: managerChats.sending((params) =>
+      dependencies.messagesOn?.() === true && messageWritten.sends(params)
+        ? messageWritten.sent(params)
+        : declaredWrite(dependencies.pool, chatSent)(params),
+    ),
+    AGENTS_CHAT_UNSEND: (params) =>
+      Effect.andThen(messageWritten.unsent(params.clientKey), managerChats.unsend(params)),
     AGENTS_CHAT_REACT: managerChats.reacting(threadWritten.reacted),
     AGENTS_CHAT_PIN: managerChats.pinning(threadWritten.pinned),
     AGENTS_CHAT_EDIT: managerChats.editing(declaredWrite(dependencies.pool, chatEdited)),
