@@ -240,6 +240,8 @@ const RESTORE_PLAN_UNREAD = "the restored checkout's commit identity could not b
 
 const READIED_MARK = "/var/lib/vespin/readied";
 
+const SETUP_RAN_MARK = "/var/lib/vespin/setup-ran";
+
 function readyScript(): string {
   return [
     "set -euo pipefail",
@@ -264,14 +266,12 @@ const SETUP_FILE = {
   REPOSITORY: "/tmp/vespin-setup/setup.sh",
 } as const;
 
-const SETUP_RAN_MARK = `${DRIVE_STATE_FOLDER}/setup-ran`;
-
 const SETUP_RUN_SCRIPT = [
   GROUP_WRITES,
   `: > ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
   "status=0",
   `if [ -f ${SETUP_FILE.INSTALL} ]; then echo "--- install script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; (cd ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE} && sudo -n bash -e -o pipefail ${SETUP_FILE.INSTALL}) >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.INSTALL} $status" >&2; fi`,
-  `if [ "$status" -eq 0 ] && [ -f ${SETUP_FILE.REPOSITORY} ] && [ ! -e ${SETUP_RAN_MARK} ]; then echo "--- setup script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; bash -e -o pipefail ${SETUP_FILE.REPOSITORY} >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.SETUP} $status" >&2; if [ "$status" -eq 0 ]; then mkdir -p ${DRIVE_STATE_FOLDER} && : > ${SETUP_RAN_MARK}; fi; fi`,
+  `if [ "$status" -eq 0 ] && [ -f ${SETUP_FILE.REPOSITORY} ] && [ ! -e ${SETUP_RAN_MARK} ]; then echo "--- setup script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; bash -e -o pipefail ${SETUP_FILE.REPOSITORY} >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.SETUP} $status" >&2; if [ "$status" -eq 0 ]; then sudo -n install -D -m 0644 /dev/null ${SETUP_RAN_MARK}; fi; fi`,
   `echo "--- exit $status" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
   'exit "$status"',
 ].join("\n");
