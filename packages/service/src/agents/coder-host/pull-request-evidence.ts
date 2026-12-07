@@ -145,7 +145,7 @@ function unreadableReason(input: UnparsedWireValue): string {
 
   if (overlong === -1) return EVIDENCE_WORDS.UNREADABLE;
 
-  return `Not written: line ${overlong + 1} is ${lengths[overlong]} characters, past the ${EVIDENCE_BOUNDS.MAX_LINE_CHARS} a line may hold. Shorten it or split it in two.`;
+  return `Not written: line ${overlong + 1} is ${lengths[overlong]} characters, past the ${EVIDENCE_BOUNDS.MAX_LINE_CHARS} a line may hold. Shorten it to fit.`;
 }
 
 const DRAWN = { STILL: "still", RECORDING: "recording" } as const;

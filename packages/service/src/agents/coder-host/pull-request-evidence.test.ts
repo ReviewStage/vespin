@@ -234,7 +234,7 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
       assert.deepEqual(refused, {
         status: ACTION_RESULT_STATUS.REJECTED,
         reason:
-          "Not written: line 2 is 501 characters, past the 500 a line may hold. Shorten it or split it in two.",
+          "Not written: line 2 is 501 characters, past the 500 a line may hold. Shorten it to fit.",
       });
     }),
   );
