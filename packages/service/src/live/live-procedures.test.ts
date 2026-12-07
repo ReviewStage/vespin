@@ -3767,13 +3767,15 @@ it.layer(getTestDB())("the messages read", (it) => {
   );
 
   it.effect(
-    "a chat's reader is answered a root again when the teammate who reacted to it renames themselves",
+    "a chat's reader is answered the roots a teammate reacted to or replied under again when the teammate renames themselves",
     () =>
       Effect.gen(function* () {
         const [dana, eli] = [yield* openUser, yield* openUser];
         const { workspaceId, agentId } = yield* openChat(dana);
         yield* joinWorkspace(workspaceId, eli);
         const root = yield* sayInChat(dana, agentId, "Cut the release?", null);
+        const asked = yield* sayInChat(dana, agentId, "Who takes the notes?", null);
+        yield* sayInChat(eli, agentId, "I will", asked);
 
         yield* reactManagerChat(eli, {
           agentId,
@@ -3795,6 +3797,10 @@ it.layer(getTestDB())("the messages read", (it) => {
         yield* db.update(user).set({ name: "Eli Renamed" }).where(eq(user.id, eli));
         const renamed = yield* askMovedMessages(dana, query, past);
         assert.deepEqual(chatRowOf(renamed.messages, root).reactorNames, ["Eli Renamed"]);
+        assert.deepEqual(
+          chatRowOf(renamed.messages, asked).thread?.repliers.map((replier) => replier.name),
+          ["Eli Renamed"],
+        );
       }),
   );
 

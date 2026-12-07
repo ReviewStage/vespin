@@ -45,7 +45,7 @@ import { itemVisibleTo, readInboxItemHome } from "../../inbox/inbox-store.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { answerSpanAnnotated } from "../answer-span.js";
 import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.js";
-import { managerChatMessageColumns, SLACK_MIRRORED } from "../manager-chat-rows.js";
+import { managerChatMessageColumns, replierNameOf, SLACK_MIRRORED } from "../manager-chat-rows.js";
 import { admitManager } from "./manager-chat.js";
 import { ITEM_GATES } from "./scope-inbox.js";
 
@@ -169,7 +169,10 @@ const THREAD = sql<HeldThread>`(
     'count', coalesce((${SUMMARY}.${HELD} ->> 'count')::int, 0),
     'lastAt', floor(extract(epoch from (((${SUMMARY}.${HELD} ->> 'lastAt')::timestamptz) at time zone 'UTC')) * 1000)::float8,
     'repliers', coalesce((
-      select jsonb_agg(replier.value order by replier.place)
+      select jsonb_agg(
+        replier.value || jsonb_build_object('name', ${replierNameOf(sql`replier.value`)})
+        order by replier.place
+      )
       from jsonb_array_elements(${SUMMARY}.${HELD} -> 'repliers') with ordinality as replier(value, place)
       where replier.place <= ${sql.raw(String(MANAGER_CHAT_THREAD_REPLIERS))}
     ), '[]'::jsonb),
@@ -337,7 +340,19 @@ function markedByManagerOf(renamed: readonly string[]): SQL | undefined {
       ),
     );
 
-  return or(exists(reacted), exists(pinned));
+  const replied = and(
+    liveKeysIn(inboxMessage.agentId, renamed),
+    sql`${inboxMessage.threadSummary} -> 'repliers' @> ${JSON.stringify([{ kind: MANAGER_CHAT_AUTHOR.AGENT }])}::jsonb`,
+  );
+
+  return or(exists(reacted), exists(pinned), replied);
+}
+
+function repliedByOf(renamed: readonly string[]): SQL {
+  return sql`exists (
+    select 1 from jsonb_array_elements(coalesce(${inboxMessage.threadSummary} -> 'repliers', '[]'::jsonb)) as named(value)
+    where ${liveKeysIn(sql`named.value ->> 'userId'`, renamed)}
+  )`;
 }
 
 function namedMemberOf(renamed: readonly string[]): SQL | undefined {
@@ -370,6 +385,7 @@ function namedMemberOf(renamed: readonly string[]): SQL | undefined {
     liveKeysIn(inboxMessage.addresseeId, renamed),
     exists(reacted),
     exists(pinned),
+    repliedByOf(renamed),
   );
 }
 
