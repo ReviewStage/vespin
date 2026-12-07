@@ -268,7 +268,7 @@ export interface OutboxStore {
 export interface CollectionsStore {
   readonly keep: (stored: StoredKind) => KeepCollection | undefined;
   readonly scope: Scope.Scope;
-  readonly heldRows?: number | undefined;
+  readonly heldRows: number | undefined;
 }
 
 export interface PoolStore {
@@ -1586,15 +1586,16 @@ function written<Row extends object, Change, Input, Answer>(
       }
 
       turn.before = [];
-      rows.eased();
 
-      return Effect.andThen(
+      const moved = Effect.andThen(
         movedBy(rows, keys, () => {
           rows.standing = rows.standing.filter((each) => each !== write);
           unadopted(rows, keys);
         }),
         Effect.forEach(besides, (beside) => beside.unlay, { discard: true }),
       );
+
+      return Effect.andThen(moved, Effect.sync(rows.eased));
     }).pipe(
       Effect.ensuring(
         Effect.andThen(
@@ -1993,26 +1994,23 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         );
       });
 
-    const relieved = (kinds: Map<object, unknown>, budget: number) =>
-      Effect.suspend(() => {
-        let held = heldIn(kinds);
-        const going: KindRows<object, unknown>[] = [];
-        const idleKinds = kindsIn(kinds).filter(idle);
+    const relieved = (kinds: Map<object, unknown>, fits: (held: number) => boolean) =>
+      Effect.gen(function* () {
+        while (!fits(heldIn(kinds))) {
+          const [oldest] = kindsIn(kinds)
+            .filter(idle)
+            .toSorted((one, other) => one.used - other.used);
 
-        for (const rows of idleKinds.toSorted((one, other) => one.used - other.used)) {
-          if (held <= budget) break;
-          going.push(rows);
-          held -= rows.synced.collection.size;
+          if (oldest === undefined) return;
+          yield* released(kinds, oldest);
         }
-
-        return Effect.forEach(going, (rows) => released(kinds, rows), { discard: true });
       });
 
     const easedIn = (place: KindPlace) => () => {
       const budget = place.heldRows;
 
       if (budget === undefined || heldIn(place.kinds) <= budget) return;
-      fork(relieved(place.kinds, budget));
+      fork(relieved(place.kinds, (held) => held <= budget));
     };
 
     const settledFor = (stored: StoredKind | undefined) =>
@@ -2187,7 +2185,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         const collections = options?.store?.collections?.();
         const kinds = collections === undefined ? undefined : storedKinds.get(collections);
 
-        return kinds === undefined ? Effect.void : relieved(kinds, 0);
+        return kinds === undefined ? Effect.void : relieved(kinds, () => false);
       }),
       standing: <Row extends object, Change>(kind: RowKind<Row, Change>) => {
         // SAFETY: the map is keyed by the kind itself, so what it holds for `kind` is of `kind`'s row and change.

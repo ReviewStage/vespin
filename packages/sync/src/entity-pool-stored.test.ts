@@ -41,7 +41,7 @@ function opened(file: string) {
       Effect.promise(() => database.close()),
     );
 
-    const collections: CollectionsStore = { keep: database.keep, scope };
+    const collections: CollectionsStore = { keep: database.keep, scope, heldRows: undefined };
 
     return { collections, close: Scope.close(scope, Exit.void) };
   });
@@ -779,5 +779,31 @@ it.effect(
         inUse: "Cy",
         fromDisk: [ADA.id, BO.id],
       });
+    }),
+);
+
+it.effect(
+  "a memory warning releases every stored kind nothing holds, an empty one included, and keeps the one a read holds",
+  () =>
+    Effect.gen(function* () {
+      const database = yield* opened(join(yield* folder, "account.sqlite"));
+
+      const seen = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const pool = yield* poolOver(() => database.collections);
+          const plan = yield* standing(pool);
+          yield* plan.letGo;
+          const other = yield* standing(pool, {}, OTHER);
+          yield* other.rows.answer([CY]);
+          yield* pool.relieve;
+
+          return {
+            empty: pool.standing(STORED) === undefined,
+            held: pool.row(OTHER, CY.id)?.name,
+          };
+        }),
+      ).pipe(Effect.ensuring(database.close));
+
+      assert.deepEqual(seen, { empty: true, held: "Cy" });
     }),
 );
