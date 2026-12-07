@@ -19,7 +19,7 @@ import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 import { movedPages } from "./pages.js";
-import { lostTask, TASK_ADMISSION_TABLES } from "./task-reach.js";
+import { lostTask, TASK_ADMISSION_TABLES, taskReached } from "./task-reach.js";
 
 function descriptionStatement(userId: string, taskId: string, narrowed?: SQL) {
   return liveRowsStatement(
@@ -48,7 +48,14 @@ function pagesStatement(userId: string, taskId: string, narrowed?: SQL) {
       queryBuilder
         .select(selection)
         .from(taskPageVersion)
-        .where(and(eq(taskPageVersion.taskId, taskId), pageReadableBy(userId), narrowed))
+        .where(
+          and(
+            eq(taskPageVersion.taskId, taskId),
+            pageReadableBy(userId),
+            taskReached(userId, taskId),
+            narrowed,
+          ),
+        )
         .groupBy(taskPageVersion.pageId),
   );
 }

@@ -19,7 +19,7 @@ import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
-import { lostTask, TASK_ADMISSION_TABLES } from "./task-reach.js";
+import { lostTask, TASK_ADMISSION_TABLES, taskReached } from "./task-reach.js";
 
 const NEWEST_COLUMNS = {
   pageId: taskPageVersion.pageId,
@@ -33,7 +33,14 @@ function taskPagesNewest(userId: string, taskId: string, narrowed?: SQL) {
   return queryBuilder
     .selectDistinctOn([taskPageVersion.pageId], NEWEST_COLUMNS)
     .from(taskPageVersion)
-    .where(and(eq(taskPageVersion.taskId, taskId), pageReadableBy(userId), narrowed))
+    .where(
+      and(
+        eq(taskPageVersion.taskId, taskId),
+        pageReadableBy(userId),
+        taskReached(userId, taskId),
+        narrowed,
+      ),
+    )
     .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))
     .as("newest");
 }

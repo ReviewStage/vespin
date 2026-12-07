@@ -143,7 +143,7 @@ import {
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
 import { SOUND_CLIP_SLOT, SOUND_CLIP_TYPE } from "@repo/features/sound-clip-wire";
 import { TASK_HISTORY_READ } from "@repo/features/task-history-live";
-import { PERSON_PAGE_READ, TASK_LIST_READ, TASK_ROWS_READ } from "@repo/features/task-list-live";
+import { TASK_LIST_READ } from "@repo/features/task-list-live";
 import { AGENT_PAGES_READ, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
@@ -3213,8 +3213,14 @@ const keysOf = <Key extends string>(
     .map((row) => String((row as Readonly<Record<Key, string | number>>)[key]))
     .toSorted();
 
-const askParts = (read: AnyLiveRead, bearer: string, path: string, sync: string) =>
-  Effect.map(askHeld(bearer, path, sync), (body) => {
+const askParts = (
+  read: AnyLiveRead,
+  bearer: string,
+  path: string,
+  sync: string,
+  hub?: SyncService,
+) =>
+  Effect.map(askHeld(bearer, path, sync, hub), (body) => {
     // SAFETY: a live read's answer schema decodes its parts under `queries`, each a sealed part.
     const answer = Schema.decodeUnknownSync(read.answer)(body) as {
       readonly queries: Readonly<Record<string, SealedLiveQueryWire>>;
@@ -3399,46 +3405,43 @@ it.layer(getTestDB())("the task family's reads in delta mode", (it) => {
   );
 
   it.effect(
-    "a reader past its sync id is answered the task rows and person page counts that moved, and nothing of another workspace's task",
+    "a held reader whom the task's GitHub access shuts out in the window its pages move is answered whole, with no page",
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
         const eli = yield* openUser;
-        const started = yield* startTask(dana, { name: "Teammate invitations" });
-        const elis = yield* startTask(eli, { name: "Billing" });
-        const rowsPath = `/api/live/task-rows?id=${started.id}`;
-        const personPath = `/api/live/person-page?workspaceId=${started.workspaceId}&personId=${dana}`;
-        const rows = yield* askParts(TASK_ROWS_READ, dana, rowsPath, "");
-        const person = yield* askParts(PERSON_PAGE_READ, dana, personPath, "");
-        assert.deepEqual(keysOf(rows.tasks, "id"), [started.id]);
-        assert.deepEqual(keysOf(person.tasks, "id"), [started.id]);
+        const { taskId, workspaceId } = yield* taskWithPages(dana, ["Invite funnel"]);
+        yield* joinWorkspace(workspaceId, eli);
+        const path = `/api/live/task-pages?id=${taskId}`;
+        const whole = yield* askParts(TASK_PAGES_READ, eli, path, "");
+        const past = whole.pages?.sync?.next ?? assert.fail("no sync id");
+        const waiting = yield* Queue.unbounded<void>();
+        const wake = yield* Deferred.make<void>();
 
+        const hub: SyncService = {
+          watch: () =>
+            Effect.succeed({
+              next: Effect.andThen(
+                Queue.offer(waiting, undefined),
+                Effect.as(Deferred.await(wake), []),
+              ),
+              heardAt: Effect.succeed(Option.none()),
+            }),
+        };
+
+        const held = yield* Effect.forkChild(askParts(TASK_PAGES_READ, eli, path, past, hub));
+        yield* Queue.take(waiting);
         const db = yield* Database;
-        yield* db.update(task).set({ name: "Invites" }).where(eq(task.id, started.id));
-        yield* db.update(task).set({ name: "Invoices" }).where(eq(task.id, elis.id));
-
-        const movedRows = yield* askParts(
-          TASK_ROWS_READ,
-          dana,
-          rowsPath,
-          rows.tasks?.sync?.next ?? assert.fail("no sync id"),
-        );
-
-        const movedPerson = yield* askParts(
-          PERSON_PAGE_READ,
-          dana,
-          personPath,
-          person.tasks?.sync?.next ?? assert.fail("no sync id"),
-        );
+        yield* db
+          .update(task)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
+          .where(eq(task.id, taskId));
+        yield* Deferred.succeed(wake, undefined);
+        const answered = yield* Fiber.join(held);
 
         assert.deepEqual(
-          [
-            keysOf(movedRows.tasks, "id"),
-            movedRows.tasks?.gone,
-            keysOf(movedPerson.tasks, "id"),
-            keysOf(movedPerson.counts, "personId"),
-          ],
-          [[started.id], undefined, [started.id], [dana]],
+          [answered.pages?.sync?.past, keysOf(answered.pages, "id")],
+          [undefined, []],
         );
       }),
   );

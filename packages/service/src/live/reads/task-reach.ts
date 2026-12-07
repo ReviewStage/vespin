@@ -1,6 +1,6 @@
 import { liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { taskReachableBy } from "@repo/database/models/workspace-store";
+import { reachableTask } from "@repo/database/models/workspace-store";
 import { task } from "@repo/database/schemas/task";
 import {
   githubPersonalTokenSync,
@@ -8,7 +8,7 @@ import {
   memberSync,
   taskSync,
 } from "@repo/database/sync/tables";
-import { and, eq, not } from "drizzle-orm";
+import { exists, not, type SQL, sql } from "drizzle-orm";
 import type { SyncMoved } from "../../sync/live-query.js";
 
 export const TASK_ADMISSION_TABLES = [
@@ -17,13 +17,19 @@ export const TASK_ADMISSION_TABLES = [
   githubRepositoryReadSync,
 ];
 
+export function taskReached(userId: string, taskId: string): SQL {
+  return exists(
+    queryBuilder.select({ one: sql`1` }).from(task).where(reachableTask(userId, taskId)),
+  );
+}
+
 export function lostTask(userId: string, taskId: string, moved: SyncMoved) {
   if (!moved.keys(taskSync, task.id).includes(taskId)) return undefined;
 
   return liveStatementOf(
     queryBuilder
-      .select({ id: task.id })
-      .from(task)
-      .where(and(eq(task.id, taskId), not(taskReachableBy(userId)))),
+      .select({ id: sql<string>`${taskId}::text` })
+      .from(sql`(select 1) as "one"`)
+      .where(not(taskReached(userId, taskId))),
   );
 }

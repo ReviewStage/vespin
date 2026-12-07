@@ -256,7 +256,7 @@ export const TASK_ROWS_READ = liveRead({
   name: "taskRows",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_ROWS,
   params: { id: LIVE_PARAM.ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
-  mode: LIVE_MODE.DELTA,
+  mode: LIVE_MODE.SNAPSHOT,
   parts: {
     tasks: TASK_LIST_READ.parts.tasks,
     agents: TASK_LIST_READ.parts.agents,
@@ -267,7 +267,7 @@ export const TASK_RELATIONS_READ = liveRead({
   name: "taskRelations",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_RELATIONS,
   params: { id: LIVE_PARAM.ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
-  mode: LIVE_MODE.DELTA,
+  mode: LIVE_MODE.SNAPSHOT,
   parts: {
     tasks: TASK_LIST_READ.parts.tasks,
     agents: TASK_LIST_READ.parts.agents,
@@ -303,7 +303,7 @@ export const TASK_PAGE_READ = liveRead({
     beforeId: LIVE_PARAM.OPTIONAL_ID,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
   },
-  mode: LIVE_MODE.DELTA,
+  mode: LIVE_MODE.SNAPSHOT,
   parts: {
     tasks: TASK_LIST_READ.parts.tasks,
     agents: TASK_LIST_READ.parts.agents,
@@ -343,7 +343,7 @@ export const PERSON_PAGE_READ = liveRead({
     personId: LIVE_PARAM.TEXT,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
   },
-  mode: LIVE_MODE.DELTA,
+  mode: LIVE_MODE.SNAPSHOT,
   parts: {
     counts: liveRows({
       row: EffectSchema.Struct({
