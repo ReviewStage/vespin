@@ -197,18 +197,17 @@ export function agyToolPlanOf(
     )
     .sort((one, other) => sumChars(one.names) - sumChars(other.names));
 
-  const unlisted = listed.flatMap(([server, tools]) => (tools === undefined ? [server.name] : []));
-  const shares = integrations.length + unlisted.length;
   let left = AGY_INTEGRATION_NAME_CHARS;
 
   const cut = integrations.map(({ server, of, names }, index) => {
-    const kept = keptWithin(names, left / (shares - index));
+    const kept = keptWithin(names, left / (integrations.length - index));
     left -= sumChars(kept);
 
     return { server, of, kept, whole: kept.length === of };
   });
 
   const handed = cut.filter(({ kept }) => kept.length > 0);
+  const unlisted = listed.flatMap(([server, tools]) => (tools === undefined ? [server.name] : []));
 
   return {
     servers: [

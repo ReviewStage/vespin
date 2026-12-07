@@ -269,6 +269,58 @@ export function nativeAgentConnections(
   ]);
 }
 
+function providerTools(
+  name: string,
+  connection: HandedConnection,
+  grant: IntegrationGrantRef,
+  from: Date,
+): Effect.Effect<readonly McpToolSchema[] | undefined, never, ConnectionDoorServices> {
+  const listed = Effect.gen(function* () {
+    const url = INTEGRATION[connection.provider].MCP_URL;
+
+    const read = yield* onGrantToken(connection, grant, (token) =>
+      listMcpToolSchemas(url, bearerCredential(token)),
+    );
+
+    if (Result.isFailure(read)) {
+      yield* noToolsLogged(name, read.failure);
+
+      return undefined;
+    }
+
+    const tools = read.success;
+
+    if (Result.isFailure(tools)) {
+      yield* Effect.logWarning(
+        `integration server ${name} lists no tools: ${sessionFailed(name, "load tools for", tools.failure)}`,
+      );
+
+      return undefined;
+    }
+
+    yield* keepTools(name, grant, tools.success, from);
+
+    return tools.success;
+  });
+
+  return listed.pipe(
+    Effect.timeoutOrElse({
+      duration: LIST_TIMEOUT,
+      orElse: () =>
+        Effect.as(
+          Effect.logWarning(`integration server ${name} lists no tools: timed out`),
+          undefined,
+        ),
+    }),
+    Effect.catchCause((cause) =>
+      Effect.as(
+        Effect.logWarning(`integration server ${name} lists no tools: ${causeKind(cause)}`),
+        undefined,
+      ),
+    ),
+  );
+}
+
 export function listConnectionTools(
   admitted: AdmittedConversation,
   name: string,
@@ -300,39 +352,12 @@ export function listConnectionTools(
       return kept.tools;
     }
 
-    const url = INTEGRATION[connection.value.provider].MCP_URL;
+    const fresh = yield* providerTools(name, connection.value, grant.success, from);
 
-    const read = yield* onGrantToken(connection.value, grant.success, (token) =>
-      listMcpToolSchemas(url, bearerCredential(token)),
-    );
-
-    if (Result.isFailure(read)) {
-      yield* noToolsLogged(name, read.failure);
-
-      return [];
-    }
-
-    const tools = read.success;
-
-    if (Result.isSuccess(tools)) {
-      yield* keepTools(name, grant.success, tools.success, from);
-
-      return tools.success;
-    }
-
-    yield* Effect.logWarning(
-      `integration server ${name} lists no tools: ${sessionFailed(name, "load tools for", tools.failure)}`,
-    );
-
-    return [];
+    return fresh ?? kept?.tools ?? [];
   });
 
   return listed.pipe(
-    Effect.timeoutOrElse({
-      duration: LIST_TIMEOUT,
-      orElse: () =>
-        Effect.as(Effect.logWarning(`integration server ${name} lists no tools: timed out`), []),
-    }),
     Effect.catchCause((cause) =>
       Effect.as(
         Effect.logWarning(`integration server ${name} lists no tools: ${causeKind(cause)}`),

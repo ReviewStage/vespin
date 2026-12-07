@@ -21,7 +21,8 @@ import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { Effect, Layer, Logger, Option, Result } from "effect";
+import { DateTime, Duration, Effect, Layer, Logger, Option, Result } from "effect";
+import { TestClock } from "effect/testing";
 import { admitRunnerBearer, runnerTokenDigest } from "../agents/workspace-mcp/bearer.js";
 import { sealCredential } from "../custom-mcp/custom-mcp-credential.js";
 import { MemberServerFetch } from "../custom-mcp/public-fetch.js";
@@ -37,6 +38,8 @@ import {
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import { callConnectionTool, listConnectionTools } from "./connection-door.js";
 import { beginIntegrationSignIn, completeIntegrationSignIn } from "./integration-store.js";
+import { INTEGRATION_GRANT_HOLDER } from "./integration-token.js";
+import { storeTools } from "./integration-tool-store.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -201,6 +204,36 @@ it.layer(SUITE)("the integrations' door", (it) => {
           assert.ok(!said.includes(token), said);
           assert.ok(!said.includes(token.slice(0, 16)), said);
         }
+      }),
+  );
+
+  it.effect(
+    "a provider that fails to list, once the tools kept on the grant went stale, answers those tools rather than none",
+    () =>
+      Effect.gen(function* () {
+        const member = yield* memberWithLinear;
+
+        yield* storeTools(
+          {
+            holder: INTEGRATION_GRANT_HOLDER.ACCOUNT,
+            provider: LINEAR,
+            userId: member.userId,
+            connectionName: LINEAR,
+            connectSubject: member.userId,
+          },
+          [{ name: "list_issues" }, { name: "create_issue" }],
+          yield* DateTime.nowAsDate,
+        );
+        yield* TestClock.adjust(Duration.days(8));
+
+        const listed = yield* listConnectionTools(member.admitted, LINEAR).pipe(
+          Effect.provide(doorServices("another-bearer", hearing(), [])),
+        );
+
+        assert.deepEqual(
+          listed.map((tool) => tool.name),
+          ["list_issues", "create_issue"],
+        );
       }),
   );
 
