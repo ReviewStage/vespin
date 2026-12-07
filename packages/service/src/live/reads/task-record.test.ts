@@ -57,6 +57,19 @@ const heldRecordOf = (reader: string, taskId: string) =>
 
 type HeldRecord = Effect.Success<ReturnType<typeof heldRecordOf>>;
 
+function describedOf(held: HeldRecord) {
+  const opened = Option.getOrThrow(held.description);
+  const { fileTypes, agentEdits, lastEdit, sectionEdits } = opened;
+
+  const edits = Object.fromEntries(
+    Object.entries({ fileTypes, agentEdits, lastEdit, sectionEdits }).filter(
+      ([, value]) => value !== undefined,
+    ),
+  );
+
+  return { taskId: opened.id, savedAt: opened.updatedAt, body: opened.description.body, edits };
+}
+
 function movedParts(before: TaskRecordLiveRows, after: TaskRecordLiveRows): readonly Part[] {
   return PARTS.filter((part) => JSON.stringify(before[part]) !== JSON.stringify(after[part]));
 }
@@ -97,9 +110,7 @@ it.layer(getTestDB())("a task's record followed live", (it) => {
           });
 
         assert.deepEqual(live, {
-          description: [
-            { taskId: task.id, savedAt: Option.getOrThrow(held.description).updatedAt },
-          ],
+          description: [describedOf(held)],
           pages: [],
           calls: [],
           code: [],
@@ -156,7 +167,7 @@ it.layer(getTestDB())("a task's record followed live", (it) => {
   );
 
   it.effect(
-    "the description moves for a teammate as anyone saves its text, at the instant the open document reads as its last save, and not as it is renamed; a stranger reads none",
+    "the description moves for a teammate as anyone saves its text, carrying the open document as last saved, and not as it is renamed; a stranger reads none",
     () =>
       Effect.gen(function* () {
         const owner = yield* openUser;
@@ -178,9 +189,9 @@ it.layer(getTestDB())("a task's record followed live", (it) => {
             const nextHeld = yield* heldRecordOf(teammate, task.id);
             assert.deepEqual(movedParts(live, nextLive), expected, "the live marks moved");
             assert.deepEqual(
-              nextLive.description.map((description) => description.savedAt),
-              [Option.getOrThrow(nextHeld.description).updatedAt],
-              "the mark is the open document's last save",
+              nextLive.description,
+              [describedOf(nextHeld)],
+              "the description is the open document as last saved",
             );
             live = nextLive;
           });

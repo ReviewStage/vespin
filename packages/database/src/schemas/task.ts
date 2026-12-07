@@ -2,6 +2,7 @@ import type { DescriptionAgentEdit } from "@repo/features/description-notes";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import {
   DESCRIPTION_ACTOR,
+  type DescriptionEdits,
   TASK_MODE,
   TASK_PRIORITY,
   TASK_STATUS,
@@ -60,6 +61,7 @@ export const task = pgTable(
       .notNull()
       .default(sql`'[]'::jsonb`),
     description: text("description").notNull(),
+    descriptionEdits: jsonb("description_edits").$type<DescriptionEdits>(),
     repository: text("repository"),
     githubAccess: text("github_access").$type<GitHubAccess>().notNull().default(GITHUB_ACCESS.APP),
     brief: text("brief"),

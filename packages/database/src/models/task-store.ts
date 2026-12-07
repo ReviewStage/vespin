@@ -16,8 +16,10 @@ import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import {
   assigneeAfterChange,
   DESCRIPTION_ACTOR,
+  type DescriptionEdits,
   type DescriptionLastEdit,
   type DescriptionSectionEdit,
+  descriptionEditsSchema,
   isTaskSettled,
   TASK_BLOCK_RELATION,
   TASK_MODE,
@@ -229,6 +231,7 @@ const TASK_COLUMNS = {
   ...TASK_SUMMARY_COLUMNS,
   agentEdits: task.agentEdits,
   description: task.description,
+  descriptionEdits: task.descriptionEdits,
   brief: task.brief,
 };
 
@@ -286,6 +289,7 @@ const TaskRowSchema = Schema.Struct({
   ...TaskSummaryRowSchema.fields,
   agentEdits: Schema.Array(descriptionAgentEditSchema),
   description: Schema.String,
+  descriptionEdits: Schema.NullOr(descriptionEditsSchema),
   brief: Schema.NullOr(Schema.String),
 });
 
@@ -498,6 +502,35 @@ function journaledEdit(edit: LabeledAgentEdit): DescriptionLastEdit {
   };
 }
 
+const sameEdits = Schema.toEquivalence(descriptionEditsSchema);
+
+const keepDescriptionEdits = SqlSchema.void({
+  Request: Schema.Struct({ taskId: Schema.String, edits: descriptionEditsSchema }),
+  execute: ({ taskId, edits }) =>
+    Database.use((db) =>
+      db.update(task).set({ descriptionEdits: edits }).where(eq(task.id, taskId)),
+    ),
+});
+
+function descriptionEditsOf(read: Task): DescriptionEdits {
+  const { fileTypes, agentEdits, lastEdit, sectionEdits } = read;
+
+  return {
+    ...(fileTypes === undefined ? undefined : { fileTypes }),
+    ...(agentEdits === undefined ? undefined : { agentEdits }),
+    ...(lastEdit === undefined ? undefined : { lastEdit }),
+    ...(sectionEdits === undefined ? undefined : { sectionEdits }),
+  };
+}
+
+function editsKept(row: TaskRow, read: Task): TaskStoreEffect<void> {
+  const edits = descriptionEditsOf(read);
+
+  return row.descriptionEdits !== null && sameEdits(row.descriptionEdits, edits)
+    ? Effect.void
+    : keepDescriptionEdits({ taskId: row.id, edits });
+}
+
 function storedTaskOf(userId: string, row: TaskRow): TaskStoreEffect<StoredTask> {
   return Effect.gen(function* () {
     const devices = yield* devicesOf([row]);
@@ -543,16 +576,20 @@ function storedTaskOf(userId: string, row: TaskRow): TaskStoreEffect<StoredTask>
       Option.map(Option.fromUndefinedOr(agentEdits.at(-1)), journaledEdit),
     );
 
+    const described: Task = {
+      ...summary,
+      agentEdits: agentEdits.map(({ agentId, label, at }) => ({ agentId, label, at })),
+      ...(Option.isSome(lastEdit) ? { lastEdit: lastEdit.value } : undefined),
+      description: { body: row.description, assumptions: [] },
+      ...(Object.keys(read.fileTypes).length === 0 ? undefined : { fileTypes: read.fileTypes }),
+      sectionEdits: sectionWriters.map((writer) => sectionEditOf(writer, labels)),
+      ...Option.getOrUndefined(read.blocks),
+    };
+
+    yield* editsKept(row, described);
+
     return {
-      task: {
-        ...summary,
-        agentEdits: agentEdits.map(({ agentId, label, at }) => ({ agentId, label, at })),
-        ...(Option.isSome(lastEdit) ? { lastEdit: lastEdit.value } : undefined),
-        description: { body: row.description, assumptions: [] },
-        ...(Object.keys(read.fileTypes).length === 0 ? undefined : { fileTypes: read.fileTypes }),
-        sectionEdits: sectionWriters.map((writer) => sectionEditOf(writer, labels)),
-        ...Option.getOrUndefined(read.blocks),
-      },
+      task: described,
       ownerId: row.userId,
       githubAccess: row.githubAccess,
       text: row.description,

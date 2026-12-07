@@ -705,9 +705,7 @@ const descriptionSectionEditSchema = EffectSchema.Struct({
 
 export type DescriptionSectionEdit = typeof descriptionSectionEditSchema.Type;
 
-export const taskSchema = EffectSchema.Struct({
-  ...taskSummaryFields,
-  description: descriptionSchema,
+export const descriptionEditsSchema = EffectSchema.Struct({
   fileTypes: EffectSchema.optionalKey(
     EffectSchema.Record(EffectSchema.String, EffectSchema.String),
   ),
@@ -720,6 +718,14 @@ export const taskSchema = EffectSchema.Struct({
       EffectSchema.isMaxLength(DESCRIPTION_SECTION_BOUNDS.MAX_SECTIONS),
     ),
   ),
+});
+
+export type DescriptionEdits = typeof descriptionEditsSchema.Type;
+
+export const taskSchema = EffectSchema.Struct({
+  ...taskSummaryFields,
+  description: descriptionSchema,
+  ...descriptionEditsSchema.fields,
 });
 
 export type Task = typeof taskSchema.Type;
