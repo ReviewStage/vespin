@@ -339,7 +339,6 @@ function AskInThread({
       alignment="leading"
       modifiers={[
         padding({ leading: WORDS_INSET, trailing: SPACE.S4 }),
-        accessibilityIdentifier(ASK_IN_THREAD_ID),
         id(ASK_IN_THREAD_ID),
         seen,
       ]}

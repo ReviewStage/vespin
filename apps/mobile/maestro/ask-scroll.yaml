@@ -48,8 +48,12 @@ appId: dev.vespin.ios
 - takeScreenshot: ask-scroll-picked
 - tapOn: "Send"
 - extendedWaitUntil:
-    visible: "Answered"
+    visible: "You, now"
     timeout: 5000
+- extendedWaitUntil:
+    visible: "Reply"
+    timeout: 5000
+- assertNotVisible: "Add a note"
 - extendedWaitUntil:
     notVisible:
       id: "dock-ask"
