@@ -75,6 +75,11 @@ interface PooledSet<Key, Row extends object, Change, Line> {
   readonly stored: (key: Key, line: Line) => Row;
   readonly line: (row: Row) => Line;
   readonly order: Order.Order<Row>;
+  readonly latest?: (key: Key) => readonly Line[] | undefined;
+  readonly owned?: (
+    collection: RowCollection<Row, string>,
+    key: Key,
+  ) => Effect.Effect<readonly Row[]>;
 }
 
 interface Stood<Row extends object, Change> {
@@ -139,10 +144,11 @@ export function pooledSets<Key, Row extends object, Change, Line>(
     const onDiskOf = (key: Key) =>
       Effect.flatMap(standing, ({ collection }) => set.onDisk(collection, key));
 
-    const goneOf = (key: Key, held: ReadonlySet<string>) =>
-      Effect.map(onDiskOf(key), (found) =>
-        found.map((row) => set.kind.key(row)).filter((each) => !held.has(each)),
-      );
+    const goneOf = (found: readonly Row[], held: readonly Row[]) => {
+      const kept = new Set(held.map((row) => set.kind.key(row)));
+
+      return found.flatMap((row) => (kept.has(set.kind.key(row)) ? [] : [set.kind.key(row)]));
+    };
 
     const pooled = (key: Key) =>
       Effect.gen(function* () {
@@ -159,9 +165,9 @@ export function pooledSets<Key, Row extends object, Change, Line>(
         const { rows } = yield* standing;
 
         if (!onDisk()) return yield* beside.keep(key, lines);
-        const stored = lines.map((line) => set.stored(key, line));
-        const gone = yield* goneOf(key, new Set(stored.map((row) => set.kind.key(row))));
-        yield* rows.answer(stored, { gone });
+        const found = yield* onDiskOf(key);
+        const stored = (set.latest?.(key) ?? lines).map((line) => set.stored(key, line));
+        yield* rows.answer(stored, { gone: goneOf(found, stored) });
         yield* beside.forget(key);
       });
 
@@ -170,7 +176,8 @@ export function pooledSets<Key, Row extends object, Change, Line>(
         const { rows } = yield* standing;
 
         if (!onDisk()) return;
-        const gone = yield* goneOf(key, new Set());
+        const { collection } = yield* standing;
+        const gone = goneOf(yield* (set.owned ?? set.onDisk)(collection, key), []);
 
         if (gone.length > 0) yield* rows.answer([], { gone });
       });

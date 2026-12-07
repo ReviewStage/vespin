@@ -843,28 +843,30 @@ it.effect(
     }).pipe(Effect.provide(SYNCED_PLATFORM)),
 );
 
+function threadRow(id: string, createdAt: number, pageId: string | null = null) {
+  return {
+    id,
+    scope: DESCRIPTION_COMMENT_SCOPE.BLOCK,
+    quote: "Invites expire.",
+    anchorFrom: null,
+    anchorTo: null,
+    section: "Goal",
+    pageId,
+    pageVersion: pageId === null ? null : 1,
+    pageElement: null,
+    status: DESCRIPTION_COMMENT_STATUS.OPEN,
+    revision: 1,
+    createdAt,
+    updatedAt: createdAt,
+  };
+}
+
 it.effect(
   "with the tasks family synced, a task's comment threads the device kept draw after a relaunch before the service answers, without a thread that left it",
   () =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-synced-comments-");
       const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
-
-      const threadRow = (id: string, createdAt: number) => ({
-        id,
-        scope: DESCRIPTION_COMMENT_SCOPE.BLOCK,
-        quote: "Invites expire.",
-        anchorFrom: null,
-        anchorTo: null,
-        section: "Goal",
-        pageId: null,
-        pageVersion: null,
-        pageElement: null,
-        status: DESCRIPTION_COMMENT_STATUS.OPEN,
-        revision: 1,
-        createdAt,
-        updatedAt: createdAt,
-      });
 
       const kept = threadRow("0f9b5f6e-6a8e-4c51-9a0e-2c1f2f0b7a11", 1);
       const left = threadRow("7c2d9e41-3b5a-4f8e-a1c6-0d4b8f2e9a37", 2);
@@ -906,6 +908,49 @@ it.effect(
         drawn?.rows?.map((thread) => thread.id),
         [kept.id],
       );
+      yield* after.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "with the tasks family synced, a page's comment threads the device kept are not drawn after a relaunch once its task is gone",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-synced-page-comments-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const pageId = POOLED_PAGE.id;
+      const onPage = threadRow("3a7e1c55-8d2b-4f60-9b14-6e0c2d9f8a41", 1, pageId);
+      const parts = ["threads", "entries", "files"] as const;
+      const pageComments = polledLive<(typeof parts)[number], typeof NOT_FOUND_LIVE>(parts);
+      const taskComments = polledLive<(typeof parts)[number], typeof NOT_FOUND_LIVE>(parts);
+
+      pageComments.set({ threads: [onPage], entries: [], files: [] });
+      taskComments.refuse(NOT_FOUND_LIVE);
+      service.commentLives[pageId] = pageComments;
+
+      const launched = (follow: { readonly taskId: string; readonly pageId?: string }) =>
+        Effect.gen(function* () {
+          const launch = yield* syncedLaunch(directory, service);
+          yield* launch.follow("TASKS_COMMENTS_FOLLOW", follow);
+          yield* followSettled;
+          yield* TestClock.adjust(Duration.minutes(1));
+          yield* followSettled;
+
+          return launch;
+        });
+
+      yield* (yield* launched({ taskId: INVITES, pageId })).quit;
+      service.commentLives[INVITES] = taskComments;
+      yield* (yield* launched({ taskId: INVITES })).quit;
+
+      delete service.commentLives[pageId];
+      const after = yield* launched({ taskId: INVITES, pageId });
+      const told = after.pushed.findLast(([kind]) => kind === LIVE_READ.DESCRIPTION_COMMENTS)?.[1];
+
+      // SAFETY: the host tells its held comments whole as this event's payload.
+      const drawn = (told as AppDescriptionComments | undefined)?.[COMMENT_SUBJECT.PAGE][pageId];
+
+      assert.equal(drawn?.rows, undefined);
       yield* after.quit;
     }).pipe(Effect.provide(SYNCED_PLATFORM)),
 );

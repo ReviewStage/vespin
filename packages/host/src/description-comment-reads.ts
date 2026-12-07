@@ -216,7 +216,7 @@ function keptThreads(
   };
 }
 
-function threadsOnDisk(
+function taskThreadsOnDisk(
   collection: RowCollection<CommentThreadRow, string>,
   subject: CommentSubjectKey,
 ): Effect.Effect<readonly CommentThreadRow[]> {
@@ -230,11 +230,26 @@ function threadsOnDisk(
       }),
     ),
     (found) =>
-      found
-        .map((each) => rowOf<CommentThreadRow, object>(each))
-        .filter(isCommentThreadRow)
-        .filter((row) => row.page?.id === subject.pageId),
+      found.map((each) => rowOf<CommentThreadRow, object>(each)).filter(isCommentThreadRow),
   );
+}
+
+function threadsOnDisk(
+  collection: RowCollection<CommentThreadRow, string>,
+  subject: CommentSubjectKey,
+): Effect.Effect<readonly CommentThreadRow[]> {
+  return Effect.map(taskThreadsOnDisk(collection, subject), (found) =>
+    found.filter((row) => row.page?.id === subject.pageId),
+  );
+}
+
+function threadsOwned(
+  collection: RowCollection<CommentThreadRow, string>,
+  subject: CommentSubjectKey,
+): Effect.Effect<readonly CommentThreadRow[]> {
+  return subject.pageId === undefined
+    ? taskThreadsOnDisk(collection, subject)
+    : threadsOnDisk(collection, subject);
 }
 
 function pooledThreads(
@@ -249,12 +264,14 @@ function pooledThreads(
         kind: COMMENT_THREAD,
         unread: "host.commentThreads.pooledUnread",
         onDisk: threadsOnDisk,
+        owned: threadsOwned,
         stored: (subject: CommentSubjectKey, thread: DescriptionCommentThread) => ({
           ...thread,
           taskId: subject.taskId,
         }),
         line: drawnThread,
         order: OLDEST_FIRST,
+        latest: confirmed,
       },
       legacy,
     ),
