@@ -185,6 +185,19 @@ const UNSENT: ManagerChatRefusal = { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
 const NO_PAGE: AppManagerChat = { messages: [] };
 
+const OVERLAY_OWNER = {
+  CHAT_SEND: "host.managerChatSend",
+} as const;
+
+const NOTHING_GONE: ReadonlySet<string> = new Set();
+
+const SENDING: OverlayKind<AppManagerChat, ManagerChatSending> = {
+  key: (message) => message.clientKey,
+  settledBy: (chat, message) =>
+    chat?.messages.some((each) => each.clientKey === message.clientKey) === true,
+  lay: (chat, sending) => (sending.length === 0 ? chat : { ...chat, sending }),
+};
+
 function keptSendOf(agentId: string, message: ManagerChatSending): KeptSend | undefined {
   const { clientKey, text, sentAt, threadRoot, attachments, refused = UNSENT } = message;
 
@@ -653,19 +666,6 @@ function keptThreads(store: HeldKeptStore): HeldKept<ManagerChatThreadKey, AppMa
   };
 }
 
-const OVERLAY_OWNER = {
-  CHAT_SEND: "host.managerChatSend",
-} as const;
-
-const NOTHING_GONE: ReadonlySet<string> = new Set();
-
-const SENDING: OverlayKind<AppManagerChat, ManagerChatSending> = {
-  key: (message) => message.clientKey,
-  settledBy: (chat, message) =>
-    chat?.messages.some((each) => each.clientKey === message.clientKey) === true,
-  lay: (chat, sending) => (sending.length === 0 ? chat : { ...chat, sending }),
-};
-
 export function heldManagerChats(
   dependencies: ManagerChatFollowDependencies,
 ): Effect.Effect<HeldManagerChats, never, Scope.Scope> {
@@ -689,6 +689,7 @@ export function heldManagerChats(
     };
 
     const sendsLanded = (agentId: string, page: ManagerChatPageView) =>
+      sendings.has(agentId) &&
       sendingsMoved(settleOverlay(SENDING, new Map([[agentId, page]]), NOTHING_GONE));
 
     const drawn = (
