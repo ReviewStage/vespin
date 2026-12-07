@@ -4,7 +4,7 @@ import type { CollectionsStore, PoolStore, StoredKind } from "@repo/sync";
 
 export const SWITCHED_STORED = {
   TASK_RECORD: { name: "taskRecord", version: 1 },
-  MESSAGE: { name: "message", version: 1 },
+  MESSAGE: { name: "message", version: 2 },
   PIN: { name: "pin", version: 1 },
 } as const satisfies Record<string, StoredKind>;
 

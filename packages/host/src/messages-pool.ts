@@ -97,6 +97,11 @@ export interface MessagesPool {
   readonly forget: Effect.Effect<void>;
 }
 
+interface ByHome {
+  readonly items: Map<string, number>;
+  readonly agents: Map<string, number>;
+}
+
 interface Stood {
   readonly collection: RowCollection<PooledMessage, string>;
   readonly rows: HeldRows<PooledMessage>;
@@ -104,6 +109,34 @@ interface Stood {
   marks: MessageMarks;
   readonly heard: Set<(moved: boolean) => void>;
   landing: number;
+  readonly commits: Semaphore.Semaphore;
+  readonly generations: ByHome;
+}
+
+function byHome(): ByHome {
+  return { items: new Map(), agents: new Map() };
+}
+
+function homeCounts(counts: ByHome, key: ThreadKey) {
+  return key.kind === THREAD_KEY.ITEM
+    ? { counts: counts.items, id: key.itemId }
+    : { counts: counts.agents, id: key.agentId };
+}
+
+function countOf(counts: ByHome, key: ThreadKey): number {
+  const { counts: byId, id } = homeCounts(counts, key);
+
+  return byId.get(id) ?? 0;
+}
+
+function counted(counts: ByHome, key: ThreadKey, by: number): number {
+  const { counts: byId, id } = homeCounts(counts, key);
+  const next = (byId.get(id) ?? 0) + by;
+
+  if (next === 0) byId.delete(id);
+  else byId.set(id, next);
+
+  return next;
 }
 
 function inThread(key: ThreadKey, row: MessageRow): boolean {
@@ -340,6 +373,13 @@ function highestSeq(rows: readonly MessageRow[]): number | undefined {
   );
 }
 
+function lowestOf(seqs: readonly (number | undefined)[]): number | undefined {
+  return seqs.reduce<number | undefined>(
+    (lowest, seq) => (seq === undefined || (lowest !== undefined && lowest <= seq) ? lowest : seq),
+    undefined,
+  );
+}
+
 function lowestSeq(rows: readonly MessageRow[]): number | undefined {
   return rows.reduce<number | undefined>(
     (lowest, row) => (lowest === undefined || row.seq < lowest ? row.seq : lowest),
@@ -357,16 +397,15 @@ function wholeGaps(
   if (answered.length < windowOf(key)) return [];
   const covered = gapsCovered(gapsOf(stood.marks, key), floor, Number.POSITIVE_INFINITY);
   const keptIds = new Set(kept.map((message) => message.id));
-  const carried = new Set(answered.map((message) => message.id));
+  const joined = kept.some((message) => message.seq >= floor);
+  const top = joined ? (lowestSeq(kept) ?? floor) : floor;
 
-  const overlaps = answered.some((message) => message.seq >= floor && keptIds.has(message.id));
-
-  const below = highestSeq([
-    ...kept.filter((message) => message.seq < floor && !carried.has(message.id)),
-    ...answered.filter((message) => message.seq < floor),
+  const below = lowestOf([
+    joined ? undefined : highestSeq(kept.filter((message) => message.seq < floor)),
+    lowestSeq(answered.filter((message) => message.seq < top && !keptIds.has(message.id))),
   ]);
 
-  return overlaps || below === undefined ? covered : gapAdded(covered, { below, above: floor });
+  return below === undefined ? covered : gapAdded(covered, { below, above: top });
 }
 
 function wholeLanding(
@@ -547,22 +586,30 @@ function laid(
   );
 }
 
+function committed<A>(stood: Stood, committing: Effect.Effect<A>): Effect.Effect<A> {
+  return stood.commits.withPermits(1)(committing);
+}
+
 function landed(
   stood: Stood,
   key: ThreadKey,
   rows: MessagesRows,
   standing: SyncStanding | undefined,
 ): Effect.Effect<void> {
-  return Effect.gen(function* () {
-    const answered = pooledOf(rows);
-    const whole = standing?.past === undefined;
+  return committed(
+    stood,
+    Effect.gen(function* () {
+      counted(stood.generations, key, 1);
+      const answered = pooledOf(rows);
+      const whole = standing?.past === undefined;
 
-    const landing = whole
-      ? yield* wholeLanding(stood, key, answered)
-      : yield* deltaLanding(stood, key, answered, rows.files, standing.gone);
+      const landing = whole
+        ? yield* wholeLanding(stood, key, answered)
+        : yield* deltaLanding(stood, key, answered, rows.files, standing.gone);
 
-    yield* laid(stood, key, landing, standing, whole);
-  });
+      yield* laid(stood, key, landing, standing, whole);
+    }),
+  );
 }
 
 function homeOf(key: ThreadKey): MessageHome {
@@ -580,68 +627,148 @@ function gapsCut(
   if (cut === undefined) return marks;
   const kept = gapsOf(marks, key).filter((gap) => gap.above > cut);
 
-  const below = highestSeq(left.filter((message) => inThread(key, message) && message.seq < cut));
+  const below = lowestSeq(left.filter((message) => inThread(key, message) && message.seq < cut));
 
   return gapsMoved(marks, key, below === undefined ? kept : gapAdded(kept, { below, above: cut }));
 }
 
-function capped(stood: Stood, key: ThreadKey): Effect.Effect<void> {
-  return Effect.gen(function* () {
-    const home = homeOf(key);
-    const held = yield* readOnce(() => homeQuery(stood.collection, key));
-    const out = cappedOut(home, held);
+function capped(stood: Stood, key: ThreadKey, held: () => boolean): Effect.Effect<void> {
+  return committed(
+    stood,
+    Effect.gen(function* () {
+      if (held()) return;
+      const home = homeOf(key);
+      const rows = yield* readOnce(() => homeQuery(stood.collection, key));
+      const out = cappedOut(home, rows);
 
-    if (out.gone.length === 0) return;
-    const goneIds = new Set(out.gone);
-    const left = held.filter((message) => !goneIds.has(message.id));
-    const agentId = key.kind === THREAD_KEY.ITEM ? undefined : key.agentId;
-    const top: ThreadKey = agentId === undefined ? key : { kind: THREAD_KEY.CHAT, agentId };
-    let marks = gapsCut(stood.marks, top, left, out.cut);
+      if (out.gone.length === 0) return;
+      const goneIds = new Set(out.gone);
+      const left = rows.filter((message) => !goneIds.has(message.id));
+      const agentId = key.kind === THREAD_KEY.ITEM ? undefined : key.agentId;
+      const top: ThreadKey = agentId === undefined ? key : { kind: THREAD_KEY.CHAT, agentId };
+      let marks = gapsCut(stood.marks, top, left, out.cut);
 
-    if (agentId !== undefined) {
-      for (const [root, cut] of out.rootCuts) {
-        marks = gapsCut(marks, { kind: THREAD_KEY.CHAT, agentId, root }, left, cut);
+      if (agentId !== undefined) {
+        for (const [root, cut] of out.rootCuts) {
+          marks = gapsCut(marks, { kind: THREAD_KEY.CHAT, agentId, root }, left, cut);
+        }
+
+        for (const root of out.goneRoots) {
+          marks = keyForgotten(marks, { kind: THREAD_KEY.CHAT, agentId, root });
+        }
       }
 
-      for (const root of out.goneRoots) {
-        marks = keyForgotten(marks, { kind: THREAD_KEY.CHAT, agentId, root });
-      }
-    }
+      yield* whileLanding(
+        stood,
+        Effect.suspend(() => {
+          stood.marks = marks;
 
-    yield* whileLanding(
-      stood,
-      Effect.suspend(() => {
-        stood.marks = marks;
-
-        return stood.rows.answer([], { gone: out.gone, cursor: stood.marks });
-      }),
-      true,
-    );
-  });
+          return stood.rows.answer([], { gone: out.gone, cursor: stood.marks });
+        }),
+        true,
+      );
+    }),
+  );
 }
 
 function refused(stood: Stood, key: ThreadKey): Effect.Effect<boolean> {
+  return committed(
+    stood,
+    Effect.gen(function* () {
+      counted(stood.generations, key, 1);
+      const held = yield* readOnce(() => homeQuery(stood.collection, key));
+      const gone = held.map((message) => message.id);
+
+      yield* whileLanding(
+        stood,
+        Effect.gen(function* () {
+          stood.marks = homeForgotten(stood.marks, key);
+
+          yield* pinsLanded(stood.pins, {
+            agentId: key.kind === THREAD_KEY.ITEM ? undefined : key.agentId,
+            rows: [],
+            gone,
+            whole: false,
+          });
+          yield* stood.rows.answer([], { gone, cursor: stood.marks });
+        }),
+        gone.length > 0,
+      );
+
+      return false;
+    }),
+  );
+}
+
+function pageBefore(stood: Stood, key: ThreadKey): Effect.Effect<number | undefined> {
+  const gap = newestGap(gapsOf(stood.marks, key));
+
+  if (gap !== undefined) return Effect.succeed(gap.above);
+
+  return Effect.map(
+    readOnce(() => homeQuery(stood.collection, key)),
+    (held) => lowestSeq(held.filter((message) => inThread(key, message))),
+  );
+}
+
+const PAGE = { DONE: "done", MORE: "more", STALE: "stale" } as const;
+
+type Page = (typeof PAGE)[keyof typeof PAGE];
+
+function pageLanded(
+  stood: Stood,
+  key: ThreadKey,
+  answer: MessagesAnswer | LiveFailure,
+  before: number,
+  generation: number,
+): Effect.Effect<Page> {
+  if ("failure" in answer)
+    return answer.gone === true
+      ? Effect.as(refused(stood, key), PAGE.DONE)
+      : Effect.succeed(PAGE.DONE);
+  const rows = decodePage(answer);
+
+  if (Option.isNone(rows)) return Effect.succeed(PAGE.DONE);
+  const answered = pooledOf(rows.value);
+
+  return committed(
+    stood,
+    Effect.suspend(() => {
+      if (countOf(stood.generations, key) !== generation) return Effect.succeed(PAGE.STALE);
+
+      return Effect.map(
+        Effect.flatMap(pageLanding(stood, key, answered, before), (landing) =>
+          laid(stood, key, landing, undefined, false),
+        ),
+        () =>
+          answered.length >= windowOf(key) || gapsOf(stood.marks, key).length > 0
+            ? PAGE.MORE
+            : PAGE.DONE,
+      );
+    }),
+  );
+}
+
+function olderPage(
+  seal: MessagesPoolDependencies["seal"],
+  stood: Stood,
+  key: ThreadKey,
+): Effect.Effect<Page> {
   return Effect.gen(function* () {
-    const held = yield* readOnce(() => homeQuery(stood.collection, key));
-    const gone = held.map((message) => message.id);
+    const before = yield* pageBefore(stood, key);
 
-    yield* whileLanding(
-      stood,
-      Effect.gen(function* () {
-        stood.marks = homeForgotten(stood.marks, key);
+    if (before === undefined) return PAGE.DONE;
+    const generation = countOf(stood.generations, key);
 
-        yield* pinsLanded(stood.pins, {
-          agentId: key.kind === THREAD_KEY.ITEM ? undefined : key.agentId,
-          rows: [],
-          gone,
-          whole: false,
-        });
-        yield* stood.rows.answer([], { gone, cursor: stood.marks });
-      }),
-      gone.length > 0,
-    );
+    const answer = yield* seal({
+      key,
+      poll: false,
+      after: undefined,
+      sync: undefined,
+      before: String(before),
+    });
 
-    return false;
+    return yield* pageLanded(stood, key, answer, before, generation);
   });
 }
 
@@ -686,48 +813,25 @@ export function messagesPool(
           marks: Option.getOrElse(decodeMarks(rows.stored), () => NO_MARKS),
           heard: new Set(),
           landing: 0,
+          commits: yield* Semaphore.make(1),
+          generations: byHome(),
         };
 
         return stood;
       }),
     );
 
-    const holds = { items: new Map<string, number>(), agents: new Map<string, number>() };
-
-    const holdsOf = (home: MessageHome) =>
-      home.kind === MESSAGE_HOME.ITEM
-        ? { counts: holds.items, id: home.itemId }
-        : { counts: holds.agents, id: home.agentId };
-
-    const heldHome = (key: ThreadKey) => {
-      const { counts, id } = holdsOf(homeOf(key));
-
-      return (counts.get(id) ?? 0) > 0;
-    };
-
-    const cappedUnheld = (stood: Stood, key: ThreadKey) =>
-      heldHome(key) ? Effect.void : capped(stood, key);
+    const holds = byHome();
+    const heldHome = (key: ThreadKey) => () => countOf(holds, key) > 0;
+    const cappedUnheld = (stood: Stood, key: ThreadKey) => capped(stood, key, heldHome(key));
 
     const holding = (key: ThreadKey) =>
       Effect.acquireRelease(
-        Effect.sync(() => {
-          const { counts, id } = holdsOf(homeOf(key));
-          counts.set(id, (counts.get(id) ?? 0) + 1);
-        }),
+        Effect.sync(() => counted(holds, key, 1)),
         () =>
-          Effect.gen(function* () {
-            const { counts, id } = holdsOf(homeOf(key));
-            const left = (counts.get(id) ?? 1) - 1;
-
-            if (left > 0) {
-              counts.set(id, left);
-
-              return;
-            }
-
-            counts.delete(id);
-            yield* capped(yield* standing, key);
-          }),
+          counted(holds, key, -1) > 0
+            ? Effect.void
+            : Effect.flatMap(standing, (held) => cappedUnheld(held, key)),
       );
 
     const attempt = (key: ThreadKey) =>
@@ -775,37 +879,18 @@ export function messagesPool(
     const follow = (key: ThreadKey) => restarting(attempt(key));
 
     const olderOf = (key: ThreadKey): Effect.Effect<boolean> =>
-      Effect.gen(function* () {
-        if (!dependencies.on() || key.kind === THREAD_KEY.PINNED) return false;
-        const held = yield* standing;
-        const gap = newestGap(gapsOf(held.marks, key));
+      !dependencies.on() || key.kind === THREAD_KEY.PINNED
+        ? Effect.succeed(false)
+        : Effect.gen(function* () {
+            const held = yield* standing;
+            let page: Page = PAGE.STALE;
 
-        const kept = (yield* readOnce(() => homeQuery(held.collection, key))).filter((message) =>
-          inThread(key, message),
-        );
+            while (page === PAGE.STALE) page = yield* olderPage(dependencies.seal, held, key);
 
-        const before = gap?.above ?? lowestSeq(kept);
+            yield* cappedUnheld(held, key);
 
-        if (before === undefined) return false;
-
-        const answer = yield* dependencies.seal({
-          key,
-          poll: false,
-          after: undefined,
-          sync: undefined,
-          before: String(before),
-        });
-
-        if ("failure" in answer) return false;
-        const rows = decodePage(answer);
-
-        if (Option.isNone(rows)) return false;
-        const answered = pooledOf(rows.value);
-        const landing = yield* pageLanding(held, key, answered, before);
-        yield* laid(held, key, landing, undefined, false);
-
-        return answered.length >= windowOf(key) || gapsOf(held.marks, key).length > 0;
-      });
+            return page === PAGE.MORE;
+          });
 
     const older: MessagesPool["older"] = (index, value) =>
       Effect.scoped(
@@ -867,8 +952,8 @@ export function messagesPool(
             const rows = query.toArray.map((row) => rowOf<PooledMessage, object>(row));
             answered(gap === undefined ? rows : aboveGap(key, rows, gap));
 
-            if (gap !== undefined && gap.below !== prefetched) {
-              prefetched = gap.below;
+            if (gap !== undefined && gap.above !== prefetched) {
+              prefetched = gap.above;
               Queue.offerUnsafe(prefetches, undefined);
             }
           };
@@ -900,14 +985,18 @@ export function messagesPool(
         }),
       );
 
-    const forget = Effect.gen(function* () {
-      const held = yield* standing;
-      const gone = (yield* readOnce(() => everyQuery(held.collection))).map(({ id }) => id);
-      held.marks = NO_MARKS;
+    const forget = Effect.flatMap(standing, (held) =>
+      committed(
+        held,
+        Effect.gen(function* () {
+          const gone = (yield* readOnce(() => everyQuery(held.collection))).map(({ id }) => id);
+          held.marks = NO_MARKS;
 
-      yield* held.pins.turns.withPermits(1)(held.pins.rows.answer([], { gone }));
-      yield* held.rows.answer([], { gone, cursor: held.marks });
-    });
+          yield* held.pins.turns.withPermits(1)(held.pins.rows.answer([], { gone }));
+          yield* held.rows.answer([], { gone, cursor: held.marks });
+        }),
+      ),
+    );
 
     return { follow, drawn, older, forget };
   });

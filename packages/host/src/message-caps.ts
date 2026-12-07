@@ -8,7 +8,10 @@ export type MessageHome =
   | { readonly kind: typeof MESSAGE_HOME.ITEM; readonly itemId: string }
   | { readonly kind: typeof MESSAGE_HOME.AGENT; readonly agentId: string };
 
-type Capped = Pick<MessageRow, "id" | "seq" | "chatId" | "threadRoot" | "pinnedAt" | "itemId">;
+type Capped = Pick<
+  MessageRow,
+  "id" | "seq" | "chatId" | "threadRoot" | "broadcast" | "pinnedAt" | "itemId"
+>;
 
 export interface CappedOut {
   readonly gone: readonly string[];
@@ -46,37 +49,58 @@ function itemCapped(rows: readonly Capped[]): CappedOut {
   };
 }
 
-function agentCapped(rows: readonly Capped[]): CappedOut {
-  const own = rows.filter((row) => row.itemId === null);
-  const top = newestFirst(own.filter((row) => row.threadRoot === null));
-  const keptTop = top.slice(0, MESSAGE_CAP.TOP);
-  const goneTop = top.slice(MESSAGE_CAP.TOP).filter((row) => row.pinnedAt === null);
-  const goneTopIds = new Set(goneTop.map((row) => row.id));
-  const roots = new Set(top.filter((row) => !goneTopIds.has(row.id)).map((row) => row.chatId));
+function isTopLevel(row: Capped): boolean {
+  return row.threadRoot === null || row.broadcast;
+}
+
+function repliesByRoot(rows: readonly Capped[]): ReadonlyMap<string, readonly Capped[]> {
   const replies = new Map<string, Capped[]>();
 
-  for (const row of newestFirst(own)) {
-    if (row.threadRoot !== null)
-      replies.set(row.threadRoot, [...(replies.get(row.threadRoot) ?? []), row]);
+  for (const row of newestFirst(rows)) {
+    if (row.threadRoot === null) continue;
+    const thread = replies.get(row.threadRoot);
+
+    if (thread === undefined) replies.set(row.threadRoot, [row]);
+    else thread.push(row);
   }
 
-  const rootCuts = new Map<string, number>();
+  return replies;
+}
 
-  const goneReplies = [...replies].flatMap(([root, thread]) => {
+function agentCapped(rows: readonly Capped[]): CappedOut {
+  const own = rows.filter((row) => row.itemId === null);
+  const top = newestFirst(own.filter(isTopLevel));
+  const keptTop = top.slice(0, MESSAGE_CAP.TOP);
+  const inTop = new Set(keptTop.map((row) => row.id));
+  const stays = (row: Capped) => row.pinnedAt !== null || inTop.has(row.id);
+
+  const roots = new Set(
+    top.filter((row) => row.threadRoot === null && stays(row)).map((row) => row.chatId),
+  );
+
+  const rootCuts = new Map<string, number>();
+  const inReplies = new Set<string>();
+
+  for (const [root, thread] of repliesByRoot(own)) {
     const kept = roots.has(root) ? thread.slice(0, MESSAGE_CAP.REPLIES) : [];
-    const gone = thread.slice(kept.length).filter((row) => row.pinnedAt === null);
+
+    for (const row of kept) inReplies.add(row.id);
     const cut = lowestOf(kept);
 
-    if (gone.length > 0 && cut !== undefined) rootCuts.set(root, cut);
+    if (cut !== undefined && thread.some((row) => !inReplies.has(row.id) && !stays(row)))
+      rootCuts.set(root, cut);
+  }
 
-    return gone.map((row) => row.id);
-  });
+  const gone = own.filter((row) => !stays(row) && !inReplies.has(row.id));
+  const goneTop = gone.filter(isTopLevel);
 
   return {
-    gone: [...goneTop.map((row) => row.id), ...goneReplies],
+    gone: gone.map((row) => row.id),
     cut: goneTop.length === 0 ? undefined : lowestOf(keptTop),
     rootCuts,
-    goneRoots: goneTop.flatMap((row) => (row.chatId === null ? [] : [row.chatId])),
+    goneRoots: goneTop.flatMap((row) =>
+      row.threadRoot === null && row.chatId !== null ? [row.chatId] : [],
+    ),
   };
 }
 

@@ -108,6 +108,10 @@ function keptWithoutHome<Value>(byKey: ByKey<Value>, key: ThreadKey): ByKey<Valu
   };
 }
 
+function holdsSeq(gap: MessageGap): boolean {
+  return gap.above - gap.below > 1;
+}
+
 export function cursorOf(marks: MessageMarks, key: ThreadKey): string | undefined {
   return keptOf(marks.cursors, key);
 }
@@ -137,10 +141,6 @@ export function gapsMoved(
   gaps: readonly MessageGap[],
 ): MessageMarks {
   return { ...marks, gaps: keptWith(marks.gaps, key, gaps.length === 0 ? undefined : gaps) };
-}
-
-function holdsSeq(gap: MessageGap): boolean {
-  return gap.above - gap.below > 1;
 }
 
 export function gapsCovered(

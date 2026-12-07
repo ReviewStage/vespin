@@ -7,6 +7,7 @@ interface Kept {
   readonly seq: number;
   readonly chatId: string | null;
   readonly threadRoot: string | null;
+  readonly broadcast: boolean;
   readonly pinnedAt: number | null;
   readonly itemId: string | null;
 }
@@ -17,6 +18,7 @@ function kept(id: string, seq: number, fields: Partial<Kept> = {}): Kept {
     seq,
     chatId: `chat-${id}`,
     threadRoot: null,
+    broadcast: false,
     pinnedAt: null,
     itemId: null,
     ...fields,
@@ -43,15 +45,17 @@ describe("cappedOut", () => {
     assert.equal(out.cut, 11);
   });
 
-  it("keeps a Manager's newest 500 top-level messages and what is pinned, and a root that leaves takes its replies", () => {
+  it("keeps a Manager's newest 500 top-level messages, broadcasts among them, and what is pinned, and a root that leaves takes its replies", () => {
     const top = counted("top", 1, 505);
     const pinned = kept("pinned", 0, { pinnedAt: 1 });
     const left = counted("left", 1000, 3, { threadRoot: "chat-top-1" });
+    const broadcast = kept("broadcast", 2000, { threadRoot: "chat-top-1", broadcast: true });
 
     const out = cappedOut({ kind: MESSAGE_HOME.AGENT, agentId: "manager-a" }, [
       ...top,
       pinned,
       ...left,
+      broadcast,
     ]);
 
     assert.deepEqual(
@@ -62,18 +66,20 @@ describe("cappedOut", () => {
         "top-3",
         "top-4",
         "top-5",
+        "top-6",
         "left-1000",
         "left-1001",
         "left-1002",
       ].toSorted(),
     );
-    assert.equal(out.cut, 6);
+    assert.equal(out.cut, 7);
     assert.deepEqual(out.goneRoots.toSorted(), [
       "chat-top-1",
       "chat-top-2",
       "chat-top-3",
       "chat-top-4",
       "chat-top-5",
+      "chat-top-6",
     ]);
   });
 

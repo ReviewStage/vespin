@@ -396,7 +396,7 @@ it.effect(
 );
 
 it.effect(
-  "a whole answer that skips past what an item kept leaves a gap its draw stops at, a page across it is fetched ahead, and the item keeps its newest 50 once no draw holds it",
+  "a whole answer that skips past what an item kept leaves a gap its draw stops at, pages across it are fetched ahead until it closes, and the item keeps its newest 50 once no draw holds it",
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "pool.sqlite");
@@ -454,10 +454,14 @@ it.effect(
       assert.equal(cut.length, 52);
       assert.ok(cut.includes("m-1") && !cut.includes("m-10"));
 
-      const between = Array.from({ length: 40 }, (_, at) => message(`m-${at + 60}`, at + 60, item));
-      const page = yield* reopened.paged({ rows: [...older, ...between], next: "20" });
+      const paged = (from: number, length: number) =>
+        Array.from({ length }, (_, at) => message(`m-${at + from}`, at + from, item));
+
+      const page = yield* reopened.paged({ rows: paged(49, 51), next: "20" });
       assert.deepEqual([page.before, page.sync], ["100", undefined]);
-      assert.equal((yield* drawn((ids) => ids.length === 101)).length, 101);
+      const next = yield* reopened.paged({ rows: [...older, ...paged(11, 38)], next: "20" });
+      assert.equal(next.before, "49");
+      assert.equal((yield* drawn((ids) => ids.length === 150)).length, 150);
 
       yield* Scope.close(holdScope, Exit.void);
       const kept = yield* rowsOf(yield* reopened.pool.collection(MESSAGE), ITEM);
