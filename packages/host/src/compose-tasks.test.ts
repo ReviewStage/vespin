@@ -597,6 +597,19 @@ it.effect("a sign-out drops the view the window drew", () =>
   }),
 );
 
+it.effect("a listed task opens with its description's file types", () =>
+  Effect.gen(function* () {
+    const fileTypes = { "seats.png": "image/png" };
+    const invites = { ...task(INVITES, "Teammate invitations", "# Invites", 10), fileTypes };
+    const { call, listed, openTask, description } = yield* subject(fakeService([invites]));
+    yield* call("TASKS_REFRESH", undefined);
+    yield* listed();
+    yield* openTask(INVITES);
+
+    assert.deepEqual(description(INVITES)?.fileTypes, fileTypes);
+  }),
+);
+
 function polledRecord(service: FakeService, taskId: string) {
   return polledLive<RecordPart, typeof NOT_FOUND_LIVE>(
     ["description", "pages", "calls", "code"],
