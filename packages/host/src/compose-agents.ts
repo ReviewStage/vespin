@@ -1748,6 +1748,7 @@ function composed(
 
   const messageWritten = messageWrites({
     pool: dependencies.pool,
+    on: () => dependencies.messagesOn?.() === true,
     send: declaredWrite(dependencies.pool, chatSent),
     sender: () => dependencies.reader?.(),
     now: kernel.now,
@@ -2210,15 +2211,17 @@ function composed(
         ),
     }),
     AGENTS_CHAT_SEND: managerChats.sending((params) =>
-      dependencies.messagesOn?.() === true && messageWritten.sends(params)
+      messageWritten.sends(params)
         ? messageWritten.sent(params)
         : declaredWrite(dependencies.pool, chatSent)(params),
     ),
     AGENTS_CHAT_UNSEND: (params) =>
       Effect.andThen(messageWritten.unsent(params), managerChats.unsend(params)),
-    AGENTS_CHAT_REACT: managerChats.reacting(threadWritten.reacted),
-    AGENTS_CHAT_PIN: managerChats.pinning(threadWritten.pinned),
-    AGENTS_CHAT_EDIT: managerChats.editing(declaredWrite(dependencies.pool, chatEdited)),
+    AGENTS_CHAT_REACT: messageWritten.reacted(managerChats.reacting(threadWritten.reacted)),
+    AGENTS_CHAT_PIN: messageWritten.pinned(managerChats.pinning(threadWritten.pinned)),
+    AGENTS_CHAT_EDIT: messageWritten.edited(
+      managerChats.editing(declaredWrite(dependencies.pool, chatEdited)),
+    ),
     AGENTS_CHOOSE: declaredWrite(dependencies.pool, chosen),
     AGENTS_RENAME: declaredWrite(dependencies.pool, renamed),
     AGENTS_SERVERS: declaredWrite(dependencies.pool, switched),
