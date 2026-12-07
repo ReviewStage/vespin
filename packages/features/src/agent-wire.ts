@@ -40,7 +40,7 @@ import {
 } from "./pull-request-write-wire.js";
 import { readMarkSchema } from "./read-mark.js";
 import { MAX_REQUEST_FILES_BYTES } from "./request-body-limit.js";
-import { countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
+import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { trimmedText } from "./text-schema.js";
 import { TRIGGER_PROVIDER } from "./trigger-catalog.js";
 import { TurnFilesSummarySchema } from "./turn-files-wire.js";
@@ -639,6 +639,7 @@ export const agentMessageRequestSchema = EffectSchema.Struct({
 export type AgentMessageRequest = typeof agentMessageRequestSchema.Type;
 
 export const agentChatSendRequestSchema = EffectSchema.Struct({
+  id: EffectSchema.optionalKey(chosenIdSchema),
   text: messageWordsSchema,
   clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
   attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
