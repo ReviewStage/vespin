@@ -16,15 +16,16 @@ import {
   managerChatThreadQuery,
   workspaceMembersQuery,
 } from "../live-reads.js";
-import type { RouteAccess } from "../route-gates.js";
+import { type RouteAccess, useRouteAccess } from "../route-gates.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
 import type { HistoryRows } from "./history-rows.js";
-import { placeParamsOf } from "./place-params.js";
+import { type PlaceParams, placeParamsOf } from "./place-params.js";
 import {
   type PlaceThere,
   ROUTED_PLACE,
+  type RoutedPlace,
   type RouteMatchSeen,
   routedPlaceOf,
   routedStepStands,
@@ -315,8 +316,14 @@ export interface HistoryPage {
   readonly of: string | undefined;
 }
 
+export interface StepRouting {
+  readonly routed: RoutedPlace | undefined;
+  readonly params: PlaceParams;
+}
+
 export interface HistoryStep {
   readonly number: number;
+  readonly place: Place;
   readonly title: StepTitle | undefined;
   readonly page: HistoryPage;
 }
@@ -352,7 +359,12 @@ function listedSteps(
     const entry = at === undefined ? undefined : steps.entries[at];
 
     if (at === undefined || entry === undefined) break;
-    listed.push({ number: entry.number, title: named(entry.place), page: pageOf(entry.place) });
+    listed.push({
+      number: entry.number,
+      place: entry.place,
+      title: named(entry.place),
+      page: pageOf(entry.place),
+    });
     from = at;
   }
 
@@ -602,6 +614,23 @@ export function useStepReach(input: {
   };
 
   return { reachable, standsIn, historyTaskOf };
+}
+
+export function stepRoutingOf(
+  router: Pick<ReturnType<typeof useRouter>, "matchRoutes">,
+  access: RouteAccess,
+  place: Place,
+): StepRouting {
+  const matches = matchesAt(router, place.address);
+
+  return { routed: routedPlaceOf(matches, access), params: placeParamsOf(matches) };
+}
+
+export function useStepRouting(): (place: Place) => StepRouting {
+  const router = useRouter();
+  const access = useRouteAccess();
+
+  return (place) => stepRoutingOf(router, access, place);
 }
 
 export function useStepNames(input: {
