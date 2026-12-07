@@ -1,17 +1,11 @@
 import { Layer } from "effect";
+import { DESKTOP_COLLECTIONS_BUDGET_BYTES, keptCollectionsOver } from "../kept-sqlite.js";
 import {
   type LocalDatabaseConnection,
   LocalDatabaseDriver,
   type LocalDatabaseDriverSeam,
 } from "../local-database.js";
-
-function nodeSqlite(): typeof import("node:sqlite") {
-  const sqlite = process.getBuiltinModule("node:sqlite");
-
-  if (sqlite === undefined) throw new Error("this Node has no node:sqlite");
-
-  return sqlite;
-}
+import { nodeSqlite, nodeSqlitePrimitives } from "./node-sqlite-primitives.js";
 
 function open(file: string): LocalDatabaseConnection {
   const database = new (nodeSqlite().DatabaseSync)(file);
@@ -32,6 +26,13 @@ function open(file: string): LocalDatabaseConnection {
   };
 }
 
-const nodeSqliteDriver: LocalDatabaseDriverSeam = { open };
+const nodeSqliteDriver: LocalDatabaseDriverSeam = {
+  open,
+  collections: {
+    open: (file) =>
+      keptCollectionsOver(nodeSqlitePrimitives(file), DESKTOP_COLLECTIONS_BUDGET_BYTES),
+    stores: () => false,
+  },
+};
 
 export const nodeSqliteDriverLayer = Layer.succeed(LocalDatabaseDriver, nodeSqliteDriver);

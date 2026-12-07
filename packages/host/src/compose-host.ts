@@ -469,7 +469,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         kernel,
         drawsGaps: yield* DrawsGaps,
         threadsApart: yield* ReadsThreadsApart,
-        inboxKeeping: local?.keepsCollections === true ? INBOX_KEEPING.LEAN : INBOX_KEEPING.WHOLE,
+        inboxKeeping: local?.keepsInbox === true ? INBOX_KEEPING.LEAN : INBOX_KEEPING.WHOLE,
         keptWords,
         account,
         accountId,
@@ -761,7 +761,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         yield* openLocal;
         yield* passed(GATE_STEP.LOCAL);
 
-        if (local?.keepsCollections === true) yield* agents.openInbox;
+        if (local?.keepsInbox === true) yield* agents.openInbox;
 
         yield* workspaces.laid;
         yield* accountAsks.laid;

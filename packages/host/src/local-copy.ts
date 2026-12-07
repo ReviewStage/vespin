@@ -49,7 +49,7 @@ export interface LocalStoreBackendSeam {
     accountId: string,
   ) => Effect.Effect<LocalStoreOpened, LocalDatabaseFailed, Scope.Scope>;
   readonly forget: (accountId: string) => Effect.Effect<void, LocalDatabaseFailed>;
-  readonly keepsCollections: boolean;
+  readonly keepsInbox: boolean;
 }
 
 export class LocalStoreBackend extends Context.Service<LocalStoreBackend, LocalStoreBackendSeam>()(
@@ -63,7 +63,7 @@ export interface LocalCopy {
     refused: RefusedMessages,
   ) => Effect.Effect<readonly QueuedEntry[]>;
   readonly forget: Effect.Effect<void>;
-  readonly keepsCollections: boolean;
+  readonly keepsInbox: boolean;
   readonly words: HeardWords;
   readonly held: HeldKeptStore;
 }
@@ -85,7 +85,7 @@ function reported(
 }
 
 export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalStoreBackendSeam) {
-  const { keepsCollections } = backend;
+  const { keepsInbox } = backend;
   let opened: Opened | undefined;
   let unopenedWords = keptWordsInMemory();
   let account: string | undefined;
@@ -215,5 +215,5 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
 
   const words = heardWords(() => opened?.words ?? unopenedWords);
 
-  return { store, open, forget, keepsCollections, words, held } satisfies LocalCopy;
+  return { store, open, forget, keepsInbox, words, held } satisfies LocalCopy;
 });
