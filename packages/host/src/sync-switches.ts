@@ -1,9 +1,5 @@
-import {
-  type ExperimentChoices,
-  SYNC_FAMILY,
-  type SyncFamily,
-  syncFamiliesOn,
-} from "@repo/settings";
+import { SYNC_FAMILY, SYNC_FAMILY_LIST, type SyncFamily } from "@repo/features/sync-families";
+import { type ExperimentChoices, syncFamiliesOn } from "@repo/settings";
 import type { CollectionsStore, PoolStore, StoredKind } from "@repo/sync";
 
 export const SWITCHED_STORED = {
@@ -15,7 +11,7 @@ const FAMILY_STORED = {
 } as const satisfies Record<SyncFamily, readonly StoredKind[]>;
 
 const FAMILY_OF_STORED: ReadonlyMap<string, SyncFamily> = new Map(
-  Object.values(SYNC_FAMILY).flatMap((family) =>
+  SYNC_FAMILY_LIST.flatMap((family) =>
     FAMILY_STORED[family].map((kind): [string, SyncFamily] => [kind.name, family]),
   ),
 );

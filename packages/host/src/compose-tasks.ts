@@ -48,6 +48,7 @@ import {
 import { pinStampsAfter } from "@repo/features/pin-order";
 import { markedAs, readMarkOf } from "@repo/features/read-mark";
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
+import { SYNC_FAMILY, type SyncFamily } from "@repo/features/sync-families";
 import { revisionsOfLiveRows, TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_READ,
@@ -125,7 +126,6 @@ import {
   tasksSetStandingParamsSchema,
 } from "@repo/features/tasks-view";
 import { carried, GATEWAY_EVENT, GATEWAY_METHOD, readParams } from "@repo/gateway";
-import { SYNC_FAMILY, type SyncFamily } from "@repo/settings";
 import {
   type AnyWrite,
   anyWrite,
