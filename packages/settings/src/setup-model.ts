@@ -9,9 +9,22 @@ export const SETUP_STEP = {
   AGENT: "agent",
   GITHUB: "github",
   TOOLS: "tools",
+  MAC: "mac",
 } as const;
 
 export type SetupStep = (typeof SETUP_STEP)[keyof typeof SETUP_STEP];
+
+export const SETUP_SURFACE = {
+  MAC_BROWSER: "mac-browser",
+  ELSEWHERE: "elsewhere",
+} as const;
+
+export type SetupSurface = (typeof SETUP_SURFACE)[keyof typeof SETUP_SURFACE];
+
+const SURFACE_STEPS: Record<SetupSurface, readonly SetupStep[]> = {
+  [SETUP_SURFACE.MAC_BROWSER]: [SETUP_STEP.MAC],
+  [SETUP_SURFACE.ELSEWHERE]: [],
+};
 
 const SETUP_START: SetupPlace = { audience: SETUP_AUDIENCE.ME, at: 0 };
 
@@ -45,8 +58,15 @@ export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
   }
 }
 
-export function setupAtOf(place: SetupPlace): number {
-  return Math.min(Math.max(place.at, 0), setupSteps(place.audience).length - 1);
+export function setupStepsOn(audience: SetupAudience, surface: SetupSurface): readonly SetupStep[] {
+  return [...setupSteps(audience), ...SURFACE_STEPS[surface]];
+}
+
+export function setupAtOf(
+  place: SetupPlace,
+  surface: SetupSurface = SETUP_SURFACE.ELSEWHERE,
+): number {
+  return Math.min(Math.max(place.at, 0), setupStepsOn(place.audience, surface).length - 1);
 }
 
 export function joinedTeamOf<Listed extends JoinedReading>(
