@@ -53,14 +53,16 @@ const REMIND_BODY_BYTES = 1_024;
 
 const THREAD_REFUSALS = MESSAGE_REFUSALS;
 
-const threadProcedure = declaredProcedure.errors(refuses(...THREAD_REFUSALS));
-
 const threadMessageProcedure = declaredProcedure.errors(
   refuses(...THREAD_REFUSALS, HOSTED_API_ERROR.ID_TAKEN),
 );
 
 const settleProcedure = declaredProcedure.errors(
   refuses(...THREAD_REFUSALS, HOSTED_API_ERROR.ALREADY_WRITTEN),
+);
+
+const closeProcedure = declaredProcedure.errors(
+  refuses(...THREAD_REFUSALS, HOSTED_API_ERROR.ALREADY_WRITTEN, HOSTED_API_ERROR.ID_TAKEN),
 );
 
 const homeProcedure = declaredProcedure.errors(refuses(HOSTED_API_ERROR.NOT_FOUND));
@@ -128,7 +130,7 @@ export const inboxContract = {
     )
     .input(exactBodyInput(pathIdSchema, inboxAcknowledgeRequestSchema))
     .output(EffectSchema.flip(inboxAnsweredSchema)),
-  close: settleProcedure
+  close: closeProcedure
     .meta(bodyCap(CLOSE_BODY_BYTES))
     .meta(
       openapi({
@@ -161,7 +163,7 @@ export const inboxContract = {
     )
     .input(exactBodyInput(pathIdSchema, inboxMessageRequestSchema))
     .output(EffectSchema.flip(inboxMessagedSchema)),
-  start: threadProcedure
+  start: threadMessageProcedure
     .meta(bodyCap(START_BODY_BYTES))
     .meta(openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.INBOX }))
     .input(exactInput(inboxStartRequestSchema))
