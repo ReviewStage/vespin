@@ -1,5 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
-import { readVisibleAgent } from "@repo/database/models/agent-store";
+import { readVisibleAgentKind } from "@repo/database/models/agent-store";
 import { agentReachableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member } from "@repo/database/schemas/auth";
@@ -177,10 +177,8 @@ const CHAT_READS = [
 ];
 
 function admitManager({ userId, id }: { readonly userId: string; readonly id: string }) {
-  return Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgent(userId, id)), (agent) =>
-    Option.isSome(agent) && agent.value.kind === AGENT_KIND.MANAGER
-      ? Effect.void
-      : Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
+  return Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgentKind(userId, id)), (kind) =>
+    Option.contains(kind, AGENT_KIND.MANAGER) ? Effect.void : Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
   );
 }
 
@@ -196,7 +194,7 @@ export const managerChatRead = bindLiveRead(MANAGER_CHAT_READ, {
     return { messages: messagesStatement(userId, id, span), ...asksStatements(userId, id, span) };
   },
   serve: (_params, _query, request) => Effect.succeed({ settledRows: settledRowsFor(request) }),
-  admit: admitManager,
+  admitBeside: admitManager,
 });
 
 export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
@@ -228,5 +226,5 @@ export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
     };
   },
   serve: (_params, _query, request) => Effect.succeed({ settledRows: settledRowsFor(request) }),
-  admit: admitManager,
+  admitBeside: admitManager,
 });
