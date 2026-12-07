@@ -108,6 +108,7 @@ import { Record as EffectRecord, Equal, Predicate, Result, Schema, Struct } from
 import type { ComputerUseStatus } from "./contract/machine-commands.js";
 import { type ListMoves, movesBetween } from "./list-moves.js";
 import type { MachineCommandAsk } from "./machine-command-ask.js";
+import type { PoolRow } from "./pool-rows.js";
 
 export {
   isMachineShellAsk,
@@ -579,6 +580,10 @@ export type AppMemories = Readonly<Record<string, AppHeldById<readonly MemorySum
 
 export type AppInstalledSkills = AppHeldById<readonly InstalledSkillSummary[]>;
 
+export type AppPoolRows = Readonly<
+  Record<string, Readonly<Record<string, AppHeldById<readonly PoolRow[]>>>>
+>;
+
 export type AppHeldTasks = AppHeldById<HeldTask>;
 
 export type AppHistories = AppHeldById<DescriptionRevisionsAnswer>;
@@ -641,6 +646,7 @@ export const NO_DESCRIPTION_COMMENTS: AppDescriptionComments = {
 };
 
 export interface AppHostReads {
+  [LIVE_READ.POOL_ROWS]: readonly PoolRow[];
   [LIVE_READ.ACCOUNT_PREFERENCES]: AccountPreferencesLive;
   [LIVE_READ.AGENT_ORIGINS]: AgentOrigin | null;
   [LIVE_READ.AGENT_TURN_CHANGES]: AgentTurnChangesAnswerView;
@@ -758,6 +764,7 @@ export interface AppState {
   [LIVE_READ.WORKSPACE_BILLING]: AppWorkspaceBilling;
   [LIVE_READ.WORKSPACE_BILLING_USAGE]: AppWorkspaceBillingUsage;
   [LIVE_READ.COMPUTER_USE_STATUS]: AppHeldById<ComputerUseStatus>;
+  [LIVE_READ.POOL_ROWS]: AppPoolRows;
   [LIVE_READ.INSTALLED_SKILL_CONTENT]: AppInstalledSkillContents;
   [LIVE_READ.ACCOUNT_PREFERENCES]: AppAccountPreferences;
   [LIVE_READ.INBOX_ITEMS]: AppInboxRead;
@@ -891,6 +898,11 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.WORKSPACE_BILLING]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_BILLING_USAGE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.COMPUTER_USE_STATUS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.POOL_ROWS]: {
+    keys: READ_KEYS.THREE,
+    on: KEYS_ON.SLICE,
+    rowId: "id" satisfies keyof PoolRow,
+  },
   [LIVE_READ.INSTALLED_SKILL_CONTENT]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.INBOX_ITEMS]: {
     keys: READ_KEYS.TWO,
