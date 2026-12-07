@@ -155,6 +155,16 @@ const REPLIER = sql.raw("replier");
 
 const REPLIERS = sql`jsonb_array_elements(coalesce(${inboxMessage.threadSummary} -> 'repliers', '[]'::jsonb)) with ordinality as ${REPLIER}(value, place)`;
 
+export function replierNameOf(replier: SQL): SQL<string> {
+  return sql<string>`coalesce(
+    (select ${user.name} from ${user} where ${user.id} = ${replier} ->> 'userId'),
+    case when ${replier} ->> 'kind' = ${MANAGER_CHAT_AUTHOR.AGENT}
+      then (select ${agentTable.title} from ${agentTable} where ${agentTable.id} = ${inboxMessage.agentId}) end,
+    ${replier} ->> 'name',
+    ''
+  )`;
+}
+
 function replierListOf<Value>(field: SQL) {
   return sql<Value[]>`array(
     select ${field} from ${REPLIERS}
@@ -183,7 +193,7 @@ export function managerChatThreadColumns(summarized: boolean) {
       replyCount: sql<number | null>`coalesce((${inboxMessage.threadSummary} ->> 'count')::int, 0)`,
       replierKinds: replierListOf<ManagerChatAuthor>(sql`${REPLIER}.value ->> 'kind'`),
       replierUserIds: replierListOf<string | null>(sql`${REPLIER}.value ->> 'userId'`),
-      replierNames: replierListOf<string>(sql`${REPLIER}.value ->> 'name'`),
+      replierNames: replierListOf<string>(replierNameOf(sql`${REPLIER}.value`)),
       replierFirstAts: replierListOf<number>(sql`(${REPLIER}.value ->> 'firstAt')::float8`),
       askedReplyIds: sql<string[]>`array(
         select asked.id
