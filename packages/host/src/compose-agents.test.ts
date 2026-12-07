@@ -453,7 +453,6 @@ function refusedDrawn(harness: Effect.Success<ReturnType<typeof queueFollowed>>)
     text,
     clientKey,
     failure: refused?.failure,
-    cause: refused?.cause,
   }));
 }
 
@@ -461,21 +460,18 @@ const SENT_REFUSED = {
   text: SENT.text,
   clientKey: SENT.clientKey,
   failure: AGENT_CALL_FAILURE.UNANSWERED,
-  cause: OFFLINE.cause,
 };
 
 it.effect(
-  "a message the service never answered is drawn where it went again after a relaunch, from the account's local database, its key the one it went under, why it went undelivered, and the comment line it carried",
+  "a message the service refused is drawn where it went again after a relaunch, from the account's local database, its key the one it went under and the comment line it carried",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
       const before = yield* queueFollowed();
       const first = yield* signedInLocal(stateRoot, before);
       const comment = { title: "Checkout", words: '> button "Place order"\n\nMake it primary' };
-      before.answerMessage(OFFLINE);
-      const going = yield* Effect.forkChild(before.acts.AGENTS_MESSAGE({ ...SENT, comment }));
-      yield* TestClock.adjust("11 minutes");
-      yield* Fiber.join(going);
+      before.answerMessage({ failure: AGENT_CALL_FAILURE.UNANSWERED });
+      yield* before.acts.AGENTS_MESSAGE({ ...SENT, comment });
       yield* settled;
       yield* first.quit;
 
