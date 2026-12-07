@@ -2673,7 +2673,6 @@ function OpenedFeed({
 
   const around = useChangedAround({ scroller: stream, changed, onSeen });
   const below = useMemo(() => [...around.below, ...undrawn], [around.below, undrawn]);
-  const aboveName = usePlaceNameOf(placeNames, around.above[0]);
   const belowName = usePlaceNameOf(placeNames, below[0]);
 
   const repliesTo = (keys: readonly string[]): number =>
@@ -2802,17 +2801,12 @@ function OpenedFeed({
         head(headActions)
       )}
       <div ref={feedFrame} className="inbox-feed-frame relative flex min-h-0 flex-1 flex-col">
-        {around.above[0] === undefined ? (
-          <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} {...newAbove} />
-        ) : (
-          <NewItemsPill
-            toward={NEW_ITEMS_TOWARD.UP}
-            count={repliesTo(around.above) + newAbove.count}
-            more={moreIn(around.above)}
-            subject={aboveName}
-            onShow={() => showChanged(around.above[0])}
-          />
-        )}
+        <NewItemsPill
+          toward={NEW_ITEMS_TOWARD.UP}
+          count={repliesTo(around.above) + newAbove.count}
+          more={moreIn(around.above)}
+          onShow={newAbove.onShow}
+        />
         {below[0] === undefined ? null : (
           <NewItemsPill
             toward={NEW_ITEMS_TOWARD.DOWN}
