@@ -271,6 +271,7 @@ const accountItemIdsOf = (userId: string, since: number, settledSince: number) =
         since: String(since),
         threads: "",
         settledSince: String(settledSince),
+        wordless: "",
         threadsPaged: "",
       }),
     );
@@ -477,11 +478,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
 
         for (const reader of [agent.userId, teammate, outsider]) {
           const plan = Option.getOrThrow(
-            taskInboxRead.statements({ userId: reader, id: agent.taskId ?? "" }),
+            taskInboxRead.statements({ userId: reader, id: agent.taskId ?? "", wordless: "" }),
           );
 
           const ofAgent = Option.getOrThrow(
-            agentInboxRead.statements({ userId: reader, id: agent.agentId }),
+            agentInboxRead.statements({ userId: reader, id: agent.agentId, wordless: "" }),
           );
 
           const liveOf = (statements: typeof plan) =>

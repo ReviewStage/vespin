@@ -139,6 +139,7 @@ import {
   type ThreadMessages,
 } from "../later/later-reminders.js";
 import { columnAs, liveRowsStatement, outerJoined } from "../live/live-read-binding.js";
+import { wordlessNote } from "../live/manager-chat-rows.js";
 import {
   type AttachmentUploads,
   phoneCopyType,
@@ -1578,8 +1579,25 @@ function scopeCarried(scope: InboxScope): SQL | undefined {
   );
 }
 
-function scopeLiveStatements(scope: InboxScope) {
-  return itemsLiveStatements(scope.userId, scopeCarried(scope));
+export interface InboxReader {
+  readonly userId: string;
+  readonly wordless: boolean;
+}
+
+const WORDLESS_NOTE = wordlessNote({
+  id: MESSAGE.id,
+  text: MESSAGE.text,
+  answers: MESSAGE.answers,
+  clientKey: MESSAGE.clientKey,
+  itemId: qualified(inboxMessage, inboxMessage.itemId),
+});
+
+function drawnBy({ wordless }: InboxReader): SQL | undefined {
+  return wordless ? undefined : sql`not ${WORDLESS_NOTE}`;
+}
+
+function scopeLiveStatements(scope: InboxScope, wordless: boolean) {
+  return itemsLiveStatements({ userId: scope.userId, wordless }, scopeCarried(scope));
 }
 
 function openAskOf(read: SQL | undefined): SQL {
@@ -1589,12 +1607,14 @@ function openAskOf(read: SQL | undefined): SQL {
   );
 }
 
-function itemsLiveStatements(readerId: string, read: SQL | undefined, chosen?: SQL) {
+function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?: SQL) {
+  const readerId = reader.userId;
   const itemIds = queryBuilder.select({ id: inboxItem.id }).from(inboxItem).where(read);
 
   const latestMessage = and(
     inArray(inboxMessage.itemId, itemIds),
     chosen ?? windowMessages(qualified(inboxMessage, inboxMessage.itemId)),
+    drawnBy(reader),
   );
 
   const items = liveRowsStatement(
@@ -1695,8 +1715,7 @@ export function accountItemsLiveStatements(reader: AccountItemsReader, since: Da
   return accountItemsOf(reader, sql`true`, gte(inboxItem.updatedAt, since));
 }
 
-export interface AccountItemsReader {
-  readonly userId: string;
+export interface AccountItemsReader extends InboxReader {
   readonly settledSince: Date;
 }
 
@@ -1779,23 +1798,24 @@ export function accountOlderItemsPageStatements(
   keys: readonly string[],
 ) {
   return stampsAndItemsOf(
-    reader.userId,
+    reader,
     and(liveKeysBound(inboxItem.id, keys), accountOlderItems(reader)),
   );
 }
 
 function accountItemsOf(reader: AccountItemsReader, narrowed: SQL, changed: SQL) {
-  const { userId } = reader;
   const carried = and(accountItemsCarried(reader), narrowed);
 
-  return stampsAndItemsOf(userId, carried, and(carried, changed));
+  return stampsAndItemsOf(reader, carried, and(carried, changed));
 }
 
 function stampsAndItemsOf(
-  userId: string,
+  reader: InboxReader,
   stamped: SQL | undefined,
   whole: SQL | undefined = stamped,
 ) {
+  const { userId } = reader;
+
   const stamps = liveRowsStatement(
     INBOX_ITEMS_READ.parts.stamps,
     {
@@ -1811,7 +1831,7 @@ function stampsAndItemsOf(
         unread: unreadFor(userId),
         waitsOn: WAITS_ON,
         channelId: inboxItem.organizationId,
-        messages: sql<number>`(select count(*)::int from ${inboxMessage} where ${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID})`,
+        messages: sql<number>`(select count(*)::int from ${inboxMessage} where ${and(sql`${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID}`, drawnBy(reader))})`,
         remindMessageId: remindMessageIdFor(userId),
         setAside: setAsideFor(userId),
       },
@@ -1820,7 +1840,7 @@ function stampsAndItemsOf(
     (selection) => queryBuilder.select(selection).from(inboxItem).where(stamped),
   );
 
-  return { stamps, ...itemsLiveStatements(userId, whole) };
+  return { stamps, ...itemsLiveStatements(reader, whole) };
 }
 
 function remindedItems(moved: SyncMoved): SQL | undefined {
@@ -1903,8 +1923,8 @@ export function accountItemsDeltaStatements(
   const carried = and(accountItemsCarried(reader), movedItems(moved));
 
   return {
-    stamps: stampsAndItemsOf(reader.userId, carried).stamps,
-    ...itemsLiveStatements(reader.userId, carried, movedMessagesOf(carried, moved)),
+    stamps: stampsAndItemsOf(reader, carried).stamps,
+    ...itemsLiveStatements(reader, carried, movedMessagesOf(carried, moved)),
   };
 }
 
@@ -2054,12 +2074,18 @@ const findSearchHits = SqlSchema.findAll({
     ),
 });
 
-export function inboxSearchStatements(userId: string, found: readonly string[]) {
-  return stampsAndItemsOf(userId, and(itemVisibleTo(userId), liveKeysBound(inboxItem.id, found)));
+export function inboxSearchStatements(reader: InboxReader, found: readonly string[]) {
+  return stampsAndItemsOf(
+    reader,
+    and(itemVisibleTo(reader.userId), liveKeysBound(inboxItem.id, found)),
+  );
 }
 
-export function taskInboxLiveStatements(userId: string, taskId: string) {
-  return scopeLiveStatements({ userId, scope: INBOX_SCOPE.TASK, id: taskId });
+export function taskInboxLiveStatements(reader: InboxReader, taskId: string) {
+  return scopeLiveStatements(
+    { userId: reader.userId, scope: INBOX_SCOPE.TASK, id: taskId },
+    reader.wordless,
+  );
 }
 
 function goneAmong(table: typeof inboxMessage | typeof attachment, keys: readonly string[]) {
@@ -2118,11 +2144,11 @@ function movedTaskItems(taskId: string, moved: SyncMoved): SQL {
   );
 }
 
-export function taskInboxDeltaStatements(userId: string, taskId: string, moved: SyncMoved) {
+export function taskInboxDeltaStatements(reader: InboxReader, taskId: string, moved: SyncMoved) {
   return itemsLiveStatements(
-    userId,
+    reader,
     and(
-      scopeCarried({ userId, scope: INBOX_SCOPE.TASK, id: taskId }),
+      scopeCarried({ userId: reader.userId, scope: INBOX_SCOPE.TASK, id: taskId }),
       movedTaskItems(taskId, moved),
     ),
   );
@@ -2161,15 +2187,15 @@ function threadItemOf(userId: string, itemId: string): SQL | undefined {
 }
 
 export function inboxThreadStatements(
-  userId: string,
+  reader: InboxReader,
   itemId: string,
   keys: readonly string[] | undefined,
 ) {
-  const read = threadItemOf(userId, itemId);
+  const read = threadItemOf(reader.userId, itemId);
 
   return keys === undefined
-    ? itemsLiveStatements(userId, read)
-    : itemsLiveStatements(userId, read, liveKeysBound(inboxMessage.id, keys));
+    ? itemsLiveStatements(reader, read)
+    : itemsLiveStatements(reader, read, liveKeysBound(inboxMessage.id, keys));
 }
 
 function olderThan(itemId: string, before: string): SQL {
@@ -2212,15 +2238,22 @@ export function inboxThreadOlderPage(
   }));
 }
 
-export function memberAgentInboxLiveStatements(userId: string, agentId: string) {
-  return scopeLiveStatements({ userId, scope: INBOX_SCOPE.AGENT_OF_WORKSPACE, id: agentId });
+export function memberAgentInboxLiveStatements(reader: InboxReader, agentId: string) {
+  return scopeLiveStatements(
+    { userId: reader.userId, scope: INBOX_SCOPE.AGENT_OF_WORKSPACE, id: agentId },
+    reader.wordless,
+  );
 }
 
-export function chatAskLiveStatements(userId: string, agentId: string, messageIds: SQLWrapper) {
+export function chatAskLiveStatements(
+  reader: InboxReader,
+  agentId: string,
+  messageIds: SQLWrapper,
+) {
   return itemsLiveStatements(
-    userId,
+    reader,
     and(
-      inScope({ userId, scope: INBOX_SCOPE.AGENT_OF_WORKSPACE, id: agentId }),
+      inScope({ userId: reader.userId, scope: INBOX_SCOPE.AGENT_OF_WORKSPACE, id: agentId }),
       sql`${inboxItem.key} = any(array(${messageIds}))`,
     ),
   );
@@ -3440,6 +3473,7 @@ export function closeInboxItemAsMember(
     readonly text: string;
     readonly files: readonly AgentAttachment[];
     readonly id?: string | undefined;
+    readonly kept?: boolean;
   } = {
     text: "",
     files: [],
@@ -3447,7 +3481,12 @@ export function closeInboxItemAsMember(
 ): InboxFileWriteEffect<Option.Option<InboxItemWritten>> {
   return withAttachmentUploads(
     Effect.flatMap(memberFilesOf(note.files), (files) =>
-      closeAsMember(userId, itemId, revision, closeKey, { text: note.text, files, id: note.id }),
+      closeAsMember(userId, itemId, revision, closeKey, {
+        text: note.text,
+        files,
+        id: note.id,
+        kept: note.kept === true,
+      }),
     ),
   );
 }
@@ -3463,9 +3502,10 @@ function closeAsMember(
     readonly text: string;
     readonly files: readonly MessageFile[];
     readonly id?: string | undefined;
+    readonly kept: boolean;
   },
 ): InboxStoreEffect<Option.Option<InboxItemWritten>> {
-  const noted = note.text !== "" || note.files.length > 0;
+  const noted = note.kept || note.text !== "" || note.files.length > 0;
   const { id } = note;
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>

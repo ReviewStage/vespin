@@ -30,6 +30,8 @@ import {
   AUTOMATION_RUN_STATUS,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
+import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
+import { WORDLESS_NOTES } from "@repo/features/inbox-live";
 import {
   INBOX_APPROVAL_OPTION,
   INBOX_ASK,
@@ -592,10 +594,10 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       }),
   );
 
-  const managerChatAnswered = (agentSessions = fakeAgentSessions()) =>
+  const askedOnManagerChat = (agentSessions: ReturnType<typeof fakeAgentSessions>) =>
     Effect.gen(function* () {
-      const opened = yield* openInbox(agentSessions);
-      const { owner, agent, post, message } = opened;
+      const inbox = yield* openInbox(agentSessions);
+      const { owner, agent, post } = inbox;
       const db = yield* Database;
 
       yield* db
@@ -632,7 +634,15 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       assert.ok(Result.isSuccess(posted));
       const askId = posted.success.thread?.[0]?.id ?? assert.fail("the ask was not written");
 
-      const answered = yield* message(posted.success.id, {
+      return { ...inbox, db, item: posted.success, askId };
+    });
+
+  const managerChatAnswered = (agentSessions = fakeAgentSessions()) =>
+    Effect.gen(function* () {
+      const asked = yield* askedOnManagerChat(agentSessions);
+      const { owner, agent, message, item, askId } = asked;
+
+      const answered = yield* message(item.id, {
         text: "Ship it.",
         clientKey: randomUUID(),
         attachments: [],
@@ -644,7 +654,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
       assert.ok(said !== undefined, JSON.stringify(thread));
 
-      return { ...opened, db, askId, said };
+      return { ...asked, said };
     });
 
   it.effect(
@@ -754,6 +764,44 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           heard.includes(
             'Before:\\nChose \\"Approve the icon\\".\\n\\nShip it.\\n\\nAfter:\\nChose \\"Approve the icon\\".\\n\\nHold off',
           ),
+          heard,
+        );
+      }),
+  );
+
+  it.effect(
+    "a member's resolve without a word on a Manager's chat ask, from a client that draws one, is their message in the ask's thread the Manager hears by its id",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, agent, ask, item } = yield* askedOnManagerChat(agentSessions);
+
+        const closing = request(INBOX_CLOSE, owner, {
+          method: "POST",
+          id: item.id,
+          body: { revision: item.revision, clientKey: randomUUID() },
+        });
+
+        const headers = new Headers(closing.headers);
+        headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.IOS}/0.1.9`);
+        headers.set(CLIENT_HEADER.API_VERSION, String(WORDLESS_NOTES.API_VERSION));
+
+        const closed = yield* ask(new Request(closing, { headers }));
+
+        assert.equal(closed.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(closed.body));
+        const thread = yield* readManagerChatThread(owner, agent.id, "a1b2c3d4");
+        const said = thread.find((message) => message.authorKind === MANAGER_CHAT_AUTHOR.PERSON);
+        assert.ok(said !== undefined, JSON.stringify(thread));
+
+        const heard = JSON.stringify(agentSessions.sent.at(-1)?.message);
+
+        assert.deepEqual(
+          { text: said.text, inThread: said.threadRoot, fromInbox: said.inboxMessageId !== null },
+          { text: "", inThread: "a1b2c3d4", fromInbox: true },
+        );
+        assert.ok(heard.includes(`message ${said.id} in thread a1b2c3d4:`), heard);
+        assert.ok(
+          heard.includes('Resolved your ask \\"App icon: sign off?\\" without an answer.'),
           heard,
         );
       }),

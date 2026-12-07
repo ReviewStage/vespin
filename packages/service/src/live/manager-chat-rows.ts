@@ -1,10 +1,13 @@
 import { agentTable } from "@repo/database/schemas/agent";
+import { attachment } from "@repo/database/schemas/attachment";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
+import { presentedClient } from "@repo/features/client-identity";
+import { WORDLESS_NOTES } from "@repo/features/inbox-live";
 import type { InboxAnswers } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -116,6 +119,20 @@ export function settlesAsk(row: SaidRow): SQL<boolean> {
     select 1 from ${inboxItem}
     where ${inboxItem.id} = ${row.itemId} and ${inboxItem.answerKey} = ${row.clientKey}
   )))`;
+}
+
+export function wordlessNote(
+  row: SaidRow & { readonly id: SQLWrapper; readonly text: SQLWrapper },
+): SQL<boolean> {
+  return sql<boolean>`(${row.answers} is null and ${row.text} = '' and ${settlesAsk(row)} and not exists (
+    select 1 from ${attachment} where ${attachment.inboxMessageId} = ${row.id}
+  ))`;
+}
+
+export function wordlessShownTo(request: Request): boolean {
+  const client = presentedClient(request.headers);
+
+  return client !== undefined && client.apiVersion >= WORDLESS_NOTES.API_VERSION;
 }
 
 export const SLACK_MIRRORED = sql<boolean>`exists (
