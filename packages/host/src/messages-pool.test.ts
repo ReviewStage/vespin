@@ -695,6 +695,7 @@ it.effect(
 
       const refused = yield* Queue.unbounded<{ readonly failure: string }>();
       const react = chat.writes.reacted(() => Queue.take(refused));
+
       const press = {
         agentId: AGENT,
         messageId: "chat-two",
@@ -702,6 +703,7 @@ it.effect(
         reacted: true,
         emoji: "👍",
       };
+
       const pressing = yield* Effect.forkChild(react(press));
 
       const reactionsOf = (rows: readonly PooledMessage[]) => {
