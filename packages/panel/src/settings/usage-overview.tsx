@@ -187,7 +187,7 @@ function usePriorFigures(
   const tokens = useQuery({ ...billingTokensQuery(workspaceId, range, manages), enabled: offered });
 
   const activity = useQuery({
-    ...billingActivityQuery(workspaceId, range, manages),
+    ...billingActivityQuery(workspaceId, range, manages, member),
     enabled: offered,
   });
 
@@ -255,7 +255,7 @@ function useOverview(
   member: string | undefined,
 ): Overview | undefined {
   const read = answerRange(answer);
-  const activity = useQuery(billingActivityQuery(workspaceId, range, manages));
+  const activity = useQuery(billingActivityQuery(workspaceId, range, manages, member));
   const prior = usePriorFigures(workspaceId, answer, manages, member);
 
   const activityRead =

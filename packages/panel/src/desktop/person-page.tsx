@@ -106,6 +106,7 @@ import { useOpenSettings } from "../open-settings.js";
 import { useAutomationsDoor } from "../places/routed-doors.js";
 import type { PersonLanding } from "../places/routed-exits.js";
 import { centerWithin, scrollerOf } from "../scroll-within.js";
+import { MemberActivity } from "../settings/usage-activity.js";
 import { MemberUsage } from "../settings/usage-overview.js";
 import { useShortcutTargetsOf } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
@@ -549,12 +550,15 @@ function PersonActions({
 function PersonUsage({
   workspace,
   userId,
+  you,
 }: {
   workspace: Workspace;
   userId: string;
+  you: boolean;
 }): React.JSX.Element {
   const openSettings = useOpenSettings();
   const title = PERSON_PAGE_WORDS.USAGE;
+  const manages = managesWorkspace(workspace);
 
   return (
     <PersonSectionFrame
@@ -572,12 +576,21 @@ function PersonUsage({
         </Button>
       }
     >
-      <MemberUsage
-        key={workspace.id}
-        workspaceId={workspace.id}
-        userId={userId}
-        manages={managesWorkspace(workspace)}
-      />
+      <Stack gap={GAP.BLOCK}>
+        <MemberUsage
+          key={workspace.id}
+          workspaceId={workspace.id}
+          userId={userId}
+          manages={manages}
+        />
+        <MemberActivity
+          key={workspace.id}
+          workspaceId={workspace.id}
+          userId={userId}
+          manages={manages}
+          whose={personWords(PERSON_SECTION_WORDS.USAGE_WHOSE, you)}
+        />
+      </Stack>
     </PersonSectionFrame>
   );
 }
@@ -1090,7 +1103,7 @@ function PersonColumn({
       >
         <PersonBody>
           <PersonTop>{note}</PersonTop>
-          {usageShown ? <PersonUsage workspace={usageWorkspace} userId={userId} /> : null}
+          {usageShown ? <PersonUsage workspace={usageWorkspace} userId={userId} you={you} /> : null}
           {tasks.listFailed ? (
             <div className="home-note my-tight-gap">
               <ErrorState
