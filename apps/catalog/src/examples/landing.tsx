@@ -56,7 +56,7 @@ function Landing(): React.JSX.Element {
       bar={<Bar />}
       badge={<LandingBackedBy href="https://www.ycombinator.com/companies" />}
       title="Your own engineering team, at your command."
-      lead="Tell it what to build. Get back pull requests ready to merge."
+      lead="Hand off features, bug fixes, and flaky tests. Get back pull requests ready to merge."
       actions={<Button variant={BUTTON_VARIANT.PRIMARY}>Download for Mac</Button>}
       close={{
         title: "Free and open source.",
@@ -66,13 +66,13 @@ function Landing(): React.JSX.Element {
       footer={<Foot />}
     >
       <LandingSection
-        title="Ask for anything in one place."
-        lead="Your Chief of Staff turns requests into work and keeps you posted."
+        title="Tell your Chief of Staff what's next."
+        lead="It splits the work across your Managers and reports back with pull requests."
         scene={LANDING_SCENE.CHIEF}
       />
       <LandingSection
         title="They do the work. You make the calls."
-        lead="You only hear about the decisions that need you."
+        lead="Your Inbox only holds what needs you: a migration to approve, a design to pick."
         scene={LANDING_SCENE.INBOX}
       />
       <LandingSection
@@ -96,7 +96,7 @@ function Landing(): React.JSX.Element {
       />
       <LandingSection
         title="Work with them from Slack or your terminal."
-        lead="Your team posts updates where you already talk."
+        lead="Managers post progress to your Slack channels. Reply in the thread, or run the vespin CLI."
         scene={LANDING_SCENE.STARTS}
       />
       <LandingMore

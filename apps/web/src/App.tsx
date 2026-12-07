@@ -75,7 +75,7 @@ const MORE_FEATURES: readonly LandingMoreItem[] = [
     id: "memory",
     icon: <LightbulbIcon />,
     title: "Memory",
-    words: "Agents remember your team's decisions and conventions.",
+    words: "Agents remember your conventions, like how you name branches or write migrations.",
   },
   {
     id: "automations",
@@ -94,7 +94,7 @@ export function App(): React.JSX.Element {
       barCall={<SiteBarDownload />}
       badge={<LandingBackedBy href={Y_COMBINATOR_PAGE} />}
       title="Your own engineering team, at your command."
-      lead="Tell it what to build. Get back pull requests ready to merge."
+      lead="Hand off features, bug fixes, and flaky tests. Get back pull requests ready to merge."
       actions={
         <>
           <SiteDownload />
@@ -122,25 +122,25 @@ export function App(): React.JSX.Element {
       cast={LANDING_CAST}
     >
       <LandingSection
-        title="Ask for anything in one place."
-        lead="Your Chief of Staff turns requests into work and keeps you posted."
+        title="Tell your Chief of Staff what's next."
+        lead="It splits the work across your Managers and reports back with pull requests."
         more={{ label: "Learn more", href: `${DOCS_URL}/managers#chief-of-staff` }}
         scene={LANDING_SCENE.CHIEF}
       />
       <LandingSection
-        title="A Manager for every part of your product."
-        lead="Each one owns its area and remembers how your team works."
+        title="Put a Manager on backend, releases, or design."
+        lead="Each one runs its own agents, learns your conventions, and only pings you when it needs a decision."
         scene={LANDING_SCENE.MANAGERS}
       />
       <LandingSection
         title="They do the work. You make the calls."
-        lead="You only hear about the decisions that need you."
+        lead="Your Inbox only holds what needs you: a migration to approve, a design to pick."
         more={{ label: "Learn more", href: `${GUIDES_PATH}/how-the-vespin-inbox-works` }}
         scene={LANDING_SCENE.INBOX}
       />
       <LandingSection
         title="Work with them from Slack or your terminal."
-        lead="Your team posts updates where you already talk."
+        lead="Managers post progress to your Slack channels. Reply in the thread, or run the vespin CLI."
         scene={LANDING_SCENE.STARTS}
       />
       <LandingSection
