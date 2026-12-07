@@ -87,8 +87,10 @@ const NOTHING_DUE: LiveActivityNext = { dueAt: null, failed: false };
 
 const START_ALERT_BODY = "Started working.";
 
+const ESCAPED_IN_JSON = /[\p{Cc}\p{Cs}]/gu;
+
 function clipped(words: string, bound: number): string {
-  return cutText(words, bound, { trimEnd: true });
+  return cutText(words.replace(ESCAPED_IN_JSON, " "), bound, { trimEnd: true });
 }
 
 function epochSeconds(ms: number): number {
@@ -136,6 +138,7 @@ function managerRowsOf(
 
     const rows = new Map<string, LiveActivityManager>();
     const turnsUnder = new Map<string, RunningAgentTurn[]>();
+    const managersWorking = new Set<string>();
     const loose: RunningAgentTurn[] = [];
 
     for (const turn of running) {
@@ -146,7 +149,12 @@ function managerRowsOf(
         continue;
       }
 
-      turnsUnder.set(manager.id, [...(turnsUnder.get(manager.id) ?? []), turn]);
+      const under = turnsUnder.get(manager.id) ?? [];
+      turnsUnder.set(manager.id, under);
+
+      if (turn.agentId === manager.id) managersWorking.add(manager.id);
+      else if (under.length < LIVE_ACTIVITY_BOUNDS.MAX_MANAGER_AGENTS) under.push(turn);
+
       const row = rows.get(manager.id);
       rows.set(
         manager.id,
@@ -167,12 +175,10 @@ function managerRowsOf(
 
     if (top === undefined) return {};
 
-    const topAgents = yield* listedAgents(
-      userId,
-      (turnsUnder.get(top.id) ?? []).slice(0, LIVE_ACTIVITY_BOUNDS.MAX_MANAGER_AGENTS),
-    );
-
-    const managers = [{ ...top, agents: topAgents }, ...rest];
+    const topAgents = yield* listedAgents(userId, turnsUnder.get(top.id) ?? []);
+    const agentsWorking = top.working - (managersWorking.has(top.id) ? 1 : 0);
+    const unlisted = Math.max(0, agentsWorking - topAgents.length);
+    const managers = [{ ...top, agents: topAgents, unlisted }, ...rest];
     const room = LIVE_ACTIVITY_BOUNDS.MAX_ROWS - managers.length;
 
     return { managers, unmanaged: yield* listedAgents(userId, loose.slice(0, room)) };

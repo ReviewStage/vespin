@@ -86,9 +86,11 @@ struct SmallActivity: View {
       CountLabel(state: state)
       if let manager = state.managers?.first {
         SmallManagerLine(manager: manager, total: state.running)
-        SmallAgentLines(agents: manager.agents ?? [], room: Self.managedRoom, working: manager.working)
+        let agents = Array((manager.agents ?? []).prefix(Self.managedRoom))
+        SmallAgentLines(agents: agents, more: manager.unlisted ?? max(0, manager.working - agents.count))
       } else {
-        SmallAgentLines(agents: state.agents, room: Self.looseRoom, working: state.running)
+        let agents = Array(state.agents.prefix(Self.looseRoom))
+        SmallAgentLines(agents: agents, more: max(0, state.running - agents.count))
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -118,19 +120,14 @@ struct SmallManagerLine: View {
 
 struct SmallAgentLines: View {
   let agents: [AgentsActivityAttributes.Agent]
-  let room: Int
-  let working: Int
-
-  private var shown: [AgentsActivityAttributes.Agent] { Array(agents.prefix(room)) }
-
-  private var more: Int { max(0, working - shown.count) }
+  let more: Int
 
   var body: some View {
-    ForEach(shown) { agent in
+    ForEach(agents) { agent in
       HStack(spacing: 5) {
         AgentTileMark(harness: agent.harness, size: SmallActivity.markSide)
         Text(agent.title).font(.caption).lineLimit(1)
-        if agent.id == shown.last?.id && more > 0 {
+        if agent.id == agents.last?.id && more > 0 {
           Spacer(minLength: 2)
           Text("+\(more)").font(.caption2).monospacedDigit().foregroundStyle(.secondary)
         }
@@ -497,7 +494,7 @@ extension AgentsActivityAttributes.ContentState {
     managers: [
       .init(
         id: "m5", name: "iOS engineer", face: .init(character: "ghost", color: "teal", glyph: "smartphone"),
-        working: 1, agents: Array(working.agents.prefix(1))),
+        working: 1, agents: Array(working.agents.prefix(1)), unlisted: 0),
     ],
     unmanaged: [])
   fileprivate static let oneManagerBusy = Self(
@@ -505,7 +502,7 @@ extension AgentsActivityAttributes.ContentState {
     managers: [
       .init(
         id: "m1", name: "Release manager", face: .init(character: "planet", color: "blue"), working: 4,
-        agents: Array(working.agents.prefix(2))),
+        agents: Array(working.agents.prefix(2)), unlisted: 2),
     ],
     unmanaged: [])
   fileprivate static let managed = Self(
@@ -513,7 +510,7 @@ extension AgentsActivityAttributes.ContentState {
     managers: [
       .init(
         id: "m1", name: "Release manager", face: .init(character: "planet", color: "blue"), working: 2,
-        agents: Array(working.agents.prefix(2))),
+        agents: Array(working.agents.prefix(2)), unlisted: 0),
       .init(id: "m3", name: "Triage manager", face: .init(character: "ghost", color: "purple", emoji: "🧭"), working: 1),
       .init(id: "m5", name: "iOS engineer", face: .init(character: "ghost", color: "teal", glyph: "smartphone"), working: 1),
     ],
@@ -523,7 +520,7 @@ extension AgentsActivityAttributes.ContentState {
     managers: [
       .init(
         id: "m1", name: "Release manager", face: .init(character: "planet", color: "blue"), working: 2,
-        agents: Array(working.agents.prefix(2))),
+        agents: Array(working.agents.prefix(2)), unlisted: 0),
       .init(id: "m2", name: "Docs manager", face: .init(character: "mug", color: "green"), working: 1),
       .init(id: "m3", name: "Triage manager", face: .init(character: "ghost", color: "purple", emoji: "🧭"), working: 1),
       .init(id: "m4", name: "Alerts manager", face: .init(character: "planet", color: "orange", glyph: "siren"), working: 1),

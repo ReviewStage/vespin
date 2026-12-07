@@ -36,6 +36,9 @@ const liveActivityManagerSchema = EffectSchema.Struct({
       EffectSchema.isMaxLength(LIVE_ACTIVITY_BOUNDS.MAX_MANAGER_AGENTS),
     ),
   ),
+  unlisted: EffectSchema.optionalKey(
+    EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0)),
+  ),
 });
 
 export type LiveActivityManager = typeof liveActivityManagerSchema.Type;
