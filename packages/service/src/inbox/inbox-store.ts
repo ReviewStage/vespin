@@ -598,6 +598,7 @@ const PostWriteSchema = Schema.Struct({
 });
 
 const MessageWriteSchema = Schema.Struct({
+  id: Schema.optionalKey(Schema.String),
   itemId: Schema.String,
   author: Schema.Literals(Object.values(INBOX_MESSAGE_AUTHOR)),
   userId: Schema.NullOr(Schema.String),
@@ -3689,6 +3690,7 @@ type InboxMessageWriter =
       readonly userId: string;
       readonly clientKey: string;
       readonly revision?: number | undefined;
+      readonly id?: string | undefined;
     }
   | {
       readonly author: typeof INBOX_MESSAGE_AUTHOR.AGENT;
@@ -3829,6 +3831,7 @@ function writeInboxMessage(
         const now = yield* DateTime.nowAsDate;
 
         const written = yield* insertMessage({
+          ...(member?.id === undefined ? undefined : { id: member.id }),
           itemId,
           author: writer.author,
           userId: member?.userId ?? null,
@@ -3876,6 +3879,36 @@ function repeatOutcome(
   );
 }
 
+const findMessageHolder = SqlSchema.findOneOption({
+  Request: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({
+    itemId: Schema.NullOr(Schema.String),
+    userId: Schema.NullOr(Schema.String),
+    clientKey: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ id }) =>
+    Database.use((db) =>
+      db
+        .select({
+          itemId: inboxMessage.itemId,
+          userId: inboxMessage.userId,
+          clientKey: inboxMessage.clientKey,
+        })
+        .from(inboxMessage)
+        .where(eq(inboxMessage.id, id)),
+    ),
+});
+
+export function readInboxMessageHolder(id: string): InboxStoreEffect<
+  Option.Option<{
+    readonly itemId: string | null;
+    readonly userId: string | null;
+    readonly clientKey: string | null;
+  }>
+> {
+  return findMessageHolder({ id });
+}
+
 export function postInboxMessage(
   userId: string,
   itemId: string,
@@ -3884,9 +3917,10 @@ export function postInboxMessage(
     readonly clientKey: string;
     readonly files?: readonly AgentAttachment[] | undefined;
     readonly revision?: number | undefined;
+    readonly id?: string | undefined;
   },
 ): InboxFileWriteEffect<Option.Option<InboxMessageWritten>> {
-  const { clientKey, revision } = message;
+  const { clientKey, revision, id } = message;
 
   return withAttachmentUploads(
     Effect.gen(function* () {
@@ -3898,7 +3932,7 @@ export function postInboxMessage(
       return yield* writeInboxMessage(
         userId,
         itemId,
-        { author: INBOX_MESSAGE_AUTHOR.MEMBER, userId, clientKey, revision },
+        { author: INBOX_MESSAGE_AUTHOR.MEMBER, userId, clientKey, revision, id },
         message.text,
         files,
       );
