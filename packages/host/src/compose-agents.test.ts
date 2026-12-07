@@ -29,7 +29,7 @@ import {
   type SealedLiveQueryWire,
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
-import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type {
   RepositoryOverviewConversationAnswerView,
   RepositoryPullRequestParams,
@@ -2473,42 +2473,6 @@ it.effect(
           failed: chat?.rows?.failed,
         },
         { sent: [SENT_KEY], failed: { cause: OFFLINE.cause } },
-      );
-    }),
-);
-
-it.effect(
-  "a reaction stands on its Inbox feed thread over a page the feed's read answered while the service took it",
-  () =>
-    Effect.gen(function* () {
-      const harness = yield* subject({ agentListed: () => AGENT });
-      harness.live.managerThreads.set(threadsRows([[101, 101]]));
-      yield* harness.open;
-      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
-      yield* settled;
-      const taking = yield* Deferred.make<{ readonly changed: boolean }>();
-      vi.spyOn(harness.client, "chatReact").mockReturnValue(Deferred.await(taking));
-
-      const reacting = yield* Effect.forkChild(
-        harness.acts.AGENTS_CHAT_REACT({
-          agentId: AGENT_ID,
-          messageId: "root-101",
-          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
-          reacted: true,
-        }),
-      );
-
-      yield* settled;
-      harness.live.managerThreads.set(threadsRows([[101, 101]]));
-      yield* nextPoll;
-      yield* Deferred.succeed(taking, { changed: true });
-      yield* Fiber.join(reacting);
-
-      const root = harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.root;
-
-      assert.deepEqual(
-        root?.reactions?.map(({ kind, count, reacted }) => ({ kind, count, reacted })),
-        [{ kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 1, reacted: true }],
       );
     }),
 );

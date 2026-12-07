@@ -131,11 +131,10 @@ import {
   type ManagerFace,
   sameManagerFace,
 } from "@repo/features/manager-face";
-import {
-  type ManagerThreadMessage,
-  type ManagerThreadsPageView,
-  type ManagerThreadView,
-  threadsWithMessages,
+import type {
+  ManagerThreadMessage,
+  ManagerThreadsPageView,
+  ManagerThreadView,
 } from "@repo/features/manager-threads-live";
 import type { McpClient } from "@repo/features/mcp-client-wire";
 import { MEMORY_SAVED, type MemorySummary } from "@repo/features/memory-wire";
@@ -2995,12 +2994,6 @@ function instructionsOf(agentId: string): { readonly instructions?: string } {
   return instructions === undefined || instructions === "" ? {} : { instructions };
 }
 
-function reactedManagerThreads(): ManagerThreadsPageView {
-  return threadsWithMessages(MANAGER_THREADS, AGENT.MANAGER, (messages) =>
-    managerChatPresses.reduce(withReactionPress, messages),
-  );
-}
-
 function reactedManagerChat(): AppManagerChat {
   const edited = managerChatEdits.reduce(withEditPress, MANAGER_CHAT.messages);
 
@@ -3634,7 +3627,7 @@ export function inboxAppState(
         rows:
           state.run.profile === RUN_PROFILE.INBOX_LARGE
             ? LARGE_MANAGER_THREADS_PAGE
-            : reactedManagerThreads(),
+            : MANAGER_THREADS,
       },
     },
     [LIVE_READ.MODELS]: { [ADA.userId]: { rows: MODELS } },
