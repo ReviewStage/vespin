@@ -374,6 +374,14 @@ const threadIdHeldByNoOther = (userId: string, agentId: string, id: string) =>
     (holder) => holder.agentId === agentId && holder.userId === userId,
   );
 
+const storedOrNotFound = (userId: string, itemId: string) =>
+  Effect.flatMap(hostedStoreOrUnavailable(readInboxItem(userId, itemId)), (found) =>
+    Option.match(found, {
+      onNone: () => Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
+      onSome: (stored) => Effect.succeed(stored),
+    }),
+  );
+
 export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -392,7 +400,7 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { revision, clientKey, id } = asked;
   const note = { text: asked.text ?? "", files: asked.attachments ?? [], id };
   const noted = note.text !== "" || note.files.length > 0;
-  const { item, answerKey } = stored.value;
+  const { item } = stored.value;
 
   if (id !== undefined) {
     if (!noted) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -400,13 +408,15 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     yield* idHeldByNoOther(userId, itemId, id);
   }
 
-  const retried =
-    answerKey === clientKey &&
-    item.status === INBOX_STATUS.CLOSED &&
-    item.closedReason === undefined &&
-    item.revision === revision;
+  const closedUnderKey = (standing: StoredInboxItem) =>
+    standing.answerKey === clientKey &&
+    standing.item.status === INBOX_STATUS.CLOSED &&
+    standing.item.closedReason === undefined &&
+    standing.item.revision === revision;
 
-  const written: InboxItemWritten | undefined = retried
+  const retried = closedUnderKey(stored.value);
+
+  const attempted: InboxItemWritten | undefined = retried
     ? item
     : item.status !== INBOX_STATUS.OPEN || item.revision !== revision
       ? undefined
@@ -416,18 +426,32 @@ export const closeAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
           ),
         );
 
-  if (id !== undefined) {
+  const reread =
+    attempted === undefined
+      ? Option.some(yield* storedOrNotFound(userId, itemId))
+      : Option.none<StoredInboxItem>();
+
+  const overlapping = Option.filter(reread, closedUnderKey);
+  const repeated = retried || Option.isSome(overlapping);
+
+  const written: InboxItemWritten | undefined = Option.match(overlapping, {
+    onNone: () => attempted,
+    onSome: (standing) => standing.item,
+  });
+
+  if (id !== undefined && (repeated || written === undefined)) {
     const holder = yield* idHeldByNoOther(userId, itemId, id);
 
-    if (retried && Option.isNone(holder)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    if (repeated && Option.isNone(holder)) {
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    }
   }
 
   if (written === undefined) {
-    const now = yield* hostedStoreOrUnavailable(readInboxItem(userId, itemId));
-
-    if (Option.isNone(now)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-    return { item: now.value.item, taken: false };
+    return {
+      item: Option.match(reread, { onNone: () => item, onSome: (now) => now.item }),
+      taken: false,
+    };
   }
 
   const { txid, ...taken } = written;

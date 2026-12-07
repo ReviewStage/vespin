@@ -124,7 +124,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { type AnyPgColumn, type AnyPgTable, alias } from "drizzle-orm/pg-core";
-import { DateTime, Effect, Option, Result, Schema } from "effect";
+import { Data, DateTime, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { type AnswerReach, answersWhere, REACHED_ROW } from "../agents/answer-reach.js";
 import { columnAs, liveRowsStatement, outerJoined } from "../live/live-read-binding.js";
@@ -3316,6 +3316,8 @@ export function closeInboxItemAsMember(
   );
 }
 
+class CloseNoteTaken extends Data.TaggedError("CloseNoteTaken") {}
+
 function closeAsMember(
   userId: string,
   itemId: string,
@@ -3331,50 +3333,49 @@ function closeAsMember(
   const { id } = note;
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const now = yield* DateTime.nowAsDate;
+    client
+      .withTransaction(
+        Effect.gen(function* () {
+          const now = yield* DateTime.nowAsDate;
 
-        if (yield* keyTaken(itemId, closeKey)) return Option.none();
+          if (yield* keyTaken(itemId, closeKey)) return Option.none();
+          const closed = yield* memberCloseItem({ userId, itemId, revision, closeKey, now });
 
-        if (noted && id !== undefined && Option.isSome(yield* findMessageHolder({ id }))) {
-          return Option.none();
-        }
+          if (Option.isNone(closed)) return Option.none();
 
-        const closed = yield* memberCloseItem({ userId, itemId, revision, closeKey, now });
+          const kept =
+            !noted ||
+            (yield* keptMemberMessage({
+              userId,
+              itemId,
+              clientKey: closeKey,
+              words: note.text,
+              files: note.files,
+              answers: null,
+              now,
+              id,
+            }));
 
-        if (Option.isNone(closed)) return Option.none();
+          if (!kept) return yield* new CloseNoteTaken();
 
-        if (noted) {
-          yield* keepMemberMessage({
-            userId,
+          yield* settleOpenAsks({
             itemId,
-            clientKey: closeKey,
-            words: note.text,
-            files: note.files,
-            answers: null,
-            now,
-            id,
+            except: null,
+            status: INBOX_ASK_STATUS.WITHDRAWN,
+            withdrawnReason: null,
+            withdrawnAt: now.getTime(),
+            withdrawnBy: userId,
           });
-        }
+          yield* upsertRead({ userId, itemId });
+          const { txid } = closed.value;
 
-        yield* settleOpenAsks({
-          itemId,
-          except: null,
-          status: INBOX_ASK_STATUS.WITHDRAWN,
-          withdrawnReason: null,
-          withdrawnAt: now.getTime(),
-          withdrawnBy: userId,
-        });
-        yield* upsertRead({ userId, itemId });
-        const { txid } = closed.value;
-
-        return Option.map(yield* findItem({ userId, itemId }), (row) => ({
-          ...storedItem(row, userId).item,
-          txid,
-        }));
-      }),
-    ),
+          return Option.map(yield* findItem({ userId, itemId }), (row) => ({
+            ...storedItem(row, userId).item,
+            txid,
+          }));
+        }),
+      )
+      .pipe(Effect.catchTag("CloseNoteTaken", () => Effect.succeedNone)),
   );
 }
 
@@ -3473,19 +3474,7 @@ interface AnswerWrite {
   readonly now: Date;
 }
 
-function answeringMessage(
-  message: typeof MessageWriteSchema.Type,
-): InboxStoreEffect<Option.Some<{ readonly id: string }>> {
-  return insertMessage(message).pipe(
-    Effect.flatMap((written) =>
-      Option.isSome(written)
-        ? Effect.succeed(written)
-        : Effect.die(new Error("a message took the key while it was written")),
-    ),
-  );
-}
-
-function keepMemberMessage(write: {
+interface MemberMessageWrite {
   readonly userId: string;
   readonly itemId: string;
   readonly clientKey: string;
@@ -3494,11 +3483,19 @@ function keepMemberMessage(write: {
   readonly answers: InboxAnswers | null;
   readonly now: Date;
   readonly id?: string | undefined;
-}): InboxStoreEffect<void> {
+}
+
+function keepMemberMessage(write: MemberMessageWrite): InboxStoreEffect<void> {
+  return Effect.flatMap(keptMemberMessage(write), (kept) =>
+    kept ? Effect.void : Effect.die(new Error("a message took the key while it was written")),
+  );
+}
+
+function keptMemberMessage(write: MemberMessageWrite): InboxStoreEffect<boolean> {
   return Effect.gen(function* () {
     const { itemId, now } = write;
 
-    const written = yield* answeringMessage({
+    const written = yield* insertMessage({
       ...(write.id === undefined ? undefined : { id: write.id }),
       itemId,
       author: INBOX_MESSAGE_AUTHOR.MEMBER,
@@ -3511,7 +3508,9 @@ function keepMemberMessage(write: {
       now,
     });
 
-    if (write.files.length === 0) return;
+    if (Option.isNone(written)) return false;
+
+    if (write.files.length === 0) return true;
     const scope = yield* itemScope({ itemId });
     yield* writeMessageFiles(
       write.files.map((file, position) => ({
@@ -3523,6 +3522,8 @@ function keepMemberMessage(write: {
         now,
       })),
     );
+
+    return true;
   });
 }
 
