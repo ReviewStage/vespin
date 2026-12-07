@@ -13,7 +13,7 @@ appId: dev.vespin.ios
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - scrollUntilVisible:
-    element: "Merge it, the dialog looks right."
+    element: "On it. The invitations agent has its pull request open.*"
     direction: DOWN
     timeout: 120000
     centerElement: true
@@ -24,20 +24,20 @@ appId: dev.vespin.ios
     commands:
       - runFlow:
           when:
-            notVisible: "Merge it, the dialog looks right."
+            notVisible: "On it. The invitations agent has its pull request open.*"
           commands:
             - scrollUntilVisible:
-                element: "Merge it, the dialog looks right."
+                element: "On it. The invitations agent has its pull request open.*"
                 direction: DOWN
                 timeout: 30000
                 centerElement: true
                 optional: true
       - runFlow:
           when:
-            notVisible: "Merge it, the dialog looks right."
+            notVisible: "On it. The invitations agent has its pull request open.*"
           commands:
             - scrollUntilVisible:
-                element: "Merge it, the dialog looks right."
+                element: "On it. The invitations agent has its pull request open.*"
                 direction: UP
                 timeout: 30000
                 centerElement: true
@@ -45,14 +45,14 @@ appId: dev.vespin.ios
       - scrollUntilVisible:
           element:
             id: "feed-card-composer-field"
-            below: "Merge it, the dialog looks right."
+            below: "On it. The invitations agent has its pull request open.*"
           direction: DOWN
           timeout: 30000
           centerElement: true
           optional: true
       - tapOn:
           id: "feed-card-composer-field"
-          below: "Merge it, the dialog looks right."
+          below: "On it. The invitations agent has its pull request open.*"
           index: 0
           optional: true
       - extendedWaitUntil:

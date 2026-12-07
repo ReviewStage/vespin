@@ -111,7 +111,7 @@ env:
 - runFlow:
     file: subflows/slow-search.yaml
     env:
-      ELEMENT: "Which pull request is it?"
+      ELEMENT: "On it. The invitations agent has its pull request open.*"
 - assertVisible: "Reminder( .*)?"
 - waitForAnimationToEnd:
     timeout: 5000

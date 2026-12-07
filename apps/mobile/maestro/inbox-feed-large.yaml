@@ -21,7 +21,7 @@ appId: dev.vespin.ios
           direction: UP
           duration: 200
 - scrollUntilVisible:
-    element: "Round to even, as the ledger does.*"
+    element: "Thread \\d+: decide how a partial cent rounds"
     direction: DOWN
     timeout: 20000
 - waitForAnimationToEnd:
