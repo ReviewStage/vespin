@@ -63,9 +63,11 @@ export function ThreadReplies({
 
   if (thread.replies === 0 && thread.reason === undefined) return null;
 
-  const heard = [thread.words, thread.reason?.words, thread.last].filter(
-    (words) => words !== undefined && words !== "",
-  );
+  const heard = [
+    thread.replies === 0 ? CHAT_THREAD_WORDS.REPLY : thread.words,
+    thread.reason?.words,
+    thread.last,
+  ].filter((words) => words !== undefined);
 
   return (
     <Press

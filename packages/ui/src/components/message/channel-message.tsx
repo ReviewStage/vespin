@@ -170,6 +170,7 @@ export function ThreadReplies({
         <span className="flex min-w-0 shrink items-center gap-icon-gap-compact">
           {count === 0 && mark !== undefined ? (
             <span className="ui-thread-replies-reason min-w-0 overflow-hidden whitespace-nowrap">
+              <span className="sr-only">{`${CHAT_THREAD_WORDS.REPLY}, `}</span>
               <MetaReasonWords reason={mark} />
             </span>
           ) : (
