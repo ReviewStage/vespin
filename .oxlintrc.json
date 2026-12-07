@@ -109,6 +109,7 @@
     "vespin/one-message-box": "error",
     "vespin/retired": "error",
     "vespin/no-query-status-gate": "error",
+    "vespin/overlay-through-helper": "error",
     "vespin/row-behavior-in-row": "error",
     "vespin/sandbox-delete-in-one-place": "error",
     "vespin/scroll-names-bar": "error",
