@@ -161,7 +161,11 @@ const HARNESS = {
   },
   [PROVIDER_KEY_PROVIDER.GOOGLE]: {
     ...HARNESS_INFO[PROVIDER_KEY_PROVIDER.GOOGLE],
-    rowMark: <ProviderMark provider={MARK_PROVIDER.GOOGLE} size={PROVIDER_MARK_SIZE.ROW} />,
+    rowMark: (
+      <SettingsRowMark>
+        <HarnessMark provider={MODEL_PROVIDER.GOOGLE} />
+      </SettingsRowMark>
+    ),
     anchor: SETTINGS_SECTION.GEMINI,
   },
 } as const satisfies Record<SettingsProvider, Harness>;
