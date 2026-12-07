@@ -12,6 +12,8 @@ env:
             id: "workspace-switcher"
           leftOf:
             text: "${FIRST}"
+          above:
+            id: "inbox-tab"
 - runFlow:
     when:
       true: ${SIDE_RAIL == 'true'}
@@ -20,3 +22,9 @@ env:
           text: "${TITLE}"
           leftOf:
             text: "${FIRST}"
+      - assertVisible:
+          text: "${TITLE}"
+          leftOf:
+            text: "Workspace: .*"
+          above:
+            text: "Mark all as read"

@@ -14,4 +14,12 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: ${SHOT}-scrolled
 - runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
     file: inline-title-bar.yaml
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - assertNotVisible: "${TITLE}"
+      - assertNotVisible: "${FIRST}"
