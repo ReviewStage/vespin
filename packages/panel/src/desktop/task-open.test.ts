@@ -232,8 +232,6 @@ function mountTab(listed: TasksView = LISTED) {
       linkReads: useLinkReads(),
       visitTask: () => false,
       openTask: () => false,
-      startStands: () => undefined,
-      leaveStart: () => false,
       landIn: () => false,
     }).control;
     inbox = useInboxRoute();

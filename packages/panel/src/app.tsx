@@ -446,8 +446,6 @@ function AppWindow(): React.JSX.Element {
   const linkReads = useLinkReads();
   const visitTask = useRef<TaskVisits["onVisitTask"]>(() => false);
   const openTaskStep = useRef<TaskVisits["onOpenTask"]>(() => false);
-  const startStands = useRef<TaskVisits["onStartStands"]>(() => undefined);
-  const leaveStart = useRef<TaskVisits["onLeaveStart"]>(() => false);
   const landIn = useRef<TaskVisits["onLandIn"]>(() => false);
 
   const { control: tasks, newTaskShown } = useTasksTab({
@@ -472,8 +470,6 @@ function AppWindow(): React.JSX.Element {
     linkReads,
     visitTask: (at, step) => visitTask.current(at, step),
     openTask: (at, taskId) => openTaskStep.current(at, taskId),
-    startStands: () => startStands.current(),
-    leaveStart: () => leaveStart.current(),
     landIn: (workspaceId) => landIn.current(workspaceId),
   });
 
@@ -651,8 +647,6 @@ function AppWindow(): React.JSX.Element {
   routedExits.stay = placeLeave.stays;
   visitTask.current = history.onVisitTask;
   openTaskStep.current = history.onOpenTask;
-  startStands.current = history.onStartStands;
-  leaveStart.current = history.onLeaveStart;
   landIn.current = history.onLandIn;
   usePlaceBinding({
     known,
