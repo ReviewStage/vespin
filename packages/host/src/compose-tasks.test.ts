@@ -691,14 +691,44 @@ const SYNCED_PLATFORM = Layer.mergeAll(
   ).pipe(Layer.provide(nodeSqliteDriverLayer)),
 );
 
-function syncedLaunch(directory: string, service: FakeService) {
+function syncedLaunch(
+  directory: string,
+  service: FakeService,
+  over: { readonly held?: HeldKeptStore; readonly syncs?: boolean } = {},
+) {
   return Effect.gen(function* () {
     const quit = yield* Scope.make();
     const { pool } = yield* Scope.provide(quit)(launchedOver(directory, "synced-key"));
-    const launch = yield* Scope.provide(quit)(subject(service, { pool, syncs: true }));
+
+    const launch = yield* Scope.provide(quit)(
+      subject(service, {
+        pool,
+        syncs: over.syncs ?? true,
+        ...(over.held === undefined ? undefined : { held: over.held }),
+      }),
+    );
 
     return { ...launch, pool, quit: Scope.close(quit, Exit.void) };
   });
+}
+
+const POOLED_PAGE = {
+  id: "6f1c2b9e-4d3a-4f6b-9c1e-2a7d8b5e0f13",
+  title: "Invite funnel",
+  version: 2,
+  at: 1_000,
+  shownBy: null,
+};
+
+function drawnPages(launch: { readonly pushed: readonly (readonly [string, unknown])[] }) {
+  const told = launch.pushed.findLast(([kind]) => kind === LIVE_READ.PAGES)?.[1];
+
+  // SAFETY: the host tells its held pages whole as this event's payload.
+  return told as AppState[typeof LIVE_READ.PAGES] | undefined;
+}
+
+function pageLineOf({ id, title, version, at }: typeof POOLED_PAGE) {
+  return { id, title, version, at };
 }
 
 function keptAtItsSave(directory: string, service: FakeService) {
@@ -743,13 +773,7 @@ it.effect(
       const directory = yield* temporaryDirectoryScoped("tasks-synced-pages-");
       const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
 
-      const page = {
-        id: "6f1c2b9e-4d3a-4f6b-9c1e-2a7d8b5e0f13",
-        title: "Invite funnel",
-        version: 2,
-        at: 1_000,
-        shownBy: null,
-      };
+      const page = POOLED_PAGE;
 
       const hidden = { ...page, id: "0b8e4f2a-7c19-4d5e-a3b6-91f0c2d7e845", title: "Old funnel" };
       const own = { ...page, id: "3d9a7e51-2b84-4c6f-8e0d-5f1a9c7b2e64", title: "Scout notes" };
@@ -779,12 +803,109 @@ it.effect(
       delete service.pageLives[agentId];
       const after = yield* launched();
 
-      const told = after.pushed.findLast(([kind]) => kind === LIVE_READ.PAGES)?.[1];
-      // SAFETY: the host tells its held pages whole as this event's payload.
-      const drawn = told as AppState[typeof LIVE_READ.PAGES] | undefined;
-      const line = ({ id, title, version, at }: typeof page) => ({ id, title, version, at });
-      assert.deepEqual(drawn?.task[INVITES]?.rows, [line(page)]);
-      assert.deepEqual(drawn?.agent[agentId]?.rows, [line(own)]);
+      const drawn = drawnPages(after);
+      assert.deepEqual(drawn?.task[INVITES]?.rows, [pageLineOf(page)]);
+      assert.deepEqual(drawn?.agent[agentId]?.rows, [pageLineOf(own)]);
+      yield* after.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "with the tasks family synced, a task's pages the service answers empty are not drawn after a relaunch from a copy kept before the switch",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-synced-pages-empty-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+      const held = memoryKept();
+      const pages = polledLive<"pages", typeof NOT_FOUND_LIVE>(["pages"]);
+      pages.set({ pages: [POOLED_PAGE] });
+      service.pageLives[INVITES] = pages;
+
+      const launched = (syncs: boolean) =>
+        Effect.gen(function* () {
+          const launch = yield* syncedLaunch(directory, service, { held, syncs });
+          yield* launch.follow("TASKS_PAGES_FOLLOW", { taskId: INVITES });
+          yield* followSettled;
+          yield* TestClock.adjust(Duration.minutes(1));
+          yield* followSettled;
+
+          return launch;
+        });
+
+      yield* (yield* launched(false)).quit;
+      pages.set({ pages: [] });
+      yield* (yield* launched(true)).quit;
+
+      delete service.pageLives[INVITES];
+      const after = yield* launched(true);
+      assert.equal(drawnPages(after)?.task[INVITES]?.rows, undefined);
+      yield* after.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
+  "with the tasks family synced, a task's comment threads the device kept draw after a relaunch before the service answers, without a thread that left it",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-synced-comments-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+
+      const threadRow = (id: string, createdAt: number) => ({
+        id,
+        scope: DESCRIPTION_COMMENT_SCOPE.BLOCK,
+        quote: "Invites expire.",
+        anchorFrom: null,
+        anchorTo: null,
+        section: "Goal",
+        pageId: null,
+        pageVersion: null,
+        pageElement: null,
+        status: DESCRIPTION_COMMENT_STATUS.OPEN,
+        revision: 1,
+        createdAt,
+        updatedAt: createdAt,
+      });
+
+      const kept = threadRow("0f9b5f6e-6a8e-4c51-9a0e-2c1f2f0b7a11", 1);
+      const left = threadRow("7c2d9e41-3b5a-4f8e-a1c6-0d4b8f2e9a37", 2);
+
+      const comments = polledLive<"threads" | "entries" | "files", typeof NOT_FOUND_LIVE>([
+        "threads",
+        "entries",
+        "files",
+      ]);
+
+      comments.set({ threads: [kept, left], entries: [], files: [] });
+      service.commentLives[INVITES] = comments;
+
+      const launched = () =>
+        Effect.gen(function* () {
+          const launch = yield* syncedLaunch(directory, service);
+          yield* launch.follow("TASKS_COMMENTS_FOLLOW", { taskId: INVITES });
+          yield* followSettled;
+          yield* TestClock.adjust(Duration.minutes(1));
+          yield* followSettled;
+
+          return launch;
+        });
+
+      yield* (yield* launched()).quit;
+      comments.set({ threads: [kept], entries: [], files: [] });
+      yield* (yield* launched()).quit;
+
+      delete service.commentLives[INVITES];
+      const after = yield* launched();
+      const told = after.pushed.findLast(([kind]) => kind === LIVE_READ.DESCRIPTION_COMMENTS)?.[1];
+
+      // SAFETY: the host tells its held comments whole as this event's payload.
+      const drawn = (told as AppDescriptionComments | undefined)?.[COMMENT_SUBJECT.DESCRIPTION][
+        INVITES
+      ];
+
+      assert.deepEqual(
+        drawn?.rows?.map((thread) => thread.id),
+        [kept.id],
+      );
       yield* after.quit;
     }).pipe(Effect.provide(SYNCED_PLATFORM)),
 );
