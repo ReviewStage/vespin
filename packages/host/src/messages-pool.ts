@@ -51,6 +51,8 @@ import { SWITCHED_STORED } from "./sync-switches.js";
 
 const MESSAGES_DRAWN = 500;
 
+const MESSAGES_FIRST_DRAWN = 50;
+
 type MessagesRows = typeof MESSAGES_READ.rows.Type;
 
 type MessagesPart = keyof typeof MESSAGES_READ.parts & string;
@@ -119,6 +121,7 @@ interface Stood {
   landing: number;
   readonly commits: Semaphore.Semaphore;
   readonly generations: ByHome;
+  readonly owed: ByHome;
 }
 
 function byHome(): ByHome {
@@ -200,14 +203,14 @@ function drawnQueries(collection: RowCollection<PooledMessage, string>, key: Thr
           ({ message }) => (key.kind === THREAD_KEY.PINNED ? message.pinnedAt : message.seq),
           "desc",
         )
-        .limit(MESSAGES_DRAWN),
+        .limit(MESSAGES_FIRST_DRAWN),
     startSync: true,
     gcTime: 0,
   });
 
   const anchored = anchorOf(key);
 
-  if (anchored === undefined) return [window];
+  if (anchored === undefined) return { window, queries: [window] };
 
   const anchor = createLiveQueryCollection({
     query: (q) =>
@@ -220,7 +223,7 @@ function drawnQueries(collection: RowCollection<PooledMessage, string>, key: Thr
     gcTime: 0,
   });
 
-  return [window, anchor];
+  return { window, queries: [window, anchor] };
 }
 
 function rootFound(
@@ -671,7 +674,15 @@ function capped(stood: Stood, key: ThreadKey, held: () => boolean): Effect.Effec
   return committed(
     stood,
     Effect.gen(function* () {
-      if (held()) return;
+      const { counts: owed, id } = homeCounts(stood.owed, key);
+
+      if (held()) {
+        owed.set(id, 1);
+
+        return;
+      }
+
+      owed.delete(id);
       const home = homeOf(key);
       const rows = yield* readOnce(() => homeQuery(stood.collection, key));
       const out = cappedOut(home, rows);
@@ -850,6 +861,7 @@ export function messagesPool(
           landing: 0,
           commits: yield* Semaphore.make(1),
           generations: byHome(),
+          owed: byHome(),
         };
 
         return stood;
@@ -866,7 +878,9 @@ export function messagesPool(
         () =>
           counted(holds, key, -1) > 0
             ? Effect.void
-            : Effect.flatMap(standing, (held) => cappedUnheld(held, key)),
+            : Effect.flatMap(standing, (held) =>
+                countOf(held.owed, key) > 0 ? cappedUnheld(held, key) : Effect.void,
+              ),
       );
 
     const attempt = (key: ThreadKey) =>
@@ -955,9 +969,10 @@ export function messagesPool(
 
           if (dependencies.on()) yield* Effect.forkScoped(follow(key));
 
-          const queries = yield* Effect.acquireRelease(
+          const { window, queries } = yield* Effect.acquireRelease(
             Effect.sync(() => drawnQueries(collection, key)),
-            (made) => Effect.promise(() => Promise.all(made.map((query) => query.cleanup()))),
+            (made) =>
+              Effect.promise(() => Promise.all(made.queries.map((query) => query.cleanup()))),
           );
 
           const moved = yield* Deferred.make<void>();
@@ -1029,6 +1044,14 @@ export function messagesPool(
           yield* Effect.promise(() => Promise.all(queries.map((query) => query.preload())));
           read = true;
           lay();
+          yield* Effect.forkScoped(
+            Effect.andThen(
+              Effect.sleep(0),
+              Effect.promise(async () => {
+                await window.utils.setWindow({ offset: 0, limit: MESSAGES_DRAWN });
+              }),
+            ),
+          );
           yield* Deferred.await(moved);
         }),
       );
