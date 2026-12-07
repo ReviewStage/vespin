@@ -1,4 +1,4 @@
-import { refusedFacts } from "@repo/features/failure-facts";
+import { type FailureFacts, refusedFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type ChaptersGenerator,
@@ -10,14 +10,13 @@ import {
   type PullRequestChaptersAnswer,
   pullRequestChaptersAnswerSchema,
 } from "@repo/features/pull-request-chapters-wire";
-import { REPOSITORY_PULL_REQUEST_CALL_FAILURE } from "@repo/features/pull-request-view";
 import { Effect, Option, type Scope } from "effect";
 import { type AppRepositoryPullRequestHeld, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import { pushedFailure, pushLive } from "./live-push.js";
 import {
-  isDenied,
+  deniedFailure,
   KEPT_PULL_REQUEST_READ,
   keptKeyOf,
   type PullRequestRefusals,
@@ -43,8 +42,6 @@ export interface ChaptersFollowDependencies {
 
 const KEPT_CHAPTERS = 20;
 
-const CHAPTERS_DENIED = refusedFacts(REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND, undefined);
-
 function keptChapters(
   store: HeldKeptStore,
 ): HeldKept<RepositoryPullRequestKey, PullRequestChaptersAnswer> {
@@ -68,12 +65,14 @@ function followChapters(
   const stands = () => dependencies.gate() && dependencies.accountId() === userId;
   let rows: readonly unknown[] | undefined;
   let generator: ChaptersGenerator | undefined;
+  let denial: FailureFacts | undefined;
 
   const draw = () => {
     if (rows === undefined || generator === undefined) return;
     const drawn = pullRequestChaptersOfLive(rows, key.number, generator);
+    const refusal = dependencies.refusals?.refusal(key);
 
-    if (dependencies.refusals?.refused(key) === true) answers.refused(CHAPTERS_DENIED);
+    if (refusal !== undefined) answers.refused(refusedFacts(refusal, undefined));
     else if ("failure" in drawn) answers.unanswered();
     else answers.answered(drawn);
   };
@@ -82,14 +81,17 @@ function followChapters(
     seal: (poll, after) =>
       dependencies.gate() && userId !== undefined
         ? dependencies.seal(key, poll, userId, after).pipe(
-            Effect.tap((sealed) =>
-              dependencies.refusals !== undefined && "failure" in sealed && isDenied(sealed)
-                ? dependencies.refusals.refuse(key)
-                : Effect.void,
-            ),
+            Effect.tap((sealed) => {
+              const denied = deniedFailure(sealed);
+              denial = denied === undefined ? undefined : refusedFacts(denied, undefined);
+
+              return denied === undefined || dependencies.refusals === undefined
+                ? Effect.void
+                : dependencies.refusals.refuse(key, denied);
+            }),
             Effect.map((sealed) => {
               if ("failure" in sealed) {
-                if (isDenied(sealed)) answers.refused(refusedFacts(sealed.failure, undefined));
+                if (denial !== undefined) answers.refused(denial);
 
                 return pushedFailure(sealed, stands());
               }
@@ -104,9 +106,12 @@ function followChapters(
           )
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
     decode: (parts) => Option.some(parts.chapters),
-    publish: (chapters) =>
+    publish: (chapters, cause) =>
       Effect.sync(() => {
-        if (chapters === undefined) return answers.unanswered();
+        if (chapters === undefined) {
+          return denial === undefined ? answers.unanswered(cause) : answers.refused(denial);
+        }
+
         rows = chapters;
         draw();
       }),

@@ -221,15 +221,21 @@ function keptOver<Answer extends object>(
   return held !== undefined && !("failure" in held) ? Option.none() : Option.some(answer);
 }
 
-const DENIED: ReadonlySet<unknown> = new Set([
+const DENIED = [
   REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND,
   REPOSITORY_PULL_REQUEST_CALL_FAILURE.REPOSITORY_NOT_REACHABLE,
-]);
+] as const;
 
 const REFUSED = { failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND } as const;
 
+export function deniedFailure<Answer extends object>(answer: Answer): string | undefined {
+  if (!("failure" in answer)) return undefined;
+
+  return DENIED.find((failure) => failure === answer.failure);
+}
+
 export function isDenied<Answer extends object>(answer: Answer): boolean {
-  return "failure" in answer && DENIED.has(answer.failure);
+  return deniedFailure(answer) !== undefined;
 }
 
 function deniedOrKeptOver<Answer extends object>(
@@ -327,15 +333,16 @@ export function keptKeyOf(key: RepositoryPullRequestKey): string {
 
 export interface PullRequestRefusals {
   readonly store: HeldKeptStore | undefined;
-  readonly refuse: (key: RepositoryPullRequestKey) => Effect.Effect<void>;
+  readonly refuse: (key: RepositoryPullRequestKey, failure: string) => Effect.Effect<void>;
   readonly refused: (key: RepositoryPullRequestKey) => boolean;
+  readonly refusal: (key: RepositoryPullRequestKey) => string | undefined;
   readonly asked: (key: RepositoryPullRequestKey) => void;
   readonly ended: () => void;
   readonly heard: (marked: (key: RepositoryPullRequestKey) => Effect.Effect<void>) => void;
 }
 
 export function pullRequestRefusals(store?: HeldKeptStore): PullRequestRefusals {
-  const refused = new Set<string>();
+  const refused = new Map<string, string>();
   const marked: ((key: RepositoryPullRequestKey) => Effect.Effect<void>)[] = [];
 
   return {
@@ -348,11 +355,11 @@ export function pullRequestRefusals(store?: HeldKeptStore): PullRequestRefusals 
               refused.has(name.key) ? Effect.void : store.kept(name, json, bound),
             forgotten: store.forgotten,
           },
-    refuse: (key) =>
+    refuse: (key, failure) =>
       Effect.suspend(() => {
         const keyOf = keptKeyOf(key);
         const first = !refused.has(keyOf);
-        refused.add(keyOf);
+        refused.set(keyOf, failure);
 
         return Effect.andThen(
           store === undefined
@@ -366,6 +373,7 @@ export function pullRequestRefusals(store?: HeldKeptStore): PullRequestRefusals 
         );
       }),
     refused: (key) => refused.has(keptKeyOf(key)),
+    refusal: (key) => refused.get(keptKeyOf(key)),
     asked: (key) => void refused.delete(keptKeyOf(key)),
     ended: () => refused.clear(),
     heard: (told) => void marked.push(told),
@@ -701,7 +709,10 @@ export function repositoryPullRequestParts(
       ) =>
       (key: RepositoryPullRequestKey, held: View | undefined): Effect.Effect<Option.Option<View>> =>
         Effect.flatMap(ask(key, held), (answer) => {
-          if (isDenied(answer)) return Effect.as(refusals.refuse(key), Option.some(answer));
+          const denied = deniedFailure(answer);
+
+          if (denied !== undefined)
+            return Effect.as(refusals.refuse(key, denied), Option.some(answer));
 
           if (refusals.refused(key)) {
             // SAFETY: every part's answer view refuses a pull request out of the reader's reach as `not-found`, one of its own failures.
@@ -953,7 +964,9 @@ export function repositoryPullRequestParts(
           gate() && userId !== undefined
             ? dependencies.moved.seal(key, poll, userId, after).pipe(
                 Effect.tap((sealed) =>
-                  "failure" in sealed && isDenied(sealed) ? refusals.refuse(key) : Effect.void,
+                  "failure" in sealed && isDenied(sealed)
+                    ? refusals.refuse(key, sealed.failure)
+                    : Effect.void,
                 ),
                 Effect.map((sealed) =>
                   "failure" in sealed ? pushedFailure(sealed, stands()) : sealed,
@@ -1028,7 +1041,9 @@ export function repositoryPullRequestParts(
         return Effect.flatMap(
           ask.conversation(key, { page: CONVERSATION_PAGE.OLDER, cursor: before }),
           (answer): Effect.Effect<RepositoryConversationOlderAnswer> => {
-            if (isDenied(answer)) return Effect.as(refusals.refuse(key), REFUSED);
+            const denied = deniedFailure(answer);
+
+            if (denied !== undefined) return Effect.as(refusals.refuse(key, denied), REFUSED);
 
             if (refusals.refused(key)) return Effect.succeed(REFUSED);
 
