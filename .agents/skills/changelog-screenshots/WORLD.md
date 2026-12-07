@@ -220,6 +220,5 @@ a finished one ran minutes. Yesterday's call ran 12 minutes 41 seconds.
 
 - **The releases' own fixture world, re-skinned**: from 0.46.0 each picture stages the app's in-tree fixture (`--profile inbox`, `tasks`, `agent-terminal`) renamed into acme: Ada Lovelace is Dean, Grace Hopper is Dana Moreno, `ada/*` is `acme/*`, the personal workspace is acme with its mark, and the second workspace is Harbor Labs.
 - **Dean's Chief of Staff** (0.48.0): Dean asked it to ship teammate invitations this week, since Dana needs the invite email by Friday; it handed the work to the Release manager, who started Build teammate invitations, and reported #128 waiting on review.
-- **acme's GitHub App repositories** (0.48.0): relay, web, and ledger checked; design-system (public), infra, and data-warehouse unchecked.
 - **Speed up the members page** (0.47.0): a Codex agent (GPT-6.1 Sol) with the goal "the members page loads in under 200 ms with 5,000 pending invites", not met at 420 ms, adding an index on `memberships (workspace_id, state)`.
 - **Relay's Members page** (0.46.0, `staging/releases/v0.46.0.patch`'s `shot-browser-frame.ts`): five members, then Pending invites for sam@acme.dev and rita@acme.dev with Resend and Withdraw; Dean's notes ask Pending invites to show days left, Resend to say when it was last sent, and Invite teammates to gray out at the seat limit.
