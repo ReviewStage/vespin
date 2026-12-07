@@ -37,6 +37,7 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
     extraRepositories: [],
     prompt: undefined,
     blank: true,
+    id: request.id,
     idempotencyKey: request.idempotencyKey,
     choice: { model: request.model, effort: request.effort },
     runsOn: request.runsOn,

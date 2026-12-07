@@ -2,6 +2,7 @@ import { Schema as EffectSchema } from "effect";
 import { AGENT_BOUNDS, agentRunsOnRequestSchema, managerInstructionsSchema } from "./agent-wire.js";
 import { githubRepositoryFullNameSchema } from "./link-grammar.js";
 import { managerFacePickSchema } from "./manager-face.js";
+import { chosenIdSchema } from "./service-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
 import { trimmedText } from "./text-schema.js";
 
@@ -10,6 +11,7 @@ const MANAGER_BOUNDS = {
 } as const;
 
 export const managerCreateRequestSchema = EffectSchema.Struct({
+  id: EffectSchema.optionalKey(chosenIdSchema),
   idempotencyKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
   workspaceId: workspaceIdSchema,
   name: trimmedText(AGENT_BOUNDS.MAX_TITLE_CHARS),
