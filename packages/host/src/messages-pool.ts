@@ -314,16 +314,16 @@ function landed(
     if (next !== undefined && next !== "") stood.cursors = cursorsWith(stood.cursors, key, next);
     const at = syncIdOf(standing);
 
-    yield* stood.rows.answer(landing.rows, {
-      gone: landing.gone,
-      ...(at === undefined ? undefined : { at }),
-      cursor: stood.cursors,
-    });
     yield* pinsLanded(stood.pins, {
       agentId: key.kind === THREAD_KEY.ITEM ? undefined : key.agentId,
       rows: landing.rows,
       gone: landing.gone,
       whole: whole && key.kind === THREAD_KEY.PINNED,
+    });
+    yield* stood.rows.answer(landing.rows, {
+      gone: landing.gone,
+      ...(at === undefined ? undefined : { at }),
+      cursor: stood.cursors,
     });
   });
 }
@@ -365,7 +365,7 @@ export function messagesPool(
         stood = {
           collection,
           rows,
-          pins: { collection: pinned, rows: pins },
+          pins: { collection: pinned, rows: pins, turns: yield* Semaphore.make(1) },
           cursors: Option.getOrElse(decodeCursors(rows.stored), () => NO_CURSORS),
         };
 
