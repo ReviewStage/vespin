@@ -194,7 +194,6 @@ import {
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
-import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
 import { NotSentLine, UndeliveredLines, useSentLineMarks } from "./undelivered-mark.js";
@@ -989,7 +988,6 @@ interface ManagerChatTabDoors {
   readonly shown: boolean;
   readonly onOpenTarget?: DelegationDoors["onOpenTarget"];
   readonly cards?: DelegationDoors["cards"];
-  readonly threads?: AgentThreads | undefined;
 }
 
 function withThreadAsks(
@@ -1282,7 +1280,6 @@ export function ManagerChatTab({
   shown,
   onOpenTarget,
   cards,
-  threads,
 }: ManagerChatTabDoors): ReactNode {
   const chatBox = useManagerChatBox({
     agent,
@@ -1647,7 +1644,6 @@ export function ManagerChatTab({
         <UndeliveredLines value={marks}>
           {log}
           <AgentTabFoot>
-            <ThreadsDock threads={threads} />
             <CallPlaceProvider owner={macOwner} route={callRoute}>
               <ComputerDock
                 agentId={agent.id}
@@ -1777,7 +1773,7 @@ export function ManagerThreadTab({
   place,
   opened,
   takesFocus = true,
-}: Omit<ManagerChatTabDoors, "threads"> & {
+}: ManagerChatTabDoors & {
   root: string;
   opened?: ThreadOpening | undefined;
   onGone?: (() => void) | undefined;
