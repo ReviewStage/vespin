@@ -381,7 +381,7 @@ function namedMemberOf(renamed: readonly string[]): SQL | undefined {
     );
 
   return or(
-    liveKeysIn(inboxMessage.userId, renamed),
+    and(isNull(inboxMessage.authorName), liveKeysIn(inboxMessage.userId, renamed)),
     liveKeysIn(inboxMessage.addresseeId, renamed),
     exists(reacted),
     exists(pinned),
