@@ -1,3 +1,4 @@
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   LINK_DESTINATION,
   type ReadLink,
@@ -22,6 +23,7 @@ import type { InboxRoute } from "../inbox-route.js";
 import { useRouteAccess } from "../route-gates.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoors } from "../steady-door.js";
+import { useTaskListCollections } from "../task-list-collections.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
@@ -639,10 +641,16 @@ export function useWindowHistory(input: {
   const router = useRouter();
   const { automations, inbox } = input;
 
-  const managerShown =
+  const agentShown =
     routed?.place === ROUTED_PLACE.AGENT && !narrow ? routed.params.agentId : undefined;
 
-  const managerStep = useManagerStep(tasks.managerPages, managerShown);
+  const heldStep = useManagerStep(tasks.managerPages, agentShown);
+  const listedAgents = useTaskListCollections().agents;
+
+  const managerStep =
+    agentShown !== undefined && listedAgents.get(agentShown)?.kind === AGENT_KIND.MANAGER
+      ? heldStep
+      : undefined;
 
   const { reachable, standsIn, historyTaskOf } = useStepReach({
     access,
