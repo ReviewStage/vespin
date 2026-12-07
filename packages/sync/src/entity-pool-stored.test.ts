@@ -429,8 +429,9 @@ it.effect(
         }),
       );
 
+      assert.ok(seen.length > 0);
       assert.deepEqual(
-        seen.slice(seen.indexOf(true)).filter((shown) => !shown),
+        seen.filter((shown) => !shown),
         [],
       );
     }),
