@@ -108,6 +108,7 @@ import {
   MessageRow,
   SenderFace,
   SenderPress,
+  SettledFace,
 } from "./message-row.js";
 import { NativeText as Text } from "./native-text.js";
 import { PictureSet } from "./picture-set.js";
@@ -625,7 +626,14 @@ function ChannelSaid({
   const message = (
     <MessageRow
       name={sender.name}
-      face={<SenderFace sender={sender} faces={faces} size={MARK_SIZE.MESSAGE_FACE} />}
+      face={
+        item.settled === undefined ? (
+          <SenderFace sender={sender} faces={faces} size={MARK_SIZE.MESSAGE_FACE} />
+        ) : (
+          <SettledFace settled={item.settled} size={MARK_SIZE.MESSAGE_FACE} />
+        )
+      }
+      settled={item.settled}
       address={sender.address}
       opens={!item.joinsAbove}
       stamp={item.stamp}

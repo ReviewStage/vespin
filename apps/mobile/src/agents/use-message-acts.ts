@@ -128,10 +128,8 @@ export function useMessageActs(input: {
           params: { task: taskId, forkOf: agentId, at: messageId, opening: messageOpening(words) },
         });
 
-      const chatActs = (item: SaidItem, held: ReadonlySet<string>): readonly HeldAct[] => {
-        const typed = item.typed ?? item.words;
-
-        return standing && !item.received && held.has(item.place.row) && typed.trim() !== ""
+      const chatActs = (item: SaidItem, held: ReadonlySet<string>): readonly HeldAct[] =>
+        standing && !item.received && held.has(item.place.row) && item.words.trim() !== ""
           ? [
               {
                 label: REWIND_WORDS.EDIT,
@@ -139,14 +137,13 @@ export function useMessageActs(input: {
                 onPress: () =>
                   composer.editMessage({
                     messageId: item.place.row,
-                    words: typed,
+                    words: item.words,
                     cuts: false,
                     takes: undefined,
                   }),
               },
             ]
           : [];
-      };
 
       const lineActs = (item: SaidItem): readonly HeldAct[] => {
         if (chatMessages !== undefined) return chatActs(item, chatMessages);

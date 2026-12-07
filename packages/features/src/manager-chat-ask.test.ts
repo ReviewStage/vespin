@@ -11,14 +11,13 @@ import {
 import {
   CHAT_THREAD_LINE,
   type ChatThreadAsk,
-  chatLineAnswer,
-  chatLineWords,
+  chatLineOpens,
+  chatLineSettled,
   chatThreadAsk,
   chatThreadLines,
   chatThreadLinesWithQuiet,
   chatThreadSummaryReplies,
   SETTLED_SAID,
-  settledWords,
 } from "./manager-chat-ask.js";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
 
@@ -179,16 +178,38 @@ describe("an agent's withdraw of its ask in a Manager's chat", () => {
     expect(
       lines.map((line) =>
         line.kind === CHAT_THREAD_LINE.CHAT
-          ? chatLineWords(chatLineAnswer(line), line.message.text)
+          ? { settled: chatLineSettled(line), text: line.message.text }
           : line.kind,
       ),
-    ).toEqual(["", `Withdrew this ask: ${REASON}`]);
+    ).toEqual([
+      { settled: undefined, text: "" },
+      { settled: SETTLED_SAID.WITHDREW, text: REASON },
+    ]);
   });
 
-  it("sets the withdraw's words apart from a reason that opens with a list, so the list still stands", () => {
-    expect(
-      settledWords(SETTLED_SAID.WITHDREW, "- The audit log landed.\n- Nothing to merge."),
-    ).toBe("Withdrew this ask:\n\n- The audit log landed.\n- Nothing to merge.");
+  it("stands the withdraw apart, so the agent's next words open a message of their own", () => {
+    const root = chatRow(ASK_ROW, { createdAt: 500 });
+
+    const withdrew = chatRow("c41d7a20", {
+      text: REASON,
+      threadRoot: ASK_ROW,
+      inboxMessageId: WITHDRAW_NOTE.id,
+      createdAt: 3_000,
+    });
+
+    const next = chatRow("c41d7a21", {
+      text: "Merging now.",
+      threadRoot: ASK_ROW,
+      createdAt: 3_060,
+    });
+
+    const lines = chatThreadLinesWithQuiet([root, withdrew, next], [WITHDRAWN]);
+
+    expect(lines.map((line, at) => chatLineOpens(line, lines[at - 1]))).toEqual([
+      false,
+      true,
+      true,
+    ]);
   });
 
   it("counts the withdraw among the thread's replies where the summary leaves its row out", () => {

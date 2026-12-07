@@ -104,11 +104,11 @@ import {
   chatAskMessage,
   chatLineAnswer,
   chatLineOpens,
-  chatLineWords,
+  chatLineSettled,
   chatResolveShown,
   chatThreadLines,
   SETTLED_SAID,
-  settledWords,
+  type SettledSaid,
 } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -148,7 +148,6 @@ import {
   dayRuleText,
   repliedText,
   sameDay,
-  sinceText,
   timeOfDayText,
   WORKING_LINE,
   workedForText,
@@ -483,7 +482,7 @@ export type TranscriptItem = {
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.SAID;
       readonly words: string;
-      readonly typed?: string | undefined;
+      readonly settled?: SettledSaid | undefined;
       readonly pictures?: readonly SaidPicture[] | undefined;
       readonly wordPictures?: ReadonlyMap<string, SaidPicture> | undefined;
       readonly files?: readonly SaidFile[] | undefined;
@@ -1966,6 +1965,8 @@ type SaidItem = Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
 function joinsRun(last: SaidItem, next: SaidItem): boolean {
   if (last.from !== undefined || next.from !== undefined || next.body !== undefined) return false;
 
+  if (last.settled !== undefined || next.settled !== undefined) return false;
+
   if (last.by !== next.by || last.sender !== next.sender) return false;
 
   if (last.at === undefined || next.at === undefined) return false;
@@ -1989,10 +1990,14 @@ function inRuns(
 
     const before = items[index - 1];
 
+    const settledBefore = before?.kind === TRANSCRIPT_ITEM.SAID && before.settled !== undefined;
+
     const runs =
       chatRuns === undefined
         ? before?.kind === TRANSCRIPT_ITEM.SAID && joinsRun(before, item)
-        : chatRuns.get(item.place.message)?.opens === false;
+        : chatRuns.get(item.place.message)?.opens === false &&
+          item.settled === undefined &&
+          !settledBefore;
 
     const joinsAbove = runs && !crossesDay(lastAt, item.at);
     lastAt = item.at ?? lastAt;
@@ -2766,14 +2771,14 @@ function chatLineItems(
   threads: ChatThreadsReading | undefined,
 ): readonly TranscriptItem[] {
   const { message } = line;
-  const text = chatLineWords(line, message.text);
+  const text = message.text;
   const base = { place: linePlace(message.id, message.id), depth: 0 };
 
   const said = {
     ...base,
     kind: TRANSCRIPT_ITEM.SAID,
     words: text,
-    typed: message.text,
+    settled: chatLineSettled(line),
     at: message.createdAt,
     stamp: undefined,
     joinsAbove: false,
@@ -2986,6 +2991,7 @@ function inboxReplyItem(
   item: Pick<InboxItem, "id">,
   message: InboxMessage,
   reading: ItemsReading,
+  settled?: SettledSaid,
 ): TranscriptItem {
   const userId = message.member?.userId;
   const own = userId !== undefined && userId === reading.readerId;
@@ -2996,6 +3002,7 @@ function inboxReplyItem(
     depth: 0,
     kind: TRANSCRIPT_ITEM.SAID,
     words: message.text,
+    settled,
     at: message.createdAt,
     stamp: undefined,
     joinsAbove: false,
@@ -3016,24 +3023,22 @@ function inboxReplyItem(
   };
 }
 
-function resolvedNotice(resolve: ChatAskResolve, reading: ItemsReading): TranscriptItem {
-  const shown = chatResolveShown(resolve, {
+function resolveNote(resolve: ChatAskResolve, reading: ItemsReading): InboxMessage {
+  if (resolve.note !== undefined) return resolve.note;
+  const { closer } = resolve;
+
+  const name = chatResolveShown(resolve, {
     agentName: "",
     readerId: reading.readerId,
     memberName: () => undefined,
-  });
-
-  const when = shown.at === undefined ? "" : ` · ${sinceText(shown.at, reading.now)}`;
+  }).who.name;
 
   return {
-    place: pieceOf(linePlace(resolve.id, resolve.id), TRANSCRIPT_PIECE.NOTICE),
-    depth: 0,
-    kind: TRANSCRIPT_ITEM.NOTICE,
-    notice: {
-      kind: TRANSCRIPT_NOTICE.LINE,
-      mark: NOTICE_MARK.RESOLVED,
-      words: `${shown.who.name} ${shown.did}${when}`,
-    },
+    id: resolve.id,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    text: "",
+    createdAt: resolve.at,
+    ...(closer === undefined ? undefined : { member: { userId: closer.userId, name } }),
   };
 }
 
@@ -3042,15 +3047,7 @@ function resolvedItems(
   resolve: ChatAskResolve,
   reading: ItemsReading,
 ): readonly TranscriptItem[] {
-  return resolve.note === undefined
-    ? [resolvedNotice(resolve, reading)]
-    : [
-        inboxReplyItem(
-          item,
-          { ...resolve.note, text: settledWords(SETTLED_SAID.RESOLVED, resolve.note.text) },
-          reading,
-        ),
-      ];
+  return [inboxReplyItem(item, resolveNote(resolve, reading), reading, SETTLED_SAID.RESOLVED)];
 }
 
 export function managerThreadItems(

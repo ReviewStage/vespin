@@ -72,7 +72,7 @@ import {
   chatAskOf,
   chatAsksByMessage,
   chatLineAnswer,
-  chatLineWords,
+  chatLineSettled,
   chatThreadAsk,
   chatThreadLinesWithQuiet,
 } from "@repo/features/manager-chat-ask";
@@ -1464,7 +1464,6 @@ function ThreadMessageLine({
 
   const actions = useChatMessageActions({
     message,
-    words: chatLineWords(answer, message.text),
     react,
     onThread: onView,
     link: { kind: LINK_DESTINATION.MESSAGE, agentId: thread.agentId, messageId: message.id },
@@ -1789,7 +1788,11 @@ function ManagerThreadCard({
       const at = replyAt.get(each.message.id);
       const broken = (at === 0 && earlier > 0) || (at !== undefined && at === newAt);
 
-      return [...(broken ? [RUN_BREAK] : []), { key: each.message.id, mark: each.message }];
+      return [
+        ...(broken ? [RUN_BREAK] : []),
+        { key: each.message.id, mark: each.message },
+        ...(chatLineSettled(each) === undefined ? [] : [RUN_BREAK]),
+      ];
     }),
   );
 

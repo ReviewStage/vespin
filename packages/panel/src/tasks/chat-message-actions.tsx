@@ -73,7 +73,6 @@ export interface MessageOffers {
 
 export interface ChatMessageOffers extends Omit<MessageOffers, "words" | "files" | "reactions"> {
   readonly message: ManagerChatLiveMessage;
-  readonly words: string;
   readonly react?: ChatReact | undefined;
 }
 
@@ -262,6 +261,7 @@ export function useChatMessageActions({
 
   return useMessageActions({
     ...offers,
+    words: message.text,
     reactions:
       react === undefined
         ? undefined

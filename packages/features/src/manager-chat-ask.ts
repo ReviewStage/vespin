@@ -2,6 +2,7 @@ import { AGENT_KIND, type AgentKind } from "./agent-wire.js";
 import type { InboxDigest } from "./inbox-digest.js";
 import {
   ANSWER_TONE,
+  INBOX_EVENT_WORDS,
   INBOX_THREAD_EVENT,
   type InboxCloser,
   type InboxEventNames,
@@ -75,10 +76,6 @@ const CLOSED_WORDS = {
 
 const CLOSED_BY_REASON: ReadonlyMap<string, string> = new Map(Object.entries(CLOSED_WORDS));
 
-const WITHDREW_ASK = "withdrew this ask";
-
-const OPENS_BLOCK = /^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>|```|~~~|\|)/u;
-
 export interface ChatAskQuietShown {
   readonly key: string;
   readonly kind: ChatAskQuietKind;
@@ -93,7 +90,7 @@ export function chatAskQuietShown(quiet: ChatAskQuiet, agentName: string): ChatA
   return {
     key: quiet.key,
     kind: quiet.kind,
-    words: closed ?? `${agentName} ${WITHDREW_ASK}`,
+    words: closed ?? `${agentName} ${INBOX_EVENT_WORDS.WITHDREW}`,
     reason: closed === undefined ? quiet.reason : undefined,
     at: quiet.at,
   };
@@ -273,13 +270,16 @@ function chatLineOf<Message extends ChatLaidMessage, Item>(
     : { kind: CHAT_THREAD_LINE.CHAT, message, asked };
 }
 
-export function chatLineOpens(
-  line: ChatThreadLine<unknown, unknown>,
-  before: { readonly kind: string } | undefined,
-): boolean {
-  if (line.kind !== CHAT_THREAD_LINE.CHAT) return false;
+type OpeningLine = { readonly kind: string } & Pick<ChatLineAnswer, "resolve" | "withdraw">;
 
-  return before !== undefined && before.kind !== line.kind;
+function settlesThread(line: OpeningLine): boolean {
+  return line.kind === CHAT_THREAD_LINE.CHAT && chatLineSettled(line) !== undefined;
+}
+
+export function chatLineOpens(line: OpeningLine, before: OpeningLine | undefined): boolean {
+  if (line.kind !== CHAT_THREAD_LINE.CHAT || before === undefined) return false;
+
+  return before.kind !== line.kind || settlesThread(line) || settlesThread(before);
 }
 
 interface LaidLine<Line> {
@@ -458,33 +458,28 @@ export function chatLineAnswer(
 }
 
 export const SETTLED_SAID = {
-  RESOLVED: "Resolved without an answer",
-  WITHDREW: "Withdrew this ask",
+  RESOLVED: "resolved",
+  WITHDREW: "withdrew",
 } as const;
 
 export type SettledSaid = (typeof SETTLED_SAID)[keyof typeof SETTLED_SAID];
+
+export const SETTLED_DID = {
+  [SETTLED_SAID.RESOLVED]: INBOX_EVENT_WORDS.RESOLVED,
+  [SETTLED_SAID.WITHDREW]: INBOX_EVENT_WORDS.WITHDREW,
+} as const satisfies Record<SettledSaid, string>;
 
 export interface ChatAnswerShown {
   readonly stamp: { readonly words: string; readonly ahead: boolean };
   readonly values?: readonly { readonly label: string; readonly words: string }[];
 }
 
-export function settledWords(said: SettledSaid, words: string): string {
-  if (words.trim() === "") return said;
-
-  return OPENS_BLOCK.test(words) ? `${said}:\n\n${words}` : `${said}: ${words}`;
-}
-
-function lineSettled(line: ChatLineAnswer): SettledSaid | undefined {
+export function chatLineSettled(
+  line: Pick<ChatLineAnswer, "resolve" | "withdraw">,
+): SettledSaid | undefined {
   if (line.resolve !== undefined) return SETTLED_SAID.RESOLVED;
 
   return line.withdraw === undefined ? undefined : SETTLED_SAID.WITHDREW;
-}
-
-export function chatLineWords(line: ChatLineAnswer, words: string): string {
-  const said = lineSettled(line);
-
-  return said === undefined ? words : settledWords(said, words);
 }
 
 export function inboxEventNoteSaid(

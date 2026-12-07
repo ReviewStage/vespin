@@ -1,5 +1,6 @@
 import type { InboxCloser } from "@repo/features/inbox-list-model";
-import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
+import { SETTLED_DID, SETTLED_SAID } from "@repo/features/manager-chat-ask";
+import { SettledGlyph } from "@repo/ui";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { ActorRef, commentAuthor } from "../actor-ref.js";
 import { namedCloser, useMemberDirectory, usePerson } from "../member-directory.js";
@@ -23,9 +24,12 @@ export function ResolvedComment({
     <InboxComment
       place={place}
       kind={COMMENT.CLOSED}
-      author={commentAuthor(resolver)}
+      author={{
+        ...commentAuthor(resolver),
+        face: <SettledGlyph settled={SETTLED_SAID.RESOLVED} />,
+      }}
       nameRef={<ActorRef actor={resolver} nameOnly />}
-      said={INBOX_EVENT_WORDS.RESOLVED}
+      said={SETTLED_DID[SETTLED_SAID.RESOLVED]}
       at={at}
       now={now}
     />

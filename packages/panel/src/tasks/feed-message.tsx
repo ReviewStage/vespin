@@ -11,9 +11,9 @@ import {
   type ChatAskResolve,
   type ChatLineAnswer,
   chatAskQuietShown,
-  chatLineWords,
+  chatLineSettled,
   SETTLED_SAID,
-  settledWords,
+  type SettledSaid,
 } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
@@ -23,7 +23,7 @@ import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import type { ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
-import { usePerson } from "../member-directory.js";
+import { namedCloser, useMemberDirectory, usePerson } from "../member-directory.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
 import { type ChatMessageActions, useMessageActions } from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
@@ -32,7 +32,6 @@ import { ThreadAnswer } from "./inbox-ask-controls.js";
 import { MessageWords, useMessageFiles } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import type { MessageRemind } from "./inbox-remind.js";
-import { ResolvedComment } from "./inbox-resolved.js";
 import { useChatAsks } from "./manager-chat-ask.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import type { SentMessageBody } from "./skill-chip.js";
@@ -124,11 +123,13 @@ export function FeedMessage({
   onRemoveReminder,
   actions,
   under,
+  settled,
   children,
 }: {
   messageId: string;
   writer: FeedWriter;
   at: number;
+  settled?: SettledSaid | undefined;
   continues?: boolean | undefined;
   edited?: boolean | undefined;
   reminded?: boolean | undefined;
@@ -149,6 +150,7 @@ export function FeedMessage({
         at={<Time at={at} look={TIME_LOOK.DAY} />}
         sentAt={at}
         continues={continues}
+        settled={settled}
         actions={actions.bar}
         contextMenu={actions.contextMenu}
         held={actions.held}
@@ -180,10 +182,12 @@ export function AskAnswerMessage({
   onView,
   onRemoveDue,
   continues = false,
+  settled,
 }: {
   item: InboxItem;
   message: InboxMessage;
   images: InboxImageReads;
+  settled?: SettledSaid | undefined;
   onRemoveDue?: (() => void) | undefined;
   continues?: boolean | undefined;
   onView: (() => void) | undefined;
@@ -207,6 +211,7 @@ export function AskAnswerMessage({
         writer={{ kind: FEED_WRITER.PERSON, who: message.member }}
         at={message.createdAt}
         continues={continues}
+        settled={settled}
         actions={actions}
       >
         <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title} />
@@ -225,23 +230,25 @@ export function AskResolvedMessage({
   resolve: ChatAskResolve;
   images: InboxImageReads;
 }): React.JSX.Element {
-  const { note } = resolve;
+  const directory = useMemberDirectory();
+  const closer = namedCloser(resolve.closer, directory);
 
-  if (note !== undefined) {
-    return (
-      <AskAnswerMessage
-        item={item}
-        message={{ ...note, text: settledWords(SETTLED_SAID.RESOLVED, note.text) }}
-        images={images}
-        onView={undefined}
-      />
-    );
-  }
+  const message: InboxMessage = resolve.note ?? {
+    id: resolve.id,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    text: "",
+    createdAt: resolve.at,
+    ...(closer === undefined ? undefined : { member: closer }),
+  };
 
   return (
-    <div className="py-ui-4" data-message-id={resolve.id}>
-      <ResolvedComment closer={resolve.closer} at={resolve.at} />
-    </div>
+    <AskAnswerMessage
+      item={item}
+      message={message}
+      images={images}
+      onView={undefined}
+      settled={SETTLED_SAID.RESOLVED}
+    />
   );
 }
 
@@ -395,13 +402,14 @@ export function ChatThreadMessage({
   under: ReactNode;
 }): React.JSX.Element {
   return (
-    <ChatMessageBody message={{ ...message, text: chatLineWords(answer, message.text) }}>
+    <ChatMessageBody message={message}>
       {(body) => (
         <FeedMessage
           messageId={message.id}
           writer={writer}
           at={message.createdAt}
           continues={continues}
+          settled={chatLineSettled(answer)}
           edited={message.editedAt !== null}
           reminded={reminded}
           remindedAt={remindedAt}

@@ -1669,7 +1669,7 @@ export const INBOX_THREAD_EVENT = {
 
 export const INBOX_EVENT_WORDS = {
   RESOLVED: "resolved this without an answer",
-  WITHDREW: "withdrew this",
+  WITHDREW: "withdrew this ask",
   REPLACED_BY_QUESTION: "replaced this with a newer question",
   REPLACED_BY_MESSAGE: "replaced this with a newer message",
   REPLACED: "replaced this",

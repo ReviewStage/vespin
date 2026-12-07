@@ -1,5 +1,5 @@
 import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
-import type { ChatThreadAsk } from "@repo/features/manager-chat-ask";
+import { type ChatThreadAsk, SETTLED_SAID } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatLiveMessage,
@@ -328,14 +328,14 @@ describe("a Manager's thread on an ask a member resolved", () => {
     expect(
       items?.flatMap((item): readonly object[] =>
         item.kind === TRANSCRIPT_ITEM.SAID
-          ? [{ words: item.words, answer: item.answer }]
+          ? [{ words: item.words, answer: item.answer, settled: item.settled }]
           : item.kind === TRANSCRIPT_ITEM.NOTICE
             ? [{ notice: item.notice }]
             : [],
       ),
     ).toEqual([
-      { words: "Step 300.", answer: undefined },
-      { words: "Resolved without an answer", answer: undefined },
+      { words: "Step 300.", answer: undefined, settled: undefined },
+      { words: "", answer: undefined, settled: SETTLED_SAID.RESOLVED },
     ]);
   });
 });

@@ -1,4 +1,5 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
+import { SETTLED_DID, type SettledSaid } from "@repo/features/manager-chat-ask";
 import {
   CHAT_EDIT_WORDS,
   CHAT_NEW_WORDS,
@@ -14,6 +15,7 @@ import { OneLine } from "../one-line/one-line.js";
 import { TIME_LOOK, Time } from "../time/time.js";
 import { MessageActions, MessageFrame } from "./message.js";
 import { ReminderGlyph, ReminderMark } from "./reminder-mark.js";
+import { SettledGlyph } from "./settled-glyph.js";
 
 const SHOWN_ON_HOVER =
   "opacity-0 transition-opacity duration-(--ui-duration-hover) group-hover/thread-bar:opacity-100 group-focus-visible/thread-bar:opacity-100";
@@ -59,6 +61,7 @@ export function ChannelMessage({
   reminded = false,
   remindedAt,
   onRemoveReminder,
+  settled,
   children,
 }: {
   avatar: ReactNode;
@@ -78,28 +81,43 @@ export function ChannelMessage({
   reminded?: boolean | undefined;
   remindedAt?: number | undefined;
   onRemoveReminder?: (() => void) | undefined;
+  settled?: SettledSaid | undefined;
   children: ReactNode;
 }): React.JSX.Element {
+  const joined = continues && settled === undefined;
+
   return (
     <MessageFrame
       revealActionsOnTap
       className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[held]:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open data-[reminded]:bg-attention-tint"
-      data-continues={continues ? "" : undefined}
+      data-continues={joined ? "" : undefined}
+      data-settled={settled}
       data-reminded={reminded ? "" : undefined}
       data-held={held ? "" : undefined}
       data-open={open ? "" : undefined}
       data-message-id={messageId}
     >
       <span className="ui-channel-message-avatar inline-flex w-channel-avatar flex-none items-start justify-center">
-        {continues ? <ContinuedGutter reminded={reminded} sentAt={sentAt} /> : avatar}
+        {joined ? (
+          <ContinuedGutter reminded={reminded} sentAt={sentAt} />
+        ) : settled === undefined ? (
+          avatar
+        ) : (
+          <SettledGlyph settled={settled} />
+        )}
       </span>
       <div
         className="ui-channel-message-body flex min-w-0 flex-1 flex-col gap-ui-4"
         {...withContextMenu<HTMLDivElement>(contextMenu, {})}
       >
-        {continues ? null : (
+        {joined ? null : (
           <div className="ui-channel-message-head flex min-w-0 items-baseline gap-ui-6">
             <OneLine className="font-ui-semibold text-body text-foreground">{name}</OneLine>
+            {settled === undefined ? null : (
+              <span className="ui-channel-message-did flex-none text-body text-muted-foreground">
+                {SETTLED_DID[settled]}
+              </span>
+            )}
             {at === undefined ? null : (
               <span className="flex-none text-caption text-muted-foreground">{at}</span>
             )}
@@ -110,7 +128,7 @@ export function ChannelMessage({
           </div>
         )}
         <div
-          className={`ui-channel-message-words min-w-0 text-body leading-reading text-foreground data-[faded]:opacity-unsent ${edited ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline" : ""}`}
+          className={`ui-channel-message-words min-w-0 empty:hidden text-body leading-reading text-foreground data-[faded]:opacity-unsent ${edited ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline" : ""}`}
           data-faded={faded ? "" : undefined}
         >
           {children}

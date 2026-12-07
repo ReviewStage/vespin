@@ -12,7 +12,6 @@ export * from "./components/anchored-popover/press-away.js";
 
 export * from "./components/announcer/announcer.js";
 
-
 export * from "./components/answer-summary/ask-event-lines.js";
 
 export * from "./components/app-ask/app-ask.js";
@@ -274,6 +273,8 @@ export * from "./components/message/message-line.js";
 export * from "./components/message/message-not-sent.js";
 
 export * from "./components/message/reminder-mark.js";
+
+export * from "./components/message/settled-glyph.js";
 
 export * from "./components/meta-reason/meta-reason.js";
 

@@ -63,7 +63,7 @@ import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
-import { inboxNoteSaid, managerAskMessage, settledWords } from "@repo/features/manager-chat-ask";
+import { inboxNoteSaid, managerAskMessage } from "@repo/features/manager-chat-ask";
 import {
   heldThreadRootOf,
   rootOfThreadRead,
@@ -841,11 +841,10 @@ function ThreadDetail({
     const held = settledAsks.held.get(message.id);
     const newer = newerAsks.has(message.id);
     const links = { repository: holderRepository(holder), openLink };
-    const said = noteSaid.get(message.id);
 
     return {
       ...message,
-      words: said === undefined ? message.words : settledWords(said, message.words),
+      settles: noteSaid.get(message.id),
       after: events.get(index),
       ...answeredParts(message, answered, { title: cardTitle(item.title), links }),
       held:

@@ -30,7 +30,7 @@ import {
   chatAsksByMessage,
   chatLineAnswer,
   chatLineOpens,
-  chatLineWords,
+  chatLineSettled,
   chatThreadAsk,
   chatThreadLinesWithQuiet,
 } from "@repo/features/manager-chat-ask";
@@ -354,11 +354,8 @@ function ManagerMessage({
   const resolve = useMessageResolve(message.id);
   const { remind, reminded, remindedAt, onRemoveReminder } = doors.reminders(message);
 
-  const words = chatLineWords(line, message.text);
-
   const actions = useChatMessageActions({
     message,
-    words,
     react: doors.react,
     onThread: thread.onOpen,
     link,
@@ -374,7 +371,7 @@ function ManagerMessage({
   const workRest = useUntilFound<HTMLDivElement>(workDrawn && !toggle.shown, toggle.onShow);
 
   return (
-    <ChatMessageBody message={{ ...message, text: words }}>
+    <ChatMessageBody message={message}>
       {(body) => (
         <>
           <ChannelMessage
@@ -385,6 +382,7 @@ function ManagerMessage({
             sentAt={message.createdAt}
             mark={slackMarkOf(message)}
             continues={!place.opens}
+            settled={chatLineSettled(line)}
             open={thread.open}
             reminded={reminded}
             remindedAt={remindedAt}
@@ -467,7 +465,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
   }
 
   return (
-    <ChatMessageBody message={{ ...message, text: chatLineWords(line, message.text) }}>
+    <ChatMessageBody message={message}>
       {(body) => (
         <PersonMessageRow
           line={line}
@@ -504,7 +502,6 @@ function PersonMessageRow({
 
   const actions = useChatMessageActions({
     message,
-    words: chatLineWords(line, message.text),
     react: doors.react,
     onThread: thread.onOpen,
     link: chatMessagePlace(doors, message.id),
@@ -523,6 +520,7 @@ function PersonMessageRow({
         sentAt={message.createdAt}
         mark={slackMarkOf(message)}
         continues={!place.opens}
+        settled={chatLineSettled(line)}
         open={thread.open}
         reminded={reminded}
         remindedAt={remindedAt}
@@ -928,10 +926,7 @@ function findRowOf(row: ChatRow): FindRow {
 
   return {
     key: row.key,
-    words:
-      row.kind === CHAT_ROW.MESSAGE
-        ? chatLineWords(row.line, row.line.message.text)
-        : row.line.text,
+    words: row.kind === CHAT_ROW.MESSAGE ? row.line.message.text : row.line.text,
   };
 }
 

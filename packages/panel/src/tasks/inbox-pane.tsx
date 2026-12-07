@@ -35,7 +35,12 @@ import {
   inboxWaitsOn,
   openAskOf,
 } from "@repo/features/inbox-wire";
-import { inboxEventNoteSaid, settledWords } from "@repo/features/manager-chat-ask";
+import {
+  inboxEventNoteSaid,
+  SETTLED_DID,
+  SETTLED_SAID,
+  type SettledSaid,
+} from "@repo/features/manager-chat-ask";
 import { cardTitle } from "@repo/features/plain-words";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -58,6 +63,7 @@ import {
   MessageFailedMark,
   MoreButton,
   moreLabel,
+  SettledGlyph,
   SidePanelIcon,
   STATUS_TONE,
   TEXT_ELEMENT,
@@ -376,6 +382,7 @@ type ThreadRow =
       readonly kind: typeof THREAD_ROW.MESSAGE;
       readonly key: string;
       readonly message: InboxMessage;
+      readonly settled: SettledSaid | undefined;
     }
   | { readonly kind: typeof THREAD_ROW.OLDER; readonly key: string }
   | {
@@ -414,12 +421,12 @@ function threadRows(
   const rows: ThreadRow[] = eventsAt(-1);
 
   for (const [at, message] of thread.entries()) {
-    const said = noteSaid.get(message.id);
-
-    const shown =
-      said === undefined ? message : { ...message, text: settledWords(said, message.text) };
-
-    rows.push({ kind: THREAD_ROW.MESSAGE, key: message.id, message: shown });
+    rows.push({
+      kind: THREAD_ROW.MESSAGE,
+      key: message.id,
+      message,
+      settled: noteSaid.get(message.id),
+    });
 
     if (at === 0 && earlier !== undefined) rows.push({ kind: earlier, key: earlier });
 
@@ -461,8 +468,9 @@ function ThreadEvent({
       <InboxComment
         place={place}
         kind={COMMENT.WITHDRAWN}
-        {...agent}
-        said={INBOX_EVENT_WORDS.WITHDREW}
+        author={{ ...agent.author, face: <SettledGlyph settled={SETTLED_SAID.WITHDREW} /> }}
+        nameRef={agent.nameRef}
+        said={SETTLED_DID[SETTLED_SAID.WITHDREW]}
         at={line.at}
         now={now}
       >
@@ -554,6 +562,7 @@ const ThreadMessage = memo(function ThreadMessage({
   title,
   threadAddressedTo,
   message,
+  settled,
   thread,
   by,
   now,
@@ -565,6 +574,7 @@ const ThreadMessage = memo(function ThreadMessage({
   title: string;
   threadAddressedTo: InboxItem["waitsOn"];
   message: InboxMessage;
+  settled: SettledSaid | undefined;
   thread: readonly InboxMessage[];
   by: ItemAgent;
   now: number;
@@ -584,8 +594,13 @@ const ThreadMessage = memo(function ThreadMessage({
       place={place}
       kind={COMMENT.MESSAGE}
       messageId={message.id}
-      author={writer.author}
+      author={
+        settled === undefined
+          ? writer.author
+          : { ...writer.author, face: <SettledGlyph settled={settled} /> }
+      }
       nameRef={writer.nameRef}
+      said={settled === undefined ? undefined : SETTLED_DID[settled]}
       at={message.createdAt}
       now={now}
       trailing={addressedTo === undefined ? undefined : <AddressedTo to={addressedTo} />}
@@ -1278,6 +1293,7 @@ export function InboxPane({
                             title={askTitle}
                             threadAddressedTo={inboxAddressedTo(item)}
                             message={row.message}
+                            settled={row.settled}
                             thread={thread}
                             by={by}
                             now={now}
