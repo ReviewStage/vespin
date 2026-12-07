@@ -281,11 +281,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
     onFinish();
   }
 
-  const forward = () => {
-    if (!last) return setAt(at + 1);
-
-    if (!leftUnread) finish();
-  };
+  const forward = () => (last ? finish() : setAt(at + 1));
 
   const back = at === 0 ? undefined : () => setAt(at - 1);
 
@@ -459,10 +455,13 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
     );
   }
 
-  if (step === SETUP_STEP.GITHUB) {
-    const connected = workspaces.find((one) => one.id === workspaceId);
+  const connected = workspaces.find((one) => one.id === workspaceId);
+  const leftName = workspaces.find((one) => one.id === leftTeam)?.name;
+  const teamName = leftName ?? TEAM_DELETE_WORDS.UNNAMED;
+  const finishLabel = last ? "Finish" : "Continue";
 
-    return (
+  const page =
+    step === SETUP_STEP.GITHUB ? (
       <AuthPage
         mark={<ProductMark />}
         exit={exit}
@@ -478,35 +477,28 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
             </>
           )
         }
-        foot={foot(reached && !leftUnread, last ? "Finish" : "Continue", true)}
+        foot={last ? foot(!leftUnread, finishLabel) : foot(reached, finishLabel, true)}
       >
         {workspaceId === undefined ? null : (
           <GitHubSetup key={workspaceId} workspaceId={workspaceId} onReached={onReached} />
         )}
       </AuthPage>
+    ) : (
+      <AuthPage
+        mark={<ProductMark />}
+        title={MAC_APP_WORDS.TITLE}
+        description={MAC_APP_WORDS.PURPOSE}
+        foot={foot(!leftUnread, finishLabel)}
+        exit={exit}
+      >
+        <Stack>
+          <MacDownloadLink />
+          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+            {MAC_APP_WORDS.REQUIRES}
+          </Text>
+        </Stack>
+      </AuthPage>
     );
-  }
-
-  const leftName = workspaces.find((one) => one.id === leftTeam)?.name;
-  const teamName = leftName ?? TEAM_DELETE_WORDS.UNNAMED;
-  const finishLabel = last ? "Finish" : "Continue";
-
-  const page = (
-    <AuthPage
-      mark={<ProductMark />}
-      title={MAC_APP_WORDS.TITLE}
-      description={MAC_APP_WORDS.PURPOSE}
-      foot={foot(!leftUnread, finishLabel)}
-      exit={exit}
-    >
-      <Stack>
-        <MacDownloadLink />
-        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {MAC_APP_WORDS.REQUIRES}
-        </Text>
-      </Stack>
-    </AuthPage>
-  );
 
   return (
     <>
