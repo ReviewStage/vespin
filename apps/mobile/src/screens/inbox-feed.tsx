@@ -14,7 +14,6 @@ import {
   feedEntryMark,
   feedEntryRead,
   feedEntryTitle,
-  feedReminderMark,
   INBOX_FEED_WORDS,
   itemMessageReminder,
   type MessageReminder,
@@ -285,6 +284,13 @@ function heldReminded(
   return held === undefined ? undefined : { at: held.at };
 }
 
+function dueMark(
+  entry: { readonly due: boolean; readonly dueAt?: number | undefined },
+  onRemove: (() => void) | undefined,
+): MessageReminded | undefined {
+  return entry.due ? { at: entry.dueAt, onRemove } : undefined;
+}
+
 function needWords(
   entry: { readonly need?: FeedNeed | undefined },
   reminder: MessageReminded | undefined,
@@ -347,7 +353,7 @@ function itemLatest(
       : { name: writer.name, agent: false, id: writer.userId, picture: pictureOf(writer.userId) },
     at: newest.at,
     words: newest.words.trim().length === 0 ? (newest.stamp?.words ?? "") : newest.words,
-    files: newest.media.length,
+    files: newest.media.length + newest.drawn.length,
   };
 }
 
@@ -385,14 +391,15 @@ function TaskThreadCard({
     [entry.due, doors.remind, doors.reminders, item],
   );
 
-  const reminder =
-    heldReminded(
-      doors.reminders,
-      item.id,
-      itemMessageReminder(item, Date.now(), entry.dueAt),
-      item.remindAt !== undefined || entry.dueAt !== undefined,
-      removeDue?.onPress,
-    ) ?? feedReminderMark(entry, removeDue?.onPress);
+  const latched = heldReminded(
+    doors.reminders,
+    item.id,
+    itemMessageReminder(item, Date.now(), entry.dueAt),
+    item.remindAt !== undefined || entry.dueAt !== undefined,
+    removeDue?.onPress,
+  );
+
+  const reminder = dueMark(entry, removeDue?.onPress) ?? latched;
 
   return (
     <FeedCard
@@ -448,6 +455,12 @@ function sendingMessage(
     createdAt: sent.sentAt,
     editedAt: null,
   };
+}
+
+function outranks(said: FeedLatest, newest: FeedLatest): boolean {
+  if (said.at !== newest.at) return said.at > newest.at;
+
+  return newest.words.trim().length === 0 && said.words.trim().length > 0;
 }
 
 function chatLatest(
@@ -521,7 +534,7 @@ function ManagerThreadCard({
 
         return said === undefined ? [] : [said];
       })
-      .reduce((newest, said) => (said.at > newest.at ? said : newest), fromChat);
+      .reduce((newest, said) => (outranks(said, newest) ? said : newest), fromChat);
   }, [thread, chat?.sending, rootId, agentId, readerId, memberOf, name, pictureOf, asks]);
 
   const open = () => {
@@ -553,20 +566,22 @@ function ManagerThreadCard({
       item.id,
       itemMessageReminder(item, now),
       item.remindAt !== undefined,
-      lettingGo(doors.reminders, item.id, doors.remind.removeDue({ itemIds: [item.id] }))?.onPress,
+      undefined,
     ),
   );
 
+  const threadLatched = heldReminded(
+    doors.reminders,
+    entry.key,
+    threadMessageReminder(thread, now),
+    thread.remindAt !== null && thread.remindAt > now,
+    removeDue?.onPress,
+  );
+
   const reminder =
-    heldReminded(
-      doors.reminders,
-      entry.key,
-      threadMessageReminder(thread, now),
-      thread.remindAt !== null && thread.remindAt > now,
-      removeDue?.onPress,
-    ) ??
-    askReminders.find((each) => each !== undefined) ??
-    feedReminderMark(entry, removeDue?.onPress);
+    dueMark(entry, removeDue?.onPress) ??
+    threadLatched ??
+    askReminders.find((each) => each !== undefined);
 
   const asking = asks.findLast(({ item }) => rowAsk(item, readerId) !== undefined);
   const elsewhere = useThreadBoxClaimed(agentId, rootId);
