@@ -40,6 +40,7 @@ import {
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { ANY_METHOD, ANY_PATH, type WebRoutes } from "../route.js";
 import {
+  cookiesBesidePreview,
   mintPreviewHandoff,
   mintPreviewSession,
   PREVIEW_LINK,
@@ -47,6 +48,7 @@ import {
   PREVIEW_TOKEN_LIFETIME,
   type PreviewMember,
   type PreviewName,
+  previewCookieOf,
   previewLabel,
   previewNameOfHost,
   previewNameOfLabel,
@@ -55,6 +57,7 @@ import {
   readPreviewHandoff,
   readPreviewSession,
 } from "./preview-links.js";
+import type { PreviewUpstream } from "./preview-socket.js";
 
 const SIGN_IN_PAGE = { PATH: "/sign-in", RETURN: PREVIEW_SIGN_IN.RETURN_PARAM } as const;
 
@@ -231,25 +234,6 @@ function askedPath(address: URL): string {
   return `${rest.startsWith("/") ? rest : `/${rest}`}${address.search}`;
 }
 
-function previewCookie(request: Request): string | undefined {
-  for (const part of (request.headers.get("cookie") ?? "").split(";")) {
-    const [name, ...value] = part.trim().split("=");
-
-    if (name === PREVIEW_LINK.COOKIE) return value.join("=");
-  }
-
-  return undefined;
-}
-
-function cookiesWithoutPreview(request: Request): string | undefined {
-  const kept = (request.headers.get("cookie") ?? "")
-    .split(";")
-    .map((part) => part.trim())
-    .filter((part) => part !== "" && !part.startsWith(`${PREVIEW_LINK.COOKIE}=`));
-
-  return kept.length === 0 ? undefined : kept.join("; ");
-}
-
 const sessionStep = (sandbox: PageSandbox, name: PreviewName, address: URL, now: number) =>
   Effect.gen(function* () {
     const member = readPreviewHandoff(
@@ -374,7 +358,7 @@ const passedOn = (request: Request, upstream: string, origin: string, asked: str
       if (!DROPPED_REQUEST_HEADERS.has(name)) headers.set(name, value);
     }
 
-    const cookies = cookiesWithoutPreview(request);
+    const cookies = cookiesBesidePreview(request.headers.get("cookie") ?? "");
 
     if (cookies !== undefined) headers.set("cookie", cookies);
     headers.set(PREVIEW_ORIGIN_HEADER, origin);
@@ -442,7 +426,11 @@ const proxyEndpoint = (seams: PreviewProxySeams) =>
       return yield* sessionStep(sandbox, name, new URL(asked, address.origin), now);
     }
 
-    const member = readPreviewSession(sandbox, previewCookie(request) ?? "", now);
+    const member = readPreviewSession(
+      sandbox,
+      previewCookieOf(request.headers.get("cookie") ?? "") ?? "",
+      now,
+    );
 
     if (member === undefined || !(yield* namesTokenAgent(name, member))) {
       return signInFirst(sandbox, name, request, asked);
@@ -481,6 +469,47 @@ const proxyEndpoint = (seams: PreviewProxySeams) =>
 
     return yield* passedOn(request, preview.url, previewOrigin(sandbox, name), asked);
   });
+
+const upstreamOf = (seams: PreviewProxySeams, name: PreviewName, member: PreviewMember) =>
+  Effect.gen(function* (): Effect.fn.Return<
+    PreviewUpstream,
+    HostedRefusal,
+    DatabaseServices | Sandbox
+  > {
+    if (!(yield* namesTokenAgent(name, member))) {
+      return { status: HOSTED_HTTP_STATUS.UNAUTHORIZED };
+    }
+
+    const { sessionId } = yield* reachedAgentSession(member.userId, member.agentId);
+
+    if (sessionId === undefined) return { status: HOSTED_HTTP_STATUS.NOT_FOUND };
+
+    const preview = yield* Effect.provide(
+      Effect.gen(function* () {
+        return yield* sandboxOrUpstream((yield* AgentSandbox).preview(sessionId));
+      }),
+      seams.sandbox,
+    );
+
+    if (preview.kind === PREVIEW_STANDING.READY) return { url: preview.url };
+
+    return {
+      status:
+        preview.kind === PREVIEW_STANDING.WAKING
+          ? HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE
+          : HOSTED_HTTP_STATUS.NOT_FOUND,
+    };
+  }).pipe(
+    Effect.catch((refusal) => Effect.succeed({ status: HOSTED_REFUSAL_STATUS[refusal.error] })),
+  );
+
+export const previewUpstreams = (seams: PreviewProxySeams) =>
+  Effect.map(
+    Effect.context<DatabaseServices | Sandbox>(),
+    (context) =>
+      (name: PreviewName, member: PreviewMember): Effect.Effect<PreviewUpstream> =>
+        Effect.provideContext(upstreamOf(seams, name, member), context),
+  );
 
 export function previewProxyApp(
   seams: PreviewProxySeams,

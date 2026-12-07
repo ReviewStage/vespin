@@ -275,6 +275,14 @@
     "dest": "/api/live/socket.js"
   },
   {
+    "src": "/api/previews/socket",
+    "dest": "/api/previews/socket"
+  },
+  {
+    "src": "/api/previews/socket\\.js",
+    "dest": "/api/previews/socket.js"
+  },
+  {
     "src": "/api/terminal/sessions",
     "dest": "/api/terminal/sessions"
   },

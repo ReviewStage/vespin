@@ -103,6 +103,7 @@ const STANDALONE_ROUTES: readonly string[] = [
   SANDBOX_TUNNEL.PATH,
   BROWSER_LIVE.PATH,
   LIVE_SOCKET.PATH,
+  PREVIEW_LINK.SOCKET_PATH,
 ].map(routeKeyOf);
 
 const QUEUE_CONSUMERS: readonly FunctionDefinition[] = [
