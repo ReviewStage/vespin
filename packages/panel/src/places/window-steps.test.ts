@@ -125,7 +125,7 @@ test("a step back to an archived agent's page stands while its row is still pagi
   assert.equal(reach()?.reachable(step), false);
 });
 
-test("an agent's page in another workspace is no step back, but stands in its own", async () => {
+test("an agent's page in another workspace is a step back that lands in its workspace", async () => {
   const following = taskListFollowing();
   following.write(1, { tasks: [], taskAgents: [] }, { more: true, answered: 0 });
 
@@ -138,9 +138,8 @@ test("an agent's page in another workspace is no step back, but stands in its ow
   const reach = await drawnReach(tasks, following);
   const step = routedPlace(`/acme/agent/${ARCHIVED.id}/`);
 
-  assert.equal(reach()?.reachable(step), false);
-  assert.equal(reach()?.standsIn(step, ACME.id), true);
-  assert.equal(reach()?.standsIn(step, PERSONAL.id), false);
+  assert.equal(reach()?.reachable(step), true);
+  assert.equal(reach()?.workspaceOf(step), ACME.id);
 });
 
 test("a Manager's thread opened on its page is a step, over a step saved before Manager steps", () => {

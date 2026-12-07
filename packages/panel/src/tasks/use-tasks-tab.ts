@@ -272,6 +272,7 @@ export interface TasksControl {
   workspaces: readonly Workspace[];
   workspace: Workspace | undefined;
   onChooseWorkspace: (workspaceId: string) => void;
+  onStepIn: (workspaceId: string, to: Place) => void;
   onLeftWorkspace: (workspaceId: string) => void;
   activeTaskId: string | undefined;
   boundFor: string | undefined;
@@ -475,7 +476,7 @@ export function useTasksTab(input: {
   openTask: (at: TaskAt, taskId: string) => boolean;
   startStands: () => void;
   leaveStart: () => boolean;
-  landIn: (workspaceId: string, landed: (to: Place) => void) => boolean;
+  landIn: (workspaceId: string) => boolean;
 }): TasksTab {
   const { shown, placeLeave } = input;
   const queryClient = useQueryClient();
@@ -1483,20 +1484,18 @@ export function useTasksTab(input: {
     return false;
   };
 
+  const stepIn = (workspaceId: string, to: Place) => {
+    navigations.current += 1;
+    chooseListed(workspaceId);
+
+    const open = standingNow.current.open;
+    const openIn = open === undefined ? undefined : listedRows.task(open)?.workspaceId;
+
+    if (!isTaskPlace(to) && openIn !== undefined && openIn !== workspaceId) unbindTask();
+  };
+
   const chooseWorkspace = (workspaceId: string) => {
-    const lands =
-      workspaceId !== listedId &&
-      input.landIn(workspaceId, (to) => {
-        navigations.current += 1;
-        chooseListed(workspaceId);
-
-        const open = standingNow.current.open;
-        const openIn = open === undefined ? undefined : listedRows.task(open)?.workspaceId;
-
-        if (!isTaskPlace(to) && openIn !== undefined && openIn !== workspaceId) unbindTask();
-      });
-
-    if (lands) return;
+    if (workspaceId !== listedId && input.landIn(workspaceId)) return;
     let left = false;
     placeLeave.arrive(
       (free) => {
@@ -2740,6 +2739,7 @@ export function useTasksTab(input: {
     workspaces: viewed.workspaces,
     workspace: listedWorkspace,
     onChooseWorkspace: chooseWorkspace,
+    onStepIn: stepIn,
     onLeftWorkspace: (workspaceId) => {
       const others = viewed.workspaces.filter((each) => each.id !== workspaceId);
       const next = others.find((each) => each.personal === true) ?? others[0];
