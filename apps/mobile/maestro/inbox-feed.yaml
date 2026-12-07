@@ -95,7 +95,7 @@ env:
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
-      ELEMENT: "Should I cut 0.25.0 now.*"
+      ELEMENT: "Invites and the digest are merged.*"
 - assertVisible: "Cut it now"
 - assertVisible: "Wait for rounding"
 - takeScreenshot: inbox-feed-chips
