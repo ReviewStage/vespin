@@ -105,6 +105,7 @@ export interface SyncedCollection<Row extends object, Key extends string> {
   readonly mark: (name: string) => CollectionMark | undefined;
   readonly row: (key: Key) => Row | undefined;
   readonly accepted: () => Effect.Effect<void>;
+  readonly adopt: (rows: readonly Row[]) => readonly Key[];
 }
 
 export function syncedCollection<Row extends object, Key extends string>(
@@ -280,6 +281,16 @@ export function syncedCollection<Row extends object, Key extends string>(
 
         return Effect.promise(() => written);
       },
+      adopt: (rows) =>
+        rows.flatMap((row) => {
+          const key = getKey(row);
+
+          if (gone.has(key)) return [];
+
+          if (!held.has(key)) held.set(key, row);
+
+          return [key];
+        }),
     };
   });
 }

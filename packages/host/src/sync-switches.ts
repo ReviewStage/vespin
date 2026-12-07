@@ -8,6 +8,8 @@ export const SWITCHED_STORED = {
   PIN: { name: "pin", version: 1 },
   PAGE: { name: "page", version: 1 },
   COMMENT_THREAD: { name: "commentThread", version: 1 },
+  PLAN: { name: "plan", version: 1 },
+  AGENT: { name: "agent", version: 1 },
 } as const satisfies Record<string, StoredKind>;
 
 const FAMILY_STORED = {
@@ -15,6 +17,8 @@ const FAMILY_STORED = {
     SWITCHED_STORED.TASK_RECORD,
     SWITCHED_STORED.PAGE,
     SWITCHED_STORED.COMMENT_THREAD,
+    SWITCHED_STORED.PLAN,
+    SWITCHED_STORED.AGENT,
   ],
   [SYNC_FAMILY.MESSAGES.switch]: [SWITCHED_STORED.MESSAGE, SWITCHED_STORED.PIN],
 } as const satisfies Record<SyncSwitch, readonly StoredKind[]>;

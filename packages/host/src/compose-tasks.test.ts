@@ -742,6 +742,34 @@ function keptAtItsSave(directory: string, service: FakeService) {
   });
 }
 
+it.effect(
+  "with the tasks family synced, the tasks and agents the list kept draw after a relaunch before the service answers",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-synced-list-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const agent = agentListRow(INVITES, 20);
+
+      const first = yield* syncedLaunch(directory, service);
+      yield* first.call("TASKS_REFRESH", undefined);
+      yield* first.listed([agent]);
+      yield* first.quit;
+
+      const after = yield* syncedLaunch(directory, service);
+      yield* after.settled;
+      const said = after.told.findLast((view) => view.listed === true);
+
+      assert.deepEqual(
+        {
+          tasks: said?.tasks.map((each) => each.name),
+          agents: said?.taskAgents?.map((each) => each.id),
+        },
+        { tasks: ["Teammate invitations"], agents: [agent.id] },
+      );
+      yield* after.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
 const descriptionOpens = (service: FakeService) =>
   service.reads.filter((read) => read === `open:${INVITES}`).length;
 
