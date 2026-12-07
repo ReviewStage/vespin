@@ -769,9 +769,7 @@ function useInViewModifiers(onInView: ((inView: boolean) => void) | undefined) {
 
 function CardFoot({ foot }: { readonly foot: (shown: boolean) => ReactNode }) {
   const place = useContext(FootPlaceContext);
-  const row = useRecycledRow();
   const [boxed, box] = useState(() => place === undefined || (place.feet.opening && place.first));
-  const [held] = useState(() => (row === undefined ? undefined : place?.feet.heights.get(row)));
 
   useEffect(() => {
     if (boxed || place === undefined) return;
@@ -784,13 +782,9 @@ function CardFoot({ foot }: { readonly foot: (shown: boolean) => ReactNode }) {
 
     return [
       padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.S4 }),
-      ...(boxed || held === undefined ? [] : [frame({ height: held, alignment: "top" })]),
-      ...(boxed && feet !== undefined && row !== undefined
-        ? [onGeometryChange(({ height }) => feet.heights.set(row, height))]
-        : []),
       ...(boxed || feet === undefined ? [] : [onAppear(() => boxWhenShown(feet, () => box(true)))]),
     ];
-  }, [boxed, held, place, row]);
+  }, [boxed, place]);
 
   return <HStack modifiers={modifiers}>{foot(boxed)}</HStack>;
 }
