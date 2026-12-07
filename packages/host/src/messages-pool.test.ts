@@ -8,6 +8,7 @@ import type {
   AgentInboxMessageParams,
 } from "@repo/features/agent-view";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
 import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { MESSAGES_READ, type MessageRow, THREAD_KEY } from "@repo/features/messages-live";
@@ -595,6 +596,7 @@ function chatDrawn(
       pool: follow.pool,
       on: () => true,
       send: () => Queue.take(answers),
+      sendOnce: () => Queue.take(answers),
       sender: () => ({ userId: "member-a", name: "A member" }),
       now: () => 100,
     });
@@ -647,6 +649,92 @@ it.effect(
           .every((rows) => rows.filter(({ clientKey }) => clientKey === SENT_KEY).length === 1),
       );
       yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a send the service never answered waits in the outbox still drawn sending, and its resend lands it as one row",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const chat = yield* chatDrawn(follow);
+      yield* follow.answered({ rows: OLD, next: "10" });
+      yield* chat.until((rows) => rows.length === 3);
+
+      yield* Queue.offer(chat.answers, {
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+        cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 },
+      });
+
+      const sending = yield* Effect.forkChild(chat.writes.sent(SENT));
+      const laid = yield* chat.until(holdsSent);
+      const from = chat.frames.indexOf(laid);
+      yield* Effect.yieldNow;
+      assert.equal(follow.pool.queued().length, 1);
+
+      const answer = { agent: AGENT_SUMMARY, messageId: SENT_KEY };
+      yield* Queue.offer(chat.answers, answer);
+      yield* follow.pool.resend;
+      assert.deepEqual(yield* Fiber.join(sending), answer);
+
+      assert.deepEqual(
+        chat.frames.at(-1)?.map(({ id }) => id),
+        [SENT_KEY, "three", "two", "one"],
+      );
+      assert.ok(
+        chat.frames
+          .slice(from)
+          .every((rows) =>
+            rows.some(({ id, refused }) => id === SENT_KEY && refused === undefined),
+          ),
+      );
+      assert.equal(follow.pool.queued().length, 0);
+      yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a queued retry of a refused send, restored where that row is gone, still draws the send as sending",
+  () =>
+    Effect.gen(function* () {
+      const before = yield* scripted(join(yield* folder, "before.sqlite"));
+      const first = yield* chatDrawn(before);
+      yield* before.answered({ rows: OLD, next: "10" });
+      yield* first.until((rows) => rows.length === 3);
+
+      yield* Queue.offer(first.answers, { failure: AGENT_CALL_FAILURE.NOT_PERMITTED });
+      yield* first.writes.sent(SENT);
+      yield* first.until((rows) => rows[0]?.refused !== undefined);
+
+      yield* Queue.offer(first.answers, {
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+        cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 },
+      });
+      yield* Effect.forkChild(first.writes.sent({ ...SENT, retry: true }));
+      yield* first.until((rows) => rows[0]?.id === SENT_KEY && rows[0].refused === undefined);
+      yield* Effect.yieldNow;
+      const queued = before.pool.queued();
+      assert.equal(queued.length, 1);
+
+      const after = yield* scripted(join(yield* folder, "after.sqlite"));
+      const relaunched = yield* chatDrawn(after);
+      yield* after.answered({ rows: OLD, next: "10" });
+      yield* relaunched.until((rows) => rows.length === 3);
+
+      yield* after.pool.requeue(queued, relaunched.writes.queueable);
+
+      const restored = yield* relaunched.until(holdsSent);
+      assert.deepEqual(
+        restored.map(({ id, refused }) => [id, refused?.failure]),
+        [
+          [SENT_KEY, undefined],
+          ["three", undefined],
+          ["two", undefined],
+          ["one", undefined],
+        ],
+      );
+      yield* after.close;
+      yield* before.close;
     }),
 );
 
