@@ -673,6 +673,7 @@ export function ManagerThread({
           undelivered={undelivered}
           inboxReply={askDrawing.inboxReply}
           chatAsk={askDrawing.chatAsk}
+          chatAskWaiting={askDrawing.chatAskWaiting}
         />
       </PicturesProvider>
       {reminders.sheet}

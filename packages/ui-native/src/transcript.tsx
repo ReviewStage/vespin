@@ -607,6 +607,7 @@ function ChannelSaid({
   const wordless = words.trim() === "";
   const inboxReply = item.inbox === undefined ? undefined : drawing.inboxReply?.(item.inbox);
   const chatAsk = item.inbox === undefined ? drawing.chatAsk?.(item.place.row) : undefined;
+  const asked = item.inbox === undefined ? drawing.chatAskWaiting?.(item.place.row) : undefined;
   const reacting = [...reactionGroups(item, drawing), ...(drawing.messageGroups?.(item) ?? [])];
   const ground = useMessageGround();
 
@@ -706,12 +707,7 @@ function ChannelSaid({
       )}
       <ChatReactionChips item={item} drawing={drawing} />
       {thread === undefined || open === undefined ? null : (
-        <ThreadReplies
-          thread={thread}
-          faces={faces}
-          askHeld={chatAsk !== undefined && chatAsk !== null}
-          onOpen={open}
-        />
+        <ThreadReplies thread={thread} faces={faces} said={asked} onOpen={open} />
       )}
       <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
     </MessageRow>
@@ -1685,6 +1681,7 @@ interface RowDrawing {
   readonly onHoldReaction?: ((look: ReactionSheetLook) => void) | undefined;
   readonly inboxReply?: ((reply: ChatInboxReply) => MessageParts | undefined) | undefined;
   readonly chatAsk?: ((messageId: string) => ReactNode) | undefined;
+  readonly chatAskWaiting?: ((messageId: string) => string | undefined) | undefined;
   readonly threadAsk?:
     | ((threadId: string, row: ReactNode, frame: (card: ReactNode) => ReactNode) => ReactNode)
     | undefined;

@@ -1676,6 +1676,7 @@ const AgentConversation = memo(function AgentConversation({
             onOpenChatThread={chat ? openChatThread : undefined}
             onReact={chat ? reacting.react : undefined}
             chatAsk={chat ? askDrawing.chatAsk : undefined}
+            chatAskWaiting={chat ? askDrawing.chatAskWaiting : undefined}
             threadAsk={askDrawing.threadAsk}
             onOpenWorker={chat ? undefined : openWorker}
             onOpenThread={openThread}

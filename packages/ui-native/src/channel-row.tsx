@@ -9,7 +9,14 @@ import { MetaReason } from "./meta-reason.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, MESSAGE_FOOT, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import {
+  GLYPH_GAP,
+  MARK_SIZE,
+  MESSAGE_FOOT,
+  PRESS_SIZE,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatThreadMark } from "./transcript-model.js";
 
@@ -18,13 +25,12 @@ const REPLIER_FACES = 3;
 const LAST_SEPARATOR = " · ";
 
 const styles = StyleSheet.create({
-  summary: {
+  summary: { alignSelf: "stretch", justifyContent: "center", minHeight: PRESS_SIZE },
+  summaryLine: {
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "stretch",
     gap: GLYPH_GAP.ROW,
     minHeight: MESSAGE_FOOT.REPLIES_HEIGHT,
-    marginTop: MESSAGE_FOOT.GAP,
   },
   summaryWords: { flex: 1, minWidth: 0, fontSize: ROLE_SIZE.TIME },
   summaryCount: { fontWeight: "600" },
@@ -45,25 +51,25 @@ const styles = StyleSheet.create({
   dayWords: { flexShrink: 1, fontSize: ROLE_SIZE.TIME, fontWeight: "600", textAlign: "center" },
 });
 
-function shownReason(thread: ChatThreadMark, askHeld: boolean): ThreadReason | undefined {
-  return askHeld && thread.reason?.needsReader === false ? undefined : thread.reason;
+function shownReason(thread: ChatThreadMark, said: string | undefined): ThreadReason | undefined {
+  return thread.reason?.words === said ? undefined : thread.reason;
 }
 
 export function ThreadReplies({
   thread,
   faces,
-  askHeld,
+  said,
   onOpen,
 }: {
   readonly thread: ChatThreadMark;
   readonly faces: MessageFaces;
-  readonly askHeld: boolean;
+  readonly said: string | undefined;
   readonly onOpen: (root: string) => void;
 }) {
   const colors = useColors();
   const faceSize = useScaledSize(MARK_SIZE.WRITER);
   const large = useAccessibilitySize();
-  const reason = shownReason(thread, askHeld);
+  const reason = shownReason(thread, said);
 
   if (thread.replies === 0) return null;
 
@@ -73,32 +79,33 @@ export function ThreadReplies({
     <Press
       accessibilityRole="button"
       accessibilityLabel={heard.join(", ")}
-      hitSlop={{ bottom: MESSAGE_FOOT.PRESS_REACH }}
       style={styles.summary}
       onPress={() => onOpen(thread.root)}
     >
-      {thread.repliers.length === 0 ? null : (
-        <View style={styles.faces}>
-          {thread.repliers.slice(0, REPLIER_FACES).map((sender) => (
-            <SenderFace
-              key={sender.manager ? "manager" : (sender.userId ?? sender.name)}
-              sender={sender}
-              faces={faces}
-              size={faceSize}
-            />
-          ))}
-        </View>
-      )}
-      <Text
-        numberOfLines={large ? undefined : 1}
-        style={[styles.summaryWords, { color: colors.TEXT_MUTED }]}
-      >
-        <Text style={[styles.summaryCount, { color: colors.ACCENT_TEXT }]}>{thread.words}</Text>
-        {reason === undefined ? null : <MetaReason reason={reason} />}
-        {thread.replies === 0 || thread.last === undefined ? null : (
-          <Text>{`${LAST_SEPARATOR}${thread.last}`}</Text>
+      <View style={styles.summaryLine}>
+        {thread.repliers.length === 0 ? null : (
+          <View style={styles.faces}>
+            {thread.repliers.slice(0, REPLIER_FACES).map((sender) => (
+              <SenderFace
+                key={sender.manager ? "manager" : (sender.userId ?? sender.name)}
+                sender={sender}
+                faces={faces}
+                size={faceSize}
+              />
+            ))}
+          </View>
         )}
-      </Text>
+        <Text
+          numberOfLines={large ? undefined : 1}
+          style={[styles.summaryWords, { color: colors.TEXT_MUTED }]}
+        >
+          <Text style={[styles.summaryCount, { color: colors.ACCENT_TEXT }]}>{thread.words}</Text>
+          {reason === undefined ? null : <MetaReason reason={reason} />}
+          {thread.replies === 0 || thread.last === undefined ? null : (
+            <Text>{`${LAST_SEPARATOR}${thread.last}`}</Text>
+          )}
+        </Text>
+      </View>
     </Press>
   );
 }

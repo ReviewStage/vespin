@@ -75,8 +75,14 @@ function nextPicked(
   return multiple ? [...picked, label] : [label];
 }
 
+const MARKUP = /\]\(|:\/\/|[*_`~<>#|\\]/;
+
 function fitsButton(choice: Choice): boolean {
-  return choice.detail === undefined && (choice.media === undefined || choice.media.length === 0);
+  return (
+    choice.detail === undefined &&
+    (choice.media === undefined || choice.media.length === 0) &&
+    !MARKUP.test(choice.label)
+  );
 }
 
 function rowMarkOf(tagged: boolean, picked: boolean): RowMark {
@@ -238,7 +244,7 @@ export function ChoiceList(props: ChoiceListProps) {
         <OptionChips
           size={CHIP_SIZE.BUTTON}
           options={choices.map((choice) => ({
-            label: linkLabels(choice.label),
+            label: choice.label,
             recommended: recommended.includes(choice.label),
             picked: picked.includes(choice.label),
             onPress:

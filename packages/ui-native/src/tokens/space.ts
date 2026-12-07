@@ -164,7 +164,6 @@ export const MESSAGE_FOOT = {
   REPLIES_HEIGHT: SPACE.S6,
   CHIP_INSET: SPACE.S2,
   FACE_GAP: SPACE.S1,
-  PRESS_REACH: SPACE.S3,
 } as const;
 
 export const LINK_CARD_SIZE = {

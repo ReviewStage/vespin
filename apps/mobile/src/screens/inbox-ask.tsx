@@ -362,7 +362,7 @@ function AskControls({
       />
     );
 
-    if (!decideButtons(ask)) return rows;
+    if (inPlace || !decideButtons(ask)) return rows;
 
     return (
       <AskActs

@@ -344,9 +344,17 @@ function SmallOptionChip({ label, onPress, look }: ChipProps) {
   );
 }
 
-function ButtonOptionFace({ label, look }: Pick<ChipProps, "label" | "look">) {
+type ChoiceButtonState = {
+  readonly picked: boolean;
+  readonly recommended: boolean;
+};
+
+function ButtonOptionFace({
+  label,
+  picked,
+  recommended,
+}: ChoiceButtonState & { readonly label: string }) {
   const colors = useColors();
-  const picked = look === CHIP_LOOK.PICKED;
   const corner = LAYOUT_SIZE.OUTLINED_BUTTON.RADIUS;
 
   return (
@@ -372,13 +380,11 @@ function ButtonOptionFace({ label, look }: Pick<ChipProps, "label" | "look">) {
         modifiers={[
           font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
           foregroundStyle(picked ? colors.ACCENT_TEXT : colors.TEXT),
-          lineLimit(1),
-          fixedSize(),
         ]}
       >
         {label}
       </Text>
-      {look === CHIP_LOOK.RECOMMENDED ? (
+      {recommended ? (
         <Text
           modifiers={[
             font({ textStyle: TYPE_ROLE.BADGE, weight: "semibold" }),
@@ -397,24 +403,22 @@ function ButtonOptionFace({ label, look }: Pick<ChipProps, "label" | "look">) {
 export function ChoiceButton({
   label,
   onPress,
-  look,
-}: {
+  picked,
+  recommended,
+}: ChoiceButtonState & {
   readonly label: string;
   readonly onPress: (() => void) | undefined;
-  readonly look: ChipLook;
 }) {
   const heard = [
     accessibilityLabel(label),
-    ...(look === CHIP_LOOK.RECOMMENDED ? [accessibilityValue(RECOMMENDED)] : []),
-    ...(look === CHIP_LOOK.PICKED ? [accessibilityAddTraits(["isSelected"])] : []),
+    ...(recommended ? [accessibilityValue(RECOMMENDED)] : []),
+    ...(picked ? [accessibilityAddTraits(["isSelected"])] : []),
   ];
 
+  const face = <ButtonOptionFace label={label} picked={picked} recommended={recommended} />;
+
   if (onPress === undefined)
-    return (
-      <HStack modifiers={[accessibilityElement("ignore"), ...heard]}>
-        <ButtonOptionFace label={label} look={look} />
-      </HStack>
-    );
+    return <HStack modifiers={[accessibilityElement("ignore"), ...heard]}>{face}</HStack>;
 
   return (
     <SwiftUIButton onPress={onPress} modifiers={[buttonStyle("plain"), ...heard]}>
@@ -424,7 +428,7 @@ export function ChoiceButton({
           SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
         ]}
       >
-        <ButtonOptionFace label={label} look={look} />
+        {face}
       </HStack>
     </SwiftUIButton>
   );
@@ -459,7 +463,14 @@ export function Chip(props: ChipProps) {
   const { label, symbol, onPress, look = CHIP_LOOK.BORDERED } = props;
 
   if (props.size === CHIP_SIZE.BUTTON)
-    return <ChoiceButton label={label} look={look} onPress={onPress} />;
+    return (
+      <ChoiceButton
+        label={label}
+        picked={look === CHIP_LOOK.PICKED}
+        recommended={look === CHIP_LOOK.RECOMMENDED}
+        onPress={onPress}
+      />
+    );
 
   if (OPTION_LOOKS.has(look))
     return props.size === CHIP_SIZE.SMALL ? (

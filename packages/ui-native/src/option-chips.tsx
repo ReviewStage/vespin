@@ -59,7 +59,8 @@ export function OptionChips({
         <ChoiceButton
           key={option.label}
           label={option.label}
-          look={optionLook(option)}
+          picked={option.picked === true}
+          recommended={option.recommended}
           onPress={option.onPress}
         />
       ) : (
