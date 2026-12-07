@@ -235,7 +235,8 @@ env:
 - tapOn:
     id: "composer-field"
 - waitForAnimationToEnd
-- inputText: "What shipped in Relay this week"
+- setClipboard: "What shipped in Relay this week"
+- pasteText
 - assertVisible:
     text: "Send"
     enabled: true
@@ -270,7 +271,8 @@ env:
 - tapOn:
     id: "composer-field"
 - waitForAnimationToEnd
-- inputText: "Thanks, one transaction sounds right."
+- setClipboard: "Thanks, one transaction sounds right."
+- pasteText
 - assertVisible:
     text: "Send"
     enabled: true

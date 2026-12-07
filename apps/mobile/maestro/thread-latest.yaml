@@ -97,7 +97,8 @@ env:
 - tapOn:
     id: "composer-field"
 - waitForAnimationToEnd
-- inputText: "Ship the shorter label."
+- setClipboard: "Ship the shorter label."
+- pasteText
 - assertVisible:
     text: "Send"
     enabled: true
