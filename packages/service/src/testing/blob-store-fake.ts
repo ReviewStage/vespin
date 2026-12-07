@@ -64,6 +64,25 @@ export function memoryBlobStore(): MemoryBlobStore {
       Effect.sync(() =>
         Option.map(Option.fromNullishOr(objects.get(pathname)), (found) => found.bytes.slice()),
       ),
+    getLatest: (pathname) =>
+      Effect.sync(() =>
+        Option.map(Option.fromNullishOr(objects.get(pathname)), (found) => ({
+          bytes: found.bytes.slice(),
+          etag: found.etag,
+        })),
+      ),
+    putIfUnchanged: (pathname, bytes, contentType, over) =>
+      Effect.sync(() => {
+        const standing = objects.get(pathname)?.etag;
+
+        if (standing !== Option.getOrUndefined(over)) return Option.none();
+        writes += 1;
+        const etag = `"${writes}"`;
+
+        objects.set(pathname, { bytes: bytes.slice(), contentType, etag });
+
+        return Option.some(etag);
+      }),
     stream: (pathname) =>
       Effect.sync(() =>
         Option.map(Option.fromNullishOr(objects.get(pathname)), (found) => ({

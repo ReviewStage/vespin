@@ -155,6 +155,10 @@
     "dest": "/api/default.js?route=billing/stripe-webhook"
   },
   {
+    "src": "/api/e2e/sandbox-path",
+    "dest": "/api/default.js?route=e2e/sandbox-path"
+  },
+  {
     "src": "/api/envelopes/forward",
     "dest": "/api/default.js?route=envelopes/forward"
   },
