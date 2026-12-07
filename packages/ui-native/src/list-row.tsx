@@ -143,6 +143,7 @@ import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
+  LAYOUT_SIZE,
   LEAD_COLUMN,
   type LeadColumn,
   MARK_SIZE,
@@ -185,6 +186,7 @@ export const ROW_HEAD_LOOK = {
     gap: SPACE_OFF_GRID.S2_5,
     rule: true,
     readTime: true,
+    sidebarVertical: undefined,
   },
   HOME: {
     column: LEAD_COLUMN.TASK,
@@ -194,15 +196,17 @@ export const ROW_HEAD_LOOK = {
     gap: SPACE_OFF_GRID.S2_5,
     rule: true,
     readTime: true,
+    sidebarVertical: undefined,
   },
   AGENTS: {
     column: LEAD_COLUMN.TASK,
     mark: MARK_SIZE.ROW_MARK,
     unread: "bold",
-    vertical: SPACE.S3,
-    gap: SPACE.S4,
+    vertical: LAYOUT_SIZE.HOME_ROW.VERTICAL,
+    gap: LAYOUT_SIZE.HOME_ROW.GAP,
     rule: false,
     readTime: false,
+    sidebarVertical: LAYOUT_SIZE.HOME_ROW.VERTICAL,
   },
 } as const satisfies Record<
   string,
@@ -214,6 +218,7 @@ export const ROW_HEAD_LOOK = {
     readonly gap: number;
     readonly rule: boolean;
     readonly readTime: boolean;
+    readonly sidebarVertical: number | undefined;
   }
 >;
 
@@ -453,6 +458,7 @@ export function rowPlacement(
     column,
     reach = 0,
     system = false,
+    sidebarVertical,
     rule = true,
   }: {
     readonly selected?: boolean | undefined;
@@ -462,10 +468,21 @@ export function rowPlacement(
     readonly column?: LeadColumn | undefined;
     readonly reach?: number | undefined;
     readonly system?: boolean | undefined;
+    readonly sidebarVertical?: number | undefined;
     readonly rule?: boolean | undefined;
   } = {},
 ) {
-  if (system) return [];
+  if (system)
+    return sidebarVertical === undefined
+      ? []
+      : [
+          listRowInsets({
+            leading: inset.margin,
+            trailing: inset.margin,
+            top: sidebarVertical,
+            bottom: sidebarVertical,
+          }),
+        ];
 
   const leading = dot ? inset.dotted : inset.margin + (column ?? LEAD_COLUMN.ROW).gutter;
 
@@ -599,6 +616,7 @@ export function RowFrame({
   dot,
   column,
   rule,
+  sidebarVertical,
   testId,
 }: RowActs & {
   readonly id: string;
@@ -609,6 +627,7 @@ export function RowFrame({
   readonly dot?: boolean | undefined;
   readonly column?: LeadColumn | undefined;
   readonly rule?: boolean | undefined;
+  readonly sidebarVertical?: number | undefined;
 }) {
   const colors = useColors();
   const inset = useRowInset();
@@ -711,6 +730,7 @@ export function RowFrame({
       rule,
       reach: disclosed ? inset.margin + chevronRoom : 0,
       system,
+      sidebarVertical,
     }),
     ...(heard === undefined
       ? []
@@ -921,10 +941,7 @@ export function RowHead({
 
   const line = (
     <HStack spacing={SPACE_OFF_GRID.S2_5} alignment={stacked ? "top" : "center"}>
-      <HStack
-        spacing={system ? ROW_HEAD_LOOK.HOME.gap : look.gap}
-        alignment={stacked ? "top" : "center"}
-      >
+      <HStack spacing={look.gap} alignment={stacked ? "top" : "center"}>
         {led}
         {named}
       </HStack>
@@ -1310,13 +1327,16 @@ export function RowDisclosure({
   open,
   onOpenChange,
   label,
+  sidebarVertical,
   children,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly label: ReactNode;
+  readonly sidebarVertical?: number | undefined;
   readonly children: ReactNode;
 }) {
+  const colors = useColors();
   const inset = useRowInset();
   const system = useContext(RowSystemLookContext);
 
@@ -1326,7 +1346,7 @@ export function RowDisclosure({
       onIsExpandedChange={onOpenChange}
       modifiers={[
         ...(system
-          ? []
+          ? rowPlacement(colors, inset, { system, sidebarVertical })
           : [
               listRowInsets({ leading: 0, trailing: inset.margin, top: 0, bottom: 0 }),
               listRowBackground("clear"),
@@ -1597,6 +1617,7 @@ export function TaskRow(props: TaskRowProps) {
       dot={false}
       column={look.column}
       rule={look.rule}
+      sidebarVertical={look.sidebarVertical}
       menuActions={[...folds, ...(props.menuActions ?? [])]}
       menu={props.menu === undefined ? undefined : [folds, ...props.menu]}
       heard={props.heard ?? taskHeard(props, minute)}

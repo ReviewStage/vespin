@@ -783,6 +783,7 @@ export {
 
 export {
   adminAction,
+  BarLeadTitle,
   newWorkspaceAction,
   SWITCHER_LOOK,
   SWITCHER_SETTINGS,
