@@ -41,7 +41,6 @@ function hold(entries: readonly PerformanceEntry[]): void {
     held.count += 1;
     held.ms += entry.duration;
     const from = entry.startTime - LAUNCH_ZERO;
-    longTasks.push({ from, to: from + entry.duration });
   }
 }
 

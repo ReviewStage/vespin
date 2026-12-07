@@ -1,6 +1,10 @@
 {
   "$comment": "The Maestro flows a pull request's change runs, read by scripts/affected-flows.sh. A changed path takes the flows of the pattern it matches: a pattern starting with * matches a path ending in the rest, and wins over any other, which matches a path starting with it, the longest winning. A path no pattern matches runs the smoke flows, and empty flows run none. A changed flow runs itself, a changed subflow every flow that runs it, and a selection past the limit the smoke flows, the changed flows, and an even sample of the rest by name, up to the limit.",
-  "smoke": ["skeleton", "navigation", "transcript-open"],
+  "smoke": [
+    "skeleton",
+    "navigation",
+    "transcript-open"
+  ],
   "limit": 8,
   "simulators": {
     "$comment": "The simulators a pull request's flows run on, read by scripts/affected-flows.sh --simulators, each pinned to its iOS version after an @ as scripts/simulator-screenshots.sh takes it. A simulator with no paths and no flows runs on every pull request; any other runs where a changed path matches one of its paths, as an area's paths match, or where a flow the change runs starts with one of its flows. A changed path matching a pattern under every runs them all, since a native change can break any of them; every lists what `fingerprint.config.js` and Expo's fingerprint hash as the app's native inputs. A change of flows and subflows alone runs them all too, so a flow's fix runs where it failed.",
@@ -26,10 +30,17 @@
       "packages/ui-native/assets/"
     ],
     "devices": [
-      { "name": "iPhone 18 Pro@27.2" },
+      {
+        "name": "iPhone 18 Pro@27.2"
+      },
       {
         "name": "iPhone Duo@27.2",
-        "flows": ["duo-", "tasks-search-open", "sender", "description-edit"],
+        "flows": [
+          "duo-",
+          "tasks-search-open",
+          "sender",
+          "description-edit"
+        ],
         "paths": [
           "apps/mobile/maestro/accessibility-ax3.yaml",
           "apps/mobile/maestro/agent.yaml",
@@ -84,12 +95,19 @@
           "packages/ui-native/src/use-window-size-class.ts",
           "packages/ui-native/src/window-size-class.ts",
           "apps/mobile/maestro/subflows/large-title.yaml",
-          "apps/mobile/maestro/subflows/turn-more.yaml"
+          "apps/mobile/maestro/subflows/turn-more.yaml",
+          "apps/mobile/src/app/_layout.tsx",
+          "apps/mobile/src/launch-load.ts"
         ]
       },
       {
         "name": "iPad Pro 11-inch (M5)@27.2",
-        "flows": ["ipad-", "sidebar", "portrait-detail", "start-work"],
+        "flows": [
+          "ipad-",
+          "sidebar",
+          "portrait-detail",
+          "start-work"
+        ],
         "paths": [
           "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/_layout.tsx",
           "packages/ui-native/src/frozen-when-hidden.tsx",
@@ -150,23 +168,45 @@
           "packages/ui-native/src/start-page.tsx",
           "packages/ui-native/src/thread-page.tsx",
           "packages/ui-native/src/use-window-size-class.ts",
-          "packages/ui-native/src/window-size-class.ts"
+          "packages/ui-native/src/window-size-class.ts",
+          "apps/mobile/src/app/_layout.tsx",
+          "apps/mobile/src/launch-load.ts"
         ]
       }
     ]
   },
   "areas": [
     {
-      "paths": ["apps/mobile/src/screens/page-screens.tsx", "packages/host/src/fixture-stage.ts"],
-      "flows": ["agent", "page-comment"]
+      "paths": [
+        "apps/mobile/src/screens/page-screens.tsx",
+        "packages/host/src/fixture-stage.ts"
+      ],
+      "flows": [
+        "agent",
+        "page-comment"
+      ]
     },
     {
-      "paths": ["apps/mobile/src/split-columns.tsx", "apps/mobile/src/thread-panel.tsx"],
-      "flows": ["manager-chat-dock", "settings-skills", "portrait-detail"]
+      "paths": [
+        "apps/mobile/src/split-columns.tsx",
+        "apps/mobile/src/thread-panel.tsx"
+      ],
+      "flows": [
+        "manager-chat-dock",
+        "settings-skills",
+        "portrait-detail"
+      ]
     },
     {
-      "paths": ["apps/mobile/modules/keyboard-dock/"],
-      "flows": ["agent", "manager-chat-dock", "ipad-accessibility", "thread-latest"]
+      "paths": [
+        "apps/mobile/modules/keyboard-dock/"
+      ],
+      "flows": [
+        "agent",
+        "manager-chat-dock",
+        "ipad-accessibility",
+        "thread-latest"
+      ]
     },
     {
       "paths": [
@@ -185,11 +225,23 @@
       "flows": []
     },
     {
-      "paths": ["apps/mobile/scripts/simulator-screenshots.sh", "apps/mobile/maestro/warm/"],
-      "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification"]
+      "paths": [
+        "apps/mobile/scripts/simulator-screenshots.sh",
+        "apps/mobile/maestro/warm/"
+      ],
+      "flows": [
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "sign-in",
+        "notification"
+      ]
     },
     {
-      "paths": ["apps/mobile/src/app/_layout.tsx", "apps/mobile/src/app/(app)/_layout.tsx"],
+      "paths": [
+        "apps/mobile/src/app/_layout.tsx",
+        "apps/mobile/src/app/(app)/_layout.tsx"
+      ],
       "flows": [
         "skeleton",
         "navigation",
@@ -246,15 +298,32 @@
         "apps/mobile/src/settings-button.tsx",
         "packages/ui-native/src/settings-form.tsx"
       ],
-      "flows": ["settings", "workspace", "tasks-view", "automations", "automation-editor"]
+      "flows": [
+        "settings",
+        "workspace",
+        "tasks-view",
+        "automations",
+        "automation-editor"
+      ]
     },
     {
-      "paths": ["packages/ui-native/src/form-rows.tsx"],
-      "flows": ["managers", "settings", "automation-editor"]
+      "paths": [
+        "packages/ui-native/src/form-rows.tsx"
+      ],
+      "flows": [
+        "managers",
+        "settings",
+        "automation-editor"
+      ]
     },
     {
-      "paths": ["packages/ui-native/src/icon-picker"],
-      "flows": ["managers", "tasks-headers"]
+      "paths": [
+        "packages/ui-native/src/icon-picker"
+      ],
+      "flows": [
+        "managers",
+        "tasks-headers"
+      ]
     },
     {
       "paths": [
@@ -263,26 +332,45 @@
         "apps/mobile/src/app/(app)/agent-key/",
         "apps/mobile/src/app/(app)/chatgpt-sign-in/"
       ],
-      "flows": ["settings-agent-keys"]
+      "flows": [
+        "settings-agent-keys"
+      ]
     },
     {
       "paths": [
         "apps/mobile/src/app/(app)/settings/cloud-environment",
         "apps/mobile/src/app/(app)/variable-value/"
       ],
-      "flows": ["settings-cloud-environment"]
+      "flows": [
+        "settings-cloud-environment"
+      ]
     },
-    { "paths": ["apps/mobile/src/app/(app)/settings/feedback"], "flows": ["feedback"] },
+    {
+      "paths": [
+        "apps/mobile/src/app/(app)/settings/feedback"
+      ],
+      "flows": [
+        "feedback"
+      ]
+    },
     {
       "paths": [
         "apps/mobile/src/app/(app)/settings/about",
         "apps/mobile/src/app/(app)/settings/index"
       ],
-      "flows": ["settings", "feedback"]
+      "flows": [
+        "settings",
+        "feedback"
+      ]
     },
     {
-      "paths": ["apps/mobile/src/app/(app)/settings/github", "apps/mobile/src/github/"],
-      "flows": ["settings-workspace-github"]
+      "paths": [
+        "apps/mobile/src/app/(app)/settings/github",
+        "apps/mobile/src/github/"
+      ],
+      "flows": [
+        "settings-workspace-github"
+      ]
     },
     {
       "paths": [
@@ -290,11 +378,18 @@
         "apps/mobile/src/integrations/",
         "packages/ui-native/src/integration-marks.ts"
       ],
-      "flows": ["settings-integrations", "settings-integrations-tools"]
+      "flows": [
+        "settings-integrations",
+        "settings-integrations-tools"
+      ]
     },
     {
-      "paths": ["apps/mobile/src/app/(app)/settings/machine-connect"],
-      "flows": ["settings-machine-connect"]
+      "paths": [
+        "apps/mobile/src/app/(app)/settings/machine-connect"
+      ],
+      "flows": [
+        "settings-machine-connect"
+      ]
     },
     {
       "paths": [
@@ -302,16 +397,35 @@
         "apps/mobile/src/member-machines.ts",
         "apps/mobile/src/machine-symbol.ts"
       ],
-      "flows": ["settings-machines"]
-    },
-    { "paths": ["apps/mobile/src/app/(app)/settings/mcp"], "flows": ["settings-mcp"] },
-    {
-      "paths": ["apps/mobile/src/app/(app)/settings/memory"],
-      "flows": ["settings-memory", "settings-memory-edit"]
+      "flows": [
+        "settings-machines"
+      ]
     },
     {
-      "paths": ["apps/mobile/src/app/(app)/settings/skill"],
-      "flows": ["settings-skills", "settings-skill-create"]
+      "paths": [
+        "apps/mobile/src/app/(app)/settings/mcp"
+      ],
+      "flows": [
+        "settings-mcp"
+      ]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/app/(app)/settings/memory"
+      ],
+      "flows": [
+        "settings-memory",
+        "settings-memory-edit"
+      ]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/app/(app)/settings/skill"
+      ],
+      "flows": [
+        "settings-skills",
+        "settings-skill-create"
+      ]
     },
     {
       "paths": [
@@ -321,7 +435,9 @@
         "apps/mobile/src/chosen-workspace.ts",
         "packages/ui-native/src/account-button.tsx"
       ],
-      "flows": ["workspace"]
+      "flows": [
+        "workspace"
+      ]
     },
     {
       "paths": [
@@ -333,11 +449,16 @@
         "apps/mobile/notification-content/",
         "apps/mobile/notification-service/"
       ],
-      "flows": ["notification-ask", "notification"]
+      "flows": [
+        "notification-ask",
+        "notification"
+      ]
     },
-
     {
-      "paths": ["apps/mobile/src/stack-bar-menu.tsx", "packages/ui-native/src/use-side-rail.ts"],
+      "paths": [
+        "apps/mobile/src/stack-bar-menu.tsx",
+        "packages/ui-native/src/use-side-rail.ts"
+      ],
       "flows": [
         "inbox",
         "agent",
@@ -363,7 +484,11 @@
         "packages/ui-native/src/thread-group-model.ts",
         "packages/ui-native/src/inbox-line-model.ts"
       ],
-      "flows": ["inbox", "thread-latest", "agent"]
+      "flows": [
+        "inbox",
+        "thread-latest",
+        "agent"
+      ]
     },
     {
       "paths": [
@@ -371,7 +496,13 @@
         "packages/ui-native/src/activity-row.tsx",
         "packages/features/src/inbox-list-model.ts"
       ],
-      "flows": ["activity", "inbox", "thread-latest", "agent", "message-reminder"]
+      "flows": [
+        "activity",
+        "inbox",
+        "thread-latest",
+        "agent",
+        "message-reminder"
+      ]
     },
     {
       "paths": [
@@ -380,7 +511,12 @@
         "apps/mobile/src/screens/inbox-feed.tsx",
         "packages/ui-native/src/feed-card"
       ],
-      "flows": ["inbox-feed", "inbox-feed-large", "inbox-feed-landing-focus", "sign-in"]
+      "flows": [
+        "inbox-feed",
+        "inbox-feed-large",
+        "inbox-feed-landing-focus",
+        "sign-in"
+      ]
     },
     {
       "paths": [
@@ -389,7 +525,10 @@
         "packages/ui-native/src/reminder-mark.tsx",
         "apps/mobile/src/agents/use-chat-reminders.tsx"
       ],
-      "flows": ["message-reminder", "inbox"]
+      "flows": [
+        "message-reminder",
+        "inbox"
+      ]
     },
     {
       "paths": [
@@ -400,10 +539,20 @@
         "packages/ui-native/src/held-",
         "packages/ui-native/src/choice-"
       ],
-      "flows": ["asks", "answer", "held-ask"]
+      "flows": [
+        "asks",
+        "answer",
+        "held-ask"
+      ]
     },
-    { "paths": ["apps/mobile/src/inbox/undelivered.ts"], "flows": ["agent-not-delivered"] },
-
+    {
+      "paths": [
+        "apps/mobile/src/inbox/undelivered.ts"
+      ],
+      "flows": [
+        "agent-not-delivered"
+      ]
+    },
     {
       "paths": [
         "apps/mobile/src/tasks/",
@@ -412,15 +561,33 @@
         "apps/mobile/src/screens/task-missing.tsx",
         "packages/ui-native/src/task-row"
       ],
-      "flows": ["tasks", "tasks-headers", "task-agent-row"]
+      "flows": [
+        "tasks",
+        "tasks-headers",
+        "task-agent-row"
+      ]
     },
     {
-      "paths": ["packages/ui-native/src/quick-add.tsx", "apps/mobile/src/tasks/use-quick-add.ts"],
-      "flows": ["tasks-headers", "task-relations"]
+      "paths": [
+        "packages/ui-native/src/quick-add.tsx",
+        "apps/mobile/src/tasks/use-quick-add.ts"
+      ],
+      "flows": [
+        "tasks-headers",
+        "task-relations"
+      ]
     },
     {
-      "paths": ["apps/mobile/src/screens/task-screens.tsx"],
-      "flows": ["tasks", "tasks-headers", "search", "task-agent-row", "home-first-read"]
+      "paths": [
+        "apps/mobile/src/screens/task-screens.tsx"
+      ],
+      "flows": [
+        "tasks",
+        "tasks-headers",
+        "search",
+        "task-agent-row",
+        "home-first-read"
+      ]
     },
     {
       "paths": [
@@ -429,7 +596,10 @@
         "apps/mobile/src/screens/tasks-view-menu.ts",
         "apps/mobile/src/view-choices.ts"
       ],
-      "flows": ["tasks-view", "tasks"]
+      "flows": [
+        "tasks-view",
+        "tasks"
+      ]
     },
     {
       "paths": [
@@ -438,7 +608,10 @@
         "packages/ui-native/src/search-field-model.ts",
         "packages/ui-native/src/searched-title-model.ts"
       ],
-      "flows": ["tasks-search-open", "tasks-search-rested"]
+      "flows": [
+        "tasks-search-open",
+        "tasks-search-rested"
+      ]
     },
     {
       "paths": [
@@ -449,7 +622,11 @@
         "apps/mobile/src/app/(app)/edit-description/",
         "packages/ui-native/src/document-"
       ],
-      "flows": ["description-edit", "description-blank", "description-scroll"]
+      "flows": [
+        "description-edit",
+        "description-blank",
+        "description-scroll"
+      ]
     },
     {
       "paths": [
@@ -458,7 +635,10 @@
         "packages/ui-native/src/html-tokens.ts",
         "packages/ui-native/src/nested-text-model.ts"
       ],
-      "flows": ["markdown", "fallbacks"]
+      "flows": [
+        "markdown",
+        "fallbacks"
+      ]
     },
     {
       "paths": [
@@ -467,7 +647,10 @@
         "apps/mobile/src/screens/page-comment-screens.tsx",
         "apps/mobile/src/app/(app)/task-comment/"
       ],
-      "flows": ["description-comment", "page-comment"]
+      "flows": [
+        "description-comment",
+        "page-comment"
+      ]
     },
     {
       "paths": [
@@ -476,7 +659,9 @@
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/history",
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/version"
       ],
-      "flows": ["task-history"]
+      "flows": [
+        "task-history"
+      ]
     },
     {
       "paths": [
@@ -487,7 +672,9 @@
         "apps/mobile/src/app/(app)/task-following/",
         "apps/mobile/src/app/(app)/add-follower/"
       ],
-      "flows": ["following"]
+      "flows": [
+        "following"
+      ]
     },
     {
       "paths": [
@@ -498,7 +685,10 @@
         "apps/mobile/src/app/(app)/task-relation/",
         "apps/mobile/src/app/(app)/move-task/"
       ],
-      "flows": ["task-relations", "parent-row-menu"]
+      "flows": [
+        "task-relations",
+        "parent-row-menu"
+      ]
     },
     {
       "paths": [
@@ -506,7 +696,9 @@
         "apps/mobile/src/screens/start-screens.tsx",
         "packages/ui-native/src/start-page.tsx"
       ],
-      "flows": ["new-agent"]
+      "flows": [
+        "new-agent"
+      ]
     },
     {
       "paths": [
@@ -514,7 +706,9 @@
         "apps/mobile/src/app/+native-intent.tsx",
         "packages/features/src/ios-chief-ask-link.ts"
       ],
-      "flows": ["start-work"]
+      "flows": [
+        "start-work"
+      ]
     },
     {
       "paths": [
@@ -523,9 +717,11 @@
         "packages/ui-native/src/model-choice-sheet.tsx",
         "packages/ui-native/src/start-page.tsx"
       ],
-      "flows": ["new-agent", "automation-editor"]
+      "flows": [
+        "new-agent",
+        "automation-editor"
+      ]
     },
-
     {
       "paths": [
         "apps/mobile/src/agents/",
@@ -567,22 +763,31 @@
       ]
     },
     {
-      "paths": ["apps/mobile/src/agents/use-suggestions.ts", "packages/ui-native/src/suggestion"],
-      "flows": ["suggestion"]
+      "paths": [
+        "apps/mobile/src/agents/use-suggestions.ts",
+        "packages/ui-native/src/suggestion"
+      ],
+      "flows": [
+        "suggestion"
+      ]
     },
     {
       "paths": [
         "apps/mobile/src/agents/use-agent-ports.ts",
         "apps/mobile/src/app/(app)/agent-ports/"
       ],
-      "flows": ["agent-ports"]
+      "flows": [
+        "agent-ports"
+      ]
     },
     {
       "paths": [
         "apps/mobile/src/agents/machine-asks.tsx",
         "packages/ui-native/src/machine-ask-sheet.tsx"
       ],
-      "flows": ["machine-ask"]
+      "flows": [
+        "machine-ask"
+      ]
     },
     {
       "paths": [
@@ -590,13 +795,37 @@
         "packages/ui-native/src/agent-end.tsx",
         "packages/ui-native/src/transcript-notice.tsx"
       ],
-      "flows": ["agent-end-line", "agent-notices"]
+      "flows": [
+        "agent-end-line",
+        "agent-notices"
+      ]
     },
-    { "paths": ["apps/mobile/src/agents/use-reset-credit.tsx"], "flows": ["agent-usage-limit"] },
-    { "paths": ["packages/ui-native/src/github-line-card.tsx"], "flows": ["github-line"] },
     {
-      "paths": ["packages/ui-native/src/call", "packages/ui-native/src/held-call.tsx"],
-      "flows": ["agent-calls", "computer-use", "agent-workers"]
+      "paths": [
+        "apps/mobile/src/agents/use-reset-credit.tsx"
+      ],
+      "flows": [
+        "agent-usage-limit"
+      ]
+    },
+    {
+      "paths": [
+        "packages/ui-native/src/github-line-card.tsx"
+      ],
+      "flows": [
+        "github-line"
+      ]
+    },
+    {
+      "paths": [
+        "packages/ui-native/src/call",
+        "packages/ui-native/src/held-call.tsx"
+      ],
+      "flows": [
+        "agent-calls",
+        "computer-use",
+        "agent-workers"
+      ]
     },
     {
       "paths": [
@@ -626,7 +855,10 @@
         "packages/features/src/sidebar-agents-model.ts",
         "packages/ui-native/src/agent-tree.tsx"
       ],
-      "flows": ["managers", "ipad-sidebar"]
+      "flows": [
+        "managers",
+        "ipad-sidebar"
+      ]
     },
     {
       "paths": [
@@ -634,11 +866,19 @@
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/person",
         "packages/ui-native/src/person-head.tsx"
       ],
-      "flows": ["person", "sender"]
+      "flows": [
+        "person",
+        "sender"
+      ]
     },
     {
-      "paths": ["apps/mobile/src/use-dictation.ts", "packages/ui-native/src/dictation-wave"],
-      "flows": ["dictate"]
+      "paths": [
+        "apps/mobile/src/use-dictation.ts",
+        "packages/ui-native/src/dictation-wave"
+      ],
+      "flows": [
+        "dictate"
+      ]
     },
     {
       "paths": [
@@ -647,14 +887,25 @@
         "apps/mobile/modules/pill-field/",
         "packages/ui-native/src/pill-"
       ],
-      "flows": ["pill-field"]
+      "flows": [
+        "pill-field"
+      ]
     },
     {
-      "paths": ["apps/mobile/modules/pill-field/ios/"],
-      "flows": ["pill-field", "compose", "mention-list", "description-edit"]
+      "paths": [
+        "apps/mobile/modules/pill-field/ios/"
+      ],
+      "flows": [
+        "pill-field",
+        "compose",
+        "mention-list",
+        "description-edit"
+      ]
     },
     {
-      "paths": ["apps/mobile/modules/pill-field/ios/Document"],
+      "paths": [
+        "apps/mobile/modules/pill-field/ios/Document"
+      ],
       "flows": [
         "description-edit",
         "description-media",
@@ -674,7 +925,13 @@
         "packages/ui-native/src/mention-source-model.ts",
         "apps/mobile/modules/pill-field/ios/OfferList.swift"
       ],
-      "flows": ["compose", "inbox-feed", "mention-list", "pill-field", "description-edit"]
+      "flows": [
+        "compose",
+        "inbox-feed",
+        "mention-list",
+        "pill-field",
+        "description-edit"
+      ]
     },
     {
       "paths": [
@@ -684,11 +941,18 @@
         "packages/ui-native/src/keep-model.ts",
         "packages/ui-native/src/kept.ts"
       ],
-      "flows": ["keep"]
+      "flows": [
+        "keep"
+      ]
     },
     {
-      "paths": ["packages/ui-native/src/held-menu.tsx"],
-      "flows": ["message-menu", "keep"]
+      "paths": [
+        "packages/ui-native/src/held-menu.tsx"
+      ],
+      "flows": [
+        "message-menu",
+        "keep"
+      ]
     },
     {
       "paths": [
@@ -696,15 +960,30 @@
         "packages/ui-native/src/chip-pull-requests.tsx",
         "apps/mobile/src/tasks/use-chip-pull-requests.ts"
       ],
-      "flows": ["pull-request-chip", "keep", "message-menu"]
+      "flows": [
+        "pull-request-chip",
+        "keep",
+        "message-menu"
+      ]
     },
     {
-      "paths": ["packages/ui-native/src/row-preview-model.ts"],
-      "flows": ["pull-request-chip", "parent-row-menu"]
+      "paths": [
+        "packages/ui-native/src/row-preview-model.ts"
+      ],
+      "flows": [
+        "pull-request-chip",
+        "parent-row-menu"
+      ]
     },
     {
-      "paths": ["apps/mobile/src/use-write.ts", "packages/ui-native/src/failure-notice"],
-      "flows": ["failure-notice", "undo"]
+      "paths": [
+        "apps/mobile/src/use-write.ts",
+        "packages/ui-native/src/failure-notice"
+      ],
+      "flows": [
+        "failure-notice",
+        "undo"
+      ]
     },
     {
       "paths": [
@@ -715,9 +994,12 @@
         "packages/ui-native/src/media-",
         "packages/ui-native/src/video.tsx"
       ],
-      "flows": ["picture-scroll", "video", "inbox"]
+      "flows": [
+        "picture-scroll",
+        "video",
+        "inbox"
+      ]
     },
-
     {
       "paths": [
         "apps/mobile/src/pull-requests/",
@@ -729,10 +1011,16 @@
         "packages/host/src/fixture-pull-requests.ts",
         "packages/ui-native/src/changed-file-row.tsx"
       ],
-      "flows": ["pull-request", "pull-request-files", "dms-pull-request-file"]
+      "flows": [
+        "pull-request",
+        "pull-request-files",
+        "dms-pull-request-file"
+      ]
     },
     {
-      "paths": ["apps/mobile/src/host/fixture-host.ts"],
+      "paths": [
+        "apps/mobile/src/host/fixture-host.ts"
+      ],
       "flows": [
         "home-first-read",
         "lists-new-above",
@@ -750,7 +1038,10 @@
         "apps/mobile/src/screens/automation-",
         "packages/ui-native/src/firing-look.ts"
       ],
-      "flows": ["automations", "automation-editor"]
+      "flows": [
+        "automations",
+        "automation-editor"
+      ]
     },
     {
       "paths": [
@@ -758,7 +1049,9 @@
         "apps/mobile/src/app/(app)/(tabs)/(search)/",
         "apps/mobile/src/screens/search-screens.tsx"
       ],
-      "flows": ["search"]
+      "flows": [
+        "search"
+      ]
     },
     {
       "paths": [
@@ -768,7 +1061,10 @@
         "apps/mobile/src/screens/share-",
         "apps/mobile/src/share-sheet.tsx"
       ],
-      "flows": ["share-page", "share-extension"]
+      "flows": [
+        "share-page",
+        "share-extension"
+      ]
     },
     {
       "paths": [
@@ -776,7 +1072,9 @@
         "apps/mobile/modules/share-extension/",
         "apps/mobile/share.ts"
       ],
-      "flows": ["share-extension"]
+      "flows": [
+        "share-extension"
+      ]
     },
     {
       "paths": [
@@ -784,11 +1082,20 @@
         "apps/mobile/src/app/(app)/setup/",
         "apps/mobile/src/screens/setup-screens.tsx"
       ],
-      "flows": ["setup"]
+      "flows": [
+        "setup"
+      ]
     },
     {
-      "paths": ["apps/mobile/src/app/+native-intent.tsx", "apps/mobile/src/open-link.ts"],
-      "flows": ["link-same-route", "inbox-off", "navigation"]
+      "paths": [
+        "apps/mobile/src/app/+native-intent.tsx",
+        "apps/mobile/src/open-link.ts"
+      ],
+      "flows": [
+        "link-same-route",
+        "inbox-off",
+        "navigation"
+      ]
     },
     {
       "paths": [
@@ -799,7 +1106,9 @@
         "apps/mobile/modules/share-token/",
         "packages/ui-native/src/auth-page.tsx"
       ],
-      "flows": ["sign-in"]
+      "flows": [
+        "sign-in"
+      ]
     },
     {
       "paths": [
@@ -807,7 +1116,10 @@
         "apps/mobile/modules/live-activity/",
         "apps/mobile/live-activity/"
       ],
-      "flows": ["live-activity", "live-activity-one"]
+      "flows": [
+        "live-activity",
+        "live-activity-one"
+      ]
     },
     {
       "paths": [
@@ -851,11 +1163,20 @@
       ]
     },
     {
-      "paths": ["packages/ui-native/src/new-above.tsx"],
-      "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus", "home-first-read"]
+      "paths": [
+        "packages/ui-native/src/new-above.tsx"
+      ],
+      "flows": [
+        "lists-new-above",
+        "inbox-feed",
+        "inbox-feed-landing-focus",
+        "home-first-read"
+      ]
     },
     {
-      "paths": ["patches/@expo__ui@"],
+      "paths": [
+        "patches/@expo__ui@"
+      ],
       "flows": [
         "lists-new-above",
         "inbox-feed-landing-focus",
@@ -872,7 +1193,10 @@
         "packages/ui-native/src/page-header.tsx",
         "packages/ui-native/src/bar-"
       ],
-      "flows": ["large-titles", "lists-new-above"]
+      "flows": [
+        "large-titles",
+        "lists-new-above"
+      ]
     },
     {
       "paths": [
@@ -890,8 +1214,15 @@
       ]
     },
     {
-      "paths": ["apps/mobile/modules/text-storage-observers/"],
-      "flows": ["portrait-detail", "tasks-search-open", "sender", "navigation"]
+      "paths": [
+        "apps/mobile/modules/text-storage-observers/"
+      ],
+      "flows": [
+        "portrait-detail",
+        "tasks-search-open",
+        "sender",
+        "navigation"
+      ]
     },
     {
       "paths": [
@@ -900,7 +1231,21 @@
         "packages/ui-native/src/font.ts",
         "packages/ui-native/src/text.tsx"
       ],
-      "flows": ["accessibility", "accessibility-ax3", "ipad-accessibility"]
+      "flows": [
+        "accessibility",
+        "accessibility-ax3",
+        "ipad-accessibility"
+      ]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/app/_layout.tsx",
+        "apps/mobile/src/launch-load.ts"
+      ],
+      "flows": [
+        "answer",
+        "thread-latest"
+      ]
     }
   ]
 }
