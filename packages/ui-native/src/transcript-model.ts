@@ -104,9 +104,11 @@ import {
   chatAskMessage,
   chatLineAnswer,
   chatLineOpens,
+  chatLineSettled,
   chatResolveShown,
   chatThreadLines,
-  RESOLVE_SHOWN,
+  SETTLED_SAID,
+  type SettledSaid,
 } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -146,7 +148,6 @@ import {
   dayRuleText,
   repliedText,
   sameDay,
-  sinceText,
   timeOfDayText,
   WORKING_LINE,
   workedForText,
@@ -481,6 +482,7 @@ export type TranscriptItem = {
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.SAID;
       readonly words: string;
+      readonly settled?: SettledSaid | undefined;
       readonly pictures?: readonly SaidPicture[] | undefined;
       readonly wordPictures?: ReadonlyMap<string, SaidPicture> | undefined;
       readonly files?: readonly SaidFile[] | undefined;
@@ -1963,6 +1965,8 @@ type SaidItem = Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
 function joinsRun(last: SaidItem, next: SaidItem): boolean {
   if (last.from !== undefined || next.from !== undefined || next.body !== undefined) return false;
 
+  if (last.settled !== undefined || next.settled !== undefined) return false;
+
   if (last.by !== next.by || last.sender !== next.sender) return false;
 
   if (last.at === undefined || next.at === undefined) return false;
@@ -1980,16 +1984,21 @@ function inRuns(
   chatRuns: ReadonlyMap<string, ChatRunPlace> | undefined,
 ): readonly TranscriptItem[] {
   let lastAt: number | undefined;
+  let saidAbove: SaidItem | undefined;
 
   const timed = items.map((item, index): TranscriptItem => {
     if (item.kind !== TRANSCRIPT_ITEM.SAID) return item;
 
     const before = items[index - 1];
+    const settledBefore = saidAbove?.settled !== undefined;
+    saidAbove = item;
 
     const runs =
       chatRuns === undefined
         ? before?.kind === TRANSCRIPT_ITEM.SAID && joinsRun(before, item)
-        : chatRuns.get(item.place.message)?.opens === false;
+        : chatRuns.get(item.place.message)?.opens === false &&
+          item.settled === undefined &&
+          !settledBefore;
 
     const joinsAbove = runs && !crossesDay(lastAt, item.at);
     lastAt = item.at ?? lastAt;
@@ -2739,12 +2748,7 @@ function threadMarkOf(
   const replies = chatRowThreadReplies(messages, asks, summary);
   const reason = threads.reasons.get(root);
 
-  const words =
-    replies.count > 0
-      ? repliesWords(replies.count)
-      : reason === undefined
-        ? ""
-        : CHAT_THREAD_WORDS.REPLY;
+  const words = replies.count > 0 ? repliesWords(replies.count) : "";
 
   return {
     root,
@@ -2763,12 +2767,14 @@ function chatLineItems(
   threads: ChatThreadsReading | undefined,
 ): readonly TranscriptItem[] {
   const { message } = line;
+  const text = message.text;
   const base = { place: linePlace(message.id, message.id), depth: 0 };
 
   const said = {
     ...base,
     kind: TRANSCRIPT_ITEM.SAID,
-    words: message.text,
+    words: text,
+    settled: chatLineSettled(line),
     at: message.createdAt,
     stamp: undefined,
     joinsAbove: false,
@@ -2790,7 +2796,7 @@ function chatLineItems(
       {
         ...said,
         ...answered,
-        ...personSaid(message.text, message.attachments.map(chatFileChip)),
+        ...personSaid(text, message.attachments.map(chatFileChip)),
         sender: own ? undefined : message.authorName,
         received: !own,
         by: own ? undefined : (message.authorUserId ?? undefined),
@@ -2806,7 +2812,7 @@ function chatLineItems(
     {
       ...said,
       ...answered,
-      ...chatSaidFiles(message.text, carried),
+      ...chatSaidFiles(text, carried),
       shown: media.length === 0 ? undefined : media,
       sender: undefined,
       received: true,
@@ -2981,22 +2987,23 @@ function inboxReplyItem(
   item: Pick<InboxItem, "id">,
   message: InboxMessage,
   reading: ItemsReading,
-  answer?: ChatAnswerShown,
+  settled?: SettledSaid,
+  named?: string,
 ): TranscriptItem {
   const userId = message.member?.userId;
   const own = userId !== undefined && userId === reading.readerId;
-  const name = message.member?.name ?? "";
+  const name = message.member?.name ?? named ?? "";
 
   return {
     place: linePlace(message.id, message.id),
     depth: 0,
     kind: TRANSCRIPT_ITEM.SAID,
     words: message.text,
+    settled,
     at: message.createdAt,
     stamp: undefined,
     joinsAbove: false,
     joinsBelow: false,
-    ...(answer === undefined ? undefined : { answer }),
     channel: {
       name,
       manager: message.author !== INBOX_MESSAGE_AUTHOR.MEMBER,
@@ -3013,35 +3020,30 @@ function inboxReplyItem(
   };
 }
 
-function resolvedNotice(resolve: ChatAskResolve, reading: ItemsReading): TranscriptItem {
-  const shown = chatResolveShown(resolve, {
-    agentName: "",
-    readerId: reading.readerId,
-    memberName: () => undefined,
-  });
-
-  const when = shown.at === undefined ? "" : ` · ${sinceText(shown.at, reading.now)}`;
-
-  return {
-    place: pieceOf(linePlace(resolve.id, resolve.id), TRANSCRIPT_PIECE.NOTICE),
-    depth: 0,
-    kind: TRANSCRIPT_ITEM.NOTICE,
-    notice: {
-      kind: TRANSCRIPT_NOTICE.LINE,
-      mark: NOTICE_MARK.RESOLVED,
-      words: `${shown.who.name} ${shown.did}${when}`,
-    },
-  };
-}
-
 function resolvedItems(
   item: Pick<InboxItem, "id">,
   resolve: ChatAskResolve,
   reading: ItemsReading,
 ): readonly TranscriptItem[] {
-  return resolve.note === undefined
-    ? [resolvedNotice(resolve, reading)]
-    : [inboxReplyItem(item, resolve.note, reading, RESOLVE_SHOWN)];
+  const { note, closer } = resolve;
+
+  if (note !== undefined) return [inboxReplyItem(item, note, reading, SETTLED_SAID.RESOLVED)];
+
+  const name = chatResolveShown(resolve, {
+    agentName: "",
+    readerId: reading.readerId,
+    memberName: () => undefined,
+  }).who.name;
+
+  const bare: InboxMessage = {
+    id: resolve.id,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    text: "",
+    createdAt: resolve.at,
+    ...(closer === undefined ? undefined : { member: { userId: closer.userId, name } }),
+  };
+
+  return [inboxReplyItem(item, bare, reading, SETTLED_SAID.RESOLVED, name)];
 }
 
 export function managerThreadItems(

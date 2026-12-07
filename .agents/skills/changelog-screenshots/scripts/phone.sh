@@ -5,7 +5,7 @@ out=${1:?usage: phone.sh <out.png> <profile>}
 profile=${2:?usage: phone.sh <out.png> <profile>}
 worktree=${SHOTS_WORKTREE:-$HOME/Developer/changelog-shots}
 name=${APP_SHOT_PHONE:-iPhone 17}
-url="http://127.0.0.1:5199/app.html?fixture=$profile"
+url="http://127.0.0.1:5199/app?fixture=$profile"
 device=$(xcrun simctl list devices available | awk -F'[()]' -v name="$name" 'index($0, "    " name " (") == 1 {print $2; exit}')
 [[ -n $device ]] || { printf 'error: no simulator named %s\n' "$name" >&2; exit 1; }
 mkdir -p "$(dirname -- "$out")"

@@ -5,6 +5,8 @@ import { sentryUser } from "@repo/features/sentry-account";
 import { eventWithoutAccessTokens, withoutAccessTokens } from "@repo/features/sentry-breadcrumbs";
 import { sentryReporterLayer } from "@repo/features/sentry-reporting";
 import { tapWithoutWords, transactionWithoutRouteKeys } from "@repo/features/sentry-screens";
+import { SENTRY_SURFACE_SPAN } from "@repo/features/sentry-tracing";
+import type { SurfaceOpenAttributes } from "@repo/features/surface-open";
 import type { SignInFailure } from "@repo/features/words";
 import { sentryReportingEnabled } from "@repo/host";
 import { selectAppSettingsView } from "@repo/host/app-state-reads";
@@ -79,6 +81,8 @@ const REPLAY_MASKING = { maskAllText: true, maskAllImages: true, maskAllVectors:
 const MOBILE_REPLAY = "MobileReplay";
 
 const LAUNCH_PHASE_OP = "app.start.phase";
+
+const SURFACE_OPEN_OP = "ui.surface";
 
 const LAUNCH_LONG_TASK = {
   op: "app.start.long_task",
@@ -291,6 +295,21 @@ export function finishLaunchTrace(
   finishExtendedAppStart().catch((cause: unknown) => {
     console.error("The launch's trace could not end.", cause);
   });
+}
+
+export function recordSurfaceOpen(
+  startedAt: number,
+  endedAt: number,
+  attributes: SurfaceOpenAttributes,
+): void {
+  startInactiveSpan({
+    name: SENTRY_SURFACE_SPAN.OPEN,
+    op: SURFACE_OPEN_OP,
+    startTime: startedAt / 1000,
+    parentSpan: null,
+    forceTransaction: true,
+    attributes: { ...attributes },
+  }).end(endedAt / 1000);
 }
 
 export function withTapTraces(Root: ComponentType): ComponentType {

@@ -6,6 +6,8 @@ import {
   agentChatSendAnswerViewSchema,
   type ManagerChatEditAnswerView,
   type ManagerChatEditParams,
+  type ManagerChatPinAnswerView,
+  type ManagerChatPinParams,
   type ManagerChatReactAnswerView,
   type ManagerChatReactParams,
   type ManagerChatRefusal,
@@ -30,11 +32,22 @@ import {
   managerChatThreadPageOf,
   managerChatThreadViewSchema,
   withEditPress,
+  withPinPress,
   withReactionPress,
 } from "@repo/features/manager-chat-live";
+import {
+  MANAGER_CHAT_PINS_READ,
+  type ManagerThreadMessage,
+  managerChatPinsOf,
+  pinnedThreadsOnly,
+  threadsWithMessages,
+} from "@repo/features/manager-threads-live";
+import { agentGoneFacts } from "@repo/features/shown-agent-read";
 import { Clock, Data, Effect, Option, PubSub, Schema, type Scope, Stream } from "effect";
 import {
+  type AppHeldById,
   type AppManagerChat,
+  type AppManagerChatPins,
   type AppManagerChats,
   type AppManagerChatThread,
   type AppManagerChatThreads,
@@ -88,6 +101,13 @@ export interface ManagerChatFollowDependencies {
     after?: string,
   ) => Effect.Effect<ChatSealed | ChatUnanswered>;
   readonly tellThreads?: (held: AppManagerChatThreads) => void;
+  readonly sealPins?: (
+    agentId: string,
+    userId: string,
+    poll: boolean,
+    after?: string,
+  ) => Effect.Effect<ChatSealed | ChatUnanswered>;
+  readonly tellPins?: (held: AppHeldById<AppManagerChatPins>) => void;
 }
 
 interface ManagerChatThreadAsked {
@@ -108,6 +128,8 @@ type ChatReact = (params: ManagerChatReactParams) => Effect.Effect<ManagerChatRe
 
 type ChatEdit = (params: ManagerChatEditParams) => Effect.Effect<ManagerChatEditAnswerView>;
 
+type ChatPin = (params: ManagerChatPinParams) => Effect.Effect<ManagerChatPinAnswerView>;
+
 export type HeldManagerChats = HeldSlice<string> &
   HeldRows<string, AppManagerChat> & {
     readonly threads: HeldSlice<ManagerChatThreadKey> & {
@@ -116,10 +138,12 @@ export type HeldManagerChats = HeldSlice<string> &
         before: number,
       ) => Effect.Effect<AgentTranscriptOlderAnswer>;
     };
+    readonly pins: HeldSlice<string>;
     readonly older: (agentId: string, before: number) => Effect.Effect<AgentTranscriptOlderAnswer>;
     readonly sending: (send: ChatSend) => ChatSend;
     readonly unsend: (params: ManagerChatUnsendParams) => Effect.Effect<void>;
     readonly reacting: (react: ChatReact) => ChatReact;
+    readonly pinning: (pin: ChatPin) => ChatPin;
     readonly editing: (edit: ChatEdit) => ChatEdit;
     readonly keptSends: () => readonly unknown[];
     readonly sendsMoved: Stream.Stream<void>;
@@ -129,6 +153,8 @@ export type HeldManagerChats = HeldSlice<string> &
 const decodePage = Schema.decodeUnknownOption(MANAGER_CHAT_READ.rows);
 
 const decodeThreadPage = Schema.decodeUnknownOption(MANAGER_CHAT_THREAD_READ.rows);
+
+const decodePins = Schema.decodeUnknownOption(MANAGER_CHAT_PINS_READ.rows);
 
 const keptSendSchema = Schema.Struct({
   managerChat: Schema.Struct({
@@ -476,7 +502,7 @@ function followChat(
     publish: (page, cause) =>
       Effect.sync(() => {
         if (page === undefined) {
-          return refused ? answers.refused(cause) : answers.unanswered(cause);
+          return refused ? answers.refused(agentGoneFacts(cause)) : answers.unanswered(cause);
         }
 
         answers.answered(
@@ -546,7 +572,7 @@ function followThread(
     publish: (page, cause) =>
       Effect.sync(() => {
         if (page === undefined) {
-          return refused ? answers.refused(cause) : answers.unanswered(cause);
+          return refused ? answers.refused(agentGoneFacts(cause)) : answers.unanswered(cause);
         }
 
         landed(page);
@@ -555,6 +581,38 @@ function followThread(
         const joined = withNewestPage(repliesOf(held), replies, true, false, true);
 
         answers.answered(threadOf(joined, root, page.asks, held?.asks));
+      }),
+  });
+}
+
+function followPins(
+  dependencies: ManagerChatFollowDependencies,
+  agentId: string,
+  answers: HeldAnswers<AppManagerChatPins>,
+): Effect.Effect<void> {
+  const userId = dependencies.accountId();
+  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
+  const seal = dependencies.sealPins;
+  let refused = false;
+
+  return pushLive({
+    seal: (poll, after) =>
+      dependencies.gate() && userId !== undefined && seal !== undefined
+        ? Effect.map(seal(agentId, userId, poll, after), (sealed) => {
+            refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+
+            return sealedOrGone(sealed, stands());
+          })
+        : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
+    decode: (rows) =>
+      Option.map(decodePins(rows), (pins) => ({ threads: managerChatPinsOf(pins).threads })),
+    publish: (pins, cause) =>
+      Effect.sync(() => {
+        if (pins === undefined) {
+          return refused ? answers.refused(agentGoneFacts(cause)) : answers.unanswered(cause);
+        }
+
+        answers.answered(pins);
       }),
   });
 }
@@ -712,6 +770,28 @@ export function heldManagerChats(
       pause: true,
       kept: dependencies.held === undefined ? NOT_STORED : keptThreads(dependencies.held),
     });
+
+    const pins = yield* heldSlice<typeof LIVE_READ.MANAGER_CHAT_PINS, string>({
+      empty: NO_KEYS_HELD,
+      path: (agentId) => [agentId],
+      gate: dependencies.gate,
+      follow: (agentId, answers) => followPins(dependencies, agentId, answers),
+      tell: (held) => dependencies.tellPins?.(held),
+      pause: true,
+      kept: NOT_STORED,
+    });
+
+    const pinsLaid = (
+      agentId: string,
+      step: (messages: readonly ManagerThreadMessage[]) => readonly ManagerThreadMessage[],
+    ) => {
+      const listed = pins.rowsOf(agentId);
+
+      if (listed === undefined) return;
+      const laid = pinnedThreadsOnly(threadsWithMessages(listed, agentId, step));
+
+      if (laid !== listed) pins.lay(agentId, laid);
+    };
 
     const threadsLaid = (
       agentId: string,
@@ -894,6 +974,34 @@ export function heldManagerChats(
           }
 
           threadsLaid(agentId, (messages) => withReactionPress(messages, press));
+          pinsLaid(agentId, (messages) => withReactionPress(messages, press));
+
+          return answer;
+        });
+
+    const pinning =
+      (pin: ChatPin): ChatPin =>
+      (params) =>
+        Effect.gen(function* () {
+          const answer = yield* pin(params);
+
+          if ("failure" in answer || !answer.changed) return answer;
+
+          const press = {
+            messageId: params.messageId,
+            pinned: params.pinned,
+            pinnedAt: yield* Clock.currentTimeMillis,
+            pinnedByName: params.pinnedByName ?? null,
+          };
+
+          const chat = slice.rowsOf(params.agentId);
+
+          if (chat !== undefined) {
+            slice.lay(params.agentId, { ...chat, messages: withPinPress(chat.messages, press) });
+          }
+
+          threadsLaid(params.agentId, (messages) => withPinPress(messages, press));
+          pinsLaid(params.agentId, (messages) => withPinPress(messages, press));
 
           return answer;
         });
@@ -915,6 +1023,7 @@ export function heldManagerChats(
           }
 
           threadsLaid(agentId, (messages) => withEditPress(messages, press));
+          pinsLaid(agentId, (messages) => withEditPress(messages, press));
 
           return answer;
         });
@@ -953,8 +1062,11 @@ export function heldManagerChats(
       }),
       Effect.andThen(
         Effect.andThen(
-          Effect.sync(() => threadRoots.clear()),
-          threads.end,
+          Effect.andThen(
+            Effect.sync(() => threadRoots.clear()),
+            threads.end,
+          ),
+          pins.end,
         ),
         slice.end,
       ),
@@ -964,10 +1076,12 @@ export function heldManagerChats(
       ...slice,
       end,
       threads: { ...threads, older: threadOlder },
+      pins,
       older,
       sending,
       unsend,
       reacting,
+      pinning,
       editing,
       keptSends,
       sendsMoved: Stream.fromPubSub(moves),

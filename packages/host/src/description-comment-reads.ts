@@ -3,6 +3,7 @@ import {
   type DescriptionCommentThread,
   descriptionCommentThreadSchema,
 } from "@repo/features/description-comment-wire";
+import { refusedFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   COMMENT_SUBJECT,
@@ -218,7 +219,7 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
         const seal = (poll: boolean, after?: string, sync?: string) =>
           dependencies.gate() && userId !== undefined
             ? dependencies.seal(followOf(subject), userId, poll, after, sync)
-            : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true });
+            : Effect.succeed<LiveFailure>({ ...LIVE_SIGNED_OUT, gone: true });
 
         const attempt = Effect.gen(function* () {
           let held: HeldCommentRows | undefined;
@@ -226,8 +227,9 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
           const first = yield* firstRead(seal(false, undefined, ""));
 
           if ("failure" in first) {
-            if (first.failure === TASK_CALL_FAILURE.NOT_FOUND) answers.refused();
-            else answers.unanswered();
+            if (first.failure === TASK_CALL_FAILURE.NOT_FOUND) {
+              answers.refused(refusedFacts(first.failure, first.cause));
+            } else answers.unanswered(first.cause);
 
             return first.gone !== true;
           }

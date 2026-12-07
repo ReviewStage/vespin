@@ -68,6 +68,8 @@ import {
   managerChatEditAnswerViewSchema,
   managerChatEditParamsSchema,
   managerChatOlderParamsSchema,
+  managerChatPinAnswerViewSchema,
+  managerChatPinParamsSchema,
   managerChatReactAnswerViewSchema,
   managerChatReactParamsSchema,
   managerChatThreadOlderParamsSchema,
@@ -329,6 +331,14 @@ export const AGENT_ACTS = declaredActs({
     input: managerChatReactParamsSchema,
     output: managerChatReactAnswerViewSchema,
     refusal: "Could not react to the message on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_CHAT_PIN: hostAct({
+    input: managerChatPinParamsSchema,
+    output: managerChatPinAnswerViewSchema,
+    refusal: "Could not pin the message on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
     unanswered: AGENT_UNANSWERED,
@@ -781,6 +791,17 @@ export const AGENT_FOLLOWS = liveFollows({
     retry: {
       name: "AGENTS_MANAGER_CHAT_THREAD_RETRY",
       refusal: "Could not read the thread again on this system.",
+    },
+  }),
+  AGENTS_MANAGER_CHAT_PINS_FOLLOW: liveFollow({
+    slice: LIVE_READ.MANAGER_CHAT_PINS,
+    hold: HOLD.WINDOW,
+    key: agentPageParamsSchema,
+    refusal: "Could not follow the Manager's pinned messages on this system.",
+    panelOnly: true,
+    retry: {
+      name: "AGENTS_MANAGER_CHAT_PINS_RETRY",
+      refusal: "Could not read the Manager's pinned messages again on this system.",
     },
   }),
   AGENTS_MANAGER_THREADS_FOLLOW: liveFollow({

@@ -287,7 +287,7 @@ function fakeService() {
       "owner",
       "followers",
     ]),
-    managerChat: polledLive<ChatPart, { readonly failure: string; readonly cause: FailureFacts }>(
+    managerChat: polledLive<ChatPart, { readonly failure: string; readonly cause?: FailureFacts }>(
       CHAT_PARTS,
       noAsks,
     ),
@@ -726,6 +726,12 @@ function fakeService() {
         );
 
         return { messages: SAID.messages, before: "3" };
+      }),
+    chatPin: (agentId, messageId, request) =>
+      Effect.sync(() => {
+        asked.push(`chatPin:${agentId}:${messageId}:${request.pinned}`);
+
+        return { changed: true };
       }),
     chatReact: (agentId, messageId, request) =>
       Effect.sync(() => {

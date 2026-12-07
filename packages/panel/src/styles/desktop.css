@@ -1734,6 +1734,14 @@ body,
   .places-shell
   > .desktop-main
   .desktop-agent
+  .chief-setup {
+  margin-inline: calc(-1 * var(--row-inset));
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .desktop-agent
   .agent-tab-foot
   > *,
 :where(:root):not([data-ui-room="narrow"])

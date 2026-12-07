@@ -6,6 +6,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { member } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
+import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { threadRead } from "@repo/database/schemas/thread-read";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -28,6 +29,10 @@ const THREAD_REPLY = chatColumnsOf(THREAD_REPLY_TABLE);
 export const THREAD_LATEST_SEQ = sql<number>`(coalesce(max(${THREAD_REPLY.seq}), ${THREAD_ROOT.seq}))::float8`;
 
 export const THREAD_LAST_ACTIVE = sql<Date>`coalesce(max(${THREAD_REPLY.createdAt}), ${THREAD_ROOT.createdAt})`;
+
+const PINNED_MESSAGE_TABLE = alias(inboxMessage, "pinned_message");
+
+const PINNED_MESSAGE = chatColumnsOf(PINNED_MESSAGE_TABLE);
 
 const READ_THROUGH = outerJoined(threadRead.readThrough);
 
@@ -89,11 +94,7 @@ export interface ThreadsNarrowed {
   readonly unreadOnly?: boolean;
 }
 
-export function threadsMemberIsIn(
-  userId: string,
-  selection: SelectedFields,
-  { workspaceId, before, unreadOnly = false }: ThreadsNarrowed = {},
-) {
+function threadsReadBy(userId: string, selection: SelectedFields, narrowed: SQL | undefined) {
   return queryBuilder
     .select(selection)
     .from(THREAD_ROOT_TABLE)
@@ -124,7 +125,7 @@ export function threadsMemberIsIn(
         isNull(THREAD_ROOT.threadRoot),
         eq(agentTable.kind, AGENT_KIND.MANAGER),
         agentVisibleTo(userId),
-        workspaceId === undefined ? undefined : eq(agentTable.organizationId, workspaceId),
+        narrowed,
       ),
     )
     .groupBy(
@@ -137,10 +138,51 @@ export function threadsMemberIsIn(
       threadRead.remindAt,
       threadRead.remindThrough,
       threadRead.remindMessageId,
-    )
-    .having(
-      and(IS_THREAD, memberIsIn(userId), before, unreadOnly ? threadUnreadFor(userId) : undefined),
+      threadRead.doneThrough,
     );
+}
+
+export function threadsMemberIsIn(
+  userId: string,
+  selection: SelectedFields,
+  { workspaceId, before, unreadOnly = false }: ThreadsNarrowed = {},
+) {
+  return threadsReadBy(
+    userId,
+    selection,
+    workspaceId === undefined ? undefined : eq(agentTable.organizationId, workspaceId),
+  ).having(
+    and(IS_THREAD, memberIsIn(userId), before, unreadOnly ? threadUnreadFor(userId) : undefined),
+  );
+}
+
+function pinsOfThread(selection: SelectedFields) {
+  return queryBuilder
+    .select(selection)
+    .from(managerChatPin)
+    .innerJoin(
+      PINNED_MESSAGE_TABLE,
+      and(
+        eq(PINNED_MESSAGE.agentId, managerChatPin.agentId),
+        eq(PINNED_MESSAGE.id, managerChatPin.messageId),
+      ),
+    )
+    .where(
+      and(
+        eq(managerChatPin.agentId, THREAD_ROOT.agentId),
+        sql`coalesce(${PINNED_MESSAGE.threadRoot}, ${PINNED_MESSAGE.id}) = ${THREAD_ROOT.id}`,
+      ),
+    );
+}
+
+export const THREAD_PINNED_AT = sql<Date>`(${pinsOfThread({ pinnedAt: sql`max(${managerChatPin.pinnedAt})` })})`;
+
+export function threadsPinnedOn(userId: string, agentId: string, selection: SelectedFields) {
+  return threadsReadBy(
+    userId,
+    selection,
+    and(eq(THREAD_ROOT.agentId, agentId), exists(pinsOfThread({ one: sql`1` }))),
+  );
 }
 
 const findUnreadThreads = SqlSchema.findAll({

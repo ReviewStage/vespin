@@ -1,5 +1,5 @@
 import { CHAT_ASK_QUIET, type ChatAskQuietShown } from "@repo/features/manager-chat-ask";
-import { AskEventLines, ResolveSummary, WithdrawSummary } from "@repo/ui";
+import { AskEventLines } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -24,12 +24,6 @@ const CLOSED: ChatAskQuietShown = {
 function AnswerSummaries(): React.JSX.Element {
   return (
     <>
-      <CatalogSection id="answer-summary-resolved" title="Resolved without an answer">
-        <ResolveSummary />
-      </CatalogSection>
-      <CatalogSection id="answer-summary-withdrew" title="An agent's withdraw, above its reason">
-        <WithdrawSummary />
-      </CatalogSection>
       <CatalogSection id="answer-summary-events" title="Quiet ask events, a run folded">
         <AskEventLines lines={[WITHDRAWN, CLOSED]} />
       </CatalogSection>

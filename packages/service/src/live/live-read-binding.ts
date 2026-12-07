@@ -214,6 +214,10 @@ interface LiveReadAnswering<Read extends AnyLiveRead> {
     params: LiveReadParams<Read>,
     query: LiveReadQuery,
   ): Effect.Effect<void, HostedRefusal, WebServices>;
+  admitBeside?(
+    params: LiveReadParams<Read>,
+    query: LiveReadQuery,
+  ): Effect.Effect<void, HostedRefusal, WebServices>;
   serve?(
     params: Omit<LiveReadParams<Read>, keyof ServedParams<Read>>,
     query: LiveReadQuery,
@@ -358,6 +362,9 @@ export function bindLiveRead<
   ) {
     throw new Error(`the live read ${read.name} names a param its delta answers are asked by`);
   }
+
+  if (binding.admit !== undefined && binding.admitBeside !== undefined)
+    throw new Error(`the live read ${read.name} admits both before and beside its parts`);
 
   const served = Object.values(read.params).includes(LIVE_PARAM.SERVED);
 

@@ -30,6 +30,7 @@ import {
   MACHINE_COMMAND_FOLLOWS,
   machineCommandActsContract,
 } from "./machine-commands.js";
+import { POOL_FOLLOWS, poolActsContract } from "./pool-rows.js";
 import { PORT_FORWARD_ACTS, portForwardActsContract } from "./port-forwards.js";
 import {
   PULL_REQUEST_ACTS,
@@ -99,6 +100,7 @@ export {
   type MacShellActKind,
   PLATFORM_PORT_ACT_KIND,
   type PlatformPortActKind,
+  POOL_ACT_KIND,
   type PortActKind,
   PULL_REQUEST_ACT_KIND,
   SETTINGS_ACT_KIND,
@@ -132,6 +134,8 @@ export {
   MACHINE_COMMAND_FOLLOWS,
   type MacApp,
 } from "./machine-commands.js";
+
+export { POOL_FOLLOWS } from "./pool-rows.js";
 
 export { PORT_FORWARD_ACTS } from "./port-forwards.js";
 
@@ -173,6 +177,7 @@ type HostActs = typeof ACCOUNT_ACTS &
   typeof INTEGRATION_FOLLOWS &
   typeof MACHINE_COMMAND_ACTS &
   typeof MACHINE_COMMAND_FOLLOWS &
+  typeof POOL_FOLLOWS &
   typeof PORT_FORWARD_ACTS &
   typeof PULL_REQUEST_ACTS &
   typeof PULL_REQUEST_FOLLOWS &
@@ -200,6 +205,7 @@ export const HOST_ACTS: HostActs = {
   ...INTEGRATION_FOLLOWS,
   ...MACHINE_COMMAND_ACTS,
   ...MACHINE_COMMAND_FOLLOWS,
+  ...POOL_FOLLOWS,
   ...PORT_FORWARD_ACTS,
   ...PULL_REQUEST_ACTS,
   ...PULL_REQUEST_FOLLOWS,
@@ -227,6 +233,7 @@ export const actContract = {
   ...macResourcesActsContract,
   ...macShellActsContract,
   ...macTerminalActsContract,
+  ...poolActsContract,
   ...portForwardActsContract,
   ...pullRequestActsContract,
   ...settingsActsContract,

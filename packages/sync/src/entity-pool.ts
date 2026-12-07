@@ -218,7 +218,7 @@ export interface OutboxStore {
 }
 
 export interface CollectionsStore {
-  readonly keep: (stored: StoredKind) => KeepCollection;
+  readonly keep: (stored: StoredKind) => KeepCollection | undefined;
   readonly scope: Scope.Scope;
 }
 
@@ -1483,12 +1483,13 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
     const placeOf = (stored: StoredKind | undefined): KindPlace => {
       const collections = stored === undefined ? undefined : options?.store?.collections?.();
+      const keep = stored === undefined ? undefined : collections?.keep(stored);
 
-      if (stored === undefined || collections === undefined) return { kinds: memoryKinds, scope };
+      if (collections === undefined || keep === undefined) return { kinds: memoryKinds, scope };
       const kinds = storedKinds.get(collections) ?? new Map<object, unknown>();
       storedKinds.set(collections, kinds);
 
-      return { kinds, scope: collections.scope, keep: collections.keep(stored) };
+      return { kinds, scope: collections.scope, keep };
     };
 
     const rowsOf = <Row extends object, Change>(

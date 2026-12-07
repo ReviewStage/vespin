@@ -27,6 +27,7 @@ import {
 import { readTaskWorkspace } from "@repo/database/models/task-store";
 import {
   clearThreadReminder,
+  markThreadDone,
   markThreadRead,
   markThreadSeen,
   markThreadUnread,
@@ -45,6 +46,7 @@ import {
   type AgentPullRequest,
   type AgentReadRequest,
   type AgentSummary,
+  type AgentThreadDoneAnswer,
   type AgentThreadRemindAnswer,
 } from "@repo/features/agent-wire";
 import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract";
@@ -295,6 +297,26 @@ const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
         );
 
   return { thread: root, remindAt: until, ...(txid === undefined ? undefined : { txid }) };
+});
+
+const doneThread = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agentId: string,
+  root: string,
+  done: boolean,
+): Effect.fn.Return<AgentThreadDoneAnswer, HostedRefusal, DatabaseServices> {
+  const messages = yield* reachedThread(userId, agentId, root);
+  const through = done ? Math.max(...messages.map((each) => each.createdAt.getTime())) : null;
+
+  const txid = yield* hostedStoreOrUnavailable(
+    markThreadDone(
+      userId,
+      managerThread(agentId, root),
+      through === null ? null : new Date(through),
+    ),
+  );
+
+  return { thread: root, doneThrough: through, ...(txid === undefined ? undefined : { txid }) };
 });
 
 const reachedSession = (userId: string, id: string) =>
@@ -645,6 +667,14 @@ export function agentsProcedures(
         input.body.until,
         input.body.messageId ?? null,
       );
+    }),
+    doneThread: signedIn.doneThread.use(writeReceiptMiddleware).effect(function* ({
+      input,
+      context,
+    }) {
+      const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
+
+      return yield* doneThread(userId, agent.id, input.params.thread, input.body.done);
     }),
     delete: signedIn.delete.effect(function* ({ input, context }) {
       return yield* deletedAgent(writer, context.userId, input.id);

@@ -68,11 +68,19 @@ import {
   chatAskOf,
   chatAsksByMessage,
   chatLineAnswer,
+  chatLineSettled,
   chatThreadAsk,
   chatThreadLinesWithQuiet,
+  SETTLED_SAID,
+  type SettledSaid,
 } from "@repo/features/manager-chat-ask";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import { type ChatRunMark, chatRunOpens, inboxRunMark } from "@repo/features/manager-chat-view";
+import { isChatPinned, MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import {
+  CHAT_PINS_TAB_WORDS,
+  type ChatRunMark,
+  chatRunOpens,
+  inboxRunMark,
+} from "@repo/features/manager-chat-view";
 import {
   MANAGER_THREAD_REPLIES_SHOWN,
   type ManagerThreadMessage,
@@ -97,6 +105,7 @@ import { readFailedWords, readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
+  BUTTON_SIZE,
   ChannelMessage,
   EmptyState,
   ERROR_STATE_PLACEMENT,
@@ -107,6 +116,7 @@ import {
   type FeedCardStanding,
   GROUP_LOOK,
   GroupHeader,
+  IconButton,
   joinRefs,
   type KeptPlace,
   NEW_ITEMS_TOWARD,
@@ -120,6 +130,7 @@ import {
   STATUS_TONE,
   TEXT_BUTTON_TONE,
   TextButton,
+  Tooltip,
   useChangedAround,
   useMinute,
   useNearView,
@@ -132,6 +143,7 @@ import {
   ConversationLanding,
   ConversationScrollButton,
 } from "@repo/ui/conversation";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import {
   type InboxThreadStripTab,
@@ -220,6 +232,7 @@ import {
   ManagerAsksProvider,
   useMessageResolve,
 } from "./manager-chat-ask.js";
+import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import { ManagerThreadBox, ManagerThreadTab, type ThreadOpening } from "./manager-chat-tab.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
@@ -638,6 +651,7 @@ function ItemMessage({
   onMarkUnread,
   reminding,
   continues,
+  settled,
 }: {
   item: InboxItem;
   line: ItemLine;
@@ -650,6 +664,7 @@ function ItemMessage({
   onMarkUnread: () => void;
   reminding: (messageId: string) => MessageReminding;
   continues: boolean;
+  settled: SettledSaid | undefined;
 }): ReactNode {
   if (line.kind !== ITEM_LINE.HELD) {
     const held: HeldReply =
@@ -678,6 +693,7 @@ function ItemMessage({
       onView={onView}
       onMarkUnread={onMarkUnread}
       continues={continues}
+      settled={settled}
       {...reminding(line.message.id)}
     />
   );
@@ -1033,7 +1049,14 @@ function TaskThreadBody({
     (each) => each.id === row.id,
   );
 
-  const item = newerItem(held, whole);
+  const sentOn = inbox?.sentOn;
+
+  const item = useMemo(() => {
+    const picked = newerItem(held, whole);
+
+    return picked === undefined || sentOn === undefined ? picked : sentOn(picked);
+  }, [held, whole, sentOn]);
+
   const [earlierOpen, openEarlier] = useEarlierOpen(row.id, allReplies);
   const scope = useRef<HTMLDivElement>(null);
   const markUnread = () => void marks.onMark(row, true);
@@ -1076,17 +1099,29 @@ function TaskThreadBody({
     return after;
   }, [resolves, drawnThread]);
 
+  const withdrawNotes = useMemo(
+    () =>
+      new Set(
+        (quiet ?? []).flatMap(({ note }) =>
+          note !== undefined && drawnThread.some((each) => each.id === note.id) ? [note.id] : [],
+        ),
+      ),
+    [quiet, drawnThread],
+  );
+
   const quietAfter = useMemo(() => {
     const after = new Map<string, ChatAskQuiet[]>();
 
     for (const event of quiet ?? []) {
+      if (event.note !== undefined && withdrawNotes.has(event.note.id)) continue;
+
       const stands = drawnThread.findLast((each) => each.createdAt <= event.at) ?? drawnThread[0];
 
       if (stands !== undefined) after.set(stands.id, [...(after.get(stands.id) ?? []), event]);
     }
 
     return after;
-  }, [quiet, drawnThread]);
+  }, [quiet, drawnThread, withdrawNotes]);
 
   const [root, ...replies] = drawnThread;
   const latest = useShownReplies(row.id, item !== undefined && boxed, replies, false);
@@ -1154,7 +1189,9 @@ function TaskThreadBody({
   };
 
   const afterwards = (each: InboxMessage) =>
-    resolvedAfter.has(each.id) || quietAfter.has(each.id) ? [RUN_BREAK] : [];
+    resolvedAfter.has(each.id) || quietAfter.has(each.id) || withdrawNotes.has(each.id)
+      ? [RUN_BREAK]
+      : [];
 
   const continuing = continuingKeys([
     ...(root === undefined
@@ -1191,6 +1228,11 @@ function TaskThreadBody({
         onView={onView}
         onMarkUnread={markUnread}
         continues={continuing.has(key)}
+        settled={
+          line.kind === ITEM_LINE.HELD && withdrawNotes.has(line.message.id)
+            ? SETTLED_SAID.WITHDREW
+            : undefined
+        }
         reminding={(messageId) =>
           withHeld(
             messageReminding(messageId, standing, remindOn, onRemoveDue),
@@ -1411,6 +1453,7 @@ function ThreadMessageLine({
   models,
   readerId,
   react,
+  pin,
   onOpenManager,
   onView,
   onMarkUnread,
@@ -1427,6 +1470,7 @@ function ThreadMessageLine({
   models: AgentsControl["models"];
   readerId: string | undefined;
   react: ChatReact;
+  pin: ChatPin;
   onOpenManager: () => void;
   onView: () => void;
   onMarkUnread: () => void;
@@ -1443,6 +1487,7 @@ function ThreadMessageLine({
   const actions = useChatMessageActions({
     message,
     react,
+    pin,
     onThread: onView,
     link: { kind: LINK_DESTINATION.MESSAGE, agentId: thread.agentId, messageId: message.id },
     onMarkUnread,
@@ -1617,14 +1662,20 @@ export function FeedManagerThreadTab({
   );
 }
 
+interface CardPinned {
+  readonly onUnpin: () => void;
+}
+
 function ManagerThreadCard({
   entry,
   doors,
   near,
+  pinned,
 }: {
   entry: FeedManagerThread<InboxAnyHolder, InboxRow>;
   doors: CardDoors;
   near: boolean;
+  pinned?: CardPinned | undefined;
 }): React.JSX.Element {
   const { tasks, agents, acts, onViewThread } = doors;
   const readerId = tasks.me;
@@ -1640,7 +1691,14 @@ function ManagerThreadCard({
 
   const kept = useShownReplies(entry.key, near, read.replies, true);
   const newest = new Map([...read.askedEarlier, ...read.replies].map((reply) => [reply.id, reply]));
-  const shown = kept.map((reply) => newest.get(reply.id) ?? reply);
+  const keptIds = new Set(kept.map((reply) => reply.id));
+
+  const pinnedEarlier =
+    pinned === undefined
+      ? []
+      : read.replies.filter((reply) => isChatPinned(reply) && !keptIds.has(reply.id));
+
+  const shown = [...pinnedEarlier, ...kept].map((reply) => newest.get(reply.id) ?? reply);
   const shownIds = new Set(shown.map((reply) => reply.id));
 
   const thread: ManagerThreadView = {
@@ -1657,6 +1715,7 @@ function ManagerThreadCard({
   const scope = useRef<HTMLDivElement>(null);
   const pictures = useAgentPictureDoor(thread.agentId);
   const react = useChatReact(thread.agentId);
+  const pin = useChatPin(thread.agentId);
 
   const drafted: ItemDrafted =
     asks === undefined ? undefined : (item) => holdsDraft(asks.inbox.draftOf(item));
@@ -1749,6 +1808,7 @@ function ManagerThreadCard({
       models={agents.models}
       readerId={readerId}
       react={react}
+      pin={pin}
       onOpenManager={openManager}
       onView={viewThread}
       onMarkUnread={() => markUnreadFrom(message)}
@@ -1764,13 +1824,13 @@ function ManagerThreadCard({
     cardLines.flatMap((each) => {
       if (each.kind !== CHAT_THREAD_LINE.CHAT) return [RUN_BREAK];
       const at = replyAt.get(each.message.id);
+      const broken = (at === 0 && earlier > 0) || (at !== undefined && at === newAt);
 
-      const broken =
-        (at === 0 && earlier > 0) ||
-        (at !== undefined && at === newAt) ||
-        each.withdraw !== undefined;
-
-      return [...(broken ? [RUN_BREAK] : []), { key: each.message.id, mark: each.message }];
+      return [
+        ...(broken ? [RUN_BREAK] : []),
+        { key: each.message.id, mark: each.message },
+        ...(chatLineSettled(each) === undefined ? [] : [RUN_BREAK]),
+      ];
     }),
   );
 
@@ -1852,6 +1912,18 @@ function ManagerThreadCard({
       reminder={feedReminderMark(entry, onRemoveDue)}
       standing={handling.standing}
       fold={handling.fold}
+      actions={
+        pinned === undefined ? undefined : (
+          <Tooltip label={CHAT_PINS_TAB_WORDS.UNPIN}>
+            <IconButton
+              icon={<GLYPH.UNPIN />}
+              label={CHAT_PINS_TAB_WORDS.UNPIN}
+              size={BUTTON_SIZE.COMPACT}
+              onClick={pinned.onUnpin}
+            />
+          </Tooltip>
+        )
+      }
     >
       <CardOptionKeys current={current}>
         {manager === undefined ? (
@@ -3068,5 +3140,71 @@ export function ManagerInboxFeed({
       keysAside={keysAside}
       onFeedKeys={onFeedKeys}
     />
+  );
+}
+
+const NO_FAILED_AGENTS: readonly ListedAgent[] = [];
+
+export function PinnedThreadCards({
+  tasks,
+  agents,
+  inbox,
+  holder,
+  managerId,
+  workspaceId,
+  threads,
+}: {
+  tasks: TasksControl;
+  agents: AgentsControl;
+  inbox: Pick<HeldTaskInboxControl, "board">;
+  holder: InboxAnyHolder;
+  managerId: string;
+  workspaceId: string;
+  threads: readonly ManagerThreadView[];
+}): React.JSX.Element {
+  const readerId = tasks.me;
+  const now = useMinute();
+  const marks = useInboxReadMarks({ workspaceId, readerId });
+  const acts = useFeedActs(marks);
+  const resolve = useInboxResolver();
+  const pin = useChatPin(managerId);
+  const groups = useManagerFeedGroups(holder, inbox.board.open, inbox.board.settled);
+
+  const entries = useMemo(
+    () =>
+      inboxFeedEntries({
+        groups,
+        threads,
+        agents: NO_FAILED_AGENTS,
+        readerId,
+        now,
+        managerId,
+      }).filter((entry) => entry.kind === FEED_ENTRY.MANAGER_THREAD),
+    [groups, threads, readerId, now, managerId],
+  );
+
+  const doors: CardDoors = useMemo(
+    () => ({ tasks, agents, acts, resolve, onViewThread: undefined }),
+    [tasks, agents, acts, resolve],
+  );
+
+  const unpinAll = (thread: ManagerThreadView) => {
+    for (const message of [thread.root, ...thread.askedEarlier, ...thread.replies]) {
+      if (isChatPinned(message)) pin(message.id, false);
+    }
+  };
+
+  return (
+    <FeedCards>
+      {entries.map((entry) => (
+        <ManagerThreadCard
+          key={entry.key}
+          entry={entry}
+          doors={doors}
+          near
+          pinned={{ onUnpin: () => unpinAll(entry.thread) }}
+        />
+      ))}
+    </FeedCards>
   );
 }

@@ -28,6 +28,7 @@ import {
   makeBrowserOfflineTransport,
   makeFetchTransport,
   startBrowserTracingPageLoadSpan,
+  startInactiveSpan,
   startNewTrace,
   startSpan,
   withStreamedSpan,
@@ -43,6 +44,7 @@ const ROUTE_SOURCE = "sentry.segment.name.source";
 const SPAN_ORIGIN = "sentry.origin";
 const ROUTE = "route";
 const PAGELOAD_ORIGIN = "auto.pageload.browser";
+const PANEL_SPAN_OP = "ui.panel";
 
 function routeName(pathname: string): string {
   const link = readLink(`${LINK_ORIGIN}${pathname}`);
@@ -116,5 +118,16 @@ export function initWebSentry(build: WebSentryBuild, queryClient: QueryClient): 
     reportShownFailure: (report) =>
       sendShownFailure({ captureException, logger, getActiveSpan, getCurrentScope }, report),
     traceSend: sentrySendTracer({ startNewTrace, startSpan, getTraceData }),
+    recordSpan: (span) => {
+      startNewTrace(() => {
+        startInactiveSpan({
+          name: span.name,
+          op: PANEL_SPAN_OP,
+          startTime: new Date(span.startedAt),
+          parentSpan: null,
+          attributes: span.attributes(),
+        }).end(new Date(span.endedAt));
+      });
+    },
   };
 }

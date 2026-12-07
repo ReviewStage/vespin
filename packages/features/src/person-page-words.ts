@@ -7,6 +7,8 @@ export const PERSON_PAGE_WORDS = {
   MANAGERS: "Managers",
   AUTOMATIONS: "Automations",
   MACHINES: "Machines",
+  USAGE: "Usage",
+  OPEN_USAGE: "Open in Settings",
   FORMER: "Former member",
   OUTSIDE: "Not in this workspace",
   COPY_EMAIL: "Copy email",
@@ -19,6 +21,7 @@ export const PERSON_SECTION_WORDS = {
   ASSIGNED: { YOURS: "Assigned to you", THEIRS: "Assigned" },
   CREATED: { YOURS: "Created by you", THEIRS: "Created" },
   SHOW_TASKS: { YOURS: "Show my tasks in the sidebar", THEIRS: "Show their tasks in the sidebar" },
+  USAGE_WHOSE: { YOURS: "Your", THEIRS: "Their" },
   NOTHING: { YOURS: "Nothing of yours here yet.", THEIRS: "Nothing of theirs here yet." },
   UNREAD: { YOURS: "Your profile could not be read.", THEIRS: "Their profile could not be read." },
   AUTOMATIONS_UNREAD: {

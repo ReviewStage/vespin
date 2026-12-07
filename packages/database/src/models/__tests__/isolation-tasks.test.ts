@@ -145,6 +145,25 @@ it.layer(getTestDB())(
       });
       describe("a task made under an id its maker chose", () => {
         it.effect(
+          "a start under the id of a teammate's task is refused, while its maker's own retry answers the task it made",
+          () =>
+            Effect.gen(function* () {
+              const { dean, charles, taskId, workspace } = yield* openSharedTask;
+
+              const refused = yield* Effect.flip(
+                createTaskCommittedOnce(charles, { id: taskId, organizationId: workspace }),
+              );
+
+              const retried = yield* createTaskCommittedOnce(dean, {
+                id: taskId,
+                organizationId: workspace,
+              });
+
+              assert.deepEqual(refused, new TaskIdTaken());
+              assert.deepEqual([retried.task.task.id, retried.made], [taskId, false]);
+            }),
+        );
+        it.effect(
           "a start under the id of another account's task is refused carrying nothing of it, and writes nothing",
           () =>
             Effect.gen(function* () {

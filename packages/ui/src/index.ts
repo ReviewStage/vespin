@@ -12,8 +12,6 @@ export * from "./components/anchored-popover/press-away.js";
 
 export * from "./components/announcer/announcer.js";
 
-export * from "./components/answer-summary/answer-summary.js";
-
 export * from "./components/answer-summary/ask-event-lines.js";
 
 export * from "./components/app-ask/app-ask.js";
@@ -243,6 +241,8 @@ export * from "./components/list-row/list-row.js";
 export * from "./components/list-row/list-row-hint.js";
 
 export * from "./components/mac-app-card/mac-app-card.js";
+
+export * from "./components/mac-download-link/mac-download-link.js";
 
 export * from "./components/mark-strip/mark-strip.js";
 

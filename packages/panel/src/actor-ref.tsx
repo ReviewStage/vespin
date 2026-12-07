@@ -534,7 +534,7 @@ export function AssigneeFaceMark({
   );
 }
 
-export function AssigneeFaceHeard({ face }: { face: AssigneeFace }): React.JSX.Element {
+function AssigneeFaceHeard({ face }: { face: AssigneeFace }): React.JSX.Element {
   return face.assignee === undefined ? (
     <UnassignedHeard />
   ) : (

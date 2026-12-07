@@ -33,6 +33,7 @@ import {
   type InboxAnyHolder,
   type InboxDecideAsk,
   type InboxEventNames,
+  type InboxThreadEventShown,
   type InboxThreadMessage,
   inboxActivity,
   inboxThreadMessages,
@@ -54,10 +55,12 @@ import {
   chatAnswerShown,
   chatAskMessage,
   chatLineAnswer,
+  chatLineSettled,
   chatResolveShown,
   chatThreadAsk,
   chatThreadLines,
-  RESOLVE_SHOWN,
+  inboxNoteSaid,
+  SETTLED_SAID,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
 import {
@@ -98,6 +101,7 @@ import {
   type RowAction,
   THREAD_MEDIA,
   type ThreadDrawing,
+  type ThreadEvent,
   type ThreadMedia,
   type ThreadMessage,
 } from "@repo/ui-native";
@@ -440,17 +444,31 @@ function itemCardMessages(
   );
 }
 
+function eventWithFace(
+  event: InboxThreadEventShown,
+  pictureOf: (userId: string) => string | undefined,
+): ThreadEvent {
+  return {
+    ...event,
+    who: {
+      ...event.who,
+      picture: event.who.id === undefined ? undefined : pictureOf(event.who.id),
+    },
+  };
+}
+
 function withResolveLines<Message extends ThreadMessage>(
   messages: readonly Message[],
   resolves: readonly ChatAskResolve[],
   names: InboxEventNames,
+  pictureOf: (userId: string) => string | undefined,
 ): readonly Message[] {
   if (resolves.length === 0) return messages;
 
   return messages.map((message, index) => {
     const after = resolves.flatMap((resolve) =>
       messages.findLastIndex((each) => each.at <= resolve.at) === index
-        ? [chatResolveShown(resolve, names)]
+        ? [eventWithFace(chatResolveShown(resolve, names), pictureOf)]
         : [],
     );
 
@@ -549,6 +567,8 @@ function TaskThreadCard({
 
   const memberOf = useMemberFaces(holderWorkspaceId(holder));
 
+  const noteSaid = useMemo(() => inboxNoteSaid({ ...item, thread: item.digest.tail }), [item]);
+
   const messages = useMemo(
     () =>
       withResolveLines(
@@ -562,12 +582,16 @@ function TaskThreadCard({
             files,
             openElsewhere: () => openThreadOnWeb({ taskId: task?.id, itemId: item.id }),
           },
-        }),
-        chatThreadAsk(item, item.digest.tail).resolves,
+        }).map((message) => ({ ...message, settles: noteSaid.get(message.id) })),
+        chatThreadAsk(item, item.digest.tail).resolves.filter(
+          (resolve) => resolve.note === undefined,
+        ),
         { agentName, readerId, memberName: (userId) => memberOf(userId)?.name },
+        (userId) => memberOf(userId)?.picture,
       ),
     [
       memberOf,
+      noteSaid,
       readerId,
       item,
       entry.dueAt,
@@ -1026,8 +1050,13 @@ function ManagerThreadCard({
     const answer =
       line.kind === CHAT_THREAD_LINE.CHAT
         ? chatAnswerShown({ ...chatLineAnswer(line), message: line.message })
-        : line.kind === CHAT_THREAD_LINE.RESOLVED && line.resolve.note !== undefined
-          ? RESOLVE_SHOWN
+        : undefined;
+
+    const settles =
+      line.kind === CHAT_THREAD_LINE.CHAT
+        ? chatLineSettled(line)
+        : line.kind === CHAT_THREAD_LINE.RESOLVED
+          ? SETTLED_SAID.RESOLVED
           : undefined;
 
     return drawn === undefined
@@ -1036,6 +1065,7 @@ function ManagerThreadCard({
           {
             ...drawn,
             ...answer,
+            settles,
             held: held ?? drawn.held,
             own: ownMessage(drawn, readerId),
             reminded,
@@ -1051,6 +1081,7 @@ function ManagerThreadCard({
         : [],
     ),
     { agentName: name, readerId, memberName: (userId) => memberOf(userId)?.name },
+    (userId) => memberOf(userId)?.picture,
   );
 
   const sending = going.map((sent) => {

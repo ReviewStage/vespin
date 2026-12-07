@@ -1089,6 +1089,48 @@ it.layer(getTestDB())("the automation routes", (it) => {
   );
 
   it.effect(
+    "an automation made under an id its creator chose answers its creator's retry with that automation, and refuses a teammate who can read it as taken",
+    () =>
+      Effect.gen(function* () {
+        const { owner, task } = yield* openAccounts;
+        const member = yield* openGithubUser();
+        yield* connectAgentApiKeys(member);
+        yield* joinWorkspace(task.workspaceId, member, WORKSPACE_ROLE.MEMBER);
+
+        const { ask } = yield* standing(
+          new Map([
+            [`Bearer ${owner}`, owner],
+            [`Bearer ${member}`, member],
+          ]),
+        );
+
+        const id = randomUUID();
+
+        const make = (by: string) =>
+          ask(HOSTED_SERVICE_PATH.AUTOMATIONS, by, {
+            method: "POST",
+            body: { ...weekdays(task.workspaceId), id, scope: AUTOMATION_SCOPE.WORKSPACE },
+          });
+
+        const made = yield* make(owner);
+        const retried = yield* make(owner);
+        const taken = yield* make(member);
+
+        assert.deepEqual(
+          [made, retried].map(
+            (answer) =>
+              readAnswer(automationAnswerSchema, HOSTED_HTTP_STATUS.CREATED, answer).automation.id,
+          ),
+          [id, id],
+        );
+        assert.deepEqual(
+          [taken.status, taken.body],
+          [HOSTED_HTTP_STATUS.CONFLICT, { error: HOSTED_API_ERROR.ID_TAKEN }],
+        );
+      }),
+  );
+
+  it.effect(
     "an unsigned caller is refused as unauthenticated before its input is read, a filter named twice is refused as invalid, and a body past its bound is refused as too large, each as the old group answered it",
     () =>
       Effect.gen(function* () {

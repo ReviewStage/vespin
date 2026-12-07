@@ -53,6 +53,7 @@ import {
 } from "../events/server-events.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { workspaceRepository } from "../github/workspace-repository.js";
+import { ownRowOfClientId } from "../http/client-id.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -437,16 +438,25 @@ export const createAutomationAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   const cadence = yield* AutomationCadence;
 
   if (Option.isNone(created)) {
-    const standing =
-      id === undefined
-        ? Option.none()
-        : yield* hostedStoreOrUnavailable(readAutomation(userId, id));
+    if (id === undefined) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-    if (Option.isNone(standing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-    yield* cadenceOrUnavailable(cadence.keep(standing.value));
+    const held = yield* ownRowOfClientId(
+      hostedStoreOrUnavailable(readAutomation(userId, id)),
+      (automation) => automation.userId === userId,
+    );
+
+    if (Option.isNone(held)) {
+      const member = yield* hostedStoreOrUnavailable(
+        isWorkspaceMember(userId, standing.organizationId),
+      );
+
+      return yield* Effect.fail(member ? HOSTED_REFUSAL.ID_TAKEN : HOSTED_REFUSAL.NOT_FOUND);
+    }
+
+    yield* cadenceOrUnavailable(cadence.keep(held.value));
 
     return {
-      automation: yield* summaryOf(userId, standing.value),
+      automation: yield* summaryOf(userId, held.value),
       webhookSecret: undefined,
       txid: undefined,
     };

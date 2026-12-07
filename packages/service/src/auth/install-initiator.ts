@@ -20,20 +20,31 @@ export const INTEGRATION_REFUSED_LANDING = {
   expired: INTEGRATION_LANDING_STATUS.EXPIRED,
 } as const satisfies RefusedLanding<IntegrationLandingStatus>;
 
-export function signedInAs(
+export function browserAccount(
   seams: InstallCallbackSeams,
   request: Request,
-  userId: string,
 ): Effect.Effect<Option.Option<string>> {
   const credential = sessionCredential(request.headers);
 
   if (credential === undefined) return Effect.succeedNone;
 
-  return seams.resolveSessionUserId(new Request(request.url, { headers: credential })).pipe(
-    Effect.map(Option.filter((signedIn) => signedIn === userId)),
-    Effect.catch((failure) =>
-      Effect.as(Effect.logWarning("the auth service read no session", failure), Option.none()),
-    ),
+  return seams
+    .resolveSessionUserId(new Request(request.url, { headers: credential }))
+    .pipe(
+      Effect.catch((failure) =>
+        Effect.as(Effect.logWarning("the auth service read no session", failure), Option.none()),
+      ),
+    );
+}
+
+export function signedInAs(
+  seams: InstallCallbackSeams,
+  request: Request,
+  userId: string,
+): Effect.Effect<Option.Option<string>> {
+  return Effect.map(
+    browserAccount(seams, request),
+    Option.filter((signedIn) => signedIn === userId),
   );
 }
 

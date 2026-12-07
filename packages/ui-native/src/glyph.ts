@@ -228,7 +228,6 @@ export const GLYPH = {
   NEW_ISSUE: lucide(LUCIDE_SYMBOL.CIRCLE_PLUS),
   INVITE: system("person.badge.plus"),
   UNDO: system("arrow.uturn.backward"),
-  WITHDRAWN: system("arrow.uturn.backward.circle"),
   RETRY: system("arrow.clockwise"),
   RESTORE: system("arrow.counterclockwise"),
   HISTORY: lucide(LUCIDE_SYMBOL.ROTATE_CCW_CLOCK),

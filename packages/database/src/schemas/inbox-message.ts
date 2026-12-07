@@ -31,6 +31,20 @@ import { user } from "./auth.js";
 import { inboxItem } from "./inbox.js";
 import { turns } from "./storage.js";
 
+export interface InboxThreadReplier {
+  readonly kind: ManagerChatAuthor;
+  readonly userId: string | null;
+  readonly name: string;
+  readonly firstAt: number;
+}
+
+export interface InboxThreadSummary {
+  readonly count: number;
+  readonly lastAt: string | null;
+  readonly repliers: readonly InboxThreadReplier[];
+  readonly asked: readonly string[];
+}
+
 export const inboxMessage = pgTable(
   "inbox_message",
   {
@@ -60,10 +74,12 @@ export const inboxMessage = pgTable(
       .default(sql`'[]'::jsonb`),
     threadRoot: text("thread_root"),
     broadcast: boolean("broadcast").notNull().default(false),
+    threadSummary: jsonb("thread_summary").$type<InboxThreadSummary>(),
     turnId: uuid("turn_id").references(() => turns.id, { onDelete: "set null" }),
     lineId: uuid("line_id"),
     createdAt: timestamptz("created_at").notNull(),
     editedAt: timestamptz("edited_at"),
+    growing: boolean("growing").notNull().default(false),
   },
   (table) => [
     index("inbox_message_item_created").on(table.itemId, table.createdAt),

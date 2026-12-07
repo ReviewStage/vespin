@@ -52,6 +52,8 @@ const NAME_CHARACTER = /[A-Za-z0-9-]/u;
 
 const SPACE = /\s/u;
 
+const SENTENCE_PUNCTUATION = /[.,;:!?]/u;
+
 function insideSpan(text: string, at: number): boolean {
   const lineStart = text.lastIndexOf("\n", at - 1) + 1;
   const lineEnd = text.indexOf("\n", at);
@@ -167,7 +169,10 @@ export function skillTokens(text: string, names: ReadonlySet<string>): readonly 
     let end = at + 1;
 
     while (end < text.length && NAME_CHARACTER.test(text[end] ?? "")) end += 1;
-    const next = text[end];
+    let after = end;
+
+    while (after < text.length && SENTENCE_PUNCTUATION.test(text[after] ?? "")) after += 1;
+    const next = text[after];
 
     if (next !== undefined && !SPACE.test(next)) continue;
 

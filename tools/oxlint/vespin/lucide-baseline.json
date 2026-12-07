@@ -9,7 +9,6 @@
   "packages/panel/src/desktop/mobile-bar.tsx": 1,
   "packages/panel/src/desktop/person-page.tsx": 1,
   "packages/panel/src/desktop/sidebar-foot.tsx": 1,
-  "packages/panel/src/desktop/tab-switcher.tsx": 1,
   "packages/panel/src/desktop/tasks-board.tsx": 1,
   "packages/panel/src/desktop/tasks-page.tsx": 1,
   "packages/panel/src/find-in-tab.tsx": 1,

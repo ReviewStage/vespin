@@ -56,3 +56,13 @@ export function sameFailureFacts(
     sameFailureFacts(one.cause, other.cause)
   );
 }
+
+export function refusedFacts(refusal: string, cause: FailureFacts | undefined): FailureFacts {
+  if (cause?._tag === FAILURE_FACT.HOSTED_REFUSED) return cause;
+
+  return {
+    _tag: FAILURE_FACT.HOSTED_REFUSED,
+    refusal,
+    ...(cause === undefined ? undefined : { cause }),
+  };
+}

@@ -618,8 +618,8 @@ export const IN_CONTEXT_SHORTCUTS = {
   },
   [IN_CONTEXT_KEY.WORKSPACE_BY_NUMBER]: {
     label: "Switch to workspace by its number",
-    chord: { key: SHORTCUT_KEY.ONE, control: true, switching: true },
-    through: { key: SHORTCUT_KEY.NINE, control: true, switching: true },
+    chord: { key: SHORTCUT_KEY.ONE },
+    through: { key: SHORTCUT_KEY.NINE },
     capability: HOST_CAPABILITY.DESKTOP_APP,
   },
   [IN_CONTEXT_KEY.VIEWER_PREVIOUS]: {
@@ -1328,7 +1328,7 @@ export const WORKSPACE_CHORDS: readonly ShortcutChord[] = [
   SHORTCUT_KEY.SEVEN,
   SHORTCUT_KEY.EIGHT,
   SHORTCUT_KEY.NINE,
-].map((key) => ({ key, control: true, switching: true }));
+].map((key) => ({ key }));
 
 export function workspaceIndexFor(event: ShortcutKeyPress): number | undefined {
   const index = WORKSPACE_CHORDS.findIndex((chord) => shortcutMatches(chord, event));

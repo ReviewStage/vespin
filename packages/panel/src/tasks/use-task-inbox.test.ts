@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { CALL_FAULT } from "@repo/features";
 import {
+  AGENT_CALL_FAILURE,
   type AgentInboxMessagedView,
   type AgentInboxMessageParams,
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
   INBOX_MESSAGE_AUTHOR,
@@ -13,13 +16,16 @@ import {
   INBOX_WIRE_VERSION,
   type InboxItem,
 } from "@repo/features/inbox-wire";
+import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
 import { useDraftsOwner } from "../composer-drafts.js";
+import { installShownFailureReporter } from "../failure-report.js";
 import { handHostReads } from "../testing/app-state.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { agentsControl } from "../testing/tasks-control.js";
+import { HeldReplies } from "./held-reply.js";
 import { pendingRepliesOn, type TaskInboxControl, useTaskInbox } from "./use-task-inbox.js";
 
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
@@ -137,7 +143,7 @@ async function answeredReply() {
   await settle();
   assert.deepEqual(drawn().at(-1), WORDS, "the reply stands as the service answered it");
 
-  return { reads, drawn, landed };
+  return { reads, drawn, landed, inbox: () => control ?? assert.fail("the card read its inbox") };
 }
 
 test("a reply the service took stays on its thread, once, while the account's feed moves before it holds the reply, as the feed's card reads it", async () => {
@@ -157,6 +163,33 @@ test("a reply the service took stays on its thread, once, while the account's fe
     drawn(),
     [ITEM.thread?.[0]?.text, WORDS],
     "once the feed holds it, it stands once",
+  );
+});
+
+test("a reply the service took stays drawn as sent on its item as another read still carries it without the reply, until the feed holds it", async () => {
+  const { reads, inbox, landed } = await answeredReply();
+
+  const drawnOver = (item: InboxItem) => {
+    const sent = inbox().sentOn(item);
+
+    return {
+      thread: (sent.thread ?? []).map((message) => message.text),
+      sending: pendingRepliesOn(inbox().pendingReplies, sent).map((reply) => reply.text),
+    };
+  };
+
+  assert.deepEqual(
+    drawnOver(ITEM),
+    { thread: [ITEM.thread?.[0]?.text, WORDS], sending: [] },
+    "the reply stands as sent over a read that has yet to hold it",
+  );
+
+  act(() => reads.deliverItems(feedOf(landed)));
+  await settle();
+  assert.deepEqual(
+    drawnOver(ITEM),
+    { thread: [ITEM.thread?.[0]?.text], sending: [] },
+    "once the feed holds it, it is let go of, so no stale read draws it again",
   );
 });
 
@@ -186,3 +219,91 @@ test("a reply the service took is not drawn again on its item once the item left
   await settle();
   assert.deepEqual(drawn(), [later], "the item stands as the feed carries it");
 });
+
+interface Told {
+  readonly issues: unknown[];
+  readonly lines: unknown[];
+}
+
+function recordingSentry(told: Told): ShownFailureSentry {
+  return {
+    captureException: (_error, hint) => {
+      told.issues.push(hint.captureContext.tags["failure.code"]);
+
+      return "";
+    },
+    logger: {
+      warn: (_message, attributes) => told.lines.push(attributes["failure.code"]),
+      error: (_message, attributes) => told.lines.push(attributes["failure.code"]),
+    },
+    getActiveSpan: () => undefined,
+    getCurrentScope: () => ({
+      getPropagationContext: () => ({ traceId: "0af7651916cd43dd8448eb211c80319c" }),
+    }),
+  };
+}
+
+test.each([
+  {
+    on: "a refusal the service named",
+    answer: { failure: AGENT_CALL_FAILURE.NOT_FOUND },
+    code: AGENT_CALL_FAILURE.NOT_FOUND,
+  },
+  {
+    on: "a call the network dropped",
+    answer: {
+      failure: AGENT_CALL_FAILURE.UNANSWERED,
+      cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
+    },
+    code: AGENT_CALL_FAILURE.UNANSWERED,
+  },
+])(
+  "a reply not delivered for $on reports that failure, and opens no issue",
+  async ({ answer, code }) => {
+    handHostReads({ items: feedOf(ITEM) });
+    const told: Told = { issues: [], lines: [] };
+
+    const uninstall = installShownFailureReporter(
+      (report) => sendShownFailure(recordingSentry(told), report),
+      testQueryClientNow(),
+    );
+
+    const agents = agentsControl({
+      agentIds: [AGENT],
+      messageInbox: () => Promise.resolve(answer),
+    });
+
+    let control: TaskInboxControl | undefined;
+
+    function Card() {
+      useDraftsOwner(undefined);
+
+      const inbox = useTaskInbox({
+        taskId: TASK,
+        shown: false,
+        waiting: false,
+        readerId: READER.userId,
+        agents,
+      });
+
+      control = inbox;
+
+      return createElement(HeldReplies, { inbox, item: ITEM, readerId: READER.userId });
+    }
+
+    try {
+      const root = createRoot(document.body.appendChild(document.createElement("div")));
+      roots.push(root);
+      act(() => root.render(withQueryClient(createElement(Card))));
+      await settle();
+
+      act(() => control?.onMessage(ITEM, { ...EMPTY_INBOX_DRAFT, note: WORDS }));
+      await settle();
+    } finally {
+      uninstall();
+    }
+
+    assert.deepEqual(told.lines, [code]);
+    assert.deepEqual(told.issues, []);
+  },
+);

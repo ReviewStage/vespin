@@ -906,7 +906,7 @@ export function webLocalStore({
   locks,
 }: WebLocalStoreSeam): LocalStoreBackendSeam {
   return {
-    keepsCollections: false,
+    keepsInbox: false,
     open: (accountId) =>
       Effect.gen(function* () {
         const name = storeName(accountId);

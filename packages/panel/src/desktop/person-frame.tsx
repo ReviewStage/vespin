@@ -2,6 +2,7 @@ import { type Noun, readingWords } from "@repo/features/words";
 import {
   DetailPage,
   GAP,
+  GROUP_ACTIONS,
   GROUP_HEADING,
   type GroupFold,
   GroupHeader,
@@ -82,6 +83,7 @@ export function PersonSectionFrame({
   tone,
   fold,
   standing,
+  actions,
   children,
 }: {
   label?: string | undefined;
@@ -91,6 +93,7 @@ export function PersonSectionFrame({
   tone?: StatusTone | undefined;
   fold?: GroupFold | undefined;
   standing?: ReactNode;
+  actions?: ReactNode;
   children: ReactNode;
 }): React.JSX.Element {
   return (
@@ -112,6 +115,8 @@ export function PersonSectionFrame({
         }
         fold={fold}
         standing={standing}
+        actions={actions}
+        actionsShown={GROUP_ACTIONS.AT_REST}
       >
         {children}
       </GroupHeader>

@@ -39,6 +39,7 @@ import {
   Activity,
   createContext,
   type RefObject,
+  useCallback,
   useContext,
   useDeferredValue,
   useEffect,
@@ -73,6 +74,7 @@ import type { NavigationHistory, WindowHistory } from "../places/window-history.
 import type { SettingsPanelProps } from "../settings/settings-panel.js";
 import { type HiddenColumns, hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { SignInGate } from "../sign-in-gate.js";
+import { useSteadyDoor } from "../steady-door.js";
 import { useNamedTask, useTaskListRows } from "../task-list-collections.js";
 import { askChiefComposer } from "../tasks/chief-composer.js";
 import { ChipCards, type TaskFocus } from "../tasks/chip-cards.js";
@@ -1008,6 +1010,34 @@ export function ShellPlaces(): React.JSX.Element {
     ? { ...sidebar, collapsed: false, overlay: SIDEBAR_OVERLAY.CLOSED }
     : sidebar;
 
+  const leaveShellFrame = useCallback(
+    (event: React.PointerEvent<HTMLElement>) => leaveFrame(sidebar, event),
+    [sidebar],
+  );
+
+  const chooseWorkspace = useSteadyDoor(tasks.onChooseWorkspace);
+  const { me, signedIn, agentsCarried } = tasks;
+  const { models } = tasks.agents;
+
+  const waitingFor = useMemo(
+    () => ({ me, signedIn, agentsCarried, agents: { models } }),
+    [me, signedIn, agentsCarried, models],
+  );
+
+  const titleLead = useMemo(
+    () => (
+      <PanePin as={PANE_PIN_ELEMENT.DIV} className="title-bar-controls" onPin={keepOverlay}>
+        <SidebarToggle sidebar={sidebar} />
+        {sidebar.collapsed ? (
+          <ReplayUnmask>
+            <OfflineMark />
+          </ReplayUnmask>
+        ) : null}
+      </PanePin>
+    ),
+    [keepOverlay, sidebar],
+  );
+
   return (
     <div
       ref={shellRef}
@@ -1021,7 +1051,13 @@ export function ShellPlaces(): React.JSX.Element {
       <ComposerPoolProvider>
         <ShellMarks hold={marks.hold}>
           {room === SHELL_ROOM.NARROW ? null : (
-            <WorkspaceColumn tasks={tasks} onPointerLeave={(event) => leaveFrame(sidebar, event)} />
+            <WorkspaceColumn
+              workspaces={tasks.workspaces}
+              listed={tasks.workspace?.id}
+              waitingFor={waitingFor}
+              onChooseWorkspace={chooseWorkspace}
+              onPointerLeave={leaveShellFrame}
+            />
           )}
           <DesktopSidebar
             sidebar={placed}
@@ -1084,22 +1120,10 @@ export function ShellPlaces(): React.JSX.Element {
           ) : (
             <WindowTitleBar
               history={history}
-              workspaceName={tasks.workspace?.name}
-              onPointerLeave={(event) => leaveFrame(sidebar, event)}
-              lead={
-                <PanePin
-                  as={PANE_PIN_ELEMENT.DIV}
-                  className="title-bar-controls"
-                  onPin={keepOverlay}
-                >
-                  <SidebarToggle sidebar={sidebar} />
-                  {sidebar.collapsed ? (
-                    <ReplayUnmask>
-                      <OfflineMark />
-                    </ReplayUnmask>
-                  ) : null}
-                </PanePin>
-              }
+              workspace={tasks.workspace}
+              me={tasks.me}
+              onPointerLeave={leaveShellFrame}
+              lead={titleLead}
             />
           )}
           {panelToggle && room === SHELL_ROOM.NARROW ? (
@@ -1111,7 +1135,13 @@ export function ShellPlaces(): React.JSX.Element {
               data-edge="end"
               inert={drawerOver}
             >
-              <SidePanelToggle panel={tasks.sidePanel} disabled={descriptionToggle && !taskDrawn} />
+              <SidePanelToggle
+                open={tasks.sidePanel.open}
+                fullScreenOnly={tasks.sidePanel.fullScreenOnly}
+                toggleAsked={tasks.sidePanel.toggleAsked}
+                onToggle={tasks.sidePanel.onToggle}
+                disabled={descriptionToggle && !taskDrawn}
+              />
             </div>
           ) : null}
         </ShellMarks>

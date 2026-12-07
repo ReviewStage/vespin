@@ -83,6 +83,7 @@ export const tasksContract = {
         HOSTED_API_ERROR.TASK_PARENT_CYCLE,
         HOSTED_API_ERROR.TASK_PARENT_HELD,
         HOSTED_API_ERROR.TASK_BLOCK_CYCLE,
+        HOSTED_API_ERROR.ID_TAKEN,
       ),
     )
     .meta(bodyCap(START_BODY_BYTES))
