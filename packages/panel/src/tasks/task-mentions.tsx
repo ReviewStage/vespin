@@ -1,4 +1,9 @@
-import { AGENT_KIND, type AgentKind, type AgentSummary } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  type AgentKind,
+  type AgentSummary,
+  type ListedAgent,
+} from "@repo/features/agent-wire";
 import { descriptionSections } from "@repo/features/description-sections";
 import {
   holderRepository,
@@ -37,7 +42,7 @@ import type { MentionNode } from "../description-editor/contract.js";
 import { heldTaskQuery } from "../live-reads.js";
 import type { LinkDrawer } from "../markdown-message.js";
 import { QUERY_ROOT } from "../query-keys.js";
-import { useTaskListCollections } from "../task-list-collections.js";
+import { useTaskListCollections, useTaskListRowAs } from "../task-list-collections.js";
 import { AGENTS_LISTED } from "../use-app-state.js";
 import { agentActor, agentName } from "./agent-model.js";
 import { type MentionDoors, mentionLinkDrawer } from "./mention-chip.js";
@@ -334,6 +339,10 @@ function TaskPlaceMentions({
   return <TaskMentions value={value}>{children}</TaskMentions>;
 }
 
+function kindOf(agent: Pick<ListedAgent, "kind"> | undefined): AgentKind | undefined {
+  return agent?.kind;
+}
+
 export function HolderPlaceMentions({
   holder,
   children,
@@ -342,12 +351,18 @@ export function HolderPlaceMentions({
   children: ReactNode;
 }): React.JSX.Element {
   const task = holderTask(holder);
+  const { agents } = useTaskListCollections();
+  const kind = useTaskListRowAs(agents, "agent" in holder ? holder.agent.id : undefined, kindOf);
 
   if (task !== undefined) return <TaskPlaceMentions task={task}>{children}</TaskPlaceMentions>;
 
   return (
     <AgentPlaceMentions
-      agent={{ workspaceId: holderWorkspaceId(holder), repository: holderRepository(holder) }}
+      agent={{
+        workspaceId: holderWorkspaceId(holder),
+        repository: holderRepository(holder),
+        kind,
+      }}
     >
       {children}
     </AgentPlaceMentions>
