@@ -63,8 +63,17 @@ apt_install() {
   rm -rf /var/lib/apt/lists/*
 }
 
+node_meets_pin() {
+  command -v node > /dev/null && command -v npm > /dev/null || return 1
+  local have want
+  have="$(node --version)"
+  have="${have#v}"
+  want="${NODE_VERSION#v}"
+  [ "${have%%.*}" -ge "${want%%.*}" ]
+}
+
 provision_node() {
-  if command -v node > /dev/null && command -v npm > /dev/null; then return; fi
+  if node_meets_pin; then return; fi
   local work
   work="$(mktemp -d)"
   local archive="node-${NODE_VERSION}-linux-x64.tar.xz"
@@ -73,6 +82,8 @@ provision_node() {
   (cd "$work" && grep " ${archive}\$" SHASUMS256.txt | sha256sum --check --status)
   tar -xJf "$work/$archive" -C /usr/local --strip-components=1 --exclude=CHANGELOG.md --exclude=LICENSE --exclude=README.md
   rm -rf "$work"
+  hash -r
+  node_meets_pin
 }
 
 provision_default_user() {
