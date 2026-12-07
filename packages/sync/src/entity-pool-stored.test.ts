@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { createLiveQueryCollection } from "@tanstack/db";
-import { Deferred, Effect, Exit, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 import {
   type CollectionsStore,
   type EntityPool,
@@ -107,6 +107,19 @@ function launch<A>(file: string, step: (pool: EntityPool) => Effect.Effect<A>) {
     ).pipe(Effect.ensuring(database.close));
   });
 }
+
+const FIRST_TWO: RowKind<Row, FieldChange<Row>> = {
+  ...STORED,
+  first: (rows) =>
+    createLiveQueryCollection({
+      query: (q) =>
+        q
+          .from({ row: rows })
+          .orderBy(({ row }) => row.name, { direction: "desc", stringSort: "lexical" })
+          .limit(2),
+      startSync: true,
+    }),
+};
 
 const ADA = { id: "a", name: "Ada" };
 const BO = { id: "b", name: "Bo" };
@@ -525,4 +538,103 @@ it.effect(
         ids: ["b"],
       });
     }),
+);
+
+it.effect(
+  "a stored kind asked for while its store is still opening waits for the store, and stands on disk",
+  () =>
+    Effect.gen(function* () {
+      const database = yield* opened(join(yield* folder, "account.sqlite"));
+      const settled = yield* Deferred.make<void>();
+      let open: CollectionsStore | undefined;
+
+      const onDisk = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const pool = yield* entityPool({
+            mintKey: () => "key",
+            replayRefused: Effect.void,
+            store: { collections: () => open, settled: Deferred.await(settled) },
+          });
+
+          const stood = yield* Effect.forkChild(standing(pool));
+
+          for (let turn = 0; turn < 10; turn += 1) yield* Effect.yieldNow;
+          open = database.collections;
+          yield* Deferred.succeed(settled, undefined);
+          yield* Fiber.join(stood);
+
+          return pool.standing(STORED)?.onDisk;
+        }),
+      ).pipe(Effect.ensuring(database.close));
+
+      assert.equal(onDisk, true);
+    }),
+);
+
+it.effect("a warmed stored kind holds its first window's rows until its store closes", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "account.sqlite");
+
+    yield* launch(file, (pool) =>
+      Effect.gen(function* () {
+        const owner = yield* standing(pool, { owns: true, kept: KEPT });
+        yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
+      }),
+    );
+
+    const held = yield* launch(file, (pool) =>
+      Effect.gen(function* () {
+        yield* pool.warm(FIRST_TWO);
+        const collection = yield* pool.collection(FIRST_TWO);
+
+        return [...collection.keys()].sort();
+      }),
+    );
+
+    assert.deepEqual(held, [BO.id, CY.id]);
+  }),
+);
+
+it.effect("a stored kind whose first window failed to load is warmed again on the next ask", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "account.sqlite");
+    let asked = 0;
+
+    const failingOnce: RowKind<Row, FieldChange<Row>> = {
+      ...FIRST_TWO,
+      first: (rows) => {
+        asked += 1;
+
+        return asked === 1
+          ? { preload: () => Promise.reject(new Error("not loaded")), cleanup: async () => {} }
+          : createLiveQueryCollection({
+              query: (q) =>
+                q
+                  .from({ row: rows })
+                  .orderBy(({ row }) => row.name, { direction: "desc", stringSort: "lexical" })
+                  .limit(2),
+              startSync: true,
+            });
+      },
+    };
+
+    yield* launch(file, (pool) =>
+      Effect.gen(function* () {
+        const owner = yield* standing(pool, { owns: true, kept: KEPT });
+        yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
+      }),
+    );
+
+    const held = yield* launch(file, (pool) =>
+      Effect.gen(function* () {
+        yield* pool.warm(failingOnce);
+        yield* pool.warm(failingOnce);
+        const collection = yield* pool.collection(failingOnce);
+
+        return [...collection.keys()].sort();
+      }),
+    );
+
+    assert.deepEqual(held, [BO.id, CY.id]);
+  }),
 );

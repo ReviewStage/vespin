@@ -34,11 +34,23 @@ import { portedKeptStore, type SpawnKeptStoreProcess } from "@repo/host/kept-sql
 import { openLocalDatabase } from "@repo/host/local-database";
 import { localRows } from "@repo/host/local-rows";
 import { nodeSqliteDriverLayer, nodeSqlitePrimitives } from "@repo/host/node";
-import { type EntityPool, entityPool, ephemeral, NOT_KEPT, type RowKind } from "@repo/sync";
+import {
+  type EntityPool,
+  entityPool,
+  ephemeral,
+  NOT_KEPT,
+  type RowCollection,
+  type RowKind,
+} from "@repo/sync";
 import type { WireRecord } from "@repo/wire";
 import { BasicIndex, createLiveQueryCollection } from "@tanstack/db";
 import { Effect, Layer, Schema } from "effect";
-import { INBOX_THREAD, placedRow } from "../../packages/host/src/inbox-collections.js";
+import {
+  INBOX_THREAD,
+  type InboxChange,
+  type PlacedInboxRow,
+  placedRow,
+} from "../../packages/host/src/inbox-collections.js";
 import { INBOX_MESSAGE, threadMessagesOf } from "../../packages/host/src/inbox-messages.js";
 import { KEPT_LIST } from "../../packages/host/src/kept-lists.js";
 import {
@@ -898,12 +910,12 @@ const pooledOver = (file: string, timed: Timings, place: Place = PLACE.HERE) =>
   Effect.gen(function* () {
     yield* stallsInto(timed);
     const database = yield* openedCollections(file, timed, place);
-    const scope = yield* Effect.scope;
+    const collections = { keep: database.keep, scope: yield* Effect.scope };
 
     return yield* entityPool({
       mintKey: () => "busy-account",
       replayRefused: Effect.void,
-      store: { collections: () => ({ keep: database.keep, scope }) },
+      store: { collections: () => collections },
     });
   });
 
@@ -953,6 +965,76 @@ const readBack = (pool: EntityPool, took?: Timings) =>
       return read;
     });
   });
+
+const NEWEST_FIRST: RowKind<PlacedInboxRow, InboxChange> = {
+  ...INBOX_THREAD,
+  indexed: [{ field: (row) => row.updatedAt }],
+  first: (rows) =>
+    createLiveQueryCollection({
+      query: (q) =>
+        q
+          .from({ row: rows })
+          .orderBy(({ row }) => row.updatedAt, "desc")
+          .limit(NEWEST_THREADS),
+      startSync: true,
+    }),
+};
+
+interface Pressed {
+  readonly open: number;
+  readonly cold: number;
+  readonly warm: number;
+  readonly held: number;
+}
+
+const pressedOnce = (
+  collection: RowCollection<PlacedInboxRow, string>,
+  started = performance.now(),
+) =>
+  Effect.promise(async () => {
+    const newest = createLiveQueryCollection({
+      query: (q) =>
+        q
+          .from({ row: collection })
+          .orderBy(({ row }) => row.updatedAt, "desc")
+          .limit(NEWEST_THREADS),
+      startSync: true,
+      gcTime: 0,
+    });
+
+    await newest.preload();
+    const took = performance.now() - started;
+    await newest.cleanup();
+
+    return took;
+  });
+
+const pressed = (file: string) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const started = performance.now();
+      const database = yield* openedCollections(file, timings(), PLACE.APART);
+      const open = performance.now() - started;
+      const collections = { keep: database.keep, scope: yield* Effect.scope };
+
+      const pool = yield* entityPool({
+        mintKey: () => "busy-account",
+        replayRefused: Effect.void,
+        store: { collections: () => collections },
+      });
+
+      const collection = yield* pool.collection(NEWEST_FIRST);
+      const cold = (yield* pressedOnce(collection, started)) - open;
+      const warm = yield* pressedOnce(collection);
+      yield* pool.warm(NEWEST_FIRST);
+      const held = yield* pressedOnce(collection);
+
+      return { open, cold, warm, held } satisfies Pressed;
+    }),
+  );
+
+const spanOf = (values: readonly number[]) =>
+  `${Math.min(...values).toFixed(1)}–${Math.max(...values).toFixed(1)} ms`;
 
 const measuredTasks = (
   file: string,
@@ -1155,6 +1237,10 @@ const seed = Effect.gen(function* () {
       readBack(pool, apartRead),
     ),
   );
+  const presses: Pressed[] = [];
+
+  for (let round = 0; round < 3; round += 1) presses.push(yield* pressed(apartFile));
+
   const hereRead = timings();
   yield* Effect.scoped(
     Effect.flatMap(pooledOver(collectionsFile, timings()), (pool) => readBack(pool, hereRead)),
@@ -1202,6 +1288,7 @@ const seed = Effect.gen(function* () {
       `  writing on the main thread: ${written.calls} node:sqlite calls, longest ${written.longest.toFixed(2)} ms, ${written.overFrame} over ${FRAME_MILLISECONDS} ms; the loop stalled at most ${written.stalled.toFixed(1)} ms`,
       `  reading the newest ${readRows.threads} threads and all ${readRows.messages} messages on demand on the main thread: ${reading.calls} calls, longest ${reading.longest.toFixed(2)} ms, ${reading.overFrame} over ${FRAME_MILLISECONDS} ms; the loop stalled at most ${reading.stalled.toFixed(1)} ms`,
       `  apart, through the kept-collections port: no node:sqlite call on the main thread; writing stalled its loop at most ${apartWritten.stalled.toFixed(1)} ms, reading ${apartReading.stalled.toFixed(1)} ms; the newest ${NEWEST_THREADS} threads read in ${apartRead.calls.toFixed(0)} ms against ${hereRead.calls.toFixed(0)} ms here, and with every message in ${apartRead.longest.toFixed(0)} ms against ${hereRead.longest.toFixed(0)} ms`,
+      `  a press of the newest ${NEWEST_THREADS} threads through the port, three launches: cold, from opening the store, ${spanOf(presses.map((each) => each.cold))} after its open of ${spanOf(presses.map((each) => each.open))} here; warm, the store open and the collection made, ${spanOf(presses.map((each) => each.warm))}; warm and held, its first window warmed, ${spanOf(presses.map((each) => each.held))}`,
       `tasks as stored kinds: ${tasksBytes} bytes in use for ${plans.length} plans and ${agents.length} agents, ${Math.round(tasksBytes / (plans.length + agents.length))} a row`,
       `  writing on the main thread: ${tasksWritten.calls} calls, longest ${tasksWritten.longest.toFixed(2)} ms, ${tasksWritten.overFrame} over ${FRAME_MILLISECONDS} ms; the loop stalled at most ${tasksWritten.stalled.toFixed(1)} ms`,
       "",

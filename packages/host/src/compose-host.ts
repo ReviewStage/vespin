@@ -41,7 +41,7 @@ import {
   NO_EXPERIMENTS,
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
-import { entityPool } from "@repo/sync";
+import { type EntityPool, entityPool } from "@repo/sync";
 import { Effect, Layer, Option, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
@@ -85,6 +85,7 @@ import {
   ThisMacHost,
   type ThisMacHostSeam,
 } from "./effect/seams.js";
+import { FirstDrawn } from "./first-drawn.js";
 import { GATE_STEP, type GateStep, GateWatch } from "./gate-watch.js";
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import {
@@ -249,6 +250,8 @@ interface PlatformConcernRequirements {
     | TerminalSocket
     | MirrorPlatform;
 }
+
+const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [];
 
 const RETIRED_ENTITY_FILE = "entities.sealed";
 
@@ -781,13 +784,20 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           reset: Effect.void,
         };
 
+    const firstDrawn = yield* FirstDrawn;
+
+    const warmFirstOpened = Effect.andThen(
+      firstDrawn,
+      Effect.forEach(FIRST_OPENED, (warmed) => warmed(pool), { discard: true }),
+    );
+
     const openLocal = Effect.gen(function* () {
       const signedInId = account.signedIn() ? accountId() : undefined;
 
       if (signedInId === undefined || local === undefined) return;
       const chosen = yield* Effect.orElseSucceed(settings.store.snapshot(), () => undefined);
       switches.opened(chosen?.experiments ?? NO_EXPERIMENTS);
-      const waiting = yield* local.open(signedInId, agents.refused);
+      const waiting = yield* local.open(signedInId, agents.refused, warmFirstOpened);
       yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable]);
     });
 
