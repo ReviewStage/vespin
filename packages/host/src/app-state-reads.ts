@@ -1,10 +1,6 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { agentDefaultOf } from "@repo/features/account-preferences-live";
-import {
-  type AgentTranscriptKey,
-  INBOX_SCOPE_KIND,
-  type SendingMessage,
-} from "@repo/features/agent-view";
+import { type AgentTranscriptKey, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import type { GitHubRepositoriesAnswer } from "@repo/features/github-repositories-wire";
 import type { InboxFields, InboxItemReads } from "@repo/features/inbox-digest";
@@ -847,23 +843,12 @@ export function selectTranscript(
     state[LIVE_READ.TRANSCRIPT][transcript.agentId]?.[transcript.callId ?? OWN_TRANSCRIPT];
 }
 
-function refusedSends(state: AppStateSnapshot): readonly SendingMessage[] {
-  return Object.values(state[LIVE_READ.TRANSCRIPT]).flatMap(
-    (held) =>
-      held[OWN_TRANSCRIPT]?.rows?.sending?.filter((message) => message.refused !== undefined) ?? [],
-  );
-}
-
 export function selectRefusedAgents(state: AppStateSnapshot): readonly string[] {
   return Object.entries(state[LIVE_READ.TRANSCRIPT]).flatMap(([agentId, held]) =>
     held[OWN_TRANSCRIPT]?.rows?.sending?.some((message) => message.refused !== undefined) === true
       ? [agentId]
       : [],
   );
-}
-
-export function selectTaskSendRefused(taskId: string): (state: AppStateSnapshot) => boolean {
-  return (state) => refusedSends(state).some((message) => message.taskId === taskId);
 }
 
 export function selectTaskHistory(

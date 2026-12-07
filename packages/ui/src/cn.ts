@@ -130,7 +130,6 @@ const PANEL_WINDOW = {
     "offline-mark",
     "section-icon-scroll",
     "sidebar-row-age",
-    "sidebar-row-repository",
     "sidebar-slot-start",
     "workspace-ref-lift",
   ],
