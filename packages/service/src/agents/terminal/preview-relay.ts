@@ -18,6 +18,8 @@ export const NOT_RUNNING_HEADER = "x-vespin-preview-not-running";
 
 export const PREVIEW_ORIGIN_HEADER = "x-vespin-preview-origin";
 
+export const PREVIEW_ORIGIN_VARIABLE = "VESPIN_PREVIEW_ORIGIN";
+
 const RELAY_SOURCE = `"use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -63,7 +65,7 @@ const record = (port) => {
     cwd: fs.readlinkSync("/proc/" + pid + "/cwd"),
     uid: idOf(pid, "Uid"),
     gid: idOf(pid, "Gid"),
-    env: { PATH: environ.PATH || process.env.PATH, HOME: environ.HOME || "/" },
+    env: { PATH: environ.PATH || process.env.PATH, HOME: environ.HOME || "/", ...(environ.${PREVIEW_ORIGIN_VARIABLE} ? { ${PREVIEW_ORIGIN_VARIABLE}: environ.${PREVIEW_ORIGIN_VARIABLE} } : {}) },
   };
   // A state folder the relay makes is handed to the workspace's owner, who writes the checkout's record in it.
   const made = fs.mkdirSync(path.dirname(recordPath), { recursive: true });
