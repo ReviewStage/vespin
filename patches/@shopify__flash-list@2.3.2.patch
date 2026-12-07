@@ -86,7 +86,7 @@ index 6799c8a61bff4607633196097da35c7a6975f0b6..65925e445a9dd41a847bc9bff075453b
                          applyInitialScrollIndex();
                          parentRecyclerViewContext === null || parentRecyclerViewContext === void 0 ? void 0 : parentRecyclerViewContext.unmarkChildLayoutAsPending(recyclerViewId);
 diff --git a/dist/recyclerview/RecyclerViewManager.js b/dist/recyclerview/RecyclerViewManager.js
-index 1aa651d9d985a36d3c6ef69f20407f51ca0e3e6f..5b22ffc1c5e18bcf71afc7e0734011b543231fbb 100644
+index 1aa651d9d985a36d3c6ef69f20407f51ca0e3e6f..ec85a3dbdbad1078fcfa993842cf0b0a1ce3d6c3 100644
 --- a/dist/recyclerview/RecyclerViewManager.js
 +++ b/dist/recyclerview/RecyclerViewManager.js
 @@ -208,6 +208,10 @@ export class RecyclerViewManager {
@@ -111,6 +111,23 @@ index 1aa651d9d985a36d3c6ef69f20407f51ca0e3e6f..5b22ffc1c5e18bcf71afc7e0734011b5
          this.itemViewabilityManager.recordInteraction();
      }
      recomputeViewableItems() {
+@@ -233,7 +241,15 @@ export class RecyclerViewManager {
+         }
+     }
+     recomputeEngagedIndices() {
+-        return this.updateScrollOffset(this.getAbsoluteLastScrollOffset());
++        // Note that the engaged items are fit to the data even on a disposed list, as a list in a hidden `Activity` is: React runs its effects' cleanup, which disposes it, while it stays mounted and goes on rendering it, so a data update that shrank it synced the render stack with indices past its end and threw from keyExtractor. Only a scroll is left out once disposed (`updateScrollOffset`).
++        if (!this.layoutManager) {
++            return undefined;
++        }
++        const engagedIndices = this.engagedIndicesTracker.updateScrollOffset(this.getAbsoluteLastScrollOffset() - this.firstItemOffset, undefined, this.layoutManager);
++        if (engagedIndices) {
++            this.updateRenderStack(engagedIndices);
++        }
++        return engagedIndices;
+     }
+     restoreIfNeeded() {
+         if (this._isDisposed) {
 diff --git a/dist/recyclerview/hooks/useBoundDetection.js b/dist/recyclerview/hooks/useBoundDetection.js
 index 034920b1fad30e165fe8db688cf1bc195d99bd91..1b4b8d67629f1312724b8895851cb2e11b1ea3a0 100644
 --- a/dist/recyclerview/hooks/useBoundDetection.js
