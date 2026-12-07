@@ -285,7 +285,7 @@ function providerTools(
     if (Result.isFailure(read)) {
       yield* noToolsLogged(name, read.failure);
 
-      return undefined;
+      return [];
     }
 
     const tools = read.success;
@@ -295,7 +295,7 @@ function providerTools(
         `integration server ${name} lists no tools: ${sessionFailed(name, "load tools for", tools.failure)}`,
       );
 
-      return undefined;
+      return tools.failure.reason === MCP_TOOLS_FAILURE.REFUSED ? [] : undefined;
     }
 
     yield* keepTools(name, grant, tools.success, from);

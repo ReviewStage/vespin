@@ -21,6 +21,7 @@ import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { DateTime, Duration, Effect, Layer, Logger, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { admitRunnerBearer, runnerTokenDigest } from "../agents/workspace-mcp/bearer.js";
@@ -207,34 +208,45 @@ it.layer(SUITE)("the integrations' door", (it) => {
       }),
   );
 
-  it.effect(
-    "a provider that fails to list, once the tools kept on the grant went stale, answers those tools rather than none",
-    () =>
-      Effect.gen(function* () {
-        const member = yield* memberWithLinear;
+  it.effect.each([
+    {
+      name: "a provider that cannot be reached answers them rather than none",
+      provider: fakeHttpClientLayer(async () => new Response("down", { status: 503 })),
+      expected: ["list_issues", "create_issue"],
+    },
+    {
+      name: "a provider that refuses the grant's credential answers none",
+      provider: linearServer("another-bearer", hearing()),
+      expected: [],
+    },
+  ])("once the tools kept on a grant went stale, $name", ({ provider, expected }) =>
+    Effect.gen(function* () {
+      const member = yield* memberWithLinear;
 
-        yield* storeTools(
-          {
-            holder: INTEGRATION_GRANT_HOLDER.ACCOUNT,
-            provider: LINEAR,
-            userId: member.userId,
-            connectionName: LINEAR,
-            connectSubject: member.userId,
-          },
-          [{ name: "list_issues" }, { name: "create_issue" }],
-          yield* DateTime.nowAsDate,
-        );
-        yield* TestClock.adjust(Duration.days(8));
+      yield* storeTools(
+        {
+          holder: INTEGRATION_GRANT_HOLDER.ACCOUNT,
+          provider: LINEAR,
+          userId: member.userId,
+          connectionName: LINEAR,
+          connectSubject: member.userId,
+        },
+        [{ name: "list_issues" }, { name: "create_issue" }],
+        yield* DateTime.nowAsDate,
+      );
+      yield* TestClock.adjust(Duration.days(8));
 
-        const listed = yield* listConnectionTools(member.admitted, LINEAR).pipe(
-          Effect.provide(doorServices("another-bearer", hearing(), [])),
-        );
+      const listed = yield* listConnectionTools(member.admitted, LINEAR).pipe(
+        Effect.provide(
+          Layer.mergeAll(NO_GITHUB, LOCAL_AGENT_ENVIRONMENT, LINEAR_AND_NOTION_CONNECT, provider),
+        ),
+      );
 
-        assert.deepEqual(
-          listed.map((tool) => tool.name),
-          ["list_issues", "create_issue"],
-        );
-      }),
+      assert.deepEqual(
+        listed.map((tool) => tool.name),
+        expected,
+      );
+    }),
   );
 
   it.effect("a member's own server is called with its header at the service", () =>
