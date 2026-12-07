@@ -72,7 +72,7 @@ export const taskSync = defineSyncTable(task, {
     { kind: TOPIC.WORKSPACE, column: task.organizationId },
     { kind: TOPIC.TASK_PARENT, column: task.parentTaskId },
   ],
-  ignore: [task.description, task.agentEdits, task.doneBy],
+  ignore: [task.description, task.agentEdits, task.descriptionEdits, task.doneBy],
   log: LOG.EVERY,
 });
 
