@@ -86,7 +86,7 @@ env:
     timeout: 30000
 - tapOn: "Inbox, \\d+ waiting"
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/slow-search.yaml
@@ -106,7 +106,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/slow-search.yaml

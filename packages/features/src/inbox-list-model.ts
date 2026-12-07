@@ -66,7 +66,6 @@ export const INBOX_FEED_EMPTY = {
   NOTHING_UNREAD: "Nothing unread",
   CAUGHT_UP: "You're all caught up",
   CAUGHT_UP_LINE: "Nothing is waiting on you.",
-  SHOW_ALL: "Show all",
 } as const;
 
 export const INBOX_READ_MARK = {

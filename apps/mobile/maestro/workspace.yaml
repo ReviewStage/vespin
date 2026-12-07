@@ -9,7 +9,7 @@ appId: dev.vespin.ios
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
     file: subflows/switcher-shown.yaml
@@ -67,4 +67,4 @@ appId: dev.vespin.ios
     file: subflows/tab.yaml
     env:
       TAB: Inbox
-- assertVisible: "Inbox [1-9][0-9]*"
+- assertVisible: "Needs you.*[1-9][0-9]*"
