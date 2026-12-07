@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 readonly PLAYWRIGHT_VERSION=1.64.1
 readonly CLAUDE_AGENT_SDK_VERSION=0.3.341
@@ -35,6 +35,19 @@ for argument in "$@"; do
     *) echo "provision.sh: unknown argument $argument" >&2; exit 2 ;;
   esac
 done
+
+step() {
+  echo "== step: $1"
+  "$1"
+}
+
+failure_said() {
+  local code=$?
+  echo "provision.sh: line ${BASH_LINENO[0]}: '${BASH_COMMAND}' exited ${code}" >&2
+  df -h / /tmp >&2 || true
+}
+
+trap failure_said ERR
 
 hold_service_starts() {
   if [ -e "$SERVICE_START_POLICY" ]; then return; fi
@@ -233,14 +246,14 @@ provision_workspace() {
 }
 
 hold_service_starts
-provision_base
-provision_packages
-provision_playwright
-provision_harnesses
-provision_gh
-provision_git_credential
-provision_docker_wrapper
-provision_agent_sudo
-provision_runner
-if [ "$agent_user" = made ]; then provision_agent_user; fi
-provision_workspace
+step provision_base
+step provision_packages
+step provision_playwright
+step provision_harnesses
+step provision_gh
+step provision_git_credential
+step provision_docker_wrapper
+step provision_agent_sudo
+step provision_runner
+if [ "$agent_user" = made ]; then step provision_agent_user; fi
+step provision_workspace
