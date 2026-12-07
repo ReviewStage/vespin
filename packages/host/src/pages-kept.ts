@@ -27,7 +27,7 @@ type PooledPage = typeof pooledPageSchema.Type;
 const PAGE: RowKind<PooledPage, never> = {
   key: (page) => page.id,
   stored: SWITCHED_STORED.PAGE,
-  indexed: [(page) => page.taskId, (page) => page.agentId],
+  indexed: [{ field: (page) => page.taskId }, { field: (page) => page.agentId }],
   drawn: () => undefined,
 };
 

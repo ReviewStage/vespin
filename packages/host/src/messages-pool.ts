@@ -15,7 +15,7 @@ import {
   type RowKind,
   rowOf,
 } from "@repo/sync";
-import { and, createLiveQueryCollection, eq, isNull, not, or, type Ref } from "@tanstack/db";
+import { and, createLiveQueryCollection, eq, isNull, not, type Ref } from "@tanstack/db";
 import { Deferred, Effect, Option, Queue, Schema, Scope, Semaphore } from "effect";
 import {
   type FirstRead,
@@ -57,12 +57,20 @@ type MessagesPart = keyof typeof MESSAGES_READ.parts & string;
 
 type MessageFile = MessagesRows["files"][number];
 
-export type PooledMessage = MessageRow & { readonly files: readonly MessageFile[] };
+export type PooledMessage = MessageRow & {
+  readonly files: readonly MessageFile[];
+  readonly topLevel: boolean;
+};
 
 export const MESSAGE: RowKind<PooledMessage, never> = {
   key: (message) => message.id,
   stored: SWITCHED_STORED.MESSAGE,
-  indexed: [(message) => message.agentId, (message) => message.itemId, (message) => message.seq],
+  indexed: [
+    { field: (message) => message.agentId, after: ["topLevel", "seq"] },
+    { field: (message) => message.itemId, after: ["seq"] },
+    { field: (message) => message.threadRoot, after: ["seq"] },
+    { field: (message) => message.chatId, after: ["seq"] },
+  ],
   drawn: () => undefined,
 };
 
@@ -164,19 +172,26 @@ function chosenBy(key: ThreadKey, message: MessageRefs) {
       return and(eq(message.agentId, key.agentId), not(isNull(message.pinnedAt)));
     case THREAD_KEY.CHAT:
       return key.root === undefined
-        ? and(
-            eq(message.agentId, key.agentId),
-            or(isNull(message.threadRoot), eq(message.broadcast, true)),
-          )
-        : and(
-            eq(message.agentId, key.agentId),
-            or(eq(message.chatId, key.root), eq(message.threadRoot, key.root)),
-          );
+        ? and(eq(message.agentId, key.agentId), eq(message.topLevel, true))
+        : eq(message.threadRoot, key.root);
   }
 }
 
-function drawnQuery(collection: RowCollection<PooledMessage, string>, key: ThreadKey) {
-  return createLiveQueryCollection({
+function anchorOf(key: ThreadKey) {
+  if (key.kind === THREAD_KEY.ITEM) {
+    const { itemId } = key;
+
+    return (message: MessageRefs) => eq(message.itemId, itemId);
+  }
+
+  if (key.kind !== THREAD_KEY.CHAT || key.root === undefined) return undefined;
+  const { root } = key;
+
+  return (message: MessageRefs) => eq(message.chatId, root);
+}
+
+function drawnQueries(collection: RowCollection<PooledMessage, string>, key: ThreadKey) {
+  const window = createLiveQueryCollection({
     query: (q) =>
       q
         .from({ message: collection })
@@ -189,6 +204,23 @@ function drawnQuery(collection: RowCollection<PooledMessage, string>, key: Threa
     startSync: true,
     gcTime: 0,
   });
+
+  const anchored = anchorOf(key);
+
+  if (anchored === undefined) return [window];
+
+  const anchor = createLiveQueryCollection({
+    query: (q) =>
+      q
+        .from({ message: collection })
+        .where(({ message }) => anchored(message))
+        .orderBy(({ message }) => message.seq, "asc")
+        .limit(1),
+    startSync: true,
+    gcTime: 0,
+  });
+
+  return [window, anchor];
 }
 
 function rootFound(
@@ -503,15 +535,18 @@ function deltaLanding(
   );
 }
 
+export function pooled(message: MessageRow, files: readonly MessageFile[]): PooledMessage {
+  return {
+    ...message,
+    files: filesInOrder(files),
+    topLevel: message.threadRoot === null || message.broadcast,
+  };
+}
+
 function pooledOf(rows: MessagesRows): readonly PooledMessage[] {
   const filesOf = filesByMessage(rows.files);
 
-  return rows.messages.map(
-    (message): PooledMessage => ({
-      ...message,
-      files: filesInOrder(filesOf.get(message.id) ?? []),
-    }),
-  );
+  return rows.messages.map((message) => pooled(message, filesOf.get(message.id) ?? []));
 }
 
 const decodePage = (answer: MessagesAnswer) =>
@@ -920,9 +955,9 @@ export function messagesPool(
 
           if (dependencies.on()) yield* Effect.forkScoped(follow(key));
 
-          const query = yield* Effect.acquireRelease(
-            Effect.sync(() => drawnQuery(collection, key)),
-            (made) => Effect.promise(() => made.cleanup()),
+          const queries = yield* Effect.acquireRelease(
+            Effect.sync(() => drawnQueries(collection, key)),
+            (made) => Effect.promise(() => Promise.all(made.map((query) => query.cleanup()))),
           );
 
           const moved = yield* Deferred.make<void>();
@@ -949,7 +984,15 @@ export function messagesPool(
             }
 
             const gap = newestGap(gapsOf(held.marks, key));
-            const rows = query.toArray.map((row) => rowOf<PooledMessage, object>(row));
+
+            const byId = new Map(
+              queries
+                .flatMap((query) => query.toArray)
+                .map((row) => rowOf<PooledMessage, object>(row))
+                .map((row) => [row.id, row]),
+            );
+
+            const rows = [...byId.values()];
             answered(gap === undefined ? rows : aboveGap(key, rows, gap));
 
             if (gap !== undefined && gap.above !== prefetched) {
@@ -962,8 +1005,13 @@ export function messagesPool(
             Effect.forever(Effect.andThen(Queue.take(prefetches), olderOf(key))),
           );
           yield* Effect.acquireRelease(
-            Effect.sync(() => query.subscribeChanges(lay, { includeInitialState: false })),
-            (subscription) => Effect.sync(() => subscription.unsubscribe()),
+            Effect.sync(() =>
+              queries.map((query) => query.subscribeChanges(lay, { includeInitialState: false })),
+            ),
+            (subscriptions) =>
+              Effect.sync(() => {
+                for (const subscription of subscriptions) subscription.unsubscribe();
+              }),
           );
           yield* Effect.acquireRelease(
             Effect.sync(() => pool.watch(lay)),
@@ -978,7 +1026,7 @@ export function messagesPool(
             Effect.sync(() => held.heard.add(heard)),
             () => Effect.sync(() => held.heard.delete(heard)),
           );
-          yield* Effect.promise(() => query.preload());
+          yield* Effect.promise(() => Promise.all(queries.map((query) => query.preload())));
           read = true;
           lay();
           yield* Deferred.await(moved);
