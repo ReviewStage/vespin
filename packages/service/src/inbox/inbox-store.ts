@@ -3884,20 +3884,27 @@ const findMessageHolder = SqlSchema.findOneOption({
   Result: Schema.Struct({
     itemId: Schema.NullOr(Schema.String),
     userId: Schema.NullOr(Schema.String),
+    clientKey: Schema.NullOr(Schema.String),
   }),
   execute: ({ id }) =>
     Database.use((db) =>
       db
-        .select({ itemId: inboxMessage.itemId, userId: inboxMessage.userId })
+        .select({
+          itemId: inboxMessage.itemId,
+          userId: inboxMessage.userId,
+          clientKey: inboxMessage.clientKey,
+        })
         .from(inboxMessage)
         .where(eq(inboxMessage.id, id)),
     ),
 });
 
-export function readInboxMessageHolder(
-  id: string,
-): InboxStoreEffect<
-  Option.Option<{ readonly itemId: string | null; readonly userId: string | null }>
+export function readInboxMessageHolder(id: string): InboxStoreEffect<
+  Option.Option<{
+    readonly itemId: string | null;
+    readonly userId: string | null;
+    readonly clientKey: string | null;
+  }>
 > {
   return findMessageHolder({ id });
 }

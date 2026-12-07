@@ -551,7 +551,7 @@ function replyChatOf(
 const idHeldByNoOther = (userId: string, itemId: string, id: string) =>
   ownRowOfClientId(
     hostedStoreOrUnavailable(readInboxMessageHolder(id)),
-    (holder) => holder.userId === userId && holder.itemId === itemId,
+    (holder) => holder.userId === userId && holder.itemId === itemId && holder.clientKey === id,
   );
 
 export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
