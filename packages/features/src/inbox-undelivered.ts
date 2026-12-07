@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import type { AgentAttachment } from "./agent-wire.js";
+import { failureFactsSchema } from "./failure-facts.js";
 import { answeredDraft, EMPTY_INBOX_DRAFT, type InboxDraft } from "./inbox-draft.js";
 import { knownAsk } from "./inbox-list-model.js";
 import {
@@ -12,6 +13,7 @@ import {
   openAskOf,
 } from "./inbox-wire.js";
 import { type InboxReader, inboxSendingFiles } from "./inbox-writes.js";
+import { FAILURE_CONDITION } from "./shown-failure.js";
 
 export const UNHEARD_UNDELIVERED =
   "No answer came back, so this may not have reached the agent. Retry sends it only once.";
@@ -28,6 +30,13 @@ export const UNDELIVERED_WORDS = {
   NEW_THREAD: "New thread",
 } as const;
 
+const undeliveredFailureSchema = Schema.Struct({
+  failure: Schema.String,
+  cause: Schema.optionalKey(failureFactsSchema),
+});
+
+export type UndeliveredFailure = typeof undeliveredFailureSchema.Type;
+
 export interface UndeliveredReply {
   readonly key: string;
   readonly taskId: string | null;
@@ -39,6 +48,7 @@ export interface UndeliveredReply {
   readonly revision?: number | undefined;
   readonly at: number;
   readonly why: string;
+  readonly failed?: UndeliveredFailure | undefined;
   readonly startsThread?: true | undefined;
 }
 
@@ -52,6 +62,7 @@ export const keptUndeliveredSchema = Schema.Struct({
   revision: Schema.optionalKey(Schema.Number),
   at: Schema.Number,
   why: Schema.String,
+  failed: Schema.optionalKey(undeliveredFailureSchema),
   startsThread: Schema.optionalKey(Schema.Literal(true)),
 });
 
@@ -62,6 +73,7 @@ export function keptUndelivered({
   files,
   answers,
   revision,
+  failed,
   startsThread,
   ...rest
 }: UndeliveredReply): KeptUndelivered {
@@ -70,12 +82,19 @@ export function keptUndelivered({
     ...(files === 0 ? undefined : { files }),
     ...(answers === undefined ? undefined : { answers }),
     ...(revision === undefined ? undefined : { revision }),
+    ...(failed === undefined ? undefined : { failed }),
     ...(startsThread === undefined ? undefined : { startsThread }),
   };
 }
 
 export function undeliveredFromKept({ files, ...kept }: KeptUndelivered): UndeliveredReply {
   return { ...kept, files: files ?? 0, attachments: [] };
+}
+
+export function undeliveredCause(
+  reply: Pick<UndeliveredReply, "failed">,
+): UndeliveredFailure | typeof FAILURE_CONDITION.NOT_KEPT {
+  return reply.failed ?? FAILURE_CONDITION.NOT_KEPT;
 }
 
 export function filesLost(reply: Pick<UndeliveredReply, "attachments" | "files">): boolean {

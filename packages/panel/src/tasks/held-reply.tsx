@@ -3,9 +3,10 @@ import {
   UNDELIVERED_FILES_LOST,
   UNDELIVERED_WORDS,
   type UndeliveredReply,
+  undeliveredCause,
 } from "@repo/features/inbox-undelivered";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { VERB } from "@repo/features/words";
 import {
   ChannelMessage,
@@ -97,7 +98,7 @@ function UndeliveredMark({
         ]}
         failure={failureShown({
           surface: FAILURE_SURFACE.INBOX_ANSWER,
-          cause: FAILURE_CONDITION.NOT_KEPT,
+          cause: undeliveredCause(reply),
           about: { inboxItemId: item.id },
         })}
       />

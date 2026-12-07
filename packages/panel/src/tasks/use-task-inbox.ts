@@ -19,6 +19,7 @@ import {
   BEHIND_UNDELIVERED,
   filesLost,
   UNHEARD_UNDELIVERED,
+  type UndeliveredFailure,
   type UndeliveredReply,
   undeliveredDraft,
   undeliveredOn,
@@ -116,6 +117,7 @@ export function useRefusedStartsKept(): void {
         files: attachments.length,
         at,
         why: messageFailureWords(failure),
+        failed: { failure },
         startsThread: true as const,
       })),
     ]);
@@ -207,7 +209,11 @@ export interface TaskInboxControl {
   readonly undelivered: readonly UndeliveredReply[];
   readonly onRetryUndelivered: (item: InboxItem, key: string) => void;
   readonly onEditUndelivered: (item: InboxItem, key: string) => void;
-  readonly onUndeliveredStart: (item: InboxItem, start: UndeliveredStart, why: string) => void;
+  readonly onUndeliveredStart: (
+    item: InboxItem,
+    start: UndeliveredStart,
+    undelivered: Undelivered,
+  ) => void;
   readonly onDropUndelivered: (key: string) => void;
   readonly notes: ReadonlyMap<string, InboxNote>;
   readonly onDropNote: (itemId: string, note: InboxNote) => void;
@@ -295,7 +301,16 @@ function queuedReply(itemId: string, sent: ReplySent, key: string): QueuedReply 
   };
 }
 
-function undeliveredOf(reply: QueuedReply, taskId: string | null, why: string): UndeliveredReply {
+interface Undelivered {
+  readonly why: string;
+  readonly failed: UndeliveredFailure;
+}
+
+function undeliveredOf(
+  reply: QueuedReply,
+  taskId: string | null,
+  { why, failed }: Undelivered,
+): UndeliveredReply {
   const { itemId, clientKey: key, text, attachments, answers, revision } = reply.params;
 
   return {
@@ -309,6 +324,7 @@ function undeliveredOf(reply: QueuedReply, taskId: string | null, why: string): 
     ...(revision === undefined ? undefined : { revision }),
     at: reply.at,
     why,
+    failed,
   };
 }
 
@@ -689,8 +705,10 @@ export function useHeldTaskInbox(input: {
           const why = unheard ? UNHEARD_UNDELIVERED : messageFailureWords(answer.failure);
 
           const lines = [
-            undeliveredOf(reply, keptOn, why),
-            ...behind.map((each) => undeliveredOf(each, keptOn, BEHIND_UNDELIVERED)),
+            undeliveredOf(reply, keptOn, { why, failed: answer }),
+            ...behind.map((each) =>
+              undeliveredOf(each, keptOn, { why: BEHIND_UNDELIVERED, failed: answer }),
+            ),
           ];
 
           undeliveredReplies.set((now) => [
@@ -772,7 +790,7 @@ export function useHeldTaskInbox(input: {
   );
 
   const onUndeliveredStart = useCallback(
-    (item: InboxItem, start: UndeliveredStart, why: string) => {
+    (item: InboxItem, start: UndeliveredStart, { why, failed }: Undelivered) => {
       const { text, attachments, clientKey: key } = start;
 
       undeliveredReplies.set((now) => [
@@ -786,6 +804,7 @@ export function useHeldTaskInbox(input: {
           files: attachments.length,
           at: Date.now(),
           why,
+          failed,
           startsThread: true,
         },
       ]);
