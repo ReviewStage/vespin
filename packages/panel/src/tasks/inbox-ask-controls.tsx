@@ -26,10 +26,10 @@ import {
   decideButtons,
   type InboxKnownAsk,
   RECOMMENDED,
-  sentStamp,
 } from "@repo/features/inbox-list-model";
-import { askHasControls } from "@repo/features/inbox-settled-asks";
+import { askHasControls, threadAnsweredAsk } from "@repo/features/inbox-settled-asks";
 import {
+  answerWords,
   INBOX_ASK,
   INBOX_BOUNDS,
   INBOX_FIELD,
@@ -50,7 +50,6 @@ import {
 } from "@repo/features/inbox-wire";
 import { FIELD_WORDS } from "@repo/features/words";
 import {
-  AnswerSummary,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
@@ -940,24 +939,41 @@ function stepsOf(ask: Extract<InboxAsk, { type: typeof INBOX_ASK.DO }>, title: s
   return title === undefined ? [] : [title];
 }
 
-export function ThreadAnswer({
+function AnswerWordsOf({
   thread,
   answers,
 }: {
   thread: readonly InboxMessage[];
-  answers: InboxAnswers | undefined;
+  answers: InboxAnswers;
 }): React.JSX.Element | null {
-  const words = useAskWords();
+  const said = threadAnswered(thread, answers);
 
+  if (said.reply === INBOX_REPLY.ANSWERED && said.ticked === 0) return null;
+
+  return <Text>{answerWords(said)}</Text>;
+}
+
+export function ThreadAnswer({
+  thread,
+  answers,
+  title,
+}: {
+  thread: readonly InboxMessage[];
+  answers: InboxAnswers | undefined;
+  title?: string | undefined;
+}): React.JSX.Element | null {
   if (answers === undefined) return null;
-  const ask = thread.find((message) => message.id === answers.ask)?.ask;
+  const answered = threadAnsweredAsk(thread, answers);
+
+  if (answered === undefined) return <AnswerWordsOf thread={thread} answers={answers} />;
 
   return (
-    <AnswerSummary
-      answered={threadAnswered(thread, answers)}
-      back={sentStamp(answers, ask).tone === ANSWER_TONE.BACK}
-      words={words}
-    />
+    <div
+      className="inbox-ask-answered mb-tight-gap flex min-w-0 flex-col gap-block-gap"
+      data-inbox-answered=""
+    >
+      <HeldControls ask={answered.ask} title={title} draft={answered.draft} />
+    </div>
   );
 }
 
