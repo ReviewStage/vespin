@@ -546,6 +546,7 @@ function cursorPast(
   }
 
   if (!last.changed) return { seq: last.seq, revision: journalRevision };
+
   if (last.revision === null) throw new Error("a changed row past the cursor holds no revision");
 
   return { seq: cursor.seq, revision: last.revision };
