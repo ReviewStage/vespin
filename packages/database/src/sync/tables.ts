@@ -39,7 +39,11 @@ import { accountPreference } from "../schemas/preferences.js";
 import { pullRequestChapters } from "../schemas/pull-request-chapters.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
 import { runnerLine } from "../schemas/runner-line.js";
-import { slackChannelRepository, slackInstallation } from "../schemas/slack-installation.js";
+import {
+  slackAgentThread,
+  slackChannelRepository,
+  slackInstallation,
+} from "../schemas/slack-installation.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskBlock } from "../schemas/task-block.js";
@@ -661,6 +665,21 @@ export const slackInstallationSync = defineSyncTable(slackInstallation, {
   topics: [{ kind: TOPIC.WORKSPACE_INTEGRATIONS, column: slackInstallation.organizationId }],
 });
 
+export const slackAgentThreadSync = defineSyncTable(slackAgentThread, {
+  topics: [
+    {
+      kind: TOPIC.AGENT,
+      column: slackAgentThread.agentId,
+      on: TOPIC_ON.CHANGE,
+      changes: [slackAgentThread.chatRoot],
+    },
+  ],
+  ignore: [slackAgentThread.activeAt, slackAgentThread.postedTurnId],
+  log: LOG.ROWS,
+  logUpdatesOf: [slackAgentThread.agentId, slackAgentThread.chatRoot],
+  logKey: [slackAgentThread.agentId, slackAgentThread.chatRoot],
+});
+
 export const slackChannelRepositorySync = defineSyncTable(slackChannelRepository, {
   topics: [{ kind: TOPIC.WORKSPACE_INTEGRATIONS, column: slackChannelRepository.organizationId }],
 });
@@ -818,6 +837,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   integrationInstallationSync,
   slackInstallationSync,
   slackChannelRepositorySync,
+  slackAgentThreadSync,
   messagesSync,
   conversationsSync,
   turnsSync,

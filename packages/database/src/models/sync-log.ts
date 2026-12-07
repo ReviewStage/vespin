@@ -22,7 +22,9 @@ const LoggedTopicSchema = Schema.Tuple([Schema.String, Schema.String]);
 
 const SyncWindowRowSchema = Schema.Struct({
   table: Schema.String,
-  key: Schema.Array(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number]))),
+  key: Schema.Array(
+    Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number, Schema.Null])),
+  ),
   topics: Schema.Array(LoggedTopicSchema),
   reached: Schema.Boolean,
 });
