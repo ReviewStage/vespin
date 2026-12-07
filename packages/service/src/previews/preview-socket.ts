@@ -1,7 +1,7 @@
 import http, { type IncomingMessage, type OutgoingHttpHeaders } from "node:http";
 import https from "node:https";
 import type { Duplex } from "node:stream";
-import { Clock, Effect, FiberSet, type Scope } from "effect";
+import { Clock, Duration, Effect, FiberSet, type Scope } from "effect";
 import { PREVIEW_ORIGIN_HEADER } from "../agents/terminal/preview-relay.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -30,6 +30,8 @@ const DROPPED_UPGRADE_HEADERS: ReadonlySet<string> = new Set([
   "content-length",
   PREVIEW_ORIGIN_HEADER,
 ]);
+
+const HANDSHAKE_DEADLINE = Duration.seconds(30);
 
 export type PreviewUpstream = { readonly url: string } | { readonly status: number };
 
@@ -77,20 +79,20 @@ function admitPreviewUpgrade(
 }
 
 function upstreamHeaders(request: IncomingMessage, origin: string): OutgoingHttpHeaders {
-  const headers: Record<string, string[]> = {};
+  const headers = new Map<string, string[]>();
 
   for (let at = 0; at < request.rawHeaders.length; at += 2) {
-    const name = request.rawHeaders[at] ?? "";
+    const name = (request.rawHeaders[at] ?? "").toLowerCase();
     const value = request.rawHeaders[at + 1] ?? "";
 
-    if (DROPPED_UPGRADE_HEADERS.has(name.toLowerCase())) continue;
-    headers[name] = [...(headers[name] ?? []), value];
+    if (DROPPED_UPGRADE_HEADERS.has(name)) continue;
+    headers.set(name, [...(headers.get(name) ?? []), value]);
   }
 
   const cookies = cookiesBesidePreview(request.headers.cookie ?? "");
 
   return {
-    ...headers,
+    ...Object.fromEntries(headers),
     ...(cookies !== undefined && { cookie: cookies }),
     [PREVIEW_ORIGIN_HEADER]: origin,
   };
@@ -127,6 +129,8 @@ const passedThrough = (
     let ended = false;
 
     const end = (status?: number) => {
+      clearTimeout(deadline);
+
       if (ended) return;
       ended = true;
 
@@ -141,7 +145,14 @@ const passedThrough = (
       headers: upstreamHeaders(request, upgrade.origin),
     });
 
+    const deadline = setTimeout(() => {
+      end(HOSTED_HTTP_STATUS.BAD_GATEWAY);
+      asking.destroy();
+    }, Duration.toMillis(HANDSHAKE_DEADLINE));
+
     asking.on("upgrade", (answer, through, answeredHead) => {
+      clearTimeout(deadline);
+
       if (socket.destroyed) {
         through.destroy();
         end();
@@ -156,8 +167,7 @@ const passedThrough = (
       if (head.length > 0) through.write(head);
       through.on("error", () => socket.destroy());
       through.on("close", () => {
-        socket.destroy();
-        end();
+        if (!through.readableEnded) socket.destroy();
       });
       socket.on("close", () => through.destroy());
       through.pipe(socket);
@@ -177,6 +187,7 @@ const passedThrough = (
     asking.end();
 
     return Effect.sync(() => {
+      clearTimeout(deadline);
       asking.destroy();
       socket.destroy();
     });
