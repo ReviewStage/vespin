@@ -11,6 +11,7 @@ import { nodeKeptCollections } from "@repo/sync/testing";
 import { createLiveQueryCollection, eq, isNull } from "@tanstack/db";
 import { Duration, Effect, Exit, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
+import type { AppPoolRows } from "./app-state.js";
 import { PIN } from "./message-pins.js";
 import {
   MESSAGE,
@@ -20,6 +21,8 @@ import {
   type PooledMessage,
   type ThreadKey,
 } from "./messages-pool.js";
+import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
+import { heldPoolRows } from "./pool-rows-read.js";
 
 const AGENT = "manager-a";
 
@@ -114,7 +117,7 @@ function poolOn(file: string) {
   });
 }
 
-function scripted(file: string, key: ThreadKey) {
+function scripted(file: string, key?: ThreadKey) {
   return Effect.gen(function* () {
     const opened = yield* poolOn(file);
     const asked = yield* Queue.unbounded<MessagesSeal>();
@@ -128,11 +131,12 @@ function scripted(file: string, key: ThreadKey) {
     const messages = yield* Scope.provide(scope)(
       messagesPool({
         pool: opened.pool,
+        on: () => true,
         seal: (seal) => Effect.andThen(Queue.offer(asked, seal), Queue.take(waiting)),
       }),
     );
 
-    yield* Effect.forkIn(messages.follow(key), scope);
+    if (key !== undefined) yield* Effect.forkIn(messages.follow(key), scope);
 
     const sealed: Effect.Effect<MessagesSeal> = Effect.flatMap(Queue.poll(asked), (taken) =>
       Option.match(taken, {
@@ -150,7 +154,7 @@ function scripted(file: string, key: ThreadKey) {
 
     const refused = Queue.offer(waiting, { failure: "not-found", gone: true });
 
-    return { pool: opened.pool, answered, said, sealed, refused, close };
+    return { pool: opened.pool, messages, answered, said, sealed, refused, close };
   });
 }
 
@@ -320,5 +324,51 @@ it.effect(
       assert.equal(left?.pinnedAt, null);
       assert.ok(!(yield* pinIds).includes("newer"));
       yield* follow.close;
+    }),
+);
+
+it.effect(
+  "a thread's rows draw by its root's id from what the device kept, newest first, and its read follows the root's chat",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const root = message("root", 1);
+      const reply = message("reply", 2, { threadRoot: "chat-root" });
+      const seeded = yield* scripted(file, TOP);
+      yield* seeded.answered({ rows: [root], next: "10" });
+      yield* seeded.answered({ rows: [reply], past: "10", next: "11" });
+      yield* seeded.sealed;
+      yield* seeded.close;
+
+      const reopened = yield* scripted(file);
+      const told = yield* Queue.unbounded<AppPoolRows>();
+
+      const reads = yield* heldPoolRows({
+        pool: reopened.pool,
+        messages: reopened.messages,
+        gate: () => true,
+        tell: (held) => void Queue.offerUnsafe(told, held),
+      });
+
+      yield* reads.hold({ kind: POOL_KIND.MESSAGE, index: POOL_INDEX.THREAD, value: root.id });
+
+      const drawn: Effect.Effect<readonly string[]> = Effect.flatMap(Queue.take(told), (held) => {
+        // SAFETY: what a message index draws is that kind's rows.
+        const rows = held[POOL_KIND.MESSAGE]?.[POOL_INDEX.THREAD]?.[root.id]?.rows as
+          | readonly PooledMessage[]
+          | undefined;
+
+        return rows === undefined || rows.length === 0
+          ? drawn
+          : Effect.succeed(rows.map(({ id }) => id));
+      });
+
+      assert.deepEqual(yield* drawn, ["reply", "root"]);
+      assert.deepEqual((yield* reopened.sealed).key, {
+        kind: THREAD_KEY.CHAT,
+        agentId: AGENT,
+        root: "chat-root",
+      });
+      yield* reopened.close;
     }),
 );
