@@ -331,6 +331,7 @@ export function HeldItemMessage({
   remindedAt,
   onRemoveReminder,
   continues = false,
+  settled,
 }: {
   item: InboxItem;
   message: InboxMessage;
@@ -344,6 +345,7 @@ export function HeldItemMessage({
   remindedAt?: number | undefined;
   onRemoveReminder?: (() => void) | undefined;
   continues?: boolean | undefined;
+  settled?: SettledSaid | undefined;
 }): React.JSX.Element {
   const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
 
@@ -368,6 +370,7 @@ export function HeldItemMessage({
       writer={writer}
       at={message.createdAt}
       continues={continues}
+      settled={settled}
       reminded={reminded}
       remindedAt={remindedAt}
       onRemoveReminder={onRemoveReminder}

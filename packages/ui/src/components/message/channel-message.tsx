@@ -111,10 +111,12 @@ export function ChannelMessage({
         {...withContextMenu<HTMLDivElement>(contextMenu, {})}
       >
         {joined ? null : (
-          <div className="ui-channel-message-head flex min-w-0 items-baseline gap-ui-6">
+          <div
+            className={`ui-channel-message-head flex min-w-0 items-baseline gap-ui-6 ${settled === undefined ? "" : "flex-wrap gap-y-0"}`}
+          >
             <OneLine className="font-ui-semibold text-body text-foreground">{name}</OneLine>
             {settled === undefined ? null : (
-              <span className="ui-channel-message-did flex-none text-body text-muted-foreground">
+              <span className="ui-channel-message-did min-w-0 text-body text-muted-foreground">
                 {SETTLED_DID[settled]}
               </span>
             )}
