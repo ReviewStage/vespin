@@ -166,18 +166,31 @@ test("a reply the service took stays on its thread, once, while the account's fe
   );
 });
 
-test("a reply the service took stays drawn on its item as another read still carries it without the reply, until the feed holds it", async () => {
+test("a reply the service took stays drawn as sent on its item as another read still carries it without the reply, until the feed holds it", async () => {
   const { reads, inbox, landed } = await answeredReply();
 
-  const shown = (item: InboxItem) =>
-    pendingRepliesOn(inbox().pendingReplies, item).map((reply) => reply.text);
+  const drawnOver = (item: InboxItem) => {
+    const sent = inbox().sentOn(item);
 
-  assert.deepEqual(shown(ITEM), [WORDS], "the reply stands over a read that has yet to hold it");
+    return {
+      thread: (sent.thread ?? []).map((message) => message.text),
+      sending: pendingRepliesOn(inbox().pendingReplies, sent).map((reply) => reply.text),
+    };
+  };
+
+  assert.deepEqual(
+    drawnOver(ITEM),
+    { thread: [ITEM.thread?.[0]?.text, WORDS], sending: [] },
+    "the reply stands as sent over a read that has yet to hold it",
+  );
 
   act(() => reads.deliverItems(feedOf(landed)));
   await settle();
-  assert.deepEqual(shown(landed), [], "once the feed holds it, it stands only as the feed's");
-  assert.deepEqual(shown(ITEM), [], "and it is let go of, so no stale read draws it again");
+  assert.deepEqual(
+    drawnOver(ITEM),
+    { thread: [ITEM.thread?.[0]?.text], sending: [] },
+    "once the feed holds it, it is let go of, so no stale read draws it again",
+  );
 });
 
 test("a reply the service took is not drawn again on its item once the item left the feed and came back with its thread past the reply", async () => {

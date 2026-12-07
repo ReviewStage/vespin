@@ -66,13 +66,16 @@ export function takeOverlay<Row, Change>(
 
 export function settleOverlay<Row, Change>(
   kind: OverlayKind<Row, Change>,
-  rowOf: (id: string) => Row | undefined,
+  rows: ReadonlyMap<string, Row>,
+  gone: ReadonlySet<string>,
 ): OverlayStep<Change> {
   return (overlay) => {
     let settled = overlay;
 
     for (const [id, standing] of overlay) {
-      const row = rowOf(id);
+      const row = rows.get(id);
+
+      if (row === undefined && !gone.has(id)) continue;
       const kept = standing.filter((each) => !kind.settledBy(row, each.change));
 
       if (kept.length !== standing.length) settled = withChanges(settled, id, kept);

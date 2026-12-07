@@ -179,17 +179,22 @@ function repliesOf(overlay: Overlay<ReplyLaid>): ReadonlyMap<string, readonly Pe
   return new Map(
     [...overlay.keys()].map((itemId) => [
       itemId,
-      changesOn(overlay, itemId).map((laid) => laid.reply),
+      changesOn(overlay, itemId).flatMap((laid) =>
+        laid.message === undefined ? [laid.reply] : [],
+      ),
     ]),
   );
 }
 
-function syncedRows(
-  pushed: readonly InboxItem[] | undefined,
-): (id: string) => InboxItem | undefined {
-  const byId = new Map((pushed ?? []).map((item) => [item.id, item]));
+function syncedRows(pushed: readonly InboxItem[] | undefined): ReadonlyMap<string, InboxItem> {
+  return new Map((pushed ?? []).map((item) => [item.id, item]));
+}
 
-  return (id) => byId.get(id);
+function goneFrom(
+  was: ReadonlyMap<string, InboxItem>,
+  now: ReadonlyMap<string, InboxItem>,
+): ReadonlySet<string> {
+  return new Set([...was.keys()].filter((id) => !now.has(id)));
 }
 
 export function pendingRepliesOn(
@@ -225,6 +230,7 @@ export interface TaskInboxControl {
   readonly onRetry: () => void;
   readonly sending: ReadonlySet<string>;
   readonly pendingReplies: ReadonlyMap<string, readonly PendingInboxReply[]>;
+  readonly sentOn: (item: InboxItem) => InboxItem;
   readonly queuedOn: ReadonlySet<string>;
   readonly undelivered: readonly UndeliveredReply[];
   readonly onRetryUndelivered: (item: InboxItem, key: string) => void;
@@ -507,6 +513,11 @@ export function useHeldTaskInbox(input: {
   const [replies, setReplies] = useState(emptyOverlay<ReplyLaid>);
   const pendingReplies = useMemo(() => repliesOf(replies), [replies]);
 
+  const sentOn = useCallback(
+    (item: InboxItem) => overlaid(REPLY_OVERLAY, replies, [item], (each) => each.id)[0] ?? item,
+    [replies],
+  );
+
   const items = useMemo(
     () => overlaid(REPLY_OVERLAY, replies, held.items, (item) => item.id),
     [replies, held.items],
@@ -537,13 +548,15 @@ export function useHeldTaskInbox(input: {
   const queue = useSendQueue();
   const queued = useRef(new Map<string, readonly QueuedReply[]>());
   const answered = useRef(new Map<string, InboxItem>());
-  const synced = useRef(pushed);
+  const synced = useRef(syncedRows(pushed));
   const latest = useRef({ ...agents, taskId });
   latest.current = { ...agents, taskId };
 
   useEffect(() => {
-    synced.current = pushed;
-    setReplies(settleOverlay(REPLY_OVERLAY, syncedRows(pushed)));
+    const rows = syncedRows(pushed);
+    const gone = goneFrom(synced.current, rows);
+    synced.current = rows;
+    setReplies(settleOverlay(REPLY_OVERLAY, rows, gone));
 
     if (pushed === undefined) {
       setHeld((was) => (was.drawn ? fresh(was.taskId, was.agentId, undefined) : was));
@@ -748,10 +761,14 @@ export function useHeldTaskInbox(input: {
         answered.current.set(item.id, answer.item);
         const key = reply.params.clientKey;
         const message = answer.item.thread?.find((each) => each.clientKey === key);
-        const sent: ReplyLaid = { reply: reply.shown, message };
-        const laid = layOverlay(OVERLAY_OWNER.INBOX_REPLY, REPLY_OVERLAY, item.id, sent);
-        const settled = settleOverlay(REPLY_OVERLAY, syncedRows(synced.current));
-        setReplies((standing) => settled(laid(standing)));
+        setReplies(
+          message === undefined
+            ? takeOverlay(REPLY_OVERLAY, item.id, new Set([key]))
+            : layOverlay<InboxItem, ReplyLaid>(OVERLAY_OWNER.INBOX_REPLY, REPLY_OVERLAY, item.id, {
+                reply: reply.shown,
+                message,
+              }),
+        );
 
         setHeld((standing) =>
           standing.taskId === askedOn
@@ -866,6 +883,7 @@ export function useHeldTaskInbox(input: {
     whole,
     sending,
     pendingReplies: pendingShown,
+    sentOn,
     queuedOn,
     undelivered,
     onRetryUndelivered,

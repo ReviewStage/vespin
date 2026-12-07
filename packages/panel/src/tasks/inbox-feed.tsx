@@ -1054,7 +1054,14 @@ function TaskThreadBody({
     (each) => each.id === row.id,
   );
 
-  const item = newerItem(held, whole);
+  const sentOn = inbox?.sentOn;
+
+  const item = useMemo(() => {
+    const picked = newerItem(held, whole);
+
+    return picked === undefined || sentOn === undefined ? picked : sentOn(picked);
+  }, [held, whole, sentOn]);
+
   const [earlierOpen, openEarlier] = useEarlierOpen(row.id, allReplies);
   const scope = useRef<HTMLDivElement>(null);
   const markUnread = () => void marks.onMark(row, true);
