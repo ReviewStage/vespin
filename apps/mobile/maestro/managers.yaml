@@ -210,6 +210,10 @@ env:
 - assertNotVisible: "Reading the invitations task before I answer."
 - assertVisible: "Ship invites without the audit log line\\?"
 - assertVisible: "Ship without it"
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 55%"
+    duration: 1200
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat
 - assertVisible: "You, Grace Hopper, and Release manager reacted with thumbs up"

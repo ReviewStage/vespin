@@ -16,6 +16,10 @@ env:
       ELEMENT: "On it. The invitations agent has its pull request open.*"
       DIRECTION: UP
       PARTIAL: "true"
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 55%"
+    duration: 1200
 - waitForAnimationToEnd:
     timeout: 5000
 - longPressOn: "On it. The invitations agent has its pull request open.*"
