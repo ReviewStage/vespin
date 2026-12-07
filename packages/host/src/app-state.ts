@@ -1515,6 +1515,7 @@ export function withoutPanelReads(state: AppStateSnapshot): AppStateSnapshot {
     [LIVE_READ.HELD_TASK]: NO_KEYS_HELD,
     [LIVE_READ.MANAGER_CHAT]: NO_KEYS_HELD,
     [LIVE_READ.MANAGER_CHAT_THREAD]: NO_KEYS_HELD,
+    [LIVE_READ.POOL_ROWS]: NO_KEYS_HELD,
   };
 }
 

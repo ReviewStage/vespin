@@ -128,45 +128,49 @@ it.effect("rows by kind and index draw from the kind kept on the device, with no
   }),
 );
 
-it.effect("a write laid over the pool draws at once in the rows of its index", () =>
-  Effect.gen(function* () {
-    const { pool } = yield* poolOn(join(yield* folder, "pool.sqlite"));
+it.effect(
+  "a write laid over the pool draws at once in the rows of its index, in the row's place",
+  () =>
+    Effect.gen(function* () {
+      const { pool } = yield* poolOn(join(yield* folder, "pool.sqlite"));
 
-    const held = yield* pool.stand(INBOX_THREAD, {
-      redraw: () => Effect.void,
-      confirmation: () => undefined,
-      kept: ephemeral(NOT_KEPT.KIND),
-      owns: true,
-    });
+      const held = yield* pool.stand(INBOX_THREAD, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.KIND),
+        owns: true,
+      });
 
-    yield* held.answer([FIRST, ELSEWHERE]);
-    const drawn = yield* heldOver(pool, OF_AGENT_A);
-    yield* drawn((rows) => rows.length === 1);
+      yield* held.answer([FIRST, SECOND, ELSEWHERE]);
+      const drawn = yield* heldOver(pool, OF_AGENT_A);
+      const before = (yield* drawn((rows) => rows.length === 2)).map(({ id }) => id);
+      const changed = before[0];
+      assert.ok(changed !== undefined);
 
-    const marked: InboxChange = {
-      kind: INBOX_CHANGE.MARKED,
-      itemIds: new Set([FIRST.id]),
-      unread: true,
-    };
+      const marked: InboxChange = {
+        kind: INBOX_CHANGE.MARKED,
+        itemIds: new Set([changed]),
+        unread: true,
+      };
 
-    const writing = yield* Effect.forkChild(
-      pool.write(
-        {
-          kind: INBOX_THREAD,
-          keys: () => [FIRST.id],
-          change: () => marked,
-          send: () => Effect.never,
-        },
-        undefined,
-      ),
-    );
+      const writing = yield* Effect.forkChild(
+        pool.write(
+          {
+            kind: INBOX_THREAD,
+            keys: () => [changed],
+            change: () => marked,
+            send: () => Effect.never,
+          },
+          undefined,
+        ),
+      );
 
-    const rows = yield* drawn((each) => each.some((row) => row.unread === true));
+      const rows = yield* drawn((each) => each.some((row) => row.unread === true));
 
-    assert.deepEqual(
-      rows.map(({ id, unread }) => ({ id, unread })),
-      [{ id: FIRST.id, unread: true }],
-    );
-    yield* Fiber.interrupt(writing);
-  }),
+      assert.deepEqual(
+        rows.map(({ id, unread }) => [id, unread === true]),
+        before.map((id) => [id, id === changed]),
+      );
+      yield* Fiber.interrupt(writing);
+    }),
 );

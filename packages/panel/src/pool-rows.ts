@@ -20,7 +20,9 @@ export function usePoolRows<Kind extends PoolKind>(
   index: PoolKindIndex<Kind>,
   value: string | undefined,
 ): ReadWindow<PoolKindRows[Kind]> {
-  const held = useHeld(poolRowsQuery(kind, index, value));
+  const query = poolRowsQuery(kind, index, value);
+  const enabled = query.enabled === true;
+  const held = useHeld(query);
 
   const rows = rowsOf<Kind>(held);
 
@@ -30,8 +32,7 @@ export function usePoolRows<Kind extends PoolKind>(
   const failed = held.standing === HELD_STANDING.NEVER_FAILED;
 
   return useMemo(
-    () =>
-      readWindow({ enabled: value !== undefined, ready: rows !== undefined, failed, rows }, last),
-    [value, rows, failed, last],
+    () => readWindow({ enabled, ready: rows !== undefined, failed, rows }, last),
+    [enabled, rows, failed, last],
   );
 }
