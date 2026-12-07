@@ -573,6 +573,7 @@ function PersonUsage({
       }
     >
       <MemberUsage
+        key={workspace.id}
         workspaceId={workspace.id}
         userId={userId}
         manages={managesWorkspace(workspace)}
