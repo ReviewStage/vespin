@@ -168,10 +168,6 @@
       "family": "tasks",
       "state": "fetched"
     },
-    "sidebar": {
-      "family": "tasks",
-      "state": "snapshot"
-    },
     "taskBrowserTabs": {
       "family": "transcripts",
       "state": "snapshot"
@@ -180,23 +176,11 @@
       "family": "tasks",
       "state": "delta"
     },
-    "taskHistory": {
-      "family": "tasks",
-      "state": "snapshot"
-    },
     "taskInbox": {
       "family": "messages",
       "state": "delta"
     },
     "taskPage": {
-      "family": "tasks",
-      "state": "snapshot"
-    },
-    "taskPages": {
-      "family": "tasks",
-      "state": "snapshot"
-    },
-    "taskRecord": {
       "family": "tasks",
       "state": "snapshot"
     },
@@ -215,10 +199,6 @@
     "transcripts": {
       "family": "transcripts",
       "state": "fetched"
-    },
-    "viewChoices": {
-      "family": "tasks",
-      "state": "snapshot"
     },
     "workspaceBilling": {
       "family": "workspace",
