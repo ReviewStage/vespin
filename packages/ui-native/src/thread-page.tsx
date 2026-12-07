@@ -873,7 +873,10 @@ export function MessageView({
     </HStack>
   );
 
-  const who = message.pending === true ? `${writer.name}, ${PENDING_WORD}` : writer.name;
+  const heard =
+    message.settles === undefined ? writer.name : `${writer.name} ${SETTLED_DID[message.settles]}`;
+
+  const who = message.pending === true ? `${heard}, ${PENDING_WORD}` : heard;
 
   const writerHeard = [
     accessibilityElement("ignore"),

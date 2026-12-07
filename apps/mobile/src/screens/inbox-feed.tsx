@@ -59,6 +59,7 @@ import {
   chatResolveShown,
   chatThreadAsk,
   chatThreadLines,
+  inboxNoteSaid,
   SETTLED_SAID,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
@@ -567,6 +568,8 @@ function TaskThreadCard({
 
   const memberOf = useMemberFaces(holderWorkspaceId(holder));
 
+  const noteSaid = useMemo(() => inboxNoteSaid({ ...item, thread: item.digest.tail }), [item]);
+
   const messages = useMemo(
     () =>
       withResolveLines(
@@ -580,13 +583,16 @@ function TaskThreadCard({
             files,
             openElsewhere: () => openThreadOnWeb({ taskId: task?.id, itemId: item.id }),
           },
-        }),
-        chatThreadAsk(item, item.digest.tail).resolves,
+        }).map((message) => ({ ...message, settles: noteSaid.get(message.id) })),
+        chatThreadAsk(item, item.digest.tail).resolves.filter(
+          (resolve) => resolve.note === undefined,
+        ),
         { agentName, readerId, memberName: (userId) => memberOf(userId)?.name },
         (userId) => memberOf(userId)?.picture,
       ),
     [
       memberOf,
+      noteSaid,
       readerId,
       item,
       entry.dueAt,

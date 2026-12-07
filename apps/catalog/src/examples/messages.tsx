@@ -306,7 +306,7 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="channel-message-settled"
-        title="A resolve and a withdraw as their writer's line: what they did muted after the name, the note under it, and never a run's continuation"
+        title="A resolve and a withdraw as their writer's line: what they did muted after the name, the note under it, and never a run's continuation; a bare resolve and one with a note"
       >
         <div className="catalog-frame">
           <ChannelMessage
@@ -332,6 +332,14 @@ function Messages(): React.JSX.Element {
             settled={SETTLED_SAID.RESOLVED}
           >
             {null}
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={<Avatar name="Grace Hopper" size={AVATAR_SIZE.CARD} decorative />}
+            name="Grace Hopper"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            settled={SETTLED_SAID.RESOLVED}
+          >
+            <Text>Covered in standup; no tag this week.</Text>
           </ChannelMessage>
         </div>
       </CatalogSection>

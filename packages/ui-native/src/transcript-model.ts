@@ -1984,13 +1984,14 @@ function inRuns(
   chatRuns: ReadonlyMap<string, ChatRunPlace> | undefined,
 ): readonly TranscriptItem[] {
   let lastAt: number | undefined;
+  let saidAbove: SaidItem | undefined;
 
   const timed = items.map((item, index): TranscriptItem => {
     if (item.kind !== TRANSCRIPT_ITEM.SAID) return item;
 
     const before = items[index - 1];
-
-    const settledBefore = before?.kind === TRANSCRIPT_ITEM.SAID && before.settled !== undefined;
+    const settledBefore = saidAbove?.settled !== undefined;
+    saidAbove = item;
 
     const runs =
       chatRuns === undefined
@@ -2992,10 +2993,11 @@ function inboxReplyItem(
   message: InboxMessage,
   reading: ItemsReading,
   settled?: SettledSaid,
+  named?: string,
 ): TranscriptItem {
   const userId = message.member?.userId;
   const own = userId !== undefined && userId === reading.readerId;
-  const name = message.member?.name ?? "";
+  const name = message.member?.name ?? named ?? "";
 
   return {
     place: linePlace(message.id, message.id),
@@ -3023,9 +3025,14 @@ function inboxReplyItem(
   };
 }
 
-function resolveNote(resolve: ChatAskResolve, reading: ItemsReading): InboxMessage {
-  if (resolve.note !== undefined) return resolve.note;
-  const { closer } = resolve;
+function resolvedItems(
+  item: Pick<InboxItem, "id">,
+  resolve: ChatAskResolve,
+  reading: ItemsReading,
+): readonly TranscriptItem[] {
+  const { note, closer } = resolve;
+
+  if (note !== undefined) return [inboxReplyItem(item, note, reading, SETTLED_SAID.RESOLVED)];
 
   const name = chatResolveShown(resolve, {
     agentName: "",
@@ -3033,21 +3040,15 @@ function resolveNote(resolve: ChatAskResolve, reading: ItemsReading): InboxMessa
     memberName: () => undefined,
   }).who.name;
 
-  return {
+  const bare: InboxMessage = {
     id: resolve.id,
     author: INBOX_MESSAGE_AUTHOR.MEMBER,
     text: "",
     createdAt: resolve.at,
     ...(closer === undefined ? undefined : { member: { userId: closer.userId, name } }),
   };
-}
 
-function resolvedItems(
-  item: Pick<InboxItem, "id">,
-  resolve: ChatAskResolve,
-  reading: ItemsReading,
-): readonly TranscriptItem[] {
-  return [inboxReplyItem(item, resolveNote(resolve, reading), reading, SETTLED_SAID.RESOLVED)];
+  return [inboxReplyItem(item, bare, reading, SETTLED_SAID.RESOLVED, name)];
 }
 
 export function managerThreadItems(
