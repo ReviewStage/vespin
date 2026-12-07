@@ -1,5 +1,5 @@
 import { and, isNull, isUndefined, not, useLiveQuery } from "@tanstack/react-db";
-import { type ReactNode, useCallback } from "react";
+import { type ReactNode, useCallback, useMemo } from "react";
 import { AutomationDirectory } from "../automation-directory.js";
 import { useAutomationsDoor } from "../places/routed-doors.js";
 import { useTaskListCollections, useTaskListRows } from "../task-list-collections.js";
@@ -21,13 +21,23 @@ function useNamesAutomation(tasks: Pick<TasksControl, "agentsCarried" | "activeT
       })),
   );
 
-  return (runs ?? []).some(
-    ({ taskId, archivedAt }) =>
-      (tasks.activeTaskId !== undefined && taskId === tasks.activeTaskId) ||
-      (tasks.agentsCarried &&
-        archivedAt === undefined &&
-        taskId !== null &&
-        rows.task(taskId) !== undefined),
+  const ran = useMemo(() => {
+    const any = new Set<string>();
+    const standing = new Set<string>();
+
+    for (const { taskId, archivedAt } of runs ?? []) {
+      if (taskId === null) continue;
+      any.add(taskId);
+
+      if (archivedAt === undefined) standing.add(taskId);
+    }
+
+    return { any, standing: [...standing] };
+  }, [runs]);
+
+  return (
+    (tasks.activeTaskId !== undefined && ran.any.has(tasks.activeTaskId)) ||
+    (tasks.agentsCarried && ran.standing.some((taskId) => rows.task(taskId) !== undefined))
   );
 }
 

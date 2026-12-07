@@ -1,6 +1,6 @@
 import type { PagePlace } from "@repo/features/page-wire";
 import type { CodeRef } from "@repo/features/task-wire";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { MainTab, MainTabsControl } from "./use-main-tabs.js";
 import type { FileReads, SidePanelControl, SidePanelTab } from "./use-side-panel.js";
 
@@ -11,7 +11,7 @@ export const COLUMN = {
 
 export type Column = (typeof COLUMN)[keyof typeof COLUMN];
 
-export interface ColumnKeys {
+interface ColumnKeys {
   readonly column: Column;
   readonly ask: number;
 }
@@ -80,7 +80,8 @@ export interface ColumnKeysAsk {
 }
 
 interface ColumnKeysChannel extends ColumnKeysHeard {
-  readonly ask: (column: Column) => void;
+  readonly ask: (column: Column) => number;
+  readonly tell: () => void;
 }
 
 function columnKeysChannel(): ColumnKeysChannel {
@@ -97,6 +98,9 @@ function columnKeysChannel(): ColumnKeysChannel {
     ask: (column) => {
       asked = { column, ask: (asked?.ask ?? 0) + 1 };
 
+      return asked.ask;
+    },
+    tell: () => {
       for (const heard of [...listeners]) heard();
     },
   };
@@ -106,7 +110,13 @@ export function useColumnKeys(): ColumnKeysAsk {
   const [channel] = useState(columnKeysChannel);
   const taken = useRef(0);
   const [keys] = useState<ColumnKeysHeard>(() => ({ now: channel.now, listen: channel.listen }));
-  const onKeys = channel.ask;
+  const [asked, setAsked] = useState(0);
+
+  const onKeys = useCallback((column: Column) => setAsked(channel.ask(column)), [channel]);
+
+  useLayoutEffect(() => {
+    if (asked > 0) channel.tell();
+  }, [asked, channel]);
 
   const takeKeys = useCallback((ask: number) => {
     if (ask <= taken.current) return false;
