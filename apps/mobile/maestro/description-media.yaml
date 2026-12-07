@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -65,6 +66,13 @@ env:
           element: "Checks"
           centerElement: true
           timeout: 60000
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Checks"
+      BELOW: "Teammate invitations"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
