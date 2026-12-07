@@ -2162,13 +2162,20 @@ function InboxSections({
     onOpenChange: (open: boolean) => sections.onOpenChange(section, open),
   });
 
+  const finding = useFindOpen();
+
+  const shownIn = (
+    section: FeedSection,
+    entries: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[],
+  ) => (finding ? entries : sections.open[section] ? drawnIn(entries) : []);
+
   const cardsIn = (
     section: FeedSection,
     entries: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[],
   ) => (
     <ReplayMask>
       <SectionBody>
-        <FeedCards>{(sections.open[section] ? drawnIn(entries) : entries).map(slot)}</FeedCards>
+        <FeedCards>{shownIn(section, entries).map(slot)}</FeedCards>
       </SectionBody>
     </ReplayMask>
   );
@@ -2527,8 +2534,11 @@ function useFeedTriage({
   };
 
   const reply = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => {
-    const editor = () =>
-      cardElement(lines.current, entry.key)?.querySelector<HTMLElement>(REPLY_EDITOR) ?? undefined;
+    const editor = () => {
+      const field = cardElement(lines.current, entry.key)?.querySelector<HTMLElement>(REPLY_EDITOR);
+
+      return field?.closest("[hidden]") === null ? field : undefined;
+    };
 
     const drawnEditor = editor();
 
