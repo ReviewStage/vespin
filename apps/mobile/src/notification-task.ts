@@ -1,5 +1,4 @@
 import { inboxPushOf, inboxPushOfRequest, PUSH_KIND } from "@repo/features/inbox-push-wire";
-import { Predicate } from "effect";
 import {
   BackgroundNotificationTaskResult,
   dismissNotificationAsync,
@@ -35,13 +34,6 @@ function settledItemOf(payload: NotificationTaskPayload): string | undefined {
   return push?.kind === PUSH_KIND.SETTLED ? push.itemId : undefined;
 }
 
-function badgeOf(payload: NotificationTaskPayload): number | undefined {
-  if ("actionIdentifier" in payload) return undefined;
-  const badge = payload.aps?.badge;
-
-  return Predicate.isNumber(badge) ? badge : undefined;
-}
-
 defineTask<NotificationTaskPayload>(SETTLED_PUSH_TASK, ({ data, error }) => {
   if (error !== null && error !== undefined) {
     console.error("The background push could not be read.", error);
@@ -54,7 +46,7 @@ defineTask<NotificationTaskPayload>(SETTLED_PUSH_TASK, ({ data, error }) => {
   if (itemId === undefined) return Promise.resolve(BackgroundNotificationTaskResult.NoData);
 
   try {
-    settleInboxWidget(itemId, badgeOf(data));
+    settleInboxWidget(itemId);
   } catch (failure) {
     console.error("The Inbox widget was not moved by the settled thread.", failure);
   }

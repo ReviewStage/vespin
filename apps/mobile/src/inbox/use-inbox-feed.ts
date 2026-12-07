@@ -19,7 +19,12 @@ import {
 import { agentInboxGroups, type InboxAnyHolder } from "@repo/features/inbox-list-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccountId } from "@repo/host/app-state-reads";
-import { HELD_STANDING, type HeldStanding, inboxFeedStanding } from "@repo/host/held-read";
+import {
+  HELD_STANDING,
+  type HeldStanding,
+  inboxFeedStanding,
+  standingHolds,
+} from "@repo/host/held-read";
 import { INBOX_REACH, INBOX_WHOLE, type InboxReach } from "@repo/host/inbox-rows";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { useMinute } from "@repo/ui-native";
@@ -144,6 +149,19 @@ function useFeedEntries(scope: FeedScope): FeedEntriesRead {
     onAtEnd,
     retryOlder,
   };
+}
+
+interface InboxNeedsYouRead {
+  readonly entries: readonly PhoneFeedEntry[];
+  readonly landed: boolean;
+}
+
+export function useInboxNeedsYou(): InboxNeedsYouRead {
+  const { entries, groupsRead, threads } = useFeedEntries(TAB_BADGE_SCOPE);
+  const inbox = useInboxStanding(groupsRead);
+  const landed = standingHolds(inbox) && standingHolds(threads);
+
+  return useMemo(() => ({ entries, landed }), [entries, landed]);
 }
 
 export function useInboxTabBadge(): number {
