@@ -31,6 +31,7 @@ interface Recorded {
   machineAsks: number[];
   sandboxReleases: number[];
   attachmentBlobs: number[];
+  threadSummaries: number[];
 }
 
 function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
@@ -47,6 +48,7 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
     machineAsks: [],
     sandboxReleases: [],
     attachmentBlobs: [],
+    threadSummaries: [],
   };
 
   const options: MaintenanceSweepOptions = {
@@ -125,6 +127,12 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
 
         return 0;
       }),
+    summarizeThreads: (now) =>
+      Effect.sync(() => {
+        recorded.threadSummaries.push(now);
+
+        return 0;
+      }),
     ...overrides,
   };
 
@@ -159,6 +167,7 @@ it.effect("a deployment without CRON_SECRET answers unavailable and sweeps nothi
       machineAsks: [],
       sandboxReleases: [],
       attachmentBlobs: [],
+      threadSummaries: [],
     });
   }),
 );
@@ -186,6 +195,7 @@ it.effect("a wrong or missing bearer is refused and sweeps nothing", () =>
       machineAsks: [],
       sandboxReleases: [],
       attachmentBlobs: [],
+      threadSummaries: [],
     });
     assert.deepEqual(missing.recorded, {
       syncLog: [],
@@ -200,6 +210,7 @@ it.effect("a wrong or missing bearer is refused and sweeps nothing", () =>
       machineAsks: [],
       sandboxReleases: [],
       attachmentBlobs: [],
+      threadSummaries: [],
     });
   }),
 );

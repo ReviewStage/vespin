@@ -210,6 +210,11 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           newestFirst.slice(MANAGER_CHAT_PAGE).map((message) => message.id),
         );
         assert.equal(older.before, undefined);
+        assert.deepEqual(
+          (yield* livePageOf(outsider, agentId, undefined, MANAGER_CHAT_PAGING.TOP)).messages,
+          [],
+          "a member of another workspace reads no message and no thread's summary",
+        );
 
         assert.deepEqual(yield* livePageOf(outsider, agentId), { messages: [], asks: [] });
       }),
