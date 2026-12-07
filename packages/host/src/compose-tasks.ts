@@ -1245,6 +1245,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       gate()
         ? serial(served(client.edit(taskId, edit, key)))
         : Effect.succeed({ ok: false, failure: TASK_CALL_FAILURE.UNANSWERED }),
+    reread: (taskId) =>
+      Effect.map(served(client.open(taskId)), (opened) => (opened.ok ? opened.answer : undefined)),
     saved: (task, txid) =>
       Effect.suspend(() => {
         const held = takeAnswered(task);

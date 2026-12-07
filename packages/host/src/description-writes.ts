@@ -4,7 +4,7 @@ import {
   type DescriptionEditAnswer,
   type DescriptionEditRequest,
 } from "@repo/features/description-edit";
-import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
+import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import type { Task } from "@repo/features/task-wire";
 import {
   TASK_CALL_FAILURE,
@@ -32,6 +32,7 @@ export interface DescriptionWritesDependencies {
     key: string | undefined,
   ) => Effect.Effect<TaskCallResult<DescriptionEditAnswer, EditFailure>>;
   readonly saved: (task: Task, txid: string | undefined) => Effect.Effect<void>;
+  readonly reread: (taskId: string) => Effect.Effect<Task | undefined>;
 }
 
 const SAVED = { saved: true } as const;
@@ -47,15 +48,15 @@ function editedBody(edit: DescriptionEditRequest): FieldChange<Task> {
   };
 }
 
-function untakenEdit(failure: EditFailure): EditWritten {
-  switch (failure) {
-    case WRITE_UNTAKEN.ALREADY_WRITTEN:
-      return { answer: SAVED, txid: undefined, settled: true };
-    case TASK_CALL_FAILURE.UNANSWERED:
-      return { refused: UNANSWERED, unanswered: true };
-    case TASK_CALL_FAILURE.NOT_FOUND:
-      return { refused: { failure } };
-  }
+function untakenEdit(
+  failed: Exclude<TaskCallResult<DescriptionEditAnswer, EditFailure>, { readonly ok: true }>,
+): EditWritten {
+  if (failed.failure === TASK_CALL_FAILURE.NOT_FOUND)
+    return { refused: { failure: failed.failure } };
+
+  return writeUntakenOf(failed.cause) === WRITE_UNTAKEN.UNANSWERED
+    ? { refused: UNANSWERED, unanswered: true }
+    : { refused: UNANSWERED };
 }
 
 export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
@@ -67,7 +68,21 @@ export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
       Effect.flatMap(
         dependencies.edit(taskId, edit, key),
         (written): Effect.Effect<EditWritten> => {
-          if (!written.ok) return Effect.succeed(untakenEdit(written.failure));
+          if (!written.ok && written.failure === WRITE_UNTAKEN.ALREADY_WRITTEN) {
+            return Effect.flatMap(
+              dependencies.reread(taskId),
+              (task): Effect.Effect<EditWritten> =>
+                task === undefined
+                  ? Effect.succeed({ answer: SAVED, txid: undefined, settled: true })
+                  : Effect.as(dependencies.saved(task, undefined), {
+                      answer: SAVED,
+                      txid: undefined,
+                      taken: () => task,
+                    }),
+            );
+          }
+
+          if (!written.ok) return Effect.succeed(untakenEdit(written));
           const { answer } = written;
 
           if ("conflict" in answer)

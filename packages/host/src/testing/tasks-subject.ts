@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  CALL_FAULT,
   type FollowersWritten,
   GITHUB_CONNECTION_CALL_FAILURE,
   type GitHubRepositoriesAnswer,
@@ -21,7 +22,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import type { DescriptionEditAnswer } from "@repo/features/description-edit";
-import type { FailureFacts } from "@repo/features/failure-facts";
+import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import type { GitHubConnection } from "@repo/features/github-connection-wire";
 import { WRITE_UNTAKEN, type WriteUntaken } from "@repo/features/keyed-write";
 import { LINK_PREVIEW_UNANSWERED } from "@repo/features/link-preview-view";
@@ -229,6 +230,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   editTxid: string | undefined;
   editUntaken: Exclude<EditFailure, typeof TASK_CALL_FAILURE.NOT_FOUND> | undefined;
   editKeys: (string | undefined)[];
+  editCause: FailureFacts;
   pins: RepositoryPin[];
   pinsFail: boolean;
   pinTxid: string | undefined;
@@ -714,6 +716,7 @@ export function fakeService(tasks: Task[]): FakeService {
     editTxid: undefined,
     editUntaken: undefined,
     editKeys: [],
+    editCause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
     pins: [],
     pinsFail: false,
     pinTxid: undefined,
@@ -1210,7 +1213,9 @@ export function fakeService(tasks: Task[]): FakeService {
       Effect.sync((): TaskCallResult<DescriptionEditAnswer, EditFailure> => {
         service.editKeys.push(key);
 
-        if (service.editUntaken !== undefined) return { ok: false, failure: service.editUntaken };
+        if (service.editUntaken !== undefined) {
+          return { ok: false, failure: service.editUntaken, cause: service.editCause };
+        }
 
         if (service.editAnswer !== undefined) return { ok: true, answer: service.editAnswer };
         const found = service.tasks.find((candidate) => candidate.id === taskId);
