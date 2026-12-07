@@ -89,14 +89,61 @@ function withFeedDrawn(
   return changed ? { ...state, [LIVE_READ.MANAGER_THREADS]: drawn } : state;
 }
 
+function withPinsDrawn(
+  state: AppStateSnapshot,
+  agentId: string,
+  step: MessagesStep,
+): AppStateSnapshot {
+  const lists = state[LIVE_READ.MANAGER_CHAT_PINS];
+  const held = lists[agentId];
+  const listed = held?.rows;
+
+  if (held === undefined || listed === undefined) return state;
+  const messages = step(listed.messages);
+
+  if (messages === listed.messages) return state;
+
+  return {
+    ...state,
+    [LIVE_READ.MANAGER_CHAT_PINS]: { ...lists, [agentId]: { ...held, rows: { messages } } },
+  };
+}
+
+export function chatMessageHeld(
+  state: AppStateSnapshot,
+  agentId: string,
+  messageId: string,
+): ManagerChatLiveMessage | undefined {
+  const fromChat = state[LIVE_READ.MANAGER_CHAT][agentId]?.rows?.messages.find(
+    (each) => each.id === messageId,
+  );
+
+  if (fromChat !== undefined) return fromChat;
+
+  for (const read of Object.values(state[LIVE_READ.MANAGER_CHAT_THREAD][agentId] ?? {})) {
+    const thread = read.rows;
+
+    const found = [
+      ...(thread?.messages ?? []),
+      ...(thread?.root === undefined ? [] : [thread.root]),
+    ].find((each) => each.id === messageId);
+
+    if (found !== undefined) return found;
+  }
+
+  return undefined;
+}
+
 export function withChatMessagesDrawn(
   state: AppStateSnapshot,
   agentId: string,
   step: MessagesStep,
 ): AppStateSnapshot {
-  return withFeedDrawn(
+  const drawn = withFeedDrawn(
     withThreadPagesDrawn(withChatDrawn(state, agentId, step), agentId, step),
     agentId,
     step,
   );
+
+  return withPinsDrawn(drawn, agentId, step);
 }

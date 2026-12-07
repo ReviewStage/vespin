@@ -18,7 +18,7 @@ import type { MenuAction } from "../desktop/action-menu.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { showToast } from "../toast.js";
 import { drawAhead } from "../use-app-state.js";
-import { withChatMessagesDrawn } from "./manager-chat-drawn.js";
+import { chatMessageHeld, withChatMessagesDrawn } from "./manager-chat-drawn.js";
 
 export type ChatPin = (messageId: string, pinned: boolean) => void;
 
@@ -32,11 +32,11 @@ function withPinsListed(
   const listed = held?.rows;
 
   if (held === undefined || listed === undefined) return state;
-  const rest = listed.messages.filter((message) => message.id !== press.messageId);
+  const message = chatMessageHeld(state, agentId, press.messageId);
+  const standing = listed.messages.some((each) => each.id === press.messageId);
 
-  const message = state[LIVE_READ.MANAGER_CHAT][agentId]?.rows?.messages.find(
-    (each) => each.id === press.messageId,
-  );
+  if (press.pinned && (standing || message === undefined)) return state;
+  const rest = listed.messages.filter((each) => each.id !== press.messageId);
 
   const messages =
     press.pinned && message !== undefined ? [...withPinPress([message], press), ...rest] : rest;

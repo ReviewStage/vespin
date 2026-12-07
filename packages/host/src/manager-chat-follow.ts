@@ -600,7 +600,8 @@ function followPins(
             return sealedOrGone(sealed, stands());
           })
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
-    decode: (rows) => Option.map(decodePins(rows), (pins) => ({ messages: managerChatPinsOf(pins) })),
+    decode: (rows) =>
+      Option.map(decodePins(rows), (pins) => ({ messages: managerChatPinsOf(pins) })),
     publish: (pins, cause) =>
       Effect.sync(() => {
         if (pins === undefined) {
@@ -617,11 +618,14 @@ function withPinListed(
   press: ManagerChatPinPress,
   message: ManagerChatLiveMessage | undefined,
 ): AppManagerChatPins {
+  const listed = pins.messages.some((each) => each.id === press.messageId);
+
+  if (press.pinned && (listed || message === undefined)) return pins;
   const rest = pins.messages.filter((each) => each.id !== press.messageId);
 
-  if (!press.pinned || message === undefined) return { messages: rest };
-
-  return { messages: [...withPinPress([message], press), ...rest] };
+  return press.pinned && message !== undefined
+    ? { messages: [...withPinPress([message], press), ...rest] }
+    : { messages: rest };
 }
 
 const KEPT_THREAD_RUNS = { MANAGERS: 4, EACH: 10 } as const;
@@ -787,6 +791,18 @@ export function heldManagerChats(
       pause: true,
       kept: NOT_STORED,
     });
+
+    const pinsLaid = (
+      agentId: string,
+      step: (messages: readonly ManagerChatLiveMessage[]) => readonly ManagerChatLiveMessage[],
+    ) => {
+      const listed = pins.rowsOf(agentId);
+
+      if (listed === undefined) return;
+      const messages = step(listed.messages);
+
+      if (messages !== listed.messages) pins.lay(agentId, { messages });
+    };
 
     const threadsLaid = (
       agentId: string,
@@ -969,6 +985,7 @@ export function heldManagerChats(
           }
 
           threadsLaid(agentId, (messages) => withReactionPress(messages, press));
+          pinsLaid(agentId, (messages) => withReactionPress(messages, press));
 
           return answer;
         });
@@ -1027,6 +1044,7 @@ export function heldManagerChats(
           }
 
           threadsLaid(agentId, (messages) => withEditPress(messages, press));
+          pinsLaid(agentId, (messages) => withEditPress(messages, press));
 
           return answer;
         });
