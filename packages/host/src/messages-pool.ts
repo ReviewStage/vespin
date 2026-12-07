@@ -77,7 +77,7 @@ export interface MessagesSeal {
   readonly key: ThreadKey;
   readonly poll: boolean;
   readonly after: string | undefined;
-  readonly sync: string | undefined;
+  readonly sync: string;
 }
 
 export interface MessagesPoolDependencies {
@@ -243,13 +243,21 @@ function wholeLanding(
       const floor = floorOf(key, answered);
       const carried = new Set(answered.map((message) => message.id));
 
-      const gone = held.flatMap((message) =>
-        inThread(key, message) && message.seq >= floor && !carried.has(message.id)
-          ? [message.id]
-          : [],
+      const left = held.filter(
+        (message) => inThread(key, message) && message.seq >= floor && !carried.has(message.id),
       );
 
-      return { rows: answered, gone };
+      if (key.kind === THREAD_KEY.PINNED) {
+        const unpinned = left.map((message) => ({
+          ...message,
+          pinnedAt: null,
+          pinnedByName: null,
+        }));
+
+        return { rows: [...answered, ...unpinned], gone: [] };
+      }
+
+      return { rows: answered, gone: left.map((message) => message.id) };
     },
   );
 }
@@ -378,17 +386,17 @@ export function messagesPool(
         Effect.gen(function* () {
           const held = yield* standing;
 
-          const sealed = (poll: boolean, after: string | undefined, sync: string | undefined) =>
+          const sealed = (poll: boolean, after: string | undefined, sync: string) =>
             dependencies.seal({ key, poll, after, sync });
 
           const first: FirstRead<MessagesAnswer> | LiveFailure = yield* firstRead(
-            sealed(false, undefined, cursorOf(held.cursors, key)),
+            sealed(false, undefined, cursorOf(held.cursors, key) ?? ""),
           );
 
           if ("failure" in first) return first.gone !== true;
 
           return yield* followTakingRows(
-            { poll: (after, _cursor, sync) => sealed(true, after, sync) },
+            { poll: (after, _cursor, sync) => sealed(true, after, sync ?? "") },
             first,
             MESSAGES_READ.rows,
             (rows, said) => landed(held, key, rows, said),
