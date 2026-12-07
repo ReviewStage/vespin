@@ -773,7 +773,16 @@ export const FEED_SECTION = {
   HANDLED: "handled",
 } as const;
 
-type FeedSection = (typeof FEED_SECTION)[keyof typeof FEED_SECTION];
+export type FeedSection = (typeof FEED_SECTION)[keyof typeof FEED_SECTION];
+
+export type FeedSectionsOpen = Readonly<Record<FeedSection, boolean>>;
+
+export const FEED_SECTIONS_OPEN_AT_FIRST: FeedSectionsOpen = {
+  [FEED_SECTION.NEEDS_YOU]: true,
+  [FEED_SECTION.NEW]: true,
+  [FEED_SECTION.EARLIER]: true,
+  [FEED_SECTION.HANDLED]: false,
+};
 
 export interface FeedLaid {
   readonly sections: ReadonlyMap<string, FeedSection>;

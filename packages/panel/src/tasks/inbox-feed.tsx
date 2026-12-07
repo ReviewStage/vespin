@@ -11,6 +11,7 @@ import {
   FEED_NEED_WORDS,
   FEED_NOTHING_LAID,
   FEED_SECTION,
+  FEED_SECTIONS_OPEN_AT_FIRST,
   type FeedAgentFailed,
   type FeedEntry,
   type FeedFresh,
@@ -19,6 +20,8 @@ import {
   type FeedLaidOut,
   type FeedManagerThread,
   type FeedOrder,
+  type FeedSection,
+  type FeedSectionsOpen,
   type FeedTaskThread,
   feedEntryHandled,
   feedEntryHandling,
@@ -2111,15 +2114,15 @@ function InboxSections({
   drawn,
   laidOut,
   folds,
-  handled,
+  sections,
   slot,
 }: {
   drawn: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[];
   laidOut: FeedLaidOut<FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>>;
   folds: CardFolds;
-  handled: {
-    readonly open: boolean;
-    readonly onOpenChange: (open: boolean) => void;
+  sections: {
+    readonly open: FeedSectionsOpen;
+    readonly onOpenChange: (section: FeedSection, open: boolean) => void;
   };
   slot: (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => React.JSX.Element;
 }): React.JSX.Element {
@@ -2136,6 +2139,11 @@ function InboxSections({
   const waiting = feedNeedsYouCount(needsYou);
   const unread = feedUnreadCount(fresh);
 
+  const foldOf = (section: FeedSection) => ({
+    open: sections.open[section],
+    onOpenChange: (open: boolean) => sections.onOpenChange(section, open),
+  });
+
   return (
     <CardFoldsContext.Provider value={inPlace}>
       <div className="inbox-feed-sections flex min-w-0 flex-col gap-section-gap">
@@ -2144,9 +2152,10 @@ function InboxSections({
             look={GROUP_LOOK.SECTION}
             label={FEED_WORDS.NEEDS_YOU}
             count={waiting === 0 ? undefined : { value: waiting }}
+            fold={foldOf(FEED_SECTION.NEEDS_YOU)}
           />
         </ReplayUnmask>
-        {needsYou.length === 0 ? (
+        {!sections.open[FEED_SECTION.NEEDS_YOU] ? null : needsYou.length === 0 ? (
           <ReplayUnmask>
             <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
           </ReplayUnmask>
@@ -2160,17 +2169,27 @@ function InboxSections({
                 look={GROUP_LOOK.SECTION}
                 label={FEED_WORDS.NEW}
                 count={unread === 0 ? undefined : { value: unread }}
+                fold={foldOf(FEED_SECTION.NEW)}
               />
             </ReplayUnmask>
-            <FeedCards>{drawnIn(fresh).map(slot)}</FeedCards>
+            {sections.open[FEED_SECTION.NEW] ? (
+              <FeedCards>{drawnIn(fresh).map(slot)}</FeedCards>
+            ) : null}
           </>
         )}
         {earlier.length === 0 ? null : (
           <>
             <ReplayUnmask>
-              <GroupHeader look={GROUP_LOOK.SECTION} label={FEED_WORDS.EARLIER} />
+              <GroupHeader
+                look={GROUP_LOOK.SECTION}
+                label={FEED_WORDS.EARLIER}
+                count={sections.open[FEED_SECTION.EARLIER] ? undefined : { value: earlier.length }}
+                fold={foldOf(FEED_SECTION.EARLIER)}
+              />
             </ReplayUnmask>
-            <FeedCards>{drawnIn(earlier).map(slot)}</FeedCards>
+            {sections.open[FEED_SECTION.EARLIER] ? (
+              <FeedCards>{drawnIn(earlier).map(slot)}</FeedCards>
+            ) : null}
           </>
         )}
         {laidOut.handled.length === 0 ? null : (
@@ -2180,10 +2199,10 @@ function InboxSections({
                 look={GROUP_LOOK.SECTION}
                 label={FEED_WORDS.HANDLED}
                 count={{ value: laidOut.handled.length }}
-                fold={{ open: handled.open, onOpenChange: handled.onOpenChange }}
+                fold={foldOf(FEED_SECTION.HANDLED)}
               />
             </ReplayUnmask>
-            {handled.open ? (
+            {sections.open[FEED_SECTION.HANDLED] ? (
               <CardFoldsContext.Provider value={handledPlace}>
                 <FeedCards>{drawnIn(laidOut.handled).map(slot)}</FeedCards>
               </CardFoldsContext.Provider>
@@ -2732,16 +2751,22 @@ function OpenedFeed({
     if (landed) session.laid = laidOut.laid;
   });
 
-  const [handledOpen, setHandledOpen] = useState(false);
+  const [sectionsOpen, setSectionsOpen] = useState(FEED_SECTIONS_OPEN_AT_FIRST);
+
+  const openSection = useCallback(
+    (section: FeedSection, open: boolean) =>
+      setSectionsOpen((held) => ({ ...held, [section]: open })),
+    [],
+  );
 
   const cards = useMemo(
     () => [
-      ...laidOut.needsYou,
-      ...laidOut.fresh,
-      ...laidOut.earlier,
-      ...(handledOpen ? laidOut.handled : []),
+      ...(sectionsOpen[FEED_SECTION.NEEDS_YOU] ? laidOut.needsYou : []),
+      ...(sectionsOpen[FEED_SECTION.NEW] ? laidOut.fresh : []),
+      ...(sectionsOpen[FEED_SECTION.EARLIER] ? laidOut.earlier : []),
+      ...(sectionsOpen[FEED_SECTION.HANDLED] ? laidOut.handled : []),
     ],
-    [laidOut, handledOpen],
+    [laidOut, sectionsOpen],
   );
 
   const comeBack = () => {
@@ -3060,7 +3085,7 @@ function OpenedFeed({
                                     drawn={drawn}
                                     laidOut={laidOut}
                                     folds={folds}
-                                    handled={{ open: handledOpen, onOpenChange: setHandledOpen }}
+                                    sections={{ open: sectionsOpen, onOpenChange: openSection }}
                                     slot={slot}
                                   />
                                   {drawn.length === 0 ? olderReach : null}

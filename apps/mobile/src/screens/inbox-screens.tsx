@@ -11,7 +11,13 @@ import {
   type InboxRow as ListedRow,
 } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
-import { FEED_ENTRY, FEED_SECTION, INBOX_FEED_WORDS } from "@repo/features/inbox-feed-model";
+import {
+  FEED_ENTRY,
+  FEED_SECTION,
+  FEED_SECTIONS_OPEN_AT_FIRST,
+  type FeedSection,
+  INBOX_FEED_WORDS,
+} from "@repo/features/inbox-feed-model";
 import {
   holderName,
   holderRepository,
@@ -1072,7 +1078,7 @@ const THREADS_NOT_READ = readFailedWords("your Manager threads");
 function useInboxFeedScreen(held: InboxHeld) {
   const shown = useInboxFeed(held.agent);
   const acts = useInboxActs();
-  const [handledOpen, setHandledOpen] = useState(false);
+  const [sectionsOpen, setSectionsOpen] = useState(FEED_SECTIONS_OPEN_AT_FIRST);
 
   useAppReadyCount(
     shown.held > 0 || standingHolds(shown.inbox),
@@ -1081,7 +1087,12 @@ function useInboxFeedScreen(held: InboxHeld) {
     shown.inbox === HELD_STANDING.NEVER_FAILED,
   );
 
-  return { shown, handledOpen, setHandledOpen, refresh: acts.refresh };
+  const foldOf = (section: FeedSection) => ({
+    folded: !sectionsOpen[section],
+    onFold: (folded: boolean) => setSectionsOpen((held) => ({ ...held, [section]: !folded })),
+  });
+
+  return { shown, foldOf, refresh: acts.refresh };
 }
 
 function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeedScreen> }) {
@@ -1148,14 +1159,17 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
 function feedSections(
   screen: ReturnType<typeof useInboxFeedScreen>,
 ): readonly FeedListSection<PhoneFeedEntry>[] {
-  const { shown } = screen;
+  const { shown, foldOf } = screen;
+  const needsFold = foldOf(FEED_SECTION.NEEDS_YOU);
+  const earlierFold = foldOf(FEED_SECTION.EARLIER);
 
   const needs = {
     key: FEED_SECTION.NEEDS_YOU,
     title: INBOX_FEED_WORDS.NEEDS_YOU,
     count: shown.needsYou.filter((entry) => entry.need !== undefined).length,
     entries: shown.needsYou,
-    quiet: INBOX_FEED_EMPTY.CAUGHT_UP_LINE,
+    quiet: needsFold.folded ? undefined : INBOX_FEED_EMPTY.CAUGHT_UP_LINE,
+    fold: needsFold,
   };
 
   const fresh = {
@@ -1163,12 +1177,15 @@ function feedSections(
     title: INBOX_FEED_WORDS.NEW,
     count: shown.fresh.filter((entry) => entry.unread).length,
     entries: shown.fresh,
+    fold: foldOf(FEED_SECTION.NEW),
   };
 
   const earlier = {
     key: FEED_SECTION.EARLIER,
     title: INBOX_FEED_WORDS.EARLIER,
+    count: earlierFold.folded ? shown.earlier.length : undefined,
     entries: shown.earlier,
+    fold: earlierFold,
   };
 
   const handled = {
@@ -1176,10 +1193,7 @@ function feedSections(
     title: INBOX_FEED_WORDS.HANDLED,
     count: shown.handled.length,
     entries: shown.handled,
-    fold: {
-      folded: !screen.handledOpen,
-      onFold: (folded: boolean) => screen.setHandledOpen(!folded),
-    },
+    fold: foldOf(FEED_SECTION.HANDLED),
   };
 
   return [
