@@ -1240,6 +1240,8 @@ function written<Row extends object, Change, Input, Answer>(
           });
         }
 
+        let accepted: Effect.Effect<void> = Effect.void;
+
         if (kept.settled !== true) {
           yield* Effect.forEach(
             holdersOf(rows.reads, keys),
@@ -1253,9 +1255,11 @@ function written<Row extends object, Change, Input, Answer>(
               ),
             { concurrency: "unbounded", discard: true },
           );
+          accepted = rows.synced.accepted();
         }
 
         yield* awaitEach(before, (each) => each.dropped);
+        yield* accepted;
       }).pipe(Effect.ensuring(drop));
 
     const takenBack = (refused: Refused<Answer, Change>) =>

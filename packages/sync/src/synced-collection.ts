@@ -104,6 +104,7 @@ export interface SyncedCollection<Row extends object, Key extends string> {
   readonly replace: (rows: ReadonlyMap<Key, Row>, mark?: CollectionMark) => readonly Key[];
   readonly mark: (name: string) => CollectionMark | undefined;
   readonly row: (key: Key) => Row | undefined;
+  readonly accepted: () => Effect.Effect<void>;
 }
 
 export function syncedCollection<Row extends object, Key extends string>(
@@ -117,6 +118,7 @@ export function syncedCollection<Row extends object, Key extends string>(
     let whole = false;
     const handedSync = yield* Deferred.make<void>();
     let durable: Promise<unknown> = Promise.resolve();
+    let unaccepted = 0;
 
     const config: RowCollectionConfig<Row, Key> = {
       getKey,
@@ -178,9 +180,16 @@ export function syncedCollection<Row extends object, Key extends string>(
       if (mark !== undefined) writer.metadata?.collection.set(mark.name, mark.value);
       const receipt = writer.commit();
 
-      if (keep !== undefined && receipt !== true) {
-        const accepted = whenSyncAccepted(receipt);
-        durable = Promise.allSettled([durable, accepted]);
+      const accepted = keep === undefined ? true : whenSyncAccepted(receipt);
+
+      if (accepted !== true) {
+        unaccepted += 1;
+
+        const settled = accepted.finally(() => {
+          unaccepted -= 1;
+        });
+
+        durable = Promise.allSettled([durable, settled]);
       }
 
       for (const change of changes) {
@@ -264,6 +273,12 @@ export function syncedCollection<Row extends object, Key extends string>(
         const stored = collection.get(key);
 
         return stored === undefined ? undefined : rowOf<Row, typeof stored>(stored);
+      },
+      accepted: () => {
+        if (unaccepted === 0) return Effect.void;
+        const written = durable;
+
+        return Effect.promise(() => written);
       },
     };
   });

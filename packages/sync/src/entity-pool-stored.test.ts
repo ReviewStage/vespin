@@ -383,3 +383,56 @@ it.effect(
       );
     }),
 );
+
+it.effect(
+  "a made row a write confirms on a stored kind is drawn from its press on, with no moment between leaving the pending rows and its kept row being read",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+
+      const seen = yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          yield* standing(pool, { owns: true, kept: KEPT });
+          const collection = yield* pool.collection(STORED);
+
+          const query = createLiveQueryCollection({
+            query: (q) => q.from({ row: collection }),
+            startSync: true,
+            gcTime: 0,
+          });
+
+          yield* Effect.promise(() => query.preload());
+          const drawn: boolean[] = [];
+
+          const look = () => {
+            const kept = query.toArray.some((row) => row.id === ADA.id);
+            drawn.push(kept || pool.standing(STORED)?.pending.has(ADA.id) === true);
+          };
+
+          const subscription = query.subscribeChanges(look, { includeInitialState: false });
+          const stop = pool.watch(look);
+          yield* pool.write(writing({ made: ADA }, undefined), ADA.id);
+
+          const landed: Effect.Effect<void> = Effect.suspend(() =>
+            query.toArray.some((row) => row.id === ADA.id) &&
+            pool.standing(STORED)?.pending.has(ADA.id) !== true
+              ? Effect.void
+              : Effect.andThen(Effect.yieldNow, landed),
+          );
+
+          yield* landed;
+          stop();
+          subscription.unsubscribe();
+          yield* Effect.promise(() => query.cleanup());
+
+          return drawn;
+        }),
+      );
+
+      assert.ok(seen.length > 0);
+      assert.deepEqual(
+        seen.filter((shown) => !shown),
+        [],
+      );
+    }),
+);
