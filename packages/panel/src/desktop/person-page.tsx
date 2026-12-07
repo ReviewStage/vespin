@@ -35,8 +35,6 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SETTINGS_SECTION, SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
-  BUTTON_VARIANT,
-  Button,
   DetailPage,
   ErrorState,
   Fill,
@@ -79,7 +77,7 @@ import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { changesTab } from "@repo/ui/tab-strip-model";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ListFilterIcon, MailIcon, UsersIcon } from "lucide-react";
+import { MailIcon, UsersIcon } from "lucide-react";
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ACTOR_SIZE, ActorMark, YouBadge } from "../actor-ref.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
@@ -448,15 +446,11 @@ function PersonActions({
   tasks,
   userId,
   person,
-  shared,
-  onShowTasks,
   phone = false,
 }: {
   tasks: TasksControl;
   userId: string;
   person: Actor;
-  shared: boolean;
-  onShowTasks: () => void;
   phone?: boolean;
 }): React.JSX.Element {
   const openSettings = useOpenSettings();
@@ -465,7 +459,6 @@ function PersonActions({
   useShortcutTargetsOf(APP_COMMAND.COPY_LINK);
   const menu = useMenu(tasks.shown);
   const member = person.kind === ACTOR_KIND.PERSON ? person : undefined;
-  const you = member?.you === true;
   const { workspace } = tasks;
 
   const manages =
@@ -476,8 +469,6 @@ function PersonActions({
 
   const link =
     slug === undefined ? undefined : linkOf({ kind: LINK_DESTINATION.PERSON, userId }, slug);
-
-  const showTasks = personWords(PERSON_SECTION_WORDS.SHOW_TASKS, you);
 
   const copies = [
     ...(link === undefined ? [] : linkItems(copy, link)),
@@ -494,9 +485,6 @@ function PersonActions({
 
   const actions: MenuAction[][] = [
     ...(copies.length === 0 ? [] : [copies]),
-    ...(phone && shared
-      ? [[{ label: showTasks, icon: <ListFilterIcon />, onSelect: onShowTasks }]]
-      : []),
     ...(workspace === undefined || !manages
       ? []
       : [
@@ -517,11 +505,6 @@ function PersonActions({
 
   return (
     <>
-      {shared && !phone ? (
-        <Button variant={BUTTON_VARIANT.QUIET} icon={<ListFilterIcon />} onClick={onShowTasks}>
-          {showTasks}
-        </Button>
-      ) : null}
       {actions.length === 0 && !phone ? null : (
         <>
           <MoreButton thing={PERSON} {...menu.trigger()} />
@@ -1011,14 +994,7 @@ function PersonColumn({
     ) : null;
 
   const actions = (
-    <PersonActions
-      tasks={tasks}
-      userId={userId}
-      person={person}
-      shared={shared}
-      onShowTasks={showTasks}
-      phone={away !== undefined}
-    />
+    <PersonActions tasks={tasks} userId={userId} person={person} phone={away !== undefined} />
   );
 
   const detail = (
