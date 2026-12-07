@@ -625,7 +625,13 @@ export function routedStepStands(
   if (place === undefined) return true;
   const params = placeParamsOf(matches);
 
-  return place.gate(params, access) && place.stillThere(params, search, there);
+  if (!place.gate(params, access) || !place.stillThere(params, search, there)) return false;
+
+  return (
+    !place.listedOnly ||
+    params.workspace === undefined ||
+    workspaceRouteStands(params.workspace, access)
+  );
 }
 
 type Router = ReturnType<typeof useRouter>;

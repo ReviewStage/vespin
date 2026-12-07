@@ -594,6 +594,9 @@ export function useStepReach(input: {
   };
 
   const workspaceOf = (to: Place) => {
+    const moved = to.task === undefined ? undefined : rows.task(to.task.taskId)?.workspaceId;
+
+    if (moved !== undefined) return moved;
     const workspace = stepWorkspaceOf(matchesAt(router, to.address), access, to.task);
 
     return workspace === undefined ? undefined : workspaceOfSlug(tasks.workspaces, workspace)?.id;
