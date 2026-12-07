@@ -632,22 +632,30 @@ const MANAGER_LISTED = {
 };
 
 it.effect.each([
-  { name: "an agent's own", transcript: FOLLOWED, path: OWN_TRANSCRIPT, listed: LISTED },
+  {
+    name: "an agent's own",
+    transcript: FOLLOWED,
+    path: OWN_TRANSCRIPT,
+    listed: LISTED,
+    caughtUp: `messages-now:${AGENT_ID}`,
+  },
   {
     name: "a worker's",
     transcript: { ...FOLLOWED, callId: "call-7" },
     path: "call-7",
     listed: LISTED,
+    caughtUp: `worker-now:${AGENT_ID}:call-7`,
   },
   {
     name: "a Manager's worker's",
     transcript: { ...FOLLOWED, callId: "call-7" },
     path: "call-7",
     listed: MANAGER_LISTED,
+    caughtUp: `worker-now:${AGENT_ID}:call-7`,
   },
 ])(
-  "$name transcript kept before a relaunch draws at once with its word on the agent and the older page a reader scrolled to, and the newest page read then joins on with every kept message where it stood",
-  ({ transcript, path, listed }) =>
+  "$name transcript kept before a relaunch draws at once with its word on the agent and the older page a reader scrolled to, then catches up from its kept cursor rather than the newest page, joining on with every kept message where it stood",
+  ({ transcript, path, listed, caughtUp }) =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
 
@@ -677,10 +685,9 @@ it.effect.each([
       const after = yield* subject({ ...listed, held: second.local.held });
       yield* second.local.open("user-dana", after.refused);
       after.sealTranscript(LIVE_ANSWERED);
-      after.pageNewest(stepsPage(101, 52, "51"));
-      after.pageNow(pageNow("101:0", { holds: false }));
+      after.pageNow(pageNow("101:0", { holds: false, text: "Step 101." }));
       const answered = yield* Deferred.make<void>();
-      after.holdNewest(Deferred.await(answered));
+      after.holdPages(Deferred.await(answered));
       yield* after.acts.AGENTS_TRANSCRIPT.hold(transcript);
       yield* settled;
       assert.equal(opened(after)?.kept, true);
@@ -695,6 +702,10 @@ it.effect.each([
       yield* TestClock.adjust("30 seconds");
       yield* settled;
       assert.deepEqual(stepsOf(after), [0, ...steps(51, 101)]);
+      assert.deepEqual(
+        after.asked.filter((ask) => ask.includes("-now:") || ask.includes("-newest:")),
+        [`${caughtUp}:100:0`],
+      );
       yield* second.quit;
     }).pipe(Effect.provide(localPlatform)),
 );
@@ -720,6 +731,7 @@ it.effect(
       const second = yield* localStore(stateRoot);
       const after = yield* subject({ ...LISTED, held: second.local.held });
       yield* second.local.open("user-dana", after.refused);
+      after.pageNow({ failure: AGENT_CALL_FAILURE.UNANSWERED });
       after.pageNewest(OFFLINE);
       yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
       yield* TestClock.adjust("1 minute");

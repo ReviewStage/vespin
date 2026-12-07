@@ -486,6 +486,7 @@ const {
 const keptLogSchema = Schema.Struct({
   messages: agentOlderAnswerSchema.fields.messages,
   before: agentOlderAnswerSchema.fields.before,
+  cursor: Schema.optionalKey(agentMessagesAnswerSchema.fields.cursor),
   word: Schema.optionalKey(Schema.Struct(wordFields)),
   starts: Schema.optionalKey(
     Schema.Array(
@@ -502,6 +503,7 @@ function keptLog({ word, ...transcript }: AppTranscript): KeptLog {
   return {
     messages: run.rows,
     ...(run.before === undefined ? undefined : { before: run.before }),
+    ...(transcript.cursor === undefined ? undefined : { cursor: transcript.cursor }),
     ...(run.starts === undefined ? undefined : { starts: run.starts }),
     ...(word === undefined ? undefined : { word: keptWord(word) }),
   };
@@ -516,11 +518,12 @@ function keptWord({
   return said;
 }
 
-function loggedTranscript({ messages, before, starts, word }: KeptLog): AppTranscript {
+function loggedTranscript({ messages, before, cursor, starts, word }: KeptLog): AppTranscript {
   return {
     messages,
     pages: 0,
     ...(before === undefined ? undefined : { before }),
+    ...(cursor === undefined ? undefined : { cursor }),
     ...(starts === undefined ? undefined : { starts }),
     ...(word === undefined ? undefined : { word: { ...word, caughtUp: false } }),
   };
