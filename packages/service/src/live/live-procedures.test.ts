@@ -564,7 +564,11 @@ it.layer(getTestDB())("a task's live reads", (it) => {
 
         const next = yield* ask(after);
         assert.deepEqual(
-          next.description.rows?.map(({ taskId, savedAt }) => ({ taskId, savedAt })),
+          next.description.rows?.map((row) =>
+            Schema.decodeUnknownSync(
+              Schema.Struct({ taskId: Schema.String, savedAt: Schema.Number }),
+            )(row),
+          ),
           [{ taskId: started.id, savedAt: savedAt.getTime() }],
         );
       }),

@@ -505,10 +505,30 @@ function journaledEdit(edit: LabeledAgentEdit): DescriptionLastEdit {
 const sameEdits = Schema.toEquivalence(descriptionEditsSchema);
 
 const keepDescriptionEdits = SqlSchema.void({
-  Request: Schema.Struct({ taskId: Schema.String, edits: descriptionEditsSchema }),
-  execute: ({ taskId, edits }) =>
+  Request: Schema.Struct({
+    taskId: Schema.String,
+    savedAt: Schema.Date,
+    edits: descriptionEditsSchema,
+  }),
+  execute: ({ taskId, savedAt, edits }) =>
     Database.use((db) =>
-      db.update(task).set({ descriptionEdits: edits }).where(eq(task.id, taskId)),
+      db
+        .update(task)
+        .set({ descriptionEdits: edits })
+        .where(
+          and(
+            eq(task.id, taskId),
+            sql`date_trunc('milliseconds', ${task.updatedAt}) = ${savedAt.toISOString()}::timestamptz`,
+          ),
+        ),
+    ),
+});
+
+export const forgetDescriptionEdits = SqlSchema.void({
+  Request: Schema.String,
+  execute: (taskId) =>
+    Database.use((db) =>
+      db.update(task).set({ descriptionEdits: null }).where(eq(task.id, taskId)),
     ),
 });
 
@@ -528,7 +548,7 @@ function editsKept(row: TaskRow, read: Task): TaskStoreEffect<void> {
 
   return row.descriptionEdits !== null && sameEdits(row.descriptionEdits, edits)
     ? Effect.void
-    : keepDescriptionEdits({ taskId: row.id, edits });
+    : keepDescriptionEdits({ taskId: row.id, savedAt: row.updatedAt, edits });
 }
 
 function storedTaskOf(userId: string, row: TaskRow): TaskStoreEffect<StoredTask> {
