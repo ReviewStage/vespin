@@ -55,12 +55,16 @@ function poolOver(open: () => CollectionsStore | undefined) {
   });
 }
 
-function standing(pool: EntityPool, read: Partial<PoolRead<Row, FieldChange<Row>>> = {}) {
+function standing(
+  pool: EntityPool,
+  read: Partial<PoolRead<Row, FieldChange<Row>>> = {},
+  kind: RowKind<Row, FieldChange<Row>> = STORED,
+) {
   return Effect.gen(function* () {
     const scope = yield* Scope.make();
 
     const rows: HeldRows<Row, FieldChange<Row>> = yield* Scope.provide(scope)(
-      pool.stand(STORED, {
+      pool.stand(kind, {
         redraw: () => Effect.void,
         confirmation: () => undefined,
         kept: ephemeral(NOT_KEPT.HOLDER),
@@ -733,5 +737,47 @@ it.effect(
       );
 
       assert.deepEqual(seen, { atStand: ["Cy"], restored: ["Cy", "Bo", "Ada"] });
+    }),
+);
+
+const OTHER: RowKind<Row, FieldChange<Row>> = {
+  ...fieldKind((row: Row) => row.id),
+  stored: { name: "other", version: 1 },
+};
+
+it.effect(
+  "past the held-rows budget, the stored kind used longest ago that nothing holds lets go of its rows in memory, and its rows are read from disk again",
+  () =>
+    Effect.gen(function* () {
+      const database = yield* opened(join(yield* folder, "account.sqlite"));
+
+      const seen = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const budgeted = { ...database.collections, heldRows: 2 };
+          const pool = yield* poolOver(() => budgeted);
+          const plan = yield* standing(pool);
+          yield* plan.rows.answer([ADA, BO]);
+          yield* plan.letGo;
+          yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+          const withRoom = pool.row(STORED, ADA.id)?.name;
+          const other = yield* standing(pool, {}, OTHER);
+          yield* other.rows.answer([CY, { id: "d", name: "Di" }, { id: "e", name: "Ev" }]);
+          yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+
+          return {
+            withRoom,
+            pastBudget: pool.row(STORED, ADA.id)?.name,
+            inUse: pool.row(OTHER, CY.id)?.name,
+            fromDisk: yield* keptIds(pool),
+          };
+        }),
+      ).pipe(Effect.ensuring(database.close));
+
+      assert.deepEqual(seen, {
+        withRoom: "Ada",
+        pastBudget: undefined,
+        inUse: "Cy",
+        fromDisk: [ADA.id, BO.id],
+      });
     }),
 );

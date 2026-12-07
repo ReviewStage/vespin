@@ -34,6 +34,12 @@ function onAppActiveChanged(listener: (active: boolean) => void): () => void {
   return () => subscription.remove();
 }
 
+function onMemoryWarning(listener: () => void): () => void {
+  const subscription = AppState.addEventListener("memoryWarning", listener);
+
+  return () => subscription.remove();
+}
+
 export function onNetworkChanged(listener: (online: boolean) => void): () => void {
   return NetInfo.addEventListener((state) => listener(state.isConnected !== false));
 }
@@ -74,6 +80,7 @@ export function deviceSeams(): DeviceSeams {
     openSocket: openRelaySocket,
     launchedIn: launchBeganAway() ? PRODUCT_LAUNCHED_IN.BACKGROUND : PRODUCT_LAUNCHED_IN.FRONT,
     onAppActiveChanged,
+    onMemoryWarning,
     foregroundClock,
     onNetworkChanged,
     tokenVault: keychainTokens,

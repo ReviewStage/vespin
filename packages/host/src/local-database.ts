@@ -212,6 +212,7 @@ export type KeptKinds = ReadonlySet<StoredKind["name"]> | typeof KEPT_KINDS.EVER
 export interface KeptCollectionsDriver {
   readonly open: (file: string) => Promise<KeptCollectionsDatabase>;
   readonly kept: KeptKinds;
+  readonly heldRows?: number | undefined;
 }
 
 export type KeepsKind = (name: StoredKind["name"]) => boolean;
@@ -236,6 +237,7 @@ export interface KeptCollections {
   readonly keep: (stored: StoredKind) => KeepCollection | undefined;
   readonly words: KeptWords;
   readonly retired: Effect.Effect<void, LocalDatabaseFailed>;
+  readonly heldRows?: number | undefined;
 }
 
 export class LocalDatabaseDriver extends Context.Service<
@@ -461,6 +463,7 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
     keep,
     words: keptWordsInMemory(),
     retired: retiredCollectionsDropped(opened.generations, accountId),
+    heldRows: collections.heldRows,
   };
 });
 

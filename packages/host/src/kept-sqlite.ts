@@ -9,6 +9,8 @@ import type { KeptCollectionsDatabase } from "./local-database.js";
 
 export const DESKTOP_COLLECTIONS_BUDGET_BYTES = 512 * 1024 * 1024;
 
+export const DESKTOP_HELD_ROWS = 40_000;
+
 const OPENED_TABLE = `
 CREATE TABLE IF NOT EXISTS kind_opened (
   name TEXT PRIMARY KEY,

@@ -15,6 +15,8 @@ import {
 import type { SQLiteBindValue } from "expo-sqlite";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 
+const IOS_HELD_ROWS = 10_000;
+
 type BindValues = SQLiteBindValue[];
 
 function bindValues(parameters: readonly LocalDatabaseValue[]): BindValues {
@@ -119,7 +121,11 @@ export function expoSqliteDriver(
 ): LocalDatabaseDriverSeam {
   return {
     open: (file) => openAt(openDatabase, file),
-    collections: { open: (file) => collectionsAt(openDatabaseAsync, file), kept: KEPT_KINDS.EVERY },
+    collections: {
+      open: (file) => collectionsAt(openDatabaseAsync, file),
+      kept: KEPT_KINDS.EVERY,
+      heldRows: IOS_HELD_ROWS,
+    },
     words: (file) => wordsAt(openDatabaseAsync, file),
   };
 }
