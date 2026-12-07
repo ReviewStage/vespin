@@ -69,7 +69,7 @@ function baseBaseline(): FetchedBaseline | undefined {
   const object = `${base}:./${BASELINE}`;
 
   const git = (args: ReadonlyArray<string>) =>
-    execFileSync("git", args, { cwd: scriptPath(""), encoding: "utf8" });
+    execFileSync("git", args, { cwd: scriptPath(""), encoding: "utf8", stdio: "pipe" });
 
   try {
     git(["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
