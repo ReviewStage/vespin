@@ -1125,7 +1125,7 @@ export function InboxPlace(): null {
 }
 
 export function AgentPlace(): React.JSX.Element {
-  const { tasks, room, away, sidebar } = useShellPlaces();
+  const { tasks, room, away, sidebar, phoneAccount } = useShellPlaces();
   const ownPage = useMatch({ from: "/places/$workspace/agent/$agentId/", shouldThrow: false });
 
   if (ownPage === undefined) return <StatePlace />;
@@ -1136,6 +1136,7 @@ export function AgentPlace(): React.JSX.Element {
       held={tasks.managerPages}
       away={phoneAway(room, away)}
       staged={sidebar.staged}
+      phoneStart={phoneAccount}
     />
   );
 }
