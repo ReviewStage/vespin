@@ -50,6 +50,7 @@ import {
   PROVISION_FILE,
   type Provision,
 } from "./coder-host/agent-image.js";
+import { scrubbedOutput } from "./scrubbed-output.js";
 
 type BaseSnapshotBuildServices = DatabaseServices | Sandbox | AgentImage;
 
@@ -70,6 +71,10 @@ const OUTPUT_LINE_BREAK = /\r\n|\r|\n/u;
 const PROGRESS_LINE = /■|\d+% of /u;
 
 const STEP_LINE = /^== step: (.+)$/u;
+
+const FAILED_COMMAND_LINE = /^provision\.sh: line \d+: /u;
+
+const NO_STEP = "before any step";
 
 const PACKAGE_FAILURE_LINE = /^(?:E: .*|dpkg: error processing package .*)$/gmu;
 
@@ -160,7 +165,7 @@ function unprovisioned(ran: {
 
 const unprovisionedLogged = (failure: BaseSnapshotUnprovisioned) =>
   Effect.gen(function* () {
-    const step = failure.step ?? "before any step";
+    const step = failure.step ?? NO_STEP;
 
     yield* Effect.logWarning(
       `a base snapshot's provisioning exited ${failure.exitCode} in ${step}; stderr: ${failure.stderrLines.join(" | ")}`,
@@ -177,10 +182,18 @@ const packageFailureLogged = (outputTail: string) => {
     : Effect.logWarning(`a base snapshot's package install failed: ${lines.join(" | ")}`);
 };
 
+const unprovisionedSaid = (failure: BaseSnapshotUnprovisioned) => {
+  const said = `provisioning exited ${failure.exitCode} in ${failure.step ?? NO_STEP}`;
+
+  const line =
+    failure.stderrLines.find((each) => FAILED_COMMAND_LINE.test(each)) ??
+    failure.stderrLines.at(-1);
+
+  return line === undefined ? said : `${said}: ${scrubbedOutput(line)}`;
+};
+
 const buildFailure = (failure: { readonly _tag: string }) => {
-  if (failure instanceof BaseSnapshotUnprovisioned) {
-    return `provisioning exited ${failure.exitCode}`;
-  }
+  if (failure instanceof BaseSnapshotUnprovisioned) return unprovisionedSaid(failure);
 
   return isSandboxError(failure) ? failure.message : failureKind(failure);
 };
