@@ -765,6 +765,81 @@
     gap: var(--ui-control-gap);
   }
 
+  .ui-hero-search {
+    justify-content: center;
+  }
+
+  .ui-hero-bar.ui-hero-search > :only-child {
+    flex: 0 1 520px;
+  }
+
+  .ui-landing-manager-head {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--ui-tight-gap);
+    padding: var(--ui-row-inset) var(--ui-hero-inset, var(--ui-block-gap)) 0;
+    border-bottom: 1px solid var(--ui-color-border);
+  }
+
+  .ui-landing-manager-title {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-control-gap);
+    min-width: 0;
+  }
+
+  .ui-landing-manager-name {
+    display: inline-flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--ui-icon-gap);
+    min-width: 0;
+  }
+
+  .ui-landing-manager-acts {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+  }
+
+  .ui-landing-roster {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-tight-gap);
+  }
+
+  .ui-landing-ask-presses {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-control-gap);
+  }
+
+  .ui-landing-ask-reply {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-block-gap);
+    padding-top: var(--ui-tight-gap);
+  }
+
+  .ui-landing-feed-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    padding: var(--ui-block-gap) var(--ui-hero-inset, var(--ui-block-gap));
+    border-bottom: 1px solid var(--ui-color-border);
+  }
+
+  .ui-landing-feed {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--ui-block-gap);
+    min-height: 0;
+    overflow: hidden;
+    padding: var(--ui-section-gap) var(--ui-hero-reading-room, var(--ui-block-gap));
+  }
+
   .ui-hero-agent-foot {
     display: flex;
     flex: none;
@@ -823,11 +898,11 @@
     background: var(--ui-display-landing-chamber);
   }
 
-  .ui-landing-section-body[data-scene="agents"] {
+  .ui-landing-section-body[data-scene="chief"] {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .ui-landing-section-body[data-scene="agents"] .ui-landing-section-words {
+  .ui-landing-section-body[data-scene="chief"] .ui-landing-section-words {
     display: grid;
     grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
     align-items: end;
@@ -836,11 +911,11 @@
     border-bottom: 1px solid var(--ui-landing-hairline);
   }
 
-  .ui-landing-section-body[data-scene="agents"] .ui-landing-chamber {
+  .ui-landing-section-body[data-scene="chief"] .ui-landing-chamber {
     border-left: 0;
   }
 
-  .ui-landing-section-body[data-scene="agents"] .ui-landing-closeup {
+  .ui-landing-section-body[data-scene="chief"] .ui-landing-closeup {
     width: 100%;
     max-width: 780px;
     margin: 0 auto;
@@ -990,38 +1065,114 @@
       0 1px 2px var(--ui-color-shadow-soft);
   }
 
-  .ui-landing-stage[data-scene="inbox"] .ui-landing-card {
+  .ui-landing-stage:is([data-scene="inbox"], [data-scene="managers"]) .ui-landing-card {
     grid-column: 1 / -1;
     height: 540px;
   }
 
-  .ui-landing-stage[data-scene="inbox"] .ui-landing-card-sheet {
+  .ui-landing-card-sheet {
+    display: flex;
+    flex-direction: column;
     overflow: clip;
   }
 
-  .ui-landing-demo {
-    position: relative;
-    height: 100%;
+  .ui-landing-card-search {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    --ui-button-ground: var(--ui-color-sidebar);
   }
 
-  .ui-landing-demo-thread {
-    position: absolute;
-    inset: 0;
+  .ui-landing-card-search > * {
+    flex: 0 1 420px;
+    min-width: 0;
+  }
+
+  .ui-landing-chat,
+  .ui-landing-inbox-feed,
+  .ui-landing-new-manager {
+    --ui-hero-inset: 12px;
+    --ui-hero-reading-room: max(20px, calc((100% - 640px) / 2));
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .ui-landing-chat-log {
+    display: flex;
+    flex: 1;
+    flex-direction: column-reverse;
+    min-height: 0;
+    overflow: hidden;
+    mask-image: linear-gradient(to bottom, transparent, black var(--ui-section-gap));
+    padding: var(--ui-section-gap) var(--ui-hero-reading-room) var(--ui-block-gap);
+  }
+
+  .ui-landing-chat-room {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .ui-landing-chat-lines {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--ui-block-gap);
+  }
+
+  .ui-landing-chat-foot {
+    flex: none;
+    padding: 0 var(--ui-hero-reading-room) var(--ui-hero-inset);
+  }
+
+  .ui-landing-new-manager {
+    gap: var(--ui-block-gap);
+    padding: var(--ui-section-gap) var(--ui-hero-reading-room);
+    overflow: hidden;
+  }
+
+  .ui-landing-new-manager-head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-tight-gap);
+  }
+
+  .ui-landing-new-manager-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-block-gap);
+  }
+
+  .ui-landing-new-manager-acts {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .ui-landing-main-page {
+    grid-template-rows: 50px minmax(0, 1fr);
+  }
+
+  .ui-landing-main-sheet {
+    display: flex;
+    min-height: 0;
+    border-radius: var(--ui-radius-14);
     background: var(--ui-color-ground);
-    transform: translateX(100%);
-    transition: transform var(--ui-duration-pane) var(--ui-motion-pane);
+    overflow: hidden;
+    box-shadow:
+      0 0 0 1px var(--ui-color-border),
+      0 1px 2px var(--ui-color-shadow-soft);
   }
 
-  .ui-landing-demo[data-open="true"] .ui-landing-demo-thread {
-    transform: none;
-  }
-
-  .ui-landing-demo-list {
-    transition: opacity var(--ui-duration-pane) var(--ui-motion-pane);
-  }
-
-  .ui-landing-demo[data-open="true"] .ui-landing-demo-list {
-    opacity: 0;
+  .ui-landing-phone-feed {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-block-gap);
+    min-height: 0;
+    overflow: hidden;
+    padding: var(--ui-row-inset) var(--ui-space-12);
   }
 
   .ui-landing-pointer {
@@ -1060,7 +1211,7 @@
     animation: ui-landing-press var(--ui-duration-fast) var(--ui-motion-pane);
   }
 
-  .ui-landing-stage[data-scene="agents"] .ui-landing-card {
+  .ui-landing-stage[data-scene="chief"] .ui-landing-card {
     grid-column: 1 / -1;
     height: 540px;
   }
@@ -1793,7 +1944,7 @@
 
   .ui-landing-phone-app {
     display: grid;
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto;
     height: 100%;
     padding-top: 54px;
     box-sizing: border-box;
@@ -1926,7 +2077,7 @@
 
     .ui-landing-hero-header,
     .ui-landing-section-body,
-    .ui-landing-section-body[data-scene="agents"] .ui-landing-section-words,
+    .ui-landing-section-body[data-scene="chief"] .ui-landing-section-words,
     .ui-landing-section-body[data-scene="devices"],
     .ui-landing-close {
       grid-template-columns: minmax(0, 1fr);
@@ -1946,7 +2097,7 @@
       border-left: 0;
     }
 
-    .ui-landing-section-body[data-scene="agents"] .ui-landing-chamber {
+    .ui-landing-section-body[data-scene="chief"] .ui-landing-chamber {
       border-top: 0;
     }
 
@@ -2048,7 +2199,7 @@
     }
 
     .ui-landing-section-words,
-    .ui-landing-section-body[data-scene="agents"] .ui-landing-section-words,
+    .ui-landing-section-body[data-scene="chief"] .ui-landing-section-words,
     .ui-landing-more-head,
     .ui-landing-close-words {
       padding: 36px var(--ui-landing-pad);
@@ -2104,29 +2255,8 @@
       mask-image: linear-gradient(to right, transparent, black 25%, black 75%, transparent);
     }
 
-    .ui-landing-card[data-aside="true"] {
-      display: none;
-    }
-
-    .ui-landing-stage:is([data-scene="inbox"], [data-scene="agents"])
-      .ui-landing-card[data-aside="false"] {
-      grid-column: 1 / -1;
-      margin-top: 0;
-    }
-
-    .ui-landing-stage[data-scene="inbox"] .ui-landing-card {
+    .ui-landing-stage:is([data-scene="inbox"], [data-scene="managers"]) .ui-landing-card {
       height: 600px;
-    }
-
-    .ui-landing-demo-thread {
-      display: flex;
-      flex-direction: column;
-      justify-content: flex-end;
-      overflow: clip;
-    }
-
-    .ui-landing-demo-thread > * {
-      flex-shrink: 0;
     }
 
     .ui-landing-stage[data-scene="devices"] {

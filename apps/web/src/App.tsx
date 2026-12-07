@@ -127,12 +127,12 @@ export function App(): React.JSX.Element {
         title="Start with your Chief of Staff."
         lead="Every member gets one, and only you see yours. Press ⌘N and say what you want: it sets up your Managers, hands them the work, and checks in on how it's going."
         more={{ label: "Learn more", href: `${DOCS_URL}/managers#chief-of-staff` }}
-        scene={LANDING_SCENE.AGENTS}
+        scene={LANDING_SCENE.CHIEF}
       />
       <LandingSection
         title="Give every area a Manager."
         lead="Start from a Backend, Frontend, QA, or Security template, or write your own. Each Manager keeps its own instructions and memories, and stays on the job until you archive it."
-        scene={LANDING_SCENE.AUTOMATIONS}
+        scene={LANDING_SCENE.MANAGERS}
       />
       <LandingSection
         title="They run the agents. You make the calls."
@@ -142,7 +142,7 @@ export function App(): React.JSX.Element {
       />
       <LandingSection
         title="Talk to your team from Slack."
-        lead='Start a message with "Chief of Staff:" and it answers in the thread. Managers post under their own name and face, and the vespin CLI works from your terminal.'
+        lead="Your Chief of Staff and Managers post in Slack under their own name and face, and your reply in their thread reaches them. The vespin CLI works from your terminal."
         scene={LANDING_SCENE.STARTS}
       />
       <LandingSection
