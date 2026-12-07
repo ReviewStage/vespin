@@ -1645,11 +1645,13 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         if (warmed.has(rows)) return;
         warmed.add(rows);
         const window = first(rows.synced.collection);
-        yield* Scope.addFinalizer(
-          place.scope,
-          Effect.promise(() => window.cleanup()),
-        );
-        yield* Effect.ignore(Effect.tryPromise(() => window.preload()));
+        const cleanedUp = Effect.ignore(Effect.tryPromise(() => window.cleanup()));
+        yield* Scope.addFinalizer(place.scope, cleanedUp);
+        const loaded = yield* Effect.result(Effect.tryPromise(() => window.preload()));
+
+        if (Result.isSuccess(loaded)) return;
+        warmed.delete(rows);
+        yield* cleanedUp;
       });
 
     return {

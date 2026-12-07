@@ -594,3 +594,47 @@ it.effect("a warmed stored kind holds its first window's rows until its store cl
     assert.deepEqual(held, [BO.id, CY.id]);
   }),
 );
+
+it.effect("a stored kind whose first window failed to load is warmed again on the next ask", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "account.sqlite");
+    let asked = 0;
+
+    const failingOnce: RowKind<Row, FieldChange<Row>> = {
+      ...FIRST_TWO,
+      first: (rows) => {
+        asked += 1;
+
+        return asked === 1
+          ? { preload: () => Promise.reject(new Error("not loaded")), cleanup: async () => {} }
+          : createLiveQueryCollection({
+              query: (q) =>
+                q
+                  .from({ row: rows })
+                  .orderBy(({ row }) => row.name, { direction: "desc", stringSort: "lexical" })
+                  .limit(2),
+              startSync: true,
+            });
+      },
+    };
+
+    yield* launch(file, (pool) =>
+      Effect.gen(function* () {
+        const owner = yield* standing(pool, { owns: true, kept: KEPT });
+        yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
+      }),
+    );
+
+    const held = yield* launch(file, (pool) =>
+      Effect.gen(function* () {
+        yield* pool.warm(failingOnce);
+        yield* pool.warm(failingOnce);
+        const collection = yield* pool.collection(failingOnce);
+
+        return [...collection.keys()].sort();
+      }),
+    );
+
+    assert.deepEqual(held, [BO.id, CY.id]);
+  }),
+);

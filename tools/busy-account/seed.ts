@@ -987,10 +987,11 @@ interface Pressed {
   readonly held: number;
 }
 
-const pressedOnce = (collection: RowCollection<PlacedInboxRow, string>) =>
+const pressedOnce = (
+  collection: RowCollection<PlacedInboxRow, string>,
+  started = performance.now(),
+) =>
   Effect.promise(async () => {
-    const started = performance.now();
-
     const newest = createLiveQueryCollection({
       query: (q) =>
         q
@@ -1023,8 +1024,7 @@ const pressed = (file: string) =>
       });
 
       const collection = yield* pool.collection(NEWEST_FIRST);
-      yield* pressedOnce(collection);
-      const cold = performance.now() - started - open;
+      const cold = (yield* pressedOnce(collection, started)) - open;
       const warm = yield* pressedOnce(collection);
       yield* pool.warm(NEWEST_FIRST);
       const held = yield* pressedOnce(collection);
