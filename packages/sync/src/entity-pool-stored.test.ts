@@ -510,7 +510,7 @@ it.effect(
           const colder = yield* standing(pool, { restores: true, kept: cold });
           yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "7" } });
           yield* colder.rows.answer([BO, CY]);
-          yield* owner.rows.answer([ADA, CY], { cursor: { at: "8" } });
+          yield* owner.rows.answer([CY, ADA], { cursor: { at: "8" } });
         }),
       );
 
@@ -534,7 +534,7 @@ it.effect(
       );
 
       assert.deepEqual(next, {
-        restored: ["Ada", "Cy"],
+        restored: ["Cy", "Ada"],
         coldRestored: ["Bo"],
         unkept: false,
         answered: ["Ada"],
@@ -640,4 +640,54 @@ it.effect("a stored kind whose first window failed to load is warmed again on th
 
     assert.deepEqual(held, [BO.id, CY.id]);
   }),
+);
+
+it.effect(
+  "a read that restores takes no cursor where it kept no held keys, so it reads its rows whole again rather than moves over an empty set",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, kept: KEPT });
+          yield* owner.rows.answer([ADA, BO], { cursor: { at: "7" } });
+        }),
+      );
+
+      const next = yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, restores: true, kept: KEPT });
+
+          return { stored: owner.rows.stored, loaded: owner.rows.loaded };
+        }),
+      );
+
+      assert.deepEqual(next, { stored: undefined, loaded: false });
+    }),
+);
+
+it.effect(
+  "a stale row a moved answer carries does not decide whether a restoring read keeps the row it holds",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
+      const keeping = { ...KEPT, keeps: (row: Row) => row.name !== "Left" } as const;
+
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, restores: true, kept: keeping });
+          yield* owner.rows.answer([ADA], { at: 5n, cursor: { at: "5" } });
+          yield* owner.rows.answer([{ ...ADA, name: "Left" }], { at: 3n, gone: [] });
+        }),
+      );
+
+      const restored = yield* launch(file, (pool) =>
+        Effect.map(standing(pool, { owns: true, restores: true, kept: keeping }), (owner) =>
+          owner.rows.rows().map((row) => row.name),
+        ),
+      );
+
+      assert.deepEqual(restored, ["Ada"]);
+    }),
 );

@@ -790,8 +790,8 @@ function cursorMark<Row extends object>(
 function heldKeys<Row extends object>(
   synced: SyncedCollection<Row, string>,
   kept: KeptRead<Row>,
-): readonly string[] {
-  return heldReads(synced)[kept.name]?.[kept.workspace ?? NO_WORKSPACE] ?? [];
+): readonly string[] | undefined {
+  return heldReads(synced)[kept.name]?.[kept.workspace ?? NO_WORKSPACE];
 }
 
 function heldMark<Row extends object, Change>(
@@ -799,12 +799,20 @@ function heldMark<Row extends object, Change>(
   kept: KeptRead<Row>,
   next: ReadonlySet<string>,
   taken: ReadonlyMap<string, Row>,
+  at: bigint | undefined,
 ): readonly CollectionMark[] {
-  const all = [...next].flatMap((key) => taken.get(key) ?? rows.synced.row(key) ?? []);
+  const current = (key: string): Row | undefined => {
+    const takenAt = rows.takenAt.get(key);
+    const stale = at !== undefined && takenAt !== undefined && takenAt > at;
+
+    return (stale ? undefined : taken.get(key)) ?? rows.synced.row(key);
+  };
+
+  const all = [...next].flatMap((key) => current(key) ?? []);
   const keys = cut(kept, all).map((row) => rows.kind.key(row));
   const was = heldKeys(rows.synced, kept);
 
-  if (keys.length === was.length && keys.every((key, at) => was[at] === key)) return [];
+  if (was?.length === keys.length && keys.every((key, place) => was[place] === key)) return [];
   const reads = heldReads(rows.synced);
   const workspace = kept.workspace ?? NO_WORKSPACE;
 
@@ -931,9 +939,9 @@ function keptRestored<Row extends object, Change>(
   holding: Holding<Row, Change>,
   kept: KeptRead<Row>,
 ): Effect.Effect<void> {
-  const keys = new Set(heldKeys(rows.synced, kept));
+  const keys = heldKeys(rows.synced, kept) ?? [];
 
-  if (keys.size === 0) return Effect.void;
+  if (keys.length === 0) return Effect.void;
 
   return Effect.scoped(
     Effect.gen(function* () {
@@ -950,9 +958,15 @@ function keptRestored<Row extends object, Change>(
 
       yield* Effect.promise(() => query.preload());
 
-      const restored = query.toArray
-        .map((each) => rowOf<Row, object>(each))
-        .filter((row) => keys.has(rows.kind.key(row)));
+      const loaded = new Map(
+        query.toArray.map((each) => {
+          const row = rowOf<Row, object>(each);
+
+          return [rows.kind.key(row), row] as const;
+        }),
+      );
+
+      const restored = keys.flatMap((key) => loaded.get(key) ?? []);
 
       for (const key of rows.synced.adopt(restored)) holding.held.add(key);
     }),
@@ -1008,6 +1022,10 @@ function stood<Row extends object, Change>(
 
   const restoring = read.restores === true ? keptOf(read.kept) : undefined;
 
+  if (keptOf(read.kept)?.name === HELD_MARK) {
+    return Effect.die(new Error("A kept read cannot be named as the pool's held-keys mark."));
+  }
+
   return Effect.map(
     Effect.flatMap(acquired, (holding) =>
       Effect.map(
@@ -1030,7 +1048,12 @@ function stood<Row extends object, Change>(
           ? undefined
           : keptCursors(rows.synced, keptRead)[keptRead.workspace ?? NO_WORKSPACE];
 
-      const stored = rows.synced.kept ? marked : load?.cursor;
+      const unrestorable =
+        rows.synced.kept &&
+        restoring !== undefined &&
+        heldKeys(rows.synced, restoring) === undefined;
+
+      const stored = unrestorable ? undefined : rows.synced.kept ? marked : load?.cursor;
 
       return {
         answer: (answered, how = {}) => {
@@ -1041,21 +1064,25 @@ function stood<Row extends object, Change>(
             taken: ReadonlyMap<string, Row>,
             laid: readonly string[],
           ): Effect.Effect<readonly string[]> => {
-            const next =
-              gone === undefined
-                ? new Set(held ?? keyed.keys())
-                : new Set([...holding.held, ...keyed.keys()].filter((key) => !gone.includes(key)));
+            const whole = new Set(held ?? keyed.keys());
+
+            const heldNext = (): ReadonlySet<string> => {
+              if (gone === undefined) return whole;
+              const left = new Set(gone);
+
+              return new Set([...holding.held, ...keyed.keys()].filter((key) => !left.has(key)));
+            };
 
             const marks = [
               ...cursorMark(rows.synced, keptRead, how),
               ...(rows.synced.kept && restoring !== undefined
-                ? heldMark(rows, restoring, next, taken)
+                ? heldMark(rows, restoring, heldNext(), taken, at)
                 : []),
             ];
 
             if (gone !== undefined) return movedOnly(rows, holding, keyed, gone, at, marks);
 
-            return answeredWhole(rows, holding, taken, next, marks, laid);
+            return answeredWhole(rows, holding, taken, whole, marks, laid);
           };
 
           return Effect.uninterruptibleMask((restore) =>
@@ -1091,7 +1118,7 @@ function stood<Row extends object, Change>(
         },
         standing: () => rows.standing.map((write) => write.change),
         stored,
-        loaded: rows.synced.kept ? marked !== undefined : load !== undefined,
+        loaded: rows.synced.kept ? stored !== undefined : load !== undefined,
         onDisk: rows.synced.kept,
       };
     },
