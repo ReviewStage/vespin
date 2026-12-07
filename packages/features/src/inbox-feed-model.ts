@@ -421,9 +421,13 @@ function itemsHandling(
     return { handling: FEED_HANDLING.OPEN };
   }
 
-  const kept = items
-    .map(inboxSettledStanding)
-    .find((settled) => settled !== INBOX_SETTLED_STANDING.WITHDRAWN);
+  const outcomes = items.map(inboxSettledStanding);
+
+  const kept =
+    outcomes.find(
+      (settled) =>
+        settled !== INBOX_SETTLED_STANDING.RESOLVED && settled !== INBOX_SETTLED_STANDING.WITHDRAWN,
+    ) ?? outcomes.find((settled) => settled === INBOX_SETTLED_STANDING.RESOLVED);
 
   return kept === undefined
     ? { handling: FEED_HANDLING.WITHDRAWN, settled: INBOX_SETTLED_STANDING.WITHDRAWN }

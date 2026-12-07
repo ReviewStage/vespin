@@ -69,15 +69,17 @@ function FoldToggle({ fold }: { fold: FeedCardFold }): React.JSX.Element {
   const label = fold.open ? FEED_CARD_FOLD_WORDS.HIDE : FEED_CARD_FOLD_WORDS.SHOW;
 
   return (
-    <Tooltip label={label}>
-      <IconButton
-        icon={<DisclosureChevron open={fold.open} />}
-        label={label}
-        size={BUTTON_SIZE.COMPACT}
-        aria-expanded={fold.open}
-        onClick={fold.onToggle}
-      />
-    </Tooltip>
+    <span className="contents" data-feed-card-fold="">
+      <Tooltip label={label}>
+        <IconButton
+          icon={<DisclosureChevron open={fold.open} />}
+          label={label}
+          size={BUTTON_SIZE.COMPACT}
+          aria-expanded={fold.open}
+          onClick={fold.onToggle}
+        />
+      </Tooltip>
+    </span>
   );
 }
 

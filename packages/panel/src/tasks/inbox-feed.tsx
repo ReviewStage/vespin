@@ -706,6 +706,7 @@ const HANDLING_MARK = {
 interface CardFolds {
   readonly opened: Store<ReadonlySet<string>>;
   readonly onToggle: (key: string) => void;
+  readonly onOpen: (key: string) => void;
 }
 
 const NO_OPENED_FOLDS = new Store<ReadonlySet<string>>(new Set<string>());
@@ -726,6 +727,7 @@ function cardFolds(): CardFolds {
 
         return next;
       }),
+    onOpen: (key) => opened.setState((was) => (was.has(key) ? was : new Set([...was, key]))),
   };
 }
 
@@ -1923,7 +1925,9 @@ function FeedEntryCard({
   }
 }
 
-const OPEN_WITHIN = '[aria-expanded="true"]';
+const OPEN_WITHIN = '[aria-expanded="true"]:not([data-feed-card-fold] *)';
+
+const REPLY_EDITOR = 'textarea, [contenteditable="true"]';
 
 function cardHeld(card: HTMLElement): boolean {
   return card.contains(document.activeElement) || card.querySelector(OPEN_WITHIN) !== null;
@@ -2298,6 +2302,7 @@ function useFeedTriage({
   acts,
   resolve,
   viewReads,
+  folds,
   onFeedKeys,
 }: {
   cards: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[];
@@ -2307,6 +2312,7 @@ function useFeedTriage({
   acts: FeedActs;
   resolve: InboxResolver;
   viewReads: FeedViewReads;
+  folds: CardFolds;
   onFeedKeys: (() => void) | undefined;
 }): FeedTriage {
   const [currentKey, setCurrentKey] = useState<string | undefined>(undefined);
@@ -2349,10 +2355,21 @@ function useFeedTriage({
     unreadEntry(entry, acts);
   };
 
-  const reply = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) =>
-    cardElement(lines.current, entry.key)
-      ?.querySelector<HTMLElement>('textarea, [contenteditable="true"]')
-      ?.focus();
+  const reply = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => {
+    const editor = () =>
+      cardElement(lines.current, entry.key)?.querySelector<HTMLElement>(REPLY_EDITOR) ?? undefined;
+
+    const drawnEditor = editor();
+
+    if (drawnEditor !== undefined) {
+      drawnEditor.focus();
+
+      return;
+    }
+
+    folds.onOpen(entry.key);
+    requestAnimationFrame(() => editor()?.focus());
+  };
 
   const visible = () => frame.current !== null && frame.current.closest("[hidden]") === null;
   const { holds } = current;
@@ -2865,6 +2882,7 @@ function OpenedFeed({
     acts,
     resolve,
     viewReads,
+    folds,
     onFeedKeys,
   });
 
@@ -2913,6 +2931,12 @@ function OpenedFeed({
   }, [landed, focusKey]);
 
   const waiting = !landed && cards.length === 0;
+
+  const olderReach =
+    landed && olderThreads !== undefined && !olderFailed ? (
+      <OlderThreadsReach onNear={olderThreads} />
+    ) : null;
+
   const lastDrawn = drawn.at(-1)?.key;
 
   const slot = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => (
@@ -2993,9 +3017,7 @@ function OpenedFeed({
                   ) : (
                     <InboxEmpty>{INBOX_FEED_EMPTY.NOTHING}</InboxEmpty>
                   )}
-                  {landed && olderThreads !== undefined && !olderFailed ? (
-                    <OlderThreadsReach onNear={olderThreads} />
-                  ) : null}
+                  {olderReach}
                 </>
               )
             ) : (
@@ -3025,6 +3047,7 @@ function OpenedFeed({
                                     ) : (
                                       <FeedCards>{drawn.map(slot)}</FeedCards>
                                     )}
+                                    {drawn.length === 0 ? olderReach : null}
                                   </CardFoldsContext.Provider>
                                 </PlaceNamesContext.Provider>
                               </FreshRepliesContext.Provider>

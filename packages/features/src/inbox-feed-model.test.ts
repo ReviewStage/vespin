@@ -6,6 +6,7 @@ import {
   FEED_HANDLING,
   FEED_NEED,
   FEED_NOTHING_LAID,
+  type FeedManagerThread,
   type FeedNeed,
   type FeedTaskThread,
   feedEntryHandling,
@@ -20,6 +21,7 @@ import {
   type InboxItem,
   type InboxMessage,
 } from "./inbox-wire.js";
+import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
 
 const ASKED: FeedNeed = FEED_NEED.ASK;
 
@@ -211,3 +213,57 @@ test.each([
     );
   },
 );
+
+test("a Manager's card whose asks were answered and resolved reads as answered, whichever came first", () => {
+  const resolved = taskThread([message("1", 10, false)], { status: INBOX_STATUS.CLOSED });
+  const answered = taskThread([message("2", 20, false)], { status: INBOX_STATUS.ANSWERED });
+
+  const manager: FeedManagerThread<undefined, InboxRow> = {
+    kind: FEED_ENTRY.MANAGER_THREAD,
+    key: "manager-thread",
+    activityAt: 20,
+    unread: false,
+    due: false,
+    thread: {
+      agentId: "manager",
+      rootId: "root",
+      rootSeq: 1,
+      latestSeq: 1,
+      replyCount: 0,
+      managerTitle: "Release manager",
+      managerFace: null,
+      lastActivityAt: 20,
+      unread: false,
+      readThrough: null,
+      markedUnread: false,
+      remindAt: null,
+      remindThrough: null,
+      root: {
+        id: "root",
+        agentId: "manager",
+        seq: 1,
+        clientKey: "root",
+        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+        authorUserId: null,
+        authorName: "Release manager",
+        text: "Two asks.",
+        attachments: [],
+        threadRoot: null,
+        broadcast: false,
+        turnId: null,
+        lineId: null,
+        createdAt: 1,
+        editedAt: null,
+      },
+      replies: [],
+      askedEarlier: [],
+    },
+    asks: [resolved, answered],
+    dueAsks: [],
+  };
+
+  assert.deepEqual(feedEntryHandling(manager, READER, 100), {
+    handling: FEED_HANDLING.HANDLED,
+    settled: "Answered",
+  });
+});
