@@ -6,7 +6,7 @@ import {
   type ProductExperimentScope,
   type ProductSettingsView,
 } from "@repo/features/analytics";
-import { bySyncSwitch, SYNC_FAMILIES } from "@repo/features/sync-families";
+import { bySyncSwitch } from "@repo/features/sync-families";
 import {
   EXPERIMENT,
   EXPERIMENT_SCOPE,
@@ -40,7 +40,7 @@ export const EXPERIMENT_COUNTED_AS = {
   [EXPERIMENT.TURN_CHANGES]: PRODUCT_EXPERIMENT.TURN_CHANGES,
   [EXPERIMENT.REPLY_BUTTONS]: PRODUCT_EXPERIMENT.REPLY_BUTTONS,
   [EXPERIMENT.CURSOR]: PRODUCT_EXPERIMENT.CURSOR,
-  ...bySyncSwitch((family) => SYNC_FAMILIES[family].switch),
+  ...bySyncSwitch((family) => family.switch),
 } satisfies Record<Experiment, ProductExperiment>;
 
 export const EXPERIMENT_SCOPE_COUNTED_AS = {

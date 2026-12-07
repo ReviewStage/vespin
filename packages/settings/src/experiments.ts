@@ -1,9 +1,4 @@
-import {
-  SYNC_FAMILIES,
-  SYNC_FAMILY_LIST,
-  SYNC_SWITCHES,
-  type SyncSwitch,
-} from "@repo/features/sync-families";
+import { SYNC_FAMILY_LIST, SYNC_SWITCHES, type SyncSwitch } from "@repo/features/sync-families";
 import type { UnparsedWireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
 
@@ -66,7 +61,7 @@ export interface ExperimentEntry {
 }
 
 const SYNC_EXPERIMENTS = SYNC_FAMILY_LIST.map((family) => {
-  const { switch: key, name, detail, owner, since } = SYNC_FAMILIES[family];
+  const { switch: key, name, detail, owner, since } = family;
 
   return { key, scope: EXPERIMENT_SCOPE.ACCOUNT, listed: false, name, detail, owner, since };
 });

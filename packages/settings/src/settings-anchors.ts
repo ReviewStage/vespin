@@ -1,4 +1,4 @@
-import { bySyncSwitch, SYNC_FAMILIES } from "@repo/features/sync-families";
+import { bySyncSwitch } from "@repo/features/sync-families";
 import { EXPERIMENT, type Experiment } from "./experiments.js";
 
 export const SETTINGS_SEARCH_ANCHOR_ATTRIBUTE = "data-search-anchor";
@@ -58,5 +58,5 @@ export const EXPERIMENT_ANCHOR = {
   [EXPERIMENT.TURN_CHANGES]: "experiment-turn-changes",
   [EXPERIMENT.REPLY_BUTTONS]: "experiment-reply-buttons",
   [EXPERIMENT.CURSOR]: "experiment-cursor",
-  ...bySyncSwitch((family) => SYNC_FAMILIES[family].anchor),
+  ...bySyncSwitch((family) => family.anchor),
 } as const satisfies Record<Experiment, string>;
