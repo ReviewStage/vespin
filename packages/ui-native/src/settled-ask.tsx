@@ -1,12 +1,6 @@
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import { ASK_PRESS, unnamedStep } from "@repo/features/inbox-ask-words";
-import {
-  doDecision,
-  fieldValueOf,
-  type InboxDraft,
-  picksNone,
-  stepParts,
-} from "@repo/features/inbox-draft";
+import { fieldValueOf, type InboxDraft, picksNone, stepParts } from "@repo/features/inbox-draft";
 import {
   decideButtons,
   type InboxDecideAsk,
@@ -22,12 +16,14 @@ import {
   type InboxOption,
   type InboxOptionMedia,
   type InboxOptionPage,
+  type InboxReplyKind,
   knownOptionMedia,
   NONE_OF_THESE,
   optionsCarryMedia,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
 import type { ChatAnswerShown } from "@repo/features/manager-chat-ask";
+import { cardTitle } from "@repo/features/plain-words";
 import { Predicate } from "effect";
 import type { ReactNode } from "react";
 import {
@@ -139,8 +135,12 @@ export function cardFields(
 
 type DoReply = typeof INBOX_REPLY.DONE | typeof INBOX_REPLY.NOT_DONE;
 
+function settledPress({ press }: Pick<InboxDraft, "press">): DoReply | undefined {
+  return press === INBOX_REPLY.DONE || press === INBOX_REPLY.NOT_DONE ? press : undefined;
+}
+
 export function doActs(
-  decision: ReturnType<typeof doDecision>,
+  decision: InboxReplyKind | undefined,
   press?: ((reply: DoReply) => void) | undefined,
 ): readonly AskAct[] {
   return [
@@ -225,7 +225,7 @@ export function SettledAskCard({
       <StepList
         steps={ask.steps.length === 0 ? [{ words: title, code: [] }] : ask.steps.map(stepOf)}
         ticked={draft.steps ?? []}
-        acts={doActs(doDecision(ask, draft))}
+        acts={doActs(settledPress(draft))}
         {...linked}
       />
     );
@@ -247,7 +247,12 @@ export function chatAnswerParts(
     values: answer.values,
     answered:
       ask === undefined ? undefined : (
-        <SettledAskCard ask={ask.ask} draft={ask.draft} title={ask.title} links={links} />
+        <SettledAskCard
+          ask={ask.ask}
+          draft={ask.draft}
+          title={cardTitle(ask.title)}
+          links={links}
+        />
       ),
   };
 }

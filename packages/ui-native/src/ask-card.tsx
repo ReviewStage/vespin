@@ -245,6 +245,7 @@ export function AskActs({
         symbol={act.symbol}
         look={look}
         selected={act.pressed === true}
+        disabled={act.onPress === undefined}
         onPress={act.onPress ?? heldStill}
       />
     );
