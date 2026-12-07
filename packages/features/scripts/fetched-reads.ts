@@ -161,13 +161,12 @@ const allowed = Schema.decodeUnknownSync(Schema.fromJsonString(allowedSchema))(
   await readFile(scriptPath(ALLOWED), "utf8"),
 );
 
-const problems = [...standingProblems(readStates(), baseline, allowed), ...grownProblems(baseline)];
-const late = pastDue(baseline, new Date().toISOString().slice(0, 10));
-const lateFails = env.FETCHED_READS_DUE_FAILS === "1";
+const problems = [
+  ...standingProblems(readStates(), baseline, allowed),
+  ...grownProblems(baseline),
+  ...pastDue(baseline, new Date().toISOString().slice(0, 10)),
+];
 
 for (const problem of problems) console.error(`fetched-reads: ${problem}`);
 
-for (const problem of late)
-  console.error(`fetched-reads${lateFails ? "" : " (warning)"}: ${problem}`);
-
-if (problems.length > 0 || (lateFails && late.length > 0)) exit(1);
+if (problems.length > 0) exit(1);
