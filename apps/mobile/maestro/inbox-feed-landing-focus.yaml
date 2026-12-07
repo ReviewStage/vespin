@@ -20,8 +20,28 @@ appId: dev.vespin.ios
 - repeat:
     while:
       notVisible: "space|[Dd]elete"
-    times: 3
+    times: 5
     commands:
+      - runFlow:
+          when:
+            notVisible: "Merge it, the dialog looks right."
+          commands:
+            - scrollUntilVisible:
+                element: "Merge it, the dialog looks right."
+                direction: DOWN
+                timeout: 30000
+                centerElement: true
+                optional: true
+      - runFlow:
+          when:
+            notVisible: "Merge it, the dialog looks right."
+          commands:
+            - scrollUntilVisible:
+                element: "Merge it, the dialog looks right."
+                direction: UP
+                timeout: 30000
+                centerElement: true
+                optional: true
       - scrollUntilVisible:
           element:
             id: "feed-card-composer-field"
@@ -29,10 +49,12 @@ appId: dev.vespin.ios
           direction: DOWN
           timeout: 30000
           centerElement: true
+          optional: true
       - tapOn:
           id: "feed-card-composer-field"
           below: "Merge it, the dialog looks right."
           index: 0
+          optional: true
       - extendedWaitUntil:
           visible: "space|[Dd]elete"
           timeout: 5000
