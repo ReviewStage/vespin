@@ -14,6 +14,10 @@ export const TYPE_ROLE = {
   SIDEBAR_TITLE: "body",
   SIDEBAR_HEAD: "body",
   WRITER: "body",
+  BAR_TITLE: "title2",
+  INBOX_TITLE: "callout",
+  INBOX_CONTEXT: "footnote",
+  INBOX_PREVIEW: "subheadline",
 } as const;
 
 export type TypeRole = (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE];
@@ -44,11 +48,14 @@ export const ROLE_SIZE = {
   WRITER: TEXT_SIZE.BODY,
   ROW_LINE: TEXT_SIZE.SUBHEADLINE,
   TIME: TEXT_SIZE.FOOTNOTE,
+  MESSAGE: { SIZE: TEXT_SIZE.CALLOUT, LINE_HEIGHT: 21.5 },
+  INBOX_PREVIEW: { SIZE: TEXT_SIZE.SUBHEADLINE, LINE_HEIGHT: 20 },
 } as const;
 
 export const BAR_TITLE = {
   SCREEN: { fontFamily: TEXT_FONT, fontSize: TEXT_SIZE.HEADLINE, fontWeight: "600" },
   PATH: { fontFamily: TEXT_FONT, fontSize: TEXT_SIZE.FOOTNOTE, fontWeight: "500" },
+  LEADING: { fontFamily: TEXT_FONT, fontSize: TEXT_SIZE.TITLE_2, fontWeight: "700" },
 } as const;
 
 export const ACCESSIBILITY_SCALE = 1.4;
