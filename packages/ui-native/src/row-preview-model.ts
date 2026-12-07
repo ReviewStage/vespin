@@ -50,13 +50,7 @@ import {
   TILE_GLYPH_SCALE,
   TILE_MARK_SCALE,
   TILE_ROUNDING,
-  WORKING_CELL,
-  WORKING_DOTS,
-  WORKING_INSET,
-  WORKING_OPACITY,
-  WORKING_PITCH,
   WORKING_SIDE,
-  WORKING_TRACK,
 } from "./mark-look.js";
 import { CHECK_SUMMARY_LOOK } from "./pull-request-look.js";
 import { STATUS_MARK_SYMBOL } from "./status-mark-model.js";
@@ -406,12 +400,6 @@ export type PreviewNode =
       readonly kind: typeof PREVIEW_NODE.WORKING;
       readonly ink: string;
       readonly side: number;
-      readonly cell: number;
-      readonly pitch: number;
-      readonly inset: number;
-      readonly track: readonly (readonly [number, number])[];
-      readonly dots: readonly { readonly restsOn: number; readonly tail: boolean }[];
-      readonly opacity: { readonly track: number; readonly tail: number; readonly lead: number };
     }
   | {
       readonly kind: typeof PREVIEW_NODE.TILE;
@@ -514,16 +502,6 @@ function workingMark(look: PreviewLook): PreviewNode {
     kind: PREVIEW_NODE.WORKING,
     ink: look.colors.TEXT_MUTED,
     side: WORKING_SIDE * look.scale,
-    cell: WORKING_CELL * look.scale,
-    pitch: WORKING_PITCH * look.scale,
-    inset: WORKING_INSET * look.scale,
-    track: WORKING_TRACK,
-    dots: WORKING_DOTS,
-    opacity: {
-      track: WORKING_OPACITY.TRACK,
-      tail: WORKING_OPACITY.TAIL,
-      lead: WORKING_OPACITY.LEAD,
-    },
   };
 }
 

@@ -65,8 +65,9 @@ builds a control of its own.
   `FullWindowOverlay`, whose window never drew on iOS 27.2), and said once
   for a stretch offline, `failure-notice-model.ts`),
   and the marks (`UnreadDot`, `NeedsYouDot`,
-  `WorkingMark`, the panel's own two pixels standing mid-chase round a 3×3
-  grid, still, as the panel's stands, wherever an agent is at work, the system's
+  `WorkingMark`, the panel's breath across its 3×3 grid, drawn natively at
+  10 frames a second (`WorkingBreath.swift`) and still under Reduce Motion,
+  off screen, or in the background, wherever an agent is at work, the system's
   spinner kept for a read in flight, `FailedMark`, `TaskStatusMark`, `Avatar`, a person's photo
   or their letters, `AgentTile`, and `BrandMark`, the Keel mark the app's
   asset catalog holds). `GlassBar` is a bar of the
