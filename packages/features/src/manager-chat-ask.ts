@@ -17,6 +17,7 @@ import {
   readersItem,
   sentStamp,
 } from "./inbox-list-model.js";
+import { type InboxAnsweredAsk, threadAnsweredAsk } from "./inbox-settled-asks.js";
 import {
   fieldValueWords,
   INBOX_MESSAGE_AUTHOR,
@@ -469,9 +470,15 @@ export const SETTLED_DID = {
   [SETTLED_SAID.WITHDREW]: INBOX_EVENT_WORDS.WITHDREW,
 } as const satisfies Record<SettledSaid, string>;
 
+interface ChatStamp {
+  readonly words: string;
+  readonly ahead: boolean;
+}
+
 export interface ChatAnswerShown {
-  readonly stamp: { readonly words: string; readonly ahead: boolean };
+  readonly stamp?: ChatStamp;
   readonly values?: readonly { readonly label: string; readonly words: string }[];
+  readonly ask?: InboxAnsweredAsk & { readonly title: string };
 }
 
 export function chatLineSettled(
@@ -501,18 +508,21 @@ export function chatAnswerShown(
   const answers = line.message.answers ?? undefined;
 
   if (answers === undefined) return undefined;
-  const ask = line.askThread?.find((message) => message.id === answers.ask)?.ask;
-  const stamp = sentStamp(answers, ask);
+  const thread = line.askThread ?? [];
+  const sent = sentStamp(answers, thread.find((message) => message.id === answers.ask)?.ask);
+  const stamp = { words: sent.words, ahead: sent.tone === ANSWER_TONE.AHEAD };
+  const answered = threadAnsweredAsk(thread, answers);
+
+  if (answered !== undefined) {
+    return { ask: { ...answered, title: line.askItem?.title ?? "" } };
+  }
 
   const values = (answers.values ?? []).map(({ label, value }) => ({
     label,
     words: fieldValueWords(value),
   }));
 
-  return {
-    stamp: { words: stamp.words, ahead: stamp.tone === ANSWER_TONE.AHEAD },
-    ...(values.length === 0 ? undefined : { values }),
-  };
+  return { stamp, ...(values.length === 0 ? undefined : { values }) };
 }
 
 export type ChatThreadReplier =
