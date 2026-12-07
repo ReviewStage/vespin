@@ -10,10 +10,11 @@ import {
 import { descriptionSections } from "./description-sections.js";
 import type { MachineAllowedAppsAnswer } from "./host-wire.js";
 import { INTEGRATION_PROVIDER, type IntegrationProvider } from "./integration-wire.js";
-import { LINK_DESTINATION, linkOf, linkTarget } from "./link-grammar.js";
+import { GITHUB_ORIGIN, LINK_DESTINATION, linkOf, linkTarget } from "./link-grammar.js";
 import { machineName, THIS_MAC, type ThisMac } from "./machine-name.js";
 import { MENTION_BROWSE, MENTION_FROM, narrowingQuery, typedMentionKind } from "./mention-kind.js";
 import {
+  decodeMention,
   encodeMention,
   isMentionableTool,
   MENTION_KIND,
@@ -24,6 +25,7 @@ import {
 import { LOOSE_FROM, type SearchSubject, searchHit } from "./search-score.js";
 import { searchTokens } from "./search-tokens.js";
 import { skillWord } from "./skill-word.js";
+import { repositoryLabel } from "./task-list-model.js";
 import { sinceText } from "./time-format.js";
 import { MCP_SERVER_LABEL, noMatchWords, showMoreWords, TERM } from "./words.js";
 import { namesTaskKey } from "./workspace-key.js";
@@ -419,27 +421,86 @@ export interface RepositoryPath {
 export function pathCandidates(
   paths: readonly RepositoryPath[],
   place: MentionPlace,
+  within?: string,
 ): readonly MentionCandidate[] {
   if (place.repository === null) return [];
 
   return paths.map(({ path, folder }): MentionCandidate => {
     const name = fileName(path);
+    const shown = within === undefined ? path : `${within}/${path}`;
 
     const mention: Mention = folder
       ? { kind: MENTION_KIND.FOLDER, path }
       : { kind: MENTION_KIND.FILE, path };
 
     return {
-      id: path,
+      id: shown,
       kind: folder ? MENTION_OFFER_KIND.FOLDER : MENTION_OFFER_KIND.FILE,
       name: folder ? `${name}/` : name,
-      detail: path.slice(0, -name.length - 1) || undefined,
-      terms: [path],
-      walk: folder ? narrowingQuery(MENTION_FROM.FILES, `${path}/`) : undefined,
+      detail: shown.slice(0, -name.length - 1) || undefined,
+      terms: [shown],
+      walk: folder ? narrowingQuery(MENTION_FROM.FILES, `${shown}/`) : undefined,
       target: encodeMention(mention, place),
       mention,
     };
   });
+}
+
+export interface RepositoryPaths {
+  readonly repository: string;
+  readonly paths: readonly RepositoryPath[];
+}
+
+function repositoryRoot(repository: string, repositories: readonly RepositoryPaths[]): string {
+  return repositoryLabel(
+    repository,
+    repositories.map((each) => ({ repository: each.repository })),
+  );
+}
+
+function rootFolders(root: string, repository: string): readonly MentionCandidate[] {
+  const steps = root.split("/");
+  const addressSteps = repository.split("/");
+  const skipped = addressSteps.length - steps.length;
+
+  return steps.map((step, at) => {
+    const id = steps.slice(0, at + 1).join("/");
+    const target = `${GITHUB_ORIGIN}/${addressSteps.slice(0, skipped + at + 1).join("/")}`;
+
+    return {
+      id,
+      kind: MENTION_OFFER_KIND.FOLDER,
+      name: `${step}/`,
+      detail: at === 0 ? undefined : steps.slice(0, at).join("/"),
+      terms: [id],
+      walk: narrowingQuery(MENTION_FROM.FILES, `${id}/`),
+      target,
+      mention: decodeMention(target, null),
+    };
+  });
+}
+
+export function repositoriesPathCandidates(
+  repositories: readonly RepositoryPaths[],
+  workspace: string,
+): readonly MentionCandidate[] {
+  const [only] = repositories;
+
+  if (repositories.length === 1 && only !== undefined) {
+    return pathCandidates(only.paths, { workspace, repository: only.repository });
+  }
+
+  const folders = new Map<string, MentionCandidate>();
+  const files: MentionCandidate[] = [];
+
+  for (const { repository, paths } of repositories) {
+    const root = repositoryRoot(repository, repositories);
+
+    for (const folder of rootFolders(root, repository)) folders.set(folder.id, folder);
+    files.push(...pathCandidates(paths, { workspace, repository }, root));
+  }
+
+  return [...folders.values(), ...files];
 }
 
 interface PathsFound<Row> {
