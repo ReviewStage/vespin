@@ -317,6 +317,32 @@ it.layer(getTestDB())(
               }),
               { status: DESCRIPTION_COMMENT_OUTCOME.ID_TAKEN },
             );
+
+            const theirs = startOn(DESCRIPTION_TEXT, "invite", "Mine");
+
+            const their = threadOf(
+              yield* startDescriptionCommentThread(member(teammate), taskId, theirs),
+            );
+
+            const replyKey = randomUUID();
+
+            yield* actOnDescriptionCommentThread(member(owner), taskId, their.id, {
+              action: DESCRIPTION_COMMENT_ACTION.REPLY,
+              clientKey: replyKey,
+              words: "Agreed.",
+            });
+            assert.deepEqual(
+              yield* startDescriptionCommentThread(member(teammate), taskId, { ...theirs, id }),
+              { status: DESCRIPTION_COMMENT_OUTCOME.ID_TAKEN },
+            );
+            assert.deepEqual(
+              yield* startDescriptionCommentThread(member(owner), taskId, {
+                ...asked,
+                id: replyKey,
+                clientKey: replyKey,
+              }),
+              { status: DESCRIPTION_COMMENT_OUTCOME.ID_TAKEN },
+            );
           }),
       );
 
