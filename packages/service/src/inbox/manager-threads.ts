@@ -137,6 +137,7 @@ export function threadsMemberIsIn(
       threadRead.remindAt,
       threadRead.remindThrough,
       threadRead.remindMessageId,
+      threadRead.doneThrough,
     )
     .having(
       and(IS_THREAD, memberIsIn(userId), before, unreadOnly ? threadUnreadFor(userId) : undefined),

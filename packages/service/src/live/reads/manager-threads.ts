@@ -84,6 +84,7 @@ function threadsStatement(userId: string, before: string) {
         readThrough,
         remindAt: outerJoined(threadRead.remindAt),
         remindThrough: outerJoined(threadRead.remindThrough),
+        doneThrough: outerJoined(threadRead.doneThrough),
       },
     },
     (selection) =>

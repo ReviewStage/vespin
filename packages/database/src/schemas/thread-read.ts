@@ -21,6 +21,7 @@ export const threadRead = pgTable(
     remindAt: timestamptz("remind_at"),
     remindThrough: timestamptz("remind_through"),
     remindMessageId: text("remind_message_id"),
+    doneThrough: timestamptz("done_through"),
   },
   (table) => [
     primaryKey({ columns: [table.userId, table.agentId, table.threadKind, table.threadId] }),

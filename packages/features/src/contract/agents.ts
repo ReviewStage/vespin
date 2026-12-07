@@ -27,6 +27,8 @@ import {
   agentRewindRequestSchema,
   agentServersRequestSchema,
   agentStartRequestSchema,
+  agentThreadDoneAnswerSchema,
+  agentThreadDoneRequestSchema,
   agentThreadRemindAnswerSchema,
   agentTurnChangesAnswerSchema,
   agentWarmAnswerSchema,
@@ -289,6 +291,18 @@ export const agentsContract = {
     )
     .input(exactBodyInput(threadParams, inboxRemindRequestSchema))
     .output(EffectSchema.flip(agentThreadRemindAnswerSchema)),
+  doneThread: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.ALREADY_WRITTEN))
+    .meta(bodyCap(REMIND_BODY_BYTES))
+    .meta(
+      openapi({
+        method: HTTP_METHOD.PUT,
+        path: `${AGENT_PATH}/chat-threads/{thread}/done`,
+        inputStructure: "detailed",
+      }),
+    )
+    .input(exactBodyInput(threadParams, agentThreadDoneRequestSchema))
+    .output(EffectSchema.flip(agentThreadDoneAnswerSchema)),
   answerApproval: declaredProcedure
     .errors(refuses(...APPROVAL_ANSWER_REFUSALS))
     .meta(bodyCap(APPROVAL_BODY_BYTES))

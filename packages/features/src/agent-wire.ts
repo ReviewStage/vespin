@@ -920,6 +920,18 @@ export const agentThreadRemindAnswerSchema = EffectSchema.Struct({
 
 export type AgentThreadRemindAnswer = typeof agentThreadRemindAnswerSchema.Type;
 
+export const agentThreadDoneRequestSchema = EffectSchema.Struct({ done: EffectSchema.Boolean });
+
+export type AgentThreadDoneRequest = typeof agentThreadDoneRequestSchema.Type;
+
+export const agentThreadDoneAnswerSchema = EffectSchema.Struct({
+  thread: EffectSchema.NonEmptyString,
+  doneThrough: EffectSchema.NullOr(countedNumber),
+  txid: EffectSchema.optionalKey(agentTxidSchema),
+});
+
+export type AgentThreadDoneAnswer = typeof agentThreadDoneAnswerSchema.Type;
+
 export const agentAnswerSchema = EffectSchema.Struct({
   agent: agentSummarySchema,
   txid: EffectSchema.optionalKey(agentTxidSchema),

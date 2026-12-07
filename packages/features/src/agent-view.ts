@@ -264,6 +264,7 @@ const AGENT_MESSAGE_CALLS = {
   },
   agents: {
     remindThread: agentsContract.remindThread,
+    doneThread: agentsContract.doneThread,
   },
 };
 
@@ -954,6 +955,12 @@ export const agentRemindThreadViewSchema = answerView(agentsContract.remindThrea
 });
 
 export type AgentRemindThreadView = typeof agentRemindThreadViewSchema.Type;
+
+const agentDoneThreadViewSchema = answerView(agentsContract.doneThread, {
+  as: AGENT_INBOX_WRITE_RENAMES,
+});
+
+export type AgentDoneThreadView = typeof agentDoneThreadViewSchema.Type;
 
 export const agentStopParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,

@@ -5,6 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   readManagerChatPage,
+  readManagerChatThread,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
@@ -33,6 +34,7 @@ import {
   agentMessageAnswerSchema,
   agentMessagesAnswerSchema,
   agentPageAnswerSchema,
+  agentThreadDoneAnswerSchema,
   agentThreadRemindAnswerSchema,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
@@ -67,6 +69,7 @@ import {
   agentStartedOn,
   chatMessagePath,
   chatReactionPath,
+  chatThreadDonePath,
   chatThreadRemindPath,
   fakeAgentSessions,
   messageAs,
@@ -798,6 +801,83 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           [reminded.remindAt, yield* reminders(owner), yield* reminders(other)],
           [until, [[until, reply]], [[undefined, null]]],
         );
+      }),
+  );
+
+  it.effect(
+    "a member marks a thread of a Manager's chat done through its newest message, on their own mark alone, and Undo clears it; an account outside the workspace marks none",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, agent, ask } = yield* messagedAgent(fakeAgentSessions(), {
+          running: false,
+        });
+
+        yield* (yield* Database)
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        const sendIn = (text: string, threadRoot?: string) =>
+          Effect.map(
+            ask(
+              request(AGENT_CHAT_MESSAGES, owner, {
+                method: "POST",
+                id: agent.id,
+                body: {
+                  text,
+                  clientKey: randomUUID(),
+                  ...(threadRoot === undefined ? undefined : { threadRoot }),
+                },
+              }),
+            ),
+            (answered) =>
+              readAnswer(agentChatSendAnswerSchema, HOSTED_HTTP_STATUS.ACCEPTED, answered)
+                .messageId,
+          );
+
+        const release = yield* sendIn("Cut the release?");
+        const reply = yield* sendIn("Not yet.", release);
+
+        const repliedAt = (yield* readManagerChatThread(owner, agent.id, release))
+          .find((message) => message.id === reply)
+          ?.createdAt.getTime();
+
+        const done = (userId: string, marked: boolean) =>
+          ask(
+            request(chatThreadDonePath(release), userId, {
+              method: "PUT",
+              id: agent.id,
+              body: { done: marked },
+            }),
+          );
+
+        const doneMarks = (userId: string) =>
+          Effect.map(
+            readThreadMarks(userId, THREAD_KIND.MANAGER_CHAT, [
+              { agentId: agent.id, threadId: release },
+            ]),
+            (marks) => marks.map((mark) => mark.doneThrough?.getTime()),
+          );
+
+        assert.deepEqual(
+          yield* done(other, true),
+          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+        );
+
+        const marked = readAnswer(
+          agentThreadDoneAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* done(owner, true),
+        );
+
+        assert.deepEqual(
+          [marked.doneThrough, yield* doneMarks(owner), yield* doneMarks(other)],
+          [repliedAt, [repliedAt], [undefined]],
+        );
+
+        yield* done(owner, false);
+
+        assert.deepEqual(yield* doneMarks(owner), [undefined]);
       }),
   );
 
