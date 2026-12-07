@@ -14,6 +14,7 @@ import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
 import { REMINDER_MARK_TONE, ReminderMark } from "../message/reminder-mark.js";
 import { MetaReason } from "../meta-reason/meta-reason.js";
+import { OneLine } from "../one-line/one-line.js";
 import { Skeleton } from "../skeleton/skeleton.js";
 import { Tooltip } from "../tooltip/hint.js";
 
@@ -160,7 +161,7 @@ function FeedCardTitle({ title }: { title: string }): React.JSX.Element {
       <span className="text-muted-foreground" aria-hidden="true">
         ·
       </span>
-      <span className="ui-feed-card-title min-w-0 truncate text-foreground">{title}</span>
+      <OneLine className="ui-feed-card-title text-foreground">{title}</OneLine>
     </>
   );
 }

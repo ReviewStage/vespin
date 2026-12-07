@@ -814,7 +814,10 @@ function settleEntry(
     readEntry(entry, acts);
   }
 
-  if (open.length > 0) resolve(open);
+  if (open.length === 0) return;
+  const unasked = entry.kind === FEED_ENTRY.TASK_THREAD && !entry.item.digest.asked;
+
+  resolve(open, unasked ? FEED_WORDS.MARKED_DONE : undefined);
 }
 
 interface CardStanding {
