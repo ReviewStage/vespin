@@ -298,20 +298,6 @@ export const MANAGER_CHAT_READ = liveRead({
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
 
-export const MANAGER_CHAT_PINS_READ = liveRead({
-  name: "managerChatPins",
-  path: HOSTED_SERVICE_PATH.LIVE_MANAGER_CHAT_PINS,
-  params: {
-    id: LIVE_PARAM.ID,
-    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
-  },
-  mode: LIVE_MODE.SNAPSHOT,
-  parts: { messages: MESSAGES },
-  refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
-});
-
-export const MANAGER_CHAT_PINS_SHOWN = 200;
-
 export const MANAGER_CHAT_THREAD_READ = liveRead({
   name: "managerChatThread",
   path: HOSTED_SERVICE_PATH.LIVE_MANAGER_CHAT_THREAD,
@@ -417,15 +403,6 @@ export const managerChatThreadViewSchema = EffectSchema.Struct({
   ...managerChatPageViewSchema.fields,
   root: EffectSchema.optionalKey(managerChatLiveMessageSchema),
 });
-
-export function managerChatPinsOf(
-  rows: typeof MANAGER_CHAT_PINS_READ.rows.Type,
-): readonly ManagerChatLiveMessage[] {
-  return rows.messages
-    .map(managerChatMessageOf)
-    .filter(isChatPinned)
-    .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || b.seq - a.seq);
-}
 
 export function managerChatThreadPageOf(
   rows: typeof MANAGER_CHAT_THREAD_READ.rows.Type,

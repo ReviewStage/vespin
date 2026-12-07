@@ -107,7 +107,11 @@ import {
   withPinPress,
   withReactionPress,
 } from "@repo/features/manager-chat-live";
-import { MANAGER_THREADS_READ, threadsWithMessages } from "@repo/features/manager-threads-live";
+import {
+  MANAGER_CHAT_PINS_READ,
+  MANAGER_THREADS_READ,
+  threadsWithMessages,
+} from "@repo/features/manager-threads-live";
 import type { ModelsAnswer } from "@repo/features/models-wire";
 import { pinStampsAfter } from "@repo/features/pin-order";
 import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
@@ -826,6 +830,15 @@ export function composeAgents(
         dependencies.kernel.emit,
         AGENT_FOLLOWS.AGENTS_MANAGER_CHAT_THREAD_FOLLOW,
       ),
+      sealPins: (agentId, userId, poll, after) =>
+        asked(
+          client.liveRead(
+            MANAGER_CHAT_PINS_READ,
+            { id: agentId, userId },
+            poll ? { after } : undefined,
+          ),
+        ),
+      tellPins: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_CHAT_PINS_FOLLOW),
     });
 
     const managerThreads = yield* heldManagerThreads({
@@ -2310,6 +2323,10 @@ function composed(
         managerChats.threads.hold(new ManagerChatThreadKey({ agentId, root })),
       retry: ({ agentId, root }) =>
         managerChats.threads.retry(new ManagerChatThreadKey({ agentId, root })),
+    },
+    AGENTS_MANAGER_CHAT_PINS_FOLLOW: {
+      hold: ({ agentId }) => managerChats.pins.hold(agentId),
+      retry: ({ agentId }) => managerChats.pins.retry(agentId),
     },
     AGENTS_MANAGER_THREADS_FOLLOW: {
       hold: () => managerThreadsHold.hold,

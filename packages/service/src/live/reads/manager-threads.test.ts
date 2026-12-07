@@ -8,6 +8,7 @@ import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import { pinManagerChat } from "@repo/database/models/manager-chat-pins";
 import {
   MANAGER_CHAT_REACTION_OUTCOME,
   reactManagerChat,
@@ -28,11 +29,16 @@ import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing"
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INBOX_REPLY, INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import { MANAGER_THREADS_READ, managerThreadsPageOf } from "@repo/features/manager-threads-live";
+import {
+  MANAGER_CHAT_PINS_READ,
+  MANAGER_THREADS_READ,
+  managerChatPinsOf,
+  managerThreadsPageOf,
+} from "@repo/features/manager-threads-live";
 import { and, eq } from "drizzle-orm";
 import { Effect, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
-import { managerThreadsRead } from "./manager-threads.js";
+import { managerChatPinsRead, managerThreadsRead } from "./manager-threads.js";
 
 const at = (minutes: number) => new Date(Date.UTC(2026, 10, 24, 12, minutes));
 
@@ -142,6 +148,20 @@ const threadsOf = (reader: string) =>
     return managerThreadsPageOf(rows).threads;
   });
 
+const pinnedOf = (reader: string, agentId: string) =>
+  Effect.gen(function* () {
+    const statements = Option.getOrThrow(
+      managerChatPinsRead.statements({ userId: reader, id: agentId }),
+    );
+
+    const rows = yield* Schema.decodeUnknownEffect(MANAGER_CHAT_PINS_READ.rows)({
+      threads: yield* runLive(statements.threads),
+      messages: yield* runLive(statements.messages),
+    });
+
+    return managerChatPinsOf(rows).threads;
+  });
+
 const topicsOf = (reader: string) =>
   Effect.gen(function* () {
     const looked = managerThreadsRead.topics({ userId: reader, before: "" });
@@ -179,6 +199,59 @@ function wakes(changes: readonly SyncChange[], watched: readonly SyncTopic[]): b
 }
 
 it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
+  it.effect(
+    "lists a Manager's pinned threads whole, newest pinned first, with an older pinned reply among the latest, and none to an outsider",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const teammate = yield* openAccount("Charles Pan");
+        const outsider = yield* openAccount("Someone Else");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, teammate);
+        const agentId = yield* openManager(owner, workspace);
+        const thread = yield* say(owner, agentId, "Cut the release?", 0);
+        const early = yield* say(owner, agentId, "Reply 1", 1, thread);
+
+        for (const minutes of [2, 3, 4, 5])
+          yield* say(owner, agentId, `Reply ${minutes}`, minutes, thread);
+
+        const alone = yield* say(owner, agentId, "Standalone", 6);
+        yield* say(owner, agentId, "Never pinned", 7);
+
+        const pin = (userId: string, messageId: string, minutes: number) =>
+          pinManagerChat(userId, {
+            agentId,
+            messageId,
+            by: MANAGER_CHAT_AUTHOR.PERSON,
+            pinned: true,
+            now: at(minutes),
+          });
+
+        yield* pin(owner, alone, 20);
+        yield* pin(teammate, early, 30);
+
+        const pinned = yield* pinnedOf(teammate, agentId);
+
+        assert.deepEqual(
+          pinned.map((each) => [each.root.text, each.replyCount]),
+          [
+            ["Cut the release?", 5],
+            ["Standalone", 0],
+          ],
+        );
+        assert.deepEqual(
+          pinned[0]?.replies.map((reply) => [reply.text, reply.pinnedByName ?? null]),
+          [
+            ["Reply 1", "Charles Pan"],
+            ["Reply 3", null],
+            ["Reply 4", null],
+            ["Reply 5", null],
+          ],
+        );
+        assert.deepEqual(yield* pinnedOf(outsider, agentId), []);
+      }),
+  );
+
   it.effect(
     "lists the threads they wrote in, are mentioned in, or are asked in, across their Managers, the latest active first, and none of a Manager they can't open",
     () =>

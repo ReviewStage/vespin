@@ -793,6 +793,17 @@ export const AGENT_FOLLOWS = liveFollows({
       refusal: "Could not read the thread again on this system.",
     },
   }),
+  AGENTS_MANAGER_CHAT_PINS_FOLLOW: liveFollow({
+    slice: LIVE_READ.MANAGER_CHAT_PINS,
+    hold: HOLD.WINDOW,
+    key: agentPageParamsSchema,
+    refusal: "Could not follow the Manager's pinned messages on this system.",
+    panelOnly: true,
+    retry: {
+      name: "AGENTS_MANAGER_CHAT_PINS_RETRY",
+      refusal: "Could not read the Manager's pinned messages again on this system.",
+    },
+  }),
   AGENTS_MANAGER_THREADS_FOLLOW: liveFollow({
     slice: LIVE_READ.MANAGER_THREADS,
     hold: HOLD.ACCOUNT,

@@ -53,7 +53,10 @@ import { LIVE_READ, type LiveRead } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
 import type { MachineLine } from "@repo/features/machine-live";
 import type { ManagerChatLiveMessage, ManagerChatPageView } from "@repo/features/manager-chat-live";
-import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
+import type {
+  ManagerThreadsPageView,
+  ManagerThreadView,
+} from "@repo/features/manager-threads-live";
 import type { McpClientsAnswer } from "@repo/features/mcp-client-wire";
 import type { MemorySummary } from "@repo/features/memory-wire";
 import type { MirrorStandings } from "@repo/features/mirror-steps";
@@ -605,6 +608,10 @@ export type AppManagerChatThread = Omit<AppManagerChat, "sending"> & {
   readonly root?: ManagerChatLiveMessage;
 };
 
+export interface AppManagerChatPins {
+  readonly threads: readonly ManagerThreadView[];
+}
+
 export type AppManagerChatThreads = Readonly<
   Record<string, Readonly<Record<string, AppHostRead<AppManagerChatThread>>>>
 >;
@@ -713,6 +720,7 @@ export interface AppHostReads {
   [LIVE_READ.HISTORY]: DescriptionRevisionsAnswer;
   [LIVE_READ.MANAGER_CHAT]: AppManagerChat;
   [LIVE_READ.MANAGER_CHAT_THREAD]: AppManagerChatThread;
+  [LIVE_READ.MANAGER_CHAT_PINS]: AppManagerChatPins;
   [LIVE_READ.MANAGER_THREADS]: ManagerThreadsPageView;
   [LIVE_READ.HELD_TASK]: HeldTask;
 }
@@ -822,6 +830,7 @@ export interface AppState {
   [LIVE_READ.HISTORY]: AppHistories;
   [LIVE_READ.MANAGER_CHAT]: AppManagerChats;
   [LIVE_READ.MANAGER_CHAT_THREAD]: AppManagerChatThreads;
+  [LIVE_READ.MANAGER_CHAT_PINS]: AppHeldById<AppManagerChatPins>;
   [LIVE_READ.MANAGER_THREADS]: AppManagerThreads;
   [LIVE_READ.HELD_TASK]: AppHeldTasks;
   machineCommands: AppMachineCommandsSlice;
@@ -969,6 +978,12 @@ export const HOST_READ_SLICE = {
     on: KEYS_ON.SLICE,
     rowId: "id" satisfies keyof ManagerChatLiveMessage,
     rowsAt: "messages" satisfies keyof AppManagerChatThread,
+  },
+  [LIVE_READ.MANAGER_CHAT_PINS]: {
+    keys: READ_KEYS.ONE,
+    on: KEYS_ON.SLICE,
+    rowId: "rootId" satisfies keyof ManagerThreadView,
+    rowsAt: "threads" satisfies keyof AppManagerChatPins,
   },
   [LIVE_READ.MANAGER_THREADS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.BROWSER_TABS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
@@ -1515,6 +1530,7 @@ export function withoutPanelReads(state: AppStateSnapshot): AppStateSnapshot {
     [LIVE_READ.HELD_TASK]: NO_KEYS_HELD,
     [LIVE_READ.MANAGER_CHAT]: NO_KEYS_HELD,
     [LIVE_READ.MANAGER_CHAT_THREAD]: NO_KEYS_HELD,
+    [LIVE_READ.MANAGER_CHAT_PINS]: NO_KEYS_HELD,
   };
 }
 
