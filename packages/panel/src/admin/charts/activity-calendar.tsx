@@ -21,6 +21,11 @@ export const CALENDAR_MEASURE = {
     noun: "hosted calls",
     color: USAGE_CHART.calls.color,
   },
+  AGENTS_STARTED: {
+    label: "Coding agents started",
+    noun: "coding agents started",
+    color: "var(--ui-color-chart-1)",
+  },
 } as const;
 
 type CalendarMeasure = (typeof CALENDAR_MEASURE)[keyof typeof CALENDAR_MEASURE];
@@ -113,10 +118,12 @@ interface CalendarTooltipAnchor {
 
 export function ActivityCalendar({
   daily,
+  whose,
   measure,
   generatedAt,
 }: {
   daily: readonly AdminDailyCount[];
+  whose: string;
   measure: CalendarMeasure;
   generatedAt: number;
 }): React.JSX.Element {
@@ -184,7 +191,7 @@ export function ActivityCalendar({
   return (
     <ChartFrame
       ref={cardRef}
-      title={`This account's ${measure.noun}, ${spanLabel}, week by week`}
+      title={`${whose} ${measure.noun}, ${spanLabel}, week by week`}
       overlay={
         anchor !== undefined ? (
           <div ref={tooltipRef} className="pointer-events-none absolute z-tooltip">

@@ -1,12 +1,11 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { and, count, eq, gte, lt, sql } from "drizzle-orm";
-import { Schema } from "effect";
+import { and, count, eq, gte, lt, min, sql } from "drizzle-orm";
+import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentPullRequest } from "../schemas/agent-pull-request.js";
 import type { AgentStoreEffect } from "./agent-store.js";
-import { utcMonthOf } from "./usage-charges.js";
 
 const MonthSchema = Schema.Struct({
   organizationId: Schema.String,
@@ -30,6 +29,27 @@ const MergedSchema = Schema.Struct({
 });
 
 export type WorkspaceMergedPullRequest = typeof MergedSchema.Type;
+
+const SpanSchema = Schema.Struct({
+  organizationId: Schema.String,
+  from: Schema.Date,
+  to: Schema.Date,
+  member: Schema.NullOr(Schema.String),
+});
+
+const StartedDaySchema = Schema.Struct({
+  day: Schema.String,
+  agents: Schema.Number,
+});
+
+export type WorkspaceAgentsStartedDay = typeof StartedDaySchema.Type;
+
+const WorkspaceMemberSchema = Schema.Struct({
+  organizationId: Schema.String,
+  member: Schema.NullOr(Schema.String),
+});
+
+const EarliestSchema = Schema.Struct({ earliest: Schema.NullOr(Schema.Date) });
 
 const MERGED_AT = sql<number>`(${agentPullRequest.pullRequest}->>'mergedAt')::bigint`;
 
@@ -87,18 +107,73 @@ const findMerged = SqlSchema.findAll({
     ),
 });
 
-export function workspaceMonthAgentsStarted(
+const STARTED_DAY = sql<string>`to_char(${agentTable.createdAt} at time zone 'UTC', 'YYYY-MM-DD')`;
+
+const findStartedByDay = SqlSchema.findAll({
+  Request: SpanSchema,
+  Result: StartedDaySchema,
+  execute: ({ organizationId, from, to, member }) =>
+    Database.use((db) =>
+      db
+        .select({ day: STARTED_DAY, agents: count() })
+        .from(agentTable)
+        .where(
+          and(
+            ofWorkspace(organizationId, member),
+            eq(agentTable.kind, AGENT_KIND.CODER),
+            gte(agentTable.createdAt, from),
+            lt(agentTable.createdAt, to),
+          ),
+        )
+        .groupBy(STARTED_DAY),
+    ),
+});
+
+const findEarliest = SqlSchema.findAll({
+  Request: WorkspaceMemberSchema,
+  Result: EarliestSchema,
+  execute: ({ organizationId, member }) =>
+    Database.use((db) =>
+      db
+        .select({ earliest: min(agentTable.createdAt) })
+        .from(agentTable)
+        .where(ofWorkspace(organizationId, member)),
+    ),
+});
+
+export function workspaceAgentsStarted(
   organizationId: string,
-  instant: Date,
+  from: Date,
+  to: Date,
   member: string | null,
 ): AgentStoreEffect<readonly WorkspaceAgentsStarted[]> {
-  return findStarted({ organizationId, member, ...utcMonthOf(instant) });
+  return findStarted({ organizationId, member, from, to });
 }
 
-export function workspaceMonthMergedPullRequests(
+export function workspaceMergedPullRequests(
   organizationId: string,
-  instant: Date,
+  from: Date,
+  to: Date,
   member: string | null,
 ): AgentStoreEffect<readonly WorkspaceMergedPullRequest[]> {
-  return findMerged({ organizationId, member, ...utcMonthOf(instant) });
+  return findMerged({ organizationId, member, from, to });
+}
+
+export function workspaceAgentsStartedByDay(
+  organizationId: string,
+  from: Date,
+  to: Date,
+  member: string | null,
+): AgentStoreEffect<readonly WorkspaceAgentsStartedDay[]> {
+  return findStartedByDay({ organizationId, from, to, member });
+}
+
+export function earliestWorkspaceAgent(
+  organizationId: string,
+  member: string | null,
+): AgentStoreEffect<Date | undefined> {
+  return Effect.map(
+    findEarliest({ organizationId, member }),
+    (rows) => rows[0]?.earliest ?? undefined,
+  );
 }

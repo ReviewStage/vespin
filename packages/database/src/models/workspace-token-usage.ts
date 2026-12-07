@@ -5,7 +5,6 @@ import { Database } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { conversations, turns } from "../schemas/storage.js";
 import type { AgentStoreEffect } from "./agent-store.js";
-import { utcMonthOf } from "./usage-charges.js";
 
 const TURN_SHARES = sql`jsonb_array_elements(case when jsonb_typeof(${turns.usage}->'byModel') = 'array' and jsonb_array_length(${turns.usage}->'byModel') > 0 then ${turns.usage}->'byModel' else jsonb_build_array(${turns.usage} || jsonb_build_object('model', ${turns.model}::text)) end)`;
 
@@ -20,6 +19,10 @@ const MonthSchema = Schema.Struct({
 
 const TokenTotalSchema = Schema.Struct({
   userId: Schema.String,
+  agentId: Schema.String,
+  title: Schema.NullOr(Schema.String),
+  repository: Schema.NullOr(Schema.String),
+  day: Schema.String,
   model: Schema.NullOr(Schema.String),
   fastRefused: Schema.Boolean,
   turns: Schema.Number,
@@ -41,6 +44,10 @@ const findTokenTotals = SqlSchema.findAll({
         .select({
           turnId: sql<string>`${turns.id}`.as("turn_id"),
           userId: sql<string>`${agentTable.userId}`.as("user_id"),
+          agentId: sql<string>`${agentTable.id}`.as("agent_id"),
+          title: sql<string | null>`${agentTable.title}`.as("title"),
+          repository: sql<string | null>`${agentTable.repository}`.as("repository"),
+          day: sql<string>`to_char(${turns.settledAt} at time zone 'UTC', 'YYYY-MM-DD')`.as("day"),
           fastRefused: sql<boolean>`${turns.fastRefused}`.as("fast_refused"),
           share: TURN_SHARES.as("share"),
         })
@@ -73,6 +80,10 @@ const findTokenTotals = SqlSchema.findAll({
       return db
         .select({
           userId: shares.userId,
+          agentId: shares.agentId,
+          title: shares.title,
+          repository: shares.repository,
+          day: shares.day,
           model,
           fastRefused: shares.fastRefused,
           turns: countDistinct(shares.turnId),
@@ -83,14 +94,23 @@ const findTokenTotals = SqlSchema.findAll({
           cacheWriteTokens: summed("cacheWriteTokens"),
         })
         .from(shares)
-        .groupBy(shares.userId, model, shares.fastRefused);
+        .groupBy(
+          shares.userId,
+          shares.agentId,
+          shares.title,
+          shares.repository,
+          shares.day,
+          model,
+          shares.fastRefused,
+        );
     }),
 });
 
-export function workspaceMonthTokenTotals(
+export function workspaceTokenTotals(
   organizationId: string,
-  instant: Date,
+  from: Date,
+  to: Date,
   member: string | null,
 ): AgentStoreEffect<readonly WorkspaceTokenTotal[]> {
-  return findTokenTotals({ organizationId, member, ...utcMonthOf(instant) });
+  return findTokenTotals({ organizationId, member, from, to });
 }

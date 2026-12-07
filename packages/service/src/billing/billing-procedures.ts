@@ -36,11 +36,11 @@ export function billingProcedures(seams: BillingProcedureSeams) {
     }),
 
     tokens: signedIn.tokens.effect(function* ({ input, context: { userId } }) {
-      return yield* billingTokens(userId, input.workspaceId, input.month);
+      return yield* billingTokens(userId, input.workspaceId, input);
     }),
 
     activity: signedIn.activity.effect(function* ({ input, context: { userId } }) {
-      return yield* billingActivity(userId, input.workspaceId, input.month);
+      return yield* billingActivity(userId, input.workspaceId, input);
     }),
 
     setup: signedIn.setup.effect(function* ({ input, context: { userId } }) {

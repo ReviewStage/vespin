@@ -16,11 +16,13 @@ import {
   WORKSPACE_ROLE,
 } from "../../testing/index.js";
 import {
-  workspaceMonthAgentsStarted,
-  workspaceMonthMergedPullRequests,
+  earliestWorkspaceAgent,
+  workspaceAgentsStarted,
+  workspaceAgentsStartedByDay,
+  workspaceMergedPullRequests,
 } from "../workspace-activity.js";
 
-const NOVEMBER = new Date("2026-11-16T12:00:00Z");
+const NOVEMBER = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-12-01T00:00:00Z") };
 
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
@@ -93,7 +95,7 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
 
         const startedBy = new Map<string, Map<string | null, number>>();
 
-        for (const row of yield* workspaceMonthAgentsStarted(acme, NOVEMBER, null)) {
+        for (const row of yield* workspaceAgentsStarted(acme, NOVEMBER.from, NOVEMBER.to, null)) {
           startedBy.set(
             row.userId,
             (startedBy.get(row.userId) ?? new Map()).set(row.repository, row.agents),
@@ -102,7 +104,12 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
 
         const merged = new Map<string, Map<string, Set<number>>>();
 
-        for (const row of yield* workspaceMonthMergedPullRequests(acme, NOVEMBER, null)) {
+        for (const row of yield* workspaceMergedPullRequests(
+          acme,
+          NOVEMBER.from,
+          NOVEMBER.to,
+          null,
+        )) {
           const ofMember = merged.get(row.userId) ?? new Map<string, Set<number>>();
           ofMember.set(row.repository, (ofMember.get(row.repository) ?? new Set()).add(row.number));
           merged.set(row.userId, ofMember);
@@ -123,12 +130,72 @@ it.layer(getTestDB())("a workspace's month of work", (it) => {
           ]),
         );
         assert.deepEqual(
-          (yield* workspaceMonthMergedPullRequests(acme, NOVEMBER, grace)).map((row) => [
-            row.userId,
-            row.number,
-          ]),
+          (yield* workspaceMergedPullRequests(acme, NOVEMBER.from, NOVEMBER.to, grace)).map(
+            (row) => [row.userId, row.number],
+          ),
           [[grace, 1]],
         );
+      }),
+  );
+
+  it.effect(
+    "counts coding agents started by UTC day across a span, and names the first agent of any kind's start, or one member's alone",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const [ada, grace] = [yield* openAccount, yield* openAccount];
+        const acme = yield* openWorkspace(ada);
+        yield* joinWorkspace(acme, grace, WORKSPACE_ROLE.MEMBER);
+
+        const startedAt = [
+          [yield* openAgentOnOwnTask(ada, acme), "2026-11-03T23:30:00Z"],
+          [yield* openAgentOnOwnTask(ada, acme), "2026-11-03T00:10:00Z"],
+          [yield* openAgentOnOwnTask(grace, acme), "2026-11-04T08:00:00Z"],
+          [yield* openAgentOnOwnTask(ada, acme), "2026-06-01T00:00:00Z"],
+          [yield* openAgentOnOwnTask(grace, acme), "2025-12-31T23:59:59Z"],
+        ] as const;
+
+        for (const [agent, at] of startedAt) {
+          yield* db
+            .update(agentTable)
+            .set({ createdAt: new Date(at) })
+            .where(eq(agentTable.id, agent));
+        }
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER, createdAt: new Date("2025-11-15T12:00:00Z") })
+          .where(eq(agentTable.id, yield* openAgentOnOwnTask(ada, acme)));
+
+        const span = (member: string | null) =>
+          workspaceAgentsStartedByDay(
+            acme,
+            new Date("2026-01-01T00:00:00Z"),
+            new Date("2026-12-01T00:00:00Z"),
+            member,
+          );
+
+        const days = (rows: readonly { day: string; agents: number }[]) =>
+          new Map(rows.map((row) => [row.day, row.agents]));
+
+        assert.deepEqual(
+          days(yield* span(null)),
+          new Map([
+            ["2026-06-01", 1],
+            ["2026-11-03", 2],
+            ["2026-11-04", 1],
+          ]),
+        );
+        assert.deepEqual(days(yield* span(grace)), new Map([["2026-11-04", 1]]));
+        assert.deepEqual(
+          yield* earliestWorkspaceAgent(acme, null),
+          new Date("2025-11-15T12:00:00Z"),
+        );
+        assert.deepEqual(
+          yield* earliestWorkspaceAgent(acme, grace),
+          new Date("2025-12-31T23:59:59Z"),
+        );
+        assert.equal(yield* earliestWorkspaceAgent(yield* openWorkspace(ada), null), undefined);
       }),
   );
 });
