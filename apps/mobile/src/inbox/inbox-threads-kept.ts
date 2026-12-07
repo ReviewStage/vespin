@@ -1,27 +1,16 @@
-import { PRODUCT_KEPT_STORE, type ProductKeptStore } from "@repo/features/analytics";
+import { Schema } from "effect";
+import { Settings } from "react-native";
 
-let threadsKept: number | undefined;
+const INBOX_THREADS_KEPT_KEY = "inboxThreadsKept";
 
-let keptStore: ProductKeptStore | undefined;
+const isCount = Schema.is(Schema.Number);
 
 export function noteInboxThreadsKept(count: number): void {
-  threadsKept = count;
+  Settings.set({ [INBOX_THREADS_KEPT_KEY]: count });
 }
 
 export function inboxThreadsKept(): number | undefined {
-  return threadsKept;
-}
+  const kept: unknown = Settings.get(INBOX_THREADS_KEPT_KEY);
 
-export function noteInboxKeptStore(onDisk: boolean): void {
-  if (keptStore === PRODUCT_KEPT_STORE.MEMORY) return;
-  keptStore = onDisk ? PRODUCT_KEPT_STORE.DISK : PRODUCT_KEPT_STORE.MEMORY;
-}
-
-export function inboxKeptStore(): ProductKeptStore | undefined {
-  return keptStore;
-}
-
-export function forgetInboxKept(): void {
-  threadsKept = undefined;
-  keptStore = undefined;
+  return isCount(kept) ? kept : undefined;
 }
