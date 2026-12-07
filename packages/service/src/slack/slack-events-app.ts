@@ -125,6 +125,7 @@ const UrlVerificationSchema = Schema.Struct({
 const LifecycleEventSchema = Schema.Struct({
   type: Schema.Literal(SLACK_REQUEST_TYPE.EVENT_CALLBACK),
   team_id: Schema.String,
+  api_app_id: Schema.String,
   event_time: Schema.Number,
   event: Schema.Struct({
     type: Schema.Literals(Object.values(SLACK_LIFECYCLE_EVENT)),
@@ -163,7 +164,9 @@ function endsInstallation(lifecycle: LifecycleEvent): boolean {
 
 const forgetTeam = /* @__PURE__ */ Effect.fnUntraced(function* (lifecycle: LifecycleEvent) {
   const happened = new Date((lifecycle.event_time + 1) * 1000);
-  yield* hostedStoreOrUnavailable(deleteSlackTeamInstallations(lifecycle.team_id, happened));
+  yield* hostedStoreOrUnavailable(
+    deleteSlackTeamInstallations(lifecycle.team_id, lifecycle.api_app_id, happened),
+  );
 });
 
 function requestPayload(
