@@ -1471,17 +1471,21 @@ export function useTasksTab(input: {
       } else if (standTaskPlace(last)) return false;
     }
 
-    const target = workspacesNow.find((each) => each.id === workspaceId);
-
-    if (target === undefined) return false;
-    const step = stepOf(target);
-
-    if (routedBoard.open) turnBoard(step);
-    else if (routedAutomations.standingIn !== undefined) turnAutomations(step);
-    else if (routedInbox.standingIn !== undefined) turnInbox(step);
-    else if (input.homeView.open && boundFor === undefined) turnHome(step);
+    turnListPage(workspaceId);
 
     return false;
+  };
+
+  const turnListPage = (workspaceId: string) => {
+    const target = workspacesNow.find((each) => each.id === workspaceId);
+
+    if (target === undefined) return;
+    const step = stepOf(target);
+
+    if (routedBoard.open) turnBoard(step, true);
+    else if (routedAutomations.standingIn !== undefined) turnAutomations(step, true);
+    else if (routedInbox.standingIn !== undefined) turnInbox(step, true);
+    else if (input.homeView.open && boundFor === undefined) turnHome(step, true);
   };
 
   const stepIn = (workspaceId: string, to: Place) => {
@@ -1499,7 +1503,8 @@ export function useTasksTab(input: {
     let left = false;
     placeLeave.arrive(
       (free) => {
-        if (!free) left = switchMove(workspaceId);
+        if (free) turnListPage(workspaceId);
+        else left = switchMove(workspaceId);
       },
       () => switchWorkspace(workspaceId, left),
     );

@@ -51,7 +51,7 @@ export interface AutomationsRoute extends AutomationsStanding {
   readonly onOpen: (to: AutomationsPlace, workspace: string, inPlace?: boolean) => void;
   readonly standsAt: (to: AutomationsPlace, workspace: string) => boolean;
   readonly onRuns: (shown: boolean) => void;
-  readonly onTurn: (workspace: string) => void;
+  readonly onTurn: (workspace: string, pushes?: boolean) => void;
 }
 
 function presetOf(named: string | undefined): AutomationPresetName | undefined {
@@ -211,10 +211,10 @@ export function useAutomationsRoute(input: { narrow: boolean }): AutomationsRout
     } else void navigate({ ...setup, replace: true });
   };
 
-  const onTurn = (workspace: string) => {
+  const onTurn = (workspace: string, pushes = false) => {
     if (standingIn === undefined || standingIn === workspace) return;
     const { pathname } = router.history.location;
-    void navigate({ href: pathUnder(pathname, workspace), replace: true });
+    void navigate({ href: pathUnder(pathname, workspace), replace: !pushes });
   };
 
   return {
