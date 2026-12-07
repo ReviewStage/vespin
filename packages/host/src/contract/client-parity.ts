@@ -167,6 +167,9 @@ const IOS = {
     "iOS opens a repository's files on GitHub, as it does the diff; it has no File tab",
   ),
   UPDATER: byDesign("The App Store updates the app"),
+  POOL_ROWS: byDesign(
+    "iOS runs the pool in the app's own process and reads its rows with useWindow, so no channel carries them",
+  ),
 } as const;
 
 const PHONE_PUSH = byDesign("Only a phone takes pushes; a desktop or web client has no APNs token");
@@ -394,6 +397,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.CHAPTERS_REPOSITORY_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.CHAPTERS_REPOSITORY_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.CHAPTERS_REPOSITORY_GENERATE]: EVERYWHERE,
+
+  [PORT_ACT_KIND.POOL_ROWS_FOLLOW]: panel(IOS.POOL_ROWS),
 
   [PORT_ACT_KIND.CLI_INSTALL]: desktopOnly(WEB.CLI, IOS.DESKTOP_ONLY),
 
