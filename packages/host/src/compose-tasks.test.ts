@@ -737,6 +737,52 @@ it.effect(
 );
 
 it.effect(
+  "with the tasks family synced, a task's pages the device kept draw after a relaunch before the service answers, without a page that left it",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-synced-pages-");
+      const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+
+      const page = {
+        id: "6f1c2b9e-4d3a-4f6b-9c1e-2a7d8b5e0f13",
+        title: "Invite funnel",
+        version: 2,
+        at: 1_000,
+        shownBy: null,
+      };
+
+      const hidden = { ...page, id: "0b8e4f2a-7c19-4d5e-a3b6-91f0c2d7e845", title: "Old funnel" };
+      const pages = polledLive<"pages", typeof NOT_FOUND_LIVE>(["pages"]);
+      pages.set({ pages: [page, hidden] });
+      service.pageLives[INVITES] = pages;
+
+      const first = yield* syncedLaunch(directory, service);
+      yield* first.follow("TASKS_PAGES_FOLLOW", { taskId: INVITES });
+      yield* followSettled;
+      yield* first.quit;
+
+      pages.set({ pages: [page] });
+      const second = yield* syncedLaunch(directory, service);
+      yield* second.follow("TASKS_PAGES_FOLLOW", { taskId: INVITES });
+      yield* followSettled;
+      yield* second.quit;
+
+      delete service.pageLives[INVITES];
+      const after = yield* syncedLaunch(directory, service);
+      yield* after.follow("TASKS_PAGES_FOLLOW", { taskId: INVITES });
+      yield* followSettled;
+
+      const told = after.pushed.findLast(([kind]) => kind === LIVE_READ.PAGES)?.[1];
+      // SAFETY: the host tells its held pages whole as this event's payload.
+      const drawn = (told as AppState[typeof LIVE_READ.PAGES] | undefined)?.task[INVITES];
+      assert.deepEqual(drawn?.rows, [
+        { id: page.id, title: page.title, version: page.version, at: page.at },
+      ]);
+      yield* after.quit;
+    }).pipe(Effect.provide(SYNCED_PLATFORM)),
+);
+
+it.effect(
   "with the tasks family synced, a kept description is let go when its record's first answer is that the task is gone",
   () =>
     Effect.gen(function* () {

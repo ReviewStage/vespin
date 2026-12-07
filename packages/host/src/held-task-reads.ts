@@ -22,6 +22,7 @@ import {
   type LiveFailure,
   type TxWait,
 } from "./live-follow.js";
+import { switchedKept } from "./pooled-kept.js";
 import { followTaskRecord, type RecordedDescription } from "./task-record-follow.js";
 import { pooledDescriptions } from "./task-record-kept.js";
 
@@ -80,25 +81,6 @@ interface Followed {
   recorded: boolean;
   described: RecordedDescription | undefined;
   readonly ask: () => void;
-}
-
-function switched<Key, Rows>(
-  on: () => boolean,
-  pooled: HeldKept<Key, Rows>,
-  kept: HeldKeeping<Key, Rows>,
-): HeldKeeping<Key, Rows> {
-  const legacy = "ephemeral" in kept ? undefined : kept;
-
-  return {
-    loaded: (key) =>
-      Effect.suspend(() => (on() ? pooled.loaded(key) : (legacy?.loaded(key) ?? Effect.undefined))),
-    keep: (key, rows) =>
-      Effect.suspend(() =>
-        on() ? pooled.keep(key, rows) : (legacy?.keep(key, rows) ?? Effect.void),
-      ),
-    forget: (key) =>
-      Effect.suspend(() => (on() ? pooled.forget(key) : (legacy?.forget(key) ?? Effect.void))),
-  };
 }
 
 export interface HeldTaskReadsDependencies {
@@ -387,7 +369,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
   const kept =
     synced === undefined
       ? legacy
-      : switched(syncs, yield* pooledDescriptions(synced.pool, legacy), legacy);
+      : switchedKept(syncs, yield* pooledDescriptions(synced.pool, legacy), legacy);
 
   const held = yield* heldSlice<typeof LIVE_READ.HELD_TASK, string>({
     empty: NO_KEYS_HELD,

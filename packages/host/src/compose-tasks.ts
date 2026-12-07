@@ -223,6 +223,7 @@ import {
 import { pushLive } from "./live-push.js";
 import { pageVersionsKept } from "./page-versions-kept.js";
 import { keptPersonPages, PersonPageKey } from "./person-page-reads.js";
+import { switchedKept } from "./pooled-kept.js";
 import {
   type ListDrawing,
   type PullRequestListing,
@@ -242,6 +243,7 @@ import { PLAN, type TaskListCollections, taskListCollections } from "./task-list
 import { followTaskList } from "./task-list-follow.js";
 import { type TaskListDrawn, type TaskListMoved, taskListMoved } from "./task-list-moved.js";
 import type { PlanRow } from "./task-list-rows.js";
+import { pooledTaskPages } from "./task-pages-kept.js";
 import type { WindowFocus } from "./window-focus.js";
 import { followSidebarRows } from "./workspaces-follow.js";
 
@@ -1152,13 +1154,22 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     });
   }
 
+  const syncsTasks = () => dependencies.syncs?.(SYNC_FAMILY.TASKS.switch) === true;
+
+  const legacyPages: HeldKeeping<PageOwnerKey, readonly PageLine[]> =
+    dependencies.held === undefined ? NOT_STORED : keptPages(dependencies.held);
+
   const heldPageReads = yield* heldSlice<typeof LIVE_READ.PAGES, PageOwnerKey>({
     empty: NO_PAGES,
     path: (owner) => [owner.kind, owner.id],
     gate,
     follow: followPages,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PAGES_FOLLOW),
-    kept: dependencies.held === undefined ? NOT_STORED : keptPages(dependencies.held),
+    kept: switchedKept(
+      syncsTasks,
+      yield* pooledTaskPages(dependencies.pool, legacyPages),
+      legacyPages,
+    ),
   });
 
   const heldBrowserTabs = yield* heldSlice<typeof LIVE_READ.BROWSER_TABS, BrowserTabsOwnerKey>({
@@ -1214,7 +1225,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     held: dependencies.held,
     synced: {
       pool: dependencies.pool,
-      on: () => dependencies.syncs?.(SYNC_FAMILY.TASKS.switch) === true,
+      on: syncsTasks,
     },
     gone: (taskId) =>
       Effect.all(
