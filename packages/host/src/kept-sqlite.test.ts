@@ -245,9 +245,11 @@ it.effect(
 
         for (const { label, asked, whole } of requestsFor(equals)) {
           read.rows = 0;
+
           const answered = yield* Effect.promise(() =>
             store.adapter.loadSubset(target, asked, ctx),
           );
+
           const readForAsk = read.rows;
           const full = yield* Effect.promise(() => store.adapter.loadSubset(target, whole, ctx));
 
