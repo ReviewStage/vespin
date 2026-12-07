@@ -1,6 +1,6 @@
 import { answeredAsk, INBOX_ASK, INBOX_REPLY } from "@repo/features/inbox-wire";
 import { CHAT_ASK_QUIET, type ChatAskQuietShown } from "@repo/features/manager-chat-ask";
-import { AnswerSummary, AskEventLines, ResolveSummary } from "@repo/ui";
+import { AnswerSummary, AskEventLines, ResolveSummary, WithdrawSummary } from "@repo/ui";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -90,6 +90,9 @@ function AnswerSummaries(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="answer-summary-resolved" title="Resolved without an answer">
         <ResolveSummary />
+      </CatalogSection>
+      <CatalogSection id="answer-summary-withdrew" title="An agent's withdraw, above its reason">
+        <WithdrawSummary />
       </CatalogSection>
       <CatalogSection id="answer-summary-events" title="Quiet ask events, a run folded">
         <AskEventLines lines={[WITHDRAWN, CLOSED]} />

@@ -1,5 +1,5 @@
 import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
-import type { ChatThreadAsk } from "@repo/features/manager-chat-ask";
+import { CHAT_STAMP_MARK, type ChatThreadAsk } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatLiveMessage,
@@ -337,7 +337,13 @@ describe("a Manager's thread on an ask a member resolved", () => {
       { words: "Step 300.", answer: undefined },
       {
         words: "",
-        answer: { stamp: { words: "Resolved without an answer", ahead: false, resolved: true } },
+        answer: {
+          stamp: {
+            words: "Resolved without an answer",
+            ahead: false,
+            mark: CHAT_STAMP_MARK.RESOLVED,
+          },
+        },
       },
     ]);
   });

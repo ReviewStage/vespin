@@ -16,7 +16,14 @@ import {
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { AskEventLines, ChannelMessage, ResolveSummary, TIME_LOOK, Time } from "@repo/ui";
+import {
+  AskEventLines,
+  ChannelMessage,
+  ResolveSummary,
+  TIME_LOOK,
+  Time,
+  WithdrawSummary,
+} from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import type { ReactNode } from "react";
@@ -244,7 +251,7 @@ export function ChatRowAnswered({
 }): React.JSX.Element {
   const answers = line.message.answers ?? undefined;
 
-  if (line.resolve === undefined && answers === undefined) {
+  if (line.resolve === undefined && line.withdraw === undefined && answers === undefined) {
     return (
       <>
         {body.files}
@@ -255,10 +262,12 @@ export function ChatRowAnswered({
 
   return (
     <>
-      {line.resolve === undefined ? (
-        <ThreadAnswer thread={line.askThread ?? []} answers={answers} />
-      ) : (
+      {line.resolve !== undefined ? (
         <ResolveSummary />
+      ) : line.withdraw !== undefined ? (
+        <WithdrawSummary />
+      ) : (
+        <ThreadAnswer thread={line.askThread ?? []} answers={answers} />
       )}
       {body.words}
       {body.files}

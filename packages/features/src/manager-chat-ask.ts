@@ -7,8 +7,10 @@ import {
   type InboxEventNames,
   type InboxKnownAsk,
   type InboxThreadEventShown,
+  inboxCloseNotes,
   inboxEventShown,
   inboxThreadEvents,
+  inboxWithdrawNotes,
   knownAsk,
   readersItem,
   sentStamp,
@@ -60,6 +62,7 @@ export interface ChatAskQuiet {
   readonly key: string;
   readonly kind: ChatAskQuietKind;
   readonly reason: string;
+  readonly note: InboxMessage | undefined;
   readonly at: number;
 }
 
@@ -107,6 +110,7 @@ export type ChatThreadLine<Message, Item> =
       readonly message: Message;
       readonly asked?: ChatThreadAsk<Item>;
       readonly resolve?: ChatAskResolve;
+      readonly withdraw?: ChatAskQuiet;
     }
   | {
       readonly kind: typeof CHAT_THREAD_LINE.INBOX;
@@ -167,6 +171,7 @@ export function chatThreadAsk<Item extends Omit<InboxItem, "thread">>(
             key: line.key,
             kind: quietKind(line.reason),
             reason: line.reason,
+            note: line.note,
             at: line.at ?? item.settledAt ?? item.updatedAt,
           },
         ]
@@ -221,6 +226,7 @@ interface ChatLaidMessage {
 interface ChatLineAsks<Item> {
   readonly byMessage: ReadonlyMap<string, ChatThreadAsk<Item>>;
   readonly byNote: ReadonlyMap<string, ChatAskResolve>;
+  readonly byWithdraw: ReadonlyMap<string, ChatAskQuiet>;
 }
 
 function chatLineAsks<Item>(asks: readonly ChatThreadAsk<Item>[]): ChatLineAsks<Item> {
@@ -235,6 +241,13 @@ function chatLineAsks<Item>(asks: readonly ChatThreadAsk<Item>[]): ChatLineAsks<
         ),
       ),
     ),
+    byWithdraw: new Map(
+      asks.flatMap((asked) =>
+        (asked.quiet ?? []).flatMap((quiet) =>
+          quiet.note === undefined ? [] : [[quiet.note.id, quiet] as const],
+        ),
+      ),
+    ),
   };
 }
 
@@ -246,12 +259,24 @@ function chatLineOf<Message extends ChatLaidMessage, Item>(
   const resolve = noted === undefined ? undefined : lineAsks.byNote.get(noted);
 
   if (resolve !== undefined) return { kind: CHAT_THREAD_LINE.CHAT, message, resolve };
+  const withdraw = noted === undefined ? undefined : lineAsks.byWithdraw.get(noted);
+
+  if (withdraw !== undefined) return { kind: CHAT_THREAD_LINE.CHAT, message, withdraw };
   const answers = message.answers ?? undefined;
   const asked = answers === undefined ? undefined : lineAsks.byMessage.get(answers.ask);
 
   return asked === undefined
     ? { kind: CHAT_THREAD_LINE.CHAT, message }
     : { kind: CHAT_THREAD_LINE.CHAT, message, asked };
+}
+
+export function chatLineOpens(
+  line: ChatThreadLine<unknown, unknown>,
+  before: { readonly kind: string } | undefined,
+): boolean {
+  if (line.kind !== CHAT_THREAD_LINE.CHAT) return false;
+
+  return line.withdraw !== undefined || (before !== undefined && before.kind !== line.kind);
 }
 
 interface LaidLine<Line> {
@@ -320,13 +345,18 @@ function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<Inbo
               ],
       );
 
-      const quieted = (withQuiet ? (quiet ?? []) : []).map(
-        (event): LaidLine<ChatThreadLineWithQuiet<Message, Item>> => ({
-          after: afterAt(event.at),
-          createdAt: event.at,
-          id: event.key,
-          line: { kind: CHAT_THREAD_LINE.QUIET, key: event.key, quiet: [event] },
-        }),
+      const quieted = (withQuiet ? (quiet ?? []) : []).flatMap(
+        (event): LaidLine<ChatThreadLineWithQuiet<Message, Item>>[] =>
+          event.note !== undefined && drawnNotes.has(event.note.id)
+            ? []
+            : [
+                {
+                  after: afterAt(event.at),
+                  createdAt: event.at,
+                  id: event.key,
+                  line: { kind: CHAT_THREAD_LINE.QUIET, key: event.key, quiet: [event] },
+                },
+              ],
       );
 
       return [...replies, ...resolved, ...quieted];
@@ -400,35 +430,67 @@ export function chatThreadLinesWithQuiet<
 export interface ChatLineAnswer {
   readonly askThread?: readonly InboxMessage[];
   readonly resolve?: ChatAskResolve;
+  readonly withdraw?: ChatAskQuiet;
 }
 
 export function chatLineAnswer(
   line: Pick<
     Extract<ChatThreadLine<unknown, unknown>, { kind: typeof CHAT_THREAD_LINE.CHAT }>,
-    "asked" | "resolve"
+    "asked" | "resolve" | "withdraw"
   >,
 ): ChatLineAnswer {
   return {
     ...(line.asked === undefined ? undefined : { askThread: line.asked.thread }),
     ...(line.resolve === undefined ? undefined : { resolve: line.resolve }),
+    ...(line.withdraw === undefined ? undefined : { withdraw: line.withdraw }),
   };
 }
 
+export const CHAT_STAMP_MARK = {
+  RESOLVED: "resolved",
+  WITHDREW: "withdrew",
+} as const;
+
+export type ChatStampMark = (typeof CHAT_STAMP_MARK)[keyof typeof CHAT_STAMP_MARK];
+
 export interface ChatAnswerShown {
-  readonly stamp: { readonly words: string; readonly ahead: boolean; readonly resolved?: boolean };
+  readonly stamp: {
+    readonly words: string;
+    readonly ahead: boolean;
+    readonly mark?: ChatStampMark;
+  };
   readonly values?: readonly { readonly label: string; readonly words: string }[];
 }
 
 export const RESOLVE_SHOWN: ChatAnswerShown = {
-  stamp: { words: "Resolved without an answer", ahead: false, resolved: true },
+  stamp: { words: "Resolved without an answer", ahead: false, mark: CHAT_STAMP_MARK.RESOLVED },
 };
+
+export const WITHDRAW_SHOWN: ChatAnswerShown = {
+  stamp: { words: "Withdrew this ask", ahead: false, mark: CHAT_STAMP_MARK.WITHDREW },
+};
+
+function settleShown(line: ChatLineAnswer): ChatAnswerShown | undefined {
+  if (line.resolve !== undefined) return RESOLVE_SHOWN;
+
+  return line.withdraw === undefined ? undefined : WITHDRAW_SHOWN;
+}
+
+export function inboxNoteStamps(item: InboxItem): ReadonlyMap<string, ChatAnswerShown> {
+  const events = inboxThreadEvents(item, item.thread ?? []);
+
+  return new Map([
+    ...[...inboxCloseNotes(events)].map((id) => [id, RESOLVE_SHOWN] as const),
+    ...[...inboxWithdrawNotes(events)].map((id) => [id, WITHDRAW_SHOWN] as const),
+  ]);
+}
 
 export function chatAnswerShown(
   line: ChatLineAnswer & { readonly message: { readonly answers?: InboxAnswers | null } },
 ): ChatAnswerShown | undefined {
   const answers = line.message.answers ?? undefined;
 
-  if (answers === undefined) return line.resolve === undefined ? undefined : RESOLVE_SHOWN;
+  if (answers === undefined) return settleShown(line);
   const ask = line.askThread?.find((message) => message.id === answers.ask)?.ask;
   const stamp = sentStamp(answers, ask);
 
@@ -594,10 +656,14 @@ export function chatThreadSummaryReplies<Item extends Pick<InboxItem, "key">>(
     repliers.push(replier);
   }
 
-  const latest = [...(summary.lastAt === null ? [] : [summary.lastAt]), ...times];
+  const withdrawn = asks.flatMap(({ quiet }) =>
+    (quiet ?? []).flatMap((event) => (event.note === undefined ? [] : [event.at])),
+  );
+
+  const latest = [...(summary.lastAt === null ? [] : [summary.lastAt]), ...times, ...withdrawn];
 
   return {
-    count: summary.count + lines.length,
+    count: summary.count + lines.length + withdrawn.length,
     lastAt: latest.length === 0 ? undefined : Math.max(...latest),
     repliers,
   };
