@@ -238,6 +238,7 @@ export const managerChatPinSync = defineSyncTable(managerChatPin, {
           kind: TOPIC.WORKSPACE_MANAGER_CHATS,
           column: agentTable.organizationId,
           on: TOPIC_ON.CHANGE,
+          changes: [managerChatPin.pinnedByUserId],
         },
       ],
     },
@@ -528,6 +529,7 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
           on: TOPIC_ON.CHANGE,
           changes: [
             inboxMessage.itemId,
+            inboxMessage.userId,
             inboxMessage.chatId,
             inboxMessage.seq,
             inboxMessage.threadRoot,

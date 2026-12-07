@@ -187,6 +187,8 @@ export function defineSyncTable<T extends PgTable>(
     throw new Error(`${config.name} names a log key but is not logged`);
   }
 
+  if (logKey?.length === 0) throw new Error(`${config.name} logs its rows by no column`);
+
   for (const column of logKey ?? []) {
     assertColumnOf(table, column, "a log key's column");
 
