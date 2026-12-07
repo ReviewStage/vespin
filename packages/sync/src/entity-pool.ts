@@ -54,12 +54,12 @@ export interface RestoredBehind {
   readonly first?: (held: readonly string[]) => FirstWindow;
 }
 
-export interface RowKind<Row extends object, Change> {
+export interface RowKind<Row extends object, Change, Window extends HeldWindow = HeldWindow> {
   readonly key: (row: Row) => string;
   readonly stored?: StoredKind;
   readonly keptOffDisk?: true;
   readonly indexed?: readonly Indexed<Row>[];
-  readonly first?: (rows: RowCollection<Row, string>) => HeldWindow;
+  readonly first?: (rows: RowCollection<Row, string>) => Window;
   readonly drawn: (change: Change, row: Row | undefined) => Row | typeof ROW_GONE | undefined;
 }
 
@@ -305,6 +305,9 @@ export interface EntityPool {
     kind: RowKind<Row, Change>,
   ) => Effect.Effect<RowCollection<Row, string>>;
   readonly warm: <Row extends object, Change>(kind: RowKind<Row, Change>) => Effect.Effect<void>;
+  readonly first: <Row extends object, Change, Window extends HeldWindow>(
+    kind: RowKind<Row, Change, Window>,
+  ) => Effect.Effect<Window | undefined>;
   readonly relieve: Effect.Effect<void>;
   readonly standing: <Row extends object, Change>(
     kind: RowKind<Row, Change>,
@@ -2136,29 +2139,53 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
     ): Effect.Effect<KindRows<Row, Change>> =>
       Effect.andThen(settledFor(kind.stored), madeRowsOf(kind));
 
-    const warmed = new WeakSet<object>();
+    const heldWindows = new WeakMap<object, HeldWindow>();
 
-    const warm = <Row extends object, Change>(kind: RowKind<Row, Change>) =>
+    const heldFirst = <Row extends object, Change, Window extends HeldWindow>(
+      kind: RowKind<Row, Change, Window>,
+      first: (rows: RowCollection<Row, string>) => Window,
+      place: KindPlace,
+    ) =>
+      Effect.gen(function* () {
+        const rows = yield* madeRowsOf(kind);
+        // SAFETY: heldWindows maps a kind's rows to the window that kind's own first built
+        const held = heldWindows.get(rows) as Window | undefined;
+        const window = held ?? first(rows.synced.collection);
+
+        if (held === undefined) {
+          heldWindows.set(rows, window);
+          yield* Scope.addFinalizer(
+            place.scope,
+            Effect.ignore(Effect.tryPromise(() => window.cleanup())),
+          );
+        }
+
+        const loaded = yield* Effect.result(Effect.tryPromise(() => window.preload()));
+
+        if (Result.isSuccess(loaded)) return window;
+
+        if (heldWindows.get(rows) === window) {
+          heldWindows.delete(rows);
+          yield* Effect.ignore(Effect.tryPromise(() => window.cleanup()));
+        }
+
+        return undefined;
+      });
+
+    const firstOf = <Row extends object, Change, Window extends HeldWindow>(
+      kind: RowKind<Row, Change, Window>,
+      onlyKept: boolean,
+    ) =>
       Effect.gen(function* () {
         const { first, stored } = kind;
 
-        if (first === undefined) return;
+        if (first === undefined) return undefined;
         yield* settledFor(stored);
         const place = placeOf(stored);
 
-        if (place.keep === undefined) return;
-        const rows = yield* madeRowsOf(kind);
+        if (onlyKept && place.keep === undefined) return undefined;
 
-        if (warmed.has(rows)) return;
-        warmed.add(rows);
-        const window = first(rows.synced.collection);
-        const cleanedUp = Effect.ignore(Effect.tryPromise(() => window.cleanup()));
-        yield* Scope.addFinalizer(place.scope, cleanedUp);
-        const loaded = yield* Effect.result(Effect.tryPromise(() => window.preload()));
-
-        if (Result.isSuccess(loaded)) return;
-        warmed.delete(rows);
-        yield* cleanedUp;
+        return yield* heldFirst(kind, first, place);
       });
 
     return {
@@ -2180,7 +2207,8 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
           ),
         ),
       collection: (kind) => Effect.map(rowsOf(kind), (rows) => rows.synced.collection),
-      warm,
+      warm: (kind) => Effect.asVoid(firstOf(kind, true)),
+      first: (kind) => firstOf(kind, false),
       relieve: Effect.suspend(() => {
         const collections = options?.store?.collections?.();
         const kinds = collections === undefined ? undefined : storedKinds.get(collections);

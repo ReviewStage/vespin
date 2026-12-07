@@ -18,6 +18,7 @@ import {
   type WriteDeclaration,
 } from "./entity-pool.js";
 import { ephemeral, NOT_KEPT } from "./read-keeping.js";
+import type { RowCollection } from "./synced-collection.js";
 import { nodeKeptCollections } from "./testing/index.js";
 
 interface Row {
@@ -112,17 +113,19 @@ function launch<A>(file: string, step: (pool: EntityPool) => Effect.Effect<A>) {
   });
 }
 
-const FIRST_TWO: RowKind<Row, FieldChange<Row>> = {
+const firstTwoOf = (rows: RowCollection<Row, string>) =>
+  createLiveQueryCollection({
+    query: (q) =>
+      q
+        .from({ row: rows })
+        .orderBy(({ row }) => row.name, { direction: "desc", stringSort: "lexical" })
+        .limit(2),
+    startSync: true,
+  });
+
+const FIRST_TWO: RowKind<Row, FieldChange<Row>, ReturnType<typeof firstTwoOf>> = {
   ...STORED,
-  first: (rows) =>
-    createLiveQueryCollection({
-      query: (q) =>
-        q
-          .from({ row: rows })
-          .orderBy(({ row }) => row.name, { direction: "desc", stringSort: "lexical" })
-          .limit(2),
-      startSync: true,
-    }),
+  first: firstTwoOf,
 };
 
 const ADA = { id: "a", name: "Ada" };
@@ -578,28 +581,33 @@ it.effect(
     }),
 );
 
-it.effect("a warmed stored kind holds its first window's rows until its store closes", () =>
-  Effect.gen(function* () {
-    const file = join(yield* folder, "account.sqlite");
+it.effect(
+  "a warmed stored kind holds its first window's rows until its store closes, and answers a press for that window with the window it holds",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "account.sqlite");
 
-    yield* launch(file, (pool) =>
-      Effect.gen(function* () {
-        const owner = yield* standing(pool, { owns: true, kept: KEPT });
-        yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
-      }),
-    );
+      yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          const owner = yield* standing(pool, { owns: true, kept: KEPT });
+          yield* owner.rows.answer([ADA, BO, CY], { cursor: { at: "1" } });
+        }),
+      );
 
-    const held = yield* launch(file, (pool) =>
-      Effect.gen(function* () {
-        yield* pool.warm(FIRST_TWO);
-        const collection = yield* pool.collection(FIRST_TWO);
+      const held = yield* launch(file, (pool) =>
+        Effect.gen(function* () {
+          yield* pool.warm(FIRST_TWO);
+          const collection = yield* pool.collection(FIRST_TWO);
+          const pressed = yield* pool.first(FIRST_TWO);
+          const shown = pressed?.toArray.map((row) => row.id);
+          const again = yield* pool.first(FIRST_TWO);
 
-        return [...collection.keys()].sort();
-      }),
-    );
+          return { kept: [...collection.keys()].sort(), shown, same: again === pressed };
+        }),
+      );
 
-    assert.deepEqual(held, [BO.id, CY.id]);
-  }),
+      assert.deepEqual(held, { kept: [BO.id, CY.id], shown: [CY.id, BO.id], same: true });
+    }),
 );
 
 it.effect("a stored kind whose first window failed to load is warmed again on the next ask", () =>
