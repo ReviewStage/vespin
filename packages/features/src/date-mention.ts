@@ -156,7 +156,12 @@ function nameIndex(names: readonly string[], word: string): number {
 }
 
 function nearestDay(today: Day, month: number, day: number): Day | undefined {
-  const near = [today.year - 1, today.year, today.year + 1]
+  const yearsEitherSide = month === 2 && day === 29 ? 4 : 1;
+
+  const near = Array.from(
+    { length: yearsEitherSide * 2 + 1 },
+    (_, index) => today.year + index - yearsEitherSide,
+  )
     .flatMap((year) => realDay(year, month, day) ?? [])
     .sort((a, b) => Math.abs(daysBetween(today, a)) - Math.abs(daysBetween(today, b)));
 
