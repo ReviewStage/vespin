@@ -3767,6 +3767,38 @@ it.layer(getTestDB())("the messages read", (it) => {
   );
 
   it.effect(
+    "a chat's reader is answered a root again when the teammate who reacted to it renames themselves",
+    () =>
+      Effect.gen(function* () {
+        const [dana, eli] = [yield* openUser, yield* openUser];
+        const { workspaceId, agentId } = yield* openChat(dana);
+        yield* joinWorkspace(workspaceId, eli);
+        const root = yield* sayInChat(dana, agentId, "Cut the release?", null);
+
+        yield* reactManagerChat(eli, {
+          agentId,
+          messageId: root,
+          by: MANAGER_CHAT_AUTHOR.PERSON,
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          emoji: "👍",
+          reacted: true,
+          now: new Date("2026-11-24T12:01:00Z"),
+        });
+
+        const query = `kind=${THREAD_KEY.CHAT}&id=${agentId}`;
+        const whole = yield* askMessages(dana, query, "");
+        assert.equal(chatRowOf(whole.messages, root).reactorUserIds[0], eli);
+        const past = whole.messages.sync?.next;
+        assert.ok(past !== undefined);
+
+        const db = yield* Database;
+        yield* db.update(user).set({ name: "Eli Renamed" }).where(eq(user.id, eli));
+        const renamed = yield* askMovedMessages(dana, query, past);
+        assert.deepEqual(chatRowOf(renamed.messages, root).reactorNames, ["Eli Renamed"]);
+      }),
+  );
+
+  it.effect(
     "a chat pages newest first with a token to the older rest, a before page answers only older rows, and a held reader who leaves the workspace is answered whole and empty",
     () =>
       Effect.gen(function* () {

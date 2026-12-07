@@ -673,6 +673,19 @@ export const slackAgentThreadSync = defineSyncTable(slackAgentThread, {
       on: TOPIC_ON.CHANGE,
       changes: [slackAgentThread.chatRoot],
     },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: slackAgentThread.agentId,
+      topics: [
+        {
+          kind: TOPIC.WORKSPACE_MANAGER_CHATS,
+          column: agentTable.organizationId,
+          on: TOPIC_ON.CHANGE,
+          changes: [slackAgentThread.chatRoot],
+        },
+      ],
+    },
   ],
   ignore: [slackAgentThread.activeAt, slackAgentThread.postedTurnId],
   log: LOG.ROWS,

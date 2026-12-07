@@ -13,11 +13,16 @@ import {
   MANAGER_CHAT_REACTION_OUTCOME,
   reactManagerChat,
 } from "@repo/database/models/manager-chat-reactions";
+import {
+  claimSlackThreadChatRoot,
+  linkSlackInstallation,
+  recordSlackAgentThread,
+} from "@repo/database/models/slack-installation-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { SyncListener, type SyncListening } from "@repo/database/sync/listener";
 import {
   type SyncChange,
@@ -309,6 +314,37 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
           ["Reply 2", "Reply 3", "Reply 4"],
         );
       }),
+  );
+
+  it.effect("a Slack thread claiming a root wakes the read of a member in its thread", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount("Dean Stratakos");
+      const workspace = yield* openWorkspace(owner);
+      const manager = yield* openManager(owner, workspace);
+      const root = yield* say(owner, manager, "Ship the fix?", 0);
+      yield* say(owner, manager, "Yes", 1, root);
+      const slackThread = { organizationId: workspace, channelId: "C0001", threadTs: "1.1" };
+      yield* linkSlackInstallation({
+        organizationId: workspace,
+        teamId: "T0001",
+        teamName: "Team",
+        userId: owner,
+      });
+      yield* recordSlackAgentThread({
+        ...slackThread,
+        agentId: manager,
+        userId: owner,
+        origin: SLACK_THREAD_ORIGIN.START,
+      });
+      const watched = yield* topicsOf(owner);
+      const listening = yield* (yield* SyncListener).listen;
+
+      yield* claimSlackThreadChatRoot({ ...slackThread, agentId: manager, root });
+
+      assert.ok(wakes(yield* changesSent(listening), watched), "the claim wakes the read");
+      const [thread] = yield* threadsOf(owner);
+      assert.equal(thread?.root.slackMirrored, true);
+    }),
   );
 
   it.effect("a reaction wakes the read of a member in its thread and is answered in it", () =>
