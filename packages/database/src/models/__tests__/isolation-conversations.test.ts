@@ -678,6 +678,49 @@ it.layer(getTestDB())(
       );
 
       it.effect(
+        "a reader catching up on more changed rows than a page holds is sent every one of them across the pages it asks again for",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const conversation = yield* openConversation(owner);
+
+            for (const seq of [1, 2, 3, 4, 5]) yield* writeLine(owner, conversation, seq);
+            const held = yield* messageCursorNow(owner, conversation);
+
+            for (const [revision, seq] of [1, 2, 3].entries()) {
+              yield* Database.use((db) =>
+                db
+                  .update(messages)
+                  .set({ revision: revision + 1 })
+                  .where(and(eq(messages.conversationId, conversation), eq(messages.seq, seq))),
+              );
+            }
+
+            yield* Database.use((db) =>
+              db
+                .update(conversations)
+                .set({ journalRevision: 3 })
+                .where(eq(conversations.id, conversation)),
+            );
+
+            const sent: number[] = [];
+            let cursor = held;
+
+            for (let read = 0; read < 4; read++) {
+              const page = yield* listMessagesPast(owner, conversation, {}, cursor, 2);
+              const rows = page.read.ok ? page.read.value : assert.fail("the page read");
+              sent.push(...rows.map((record) => record.seq));
+              cursor = page.cursor;
+
+              if (rows.length < 2) break;
+            }
+
+            assert.deepEqual(sent.toSorted(), [1, 2, 3]);
+            assert.deepEqual(cursor, { seq: 5, revision: 3 });
+          }),
+      );
+
+      it.effect(
         "a read back from the end answers the newest rows below the sequence asked, and a read on from a place the oldest at or above it, oldest first, and none of another account's conversation",
         () =>
           Effect.gen(function* () {

@@ -27,6 +27,7 @@ import {
   inArray,
   isNotNull,
   lt,
+  lte,
   max,
   not,
   notExists,
@@ -141,6 +142,10 @@ function refusedRow(
 
     return yield* Effect.die(new Error("a page was refused whole and every row of it read alone"));
   });
+}
+
+function bySeq(first: { readonly seq: number }, second: { readonly seq: number }): number {
+  return first.seq - second.seq;
 }
 
 function pageLimit(cursor: { readonly limit?: number }): number {
@@ -445,7 +450,7 @@ export interface MessagePagePast {
   readonly cursor: MessageCursor;
 }
 
-const findMessagesPast = SqlSchema.findAll({
+const findChangedPast = SqlSchema.findAll({
   Request: Schema.Struct({
     conversationId: Schema.String,
     userId: Schema.String,
@@ -464,11 +469,37 @@ const findMessagesPast = SqlSchema.findAll({
           and(
             eq(messages.conversationId, options.conversationId),
             eq(messages.userId, options.userId),
-            or(gt(messages.seq, options.seq), gt(messages.revision, options.revision)),
+            lte(messages.seq, options.seq),
+            gt(messages.revision, options.revision),
           ),
         )
-        .orderBy(asc(messages.seq))
+        .orderBy(asc(messages.revision), asc(messages.seq))
         .limit(options.limit),
+    ),
+});
+
+const findChangedAt = SqlSchema.findAll({
+  Request: Schema.Struct({
+    conversationId: Schema.String,
+    userId: Schema.String,
+    seq: Schema.Number,
+    revision: Schema.Number,
+  }),
+  Result: SelectedMessageRowSchema,
+  execute: (options) =>
+    Database.use((db) =>
+      db
+        .select(MESSAGE_FIELDS)
+        .from(messages)
+        .innerJoin(conversations, MESSAGE_CONVERSATION_STANDS)
+        .where(
+          and(
+            eq(messages.conversationId, options.conversationId),
+            eq(messages.userId, options.userId),
+            lte(messages.seq, options.seq),
+            eq(messages.revision, options.revision),
+          ),
+        ),
     ),
 });
 
@@ -501,18 +532,41 @@ export function listMessagesPast(
 
     if (Option.isNone(standing)) return { read: { ok: true, value: [] }, cursor };
 
-    const selected = yield* findMessagesPast({
-      conversationId,
-      userId,
-      seq: cursor.seq,
+    const target = { conversationId, userId, seq: cursor.seq };
+    const pageSize = pageLimit({ ...(limit === undefined ? undefined : { limit }) });
+
+    const changed = yield* findChangedPast({
+      ...target,
       revision: cursor.revision,
-      limit: pageLimit({ ...(limit === undefined ? undefined : { limit }) }),
+      limit: pageSize,
     });
 
-    const read = yield* readSelected(selected, tools);
-    const seq = selected.reduce((highest, row) => Math.max(highest, row.seq), cursor.seq);
+    const last = changed.at(-1);
 
-    return { read, cursor: { seq, revision: standing.value.journalRevision } };
+    if (changed.length >= pageSize && last !== undefined && last.revision !== null) {
+      const cutoff = last.revision;
+      const tied = yield* findChangedAt({ ...target, revision: cutoff });
+      const sent = [...changed.filter((row) => (row.revision ?? 0) < cutoff), ...tied];
+
+      return {
+        read: yield* readSelected(sent.toSorted(bySeq), tools),
+        cursor: { seq: cursor.seq, revision: cutoff },
+      };
+    }
+
+    const fresh = yield* findMessagesFrom({
+      conversationId,
+      userId,
+      from: cursor.seq + 1,
+      limit: pageSize - changed.length,
+    });
+
+    const seq = fresh.reduce((highest, row) => Math.max(highest, row.seq), cursor.seq);
+
+    return {
+      read: yield* readSelected([...changed, ...fresh].toSorted(bySeq), tools),
+      cursor: { seq, revision: standing.value.journalRevision },
+    };
   });
 }
 
