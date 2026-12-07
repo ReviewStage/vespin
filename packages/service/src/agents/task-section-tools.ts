@@ -118,7 +118,9 @@ export function runCreateSection(
         ...(emoji === undefined
           ? undefined
           : { icon: { kind: TASK_SECTION_ICON_KIND.EMOJI, emoji } }),
-      });
+      }).pipe(Effect.catchTag("TaskSectionIdTaken", () => Effect.succeed(undefined)));
+
+      if (written === undefined) return agentToolRejected(TASK_SECTION_TOOL_REFUSAL.UNAVAILABLE);
 
       if (Option.isNone(written)) return agentToolRejected(TASK_SECTION_TOOL_REFUSAL.FULL);
       const made = written.value.sections.find((section) => section.id === id);
