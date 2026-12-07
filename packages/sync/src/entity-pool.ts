@@ -41,11 +41,17 @@ interface Indexed<Row extends object> {
   readonly after?: readonly (keyof Row & string)[];
 }
 
+export interface HeldWindow {
+  readonly preload: () => Promise<void>;
+  readonly cleanup: () => Promise<void>;
+}
+
 export interface RowKind<Row extends object, Change> {
   readonly key: (row: Row) => string;
   readonly stored?: StoredKind;
   readonly keptOffDisk?: true;
   readonly indexed?: readonly Indexed<Row>[];
+  readonly first?: (rows: RowCollection<Row, string>) => HeldWindow;
   readonly drawn: (change: Change, row: Row | undefined) => Row | typeof ROW_GONE | undefined;
 }
 
@@ -234,6 +240,7 @@ export interface PoolStore {
   readonly outbox?: OutboxStore | undefined;
   readonly rows?: RowsStore | undefined;
   readonly collections?: (() => CollectionsStore | undefined) | undefined;
+  readonly settled?: Effect.Effect<void> | undefined;
 }
 
 export interface PoolOptions {
@@ -262,6 +269,7 @@ export interface EntityPool {
   readonly collection: <Row extends object, Change>(
     kind: RowKind<Row, Change>,
   ) => Effect.Effect<RowCollection<Row, string>>;
+  readonly warm: <Row extends object, Change>(kind: RowKind<Row, Change>) => Effect.Effect<void>;
   readonly standing: <Row extends object, Change>(
     kind: RowKind<Row, Change>,
   ) => StandingRows<Row> | undefined;
@@ -1538,7 +1546,10 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
       return { kinds, scope: collections.scope, keep };
     };
 
-    const rowsOf = <Row extends object, Change>(
+    const settledFor = (stored: StoredKind | undefined) =>
+      stored === undefined ? Effect.void : (options?.store?.settled ?? Effect.void);
+
+    const madeRowsOf = <Row extends object, Change>(
       kind: RowKind<Row, Change>,
     ): Effect.Effect<KindRows<Row, Change>> =>
       Effect.suspend(() => {
@@ -1613,6 +1624,34 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         );
       });
 
+    const rowsOf = <Row extends object, Change>(
+      kind: RowKind<Row, Change>,
+    ): Effect.Effect<KindRows<Row, Change>> =>
+      Effect.andThen(settledFor(kind.stored), madeRowsOf(kind));
+
+    const warmed = new WeakSet<object>();
+
+    const warm = <Row extends object, Change>(kind: RowKind<Row, Change>) =>
+      Effect.gen(function* () {
+        const { first, stored } = kind;
+
+        if (first === undefined) return;
+        yield* settledFor(stored);
+        const place = placeOf(stored);
+
+        if (place.keep === undefined) return;
+        const rows = yield* madeRowsOf(kind);
+
+        if (warmed.has(rows)) return;
+        warmed.add(rows);
+        const window = first(rows.synced.collection);
+        yield* Scope.addFinalizer(
+          place.scope,
+          Effect.promise(() => window.cleanup()),
+        );
+        yield* Effect.ignore(Effect.tryPromise(() => window.preload()));
+      });
+
     return {
       stand: (kind, read) =>
         Effect.flatMap(rowsOf(kind), (rows) => stood(rows, read, options?.store?.rows)),
@@ -1621,6 +1660,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
           written(rows, queue, declaration, input),
         ),
       collection: (kind) => Effect.map(rowsOf(kind), (rows) => rows.synced.collection),
+      warm,
       standing: <Row extends object, Change>(kind: RowKind<Row, Change>) => {
         // SAFETY: the map is keyed by the kind itself, so what it holds for `kind` is of `kind`'s row and change.
         const rows = placeOf(kind.stored).kinds.get(kind) as KindRows<Row, Change> | undefined;

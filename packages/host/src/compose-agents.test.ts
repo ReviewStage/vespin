@@ -1018,6 +1018,7 @@ function keptLaunch(root: string, account = "user-dana") {
       moves: Stream.empty,
       restored: () => Effect.void,
     });
+    yield* local.store.settled ?? Effect.void;
 
     return { ...launch, local, pool };
   });

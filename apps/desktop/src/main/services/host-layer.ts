@@ -9,6 +9,7 @@ import { readerZone } from "@repo/features/date-mention";
 import { listenOnLoopbackOverNet, openTerminalSocketOverWs } from "@repo/features/node";
 import {
   DrawsGaps,
+  FirstDrawn,
   GateWatch,
   ReadsThreadsApart,
   type SecretCipher as SecretCipherSeam,
@@ -47,7 +48,7 @@ import { thisMacHostLayer } from "../native/this-mac-host";
 import type { DesktopConfig } from "./desktop-config";
 import { hostedConnection } from "./hosted-connection";
 import { keptCollectionsInUtilityProcess } from "./kept-collections";
-import { watchLaunchGate } from "./launch-trace";
+import { launchDrawn, watchLaunchGate } from "./launch-trace";
 import { mainLoopStalls } from "./main-loop-stalls";
 import { matchMirrorsInUtilityProcess } from "./mirror-matching";
 import { mainSentryTracer } from "./telemetry-service";
@@ -112,6 +113,7 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
     ),
     Layer.succeed(ShutdownSignal, { notify: () => config.quit() }),
     Layer.succeed(GateWatch, watchLaunchGate),
+    Layer.succeed(FirstDrawn, launchDrawn),
     Layer.succeed(DrawsGaps, true),
     Layer.succeed(ReadsThreadsApart, true),
   );
