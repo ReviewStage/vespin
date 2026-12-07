@@ -1,0 +1,102 @@
+diff --git a/dist/cjs/sqlite-core-adapter.cjs b/dist/cjs/sqlite-core-adapter.cjs
+index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..62da3a91510ae707f8d080efa3ff24f79ec7c58a 100644
+--- a/dist/cjs/sqlite-core-adapter.cjs
++++ b/dist/cjs/sqlite-core-adapter.cjs
+@@ -1771,7 +1771,46 @@ var SQLiteCorePersistenceAdapter = class {
+ 			};
+ 		});
+ 	}
++	/**
++	* Reads an unfiltered window ordered by one plain field with its LIMIT in
++	* SQL, when SQLite orders that field's values exactly as
++	* applyInMemoryOrderBy does: every value a JSON number or null, or every
++	* value a JSON string or null under a lexical sort, with no kind holding
++	* both a code point in U+E000..U+FFFF and one past U+FFFF (where UTF-8 and
++	* UTF-16 orders part). Rows tied with the window's last value are read as
++	* well, so the in-memory sort still settles every tie. Any other request
++	* answers undefined and takes the full read.
++	*/
++	async loadOrderedWindow(tableMapping, options, driver) {
++		if (options.where || options.limit === void 0 || options.orderBy?.length !== 1) return void 0;
++		const [clause] = options.orderBy;
++		const path = clause.expression.type === `ref` ? clause.expression.path : void 0;
++		if (!path || path.length === 0 || !path.every((segment) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(segment))) return void 0;
++		const table = quoteIdentifier(tableMapping.tableName);
++		const jsonPath = `$.${path.join(`.`)}`;
++		const types = (await driver.query(`SELECT DISTINCT json_type(value, ?) AS type FROM ${table}`, [jsonPath])).map((row) => row.type ?? `null`);
++		const numeric = types.every((type) => type === `integer` || type === `real` || type === `null`);
++		const lexicalSort = clause.compareOptions.stringSort !== `locale` && clause.compareOptions.stringSort !== `custom`;
++		const textual = lexicalSort && types.every((type) => type === `text` || type === `null`);
++		if (!numeric && !textual) return void 0;
++		if (!numeric) {
++			const holds = async (from, to) => (await driver.query(`SELECT 1 AS found FROM ${table} WHERE json_type(value, ?) = 'text' AND json_extract(value, ?) GLOB ('*[' || char(${from}) || '-' || char(${to}) || ']*') LIMIT 1`, [jsonPath, jsonPath])).length > 0;
++			if (await holds(57344, 65535) && await holds(65536, 1114111)) return void 0;
++		}
++		const descending = clause.compareOptions.direction === `desc`;
++		const nullsLead = clause.compareOptions.nulls === `first` !== descending;
++		const reach = (options.offset ?? 0) + options.limit;
++		const head = await driver.query(`SELECT key, value, metadata, row_version, json_extract(value, ?) AS window_boundary FROM ${table} ORDER BY json_extract(value, ?) ${descending ? `DESC` : `ASC`} ${nullsLead ? `NULLS FIRST` : `NULLS LAST`} LIMIT ?`, [jsonPath, jsonPath, reach]);
++		const last = head.at(-1);
++		const tied = head.length < reach || last === void 0 ? [] : last.window_boundary === null ? await driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE json_extract(value, ?) IS NULL`, [jsonPath]) : await driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE json_extract(value, ?) = ?`, [jsonPath, last.window_boundary]);
++		const byKey = new Map(head.map((row) => [row.key, row]));
++		for (const row of tied) byKey.set(row.key, row);
++		const orderedRows = this.applyInMemoryOrderBy(decodeStoredSqliteRows([...byKey.values()]), options.orderBy);
++		return this.applyInMemoryPagination(orderedRows, options.limit, options.offset);
++	}
+ 	async loadSubsetInternal(tableMapping, options, driver = this.driver) {
++		const orderedWindow = await this.loadOrderedWindow(tableMapping, options, driver);
++		if (orderedWindow) return orderedWindow;
+ 		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
+ 		const whereCompiled = options.where ? compileSqlExpression(options.where) : {
+ 			supported: false,
+diff --git a/dist/esm/sqlite-core-adapter.js b/dist/esm/sqlite-core-adapter.js
+index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..f4f231bb65c87435b2114f38b87951563f39f576 100644
+--- a/dist/esm/sqlite-core-adapter.js
++++ b/dist/esm/sqlite-core-adapter.js
+@@ -1771,7 +1771,46 @@ var SQLiteCorePersistenceAdapter = class {
+ 			};
+ 		});
+ 	}
++	/**
++	* Reads an unfiltered window ordered by one plain field with its LIMIT in
++	* SQL, when SQLite orders that field's values exactly as
++	* applyInMemoryOrderBy does: every value a JSON number or null, or every
++	* value a JSON string or null under a lexical sort, with no kind holding
++	* both a code point in U+E000..U+FFFF and one past U+FFFF (where UTF-8 and
++	* UTF-16 orders part). Rows tied with the window's last value are read as
++	* well, so the in-memory sort still settles every tie. Any other request
++	* answers undefined and takes the full read.
++	*/
++	async loadOrderedWindow(tableMapping, options, driver) {
++		if (options.where || options.limit === void 0 || options.orderBy?.length !== 1) return void 0;
++		const [clause] = options.orderBy;
++		const path = clause.expression.type === `ref` ? clause.expression.path : void 0;
++		if (!path || path.length === 0 || !path.every((segment) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(segment))) return void 0;
++		const table = quoteIdentifier(tableMapping.tableName);
++		const jsonPath = `$.${path.join(`.`)}`;
++		const types = (await driver.query(`SELECT DISTINCT json_type(value, ?) AS type FROM ${table}`, [jsonPath])).map((row) => row.type ?? `null`);
++		const numeric = types.every((type) => type === `integer` || type === `real` || type === `null`);
++		const lexicalSort = clause.compareOptions.stringSort !== `locale` && clause.compareOptions.stringSort !== `custom`;
++		const textual = lexicalSort && types.every((type) => type === `text` || type === `null`);
++		if (!numeric && !textual) return void 0;
++		if (!numeric) {
++			const holds = async (from, to) => (await driver.query(`SELECT 1 AS found FROM ${table} WHERE json_type(value, ?) = 'text' AND json_extract(value, ?) GLOB ('*[' || char(${from}) || '-' || char(${to}) || ']*') LIMIT 1`, [jsonPath, jsonPath])).length > 0;
++			if (await holds(57344, 65535) && await holds(65536, 1114111)) return void 0;
++		}
++		const descending = clause.compareOptions.direction === `desc`;
++		const nullsLead = clause.compareOptions.nulls === `first` !== descending;
++		const reach = (options.offset ?? 0) + options.limit;
++		const head = await driver.query(`SELECT key, value, metadata, row_version, json_extract(value, ?) AS window_boundary FROM ${table} ORDER BY json_extract(value, ?) ${descending ? `DESC` : `ASC`} ${nullsLead ? `NULLS FIRST` : `NULLS LAST`} LIMIT ?`, [jsonPath, jsonPath, reach]);
++		const last = head.at(-1);
++		const tied = head.length < reach || last === void 0 ? [] : last.window_boundary === null ? await driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE json_extract(value, ?) IS NULL`, [jsonPath]) : await driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE json_extract(value, ?) = ?`, [jsonPath, last.window_boundary]);
++		const byKey = new Map(head.map((row) => [row.key, row]));
++		for (const row of tied) byKey.set(row.key, row);
++		const orderedRows = this.applyInMemoryOrderBy(decodeStoredSqliteRows([...byKey.values()]), options.orderBy);
++		return this.applyInMemoryPagination(orderedRows, options.limit, options.offset);
++	}
+ 	async loadSubsetInternal(tableMapping, options, driver = this.driver) {
++		const orderedWindow = await this.loadOrderedWindow(tableMapping, options, driver);
++		if (orderedWindow) return orderedWindow;
+ 		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
+ 		const whereCompiled = options.where ? compileSqlExpression(options.where) : {
+ 			supported: false,
