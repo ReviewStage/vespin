@@ -3,6 +3,7 @@ import type {
   AgentChatSendAnswerView,
   AgentChatSendParams,
   ManagerChatRefusal,
+  ManagerChatUnsendParams,
 } from "@repo/features/agent-view";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
@@ -41,7 +42,7 @@ interface DeleteInput {
 export interface MessageWrites {
   readonly sends: (params: AgentChatSendParams) => boolean;
   readonly sent: (params: AgentChatSendParams) => Effect.Effect<AgentChatSendAnswerView>;
-  readonly unsent: (clientKey: string) => Effect.Effect<boolean>;
+  readonly unsent: (params: ManagerChatUnsendParams) => Effect.Effect<boolean>;
 }
 
 const isChosenId = Schema.is(wireUuidSchema);
@@ -143,8 +144,15 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
   const { pool } = dependencies;
   const sending = sendDeclaration(dependencies.send);
 
-  const sends = (params: AgentChatSendParams) =>
-    isChosenId(params.clientKey) && (params.id === undefined || params.id === params.clientKey);
+  const sends = (params: AgentChatSendParams) => {
+    const held = pool.row(MESSAGE, params.clientKey);
+
+    return (
+      isChosenId(params.clientKey) &&
+      (params.id === undefined || params.id === params.clientKey) &&
+      (held === undefined ? params.retry !== true : held.agentId === params.agentId)
+    );
+  };
 
   const sent = (params: AgentChatSendParams) =>
     Effect.suspend(() => {
@@ -155,12 +163,14 @@ export function messageWrites(dependencies: MessageWritesDependencies): MessageW
       return pool.write(sending, { params: { ...params, id }, drawn, held });
     });
 
-  const unsent = (clientKey: string) =>
-    Effect.suspend(() =>
-      pool.row(MESSAGE, clientKey)?.refused === undefined
+  const unsent = ({ agentId, clientKey }: ManagerChatUnsendParams) =>
+    Effect.suspend(() => {
+      const held = pool.row(MESSAGE, clientKey);
+
+      return held?.refused === undefined || held.agentId !== agentId
         ? Effect.succeed(false)
-        : pool.write(deleteDeclaration, { id: clientKey }),
-    );
+        : pool.write(deleteDeclaration, { id: clientKey });
+    });
 
   return { sends, sent, unsent };
 }

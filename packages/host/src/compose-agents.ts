@@ -2215,7 +2215,7 @@ function composed(
         : declaredWrite(dependencies.pool, chatSent)(params),
     ),
     AGENTS_CHAT_UNSEND: (params) =>
-      Effect.andThen(messageWritten.unsent(params.clientKey), managerChats.unsend(params)),
+      Effect.andThen(messageWritten.unsent(params), managerChats.unsend(params)),
     AGENTS_CHAT_REACT: managerChats.reacting(threadWritten.reacted),
     AGENTS_CHAT_PIN: managerChats.pinning(threadWritten.pinned),
     AGENTS_CHAT_EDIT: managerChats.editing(declaredWrite(dependencies.pool, chatEdited)),

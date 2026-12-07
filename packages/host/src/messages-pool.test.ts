@@ -544,22 +544,28 @@ it.effect(
 
       yield* Queue.offer(chat.answers, { agent: AGENT_SUMMARY, messageId: SENT_KEY });
       yield* Fiber.join(sending);
+      yield* follow.answered({ rows: OLD, next: "11" });
 
-      const landedRow = message(SENT_KEY, 4, {
+      const landedRow = message("landed", 4, {
         chatId: SENT_KEY,
         clientKey: SENT_KEY,
         author: INBOX_MESSAGE_AUTHOR.MEMBER,
         text: SENT.text,
       });
 
-      yield* follow.answered({ rows: [landedRow], past: "10", next: "11" });
+      yield* follow.answered({ rows: [landedRow], past: "11", next: "12" });
       const landed = yield* chat.until((rows) => rows[0]?.seq === 4);
 
       assert.deepEqual(
         landed.map(({ id }) => id),
-        [SENT_KEY, "three", "two", "one"],
+        ["landed", "three", "two", "one"],
       );
-      assert.ok(chat.frames.slice(from).every(holdsSent));
+
+      assert.ok(
+        chat.frames
+          .slice(from)
+          .every((rows) => rows.filter(({ clientKey }) => clientKey === SENT_KEY).length === 1),
+      );
       yield* follow.close;
     }),
 );
@@ -605,7 +611,7 @@ it.effect(
       yield* Fiber.join(retrying);
       yield* chat.until((rows) => rows[0]?.refused !== undefined);
 
-      assert.equal(yield* chat.writes.unsent(SENT_KEY), true);
+      assert.equal(yield* chat.writes.unsent({ agentId: AGENT, clientKey: SENT_KEY }), true);
       const deleted = yield* chat.until((rows) => !holdsSent(rows));
       assert.deepEqual(
         deleted.map(({ id }) => id),

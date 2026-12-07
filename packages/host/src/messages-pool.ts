@@ -446,6 +446,31 @@ function wholeGaps(
   return below === undefined ? covered : gapAdded(covered, { below, above: top });
 }
 
+function local(message: MessageRow): boolean {
+  return message.seq === UNSEQUENCED;
+}
+
+function landedLocals(rows: readonly MessageRow[]): ReadonlySet<string> {
+  const landed = new Map(
+    rows.flatMap((message) =>
+      local(message) || message.clientKey === null ? [] : [[message.clientKey, message] as const],
+    ),
+  );
+
+  return new Set(
+    rows.flatMap((message) => {
+      const over = message.clientKey === null ? undefined : landed.get(message.clientKey);
+
+      return local(message) &&
+        over !== undefined &&
+        over.agentId === message.agentId &&
+        over.itemId === message.itemId
+        ? [message.id]
+        : [];
+    }),
+  );
+}
+
 function wholeLanding(
   stood: Stood,
   key: ThreadKey,
@@ -457,11 +482,10 @@ function wholeLanding(
       const floor = floorOf(key, answered);
       const carried = new Set(answered.map((message) => message.id));
 
-      const kept = held.filter(
-        (message) => inThread(key, message) && message.refused === undefined,
-      );
-
+      const homed = held.filter((message) => inThread(key, message));
+      const kept = homed.filter((message) => !local(message));
       const left = kept.filter((message) => message.seq >= floor && !carried.has(message.id));
+      const replaced = [...landedLocals([...answered, ...homed])];
 
       if (key.kind === THREAD_KEY.PINNED) {
         const unpinned = left.map((message) => ({
@@ -475,7 +499,7 @@ function wholeLanding(
 
       return {
         rows: answered,
-        gone: left.map((message) => message.id),
+        gone: [...left.map((message) => message.id), ...replaced],
         gaps: wholeGaps(stood, key, answered, kept, floor),
       };
     },
@@ -524,23 +548,29 @@ function deltaLanding(
     files.filter((file) => file.messageId === null || !carried.has(file.messageId)),
   );
 
-  const goneSet = new Set(gone);
+  const keyed = answered.some((message) => message.clientKey !== null);
 
-  if (loose.size === 0 && gone.length === 0) return Effect.succeed({ rows: answered, gone });
+  if (loose.size === 0 && gone.length === 0 && !keyed) {
+    return Effect.succeed({ rows: answered, gone });
+  }
 
   return Effect.map(
     readOnce(() => homeQuery(stood.collection, key)),
-    (held) => ({
-      rows: [
-        ...answered,
-        ...filesMoved(
-          held.filter((message) => !carried.has(message.id) && !goneSet.has(message.id)),
-          loose,
-          goneSet,
-        ),
-      ],
-      gone,
-    }),
+    (held) => {
+      const goneSet = new Set([...gone, ...landedLocals([...answered, ...held])]);
+
+      return {
+        rows: [
+          ...answered,
+          ...filesMoved(
+            held.filter((message) => !carried.has(message.id) && !goneSet.has(message.id)),
+            loose,
+            goneSet,
+          ),
+        ],
+        gone: [...goneSet],
+      };
+    },
   );
 }
 
@@ -607,6 +637,12 @@ function pendingLaid(
   );
 
   return added.length === 0 ? laid : [...added, ...laid].toSorted(newestFirst(key));
+}
+
+function unreplaced(rows: readonly PooledMessage[]): readonly PooledMessage[] {
+  const replaced = landedLocals(rows);
+
+  return replaced.size === 0 ? rows : rows.filter((row) => !replaced.has(row.id));
 }
 
 function told(stood: Stood, moved: boolean): void {
@@ -713,7 +749,10 @@ function capped(stood: Stood, key: ThreadKey, held: () => boolean): Effect.Effec
       if (held()) return;
       const home = homeOf(key);
       const rows = yield* readOnce(() => homeQuery(stood.collection, key));
-      const out = cappedOut(home, rows);
+      const out = cappedOut(
+        home,
+        rows.filter((message) => !local(message)),
+      );
 
       if (out.gone.length === 0) return;
       const goneIds = new Set(out.gone);
@@ -1031,7 +1070,9 @@ export function messagesPool(
                 .map((row) => [row.id, row]),
             );
 
-            const rows = pendingLaid(key, [...byId.values()], pool.standing(MESSAGE)?.pending);
+            const rows = unreplaced(
+              pendingLaid(key, [...byId.values()], pool.standing(MESSAGE)?.pending),
+            );
             answered(gap === undefined ? rows : aboveGap(key, rows, gap));
 
             if (gap !== undefined && gap.above !== prefetched) {
