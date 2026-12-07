@@ -1327,13 +1327,16 @@ export function RowDisclosure({
   open,
   onOpenChange,
   label,
+  sidebarVertical,
   children,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly label: ReactNode;
+  readonly sidebarVertical?: number | undefined;
   readonly children: ReactNode;
 }) {
+  const colors = useColors();
   const inset = useRowInset();
   const system = useContext(RowSystemLookContext);
 
@@ -1343,7 +1346,7 @@ export function RowDisclosure({
       onIsExpandedChange={onOpenChange}
       modifiers={[
         ...(system
-          ? []
+          ? rowPlacement(colors, inset, { system, sidebarVertical })
           : [
               listRowInsets({ leading: 0, trailing: inset.margin, top: 0, bottom: 0 }),
               listRowBackground("clear"),
