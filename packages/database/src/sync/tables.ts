@@ -31,6 +31,7 @@ import { integrationInstallation } from "../schemas/integration-installation.js"
 import { machineCommand } from "../schemas/machine-command.js";
 import { machineCommandAsk } from "../schemas/machine-command-ask.js";
 import { managerChatMessage } from "../schemas/manager-chat-message.js";
+import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
 import { personalWorkspace } from "../schemas/personal-workspace.js";
@@ -215,6 +216,19 @@ export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
       topics: [{ kind: TOPIC.WORKSPACE_MANAGER_CHATS, column: agentTable.organizationId }],
     },
   ],
+});
+
+const managerChatPinSync = defineSyncTable(managerChatPin, {
+  topics: [
+    { kind: TOPIC.AGENT, column: managerChatPin.agentId },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: managerChatPin.agentId,
+      topics: [{ kind: TOPIC.WORKSPACE_MANAGER_CHATS, column: agentTable.organizationId }],
+    },
+  ],
+  log: LOG.ROWS,
 });
 
 export const memberSync = defineSyncTable(member, {
@@ -728,6 +742,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   voiceCallSync,
   managerChatMessageSync,
   managerChatReactionSync,
+  managerChatPinSync,
   agentFollowerSync,
   deviceAgentLineSync,
   deviceAgentRequestSync,

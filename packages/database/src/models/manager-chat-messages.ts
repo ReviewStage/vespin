@@ -27,6 +27,7 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-message.js";
+import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
 import { messages } from "../schemas/storage.js";
 import { findUserName } from "./account-store.js";
@@ -464,6 +465,25 @@ const deleteKeptReactions = SqlSchema.void({
     ),
 });
 
+const deleteKeptPins = SqlSchema.void({
+  Request: ThreadsSchema,
+  execute: ({ agentId, ids }) =>
+    Database.use((db) =>
+      db.delete(managerChatPin).where(
+        and(
+          eq(managerChatPin.agentId, agentId),
+          inArray(
+            managerChatPin.messageId,
+            queryBuilder
+              .select({ id: sql<string>`${inboxMessage.chatId}` })
+              .from(inboxMessage)
+              .where(keptInThreads(agentId, ids)),
+          ),
+        ),
+      ),
+    ),
+});
+
 const detachKept = SqlSchema.void({
   Request: ThreadsSchema,
   execute: ({ agentId, ids }) =>
@@ -499,6 +519,7 @@ const deleteDropped = Effect.fnUntraced(function* (request: typeof DroppedSchema
   const threads = { agentId: request.agentId, ids };
 
   yield* deleteKeptReactions(threads);
+  yield* deleteKeptPins(threads);
   yield* detachKept(threads);
   yield* deleteChatRows(threads);
 });
