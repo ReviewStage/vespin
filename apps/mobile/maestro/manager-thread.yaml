@@ -100,11 +100,11 @@ env:
 - scrollUntilVisible:
     element: "invite-preview.png"
     direction: UP
-- swipe:
-    start: "50%, 40%"
-    end: "50%, 55%"
-    duration: 1200
-- longPressOn: "invite-preview.png"
+- runFlow:
+    file: subflows/hold-line.yaml
+    env:
+      LINE: "invite-preview.png"
+      MENU_ITEM: "Reply in thread"
 - tapOn: "Reply in thread"
 - runFlow:
     file: subflows/thread-stands.yaml
