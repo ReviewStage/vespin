@@ -153,7 +153,7 @@ function boxNextFoot(feet: ShownFeet) {
 
 function waitToBoxFoot(feet: ShownFeet, box: () => void): () => void {
   feet.waiting.add(box);
-  feet.frame ??= requestAnimationFrame(() => boxNextFoot(feet));
+  boxNextFoot(feet);
 
   return () => {
     feet.waiting.delete(box);
