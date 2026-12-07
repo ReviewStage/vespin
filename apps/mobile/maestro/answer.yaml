@@ -147,6 +147,10 @@ env:
 - scrollUntilVisible:
     element: "Write a number in Invites a member may send a day."
     direction: DOWN
+- swipe:
+    from:
+      text: "Write a number in Invites a member may send a day."
+    direction: DOWN
 - scrollUntilVisible:
     element:
       id: "answer-field-Invites a member may send a day"
@@ -194,6 +198,10 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
+      - swipe:
+          start: "50%, 78%"
+          end: "50%, 62%"
+          duration: 1000
       - repeat:
           times: 6
           while:
