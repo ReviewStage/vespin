@@ -58,8 +58,13 @@ export function useSurfaceOpenSpan(
 ): () => void {
   const [opened, setOpened] = useState(() => ({ of, opening: beganOpening(start) }));
 
-  if (opened.of !== of) setOpened({ of, opening: beganOpening(start) });
   const [drawn, setDrawn] = useState<FirstDraw | undefined>(undefined);
+
+  if (opened.of !== of) {
+    setOpened({ of, opening: beganOpening(start) });
+    setDrawn(undefined);
+  }
+
   const drawNow = useRef(draw);
   const ended = useRef<SurfaceOpening | undefined>(undefined);
 
