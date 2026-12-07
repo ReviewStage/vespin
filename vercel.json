@@ -25,7 +25,7 @@
             },
             {
               "type": "header",
-              "key": "upgrade"
+              "key": "sec-websocket-key"
             }
           ],
           "dest": "/api/previews/socket?vespin-preview-path=$1"
