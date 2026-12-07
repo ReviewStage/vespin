@@ -30,6 +30,7 @@ import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
 import { messages } from "../schemas/storage.js";
+import { voiceCallTable } from "../schemas/voice-call.js";
 import { findUserName } from "./account-store.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { type AgentStoreEffect, containing } from "./agent-store.js";
@@ -348,14 +349,55 @@ const growMessageText = SqlSchema.findAll({
     ),
 });
 
+const SETTLE_WITHIN_ROWS = 200;
+
 const settleGrowing = SqlSchema.void({
+  Request: Schema.String,
+  execute: (agentId) =>
+    Database.use((db) => {
+      const oldestRecent = db
+        .select({ seq: sql<number>`${inboxMessage.seq}` })
+        .from(inboxMessage)
+        .where(eq(inboxMessage.agentId, agentId))
+        .orderBy(desc(inboxMessage.seq))
+        .offset(SETTLE_WITHIN_ROWS - 1)
+        .limit(1);
+
+      return db
+        .update(inboxMessage)
+        .set({ growing: false })
+        .where(
+          and(
+            eq(inboxMessage.agentId, agentId),
+            eq(inboxMessage.growing, true),
+            sql`${inboxMessage.seq} >= coalesce((${oldestRecent}), 0)`,
+          ),
+        );
+    }),
+});
+
+const findCallOn = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: (agentId) =>
+    Database.use((db) =>
+      db
+        .select({ id: voiceCallTable.id })
+        .from(voiceCallTable)
+        .where(eq(voiceCallTable.agentId, agentId))
+        .limit(1),
+    ),
+});
+
+const lockManager = SqlSchema.void({
   Request: Schema.String,
   execute: (agentId) =>
     Database.use((db) =>
       db
-        .update(inboxMessage)
-        .set({ growing: false })
-        .where(and(eq(inboxMessage.agentId, agentId), eq(inboxMessage.growing, true))),
+        .select({ id: agentTable.id })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId))
+        .for("no key update"),
     ),
 });
 
@@ -637,11 +679,34 @@ export function managerChatIdsOf(clientKey: string): readonly string[] {
   );
 }
 
+const lineWritten = Effect.fnUntraced(function* (
+  userId: string,
+  manager: typeof ChatOfConversationSchema.Type,
+  line: ManagerChatLineWrite,
+) {
+  const { clientKey, text } = line;
+  const [standing] = yield* findMessages({ userId, agentId: manager.id, clientKey });
+
+  if (standing !== undefined) {
+    if (repeatOf(standing.text, text)) {
+      return { status: MANAGER_CHAT_OUTCOME.DONE, message: standing, repeated: true } as const;
+    }
+
+    const [grown] = yield* growMessageText({ agentId: manager.id, id: standing.id, text });
+
+    return { status: MANAGER_CHAT_OUTCOME.DONE, message: grown ?? standing } as const;
+  }
+
+  yield* settleGrowing(manager.id);
+
+  return yield* insertedLine(manager, line);
+});
+
 export function growManagerChatLine(
   userId: string,
   line: ManagerChatLineWrite,
 ): AgentStoreEffect<ManagerChatOutcome> {
-  const { conversationId, clientKey } = line;
+  const { conversationId } = line;
   const text = wellFormedSoFar(line.text);
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
@@ -651,32 +716,19 @@ export function growManagerChatLine(
 
         if (Option.isNone(chat)) return { status: MANAGER_CHAT_OUTCOME.NO_CHAT } as const;
         const manager = chat.value;
-        const [standing] = yield* findMessages({ userId, agentId: manager.id, clientKey });
+        const outcome = yield* lineWritten(userId, manager, { ...line, text });
+        const calls = yield* findCallOn(manager.id);
 
-        if (standing !== undefined) {
-          if (repeatOf(standing.text, text)) {
-            return {
-              status: MANAGER_CHAT_OUTCOME.DONE,
-              message: standing,
-              repeated: true,
-            } as const;
-          }
+        if (calls.length === 0) yield* settleGrowing(manager.id);
 
-          const [grown] = yield* growMessageText({ agentId: manager.id, id: standing.id, text });
-
-          return { status: MANAGER_CHAT_OUTCOME.DONE, message: grown ?? standing } as const;
-        }
-
-        yield* settleGrowing(manager.id);
-
-        return yield* insertedLine(manager, { ...line, text });
+        return outcome;
       }),
     ),
   );
 }
 
 export function settleManagerChatLines(agentId: string): AgentStoreEffect<void> {
-  return settleGrowing(agentId);
+  return Effect.andThen(lockManager(agentId), settleGrowing(agentId));
 }
 
 export function readManagerChatMessage(

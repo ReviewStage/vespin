@@ -7,6 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
+import { voiceCallTable } from "../../schemas/voice-call.js";
 import {
   getTestDB,
   openAccount,
@@ -168,32 +169,50 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
     }),
   );
 
-  it.effect("keeps a voice line growing until the next line opens or the call ends", () =>
-    Effect.gen(function* () {
-      const db = yield* Database;
-      const owner = yield* openAccount;
-      const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
-      const conversationId = manager.conversationId ?? assert.fail("the Manager has no chat");
-      const firstKey = randomUUID();
-      const secondKey = randomUUID();
+  it.effect(
+    "keeps a voice line growing until the next line opens or the call ends, and settles a line written after its call at once",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const owner = yield* openAccount;
+        const manager = yield* openManagerAgent(owner, yield* openWorkspace(owner));
+        const conversationId = manager.conversationId ?? assert.fail("the Manager has no chat");
+        const firstKey = randomUUID();
+        const secondKey = randomUUID();
 
-      const line = (clientKey: string, text: string) =>
-        growManagerChatLine(owner, { conversationId, clientKey, callerId: null, text, now: NOW });
+        const line = (clientKey: string, text: string) =>
+          growManagerChatLine(owner, { conversationId, clientKey, callerId: null, text, now: NOW });
 
-      const growing = db
-        .select({ clientKey: inboxMessage.clientKey, text: inboxMessage.text })
-        .from(inboxMessage)
-        .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.growing, true)));
+        const growing = db
+          .select({ clientKey: inboxMessage.clientKey, text: inboxMessage.text })
+          .from(inboxMessage)
+          .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.growing, true)));
 
-      yield* line(firstKey, "Cutting");
-      yield* line(firstKey, "Cutting the release");
-      assert.deepEqual(yield* growing, [{ clientKey: firstKey, text: "Cutting the release" }]);
+        const [call] = yield* db
+          .insert(voiceCallTable)
+          .values({
+            liveSessionId: randomUUID(),
+            callerId: owner,
+            agentId: manager.id,
+            voice: "marin",
+            startedAt: NOW,
+            leaseUntil: NOW,
+          })
+          .returning({ id: voiceCallTable.id });
 
-      yield* line(secondKey, "Done");
-      assert.deepEqual(yield* growing, [{ clientKey: secondKey, text: "Done" }]);
+        yield* line(firstKey, "Cutting");
+        yield* line(firstKey, "Cutting the release");
+        assert.deepEqual(yield* growing, [{ clientKey: firstKey, text: "Cutting the release" }]);
 
-      yield* settleManagerChatLines(manager.id);
-      assert.deepEqual(yield* growing, []);
-    }),
+        yield* line(secondKey, "Done");
+        assert.deepEqual(yield* growing, [{ clientKey: secondKey, text: "Done" }]);
+
+        yield* settleManagerChatLines(manager.id);
+        assert.deepEqual(yield* growing, []);
+
+        yield* db.delete(voiceCallTable).where(eq(voiceCallTable.id, call?.id ?? ""));
+        yield* line(secondKey, "Done, tagged");
+        assert.deepEqual(yield* growing, []);
+      }),
   );
 });
