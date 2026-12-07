@@ -18,6 +18,6 @@ export function keptCollectionsInUtilityProcess(resourceDirectory: string): Kept
         ),
         DESKTOP_COLLECTIONS_BUDGET_BYTES,
       ),
-    stores: () => false,
+    kept: new Set(),
   };
 }
