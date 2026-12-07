@@ -5,10 +5,10 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { inviteesOf } from "@repo/features/workspace-invitation-wire";
 import { SETUP_AUDIENCE, type SetupAudience, setupSteps } from "@repo/settings";
 import {
-  AccessibilityIcon,
   AuthMark,
   AuthPage,
   AuthStepFoot,
+  AuthWorkspaceMark,
   BUTTON_VARIANT,
   Button,
   ChoiceList,
@@ -19,16 +19,9 @@ import {
   type EmailChip,
   EmailChipsField,
   FormField,
-  FullDiskAccessIcon,
   MARK_PROVIDER,
-  NotificationsIcon,
-  PERMISSION_STANDING,
-  PermissionMark,
-  PermissionRow,
   ProductMark,
   ProviderButton,
-  ScreenRecordingIcon,
-  SettingsSection,
   SIGN_IN_UNFINISHED,
   SocialSignInCard,
   TEXT_FIELD_TYPE,
@@ -89,55 +82,6 @@ function WelcomeStep(): React.JSX.Element {
           if (chosen !== undefined) setAudience(chosen);
         }}
       />
-    </AuthPage>
-  );
-}
-
-function PermissionsStep(): React.JSX.Element {
-  return (
-    <AuthPage
-      mark={<Mark />}
-      title={`Allow ${PRODUCT_NAME} on this Mac`}
-      description="Each is optional. Change them anytime in Settings › This Mac."
-      foot={
-        <AuthStepFoot
-          at={6}
-          total={6}
-          onBack={IGNORE}
-          next={{ label: "Finish", onPress: IGNORE }}
-        />
-      }
-      exit={{ label: "Sign out", onPress: IGNORE }}
-    >
-      <SettingsSection>
-        <PermissionRow
-          mark={<PermissionMark glyph={<NotificationsIcon />} />}
-          label="Notifications"
-          purpose="To tell you when an agent finishes or a command waits on you."
-          standing={PERMISSION_STANDING.ALLOWED}
-        />
-        <PermissionRow
-          mark={<PermissionMark glyph={<FullDiskAccessIcon />} />}
-          label="Full Disk Access"
-          purpose="To let agents on this Mac open files in protected folders without asking each time."
-          standing={PERMISSION_STANDING.ASK}
-          onGrant={IGNORE}
-        />
-        <PermissionRow
-          mark={<PermissionMark glyph={<ScreenRecordingIcon />} />}
-          label="Screen Recording"
-          purpose="To let agents see the windows of the apps you allow."
-          standing={PERMISSION_STANDING.ASK}
-          onGrant={IGNORE}
-        />
-        <PermissionRow
-          mark={<PermissionMark glyph={<AccessibilityIcon />} />}
-          label="Accessibility"
-          purpose="To let agents click and type in the apps you allow."
-          standing={PERMISSION_STANDING.ASK}
-          onGrant={IGNORE}
-        />
-      </SettingsSection>
     </AuthPage>
   );
 }
@@ -283,6 +227,24 @@ function AuthPages(): React.JSX.Element {
           </div>
         </div>
       </CatalogSection>
+      <CatalogSection id="auth-workspace" title="A workspace's own mark, offered and joined">
+        <div className="catalog-screens">
+          <div className="catalog-screen catalog-screen-phone">
+            <AuthPage
+              mark={<AuthWorkspaceMark name="Character Quilt" />}
+              title="Join Character Quilt"
+              description={`Dean invited you to join Character Quilt on ${PRODUCT_NAME}.`}
+            />
+          </div>
+          <div className="catalog-screen catalog-screen-phone">
+            <AuthPage
+              mark={<AuthWorkspaceMark name="Character Quilt" tone={LANDING_TONE.COMPLETE} />}
+              title="You joined Character Quilt"
+              description={`Open ${PRODUCT_NAME} on your Mac to get started.`}
+            />
+          </div>
+        </div>
+      </CatalogSection>
       <CatalogSection
         id="auth-open-app"
         title={`${PRODUCT_NAME}'s own mark, on its way and failed, with no Open ${PRODUCT_NAME}`}
@@ -338,9 +300,6 @@ function AuthPages(): React.JSX.Element {
         <div className="catalog-screens">
           <div className="catalog-screen catalog-screen-phone">
             <WelcomeStep />
-          </div>
-          <div className="catalog-screen">
-            <PermissionsStep />
           </div>
           <div className="catalog-screen">
             <AuthPage

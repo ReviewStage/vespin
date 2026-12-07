@@ -1,0 +1,84 @@
+import { BILLING_RANGE_MAX_DAYS } from "@repo/features/billing-wire";
+import {
+  type DayRange,
+  dayOf,
+  lastDays,
+  monthRange,
+  previousMonth,
+  rangeThrough,
+} from "@repo/features/day-range";
+import { DateRangePicker, type DateRangePreset } from "@repo/ui";
+
+const USAGE_RANGE = {
+  WEEK: "week",
+  MONTH_OF_DAYS: "month-of-days",
+  QUARTER_OF_DAYS: "quarter-of-days",
+  THIS_MONTH: "this-month",
+  LAST_MONTH: "last-month",
+} as const;
+
+type UsageRange = (typeof USAGE_RANGE)[keyof typeof USAGE_RANGE];
+
+const WORDS = {
+  LABEL: "Dates",
+  WEEK: "Last 7 days",
+  MONTH_OF_DAYS: "Last 30 days",
+  QUARTER_OF_DAYS: "Last 90 days",
+  THIS_MONTH: "This month",
+  LAST_MONTH: "Last month",
+} as const;
+
+const DEFAULT_DAYS = 30;
+
+function presetsOf(today: string): readonly DateRangePreset<UsageRange>[] {
+  const month = today.slice(0, 7);
+
+  return [
+    { value: USAGE_RANGE.WEEK, label: WORDS.WEEK, range: lastDays(today, 7) },
+    { value: USAGE_RANGE.MONTH_OF_DAYS, label: WORDS.MONTH_OF_DAYS, range: lastDays(today, 30) },
+    {
+      value: USAGE_RANGE.QUARTER_OF_DAYS,
+      label: WORDS.QUARTER_OF_DAYS,
+      range: lastDays(today, BILLING_RANGE_MAX_DAYS),
+    },
+    {
+      value: USAGE_RANGE.THIS_MONTH,
+      label: WORDS.THIS_MONTH,
+      range: rangeThrough(monthRange(month), today),
+    },
+    {
+      value: USAGE_RANGE.LAST_MONTH,
+      label: WORDS.LAST_MONTH,
+      range: monthRange(previousMonth(month)),
+    },
+  ];
+}
+
+export function usageToday(): string {
+  return dayOf(new Date());
+}
+
+export function defaultUsageRange(today: string): DayRange {
+  return lastDays(today, DEFAULT_DAYS);
+}
+
+export function UsageRangePicker({
+  range,
+  today,
+  onRange,
+}: {
+  range: DayRange;
+  today: string;
+  onRange: (range: DayRange) => void;
+}): React.JSX.Element {
+  return (
+    <DateRangePicker
+      label={WORDS.LABEL}
+      value={range}
+      today={today}
+      presets={presetsOf(today)}
+      maxDays={BILLING_RANGE_MAX_DAYS}
+      onChange={onRange}
+    />
+  );
+}

@@ -1,11 +1,12 @@
 import type { ESTree } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
-import { HANDLER_HOOKS, isTestFile, isUiModule, PRESS_PROPS } from "../shared/busy-guard.ts";
+import { HANDLER_HOOKS, isUiModule, PRESS_PROPS } from "../shared/busy-guard.ts";
 import { attributeName, calleeName, isFunction, isNode } from "../shared/jsx.ts";
 import { BUTTON_COMPONENTS, OPEN_PAGE_CALLS, WINDOW_GLOBALS } from "../shared/open-page-guard.ts";
 import { isOutsideUi, JSX_SOURCE } from "../shared/press-guard.ts";
 import { repositoryPathOf } from "../shared/repository-path.ts";
+import { isTestFile } from "../shared/test-guard.ts";
 
 const FOLLOW_DEPTH = 4;
 

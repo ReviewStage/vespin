@@ -12,7 +12,9 @@ import {
   type Ref,
   useCallback,
   useContext,
+  useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -21,6 +23,7 @@ import type { NativeSyntheticEvent } from "react-native";
 import { type CaretAtWord, caretAtWord, drawnPill, sameAtWord, toldWord } from "./caret-at-word.js";
 import { useChipMarkOf } from "./chip-mark.js";
 import type { TakenWords } from "./composer-press.js";
+import { FieldRowContext } from "./field-row.js";
 import { type KeyField, KeyHeardContext } from "./key-heard.js";
 import { type FieldOffer, offerPressOf } from "./offer-tree.js";
 import {
@@ -113,6 +116,20 @@ export function PillField({
   const markOf = useChipMarkOf();
   const keyHeard = useContext(KeyHeardContext);
   const keyField = useMemo((): KeyField => ({ surface: keySurface }), [keySurface]);
+  const fieldRow = useContext(FieldRowContext);
+  const heldRow = useRef(fieldRow);
+
+  useLayoutEffect(() => {
+    heldRow.current = fieldRow;
+  });
+
+  useEffect(() => () => heldRow.current?.heard(false), []);
+
+  const letGo = fieldRow?.letGo === true;
+
+  useEffect(() => {
+    if (letGo) void native.current?.blur();
+  }, [letGo]);
 
   const runsOf = useCallback(
     (markdown: string): NativeRun[] => {
@@ -233,7 +250,10 @@ export function PillField({
         focusedFirst.current = true;
         void native.current?.focus();
       }}
-      onFocusChange={({ nativeEvent }) => onFocusChange?.(nativeEvent.focused)}
+      onFocusChange={({ nativeEvent }) => {
+        fieldRow?.heard(nativeEvent.focused);
+        onFocusChange?.(nativeEvent.focused);
+      }}
       onPillPress={onPillPress}
       offer={offer?.trees.offer}
       offerBare={offer?.trees.bare}

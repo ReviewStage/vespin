@@ -134,7 +134,7 @@ const MEMORY_REFUSAL = {
   UNAVAILABLE: "Memory is unavailable right now; carry on without it.",
 } as const;
 
-const saveMemoryWords = (keeper: string) =>
+const SAVE_MEMORY_WORDS =
   "Keep a fact or convention for the workspace's later work, in any repository. Every member " +
   "of the workspace shares what you keep: a decision the team settled, how the team builds, " +
   "tests, or ships, a constraint someone stated, or a fact you confirmed in the code that a " +
@@ -147,19 +147,19 @@ const saveMemoryWords = (keeper: string) =>
   "words open. When what was said contradicts a " +
   `memory ${AGENT_TOOL.SEARCH_MEMORY} answered, pass ` +
   "that memory's id as replaces with the corrected statement, so the old one is rewritten " +
-  `rather than kept beside it, now in ${keeper} name, or folded into another memory that ` +
+  `rather than kept beside it, now in your starter's name, or folded into another memory that ` +
   "already holds the corrected words. Do it quietly: never ask the developer whether to keep something and " +
   "never mention a memory you kept unless they ask.";
 
 export const SAVE_MEMORY_TOOL = {
   name: AGENT_TOOL.SAVE_MEMORY,
-  description: saveMemoryWords("your starter's"),
+  description: SAVE_MEMORY_WORDS,
   inputSchema: REMEMBER_INPUT,
 } as const;
 
 const MANAGER_SAVE_MEMORY_TOOL = {
   name: AGENT_TOOL.SAVE_MEMORY,
-  description: saveMemoryWords("the asking member's"),
+  description: SAVE_MEMORY_WORDS,
   inputSchema: MANAGER_REMEMBER_INPUT,
 } as const;
 

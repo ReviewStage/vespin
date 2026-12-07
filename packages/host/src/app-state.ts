@@ -158,6 +158,7 @@ export const RUN_PROFILE = {
   SETTINGS_INTEGRATIONS: "settings-integrations",
   SETTINGS_MCP: "settings-mcp",
   SETTINGS_SKILLS: "settings-skills",
+  SETTINGS_USAGE: "settings-usage",
   SETTINGS_BILLING: "settings-billing",
   SETTINGS_MEMORY: "settings-memory",
   ADMIN: "admin",

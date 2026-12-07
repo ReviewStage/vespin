@@ -140,12 +140,25 @@ function keyStep(event: KeyboardEvent<HTMLElement>, day: string): string | undef
   return undefined;
 }
 
-function restingDay(month: string, start: string | undefined, today: string): string {
+function restingDay(
+  month: string,
+  start: string | undefined,
+  today: string,
+  latest: string,
+): string {
   if (start !== undefined && monthOf(start) === month) return start;
+
+  if (monthOf(latest) === month && latest < today) return latest;
 
   if (monthOf(today) === month) return today;
 
   return `${month}-01`;
+}
+
+function dayFace(picked: boolean, off: boolean): string {
+  if (picked) return CALENDAR_DAY_FACE.PICKED;
+
+  return off ? CALENDAR_DAY_FACE.OFF : CALENDAR_DAY_FACE.OPEN;
 }
 
 function dayInk(place: CalendarPlace | undefined, today: boolean, outside: boolean): string {
@@ -171,6 +184,7 @@ export function Calendar({
   today,
   start,
   end,
+  latest = LAST_DAY,
   onPick,
   onShowMonth,
 }: {
@@ -178,6 +192,7 @@ export function Calendar({
   today: string;
   start?: string | undefined;
   end?: string | undefined;
+  latest?: string | undefined;
   onPick: (day: string) => void;
   onShowMonth: (month: string) => void;
 }): React.JSX.Element {
@@ -187,7 +202,9 @@ export function Calendar({
   const [moved, setMoved] = useState<string | undefined>(undefined);
 
   const focusDay =
-    moved !== undefined && monthOf(moved) === month ? moved : restingDay(month, start, today);
+    moved !== undefined && monthOf(moved) === month
+      ? moved
+      : restingDay(month, start, today, latest);
 
   const ranged = start !== undefined && end !== undefined && end !== start;
   const first = `${month}-01`;
@@ -233,7 +250,7 @@ export function Calendar({
     if (target === undefined) return;
     event.preventDefault();
 
-    if (!onCalendar(target)) return;
+    if (!onCalendar(target) || target > latest) return;
     following.current = target;
     setMoved(target);
 
@@ -268,7 +285,7 @@ export function Calendar({
               icon={<ForwardIcon />}
               label="Next month"
               size={BUTTON_SIZE.COMPACT}
-              disabled={month >= monthOf(LAST_DAY)}
+              disabled={month >= monthOf(latest)}
               onClick={() => showMonth(1)}
             />
           </Tooltip>
@@ -307,6 +324,7 @@ export function Calendar({
                 const isToday = day === today;
                 const outside = monthOf(day) !== month;
                 const picked = place !== undefined && place !== CALENDAR_PLACE.BETWEEN;
+                const off = day > latest;
 
                 return (
                   // biome-ignore lint/a11y/useAriaPropsSupportedByRole: inside a grid a cell is a gridcell, which takes aria-selected; the rule reads it as a plain table's cell.
@@ -325,7 +343,7 @@ export function Calendar({
                       className={cn(
                         "ui-calendar-day",
                         CALENDAR_DAY_BUTTON,
-                        picked ? CALENDAR_DAY_FACE.PICKED : CALENDAR_DAY_FACE.OPEN,
+                        dayFace(picked, off),
                         dayInk(place, isToday, outside),
                         isToday && CALENDAR_TODAY,
                       )}
@@ -339,6 +357,7 @@ export function Calendar({
                       aria-current={isToday ? "date" : undefined}
                       data-day={day}
                       data-outside={outside ? "true" : undefined}
+                      disabled={off}
                       onClick={() => pick(day)}
                     >
                       {dateOf(day).getUTCDate()}

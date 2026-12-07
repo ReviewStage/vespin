@@ -4,6 +4,7 @@ import {
   AGY_FOLDER,
   CODEX_PIN,
   CURSOR_SDK_ENTRY,
+  PLAYWRIGHT_PIN,
   RUNNER_DIRECTORY,
   RUNNER_UNIT,
   SANDBOX_TOOLS_DIRECTORY,
@@ -151,10 +152,12 @@ import {
 } from "./phone-video.js";
 import {
   firewallSessionOf,
+  handoverWarned,
   repositoryFirewallOver,
   repositorySandboxOver,
   runUnder,
   type SandboxRunner,
+  WORKSPACE_TO_AGENT,
 } from "./sandbox-checkout.js";
 import { fileProbeOf, probeFileAsk, uploadFileAsk } from "./sandbox-upload.js";
 
@@ -180,6 +183,17 @@ const LINK_AGY_SESSIONS = [
     (folder) =>
       `if [ ! -L ${HOME_AGY_FOLDER}/${folder} ]; then if [ -d ${HOME_AGY_FOLDER}/${folder} ]; then cp -a ${HOME_AGY_FOLDER}/${folder}/. ${DRIVE_AGY_SESSIONS}/${folder}/; rm -rf ${HOME_AGY_FOLDER}/${folder}; fi; ln -s ${DRIVE_AGY_SESSIONS}/${folder} ${HOME_AGY_FOLDER}/${folder}; chown -h ${AGENT_USER}:${AGENT_USER} ${HOME_AGY_FOLDER}/${folder}; fi`,
   ),
+];
+
+const DRIVE_PLAYWRIGHT_CACHE = `${DRIVE_STATE_FOLDER}/ms-playwright`;
+
+const HOME_PLAYWRIGHT_CACHE = `/home/${AGENT_USER}/.cache/ms-playwright`;
+
+const LINK_PLAYWRIGHT_CACHE = [
+  `install -d -o ${AGENT_USER} -g ${AGENT_USER} -m 0755 ${DRIVE_PLAYWRIGHT_CACHE} ${DRIVE_PLAYWRIGHT_CACHE}/.links`,
+  `runuser -u ${AGENT_USER} -- mkdir -p $(dirname ${HOME_PLAYWRIGHT_CACHE})`,
+  `if [ ! -L ${HOME_PLAYWRIGHT_CACHE} ]; then if [ -d ${HOME_PLAYWRIGHT_CACHE} ]; then cp -a ${HOME_PLAYWRIGHT_CACHE}/. ${DRIVE_PLAYWRIGHT_CACHE}/ && rm -rf ${HOME_PLAYWRIGHT_CACHE}; fi; ln -s ${DRIVE_PLAYWRIGHT_CACHE} ${HOME_PLAYWRIGHT_CACHE}; chown -h ${AGENT_USER}:${AGENT_USER} ${HOME_PLAYWRIGHT_CACHE}; fi`,
+  `runuser -u ${AGENT_USER} -- sh -c 'for browser in ${PLAYWRIGHT_PIN.BROWSERS}/*; do link=${DRIVE_PLAYWRIGHT_CACHE}/$(basename "$browser"); [ -e "$link" ] || [ -L "$link" ] || ln -s "$browser" "$link"; done && printf %s ${PLAYWRIGHT_PIN.CORE} > ${DRIVE_PLAYWRIGHT_CACHE}/.links/vespin-image'`,
 ];
 
 const SANDBOX_LAYOUT: MachineLayout = {
@@ -209,12 +223,6 @@ const LINK_TOOLS_DIRECTORY = `if [ -d ${SANDBOX_TOOLS_DIRECTORY_BEFORE_RENAME} ]
 
 const JOIN_DOCKER_GROUP = `if getent group docker > /dev/null && ! id -nG ${AGENT_USER} | grep -qw docker; then usermod -aG docker ${AGENT_USER}; fi`;
 
-const DRIVE_PNPM_STORE = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/.pnpm-store`;
-
-const OPEN_DRIVE_STORE = `if [ -d ${DRIVE_PNPM_STORE} ]; then chgrp --reference=${DRIVE_PNPM_STORE} ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}; chmod g+w ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}; fi`;
-
-const HAND_INSTALL_TO_AGENT = `if [ -d ${CODER.CHECKOUT_PATH}/node_modules ] && [ "$(stat -c %U ${CODER.CHECKOUT_PATH}/node_modules)" != ${AGENT_USER} ]; then find ${CODER.CHECKOUT_PATH} -mindepth 1 -maxdepth 1 ! -name .git -exec chown -R ${AGENT_USER} {} +; if [ -d ${DRIVE_PNPM_STORE} ]; then chown -R ${AGENT_USER} ${DRIVE_PNPM_STORE}; fi; fi`;
-
 function sharedCheckout(path: string): readonly string[] {
   return [
     `git config --system --get-all safe.directory 2>/dev/null | grep -Fxq ${path} || git config --system --add safe.directory ${path}`,
@@ -242,10 +250,9 @@ function readyScript(): string {
     `if [ -d ${NATIVE_SKILLS_PATH.UPLOAD} ]; then rm -rf ${NATIVE_SKILLS_PATH.INSTALLED} && mkdir -p $(dirname ${NATIVE_SKILLS_PATH.INSTALLED}) && mv ${NATIVE_SKILLS_PATH.UPLOAD} ${NATIVE_SKILLS_PATH.INSTALLED} && chown -R root:root ${NATIVE_SKILLS_PATH.INSTALLED} && chmod -R u=rwX,go=rX ${NATIVE_SKILLS_PATH.INSTALLED}; fi`,
     ...sharedCheckout(CODER.CHECKOUT_PATH),
     SHARE_DRIVE_REPOSITORIES,
-    OPEN_DRIVE_STORE,
-    HAND_INSTALL_TO_AGENT,
     ...LINK_SHARED_FILES,
     ...LINK_AGY_SESSIONS,
+    ...LINK_PLAYWRIGHT_CACHE,
     `install -d -m 0755 $(dirname ${READIED_MARK}) && : > ${READIED_MARK}`,
   ].join("\n");
 }
@@ -844,7 +851,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         args: ["-c", SETUP_RUN_SCRIPT],
         cwd: CODER.CHECKOUT_PATH,
         env: setup.environment,
-        sudo: false,
+        user: AGENT_USER,
       });
 
       yield* recordedSetup(context, later, agent, opened, commandId, ranAt, setup);
@@ -867,6 +874,13 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
       yield* setUp(context, later, agent, opened, yield* setup);
     });
 
+  const workspaceHanded = (opened: SandboxRunning) =>
+    Effect.flatMap(api.run(opened, WORKSPACE_TO_AGENT), (ran) =>
+      ran.exitCode === 0
+        ? handoverWarned(ran)
+        : Effect.fail(new CheckoutRefused({ reason: REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE })),
+    );
+
   const checkedOutIn = (
     context: Context.Context<DatabaseServices>,
     later: Option.Option<AfterResponse["Service"]>,
@@ -878,7 +892,10 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
       const userId = checkout.agent.userId;
       const github = repositoryCredentialOf(checkout.read);
       const sandbox = checkoutOver(context, opened, userId, { github }, github.fullName);
-      yield* writeAgentCredential(sandbox, github);
+      yield* Effect.all([workspaceHanded(opened), writeAgentCredential(sandbox, github)], {
+        concurrency: "unbounded",
+        discard: true,
+      });
       yield* checkedOutAs(checkout.agent, sandbox, checkout.read, from);
       yield* setUp(context, later, checkout.agent, opened, yield* checkout.setup);
     });
@@ -917,20 +934,21 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           ...(attempt.snapshot === undefined ? undefined : { snapshot: attempt.snapshot }),
           ...(attempt.drive === undefined ? undefined : { drive: attempt.drive }),
         },
-        checkout === undefined
-          ? undefined
-          : (opened) =>
-              runUnder(
-                run,
-                parent,
-                checkedOutIn(context, later, checkout, attempt.from, runningOf(opened)).pipe(
-                  Effect.tapError((failure) =>
-                    Effect.sync(() => {
-                      refused = failure;
-                    }),
-                  ),
-                ),
+        (opened) =>
+          runUnder(
+            run,
+            parent,
+            (checkout === undefined
+              ? workspaceHanded(runningOf(opened))
+              : checkedOutIn(context, later, checkout, attempt.from, runningOf(opened))
+            ).pipe(
+              Effect.tapError((failure) =>
+                Effect.sync(() => {
+                  if (failure instanceof CheckoutRefused) refused = failure;
+                }),
               ),
+            ),
+          ),
       ).pipe(
         Effect.provideService(Sandbox, api),
         Effect.mapError((failure) => refused ?? failure),

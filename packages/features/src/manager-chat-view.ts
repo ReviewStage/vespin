@@ -2,6 +2,7 @@ import { waitingOnYouWords } from "./agent-approval-model.js";
 import { AGENT_PART, type AgentPart, agentParts, isShownSet } from "./agent-parts.js";
 import { isChatSendTool } from "./agent-tools.js";
 import type { AgentTranscriptMessage } from "./agent-wire.js";
+import { INBOX_MESSAGE_AUTHOR, type InboxMessage } from "./inbox-wire.js";
 import type { ChatLineAnswer } from "./manager-chat-ask.js";
 import {
   isOfferedReaction,
@@ -54,7 +55,7 @@ export interface ChatSendingMark {
   readonly threadRoot?: string;
 }
 
-export interface ChatSendingPlaces {
+interface ChatSendingPlaces {
   readonly messages: ReadonlyMap<string, ChatRunPlace>;
   readonly channel: ReadonlyMap<string, ChatRunPlace>;
 }
@@ -104,24 +105,26 @@ export function chatMessageLanding(
     : { kind: CHAT_LANDING.THREAD, root };
 }
 
-type RunMark = Pick<
+export type ChatRunMark = Pick<
   ManagerChatLiveMessage,
   "authorKind" | "authorUserId" | "createdAt" | "slackMirrored"
 >;
 
-function sameSender(a: RunMark, b: RunMark): boolean {
+function sameSender(a: ChatRunMark, b: ChatRunMark): boolean {
   if (a.authorKind !== b.authorKind) return false;
 
-  return a.authorKind === MANAGER_CHAT_AUTHOR.AGENT || a.authorUserId === b.authorUserId;
+  if (a.authorKind === MANAGER_CHAT_AUTHOR.AGENT) return true;
+
+  return a.authorUserId !== null && a.authorUserId === b.authorUserId;
 }
 
-function continuesRun(before: RunMark, next: RunMark): boolean {
+function continuesRun(before: ChatRunMark, next: ChatRunMark): boolean {
   if (next.slackMirrored === true) return false;
 
   return sameSender(before, next) && next.createdAt - before.createdAt <= CHAT_RUN_GAP_MS;
 }
 
-function sendingMark(message: ChatSendingMark): RunMark {
+function sendingMark(message: ChatSendingMark): ChatRunMark {
   return {
     authorKind: MANAGER_CHAT_AUTHOR.PERSON,
     authorUserId: message.sentBy ?? null,
@@ -129,7 +132,25 @@ function sendingMark(message: ChatSendingMark): RunMark {
   };
 }
 
-function placesOf(run: readonly RunMark[]): readonly ChatRunPlace[] {
+export function inboxRunMark(message: InboxMessage): ChatRunMark {
+  return message.author === INBOX_MESSAGE_AUTHOR.MEMBER
+    ? {
+        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+        authorUserId: message.member?.userId ?? null,
+        createdAt: message.createdAt,
+      }
+    : { authorKind: MANAGER_CHAT_AUTHOR.AGENT, authorUserId: null, createdAt: message.createdAt };
+}
+
+export function chatRunOpens(drawn: readonly (ChatRunMark | undefined)[]): readonly boolean[] {
+  return drawn.map((mark, index) => {
+    const before = drawn[index - 1];
+
+    return mark === undefined || before === undefined || !continuesRun(before, mark);
+  });
+}
+
+function placesOf(run: readonly ChatRunMark[]): readonly ChatRunPlace[] {
   return run.map((mark, index) => {
     const before = run[index - 1];
     const after = run[index + 1];

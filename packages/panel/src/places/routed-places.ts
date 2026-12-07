@@ -59,7 +59,7 @@ import type { RoutedViews } from "../workspace-routes.js";
 import type { PanelRouteId } from "./link-places.js";
 import { PLACE_BINDING, type PlaceBinding } from "./place-binding.js";
 import { type PlaceParams, placeParamsOf } from "./place-params.js";
-import { openPanelTab, type TaskStep } from "./task-step.js";
+import { type ManagerStep, openPanelTab, type TaskStep } from "./task-step.js";
 import type { StepTitle } from "./window-steps.js";
 
 export const NARROW_BACK = {
@@ -74,6 +74,7 @@ interface PlaceNaming {
   readonly historyTask: string | undefined;
   readonly itemTask: (itemId: string) => string | undefined;
   readonly taskStep: TaskStep | undefined;
+  readonly managerStep: ManagerStep | undefined;
 }
 
 export interface PlaceThere {
@@ -392,7 +393,7 @@ export const ROUTED_PLACE = {
     binding: PLACE_BINDING.KEPT,
     overThePlan: false,
     inTaskPlace: true,
-    listedOnly: false,
+    listedOnly: true,
     title: (tasks, under) => {
       if (tasks.boundFor === undefined) return under();
       const name = taskName(tasks, tasks.boundFor);
@@ -420,9 +421,12 @@ export const ROUTED_PLACE = {
     binding: PLACE_BINDING.KEPT,
     overThePlan: true,
     inTaskPlace: true,
-    listedOnly: false,
+    listedOnly: true,
     title: (tasks, under) => (tasks.agentView.agentId === undefined ? under() : { label: "Agent" }),
-    named: () => undefined,
+    named: (params, _search, { managerStep }) =>
+      params.agentId === undefined || managerStep === undefined
+        ? undefined
+        : { kind: NAMED_STEP.MANAGER, agentId: params.agentId, step: managerStep },
     links: ({ tasks, listed, under }) => {
       const { agentId } = tasks.agentView;
 
@@ -442,7 +446,7 @@ export const ROUTED_PLACE = {
     binding: PLACE_BINDING.TASK,
     overThePlan: false,
     inTaskPlace: false,
-    listedOnly: false,
+    listedOnly: true,
     title: (_tasks, under) => under(),
     named: (_params, _search, { taskStep }) => {
       if (taskStep === undefined) return undefined;
@@ -469,7 +473,7 @@ export const ROUTED_PLACE = {
     binding: PLACE_BINDING.NONE,
     overThePlan: false,
     inTaskPlace: false,
-    listedOnly: false,
+    listedOnly: true,
     title: () => ({ label: HOME_WORDS }),
     named: () => undefined,
     links: ({ listed }) => [stepLink({ kind: LINK_DESTINATION.HOME }, LINK_THING.HOME, listed)],
@@ -599,6 +603,16 @@ export function stepPlaceOf(
   taskStep: TaskStep | undefined,
 ): RoutedPlace | undefined {
   return taskStep === undefined ? routedPlaceOf(matches, access) : ROUTED_PLACE.TASK;
+}
+
+export function stepWorkspaceOf(
+  matches: readonly RouteMatchSeen[],
+  access: RouteAccess,
+  taskStep: TaskStep | undefined,
+): string | undefined {
+  return stepPlaceOf(matches, access, taskStep)?.listedOnly === true
+    ? placeParamsOf(matches).workspace
+    : undefined;
 }
 
 export function routedStepStands(

@@ -68,19 +68,23 @@ const AGY_LAZY_MCP_TOOL = "call_mcp_tool";
 
 const AGY_MCP_TOOL_PREFIX = "mcp_";
 
-const AGY_TOOL_PENDING = "pending";
+const AGY_TOOL_STATUS = { PENDING: "pending", RUNNING: "in_progress" } as const;
+
+const AGY_TOOL_UNDER_WAY: ReadonlySet<string> = new Set(Object.values(AGY_TOOL_STATUS));
 
 const TOOL_UNSTARTED = "the launch ended before agy started the tool";
 
-const isGeminiToolCall = Schema.is(
-  Schema.Struct({
-    sessionUpdate: Schema.Literals([GEMINI_UPDATE.TOOL_CALL, GEMINI_UPDATE.TOOL_CALL_UPDATE]),
-    toolCallId: Schema.String,
-    name: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    title: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    status: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  }),
-);
+const GeminiToolCallSchema = Schema.Struct({
+  sessionUpdate: Schema.Literals([GEMINI_UPDATE.TOOL_CALL, GEMINI_UPDATE.TOOL_CALL_UPDATE]),
+  toolCallId: Schema.String,
+  name: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  title: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  status: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+
+type GeminiToolCall = typeof GeminiToolCallSchema.Type;
+
+const isGeminiToolCall = Schema.is(GeminiToolCallSchema);
 
 const isGeminiUsage = Schema.is(
   Schema.Struct({ sessionUpdate: Schema.Literal(GEMINI_UPDATE.USAGE_UPDATE), used: Schema.Number }),
@@ -177,7 +181,8 @@ function sentryOptions(
     profileLifecycle: "trace",
     enableRuntimeChannelInjection: false,
     sendClientReports: false,
-    tracesSampler: ({ inheritOrSampleWith }) => inheritOrSampleWith(0),
+    tracesSampler: ({ attributes, inheritOrSampleWith }) =>
+      attributes?.[ATTRIBUTE.HARNESS] === RUNNER_HARNESS.GEMINI ? 1 : inheritOrSampleWith(0),
     beforeSend: () => null,
     beforeSendSpan: (span) => ({ ...span, attributes: keptAttributes(span.attributes) }),
   };
@@ -249,6 +254,11 @@ function isModelRequest(message: RunnerMessage): boolean {
   );
 }
 
+interface ToolWait {
+  readonly span: Sentry.Span;
+  runningAt: number | undefined;
+}
+
 interface Startup {
   readonly span: Sentry.Span;
   readonly attributes: Readonly<Record<string, string>>;
@@ -258,7 +268,7 @@ interface Startup {
   chunkedAt: number | undefined;
   chunkTokens: number | undefined;
   inputTokens: number | undefined;
-  readonly tools: Map<string, Sentry.Span>;
+  readonly tools: Map<string, ToolWait>;
 }
 
 function childSpan(
@@ -318,10 +328,14 @@ function startedRequest(startup: Startup, message: RunnerMessage): boolean {
   return true;
 }
 
+function nowMillis(): number {
+  return performance.timeOrigin + performance.now();
+}
+
 function chunkedPrompt(startup: Startup, message: RunnerMessage): void {
   if (startup.prompt === undefined || startup.chunkedAt !== undefined || !isFirstChunk(message))
     return;
-  startup.chunkedAt = performance.timeOrigin + performance.now();
+  startup.chunkedAt = nowMillis();
   startup.chunkTokens = startup.inputTokens;
 }
 
@@ -329,6 +343,33 @@ function toolClassOf(name: string): (typeof TOOL_CLASS)[keyof typeof TOOL_CLASS]
   return name === AGY_LAZY_MCP_TOOL || name.startsWith(AGY_MCP_TOOL_PREFIX)
     ? TOOL_CLASS.MCP
     : TOOL_CLASS.BUILT_IN;
+}
+
+function endedWait(waiting: ToolWait, settled: string): void {
+  const { span, runningAt } = waiting;
+
+  span.setAttribute(
+    ATTRIBUTE.TOOL_REACHED,
+    runningAt === undefined ? settled : AGY_TOOL_STATUS.RUNNING,
+  );
+  span.end(runningAt);
+}
+
+function startedWait(startup: Startup, update: GeminiToolCall, status: string): void {
+  if (update.sessionUpdate !== GEMINI_UPDATE.TOOL_CALL || !AGY_TOOL_UNDER_WAY.has(status)) return;
+
+  startup.tools.set(update.toolCallId, {
+    span: Sentry.startInactiveSpan({
+      name: RUNNER_SPAN.TOOL_START,
+      parentSpan: startup.span,
+      attributes: {
+        ...startup.attributes,
+        [ATTRIBUTE.TOOL]: toolClassOf(toolNameOf(update) ?? update.title ?? ""),
+      },
+      forceTransaction: true,
+    }),
+    runningAt: status === AGY_TOOL_STATUS.RUNNING ? nowMillis() : undefined,
+  });
 }
 
 function movedTool(startup: Startup, message: RunnerMessage): void {
@@ -339,34 +380,32 @@ function movedTool(startup: Startup, message: RunnerMessage): void {
   const waiting = startup.tools.get(update.toolCallId);
   const status = update.status ?? undefined;
 
+  if (status === undefined) return;
+
   if (waiting === undefined) {
-    if (update.sessionUpdate !== GEMINI_UPDATE.TOOL_CALL || status !== AGY_TOOL_PENDING) return;
-    startup.tools.set(
-      update.toolCallId,
-      Sentry.startInactiveSpan({
-        name: RUNNER_SPAN.TOOL_START,
-        parentSpan: startup.span,
-        attributes: {
-          ...startup.attributes,
-          [ATTRIBUTE.TOOL]: toolClassOf(toolNameOf(update) ?? update.title ?? ""),
-        },
-        forceTransaction: true,
-      }),
-    );
+    startedWait(startup, update, status);
 
     return;
   }
 
-  if (status === undefined || status === AGY_TOOL_PENDING) return;
-  waiting.setAttribute(ATTRIBUTE.TOOL_REACHED, status);
-  waiting.end();
+  if (AGY_TOOL_UNDER_WAY.has(status)) {
+    waiting.runningAt =
+      status === AGY_TOOL_STATUS.RUNNING ? (waiting.runningAt ?? nowMillis()) : undefined;
+
+    return;
+  }
+
+  endedWait(waiting, status);
   startup.tools.delete(update.toolCallId);
 }
 
 function unstartedTools(startup: Startup): void {
   for (const waiting of startup.tools.values()) {
-    waiting.setStatus({ code: SPAN_STATUS_ERROR, message: TOOL_UNSTARTED });
-    waiting.end();
+    if (waiting.runningAt === undefined) {
+      waiting.span.setStatus({ code: SPAN_STATUS_ERROR, message: TOOL_UNSTARTED });
+    }
+
+    endedWait(waiting, AGY_TOOL_STATUS.PENDING);
   }
 
   startup.tools.clear();

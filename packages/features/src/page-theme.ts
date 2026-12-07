@@ -26,6 +26,7 @@ export const PAGE_THEME_VARIABLE = {
   BORDER: "--app-border",
   BORDER_STRONG: "--app-border-strong",
   ACCENT: "--app-accent",
+  ACCENT_FOREGROUND: "--app-accent-foreground",
   ACCENT_TEXT: "--app-accent-text",
   SUCCESS: "--app-success",
   WARNING: "--app-warning",

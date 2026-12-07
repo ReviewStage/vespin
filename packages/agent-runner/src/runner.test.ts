@@ -640,7 +640,6 @@ it.effect(
       assert.ok(!JSON.stringify(rest).includes(BEARER));
       assert.equal(options.env?.[RUNNER_ENV.BEARER], undefined);
       assert.equal(options.env?.[RUNNER_ENV.CLAUDE_TOKEN], CLAUDE_TOKEN);
-      assert.equal(options.env?.PLAYWRIGHT_BROWSERS_PATH, "0");
       assert.equal(options.env?.CLAUDE_CODE_MCP_STARTUP_WAIT_MS, "0");
 
       const inheritedEnv = {

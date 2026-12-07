@@ -1,12 +1,9 @@
 import { Circle, HStack, Image, Spacer, VStack, ZStack } from "@expo/ui/swift-ui";
 import {
   accessibilityHidden,
-  fixedSize,
   foregroundStyle,
   frame,
-  hidden,
   lineLimit,
-  onGeometryChange,
 } from "@expo/ui/swift-ui/modifiers";
 import { type InboxLineKind, NEEDS_YOU } from "@repo/features/inbox-list-model";
 import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
@@ -15,21 +12,21 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard } from "@repo/features/time-format";
-import { useContext, useState } from "react";
+import { useContext } from "react";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import { AskNote } from "./ask-note.js";
-import { CHIP_LOOK, Chip } from "./button.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { INBOX_LINE_LOOK } from "./inbox-line-model.js";
 import { ROW_TEST_ID, type RowActs, RowFrame, type RowHeard, RowTime } from "./list-row.js";
 import { AgentTile, Avatar, type Face, TaskStatusMark, UnreadDot } from "./marks.js";
 import { useAgeWhile, useMinuteWhile } from "./minute.js";
+import { type ChipOption, OptionChips } from "./option-chips.js";
 import { ReminderDue } from "./reminder-mark.js";
 import { RowChoosingContext } from "./row-open.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, ROW_INSET, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const TITLE_LINES = { STANDARD: 2, ACCESSIBILITY: 4 } as const;
@@ -50,11 +47,7 @@ export type ActivityFace =
     }
   | { readonly agent: false; readonly person: Face };
 
-export type ActivityOption = {
-  readonly label: string;
-  readonly recommended: boolean;
-  readonly onPress: () => void;
-};
+export type ActivityOption = ChipOption;
 
 type ActivityRowProps = RowActs & {
   readonly id: string;
@@ -110,51 +103,6 @@ function KindFace({ face, kind, needsYou }: Pick<ActivityRowProps, "face" | "kin
           color={toneColor(colors, needsYou ? STATUS_TONE.ATTENTION : STATUS_TONE.NEUTRAL)}
         />
       </ZStack>
-    </ZStack>
-  );
-}
-
-const ROUNDING = 1;
-
-function OptionChips({ options }: { readonly options: readonly ActivityOption[] }) {
-  const [line, setLine] = useState<number | undefined>(undefined);
-  const [room, setRoom] = useState<number | undefined>(undefined);
-  const stacked = line !== undefined && room !== undefined && line > room + ROUNDING;
-
-  const chips = options.map((option) => (
-    <Chip
-      key={option.label}
-      label={option.label}
-      look={option.recommended ? CHIP_LOOK.RECOMMENDED : CHIP_LOOK.OPTION}
-      onPress={option.onPress}
-    />
-  ));
-
-  return (
-    <ZStack
-      alignment="topLeading"
-      modifiers={[
-        frame({ minWidth: 0, maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        onGeometryChange(({ width }) => setRoom(width)),
-      ]}
-    >
-      {stacked ? (
-        <VStack alignment="leading" spacing={SPACE.S2}>
-          {chips}
-        </VStack>
-      ) : (
-        <HStack spacing={SPACE.S2} modifiers={[fixedSize()]}>
-          {chips}
-        </HStack>
-      )}
-      <HStack modifiers={[frame({ width: 0, height: 0 }), hidden(), accessibilityHidden(true)]}>
-        <HStack
-          spacing={SPACE.S2}
-          modifiers={[fixedSize(), onGeometryChange(({ width }) => setLine(width))]}
-        >
-          {chips}
-        </HStack>
-      </HStack>
     </ZStack>
   );
 }

@@ -128,13 +128,13 @@ export interface FeedViewChoice {
   readonly chooseView: (view: FeedView) => void;
 }
 
+function chooseFeedView(view: FeedView): void {
+  Settings.set({ [FEED_VIEW_KEPT]: view });
+  keptFeedView.set(view);
+}
+
 export function useFeedView(): FeedViewChoice {
   const kept = useHeldValue(keptFeedView);
 
-  const chooseView = (view: FeedView) => {
-    Settings.set({ [FEED_VIEW_KEPT]: view });
-    keptFeedView.set(view);
-  };
-
-  return { view: kept ?? FEED_VIEW.INBOX, chooseView };
+  return { view: kept ?? FEED_VIEW.INBOX, chooseView: chooseFeedView };
 }

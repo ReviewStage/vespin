@@ -1,10 +1,9 @@
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/terminal-wire";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+import { agentArgument } from "../flags.js";
 import { answer, confirmOrYes } from "../output.js";
 import { askService, session } from "../session.js";
-
-const agentArgument = Argument.String("agent").pipe(Argument.withDescription("The agent's id"));
 
 const SANDBOX_WORDS = {
   [SANDBOX_STATE.RUNNING]: "The agent's sandbox is running.",

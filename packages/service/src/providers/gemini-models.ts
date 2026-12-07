@@ -68,9 +68,6 @@ export function readsGemini(request: Request): boolean {
   return client !== undefined && client.apiVersion >= GEMINI_CLIENT_API_VERSION;
 }
 
-export function withGeminiModels(
-  models: readonly OfferedModel[],
-  geminiOffered: boolean,
-): readonly OfferedModel[] {
-  return geminiOffered ? [...models, ...GEMINI_MODELS] : models;
+export function withGeminiModels(models: readonly OfferedModel[]): readonly OfferedModel[] {
+  return [...models, ...GEMINI_MODELS];
 }

@@ -26,10 +26,10 @@ import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
-import { user } from "../schemas/auth.js";
 import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-message.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
 import { messages } from "../schemas/storage.js";
+import { findUserName } from "./account-store.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { type AgentStoreEffect, containing } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -210,15 +210,6 @@ const findChatOfConversation = SqlSchema.findOneOption({
     ),
 });
 
-const findUserName = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: Schema.Struct({ name: Schema.String }),
-  execute: (userId) =>
-    Database.use((db) =>
-      db.select({ name: user.name }).from(user).where(eq(user.id, userId)).limit(1),
-    ),
-});
-
 const findMessages = SqlSchema.findAll({
   Request: Schema.Struct({
     ...ChatKeySchema.fields,
@@ -228,22 +219,10 @@ const findMessages = SqlSchema.findAll({
     lineId: Schema.optionalKey(Schema.String),
     root: Schema.optionalKey(Schema.String),
     before: Schema.optional(Schema.Number),
-    words: Schema.optionalKey(Schema.Array(Schema.String)),
     limit: Schema.optionalKey(Schema.Number),
   }),
   Result: ManagerChatMessageSchema,
-  execute: ({
-    userId,
-    agentId,
-    ids,
-    clientKey,
-    inboxMessageId,
-    lineId,
-    root,
-    before,
-    words,
-    limit,
-  }) =>
+  execute: ({ userId, agentId, ids, clientKey, inboxMessageId, lineId, root, before, limit }) =>
     Database.use((db) => {
       const query = db
         .select(MESSAGE_COLUMNS)
@@ -264,7 +243,6 @@ const findMessages = SqlSchema.findAll({
                   eq(chatColumns.threadRoot, root),
                 ),
             before === undefined ? undefined : lt(chatColumns.seq, before),
-            ...(words ?? []).map((word) => sql`${chatColumns.text} ilike ${containing(word)}`),
           ),
         )
         .orderBy(root === undefined ? desc(chatColumns.seq) : asc(chatColumns.seq));
@@ -870,19 +848,6 @@ export function readManagerChatThread(
   root: string,
 ): AgentStoreEffect<readonly ManagerChatMessage[]> {
   return findMessages({ userId, agentId, root });
-}
-
-export function searchManagerChat(
-  userId: string,
-  agentId: string,
-  query: string,
-  limit: number,
-): AgentStoreEffect<readonly ManagerChatMessage[]> {
-  const words = query.split(/\s+/u).filter(Boolean);
-
-  if (words.length === 0) return Effect.succeed([]);
-
-  return findMessages({ userId, agentId, words, limit });
 }
 
 export function deleteDroppedManagerChat(

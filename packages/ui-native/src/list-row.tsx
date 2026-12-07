@@ -174,12 +174,27 @@ export const ROW_HEAD_LOOK = {
     mark: MARK_SIZE.GLYPH,
     unread: "semibold",
     vertical: ROW_INSET.VERTICAL,
+    gap: SPACE_OFF_GRID.S2_5,
+    rule: true,
+    readTime: true,
   },
   HOME: {
     column: LEAD_COLUMN.TASK,
     mark: MARK_SIZE.ROW_MARK,
     unread: "bold",
     vertical: ROW_INSET.MARKED_VERTICAL,
+    gap: SPACE_OFF_GRID.S2_5,
+    rule: true,
+    readTime: true,
+  },
+  AGENTS: {
+    column: LEAD_COLUMN.TASK,
+    mark: MARK_SIZE.ROW_MARK,
+    unread: "bold",
+    vertical: SPACE.S3,
+    gap: SPACE.S4,
+    rule: false,
+    readTime: false,
   },
 } as const satisfies Record<
   string,
@@ -188,10 +203,15 @@ export const ROW_HEAD_LOOK = {
     readonly mark: number;
     readonly unread: "semibold" | "bold";
     readonly vertical: number;
+    readonly gap: number;
+    readonly rule: boolean;
+    readonly readTime: boolean;
   }
 >;
 
 export type RowHeadLook = (typeof ROW_HEAD_LOOK)[keyof typeof ROW_HEAD_LOOK];
+
+export const TaskRowLookContext = createContext<RowHeadLook>(ROW_HEAD_LOOK.HOME);
 
 const TITLE_LOOK = {
   PLAIN: "plain",
@@ -866,15 +886,18 @@ export function RowHead({
       </HStack>
     );
 
-  const line = (
+  const led = (
+    <HStack spacing={SPACE_OFF_GRID.S2_5} alignment="center">
+      {fold}
+      {mark === undefined ? null : (
+        <HStack modifiers={[frame({ width: leadWidth })]}>{mark}</HStack>
+      )}
+      <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
+    </HStack>
+  );
+
+  const named = (
     <HStack spacing={SPACE_OFF_GRID.S2_5} alignment={stacked ? "top" : "center"}>
-      <HStack spacing={SPACE_OFF_GRID.S2_5} alignment="center">
-        {fold}
-        {mark === undefined ? null : (
-          <HStack modifiers={[frame({ width: leadWidth })]}>{mark}</HStack>
-        )}
-        <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
-      </HStack>
       {beside}
       {stacked ? (
         <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
@@ -892,6 +915,18 @@ export function RowHead({
       ) : (
         (fitted ?? wordsWith(after))
       )}
+    </HStack>
+  );
+
+  const line = (
+    <HStack spacing={SPACE_OFF_GRID.S2_5} alignment={stacked ? "top" : "center"}>
+      <HStack
+        spacing={system ? ROW_HEAD_LOOK.HOME.gap : look.gap}
+        alignment={stacked ? "top" : "center"}
+      >
+        {led}
+        {named}
+      </HStack>
       {fitted === undefined ? <Spacer /> : null}
       {stacked ? null : end}
       {trail}
@@ -1406,7 +1441,7 @@ export function foldActions(fold: RowFold | undefined, words: FoldWords): readon
 }
 
 export function useNestColumn(look: RowHeadLook = ROW_HEAD_LOOK.LIST): number {
-  return useScaledSize(look.column.width) + SPACE_OFF_GRID.S2_5;
+  return useScaledSize(look.column.width) + look.gap;
 }
 
 export function TaskRow(props: TaskRowProps) {
@@ -1415,7 +1450,7 @@ export function TaskRow(props: TaskRowProps) {
   const colors = useColors();
   const inset = useRowInset();
   const minute = useAgeWhile(props.at, useVoiceOver());
-  const look = ROW_HEAD_LOOK.HOME;
+  const look = useContext(TaskRowLookContext);
   const lead = useScaledSize(look.column.width);
   const column = useNestColumn(look);
   const needsYou = props.needsYou ?? 0;
@@ -1441,11 +1476,10 @@ export function TaskRow(props: TaskRowProps) {
       <SubTaskProgress done={props.subTasks.finished} total={props.subTasks.total} />
     );
 
+  const timed = props.at !== undefined && (look.readTime || unread);
+
   const kept =
-    props.assignee !== undefined ||
-    props.unassigned === true ||
-    props.at !== undefined ||
-    taskKey !== undefined;
+    props.assignee !== undefined || props.unassigned === true || timed || taskKey !== undefined;
 
   const spareOf = (aside: ReadonlySet<SparedMark>) => {
     const agents =
@@ -1518,7 +1552,7 @@ export function TaskRow(props: TaskRowProps) {
                 />
               )}
               {props.unassigned === true ? <UnassignedMark size={MARK_SIZE.FACE} /> : null}
-              {props.at === undefined ? null : <RowTime at={props.at} />}
+              {timed ? <RowTime at={props.at} /> : null}
               {taskKey === undefined ? null : (
                 <Text
                   modifiers={[
@@ -1548,6 +1582,7 @@ export function TaskRow(props: TaskRowProps) {
       indent={indent}
       dot={false}
       column={look.column}
+      rule={look.rule}
       menuActions={[...folds, ...(props.menuActions ?? [])]}
       menu={props.menu === undefined ? undefined : [folds, ...props.menu]}
       heard={props.heard ?? taskHeard(props, minute)}

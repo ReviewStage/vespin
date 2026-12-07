@@ -1,3 +1,4 @@
+import { AGENT_USER } from "@repo/agent-runner/pins";
 import { CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
 import type { SandboxService, SandboxTarget } from "@repo/sandbox";
 import { Effect } from "effect";
@@ -35,7 +36,6 @@ export interface CopyProgress {
 }
 
 const COPY_FILE = {
-  MANIFEST: "manifest",
   OUTCOMES: "outcomes",
   LOCK: "lock",
   DONE: "done",
@@ -51,6 +51,8 @@ const COPY_ENVIRONMENT = {
 } as const;
 
 const COPY_ONE_VARIABLE = "APP_COPY_ONE";
+
+const MANIFEST_VARIABLE = "APP_COPY_MANIFEST";
 
 const TAB = "$(printf '\\t')";
 
@@ -88,6 +90,7 @@ const COPY_ONE_SCRIPT = [
 const COPY_SCRIPT = [
   "set -u",
   'run="$1"',
+  'mkdir -p "$run"',
   `lock="$run/${COPY_FILE.LOCK}"`,
   'if ! mkdir "$lock" 2>/dev/null; then',
   '  owner="$(cat "$lock/pid" 2>/dev/null)"',
@@ -102,7 +105,7 @@ const COPY_SCRIPT = [
   "while IFS= read -r line; do",
   `  printf '%s${"\\t"}%s\\0' "$index" "$line"`,
   "  index=$((index + 1))",
-  `done < "$run/${COPY_FILE.MANIFEST}" | xargs -0 -n 1 -P ${REPOSITORY_COPY.PARALLEL} bash -c "$${COPY_ONE_VARIABLE}" copy-one`,
+  `done < <(printf '%s' "$${MANIFEST_VARIABLE}") | xargs -0 -n 1 -P ${REPOSITORY_COPY.PARALLEL} bash -c "$${COPY_ONE_VARIABLE}" copy-one`,
   `: > "$run/${COPY_FILE.DONE}"`,
 ].join("\n");
 
@@ -165,22 +168,16 @@ export const copiesStarted = Effect.fn("web/copiesStarted")(function* (
   run: string,
   copies: readonly RepositoryCopy[],
 ) {
-  const folder = runFolder(run);
-
-  yield* api.writeFiles(target, [
-    {
-      path: `${folder}/${COPY_FILE.MANIFEST}`,
-      contents: new TextEncoder().encode(manifestOf(copies)),
-      mode: 0o644,
-    },
-  ]);
-
   return yield* api.start(target, {
     command: "bash",
-    args: ["-c", COPY_SCRIPT, "copy", folder],
+    args: ["-c", COPY_SCRIPT, "copy", runFolder(run)],
     cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
-    env: { ...COPY_ENVIRONMENT, [COPY_ONE_VARIABLE]: COPY_ONE_SCRIPT },
-    sudo: false,
+    env: {
+      ...COPY_ENVIRONMENT,
+      [COPY_ONE_VARIABLE]: COPY_ONE_SCRIPT,
+      [MANIFEST_VARIABLE]: manifestOf(copies),
+    },
+    user: AGENT_USER,
   });
 });
 

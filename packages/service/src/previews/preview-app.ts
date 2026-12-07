@@ -19,7 +19,11 @@ import {
   type AgentSandboxService,
   PREVIEW_STANDING,
 } from "../agents/terminal/agent-sandbox.js";
-import { NOT_RUNNING_HEADER, STARTING_HEADER } from "../agents/terminal/preview-relay.js";
+import {
+  NOT_RUNNING_HEADER,
+  PREVIEW_ORIGIN_HEADER,
+  STARTING_HEADER,
+} from "../agents/terminal/preview-relay.js";
 import { reachedAgentSession, sandboxOrUpstream } from "../agents/terminal/sandbox-reach.js";
 import { afterResponse } from "../http/after-response.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -373,6 +377,7 @@ const passedOn = (request: Request, upstream: string, origin: string, asked: str
     const cookies = cookiesWithoutPreview(request);
 
     if (cookies !== undefined) headers.set("cookie", cookies);
+    headers.set(PREVIEW_ORIGIN_HEADER, origin);
     const hasBody = request.method !== HTTP_METHOD.GET && request.method !== "HEAD";
 
     const init: RequestInit & { duplex?: "half" } = {

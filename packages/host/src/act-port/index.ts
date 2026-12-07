@@ -45,7 +45,6 @@ export { feedbackProcedures } from "./feedback-procedures.js";
 export {
   ACT_PORT_CROSSING,
   type ActPortCrossing,
-  type InProcessChannel,
   inProcessChannel,
   sameProcessLink,
 } from "./in-process-channel.js";

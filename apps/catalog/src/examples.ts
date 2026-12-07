@@ -46,11 +46,13 @@ import { COUNT_FIGURES_EXAMPLE } from "./examples/count-figures";
 import { COUNT_PARTS_EXAMPLE } from "./examples/count-parts";
 import { DAILY_BARS_EXAMPLE } from "./examples/daily-bars";
 import { DATA_TABLE_EXAMPLE } from "./examples/data-table";
+import { DATE_RANGE_PICKER_EXAMPLE } from "./examples/date-range-picker";
 import { DETAIL_PAGE_EXAMPLE } from "./examples/detail-page";
 import { DEVICE_CODE_STEPS_EXAMPLE } from "./examples/device-code-steps";
 import { DIALOG_ACTIONS_EXAMPLE } from "./examples/dialog-actions";
 import { DIALOGS_EXAMPLE } from "./examples/dialogs";
 import { DISCLOSURES_EXAMPLE } from "./examples/disclosures";
+import { DOCUMENT_OUTLINE_EXAMPLE } from "./examples/document-outline";
 import { DRAFT_CARDS_EXAMPLE } from "./examples/draft-cards";
 import { DRAWER_SWIPES_EXAMPLE } from "./examples/drawer-swipes";
 import { DROP_SLOTS_EXAMPLE } from "./examples/drop-slots";
@@ -209,6 +211,7 @@ export const EXAMPLES: readonly Example[] = [
   BUTTONS_EXAMPLE,
   READABLE_CONTROLS_EXAMPLE,
   CALENDAR_EXAMPLE,
+  DATE_RANGE_PICKER_EXAMPLE,
   CALL_CONTROLS_EXAMPLE,
   LENGTH_COUNTERS_EXAMPLE,
   CARDS_EXAMPLE,
@@ -241,6 +244,7 @@ export const EXAMPLES: readonly Example[] = [
   DIALOGS_EXAMPLE,
   DIALOG_ACTIONS_EXAMPLE,
   DISCLOSURES_EXAMPLE,
+  DOCUMENT_OUTLINE_EXAMPLE,
   DRAFT_CARDS_EXAMPLE,
   DRAWER_SWIPES_EXAMPLE,
   DROP_SLOTS_EXAMPLE,

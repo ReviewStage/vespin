@@ -76,6 +76,7 @@ export interface AccountPreferencesWrite extends DiffDisplayWrite {
   introsSeen?: string;
   githubWakesOff?: string;
   newAgentServersOff?: string;
+  workspaceOrder?: string;
   inbox?: boolean;
   agent?: ModelChoice;
   chaptersModel?: ChaptersPick;
@@ -115,6 +116,7 @@ const PREFERENCE_COLUMNS = {
   introsSeen: accountPreference.introsSeen,
   githubWakesOff: accountPreference.githubWakesOff,
   newAgentServersOff: accountPreference.newAgentServersOff,
+  workspaceOrder: accountPreference.workspaceOrder,
   inbox: accountPreference.inbox,
   agentModel: accountPreference.agentModel,
   agentEffort: accountPreference.agentEffort,
@@ -142,6 +144,7 @@ const PreferenceRowSchema = Schema.Struct({
   introsSeen: Schema.NullOr(Schema.String),
   githubWakesOff: Schema.NullOr(Schema.String),
   newAgentServersOff: Schema.NullOr(Schema.String),
+  workspaceOrder: Schema.NullOr(Schema.String),
   inbox: Schema.NullOr(Schema.Boolean),
   agentModel: Schema.NullOr(Schema.String),
   agentEffort: Schema.NullOr(Schema.String),
@@ -194,6 +197,7 @@ function snapshotOf(row: PreferenceRow): AccountPreferencesRow {
         ...(introsSeen === undefined ? undefined : { introsSeen }),
         ...(row.githubWakesOff ? { githubWakesOff: row.githubWakesOff } : undefined),
         ...(row.newAgentServersOff ? { newAgentServersOff: row.newAgentServersOff } : undefined),
+        ...(row.workspaceOrder ? { workspaceOrder: row.workspaceOrder } : undefined),
         ...(row.inbox === null ? undefined : { inbox: row.inbox }),
         ...diffDisplayOf(row),
       }) ?? {},
@@ -333,6 +337,7 @@ const PreferenceWriteSchema = Schema.Struct({
   introsSeen: Schema.optionalKey(Schema.String),
   githubWakesOff: Schema.optionalKey(Schema.String),
   newAgentServersOff: Schema.optionalKey(Schema.String),
+  workspaceOrder: Schema.optionalKey(Schema.String),
   inbox: Schema.optionalKey(Schema.Boolean),
   lineNumbers: Schema.optionalKey(Schema.Boolean),
   wordWrap: Schema.optionalKey(Schema.Boolean),
@@ -428,3 +433,21 @@ export function writeAccountPreferences(
     return { ...snapshotOf(row), txid: row.txid };
   });
 }
+
+export const lockAccount = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: (userId) =>
+    Database.use((db) =>
+      db.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update"),
+    ),
+});
+
+export const findUserName = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ name: Schema.String }),
+  execute: (userId) =>
+    Database.use((db) =>
+      db.select({ name: user.name }).from(user).where(eq(user.id, userId)).limit(1),
+    ),
+});

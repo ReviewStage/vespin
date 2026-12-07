@@ -46,6 +46,7 @@ import {
   SideSplit,
   SKELETON_KIND,
   Skeleton,
+  TOOLBAR_CORNERS,
   Toolbar,
   type ToolbarTitleEdit,
   Tooltip,
@@ -328,15 +329,18 @@ function OwnAgentHead({
   agent,
   label,
   away,
+  phoneStart,
 }: {
   tasks: TasksControl;
   agents: AgentsControl;
   agent: ListedAgent;
   label: string;
   away: TaskHeadBack | undefined;
+  phoneStart: React.ReactNode;
 }): React.JSX.Element {
   const { shown } = tasks;
   const titleMenu = useMenu(shown);
+  const ownChief = isOwnChiefOfStaff(agent, tasks.me);
 
   const actions = useAgentActions(agent, agents, {
     label,
@@ -440,10 +444,11 @@ function OwnAgentHead({
       ) : (
         <PhoneHead
           place={PHONE_PLACE}
-          start={isOwnChiefOfStaff(agent, tasks.me) ? null : <PhoneBack back={away} />}
+          start={ownChief ? phoneStart : <PhoneBack back={away} />}
           title={editing ? (rename.asked ?? label) : label}
           titleEdit={titleEdit}
           end={more}
+          corners={ownChief ? TOOLBAR_CORNERS.FIT : undefined}
         />
       )}
       {titleMenu.drawn === undefined ? null : (
@@ -483,12 +488,14 @@ function OwnAgentPage({
   away,
   staged,
   held,
+  phoneStart,
 }: {
   tasks: TasksControl;
   agent: ListedAgent;
   away: TaskHeadBack | undefined;
   staged: boolean;
   held: ManagerPageHeld;
+  phoneStart: React.ReactNode;
 }): React.JSX.Element {
   useShellMark(SHELL_MARK.TASK_PAGE);
   const { sidePanel } = tasks;
@@ -872,7 +879,14 @@ function OwnAgentPage({
               data-chat={chat ? "" : undefined}
               hidden={sidePanel.fullScreen}
             >
-              <OwnAgentHead tasks={tasks} agents={agents} agent={agent} label={label} away={away} />
+              <OwnAgentHead
+                tasks={tasks}
+                agents={agents}
+                agent={agent}
+                label={label}
+                away={away}
+                phoneStart={phoneStart}
+              />
               {tabbed ? (
                 <PaneBar
                   middle={
@@ -1072,11 +1086,13 @@ export function AgentRoutePage({
   held,
   away,
   staged = false,
+  phoneStart = null,
 }: {
   tasks: TasksControl;
   held: ManagerPagesHeld;
   away?: TaskHeadBack | undefined;
   staged?: boolean | undefined;
+  phoneStart?: React.ReactNode;
 }): React.JSX.Element {
   const { agentId } = useParams({ from: "/places/$workspace/agent/$agentId" });
   const found = useAgentFound(tasks, agentId);
@@ -1106,6 +1122,7 @@ export function AgentRoutePage({
         away={away}
         staged={staged}
         held={held.of(agentId)}
+        phoneStart={phoneStart}
       />
     );
 

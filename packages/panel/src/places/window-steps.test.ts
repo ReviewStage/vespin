@@ -2,7 +2,9 @@
 
 import assert from "node:assert/strict";
 import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
-import { taskListFollowing } from "@repo/host/task-list-following";
+import { MANAGER_VIEW } from "@repo/features/manager-overview-model";
+import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { type TaskListFollowing, taskListFollowing } from "@repo/host/task-list-following";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -15,9 +17,17 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test } from "vitest";
 import { UNREAD_ROUTE_ACCESS } from "../route-gates.js";
 import { TaskListCollectionsProvider } from "../task-list-collections.js";
-import { tasksControl } from "../testing/tasks-control.js";
+import { type ListingTasksControl, tasksControl } from "../testing/tasks-control.js";
 import { useHistoryRows } from "./history-rows.js";
-import { routedPlace, type StepReach, useStepReach } from "./window-steps.js";
+import {
+  type KnownSteps,
+  type Place,
+  routedPlace,
+  STEP_WRITE,
+  type StepReach,
+  useStepReach,
+  visitWrite,
+} from "./window-steps.js";
 
 const ARCHIVED: ListedAgent = {
   id: "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
@@ -33,16 +43,32 @@ const ARCHIVED: ListedAgent = {
   archivedAt: 2,
 };
 
+const PERSONAL = {
+  id: "workspace-personal",
+  name: "Personal",
+  slug: "personal",
+  role: WORKSPACE_ROLE.OWNER,
+  github: null,
+};
+
+const ACME = {
+  id: "workspace-acme",
+  name: "Acme",
+  slug: "acme",
+  role: WORKSPACE_ROLE.MEMBER,
+  github: null,
+};
+
 const roots: Root[] = [];
 
 afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
 });
 
-test("a step back to an archived agent's page stands while its row is still paging in", async () => {
-  const following = taskListFollowing();
-  following.write(1, { tasks: [], taskAgents: [] }, { more: true, answered: 0 });
-  const tasks = tasksControl({ agentsCarried: true });
+async function drawnReach(
+  tasks: ListingTasksControl,
+  following: TaskListFollowing,
+): Promise<() => StepReach | undefined> {
   let reach: StepReach | undefined;
 
   function Probe() {
@@ -83,10 +109,71 @@ test("a step back to an archived agent's page stands while its row is still pagi
     await router.load();
   });
 
+  return () => reach;
+}
+
+test("a step back to an archived agent's page stands while its row is still paging in", async () => {
+  const following = taskListFollowing();
+  following.write(1, { tasks: [], taskAgents: [] }, { more: true, answered: 0 });
+  const reach = await drawnReach(tasksControl({ agentsCarried: true }), following);
+
   const step = routedPlace(`/acme/agent/${ARCHIVED.id}/`);
-  assert.equal(reach?.reachable(step), true);
+  assert.equal(reach()?.reachable(step), true);
 
   act(() => following.write(2, { tasks: [], taskAgents: [] }));
 
-  assert.equal(reach?.reachable(step), false);
+  assert.equal(reach()?.reachable(step), false);
+});
+
+test("an agent's page in another workspace is no step back, but stands in its own", async () => {
+  const following = taskListFollowing();
+  following.write(1, { tasks: [], taskAgents: [] }, { more: true, answered: 0 });
+
+  const tasks = tasksControl({
+    agentsCarried: true,
+    workspaces: [PERSONAL, ACME],
+    workspace: PERSONAL,
+  });
+
+  const reach = await drawnReach(tasks, following);
+  const step = routedPlace(`/acme/agent/${ARCHIVED.id}/`);
+
+  assert.equal(reach()?.reachable(step), false);
+  assert.equal(reach()?.standsIn(step, ACME.id), true);
+  assert.equal(reach()?.standsIn(step, PERSONAL.id), false);
+});
+
+test("a Manager's thread opened on its page is a step, over a step saved before Manager steps", () => {
+  const address = `/acme/agent/${ARCHIVED.id}/`;
+  const chat = { view: MANAGER_VIEW.MESSAGES, threads: undefined };
+  const thread = { ...chat, threads: { agentId: ARCHIVED.id, itemId: "root" } };
+
+  const standing = (place: Place): KnownSteps => ({
+    entries: [{ number: 0, address, place }],
+    at: 0,
+  });
+
+  const opened = { ...routedPlace(address), manager: thread };
+  const onTaskRoute = () => false;
+
+  const fromChat = visitWrite(
+    standing({ ...routedPlace(address), manager: chat }),
+    opened,
+    address,
+    undefined,
+    false,
+    onTaskRoute,
+  );
+
+  const fromSaved = visitWrite(
+    standing(routedPlace(address)),
+    opened,
+    address,
+    undefined,
+    false,
+    onTaskRoute,
+  );
+
+  assert.equal(fromChat?.kind, STEP_WRITE.PUSH);
+  assert.equal(fromSaved?.kind, STEP_WRITE.REPLACE);
 });

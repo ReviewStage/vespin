@@ -1,6 +1,7 @@
 import { defineRule } from "@oxlint/plugins";
 
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
+import { isTestOrSupportFile } from "../shared/test-guard.ts";
 
 const AGENT_BOX_FILE = "packages/panel/src/tasks/agent-box.tsx";
 
@@ -11,10 +12,6 @@ const AGENT_READS: ReadonlyMap<string, string> = new Map([
   ["useAgentPermissionMode", "agent-approvals.js"],
   ["useAgentServers", "use-agent-servers.js"],
 ]);
-
-function isTest(file: string): boolean {
-  return /\.test\.[cm]?[jt]sx?$/u.test(file) || /(?:^|\/)(?:tests|testing)\//u.test(file);
-}
 
 export const agentBoxReadsAgentRule = defineRule({
   meta: {
@@ -36,7 +33,7 @@ export const agentBoxReadsAgentRule = defineRule({
           TYPESCRIPT_SOURCE.test(file) &&
           file.startsWith(PANEL_SOURCE) &&
           file !== AGENT_BOX_FILE &&
-          !isTest(file)
+          !isTestOrSupportFile(file)
         );
       },
       ImportDeclaration(node) {

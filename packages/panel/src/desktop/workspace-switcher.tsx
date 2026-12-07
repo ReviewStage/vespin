@@ -43,12 +43,13 @@ export function useWorkspaceMenuDoors(admin: AdminMenuDoor): WorkspaceMenuDoors 
 
 export function workspaceMenuGroups(
   listed: Workspace,
+  ordered: readonly Workspace[],
   tasks: SidebarTasksControl,
   doors: WorkspaceMenuDoors,
 ): MenuAction[][] {
   const first = tasks.workspaces[0]?.id;
 
-  const choices = tasks.workspaces.map(
+  const choices = ordered.map(
     (workspace, index): MenuAction => ({
       label: workspace.name,
       key: workspace.id,

@@ -83,6 +83,7 @@ import {
   SquareTerminal,
   Strikethrough,
   Table,
+  TableOfContents,
   TextQuote,
   Trash2,
   Type,
@@ -170,6 +171,8 @@ export const CodeBlockIcon = lucideGlyph(SquareCode, "icon-button-glyph");
 export const DividerIcon = lucideGlyph(Minus, "icon-button-glyph");
 
 export const TableIcon = lucideGlyph(Table, "icon-button-glyph");
+
+export const OutlineIcon = lucideGlyph(TableOfContents, "icon-button-glyph");
 
 export const CommentAddIcon = lucideGlyph(MessageSquarePlus, "icon-button-glyph");
 

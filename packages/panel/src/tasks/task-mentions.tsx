@@ -180,7 +180,7 @@ export function useTasklessMentions(
   );
 }
 
-export interface SharedMentions {
+interface SharedMentions {
   readonly workspaceId: string | undefined;
   readonly readAgents: MentionAgentsReader | undefined;
   readonly models: readonly CatalogModel[] | undefined;

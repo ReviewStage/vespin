@@ -283,7 +283,13 @@ function OpenAskControls({
   if (ask === undefined || !controlsStand(item)) return null;
 
   return (
-    <ResolvableAsk resolve={{ label: RESOLVE, onPress: answer.resolve }}>
+    <ResolvableAsk
+      head={{
+        glyph: ASK_GLYPH[ask.type],
+        words: askHeadWords(ask, ask.type === INBOX_ASK.DO ? shownTicks(ask, draft) : undefined),
+      }}
+      resolve={{ label: RESOLVE, onPress: answer.resolve }}
+    >
       <AskControls
         item={item}
         ask={ask}
@@ -337,7 +343,7 @@ function AskControls({
         recommended={recommended}
         picked={picks}
         multiple={ask.multiple === true}
-        title={ask.multiple === true ? askHeadWords(ask, undefined) : undefined}
+        title={inPlace && ask.multiple === true ? askHeadWords(ask, undefined) : undefined}
         onChange={pick}
         repository={doors.repository}
         onOpenLink={doors.openLink}

@@ -7,6 +7,16 @@ export const SOURCE_READ_GUARD_RULE = "vespin/no-source-read-in-test";
 
 export const TEST_SOURCE = /\.test\.(?:[cm]?[jt]sx?)$/u;
 
+const TEST_TREE = /(?:^|\/)(?:tests|testing)\//u;
+
+export function isTestFile(file: string): boolean {
+  return TEST_SOURCE.test(file);
+}
+
+export function isTestOrSupportFile(file: string): boolean {
+  return TEST_SOURCE.test(file) || TEST_TREE.test(file);
+}
+
 const GUARD_TREE = "tools/oxlint/vespin/";
 
 export function isWatchedTest(filename: string): boolean {

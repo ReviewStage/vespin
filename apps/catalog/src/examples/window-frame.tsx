@@ -6,6 +6,8 @@ import {
   Shortcut,
   TileColumn,
   TileColumnAction,
+  TileColumnItem,
+  TileColumnList,
   TitleSearch,
   WorkspaceTilePress,
 } from "@repo/ui";
@@ -24,16 +26,19 @@ function Tiles(): React.JSX.Element {
 
   return (
     <TileColumn label="Workspaces">
-      {WORKSPACES.map((workspace) => (
-        <WorkspaceTilePress
-          key={workspace.id}
-          label={workspace.name}
-          current={workspace.id === shown}
-          onPress={() => setShown(workspace.id)}
-        >
-          <Avatar name={workspace.name} id={workspace.id} size={AVATAR_SIZE.CARD} />
-        </WorkspaceTilePress>
-      ))}
+      <TileColumnList>
+        {WORKSPACES.map((workspace) => (
+          <TileColumnItem key={workspace.id}>
+            <WorkspaceTilePress
+              label={workspace.name}
+              current={workspace.id === shown}
+              onPress={() => setShown(workspace.id)}
+            >
+              <Avatar name={workspace.name} id={workspace.id} size={AVATAR_SIZE.CARD} />
+            </WorkspaceTilePress>
+          </TileColumnItem>
+        ))}
+      </TileColumnList>
       <TileColumnAction label="New workspace" icon={<PlusIcon />} onPress={() => undefined} />
     </TileColumn>
   );

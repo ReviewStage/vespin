@@ -29,6 +29,7 @@ import {
   type ChatThreadAsk,
   chatAsksByMessage,
   chatLineAnswer,
+  chatLineOpens,
   chatThreadAsk,
   chatThreadLinesWithQuiet,
 } from "@repo/features/manager-chat-ask";
@@ -377,6 +378,7 @@ function ManagerMessage({
             avatar={<ChatFace face={doors.manager.face} />}
             name={<ManagerName manager={doors.manager} />}
             at={sentTime(message.createdAt)}
+            sentAt={message.createdAt}
             mark={slackMarkOf(message)}
             continues={!place.opens}
             open={thread.open}
@@ -399,12 +401,18 @@ function ManagerMessage({
               </>
             }
           >
-            {body.files}
-            {body.words === null ? null : (
-              <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
-                {body.words}
-              </div>
-            )}
+            <ChatRowAnswered
+              line={line}
+              body={{
+                files: body.files,
+                words:
+                  body.words === null ? null : (
+                    <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+                      {body.words}
+                    </div>
+                  ),
+              }}
+            />
           </ChannelMessage>
           {actions.menu}
         </>
@@ -436,6 +444,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
             avatar={avatar}
             name={name}
             at={sentTime(message.createdAt)}
+            sentAt={message.createdAt}
             mark={slackMarkOf(message)}
             continues={!place.opens}
           >
@@ -506,6 +515,7 @@ function PersonMessageRow({
         avatar={avatar}
         name={name}
         at={sentTime(message.createdAt)}
+        sentAt={message.createdAt}
         mark={slackMarkOf(message)}
         continues={!place.opens}
         open={thread.open}
@@ -822,13 +832,10 @@ function threadRowsOf(
     if (held === undefined || held === root) return [];
     const chatLine = { ...held, ...chatLineAnswer(line) };
 
-    const before = threadLines[at - 1];
-    const afterAnswer = before !== undefined && before.kind !== CHAT_THREAD_LINE.CHAT;
+    const opens = chatLineOpens(line, threadLines[at - 1]);
 
     return [
-      messageRowOf(
-        afterAnswer ? { ...chatLine, place: { ...chatLine.place, opens: true } } : chatLine,
-      ),
+      messageRowOf(opens ? { ...chatLine, place: { ...chatLine.place, opens: true } } : chatLine),
     ];
   });
 

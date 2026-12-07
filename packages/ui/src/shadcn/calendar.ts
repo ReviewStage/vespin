@@ -36,6 +36,7 @@ export const CALENDAR_DAY_BUTTON =
 
 export const CALENDAR_DAY_FACE = {
   OPEN: "hover:before:bg-muted",
+  OFF: "cursor-default opacity-disabled",
   PICKED: "before:bg-accent-fill",
 } as const;
 

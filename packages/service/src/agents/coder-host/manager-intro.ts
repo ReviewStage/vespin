@@ -13,6 +13,13 @@ import { MANAGER_INTRO_KEY } from "./manager-intro-key.js";
 import { agentLineSender, STEER_OUTCOME, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
+export const MANAGER_MAKER = {
+  MEMBER: "member",
+  MANAGER: "manager",
+} as const;
+
+export type ManagerMaker = (typeof MANAGER_MAKER)[keyof typeof MANAGER_MAKER];
+
 const INTRO_NAME = {
   CHIEF_OF_STAFF: "your Chief of Staff",
   UNTITLED: "your new Manager",
@@ -26,24 +33,35 @@ function introName(agent: Pick<Agent, "managerRole" | "title">): string {
   return title === "" ? INTRO_NAME.UNTITLED : title;
 }
 
-function managerKickoff(agent: Pick<Agent, "managerRole" | "title" | "instructions">): string {
-  const name = introName(agent);
+function kickoffScript(name: string, instructed: boolean, maker: ManagerMaker): string[] {
+  const greeting = `Hi, I'm ${name}.`;
+  const charge = "I'll be in charge of {one line on what your instructions have you own}.";
+
+  if (maker === MANAGER_MAKER.MANAGER) return instructed ? [greeting, charge] : [greeting];
+
+  if (!instructed) return [greeting, "What do you want me to be in charge of?"];
+
+  return [
+    greeting,
+    charge,
+    "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
+  ];
+}
+
+function managerKickoff(
+  agent: Pick<Agent, "managerRole" | "title" | "instructions">,
+  maker: ManagerMaker,
+): string {
   const instructed = (agent.instructions?.trim() ?? "") !== "";
+  const asksToStart = instructed && maker === MANAGER_MAKER.MEMBER;
+  const script = kickoffScript(introName(agent), instructed, maker);
 
-  const script = instructed
-    ? [
-        `Hi, I'm ${name}.`,
-        "I'll be in charge of {one line on what your instructions have you own}.",
-        "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
-      ]
-    : [`Hi, I'm ${name}.`, "What do you want me to be in charge of?"];
-
-  const closing = instructed
+  const closing = asksToStart
     ? `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order. Send the first two with no ask, and the last with a decide ask whose options are its three suggestions, recommending none.`
     : `Call \`${AGENT_TOOL.SEND_TO_USER}\` once per line, in this order, each with no ask.`;
 
   const firstSuggestion =
-    instructed && agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF
+    asksToStart && agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF
       ? [
           "For your first suggestion, offer to look through the user's repositories and set up a team of Managers.",
         ]
@@ -65,6 +83,7 @@ const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
   >,
   agentId: string,
   userId: string,
+  maker: ManagerMaker,
 ) {
   const read = yield* hostedStoreOrUnavailable(readAgent(userId, agentId));
 
@@ -81,7 +100,7 @@ const introducedManager = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const outcome = yield* Effect.flatMap(agentSessions, (sessions) =>
     steerAgent(sessions, storeWriter({ tools: CODER_TOOL_SET }), userId, agent, {
-      text: managerKickoff(agent),
+      text: managerKickoff(agent, maker),
       clientKey: MANAGER_INTRO_KEY,
       sender: agentLineSender(agent),
       metadata: APP_LINE_METADATA,
@@ -99,9 +118,10 @@ export function introduceMadeManager(
   >,
   agentId: string,
   userId: string,
+  maker: ManagerMaker,
 ) {
   return catchAllButInterrupt(
-    Effect.asVoid(introducedManager(agentSessions, agentId, userId)),
+    Effect.asVoid(introducedManager(agentSessions, agentId, userId, maker)),
     (cause) => Effect.logWarning(`a new Manager's kickoff was not sent: ${causeKind(cause)}`),
   );
 }

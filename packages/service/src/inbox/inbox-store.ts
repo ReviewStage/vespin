@@ -174,7 +174,7 @@ export interface StoredInboxItem {
   readonly answerKey: string | null;
 }
 
-export interface InboxImage {
+interface InboxImage {
   readonly contentType: ConversationMediaType;
   readonly bytes: Uint8Array;
   readonly mp4Bytes?: Uint8Array | undefined;

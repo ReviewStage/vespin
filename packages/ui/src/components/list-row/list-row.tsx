@@ -19,7 +19,7 @@ import {
 } from "react";
 import { cssCustomProperties } from "../../css.js";
 import { ChevronRightIcon, FoldChevronIcon } from "../../icons/lucide-glyphs.js";
-import { middleOpensTab } from "../../middle-press.js";
+import { middleOpensTab, preventFocusMove } from "../../middle-press.js";
 import { said } from "../../said.js";
 import { ReplayWords } from "../../session-replay-marks.js";
 import { Checkbox as ShadcnCheckbox } from "../../shadcn/checkbox.js";
@@ -229,10 +229,6 @@ const LEAD_CLASS = {
 } as const satisfies Record<ListRowLeadAt, string>;
 
 const LEAD_SEPARATOR = " · ";
-
-function preventFocusMove(event: MouseEvent<HTMLElement>): void {
-  event.preventDefault();
-}
 
 function plainWords(words: ReactNode): string | undefined {
   return Predicate.isString(words) ? words : undefined;

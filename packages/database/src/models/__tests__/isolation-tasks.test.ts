@@ -34,12 +34,7 @@ import {
   setGitHubTokenStatus,
 } from "../github-token-store.js";
 import { addTaskBlock, readTaskBlocks, removeTaskBlock } from "../task-block-store.js";
-import {
-  followTask,
-  listFollowedTasks,
-  listTaskFollowers,
-  setFollowerMachines,
-} from "../task-follower-store.js";
+import { followTask, listTaskFollowers, setFollowerMachines } from "../task-follower-store.js";
 import { agentIdOfTaskNumber, taskIdOfNumber, taskKeyOfAgent } from "../task-number-store.js";
 import { listPages, readPageById, writePage } from "../task-pages.js";
 import { deleteTaskSectionIn, listTaskSections, writeTaskSections } from "../task-section-store.js";
@@ -467,7 +462,7 @@ it.layer(getTestDB())(
         "an account outside the task's workspace reads no followers and adds none, and no outsider follows",
         () =>
           Effect.gen(function* () {
-            const { dean, charles, mallory, workspace, elsewhere, taskId } = yield* openWorkspaces;
+            const { dean, charles, mallory, workspace, taskId } = yield* openWorkspaces;
             yield* followTask(dean, { taskId, followerId: charles, machines: true });
 
             const outsiderAdds = yield* followTask(mallory, {
@@ -485,12 +480,9 @@ it.layer(getTestDB())(
             assert.deepEqual(yield* listTaskFollowers(mallory, taskId), Option.none());
             assert.deepEqual([outsiderAdds, outsiderAdded], [Option.none(), Option.none()]);
             assert.deepEqual(yield* setFollowerMachines(mallory, taskId, true), Option.none());
-            assert.deepEqual(yield* listFollowedTasks(charles, elsewhere), []);
-            assert.deepEqual(yield* listFollowedTasks(charles, workspace), [taskId]);
 
             yield* leaveWorkspace(workspace, charles);
             assert.deepEqual(yield* followersOf(dean, taskId), { [dean]: true });
-            assert.deepEqual(yield* listFollowedTasks(charles, workspace), []);
           }),
       );
     });

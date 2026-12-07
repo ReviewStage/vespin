@@ -36,3 +36,9 @@ export type DatabaseServices = Database | SqlClient.SqlClient;
 export type QueryError = SqlError | EffectDrizzleQueryError;
 
 export type StoreFailure = QueryError | Schema.SchemaError;
+
+export function inTransaction<A, E>(
+  effect: Effect.Effect<A, E, DatabaseServices>,
+): Effect.Effect<A, E | StoreFailure, DatabaseServices> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(effect));
+}

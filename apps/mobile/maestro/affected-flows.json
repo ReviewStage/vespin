@@ -145,6 +145,7 @@
           "packages/ui-native/src/dock-chips.tsx",
           "packages/ui-native/src/failure-notice.tsx",
           "packages/ui-native/src/feed-card.tsx",
+          "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/split-view.tsx",
           "packages/ui-native/src/start-page.tsx",
@@ -381,6 +382,10 @@
         "packages/ui-native/src/feed-card"
       ],
       "flows": ["inbox-feed", "inbox-feed-large", "inbox-feed-landing-focus", "sign-in"]
+    },
+    {
+      "paths": ["packages/ui-native/src/glass-bar.tsx"],
+      "flows": ["answer", "thread-latest", "compose", "inbox-feed", "inbox-feed-large"]
     },
     {
       "paths": [

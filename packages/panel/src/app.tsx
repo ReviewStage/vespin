@@ -448,6 +448,7 @@ function AppWindow(): React.JSX.Element {
   const openTaskStep = useRef<TaskVisits["onOpenTask"]>(() => false);
   const startStands = useRef<TaskVisits["onStartStands"]>(() => undefined);
   const leaveStart = useRef<TaskVisits["onLeaveStart"]>(() => false);
+  const landIn = useRef<TaskVisits["onLandIn"]>(() => false);
 
   const { control: tasks, newTaskShown } = useTasksTab({
     tasks: planning ?? IDLE_TASKS_VIEW,
@@ -473,6 +474,7 @@ function AppWindow(): React.JSX.Element {
     openTask: (at, taskId) => openTaskStep.current(at, taskId),
     startStands: () => startStands.current(),
     leaveStart: () => leaveStart.current(),
+    landIn: (workspaceId, landed) => landIn.current(workspaceId, landed),
   });
 
   listedSlug.current =
@@ -651,6 +653,7 @@ function AppWindow(): React.JSX.Element {
   openTaskStep.current = history.onOpenTask;
   startStands.current = history.onStartStands;
   leaveStart.current = history.onLeaveStart;
+  landIn.current = history.onLandIn;
   usePlaceBinding({
     known,
     place: routedHere?.place,
@@ -682,7 +685,7 @@ function AppWindow(): React.JSX.Element {
   useMenuCommands(true);
   useMenuOffers();
   useWorkspaceKeys(tasks, !accountGated);
-  useHistoryMouseButtons(history, true);
+  useHistoryMouseButtons(history);
 
   const requestMicrophone = useCallback(
     () =>

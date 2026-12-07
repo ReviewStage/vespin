@@ -40,7 +40,7 @@ export interface TaskListSources {
   readonly tallies: Pick<PlanTallies, "tallyOf" | "moved">;
 }
 
-export interface ArchivedSummaries {
+interface ArchivedSummaries {
   readonly activityOf: (taskId: string) => ArchivedActivity | undefined;
   readonly moved: () => number;
 }

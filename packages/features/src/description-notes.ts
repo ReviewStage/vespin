@@ -6,6 +6,7 @@ import { descriptionSections } from "./description-sections.js";
 import { fenceCloses, fenceOpened, openFenceAt } from "./markdown-fence.js";
 import { mentionLinksIn } from "./mention-link.js";
 import { DESCRIPTION_SECTION_BOUNDS, TASK_BOUNDS } from "./task-wire.js";
+import { escapePattern } from "./text-escape.js";
 import { trimmedText } from "./text-schema.js";
 import { withoutTrailingNewlines } from "./trailing-newlines.js";
 
@@ -160,10 +161,6 @@ export function withAgentEdit(
 
 const LIST_ITEM_LINE = /^\s*(?:[-*+]|\d{1,9}[.)])\s/u;
 
-function escapedPattern(word: string): string {
-  return word.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-
 interface Span {
   readonly from: number;
   readonly to: number;
@@ -180,7 +177,7 @@ function spansOf(text: string, find: string): readonly Span[] {
   const words = find.split(/\s+/u).filter((word) => word.length > 0);
 
   if (words.length === 0) return [];
-  const pattern = new RegExp(words.map(escapedPattern).join("\\s+"), "gu");
+  const pattern = new RegExp(words.map(escapePattern).join("\\s+"), "gu");
 
   return [...text.matchAll(pattern)].map((match) => ({
     from: match.index,

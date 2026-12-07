@@ -11,7 +11,10 @@ import {
   type InboxThreadEventLine,
   type InboxThreadEventsAfter,
   inboxCloseNotes,
+  inboxEventStands,
+  inboxNoteSays,
   inboxThreadEvents,
+  inboxWithdrawNotes,
   knownAsk,
   readersItem,
 } from "@repo/features/inbox-list-model";
@@ -68,6 +71,7 @@ import {
   Toolbar,
   useMenu,
   useMinute,
+  WithdrawSummary,
 } from "@repo/ui";
 import {
   Conversation,
@@ -375,6 +379,7 @@ type ThreadRow =
       readonly kind: typeof THREAD_ROW.MESSAGE;
       readonly key: string;
       readonly message: InboxMessage;
+      readonly withdrew: boolean;
     }
   | { readonly kind: typeof THREAD_ROW.OLDER; readonly key: string }
   | {
@@ -402,9 +407,10 @@ function threadRows(
   earlier: ThreadEarlier | undefined,
 ): readonly ThreadRow[] {
   const notes = inboxCloseNotes(events);
+  const withdrawNotes = inboxWithdrawNotes(events);
 
   const eventsAt = (after: number): ThreadRow[] =>
-    (events.get(after) ?? []).map((line) => ({
+    (events.get(after) ?? []).filter(inboxEventStands).map((line) => ({
       kind: THREAD_ROW.EVENT,
       key: `${line.key}/${line.kind}`,
       line,
@@ -413,7 +419,11 @@ function threadRows(
   const rows: ThreadRow[] = eventsAt(-1);
 
   for (const [at, message] of thread.entries()) {
-    if (!notes.has(message.id)) rows.push({ kind: THREAD_ROW.MESSAGE, key: message.id, message });
+    if (!notes.has(message.id)) {
+      const withdrew = withdrawNotes.has(message.id);
+
+      rows.push({ kind: THREAD_ROW.MESSAGE, key: message.id, message, withdrew });
+    }
 
     if (at === 0 && earlier !== undefined) rows.push({ kind: earlier, key: earlier });
 
@@ -457,7 +467,7 @@ function ThreadEvent({
         now={now}
         place={place}
       >
-        {line.note === undefined ? undefined : (
+        {line.note === undefined || !inboxNoteSays(line.note) ? undefined : (
           <MessageWords itemId={itemId} message={line.note} images={images} />
         )}
       </ResolvedComment>
@@ -564,6 +574,7 @@ const ThreadMessage = memo(function ThreadMessage({
   title,
   threadAddressedTo,
   message,
+  withdrew,
   thread,
   by,
   now,
@@ -575,6 +586,7 @@ const ThreadMessage = memo(function ThreadMessage({
   title: string;
   threadAddressedTo: InboxItem["waitsOn"];
   message: InboxMessage;
+  withdrew: boolean;
   thread: readonly InboxMessage[];
   by: ItemAgent;
   now: number;
@@ -600,7 +612,7 @@ const ThreadMessage = memo(function ThreadMessage({
       now={now}
       trailing={addressedTo === undefined ? undefined : <AddressedTo to={addressedTo} />}
     >
-      <ThreadAnswer thread={thread} answers={answers} />
+      {withdrew ? <WithdrawSummary /> : <ThreadAnswer thread={thread} answers={answers} />}
       <MessageWords itemId={itemId} message={message} images={images} />
       {message.ask === undefined ? null : (
         <AskBox
@@ -818,7 +830,7 @@ export interface InboxPaneDoors {
   readonly keys?: boolean | undefined;
 }
 
-export interface NewThreadRefused {
+interface NewThreadRefused {
   readonly words: string;
   readonly unheard: boolean;
 }
@@ -1297,6 +1309,7 @@ export function InboxPane({
                             title={askTitle}
                             threadAddressedTo={inboxAddressedTo(item)}
                             message={row.message}
+                            withdrew={row.withdrew}
                             thread={thread}
                             by={by}
                             now={now}

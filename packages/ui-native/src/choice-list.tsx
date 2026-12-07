@@ -28,7 +28,7 @@ import { PickedCheck } from "./picked-check.js";
 import { useSteppedBack } from "./stepped-back.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 export type Choice = {
@@ -113,63 +113,71 @@ function ChoiceRow({
     </>
   );
 
+  const endPress =
+    onPress === undefined ? (
+      <HStack
+        spacing={GLYPH_GAP.ROW}
+        modifiers={[frame({ minWidth: markSize, minHeight: markSize }), endMark.measure, ...heard]}
+      >
+        {end}
+      </HStack>
+    ) : (
+      <Button onPress={onPress} modifiers={[buttonStyle("plain"), ...heard]}>
+        <HStack
+          spacing={GLYPH_GAP.ROW}
+          modifiers={[
+            frame({ minWidth: markSize, minHeight: markSize }),
+            endMark.measure,
+            SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+          ]}
+        >
+          {end}
+        </HStack>
+      </Button>
+    );
+
+  const look = stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE;
+
   return (
-    <HStack
-      spacing={SPACE_OFF_GRID.S2_5}
+    <VStack
+      alignment="leading"
+      spacing={SPACE.S1}
       modifiers={[
         padding(rowPadding),
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
       ]}
     >
-      <VStack alignment="leading" spacing={SPACE.S1}>
-        <HostedRoomInset inset={rowPadding.horizontal * 2 + SPACE_OFF_GRID.S2_5 + endMark.width}>
+      <HStack spacing={GLYPH_GAP.ROW}>
+        <HostedRoomInset inset={rowPadding.horizontal * 2 + GLYPH_GAP.ROW + endMark.width}>
           <HostedViews matchContents={{ vertical: true }}>
-            <Pressable accessible={false} onPress={onPress} style={{ gap: SPACE_OFF_GRID.S0_5 }}>
+            <Pressable accessible={false} onPress={onPress}>
               <Markdown
                 words={choice.label}
-                look={stepped ? MARKDOWN_LOOK.STEPPED_BACK : MARKDOWN_LOOK.MESSAGE}
+                look={look}
                 repository={repository}
                 onOpenLink={onOpenLink}
               />
-              {choice.detail === undefined ? null : (
-                <Markdown
-                  words={choice.detail}
-                  look={MARKDOWN_LOOK.LINE}
-                  repository={repository}
-                  onOpenLink={onOpenLink}
-                />
-              )}
             </Pressable>
           </HostedViews>
         </HostedRoomInset>
-        {stacked ? tag : null}
-      </VStack>
-      {onPress === undefined ? (
-        <HStack
-          spacing={SPACE_OFF_GRID.S2_5}
-          modifiers={[
-            frame({ minWidth: markSize, minHeight: markSize }),
-            endMark.measure,
-            ...heard,
-          ]}
-        >
-          {end}
-        </HStack>
-      ) : (
-        <Button onPress={onPress} modifiers={[buttonStyle("plain"), ...heard]}>
-          <HStack
-            spacing={SPACE_OFF_GRID.S2_5}
-            modifiers={[
-              frame({ minWidth: markSize, minHeight: markSize }),
-              endMark.measure,
-              SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-            ]}
-          >
-            {end}
-          </HStack>
-        </Button>
+        {endPress}
+      </HStack>
+      {choice.detail === undefined ? null : (
+        <HostedRoomInset inset={rowPadding.horizontal * 2}>
+          <HostedViews matchContents={{ vertical: true }}>
+            <Pressable accessible={false} onPress={onPress}>
+              <Markdown
+                words={choice.detail}
+                look={MARKDOWN_LOOK.LINE}
+                repository={repository}
+                onOpenLink={onOpenLink}
+              />
+            </Pressable>
+          </HostedViews>
+        </HostedRoomInset>
       )}
-    </HStack>
+      {stacked ? tag : null}
+    </VStack>
   );
 }
 

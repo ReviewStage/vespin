@@ -22,6 +22,7 @@ import {
 } from "@repo/database/testing";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_ERROR } from "@repo/features";
+import { endLineParts } from "@repo/features/agent-end-line";
 import {
   AGENT_BOUNDS,
   AGENT_KIND,
@@ -163,7 +164,14 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           );
 
         const refused = yield* send({ text, clientKey });
-        const stood = { said: yield* said(), status: (yield* page()).agent.status };
+        const failed = (yield* page()).agent;
+
+        const stood = {
+          said: yield* said(),
+          status: failed.status,
+          ended: endLineParts(failed.status, failed.turn?.failure)?.words,
+        };
+
         refusing = undefined;
         const handed = () => agentSessions.sent.map((each) => each.message.lineId);
         const resent = yield* send({ text, clientKey });
@@ -174,7 +182,12 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           refused,
           refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT),
         );
-        assert.deepEqual(stood, { said: [SNAPSHOT, text], status: AGENT_STATUS.FAILED });
+        assert.deepEqual(stood, {
+          said: [SNAPSHOT, text],
+          status: AGENT_STATUS.FAILED,
+          ended:
+            "Failed: the plan paying for this agent can't be read; its starter connects it again in Settings",
+        });
         assert.deepEqual(
           [resent.status, retried.status],
           [HOSTED_HTTP_STATUS.ACCEPTED, HOSTED_HTTP_STATUS.ACCEPTED],

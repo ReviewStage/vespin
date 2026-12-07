@@ -340,7 +340,7 @@ interface AwaitingLineWrite {
   readonly chat?: AwaitingChatMessage | undefined;
 }
 
-export interface AwaitingChatMessage {
+interface AwaitingChatMessage {
   readonly agentId: string;
   readonly userId: string;
   readonly authorName: string;

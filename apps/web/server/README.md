@@ -179,18 +179,16 @@ stays until its task is deleted, whether or not a save named it.
 
 An agent's conversation keeps the member who started it as its
 `user_id`, the address its messages, turns, and asks are written under, and
-is reached by every member of the agent's workspace: `conversationReachableBy`
-in `packages/database/src/models/recorded-session.ts` admits a member of the
-workspace of the agent naming the conversation, or naming its standing
-parent one hop up (a subagent's session), and the opener alone for a
-conversation no agent names, so a member who leaves the workspace leaves its
-conversations with it. The MCP door's admission
-(`packages/service/src/agents/workspace-mcp/bearer.ts`, which answers the caller
-beside the conversation's owner) and the ask door read it, so a member speaks
-into the session a teammate opened. From there the caller and the owner are
-two ids: the task, every tool binding, and an integration's grant are read,
-written, and metered as the caller, while the writer addresses the owner's
-rows.
+is reached by every member of the agent's workspace who can see the agent
+(`agentReachableBy` in `packages/database/src/models/workspace-store.ts`):
+`packages/database/src/models/recorded-session.ts` reads a conversation through
+the agent naming it, or naming its standing parent one hop up (a subagent's
+session), and through its opener alone where no agent names it, so a member
+who leaves the workspace leaves its conversations with it. A teammate's line
+lands in the conversation its starter opened, and the agent acts for its
+starter: the MCP door (`packages/service/src/agents/workspace-mcp/bearer.ts`)
+admits a runner by its token's digest and answers the conversation's owner as
+both the caller and the target.
 An agent still runs on its starter's provider keys and GitHub
 token, and its steps are its starter's spend, whichever member messages it.
 
@@ -207,6 +205,14 @@ and a workspace with no PNG, JPEG, or WebP photo, read `not-found`. The list
 carries only a digest of it as `photoVersion`, and the account's own first
 workspace with none carries the account's sign-in picture as `pictureUrl`
 where it is Google's or GitHub's (`@repo/features/account-picture`).
+`GET /api/workspaces/logo?workspace=<id>&version=<photoVersion>`
+(`packages/service/src/accounts/workspace-logo.ts`) serves the same photo
+without sign-in, `public` for an hour, while `version` is still its digest, for
+an invitation's email and its accept page, whose offer carries that address;
+a stale version, a removed photo, or a deleted workspace reads `not-found`. A
+workspace with no photo but exactly one GitHub installation not deleted carries that
+account's avatar as `pictureUrl`, in the list, the live read, the offer, and
+the email alike.
 `POST /api/workspaces/members/remove` lets the owner remove an admin or a
 member and an admin a member alone, `POST /api/workspaces/members/role
 { workspaceId, userId, role }` lets the owner alone make another member an

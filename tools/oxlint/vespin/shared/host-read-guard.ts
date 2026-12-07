@@ -1,6 +1,6 @@
 import { ACT_USE, PORT_ACT_USE } from "../../../../packages/host/src/contract/kinds.ts";
-import { isTestFile } from "./kept-guard.ts";
 import { TYPESCRIPT_SOURCE } from "./repository-path.ts";
+import { isTestOrSupportFile } from "./test-guard.ts";
 
 export const HOST_READ_GUARD_RULE = "vespin/no-follow-outside-host-read";
 
@@ -14,7 +14,7 @@ export function isWatchedSource(file: string): boolean {
   return (
     (file.startsWith("packages/panel/src/") || file.startsWith("packages/ui/src/")) &&
     TYPESCRIPT_SOURCE.test(file) &&
-    !isTestFile(file) &&
+    !isTestOrSupportFile(file) &&
     !READ_FILES.has(file)
   );
 }

@@ -8,8 +8,8 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
-import { user } from "../schemas/auth.js";
 import { repositoryPin } from "../schemas/repository-pin.js";
+import { lockAccount } from "./account-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
@@ -30,15 +30,6 @@ const findPins = SqlSchema.findAll({
         .from(repositoryPin)
         .where(eq(repositoryPin.userId, userId))
         .orderBy(desc(repositoryPin.pinnedAt), asc(repositoryPin.repository)),
-    ),
-});
-
-const lockAccount = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: (userId) =>
-    Database.use((db) =>
-      db.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update"),
     ),
 });
 

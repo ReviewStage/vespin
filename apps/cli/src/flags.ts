@@ -1,5 +1,13 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { Flag, GlobalFlag } from "effect/cli";
+import { Argument, Flag, GlobalFlag } from "effect/cli";
+
+export const agentArgument = Argument.String("agent").pipe(
+  Argument.withDescription("The agent's id"),
+);
+
+export const taskArgument = Argument.String("task").pipe(
+  Argument.withDescription("The task, by its id, its number, or its key such as ACME-42"),
+);
 
 export const JSON_FLAG = GlobalFlag.Setting("json")({
   flag: Flag.Boolean("json").pipe(

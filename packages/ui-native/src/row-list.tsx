@@ -86,7 +86,7 @@ import {
   stackScrollEdge,
 } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
-import type { LongPressGroup } from "./list-row.js";
+import { type LongPressGroup, ROW_HEAD_LOOK } from "./list-row.js";
 import { Avatar, RepositoryPicture, ToneGlyph } from "./marks.js";
 import { type ListNarrowing, NewAbovePill, useListNewAbove } from "./new-above.js";
 import { OFFLINE_READ, useServiceReached } from "./offline-read-model.js";
@@ -119,7 +119,7 @@ import {
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
-import { TYPE_ROLE } from "./tokens/type.js";
+import { TYPE_ROLE, type TypeRole } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
 
 const NO_NARROWING: ListNarrowing = [];
@@ -139,6 +139,7 @@ const SIDEBAR_HEAD_LINES = { STANDARD: 1, ACCESSIBILITY: 3 } as const;
 export const SECTION_LOOK = {
   CAPTION: "caption",
   GROUP: "group",
+  HOME: "home",
 } as const;
 
 export type SectionLook = (typeof SECTION_LOOK)[keyof typeof SECTION_LOOK];
@@ -146,7 +147,23 @@ export type SectionLook = (typeof SECTION_LOOK)[keyof typeof SECTION_LOOK];
 const HEADER_VERTICAL = {
   [SECTION_LOOK.CAPTION]: SPACE_OFF_GRID.S2_5,
   [SECTION_LOOK.GROUP]: ROW_INSET.VERTICAL,
+  [SECTION_LOOK.HOME]: SPACE.S3,
 } as const satisfies Record<SectionLook, number>;
+
+const HEADER_GAP = {
+  [SECTION_LOOK.CAPTION]: { lead: SPACE_OFF_GRID.S2_5, parts: GLYPH_GAP.REGULAR },
+  [SECTION_LOOK.GROUP]: { lead: SPACE_OFF_GRID.S2_5, parts: GLYPH_GAP.REGULAR },
+  [SECTION_LOOK.HOME]: { lead: ROW_HEAD_LOOK.AGENTS.gap, parts: SPACE.S2 },
+} as const satisfies Record<SectionLook, { readonly lead: number; readonly parts: number }>;
+
+const HEADER_TYPE = {
+  [SECTION_LOOK.CAPTION]: { style: TYPE_ROLE.GROUP_HEADER, weight: "medium" },
+  [SECTION_LOOK.GROUP]: { style: TYPE_ROLE.SECTION_HEAD, weight: "bold" },
+  [SECTION_LOOK.HOME]: { style: TYPE_ROLE.HOME_HEAD, weight: "semibold" },
+} as const satisfies Record<
+  SectionLook,
+  { readonly style: TypeRole; readonly weight: "medium" | "semibold" | "bold" }
+>;
 
 export const LIST_LOOK = {
   PLAIN: "plain",
@@ -619,14 +636,14 @@ function GroupHeader({
   const dark = useColorScheme() === "dark";
   const reduceMotion = useReduceMotion();
   const stacked = useAccessibilitySize();
-  const group = look === SECTION_LOOK.GROUP;
+  const group = look !== SECTION_LOOK.CAPTION;
   const leadColumn = sidebar && ownColumn !== undefined ? LEAD_COLUMN.SIDEBAR : ownColumn;
   const chevron = useScaledSize(MARK_SIZE.FOLD);
   const leadSize = group ? MARK_SIZE.SECTION_GLYPH : (leadColumn?.mark ?? MARK_SIZE.INLINE_GLYPH);
   const glyphSize = useScaledSize(leadSize);
   const leadWidth = useScaledSize(leadColumn?.width ?? MARK_SIZE.LEAD);
   const rolling = useRollingCount(progress === undefined ? (count ?? 0) : progressKey(progress));
-  const textStyle = group ? TYPE_ROLE.SECTION_HEAD : TYPE_ROLE.GROUP_HEADER;
+  const textStyle = HEADER_TYPE[look].style;
 
   const lead =
     owner !== undefined ? (
@@ -679,7 +696,7 @@ function GroupHeader({
               lineLimit(stacked ? SIDEBAR_HEAD_LINES.ACCESSIBILITY : SIDEBAR_HEAD_LINES.STANDARD),
             ]
           : [
-              font({ textStyle, weight: group ? "bold" : "medium" }),
+              font({ textStyle, weight: HEADER_TYPE[look].weight }),
               foregroundStyle(group ? colors.TEXT : colors.TEXT_MUTED),
             ]
       }
@@ -714,13 +731,12 @@ function GroupHeader({
     accessibilityAddTraits(["isHeader"]),
   ];
 
+  const gaps = HEADER_GAP[sidebar ? SECTION_LOOK.GROUP : look];
+  const leadGap = leadColumn === undefined ? gaps.parts : gaps.lead;
+
   if (stacked && !sidebar) {
     const under =
-      leadColumn !== undefined
-        ? leadWidth + SPACE_OFF_GRID.S2_5
-        : lead === null
-          ? 0
-          : glyphSize + GLYPH_GAP.REGULAR;
+      leadColumn !== undefined ? leadWidth + leadGap : lead === null ? 0 : glyphSize + leadGap;
 
     const endLine = toned !== null || figures !== null || chevronMark !== null || endRoom;
 
@@ -730,7 +746,7 @@ function GroupHeader({
         spacing={SPACE.S1}
         modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }), ...whole]}
       >
-        <HStack spacing={leadColumn === undefined ? GLYPH_GAP.REGULAR : SPACE_OFF_GRID.S2_5}>
+        <HStack spacing={leadGap}>
           {leadColumn === undefined ? (
             lead
           ) : (
@@ -740,7 +756,7 @@ function GroupHeader({
         </HStack>
         {endLine ? (
           <HStack
-            spacing={GLYPH_GAP.REGULAR}
+            spacing={gaps.parts}
             modifiers={[
               padding({ leading: under, trailing: endRoom ? ADD_TARGET.WIDTH : 0 }),
               frame({ minHeight: endRoom ? ADD_TARGET.HEIGHT : 0 }),
@@ -757,8 +773,8 @@ function GroupHeader({
   }
 
   return (
-    <HStack spacing={GLYPH_GAP.REGULAR} modifiers={whole}>
-      <HStack spacing={leadColumn === undefined ? GLYPH_GAP.REGULAR : SPACE_OFF_GRID.S2_5}>
+    <HStack spacing={gaps.parts} modifiers={whole}>
+      <HStack spacing={leadGap}>
         {leadColumn === undefined ? (
           lead
         ) : (
@@ -1137,10 +1153,23 @@ export function ListSection({
     frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" as const }),
   ];
 
+  const plainList = look !== LIST_LOOK.DETAIL && !sidebar;
+
+  const headRow =
+    header === undefined || !plainList || sectionLook !== SECTION_LOOK.HOME ? undefined : (
+      <VStack
+        spacing={0}
+        modifiers={[edges, listRowBackground("clear"), listRowSeparator("hidden")]}
+      >
+        {parted ? <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} /> : null}
+        <HStack modifiers={padded}>{header}</HStack>
+      </VStack>
+    );
+
   const grounded =
-    header === undefined || look === LIST_LOOK.DETAIL || sidebar ? (
+    headRow !== undefined ? undefined : header === undefined || !plainList ? (
       header
-    ) : sectionLook === SECTION_LOOK.GROUP && parted ? (
+    ) : sectionLook !== SECTION_LOOK.CAPTION && parted ? (
       <VStack spacing={0} modifiers={[edges, padding({ top: SPACE_OFF_GRID.S5_5 })]}>
         <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
         <HStack modifiers={padded}>{header}</HStack>
@@ -1163,6 +1192,7 @@ export function ListSection({
         ? {}
         : { footer: <SectionFooter words={footer} tone={footerTone} link={footerLink} /> })}
     >
+      {headRow}
       {folds && folded ? [] : children}
     </Section>
   );

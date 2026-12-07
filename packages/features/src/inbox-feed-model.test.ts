@@ -3,10 +3,13 @@ import { test } from "vitest";
 import { type InboxRow, inboxRowOf } from "./inbox-digest.js";
 import {
   FEED_ENTRY,
+  FEED_HANDLING,
   FEED_NEED,
   FEED_NOTHING_LAID,
+  type FeedManagerThread,
   type FeedNeed,
   type FeedTaskThread,
+  feedEntryHandling,
   feedFresh,
   feedLaidRead,
   feedLay,
@@ -18,6 +21,7 @@ import {
   type InboxItem,
   type InboxMessage,
 } from "./inbox-wire.js";
+import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
 
 const ASKED: FeedNeed = FEED_NEED.ASK;
 
@@ -128,7 +132,10 @@ function message(id: string, at: number, own: boolean): InboxMessage {
     : { id, author: INBOX_MESSAGE_AUTHOR.AGENT, text: "Theirs.", createdAt: at };
 }
 
-function taskThread(thread: readonly InboxMessage[]): FeedTaskThread<undefined, InboxRow> {
+function taskThread(
+  thread: readonly InboxMessage[],
+  settled: Pick<InboxItem, "status" | "closedReason"> = { status: INBOX_STATUS.OPEN },
+): FeedTaskThread<undefined, InboxRow> {
   const updatedAt = Math.max(...thread.map((each) => each.createdAt));
 
   const item: InboxItem = {
@@ -139,7 +146,7 @@ function taskThread(thread: readonly InboxMessage[]): FeedTaskThread<undefined, 
     version: INBOX_WIRE_VERSION,
     title: "A thread",
     needsReply: false,
-    status: INBOX_STATUS.OPEN,
+    ...settled,
     thread,
     postedAt: 1,
     updatedAt,
@@ -181,4 +188,82 @@ test("the replies counted new on a card are those someone else sent since the fe
     feedFresh(taskThread([message("1", 10, false), message("5", 50, true)]), laid, READER),
     undefined,
   );
+});
+
+test.each([
+  { settled: { status: INBOX_STATUS.OPEN }, handling: { handling: FEED_HANDLING.OPEN } },
+  {
+    settled: { status: INBOX_STATUS.ANSWERED },
+    handling: { handling: FEED_HANDLING.HANDLED, settled: "Answered" },
+  },
+  {
+    settled: { status: INBOX_STATUS.CLOSED },
+    handling: { handling: FEED_HANDLING.HANDLED, settled: "Resolved" },
+  },
+  {
+    settled: { status: INBOX_STATUS.CLOSED, closedReason: "Fixed on main" },
+    handling: { handling: FEED_HANDLING.WITHDRAWN, settled: "Withdrawn" },
+  },
+])(
+  "a card whose thread is $settled.status reads as $handling.handling",
+  ({ settled, handling }) => {
+    assert.deepEqual(
+      feedEntryHandling(taskThread([message("1", 10, false)], settled), READER, 100),
+      handling,
+    );
+  },
+);
+
+test("a Manager's card whose asks were answered and resolved reads as answered, whichever came first", () => {
+  const resolved = taskThread([message("1", 10, false)], { status: INBOX_STATUS.CLOSED });
+  const answered = taskThread([message("2", 20, false)], { status: INBOX_STATUS.ANSWERED });
+
+  const manager: FeedManagerThread<undefined, InboxRow> = {
+    kind: FEED_ENTRY.MANAGER_THREAD,
+    key: "manager-thread",
+    activityAt: 20,
+    unread: false,
+    due: false,
+    thread: {
+      agentId: "manager",
+      rootId: "root",
+      rootSeq: 1,
+      latestSeq: 1,
+      replyCount: 0,
+      managerTitle: "Release manager",
+      managerFace: null,
+      lastActivityAt: 20,
+      unread: false,
+      readThrough: null,
+      markedUnread: false,
+      remindAt: null,
+      remindThrough: null,
+      root: {
+        id: "root",
+        agentId: "manager",
+        seq: 1,
+        clientKey: "root",
+        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+        authorUserId: null,
+        authorName: "Release manager",
+        text: "Two asks.",
+        attachments: [],
+        threadRoot: null,
+        broadcast: false,
+        turnId: null,
+        lineId: null,
+        createdAt: 1,
+        editedAt: null,
+      },
+      replies: [],
+      askedEarlier: [],
+    },
+    asks: [resolved, answered],
+    dueAsks: [],
+  };
+
+  assert.deepEqual(feedEntryHandling(manager, READER, 100), {
+    handling: FEED_HANDLING.HANDLED,
+    settled: "Answered",
+  });
 });
