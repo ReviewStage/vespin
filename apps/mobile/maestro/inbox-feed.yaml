@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -96,16 +97,26 @@ env:
     file: subflows/scroll-to.yaml
     env:
       ELEMENT: "Invites and the digest are merged.*"
-- assertVisible: "Cut it now"
-- assertVisible: "Wait for rounding"
-- takeScreenshot: inbox-feed-chips
-- tapOn: "Cut it now"
-- assertVisible: "Send"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: inbox-feed-chip-picked
-- tapOn: "Cut it now"
-- assertNotVisible: "Send"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true'}
+    commands:
+      - assertVisible: "Cut it now"
+      - assertVisible: "Wait for rounding"
+      - takeScreenshot: inbox-feed-chips
+      - tapOn: "Cut it now"
+      - assertVisible: "Send"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: inbox-feed-chip-picked
+      - tapOn: "Cut it now"
+      - assertNotVisible: "Send"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true'}
+    commands:
+      - assertVisible: "Pick one . Cut it now.*"
+      - takeScreenshot: inbox-feed-chips-summary
 - repeat:
     times: 30
     while:
