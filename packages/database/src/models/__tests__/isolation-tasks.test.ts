@@ -904,6 +904,10 @@ it.layer(getTestDB())(
             yield* refused(charles, { kind: TASK_SECTION_WRITE.MOVE, id, position: "a1" }),
             true,
           );
+          assert.equal(
+            (yield* Effect.flip(writeTaskSections(charles, create(workspace, "Mine", id))))._tag,
+            "TaskSectionIdTaken",
+          );
           yield* written(charles, { kind: TASK_SECTION_WRITE.DELETE, id });
           assert.equal((yield* listTaskSections(dean)).sections.length, 1);
         }),
