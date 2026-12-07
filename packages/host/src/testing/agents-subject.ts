@@ -727,6 +727,12 @@ function fakeService() {
 
         return { messages: SAID.messages, before: "3" };
       }),
+    chatPin: (agentId, messageId, request) =>
+      Effect.sync(() => {
+        asked.push(`chatPin:${agentId}:${messageId}:${request.pinned}`);
+
+        return { changed: true };
+      }),
     chatReact: (agentId, messageId, request) =>
       Effect.sync(() => {
         asked.push(`chatReact:${agentId}:${messageId}:${request.kind}:${request.reacted}`);

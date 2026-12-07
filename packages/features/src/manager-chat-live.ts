@@ -423,7 +423,7 @@ export function managerChatPinsOf(
 ): readonly ManagerChatLiveMessage[] {
   return rows.messages
     .map(managerChatMessageOf)
-    .filter((message) => message.pinnedAt !== undefined && message.pinnedAt !== null)
+    .filter(isChatPinned)
     .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || b.seq - a.seq);
 }
 
@@ -606,6 +606,34 @@ export function withReactionPress<Message extends ManagerChatLiveMessage>(
   const reactions = withReaction(held, kind, reacted, emoji);
 
   return reactions === held ? messages : messages.with(at, { ...message, reactions });
+}
+
+export interface ManagerChatPinPress {
+  readonly messageId: string;
+  readonly pinned: boolean;
+  readonly pinnedAt: number;
+  readonly pinnedByName: string | null;
+}
+
+export function isChatPinned(message: Pick<ManagerChatLiveMessage, "pinnedAt">): boolean {
+  return message.pinnedAt !== undefined && message.pinnedAt !== null;
+}
+
+export function withPinPress<Message extends ManagerChatLiveMessage>(
+  messages: readonly Message[],
+  { messageId, pinned, pinnedAt, pinnedByName }: ManagerChatPinPress,
+): readonly Message[] {
+  const at = messages.findIndex((message) => message.id === messageId);
+  const message = messages[at];
+
+  if (message === undefined || isChatPinned(message) === pinned) return messages;
+
+  return messages.with(
+    at,
+    pinned
+      ? { ...message, pinnedAt, pinnedByName }
+      : { ...message, pinnedAt: null, pinnedByName: null },
+  );
 }
 
 export interface ManagerChatEditPress {

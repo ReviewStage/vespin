@@ -67,6 +67,7 @@ import {
 import { machineAskAnswerRequestSchema } from "./machine-ask-wire.js";
 import {
   managerChatEditRequestSchema,
+  managerChatPinRequestSchema,
   managerChatReactRequestSchema,
 } from "./manager-chat-live.js";
 import {
@@ -700,7 +701,16 @@ export const managerChatReactAnswerViewSchema = answerView(messagesContract.chat
 
 export type ManagerChatReactAnswerView = typeof managerChatReactAnswerViewSchema.Type;
 
-const managerChatPinAnswerViewSchema = answerView(messagesContract.chatPin);
+export const managerChatPinParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+  ...managerChatPinRequestSchema.fields,
+  pinnedByName: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type ManagerChatPinParams = typeof managerChatPinParamsSchema.Type;
+
+export const managerChatPinAnswerViewSchema = answerView(messagesContract.chatPin);
 
 export type ManagerChatPinAnswerView = typeof managerChatPinAnswerViewSchema.Type;
 
