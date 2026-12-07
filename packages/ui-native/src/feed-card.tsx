@@ -54,6 +54,8 @@ import {
   type ListScopes,
   ScopeControl,
 } from "./button.js";
+import { rowsHoldingField } from "./feed-card-model.js";
+import { FieldRowContext } from "./field-row.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
@@ -202,6 +204,25 @@ function feedRows<Entry>(
   ]);
 }
 
+function heldAfter(was: string | undefined, key: string, holds: boolean): string | undefined {
+  if (holds) return key;
+
+  return was === key ? undefined : was;
+}
+
+function useRowsHoldingField<Row extends { readonly key: string }>(
+  next: readonly Row[],
+  holding: string | undefined,
+): readonly Row[] {
+  const [drawn, setDrawn] = useState({ next, holding, rows: next });
+
+  if (drawn.next === next && drawn.holding === holding) return drawn.rows;
+  const rows = rowsHoldingField(drawn.rows, next, holding);
+  setDrawn({ next, holding, rows });
+
+  return rows;
+}
+
 function FeedSectionHead<Entry>({ section }: { readonly section: FeedListSection<Entry> }) {
   const colors = useColors();
   const quiet = section.entries.length === 0 ? section.quiet : undefined;
@@ -252,7 +273,15 @@ export function FeedList<Entry>({
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
 }) {
   const colors = useColors();
-  const rows = useMemo(() => feedRows(sections, keyOf), [sections, keyOf]);
+  const listed = useMemo(() => feedRows(sections, keyOf), [sections, keyOf]);
+  const [holding, setHolding] = useState<string | undefined>(undefined);
+  const rows = useRowsHoldingField(listed, holding);
+
+  const holdFor = useCallback(
+    (key: string) => (holds: boolean) => setHolding((was) => heldAfter(was, key, holds)),
+    [],
+  );
+
   const rowKeys = useMemo(() => rows.map(feedRowKey), [rows]);
 
   const keys = useMemo(
@@ -282,17 +311,19 @@ export function FeedList<Entry>({
 
       return (
         <RecycledRow value={key}>
-          {onAtEnd !== undefined && key === lastKey ? (
-            <RunEnd key={key} onAtEnd={onAtEnd}>
-              {drawn}
-            </RunEnd>
-          ) : (
-            drawn
-          )}
+          <FieldRowContext value={holdFor(key)}>
+            {onAtEnd !== undefined && key === lastKey ? (
+              <RunEnd key={key} onAtEnd={onAtEnd}>
+                {drawn}
+              </RunEnd>
+            ) : (
+              drawn
+            )}
+          </FieldRowContext>
         </RecycledRow>
       );
     },
-    [card, swipesOf, onAtEnd, lastKey],
+    [card, swipesOf, onAtEnd, lastKey, holdFor],
   );
 
   return (
