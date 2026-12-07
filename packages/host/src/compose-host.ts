@@ -34,6 +34,7 @@ import {
   computerUseAppsOf,
   computerUseAppsStored,
   computerUseAppsWith,
+  NO_EXPERIMENTS,
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { entityPool } from "@repo/sync";
@@ -105,6 +106,7 @@ import { heldPoolRows } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
+import { syncSwitches } from "./sync-switches.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
@@ -364,13 +366,15 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const memoryWords = keptWordsInMemory();
     const keptWords = local?.words ?? heardWords(() => memoryWords);
 
+    const switches = syncSwitches();
+
     const pool = yield* entityPool(
       kernel.runMode.requiresAccount
         ? {
             mintKey: kernel.createId,
             replayRefused: Effect.sync(() => offlineRefused.raise()),
             holder: accountId,
-            store: local?.store,
+            store: local === undefined ? undefined : switches.kept(local.store),
           }
         : undefined,
     );
@@ -427,6 +431,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         recordProductEvent: settings.recordProductEvent,
         held,
         keptPageVersions: held,
+        syncs: switches.on,
         client: new HostedTaskClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -745,6 +750,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       const signedInId = account.signedIn() ? accountId() : undefined;
 
       if (signedInId === undefined || local === undefined) return;
+      const chosen = yield* Effect.orElseSucceed(settings.store.snapshot(), () => undefined);
+      switches.opened(chosen?.experiments ?? NO_EXPERIMENTS);
       const waiting = yield* local.open(signedInId, agents.refused);
       yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable]);
     });

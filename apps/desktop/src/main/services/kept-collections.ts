@@ -2,6 +2,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { DESKTOP_COLLECTIONS_BUDGET_BYTES, keptCollectionsOver } from "@repo/host/kept-sqlite";
 import { portedSqlitePrimitives } from "@repo/host/kept-sqlite-remote";
 import type { KeptCollectionsDriver } from "@repo/host/local-database";
+import { switchedKind } from "@repo/host/sync-switches";
 import { utilityProcessSpawn } from "./utility-process-spawn";
 
 const ENTRY = "kept-collections.js";
@@ -18,6 +19,6 @@ export function keptCollectionsInUtilityProcess(resourceDirectory: string): Kept
         ),
         DESKTOP_COLLECTIONS_BUDGET_BYTES,
       ),
-    stores: () => false,
+    stores: switchedKind,
   };
 }

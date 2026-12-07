@@ -6,6 +6,7 @@ export const EXPERIMENT = {
   TURN_CHANGES: "turn-changes",
   REPLY_BUTTONS: "reply-buttons",
   CURSOR: "cursor",
+  SYNC_TASKS: "sync-tasks",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
@@ -60,6 +61,15 @@ export interface ExperimentEntry {
 }
 
 export const EXPERIMENTS = [
+  {
+    key: EXPERIMENT.SYNC_TASKS,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
+    listed: false,
+    name: "Tasks from this device",
+    detail: "Open a task's description from what this device keeps, refreshed as it changes.",
+    owner: "Charles",
+    since: "2026-12-07",
+  },
   {
     key: EXPERIMENT.CURSOR,
     scope: EXPERIMENT_SCOPE.ACCOUNT,

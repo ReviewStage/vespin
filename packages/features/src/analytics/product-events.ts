@@ -363,6 +363,7 @@ export const PRODUCT_EXPERIMENT = {
   INSTANT_SURFACES: "instant-surfaces",
   UNIFIED_SURFACES: "unified-surfaces",
   CUSTOM_MCP_SERVERS: "custom-mcp-servers",
+  SYNC_TASKS: "sync-tasks",
   MANAGER_ACTS_FOR_ASKER: "manager-acts-for-asker",
   STARTER_TASKS: "starter-tasks",
 } as const;
