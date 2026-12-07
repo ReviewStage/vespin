@@ -911,7 +911,7 @@ export function heldManagerChats(
         Effect.gen(function* () {
           const answer = yield* pin(params);
 
-          if ("failure" in answer) return answer;
+          if ("failure" in answer || !answer.changed) return answer;
 
           const press = {
             messageId: params.messageId,

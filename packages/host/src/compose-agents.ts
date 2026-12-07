@@ -1863,7 +1863,7 @@ function composed(
             }),
           ),
       declaredWrite(dependencies.pool, chatPinned),
-      (answer) => !("failure" in answer),
+      (answer) => !("failure" in answer) && answer.changed,
       { failure: AGENT_CALL_FAILURE.UNANSWERED },
     ),
   };

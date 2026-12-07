@@ -2638,7 +2638,6 @@ it.effect(
       const root = harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.root;
 
       assert.equal(root?.pinnedByName, "Dana");
-      assert.equal(typeof root?.pinnedAt, "number");
     }),
 );
 

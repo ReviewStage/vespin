@@ -1,4 +1,3 @@
-import { LIVE_READ } from "@repo/features/live-wire";
 import {
   isChatPinned,
   type ManagerChatLiveMessage,
@@ -6,10 +5,8 @@ import {
   withPinPress,
 } from "@repo/features/manager-chat-live";
 import { CHAT_PIN_WORDS } from "@repo/features/manager-chat-view";
-import { threadsWithMessages } from "@repo/features/manager-threads-live";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import { STATUS_TONE } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -19,54 +16,9 @@ import type { MenuAction } from "../desktop/action-menu.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { showToast } from "../toast.js";
 import { drawAhead } from "../use-app-state.js";
+import { withChatMessagesDrawn } from "./manager-chat-drawn.js";
 
 export type ChatPin = (messageId: string, pinned: boolean) => void;
-
-function withChatPinned(
-  state: AppStateSnapshot,
-  agentId: string,
-  press: ManagerChatPinPress,
-): AppStateSnapshot {
-  const chats = state[LIVE_READ.MANAGER_CHAT];
-  const held = chats[agentId];
-  const chat = held?.rows;
-
-  if (held === undefined || chat === undefined) return state;
-  const messages = withPinPress(chat.messages, press);
-
-  if (messages === chat.messages) return state;
-
-  return {
-    ...state,
-    [LIVE_READ.MANAGER_CHAT]: { ...chats, [agentId]: { ...held, rows: { ...chat, messages } } },
-  };
-}
-
-function withThreadsPinned(
-  state: AppStateSnapshot,
-  agentId: string,
-  press: ManagerChatPinPress,
-): AppStateSnapshot {
-  const held = state[LIVE_READ.MANAGER_THREADS];
-  let changed = false;
-
-  const drawn = Object.fromEntries(
-    Object.entries(held).map(([account, read]) => {
-      const page = read.rows;
-
-      if (page === undefined) return [account, read];
-
-      const laid = threadsWithMessages(page, agentId, (messages) => withPinPress(messages, press));
-
-      if (laid === page) return [account, read];
-      changed = true;
-
-      return [account, { ...read, rows: laid }];
-    }),
-  );
-
-  return changed ? { ...state, [LIVE_READ.MANAGER_THREADS]: drawn } : state;
-}
 
 function useOwnName(): string | undefined {
   const { members, readerId } = useMemberDirectory();
@@ -92,7 +44,8 @@ export function useChatPin(agentId: string): ChatPin {
 
       drawAhead(
         client,
-        (state) => withThreadsPinned(withChatPinned(state, agentId, press), agentId, press),
+        (state) =>
+          withChatMessagesDrawn(state, agentId, (messages) => withPinPress(messages, press)),
         settled,
       );
 

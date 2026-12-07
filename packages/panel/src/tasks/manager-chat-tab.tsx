@@ -448,6 +448,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
         {(body) => (
           <ChannelMessage
             messageId={message.id}
+            pinned={chatPinnedWords(message)}
             avatar={avatar}
             name={name}
             at={sentTime(message.createdAt)}

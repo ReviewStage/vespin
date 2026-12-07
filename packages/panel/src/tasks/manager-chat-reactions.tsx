@@ -1,5 +1,4 @@
 import type { EmojiGroup } from "@repo/features/emoji-model";
-import { LIVE_READ } from "@repo/features/live-wire";
 import {
   MANAGER_CHAT_REACTION,
   type ManagerChatLiveMessage,
@@ -21,11 +20,9 @@ import {
   MANAGER_CHAT_REACTION_FACES,
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace } from "@repo/features/manager-face";
-import { threadsWithMessages } from "@repo/features/manager-threads-live";
 import { FAILURE_SURFACE, failureAboutOf } from "@repo/features/shown-failure";
 import { slackEmojiIndex } from "@repo/features/slack-emoji";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
   BUTTON_SIZE,
   HeldMessageAction,
@@ -58,6 +55,7 @@ import { useMemberDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { showToast } from "../toast.js";
 import { drawAhead } from "../use-app-state.js";
+import { withChatMessagesDrawn } from "./manager-chat-drawn.js";
 
 const OFFERED: readonly ManagerChatReaction[] = Object.values(MANAGER_CHAT_REACTION);
 
@@ -74,54 +72,6 @@ const slackEmojiQuery = queryOptions({
   retry: false,
 });
 
-function withChatPress(
-  state: AppStateSnapshot,
-  agentId: string,
-  press: ManagerChatReactionPress,
-): AppStateSnapshot {
-  const chats = state[LIVE_READ.MANAGER_CHAT];
-  const held = chats[agentId];
-  const chat = held?.rows;
-
-  if (held === undefined || chat === undefined) return state;
-  const messages = withReactionPress(chat.messages, press);
-
-  if (messages === chat.messages) return state;
-
-  return {
-    ...state,
-    [LIVE_READ.MANAGER_CHAT]: { ...chats, [agentId]: { ...held, rows: { ...chat, messages } } },
-  };
-}
-
-function withThreadsPress(
-  state: AppStateSnapshot,
-  agentId: string,
-  press: ManagerChatReactionPress,
-): AppStateSnapshot {
-  const held = state[LIVE_READ.MANAGER_THREADS];
-  let changed = false;
-
-  const drawn = Object.fromEntries(
-    Object.entries(held).map(([account, read]) => {
-      const page = read.rows;
-
-      if (page === undefined) return [account, read];
-
-      const laid = threadsWithMessages(page, agentId, (messages) =>
-        withReactionPress(messages, press),
-      );
-
-      if (laid === page) return [account, read];
-      changed = true;
-
-      return [account, { ...read, rows: laid }];
-    }),
-  );
-
-  return changed ? { ...state, [LIVE_READ.MANAGER_THREADS]: drawn } : state;
-}
-
 function reactedTo(message: ManagerChatLiveMessage, kind: string): boolean {
   return message.reactions?.some((each) => each.kind === kind && each.reacted) ?? false;
 }
@@ -135,7 +85,8 @@ export function useChatReact(agentId: string): ChatReact {
       const { promise: settled, resolve } = Promise.withResolvers<void>();
       drawAhead(
         client,
-        (state) => withThreadsPress(withChatPress(state, agentId, press), agentId, press),
+        (state) =>
+          withChatMessagesDrawn(state, agentId, (messages) => withReactionPress(messages, press)),
         settled,
       );
       const { emoji, ...reaction } = press;
