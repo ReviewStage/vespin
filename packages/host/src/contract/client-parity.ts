@@ -62,6 +62,9 @@ const WEB = {
 } as const;
 
 const IOS = {
+  CHAT_PIN: notYet(
+    "Pinning a Manager's chat message is offered on the desktop and the web first; iOS follows as its own task",
+  ),
   CUSTOM_MCP_SERVERS: notYet(
     "Members add their own MCP servers from the desktop's and the web's Settings for now",
   ),
@@ -300,6 +303,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_MESSAGE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_SEND]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_REACT]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_CHAT_PIN]: panel(IOS.CHAT_PIN),
   [PORT_ACT_KIND.AGENTS_CHAT_EDIT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHOOSE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_RENAME]: EVERYWHERE,

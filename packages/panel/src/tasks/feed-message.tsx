@@ -16,6 +16,7 @@ import {
   type SettledSaid,
 } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { chatPinnedWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { AskEventLines, ChannelMessage, TIME_LOOK, Time } from "@repo/ui";
@@ -121,6 +122,7 @@ export function FeedMessage({
   reminded = false,
   remindedAt,
   onRemoveReminder,
+  pinned,
   actions,
   under,
   settled,
@@ -135,6 +137,7 @@ export function FeedMessage({
   reminded?: boolean | undefined;
   remindedAt?: number | undefined;
   onRemoveReminder?: (() => void) | undefined;
+  pinned?: string | undefined;
   actions: ChatMessageActions;
   under?: ReactNode;
   children: ReactNode;
@@ -159,6 +162,7 @@ export function FeedMessage({
         reminded={reminded}
         remindedAt={remindedAt}
         onRemoveReminder={onRemoveReminder}
+        pinned={pinned}
       >
         {children}
       </ChannelMessage>
@@ -417,6 +421,7 @@ export function ChatThreadMessage({
           reminded={reminded}
           remindedAt={remindedAt}
           onRemoveReminder={onRemoveReminder}
+          pinned={chatPinnedWords(message)}
           actions={actions}
           under={under}
         >

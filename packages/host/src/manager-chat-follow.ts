@@ -6,6 +6,8 @@ import {
   agentChatSendAnswerViewSchema,
   type ManagerChatEditAnswerView,
   type ManagerChatEditParams,
+  type ManagerChatPinAnswerView,
+  type ManagerChatPinParams,
   type ManagerChatReactAnswerView,
   type ManagerChatReactParams,
   type ManagerChatRefusal,
@@ -30,6 +32,7 @@ import {
   managerChatThreadPageOf,
   managerChatThreadViewSchema,
   withEditPress,
+  withPinPress,
   withReactionPress,
 } from "@repo/features/manager-chat-live";
 import { agentGoneFacts } from "@repo/features/shown-agent-read";
@@ -109,6 +112,8 @@ type ChatReact = (params: ManagerChatReactParams) => Effect.Effect<ManagerChatRe
 
 type ChatEdit = (params: ManagerChatEditParams) => Effect.Effect<ManagerChatEditAnswerView>;
 
+type ChatPin = (params: ManagerChatPinParams) => Effect.Effect<ManagerChatPinAnswerView>;
+
 export type HeldManagerChats = HeldSlice<string> &
   HeldRows<string, AppManagerChat> & {
     readonly threads: HeldSlice<ManagerChatThreadKey> & {
@@ -121,6 +126,7 @@ export type HeldManagerChats = HeldSlice<string> &
     readonly sending: (send: ChatSend) => ChatSend;
     readonly unsend: (params: ManagerChatUnsendParams) => Effect.Effect<void>;
     readonly reacting: (react: ChatReact) => ChatReact;
+    readonly pinning: (pin: ChatPin) => ChatPin;
     readonly editing: (edit: ChatEdit) => ChatEdit;
     readonly keptSends: () => readonly unknown[];
     readonly sendsMoved: Stream.Stream<void>;
@@ -899,6 +905,32 @@ export function heldManagerChats(
           return answer;
         });
 
+    const pinning =
+      (pin: ChatPin): ChatPin =>
+      (params) =>
+        Effect.gen(function* () {
+          const answer = yield* pin(params);
+
+          if ("failure" in answer) return answer;
+
+          const press = {
+            messageId: params.messageId,
+            pinned: params.pinned,
+            pinnedAt: yield* Clock.currentTimeMillis,
+            pinnedByName: params.pinnedByName ?? null,
+          };
+
+          const chat = slice.rowsOf(params.agentId);
+
+          if (chat !== undefined) {
+            slice.lay(params.agentId, { ...chat, messages: withPinPress(chat.messages, press) });
+          }
+
+          threadsLaid(params.agentId, (messages) => withPinPress(messages, press));
+
+          return answer;
+        });
+
     const editing =
       (edit: ChatEdit): ChatEdit =>
       (params) =>
@@ -969,6 +1001,7 @@ export function heldManagerChats(
       sending,
       unsend,
       reacting,
+      pinning,
       editing,
       keptSends,
       sendsMoved: Stream.fromPubSub(moves),

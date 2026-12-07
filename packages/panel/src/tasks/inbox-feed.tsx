@@ -235,6 +235,7 @@ import {
   ManagerAsksProvider,
   useMessageResolve,
 } from "./manager-chat-ask.js";
+import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import { ManagerThreadBox, ManagerThreadTab, type ThreadOpening } from "./manager-chat-tab.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
@@ -1457,6 +1458,7 @@ function ThreadMessageLine({
   models,
   readerId,
   react,
+  pin,
   onOpenManager,
   onView,
   onMarkUnread,
@@ -1473,6 +1475,7 @@ function ThreadMessageLine({
   models: AgentsControl["models"];
   readerId: string | undefined;
   react: ChatReact;
+  pin: ChatPin;
   onOpenManager: () => void;
   onView: () => void;
   onMarkUnread: () => void;
@@ -1489,6 +1492,7 @@ function ThreadMessageLine({
   const actions = useChatMessageActions({
     message,
     react,
+    pin,
     onThread: onView,
     link: { kind: LINK_DESTINATION.MESSAGE, agentId: thread.agentId, messageId: message.id },
     onMarkUnread,
@@ -1703,6 +1707,7 @@ function ManagerThreadCard({
   const scope = useRef<HTMLDivElement>(null);
   const pictures = useAgentPictureDoor(thread.agentId);
   const react = useChatReact(thread.agentId);
+  const pin = useChatPin(thread.agentId);
 
   const drafted: ItemDrafted =
     asks === undefined ? undefined : (item) => holdsDraft(asks.inbox.draftOf(item));
@@ -1795,6 +1800,7 @@ function ManagerThreadCard({
       models={agents.models}
       readerId={readerId}
       react={react}
+      pin={pin}
       onOpenManager={openManager}
       onView={viewThread}
       onMarkUnread={() => markUnreadFrom(message)}

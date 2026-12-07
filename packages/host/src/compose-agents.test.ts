@@ -2609,6 +2609,40 @@ it.effect(
 );
 
 it.effect(
+  "a pin stands on its Inbox feed thread, named for its pinner, over a page the feed's read answered while the service took it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ agentListed: () => AGENT });
+      harness.live.managerThreads.set(threadsRows([[101, 101]]));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+      const taking = yield* Deferred.make<{ readonly changed: boolean }>();
+      vi.spyOn(harness.client, "chatPin").mockReturnValue(Deferred.await(taking));
+
+      const pinning = yield* Effect.forkChild(
+        harness.acts.AGENTS_CHAT_PIN({
+          agentId: AGENT_ID,
+          messageId: "root-101",
+          pinned: true,
+          pinnedByName: "Dana",
+        }),
+      );
+
+      yield* settled;
+      harness.live.managerThreads.set(threadsRows([[101, 101]]));
+      yield* nextPoll;
+      yield* Deferred.succeed(taking, { changed: true });
+      yield* Fiber.join(pinning);
+
+      const root = harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.root;
+
+      assert.equal(root?.pinnedByName, "Dana");
+      assert.equal(typeof root?.pinnedAt, "number");
+    }),
+);
+
+it.effect(
   "a thread's mark stands over a page the service answered before taking it, and is taken back where the service refuses it",
   () =>
     Effect.gen(function* () {

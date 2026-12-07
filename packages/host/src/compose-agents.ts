@@ -52,6 +52,8 @@ import {
   agentStartParamsSchema,
   agentTurnChangesAnswerViewSchema,
   type ManagerChatEditParams,
+  type ManagerChatPinAnswerView,
+  type ManagerChatPinParams,
   type ManagerChatReactAnswerView,
   type ManagerChatReactParams,
   type ReplyButtonPressParams,
@@ -102,6 +104,7 @@ import {
   MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
   MANAGER_CHAT_THREAD_READ,
+  withPinPress,
   withReactionPress,
 } from "@repo/features/manager-chat-live";
 import { MANAGER_THREADS_READ, threadsWithMessages } from "@repo/features/manager-threads-live";
@@ -360,6 +363,7 @@ export type AgentClient = Pick<
   | "messagesBefore"
   | "message"
   | "chatReact"
+  | "chatPin"
   | "chatEdit"
   | "chatSend"
   | "choose"
@@ -1715,6 +1719,10 @@ function composed(
       asked(client.chatReact(agentId, messageId, { kind, reacted })),
   );
 
+  const chatPinned = queues.inTurn(({ agentId, messageId, pinned }: ManagerChatPinParams) =>
+    asked(client.chatPin(agentId, messageId, { pinned })),
+  );
+
   const chatEdited = queues.inTurn(({ agentId, messageId, ...request }: ManagerChatEditParams) =>
     asked(client.chatEdit(agentId, messageId, request)),
   );
@@ -1839,6 +1847,22 @@ function composed(
         (page) =>
           threadsWithMessages(page, agentId, (messages) => withReactionPress(messages, press)),
       declaredWrite(dependencies.pool, chatReacted),
+      (answer) => !("failure" in answer),
+      { failure: AGENT_CALL_FAILURE.UNANSWERED },
+    ),
+    pinned: threadWrite<ManagerChatPinParams, ManagerChatPinAnswerView>(
+      ({ messageId }) => messageId,
+      ({ agentId, messageId, pinned, pinnedByName }) =>
+        (page) =>
+          threadsWithMessages(page, agentId, (messages) =>
+            withPinPress(messages, {
+              messageId,
+              pinned,
+              pinnedAt: kernel.now(),
+              pinnedByName: pinnedByName ?? null,
+            }),
+          ),
+      declaredWrite(dependencies.pool, chatPinned),
       (answer) => !("failure" in answer),
       { failure: AGENT_CALL_FAILURE.UNANSWERED },
     ),
@@ -2152,6 +2176,7 @@ function composed(
     AGENTS_CHAT_SEND: managerChats.sending(declaredWrite(dependencies.pool, chatSent)),
     AGENTS_CHAT_UNSEND: managerChats.unsend,
     AGENTS_CHAT_REACT: managerChats.reacting(threadWritten.reacted),
+    AGENTS_CHAT_PIN: managerChats.pinning(threadWritten.pinned),
     AGENTS_CHAT_EDIT: managerChats.editing(declaredWrite(dependencies.pool, chatEdited)),
     AGENTS_CHOOSE: declaredWrite(dependencies.pool, chosen),
     AGENTS_RENAME: declaredWrite(dependencies.pool, renamed),

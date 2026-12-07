@@ -78,6 +78,7 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
       if (
         staged !== undefined &&
         (kind === ACT_KIND.AGENTS_CHAT_REACT ||
+          kind === ACT_KIND.AGENTS_CHAT_PIN ||
           kind === ACT_KIND.AGENTS_CHAT_EDIT ||
           kind === ACT_KIND.AGENTS_INBOX_OLDER_PAGE ||
           kind === ACT_KIND.AGENTS_INBOX_SEARCH)
