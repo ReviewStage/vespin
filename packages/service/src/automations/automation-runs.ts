@@ -19,7 +19,8 @@ import { createTaskOnce, readTask } from "@repo/database/models/task-store";
 import { automationLineMetadata, storeWriter } from "@repo/database/models/writer";
 import type { StoredAutomationOrigin } from "@repo/database/schemas/agent";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { AGENT_BOUNDS } from "@repo/features/agent-wire";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { AGENT_BOUNDS, AGENT_KIND, type AgentKind } from "@repo/features/agent-wire";
 import {
   AUTOMATION_FIRING,
   AUTOMATION_RUN_REASON,
@@ -236,11 +237,17 @@ function automationStart(
   automation: Automation,
   run: ActedRun,
   access: GitHubAccess,
+  kind: AgentKind,
 ): AutomationStart {
+  const unwatched =
+    kind === AGENT_KIND.MANAGER
+      ? `say what needs a member in your chat with \`${AGENT_TOOL.SEND_TO_USER}\``
+      : "decide on your own, and post a thread only for what needs the developer";
+
   const lines = [
     automation.action.prompt,
     "---",
-    `${PRODUCT_NAME} started this run for the automation "${automation.name}" because ${firingSentence(automation, run)}. No one is watching it as it runs: decide on your own, and post a thread only for what needs the developer.`,
+    `${PRODUCT_NAME} started this run for the automation "${automation.name}" because ${firingSentence(automation, run)}. No one is watching it as it runs: ${unwatched}.`,
     ...githubEventLines(run, access),
     ...missingEventLines(automation, run),
   ];
@@ -358,7 +365,7 @@ const steerClaimed = Effect.fnUntraced(function* (
       automation.userId,
       found.value,
       {
-        text: automationStart(automation, run, found.value.githubAccess).prompt,
+        text: automationStart(automation, run, found.value.githubAccess, found.value.kind).prompt,
         serverWords: automation.action.prompt,
         clientKey: run.id,
         sender: {
@@ -536,7 +543,7 @@ const startRunAgent = Effect.fnUntraced(function* (
 
   if (repository === undefined)
     return yield* failedRun(run, AUTOMATION_RUN_REASON.REPOSITORY_CHANGED);
-  const handed = automationStart(automation, run, GITHUB_ACCESS.APP);
+  const handed = automationStart(automation, run, GITHUB_ACCESS.APP, AGENT_KIND.CODER);
   const taskId = yield* runTaskOf(automation, run, repository, Option.isSome(adopting));
 
   if (Option.isNone(taskId)) return yield* failedRun(run, AUTOMATION_RUN_REASON.CREATOR_LEFT);
