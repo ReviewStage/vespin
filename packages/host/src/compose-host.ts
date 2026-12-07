@@ -62,6 +62,7 @@ import { composeThisMacHost } from "./compose-this-mac-host.js";
 import { composeWorkspaces } from "./compose-workspaces.js";
 import type { Composer, DuplicateGatewayMethod, DuplicateHostAct } from "./composer.js";
 import type { ComputerUseHelperSeam } from "./computer-use-helper.js";
+import { POOL_FOLLOWS } from "./contract/index.js";
 import { DrawsGaps, ReadsThreadsApart } from "./draws-gaps.js";
 import { mergedActs, mergedMethods } from "./effect/composer.js";
 import { type HostAssembly, HostAssemblyTag, hostDrain } from "./effect/host.js";
@@ -80,7 +81,7 @@ import {
   type ThisMacHostSeam,
 } from "./effect/seams.js";
 import { GATE_STEP, type GateStep, GateWatch } from "./gate-watch.js";
-import { ActRefused, type HostActTable } from "./host-acts.js";
+import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import {
   HOST_CONCERN,
   HOST_PLATFORM_CONCERN,
@@ -100,6 +101,7 @@ import { LocalStoreBackend, type LocalStoreBackendSeam, localCopy } from "./loca
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
+import { heldPoolRows } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
@@ -374,6 +376,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     );
 
     const held = local?.held;
+
+    const poolRows = yield* heldPoolRows({
+      pool,
+      gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
+      tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_ROWS_FOLLOW),
+    });
 
     const integrations = yield* served(
       composeIntegrations({
@@ -759,6 +767,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         yield* account.refreshAccess;
         yield* passed(GATE_STEP.ACCESS);
         yield* openLocal;
+        yield* poolRows.open;
         yield* passed(GATE_STEP.LOCAL);
 
         if (local?.keepsCollections === true) yield* agents.openInbox;
@@ -785,6 +794,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const closeCapabilities = Effect.gen(function* () {
       yield* account.forgetAccess;
       yield* forgetEntities;
+      yield* poolRows.end;
       yield* workspaces.reset;
       yield* tasks.reset;
       yield* agents.reset;
@@ -854,6 +864,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       bootstrapMethods,
     ]);
 
+    const poolActs: HostActTable<typeof POOL_FOLLOWS> = {
+      POOL_ROWS_FOLLOW: { hold: poolRows.hold },
+    };
+
     const acts: HostActTable = yield* mergedActs([
       account.acts,
       agents.acts,
@@ -867,6 +881,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       portForwards.acts,
       tasks.acts,
       workspaces.acts,
+      poolActs,
     ]);
 
     const service = createGatewayService({ nodes: kernel.nodes, methods });

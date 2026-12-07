@@ -48,6 +48,7 @@ import {
   CHAT_RUN_ALONE,
   type ChatRunPlace,
   chatMessageLanding,
+  chatPinnedWords,
   type ManagerChatLine,
   managerChatView,
   managerWorkingLine,
@@ -181,6 +182,7 @@ import {
 } from "./manager-chat-ask.js";
 import { type ChatEdit, ChatEditField, useChatEdit } from "./manager-chat-edit.js";
 import { useManagerChatLooks, useManagerThreadLooks } from "./manager-chat-looks.js";
+import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import {
   THREAD_WORDS,
@@ -220,6 +222,7 @@ interface ChatDoors {
   readonly delegation: DelegationDoors;
   readonly thread?: ChatThreadDoors | undefined;
   readonly react: ChatReact;
+  readonly pin: ChatPin;
   readonly edit: ChatEdit;
   readonly markUnread?: ((message: ManagerChatLiveMessage) => void) | undefined;
   readonly reminders: ChatReminders;
@@ -357,6 +360,7 @@ function ManagerMessage({
   const actions = useChatMessageActions({
     message,
     react: doors.react,
+    pin: doors.pin,
     onThread: thread.onOpen,
     link,
     onMarkUnread,
@@ -383,6 +387,7 @@ function ManagerMessage({
             mark={slackMarkOf(message)}
             continues={!place.opens}
             settled={chatLineSettled(line)}
+            pinned={chatPinnedWords(message)}
             open={thread.open}
             reminded={reminded}
             remindedAt={remindedAt}
@@ -443,6 +448,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
         {(body) => (
           <ChannelMessage
             messageId={message.id}
+            pinned={chatPinnedWords(message)}
             avatar={avatar}
             name={name}
             at={sentTime(message.createdAt)}
@@ -503,6 +509,7 @@ function PersonMessageRow({
   const actions = useChatMessageActions({
     message,
     react: doors.react,
+    pin: doors.pin,
     onThread: thread.onOpen,
     link: chatMessagePlace(doors, message.id),
     onEdit: own ? () => edit.onOpen(message.id) : undefined,
@@ -521,6 +528,7 @@ function PersonMessageRow({
         mark={slackMarkOf(message)}
         continues={!place.opens}
         settled={chatLineSettled(line)}
+        pinned={chatPinnedWords(message)}
         open={thread.open}
         reminded={reminded}
         remindedAt={remindedAt}
@@ -1168,6 +1176,7 @@ function useManagerChatBox({
   );
 
   const react = useChatReact(agent.id);
+  const pin = useChatPin(agent.id);
 
   const editBox = useMemo(
     () => ({ agentId: agent.id, keywords: control.keywords, skills: control.readSkills }),
@@ -1184,10 +1193,11 @@ function useManagerChatBox({
       readerId: control.me,
       delegation,
       react,
+      pin,
       edit,
       reminders,
     }),
-    [agent.id, manager, control.me, delegation, react, edit, reminders],
+    [agent.id, manager, control.me, delegation, react, pin, edit, reminders],
   );
 
   const workOf = (line: ManagerChatLine): ReactNode | null =>

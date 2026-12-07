@@ -7,6 +7,7 @@ import {
   repliesWords,
 } from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
+import { GLYPH } from "../../icons/glyph-registry.js";
 import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { ReplayUnmask } from "../../session-replay-marks.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
@@ -42,6 +43,15 @@ function ContinuedGutter({
   );
 }
 
+function PinnedLine({ words }: { words: string }): React.JSX.Element {
+  return (
+    <span className="ui-channel-message-pinned flex min-w-0 items-center gap-icon-gap-compact text-caption text-muted-foreground [&_svg]:size-ui-12 [&_svg]:flex-none">
+      <GLYPH.PIN aria-hidden="true" />
+      <OneLine>{words}</OneLine>
+    </span>
+  );
+}
+
 export function ChannelMessage({
   avatar,
   name,
@@ -61,6 +71,7 @@ export function ChannelMessage({
   remindedAt,
   onRemoveReminder,
   settled,
+  pinned,
   children,
 }: {
   avatar: ReactNode;
@@ -81,6 +92,7 @@ export function ChannelMessage({
   remindedAt?: number | undefined;
   onRemoveReminder?: (() => void) | undefined;
   settled?: SettledSaid | undefined;
+  pinned?: string | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const joined = continues && settled === undefined;
@@ -94,6 +106,7 @@ export function ChannelMessage({
       data-reminded={reminded ? "" : undefined}
       data-held={held ? "" : undefined}
       data-open={open ? "" : undefined}
+      data-pinned={pinned === undefined ? undefined : ""}
       data-message-id={messageId}
     >
       <span className="ui-channel-message-avatar inline-flex w-channel-avatar flex-none items-start justify-center">
@@ -103,6 +116,7 @@ export function ChannelMessage({
         className="ui-channel-message-body flex min-w-0 flex-1 flex-col gap-ui-4"
         {...withContextMenu<HTMLDivElement>(contextMenu, {})}
       >
+        {pinned === undefined ? null : <PinnedLine words={pinned} />}
         {joined ? null : (
           <div
             className={`ui-channel-message-head flex min-w-0 items-baseline gap-ui-6 ${settled === undefined ? "" : "flex-wrap gap-y-0"}`}

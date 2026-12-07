@@ -123,11 +123,14 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
 import type { MachineLine } from "@repo/features/machine-live";
 import {
+  isChatPinned,
   MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_REACTION,
   type ManagerChatEditPress,
+  type ManagerChatPinPress,
   type ManagerChatReactionPress,
   withEditPress,
+  withPinPress,
   withReactionPress,
 } from "@repo/features/manager-chat-live";
 import {
@@ -2992,6 +2995,8 @@ let managerChatPresses: readonly ManagerChatReactionPress[] = [];
 
 let managerChatEdits: readonly ManagerChatEditPress[] = [];
 
+let managerChatPins: readonly ManagerChatPinPress[] = [];
+
 const managerInstructions = new Map<string, string>();
 
 function instructionsOf(agentId: string): { readonly instructions?: string } {
@@ -3002,14 +3007,16 @@ function instructionsOf(agentId: string): { readonly instructions?: string } {
 
 function reactedManagerThreads(): ManagerThreadsPageView {
   return threadsWithMessages(MANAGER_THREADS, AGENT.MANAGER, (messages) =>
-    managerChatPresses.reduce(withReactionPress, messages),
+    managerChatPins.reduce(withPinPress, managerChatPresses.reduce(withReactionPress, messages)),
   );
 }
 
 function reactedManagerChat(): AppManagerChat {
   const edited = managerChatEdits.reduce(withEditPress, MANAGER_CHAT.messages);
 
-  return { messages: managerChatPresses.reduce(withReactionPress, edited) };
+  const reacted = managerChatPresses.reduce(withReactionPress, edited);
+
+  return { messages: managerChatPins.reduce(withPinPress, reacted) };
 }
 
 function withQueued(transcript: AppTranscript): AppTranscript {
@@ -4780,6 +4787,23 @@ const ANSWERS: StagedAnswers = {
     managerChatPresses = [...others, { messageId, kind, reacted, emoji }];
 
     return { changed: message !== undefined && mine !== reacted };
+  },
+  [ACT_KIND.AGENTS_CHAT_PIN]: ({ agentId, messageId, pinned, pinnedByName }) => {
+    if (agentId !== AGENT.MANAGER) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+
+    const message = reactedManagerChat().messages.find((each) => each.id === messageId);
+    const was = message !== undefined && isChatPinned(message);
+
+    const press = {
+      messageId,
+      pinned,
+      pinnedAt: MANAGER_STARTED + HOUR,
+      pinnedByName: pinnedByName ?? ADA.name,
+    };
+
+    managerChatPins = [...managerChatPins.filter((each) => each.messageId !== messageId), press];
+
+    return { changed: message !== undefined && was !== pinned };
   },
   [ACT_KIND.AGENTS_CHAT_EDIT]: ({ agentId, messageId, text }) => {
     if (agentId !== AGENT.MANAGER) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };

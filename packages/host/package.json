@@ -17,6 +17,7 @@
     "./app-state-reads": "./src/app-state-reads.js",
     "./inbox-rows": "./src/inbox-rows.js",
     "./inbox-thread-standing": "./src/inbox-thread-standing.js",
+    "./pool-rows": "./src/pool-rows.js",
     "./read-window": "./src/read-window.js",
     "./held-read": "./src/held-read.js",
     "./fixture-stage": "./src/fixture-stage.js",

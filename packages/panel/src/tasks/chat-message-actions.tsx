@@ -30,6 +30,7 @@ import {
   messageRemindGroups,
   removeDueEntries,
 } from "./inbox-remind.js";
+import { type ChatPin, chatPinItem } from "./manager-chat-pins.js";
 import {
   type ChatReact,
   ReactMessageActions,
@@ -62,6 +63,7 @@ export interface MessageOffers {
   readonly files?: Pick<WordFiles, "file"> | undefined;
   readonly reactions?: MessageReactions | undefined;
   readonly onThread?: (() => void) | undefined;
+  readonly pin?: MenuAction | undefined;
   readonly link?: LinkDestination | undefined;
   readonly onEdit?: (() => void) | undefined;
   readonly onMarkUnread?: (() => void) | undefined;
@@ -71,9 +73,11 @@ export interface MessageOffers {
   readonly removeDue?: (() => void) | undefined;
 }
 
-export interface ChatMessageOffers extends Omit<MessageOffers, "words" | "files" | "reactions"> {
+export interface ChatMessageOffers
+  extends Omit<MessageOffers, "words" | "files" | "reactions" | "pin"> {
   readonly message: ManagerChatLiveMessage;
   readonly react?: ChatReact | undefined;
+  readonly pin?: ChatPin | undefined;
 }
 
 export interface ChatMessageActions {
@@ -88,6 +92,7 @@ export function useMessageActions({
   files,
   reactions,
   onThread,
+  pin,
   link,
   onEdit,
   onMarkUnread,
@@ -146,7 +151,7 @@ export function useMessageActions({
 
   const leading = [
     reactions?.items ?? [],
-    [...present(threadItem, copyItem), ...linkItems],
+    [...present(threadItem, pin, copyItem), ...linkItems],
     present(editItem),
     present(readItem),
     resolve === undefined ? [] : [resolve],
@@ -175,6 +180,7 @@ export function useMessageActions({
       ["copy", copyItem],
       ["work", workItem],
       ["edit", editItem],
+      ["pin", pin],
     ] as const
   ).flatMap(([key, item]) => (item === undefined ? [] : [{ key, item }]));
 
@@ -254,6 +260,7 @@ export function useMessageActions({
 export function useChatMessageActions({
   message,
   react,
+  pin,
   ...offers
 }: ChatMessageOffers): ChatMessageActions {
   const [picking, setPicking] = useState(false);
@@ -262,6 +269,7 @@ export function useChatMessageActions({
   return useMessageActions({
     ...offers,
     words: message.text,
+    pin: chatPinItem(message, pin),
     reactions:
       react === undefined
         ? undefined

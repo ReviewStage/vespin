@@ -8,6 +8,7 @@ import type { ConversationPaging } from "@repo/features";
 import type { AgentBoot } from "@repo/features/agent-boot";
 import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND, PULL_REQUEST_PART } from "@repo/features/agent-view";
 import {
+  AGENT_BOUNDS,
   AGENT_STATUS,
   type AgentNewestAnswer,
   type AgentStatus,
@@ -705,6 +706,43 @@ it.effect.each([
       assert.deepEqual(
         after.asked.filter((ask) => ask.includes("-now:") || ask.includes("-newest:")),
         [`${caughtUp}:100:0`],
+      );
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "an agent's transcript kept before a relaunch that the service has run a whole page past reads its newest page rather than paging through everything since",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ ...LISTED, held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.sealTranscript(LIVE_ANSWERED);
+      before.pageNewest(stepsPage(100, 51, "50"));
+      before.pageNow(pageNow("100:0", { holds: false }));
+      yield* Effect.scoped(Effect.andThen(before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED), settled));
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ ...LISTED, held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      after.sealTranscript(LIVE_ANSWERED);
+      const behind = stepsPage(100 + AGENT_BOUNDS.MESSAGES_PAGE, 101);
+      after.pageNow({ ...behind, holds: false }, pageNow("900:0", { holds: false }));
+      after.pageNewest(stepsPage(1000, 951, "950"));
+      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+
+      assert.deepEqual(
+        after.asked.filter((ask) => ask.startsWith("messages-")),
+        [
+          `messages-now:${AGENT_ID}:100:0`,
+          `messages-newest:${AGENT_ID}:cut`,
+          `messages-now:${AGENT_ID}:1000:0`,
+        ],
       );
       yield* second.quit;
     }).pipe(Effect.provide(localPlatform)),
@@ -2605,6 +2643,39 @@ it.effect(
         root?.reactions?.map(({ kind, count, reacted }) => ({ kind, count, reacted })),
         [{ kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 1, reacted: true }],
       );
+    }),
+);
+
+it.effect(
+  "a pin stands on its Inbox feed thread, named for its pinner, over a page the feed's read answered while the service took it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ agentListed: () => AGENT });
+      harness.live.managerThreads.set(threadsRows([[101, 101]]));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+      const taking = yield* Deferred.make<{ readonly changed: boolean }>();
+      vi.spyOn(harness.client, "chatPin").mockReturnValue(Deferred.await(taking));
+
+      const pinning = yield* Effect.forkChild(
+        harness.acts.AGENTS_CHAT_PIN({
+          agentId: AGENT_ID,
+          messageId: "root-101",
+          pinned: true,
+          pinnedByName: "Dana",
+        }),
+      );
+
+      yield* settled;
+      harness.live.managerThreads.set(threadsRows([[101, 101]]));
+      yield* nextPoll;
+      yield* Deferred.succeed(taking, { changed: true });
+      yield* Fiber.join(pinning);
+
+      const root = harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.root;
+
+      assert.equal(root?.pinnedByName, "Dana");
     }),
 );
 

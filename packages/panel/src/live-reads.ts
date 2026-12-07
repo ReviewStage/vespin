@@ -47,6 +47,7 @@ import {
 } from "@repo/host/app-state";
 import { shareAppState } from "@repo/host/app-state-reads";
 import { type HeldRead, heldRead } from "@repo/host/held-read";
+import { type PoolKind, type PoolKindIndex, poolRowsKeySchema } from "@repo/host/pool-rows";
 import {
   hashKey,
   type Query,
@@ -88,6 +89,8 @@ type InboxHolderKey = AgentInboxScope;
 type LinkStandingKey = TasksLinkStandingParams;
 
 const readHolder = Schema.decodeUnknownSync(agentInboxScopeSchema);
+
+const readPoolRowsKey = Schema.decodeUnknownSync(poolRowsKeySchema);
 
 type LiveFollow = (
   ids: readonly LiveReadId[],
@@ -213,6 +216,8 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     }),
   [LIVE_READ.HOLDER_INBOX]: ([kind, id]) =>
     askAct(ACT_KIND.AGENTS_INBOX_FOLLOW, readHolder({ kind, id })),
+  [LIVE_READ.POOL_ROWS]: ([kind, index, value]) =>
+    askAct(ACT_KIND.POOL_ROWS_FOLLOW, readPoolRowsKey({ kind, index, value })),
   [LIVE_READ.LINK_STANDINGS]: ([workspaceId = "", address = ""]) =>
     askAct(ACT_KIND.TASKS_LINK_STANDING_FOLLOW, {
       workspaceId: String(workspaceId),
@@ -383,6 +388,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.INBOX_FOUND,
   LIVE_READ.INBOX_THREAD_OLDER,
   LIVE_READ.HOLDER_INBOX,
+  LIVE_READ.POOL_ROWS,
   LIVE_READ.LINK_STANDINGS,
   LIVE_READ.PAGES,
   LIVE_READ.BROWSER_TABS,
@@ -800,6 +806,12 @@ export const holderInboxQuery = (holder: InboxHolderKey | undefined) =>
     LIVE_READ.HOLDER_INBOX,
     holder === undefined ? undefined : [holder.kind, holder.id],
   );
+
+export const poolRowsQuery = <Kind extends PoolKind>(
+  kind: Kind,
+  index: PoolKindIndex<Kind>,
+  value: string | undefined,
+) => liveReadQuery(LIVE_READ.POOL_ROWS, value === undefined ? undefined : [kind, index, value]);
 
 export const linkStandingQuery = (link: LinkStandingKey | undefined) =>
   liveReadQuery(

@@ -53,6 +53,7 @@ node --input-type=module -e '
         "task-code.ts",
         "app-state-reads.ts",
         "inbox-rows.ts",
+        "pool-rows.ts",
         "task-list-windows.ts",
         "fixture-stage.ts",
         "fixture-inbox.ts",

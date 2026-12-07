@@ -1,0 +1,168 @@
+import type { LIVE_READ } from "@repo/features/live-wire";
+import {
+  type EntityPool,
+  ephemeral,
+  NOT_KEPT,
+  ROW_GONE,
+  type RowCollection,
+  type RowKind,
+  rowOf,
+} from "@repo/sync";
+import { createLiveQueryCollection, eq, type Ref } from "@tanstack/db";
+import { Deferred, Effect, type Scope } from "effect";
+import { type AppPoolRows, NO_KEYS_HELD } from "./app-state.js";
+import { INBOX_THREAD } from "./inbox-collections.js";
+import { INBOX_MESSAGE } from "./inbox-messages.js";
+import { type HeldSlice, heldSlice } from "./live-collection.js";
+import {
+  POOL_INDEX,
+  POOL_KIND,
+  type PoolKind,
+  type PoolKindIndex,
+  type PoolKindRows,
+  type PoolRow,
+  type PoolRowsKey,
+} from "./pool-rows.js";
+
+interface PoolKindDeclaration<Row extends object, Index extends string> {
+  readonly kind: RowKind<Row, never>;
+  readonly indexes: { readonly [Each in Index]: keyof Row & string };
+}
+
+const POOL_KINDS = {
+  [POOL_KIND.INBOX_THREAD]: {
+    kind: INBOX_THREAD,
+    indexes: { [POOL_INDEX.AGENT]: "agentId", [POOL_INDEX.TASK]: "taskId" },
+  },
+  [POOL_KIND.INBOX_MESSAGE]: {
+    kind: INBOX_MESSAGE,
+    indexes: { [POOL_INDEX.THREAD]: "threadId" },
+  },
+} as const satisfies {
+  readonly [Kind in PoolKind]: PoolKindDeclaration<PoolKindRows[Kind], PoolKindIndex<Kind>>;
+};
+
+type RowRefs = Readonly<Record<string, Ref<unknown>>>;
+
+function fieldOf(row: RowRefs, field: string): Ref<unknown> | undefined {
+  return row[field];
+}
+
+function indexed<Row extends object>(
+  collection: RowCollection<Row, string>,
+  field: keyof Row & string,
+  value: string,
+) {
+  return createLiveQueryCollection({
+    query: (q) => q.from({ row: collection }).where(({ row }) => eq(fieldOf(row, field), value)),
+    startSync: true,
+    gcTime: 0,
+  });
+}
+
+function laidRows<Row extends object>(
+  kind: RowKind<Row, never>,
+  kept: readonly Row[],
+  pending: ReadonlyMap<string, Row | typeof ROW_GONE>,
+  field: keyof Row & string,
+  value: string,
+): readonly Row[] {
+  const left = pending.size === 0 ? kept : kept.filter((row) => !pending.has(kind.key(row)));
+
+  const laid = [...pending.values()].filter(
+    (row): row is Row => row !== ROW_GONE && row[field] === value,
+  );
+
+  return [...left, ...laid].map((row) => rowOf<Row, Row>(row));
+}
+
+function followedOnce<Row extends object>(
+  pool: EntityPool,
+  declared: PoolKindDeclaration<Row, string>,
+  field: keyof Row & string,
+  value: string,
+  answered: (rows: readonly Row[]) => void,
+): Effect.Effect<void> {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const collection = yield* pool.collection(declared.kind);
+
+      const query = yield* Effect.acquireRelease(
+        Effect.sync(() => indexed(collection, field, value)),
+        (made) => Effect.promise(() => made.cleanup()),
+      );
+
+      const moved = yield* Deferred.make<void>();
+      let read = false;
+
+      const lay = () => {
+        if (!read) return;
+        const standing = pool.standing(declared.kind);
+
+        if (standing?.collection !== collection) {
+          Deferred.doneUnsafe(moved, Effect.void);
+
+          return;
+        }
+
+        answered(laidRows(declared.kind, query.toArray, standing.pending, field, value));
+      };
+
+      yield* Effect.acquireRelease(
+        Effect.sync(() => query.subscribeChanges(lay, { includeInitialState: false })),
+        (subscription) => Effect.sync(() => subscription.unsubscribe()),
+      );
+      yield* Effect.acquireRelease(
+        Effect.sync(() => pool.watch(lay)),
+        (stop) => Effect.sync(stop),
+      );
+      yield* Effect.promise(() => query.preload());
+      read = true;
+      lay();
+      yield* Deferred.await(moved);
+    }),
+  );
+}
+
+function followedOf<Row extends PoolRow, Index extends string>(
+  pool: EntityPool,
+  declared: PoolKindDeclaration<Row, Index>,
+  index: Index,
+  value: string,
+  answered: (rows: readonly PoolRow[]) => void,
+): Effect.Effect<void> {
+  return Effect.forever(followedOnce(pool, declared, declared.indexes[index], value, answered));
+}
+
+function followed(
+  pool: EntityPool,
+  key: PoolRowsKey,
+  answered: (rows: readonly PoolRow[]) => void,
+): Effect.Effect<void> {
+  switch (key.kind) {
+    case POOL_KIND.INBOX_THREAD:
+      return followedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answered);
+    case POOL_KIND.INBOX_MESSAGE:
+      return followedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answered);
+  }
+}
+
+export interface PoolRowsDependencies {
+  readonly pool: EntityPool;
+  readonly gate: () => boolean;
+  readonly tell: (held: AppPoolRows) => void;
+}
+
+export function heldPoolRows(
+  dependencies: PoolRowsDependencies,
+): Effect.Effect<HeldSlice<PoolRowsKey>, never, Scope.Scope> {
+  return heldSlice<typeof LIVE_READ.POOL_ROWS, PoolRowsKey>({
+    empty: NO_KEYS_HELD,
+    path: (key) => [key.kind, key.index, key.value],
+    gate: dependencies.gate,
+    follow: (key, answers) => followed(dependencies.pool, key, answers.answered),
+    tell: dependencies.tell,
+    pause: true,
+    kept: ephemeral(NOT_KEPT.POOL),
+  });
+}

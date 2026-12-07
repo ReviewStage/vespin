@@ -351,18 +351,22 @@ export const githubRepositoryReadSync = defineSyncTable(githubRepositoryRead, {
 
 export const taskSectionSync = defineSyncTable(taskSection, {
   topics: [{ kind: TOPIC.ACCOUNT, column: taskSection.userId }],
+  log: LOG.EVERY,
 });
 
 export const taskSectionEntrySync = defineSyncTable(taskSectionEntry, {
   topics: [{ kind: TOPIC.ACCOUNT, column: taskSectionEntry.userId }],
+  log: LOG.EVERY,
 });
 
 export const agentSectionEntrySync = defineSyncTable(agentSectionEntry, {
   topics: [{ kind: TOPIC.ACCOUNT, column: agentSectionEntry.userId }],
+  log: LOG.EVERY,
 });
 
 export const repositoryPinSync = defineSyncTable(repositoryPin, {
   topics: [{ kind: TOPIC.ACCOUNT, column: repositoryPin.userId }],
+  log: LOG.EVERY,
 });
 
 export const taskPinSync = defineSyncTable(taskPin, {
@@ -419,6 +423,7 @@ export const accountSoundChoiceSync = defineSyncTable(accountSoundChoice, {
 export const accountViewChoiceSync = defineSyncTable(accountViewChoice, {
   topics: [{ kind: TOPIC.ACCOUNT, column: accountViewChoice.userId }],
   ignore: [accountViewChoice.updatedAt],
+  log: LOG.EVERY,
 });
 
 export const integrationConnectionSync = defineSyncTable(integrationConnection, {
@@ -571,6 +576,7 @@ export const automationRunSync = defineSyncTable(automationRun, {
 export const descriptionRevisionSync = defineSyncTable(descriptionRevision, {
   topics: [{ kind: TOPIC.TASK, column: descriptionRevision.taskId }],
   ignore: [descriptionRevision.description],
+  log: LOG.EVERY,
 });
 
 export const taskPageVersionSync = defineSyncTable(taskPageVersion, {
@@ -578,6 +584,7 @@ export const taskPageVersionSync = defineSyncTable(taskPageVersion, {
     { kind: TOPIC.TASK, column: taskPageVersion.taskId },
     { kind: TOPIC.AGENT, column: taskPageVersion.agentId },
   ],
+  log: LOG.EVERY,
 });
 
 export const agentBrowserTabSync = defineSyncTable(agentBrowserTab, {
