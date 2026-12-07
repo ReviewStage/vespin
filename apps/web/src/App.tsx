@@ -122,35 +122,35 @@ export function App(): React.JSX.Element {
       cast={LANDING_CAST}
     >
       <LandingSection
-        title="Tell your Chief of Staff what's next."
-        lead="It splits the work across your Managers and reports back with pull requests."
+        title="Chief of Staff"
+        lead="Tell it what's next. It splits the work across your Managers and reports back with pull requests."
         more={{ label: "Learn more", href: `${DOCS_URL}/managers#chief-of-staff` }}
         scene={LANDING_SCENE.CHIEF}
       />
       <LandingSection
-        title="Put a Manager on backend, releases, or design."
-        lead="Each one runs its own agents, learns your conventions, and only pings you when it needs a decision."
+        title="Managers"
+        lead="Put a Manager on backend, releases, or design. Each one runs its own agents, learns your conventions, and only pings you when it needs a decision."
         scene={LANDING_SCENE.MANAGERS}
       />
       <LandingSection
-        title="One Inbox for every decision."
-        lead="Approve a migration, pick a design, or answer a question right from the card."
+        title="Inbox"
+        lead="Every decision your team needs from you, in one place. Approve a migration, pick a design, or answer a question right from the card."
         more={{ label: "Learn more", href: `${GUIDES_PATH}/how-the-vespin-inbox-works` }}
         scene={LANDING_SCENE.INBOX}
       />
       <LandingSection
-        title="Your team in Slack and the CLI."
+        title="Slack and CLI"
         lead="Managers post progress to your Slack channels. Start agents from any repo with the vespin CLI."
         scene={LANDING_SCENE.STARTS}
       />
       <LandingSection
-        title="Bring your own subscriptions and keys."
+        title="Subscriptions and keys"
         lead="Run agents on your Claude, Codex, Gemini, or Cursor plan, or bring your own API keys."
         more={{ label: "Connect an agent", href: `${DOCS_URL}/install#connect-an-agent` }}
         scene={LANDING_SCENE.KEYS}
       />
       <LandingSection
-        title="Check in from anywhere."
+        title="Mac and mobile"
         lead="Use the Mac app at your desk, or the web app on your phone."
         more={{ label: "Get the apps", href: `${DOCS_URL}/install#download-for-mac` }}
         scene={LANDING_SCENE.DEVICES}

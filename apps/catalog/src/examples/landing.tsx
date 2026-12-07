@@ -66,17 +66,17 @@ function Landing(): React.JSX.Element {
       footer={<Foot />}
     >
       <LandingSection
-        title="Tell your Chief of Staff what's next."
-        lead="It splits the work across your Managers and reports back with pull requests."
+        title="Chief of Staff"
+        lead="Tell it what's next. It splits the work across your Managers and reports back with pull requests."
         scene={LANDING_SCENE.CHIEF}
       />
       <LandingSection
-        title="One Inbox for every decision."
-        lead="Approve a migration, pick a design, or answer a question right from the card."
+        title="Inbox"
+        lead="Every decision your team needs from you, in one place. Approve a migration, pick a design, or answer a question right from the card."
         scene={LANDING_SCENE.INBOX}
       />
       <LandingSection
-        title="Bring your own subscriptions and keys."
+        title="Subscriptions and keys"
         lead="Run agents on your Claude, Codex, Gemini, or Cursor plan, or bring your own API keys."
         scene={LANDING_SCENE.KEYS}
         aside={
@@ -95,7 +95,7 @@ function Landing(): React.JSX.Element {
         }
       />
       <LandingSection
-        title="Your team in Slack and the CLI."
+        title="Slack and CLI"
         lead="Managers post progress to your Slack channels. Start agents from any repo with the vespin CLI."
         scene={LANDING_SCENE.STARTS}
       />
