@@ -474,8 +474,6 @@ export function useTasksTab(input: {
   linkReads: LinkRead;
   visitTask: (at: TaskAt, step: LinkStep) => boolean;
   openTask: (at: TaskAt, taskId: string) => boolean;
-  startStands: () => void;
-  leaveStart: () => boolean;
   landIn: (workspaceId: string) => boolean;
 }): TasksTab {
   const { shown, placeLeave } = input;
@@ -1322,11 +1320,9 @@ export function useTasksTab(input: {
     const step = linking.current;
 
     if (step !== undefined && step.taskId === toward && input.visitTask(at, step)) return true;
-    const inPlace = input.leaveStart();
+    const written = placeLeave.free() && input.openTask(at, toward);
 
-    const written = !inPlace && placeLeave.free() && input.openTask(at, toward);
-
-    if (!written) input.taskView.onOpen(at, takesStepless, inPlace);
+    if (!written) input.taskView.onOpen(at, takesStepless);
 
     return true;
   };
