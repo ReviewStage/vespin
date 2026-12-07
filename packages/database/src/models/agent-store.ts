@@ -67,7 +67,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { DateTime, Effect, Exit, Option, Schema, SchemaTransformation } from "effect";
+import { Data, DateTime, Effect, Exit, Option, Schema, SchemaTransformation } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { CURRENT_TXID, TxidRowSchema } from "../core/txid.js";
@@ -213,7 +213,10 @@ export type AgentBriefText =
 export type AgentPlace = AgentBriefText &
   ({ readonly taskId: string } | { readonly taskId: null; readonly workspaceId: string });
 
+export class AgentIdTaken extends Data.TaggedError("AgentIdTaken") {}
+
 export type NewAgent = AgentPlace & {
+  readonly id?: string | undefined;
   readonly automationId?: string | undefined;
   readonly automationOrigin?: StoredAutomationOrigin | undefined;
   readonly automationRunId?: string | undefined;
@@ -468,6 +471,15 @@ const lockReachableTask = SqlSchema.findOneOption({
     ),
 });
 
+const findAgentHoldingId = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: AgentRowSchema,
+  execute: (id) =>
+    Database.use((db) =>
+      db.select(AGENT_COLUMNS).from(agentTable).where(eq(agentTable.id, id)).limit(1),
+    ),
+});
+
 const findAgentByKey = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -576,6 +588,7 @@ const CommittedAgentRowSchema = Schema.Struct({
 
 const insertAgent = SqlSchema.findOne({
   Request: Schema.Struct({
+    id: Schema.optionalKey(Schema.String),
     userId: Schema.String,
     conversationId: Schema.String,
     taskId: Schema.NullOr(Schema.String),
@@ -613,6 +626,7 @@ const insertAgent = SqlSchema.findOne({
       db
         .insert(agentTable)
         .values({
+          ...(write.id === undefined ? undefined : { id: write.id }),
           userId: write.userId,
           taskId: write.taskId,
           organizationId: write.organizationId,
@@ -2258,8 +2272,16 @@ const deleteConversationRow = SqlSchema.void({
 
 export function createAgent(
   userId: string,
+  started: NewAgent & { readonly id?: undefined },
+): Effect.Effect<Option.Option<AgentStarted>, StoreFailure, DatabaseServices>;
+export function createAgent(
+  userId: string,
   started: NewAgent,
-): Effect.Effect<Option.Option<AgentStarted>, StoreFailure, DatabaseServices> {
+): Effect.Effect<Option.Option<AgentStarted>, StoreFailure | AgentIdTaken, DatabaseServices>;
+export function createAgent(
+  userId: string,
+  started: NewAgent,
+): Effect.Effect<Option.Option<AgentStarted>, StoreFailure | AgentIdTaken, DatabaseServices> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
@@ -2281,6 +2303,15 @@ export function createAgent(
           return Option.some({ agent: existing.value, created: false });
         }
 
+        const held =
+          started.id === undefined ? Option.none() : yield* findAgentHoldingId(started.id);
+
+        if (Option.isSome(held)) {
+          if (held.value.userId !== userId) return yield* new AgentIdTaken();
+
+          return Option.some({ agent: held.value, created: false });
+        }
+
         const organizationId = reached.value.organizationId;
         const now = yield* DateTime.nowAsDate;
 
@@ -2291,6 +2322,7 @@ export function createAgent(
         }).pipe(Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)));
 
         const { txid, ...row } = yield* insertAgent({
+          ...(started.id === undefined ? undefined : { id: started.id }),
           userId,
           conversationId: conversation.id,
           taskId: started.taskId,

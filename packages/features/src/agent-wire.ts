@@ -499,6 +499,7 @@ export const startBranchSchema = EffectSchema.String.check(
 );
 
 export const agentStartRequestFields = {
+  id: EffectSchema.optionalKey(chosenIdSchema),
   idempotencyKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
   model: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_CHOICE_CHARS)),
   effort: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_CHOICE_CHARS)),
