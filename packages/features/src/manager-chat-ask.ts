@@ -415,16 +415,20 @@ export function chatLineAnswer(
 }
 
 export interface ChatAnswerShown {
-  readonly stamp: { readonly words: string; readonly ahead: boolean };
+  readonly stamp: { readonly words: string; readonly ahead: boolean; readonly resolved?: boolean };
   readonly values?: readonly { readonly label: string; readonly words: string }[];
 }
+
+export const RESOLVE_SHOWN: ChatAnswerShown = {
+  stamp: { words: "Resolved without an answer", ahead: false, resolved: true },
+};
 
 export function chatAnswerShown(
   line: ChatLineAnswer & { readonly message: { readonly answers?: InboxAnswers | null } },
 ): ChatAnswerShown | undefined {
   const answers = line.message.answers ?? undefined;
 
-  if (answers === undefined) return undefined;
+  if (answers === undefined) return line.resolve === undefined ? undefined : RESOLVE_SHOWN;
   const ask = line.askThread?.find((message) => message.id === answers.ask)?.ask;
   const stamp = sentStamp(answers, ask);
 

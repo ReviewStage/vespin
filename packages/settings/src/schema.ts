@@ -100,6 +100,7 @@ import {
   voiceOptionLabel,
   voiceTag,
 } from "./voice-choice.js";
+import { isWorkspaceOrderJson } from "./workspace-order.js";
 import { isZoomPercent, ZOOM_ACTUAL_SIZE, ZOOM_PERCENTS } from "./zoom.js";
 
 export {
@@ -506,6 +507,14 @@ export const APP_SETTING_SCHEMA = {
     order: 950,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     guard: isNewAgentServersOffJson,
+  }),
+  workspaceOrder: hiddenSetting({
+    field: "workspaceOrder",
+    id: APP_SETTING_ID.WORKSPACE_ORDER,
+    page: SETTINGS_PAGE.ACCOUNT,
+    order: 960,
+    sideEffect: SETTING_SIDE_EFFECT.NONE,
+    guard: isWorkspaceOrderJson,
   }),
   inbox: accountToggleSetting({
     field: "inbox",

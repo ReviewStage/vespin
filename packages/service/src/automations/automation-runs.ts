@@ -289,7 +289,8 @@ const firingRepositoryHeld = Effect.fnUntraced(function* (
 
   return Option.match(agent, {
     onNone: () => true,
-    onSome: (held) => held.repository?.toLowerCase() === repository.toLowerCase(),
+    onSome: (held) =>
+      held.repository === null || held.repository.toLowerCase() === repository.toLowerCase(),
   });
 });
 

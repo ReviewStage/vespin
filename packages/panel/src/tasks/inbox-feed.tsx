@@ -71,6 +71,7 @@ import {
   chatThreadLinesWithQuiet,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { type ChatRunMark, chatRunOpens, inboxRunMark } from "@repo/features/manager-chat-view";
 import {
   MANAGER_THREAD_REPLIES_SHOWN,
   type ManagerThreadMessage,
@@ -609,6 +610,21 @@ function listedSubject(
   return { ...lineSubject(agent, models, readerId), agent };
 }
 
+interface RunEntry {
+  readonly key: string;
+  readonly mark: ChatRunMark;
+}
+
+const RUN_BREAK = undefined;
+
+function continuingKeys(drawn: readonly (RunEntry | undefined)[]): ReadonlySet<string> {
+  const opens = chatRunOpens(drawn.map((each) => each?.mark));
+
+  return new Set(
+    drawn.flatMap((each, at) => (each === undefined || opens[at] !== false ? [] : [each.key])),
+  );
+}
+
 const ITEM_LINE = {
   HELD: "held",
   SENDING: "sending",
@@ -631,6 +647,7 @@ function ItemMessage({
   onView,
   onMarkUnread,
   reminding,
+  continues,
 }: {
   item: InboxItem;
   line: ItemLine;
@@ -642,6 +659,7 @@ function ItemMessage({
   onView: (() => void) | undefined;
   onMarkUnread: () => void;
   reminding: (messageId: string) => MessageReminding;
+  continues: boolean;
 }): ReactNode {
   if (line.kind !== ITEM_LINE.HELD) {
     const held: HeldReply =
@@ -650,7 +668,13 @@ function ItemMessage({
         : { sending: false, reply: line.reply };
 
     return inbox === undefined ? null : (
-      <HeldReplyMessage held={held} item={item} inbox={inbox} author={reader} />
+      <HeldReplyMessage
+        held={held}
+        item={item}
+        inbox={inbox}
+        author={reader}
+        continues={continues}
+      />
     );
   }
 
@@ -663,6 +687,7 @@ function ItemMessage({
       under={under}
       onView={onView}
       onMarkUnread={onMarkUnread}
+      continues={continues}
       {...reminding(line.message.id)}
     />
   );
@@ -1048,6 +1073,30 @@ function TaskThreadBody({
     void marks.onRemind(row, until, undefined, messageId);
   };
 
+  const afterwards = (each: InboxMessage) =>
+    resolvedAfter.has(each.id) || quietAfter.has(each.id) ? [RUN_BREAK] : [];
+
+  const continuing = continuingKeys([
+    ...(root === undefined
+      ? []
+      : [{ key: root.id, mark: inboxRunMark(root) }, ...afterwards(root)]),
+    ...(earlier.length > 0 || older.load !== undefined || older.failed ? [RUN_BREAK] : []),
+    ...shown.flatMap((each) => [
+      ...(each.id === newId ? [RUN_BREAK] : []),
+      { key: each.id, mark: inboxRunMark(each) },
+      ...afterwards(each),
+    ]),
+    ...undelivered.map(() => RUN_BREAK),
+    ...pending.map((reply) => ({
+      key: reply.key,
+      mark: {
+        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+        authorUserId: readerId ?? null,
+        createdAt: reply.at,
+      },
+    })),
+  ]);
+
   const lineOf = (key: string, line: ItemLine) =>
     item === undefined ? null : (
       <ItemMessage
@@ -1061,6 +1110,7 @@ function TaskThreadBody({
         under={line.kind === ITEM_LINE.HELD && line.message.id === askedAt ? askUnder : undefined}
         onView={onView}
         onMarkUnread={markUnread}
+        continues={continuing.has(key)}
         reminding={(messageId) =>
           withHeld(
             messageReminding(messageId, standing, remindOn, onRemoveDue),
@@ -1285,6 +1335,7 @@ function ThreadMessageLine({
   reminded,
   remindedAt,
   onRemoveReminder,
+  continues,
 }: {
   thread: ManagerThreadView;
   message: ManagerThreadMessage;
@@ -1300,6 +1351,7 @@ function ThreadMessageLine({
   reminded: boolean;
   remindedAt?: number | undefined;
   onRemoveReminder?: (() => void) | undefined;
+  continues: boolean;
 }): React.JSX.Element {
   const byManager = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
 
@@ -1337,6 +1389,7 @@ function ThreadMessageLine({
       message={message}
       answer={answer}
       writer={writer}
+      continues={continues}
       reminded={reminded}
       remindedAt={remindedAt}
       onRemoveReminder={onRemoveReminder}
@@ -1601,12 +1654,13 @@ function ManagerThreadCard({
     });
   };
 
-  const line = (message: ManagerThreadMessage, answer: ChatLineAnswer) => (
+  const line = (message: ManagerThreadMessage, answer: ChatLineAnswer, continues: boolean) => (
     <ThreadMessageLine
       key={message.id}
       thread={thread}
       message={message}
       answer={answer}
+      continues={continues}
       manager={manager}
       models={agents.models}
       readerId={readerId}
@@ -1620,12 +1674,23 @@ function ManagerThreadCard({
 
   const replyAt = new Map(thread.replies.map((reply, at) => [reply.id, at] as const));
   const landed = useMemo(() => threadClientKeys(read), [read]);
+  const cardLines = managerCardLines(thread, asks);
+
+  const continuing = continuingKeys(
+    cardLines.flatMap((each) => {
+      if (each.kind !== CHAT_THREAD_LINE.CHAT) return [RUN_BREAK];
+      const at = replyAt.get(each.message.id);
+      const broken = (at === 0 && earlier > 0) || (at !== undefined && at === newAt);
+
+      return [...(broken ? [RUN_BREAK] : []), { key: each.message.id, mark: each.message }];
+    }),
+  );
 
   const body = (
     <ManagerAsksProvider value={asks}>
       <AgentPicturesProvider value={pictures}>
         <div ref={scope} className="contents">
-          {managerCardLines(thread, asks).map((each) => {
+          {cardLines.map((each) => {
             if (each.kind === CHAT_THREAD_LINE.QUIET) {
               return <AskEvents key={each.key} quiet={each.quiet} agentName={managerName} />;
             }
@@ -1660,7 +1725,7 @@ function ManagerThreadCard({
               <div key={each.message.id} className="contents">
                 {at === 0 ? <EarlierFold count={earlier} onOpen={viewThread} /> : null}
                 {at !== undefined && at === newAt ? <NewRule /> : null}
-                {line(each.message, chatLineAnswer(each))}
+                {line(each.message, chatLineAnswer(each), continuing.has(each.message.id))}
               </div>
             );
           })}
@@ -2673,7 +2738,6 @@ function OpenedFeed({
 
   const around = useChangedAround({ scroller: stream, changed, onSeen });
   const below = useMemo(() => [...around.below, ...undrawn], [around.below, undrawn]);
-  const aboveName = usePlaceNameOf(placeNames, around.above[0]);
   const belowName = usePlaceNameOf(placeNames, below[0]);
 
   const repliesTo = (keys: readonly string[]): number =>
@@ -2802,17 +2866,12 @@ function OpenedFeed({
         head(headActions)
       )}
       <div ref={feedFrame} className="inbox-feed-frame relative flex min-h-0 flex-1 flex-col">
-        {around.above[0] === undefined ? (
-          <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} {...newAbove} />
-        ) : (
-          <NewItemsPill
-            toward={NEW_ITEMS_TOWARD.UP}
-            count={repliesTo(around.above) + newAbove.count}
-            more={moreIn(around.above)}
-            subject={aboveName}
-            onShow={() => showChanged(around.above[0])}
-          />
-        )}
+        <NewItemsPill
+          toward={NEW_ITEMS_TOWARD.UP}
+          count={repliesTo(around.above) + newAbove.count}
+          more={moreIn(around.above)}
+          onShow={newAbove.onShow}
+        />
         {below[0] === undefined ? null : (
           <NewItemsPill
             toward={NEW_ITEMS_TOWARD.DOWN}

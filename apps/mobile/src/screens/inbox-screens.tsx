@@ -35,6 +35,7 @@ import {
   type InboxListed,
   inboxActivity,
   inboxMemberName,
+  inboxResolveNotes,
   inboxSettledStanding,
   inboxThreadEventsShown,
   inboxThreadMessages,
@@ -63,7 +64,7 @@ import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
-import { managerAskMessage } from "@repo/features/manager-chat-ask";
+import { managerAskMessage, RESOLVE_SHOWN } from "@repo/features/manager-chat-ask";
 import {
   heldThreadRootOf,
   rootOfThreadRead,
@@ -99,6 +100,7 @@ import {
   BAR_TITLE,
   type BarAction,
   type BarMenu,
+  BarScopes,
   BUTTON_LOOK,
   CHIP_MARK,
   ChipPullRequestsProvider,
@@ -226,8 +228,6 @@ import { useRemind } from "./inbox-remind.js";
 const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
 const INBOX_TITLE = IOS_PLACE_WORDS.INBOX;
-
-const INBOX_FEED_OPTIONS = { title: INBOX_TITLE, headerLargeTitleEnabled: true };
 
 const READING_THREAD = readingWords("the thread");
 
@@ -672,6 +672,8 @@ function ThreadDetail({
     [item, agentName, readerId, memberFace],
   );
 
+  const resolveNotes = useMemo(() => inboxResolveNotes(item), [item]);
+
   const media = useMemo(
     () => [...messagesMedia(messages), ...openAskMedia(item)],
     [messages, item],
@@ -845,6 +847,7 @@ function ThreadDetail({
       ...message,
       after: events.get(index),
       ...answeredParts(message, answered, { title: cardTitle(item.title), links }),
+      ...(resolveNotes.has(message.id) ? RESOLVE_SHOWN : undefined),
       held:
         held !== undefined ? (
           <HeldAskCard ask={held} title={cardTitle(item.title)} links={links} />
@@ -1097,6 +1100,34 @@ function useSteadyMarkAll(markAll: () => void, disabled: boolean): BarAction {
   );
 }
 
+function feedScopesOf(
+  look: ScopeLook,
+  view: FeedView,
+  counted: number,
+  chooseView: (view: FeedView) => void,
+): ListScopes {
+  const counts = {
+    [FEED_VIEW.INBOX]: counted,
+    [FEED_VIEW.ALL]: undefined,
+  } as const satisfies Record<FeedView, number | undefined>;
+
+  const viewWords = {
+    [FEED_VIEW.INBOX]: INBOX_FEED_WORDS.INBOX,
+    [FEED_VIEW.ALL]: INBOX_FEED_WORDS.ALL,
+  } as const satisfies Record<FeedView, string>;
+
+  return {
+    label: INBOX_FEED_WORDS.LIST,
+    look,
+    scopes: Object.values(FEED_VIEW).map((each) => ({
+      label: viewWords[each],
+      count: counts[each],
+      selected: each === view,
+      onPress: () => chooseView(each),
+    })),
+  };
+}
+
 function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
   const { view, chooseView } = held.feedView;
   const shown = useInboxFeed(view, held.agent);
@@ -1139,26 +1170,10 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
     shown.layRead();
   };
 
-  const counts = {
-    [FEED_VIEW.INBOX]: shown.counted,
-    [FEED_VIEW.ALL]: undefined,
-  } as const satisfies Record<FeedView, number | undefined>;
-
-  const viewWords = {
-    [FEED_VIEW.INBOX]: INBOX_FEED_WORDS.INBOX,
-    [FEED_VIEW.ALL]: INBOX_FEED_WORDS.ALL,
-  } as const satisfies Record<FeedView, string>;
-
-  const scopes: ListScopes = {
-    label: INBOX_FEED_WORDS.LIST,
-    look,
-    scopes: Object.values(FEED_VIEW).map((each) => ({
-      label: viewWords[each],
-      count: counts[each],
-      selected: each === view,
-      onPress: () => chooseView(each),
-    })),
-  };
+  const scopes = useMemo(
+    () => feedScopesOf(look, view, shown.counted, chooseView),
+    [look, view, shown.counted, chooseView],
+  );
 
   const markAllAct = useSteadyMarkAll(markAll, shown.unread.length === 0);
 
@@ -1263,6 +1278,7 @@ function feedView(
   screen: ReturnType<typeof useInboxFeedScreen>,
   held: InboxHeld,
   onOpenItem: (id: string) => void,
+  scopes: ListScopes | undefined,
 ) {
   const { shown } = screen;
   const listing = shown.entries.length > 0;
@@ -1275,7 +1291,7 @@ function feedView(
       onOpenItem={onOpenItem}
       onRefresh={screen.refresh}
       narrowing={screen.view === FEED_VIEW.INBOX}
-      scopes={screen.scopes}
+      scopes={scopes}
       messageMenu={held.remind.messageMenu}
       removeDue={held.remind.removeDue}
       failure={
@@ -1296,7 +1312,7 @@ function inboxFeedColumn(
 ) {
   return {
     chosen: false,
-    view: feedView(screen, held, select),
+    view: feedView(screen, held, select, screen.scopes),
     bar: { title: INBOX_TITLE, action: screen.markAllAct },
   };
 }
@@ -1326,15 +1342,27 @@ function useFeedPush(
 
 const InboxFeedBar = memo(function InboxFeedBar({
   markAllAct,
+  scopes,
 }: {
   readonly markAllAct: BarAction;
+  readonly scopes: ListScopes;
 }) {
+  const colors = useColors();
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
 
+  const options = useMemo(
+    () => ({
+      title: INBOX_TITLE,
+      headerLargeTitleEnabled: false,
+      headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
+    }),
+    [colors.TEXT],
+  );
+
   return (
     <>
-      <Stack.Screen options={INBOX_FEED_OPTIONS} />
+      <Stack.Screen options={options} />
       <SettingsBarButton switcher={switcher} />
       <Stack.Toolbar placement="right">
         {railSwitcher}
@@ -1346,6 +1374,9 @@ const InboxFeedBar = memo(function InboxFeedBar({
         >
           {markAllAct.label}
         </Stack.Toolbar.Button>
+        <Stack.Toolbar.View hidesSharedBackground>
+          <BarScopes label={scopes.label} scopes={scopes.scopes} />
+        </Stack.Toolbar.View>
       </Stack.Toolbar>
     </>
   );
@@ -1357,8 +1388,8 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
 
   return (
     <>
-      <InboxFeedBar markAllAct={screen.markAllAct} />
-      <Screen>{feedView(screen, held, open)}</Screen>
+      <InboxFeedBar markAllAct={screen.markAllAct} scopes={screen.scopes} />
+      <Screen>{feedView(screen, held, open, undefined)}</Screen>
     </>
   );
 }
@@ -1371,8 +1402,11 @@ function InboxFeedPage({ held }: { readonly held: InboxHeld }) {
 
   return (
     <>
-      <StackColumnBar bar={{ title: INBOX_TITLE, action: screen.markAllAct, lead }} />
-      <Screen>{feedView(screen, held, open)}</Screen>
+      <StackColumnBar
+        bar={{ title: INBOX_TITLE, action: screen.markAllAct, lead }}
+        scopes={screen.scopes}
+      />
+      <Screen>{feedView(screen, held, open, undefined)}</Screen>
     </>
   );
 }
@@ -1493,7 +1527,7 @@ function AgentFeedStack({
   return (
     <>
       <AgentFeedBar agentId={agentId} views={views} markAllAct={screen.markAllAct} />
-      <Screen>{feedView(screen, held, open)}</Screen>
+      <Screen>{feedView(screen, held, open, screen.scopes)}</Screen>
     </>
   );
 }

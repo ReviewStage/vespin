@@ -20,10 +20,32 @@ const SHOWN_ON_HOVER =
 
 const REPLIER_FACES = 3;
 
+const GUTTER_TIME =
+  "ui-channel-message-gutter-time whitespace-nowrap text-body leading-reading opacity-0 transition-opacity duration-(--ui-duration-hover) group-hover/message:opacity-100 group-[:is(:where(:root[data-keyboard=true])_:focus-within)]/message:opacity-100 group-data-[held]/message:opacity-100 no-hover:hidden";
+
+function ContinuedGutter({
+  reminded,
+  sentAt,
+}: {
+  reminded: boolean;
+  sentAt: number | undefined;
+}): React.JSX.Element | null {
+  if (reminded) return <ReminderGlyph />;
+
+  if (sentAt === undefined) return null;
+
+  return (
+    <span className={GUTTER_TIME}>
+      <Time at={sentAt} look={TIME_LOOK.CLOCK} className="text-caption text-muted-foreground" />
+    </span>
+  );
+}
+
 export function ChannelMessage({
   avatar,
   name,
   at,
+  sentAt,
   mark,
   continues = false,
   open = false,
@@ -42,6 +64,7 @@ export function ChannelMessage({
   avatar: ReactNode;
   name: ReactNode;
   at?: ReactNode;
+  sentAt?: number | undefined;
   mark?: ReactNode;
   continues?: boolean | undefined;
   open?: boolean | undefined;
@@ -60,7 +83,7 @@ export function ChannelMessage({
   return (
     <MessageFrame
       revealActionsOnTap
-      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-12 hover:bg-muted data-[held]:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open data-[reminded]:bg-attention-tint"
+      className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[held]:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open data-[reminded]:bg-attention-tint"
       data-continues={continues ? "" : undefined}
       data-reminded={reminded ? "" : undefined}
       data-held={held ? "" : undefined}
@@ -68,7 +91,7 @@ export function ChannelMessage({
       data-message-id={messageId}
     >
       <span className="ui-channel-message-avatar inline-flex w-channel-avatar flex-none items-start justify-center">
-        {continues ? reminded ? <ReminderGlyph /> : null : avatar}
+        {continues ? <ContinuedGutter reminded={reminded} sentAt={sentAt} /> : avatar}
       </span>
       <div
         className="ui-channel-message-body flex min-w-0 flex-1 flex-col gap-ui-4"
@@ -100,7 +123,7 @@ export function ChannelMessage({
         {under}
       </div>
       {actions === undefined || actions === null ? null : (
-        <div className="ui-channel-message-actions pointer-events-none absolute -top-ui-16 end-ui-8 z-1">
+        <div className="ui-channel-message-actions pointer-events-none absolute -top-ui-12 end-ui-8 z-1">
           <MessageActions held={held}>
             <span className="flex items-center gap-ui-2 rounded-ui-6 border border-border bg-popover p-ui-2 shadow-menu">
               {actions}

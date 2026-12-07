@@ -1,0 +1,27 @@
+@layer components {
+  .ui-tile-column-list {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--ui-section-gap);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .ui-tile-column-list[data-dragging="true"] {
+    cursor: grabbing;
+  }
+
+  .ui-tile-column-item {
+    position: relative;
+    display: flex;
+    transition:
+      transform var(--ui-duration-fast) var(--ui-spring-fast),
+      opacity var(--ui-duration-quick) var(--ui-motion-exit);
+  }
+
+  .ui-tile-column-item[data-dragging="true"] {
+    opacity: 0.4;
+  }
+}

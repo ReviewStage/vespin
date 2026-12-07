@@ -41,6 +41,8 @@ const TITLE_ROW =
 
 const TITLE_SEAT: TitleSeat = { room: ".ui-pane-bar-lead", words: ".ui-pane-bar-title" };
 
+const PATH = "ui-pane-bar-path flex min-w-0 -ml-breadcrumb-pill-inline";
+
 export interface PaneBarMenu {
   readonly thing: string;
   readonly groups: readonly (readonly MenuEntry[])[];
@@ -66,22 +68,26 @@ function BarMenu({ menu }: { menu: PaneBarMenu }): React.JSX.Element {
   );
 }
 
+type PaneBarHeading =
+  | { readonly title?: string | undefined; readonly path?: never }
+  | { readonly title?: never; readonly path?: ReactNode };
+
 export function PaneBar({
   size = PANE_BAR_SIZE.REGULAR,
   start,
   mark,
   title,
+  path,
   titleReplayUnmasked = false,
   detail,
   middle,
   actions,
   menu,
   end,
-}: {
+}: PaneBarHeading & {
   size?: PaneBarSize | undefined;
   start?: ReactNode;
   mark?: ReactNode;
-  title?: string | undefined;
   titleReplayUnmasked?: boolean | undefined;
   detail?: ReactNode;
   middle?: ReactNode;
@@ -92,7 +98,7 @@ export function PaneBar({
   const frame = useRef<HTMLElement>(null);
   const titled = title !== undefined && title !== "";
   const wrapped = useWrapWhenCut(frame, TITLE_SEAT, titled);
-  const leads = said(mark) || (titled && !wrapped) || said(detail);
+  const leads = said(mark) || said(path) || (titled && !wrapped) || said(detail);
   const acts = said(actions) || menu !== undefined || said(end);
 
   const words = titled ? (
@@ -115,6 +121,7 @@ export function PaneBar({
       {leads ? (
         <div className={LEAD}>
           {said(mark) ? <span className={MARK}>{mark}</span> : null}
+          {said(path) ? <div className={PATH}>{path}</div> : null}
           {wrapped ? null : words}
           {said(detail) ? <span className="ui-pane-bar-detail flex-none">{detail}</span> : null}
         </div>

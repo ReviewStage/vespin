@@ -97,7 +97,6 @@ import type { SettingsStep } from "./desktop-settings.js";
 import { DesktopSidebar } from "./desktop-sidebar.js";
 import { ChiefOfStaffHomePage, DesktopTasks } from "./desktop-tasks.js";
 import { KEY_LAYERS, useFloatDismiss } from "./hover-pane.js";
-import { ManagerPagesHeld } from "./manager-page-held.js";
 import { MobileBar, mobileBarShown, useBarStanding } from "./mobile-bar.js";
 import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
 import { OfflineMark } from "./offline-mark.js";
@@ -652,7 +651,6 @@ interface ShellPlacesInput {
   readonly standingIn: boolean;
   readonly inboxKept: boolean;
   readonly tasksPagesHeld: TasksPagesHeld;
-  readonly managerPagesHeld: ManagerPagesHeld;
   readonly adminAccess: boolean;
   readonly adminPending: boolean;
   readonly setToggleRoom: ReturnType<typeof usePanelToggleRoom>;
@@ -715,7 +713,6 @@ export function DesktopShell({
   const bar = useBarStanding(tasks);
   const inboxKept = usePageKept(bar.inbox.open, tasks.workspace?.id, keptStanding);
   const [tasksPagesHeld] = useState(() => new TasksPagesHeld());
-  const [managerPagesHeld] = useState(() => new ManagerPagesHeld());
   const focusHolder = useSettingsFocusHolder(tab === PANEL_TAB.SETTINGS);
   const keepOverlay = useFloatDismiss({ state: sidebar.overlay, onState: sidebar.onOverlay });
   const { place } = bar;
@@ -923,7 +920,6 @@ export function DesktopShell({
     standingIn,
     inboxKept,
     tasksPagesHeld,
-    managerPagesHeld,
     adminAccess,
     adminPending,
     setToggleRoom,
@@ -998,8 +994,11 @@ export function ShellPlaces(): React.JSX.Element {
   const boardOpen = bar.place === ROUTED_PLACE.BOARD;
   const inboxItemShown = bar.inbox.chosen !== undefined;
 
+  const agentPageShown = tasks.agentView.agentId !== undefined && !inboxOpen;
+
   const panelToggle =
-    (descriptionToggle && room !== SHELL_ROOM.NARROW) || (inboxOpen && inboxItemShown);
+    ((descriptionToggle || agentPageShown) && room !== SHELL_ROOM.NARROW) ||
+    (inboxOpen && inboxItemShown);
 
   const drawerOver = room === SHELL_ROOM.NARROW && sidebar.overlay !== SIDEBAR_OVERLAY.CLOSED;
   const barShown = mobileBarShown(room, tasks, bar);
@@ -1126,7 +1125,7 @@ export function InboxPlace(): null {
 }
 
 export function AgentPlace(): React.JSX.Element {
-  const { tasks, room, away, sidebar, managerPagesHeld } = useShellPlaces();
+  const { tasks, room, away, sidebar } = useShellPlaces();
   const ownPage = useMatch({ from: "/places/$workspace/agent/$agentId/", shouldThrow: false });
 
   if (ownPage === undefined) return <StatePlace />;
@@ -1134,7 +1133,7 @@ export function AgentPlace(): React.JSX.Element {
   return (
     <AgentRoutePage
       tasks={tasks}
-      held={managerPagesHeld}
+      held={tasks.managerPages}
       away={phoneAway(room, away)}
       staged={sidebar.staged}
     />

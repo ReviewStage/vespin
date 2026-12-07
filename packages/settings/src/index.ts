@@ -244,6 +244,13 @@ export { isTheme, THEME, THEME_LIST, type Theme } from "./theme.js";
 export { voiceSamplePath } from "./voice-choice.js";
 
 export {
+  inWorkspaceOrder,
+  isWorkspaceOrderJson,
+  workspaceOrderFrom,
+  workspaceOrderMoved,
+} from "./workspace-order.js";
+
+export {
   isZoomPercent,
   ZOOM_ACTUAL_SIZE,
   ZOOM_PERCENTS,

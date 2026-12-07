@@ -114,11 +114,13 @@ export function HeldReplyMessage({
   item,
   inbox,
   author,
+  continues = false,
 }: {
   held: HeldReply;
   item: InboxItem;
   inbox: TaskInboxControl;
   author: MessageAuthor | undefined;
+  continues?: boolean | undefined;
 }): React.JSX.Element {
   const { reply, sending } = held;
 
@@ -131,6 +133,7 @@ export function HeldReplyMessage({
       avatar={<PersonAvatar who={author} />}
       name={author?.name ?? ""}
       at={held.sending ? SENDING : <UndeliveredMark inbox={inbox} item={item} reply={held.reply} />}
+      continues={continues}
       faded={!sending}
     >
       <ThreadAnswer thread={item.thread ?? []} answers={reply.answers} />

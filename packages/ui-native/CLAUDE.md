@@ -342,7 +342,7 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   one line 44 pt tall, as iOS's rows stand). The navigation bar's words and
   the tab bar are the system's own (`BAR_TITLE`), as its titles stand.
 - **Large titles on the tab roots, inline titles on pages** (the developer,
-  Nov 20, 2026). A tab's root (Inbox, Tasks, Search) names itself in the
+  Nov 20, 2026). A tab's root (Tasks, Search) names itself in the
   stack's large title under its bar, collapsing into the bar as its list
   scrolls, as Mail, Notes and Reminders do, its photo, switcher, ⋯ and View
   options staying in the bar above it. A split view's list stands its title
@@ -510,10 +510,20 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   (`ScopePicker`), so another scope is one tap away. The Inbox's list stands
   its scopes in its ⋯ menu instead, the one shown checked over its other
   acts, as Mail's filter does, the checked one saying which is shown; the
-  Inbox feed stands the panel's views, Inbox with its count and All, as the
-  segmented control under its title, Inbox standing as its Needs you and New
+  Inbox feed stands its title inline and the panel's views, Inbox with its
+  count and All, as the segmented control in its one bar (`BarScopes`, the
+  Slack polish, Dec 6, 2026), Inbox standing as its Needs you and New
   sections (`FeedList`'s `sections`), and Mark all as read as the panel's ✓✓
-  in its bar (Dean, Dec 4, 2026). `Chip` is a capsule an act or a choice stands in, such as a
+  in its bar (Dean, Dec 4, 2026). A feed card's open ask ends in its options
+  as small chips answered in place in two taps, where the list's rows draw
+  them (`inboxActivity`'s `decide`) and they fit one line, else in one line
+  of the ask's summary: a tap picks a chip, filling it in copper, and turns
+  "Answer…" into Send, a second tap on it unpicks it, and the pick stands
+  in the thread's draft (the Manager's pick, Dec 6, 2026, since an answer
+  sent cannot be taken back), where Send sends the pick alone and leaves the
+  draft's note and files, which the card does not show; each chip takes a 44 pt press however small
+  its capsule, and "Answer…" opens the thread with the whole ask
+  (`FeedAskFoot`). `Chip` is a capsule an act or a choice stands in, such as a
   pull request card's acts; `FieldChip` and `StatusChip` read a task's
   status, priority and assignee, and where handed a `FieldMenu`, open the
   system's pull-down menu of the field's values, as Reminders' fields do.

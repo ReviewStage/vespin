@@ -41,6 +41,7 @@ import {
   AUTOMATION_TRIGGER,
   type AutomationGuards,
   type AutomationTrigger,
+  GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
@@ -338,6 +339,58 @@ it.layer(SUITE)("an automation's runs", (it) => {
           agentSessions.sent.length,
           1,
           "nothing was sent to the agent its creator does not see",
+        );
+      }),
+  );
+
+  it.effect(
+    "a GitHub event's run handed to an agent in no repository, as a Manager is, is sent to that agent rather than skipped",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const { owner, automation, workspaceId } = yield* openAutomation();
+
+        const made = yield* createAgent(owner, {
+          taskId: null,
+          workspaceId,
+          idempotencyKey: randomUUID(),
+          model: SOL,
+          effort: "low",
+          repository: null,
+          descriptionSnapshot: null,
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const manager = Option.getOrThrow(made).agent;
+        yield* claimRuntimeSession(
+          { userId: owner, conversationId: manager.conversationId },
+          "wrun_manager",
+          new Date("2026-10-15T12:00:00Z"),
+        );
+        const aimed = yield* toSameAgent(automation, manager.id);
+
+        const run = Option.getOrThrow(
+          yield* recordAutomationRun(aimed, {
+            dedupeKey: randomUUID(),
+            firing: {
+              kind: AUTOMATION_FIRING.GITHUB,
+              event: GITHUB_TRIGGER_EVENT.PULL_REQUEST_OPENED,
+              repository: `${RELAY.owner}/${RELAY.name}`,
+              number: 7,
+            },
+            firedAt: new Date(),
+          }),
+        );
+
+        const outcome = yield* executeAutomationRun(agentSessions.sessionsFor, run).pipe(
+          Effect.provide(services),
+        );
+
+        assert.deepEqual(outcome, { status: AUTOMATION_RUN_STATUS.STARTED, agentId: manager.id });
+        assert.deepEqual(
+          agentSessions.sent.map((each) => each.sessionId),
+          ["wrun_manager"],
         );
       }),
   );

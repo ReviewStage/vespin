@@ -201,6 +201,7 @@ const SAMPLE_VALUE = {
   introsSeen: '["inbox"]',
   githubWakesOff: '["comment"]',
   newAgentServersOff: '["posthog"]',
+  workspaceOrder: '["workspace-b","workspace-a"]',
   inbox: false,
   lineNumbers: false,
   wordWrap: false,

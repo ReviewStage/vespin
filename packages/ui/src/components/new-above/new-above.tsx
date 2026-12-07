@@ -396,6 +396,7 @@ export function useChangedAround({
 
     if (box === null) return;
     const { top, bottom } = box.getBoundingClientRect();
+    const roof = box.scrollTop < AT_TOP ? Number.NEGATIVE_INFINITY : top + SEEN_INSET;
     const above: { key: string; at: number }[] = [];
     const below: { key: string; at: number }[] = [];
 
@@ -405,7 +406,7 @@ export function useChangedAround({
       if (place === undefined) continue;
       const at = markOf(place);
 
-      if (at < top + SEEN_INSET) above.push({ key, at });
+      if (at < roof) above.push({ key, at });
       else if (at > bottom - SEEN_INSET) below.push({ key, at });
       else seen.current(key);
     }

@@ -1934,11 +1934,24 @@ export function inboxThreadEventsShown(
   const shown = new Map<number, readonly InboxThreadEventShown[]>();
 
   for (const [after, lines] of inboxThreadEvents(item, item.thread ?? [])) {
-    shown.set(
-      after,
-      lines.map((line) => inboxEventShown(line, names)),
+    const standing = lines.filter(
+      (line) => line.kind !== INBOX_THREAD_EVENT.RESOLVED || line.note === undefined,
     );
+
+    if (standing.length > 0)
+      shown.set(
+        after,
+        standing.map((line) => inboxEventShown(line, names)),
+      );
   }
 
   return shown;
+}
+
+export function inboxNoteSays(note: Pick<InboxMessage, "text" | "files">): boolean {
+  return note.text.trim() !== "" || (note.files?.length ?? 0) > 0;
+}
+
+export function inboxResolveNotes(item: InboxItem): ReadonlySet<string> {
+  return inboxCloseNotes(inboxThreadEvents(item, item.thread ?? []));
 }

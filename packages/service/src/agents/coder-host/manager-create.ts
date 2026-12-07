@@ -71,7 +71,7 @@ const CREATE_MANAGER_INPUT = Schema.Struct({
   model: Schema.optionalKey(
     describeWire(
       modelChoiceSchema.fields.model,
-      `The model it runs on, by its catalog id, as ${AGENT_TOOL.LIST_MODELS} lists it; left out with effort, the asking member's default.`,
+      `The model it runs on, by its catalog id, as ${AGENT_TOOL.LIST_MODELS} lists it; left out with effort, the default of the member who started you.`,
     ),
   ),
   effort: Schema.optionalKey(

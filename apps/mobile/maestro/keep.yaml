@@ -150,4 +150,15 @@ env:
     commands:
       - tapOn:
           id: "BackButton"
-      - assertVisible: ".*walked the invite flow.*"
+      - runFlow:
+          when:
+            true: ${FLOATING_TABS != 'true'}
+          commands:
+            - assertVisible: ".*walked the invite flow.*"
+      - runFlow:
+          when:
+            true: ${FLOATING_TABS == 'true'}
+          commands:
+            - assertVisible:
+                id: "Tasks"
+            - assertVisible: "Search tasks"

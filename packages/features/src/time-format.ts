@@ -50,6 +50,7 @@ const DAY_AND_TIME = new Intl.DateTimeFormat(LOCALE, {
 
 const MOMENT = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" });
 const TIME_OF_DAY = new Intl.DateTimeFormat(LOCALE, { timeStyle: "short" });
+const CLOCK = new Intl.DateTimeFormat(LOCALE, { hour: "numeric", minute: "2-digit" });
 
 const WEEKDAY_AND_TIME = new Intl.DateTimeFormat(LOCALE, {
   weekday: "short",
@@ -228,6 +229,14 @@ export function sameDay(one: number, other: number): boolean {
 
 export function timeOfDayText(at: number): string {
   return TIME_OF_DAY.format(at);
+}
+
+export function clockOfDayText(at: number): string {
+  return CLOCK.formatToParts(at)
+    .filter((part) => part.type === "hour" || part.type === "minute" || part.type === "literal")
+    .map((part) => part.value)
+    .join("")
+    .trim();
 }
 
 export function callHeading(startedAt: number, now: number): string {

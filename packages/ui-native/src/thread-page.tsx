@@ -46,9 +46,11 @@ import { PENDING_WORD } from "@repo/features/pending-review";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import {
+  createContext,
   Fragment,
   type ReactNode,
   useCallback,
+  useContext,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -88,6 +90,7 @@ import { HostedRoom, HostedViews } from "./hosted-views.js";
 import {
   MARKDOWN_LOOK,
   Markdown,
+  type MarkdownLook,
   type MarkdownVideo,
   type MarkdownWordPicture,
   Picture,
@@ -213,7 +216,9 @@ export type ThreadMessage = {
   readonly wordPictures?: Pick<ReadonlySet<string>, "has"> | undefined;
   readonly wordPicture?: ((name: string) => MarkdownWordPicture | undefined) | undefined;
   readonly pictureScope?: ((drawn: ReactNode) => ReactNode) | undefined;
-  readonly stamp?: { readonly words: string; readonly ahead: boolean } | undefined;
+  readonly stamp?:
+    | { readonly words: string; readonly ahead: boolean; readonly resolved?: boolean }
+    | undefined;
   readonly after?: readonly ThreadEvent[] | undefined;
   readonly answered?: ReactNode | undefined;
   readonly held?: ReactNode | undefined;
@@ -444,7 +449,15 @@ function MediaView({ media }: { readonly media: ThreadMedia }) {
   }
 }
 
-const STAMP_HEARD = { AHEAD: "Went ahead", HELD: "Held back" } as const;
+const STAMP_HEARD = { AHEAD: "Went ahead", HELD: "Held back", RESOLVED: "Resolved" } as const;
+
+function stampLook(stamp: NonNullable<ThreadMessage["stamp"]>) {
+  if (stamp.resolved === true) return { glyph: GLYPH.RESOLVED, heard: STAMP_HEARD.RESOLVED };
+
+  return stamp.ahead
+    ? { glyph: GLYPH.CHECK, heard: STAMP_HEARD.AHEAD }
+    : { glyph: GLYPH.UNDO, heard: STAMP_HEARD.HELD };
+}
 
 function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   return (
@@ -457,14 +470,15 @@ function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
 
 function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["stamp"]> }) {
   const colors = useColors();
+  const look = stampLook(stamp);
 
   return (
     <HStack spacing={GLYPH_GAP.COMPACT}>
       <Image
-        {...glyphImage(stamp.ahead ? GLYPH.CHECK : GLYPH.UNDO)}
+        {...glyphImage(look.glyph)}
         size={MARK_SIZE.INLINE_GLYPH}
         color={stamp.ahead ? colors.COMPLETE : colors.TEXT_MUTED}
-        modifiers={[accessibilityLabel(stamp.ahead ? STAMP_HEARD.AHEAD : STAMP_HEARD.HELD)]}
+        modifiers={[accessibilityLabel(look.heard)]}
       />
       <Text
         modifiers={[
@@ -646,6 +660,18 @@ export function MessageAnswer({
   );
 }
 
+const MessageWordsLook = createContext<MarkdownLook>(MARKDOWN_LOOK.CONVERSATION);
+
+export function MessageWordsLookProvider({
+  look,
+  children,
+}: {
+  readonly look: MarkdownLook;
+  readonly children: ReactNode;
+}) {
+  return <MessageWordsLook value={look}>{children}</MessageWordsLook>;
+}
+
 export function MessageBody({
   message,
   drawing,
@@ -661,6 +687,7 @@ export function MessageBody({
   readonly style?: StyleProp<ViewStyle> | undefined;
 }) {
   const scoped = message.pictureScope ?? ownScope;
+  const look = useContext(MessageWordsLook);
 
   return scoped(
     <View style={[styles.body, style]}>
@@ -674,7 +701,7 @@ export function MessageBody({
       {message.words.trim() === "" ? null : (
         <MessageWords>
           <Markdown
-            look={MARKDOWN_LOOK.CONVERSATION}
+            look={look}
             words={message.words}
             repository={drawing.repository}
             githubWords={drawing.githubWords}

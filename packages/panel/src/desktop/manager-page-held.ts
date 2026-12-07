@@ -1,6 +1,8 @@
 import { MANAGER_VIEW, type ManagerView } from "@repo/features/manager-overview-model";
 import { ConversationPlace } from "@repo/ui/conversation";
-import { Store } from "@tanstack/react-store";
+import { Store, useSelector } from "@tanstack/react-store";
+import { useMemo } from "react";
+import type { ManagerStep } from "../places/task-step.js";
 
 export const THREAD_PANE_OPENS_AT = 420;
 
@@ -18,7 +20,15 @@ export class ManagerPageHeld {
 
     return place;
   }
+
+  stand(step: ManagerStep): void {
+    this.view.setState(() => step.view);
+
+    if (step.view === MANAGER_VIEW.MESSAGES) this.besideThread.setState(() => step.threads?.itemId);
+  }
 }
+
+const UNHELD = new ManagerPageHeld();
 
 export class ManagerPagesHeld {
   readonly #held = new Map<string, ManagerPageHeld>();
@@ -29,4 +39,20 @@ export class ManagerPagesHeld {
 
     return held;
   }
+}
+
+export function useManagerStep(
+  pages: ManagerPagesHeld,
+  agentId: string | undefined,
+): ManagerStep | undefined {
+  const held = agentId === undefined ? UNHELD : pages.of(agentId);
+  const view = useSelector(held.view);
+  const thread = useSelector(held.besideThread);
+
+  return useMemo(() => {
+    if (agentId === undefined) return undefined;
+    const open = view === MANAGER_VIEW.MESSAGES ? thread : undefined;
+
+    return { view, threads: open === undefined ? undefined : { agentId, itemId: open } };
+  }, [agentId, view, thread]);
 }

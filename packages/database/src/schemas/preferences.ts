@@ -36,6 +36,7 @@ export const accountPreference = pgTable("account_preference", {
   introsSeen: text("intros_seen"),
   githubWakesOff: text("github_wakes_off"),
   newAgentServersOff: text("new_agent_servers_off"),
+  workspaceOrder: text("workspace_order"),
   inbox: boolean("inbox"),
   lineNumbers: boolean("line_numbers"),
   wordWrap: boolean("word_wrap"),

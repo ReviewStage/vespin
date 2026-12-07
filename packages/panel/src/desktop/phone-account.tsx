@@ -10,6 +10,7 @@ import { useAdminDoor } from "../places/routed-doors.js";
 import { ActionMenu, type MenuEntry } from "./action-menu.js";
 import { AccountAvatar, useAccountMenuGroups } from "./sidebar-foot.js";
 import type { SidebarTasksControl } from "./sidebar-open.js";
+import { useWorkspaceOrder } from "./workspace-order.js";
 import { useWorkspaceMenuDoors, workspaceMenuGroups } from "./workspace-switcher.js";
 import { TILE_SIZE, WorkspaceTile } from "./workspace-tile.js";
 
@@ -29,7 +30,11 @@ export function PhoneAccount({
   const admin = useAdminDoor(tasks);
   const doors = useWorkspaceMenuDoors({ onOpen: () => admin.open(), onPreload: admin.preload });
   const listed = tasks.workspace;
-  const workspaceGroups = listed === undefined ? [] : workspaceMenuGroups(listed, tasks, doors);
+  const ordered = useWorkspaceOrder(tasks.workspaces).workspaces;
+
+  const workspaceGroups =
+    listed === undefined ? [] : workspaceMenuGroups(listed, ordered, tasks, doors);
+
   const signedIn = account.status === ACCOUNT_STATUS.SIGNED_IN ? account : undefined;
 
   const accountGroup: MenuEntry[] = [

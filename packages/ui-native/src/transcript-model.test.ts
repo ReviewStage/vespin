@@ -7,7 +7,12 @@ import {
 } from "@repo/features/manager-chat-live";
 import { managerChatView } from "@repo/features/manager-chat-view";
 import { describe, expect, it } from "vitest";
-import { managerChatItems, TRANSCRIPT_ITEM, type TranscriptItem } from "./transcript-model.js";
+import {
+  managerChatItems,
+  managerThreadItems,
+  TRANSCRIPT_ITEM,
+  type TranscriptItem,
+} from "./transcript-model.js";
 
 const MANAGER_ID = "5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5";
 
@@ -275,5 +280,65 @@ describe("a member's picture in a Manager's chat", () => {
     const pictures = row?.kind === TRANSCRIPT_ITEM.SAID ? row.wordPictures : undefined;
 
     expect(pictures?.get("screen.png")?.size).toEqual({ width: 1280, height: 800 });
+  });
+});
+
+describe("a Manager's thread on an ask a member resolved", () => {
+  it("draws a resolve with no words as the member's own message stamped resolved, with no resolved line beside it", () => {
+    const ask = said(300);
+
+    const note = {
+      id: "0b0e0f0a-0000-4000-8000-000000000003",
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      member: ANSWERER,
+      text: "",
+      createdAt: 301_000,
+    } as const;
+
+    const resolved: ManagerChatLiveMessage = {
+      ...said(301),
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ANSWERER.userId,
+      authorName: ANSWERER.name,
+      text: "",
+      threadRoot: ask.id,
+      inboxMessageId: note.id,
+    };
+
+    const items = managerThreadItems(
+      managerChatView([ask, resolved], [], { running: undefined }),
+      ask.id,
+      [],
+      {
+        writing: false,
+        readerId: undefined,
+        toggles: { folds: new Map(), calls: new Set(), thoughts: new Map(), liveWork: false },
+        now: 500_000,
+        pullRequests: [],
+        asks: [
+          {
+            item: { id: "item-1", key: ask.id },
+            thread: [note],
+            resolves: [{ key: ask.id, id: note.id, closer: ANSWERER, note, at: note.createdAt }],
+          },
+        ],
+      },
+    );
+
+    expect(
+      items?.flatMap((item): readonly object[] =>
+        item.kind === TRANSCRIPT_ITEM.SAID
+          ? [{ words: item.words, answer: item.answer }]
+          : item.kind === TRANSCRIPT_ITEM.NOTICE
+            ? [{ notice: item.notice }]
+            : [],
+      ),
+    ).toEqual([
+      { words: "Step 300.", answer: undefined },
+      {
+        words: "",
+        answer: { stamp: { words: "Resolved without an answer", ahead: false, resolved: true } },
+      },
+    ]);
   });
 });
