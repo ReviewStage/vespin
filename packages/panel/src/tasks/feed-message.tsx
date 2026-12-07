@@ -113,6 +113,7 @@ export function FeedMessage({
   messageId,
   writer,
   at,
+  continues = false,
   edited = false,
   reminded = false,
   remindedAt,
@@ -124,6 +125,7 @@ export function FeedMessage({
   messageId: string;
   writer: FeedWriter;
   at: number;
+  continues?: boolean | undefined;
   edited?: boolean | undefined;
   reminded?: boolean | undefined;
   remindedAt?: number | undefined;
@@ -141,6 +143,8 @@ export function FeedMessage({
         avatar={avatar}
         name={name}
         at={<Time at={at} look={TIME_LOOK.DAY} />}
+        sentAt={at}
+        continues={continues}
         actions={actions.bar}
         contextMenu={actions.contextMenu}
         held={actions.held}
@@ -171,11 +175,13 @@ export function AskAnswerMessage({
   images,
   onView,
   onRemoveDue,
+  continues = false,
 }: {
   item: InboxItem;
   message: InboxMessage;
   images: InboxImageReads;
   onRemoveDue?: (() => void) | undefined;
+  continues?: boolean | undefined;
   onView: (() => void) | undefined;
 }): React.JSX.Element {
   const { chips } = useMessageFiles(item.id, message, images);
@@ -196,6 +202,7 @@ export function AskAnswerMessage({
         messageId={message.id}
         writer={{ kind: FEED_WRITER.PERSON, who: message.member }}
         at={message.createdAt}
+        continues={continues}
         actions={actions}
       >
         <ThreadAnswer thread={item.thread ?? []} answers={message.answers} />
@@ -288,6 +295,7 @@ export function HeldItemMessage({
   reminded = false,
   remindedAt,
   onRemoveReminder,
+  continues = false,
 }: {
   item: InboxItem;
   message: InboxMessage;
@@ -300,6 +308,7 @@ export function HeldItemMessage({
   reminded?: boolean | undefined;
   remindedAt?: number | undefined;
   onRemoveReminder?: (() => void) | undefined;
+  continues?: boolean | undefined;
 }): React.JSX.Element {
   const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
 
@@ -323,6 +332,7 @@ export function HeldItemMessage({
       messageId={message.id}
       writer={writer}
       at={message.createdAt}
+      continues={continues}
       reminded={reminded}
       remindedAt={remindedAt}
       onRemoveReminder={onRemoveReminder}
@@ -339,6 +349,7 @@ export function ChatThreadMessage({
   message,
   answer = NO_ANSWER,
   writer,
+  continues = false,
   reminded = false,
   remindedAt,
   onRemoveReminder,
@@ -348,6 +359,7 @@ export function ChatThreadMessage({
   message: ManagerChatLiveMessage;
   answer?: ChatLineAnswer | undefined;
   writer: FeedWriter;
+  continues?: boolean | undefined;
   reminded?: boolean | undefined;
   remindedAt?: number | undefined;
   onRemoveReminder?: (() => void) | undefined;
@@ -361,6 +373,7 @@ export function ChatThreadMessage({
           messageId={message.id}
           writer={writer}
           at={message.createdAt}
+          continues={continues}
           edited={message.editedAt !== null}
           reminded={reminded}
           remindedAt={remindedAt}
