@@ -3,7 +3,7 @@ import { test } from "vitest";
 import { inboxRowOf } from "./inbox-digest.js";
 import { feedNeedsYouCount, inboxFeedEntries } from "./inbox-feed-model.js";
 import type { InboxAgentHolder } from "./inbox-list-model.js";
-import { inboxWidgetSnapshot } from "./inbox-widget-model.js";
+import { inboxWidgetAfterSettle, inboxWidgetSnapshot } from "./inbox-widget-model.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -116,7 +116,7 @@ const managerThread: ManagerThreadView = {
   askedEarlier: [],
 };
 
-test("the widget counts what the Inbox calls needs you: an ask, a mention, and a Manager's thread once, never a post or a put-off ask", () => {
+test("the widget counts what the Inbox calls needs you: an ask, a mention, and a Manager's thread once, never a post or a put-off ask, and one of the thread's two asks settling leaves it counted", () => {
   const mention = mentionMarkdown(
     { kind: MENTION_KIND.PERSON, userId: READER.userId },
     READER.name,
@@ -169,4 +169,6 @@ test("the widget counts what the Inbox calls needs you: an ask, a mention, and a
     ["manager-second", "mention", "ask"],
   );
   assert.ok(!snapshot.ids.includes("post") && !snapshot.ids.includes("later"));
+  assert.equal(inboxWidgetAfterSettle(snapshot, "manager-first").waiting, 3);
+  assert.equal(inboxWidgetAfterSettle(snapshot, "ask").waiting, 2);
 });

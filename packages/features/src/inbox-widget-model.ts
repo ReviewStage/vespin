@@ -2,6 +2,7 @@ import { Schema as EffectSchema, Option } from "effect";
 import type { InboxRow } from "./inbox-digest.js";
 import { FEED_ENTRY, type FeedEntry, feedNeedsYouCount } from "./inbox-feed-model.js";
 import { holderName, INBOX_LINE, type InboxAnyHolder, inboxLineKind } from "./inbox-list-model.js";
+import { INBOX_STATUS } from "./inbox-wire.js";
 import { cardTitle } from "./plain-words.js";
 
 const INBOX_WIDGET_BOUNDS = {
@@ -68,11 +69,14 @@ function rowAsk(kind: ReturnType<typeof inboxLineKind>): Pick<InboxWidgetRow, "a
 function managerThreadWaiting(
   entry: Extract<FeedEntry, { readonly kind: typeof FEED_ENTRY.MANAGER_THREAD }>,
 ): WaitingThread | undefined {
-  const newest = entry.asks.at(-1);
+  const open = entry.asks.filter(({ item }) => item.status === INBOX_STATUS.OPEN);
+  const newest = open.at(-1) ?? entry.asks.at(-1);
 
   if (newest === undefined) return undefined;
 
-  return { ...newest, activityAt: entry.activityAt, ids: entry.asks.map(({ item }) => item.id) };
+  const ids = open.length === 1 ? [newest.item.id] : [];
+
+  return { ...newest, activityAt: entry.activityAt, ids };
 }
 
 function waitingThread(entry: FeedEntry): WaitingThread | undefined {
