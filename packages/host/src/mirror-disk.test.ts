@@ -30,6 +30,7 @@ describe("mirror-disk", () => {
         "../outside/x",
         "a/../../x",
         ".git/config",
+        ".Git/hooks/post-checkout",
         "out/x",
       ]) {
         assert.equal(yield* mirrorWritten(root, { path: refused, mode, bytes }), false, refused);
