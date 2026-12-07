@@ -1,3 +1,4 @@
+import { SETTLED_DID, type SettledSaid } from "@repo/features/manager-chat-ask";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
@@ -150,11 +151,13 @@ export function MessageRow({
   mark,
   onOpenLink,
   reminded,
+  settled,
   children,
 }: {
   readonly name: string;
   readonly face: ReactNode;
   readonly opens: boolean;
+  readonly settled?: SettledSaid | undefined;
   readonly address?: string | undefined;
   readonly onOpenLink?: ((address: string) => void) | undefined;
   readonly stamp?: string | undefined;
@@ -188,6 +191,11 @@ export function MessageRow({
                 {name}
               </Text>
             </SenderPress>
+            {settled === undefined ? null : (
+              <Text style={{ fontSize: ROLE_SIZE.WRITER, color: colors.TEXT_MUTED }}>
+                {SETTLED_DID[settled]}
+              </Text>
+            )}
             {stamp === undefined ? null : (
               <Text numberOfLines={1} style={[styles.time, { color: colors.TEXT_MUTED }]}>
                 {stamp}

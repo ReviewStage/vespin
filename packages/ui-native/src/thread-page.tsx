@@ -39,7 +39,7 @@ import {
   strikethrough,
 } from "@expo/ui/swift-ui/modifiers";
 import type { LinkStanding } from "@repo/features/link-standing-model";
-import { CHAT_STAMP_MARK, type ChatStampMark } from "@repo/features/manager-chat-ask";
+import { SETTLED_DID, type SettledSaid } from "@repo/features/manager-chat-ask";
 import { repliesWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -80,7 +80,7 @@ import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { font } from "./font.js";
 import { useDockRoom } from "./glass-bar.js";
-import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
+import { GLYPH, glyphImage } from "./glyph.js";
 import {
   CopyWordsSwiftMenu,
   MessageWords,
@@ -202,12 +202,15 @@ export type ThreadMedia =
       readonly size: string | undefined;
     };
 
+type ThreadWriter = Face & {
+  readonly agent: boolean;
+  readonly harness?: ModelProvider | undefined;
+  readonly manager?: { readonly face: ManagerFaceValue; readonly working: boolean } | undefined;
+};
+
 export type ThreadMessage = {
   readonly id: string;
-  readonly writer: Face & {
-    readonly agent: boolean;
-    readonly harness?: ModelProvider | undefined;
-    readonly manager?: { readonly face: ManagerFaceValue; readonly working: boolean } | undefined;
+  readonly writer: ThreadWriter & {
     readonly onOpen?: (() => void) | undefined;
   };
   readonly at: number;
@@ -217,13 +220,12 @@ export type ThreadMessage = {
   readonly wordPictures?: Pick<ReadonlySet<string>, "has"> | undefined;
   readonly wordPicture?: ((name: string) => MarkdownWordPicture | undefined) | undefined;
   readonly pictureScope?: ((drawn: ReactNode) => ReactNode) | undefined;
-  readonly stamp?:
-    | { readonly words: string; readonly ahead: boolean; readonly mark?: ChatStampMark }
-    | undefined;
+  readonly stamp?: { readonly words: string; readonly ahead: boolean } | undefined;
   readonly after?: readonly ThreadEvent[] | undefined;
   readonly answered?: ReactNode | undefined;
   readonly held?: ReactNode | undefined;
   readonly settled?: string | undefined;
+  readonly settles?: SettledSaid | undefined;
   readonly values?: readonly { readonly label: string; readonly words: string }[] | undefined;
   readonly undelivered?: UndeliveredLine | undefined;
   readonly pending?: boolean | undefined;
@@ -243,11 +245,10 @@ type ThreadOlderLine = {
 
 export type ThreadEvent = {
   readonly key: string;
-  readonly who: { readonly name: string; readonly agent: boolean };
+  readonly who: ThreadWriter;
   readonly did: string;
   readonly at: number | undefined;
   readonly reason?: string | undefined;
-  readonly glyph?: Glyph | undefined;
 };
 
 type ThreadPageProps = {
@@ -450,22 +451,9 @@ function MediaView({ media }: { readonly media: ThreadMedia }) {
   }
 }
 
-const STAMP_HEARD = {
-  AHEAD: "Went ahead",
-  HELD: "Held back",
-  RESOLVED: "Resolved",
-  WITHDREW: "Withdrew",
-} as const;
+const STAMP_HEARD = { AHEAD: "Went ahead", HELD: "Held back" } as const;
 
 function stampLook(stamp: NonNullable<ThreadMessage["stamp"]>) {
-  if (stamp.mark === CHAT_STAMP_MARK.RESOLVED) {
-    return { glyph: GLYPH.RESOLVED, heard: STAMP_HEARD.RESOLVED };
-  }
-
-  if (stamp.mark === CHAT_STAMP_MARK.WITHDREW) {
-    return { glyph: GLYPH.WITHDRAWN, heard: STAMP_HEARD.WITHDREW };
-  }
-
   return stamp.ahead
     ? { glyph: GLYPH.CHECK, heard: STAMP_HEARD.AHEAD }
     : { glyph: GLYPH.UNDO, heard: STAMP_HEARD.HELD };
@@ -505,6 +493,34 @@ function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["sta
   );
 }
 
+function WriterFace({ writer }: { readonly writer: ThreadWriter }) {
+  return writer.agent ? (
+    <AgentTile
+      harness={writer.harness}
+      face={writer.manager?.face}
+      working={writer.manager?.working}
+      size={MARK_SIZE.MESSAGE_FACE}
+    />
+  ) : (
+    <Avatar
+      name={writer.name}
+      id={writer.id}
+      picture={writer.picture}
+      size={MARK_SIZE.MESSAGE_FACE}
+    />
+  );
+}
+
+function SettledDid({ settles }: { readonly settles: SettledSaid }) {
+  const colors = useColors();
+
+  return (
+    <Text modifiers={[font({ textStyle: TYPE_ROLE.WRITER }), foregroundStyle(colors.TEXT_MUTED)]}>
+      {SETTLED_DID[settles]}
+    </Text>
+  );
+}
+
 export function EventLine({
   event,
   now,
@@ -513,7 +529,6 @@ export function EventLine({
   readonly now?: number | undefined;
 }) {
   const colors = useColors();
-  const glyph = event.glyph ?? (event.who.agent ? GLYPH.UNDO : GLYPH.RESOLVED);
   const moment = now ?? Date.now();
   const when = event.at === undefined ? undefined : sinceText(event.at, moment);
   const heard = `${event.who.name} ${event.did}${event.at === undefined ? "" : `, ${sinceHeard(event.at, moment)}`}${event.reason === undefined ? "" : `. ${event.reason}`}`;
@@ -528,31 +543,47 @@ export function EventLine({
         accessibilityLabel(heard),
       ]}
     >
-      <HStack spacing={GLYPH_GAP.MESSAGE} alignment="firstTextBaseline">
-        <Image
-          {...glyphImage(glyph)}
-          size={MARK_SIZE.INLINE_GLYPH}
-          color={colors.TEXT_MUTED}
-          modifiers={[frame({ width: MARK_SIZE.MESSAGE_FACE }), accessibilityHidden()]}
-        />
-        <Text
-          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
-        >
-          {`${event.who.name} ${event.did}${when === undefined ? "" : ` · ${when}`}`}
-        </Text>
-        <Spacer />
+      <HStack spacing={GLYPH_GAP.MESSAGE} alignment="top">
+        <WriterFace writer={event.who} />
+        <VStack alignment="leading" spacing={SPACE.S1}>
+          <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
+                foregroundStyle(colors.TEXT),
+                lineLimit(1),
+              ]}
+            >
+              {event.who.name}
+            </Text>
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.WRITER }),
+                foregroundStyle(colors.TEXT_MUTED),
+              ]}
+            >
+              {event.did}
+            </Text>
+            {when === undefined ? null : (
+              <Text
+                modifiers={[
+                  font({ textStyle: TYPE_ROLE.TIME }),
+                  monospacedDigit(),
+                  foregroundStyle(colors.TEXT_MUTED),
+                ]}
+              >
+                {when}
+              </Text>
+            )}
+            <Spacer />
+          </HStack>
+          {event.reason === undefined ? null : (
+            <Text modifiers={[font({ textStyle: TYPE_ROLE.WRITER }), foregroundStyle(colors.TEXT)]}>
+              {event.reason}
+            </Text>
+          )}
+        </VStack>
       </HStack>
-      {event.reason === undefined ? null : (
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_LINE }),
-            foregroundStyle(colors.TEXT_MUTED),
-            padding({ leading: MESSAGE_SEAT }),
-          ]}
-        >
-          {event.reason}
-        </Text>
-      )}
     </VStack>
   );
 }
@@ -790,7 +821,7 @@ export function MessageView({
   const { writer } = message;
   const moment = now ?? Date.now();
 
-  const name = (
+  const named = (
     <Text
       modifiers={[
         font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
@@ -801,6 +832,16 @@ export function MessageView({
       {writer.name}
     </Text>
   );
+
+  const name =
+    message.settles === undefined ? (
+      named
+    ) : (
+      <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
+        {named}
+        <SettledDid settles={message.settles} />
+      </HStack>
+    );
 
   const time = (
     <Text
@@ -814,21 +855,7 @@ export function MessageView({
     </Text>
   );
 
-  const face = writer.agent ? (
-    <AgentTile
-      harness={writer.harness}
-      face={writer.manager?.face}
-      working={writer.manager?.working}
-      size={MARK_SIZE.MESSAGE_FACE}
-    />
-  ) : (
-    <Avatar
-      name={writer.name}
-      id={writer.id}
-      picture={writer.picture}
-      size={MARK_SIZE.MESSAGE_FACE}
-    />
-  );
+  const face = <WriterFace writer={writer} />;
 
   const pending = message.pending === true ? <PendingTag /> : null;
 
@@ -846,7 +873,10 @@ export function MessageView({
     </HStack>
   );
 
-  const who = message.pending === true ? `${writer.name}, ${PENDING_WORD}` : writer.name;
+  const heard =
+    message.settles === undefined ? writer.name : `${writer.name} ${SETTLED_DID[message.settles]}`;
+
+  const who = message.pending === true ? `${heard}, ${PENDING_WORD}` : heard;
 
   const writerHeard = [
     accessibilityElement("ignore"),

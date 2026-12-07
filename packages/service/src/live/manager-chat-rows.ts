@@ -2,6 +2,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
+import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
 import type { InboxAnswers } from "@repo/features/inbox-wire";
@@ -81,6 +82,23 @@ function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof
   )`;
 }
 
+const PIN_OF_ROW = sql`${managerChatPin.agentId} = ${chatColumns.agentId}
+  and ${managerChatPin.messageId} = ${chatColumns.id}`;
+
+const PINNED_AT = sql<Date | null>`(
+  select ${managerChatPin.pinnedAt} from ${managerChatPin} where ${PIN_OF_ROW}
+)`;
+
+const PINNED_BY_NAME = sql<string | null>`(
+  select coalesce(${user.name}, ${agentTable.title})
+  from ${managerChatPin}
+  left join ${user} on ${user.id} = ${managerChatPin.pinnedByUserId}
+  left join ${agentTable} on ${agentTable.id} = ${managerChatPin.agentId}
+    and ${managerChatPin.pinnedByUserId} is null
+    and ${managerChatPin.pinnedByKind} = ${MANAGER_CHAT_AUTHOR.AGENT}
+  where ${PIN_OF_ROW}
+)`;
+
 interface SaidRow {
   readonly itemId: SQLWrapper;
   readonly clientKey: SQLWrapper;
@@ -124,8 +142,13 @@ export function managerChatMessageColumns(userId: string) {
       reactorKinds: reactorListOf(userId, REACTOR_LIST.KINDS),
       reactorNames: reactorListOf(userId, REACTOR_LIST.NAMES),
       reactorUserIds: reactorListOf(userId, REACTOR_LIST.USER_IDS),
+      pinnedByName: PINNED_BY_NAME,
     },
-    instants: { createdAt: chatColumns.createdAt, editedAt: chatColumns.editedAt },
+    instants: {
+      createdAt: chatColumns.createdAt,
+      editedAt: chatColumns.editedAt,
+      pinnedAt: PINNED_AT,
+    },
   } as const;
 }
 

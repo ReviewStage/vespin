@@ -36,15 +36,16 @@ export interface AutomationPreset {
 
 const DIGEST_DAYS = 7;
 
-const MEMORY_DIGEST_PROMPT = `Post the memories this workspace kept or corrected in the last ${DIGEST_DAYS} days as one Inbox thread, so its members see what the agents learned, and delete the ones they mark.
+const MEMORY_DIGEST_PROMPT = `Post the memories this workspace kept or corrected in the last ${DIGEST_DAYS} days as one Inbox thread, so its members see what the agents learned, delete the ones they mark, and merge copies.
 
 1. Call \`${AGENT_TOOL.LIST_MEMORIES}\` with \`since\` set to ${DIGEST_DAYS} days before now, as a time with its offset, and read every page through \`nextOffset\`. A memory whose \`keptAt\` is before that time was corrected this week; every other one is new.
 2. If it answers no memories, or the memory tools are refused or unavailable, stop here and post nothing.
 3. Post one thread with \`${INBOX_TOOL.POST}\`, titled "Memory digest" with the week it covers, such as "Memory digest, Nov 2 to 9". Group the memories by the task each came from, under a heading that mentions that task, and put the memories with no task last, under "No task". Quote each memory word for word as a block quote, with its id in code after it, and mark the ones corrected this week as corrected.
-4. End the thread with a decide ask, \`multiple: true\`, asking which memories to delete, with one option per memory: its label the memory's opening words, and its detail its id. Recommend none. A decide holds 2 to ${INBOX_BOUNDS.MAX_OPTIONS} options, so where the week kept one memory, offer it beside "Keep it", and where it kept more than ${INBOX_BOUNDS.MAX_OPTIONS}, number the memories in the thread and ask for an answer in their own words naming the numbers to delete instead.
-5. Once a member answers, call \`${AGENT_TOOL.FORGET_MEMORY}\` with the id of each memory they chose, and nothing else. Then reply on the thread under the same key, quoting each memory you deleted, and saying which, if any, were refused and why. Where they chose none, reply that nothing was deleted.
+4. Find copies: for each memory of the week, call \`${AGENT_TOOL.SEARCH_MEMORY}\` with its subject's words to gather memories of any age that state the same fact. Add a "Merge these?" section listing each group of copies, each quoted with its id, under one proposed wording that keeps everything true the group says.
+5. End the thread with a decide ask, \`multiple: true\`, asking which memories to delete and which groups to merge, with one option per memory, its label the memory's opening words and its detail its id, and one per group, its label "Merge" and the proposed wording's opening words. Recommend none. A decide holds 2 to ${INBOX_BOUNDS.MAX_OPTIONS} options, so where the week kept one memory, offer it beside "Keep it", and where the memories and groups together pass ${INBOX_BOUNDS.MAX_OPTIONS}, number them in the thread and ask for an answer in their own words naming the numbers to delete and the groups to merge instead.
+6. Once a member answers, for each group they chose to merge, call \`${AGENT_TOOL.SAVE_MEMORY}\` with the proposed wording and \`replaces\` set to one memory of the group, and only where it answers accepted, call \`${AGENT_TOOL.FORGET_MEMORY}\` with each other memory of the group but the one it answered. Then call \`${AGENT_TOOL.FORGET_MEMORY}\` with the id of each memory they chose to delete that was in no merged group. Then reply on the thread under the same key, quoting each memory you deleted and each wording you merged, and saying which, if any, were refused and why. Where they chose none, reply that nothing changed.
 
-Change no memory but the ones a member chose to delete, and post nothing else.`;
+Change no memory but the ones a member chose to delete or merge, and post nothing else.`;
 
 const RED_MAIN_TRIAGE_PROMPT = `A check failed on this repository's default branch. Find out why and tell the workspace once.
 
@@ -69,7 +70,7 @@ function memoryDigestPreset(): AutomationPreset {
   return {
     name: "Memory digest",
     description:
-      "Every Monday, posts the memories agents kept or corrected that week to your Inbox, and deletes the ones you mark.",
+      "Every Monday, posts the memories agents kept or corrected that week to your Inbox, deletes the ones you mark, and merges the copies you approve.",
     trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: SCHEDULE_PRESET.WEEKLY },
     prompt: MEMORY_DIGEST_PROMPT,
     target: AUTOMATION_TARGET.NEW_AGENT,

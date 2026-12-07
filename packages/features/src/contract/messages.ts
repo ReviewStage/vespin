@@ -21,6 +21,8 @@ import { transcriptNowAnswerSchema } from "../live-wire.js";
 import {
   managerChatEditAnswerSchema,
   managerChatEditRequestSchema,
+  managerChatPinAnswerSchema,
+  managerChatPinRequestSchema,
   managerChatReactAnswerSchema,
   managerChatReactRequestSchema,
 } from "../manager-chat-live.js";
@@ -67,6 +69,8 @@ const voiceLineProcedure = declaredProcedure.errors(
 const reactionProcedure = declaredProcedure.errors(
   refuses(HOSTED_API_ERROR.NOT_FOUND, HOSTED_API_ERROR.NOT_PERMITTED),
 );
+
+const pinProcedure = declaredProcedure.errors(refuses(HOSTED_API_ERROR.NOT_FOUND));
 
 const queryValue = EffectSchema.optionalKey(EffectSchema.String);
 
@@ -130,6 +134,16 @@ export const messagesContract = {
     )
     .input(exactBodyInput(EffectSchema.Struct(byChatMessage), managerChatReactRequestSchema))
     .output(EffectSchema.flip(managerChatReactAnswerSchema)),
+  chatPin: pinProcedure
+    .meta(
+      openapi({
+        method: HTTP_METHOD.POST,
+        path: "/api/agents/{id}/chat-messages/{message}/pin",
+        inputStructure: "detailed",
+      }),
+    )
+    .input(exactBodyInput(EffectSchema.Struct(byChatMessage), managerChatPinRequestSchema))
+    .output(EffectSchema.flip(managerChatPinAnswerSchema)),
   chatEdit: messageProcedure
     .meta(bodyCap(EDIT_BODY_BYTES))
     .meta(

@@ -102,6 +102,21 @@ const NO_PREVIEW_PAGE = previewPage({
   description: "The dev server may have been stopped, or the agent may have been archived.",
 });
 
+function notThisAccount(signIn: string) {
+  const page = previewPage({
+    title: "This account can't open the preview",
+    description:
+      "A preview opens only to members of its agent's workspace who can see the agent's task. Sign in with an account that can.",
+    action: { label: "Sign in with another account", href: signIn },
+  });
+
+  return HttpServerResponse.text(page, {
+    status: HOSTED_HTTP_STATUS.NOT_FOUND,
+    contentType: "text/html; charset=utf-8",
+    headers: { ...NEVER_KEPT, "Cache-Control": "private, no-store" },
+  });
+}
+
 const WAKING_PAGE = previewPage({
   title: "Waking up the preview",
   description: "This page reloads when it's ready.",
@@ -173,6 +188,22 @@ const namesTokenAgent = (name: PreviewName, member: PreviewMember) =>
     (found) => Option.getOrUndefined(found) === member.agentId,
   );
 
+const handedOff = (sandbox: PageSandbox, name: PreviewName, userId: string, returnPath: string) =>
+  Effect.gen(function* () {
+    const found = yield* previewAgentFor(userId, name);
+
+    if (Option.isNone(found)) return yield* Effect.fail<HostedRefusal>(HOSTED_REFUSAL.NOT_FOUND);
+    const agentId = found.value;
+    yield* reachedAgentSession(userId, agentId);
+
+    const token = mintPreviewHandoff(sandbox, { userId, agentId }, yield* Clock.currentTimeMillis);
+    const target = new URL(PREVIEW_LINK.SESSION_PATH, previewOrigin(sandbox, name));
+    target.searchParams.set(PREVIEW_LINK.QUERY.TOKEN, token);
+    target.searchParams.set(PREVIEW_LINK.QUERY.RETURN, returnPath);
+
+    return HttpServerResponse.redirect(target, { status: HOSTED_HTTP_STATUS.FOUND });
+  });
+
 export interface PreviewSignInSeams {
   readonly resolveUserId: UserIdResolver;
 }
@@ -188,31 +219,25 @@ const signInEndpoint = (seams: PreviewSignInSeams) =>
       return yield* Effect.fail<HostedRefusal>(HOSTED_REFUSAL.INVALID_REQUEST);
     const returnPath = previewReturnPath(address.searchParams.get(PREVIEW_LINK.QUERY.RETURN));
     const account = yield* resolvedAccount(seams.resolveUserId, request);
+    const here = `${address.pathname}${address.search}`;
+    const signIn = `${SIGN_IN_PAGE.PATH}?${new URLSearchParams({ [SIGN_IN_PAGE.RETURN]: here })}`;
 
-    if (Option.isNone(account)) {
-      const here = `${address.pathname}${address.search}`;
-      const signIn = `${SIGN_IN_PAGE.PATH}?${new URLSearchParams({ [SIGN_IN_PAGE.RETURN]: here })}`;
-
+    if (Option.isNone(account))
       return HttpServerResponse.redirect(signIn, { status: HOSTED_HTTP_STATUS.FOUND });
-    }
 
-    const found = yield* previewAgentFor(account.value, name);
+    return yield* handedOff(sandbox, name, account.value, returnPath).pipe(
+      Effect.catch((refusal) => {
+        if (!isPageLoad(request)) return Effect.fail(refusal);
 
-    if (Option.isNone(found)) return yield* Effect.fail<HostedRefusal>(HOSTED_REFUSAL.NOT_FOUND);
-    const agentId = found.value;
-    yield* reachedAgentSession(account.value, agentId);
+        if (refusal.error === HOSTED_REFUSAL.NOT_FOUND.error)
+          return Effect.succeed(notThisAccount(signIn));
 
-    const token = mintPreviewHandoff(
-      sandbox,
-      { userId: account.value, agentId },
-      yield* Clock.currentTimeMillis,
+        if (refusal.error === HOSTED_REFUSAL.AGENT_RETIRED.error)
+          return Effect.succeed(noPreview(request, HOSTED_REFUSAL_STATUS[refusal.error]));
+
+        return Effect.fail(refusal);
+      }),
     );
-
-    const target = new URL(PREVIEW_LINK.SESSION_PATH, previewOrigin(sandbox, name));
-    target.searchParams.set(PREVIEW_LINK.QUERY.TOKEN, token);
-    target.searchParams.set(PREVIEW_LINK.QUERY.RETURN, returnPath);
-
-    return HttpServerResponse.redirect(target, { status: HOSTED_HTTP_STATUS.FOUND });
   });
 
 export function previewSignInApp(

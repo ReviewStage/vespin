@@ -1385,6 +1385,9 @@ importers:
       '@repo/settings':
         specifier: workspace:*
         version: link:../settings
+      '@repo/sync':
+        specifier: workspace:*
+        version: link:../sync
       '@repo/ui':
         specifier: workspace:*
         version: link:../ui

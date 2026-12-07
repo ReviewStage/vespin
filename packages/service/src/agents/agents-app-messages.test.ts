@@ -8,6 +8,7 @@ import {
   readManagerChatThread,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import { readManagerChatPins } from "@repo/database/models/manager-chat-pins";
 import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import { createTask, readTask } from "@repo/database/models/task-store";
@@ -46,6 +47,7 @@ import {
   MANAGER_CHAT_REACTION,
   type ManagerChatAuthor,
   managerChatEditAnswerSchema,
+  managerChatPinAnswerSchema,
   managerChatReactAnswerSchema,
 } from "@repo/features/manager-chat-live";
 import { MENTION_KIND, mentionMarkdown } from "@repo/features/mention-link";
@@ -68,6 +70,7 @@ import {
   AGENT_WORKSPACE_TOOLS,
   agentStartedOn,
   chatMessagePath,
+  chatPinPath,
   chatReactionPath,
   chatThreadDonePath,
   chatThreadRemindPath,
@@ -991,6 +994,73 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(yield* react(other, "m1", true), notFound);
         assert.deepEqual(yield* react(owner, "nope", true), notFound);
         assert.equal((yield* readManagerChatReactions(owner, agent.id, ["m1"])).size, 0);
+        assert.equal(agentSessions.sent.length, sends);
+      }),
+  );
+
+  it.effect(
+    "a member pins a Manager's chat message for everyone and unpins it, opening no turn; none pins from outside the workspace or a message the chat holds none of",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const opened = yield* openTask({ agentSessions });
+        const { owner, other, ask } = opened;
+        const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
+        const db = yield* Database;
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        yield* writeManagerChatMessage(owner, {
+          agentId: agent.id,
+          id: "m1",
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+          authorUserId: null,
+          authorName: "Manager",
+          text: "The invites are out.",
+          attachments: [],
+          inReplyTo: null,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: new Date(yield* Clock.currentTimeMillis),
+        });
+
+        const sends = agentSessions.sent.length;
+
+        const pin = (bearer: string, messageId: string, pinned: boolean) =>
+          ask(
+            request(chatPinPath(messageId), bearer, {
+              method: "POST",
+              id: agent.id,
+              body: { pinned },
+            }),
+          );
+
+        const changed = (pinned: boolean) =>
+          Effect.map(
+            pin(owner, "m1", pinned),
+            (answered) =>
+              readAnswer(managerChatPinAnswerSchema, HOSTED_HTTP_STATUS.OK, answered).changed,
+          );
+
+        const pinnedTwice = [yield* changed(true), yield* changed(true)];
+
+        const standing = (yield* readManagerChatPins(owner, agent.id)).map(
+          (given) => given.messageId,
+        );
+
+        const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
+
+        assert.deepEqual(pinnedTwice, [true, false]);
+        assert.deepEqual(standing, ["m1"]);
+        assert.deepEqual(yield* pin(other, "m1", false), notFound);
+        assert.deepEqual(yield* pin(owner, "nope", true), notFound);
+        assert.deepEqual(yield* changed(false), true);
+        assert.deepEqual(yield* readManagerChatPins(owner, agent.id), []);
         assert.equal(agentSessions.sent.length, sends);
       }),
   );

@@ -63,7 +63,7 @@ import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
-import { inboxNoteStamps, managerAskMessage } from "@repo/features/manager-chat-ask";
+import { inboxNoteSaid, managerAskMessage } from "@repo/features/manager-chat-ask";
 import {
   heldThreadRootOf,
   rootOfThreadRead,
@@ -123,6 +123,7 @@ import {
   type ScopeLook,
   Screen,
   StackSubtitle,
+  type ThreadEvent,
   type ThreadMessage,
   ThreadPage,
   TRY_AGAIN_WORDS,
@@ -671,7 +672,7 @@ function ThreadDetail({
     [item, agentName, readerId, memberFace],
   );
 
-  const noteStamps = useMemo(() => inboxNoteStamps(item), [item]);
+  const noteSaid = useMemo(() => inboxNoteSaid(item), [item]);
 
   const media = useMemo(
     () => [...messagesMedia(messages), ...openAskMedia(item)],
@@ -836,6 +837,14 @@ function ThreadDetail({
 
   const undeliveredLines = new Map(undelivered.lines.map((line) => [line.key, line]));
 
+  const eventsOf = (at: number): readonly ThreadEvent[] | undefined =>
+    events.get(at)?.map((event) => ({
+      ...event,
+      who: event.who.agent
+        ? { ...event.who, harness, manager: writerManager }
+        : { ...event.who, picture: pictureOf(event.who.id) },
+    }));
+
   const drawn: readonly ThreadMessage[] = messages.map((message, index) => {
     const answered = settledAsks.answered.get(message.id);
     const held = settledAsks.held.get(message.id);
@@ -844,9 +853,9 @@ function ThreadDetail({
 
     return {
       ...message,
-      after: events.get(index),
+      settles: noteSaid.get(message.id),
+      after: eventsOf(index),
       ...answeredParts(message, answered, { title: cardTitle(item.title), links }),
-      ...noteStamps.get(message.id),
       held:
         held !== undefined ? (
           <HeldAskCard ask={held} title={cardTitle(item.title)} links={links} />
@@ -941,7 +950,7 @@ function ThreadDetail({
       messages={drawn}
       replies={replies}
       older={olderLine(older, carried)}
-      opening={events.get(-1)}
+      opening={eventsOf(-1)}
       repository={holderRepository(holder)}
       onOpenLink={openLink}
       pictureSource={pictureSource}
