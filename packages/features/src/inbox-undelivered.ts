@@ -30,7 +30,7 @@ export const UNDELIVERED_WORDS = {
   NEW_THREAD: "New thread",
 } as const;
 
-export const undeliveredFailureSchema = Schema.Struct({
+const undeliveredFailureSchema = Schema.Struct({
   failure: Schema.String,
   cause: Schema.optionalKey(failureFactsSchema),
 });
