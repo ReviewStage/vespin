@@ -24,6 +24,7 @@ import {
 } from "@repo/features/agent-wire";
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
 import { OLDER_READ, olderAskedHere, olderAskHeldOff } from "@repo/features/older-reads";
+import { SURFACE_FAMILY, SURFACE_PLACEHOLDER, type SurfaceKind } from "@repo/features/surface-open";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppTranscript,
@@ -44,6 +45,7 @@ import {
   type PanelSpanAttribute,
   recordPanelSpan,
 } from "../panel-spans.js";
+import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
 import type { AgentRun } from "./agent-model.js";
 
 export type TranscriptOlderReader = (
@@ -110,8 +112,10 @@ const NO_CALLS: readonly AgentStandingCall[] = [];
 interface HoldTiming {
   readonly startedAt: number;
   readonly held: boolean;
+  readonly opening: SurfaceOpening | undefined;
   painted: boolean;
   caughtUp: boolean;
+  openDrawn: boolean;
   holders: number;
 }
 
@@ -188,6 +192,10 @@ function drawsSome(held: AppTranscript | undefined): held is AppTranscript {
   return held !== undefined && (held.pages > 0 || held.messages.length > 0);
 }
 
+function drawsNewest(held: AppTranscript | undefined): held is AppTranscript {
+  return held?.word?.caughtUp === true;
+}
+
 function useKeyed<Entry, Value>(
   list: readonly Entry[] | undefined,
   entryOf: (entry: Entry) => readonly [string, Value],
@@ -201,10 +209,11 @@ function useKeyed<Entry, Value>(
 export function useAgentTranscript(input: {
   transcript: AgentTranscriptKey;
   shown: boolean;
+  timesOpen?: SurfaceKind | undefined;
   older?: TranscriptOlderReader | undefined;
   onStatus?: ((agentId: string, run: AgentRun) => void) | undefined;
 }): AgentTranscriptControl {
-  const { transcript, shown, onStatus } = input;
+  const { transcript, shown, timesOpen, onStatus } = input;
   const read = useHeld({ ...transcriptQuery(transcript), enabled: shown });
   const held = heldValue(read);
   const { mutate: retry } = useMutation(transcriptRetryMutation());
@@ -234,8 +243,24 @@ export function useAgentTranscript(input: {
       return {
         startedAt: Date.now(),
         held: drawsSome(standing),
+        opening:
+          timesOpen === undefined
+            ? undefined
+            : beginSurfaceOpen(
+                {
+                  family: SURFACE_FAMILY.TRANSCRIPTS,
+                  kind: timesOpen,
+                  heldSome: drawsSome(standing),
+                  heldNewest: drawsNewest(standing),
+                  placeholder: drawsSome(standing)
+                    ? SURFACE_PLACEHOLDER.NONE
+                    : SURFACE_PLACEHOLDER.BLANK,
+                },
+                agentId,
+              ),
         painted: false,
         caughtUp: false,
+        openDrawn: false,
         holders: 0,
       };
     });
@@ -247,7 +272,7 @@ export function useAgentTranscript(input: {
 
       if (timing.current === timed) timing.current = undefined;
     };
-  }, [shown, agentId, callId]);
+  }, [shown, agentId, callId, timesOpen]);
 
   useEffect(() => {
     const timed = timing.current;
@@ -259,11 +284,19 @@ export function useAgentTranscript(input: {
       endHoldSpan(PANEL_SPAN.TRANSCRIPT_FIRST_PAINT, timed, held);
     }
 
-    if (held.word?.caughtUp === true && !timed.caughtUp) {
+    if (drawsNewest(held) && !timed.caughtUp) {
       timed.caughtUp = true;
       endHoldSpan(PANEL_SPAN.TRANSCRIPT_CAUGHT_UP, timed, held);
     }
   }, [held, shown]);
+
+  useEffect(() => {
+    const timed = timing.current;
+
+    if (timed?.opening === undefined || timed.openDrawn || !drawsNewest(held)) return;
+    timed.openDrawn = true;
+    endSurfaceOpen(timed.opening, held.messages.length);
+  }, [held, shown, agentId, callId, timesOpen]);
 
   useEffect(() => {
     if (shown && word !== undefined) latest.current.onStatus?.(agentId, word);

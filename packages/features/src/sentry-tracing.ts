@@ -45,11 +45,16 @@ export const SENTRY_LAUNCH_SPAN = {
   FIRST_PAINT: "launch.first_paint",
 } as const;
 
+export const SENTRY_SURFACE_SPAN = {
+  OPEN: "surface.open",
+} as const;
+
 const KEPT_SPAN_NAMES: ReadonlySet<string> = new Set([
   ...Object.values(SENTRY_SEND_SPAN),
   SENTRY_MIRROR_SPAN.ATTEMPT,
   SENTRY_MIRROR_SPAN.PREFETCH,
   SENTRY_LAUNCH_SPAN.FIRST_PAINT,
+  SENTRY_SURFACE_SPAN.OPEN,
 ]);
 
 export function sentryTracesSampler({
