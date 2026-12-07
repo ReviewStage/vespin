@@ -700,6 +700,10 @@ export const managerChatReactAnswerViewSchema = answerView(messagesContract.chat
 
 export type ManagerChatReactAnswerView = typeof managerChatReactAnswerViewSchema.Type;
 
+const managerChatPinAnswerViewSchema = answerView(messagesContract.chatPin);
+
+export type ManagerChatPinAnswerView = typeof managerChatPinAnswerViewSchema.Type;
+
 export const managerChatEditParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,

@@ -91,6 +91,7 @@ import {
   type MachineAskAnsweredView,
   type MachineChangeParams,
   type ManagerChatEditAnswerView,
+  type ManagerChatPinAnswerView,
   type ManagerChatReactAnswerView,
   type MemoriesAnswerView,
   type MemoryForgetParams,
@@ -214,8 +215,10 @@ import { TRANSCRIPT_NOW_QUERY, type TranscriptNowAnswer } from "./live-wire.js";
 import type { MachineAskAnswerRequest } from "./machine-ask-wire.js";
 import {
   type ManagerChatEditRequest,
+  type ManagerChatPinRequest,
   type ManagerChatReactRequest,
   managerChatEditRequestSchema,
+  managerChatPinRequestSchema,
   managerChatReactRequestSchema,
 } from "./manager-chat-live.js";
 import { type ManagerCreateRequest, managerCreateRequestSchema } from "./manager-wire.js";
@@ -1071,6 +1074,22 @@ export class HostedAgentClient {
 
     return hostedCall(
       this.#hosted.messages.chatReact,
+      { params: { id: agentId, message: messageId }, body: admitted },
+      { deadline: HOSTED_DEADLINE.STEER },
+    );
+  }
+
+  chatPin(
+    agentId: string,
+    messageId: string,
+    request: ManagerChatPinRequest,
+  ): Effect.Effect<ManagerChatPinAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(managerChatPinRequestSchema)(request));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(
+      this.#hosted.messages.chatPin,
       { params: { id: agentId, message: messageId }, body: admitted },
       { deadline: HOSTED_DEADLINE.STEER },
     );

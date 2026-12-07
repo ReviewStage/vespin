@@ -4,12 +4,14 @@ import { agentReachableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member } from "@repo/database/schemas/auth";
 import { chatColumns, chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
+import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
   agentSync,
   githubPersonalTokenSync,
   githubRepositoryReadSync,
   inboxMessageSync,
+  managerChatPinSync,
   managerChatReactionSync,
   memberSync,
   userSync,
@@ -19,6 +21,8 @@ import { presentedClient } from "@repo/features/client-identity";
 import {
   MANAGER_CHAT_PAGE,
   MANAGER_CHAT_PAGING,
+  MANAGER_CHAT_PINS_READ,
+  MANAGER_CHAT_PINS_SHOWN,
   MANAGER_CHAT_READ,
   MANAGER_CHAT_SETTLED_ROWS,
   MANAGER_CHAT_THREAD_PAGE,
@@ -168,6 +172,7 @@ function asksStatements(userId: string, agentId: string, span: PageSpan) {
 const CHAT_READS = [
   inboxMessageSync,
   managerChatReactionSync,
+  managerChatPinSync,
   agentSync,
   memberSync,
   userSync,
@@ -227,4 +232,29 @@ export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
   },
   serve: (_params, _query, request) => Effect.succeed({ settledRows: settledRowsFor(request) }),
   admitBeside: admitManager,
+});
+
+function pinnedSpan(agentId: string): PageSpan {
+  const newest = queryBuilder
+    .select({ id: managerChatPin.messageId })
+    .from(managerChatPin)
+    .where(eq(managerChatPin.agentId, agentId))
+    .orderBy(desc(managerChatPin.pinnedAt))
+    .limit(MANAGER_CHAT_PINS_SHOWN);
+
+  return {
+    from: inArray(chatColumns.id, newest),
+    limit: MANAGER_CHAT_PINS_SHOWN,
+    summarized: true,
+  };
+}
+
+export const managerChatPinsRead = bindLiveRead(MANAGER_CHAT_PINS_READ, {
+  reads: CHAT_READS,
+  topics: ({ userId, id }) => [
+    [TOPIC.AGENT, id],
+    [TOPIC.ACCOUNT, userId],
+  ],
+  statements: ({ userId, id }) => ({ messages: messagesStatement(userId, id, pinnedSpan(id)) }),
+  admit: admitManager,
 });

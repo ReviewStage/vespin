@@ -68,6 +68,16 @@ export const managerChatReactAnswerSchema = EffectSchema.Struct({
   changed: EffectSchema.Boolean,
 });
 
+export const managerChatPinRequestSchema = EffectSchema.Struct({
+  pinned: EffectSchema.Boolean,
+});
+
+export type ManagerChatPinRequest = typeof managerChatPinRequestSchema.Type;
+
+export const managerChatPinAnswerSchema = EffectSchema.Struct({
+  changed: EffectSchema.Boolean,
+});
+
 export const managerChatEditRequestSchema = EffectSchema.Struct({
   text: trimmedText(AGENT_BOUNDS.MAX_MESSAGE_CHARS),
   clientKey: trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS),
@@ -222,6 +232,8 @@ export const managerChatMessageRowFields = {
   reactorKinds: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionKindSchema)),
   reactorNames: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   reactorUserIds: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+  pinnedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  pinnedByName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
 };
 
 const managerChatThreadSummaryFields = {
@@ -285,6 +297,20 @@ export const MANAGER_CHAT_READ = liveRead({
   olderParts: ["messages"],
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
+
+export const MANAGER_CHAT_PINS_READ = liveRead({
+  name: "managerChatPins",
+  path: HOSTED_SERVICE_PATH.LIVE_MANAGER_CHAT_PINS,
+  params: {
+    id: LIVE_PARAM.ID,
+    [LIVE_USER_QUERY]: LIVE_PARAM.USER,
+  },
+  mode: LIVE_MODE.SNAPSHOT,
+  parts: { messages: MESSAGES },
+  refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
+});
+
+export const MANAGER_CHAT_PINS_SHOWN = 200;
 
 export const MANAGER_CHAT_THREAD_READ = liveRead({
   name: "managerChatThread",
@@ -392,6 +418,15 @@ export const managerChatThreadViewSchema = EffectSchema.Struct({
   root: EffectSchema.optionalKey(managerChatLiveMessageSchema),
 });
 
+export function managerChatPinsOf(
+  rows: typeof MANAGER_CHAT_PINS_READ.rows.Type,
+): readonly ManagerChatLiveMessage[] {
+  return rows.messages
+    .map(managerChatMessageOf)
+    .filter((message) => message.pinnedAt !== undefined && message.pinnedAt !== null)
+    .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || b.seq - a.seq);
+}
+
 export function managerChatThreadPageOf(
   rows: typeof MANAGER_CHAT_THREAD_READ.rows.Type,
 ): ManagerChatThreadView {
@@ -427,6 +462,8 @@ type ThreadLists =
   | "replierNames"
   | "replierFirstAts"
   | "askedReplyIds";
+
+type PinFields = "pinnedAt" | "pinnedByName";
 
 type ReactionLists =
   | "reactionKinds"
@@ -485,10 +522,12 @@ function threadSummaryOf({
 
 export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
   row: Row,
-): Omit<Row, ReactionLists | ThreadLists | "slackMirrored"> & {
+): Omit<Row, ReactionLists | ThreadLists | PinFields | "slackMirrored"> & {
   readonly reactions?: readonly ManagerChatReactionCount[];
   readonly thread?: ManagerChatThreadSummary;
   readonly slackMirrored?: true;
+  readonly pinnedAt?: number;
+  readonly pinnedByName?: string | null;
 } {
   const {
     reactionKinds,
@@ -506,8 +545,15 @@ export function managerChatMessageOf<Row extends ManagerChatMessageRow>(
     replierFirstAts,
     askedReplyIds,
     slackMirrored,
-    ...rest
+    pinnedAt,
+    pinnedByName,
+    ...unpinned
   } = row;
+
+  const rest =
+    pinnedAt === undefined || pinnedAt === null
+      ? unpinned
+      : { ...unpinned, pinnedAt, pinnedByName: pinnedByName ?? null };
 
   const thread = threadSummaryOf({
     ...(replyCount === undefined ? undefined : { replyCount }),
