@@ -283,7 +283,6 @@ it.effect(
       assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
       assert.deepEqual(cursor.environment, {
         PATH: "/usr/bin",
-        PLAYWRIGHT_BROWSERS_PATH: "0",
         NODE_PATH: "/usr/local/lib/node_modules",
       });
     }),

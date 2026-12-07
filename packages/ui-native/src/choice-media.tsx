@@ -9,7 +9,7 @@ import { NativeText as Text } from "./native-text.js";
 import type { PictureRef } from "./picture-source.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import { MARK_SIZE, RADIUS_OFF_GRID, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import { Video } from "./video.js";
 
@@ -50,16 +50,16 @@ const styles = StyleSheet.create({
   tiles: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: SPACE.ROW,
-    paddingHorizontal: SPACE.EDGE - 2,
-    paddingBottom: SPACE.ROW,
+    gap: SPACE_OFF_GRID.S2_5,
+    paddingHorizontal: SPACE_OFF_GRID.S3_5,
+    paddingBottom: SPACE_OFF_GRID.S2_5,
   },
-  tile: { width: "48%", gap: SPACE.TIGHT },
-  wholeTile: { width: "100%", gap: SPACE.TIGHT },
+  tile: { width: "48%", gap: SPACE.S1 },
+  wholeTile: { width: "100%", gap: SPACE.S1 },
   symbol: {
     width: "100%",
     aspectRatio: TILE_ASPECT,
-    borderRadius: RADIUS.TILE,
+    borderRadius: RADIUS_OFF_GRID.TILE,
     alignItems: "center",
     justifyContent: "center",
   },

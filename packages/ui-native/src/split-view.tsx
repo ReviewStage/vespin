@@ -63,7 +63,7 @@ import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-export const BAR_ITEM_MENU = [menuStyle("button"), buttonStyle("plain"), menuIndicator("hidden")];
+const BAR_ITEM_MENU = [menuStyle("button"), buttonStyle("plain"), menuIndicator("hidden")];
 
 const LIST_COLUMN_WIDTH = { min: 280, ideal: 320, max: 480 } as const;
 
@@ -366,7 +366,7 @@ export function PathTitle({
       {actions.length === 0 ? null : (
         <Image
           {...glyphImage(GLYPH.UNFOLDED)}
-          size={MARK_SIZE.GLYPH - 4}
+          size={MARK_SIZE.SMALL_GLYPH}
           color={colors.TEXT_MUTED}
           modifiers={[accessibilityHidden(true)]}
         />

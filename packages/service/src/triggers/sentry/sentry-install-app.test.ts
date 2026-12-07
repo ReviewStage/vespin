@@ -262,9 +262,9 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
 
       const begun = yield* group.install(admin, workspaceId);
       const state = begun.state ?? assert.fail("no state");
-      yield* group.returned(state, first);
-      const replayed = yield* group.returned(state, second);
-      const madeUp = yield* group.returned("not-a-state", second);
+      yield* group.returned(state, first, undefined, admin);
+      const replayed = yield* group.returned(state, second, undefined, admin);
+      const madeUp = yield* group.returned("not-a-state", second, undefined, admin);
       const read = yield* group.read(admin, workspaceId);
 
       assert.equal(replayed, landed(INTEGRATION_LANDING_STATUS.EXPIRED));
@@ -273,6 +273,29 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
         configured: true,
         installations: [{ installationId: first, account: ORG_SLUG }],
       });
+    }),
+  );
+
+  it.effect("a browser not signed in as the admin who began the install links nothing", () =>
+    Effect.gen(function* () {
+      const group = yield* standing(SETTINGS);
+      const { admin, member, workspaceId } = yield* team;
+      const installationId = group.installed(randomUUID());
+
+      const begun = yield* group.install(admin, workspaceId);
+
+      const landing = yield* group.returned(
+        begun.state ?? assert.fail("no state"),
+        installationId,
+        undefined,
+        member,
+      );
+
+      const read = yield* group.read(admin, workspaceId);
+
+      assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.EXPIRED));
+      assert.deepEqual(read.body, { configured: true, installations: [] });
+      assert.deepEqual(group.sentry.heard, []);
     }),
   );
 
@@ -311,9 +334,22 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
         const installationId = group.installed(randomUUID());
 
         const one = yield* group.install(first.admin, first.workspaceId);
-        yield* group.returned(one.state ?? assert.fail("no state"), installationId);
+        yield* group.returned(
+          one.state ?? assert.fail("no state"),
+          installationId,
+          undefined,
+          first.admin,
+        );
+
         const two = yield* group.install(second.admin, second.workspaceId);
-        const landing = yield* group.returned(two.state ?? assert.fail("no state"), installationId);
+
+        const landing = yield* group.returned(
+          two.state ?? assert.fail("no state"),
+          installationId,
+          undefined,
+          second.admin,
+        );
+
         const firstRead = yield* group.read(first.member, first.workspaceId);
         const secondRead = yield* group.read(second.member, second.workspaceId);
 
@@ -336,9 +372,20 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
         const installationId = group.installed(randomUUID());
         const othersId = group.installed(randomUUID());
         const begun = yield* group.install(admin, workspaceId);
-        yield* group.returned(begun.state ?? assert.fail("no state"), installationId);
+        yield* group.returned(
+          begun.state ?? assert.fail("no state"),
+          installationId,
+          undefined,
+          admin,
+        );
+
         const othersBegun = yield* group.install(other.admin, other.workspaceId);
-        yield* group.returned(othersBegun.state ?? assert.fail("no state"), othersId);
+        yield* group.returned(
+          othersBegun.state ?? assert.fail("no state"),
+          othersId,
+          undefined,
+          other.admin,
+        );
 
         const refused = yield* group.disconnect(member, workspaceId, installationId);
         const elsewhere = yield* group.disconnect(admin, workspaceId, othersId);

@@ -6,6 +6,7 @@ import {
   accessibilityLabel,
   accessibilityValue,
   buttonStyle,
+  fixedSize,
   foregroundStyle,
   frame,
   hidden,
@@ -33,7 +34,7 @@ const OPEN_HEARD = { OPEN: "Expanded", FOLDED: "Collapsed" } as const;
 
 const FILE_ADDRESS = "file://";
 
-const ROW_GAP = SPACE.TIGHT * 2;
+const ROW_GAP = SPACE.S2;
 
 const JUMP_TO_LATEST = "Jump to latest";
 
@@ -167,6 +168,7 @@ export function DockChips({
         <HStack
           spacing={ROW_GAP}
           modifiers={[
+            fixedSize({ horizontal: true }),
             padding({
               vertical: GLASS_SHADOW_ROOM,
               leading: BAR_MARGIN,

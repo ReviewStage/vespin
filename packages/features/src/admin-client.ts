@@ -81,7 +81,7 @@ export class HostedAdminClient {
         return { refused: adminRefusedOf(response.status) ?? ADMIN_UNANSWERED };
       }
 
-      const text = yield* textWithin(response, deadline);
+      const text = yield* Effect.orElseSucceed(textWithin(response, deadline), () => undefined);
 
       if (text === undefined) return { refused: ADMIN_REFUSED.UNAVAILABLE };
       const body = parsedJson(text);
@@ -101,7 +101,12 @@ export class HostedAdminClient {
       });
 
       if (!callAnswered(answer) || !answer.response.ok) return false;
-      const text = yield* textWithin(answer.response, deadline);
+
+      const text = yield* Effect.orElseSucceed(
+        textWithin(answer.response, deadline),
+        () => undefined,
+      );
+
       const body = text === undefined ? undefined : parsedJson(text);
 
       return (

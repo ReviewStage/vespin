@@ -32,8 +32,7 @@ import { member, organization, user } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
-import { inboxMessage } from "@repo/database/schemas/inbox-message";
-import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
+import { chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { task } from "@repo/database/schemas/task";
 import { INBOX_ATTACHMENT_KIND } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -175,7 +174,7 @@ export interface StoredInboxItem {
   readonly answerKey: string | null;
 }
 
-export interface InboxImage {
+interface InboxImage {
   readonly contentType: ConversationMediaType;
   readonly bytes: Uint8Array;
   readonly mp4Bytes?: Uint8Array | undefined;
@@ -1007,13 +1006,14 @@ const closeItem = SqlSchema.findOneOption({
 
 const REPLACED_IN_THREAD = "Asked again later in this thread.";
 
-const CHAT_NAMED = alias(managerChatMessage, "chat_named_message");
-const CHAT_SIBLING = alias(managerChatMessage, "chat_sibling_message");
+const CHAT_NAMED_TABLE = alias(inboxMessage, "chat_named_message");
 
-function chatThreadOf(message: {
-  readonly threadRoot: AnyPgColumn;
-  readonly id: AnyPgColumn;
-}): SQL {
+const CHAT_NAMED = chatColumnsOf(CHAT_NAMED_TABLE);
+const CHAT_SIBLING_TABLE = alias(inboxMessage, "chat_sibling_message");
+
+const CHAT_SIBLING = chatColumnsOf(CHAT_SIBLING_TABLE);
+
+function chatThreadOf(message: { readonly threadRoot: SQL; readonly id: SQL }): SQL {
   return sql`coalesce(${message.threadRoot}, ${message.id})`;
 }
 
@@ -1024,9 +1024,9 @@ const closeThreadAsks = SqlSchema.findAll({
     Database.use((db) => {
       const siblings = db
         .select({ id: CHAT_SIBLING.id })
-        .from(CHAT_SIBLING)
+        .from(CHAT_SIBLING_TABLE)
         .innerJoin(
-          CHAT_NAMED,
+          CHAT_NAMED_TABLE,
           and(
             eq(CHAT_NAMED.agentId, CHAT_SIBLING.agentId),
             sql`${chatThreadOf(CHAT_NAMED)} = ${chatThreadOf(CHAT_SIBLING)}`,

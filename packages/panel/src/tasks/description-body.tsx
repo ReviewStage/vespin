@@ -96,6 +96,12 @@ import {
   descriptionAtRestMutation,
   descriptionEditMutation,
 } from "./description-edit-mutation.js";
+import {
+  type DescriptionOutlineDoor,
+  DescriptionOutlineMargin,
+  revealMargin,
+  useDescriptionOutline,
+} from "./description-outline.js";
 import { DescriptionPictures, useDescriptionPictureDrawer } from "./description-pictures.js";
 import {
   UNIT_ATTRIBUTED_CLASS,
@@ -145,14 +151,6 @@ interface LinkedTask {
   readonly taskId: string;
   readonly step: string;
   readonly place: MentionPlace;
-}
-
-const REVEAL_MARGIN = 16;
-
-function revealMargin(scroller: HTMLElement): number {
-  const padding = Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop);
-
-  return Number.isNaN(padding) ? REVEAL_MARGIN : Math.max(padding, REVEAL_MARGIN);
 }
 
 interface UnitView {
@@ -917,6 +915,7 @@ export const DescriptionBody = memo(function DescriptionBody({
   intro,
   titleActions = true,
   shown = true,
+  outline,
 }: {
   task: Task;
   onShowHistory?: ShowHistory;
@@ -934,6 +933,7 @@ export const DescriptionBody = memo(function DescriptionBody({
   intro?: React.ReactNode;
   titleActions?: boolean;
   shown?: boolean;
+  outline?: DescriptionOutlineDoor | undefined;
 }): React.JSX.Element {
   const units = useDrawnUnits(task);
   const { views, sections: textSections } = units;
@@ -984,6 +984,7 @@ export const DescriptionBody = memo(function DescriptionBody({
     [editedLinks],
   );
 
+  useDescriptionOutline(outline, scroller, body, task.id);
   const editorHandle = useRef<DescriptionEditorHandle | undefined>(undefined);
   const closedOn = useWordsKeptOnClose(task.id, editing.editor !== undefined, body, scroller);
   useTextRoom({
@@ -1404,6 +1405,7 @@ export const DescriptionBody = memo(function DescriptionBody({
       editable={editable}
     >
       {column}
+      {outline === undefined ? null : <DescriptionOutlineMargin key={task.id} door={outline} />}
     </DescriptionPictures>
   );
 });

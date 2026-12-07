@@ -74,6 +74,7 @@ import { useAutomationsRoute } from "../automations-route.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { useChosenWorkspace } from "../desktop/chosen-workspace.js";
 import { showAgentsColumn } from "../desktop/main-tabs.js";
+import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
 import { keptItemHome, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
 import {
   heldTaskQuery,
@@ -98,6 +99,7 @@ import type { PlaceLeave } from "../places/place-leave.js";
 import { versionHistoryAddressOf } from "../places/routed-doors.js";
 import { ROUTED_PLACE, type RoutedPlace } from "../places/routed-places.js";
 import { type LinkStep, type TaskAt, taskAtOf, taskOfAt } from "../places/task-step.js";
+import { isTaskPlace, type Place } from "../places/window-steps.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
@@ -324,6 +326,7 @@ export interface TasksControl {
   inboxView: InboxViewControl;
   onThreadsShown: (agentId: string | undefined) => void;
   agentThreads: AgentThreadViews;
+  managerPages: ManagerPagesHeld;
   agentView: AgentViewControl;
   onOpenPerson: (userId: string, name?: string, workspaceId?: string) => void;
   onAutomationRuns: (shown: boolean) => void;
@@ -472,6 +475,7 @@ export function useTasksTab(input: {
   openTask: (at: TaskAt, taskId: string) => boolean;
   startStands: () => void;
   leaveStart: () => boolean;
+  landIn: (workspaceId: string, landed: (to: Place) => void) => boolean;
 }): TasksTab {
   const { shown, placeLeave } = input;
   const queryClient = useQueryClient();
@@ -1038,6 +1042,7 @@ export function useTasksTab(input: {
   }, [draftInView, blankDraft, columnSettled]);
   const [threadsShown, setThreadsShown] = useState<string | undefined>(undefined);
   const agentThreads = useAgentThreadViews();
+  const [managerPages] = useState(() => new ManagerPagesHeld());
 
   const inboxTranscript =
     stateShown &&
@@ -1479,6 +1484,19 @@ export function useTasksTab(input: {
   };
 
   const chooseWorkspace = (workspaceId: string) => {
+    const lands =
+      workspaceId !== listedId &&
+      input.landIn(workspaceId, (to) => {
+        navigations.current += 1;
+        chooseListed(workspaceId);
+
+        const open = standingNow.current.open;
+        const openIn = open === undefined ? undefined : listedRows.task(open)?.workspaceId;
+
+        if (!isTaskPlace(to) && openIn !== undefined && openIn !== workspaceId) unbindTask();
+      });
+
+    if (lands) return;
     let left = false;
     placeLeave.arrive(
       (free) => {
@@ -1843,6 +1861,7 @@ export function useTasksTab(input: {
 
     if (workspace === undefined) return;
     input.agentView.onOpen(agentId, workspace);
+    linkedHome(workspace).list();
   };
 
   const inboxIn = (workspaceId: string | undefined): string | undefined => {
@@ -2777,6 +2796,7 @@ export function useTasksTab(input: {
     inboxShown: shownInbox,
     onThreadsShown: setThreadsShown,
     agentThreads,
+    managerPages,
     inboxView: {
       onClear: () => backs.list(ROUTED_PLACE.INBOX, routedInbox.listAddress, routedInbox.onClear),
       single: inboxView !== undefined && inboxSingle,

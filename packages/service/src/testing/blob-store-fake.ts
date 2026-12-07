@@ -4,13 +4,13 @@ import { assertPresignLifetime, BLOB_STORE_OPERATION, BlobStore } from "../stora
 
 const FAKE_BLOB_HOST = "https://blob.test";
 
-export interface MemoryBlobObject {
+interface MemoryBlobObject {
   readonly bytes: Uint8Array;
   readonly contentType: string;
   readonly etag: string;
 }
 
-export interface MemoryBlobPresign {
+interface MemoryBlobPresign {
   readonly operation:
     | typeof BLOB_STORE_OPERATION.PRESIGN_GET
     | typeof BLOB_STORE_OPERATION.PRESIGN_PUT;

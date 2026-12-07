@@ -12,6 +12,8 @@ export const LINK_OPENS = {
 
 export type LinkOpens = (typeof LINK_OPENS)[keyof typeof LINK_OPENS];
 
+const ON_TAB_ANCHORED = { withAnchor: true } as const;
+
 export function openInSafari(address: string): void {
   openURL(address).catch((cause: unknown) => console.error("The address did not open.", cause));
 }
@@ -36,8 +38,8 @@ export function useOpenLink(
       const route = iosAppRouteOfAddress(address, workspaceId);
 
       if (route === undefined) openInSafari(address);
-      else if (opens === LINK_OPENS.OUT_OF_SHEET) router.dismissTo(onTab(route));
-      else router.push(onTab(route));
+      else if (opens === LINK_OPENS.OUT_OF_SHEET) router.dismissTo(onTab(route), ON_TAB_ANCHORED);
+      else router.push(onTab(route), ON_TAB_ANCHORED);
     },
     [router, onTab, workspaceId, opens],
   );

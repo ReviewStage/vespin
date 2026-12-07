@@ -25,9 +25,10 @@ import {
   HttpServerResponse,
 } from "effect/http";
 import {
+  INTEGRATION_REFUSED_LANDING,
   type InstallCallbackSeams,
-  type RefusedLanding,
   refusedInitiatorLanding,
+  signedInAs,
 } from "../../auth/install-initiator.js";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import {
@@ -73,11 +74,6 @@ const LANDED_ON_PROOF_FAILURE = {
 const requestOf = Effect.flatMap(HttpServerRequest.HttpServerRequest, (incoming) =>
   Effect.orDie(HttpServerRequest.toWeb(incoming)),
 );
-
-const REFUSED_LANDING = {
-  notPermitted: INTEGRATION_LANDING_STATUS.NOT_PERMITTED,
-  expired: INTEGRATION_LANDING_STATUS.EXPIRED,
-} as const satisfies RefusedLanding<IntegrationLandingStatus>;
 
 function sentryCall<A>(
   request: HttpClientRequest.HttpClientRequest,
@@ -157,8 +153,12 @@ const installedLanding = Effect.fn("web/sentryInstalledLanding")(function* (
   const { userId, organizationId } = intent.value;
   const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, organizationId));
 
-  if (Option.isNone(workspace) || !managesWorkspace(workspace.value)) {
-    return yield* refusedInitiatorLanding(seams, request, userId, REFUSED_LANDING);
+  if (
+    Option.isNone(workspace) ||
+    !managesWorkspace(workspace.value) ||
+    Option.isNone(yield* signedInAs(seams, request, userId))
+  ) {
+    return yield* refusedInitiatorLanding(seams, request, userId, INTEGRATION_REFUSED_LANDING);
   }
 
   const code = query.get(INSTALLED_QUERY.CODE);

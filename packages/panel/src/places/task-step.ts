@@ -1,4 +1,5 @@
 import { type LinkDestination, taskLinkStep } from "@repo/features/link-grammar";
+import type { ManagerView } from "@repo/features/manager-overview-model";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { type StripTab, sameTab } from "@repo/ui/tab-strip-model";
 import { isOverviewTab, type MainTab } from "../tasks/use-main-tabs.js";
@@ -16,11 +17,17 @@ export interface ThreadsStep {
   readonly itemId: string | undefined;
 }
 
+export interface ManagerStep {
+  readonly view: ManagerView;
+  readonly threads: ThreadsStep | undefined;
+}
+
 export interface StepShown {
   readonly panel?: PanelStep | undefined;
   readonly column?: MainTab | undefined;
   readonly threads?: ThreadsStep | undefined;
   readonly side?: SideStep;
+  readonly manager?: ManagerStep | undefined;
 }
 
 export interface TaskStep extends StepShown {
@@ -91,6 +98,24 @@ function sameThreadsOrNone(one: ThreadsStep | undefined, other: ThreadsStep | un
     : one.agentId === other.agentId && one.itemId === other.itemId;
 }
 
+function sameManagerStep(one: ManagerStep, other: ManagerStep): boolean {
+  return one.view === other.view && sameThreadsOrNone(one.threads, other.threads);
+}
+
+function sameManager(one: StepShown, other: StepShown): boolean {
+  return (
+    one.manager === undefined ||
+    other.manager === undefined ||
+    sameManagerStep(one.manager, other.manager)
+  );
+}
+
+function sameManagerOrNone(one: StepShown, other: StepShown): boolean {
+  return one.manager === undefined || other.manager === undefined
+    ? one.manager === other.manager
+    : sameManagerStep(one.manager, other.manager);
+}
+
 function sameThreads(one: StepShown, other: StepShown): boolean {
   return (
     one.column === undefined ||
@@ -100,6 +125,8 @@ function sameThreads(one: StepShown, other: StepShown): boolean {
 }
 
 function opensWithin(standing: StepShown, next: StepShown): boolean {
+  if (!sameManager(standing, next)) return true;
+
   if (standing.column === undefined || next.column === undefined) return false;
 
   if (!sameTab(standing.column, next.column)) {
@@ -125,7 +152,8 @@ export function sameStepShown(one: StepShown, other: StepShown): boolean {
     sameSubStep(one, other) &&
     sameChosen(one, other) &&
     sameThreads(one, other) &&
-    sameShownSide(one, other)
+    sameShownSide(one, other) &&
+    sameManager(one, other)
   );
 }
 
@@ -137,7 +165,8 @@ export function stoodAlike(one: StepShown, other: StepShown): boolean {
     panelTab &&
     sameTabOrNone(one.column, other.column) &&
     sameThreadsOrNone(one.threads, other.threads) &&
-    sameSide(one.side, other.side)
+    sameSide(one.side, other.side) &&
+    sameManagerOrNone(one, other)
   );
 }
 

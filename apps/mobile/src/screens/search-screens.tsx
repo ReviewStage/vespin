@@ -187,7 +187,9 @@ function threadRoute({ holder, item }: InboxListed<InboxAnyHolder>): string | un
   });
 }
 
-function foundRoutes(found: SearchFound): ReadonlyMap<string, string | undefined> {
+function foundRoutes(
+  found: Pick<SearchFound, "tasks" | "inbox" | "agents" | "people" | "automations">,
+): ReadonlyMap<string, string | undefined> {
   return new Map([
     ...found.tasks.map((task) => [task.id, taskRoute(task)] as const),
     ...found.inbox.map((listed) => [listed.item.id, threadRoute(listed)] as const),
@@ -841,11 +843,10 @@ function useSearchScreen({ query, scope, setScope }: SearchWords, opens: SearchO
   const { listing, status, deletion } = useListingAsks(found.listing, doors);
   const remind = useRemind();
   const asking = useAgentRowAsk();
-  const open = useOpenPicked(foundRoutes(found), opens);
+  const shown = scopedFound(found, scope);
+  const open = useOpenPicked(foundRoutes(shown), opens);
   const goTo = useGoTo(opens.leave);
   const places = scope === SEARCH_SCOPE.ALL ? goToShown(goTo.reached, found.answered) : [];
-
-  const shown = scopedFound(found, scope);
   const reading = scopeReading(found, scope);
   const none = places.length === 0 && Object.values(shown).every((rows) => rows.length === 0);
 

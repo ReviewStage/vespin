@@ -2,6 +2,7 @@ import { waitingOnYouWords } from "./agent-approval-model.js";
 import { AGENT_PART, type AgentPart, agentParts, isShownSet } from "./agent-parts.js";
 import { isChatSendTool } from "./agent-tools.js";
 import type { AgentTranscriptMessage } from "./agent-wire.js";
+import type { ChatLineAnswer } from "./manager-chat-ask.js";
 import {
   isOfferedReaction,
   MANAGER_CHAT_AUTHOR,
@@ -40,7 +41,7 @@ export interface ChatRunPlace {
   readonly closes: boolean;
 }
 
-export interface ManagerChatLine {
+export interface ManagerChatLine extends ChatLineAnswer {
   readonly message: ManagerChatLiveMessage;
   readonly place: ChatRunPlace;
   readonly work?: string;
@@ -53,7 +54,7 @@ export interface ChatSendingMark {
   readonly threadRoot?: string;
 }
 
-export interface ChatSendingPlaces {
+interface ChatSendingPlaces {
   readonly messages: ReadonlyMap<string, ChatRunPlace>;
   readonly channel: ReadonlyMap<string, ChatRunPlace>;
 }

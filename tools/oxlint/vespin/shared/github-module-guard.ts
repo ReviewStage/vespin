@@ -1,12 +1,8 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { Schema } from "effect";
+import { readPluginFile } from "./repository-path.ts";
+import { isTestOrSupportFile } from "./test-guard.ts";
 
 export const GITHUB_MODULE_GUARD_RULE = "vespin/github-through-module";
-
-const PLUGIN_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const NonEmpty = Schema.NonEmptyString;
 
@@ -17,7 +13,7 @@ const GitHubModuleFileSchema = Schema.Struct({
 
 const GITHUB_MODULE_FILE = Schema.decodeUnknownSync(Schema.fromJsonString(GitHubModuleFileSchema), {
   onExcessProperty: "error",
-})(readFileSync(path.join(PLUGIN_DIRECTORY, "github-through-module.json"), "utf8"));
+})(readPluginFile("github-through-module.json"));
 
 const GITHUB_API_HOST = "api.github.com";
 
@@ -37,16 +33,12 @@ function isListed(list: Readonly<Record<string, string>>, file: string): boolean
   );
 }
 
-function isTestFile(file: string): boolean {
-  return /\.test\.[cm]?[jt]sx?$/u.test(file) || /(?:^|\/)(?:tests|testing)\//u.test(file);
-}
-
 export function mayCallApi(file: string): boolean {
-  return isListed(GITHUB_MODULE_FILE.apiCallers, file) || isTestFile(file);
+  return isListed(GITHUB_MODULE_FILE.apiCallers, file) || isTestOrSupportFile(file);
 }
 
 export function mayOpenToken(file: string): boolean {
-  return isListed(GITHUB_MODULE_FILE.tokenOpeners, file) || isTestFile(file);
+  return isListed(GITHUB_MODULE_FILE.tokenOpeners, file) || isTestOrSupportFile(file);
 }
 
 function hostWordsOf(text: string): ReadonlySet<string> {

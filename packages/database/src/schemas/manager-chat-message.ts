@@ -8,7 +8,6 @@ import {
   bigint,
   boolean,
   check,
-  foreignKey,
   index,
   jsonb,
   pgTable,
@@ -49,11 +48,6 @@ export const managerChatMessage = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.agentId, table.id] }),
-    foreignKey({
-      name: "manager_chat_message_thread_root",
-      columns: [table.agentId, table.threadRoot],
-      foreignColumns: [table.agentId, table.id],
-    }).onDelete("cascade"),
     uniqueIndex("manager_chat_message_client_key").on(table.agentId, table.clientKey),
     index("manager_chat_message_agent_seq").on(table.agentId, table.seq),
     index("manager_chat_message_thread_seq")

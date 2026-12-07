@@ -3,14 +3,13 @@ import { defineRule } from "@oxlint/plugins";
 
 import { baselineProblems } from "../shared/baseline.ts";
 import {
-  isTestFile,
-  isUiFile,
   PRESS_EVENTS,
   PRESS_LISTENER_BASELINE,
   WINDOW_GLOBALS,
   WINDOW_OF_ELEMENT,
 } from "../shared/press-listener-guard.ts";
-import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
+import { isUiFile, repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
+import { isTestFile } from "../shared/test-guard.ts";
 
 function hearsWholeWindow(node: ESTree.Node): boolean {
   if (node.type === "Identifier") return WINDOW_GLOBALS.has(node.name);

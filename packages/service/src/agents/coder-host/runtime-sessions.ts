@@ -5,11 +5,13 @@ import {
   recordedRuntimeSession,
   recordedSessionRuntime,
 } from "@repo/database/models/recorded-session";
+import type { LineRefused } from "@repo/database/models/writer";
 import {
   AGENT_MACHINE,
   type AgentMachineKind,
   LOCAL_AGENT_REFUSAL,
 } from "@repo/features/agent-wire";
+import { TURN_FAILURE, type TurnFailure } from "@repo/features/turn-run";
 import { failureKind } from "@repo/runtime/effect";
 import { Context, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -36,6 +38,7 @@ import {
   type TypedTurn,
 } from "../sessions/agent-sessions.js";
 import { agentLogIds } from "./agent-log.js";
+import { HANDOVER_REFUSAL } from "./bounds.js";
 import { harnessOf, type NativeRuntime, nativeRuntimeOfSession } from "./native-runtime.js";
 
 export const RUNNER_CHOICE = {
@@ -467,4 +470,37 @@ export function failedCallRefusal(failed: {
   }
 
   return HOSTED_REFUSAL.UNAVAILABLE;
+}
+
+function refusedWith(failure: TurnFailure, failureDetail: string): LineRefused {
+  return { refused: { failure, failureDetail } };
+}
+
+export function refusedLineEnd(failed: {
+  readonly status: number;
+  readonly runtimeRefusal?: RuntimeRefusal | undefined;
+  readonly planRefusal?: PlanRefusal | undefined;
+  readonly keyRefusal?: KeyRefusal | undefined;
+}): LineRefused | undefined {
+  if (failed.keyRefusal !== undefined) {
+    return refusedWith(TURN_FAILURE.MODEL, HANDOVER_REFUSAL.KEY[failed.keyRefusal]);
+  }
+
+  if (failed.planRefusal === PLAN_REFUSAL.LIMIT_REACHED) {
+    return refusedWith(TURN_FAILURE.PLAN_LIMIT, HANDOVER_REFUSAL.PLAN[failed.planRefusal]);
+  }
+
+  if (failed.planRefusal !== undefined) {
+    return refusedWith(TURN_FAILURE.MODEL, HANDOVER_REFUSAL.PLAN[failed.planRefusal]);
+  }
+
+  if (failed.runtimeRefusal === RUNTIME_REFUSAL.ENDED) {
+    return refusedWith(TURN_FAILURE.SESSION_ENDED, HANDOVER_REFUSAL.RUNTIME[failed.runtimeRefusal]);
+  }
+
+  if (failed.runtimeRefusal !== undefined) {
+    return refusedWith(TURN_FAILURE.MODEL, HANDOVER_REFUSAL.RUNTIME[failed.runtimeRefusal]);
+  }
+
+  return undefined;
 }

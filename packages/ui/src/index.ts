@@ -12,6 +12,10 @@ export * from "./components/anchored-popover/press-away.js";
 
 export * from "./components/announcer/announcer.js";
 
+export * from "./components/answer-summary/answer-summary.js";
+
+export * from "./components/answer-summary/ask-event-lines.js";
+
 export * from "./components/app-ask/app-ask.js";
 
 export * from "./components/app-icon/app-icon.js";
@@ -116,6 +120,8 @@ export * from "./components/comment/comment.js";
 
 export * from "./components/comment/comment-pin.js";
 
+export * from "./components/comment/comment-quote.js";
+
 export * from "./components/composer-frame/composer-body.js";
 
 export * from "./components/composer-frame/composer-foot.js";
@@ -139,6 +145,8 @@ export * from "./components/dialog/dialog.js";
 export * from "./components/dialog/dialog-actions.js";
 
 export * from "./components/disclosure/disclosure.js";
+
+export * from "./components/document-outline/document-outline.js";
 
 export * from "./components/document-rule/document-rule.js";
 

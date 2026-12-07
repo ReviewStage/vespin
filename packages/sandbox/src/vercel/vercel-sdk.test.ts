@@ -6,9 +6,11 @@ import { Sandbox } from "../sandbox.js";
 import type { SandboxError } from "../vocabulary.js";
 import {
   commandAnswered,
+  commandRunStreamed,
   fixtureToken,
   sandboxFetchOver,
   sandboxFound,
+  sessionAnswered,
 } from "./testing/vercel-sandbox-fake.js";
 import { vercelSandboxLayer } from "./vercel-sdk.js";
 
@@ -41,6 +43,58 @@ function apiOver(respond: Responder) {
 
   return Effect.provide(Effect.service(Sandbox), Layer.provide(vercelSandboxLayer, under));
 }
+
+function resumableSandbox(first: string) {
+  const state = { current: first, stopped: new Set<string>() };
+  const asked: string[] = [];
+
+  const respond: Responder = (url) => {
+    const path = new URL(url).pathname;
+    asked.push(path);
+    const session = /\/sandboxes\/sessions\/([^/]+)\//u.exec(path)?.[1];
+
+    if (session === undefined && !path.endsWith(`/${NAME}`)) {
+      return Response.json(
+        { error: { code: "not_found", message: "no such sandbox" } },
+        { status: 404 },
+      );
+    }
+
+    if (session === undefined) {
+      return Response.json(sandboxFound({ ...RUNNING_SANDBOX, currentSessionId: state.current }));
+    }
+
+    if (state.stopped.has(session)) {
+      return Response.json(
+        { error: { code: "sandbox_stopped", message: "the session stopped" } },
+        { status: 410 },
+      );
+    }
+
+    if (path.endsWith("/stop")) {
+      state.stopped.add(session);
+
+      return Response.json(sessionAnswered({ id: session, status: "stopped" }));
+    }
+
+    return commandRunStreamed(
+      { id: "cmd_fixture", sessionId: session },
+      { exitCode: 0, stdout: "", stderr: "" },
+    );
+  };
+
+  const resumedAs = (next: string) => {
+    state.stopped.add(state.current);
+    state.current = next;
+  };
+
+  const lookups = () => asked.filter((path) => !path.includes("/sessions/")).length;
+  const sentTo = (session: string) => asked.filter((path) => path.includes(`/${session}/`)).length;
+
+  return { respond, asked, resumedAs, lookups, sentTo };
+}
+
+const TRUE = { command: "true", args: [] } as const;
 
 function detailOf(failure: SandboxError): string | undefined {
   return Predicate.isTagged(failure, "SandboxUnavailable") ? failure.detail : undefined;
@@ -144,5 +198,46 @@ it.effect("a command started as a user carries its env's values outside its argu
     assert.ok(command !== undefined);
     assert.equal(JSON.stringify([command.command, command.args]).includes(SECRET_ENV), false);
     assert.equal(command.env?.SECRET, SECRET_ENV);
+  }),
+);
+
+it.effect("commands on one running session look its sandbox up only once", () =>
+  Effect.gen(function* () {
+    const sandbox = resumableSandbox(SESSION);
+    const api = yield* apiOver(sandbox.respond);
+    const running = { name: NAME, running: SESSION };
+
+    yield* api.run(running, TRUE);
+    yield* api.run(running, TRUE);
+
+    assert.equal(sandbox.lookups(), 1);
+    assert.equal(sandbox.sentTo(SESSION), 2);
+  }),
+);
+
+it.effect("a session's handle never reaches the session a stop and resume made", () =>
+  Effect.gen(function* () {
+    const sandbox = resumableSandbox("sbs_first");
+    const api = yield* apiOver(sandbox.respond);
+    yield* api.run({ name: NAME, running: "sbs_first" }, TRUE);
+    sandbox.resumedAs("sbs_second");
+    const toFirst = sandbox.sentTo("sbs_first");
+
+    yield* api.run({ name: NAME, running: "sbs_second" }, TRUE);
+
+    assert.equal(sandbox.sentTo("sbs_first"), toFirst);
+    assert.equal(sandbox.sentTo("sbs_second"), 1);
+    const stale = yield* Effect.flip(api.run({ name: NAME, running: "sbs_first" }, TRUE));
+    assert.equal(stale._tag, "SandboxGone");
+    const elsewhere = { name: "another-sandbox", running: "sbs_second" };
+    const misnamed = yield* Effect.flip(api.run(elsewhere, TRUE));
+    assert.equal(misnamed._tag, "SandboxGone");
+    assert.equal(sandbox.sentTo("sbs_second"), 1);
+    yield* api.stop({ name: NAME, running: "sbs_second" });
+    sandbox.resumedAs("sbs_third");
+    const stopped = yield* Effect.flip(api.run({ name: NAME, running: "sbs_second" }, TRUE));
+    assert.equal(stopped._tag, "SandboxGone");
+    yield* api.run({ name: NAME, running: "sbs_third" }, TRUE);
+    assert.equal(sandbox.sentTo("sbs_third"), 1);
   }),
 );

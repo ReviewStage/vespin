@@ -11,7 +11,7 @@ export interface VoiceCallHolder {
   }) => Effect.Effect<boolean, StoreFailure, DatabaseServices>;
 }
 
-export interface VoiceCallObserving<R> {
+interface VoiceCallObserving<R> {
   readonly observe: (event: LiveEvent) => Effect.Effect<void, StoreFailure, R>;
   readonly beside: Effect.Effect<void, StoreFailure, R>;
 }

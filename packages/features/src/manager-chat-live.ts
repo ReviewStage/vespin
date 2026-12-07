@@ -3,7 +3,7 @@ import { Schema as EffectSchema, Struct } from "effect";
 import { AGENT_BOUNDS } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
 import { inboxOfLiveRows, SCOPE_INBOX_PARTS } from "./inbox-live.js";
-import { type InboxItem, inboxItemSchema } from "./inbox-wire.js";
+import { type InboxItem, inboxAnswersSchema, inboxItemSchema } from "./inbox-wire.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,
@@ -212,6 +212,7 @@ export const managerChatMessageRowFields = {
   turnId: EffectSchema.NullOr(EffectSchema.String),
   lineId: EffectSchema.NullOr(EffectSchema.String),
   inboxMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  answers: EffectSchema.optionalKey(EffectSchema.NullOr(inboxAnswersSchema)),
   createdAt: countedNumber,
   editedAt: EffectSchema.NullOr(countedNumber),
   reactionKinds: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionKindSchema)),
@@ -257,6 +258,8 @@ const MESSAGES = liveRows({
   order: [["seq", ORDER.DESC]],
 });
 
+export const MANAGER_CHAT_SETTLED_ROWS = { API_VERSION: 16, SERVED: "1" } as const;
+
 export const MANAGER_CHAT_READ = liveRead({
   name: "managerChat",
   path: HOSTED_SERVICE_PATH.LIVE_MANAGER_CHAT,
@@ -264,6 +267,7 @@ export const MANAGER_CHAT_READ = liveRead({
     id: LIVE_PARAM.ID,
     before: LIVE_PARAM.OPTIONAL_TEXT,
     [MANAGER_CHAT_PAGING.QUERY]: LIVE_PARAM.OPTIONAL_TEXT,
+    settledRows: LIVE_PARAM.SERVED,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
   },
   query: {
@@ -289,6 +293,7 @@ export const MANAGER_CHAT_THREAD_READ = liveRead({
     id: LIVE_PARAM.ID,
     root: LIVE_PARAM.TEXT,
     before: LIVE_PARAM.OPTIONAL_TEXT,
+    settledRows: LIVE_PARAM.SERVED,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
   },
   mode: LIVE_MODE.SNAPSHOT,

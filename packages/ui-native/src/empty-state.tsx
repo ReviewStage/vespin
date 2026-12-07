@@ -17,10 +17,9 @@ import { emptyStateWords, useServiceReached } from "./offline-read-model.js";
 import { SCROLL_BAR, Scroll, useInsidePageScroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
+import { SPACE } from "./tokens/space.js";
 
 export const TRY_AGAIN_WORDS = VERB.TRY_AGAIN;
-
-const EMPTY_SPACING = 12;
 
 type EmptyStateAct =
   | {
@@ -122,7 +121,7 @@ export function NoSelection({ title }: { readonly title: string }) {
     <VStack
       key={title}
       modifiers={[
-        padding({ all: EMPTY_SPACING * 2 }),
+        padding({ all: SPACE.S6 }),
         frame({ maxWidth: Number.POSITIVE_INFINITY, maxHeight: Number.POSITIVE_INFINITY }),
       ]}
     >

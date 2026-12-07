@@ -11,6 +11,8 @@ import { agentName } from "./model-label.js";
 import { cardTitle } from "./plain-words.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { type SearchSubject, searchHit } from "./search-score.js";
+import { searchTokens } from "./search-tokens.js";
+import { searchedTasks } from "./task-tree-model.js";
 import type { TaskSummary } from "./task-wire.js";
 import { countWords, type Noun, TERM } from "./words.js";
 import { taskKey } from "./workspace-key.js";
@@ -73,7 +75,7 @@ const SCOPE_ROWS = {
   KIND: 50,
 } as const;
 
-export const SEARCH_EVERYTHING = `Search ${PRODUCT_NAME}`;
+const SEARCH_EVERYTHING = `Search ${PRODUCT_NAME}`;
 
 export function searchPlaceholder(scope: SearchScope): string {
   return scope === SEARCH_SCOPE.ALL
@@ -150,10 +152,33 @@ export function rankedBySearch<Item>(
     .map((each) => each.item);
 }
 
-export function taskSearchSubject(
-  task: TaskSummary,
-  workspaceName: string | undefined,
-): SearchSubject {
+export function searchDrawn<Item>(ranked: readonly Item[]): readonly Item[] {
+  return ranked.slice(0, SCOPE_ROWS.KIND);
+}
+
+export interface SearchFoundTasks {
+  readonly found: readonly TaskSummary[];
+  readonly drawn: readonly TaskSummary[];
+}
+
+export function searchFoundTasks(input: {
+  readonly tasks: readonly TaskSummary[];
+  readonly workspaceId: string | undefined;
+  readonly workspaceName: string | undefined;
+  readonly query: string;
+}): SearchFoundTasks {
+  const { query, workspaceName } = input;
+
+  const found = rankedBySearch(
+    searchedTasks({ ...input, tokens: searchTokens(query) }),
+    query,
+    (task) => taskSearchSubject(task, workspaceName),
+  );
+
+  return { found, drawn: searchDrawn(found) };
+}
+
+function taskSearchSubject(task: TaskSummary, workspaceName: string | undefined): SearchSubject {
   const key =
     workspaceName === undefined || task.number === undefined
       ? undefined

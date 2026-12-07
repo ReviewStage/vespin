@@ -7,6 +7,7 @@ import {
   launchPullRequest,
   launchSharePage,
 } from "../../host/launch-arguments.js";
+import { useSplashKept } from "../../splash.js";
 
 const PILL_FIELD_ROUTE = "/pill-field";
 
@@ -31,6 +32,7 @@ function ChiefOpening() {
 }
 
 export default function RootIndex() {
+  useSplashKept();
   const launched = launchedHref();
 
   return launched === undefined ? <ChiefOpening /> : <Redirect href={launched} withAnchor />;

@@ -5,12 +5,12 @@ import { type DescriptionSection, descriptionSections } from "./description-sect
 import { markdownTree } from "./markdown-tree.js";
 import type { Description } from "./task-wire.js";
 
-export const VERSION_MARK = {
+const VERSION_MARK = {
   INSERTED: "inserted",
   DELETED: "deleted",
 } as const;
 
-export interface VersionMark {
+interface VersionMark {
   readonly from: number;
   readonly to: number;
   readonly kind: (typeof VERSION_MARK)[keyof typeof VERSION_MARK];

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { HOST_WIRE } from "@repo/features/host-wire";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
 import { SENTRY_TUNNEL } from "@repo/features/sentry-tunnel";
+import { escapePattern } from "@repo/features/text-escape";
 import { APPLE_APP_SITE_ASSOCIATION } from "@repo/service/auth/apple-app-site-association";
 import { AUTH_SERVER_METADATA_PATHS } from "@repo/service/auth/auth-app";
 import { MEMBER_MCP_METADATA_PATHS, MEMBER_MCP_METADATA_ROUTE } from "@repo/service/member-mcp/app";
@@ -135,10 +136,6 @@ const POSTHOG_REWRITES: readonly Rewrite[] = [
 
 export const ORPC_FALLBACK_SRC = `${API_ROUTE_PREFIX}(.*)`;
 
-function exactPattern(path: string): string {
-  return path.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-
 function dest(definition: FunctionDefinition, route: string, query?: string): string {
   const parameters = `${DISPATCH_QUERY.ROUTE}=${route}${query === undefined ? "" : `&${query}`}`;
 
@@ -178,7 +175,7 @@ export function apiRewrites(
     const definition = functionOf.get(route);
 
     if (definition === undefined) throw new Error(`no route behind the public path ${path}`);
-    rewrites.push({ src: exactPattern(path), dest: dest(definition, route, query) });
+    rewrites.push({ src: escapePattern(path), dest: dest(definition, route, query) });
   }
 
   const rewritten = new Set<string>([ORPC_ROUTE_KEY]);
@@ -206,7 +203,7 @@ export function apiRewrites(
   }
 
   for (const path of passThroughPaths(definitions)) {
-    rewrites.push({ src: exactPattern(path), dest: path });
+    rewrites.push({ src: escapePattern(path), dest: path });
   }
 
   rewrites.push({
@@ -338,7 +335,7 @@ export async function readVercelConfig(web: string): Promise<VercelConfig> {
 }
 
 const PUBLIC_REWRITE_SOURCES: ReadonlySet<string> = new Set(
-  PUBLIC_REWRITES.map(({ path }) => exactPattern(path)),
+  PUBLIC_REWRITES.map(({ path }) => escapePattern(path)),
 );
 
 const isTableRewrite = (rewrite: { readonly src: string }) =>

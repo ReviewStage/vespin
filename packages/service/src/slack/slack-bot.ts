@@ -90,7 +90,7 @@ export interface SlackThreadMessage {
   readonly text: string;
 }
 
-export interface SlackThreadedMessage extends SlackThreadMessage {
+interface SlackThreadedMessage extends SlackThreadMessage {
   readonly threadTs: string;
 }
 

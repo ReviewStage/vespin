@@ -1,5 +1,6 @@
 import type { FileChip } from "@repo/features/attachment-model";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
+import type { InboxMessage } from "@repo/features/inbox-wire";
 import { cssCustomProperties, joinRefs, PictureSetTile, useNearView } from "@repo/ui";
 import { PICTURE_STATE, type PictureState, usePicture } from "@repo/ui/picture-read";
 import { useQueries } from "@tanstack/react-query";
@@ -17,7 +18,12 @@ import {
   useState,
 } from "react";
 import { pictureUnread } from "../failure-report.js";
-import { PICTURE_BLOCK_CLASS, PictureBlock } from "../picture-block.js";
+import {
+  knownPictureSize,
+  PICTURE_BLOCK_CLASS,
+  PictureBlock,
+  type PictureSize,
+} from "../picture-block.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { AttachmentViewer } from "./attachment-viewer.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
@@ -43,6 +49,10 @@ interface InboxPicturesDoor {
 
 const InboxPicturesContext = createContext<InboxPicturesDoor | undefined>(undefined);
 
+type SizedFile = NonNullable<InboxMessage["files"]>[number];
+
+export const InboxPictureFiles = createContext<readonly SizedFile[]>([]);
+
 function viewerFile(picture: WalkedPicture, url: string): FileChip {
   const mediaType = url.slice("data:".length, url.indexOf(";"));
   const words = picture.caption || UNNAMED_PICTURE;
@@ -64,6 +74,8 @@ export function InboxPicture({
   name?: string | undefined;
 }): React.JSX.Element | null {
   const door = useContext(InboxPicturesContext);
+  const file = useContext(InboxPictureFiles).find((each) => each.attachmentId === attachmentId);
+  const size = knownPictureSize(file?.width, file?.height);
   const key = useId();
   const anchor = useRef<HTMLElement | null>(null);
   const [place, { near, height }] = useNearView();
@@ -100,6 +112,7 @@ export function InboxPicture({
         state={state}
         alt={alt}
         caption={caption}
+        size={size}
         onOpen={() => door.open(key)}
       />
     );
@@ -111,6 +124,7 @@ export function InboxPicture({
       state={near ? state : { kind: PICTURE_STATE.READING }}
       alt={alt}
       caption={caption}
+      size={size}
     />
   );
 }
@@ -118,9 +132,11 @@ export function InboxPicture({
 export function InboxPictureTile({
   attachmentId,
   name,
+  size,
 }: {
   attachmentId: string;
   name: string;
+  size: PictureSize | undefined;
 }): React.JSX.Element | null {
   const door = useContext(InboxPicturesContext);
   const key = useId();
@@ -144,11 +160,26 @@ export function InboxPictureTile({
   if (!near) {
     const away = state.kind === PICTURE_STATE.MISSING ? state : { kind: PICTURE_STATE.READING };
 
-    return <PictureSetTile state={away} words={name} tileRef={placed} />;
+    return (
+      <PictureSetTile
+        state={away}
+        width={size?.width}
+        height={size?.height}
+        words={name}
+        tileRef={placed}
+      />
+    );
   }
 
   return (
-    <PictureSetTile state={state} words={name} onOpen={() => door.open(key)} tileRef={placed} />
+    <PictureSetTile
+      state={state}
+      width={size?.width}
+      height={size?.height}
+      words={name}
+      onOpen={() => door.open(key)}
+      tileRef={placed}
+    />
   );
 }
 

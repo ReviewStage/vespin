@@ -10,7 +10,12 @@ import { useRef, useSyncExternalStore } from "react";
 import type { AutomationsRoute } from "../automations-route.js";
 import { liveStepTitle, type NamedStep } from "../history-titles.js";
 import type { InboxRoute } from "../inbox-route.js";
-import { inboxItemsQuery, workspaceMembersQuery } from "../live-reads.js";
+import {
+  inboxItemsQuery,
+  managerChatQuery,
+  managerChatThreadQuery,
+  workspaceMembersQuery,
+} from "../live-reads.js";
 import type { RouteAccess } from "../route-gates.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
@@ -24,8 +29,10 @@ import {
   routedPlaceOf,
   routedStepStands,
   stepPlaceOf,
+  stepWorkspaceOf,
 } from "./routed-places.js";
 import {
+  type ManagerStep,
   type SideStep,
   STEP_WITHIN,
   type StepShown,
@@ -54,6 +61,7 @@ export interface Place {
   readonly address: string;
   readonly side?: SideStep;
   readonly task?: TaskStep | undefined;
+  readonly manager?: ManagerStep | undefined;
 }
 
 type TaskPlace = Place & { readonly task: TaskStep };
@@ -151,14 +159,14 @@ export function samePage(one: Place, other: Place): boolean {
 }
 
 function shownOf(place: Place): StepShown {
-  return place.task ?? { side: place.side };
+  return place.task ?? { side: place.side, manager: place.manager };
 }
 
 export function sameStep(one: Place | undefined, other: Place): boolean {
   return one !== undefined && samePage(one, other) && sameStepShown(shownOf(one), shownOf(other));
 }
 
-export function sameScreen(one: Place, other: Place): boolean {
+function sameScreen(one: Place, other: Place): boolean {
   return samePage(one, other) && stoodAlike(shownOf(one), shownOf(other));
 }
 
@@ -504,6 +512,7 @@ type RouteMatches = readonly RouteMatchSeen[];
 
 export interface StepReach {
   readonly reachable: (to: Place) => boolean;
+  readonly standsIn: (to: Place, workspaceId: string) => boolean;
   readonly historyTaskOf: (matches: RouteMatches) => string | undefined;
 }
 
@@ -559,24 +568,40 @@ export function useStepReach(input: {
     return agent === undefined ? !paging.complete() : agent.taskId === null;
   };
 
-  const thereOf = (matches: RouteMatches, taskStep: TaskStep | undefined): PlaceThere => ({
+  const thereOf = (
+    matches: RouteMatches,
+    taskStep: TaskStep | undefined,
+    listedId: string | undefined,
+  ): PlaceThere => ({
     historyTask: historyTaskOf(matches),
     taskStep,
     taskStands,
     columnStands,
     automationStands: (automationId: string) => !automations.deletedNow(automationId),
     agentOnNoTask,
-    listed: (workspace: string) =>
-      workspaceOfSlug(tasks.workspaces, workspace)?.id === listedWorkspace,
+    listed: (workspace: string) => workspaceOfSlug(tasks.workspaces, workspace)?.id === listedId,
   });
 
-  const reachable = (to: Place) => {
+  const standsWith = (to: Place, listedId: string | undefined) => {
     const matches = matchesAt(router, to.address);
+    const there = thereOf(matches, to.task, listedId);
 
-    return routedStepStands(matches, searchOf(to.address), access, thereOf(matches, to.task));
+    return routedStepStands(matches, searchOf(to.address), access, there);
   };
 
-  return { reachable, historyTaskOf };
+  const reachable = (to: Place) => standsWith(to, listedWorkspace);
+
+  const standsIn = (to: Place, workspaceId: string) => {
+    const workspace = stepWorkspaceOf(matchesAt(router, to.address), access, to.task);
+
+    return (
+      workspace !== undefined &&
+      workspaceOfSlug(tasks.workspaces, workspace)?.id === workspaceId &&
+      standsWith(to, workspaceId)
+    );
+  };
+
+  return { reachable, standsIn, historyTaskOf };
 }
 
 export function useStepNames(input: {
@@ -618,6 +643,14 @@ export function useStepNames(input: {
     return item === undefined ? undefined : cardTitle(item.title, links);
   };
 
+  const threadTitle = (agentId: string, root: string) => {
+    const chat = queryClient.getQueryData(managerChatQuery(agentId).queryKey);
+    const thread = queryClient.getQueryData(managerChatThreadQuery(agentId, root).queryKey);
+    const said = chat?.messages.find((each) => each.id === root) ?? thread?.root;
+
+    return said === undefined ? undefined : cardTitle(said.text, links);
+  };
+
   const itemTask = (itemId: string) => {
     const chosen = inbox.choiceOf(itemId);
 
@@ -626,7 +659,13 @@ export function useStepNames(input: {
 
   const routedNamed = (to: Place): NamedStep | undefined => {
     const matches = matchesAt(router, to.address);
-    const naming = { historyTask: historyTaskOf(matches), itemTask, taskStep: to.task };
+
+    const naming = {
+      historyTask: historyTaskOf(matches),
+      itemTask,
+      taskStep: to.task,
+      managerStep: to.manager,
+    };
 
     return stepPlaceOf(matches, access, to.task)?.named(
       placeParamsOf(matches),
@@ -636,7 +675,7 @@ export function useStepNames(input: {
   };
 
   const { typedNames, activeTaskId, agents, pages } = tasks;
-  const naming = { typedNames, activeTaskId, agents, pages, rows, itemTitle };
+  const naming = { typedNames, activeTaskId, agents, pages, rows, itemTitle, threadTitle };
 
   return (to: Place) => liveStepTitle(routedNamed(to), titleOf(to), naming, members);
 }

@@ -9,7 +9,14 @@ import { MetaReason } from "./meta-reason.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, MESSAGE_FOOT, PRESS_SIZE, SPACE } from "./tokens/space.js";
+import {
+  GLYPH_GAP,
+  MARK_SIZE,
+  MESSAGE_FOOT,
+  PRESS_SIZE,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatThreadMark } from "./transcript-model.js";
 
@@ -26,18 +33,20 @@ const styles = StyleSheet.create({
   summaryWords: { flex: 1, minWidth: 0, fontSize: ROLE_SIZE.ROW_LINE },
   summaryCount: { fontWeight: "700" },
   faces: { flexDirection: "row", gap: MESSAGE_FOOT.FACE_GAP },
-  rule: { flexDirection: "row", alignItems: "center", gap: SPACE.ROW },
+  rule: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S2_5 },
   slack: {
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "center",
     gap: GLYPH_GAP.COMPACT,
-    paddingHorizontal: SPACE.CHIP,
-    paddingVertical: SPACE.TIGHT / 2,
-    borderRadius: SPACE.PAGE,
+    paddingHorizontal: SPACE.S2,
+    paddingVertical: SPACE_OFF_GRID.S0_5,
+    borderRadius: SPACE.S5,
     borderWidth: StyleSheet.hairlineWidth,
   },
   ruleLine: { flex: 1, height: StyleSheet.hairlineWidth },
+  dayRule: { flexDirection: "row", alignItems: "center", gap: SPACE.S3 },
+  dayWords: { flexShrink: 1, fontSize: ROLE_SIZE.TIME, fontWeight: "600", textAlign: "center" },
 });
 
 export function ThreadReplies({
@@ -113,6 +122,20 @@ export function NewRule({ words }: { readonly words: string }) {
       <Text style={{ fontSize: ROLE_SIZE.TIME, fontWeight: "600", color: colors.ACCENT_TEXT }}>
         {words}
       </Text>
+    </View>
+  );
+}
+
+export function DayRule({ words }: { readonly words: string }) {
+  const colors = useColors();
+
+  return (
+    <View style={styles.dayRule}>
+      <View style={[styles.ruleLine, { backgroundColor: colors.CHIP_EDGE }]} />
+      <Text accessibilityRole="header" style={[styles.dayWords, { color: colors.TEXT }]}>
+        {words}
+      </Text>
+      <View style={[styles.ruleLine, { backgroundColor: colors.CHIP_EDGE }]} />
     </View>
   );
 }

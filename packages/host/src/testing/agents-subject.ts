@@ -1373,7 +1373,7 @@ const TRANSCRIPT_PARTS = [
 
 const SCOPE_PARTS = ["items", "messages", "files"] as const;
 const ACCOUNT_PARTS = ["items", "taskless", "tasks", "automations", "failedRuns"] as const;
-export const ITEMS_PARTS = ["stamps", "items", "messages", "files"] as const;
+const ITEMS_PARTS = ["stamps", "items", "messages", "files"] as const;
 
 const ITEMS_PAGED_AT = "50";
 const MEMORIES_PARTS = ["memories"] as const;
@@ -1481,7 +1481,7 @@ function bySyncId(
 
 const UNANSWERED_CALL = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-export interface OlderPage {
+interface OlderPage {
   readonly stamps: readonly unknown[];
   readonly items: readonly unknown[];
   readonly tasks?: readonly unknown[];

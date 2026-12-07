@@ -32,15 +32,11 @@ import { keepPictureRead, pictureNow, pictureQuery } from "../picture-query.js";
 import { useToast } from "../toast.js";
 import type { AgentPictureDoor } from "./agent-pictures.js";
 import { putBackRefused } from "./refused-send.js";
-import type { HeldComposer } from "./use-agent-composer.js";
+import { fileUrl, type HeldComposer } from "./use-agent-composer.js";
 
 const UNANSWERED: AgentQueueAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
 const NO_MESSAGES: readonly QueuedMessage[] = [];
-
-function fileUrl(file: AgentAttachment): string {
-  return `data:${file.mediaType};base64,${file.data}`;
-}
 
 function filesOf(change: AgentQueueChange): readonly AgentAttachment[] {
   if (change.change !== QUEUE_CHANGE.ADD && change.change !== QUEUE_CHANGE.EDIT) return [];

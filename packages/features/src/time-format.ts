@@ -28,6 +28,19 @@ const DAY_WITH_YEAR = new Intl.DateTimeFormat(LOCALE, {
 
 const WEEKDAY = new Intl.DateTimeFormat(LOCALE, { weekday: "long" });
 
+const WEEKDAY_AND_DAY = new Intl.DateTimeFormat(LOCALE, {
+  weekday: "long",
+  month: "short",
+  day: "numeric",
+});
+
+const WEEKDAY_AND_DAY_WITH_YEAR = new Intl.DateTimeFormat(LOCALE, {
+  weekday: "long",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
 const DAY_AND_TIME = new Intl.DateTimeFormat(LOCALE, {
   month: "short",
   day: "numeric",
@@ -37,6 +50,7 @@ const DAY_AND_TIME = new Intl.DateTimeFormat(LOCALE, {
 
 const MOMENT = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" });
 const TIME_OF_DAY = new Intl.DateTimeFormat(LOCALE, { timeStyle: "short" });
+const CLOCK = new Intl.DateTimeFormat(LOCALE, { hour: "numeric", minute: "2-digit" });
 
 const WEEKDAY_AND_TIME = new Intl.DateTimeFormat(LOCALE, {
   weekday: "short",
@@ -198,6 +212,31 @@ function dayWord(at: number, now: number): string {
   if (daysAgo === 1) return "Yesterday";
 
   return daysAgo > 1 && daysAgo < 7 ? WEEKDAY.format(at) : dateText(at, now, true);
+}
+
+export function dayRuleText(at: number, now: number): string {
+  const daysAgo = Math.round((midnightOf(now) - midnightOf(at)) / DAY_MS);
+
+  if (daysAgo === 0 || daysAgo === 1) return dayWord(at, now);
+  const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
+
+  return (sameYear ? WEEKDAY_AND_DAY : WEEKDAY_AND_DAY_WITH_YEAR).format(at);
+}
+
+export function sameDay(one: number, other: number): boolean {
+  return midnightOf(one) === midnightOf(other);
+}
+
+export function timeOfDayText(at: number): string {
+  return TIME_OF_DAY.format(at);
+}
+
+export function clockOfDayText(at: number): string {
+  return CLOCK.formatToParts(at)
+    .filter((part) => part.type === "hour" || part.type === "minute" || part.type === "literal")
+    .map((part) => part.value)
+    .join("")
+    .trim();
 }
 
 export function callHeading(startedAt: number, now: number): string {

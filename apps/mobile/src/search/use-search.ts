@@ -9,7 +9,7 @@ import {
   rankedBySearch,
   SEARCH_FOUND_KIND,
   type SearchFoundKind,
-  taskSearchSubject,
+  searchDrawn,
 } from "@repo/features/search-found-model";
 import { type RecentRow, recentRows } from "@repo/features/search-recent-model";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -74,7 +74,7 @@ export interface SearchFound {
 
 export function useSearchFound(typed: string): SearchFound {
   const query = useDeferredValue(typed);
-  const listing = useTasksListing(query, { drawsTree: false });
+  const listing = useTasksListing(query, { drawsTree: false, ranksFound: true });
 
   const inbox = useInboxListing({
     show: INBOX_SHOW.ALL,
@@ -105,17 +105,16 @@ export function useSearchFound(typed: string): SearchFound {
     agentTaskIds.length === 0 ? undefined : { kind: TASK_WINDOW.IDS, ids: agentTaskIds },
   );
 
-  const pullRequests = useAgentPullRequestsOf(
-    useMemo(() => listedAgents.map(({ id }) => id), [listedAgents]),
-  );
-
   const waiting = useWaiting(workspace?.id);
   const members = useHeldMembers(workspace?.id);
   const automations = useWorkspaceAutomations(workspace?.id);
 
-  const ranked = useMemo(() => {
-    const tasksById = new Map(listedTasks.map((task) => [task.id, task]));
+  const tasksById = useMemo(
+    () => new Map(listedTasks.map((task) => [task.id, task])),
+    [listedTasks],
+  );
 
+  const rankedAgents = useMemo(() => {
     const agents = listedAgents.filter(
       (agent) =>
         agent.archivedAt === undefined &&
@@ -123,37 +122,40 @@ export function useSearchFound(typed: string): SearchFound {
         (workspace === undefined || agent.workspaceId === workspace.id),
     );
 
-    return {
-      tasks: rankedBySearch(listing.found, query, (task) =>
-        taskSearchSubject(task, workspace?.name),
+    return rankedBySearch(agents, query, (agent) =>
+      agentSearchSubject(
+        agent,
+        agent.taskId === null ? undefined : tasksById.get(agent.taskId)?.name,
       ),
-      inbox: inboxShown
+    );
+  }, [listedAgents, tasksById, workspace, query]);
+
+  const pullRequests = useAgentPullRequestsOf(
+    useMemo(() => searchDrawn(rankedAgents).map(({ id }) => id), [rankedAgents]),
+  );
+
+  const agents = useMemo(
+    () => rankedAgents.map((agent) => agentLine(agent, waiting.byAgent, pullRequests)),
+    [rankedAgents, waiting, pullRequests],
+  );
+
+  const inboxFound = useMemo(
+    () =>
+      inboxShown
         ? rankedBySearch(inbox.listed, query, (listed) => inboxSearchSubject(listed, inbox.wordsOf))
         : [],
-      agents: rankedBySearch(agents, query, (agent) =>
-        agentSearchSubject(
-          agent,
-          agent.taskId === null ? undefined : tasksById.get(agent.taskId)?.name,
-        ),
-      ).map((agent) => agentLine(agent, waiting.byAgent, pullRequests)),
-      people: rankedBySearch(members.members ?? [], query, memberSearchSubject),
-      automations: rankedBySearch(automations.rows ?? [], query, automationSearchSubject),
-      tasksById,
-    };
-  }, [
-    listing.found,
-    inbox.listed,
-    inbox.wordsOf,
-    inboxShown,
-    listedTasks,
-    listedAgents,
-    pullRequests,
-    members.members,
-    automations.rows,
-    workspace,
-    waiting,
-    query,
-  ]);
+    [inboxShown, inbox.listed, inbox.wordsOf, query],
+  );
+
+  const people = useMemo(
+    () => rankedBySearch(members.members ?? [], query, memberSearchSubject),
+    [members.members, query],
+  );
+
+  const automationsFound = useMemo(
+    () => rankedBySearch(automations.rows ?? [], query, automationSearchSubject),
+    [automations.rows, query],
+  );
 
   const inboxReading = inboxShown && inbox.held === HELD_STANDING.NEVER;
   const inboxSearching = inboxShown && inbox.searching;
@@ -169,7 +171,12 @@ export function useSearchFound(typed: string): SearchFound {
 
   return useMemo(
     () => ({
-      ...ranked,
+      tasks: listing.found,
+      inbox: inboxFound,
+      agents,
+      people,
+      automations: automationsFound,
+      tasksById,
       listing,
       readerId: inbox.readerId,
       inboxReading,
@@ -184,7 +191,11 @@ export function useSearchFound(typed: string): SearchFound {
       answered: query,
     }),
     [
-      ranked,
+      inboxFound,
+      agents,
+      people,
+      automationsFound,
+      tasksById,
       listing,
       inbox.readerId,
       inboxReading,

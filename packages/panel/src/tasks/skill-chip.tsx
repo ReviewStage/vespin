@@ -9,6 +9,7 @@ import {
 } from "@repo/features/skill-mention";
 import { skillWord } from "@repo/features/skill-word";
 import { isSlashCommand } from "@repo/features/slash-command";
+import { escapeHtml } from "@repo/features/text-escape";
 import { afterPaint } from "@repo/ui/after-paint";
 import type { MarkdownComponents, MarkdownNodeProps } from "@repo/ui/markdown";
 import {
@@ -85,21 +86,13 @@ function commandChip(text: string, token: TextRange): WordChip {
   };
 }
 
-function escapedHtml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
 function fileChip(start: number, end: number, name: string): WordChip {
-  const written = escapedHtml(name);
+  const written = escapeHtml(name);
 
   return {
     start,
     end,
-    element: `<${FILE_ELEMENT.TAG} ${FILE_ELEMENT.NAME}="${written}">${escapedHtml(fileMarker(name))}</${FILE_ELEMENT.TAG}>`,
+    element: `<${FILE_ELEMENT.TAG} ${FILE_ELEMENT.NAME}="${written}">${escapeHtml(fileMarker(name))}</${FILE_ELEMENT.TAG}>`,
   };
 }
 

@@ -82,7 +82,7 @@ builds a control of its own.
   Native bar can stand, such as a split view's detail. Every conversation's
   stands as one glass pill (`COMPOSER_LOOK.PILL`, the developer's round 4,
   Nov 27, 2026): an agent's page, a Manager's chat, a thread, a comment's
-  reply, and a pull request thread's, `BAR_HEIGHT` tall and `BAR_MARGIN` in
+  reply, and a pull request thread's, 48 pt tall and `BAR_MARGIN` in
   from the edges, as Messages stands its field: the +, the field, the model
   chip on an
   agent's own page alone (`trailing`, whose sheet holds the model, effort,
@@ -450,7 +450,7 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   title in the body style in bold where their titles start, its count muted
   after it, as tall as a row; the list stands its groups in
   `PartedSections`, which parts each from the one above by a full-width
-  hairline with `SPACE.SECTION` over it, so the first stands under the
+  hairline with `SPACE_OFF_GRID.S5_5` over it, so the first stands under the
   title with no rule. In a plain list they pin under the
   bar as the system's do, standing in the list's automatic top scroll edge
   effect (the opaque edge iOS draws under a pinned header, attached to the

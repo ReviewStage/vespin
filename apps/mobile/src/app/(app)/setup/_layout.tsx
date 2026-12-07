@@ -12,6 +12,7 @@ export default function SetupLayout() {
     <SetupPlaceProvider>
       <Stack
         screenOptions={{
+          title: "",
           headerUserInterfaceStyle: scheme,
           headerTintColor: colors.TEXT,
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },

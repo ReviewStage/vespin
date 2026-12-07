@@ -13,16 +13,10 @@ export type BrandColors = {
     | "GROUPED"
     | "RAISED"
     | "CARD"
-    | "ATTENTION_TINT"
-    | "ATTENTION_WASH"]: string;
+    | "ATTENTION_TINT"]: string;
 };
 
 const ATTENTION_TINT_ALPHA = "24";
-
-const ATTENTION_WASH_ALPHA = {
-  LIGHT: "0f",
-  DARK: "0a",
-} as const;
 
 const TONE_ROLE = {
   [STATUS_TONE.NEUTRAL]: "TEXT_MUTED",
@@ -48,7 +42,6 @@ function theme(
   colors: (typeof BRAND_COLOR)[keyof typeof BRAND_COLOR],
   grouped: string,
   card: string,
-  wash: string,
 ): BrandColors {
   return {
     ...colors,
@@ -57,23 +50,12 @@ function theme(
     RAISED: colors.OVERLAY,
     CARD: card,
     ATTENTION_TINT: `${colors.ATTENTION}${ATTENTION_TINT_ALPHA}`,
-    ATTENTION_WASH: `${colors.ATTENTION}${wash}`,
   };
 }
 
 const THEME = {
-  LIGHT: theme(
-    BRAND_COLOR.LIGHT,
-    BRAND_COLOR.LIGHT.CHIP_HOVER,
-    BRAND_COLOR.LIGHT.CHIP_HOVER,
-    ATTENTION_WASH_ALPHA.LIGHT,
-  ),
-  DARK: theme(
-    BRAND_COLOR.DARK,
-    BRAND_COLOR.DARK.SIDEBAR,
-    BRAND_COLOR.DARK.SURFACE,
-    ATTENTION_WASH_ALPHA.DARK,
-  ),
+  LIGHT: theme(BRAND_COLOR.LIGHT, BRAND_COLOR.LIGHT.CHIP_HOVER, BRAND_COLOR.LIGHT.CHIP_HOVER),
+  DARK: theme(BRAND_COLOR.DARK, BRAND_COLOR.DARK.SIDEBAR, BRAND_COLOR.DARK.SURFACE),
 } as const;
 
 const STRONGER = {

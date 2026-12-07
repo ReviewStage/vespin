@@ -13,11 +13,20 @@ export const LOG = {
 
 type SyncLogWrites = (typeof LOG)[keyof typeof LOG];
 
+export const TOPIC_ON = {
+  WRITE: "write",
+  DELETE: "delete",
+} as const;
+
+type TopicOn = (typeof TOPIC_ON)[keyof typeof TOPIC_ON];
+
 type ColumnOf<T extends PgTable> = T["_"]["columns"][keyof T["_"]["columns"]];
 
 interface SyncOwnTopic<T extends PgTable> {
   readonly kind: TopicKind;
   readonly column: ColumnOf<T>;
+  readonly on?: TopicOn;
+  readonly changes?: readonly ColumnOf<T>[];
 }
 
 interface SyncLookup<T extends PgTable> {
@@ -39,6 +48,8 @@ export interface SyncTableOptions<T extends PgTable> {
 export interface SyncColumnTopic {
   readonly kind: TopicKind;
   readonly column: string;
+  readonly on: TopicOn;
+  readonly changes: readonly string[];
 }
 
 export interface SyncTableLookup {
@@ -84,7 +95,12 @@ function lookupOf<T extends PgTable>(table: T, lookup: SyncLookup<T>): SyncTable
     table: getTableConfig(lookup.through).name,
     key: lookup.key.name,
     by: lookup.by.name,
-    topics: lookup.topics.map((topic) => ({ kind: topic.kind, column: topic.column.name })),
+    topics: lookup.topics.map((topic) => ({
+      kind: topic.kind,
+      column: topic.column.name,
+      on: TOPIC_ON.WRITE,
+      changes: [],
+    })),
   };
 }
 
@@ -121,9 +137,25 @@ export function defineSyncTable<T extends PgTable>(
     "through" in source ? [lookupOf(table, source)] : [],
   );
 
-  for (const topic of own) assertColumnOf(table, topic.column, "a topic's column");
+  for (const topic of own) {
+    assertColumnOf(table, topic.column, "a topic's column");
+
+    if (topic.changes !== undefined && topic.on !== TOPIC_ON.DELETE) {
+      throw new Error(`${config.name} names changes on a topic it notifies on every write`);
+    }
+
+    for (const column of topic.changes ?? []) assertColumnOf(table, column, "a topic's change");
+  }
+
   const ignored = new Set(ignore.map((column) => column.name));
-  const read = [...own.map((topic) => topic.column.name), ...lookups.map((lookup) => lookup.by)];
+
+  const read = [
+    ...own.flatMap((topic) => [
+      topic.column.name,
+      ...(topic.changes ?? []).map(({ name }) => name),
+    ]),
+    ...lookups.map((lookup) => lookup.by),
+  ];
 
   for (const column of read) {
     if (ignored.has(column)) {
@@ -147,7 +179,12 @@ export function defineSyncTable<T extends PgTable>(
     name: config.name,
     watched: config.columns.flatMap((column) => (ignored.has(column.name) ? [] : [column.name])),
     ignored: [...ignored],
-    topics: own.map((topic) => ({ kind: topic.kind, column: topic.column.name })),
+    topics: own.map((topic) => ({
+      kind: topic.kind,
+      column: topic.column.name,
+      on: topic.on ?? TOPIC_ON.WRITE,
+      changes: (topic.changes ?? []).map((column) => column.name),
+    })),
     lookups,
     log:
       log === undefined

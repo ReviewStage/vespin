@@ -54,13 +54,18 @@ import {
   awaitCancel,
   cancelUnanswered,
   controlLoop,
+  detailOf,
   ended,
   forwardLines,
   LOOP_SIGNAL,
   type Heard as LoopHeard,
+  merged,
   monotonicMillis,
+  type Outgoing,
+  outgoingOf,
   watchSilence,
   wentSilent,
+  withInstructions,
 } from "./launch-loop.js";
 import { mcpServersOf } from "./mcp-servers.js";
 import { AGY_FOLDER } from "./pins.js";
@@ -70,7 +75,6 @@ import {
   type ApprovalBy,
   type ApprovalDecision,
   type CheckoutSnapshot,
-  type ContentBlock,
   GEMINI_CLOUD_ONLY_DETAIL,
   GEMINI_EFFORT,
   GEMINI_EVENT,
@@ -80,6 +84,7 @@ import {
   GEMINI_SILENT_DETAIL,
   GEMINI_TOOLS_MISSING_DETAIL,
   GEMINI_UNANSWERED,
+  GEMINI_UPDATE,
   type GeminiConfig,
   type GeminiEffort,
   type GeminiNotification,
@@ -123,14 +128,6 @@ type ConfigOptionKind = (typeof CONFIG_OPTION)[keyof typeof CONFIG_OPTION];
 const ASKING_MODE = "default";
 
 const SESSION_NOT_FOUND = -32002;
-
-const UPDATE = {
-  USER_MESSAGE_CHUNK: "user_message_chunk",
-  AGENT_MESSAGE_CHUNK: "agent_message_chunk",
-  AGENT_THOUGHT_CHUNK: "agent_thought_chunk",
-  TOOL_CALL: "tool_call",
-  TOOL_CALL_UPDATE: "tool_call_update",
-} as const;
 
 const CALL_UNDER_WAY: ReadonlySet<string> = new Set(["pending", "in_progress"]);
 
@@ -208,10 +205,6 @@ const NO_KEY = "no Gemini API key was handed to the launch";
 const NO_HOME = "the launch's environment names no HOME for agy";
 
 class GeminiFailed extends Data.TaggedError("GeminiFailed")<{ readonly detail: string }> {}
-
-function detailOf(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
 
 const InitializeResultSchema = Schema.Struct({
   protocolVersion: Schema.optionalKey(Schema.Number),
@@ -332,12 +325,6 @@ type LaunchState =
 
 const IDLE: LaunchState = { kind: LAUNCH_STATE.IDLE, warm: false };
 
-interface Outgoing {
-  readonly lines: readonly string[];
-  readonly text: string;
-  readonly images: readonly { readonly data: string; readonly mimeType: string }[];
-}
-
 interface Seen {
   readonly context: LaunchContext<GeminiConfig>;
   readonly signals: Queue.Queue<Signal>;
@@ -421,30 +408,6 @@ function isGeminiEffort(effort: string): effort is GeminiEffort {
   return Object.values<string>(GEMINI_EFFORT).includes(effort);
 }
 
-function outgoingOf(lineId: string, content: readonly ContentBlock[]): Outgoing {
-  return {
-    lines: [lineId],
-    text: content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n\n"),
-    images: content.flatMap((block) =>
-      block.type === "image"
-        ? [{ data: block.source.data, mimeType: block.source.media_type }]
-        : [],
-    ),
-  };
-}
-
-function merged(messages: readonly Outgoing[]): Outgoing {
-  return {
-    lines: messages.flatMap((message) => message.lines),
-    text: messages.flatMap((message) => (message.text === "" ? [] : [message.text])).join("\n\n"),
-    images: messages.flatMap((message) => message.images),
-  };
-}
-
-function withInstructions(instructions: string, text: string): string {
-  return `<coder_instructions>\n${instructions}\n</coder_instructions>\n\n${text}`;
-}
-
 function agyEnvironment(
   env: Readonly<Record<string, string | undefined>>,
   login: Login,
@@ -520,15 +483,16 @@ function hear(heard: Heard, update: Schema.Json, now: number) {
   const { sessionUpdate, toolCallId, status, content } = read.value;
 
   if (
-    sessionUpdate === UPDATE.AGENT_MESSAGE_CHUNK ||
-    sessionUpdate === UPDATE.AGENT_THOUGHT_CHUNK
+    sessionUpdate === GEMINI_UPDATE.AGENT_MESSAGE_CHUNK ||
+    sessionUpdate === GEMINI_UPDATE.AGENT_THOUGHT_CHUNK
   ) {
     heard.calls.clear();
   }
 
-  if (sessionUpdate === UPDATE.AGENT_MESSAGE_CHUNK) heard.said += content?.text ?? "";
+  if (sessionUpdate === GEMINI_UPDATE.AGENT_MESSAGE_CHUNK) heard.said += content?.text ?? "";
 
-  const isCall = sessionUpdate === UPDATE.TOOL_CALL || sessionUpdate === UPDATE.TOOL_CALL_UPDATE;
+  const isCall =
+    sessionUpdate === GEMINI_UPDATE.TOOL_CALL || sessionUpdate === GEMINI_UPDATE.TOOL_CALL_UPDATE;
 
   if (!isCall || toolCallId === undefined || status === undefined || status === null) return;
 
@@ -547,7 +511,7 @@ function takeNotification(seen: Seen, method: string, message: Schema.Json): Eff
   const heard = decodeHeardUpdate(notification.params.update);
 
   if (!seen.posting) {
-    if (Option.isSome(heard) && heard.value.sessionUpdate === UPDATE.USER_MESSAGE_CHUNK) {
+    if (Option.isSome(heard) && heard.value.sessionUpdate === GEMINI_UPDATE.USER_MESSAGE_CHUNK) {
       seen.replayedMember = true;
     }
 
@@ -747,7 +711,7 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
           error: failure.detail,
         }),
     }),
-    Effect.flatMap((signal) => Queue.offer(signals, signal)),
+    Effect.flatMap((signal) => Effect.andThen(context.trace.settled, Queue.offer(signals, signal))),
   );
 
   const silent = watchSilence(
@@ -758,6 +722,7 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
     "the Gemini prompt",
   );
 
+  yield* context.trace.prompted;
   yield* Effect.forkScoped(Effect.andThen(Effect.forkChild(silent), answered));
 });
 

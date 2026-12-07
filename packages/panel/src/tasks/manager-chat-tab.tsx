@@ -15,15 +15,22 @@ import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { type MessageReminder, threadMessageReminder } from "@repo/features/inbox-feed-model";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
-import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
+import {
+  answerCopyWords,
+  type InboxItem,
+  type InboxMessage,
+  threadAnswered,
+} from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import {
   CHAT_THREAD_LINE,
+  type ChatAskQuiet,
   type ChatAskResolve,
   type ChatThreadAsk,
   chatAsksByMessage,
+  chatLineAnswer,
   chatThreadAsk,
-  chatThreadLines,
+  chatThreadLinesWithQuiet,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import {
@@ -153,7 +160,12 @@ import {
   useChiefBox,
 } from "./chief-setup.js";
 import { ComputerDock } from "./computer-dock.js";
-import { AskAnswerMessage, AskResolvedMessage } from "./feed-message.js";
+import {
+  AskAnswerMessage,
+  AskEvents,
+  AskResolvedMessage,
+  ChatRowAnswered,
+} from "./feed-message.js";
 import { type MessageReminding, messageReminding, NOT_REMINDING } from "./inbox-remind.js";
 import { sameFields, useKept } from "./kept-draws.js";
 import { LogGap } from "./log-gap.js";
@@ -365,6 +377,7 @@ function ManagerMessage({
             avatar={<ChatFace face={doors.manager.face} />}
             name={<ManagerName manager={doors.manager} />}
             at={sentTime(message.createdAt)}
+            sentAt={message.createdAt}
             mark={slackMarkOf(message)}
             continues={!place.opens}
             open={thread.open}
@@ -424,6 +437,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
             avatar={avatar}
             name={name}
             at={sentTime(message.createdAt)}
+            sentAt={message.createdAt}
             mark={slackMarkOf(message)}
             continues={!place.opens}
           >
@@ -494,6 +508,7 @@ function PersonMessageRow({
         avatar={avatar}
         name={name}
         at={sentTime(message.createdAt)}
+        sentAt={message.createdAt}
         mark={slackMarkOf(message)}
         continues={!place.opens}
         open={thread.open}
@@ -511,8 +526,7 @@ function PersonMessageRow({
           </>
         }
       >
-        {body.files}
-        {body.words}
+        <ChatRowAnswered line={line} body={body} />
       </ChannelMessage>
       {actions.menu}
     </>
@@ -607,6 +621,7 @@ const CHAT_ROW = {
   MESSAGE: "message",
   ANSWER: "answer",
   RESOLVED: "resolved",
+  QUIET: "quiet",
   RULE: "rule",
   SENDING: "sending",
   GAP: "gap",
@@ -626,6 +641,11 @@ type ChatRow =
       readonly key: string;
       readonly item: InboxItem;
       readonly resolve: ChatAskResolve;
+    }
+  | {
+      readonly kind: typeof CHAT_ROW.QUIET;
+      readonly key: string;
+      readonly quiet: readonly ChatAskQuiet[];
     }
   | { readonly kind: typeof CHAT_ROW.RULE; readonly key: string; readonly count: number }
   | { readonly kind: typeof CHAT_ROW.GAP; readonly key: string; readonly gap: ManagerChatGap }
@@ -778,12 +798,16 @@ function threadRowsOf(
   const lines = [root, ...replies];
   const byId = new Map(lines.map((line) => [line.message.id, line] as const));
 
-  const threadLines = chatThreadLines(
+  const threadLines = chatThreadLinesWithQuiet(
     lines.map((line) => line.message),
     threadAsksOf(lines, asks),
   ).filter((line) => line.kind !== CHAT_THREAD_LINE.INBOX || line.message.answers !== undefined);
 
   const laid = threadLines.flatMap((line, at): ChatRow[] => {
+    if (line.kind === CHAT_THREAD_LINE.QUIET) {
+      return [{ kind: CHAT_ROW.QUIET, key: line.key, quiet: line.quiet }];
+    }
+
     if (line.kind === CHAT_THREAD_LINE.RESOLVED) {
       return [
         { kind: CHAT_ROW.RESOLVED, key: line.resolve.id, item: line.item, resolve: line.resolve },
@@ -796,9 +820,10 @@ function threadRowsOf(
       ];
     }
 
-    const chatLine = byId.get(line.message.id);
+    const held = byId.get(line.message.id);
 
-    if (chatLine === undefined || chatLine === root) return [];
+    if (held === undefined || held === root) return [];
+    const chatLine = { ...held, ...chatLineAnswer(line) };
 
     const before = threadLines[at - 1];
     const afterAnswer = before !== undefined && before.kind !== CHAT_THREAD_LINE.CHAT;
@@ -821,7 +846,11 @@ function threadRowsOf(
 
   return [
     messageRowOf(root),
-    { kind: CHAT_ROW.RULE, key: RULE_KEY, count: laid.length },
+    {
+      kind: CHAT_ROW.RULE,
+      key: RULE_KEY,
+      count: laid.filter((row) => row.kind !== CHAT_ROW.QUIET).length,
+    },
     ...withGapRows(laid, gaps),
     ...going,
   ];
@@ -865,10 +894,24 @@ function useChatRowClass(
 }
 
 function findRowOf(row: ChatRow): FindRow {
-  if (row.kind === CHAT_ROW.RULE || row.kind === CHAT_ROW.SETUP || row.kind === CHAT_ROW.GAP)
+  if (
+    row.kind === CHAT_ROW.RULE ||
+    row.kind === CHAT_ROW.SETUP ||
+    row.kind === CHAT_ROW.GAP ||
+    row.kind === CHAT_ROW.QUIET
+  )
     return { key: row.key, words: "" };
 
-  if (row.kind === CHAT_ROW.ANSWER) return { key: row.key, words: row.message.text };
+  if (row.kind === CHAT_ROW.ANSWER) {
+    const { answers } = row.message;
+
+    const words =
+      answers === undefined
+        ? row.message.text
+        : answerCopyWords(threadAnswered(row.item.thread ?? [], answers), row.message.text);
+
+    return { key: row.key, words };
+  }
 
   if (row.kind === CHAT_ROW.RESOLVED) {
     return { key: row.key, words: row.resolve.note?.text ?? INBOX_EVENT_WORDS.RESOLVED };
@@ -1436,12 +1479,15 @@ export function ManagerChatTab({
   const bootLine = bootLineOf(transcript.boot, undefined);
   const workingLine = bootLine === undefined ? turnLine : undefined;
 
+  const readFailed = chat?.failed;
+
   const trailing =
     workingLine === undefined &&
     bootLine === undefined &&
     asks.length === 0 &&
     ended === undefined &&
-    endTrail === undefined ? null : (
+    endTrail === undefined &&
+    readFailed === undefined ? null : (
       <>
         {asks.length === 0 ? null : (
           <ApprovalsProvider asks={asks}>
@@ -1487,6 +1533,13 @@ export function ManagerChatTab({
             {endTrail}
           </div>
         )}
+        {readFailed === undefined ? null : (
+          <TranscriptReadFailed
+            failedWith={readFailed.cause}
+            agentId={agent.id}
+            onRetry={() => retryChat({ agentId: agent.id })}
+          />
+        )}
       </>
     );
 
@@ -1502,7 +1555,12 @@ export function ManagerChatTab({
 
     if (row.kind === CHAT_ROW.GAP) return <ChatGap agentId={agent.id} gap={row.gap} />;
 
-    if (row.kind === CHAT_ROW.ANSWER || row.kind === CHAT_ROW.RESOLVED) return null;
+    if (
+      row.kind === CHAT_ROW.ANSWER ||
+      row.kind === CHAT_ROW.RESOLVED ||
+      row.kind === CHAT_ROW.QUIET
+    )
+      return null;
 
     return row.key === newKey ? (
       <>
@@ -1863,6 +1921,10 @@ export function ManagerThreadTab({
       return asks === undefined ? null : (
         <AskResolvedMessage item={row.item} resolve={row.resolve} images={asks.inbox.images} />
       );
+    }
+
+    if (row.kind === CHAT_ROW.QUIET) {
+      return <AskEvents quiet={row.quiet} agentName={agentName(agent, control.models)} />;
     }
 
     return row.key === newKey ? (

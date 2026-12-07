@@ -11,7 +11,7 @@ import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { InlineHost } from "./inline-host.js";
 import { NativeText as Text } from "./native-text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, SPACE } from "./tokens/space.js";
+import { MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { EndPress } from "./transcript-model.js";
 
@@ -27,11 +27,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: SPACE.ROW,
-    paddingHorizontal: SPACE.EDGE,
-    paddingVertical: SPACE.ROW,
+    gap: SPACE_OFF_GRID.S2_5,
+    paddingHorizontal: SPACE.S4,
+    paddingVertical: SPACE_OFF_GRID.S2_5,
   },
-  line: { flexDirection: "row", alignItems: "flex-start", gap: SPACE.TIGHT, flexShrink: 1 },
+  line: { flexDirection: "row", alignItems: "flex-start", gap: SPACE.S1, flexShrink: 1 },
   words: { flexShrink: 1 },
 });
 

@@ -14,10 +14,10 @@ import { font } from "./font.js";
 import { Avatar } from "./marks.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { SPACE } from "./tokens/space.js";
+import { MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-const PERSON_HEAD_FACE_SIZE = 72;
+const PERSON_HEAD_FACE_SIZE = MARK_SIZE.HEAD_FACE;
 
 export function PersonHead({
   id,
@@ -34,10 +34,10 @@ export function PersonHead({
 
   return (
     <VStack
-      spacing={SPACE.TIGHT}
+      spacing={SPACE.S1}
       modifiers={[
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "center" }),
-        padding({ vertical: SPACE.ROW }),
+        padding({ vertical: SPACE_OFF_GRID.S2_5 }),
         listRowBackground("clear"),
         listRowSeparator("hidden"),
         accessibilityElement("ignore"),

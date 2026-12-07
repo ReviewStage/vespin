@@ -7,14 +7,29 @@ import {
 } from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
 import { wellFormedSoFar, wellFormedText } from "@repo/wire/well-formed";
-import { and, asc, desc, eq, exists, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  notExists,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
-import { user } from "../schemas/auth.js";
-import { managerChatMessage } from "../schemas/manager-chat-message.js";
+import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-message.js";
+import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
 import { messages } from "../schemas/storage.js";
+import { findUserName } from "./account-store.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { type AgentStoreEffect, containing } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
@@ -28,6 +43,8 @@ export const MANAGER_CHAT_OUTCOME = {
 } as const;
 
 const MESSAGE_ID_DIGITS = 8;
+
+const NEXT_SEQ = sql<number>`nextval(pg_get_serial_sequence('inbox_message', 'seq'))`;
 
 const ManagerChatMessageSchema = Schema.Struct({
   id: Schema.String,
@@ -95,27 +112,27 @@ export interface ManagerChatDropped {
 }
 
 const MESSAGE_COLUMNS = {
-  id: managerChatMessage.id,
-  seq: managerChatMessage.seq,
-  authorKind: managerChatMessage.authorKind,
-  authorUserId: managerChatMessage.authorUserId,
-  authorName: managerChatMessage.authorName,
-  text: managerChatMessage.text,
-  attachments: managerChatMessage.attachments,
-  threadRoot: managerChatMessage.threadRoot,
-  broadcast: managerChatMessage.broadcast,
-  turnId: managerChatMessage.turnId,
-  lineId: managerChatMessage.lineId,
-  inboxMessageId: managerChatMessage.inboxMessageId,
-  createdAt: managerChatMessage.createdAt,
-  editedAt: managerChatMessage.editedAt,
+  id: sql<string>`${chatColumns.id}`,
+  seq: chatColumns.seq,
+  authorKind: chatColumns.authorKind,
+  authorUserId: chatColumns.authorUserId,
+  authorName: sql<string>`${chatColumns.authorName}`,
+  text: chatColumns.text,
+  attachments: chatColumns.attachments,
+  threadRoot: chatColumns.threadRoot,
+  broadcast: chatColumns.broadcast,
+  turnId: chatColumns.turnId,
+  lineId: chatColumns.lineId,
+  inboxMessageId: chatColumns.inboxMessageId,
+  createdAt: chatColumns.createdAt,
+  editedAt: chatColumns.editedAt,
 };
 
 const ChatKeySchema = Schema.Struct({ userId: Schema.String, agentId: Schema.String });
 
 function ofReachedChat(userId: string, agentId: string, ...rest: (SQL | undefined)[]) {
   return and(
-    eq(managerChatMessage.agentId, agentId),
+    eq(chatColumns.agentId, agentId),
     eq(agentTable.kind, AGENT_KIND.MANAGER),
     agentReachableBy(userId),
     ...rest,
@@ -193,53 +210,42 @@ const findChatOfConversation = SqlSchema.findOneOption({
     ),
 });
 
-const findUserName = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: Schema.Struct({ name: Schema.String }),
-  execute: (userId) =>
-    Database.use((db) =>
-      db.select({ name: user.name }).from(user).where(eq(user.id, userId)).limit(1),
-    ),
-});
-
 const findMessages = SqlSchema.findAll({
   Request: Schema.Struct({
     ...ChatKeySchema.fields,
     ids: Schema.optionalKey(Schema.Array(Schema.String)),
     clientKey: Schema.optionalKey(Schema.String),
+    inboxMessageId: Schema.optionalKey(Schema.String),
     lineId: Schema.optionalKey(Schema.String),
     root: Schema.optionalKey(Schema.String),
     before: Schema.optional(Schema.Number),
-    words: Schema.optionalKey(Schema.Array(Schema.String)),
     limit: Schema.optionalKey(Schema.Number),
   }),
   Result: ManagerChatMessageSchema,
-  execute: ({ userId, agentId, ids, clientKey, lineId, root, before, words, limit }) =>
+  execute: ({ userId, agentId, ids, clientKey, inboxMessageId, lineId, root, before, limit }) =>
     Database.use((db) => {
       const query = db
         .select(MESSAGE_COLUMNS)
-        .from(managerChatMessage)
-        .innerJoin(agentTable, eq(agentTable.id, managerChatMessage.agentId))
+        .from(inboxMessage)
+        .innerJoin(agentTable, eq(agentTable.id, chatColumns.agentId))
         .where(
           ofReachedChat(
             userId,
             agentId,
-            ids === undefined ? undefined : inArray(managerChatMessage.id, ids),
-            clientKey === undefined ? undefined : eq(managerChatMessage.clientKey, clientKey),
-            lineId === undefined ? undefined : eq(managerChatMessage.lineId, lineId),
+            ids === undefined ? undefined : inArray(chatColumns.id, ids),
+            clientKey === undefined ? undefined : eq(chatColumns.clientKey, clientKey),
+            inboxMessageId === undefined ? undefined : eq(inboxMessage.id, inboxMessageId),
+            lineId === undefined ? undefined : eq(chatColumns.lineId, lineId),
             root === undefined
               ? undefined
               : or(
-                  and(eq(managerChatMessage.id, root), isNull(managerChatMessage.threadRoot)),
-                  eq(managerChatMessage.threadRoot, root),
+                  and(eq(chatColumns.id, root), isNull(chatColumns.threadRoot)),
+                  eq(chatColumns.threadRoot, root),
                 ),
-            before === undefined ? undefined : lt(managerChatMessage.seq, before),
-            ...(words ?? []).map(
-              (word) => sql`${managerChatMessage.text} ilike ${containing(word)}`,
-            ),
+            before === undefined ? undefined : lt(chatColumns.seq, before),
           ),
         )
-        .orderBy(root === undefined ? desc(managerChatMessage.seq) : asc(managerChatMessage.seq));
+        .orderBy(root === undefined ? desc(chatColumns.seq) : asc(chatColumns.seq));
 
       return limit === undefined ? query : query.limit(limit);
     }),
@@ -274,20 +280,57 @@ const insertMessage = SqlSchema.findAll({
     now: Schema.Date,
   }),
   Result: ManagerChatMessageSchema,
-  execute: ({ now, text, authorName, attachments, ...row }) =>
-    Database.use((db) =>
-      db
-        .insert(managerChatMessage)
-        .values({
-          ...row,
-          text: wellFormedText(text),
-          authorName: wellFormedText(authorName),
-          attachments: attachments.map(keptAttachment),
-          createdAt: now,
-        })
-        .onConflictDoNothing()
-        .returning(MESSAGE_COLUMNS),
-    ),
+  execute: ({
+    now,
+    id,
+    text,
+    authorKind,
+    authorUserId,
+    authorName,
+    attachments,
+    inboxMessageId,
+    ...row
+  }) =>
+    Database.use((db) => {
+      const { clientKey, ...placed } = row;
+
+      const chat = {
+        ...placed,
+        chatId: id,
+        authorName: wellFormedText(authorName),
+        attachments: attachments.map(keptAttachment),
+      };
+
+      return inboxMessageId === null
+        ? db
+            .insert(inboxMessage)
+            .values({
+              ...chat,
+              clientKey,
+              author: CHAT_AUTHOR_STORED[authorKind],
+              userId: authorUserId,
+              text: wellFormedText(text),
+              createdAt: now,
+            })
+            .onConflictDoNothing()
+            .returning(MESSAGE_COLUMNS)
+        : db
+            .update(inboxMessage)
+            .set({ ...chat, seq: NEXT_SEQ })
+            .where(
+              and(
+                eq(inboxMessage.id, inboxMessageId),
+                isNull(inboxMessage.chatId),
+                notExists(
+                  queryBuilder
+                    .select({ one: inboxMessage.id })
+                    .from(inboxMessage)
+                    .where(and(eq(inboxMessage.agentId, row.agentId), eq(inboxMessage.chatId, id))),
+                ),
+              ),
+            )
+            .returning(MESSAGE_COLUMNS);
+    }),
 });
 
 const growMessageText = SqlSchema.findAll({
@@ -296,9 +339,9 @@ const growMessageText = SqlSchema.findAll({
   execute: ({ agentId, id, text }) =>
     Database.use((db) =>
       db
-        .update(managerChatMessage)
+        .update(inboxMessage)
         .set({ text })
-        .where(and(eq(managerChatMessage.agentId, agentId), eq(managerChatMessage.id, id)))
+        .where(and(eq(chatColumns.agentId, agentId), eq(chatColumns.id, id)))
         .returning(MESSAGE_COLUMNS),
     ),
 });
@@ -314,21 +357,21 @@ const editOwnText = SqlSchema.findAll({
   execute: ({ userId, agentId, id, text, now }) =>
     Database.use((db) =>
       db
-        .update(managerChatMessage)
+        .update(inboxMessage)
         .set({ text: wellFormedText(text), editedAt: now })
         .where(
           and(
-            eq(managerChatMessage.agentId, agentId),
-            eq(managerChatMessage.id, id),
-            eq(managerChatMessage.authorKind, MANAGER_CHAT_AUTHOR.PERSON),
-            eq(managerChatMessage.authorUserId, userId),
+            eq(chatColumns.agentId, agentId),
+            eq(chatColumns.id, id),
+            eq(chatColumns.authorKind, MANAGER_CHAT_AUTHOR.PERSON),
+            eq(chatColumns.authorUserId, userId),
             exists(
               queryBuilder
                 .select({ one: agentTable.id })
                 .from(agentTable)
                 .where(
                   and(
-                    eq(agentTable.id, managerChatMessage.agentId),
+                    eq(agentTable.id, chatColumns.agentId),
                     eq(agentTable.kind, AGENT_KIND.MANAGER),
                     agentReachableBy(userId),
                   ),
@@ -340,44 +383,124 @@ const editOwnText = SqlSchema.findAll({
     ),
 });
 
-const deleteDropped = SqlSchema.void({
-  Request: Schema.Struct({
-    ...ChatKeySchema.fields,
-    turnIds: Schema.Array(Schema.String),
-    lineIds: Schema.Array(Schema.String),
-    lineKeys: Schema.Array(Schema.String),
-  }),
-  execute: ({ userId, agentId, turnIds, lineIds, lineKeys }) =>
-    Database.use((db) =>
-      db.delete(managerChatMessage).where(
-        and(
-          eq(managerChatMessage.agentId, agentId),
-          or(
-            turnIds.length === 0 ? undefined : inArray(managerChatMessage.turnId, turnIds),
-            lineIds.length === 0 ? undefined : inArray(managerChatMessage.lineId, lineIds),
-            lineKeys.length === 0
-              ? undefined
-              : and(
-                  isNull(managerChatMessage.lineId),
-                  isNull(managerChatMessage.turnId),
-                  inArray(managerChatMessage.clientKey, lineKeys),
-                ),
+function droppedOf(
+  userId: string,
+  agentId: string,
+  { turnIds, lineIds, lineKeys }: ManagerChatDropped,
+) {
+  return and(
+    eq(chatColumns.agentId, agentId),
+    or(
+      turnIds.length === 0 ? undefined : inArray(chatColumns.turnId, turnIds),
+      lineIds.length === 0 ? undefined : inArray(chatColumns.lineId, lineIds),
+      lineKeys.length === 0
+        ? undefined
+        : and(
+            isNull(chatColumns.lineId),
+            isNull(chatColumns.turnId),
+            inArray(chatColumns.clientKey, lineKeys),
           ),
-          exists(
+    ),
+    exists(
+      queryBuilder
+        .select({ one: agentTable.id })
+        .from(agentTable)
+        .where(
+          and(
+            eq(agentTable.id, chatColumns.agentId),
+            eq(agentTable.kind, AGENT_KIND.MANAGER),
+            agentReachableBy(userId),
+          ),
+        ),
+    ),
+  );
+}
+
+const DroppedSchema = Schema.Struct({
+  ...ChatKeySchema.fields,
+  turnIds: Schema.Array(Schema.String),
+  lineIds: Schema.Array(Schema.String),
+  lineKeys: Schema.Array(Schema.String),
+});
+
+const findDropped = SqlSchema.findAll({
+  Request: DroppedSchema,
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, agentId, ...dropped }) =>
+    Database.use((db) =>
+      db
+        .select({ id: sql<string>`${chatColumns.id}` })
+        .from(inboxMessage)
+        .where(droppedOf(userId, agentId, dropped)),
+    ),
+});
+
+function keptInThreads(agentId: string, ids: readonly string[]) {
+  return and(
+    eq(inboxMessage.agentId, agentId),
+    isNotNull(inboxMessage.itemId),
+    or(inArray(inboxMessage.chatId, ids), inArray(inboxMessage.threadRoot, ids)),
+  );
+}
+
+const ThreadsSchema = Schema.Struct({ agentId: Schema.String, ids: Schema.Array(Schema.String) });
+
+const deleteKeptReactions = SqlSchema.void({
+  Request: ThreadsSchema,
+  execute: ({ agentId, ids }) =>
+    Database.use((db) =>
+      db.delete(managerChatReaction).where(
+        and(
+          eq(managerChatReaction.agentId, agentId),
+          inArray(
+            managerChatReaction.messageId,
             queryBuilder
-              .select({ one: agentTable.id })
-              .from(agentTable)
-              .where(
-                and(
-                  eq(agentTable.id, managerChatMessage.agentId),
-                  eq(agentTable.kind, AGENT_KIND.MANAGER),
-                  agentReachableBy(userId),
-                ),
-              ),
+              .select({ id: sql<string>`${inboxMessage.chatId}` })
+              .from(inboxMessage)
+              .where(keptInThreads(agentId, ids)),
           ),
         ),
       ),
     ),
+});
+
+const detachKept = SqlSchema.void({
+  Request: ThreadsSchema,
+  execute: ({ agentId, ids }) =>
+    Database.use((db) =>
+      db
+        .update(inboxMessage)
+        .set({
+          agentId: null,
+          chatId: null,
+          threadRoot: null,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+        })
+        .where(keptInThreads(agentId, ids)),
+    ),
+});
+
+const deleteChatRows = SqlSchema.void({
+  Request: ThreadsSchema,
+  execute: ({ agentId, ids }) =>
+    Database.use((db) =>
+      db
+        .delete(inboxMessage)
+        .where(and(eq(inboxMessage.agentId, agentId), inArray(inboxMessage.chatId, ids))),
+    ),
+});
+
+const deleteDropped = Effect.fnUntraced(function* (request: typeof DroppedSchema.Type) {
+  const ids = (yield* findDropped(request)).map((row) => row.id);
+
+  if (ids.length === 0) return;
+  const threads = { agentId: request.agentId, ids };
+
+  yield* deleteKeptReactions(threads);
+  yield* detachKept(threads);
+  yield* deleteChatRows(threads);
 });
 
 function repeatOf(standing: string, given: string): boolean {
@@ -437,7 +560,11 @@ export function writeManagerChatMessage(
           return { status: MANAGER_CHAT_OUTCOME.NO_CHAT } as const;
         }
 
-        const landed = yield* findMessages({ userId, agentId, clientKey: write.clientKey });
+        const landed = yield* findMessages(
+          inboxMessageId === null
+            ? { userId, agentId, clientKey: write.clientKey }
+            : { userId, agentId, inboxMessageId },
+        );
 
         if (landed[0] !== undefined) {
           return { status: MANAGER_CHAT_OUTCOME.DONE, message: landed[0], repeated: true } as const;
@@ -603,12 +730,12 @@ const findQueried = SqlSchema.findAll({
     Database.use((db) => {
       const { userId, agentId } = query;
 
-      const atTop = isNull(managerChatMessage.threadRoot);
+      const atTop = isNull(chatColumns.threadRoot);
 
       return db
         .select(MESSAGE_COLUMNS)
-        .from(managerChatMessage)
-        .innerJoin(agentTable, eq(agentTable.id, managerChatMessage.agentId))
+        .from(inboxMessage)
+        .innerJoin(agentTable, eq(agentTable.id, chatColumns.agentId))
         .where(
           ofReachedChat(
             userId,
@@ -617,17 +744,17 @@ const findQueried = SqlSchema.findAll({
               ? undefined
               : query.top
                 ? atTop
-                : sql`${managerChatMessage.threadRoot} is not null`,
+                : sql`${chatColumns.threadRoot} is not null`,
             query.manager === undefined
               ? undefined
               : eq(
-                  managerChatMessage.authorKind,
+                  chatColumns.authorKind,
                   query.manager ? MANAGER_CHAT_AUTHOR.AGENT : MANAGER_CHAT_AUTHOR.PERSON,
                 ),
             query.name === undefined
               ? undefined
-              : sql`${managerChatMessage.authorName} ilike ${containing(query.name)}`,
-            ...query.words.map((word) => sql`${managerChatMessage.text} ilike ${containing(word)}`),
+              : sql`${chatColumns.authorName} ilike ${containing(query.name)}`,
+            ...query.words.map((word) => sql`${chatColumns.text} ilike ${containing(word)}`),
             query.takenBy === undefined
               ? undefined
               : exists(
@@ -635,25 +762,20 @@ const findQueried = SqlSchema.findAll({
                     .select({ one: messages.id })
                     .from(messages)
                     .where(
-                      and(
-                        eq(messages.id, managerChatMessage.lineId),
-                        eq(messages.turnId, query.takenBy),
-                      ),
+                      and(eq(messages.id, chatColumns.lineId), eq(messages.turnId, query.takenBy)),
                     ),
                 ),
             query.sentAfter === undefined
               ? undefined
-              : sql`${managerChatMessage.createdAt} >= ${query.sentAfter.toISOString()}::timestamptz`,
+              : sql`${chatColumns.createdAt} >= ${query.sentAfter.toISOString()}::timestamptz`,
             query.sentBefore === undefined
               ? undefined
-              : sql`${managerChatMessage.createdAt} <= ${query.sentBefore.toISOString()}::timestamptz`,
-            query.beforeSeq === undefined ? undefined : lt(managerChatMessage.seq, query.beforeSeq),
-            query.afterSeq === undefined
-              ? undefined
-              : sql`${managerChatMessage.seq} > ${query.afterSeq}`,
+              : sql`${chatColumns.createdAt} <= ${query.sentBefore.toISOString()}::timestamptz`,
+            query.beforeSeq === undefined ? undefined : lt(chatColumns.seq, query.beforeSeq),
+            query.afterSeq === undefined ? undefined : sql`${chatColumns.seq} > ${query.afterSeq}`,
           ),
         )
-        .orderBy(query.oldestFirst ? asc(managerChatMessage.seq) : desc(managerChatMessage.seq))
+        .orderBy(query.oldestFirst ? asc(chatColumns.seq) : desc(chatColumns.seq))
         .limit(query.limit)
         .offset(query.offset ?? 0);
     }),
@@ -696,14 +818,14 @@ const findReplyCounts = SqlSchema.findAll({
     Database.use((db) =>
       db
         .select({
-          root: sql<string>`${managerChatMessage.threadRoot}`,
+          root: sql<string>`${chatColumns.threadRoot}`,
           count: sql<number>`count(*)::int`,
-          latestAt: sql<Date>`max(${managerChatMessage.createdAt})`,
+          latestAt: sql<Date>`max(${chatColumns.createdAt})`,
         })
-        .from(managerChatMessage)
-        .innerJoin(agentTable, eq(agentTable.id, managerChatMessage.agentId))
-        .where(ofReachedChat(userId, agentId, inArray(managerChatMessage.threadRoot, [...roots])))
-        .groupBy(managerChatMessage.threadRoot),
+        .from(inboxMessage)
+        .innerJoin(agentTable, eq(agentTable.id, chatColumns.agentId))
+        .where(ofReachedChat(userId, agentId, inArray(chatColumns.threadRoot, [...roots])))
+        .groupBy(chatColumns.threadRoot),
     ),
 });
 
@@ -726,19 +848,6 @@ export function readManagerChatThread(
   root: string,
 ): AgentStoreEffect<readonly ManagerChatMessage[]> {
   return findMessages({ userId, agentId, root });
-}
-
-export function searchManagerChat(
-  userId: string,
-  agentId: string,
-  query: string,
-  limit: number,
-): AgentStoreEffect<readonly ManagerChatMessage[]> {
-  const words = query.split(/\s+/u).filter(Boolean);
-
-  if (words.length === 0) return Effect.succeed([]);
-
-  return findMessages({ userId, agentId, words, limit });
 }
 
 export function deleteDroppedManagerChat(

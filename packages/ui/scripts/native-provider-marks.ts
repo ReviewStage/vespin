@@ -8,6 +8,7 @@ import {
   type IntegrationProvider,
 } from "@repo/features/integration-wire";
 import { LINK_SITE_LIST, type LinkSite, linkSiteName } from "@repo/features/link-site";
+import { escapeHtmlText } from "@repo/features/text-escape";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ProviderMark } from "../src/marks/provider-mark.js";
@@ -50,10 +51,6 @@ async function namedInks(): Promise<ReadonlyMap<NativeMark, readonly [string, st
   return inks;
 }
 
-function escapedText(words: string): string {
-  return words.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
 function filesOf(
   provider: NativeMark,
   inks: ReadonlyMap<NativeMark, readonly [string, string]>,
@@ -62,7 +59,7 @@ function filesOf(
     .replace(/ class="[^"]*"/g, "")
     .replace(/ (aria-hidden|focusable)="[^"]*"/g, "")
     .replace(/^<svg (?![^>]*xmlns=)/u, '<svg xmlns="http://www.w3.org/2000/svg" ')
-    .replace(/^(<svg[^>]*>)/u, `$1<title>${escapedText(markName(provider))}</title>`);
+    .replace(/^(<svg[^>]*>)/u, `$1<title>${escapeHtmlText(markName(provider))}</title>`);
 
   const ink = inks.get(provider);
 

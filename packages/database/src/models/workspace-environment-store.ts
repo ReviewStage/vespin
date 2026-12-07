@@ -36,7 +36,7 @@ const ListedRowSchema = Schema.Struct({
   ...SealedFieldsSchema.fields,
 });
 
-export interface WorkspaceVariableMember {
+interface WorkspaceVariableMember {
   readonly userId: string;
   readonly name: string;
 }

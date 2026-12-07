@@ -1,7 +1,9 @@
+import { MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { agentOfTab } from "@repo/ui/tab-strip-model";
 import type { HistoryRows } from "./places/history-rows.js";
 import type { RoutedPlace } from "./places/routed-places.js";
+import type { ManagerStep } from "./places/task-step.js";
 import type { StepTitle } from "./places/window-steps.js";
 import { agentName } from "./tasks/agent-model.js";
 import {
@@ -31,13 +33,16 @@ export const NEW_AUTOMATION_WORDS = "New automation";
 
 export const HOME_WORDS = "Home";
 
-export const DESCRIPTION_WORDS = "Description";
+const DESCRIPTION_WORDS = "Description";
 
-export const THREADS_WORDS = "Threads";
+const THREADS_WORDS = "Threads";
+
+const THREAD_WORDS = "Thread";
 
 type StepNameTasks = Pick<TasksControl, "typedNames" | "activeTaskId" | "agents" | "pages"> & {
   readonly rows: HistoryRows;
   readonly itemTitle?: ((itemId: string) => string | undefined) | undefined;
+  readonly threadTitle?: ((agentId: string, root: string) => string | undefined) | undefined;
 };
 
 function agentNameNow(tasks: StepNameTasks, taskId: string, agentId: string): string | undefined {
@@ -147,6 +152,7 @@ export const NAMED_STEP = {
   VERSION_HISTORY: "version-history",
   INBOX: "inbox",
   PERSON: "person",
+  MANAGER: "manager",
 } as const;
 
 export type NamedStep =
@@ -163,7 +169,12 @@ export type NamedStep =
       readonly taskId: string | undefined;
       readonly itemId: string | undefined;
     }
-  | { readonly kind: typeof NAMED_STEP.PERSON; readonly userId: string };
+  | { readonly kind: typeof NAMED_STEP.PERSON; readonly userId: string }
+  | {
+      readonly kind: typeof NAMED_STEP.MANAGER;
+      readonly agentId: string;
+      readonly step: ManagerStep;
+    };
 
 function memberName(
   members: readonly WorkspaceMember[] | undefined,
@@ -199,6 +210,28 @@ function liveTaskTitle(
   return { label, detail: shown.length === 0 ? undefined : shown.join(" · ") };
 }
 
+function managerStepDetail(agentId: string, step: ManagerStep, tasks: StepNameTasks): string {
+  const root = step.threads?.itemId;
+
+  if (root === undefined) return MANAGER_VIEW_WORDS[step.view];
+  const said = tasks.threadTitle?.(agentId, root);
+
+  return said === undefined || said.length === 0 ? THREAD_WORDS : `${THREAD_WORDS} · ${said}`;
+}
+
+function liveManagerTitle(
+  step: Extract<NamedStep, { kind: typeof NAMED_STEP.MANAGER }>,
+  kept: StepTitle | undefined,
+  tasks: StepNameTasks,
+): StepTitle | undefined {
+  const listed = tasks.rows.agent(step.agentId);
+  const label = listed === undefined ? kept?.label : agentName(listed, tasks.agents.models);
+
+  return label === undefined
+    ? undefined
+    : { label, detail: managerStepDetail(step.agentId, step.step, tasks) };
+}
+
 export function liveStepTitle(
   step: NamedStep | undefined,
   kept: StepTitle | undefined,
@@ -227,6 +260,8 @@ export function liveStepTitle(
       };
     }
 
+    case NAMED_STEP.MANAGER:
+      return liveManagerTitle(step, kept, tasks);
     case NAMED_STEP.PERSON: {
       const label = memberName(members, step.userId) ?? kept?.label;
 

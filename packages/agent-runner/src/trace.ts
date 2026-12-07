@@ -1,8 +1,18 @@
 import * as Sentry from "@sentry/node";
-import { Context, Effect, type Scope } from "effect";
+import { Context, Effect, Schema, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import type { Harness, RunnerMessage, RunnerTrace } from "./protocol.js";
+import { toolNameOf } from "./gemini-permissions.js";
+import { AGY_PIN, CLAUDE_CODE_PIN, CODEX_PIN, CURSOR_SDK_PIN } from "./pins.js";
+import {
+  GEMINI_SESSION_UPDATE,
+  GEMINI_UPDATE,
+  type GeminiNotification,
+  type Harness,
+  RUNNER_HARNESS,
+  type RunnerMessage,
+  type RunnerTrace,
+} from "./protocol.js";
 
 export const RUNNER_SPAN = {
   STARTUP: "runner/startup",
@@ -11,16 +21,29 @@ export const RUNNER_SPAN = {
   CLI: "runner/cli",
   HANDSHAKE: "runner/handshake",
   FIRST_REQUEST: "runner/firstRequest",
+  FIRST_CHUNK: "runner/firstChunk",
+  TOOL_START: "runner/toolStart",
 } as const;
 
 type RunnerSpan = (typeof RUNNER_SPAN)[keyof typeof RUNNER_SPAN];
 
 const ATTRIBUTE = {
   HARNESS: "harness",
+  HARNESS_VERSION: "harness_version",
   PATH: "path",
+  INPUT_TOKENS: "input_tokens",
+  TOOL: "tool",
+  TOOL_REACHED: "tool_reached",
 } as const;
 
 const KEPT_ATTRIBUTES: ReadonlySet<string> = new Set(Object.values(ATTRIBUTE));
+
+const HARNESS_VERSION: Readonly<Record<Harness, string>> = {
+  [RUNNER_HARNESS.CLAUDE_CODE]: CLAUDE_CODE_PIN.VERSION,
+  [RUNNER_HARNESS.CODEX]: CODEX_PIN.VERSION,
+  [RUNNER_HARNESS.CURSOR]: CURSOR_SDK_PIN.VERSION,
+  [RUNNER_HARNESS.GEMINI]: AGY_PIN.VERSION,
+};
 
 const SENTRY_ATTRIBUTE_PREFIX = "sentry.";
 
@@ -29,6 +52,80 @@ const FLUSH_MS = 1_000;
 const CLAUDE_REQUESTING = "requesting";
 
 const CODEX_TURN_STARTED = "turn/started";
+
+const CLAUDE_STREAM_EVENT = "stream_event";
+
+const CLAUDE_RESULT = "result";
+
+const CLAUDE_STREAMED = {
+  MESSAGE_START: "message_start",
+  CONTENT_BLOCK_START: "content_block_start",
+} as const;
+
+const TOOL_CLASS = { MCP: "mcp", BUILT_IN: "built_in" } as const;
+
+const AGY_LAZY_MCP_TOOL = "call_mcp_tool";
+
+const AGY_MCP_TOOL_PREFIX = "mcp_";
+
+const AGY_TOOL_PENDING = "pending";
+
+const TOOL_UNSTARTED = "the launch ended before agy started the tool";
+
+const isGeminiToolCall = Schema.is(
+  Schema.Struct({
+    sessionUpdate: Schema.Literals([GEMINI_UPDATE.TOOL_CALL, GEMINI_UPDATE.TOOL_CALL_UPDATE]),
+    toolCallId: Schema.String,
+    name: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    title: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    status: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+);
+
+const isGeminiUsage = Schema.is(
+  Schema.Struct({ sessionUpdate: Schema.Literal(GEMINI_UPDATE.USAGE_UPDATE), used: Schema.Number }),
+);
+
+const isClaudeBlockStart = Schema.is(
+  Schema.Struct({
+    type: Schema.Literal(CLAUDE_STREAM_EVENT),
+    parent_tool_use_id: Schema.Null,
+    event: Schema.Struct({ type: Schema.Literal(CLAUDE_STREAMED.CONTENT_BLOCK_START) }),
+  }),
+);
+
+const OptionalTokens = Schema.optionalKey(Schema.NullOr(Schema.Number));
+
+const isClaudeRequestStart = Schema.is(
+  Schema.Struct({
+    type: Schema.Literal(CLAUDE_STREAM_EVENT),
+    parent_tool_use_id: Schema.Null,
+    event: Schema.Struct({
+      type: Schema.Literal(CLAUDE_STREAMED.MESSAGE_START),
+      message: Schema.Struct({
+        usage: Schema.Struct({
+          input_tokens: Schema.Number,
+          cache_read_input_tokens: OptionalTokens,
+          cache_creation_input_tokens: OptionalTokens,
+        }),
+      }),
+    }),
+  }),
+);
+
+const isGeminiModelOutput = Schema.is(
+  Schema.Struct({
+    sessionUpdate: Schema.Literals([
+      GEMINI_UPDATE.AGENT_THOUGHT_CHUNK,
+      GEMINI_UPDATE.AGENT_MESSAGE_CHUNK,
+      GEMINI_UPDATE.TOOL_CALL,
+    ]),
+  }),
+);
+
+const SPAN_STATUS_ERROR = 2;
+
+const PROMPT_UNANSWERED = "the prompt ended before the model streamed";
 
 export interface LaunchTrace {
   readonly traced: <A, E, R>(
@@ -40,6 +137,8 @@ export interface LaunchTrace {
     effect: Effect.Effect<A, E, R>,
   ) => Effect.Effect<A, E, R>;
   readonly taken: Effect.Effect<void>;
+  readonly prompted: Effect.Effect<void>;
+  readonly settled: Effect.Effect<void>;
   readonly observe: (message: RunnerMessage) => Effect.Effect<void>;
 }
 
@@ -48,6 +147,8 @@ const UNTRACED: LaunchTrace = {
   headers: {},
   step: (_name, effect) => effect,
   taken: Effect.void,
+  prompted: Effect.void,
+  settled: Effect.void,
   observe: () => Effect.void,
 };
 
@@ -105,7 +206,40 @@ const loadedProfiler: Effect.Effect<ProfilingNode | undefined> = Effect.flatMap(
   ),
 );
 
+function isGeminiNotification(message: RunnerMessage): message is GeminiNotification {
+  return "method" in message && message.method === GEMINI_SESSION_UPDATE;
+}
+
+function isFirstChunk(message: RunnerMessage): boolean {
+  if (isGeminiNotification(message)) return isGeminiModelOutput(message.params.update);
+
+  return isClaudeBlockStart(message);
+}
+
+function inputTokensOf(message: RunnerMessage): number | undefined {
+  if (isGeminiNotification(message)) {
+    const { update } = message.params;
+
+    return isGeminiUsage(update) ? update.used : undefined;
+  }
+
+  if (!isClaudeRequestStart(message)) return undefined;
+  const { usage } = message.event.message;
+
+  return (
+    usage.input_tokens +
+    (usage.cache_read_input_tokens ?? 0) +
+    (usage.cache_creation_input_tokens ?? 0)
+  );
+}
+
+function isClaudeResult(message: RunnerMessage): boolean {
+  return "type" in message && message.type === CLAUDE_RESULT;
+}
+
 function isModelRequest(message: RunnerMessage): boolean {
+  if (isGeminiNotification(message)) return isGeminiModelOutput(message.params.update);
+
   if ("method" in message) return message.method === CODEX_TURN_STARTED;
 
   return (
@@ -120,6 +254,11 @@ interface Startup {
   readonly attributes: Readonly<Record<string, string>>;
   firstRequest: Sentry.Span | undefined;
   requested: boolean;
+  prompt: Sentry.Span | undefined;
+  chunkedAt: number | undefined;
+  chunkTokens: number | undefined;
+  inputTokens: number | undefined;
+  readonly tools: Map<string, Sentry.Span>;
 }
 
 function childSpan(
@@ -141,13 +280,105 @@ function endStartup(startup: Startup): void {
   startup.span.end();
 }
 
-function observed(startup: Startup, message: RunnerMessage): boolean {
+function settledPrompt(startup: Startup): boolean {
+  const { prompt, chunkedAt } = startup;
+
+  if (prompt === undefined) return false;
+  const tokens = startup.chunkTokens ?? startup.inputTokens;
+
+  if (tokens !== undefined) prompt.setAttribute(ATTRIBUTE.INPUT_TOKENS, tokens);
+
+  if (chunkedAt === undefined) {
+    prompt.setStatus({ code: SPAN_STATUS_ERROR, message: PROMPT_UNANSWERED });
+  }
+
+  prompt.end(chunkedAt);
+  startup.prompt = undefined;
+  startup.chunkedAt = undefined;
+  startup.chunkTokens = undefined;
+
+  return true;
+}
+
+function unansweredLaunch(startup: Startup): void {
+  settledPrompt(startup);
+
+  if (startup.firstRequest === undefined || startup.requested) return;
+  startup.requested = true;
+  startup.firstRequest.setStatus({ code: SPAN_STATUS_ERROR, message: PROMPT_UNANSWERED });
+  endStartup(startup);
+}
+
+function startedRequest(startup: Startup, message: RunnerMessage): boolean {
   if (startup.firstRequest === undefined || startup.requested || !isModelRequest(message))
     return false;
   startup.requested = true;
   endStartup(startup);
 
   return true;
+}
+
+function chunkedPrompt(startup: Startup, message: RunnerMessage): void {
+  if (startup.prompt === undefined || startup.chunkedAt !== undefined || !isFirstChunk(message))
+    return;
+  startup.chunkedAt = performance.timeOrigin + performance.now();
+  startup.chunkTokens = startup.inputTokens;
+}
+
+function toolClassOf(name: string): (typeof TOOL_CLASS)[keyof typeof TOOL_CLASS] {
+  return name === AGY_LAZY_MCP_TOOL || name.startsWith(AGY_MCP_TOOL_PREFIX)
+    ? TOOL_CLASS.MCP
+    : TOOL_CLASS.BUILT_IN;
+}
+
+function movedTool(startup: Startup, message: RunnerMessage): void {
+  if (!isGeminiNotification(message)) return;
+  const { update } = message.params;
+
+  if (!isGeminiToolCall(update)) return;
+  const waiting = startup.tools.get(update.toolCallId);
+  const status = update.status ?? undefined;
+
+  if (waiting === undefined) {
+    if (update.sessionUpdate !== GEMINI_UPDATE.TOOL_CALL || status !== AGY_TOOL_PENDING) return;
+    startup.tools.set(
+      update.toolCallId,
+      Sentry.startInactiveSpan({
+        name: RUNNER_SPAN.TOOL_START,
+        parentSpan: startup.span,
+        attributes: {
+          ...startup.attributes,
+          [ATTRIBUTE.TOOL]: toolClassOf(toolNameOf(update) ?? update.title ?? ""),
+        },
+        forceTransaction: true,
+      }),
+    );
+
+    return;
+  }
+
+  if (status === undefined || status === AGY_TOOL_PENDING) return;
+  waiting.setAttribute(ATTRIBUTE.TOOL_REACHED, status);
+  waiting.end();
+  startup.tools.delete(update.toolCallId);
+}
+
+function unstartedTools(startup: Startup): void {
+  for (const waiting of startup.tools.values()) {
+    waiting.setStatus({ code: SPAN_STATUS_ERROR, message: TOOL_UNSTARTED });
+    waiting.end();
+  }
+
+  startup.tools.clear();
+}
+
+function observed(startup: Startup, message: RunnerMessage): boolean {
+  startup.inputTokens = inputTokensOf(message) ?? startup.inputTokens;
+  chunkedPrompt(startup, message);
+  movedTool(startup, message);
+  const ended = isClaudeResult(message) && settledPrompt(startup);
+
+  return startedRequest(startup, message) || ended;
 }
 
 function begunStartup(
@@ -159,6 +390,7 @@ function begunStartup(
 
   const attributes = {
     [ATTRIBUTE.HARNESS]: harness,
+    [ATTRIBUTE.HARNESS_VERSION]: HARNESS_VERSION[harness],
     ...(trace.path === undefined ? undefined : { [ATTRIBUTE.PATH]: trace.path }),
   };
 
@@ -181,6 +413,11 @@ function begunStartup(
     attributes,
     firstRequest: undefined,
     requested: false,
+    prompt: undefined,
+    chunkedAt: undefined,
+    chunkTokens: undefined,
+    inputTokens: undefined,
+    tools: new Map(),
   };
 
   childSpan(startup, RUNNER_SPAN.CONFIG, span, processStart).end();
@@ -221,6 +458,20 @@ function tracedLaunch(startup: Startup): LaunchTrace {
       if (startup.firstRequest !== undefined) return;
       startup.firstRequest = childSpan(startup, RUNNER_SPAN.FIRST_REQUEST);
     }),
+    prompted: Effect.sync(() => {
+      settledPrompt(startup);
+      startup.prompt = Sentry.startInactiveSpan({
+        name: RUNNER_SPAN.FIRST_CHUNK,
+        parentSpan: startup.span,
+        attributes: startup.attributes,
+        forceTransaction: true,
+      });
+    }),
+    settled: Effect.suspend(() => {
+      unansweredLaunch(startup);
+
+      return Effect.asVoid(Effect.forkDetach(flushed));
+    }),
     observe: (message) =>
       Effect.suspend(() =>
         observed(startup, message) ? Effect.asVoid(Effect.forkDetach(flushed)) : Effect.void,
@@ -239,7 +490,11 @@ export const launchTrace = (
           Effect.map(loadedProfiler, (profiling) => begunStartup(trace, harness, profiling)),
           (startup) =>
             Effect.andThen(
-              Effect.sync(() => endStartup(startup)),
+              Effect.sync(() => {
+                settledPrompt(startup);
+                unstartedTools(startup);
+                endStartup(startup);
+              }),
               flushed,
             ),
         ),

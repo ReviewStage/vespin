@@ -231,7 +231,7 @@ function useStanding<Row extends { readonly id: string }>(
   }, [listed, held]);
 }
 
-export interface TaskAgentRows {
+interface TaskAgentRows {
   readonly taskId: string | undefined;
   readonly followed: boolean;
   readonly held: readonly AgentSummary[] | undefined;

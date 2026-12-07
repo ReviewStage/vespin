@@ -790,7 +790,7 @@ export const unconnectedProviders = /* @__PURE__ */ Effect.fnUntraced(function* 
   return missing;
 });
 
-export const PAYER_KIND = {
+const PAYER_KIND = {
   SUBSCRIPTION: "subscription",
   API_KEY: "api_key",
 } as const;

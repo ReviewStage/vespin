@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import { type AgentPartCut, WHOLE_PART, type WholePartRead } from "@repo/features/agent-parts";
 import {
   ARCHIVE_FAILED,
@@ -48,6 +47,7 @@ import type {
 } from "@repo/host/app-state";
 import {
   type FollowedAgent,
+  selectAccountId,
   selectManagerChat,
   selectManagerChatThread,
   selectTranscript,
@@ -108,10 +108,6 @@ function refused(what: string): (cause: unknown) => void {
 
 function selectTasksListStatus(state: AppStateSnapshot): TasksRead {
   return state.tasks.listStatus;
-}
-
-function selectAccountId(state: AppStateSnapshot): string | undefined {
-  return signedInAccountId(state.account);
 }
 
 function agentOfAnswer(answer: AgentPageAnswerView): ListedAgent | undefined {

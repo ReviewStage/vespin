@@ -26,14 +26,12 @@ import { isTaskSettled } from "@repo/features/task-wire";
 import type { Sandbox } from "@repo/sandbox";
 import { GITHUB_WAKE, type GitHubWake, githubWakesOffFrom } from "@repo/settings";
 import {
-  EXCESS_KEYS,
   GITHUB_LINE_BOUNDS,
   GITHUB_LINE_EVENT,
   type GitHubLineMetadata,
   MESSAGE_CHANNEL,
   type UnparsedWireValue,
 } from "@repo/wire";
-import { readEither } from "@repo/wire/effect";
 import { Clock, Duration, Effect, Option, Predicate, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { agentPullRequestReach } from "../agents/coder-host/published.js";
@@ -43,6 +41,7 @@ import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { fencedWithin } from "../agents/fenced-text.js";
 import type { SessionsForAccount } from "../automations/automation-runs.js";
 import { hostedStoreOrUnavailable } from "../http/http-effect.js";
+import { readDelivery } from "../triggers/trigger-source.js";
 import type { GitHubApp } from "./github-app.js";
 import {
   type GitHubReviewLineComment,
@@ -250,13 +249,6 @@ const StatusDeliverySchema = Schema.Struct({
   sender: SenderSchema,
   branches: Schema.Array(Schema.Struct({ name: Schema.String })),
 });
-
-function readDelivery<S extends Schema.ConstraintDecoder<unknown>>(
-  schema: S,
-  payload: UnparsedWireValue,
-) {
-  return readEither(schema, { excess: EXCESS_KEYS.DROP })(payload);
-}
 
 function instantOf(written: string | null, fallback: number): number {
   const at = written === null ? Number.NaN : Date.parse(written);

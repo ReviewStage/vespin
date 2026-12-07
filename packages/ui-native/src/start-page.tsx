@@ -63,7 +63,7 @@ import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
 import { STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, READING_WIDTH, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 export const MENU_CHIP_LOOK = {
@@ -162,7 +162,7 @@ export function MenuChip(props: MenuChipProps) {
         onPress={props.onOpen}
         modifiers={[...chipStyle(look), tint(colors.TEXT), ...found]}
       >
-        <HStack spacing={SPACE.TIGHT}>
+        <HStack spacing={SPACE.S1}>
           {content}
           <Image
             {...glyphImage(GLYPH.MENU_OPENS)}
@@ -351,16 +351,16 @@ function StartSheetPage(props: StartPageProps) {
       <Scroll bar={SCROLL_BAR.APART} modifiers={[scrollDismissesKeyboard("immediately")]}>
         <VStack
           alignment="leading"
-          spacing={SPACE.ROW}
+          spacing={SPACE_OFF_GRID.S2_5}
           modifiers={[
-            padding({ horizontal: SPACE.EDGE }),
+            padding({ horizontal: SPACE.S4 }),
             frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
             frame({ maxWidth: Number.POSITIVE_INFINITY }),
-            padding({ top: SPACE.ROW, bottom: room + keyboard }),
+            padding({ top: SPACE_OFF_GRID.S2_5, bottom: room + keyboard }),
             ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
           ]}
         >
-          <VStack alignment="leading" spacing={SPACE.ROW}>
+          <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5}>
             {title === undefined ? null : <Text modifiers={muted}>{title}</Text>}
             {head}
           </VStack>
@@ -395,7 +395,7 @@ function StartTools(props: StartPageProps) {
   const offer = startOffer(props);
 
   return (
-    <VStack alignment="leading" spacing={SPACE.TIGHT * 2}>
+    <VStack alignment="leading" spacing={SPACE.S2}>
       {offer === undefined ? null : (
         <VStack
           alignment="leading"
@@ -431,19 +431,19 @@ function StartFittedPage(props: StartPageProps) {
       <Scroll bar={SCROLL_BAR.APART} modifiers={[scrollDismissesKeyboard("immediately")]}>
         <VStack
           alignment="leading"
-          spacing={SPACE.ROW}
+          spacing={SPACE_OFF_GRID.S2_5}
           modifiers={[
             frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-            padding({ top: SPACE.ROW, bottom: SPACE.EDGE }),
+            padding({ top: SPACE_OFF_GRID.S2_5, bottom: SPACE.S4 }),
             ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
           ]}
         >
           <VStack
             alignment="leading"
-            spacing={SPACE.ROW}
-            modifiers={[padding({ horizontal: SPACE.EDGE })]}
+            spacing={SPACE_OFF_GRID.S2_5}
+            modifiers={[padding({ horizontal: SPACE.S4 })]}
           >
-            <VStack alignment="leading" spacing={SPACE.ROW}>
+            <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5}>
               {title === undefined ? null : <Text modifiers={muted}>{title}</Text>}
               {head}
             </VStack>
@@ -525,7 +525,7 @@ function ConversationStartHead({
           alignment="leading"
           modifiers={[
             frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-            padding({ horizontal: SPACE.EDGE, top: SPACE.ROW }),
+            padding({ horizontal: SPACE.S4, top: SPACE_OFF_GRID.S2_5 }),
           ]}
         >
           {title === undefined ? null : <Text modifiers={muted}>{title}</Text>}

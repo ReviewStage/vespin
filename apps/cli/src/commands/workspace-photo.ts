@@ -44,7 +44,7 @@ export const workspacePhotoCommand = Command.make(
     remove: Flag.Boolean("remove").pipe(
       Flag.withDefault(false),
       Flag.withDescription(
-        "Remove the photo; your own first workspace then shows your sign-in picture",
+        "Remove the photo; your own first workspace then shows your sign-in picture to every member",
       ),
     ),
   },

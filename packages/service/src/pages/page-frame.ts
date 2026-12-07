@@ -5,8 +5,10 @@ import {
   PAGE_IN_MAC_APP_PATH,
   type PageFrameAnswer,
 } from "@repo/features/page-frame";
-import type { PageOwner } from "@repo/features/page-wire";
-import { Clock, Effect, Option } from "effect";
+import { type PageOwner, pageVersionNumberSchema } from "@repo/features/page-wire";
+import { unparsedWire } from "@repo/wire";
+import { readEither } from "@repo/wire/effect";
+import { Clock, Effect, Option, Result } from "effect";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
@@ -34,3 +36,11 @@ export const pageFrameAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return { status: PAGE_FRAME_STATUS, headers: { location, "referrer-policy": "no-referrer" } };
 });
+
+export function pageVersionOf(version: string): Effect.Effect<number, HostedRefusal> {
+  const read = readEither(pageVersionNumberSchema)(unparsedWire(Number(version)));
+
+  return Result.isFailure(read)
+    ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)
+    : Effect.succeed(read.success);
+}

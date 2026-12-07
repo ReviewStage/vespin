@@ -11,7 +11,7 @@ import type { MenuAction } from "./desktop/action-menu.js";
 import { unreadShown } from "./failure-report.js";
 import type { Directory } from "./member-directory.js";
 
-export const YOU_WORD = "You";
+const YOU_WORD = "You";
 
 export const PEOPLE_FILTER_WORDS = {
   ANYONE: "Anyone",

@@ -18,7 +18,7 @@ import { type HeldAct, HeldSwiftMenu } from "./held-menu.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
+import { MARK_SIZE, PRESS_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const MOVE_WORDS = {
@@ -194,7 +194,7 @@ function QueuedRow({
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
 
   const words = (
-    <HStack spacing={SPACE.ROW} modifiers={[frame({ minHeight: PRESS_SIZE })]}>
+    <HStack spacing={SPACE_OFF_GRID.S2_5} modifiers={[frame({ minHeight: PRESS_SIZE })]}>
       <Image
         {...glyphImage(GLYPH.QUEUED)}
         size={glyph}
@@ -222,7 +222,7 @@ function QueuedRow({
       {large ? (
         <VStack alignment="trailing" spacing={0}>
           {words}
-          <HStack spacing={SPACE.ROW}>
+          <HStack spacing={SPACE_OFF_GRID.S2_5}>
             <QueuedActs
               line={line}
               onSteer={onSteer}
@@ -255,7 +255,7 @@ export function QueuedLines({
   if (lines.length === 0 && paused === undefined) return null;
 
   const row = large ? press * LARGE_ROW_PRESSES : press;
-  const rowLook = [padding({ leading: SPACE.ROW, trailing: SPACE.TIGHT })];
+  const rowLook = [padding({ leading: SPACE_OFF_GRID.S2_5, trailing: SPACE.S1 })];
 
   const stack = (
     <VStack spacing={0}>
@@ -280,11 +280,11 @@ export function QueuedLines({
   );
 
   return (
-    <VStack spacing={0} modifiers={[padding({ vertical: SPACE.TIGHT }), ...BAR_GLASS]}>
+    <VStack spacing={0} modifiers={[padding({ vertical: SPACE.S1 }), ...BAR_GLASS]}>
       {paused === undefined ? null : (
         <HStack
-          spacing={SPACE.ROW}
-          modifiers={[padding({ leading: SPACE.ROW, trailing: SPACE.TIGHT })]}
+          spacing={SPACE_OFF_GRID.S2_5}
+          modifiers={[padding({ leading: SPACE_OFF_GRID.S2_5, trailing: SPACE.S1 })]}
         >
           <Text
             modifiers={[

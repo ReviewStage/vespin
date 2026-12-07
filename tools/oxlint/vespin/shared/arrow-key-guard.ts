@@ -1,14 +1,9 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { Schema } from "effect";
 
-import type { Baseline } from "./baseline.ts";
+import { type Baseline, BaselineSchema } from "./baseline.ts";
+import { readPluginFile } from "./repository-path.ts";
 
 export const ARROW_KEY_GUARD_RULE = "vespin/no-hand-written-arrow-keys";
-
-const PLUGIN_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export const ARROW_KEYS: ReadonlySet<string> = new Set([
   "ArrowUp",
@@ -37,28 +32,18 @@ const NonEmpty = Schema.NonEmptyString;
 
 const ArrowKeysFileSchema = Schema.Struct({
   exempt: Schema.Array(Schema.Struct({ path: NonEmpty, reason: NonEmpty })),
-  baseline: Schema.Record(NonEmpty, Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  baseline: BaselineSchema,
 });
 
 const ARROW_KEYS_FILE = Schema.decodeUnknownSync(Schema.fromJsonString(ArrowKeysFileSchema), {
   onExcessProperty: "error",
-})(readFileSync(path.join(PLUGIN_DIRECTORY, "arrow-keys.json"), "utf8"));
+})(readPluginFile("arrow-keys.json"));
 
 export const ARROW_KEY_EXEMPTIONS: readonly string[] = ARROW_KEYS_FILE.exempt.map(
   (entry) => entry.path,
 );
 
 export const ARROW_KEY_BASELINE: Baseline = ARROW_KEYS_FILE.baseline;
-
-const UI_PACKAGE = "packages/ui/";
-
-export function isUiFile(file: string): boolean {
-  return file.startsWith(UI_PACKAGE);
-}
-
-export function isTestFile(file: string): boolean {
-  return /\.test\.[cm]?[jt]sx?$/u.test(file);
-}
 
 export function isExempt(file: string): boolean {
   return ARROW_KEY_EXEMPTIONS.some((prefix) => file.startsWith(prefix));

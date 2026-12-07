@@ -68,6 +68,8 @@ interface OutboxChange {
 
 const NO_QUEUE: AgentQueue = { messages: [], revision: -1 };
 
+const NO_PAGE: AppTranscript = { messages: [], pages: 0 };
+
 const AGENT_OUTBOX: RowKind<OutboxRow, OutboxChange> = {
   key: (row) => row.agentId,
   drawn: ({ agentId, step }, row) => {
@@ -409,8 +411,6 @@ function keptOf(
   message: SendingMessage,
   refused: AgentMessageRefusal,
 ): KeptRefused {
-  const { cause: _cause, ...why } = refused;
-
   return {
     agentId,
     id: message.id,
@@ -425,7 +425,7 @@ function keptOf(
     ...(message.restoresFiles === undefined ? undefined : { restoresFiles: message.restoresFiles }),
     ...(message.taskId === undefined ? undefined : { taskId: message.taskId }),
     ...(message.comment === undefined ? undefined : { comment: message.comment }),
-    refused: why,
+    refused,
   };
 }
 
@@ -547,9 +547,14 @@ export function agentQueues(
           const redraw = Effect.sync(() => {
             const rows = answers.rows();
 
-            if (rows !== undefined) {
-              answers.redrawn(laid(rows, outboxes.row(agentId), refusedOf(agentId), accountId()));
-            }
+            const drawn = laid(
+              rows ?? NO_PAGE,
+              outboxes.row(agentId),
+              refusedOf(agentId),
+              accountId(),
+            );
+
+            if (rows !== undefined || drawn.sending !== undefined) answers.redrawn(drawn);
           });
 
           const outboxes = yield* pool.stand(AGENT_OUTBOX, {

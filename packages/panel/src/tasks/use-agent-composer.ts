@@ -63,7 +63,7 @@ export interface UnheardWords {
   readonly attachments: readonly AgentAttachment[];
 }
 
-export interface ComposerHeld {
+interface ComposerHeld {
   readonly words: BoxWords;
   readonly attachments: readonly AgentAttachment[];
 }

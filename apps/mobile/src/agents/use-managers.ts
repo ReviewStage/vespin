@@ -1,4 +1,3 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   managerCreateRefusalWords,
   messageFailureWords,
@@ -27,8 +26,8 @@ import {
   workspaceManagersOf,
 } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
@@ -81,10 +80,6 @@ export function useWorkspaceManagersRead(workspaceId: string | undefined): Works
   );
 
   return { managers, read: window.status !== WINDOW_READ.READING };
-}
-
-function selectAccountId(state: AppStateSnapshot): string | undefined {
-  return signedInAccountId(state.account);
 }
 
 export interface ChiefOfStaffRead {

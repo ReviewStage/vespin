@@ -169,7 +169,7 @@ export function AttachRow({ pictures, onAdd, onDetach, testId, onDropPictures }:
 
   return (
     <HStack
-      spacing={SPACE.TIGHT * 2}
+      spacing={SPACE.S2}
       modifiers={[
         listRowBackground(colors.RAISED),
         ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
@@ -185,7 +185,7 @@ export function AttachRow({ pictures, onAdd, onDetach, testId, onDropPictures }:
       >
         <Image
           {...glyphImage(GLYPH.ADD)}
-          size={MARK_SIZE.LEAD + 2}
+          size={MARK_SIZE.ACTION_GLYPH}
           color={colors.TEXT_MUTED}
           modifiers={
             pictures.length === 0

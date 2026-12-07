@@ -5,14 +5,13 @@ import {
   ARROW_KEY_BASELINE,
   ARROW_KEYS,
   isExempt,
-  isTestFile,
-  isUiFile,
   KEY_PROPERTIES,
   SHORTCUT_ARROW_NAMES,
   SHORTCUT_KEY_REGISTRY,
 } from "../shared/arrow-key-guard.ts";
 import { baselineProblems } from "../shared/baseline.ts";
-import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
+import { isUiFile, repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
+import { isTestFile } from "../shared/test-guard.ts";
 
 function readsKey(node: ESTree.Node): boolean {
   if (node.type === "ChainExpression") return readsKey(node.expression);

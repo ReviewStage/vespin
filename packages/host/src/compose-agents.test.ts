@@ -29,7 +29,7 @@ import {
   type SealedLiveQueryWire,
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_REACTION } from "@repo/features/manager-chat-live";
 import type {
   RepositoryOverviewConversationAnswerView,
   RepositoryPullRequestParams,
@@ -412,6 +412,28 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a message refused before the agent's transcript answered a page is drawn with why, never lost",
+  () =>
+    Effect.gen(function* () {
+      const { acts, held, answerMessage, holdNewest } = yield* subject();
+      holdNewest(Effect.never);
+      yield* acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      answerMessage({ failure: AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT });
+      yield* acts.AGENTS_MESSAGE(SENT);
+      yield* settled;
+
+      assert.deepEqual(
+        (held().at(-1)?.sending ?? []).map(({ clientKey, refused }) => [
+          clientKey,
+          refused?.failure,
+        ]),
+        [[SENT_KEY, AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT]],
+      );
+    }),
+);
+
 function signedInLocal(
   stateRoot: string,
   harness: Effect.Success<ReturnType<typeof queueFollowed>>,
@@ -431,6 +453,7 @@ function refusedDrawn(harness: Effect.Success<ReturnType<typeof queueFollowed>>)
     text,
     clientKey,
     failure: refused?.failure,
+    cause: refused?.cause,
   }));
 }
 
@@ -438,18 +461,21 @@ const SENT_REFUSED = {
   text: SENT.text,
   clientKey: SENT.clientKey,
   failure: AGENT_CALL_FAILURE.UNANSWERED,
+  cause: OFFLINE.cause,
 };
 
 it.effect(
-  "a message the service refused is drawn where it went again after a relaunch, from the account's local database, its key the one it went under and the comment line it carried",
+  "a message the service never answered is drawn where it went again after a relaunch, from the account's local database, its key the one it went under, why it went undelivered, and the comment line it carried",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
       const before = yield* queueFollowed();
       const first = yield* signedInLocal(stateRoot, before);
       const comment = { title: "Checkout", words: '> button "Place order"\n\nMake it primary' };
-      before.answerMessage({ failure: AGENT_CALL_FAILURE.UNANSWERED });
-      yield* before.acts.AGENTS_MESSAGE({ ...SENT, comment });
+      before.answerMessage(OFFLINE);
+      const going = yield* Effect.forkChild(before.acts.AGENTS_MESSAGE({ ...SENT, comment }));
+      yield* TestClock.adjust("11 minutes");
+      yield* Fiber.join(going);
       yield* settled;
       yield* first.quit;
 
@@ -2394,6 +2420,95 @@ it.effect(
       assert.deepEqual(
         { sent, sending: chat?.sending, landed: chat?.messages.some((each) => each.seq === 180) },
         { sent: 1, sending: undefined, landed: true },
+      );
+    }),
+);
+
+function chatRefusedAfter(read: "pending" | "failed") {
+  return Effect.gen(function* () {
+    const harness = yield* subject({ agentListed: () => AGENT });
+
+    if (read === "failed") harness.live.managerChat.refuse(OFFLINE);
+
+    yield* harness.open;
+    yield* harness.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+    yield* settled;
+    harness.answerChat({ failure: AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT });
+    yield* harness.acts.AGENTS_CHAT_SEND({
+      agentId: AGENT_ID,
+      clientKey: SENT_KEY,
+      text: "Plan my week",
+    });
+    yield* settled;
+
+    return harness.managerChats().at(-1)?.[AGENT_ID];
+  });
+}
+
+it.effect(
+  "a message refused before a Manager's chat answered a page is drawn with why, never lost",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* chatRefusedAfter("pending");
+
+      assert.deepEqual(
+        (chat?.rows?.sending ?? []).map(({ clientKey, refused }) => [
+          clientKey,
+          refused !== undefined && "failure" in refused ? refused.failure : undefined,
+        ]),
+        [[SENT_KEY, AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT]],
+      );
+    }),
+);
+
+it.effect(
+  "a message refused after a Manager's chat read failed is drawn beside the read's failure",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* chatRefusedAfter("failed");
+
+      assert.deepEqual(
+        {
+          sent: chat?.rows?.sending?.map((message) => message.clientKey),
+          failed: chat?.rows?.failed,
+        },
+        { sent: [SENT_KEY], failed: { cause: OFFLINE.cause } },
+      );
+    }),
+);
+
+it.effect(
+  "a reaction stands on its Inbox feed thread over a page the feed's read answered while the service took it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ agentListed: () => AGENT });
+      harness.live.managerThreads.set(threadsRows([[101, 101]]));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+      const taking = yield* Deferred.make<{ readonly changed: boolean }>();
+      vi.spyOn(harness.client, "chatReact").mockReturnValue(Deferred.await(taking));
+
+      const reacting = yield* Effect.forkChild(
+        harness.acts.AGENTS_CHAT_REACT({
+          agentId: AGENT_ID,
+          messageId: "root-101",
+          kind: MANAGER_CHAT_REACTION.THUMBS_UP,
+          reacted: true,
+        }),
+      );
+
+      yield* settled;
+      harness.live.managerThreads.set(threadsRows([[101, 101]]));
+      yield* nextPoll;
+      yield* Deferred.succeed(taking, { changed: true });
+      yield* Fiber.join(reacting);
+
+      const root = harness.managerThreads().at(-1)?.["user-dana"]?.rows?.threads[0]?.root;
+
+      assert.deepEqual(
+        root?.reactions?.map(({ kind, count, reacted }) => ({ kind, count, reacted })),
+        [{ kind: MANAGER_CHAT_REACTION.THUMBS_UP, count: 1, reacted: true }],
       );
     }),
 );

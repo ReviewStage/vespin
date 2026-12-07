@@ -15,23 +15,26 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackInstallation } from "@repo/database/schemas/slack-installation";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { expectTopicsFire, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
+import { INBOX_REPLY, INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_PAGE,
   MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
+  MANAGER_CHAT_SETTLED_ROWS,
   MANAGER_CHAT_THREAD_READ,
   MANAGER_CHAT_TOP_PAGE,
   type ManagerChatPaging,
   managerChatPageOf,
   managerChatThreadPageOf,
 } from "@repo/features/manager-chat-live";
+import { eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { managerChatRead, managerChatThreadRead } from "./manager-chat.js";
@@ -100,6 +103,7 @@ const livePageOf = (reader: string, agentId: string, before?: number, paging?: M
       id: agentId,
       before: before === undefined ? "" : String(before),
       paging: paging ?? "",
+      settledRows: MANAGER_CHAT_SETTLED_ROWS.SERVED,
     };
 
     const statements = Option.getOrThrow(managerChatRead.statements(asked));
@@ -114,10 +118,21 @@ const livePageOf = (reader: string, agentId: string, before?: number, paging?: M
     return managerChatPageOf(rows, paging);
   });
 
-const liveThreadOf = (reader: string, agentId: string, root: string) =>
+const liveThreadOf = (
+  reader: string,
+  agentId: string,
+  root: string,
+  settledRows: string = MANAGER_CHAT_SETTLED_ROWS.SERVED,
+) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(
-      managerChatThreadRead.statements({ userId: reader, id: agentId, root, before: "" }),
+      managerChatThreadRead.statements({
+        userId: reader,
+        id: agentId,
+        root,
+        before: "",
+        settledRows,
+      }),
     );
 
     const rows = yield* Schema.decodeUnknownEffect(MANAGER_CHAT_THREAD_READ.rows)({
@@ -153,7 +168,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
 
         assert.ok(
           managerChatRead
-            .topics({ userId: teammate, id: agentId, before: "", paging: "" })
+            .topics({ userId: teammate, id: agentId, before: "", paging: "", settledRows: "" })
             .some((topic) => topic[0] === chatTopic[0] && topic[1] === chatTopic[1]),
         );
         const written = [first.value];
@@ -175,6 +190,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           newest.messages.map(({ clientKey: _key, ...message }) => message),
           held.map((message) => ({
             ...message,
+            answers: null,
             attachments: [...message.attachments],
             createdAt: message.createdAt.getTime(),
             editedAt: message.editedAt?.getTime() ?? null,
@@ -389,6 +405,67 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
             opened.messages.map(({ id, slackMirrored }) => ({ id, slackMirrored })),
           ],
           [true, [{ id: reply.id, slackMirrored: undefined }]],
+        );
+      }),
+  );
+
+  it.effect(
+    "draws a member's answers and resolve notes on an ask in its thread for a client that reads them as chat rows, and keeps them out of the thread's summary and an older client's read, a re-asked answer included",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const workspace = yield* openWorkspace(owner);
+        const agentId = yield* openManager(owner, workspace);
+        const asked = yield* say(owner, agentId, "App icon: sign off?");
+        const said = yield* say(owner, agentId, "Looks good", asked.id);
+        const answer = yield* say(owner, agentId, "Ship it.", asked.id);
+        const note = yield* say(owner, agentId, "Shipped the old one after all.", asked.id);
+        const db = yield* Database;
+
+        const [item] = yield* db
+          .insert(inboxItem)
+          .values({
+            userId: owner,
+            organizationId: workspace,
+            agentId,
+            addresseeId: owner,
+            key: asked.id,
+            revision: 3,
+            version: INBOX_WIRE_VERSION,
+            title: "App icon: sign off?",
+            needsReply: false,
+            status: INBOX_STATUS.CLOSED,
+            answeredBy: null,
+            closedBy: owner,
+            answerKey: note.clientKey,
+            postedAt: SENT_AT,
+            updatedAt: SENT_AT,
+          })
+          .returning({ id: inboxItem.id });
+
+        yield* db
+          .update(inboxMessage)
+          .set({
+            itemId: item?.id ?? "",
+            answers: { ask: randomUUID(), reply: INBOX_REPLY.ANSWERED },
+          })
+          .where(eq(inboxMessage.clientKey, answer.clientKey));
+
+        yield* db
+          .update(inboxMessage)
+          .set({ itemId: item?.id ?? "" })
+          .where(eq(inboxMessage.clientKey, note.clientKey));
+
+        const current = yield* liveThreadOf(owner, agentId, asked.id);
+        const older = yield* liveThreadOf(owner, agentId, asked.id, "");
+
+        assert.deepEqual(
+          {
+            current: current.messages.map((message) => message.id),
+            older: older.messages.map((message) => message.id),
+            count: current.root?.thread?.count,
+          },
+          { current: [note.id, answer.id, said.id], older: [said.id], count: 1 },
         );
       }),
   );

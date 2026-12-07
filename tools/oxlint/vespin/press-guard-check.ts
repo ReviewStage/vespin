@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { ARCHIVE_WRITE_GUARD_RULE, namesArchiveWrite } from "./shared/archive-write-guard.ts";
 import { ARROW_KEY_GUARD_RULE, NAMES_ARROW_KEY } from "./shared/arrow-key-guard.ts";
 import { BAR_ITEM_GUARD_RULE } from "./shared/bar-item-guard.ts";
@@ -24,6 +23,7 @@ import { LUCIDE_GUARD_RULE } from "./shared/lucide-guard.ts";
 import { MESSAGE_BODY_GUARD_RULE, namesBodyPart } from "./shared/message-body-guard.ts";
 import { MESSAGE_BOX_GUARD_RULE, namesBoxPart } from "./shared/message-box-guard.ts";
 import { isOutsideUiNative, NATIVE_PRESS_GUARD_RULE } from "./shared/native-press-guard.ts";
+import { isNativeStyleSource, NATIVE_SIZE_GUARD_RULE } from "./shared/native-size-guard.ts";
 import { namesObjectKeys, OBJECT_KEYS_GUARD_RULE } from "./shared/object-keys-guard.ts";
 import { OPEN_PAGE_GUARD_RULE } from "./shared/open-page-guard.ts";
 import { namesEllipsisPlaceholder, PLACEHOLDER_GUARD_RULE } from "./shared/placeholder-guard.ts";
@@ -37,7 +37,7 @@ import {
 } from "./shared/press-guard.ts";
 import { PRESS_LISTENER_GUARD_RULE } from "./shared/press-listener-guard.ts";
 import { QUERY_STATUS_GUARD_RULE, watchesQueryStatus } from "./shared/query-status-guard.ts";
-import { TYPESCRIPT_SOURCE } from "./shared/repository-path.ts";
+import { REPOSITORY_ROOT, TYPESCRIPT_SOURCE } from "./shared/repository-path.ts";
 import { namesRetired, RETIRED_GUARD_RULE } from "./shared/retired.ts";
 import { ROW_BEHAVIOR_GUARD_RULE } from "./shared/row-behavior-guard.ts";
 import { namesSandboxDelete, SANDBOX_DELETE_GUARD_RULE } from "./shared/sandbox-delete-guard.ts";
@@ -55,13 +55,6 @@ import {
   TEST_SOURCE,
 } from "./shared/test-guard.ts";
 import { WRITE_MUTATION_GUARD_RULE } from "./shared/write-mutation-guard.ts";
-
-const REPOSITORY_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-);
 
 function sourceFiles(): readonly string[] {
   const listed = spawnSync(
@@ -93,6 +86,13 @@ const GUARDS = [
     sources: JSX_SOURCE,
     watches: (absolute: string) => isOutsideUiNative(absolute),
     remedy: "Move the press onto a @repo/ui-native component or variant instead",
+  },
+  {
+    rule: NATIVE_SIZE_GUARD_RULE,
+    sources: TYPESCRIPT_SOURCE,
+    watches: (absolute: string) => isNativeStyleSource(absolute),
+    remedy:
+      "Draw the size with a step of @repo/ui-native's SPACE or RADIUS, or name it in packages/ui-native/src/tokens/space.ts",
   },
   {
     rule: BAR_ITEM_GUARD_RULE,

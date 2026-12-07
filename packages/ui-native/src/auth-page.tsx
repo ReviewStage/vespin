@@ -15,18 +15,18 @@ import { Spacer } from "./screen.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { SPACE } from "./tokens/space.js";
+import { LAYOUT_SIZE, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-const AUTH_MARK_SIZE = 56;
+const AUTH_MARK_SIZE = MARK_SIZE.AUTH_MARK;
 
-const AUTH_TALLEST = 640;
+const AUTH_TALLEST = LAYOUT_SIZE.AUTH_TALLEST;
 
 const WIDE_WINDOW = 700;
 
 const SHORT_WINDOW = 520;
 
-const AUTH_COLUMN_WIDTH = 360;
+const AUTH_COLUMN_WIDTH = LAYOUT_SIZE.AUTH_COLUMN_WIDTH;
 
 type AuthPageProps = {
   readonly title: string;
@@ -40,7 +40,7 @@ function AuthHead({ title }: Pick<AuthPageProps, "title">) {
   const centered = multilineTextAlignment("center");
 
   return (
-    <VStack spacing={SPACE.TIGHT * 2}>
+    <VStack spacing={SPACE.S2}>
       <BrandMark size={AUTH_MARK_SIZE} />
       <Text
         modifiers={[
@@ -65,8 +65,8 @@ function AuthFoot({
   const centered = multilineTextAlignment("center");
 
   return (
-    <VStack spacing={SPACE.PAGE}>
-      <VStack spacing={SPACE.TIGHT * 2}>{children}</VStack>
+    <VStack spacing={SPACE.S5}>
+      <VStack spacing={SPACE.S2}>{children}</VStack>
       {error === undefined ? null : (
         <Text
           modifiers={[
@@ -100,7 +100,7 @@ export function AuthPage({ title, children, error, footnote }: AuthPageProps) {
 
   const column = [
     frame({ maxWidth: AUTH_COLUMN_WIDTH }),
-    padding({ horizontal: SPACE.PAGE, vertical: SPACE.PAGE }),
+    padding({ horizontal: SPACE.S5, vertical: SPACE.S5 }),
     frame({ maxWidth: Number.POSITIVE_INFINITY }),
   ];
 
@@ -115,7 +115,7 @@ export function AuthPage({ title, children, error, footnote }: AuthPageProps) {
   if (large) {
     return (
       <Scroll bar={SCROLL_BAR.APART}>
-        <VStack spacing={SPACE.PAGE * 2} modifiers={column}>
+        <VStack spacing={SPACE.S10} modifiers={column}>
           {head}
           {foot}
         </VStack>
@@ -130,7 +130,7 @@ export function AuthPage({ title, children, error, footnote }: AuthPageProps) {
       ]}
     >
       <VStack
-        spacing={SPACE.PAGE}
+        spacing={SPACE.S5}
         modifiers={[
           ...column,
           frame({ maxHeight: width >= WIDE_WINDOW ? AUTH_TALLEST : Number.POSITIVE_INFINITY }),

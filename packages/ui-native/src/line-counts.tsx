@@ -64,7 +64,7 @@ export function LineCounts({
 
   return (
     <HStack
-      spacing={SPACE.TIGHT}
+      spacing={SPACE.S1}
       modifiers={
         heard
           ? [

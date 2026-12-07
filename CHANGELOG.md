@@ -74,6 +74,84 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.55.0 — 2026-12-06
+
+### An outline for every task description
+
+A task description with headings now lists its sections in the margin. The
+one you're reading is marked, and a click jumps to any other. In a narrow
+window the outline moves into a Sections button in the toolbar.
+
+[#13141](https://github.com/ReviewStage/vespin/pull/13141),
+[#13145](https://github.com/ReviewStage/vespin/pull/13145)
+
+### Improvements
+
+- Your answers to an agent's questions now show just what you picked,
+  filled in, or ticked
+  ([#13091](https://github.com/ReviewStage/vespin/pull/13091),
+  [#13098](https://github.com/ReviewStage/vespin/pull/13098))
+- Hover a grouped message to see its time beside it, as in Slack
+  ([#13134](https://github.com/ReviewStage/vespin/pull/13134))
+- Pictures in chats and the Inbox now hold their place while they load
+  ([#13068](https://github.com/ReviewStage/vespin/pull/13068),
+  [#13069](https://github.com/ReviewStage/vespin/pull/13069))
+- A Manager's page now has the side panel toggle and Expand, as a task does
+  ([#13142](https://github.com/ReviewStage/vespin/pull/13142))
+- When a message can't reach its agent, its failed turn now says why
+  ([#13106](https://github.com/ReviewStage/vespin/pull/13106),
+  [#13110](https://github.com/ReviewStage/vespin/pull/13110))
+- Setup no longer asks for Mac permissions up front
+  ([#13131](https://github.com/ReviewStage/vespin/pull/13131))
+- Inbox cards that ask you something no longer get an amber tint
+  ([#13082](https://github.com/ReviewStage/vespin/pull/13082))
+- Cloud agents now pick up follow-ups faster, and Gemini resumes long
+  sessions faster
+  ([#13102](https://github.com/ReviewStage/vespin/pull/13102),
+  [#13104](https://github.com/ReviewStage/vespin/pull/13104),
+  [#13087](https://github.com/ReviewStage/vespin/pull/13087))
+
+### Fixes
+
+- Fixed Back and Forward jumping to another workspace's pages
+  ([#13144](https://github.com/ReviewStage/vespin/pull/13144))
+- Fixed a file opened from a Manager's chat spinning forever
+  ([#13126](https://github.com/ReviewStage/vespin/pull/13126),
+  [#13142](https://github.com/ReviewStage/vespin/pull/13142))
+- Fixed teammates seeing an initial instead of a personal workspace's photo
+  ([#13143](https://github.com/ReviewStage/vespin/pull/13143))
+- Fixed cloud agents being unable to change files their setup script made
+  ([#13101](https://github.com/ReviewStage/vespin/pull/13101))
+- Fixed a message sent to a brand-new agent vanishing when it wasn't sent
+  ([#13097](https://github.com/ReviewStage/vespin/pull/13097))
+- Fixed a Mac stuck on "Setting up…" for good
+  ([#13095](https://github.com/ReviewStage/vespin/pull/13095))
+- Fixed an Inbox reaction flipping back for a moment after you pressed it
+  ([#13070](https://github.com/ReviewStage/vespin/pull/13070))
+- Fixed comment cards on pages running past the side panel
+  ([#13129](https://github.com/ReviewStage/vespin/pull/13129),
+  [#13130](https://github.com/ReviewStage/vespin/pull/13130))
+- Fixed selected buttons and tags on agents' pages losing their words
+  ([#13132](https://github.com/ReviewStage/vespin/pull/13132))
+- Fixed a message's hover toolbar covering the message above it
+  ([#12888](https://github.com/ReviewStage/vespin/pull/12888))
+- Fixed the side panel's resize edge on agent pages starting too low
+  ([#13125](https://github.com/ReviewStage/vespin/pull/13125))
+- Fixed the archived bar sitting apart from the message box on agent pages
+  ([#13083](https://github.com/ReviewStage/vespin/pull/13083))
+- Fixed attaching a file that moved showing an unexpected error
+  ([#13062](https://github.com/ReviewStage/vespin/pull/13062))
+- Fixed Slack and Sentry installs finishing in another person's browser
+  ([#13065](https://github.com/ReviewStage/vespin/pull/13065))
+
+### Misc
+
+- Updated Gemini's agy to 1.5.25, the Claude Agent SDK to 0.3.337, and the
+  Cursor SDK to 1.5.5
+  ([#13087](https://github.com/ReviewStage/vespin/pull/13087),
+  [#13056](https://github.com/ReviewStage/vespin/pull/13056),
+  [#13057](https://github.com/ReviewStage/vespin/pull/13057))
+
 ## 0.54.0 — 2026-12-05
 
 ### Work on any teammate's agent

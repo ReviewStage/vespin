@@ -117,6 +117,7 @@ import {
   ROW_INSET,
   ROW_MIN_HEIGHT,
   SPACE,
+  SPACE_OFF_GRID,
 } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
@@ -143,7 +144,7 @@ export const SECTION_LOOK = {
 export type SectionLook = (typeof SECTION_LOOK)[keyof typeof SECTION_LOOK];
 
 const HEADER_VERTICAL = {
-  [SECTION_LOOK.CAPTION]: SPACE.ROW,
+  [SECTION_LOOK.CAPTION]: SPACE_OFF_GRID.S2_5,
   [SECTION_LOOK.GROUP]: ROW_INSET.VERTICAL,
 } as const satisfies Record<SectionLook, number>;
 
@@ -621,7 +622,7 @@ function GroupHeader({
   const group = look === SECTION_LOOK.GROUP;
   const leadColumn = sidebar && ownColumn !== undefined ? LEAD_COLUMN.SIDEBAR : ownColumn;
   const chevron = useScaledSize(MARK_SIZE.FOLD);
-  const leadSize = group ? MARK_SIZE.SECTION_GLYPH : (leadColumn?.mark ?? MARK_SIZE.GLYPH - 2);
+  const leadSize = group ? MARK_SIZE.SECTION_GLYPH : (leadColumn?.mark ?? MARK_SIZE.INLINE_GLYPH);
   const glyphSize = useScaledSize(leadSize);
   const leadWidth = useScaledSize(leadColumn?.width ?? MARK_SIZE.LEAD);
   const rolling = useRollingCount(progress === undefined ? (count ?? 0) : progressKey(progress));
@@ -716,7 +717,7 @@ function GroupHeader({
   if (stacked && !sidebar) {
     const under =
       leadColumn !== undefined
-        ? leadWidth + SPACE.ROW
+        ? leadWidth + SPACE_OFF_GRID.S2_5
         : lead === null
           ? 0
           : glyphSize + GLYPH_GAP.REGULAR;
@@ -726,10 +727,10 @@ function GroupHeader({
     return (
       <VStack
         alignment="leading"
-        spacing={SPACE.TIGHT}
+        spacing={SPACE.S1}
         modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }), ...whole]}
       >
-        <HStack spacing={leadColumn === undefined ? GLYPH_GAP.REGULAR : SPACE.ROW}>
+        <HStack spacing={leadColumn === undefined ? GLYPH_GAP.REGULAR : SPACE_OFF_GRID.S2_5}>
           {leadColumn === undefined ? (
             lead
           ) : (
@@ -757,14 +758,14 @@ function GroupHeader({
 
   return (
     <HStack spacing={GLYPH_GAP.REGULAR} modifiers={whole}>
-      <HStack spacing={leadColumn === undefined ? GLYPH_GAP.REGULAR : SPACE.ROW}>
+      <HStack spacing={leadColumn === undefined ? GLYPH_GAP.REGULAR : SPACE_OFF_GRID.S2_5}>
         {leadColumn === undefined ? (
           lead
         ) : (
           <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
         )}
         {countUnder ? (
-          <VStack alignment="leading" spacing={SPACE.TIGHT / 2}>
+          <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
             {words}
             {figures}
           </VStack>
@@ -1140,7 +1141,7 @@ export function ListSection({
     header === undefined || look === LIST_LOOK.DETAIL || sidebar ? (
       header
     ) : sectionLook === SECTION_LOOK.GROUP && parted ? (
-      <VStack spacing={0} modifiers={[edges, padding({ top: SPACE.SECTION })]}>
+      <VStack spacing={0} modifiers={[edges, padding({ top: SPACE_OFF_GRID.S5_5 })]}>
         <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
         <HStack modifiers={padded}>{header}</HStack>
       </VStack>

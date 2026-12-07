@@ -40,7 +40,7 @@ const BOLD_TEXT_WEIGHT = 500;
 
 const COPY_MESSAGE = "Copy message";
 
-const CARD_REACH = { ACROSS: SPACE.CHIP, WASHED: SPACE.TIGHT, DOWN: SPACE.TIGHT } as const;
+const CARD_REACH = { ACROSS: SPACE.S2, WASHED: SPACE.S1, DOWN: SPACE.S1 } as const;
 
 const styles = StyleSheet.create({
   host: { alignSelf: "stretch" },

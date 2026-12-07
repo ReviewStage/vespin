@@ -3,7 +3,7 @@
   "smoke": ["skeleton", "navigation", "transcript-open"],
   "limit": 8,
   "simulators": {
-    "$comment": "The simulators a pull request's flows run on, read by scripts/affected-flows.sh --simulators, each pinned to its iOS version after an @ as scripts/simulator-screenshots.sh takes it. A simulator with no paths and no flows runs on every pull request; any other runs where a changed path matches one of its paths, as an area's paths match, or where a flow the change runs starts with one of its flows. A changed path matching a pattern under every runs them all, since a native change can break any of them; every lists what `fingerprint.config.js` and Expo's fingerprint hash as the app's native inputs.",
+    "$comment": "The simulators a pull request's flows run on, read by scripts/affected-flows.sh --simulators, each pinned to its iOS version after an @ as scripts/simulator-screenshots.sh takes it. A simulator with no paths and no flows runs on every pull request; any other runs where a changed path matches one of its paths, as an area's paths match, or where a flow the change runs starts with one of its flows. A changed path matching a pattern under every runs them all, since a native change can break any of them; every lists what `fingerprint.config.js` and Expo's fingerprint hash as the app's native inputs. A change of flows and subflows alone runs them all too, so a flow's fix runs where it failed.",
     "every": [
       "patches/",
       "*.swift",
@@ -115,6 +115,7 @@
           "apps/mobile/maestro/pull-request-chip.yaml",
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
+          "apps/mobile/maestro/sign-in.yaml",
           "apps/mobile/maestro/subflows/open-foot-row.yaml",
           "apps/mobile/maestro/subflows/slow-search.yaml",
           "apps/mobile/maestro/subflows/show-sidebar.yaml",
@@ -144,6 +145,7 @@
           "packages/ui-native/src/dock-chips.tsx",
           "packages/ui-native/src/failure-notice.tsx",
           "packages/ui-native/src/feed-card.tsx",
+          "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/split-view.tsx",
           "packages/ui-native/src/start-page.tsx",
@@ -161,7 +163,7 @@
     },
     {
       "paths": ["apps/mobile/src/split-columns.tsx", "apps/mobile/src/thread-panel.tsx"],
-      "flows": ["manager-chat-dock"]
+      "flows": ["manager-chat-dock", "settings-skills", "portrait-detail"]
     },
     {
       "paths": ["apps/mobile/modules/keyboard-dock/"],
@@ -202,19 +204,23 @@
     {
       "paths": [
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/_layout.tsx",
+        "apps/mobile/src/router-kept-while-hidden.tsx",
         "packages/ui-native/src/frozen-when-hidden.tsx",
         "apps/mobile/src/tab-prepare.ts",
-        "apps/mobile/maestro/tabs-frozen-keep.yaml"
+        "apps/mobile/maestro/tabs-frozen-keep.yaml",
+        "apps/mobile/maestro/tabs-frozen-page-kept.yaml"
       ],
       "flows": [
         "tabs-frozen-keep",
+        "tabs-frozen-page-kept",
         "skeleton",
         "navigation",
         "transcript-open",
         "search",
         "tasks",
         "tabs-turn-keeps",
-        "tab-bar-conversation"
+        "tab-bar-conversation",
+        "settings-skills"
       ]
     },
     {
@@ -241,11 +247,11 @@
         "apps/mobile/src/settings-button.tsx",
         "packages/ui-native/src/settings-form.tsx"
       ],
-      "flows": ["settings", "workspace", "tasks-view", "automations", "person"]
+      "flows": ["settings", "workspace", "tasks-view", "automations", "automation-editor", "person"]
     },
     {
       "paths": ["packages/ui-native/src/form-rows.tsx"],
-      "flows": ["managers", "settings"]
+      "flows": ["managers", "settings", "automation-editor"]
     },
     {
       "paths": ["packages/ui-native/src/icon-picker"],
@@ -376,6 +382,10 @@
         "packages/ui-native/src/feed-card"
       ],
       "flows": ["inbox-feed", "inbox-feed-large", "inbox-feed-landing-focus", "sign-in"]
+    },
+    {
+      "paths": ["packages/ui-native/src/glass-bar.tsx"],
+      "flows": ["answer", "thread-latest", "compose", "inbox-feed", "inbox-feed-large"]
     },
     {
       "paths": [
@@ -518,7 +528,7 @@
         "packages/ui-native/src/model-choice-sheet.tsx",
         "packages/ui-native/src/start-page.tsx"
       ],
-      "flows": ["new-agent"]
+      "flows": ["new-agent", "automation-editor"]
     },
 
     {
@@ -727,6 +737,16 @@
       "flows": ["pull-request", "pull-request-files", "dms-pull-request-file"]
     },
     {
+      "paths": ["apps/mobile/src/host/fixture-host.ts"],
+      "flows": [
+        "home-first-read",
+        "lists-new-above",
+        "inbox-feed",
+        "inbox-feed-landing-focus",
+        "manager-chat-new-below"
+      ]
+    },
+    {
       "paths": [
         "apps/mobile/src/automations/",
         "apps/mobile/src/app/(app)/(tabs)/(automations)/",
@@ -831,7 +851,8 @@
         "transcript-open",
         "share-page",
         "parent-row-menu",
-        "description-blank"
+        "description-blank",
+        "automations"
       ]
     },
     {

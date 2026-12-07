@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { AGENT_USER } from "@repo/agent-runner/pins";
 import { workspaceDriveOwner } from "@repo/database/models/base-drive-repositories";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import {
@@ -8,18 +9,24 @@ import {
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
+import { causeKind } from "@repo/runtime/effect";
 import {
   Sandbox,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
+  touchedWhileOpen,
   UP_STATUSES,
 } from "@repo/sandbox";
-import { DateTime, Duration, Effect, Option } from "effect";
+import { Cause, DateTime, Duration, Effect, Option } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
 import { AgentImage } from "./coder-host/agent-image.js";
-import { firewallSessionOf } from "./machine/sandbox-checkout.js";
+import {
+  firewallSessionOf,
+  handoverWarned,
+  WORKSPACE_TO_AGENT,
+} from "./machine/sandbox-checkout.js";
 import {
   COPY_OUTCOME,
   COPY_STATE,
@@ -54,6 +61,11 @@ const DRIVE_FAILURE = {
 
 const BUILDER_STOPPED = "the build's sandbox stopped while it copied";
 
+export interface DriveStepAttempt {
+  readonly attempt: number;
+  readonly maxAttempts: number;
+}
+
 export interface DriveBuilder {
   readonly workspaceId: string;
   readonly ownerId: string;
@@ -85,6 +97,13 @@ const runningOf = (builder: DriveBuilder): SandboxRunning => ({
   name: builder.name,
   running: builder.running,
 });
+
+const keptUp = (builder: DriveBuilder) =>
+  Effect.flatMap(Sandbox, (api) => {
+    const touch = Effect.asVoid(api.touch(builder.name));
+
+    return Effect.andThen(touch, touchedWhileOpen(touch));
+  });
 
 const driveAsItStands = (workspaceId: string, ownerId: string) =>
   Effect.all(
@@ -127,9 +146,21 @@ const builderOpened = (workspaceId: string) =>
       tags: { [ORGANIZATION_TAG]: workspaceId },
       vcpus: SANDBOX_SIZE.VCPUS,
       env: {},
+      user: { name: AGENT_USER, homeFolders: [] },
     });
 
-    return { name, running: created.running } satisfies SandboxRunning;
+    const place = { name, running: created.running } satisfies SandboxRunning;
+    const handed = yield* api.run(place, WORKSPACE_TO_AGENT);
+
+    if (handed.exitCode !== 0) {
+      return yield* new SandboxUnavailable({
+        detail: "the drive was not handed to the agent's user",
+      });
+    }
+
+    yield* handoverWarned(handed);
+
+    return place;
   });
 
 const PRUNE_SCRIPT = [
@@ -217,6 +248,7 @@ export const driveRoundStarted = Effect.fn("web/driveRoundStarted")(function* (
   builder: DriveBuilder,
   round: number,
 ) {
+  yield* keptUp(builder);
   const [wanted, held] = yield* driveAsItStands(builder.workspaceId, builder.ownerId);
   const missing = wanted.filter((each) => !held.includes(workspaceFolderOf(each.fullName)));
 
@@ -261,7 +293,7 @@ export const driveRoundStarted = Effect.fn("web/driveRoundStarted")(function* (
     done: false,
     builderGone: false,
   } satisfies DriveRound;
-});
+}, Effect.scoped);
 
 const outcomesRecorded = (workspaceId: string, outcomes: readonly CopyOutcome[]) =>
   Effect.gen(function* () {
@@ -299,7 +331,7 @@ export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
     return { ...round, done: true, builderGone: true } satisfies DriveRound;
   }
 
-  yield* api.touch(builder.name);
+  yield* keptUp(builder);
   const now = (yield* DateTime.nowAsDate).getTime();
   const renewed = now - round.credentialsAt >= Duration.toMillis(DRIVE_BUILD.RENEW_AFTER);
 
@@ -344,7 +376,7 @@ export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
     recorded: [...settled],
     done: ended,
   } satisfies DriveRound;
-});
+}, Effect.scoped);
 
 export const driveBuildClosed = Effect.fn("web/driveBuildClosed")(function* (workspaceId: string) {
   const api = yield* Sandbox;
@@ -369,3 +401,22 @@ export const driveBuildClosed = Effect.fn("web/driveBuildClosed")(function* (wor
   yield* api.delete(name);
   yield* Effect.logInfo("a workspace's drive build closed");
 });
+
+export const driveStepTried = <A, E, R>(
+  workspaceId: string,
+  tried: DriveStepAttempt,
+  step: Effect.Effect<A, E, R>,
+) =>
+  step.pipe(
+    Effect.tapCause((cause) => {
+      if (Cause.hasInterruptsOnly(cause)) return Effect.void;
+
+      if (tried.attempt >= tried.maxAttempts) {
+        return reportedBroken(workspaceId, DRIVE_BROKEN.BUILD_FAILED, causeKind(cause));
+      }
+
+      return Effect.logWarning(
+        `a workspace's drive build step failed and will be tried again (attempt ${tried.attempt} of ${tried.maxAttempts}): ${causeKind(cause)}`,
+      ).pipe(Effect.annotateLogs({ workspaceId }));
+    }),
+  );

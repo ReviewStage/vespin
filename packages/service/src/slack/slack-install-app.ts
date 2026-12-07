@@ -25,9 +25,10 @@ import {
 } from "effect/http";
 import { SqlClient } from "effect/sql";
 import {
+  INTEGRATION_REFUSED_LANDING,
   type InstallCallbackSeams,
-  type RefusedLanding,
   refusedInitiatorLanding,
+  signedInAs,
 } from "../auth/install-initiator.js";
 import type { HostedEnvironment } from "../environment.js";
 import {
@@ -255,11 +256,6 @@ const grantedLanding = Effect.fn("web/slackGrantedLanding")(function* (
   return saved ? INTEGRATION_LANDING_STATUS.CONNECTED : INTEGRATION_LANDING_STATUS.UNAVAILABLE;
 });
 
-const REFUSED_LANDING = {
-  notPermitted: INTEGRATION_LANDING_STATUS.NOT_PERMITTED,
-  expired: INTEGRATION_LANDING_STATUS.EXPIRED,
-} as const satisfies RefusedLanding<IntegrationLandingStatus>;
-
 const callbackLanding = Effect.fn("web/slackCallbackLanding")(function* (
   seams: InstallCallbackSeams,
   request: Request,
@@ -282,8 +278,12 @@ const callbackLanding = Effect.fn("web/slackCallbackLanding")(function* (
   const { userId, organizationId } = intent.value;
   const workspace = yield* hostedStoreOrUnavailable(workspaceOf(userId, organizationId));
 
-  if (Option.isNone(workspace) || !managesWorkspace(workspace.value)) {
-    return yield* refusedInitiatorLanding(seams, request, userId, REFUSED_LANDING);
+  if (
+    Option.isNone(workspace) ||
+    !managesWorkspace(workspace.value) ||
+    Option.isNone(yield* signedInAs(seams, request, userId))
+  ) {
+    return yield* refusedInitiatorLanding(seams, request, userId, INTEGRATION_REFUSED_LANDING);
   }
 
   const error = query.get(CALLBACK_QUERY.ERROR);

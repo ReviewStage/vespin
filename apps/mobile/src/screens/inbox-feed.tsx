@@ -39,11 +39,14 @@ import {
   CHAT_ASK,
   CHAT_THREAD_LINE,
   type ChatAskResolve,
+  chatAnswerShown,
   chatAskMessage,
   chatAskOf,
+  chatLineAnswer,
   chatResolveShown,
   chatThreadAsk,
   chatThreadLines,
+  RESOLVE_SHOWN,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
 import {
@@ -965,14 +968,33 @@ function ManagerThreadCard({
         ? reminderOn(standing, line.message.id, removeThread, heldMark).reminded
         : drawn?.reminded;
 
+    const answer =
+      line.kind === CHAT_THREAD_LINE.CHAT
+        ? chatAnswerShown({ ...chatLineAnswer(line), message: line.message })
+        : line.kind === CHAT_THREAD_LINE.RESOLVED && line.resolve.note !== undefined
+          ? RESOLVE_SHOWN
+          : undefined;
+
     return drawn === undefined
       ? []
-      : [{ ...drawn, held: held ?? drawn.held, own: ownMessage(drawn, readerId), reminded }];
+      : [
+          {
+            ...drawn,
+            ...answer,
+            held: held ?? drawn.held,
+            own: ownMessage(drawn, readerId),
+            reminded,
+          },
+        ];
   });
 
   const messages = withResolveLines(
     laidMessages,
-    lines.flatMap((line) => (line.kind === CHAT_THREAD_LINE.RESOLVED ? [line.resolve] : [])),
+    lines.flatMap((line) =>
+      line.kind === CHAT_THREAD_LINE.RESOLVED && line.resolve.note === undefined
+        ? [line.resolve]
+        : [],
+    ),
     { agentName: name, readerId, memberName: (userId) => memberOf(userId)?.name },
   );
 
