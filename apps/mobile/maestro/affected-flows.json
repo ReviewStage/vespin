@@ -867,6 +867,10 @@
       "flows": ["inbox", "inbox-feed", "inbox-feed-open", "inbox-feed-large"]
     },
     {
+      "paths": ["packages/host/src/local-copy.ts"],
+      "flows": ["inbox", "inbox-feed", "inbox-feed-open", "inbox-feed-large"]
+    },
+    {
       "paths": ["patches/@expo__ui@"],
       "flows": [
         "lists-new-above",
