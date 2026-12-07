@@ -136,7 +136,14 @@ interface FootPlace {
   readonly first: boolean;
 }
 
-const FootPlaceContext = createContext<FootPlace | undefined>(undefined);
+const FootPlaceContext = createContext<((key: string) => FootPlace) | undefined>(undefined);
+
+function useFootPlace(): FootPlace | undefined {
+  const placeOf = useContext(FootPlaceContext);
+  const row = useRecycledRow();
+
+  return placeOf === undefined || row === undefined ? undefined : placeOf(row);
+}
 
 function boxNextFoot(feet: ShownFeet) {
   feet.frame = undefined;
@@ -245,7 +252,7 @@ function FeedRow({
   readonly children: ReactNode;
 }) {
   const swiped = useRowSwipes(swipes.trailing, swipes.leading);
-  const place = useContext(FootPlaceContext);
+  const place = useFootPlace();
   const [veiled, lift] = useRecycledRowState(() => veiledAtOpening(place));
 
   useLayoutEffect(() => {
@@ -433,20 +440,18 @@ export function FeedList<Entry>({
       const drawn = <FeedRow swipes={swipesOf?.(entry) ?? NO_SWIPES}>{card(entry)}</FeedRow>;
 
       return (
-        <FootPlaceContext value={placeOf(key)}>
-          <RecycledRow value={key}>
-            {onAtEnd !== undefined && key === lastKey ? (
-              <RunEnd key={key} onAtEnd={onAtEnd}>
-                {drawn}
-              </RunEnd>
-            ) : (
-              drawn
-            )}
-          </RecycledRow>
-        </FootPlaceContext>
+        <RecycledRow value={key}>
+          {onAtEnd !== undefined && key === lastKey ? (
+            <RunEnd key={key} onAtEnd={onAtEnd}>
+              {drawn}
+            </RunEnd>
+          ) : (
+            drawn
+          )}
+        </RecycledRow>
       );
     },
-    [card, swipesOf, onAtEnd, lastKey, placeOf],
+    [card, swipesOf, onAtEnd, lastKey],
   );
 
   return (
@@ -493,9 +498,11 @@ export function FeedList<Entry>({
               )}
             </HStack>
           ) : (
-            <List.ForEach data={rows} keyExtractor={feedRowKey}>
-              {draw}
-            </List.ForEach>
+            <FootPlaceContext value={placeOf}>
+              <List.ForEach data={rows} keyExtractor={feedRowKey}>
+                {draw}
+              </List.ForEach>
+            </FootPlaceContext>
           )}
           <Spacer modifiers={[frame({ height: SPACE.S5 }), ...PLAIN_ROW, accessibilityHidden()]} />
         </List>
@@ -768,7 +775,7 @@ function useInViewModifiers(onInView: ((inView: boolean) => void) | undefined) {
 }
 
 function CardFoot({ foot }: { readonly foot: (shown: boolean) => ReactNode }) {
-  const place = useContext(FootPlaceContext);
+  const place = useFootPlace();
   const row = useRecycledRow();
   const [boxed, box] = useState(() => place === undefined || (place.feet.opening && place.first));
   const [held] = useState(() => (row === undefined ? undefined : place?.feet.heights.get(row)));
