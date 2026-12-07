@@ -141,6 +141,8 @@ const clearReminder = SqlSchema.findAll({
     ),
 });
 
+const DONE_KEPT = sql`case when excluded.done_through is null then null else greatest(${threadRead.doneThrough}, excluded.done_through) end`;
+
 const setDone = SqlSchema.findAll({
   Request: Schema.Struct({ ...ThreadRequestSchema.fields, through: Schema.NullOr(Schema.Date) }),
   Result: TxidRowSchema,
@@ -151,7 +153,8 @@ const setDone = SqlSchema.findAll({
         .values({ userId, agentId, threadKind: kind, threadId, doneThrough: through })
         .onConflictDoUpdate({
           target: THREAD_KEY,
-          set: { doneThrough: sql`excluded.done_through` },
+          set: { doneThrough: DONE_KEPT },
+          setWhere: sql`${threadRead.doneThrough} is distinct from ${DONE_KEPT}`,
         })
         .returning(TXID_RETURNING),
     ),

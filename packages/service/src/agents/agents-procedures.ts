@@ -306,7 +306,10 @@ const doneThread = /* @__PURE__ */ Effect.fnUntraced(function* (
   done: boolean,
 ): Effect.fn.Return<AgentThreadDoneAnswer, HostedRefusal, DatabaseServices> {
   const messages = yield* reachedThread(userId, agentId, root);
-  const through = done ? Math.max(...messages.map((each) => each.createdAt.getTime())) : null;
+
+  const through = done
+    ? messages.reduce((latest, each) => Math.max(latest, each.createdAt.getTime()), 0)
+    : null;
 
   const txid = yield* hostedStoreOrUnavailable(
     markThreadDone(
