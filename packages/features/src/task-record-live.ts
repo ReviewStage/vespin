@@ -22,7 +22,7 @@ export const TASK_RECORD_READ = liveRead({
   name: "taskRecord",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_RECORD,
   params: { id: LIVE_PARAM.ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: {
     description: liveRows({
       row: EffectSchema.Struct({ taskId: EffectSchema.String, savedAt: EffectSchema.Finite }),

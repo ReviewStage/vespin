@@ -35,6 +35,23 @@ test("a page joins the messages held: one heard again is replaced in place, a ne
   assert.equal(applyMessagesPage(held, []), held);
 });
 
+test("a reply heard again at a later place, completed behind a line that came after it, leaves its old place for its new one", () => {
+  const held = [
+    { ...message("a", "working"), seq: 1 },
+    { ...message("b", "a line"), seq: 2 },
+  ];
+
+  const joined = applyMessagesPage(held, [{ ...message("a", "done"), seq: 3 }]);
+
+  assert.deepEqual(
+    joined.map((each) => [each.id, each.parts]),
+    [
+      ["b", [{ type: "text", text: "a line" }]],
+      ["a", [{ type: "text", text: "done" }]],
+    ],
+  );
+});
+
 test("a page saying again what is held keeps the messages held, so only one that changed is drawn again", () => {
   const held = [message("a", "first"), message("b", "second")];
 

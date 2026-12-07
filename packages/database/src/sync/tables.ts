@@ -530,7 +530,7 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
           changes: [
             inboxMessage.itemId,
             inboxMessage.userId,
-            inboxMessage.text,
+            inboxMessage.growing,
             inboxMessage.chatId,
             inboxMessage.seq,
             inboxMessage.threadRoot,
@@ -555,6 +555,7 @@ export const inboxMessageSync = defineSyncTable(inboxMessage, {
     inboxMessage.ask,
     inboxMessage.answers,
     inboxMessage.editedAt,
+    inboxMessage.growing,
     inboxMessage.threadSummary,
   ],
 });

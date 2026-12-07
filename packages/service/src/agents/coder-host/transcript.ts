@@ -112,6 +112,7 @@ export const CURSOR_START: MessageCursor = cursorOfWire(AGENT_CURSOR_START);
 
 export type TranscriptMessage = StoredUIMessage &
   TurnRecord & {
+    readonly seq?: number;
     readonly startedAt?: number;
     readonly finishedAt?: number;
     readonly clientId?: string;
@@ -326,6 +327,14 @@ function spokenOnCall(message: StoredUIMessage): boolean {
 }
 
 function transcriptMessageOf(
+  record: StoredMessageRecord,
+  journalTurns: ReadonlyMap<string, JournalTurn>,
+  { senders, places }: LinesRead,
+): TranscriptMessage {
+  return { ...placedMessageOf(record, journalTurns, { senders, places }), seq: record.seq };
+}
+
+function placedMessageOf(
   record: StoredMessageRecord,
   journalTurns: ReadonlyMap<string, JournalTurn>,
   { senders, places }: LinesRead,

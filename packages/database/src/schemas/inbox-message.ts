@@ -79,6 +79,7 @@ export const inboxMessage = pgTable(
     lineId: uuid("line_id"),
     createdAt: timestamptz("created_at").notNull(),
     editedAt: timestamptz("edited_at"),
+    growing: boolean("growing").notNull().default(false),
   },
   (table) => [
     index("inbox_message_item_created").on(table.itemId, table.createdAt),

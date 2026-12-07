@@ -144,6 +144,7 @@ function windowMessageOf(
 
   const message = {
     id: row.id,
+    seq: row.seq,
     role: row.role,
     parts: ordered.map((each) => each.part),
     ...(row.metadata === null ? undefined : { metadata: row.metadata }),
