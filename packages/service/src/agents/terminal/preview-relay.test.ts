@@ -1,11 +1,17 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { afterEach, expect, it, type TestContext } from "vitest";
-import { PREVIEW_ORIGIN_HEADER, relayPortOf, restoringRelay } from "./preview-relay.js";
+import {
+  PREVIEW_ORIGIN_HEADER,
+  PREVIEW_ORIGIN_VARIABLE,
+  recordingRelay,
+  relayPortOf,
+  restoringRelay,
+} from "./preview-relay.js";
 
 const PREVIEW_ORIGIN = "https://acme-42-a1b2c3.vespin.page";
 
@@ -20,11 +26,13 @@ const READY_PAUSE_MS = 25;
 interface Started {
   server?: http.Server;
   relay?: ChildProcess;
+  shell?: ChildProcess;
 }
 
 const started: Started = {};
 
 afterEach(() => {
+  if (started.shell?.pid !== undefined) process.kill(-started.shell.pid);
   started.relay?.kill();
   started.server?.close();
 });
@@ -116,4 +124,47 @@ it("leaves the Origin of another preview as it came", async (t) => {
   });
 
   expect(seen).toMatchObject({ origin: SIBLING_ORIGIN, referer: `${SIBLING_ORIGIN}/` });
+});
+
+it("keeps the preview's origin for the server it starts again", async (t) => {
+  const probe = http.createServer();
+  const port = await listening(probe);
+  await new Promise((resolve) => probe.close(resolve));
+  const record = join(await temporaryDirectory(t, "preview-relay-"), "preview.json");
+  const serve = `require("node:http").createServer((q, a) => a.end("up")).listen(${port}, "127.0.0.1")`;
+  started.shell = spawn("sh", ["-c", `"${process.execPath}" -e '${serve}'; :`], {
+    detached: true,
+    stdio: "ignore",
+    env: { ...process.env, [PREVIEW_ORIGIN_VARIABLE]: PREVIEW_ORIGIN },
+  });
+
+  for (let tried = 1; ; tried++) {
+    const up = await fetch(`http://127.0.0.1:${port}/`).then(
+      () => true,
+      () => false,
+    );
+
+    if (up) break;
+
+    if (tried >= READY_TRIES) throw new Error("the server never came up");
+
+    await delay(READY_PAUSE_MS);
+  }
+
+  const { args } = recordingRelay(port);
+  started.relay = spawn(process.execPath, args.with(4, record), { stdio: "ignore" });
+
+  for (let tried = 1; ; tried++) {
+    const kept = await readFile(record, "utf8").catch(() => undefined);
+
+    if (kept !== undefined) {
+      expect(JSON.parse(kept).env).toMatchObject({ [PREVIEW_ORIGIN_VARIABLE]: PREVIEW_ORIGIN });
+
+      return;
+    }
+
+    if (tried >= READY_TRIES) throw new Error("the relay recorded no server");
+
+    await delay(READY_PAUSE_MS);
+  }
 });
