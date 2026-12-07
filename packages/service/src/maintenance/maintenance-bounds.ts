@@ -35,7 +35,3 @@ export const ATTACHMENT_BLOB_PURGE = {
   TOMBSTONES_PER_SWEEP: 1_000,
   PATHNAMES_PER_DELETE: 100,
 } as const;
-
-export const THREAD_SUMMARY_BACKFILL = {
-  ROOTS_PER_SWEEP: 500,
-} as const;
