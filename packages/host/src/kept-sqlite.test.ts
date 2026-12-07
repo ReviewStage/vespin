@@ -270,3 +270,47 @@ it.effect(
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
+
+it.effect(
+  "a window read after a write that mixes its sort field's types answers the rows the full read answers",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+
+      const store = yield* Effect.acquireRelease(
+        Effect.promise(() => keptSqliteStore(nodeSqlitePrimitives(file), UNBOUNDED)),
+        (opened) => Effect.promise(() => opened.close()),
+      );
+
+      const kind = { name: "turns-mixed", version: 1 };
+
+      const synced = yield* syncedCollection(
+        (row: Ranked) => row.id,
+        keptCollectionsOver(store).keep(kind),
+      );
+
+      const claim = yield* Effect.promise(async () =>
+        store.adapter.claimCacheGeneration?.(kind.name),
+      );
+
+      assert.ok(claim);
+      const target = managedStorageTarget(claim.storageCollectionId, claim.claimId);
+      const ctx = { cacheGenerationClaimId: claim.claimId };
+      const [window] = requestsFor([]);
+
+      assert.ok(window);
+
+      const keysOf = (asked: typeof window.asked | typeof window.whole) =>
+        Effect.promise(async () =>
+          (await store.adapter.loadSubset(target, asked, ctx)).map((row) => row.key).join(),
+        );
+
+      synced.take(ranked([5, 3, 9, 1, 7, 2]));
+      yield* Effect.promise(() => synced.collection.stateWhenReady());
+      yield* keysOf(window.asked);
+      synced.take(ranked([3, "3", 10, "10", 2, "b", 1]));
+      yield* Effect.promise(() => synced.collection.stateWhenReady());
+
+      assert.equal(yield* keysOf(window.asked), yield* keysOf(window.whole));
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);

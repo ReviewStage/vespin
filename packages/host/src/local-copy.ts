@@ -16,7 +16,12 @@ import {
   keptWordsInMemory,
   keptWordsOnceOpen,
 } from "./kept-words.js";
-import type { KeptCollections, LocalDatabaseFailed } from "./local-database.js";
+import {
+  KEEPS_EVERY_KIND,
+  type KeepsKind,
+  type KeptCollections,
+  type LocalDatabaseFailed,
+} from "./local-database.js";
 import type { LocalOutbox, LocalQueueReadFailed, LocalRefused } from "./local-queues.js";
 
 const LOCAL_DATABASE_REPORT = {
@@ -53,6 +58,7 @@ export interface LocalStoreOpened {
 export interface LocalStoreBackendSeam {
   readonly open: (
     accountId: string,
+    keeps: KeepsKind,
   ) => Effect.Effect<LocalStoreOpened, LocalDatabaseFailed, Scope.Scope>;
   readonly forget: (accountId: string) => Effect.Effect<void, LocalDatabaseFailed>;
   readonly keepsInbox: boolean;
@@ -62,12 +68,17 @@ export class LocalStoreBackend extends Context.Service<LocalStoreBackend, LocalS
   "@repo/host/LocalStoreBackend",
 ) {}
 
+export interface LocalOpening {
+  readonly warm?: Effect.Effect<void>;
+  readonly keeps?: KeepsKind;
+}
+
 export interface LocalCopy {
   readonly store: PoolStore;
   readonly open: (
     accountId: string,
     refused: RefusedMessages,
-    warm?: Effect.Effect<void>,
+    opening?: LocalOpening,
   ) => Effect.Effect<readonly QueuedEntry[]>;
   readonly forget: Effect.Effect<void>;
   readonly keepsInbox: boolean;
@@ -162,7 +173,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
   const open = (
     accountId: string,
     refused: RefusedMessages,
-    warm: Effect.Effect<void> = Effect.void,
+    { warm = Effect.void, keeps = KEEPS_EVERY_KIND }: LocalOpening = {},
   ) =>
     Effect.gen(function* () {
       const refusedOpened = (kept: LocalRefused, scope: Scope.Scope) =>
@@ -187,7 +198,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
       account = accountId;
       const scope = yield* Scope.make();
 
-      const store = yield* Effect.result(backend.open(accountId).pipe(Scope.provide(scope)));
+      const store = yield* Effect.result(backend.open(accountId, keeps).pipe(Scope.provide(scope)));
 
       if (Result.isFailure(store)) {
         yield* Scope.close(scope, Exit.void);

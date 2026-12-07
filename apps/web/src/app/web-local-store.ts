@@ -6,6 +6,7 @@ import {
 } from "@repo/host/effect";
 import {
   KEPT_ROWS_GENERATION_VALUE,
+  type KeptKinds,
   keptRowStands,
   keptRowsBroken,
   keptRowsHash,
@@ -20,6 +21,11 @@ import {
 } from "@repo/host/local-queues";
 import type { KeptAnswer, KeptLoad, KeptName, QueuedEntry, RowsStore } from "@repo/sync";
 import { Clock, Effect, Option, Schema } from "effect";
+import {
+  type CollectionsDisk,
+  forgetAccountFolders,
+  webKeptCollections,
+} from "./web-kept-collections";
 
 const STORE_PREFIX = "vespin.local";
 
@@ -131,6 +137,8 @@ export interface WebLocalStoreSeam {
   readonly databases: IDBFactory;
   readonly keyRange: typeof IDBKeyRange;
   readonly locks: TabLocks | undefined;
+  readonly kept?: KeptKinds;
+  readonly disk?: CollectionsDisk | undefined;
 }
 
 interface Standing {
@@ -904,15 +912,22 @@ export function webLocalStore({
   databases,
   keyRange,
   locks,
+  kept = new Set(),
+  disk,
 }: WebLocalStoreSeam): LocalStoreBackendSeam {
   return {
     keepsInbox: false,
-    open: (accountId) =>
+    open: (accountId, keeps) =>
       Effect.gen(function* () {
         const name = storeName(accountId);
         const failed = (cause: unknown) => new LocalDatabaseFailed({ accountId, cause });
         const hash = yield* keptRowsHash;
         yield* Effect.sync(() => void forgetTabStores(databases, accountId));
+        yield* Effect.forkScoped(
+          Effect.ignore(
+            Effect.tryPromise(() => forgetAccountFolders(disk, (other) => other !== accountId)),
+          ),
+        );
         const lock = yield* writerLock(locks, name);
 
         const heldName = heldStoreName(accountId);
@@ -982,17 +997,20 @@ export function webLocalStore({
           rows: tabRows(standing, keyRange, hash),
           held,
           queues,
-          collections: Effect.undefined,
+          collections: lock.granted
+            ? webKeptCollections(disk, kept, keeps, accountId)
+            : Effect.undefined,
         };
       }),
     forget: (accountId) =>
       Effect.tryPromise({
         try: () =>
-          Promise.all(
-            [storeName(accountId), heldStoreName(accountId), queuesStoreName(accountId)].map(
+          Promise.all([
+            ...[storeName(accountId), heldStoreName(accountId), queuesStoreName(accountId)].map(
               (name) => requested(databases.deleteDatabase(name)),
             ),
-          ),
+            forgetAccountFolders(disk, (forgotten) => forgotten === accountId),
+          ]),
         catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
       }).pipe(Effect.asVoid),
   };

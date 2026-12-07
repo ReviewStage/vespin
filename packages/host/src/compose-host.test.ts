@@ -24,7 +24,7 @@ import {
 } from "./effect/host.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import { LocalStoreBackend } from "./local-copy.js";
-import type { LocalDatabaseDriver } from "./local-database.js";
+import type { KeepsKind, LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 import type { SecretCipher as SecretCipherType } from "./settings-store.js";
@@ -279,8 +279,8 @@ describe("the account's local database", () => {
       LocalStoreBackend,
       Effect.map(sqliteBackend(stateRoot), (backend) => ({
         ...backend,
-        open: (accountId: string) =>
-          Effect.map(backend.open(accountId), (opened) => ({
+        open: (accountId: string, keeps: KeepsKind) =>
+          Effect.map(backend.open(accountId, keeps), (opened) => ({
             ...opened,
             rows: {
               ...opened.rows,

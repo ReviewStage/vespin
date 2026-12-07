@@ -59,6 +59,7 @@ node --input-type=module -e '
         "fixture-inbox.ts",
         "follow-stream.ts",
         "task-code-remote.ts",
+        "kept-sqlite.ts",
       ],
       forbidden: /^(node:|ws$|electron$|@effect\/platform-node|@repo\/host\/node|@repo\/features\/node)/,
       globals: /\b(Buffer|process)\.\w+/,

@@ -33,12 +33,14 @@ export const sqliteBackend = Effect.fn("host/sqliteBackend")(function* (stateRoo
 
   return {
     keepsInbox,
-    open: (accountId) =>
+    open: (accountId, keeps) =>
       Effect.map(openLocalDatabase(stateRoot, accountId), (connection) => ({
         rows: localRows(connection),
         queues: { outbox: localOutbox(connection), refused: localRefused(connection) },
         held: localHeldKept(connection),
-        collections: openKeptCollections(stateRoot, accountId).pipe(Effect.provideContext(context)),
+        collections: openKeptCollections(stateRoot, accountId, keeps).pipe(
+          Effect.provideContext(context),
+        ),
       })).pipe(Effect.provideContext(context)),
     forget: (accountId) =>
       forgetLocalDatabase(stateRoot, accountId).pipe(Effect.provideContext(context)),

@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
+import { mkdir, readdir, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
-import type { LocalQueues } from "@repo/host/effect";
-import type { KeptAnswer, KeptLoad, QueuedEntry } from "@repo/sync";
+import type { LocalQueues, LocalStoreBackendSeam } from "@repo/host/effect";
+import { keptCollectionsOver, keptSqliteStore } from "@repo/host/kept-sqlite";
+import { KEEPS_EVERY_KIND } from "@repo/host/local-database";
+import { nodeSqlitePrimitives } from "@repo/host/node";
+import { temporaryDirectoryScoped } from "@repo/runtime/testing";
+import { type KeptAnswer, type KeptLoad, type QueuedEntry, syncedCollection } from "@repo/sync";
+import { createLiveQueryCollection } from "@tanstack/db";
 import { Effect, Exit, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
+import type { CollectionsDisk } from "../src/app/web-kept-collections";
 import { type TabLocks, webLocalStore } from "../src/app/web-local-store";
 
 const ACCOUNT = "user-dana";
@@ -70,7 +79,10 @@ type Browser = ReturnType<typeof browser>;
 const tabOpened = (on: Browser, account = ACCOUNT) =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
-    const store = yield* webLocalStore(on).open(account).pipe(Scope.provide(scope));
+
+    const store = yield* webLocalStore(on)
+      .open(account, KEEPS_EVERY_KIND)
+      .pipe(Scope.provide(scope));
 
     if (store.held === undefined) return yield* Effect.die("the tab keeps no held reads");
 
@@ -148,6 +160,86 @@ it.effect("deletes the account's store and its waiting writes at a sign-out", ()
     assert.equal(yield* after.loaded, undefined);
     assert.deepEqual(yield* restored(after), []);
   }),
+);
+
+const KEPT_TURN = { name: "turn", version: 1 };
+
+interface Turn {
+  readonly id: string;
+  readonly text: string;
+}
+
+const diskIn = (directory: string): CollectionsDisk => ({
+  root: async () => ({
+    getDirectoryHandle: async (name) => {
+      const folder = join(directory, name);
+      await readdir(folder);
+
+      return {
+        keys: async function* () {
+          yield* await readdir(folder);
+        },
+        removeEntry: (entry, options) => rm(join(folder, entry), options),
+      };
+    },
+  }),
+  open: async (path) => {
+    const file = join(directory, path);
+    await mkdir(dirname(file), { recursive: true });
+
+    return keptCollectionsOver(
+      await keptSqliteStore(nodeSqlitePrimitives(file), Number.MAX_SAFE_INTEGER),
+    );
+  },
+});
+
+const keptTurns = (store: LocalStoreBackendSeam, account: string, taken: readonly Turn[] = []) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const opened = yield* store.open(account, KEEPS_EVERY_KIND);
+      const collections = yield* opened.collections;
+
+      if (collections === undefined) return yield* Effect.die("the tab keeps no kind on disk");
+      const synced = yield* syncedCollection((turn: Turn) => turn.id, collections.keep(KEPT_TURN));
+
+      if (taken.length > 0) synced.take(new Map(taken.map((turn) => [turn.id, turn])));
+
+      return yield* Effect.promise(async () => {
+        const read = createLiveQueryCollection({
+          query: (q) => q.from({ turn: synced.collection }),
+          startSync: true,
+          gcTime: 0,
+        });
+
+        await read.preload();
+        const ids = read.toArray.map((turn) => turn.id);
+        await read.cleanup();
+
+        return ids;
+      });
+    }),
+  );
+
+it.effect(
+  "deletes the account's kept rows from disk at a sign-out, so neither it nor the next account reads them",
+  () =>
+    Effect.gen(function* () {
+      const disk = diskIn(yield* temporaryDirectoryScoped("web-kept-"));
+      const store = webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk });
+      yield* keptTurns(store, ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
+      const reopened = yield* keptTurns(store, ACCOUNT);
+
+      yield* store.forget(ACCOUNT);
+
+      assert.deepEqual(
+        {
+          reopened,
+          signedBackIn: yield* keptTurns(store, ACCOUNT),
+          next: yield* keptTurns(store, "user-lee"),
+        },
+        { reopened: ["turn-1"], signedBackIn: [], next: [] },
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
 it.effect("deletes every other account's store as an account signs in, and keeps its own", () =>

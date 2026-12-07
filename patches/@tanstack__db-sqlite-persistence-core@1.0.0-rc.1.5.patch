@@ -1,8 +1,25 @@
 diff --git a/dist/cjs/sqlite-core-adapter.cjs b/dist/cjs/sqlite-core-adapter.cjs
-index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..69d86b8e0584386705ce8701ad47718fb6efc419 100644
+index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..d9d7e66ccf1f7b8c908b49400ce1b58718254fbf 100644
 --- a/dist/cjs/sqlite-core-adapter.cjs
 +++ b/dist/cjs/sqlite-core-adapter.cjs
-@@ -1771,7 +1771,75 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1218,7 +1218,15 @@ var SQLiteCorePersistenceAdapter = class {
+ 		if (!require_committed_tx_anchor.isValidCommittedTxAnchor(anchor)) throw new Error(`Cannot reconcile a committed transaction without a valid durable anchor`);
+ 		return this.applyCommittedTxInternal(target, tx, anchor);
+ 	}
+-	async applyCommittedTxInternal(target, tx, anchor) {
++	async applyCommittedTxInternal(...args) {
++		this.rowsChanged();
++		try {
++			return await this.applyCommittedTxInternalWatched(...args);
++		} finally {
++			this.rowsChanged();
++		}
++	}
++	async applyCommittedTxInternalWatched(target, tx, anchor) {
+ 		const access = require_persisted.resolvePersistedStorageTarget(target, tx.cacheGenerationClaimId);
+ 		const collectionId = access.collectionId;
+ 		tx = {
+@@ -1771,7 +1779,91 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
@@ -13,7 +30,23 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..69d86b8e0584386705ce8701ad47718f
 +		if (!compiled.supported || compiled.params.length > 0) return void 0;
 +		return { jsonPath: `$.${expression.path.join(`.`)}`, sql: compiled.sql };
 +	}
++	rowsChanged() {
++		this.rowsEpoch = (this.rowsEpoch ?? 0) + 1;
++		this.valueKinds?.clear();
++	}
 +	async valueKindsOf(table, jsonPath, driver) {
++		const epoch = this.rowsEpoch ?? 0;
++		const known = this.valueKinds?.get(table)?.get(jsonPath);
++		if (known?.epoch === epoch) return known.found;
++		const found = await this.valueKindsRead(table, jsonPath, driver);
++		if ((this.rowsEpoch ?? 0) !== epoch) return found;
++		this.valueKinds ??= new Map();
++		const paths = this.valueKinds.get(table) ?? new Map();
++		paths.set(jsonPath, { epoch, found });
++		this.valueKinds.set(table, paths);
++		return found;
++	}
++	async valueKindsRead(table, jsonPath, driver) {
 +		const [found] = await driver.query(`SELECT
 +         MAX(kind = 'integer' OR kind = 'real') AS numbers,
 +         MAX(kind = 'text') AS texts,
@@ -78,11 +111,62 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..69d86b8e0584386705ce8701ad47718f
  		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
  		const whereCompiled = options.where ? compileSqlExpression(options.where) : {
  			supported: false,
+@@ -1889,7 +1981,15 @@ var SQLiteCorePersistenceAdapter = class {
+        WHERE collection_id = ?
+        LIMIT 1`, [collectionId]))[0];
+ 	}
+-	async ensureCollectionReadyInternal(collectionId, cacheGenerationClaimId) {
++	async ensureCollectionReadyInternal(...args) {
++		this.rowsChanged();
++		try {
++			return await this.ensureCollectionReadyInternalWatched(...args);
++		} finally {
++			this.rowsChanged();
++		}
++	}
++	async ensureCollectionReadyInternalWatched(collectionId, cacheGenerationClaimId) {
+ 		const managedAtAdmission = cacheGenerationClaimId !== void 0 || hasCacheGenerationIdPrefix(collectionId) && (await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0] !== void 0;
+ 		let registration = await this.loadCollectionRegistration(collectionId);
+ 		if (!registration) {
+@@ -2024,7 +2124,15 @@ var SQLiteCorePersistenceAdapter = class {
+          WHERE collection_id = ${collectionIdLiteral};
+        END`);
+ 	}
+-	async handleSchemaMismatch(collectionId, previousSchemaVersion, nextSchemaVersion, tableName, tombstoneTableName, cacheGenerationClaimId) {
++	async handleSchemaMismatch(...args) {
++		this.rowsChanged();
++		try {
++			return await this.handleSchemaMismatchWatched(...args);
++		} finally {
++			this.rowsChanged();
++		}
++	}
++	async handleSchemaMismatchWatched(collectionId, previousSchemaVersion, nextSchemaVersion, tableName, tombstoneTableName, cacheGenerationClaimId) {
+ 		if (this.schemaMismatchPolicy === `sync-absent-error`) throw new require_errors.InvalidPersistedCollectionConfigError(`Schema version mismatch for collection "${collectionId}": found ${previousSchemaVersion}, expected ${nextSchemaVersion}. Set schemaMismatchPolicy to "sync-present-reset" or "reset" to allow automatic reset.`);
+ 		const collectionTableSql = quoteIdentifier(tableName);
+ 		const tombstoneTableSql = quoteIdentifier(tombstoneTableName);
 diff --git a/dist/esm/sqlite-core-adapter.js b/dist/esm/sqlite-core-adapter.js
-index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..67553e7dcf4f4ba5aecc3a1a980e1bcf69c2455d 100644
+index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..d2148d7e6d64a4b970b688216228da5d703e18e6 100644
 --- a/dist/esm/sqlite-core-adapter.js
 +++ b/dist/esm/sqlite-core-adapter.js
-@@ -1771,7 +1771,75 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1218,7 +1218,15 @@ var SQLiteCorePersistenceAdapter = class {
+ 		if (!isValidCommittedTxAnchor(anchor)) throw new Error(`Cannot reconcile a committed transaction without a valid durable anchor`);
+ 		return this.applyCommittedTxInternal(target, tx, anchor);
+ 	}
+-	async applyCommittedTxInternal(target, tx, anchor) {
++	async applyCommittedTxInternal(...args) {
++		this.rowsChanged();
++		try {
++			return await this.applyCommittedTxInternalWatched(...args);
++		} finally {
++			this.rowsChanged();
++		}
++	}
++	async applyCommittedTxInternalWatched(target, tx, anchor) {
+ 		const access = resolvePersistedStorageTarget(target, tx.cacheGenerationClaimId);
+ 		const collectionId = access.collectionId;
+ 		tx = {
+@@ -1771,7 +1779,91 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
@@ -93,7 +177,23 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..67553e7dcf4f4ba5aecc3a1a980e1bcf
 +		if (!compiled.supported || compiled.params.length > 0) return void 0;
 +		return { jsonPath: `$.${expression.path.join(`.`)}`, sql: compiled.sql };
 +	}
++	rowsChanged() {
++		this.rowsEpoch = (this.rowsEpoch ?? 0) + 1;
++		this.valueKinds?.clear();
++	}
 +	async valueKindsOf(table, jsonPath, driver) {
++		const epoch = this.rowsEpoch ?? 0;
++		const known = this.valueKinds?.get(table)?.get(jsonPath);
++		if (known?.epoch === epoch) return known.found;
++		const found = await this.valueKindsRead(table, jsonPath, driver);
++		if ((this.rowsEpoch ?? 0) !== epoch) return found;
++		this.valueKinds ??= new Map();
++		const paths = this.valueKinds.get(table) ?? new Map();
++		paths.set(jsonPath, { epoch, found });
++		this.valueKinds.set(table, paths);
++		return found;
++	}
++	async valueKindsRead(table, jsonPath, driver) {
 +		const [found] = await driver.query(`SELECT
 +         MAX(kind = 'integer' OR kind = 'real') AS numbers,
 +         MAX(kind = 'text') AS texts,
@@ -158,3 +258,37 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..67553e7dcf4f4ba5aecc3a1a980e1bcf
  		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
  		const whereCompiled = options.where ? compileSqlExpression(options.where) : {
  			supported: false,
+@@ -1889,7 +1981,15 @@ var SQLiteCorePersistenceAdapter = class {
+        WHERE collection_id = ?
+        LIMIT 1`, [collectionId]))[0];
+ 	}
+-	async ensureCollectionReadyInternal(collectionId, cacheGenerationClaimId) {
++	async ensureCollectionReadyInternal(...args) {
++		this.rowsChanged();
++		try {
++			return await this.ensureCollectionReadyInternalWatched(...args);
++		} finally {
++			this.rowsChanged();
++		}
++	}
++	async ensureCollectionReadyInternalWatched(collectionId, cacheGenerationClaimId) {
+ 		const managedAtAdmission = cacheGenerationClaimId !== void 0 || hasCacheGenerationIdPrefix(collectionId) && (await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0] !== void 0;
+ 		let registration = await this.loadCollectionRegistration(collectionId);
+ 		if (!registration) {
+@@ -2024,7 +2124,15 @@ var SQLiteCorePersistenceAdapter = class {
+          WHERE collection_id = ${collectionIdLiteral};
+        END`);
+ 	}
+-	async handleSchemaMismatch(collectionId, previousSchemaVersion, nextSchemaVersion, tableName, tombstoneTableName, cacheGenerationClaimId) {
++	async handleSchemaMismatch(...args) {
++		this.rowsChanged();
++		try {
++			return await this.handleSchemaMismatchWatched(...args);
++		} finally {
++			this.rowsChanged();
++		}
++	}
++	async handleSchemaMismatchWatched(collectionId, previousSchemaVersion, nextSchemaVersion, tableName, tombstoneTableName, cacheGenerationClaimId) {
+ 		if (this.schemaMismatchPolicy === `sync-absent-error`) throw new InvalidPersistedCollectionConfigError(`Schema version mismatch for collection "${collectionId}": found ${previousSchemaVersion}, expected ${nextSchemaVersion}. Set schemaMismatchPolicy to "sync-present-reset" or "reset" to allow automatic reset.`);
+ 		const collectionTableSql = quoteIdentifier(tableName);
+ 		const tombstoneTableSql = quoteIdentifier(tombstoneTableName);

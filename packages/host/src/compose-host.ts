@@ -797,7 +797,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       if (signedInId === undefined || local === undefined) return;
       const chosen = yield* Effect.orElseSucceed(settings.store.snapshot(), () => undefined);
       switches.opened(chosen?.experiments ?? NO_EXPERIMENTS);
-      const waiting = yield* local.open(signedInId, agents.refused, warmFirstOpened);
+
+      const waiting = yield* local.open(signedInId, agents.refused, {
+        warm: warmFirstOpened,
+        keeps: switches.keeps,
+      });
+
       yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable]);
     });
 

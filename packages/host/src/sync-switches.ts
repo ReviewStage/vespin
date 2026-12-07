@@ -33,6 +33,7 @@ export const SWITCHED_KINDS: ReadonlySet<StoredKind["name"]> = new Set(FAMILY_OF
 
 export interface SyncSwitches {
   readonly on: (family: SyncSwitch) => boolean;
+  readonly keeps: (name: StoredKind["name"]) => boolean;
   readonly opened: (choices: ExperimentChoices) => void;
   readonly kept: (store: PoolStore) => PoolStore;
 }
@@ -41,8 +42,8 @@ export function syncSwitches(): SyncSwitches {
   let families: ReadonlySet<SyncSwitch> = new Set();
   const switched = new WeakMap<CollectionsStore, CollectionsStore>();
 
-  const keeps = (stored: StoredKind): boolean => {
-    const family = FAMILY_OF_STORED.get(stored.name);
+  const keeps = (name: StoredKind["name"]): boolean => {
+    const family = FAMILY_OF_STORED.get(name);
 
     return family === undefined || families.has(family);
   };
@@ -53,7 +54,7 @@ export function syncSwitches(): SyncSwitches {
     if (made !== undefined) return made;
 
     const kept: CollectionsStore = {
-      keep: (stored) => (keeps(stored) ? collections.keep(stored) : undefined),
+      keep: (stored) => (keeps(stored.name) ? collections.keep(stored) : undefined),
       scope: collections.scope,
     };
 
@@ -64,6 +65,7 @@ export function syncSwitches(): SyncSwitches {
 
   return {
     on: (family) => families.has(family),
+    keeps,
     opened: (choices) => {
       families = syncFamiliesOn(choices);
     },
