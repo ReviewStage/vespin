@@ -92,6 +92,20 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-ask
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Should I cut 0.25.0 now.*"
+- assertVisible: "Cut it now"
+- assertVisible: "Wait for rounding"
+- takeScreenshot: inbox-feed-chips
+- tapOn: "Cut it now"
+- assertVisible: "Send"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-chip-picked
+- tapOn: "Cut it now"
+- assertNotVisible: "Send"
 - repeat:
     times: 30
     while:
