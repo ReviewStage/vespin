@@ -381,7 +381,7 @@
         "apps/mobile/src/screens/inbox-feed.tsx",
         "packages/ui-native/src/feed-card"
       ],
-      "flows": ["inbox-feed", "inbox-feed-large", "inbox-feed-landing-focus", "sign-in"]
+      "flows": ["inbox-feed", "inbox-feed-large", "sign-in"]
     },
     {
       "paths": ["packages/ui-native/src/glass-bar.tsx"],
@@ -738,13 +738,7 @@
     },
     {
       "paths": ["apps/mobile/src/host/fixture-host.ts"],
-      "flows": [
-        "home-first-read",
-        "lists-new-above",
-        "inbox-feed",
-        "inbox-feed-landing-focus",
-        "manager-chat-new-below"
-      ]
+      "flows": ["home-first-read", "lists-new-above", "inbox-feed", "manager-chat-new-below"]
     },
     {
       "paths": [
@@ -857,7 +851,7 @@
     },
     {
       "paths": ["packages/ui-native/src/new-above.tsx"],
-      "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus", "home-first-read"]
+      "flows": ["lists-new-above", "inbox-feed", "home-first-read"]
     },
     {
       "paths": [
@@ -870,7 +864,6 @@
       "paths": ["patches/@expo__ui@"],
       "flows": [
         "lists-new-above",
-        "inbox-feed-landing-focus",
         "share-page",
         "sidebar",
         "skeleton",

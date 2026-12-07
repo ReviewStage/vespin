@@ -138,26 +138,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-manager-thread
-- tapOn:
-    id: "feed-card-composer-field"
-    below: "Merge #128 now\\?"
-    index: 0
-- inputText: "@gra"
-- extendedWaitUntil:
-    visible: "Grace Hopper"
-    timeout: 10000
-- assertVisible: "People"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: inbox-feed-mention-offered
-- tapOn:
-    text: "Grace Hopper"
-    below: "People"
-    index: 0
-- assertNotVisible: "People"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: inbox-feed-mention-picked
 - extendedWaitUntil:
     visible: "Never on screen"
     timeout: 3000

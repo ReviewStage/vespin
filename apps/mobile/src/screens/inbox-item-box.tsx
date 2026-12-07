@@ -22,23 +22,20 @@ export function InboxItemBox({
   listed,
   readerId,
   agentName,
-  inCard = false,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
   readonly agentName: string;
-  readonly inCard?: boolean | undefined;
 }) {
   const { holder, item } = listed;
-  const glanced = inCard ? { ...listed, glance: true as const } : listed;
-  const answer = useThreadAnswer(glanced, readerId);
+  const answer = useThreadAnswer(listed, readerId);
   const undelivered = useUndeliveredShown(item);
   const workspaceId = holderWorkspaceId(holder);
   const openLink = useOpenLink(workspaceId);
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
 
-  useReadOnOpen(inCard ? undefined : listed);
+  useReadOnOpen(listed);
 
   const media = useMemo(() => openAskMedia(item), [item]);
 
@@ -78,7 +75,6 @@ export function InboxItemBox({
         agentName={agentName}
         place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
         doors={doors}
-        inCard={inCard}
         replies={
           undelivered.lines.length === 0
             ? undefined

@@ -49,7 +49,6 @@ import { selectManagerChat } from "@repo/host/app-state-reads";
 import {
   ASK_GLYPH,
   chatCardPictures,
-  FEED_FOOT,
   FeedAskFoot,
   FeedCard,
   type FeedCardStanding,
@@ -59,9 +58,7 @@ import {
   FeedNotice,
   type FeedPlaceMark,
   type FeedReadFailure,
-  FeedReplyPress,
   type FeedSwipes,
-  feedFootOf,
   GLYPH,
   type MessageReminded,
   ROW_ACTION_TONE,
@@ -70,13 +67,12 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
-import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import { useShownAgent } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useRowLinkNames } from "../inbox/preview-link-names.js";
 import { useFeedViewReads } from "../inbox/use-feed-view-reads.js";
-import { useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
+import { useInboxActs } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
 import { useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
@@ -84,10 +80,7 @@ import { NotificationAskCard, useNotificationAsked } from "../notification-ask.j
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
-import { REPLY_WORDS } from "./inbox-ask.js";
-import { InboxItemBox } from "./inbox-item-box.js";
 import type { useRemind } from "./inbox-remind.js";
-import { ChatThreadBox } from "./manager-thread-screens.js";
 
 const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
@@ -163,65 +156,51 @@ function FeedDecideFoot({
   );
 }
 
-function FeedFootSlot({
-  onScreen,
+function FeedAskSlot({
   asking,
+  ask,
   readerId,
-  elsewhere = false,
   onOpenThread,
-  box,
 }: {
-  readonly onScreen: boolean;
-  readonly asking: FeedAsking | undefined;
+  readonly asking: FeedAsking;
+  readonly ask: InboxAsk;
   readonly readerId: string | undefined;
-  readonly elsewhere?: boolean | undefined;
   readonly onOpenThread: () => void;
-  readonly box: (press: ReactNode) => ReactNode;
 }) {
-  const ask = asking === undefined ? undefined : rowAsk(asking.item, readerId);
+  const { decide } = inboxActivity(asking.item, readerId);
 
-  if (asking !== undefined && ask !== undefined) {
-    const { decide } = inboxActivity(asking.item, readerId);
-
-    return decide === undefined ? (
-      <FeedAskFoot
-        words={askSummaryWords(ask)}
-        glyph={ASK_GLYPH[ask.type]}
-        act={ANSWER_IN_THREAD}
-        options={[]}
-        note={undefined}
-        onOpen={onOpenThread}
-      />
-    ) : (
-      <FeedDecideFoot
-        key={asking.item.id}
-        decide={decide}
-        asking={asking}
-        readerId={readerId}
-        onOpenThread={onOpenThread}
-      />
-    );
-  }
-
-  const press = <FeedReplyPress words={REPLY_WORDS} onPress={onOpenThread} />;
-
-  return feedFootOf({ onScreen, elsewhere }) === FEED_FOOT.BOX ? box(press) : press;
+  return decide === undefined ? (
+    <FeedAskFoot
+      words={askSummaryWords(ask)}
+      glyph={ASK_GLYPH[ask.type]}
+      act={ANSWER_IN_THREAD}
+      options={[]}
+      note={undefined}
+      onOpen={onOpenThread}
+    />
+  ) : (
+    <FeedDecideFoot
+      key={asking.item.id}
+      decide={decide}
+      asking={asking}
+      readerId={readerId}
+      onOpenThread={onOpenThread}
+    />
+  );
 }
 
-function TaskCardBox({
-  itemId,
-  agentName,
-  press,
-}: {
-  readonly itemId: string;
-  readonly agentName: string;
-  readonly press: ReactNode;
-}) {
-  const { listed, readerId } = useInboxThread(itemId);
+function askFoot(
+  asking: FeedAsking | undefined,
+  readerId: string | undefined,
+  onOpenThread: () => void,
+): (() => ReactNode) | undefined {
+  const ask = asking === undefined ? undefined : rowAsk(asking.item, readerId);
 
-  if (listed === undefined) return press;
+  if (asking === undefined || ask === undefined) return undefined;
 
-  return <InboxItemBox listed={listed} readerId={readerId} agentName={agentName} inCard />;
+  return () => (
+    <FeedAskSlot asking={asking} ask={ask} readerId={readerId} onOpenThread={onOpenThread} />
+  );
 }
 
 function rowAsk(item: InboxRow, readerId: string | undefined): InboxAsk | undefined {
@@ -413,17 +392,7 @@ function TaskThreadCard({
       latest={latest}
       onInView={doors.inView(entry.key)}
       onOpenThread={open}
-      foot={(onScreen) => (
-        <FeedFootSlot
-          onScreen={onScreen}
-          asking={entry}
-          readerId={readerId}
-          onOpenThread={open}
-          box={(press) => (
-            <TaskCardBox key={item.id} itemId={item.id} agentName={agentName} press={press} />
-          )}
-        />
-      )}
+      foot={askFoot(entry, readerId, open)}
     />
   );
 }
@@ -584,7 +553,6 @@ function ManagerThreadCard({
     askReminders.find((each) => each !== undefined);
 
   const asking = asks.findLast(({ item }) => rowAsk(item, readerId) !== undefined);
-  const elsewhere = useThreadBoxClaimed(agentId, rootId);
 
   return (
     <FeedCard
@@ -598,23 +566,7 @@ function ManagerThreadCard({
       latest={latest}
       onInView={doors.inView(entry.key)}
       onOpenThread={open}
-      foot={(onScreen) => (
-        <FeedFootSlot
-          onScreen={onScreen}
-          asking={asking}
-          readerId={readerId}
-          elsewhere={elsewhere}
-          onOpenThread={open}
-          box={() => (
-            <ChatThreadBox
-              key={rootId}
-              agentId={agentId}
-              root={rootId}
-              slack={thread.root.slackMirrored === true}
-            />
-          )}
-        />
-      )}
+      foot={askFoot(asking, readerId, open)}
     />
   );
 }

@@ -786,7 +786,7 @@ function CardFoot({ foot }: { readonly foot: (onScreen: boolean) => ReactNode })
   return <HStack modifiers={modifiers}>{foot(onScreen)}</HStack>;
 }
 
-export function FeedReplyPress({
+function FeedReplyPress({
   words,
   glyph = GLYPH.REPLY,
   asks = false,
