@@ -147,7 +147,7 @@ import {
   ConversationScrollButton,
 } from "@repo/ui/conversation";
 import { GLYPH } from "@repo/ui/icons";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import {
   type InboxThreadStripTab,
   inboxThreadTab,
@@ -2110,6 +2110,10 @@ function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="inbox-feed-cards flex min-w-0 flex-col gap-block-gap">{children}</div>;
 }
 
+function SectionBody({ children }: { children: ReactNode }): React.JSX.Element {
+  return <div className="inbox-feed-section-body pt-section-gap">{children}</div>;
+}
+
 function sectionHolding<Entry extends { readonly key: string }>(
   laidOut: FeedLaidOut<Entry>,
   key: string,
@@ -2158,6 +2162,24 @@ function InboxSections({
     onOpenChange: (open: boolean) => sections.onOpenChange(section, open),
   });
 
+  const finding = useFindOpen();
+
+  const shownIn = (
+    section: FeedSection,
+    entries: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[],
+  ) => (finding ? entries : sections.open[section] ? drawnIn(entries) : []);
+
+  const cardsIn = (
+    section: FeedSection,
+    entries: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[],
+  ) => (
+    <ReplayMask>
+      <SectionBody>
+        <FeedCards>{shownIn(section, entries).map(slot)}</FeedCards>
+      </SectionBody>
+    </ReplayMask>
+  );
+
   return (
     <CardFoldsContext.Provider value={inPlace}>
       <div className="inbox-feed-sections flex min-w-0 flex-col gap-section-gap">
@@ -2167,61 +2189,53 @@ function InboxSections({
             label={FEED_WORDS.NEEDS_YOU}
             count={waiting === 0 ? undefined : { value: waiting }}
             fold={foldOf(FEED_SECTION.NEEDS_YOU)}
-          />
+          >
+            {needsYou.length === 0 ? (
+              <SectionBody>
+                <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
+              </SectionBody>
+            ) : (
+              cardsIn(FEED_SECTION.NEEDS_YOU, needsYou)
+            )}
+          </GroupHeader>
         </ReplayUnmask>
-        {!sections.open[FEED_SECTION.NEEDS_YOU] ? null : needsYou.length === 0 ? (
-          <ReplayUnmask>
-            <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
-          </ReplayUnmask>
-        ) : (
-          <FeedCards>{drawnIn(needsYou).map(slot)}</FeedCards>
-        )}
         {fresh.length === 0 ? null : (
-          <>
-            <ReplayUnmask>
-              <GroupHeader
-                look={GROUP_LOOK.SECTION}
-                label={FEED_WORDS.NEW}
-                count={unread === 0 ? undefined : { value: unread }}
-                fold={foldOf(FEED_SECTION.NEW)}
-              />
-            </ReplayUnmask>
-            {sections.open[FEED_SECTION.NEW] ? (
-              <FeedCards>{drawnIn(fresh).map(slot)}</FeedCards>
-            ) : null}
-          </>
+          <ReplayUnmask>
+            <GroupHeader
+              look={GROUP_LOOK.SECTION}
+              label={FEED_WORDS.NEW}
+              count={unread === 0 ? undefined : { value: unread }}
+              fold={foldOf(FEED_SECTION.NEW)}
+            >
+              {cardsIn(FEED_SECTION.NEW, fresh)}
+            </GroupHeader>
+          </ReplayUnmask>
         )}
         {earlier.length === 0 ? null : (
-          <>
-            <ReplayUnmask>
-              <GroupHeader
-                look={GROUP_LOOK.SECTION}
-                label={FEED_WORDS.EARLIER}
-                count={sections.open[FEED_SECTION.EARLIER] ? undefined : { value: earlier.length }}
-                fold={foldOf(FEED_SECTION.EARLIER)}
-              />
-            </ReplayUnmask>
-            {sections.open[FEED_SECTION.EARLIER] ? (
-              <FeedCards>{drawnIn(earlier).map(slot)}</FeedCards>
-            ) : null}
-          </>
+          <ReplayUnmask>
+            <GroupHeader
+              look={GROUP_LOOK.SECTION}
+              label={FEED_WORDS.EARLIER}
+              count={sections.open[FEED_SECTION.EARLIER] ? undefined : { value: earlier.length }}
+              fold={foldOf(FEED_SECTION.EARLIER)}
+            >
+              {cardsIn(FEED_SECTION.EARLIER, earlier)}
+            </GroupHeader>
+          </ReplayUnmask>
         )}
         {laidOut.handled.length === 0 ? null : (
-          <>
-            <ReplayUnmask>
-              <GroupHeader
-                look={GROUP_LOOK.SECTION}
-                label={FEED_WORDS.HANDLED}
-                count={{ value: laidOut.handled.length }}
-                fold={foldOf(FEED_SECTION.HANDLED)}
-              />
-            </ReplayUnmask>
-            {sections.open[FEED_SECTION.HANDLED] ? (
+          <ReplayUnmask>
+            <GroupHeader
+              look={GROUP_LOOK.SECTION}
+              label={FEED_WORDS.HANDLED}
+              count={{ value: laidOut.handled.length }}
+              fold={foldOf(FEED_SECTION.HANDLED)}
+            >
               <CardFoldsContext.Provider value={handledPlace}>
-                <FeedCards>{drawnIn(laidOut.handled).map(slot)}</FeedCards>
+                {cardsIn(FEED_SECTION.HANDLED, laidOut.handled)}
               </CardFoldsContext.Provider>
-            ) : null}
-          </>
+            </GroupHeader>
+          </ReplayUnmask>
         )}
       </div>
     </CardFoldsContext.Provider>
@@ -2520,8 +2534,11 @@ function useFeedTriage({
   };
 
   const reply = (entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>) => {
-    const editor = () =>
-      cardElement(lines.current, entry.key)?.querySelector<HTMLElement>(REPLY_EDITOR) ?? undefined;
+    const editor = () => {
+      const field = cardElement(lines.current, entry.key)?.querySelector<HTMLElement>(REPLY_EDITOR);
+
+      return field?.closest("[hidden]") === null ? field : undefined;
+    };
 
     const drawnEditor = editor();
 
