@@ -72,6 +72,7 @@ import {
   chatAskOf,
   chatAsksByMessage,
   chatLineAnswer,
+  chatLineWords,
   chatThreadAsk,
   chatThreadLinesWithQuiet,
 } from "@repo/features/manager-chat-ask";
@@ -1463,6 +1464,7 @@ function ThreadMessageLine({
 
   const actions = useChatMessageActions({
     message,
+    words: chatLineWords(answer, message.text),
     react,
     onThread: onView,
     link: { kind: LINK_DESTINATION.MESSAGE, agentId: thread.agentId, messageId: message.id },

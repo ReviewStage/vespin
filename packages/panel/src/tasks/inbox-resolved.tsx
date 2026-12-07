@@ -7,18 +7,14 @@ import { COMMENT, InboxComment } from "./inbox-comment.js";
 
 export function ResolvedComment({
   closer,
-  noteId,
   at,
   now,
   place,
-  children,
 }: {
   closer: InboxCloser | undefined;
-  noteId: string | undefined;
   at: number | undefined;
   now?: number | undefined;
   place?: VirtualRowPlace | undefined;
-  children?: React.ReactNode;
 }): React.JSX.Element {
   const directory = useMemberDirectory();
   const resolver = usePerson(namedCloser(closer, directory));
@@ -32,9 +28,6 @@ export function ResolvedComment({
       said={INBOX_EVENT_WORDS.RESOLVED}
       at={at}
       now={now}
-      messageId={noteId}
-    >
-      {children}
-    </InboxComment>
+    />
   );
 }

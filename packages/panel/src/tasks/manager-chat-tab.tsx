@@ -354,8 +354,11 @@ function ManagerMessage({
   const resolve = useMessageResolve(message.id);
   const { remind, reminded, remindedAt, onRemoveReminder } = doors.reminders(message);
 
+  const words = chatLineWords(line, message.text);
+
   const actions = useChatMessageActions({
     message,
+    words,
     react: doors.react,
     onThread: thread.onOpen,
     link,
@@ -371,7 +374,7 @@ function ManagerMessage({
   const workRest = useUntilFound<HTMLDivElement>(workDrawn && !toggle.shown, toggle.onShow);
 
   return (
-    <ChatMessageBody message={{ ...message, text: chatLineWords(line, message.text) }}>
+    <ChatMessageBody message={{ ...message, text: words }}>
       {(body) => (
         <>
           <ChannelMessage
@@ -501,6 +504,7 @@ function PersonMessageRow({
 
   const actions = useChatMessageActions({
     message,
+    words: chatLineWords(line, message.text),
     react: doors.react,
     onThread: thread.onOpen,
     link: chatMessagePlace(doors, message.id),
@@ -924,7 +928,10 @@ function findRowOf(row: ChatRow): FindRow {
 
   return {
     key: row.key,
-    words: row.kind === CHAT_ROW.MESSAGE ? row.line.message.text : row.line.text,
+    words:
+      row.kind === CHAT_ROW.MESSAGE
+        ? chatLineWords(row.line, row.line.message.text)
+        : row.line.text,
   };
 }
 

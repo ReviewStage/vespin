@@ -17,6 +17,8 @@ import {
   chatThreadLines,
   chatThreadLinesWithQuiet,
   chatThreadSummaryReplies,
+  SETTLED_SAID,
+  settledWords,
 } from "./manager-chat-ask.js";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
 
@@ -181,6 +183,12 @@ describe("an agent's withdraw of its ask in a Manager's chat", () => {
           : line.kind,
       ),
     ).toEqual(["", `Withdrew this ask: ${REASON}`]);
+  });
+
+  it("sets the withdraw's words apart from a reason that opens with a list, so the list still stands", () => {
+    expect(
+      settledWords(SETTLED_SAID.WITHDREW, "- The audit log landed.\n- Nothing to merge."),
+    ).toBe("Withdrew this ask:\n\n- The audit log landed.\n- Nothing to merge.");
   });
 
   it("counts the withdraw among the thread's replies where the summary leaves its row out", () => {

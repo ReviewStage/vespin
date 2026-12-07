@@ -1,4 +1,3 @@
-import { inboxNoteSays } from "@repo/features/inbox-list-model";
 import {
   answerCopyWords,
   INBOX_MESSAGE_AUTHOR,
@@ -13,6 +12,8 @@ import {
   type ChatLineAnswer,
   chatAskQuietShown,
   chatLineWords,
+  SETTLED_SAID,
+  settledWords,
 } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
@@ -224,16 +225,23 @@ export function AskResolvedMessage({
   resolve: ChatAskResolve;
   images: InboxImageReads;
 }): React.JSX.Element {
+  const { note } = resolve;
+
+  if (note !== undefined) {
+    return (
+      <AskAnswerMessage
+        item={item}
+        message={{ ...note, text: settledWords(SETTLED_SAID.RESOLVED, note.text) }}
+        images={images}
+        onView={undefined}
+      />
+    );
+  }
+
   return (
-    <InboxPictures itemId={item.id} control={images}>
-      <div className="py-ui-4" data-message-id={resolve.id}>
-        <ResolvedComment closer={resolve.closer} noteId={resolve.note?.id} at={resolve.at}>
-          {resolve.note === undefined || !inboxNoteSays(resolve.note) ? undefined : (
-            <MessageWords itemId={item.id} message={resolve.note} images={images} />
-          )}
-        </ResolvedComment>
-      </div>
-    </InboxPictures>
+    <div className="py-ui-4" data-message-id={resolve.id}>
+      <ResolvedComment closer={resolve.closer} at={resolve.at} />
+    </div>
   );
 }
 

@@ -483,6 +483,7 @@ export type TranscriptItem = {
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.SAID;
       readonly words: string;
+      readonly typed?: string | undefined;
       readonly pictures?: readonly SaidPicture[] | undefined;
       readonly wordPictures?: ReadonlyMap<string, SaidPicture> | undefined;
       readonly files?: readonly SaidFile[] | undefined;
@@ -2772,6 +2773,7 @@ function chatLineItems(
     ...base,
     kind: TRANSCRIPT_ITEM.SAID,
     words: text,
+    typed: message.text,
     at: message.createdAt,
     stamp: undefined,
     joinsAbove: false,

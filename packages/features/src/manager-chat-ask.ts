@@ -7,6 +7,7 @@ import {
   type InboxEventNames,
   type InboxKnownAsk,
   type InboxThreadEventShown,
+  type InboxThreadEventsAfter,
   inboxCloseNotes,
   inboxEventShown,
   inboxThreadEvents,
@@ -75,6 +76,8 @@ const CLOSED_WORDS = {
 const CLOSED_BY_REASON: ReadonlyMap<string, string> = new Map(Object.entries(CLOSED_WORDS));
 
 const WITHDREW_ASK = "withdrew this ask";
+
+const OPENS_BLOCK = /^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>|```|~~~|\|)/u;
 
 export interface ChatAskQuietShown {
   readonly key: string;
@@ -467,7 +470,9 @@ export interface ChatAnswerShown {
 }
 
 export function settledWords(said: SettledSaid, words: string): string {
-  return words.trim() === "" ? said : `${said}: ${words}`;
+  if (words.trim() === "") return said;
+
+  return OPENS_BLOCK.test(words) ? `${said}:\n\n${words}` : `${said}: ${words}`;
 }
 
 function lineSettled(line: ChatLineAnswer): SettledSaid | undefined {
@@ -482,13 +487,17 @@ export function chatLineWords(line: ChatLineAnswer, words: string): string {
   return said === undefined ? words : settledWords(said, words);
 }
 
-export function inboxNoteSaid(item: InboxItem): ReadonlyMap<string, SettledSaid> {
-  const events = inboxThreadEvents(item, item.thread ?? []);
-
+export function inboxEventNoteSaid(
+  events: InboxThreadEventsAfter,
+): ReadonlyMap<string, SettledSaid> {
   return new Map([
     ...[...inboxCloseNotes(events)].map((id) => [id, SETTLED_SAID.RESOLVED] as const),
     ...[...inboxWithdrawNotes(events)].map((id) => [id, SETTLED_SAID.WITHDREW] as const),
   ]);
+}
+
+export function inboxNoteSaid(item: InboxItem): ReadonlyMap<string, SettledSaid> {
+  return inboxEventNoteSaid(inboxThreadEvents(item, item.thread ?? []));
 }
 
 export function chatAnswerShown(

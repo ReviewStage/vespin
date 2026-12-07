@@ -1892,7 +1892,7 @@ export function inboxWithdrawNotes(events: InboxThreadEventsAfter): ReadonlySet<
 }
 
 export function inboxEventStands(line: InboxThreadEventLine): boolean {
-  return line.kind !== INBOX_THREAD_EVENT.WITHDRAWN || line.note === undefined;
+  return line.kind === INBOX_THREAD_EVENT.REPLACED || line.note === undefined;
 }
 
 export interface InboxThreadEventShown {
@@ -1968,9 +1968,7 @@ export function inboxThreadEventsShown(
   const shown = new Map<number, readonly InboxThreadEventShown[]>();
 
   for (const [after, lines] of inboxThreadEvents(item, item.thread ?? [])) {
-    const standing = lines.filter(
-      (line) => line.kind === INBOX_THREAD_EVENT.REPLACED || line.note === undefined,
-    );
+    const standing = lines.filter(inboxEventStands);
 
     if (standing.length > 0)
       shown.set(
