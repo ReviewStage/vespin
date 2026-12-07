@@ -1,6 +1,7 @@
 import { type AgentOriginLiveAnswer, agentOriginOfLive } from "@repo/features/agent-origin-live";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { type AgentOrigin, agentOriginSchema } from "@repo/features/agent-wire";
+import { refusedFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { Effect, Option, Schema, type Scope } from "effect";
 import { type AppAgentOrigins, NO_AGENT_ORIGINS } from "./app-state.js";
@@ -50,7 +51,7 @@ function followOrigin(
     publish: (rows, cause) =>
       Effect.sync(() => {
         if (rows === undefined && denied) {
-          return answers.refused(cause);
+          return answers.refused(refusedFacts(AGENT_CALL_FAILURE.NOT_FOUND, cause));
         }
 
         const origin = rows === undefined ? undefined : agentOriginOfLive(rows);

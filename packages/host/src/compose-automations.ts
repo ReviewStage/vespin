@@ -33,6 +33,7 @@ import {
   automationRunSummarySchema,
   automationWorkspaceRunSchema,
 } from "@repo/features/automation-wire";
+import { refusedFacts } from "@repo/features/failure-facts";
 import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   declaredWrite,
@@ -148,6 +149,8 @@ type Asked = <Answer>(
 ) => Effect.Effect<Answer | typeof UNANSWERED>;
 
 const UNANSWERED = { failure: AUTOMATION_CALL_FAILURE.UNANSWERED } as const;
+
+const AUTOMATION_GONE = refusedFacts(AUTOMATION_CALL_FAILURE.NOT_FOUND, undefined);
 
 const KEPT_RUN_HISTORIES = 20;
 
@@ -511,11 +514,11 @@ function automationFollows(
                 for (const [workspaceId, held] of workspaceRunsHeld) {
                   if (held.rows()?.some((run) => run.automation.id === automationId) === true) {
                     workspaceWindows.delete(workspaceId);
-                    held.refused();
+                    held.refused(AUTOMATION_GONE);
                   }
                 }
 
-                answers.refused();
+                answers.refused(AUTOMATION_GONE);
               },
               onTxWait: wait.onTxWait,
             }),
@@ -527,7 +530,8 @@ function automationFollows(
       const wait = handing(waits[AUTOMATION_FOLLOW.WORKSPACE_RUNS], workspaceId);
 
       const draw = (runs: readonly AutomationWorkspaceRun[]) => {
-        if (runs.some((run) => refusedHere.has(run.automation.id))) return answers.refused();
+        if (runs.some((run) => refusedHere.has(run.automation.id)))
+          return answers.refused(AUTOMATION_GONE);
 
         const drawn = answers.rows();
 
@@ -583,7 +587,7 @@ function automationFollows(
               unanswered: answers.unanswered,
               gone: () => {
                 workspaceWindows.delete(workspaceId);
-                answers.refused();
+                answers.refused(AUTOMATION_GONE);
               },
               onTxWait: wait.onTxWait,
             }),

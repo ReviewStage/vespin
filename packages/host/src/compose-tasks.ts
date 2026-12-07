@@ -26,7 +26,7 @@ import {
   TASK_BROWSER_TABS_READ,
 } from "@repo/features/browser-tabs-live";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
-import { sameFailureFacts } from "@repo/features/failure-facts";
+import { type FailureFacts, refusedFacts, sameFailureFacts } from "@repo/features/failure-facts";
 import {
   type GitHubRepositoriesAnswer,
   githubRepositoriesAnswerSchema,
@@ -382,10 +382,27 @@ const OPENED_EARLIER: StartOpened = { asked: -1, drawn: true, before: undefined 
 interface LiveUnsealed {
   readonly failure: string;
   readonly gone: boolean;
+  readonly cause?: FailureFacts;
 }
 
-function unsealed(sealed: unknown): sealed is { readonly failure: string } {
+function unsealed(
+  sealed: unknown,
+): sealed is { readonly failure: string; readonly cause?: FailureFacts } {
   return Predicate.isObjectOrArray(sealed) && "failure" in sealed;
+}
+
+function liveUnsealed(sealed: {
+  readonly failure: string;
+  readonly cause?: FailureFacts;
+}): LiveUnsealed {
+  const gone =
+    sealed.failure === TASK_CALL_FAILURE.NOT_FOUND || sealed.failure === LIVE_SIGNED_OUT.failure;
+
+  return {
+    failure: sealed.failure,
+    gone,
+    ...(sealed.cause === undefined ? undefined : { cause: sealed.cause }),
+  };
 }
 
 export type TasksClient = Pick<
@@ -754,14 +771,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     Effect.map(
       served(client.liveRead(read, params, poll ? { after } : undefined)),
       (sealed): LiveReadAnswer<Read> | LiveUnsealed =>
-        unsealed(sealed)
-          ? {
-              failure: sealed.failure,
-              gone:
-                sealed.failure === TASK_CALL_FAILURE.NOT_FOUND ||
-                sealed.failure === LIVE_SIGNED_OUT.failure,
-            }
-          : sealed,
+        unsealed(sealed) ? liveUnsealed(sealed) : sealed,
     );
 
   const idleView = (): ListedTasksView => ({ ...IDLE_TASKS_VIEW, ...NO_TASK_LIST });
@@ -989,14 +999,14 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     const seal = (poll: boolean, after?: string) =>
       gate() && userId !== undefined
         ? sealedLive(TASK_HISTORY_READ, { id: taskId, userId }, poll, after)
-        : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true });
+        : Effect.succeed<LiveUnsealed>({ ...LIVE_SIGNED_OUT, gone: true });
 
     const attempt = Effect.gen(function* () {
       const first = yield* firstRead(seal(false));
 
       if ("failure" in first && first.failure === TASK_CALL_FAILURE.NOT_FOUND) {
         historiesAnswered.delete(taskId);
-        answers.refused();
+        answers.refused(refusedFacts(first.failure, first.cause));
 
         if (keptVersions !== undefined) yield* keptVersions.forget(taskId);
 
@@ -1004,7 +1014,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       }
 
       if ("failure" in first) {
-        answers.unanswered();
+        answers.unanswered(first.cause);
 
         return first.gone !== true;
       }
@@ -1129,11 +1139,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             )
           : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
       decode: (rows) => Option.map(decodePages(rows), pagesOfLiveRows),
-      publish: (pages) =>
+      publish: (pages, cause) =>
         Effect.sync(() => {
           if (pages !== undefined) return answers.answered(pages);
 
-          return refused ? answers.refused() : answers.unanswered();
+          return refused
+            ? answers.refused(refusedFacts(TASK_CALL_FAILURE.NOT_FOUND, cause))
+            : answers.unanswered(cause);
         }),
     });
   }

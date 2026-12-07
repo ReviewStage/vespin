@@ -190,7 +190,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   opensUnanswered: number;
   pageLives: Record<string, PolledLive<"pages", typeof NOT_FOUND_LIVE>>;
   browserTabLives: Record<string, PolledLive<"tabs", typeof NOT_FOUND_LIVE>>;
-  historyLives: Record<string, PolledLive<"revisions", typeof NOT_FOUND_LIVE>>;
+  historyLives: Record<string, PolledLive<"revisions", HistoryRefusal>>;
   files: Record<string, TaskFileAnswer>;
   folders: Record<string, TaskTreeAnswer>;
   skills: Record<string, TaskSkillsAnswer>;
@@ -323,6 +323,10 @@ export type RecordPart = "description" | "pages" | "calls" | "code";
 type CommentPart = "threads" | "entries" | "files";
 
 export const NOT_FOUND_LIVE = { failure: TASK_CALL_FAILURE.NOT_FOUND } as const;
+
+export type HistoryRefusal =
+  | typeof NOT_FOUND_LIVE
+  | { readonly failure: typeof TASK_CALL_FAILURE.UNANSWERED; readonly cause: FailureFacts };
 
 const UNANSWERED_LIVE = { failure: TASK_CALL_FAILURE.UNANSWERED } as const;
 
