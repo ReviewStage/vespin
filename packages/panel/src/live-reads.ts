@@ -271,6 +271,8 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
       agentId: String(agentId),
       root: String(root),
     }),
+  [LIVE_READ.MANAGER_CHAT_PINS]: ([agentId = ""]) =>
+    askAct(ACT_KIND.AGENTS_MANAGER_CHAT_PINS_FOLLOW, { agentId: String(agentId) }),
   [LIVE_READ.MANAGER_THREADS]: () => askAct(ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW),
   [LIVE_READ.INSTALLED_SKILLS]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.INSTALLED_SKILLS_FOLLOW, { workspaceId: String(workspaceId) }),
@@ -401,6 +403,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.HISTORY,
   LIVE_READ.MANAGER_CHAT,
   LIVE_READ.MANAGER_CHAT_THREAD,
+  LIVE_READ.MANAGER_CHAT_PINS,
   LIVE_READ.MANAGER_THREADS,
   LIVE_READ.INSTALLED_SKILLS,
   LIVE_READ.INTEGRATIONS,
@@ -823,6 +826,12 @@ export const managerChatQuery = (agentId: string | undefined) =>
 
 export const managerChatThreadQuery = (agentId: string, root: string | undefined) =>
   liveReadQuery(LIVE_READ.MANAGER_CHAT_THREAD, root === undefined ? undefined : [agentId, root]);
+
+export const managerChatPinsQuery = (agentId: string) =>
+  liveReadQuery(LIVE_READ.MANAGER_CHAT_PINS, [agentId]);
+
+export const managerChatPinsRetryMutation = () =>
+  actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_PINS_RETRY);
 
 export const pagesQuery = (place: PagePlace | undefined) =>
   liveReadQuery(

@@ -202,6 +202,14 @@ export const CHAT_PIN_WORDS = {
   UNPIN_REFUSED: "Could not unpin the message.",
 } as const;
 
+export const CHAT_PINS_TAB_WORDS = {
+  TAB: "Pinned",
+  EMPTY_TITLE: "No pinned messages",
+  EMPTY: "Pin a message from its menu to keep it here for everyone who opens this Manager.",
+  THREAD: "Thread",
+  REPLY: "Reply in a thread",
+} as const;
+
 export function chatPinnedWords(message: {
   readonly pinnedAt?: number | null | undefined;
   readonly pinnedByName?: string | null | undefined;

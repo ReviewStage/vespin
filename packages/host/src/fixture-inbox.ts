@@ -205,6 +205,7 @@ import {
   type AppInboxTask,
   type AppInboxTaskHolding,
   type AppManagerChat,
+  type AppManagerChatPins,
   type AppManagerChatThreads,
   type AppStateSnapshot,
   type AppTranscript,
@@ -2995,7 +2996,20 @@ let managerChatPresses: readonly ManagerChatReactionPress[] = [];
 
 let managerChatEdits: readonly ManagerChatEditPress[] = [];
 
-let managerChatPins: readonly ManagerChatPinPress[] = [];
+let managerChatPins: readonly ManagerChatPinPress[] = [
+  {
+    messageId: MANAGER_THREAD_ROOT,
+    pinned: true,
+    pinnedAt: MANAGER_STARTED + 20 * MINUTE,
+    pinnedByName: GRACE.name,
+  },
+  {
+    messageId: "c81f0b37",
+    pinned: true,
+    pinnedAt: MANAGER_STARTED + 40 * MINUTE,
+    pinnedByName: ADA.name,
+  },
+];
 
 const managerInstructions = new Map<string, string>();
 
@@ -3009,6 +3023,14 @@ function reactedManagerThreads(): ManagerThreadsPageView {
   return threadsWithMessages(MANAGER_THREADS, AGENT.MANAGER, (messages) =>
     managerChatPins.reduce(withPinPress, managerChatPresses.reduce(withReactionPress, messages)),
   );
+}
+
+function pinnedManagerChat(): AppManagerChatPins {
+  const pinned = reactedManagerChat().messages.filter(isChatPinned);
+
+  return {
+    messages: [...pinned].sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0)),
+  };
 }
 
 function reactedManagerChat(): AppManagerChat {
@@ -3633,6 +3655,10 @@ export function inboxAppState(
                   : reactedManagerChat(),
       },
       [AGENT.CHIEF_OF_STAFF]: { rows: CHIEF_OF_STAFF_CHAT },
+    },
+    [LIVE_READ.MANAGER_CHAT_PINS]: {
+      ...state[LIVE_READ.MANAGER_CHAT_PINS],
+      [AGENT.MANAGER]: { rows: pinnedManagerChat() },
     },
     [LIVE_READ.MANAGER_THREADS]: {
       [ADA.userId]: {

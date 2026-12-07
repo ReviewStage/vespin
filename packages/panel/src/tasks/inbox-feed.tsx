@@ -614,7 +614,7 @@ function holderEntity(holder: InboxAnyHolder, agentId: string): Entity {
     : { kind: ENTITY_KIND.PLAN, taskId: task.id };
 }
 
-function listedSubject(
+export function listedSubject(
   agent: ListedAgent,
   models: AgentsControl["models"],
   readerId: string | undefined,

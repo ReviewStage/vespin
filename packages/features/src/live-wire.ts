@@ -160,6 +160,7 @@ export const LIVE_READ = {
   HISTORY: "taskHistory",
   MANAGER_CHAT: "managerChat",
   MANAGER_CHAT_THREAD: "managerChatThread",
+  MANAGER_CHAT_PINS: "managerChatPins",
   MANAGER_THREADS: "managerThreads",
   BROWSER_TABS: "browserTabs",
   REPOSITORY_LISTS: "repositoryLists",
