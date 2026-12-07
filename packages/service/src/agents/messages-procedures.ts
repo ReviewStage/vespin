@@ -301,7 +301,7 @@ const chatIdHeldByNoOther = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
   yield* ownRowOfClientId(
     hostedStoreOrUnavailable(readQueuedSendKeyHolder(agentId, id)),
-    (queued) => queued.userId === userId,
+    (queued) => queued.userId === userId && queued.chatId === id,
   );
 });
 
@@ -455,6 +455,10 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           { ...words, chat },
           retry === true,
         );
+
+        if (id !== undefined && outcome !== STEER_OUTCOME.SENT) {
+          yield* chatIdHeldByNoOther(context.userId, agent.id, id);
+        }
 
         const messageId = yield* chatMessageIdOf(context.userId, agent.id, words.clientKey, {
           outcome,
