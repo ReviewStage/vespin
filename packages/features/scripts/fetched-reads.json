@@ -1,0 +1,272 @@
+{
+  "due": {
+    "messages": "2027-02-21",
+    "transcripts": "2027-02-21",
+    "tasks": "2027-02-21",
+    "automations": "2027-03-07",
+    "workspace": "2027-03-07",
+    "pullRequests": "2027-03-14"
+  },
+  "reads": {
+    "accountPreferences": {
+      "family": "workspace",
+      "state": "snapshot"
+    },
+    "agentBrowserTabs": {
+      "family": "transcripts",
+      "state": "snapshot"
+    },
+    "agentFollowers": {
+      "family": "transcripts",
+      "state": "snapshot"
+    },
+    "agentInbox": {
+      "family": "messages",
+      "state": "snapshot"
+    },
+    "agentOrigin": {
+      "family": "transcripts",
+      "state": "snapshot"
+    },
+    "agentOrigins": {
+      "family": "transcripts",
+      "state": "fetched"
+    },
+    "agentPages": {
+      "family": "transcripts",
+      "state": "snapshot"
+    },
+    "agentTranscript": {
+      "family": "transcripts",
+      "state": "cursor"
+    },
+    "allowedCommands": {
+      "family": "workspace",
+      "state": "fetched"
+    },
+    "automationRuns": {
+      "family": "automations",
+      "state": "snapshot"
+    },
+    "automationWorkspaceRuns": {
+      "family": "automations",
+      "state": "snapshot"
+    },
+    "automations": {
+      "family": "automations",
+      "state": "snapshot"
+    },
+    "browserTabs": {
+      "family": "transcripts",
+      "state": "fetched"
+    },
+    "heldTask": {
+      "family": "tasks",
+      "state": "fetched"
+    },
+    "holderInbox": {
+      "family": "messages",
+      "state": "fetched"
+    },
+    "hosts": {
+      "family": "workspace",
+      "state": "delta"
+    },
+    "inbox": {
+      "family": "messages",
+      "state": "snapshot"
+    },
+    "inboxItems": {
+      "family": "messages",
+      "state": "delta"
+    },
+    "inboxOlder": {
+      "family": "messages",
+      "state": "snapshot"
+    },
+    "inboxThread": {
+      "family": "messages",
+      "state": "snapshot"
+    },
+    "inboxThreadOlder": {
+      "family": "messages",
+      "state": "fetched"
+    },
+    "installedSkillContent": {
+      "family": "automations",
+      "state": "fetched"
+    },
+    "installedSkills": {
+      "family": "automations",
+      "state": "snapshot"
+    },
+    "integrationStatuses": {
+      "family": "workspace",
+      "state": "snapshot"
+    },
+    "macCommands": {
+      "family": "transcripts",
+      "state": "snapshot"
+    },
+    "machineAsks": {
+      "family": "transcripts",
+      "state": "snapshot"
+    },
+    "machines": {
+      "family": "workspace",
+      "state": "delta"
+    },
+    "managerChat": {
+      "family": "messages",
+      "state": "snapshot"
+    },
+    "managerChatThread": {
+      "family": "messages",
+      "state": "snapshot"
+    },
+    "managerThreads": {
+      "family": "messages",
+      "state": "snapshot"
+    },
+    "mcpClients": {
+      "family": "workspace",
+      "state": "fetched"
+    },
+    "pages": {
+      "family": "tasks",
+      "state": "fetched"
+    },
+    "personMachines": {
+      "family": "tasks",
+      "state": "fetched"
+    },
+    "personPage": {
+      "family": "tasks",
+      "state": "snapshot"
+    },
+    "pullRequestChapters": {
+      "family": "pullRequests",
+      "state": "snapshot"
+    },
+    "replyButtons": {
+      "family": "messages",
+      "state": "fetched"
+    },
+    "repositoryPullRequestChapters": {
+      "family": "pullRequests",
+      "state": "snapshot"
+    },
+    "repositoryPullRequestMoved": {
+      "family": "pullRequests",
+      "state": "snapshot"
+    },
+    "shownAgents": {
+      "family": "tasks",
+      "state": "fetched"
+    },
+    "sidebar": {
+      "family": "tasks",
+      "state": "snapshot"
+    },
+    "taskBrowserTabs": {
+      "family": "transcripts",
+      "state": "snapshot"
+    },
+    "taskComments": {
+      "family": "tasks",
+      "state": "delta"
+    },
+    "taskHistory": {
+      "family": "tasks",
+      "state": "snapshot"
+    },
+    "taskInbox": {
+      "family": "messages",
+      "state": "delta"
+    },
+    "taskPage": {
+      "family": "tasks",
+      "state": "snapshot"
+    },
+    "taskPages": {
+      "family": "tasks",
+      "state": "snapshot"
+    },
+    "taskRecord": {
+      "family": "tasks",
+      "state": "snapshot"
+    },
+    "taskRelations": {
+      "family": "tasks",
+      "state": "snapshot"
+    },
+    "taskRows": {
+      "family": "tasks",
+      "state": "snapshot"
+    },
+    "tasks": {
+      "family": "tasks",
+      "state": "delta"
+    },
+    "transcripts": {
+      "family": "transcripts",
+      "state": "fetched"
+    },
+    "viewChoices": {
+      "family": "tasks",
+      "state": "snapshot"
+    },
+    "workspaceBilling": {
+      "family": "workspace",
+      "state": "fetched"
+    },
+    "workspaceBillingUsage": {
+      "family": "workspace",
+      "state": "fetched"
+    },
+    "workspaceEnvironment": {
+      "family": "workspace",
+      "state": "snapshot"
+    },
+    "workspaceIntegrations": {
+      "family": "workspace",
+      "state": "snapshot"
+    },
+    "workspaceInvitations": {
+      "family": "workspace",
+      "state": "snapshot"
+    },
+    "workspaceMembers": {
+      "family": "workspace",
+      "state": "delta"
+    },
+    "workspaceMemories": {
+      "family": "automations",
+      "state": "snapshot"
+    },
+    "workspacePhotos": {
+      "family": "workspace",
+      "state": "fetched"
+    },
+    "workspaceSandboxMoved": {
+      "family": "workspace",
+      "state": "snapshot"
+    },
+    "workspaceSandboxSetup": {
+      "family": "workspace",
+      "state": "fetched"
+    },
+    "workspaceSandboxSize": {
+      "family": "workspace",
+      "state": "fetched"
+    },
+    "workspaceTools": {
+      "family": "automations",
+      "state": "fetched"
+    },
+    "workspaces": {
+      "family": "workspace",
+      "state": "snapshot"
+    }
+  }
+}

@@ -140,6 +140,11 @@ if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ -n "${GITHUB_SHA:-}" ] && [ -z "${STR
 fi
 pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/strict-read-sets.ts --check
 
+if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ -n "${GITHUB_SHA:-}" ] && [ -z "${FETCHED_READS_BASE:-}" ]; then
+  export FETCHED_READS_BASE="$GITHUB_SHA^1"
+fi
+pnpm --dir "$APP_REPO_ROOT/packages/features" exec tsx scripts/fetched-reads.ts
+
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/loopback-page.ts --check
 
 pnpm --dir "$APP_REPO_ROOT/packages/ui" exec tsx scripts/boot-frame.ts --check

@@ -26,6 +26,7 @@ import { isOutsideUiNative, NATIVE_PRESS_GUARD_RULE } from "./shared/native-pres
 import { isNativeStyleSource, NATIVE_SIZE_GUARD_RULE } from "./shared/native-size-guard.ts";
 import { namesObjectKeys, OBJECT_KEYS_GUARD_RULE } from "./shared/object-keys-guard.ts";
 import { OPEN_PAGE_GUARD_RULE } from "./shared/open-page-guard.ts";
+import { isOverlayWatched, OVERLAY_GUARD_RULE } from "./shared/overlay-guard.ts";
 import { namesEllipsisPlaceholder, PLACEHOLDER_GUARD_RULE } from "./shared/placeholder-guard.ts";
 import {
   configWeakensGuard,
@@ -310,6 +311,13 @@ const GUARDS = [
     watches: (absolute: string) => isWatchedSource(path.relative(REPOSITORY_ROOT, absolute)),
     remedy:
       "Send the write through `useMutation(actMutation(…))` or `pressMutation` (packages/panel/src/act-mutations.ts) and draw its `variables` while it is pending",
+  },
+  {
+    rule: OVERLAY_GUARD_RULE,
+    sources: TYPESCRIPT_SOURCE,
+    watches: (absolute: string) => isOverlayWatched(path.relative(REPOSITORY_ROOT, absolute)),
+    remedy:
+      "Write through a `WriteDeclaration` (packages/sync/src/entity-pool.ts) or lay the overlay with `layOverlay` (packages/sync/src/overlay.ts)",
   },
   {
     rule: RETIRED_GUARD_RULE,
