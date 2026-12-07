@@ -12,6 +12,7 @@ import { createLiveQueryCollection, eq, isNull } from "@tanstack/db";
 import { Duration, Effect, Exit, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppPoolRows } from "./app-state.js";
+import type { ThreadKey } from "./message-marks.js";
 import { PIN } from "./message-pins.js";
 import {
   MESSAGE,
@@ -19,7 +20,6 @@ import {
   type MessagesSeal,
   messagesPool,
   type PooledMessage,
-  type ThreadKey,
 } from "./messages-pool.js";
 import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { heldPoolRows } from "./pool-rows-read.js";
@@ -126,13 +126,18 @@ function scripted(file: string, key?: ThreadKey) {
       MessagesAnswer | { readonly failure: string; readonly gone: true }
     >();
 
+    const pageAsked = yield* Queue.unbounded<MessagesSeal>();
+    const pages = yield* Queue.unbounded<MessagesAnswer>();
     const scope = yield* Scope.make();
 
     const messages = yield* Scope.provide(scope)(
       messagesPool({
         pool: opened.pool,
         on: () => true,
-        seal: (seal) => Effect.andThen(Queue.offer(asked, seal), Queue.take(waiting)),
+        seal: (seal) =>
+          seal.before === undefined
+            ? Effect.andThen(Queue.offer(asked, seal), Queue.take(waiting))
+            : Effect.andThen(Queue.offer(pageAsked, seal), Queue.take(pages)),
       }),
     );
 
@@ -154,7 +159,12 @@ function scripted(file: string, key?: ThreadKey) {
 
     const refused = Queue.offer(waiting, { failure: "not-found", gone: true });
 
-    return { pool: opened.pool, messages, answered, said, sealed, refused, close };
+    const paged = (answer: Said) =>
+      Effect.flatMap(Queue.take(pageAsked), (seal) =>
+        Effect.as(Queue.offer(pages, answerOf(answer)), seal),
+      );
+
+    return { pool: opened.pool, messages, answered, said, sealed, refused, paged, close };
   });
 }
 
@@ -240,7 +250,7 @@ it.effect(
       const file = join(yield* folder, "pool.sqlite");
       const root = message("root", 1);
       const other = message("other", 2);
-      const reply = message("reply", 3, { threadRoot: "chat-other" });
+      const reply = message("reply", 3, { threadRoot: "chat-root" });
       const deleted = message("deleted", 4);
 
       const follow = yield* scripted(file, TOP);
@@ -252,7 +262,7 @@ it.effect(
 
       assert.deepEqual(afterDelta.map(({ id, threadRoot }) => [id, threadRoot]).sort(), [
         ["other", null],
-        ["reply", "chat-other"],
+        ["reply", "chat-root"],
         ["root", null],
       ]);
 
@@ -381,6 +391,85 @@ it.effect(
 
       yield* reopened.messages.forget;
       assert.deepEqual(yield* drawnAt(root.id, (ids) => ids.length === 0), []);
+      yield* reopened.close;
+    }),
+);
+
+it.effect(
+  "a whole answer that skips past what an item kept leaves a gap its draw stops at, pages across it are fetched ahead until it closes, and the item keeps its newest 50 once no draw holds it",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* folder, "pool.sqlite");
+      const ITEM: ThreadKey = { kind: THREAD_KEY.ITEM, itemId: "item-a" };
+      const item = { itemId: "item-a", agentId: null };
+      const older = Array.from({ length: 10 }, (_, at) => message(`m-${at + 1}`, at + 1, item));
+      const seeded = yield* scripted(file, ITEM);
+      yield* seeded.answered({ rows: older, next: "10" });
+      yield* seeded.sealed;
+      yield* seeded.close;
+
+      const reopened = yield* scripted(file);
+      const told = yield* Queue.unbounded<AppPoolRows>();
+
+      const reads = yield* heldPoolRows({
+        pool: reopened.pool,
+        messages: reopened.messages,
+        gate: () => true,
+        tell: (held) => void Queue.offerUnsafe(told, held),
+      });
+
+      const drawn = (
+        settled: (ids: readonly string[]) => boolean,
+      ): Effect.Effect<readonly string[]> =>
+        Effect.flatMap(Queue.take(told), (held) => {
+          // SAFETY: what a message index draws is that kind's rows.
+          const rows = held[POOL_KIND.MESSAGE]?.[POOL_INDEX.ITEM]?.["item-a"]?.rows as
+            | readonly PooledMessage[]
+            | undefined;
+
+          const ids = rows?.map(({ id }) => id);
+
+          return ids !== undefined && settled(ids) ? Effect.succeed(ids) : drawn(settled);
+        });
+
+      const holdScope = yield* Scope.make();
+
+      yield* Scope.provide(holdScope)(
+        reads.hold({ kind: POOL_KIND.MESSAGE, index: POOL_INDEX.ITEM, value: "item-a" }),
+      );
+
+      const newest = Array.from({ length: 51 }, (_, at) =>
+        message(`m-${at + 100}`, at + 100, item),
+      );
+
+      assert.equal(
+        (yield* reopened.answered({
+          rows: [message("m-1", 1, item), ...newest],
+          next: "20",
+        })).sync,
+        "10",
+      );
+
+      const cut = yield* drawn((ids) => ids.includes("m-150"));
+      assert.equal(cut.length, 52);
+      assert.ok(cut.includes("m-1") && !cut.includes("m-10"));
+
+      const paged = (from: number, length: number) =>
+        Array.from({ length }, (_, at) => message(`m-${at + from}`, at + from, item));
+
+      const page = yield* reopened.paged({ rows: paged(49, 51), next: "20" });
+      assert.deepEqual([page.before, page.sync], ["100", undefined]);
+      const next = yield* reopened.paged({ rows: [...older, ...paged(11, 38)], next: "20" });
+      assert.equal(next.before, "49");
+      assert.equal((yield* drawn((ids) => ids.length === 150)).length, 150);
+
+      yield* Scope.close(holdScope, Exit.void);
+      const kept = yield* rowsOf(yield* reopened.pool.collection(MESSAGE), ITEM);
+
+      assert.deepEqual(
+        kept.map(({ seq }) => seq).toSorted((one, other) => one - other),
+        [1, ...Array.from({ length: 50 }, (_, at) => at + 101)],
+      );
       yield* reopened.close;
     }),
 );

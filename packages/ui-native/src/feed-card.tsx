@@ -2,6 +2,7 @@ import { Button, Divider, HStack, List, Overlay, Spacer, VStack } from "@expo/ui
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityAddTraits,
+  accessibilityElement,
   accessibilityHidden,
   accessibilityHint,
   accessibilityLabel,
@@ -71,6 +72,7 @@ import {
   GLYPH_GAP,
   LAYOUT_SIZE,
   MARK_SIZE,
+  PRESS_SIZE,
   READING_WIDTH,
   ROW_INSET,
   SPACE,
@@ -421,21 +423,61 @@ function PlaceMark({ mark }: { readonly mark: FeedPlaceMark }) {
   return <AgentTile face={mark.face} harness={mark.harness} size={size} />;
 }
 
+export interface FeedCardStanding {
+  readonly status: TaskStatus;
+  readonly label: string;
+  readonly settled?: string | undefined;
+  readonly onPress?: (() => void) | undefined;
+}
+
+function FeedRing({ standing }: { readonly standing: FeedCardStanding }) {
+  const pressArea = [
+    frame({ width: PRESS_SIZE, height: PRESS_SIZE }),
+    SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+  ];
+
+  const mark = (
+    <HStack modifiers={pressArea}>
+      <TaskStatusMark status={standing.status} />
+    </HStack>
+  );
+
+  if (standing.onPress === undefined) {
+    return (
+      <HStack modifiers={[accessibilityElement("ignore"), accessibilityLabel(standing.label)]}>
+        {mark}
+      </HStack>
+    );
+  }
+
+  return (
+    <Button
+      onPress={standing.onPress}
+      modifiers={[buttonStyle("plain"), accessibilityLabel(standing.label)]}
+    >
+      {mark}
+    </Button>
+  );
+}
+
 function FeedContext({
   place,
   mark,
   need,
   failed,
+  settled,
 }: {
   readonly place?: string | undefined;
   readonly mark?: FeedPlaceMark | undefined;
   readonly need?: string | undefined;
   readonly failed?: string | undefined;
+  readonly settled?: string | undefined;
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
   const muted = [font({ textStyle: TYPE_ROLE.INBOX_CONTEXT }), foregroundStyle(colors.TEXT_MUTED)];
   const said = failed ?? need;
+  const lead = said ?? settled;
 
   return (
     <HStack spacing={GLYPH_GAP.REGULAR}>
@@ -452,9 +494,12 @@ function FeedContext({
           {said}
         </Text>
       )}
+      {said !== undefined || settled === undefined ? null : (
+        <Text modifiers={[...muted, lineLimit(1), fixedSize()]}>{settled}</Text>
+      )}
       {place === undefined ? null : (
         <HStack spacing={GLYPH_GAP.REGULAR}>
-          {said === undefined ? null : (
+          {lead === undefined ? null : (
             <Text modifiers={[...muted, accessibilityHidden()]}>{CONTEXT_PART}</Text>
           )}
           {mark === undefined ? null : <PlaceMark mark={mark} />}
@@ -476,6 +521,7 @@ function FeedSummary({
   preview,
   heard,
   onOpen,
+  ring,
   foot,
   viewed,
 }: {
@@ -487,6 +533,7 @@ function FeedSummary({
   readonly preview: string | undefined;
   readonly heard: string;
   readonly onOpen: () => void;
+  readonly ring?: ReactNode | undefined;
   readonly foot?: ReactNode | undefined;
   readonly viewed: ReturnType<typeof useInViewModifiers>;
 }) {
@@ -515,60 +562,69 @@ function FeedSummary({
       spacing={0}
       modifiers={[...viewed, frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
     >
-      <Button
-        onPress={onOpen}
-        modifiers={[
-          buttonStyle("plain"),
-          accessibilityLabel(title),
-          accessibilityValue(heard),
-          accessibilityAddTraits(["isLink"]),
-          accessibilityHint(EARLIER_HINT),
-        ]}
-      >
-        <HStack
-          alignment="top"
-          spacing={0}
+      <HStack alignment="top" spacing={0}>
+        <Button
+          onPress={onOpen}
           modifiers={[
-            padding({ trailing: inset.margin, vertical: SPACE_OFF_GRID.S2_5 }),
+            buttonStyle("plain"),
             frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-            SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+            accessibilityLabel(title),
+            accessibilityValue(heard),
+            accessibilityAddTraits(["isLink"]),
+            accessibilityHint(EARLIER_HINT),
           ]}
         >
-          <HStack modifiers={[frame({ width: inset.margin, height: faceSize })]}>
-            <UnreadDot unread={unread} />
+          <HStack
+            alignment="top"
+            spacing={0}
+            modifiers={[
+              padding({
+                trailing: ring === undefined ? inset.margin : 0,
+                vertical: SPACE_OFF_GRID.S2_5,
+              }),
+              frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+              SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+            ]}
+          >
+            <HStack modifiers={[frame({ width: inset.margin, height: faceSize })]}>
+              <UnreadDot unread={unread} />
+            </HStack>
+            <HStack alignment="top" spacing={GLYPH_GAP.MESSAGE}>
+              {face}
+              <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
+                {large ? (
+                  <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
+                    {titleLine}
+                    {time}
+                  </VStack>
+                ) : (
+                  <HStack alignment="firstTextBaseline" spacing={GLYPH_GAP.ROW}>
+                    {titleLine}
+                    <Spacer />
+                    {time}
+                  </HStack>
+                )}
+                {context}
+                {preview === undefined || preview.length === 0 ? null : (
+                  <Text
+                    modifiers={[
+                      font({ textStyle: TYPE_ROLE.INBOX_PREVIEW }),
+                      foregroundStyle(colors.TEXT),
+                      lineLimit(large ? PREVIEW_LINES.ACCESSIBILITY : PREVIEW_LINES.STANDARD),
+                      frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+                    ]}
+                  >
+                    {preview}
+                  </Text>
+                )}
+              </VStack>
+            </HStack>
           </HStack>
-          <HStack alignment="top" spacing={GLYPH_GAP.MESSAGE}>
-            {face}
-            <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
-              {large ? (
-                <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
-                  {titleLine}
-                  {time}
-                </VStack>
-              ) : (
-                <HStack alignment="firstTextBaseline" spacing={GLYPH_GAP.ROW}>
-                  {titleLine}
-                  <Spacer />
-                  {time}
-                </HStack>
-              )}
-              {context}
-              {preview === undefined || preview.length === 0 ? null : (
-                <Text
-                  modifiers={[
-                    font({ textStyle: TYPE_ROLE.INBOX_PREVIEW }),
-                    foregroundStyle(colors.TEXT),
-                    lineLimit(large ? PREVIEW_LINES.ACCESSIBILITY : PREVIEW_LINES.STANDARD),
-                    frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-                  ]}
-                >
-                  {preview}
-                </Text>
-              )}
-            </VStack>
-          </HStack>
-        </HStack>
-      </Button>
+        </Button>
+        {ring === undefined ? null : (
+          <HStack modifiers={[padding({ trailing: GLYPH_GAP.COMPACT })]}>{ring}</HStack>
+        )}
+      </HStack>
       {foot === undefined || foot === null ? null : (
         <HStack
           modifiers={[
@@ -604,6 +660,7 @@ function latestPreview(latest: FeedLatest | undefined, title: string): string | 
 export function FeedCard({
   title,
   place,
+  standing,
   mark,
   unread,
   need,
@@ -615,6 +672,7 @@ export function FeedCard({
 }: {
   readonly title: string;
   readonly place: string;
+  readonly standing?: FeedCardStanding | undefined;
   readonly mark?: FeedPlaceMark | undefined;
   readonly unread: boolean;
   readonly need?: string | undefined;
@@ -628,6 +686,7 @@ export function FeedCard({
   const row = useRecycledRow();
   const preview = latestPreview(latest, title);
   const shownNeed = reminder === undefined ? need : undefined;
+  const settled = shownNeed === undefined ? standing?.settled : undefined;
 
   const reminded =
     reminder === undefined ? null : (
@@ -654,16 +713,17 @@ export function FeedCard({
       title={title}
       at={latest?.at}
       unread={unread}
-      context={<FeedContext place={place} mark={mark} need={shownNeed} />}
+      context={<FeedContext place={place} mark={mark} need={shownNeed} settled={settled} />}
       preview={preview}
       heard={summaryHeard([
         unread ? UNREAD_WORDS : undefined,
-        shownNeed,
+        shownNeed ?? settled,
         place,
         latest === undefined ? undefined : `${latest.writer.name}: ${preview ?? ""}`,
         latest === undefined ? undefined : sinceHeard(latest.at, Date.now()),
       ])}
       onOpen={onOpenThread}
+      ring={standing === undefined ? undefined : <FeedRing standing={standing} />}
       foot={footed}
       viewed={viewed}
     />

@@ -18,6 +18,8 @@ import {
   type AgentChatSendParams,
   type AgentChooseParams,
   type AgentDeleteAnswerView,
+  type AgentDoneThreadParams,
+  type AgentDoneThreadView,
   type AgentFaceParams,
   type AgentInboxAnsweredView,
   type AgentInboxAnswerParams,
@@ -294,6 +296,7 @@ import {
   heldManagerThreads,
   MANAGER_THREADS_KIND,
   type ThreadsChange,
+  threadDoneChange,
   threadMarkChange,
   threadReminderChange,
 } from "./manager-threads-follow.js";
@@ -386,6 +389,7 @@ export type AgentClient = Pick<
   | "pin"
   | "markRead"
   | "remindThread"
+  | "doneThread"
   | "stop"
   | "rewind"
   | "clear"
@@ -1789,6 +1793,7 @@ function composed(
     send: (input: Input, key: string | undefined) => Effect.Effect<Answer>,
     took: (answer: Answer) => boolean,
     elsewhere: Answer,
+    takenAs: (input: Input, answer: Answer) => ThreadsChange = change,
   ) =>
     declaredWrite(
       dependencies.pool,
@@ -1809,7 +1814,7 @@ function composed(
                 send(input, key),
                 (answer): Effect.Effect<Written<ThreadsChange, Answer> | Refused<Answer>> =>
                   took(answer)
-                    ? Effect.as(managerThreads.taken(askedAs, change(input)), {
+                    ? Effect.as(managerThreads.taken(askedAs, takenAs(input, answer)), {
                         answer,
                         txid: undefined,
                         carried: managerThreads.carried,
@@ -1853,6 +1858,15 @@ function composed(
         asked(client.remindThread(agentId, thread, reminderBody(until, messageId, undefined), key)),
       (answer) => "thread" in answer,
       { failure: AGENT_CALL_FAILURE.UNANSWERED },
+    ),
+    done: threadWrite<AgentDoneThreadParams, AgentDoneThreadView>(
+      ({ thread }) => thread,
+      ({ agentId, thread, done }) => threadDoneChange({ agentId, thread, done }),
+      ({ agentId, thread, done }, key) => asked(client.doneThread(agentId, thread, done, key)),
+      (answer) => "thread" in answer,
+      { failure: AGENT_CALL_FAILURE.UNANSWERED },
+      (press, answer) =>
+        threadDoneChange("doneThrough" in answer ? { ...press, kept: answer.doneThrough } : press),
     ),
     reacted: threadWrite<ManagerChatReactParams, ManagerChatReactAnswerView>(
       ({ messageId }) => messageId,
@@ -2234,6 +2248,7 @@ function composed(
       declaredWrite(dependencies.pool, markedRead),
     ),
     AGENTS_REMIND_THREAD: threadWritten.reminded,
+    AGENTS_DONE_THREAD: threadWritten.done,
     AGENTS_MANAGER_THREADS_OLDER: ({ before }) => managerThreads.older(before),
     AGENTS_STOP: ({ agentId }) => asked(client.stop(agentId)),
     AGENTS_REWIND: declaredWrite(dependencies.pool, rewound),

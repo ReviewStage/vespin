@@ -1195,6 +1195,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     gate,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_COMMENTS_FOLLOW),
     held: dependencies.held,
+    synced: { on: syncsTasks },
   });
 
   const commentWrites = descriptionCommentWrites({

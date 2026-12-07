@@ -113,6 +113,7 @@ function seededDrawn(ask: number, standing: Standing): readonly TranscriptItem[]
         ],
         allMember: false,
         withdrawn: false,
+        asked: true,
       },
     },
   );

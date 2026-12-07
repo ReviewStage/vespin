@@ -13,7 +13,7 @@ import { readManagerChatPins } from "@repo/database/models/manager-chat-pins";
 import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import { createTask, readTask } from "@repo/database/models/task-store";
-import { readThreadMarks } from "@repo/database/models/thread-reads";
+import { markThreadDone, readThreadMarks } from "@repo/database/models/thread-reads";
 import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
@@ -1119,6 +1119,23 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(
           [marked.doneThrough, yield* doneMarks(owner), yield* doneMarks(other)],
           [repliedAt, [repliedAt], [undefined]],
+        );
+
+        const again = readAnswer(
+          agentThreadDoneAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* done(owner, true),
+        );
+
+        const stale = yield* markThreadDone(
+          owner,
+          { agentId: agent.id, kind: THREAD_KIND.MANAGER_CHAT, threadId: release },
+          new Date(0),
+        );
+
+        assert.deepEqual(
+          [again.txid, stale.doneThrough?.getTime(), yield* doneMarks(owner)],
+          [undefined, repliedAt, [repliedAt]],
         );
 
         yield* done(owner, false);

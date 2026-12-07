@@ -17,6 +17,7 @@ export interface InboxDigest {
   readonly answeredAsk?: InboxReadAsk | undefined;
   readonly allMember: boolean;
   readonly withdrawn: boolean;
+  readonly asked: boolean;
 }
 
 export type InboxFields = Omit<InboxItem, "thread">;
@@ -47,6 +48,7 @@ function inboxDigestOf(thread: readonly InboxMessage[]): InboxDigest {
       thread.length > 0 &&
       thread.every((message) => message.author === INBOX_MESSAGE_AUTHOR.MEMBER),
     withdrawn: thread.some((each) => each.ask?.status === INBOX_ASK_STATUS.WITHDRAWN),
+    asked: thread.some((each) => each.ask !== undefined),
   };
 }
 
@@ -148,6 +150,12 @@ export function inboxRowDrawn(
 
   return {
     ...rest,
-    digest: { ...drawn, answeredAsk, allMember, withdrawn: digest.withdrawn || drawn.withdrawn },
+    digest: {
+      ...drawn,
+      answeredAsk,
+      allMember,
+      withdrawn: digest.withdrawn || drawn.withdrawn,
+      asked: digest.asked || drawn.asked,
+    },
   };
 }

@@ -16,7 +16,7 @@ import {
   rowOf,
 } from "@repo/sync";
 import { and, createLiveQueryCollection, eq, isNull, not, or, type Ref } from "@tanstack/db";
-import { Deferred, Effect, Option, Schema, Scope, Semaphore } from "effect";
+import { Deferred, Effect, Option, Queue, Schema, Scope, Semaphore } from "effect";
 import {
   type FirstRead,
   firstRead,
@@ -28,6 +28,23 @@ import {
   type SyncStanding,
   syncIdOf,
 } from "./live-follow.js";
+import { cappedOut, MESSAGE_HOME, type MessageHome } from "./message-caps.js";
+import {
+  cursorMoved,
+  cursorOf,
+  decodeMarks,
+  gapAdded,
+  gapsCovered,
+  gapsMoved,
+  gapsOf,
+  homeForgotten,
+  keyForgotten,
+  type MessageGap,
+  type MessageMarks,
+  NO_MARKS,
+  newestGap,
+  type ThreadKey,
+} from "./message-marks.js";
 import { type HeldPins, PIN, pinsLanded } from "./message-pins.js";
 import { POOL_INDEX, type POOL_KIND, type PoolKindIndex } from "./pool-rows.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
@@ -49,29 +66,6 @@ export const MESSAGE: RowKind<PooledMessage, never> = {
   drawn: () => undefined,
 };
 
-export type ThreadKey =
-  | { readonly kind: typeof THREAD_KEY.ITEM; readonly itemId: string }
-  | { readonly kind: typeof THREAD_KEY.CHAT; readonly agentId: string; readonly root?: string }
-  | { readonly kind: typeof THREAD_KEY.PINNED; readonly agentId: string };
-
-const messageCursorsSchema = Schema.Struct({
-  item: Schema.Record(Schema.String, Schema.String),
-  chat: Schema.Record(
-    Schema.String,
-    Schema.Struct({
-      top: Schema.optionalKey(Schema.String),
-      roots: Schema.Record(Schema.String, Schema.String),
-    }),
-  ),
-  pinned: Schema.Record(Schema.String, Schema.String),
-});
-
-type MessageCursors = typeof messageCursorsSchema.Type;
-
-const NO_CURSORS: MessageCursors = { item: {}, chat: {}, pinned: {} };
-
-const decodeCursors = Schema.decodeUnknownOption(messageCursorsSchema);
-
 const KEPT_MESSAGES = { name: "messages", kind: SWITCHED_STORED.MESSAGE.name } as const;
 
 export type MessagesAnswer = SealedRead<MessagesPart>;
@@ -80,7 +74,8 @@ export interface MessagesSeal {
   readonly key: ThreadKey;
   readonly poll: boolean;
   readonly after: string | undefined;
-  readonly sync: string;
+  readonly sync: string | undefined;
+  readonly before: string | undefined;
 }
 
 export interface MessagesPoolDependencies {
@@ -98,14 +93,50 @@ export interface MessagesPool {
     value: string,
     answered: (rows: readonly PooledMessage[]) => void,
   ) => Effect.Effect<void>;
+  readonly older: (index: MessagesIndex, value: string) => Effect.Effect<boolean>;
   readonly forget: Effect.Effect<void>;
+}
+
+interface ByHome {
+  readonly items: Map<string, number>;
+  readonly agents: Map<string, number>;
 }
 
 interface Stood {
   readonly collection: RowCollection<PooledMessage, string>;
   readonly rows: HeldRows<PooledMessage>;
   readonly pins: HeldPins;
-  cursors: MessageCursors;
+  marks: MessageMarks;
+  readonly heard: Set<(moved: boolean) => void>;
+  landing: number;
+  readonly commits: Semaphore.Semaphore;
+  readonly generations: ByHome;
+}
+
+function byHome(): ByHome {
+  return { items: new Map(), agents: new Map() };
+}
+
+function homeCounts(counts: ByHome, key: ThreadKey) {
+  return key.kind === THREAD_KEY.ITEM
+    ? { counts: counts.items, id: key.itemId }
+    : { counts: counts.agents, id: key.agentId };
+}
+
+function countOf(counts: ByHome, key: ThreadKey): number {
+  const { counts: byId, id } = homeCounts(counts, key);
+
+  return byId.get(id) ?? 0;
+}
+
+function counted(counts: ByHome, key: ThreadKey, by: number): number {
+  const { counts: byId, id } = homeCounts(counts, key);
+  const next = (byId.get(id) ?? 0) + by;
+
+  if (next === 0) byId.delete(id);
+  else byId.set(id, next);
+
+  return next;
 }
 
 function inThread(key: ThreadKey, row: MessageRow): boolean {
@@ -238,52 +269,6 @@ export function messagesParams(key: ThreadKey) {
   }
 }
 
-function cursorOf(cursors: MessageCursors, key: ThreadKey): string | undefined {
-  switch (key.kind) {
-    case THREAD_KEY.ITEM:
-      return cursors.item[key.itemId];
-    case THREAD_KEY.PINNED:
-      return cursors.pinned[key.agentId];
-    case THREAD_KEY.CHAT: {
-      const chat = cursors.chat[key.agentId];
-
-      return key.root === undefined ? chat?.top : chat?.roots[key.root];
-    }
-  }
-}
-
-function cursorsWith(cursors: MessageCursors, key: ThreadKey, next: string): MessageCursors {
-  switch (key.kind) {
-    case THREAD_KEY.ITEM:
-      return { ...cursors, item: { ...cursors.item, [key.itemId]: next } };
-    case THREAD_KEY.PINNED:
-      return { ...cursors, pinned: { ...cursors.pinned, [key.agentId]: next } };
-    case THREAD_KEY.CHAT: {
-      const chat = cursors.chat[key.agentId] ?? { roots: {} };
-
-      const moved =
-        key.root === undefined
-          ? { ...chat, top: next }
-          : { ...chat, roots: { ...chat.roots, [key.root]: next } };
-
-      return { ...cursors, chat: { ...cursors.chat, [key.agentId]: moved } };
-    }
-  }
-}
-
-function cursorsWithoutHome(cursors: MessageCursors, key: ThreadKey): MessageCursors {
-  if (key.kind === THREAD_KEY.ITEM) {
-    const { [key.itemId]: _item, ...item } = cursors.item;
-
-    return { ...cursors, item };
-  }
-
-  const { [key.agentId]: _chat, ...chat } = cursors.chat;
-  const { [key.agentId]: _pinned, ...pinned } = cursors.pinned;
-
-  return { ...cursors, chat, pinned };
-}
-
 function windowOf(key: ThreadKey): number {
   return key.kind === THREAD_KEY.PINNED ? MESSAGES_PINNED : MESSAGES_PAGE + 1;
 }
@@ -378,6 +363,49 @@ function filesMoved(
 interface Landing {
   readonly rows: readonly PooledMessage[];
   readonly gone: readonly string[];
+  readonly gaps?: readonly MessageGap[];
+}
+
+function highestSeq(rows: readonly MessageRow[]): number | undefined {
+  return rows.reduce<number | undefined>(
+    (highest, row) => (highest === undefined || row.seq > highest ? row.seq : highest),
+    undefined,
+  );
+}
+
+function lowestOf(seqs: readonly (number | undefined)[]): number | undefined {
+  return seqs.reduce<number | undefined>(
+    (lowest, seq) => (seq === undefined || (lowest !== undefined && lowest <= seq) ? lowest : seq),
+    undefined,
+  );
+}
+
+function lowestSeq(rows: readonly MessageRow[]): number | undefined {
+  return rows.reduce<number | undefined>(
+    (lowest, row) => (lowest === undefined || row.seq < lowest ? row.seq : lowest),
+    undefined,
+  );
+}
+
+function wholeGaps(
+  stood: Stood,
+  key: ThreadKey,
+  answered: readonly PooledMessage[],
+  kept: readonly PooledMessage[],
+  floor: number,
+): readonly MessageGap[] {
+  if (answered.length < windowOf(key)) return [];
+  const covered = gapsCovered(gapsOf(stood.marks, key), floor, Number.POSITIVE_INFINITY);
+  const keptIds = new Set(kept.map((message) => message.id));
+  const joined = kept.some((message) => message.seq >= floor);
+  const top = joined ? (lowestSeq(kept) ?? floor) : floor;
+
+  const below = lowestOf([
+    joined ? undefined : highestSeq(kept.filter((message) => message.seq < floor)),
+    lowestSeq(answered.filter((message) => message.seq < top && !keptIds.has(message.id))),
+  ]);
+
+  return below === undefined ? covered : gapAdded(covered, { below, above: top });
 }
 
 function wholeLanding(
@@ -390,10 +418,9 @@ function wholeLanding(
     (held) => {
       const floor = floorOf(key, answered);
       const carried = new Set(answered.map((message) => message.id));
+      const kept = held.filter((message) => inThread(key, message));
 
-      const left = held.filter(
-        (message) => inThread(key, message) && message.seq >= floor && !carried.has(message.id),
-      );
+      const left = kept.filter((message) => message.seq >= floor && !carried.has(message.id));
 
       if (key.kind === THREAD_KEY.PINNED) {
         const unpinned = left.map((message) => ({
@@ -405,7 +432,40 @@ function wholeLanding(
         return { rows: [...answered, ...unpinned], gone: [] };
       }
 
-      return { rows: answered, gone: left.map((message) => message.id) };
+      return {
+        rows: answered,
+        gone: left.map((message) => message.id),
+        gaps: wholeGaps(stood, key, answered, kept, floor),
+      };
+    },
+  );
+}
+
+function pageLanding(
+  stood: Stood,
+  key: ThreadKey,
+  answered: readonly PooledMessage[],
+  before: number,
+): Effect.Effect<Landing> {
+  return Effect.map(
+    readOnce(() => homeQuery(stood.collection, key)),
+    (held) => {
+      const floor = floorOf(key, answered);
+      const carried = new Set(answered.map((message) => message.id));
+
+      const gone = held.filter(
+        (message) =>
+          inThread(key, message) &&
+          message.seq >= floor &&
+          message.seq < before &&
+          !carried.has(message.id),
+      );
+
+      return {
+        rows: answered,
+        gone: gone.map((message) => message.id),
+        gaps: gapsCovered(gapsOf(stood.marks, key), floor, before - 1),
+      };
     },
   );
 }
@@ -443,62 +503,272 @@ function deltaLanding(
   );
 }
 
+function pooledOf(rows: MessagesRows): readonly PooledMessage[] {
+  const filesOf = filesByMessage(rows.files);
+
+  return rows.messages.map(
+    (message): PooledMessage => ({
+      ...message,
+      files: filesInOrder(filesOf.get(message.id) ?? []),
+    }),
+  );
+}
+
+const decodePage = (answer: MessagesAnswer) =>
+  Schema.decodeUnknownOption(MESSAGES_READ.rows)({
+    messages: answer.queries.messages.rows,
+    files: answer.queries.files.rows,
+  });
+
+function aboveGap(
+  key: ThreadKey,
+  rows: readonly PooledMessage[],
+  gap: MessageGap,
+): readonly PooledMessage[] {
+  const lowest = lowestSeq(rows);
+
+  return rows.filter(
+    (message) =>
+      message.seq >= gap.above ||
+      (key.kind === THREAD_KEY.ITEM && message.seq === lowest) ||
+      (key.kind === THREAD_KEY.CHAT && key.root !== undefined && message.chatId === key.root),
+  );
+}
+
+function told(stood: Stood, moved: boolean): void {
+  for (const hear of stood.heard) hear(moved);
+}
+
+function whileLanding<A>(stood: Stood, laying: Effect.Effect<A>, moved: boolean): Effect.Effect<A> {
+  return Effect.acquireUseRelease(
+    Effect.sync(() => {
+      stood.landing += 1;
+    }),
+    () => laying,
+    () =>
+      Effect.sync(() => {
+        stood.landing -= 1;
+        told(stood, moved);
+      }),
+  );
+}
+
+function laid(
+  stood: Stood,
+  key: ThreadKey,
+  landing: Landing,
+  standing: SyncStanding | undefined,
+  whole: boolean,
+): Effect.Effect<void> {
+  return whileLanding(
+    stood,
+    Effect.gen(function* () {
+      const next = standing?.next;
+
+      if (next !== undefined && next !== "") stood.marks = cursorMoved(stood.marks, key, next);
+
+      if (landing.gaps !== undefined) stood.marks = gapsMoved(stood.marks, key, landing.gaps);
+      const at = syncIdOf(standing);
+
+      yield* pinsLanded(stood.pins, {
+        agentId: key.kind === THREAD_KEY.ITEM ? undefined : key.agentId,
+        rows: landing.rows,
+        gone: landing.gone,
+        whole: whole && key.kind === THREAD_KEY.PINNED,
+      });
+      yield* stood.rows.answer(landing.rows, {
+        gone: landing.gone,
+        ...(at === undefined ? undefined : { at }),
+        cursor: stood.marks,
+      });
+    }),
+    landing.rows.length > 0 || landing.gone.length > 0,
+  );
+}
+
+function committed<A>(stood: Stood, committing: Effect.Effect<A>): Effect.Effect<A> {
+  return stood.commits.withPermits(1)(committing);
+}
+
 function landed(
   stood: Stood,
   key: ThreadKey,
   rows: MessagesRows,
   standing: SyncStanding | undefined,
 ): Effect.Effect<void> {
-  return Effect.gen(function* () {
-    const filesOf = filesByMessage(rows.files);
+  return committed(
+    stood,
+    Effect.gen(function* () {
+      counted(stood.generations, key, 1);
+      const answered = pooledOf(rows);
+      const whole = standing?.past === undefined;
 
-    const answered = rows.messages.map(
-      (message): PooledMessage => ({
-        ...message,
-        files: filesInOrder(filesOf.get(message.id) ?? []),
-      }),
-    );
+      const landing = whole
+        ? yield* wholeLanding(stood, key, answered)
+        : yield* deltaLanding(stood, key, answered, rows.files, standing.gone);
 
-    const whole = standing?.past === undefined;
+      yield* laid(stood, key, landing, standing, whole);
+    }),
+  );
+}
 
-    const landing = whole
-      ? yield* wholeLanding(stood, key, answered)
-      : yield* deltaLanding(stood, key, answered, rows.files, standing.gone);
+function homeOf(key: ThreadKey): MessageHome {
+  return key.kind === THREAD_KEY.ITEM
+    ? { kind: MESSAGE_HOME.ITEM, itemId: key.itemId }
+    : { kind: MESSAGE_HOME.AGENT, agentId: key.agentId };
+}
 
-    const next = standing?.next;
+function gapsCut(
+  marks: MessageMarks,
+  key: ThreadKey,
+  left: readonly MessageRow[],
+  cut: number | undefined,
+): MessageMarks {
+  if (cut === undefined) return marks;
+  const kept = gapsOf(marks, key).filter((gap) => gap.above > cut);
 
-    if (next !== undefined && next !== "") stood.cursors = cursorsWith(stood.cursors, key, next);
-    const at = syncIdOf(standing);
+  const below = lowestSeq(left.filter((message) => inThread(key, message) && message.seq < cut));
 
-    yield* pinsLanded(stood.pins, {
-      agentId: key.kind === THREAD_KEY.ITEM ? undefined : key.agentId,
-      rows: landing.rows,
-      gone: landing.gone,
-      whole: whole && key.kind === THREAD_KEY.PINNED,
-    });
-    yield* stood.rows.answer(landing.rows, {
-      gone: landing.gone,
-      ...(at === undefined ? undefined : { at }),
-      cursor: stood.cursors,
-    });
-  });
+  return gapsMoved(marks, key, below === undefined ? kept : gapAdded(kept, { below, above: cut }));
+}
+
+function capped(stood: Stood, key: ThreadKey, held: () => boolean): Effect.Effect<void> {
+  return committed(
+    stood,
+    Effect.gen(function* () {
+      if (held()) return;
+      const home = homeOf(key);
+      const rows = yield* readOnce(() => homeQuery(stood.collection, key));
+      const out = cappedOut(home, rows);
+
+      if (out.gone.length === 0) return;
+      const goneIds = new Set(out.gone);
+      const left = rows.filter((message) => !goneIds.has(message.id));
+      const agentId = key.kind === THREAD_KEY.ITEM ? undefined : key.agentId;
+      const top: ThreadKey = agentId === undefined ? key : { kind: THREAD_KEY.CHAT, agentId };
+      let marks = gapsCut(stood.marks, top, left, out.cut);
+
+      if (agentId !== undefined) {
+        for (const [root, cut] of out.rootCuts) {
+          marks = gapsCut(marks, { kind: THREAD_KEY.CHAT, agentId, root }, left, cut);
+        }
+
+        for (const root of out.goneRoots) {
+          marks = keyForgotten(marks, { kind: THREAD_KEY.CHAT, agentId, root });
+        }
+      }
+
+      yield* whileLanding(
+        stood,
+        Effect.suspend(() => {
+          stood.marks = marks;
+
+          return stood.rows.answer([], { gone: out.gone, cursor: stood.marks });
+        }),
+        true,
+      );
+    }),
+  );
 }
 
 function refused(stood: Stood, key: ThreadKey): Effect.Effect<boolean> {
+  return committed(
+    stood,
+    Effect.gen(function* () {
+      counted(stood.generations, key, 1);
+      const held = yield* readOnce(() => homeQuery(stood.collection, key));
+      const gone = held.map((message) => message.id);
+
+      yield* whileLanding(
+        stood,
+        Effect.gen(function* () {
+          stood.marks = homeForgotten(stood.marks, key);
+
+          yield* pinsLanded(stood.pins, {
+            agentId: key.kind === THREAD_KEY.ITEM ? undefined : key.agentId,
+            rows: [],
+            gone,
+            whole: false,
+          });
+          yield* stood.rows.answer([], { gone, cursor: stood.marks });
+        }),
+        gone.length > 0,
+      );
+
+      return false;
+    }),
+  );
+}
+
+function pageBefore(stood: Stood, key: ThreadKey): Effect.Effect<number | undefined> {
+  const gap = newestGap(gapsOf(stood.marks, key));
+
+  if (gap !== undefined) return Effect.succeed(gap.above);
+
+  return Effect.map(
+    readOnce(() => homeQuery(stood.collection, key)),
+    (held) => lowestSeq(held.filter((message) => inThread(key, message))),
+  );
+}
+
+const PAGE = { DONE: "done", MORE: "more", STALE: "stale" } as const;
+
+type Page = (typeof PAGE)[keyof typeof PAGE];
+
+function pageLanded(
+  stood: Stood,
+  key: ThreadKey,
+  answer: MessagesAnswer | LiveFailure,
+  before: number,
+  generation: number,
+): Effect.Effect<Page> {
+  if ("failure" in answer)
+    return answer.gone === true
+      ? Effect.as(refused(stood, key), PAGE.DONE)
+      : Effect.succeed(PAGE.DONE);
+  const rows = decodePage(answer);
+
+  if (Option.isNone(rows)) return Effect.succeed(PAGE.DONE);
+  const answered = pooledOf(rows.value);
+
+  return committed(
+    stood,
+    Effect.suspend(() => {
+      if (countOf(stood.generations, key) !== generation) return Effect.succeed(PAGE.STALE);
+
+      return Effect.map(
+        Effect.flatMap(pageLanding(stood, key, answered, before), (landing) =>
+          laid(stood, key, landing, undefined, false),
+        ),
+        () =>
+          answered.length >= windowOf(key) || gapsOf(stood.marks, key).length > 0
+            ? PAGE.MORE
+            : PAGE.DONE,
+      );
+    }),
+  );
+}
+
+function olderPage(
+  seal: MessagesPoolDependencies["seal"],
+  stood: Stood,
+  key: ThreadKey,
+): Effect.Effect<Page> {
   return Effect.gen(function* () {
-    const held = yield* readOnce(() => homeQuery(stood.collection, key));
-    const gone = held.map((message) => message.id);
-    stood.cursors = cursorsWithoutHome(stood.cursors, key);
+    const before = yield* pageBefore(stood, key);
 
-    yield* pinsLanded(stood.pins, {
-      agentId: key.kind === THREAD_KEY.ITEM ? undefined : key.agentId,
-      rows: [],
-      gone,
-      whole: false,
+    if (before === undefined) return PAGE.DONE;
+    const generation = countOf(stood.generations, key);
+
+    const answer = yield* seal({
+      key,
+      poll: false,
+      after: undefined,
+      sync: undefined,
+      before: String(before),
     });
-    yield* stood.rows.answer([], { gone, cursor: stood.cursors });
 
-    return false;
+    return yield* pageLanded(stood, key, answer, before, generation);
   });
 }
 
@@ -540,12 +810,29 @@ export function messagesPool(
           collection,
           rows,
           pins: { collection: pinned, rows: pins, turns: yield* Semaphore.make(1) },
-          cursors: Option.getOrElse(decodeCursors(rows.stored), () => NO_CURSORS),
+          marks: Option.getOrElse(decodeMarks(rows.stored), () => NO_MARKS),
+          heard: new Set(),
+          landing: 0,
+          commits: yield* Semaphore.make(1),
+          generations: byHome(),
         };
 
         return stood;
       }),
     );
+
+    const holds = byHome();
+    const heldHome = (key: ThreadKey) => () => countOf(holds, key) > 0;
+    const cappedUnheld = (stood: Stood, key: ThreadKey) => capped(stood, key, heldHome(key));
+
+    const holding = (key: ThreadKey) =>
+      Effect.acquireRelease(
+        Effect.sync(() => counted(holds, key, 1)),
+        () =>
+          counted(holds, key, -1) > 0
+            ? Effect.void
+            : Effect.flatMap(standing, (held) => cappedUnheld(held, key)),
+      );
 
     const attempt = (key: ThreadKey) =>
       Effect.scoped(
@@ -555,14 +842,14 @@ export function messagesPool(
           let gone = false;
 
           const sealed = (poll: boolean, after: string | undefined, sync: string) =>
-            Effect.tap(dependencies.seal({ key, poll, after, sync }), (answer) =>
+            Effect.tap(dependencies.seal({ key, poll, after, sync, before: undefined }), (answer) =>
               Effect.sync(() => {
                 gone = "failure" in answer && answer.gone === true;
               }),
             );
 
           const first: FirstRead<MessagesAnswer> | LiveFailure = yield* firstRead(
-            sealed(false, undefined, cursorOf(held.cursors, key) ?? ""),
+            sealed(false, undefined, cursorOf(held.marks, key) ?? ""),
           );
 
           if ("failure" in first) {
@@ -575,7 +862,7 @@ export function messagesPool(
             { poll: (after, _cursor, sync) => sealed(true, after, sync ?? "") },
             first,
             MESSAGES_READ.rows,
-            (rows, said) => landed(held, key, rows, said),
+            (rows, said) => Effect.andThen(landed(held, key, rows, said), cappedUnheld(held, key)),
           ).pipe(
             Effect.as(true),
             Effect.catch((broken) =>
@@ -591,11 +878,45 @@ export function messagesPool(
 
     const follow = (key: ThreadKey) => restarting(attempt(key));
 
+    const olderOf = (key: ThreadKey): Effect.Effect<boolean> =>
+      !dependencies.on() || key.kind === THREAD_KEY.PINNED
+        ? Effect.succeed(false)
+        : Effect.gen(function* () {
+            const held = yield* standing;
+            let page: Page = PAGE.STALE;
+
+            while (page === PAGE.STALE) page = yield* olderPage(dependencies.seal, held, key);
+
+            yield* cappedUnheld(held, key);
+
+            return page === PAGE.MORE;
+          });
+
+    const older: MessagesPool["older"] = (index, value) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const collection = yield* pool.collection(MESSAGE);
+          const missed = yield* Deferred.make<void>();
+
+          const key = yield* Effect.raceFirst(
+            Effect.map(
+              threadOf(collection, index, value, () => Deferred.doneUnsafe(missed, Effect.void)),
+              Option.some,
+            ),
+            Effect.as(Deferred.await(missed), Option.none<ThreadKey>()),
+          );
+
+          return Option.isNone(key) ? false : yield* olderOf(key.value);
+        }),
+      );
+
     const drawn: MessagesPool["drawn"] = (index, value, answered) =>
       Effect.scoped(
         Effect.gen(function* () {
           const collection = yield* pool.collection(MESSAGE);
           const key = yield* threadOf(collection, index, value, () => answered([]));
+          const held = yield* standing;
+          yield* holding(key);
 
           if (dependencies.on()) yield* Effect.forkScoped(follow(key));
 
@@ -605,10 +926,21 @@ export function messagesPool(
           );
 
           const moved = yield* Deferred.make<void>();
+          const prefetches = yield* Queue.sliding<void>(1);
+          let prefetched: number | undefined;
           let read = false;
+          let missed = false;
 
           const lay = () => {
             if (!read) return;
+
+            if (held.landing > 0) {
+              missed = true;
+
+              return;
+            }
+
+            missed = false;
 
             if (pool.standing(MESSAGE)?.collection !== collection) {
               Deferred.doneUnsafe(moved, Effect.void);
@@ -616,9 +948,19 @@ export function messagesPool(
               return;
             }
 
-            answered(query.toArray.map((row) => rowOf<PooledMessage, object>(row)));
+            const gap = newestGap(gapsOf(held.marks, key));
+            const rows = query.toArray.map((row) => rowOf<PooledMessage, object>(row));
+            answered(gap === undefined ? rows : aboveGap(key, rows, gap));
+
+            if (gap !== undefined && gap.above !== prefetched) {
+              prefetched = gap.above;
+              Queue.offerUnsafe(prefetches, undefined);
+            }
           };
 
+          yield* Effect.forkScoped(
+            Effect.forever(Effect.andThen(Queue.take(prefetches), olderOf(key))),
+          );
           yield* Effect.acquireRelease(
             Effect.sync(() => query.subscribeChanges(lay, { includeInitialState: false })),
             (subscription) => Effect.sync(() => subscription.unsubscribe()),
@@ -627,6 +969,15 @@ export function messagesPool(
             Effect.sync(() => pool.watch(lay)),
             (stop) => Effect.sync(stop),
           );
+
+          const heard = (moved: boolean) => {
+            if (!moved || missed) lay();
+          };
+
+          yield* Effect.acquireRelease(
+            Effect.sync(() => held.heard.add(heard)),
+            () => Effect.sync(() => held.heard.delete(heard)),
+          );
           yield* Effect.promise(() => query.preload());
           read = true;
           lay();
@@ -634,15 +985,19 @@ export function messagesPool(
         }),
       );
 
-    const forget = Effect.gen(function* () {
-      const held = yield* standing;
-      const gone = (yield* readOnce(() => everyQuery(held.collection))).map(({ id }) => id);
-      held.cursors = NO_CURSORS;
+    const forget = Effect.flatMap(standing, (held) =>
+      committed(
+        held,
+        Effect.gen(function* () {
+          const gone = (yield* readOnce(() => everyQuery(held.collection))).map(({ id }) => id);
+          held.marks = NO_MARKS;
 
-      yield* held.pins.turns.withPermits(1)(held.pins.rows.answer([], { gone }));
-      yield* held.rows.answer([], { gone, cursor: held.cursors });
-    });
+          yield* held.pins.turns.withPermits(1)(held.pins.rows.answer([], { gone }));
+          yield* held.rows.answer([], { gone, cursor: held.marks });
+        }),
+      ),
+    );
 
-    return { follow, drawn, forget };
+    return { follow, drawn, older, forget };
   });
 }

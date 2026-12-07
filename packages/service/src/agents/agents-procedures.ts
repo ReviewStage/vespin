@@ -306,9 +306,12 @@ const doneThread = /* @__PURE__ */ Effect.fnUntraced(function* (
   done: boolean,
 ): Effect.fn.Return<AgentThreadDoneAnswer, HostedRefusal, DatabaseServices> {
   const messages = yield* reachedThread(userId, agentId, root);
-  const through = done ? Math.max(...messages.map((each) => each.createdAt.getTime())) : null;
 
-  const txid = yield* hostedStoreOrUnavailable(
+  const through = done
+    ? messages.reduce((latest, each) => Math.max(latest, each.createdAt.getTime()), 0)
+    : null;
+
+  const { doneThrough, txid } = yield* hostedStoreOrUnavailable(
     markThreadDone(
       userId,
       managerThread(agentId, root),
@@ -316,7 +319,11 @@ const doneThread = /* @__PURE__ */ Effect.fnUntraced(function* (
     ),
   );
 
-  return { thread: root, doneThrough: through, ...(txid === undefined ? undefined : { txid }) };
+  return {
+    thread: root,
+    doneThrough: doneThrough === null ? null : doneThrough.getTime(),
+    ...(txid === undefined ? undefined : { txid }),
+  };
 });
 
 const reachedSession = (userId: string, id: string) =>
