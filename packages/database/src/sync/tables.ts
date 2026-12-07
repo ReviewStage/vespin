@@ -218,7 +218,7 @@ export const managerChatReactionSync = defineSyncTable(managerChatReaction, {
   ],
 });
 
-export const managerChatPinSync = defineSyncTable(managerChatPin, {
+const managerChatPinSync = defineSyncTable(managerChatPin, {
   topics: [
     { kind: TOPIC.AGENT, column: managerChatPin.agentId },
     {
