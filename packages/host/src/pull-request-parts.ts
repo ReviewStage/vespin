@@ -234,7 +234,7 @@ export function deniedFailure<Answer extends object>(answer: Answer): string | u
   return DENIED.find((failure) => failure === answer.failure);
 }
 
-export function isDenied<Answer extends object>(answer: Answer): boolean {
+function isDenied<Answer extends object>(answer: Answer): boolean {
   return deniedFailure(answer) !== undefined;
 }
 
