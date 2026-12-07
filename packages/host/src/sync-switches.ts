@@ -6,10 +6,11 @@ export const SWITCHED_STORED = {
   TASK_RECORD: { name: "taskRecord", version: 1 },
   MESSAGE: { name: "message", version: 1 },
   PIN: { name: "pin", version: 1 },
+  PAGE: { name: "page", version: 1 },
 } as const satisfies Record<string, StoredKind>;
 
 const FAMILY_STORED = {
-  [SYNC_FAMILY.TASKS.switch]: [SWITCHED_STORED.TASK_RECORD],
+  [SYNC_FAMILY.TASKS.switch]: [SWITCHED_STORED.TASK_RECORD, SWITCHED_STORED.PAGE],
   [SYNC_FAMILY.MESSAGES.switch]: [SWITCHED_STORED.MESSAGE, SWITCHED_STORED.PIN],
 } as const satisfies Record<SyncSwitch, readonly StoredKind[]>;
 

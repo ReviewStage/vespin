@@ -1,6 +1,5 @@
 import { type Task, taskSchema } from "@repo/features/task-wire";
 import type { HeldTask } from "@repo/features/tasks-view";
-import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import {
   type EntityPool,
   ephemeral,
@@ -11,8 +10,9 @@ import {
   rowOf,
 } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
-import { Cause, Effect, Schema, Scope, Semaphore } from "effect";
+import { Effect, Schema, Scope, Semaphore } from "effect";
 import type { HeldKeeping, HeldKept } from "./held-kept.js";
+import { pooledOrElse } from "./pooled-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
 const TASK_RECORD: RowKind<Task, never> = {
@@ -24,25 +24,11 @@ const TASK_RECORD: RowKind<Task, never> = {
 
 const isTask = Schema.is(taskSchema);
 
-const POOLED_UNREAD = "host.taskRecord.pooledUnread";
+const orElse = pooledOrElse("host.taskRecord.pooledUnread");
 
 interface Stood {
   readonly collection: RowCollection<Task, string>;
   readonly rows: HeldRows<Task>;
-}
-
-function orElse<Value>(
-  pooled: Effect.Effect<Value>,
-  beside: Effect.Effect<Value>,
-): Effect.Effect<Value> {
-  return Effect.catchCause(pooled, (cause) =>
-    Cause.hasInterruptsOnly(cause)
-      ? Effect.failCause(cause)
-      : Effect.andThen(
-          reportUnexpected(POOLED_UNREAD, { cause: failureKind(Cause.squash(cause)) }),
-          beside,
-        ),
-  );
 }
 
 function loadedFromDisk(
