@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { slackManagerAppManifest } from "./slack-manager-app-manifest.js";
+
+const AGENT_ID = "6f1c2a7e-0b9d-4e53-8a51-2f0d3c9b7e11";
+const ORIGIN = "https://vespin.example";
+
+describe("slackManagerAppManifest", () => {
+  it("writes a Manager's app with its own name, scopes, events, and per-agent URLs", () => {
+    expect(
+      slackManagerAppManifest({
+        agentId: AGENT_ID,
+        title: "Charles",
+        memberNames: ["Charles Pan"],
+        origin: ORIGIN,
+      }),
+    ).toEqual({
+      display_information: {
+        name: "Charles (Vespin)",
+        description: "Charles, a Vespin Manager.",
+      },
+      features: {
+        bot_user: { display_name: "Charles (Vespin)", always_online: true },
+        agent_view: { agent_description: "Charles, a Vespin Manager." },
+      },
+      oauth_config: {
+        redirect_urls: [`${ORIGIN}/api/slack/managers/${AGENT_ID}/oauth`],
+        scopes: {
+          bot: [
+            "app_mentions:read",
+            "assistant:write",
+            "channels:history",
+            "chat:write",
+            "files:write",
+            "groups:history",
+            "im:history",
+            "im:write",
+            "reactions:read",
+            "reactions:write",
+            "users:read",
+            "users:read.email",
+          ],
+        },
+      },
+      settings: {
+        event_subscriptions: {
+          request_url: `${ORIGIN}/api/slack/managers/${AGENT_ID}/events`,
+          bot_events: [
+            "app_mention",
+            "message.im",
+            "message.channels",
+            "message.groups",
+            "reaction_added",
+            "app_uninstalled",
+            "tokens_revoked",
+          ],
+        },
+        interactivity: {
+          is_enabled: true,
+          request_url: `${ORIGIN}/api/slack/managers/${AGENT_ID}/interactivity`,
+        },
+        org_deploy_enabled: false,
+      },
+    });
+  });
+
+  it("cuts a long title to Slack's 35-character app name", () => {
+    const manifest = slackManagerAppManifest({
+      agentId: AGENT_ID,
+      title: "Quarterly release coordination and triage manager",
+      memberNames: [],
+      origin: ORIGIN,
+    });
+
+    expect(manifest.display_information.name).toBe("Quarterly release coordination and");
+  });
+});

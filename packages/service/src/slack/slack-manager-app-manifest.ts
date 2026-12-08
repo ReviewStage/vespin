@@ -1,0 +1,141 @@
+import { PRODUCT_NAME } from "@repo/features/product-name";
+import type { SLACK_BOT_SCOPES } from "./slack-app.js";
+import { slackShownName } from "./slack-sender.js";
+
+const SLACK_MANIFEST_LIMIT = {
+  NAME: 35,
+  DESCRIPTION: 140,
+  AGENT_DESCRIPTION: 300,
+} as const;
+
+const SLACK_MANAGER_PATH_PREFIX = "/api/slack/managers";
+
+const SLACK_MANAGER_PATH_LEAF = {
+  EVENTS: "events",
+  INTERACTIVITY: "interactivity",
+  OAUTH: "oauth",
+} as const;
+
+type SlackManagerPathLeaf = (typeof SLACK_MANAGER_PATH_LEAF)[keyof typeof SLACK_MANAGER_PATH_LEAF];
+
+type SlackBotScope = (typeof SLACK_BOT_SCOPES)[number];
+
+const SLACK_MANAGER_BOT_SCOPES = [
+  "app_mentions:read",
+  "assistant:write",
+  "channels:history",
+  "chat:write",
+  "files:write",
+  "groups:history",
+  "im:history",
+  "im:write",
+  "reactions:read",
+  "reactions:write",
+  "users:read",
+  "users:read.email",
+] as const satisfies readonly SlackBotScope[];
+
+const SLACK_MANAGER_BOT_EVENT = {
+  APP_MENTION: "app_mention",
+  MESSAGE_IM: "message.im",
+  MESSAGE_CHANNELS: "message.channels",
+  MESSAGE_GROUPS: "message.groups",
+  REACTION_ADDED: "reaction_added",
+  APP_UNINSTALLED: "app_uninstalled",
+  TOKENS_REVOKED: "tokens_revoked",
+} as const;
+
+type SlackManagerBotEvent = (typeof SLACK_MANAGER_BOT_EVENT)[keyof typeof SLACK_MANAGER_BOT_EVENT];
+
+export interface SlackManagerAppManifestInput {
+  readonly agentId: string;
+  readonly title: string;
+  readonly memberNames: readonly string[];
+  readonly origin: string;
+}
+
+export interface SlackManagerAppManifest {
+  readonly display_information: {
+    readonly name: string;
+    readonly description: string;
+  };
+  readonly features: {
+    readonly bot_user: {
+      readonly display_name: string;
+      readonly always_online: boolean;
+    };
+    readonly agent_view: {
+      readonly agent_description: string;
+    };
+  };
+  readonly oauth_config: {
+    readonly redirect_urls: readonly string[];
+    readonly scopes: {
+      readonly bot: readonly SlackBotScope[];
+    };
+  };
+  readonly settings: {
+    readonly event_subscriptions: {
+      readonly request_url: string;
+      readonly bot_events: readonly SlackManagerBotEvent[];
+    };
+    readonly interactivity: {
+      readonly is_enabled: boolean;
+      readonly request_url: string;
+    };
+    readonly org_deploy_enabled: boolean;
+  };
+}
+
+function slackManagerPath(agentId: string, leaf: SlackManagerPathLeaf): string {
+  return `${SLACK_MANAGER_PATH_PREFIX}/${encodeURIComponent(agentId)}/${leaf}`;
+}
+
+/** @public */
+export function slackManagerEventsPath(agentId: string): string {
+  return slackManagerPath(agentId, SLACK_MANAGER_PATH_LEAF.EVENTS);
+}
+
+/** @public */
+export function slackManagerInteractivityPath(agentId: string): string {
+  return slackManagerPath(agentId, SLACK_MANAGER_PATH_LEAF.INTERACTIVITY);
+}
+
+/** @public */
+export function slackManagerOAuthPath(agentId: string): string {
+  return slackManagerPath(agentId, SLACK_MANAGER_PATH_LEAF.OAUTH);
+}
+
+export function slackManagerAppManifest(
+  input: SlackManagerAppManifestInput,
+): SlackManagerAppManifest {
+  const title = input.title.trim();
+  const name = slackShownName(title, input.memberNames, SLACK_MANIFEST_LIMIT.NAME);
+  const about = `${title}, a ${PRODUCT_NAME} Manager.`;
+
+  return {
+    display_information: {
+      name,
+      description: about.slice(0, SLACK_MANIFEST_LIMIT.DESCRIPTION),
+    },
+    features: {
+      bot_user: { display_name: name, always_online: true },
+      agent_view: { agent_description: about.slice(0, SLACK_MANIFEST_LIMIT.AGENT_DESCRIPTION) },
+    },
+    oauth_config: {
+      redirect_urls: [`${input.origin}${slackManagerOAuthPath(input.agentId)}`],
+      scopes: { bot: SLACK_MANAGER_BOT_SCOPES },
+    },
+    settings: {
+      event_subscriptions: {
+        request_url: `${input.origin}${slackManagerEventsPath(input.agentId)}`,
+        bot_events: Object.values(SLACK_MANAGER_BOT_EVENT),
+      },
+      interactivity: {
+        is_enabled: true,
+        request_url: `${input.origin}${slackManagerInteractivityPath(input.agentId)}`,
+      },
+      org_deploy_enabled: false,
+    },
+  };
+}
