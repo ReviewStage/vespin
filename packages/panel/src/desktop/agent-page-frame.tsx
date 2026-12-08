@@ -27,10 +27,28 @@ import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff } from "../tasks/workspace-managers.js";
 import { PhoneBack, PhoneHead, type TaskHeadBack } from "./phone-head.js";
+import { SHELL_MARK, useShellMark } from "./shell-marks.js";
 
 export const PHONE_PLACE = "agent";
 
 export const AGENT_THING = "Agent";
+
+export const MANAGER_VIEWS_LABEL = MANAGER_VIEW_WORDS.LABEL;
+
+export const SETTINGS = "Settings";
+
+const AGENT_ROUTE_SURFACES = [
+  SURFACE_KIND.CHAT,
+  SURFACE_KIND.TRANSCRIPT,
+  SURFACE_KIND.TASK,
+] as const;
+
+const MANAGER_SKELETON = {
+  FACE: "var(--spacing-manager-face-row)",
+  NAME: "144px",
+} as const;
+
+function holdView(): void {}
 
 export function managerViews(open: number): readonly ChoiceItem<ManagerView>[] {
   const count: readonly CountPart[] | undefined = open === 0 ? undefined : [{ text: String(open) }];
@@ -60,28 +78,7 @@ export function managerViews(open: number): readonly ChoiceItem<ManagerView>[] {
   ];
 }
 
-export const MANAGER_VIEWS_LABEL = MANAGER_VIEW_WORDS.LABEL;
-
-export const SETTINGS = "Settings";
-
-const AGENT_ROUTE_SURFACES = [
-  SURFACE_KIND.CHAT,
-  SURFACE_KIND.TRANSCRIPT,
-  SURFACE_KIND.TASK,
-] as const;
-
-const MANAGER_SKELETON = {
-  FACE: "var(--spacing-manager-face-row)",
-  NAME: "144px",
-} as const;
-
-function holdView(): void {}
-
-export function ManagerPageSkeleton({
-  back,
-}: {
-  back: React.ReactNode | undefined;
-}): React.JSX.Element {
+function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): React.JSX.Element {
   const name = <Skeleton width={MANAGER_SKELETON.NAME} />;
   const more = <MoreButton thing={AGENT_THING} disabled />;
 
@@ -156,6 +153,8 @@ export function ChiefOfStaffHome({
 }
 
 export function AgentPageLoading({ away }: { away?: TaskHeadBack | undefined }): React.JSX.Element {
+  useShellMark(SHELL_MARK.TASK_PAGE);
+
   return (
     <div className="desktop-task relative flex min-h-0 flex-1" data-panel-open="false">
       <Fill as={FILL_ELEMENT.SECTION} className="agent-page" aria-label="Agent" data-chat="">

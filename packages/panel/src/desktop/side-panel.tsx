@@ -2250,7 +2250,11 @@ function TabContent({
         const { subagent } = tab;
 
         return (
-          <LazyBoundary key={tab.subagent} fallback={<AgentTabSkeleton />} loaded={agentTabLoaded}>
+          <LazyBoundary
+            key={tab.subagent}
+            fallback={<AgentTabSkeleton reading />}
+            loaded={agentTabLoaded}
+          >
             <AGENT_SUBAGENT_TAB
               sender={
                 <AgentActorRef

@@ -857,6 +857,7 @@ function KeptPages(): React.JSX.Element {
       <ChipCards value={chipCards}>
         {place.kind === KEPT_PAGE.AGENT ? (
           <LazyBoundary
+            key={place.id}
             fallback={<AgentPageLoading away={phoneAway(room, away)} />}
             loaded={agentPageLoaded}
           >

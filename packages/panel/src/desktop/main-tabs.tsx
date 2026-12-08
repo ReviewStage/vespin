@@ -899,7 +899,7 @@ export function MainTabContent({
           }
         >
           <LazyBoundary
-            fallback={<AgentTabSkeleton chat={chat && agent !== undefined} />}
+            fallback={<AgentTabSkeleton chat={chat && agent !== undefined} reading />}
             loaded={chat && agent !== undefined ? managerChatLoaded : agentTabLoaded}
           >
             {chat && agent !== undefined ? (

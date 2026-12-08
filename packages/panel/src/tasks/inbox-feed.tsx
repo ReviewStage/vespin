@@ -205,7 +205,7 @@ import { agentName } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
 import { type AgentSubject, lineSubject } from "./agent-ref.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
-import { AgentTabSkeleton } from "./agent-tab-skeleton.js";
+import { ManagerThreadTabSkeleton } from "./agent-tab-skeleton.js";
 import { useChatMessageActions, useMessageActions } from "./chat-message-actions.js";
 import {
   AskAnswerMessage,
@@ -1785,7 +1785,7 @@ export function FeedManagerThreadTab({
       <AgentPlaceMentions agent={manager}>
         <LazyBoundary
           key={tab.thread}
-          fallback={<AgentTabSkeleton label={readingWords("the thread")} chat />}
+          fallback={<ManagerThreadTabSkeleton />}
           loaded={managerChatLoaded}
         >
           <MANAGER_THREAD_TAB

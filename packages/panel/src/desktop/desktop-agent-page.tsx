@@ -106,8 +106,8 @@ import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
 import {
   AGENT_THING,
+  AgentPageLoading,
   MANAGER_VIEWS_LABEL,
-  ManagerPageSkeleton,
   managerViews,
   PHONE_PLACE,
   SETTINGS,
@@ -1029,32 +1029,23 @@ export const AgentRoutePage = memo(function AgentRoutePage({
       />
     );
 
+  if (!("failed" in found)) return <AgentPageLoading away={away} />;
+
   return (
     <div className="desktop-task relative flex min-h-0 flex-1" data-panel-open="false">
-      <Fill
-        as={FILL_ELEMENT.SECTION}
-        className="agent-page"
-        aria-label="Agent"
-        data-chat={"failed" in found ? undefined : ""}
-      >
-        {"failed" in found ? (
-          <>
-            {back === undefined ? (
-              <Toolbar />
-            ) : (
-              <PhoneHead place={PHONE_PLACE} start={back} title={null} end={null} />
-            )}
-            <ErrorState
-              failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, found.beneath)}
-              onRetry={found.onRetry}
-              placement={ERROR_STATE_PLACEMENT.CENTERED}
-            >
-              {NOT_READ}
-            </ErrorState>
-          </>
+      <Fill as={FILL_ELEMENT.SECTION} className="agent-page" aria-label="Agent">
+        {back === undefined ? (
+          <Toolbar />
         ) : (
-          <ManagerPageSkeleton back={back} />
+          <PhoneHead place={PHONE_PLACE} start={back} title={null} end={null} />
         )}
+        <ErrorState
+          failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, found.beneath)}
+          onRetry={found.onRetry}
+          placement={ERROR_STATE_PLACEMENT.CENTERED}
+        >
+          {NOT_READ}
+        </ErrorState>
       </Fill>
     </div>
   );
