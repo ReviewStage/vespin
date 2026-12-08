@@ -59,7 +59,7 @@ import {
   useTaskListRow,
 } from "../task-list-collections.js";
 import { lastEditOf } from "../tasks/description-body.js";
-import { EditedBy, type EditPlace, useEditReader } from "../tasks/edit-ref.js";
+import { EditedBy, type EditPlace, editAgentsOf, useEditReader } from "../tasks/edit-ref.js";
 import { useFollowerWrites } from "../tasks/following-chip.js";
 import { CHOOSE_LABEL, RepositoryMenuPanel } from "../tasks/repository-chip.js";
 import { PRIORITY_ROWS } from "../tasks/standing-rows.js";
@@ -519,7 +519,7 @@ function TaskMenuFooter({
   const place: EditPlace = {
     reader,
     sections: opened?.task.sectionEdits ?? [],
-    agents: opened === undefined ? undefined : { control: opened.agents, onOpen: undefined },
+    agents: opened === undefined ? undefined : editAgentsOf(opened.agents, undefined),
   };
 
   const named = edit !== undefined && edit.actor !== DESCRIPTION_ACTOR.EARLIER;
