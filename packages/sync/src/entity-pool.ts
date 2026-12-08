@@ -281,7 +281,7 @@ export interface PoolStore {
 
 export interface PoolOptions {
   readonly mintKey: () => string;
-  readonly replayedForMs: number;
+  readonly replayedForMs?: number;
   readonly replayRefused: Effect.Effect<void>;
   readonly holder?: (() => string | undefined) | undefined;
   readonly store?: PoolStore | undefined;
