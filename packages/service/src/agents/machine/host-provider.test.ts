@@ -39,6 +39,8 @@ const DIGEST = `sha256:${"ab".repeat(32)}`;
 
 const SECRET = "fixture-secret-7c41e9";
 
+const WORKSPACE_VALUE = "fixture-workspace-value-52b0d3";
+
 const ENV_FOLDER = "/tmp/.sandbox-env";
 
 const DEVICE_POLL = Duration.millis(250);
@@ -208,7 +210,7 @@ it.layer(getTestDB())("a host VM reached through its device's requests", (it) =>
           arch: DEVICE_ARCH.ARM64,
         });
 
-        const env = { TOKEN: SECRET };
+        const env = { TOKEN: SECRET, REGION: WORKSPACE_VALUE };
 
         const opened = yield* answeredUntilDone(
           Effect.gen(function* () {
@@ -235,14 +237,21 @@ it.layer(getTestDB())("a host VM reached through its device's requests", (it) =>
         assert.equal(envHanded.length, 2, "the run and the start each hand their env in a file");
 
         for (const each of seen) {
-          assert.ok(!each.row.includes(SECRET), `a ${each.kind} row holds the secret`);
+          for (const value of [SECRET, WORKSPACE_VALUE]) {
+            assert.ok(!each.row.includes(value), `a ${each.kind} row holds ${value}`);
+          }
 
           for (const file of written) {
             assert.ok(!each.row.includes(file.contents), `a ${each.kind} row holds a file body`);
           }
 
           if (each.kind !== SANDBOX_REQUEST_KIND.WRITE_FILES) {
-            assert.ok(!JSON.stringify(each.args).includes(SECRET), `a ${each.kind} names it`);
+            for (const value of [SECRET, WORKSPACE_VALUE]) {
+              assert.ok(
+                !JSON.stringify(each.args).includes(value),
+                `a ${each.kind} names ${value}`,
+              );
+            }
           }
         }
 

@@ -14,7 +14,7 @@ export function runsInSandbox(agent: SandboxedAgent): boolean {
   return agent.machine !== AGENT_MACHINE.DEVICE || runsOnHostVm(agent);
 }
 
-const HOST_VM = { TAKES_WORKSPACE_SETUP: false } as const;
+const HOST_VM = { TAKES_WORKSPACE_SETUP: true } as const;
 
 export function takesWorkspaceSetup(
   agent: Pick<SandboxedAgent, "sandboxProvider">,
