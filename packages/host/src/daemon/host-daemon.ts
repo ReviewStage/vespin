@@ -15,6 +15,8 @@ import { hostServiceStanding } from "./host-standing.js";
 import { type HostReleases, hostTargetOf, hostUpdate } from "./host-update.js";
 import type { HostVmsProbe, HostVmsServices } from "./host-vms.js";
 
+const MIB = 1024 * 1024;
+
 export const HOST_DAEMON_END = { REMOVED: "removed", UPDATED: "updated" } as const;
 
 export interface HostDaemonOptions {
@@ -74,6 +76,7 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
           client,
           socket: vms.socket,
           arch: platform.deviceArch,
+          capacity: { cores: os.cpus().length, memoryMb: Math.floor(os.totalmem() / MIB) },
           switchedOn: standing.asking,
         }).pipe(Effect.updateService(HttpClient.HttpClient, standing.client));
 

@@ -104,12 +104,32 @@ type SandboxRequestsClient = Pick<
   "sandboxRequests" | "claimSandboxRequest" | "answerSandboxRequest"
 >;
 
+export interface VmCapacity {
+  readonly cores: number;
+  readonly memoryMb: number;
+}
+
 interface SandboxRequestsDependencies {
   readonly deviceId: string;
   readonly client: SandboxRequestsClient;
   readonly socket: string;
   readonly arch: DeviceArch;
+  readonly capacity: VmCapacity;
   readonly switchedOn: Stream.Stream<boolean>;
+}
+
+const VM_SHARE = { SPARE_CORES: 1, MEMORY_FRACTION: 0.5 } as const;
+
+interface VmSize {
+  readonly cpus: number;
+  readonly memoryMb: number;
+}
+
+function fittedTo(capacity: VmCapacity, asked: VmSize): VmSize {
+  return {
+    cpus: Math.max(1, Math.min(asked.cpus, capacity.cores - VM_SHARE.SPARE_CORES)),
+    memoryMb: Math.min(asked.memoryMb, Math.floor(capacity.memoryMb * VM_SHARE.MEMORY_FRACTION)),
+  };
 }
 
 type RequestOf<Kind extends SandboxRequest["kind"]> = Extract<
@@ -474,7 +494,12 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
   };
 };
 
-const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing) => {
+const vmAnswers = (
+  socket: string,
+  arch: DeviceArch,
+  capacity: VmCapacity,
+  following: CommandFollowing,
+) => {
   const ran = (name: string, step: string, ask: SmolvmExecAsk) =>
     Effect.flatMap(smolvmExec(socket, name, ask), (exec: SmolvmExec) =>
       exec.exitCode === 0
@@ -518,8 +543,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
         return smolvmCreate(socket, {
           name,
           image: `${SANDBOX_IMAGE_REPOSITORY}@${args.image}`,
-          cpus: args.vcpus,
-          memoryMb: args.memoryMib,
+          ...fittedTo(capacity, { cpus: args.vcpus, memoryMb: args.memoryMib }),
           network: true,
         }).pipe(
           Effect.andThen(
@@ -631,7 +655,7 @@ export function composeSandboxRequests(
   dependencies: SandboxRequestsDependencies,
 ): Effect.Effect<Composer, never, Reporter | HttpClient.HttpClient> {
   return Effect.gen(function* () {
-    const { deviceId, client, socket, arch, switchedOn } = dependencies;
+    const { deviceId, client, socket, arch, capacity, switchedOn } = dependencies;
     const gate = yield* SubscriptionRef.make(false);
 
     const asking = SubscriptionRef.changes(gate).pipe(
@@ -686,7 +710,7 @@ export function composeSandboxRequests(
       yield* stoppedLeftRunning(socket);
       const answering = yield* FiberSet.make();
       const followers = yield* FiberSet.make();
-      const outcomeOf = vmAnswers(socket, arch, commandFollowing(socket, followers));
+      const outcomeOf = vmAnswers(socket, arch, capacity, commandFollowing(socket, followers));
       yield* Effect.forkScoped(followed(answering, outcomeOf));
     }).pipe(Effect.provideContext(services));
 

@@ -368,6 +368,7 @@ const answeringAll = (vm: FakeVm, asked: readonly Asked[], standing?: string) =>
       client,
       socket,
       arch: DEVICE_ARCH.ARM64,
+      capacity: MAC,
       switchedOn: Stream.make(true),
     });
 
@@ -389,6 +390,8 @@ const answeringAll = (vm: FakeVm, asked: readonly Asked[], standing?: string) =>
       ),
     ),
   );
+
+const MAC = { cores: 8, memoryMb: 16_384 } as const;
 
 const fakeVm = (machines = new Map<string, string>()): FakeVm => ({
   machines,
@@ -451,6 +454,28 @@ describe("composeSandboxRequests", () => {
       expect(made?.body).toMatchObject({
         user: "root",
         command: expect.arrayContaining(["agent", DEFAULT_GROUP, "/home/agent/.codex"]),
+      });
+    }),
+  );
+
+  it.effect("gives a VM no more than the Mac can spare: a core kept back and half its memory", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* answering(new Map(), SANDBOX_REQUEST_KIND.CREATE, {
+        image: DIGEST,
+        vcpus: 16,
+        memoryMib: 32_768,
+        user: "agent",
+        homeFolders: [],
+        tags: {},
+        branchable: false,
+      });
+
+      expect(calls.find((call) => call.path === MACHINES && call.method === "POST")?.body).toEqual({
+        name: SANDBOX,
+        image: `ghcr.io/reviewstage/agent-image@${DIGEST}`,
+        cpus: 7,
+        memoryMb: 8192,
+        network: true,
       });
     }),
   );
