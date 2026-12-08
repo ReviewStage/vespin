@@ -2334,7 +2334,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const finished = finishedRun(SETTLED_PAGE_SIZE + 2);
-      const later = finishedRun(2 * SETTLED_PAGE_SIZE, SETTLED_PAGE_SIZE + 2);
+      const later = finishedRun(4 * SETTLED_PAGE_SIZE, SETTLED_PAGE_SIZE + 2);
       const service = fakeService([OPEN_TASK, ...finished]);
       const launch = yield* followedLaunch(service, []);
       yield* launch.tasks.acts.TASKS_SETTLED_FOLLOW.hold(SETTLED_PAGE);
