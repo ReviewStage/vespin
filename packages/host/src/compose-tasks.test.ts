@@ -1675,6 +1675,27 @@ it.effect.each(PLATFORMS)(
     }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
+it.effect.each(PLATFORMS)(
+  "a settled task its own read also holds leaves the device once the settled page read again no longer carries it and the reader can no longer reach it, %s",
+  ([, platform, syncs]) =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-cold-");
+      const service = fakeService([OPEN_TASK, BILLING_DONE]);
+      const launch = yield* coldLaunch(directory, service, syncs);
+      yield* launch.call("TASKS_LOAD", { taskId: BILLING });
+      yield* launch.settled;
+      assert.deepEqual(yield* launch.call("TASKS_SETTLED_PAGE", SETTLED_PAGE), {});
+      yield* launch.settled;
+      assert.deepEqual(launch.names(), ["Billing export", "Teammate invitations"]);
+
+      service.tasks = [OPEN_TASK];
+      assert.deepEqual(yield* launch.call("TASKS_SETTLED_PAGE", SETTLED_PAGE), {});
+      yield* launch.settled;
+      assert.deepEqual(launch.names(), ["Teammate invitations"]);
+      yield* launch.quit;
+    }).pipe(Effect.provide(platform)),
+);
+
 const heldRestore = (directory: string, service: FakeService) =>
   Effect.gen(function* () {
     const held = Promise.withResolvers<void>();

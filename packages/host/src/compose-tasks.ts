@@ -1632,15 +1632,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return Option.getOrUndefined(decodeTaskRows({ tasks: tasks.rows, agents: agents.rows }));
     });
 
-  const drawCold = (
-    collections: TaskListCollections,
-    rows: TaskListLiveRows,
-    mark: ReturnType<TaskListCollections["mark"]>,
-    hold?: ColdHold,
-  ): Effect.Effect<void> =>
+  const drawCold = (draw: Effect.Effect<void>): Effect.Effect<void> =>
     Effect.gen(function* () {
       const drawingFrom = yield* Clock.currentTimeMillis;
-      yield* hold === undefined ? collections.cold(rows, mark) : hold.answered(rows, mark, true);
+      yield* draw;
       const drawing = (yield* Clock.currentTimeMillis) - drawingFrom;
       const after = view.coldReads ?? NO_COLD_READS;
       view = { ...view, coldReads: { count: after.count, drawMs: after.drawMs + drawing } };
@@ -1668,10 +1663,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
         return taskList.collections === holding.collections
           ? drawCold(
-              holding.collections,
-              held,
-              holding.mark,
-              heldIn(taskList.holds.rows, id, holding.collections),
+              heldIn(taskList.holds.rows, id, holding.collections).answered(
+                held,
+                holding.mark,
+                true,
+              ),
             )
           : Effect.void;
       }
@@ -1729,10 +1725,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         }
 
         yield* drawCold(
-          collections,
-          rows.value,
-          mark,
-          heldIn(taskList.holds.rows, id, collections),
+          heldIn(taskList.holds.rows, id, collections).answered(rows.value, mark, true),
         );
       });
 
@@ -1856,14 +1849,18 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
       if (first === undefined || taskList.collections !== pass.collections) return Effect.void;
 
+      const { collections } = pass;
+
       return drawCold(
-        pass.collections,
-        {
-          ...first,
-          tasks: read.flatMap((rows) => rows.tasks),
-          agents: read.flatMap((rows) => rows.agents),
-        },
-        pass.mark,
+        collections.coldHeldBy(
+          {
+            ...first,
+            tasks: read.flatMap((rows) => rows.tasks),
+            agents: read.flatMap((rows) => rows.agents),
+          },
+          pass.mark,
+          (taskId) => heldIn(taskList.holds.rows, taskId, collections),
+        ),
       );
     });
 
@@ -1903,7 +1900,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     const mark = collections.mark();
 
     return (rows) =>
-      taskList.collections === collections ? drawCold(collections, rows, mark) : Effect.void;
+      taskList.collections === collections ? drawCold(collections.cold(rows, mark)) : Effect.void;
   };
 
   const decodeSearchRows = Schema.decodeUnknownOption(TASK_SEARCH_READ.rows);
