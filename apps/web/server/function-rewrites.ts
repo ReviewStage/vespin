@@ -350,11 +350,15 @@ const PUBLIC_REWRITE_SOURCES: ReadonlySet<string> = new Set(
   PUBLIC_REWRITES.map(({ path }) => escapePattern(path)),
 );
 
-const isTableRewrite = (rewrite: { readonly src?: string }) =>
-  rewrite.src !== undefined &&
-  (rewrite.src.startsWith(API_ROUTE_PREFIX) ||
-    rewrite.src.startsWith(POSTHOG_PROXY_PREFIX) ||
-    PUBLIC_REWRITE_SOURCES.has(rewrite.src));
+type WebRoute = VercelConfig["services"]["web"]["routes"][number];
+
+type SourcedRoute = Extract<WebRoute, { readonly src: string }>;
+
+const isTableRewrite = (route: WebRoute): route is SourcedRoute =>
+  "src" in route &&
+  (route.src.startsWith(API_ROUTE_PREFIX) ||
+    route.src.startsWith(POSTHOG_PROXY_PREFIX) ||
+    PUBLIC_REWRITE_SOURCES.has(route.src));
 
 const sameRewrites = (a: readonly { readonly src: string }[], b: readonly Rewrite[]) =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -367,7 +371,7 @@ export async function rewritesDrifted(web: string): Promise<boolean> {
   return !sameRewrites(table, generated) || !sameRewrites(committed, table);
 }
 
-const isHostLocked = (route: VercelConfig["services"]["web"]["routes"][number]): boolean =>
+const isHostLocked = (route: WebRoute): boolean =>
   "has" in route && (route.has ?? []).some((condition) => condition.type === "host");
 
 export async function vercelConfigSource(web: string): Promise<string> {
