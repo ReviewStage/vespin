@@ -8,7 +8,6 @@ const POOL_CONFIG = {
   maxConnections: POOL_LIMITS.max,
   minConnections: 1,
   idleTimeout: Duration.seconds(60),
-  connectionTTL: Duration.minutes(5),
   connectTimeout: Duration.millis(POOL_LIMITS.connectionTimeoutMillis),
 } as const;
 
