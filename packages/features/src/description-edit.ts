@@ -66,6 +66,7 @@ export function applyDocumentEdit(
   const { base, value } = edit.description;
 
   if (current === base) return { applied: value };
+
   if (edit.exactBase === true) return { conflict: { current } };
   const next = value === "" ? undefined : rebased(base, value, current);
 
