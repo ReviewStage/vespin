@@ -35,6 +35,7 @@ const LOCAL_DATABASE_REPORT = {
   OPEN_FAILED: "host.localDatabase.openFailed",
   COLLECTIONS_FAILED: "host.localDatabase.collectionsFailed",
   RETIRE_FAILED: "host.localDatabase.retireFailed",
+  SETTLE_FAILED: "host.localDatabase.settleFailed",
   OUTBOX_UNREAD: "host.localDatabase.outboxUnread",
   DRAFTS_UNREAD: "host.localDatabase.draftsUnread",
   REFUSED_UNREAD: "host.localDatabase.refusedUnread",
@@ -147,8 +148,16 @@ const keptOpened = (
     if (keep === undefined) return;
 
     yield* Effect.forkIn(
-      Effect.andThen(drawn, keep.drawn).pipe(
-        Effect.catch((failure) => reported(LOCAL_DATABASE_REPORT.RETIRE_FAILED, failure)),
+      Effect.andThen(
+        drawn,
+        Effect.andThen(
+          keep.retired.pipe(
+            Effect.catch((failure) => reported(LOCAL_DATABASE_REPORT.RETIRE_FAILED, failure)),
+          ),
+          keep.settled.pipe(
+            Effect.catch((failure) => reported(LOCAL_DATABASE_REPORT.SETTLE_FAILED, failure)),
+          ),
+        ),
       ),
       scope,
     );

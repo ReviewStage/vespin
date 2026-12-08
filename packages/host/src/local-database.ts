@@ -241,7 +241,8 @@ export type { KeptWordsDatabase } from "./kept-words.js";
 export interface KeptCollections {
   readonly keep: (stored: StoredKind) => KeepCollection | undefined;
   readonly words: KeptWords;
-  readonly drawn: Effect.Effect<void, LocalDatabaseFailed>;
+  readonly retired: Effect.Effect<void, LocalDatabaseFailed>;
+  readonly settled: Effect.Effect<void, LocalDatabaseFailed>;
   readonly heldRows?: number | undefined;
 }
 
@@ -490,10 +491,8 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
   return {
     keep,
     words: keptWordsInMemory(),
-    drawn: Effect.andThen(
-      retiredCollectionsDropped(opened.generations, accountId),
-      claimsSettled(opened.generations, accountId),
-    ),
+    retired: retiredCollectionsDropped(opened.generations, accountId),
+    settled: claimsSettled(opened.generations, accountId),
     heldRows: collections.heldRows,
   };
 });

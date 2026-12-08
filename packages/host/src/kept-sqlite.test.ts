@@ -716,6 +716,7 @@ it.effect("a reopened store creates again a persisted index missing from its fil
 );
 
 const DRAWN: StoredKind = { name: "drawn", version: 1 };
+const LATER: StoredKind = { name: "later", version: 1 };
 
 const storeAt = (file: string) =>
   Effect.acquireRelease(
@@ -723,11 +724,11 @@ const storeAt = (file: string) =>
     (store) => Effect.promise(() => store.close()),
   );
 
-const drawnFrom = (store: KeptSqliteStore, rows?: ReadonlyMap<string, Row>) =>
+const drawnFrom = (store: KeptSqliteStore, kind: StoredKind, rows?: ReadonlyMap<string, Row>) =>
   Effect.gen(function* () {
     const synced = yield* syncedCollection(
       (row: Row) => row.id,
-      keptCollectionsOver(store).keep(DRAWN),
+      keptCollectionsOver(store).keep(kind),
     );
 
     synced.collection.createIndex((row) => row.text, { indexType: BasicIndex });
@@ -749,37 +750,58 @@ const drawnFrom = (store: KeptSqliteStore, rows?: ReadonlyMap<string, Row>) =>
     });
   });
 
-it.effect("a launch commits nothing to its file until it settles its claims", () =>
-  Effect.gen(function* () {
-    const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
-    const rows = rowsOf(DRAWN, 3, 8);
+it.effect(
+  "a launch commits nothing to its file until it settles, and writes later claims at once",
+  () =>
+    Effect.gen(function* () {
+      const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+      const rows = rowsOf(DRAWN, 3, 8);
+      const later = rowsOf(LATER, 2, 8);
 
-    yield* Effect.scoped(Effect.flatMap(storeAt(file), (store) => drawnFrom(store, rows)));
+      yield* Effect.scoped(
+        Effect.flatMap(storeAt(file), (store) =>
+          Effect.andThen(drawnFrom(store, DRAWN, rows), drawnFrom(store, LATER, later)),
+        ),
+      );
 
-    const observer = yield* Effect.acquireRelease(
-      Effect.sync(() => nodeSqlitePrimitives(file)),
-      (primitives) => Effect.promise(() => primitives.close()),
-    );
+      const observer = yield* Effect.acquireRelease(
+        Effect.sync(() => nodeSqlitePrimitives(file)),
+        (primitives) => Effect.promise(() => primitives.close()),
+      );
 
-    const committed = () =>
-      Effect.promise(async () => {
-        const [row] = await observer.all("PRAGMA data_version", []);
+      const committed = () =>
+        Effect.promise(async () => {
+          const [row] = await observer.all("PRAGMA data_version", []);
 
-        return row?.data_version;
-      });
+          return row?.data_version;
+        });
 
-    const store = yield* storeAt(file);
-    const before = yield* committed();
-    const drawn = yield* drawnFrom(store);
-    const afterDraw = yield* committed();
+      const store = yield* storeAt(file);
+      const before = yield* committed();
+      const drawn = yield* drawnFrom(store, DRAWN);
+      const afterDraw = yield* committed();
 
-    yield* Effect.promise(async () => store.adapter.settleCacheClaims?.());
+      yield* Effect.promise(async () => store.adapter.settleCacheClaims?.());
+      const afterSettle = yield* committed();
+      const drawnLater = yield* drawnFrom(store, LATER);
 
-    assert.deepEqual(
-      { drawn, beforeDraw: afterDraw === before, afterSettle: (yield* committed()) === afterDraw },
-      { drawn: [...rows.keys()].sort(), beforeDraw: true, afterSettle: false },
-    );
-  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+      assert.deepEqual(
+        {
+          drawn,
+          drawnLater,
+          beforeDraw: afterDraw === before,
+          afterSettle: afterSettle === afterDraw,
+          afterLater: (yield* committed()) === afterSettle,
+        },
+        {
+          drawn: [...rows.keys()].sort(),
+          drawnLater: [...later.keys()].sort(),
+          beforeDraw: true,
+          afterSettle: false,
+          afterLater: false,
+        },
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );
 
 it.effect("a window whose unwritten claim another window rotated away refuses its next read", () =>
@@ -787,7 +809,7 @@ it.effect("a window whose unwritten claim another window rotated away refuses it
     const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
     const rows = rowsOf(DRAWN, 3, 8);
 
-    yield* Effect.scoped(Effect.flatMap(storeAt(file), (store) => drawnFrom(store, rows)));
+    yield* Effect.scoped(Effect.flatMap(storeAt(file), (store) => drawnFrom(store, DRAWN, rows)));
 
     const first = yield* storeAt(file);
     const second = yield* storeAt(file);
