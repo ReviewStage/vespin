@@ -637,6 +637,7 @@ export function composeAgents(
         ),
       accountId: dependencies.accountId,
       refused: (key) => turnsForgotten(key.agentId),
+      borrowed: (key) => dependencies.turns?.borrowed(key) ?? Option.none(),
     });
 
     const gate = gateOf(dependencies);

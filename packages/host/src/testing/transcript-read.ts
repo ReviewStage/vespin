@@ -95,6 +95,14 @@ export function transcriptRead() {
     moved = Deferred.makeUnsafe<void>();
   };
 
+  const turned = new Map<string, string>();
+
+  const turnsOf = (agentId: string) => {
+    const status = turned.get(agentId);
+
+    return status === undefined ? [] : [{ status, rows: 1, stopped: 0, changedAt: 0 }];
+  };
+
   const answer = (agentId: string, cursor: string): TurnsAnswer | LiveFailure => {
     if (refused.has(agentId)) return { failure: HOSTED_API_ERROR.NOT_FOUND, gone: true };
     const [seq = 0, revision = 0] = cursor.split(":").map(Number);
@@ -119,6 +127,10 @@ export function transcriptRead() {
         messages: { capability: LIVE_POLL_URL, queryFingerprint: LIVE_POLL_URL, expiresAt: 0 },
         window: query(window, digest, at),
         windowParts: query(parts, digest, at),
+        turns: query(turnsOf(agentId), digest, at),
+        conversation: query([], digest, at),
+        agent: query([], digest, at),
+        workers: query([], digest, at),
       },
     };
   };
@@ -232,6 +244,10 @@ export function transcriptRead() {
         held = undefined;
         Deferred.doneUnsafe(release, Effect.void);
       });
+    },
+    turn: (agentId: string, status: string) => {
+      turned.set(agentId, status);
+      wake(agentId);
     },
     refuse: (agentId: string) => {
       refused.add(agentId);

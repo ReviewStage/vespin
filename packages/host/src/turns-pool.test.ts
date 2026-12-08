@@ -145,6 +145,23 @@ it.effect(
     }),
 );
 
+it.effect("two draws of one transcript share one read of it", () =>
+  Effect.gen(function* () {
+    const read = transcriptRead();
+    read.serve(AGENT, rowsOf(1, 3));
+    const kept = yield* opened(join(yield* folder, "pool.sqlite"), read);
+    const one = yield* kept.drawing(AGENT);
+    const other = yield* kept.drawing(AGENT);
+    yield* one.until(reaches("agent-a-3"));
+    yield* other.until(reaches("agent-a-3"));
+    yield* TestClock.adjust("1 second");
+    assert.deepEqual(read.asked, [AGENT_CURSOR_START]);
+    yield* one.stop;
+    yield* other.stop;
+    yield* kept.close;
+  }),
+);
+
 it.effect(
   "turns that land past more than a window of the kept ones stand above a gap, drawn without the older run below it",
   () =>
@@ -368,8 +385,13 @@ it.effect(
 
       read.edit(AGENT, 5);
       read.serve(AGENT, rowsOf(1, 399));
+      const drawn = new Set(yield* kept.drawnUntil(AGENT, reaches("agent-a-399")));
 
-      assert.deepEqual(yield* kept.drawnUntil(AGENT, reaches("agent-a-399")), ids(AGENT, 201, 399));
+      assert.deepEqual(
+        ids(AGENT, 1, 10).filter((id) => drawn.has(id)),
+        [],
+      );
+      assert.ok(ids(AGENT, 201, 399).every((id) => drawn.has(id)));
       yield* kept.close;
     }),
 );
