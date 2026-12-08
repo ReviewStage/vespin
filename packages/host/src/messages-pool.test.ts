@@ -665,14 +665,22 @@ const ICON = "00000000-0000-4000-8000-000000000001";
 
 const ITEM_ONE: ThreadKey = { kind: THREAD_KEY.ITEM, itemId: "item-1" };
 
-function askOf(id: string, seq: number, status: InboxStatus = INBOX_STATUS.OPEN): MessageRow {
+function askOf(
+  id: string,
+  seq: number,
+  status: InboxStatus = INBOX_STATUS.OPEN,
+  itemId = "item-1",
+  key = "chat-m-20",
+  agentId = AGENT,
+): MessageRow {
   return message(id, seq, {
-    itemId: "item-1",
+    itemId,
     agentId: null,
     chatId: null,
     item: {
-      id: "item-1",
-      key: "chat-m-20",
+      id: itemId,
+      agentId,
+      key,
       title: "App icon: sign off?",
       revision: 1,
       status,
@@ -744,6 +752,44 @@ it.effect(
       yield* reopened.sealed;
       assert.deepEqual(yield* standingsOf(reopened), [["ask-2", INBOX_STATUS.OPEN, []]]);
       yield* reopened.close;
+    }),
+);
+
+it.effect(
+  "a thread drawn from the device carries the rows of the asks raised from its messages, and none of another chat's or another Manager's chat of the same id",
+  () =>
+    Effect.gen(function* () {
+      const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
+      const told = yield* Queue.unbounded<readonly PooledMessage[]>();
+
+      yield* Effect.forkChild(
+        follow.messages.drawnThread({ agentId: AGENT, root: "chat-m-20" }, (rows) =>
+          Queue.offerUnsafe(told, rows),
+        ),
+      );
+
+      const answer = message("answer-1", 32, { itemId: "item-1", agentId: null, chatId: null });
+
+      yield* follow.answered({
+        rows: [message("m-20", 20), message("m-21", 21, { threadRoot: "chat-m-20" })],
+        asks: [
+          askOf("ask-1", 30),
+          answer,
+          askOf("ask-2", 33, INBOX_STATUS.OPEN, "item-2", "chat-m-99"),
+          askOf("ask-3", 34, INBOX_STATUS.OPEN, "item-3", "chat-m-20", "manager-b"),
+        ],
+        next: "21",
+      });
+
+      const drawn = (): Effect.Effect<readonly string[]> =>
+        Effect.flatMap(Queue.take(told), (rows) =>
+          rows.some((row) => row.agentId === null)
+            ? Effect.succeed(rows.map((row) => row.id).toSorted())
+            : drawn(),
+        );
+
+      assert.deepEqual(yield* drawn(), ["answer-1", "ask-1", "m-20", "m-21"]);
+      yield* follow.close;
     }),
 );
 

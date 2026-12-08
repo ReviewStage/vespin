@@ -109,8 +109,14 @@ import {
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
 import { AGENT_ORIGIN_READ, agentOriginOfLive } from "@repo/features/agent-origin-live";
-import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
-import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_TRANSCRIPT_READ, TRANSCRIPT_HEAD } from "@repo/features/agent-transcript-live";
+import {
+  AGENT_CURSOR_START,
+  AGENT_KIND,
+  AGENT_MACHINE,
+  AGENT_PAYER,
+  AGENT_STATUS,
+} from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { BROWSER_CURSOR_KIND } from "@repo/features/browser-agent-actions";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
@@ -126,7 +132,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HOSTS_READ, hostsOfLiveRows } from "@repo/features/host-live";
 import { HOST_PAIRING_POLL_STATUS } from "@repo/features/host-wire";
 import { INBOX_ITEMS_READ, INBOX_THREAD_READ, TASK_INBOX_READ } from "@repo/features/inbox-live";
-import { INBOX_ASK, INBOX_STATUS } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_BOUNDS, INBOX_STATUS } from "@repo/features/inbox-wire";
 import {
   INSTALLED_SKILLS_READ,
   installedSkillsOfLiveRows,
@@ -238,6 +244,7 @@ import {
   beginIntegrationSignIn,
   completeIntegrationSignIn,
 } from "../integrations/integration-store.js";
+import { modelCatalogOf } from "../providers/model-catalog.js";
 import { SlackBot, slackBotOver } from "../slack/slack-bot.js";
 import type { SyncMoved } from "../sync/live-query.js";
 import { Sync, type SyncService } from "../sync/watch.js";
@@ -1045,6 +1052,7 @@ const askTranscript = (options: {
   readonly bearer: string;
   readonly agentId: string;
   readonly call?: string;
+  readonly head?: string;
   readonly path?: string;
   readonly forUser?: string;
   readonly poll?: boolean;
@@ -1057,6 +1065,7 @@ const askTranscript = (options: {
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
+      modelCatalogOf([]),
     );
 
     const procedures = liveProcedures({
@@ -1072,6 +1081,8 @@ const askTranscript = (options: {
     url.searchParams.set("id", options.agentId);
 
     if (options.call !== undefined) url.searchParams.set("call", options.call);
+
+    if (options.head !== undefined) url.searchParams.set(TRANSCRIPT_HEAD.QUERY, options.head);
 
     if (options.poll === true) url.searchParams.set(LIVE_POLL.QUERY, LIVE_POLL.ON);
 
@@ -1168,6 +1179,94 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
   );
 
   it.effect(
+    "an agent's own transcript is answered with the agent's head beside its rows where the reader asks for it, and a worker's with none",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const task = yield* startTask(owner, { name: "Teammate invitations" });
+
+        const started = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: "# Teammate invitations\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          payer: AGENT_PAYER.API_KEY,
+        });
+
+        const { agent } = Option.getOrThrow(started);
+        yield* renameAgent(owner, agent.id, "Invite flow");
+
+        const headOf = (asked: ReturnType<typeof askTranscript>) =>
+          Effect.map(
+            asked,
+            ({ body }) => Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body).head,
+          );
+
+        const asked = { bearer: owner, agentId: agent.id, head: TRANSCRIPT_HEAD.ASKED };
+        const own = yield* headOf(askTranscript(asked));
+        const worker = askTranscript({ ...asked, call: "call-7" });
+        const unasked = askTranscript({ bearer: owner, agentId: agent.id });
+
+        assert.equal(own?.title, "Invite flow");
+        assert.equal(own?.payer, AGENT_PAYER.API_KEY);
+        assert.equal(own?.status, AGENT_STATUS.STARTING);
+        assert.ok((own?.wakeIn ?? 0) > 0);
+        assert.equal(yield* headOf(worker), undefined);
+        assert.equal(yield* headOf(unasked), undefined);
+      }),
+  );
+
+  it.effect(
+    "a held poll of an agent's transcript answers once the agent's head moves, though none of its rows did",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const task = yield* startTask(owner, { name: "Teammate invitations" });
+
+        const started = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: "# Teammate invitations\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          payer: AGENT_PAYER.API_KEY,
+        });
+
+        const { agent } = Option.getOrThrow(started);
+        const asked = { bearer: owner, agentId: agent.id, head: TRANSCRIPT_HEAD.ASKED, poll: true };
+
+        const read = (polled: ReturnType<typeof askTranscript>) =>
+          Effect.map(polled, ({ body }) =>
+            Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body),
+          );
+
+        const first = yield* read(askTranscript({ ...asked, cursor: AGENT_CURSOR_START }));
+        const after = liveDigestOf(first.queries);
+        const cursor = first.queries.window.cursor?.next;
+        assert.ok(after !== undefined && cursor !== undefined);
+
+        const held = yield* Effect.forkChild(read(askTranscript({ ...asked, after, cursor })));
+        const db = yield* Database;
+        yield* db
+          .update(agentTable)
+          .set({ payer: AGENT_PAYER.APP })
+          .where(eq(agentTable.id, agent.id));
+        yield* TestClock.adjust(Duration.seconds(25));
+        const answered = yield* Fiber.join(held);
+
+        assert.notEqual(liveDigestOf(answered.queries), after, "answered as moved");
+        assert.equal(answered.head?.payer, AGENT_PAYER.APP);
+      }),
+  );
+
+  it.effect(
     "an agent's first launch is delivered on its transcript to a member of its workspace, and to no account outside it",
     () =>
       Effect.gen(function* () {
@@ -1198,6 +1297,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
               userId: reader,
               id: agent.id,
               call: "",
+              head: "",
               ownerId: owner,
               conversationId: agent.conversationId,
               parentConversationId: agent.conversationId,
@@ -3929,8 +4029,15 @@ it.layer(getTestDB())("the messages read", (it) => {
         const whole = yield* askMessages(dana, query, "");
         const [asked] = askRowsOf(whole.asks);
         assert.deepEqual(
-          [asked?.itemId, asked?.item?.title, asked?.item?.status, asked?.item?.closedBy],
-          [item.id, "App icon: sign off?", INBOX_STATUS.OPEN, null],
+          [
+            asked?.itemId,
+            asked?.item?.agentId,
+            asked?.item?.waitsOn?.userId,
+            asked?.item?.title,
+            asked?.item?.status,
+            asked?.item?.closedBy,
+          ],
+          [item.id, agentId, dana, "App icon: sign off?", INBOX_STATUS.OPEN, null],
         );
         const past = whole.asks?.sync?.next;
         assert.ok(past !== undefined);
@@ -4131,6 +4238,63 @@ it.layer(getTestDB())("the messages read", (it) => {
             Object.values(moved).map((part) => [part.rows?.length ?? 0, part.gone, part.txids]),
           ],
           [[], Object.values(moved).map(() => [0, undefined, undefined])],
+        );
+      }),
+  );
+
+  it.effect(
+    "a resolve of a replacement ask that has aged out of its item's window still moves its standing in the chat that raised it",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const { agentId } = yield* openChat(dana);
+        const { chatId, item } = yield* askInChat(dana, agentId);
+
+        yield* postInboxThread(
+          { userId: dana, taskId: null, agentId },
+          {
+            key: chatId,
+            title: "App icon: the round one?",
+            body: "Here's a rounder icon.",
+            ask: {
+              type: INBOX_ASK.DECIDE,
+              options: [{ label: "Approve the icon" }, { label: "Request changes" }],
+            },
+          },
+        );
+
+        for (let at = 0; at < INBOX_BOUNDS.MAX_MESSAGES_READ; at += 1) {
+          yield* postInboxMessage(dana, item.id, { text: `Note ${at}`, clientKey: randomUUID() });
+        }
+
+        const db = yield* Database;
+
+        yield* db
+          .update(inboxMessage)
+          .set({ createdAt: sql`${inboxMessage.createdAt} + interval '1 hour'` })
+          .where(and(eq(inboxMessage.itemId, item.id), sql`${inboxMessage.ask} is null`));
+
+        const [held] = yield* db
+          .select({ revision: inboxItem.revision })
+          .from(inboxItem)
+          .where(eq(inboxItem.id, item.id));
+
+        assert.ok(held !== undefined);
+        assert.ok(
+          Option.isSome(yield* closeInboxItemAsMember(dana, item.id, held.revision, randomUUID())),
+        );
+
+        const chat = yield* askMessages(
+          dana,
+          `kind=${THREAD_KEY.CHAT}&id=${agentId}&root=${chatId}`,
+          "",
+        );
+
+        assert.deepEqual(
+          askRowsOf(chat.asks).flatMap((row) =>
+            row.item == null ? [] : [[row.item.title, row.item.status]],
+          ),
+          [["App icon: the round one?", INBOX_STATUS.CLOSED]],
         );
       }),
   );

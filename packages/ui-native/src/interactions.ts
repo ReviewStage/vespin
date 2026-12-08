@@ -74,6 +74,8 @@ export function barSubtitle(
     title: titleMark?.title ?? "",
     titleMark: titleMark?.asset ?? "",
     titleGap: ROW_INSET.GUTTER,
+    titleMarkInk: titleMark?.ink?.light ?? "",
+    titleMarkInkDark: titleMark?.ink?.dark ?? "",
     titleEmoji: titleMark?.emoji?.emoji ?? "",
     titleEmojiFill: titleMark?.emoji?.fill ?? "",
     titleEmojiFillDark: titleMark?.emoji?.fillDark ?? "",
@@ -89,6 +91,7 @@ export type InkedWords = { readonly words: string; readonly ink?: string | undef
 export type BarTitleMark = {
   readonly title: string;
   readonly asset: string;
+  readonly ink?: { readonly light: string; readonly dark: string } | undefined;
   readonly emoji?:
     | {
         readonly emoji: string;

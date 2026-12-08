@@ -369,6 +369,7 @@ const SHARE_EXTENSION: AppExtension = {
       "share-token",
       "diff-view",
       "app-returns",
+      "file-protection",
       "expo-video",
     ],
     COMMUNITY_MODULES: ["react-native-safe-area-context", "react-native-worklets"],

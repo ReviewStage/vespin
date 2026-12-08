@@ -343,11 +343,36 @@ it.effect(
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
-it.effect(
-  "a store opened over its budget drops whole kinds, the one opened longest ago first, until it fits on disk, and keeps the rest",
-  () =>
+const FILES_MADE = [
+  {
+    made: "made by the store",
+    before: [],
+    sizedOn: "the evicting open",
+    shrinks: true,
+    evicted: 2,
+  },
+  {
+    made: "made without incremental vacuum",
+    before: ["CREATE TABLE made_before (id INTEGER)"],
+    sizedOn: "the evicting open",
+    shrinks: false,
+    evicted: 2,
+  },
+  { made: "made by the store", before: [], sizedOn: "the next open", shrinks: true, evicted: 0 },
+] as const;
+
+it.effect.each(FILES_MADE)(
+  "a store $made, opened over its budget, drops whole kinds, the one opened longest ago first, until what it holds fits, keeps the rest, and, only once asked for its size after the first draw, shrinks its file where it can in small steps and says how many it dropped and how large its file is, sized on $sizedOn",
+  ({ before, sizedOn, shrinks, evicted }) =>
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
+
+      yield* Effect.promise(async () => {
+        const made = nodeSqlitePrimitives(file);
+
+        for (const sql of before) await made.exec(sql);
+        await made.close();
+      });
 
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -364,14 +389,45 @@ it.effect(
         }),
       );
 
+      const { fitsBeforeSized, size } = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const database = yield* opened(file, MEGABYTE);
+          const fitsBeforeSized = statSync(file).size <= MEGABYTE;
+
+          if (sizedOn === "the next open") return { fitsBeforeSized, size: undefined };
+
+          return { fitsBeforeSized, size: yield* Effect.promise(async () => database.sized?.()) };
+        }),
+      );
+
+      const resized =
+        size ??
+        (yield* Effect.scoped(
+          Effect.flatMap(opened(file, MEGABYTE), (database) =>
+            Effect.promise(async () => database.sized?.()),
+          ),
+        ));
+
       const kept = {
         oldest: yield* keptCount(file, MEGABYTE, OLDEST),
         large: yield* keptCount(file, MEGABYTE, LARGE),
         newest: yield* keptCount(file, MEGABYTE, NEWEST),
+        fitsBeforeSized,
         fitsOnDisk: statSync(file).size <= MEGABYTE,
+        evictedKinds: resized?.evictedKinds,
+        reportsItsFile:
+          resized !== undefined && resized.fileBytes > 0 && resized.fileBytes <= MEGABYTE,
       };
 
-      assert.deepEqual(kept, { oldest: 0, large: 0, newest: 10, fitsOnDisk: true });
+      assert.deepEqual(kept, {
+        oldest: 0,
+        large: 0,
+        newest: 10,
+        fitsBeforeSized: false,
+        fitsOnDisk: shrinks,
+        evictedKinds: evicted,
+        reportsItsFile: shrinks,
+      });
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 

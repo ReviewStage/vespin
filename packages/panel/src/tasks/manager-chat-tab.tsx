@@ -1897,7 +1897,7 @@ export function ManagerThreadTab({
   const rowsHandle = useRef<VirtualRowsHandle>(null);
   const [askAt, setAskAt] = useState<HTMLElement | null>(null);
   const chatAsks = useChatAsks();
-  const threadAsks = heldValue(threadRead)?.asks;
+  const threadAsks = threadPage?.asks;
 
   const asks = useMemo(
     () => withThreadAsks(chatAsks, threadAsks, agent.id),

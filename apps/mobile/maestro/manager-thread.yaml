@@ -100,6 +100,7 @@ env:
 - scrollUntilVisible:
     element: "invite-preview.png"
     direction: UP
+    centerElement: true
 - longPressOn: "invite-preview.png"
 - tapOn: "Reply in thread"
 - runFlow:

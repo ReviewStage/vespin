@@ -212,6 +212,8 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
       workspaceId: String(workspaceId),
       personId: String(personId),
     }),
+  [LIVE_READ.TASK_PAGE]: ([workspaceId = ""]) =>
+    askAct(ACT_KIND.TASKS_SETTLED_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.WORKSPACE_BILLING]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.WORKSPACE_BILLING_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.WORKSPACE_BILLING_USAGE]: ([workspaceId = ""]) =>
@@ -406,6 +408,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.AGENT_FOLLOWERS,
   LIVE_READ.PERSON_MACHINES,
   LIVE_READ.PERSON_PAGE,
+  LIVE_READ.TASK_PAGE,
   LIVE_READ.WORKSPACE_BILLING,
   LIVE_READ.WORKSPACE_BILLING_USAGE,
   LIVE_READ.COMPUTER_USE_STATUS,
@@ -841,6 +844,9 @@ export const personPageQuery = (workspaceId: string | undefined, personId: strin
     LIVE_READ.PERSON_PAGE,
     workspaceId === undefined || personId === undefined ? undefined : [workspaceId, personId],
   );
+
+export const settledRunQuery = (workspaceId: string | undefined) =>
+  liveReadQuery(LIVE_READ.TASK_PAGE, workspaceId === undefined ? undefined : [workspaceId]);
 
 export const workspaceBillingQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_BILLING, workspaceId === undefined ? undefined : [workspaceId]);

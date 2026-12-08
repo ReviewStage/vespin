@@ -1,4 +1,5 @@
 import { HOSTED_API_ERROR } from "@repo/features";
+import type { TranscriptHead } from "@repo/features/agent-transcript-live";
 import type { AgentOlderAnswer } from "@repo/features/agent-wire";
 import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import {
@@ -95,6 +96,15 @@ export function transcriptRead() {
     moved = Deferred.makeUnsafe<void>();
   };
 
+  const turned = new Map<string, string>();
+  const heads = new Map<string, TranscriptHead>();
+
+  const turnsOf = (agentId: string) => {
+    const status = turned.get(agentId);
+
+    return status === undefined ? [] : [{ status, rows: 1, stopped: 0, changedAt: 0 }];
+  };
+
   const answer = (agentId: string, cursor: string): TurnsAnswer | LiveFailure => {
     if (refused.has(agentId)) return { failure: HOSTED_API_ERROR.NOT_FOUND, gone: true };
     const [seq = 0, revision = 0] = cursor.split(":").map(Number);
@@ -112,13 +122,19 @@ export function transcriptRead() {
     const parts = window.map((row) => partRow(row.id));
     const at = { next: `${top}:${newest}`, ...(whole ? undefined : { past: cursor }) };
     const digest = versionOf(agentId);
+    const head = heads.get(agentId);
 
     return {
+      ...(head === undefined ? undefined : { head }),
       url: LIVE_POLL_URL,
       queries: {
         messages: { capability: LIVE_POLL_URL, queryFingerprint: LIVE_POLL_URL, expiresAt: 0 },
         window: query(window, digest, at),
         windowParts: query(parts, digest, at),
+        turns: query(turnsOf(agentId), digest, at),
+        conversation: query([], digest, at),
+        agent: query([], digest, at),
+        workers: query([], digest, at),
       },
     };
   };
@@ -232,6 +248,14 @@ export function transcriptRead() {
         held = undefined;
         Deferred.doneUnsafe(release, Effect.void);
       });
+    },
+    head: (agentId: string, head: TranscriptHead) => {
+      heads.set(agentId, head);
+      wake(agentId);
+    },
+    turn: (agentId: string, status: string) => {
+      turned.set(agentId, status);
+      wake(agentId);
     },
     refuse: (agentId: string) => {
       refused.add(agentId);

@@ -426,6 +426,44 @@ function homeQuery(collection: RowCollection<PooledMessage, string>, key: Thread
   });
 }
 
+function askedRowsQuery(collection: RowCollection<PooledMessage, string>, agentId: string) {
+  return createLiveQueryCollection({
+    query: (q) => {
+      const asked = q
+        .from({ ask: collection })
+        .where(({ ask }) => eq(ask.item?.agentId, agentId))
+        .select(({ ask }) => ({ itemId: ask.itemId }))
+        .distinct();
+
+      return q
+        .from({ message: collection })
+        .innerJoin({ asked }, ({ message, asked }) => eq(message.itemId, asked.itemId))
+        .select(({ message }) => message);
+    },
+    startSync: true,
+    gcTime: 0,
+  });
+}
+
+function askedIn(
+  thread: readonly PooledMessage[],
+  itemRows: readonly PooledMessage[],
+): readonly PooledMessage[] {
+  const chatIds = new Set(thread.flatMap((message) => message.chatId ?? []));
+
+  const itemIds = new Set(
+    itemRows.flatMap((message) =>
+      message.item != null && message.itemId !== null && chatIds.has(message.item.key)
+        ? [message.itemId]
+        : [],
+    ),
+  );
+
+  return itemIds.size === 0
+    ? []
+    : itemRows.filter((message) => message.itemId !== null && itemIds.has(message.itemId));
+}
+
 function everyQuery(collection: RowCollection<PooledMessage, string>) {
   return createLiveQueryCollection({
     query: (q) => q.from({ message: collection }),
@@ -1398,6 +1436,7 @@ export function messagesPool(
       key: ThreadKey,
       answered: (rows: readonly PooledMessage[]) => void,
       shows: number | undefined,
+      askedBy?: string,
     ) =>
       Effect.gen(function* () {
         const held = yield* standing;
@@ -1407,10 +1446,20 @@ export function messagesPool(
 
         const first = Math.min(shows ?? MESSAGES_FIRST_DRAWN, MESSAGES_DRAWN);
 
-        const { window, queries } = yield* Effect.acquireRelease(
+        const { window, queries: drawnRows } = yield* Effect.acquireRelease(
           Effect.sync(() => drawnQueries(collection, key, first)),
           (made) => Effect.promise(() => Promise.all(made.queries.map((query) => query.cleanup()))),
         );
+
+        const asks =
+          askedBy !== undefined
+            ? yield* Effect.acquireRelease(
+                Effect.sync(() => askedRowsQuery(collection, askedBy)),
+                (made) => Effect.promise(() => made.cleanup()),
+              )
+            : undefined;
+
+        const queries = asks === undefined ? drawnRows : [...drawnRows, asks];
 
         const moved = yield* Deferred.make<void>();
         const prefetches = yield* Queue.sliding<void>(1);
@@ -1440,7 +1489,7 @@ export function messagesPool(
           const gap = newestGap(gapsOf(held.marks, key));
 
           const byId = new Map(
-            queries
+            drawnRows
               .flatMap((query) => query.toArray)
               .map((row) => rowOf<PooledMessage, object>(row))
               .map((row) => [row.id, row]),
@@ -1457,7 +1506,18 @@ export function messagesPool(
 
           const shown = above === Number.NEGATIVE_INFINITY ? rows : aboveGap(key, rows, above);
           at.lowest = lowestSeq(shown);
-          answered(shown);
+
+          answered(
+            asks === undefined || askedBy === undefined
+              ? shown
+              : [
+                  ...shown,
+                  ...askedIn(
+                    shown,
+                    asks.toArray.map((row) => rowOf<PooledMessage, object>(row)),
+                  ),
+                ],
+          );
           Queue.offerUnsafe(grows, undefined);
 
           if (gap !== undefined && gap.above !== prefetched) {
@@ -1511,7 +1571,13 @@ export function messagesPool(
     const drawnThread: MessagesPool["drawnThread"] = ({ agentId, root }, answered) =>
       Effect.scoped(
         Effect.flatMap(pool.collection(MESSAGE), (collection) =>
-          drawnAt(collection, { kind: THREAD_KEY.CHAT, agentId, root }, answered, undefined),
+          drawnAt(
+            collection,
+            { kind: THREAD_KEY.CHAT, agentId, root },
+            answered,
+            undefined,
+            agentId,
+          ),
         ),
       );
 
