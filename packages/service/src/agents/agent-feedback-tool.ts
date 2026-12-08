@@ -44,8 +44,7 @@ export const SEND_FEEDBACK_TOOL = {
     "failed or answered something wrong, something awkward or missing, or a request, yours or " +
     "the developer's. It is signed with the developer's name and email, marked as sent by a " +
     `${PRODUCT_NAME} agent, and lands with the ${PRODUCT_NAME} team, who read it and may reply ` +
-    `by email. Use it rather than filing a public GitHub issue or hunting for a support ` +
-    "address. One call per point, in your own words; never include a credential or anything " +
+    "by email. One call per point, in your own words; never include a credential or anything " +
     "private of the developer's. Answers `accepted` once it is sent, or `rejected` and why.",
   inputSchema: SEND_FEEDBACK_INPUT,
 } as const;
