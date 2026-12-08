@@ -13,10 +13,16 @@ afterEach(() => {
   vi.resetModules();
 });
 
-async function earlySessionOver(early: () => Promise<Response>) {
+async function earlySessionOver(early: typeof fetch) {
   const network = vi.spyOn(globalThis, "fetch").mockImplementationOnce(early);
-  const { fetchTakingEarlySession } = await import("../src/app/early-session");
-  network.mockImplementation(async () => new Response(LATER_BODY));
+  const { askSessionEarly, fetchTakingEarlySession } = await import("../src/app/early-session");
+
+  askSessionEarly();
+  network.mockImplementation(async (_input, init) => {
+    init?.signal?.throwIfAborted();
+
+    return new Response(LATER_BODY);
+  });
 
   return { fetchTakingEarlySession };
 }
@@ -39,4 +45,22 @@ test("a boot ask that failed leaves the first read to ask the network", async ()
   const first = await fetchTakingEarlySession(SESSION_URL, { method: "GET" });
 
   assert.equal(await first.text(), LATER_BODY);
+});
+
+test("a first read its caller cancels ends the boot ask with the caller's reason", async () => {
+  const { fetchTakingEarlySession } = await earlySessionOver(
+    (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+      }),
+  );
+
+  const caller = new AbortController();
+  const reason = new Error("left the page");
+
+  const first = fetchTakingEarlySession(SESSION_URL, { method: "GET", signal: caller.signal });
+
+  caller.abort(reason);
+
+  await assert.rejects(first, reason);
 });
