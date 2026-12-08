@@ -6,13 +6,14 @@ import { listStandingVoiceCalls } from "@repo/database/models/voice-calls";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import type { TranscriptHead } from "@repo/features/agent-transcript-live";
 import { AGENT_STATUS } from "@repo/features/agent-wire";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { agentStartOf, startedBlank } from "./coder-host/status.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import {
   conversationStatusNow,
   delegationNow,
+  delegationWithEdge,
   type TranscriptPage,
   transcriptHeadOf,
 } from "./coder-host/transcript.js";
@@ -87,12 +88,19 @@ export const workerTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* 
 ) {
   const conversationId = childConversationId(target.conversationId, callId);
 
-  const read = yield* hostedStoreOrUnavailable(
-    delegationNow(target, conversationId, agentStartOf(agent)),
+  const { read, graceEdge } = yield* hostedStoreOrUnavailable(
+    delegationWithEdge(target, conversationId, agentStartOf(agent)),
   );
 
   if (read.delegation === undefined) {
-    return read.agentRuns ? { status: AGENT_STATUS.STARTING, title: null } : undefined;
+    if (!read.agentRuns) return undefined;
+    const now = yield* Clock.currentTimeMillis;
+
+    return {
+      status: AGENT_STATUS.STARTING,
+      title: null,
+      ...(graceEdge === undefined ? undefined : { wakeIn: Math.max(1, graceEdge - now) }),
+    };
   }
 
   const worker = { userId: agent.userId, conversationId };

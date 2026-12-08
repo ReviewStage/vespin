@@ -672,6 +672,14 @@ export function delegationNow(
   return Effect.map(delegationStanding(parent, childConversationId, agent), ({ read }) => read);
 }
 
+export function delegationWithEdge(
+  parent: ConversationTarget,
+  childConversationId: string,
+  agent: AgentStart,
+): TranscriptEffect<DelegationStanding> {
+  return delegationStanding(parent, childConversationId, agent);
+}
+
 export function delegationPast(
   parent: ConversationTarget,
   childConversationId: string,

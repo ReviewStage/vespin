@@ -1239,6 +1239,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         assert.ok((own?.wakeIn ?? 0) > 0);
         assert.equal(undelegated?.status, AGENT_STATUS.STARTING);
         assert.equal(undelegated?.title, null);
+        assert.ok((undelegated?.wakeIn ?? 0) > 0);
         assert.equal(worker?.title, "Run the tests");
         assert.equal(worker?.payer, undefined);
         assert.equal(yield* headOf(unasked), undefined);
