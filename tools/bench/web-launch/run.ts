@@ -358,7 +358,12 @@ function runOf(
   const sql = launched.sql ?? [];
   const opening = marks[MARK.OPENING] ?? 0;
   const drawnAt = marks[MARK.DRAWN] ?? 0;
-  const databaseOpened = sql.find((call) => call.sql === DATABASE_OPENED)?.end ?? opening;
+
+  const databaseOpened = Math.max(
+    sql.find((call) => call.sql === DATABASE_OPENED)?.end ?? opening,
+    opening,
+  );
+
   const before = sql.filter((call) => call.sql !== DATABASE_OPENED && call.end <= drawnAt);
   const after = before.filter((call) => call.start >= databaseOpened);
 
@@ -489,7 +494,7 @@ for (let round = 0; round < rounds; round += 1) {
 
     if (round >= warm) runs.push(run);
     say(
-      `${build.label} ${round < warm ? "warm" : round - warm}: listed ${run.listedMs.toFixed(1)} ms, after the database opened ${run.listedAfterDatabaseMs.toFixed(1)} ms, ${run.statements} statements`,
+      `${build.label} ${round < warm ? "warm" : round - warm}: listed ${run.listedMs.toFixed(1)} ms, after the database was ready ${run.listedAfterDatabaseMs.toFixed(1)} ms, ${run.statements} statements`,
     );
 
     if (values.statements && round === rounds - 1)
@@ -501,8 +506,8 @@ for (const server of servers) server.close();
 
 const COLUMNS = [
   ["listedMs", "store opened → list drawn"],
-  ["databaseOpenedMs", "store opening → database opened"],
-  ["listedAfterDatabaseMs", "database opened → list drawn"],
+  ["databaseOpenedMs", "store opening → database ready"],
+  ["listedAfterDatabaseMs", "database ready → list drawn"],
   ["sqlWaitedMs", "  of it, awaiting SQL"],
   ["lastSqlToListedMs", "  of it, last SQL → list drawn"],
   ["statements", "statements before the draw"],

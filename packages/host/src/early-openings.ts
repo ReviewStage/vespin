@@ -18,6 +18,7 @@ export function earlyOpenings<Database extends Closable>(
   open: (place: string) => Promise<Database>,
 ): EarlyOpenings<Database> {
   const openings = new Map<string, Promise<Database>>();
+  const closing = new Set<Promise<void>>();
 
   for (const place of places) {
     const opening = open(place);
@@ -35,8 +36,14 @@ export function earlyOpenings<Database extends Closable>(
     forgone: async (kept = new Set()) => {
       const unwanted = [...openings].filter(([place]) => !kept.has(place));
 
-      for (const [place] of unwanted) openings.delete(place);
-      await Promise.all(unwanted.map(([, opening]) => closedOnceOpen(opening)));
+      for (const [place, opening] of unwanted) {
+        openings.delete(place);
+        const closed = closedOnceOpen(opening);
+        closing.add(closed);
+        void closed.then(() => closing.delete(closed));
+      }
+
+      await Promise.all(closing);
     },
   };
 }

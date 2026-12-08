@@ -104,12 +104,42 @@ function stored<A>(use: () => A): A | undefined {
   }
 }
 
+const HELD_ELSEWHERE = "another tab holds the account's kept store";
+
+interface OpfsRaw {
+  readonly database: BrowserWASQLiteDatabase;
+  readonly close: () => Promise<void>;
+}
+
+const OPFS_RAW: RawDisk<OpfsRaw> = {
+  root: () => navigator.storage.getDirectory(),
+  raw: async (path) => {
+    const opfs = await import("./web-kept-sqlite");
+    const database = await opfs.opfsDatabase(path, Duration.toMillis(OPEN_TIMEOUT));
+
+    return {
+      database,
+      close: async () => {
+        await database.close?.();
+      },
+    };
+  },
+  collections: async ({ database }) => {
+    const opfs = await import("./web-kept-sqlite");
+
+    return opfs.keptCollectionsIn(database);
+  },
+  words: async ({ database }) => {
+    const opfs = await import("./web-kept-sqlite");
+
+    return opfs.keptWordsIn(database);
+  },
+};
+
 export interface EarlyTerms {
   readonly free: (accountId: string) => Promise<boolean>;
   readonly expire: (unclaimed: () => void) => void;
 }
-
-const HELD_ELSEWHERE = "another tab holds the account's kept store";
 
 export function earlyDisk<Raw extends Closable>(
   disk: RawDisk<Raw>,
@@ -148,36 +178,6 @@ export function earlyDisk<Raw extends Closable>(
     },
   };
 }
-
-interface OpfsRaw {
-  readonly database: BrowserWASQLiteDatabase;
-  readonly close: () => Promise<void>;
-}
-
-const OPFS_RAW: RawDisk<OpfsRaw> = {
-  root: () => navigator.storage.getDirectory(),
-  raw: async (path) => {
-    const opfs = await import("./web-kept-sqlite");
-    const database = await opfs.opfsDatabase(path, Duration.toMillis(OPEN_TIMEOUT));
-
-    return {
-      database,
-      close: async () => {
-        await database.close?.();
-      },
-    };
-  },
-  collections: async ({ database }) => {
-    const opfs = await import("./web-kept-sqlite");
-
-    return opfs.keptCollectionsIn(database);
-  },
-  words: async ({ database }) => {
-    const opfs = await import("./web-kept-sqlite");
-
-    return opfs.keptWordsIn(database);
-  },
-};
 
 export function opfsDisk(
   memory: AccountMemory,

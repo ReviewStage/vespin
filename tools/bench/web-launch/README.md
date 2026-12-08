@@ -65,9 +65,10 @@ What it reports, each as the p50 and p90 of the counted launches:
 
 - **store opened → list drawn:** from the local copy's `open` returning to
   the list said drawn;
-- **store opening → database opened:** the OPFS worker starting and the
-  database file opening;
-- **database opened → list drawn**, and of it the time spent awaiting SQL
+- **store opening → database ready:** how long the store waited on the
+  OPFS worker starting and the database file opening, 0 where it opened
+  during `boot`;
+- **database ready → list drawn**, from the later of the two, and of it the time spent awaiting SQL
   round trips and the time from the last statement before the draw to the
   draw, which is the main thread applying the rows;
 - **statements before the draw.**

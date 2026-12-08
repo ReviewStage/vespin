@@ -802,3 +802,39 @@ it.effect("closes an early open no store claimed once it expires", () =>
     assert.deepEqual(closed.toSorted(), DANA_PATHS);
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
+
+it.effect("waits on an early open its expiry is still closing before the store is forgotten", () =>
+  Effect.gen(function* () {
+    const directory = yield* temporaryDirectoryScoped("web-kept-");
+    const { memory } = memoryOf();
+    yield* keptBy(earlyDisk(rawDiskIn(directory), memory, FREE));
+    const releasing = Promise.withResolvers<void>();
+    const closed: string[] = [];
+    let expired: () => void = () => undefined;
+
+    const disk = earlyDisk(
+      rawDiskIn(directory, {
+        held: () => releasing.promise,
+        closed: (path) => void closed.push(path),
+      }),
+      memory,
+      {
+        free: () => Promise.resolve(true),
+        expire: (unclaimed) => {
+          expired = unclaimed;
+        },
+      },
+    );
+
+    expired();
+
+    const closedWhenForgotten = yield* Effect.promise(async () => {
+      const forgone = disk.early?.forgone().then(() => closed.toSorted());
+      releasing.resolve();
+
+      return forgone;
+    });
+
+    assert.deepEqual(closedWhenForgotten, DANA_PATHS);
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
