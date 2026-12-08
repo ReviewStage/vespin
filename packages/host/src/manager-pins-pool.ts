@@ -420,9 +420,9 @@ export function managerPinsPool(
 
           if (gone) yield* dropped(agentId);
 
-          if (signedOut) yield* Deferred.succeed(answeredFirst, undefined);
+          if (signedOut || gone) yield* Deferred.succeed(answeredFirst, undefined);
 
-          return !signedOut;
+          return !signedOut && !gone;
         }
 
         return yield* followTakingRows(

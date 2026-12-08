@@ -193,6 +193,12 @@ type HostAssemblyRequirements =
   | Path.Path
   | HttpClient.HttpClient;
 
+function goneWhereNotFound<A extends object>(answer: A) {
+  return "failure" in answer
+    ? { ...answer, gone: answer.failure === HOSTED_API_ERROR.NOT_FOUND }
+    : answer;
+}
+
 function keptModelsOf(settings: SettingsComposer): KeptModels {
   return {
     loaded: (userId) =>
@@ -488,19 +494,13 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
               poll ? { after } : undefined,
             ),
           ),
-          (answer) =>
-            "failure" in answer
-              ? { ...answer, gone: answer.failure === HOSTED_API_ERROR.NOT_FOUND }
-              : answer,
+          goneWhereNotFound,
         );
       },
       before: (key, before) =>
         Effect.map(
           served(agentClient.messagesBefore(key.agentId, before, key.callId, true)),
-          (answer) =>
-            "failure" in answer
-              ? { ...answer, gone: answer.failure === HOSTED_API_ERROR.NOT_FOUND }
-              : answer,
+          goneWhereNotFound,
         ),
     });
 
@@ -538,10 +538,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
               poll ? { after } : undefined,
             ),
           ),
-          (answer) =>
-            "failure" in answer
-              ? { ...answer, gone: answer.failure === HOSTED_API_ERROR.NOT_FOUND }
-              : answer,
+          goneWhereNotFound,
         );
       },
     });
@@ -584,12 +581,15 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
         if (userId === undefined) return Effect.succeed(LIVE_SIGNED_OUT);
 
-        return served(
-          agentClient.liveRead(
-            MANAGER_CHAT_PIN_ROWS_READ,
-            { id: agentId, userId, sync },
-            poll ? { after } : undefined,
+        return Effect.map(
+          served(
+            agentClient.liveRead(
+              MANAGER_CHAT_PIN_ROWS_READ,
+              { id: agentId, userId, sync },
+              poll ? { after } : undefined,
+            ),
           ),
+          goneWhereNotFound,
         );
       },
     });

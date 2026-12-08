@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
+import { HOSTED_API_ERROR } from "@repo/features";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
-import { LIVE_POLL_URL, LIVE_SIGNED_OUT, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import { LIVE_POLL_URL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import { MANAGER_CHAT_PINS_SHOWN } from "@repo/features/manager-threads-live";
 import { MANAGER_CHAT_PIN_ROWS_READ, type MessageRow } from "@repo/features/messages-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
@@ -13,6 +14,7 @@ import { nodeKeptCollections } from "@repo/sync/testing";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
+import { LIVE_RESTART } from "./live-follow.js";
 import {
   type DrawnPinnedThread,
   MANAGER_PIN,
@@ -27,7 +29,7 @@ const FIRST = "manager-a";
 
 const SECOND = "manager-b";
 
-const GONE = { failure: LIVE_SIGNED_OUT.failure, gone: true } as const;
+const GONE = { failure: HOSTED_API_ERROR.NOT_FOUND, gone: true } as const;
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
@@ -208,6 +210,15 @@ function opened(file: string) {
       return Effect.map(Queue.size(rows), (size) => size > 0);
     };
 
+    const askedYet = (agentId: string) =>
+      Effect.gen(function* () {
+        const waiting = yield* Queue.clear(asked);
+
+        yield* Queue.offerAll(asked, waiting);
+
+        return waiting.some((seal) => seal.agentId === agentId);
+      });
+
     const sealed = (agentId: string): Effect.Effect<ManagerPinsSeal> =>
       Effect.flatMap(Queue.poll(asked), (taken) =>
         Option.match(taken, {
@@ -290,6 +301,7 @@ function opened(file: string) {
       unanswered,
       drawnAs,
       drawnYet,
+      askedYet,
       keptIds,
       close: Scope.close(scope, Exit.void),
     };
@@ -502,7 +514,7 @@ it.effect("a draw left open across a forget goes on drawing what lands after it"
 );
 
 it.effect(
-  "a Manager this device never synced draws nothing until its first answer lands, a failed first answer fails its draw rather than drawing it empty, and one that drops the Manager draws it empty",
+  "a Manager this device never synced draws nothing until its first answer lands, a failed first answer fails its draw rather than drawing it empty, and one that drops the Manager draws it empty and is not asked again",
   () =>
     Effect.gen(function* () {
       const held = yield* opened(join(yield* folder, "pool.sqlite"));
@@ -522,6 +534,8 @@ it.effect(
       yield* held.drawing(SECOND);
       yield* held.gone(SECOND);
       yield* held.drawnAs(SECOND, []);
+      yield* TestClock.adjust(Duration.times(LIVE_RESTART, 2));
+      assert.equal(yield* held.askedYet(SECOND), false);
 
       yield* held.close;
     }),
