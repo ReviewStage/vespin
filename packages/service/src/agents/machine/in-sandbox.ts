@@ -24,3 +24,10 @@ export function takesWorkspaceSetup(
 
   return machine === AGENT_MACHINE.VERCEL;
 }
+
+export function takesPreviews(
+  agent: Pick<SandboxedAgent, "sandboxProvider">,
+  machine: AgentMachineKind,
+): boolean {
+  return machine === AGENT_MACHINE.VERCEL && agent.sandboxProvider !== SANDBOX_PROVIDER.HOST;
+}
