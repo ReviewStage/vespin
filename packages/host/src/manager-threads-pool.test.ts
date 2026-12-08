@@ -360,6 +360,43 @@ it.effect(
     }),
 );
 
+it.effect("a list reopened longer than one load's part draws every thread's reply", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "pool.sqlite");
+    const first = yield* opened(file);
+    const named = Array.from({ length: 150 }, (_, at) => `named-${at}`);
+    const whole = Array.from({ length: 25 }, (_, at) => `whole-${at}`);
+    const roots = [...named, ...whole];
+
+    yield* first.answered({
+      threads: [
+        ...named.map((root, at) => ({
+          ...thread(root, 2 * (roots.length - at)),
+          shownIds: [`${root}-reply`],
+        })),
+        ...whole.map((root, at) => thread(root, 2 * (whole.length - at))),
+      ],
+      messages: roots.flatMap((root, at) => [
+        message(root, 2 * at + 1),
+        reply(`${root}-reply`, 2 * at + 2, root),
+      ]),
+      next: "10",
+    });
+
+    const everyReply = (rows: readonly DrawnManagerThread[]) =>
+      rows.length === roots.length &&
+      rows.every((row) => row.replies.map((laid) => laid.id).join() === `${row.root.id}-reply`);
+
+    yield* first.drawnWhere(everyReply);
+    yield* first.close;
+
+    const reopened = yield* opened(file);
+
+    yield* reopened.drawnWhere(everyReply);
+    yield* reopened.close;
+  }),
+);
+
 it.effect(
   "a drawn thread carries its root and replies oldest first, a reply landing later joins it, and a thread whose root is not kept draws nothing",
   () =>

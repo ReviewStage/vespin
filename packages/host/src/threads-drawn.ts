@@ -10,6 +10,8 @@ import { Deferred, Effect, Queue, type Scope } from "effect";
 import {
   MESSAGE,
   type PooledMessage,
+  QUERY_START,
+  type QueryStart,
   type ThreadMessages,
   type ThreadMessagesQuery,
   type ThreadRootRef,
@@ -136,7 +138,7 @@ function messagesFollowed(
       sameRoots(current.rootMessages, asked.rootMessages) &&
       sameWanted(current.wanted, asked.wanted);
 
-    const requeried = () => {
+    const requeried = (start: QueryStart) => {
       const standing = wanted;
       wanted = undefined;
 
@@ -145,7 +147,7 @@ function messagesFollowed(
 
       if (answers(asked)) return;
       released(current);
-      const query = threadMessagesQuery(asked.collection, asked.wanted);
+      const query = threadMessagesQuery(asked.collection, asked.wanted, start);
       const subscription = query.subscribeChanges(moved, { includeInitialState: false });
 
       current = { ...asked, query, stop: () => subscription.unsubscribe() };
@@ -156,7 +158,13 @@ function messagesFollowed(
 
     yield* Effect.forkScoped(
       Effect.forever(
-        Effect.andThen(Queue.take(asks), Effect.andThen(Effect.yieldNow, Effect.sync(requeried))),
+        Effect.andThen(
+          Queue.take(asks),
+          Effect.andThen(
+            Effect.yieldNow,
+            Effect.sync(() => requeried(QUERY_START.AFTER_INPUT)),
+          ),
+        ),
       ),
     );
 
@@ -224,7 +232,7 @@ function messagesFollowed(
       const painting = !drewWhole && (current?.rootMessages.size ?? 0) <= THREADS_PAINTED;
 
       wanted = painting ? wantedOf(collection, threads.slice(0, THREADS_PAINTED)) : asked;
-      requeried();
+      requeried(QUERY_START.AT_ONCE);
 
       return undefined;
     };
