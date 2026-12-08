@@ -753,50 +753,6 @@ export interface MessageReminder {
   readonly at?: number;
 }
 
-export function itemMessageReminder(
-  item: Pick<InboxFields, "remindAt" | "remindMessageId">,
-  now: number,
-  dueAt?: number | undefined,
-): MessageReminder | undefined {
-  const { remindAt, remindMessageId } = item;
-
-  if (remindMessageId === undefined) return undefined;
-
-  if (remindAt !== undefined) {
-    return { messageId: remindMessageId, due: remindAt <= now, at: remindAt };
-  }
-
-  return dueAt === undefined
-    ? { messageId: remindMessageId, due: true }
-    : { messageId: remindMessageId, due: true, at: dueAt };
-}
-
-export function threadMessageReminder(
-  thread: Pick<
-    ManagerThreadView,
-    "remindAt" | "remindThrough" | "remindMessageId" | "lastActivityAt" | "readThrough"
-  >,
-  now: number,
-): MessageReminder | undefined {
-  const { remindAt, remindThrough, remindMessageId, lastActivityAt, readThrough } = thread;
-  const ended = remindThrough !== null && lastActivityAt > remindThrough;
-
-  const settled =
-    remindAt !== null && remindAt <= now && readThrough !== null && readThrough >= remindAt;
-
-  if (
-    remindAt === null ||
-    ended ||
-    settled ||
-    remindMessageId === undefined ||
-    remindMessageId === null
-  ) {
-    return undefined;
-  }
-
-  return { messageId: remindMessageId, due: remindAt <= now, at: remindAt };
-}
-
 export interface FeedOrder {
   readonly keys: readonly string[];
   readonly due: readonly string[];
