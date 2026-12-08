@@ -15,8 +15,8 @@ import { slackConfigTokenProcedures } from "./slack-config-token-procedures.js";
 
 const ORIGIN = "https://app.test";
 const RING = `1:${Buffer.alloc(32, 2).toString("base64")}`;
-const ACCESS_TOKEN = "xoxe.xoxp-config-access-fixture-0000";
-const REFRESH_TOKEN = "xoxe-config-refresh-fixture-0000";
+const ACCESS_TOKEN = "config-access-placeholder-0000000000";
+const REFRESH_TOKEN = "config-refresh-placeholder-000000000";
 
 const ENVIRONMENT: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,

@@ -137,8 +137,10 @@ export function SlackConfigTokenSection({
 
   const filled = accessToken.trim() !== "" && refreshToken.trim() !== "";
 
+  const writing = saving.isPending || removal.busy;
+
   const save = () => {
-    if (!filled || saving.isPending) return;
+    if (!filled || writing) return;
     setProblem(undefined);
     saving.mutate();
   };
@@ -167,7 +169,7 @@ export function SlackConfigTokenSection({
               label={WORDS.ACCESS}
               saved={saved}
               placeholder="xoxe.xoxp-…"
-              disabled={saving.isPending}
+              disabled={writing}
               value={accessToken}
               onChange={change(setAccessToken)}
               onEnter={save}
@@ -176,7 +178,7 @@ export function SlackConfigTokenSection({
               label={WORDS.REFRESH}
               saved={saved}
               placeholder="xoxe-…"
-              disabled={saving.isPending}
+              disabled={writing}
               value={refreshToken}
               onChange={change(setRefreshToken)}
               onEnter={save}
@@ -190,6 +192,7 @@ export function SlackConfigTokenSection({
               <Button
                 variant={BUTTON_VARIANT.DANGER_OUTLINE}
                 busy={removal.busy}
+                disabled={saving.isPending}
                 busyLabel={WORDS.REMOVING}
                 onClick={removal.ask}
               >
@@ -198,7 +201,7 @@ export function SlackConfigTokenSection({
             ) : null}
             <Button
               variant={BUTTON_VARIANT.OUTLINE}
-              disabled={!filled}
+              disabled={!filled || removal.busy}
               busy={saving.isPending}
               busyLabel={WORDS.SAVING}
               onClick={save}
