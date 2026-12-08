@@ -137,7 +137,7 @@ const TOKEN_LIFE = {
 
 const MINT_UNREACHED_STATUS = 422;
 
-const TOKEN_REPOSITORIES_MAX = 500;
+export const TOKEN_REPOSITORIES_MAX = 500;
 
 interface InstallationTokenRequest {
   readonly repositories?: readonly string[];

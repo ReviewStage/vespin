@@ -5,9 +5,9 @@ import { createAgent } from "@repo/database/models/agent-store";
 import { readFirewallClones } from "@repo/database/models/sandbox-firewall-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Exit, Layer, Option } from "effect";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -18,6 +18,7 @@ import {
 import { LOCAL_AGENT_ENVIRONMENT } from "../testing/local-agent.js";
 import { agentCopyEnded, agentCopyPolled, agentCopyStarted } from "./agent-repository-copy.js";
 import { agentSandboxName } from "./agent-sandbox-open.js";
+import { agentFirewallSources } from "./coder-host/checkout.js";
 import { GITHUB_HOST } from "./sandbox-firewall.js";
 
 const SESSION = "sbs_copy_fixture";
@@ -151,6 +152,7 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
           repositories: [
             { owner: "Acme", name: "Relay" },
             { owner: "Acme", name: "Monolith" },
+            { owner: "Acme", name: "Extra" },
           ],
         };
 
@@ -173,6 +175,7 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
           model: "anthropic/claude-opus-5.5",
           effort: "high",
           repository: "Acme/Relay",
+          extraRepositories: [{ repository: "Acme/Extra" }],
           descriptionSnapshot: null,
           prompt: null,
           runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
@@ -191,14 +194,14 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
 
         assert.deepEqual(
           copy?.copies.map((each) => each.folder),
-          ["acme/monolith"],
+          ["acme/extra", "acme/monolith"],
         );
 
         const named = github.sent
           .filter(handedRepositoryMint)
           .map((sent): { repositories?: readonly string[] } => JSON.parse(sent.body).repositories);
 
-        assert.deepEqual(named, [["Relay", "Monolith"]]);
+        assert.deepEqual(named, [["Relay", "Extra", "Monolith"]]);
         assert.equal(
           yield* readFirewallClones({ userId: owner, sandboxSessionId: place.running }),
           undefined,
@@ -217,5 +220,107 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         assert.equal(values.length, 2);
         assert.equal(new Set(values).size, 1);
       }),
+  );
+
+  it.effect(
+    "a VM agent whose one GitHub token GitHub refuses still reaches its own repository",
+    () =>
+      Effect.gen(function* () {
+        const id = randomInt(100_000, 1_000_000_000);
+
+        const acme: InstallationFixture = {
+          id,
+          login: "Acme",
+          accountId: id + 1,
+          repositories: [
+            { owner: "Acme", name: "Relay" },
+            { owner: "Acme", name: "Monolith" },
+          ],
+        };
+
+        const owner = yield* openGithubUser();
+        const workspaceId = yield* openWorkspace(owner);
+        yield* connectWorkspaceGitHub(workspaceId, acme);
+
+        const created = yield* createAgent(owner, {
+          taskId: null,
+          workspaceId,
+          idempotencyKey: `copy-vm-refused-${id}`,
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "Acme/Relay",
+          descriptionSnapshot: null,
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          machine: AGENT_MACHINE.DEVICE,
+          inVm: true,
+        });
+
+        const coder = Option.getOrThrow(created).agent;
+
+        const github = githubReaching([acme], undefined, {}, (sent) => {
+          const asked: { repositories?: readonly string[] } = sent.url.endsWith("/access_tokens")
+            ? JSON.parse(sent.body)
+            : {};
+
+          return (asked.repositories?.length ?? 0) > 1
+            ? Response.json({ message: "Validation Failed" }, { status: 422 })
+            : undefined;
+        });
+
+        const sources = yield* agentFirewallSources(
+          { userId: owner, conversationId: coder.conversationId },
+          coder,
+        ).pipe(Effect.provide(Layer.merge(github.layer, LOCAL_AGENT_ENVIRONMENT)));
+
+        assert.equal(sources.github?.fullName, "Acme/Relay");
+      }),
+  );
+
+  it.effect("a VM Manager whose one GitHub token GitHub refuses fails rather than losing it", () =>
+    Effect.gen(function* () {
+      const id = randomInt(100_000, 1_000_000_000);
+
+      const acme: InstallationFixture = {
+        id,
+        login: "Acme",
+        accountId: id + 1,
+        repositories: [{ owner: "Acme", name: "Relay" }],
+      };
+
+      const owner = yield* openGithubUser();
+      const workspaceId = yield* openWorkspace(owner);
+      yield* connectWorkspaceGitHub(workspaceId, acme);
+
+      const created = yield* createAgent(owner, {
+        taskId: null,
+        workspaceId,
+        idempotencyKey: `manager-vm-refused-${id}`,
+        model: "anthropic/claude-opus-5.5",
+        effort: "high",
+        repository: null,
+        descriptionSnapshot: null,
+        prompt: null,
+        runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        kind: AGENT_KIND.MANAGER,
+        machine: AGENT_MACHINE.DEVICE,
+        inVm: true,
+      });
+
+      const manager = Option.getOrThrow(created).agent;
+
+      const github = githubReaching([acme], undefined, {}, (sent) =>
+        handedRepositoryMint(sent)
+          ? Response.json({ message: "Validation Failed" }, { status: 422 })
+          : undefined,
+      );
+
+      const renewed = yield* agentFirewallSources(
+        { userId: owner, conversationId: manager.conversationId },
+        manager,
+      ).pipe(Effect.provide(Layer.merge(github.layer, LOCAL_AGENT_ENVIRONMENT)), Effect.exit);
+
+      assert.ok(Exit.isFailure(renewed));
+    }),
   );
 });
