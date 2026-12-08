@@ -438,6 +438,8 @@ function DescriptionDocument({
 
   const listedActive = useNamedTask(tasks.activeTaskId, tasks.typedNames);
 
+  const descriptionShown = isOverviewTab(tasks.mainTabs.tab) && !tasks.sidePanel.fullScreen;
+
   const commentsTaskId = tasks.shown ? tasks.activeTaskId : undefined;
 
   const comments = useDescriptionComments(
@@ -445,7 +447,7 @@ function DescriptionDocument({
       () => (commentsTaskId === undefined ? undefined : { taskId: commentsTaskId }),
       [commentsTaskId],
     ),
-    tasks.taskOnScreen,
+    tasks.taskOnScreen && descriptionShown,
   );
 
   const commentAsk = tasks.commentReveal?.taskId === inboxTaskId ? tasks.commentReveal : undefined;
@@ -471,7 +473,6 @@ function DescriptionDocument({
     [onOpenAutomations],
   );
 
-  const descriptionShown = isOverviewTab(tasks.mainTabs.tab) && !tasks.sidePanel.fullScreen;
   const { onChoose: chooseColumnTab } = tasks.mainTabs;
 
   const showOverview = useSteadyDoor(() => {

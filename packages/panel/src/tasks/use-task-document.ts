@@ -10,7 +10,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 import { heldTaskQuery, useHeld } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
-import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
+import {
+  beginSurfaceOpen,
+  endSurfaceOpen,
+  FIRST_DRAW,
+  type FirstDraw,
+  type SurfaceOpening,
+} from "../surface-open-span.js";
 import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
 
 const SELECT_TASKS_APPLIED = selectSyncApplied(SYNC_FAMILY.TASKS.switch);
@@ -26,6 +32,7 @@ type DocumentDraw = (typeof DOCUMENT_DRAW)[keyof typeof DOCUMENT_DRAW];
 export interface TaskDocument {
   readonly read: HeldDocumentRead;
   readonly local: boolean;
+  readonly from?: FirstDraw | undefined;
   readonly applied: boolean;
 }
 
@@ -41,11 +48,14 @@ function drawnDocument(
   const fromDevice =
     stored !== undefined && (held === undefined || stored.updatedAt > held.task.updatedAt);
 
-  if (fromDevice) return { read: { rows: { task: stored } }, local: true, applied };
+  if (fromDevice) {
+    return { read: { rows: { task: stored } }, local: true, from: FIRST_DRAW.STORED, applied };
+  }
 
   return {
     read: { rows: held, failed: held === undefined && heldFailed },
     local: held !== undefined && heldLive,
+    from: held === undefined ? undefined : heldLive ? FIRST_DRAW.LIVE : FIRST_DRAW.KEPT,
     applied,
   };
 }
@@ -115,7 +125,7 @@ export function useTaskOpenSpan(
     };
   }, [taskId, onScreen]);
 
-  const { read } = document;
+  const { read, from } = document;
 
   useEffect(() => {
     const begun = opening.current;
@@ -126,6 +136,6 @@ export function useTaskOpenSpan(
     if (draw === DOCUMENT_DRAW.READING) return;
     opening.current = undefined;
 
-    if (draw === DOCUMENT_DRAW.DRAWN) endSurfaceOpen(begun, 1);
-  }, [read, taskId, onScreen]);
+    if (draw === DOCUMENT_DRAW.DRAWN) endSurfaceOpen(begun, 1, from);
+  }, [read, from, taskId, onScreen]);
 }

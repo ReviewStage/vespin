@@ -33,7 +33,13 @@ import {
   useHeld,
 } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
-import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
+import {
+  beginSurfaceOpen,
+  endSurfaceOpen,
+  FIRST_DRAW,
+  type FirstDraw,
+  type SurfaceOpening,
+} from "../surface-open-span.js";
 import { useToast } from "../toast.js";
 import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
 
@@ -50,6 +56,7 @@ interface DrawnComments {
   readonly read: boolean;
   readonly failed: boolean;
   readonly local: boolean;
+  readonly from: FirstDraw | undefined;
   readonly applied: boolean;
 }
 
@@ -81,15 +88,26 @@ function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
   const stored = useMemo(() => storedThreads(keptRows, described), [keptRows, described]);
   const rows = read.data;
   const { isSuccess, isError } = read;
-  const heldLive = held.standing === HELD_STANDING.LIVE;
+  const { standing } = held;
+  const heldLive = standing === HELD_STANDING.LIVE;
+  const pending = rows === undefined && !isError && standing === HELD_STANDING.NEVER;
 
-  return useMemo(
-    () =>
-      rows === undefined && stored !== undefined
-        ? { threads: stored, read: true, failed: false, local: true, applied }
-        : { threads: rows, read: isSuccess, failed: isError, local: heldLive, applied },
-    [rows, stored, isSuccess, isError, heldLive, applied],
-  );
+  return useMemo(() => {
+    if (pending && stored !== undefined) {
+      return {
+        threads: stored,
+        read: true,
+        failed: false,
+        local: true,
+        from: FIRST_DRAW.STORED,
+        applied,
+      };
+    }
+
+    const from = !isSuccess ? undefined : heldLive ? FIRST_DRAW.LIVE : FIRST_DRAW.KEPT;
+
+    return { threads: rows, read: isSuccess, failed: isError, local: heldLive, from, applied };
+  }, [pending, rows, stored, isSuccess, isError, heldLive, applied]);
 }
 
 function useCommentsOpenSpan(
@@ -122,7 +140,7 @@ function useCommentsOpenSpan(
     };
   }, [taskId, onScreen]);
 
-  const { read, failed, threads } = drawn;
+  const { read, failed, threads, from } = drawn;
 
   useEffect(() => {
     const begun = opening.current;
@@ -130,8 +148,8 @@ function useCommentsOpenSpan(
     if (begun === undefined || (!read && !failed)) return;
     opening.current = undefined;
 
-    if (read) endSurfaceOpen(begun, threads?.length ?? 0);
-  }, [read, failed, threads, onScreen]);
+    if (read) endSurfaceOpen(begun, threads?.length ?? 0, from);
+  }, [read, failed, threads, from, onScreen]);
 }
 
 function unsentWords(answer: TasksCommentAnswer): string | undefined {

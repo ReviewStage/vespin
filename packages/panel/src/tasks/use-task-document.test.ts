@@ -15,7 +15,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
 import type { PanelSpan } from "../panel-spans.js";
-import { installSurfaceOpenRecorder } from "../surface-open-span.js";
+import { FIRST_DRAW, installSurfaceOpenRecorder } from "../surface-open-span.js";
 import { fakeActPort, fakeAppBridge } from "../testing/app-bridge.js";
 import { stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
@@ -107,12 +107,14 @@ const READING_DOCUMENT: TaskDocument = { read: {}, local: false, applied: true }
 const KEPT_DOCUMENT: TaskDocument = {
   read: { rows: { task: described(KEPT, 2) } },
   local: true,
+  from: FIRST_DRAW.STORED,
   applied: true,
 };
 
 const ANSWERED_DOCUMENT: TaskDocument = {
   read: { rows: { task: described(ANSWERED, 3) } },
   local: false,
+  from: FIRST_DRAW.LIVE,
   applied: true,
 };
 
@@ -137,6 +139,14 @@ test.each([
       { onScreen: true, document: ANSWERED_DOCUMENT },
     ],
     recorded: [{ source: SURFACE_SOURCE.NETWORK, placeholder: SURFACE_PLACEHOLDER.SKELETON }],
+  },
+  {
+    opened: "reading, then drawn from the row the device keeps",
+    draws: [
+      { onScreen: true, document: READING_DOCUMENT },
+      { onScreen: true, document: KEPT_DOCUMENT },
+    ],
+    recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON }],
   },
   {
     opened: "behind another view until it is shown",

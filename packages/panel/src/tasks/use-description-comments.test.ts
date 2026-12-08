@@ -9,6 +9,7 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
   SURFACE_OPEN_ATTRIBUTE,
+  SURFACE_PLACEHOLDER,
   SURFACE_PLATFORM,
   SURFACE_SOURCE,
 } from "@repo/features/surface-open";
@@ -36,6 +37,10 @@ const READING = "reading";
 const KEPT = "Kept on this device";
 
 const ANSWERED = "Answered by the service";
+
+const FAILED = "failed";
+
+const REFUSED = { refused: true } as const;
 
 const SUBJECT = { taskId: TASK_ID } as const;
 
@@ -75,18 +80,30 @@ function Comments({ onScreen }: { onScreen: boolean }): React.JSX.Element {
   return createElement(
     "p",
     null,
-    control?.read === true ? control.threads.map((each) => each.quote).join() : READING,
+    control?.read === true
+      ? control.threads.map((each) => each.quote).join()
+      : control?.failed === true
+        ? FAILED
+        : READING,
   );
 }
 
-function mountComments(applied: boolean, held: string | undefined) {
+function mountComments(
+  applied: boolean,
+  held: string | typeof REFUSED | undefined,
+  shownFirst: boolean,
+) {
   const document = stateWith(
     { [SYNC_FAMILY.TASKS.switch]: true },
     {
       syncApplied: applied ? [SYNC_FAMILY.TASKS.switch] : [],
       [LIVE_READ.DESCRIPTION_COMMENTS]: {
         [COMMENT_SUBJECT.DESCRIPTION]:
-          held === undefined ? {} : { [TASK_ID]: { rows: [thread(held)] } },
+          held === undefined
+            ? {}
+            : typeof held === "string"
+              ? { [TASK_ID]: { rows: [thread(held)] } }
+              : { [TASK_ID]: { failed: true } },
         [COMMENT_SUBJECT.PAGE]: {},
       },
       [LIVE_READ.POOL_ROWS]: {
@@ -109,18 +126,38 @@ function mountComments(applied: boolean, held: string | undefined) {
   const drawn = (onScreen: boolean) =>
     act(() => root?.render(withQueryClient(createElement(Comments, { onScreen }))));
 
-  drawn(false);
+  drawn(shownFirst);
 
   return { shown, drawn };
 }
 
 test.each([
-  { applied: true, held: undefined, drawn: KEPT, source: SURFACE_SOURCE.LOCAL },
-  { applied: false, held: undefined, drawn: READING, source: undefined },
-  { applied: true, held: ANSWERED, drawn: ANSWERED, source: SURFACE_SOURCE.LOCAL },
+  {
+    applied: true,
+    held: undefined,
+    shownFirst: false,
+    drawn: KEPT,
+    recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE }],
+  },
+  {
+    applied: true,
+    held: undefined,
+    shownFirst: true,
+    drawn: KEPT,
+    recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.BLANK }],
+  },
+  { applied: false, held: undefined, shownFirst: false, drawn: READING, recorded: [] },
+  {
+    applied: true,
+    held: ANSWERED,
+    shownFirst: false,
+    drawn: ANSWERED,
+    recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE }],
+  },
+  { applied: true, held: REFUSED, shownFirst: false, drawn: FAILED, recorded: [] },
 ])(
-  "a task's comments draw the threads the device keeps before their held read answers, once the host applied sync-tasks, and the held read's answer over them (applied: $applied, drawn: $drawn)",
-  async ({ applied, held, drawn, source }) => {
+  "a task's comments draw the threads the device keeps while their held read is pending, once the host applied sync-tasks, and the held read's answer or refusal over them (applied: $applied, shown first: $shownFirst, drawn: $drawn)",
+  async ({ applied, held, shownFirst, drawn, recorded }) => {
     const spans: PanelSpan[] = [];
     uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);
     vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
@@ -128,13 +165,20 @@ test.each([
 
       return 0;
     });
-    const { shown, drawn: shownNow } = mountComments(applied, held);
+    const { shown, drawn: shownNow } = mountComments(applied, held, shownFirst);
 
     await vi.waitFor(() => assert.equal(shown.textContent, drawn));
     shownNow(true);
     assert.deepEqual(
-      spans.map((span) => span.attributes()?.[SURFACE_OPEN_ATTRIBUTE.SOURCE]),
-      source === undefined ? [] : [source],
+      spans.map((span) => {
+        const each = span.attributes();
+
+        return {
+          source: each?.[SURFACE_OPEN_ATTRIBUTE.SOURCE],
+          placeholder: each?.[SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER],
+        };
+      }),
+      recorded,
     );
   },
 );

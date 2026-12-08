@@ -15,6 +15,24 @@ interface SurfaceOpenRecorder {
   readonly platform: SurfacePlatform;
 }
 
+export const FIRST_DRAW = {
+  STORED: "stored",
+  KEPT: "kept",
+  LIVE: "live",
+} as const;
+
+export type FirstDraw = (typeof FIRST_DRAW)[keyof typeof FIRST_DRAW];
+
+function drawnStart(start: SurfaceOpenStart, first: FirstDraw | undefined): SurfaceOpenStart {
+  if (start.heldSome || first === undefined) return start;
+
+  return {
+    ...start,
+    heldSome: first !== FIRST_DRAW.LIVE,
+    heldNewest: first === FIRST_DRAW.STORED,
+  };
+}
+
 export interface SurfaceOpening {
   readonly start: SurfaceOpenStart;
   readonly startedAt: number;
@@ -91,7 +109,7 @@ export function beginSurfaceOpen(
   };
 }
 
-export function endSurfaceOpen(opening: SurfaceOpening, rows: number): void {
+export function endSurfaceOpen(opening: SurfaceOpening, rows: number, first?: FirstDraw): void {
   const standing = installed;
 
   if (standing === undefined) return;
@@ -102,7 +120,7 @@ export function endSurfaceOpen(opening: SurfaceOpening, rows: number): void {
       startedAt: epochOf(opening.startedAt),
       endedAt: epochOf(endedAt),
       attributes: () =>
-        surfaceOpenAttributes(opening.start, {
+        surfaceOpenAttributes(drawnStart(opening.start, first), {
           rows,
           cold: opening.cold,
           platform: standing.platform,
