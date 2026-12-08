@@ -91,7 +91,7 @@ import { inboxItemsRead } from "../../live/reads/inbox-items.js";
 import { agentInboxRead, taskInboxRead } from "../../live/reads/scope-inbox.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { changesSent, wakes } from "../../testing/sync-wakes.js";
-import { accountInboxPast } from "./inbox-page.js";
+import { accountInboxPast, agentInboxPast } from "./inbox-page.js";
 
 const openUser = Effect.gen(function* () {
   const db = yield* Database;
@@ -1052,6 +1052,23 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
           asks: [INBOX_ASK_STATUS.OPEN],
         });
       }),
+  );
+
+  it.effect("a read held on an agent's Inbox wakes on a reply written in the same instant", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent;
+      const posted = yield* post(agent);
+
+      const reply = (text: string) =>
+        postInboxMessage(agent.userId, posted.id, { text, clientKey: randomUUID() });
+
+      yield* reply("Done.");
+      const first = yield* agentInboxPast(agent.userId, agent.agentId, INBOX_CURSOR_START);
+      yield* reply("Turned it on for release branches too.");
+      const held = yield* agentInboxPast(agent.userId, agent.agentId, first.cursor);
+
+      assert.notEqual(held.cursor, first.cursor);
+    }),
   );
 
   it.effect(

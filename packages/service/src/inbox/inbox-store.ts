@@ -176,6 +176,7 @@ export interface InboxStamp {
   readonly revision: number;
   readonly status: InboxItem["status"];
   readonly updatedAt: number;
+  readonly touched: number;
   readonly unread: boolean;
   readonly waitsOn: string;
 }
@@ -1241,6 +1242,7 @@ const StampRowSchema = Schema.Struct({
   revision: Schema.Number,
   status: Schema.Literals(Object.values(INBOX_STATUS)),
   updatedAt: InstantColumnSchema,
+  touched: Schema.Number,
   unread: Schema.Boolean,
   waitsOn: Schema.String,
 });
@@ -1251,6 +1253,7 @@ function stampColumns(readerId: string) {
     revision: inboxItem.revision,
     status: inboxItem.status,
     updatedAt: inboxItem.updatedAt,
+    touched: inboxItem.touched,
     unread: unreadFor(readerId),
     waitsOn: WAITS_ON,
   };

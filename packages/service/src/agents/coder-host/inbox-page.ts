@@ -23,6 +23,7 @@ const FAILED_RUN_WINDOW = Duration.millis(FAILED_RUN_WINDOW_MILLIS);
 
 type InboxCursorStamp = Pick<InboxStamp, "id" | "revision" | "updatedAt"> & {
   readonly status: string;
+  readonly touched?: number;
   readonly unread?: boolean;
   readonly waitsOn?: string;
 };
