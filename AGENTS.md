@@ -21,8 +21,10 @@ requests.
 
 CI runs the portable check on Linux, where `export:ios` bundles the iOS app
 with Metro beside the typecheck. The iOS app's simulators run on every PR
-that touches `apps/mobile`, `packages/ui-native`, `packages/brand`,
-`patches`, or the workflow itself, and by hand (`ios-simulators.yml`, on GitHub's `xcode-27` image): it builds the app for
+that touches `apps/mobile`, `patches`, the workflow itself, or a package
+the app bundles (`packages/` `agent-runner`, `brand`, `credentials`,
+`features`, `gateway`, `host`, `runtime`, `settings`, `sync`, `ui-native`,
+`wire`), and by hand (`ios-simulators.yml`, on GitHub's `xcode-27` image): it builds the app for
 the simulator, runs the Maestro flows the PR's change affects
 (`apps/mobile/scripts/affected-flows.sh`), or every flow by hand, on an
 iPhone, the iPhone Duo, and an iPad on iOS 27.2, and

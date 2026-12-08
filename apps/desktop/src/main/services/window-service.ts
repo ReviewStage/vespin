@@ -27,6 +27,7 @@ import type { DesktopService } from "@repo/host/desktop-service";
 import { APP_SETTING_SCHEMA } from "@repo/settings";
 import { devBuildBadge } from "@repo/settings/dev-build";
 import type { PermissionCoach } from "@repo/settings/mac-permissions";
+import type { NotificationsStatus } from "@repo/settings/settings-controls";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { Effect } from "effect";
 import {
@@ -80,6 +81,7 @@ export interface WindowServiceDependencies {
   operator: OperatorClient;
   run: <A>(effect: Effect.Effect<A>) => Promise<A>;
   launchStanding: () => boolean;
+  notificationsAnswered: (status: NotificationsStatus) => void;
 }
 
 export interface WindowService extends DesktopService {
@@ -101,7 +103,7 @@ export interface WindowService extends DesktopService {
 }
 
 export function createWindowService(dependencies: WindowServiceDependencies): WindowService {
-  const { config, state, operator, run, launchStanding } = dependencies;
+  const { config, state, operator, run, launchStanding, notificationsAnswered } = dependencies;
   const { runMode } = config;
 
   const reporters = new WeakMap<WebContents, string>();
@@ -194,11 +196,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
   const notificationPrompt = new NotificationPrompt({
     helper: guideHelper,
     onCoach: coachedBy(COACH_FLOW.NOTIFICATIONS),
-    onAnswered: (status) => {
-      if (state.snapshot().notifications.status !== status) {
-        state.update({ notifications: { status } });
-      }
-    },
+    onAnswered: notificationsAnswered,
     report: config.report,
     openSettings: () => {
       permissionGuide.paneLeft();

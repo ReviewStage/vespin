@@ -32,7 +32,7 @@ import {
   undeliveredRepliesOn,
 } from "./use-task-inbox.js";
 
-export const SENDING = "Sending";
+const SENDING = "Sending";
 
 export interface MessageAuthor {
   readonly userId: string;

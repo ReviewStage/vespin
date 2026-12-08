@@ -1,7 +1,6 @@
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
-import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
@@ -35,10 +34,6 @@ import {
   feedUnreadCount,
   INBOX_FEED_WORDS,
   inboxFeedEntries,
-  itemMessageReminder,
-  type MessageReminder,
-  threadMessageReminder,
-  threadReminderDue,
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
@@ -58,7 +53,6 @@ import {
   INBOX_MESSAGE_AUTHOR,
   type InboxItem,
   type InboxMessage,
-  inboxThreadWithOlder,
   openAskOf,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
@@ -120,6 +114,7 @@ import {
   type FeedCardStanding,
   GROUP_LOOK,
   GroupHeader,
+  GroupSectionBody,
   IconButton,
   joinRefs,
   type KeptPlace,
@@ -150,6 +145,7 @@ import {
   ConversationScrollButton,
 } from "@repo/ui/conversation";
 import { GLYPH } from "@repo/ui/icons";
+import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import {
   type InboxThreadStripTab,
@@ -178,6 +174,11 @@ import {
 import { type ActResult, type Unreached, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
+import {
+  MANAGER_THREAD_BOX,
+  MANAGER_THREAD_TAB,
+  managerChatLoaded,
+} from "../desktop/pages-on-demand.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
@@ -199,7 +200,12 @@ import { agentName } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
 import { type AgentSubject, lineSubject } from "./agent-ref.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
-import { useChatMessageActions, useMessageActions } from "./chat-message-actions.js";
+import { ManagerThreadTabSkeleton } from "./agent-tab-skeleton.js";
+import {
+  type ChatMarks,
+  useChatMessageActions,
+  useMessageActions,
+} from "./chat-message-actions.js";
 import {
   AskAnswerMessage,
   AskResolvedMessage,
@@ -209,6 +215,7 @@ import {
   FeedQuietMessage,
   type FeedWriter,
   HeldItemMessage,
+  type ItemMarking,
   type ItemWriter,
 } from "./feed-message.js";
 import {
@@ -229,7 +236,6 @@ import { type InboxResolver, useInboxResolver } from "./inbox-close.js";
 import { useInboxFeedAsked } from "./inbox-feed-asked.js";
 import { InboxEmpty } from "./inbox-list.js";
 import { InboxPictures } from "./inbox-pictures.js";
-import { type MessageRemind, type MessageReminding, messageReminding } from "./inbox-remind.js";
 import { type ItemInboxes, itemInboxes } from "./item-inboxes.js";
 import { sameFields, useKept as useKeptWhile } from "./kept-draws.js";
 import { KeysSheet, type SheetGroup } from "./keys-sheet.js";
@@ -242,9 +248,18 @@ import {
 } from "./manager-chat-ask.js";
 import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
-import { ManagerThreadBox, ManagerThreadTab, type ThreadOpening } from "./manager-chat-tab.js";
+import type { ThreadOpening } from "./manager-chat-tab.js";
 import { THREAD_WORDS, useThreadDoors } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
+import {
+  chatLaterSubject,
+  type DueLaterClear,
+  itemLaterSubject,
+  type LaterOwns,
+  type MessageLater,
+  useDueLaterClear,
+  useMessageLaters,
+} from "./message-later.js";
 import {
   AgentPlaceMentions,
   HolderPlaceMentions,
@@ -256,18 +271,17 @@ import { useFeedThreads } from "./use-feed-threads.js";
 import { useKeptThread } from "./use-inbox-items.js";
 import { type InboxOpenSlot, inboxOpenSlot, useInboxOpenSpan } from "./use-inbox-open-span.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
+import { useItemThread } from "./use-item-thread.js";
 import { useKnownNames } from "./use-known-names.js";
 import {
   type HeldTaskInboxControl,
   type InboxImageReads,
   type PendingInboxReply,
-  pendingRepliesOn,
   type TaskInboxControl,
-  undeliveredRepliesOn,
   useTaskInbox,
 } from "./use-task-inbox.js";
 import type { TasksControl } from "./use-tasks-tab.js";
-import { type ThreadOlder, useThreadOlder } from "./use-thread-older.js";
+import type { ThreadOlder } from "./use-thread-older.js";
 
 const INBOX_FEED_SURFACES = [SURFACE_KIND.THREADS, SURFACE_KIND.INBOX] as const;
 
@@ -275,7 +289,6 @@ const FEED_WORDS = {
   ...INBOX_FEED_WORDS,
   READING: readingWords("your inbox"),
   MARK_REFUSED: "Couldn't mark the thread. Try again.",
-  REMIND_REFUSED: "Couldn't set the thread's reminder. Try again.",
   DONE_REFUSED: "Couldn't mark the thread done. Try again.",
   UNDONE_REFUSED: "Couldn't reopen the thread. Try again.",
   OLDER_NOT_READ: readFailedWords("your earlier Manager threads"),
@@ -313,13 +326,6 @@ interface FeedActs {
     readonly readMark: ReadMark;
     readonly unreadFrom?: { readonly messageId: string; readonly sentAt: number };
     readonly thread?: string;
-  }) => void;
-  readonly letGo: (itemId: string, dueAt: number) => void;
-  readonly remindThread: (input: {
-    readonly agentId: string;
-    readonly thread: string;
-    readonly until: number | null;
-    readonly messageId?: string;
   }) => void;
   readonly doneThread: (press: ThreadDonePress) => void;
 }
@@ -379,9 +385,7 @@ const DONE_WRITE = {
   unheld: (_, answer) => doneRefusal(FEED_WORDS.UNDONE_REFUSED, answer),
 } satisfies TakeBackWrite<DoneThreadDoors, ThreadDonePress, DoneThreadAnswer, DoneThreadAnswer>;
 
-type ThreadWriteAnswer =
-  | ActResult<typeof ACT_KIND.AGENTS_MARK_READ>
-  | ActResult<typeof ACT_KIND.AGENTS_REMIND_THREAD>;
+type ThreadWriteAnswer = ActResult<typeof ACT_KIND.AGENTS_MARK_READ>;
 
 function threadWriteRefused(words: string) {
   return (
@@ -405,23 +409,15 @@ function useFeedActs(marks: InboxReadMarks): FeedActs {
     onSuccess: threadWriteRefused(FEED_WORDS.MARK_REFUSED),
   });
 
-  const { mutate: remindThread } = useMutation({
-    ...actMutation(ACT_KIND.AGENTS_REMIND_THREAD),
-    onSuccess: threadWriteRefused(FEED_WORDS.REMIND_REFUSED),
-  });
-
-  const { mutate: remind } = useMutation(actMutation(ACT_KIND.AGENTS_INBOX_REMIND));
   const { mutateAsync: done } = useMutationCalls(actMutation(ACT_KIND.AGENTS_DONE_THREAD));
 
   return useMemo(
     () => ({
       marks,
       markAgent: (input) => markAgent(input),
-      letGo: (itemId, dueAt) => remind({ itemId, until: null, dueAt }),
-      remindThread: (input) => remindThread(input),
       doneThread: (press) => void pressTakeBack(DONE_WRITE, { done }, press),
     }),
-    [marks, markAgent, remind, remindThread, done],
+    [marks, markAgent, done],
   );
 }
 
@@ -466,7 +462,7 @@ function readSeen(
   acts: FeedActs,
   drafted: ItemDrafted,
 ): void {
-  const { mark, items, dueItems } = feedEntryRead(entry);
+  const { mark, items } = feedEntryRead(entry);
 
   if (mark !== undefined) {
     acts.markAgent(
@@ -477,41 +473,26 @@ function readSeen(
   }
 
   readItems(items, by, acts, drafted);
-
-  for (const { item, dueAt } of dueItems) acts.letGo(item.id, dueAt);
 }
 
-function removeDue(
-  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
-  acts: FeedActs,
-  now: number,
-): void {
-  if (entry.kind === FEED_ENTRY.TASK_THREAD) {
-    void acts.marks.onRemind(entry.item, null);
+function dueOwner(entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>): LaterOwns {
+  if (entry.kind === FEED_ENTRY.TASK_THREAD) return (on) => on.itemId === entry.item.id;
 
-    return;
-  }
+  if (entry.kind !== FEED_ENTRY.MANAGER_THREAD) return () => false;
+  const { thread, asks } = entry;
+  const asked = new Set(asks.map(({ item }) => item.id));
 
-  if (entry.kind !== FEED_ENTRY.MANAGER_THREAD) return;
-  const { thread } = entry;
-
-  if (threadReminderDue(thread, now)) {
-    acts.remindThread({ agentId: thread.agentId, thread: thread.rootId, until: null });
-  }
-
-  for (const { item } of feedEntryRead(entry).dueItems) {
-    void acts.marks.onRemind(item, null, { quiet: true });
-  }
+  return (on) =>
+    (on.itemId !== null && asked.has(on.itemId)) ||
+    (on.agentId === thread.agentId &&
+      (on.chatId === thread.rootId || on.threadRoot === thread.rootId));
 }
 
 function removeDueOf(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
-  acts: FeedActs,
-  now: number,
+  clearDue: DueLaterClear,
 ): (() => void) | undefined {
-  if (!entry.due) return undefined;
-
-  return () => removeDue(entry, acts, now);
+  return entry.due ? clearDue(dueOwner(entry)) : undefined;
 }
 
 function readEntry(
@@ -583,44 +564,6 @@ function threadLineMessage(
 }
 
 const NewLinesContext = createContext<NewLineHolds | undefined>(undefined);
-
-const HeldRemindersContext = createContext<HeldReminders | undefined>(undefined);
-
-function useHeldReminder(
-  key: string,
-  ready: boolean,
-  fresh: MessageReminder | undefined,
-  standing: boolean,
-): MessageReminder | undefined {
-  const feed = useContext(HeldRemindersContext);
-
-  return feed?.held(key, ready, fresh, standing);
-}
-
-function withHeld(
-  reminding: MessageReminding,
-  messageId: string,
-  held: MessageReminder | undefined,
-): MessageReminding {
-  return held?.messageId === messageId
-    ? { ...reminding, reminded: true, remindedAt: held.at }
-    : reminding;
-}
-
-function useReminderLetGo(key: string): () => void {
-  const feed = useContext(HeldRemindersContext);
-
-  return () => feed?.letGo(key);
-}
-
-function lettingGo(letGo: () => void, act: (() => void) | undefined): (() => void) | undefined {
-  return act === undefined
-    ? undefined
-    : () => {
-        letGo();
-        act();
-      };
-}
 
 const ShownRepliesContext = createContext<ShownHolds | undefined>(undefined);
 
@@ -716,6 +659,7 @@ type ItemLine =
 function ItemMessage({
   item,
   line,
+  marks,
   reader,
   inbox,
   agent,
@@ -723,12 +667,13 @@ function ItemMessage({
   under,
   onView,
   onMarkUnread,
-  reminding,
+  later,
   continues,
   settled,
 }: {
   item: InboxItem;
   line: ItemLine;
+  marks: (messageId: string) => ChatMarks | undefined;
   reader: MessageAuthor | undefined;
   inbox: TaskInboxControl | undefined;
   agent: ItemWriter;
@@ -736,7 +681,7 @@ function ItemMessage({
   under?: ReactNode;
   onView: (() => void) | undefined;
   onMarkUnread: (message: InboxMessage) => void;
-  reminding: (messageId: string) => MessageReminding;
+  later: (messageId: string) => MessageLater | undefined;
   continues: boolean;
   settled: SettledSaid | undefined;
 }): ReactNode {
@@ -761,6 +706,7 @@ function ItemMessage({
     <HeldItemMessage
       item={item}
       message={line.message}
+      marks={marks(line.message.id)}
       agent={agent}
       images={images}
       under={under}
@@ -768,7 +714,7 @@ function ItemMessage({
       onMarkUnread={() => onMarkUnread(line.message)}
       continues={continues}
       settled={settled}
-      {...reminding(line.message.id)}
+      later={later(line.message.id)}
     />
   );
 }
@@ -864,20 +810,18 @@ function useCardStanding(
   const open = chosen ?? place?.openAtFirst ?? true;
   const mark = feedEntryMark(entry, tasks.me, now);
 
-  if (mark === undefined) return {};
+  const fold =
+    place === undefined
+      ? undefined
+      : { open, onToggle: () => place.folds.onChoose(entry.key, !open) };
+
+  if (mark === undefined) return { fold };
   const { status, label, settled, settle } = mark;
 
-  if (settled !== undefined) {
-    return {
-      standing: { status, label, settled },
-      fold:
-        place === undefined
-          ? undefined
-          : { open, onToggle: () => place.folds.onChoose(entry.key, !open) },
-    };
-  }
+  if (settled !== undefined) return { standing: { status, label, settled }, fold };
 
   return {
+    fold,
     standing: {
       status,
       label,
@@ -1025,8 +969,6 @@ interface TaskThreadProps {
   onView: (() => void) | undefined;
   boxed: boolean;
   frame: (messages: ReactNode, box: ReactNode, keys: readonly string[]) => ReactNode;
-  dueAt?: number | undefined;
-  onRemoveDue?: (() => void) | undefined;
 }
 
 function HeldTaskThread({
@@ -1092,15 +1034,12 @@ function TaskThreadBody({
   onView,
   boxed,
   frame,
-  onRemoveDue,
   inbox,
-  dueAt,
 }: TaskThreadProps & {
   inbox: TaskInboxControl | undefined;
 }): React.JSX.Element {
   const readerId = tasks.me;
   const reader = useReaderAuthor(readerId);
-  const now = useMinute();
   const { agents: listed } = useTaskListCollections();
   const agentRow = useTaskListRow(listed, row.agentId);
 
@@ -1141,19 +1080,19 @@ function TaskThreadBody({
 
   const [earlierOpen, openEarlier] = useEarlierOpen(row.id, allReplies);
   const scope = useRef<HTMLDivElement>(null);
-  const carried = item?.thread ?? NO_MESSAGES;
-  const older = useThreadOlder(item?.id, holderWorkspaceId(holder), carried);
 
-  const thread = useMemo(
-    () => inboxThreadWithOlder(carried, older.messages),
-    [carried, older.messages],
+  const { thread, pending, undelivered, answering, older, marksOf } = useItemThread(
+    item,
+    row.agentId,
+    holderWorkspaceId(holder),
+    inbox,
+    readerId,
   );
 
-  const pending =
-    inbox === undefined || item === undefined ? [] : pendingRepliesOn(inbox.pendingReplies, item);
-
-  const undelivered =
-    inbox === undefined || item === undefined ? [] : undeliveredRepliesOn(inbox, item);
+  const noteMarking: ItemMarking = {
+    marksOf,
+    agent: { agentId: row.agentId, face: writer.face, onOpen: writer.onOpen },
+  };
 
   const finding = useFindOpen();
 
@@ -1296,21 +1235,7 @@ function TaskThreadBody({
       />
     ) : null;
 
-  const standing = item === undefined ? undefined : itemMessageReminder(item, now, dueAt);
-
-  const heldMark = useHeldReminder(
-    row.id,
-    item !== undefined && boxed,
-    standing,
-    item?.remindAt !== undefined || dueAt !== undefined,
-  );
-
-  const letGo = useReminderLetGo(row.id);
-
-  const remindOn = (until: number | null, messageId: string) => {
-    letGo();
-    void marks.onRemind(row, until, undefined, messageId);
-  };
+  const laters = useMessageLaters();
 
   const afterwards = (each: InboxMessage) =>
     resolvedAfter.has(each.id) || quietAfter.has(each.id) || withdrawNotes.has(each.id)
@@ -1339,11 +1264,12 @@ function TaskThreadBody({
   ]);
 
   const lineOf = (key: string, line: ItemLine) =>
-    item === undefined ? null : (
+    answering === undefined ? null : (
       <ItemMessage
         key={key}
-        item={item}
+        item={answering}
         line={line}
+        marks={marksOf}
         reader={reader}
         inbox={inbox}
         agent={writer}
@@ -1357,13 +1283,7 @@ function TaskThreadBody({
             ? SETTLED_SAID.WITHDREW
             : undefined
         }
-        reminding={(messageId) =>
-          withHeld(
-            messageReminding(messageId, standing, remindOn, onRemoveDue),
-            messageId,
-            heldMark,
-          )
-        }
+        later={(messageId) => laters(itemLaterSubject(answering.id, messageId))}
       />
     );
 
@@ -1373,7 +1293,13 @@ function TaskThreadBody({
       {item === undefined
         ? null
         : (resolvedAfter.get(each.id) ?? []).map((resolve) => (
-            <AskResolvedMessage key={resolve.id} item={item} resolve={resolve} images={images} />
+            <AskResolvedMessage
+              key={resolve.id}
+              item={item}
+              resolve={resolve}
+              images={images}
+              marking={noteMarking}
+            />
           ))}
       {(quietAfter.get(each.id) ?? []).map((quiet) => (
         <FeedQuietMessage
@@ -1433,11 +1359,10 @@ function TaskThreadCard({
   near: boolean;
 }): React.JSX.Element {
   const { tasks, agents, acts, onViewThread } = doors;
-  const now = useMinute();
   const { holder } = entry;
   const { standing, fold } = useCardStanding(entry, doors);
   const current = useCurrentCard(entry.key);
-  const removeDue = lettingGo(useReminderLetGo(entry.item.id), removeDueOf(entry, acts, now));
+  const removeDue = removeDueOf(entry, useDueLaterClear());
   const task = holderTask(holder);
   const place = useItemPlace(holder, tasks);
   const inboxes = useContext(ItemInboxesContext);
@@ -1488,14 +1413,12 @@ function TaskThreadCard({
           holder={holder}
           row={entry.item}
           unread={isUnread(entry.item)}
-          dueAt={entry.dueAt}
           whole={whole}
           tasks={tasks}
           agents={agents}
           marks={acts.marks}
           allReplies={false}
           onView={viewThread}
-          onRemoveDue={removeDue}
           boxed={near}
           frame={(messages, box) => (
             <>
@@ -1586,10 +1509,7 @@ function ThreadMessageLine({
   onOpenManager,
   onView,
   onMarkUnread,
-  remind,
-  reminded,
-  remindedAt,
-  onRemoveReminder,
+  later,
   continues,
 }: {
   thread: ManagerThreadView;
@@ -1603,10 +1523,7 @@ function ThreadMessageLine({
   onOpenManager: () => void;
   onView: () => void;
   onMarkUnread: () => void;
-  remind: MessageRemind | undefined;
-  reminded: boolean;
-  remindedAt?: number | undefined;
-  onRemoveReminder?: (() => void) | undefined;
+  later: MessageLater | undefined;
   continues: boolean;
 }): React.JSX.Element {
   const byManager = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
@@ -1621,7 +1538,7 @@ function ThreadMessageLine({
     link: { kind: LINK_DESTINATION.MESSAGE, agentId: thread.agentId, messageId: message.id },
     onMarkUnread,
     resolve,
-    remind,
+    later,
   });
 
   const writer: FeedWriter = byManager
@@ -1647,9 +1564,7 @@ function ThreadMessageLine({
       answer={answer}
       writer={writer}
       continues={continues}
-      reminded={reminded}
-      remindedAt={remindedAt}
-      onRemoveReminder={onRemoveReminder}
+      later={later?.mark}
       actions={actions}
       under={
         <>
@@ -1776,14 +1691,20 @@ export function FeedManagerThreadTab({
   return (
     <ManagerAsksProvider value={asks}>
       <AgentPlaceMentions agent={manager}>
-        <ManagerThreadTab
+        <LazyBoundary
           key={tab.thread}
-          agent={manager}
-          control={agents}
-          shown={tasks.shown}
-          root={tab.thread}
-          opened={opened}
-        />
+          fallback={<ManagerThreadTabSkeleton />}
+          loaded={managerChatLoaded}
+          landedFailure={LANDED_FAILURE.PASSED_UP}
+        >
+          <MANAGER_THREAD_TAB
+            agent={manager}
+            control={agents}
+            shown={tasks.shown}
+            root={tab.thread}
+            opened={opened}
+          />
+        </LazyBoundary>
       </AgentPlaceMentions>
     </ManagerAsksProvider>
   );
@@ -1806,7 +1727,6 @@ function ManagerThreadCard({
 }): React.JSX.Element {
   const { tasks, agents, acts } = doors;
   const readerId = tasks.me;
-  const now = useMinute();
   const current = useCurrentCard(entry.key);
   const handling = useCardStanding(entry, doors);
   const chat = useQuery(managerChatQuery(near ? entry.thread.agentId : undefined)).data;
@@ -1904,27 +1824,8 @@ function ManagerThreadCard({
     (message) => message.id,
   );
 
-  const standing = threadMessageReminder(thread, now);
-
-  const held = useHeldReminder(
-    entry.key,
-    near,
-    standing,
-    thread.remindAt !== null && thread.remindAt > now,
-  );
-
-  const letGo = useReminderLetGo(entry.key);
-  const onRemoveDue = lettingGo(letGo, removeDueOf(entry, acts, now));
-
-  const remindOn = (until: number | null, messageId: string) => {
-    letGo();
-    acts.remindThread({
-      agentId: thread.agentId,
-      thread: thread.rootId,
-      until,
-      ...(until === null ? undefined : { messageId }),
-    });
-  };
+  const laters = useMessageLaters();
+  const onRemoveDue = removeDueOf(entry, useDueLaterClear());
 
   const line = (message: ManagerThreadMessage, answer: ChatLineAnswer, continues: boolean) => (
     <ThreadMessageLine
@@ -1941,7 +1842,7 @@ function ManagerThreadCard({
       onOpenManager={openManager}
       onView={viewThread}
       onMarkUnread={() => markUnreadFrom(message)}
-      {...withHeld(messageReminding(message.id, standing, remindOn, onRemoveDue), message.id, held)}
+      later={laters(chatLaterSubject(thread.agentId, message.id))}
     />
   );
 
@@ -2025,16 +1926,22 @@ function ManagerThreadCard({
         </div>
       </AgentPicturesProvider>
       {manager === undefined || !near ? null : (
-        <ManagerThreadBox
-          agent={manager}
-          control={agents}
-          shown={false}
-          root={thread.rootId}
-          messages={messages}
-          replyScope={scope}
-          landed={landed}
-          slack={thread.root.slackMirrored === true}
-        />
+        <LazyBoundary
+          fallback={null}
+          loaded={managerChatLoaded}
+          landedFailure={LANDED_FAILURE.PASSED_UP}
+        >
+          <MANAGER_THREAD_BOX
+            agent={manager}
+            control={agents}
+            shown={false}
+            root={thread.rootId}
+            messages={messages}
+            replyScope={scope}
+            landed={landed}
+            slack={thread.root.slackMirrored === true}
+          />
+        </LazyBoundary>
       )}
     </ManagerAsksProvider>
   );
@@ -2253,10 +2160,6 @@ function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="inbox-feed-cards flex min-w-0 flex-col gap-block-gap">{children}</div>;
 }
 
-function SectionBody({ children }: { children: ReactNode }): React.JSX.Element {
-  return <div className="inbox-feed-section-body pt-section-gap">{children}</div>;
-}
-
 function sectionHolding<Entry extends { readonly key: string }>(
   laidOut: FeedLaidOut<Entry>,
   key: string,
@@ -2317,9 +2220,9 @@ function InboxSections({
     entries: readonly FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>[],
   ) => (
     <ReplayMask>
-      <SectionBody>
+      <GroupSectionBody>
         <FeedCards>{shownIn(section, entries).map(slot)}</FeedCards>
-      </SectionBody>
+      </GroupSectionBody>
     </ReplayMask>
   );
 
@@ -2334,9 +2237,9 @@ function InboxSections({
             fold={foldOf(FEED_SECTION.NEEDS_YOU)}
           >
             {needsYou.length === 0 ? (
-              <SectionBody>
+              <GroupSectionBody>
                 <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
-              </SectionBody>
+              </GroupSectionBody>
             ) : (
               cardsIn(FEED_SECTION.NEEDS_YOU, needsYou)
             )}
@@ -3019,7 +2922,6 @@ function OpenedFeed({
   );
 
   const [newLines] = useState(newLineHolds);
-  const [reminders] = useState(heldReminders);
   const [shownReplies] = useState(shownHolds);
   const [earlierOpened] = useState(() => new Set<string>());
   const finding = useFindOpen();
@@ -3280,30 +3182,28 @@ function OpenedFeed({
             ) : (
               <FeedViewReadsProvider value={viewReads}>
                 <NewLinesContext.Provider value={newLines}>
-                  <HeldRemindersContext.Provider value={reminders}>
-                    <ShownRepliesContext.Provider value={shownReplies}>
-                      <EarlierOpenContext.Provider value={earlierOpened}>
-                        <FeedFindAllContext.Provider value={findAll}>
-                          <CurrentCardContext.Provider value={triage.current}>
-                            <KeysAsideContext.Provider value={keysAside}>
-                              <FreshRepliesContext.Provider value={fresh}>
-                                <PlaceNamesContext.Provider value={placeNamed}>
-                                  <InboxSections
-                                    drawn={drawn}
-                                    laidOut={laidOut}
-                                    folds={folds}
-                                    sections={{ open: sectionsOpen, onOpenChange: openSection }}
-                                    slot={slot}
-                                  />
-                                  {drawn.length === 0 ? olderReach : null}
-                                </PlaceNamesContext.Provider>
-                              </FreshRepliesContext.Provider>
-                            </KeysAsideContext.Provider>
-                          </CurrentCardContext.Provider>
-                        </FeedFindAllContext.Provider>
-                      </EarlierOpenContext.Provider>
-                    </ShownRepliesContext.Provider>
-                  </HeldRemindersContext.Provider>
+                  <ShownRepliesContext.Provider value={shownReplies}>
+                    <EarlierOpenContext.Provider value={earlierOpened}>
+                      <FeedFindAllContext.Provider value={findAll}>
+                        <CurrentCardContext.Provider value={triage.current}>
+                          <KeysAsideContext.Provider value={keysAside}>
+                            <FreshRepliesContext.Provider value={fresh}>
+                              <PlaceNamesContext.Provider value={placeNamed}>
+                                <InboxSections
+                                  drawn={drawn}
+                                  laidOut={laidOut}
+                                  folds={folds}
+                                  sections={{ open: sectionsOpen, onOpenChange: openSection }}
+                                  slot={slot}
+                                />
+                                {drawn.length === 0 ? olderReach : null}
+                              </PlaceNamesContext.Provider>
+                            </FreshRepliesContext.Provider>
+                          </KeysAsideContext.Provider>
+                        </CurrentCardContext.Provider>
+                      </FeedFindAllContext.Provider>
+                    </EarlierOpenContext.Provider>
+                  </ShownRepliesContext.Provider>
                 </NewLinesContext.Provider>
               </FeedViewReadsProvider>
             )}
@@ -3336,12 +3236,14 @@ export function ManagerInboxFeed({
   focus,
   keysAside,
   onFeedKeys,
+  head,
 }: {
   tasks: TasksControl;
   agents: AgentsControl;
   focus?: string | undefined;
   keysAside: boolean;
   onFeedKeys: () => void;
+  head?: ReactNode;
   inbox: Pick<HeldTaskInboxControl, "board" | "reading" | "failed" | "onRetry">;
   holder: InboxAnyHolder;
   managerId: string;
@@ -3373,6 +3275,7 @@ export function ManagerInboxFeed({
       focus={focus}
       keysAside={keysAside}
       onFeedKeys={onFeedKeys}
+      head={head}
     />
   );
 }

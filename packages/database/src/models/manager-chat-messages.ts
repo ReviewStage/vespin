@@ -507,6 +507,7 @@ const deleteKeptReactions = SqlSchema.void({
       db.delete(managerChatReaction).where(
         and(
           eq(managerChatReaction.agentId, agentId),
+          isNull(managerChatReaction.inboxMessageId),
           inArray(
             managerChatReaction.messageId,
             queryBuilder
@@ -526,6 +527,7 @@ const deleteKeptPins = SqlSchema.void({
       db.delete(managerChatPin).where(
         and(
           eq(managerChatPin.agentId, agentId),
+          isNull(managerChatPin.inboxMessageId),
           inArray(
             managerChatPin.messageId,
             queryBuilder
@@ -535,6 +537,47 @@ const deleteKeptPins = SqlSchema.void({
           ),
         ),
       ),
+    ),
+});
+
+function keptChatIds(agentId: string, ids: readonly string[]) {
+  return queryBuilder
+    .select({ id: sql<string>`${inboxMessage.chatId}` })
+    .from(inboxMessage)
+    .where(keptInThreads(agentId, ids));
+}
+
+const unchainKeptReactions = SqlSchema.void({
+  Request: ThreadsSchema,
+  execute: ({ agentId, ids }) =>
+    Database.use((db) =>
+      db
+        .update(managerChatReaction)
+        .set({ messageId: null })
+        .where(
+          and(
+            eq(managerChatReaction.agentId, agentId),
+            isNotNull(managerChatReaction.inboxMessageId),
+            inArray(managerChatReaction.messageId, keptChatIds(agentId, ids)),
+          ),
+        ),
+    ),
+});
+
+const unchainKeptPins = SqlSchema.void({
+  Request: ThreadsSchema,
+  execute: ({ agentId, ids }) =>
+    Database.use((db) =>
+      db
+        .update(managerChatPin)
+        .set({ messageId: null })
+        .where(
+          and(
+            eq(managerChatPin.agentId, agentId),
+            isNotNull(managerChatPin.inboxMessageId),
+            inArray(managerChatPin.messageId, keptChatIds(agentId, ids)),
+          ),
+        ),
     ),
 });
 
@@ -574,6 +617,8 @@ const deleteDropped = Effect.fnUntraced(function* (request: typeof DroppedSchema
 
   yield* deleteKeptReactions(threads);
   yield* deleteKeptPins(threads);
+  yield* unchainKeptReactions(threads);
+  yield* unchainKeptPins(threads);
   yield* detachKept(threads);
   yield* deleteChatRows(threads);
 });
@@ -623,6 +668,41 @@ const insertedLine = Effect.fnUntraced(function* (
   return { status: MANAGER_CHAT_OUTCOME.ID_TAKEN } as const;
 });
 
+const TwinKeySchema = Schema.Struct({
+  agentId: Schema.String,
+  chatId: Schema.String,
+  inboxMessageId: Schema.String,
+});
+
+const reactionsChatKeyed = SqlSchema.void({
+  Request: TwinKeySchema,
+  execute: ({ agentId, chatId, inboxMessageId }) =>
+    Database.use((db) =>
+      db
+        .update(managerChatReaction)
+        .set({ agentId, messageId: chatId })
+        .where(
+          and(
+            eq(managerChatReaction.inboxMessageId, inboxMessageId),
+            isNull(managerChatReaction.messageId),
+          ),
+        ),
+    ),
+});
+
+const pinsChatKeyed = SqlSchema.void({
+  Request: TwinKeySchema,
+  execute: ({ agentId, chatId, inboxMessageId }) =>
+    Database.use((db) =>
+      db
+        .update(managerChatPin)
+        .set({ agentId, messageId: chatId })
+        .where(
+          and(eq(managerChatPin.inboxMessageId, inboxMessageId), isNull(managerChatPin.messageId)),
+        ),
+    ),
+});
+
 export function writeManagerChatMessage(
   userId: string,
   write: ManagerChatWrite,
@@ -662,6 +742,12 @@ export function writeManagerChatMessage(
           inboxMessageId,
           now,
         });
+
+        if (inserted !== undefined && inboxMessageId !== null) {
+          const key = { agentId, chatId: inserted.id, inboxMessageId };
+          yield* reactionsChatKeyed(key);
+          yield* pinsChatKeyed(key);
+        }
 
         return inserted === undefined
           ? ({ status: MANAGER_CHAT_OUTCOME.ID_TAKEN } as const)

@@ -332,6 +332,62 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
   );
 
   it.effect(
+    "a decide option's url naming a description's picture it may read is copied onto the thread as that picture, and any other url stays a link",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const plan = pngBytes(4, 3, 7);
+
+        const kept = yield* keepDescriptionFileBytes(agent.userId, agent.taskId, {
+          contentType: AGENT_ATTACHMENT_TYPE.PNG,
+          bytes: plan,
+        });
+
+        assert.ok("id" in kept);
+
+        const address = descriptionAttachmentAddress(
+          { taskId: agent.taskId, attachmentId: kept.id },
+          "acme",
+        );
+
+        const docs = "https://example.com/footer";
+
+        const decide = {
+          ...QUEUE,
+          ask: {
+            type: INBOX_ASK.DECIDE,
+            options: [
+              { label: "Footer A", media: [{ url: address, label: "Footer A" }] },
+              { label: "Footer B", media: [{ url: docs, label: "Docs" }] },
+            ],
+          },
+        };
+
+        const posted = yield* post(agent, decide);
+        assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+        const item = yield* onlyItem(agent);
+        const ask = item.thread?.at(-1)?.ask;
+        assert.ok(ask?.type === INBOX_ASK.DECIDE && "options" in ask, JSON.stringify(item));
+        const [picture] = ask.options[0]?.media ?? [];
+        assert.ok(picture !== undefined && "attachmentId" in picture, JSON.stringify(picture));
+
+        assert.deepEqual(picture, {
+          type: INBOX_OPTION_MEDIA.FILE,
+          attachmentId: picture.attachmentId,
+          mediaType: CONVERSATION_MEDIA_TYPE.PNG,
+          caption: "Footer A",
+        });
+
+        const copy = yield* readInboxAttachment(agent.userId, item.id, picture.attachmentId);
+        assert.deepEqual(new Uint8Array(blobs.bytesOf(Option.getOrThrow(copy).body)), plan);
+
+        assert.deepEqual(ask.options[1]?.media, [
+          { type: INBOX_OPTION_MEDIA.LINK, url: docs, label: "Docs" },
+        ]);
+      }),
+  );
+
+  it.effect(
     "an agent lists a teammate's agent's threads, and its task's, of its own workspace alone, and never lists or reads an agent's of another workspace its developer belongs to",
     () =>
       Effect.gen(function* () {

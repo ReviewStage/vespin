@@ -14,12 +14,7 @@ import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { useMessageCopy } from "./copy-message.js";
 import type { WordFiles } from "./file-chips.js";
-import {
-  type MessageRemind,
-  messageRemindEntries,
-  removeDueEntries,
-  useRemindPicker,
-} from "./inbox-remind.js";
+import { laterEntry, removeDueEntries, useLaterPicker } from "./inbox-remind.js";
 import { type ChatPin, chatPinItem } from "./manager-chat-pins.js";
 import {
   type ChatReact,
@@ -27,6 +22,7 @@ import {
   useChatReactionMenu,
 } from "./manager-chat-reactions.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
+import type { MessageLater } from "./message-later.js";
 
 const ACTION_WORDS = {
   COPY: "Copy",
@@ -59,7 +55,7 @@ export interface MessageOffers {
   readonly onMarkUnread?: (() => void) | undefined;
   readonly work?: ChatWorkToggle | undefined;
   readonly resolve?: MenuAction | undefined;
-  readonly remind?: MessageRemind | undefined;
+  readonly later?: MessageLater | undefined;
   readonly removeDue?: (() => void) | undefined;
 }
 
@@ -88,7 +84,7 @@ export function useMessageActions({
   onMarkUnread,
   work,
   resolve,
-  remind,
+  later,
   removeDue,
 }: MessageOffers): ChatMessageActions {
   const menuCopy = useMenuCopy();
@@ -96,7 +92,7 @@ export function useMessageActions({
   const more = useMenu(true);
   const menu = useMenu(true);
   const room = useRef<HTMLElement | null>(typeof document === "undefined" ? null : document.body);
-  const picker = useRemindPicker(room);
+  const picker = useLaterPicker(room);
   const linkItemsOf = useLinkItems();
   const linkItems = link === undefined ? [] : linkItemsOf(link);
 
@@ -149,41 +145,41 @@ export function useMessageActions({
   ];
 
   const pickFrom = (placement: MenuPlacement | undefined) =>
-    remind === undefined || placement === undefined
+    later === undefined || placement === undefined
       ? undefined
       : () =>
           picker.pick(
             { left: placement.x, top: placement.y, bottom: placement.y },
-            (at) => remind.onRemind(at),
-            remind.at,
+            (at) => later.onLater(at),
+            later.at,
           );
 
   const groups = () =>
     [
       ...leading,
-      remind === undefined
+      later === undefined
         ? removeDueEntries(removeDue)
-        : messageRemindEntries(remind, pickFrom(menu.open?.placement)),
+        : [laterEntry(later, pickFrom(menu.open?.placement))],
       present(workItem),
     ].filter((group) => group.length > 0);
 
   const moreGroups = () =>
     [
       present(copyItem, pin),
-      remind === undefined ? [] : messageRemindEntries(remind, pickFrom(more.open?.placement)),
+      later === undefined ? [] : [laterEntry(later, pickFrom(more.open?.placement))],
       [...linkItems, ...present(readItem)],
     ].filter((group) => group.length > 0);
 
   const offered =
     leading.some((group) => group.length > 0) ||
-    remind !== undefined ||
+    later !== undefined ||
     removeDue !== undefined ||
     workItem !== undefined;
 
   const moreOffered =
     copyItem !== undefined ||
     pin !== undefined ||
-    remind !== undefined ||
+    later !== undefined ||
     linkItems.length > 0 ||
     readItem !== undefined;
 
@@ -241,18 +237,23 @@ export function useMessageActions({
   };
 }
 
-export function useChatMessageActions({
-  message,
-  react,
-  pin,
-  ...offers
-}: ChatMessageOffers): ChatMessageActions {
+export interface ChatMarks {
+  readonly message: ManagerChatLiveMessage;
+  readonly react: ChatReact;
+  readonly pin: ChatPin;
+}
+
+export function useChatMarkOffers(
+  message: ManagerChatLiveMessage | undefined,
+  react: ChatReact | undefined,
+  pin: ChatPin | undefined,
+): Pick<MessageOffers, "reactions" | "pin"> {
   const [picking, setPicking] = useState(false);
   const items = useChatReactionMenu(message, react);
 
-  return useMessageActions({
-    ...offers,
-    words: message.text,
+  if (message === undefined) return {};
+
+  return {
     pin: chatPinItem(message, pin),
     reactions:
       react === undefined
@@ -269,5 +270,16 @@ export function useChatMessageActions({
             items,
             picking,
           },
-  });
+  };
+}
+
+export function useChatMessageActions({
+  message,
+  react,
+  pin,
+  ...offers
+}: ChatMessageOffers): ChatMessageActions {
+  const marks = useChatMarkOffers(message, react, pin);
+
+  return useMessageActions({ ...offers, words: message.text, ...marks });
 }

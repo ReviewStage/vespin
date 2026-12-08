@@ -864,7 +864,8 @@
         "share-page",
         "parent-row-menu",
         "description-blank",
-        "automations"
+        "automations",
+        "task-row-marks"
       ]
     },
     {

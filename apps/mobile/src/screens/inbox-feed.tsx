@@ -14,10 +14,8 @@ import {
   feedEntryMark,
   feedEntryRead,
   feedEntryTitle,
+  feedReminderMark,
   INBOX_FEED_WORDS,
-  itemMessageReminder,
-  type MessageReminder,
-  threadMessageReminder,
   threadReminderDue,
 } from "@repo/features/inbox-feed-model";
 import {
@@ -253,27 +251,6 @@ function feedStanding(entry: PhoneFeedEntry, doors: FeedDoors): FeedCardStanding
   return { status, label, settled, onPress: doors.settle(entry)?.onPress };
 }
 
-function heldReminded(
-  reminders: HeldReminders,
-  key: string,
-  standing: MessageReminder | undefined,
-  stands: boolean,
-  onRemove: (() => void) | undefined,
-): MessageReminded | undefined {
-  const held = reminders.held(key, true, standing, stands);
-
-  if (standing?.due === true) return { at: standing.at, onRemove };
-
-  return held === undefined ? undefined : { at: held.at };
-}
-
-function dueMark(
-  entry: { readonly due: boolean; readonly dueAt?: number | undefined },
-  onRemove: (() => void) | undefined,
-): MessageReminded | undefined {
-  return entry.due ? { at: entry.dueAt, onRemove } : undefined;
-}
-
 function needWords(
   entry: { readonly need?: FeedNeed | undefined },
   reminder: MessageReminded | undefined,
@@ -374,15 +351,7 @@ function TaskThreadCard({
     [entry.due, doors.remind, doors.reminders, item],
   );
 
-  const latched = heldReminded(
-    doors.reminders,
-    item.id,
-    itemMessageReminder(item, Date.now(), entry.dueAt),
-    item.remindAt !== undefined || entry.dueAt !== undefined,
-    removeDue?.onPress,
-  );
-
-  const reminder = dueMark(entry, removeDue?.onPress) ?? latched;
+  const reminder = feedReminderMark(entry, removeDue?.onPress);
 
   return (
     <FeedCard
@@ -531,30 +500,7 @@ function ManagerThreadCard({
       )
     : undefined;
 
-  const now = Date.now();
-
-  const askReminders = asks.map(({ item }) =>
-    heldReminded(
-      doors.reminders,
-      item.id,
-      itemMessageReminder(item, now),
-      item.remindAt !== undefined,
-      undefined,
-    ),
-  );
-
-  const threadLatched = heldReminded(
-    doors.reminders,
-    entry.key,
-    threadMessageReminder(thread, now),
-    thread.remindAt !== null && thread.remindAt > now,
-    removeDue?.onPress,
-  );
-
-  const reminder =
-    dueMark(entry, removeDue?.onPress) ??
-    threadLatched ??
-    askReminders.find((each) => each !== undefined);
+  const reminder = feedReminderMark(entry, removeDue?.onPress);
 
   const asking = asks.findLast(({ item }) => rowAsk(item, readerId) !== undefined);
 

@@ -1,17 +1,17 @@
 import type { CodeToken } from "@repo/features/tasks-view";
 import { catchAllButInterrupt } from "@repo/runtime/effect";
 import { Clock, Duration, Effect } from "effect";
-import type { HighlighterCore } from "shiki/core";
+import type { TaskCodeHighlighter } from "./task-code-highlighter.js";
 import { plainCodeLines } from "./task-code-remote.js";
 
 const THEME = { DARK: "github-dark-default", LIGHT: "github-light-default" } as const;
 
 const LOAD_RETRY_AFTER = Duration.minutes(1);
 
-type SharedHighlighter = Effect.Effect<HighlighterCore | undefined>;
+type SharedHighlighter = Effect.Effect<TaskCodeHighlighter | undefined>;
 
-function sharedHighlighterOf(load: Effect.Effect<HighlighterCore, unknown>): SharedHighlighter {
-  let highlighter: HighlighterCore | undefined;
+function sharedHighlighterOf(load: Effect.Effect<TaskCodeHighlighter, unknown>): SharedHighlighter {
+  let highlighter: TaskCodeHighlighter | undefined;
   let failedAt: number | undefined;
 
   return Effect.suspend(() => {
@@ -84,8 +84,9 @@ function coloredLines(
 
   if (language === undefined) return Effect.succeed(plain());
 
-  return Effect.map(sharedHighlighter, (core) => {
-    if (core === undefined) return plain();
+  return Effect.map(sharedHighlighter, (highlighter) => {
+    if (highlighter === undefined) return plain();
+    const { core } = highlighter;
 
     const foreground = {
       dark: core.getTheme(THEME.DARK).fg.toLowerCase(),
@@ -107,16 +108,14 @@ function languageOfFence(
 ): Effect.Effect<string | undefined> {
   const lower = name.toLowerCase();
 
-  return Effect.map(sharedHighlighter, (core) =>
-    core?.getLoadedLanguages().includes(lower) === true ? lower : undefined,
-  );
+  return Effect.map(sharedHighlighter, (highlighter) => highlighter?.languageNamed(lower));
 }
 
 export interface TaskCodeColoring {
   readonly highlightSnippet: (language: string, code: string) => Effect.Effect<CodeToken[][]>;
 }
 
-function taskCodeColoring(load: Effect.Effect<HighlighterCore, unknown>): TaskCodeColoring {
+function taskCodeColoring(load: Effect.Effect<TaskCodeHighlighter, unknown>): TaskCodeColoring {
   const sharedHighlighter = sharedHighlighterOf(load);
 
   return {

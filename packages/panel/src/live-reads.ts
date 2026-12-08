@@ -816,6 +816,9 @@ export const machineAsksQuery = (accountId: string | undefined) =>
 export const viewChoicesQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.VIEW_CHOICES, accountIds(accountId));
 
+export const laterQuery = (accountId: string | undefined) =>
+  liveReadQuery(LIVE_READ.LATER, accountIds(accountId));
+
 export const thisMacHostQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.THIS_MAC_HOST, accountIds(accountId));
 

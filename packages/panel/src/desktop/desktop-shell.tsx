@@ -37,6 +37,7 @@ import {
   withinReach,
 } from "@repo/ui";
 import { afterPaint } from "@repo/ui/after-paint";
+import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
 
@@ -96,13 +97,13 @@ import { useChiefOfStaff } from "../tasks/workspace-managers.js";
 import { selectAdminAccess, selectAdminAccessPending, useAppStateSlice } from "../use-app-state.js";
 import { usePersonRoute } from "../workspace-routes.js";
 import { ADMIN_TITLE, adminFrame } from "./admin-frame.js";
+import { AgentPageLoading } from "./agent-page-frame.js";
 import {
   AutomationListSkeleton,
   AutomationsActsSkeleton,
   AutomationsToolbar,
 } from "./automation-list-frame.js";
 import { awayPlaceOf, backPlaceOf } from "./back-place.js";
-import { AgentRoutePage } from "./desktop-agent-page.js";
 import { DesktopInbox } from "./desktop-inbox.js";
 import type { SettingsStep } from "./desktop-settings.js";
 import { DesktopSidebar } from "./desktop-sidebar.js";
@@ -111,6 +112,7 @@ import { KEY_LAYERS, useFloatDismiss } from "./hover-pane.js";
 import { MobileBar, mobileBarShown, useBarStanding } from "./mobile-bar.js";
 import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
 import { OfflineMark } from "./offline-mark.js";
+import { AGENT_ROUTE_PAGE, agentPageLoaded } from "./pages-on-demand.js";
 import { PersonPageSkeleton } from "./person-frame.js";
 import { PhoneAccount } from "./phone-account.js";
 import { PhoneHead, phoneBar, type TaskHeadBack } from "./phone-head.js";
@@ -854,14 +856,21 @@ function KeptPages(): React.JSX.Element {
     <MentionedAgents value={mentionedAgents}>
       <ChipCards value={chipCards}>
         {place.kind === KEPT_PAGE.AGENT ? (
-          <AgentRoutePage
-            agentId={place.id}
-            tasks={handed}
-            held={handed.managerPages}
-            away={phoneAway(room, away)}
-            staged={sidebar.staged}
-            phoneStart={phoneAccount}
-          />
+          <LazyBoundary
+            key={place.id}
+            fallback={<AgentPageLoading away={phoneAway(room, away)} />}
+            loaded={agentPageLoaded}
+            landedFailure={LANDED_FAILURE.PASSED_UP}
+          >
+            <AGENT_ROUTE_PAGE
+              agentId={place.id}
+              tasks={handed}
+              held={handed.managerPages}
+              away={phoneAway(room, away)}
+              staged={sidebar.staged}
+              phoneStart={phoneAccount}
+            />
+          </LazyBoundary>
         ) : (
           <DesktopTasks tasks={handed} looks={looks} room={room} away={phoneAway(room, away)} />
         )}

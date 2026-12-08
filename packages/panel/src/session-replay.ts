@@ -16,7 +16,7 @@ const LAYOUT_DATA = `
   empty enabled end expanding extent fade fade-inset fill finger-tall fixed
   fold folded folds font frame full full-screen gap-control glide gone
   ground gutter-buffer height held here hold hover hug icon-only idle image
-  inbox-comment inbox-shown indent indeterminate indicators inherit ink
+  inbox-shown indent indeterminate indicators inherit ink
   inset issue-state item-section item-selected keyboard kind labels-control
   landed late layer layout lead leaving legible level lifted lights line
   lines lit loaded look marked measure menu-open meta min-width mobile-bar

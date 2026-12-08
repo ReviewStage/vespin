@@ -17,7 +17,7 @@ import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { and, eq, useLiveQuery } from "@tanstack/react-db";
 import { type QueryClient, useQuery } from "@tanstack/react-query";
-import { createContext, useContext, useMemo } from "react";
+import { useMemo } from "react";
 import { linkStandingQuery } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { appStateIn, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
@@ -28,10 +28,6 @@ export interface ChipWhere {
   readonly taskId: string | undefined;
   readonly workspace: string;
 }
-
-const WordsWorkspaceContext = createContext<string | undefined>(undefined);
-
-export const WordsWorkspace = WordsWorkspaceContext.Provider;
 
 function githubAddressOf(mention: Mention): string | undefined {
   if (mention.kind !== MENTION_KIND.LINK || !("provider" in mention)) return undefined;
@@ -64,17 +60,16 @@ function wordsWorkspace(
   workspaces: readonly Workspace[] | undefined,
   task: TaskSummary | undefined,
   where: ChipWhere,
-  namedId: string | undefined,
 ): Workspace | undefined {
   return (
-    workspaceOf(workspaces, task, namedId) ?? workspaceOfSlug(workspaces ?? [], where.workspace)
+    workspaceOf(workspaces, task, undefined) ?? workspaceOfSlug(workspaces ?? [], where.workspace)
   );
 }
 
 export function useWordsWorkspace(where: ChipWhere): Workspace | undefined {
   const task = useTaskListRow(useTaskListCollections().tasks, where.taskId);
 
-  return wordsWorkspace(useWorkspaces(), task, where, useContext(WordsWorkspaceContext));
+  return wordsWorkspace(useWorkspaces(), task, where);
 }
 
 export function useNumberedTaskId(

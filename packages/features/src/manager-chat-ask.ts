@@ -286,13 +286,23 @@ export function chatLineOpens(line: OpeningLine, before: OpeningLine | undefined
 
 type ChatTwinRow = Pick<ChatLaidMessage, "clientKey" | "inboxMessageId">;
 
-function twinnedInboxIds(held: readonly ChatTwinRow[]): ReadonlySet<string> {
-  return new Set(
-    held.flatMap(({ inboxMessageId, clientKey }) =>
-      inboxMessageId === undefined || inboxMessageId === null
-        ? []
-        : [inboxMessageId, ...(clientKey === undefined || clientKey === null ? [] : [clientKey])],
-    ),
+interface ChatTwins {
+  readonly ids: ReadonlySet<string>;
+  readonly keys: ReadonlySet<string>;
+}
+
+function chatTwinsOf(held: readonly ChatTwinRow[]): ChatTwins {
+  return {
+    ids: new Set(held.flatMap(({ inboxMessageId }) => inboxMessageId ?? [])),
+    keys: new Set(held.flatMap(({ clientKey }) => clientKey ?? [])),
+  };
+}
+
+function twinsChatRow(message: Pick<InboxMessage, "id" | "clientKey">, twins: ChatTwins): boolean {
+  return (
+    twins.ids.has(message.id) ||
+    twins.keys.has(message.id) ||
+    (message.clientKey !== undefined && twins.keys.has(message.clientKey))
   );
 }
 
@@ -314,7 +324,7 @@ function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<Inbo
   withQuiet: boolean,
 ): readonly ChatThreadLineWithQuiet<Message, Item>[] {
   const at = new Map(messages.map((message, index) => [message.id, index] as const));
-  const mirrored = twinnedInboxIds(held);
+  const twins = chatTwinsOf(held);
   const drawnNotes = new Set(messages.flatMap((row) => row.inboxMessageId ?? []));
 
   const laid = asks.flatMap(
@@ -335,7 +345,7 @@ function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<Inbo
       const replies = thread.flatMap(
         (message): LaidLine<ChatThreadLineWithQuiet<Message, Item>>[] =>
           message.author === INBOX_MESSAGE_AUTHOR.MEMBER &&
-          !mirrored.has(message.id) &&
+          !twinsChatRow(message, twins) &&
           !notes.has(message.id)
             ? [
                 {
@@ -472,9 +482,7 @@ export function chatLineSettled(
   return line.withdraw === undefined ? undefined : SETTLED_SAID.WITHDREW;
 }
 
-export function inboxEventNoteSaid(
-  events: InboxThreadEventsAfter,
-): ReadonlyMap<string, SettledSaid> {
+function inboxEventNoteSaid(events: InboxThreadEventsAfter): ReadonlyMap<string, SettledSaid> {
   return new Map([
     ...[...inboxCloseNotes(events)].map((id) => [id, SETTLED_SAID.RESOLVED] as const),
     ...[...inboxWithdrawNotes(events)].map((id) => [id, SETTLED_SAID.WITHDREW] as const),

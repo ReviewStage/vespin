@@ -19,11 +19,11 @@ import { Duration, Effect, Option, Schema, type Scope } from "effect";
 
 const WEB_HELD_ROWS = 20_000;
 
-const ACCOUNTS_FOLDER = "vespin-collections";
+const ACCOUNTS_FOLDER = "vc";
 
-const DATABASE_FILE = "collections.sqlite";
+const DATABASE_FILE = "c.sqlite";
 
-const WORDS_FILE = "words.sqlite";
+const WORDS_FILE = "w.sqlite";
 
 const OPEN_TIMEOUT = Duration.seconds(10);
 

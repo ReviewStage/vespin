@@ -1,4 +1,4 @@
-const EARLY_SESSION = {
+export const EARLY_SESSION = {
   PATH: "/api/auth/get-session",
   HELD_MS: 5000,
   FIXTURE_PARAMETER: "fixture",

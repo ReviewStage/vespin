@@ -5,6 +5,8 @@ import { readPageById } from "@repo/database/models/task-pages";
 import { askAddressee } from "@repo/database/models/turn-asker";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_BOUNDS, MANAGER_ROLE, type ManagerRole } from "@repo/features/agent-wire";
+import { conversationMediaTypeSchema } from "@repo/features/conversation-picture-wire";
+import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import {
   inboxSandboxPicturePaths,
   withoutSandboxPictures,
@@ -47,7 +49,7 @@ import {
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { isWireArray } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Effect, Option, Result } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import {
   ACTION_RESULT_STATUS,
   EXCESS_KEYS,
@@ -74,6 +76,7 @@ import {
   postInboxThreadWithReplaced,
   readInboxItem,
   readInboxItemHome,
+  storedOf,
 } from "../../inbox/inbox-store.js";
 import { pushThreadPost, pushThreadSettled } from "../../push/inbox-pushes.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
@@ -87,7 +90,12 @@ import {
   storeSandboxBodyFile,
   storeSandboxMedia,
 } from "./inbox-image.js";
-import { keptAddressesIn, readKeptPicture, readOwnPicture } from "./inbox-kept-picture.js";
+import {
+  KEPT_PICTURE_REFUSAL,
+  keptAddressesIn,
+  readKeptPicture,
+  readOwnPicture,
+} from "./inbox-kept-picture.js";
 
 const MAX_PICTURE_MB = (INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000).toFixed(1);
 
@@ -798,22 +806,64 @@ interface KeptOptionMedia {
   readonly files: readonly PostPicture[];
 }
 
+type KeptOptionPiece = Result.Result<
+  { readonly media: InboxOptionMedia; readonly file?: PostPicture },
+  string
+>;
+
+const isConversationMediaType = Schema.is(conversationMediaTypeSchema);
+
+function keptOptionUrl(
+  agent: ThreadPoster,
+  url: string,
+  label: string | undefined,
+): Effect.Effect<
+  KeptOptionPiece,
+  StoreFailure | BlobStoreFailure,
+  DatabaseServices | AttachmentUploads
+> {
+  const words = label === undefined ? {} : { label };
+  const link = Result.succeed({ media: { type: INBOX_OPTION_MEDIA.LINK, url, ...words } });
+
+  if (descriptionAttachmentOf(url) === undefined) return Effect.succeed(link);
+
+  return Effect.gen(function* () {
+    const read = yield* readKeptPicture(agent, url);
+
+    if (read === undefined) return link;
+
+    if (Result.isFailure(read)) {
+      return read.failure.startsWith(KEPT_PICTURE_REFUSAL.PDF) ? link : Result.fail(read.failure);
+    }
+
+    const { contentType, bytes, mp4Bytes } = read.success;
+
+    if (!isConversationMediaType(contentType)) return link;
+    const stored = yield* storedOf({ contentType, bytes, mp4Bytes });
+    const file = { name: read.success.name, contentType, bytes, stored };
+    const caption = label === undefined ? {} : { caption: label };
+
+    const media = {
+      type: INBOX_OPTION_MEDIA.FILE,
+      attachmentId: stored.id,
+      mediaType: contentType,
+      ...caption,
+    };
+
+    return Result.succeed({ media, file });
+  });
+}
+
 function keptOptionMedia(
   agent: ThreadPoster,
   posted: InboxPostOptionMedia,
   sandbox: InboxSandboxDoor,
 ): Effect.Effect<
-  Result.Result<{ readonly media: InboxOptionMedia; readonly file?: PostPicture }, string>,
-  BlobStoreFailure,
+  KeptOptionPiece,
+  StoreFailure | BlobStoreFailure,
   DatabaseServices | AttachmentUploads
 > {
-  if ("url" in posted) {
-    const label = posted.label === undefined ? {} : { label: posted.label };
-
-    return Effect.succeed(
-      Result.succeed({ media: { type: INBOX_OPTION_MEDIA.LINK, url: posted.url, ...label } }),
-    );
-  }
+  if ("url" in posted) return keptOptionUrl(agent, posted.url, posted.label);
 
   if ("page" in posted) return keptOptionPage(agent, posted.page, posted.version);
   const { path } = posted;
@@ -876,7 +926,7 @@ function optionMedia(
   sandbox: InboxSandboxDoor,
 ): Effect.Effect<
   Result.Result<KeptOptionMedia, string>,
-  BlobStoreFailure,
+  StoreFailure | BlobStoreFailure,
   DatabaseServices | AttachmentUploads
 > {
   if (ask?.type !== INBOX_ASK.DECIDE)

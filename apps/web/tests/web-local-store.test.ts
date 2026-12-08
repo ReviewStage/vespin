@@ -260,10 +260,7 @@ const rawDiskIn = (directory: string, watch: RawWatch = {}): RawDisk<RawFile> =>
 
 const FREE: EarlyTerms = { free: () => Promise.resolve(true), expire: () => undefined };
 
-const DANA_PATHS = [
-  "vespin-collections/user-dana/collections.sqlite",
-  "vespin-collections/user-dana/words.sqlite",
-];
+const DANA_PATHS = ["vc/user-dana/c.sqlite", "vc/user-dana/w.sqlite"];
 
 const memoryOf = () => {
   const items = new Map<string, string>();
@@ -398,10 +395,7 @@ it.effect(
       assert.deepEqual(yield* Fiber.join(saying), [SAID.threadId]);
       yield* store.forget(ACCOUNT);
 
-      assert.deepEqual(
-        yield* Effect.promise(() => readdir(join(directory, "vespin-collections"))),
-        [],
-      );
+      assert.deepEqual(yield* Effect.promise(() => readdir(join(directory, "vc"))), []);
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
@@ -747,10 +741,7 @@ it.effect(
         { rows, closed: closed.toSorted(), remembered: [...items.values()] },
         {
           rows: ["turn-1"],
-          closed: [
-            "vespin-collections/user-lee/collections.sqlite",
-            "vespin-collections/user-lee/words.sqlite",
-          ],
+          closed: ["vc/user-lee/c.sqlite", "vc/user-lee/w.sqlite"],
           remembered: [ACCOUNT, ACCOUNT],
         },
       );
@@ -803,9 +794,7 @@ it.effect(
         Effect.flatMap(store().open(ACCOUNT, KEEPS_NO_INBOX), (opened) => opened.collections),
       );
 
-      const afterSwitchOff = yield* Effect.promise(() =>
-        readdir(join(directory, "vespin-collections", ACCOUNT)),
-      );
+      const afterSwitchOff = yield* Effect.promise(() => readdir(join(directory, "vc", ACCOUNT)));
 
       const opened: string[] = [];
       yield* Effect.scoped(
@@ -816,7 +805,7 @@ it.effect(
       );
 
       assert.deepEqual(
-        { afterSwitchOff: afterSwitchOff.filter((file) => file.startsWith("words")), opened },
+        { afterSwitchOff: afterSwitchOff.filter((file) => file.startsWith("w.")), opened },
         { afterSwitchOff: [], opened: [DANA_PATHS[0]] },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
