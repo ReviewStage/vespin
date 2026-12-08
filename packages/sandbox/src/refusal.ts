@@ -1,4 +1,5 @@
 import { Option, Schema } from "effect";
+import type { SandboxCapability } from "./vocabulary.js";
 
 export const REFUSAL = {
   GONE: "gone",
@@ -8,15 +9,20 @@ export const REFUSAL = {
   CREDENTIAL: "credential",
   PLAN_LIMIT: "plan-limit",
   UNAVAILABLE: "unavailable",
+  UNSUPPORTED: "unsupported",
 } as const;
 
-export type RefusalCode = (typeof REFUSAL)[keyof typeof REFUSAL];
+type RefusalCode = (typeof REFUSAL)[keyof typeof REFUSAL];
 
-export interface ProviderRefusal {
-  readonly code: RefusalCode;
-  readonly retryable: boolean;
-  readonly limit?: string;
-}
+type AnsweredCode = Exclude<RefusalCode, typeof REFUSAL.UNSUPPORTED>;
+
+export type ProviderRefusal =
+  | { readonly code: AnsweredCode; readonly retryable: boolean; readonly limit?: string }
+  | {
+      readonly code: typeof REFUSAL.UNSUPPORTED;
+      readonly retryable: false;
+      readonly capability: SandboxCapability;
+    };
 
 export type RefusalClassifier = (cause: unknown) => ProviderRefusal;
 
@@ -45,7 +51,7 @@ const AnsweredSchema = Schema.Struct({
 
 const answeredOf = Schema.decodeUnknownOption(AnsweredSchema);
 
-export function refused(code: RefusalCode, retryable = false): ProviderRefusal {
+export function refused(code: AnsweredCode, retryable = false): ProviderRefusal {
   return { code, retryable };
 }
 
