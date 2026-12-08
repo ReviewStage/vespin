@@ -12,7 +12,7 @@ import type { WorkspacesLiveAnswer } from "@repo/features/workspace-live";
 import { GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import type { KeptName } from "@repo/sync";
-import { isRecord, type WireValue } from "@repo/wire";
+import { HTTP_METHOD, isRecord, type WireValue } from "@repo/wire";
 import { type RecordedRequest, recordingHttpClient } from "@repo/wire/testing";
 import {
   Context,
@@ -122,19 +122,39 @@ describe("the account's local database", () => {
 
   type RenameAnswer = (typeof SERVICE)[keyof typeof SERVICE];
 
-  const answered = (renamed: RenameAnswer) => (request: RecordedRequest) => {
-    if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) return polled(WORKSPACES.queries);
+  interface Service {
+    renamed: RenameAnswer;
+    experiments: Readonly<Record<string, boolean>>;
+  }
 
-    if (request.pathname === HOSTED_SERVICE_PATH.LIVE_TASKS) {
-      return polled({ tasks: { rows: [INVITES] }, agents: {} });
-    }
+  const answered =
+    (service: Service) =>
+    (request: RecordedRequest): Response => {
+      const { renamed } = service;
 
-    if (request.pathname === `/api/tasks/${INVITES.id}` && renamed === SERVICE.WRITTEN) {
-      return Response.json({ error: HOSTED_API_ERROR.ALREADY_WRITTEN }, { status: 409 });
-    }
+      if (request.pathname === HOSTED_SERVICE_PATH.LIVE_WORKSPACES) {
+        return polled(WORKSPACES.queries);
+      }
 
-    return new Response(null, { status: 503 });
-  };
+      if (request.pathname === HOSTED_SERVICE_PATH.ACCOUNT_PREFERENCES) {
+        if (request.method === HTTP_METHOD.PUT) {
+          const asked = JSON.parse(request.body ?? "{}");
+          service.experiments = { ...service.experiments, ...asked.experiments };
+        }
+
+        return Response.json({ preferences: {}, experiments: service.experiments });
+      }
+
+      if (request.pathname === HOSTED_SERVICE_PATH.LIVE_TASKS) {
+        return polled({ tasks: { rows: [INVITES] }, agents: {} });
+      }
+
+      if (request.pathname === `/api/tasks/${INVITES.id}` && renamed === SERVICE.WRITTEN) {
+        return Response.json({ error: HOSTED_API_ERROR.ALREADY_WRITTEN }, { status: 409 });
+      }
+
+      return new Response(null, { status: 503 });
+    };
 
   const renameKeys = (requests: readonly RecordedRequest[]) =>
     requests.flatMap((request) =>
@@ -148,7 +168,7 @@ describe("the account's local database", () => {
     launch: {
       readonly stateRoot?: string;
       readonly cipher?: SecretCipherType;
-      readonly renamed?: RenameAnswer;
+      readonly service?: Service;
     } = {},
   ) =>
     Effect.gen(function* () {
@@ -158,7 +178,9 @@ describe("the account's local database", () => {
       const reported: unknown[] = [];
       let gate: AccountSourceHost | undefined;
 
-      const service = recordingHttpClient(answered(launch.renamed ?? SERVICE.UNANSWERED));
+      const service = recordingHttpClient(
+        answered(launch.service ?? { renamed: SERVICE.UNANSWERED, experiments: {} }),
+      );
 
       const host = hostStandingLayer.pipe(
         Layer.provideMerge(hostAssemblyLayer([])),
@@ -214,6 +236,24 @@ describe("the account's local database", () => {
       };
     });
 
+  const appliedOnce = (syncApplied: Effect.Effect<unknown>) =>
+    syncApplied.pipe(
+      Effect.tap(() => Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)))),
+      Effect.repeat({
+        until: (families) =>
+          Array.isArray(families) && families.includes(SYNC_FAMILY.MESSAGES.switch),
+        times: 1_000,
+      }),
+    );
+
+  const outboxLeft = (folder: string) => {
+    const database = new DatabaseSync(`${folder}/local.sqlite`, { readOnly: true });
+    const counted = database.prepare("SELECT count(*) AS count FROM outbox").get();
+    database.close();
+
+    return counted?.count;
+  };
+
   it.effect("keeps a list the service answered at sign-in, and is deleted at a sign-out", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -262,6 +302,50 @@ describe("the account's local database", () => {
       ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
   );
 
+  it.effect(
+    "opens the device store with the sync switches the account answers after launch, with none kept before",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* signedIn(nodeSqliteDriverLayer, {
+            service: {
+              renamed: SERVICE.UNANSWERED,
+              experiments: { [SYNC_FAMILY.MESSAGES.switch]: true },
+            },
+          });
+
+          assert.deepEqual(yield* appliedOnce(host.syncApplied), [SYNC_FAMILY.MESSAGES.switch]);
+        }),
+      ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
+  it.effect(
+    "sends a write left waiting as a switch reopens the device store, once, under its key",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const service: Service = { renamed: SERVICE.UNANSWERED, experiments: {} };
+          const host = yield* signedIn(nodeSqliteDriverLayer, { service });
+
+          yield* host.acts.TASKS_RENAME({ taskId: INVITES.id, name: "Invites" });
+          yield* renameSent(host.requests);
+          const asked = renameKeys(host.requests);
+
+          yield* host.acts.EXPERIMENT_SET({ experiment: SYNC_FAMILY.MESSAGES.switch, on: true });
+          assert.deepEqual(yield* appliedOnce(host.syncApplied), [SYNC_FAMILY.MESSAGES.switch]);
+
+          service.renamed = SERVICE.WRITTEN;
+          yield* settled(() => renameKeys(host.requests).length > asked.length);
+          yield* settled(() => outboxLeft(host.folder) === 0);
+
+          assert.equal(asked.length, 1);
+          assert.equal(outboxLeft(host.folder), 0);
+          assert.deepEqual(new Set(renameKeys(host.requests)), new Set(asked));
+          assert.ok(renameKeys(host.requests).length > asked.length);
+        }),
+      ).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer))),
+  );
+
   const renameSent = (requests: readonly RecordedRequest[]) =>
     Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve))).pipe(
       Effect.repeat({ until: () => renameKeys(requests).length > 0, times: 1_000 }),
@@ -285,7 +369,7 @@ describe("the account's local database", () => {
         Effect.gen(function* () {
           const host = yield* signedIn(nodeSqliteDriverLayer, {
             stateRoot,
-            renamed: SERVICE.WRITTEN,
+            service: { renamed: SERVICE.WRITTEN, experiments: {} },
           });
 
           yield* renameSent(host.requests);
@@ -469,7 +553,7 @@ describe("the account's local database", () => {
 
   const renamedWhileOpening = (stateRoot: string, renamed: RenameAnswer, name: string) =>
     Effect.gen(function* () {
-      const service = recordingHttpClient(answered(renamed));
+      const service = recordingHttpClient(answered({ renamed: renamed, experiments: {} }));
       const openHeld = yield* heldOpen;
 
       const launched = yield* tab(
@@ -509,7 +593,7 @@ describe("the account's local database", () => {
           Effect.gen(function* () {
             const host = yield* signedIn(nodeSqliteDriverLayer, {
               stateRoot,
-              renamed: SERVICE.WRITTEN,
+              service: { renamed: SERVICE.WRITTEN, experiments: {} },
             });
 
             yield* renameSent(host.requests);
@@ -556,7 +640,11 @@ describe("the account's local database", () => {
       Effect.scoped(
         Effect.gen(function* () {
           const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
-          const service = recordingHttpClient(answered(SERVICE.WRITTEN));
+
+          const service = recordingHttpClient(
+            answered({ renamed: SERVICE.WRITTEN, experiments: {} }),
+          );
+
           const openHeld = yield* heldOpen;
 
           const launched = yield* tab(
@@ -613,7 +701,10 @@ describe("the account's local database", () => {
 
         const sent = yield* Effect.scoped(
           Effect.gen(function* () {
-            const service = recordingHttpClient(answered(SERVICE.WRITTEN));
+            const service = recordingHttpClient(
+              answered({ renamed: SERVICE.WRITTEN, experiments: {} }),
+            );
+
             const openHeld = yield* heldOpen;
 
             const launched = yield* tab(
@@ -645,7 +736,11 @@ describe("the account's local database", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
-        const service = recordingHttpClient(answered(SERVICE.WRITTEN));
+
+        const service = recordingHttpClient(
+          answered({ renamed: SERVICE.WRITTEN, experiments: {} }),
+        );
+
         const openHeld = yield* heldOpen;
 
         const launched = yield* tab(

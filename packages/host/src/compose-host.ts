@@ -57,6 +57,7 @@ import {
   computerUseAppsStored,
   computerUseAppsWith,
   NO_EXPERIMENTS,
+  syncFamiliesOn,
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { entityPool } from "@repo/sync";
@@ -71,6 +72,7 @@ import {
   FiberSet,
   Layer,
   Option,
+  PubSub,
   Stream,
 } from "effect";
 import * as FileSystem from "effect/FileSystem";
@@ -1072,6 +1074,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     let syncApplied: readonly SyncSwitch[] = [];
     let capabilitiesOpened = 0;
     let capabilitiesStopped = 0;
+    let keptOpenedAt: number | undefined;
+    const familiesRechecked = yield* PubSub.sliding<void>(1);
+    const reopening = yield* FiberHandle.make<void>();
 
     const publishSyncApplied = (families: readonly SyncSwitch[]) => {
       syncApplied = families;
@@ -1195,7 +1200,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             yield* poolThreads.open;
             yield* poolTurns.open;
 
-            if (opened && opening === capabilitiesOpened) publishSyncApplied(switches.applied());
+            if (opened && opening === capabilitiesOpened) {
+              publishSyncApplied(switches.applied());
+              keptOpenedAt = opening;
+              PubSub.publishUnsafe(familiesRechecked, undefined);
+            }
+
             yield* passed(GATE_STEP.LOCAL);
 
             if (inboxKeeping === INBOX_KEEPING.LEAN) {
@@ -1226,13 +1236,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       );
     });
 
-    const closeCapabilities = Effect.gen(function* () {
-      capabilitiesOpened += 1;
-      capabilitiesStopped += 1;
-      publishSyncApplied([]);
-      yield* keeping.departed;
-      yield* account.forgetAccess;
-      yield* forgetEntities;
+    const entitiesLetGo = Effect.gen(function* () {
       yield* FiberHandle.clear(attentionHeld);
       yield* poolRows.end;
       yield* poolThreads.end;
@@ -1248,10 +1252,76 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* integrations.reset;
       yield* automations.reset;
       yield* installedSkills.reset;
+    });
+
+    const closeCapabilities = Effect.gen(function* () {
+      yield* FiberHandle.clear(reopening);
+      capabilitiesOpened += 1;
+      capabilitiesStopped += 1;
+      keptOpenedAt = undefined;
+      publishSyncApplied([]);
+      yield* keeping.departed;
+      yield* account.forgetAccess;
+      yield* forgetEntities;
+      yield* entitiesLetGo;
       yield* terminals.reset;
       yield* portForwards.reset;
       yield* settings.emitSettings();
     });
+
+    const familiesMoved = Effect.gen(function* () {
+      const opened = keptOpenedAt;
+
+      if (opened === undefined || opened !== capabilitiesOpened || !account.signedIn()) {
+        return undefined;
+      }
+
+      const chosen = yield* Effect.orElseSucceed(settings.store.snapshot(), () => undefined);
+
+      if (opened !== keptOpenedAt || opened !== capabilitiesOpened) return undefined;
+      const wanted = syncFamiliesOn(chosen?.experiments ?? NO_EXPERIMENTS);
+      const applied = switches.applied();
+
+      return wanted.size === applied.length && applied.every((family) => wanted.has(family))
+        ? undefined
+        : opened;
+    });
+
+    const keptReopened = (opened: number) =>
+      Effect.gen(function* () {
+        if (opened !== keptOpenedAt || opened !== capabilitiesOpened) return;
+        const stopped = capabilitiesStopped;
+        capabilitiesOpened += 1;
+        keptOpenedAt = undefined;
+        yield* outboxBegun;
+        yield* keeping.departed;
+        yield* FiberSet.clear(keptOpenings);
+
+        if (local !== undefined) yield* local.closed;
+        yield* pool.letGoQueued;
+        yield* agents.refused.forgotten;
+        offlineRefused.clear();
+        yield* tasks.draftsForgotten;
+        yield* entitiesLetGo;
+
+        if (stopped !== capabilitiesStopped) return;
+        yield* openCapabilities;
+      });
+
+    const familiesFollowed = Stream.merge(
+      yield* settings.told,
+      Stream.fromPubSub(familiesRechecked),
+    ).pipe(
+      Stream.runForEach(() =>
+        Effect.flatMap(familiesMoved, (opened) =>
+          opened === undefined
+            ? Effect.void
+            : Effect.asVoid(
+                Effect.flatMap(FiberHandle.run(reopening, keptReopened(opened)), Fiber.await),
+              ),
+        ),
+      ),
+    );
 
     yield* settings.link({
       credential: account.credential,
@@ -1269,6 +1339,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       startCapabilities: openCapabilities,
       stopCapabilities: closeCapabilities,
     });
+    yield* Effect.forkScoped(familiesFollowed);
 
     const concerns = {
       [HOST_CONCERN.SETTINGS]: settings,

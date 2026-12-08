@@ -124,6 +124,7 @@ interface LocalCopy {
     opening?: LocalOpening,
   ) => Effect.Effect<readonly QueuedEntry[] | undefined>;
   readonly forget: Effect.Effect<void>;
+  readonly closed: Effect.Effect<void>;
   readonly keepsInbox: KeepsInbox;
   readonly words: HeardWords;
   readonly held: HeldKeptStore;
@@ -415,6 +416,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
     store,
     open,
     forget,
+    closed: Effect.andThen(openingStopped, close),
     keepsInbox,
     words,
     held,

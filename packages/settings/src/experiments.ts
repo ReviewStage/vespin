@@ -68,8 +68,7 @@ export const EXPERIMENTS = [
     scope: EXPERIMENT_SCOPE.ACCOUNT,
     listed: true,
     name: "Instant sync",
-    detail:
-      "Keep tasks, messages, and transcripts on this device so they open instantly. Applies the next time the app starts.",
+    detail: "Keep tasks, messages, and transcripts on this device so they open instantly.",
     owner: "Charles",
     since: "2026-12-08",
   },
