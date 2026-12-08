@@ -89,23 +89,61 @@ function askOf(item: InboxItem, message: InboxMessage): PooledMessage["ask"] {
   return answered ? { ...ask, status: INBOX_ASK_STATUS.ANSWERED } : ask;
 }
 
+interface ChatAsk {
+  readonly item: InboxItem;
+  readonly twin: InboxMessage;
+}
+
+function chatAskOf(
+  items: readonly InboxItem[],
+  agentId: string,
+  chatId: string,
+): ChatAsk | undefined {
+  const item = items.find((each) => each.agentId === agentId && each.key === chatId);
+
+  const twin = (item?.thread ?? []).find(
+    (message) => message.author === INBOX_MESSAGE_AUTHOR.AGENT && message.ask !== undefined,
+  );
+
+  return item === undefined || twin === undefined ? undefined : { item, twin };
+}
+
+function askedItemOf(item: InboxItem): NonNullable<PooledMessage["item"]> {
+  const asked = {
+    id: item.id,
+    agentId: item.agentId,
+    key: item.key,
+    title: item.title,
+    revision: item.revision,
+    status: item.status,
+    closedReason: item.closedReason ?? null,
+    closedBy: item.closedBy ?? null,
+    settledAt: item.settledAt ?? null,
+    updatedAt: item.updatedAt,
+  };
+
+  return item.waitsOn === undefined ? asked : { ...asked, waitsOn: item.waitsOn };
+}
+
 function deviceRow(
   item: InboxItem,
   message: InboxMessage,
   seq: number,
   staged: DeviceMarksStaged,
+  chat: PooledMessage | undefined,
 ): PooledMessage {
   return {
     id: message.id,
     itemId: item.id,
-    agentId: null,
-    chatId: null,
+    agentId: chat?.agentId ?? null,
+    chatId: chat?.chatId ?? null,
     seq,
     clientKey: null,
     author: message.author,
     userId: message.member?.userId ?? null,
     name: message.member?.name ?? null,
-    text: message.text,
+    text: chat?.text ?? message.text,
+    ...(chat === undefined ? undefined : { itemText: message.text }),
     ask: askOf(item, message),
     answers: message.answers ?? null,
     addresseeId: null,
@@ -166,8 +204,12 @@ function chatRow(
   message: ManagerChatLiveMessage,
   items: readonly InboxItem[],
 ): PooledMessage {
-  const twin = message.inboxMessageId ?? undefined;
-  const item = items.find((each) => (each.thread ?? []).some((said) => said.id === twin));
+  const asked = chatAskOf(items, agentId, message.id);
+  const twin = message.inboxMessageId ?? asked?.twin.id;
+
+  const item =
+    asked?.item ?? items.find((each) => (each.thread ?? []).some((said) => said.id === twin));
+
   const id = twin ?? message.id;
 
   return {
@@ -184,7 +226,8 @@ function chatRow(
     userId: message.authorUserId,
     name: message.authorName,
     text: message.text,
-    ask: null,
+    ...(asked === undefined ? undefined : { itemText: asked.twin.text }),
+    ask: asked === undefined ? null : askOf(asked.item, asked.twin),
     answers: message.answers ?? null,
     addresseeId: null,
     addresseeName: null,
@@ -202,6 +245,7 @@ function chatRow(
     pinnedById: message.pinnedById ?? null,
     thread: chatThreadOf(message),
     slackMirrored: false,
+    item: asked === undefined ? null : askedItemOf(asked.item),
     files: [],
     topLevel: message.threadRoot === null,
   };
@@ -256,15 +300,6 @@ export function deviceMessagesAppState(
   const pooled = state[LIVE_READ.POOL_ROWS];
   const messages = pooled[POOL_KIND.MESSAGE] ?? {};
 
-  const threads = Object.fromEntries(
-    items.map((item) => [
-      item.id,
-      {
-        rows: (item.thread ?? []).map((message, at) => deviceRow(item, message, at + 1, staged)),
-      },
-    ]),
-  );
-
   const chats = Object.entries(state[LIVE_READ.MANAGER_CHAT]).flatMap(([agentId, read]) =>
     read.rows === undefined
       ? []
@@ -276,6 +311,21 @@ export function deviceMessagesAppState(
               .map((message) => chatRow(agentId, message, items)),
           },
         ],
+  );
+
+  const asking = new Map(
+    chats.flatMap(({ rows }) => rows.flatMap((row) => (row.ask === null ? [] : [[row.id, row]]))),
+  );
+
+  const threads = Object.fromEntries(
+    items.map((item) => [
+      item.id,
+      {
+        rows: (item.thread ?? []).map((message, at) =>
+          deviceRow(item, message, at + 1, staged, asking.get(message.id)),
+        ),
+      },
+    ]),
   );
 
   return {

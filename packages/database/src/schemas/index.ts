@@ -88,6 +88,8 @@ export * from "./inbox-item-read.js";
 
 export * from "./inbox-message.js";
 
+export * from "./inbox-message-alias.js";
+
 export * from "./installed-skill.js";
 
 export * from "./integration.js";
