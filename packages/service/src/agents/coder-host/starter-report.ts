@@ -4,6 +4,7 @@ import { readMessageByClientId } from "@repo/database/models/message-reads";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { agentFailureWords } from "@repo/features/agent-failure-words";
 import { AGENT_FAILURE, AGENT_MESSAGE_LEAD } from "@repo/features/agent-wire";
+import { redactCredentials } from "@repo/features/credential-redaction";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
 import { causeKind } from "@repo/runtime/effect";
@@ -21,13 +22,17 @@ import { MAX_MESSAGE_WORDS_CHARS } from "./agent-message.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
-const REPORT_HEAD_ROOM_CHARS = 500;
+const REASON_CHARS = 600;
+
+const REPORT_HEAD_ROOM_CHARS = 500 + REASON_CHARS;
 
 const REPORT_WORDS_CHARS = MAX_MESSAGE_WORDS_CHARS - REPORT_HEAD_ROOM_CHARS;
 
 const CUT_MARK = "… (cut to fit; read_agent reads the rest)";
 
 const NO_WORDS = "(it said nothing)";
+
+const REASON_CUT_MARK = "…";
 
 export function lastSaid(journal: StoredUIMessage): string | undefined {
   return journal.parts
@@ -55,10 +60,23 @@ function ended(turn: SettledAgentTurn): string {
   return `failed its turn${turn.failure === null ? "" : ` (${turn.failure})`}`;
 }
 
-function reportLine(mention: string, turn: SettledAgentTurn, words: string | undefined): string {
-  const head = `${AGENT_MESSAGE_LEAD} · ${mention}, an agent you started, ${ended(turn)}. Its final message:`;
+function reasonOf(turn: SettledAgentTurn): string | undefined {
+  if (turn.failure === TURN_FAILURE.PLAN_LIMIT) return undefined;
+  const reason = redactCredentials(turn.failureDetail ?? "").trim();
 
-  return [head, words ?? NO_WORDS].join("\n\n");
+  if (reason.length === 0) return undefined;
+
+  return reason.length > REASON_CHARS
+    ? `${reason.slice(0, REASON_CHARS - REASON_CUT_MARK.length)}${REASON_CUT_MARK}`
+    : reason;
+}
+
+function reportLine(mention: string, turn: SettledAgentTurn, words: string | undefined): string {
+  const head = `${AGENT_MESSAGE_LEAD} · ${mention}, an agent you started, ${ended(turn)}.`;
+  const reason = reasonOf(turn);
+  const why = reason === undefined ? [] : [`Why it failed: ${reason}`];
+
+  return [head, ...why, "Its final message:", words ?? NO_WORDS].join("\n\n");
 }
 
 const starterOf = (agent: Agent) =>

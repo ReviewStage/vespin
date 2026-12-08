@@ -11,7 +11,7 @@ import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
-import { RUN_STATUS } from "@repo/features/turn-run";
+import { RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
@@ -82,7 +82,34 @@ const reporting = (agentSessions: ReturnType<typeof recordingSessions>) =>
       ),
   });
 
+const MODEL_REFUSED =
+  "The 'gpt-5.1-codex' model is not supported when using Codex with a ChatGPT account.; modelNotFound";
+
+const said = (agentSessions: ReturnType<typeof recordingSessions>) =>
+  agentSessions.sent.map((each) => JSON.stringify(each.message.message)).join("\n");
+
 it.layer(SUITE)("a started agent's final message handed to its starter", (it) => {
+  it.effect("a failed turn's notice carries the provider's reason, its credentials redacted", () =>
+    Effect.gen(function* () {
+      const agentSessions = recordingSessions();
+      const { agent } = yield* openStarted();
+      const key = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789";
+
+      yield* endedAt(
+        agent,
+        RUN_STATUS.FAILED,
+        T0,
+        undefined,
+        TURN_FAILURE.MODEL,
+        `${MODEL_REFUSED}; sent with ${key}`,
+      ).pipe(Effect.provide(reporting(agentSessions)));
+
+      const notice = said(agentSessions);
+      assert.ok(notice.includes(MODEL_REFUSED), notice);
+      assert.ok(!notice.includes(key), notice);
+    }),
+  );
+
   it.effect("nothing is handed to a starter that stands in another workspace", () =>
     Effect.gen(function* () {
       const agentSessions = recordingSessions();
