@@ -33,6 +33,7 @@ import {
   UnknownWorkspacePlace,
   VersionHistoryRouteLoading,
 } from "./desktop/desktop-shell.js";
+import { prefetchAgentPlaces } from "./desktop/pages-on-demand.js";
 import { notePlaceAsked, notePlaceDrawn } from "./panel-spans.js";
 import { movesNowhere } from "./places/window-steps.js";
 import {
@@ -598,8 +599,16 @@ export function createPanelRouter(history: RouterHistory, queryClient: QueryClie
 
 export type PanelRouter = ReturnType<typeof createPanelRouter>;
 
+const PLACES_DRAWN_ON_DEMAND: ReadonlySet<string> = new Set([
+  agentRoute.id,
+  taskAgentRoute.id,
+  inboxRoute.id,
+]);
+
 export function loadRouteChunksAt(router: PanelRouter, pathname: string): Promise<void> {
   const [matchedRoutes] = router.getMatchedRoutes(pathname);
+
+  if (matchedRoutes.some((route) => PLACES_DRAWN_ON_DEMAND.has(route.id))) prefetchAgentPlaces();
 
   return Promise.all(matchedRoutes.map((route) => router.loadRouteChunk(route))).then(
     () => undefined,

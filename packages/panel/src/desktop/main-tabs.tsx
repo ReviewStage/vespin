@@ -29,6 +29,7 @@ import {
   Tooltip,
   useMenu,
 } from "@repo/ui";
+import { LazyBoundary } from "@repo/ui/lazy-boundary";
 import {
   agentTab,
   draftTab,
@@ -52,7 +53,6 @@ import { useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { agentName } from "../tasks/agent-model.js";
 import { agentCardReading } from "../tasks/agent-ref.js";
-import { AgentTab } from "../tasks/agent-tab.js";
 import { AgentTabCard } from "../tasks/agent-tab-card.js";
 import { AgentTabFrame } from "../tasks/agent-tab-frame.js";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
@@ -60,7 +60,6 @@ import { ComposerPoolProvider } from "../tasks/composer-field.js";
 import { DraftAgentTab } from "../tasks/draft-agent-tab.js";
 import { useFailedAgents } from "../tasks/failed-lines.js";
 import { agentForkDoors, ForkProvider, type SuggestDoor } from "../tasks/fork-action.js";
-import { ManagerChatTab } from "../tasks/manager-chat-tab.js";
 import { RunActionsButton, runSubmenu, useRunActions } from "../tasks/run-actions-button.js";
 import { stripTabTitle, UNREAD_TAB_NAMES } from "../tasks/strip-tab-kinds.js";
 import { agentEndMark, TAB_KIND, tabLook } from "../tasks/tab-look.js";
@@ -78,6 +77,12 @@ import { useRefocusAfterEdit } from "../use-refocus-after-edit.js";
 import { ActionMenu, type MenuAction, type MenuSubmenu } from "./action-menu.js";
 import { type AgentTerminalDoors, type ShownShell, useAgentActions } from "./agent-actions.js";
 import { AgentHistory } from "./agent-history.js";
+import {
+  AGENT_TAB,
+  agentTabLoaded,
+  MANAGER_CHAT_TAB,
+  managerChatLoaded,
+} from "./pages-on-demand.js";
 import type { TaskCards } from "./side-panel.js";
 import {
   type AddEntry,
@@ -893,31 +898,36 @@ export function MainTabContent({
                 })
           }
         >
-          {chat && agent !== undefined ? (
-            <ManagerChatTab
-              agent={agent}
-              control={agents}
-              shown={shown}
-              onOpenTarget={onOpenTarget}
-              cards={cards.agent(agentId)}
-              threads={threads}
-            />
-          ) : (
-            <AgentTab
-              agentId={agentId}
-              agent={agent}
-              control={agents}
-              shown={shown}
-              onOpenSubagent={(callId, task, status) =>
-                onOpenDelegation(agentId, callId, task, status)
-              }
-              onOpenPullRequest={onOpenPullRequest}
-              onOpenTarget={onOpenTarget}
-              cards={cards.agent(agentId)}
-              onHeld={views.onAgentHeld}
-              threads={threads}
-            />
-          )}
+          <LazyBoundary
+            fallback={<AgentTabSkeleton chat={chat && agent !== undefined} />}
+            loaded={chat && agent !== undefined ? managerChatLoaded : agentTabLoaded}
+          >
+            {chat && agent !== undefined ? (
+              <MANAGER_CHAT_TAB
+                agent={agent}
+                control={agents}
+                shown={shown}
+                onOpenTarget={onOpenTarget}
+                cards={cards.agent(agentId)}
+                threads={threads}
+              />
+            ) : (
+              <AGENT_TAB
+                agentId={agentId}
+                agent={agent}
+                control={agents}
+                shown={shown}
+                onOpenSubagent={(callId, task, status) =>
+                  onOpenDelegation(agentId, callId, task, status)
+                }
+                onOpenPullRequest={onOpenPullRequest}
+                onOpenTarget={onOpenTarget}
+                cards={cards.agent(agentId)}
+                onHeld={views.onAgentHeld}
+                threads={threads}
+              />
+            )}
+          </LazyBoundary>
         </ForkProvider>
       );
     }

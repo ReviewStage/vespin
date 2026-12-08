@@ -150,6 +150,7 @@ import {
   ConversationScrollButton,
 } from "@repo/ui/conversation";
 import { GLYPH } from "@repo/ui/icons";
+import { LazyBoundary } from "@repo/ui/lazy-boundary";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import {
   type InboxThreadStripTab,
@@ -178,6 +179,11 @@ import {
 import { type ActResult, type Unreached, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
+import {
+  MANAGER_THREAD_BOX,
+  MANAGER_THREAD_TAB,
+  managerChatLoaded,
+} from "../desktop/pages-on-demand.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
@@ -199,6 +205,7 @@ import { agentName } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
 import { type AgentSubject, lineSubject } from "./agent-ref.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
+import { AgentTabSkeleton } from "./agent-tab-skeleton.js";
 import { useChatMessageActions, useMessageActions } from "./chat-message-actions.js";
 import {
   AskAnswerMessage,
@@ -242,7 +249,7 @@ import {
 } from "./manager-chat-ask.js";
 import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
-import { ManagerThreadBox, ManagerThreadTab, type ThreadOpening } from "./manager-chat-tab.js";
+import type { ThreadOpening } from "./manager-chat-tab.js";
 import { THREAD_WORDS, useThreadDoors } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
 import {
@@ -1776,14 +1783,19 @@ export function FeedManagerThreadTab({
   return (
     <ManagerAsksProvider value={asks}>
       <AgentPlaceMentions agent={manager}>
-        <ManagerThreadTab
+        <LazyBoundary
           key={tab.thread}
-          agent={manager}
-          control={agents}
-          shown={tasks.shown}
-          root={tab.thread}
-          opened={opened}
-        />
+          fallback={<AgentTabSkeleton label={readingWords("the thread")} chat />}
+          loaded={managerChatLoaded}
+        >
+          <MANAGER_THREAD_TAB
+            agent={manager}
+            control={agents}
+            shown={tasks.shown}
+            root={tab.thread}
+            opened={opened}
+          />
+        </LazyBoundary>
       </AgentPlaceMentions>
     </ManagerAsksProvider>
   );
@@ -2025,16 +2037,18 @@ function ManagerThreadCard({
         </div>
       </AgentPicturesProvider>
       {manager === undefined || !near ? null : (
-        <ManagerThreadBox
-          agent={manager}
-          control={agents}
-          shown={false}
-          root={thread.rootId}
-          messages={messages}
-          replyScope={scope}
-          landed={landed}
-          slack={thread.root.slackMirrored === true}
-        />
+        <LazyBoundary fallback={null} loaded={managerChatLoaded}>
+          <MANAGER_THREAD_BOX
+            agent={manager}
+            control={agents}
+            shown={false}
+            root={thread.rootId}
+            messages={messages}
+            replyScope={scope}
+            landed={landed}
+            slack={thread.root.slackMirrored === true}
+          />
+        </LazyBoundary>
       )}
     </ManagerAsksProvider>
   );
