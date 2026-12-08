@@ -30,6 +30,7 @@ export interface ItemThreadOverlay {
 
 export interface ItemThreadDrawn extends ItemThreadOverlay {
   readonly thread: readonly InboxMessage[];
+  readonly answering: InboxItem;
 }
 
 export interface ItemThreadRows {
@@ -129,6 +130,7 @@ export function itemThreadDrawn(
 
   return {
     thread,
+    answering: kept.length === 0 ? item : { ...item, thread },
     pending: [
       ...sending.map(pendingOf),
       ...overlay.pending.filter((reply) => !held.has(reply.key)),

@@ -177,6 +177,19 @@ test("a first pool window with nothing sequenced keeps the carried thread, and a
   );
 });
 
+test("the answer box answers against the item as carried until the pool holds a sequenced row", () => {
+  const sending = itemThreadDrawn([reply(UNSEQUENCED)], ITEM, OVERLAY);
+  const landed = itemThreadDrawn([message("opener", 1)], ITEM, OVERLAY);
+
+  assert.deepEqual(
+    {
+      sending: sending.answering === ITEM,
+      landed: landed.answering.thread?.map((each) => each.text),
+    },
+    { sending: true, landed: ["message opener"] },
+  );
+});
+
 const OTHER = "b2c3d4e5-0000-4000-8000-000000000002";
 const document = signedInAs({ id: "user-dana", email: "dana@example.com", name: "Dana" });
 let root: Root | undefined;

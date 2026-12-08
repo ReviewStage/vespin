@@ -48,7 +48,6 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { VERB } from "@repo/features/words";
-import { UNSEQUENCED } from "@repo/host/pool-rows";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BackButton,
@@ -1051,6 +1050,7 @@ export function InboxPane({
             thread: inboxThreadWithOlder(carried, older.messages),
             pending: overlayPending,
             undelivered: overlayUndelivered,
+            answering: item,
           }
         : itemThreadDrawn(pooled.rows, item, {
             pending: overlayPending,
@@ -1059,13 +1059,7 @@ export function InboxPane({
     [pooled.rows, item, carried, older.messages, overlayPending, overlayUndelivered],
   );
 
-  const { thread, pending, undelivered } = drawn;
-
-  const answering = useMemo(
-    () =>
-      pooled.rows?.some((row) => row.seq !== UNSEQUENCED) === true ? { ...item, thread } : item,
-    [pooled.rows, item, thread],
-  );
+  const { thread, pending, undelivered, answering } = drawn;
 
   useMessagesOpenSpan({
     shown: !hidden,
