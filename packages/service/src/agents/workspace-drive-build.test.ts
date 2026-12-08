@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
 import {
   workspaceDriveFailures,
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
 import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import { workspaceSeedOf } from "@repo/database/models/workspace-seeds";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
+
+import { turns } from "@repo/database/schemas/storage";
+import { getTestDB, openAgentConversation, openWorkspace } from "@repo/database/testing";
 import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import {
   ImageNotReady,
@@ -17,6 +20,7 @@ import {
 } from "@repo/sandbox";
 import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { MEMORY_CALL, type MemorySandboxHooks, memorySandbox } from "@repo/sandbox/testing";
+import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import {
   Cause,
   Clock,
@@ -26,6 +30,7 @@ import {
   Exit,
   Fiber,
   Layer,
+  Logger,
   Option,
   Predicate,
 } from "effect";
@@ -127,6 +132,15 @@ function copyingSandbox(
     services: Layer.mergeAll(sandbox.layer, githubReaching([installation]).layer, sized.image),
   };
 }
+
+const turnQueued = (userId: string, workspaceId: string) =>
+  Effect.gen(function* () {
+    const conversationId = yield* openAgentConversation(userId, workspaceId);
+    const db = yield* Database;
+    yield* db
+      .insert(turns)
+      .values({ userId, conversationId, origin: TURN_ORIGIN.TYPED, status: TURN_STATUS.QUEUED });
+  });
 
 const builderOpened = (
   workspaceId: string,
@@ -615,6 +629,63 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
 
         assert.equal(failed._tag, "ImageNotReady");
       }),
+  );
+
+  it.effect("a build gives way to a turn queued in its workspace, never to another's", () =>
+    Effect.gen(function* () {
+      const installation = ownInstallation();
+      const workspaceId = yield* openConnectedWorkspace(installation);
+      const member = yield* openGithubUser();
+      const { sandbox, services } = copyingSandbox(installation, []);
+
+      yield* turnQueued(member, yield* openWorkspace(member));
+      yield* builderOpened(workspaceId, services);
+      yield* turnQueued(member, workspaceId);
+
+      const opened = yield* driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT).pipe(
+        Effect.provide(services),
+      );
+
+      assert.equal(opened, null);
+      assert.equal(sandbox.state.made.length, 1);
+    }),
+  );
+
+  it.effect("a build the plan limit refuses its builder is skipped with a warning", () =>
+    Effect.gen(function* () {
+      const installation = ownInstallation();
+      const workspaceId = yield* openConnectedWorkspace(installation);
+      const logged: { readonly level: string; readonly words: string }[] = [];
+
+      const logger = Logger.layer([
+        Logger.make((options) => {
+          logged.push({
+            level: options.logLevel,
+            words: [options.message].flat().map(String).join(" "),
+          });
+        }),
+      ]);
+
+      const services = Layer.mergeAll(
+        memorySandbox({ machines: 0 }).layer,
+        githubReaching([installation]).layer,
+        IMAGE,
+        logger,
+      );
+
+      const opened = yield* driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT).pipe(
+        Effect.provide(services),
+      );
+
+      assert.equal(opened, null);
+      assert.ok(
+        logged.some(
+          (each) =>
+            each.level === "Warn" &&
+            each.words.startsWith("seed build skipped: the provider's plan limit"),
+        ),
+      );
+    }),
   );
 });
 

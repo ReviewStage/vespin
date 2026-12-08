@@ -117,7 +117,7 @@ function runView(command: MemoryCommand): FakeRun {
   };
 }
 
-export function runnerSandboxApi() {
+export function runnerSandboxApi(plan: { readonly machines?: number } = {}) {
   const hooks: Hooks = {};
   const failCreate = { remaining: 0 };
   const failStart = { remaining: 0, status: 502 };
@@ -125,6 +125,7 @@ export function runnerSandboxApi() {
   const runs: FakeRun[] = [];
 
   const memory = memorySandbox({
+    ...plan,
     refuse: (call, name, ask) => {
       if (call === MEMORY_CALL.CREATE && failCreate.remaining > 0) {
         failCreate.remaining -= 1;
