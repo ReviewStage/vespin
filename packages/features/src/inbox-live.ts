@@ -274,6 +274,7 @@ const inboxLiveRowSchema = EffectSchema.Struct({
   openAskMessageId: EffectSchema.NullOr(EffectSchema.String),
   settledAt: EffectSchema.NullOr(countedNumber),
   unread: EffectSchema.Boolean,
+  readThrough: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   remindAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   remindMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   snoozedUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
@@ -408,6 +409,7 @@ function inboxItemOfLiveRow(
     openAskMessageId,
     settledAt,
     markedUnread,
+    readThrough,
     remindAt,
     remindMessageId,
     snoozedUntil: _snoozedUntil,
@@ -441,6 +443,7 @@ function inboxItemOfLiveRow(
     ...(thread.length === 0 ? undefined : { thread: thread.map(message) }),
     ...(settledAt === null ? undefined : { settledAt }),
     ...(markedUnread === true ? { markedUnread } : undefined),
+    ...(readThrough === undefined || readThrough === null ? undefined : { readThrough }),
     ...(remindAt === undefined || remindAt === null ? undefined : { remindAt }),
     ...(remindMessageId === undefined || remindMessageId === null
       ? undefined

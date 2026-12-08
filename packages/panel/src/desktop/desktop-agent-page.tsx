@@ -973,7 +973,7 @@ function OwnAgentPage({
                               onOpenPullRequest={openPullRequest}
                               onOpenTarget={openTarget}
                               cards={cards}
-                              threads={threads}
+                              threads={tabbed ? undefined : threads}
                               chat={chat}
                             />
                           </ChatPlaceProvider>

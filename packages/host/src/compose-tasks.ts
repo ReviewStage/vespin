@@ -1903,7 +1903,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             ),
       take: (rows, standing, { taskWorkspaces, liveSince } = {}) =>
         Effect.gen(function* () {
-          if (view.listKept === true) yield* taskList.collections.keptDrawn;
+          yield* taskList.collections.keptRestored;
           const stoodBefore = view.listStatus === TASKS_READ.READY;
           const { listFailure: _answered, listKept: _drawn, ...held } = view;
           view = {

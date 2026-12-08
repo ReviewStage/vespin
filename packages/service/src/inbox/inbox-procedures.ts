@@ -20,6 +20,7 @@ import {
   type InboxAnswers,
   type InboxItem,
   type InboxItemRemindRequest,
+  type InboxReadMarkRequest,
   type InboxReply,
   inboxAnswerHeard,
   inboxAnswerMessage,
@@ -29,6 +30,7 @@ import {
   inboxThreadMessage,
   inboxTodoTicks,
 } from "@repo/features/inbox-wire";
+import { READ_MARK } from "@repo/features/read-mark";
 import { MESSAGE_CHANNEL, THREAD_LINE_EVENT, type ThreadLineMetadata } from "@repo/wire";
 import type { LanguageModel } from "ai";
 import { Effect, Option } from "effect";
@@ -68,7 +70,9 @@ import {
   INBOX_MESSAGE_OUTCOME,
   type InboxItemWritten,
   markInboxItemRead,
+  markInboxItemSeen,
   markInboxItemUnread,
+  markInboxItemUnreadFrom,
   postInboxMessage,
   readInboxItem,
   readInboxItemHome,
@@ -786,6 +790,41 @@ export const markReadAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { id: itemId, unread, ...marked };
 });
 
+const seenAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, itemId: string) {
+  const seen = yield* hostedStoreOrUnavailable(markInboxItemSeen(userId, itemId));
+
+  if (seen === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return { id: itemId, ...seen };
+});
+
+const unreadFromAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  itemId: string,
+  messageId: string,
+) {
+  const marked = yield* hostedStoreOrUnavailable(
+    markInboxItemUnreadFrom(userId, itemId, messageId),
+  );
+
+  if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  return { id: itemId, unread: true, ...marked };
+});
+
+function readMarkMoved(userId: string, itemId: string, request: InboxReadMarkRequest) {
+  switch (request.readMark) {
+    case READ_MARK.READ:
+      return markReadAsMember(userId, itemId, false);
+    case READ_MARK.SEEN:
+      return seenAsMember(userId, itemId);
+    case READ_MARK.UNREAD:
+      return request.unreadFrom === undefined
+        ? markReadAsMember(userId, itemId, true)
+        : unreadFromAsMember(userId, itemId, request.unreadFrom);
+  }
+}
+
 export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   itemId: string,
@@ -926,6 +965,14 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       const itemId = yield* pathUuid(input.id);
 
       return yield* markReadAsMember(context.userId, itemId, true);
+    }),
+    markItemReadMark: signedIn.markItemReadMark.use(writeReceiptMiddleware).effect(function* ({
+      input,
+      context,
+    }) {
+      const itemId = yield* pathUuid(input.params.id);
+
+      return yield* readMarkMoved(context.userId, itemId, input.body);
     }),
     remindItem: signedIn.remindItem.use(writeReceiptMiddleware).effect(function* ({
       input,

@@ -74,6 +74,7 @@ import {
   type ProviderKeySummary,
 } from "@repo/features/provider-key-wire";
 import { PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
+import { READ_MARK } from "@repo/features/read-mark";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import {
@@ -1086,6 +1087,12 @@ function fakeService() {
         asked.push(`inbox-unread:${itemId}`);
 
         return { id: itemId, unread: true, ...committedIn };
+      }),
+    markInboxItemReadMark: (itemId, { readMark, unreadFrom }) =>
+      Effect.sync(() => {
+        asked.push(`inbox-read-mark:${itemId}:${readMark}:${unreadFrom ?? ""}`);
+
+        return { id: itemId, unread: readMark === READ_MARK.UNREAD, ...committedIn };
       }),
     remindInboxItem: (itemId, { until, messageId }) =>
       Effect.sync(() => {

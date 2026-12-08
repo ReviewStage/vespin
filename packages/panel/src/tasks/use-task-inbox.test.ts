@@ -319,21 +319,27 @@ test.each([
   },
 );
 
-test("an agent's own Inbox, on a session that keeps the Inbox on the device, draws the agent's kept threads", async () => {
-  fakeAppBridge({});
-  testQueryClientNow().clear();
-  fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
-  const account = { id: READER.userId, email: "dana@example.com", name: READER.name };
+const KEPT_ACCOUNT = { id: READER.userId, email: "dana@example.com", name: READER.name };
 
+function keepOnDevice(item: InboxItem): void {
   writeAppState({
-    ...signedInAs(account),
+    ...signedInAs(KEPT_ACCOUNT),
     [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: {} }, stored: true },
     [LIVE_READ.POOL_ROWS]: {
       [POOL_KIND.INBOX_THREAD]: {
-        [POOL_INDEX.WHOLE]: { [account.id]: { rows: [{ ...inboxRowOf(ITEM), taskId: null }] } },
+        [POOL_INDEX.WHOLE]: {
+          [KEPT_ACCOUNT.id]: { rows: [{ ...inboxRowOf(item), taskId: null }] },
+        },
       },
     },
   });
+}
+
+async function ownKeptInbox(agents: ReturnType<typeof agentsControl>) {
+  fakeAppBridge({});
+  testQueryClientNow().clear();
+  fakeActPort({ [ACT_KIND.POOL_ROWS_FOLLOW]: () => heldUntilClosed(() => undefined) });
+  keepOnDevice(ITEM);
 
   let control: TaskInboxControl | undefined;
 
@@ -345,7 +351,7 @@ test("an agent's own Inbox, on a session that keeps the Inbox on the device, dra
       shown: true,
       waiting: false,
       readerId: READER.userId,
-      agents: agentsControl({ agentIds: [AGENT] }),
+      agents,
     });
 
     return null;
@@ -362,8 +368,57 @@ test("an agent's own Inbox, on a session that keeps the Inbox on the device, dra
   });
   await settle();
 
+  return () => control ?? assert.fail("the card read its inbox");
+}
+
+test("an agent's own Inbox, on a session that keeps the Inbox on the device, draws the agent's kept threads", async () => {
+  const inbox = await ownKeptInbox(agentsControl({ agentIds: [AGENT] }));
+
   assert.deepEqual(
-    control?.board.open.map((item) => item.id),
+    inbox().board.open.map((item) => item.id),
     [ITEM.id],
   );
+});
+
+test("a reply the service took is not laid as the whole thread of a thread kept on the device as its digest", async () => {
+  const answers: ((answer: AgentInboxMessagedView) => void)[] = [];
+  const sent: AgentInboxMessageParams[] = [];
+
+  const inbox = await ownKeptInbox(
+    agentsControl({
+      agentIds: [AGENT],
+      messageInbox: (params) => {
+        sent.push(params);
+
+        return new Promise((resolve) => answers.push(resolve));
+      },
+    }),
+  );
+
+  const kept = inbox().board.open[0] ?? assert.fail("the kept thread");
+  act(() => inbox().onMessage(kept, { ...EMPTY_INBOX_DRAFT, note: WORDS }));
+  await settle();
+
+  const landed: InboxItem = {
+    ...ITEM,
+    updatedAt: 5_000,
+    thread: [
+      ...(ITEM.thread ?? []),
+      {
+        id: "e1b2c3d4-0000-4000-8000-000000000031",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: READER,
+        text: WORDS,
+        clientKey: sent[0]?.clientKey ?? assert.fail("the reply is sent"),
+        createdAt: 5_000,
+      },
+    ],
+  };
+
+  await act(async () => answers[0]?.({ item: landed }));
+  await settle();
+  keepOnDevice(landed);
+  await settle();
+
+  assert.equal(inbox().board.open[0]?.thread, undefined);
 });

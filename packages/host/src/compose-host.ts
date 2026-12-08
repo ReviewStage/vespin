@@ -125,6 +125,7 @@ import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
 import { ServiceCallWatch } from "./service-call-watch.js";
 import { syncSwitches } from "./sync-switches.js";
+import { AGENT, PLAN } from "./task-list-collections.js";
 import {
   enrolledHostDeviceId,
   openThisMachineDevice,
@@ -265,6 +266,8 @@ interface PlatformConcernRequirements {
 
 const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [
   (pool) => pool.warm(MESSAGE),
+  (pool) => pool.warm(PLAN),
+  (pool) => pool.warm(AGENT),
 ];
 
 const RETIRED_ENTITY_FILE = "entities.sealed";

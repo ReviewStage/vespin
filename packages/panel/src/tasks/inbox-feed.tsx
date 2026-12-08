@@ -3238,7 +3238,7 @@ export function ManagerInboxFeed({
   focus?: string | undefined;
   keysAside: boolean;
   onFeedKeys: () => void;
-  inbox: Pick<HeldTaskInboxControl, "board" | "reading">;
+  inbox: Pick<HeldTaskInboxControl, "board" | "reading" | "failed" | "onRetry">;
   holder: InboxAnyHolder;
   managerId: string;
   workspaceId: string;
@@ -3262,6 +3262,8 @@ export function ManagerInboxFeed({
       whole={whole}
       marks={marks}
       reading={inbox.reading}
+      failed={inbox.failed}
+      onRetry={inbox.onRetry}
       shown={shown}
       managerId={managerId}
       focus={focus}
