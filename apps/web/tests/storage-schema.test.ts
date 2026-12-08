@@ -111,6 +111,8 @@ const DECLARED_TABLES = [
   "oauth_refresh_token",
   "oauth_resource",
   "organization",
+  "origin",
+  "origin_link",
   "personal_workspace",
   "description_comment",
   "description_comment_thread",
