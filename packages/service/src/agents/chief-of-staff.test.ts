@@ -51,6 +51,38 @@ const madeChief = Effect.gen(function* () {
 
 const services = Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer);
 
+const opens: string[] = [];
+
+const FIRST_OPEN_REFUSED = scriptedHarnessLayer((account) => ({
+  open: () =>
+    Effect.sync(() => {
+      opens.push(account);
+
+      return opens.length === 1
+        ? ({ outcome: SESSION_SEND_OUTCOME.FAILED, status: 503 } as const)
+        : ({ outcome: SESSION_SEND_OUTCOME.ACCEPTED, sessionId: `wrun_${account}` } as const);
+    }),
+  send: (sessionId) =>
+    Effect.succeed({ outcome: SESSION_SEND_OUTCOME.ACCEPTED, sessionId, deliveryId: sessionId }),
+  cancel: () => Effect.succeed({ outcome: SESSION_CANCEL_OUTCOME.ACCEPTED }),
+  reset: () => Effect.succeed({ outcome: SESSION_RESET_OUTCOME.RESET }),
+}));
+
+const opening = Layer.mergeAll(
+  getTestDB(),
+  memorySandbox().layer,
+  NO_GITHUB,
+  FIRST_OPEN_REFUSED,
+  modelCatalogOf([
+    {
+      id: AGENT_DEFAULT_CHOICE.model,
+      name: "Claude Opus 5.5",
+      provider: MODEL_PROVIDER.ANTHROPIC,
+      efforts: ["low", "medium", "high", "max"],
+    },
+  ]),
+);
+
 it.layer(services)("a new Chief of Staff", (it) => {
   it.effect("wakes itself on weekdays at 9:00 in its owner's time zone", () =>
     Effect.gen(function* () {
@@ -96,38 +128,6 @@ it.layer(services)("a new Chief of Staff", (it) => {
       }),
   );
 });
-
-const opens: string[] = [];
-
-const FIRST_OPEN_REFUSED = scriptedHarnessLayer((account) => ({
-  open: () =>
-    Effect.sync(() => {
-      opens.push(account);
-
-      return opens.length === 1
-        ? ({ outcome: SESSION_SEND_OUTCOME.FAILED, status: 503 } as const)
-        : ({ outcome: SESSION_SEND_OUTCOME.ACCEPTED, sessionId: `wrun_${account}` } as const);
-    }),
-  send: (sessionId) =>
-    Effect.succeed({ outcome: SESSION_SEND_OUTCOME.ACCEPTED, sessionId, deliveryId: sessionId }),
-  cancel: () => Effect.succeed({ outcome: SESSION_CANCEL_OUTCOME.ACCEPTED }),
-  reset: () => Effect.succeed({ outcome: SESSION_RESET_OUTCOME.RESET }),
-}));
-
-const opening = Layer.mergeAll(
-  getTestDB(),
-  memorySandbox().layer,
-  NO_GITHUB,
-  FIRST_OPEN_REFUSED,
-  modelCatalogOf([
-    {
-      id: AGENT_DEFAULT_CHOICE.model,
-      name: "Claude Opus 5.5",
-      provider: MODEL_PROVIDER.ANTHROPIC,
-      efforts: ["low", "medium", "high", "max"],
-    },
-  ]),
-);
 
 it.layer(opening)("a Chief of Staff whose greeting never ran", (it) => {
   it.effect("greets its member as they open its chat, until its greeting goes through", () =>
