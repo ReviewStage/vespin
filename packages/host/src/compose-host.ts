@@ -298,6 +298,7 @@ interface PlatformConcernRequirements {
 const RETIRED_ENTITY_FILE = "entities.sealed";
 
 const LIST_LAID_WAIT = Duration.seconds(10);
+const OUTBOX_STOOD_WAIT = Duration.seconds(10);
 
 const forgetRetiredEntityFile = Effect.fn("host/forgetRetiredEntityFile")(function* (
   directory: string,
@@ -436,6 +437,38 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const switches = syncSwitches(keepingSwitched ? INBOX_SWITCHED : undefined);
     const keeping = yield* keepingSessions(keepingSwitched, () => account.signedIn());
 
+    let outboxStood = yield* Deferred.make<boolean>();
+
+    const outboxWaited = Effect.suspend(() => {
+      const waited = outboxStood;
+
+      return Effect.flatMap(
+        Effect.timeoutOption(Deferred.await(waited), OUTBOX_STOOD_WAIT),
+        (standing) => {
+          if (Option.isNone(standing)) return Effect.asVoid(Deferred.succeed(waited, true));
+
+          return standing.value ? Effect.void : Effect.interrupt;
+        },
+      );
+    });
+
+    const outboxBegun = Effect.gen(function* () {
+      if (Deferred.isDoneUnsafe(outboxStood)) outboxStood = yield* Deferred.make<boolean>();
+      const begun = outboxStood;
+
+      return Effect.asVoid(Deferred.succeed(begun, true));
+    });
+
+    const outboxRenewed = Effect.suspend(() => {
+      const left = outboxStood;
+
+      return Effect.flatMap(Deferred.make<boolean>(), (next) => {
+        outboxStood = next;
+
+        return Deferred.succeed(left, false);
+      });
+    });
+
     const pool = yield* entityPool(
       kernel.runMode.requiresAccount
         ? {
@@ -443,7 +476,22 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             replayedForMs: IDEMPOTENCY_KEY.REPLAYED_FOR_MS,
             replayRefused: Effect.sync(() => offlineRefused.raise()),
             holder: accountId,
-            store: local === undefined ? undefined : switches.kept(local.store),
+            store:
+              local === undefined
+                ? undefined
+                : switches.kept({
+                    ...local.store,
+                    stood: Effect.suspend(() =>
+                      account.signedIn()
+                        ? Effect.andThen(
+                            outboxWaited,
+                            Effect.suspend(() =>
+                              account.signedIn() ? Effect.void : Effect.interrupt,
+                            ),
+                          )
+                        : Effect.void,
+                    ),
+                  }),
             drawn: yield* FirstDrawn,
           }
         : undefined,
@@ -1017,7 +1065,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       kernel.emit(GATEWAY_EVENT.SYNC_APPLIED_CHANGED, carried({ families }));
     };
 
-    const openKept = (session: KeepingSession) =>
+    const openKept = (session: KeepingSession, stand: Effect.Effect<void>) =>
       Effect.gen(function* () {
         const signedInId = account.signedIn() ? accountId() : undefined;
 
@@ -1046,15 +1094,17 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
         yield* tasks.draftsOpened;
         yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable()]);
+        yield* stand;
         yield* tasks.draftsResent;
 
         return true;
       });
 
-    const openLocal = (session: KeepingSession) =>
-      Effect.ensuring(openKept(session), keeping.opened(session));
+    const openLocal = (session: KeepingSession, stand: Effect.Effect<void>) =>
+      Effect.ensuring(openKept(session, stand), Effect.andThen(stand, keeping.opened(session)));
 
     const forgetEntities = Effect.gen(function* () {
+      yield* outboxRenewed;
       yield* pool.letGoQueued;
       yield* agents.refused.forgotten;
       offlineRefused.clear();
@@ -1091,44 +1141,50 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const openCapabilities = Effect.gen(function* () {
       const session = keeping.begun();
+      const stand = yield* outboxBegun;
       capabilitiesOpened += 1;
       const opening = capabilitiesOpened;
 
-      if (account.signedIn()) {
-        yield* settings.reconcileAccountPreferences();
-        yield* account.refreshAccess;
-        yield* passed(GATE_STEP.ACCESS);
-        const opened = yield* openLocal(session);
-        yield* poolRows.open;
-        yield* poolThreads.open;
-        yield* poolTurns.open;
+      yield* Effect.ensuring(
+        Effect.gen(function* () {
+          if (account.signedIn()) {
+            yield* settings.reconcileAccountPreferences();
+            yield* account.refreshAccess;
+            yield* passed(GATE_STEP.ACCESS);
+            const opened = yield* openLocal(session, stand);
+            yield* poolRows.open;
+            yield* poolThreads.open;
+            yield* poolTurns.open;
 
-        if (opened && opening === capabilitiesOpened) publishSyncApplied(switches.applied());
-        yield* passed(GATE_STEP.LOCAL);
+            if (opened && opening === capabilitiesOpened) publishSyncApplied(switches.applied());
+            yield* passed(GATE_STEP.LOCAL);
 
-        if (inboxKeeping === INBOX_KEEPING.LEAN) {
-          yield* agents.openInbox;
+            if (inboxKeeping === INBOX_KEEPING.LEAN) {
+              yield* agents.openInbox;
 
-          if (BADGE_DRAWN_ON.has(identity.platform)) yield* holdAttention;
-        }
+              if (BADGE_DRAWN_ON.has(identity.platform)) yield* holdAttention;
+            }
 
-        yield* workspaces.laid;
-        yield* accountAsks.laid;
-        yield* automations.open;
-        yield* passed(GATE_STEP.LAID);
-        yield* tasks.open;
-        yield* passed(GATE_STEP.TASKS);
-        yield* workspaces.open;
-        yield* passed(GATE_STEP.WORKSPACES);
-        yield* agents.open;
-        yield* passed(GATE_STEP.AGENTS);
-        yield* accountAsks.open;
-        yield* integrations.open;
-        yield* installedSkills.open;
-        yield* passed(GATE_STEP.OPEN);
-      }
+            yield* workspaces.laid;
+            yield* accountAsks.laid;
+            yield* automations.open;
+            yield* passed(GATE_STEP.LAID);
+            yield* tasks.open;
+            yield* passed(GATE_STEP.TASKS);
+            yield* workspaces.open;
+            yield* passed(GATE_STEP.WORKSPACES);
+            yield* agents.open;
+            yield* passed(GATE_STEP.AGENTS);
+            yield* accountAsks.open;
+            yield* integrations.open;
+            yield* installedSkills.open;
+            yield* passed(GATE_STEP.OPEN);
+          }
 
-      yield* settings.emitSettings();
+          yield* settings.emitSettings();
+        }),
+        stand,
+      );
     });
 
     const closeCapabilities = Effect.gen(function* () {
