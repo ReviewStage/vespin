@@ -94,6 +94,10 @@ const SizedSchema = Schema.Struct({ vcpus: Schema.Number });
 
 const sizedOf = Schema.decodeUnknownOption(SizedSchema);
 
+const tagsOf = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.String));
+
+const NO_TAGS: { readonly [tag: string]: string } = {};
+
 const isImageDigest = Schema.is(sandboxImageDigestSchema);
 
 type AnswerOf<K extends SandboxRequestKind> = Extract<SandboxAnswer, { readonly kind: K }>;
@@ -261,7 +265,7 @@ function hostProviderFor(placement: DevicePlacement, needs: HostProviderNeeds): 
 
       if (!isImageDigest(image)) return yield* Effect.fail(unavailable(SAID.NO_IMAGE));
       const machine = yield* standing(placement.userId, placement.deviceId);
-      const tags: Record<string, string> = { ...options?.metadata };
+      const tags = Option.getOrElse(tagsOf(options?.metadata ?? {}), () => NO_TAGS);
       const vcpus = Option.getOrUndefined(sizedOf(options))?.vcpus ?? HOST_PROVIDER.DEFAULT_VCPUS;
       const now = new Date(yield* Clock.currentTimeMillis);
 
@@ -329,10 +333,12 @@ function hostProviderFor(placement: DevicePlacement, needs: HostProviderNeeds): 
   const ran = (handle: HostHandle, command: string, options: { cwd?: string; timeout?: number }) =>
     Effect.gen(function* () {
       const row = yield* rowOf(handle.name);
+
       const limit =
         options.timeout === undefined
           ? HOST_PROVIDER.RUN_LIMIT
           : Duration.min(Duration.millis(options.timeout), HOST_PROVIDER.RUN_LIMIT);
+
       const startedAt = yield* Clock.currentTimeMillis;
 
       const read = yield* asked(

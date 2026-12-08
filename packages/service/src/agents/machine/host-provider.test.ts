@@ -11,7 +11,11 @@ import {
 } from "@repo/database/models/sandbox-request-store";
 import { sandboxRequest } from "@repo/database/schemas/device-agent";
 import { DEVICE_LAYOUT, getTestDB, openAccount } from "@repo/database/testing";
-import { DEVICE_ARCH, DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
+import {
+  DEVICE_ARCH,
+  DEVICE_CAPABILITY,
+  type DeviceAgentObject,
+} from "@repo/features/device-agent-wire";
 import {
   SANDBOX_OUTCOME,
   SANDBOX_REQUEST_KIND,
@@ -23,7 +27,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import type { Provider } from "computesdk";
 import { eq } from "drizzle-orm";
-import { Duration, Effect, Fiber, Redacted, Result, Schema } from "effect";
+import { Duration, Effect, Fiber, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { hostSandboxEntry } from "./host-provider.js";
 
@@ -47,7 +51,7 @@ const RunSchema = Schema.Struct({ command: Schema.Array(Schema.String) });
 
 interface Seen {
   readonly kind: string;
-  readonly args: unknown;
+  readonly args: DeviceAgentObject;
   readonly row: string;
 }
 
@@ -87,7 +91,7 @@ async function answerFrom(
   provider: Provider,
   name: string,
   kind: string,
-  args: unknown,
+  args: DeviceAgentObject,
 ): Promise<SandboxOutcome> {
   if (kind === SANDBOX_REQUEST_KIND.CREATE) {
     await provider.sandbox.create({ name });
@@ -140,7 +144,7 @@ const deviceAnswered = (userId: string, deviceId: string, provider: Provider, se
       const row = yield* storedRow(waiting.id);
       const claimed = yield* claimSandboxRequest(RING, userId, deviceId, waiting.id);
 
-      if (claimed._tag === "None") continue;
+      if (Option.isNone(claimed)) continue;
       seen.push({ kind: waiting.kind, args: claimed.value.args, row });
 
       const outcome = yield* Effect.promise(() =>
