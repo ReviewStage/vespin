@@ -19,7 +19,9 @@
     "@computesdk/sail": "catalog:",
     "@computesdk/vercel": "catalog:",
     "@repo/wire": "workspace:*",
+    "@sailresearch/sdk": "catalog:",
     "@vercel/oidc": "catalog:",
+    "@vercel/sandbox": "catalog:",
     "computesdk": "catalog:",
     "effect": "catalog:"
   },

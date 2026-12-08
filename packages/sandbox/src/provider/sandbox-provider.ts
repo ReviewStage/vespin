@@ -5,6 +5,7 @@ import { Duration, Layer } from "effect";
 import { computeSandbox } from "../compute-sandbox.js";
 import { SANDBOX_UNEXTENDED_LIFETIME, Sandbox } from "../sandbox.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
+import { sailRefusal, vercelRefusal } from "./refusals.js";
 import { deploymentCredential } from "./vercel-credential.js";
 
 const SANDBOX_PROVIDERS = {
@@ -22,6 +23,7 @@ const SANDBOX_PROVIDERS = {
     vcpus: 2,
     tags: true,
     restoreEnv: true,
+    classify: vercelRefusal,
   },
   sail: {
     open: (): Provider => sail({}),
@@ -30,6 +32,7 @@ const SANDBOX_PROVIDERS = {
     vcpus: 2,
     tags: false,
     restoreEnv: false,
+    classify: sailRefusal,
   },
 } as const;
 
@@ -51,6 +54,7 @@ export function activeSandboxLayer(): Layer.Layer<Sandbox> {
       vcpus: entry.vcpus,
       tags: entry.tags,
       restoreEnv: entry.restoreEnv,
+      classify: entry.classify,
     }),
   );
 }

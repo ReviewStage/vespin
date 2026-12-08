@@ -70,6 +70,9 @@ catalogs:
     '@orpc/shared':
       specifier: 2.0.0-beta.44
       version: 2.0.0-beta.44
+    '@sailresearch/sdk':
+      specifier: 0.18.3
+      version: 0.18.3
     '@sentry/esbuild-plugin':
       specifier: 5.4.1
       version: 5.4.1
@@ -1566,9 +1569,15 @@ importers:
       '@repo/wire':
         specifier: workspace:*
         version: link:../wire
+      '@sailresearch/sdk':
+        specifier: 'catalog:'
+        version: 0.18.3
       '@vercel/oidc':
         specifier: 'catalog:'
         version: 4.0.9
+      '@vercel/sandbox':
+        specifier: 'catalog:'
+        version: 4.1.0
       computesdk:
         specifier: 'catalog:'
         version: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
