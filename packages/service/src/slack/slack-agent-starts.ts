@@ -1007,7 +1007,7 @@ const actOnManagerAddressed = Effect.fnUntraced(function* (
 
   const bot = yield* slack.forAgent(manager.value);
 
-  if (!bot.connected) return;
+  if (!bot.connected || !bot.managerApp) return;
   const email = bot.userEmail(addressed.slackUserId);
   const member = yield* memberIn(bot, email, organizationId, addressed);
 

@@ -554,7 +554,14 @@ it.layer(SUITE)("our Slack route", (it) => {
 
   it.effect("a DM to a Manager's own app reaches that Manager's conversation as the member's", () =>
     Effect.gen(function* () {
-      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack([])));
+      const shared = slackBotOver(fakeSlack([]));
+
+      const bot = Layer.succeed(SlackBot, {
+        ...shared,
+        forAgent: (agent) =>
+          Effect.map(shared.forAgent(agent), (own) => ({ ...own, managerApp: true })),
+      });
+
       const { agentId, owner, conversationId } = yield* openManagerApp;
       yield* connectAgentApiKeys(owner);
       const database = yield* Database;
