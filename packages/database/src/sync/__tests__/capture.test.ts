@@ -226,7 +226,7 @@ it.layer(getTestDB())("a Manager chat's capture", (it) => {
         const { id: agentId } = yield* openManagerAgent(owner, workspaceId);
         const agent = [TOPIC.AGENT, agentId] as const;
         const chats = [TOPIC.WORKSPACE_MANAGER_CHATS, workspaceId] as const;
-        const messageKey = { agent_id: agentId, message_id: "a1a1a1a1" };
+        const messageKey = { agent_id: agentId, message_id: "a1a1a1a1", inbox_message_id: null };
 
         yield* expectTopicsFire(
           sql`insert into inbox_message (author, text, agent_id, chat_id, author_name, client_key, created_at, growing) values ('agent', 'Cutting', ${agentId}, 'a1a1a1a1', 'Release manager', ${randomUUID()}, now(), true)`,

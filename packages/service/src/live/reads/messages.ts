@@ -1,5 +1,6 @@
 import { liveKeysBound, liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { type DatabaseServices, queryBuilder, type StoreFailure } from "@repo/database/core/query";
+import { itemVisibleTo } from "@repo/database/models/inbox-reach";
 import { agentReachableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
@@ -55,7 +56,6 @@ import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
-  itemVisibleTo,
   itemWindowMessages,
   readInboxItemHome,
   WAITS_ON,

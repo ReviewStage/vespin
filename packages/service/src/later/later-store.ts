@@ -5,6 +5,7 @@ import {
   type StoreFailure,
 } from "@repo/database/core/query";
 import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/database/later-vocabulary";
+import { itemVisibleTo } from "@repo/database/models/inbox-reach";
 import type { LaterSubject as StoredSubject } from "@repo/database/models/later-items";
 import { agentReachableBy } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -16,7 +17,6 @@ import { LATER_BOUNDS, type LaterRow, laterSubjectRowSchema } from "@repo/featur
 import { and, eq, exists, isNotNull, type SQL, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
-import { itemVisibleTo } from "../inbox/inbox-store.js";
 
 type LaterStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
