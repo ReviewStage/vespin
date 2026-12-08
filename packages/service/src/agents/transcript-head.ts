@@ -93,7 +93,7 @@ export const workerTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* 
   );
 
   if (read.delegation === undefined) {
-    if (!read.agentRuns) return undefined;
+    if (!read.agentRuns) return { status: AGENT_STATUS.CANCELED, title: null };
     const now = yield* Clock.currentTimeMillis;
 
     return {

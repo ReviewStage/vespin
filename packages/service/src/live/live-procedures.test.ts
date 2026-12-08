@@ -1264,7 +1264,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
 
         const idle = Option.getOrThrow(blank).agent;
         const idleWorker = askTranscript({ ...asked, agentId: idle.id, call: "call-7" });
-        assert.equal(yield* headOf(idleWorker), undefined);
+        assert.deepEqual(yield* headOf(idleWorker), { status: AGENT_STATUS.CANCELED, title: null });
       }),
   );
 
