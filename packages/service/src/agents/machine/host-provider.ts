@@ -36,6 +36,7 @@ import {
   type DevicePlacement,
   type ProviderRefusal,
   ProviderRefused,
+  PUT_AWAY,
   REFUSAL,
   refused,
   SANDBOX_IDS,
@@ -421,7 +422,8 @@ export function hostSandboxEntry(needs: HostProviderNeeds): SandboxProviderEntry
     classify: carriedRefusal,
     stateOf: undefined,
     createOptions: { tags: true, restoreEnv: false },
-    declared: { ports: [], stop: true, billed: false },
+    declared: { ports: [], billed: false },
+    putAway: PUT_AWAY.PAUSE,
     arch: (placement) => devicePlacementOf(placement).arch,
     cloudPlaceable: false,
   };

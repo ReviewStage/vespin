@@ -23,6 +23,8 @@ import {
   type SandboxOutcome,
 } from "@repo/features/sandbox-request-wire";
 import {
+  PUT_AWAY,
+  putAwayChecked,
   SANDBOX_CAPABILITY,
   SANDBOX_PLACEMENT,
   SandboxUnsupported,
@@ -31,7 +33,7 @@ import {
 import { type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Duration, Effect, Fiber, Option, Redacted, Result, Schema } from "effect";
+import { Context, Duration, Effect, Fiber, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { hostSandboxEntry } from "./host-provider.js";
 
@@ -111,6 +113,10 @@ async function answerFrom(
   const sandbox = await provider.sandbox.getById(name);
 
   if (sandbox === null) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "no such VM" };
+
+  if (kind === SANDBOX_REQUEST_KIND.STOP) {
+    return { outcome: SANDBOX_OUTCOME.DONE, answer: { kind: SANDBOX_REQUEST_KIND.STOP } };
+  }
 
   if (kind === SANDBOX_REQUEST_KIND.GET) {
     return {
@@ -314,4 +320,74 @@ it.layer(getTestDB())("a host VM reached through its device's requests", (it) =>
       assert.deepEqual(asked, []);
     }),
   );
+
+  it.effect(
+    "creates a VM on the Mac under the instance it answers, and puts it away by stopping it, never deleting or snapshotting it",
+    () =>
+      Effect.gen(function* () {
+        const { userId, deviceId } = yield* openHostDevice;
+        const memory = memorySandbox();
+        const seen: Seen[] = [];
+        const context = yield* Effect.context<DatabaseServices>();
+        const answering = Effect.orDie(deviceAnswered(userId, deviceId, memory.provider, seen));
+
+        const registry = sandboxRegistry(
+          [hostSandboxEntry({ context, keys: KEYS, image: Effect.succeed(DIGEST) })],
+          { deploymentDefault: undefined, unextendedCap: Duration.hours(5) },
+        );
+
+        const service = yield* registry.open({
+          kind: SANDBOX_PLACEMENT.DEVICE,
+          provider: SANDBOX_PROVIDER.HOST,
+          userId,
+          deviceId,
+          arch: DEVICE_ARCH.ARM64,
+        });
+
+        assert.equal(yield* service.putAway, PUT_AWAY.PAUSE);
+
+        const made = yield* answeredUntilDone(
+          Effect.gen(function* () {
+            const created = yield* service.create({
+              label: `agent-sandbox-${randomUUID()}`,
+              from: { blank: true },
+              tags: {},
+              env: {},
+            });
+
+            yield* service.pause(created);
+
+            return created;
+          }),
+          answering,
+        );
+
+        assert.notEqual(
+          yield* Effect.promise(() => memory.provider.sandbox.getById(made.name)),
+          null,
+          "the create answered an instance the Mac does not hold",
+        );
+
+        assert.deepEqual(
+          seen.flatMap((each) => (each.kind === SANDBOX_REQUEST_KIND.GET ? [] : [each.kind])),
+          [SANDBOX_REQUEST_KIND.CREATE, SANDBOX_REQUEST_KIND.STOP],
+        );
+      }),
+  );
 });
+
+it.effect(
+  "builds the host entry's provider for the registry's put-away probe with no store, image or Mac",
+  () =>
+    Effect.gen(function* () {
+      // SAFETY: an empty context stands where the store would be, so any read of it fails the probe.
+      const noStore = Context.empty() as Context.Context<DatabaseServices>;
+      const entry = hostSandboxEntry({
+        context: noStore,
+        keys: undefined,
+        image: Effect.die("read"),
+      });
+
+      assert.deepEqual(yield* putAwayChecked([entry]), [entry]);
+    }),
+);
