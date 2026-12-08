@@ -320,11 +320,17 @@ interface WordsNode {
   readonly children?: readonly WordsNode[];
 }
 
+interface SourceSpan {
+  readonly start: { readonly offset?: number };
+  readonly end: { readonly offset?: number };
+}
+
 interface MarkdownNode extends WordsNode {
   readonly url?: string;
   readonly alt?: string | null;
   readonly title?: string | null;
   readonly identifier?: string;
+  readonly position?: SourceSpan;
   children?: readonly MarkdownNode[];
   data?: { hName?: string; hProperties?: Record<string, string> };
 }
@@ -482,6 +488,31 @@ function markTaskKeys(node: MarkdownNode): void {
   });
 }
 
+function spansAlike(first: SourceSpan | undefined, second: SourceSpan | undefined): boolean {
+  return first?.start.offset === second?.start.offset && first?.end.offset === second?.end.offset;
+}
+
+function isAutolink(node: MarkdownNode): boolean {
+  const words = node.children?.length === 1 ? node.children[0] : undefined;
+
+  return (
+    node.type === "link" && words?.type === "text" && spansAlike(node.position, words.position)
+  );
+}
+
+function unlinkAddresses(node: MarkdownNode): void {
+  if (node.children === undefined) return;
+  node.children = node.children.flatMap((child) =>
+    isAutolink(child) ? (child.children ?? []) : [child],
+  );
+
+  for (const child of node.children) unlinkAddresses(child);
+}
+
+function unlinkAddressesStep(): (tree: MarkdownNode) => void {
+  return unlinkAddresses;
+}
+
 function markTaskKeysStep(): (tree: MarkdownNode) => void {
   return markTaskKeys;
 }
@@ -534,11 +565,12 @@ function markDocumentStep(): (tree: MarkdownNode) => void {
   return markDocument;
 }
 
-function remarkPluginsFor(typed: boolean, asDocument: boolean): MarkdownSteps {
+function remarkPluginsFor(typed: boolean, asDocument: boolean, autolinks: boolean): MarkdownSteps {
   return [
     ...TRANSCRIPT_REMARK_STEPS,
     ...(typed ? [remarkBreaks] : []),
     markTaskKeysStep,
+    ...(autolinks ? [] : [unlinkAddressesStep]),
     asDocument ? markDocumentStep : markLinksStep,
   ];
 }
@@ -863,6 +895,7 @@ export function TranscriptWords({
   asDocument = false,
   streaming = false,
   line = false,
+  autolinks = true,
 }: {
   text: string;
   element?: TranscriptElement | undefined;
@@ -870,8 +903,13 @@ export function TranscriptWords({
   asDocument?: boolean | undefined;
   streaming?: boolean | undefined;
   line?: boolean | undefined;
+  autolinks?: boolean | undefined;
 }): ReactNode {
-  const remarkPlugins = useMemo(() => remarkPluginsFor(typed, asDocument), [typed, asDocument]);
+  const remarkPlugins = useMemo(
+    () => remarkPluginsFor(typed, asDocument, autolinks),
+    [typed, asDocument, autolinks],
+  );
+
   const { components, allowedTags, literal } = useElementDraw(element);
 
   return (

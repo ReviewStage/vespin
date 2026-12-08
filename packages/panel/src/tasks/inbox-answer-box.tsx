@@ -10,6 +10,7 @@ import {
   type InboxAnyHolder,
 } from "@repo/features/inbox-list-model";
 import { INBOX_BOUNDS, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
+import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type ComposerNote, STATUS_TONE } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
@@ -126,7 +127,7 @@ function AnswerCard({
     focusMissing(box.current, lacks);
   };
 
-  const placeholder = asks ? INBOX_BOX_WORDS.NOTE_PLACEHOLDER : INBOX_BOX_WORDS.REPLY_PLACEHOLDER;
+  const placeholder = asks ? INBOX_BOX_WORDS.NOTE_PLACEHOLDER : CHAT_THREAD_WORDS.BOX;
 
   const kept = control.notes.get(item.id);
   const noted = kept === undefined ? undefined : inboxNoteWords(kept, agent, connected);
