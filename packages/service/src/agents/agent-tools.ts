@@ -990,6 +990,8 @@ export const START_AGENT_TOOL = {
     "so never follow it with a message to the agent unless there is something new to say. " +
     "It answers the agent's model, effort, permissionMode, and runsOn, whether named or your own. " +
     "The agent messages you when it finishes or needs you. " +
+    "Leave model and effort out, so it runs on your own, unless the developer asked for a model or " +
+    "an effort, or their instructions or memory name one. " +
     `A rejected model or effort lists the choices, which ${AGENT_TOOL.LIST_MODELS} lists beforehand. ` +
     "With from, it starts from another agent instead: it continues an agent (or worker) that failed, " +
     "ended, or ran out of context, with mode continue, which stops it, or forks one with mode fork at a " +
@@ -1011,8 +1013,8 @@ export const LIST_MODELS_TOOL = {
     "turn of a cloud agent takes the first with room; " +
     "and the member's default, with the window it runs on, which the app's own Starts run on; " +
     `a ${AGENT_TOOL.START_AGENT} call that leaves model and effort out runs on your own, never on it. ` +
-    "Call it before you name a model, an effort, or a context window, such as one the developer " +
-    `named in their own words. Name an agentId to list instead what that agent may move to with ` +
+    "Call it before you name a model, an effort, or a context window, which you name only where the " +
+    `developer asked for one or their instructions or memory name it. Name an agentId to list instead what that agent may move to with ` +
     `${AGENT_TOOL.UPDATE_AGENT}: an agent on Claude Code runs Claude models alone, and one on ` +
     "Codex GPT models alone, with no fast version, and neither takes a choice of context window.",
   inputSchema: LIST_MODELS_INPUT,
