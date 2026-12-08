@@ -15,7 +15,7 @@ index 0609cf1484880f1dfb24d2904197904862b1220d..391f11dc3b283faa0f527b4f09806225
  				name: index.name ?? null,
  				resolver: toStableSerializable(index.resolver),
 diff --git a/dist/cjs/sqlite-core-adapter.cjs b/dist/cjs/sqlite-core-adapter.cjs
-index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..465261543f68e8b51f74fca03714038ca70a32fa 100644
+index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..b2c5f185775c99127d0f2dd7beac5bb7a0c58596 100644
 --- a/dist/cjs/sqlite-core-adapter.cjs
 +++ b/dist/cjs/sqlite-core-adapter.cjs
 @@ -686,7 +686,7 @@ function compileNativeRefGuard(ref) {
@@ -92,7 +92,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..465261543f68e8b51f74fca03714038c
             collection_id,
             signature,
             index_name,
-@@ -1771,14 +1781,181 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1771,14 +1781,194 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
@@ -106,6 +106,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..465261543f68e8b51f74fca03714038c
 +	rowsChanged() {
 +		this.rowsEpoch = (this.rowsEpoch ?? 0) + 1;
 +		this.valueKinds?.clear();
++		this.plainNulls?.clear();
 +	}
 +	async valueKindsOf(table, field, driver) {
 +		const epoch = this.rowsEpoch ?? 0;
@@ -147,9 +148,21 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..465261543f68e8b51f74fca03714038c
 +	async plainNullFieldsOf(table, where, driver) {
 +		const plain = new Set();
 +		for (const field of this.rangeFieldsOf(where)) {
-+			const found = await this.valueKindsOf(table, field, driver);
-+			if (!found.others && !(found.numbers && found.texts)) plain.add(field.jsonPath);
++			if (await this.nullsArePlain(table, field, driver)) plain.add(field.jsonPath);
 +		}
++		return plain;
++	}
++	async nullsArePlain(table, field, driver) {
++		const epoch = this.rowsEpoch ?? 0;
++		const known = this.plainNulls?.get(table)?.get(field.jsonPath);
++		if (known?.epoch === epoch) return known.plain;
++		const [tagged] = await driver.query(`SELECT 1 AS tagged FROM ${table} WHERE ${field.sql} IS NULL AND json_type(value, ?) NOT IN ('null') LIMIT 1`, [field.jsonPath]);
++		const plain = tagged === void 0;
++		if ((this.rowsEpoch ?? 0) !== epoch) return plain;
++		this.plainNulls ??= new Map();
++		const paths = this.plainNulls.get(table) ?? new Map();
++		paths.set(field.jsonPath, { epoch, plain });
++		this.plainNulls.set(table, paths);
 +		return plain;
 +	}
 +	async ordersLikeMemory(table, field, compareOptions, driver) {
@@ -275,7 +288,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..465261543f68e8b51f74fca03714038c
  		const orderByCompiled = compileOrderByClauses(options.orderBy);
  		const queryParams = [];
  		let sql = `SELECT key, value, metadata, row_version FROM ${collectionTableSql}`;
-@@ -1829,13 +2006,7 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1829,13 +2019,7 @@ var SQLiteCorePersistenceAdapter = class {
  		if (limit === void 0) return rows.slice(start);
  		return rows.slice(start, start + limit);
  	}
@@ -290,7 +303,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..465261543f68e8b51f74fca03714038c
  	async pruneAppliedTxRows(collectionId, driver = this.driver) {
  		if (this.appliedTxPruneMaxAgeSeconds !== void 0 && this.appliedTxPruneMaxAgeSeconds > 0) await driver.run(`DELETE FROM applied_tx
           WHERE collection_id = ?
-@@ -1889,7 +2060,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1889,7 +2073,15 @@ var SQLiteCorePersistenceAdapter = class {
         WHERE collection_id = ?
         LIMIT 1`, [collectionId]))[0];
  	}
@@ -307,7 +320,7 @@ index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..465261543f68e8b51f74fca03714038c
  		const managedAtAdmission = cacheGenerationClaimId !== void 0 || hasCacheGenerationIdPrefix(collectionId) && (await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0] !== void 0;
  		let registration = await this.loadCollectionRegistration(collectionId);
  		if (!registration) {
-@@ -2024,7 +2203,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -2024,7 +2216,15 @@ var SQLiteCorePersistenceAdapter = class {
           WHERE collection_id = ${collectionIdLiteral};
         END`);
  	}
@@ -341,7 +354,7 @@ index fa04f8e7230198d74bc6bdf2754fea7b3a0945dd..aeeb2880cfc85d9324f90e2f1be9d04e
  				name: index.name ?? null,
  				resolver: toStableSerializable(index.resolver),
 diff --git a/dist/esm/sqlite-core-adapter.js b/dist/esm/sqlite-core-adapter.js
-index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ee6a9b960de9375e45b4da94097cf383c2818c77 100644
+index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..5974b9010399f02003a8631a6902a81f1ba2ca2a 100644
 --- a/dist/esm/sqlite-core-adapter.js
 +++ b/dist/esm/sqlite-core-adapter.js
 @@ -686,7 +686,7 @@ function compileNativeRefGuard(ref) {
@@ -418,7 +431,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ee6a9b960de9375e45b4da94097cf383
             collection_id,
             signature,
             index_name,
-@@ -1771,14 +1781,181 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1771,14 +1781,194 @@ var SQLiteCorePersistenceAdapter = class {
  			};
  		});
  	}
@@ -432,6 +445,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ee6a9b960de9375e45b4da94097cf383
 +	rowsChanged() {
 +		this.rowsEpoch = (this.rowsEpoch ?? 0) + 1;
 +		this.valueKinds?.clear();
++		this.plainNulls?.clear();
 +	}
 +	async valueKindsOf(table, field, driver) {
 +		const epoch = this.rowsEpoch ?? 0;
@@ -473,9 +487,21 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ee6a9b960de9375e45b4da94097cf383
 +	async plainNullFieldsOf(table, where, driver) {
 +		const plain = new Set();
 +		for (const field of this.rangeFieldsOf(where)) {
-+			const found = await this.valueKindsOf(table, field, driver);
-+			if (!found.others && !(found.numbers && found.texts)) plain.add(field.jsonPath);
++			if (await this.nullsArePlain(table, field, driver)) plain.add(field.jsonPath);
 +		}
++		return plain;
++	}
++	async nullsArePlain(table, field, driver) {
++		const epoch = this.rowsEpoch ?? 0;
++		const known = this.plainNulls?.get(table)?.get(field.jsonPath);
++		if (known?.epoch === epoch) return known.plain;
++		const [tagged] = await driver.query(`SELECT 1 AS tagged FROM ${table} WHERE ${field.sql} IS NULL AND json_type(value, ?) NOT IN ('null') LIMIT 1`, [field.jsonPath]);
++		const plain = tagged === void 0;
++		if ((this.rowsEpoch ?? 0) !== epoch) return plain;
++		this.plainNulls ??= new Map();
++		const paths = this.plainNulls.get(table) ?? new Map();
++		paths.set(field.jsonPath, { epoch, plain });
++		this.plainNulls.set(table, paths);
 +		return plain;
 +	}
 +	async ordersLikeMemory(table, field, compareOptions, driver) {
@@ -601,7 +627,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ee6a9b960de9375e45b4da94097cf383
  		const orderByCompiled = compileOrderByClauses(options.orderBy);
  		const queryParams = [];
  		let sql = `SELECT key, value, metadata, row_version FROM ${collectionTableSql}`;
-@@ -1829,13 +2006,7 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1829,13 +2019,7 @@ var SQLiteCorePersistenceAdapter = class {
  		if (limit === void 0) return rows.slice(start);
  		return rows.slice(start, start + limit);
  	}
@@ -616,7 +642,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ee6a9b960de9375e45b4da94097cf383
  	async pruneAppliedTxRows(collectionId, driver = this.driver) {
  		if (this.appliedTxPruneMaxAgeSeconds !== void 0 && this.appliedTxPruneMaxAgeSeconds > 0) await driver.run(`DELETE FROM applied_tx
           WHERE collection_id = ?
-@@ -1889,7 +2060,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -1889,7 +2073,15 @@ var SQLiteCorePersistenceAdapter = class {
         WHERE collection_id = ?
         LIMIT 1`, [collectionId]))[0];
  	}
@@ -633,7 +659,7 @@ index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..ee6a9b960de9375e45b4da94097cf383
  		const managedAtAdmission = cacheGenerationClaimId !== void 0 || hasCacheGenerationIdPrefix(collectionId) && (await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0] !== void 0;
  		let registration = await this.loadCollectionRegistration(collectionId);
  		if (!registration) {
-@@ -2024,7 +2203,15 @@ var SQLiteCorePersistenceAdapter = class {
+@@ -2024,7 +2216,15 @@ var SQLiteCorePersistenceAdapter = class {
           WHERE collection_id = ${collectionIdLiteral};
         END`);
  	}
