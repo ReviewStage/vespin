@@ -586,39 +586,59 @@ function loadedFromDisk<Row extends object, Change>(
   });
 }
 
+function takes<Row, Change>(holding: Holding<Row, Change>, key: string): boolean {
+  return holding.showsAll || holding.held.has(key) || holding.adopted.has(key);
+}
+
+function untakenBy<Row, Change>(
+  holders: readonly Holding<Row, Change>[],
+  keys: readonly string[],
+): readonly string[] {
+  return keys.filter((key) => !holders.some((holding) => takes(holding, key)));
+}
+
+function standInFor<Row extends object, Change>(keys: readonly string[]): Holding<Row, Change> {
+  return {
+    held: new Set(),
+    adopted: new Set(keys),
+    reported: new Map(),
+    reportsWhole: true,
+    unreported: new Set(),
+    showsAll: false,
+    read: {
+      redraw: () => Effect.void,
+      confirmation: () => undefined,
+      kept: ephemeral(NOT_KEPT.POOL),
+      owns: true,
+    },
+  };
+}
+
 function confirmersOf<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   keys: readonly string[],
   earlier: Effect.Effect<void>,
 ): Effect.Effect<readonly Holding<Row, Change>[]> {
-  return Effect.suspend(() => {
-    const holders = holdersOf(rows.reads, keys);
+  return Effect.andThen(
+    earlier,
+    Effect.suspend(() => {
+      const holders = holdersOf(rows.reads, keys);
+      const untaken = untakenBy(holders, keys);
 
-    if (holders.length > 0 || !rows.synced.kept) return Effect.succeed(holders);
+      if (!rows.synced.kept || (untaken.length === 0 && holders.length > 0)) {
+        return Effect.succeed(holders);
+      }
 
-    const standIn: Holding<Row, Change> = {
-      held: new Set(),
-      adopted: new Set(),
-      reported: new Map(),
-      reportsWhole: true,
-      unreported: new Set(),
-      showsAll: true,
-      read: {
-        redraw: () => Effect.void,
-        confirmation: () => undefined,
-        kept: ephemeral(NOT_KEPT.POOL),
-        owns: true,
-      },
-    };
+      return Effect.map(loadedFromDisk(rows, untaken), () => {
+        const since = holdersOf(rows.reads, keys);
+        const left = untakenBy(since, keys);
 
-    return Effect.map(Effect.andThen(loadedFromDisk(rows, keys), earlier), () => {
-      const since = holdersOf(rows.reads, keys);
-
-      const covered = keys.every((key) => since.some((holding) => shows(holding, key)));
-
-      return covered ? since : [standIn];
-    });
-  });
+        return left.length === 0 && since.length > 0
+          ? since
+          : [...since, standInFor<Row, Change>(left)];
+      });
+    }),
+  );
 }
 
 function redrawn<Row, Change>(
@@ -1763,6 +1783,13 @@ function written<Row extends object, Change, Input, Answer>(
 
     for (const { keys, lastWrites } of turnsOn) for (const key of keys) lastWrites.set(key, turn);
 
+    const settlingBefore = Effect.suspend(() =>
+      awaitEach(
+        before.filter((each) => Deferred.isDoneUnsafe(each.reached)),
+        (each) => each.dropped,
+      ),
+    );
+
     const drawnOn = Effect.andThen(
       movedBy(rows, keys, () => {
         rows.standing = [...rows.standing, write];
@@ -1840,11 +1867,7 @@ function written<Row extends object, Change, Input, Answer>(
           if (kept.settled === true) return Effect.void;
 
           yield* Effect.forEach(
-            yield* confirmersOf(
-              rows,
-              keys,
-              awaitEach(before, (each) => each.dropped),
-            ),
+            yield* confirmersOf(rows, keys, settlingBefore),
             (holding) =>
               confirmedOn(
                 rows,
@@ -1872,7 +1895,8 @@ function written<Row extends object, Change, Input, Answer>(
         const { taken } = refused;
 
         if (taken !== undefined) {
-          yield* takenInPlace(rows, yield* confirmersOf(rows, keys, Effect.void), keys, taken);
+          yield* takenInPlace(rows, yield* confirmersOf(rows, keys, settlingBefore), keys, taken);
+          yield* rows.synced.accepted();
         }
       }).pipe(Effect.ensuring(drop));
 

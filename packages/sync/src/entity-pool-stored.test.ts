@@ -332,7 +332,7 @@ it.effect(
 );
 
 it.effect(
-  "two writes a stored kind confirms while no read holds their row land on disk in the order they were made, whichever read from disk answers first",
+  "two writes a stored kind confirms while no read holds their row land on disk in the order they were made, though the first one's read from disk answers last",
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "account.sqlite");
@@ -355,16 +355,9 @@ it.effect(
       const firstLast: ReadsThrough = (read) => async (options) => {
         calls += 1;
 
-        if (calls === 1) {
-          await firstHeld;
+        if (calls === 1) await firstHeld;
 
-          return read(options);
-        }
-
-        const answered = await read(options);
-        releaseFirst();
-
-        return answered;
+        return read(options);
       };
 
       yield* launch(
@@ -379,7 +372,8 @@ it.effect(
               writing(() => ({ name: "Second" }), undefined),
               "b",
             );
-            yield* Effect.promise(() => firstHeld);
+            yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+            releaseFirst();
             yield* Effect.repeat(Effect.yieldNow, { times: 40 });
           }),
         firstLast,
