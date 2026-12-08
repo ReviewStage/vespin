@@ -31,6 +31,22 @@ const KEPT = HELD_STANDING.KEPT;
 
 const LIVE = HELD_STANDING.LIVE;
 
+const DANA = "user-dana";
+
+const RIO = "user-rio";
+
+const page = (userId: string, standing: HeldStanding = NEVER, rows = 0): PersonDrawn => ({
+  userId,
+  shown: true,
+  named: true,
+  listed: rows > 0,
+  missing: false,
+  listFailed: false,
+  standing,
+  kept: false,
+  rows,
+});
+
 let root: Root | undefined;
 
 let uninstall: (() => void) | undefined;
@@ -86,22 +102,6 @@ function opened(recorded: readonly PanelSpan[]) {
     };
   });
 }
-
-const DANA = "user-dana";
-
-const RIO = "user-rio";
-
-const page = (userId: string, standing: HeldStanding = NEVER, rows = 0): PersonDrawn => ({
-  userId,
-  shown: true,
-  named: true,
-  listed: rows > 0,
-  missing: false,
-  listFailed: false,
-  standing,
-  kept: false,
-  rows,
-});
 
 test.each([
   {

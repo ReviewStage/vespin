@@ -40,8 +40,9 @@ export function usePersonOpenSpan(person: PersonDrawn): void {
 
   const settledFor = useRef<string | undefined>(undefined);
 
-  const drawnNow = useRef({ drawn, applied, first: drawnFrom(standing, kept) });
-  drawnNow.current = { drawn, applied, first: drawnFrom(standing, kept) };
+  const first = drawnFrom(standing, kept);
+  const drawnNow = useRef({ drawn, applied, first });
+  drawnNow.current = { drawn, applied, first };
 
   useEffect(() => {
     if (!shown || settledFor.current === userId) return;
@@ -78,22 +79,6 @@ export function usePersonOpenSpan(person: PersonDrawn): void {
 
     if (!drawn) return;
     opening.current = undefined;
-    endSurfaceOpen(
-      { ...begun, start: { ...begun.start, switched: applied } },
-      rows,
-      drawnFrom(standing, kept),
-    );
-  }, [
-    userId,
-    shown,
-    drawn,
-    listed,
-    missing,
-    neverStood,
-    listFailed,
-    standing,
-    kept,
-    rows,
-    applied,
-  ]);
+    endSurfaceOpen({ ...begun, start: { ...begun.start, switched: applied } }, rows, first);
+  }, [userId, shown, drawn, listed, missing, neverStood, listFailed, first, rows, applied]);
 }
