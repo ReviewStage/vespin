@@ -53,7 +53,7 @@ function AgentRows({
 function LoadingMachinesSkeleton(): React.JSX.Element {
   return (
     <SkeletonRegion label="Loading machines">
-      <MachineCardGridSkeleton label="Loading machines" count={2} />
+      <MachineCardGridSkeleton count={2} />
     </SkeletonRegion>
   );
 }
