@@ -15,6 +15,7 @@ export const SURFACE_KIND = {
   THREAD: "thread",
   INBOX: "inbox",
   TASK: "task",
+  COMMENTS: "comments",
 } as const;
 
 export type SurfaceKind = (typeof SURFACE_KIND)[keyof typeof SURFACE_KIND];
