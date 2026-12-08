@@ -7,20 +7,15 @@ import {
   MANAGER_TEMPLATE_DRAFT,
   type ManagerTemplateDraft,
 } from "@repo/features/manager-templates";
+import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
+import { STATUS_TONE } from "@repo/features/status-tone";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import { createContext, useContext } from "react";
 import { ChevronDownIcon, GLYPH, InboxIcon, ListTodoIcon, ZapIcon } from "../../icons/icons.js";
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  GearIcon,
-  SidebarIcon,
-  SidePanelIcon,
-} from "../../icons/lucide-glyphs.js";
+import { ArrowLeftIcon, ArrowRightIcon, GearIcon, SidebarIcon } from "../../icons/lucide-glyphs.js";
+import { HarnessMark } from "../../marks/harness-mark.js";
 import { ProductMark } from "../../marks/product-mark.js";
-import { TaskStatusMark } from "../../marks/task-marks.js";
 import { AVATAR_OUTLINE, AVATAR_SIZE, Avatar, type AvatarSize } from "../avatar/avatar.js";
 import { IconButton } from "../button/button.js";
 import { GROUP_HEADING, GroupHeader } from "../group-header/group-header.js";
@@ -39,6 +34,7 @@ import {
   type ManagerFaceSize,
 } from "../manager-face/manager-face.js";
 import { NAV_CURRENT, NAV_ITEM_VARIANT, NavItem } from "../nav-item/nav-item.js";
+import { RowCount } from "../row-count/row-count.js";
 import { Shortcut } from "../shortcut/shortcut.js";
 import { SidebarPlaces, SidebarRule } from "../sidebar/sidebar.js";
 import { TEXT_ELEMENT, Text } from "../text/text.js";
@@ -88,46 +84,51 @@ export const TEAM: Readonly<Record<ManagerId, TeamMember>> = {
 
 const MANAGERS_LISTED: readonly ManagerId[] = [MANAGER.BACKEND, MANAGER.FRONTEND, MANAGER.QA];
 
-export type RosterTask = {
+export type RosterAgent = {
   readonly id: string;
   readonly name: string;
   readonly manager: ManagerId;
-  readonly status: TaskStatus;
+  readonly provider: ModelProvider;
   readonly working: boolean;
+  readonly waits: number;
   readonly ago: number;
 };
 
-export const ROSTER_TASKS: readonly RosterTask[] = [
+export const ROSTER_AGENTS: readonly RosterAgent[] = [
   {
     id: "rate-limit",
     name: "Stay under GitHub's rate limit",
     manager: MANAGER.BACKEND,
-    status: TASK_STATUS.IN_PROGRESS,
+    provider: MODEL_PROVIDER.ANTHROPIC,
     working: true,
+    waits: 0,
     ago: 3,
   },
   {
     id: "digest",
     name: "Weekly digest email",
     manager: MANAGER.BACKEND,
-    status: TASK_STATUS.IN_PROGRESS,
+    provider: MODEL_PROVIDER.OPENAI,
     working: false,
+    waits: 0,
     ago: 40,
   },
   {
     id: "onboarding",
     name: "Onboarding checklist",
     manager: MANAGER.FRONTEND,
-    status: TASK_STATUS.IN_PROGRESS,
+    provider: MODEL_PROVIDER.ANTHROPIC,
     working: true,
+    waits: 0,
     ago: 12,
   },
   {
     id: "flaky",
     name: "Quarantine the billing export test",
     manager: MANAGER.QA,
-    status: TASK_STATUS.DONE,
+    provider: MODEL_PROVIDER.GOOGLE,
     working: false,
+    waits: 0,
     ago: 95,
   },
 ];
@@ -194,14 +195,6 @@ function TitleBarControls(): React.JSX.Element {
   );
 }
 
-export function SidePanelToggle(): React.JSX.Element {
-  return (
-    <span className="ui-landing-title-bar-end">
-      <IconButton icon={<SidePanelIcon />} label="Hide side panel" onClick={still} />
-    </span>
-  );
-}
-
 const MANAGER_IDLE_MINUTES = 60 * 24;
 
 const MANAGER_FOLD = { open: true, onOpenChange: still } as const;
@@ -238,13 +231,13 @@ export function DesktopPlaces({
   );
 }
 
-function RosterTaskRow({
-  task,
+function RosterAgentRow({
+  agent,
   current,
   nest,
   onOpen,
 }: {
-  task: RosterTask;
+  agent: RosterAgent;
   current: boolean;
   nest: ListRowNest;
   onOpen?: (() => void) | undefined;
@@ -255,12 +248,12 @@ function RosterTaskRow({
       ink={LIST_ROW_INK.SIDEBAR}
       depth={1}
       nest={nest}
-      leading={<TaskStatusMark status={task.status} />}
-      title={task.name}
+      leading={agent.working ? <WorkingMark /> : <HarnessMark provider={agent.provider} />}
+      title={agent.name}
       meta={
         <span className="ui-landing-row-time">
-          {task.working ? <WorkingMark /> : null}
-          <Time at={STORY_NOW - task.ago * MINUTE} now={STORY_NOW} hint={false} />
+          <RowCount value={agent.waits} noun="needs you" tone={STATUS_TONE.ATTENTION} />
+          <Time at={STORY_NOW - agent.ago * MINUTE} now={STORY_NOW} hint={false} />
         </span>
       }
       current={current ? LIST_ROW_CURRENT.PAGE : undefined}
@@ -304,15 +297,15 @@ function ManagerRow({
 
 export function TeamRoster({
   current,
-  tasks = ROSTER_TASKS,
+  agents = ROSTER_AGENTS,
   working = [],
-  openTask,
+  openAgent,
   onManager,
 }: {
   current?: ManagerId | undefined;
-  tasks?: readonly RosterTask[] | undefined;
+  agents?: readonly RosterAgent[] | undefined;
   working?: readonly ManagerId[] | undefined;
-  openTask?: string | undefined;
+  openAgent?: string | undefined;
   onManager?: ((manager: ManagerId) => void) | undefined;
 }): React.JSX.Element {
   const open = (manager: ManagerId) =>
@@ -320,7 +313,7 @@ export function TeamRoster({
 
   const latest = (manager: ManagerId) =>
     Math.min(
-      ...tasks.filter((task) => task.manager === manager).map((task) => task.ago),
+      ...agents.filter((agent) => agent.manager === manager).map((agent) => agent.ago),
       MANAGER_IDLE_MINUTES,
     );
 
@@ -338,7 +331,7 @@ export function TeamRoster({
       <GroupHeader heading={GROUP_HEADING.NONE} glyph={<GLYPH.MANAGER />} label="Managers" />
       <List label="Managers" density={LIST_DENSITY.DENSE}>
         {MANAGERS_LISTED.flatMap((manager) => {
-          const owned = tasks.filter((task) => task.manager === manager);
+          const owned = agents.filter((agent) => agent.manager === manager);
 
           return [
             <ManagerRow
@@ -350,15 +343,15 @@ export function TeamRoster({
               fold={
                 owned.length === 0
                   ? undefined
-                  : { ...MANAGER_FOLD, label: `Hide ${TEAM[manager].name}'s tasks` }
+                  : { ...MANAGER_FOLD, label: `Agents of ${TEAM[manager].name}` }
               }
               onOpen={open(manager)}
             />,
-            ...owned.map((task, at) => (
-              <RosterTaskRow
-                key={task.id}
-                task={task}
-                current={task.id === openTask}
+            ...owned.map((agent, at) => (
+              <RosterAgentRow
+                key={agent.id}
+                agent={agent}
+                current={agent.id === openAgent}
                 nest={{ position: at + 1, size: owned.length }}
               />
             )),

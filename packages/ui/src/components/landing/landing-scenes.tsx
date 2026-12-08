@@ -29,8 +29,6 @@ import {
 import { TEXT_ELEMENT, TEXT_TONE, Text } from "../text/text.js";
 import { TEXT_VARIANT } from "../text/text-role.js";
 import { TextArea, TextField } from "../text-field/text-field.js";
-import { Toolbar } from "../toolbar/toolbar.js";
-import { TOOLBAR_INSET, TOOLBAR_LOOK } from "../toolbar/toolbar-frame.js";
 import {
   DESKTOP_PLACE,
   DesktopSidebar,
@@ -38,7 +36,6 @@ import {
   MANAGER,
   type ManagerId,
   ManagerMark,
-  SidePanelToggle,
   TEAM,
   useLandingMember,
   WorkspaceFace,
@@ -51,6 +48,7 @@ import {
   ChatComposer,
   type LandingAsk,
   LandingFeed,
+  LandingInboxHead,
   type LandingNotice,
   ManagerPageHead,
   ManagerRef,
@@ -553,11 +551,7 @@ function InboxFeed({
 }): React.JSX.Element {
   return (
     <section className="ui-landing-inbox-feed" aria-label="Inbox">
-      <div className="ui-landing-feed-head">
-        <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.SECTION}>
-          Inbox
-        </Text>
-      </div>
+      <LandingInboxHead />
       <LandingFeed
         asks={[
           {
@@ -757,7 +751,6 @@ function DesktopChief(): React.JSX.Element {
           </ChatPage>
         </div>
       </div>
-      <SidePanelToggle />
     </div>
   );
 }
@@ -794,17 +787,7 @@ function PhonePlaces(): React.JSX.Element {
 function PhoneInbox(): React.JSX.Element {
   return (
     <div className="ui-landing-phone-app">
-      <Toolbar
-        look={TOOLBAR_LOOK.PHONE}
-        start={TOOLBAR_INSET.COLUMN}
-        end={TOOLBAR_INSET.COLUMN}
-        lead={<WorkspaceFace size={AVATAR_SIZE.ROW} />}
-        title={
-          <Text as={TEXT_ELEMENT.H1} variant={TEXT_VARIANT.TOOLBAR_TITLE}>
-            Inbox
-          </Text>
-        }
-      />
+      <LandingInboxHead lead={<WorkspaceFace size={AVATAR_SIZE.ROW} />} />
       <div className="ui-landing-phone-feed">
         <LandingFeed
           asks={[{ ask: INBOX_ASK, picked: null, answered: false }]}

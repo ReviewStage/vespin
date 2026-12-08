@@ -1,6 +1,7 @@
 import { RESOLVE } from "@repo/features/inbox-ask-words";
 import { FEED_NEED, FEED_NEED_WORDS, INBOX_FEED_WORDS } from "@repo/features/inbox-feed-model";
 import { INBOX_SETTLED_STANDING, RECOMMENDED } from "@repo/features/inbox-list-model";
+import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
 import { MANAGER_VIEW, MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
 import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
 import type { ReactNode } from "react";
@@ -13,12 +14,18 @@ import {
   PlugIcon,
   Undo2Icon,
 } from "../../icons/icons.js";
-import { GearIcon, MicrophoneIcon, PlusIcon } from "../../icons/lucide-glyphs.js";
+import { GearIcon, MicrophoneIcon, PlusIcon, SidePanelIcon } from "../../icons/lucide-glyphs.js";
 import { TaskStatusMark } from "../../marks/task-marks.js";
 import { STATUS_TONE } from "../../status-tone.js";
 import { AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, Button, IconButton } from "../button/button.js";
 import { CHIP_LOOK, Chip, ChipName } from "../chip/chip.js";
+import {
+  CHOICE_BAR_LOOK,
+  CHOICE_BAR_SIZE,
+  ChoiceBar,
+  type ChoiceItem,
+} from "../choice-bar/choice-bar.js";
 import { ComposerBody } from "../composer-frame/composer-body.js";
 import { ComposerFoot } from "../composer-frame/composer-foot.js";
 import { ComposerFrame } from "../composer-frame/composer-frame.js";
@@ -32,6 +39,7 @@ import { Text } from "../text/text.js";
 import { TEXT_AREA_LOOK, TextArea } from "../text-field/text-field.js";
 import { Time } from "../time/time.js";
 import { Toolbar } from "../toolbar/toolbar.js";
+import { TOOLBAR_CORNERS, TOOLBAR_INSET, TOOLBAR_LOOK } from "../toolbar/toolbar-frame.js";
 import { TypingCaret } from "./landing-caret.js";
 import {
   type LandingPerson,
@@ -257,6 +265,8 @@ export type LandingAskState = {
   readonly answered: boolean;
 };
 
+const THREAD_OPEN = { open: true, onToggle: still } as const;
+
 function askStanding(answered: boolean): FeedCardStanding {
   return answered
     ? {
@@ -274,6 +284,7 @@ function ManagerAskCard({ ask, picked, answered }: LandingAskState): React.JSX.E
       title={ask.title}
       glyph={<ManagerMark manager={ask.manager} size={MANAGER_FACE_SIZE.WORDS} />}
       onOpenPlace={still}
+      fold={THREAD_OPEN}
       unread={!answered}
       need={answered ? undefined : FEED_NEED_WORDS[FEED_NEED.ASK]}
       standing={askStanding(answered)}
@@ -303,6 +314,7 @@ function NoticeCard({ notice }: { notice: LandingNotice }): React.JSX.Element {
       title={notice.title}
       glyph={<ManagerMark manager={notice.manager} size={MANAGER_FACE_SIZE.WORDS} />}
       onOpenPlace={still}
+      fold={THREAD_OPEN}
       unread
       standing={{
         status: TASK_STATUS.TODO,
@@ -336,6 +348,42 @@ export function LandingFeed({
   );
 }
 
+const INBOX_VIEW = { FEED: "feed", LATER: "later" } as const;
+
+type InboxView = (typeof INBOX_VIEW)[keyof typeof INBOX_VIEW];
+
+const INBOX_VIEWS: readonly ChoiceItem<InboxView>[] = [
+  { value: INBOX_VIEW.FEED, label: "Inbox", icon: <GLYPH.INBOX /> },
+  { value: INBOX_VIEW.LATER, label: LATER_LIST_WORDS.TITLE, icon: <GLYPH.TIME />, count: "1" },
+];
+
+export function LandingInboxHead({ lead }: { lead?: ReactNode | undefined }): React.JSX.Element {
+  const views = (
+    <ChoiceBar
+      label="Inbox views"
+      items={INBOX_VIEWS}
+      value={INBOX_VIEW.FEED}
+      look={CHOICE_BAR_LOOK.SEGMENTED}
+      size={CHOICE_BAR_SIZE.COMPACT}
+      onChange={still}
+    />
+  );
+
+  return lead === undefined ? (
+    <Toolbar title="Inbox" actions={views} end={TOOLBAR_INSET.COLUMN} />
+  ) : (
+    <Toolbar
+      look={TOOLBAR_LOOK.PHONE}
+      corners={TOOLBAR_CORNERS.FIT}
+      start={TOOLBAR_INSET.COLUMN}
+      end={TOOLBAR_INSET.COLUMN}
+      lead={lead}
+      title="Inbox"
+      actions={views}
+    />
+  );
+}
+
 export function ManagerPageHead({
   manager,
   asks,
@@ -352,6 +400,7 @@ export function ManagerPageHead({
           <>
             <IconButton icon={<GearIcon />} label="Settings" onClick={still} />
             <MoreButton thing="Manager" onClick={still} />
+            <IconButton icon={<SidePanelIcon />} label="Show side panel" onClick={still} />
           </>
         }
       />

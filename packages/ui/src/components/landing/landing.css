@@ -421,7 +421,7 @@
     min-height: 0;
     overflow: hidden;
     mask-image: linear-gradient(to bottom, transparent, black var(--ui-section-gap));
-    padding: var(--ui-section-gap) var(--ui-hero-reading-room) var(--ui-block-gap);
+    padding: var(--ui-section-gap) var(--ui-space-20) var(--ui-block-gap);
   }
 
   .ui-hero-log-room {
@@ -441,7 +441,7 @@
     flex: none;
     flex-direction: column;
     gap: var(--ui-tight-gap);
-    padding: 0 var(--ui-hero-reading-room) var(--ui-hero-inset);
+    padding: 0 var(--ui-hero-inset) var(--ui-hero-inset);
   }
 
   .ui-landing-section {
@@ -956,13 +956,6 @@
     display: flex;
   }
 
-  .ui-landing-title-bar-end {
-    position: absolute;
-    top: 10px;
-    right: 12px;
-    z-index: 2;
-  }
-
   .ui-landing-sidebar {
     position: relative;
     display: flex;
@@ -1281,7 +1274,7 @@
     min-height: 0;
     overflow: hidden;
     mask-image: linear-gradient(to bottom, transparent, black var(--ui-section-gap));
-    padding: var(--ui-section-gap) var(--ui-hero-reading-room) var(--ui-block-gap);
+    padding: var(--ui-section-gap) var(--ui-space-20) var(--ui-block-gap);
   }
 
   .ui-landing-chat-room {
@@ -1298,7 +1291,7 @@
 
   .ui-landing-chat-foot {
     flex: none;
-    padding: 0 var(--ui-hero-reading-room) var(--ui-hero-inset);
+    padding: 0 var(--ui-hero-inset) var(--ui-hero-inset);
   }
 
   .ui-landing-chat {
@@ -1310,9 +1303,8 @@
   }
 
   @container landing-chat (width < 380px) {
-    .ui-landing-chat-log,
-    .ui-landing-chat-foot {
-      --ui-hero-reading-room: var(--ui-hero-inset);
+    .ui-landing-chat-log {
+      padding-inline: var(--ui-hero-inset);
     }
 
     .ui-landing-chat-foot .ui-landing-composer-extra,

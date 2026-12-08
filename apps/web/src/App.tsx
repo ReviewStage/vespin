@@ -93,8 +93,8 @@ export function App(): React.JSX.Element {
       bar={<SiteNavigation current={{ page: SITE_PAGE.HOME }} />}
       barCall={<SiteBarDownload />}
       badge={<LandingBackedBy href={Y_COMBINATOR_PAGE} />}
-      title="Your engineering team, at your command."
-      lead="A Chief of Staff and long-lived Managers that run your Claude Code, Codex, and Gemini agents, and only come to you for decisions."
+      title="The unified workspace for teams and agents."
+      lead="Designed to keep every task moving, day and night."
       actions={
         <>
           <SiteDownload />
@@ -123,35 +123,35 @@ export function App(): React.JSX.Element {
     >
       <LandingSection
         title="Chief of Staff"
-        lead="Your new point person for all your work. Tell it what needs to get done and it will pass it along to the right agents and see it through."
+        lead="One chat for all your work."
         more={{ label: "Learn more", href: `${DOCS_URL}/managers#chief-of-staff` }}
         scene={LANDING_SCENE.CHIEF}
       />
       <LandingSection
         title="Managers"
-        lead="Create a Manager for anything. Each one owns its own agents, learns over time, and only pings you when it needs a decision."
+        lead="Owners that remember their area, so you don't repeat yourself."
         scene={LANDING_SCENE.MANAGERS}
       />
       <LandingSection
         title="Inbox"
-        lead="Every decision your team needs from you, in one place. Approve a migration, pick a design, or answer a question right from the card."
+        lead="Answer your agents in one place."
         more={{ label: "Learn more", href: `${GUIDES_PATH}/how-the-vespin-inbox-works` }}
         scene={LANDING_SCENE.INBOX}
       />
       <LandingSection
         title="Slack and CLI"
-        lead="Managers post progress to your Slack channels. Start agents from any repo with the vespin CLI."
+        lead="Work from Slack or your terminal."
         scene={LANDING_SCENE.STARTS}
       />
       <LandingSection
         title="Subscriptions and keys"
-        lead="Run agents on your Claude, Codex, or Google AI plan, or bring your own API keys."
+        lead="Your plans. Your keys."
         more={{ label: "Connect an agent", href: `${DOCS_URL}/install#connect-an-agent` }}
         scene={LANDING_SCENE.KEYS}
       />
       <LandingSection
         title="Mac and mobile"
-        lead="Use the Mac app at your desk, or the web app on your phone."
+        lead="At your desk or on your phone."
         more={{ label: "Get the apps", href: `${DOCS_URL}/install#download-for-mac` }}
         scene={LANDING_SCENE.DEVICES}
       />

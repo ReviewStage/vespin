@@ -1,5 +1,5 @@
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { TASK_STATUS } from "@repo/features/task-wire";
 import { THEME } from "@repo/settings";
 import { useEffect, useRef, useState } from "react";
 import { cssCustomProperties } from "../../css.js";
@@ -16,16 +16,15 @@ import { AVATAR_SIZE, Avatar } from "../avatar/avatar.js";
 import { IconButton } from "../button/button.js";
 import { NAV_ITEM_VARIANT, NavItem } from "../nav-item/nav-item.js";
 import { SidebarAccountRow, SidebarFoot, SidebarRule } from "../sidebar/sidebar.js";
-import { TEXT_ELEMENT, Text } from "../text/text.js";
-import { TEXT_VARIANT } from "../text/text-role.js";
+import { Text } from "../text/text.js";
 import {
   DESKTOP_PLACE,
   DesktopPlaces,
   LandingSearch,
   MANAGER,
   type ManagerId,
-  ROSTER_TASKS,
-  type RosterTask,
+  ROSTER_AGENTS,
+  type RosterAgent,
   TeamRoster,
   useLandingMember,
   WorkspaceFace,
@@ -37,6 +36,7 @@ import {
   ChatComposer,
   type LandingAsk,
   LandingFeed,
+  LandingInboxHead,
   type LandingNotice,
   ManagerPageHead,
   ManagerRef,
@@ -140,21 +140,23 @@ function storyView(beat: number): View {
   return beat >= BEAT.INBOX && beat < BEAT.CHIEF ? VIEW.INBOX : VIEW.CHIEF;
 }
 
-function storyTasks(beat: number): readonly RosterTask[] {
-  if (beat < BEAT.REPLY) return ROSTER_TASKS;
+function storyAgents(beat: number): readonly RosterAgent[] {
+  if (beat < BEAT.REPLY) return ROSTER_AGENTS;
 
   const done = beat >= BEAT.CHIEF;
+  const asking = beat >= BEAT.ASKED && beat < BEAT.ANSWER;
 
-  const story: RosterTask = {
+  const story: RosterAgent = {
     id: STORY_TASK.ID,
     name: STORY_TASK.NAME,
     manager: MANAGER.BACKEND,
-    status: done ? TASK_STATUS.DONE : TASK_STATUS.IN_PROGRESS,
-    working: !done && !(beat >= BEAT.ASKED && beat < BEAT.ANSWER),
+    provider: MODEL_PROVIDER.ANTHROPIC,
+    working: !done && !asking,
+    waits: asking ? 1 : 0,
     ago: 0,
   };
 
-  return [story, ...ROSTER_TASKS];
+  return [story, ...ROSTER_AGENTS];
 }
 
 function storyWorking(beat: number): readonly ManagerId[] {
@@ -221,7 +223,7 @@ function Sidebar({ view, beat }: { view: View; beat: number }): React.JSX.Elemen
         <SidebarRule />
         <TeamRoster
           current={view === VIEW.CHIEF ? MANAGER.CHIEF : undefined}
-          tasks={storyTasks(beat)}
+          agents={storyAgents(beat)}
           working={storyWorking(beat)}
           onManager={still}
         />
@@ -330,11 +332,7 @@ function InboxPage({ beat }: { beat: number }): React.JSX.Element {
     <div className="ui-hero-page">
       <TopBar />
       <section className="ui-hero-sheet ui-hero-feed" aria-label="Inbox">
-        <div className="ui-landing-feed-head">
-          <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.SECTION}>
-            Inbox
-          </Text>
-        </div>
+        <LandingInboxHead />
         <LandingFeed
           asks={[
             {
