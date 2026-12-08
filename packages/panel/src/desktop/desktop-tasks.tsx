@@ -1007,6 +1007,8 @@ function DescriptionDocument({
 
   const listedCard = listedOpen ?? opened;
   const sideTab = sidePanel.tab;
+  const { onShowAgent, onSelect, me, workspaces, typedNames } = tasks;
+  const cardModels = tasks.agents.models;
 
   const cards = useMemo(
     () =>
@@ -1021,10 +1023,34 @@ function DescriptionDocument({
             task: {
               name: listedCard.name,
               status: listedCard.status,
-              card: taskCardOf(tasks, listedCard, now),
+              card: taskCardOf(
+                {
+                  onShowAgent,
+                  onSelect,
+                  me,
+                  workspaces,
+                  typedNames,
+                  agents: { models: cardModels },
+                },
+                listedCard,
+                now,
+              ),
             },
           }),
-    [agents, views.held, tab, sideTab, listedCard, tasks, now],
+    [
+      agents,
+      views.held,
+      tab,
+      sideTab,
+      listedCard,
+      onShowAgent,
+      onSelect,
+      me,
+      workspaces,
+      typedNames,
+      cardModels,
+      now,
+    ],
   );
 
   const openHere = useSteadyDoor(

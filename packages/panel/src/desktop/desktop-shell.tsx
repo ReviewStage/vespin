@@ -3,6 +3,7 @@ import { READING_AUTOMATIONS } from "@repo/features/automation-words";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { readingWords, type SignInFailure } from "@repo/features/words";
+import { shareAppState } from "@repo/host/app-state-reads";
 import { SETUP_GATE } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -15,6 +16,7 @@ import {
   DrawerScrim,
   IconButton,
   joinRefs,
+  KeptPane,
   NOT_FOUND_THING,
   NotFound,
   PAGE_FRAME,
@@ -30,6 +32,7 @@ import {
   Toolbar,
   Tooltip,
   useDrawerSwipe,
+  withinReach,
 } from "@repo/ui";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
@@ -400,7 +403,7 @@ function labelOf(element: HTMLElement): string {
 
 function calledSo(tag: string, label: string): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>(tag)].filter(
-    (each) => labelOf(each) === label && each.closest("[inert]") === null,
+    (each) => labelOf(each) === label && withinReach(each),
   );
 }
 
@@ -628,6 +631,94 @@ function KeptPage({
         {held.current.page}
       </div>
     </Activity>
+  );
+}
+
+const KEPT_TASK_PAGES = 5;
+
+function useTaskRouted(): boolean {
+  return useMatch({ from: "/places/$workspace/task/$taskId", shouldThrow: false }) !== undefined;
+}
+
+function pooledTask(tasks: TasksControl, routed: boolean): string | undefined {
+  return routed && tasks.page === TASKS_PAGE.TASK ? tasks.activeTaskId : undefined;
+}
+
+class TaskPagesKept {
+  readonly #pages = new Map<string, React.JSX.Element>();
+  readonly #handed = new Map<string, TasksControl>();
+  #recent: readonly string[] = [];
+  #reader: string | undefined;
+
+  handed(taskId: string, tasks: TasksControl): TasksControl {
+    const shared = shareAppState(this.#handed.get(taskId) ?? tasks, tasks);
+    this.#handed.set(taskId, shared);
+
+    return shared;
+  }
+
+  kept(taskId: string | undefined): boolean {
+    return taskId !== undefined && this.#pages.has(taskId);
+  }
+
+  readBy(reader: string | undefined): void {
+    if (reader === this.#reader) return;
+    this.#pages.clear();
+    this.#handed.clear();
+    this.#recent = [];
+    this.#reader = reader;
+  }
+
+  draw(taskId: string, page: React.JSX.Element): void {
+    this.#pages.set(taskId, page);
+    const recent = [taskId, ...this.#recent.filter((each) => each !== taskId)];
+
+    for (const gone of recent.slice(KEPT_TASK_PAGES)) {
+      this.#pages.delete(gone);
+      this.#handed.delete(gone);
+    }
+
+    this.#recent = recent.slice(0, KEPT_TASK_PAGES);
+  }
+
+  pages(): readonly (readonly [string, React.JSX.Element])[] {
+    return [...this.#pages];
+  }
+}
+
+function KeptTaskPages(): React.JSX.Element {
+  const { tasks, room, looks, away, mentionedAgents, chipCards } = useShellPlaces();
+  const routed = useTaskRouted();
+  const [kept] = useState(() => new TaskPagesKept());
+  kept.readBy(tasks.me);
+  const active = pooledTask(tasks, routed);
+  const toward = tasks.taskView.taskId;
+  const shown = active === undefined ? undefined : kept.kept(toward) ? toward : active;
+
+  if (active !== undefined && shown === active) {
+    kept.draw(
+      active,
+      <MentionedAgents value={mentionedAgents}>
+        <ChipCards value={chipCards}>
+          <DesktopTasks
+            tasks={kept.handed(active, tasks)}
+            looks={looks}
+            room={room}
+            away={phoneAway(room, away)}
+          />
+        </ChipCards>
+      </MentionedAgents>,
+    );
+  }
+
+  return (
+    <>
+      {kept.pages().map(([taskId, page]) => (
+        <KeptPane key={taskId} shown={taskId === shown} answering={taskId === active}>
+          {page}
+        </KeptPane>
+      ))}
+    </>
   );
 }
 
@@ -1088,6 +1179,7 @@ export function ShellPlaces(): React.JSX.Element {
             data-inbox-shown={String(inboxOpen)}
           >
             <LeftPageHold places={places} mentionedAgents={mentionedAgents} chipCards={chipCards} />
+            <KeptTaskPages />
             {inboxOpen || inboxKept ? (
               <KeptPage
                 shown={inboxOpen}
@@ -1204,8 +1296,11 @@ function phoneAway(room: ShellRoom, away: TaskHeadBack): TaskHeadBack | undefine
   return room === SHELL_ROOM.NARROW ? away : undefined;
 }
 
-export function StatePlace(): React.JSX.Element {
+export function StatePlace(): React.JSX.Element | null {
   const { tasks, room, looks, away } = useShellPlaces();
+  const routed = useTaskRouted();
+
+  if (pooledTask(tasks, routed) !== undefined) return null;
 
   return <DesktopTasks tasks={tasks} looks={looks} room={room} away={phoneAway(room, away)} />;
 }

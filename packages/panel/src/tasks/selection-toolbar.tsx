@@ -1,5 +1,12 @@
 import { WRITING_MARK, type WritingBlock, type WritingMark } from "@repo/settings/shortcuts";
-import { FormatToolbar, LinkField, POPOVER_SIDE, RectFloat } from "@repo/ui";
+import {
+  FormatToolbar,
+  LinkField,
+  POPOVER_SIDE,
+  RectFloat,
+  useKeptShown,
+  whileKeptShown,
+} from "@repo/ui";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { FINGER_SELECTION_GAP, useCoarsePointer } from "../coarse-pointer.js";
 import type {
@@ -92,47 +99,53 @@ export function useSelectionToolbar({
   const holdsNow = useRef(holds);
   holdsNow.current = holds;
 
-  useEffect(() => {
-    const inRoom = (target: EventTarget | null) =>
-      target instanceof Node &&
-      (room.current?.contains(target) === true || holdsNow.current(target));
+  const shown = useKeptShown();
+  useEffect(
+    () =>
+      whileKeptShown(shown, () => {
+        const inRoom = (target: EventTarget | null) =>
+          target instanceof Node &&
+          (room.current?.contains(target) === true || holdsNow.current(target));
 
-    const onFloat = (target: EventTarget | null) =>
-      target instanceof Node &&
-      (toolbar.current?.contains(target) === true || field.current?.contains(target) === true);
+        const onFloat = (target: EventTarget | null) =>
+          target instanceof Node &&
+          (toolbar.current?.contains(target) === true || field.current?.contains(target) === true);
 
-    const moved = (event: FocusEvent) => {
-      const to = event.type === "focusout" ? event.relatedTarget : event.target;
-      const here = inRoom(to);
-      setFocused(here);
+        const moved = (event: FocusEvent) => {
+          const to = event.type === "focusout" ? event.relatedTarget : event.target;
+          const here = inRoom(to);
+          setFocused(here);
 
-      if (!here) setLinking(undefined);
-    };
+          if (!here) setLinking(undefined);
+        };
 
-    const down = (event: PointerEvent) => {
-      if (onFloat(event.target) || holdsNow.current(event.target)) return;
-      setPressing(true);
-      setLinking(undefined);
-    };
+        const down = (event: PointerEvent) => {
+          if (onFloat(event.target) || holdsNow.current(event.target)) return;
+          setPressing(true);
+          setLinking(undefined);
+        };
 
-    const up = () => setPressing(false);
-    setFocused(inRoom(document.activeElement));
-    document.addEventListener("focusin", moved);
-    document.addEventListener("focusout", moved);
-    document.addEventListener("pointerdown", down, true);
-    document.addEventListener("pointerup", up, true);
-    document.addEventListener("pointercancel", up, true);
-    document.addEventListener("keydown", up, true);
+        const up = () => setPressing(false);
+        setFocused(inRoom(document.activeElement));
+        setPressing(false);
+        document.addEventListener("focusin", moved);
+        document.addEventListener("focusout", moved);
+        document.addEventListener("pointerdown", down, true);
+        document.addEventListener("pointerup", up, true);
+        document.addEventListener("pointercancel", up, true);
+        document.addEventListener("keydown", up, true);
 
-    return () => {
-      document.removeEventListener("focusin", moved);
-      document.removeEventListener("focusout", moved);
-      document.removeEventListener("pointerdown", down, true);
-      document.removeEventListener("pointerup", up, true);
-      document.removeEventListener("pointercancel", up, true);
-      document.removeEventListener("keydown", up, true);
-    };
-  }, [room]);
+        return () => {
+          document.removeEventListener("focusin", moved);
+          document.removeEventListener("focusout", moved);
+          document.removeEventListener("pointerdown", down, true);
+          document.removeEventListener("pointerup", up, true);
+          document.removeEventListener("pointercancel", up, true);
+          document.removeEventListener("keydown", up, true);
+        };
+      }),
+    [room, shown],
+  );
 
   const link = () => setLinking({ href: latest.current.format?.link });
 
