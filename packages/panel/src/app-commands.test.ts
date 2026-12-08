@@ -24,11 +24,12 @@ function Page({ id, ran }: { id: PageId; ran: PageId[] }): null {
   return null;
 }
 
-function drawPages(shown: PageId, ran: PageId[]): void {
+function drawPages(shown: PageId, ran: PageId[], answering = true): void {
   const pages = PAGES.map((id) =>
     createElement(KeptPane, {
       key: id,
       shown: id === shown,
+      answering,
       children: createElement(Page, { id, ran }),
     }),
   );
@@ -36,7 +37,7 @@ function drawPages(shown: PageId, ran: PageId[]): void {
   act(() => root?.render(pages));
 }
 
-test("a command runs on the kept page on screen, never on a page kept hidden beside it", () => {
+test("a command runs on the kept page on screen once it answers, never on a page kept hidden beside it", () => {
   root = createRoot(document.createElement("div"));
   const ran: PageId[] = [];
 
@@ -46,6 +47,10 @@ test("a command runs on the kept page on screen, never on a page kept hidden bes
   runAppCommand(APP_COMMAND.FIND);
   drawPages("task-seats", ran);
   runAppCommand(APP_COMMAND.FIND);
+  drawPages("task-invites", ran, false);
+  runAppCommand(APP_COMMAND.FIND);
+  drawPages("task-invites", ran);
+  runAppCommand(APP_COMMAND.FIND);
 
-  expect(ran).toEqual(["task-seats", "task-invites", "task-seats"]);
+  expect(ran).toEqual(["task-seats", "task-invites", "task-seats", "task-invites"]);
 });

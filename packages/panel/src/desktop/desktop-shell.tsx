@@ -661,14 +661,15 @@ class TaskPagesKept {
     return taskId !== undefined && this.#pages.has(taskId);
   }
 
-  draw(taskId: string, page: React.JSX.Element, reader: string | undefined): void {
-    if (reader !== this.#reader) {
-      this.#pages.clear();
-      this.#handed.clear();
-      this.#recent = [];
-      this.#reader = reader;
-    }
+  readBy(reader: string | undefined): void {
+    if (reader === this.#reader) return;
+    this.#pages.clear();
+    this.#handed.clear();
+    this.#recent = [];
+    this.#reader = reader;
+  }
 
+  draw(taskId: string, page: React.JSX.Element): void {
     this.#pages.set(taskId, page);
     const recent = [taskId, ...this.#recent.filter((each) => each !== taskId)];
 
@@ -689,6 +690,7 @@ function KeptTaskPages(): React.JSX.Element {
   const { tasks, room, looks, away, mentionedAgents, chipCards } = useShellPlaces();
   const routed = useTaskRouted();
   const [kept] = useState(() => new TaskPagesKept());
+  kept.readBy(tasks.me);
   const active = pooledTask(tasks, routed);
   const toward = tasks.taskView.taskId;
   const shown = active === undefined ? undefined : kept.kept(toward) ? toward : active;
@@ -706,14 +708,13 @@ function KeptTaskPages(): React.JSX.Element {
           />
         </ChipCards>
       </MentionedAgents>,
-      tasks.me,
     );
   }
 
   return (
     <>
       {kept.pages().map(([taskId, page]) => (
-        <KeptPane key={taskId} shown={taskId === shown}>
+        <KeptPane key={taskId} shown={taskId === shown} answering={taskId === active}>
           {page}
         </KeptPane>
       ))}

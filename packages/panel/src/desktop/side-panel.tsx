@@ -70,6 +70,7 @@ import {
   Text,
   Tooltip,
   useKeptShown,
+  useKeptShownNow,
   useResizeEdge,
   whileKeptShown,
 } from "@repo/ui";
@@ -1624,7 +1625,8 @@ function ToggleOffers({
   entries: readonly AddEntry[];
   onAnswered: () => void;
 }): React.JSX.Element | null {
-  const toggle = useSelector(panelToggleRoomStore);
+  const toggleRoom = useSelector(panelToggleRoomStore);
+  const toggle = useKeptShownNow() ? toggleRoom : null;
   const [corner, setCorner] = useState<HTMLElement | null>(null);
   const room = toggle ?? corner;
   const [open, setOpen] = useState(true);
@@ -2963,7 +2965,8 @@ function PanelFrame({
   onLeavingHere?: ((address: Address) => void) | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
-  const beside = useSelector(fullScreenRoomStore);
+  const room = useSelector(fullScreenRoomStore);
+  const beside = useKeptShownNow() ? room : null;
   useShellMark(SHELL_MARK.SIDE_PANEL);
   useShellMark(panel.fullScreen ? SHELL_MARK.FULL_SCREEN_PANEL : undefined);
 

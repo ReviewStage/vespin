@@ -1,4 +1,11 @@
-import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 export interface KeptShown {
   readonly now: () => boolean;
@@ -13,13 +20,15 @@ const PANE = "ui-kept-pane absolute inset-0 flex min-h-0 min-w-0 flex-col";
 
 const HIDDEN = "-z-1 [content-visibility:hidden]";
 
-const OUT_OF_REACH = "[inert], [data-kept-hidden]";
+const OUT_OF_REACH = "[hidden], [inert], [data-kept-hidden]";
 
 const NOTHING = (): void => undefined;
 
 const ALWAYS_SHOWN: KeptShown = { now: () => true, listen: () => NOTHING };
 
 const KeptShownContext = createContext<KeptShown>(ALWAYS_SHOWN);
+
+const KeptOnScreenContext = createContext<KeptShown>(ALWAYS_SHOWN);
 
 function keptShownSignal(initial: boolean): KeptShownSignal {
   let shown = initial;
@@ -47,6 +56,16 @@ export function withinReach(element: Element): boolean {
 
 export function useKeptShown(): KeptShown {
   return useContext(KeptShownContext);
+}
+
+export function useKeptOnScreen(): KeptShown {
+  return useContext(KeptOnScreenContext);
+}
+
+export function useKeptShownNow(): boolean {
+  const shown = useKeptShown();
+
+  return useSyncExternalStore(shown.listen, shown.now, shown.now);
 }
 
 export function whileKeptShown(
@@ -78,23 +97,31 @@ export function whileKeptShown(
 
 export function KeptPane({
   shown,
+  answering = true,
   children,
 }: {
   shown: boolean;
+  answering?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
-  const [signal] = useState(() => keptShownSignal(shown));
-  useLayoutEffect(() => signal.set(shown), [signal, shown]);
+  const [onScreen] = useState(() => keptShownSignal(shown));
+  const [signal] = useState(() => keptShownSignal(shown && answering));
+  useLayoutEffect(() => {
+    onScreen.set(shown);
+    signal.set(shown && answering);
+  }, [onScreen, signal, shown, answering]);
 
   return (
-    <KeptShownContext value={signal}>
-      <div
-        className={shown ? PANE : `${PANE} ${HIDDEN}`}
-        data-kept-hidden={shown ? undefined : ""}
-        aria-hidden={shown ? undefined : true}
-      >
-        {children}
-      </div>
-    </KeptShownContext>
+    <KeptOnScreenContext value={onScreen}>
+      <KeptShownContext value={signal}>
+        <div
+          className={shown ? PANE : `${PANE} ${HIDDEN}`}
+          data-kept-hidden={shown ? undefined : ""}
+          aria-hidden={shown ? undefined : true}
+        >
+          {children}
+        </div>
+      </KeptShownContext>
+    </KeptOnScreenContext>
   );
 }

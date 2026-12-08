@@ -54,6 +54,7 @@ function useTickWhileShown(store: TickStore): number | undefined {
 
   const read = useCallback(() => {
     if (shown.now()) held.current = store.state;
+    else held.current ??= Date.now();
 
     return held.current;
   }, [store, shown]);

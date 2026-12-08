@@ -49,6 +49,7 @@ test("a hidden kept page's clock holds while hidden and catches up when shown", 
 
   await act(async () => {
     await vi.advanceTimersByTimeAsync(MINUTE_MS);
+    root.render(pageHolding(false));
   });
 
   assert.equal(container.textContent, hiddenAt);
