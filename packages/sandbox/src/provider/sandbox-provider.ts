@@ -3,6 +3,7 @@ import { Duration, Layer } from "effect";
 import { computeSandbox } from "../compute-sandbox.js";
 import { SANDBOX_UNEXTENDED_LIFETIME, Sandbox } from "../sandbox.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
+import { vercelRefusal } from "./refusals.js";
 import { deploymentCredential } from "./vercel-credential.js";
 
 const SANDBOX_PROVIDERS = {
@@ -18,6 +19,7 @@ const SANDBOX_PROVIDERS = {
     lifetime: SANDBOX_UNEXTENDED_LIFETIME,
     ids: SANDBOX_IDS.LABELED,
     vcpus: 2,
+    classify: vercelRefusal,
   },
 } as const;
 
@@ -37,6 +39,7 @@ export function activeSandboxLayer(): Layer.Layer<Sandbox> {
       lifetime: entry.lifetime,
       ids: entry.ids,
       vcpus: entry.vcpus,
+      classify: entry.classify,
     }),
   );
 }
