@@ -19,7 +19,7 @@ import {
 } from "../../testing/index.js";
 import { writeManagerChatMessage } from "../manager-chat-messages.js";
 
-const MIGRATION = "20261208212325_chat_ask_on_chat_row";
+const MIGRATION = "20261208224322_chat_ask_on_chat_row";
 
 const MOVES = ["INSERT INTO", "UPDATE", "DELETE FROM"];
 
