@@ -2968,6 +2968,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         yield* Effect.flatMap(late.value, (links) => links.workspacesRefreshed);
       }),
     TASKS_OFFLINE_REFUSED_CLEAR: () => Effect.sync(() => dependencies.offlineRefused.clear()),
+    TASKS_DESCRIPTION_DRAFT_SETTLE: ({ taskId }) => drafts.settled(taskId),
     TASKS_SELECT: ({ taskId }) =>
       Effect.gen(function* () {
         if (!gate()) return false;
