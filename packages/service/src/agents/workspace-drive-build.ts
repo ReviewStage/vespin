@@ -146,7 +146,9 @@ const keptUp = (builder: DriveBuilder) =>
   });
 
 const seedHeld = (workspaceId: string, standing: SeedStanding) =>
-  standing.fresh ? workspaceDriveRepositories(workspaceId) : Effect.succeed([]);
+  standing.fresh
+    ? Effect.flatMap(sandboxHome, (home) => workspaceDriveRepositories(workspaceId, home))
+    : Effect.succeed([]);
 
 const seedStale = (workspaceId: string) =>
   Effect.gen(function* () {
@@ -393,6 +395,7 @@ const failuresRecorded = (
     if (failures.length === 0) return;
     yield* recordWorkspaceDriveFailures(
       workspaceId,
+      yield* sandboxHome,
       failures.map(({ folder, reason }) => ({ repository: folder, failure: reason })),
       yield* DateTime.nowAsDate,
     );
@@ -586,7 +589,7 @@ const sealed = (api: SandboxService, builder: DriveBuilder, landed: readonly str
     const earlier = yield* Effect.gen(function* () {
       const [kept, seed] = yield* Effect.all(
         [
-          workspaceDriveRepositories(builder.workspaceId),
+          workspaceDriveRepositories(builder.workspaceId, home),
           workspaceSeedOf(builder.workspaceId, home),
         ],
         { concurrency: "unbounded" },
@@ -594,6 +597,7 @@ const sealed = (api: SandboxService, builder: DriveBuilder, landed: readonly str
 
       yield* forgetWorkspaceDriveRepositories(
         builder.workspaceId,
+        home,
         kept.filter((folder) => !held.includes(folder)),
       );
       yield* recordWorkspaceSeed(builder.workspaceId, {
@@ -606,7 +610,7 @@ const sealed = (api: SandboxService, builder: DriveBuilder, landed: readonly str
       return seed;
     }).pipe(Effect.tapError(() => unrecordedSeedDeleted(api, snapshotId)));
 
-    yield* recordWorkspaceDriveRepositories(builder.workspaceId, held, now);
+    yield* recordWorkspaceDriveRepositories(builder.workspaceId, home, held, now);
 
     if (Option.isSome(earlier) && earlier.value.snapshotId !== snapshotId) {
       yield* api
