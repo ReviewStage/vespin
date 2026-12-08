@@ -1,4 +1,4 @@
-import { TOOLBAR_LOOK, withinReach } from "@repo/ui";
+import { TOOLBAR_LOOK } from "@repo/ui";
 import { useVirtualRuns, type VirtualRowsHandle } from "@repo/ui/virtual-rows";
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useColumnSplit } from "../column-split.js";
@@ -91,7 +91,9 @@ const PHONE_HEAD_MORE = `.ui-toolbar[data-look="${TOOLBAR_LOOK.PHONE}"] > .ui-to
 export function listHeadControl(list: ParentNode | null): HTMLElement | null {
   return (
     list?.querySelector<HTMLElement>(`button[aria-label="${VIEW_OPTIONS}"]`) ??
-    [...document.querySelectorAll<HTMLElement>(PHONE_HEAD_MORE)].find(withinReach) ??
+    [...document.querySelectorAll<HTMLElement>(PHONE_HEAD_MORE)].find(
+      (more) => more.closest("[hidden]") === null,
+    ) ??
     null
   );
 }

@@ -10,7 +10,6 @@ import {
   shortcutLayered,
   shortcutSwitching,
 } from "@repo/settings/shortcuts";
-import { useKeptShown, whileKeptShown } from "@repo/ui";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { appPlatform } from "./app-platform.js";
@@ -116,25 +115,21 @@ export function useAppCommand(
     latest.current = run;
     latestOver.current = over;
   });
-  const shown = useKeptShown();
   const offered = run !== undefined;
   useEffect(() => {
-    if (!offered) return undefined;
+    if (!offered) return;
+    const offer: CommandRun = { current: () => latest.current?.(), over: latestOver };
+    offers.set(command, [...(offers.get(command) ?? []), offer]);
+    offersChanged();
 
-    return whileKeptShown(shown, () => {
-      const offer: CommandRun = { current: () => latest.current?.(), over: latestOver };
-      offers.set(command, [...(offers.get(command) ?? []), offer]);
+    return () => {
+      offers.set(
+        command,
+        (offers.get(command) ?? []).filter((held) => held !== offer),
+      );
       offersChanged();
-
-      return () => {
-        offers.set(
-          command,
-          (offers.get(command) ?? []).filter((held) => held !== offer),
-        );
-        offersChanged();
-      };
-    });
-  }, [command, offered, shown]);
+    };
+  }, [command, offered]);
 }
 
 export function useOverlayHold(standing: boolean): void {
