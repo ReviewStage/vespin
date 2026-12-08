@@ -186,6 +186,10 @@ env:
                       end: "28%, 47%"
                       duration: 600
                   - waitForAnimationToEnd
+            - assertVisible:
+                text: "Unpin"
+                below: "Pinned"
+                above: "Following"
       - runFlow:
           when:
             true: ${FLOATING_TABS == 'true'}
