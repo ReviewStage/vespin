@@ -43,10 +43,15 @@ export const workspaceManager = Effect.fn("web/slackManagerAppManager")(function
   return agent.value;
 });
 
+export interface ReachedManagerApp {
+  readonly agent: Agent;
+  readonly app: SlackManagerApp;
+}
+
 export const readManagerApp = Effect.fn("web/slackManagerAppRead")(function* (
   ring: KeyRing,
   installer: ManagerInstaller,
-): Effect.fn.Return<Option.Option<SlackManagerApp>, HostedRefusal, DatabaseServices> {
+): Effect.fn.Return<Option.Option<ReachedManagerApp>, HostedRefusal, DatabaseServices> {
   const agent = yield* workspaceManager(
     installer.userId,
     installer.organizationId,
@@ -61,7 +66,9 @@ export const readManagerApp = Effect.fn("web/slackManagerAppRead")(function* (
 
   if (Option.isNone(agent)) return Option.none();
 
-  return yield* hostedStoreOrUnavailable(
+  const app = yield* hostedStoreOrUnavailable(
     slackManagerAppOfAgent(ring, agent.value.organizationId, agent.value.id),
   );
+
+  return Option.map(app, (found) => ({ agent: agent.value, app: found }));
 });

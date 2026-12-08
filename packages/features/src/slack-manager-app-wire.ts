@@ -31,8 +31,7 @@ const slackManagerAppSummarySchema = EffectSchema.Struct({
   ),
 });
 
-export const slackManagerAppCreateAnswerSchema = EffectSchema.Struct({
-  app: EffectSchema.NullOr(slackManagerAppSummarySchema),
+const failureFields = {
   failure: EffectSchema.optionalKey(
     literalsReadingUnknown(
       Object.values(SLACK_MANAGER_APP_FAILURE),
@@ -40,10 +39,18 @@ export const slackManagerAppCreateAnswerSchema = EffectSchema.Struct({
     ),
   ),
   detail: EffectSchema.optionalKey(EffectSchema.String),
+};
+
+export const slackManagerAppCreateAnswerSchema = EffectSchema.Struct({
+  app: EffectSchema.NullOr(slackManagerAppSummarySchema),
+  ...failureFields,
 });
 
 export type SlackManagerAppCreateAnswer = typeof slackManagerAppCreateAnswerSchema.Type;
 
 export const slackManagerAppInstallUrlAnswerSchema = EffectSchema.Struct({
-  url: EffectSchema.String,
+  url: EffectSchema.NullOr(EffectSchema.String),
+  ...failureFields,
 });
+
+export type SlackManagerAppInstallUrlAnswer = typeof slackManagerAppInstallUrlAnswerSchema.Type;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
+import { saveSlackConfigToken } from "@repo/database/models/slack-config-token-store";
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
 import {
   createSlackManagerApp,
@@ -33,6 +34,7 @@ const CLIENT_ID = "1.2";
 const CLIENT_SECRET = "manager-client-secret-fixture";
 const CODE = "1234.5678.abcd";
 const BOT_TOKEN = "xoxb-manager-bot-fixture";
+const CONFIG_TOKEN = "xoxe.xoxp-config-access-fixture-0000";
 
 const ENVIRONMENT: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
@@ -60,11 +62,29 @@ const procedures = slackManagerAppProcedures({
     ),
 });
 
+interface ManifestUpdate {
+  readonly appId: string | undefined;
+  readonly authorization: string | null;
+  readonly manifest: { readonly features: { readonly app_home?: object } };
+}
+
 function slackApi(installedTeam: string, appId: string, redirectUri: string) {
-  return fakeHttpClientLayer(async (url, init) => {
+  const updates: ManifestUpdate[] = [];
+
+  const layer = fakeHttpClientLayer(async (url, init) => {
     const method = new URL(url).pathname.replace("/api/", "");
     const form = Object.fromEntries(new URLSearchParams(await new Response(init.body).text()));
     const authorization = new Headers(init.headers).get("authorization");
+
+    if (method === "apps.manifest.update") {
+      updates.push({
+        appId: form.app_id,
+        authorization,
+        manifest: JSON.parse(form.manifest ?? "null"),
+      });
+
+      return Response.json({ ok: true, app_id: form.app_id, permissions_updated: false });
+    }
 
     if (method === "oauth.v2.access") {
       const granted =
@@ -91,6 +111,8 @@ function slackApi(installedTeam: string, appId: string, redirectUri: string) {
 
     return Response.json({ ok: false, error: "not_authed" });
   });
+
+  return { layer, updates };
 }
 
 const landed = (status: IntegrationLandingStatus) =>
@@ -102,7 +124,7 @@ const managerInstall = (installedTeam: string) =>
     const workspaceId = yield* openWorkspace(userId);
     const agent = yield* openManagerAgent(userId, workspaceId);
     const redirectUri = `${ORIGIN}/api/slack/managers/${agent.id}/oauth`;
-    const appId = `A0${installedTeam}`;
+    const appId = `A0${agent.id}`;
 
     yield* linkSlackInstallation({
       organizationId: workspaceId,
@@ -118,6 +140,14 @@ const managerInstall = (installedTeam: string) =>
       by: userId,
     });
 
+    yield* saveSlackConfigToken(ring, {
+      organizationId: workspaceId,
+      userId,
+      accessToken: Redacted.make(CONFIG_TOKEN),
+      refreshToken: Redacted.make("xoxe-config-refresh-fixture-0000"),
+      accessTokenExpiresAt: new Date(Date.UTC(2100, 0, 1)),
+    });
+
     yield* createSlackManagerApp(ring, {
       organizationId: workspaceId,
       agentId: agent.id,
@@ -129,12 +159,14 @@ const managerInstall = (installedTeam: string) =>
       createdByUserId: userId,
     });
 
+    const slack = slackApi(installedTeam, appId, redirectUri);
+
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       Layer.succeed(HostedEnvironment, ENVIRONMENT),
-      slackApi(installedTeam, appId, redirectUri),
+      slack.layer,
     );
 
     const callback = HttpRouter.toWebHandler(
@@ -176,7 +208,14 @@ const managerInstall = (installedTeam: string) =>
 
     const stored = Option.getOrThrow(yield* slackManagerAppOfAgent(ring, workspaceId, agent.id));
 
-    return { authorize, redirectUri, location: returned.headers.get("location"), stored };
+    return {
+      appId,
+      authorize,
+      redirectUri,
+      location: returned.headers.get("location"),
+      stored,
+      updates: slack.updates,
+    };
   });
 
 it.layer(getTestDB())("installing a Manager's Slack app", (it) => {
@@ -200,6 +239,23 @@ it.layer(getTestDB())("installing a Manager's Slack app", (it) => {
         assert.deepEqual(
           Option.map(install.stored.bot, (bot) => [Redacted.value(bot.token), bot.botId]),
           Option.some([BOT_TOKEN, "B0MANAGER"]),
+        );
+      }),
+  );
+
+  it.effect(
+    "syncs the app's manifest, App Home included, on the member's config token before authorizing",
+    () =>
+      Effect.gen(function* () {
+        const install = yield* managerInstall(TEAM_ID);
+
+        assert.deepEqual(
+          install.updates.map(({ appId, authorization, manifest }) => [
+            appId,
+            authorization,
+            manifest.features.app_home !== undefined,
+          ]),
+          [[install.appId, `Bearer ${CONFIG_TOKEN}`, true]],
         );
       }),
   );

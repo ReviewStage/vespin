@@ -35,6 +35,7 @@ import {
 } from "../http/http-effect.js";
 import { hostedKeyRing } from "../orpc/base.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
+import { usableConfigToken } from "./slack-config-token.js";
 import {
   grantedSlackBot,
   landedOnSlackError,
@@ -44,8 +45,13 @@ import {
   slackAuthorizeUrl,
   slackInstallFailureLanding,
 } from "./slack-install-app.js";
+import { setManagerAppIcon } from "./slack-manager-app-icon.js";
 import { SLACK_MANAGER_BOT_SCOPES, slackManagerOAuthPath } from "./slack-manager-app-manifest.js";
-import { type ManagerInstaller, readManagerApp } from "./slack-manager-app-reach.js";
+import {
+  type ManagerInstaller,
+  type ReachedManagerApp,
+  readManagerApp,
+} from "./slack-manager-app-reach.js";
 
 const SLACK_MANAGER_OAUTH_ROUTE = "/api/slack/managers/oauth";
 
@@ -76,17 +82,43 @@ export const slackManagerAuthorizeUrl = Effect.fn("web/slackManagerAuthorizeUrl"
   );
 });
 
+const refreshManagerIcon = Effect.fn("web/slackManagerRefreshIcon")(function* (
+  ring: KeyRing,
+  installer: ManagerInstaller,
+  reached: ReachedManagerApp,
+  origin: string,
+) {
+  const { agent, app } = reached;
+
+  if (!agent.face) return;
+
+  const token = yield* Effect.option(
+    usableConfigToken(ring, installer.organizationId, installer.userId),
+  );
+
+  if (Option.isNone(token)) {
+    yield* Effect.logWarning("A Manager's Slack app icon was not refreshed: no config token");
+
+    return;
+  }
+
+  yield* setManagerAppIcon(token.value, app.appId, origin, agent.face);
+});
+
 const keepManagerBot = Effect.fn("web/slackManagerKeepBot")(function* (
   ring: KeyRing,
-  app: SlackManagerApp,
+  installer: ManagerInstaller,
+  reached: ReachedManagerApp,
   code: string,
-  redirectUri: string,
+  origin: string,
 ): Effect.fn.Return<
   IntegrationLandingStatus,
   SlackInstallFailure | HostedRefusal,
   CallbackServices
 > {
-  const granted = yield* grantedSlackBot(app, code, redirectUri);
+  const { app } = reached;
+
+  const granted = yield* grantedSlackBot(app, code, managerRedirectUri(origin, installer.agentId));
 
   if (Option.isNone(granted)) return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
   const { access, team, botId } = granted.value;
@@ -113,7 +145,10 @@ const keepManagerBot = Effect.fn("web/slackManagerKeepBot")(function* (
     }),
   );
 
-  return saved ? INTEGRATION_LANDING_STATUS.CONNECTED : INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
+  if (!saved) return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
+  yield* refreshManagerIcon(ring, installer, reached, origin);
+
+  return INTEGRATION_LANDING_STATUS.CONNECTED;
 });
 
 const callbackLanding = Effect.fn("web/slackManagerCallbackLanding")(function* (
@@ -157,9 +192,7 @@ const callbackLanding = Effect.fn("web/slackManagerCallbackLanding")(function* (
     return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
   }
 
-  const kept = yield* Effect.result(
-    keepManagerBot(ring, app.value, code, managerRedirectUri(url.origin, installer.agentId)),
-  );
+  const kept = yield* Effect.result(keepManagerBot(ring, installer, app.value, code, url.origin));
 
   if (Result.isSuccess(kept)) return kept.success;
   const failure = kept.failure;
