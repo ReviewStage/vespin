@@ -6,6 +6,10 @@ const FIRST_TASKS = 50;
 
 const FIRST_AGENTS = 100;
 
+function within(field: string, values: readonly string[]): IR.BasicExpression<boolean> {
+  return new IR.Func("in", [new IR.PropRef([field]), new IR.Value([...values])]);
+}
+
 export function newestPlans(rows: RowCollection<PlanRow, string>): FirstWindow {
   return createLiveQueryCollection({
     query: (q) =>
@@ -26,10 +30,6 @@ export function newestAgents(rows: RowCollection<AgentRow, string>): FirstWindow
         .limit(FIRST_AGENTS),
     startSync: true,
   });
-}
-
-function within(field: string, values: readonly string[]): IR.BasicExpression<boolean> {
-  return new IR.Func("in", [new IR.PropRef([field]), new IR.Value([...values])]);
 }
 
 export function firstPlans(held: readonly string[]): LoadSubsetOptions {

@@ -327,7 +327,7 @@ export function syncedCollection<Row extends object, Key extends string>(
         rows.flatMap((row) => {
           const key = getKey(row);
 
-          if (gone.has(key)) return [];
+          if (gone.has(key) || (whole && !held.has(key))) return [];
 
           if (!held.has(key)) held.set(key, row);
 

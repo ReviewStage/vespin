@@ -1208,7 +1208,8 @@ function keptRestored<Row extends object, Change>(
     if (first !== undefined) {
       const loaded = yield* rows.synced.read(first(keys));
 
-      if (loaded !== undefined) adoptedIn(rows, holding, keys, loaded);
+      if (loaded === undefined) return yield* Effect.as(restoredWhole, Effect.void);
+      adoptedIn(rows, holding, keys, loaded);
     }
 
     const scope = yield* Effect.scope;
