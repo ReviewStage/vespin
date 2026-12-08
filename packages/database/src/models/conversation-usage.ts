@@ -20,7 +20,7 @@ export interface UsageShare {
   readonly cacheWriteTokens: number;
 }
 
-export interface UsageWhole {
+interface UsageWhole {
   readonly turns: number;
   readonly inputTokens: number;
   readonly outputTokens: number;
