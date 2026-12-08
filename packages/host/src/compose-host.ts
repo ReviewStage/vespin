@@ -1119,30 +1119,21 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         return true;
       });
 
-    const keptOpenings = yield* FiberSet.make<boolean>();
-
     const openLocal = (session: KeepingSession, stand: Effect.Effect<void>, stopped: number) =>
-      Effect.gen(function* () {
-        const running = yield* FiberSet.run(
-          keptOpenings,
-          Effect.ensuring(
-            openKept(session, stand, stopped),
-            Effect.andThen(stand, keeping.opened(session)),
-          ),
-        );
+      Effect.ensuring(
+        openKept(session, stand, stopped),
+        Effect.andThen(stand, keeping.opened(session)),
+      );
 
-        const exit = yield* Fiber.await(running).pipe(
-          Effect.onInterrupt(() => Fiber.interrupt(running)),
-        );
+    const openings = yield* FiberSet.make<void>();
 
-        if (Exit.isSuccess(exit)) return exit.value;
-
-        return Cause.hasInterruptsOnly(exit.cause) ? false : yield* exit;
-      });
+    const openingsStopped = Effect.withFiber((current) =>
+      Fiber.interruptAll([...openings].filter((running) => running.id !== current.id)),
+    );
 
     const forgetEntities = Effect.gen(function* () {
       yield* outboxRenewed;
-      yield* FiberSet.clear(keptOpenings);
+      yield* openingsStopped;
       yield* pool.letGoQueued;
       yield* agents.refused.forgotten;
       offlineRefused.clear();
@@ -1184,7 +1175,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       const opening = capabilitiesOpened;
       const stopped = capabilitiesStopped;
 
-      yield* Effect.ensuring(
+      const opens = Effect.ensuring(
         Effect.gen(function* () {
           if (account.signedIn()) {
             yield* settings.reconcileAccountPreferences();
@@ -1224,6 +1215,14 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         }),
         stand,
       );
+
+      const running = yield* FiberSet.run(openings, opens);
+
+      const exit = yield* Fiber.await(running).pipe(
+        Effect.onInterrupt(() => Fiber.interrupt(running)),
+      );
+
+      if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) yield* exit;
     });
 
     const closeCapabilities = Effect.gen(function* () {
