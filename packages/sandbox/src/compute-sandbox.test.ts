@@ -57,6 +57,16 @@ it.effect.each([
     refusal: { status: 503, message: "spec cannot run", code: "invalid_spec", retryable: false },
     answered: { tag: "SandboxUnavailable", retryable: false },
   },
+  {
+    said: "a 401 is the provider refusing the deployment's credential, never taken again",
+    refusal: { status: 401, message: "unauthorized" },
+    answered: { tag: "SandboxCredentialRefused", retryable: false },
+  },
+  {
+    said: "an expired key's code is the provider refusing the deployment's credential, whatever its status",
+    refusal: { message: "API key has expired", code: "api_key_expired" },
+    answered: { tag: "SandboxCredentialRefused", retryable: false },
+  },
 ])("$said", ({ refusal, answered }) =>
   Effect.gen(function* () {
     const memory = memorySandbox({
@@ -75,6 +85,10 @@ it.effect.each([
     assert.equal(
       failure.message.includes(`(\`${refusal.code}\`)`),
       answered.tag === "SandboxPlanLimit",
+    );
+    assert.equal(
+      failure.message.startsWith("the sandbox provider refused this deployment's credential: "),
+      answered.tag === "SandboxCredentialRefused",
     );
   }),
 );
