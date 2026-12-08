@@ -1065,7 +1065,7 @@ function DescriptionDocument({
     opened,
     workspace,
     read?.description.body,
-    { pages, agents },
+    { agents },
     { typedNames: tasks.typedNames, models: tasks.agents.models },
     {
       onOpenTask: openMention,
