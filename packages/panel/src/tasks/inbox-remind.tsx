@@ -145,19 +145,6 @@ export function messageRemindEntries(remind: MessageRemind): MenuEntry[] {
   ];
 }
 
-export function messageRemindGroups(remind: MessageRemind): MenuEntry[][] {
-  const { holds, onRemind } = remind;
-  const times = timeActions((at) => onRemind(at));
-  const removeDue = removeDueActions(remind);
-
-  if (!holds) return removeDue.length === 0 ? [times] : [times, removeDue];
-
-  return [
-    times,
-    [{ label: REMIND_WORDS.REMOVE, icon: <InboxIcon />, onSelect: () => onRemind(null) }],
-  ];
-}
-
 export interface MessageReminding {
   readonly remind: MessageRemind | undefined;
   readonly reminded: boolean;
