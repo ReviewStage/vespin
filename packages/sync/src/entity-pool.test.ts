@@ -973,7 +973,7 @@ it.effect(
 const TAG = fieldKind((row: Row) => row.id);
 
 it.effect(
-  "a write's change beside it draws over its other kind with no turn there, stays until that kind confirms the answer, and goes when the write is refused",
+  "a write's change beside it draws over its other kind with no turn there, stays until that kind confirms the answer even when the write settles at once, and goes when the write is refused",
   () =>
     Effect.gen(function* () {
       const pool = yield* entityPool();
@@ -1030,7 +1030,12 @@ it.effect(
         pool.write(
           {
             ...answers,
-            send: () => Effect.as(Deferred.await(again), { answer: "kept", txid: undefined }),
+            send: () =>
+              Effect.as(Deferred.await(again), {
+                answer: "kept",
+                txid: undefined,
+                settled: true as const,
+              }),
           },
           "Kept",
         ),

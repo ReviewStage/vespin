@@ -1341,8 +1341,8 @@ function laidBeside<Row extends object, Change, Input, Answer>(
       });
     }),
     confirmed: (answer) =>
-      Effect.andThen(
-        Effect.forEach(
+      Effect.gen(function* () {
+        yield* Effect.forEach(
           holdersOf(rows.reads, keys),
           (holding) =>
             confirmedOn(
@@ -1353,9 +1353,9 @@ function laidBeside<Row extends object, Change, Input, Answer>(
               Effect.void,
             ),
           { concurrency: "unbounded", discard: true },
-        ),
-        rows.synced.accepted(),
-      ),
+        );
+        yield* rows.synced.accepted();
+      }),
   };
 }
 
@@ -1512,9 +1512,15 @@ function written<Row extends object, Change, Input, Answer>(
           });
         }
 
-        let accepted: Effect.Effect<void> = Effect.void;
+        const besideSettled = Effect.forEach(
+          besides,
+          (beside) => Effect.andThen(beside.confirmed(kept.answer), beside.unlay),
+          { concurrency: "unbounded", discard: true },
+        );
 
-        if (kept.settled !== true) {
+        const ownSettled = Effect.gen(function* () {
+          if (kept.settled === true) return Effect.void;
+
           yield* Effect.forEach(
             holdersOf(rows.reads, keys),
             (holding) =>
@@ -1527,12 +1533,13 @@ function written<Row extends object, Change, Input, Answer>(
               ),
             { concurrency: "unbounded", discard: true },
           );
-          yield* Effect.forEach(besides, (beside) => beside.confirmed(kept.answer), {
-            concurrency: "unbounded",
-            discard: true,
-          });
-          accepted = rows.synced.accepted();
-        }
+
+          return rows.synced.accepted();
+        });
+
+        const [accepted] = yield* Effect.all([ownSettled, besideSettled], {
+          concurrency: "unbounded",
+        });
 
         yield* awaitEach(before, (each) => each.dropped);
         yield* accepted;
