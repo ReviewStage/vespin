@@ -929,6 +929,7 @@ function OwnAgentPage({
                             holder={holder}
                             managerId={agent.id}
                             workspaceId={agent.workspaceId}
+                            shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
                           />
                         ) : manager && view === MANAGER_VIEW.INBOX ? (
                           <FindScope {...viewFind(FIND_PAGE.MANAGER_INBOX)}>

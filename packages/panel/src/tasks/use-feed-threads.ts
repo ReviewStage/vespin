@@ -54,36 +54,45 @@ function sendingStill(reply: DrawnMessage): boolean {
 }
 
 function shownReply(reply: DrawnMessage): boolean {
-  return (
-    reply.seq !== UNSEQUENCED &&
-    reply.settlesAsk !== true &&
-    (reply.itemId === null || reply.answers === null)
-  );
+  return reply.settlesAsk !== true && (reply.itemId === null || reply.answers === null);
 }
 
-function threadViewOf(drawn: DrawnThread): ManagerThreadView {
+function keptNone(): boolean {
+  return false;
+}
+
+export function threadViewOf(
+  drawn: DrawnThread,
+  kept: (reply: ManagerThreadMessage) => boolean = keptNone,
+): ManagerThreadView {
   const { id: _id, rootMessageId: _rootMessageId, root, replies, ...row } = drawn;
 
-  const landed = replies.flatMap((reply) =>
-    shownReply(reply) ? [threadMessageOf(reply, row.agentId)] : [],
+  const sequenced = replies.flatMap((reply) =>
+    reply.seq === UNSEQUENCED ? [] : [{ reply, message: threadMessageOf(reply, row.agentId) }],
   );
 
-  const latest = Math.max(0, landed.length - MANAGER_THREAD_REPLIES_SHOWN);
+  const landed = sequenced.flatMap(({ reply, message }) => (shownReply(reply) ? [message] : []));
+  const latest = new Set(landed.slice(-MANAGER_THREAD_REPLIES_SHOWN));
+
+  const shown = sequenced.flatMap(({ message }) =>
+    latest.has(message) || kept(message) ? [message] : [],
+  );
+
   const sentAt = replies.flatMap((reply) => (sendingStill(reply) ? [reply.createdAt] : []));
 
   return {
     ...row,
     lastActivityAt: Math.max(row.lastActivityAt, ...sentAt),
     root: threadMessageOf(root, row.agentId),
-    replies: landed.slice(latest),
-    askedEarlier: landed.slice(0, latest),
+    replies: shown,
+    askedEarlier: landed.filter((message) => !latest.has(message) && !kept(message)),
   };
 }
 
 function useDeviceThreads(readerId: string | undefined): ThreadsRead {
   const window = usePoolRows(POOL_KIND.MANAGER_THREAD, POOL_INDEX.WHOLE, readerId);
   const rows = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
-  const every = useMemo(() => rows?.map(threadViewOf) ?? NO_THREADS, [rows]);
+  const every = useMemo(() => rows?.map((row) => threadViewOf(row)) ?? NO_THREADS, [rows]);
   const [endedAt, setEndedAt] = useState<readonly DrawnThread[] | undefined>(undefined);
   const asking = useRef(false);
   const { mutate: readEarlier, isError } = useMutation(actMutation(ACT_KIND.POOL_ROWS_OLDER));

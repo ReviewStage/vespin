@@ -14,6 +14,7 @@ export const SURFACE_KIND = {
   CHAT: "chat",
   THREAD: "thread",
   THREADS: "threads",
+  PINS: "pins",
   INBOX: "inbox",
   TASK: "task",
   COMMENTS: "comments",
@@ -37,7 +38,7 @@ export const SURFACE_PLACEHOLDER = {
   SPINNER: "spinner",
 } as const;
 
-type SurfacePlaceholder = (typeof SURFACE_PLACEHOLDER)[keyof typeof SURFACE_PLACEHOLDER];
+export type SurfacePlaceholder = (typeof SURFACE_PLACEHOLDER)[keyof typeof SURFACE_PLACEHOLDER];
 
 export const SURFACE_PLATFORM = {
   DESKTOP: "desktop",

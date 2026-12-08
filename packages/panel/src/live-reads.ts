@@ -936,8 +936,8 @@ export const managerChatQuery = (agentId: string | undefined) =>
 export const managerChatThreadQuery = (agentId: string, root: string | undefined) =>
   liveReadQuery(LIVE_READ.MANAGER_CHAT_THREAD, root === undefined ? undefined : [agentId, root]);
 
-export const managerChatPinsQuery = (agentId: string) =>
-  liveReadQuery(LIVE_READ.MANAGER_CHAT_PINS, [agentId]);
+export const managerChatPinsQuery = (agentId: string | undefined) =>
+  liveReadQuery(LIVE_READ.MANAGER_CHAT_PINS, oneId(agentId));
 
 export const managerChatPinsRetryMutation = () =>
   actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_PINS_RETRY);
