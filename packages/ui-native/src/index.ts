@@ -285,6 +285,8 @@ export { type KeyField, KeyHeardContext } from "./key-heard.js";
 
 export { KIND_BADGE, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 
+export { type LaterKnownSubject, LaterRow } from "./later-row.js";
+
 export {
   NO_WRITES,
   newestValue,
@@ -470,7 +472,7 @@ export { type QuickAddPending, QuickAddRows } from "./quick-add.js";
 
 export { RemindPickSheet } from "./remind-sheet.js";
 
-export type { MessageReminded } from "./reminder-mark.js";
+export { MESSAGE_MARK_LOOK, type MessageReminded } from "./reminder-mark.js";
 
 export { ReviewSheet } from "./review-sheet.js";
 

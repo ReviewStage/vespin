@@ -520,6 +520,7 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
     },
     agentView: { agentId: undefined, onOpen: ignore },
     onThreadsShown: ignore,
+    onThreadsLeft: ignore,
     agentThreads: { shown: () => undefined, onOpen: ignore, onClose: ignore },
     managerPages: new ManagerPagesHeld(),
     onOpenPerson: ignore,

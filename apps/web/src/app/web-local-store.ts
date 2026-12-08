@@ -20,6 +20,7 @@ import type { KeptAnswer, KeptLoad, KeptName, QueuedEntry, RowsStore } from "@re
 import { Clock, Effect, Option, Schema } from "effect";
 import {
   type CollectionsDisk,
+  earlyForgone,
   forgetAccountFolders,
   type WhileUnheld,
   webKeptCollections,
@@ -135,6 +136,20 @@ export interface TabLocks {
     options: { readonly ifAvailable: true },
     granted: (lock: Lock | null) => Promise<void> | undefined,
   ) => Promise<void>;
+}
+
+export interface HeldLocks {
+  readonly query: () => Promise<{ readonly held?: readonly { readonly name?: string }[] }>;
+}
+
+export async function storeFreeFor(
+  locks: HeldLocks | undefined,
+  accountId: string,
+): Promise<boolean> {
+  if (locks === undefined) return false;
+  const { held = [] } = await locks.query();
+
+  return !held.some((lock) => lock.name === storeName(accountId));
 }
 
 export interface WebLocalStoreSeam {
@@ -1005,13 +1020,18 @@ export function webLocalStore({
         const hash = yield* keptRowsHash;
         yield* Effect.sync(() => void forgetTabStores(databases, accountId));
         yield* Effect.forkScoped(
-          Effect.ignore(
-            Effect.tryPromise(() =>
-              forgetAccountFolders(disk, (other) => other !== accountId, whileUnheld(locks)),
+          Effect.andThen(
+            earlyForgone(disk, accountId),
+            Effect.ignore(
+              Effect.tryPromise(() =>
+                forgetAccountFolders(disk, (other) => other !== accountId, whileUnheld(locks)),
+              ),
             ),
           ),
         );
         const lock = yield* writerLock(locks, name);
+
+        if (!lock.granted) yield* Effect.forkScoped(earlyForgone(disk));
 
         const heldName = heldStoreName(accountId);
         const queuesName = queuesStoreName(accountId);
@@ -1086,15 +1106,25 @@ export function webLocalStore({
         };
       }),
     forget: (accountId) =>
-      Effect.tryPromise({
-        try: () =>
-          Promise.all([
-            ...[storeName(accountId), heldStoreName(accountId), queuesStoreName(accountId)].map(
-              (name) => requested(databases.deleteDatabase(name)),
-            ),
-            forgetAccountFolders(disk, (forgotten) => forgotten === accountId, whileUnheld(locks)),
-          ]),
-        catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
-      }).pipe(Effect.asVoid),
+      Effect.andThen(
+        Effect.andThen(
+          Effect.sync(() => void disk?.early?.forgotten()),
+          earlyForgone(disk),
+        ),
+        Effect.tryPromise({
+          try: () =>
+            Promise.all([
+              ...[storeName(accountId), heldStoreName(accountId), queuesStoreName(accountId)].map(
+                (name) => requested(databases.deleteDatabase(name)),
+              ),
+              forgetAccountFolders(
+                disk,
+                (forgotten) => forgotten === accountId,
+                whileUnheld(locks),
+              ),
+            ]),
+          catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
+        }),
+      ).pipe(Effect.asVoid),
   };
 }

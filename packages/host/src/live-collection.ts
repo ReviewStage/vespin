@@ -17,6 +17,7 @@ import {
   Duration,
   Effect,
   Equal,
+  Exit,
   FiberMap,
   MutableHashMap,
   Option,
@@ -610,19 +611,67 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
       return keeping.toReversed();
     };
 
-    const layKept = (key: Key) =>
-      Effect.gen(function* () {
-        if (keptAnswers === undefined || readOf(key)?.rows !== undefined) return;
-        const rows = yield* keptAnswers.loaded(key);
+    const loadingKept = MutableHashMap.empty<
+      Key,
+      { readonly generation: number; readonly loaded: Deferred.Deferred<boolean> }
+    >();
 
-        if (
-          rows !== undefined &&
-          readOf(key)?.rows === undefined &&
-          !MutableHashMap.has(forgotten, key)
-        ) {
-          lay(key, { rows, kept: true });
-        }
-      });
+    let generation = 0;
+
+    const loadKept = (
+      key: Key,
+      restore: <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>,
+    ) => {
+      const from = generation;
+      const loaded = Deferred.makeUnsafe<boolean>();
+      MutableHashMap.set(loadingKept, key, { generation: from, loaded });
+
+      return restore(
+        Effect.gen(function* () {
+          if (keptAnswers === undefined) return;
+          const rows = yield* keptAnswers.loaded(key);
+
+          if (
+            rows !== undefined &&
+            generation === from &&
+            readOf(key)?.rows === undefined &&
+            !MutableHashMap.has(forgotten, key)
+          ) {
+            lay(key, { rows, kept: true });
+          }
+        }),
+      ).pipe(
+        Effect.onExit((exit) =>
+          Effect.sync(() => {
+            const standing = Option.getOrUndefined(MutableHashMap.get(loadingKept, key));
+
+            if (standing?.loaded === loaded) MutableHashMap.remove(loadingKept, key);
+            Deferred.doneUnsafe(
+              loaded,
+              Effect.succeed(Exit.isSuccess(exit) && generation === from),
+            );
+          }),
+        ),
+      );
+    };
+
+    const layKept = (key: Key): Effect.Effect<void> =>
+      Effect.uninterruptibleMask((restore) =>
+        Effect.suspend(() => {
+          if (keptAnswers === undefined || readOf(key)?.rows !== undefined) return Effect.void;
+          const loading = Option.getOrUndefined(MutableHashMap.get(loadingKept, key));
+
+          if (loading === undefined || loading.generation !== generation) {
+            return loadKept(key, restore);
+          }
+
+          return restore(
+            Effect.flatMap(Deferred.await(loading.loaded), (finished) =>
+              finished ? Effect.void : layKept(key),
+            ),
+          );
+        }),
+      );
 
     const reads = yield* heldReads<Key>(
       (key) =>
@@ -634,6 +683,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           lay(key, undefined);
         }),
       Effect.sync(() => {
+        generation += 1;
         MutableHashMap.clear(sizes);
         MutableHashMap.clear(served);
         held = options.empty;

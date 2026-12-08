@@ -2,6 +2,7 @@ import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-gram
 import type { MentionPlace } from "@repo/features/mention-link";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
+import { useKeptShown, whileKeptShown } from "@repo/ui";
 import { createStore, useSelector } from "@tanstack/react-store";
 import { useEffect } from "react";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
@@ -63,13 +64,17 @@ export interface OpenTaskRename {
 const openTaskRenameStore = createStore<OpenTaskRename | undefined>(undefined);
 
 export function useOfferTaskRename(taskId: string | undefined, begin: () => void): void {
+  const shown = useKeptShown();
   useEffect(() => {
     if (taskId === undefined) return;
-    const offered = { taskId, begin };
-    openTaskRenameStore.setState(() => offered);
 
-    return () => openTaskRenameStore.setState((held) => (held === offered ? undefined : held));
-  }, [taskId, begin]);
+    return whileKeptShown(shown, () => {
+      const offered = { taskId, begin };
+      openTaskRenameStore.setState(() => offered);
+
+      return () => openTaskRenameStore.setState((held) => (held === offered ? undefined : held));
+    });
+  }, [taskId, begin, shown]);
 }
 
 export function useTaskRenameOffer(): OpenTaskRename | undefined {

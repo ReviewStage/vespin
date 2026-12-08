@@ -153,6 +153,7 @@ import {
   Cache,
   Clock,
   Data,
+  Deferred,
   Duration,
   Effect,
   Equal,
@@ -522,6 +523,7 @@ export interface TasksComposer extends Composer {
   reset: Effect.Effect<void>;
   open: Effect.Effect<void>;
   listed: (txid: string | undefined) => Effect.Effect<void>;
+  listLaid: Effect.Effect<void>;
   queueable: readonly AnyWrite[];
   draftsOpened: Effect.Effect<void>;
   draftsResent: Effect.Effect<void>;
@@ -1012,6 +1014,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const late = yield* lateService<TasksLinks>();
 
   let view: ListedTasksView = idleView();
+  let listLaid = Deferred.makeUnsafe<void>();
 
   const taskListed = (taskId: string): boolean => view.tasks.some((task) => task.id === taskId);
 
@@ -1041,6 +1044,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     view = { ...kept, ...lists };
     published = view;
     kernel.emit(GATEWAY_EVENT.TASKS_CHANGED, carried(view));
+
+    if (view.listStatus === TASKS_READ.READY) laid();
+  }
+
+  function laid(): void {
+    Deferred.doneUnsafe(listLaid, Effect.void);
   }
 
   function write(next: Partial<ListedTasksView>): void {
@@ -1132,6 +1141,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   }
 
   const syncsTasks = () => dependencies.syncs?.(SYNC_FAMILY.TASKS.switch) === true;
+  const wholeSyncParams = () => (syncsTasks() ? pagedSyncParams("", undefined) : undefined);
 
   const legacyHistories: HeldKeeping<string, DescriptionRevisionsAnswer> =
     dependencies.held === undefined ? NOT_STORED : keptHistories(dependencies.held);
@@ -1551,7 +1561,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         workspaceId,
         userId,
         ...(before === undefined
-          ? pagedSyncParams("", undefined)
+          ? wholeSyncParams()
           : { beforeAt: String(before.finishedAt), beforeId: before.taskId }),
       };
 
@@ -1717,7 +1727,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
       const read = Effect.gen(function* () {
         const sealed = yield* served(
-          client.liveRead(TASK_ROWS_READ, { id, userId, ...pagedSyncParams("", undefined) }, {}),
+          client.liveRead(TASK_ROWS_READ, { id, userId, ...wholeSyncParams() }, {}),
         );
 
         if ("failure" in sealed) {
@@ -1793,11 +1803,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
       const read = Effect.gen(function* () {
         const sealed = yield* served(
-          client.liveRead(
-            TASK_RELATIONS_READ,
-            { id: taskId, userId, ...pagedSyncParams("", undefined) },
-            {},
-          ),
+          client.liveRead(TASK_RELATIONS_READ, { id: taskId, userId, ...wholeSyncParams() }, {}),
         );
 
         if ("failure" in sealed) {
@@ -1953,7 +1959,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       const userId = dependencies.accountId();
       const { collections } = taskList;
 
-      if (!followedTasks.has(taskId) || collections.listed(taskId) || userId === undefined) {
+      if (
+        !syncsTasks() ||
+        !followedTasks.has(taskId) ||
+        collections.listed(taskId) ||
+        userId === undefined
+      ) {
         return Effect.void;
       }
 
@@ -1976,6 +1987,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     Effect.suspend(() => {
       const userId = dependencies.accountId();
       const { collections } = taskList;
+
+      if (!syncsTasks()) return Effect.void;
 
       if (!readableOutside() || userId === undefined) {
         followsWaiting.add(taskId);
@@ -2136,6 +2149,40 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return restarting(attempt);
     });
 
+  const personRead = (key: PersonPageKey, answers: HeldAnswers<AppPersonPage>) =>
+    Effect.suspend(() => {
+      if (!readableOutside()) {
+        MutableHashSet.add(peopleWaiting, key);
+
+        return Effect.void;
+      }
+
+      return Effect.map(readPersonPage(key.workspaceId, key.personId), (read) =>
+        read === undefined ? answers.unanswered() : answers.answered(read),
+      );
+    });
+
+  const personFetched = (
+    key: PersonPageKey,
+    answers: HeldAnswers<AppPersonPage>,
+  ): Effect.Effect<void> =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const focused = yield* dependencies.focus.heard;
+
+        yield* Stream.make(undefined).pipe(
+          Stream.concat(focused),
+          Stream.runForEach(() => personRead(key, answers)),
+        );
+      }),
+    );
+
+  const personHeldBy = (
+    key: PersonPageKey,
+    answers: HeldAnswers<AppPersonPage>,
+  ): Effect.Effect<void> =>
+    syncsTasks() ? followedPerson(key, answers) : personFetched(key, answers);
+
   const personPages = yield* heldSlice<typeof LIVE_READ.PERSON_PAGE, PersonPageKey>({
     kept: keptWhile(
       keptPersonPages({ store: dependencies.held, readerId: dependencies.accountId }),
@@ -2144,7 +2191,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     empty: NO_KEYS_HELD,
     path: ({ workspaceId, personId }) => [workspaceId, personId],
     gate,
-    follow: followedPerson,
+    follow: personHeldBy,
     pause: true,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PERSON_PAGE_FOLLOW),
   });
@@ -2352,12 +2399,18 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return Effect.void;
     });
 
+  const settledHeld = (
+    workspaceId: string,
+    answers: HeldAnswers<AppSettledRun>,
+  ): Effect.Effect<void> =>
+    syncsTasks() ? followedSettled(workspaceId, answers) : Effect.sync(() => answers.answered({}));
+
   const settledRuns = yield* heldSlice<typeof LIVE_READ.TASK_PAGE, string>({
     kept: NOT_STORED,
     empty: NO_KEYS_HELD,
     path: (workspaceId) => [workspaceId],
     gate,
-    follow: followedSettled,
+    follow: settledHeld,
     pause: true,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_SETTLED_FOLLOW),
   });
@@ -2680,6 +2733,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       taskList = yield* openTaskList;
       const stored = taskList.collections.stored();
       listAt = stored?.kept?.at;
+
+      if (stored === undefined) laid();
 
       if (stored !== undefined) {
         const { kept } = stored;
@@ -3535,17 +3590,15 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       );
     });
 
-  const newestPageRead = (read: {
-    readonly taskId: string;
-    readonly pageId: string;
-  }): Effect.Effect<TasksPageAnswer> =>
+  const newestPageRead = (place: PagePlace, pageId: string): Effect.Effect<TasksPageAnswer> =>
     Effect.gen(function* () {
-      if (!kernel.runMode.sendsNetwork) return fixtureNewestPage(read.pageId);
+      if (!kernel.runMode.sendsNetwork) return fixtureNewestPage(pageId);
 
-      if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };
+      if (!gate() || !("taskId" in place)) return { failure: TASK_CALL_FAILURE.UNANSWERED };
+      const read = { taskId: place.taskId, pageId };
 
       const asked = Effect.map(
-        served(client.readNewestPage({ taskId: read.taskId }, read.pageId)),
+        served(client.readNewestPage(place, pageId)),
         (page): TasksPageAnswer =>
           page === undefined ? { failure: TASK_CALL_FAILURE.UNANSWERED } : { page },
       );
@@ -3553,16 +3606,20 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return yield* pagesKept === undefined ? asked : pagesKept.read(read, undefined, asked);
     });
 
-  const keptPageRead = (read: {
-    readonly taskId: string;
-    readonly pageId: string;
-  }): Effect.Effect<TasksPageAnswer> =>
+  const keptPageRead = (place: PagePlace, pageId: string): Effect.Effect<TasksPageAnswer> =>
     Effect.gen(function* () {
-      if (!kernel.runMode.sendsNetwork || pagesKept === undefined || !gate()) {
+      if (
+        !kernel.runMode.sendsNetwork ||
+        pagesKept === undefined ||
+        !gate() ||
+        !("taskId" in place)
+      ) {
         return { failure: TASK_CALL_FAILURE.UNANSWERED };
       }
 
-      return (yield* pagesKept.standing(read)) ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
+      const standing = yield* pagesKept.standing({ taskId: place.taskId, pageId });
+
+      return standing ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
     });
 
   const taskActs: Omit<HostActTable<typeof TASKS_ACTS>, WorkspacesTasksAct> = {
@@ -3717,12 +3774,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         (answer): TasksPageSourceAnswer =>
           "page" in answer ? { lines: pageSourceLines(answer.page.html) } : answer,
       ),
-    TASKS_PAGE_HTML: ({ version, kept: keptOnly, ...read }) =>
+    TASKS_PAGE_HTML: ({ place, pageId, version, kept: keptOnly }) =>
       keptOnly === true
-        ? keptPageRead(read)
+        ? keptPageRead(place, pageId)
         : version === undefined
-          ? newestPageRead(read)
-          : pageRead({ ...read, version }),
+          ? newestPageRead(place, pageId)
+          : pageRead({ ...place, pageId, version }),
     TASKS_PICTURE_READ: (read) =>
       gate()
         ? kept.answer(
@@ -3933,7 +3990,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     TASKS_HELD_FOLLOW: {
       hold: ({ taskId }) =>
         Effect.andThen(
-          Effect.andThen(openedOutside(taskId), relationsOpened(taskId, false)),
+          Effect.andThen(openedOutside(taskId), relationsOpened(taskId, !syncsTasks())),
           Effect.andThen(taskFollowed(taskId), documents.hold(taskId)),
         ),
       retry: ({ taskId }) => (gate() ? documents.retry(taskId) : Effect.void),
@@ -3975,11 +4032,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       yield* repositoryFiles.paths.open;
       yield* documents.open;
 
-      if (!gate()) return;
+      if (!gate()) return laid();
       yield* standOnLocal;
       yield* followAccount;
     }),
     listed,
+    listLaid: Effect.suspend(() => Deferred.await(listLaid)),
     draftsOpened: drafts.opened,
     draftsResent: Effect.flatMap(drafts.waited, (waiting) =>
       Effect.forEach(waiting, (draft) => FiberSet.run(resends, resentDraft(draft)), {
@@ -4076,6 +4134,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         Effect.sync(() => {
           view = idleView();
           publish();
+          laid();
+          listLaid = Deferred.makeUnsafe<void>();
         }),
       );
     }),

@@ -1,5 +1,5 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
-import { PRODUCT_SURFACE } from "@repo/features/analytics";
+import { PRODUCT_LANDING, PRODUCT_SURFACE } from "@repo/features/analytics";
 import { iosAgentRoute, iosRouteAgent } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { LIST_SHOWS, type ListShows, listShows } from "@repo/features/list-read-model";
@@ -9,6 +9,7 @@ import type { TaskSection } from "@repo/features/task-section-wire";
 import { NEW_SECTION, SECTION_ICON_ACT } from "@repo/features/task-sections-model";
 import { readingWords } from "@repo/features/words";
 import { MANAGER_SORT, MANAGER_SORT_WORDS } from "@repo/features/workspace-managers-model";
+import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
 import {
   AgentTree,
   type AgentTreeGroup,
@@ -32,11 +33,15 @@ import {
   useSideRail,
   WORDS_KIND,
 } from "@repo/ui-native";
-import { Stack, usePathname, useRouter } from "expo-router";
+import { useQuery } from "@tanstack/react-query";
+import { Stack, usePathname, useRouter, useSegments } from "expo-router";
 import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
+import { useChiefOpeningOwed } from "../agents/chief-opening.js";
 import { FaceAsking } from "../agents/face-ask.js";
 import { useFollowedAgent } from "../agents/use-agent.js";
 import { AgentListContext, type DmsShown, useAgentListHeld, useDms } from "../agents/use-dms.js";
+import { useAppReadyCount } from "../app-ready.js";
+import { appStateQuery } from "../host/app-state-query.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { TitledBarLead, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
@@ -331,6 +336,23 @@ function agentsEmpty(shows: ListShows): ReactElement | undefined {
   );
 }
 
+function useAgentsListReady(shows: ListShows): void {
+  const owed = useChiefOpeningOwed(useSegments());
+
+  const { data: kept = false } = useQuery({
+    ...appStateQuery,
+    select: (state) =>
+      state.tasks.listKept === true || taskListStanding(state.tasks) === HELD_STANDING.KEPT,
+  });
+
+  useAppReadyCount(
+    !owed && (shows === LIST_SHOWS.ROWS || shows === LIST_SHOWS.EMPTY),
+    owed ? undefined : PRODUCT_LANDING.OTHER,
+    kept,
+    !owed && shows === LIST_SHOWS.FAILED,
+  );
+}
+
 function DmsRows() {
   const dms = useDms();
   const router = useRouter();
@@ -339,6 +361,7 @@ function DmsRows() {
   const { drawn, read } = dms;
   const shows = listShows(drawn.length > 0, read);
   useTabDrawnCount(PRODUCT_SURFACE.DMS, shows === LIST_SHOWS.ROWS);
+  useAgentsListReady(shows);
 
   return (
     <RowList

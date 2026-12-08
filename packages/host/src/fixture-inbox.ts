@@ -42,6 +42,7 @@ import {
   type AgentStatus,
   type AgentSummary,
   CHECK_SUMMARY,
+  FROM_MESSAGE_HOW,
   MANAGER_ROLE,
   PULL_REQUEST_STATE,
   QUEUE_CHANGE,
@@ -118,6 +119,10 @@ import {
   INTEGRATION_PROVIDER_LIST,
   INTEGRATION_STATUS,
 } from "@repo/features/integration-wire";
+import type { LaterLiveRow } from "@repo/features/later-live";
+import type { LaterChangeParams, LaterPutParams } from "@repo/features/later-view";
+import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
+import { laterRowOn } from "@repo/features/later-words";
 import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
@@ -384,7 +389,19 @@ const AGENT = {
   ALERTS_MANAGER: "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70",
   ALERTS: "c6c7e96a-ab8d-4e4c-96f7-3c4d5e6f7081",
   CHIEF_OF_STAFF: "d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192",
+  FLAKE_CHECK: "e8e9ab8c-cdaf-4a6e-b819-5e6f708192a3",
 } as const;
+
+const MANAGER_ASKED = {
+  INVITES: "e0f5a612",
+  DIGEST: "3f6a1c84",
+  DOCS: "4a7b2d95",
+  FLAKE: "5b8c3ea6",
+} as const;
+
+function fromManagerChat(chatId: string): NonNullable<TaskSummary["fromMessage"]> {
+  return { agentId: AGENT.MANAGER, chatId, how: FROM_MESSAGE_HOW.NAMED };
+}
 
 const MODEL = "anthropic/claude-opus-5.5";
 
@@ -932,6 +949,8 @@ const INBOXES: ReadonlyMap<string, readonly InboxItem[]> = new Map([
 
 const MANAGER_THREAD_ROOT = "7b2d40e8";
 
+const MANAGER_DUE_REPLY = "5d9e2a70";
+
 const MANAGER_ASK_ROOT = "a3c9e1f4";
 
 const AGENT_INBOXES = {
@@ -1456,6 +1475,7 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
     ...agentOn(AGENT.DOCS_MANAGER, "", "Docs manager", AGENT_STATUS.COMPLETED, DAY),
     taskId: null,
     kind: AGENT_KIND.MANAGER,
+    fromMessage: fromManagerChat(MANAGER_ASKED.DOCS),
     face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.GREEN },
   },
   {
@@ -1494,6 +1514,19 @@ const MANAGER_PINS = [
 
 const ALERTS_FAILED_AGO = 70 * MINUTE;
 
+const FLAKE_CHECK_AGENT: AgentSummary = {
+  ...agentOn(
+    AGENT.FLAKE_CHECK,
+    "",
+    "Find why the rounding test flakes",
+    AGENT_STATUS.RUNNING,
+    90 * MINUTE,
+  ),
+  taskId: null,
+  startedByAgentId: AGENT.MANAGER,
+  fromMessage: fromManagerChat(MANAGER_ASKED.FLAKE),
+};
+
 const FAILED_ALERTS_AGENT: AgentSummary = {
   ...agentOn(AGENT.ALERTS, LISTED.ALERTS, "Wire usage alerts", AGENT_STATUS.FAILED, 2 * HOUR),
   readThrough: LANDED - 2 * HOUR,
@@ -1528,6 +1561,7 @@ const DIGEST_TASK: TaskSummary = {
   ownerId: ADA.userId,
   createdBy: ADA,
   assignee: ADA,
+  fromMessage: fromManagerChat(MANAGER_ASKED.DIGEST),
   pinnedAt: LANDED - 9 * DAY,
   blockedBy: [],
   blocks: [],
@@ -2156,7 +2190,14 @@ const INVITES_TASK: TaskSummary = {
 };
 
 function ownInvites(task: TaskSummary): TaskSummary {
-  return { ...task, ownerId: ADA.userId, createdBy: ADA, assignee: ADA, ...agentsLine(task.id) };
+  return {
+    ...task,
+    ownerId: ADA.userId,
+    createdBy: ADA,
+    assignee: ADA,
+    fromMessage: fromManagerChat(MANAGER_ASKED.INVITES),
+    ...agentsLine(task.id),
+  };
 }
 
 export function inboxTasksView(profile: string, list: ListedTasksView): ListedTasksView {
@@ -2217,6 +2258,12 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     settledAt: LANDED - ALERTS_FAILED_AGO,
   };
 
+  const flakeCheckAgent = {
+    ...FLAKE_CHECK_AGENT,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    repository: "ada/relay",
+  };
+
   const invitesAgent = AGENTS.get(TASK.INVITES);
 
   return {
@@ -2231,6 +2278,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
           agent.id !== manager.id &&
           agent.id !== chiefOfStaff.id &&
           agent.id !== failedAgent.id &&
+          agent.id !== flakeCheckAgent.id &&
           !placedManagers.some(({ id }) => id === agent.id) &&
           !followed.some(({ id }) => id === agent.id),
       ),
@@ -2239,6 +2287,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
       chiefOfStaff,
       ...placedManagers,
       failedAgent,
+      flakeCheckAgent,
     ],
     taskAgentPins: [
       ...(list.taskAgentPins ?? []).filter(
@@ -2754,8 +2803,58 @@ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
   ],
 };
 
+const MANAGER_LATER_TURN = "fixture-manager-turn-later";
+
 const MANAGER_CHAT: AppManagerChat = {
   messages: [
+    {
+      id: MANAGER_ASKED.FLAKE,
+      clientKey: "fixture-manager-chat-5b8c3ea6",
+      seq: 11,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ADA.userId,
+      authorName: ADA.name,
+      text: "And have an agent find out why the rounding test flakes. No task needed for that.",
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: MANAGER_LATER_TURN,
+      lineId: null,
+      createdAt: MANAGER_STARTED + 22 * MINUTE,
+      editedAt: null,
+    },
+    {
+      id: MANAGER_ASKED.DOCS,
+      clientKey: "fixture-manager-chat-4a7b2d95",
+      seq: 10,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ADA.userId,
+      authorName: ADA.name,
+      text: "Set up a Manager to look after the docs site.",
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: MANAGER_LATER_TURN,
+      lineId: null,
+      createdAt: MANAGER_STARTED + 21 * MINUTE,
+      editedAt: null,
+    },
+    {
+      id: MANAGER_ASKED.DIGEST,
+      clientKey: "fixture-manager-chat-3f6a1c84",
+      seq: 9,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ADA.userId,
+      authorName: ADA.name,
+      text: "Next, someone should write the weekly digest email.",
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: MANAGER_LATER_TURN,
+      lineId: null,
+      createdAt: MANAGER_STARTED + 20 * MINUTE,
+      editedAt: null,
+    },
     {
       id: "f2b8d415",
       clientKey: "fixture-manager-chat-f2b8d415",
@@ -2926,7 +3025,7 @@ const MANAGER_CHAT: AppManagerChat = {
       ],
     },
     {
-      id: "e0f5a612",
+      id: MANAGER_ASKED.INVITES,
       clientKey: "fixture-manager-chat-e0f5a612",
       seq: 1,
       authorKind: MANAGER_CHAT_AUTHOR.PERSON,
@@ -3920,6 +4019,178 @@ export function viewChoicesAppState(
   return { ...state, [LIVE_READ.VIEW_CHOICES]: { ...held, [accountId]: { rows: kept } } };
 }
 
+export type KeptLater = readonly LaterLiveRow[];
+
+const LATER_AGENT_NAME = "Build teammate invitations";
+
+const RELEASE_MANAGER_NAME = "Release manager";
+
+const CHIEF_OF_STAFF_NAME = "Chief of Staff";
+
+const LATER_CHATS: ReadonlyMap<string, { readonly chat: AppManagerChat; readonly name: string }> =
+  new Map([
+    [AGENT.MANAGER, { chat: MANAGER_CHAT, name: RELEASE_MANAGER_NAME }],
+    [AGENT.CHIEF_OF_STAFF, { chat: CHIEF_OF_STAFF_CHAT, name: CHIEF_OF_STAFF_NAME }],
+  ]);
+
+type KeptChatSends = ReadonlyMap<string, readonly ManagerChatLiveMessage[]>;
+
+const NO_CHAT_SENDS: KeptChatSends = new Map();
+
+function laterChatSubject(
+  chatId: string,
+  agentId: string = AGENT.MANAGER,
+  sent: KeptChatSends = NO_CHAT_SENDS,
+): LaterLiveRow["subject"] {
+  const held = LATER_CHATS.get(agentId);
+
+  const message =
+    held?.chat.messages.find((each) => each.id === chatId) ??
+    sent.get(agentId)?.find((each) => each.id === chatId);
+
+  const title = held?.name ?? RELEASE_MANAGER_NAME;
+
+  return {
+    kind: LATER_SUBJECT.MESSAGE,
+    messageId: message?.inboxMessageId ?? fixtureId(chatId.length + 9800),
+    agentId,
+    chatId,
+    threadRoot: message?.threadRoot ?? null,
+    itemId: null,
+    taskId: null,
+    title,
+    authorUserId: message?.authorUserId ?? null,
+    authorName: message?.authorName ?? title,
+    preview: message?.text ?? "",
+    sentAt: message?.createdAt ?? LANDED,
+  };
+}
+
+function laterItemSubject(itemId: string, messageId: string): LaterLiveRow["subject"] {
+  const held = [...INVITES_ITEMS, ...DIGEST_ITEMS, ...ROUNDING_ITEMS, ...ASKS_MANAGER_ITEMS].find(
+    (each) => each.id === itemId,
+  );
+
+  const message = held?.thread?.find((each) => each.id === messageId);
+  const member = message?.author === INBOX_MESSAGE_AUTHOR.MEMBER ? message.member : undefined;
+
+  return {
+    kind: LATER_SUBJECT.MESSAGE,
+    messageId,
+    agentId: held?.agentId ?? null,
+    chatId: null,
+    threadRoot: null,
+    itemId,
+    taskId: null,
+    title: held?.title ?? null,
+    authorUserId: member?.userId ?? null,
+    authorName: member?.name ?? LATER_AGENT_NAME,
+    preview: message?.text ?? "",
+    sentAt: message?.createdAt ?? LANDED,
+  };
+}
+
+function laterSubjectRow(subject: LaterSubject, sent: KeptChatSends): LaterLiveRow["subject"] {
+  return "chatId" in subject
+    ? laterChatSubject(subject.chatId, subject.agentId, sent)
+    : laterItemSubject(subject.itemId, subject.messageId);
+}
+
+export const FIXTURE_LATER: KeptLater = [
+  {
+    id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c01",
+    subject: laterChatSubject(MANAGER_THREAD_ROOT),
+    savedAt: LANDED - 3 * HOUR,
+    remindAt: LANDED - 20 * MINUTE,
+    completedAt: null,
+  },
+  {
+    id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c02",
+    subject: laterItemSubject(fixtureId(2), fixtureId(102)),
+    savedAt: LANDED - 2 * HOUR,
+    remindAt: LANDED + DAY,
+    completedAt: null,
+  },
+  {
+    id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c03",
+    subject: laterChatSubject("e0f5a612"),
+    savedAt: LANDED - HOUR,
+    remindAt: null,
+    completedAt: null,
+  },
+  {
+    id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c04",
+    subject: laterItemSubject(fixtureId(1), fixtureId(101)),
+    savedAt: LANDED - DAY,
+    remindAt: LANDED - 4 * HOUR,
+    completedAt: LANDED - 3 * HOUR,
+  },
+];
+
+export function dueLaterKept(kept: KeptLater): KeptLater {
+  const on = { kind: LATER_SUBJECT.MESSAGE, agentId: AGENT.MANAGER, chatId: MANAGER_DUE_REPLY };
+
+  if (laterRowOn(kept, on) !== undefined) return kept;
+
+  return [
+    ...kept,
+    {
+      id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c05",
+      subject: laterChatSubject(MANAGER_DUE_REPLY),
+      savedAt: LANDED - 2 * HOUR,
+      remindAt: LANDED - 10 * MINUTE,
+      completedAt: null,
+    },
+  ];
+}
+
+export function laterPutKept(
+  kept: KeptLater,
+  { subject, remindAt }: LaterPutParams,
+  id: string,
+  now: number,
+  sent: KeptChatSends,
+): KeptLater {
+  const standing = laterRowOn(kept, subject);
+
+  if (standing !== undefined)
+    return kept.map((row) => (row === standing ? { ...row, remindAt, completedAt: null } : row));
+
+  return [
+    { id, subject: laterSubjectRow(subject, sent), savedAt: now, remindAt, completedAt: null },
+    ...kept,
+  ];
+}
+
+export function laterChangeKept(
+  kept: KeptLater,
+  { id, remindAt, completed }: LaterChangeParams,
+  now: number,
+): KeptLater {
+  return kept.map((row) =>
+    row.id !== id
+      ? row
+      : {
+          ...row,
+          ...(remindAt === undefined ? undefined : { remindAt }),
+          ...(completed === undefined ? undefined : { completedAt: completed ? now : null }),
+        },
+  );
+}
+
+export function laterRemoveKept(kept: KeptLater, id: string): KeptLater {
+  return kept.filter((row) => row.id !== id);
+}
+
+export function laterAppState(state: AppStateSnapshot, kept: KeptLater): AppStateSnapshot {
+  const accountId = signedInAccountId(state.account);
+  const held = state[LIVE_READ.LATER];
+
+  if (accountId === undefined || held[accountId]?.rows === kept) return state;
+
+  return { ...state, [LIVE_READ.LATER]: { ...held, [accountId]: { rows: kept } } };
+}
+
 const LANDED_WORDS =
   "The digest is ready to send. Should it go out at 9 AM, or wait for the weekly rollup?";
 
@@ -3964,7 +4235,7 @@ export function dueThreadReminders(): ThreadReminders {
 
   if (thread === undefined) return new Map();
 
-  return new Map([[thread.rootId, { until: thread.lastActivityAt, messageId: "5d9e2a70" }]]);
+  return new Map([[thread.rootId, { until: thread.lastActivityAt, messageId: MANAGER_DUE_REPLY }]]);
 }
 
 export function threadRemindersAppState(
@@ -4328,6 +4599,7 @@ function stagedAgents(): readonly AgentSummary[] {
     ...ENDED_AGENTS,
     FALLBACKS_AGENT,
     FAILED_ALERTS_AGENT,
+    FLAKE_CHECK_AGENT,
   ];
 }
 

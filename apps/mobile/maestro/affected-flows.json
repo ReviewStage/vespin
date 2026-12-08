@@ -159,7 +159,7 @@
   "areas": [
     {
       "paths": ["apps/mobile/src/screens/page-screens.tsx", "packages/host/src/fixture-stage.ts"],
-      "flows": ["agent", "page-comment"]
+      "flows": ["agent", "page-comment", "manager-page"]
     },
     {
       "paths": ["apps/mobile/src/split-columns.tsx", "apps/mobile/src/thread-panel.tsx"],
@@ -395,7 +395,16 @@
         "packages/ui-native/src/reminder-mark.tsx",
         "apps/mobile/src/agents/use-chat-reminders.tsx"
       ],
-      "flows": ["message-reminder", "inbox"]
+      "flows": ["message-reminder", "later", "inbox"]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/later/",
+        "apps/mobile/src/screens/later-screens.tsx",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/inbox/later.tsx",
+        "packages/ui-native/src/later-row.tsx"
+      ],
+      "flows": ["later"]
     },
     {
       "paths": [

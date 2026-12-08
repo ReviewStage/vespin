@@ -60,6 +60,7 @@ import {
   type FeedReadFailure,
   type FeedSwipes,
   GLYPH,
+  type LaterKnownSubject,
   type MessageReminded,
   ROW_ACTION_TONE,
   type RowAction,
@@ -75,6 +76,7 @@ import { useFeedViewReads } from "../inbox/use-feed-view-reads.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
 import { useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
+import type { Later } from "../later/use-later.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { NotificationAskCard, useNotificationAsked } from "../notification-ask.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -756,6 +758,29 @@ function FeedEntryCard({
   return <AgentFailedCard entry={entry} doors={doors} />;
 }
 
+function laterRemoveDue(
+  removeDue: ReturnType<typeof useRemind>["removeDue"],
+  later: Pick<Later, "clearDue">,
+): ReturnType<typeof useRemind>["removeDue"] {
+  return (on) => {
+    const kept = removeDue(on);
+    const { thread } = on;
+
+    const onDue = (subject: LaterKnownSubject) =>
+      (subject.itemId !== null && on.itemIds.includes(subject.itemId)) ||
+      (thread !== undefined &&
+        subject.agentId === thread.agentId &&
+        (subject.chatId === thread.rootId || subject.threadRoot === thread.rootId));
+
+    return {
+      ...kept,
+      onPress: () => {
+        if (!later.clearDue(onDue)) kept.onPress();
+      },
+    };
+  };
+}
+
 export function InboxFeedList({
   sections,
   readerId,
@@ -763,6 +788,7 @@ export function InboxFeedList({
   onOpenItem,
   onRefresh,
   empty,
+  later,
   removeDue,
   failure,
   onAtEnd,
@@ -773,6 +799,7 @@ export function InboxFeedList({
   readonly onOpenItem: (id: string) => void;
   readonly onRefresh: () => Promise<void>;
   readonly empty: ReactNode | undefined;
+  readonly later: Pick<Later, "clearDue">;
   readonly removeDue: ReturnType<typeof useRemind>["removeDue"];
   readonly failure: FeedReadFailure | undefined;
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
@@ -782,7 +809,12 @@ export function InboxFeedList({
   const swipesOf = useFeedSwipes(settle);
   const entries = useMemo(() => sections.flatMap((section) => section.entries), [sections]);
   const { inView, opened } = useFeedViewReads(entries);
-  const remind = useMemo(() => ({ removeDue }), [removeDue]);
+
+  const remind = useMemo(
+    () => ({ removeDue: laterRemoveDue(removeDue, later) }),
+    [removeDue, later],
+  );
+
   const [reminders, setReminders] = useState(heldReminders);
 
   useFocusEffect(

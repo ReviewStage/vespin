@@ -6,6 +6,7 @@ import {
   type HeldRows,
   type RowCollection,
   type RowKind,
+  readByField,
   rowOf,
 } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
@@ -239,6 +240,7 @@ export type DrawnManagerThread = DrawnThread<PooledManagerThread>;
 export const MANAGER_THREAD: RowKind<PooledManagerThread, never> = {
   key: (thread) => thread.id,
   stored: SWITCHED_STORED.MANAGER_THREAD,
+  byKeys: readByField<PooledManagerThread>("id"),
   indexed: [{ field: (thread) => thread.agentId, after: ["latestSeq"] }],
   first: (rows) => drawnQuery(rows, THREADS_FIRST_DRAWN),
   drawn: () => undefined,

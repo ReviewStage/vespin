@@ -83,6 +83,7 @@ import {
   FILE_NOTE_LINE,
 } from "../diff-view/contract.js";
 import { failureShown, unreadShown } from "../failure-report.js";
+import { useShownWhileKept } from "../kept-pool.js";
 import {
   agentTurnChangesQuery,
   agentTurnChangesRetryMutation,
@@ -1893,9 +1894,11 @@ function useQueriedTurnChanges(
   shown: boolean,
   on: boolean,
 ): TurnChangesRead {
+  const reads = useShownWhileKept(shown);
+
   const changes = useQuery({
     ...agentTurnChangesQueryOptions(agentId, messageId),
-    enabled: on && shown,
+    enabled: on && reads,
   });
 
   const { refetch } = changes;

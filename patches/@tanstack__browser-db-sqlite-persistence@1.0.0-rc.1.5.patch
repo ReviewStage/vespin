@@ -1,5 +1,5 @@
 diff --git a/dist/assets/opfs-worker.js b/dist/assets/opfs-worker.js
-index 555043d84589fee33e1a319d41cde352f65225fd..efc6e590b99cb2041d50d205997d16c08f03c9a0 100644
+index 555043d84589fee33e1a319d41cde352f65225fd..ae13577d59b5fc22fffd0c7d251a32db71644dc3 100644
 --- a/dist/assets/opfs-worker.js
 +++ b/dist/assets/opfs-worker.js
 @@ -5101,6 +5101,23 @@
@@ -26,7 +26,18 @@ index 555043d84589fee33e1a319d41cde352f65225fd..efc6e590b99cb2041d50d205997d16c0
  	var OPFSCoopSyncVFS = class OPFSCoopSyncVFS extends FacadeVFS {
  		/** @type {Map<number, File>} */ mapIdToFile = /* @__PURE__ */ new Map();
  		lastError = null;
-@@ -5274,7 +5291,8 @@
+@@ -5123,7 +5140,9 @@
+ 			for await (const entry of root.values()) if (entry.kind === "directory" && entry.name.startsWith(".ahp-")) await navigator.locks.request(entry.name, { ifAvailable: true }, async (lock) => {
+ 				if (lock) {
+ 					this.log?.(`Deleting temporary directory ${entry.name}`);
+-					await root.removeEntry(entry.name, { recursive: true });
++					await root.removeEntry(entry.name, { recursive: true }).catch((error) => {
++						if (error?.name !== "NotFoundError") throw error;
++					});
+ 				} else this.log?.(`Temporary directory ${entry.name} is in use`);
+ 			});
+ 			const tmpDirName = `.ahp-${Math.random().toString(36).slice(2)}`;
+@@ -5274,7 +5293,8 @@
  		jRead(fileId, pData, iOffset) {
  			try {
  				const file = this.mapIdToFile.get(fileId);
@@ -36,7 +47,7 @@ index 555043d84589fee33e1a319d41cde352f65225fd..efc6e590b99cb2041d50d205997d16c0
  				if (file.flags & 256 && !file.persistentFile.isFileLocked) this.#releaseAccessHandle(file);
  				if (bytesRead < pData.byteLength) {
  					pData.fill(0, bytesRead);
-@@ -5295,6 +5313,7 @@
+@@ -5295,6 +5315,7 @@
  		jWrite(fileId, pData, iOffset) {
  			try {
  				const file = this.mapIdToFile.get(fileId);
@@ -44,7 +55,7 @@ index 555043d84589fee33e1a319d41cde352f65225fd..efc6e590b99cb2041d50d205997d16c0
  				if ((file.accessHandle || file.persistentFile.accessHandle).write(pData.subarray(), { at: iOffset }) !== pData.byteLength) throw new Error("short write");
  				return 0;
  			} catch (e) {
-@@ -5310,6 +5329,7 @@
+@@ -5310,6 +5331,7 @@
  		jTruncate(fileId, iSize) {
  			try {
  				const file = this.mapIdToFile.get(fileId);
@@ -52,7 +63,7 @@ index 555043d84589fee33e1a319d41cde352f65225fd..efc6e590b99cb2041d50d205997d16c0
  				(file.accessHandle || file.persistentFile.accessHandle).truncate(iSize);
  				return 0;
  			} catch (e) {
-@@ -5481,6 +5501,7 @@
+@@ -5481,6 +5503,7 @@
  			DB_RELATED_FILE_SUFFIXES.forEach((suffix) => {
  				const persistentFile = this.persistentFiles.get(file.path + suffix);
  				if (persistentFile) {
@@ -60,3 +71,26 @@ index 555043d84589fee33e1a319d41cde352f65225fd..efc6e590b99cb2041d50d205997d16c0
  					persistentFile.accessHandle?.close();
  					persistentFile.accessHandle = null;
  				}
+@@ -5712,7 +5735,8 @@
+ 				requestId: request.requestId,
+ 				ok: false,
+ 				code: toErrorCode(error),
+-				error: toErrorMessage(error)
++				error: toErrorMessage(error),
++				errorName: typeof error?.name === `string` ? error.name : void 0
+ 			};
+ 		}
+ 	}
+diff --git a/dist/esm/opfs-database.js b/dist/esm/opfs-database.js
+index d50264c5abda539d7e6a3c2053846b6776a18dd7..381c0f6b5829ff0656364238f87d625a87656b27 100644
+--- a/dist/esm/opfs-database.js
++++ b/dist/esm/opfs-database.js
+@@ -150,7 +150,7 @@ async function openOPFSWorkerDatabase({ wasmFileUrl, workerFileUrl }, databaseNa
+ 			pendingRequest.resolve(response.rows ?? []);
+ 			return;
+ 		}
+-		pendingRequest.reject(createWorkerError(response.code, response.error));
++		pendingRequest.reject(Object.assign(createWorkerError(response.code, response.error), { workerErrorName: response.errorName }));
+ 	};
+ 	const onError = () => {
+ 		disposeWorker(new PersistenceUnavailableError(`OPFS worker terminated unexpectedly`));

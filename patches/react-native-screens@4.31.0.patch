@@ -1,8 +1,8 @@
 diff --git a/ios/RNSBarButtonItem.mm b/ios/RNSBarButtonItem.mm
-index c435fdd1dab11f39dc78367860e8f568c953ea8c..e23254942d6e853a7a7f8177959103653ee4cd21 100644
+index 47d7927b25b010d896492e08c936c75347bc03c5..949c4e92aa81d84e8161680557d1bf0f9523bb63 100644
 --- a/ios/RNSBarButtonItem.mm
 +++ b/ios/RNSBarButtonItem.mm
-@@ -151,7 +151,7 @@ static UIMenuOptions RNSMakeUIMenuOptionsFromConfig(NSDictionary *config);
+@@ -164,7 +164,7 @@ static UIMenuOptions RNSMakeUIMenuOptionsFromConfig(NSDictionary *config);
  {
    NSString *sfSymbolName = dict[@"sfSymbolName"];
    if (sfSymbolName != nil) {
@@ -11,7 +11,7 @@ index c435fdd1dab11f39dc78367860e8f568c953ea8c..e23254942d6e853a7a7f817795910365
      return;
    }
  
-@@ -345,7 +345,11 @@ static UIMenuOptions RNSMakeUIMenuOptionsFromConfig(NSDictionary *config);
+@@ -362,7 +362,11 @@ static UIMenuOptions RNSMakeUIMenuOptionsFromConfig(NSDictionary *config);
  - (void)setBadgeFromConfig:(NSDictionary *)badgeObj
  {
    if (@available(iOS 26.0, *)) {
@@ -25,10 +25,10 @@ index c435fdd1dab11f39dc78367860e8f568c953ea8c..e23254942d6e853a7a7f817795910365
      if (style) {
        id colorObj = style[@"color"];
 diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
-index 049fd22427b2bde17fd7ca59b8de65d0ee07b4b5..9f649e8ed792fb69029d7dd1bd5646d28f17676f 100644
+index 088fb6882a217ea903f75dfa8347c0e929cbe53d..b6938a625c653e76311d45b5624e747ff1653ab0 100644
 --- a/ios/RNSScreen.mm
 +++ b/ios/RNSScreen.mm
-@@ -1307,6 +1307,18 @@ RNS_IGNORE_SUPER_CALL_END
+@@ -1416,6 +1416,18 @@ RNS_IGNORE_SUPER_CALL_END
  
    [self setIosOrientationInheritanceFixEnabled:newScreenProps.iosOrientationInheritanceFixEnabled];
  
@@ -71,7 +71,7 @@ index 9ae11c30f6aecae89b437d475c0d510e6b63b8c6..ee2ce963f90df3fe245a7ed3ec82d06c
                                                               RNSTabsSpecialEffectsSupporting
  #if !TARGET_OS_TV
 diff --git a/ios/RNSScreenStack.mm b/ios/RNSScreenStack.mm
-index 5da11964f5932cb44e1131c44a2480803c0a62b5..5246657074b9574bfe5fef0e1f1f7401711abb7d 100644
+index 1f5bdf53d6fec384cac47f6dca7c683e4b083ee9..70023993cf5b3c03e8b8d0ad53d2a5911bb2bff5 100644
 --- a/ios/RNSScreenStack.mm
 +++ b/ios/RNSScreenStack.mm
 @@ -19,6 +19,8 @@
@@ -200,7 +200,7 @@ index 5da11964f5932cb44e1131c44a2480803c0a62b5..5246657074b9574bfe5fef0e1f1f7401
  - (void)willMoveToParentViewController:(UIViewController *)parent
  {
    [super willMoveToParentViewController:parent];
-@@ -340,6 +445,8 @@ namespace react = facebook::react;
+@@ -354,6 +459,8 @@ namespace react = facebook::react;
    [RNSScreenStackHeaderConfig willShowViewController:viewController
                                              animated:animated
                                            withConfig:screenView.findHeaderConfig];
@@ -209,23 +209,6 @@ index 5da11964f5932cb44e1131c44a2480803c0a62b5..5246657074b9574bfe5fef0e1f1f7401
  }
  
  - (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController
-diff --git a/ios/RNSScreenStackHeaderConfig.mm b/ios/RNSScreenStackHeaderConfig.mm
-index 12f2272070030a771ca521140d99a3cfc854bf5f..a9f93619ba3eefe8ba3ef4049b1b794e59c73f37 100644
---- a/ios/RNSScreenStackHeaderConfig.mm
-+++ b/ios/RNSScreenStackHeaderConfig.mm
-@@ -213,7 +213,11 @@ RNS_IGNORE_SUPER_CALL_END
-   [self updateShadowStateWithSize:navigationBar.frame.size
-                        edgeInsets:[self computeEdgeInsetsOfNavigationBar:navigationBar]
-                       frameOrigin:navBarFrameInScreenView.origin];
--  for (RNSScreenStackHeaderSubview *subview in self.reactSubviews) {
-+  // Iterate over a copy. Updating a subview's shadow state can trigger a synchronous commit that mounts or
-+  // unmounts header subviews, which mutates `reactSubviews` while we're still enumerating it.
-+  // See: https://github.com/software-mansion/react-native-screens/issues/4811
-+  // Vespin: backported from software-mansion/react-native-screens#4851; drop this patch once a release carries it.
-+  for (RNSScreenStackHeaderSubview *subview in [self.reactSubviews copy]) {
-     [subview updateShadowStateInContextOfAncestorView:navigationBar];
-   }
- }
 diff --git a/ios/RNSSearchBar.h b/ios/RNSSearchBar.h
 index 32efddb55b0522aee21df09351c53957680d2abf..b014b60e0aa09f3e68928f6c2560b94e26c9e0ba 100644
 --- a/ios/RNSSearchBar.h
@@ -278,7 +261,7 @@ index 2345734e9142c5f2ace02ba4f1e6463e53783e29..aa1151bd2f98c14111b3e9d8231915c6
  {
    [_controller.searchBar resignFirstResponder];
 diff --git a/ios/gamma/split/RNSSplitHostController.mm b/ios/gamma/split/RNSSplitHostController.mm
-index c7d2db75965d2cd661d9a56922d4d201a89564c1..8e8d71ba38a6bffe3b7244fbe2a2170d846009a7 100644
+index 412c83f2d2beab60d8f03eca03b61758cc25ac16..599410b467e971a690075e68477e30689aaf7a7c 100644
 --- a/ios/gamma/split/RNSSplitHostController.mm
 +++ b/ios/gamma/split/RNSSplitHostController.mm
 @@ -41,6 +41,16 @@ static const NSInteger maxNumberOfInspectors = 1;
@@ -527,7 +510,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..8e8d71ba38a6bffe3b7244fbe2a2170d
    [self showColumn:(UISplitViewControllerColumn)column.integerValue];
  }
  
-@@ -417,12 +626,38 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -430,12 +639,38 @@ static const NSInteger maxNumberOfInspectors = 1;
      if (inspector != nil) {
        RNSSplitNavigationController *inspectorViewController =
            [[RNSSplitNavigationController alloc] initWithRootViewController:inspector.controller];
@@ -566,7 +549,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..8e8d71ba38a6bffe3b7244fbe2a2170d
  /**
   * @brief Shows the inspector column when available.
   * @remarks Inspector columns is available only on iOS 26 or higher.
-@@ -469,11 +704,13 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -482,11 +717,13 @@ static const NSInteger maxNumberOfInspectors = 1;
  
  - (void)splitViewControllerDidCollapse:(UISplitViewController *)svc
  {
@@ -580,7 +563,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..8e8d71ba38a6bffe3b7244fbe2a2170d
    [[self reactEventEmitter] emitOnExpand];
  }
  
-@@ -505,9 +742,11 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -518,9 +755,11 @@ static const NSInteger maxNumberOfInspectors = 1;
      // In this scenario, the modal inspector might receive an invalid state and will deviate from the JS value.
      // Therefore, for event emissions, we need to ensure that the view was detached from the view hierarchy, by checking
      // its window.
@@ -593,7 +576,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..8e8d71ba38a6bffe3b7244fbe2a2170d
          [[self reactEventEmitter] emitOnHideInspector];
        }
      }
-@@ -524,6 +763,9 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -537,6 +776,9 @@ static const NSInteger maxNumberOfInspectors = 1;
      [[self reactEventEmitter] emitOnDisplayModeWillChangeFrom:self.displayMode to:displayMode];
    }
  
@@ -603,7 +586,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..8e8d71ba38a6bffe3b7244fbe2a2170d
    __weak auto weakSelf = self;
    void (^notifyColumnPositioningDidChange)(void) = ^{
      auto strongSelf = weakSelf;
-@@ -540,10 +782,20 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -553,10 +795,20 @@ static const NSInteger maxNumberOfInspectors = 1;
    if (coordinator != nil) {
      [coordinator animateAlongsideTransition:nil
                                   completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
@@ -655,7 +638,7 @@ index c979ad3bc8cac1a82f291cef1aabfdd2bbbcba4b..1b8dfcbf9c0c55f2f3ee9c861e9b542a
    if (imageSource.packagerAsset) {
      // We use `+ [RCTConvert UIImage:]` only in debug mode, because it is deprecated, however
 diff --git a/ios/tabs/host/RNSTabsHostComponentView.mm b/ios/tabs/host/RNSTabsHostComponentView.mm
-index 84181aa79b089582453669d2382519435aeb37b0..f2435b9d781cbe235d43b73bffa06105bab2f655 100644
+index 499413e5a945bef9fb63317ee5c27e23e6b7f6d6..56e10457c7361f08535025fe30e2dcabdbd5b51a 100644
 --- a/ios/tabs/host/RNSTabsHostComponentView.mm
 +++ b/ios/tabs/host/RNSTabsHostComponentView.mm
 @@ -15,6 +15,7 @@
@@ -713,10 +696,10 @@ index 24bf271717a0876fee87c3f01f4a2707b481036a..da0e0145cdfc87816f1627c8e989d35b
      })
    };
 diff --git a/lib/typescript/types.d.ts b/lib/typescript/types.d.ts
-index e0d252421edab7a289efc8b7287343b509c721a5..7e09c6c68c4c47abe88ab23694a30b37d385bdd7 100644
+index 89dc749ac12b6cebd38dec553c5383b106e163bf..df99ccd8ee2c1257327e8d799bf65e1d0dcade60 100644
 --- a/lib/typescript/types.d.ts
 +++ b/lib/typescript/types.d.ts
-@@ -153,6 +153,16 @@ export interface ScreenProps extends ViewProps {
+@@ -160,6 +160,16 @@ export interface ScreenProps extends ViewProps {
       * @platform ios
       */
      homeIndicatorHidden?: boolean | undefined;
@@ -751,10 +734,10 @@ index 19ab7bcdcd0f6f23c0d9e1794144adefb459c6c5..d33161bb338d1b0519fb893641b0b5fd
      }),
    };
 diff --git a/src/fabric/ModalScreenNativeComponent.ts b/src/fabric/ModalScreenNativeComponent.ts
-index 1633ff0f123543e159d3eee451c73e978f6dbd77..c24764d17d7e9fa4908fbe86e8f0c20d755a3a00 100644
+index dd0f0dbcc7d075d8521ce6135bba2a2248fdaaaf..4b11d02acaf792f7ab22a38e67e4093465d9801b 100644
 --- a/src/fabric/ModalScreenNativeComponent.ts
 +++ b/src/fabric/ModalScreenNativeComponent.ts
-@@ -102,6 +102,7 @@ export interface NativeProps extends ViewProps {
+@@ -105,6 +105,7 @@ export interface NativeProps extends ViewProps {
    fullScreenSwipeEnabled?: CT.WithDefault<OptionalBoolean, 'undefined'>;
    fullScreenSwipeShadowEnabled?: CT.WithDefault<boolean, true>;
    homeIndicatorHidden?: boolean | undefined;
@@ -763,10 +746,10 @@ index 1633ff0f123543e159d3eee451c73e978f6dbd77..c24764d17d7e9fa4908fbe86e8f0c20d
    gestureEnabled?: CT.WithDefault<boolean, true>;
    statusBarColor?: ColorValue | undefined;
 diff --git a/src/fabric/ScreenNativeComponent.ts b/src/fabric/ScreenNativeComponent.ts
-index 0d0085c7faa6d53c8b5cc8ab868f7f58419d84a4..bad1241d26b630b91e45fe8ae1989315a47fbf52 100644
+index d122905de0afa7aad6f54f515f17159a18f39581..67ee636955a6681af2935eeab09db432529aef32 100644
 --- a/src/fabric/ScreenNativeComponent.ts
 +++ b/src/fabric/ScreenNativeComponent.ts
-@@ -102,6 +102,7 @@ export interface NativeProps extends ViewProps {
+@@ -105,6 +105,7 @@ export interface NativeProps extends ViewProps {
    fullScreenSwipeEnabled?: CT.WithDefault<OptionalBoolean, 'undefined'>;
    fullScreenSwipeShadowEnabled?: CT.WithDefault<boolean, true>;
    homeIndicatorHidden?: boolean | undefined;
@@ -775,10 +758,10 @@ index 0d0085c7faa6d53c8b5cc8ab868f7f58419d84a4..bad1241d26b630b91e45fe8ae1989315
    gestureEnabled?: CT.WithDefault<boolean, true>;
    statusBarColor?: ColorValue | undefined;
 diff --git a/src/types.tsx b/src/types.tsx
-index 3ec38fa0c19fc3aa444394e22737d23d4220e978..58cdcfd65a8bcf4cca643128b9fa4cf3a995cd88 100644
+index 7b2baf28390dab4d8018f627c82bafe88e32e347..c6fe003c17019720b293909a72a3b1167894a4df 100644
 --- a/src/types.tsx
 +++ b/src/types.tsx
-@@ -231,6 +231,16 @@ export interface ScreenProps extends ViewProps {
+@@ -249,6 +249,16 @@ export interface ScreenProps extends ViewProps {
     * @platform ios
     */
    homeIndicatorHidden?: boolean | undefined;

@@ -471,12 +471,7 @@ export function ManagerThread({
     resolveOf,
   });
 
-  const reminders = useChatReminders({
-    agentId: id,
-    chatMessages,
-    rows: chatPage?.messages,
-    root,
-  });
+  const reminders = useChatReminders({ agentId: id, chatMessages });
 
   const sending = chatPage?.sending;
   const [openedAt] = useState(Date.now);

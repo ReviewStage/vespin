@@ -14,6 +14,7 @@ import {
   LAUNCH_LIVE_ACTIVITY,
   type LaunchLiveActivity,
   launchLiveActivity,
+  launchStubsAuthServer,
 } from "../host/launch-arguments.js";
 import { registeredPushDevice, useFixtureRun, usePushDeviceKey } from "../push-device.js";
 import { type KeptPhone, liveActivityModule } from "./live-activity-module.js";
@@ -160,6 +161,12 @@ export function useLiveActivity(signedIn: boolean): void {
   useEffect(() => {
     if (phone === undefined || fixture) return undefined;
     const module = liveActivityModule;
+
+    if (launchStubsAuthServer()) {
+      module.keepPhone(null);
+
+      return undefined;
+    }
 
     const kept: KeptPhone = {
       origin: SERVICE_ORIGIN,

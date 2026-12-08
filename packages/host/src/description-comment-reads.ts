@@ -19,6 +19,7 @@ import {
   NOT_KEPT,
   type RowCollection,
   type RowKind,
+  readByField,
   rowOf,
 } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
@@ -60,6 +61,7 @@ function taskThreadsWindow(collection: RowCollection<CommentThreadRow, string>, 
 export const COMMENT_THREAD: RowKind<CommentThreadRow, FieldChange<CommentThreadRow>> = {
   ...fieldKind((row: CommentThreadRow) => row.id),
   stored: SWITCHED_STORED.COMMENT_THREAD,
+  byKeys: readByField<CommentThreadRow>("id"),
   indexed: [{ field: (row) => row.taskId }, { field: (row) => row.page?.id, later: true }],
   first: (rows) => taskThreadsWindow(rows, WARMED_TASK),
 };

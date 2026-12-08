@@ -119,6 +119,10 @@ export function RevertMessageAction({ messageId }: { messageId: string }): React
   );
 }
 
+export function useEditingMessageId(): string | undefined {
+  return useContext(RewindContext)?.editing;
+}
+
 export function useMessageEdit(messageId: string): EditComposerDoors | undefined {
   const doors = useContext(RewindContext);
 

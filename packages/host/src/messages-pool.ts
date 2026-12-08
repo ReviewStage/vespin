@@ -15,11 +15,22 @@ import {
   ROW_GONE,
   type RowCollection,
   type RowKind,
+  readByField,
   rowOf,
   type StandingRows,
 } from "@repo/sync";
 import { and, createLiveQueryCollection, eq, inArray, or, type Ref } from "@tanstack/db";
-import { Deferred, Effect, Option, Predicate, Queue, Schema, Scope, Semaphore } from "effect";
+import {
+  Deferred,
+  Effect,
+  Equal,
+  Option,
+  Predicate,
+  Queue,
+  Schema,
+  Scope,
+  Semaphore,
+} from "effect";
 import {
   type FirstRead,
   firstRead,
@@ -49,11 +60,10 @@ import {
   type ThreadKey,
 } from "./message-marks.js";
 import {
+  type MessagesIndex,
   OLDER_PAGE,
   type OlderPage,
   POOL_INDEX,
-  type POOL_KIND,
-  type PoolKindIndex,
   type PoolThreadKey,
   UNSEQUENCED,
 } from "./pool-rows.js";
@@ -62,6 +72,10 @@ import { SWITCHED_STORED } from "./sync-switches.js";
 const MESSAGES_DRAWN = 500;
 
 const MESSAGES_FIRST_DRAWN = 50;
+
+const PART_IDS = 200;
+
+const PART_WHOLE = 10;
 
 const WARMED_CHAT: ThreadKey = { kind: THREAD_KEY.CHAT, agentId: "" };
 
@@ -75,10 +89,17 @@ export type MessageRefusal =
   | ManagerChatRefusal
   | Extract<AgentInboxMessagedView, { readonly failure: unknown }>;
 
+interface StartedFrom {
+  readonly itemId: string;
+  readonly taskId: string | null;
+}
+
 export type PooledMessage = MessageRow & {
   readonly files: readonly MessageFile[];
   readonly topLevel: boolean;
   readonly refused?: MessageRefusal | undefined;
+  readonly delivered?: true | undefined;
+  readonly startedFrom?: StartedFrom | undefined;
 };
 
 interface SentChange {
@@ -91,10 +112,11 @@ const MESSAGE_FIELDS = fieldKind<PooledMessage>((message) => message.id);
 
 function sentOver(sent: PooledMessage, row: PooledMessage | undefined) {
   if (row === undefined) return sent;
+  const delivered = row.seq === UNSEQUENCED ? sent.delivered : row.delivered;
 
-  return row.refused === undefined && sent.refused === undefined
+  return Equal.equals(row.refused, sent.refused) && row.delivered === delivered
     ? undefined
-    : { ...row, refused: sent.refused };
+    : { ...row, refused: sent.refused, delivered };
 }
 
 export const MESSAGE: RowKind<PooledMessage, MessageChange> = {
@@ -104,12 +126,15 @@ export const MESSAGE: RowKind<PooledMessage, MessageChange> = {
       ? MESSAGE_FIELDS.drawn(change, row)
       : sentOver(change.sent, row),
   stored: SWITCHED_STORED.MESSAGE,
+  byKeys: readByField<PooledMessage>("id"),
   indexed: [
     { field: (message) => message.agentId, after: ["topLevel", "seq"] },
     { field: (message) => message.itemId, after: ["seq"] },
     { field: (message) => message.threadRoot, after: ["agentId", "seq"] },
     { field: (message) => message.chatId, after: ["agentId", "seq"] },
     { field: (message) => message.id, later: true },
+    { field: (message) => message.item?.agentId, later: true },
+    { field: (message) => message.seq, later: true },
   ],
   first: (rows) => drawnQueries(rows, WARMED_CHAT, MESSAGES_FIRST_DRAWN).window,
 };
@@ -149,8 +174,6 @@ export interface LaidMessages {
   readonly goneFiles: readonly string[];
   readonly at: bigint | undefined;
 }
-
-type MessagesIndex = PoolKindIndex<typeof POOL_KIND.MESSAGE>;
 
 export interface MessagesPool {
   readonly follow: (key: ThreadKey) => Effect.Effect<void>;
@@ -1309,6 +1332,24 @@ export interface ThreadRootRef {
   readonly agentId: string;
   readonly rootId: string;
   readonly rootMessageId: string;
+  readonly shownIds?: readonly string[];
+}
+
+export interface ThreadsWanted {
+  readonly ids: ReadonlySet<string>;
+  readonly whole: ReadonlySet<string>;
+}
+
+const THREADS_PART = { IDS: "ids", WHOLE: "whole" } as const;
+
+interface ThreadsPart {
+  readonly field: (typeof THREADS_PART)[keyof typeof THREADS_PART];
+  readonly values: readonly string[];
+}
+
+export interface ThreadsHeld {
+  readonly messages: readonly PooledMessage[];
+  readonly unheld: ReadonlySet<string>;
 }
 
 export interface ThreadMessages {
@@ -1324,46 +1365,217 @@ export interface ThreadMessagesQuery extends ReadQuery {
   ) => { readonly unsubscribe: () => void };
 }
 
-export function threadMessagesQuery(
-  collection: RowCollection<PooledMessage, string>,
+export function threadsWanted(
   threads: readonly ThreadRootRef[],
-): ThreadMessagesQuery {
-  const roots = threads.map((thread) => thread.rootId);
-  const rootMessages = threads.map((thread) => thread.rootMessageId);
+  whole: ReadonlySet<string>,
+): ThreadsWanted {
+  const ids = new Set<string>();
+  const wholeRoots = new Set<string>();
 
+  for (const thread of threads) {
+    ids.add(thread.rootMessageId);
+
+    if (thread.shownIds === undefined || whole.has(thread.rootMessageId)) {
+      wholeRoots.add(thread.rootId);
+      continue;
+    }
+
+    for (const id of thread.shownIds) ids.add(id);
+  }
+
+  return { ids, whole: wholeRoots };
+}
+
+function partsOf<Item>(items: ReadonlySet<Item>, size: number): readonly (readonly Item[])[] {
+  const listed = [...items];
+
+  const sized = Math.max(1, size);
+
+  return Array.from({ length: Math.ceil(listed.length / sized) }, (_, at) =>
+    listed.slice(at * sized, (at + 1) * sized),
+  );
+}
+
+function partQuery(
+  collection: RowCollection<PooledMessage, string>,
+  part: ThreadsPart,
+): ThreadMessagesQuery {
   return createLiveQueryCollection({
     query: (q) =>
       q
         .from({ message: collection })
         .where(({ message }) =>
-          or(inArray(message.threadRoot, roots), inArray(message.id, rootMessages)),
+          part.field === THREADS_PART.IDS
+            ? inArray(message.id, [...part.values])
+            : inArray(message.threadRoot, [...part.values]),
         ),
     startSync: true,
     gcTime: 0,
   });
 }
 
-export function threadMessagesLoaded(
+function partWarmed(
   collection: RowCollection<PooledMessage, string>,
-  threads: readonly ThreadRootRef[],
-): readonly PooledMessage[] | undefined {
-  const roots = new Set(threads.map((thread) => thread.rootId));
-  const rootMessages = new Set(threads.map((thread) => thread.rootMessageId));
-  const loaded: PooledMessage[] = [];
+  part: ThreadsPart,
+  query: ThreadMessagesQuery,
+): void {
+  if (part.field === THREADS_PART.WHOLE) {
+    for (const row of query.toArray) rowOf<PooledMessage, object>(row);
 
-  for (const held of collection.values()) {
-    const message = rowOf<PooledMessage, object>(held);
-
-    if (
-      rootMessages.has(message.id) ||
-      (message.threadRoot !== null && roots.has(message.threadRoot))
-    )
-      loaded.push(message);
+    return;
   }
 
-  const found = new Set(loaded.map((message) => message.id));
+  for (const id of part.values) {
+    const row = collection.get(id);
 
-  return [...rootMessages].every((id) => found.has(id)) ? loaded : undefined;
+    if (row !== undefined) rowOf<PooledMessage, object>(row);
+  }
+}
+
+function inputYielded(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+export const QUERY_START = { PAINT: "paint", AFTER_INPUT: "after-input" } as const;
+
+export type QueryStart = (typeof QUERY_START)[keyof typeof QUERY_START];
+
+export interface ThreadMessagesParts extends ThreadMessagesQuery {
+  readonly extended: (ids: ReadonlySet<string>) => Promise<void>;
+}
+
+export function threadMessagesQuery(
+  collection: RowCollection<PooledMessage, string>,
+  wanted: ThreadsWanted,
+  start: QueryStart,
+): ThreadMessagesParts {
+  const painting = start === QUERY_START.PAINT;
+
+  const idParts = (ids: ReadonlySet<string>): readonly ThreadsPart[] =>
+    partsOf(ids, painting ? ids.size : PART_IDS).map((values) => ({
+      field: THREADS_PART.IDS,
+      values,
+    }));
+
+  const parts: ThreadsPart[] = [
+    ...idParts(wanted.ids),
+    ...partsOf(wanted.whole, painting ? wanted.whole.size : PART_WHOLE).map((values) => ({
+      field: THREADS_PART.WHOLE,
+      values,
+    })),
+  ];
+
+  const made: ThreadMessagesQuery[] = [];
+  const subscriptions: { readonly unsubscribe: () => void }[] = [];
+  const heard = new Set<() => void>();
+  let loading: Promise<void> | undefined;
+  let stopped = false;
+  let loaded = false;
+
+  const isReady = () =>
+    (loaded || (painting && made.length === parts.length)) &&
+    made.every((query) => query.isReady());
+
+  const partMade = async (part: ThreadsPart) => {
+    const query = partQuery(collection, part);
+
+    made.push(query);
+    subscriptions.push(
+      query.subscribeChanges(
+        () => {
+          if (isReady()) for (const listener of heard) listener();
+        },
+        { includeInitialState: false },
+      ),
+    );
+    await query.preload();
+
+    if (!painting) partWarmed(collection, part, query);
+  };
+
+  const load = async () => {
+    await Promise.resolve();
+
+    try {
+      while (!stopped && !loaded) {
+        if (!painting) await inputYielded();
+
+        const part = parts[made.length];
+
+        if (part === undefined) loaded = !stopped;
+        else if (!stopped) await partMade(part);
+      }
+    } finally {
+      loading = undefined;
+    }
+  };
+
+  const preload = () => {
+    loading ??= load();
+
+    return loading;
+  };
+
+  return {
+    get toArray() {
+      return made.flatMap((query) => query.toArray);
+    },
+    isReady,
+    preload,
+    extended: (ids) => {
+      parts.push(...idParts(ids));
+      loaded = false;
+
+      return preload();
+    },
+    cleanup: async () => {
+      stopped = true;
+
+      for (const subscription of subscriptions) subscription.unsubscribe();
+      await Promise.all(made.map((query) => query.cleanup()));
+    },
+    subscribeChanges: (listener) => {
+      heard.add(listener);
+
+      return { unsubscribe: () => heard.delete(listener) };
+    },
+  };
+}
+
+function wholeHeld(rows: Iterable<object>, wanted: ThreadsWanted, held: PooledMessage[]): void {
+  if (wanted.whole.size === 0) return;
+
+  for (const row of rows) {
+    const message = rowOf<PooledMessage, object>(row);
+
+    if (
+      message.threadRoot !== null &&
+      wanted.whole.has(message.threadRoot) &&
+      !wanted.ids.has(message.id)
+    ) {
+      held.push(message);
+    }
+  }
+}
+
+export function threadMessagesHeld(
+  collection: RowCollection<PooledMessage, string>,
+  wanted: ThreadsWanted,
+  query: ThreadMessagesQuery | undefined,
+): ThreadsHeld {
+  const messages: PooledMessage[] = [];
+  const unheld = new Set<string>();
+
+  for (const id of wanted.ids) {
+    const row = collection.get(id);
+
+    if (row === undefined) unheld.add(id);
+    else messages.push(rowOf<PooledMessage, object>(row));
+  }
+
+  wholeHeld(query === undefined ? collection.values() : query.toArray, wanted, messages);
+
+  return { messages, unheld };
 }
 
 export function threadMessagesOf(

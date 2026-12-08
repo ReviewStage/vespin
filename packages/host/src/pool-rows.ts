@@ -38,6 +38,7 @@ export const POOL_INDEX = {
   ATTENTION: "attention",
   WHOLE: "whole",
   PAGE: "page",
+  OUTBOX: "outbox",
 } as const;
 
 export interface PoolKindRows {
@@ -85,6 +86,14 @@ const inboxMessageKey = Schema.Struct({
 const messageKey = Schema.Struct({
   kind: Schema.Literal(POOL_KIND.MESSAGE),
   index: Schema.Literals([POOL_INDEX.ITEM, POOL_INDEX.CHAT, POOL_INDEX.THREAD]),
+  value: Schema.NonEmptyString,
+});
+
+export type MessagesIndex = (typeof messageKey.Type)["index"];
+
+const outboxKey = Schema.Struct({
+  kind: Schema.Literal(POOL_KIND.MESSAGE),
+  index: Schema.Literal(POOL_INDEX.OUTBOX),
   value: Schema.NonEmptyString,
 });
 
@@ -140,6 +149,7 @@ const poolRowsKeySchema = Schema.Union([
   inboxThreadKey,
   inboxMessageKey,
   messageKey,
+  outboxKey,
   descriptionDraftKey,
   managerThreadKey,
   managerPinKey,
@@ -160,6 +170,7 @@ export const poolRowsFollowSchema = Schema.Union([
   inboxThreadKey,
   inboxMessageKey,
   Schema.Struct({ ...messageKey.fields, shows: Schema.optional(shownSchema) }),
+  outboxKey,
   descriptionDraftKey,
   Schema.Struct({ ...managerThreadKey.fields, shows: Schema.optional(shownSchema) }),
   Schema.Struct({ ...managerPinKey.fields, shows: Schema.optional(shownSchema) }),

@@ -47,7 +47,7 @@ import { inboxRowAttends } from "./inbox-rows.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { ManagerPinsPool } from "./manager-pins-pool.js";
 import type { ManagerThreadsPool } from "./manager-threads-pool.js";
-import type { MessagesPool } from "./messages-pool.js";
+import { MESSAGE, type MessagesPool, type PooledMessage } from "./messages-pool.js";
 import { PAGE, type PooledPage } from "./pages-kept.js";
 import {
   POOL_INDEX,
@@ -61,6 +61,7 @@ import {
   type PoolThreadKey,
   type PoolTurnsFollow,
   type PoolTurnsKey,
+  UNSEQUENCED,
 } from "./pool-rows.js";
 import { type PooledRevisions, REVISION } from "./revisions-kept.js";
 import { TASK_RECORD } from "./task-record-kept.js";
@@ -121,6 +122,16 @@ function pageThreadsOf(pageId: string): Chosen<CommentThreadRow> {
     matches: (row) => row.page?.id === pageId,
   };
 }
+
+const UNSENT_INBOX: Chosen<PooledMessage> = {
+  where: (row) => eq(fieldOf(row, "seq"), UNSEQUENCED),
+  matches: (row) => row.seq === UNSEQUENCED && row.itemId !== null && row.delivered !== true,
+};
+
+const OUTBOX: PoolKindDeclaration<PooledMessage, typeof POOL_INDEX.OUTBOX> = {
+  kind: MESSAGE,
+  indexes: { [POOL_INDEX.OUTBOX]: () => UNSENT_INBOX },
+};
 
 const EVERY_ROW: Chosen<PlacedInboxRow> = { matches: () => true };
 
@@ -411,6 +422,21 @@ function followed(
         indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers),
       );
     case POOL_KIND.MESSAGE:
+      if (key.index === POOL_INDEX.OUTBOX) {
+        return key.value === dependencies.accountId()
+          ? followedOf<PooledMessage>(
+              (answered) =>
+                Effect.andThen(
+                  messages?.stood ?? Effect.void,
+                  followedOnce(pool, OUTBOX, UNSENT_INBOX, (rows) =>
+                    answered(rows.filter(UNSENT_INBOX.matches)),
+                  ),
+                ),
+              answers,
+            )
+          : Effect.sync(() => answers.answered([]));
+      }
+
       return messages === undefined
         ? Effect.sync(() => answers.answered([]))
         : followedOf((answered) => messages.drawn(key.index, key.value, answered, shows), answers);
@@ -458,11 +484,7 @@ function keyOf(follow: PoolRowsFollow): PoolRowsKey {
 }
 
 function shownBy(follow: PoolRowsFollow): number | undefined {
-  return follow.kind === POOL_KIND.MESSAGE ||
-    follow.kind === POOL_KIND.MANAGER_THREAD ||
-    follow.kind === POOL_KIND.MANAGER_PIN
-    ? follow.shows
-    : undefined;
+  return "shows" in follow ? follow.shows : undefined;
 }
 
 type HeldPoolRows = Omit<HeldSlice<PoolRowsKey>, "hold" | "retry"> & {

@@ -10,12 +10,16 @@ import { Deferred, Effect, Queue, type Scope } from "effect";
 import {
   MESSAGE,
   type PooledMessage,
+  QUERY_START,
+  type QueryStart,
   type ThreadMessages,
-  type ThreadMessagesQuery,
+  type ThreadMessagesParts,
   type ThreadRootRef,
-  threadMessagesLoaded,
+  type ThreadsWanted,
+  threadMessagesHeld,
   threadMessagesOf,
   threadMessagesQuery,
+  threadsWanted,
 } from "./messages-pool.js";
 
 const THREADS_PAINTED = 12;
@@ -52,10 +56,8 @@ function drawnIdsOf(threads: readonly DrawnThread<DrawnRow>[]): ReadonlySet<stri
   );
 }
 
-interface Queried {
-  readonly collection: RowCollection<PooledMessage, string>;
-  readonly rootMessages: ReadonlySet<string>;
-  readonly query: ThreadMessagesQuery;
+interface Queried extends Wanted {
+  readonly query: ThreadMessagesParts;
   readonly stop: () => void;
 }
 
@@ -68,10 +70,6 @@ function released(queried: Queried | undefined): undefined {
   void queried?.query.cleanup();
 
   return undefined;
-}
-
-function heldMessages(queried: Queried): readonly PooledMessage[] {
-  return queried.query.toArray.map((row) => rowOf<PooledMessage, object>(row));
 }
 
 function joined<Row extends DrawnRow>(
@@ -92,6 +90,12 @@ interface Wanted {
   readonly collection: RowCollection<PooledMessage, string>;
   readonly threads: readonly DrawnRow[];
   readonly rootMessages: ReadonlySet<string>;
+  readonly wanted: ThreadsWanted;
+}
+
+interface HeldMessages {
+  readonly messages: readonly PooledMessage[];
+  readonly complete: boolean;
 }
 
 interface ThreadsMessages {
@@ -111,7 +115,22 @@ function messagesFollowed(
     let current: Queried | undefined;
     let wanted: Wanted | undefined;
     let drewWhole = false;
+    const unheldThreads = new Map<string, DrawnRow["shownIds"]>();
     const asks = yield* Queue.sliding<void>(1);
+
+    const wholeAmong = (threads: readonly DrawnRow[]): ReadonlySet<string> => {
+      const whole = new Set<string>();
+
+      for (const thread of threads) {
+        if (!unheldThreads.has(thread.rootMessageId)) continue;
+
+        if (sameItems(unheldThreads.get(thread.rootMessageId) ?? [], thread.shownIds ?? [])) {
+          whole.add(thread.rootMessageId);
+        } else unheldThreads.delete(thread.rootMessageId);
+      }
+
+      return whole;
+    };
 
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
@@ -119,17 +138,53 @@ function messagesFollowed(
       }),
     );
 
-    const answers = (asked: Wanted): boolean =>
-      current?.collection === asked.collection &&
-      sameRoots(current.rootMessages, asked.rootMessages);
+    const wantedOf = (
+      collection: RowCollection<PooledMessage, string>,
+      threads: readonly DrawnRow[],
+    ): Wanted => ({
+      collection,
+      threads,
+      rootMessages: new Set(threads.map((thread) => thread.rootMessageId)),
+      wanted: threadsWanted(threads, wholeAmong(threads)),
+    });
 
-    const requeried = () => {
-      const asked = wanted;
+    const sameDrawing = (asked: Wanted): boolean =>
+      current?.collection === asked.collection &&
+      sameRoots(current.rootMessages, asked.rootMessages) &&
+      sameRoots(current.wanted.whole, asked.wanted.whole);
+
+    const uncovered = (asked: Wanted): ReadonlySet<string> =>
+      new Set([...asked.wanted.ids].filter((id) => current?.wanted.ids.has(id) !== true));
+
+    const answers = (asked: Wanted): boolean => sameDrawing(asked) && uncovered(asked).size === 0;
+
+    const requeried = (start: QueryStart) => {
+      const standing = wanted;
       wanted = undefined;
 
-      if (asked === undefined || answers(asked)) return;
+      if (standing === undefined) return;
+      const asked = wantedOf(standing.collection, standing.threads);
+
+      if (answers(asked)) return;
+
+      if (current !== undefined && sameDrawing(asked)) {
+        const ids = uncovered(asked);
+        const extending = current;
+
+        current = {
+          ...extending,
+          threads: asked.threads,
+          wanted: { ids: new Set([...extending.wanted.ids, ...ids]), whole: asked.wanted.whole },
+        };
+        void extending.query.extended(ids).then(moved, () => {
+          if (current?.query === extending.query) current = released(current);
+        });
+
+        return;
+      }
+
       released(current);
-      const query = threadMessagesQuery(asked.collection, asked.threads);
+      const query = threadMessagesQuery(asked.collection, asked.wanted, start);
       const subscription = query.subscribeChanges(moved, { includeInitialState: false });
 
       current = { ...asked, query, stop: () => subscription.unsubscribe() };
@@ -140,18 +195,47 @@ function messagesFollowed(
 
     yield* Effect.forkScoped(
       Effect.forever(
-        Effect.andThen(Queue.take(asks), Effect.andThen(Effect.yieldNow, Effect.sync(requeried))),
+        Effect.andThen(
+          Queue.take(asks),
+          Effect.andThen(
+            Effect.yieldNow,
+            Effect.sync(() => requeried(QUERY_START.AFTER_INPUT)),
+          ),
+        ),
       ),
     );
 
-    const wantedOf = (
-      collection: RowCollection<PooledMessage, string>,
-      threads: readonly DrawnRow[],
-    ): Wanted => ({
-      collection,
-      threads,
-      rootMessages: new Set(threads.map((thread) => thread.rootMessageId)),
-    });
+    const heldOf = (queried: Queried, asked: Wanted): HeldMessages => {
+      const held = threadMessagesHeld(asked.collection, asked.wanted, queried.query);
+
+      const unheld = asked.threads.filter(
+        (thread) =>
+          !asked.wanted.whole.has(thread.rootId) &&
+          (thread.shownIds ?? []).some((id) => held.unheld.has(id)),
+      );
+
+      for (const thread of unheld) unheldThreads.set(thread.rootMessageId, thread.shownIds);
+
+      if (unheld.length > 0) {
+        wanted ??= asked;
+        Queue.offerUnsafe(asks, undefined);
+      }
+
+      return { messages: held.messages, complete: unheld.length === 0 };
+    };
+
+    const loadedOf = (asked: Wanted): readonly PooledMessage[] | undefined => {
+      const wholeLoaded =
+        current?.collection === asked.collection &&
+        current.query.isReady() &&
+        [...asked.wanted.whole].every((root) => current?.wanted.whole.has(root) === true);
+
+      if (asked.wanted.whole.size > 0 && !wholeLoaded) return undefined;
+
+      const held = threadMessagesHeld(asked.collection, asked.wanted, undefined);
+
+      return held.unheld.size === 0 ? held.messages : undefined;
+    };
 
     const paintedAmong = (asked: Wanted): boolean =>
       current?.collection === asked.collection &&
@@ -165,10 +249,14 @@ function messagesFollowed(
       const asked = wantedOf(collection, threads);
 
       if (answers(asked) && current?.query.isReady() === true) {
-        return { messages: heldMessages(current) };
+        const held = heldOf(current, asked);
+
+        if (held.complete) return { messages: held.messages };
+
+        return drewWhole ? undefined : { messages: held.messages, painted: asked.rootMessages };
       }
 
-      const loaded = threadMessagesLoaded(collection, threads);
+      const loaded = loadedOf(asked);
 
       if (answers(asked)) return loaded === undefined ? undefined : { messages: loaded };
 
@@ -181,7 +269,11 @@ function messagesFollowed(
 
       if (!drewWhole && current !== undefined && paintedAmong(asked)) {
         if (!current.query.isReady()) return undefined;
-        const painted = { messages: heldMessages(current), painted: current.rootMessages };
+
+        const painted = {
+          messages: heldOf(current, current).messages,
+          painted: current.rootMessages,
+        };
 
         wanted = asked;
         Queue.offerUnsafe(asks, undefined);
@@ -192,7 +284,7 @@ function messagesFollowed(
       const painting = !drewWhole && (current?.rootMessages.size ?? 0) <= THREADS_PAINTED;
 
       wanted = painting ? wantedOf(collection, threads.slice(0, THREADS_PAINTED)) : asked;
-      requeried();
+      requeried(painting ? QUERY_START.PAINT : QUERY_START.AFTER_INPUT);
 
       return undefined;
     };
