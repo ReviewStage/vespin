@@ -61,6 +61,7 @@ import {
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { threadActivity } from "@repo/features/ios-system-activity";
+import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import { inboxNoteSaid, managerAskMessage } from "@repo/features/manager-chat-ask";
 import {
@@ -517,7 +518,6 @@ type ThreadPlace =
   | { readonly inStack: true; readonly steps: ThreadSteps }
   | {
       readonly inStack: false;
-      readonly remindMenu: (item: InboxFields) => BarMenu;
       readonly onOpen: (id: string) => void;
     };
 
@@ -762,15 +762,14 @@ function ThreadDetail({
   useStandFrontSteps(place.inStack ? place.steps : {}, stepTo, place.inStack && focused);
 
   const answer = useThreadAnswer(listed, readerId, openStarted);
-  const remind = useRemind();
+  const later = useLater();
   const inboxActs = useInboxActs();
   const keeping = useKeeping();
   const inStack = place.inStack;
-  const remindMenu = place.inStack ? remind.itemMenu : place.remindMenu;
 
   const doors = {
     onMark: (unread: boolean) => inboxActs.mark(inboxRowOf(item), unread),
-    remind: remindMenu(item),
+    remind: later.threadMenu(item),
     onCopyLink: () =>
       keeping.copyWords(
         linkOf(
@@ -835,6 +834,15 @@ function ThreadDetail({
         : { ...event.who, picture: pictureOf(event.who.id) },
     }));
 
+  const persisted = new Set((item.thread ?? []).map((message) => message.id));
+
+  const laterOf = (id: string): Pick<ThreadMessage, "menu" | "reminded"> => {
+    if (!persisted.has(id)) return {};
+    const subject = { kind: LATER_SUBJECT.MESSAGE, itemId: item.id, messageId: id };
+
+    return { menu: [later.messageGroup(subject)], reminded: later.marked(subject) };
+  };
+
   const drawn: readonly ThreadMessage[] = messages.map((message, index) => {
     const answered = settledAsks.answered.get(message.id);
     const held = settledAsks.held.get(message.id);
@@ -863,6 +871,7 @@ function ThreadDetail({
         onOpen: writerOpen(item.agentId, message.writer),
       },
       ...messageFiles(message, threadFiles, openOnWeb),
+      ...laterOf(message.id),
     };
   });
 
@@ -981,14 +990,11 @@ function ThreadDetail({
 
   if (!inStack) {
     return withPictures(
-      APP_SIDEBAR ? (
-        <>
-          <StackColumnBar bar={{ acts, menu: menuWithout(menu, acts) }} />
-          {page}
-        </>
-      ) : (
-        page
-      ),
+      <>
+        {APP_SIDEBAR ? <StackColumnBar bar={{ acts, menu: menuWithout(menu, acts) }} /> : null}
+        {page}
+        {later.sheet}
+      </>,
     );
   }
 
@@ -1030,7 +1036,7 @@ function ThreadDetail({
       >
         <Screen>{page}</Screen>
       </GlassDock>
-      {remind.sheet}
+      {later.sheet}
     </>,
   );
 }
@@ -1061,24 +1067,16 @@ function ThreadNotDrawn({
 
 function ThreadColumn({
   id,
-  remindMenu,
   onOpen,
 }: {
   readonly id: string;
-  readonly remindMenu: (item: InboxFields) => BarMenu;
   readonly onOpen: (id: string) => void;
 }) {
   const { listed, readerId, feed, retry } = useInboxThread(id);
 
   if (listed === undefined) return <ThreadNotDrawn feed={feed} onRetry={retry} />;
 
-  return (
-    <ThreadDetail
-      listed={listed}
-      readerId={readerId}
-      place={{ inStack: false, remindMenu, onOpen }}
-    />
-  );
+  return <ThreadDetail listed={listed} readerId={readerId} place={{ inStack: false, onOpen }} />;
 }
 
 type InboxHeld = {
@@ -1346,7 +1344,6 @@ function InboxFeedSplitScreen({
   readonly held: InboxHeld;
 }) {
   const screen = useInboxFeedScreen(held);
-  const { remind } = held;
 
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.THREAD, selected);
 
@@ -1357,7 +1354,7 @@ function InboxFeedSplitScreen({
     selected === undefined ? (
       <NoSelection title={noSelectionWords(TERM.INBOX_ITEM)} />
     ) : (
-      <ThreadColumn key={selected} id={selected} remindMenu={remind.itemMenu} onOpen={select} />
+      <ThreadColumn key={selected} id={selected} onOpen={select} />
     );
 
   const detailBar = selected === undefined ? { acts: NO_THREAD_ACTS } : undefined;

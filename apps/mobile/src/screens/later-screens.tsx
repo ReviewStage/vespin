@@ -27,6 +27,7 @@ const FIRST_SHOWN: readonly LaterFilter[] = [
   LATER_FILTER.OVERDUE,
   LATER_FILTER.UPCOMING,
   LATER_FILTER.NO_REMINDER,
+  LATER_FILTER.COMPLETED,
 ];
 
 const SCREEN_OPTIONS = { title: LATER_LIST_WORDS.TITLE, headerLargeTitleEnabled: false } as const;

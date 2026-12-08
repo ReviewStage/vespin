@@ -89,6 +89,7 @@ import {
   feedCardBody,
   feedFootOf,
   GLYPH,
+  type LaterKnownSubject,
   type LongPressGroup,
   type MarkdownWordPicture,
   ROW_ACTION_TONE,
@@ -344,6 +345,29 @@ function lettingGo<Action extends { readonly onPress: () => void }>(
           action.onPress();
         },
       };
+}
+
+function laterRemoveDue(
+  removeDue: ReturnType<typeof useRemind>["removeDue"],
+  later: Pick<Later, "clearDue">,
+): ReturnType<typeof useRemind>["removeDue"] {
+  return (on) => {
+    const kept = removeDue(on);
+    const { thread } = on;
+
+    const onDue = (subject: LaterKnownSubject) =>
+      (subject.itemId !== null && on.itemIds.includes(subject.itemId)) ||
+      (thread !== undefined &&
+        subject.agentId === thread.agentId &&
+        (subject.chatId === thread.rootId || subject.threadRoot === thread.rootId));
+
+    return {
+      ...kept,
+      onPress: () => {
+        if (!later.clearDue(onDue)) kept.onPress();
+      },
+    };
+  };
 }
 
 function messageMenu(onPress: () => void, later: LongPressGroup): ThreadMessage["menu"] {
@@ -1325,7 +1349,7 @@ export function InboxFeedList({
   readonly onOpenItem: (id: string) => void;
   readonly onRefresh: () => Promise<void>;
   readonly empty: ReactNode | undefined;
-  readonly later: Pick<Later, "messageGroup" | "marked">;
+  readonly later: Pick<Later, "messageGroup" | "marked" | "clearDue">;
   readonly removeDue: ReturnType<typeof useRemind>["removeDue"];
   readonly failure: FeedReadFailure | undefined;
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
@@ -1338,7 +1362,12 @@ export function InboxFeedList({
   const drawing = useMemo(() => ({ onOpenLink: openLink }), [openLink]);
   const entries = useMemo(() => sections.flatMap((section) => section.entries), [sections]);
   const { inView, opened } = useFeedViewReads(entries);
-  const remind = useMemo(() => ({ removeDue }), [removeDue]);
+
+  const remind = useMemo(
+    () => ({ removeDue: laterRemoveDue(removeDue, later) }),
+    [removeDue, later],
+  );
+
   const [newLines, setNewLines] = useState(newLineHolds);
   const [reminders, setReminders] = useState(heldReminders);
   const [shownReplies, setShownReplies] = useState(shownHolds);

@@ -14,7 +14,7 @@ import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
-import { type HeldStanding, heldValue } from "@repo/host/held-read";
+import { type HeldStanding, heldValue, standingHolds } from "@repo/host/held-read";
 import {
   GLYPH,
   type LaterKnownSubject,
@@ -50,16 +50,16 @@ type SubjectOf<Kind extends LaterSubjectKind> = Extract<LaterKnownSubject, { kin
 
 const LATER_OPENS = {
   [LATER_SUBJECT.MESSAGE]: (subject) => {
-    if (subject.itemId !== null)
-      return iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: subject.itemId });
+    if (subject.agentId !== null && subject.chatId !== null)
+      return iosAppRouteOf({
+        kind: LINK_DESTINATION.MESSAGE,
+        agentId: subject.agentId,
+        messageId: subject.chatId,
+      });
 
-    if (subject.agentId === null || subject.chatId === null) return undefined;
+    if (subject.itemId === null) return undefined;
 
-    return iosAppRouteOf({
-      kind: LINK_DESTINATION.MESSAGE,
-      agentId: subject.agentId,
-      messageId: subject.chatId,
-    });
+    return iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: subject.itemId });
   },
 } as const satisfies {
   readonly [Kind in LaterSubjectKind]: (subject: SubjectOf<Kind>) => string | undefined;
@@ -111,6 +111,8 @@ export interface Later {
   readonly remind: (subject: LaterSubject, until: number | null) => void;
   readonly reminds: (subject: LaterSubject) => boolean;
   readonly messageGroup: (subject: LaterSubject) => LongPressGroup;
+  readonly threadMenu: (item: InboxItem) => RemindMenu;
+  readonly clearDue: (on: (subject: LaterKnownSubject) => boolean) => boolean;
   readonly marked: (subject: LaterSubject) => MessageReminded | undefined;
   readonly rowMenu: (row: LaterShownRow) => readonly LongPressGroup[];
   readonly rowSwipes: (row: LaterShownRow) => {
@@ -243,9 +245,22 @@ export function useLater(onOpen?: (row: LaterShownRow) => void): Later {
       remind: (subject, until) => remindOn(subject, on(subject), until),
       reminds: (subject) => reminding(on(subject)),
       messageGroup: (subject) => {
+        if (!standingHolds(held.standing)) return [];
         const row = on(subject);
 
         return [remindMenu(subject, row), savedAct(subject, row)];
+      },
+      threadMenu: (item) => {
+        const subject = laterThreadSubject(item, rows);
+
+        return remindMenu(subject, subject === undefined ? undefined : on(subject));
+      },
+      clearDue: (matches) => {
+        const due = rows.filter((row) => reminding(row) && isDue(row, now) && matches(row.subject));
+
+        for (const row of due) change({ id: row.id, remindAt: null });
+
+        return due.length > 0;
       },
       marked: (subject) => {
         const row = on(subject);

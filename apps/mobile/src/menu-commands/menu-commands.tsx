@@ -206,7 +206,9 @@ function useSubject(signedIn: boolean): Subject {
       taskId: holderTask(thread.holder)?.id,
       itemId: thread.item.id,
     });
-    enabled.push(MENU_COMMAND.TOGGLE_READ, ...REMIND_PRESETS.keys());
+    enabled.push(MENU_COMMAND.TOGGLE_READ);
+
+    if (laterSubject !== undefined) enabled.push(...REMIND_PRESETS.keys());
 
     if (laterSubject !== undefined && later.reminds(laterSubject))
       enabled.push(MENU_COMMAND.REMIND_CLEAR);

@@ -59,6 +59,7 @@ import {
   agentChangeOf,
   automationSwitchOf,
   chosenTasksView,
+  dueLaterKept,
   dueThreadReminders,
   FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
@@ -819,8 +820,10 @@ export function stageFixture(
 
   if (noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
 
-  if (dueReminder && !THREAD_REMINDERS.has(state))
+  if (dueReminder && !THREAD_REMINDERS.has(state)) {
     THREAD_REMINDERS.set(state, dueThreadReminders());
+    LATER.set(state, dueLaterKept(LATER.get(state) ?? FIXTURE_LATER));
+  }
 
   if (machineAsk) MACHINE_ASKED.add(state);
 

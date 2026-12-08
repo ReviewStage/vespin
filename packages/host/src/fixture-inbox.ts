@@ -936,6 +936,8 @@ const INBOXES: ReadonlyMap<string, readonly InboxItem[]> = new Map([
 
 const MANAGER_THREAD_ROOT = "7b2d40e8";
 
+const MANAGER_DUE_REPLY = "5d9e2a70";
+
 const MANAGER_ASK_ROOT = "a3c9e1f4";
 
 const AGENT_INBOXES = {
@@ -4010,6 +4012,23 @@ export const FIXTURE_LATER: KeptLater = [
   },
 ];
 
+export function dueLaterKept(kept: KeptLater): KeptLater {
+  const on = { kind: LATER_SUBJECT.MESSAGE, agentId: AGENT.MANAGER, chatId: MANAGER_DUE_REPLY };
+
+  if (laterRowOn(kept, on) !== undefined) return kept;
+
+  return [
+    ...kept,
+    {
+      id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c05",
+      subject: laterChatSubject(MANAGER_DUE_REPLY),
+      savedAt: LANDED - 2 * HOUR,
+      remindAt: LANDED - 10 * MINUTE,
+      completedAt: null,
+    },
+  ];
+}
+
 export function laterPutKept(
   kept: KeptLater,
   { subject, remindAt }: LaterPutParams,
@@ -4100,7 +4119,7 @@ export function dueThreadReminders(): ThreadReminders {
 
   if (thread === undefined) return new Map();
 
-  return new Map([[thread.rootId, { until: thread.lastActivityAt, messageId: "5d9e2a70" }]]);
+  return new Map([[thread.rootId, { until: thread.lastActivityAt, messageId: MANAGER_DUE_REPLY }]]);
 }
 
 export function threadRemindersAppState(
