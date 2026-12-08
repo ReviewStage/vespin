@@ -20,6 +20,10 @@ export function transcriptHeadOfPage(page: TranscriptPage, title: string | null)
     ...(page.failureReason === undefined ? undefined : { failureReason: page.failureReason }),
     ...(page.hostLost === undefined ? undefined : { hostLost: page.hostLost }),
     ...(page.usage === undefined ? undefined : { usage: page.usage }),
+    ...(page.payer === undefined ? undefined : { payer: page.payer }),
+    ...(page.payerSubscriptionId === undefined
+      ? undefined
+      : { payerSubscriptionId: page.payerSubscriptionId }),
     ...(page.context === undefined ? undefined : { context: page.context }),
     ...(page.queue === undefined ? undefined : { queue: page.queue }),
     ...(page.launch === undefined ? undefined : { launch: page.launch }),
@@ -49,10 +53,10 @@ export const agentTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* (
 ) {
   const standing = { createdAt: agent.createdAt, blank: startedBlank(agent) };
 
-  const { page, rewound, calls } = yield* hostedStoreOrUnavailable(
+  const { head, rewound, calls } = yield* hostedStoreOrUnavailable(
     Effect.all(
       {
-        page: transcriptHeadOf(target, CODER_TOOL_SET, standing, agent),
+        head: transcriptHeadOf(target, CODER_TOOL_SET, standing, agent),
         rewound: readRewoundRevision(target),
         calls: standingCallsOf(userId, agent.id),
       },
@@ -61,7 +65,8 @@ export const agentTranscriptHead = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   return {
-    ...transcriptHeadOfPage(page, agent.title),
+    ...transcriptHeadOfPage(head.page, agent.title),
+    ...(head.wakeIn === undefined ? undefined : { wakeIn: head.wakeIn }),
     ...calls,
     ...(rewound === undefined ? undefined : { rewound }),
   };

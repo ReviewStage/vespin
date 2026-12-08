@@ -28,7 +28,7 @@ import {
   userSync,
   voiceCallSync,
 } from "@repo/database/sync/tables";
-import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
+import { AGENT_TRANSCRIPT_READ, TRANSCRIPT_HEAD } from "@repo/features/agent-transcript-live";
 import {
   AGENT_BOUNDS,
   agentCallIdSchema,
@@ -561,13 +561,21 @@ export const agentTranscriptRead = bindLiveRead(AGENT_TRANSCRIPT_READ, {
         agentId: agent.id,
       };
     }),
-  beside: ({ params: { userId, id, call } }) =>
-    call !== ""
+  beside: ({ params }) =>
+    params.call !== "" || params[TRANSCRIPT_HEAD.QUERY] !== TRANSCRIPT_HEAD.ASKED
       ? Effect.succeed({})
       : Effect.gen(function* () {
-          const { agent, target } = yield* reachedAgentById(userId, id);
+          const { agent, target } = yield* reachedAgentById(params.userId, params.id);
 
-          return { head: yield* agentTranscriptHead(userId, agent, target) };
+          return yield* agentTranscriptHead(params.userId, agent, target).pipe(
+            Effect.map((head) => ({ head })),
+            Effect.catch((failure) =>
+              Effect.as(
+                Effect.logWarning(`an agent's transcript head could not be read: ${failure.error}`),
+                {},
+              ),
+            ),
+          );
         }),
   look: WATCHED_LOOK,
   woken: countAnswerWait,

@@ -14,9 +14,11 @@ import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 import { transcriptWindowPartRowSchema, transcriptWindowRowSchema } from "./transcript-window.js";
 
-export const transcriptHeadSchema = agentMessagesAnswerSchema.mapFields(
-  Struct.omit(["messages", "cursor", "earlier"]),
-);
+export const TRANSCRIPT_HEAD = { QUERY: "head", ASKED: "asked" } as const;
+
+const transcriptHeadSchema = agentMessagesAnswerSchema
+  .mapFields(Struct.omit(["messages", "cursor", "earlier"]))
+  .mapFields(Struct.assign({ wakeIn: EffectSchema.optionalKey(countedNumber) }));
 
 export type TranscriptHead = typeof transcriptHeadSchema.Type;
 
@@ -26,11 +28,15 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
   params: {
     id: LIVE_PARAM.TEXT,
     call: LIVE_PARAM.OPTIONAL_TEXT,
+    [TRANSCRIPT_HEAD.QUERY]: LIVE_PARAM.OPTIONAL_TEXT,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     ownerId: LIVE_PARAM.SERVED,
     conversationId: LIVE_PARAM.SERVED,
     parentConversationId: LIVE_PARAM.SERVED,
     agentId: LIVE_PARAM.SERVED,
+  },
+  query: {
+    [TRANSCRIPT_HEAD.QUERY]: EffectSchema.optionalKey(EffectSchema.Literal(TRANSCRIPT_HEAD.ASKED)),
   },
   mode: LIVE_MODE.CURSOR,
   parts: {

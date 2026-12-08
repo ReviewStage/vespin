@@ -130,6 +130,7 @@ export interface TranscriptPage {
   readonly hostLost?: { readonly host: string };
   readonly usage?: AgentUsage;
   readonly payer?: AgentPayer;
+  readonly payerSubscriptionId?: string;
   readonly context?: AgentContext;
   readonly delegations?: readonly AgentDelegationStart[];
   readonly subagentTitles?: readonly AgentSubagentTitle[];
@@ -560,6 +561,11 @@ export const transcriptMessagesOf = (
 
 type Standing = Effect.Success<ReturnType<typeof statusNow>>;
 
+export interface TranscriptHeadPage {
+  readonly page: TranscriptPage;
+  readonly wakeIn?: number;
+}
+
 function pageOfStanding(
   messages: readonly TranscriptMessage[],
   cursor: MessageCursor,
@@ -614,17 +620,16 @@ export function transcriptHeadOf(
   tools: ToolSet,
   agent: AgentStart,
   own: OwnAgent,
-): TranscriptEffect<TranscriptPage, ModelCatalog> {
+): TranscriptEffect<TranscriptHeadPage, ModelCatalog> {
   return Effect.gen(function* () {
     const standing = yield* statusNow(target, agent, own);
+    const empty = pageOfStanding([], CURSOR_START, standing);
+    const page = yield* withUsage(target, tools, empty, standing.turn, own);
 
-    return yield* withUsage(
-      target,
-      tools,
-      pageOfStanding([], CURSOR_START, standing),
-      standing.turn,
-      own,
-    );
+    if (!agentAtWork(page.status) || standing.graceEdge === undefined) return { page };
+    const now = yield* Clock.currentTimeMillis;
+
+    return { page, wakeIn: Math.max(1, standing.graceEdge - now) };
   });
 }
 
