@@ -23,6 +23,7 @@ import {
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
+import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { workingTime } from "@repo/features/time-format";
 import type { SentWords } from "@repo/features/tool-call-model";
 import { BRIEF_LABEL } from "@repo/features/transcript-copy";
@@ -118,6 +119,7 @@ import {
 import { NativeText as Text } from "./native-text.js";
 import { PictureSet } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
+import { usePlaceholderDrawn } from "./placeholder-scope.js";
 import { Press } from "./press.js";
 import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
@@ -2489,6 +2491,7 @@ export type OlderPages = {
 
 function OlderRow({ older }: { readonly older: OlderPages }) {
   const colors = useColors();
+  usePlaceholderDrawn(SURFACE_PLACEHOLDER.SPINNER, older.reading);
 
   if (older.reading) {
     return (

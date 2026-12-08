@@ -1280,12 +1280,17 @@ export function useTasksTab(input: {
 
   const linking = useRef<LinkStep | undefined>(undefined);
 
+  const stagedElsewhere = (taskId: string | undefined): boolean =>
+    boundForGood && taskId !== undefined && taskId !== openTaskId;
+
   const standTaskPlace = (
     taskId: string | undefined,
     over = false,
     takesStepless = false,
   ): boolean => {
     if (!opensTaskPlace && !over) return false;
+
+    if (stagedElsewhere(taskId)) return false;
     const toward = boundForGood ? openTaskId : taskId;
 
     if (toward === undefined) {
@@ -1334,6 +1339,8 @@ export function useTasksTab(input: {
 
   const openTask = useCallback(
     (taskId: string, onOpened: () => void, onRefused?: () => void, stays = false) => {
+      if (boundForGood && taskId !== openTaskId) return;
+
       const moved =
         !stays &&
         (arrivedMove.current ??

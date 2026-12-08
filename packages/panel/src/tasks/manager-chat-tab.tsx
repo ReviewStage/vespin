@@ -74,6 +74,7 @@ import {
   EmptyState,
   GlyphSlot,
   NewMessagesRule,
+  PlaceholderScope,
   SlackThreadMark,
   SlackThreadNote,
   STATUS_TONE,
@@ -98,6 +99,7 @@ import { useUntilFound } from "@repo/ui/use-until-found";
 import type { VirtualRowsHandle } from "@repo/ui/virtual-rows";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  type ComponentProps,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -167,7 +169,7 @@ import {
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import {
   AskAnswerMessage,
-  AskEvents,
+  AskQuietMessage,
   AskResolvedMessage,
   ChatRowAnswered,
 } from "./feed-message.js";
@@ -221,6 +223,10 @@ import { useAgentEndDoors } from "./use-agent-end-doors.js";
 import { useAgentQueue, useQueueEditing } from "./use-agent-queue.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
+
+const THREAD_SURFACES = [SURFACE_KIND.THREAD] as const;
+
+const CHAT_SURFACES = [SURFACE_KIND.CHAT] as const;
 
 interface ChatReadFailure {
   readonly cause: unknown;
@@ -686,7 +692,7 @@ type ChatRow =
   | {
       readonly kind: typeof CHAT_ROW.QUIET;
       readonly key: string;
-      readonly quiet: readonly ChatAskQuiet[];
+      readonly quiet: ChatAskQuiet;
     }
   | { readonly kind: typeof CHAT_ROW.RULE; readonly key: string; readonly count: number }
   | { readonly kind: typeof CHAT_ROW.GAP; readonly key: string; readonly gap: ManagerChatGap }
@@ -1350,7 +1356,17 @@ function useManagerChatBox({
   };
 }
 
-export function ManagerChatTab({
+export function ManagerChatTab(
+  props: ComponentProps<typeof ManagerChatTabBody>,
+): React.JSX.Element {
+  return (
+    <PlaceholderScope surfaces={CHAT_SURFACES}>
+      <ManagerChatTabBody {...props} />
+    </PlaceholderScope>
+  );
+}
+
+function ManagerChatTabBody({
   agent,
   control,
   shown,
@@ -1862,7 +1878,17 @@ const THREAD_BOX_WORDS: ComposerWords = {
   send: BUTTON.SEND,
 };
 
-export function ManagerThreadTab({
+export function ManagerThreadTab(
+  props: ComponentProps<typeof ManagerThreadTabBody>,
+): React.JSX.Element {
+  return (
+    <PlaceholderScope surfaces={THREAD_SURFACES}>
+      <ManagerThreadTabBody {...props} />
+    </PlaceholderScope>
+  );
+}
+
+function ManagerThreadTabBody({
   agent,
   control,
   shown,
@@ -2046,7 +2072,13 @@ export function ManagerThreadTab({
     }
 
     if (row.kind === CHAT_ROW.QUIET) {
-      return <AskEvents quiet={row.quiet} agentName={agentName(agent, control.models)} />;
+      return (
+        <AskQuietMessage
+          quiet={row.quiet}
+          avatar={<ChatFace face={doors.manager.face} />}
+          name={<ManagerName manager={doors.manager} />}
+        />
+      );
     }
 
     return row.key === newKey ? (

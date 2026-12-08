@@ -11,6 +11,7 @@ import {
 } from "@repo/host/kept-sqlite";
 import { KEEPS_EVERY_KIND, KEPT_KINDS } from "@repo/host/local-database";
 import { nodeSqlitePrimitives } from "@repo/host/node";
+import { INBOX_SWITCHED } from "@repo/host/sync-switches";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type KeptAnswer, type KeptLoad, type QueuedEntry, syncedCollection } from "@repo/sync";
 import { createLiveQueryCollection } from "@tanstack/db";
@@ -178,27 +179,34 @@ it.effect("deletes the account's store, its waiting writes and its drafts at a s
 
 const KEPT_TURN = { name: "turn", version: 1 };
 
+const KEPT_WITH_INBOX = new Set([KEPT_TURN.name, ...INBOX_SWITCHED.keys()]);
+
 interface Turn {
   readonly id: string;
   readonly text: string;
 }
 
-const diskIn = (directory: string): CollectionsDisk => ({
-  root: async () => ({
-    getDirectoryHandle: async (name) => {
-      const folder = join(directory, name);
-      await readdir(folder).catch(() => {
-        throw new DOMException(name, "NotFoundError");
-      });
+const folderIn = (folder: string) => ({
+  keys: async function* () {
+    yield* await readdir(folder);
+  },
+  removeEntry: (entry: string, options: { readonly recursive: boolean }) =>
+    rm(join(folder, entry), options).catch((failure: NodeJS.ErrnoException) => {
+      throw failure.code === "ENOENT" ? new DOMException(entry, "NotFoundError") : failure;
+    }),
+  getDirectoryHandle: (name: string) => directoryIn(join(folder, name)),
+});
 
-      return {
-        keys: async function* () {
-          yield* await readdir(folder);
-        },
-        removeEntry: (entry, options) => rm(join(folder, entry), options),
-      };
-    },
-  }),
+const directoryIn = async (folder: string) => {
+  await readdir(folder).catch(() => {
+    throw new DOMException(folder, "NotFoundError");
+  });
+
+  return folderIn(folder);
+};
+
+const diskIn = (directory: string): CollectionsDisk => ({
+  root: async () => ({ getDirectoryHandle: (name) => directoryIn(join(directory, name)) }),
   open: async (path) => {
     const file = join(directory, path);
     await mkdir(dirname(file), { recursive: true });
@@ -320,7 +328,7 @@ it.effect(
     Effect.gen(function* () {
       const { items, memory } = memoryOf();
       const disk = earlyDisk(rawDiskIn(yield* temporaryDirectoryScoped("web-kept-")), memory, FREE);
-      const store = webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk });
+      const store = webLocalStore({ ...browser(), kept: KEPT_WITH_INBOX, disk });
       yield* keptTurns(store, ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
       yield* keptSaying(store, ACCOUNT, true);
 
@@ -381,7 +389,7 @@ it.effect(
         words: () => new Promise(() => undefined),
       };
 
-      const store = webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk });
+      const store = webLocalStore({ ...browser(), kept: KEPT_WITH_INBOX, disk });
       const saying = yield* Effect.forkChild(keptSaying(store, ACCOUNT, true));
 
       yield* Deferred.await(opened);
@@ -400,7 +408,7 @@ it.effect(
 it.effect("keeps another account's kept rows on disk while a tab of it still holds its store", () =>
   Effect.gen(function* () {
     const disk = diskIn(yield* temporaryDirectoryScoped("web-kept-"));
-    const tab = { ...browser(), kept: new Set([KEPT_TURN.name]), disk };
+    const tab = { ...browser(), kept: KEPT_WITH_INBOX, disk };
     yield* keptTurns(webLocalStore(tab), ACCOUNT, [{ id: "turn-1", text: "Ship it" }]);
 
     const held = yield* Scope.make();
@@ -648,7 +656,7 @@ it.effect(
         open: () => Promise.reject(workerFailed),
       };
 
-      const store = webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk });
+      const store = webLocalStore({ ...browser(), kept: KEPT_WITH_INBOX, disk });
 
       const collections = yield* Effect.scoped(
         Effect.flatMap(store.open(ACCOUNT, KEEPS_EVERY_KIND), (opened) => opened.collections),
@@ -704,7 +712,7 @@ it.effect(
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("web-kept-");
       const { items, memory } = memoryOf();
-      const kept = new Set([KEPT_TURN.name]);
+      const kept = KEPT_WITH_INBOX;
 
       const lee = webLocalStore({
         ...browser(),
@@ -743,14 +751,14 @@ it.effect(
             "vespin-collections/user-lee/collections.sqlite",
             "vespin-collections/user-lee/words.sqlite",
           ],
-          remembered: [ACCOUNT],
+          remembered: [ACCOUNT, ACCOUNT],
         },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
 const keptBy = (disk: CollectionsDisk) =>
-  keptTurns(webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk }), ACCOUNT, [
+  keptTurns(webLocalStore({ ...browser(), kept: KEPT_WITH_INBOX, disk }), ACCOUNT, [
     { id: "turn-1", text: "Ship it" },
   ]);
 
@@ -770,6 +778,46 @@ it.effect(
       assert.deepEqual(
         { rows, opened: opened.toSorted() },
         { rows: ["turn-1"], opened: DANA_PATHS },
+      );
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+const KEEPS_NO_INBOX = (name: string) => !INBOX_SWITCHED.has(name);
+
+it.effect(
+  "deletes the words store once the Inbox kinds are no longer kept, and opens it no more early",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("web-kept-");
+      const { memory } = memoryOf();
+
+      const store = (watch?: RawWatch) =>
+        webLocalStore({
+          ...browser(),
+          kept: KEPT_WITH_INBOX,
+          disk: earlyDisk(rawDiskIn(directory, watch), memory, FREE),
+        });
+
+      yield* keptSaying(store(), ACCOUNT, true);
+      yield* Effect.scoped(
+        Effect.flatMap(store().open(ACCOUNT, KEEPS_NO_INBOX), (opened) => opened.collections),
+      );
+
+      const afterSwitchOff = yield* Effect.promise(() =>
+        readdir(join(directory, "vespin-collections", ACCOUNT)),
+      );
+
+      const opened: string[] = [];
+      yield* Effect.scoped(
+        Effect.flatMap(
+          store({ opened: (path) => void opened.push(path) }).open(ACCOUNT, KEEPS_NO_INBOX),
+          (each) => each.collections,
+        ),
+      );
+
+      assert.deepEqual(
+        { afterSwitchOff: afterSwitchOff.filter((file) => file.startsWith("words")), opened },
+        { afterSwitchOff: [], opened: [DANA_PATHS[0]] },
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );

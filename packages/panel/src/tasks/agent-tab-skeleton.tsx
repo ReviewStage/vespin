@@ -1,6 +1,14 @@
 import { BOOT_WORDS } from "@repo/features/agent-boot-words";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import { readingWords } from "@repo/features/words";
-import { ChannelMessage, ComposerFoot, SKELETON_KIND, Skeleton, SkeletonRegion } from "@repo/ui";
+import {
+  ChannelMessage,
+  ComposerFoot,
+  PlaceholderScope,
+  SKELETON_KIND,
+  Skeleton,
+  SkeletonRegion,
+} from "@repo/ui";
 import { ConversationLead } from "@repo/ui/conversation";
 import { PromptInputCard } from "../ai-elements/prompt-input.js";
 import { BUTTON, ComposerCard, PLACEHOLDER } from "./agent-composer.js";
@@ -9,6 +17,10 @@ import { ATTACH_FILES, AttachFilesButton } from "./attach-files-button.js";
 import { ComposerFieldRoom, ComposerPlaceholder, UnloadedComposerField } from "./composer-field.js";
 import { ComposerActions, ComposerAttach } from "./message-box.js";
 import { WorkingLine } from "./working-time.js";
+
+const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
+
+const CHAT_SURFACES = [SURFACE_KIND.CHAT] as const;
 
 interface ChannelMessageSkeletonLines {
   readonly name?: string;
@@ -131,11 +143,13 @@ export function AgentTabSkeleton({
   const log = chat ? <ManagerChatSkeleton label={label} /> : <StartingLog />;
 
   return (
-    <AgentTabFrame>
-      {log}
-      <AgentTabFoot>
-        <ComposerSkeleton />
-      </AgentTabFoot>
-    </AgentTabFrame>
+    <PlaceholderScope surfaces={chat ? CHAT_SURFACES : TRANSCRIPT_SURFACES}>
+      <AgentTabFrame>
+        {log}
+        <AgentTabFoot>
+          <ComposerSkeleton />
+        </AgentTabFoot>
+      </AgentTabFrame>
+    </PlaceholderScope>
   );
 }

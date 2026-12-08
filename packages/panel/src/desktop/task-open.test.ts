@@ -13,6 +13,7 @@ import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { IDLE_TASKS_VIEW, TASKS_READ, type TasksView } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { RUN_PROFILE } from "@repo/host/app-state";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { agentTab, pageTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
@@ -27,6 +28,7 @@ import { useWindowPlace } from "../places/routed-places.js";
 import { SHELL_ROOM } from "../shell-room.js";
 import { useTaskRoute } from "../task-route.js";
 import { MAIN_TAB } from "../tasks/task-tab-model.js";
+import { loadTasksFixture } from "../tasks/tasks-fixture-loader.js";
 import { type SidePanelControl, useSidePanel } from "../tasks/use-side-panel.js";
 import { NO_LOOKS } from "../tasks/use-task-looks.js";
 import { type TasksControl, useTasksTab } from "../tasks/use-tasks-tab.js";
@@ -204,7 +206,11 @@ const LISTED = {
   tasks: [{ ...ROW, id: "alerts", workspaceId: ACME.id, name: "Alerts" }],
 };
 
-function mountTab(listed: TasksView = LISTED) {
+const BILLING_EXPORT = "1a7b3d5f-9c2e-4f40-8b68-2d3e4f5a6b71";
+
+const IDLE_RUN = { fixtureMode: false, profile: "idle" };
+
+function mountTab(listed: TasksView = LISTED, run = IDLE_RUN) {
   let control: TasksControl | undefined;
   let inbox: InboxRoute | undefined;
   let tasks = listed;
@@ -215,7 +221,7 @@ function mountTab(listed: TasksView = LISTED) {
 
     control = useTasksTab({
       tasks,
-      run: { fixtureMode: false, profile: "idle" },
+      run,
       signedIn: true,
       account: "dev@example.com",
       shown: true,
@@ -531,4 +537,18 @@ test("a page beside the task that its own task no longer lists leaves no tab hol
   await settle();
 
   assert.equal(sidePanel?.open, false);
+});
+
+test("a press on a row a staged fixture cannot open stays where it is, rather than opening the fixture's open task", async () => {
+  await loadTasksFixture();
+  handState({}, { tasks: LISTED });
+  fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.TASKS_SELECT]: () => Promise.resolve(true) });
+
+  const tab = mountTab(LISTED, { fixtureMode: true, profile: RUN_PROFILE.TASKS });
+  await settle();
+  const before = tab.router.addresses();
+  act(() => tab.control().onSelect(BILLING_EXPORT));
+  await settle();
+
+  assert.deepEqual(tab.router.addresses(), before);
 });

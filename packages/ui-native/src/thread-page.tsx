@@ -38,8 +38,8 @@ import {
   scrollTargetLayout,
   strikethrough,
 } from "@expo/ui/swift-ui/modifiers";
+import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { LinkStanding } from "@repo/features/link-standing-model";
-import { SETTLED_DID, type SettledSaid } from "@repo/features/manager-chat-ask";
 import { repliesWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";

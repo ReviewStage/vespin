@@ -45,6 +45,7 @@ export const inboxItem = pgTable(
     memberWroteLast: boolean("member_wrote_last").notNull().default(false),
     settledAt: timestamptz("settled_at"),
     updatedAt: timestamptz("updated_at").notNull(),
+    touched: integer("touched").notNull().default(0),
     readThrough: timestamptz("read_through"),
     openAskMessageId: uuid("open_ask_message_id").references((): AnyPgColumn => inboxMessage.id, {
       onDelete: "set null",

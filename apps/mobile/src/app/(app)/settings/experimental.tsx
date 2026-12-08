@@ -3,7 +3,7 @@ import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   selectAppSettingsView,
-  selectExperiment,
+  selectExperimentSwitch,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import { CLIENT_GAP, type ClientGap, iosExperimentGap } from "@repo/host/contract";
@@ -105,7 +105,8 @@ function WorkspaceExperimentRow({
 function AccountExperimentRow({ entry }: { readonly entry: AccountExperimentEntry }) {
   const acts = useHostActs();
   const write = useWrite();
-  const on = useQuery({ ...appStateQuery, select: selectExperiment(entry.key) }).data === true;
+  const select = selectExperimentSwitch(entry.key);
+  const on = useQuery({ ...appStateQuery, select }).data === true;
   const [round, setRound] = useState(0);
   const link = useFeedbackLink(entry);
 

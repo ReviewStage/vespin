@@ -7,7 +7,11 @@ import { installActPort, installAppBridge } from "@repo/panel/app-bridge";
 import { installAppPlatform } from "@repo/panel/app-platform";
 import { installShownFailureReporter } from "@repo/panel/failure-report";
 import { PanelRoot } from "@repo/panel/panel-root";
-import { createPanelRouter, PanelRouterProvider } from "@repo/panel/panel-router";
+import {
+  createPanelRouter,
+  loadRouteChunksAt,
+  PanelRouterProvider,
+} from "@repo/panel/panel-router";
 import {
   endWindowSpanOnFirstDraw,
   installPanelSpanRecorder,
@@ -106,6 +110,8 @@ export async function mountWebApp(
 ): Promise<WebApp | undefined> {
   const loadedAt = location.href;
   const tabHistory = createBrowserHistory();
+  const router = createPanelRouter(tabHistory, queryClient);
+  void loadRouteChunksAt(router, tabHistory.location.pathname);
   const loadedFresh = browserLoadedFresh(tabHistory.location);
   const linkPlatform = options.linkPlatform ?? browserLinkPlatform();
   const sentry = startWebSentry(options.sentry ?? webSentryBuild());
@@ -169,7 +175,6 @@ export async function mountWebApp(
 
   liftBootFrame(rootElement);
   endWindowSpanOnFirstDraw(rootElement, PANEL_SPAN.WINDOW_FIRST_PAINT);
-  const router = createPanelRouter(tabHistory, queryClient);
   const root = createRoot(rootElement, { onCaughtError: reportCaught });
   root.render(
     <PanelRoot failure={TAB_FAILED} onReload={reloadTab} taskList={taskList}>

@@ -1,4 +1,4 @@
-import type { Experiment } from "@repo/settings";
+import { type Experiment, experimentFlags } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { Effect, Semaphore } from "effect";
@@ -48,7 +48,10 @@ export function experimentWriter(input: {
           }
 
           sent += 1;
-          const answer = yield* client.writeExperiments({ [experiment]: on });
+
+          const answer = yield* client.writeExperiments(
+            Object.fromEntries(experimentFlags(experiment).map((flag) => [flag, on])),
+          );
 
           if (!answer) return yield* refused(EXPERIMENT_UNANSWERED);
           yield* store.cacheExperiments(accountEmail, answer.experiments);

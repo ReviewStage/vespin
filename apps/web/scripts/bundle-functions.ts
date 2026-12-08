@@ -135,7 +135,9 @@ if (localOnly.length > 0) {
 
 execFileSync(
   join(WEB, "..", "..", "scripts", "assert-production-bundles.sh"),
-  Object.keys(metafile.outputs).map((output) => join(WEB, output)),
+  Object.keys(metafile.outputs)
+    .filter((output) => !output.endsWith(".map"))
+    .map((output) => join(WEB, output)),
   { stdio: "inherit" },
 );
 

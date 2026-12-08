@@ -274,7 +274,7 @@ it.layer(getTestDB())("the integrations an account is offered", (it) => {
   );
 
   it.effect(
-    "a sign-in one member began reaches the provider and completes only in that member's own signed-in browser",
+    "a sign-in one member began reaches the provider and completes only in that member's own signed-in browser, and a browser signed in as anyone else is asked to sign in",
     () =>
       Effect.gen(function* () {
         const group = yield* standing(SLACK_CONNECTOR);
@@ -288,11 +288,10 @@ it.layer(getTestDB())("the integrations an account is offered", (it) => {
         const callback = `${HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS_CONNECTED}?state=${state}`;
         const refused = integrationLandingPath(SLACK, INTEGRATION_LANDING_STATUS.EXPIRED);
 
-        assert.equal(
-          yield* group.redirect(begin, {}),
-          `/sign-in?${new URLSearchParams({ return: begin })}`,
-        );
-        assert.equal(yield* group.redirect(begin, { cookieOf: other }), refused);
+        const signIn = `/sign-in?${new URLSearchParams({ return: begin })}`;
+
+        assert.equal(yield* group.redirect(begin, {}), signIn);
+        assert.equal(yield* group.redirect(begin, { cookieOf: other }), signIn);
         assert.equal(yield* group.redirect(callback, {}), refused);
         assert.equal(yield* group.redirect(callback, { cookieOf: other }), refused);
 

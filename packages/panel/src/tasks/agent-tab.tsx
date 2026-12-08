@@ -175,6 +175,7 @@ import {
   MovedLine,
   NewSessionLine,
   OneLine,
+  PlaceholderScope,
   STATUS_TONE,
   SUBJECT_FIT,
   SubjectLine,
@@ -411,6 +412,8 @@ import { usePlainLinkNames } from "./use-link-standing.js";
 import { CallEnds, CallStarts, VoiceLineRow } from "./voice-call-rows.js";
 import { type CutBody, useWholePart, useWholePartDoor, WholePartsProvider } from "./whole-parts.js";
 import { WorkedFor, WorkingLine } from "./working-time.js";
+
+const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
 
 interface TranscriptLead {
   label: string;
@@ -3401,6 +3404,14 @@ type AgentTabProps = AgentTabDoors &
   );
 
 export function AgentTab(props: AgentTabProps): React.JSX.Element {
+  return (
+    <PlaceholderScope surfaces={TRANSCRIPT_SURFACES}>
+      <AgentTabScoped {...props} />
+    </PlaceholderScope>
+  );
+}
+
+function AgentTabScoped(props: AgentTabProps): React.JSX.Element {
   const { agent, control, shown, onHeld, agentId: _agentId, ...rest } = props;
   const agentId = props.agentId === undefined ? props.agent.id : props.agentId;
 

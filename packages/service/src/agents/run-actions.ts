@@ -14,7 +14,6 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { agentSandboxName } from "./agent-sandbox-open.js";
-import { workspaceEnvironmentOf } from "./coder-host/runner-sessions.js";
 import { recordedTerminalEnded, recordedTerminalOpened } from "./sandbox-use.js";
 import { AgentSandbox } from "./terminal/agent-sandbox.js";
 import {
@@ -24,6 +23,7 @@ import {
   shellRefusal,
   startedWaking,
 } from "./terminal/sandbox-reach.js";
+import { workspaceEnvironmentOf } from "./workspace-environment.js";
 
 interface RunActionAgent {
   readonly machine?: string | undefined;

@@ -428,6 +428,8 @@ export {
 
 export { PillField, type PillFieldHandle } from "./pill-field.js";
 
+export { PlaceholderScope } from "./placeholder-scope.js";
+
 export { ProblemLine } from "./problem-line.js";
 
 export {

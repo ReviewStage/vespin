@@ -9,7 +9,6 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
   SURFACE_OPEN_ATTRIBUTE,
-  SURFACE_PLACEHOLDER,
   SURFACE_PLATFORM,
   SURFACE_SOURCE,
 } from "@repo/features/surface-open";
@@ -156,7 +155,7 @@ test.each([
     shownFirst: false,
     onPage: false,
     drawn: KEPT,
-    recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE }],
+    recorded: [{ source: SURFACE_SOURCE.LOCAL }],
   },
   {
     applied: true,
@@ -164,7 +163,7 @@ test.each([
     shownFirst: true,
     onPage: false,
     drawn: KEPT,
-    recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.BLANK }],
+    recorded: [{ source: SURFACE_SOURCE.LOCAL }],
   },
   {
     applied: true,
@@ -188,7 +187,7 @@ test.each([
     shownFirst: false,
     onPage: false,
     drawn: ANSWERED,
-    recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE }],
+    recorded: [{ source: SURFACE_SOURCE.LOCAL }],
   },
   {
     applied: true,
@@ -218,7 +217,6 @@ test.each([
 
         return {
           source: each?.[SURFACE_OPEN_ATTRIBUTE.SOURCE],
-          placeholder: each?.[SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER],
         };
       }),
       recorded,

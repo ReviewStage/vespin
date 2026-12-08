@@ -39,6 +39,7 @@ import {
   syncIdOf,
   type TxWait,
 } from "./live-follow.js";
+import type { InboxAnswerer, InboxAnswers, InboxRowsCollection } from "./outbox-landed.js";
 
 const KEPT_HOLDERS = 250;
 
@@ -63,6 +64,7 @@ export interface AccountItemsDependencies {
   readonly inboxKeeping?: () => InboxKeeping;
   readonly keptWords?: KeptWords;
   readonly carried?: (ids: readonly string[]) => void;
+  readonly answers?: Pick<InboxAnswers, "told" | "cleared">;
 }
 
 export type AccountItemsPart = keyof typeof INBOX_ITEMS_READ.parts;
@@ -205,6 +207,12 @@ function heldOfKept(items: readonly InboxItem[], kept: KeptInbox): Map<string, H
 
 const NO_ITEMS: AppInboxItems = { [INBOX_SCOPE_KIND.TASK]: {} };
 
+function listsItem(items: AppInboxItems, itemId: string): boolean {
+  return [items[INBOX_SCOPE_KIND.TASK], items.agents ?? {}].some((lists) =>
+    Object.values(lists).some((listed) => listed.some((item) => item.id === itemId)),
+  );
+}
+
 function holderOf({ item, taskId }: HeldItem): { readonly agents: boolean; readonly id: string } {
   return taskId === null ? { agents: true, id: item.agentId } : { agents: false, id: taskId };
 }
@@ -303,18 +311,68 @@ export function followAccountItems(
   const sealed = (sync: string | undefined, page?: string) =>
     Effect.suspend(() => dependencies.seal(userId, readWhole ? "" : sync, page));
 
+  const toldInto =
+    (
+      into: () => InboxRowsCollection | undefined,
+      told: (read: AppInboxRead) => Effect.Effect<void>,
+      recorded: (collection: InboxRowsCollection) => void,
+    ) =>
+    (read: AppInboxRead) =>
+      Effect.andThen(
+        told(read),
+        Effect.sync(() => {
+          const collection = into();
+
+          if (
+            collection !== undefined &&
+            read.rows !== undefined &&
+            read.kept !== true &&
+            read.failed !== true
+          ) {
+            recorded(collection);
+          }
+        }),
+      );
+
+  const itemsInto = () => dependencies.pool.standing(INBOX_ITEM)?.collection;
+
+  const threadsInto = () => dependencies.pool.standing(INBOX_THREAD)?.collection;
+
   const attempt = Effect.scoped(
     Effect.gen(function* () {
       let wait: TxWait | undefined;
       let held: Held | undefined;
       let told = NO_ITEMS;
       let drawnFromStore = false;
+      let published = NO_ITEMS;
+
+      const toldAndMoved = (read: AppInboxRead) =>
+        Effect.andThen(
+          tell(read),
+          Effect.sync(() => {
+            published = read.rows ?? published;
+            dependencies.accountWide.moved();
+          }),
+        );
+
+      const answerer: InboxAnswerer = Symbol("inbox attempt");
+
+      const recorded = (collection: InboxRowsCollection) =>
+        dependencies.answers?.told(userId, collection, answerer);
+
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => dependencies.answers?.cleared(userId, answerer)),
+      );
 
       const toldNow = Effect.suspend(() => {
         if (held === undefined) return Effect.void;
         answered = true;
 
-        return tell({
+        return toldInto(
+          itemsInto,
+          toldAndMoved,
+          recorded,
+        )({
           rows: told,
           ...(drawnFromStore ? { kept: true } : undefined),
           ...(keptHolders.length === 0 ? undefined : { keptHolders }),
@@ -342,7 +400,10 @@ export function followAccountItems(
           owns: true,
         });
 
-        yield* dependencies.accountWide.stand(() => wait);
+        yield* dependencies.accountWide.stand({
+          wait: () => wait,
+          lists: (itemId) => threads.row(itemId) !== undefined,
+        });
 
         const messages = dependencies.pool.stand(INBOX_MESSAGE, {
           kept: ephemeral(NOT_KEPT.KIND),
@@ -374,7 +435,7 @@ export function followAccountItems(
             Effect.suspend(() => {
               answered = true;
 
-              return tell(told);
+              return toldInto(threadsInto, toldAndMoved, recorded)(told);
             }),
         });
 
@@ -397,7 +458,10 @@ export function followAccountItems(
         },
       );
 
-      yield* dependencies.accountWide.stand(() => wait);
+      yield* dependencies.accountWide.stand({
+        wait: () => wait,
+        lists: (itemId) => listsItem(published, itemId),
+      });
 
       const toldRow = (id: string) => {
         const row = items.row(id);

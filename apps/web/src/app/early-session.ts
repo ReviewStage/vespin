@@ -6,7 +6,12 @@ const EARLY_SESSION = {
 
 const SESSION_URL = new URL(EARLY_SESSION.PATH, location.origin).href;
 
-let held: Promise<Response> | undefined;
+interface HeldSession {
+  readonly answer: Promise<Response>;
+  readonly controller: AbortController;
+}
+
+let held: HeldSession | undefined;
 
 function fixtureAsked(): boolean {
   return (
@@ -14,50 +19,45 @@ function fixtureAsked(): boolean {
   );
 }
 
-function sessionAskedEarly(): void {
-  if (fixtureAsked()) return;
-  const asked = fetch(SESSION_URL, { credentials: "same-origin" });
-  asked.catch(() => undefined);
-  held = asked;
-  setTimeout(() => {
-    if (held === asked) held = undefined;
-  }, EARLY_SESSION.HELD_MS);
-}
-
 function takenSession(input: RequestInfo | URL, init: RequestInit | undefined) {
   const taken = held;
   const method = (init?.method ?? "GET").toUpperCase();
+  const asked = method === "GET" && String(input) === SESSION_URL && !init?.signal?.aborted;
 
-  if (taken === undefined || method !== "GET" || String(input) !== SESSION_URL) return undefined;
+  if (taken === undefined || !asked) return undefined;
   held = undefined;
 
   return taken;
 }
 
-function abortedWith(signal: AbortSignal | null | undefined, answer: Promise<Response>) {
-  if (!signal) return answer;
+function abortWhen(signal: AbortSignal | null | undefined, taken: HeldSession): void {
+  signal?.addEventListener("abort", () => taken.controller.abort(signal.reason), { once: true });
+}
 
-  return new Promise<Response>((resolve, reject) => {
-    if (signal.aborted) {
-      reject(signal.reason);
+export function askSessionEarly(): void {
+  if (fixtureAsked()) return;
 
-      return;
-    }
+  const controller = new AbortController();
 
-    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-    answer.then(resolve, reject);
-  });
+  const asked: HeldSession = {
+    answer: fetch(SESSION_URL, { credentials: "same-origin", signal: controller.signal }),
+    controller,
+  };
+
+  asked.answer.catch(() => undefined);
+  held = asked;
+  setTimeout(() => {
+    if (held !== asked) return;
+    held = undefined;
+    asked.controller.abort();
+  }, EARLY_SESSION.HELD_MS);
 }
 
 export const fetchTakingEarlySession: typeof fetch = (input, init) => {
   const taken = takenSession(input, init);
 
   if (taken === undefined) return fetch(input, init);
+  abortWhen(init?.signal, taken);
 
-  return abortedWith(
-    init?.signal,
-    taken.catch(() => fetch(input, init)),
-  );
+  return taken.answer.catch(() => fetch(input, init));
 };
-
-sessionAskedEarly();

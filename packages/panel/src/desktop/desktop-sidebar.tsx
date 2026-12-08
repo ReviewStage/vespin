@@ -6,6 +6,7 @@ import { LINK_DESTINATION, type LinkDestination, linkOf } from "@repo/features/l
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { OTHER_AGENTS_FOLD } from "@repo/features/sidebar-agents-model";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import {
   type DrawnSection,
   placeMemberWrites,
@@ -32,6 +33,7 @@ import {
   NoteLine,
   opensMenu,
   PanePin,
+  PlaceholderScope,
   RESIZE_EDGE_SIDE,
   ResizeEdge,
   type ResizeEdgeHandle,
@@ -145,6 +147,8 @@ import { useSidebarOpenSpan } from "./use-sidebar-open-span.js";
 import { WorkspaceSwitcher, WorkspaceSwitcherSkeleton } from "./workspace-switcher.js";
 
 const WORK_RESERVE = 360;
+
+const SIDEBAR_SURFACES = [SURFACE_KIND.SIDEBAR] as const;
 
 const RUNNING_NOUN = "running";
 
@@ -687,7 +691,6 @@ function SidebarColumn({
     subject: tasks.signedIn ? tasks.me : undefined,
     shown: overlay.inSight,
     standing: tasks.listStanding,
-    kept: tasks.listKept,
     rows: walked.length,
   });
 
@@ -988,17 +991,19 @@ export const DesktopSidebar = memo(function DesktopSidebar({
   const tabChange = useSteadyDoor(onTabChange);
 
   return (
-    <LinkWorkspaceProvider value={workspace?.slug ?? workspace?.id}>
-      <MemberDirectory workspace={workspace} readerId={tasks.me}>
-        <SidebarOpenProvider tasks={tasks} watched={watched}>
-          <HeldSidebarColumn
-            {...column}
-            tasks={held}
-            placeStands={tasks.taskPlaceStands}
-            onTabChange={tabChange}
-          />
-        </SidebarOpenProvider>
-      </MemberDirectory>
-    </LinkWorkspaceProvider>
+    <PlaceholderScope surfaces={SIDEBAR_SURFACES}>
+      <LinkWorkspaceProvider value={workspace?.slug ?? workspace?.id}>
+        <MemberDirectory workspace={workspace} readerId={tasks.me}>
+          <SidebarOpenProvider tasks={tasks} watched={watched}>
+            <HeldSidebarColumn
+              {...column}
+              tasks={held}
+              placeStands={tasks.taskPlaceStands}
+              onTabChange={tabChange}
+            />
+          </SidebarOpenProvider>
+        </MemberDirectory>
+      </LinkWorkspaceProvider>
+    </PlaceholderScope>
   );
 });
