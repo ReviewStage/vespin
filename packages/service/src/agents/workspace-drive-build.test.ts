@@ -441,6 +441,39 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
   );
 
   it.effect(
+    "a build whose builder cannot be read as it closes with repositories landed fails, keeping the builder to seal on its retry",
+    () =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const workspaceId = yield* openConnectedWorkspace(installation);
+        const closing = { now: false };
+
+        const sandbox = memorySandbox({
+          refuse: (call) =>
+            closing.now && call === MEMORY_CALL.GET
+              ? { status: 503, message: "the provider is unavailable" }
+              : undefined,
+        });
+
+        const services = Layer.mergeAll(sandbox.layer, githubReaching([installation]).layer, IMAGE);
+        const builder = yield* builderOpened(workspaceId, services);
+        closing.now = true;
+
+        const closed = yield* driveBuildClosed(workspaceId, { builder, landed: [RELAY] }).pipe(
+          Effect.provide(services),
+          Effect.exit,
+        );
+
+        assert.deepEqual(
+          Option.map(Exit.findErrorOption(closed), (failure) => failure._tag),
+          Option.some("SandboxUnavailable"),
+        );
+        assert.equal(sandbox.state.sandboxes.has(builder.name), true);
+        assert.ok(Option.isNone(yield* workspaceSeedOf(workspaceId, PRODUCTION_HOME)));
+      }),
+  );
+
+  it.effect(
     "waits while the provider's base snapshot builds, and fails once told not to wait",
     () =>
       Effect.gen(function* () {
