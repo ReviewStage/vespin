@@ -1,0 +1,4 @@
+[review_agent]
+comments_location_policy = "both"
+inline_comments_severity_threshold = 2
+enable_review_md = true
