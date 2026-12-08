@@ -2,10 +2,16 @@ import { HOSTED_SERVICE_PATH } from "@repo/features";
 import { GATE_STEP, type GateStep } from "@repo/host";
 import { followStream, type OpenedStream } from "@repo/host/follow-stream";
 import { budgetedScheduler } from "@repo/runtime/effect";
-import { Effect, Fiber, Layer, ManagedRuntime, Scheduler } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime, Scheduler } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
-import { LAUNCH_PHASE, type LaunchPhase, noteLaunchPhase } from "../launch-phases.js";
+import {
+  hearLaunchPhases,
+  LAUNCH_PHASE,
+  type LaunchPhase,
+  launchPhaseNoted,
+  noteLaunchPhase,
+} from "../launch-phases.js";
 import {
   composeMobile,
   type MobileHost,
@@ -15,7 +21,7 @@ import {
 
 export type MobileHostStartOptions = Omit<
   MobileHostOptions,
-  "httpClient" | "fork" | "watchServiceCalls" | "watchGate"
+  "httpClient" | "fork" | "watchServiceCalls" | "watchGate" | "firstDrawn"
 > & {
   readonly httpClient?: Layer.Layer<HttpClient.HttpClient>;
   readonly errorReporting?: Layer.Layer<never>;
@@ -67,12 +73,34 @@ function notingGateStep(step: GateStep): void {
   if (phase !== undefined) noteLaunchPhase(phase);
 }
 
+interface LaunchDrawn {
+  readonly drawn: Effect.Effect<void>;
+  readonly stop: () => void;
+}
+
+function launchDrawn(): LaunchDrawn {
+  const drawn = Deferred.makeUnsafe<void>();
+  let stop = (): void => {};
+
+  const settle = (): void => {
+    if (!launchPhaseNoted(LAUNCH_PHASE.FIRST_FRAME)) return;
+    Deferred.doneUnsafe(drawn, Exit.void);
+    stop();
+  };
+
+  stop = hearLaunchPhases(settle);
+  settle();
+
+  return { drawn: Deferred.await(drawn), stop: () => stop() };
+}
+
 export async function startMobileHost(
   options: MobileHostStartOptions,
 ): Promise<StandingMobileHost> {
   const { errorReporting, httpClient: given, ...launch } = options;
   const httpClient = given ?? FetchHttpClient.layer;
   let runtime: ManagedRuntime.ManagedRuntime<MobileHostTag, unknown>;
+  const firstDrawn = launchDrawn();
 
   const fork = (effect: Effect.Effect<void>): void => {
     runtime.runFork(Effect.withErrorReporting(effect, { defectsOnly: true }));
@@ -85,6 +113,7 @@ export async function startMobileHost(
         httpClient,
         watchServiceCalls: notingInboxRead,
         watchGate: notingGateStep,
+        firstDrawn: firstDrawn.drawn,
         fork,
       }),
       [errorReporting ?? Layer.empty, Layer.succeed(Scheduler.Scheduler, budgetedScheduler())],
@@ -108,9 +137,14 @@ export async function startMobileHost(
       acts: host.acts,
       inboxRows: host.inboxRows,
       follow,
-      close: () => runtime.dispose(),
+      close: () => {
+        firstDrawn.stop();
+
+        return runtime.dispose();
+      },
     };
   } catch (error) {
+    firstDrawn.stop();
     await runtime.dispose();
     throw error;
   }
