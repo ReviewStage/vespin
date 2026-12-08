@@ -146,6 +146,8 @@ export interface TranscriptFollowDependencies<Key = TranscriptKey> {
     cursor?: string,
   ) => Effect.Effect<AgentTranscriptLiveAnswer | Failed>;
   readonly accountId: () => string | undefined;
+  readonly landed?: (key: Key, messages: readonly AgentTranscriptMessage[]) => Effect.Effect<void>;
+  readonly refused?: (key: Key) => Effect.Effect<void>;
 }
 
 export type TranscriptFollows<Key = TranscriptKey> = RcMap.RcMap<Key, Standing, SealUnanswered>;
@@ -277,7 +279,12 @@ export function transcriptFollows<Key = TranscriptKey>(
 
         const first = yield* sealedOf(seal);
 
-        if (Option.isNone(first)) return { kind: LIVE_STATE.REFUSED } as const;
+        if (Option.isNone(first)) {
+          if (userId !== undefined) yield* dependencies.refused?.(key) ?? Effect.void;
+
+          return { kind: LIVE_STATE.REFUSED } as const;
+        }
+
         const state = yield* SubscriptionRef.make<TranscriptState>({ kind: LIVE_STATE.WAITING });
         const windowMessagesOf = keptWindowMessages();
         yield* Effect.forkScoped(
@@ -293,12 +300,18 @@ export function transcriptFollows<Key = TranscriptKey>(
               AGENT_TRANSCRIPT_READ.rows,
               joinedWindowRows,
             ),
-            (decoded) =>
-              SubscriptionRef.set(state, {
-                kind: LIVE_STATE.STANDING,
-                digest: digestOf(decoded),
-                drawn: drawnOf(decoded, windowMessagesOf),
-              }),
+            (decoded) => {
+              const drawn = drawnOf(decoded, windowMessagesOf);
+
+              return Effect.andThen(
+                SubscriptionRef.set(state, {
+                  kind: LIVE_STATE.STANDING,
+                  digest: digestOf(decoded),
+                  drawn,
+                }),
+                dependencies.landed?.(key, drawn.messages) ?? Effect.void,
+              );
+            },
           ).pipe(
             Effect.catch((broken) =>
               SubscriptionRef.set(state, {

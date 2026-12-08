@@ -341,6 +341,7 @@ import {
   transcriptFollows,
   windowsPage,
 } from "./transcript-follow.js";
+import type { TurnsPool } from "./turns-pool.js";
 import { sentUntilAnswered } from "./unanswered-resend.js";
 import type { WindowFocus } from "./window-focus.js";
 
@@ -461,6 +462,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   pool: EntityPool;
   messagesOn?: () => boolean;
+  turns?: TurnsPool;
+  turnsOn?: () => boolean;
   agentListed?: (
     agentId: string,
   ) => (AgentSummary & { readonly workspaceId?: string | undefined }) | undefined;
@@ -625,6 +628,14 @@ export function composeAgents(
           ),
         ),
       accountId: dependencies.accountId,
+      landed: (key, messages) =>
+        dependencies.turnsOn?.() === true
+          ? (dependencies.turns?.landed(key, messages) ?? Effect.void)
+          : Effect.void,
+      refused: (key) =>
+        dependencies.turnsOn?.() === true
+          ? (dependencies.turns?.refused(key) ?? Effect.void)
+          : Effect.void,
     });
 
     const gate = gateOf(dependencies);
