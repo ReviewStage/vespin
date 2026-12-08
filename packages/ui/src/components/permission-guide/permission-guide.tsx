@@ -49,7 +49,8 @@ export function PermissionGuide({
       </h1>
       <p className="ui-permission-guide-callout font-sans text-body text-foreground">
         <strong>Drag the icon above into the list in System Settings.</strong> If macOS offers to
-        quit {appName}, choose Later.
+        quit {appName}, choose Later. If {appName} is already listed and on but its row here still
+        says Grant…, select it in System Settings, press −, and drag the icon in again.
       </p>
       <div className="ui-permission-guide-rows">{children}</div>
     </section>
