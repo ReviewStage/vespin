@@ -161,8 +161,10 @@ export function useLiveActivity(signedIn: boolean): void {
   useEffect(() => {
     if (phone === undefined || fixture) return undefined;
     const module = liveActivityModule;
+
     if (launchStubsAuthServer()) {
       module.keepPhone(null);
+
       return undefined;
     }
 
