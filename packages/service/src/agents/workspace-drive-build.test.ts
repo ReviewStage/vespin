@@ -45,6 +45,7 @@ const MONOLITH = "acme/monolith";
 
 const IMAGE = Layer.succeed(AgentImage, {
   reference: Effect.succeed("agent-image:fixture"),
+  hostReference: Effect.succeed("agent-image:fixture"),
   runner: () => Effect.succeed([]),
 });
 

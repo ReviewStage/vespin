@@ -18,6 +18,7 @@ const SESSION = "wrun_fixture";
 
 const FIXTURE_IMAGE = {
   reference: Effect.succeed("agent-image:fixture"),
+  hostReference: Effect.succeed("agent-image:fixture"),
   runner: () => Effect.succeed([]),
 };
 

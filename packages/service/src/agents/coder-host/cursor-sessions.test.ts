@@ -90,6 +90,7 @@ function services(api: ReturnType<typeof runnerSandboxApi>) {
     Layer.succeed(HostedEnvironment, NO_KEYS),
     Layer.succeed(AgentImage, {
       reference: Effect.succeed("agent-image:fixture"),
+      hostReference: Effect.succeed("agent-image:fixture"),
       runner: () => Effect.succeed([]),
     }),
   );

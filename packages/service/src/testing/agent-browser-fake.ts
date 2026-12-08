@@ -295,6 +295,7 @@ const FAKE_SANDBOX = {
 
 export const FAKE_IMAGE: AgentImageService = {
   reference: Effect.succeed("agent-image:fixture"),
+  hostReference: Effect.succeed("agent-image:fixture"),
   runner: () => Effect.succeed([]),
 };
 

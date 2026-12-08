@@ -165,6 +165,7 @@ function readyingScript(api: ReturnType<typeof runnerSandboxApi>): string {
 
 const FIXTURE_IMAGE = Layer.succeed(AgentImage, {
   reference: Effect.succeed(IMAGE),
+  hostReference: Effect.succeed(IMAGE),
   runner: () => Effect.succeed(RUNNER_FILES),
 });
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -8,6 +9,8 @@ const SDK = "@anthropic-ai/claude-agent-sdk";
 const CURSOR_SDK = "@cursor/sdk";
 const RUNNER = "packages/agent-runner";
 const DOCKERFILE = "apps/web/agent-image/Dockerfile";
+const HOST_IMAGE_PIN = "apps/web/agent-image/host-image.json";
+const HOST_IMAGE_SOURCES = [DOCKERFILE, "apps/web/agent-image/tmux.conf"];
 
 const AGY_BUCKET = "https://storage.googleapis.com/antigravity-public/antigravity-cli/";
 
@@ -54,6 +57,8 @@ interface AgentPins {
   readonly imageArgs: Readonly<Record<string, string>>;
   readonly imageNodeDownloads: readonly NodeDownload[];
   readonly dockerfile: string;
+  readonly hostImageSources: string;
+  readonly pinnedHostImageSources: string;
 }
 
 function pinProblems(pins: AgentPins): readonly string[] {
@@ -121,6 +126,11 @@ function pinProblems(pins: AgentPins): readonly string[] {
       problems.push(`${DOCKERFILE} downloads no ${node.name}: ${node.archive} at ${node.sha256}`);
     }
   }
+  differ(
+    `${HOST_IMAGE_PIN}'s sources against the image's sources: run the Agent image (host) workflow, whose Publish job prints the pin`,
+    pins.pinnedHostImageSources,
+    pins.hostImageSources,
+  );
   return problems;
 }
 
@@ -143,6 +153,12 @@ function nodeDownloads(pins: Record<string, unknown>): NodeDownload[] {
       sha256: text(pin.SHA256, `${name}.SHA256`),
     };
   });
+}
+
+function hostImageSources(root: string): string {
+  const digest = createHash("sha256");
+  for (const file of HOST_IMAGE_SOURCES) digest.update(readFileSync(path.join(root, file)));
+  return digest.digest("hex");
 }
 
 function installedManifest(root: string, workspace: string, name: string): Record<string, unknown> {
@@ -231,6 +247,11 @@ async function readPins(root: string): Promise<AgentPins> {
     imageArgs: dockerfileArgs(dockerfile),
     imageNodeDownloads: nodeDownloads(pins),
     dockerfile,
+    hostImageSources: hostImageSources(root),
+    pinnedHostImageSources: text(
+      readJson(root, HOST_IMAGE_PIN).sources,
+      `${HOST_IMAGE_PIN}'s sources`,
+    ),
   };
 }
 

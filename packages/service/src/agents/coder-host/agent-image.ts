@@ -7,6 +7,8 @@ export const AGENT_IMAGE_REPOSITORY = "agent-image";
 
 export const AGENT_IMAGE_FILE = "agent-image.txt";
 
+export const AGENT_HOST_IMAGE_FILE = "host-image.txt";
+
 export const AGENT_RUNNER_FOLDER = "agent-runner";
 
 export class AgentImageMissing extends Data.TaggedError("AgentImageMissing") {}
@@ -18,6 +20,7 @@ interface RunnerFile {
 
 export interface AgentImageService {
   readonly reference: Effect.Effect<string, AgentImageMissing>;
+  readonly hostReference: Effect.Effect<string, AgentImageMissing>;
   readonly runner: (arch: LinuxArch) => Effect.Effect<readonly RunnerFile[], AgentImageMissing>;
 }
 
@@ -47,11 +50,13 @@ export function agentImageFromDirectory(directory: string): Layer.Layer<AgentIma
     Effect.map(
       Effect.all([
         cachedRead(directory, AGENT_IMAGE_FILE),
+        cachedRead(directory, AGENT_HOST_IMAGE_FILE),
         cachedRunner(directory, LINUX_ARCH.X64),
         cachedRunner(directory, LINUX_ARCH.ARM64),
       ]),
-      ([reference, x64, arm64]) => ({
+      ([reference, hostReference, x64, arm64]) => ({
         reference: Effect.map(reference, (bytes) => bytes.toString("utf8").trim()),
+        hostReference: Effect.map(hostReference, (bytes) => bytes.toString("utf8").trim()),
         runner: (arch) => (arch === LINUX_ARCH.ARM64 ? arm64 : x64),
       }),
     ),
