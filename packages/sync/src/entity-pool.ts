@@ -190,6 +190,7 @@ export interface QueuedWrite<Input, Answer> {
   readonly input: Schema.Codec<Input, unknown>;
   readonly queued: (input: Input) => Answer;
   readonly holds?: (input: Input) => boolean;
+  readonly coalesced?: (queued: Input, next: Input) => Input;
 }
 
 export interface Sent {
@@ -229,6 +230,7 @@ export function anyWrite<Row extends object, Change, Input, Answer>(
 export interface OutboxStore {
   readonly added: (entry: QueuedEntry) => Effect.Effect<void>;
   readonly removed: (entry: QueuedEntry) => Effect.Effect<void>;
+  readonly replaced: (entry: QueuedEntry) => Effect.Effect<void>;
 }
 
 export interface CollectionsStore {
@@ -322,10 +324,26 @@ const RETRIED = {
 type Retried = (typeof RETRIED)[keyof typeof RETRIED];
 
 interface Waiting {
-  readonly entry: QueuedEntry;
+  entry: QueuedEntry;
+  readonly keys: readonly string[];
   readonly turn: Turn;
   readonly retried: Effect.Effect<Retried>;
   readonly letGo: Effect.Effect<void>;
+  readonly joined: (next: Pick<QueuedEntry, "input">) => Effect.Effect<unknown> | undefined;
+}
+
+function joinedBy<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  queue: Queue,
+  name: string,
+  keys: readonly string[],
+): Waiting | undefined {
+  return queue.waiting.findLast(
+    (each) =>
+      each.entry.name === name &&
+      each.keys.length === keys.length &&
+      keys.every((key) => each.keys.includes(key) && rows.lastWrites.get(key) === each.turn),
+  );
 }
 
 interface Queue {
@@ -1274,6 +1292,24 @@ function written<Row extends object, Change, Input, Answer>(
 ): Effect.Effect<Answer> {
   return Effect.gen(function* () {
     const keys = [...new Set(declaration.keys(input))];
+    const plan = declaration.queue;
+
+    const asked =
+      restored === undefined && plan?.coalesced !== undefined
+        ? Result.getOrUndefined(Schema.encodeResult(plan.input)(input))
+        : undefined;
+
+    const joined =
+      plan === undefined || asked === undefined
+        ? undefined
+        : joinedBy(rows, queue, plan.name, keys)?.joined({ input: asked });
+
+    if (joined !== undefined) {
+      // SAFETY: a waiting write is joined only by a write of its own declaration, named alike, so it answers that declaration's answer.
+      return yield* joined as Effect.Effect<Answer>;
+    }
+
+    const current = { input };
 
     const write: Standing<Change> = {
       keys,
@@ -1281,7 +1317,6 @@ function written<Row extends object, Change, Input, Answer>(
       laidBack: restored !== undefined,
     };
 
-    const plan = declaration.queue;
     const askedAs = queue.options?.holder?.();
     const mintKey = queue.options?.mintKey;
     const key = plan === undefined || mintKey === undefined ? undefined : (restored ?? mintKey());
@@ -1353,8 +1388,20 @@ function written<Row extends object, Change, Input, Answer>(
       ),
     );
 
+    const sending = { now: false };
+
     const attempt = (waited: boolean) =>
-      Effect.suspend(() => declaration.send(input, { key, waited }));
+      Effect.suspend(() => {
+        sending.now = true;
+
+        return declaration.send(current.input, { key, waited });
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            sending.now = false;
+          }),
+        ),
+      );
 
     const sent = Effect.gen(function* () {
       yield* drawnOn;
@@ -1444,6 +1491,7 @@ function written<Row extends object, Change, Input, Answer>(
 
         const waiting: Waiting = {
           entry: kept,
+          keys,
           turn,
           retried: Effect.gen(function* () {
             if (!(yield* answeredAhead)) return RETRIED.BEHIND;
@@ -1473,6 +1521,42 @@ function written<Row extends object, Change, Input, Answer>(
             return RETRIED.KEPT;
           }),
           letGo,
+          joined: (next) => {
+            const coalesced = plan?.coalesced;
+
+            if (
+              plan === undefined ||
+              coalesced === undefined ||
+              sending.now ||
+              queue.options?.holder?.() !== askedAs
+            ) {
+              return undefined;
+            }
+
+            const asked = Result.getOrUndefined(Schema.decodeUnknownResult(plan.input)(next.input));
+
+            if (asked === undefined) return undefined;
+            const merged = coalesced(current.input, asked);
+            const encoded = Result.getOrUndefined(Schema.encodeResult(plan.input)(merged));
+
+            if (encoded === undefined) return undefined;
+            const entryNow = { name: kept.name, key: kept.key, input: encoded };
+            current.input = merged;
+            waiting.entry = entryNow;
+
+            return Effect.gen(function* () {
+              yield* movedBy(rows, keys, () => {
+                write.change = declaration.change(merged);
+              });
+              yield* movedTo(queue, queue.waiting);
+
+              if (outbox !== undefined && out.kept) yield* outbox.replaced(entryNow);
+
+              return plan.holds?.(asked) === true
+                ? yield* Deferred.await(heard)
+                : plan.queued(asked);
+            });
+          },
         };
 
         const ahead = queue.waiting.findIndex((each) => dependsOn(each.turn, turn));

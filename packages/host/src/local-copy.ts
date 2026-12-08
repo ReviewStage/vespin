@@ -163,6 +163,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
     outbox: {
       added: (entry: QueuedEntry) => opened?.outbox?.added(entry) ?? Effect.void,
       removed: (entry: QueuedEntry) => opened?.outbox?.removed(entry) ?? Effect.void,
+      replaced: (entry: QueuedEntry) => opened?.outbox?.replaced(entry) ?? Effect.void,
     },
     rows: {
       answered: (answer: KeptAnswer) => opened?.rows.answered(answer) ?? Effect.void,

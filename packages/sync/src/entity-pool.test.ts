@@ -540,6 +540,114 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a write its declaration lets coalesce, asked while one on the same keys waits, joins it as one entry kept through a relaunch and sent once, and both callers hear its answer",
+  () =>
+    Effect.gen(function* () {
+      const reachable = { now: false };
+      const sent: string[] = [];
+      const kept = new Map<string, unknown>();
+
+      const rename: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+        kind: ROW,
+        keys: () => ["1"],
+        change: (name) => () => ({ name }),
+        send: (name, { key }) =>
+          Effect.sync(() => {
+            sent.push(`${String(key)} ${name}`);
+
+            return reachable.now
+              ? { answer: `renamed ${name}`, txid: undefined }
+              : { refused: "not renamed", unanswered: true as const };
+          }),
+        queue: {
+          name: "rename",
+          input: Schema.String,
+          queued: () => "waits",
+          holds: () => true,
+          coalesced: (queued, next) => `${queued} + ${next}`,
+        },
+      };
+
+      const store: PoolStore = {
+        outbox: {
+          added: (entry) => Effect.sync(() => kept.set(entry.key, entry.input)),
+          removed: (entry) => Effect.sync(() => kept.delete(entry.key)),
+          replaced: (entry) => Effect.sync(() => kept.set(entry.key, entry.input)),
+        },
+      };
+
+      const options = { mintKey: () => "key-1", replayRefused: Effect.void, store };
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(entityPool(options));
+      const list = yield* Scope.provide(quit)(standing(before));
+      yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
+      yield* Effect.forkChild(Scope.provide(quit)(before.write(rename, "first")));
+      yield* settled;
+      yield* Effect.forkChild(Scope.provide(quit)(before.write(rename, "second")));
+      yield* settled;
+      const drawn = list.rows.rows();
+      const queued = before.queued();
+      yield* Scope.close(quit, Exit.void);
+
+      const after = yield* entityPool(options);
+      yield* standing(after);
+      yield* after.requeue(queued, [anyWrite(rename)]);
+      reachable.now = true;
+      yield* after.resend;
+      yield* settled;
+
+      assert.deepEqual(drawn, [{ id: "1", name: "first + second", runs: 0 }]);
+      assert.deepEqual(queued, [{ name: "rename", key: "key-1", input: "first + second" }]);
+      assert.deepEqual(sent, ["key-1 first", "key-1 first + second"]);
+      assert.deepEqual([...kept], []);
+    }).pipe(Effect.scoped),
+);
+
+it.effect("a coalesced write's callers both hear the one answer its send gets", () =>
+  Effect.gen(function* () {
+    const reachable = { now: false };
+    const sent: string[] = [];
+
+    const rename: WriteDeclaration<Row, FieldChange<Row>, string, string> = {
+      kind: ROW,
+      keys: () => ["1"],
+      change: (name) => () => ({ name }),
+      send: (name) =>
+        Effect.sync(() => {
+          sent.push(name);
+
+          return reachable.now
+            ? { answer: `renamed ${name}`, txid: undefined }
+            : { refused: "not renamed", unanswered: true as const };
+        }),
+      queue: {
+        name: "rename",
+        input: Schema.String,
+        queued: () => "waits",
+        holds: () => true,
+        coalesced: (queued, next) => `${queued} + ${next}`,
+      },
+    };
+
+    const pool = yield* entityPool({ mintKey: () => "key-1", replayRefused: Effect.void });
+    const list = yield* standing(pool);
+    yield* list.rows.answer([{ id: "1", name: "Triage", runs: 0 }]);
+    const first = yield* Effect.forkChild(pool.write(rename, "first"));
+    yield* settled;
+    const second = yield* Effect.forkChild(pool.write(rename, "second"));
+    yield* settled;
+    reachable.now = true;
+    yield* pool.resend;
+
+    assert.deepEqual(
+      [yield* Fiber.join(first), yield* Fiber.join(second)],
+      ["renamed first + second", "renamed first + second"],
+    );
+    assert.deepEqual(sent, ["first", "first + second"]);
+  }).pipe(Effect.scoped),
+);
+
 const OUTBOX_CASES = [
   { stands: "settles as the service takes it at once", answers: ["took"], after: "nothing" },
   { stands: "settles once sent again", answers: ["silent", "took"], after: "resend" },
@@ -578,6 +686,8 @@ it.effect.each(OUTBOX_CASES)(
           added: (entry) =>
             Effect.sync(() => told.push(`added ${entry.key} ${String(entry.input)}`)),
           removed: (entry) => Effect.sync(() => told.push(`removed ${entry.key}`)),
+          replaced: (entry) =>
+            Effect.sync(() => told.push(`replaced ${entry.key} ${String(entry.input)}`)),
         },
       };
 
