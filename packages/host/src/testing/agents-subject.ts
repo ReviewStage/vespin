@@ -1130,6 +1130,13 @@ function fakeService() {
             `inbox-message:${itemId}:${request.text}:${files}:${request.clientKey}${answer}`,
           );
 
+          if (writesUnanswered) {
+            return {
+              failure: AGENT_CALL_FAILURE.UNANSWERED,
+              cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
+            };
+          }
+
           return {
             item: {
               ...ITEM,
@@ -1592,6 +1599,7 @@ export function subject(
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
     inboxKeeping?: () => InboxKeeping;
+    messagesOn?: () => boolean;
     drawsGaps?: boolean;
     keptWords?: KeptWords;
     keptModels?: KeptModels;
@@ -1636,6 +1644,7 @@ export function subject(
       kernel,
       drawsGaps: options.drawsGaps ?? true,
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
+      ...(options.messagesOn === undefined ? undefined : { messagesOn: options.messagesOn }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
       ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
       held: options.held,
