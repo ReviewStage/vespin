@@ -7,6 +7,7 @@ import {
 import {
   Clock,
   Deferred,
+  Duration,
   Effect,
   Equal,
   Exit,
@@ -36,6 +37,8 @@ export const ROW_GONE: unique symbol = Symbol("the row is gone");
 
 export const QUEUE_BOUND = 200;
 
+const INDEXED_LATER = Duration.seconds(5);
+
 export interface StoredKind {
   readonly name: string;
   readonly version: number;
@@ -46,6 +49,7 @@ type IndexedField<Row extends object> = Parameters<RowCollection<Row, string>["c
 interface Indexed<Row extends object> {
   readonly field: IndexedField<Row>;
   readonly after?: readonly (keyof Row & string)[];
+  readonly later?: true;
 }
 
 export interface HeldWindow {
@@ -2211,13 +2215,19 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
               Effect.gen(function* () {
                 const synced = yield* syncedCollection(kind.key, place.keep);
 
-                for (const { field, after } of kind.indexed ?? []) {
+                for (const { field, after, later } of kind.indexed ?? []) {
                   const persisted =
                     after === undefined
                       ? {}
                       : { options: { persistedWith: after.map((name) => [name]) } };
 
-                  synced.collection.createIndex(field, { indexType: BasicIndex, ...persisted });
+                  const built = Effect.sync(() => {
+                    synced.collection.createIndex(field, { indexType: BasicIndex, ...persisted });
+                  });
+
+                  yield* later === undefined
+                    ? built
+                    : Effect.forkScoped(Effect.delay(built, INDEXED_LATER));
                 }
 
                 const drawn = yield* syncedCollection(kind.key);
