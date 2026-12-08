@@ -11,9 +11,10 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { inboxMessageAlias } from "@repo/database/schemas/inbox-message-alias";
 import { laterItem } from "@repo/database/schemas/later-item";
 import { LATER_BOUNDS, type LaterRow, laterSubjectRowSchema } from "@repo/features/later-wire";
-import { and, eq, exists, isNotNull, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 
@@ -186,7 +187,19 @@ const findReachedMessage = SqlSchema.findOneOption({
               : and(eq(inboxMessage.agentId, agentId), eq(inboxMessage.chatId, chatId)),
             itemId === null || messageId === null
               ? undefined
-              : and(eq(inboxMessage.id, messageId), eq(inboxMessage.itemId, itemId)),
+              : and(
+                  or(
+                    eq(inboxMessage.id, messageId),
+                    inArray(
+                      inboxMessage.id,
+                      db
+                        .select({ id: inboxMessageAlias.messageId })
+                        .from(inboxMessageAlias)
+                        .where(eq(inboxMessageAlias.twinId, messageId)),
+                    ),
+                  ),
+                  eq(inboxMessage.itemId, itemId),
+                ),
             messageReachedBy(userId),
           ),
         )

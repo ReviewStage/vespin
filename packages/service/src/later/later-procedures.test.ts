@@ -5,6 +5,7 @@ import { Database } from "@repo/database/core/query";
 import { createAgent } from "@repo/database/models/agent-store";
 import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { inboxMessageAlias } from "@repo/database/schemas/inbox-message-alias";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, leaveWorkspace, startTask } from "@repo/database/testing";
 import { HOSTED_SERVICE_PATH } from "@repo/features";
@@ -159,7 +160,18 @@ it.layer(getTestDB())("the account's Later items", (it) => {
         const onChat = written(yield* put(owner, chat));
         const NOT_FOUND = HOSTED_HTTP_STATUS.NOT_FOUND;
 
+        const twinId = randomUUID();
+        yield* (yield* Database)
+          .insert(inboxMessageAlias)
+          .values({ twinId, messageId: askMessageId });
+        const viaTwin = written(yield* put(owner, { ...item, messageId: twinId }));
+
         assert.equal(reminded.id, saved.id, "a second put lands on the same row");
+        assert.equal(
+          viaTwin.id,
+          saved.id,
+          "a stale view's twin id lands on the message it was folded into",
+        );
         assert.deepEqual([saved.remindAt, reminded.remindAt], [null, remindAt]);
         assert.ok(saved.subject.kind === LATER_SUBJECT.MESSAGE);
         assert.deepEqual(
