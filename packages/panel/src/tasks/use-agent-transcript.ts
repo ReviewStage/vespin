@@ -127,10 +127,12 @@ function messagesOfTurns(turns: readonly PooledTurn[]): readonly AgentTranscript
 function useTurnsTranscript(agentId: string, drawn: boolean) {
   const window = usePoolRows(POOL_KIND.TURN, POOL_INDEX.AGENT, drawn ? agentId : undefined);
   const turns = window.status === WINDOW_READ.ROWS ? window.rows : undefined;
+
   const messages = useMemo(
     () => (turns === undefined ? undefined : messagesOfTurns(turns)),
     [turns],
   );
+
   const olderRead = useMutation(actMutation(ACT_KIND.POOL_ROWS_OLDER));
   const { mutate: readOlder, isPending, isError, data } = olderRead;
   const more = data === undefined || !("more" in data) || data.more;
