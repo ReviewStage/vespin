@@ -48,7 +48,7 @@ import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.j
 import type { ManagerPinsPool } from "./manager-pins-pool.js";
 import type { ManagerThreadsPool } from "./manager-threads-pool.js";
 import { MESSAGE, type MessagesPool, type PooledMessage } from "./messages-pool.js";
-import type { OutboxShown } from "./outbox-landed.js";
+import type { OutboxLanded, OutboxShown } from "./outbox-landed.js";
 import { PAGE, type PooledPage } from "./pages-kept.js";
 import {
   POOL_INDEX,
@@ -437,21 +437,23 @@ function followed(
       if (key.index === POOL_INDEX.OUTBOX) {
         return key.value === dependencies.accountId()
           ? Effect.scoped(
-              Effect.flatMap(dependencies.outbox ?? Effect.succeed(EVERY_UNSENT), (outbox) =>
-                followedOf<PooledMessage>(
-                  (answered) =>
-                    Effect.andThen(
-                      messages?.stood ?? Effect.void,
-                      followedOnce(
-                        pool,
-                        OUTBOX,
-                        UNSENT_INBOX,
-                        (rows) => answered(outbox.shown(rows.filter(UNSENT_INBOX.matches))),
-                        outbox.heard,
+              Effect.flatMap(
+                dependencies.outbox?.follow ?? Effect.succeed(EVERY_UNSENT),
+                (outbox) =>
+                  followedOf<PooledMessage>(
+                    (answered) =>
+                      Effect.andThen(
+                        messages?.stood ?? Effect.void,
+                        followedOnce(
+                          pool,
+                          OUTBOX,
+                          UNSENT_INBOX,
+                          (rows) => answered(outbox.shown(rows.filter(UNSENT_INBOX.matches))),
+                          outbox.heard,
+                        ),
                       ),
-                    ),
-                  answers,
-                ),
+                    answers,
+                  ),
               ),
             )
           : Effect.sync(() => answers.answered([]));
@@ -485,7 +487,7 @@ export interface PoolRowsDependencies {
   readonly threads?: ManagerThreadsPool | undefined;
   readonly pins?: ManagerPinsPool | undefined;
   readonly tasksHeld?: TasksHeld | undefined;
-  readonly outbox?: Effect.Effect<OutboxShown, never, Scope.Scope> | undefined;
+  readonly outbox?: OutboxLanded | undefined;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly tell: (held: AppPoolRows) => void;

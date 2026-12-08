@@ -308,6 +308,7 @@ import {
 } from "./manager-threads-follow.js";
 import { messageWrites } from "./message-writes.js";
 import { heldAgentOrigins } from "./origin-follow.js";
+import type { InboxRowsCollection } from "./outbox-landed.js";
 import {
   agentPullRequests,
   keptAgentPublished,
@@ -470,7 +471,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   pool: EntityPool;
   messagesOn?: () => boolean;
   messagesStood?: Effect.Effect<void>;
-  inboxAnswered?: (userId: string, answered: boolean) => void;
+  inboxAnswered?: (userId: string, into: InboxRowsCollection | undefined) => void;
   turns?: TurnsPool;
   agentListed?: (
     agentId: string,
@@ -902,14 +903,6 @@ export function composeAgents(
     const followItems = (userId: string) =>
       Effect.scoped(Effect.andThen(older.stand, followAccount(userId)));
 
-    const toldAnswered = (userId: string, read: AppInboxRead) =>
-      Effect.sync(() =>
-        dependencies.inboxAnswered?.(
-          userId,
-          read.rows !== undefined && read.kept !== true && read.failed !== true,
-        ),
-      );
-
     const followAccount = (userId: string) =>
       followAccountItems(
         {
@@ -937,12 +930,13 @@ export function composeAgents(
             ? undefined
             : { keptWords: dependencies.keptWords }),
           carried: older.carried,
+          answeredInto: (collection) => dependencies.inboxAnswered?.(userId, collection),
           ...(dependencies.tasksListed === undefined
             ? undefined
             : { tasksListed: dependencies.tasksListed }),
         },
         userId,
-        (read) => Effect.andThen(tellItems(read), toldAnswered(userId, read)),
+        tellItems,
       );
 
     const preferences = yield* heldAccountPreferences({

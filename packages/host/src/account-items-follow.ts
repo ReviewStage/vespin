@@ -39,6 +39,7 @@ import {
   syncIdOf,
   type TxWait,
 } from "./live-follow.js";
+import type { InboxRowsCollection } from "./outbox-landed.js";
 
 const KEPT_HOLDERS = 250;
 
@@ -63,6 +64,7 @@ export interface AccountItemsDependencies {
   readonly inboxKeeping?: () => InboxKeeping;
   readonly keptWords?: KeptWords;
   readonly carried?: (ids: readonly string[]) => void;
+  readonly answeredInto?: (collection: InboxRowsCollection | undefined) => void;
 }
 
 export type AccountItemsPart = keyof typeof INBOX_ITEMS_READ.parts;
@@ -303,6 +305,20 @@ export function followAccountItems(
   const sealed = (sync: string | undefined, page?: string) =>
     Effect.suspend(() => dependencies.seal(userId, readWhole ? "" : sync, page));
 
+  const toldInto = (into: () => InboxRowsCollection | undefined) => (read: AppInboxRead) =>
+    Effect.andThen(
+      tell(read),
+      Effect.sync(() => {
+        if (read.rows !== undefined && read.kept !== true && read.failed !== true) {
+          dependencies.answeredInto?.(into());
+        }
+      }),
+    );
+
+  const itemsInto = () => dependencies.pool.standing(INBOX_ITEM)?.collection;
+
+  const threadsInto = () => dependencies.pool.standing(INBOX_THREAD)?.collection;
+
   const attempt = Effect.scoped(
     Effect.gen(function* () {
       let wait: TxWait | undefined;
@@ -310,11 +326,13 @@ export function followAccountItems(
       let told = NO_ITEMS;
       let drawnFromStore = false;
 
+      yield* Effect.addFinalizer(() => Effect.sync(() => dependencies.answeredInto?.(undefined)));
+
       const toldNow = Effect.suspend(() => {
         if (held === undefined) return Effect.void;
         answered = true;
 
-        return tell({
+        return toldInto(itemsInto)({
           rows: told,
           ...(drawnFromStore ? { kept: true } : undefined),
           ...(keptHolders.length === 0 ? undefined : { keptHolders }),
@@ -374,7 +392,7 @@ export function followAccountItems(
             Effect.suspend(() => {
               answered = true;
 
-              return tell(told);
+              return toldInto(threadsInto)(told);
             }),
         });
 

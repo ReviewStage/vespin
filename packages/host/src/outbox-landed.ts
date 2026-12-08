@@ -15,11 +15,15 @@ type Heard = (moved: () => void) => () => void;
 
 type ItemTouched = Pick<InboxItem, "id" | "touched">;
 
+export type InboxRowsCollection =
+  | RowCollection<PlacedInboxRow, string>
+  | RowCollection<PlacedInboxItem, string>;
+
 interface OutboxLandedDependencies {
   readonly pool: EntityPool;
   readonly messages: Pick<MessagesPool, "lay" | "itemHeld" | "heldMoved">;
   readonly on: () => boolean;
-  readonly answered: () => boolean;
+  readonly answeredInto: () => InboxRowsCollection | undefined;
   readonly moved: readonly Heard[];
 }
 
@@ -28,9 +32,13 @@ export interface OutboxShown {
   readonly heard: Heard;
 }
 
+export interface OutboxLanded {
+  readonly follow: Effect.Effect<OutboxShown, never, Scope.Scope>;
+}
+
 export interface InboxAnswers {
-  readonly told: (userId: string, answered: boolean) => void;
-  readonly answered: (userId: string | undefined) => boolean;
+  readonly told: (userId: string, into: InboxRowsCollection | undefined) => void;
+  readonly answeredInto: (userId: string | undefined) => InboxRowsCollection | undefined;
   readonly heard: Heard;
 }
 
@@ -284,7 +292,10 @@ function landingOnce(
         }
 
         const byItem = itemRows(watched);
-        const answered = dependencies.answered();
+        const into = dependencies.answeredInto();
+
+        const answered =
+          into !== undefined && standing.some(({ collection }) => collection === into);
 
         const leaving = new Set(
           delivered.flatMap((each) =>
@@ -321,35 +332,35 @@ function landingOnce(
 
 export function inboxAnswers(): InboxAnswers {
   const { heard, told } = heardSet();
-  let answeredFor: string | undefined;
+  const answered = new Map<string, InboxRowsCollection>();
 
   return {
-    told: (userId, answered) => {
-      const was = answeredFor;
+    told: (userId, into) => {
+      if (answered.get(userId) === into) return;
 
-      if (answered) answeredFor = userId;
-      else if (answeredFor === userId) answeredFor = undefined;
-
-      if (was !== answeredFor) told();
+      if (into === undefined) answered.delete(userId);
+      else answered.set(userId, into);
+      told();
     },
-    answered: (userId) => userId !== undefined && answeredFor === userId,
+    answeredInto: (userId) => (userId === undefined ? undefined : answered.get(userId)),
     heard,
   };
 }
 
-export function outboxLanded(
-  dependencies: OutboxLandedDependencies,
-): Effect.Effect<OutboxShown, never, Scope.Scope> {
-  return Effect.gen(function* () {
-    const { heard, told } = heardSet();
-    const left: Left = { current: new Set() };
+export function outboxLanded(dependencies: OutboxLandedDependencies): OutboxLanded {
+  const { heard, told } = heardSet();
+  const left: Left = { current: new Set() };
 
-    yield* Effect.forkScoped(Effect.forever(landingOnce(dependencies, left, told)));
+  const shown: OutboxShown = {
+    shown: (rows) =>
+      left.current.size === 0 ? rows : rows.filter(({ id }) => !left.current.has(id)),
+    heard,
+  };
 
-    return {
-      shown: (rows) =>
-        left.current.size === 0 ? rows : rows.filter(({ id }) => !left.current.has(id)),
-      heard,
-    };
-  });
+  return {
+    follow: Effect.as(
+      Effect.forkScoped(Effect.forever(landingOnce(dependencies, left, told))),
+      shown,
+    ),
+  };
 }

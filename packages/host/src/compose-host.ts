@@ -589,7 +589,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         messages,
         on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
-        answered: () => inboxAnswered.answered(accountId()),
+        answeredInto: () => inboxAnswered.answeredInto(accountId()),
         moved: [switches.heard, inboxAnswered.heard],
       }),
       turns,
