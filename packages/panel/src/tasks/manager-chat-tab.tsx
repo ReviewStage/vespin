@@ -2033,7 +2033,7 @@ export function ManagerThreadTab({
       </EmptyState>
     ) : (
       <Conversation list={list} place={place}>
-        <ConversationContent>
+        <ConversationContent className="manager-thread-log">
           <ConversationRows
             keys={keys}
             estimate={CHAT_ROW_ESTIMATE_PX}

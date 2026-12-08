@@ -1176,12 +1176,14 @@ body,
 .side-panel-content .agent-queue-dock,
 .side-panel-content .agent-goal-dock,
 .side-panel-content .draft-fork-dock,
-.side-panel-content .agent-tab-foot .agent-composer {
+.side-panel-content .agent-tab-foot .agent-composer,
+.side-panel-content .manager-thread-ask .agent-composer {
   padding-inline: max(var(--content-inset), var(--reading-room));
 }
 
 .manager-thread-pane .agent-tab-foot .agent-archived-dock,
-.manager-thread-pane .agent-tab-foot .agent-composer {
+.manager-thread-pane .agent-tab-foot .agent-composer,
+.manager-thread-pane .manager-thread-ask .agent-composer {
   padding-inline: var(--content-inset);
 }
 
@@ -1985,7 +1987,7 @@ body,
   .places-shell
   > .desktop-main
   .manager-thread-pane
-  .agent-tab-foot
+  :is(.agent-tab-foot, .manager-thread-ask)
   .agent-composer {
   padding-inline: calc(var(--content-inset) - var(--row-inset));
 }
