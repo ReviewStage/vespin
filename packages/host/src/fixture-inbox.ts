@@ -3056,17 +3056,24 @@ const LARGE_MANAGER_THREADS_PAGE: ManagerThreadsPageView = {
   ],
 };
 
+function itemHoldingMessage(messageId: string): InboxItem | undefined {
+  return [...INBOXES.values(), ...Object.values(ASKS_AGENT_INBOXES)]
+    .flat()
+    .find((each) => each.thread?.some((message) => message.id === messageId));
+}
+
 function laterSubjectRow(subject: LaterSubject): LaterLiveRow["subject"] {
   if (!("chatId" in subject)) {
     const held = stagedItem(subject.itemId);
 
     const message = held?.thread?.find((each) => each.id === subject.messageId);
+    const twin = MANAGER_CHAT.messages.find((each) => each.inboxMessageId === subject.messageId);
 
     return {
       kind: LATER_SUBJECT.MESSAGE,
       messageId: subject.messageId,
-      agentId: held?.agentId ?? null,
-      chatId: null,
+      agentId: twin === undefined ? (held?.agentId ?? null) : AGENT.MANAGER,
+      chatId: twin?.id ?? null,
       threadRoot: null,
       itemId: subject.itemId,
       taskId: null,
@@ -3079,14 +3086,16 @@ function laterSubjectRow(subject: LaterSubject): LaterLiveRow["subject"] {
   }
 
   const message = MANAGER_CHAT.messages.find((each) => each.id === subject.chatId);
+  const inboxMessageId = message?.inboxMessageId ?? undefined;
+  const holder = inboxMessageId === undefined ? undefined : itemHoldingMessage(inboxMessageId);
 
   return {
     kind: LATER_SUBJECT.MESSAGE,
-    messageId: message?.inboxMessageId ?? subject.chatId,
+    messageId: inboxMessageId ?? subject.chatId,
     agentId: subject.agentId,
     chatId: subject.chatId,
     threadRoot: message?.threadRoot ?? null,
-    itemId: null,
+    itemId: holder?.id ?? null,
     taskId: null,
     title: "Release manager",
     authorUserId: message?.authorUserId ?? null,

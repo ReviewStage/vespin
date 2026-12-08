@@ -185,17 +185,20 @@ export function AskAnswerMessage({
   onRemoveDue,
   continues = false,
   settled,
+  laterable = true,
 }: {
   item: InboxItem;
   message: InboxMessage;
   images: InboxImageReads;
   settled?: SettledSaid | undefined;
+  laterable?: boolean | undefined;
   onRemoveDue?: (() => void) | undefined;
   continues?: boolean | undefined;
   onView: (() => void) | undefined;
 }): React.JSX.Element {
   const { chips } = useMessageFiles(item.id, message, images);
-  const later = useMessageLaters()(itemLaterSubject(item.id, message.id));
+  const laters = useMessageLaters();
+  const later = laterable ? laters(itemLaterSubject(item.id, message.id)) : undefined;
 
   const actions = useMessageActions({
     words: copiedWords(item, message),
@@ -253,6 +256,7 @@ export function AskResolvedMessage({
       images={images}
       onView={undefined}
       settled={SETTLED_SAID.RESOLVED}
+      laterable={resolve.note !== undefined}
     />
   );
 }
