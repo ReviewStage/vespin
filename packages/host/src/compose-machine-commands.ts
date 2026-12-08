@@ -111,6 +111,8 @@ const DIED_REST = Duration.seconds(5);
 
 const LISTENING_EVERY = Duration.seconds(15);
 
+const USAGE_WITHIN = Duration.seconds(2);
+
 const CLAIM_RETRY = { every: Duration.seconds(1), times: 5 } as const;
 
 const DEFAULT_SHELL = "/bin/zsh";
@@ -1113,7 +1115,11 @@ export function composeMachineCommands(
           const usage =
             device === undefined || dependencies.device === undefined
               ? undefined
-              : yield* Effect.provideContext(dependencies.device.usage, services);
+              : yield* dependencies.device.usage.pipe(
+                  Effect.provideContext(services),
+                  Effect.timeoutOption(USAGE_WITHIN),
+                  Effect.map(Option.getOrUndefined),
+                );
 
           yield* asked(client.listening(kindsOf(standing), device, usage));
           yield* Effect.sleep(LISTENING_EVERY);

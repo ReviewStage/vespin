@@ -19,6 +19,7 @@ import {
   type MachineCommandResult,
   type MachineDeviceJoinRequest,
   type MachineDeviceSettings,
+  type MachineUsage,
   machineCommandKindsRead,
   storedMachineCommandText,
 } from "@repo/features/machine-command-wire";
@@ -46,6 +47,8 @@ import { scriptedSpawner } from "./testing/scripted-spawner.js";
 import { windowFocus } from "./window-focus.js";
 
 const ACCOUNT = "user-mac";
+
+const DEVICE_ID = "6b1f3c2e-8a4d-4e7b-9c1a-2d3e4f5a6b7c";
 
 const NOW = 1_800_000_000_000;
 
@@ -456,7 +459,12 @@ interface Gate {
     enabled: boolean;
     allowed: string[];
   };
-  device?: { id: string; apps: string[]; applyFails?: number };
+  device?: {
+    id: string;
+    apps: string[];
+    applyFails?: number;
+    usage?: Effect.Effect<MachineUsage | undefined>;
+  };
   turnEnded?: (agentId: string) => Effect.Effect<void>;
   agentName?: (agentId: string) => string | undefined;
 }
@@ -542,7 +550,7 @@ const subject = (
           platform: DEVICE_PLATFORM.DARWIN,
           arch: DEVICE_ARCH.ARM64,
         }),
-        usage: Effect.succeed(undefined),
+        usage: gate.device.usage ?? Effect.succeed(undefined),
         settings: Effect.sync(() => ({
           commandMode: gate.mode,
           alwaysAllowedApps: [...(gate.device?.apps ?? [])],
@@ -601,6 +609,27 @@ it.effect("with the setting on Never, or no account signed in, the service is ne
       assert.deepEqual(service.beats, [], JSON.stringify(gate));
       assert.deepEqual(spawner.spawned, []);
     }
+  }),
+);
+
+it.effect("a machine's reading that never comes holds none of its beats back", () =>
+  Effect.gen(function* () {
+    const spawner = scriptedSpawner(() => ({ exitCode: 0 }));
+    const service = scriptedService();
+
+    const { composer } = yield* subject(service, spawner, {
+      mode: MACHINE_COMMAND_MODE.ALWAYS,
+      signedIn: true,
+      device: { id: DEVICE_ID, apps: [], usage: Effect.never },
+    });
+
+    yield* Effect.scoped(Effect.andThen(composer.lifetime, TestClock.adjust("1 minute")));
+
+    const beats = service.named.filter(
+      (each) => each.by === "presence" && each.device !== undefined,
+    );
+
+    assert.ok(beats.length >= 3, `${String(beats.length)} beats in a minute`);
   }),
 );
 
