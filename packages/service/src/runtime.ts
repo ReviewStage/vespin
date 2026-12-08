@@ -37,6 +37,7 @@ import { slackBotFromEnvironment } from "./slack/slack-bot.js";
 import { slackInboundFromEnvironment } from "./slack/slack-events-app.js";
 import { blobStoreFromEnvironment } from "./storage/blob-store.js";
 import { syncFromEnvironment } from "./sync/hub.js";
+import { syncTail } from "./sync/tail.js";
 import { sentryAppFromEnvironment } from "./triggers/sentry/sentry-app-config.js";
 import { voiceCallLeasesFromEnvironment } from "./voice/voice-call-lease.js";
 
@@ -99,6 +100,7 @@ export const webServices = Layer.mergeAll(
   slackAppFromEnvironment,
   webLogger,
   syncFromEnvironment,
+  syncTail.pipe(Layer.provide(webSqlClient)),
   bearerCallersLayer,
   pageLinksFromEnvironment,
   automationCadenceFromEnvironment,

@@ -31,18 +31,42 @@ const SyncWindowRowSchema = Schema.Struct({
 
 export type SyncWindowRow = typeof SyncWindowRowSchema.Type;
 
+const SyncLogRowSchema = Schema.Struct({
+  table: Schema.String,
+  key: SyncWindowRowSchema.fields.key,
+  topics: SyncWindowRowSchema.fields.topics,
+  txids: Schema.Array(Schema.String),
+});
+
+export type SyncLogRow = typeof SyncLogRowSchema.Type;
+
+type LoggedTopic = SyncWindowRow["topics"][number];
+
 export interface SyncWindow {
   readonly floor: number | undefined;
   readonly rows: readonly SyncWindowRow[];
   readonly txids: readonly string[];
 }
 
-export interface SyncWindowAsk {
-  readonly past: number;
-  readonly settled: number;
+export interface SyncReachAsk {
   readonly tables: readonly string[];
   readonly anyTopic: readonly string[];
   readonly topics: readonly (readonly [string, string])[];
+}
+
+export interface SyncWindowAsk extends SyncReachAsk {
+  readonly past: number;
+  readonly settled: number;
+}
+
+export interface SyncTailAsk {
+  readonly past: number | undefined;
+  readonly most: number;
+}
+
+export interface SyncTail extends SyncStanding {
+  readonly rows: readonly SyncLogRow[];
+  readonly overflowed: boolean;
 }
 
 const SETTLED_TXID = sql`pg_snapshot_xmin(pg_current_snapshot())::text::bigint`;
@@ -76,35 +100,65 @@ const findWindow = SqlSchema.findOne({
   }),
   Result: Schema.Struct({
     floor: Schema.NullOr(Schema.NumberFromString),
-    rows: Schema.Array(SyncWindowRowSchema),
-    txids: Schema.Array(Schema.String),
+    rows: Schema.Array(SyncLogRowSchema),
   }),
   execute: ({ past, settled, tables, anyTopic, topics, most }) =>
     Effect.flatMap(
       SqlClient.SqlClient,
       (client) => client`
-        with sync_window as (
-          select txid, table_name, key, topics,
-            exists (
-              select 1 from jsonb_array_elements(${topics}::jsonb) as reader(topic)
-              where sync_log.topics @> jsonb_build_array(reader.topic)
-            ) as reached
-          from sync_log
-          where txid >= ${past} and txid < ${settled}
-            and table_name in (select jsonb_array_elements_text(${tables}::jsonb))
-        )
         select
           (select txid from sync_log order by txid limit 1)::text as floor,
           coalesce((
             select jsonb_agg(taken) from (
-              select distinct table_name as "table", key, topics, reached from sync_window
-              where reached or table_name in (select jsonb_array_elements_text(${anyTopic}::jsonb))
+              select table_name as "table", key, topics, jsonb_agg(distinct txid::text) as txids
+              from sync_log
+              where txid >= ${past} and txid < ${settled}
+                and table_name in (select jsonb_array_elements_text(${tables}::jsonb))
+                and (
+                  table_name in (select jsonb_array_elements_text(${anyTopic}::jsonb))
+                  or exists (
+                    select 1 from jsonb_array_elements(${topics}::jsonb) as reader(topic)
+                    where sync_log.topics @> jsonb_build_array(reader.topic)
+                  )
+                )
+              group by table_name, key, topics
               limit ${most + 1}
             ) as taken
-          ), '[]'::jsonb) as rows,
+          ), '[]'::jsonb) as rows`,
+    ),
+});
+
+const findTail = SqlSchema.findOne({
+  Request: Schema.Struct({ past: Schema.NullOr(Schema.Number), most: Schema.Number }),
+  Result: Schema.Struct({
+    settled: Schema.NumberFromString,
+    behind: Schema.NumberFromString,
+    floor: Schema.NullOr(Schema.NumberFromString),
+    rows: Schema.Array(SyncLogRowSchema),
+  }),
+  execute: ({ past, most }) =>
+    Effect.flatMap(
+      SqlClient.SqlClient,
+      (client) => client`
+        with standing as (
+          select pg_snapshot_xmin(pg_current_snapshot())::text::bigint as settled,
+            pg_snapshot_xmax(pg_current_snapshot())::text::bigint as ahead
+        )
+        select standing.settled::text as settled,
+          (standing.ahead - standing.settled)::text as behind,
+          (select txid from sync_log order by txid limit 1)::text as floor,
           coalesce((
-            select jsonb_agg(distinct txid::text) from sync_window where reached
-          ), '[]'::jsonb) as txids`,
+            select jsonb_agg(logged order by logged.txid) from (
+              select sync_log.txid, table_name as "table", key, topics,
+                jsonb_build_array(sync_log.txid::text) as txids
+              from sync_log
+              where ${past}::bigint is not null
+                and sync_log.txid >= ${past}::bigint and sync_log.txid < standing.settled
+              order by sync_log.txid
+              limit ${most + 1}
+            ) as logged
+          ), '[]'::jsonb) as rows
+        from standing`,
     ),
 });
 
@@ -131,6 +185,56 @@ export function syncStanding(): SyncLogEffect<SyncStanding> {
   );
 }
 
+function reachOf(topics: readonly (readonly [string, string])[]) {
+  const byKind = new Map<string, Set<string>>();
+
+  for (const [kind, id] of topics) byKind.set(kind, (byKind.get(kind) ?? new Set()).add(id));
+
+  return (logged: readonly LoggedTopic[]) =>
+    logged.some(([kind, id]) => byKind.get(kind)?.has(id) === true);
+}
+
+function firstOfEach(rows: readonly SyncWindowRow[]): readonly SyncWindowRow[] {
+  const byTable = new Map<string, Map<string, Map<string, SyncWindowRow>>>();
+
+  for (const row of rows) {
+    const ofTable = byTable.get(row.table) ?? new Map<string, Map<string, SyncWindowRow>>();
+    const key = JSON.stringify(row.key);
+    const ofKey = ofTable.get(key) ?? new Map<string, SyncWindowRow>();
+    const topics = JSON.stringify(row.topics);
+
+    if (!ofKey.has(topics)) ofKey.set(topics, row);
+    byTable.set(row.table, ofTable.set(key, ofKey));
+  }
+
+  return [...byTable.values()].flatMap((ofTable) =>
+    [...ofTable.values()].flatMap((ofKey) => [...ofKey.values()]),
+  );
+}
+
+export function syncWindowOf(
+  rows: readonly SyncLogRow[],
+  ask: SyncReachAsk,
+): Pick<SyncWindow, "rows" | "txids"> {
+  const tables = new Set(ask.tables);
+  const anyTopic = new Set(ask.anyTopic);
+  const reached = reachOf(ask.topics);
+  const txids = new Set<string>();
+
+  const window = rows.flatMap((row): readonly SyncWindowRow[] => {
+    if (!tables.has(row.table)) return [];
+    const reaches = reached(row.topics);
+
+    if (reaches) for (const txid of row.txids) txids.add(txid);
+
+    return reaches || anyTopic.has(row.table)
+      ? [{ table: row.table, key: row.key, topics: row.topics, reached: reaches }]
+      : [];
+  });
+
+  return { rows: firstOfEach(window), txids: [...txids] };
+}
+
 export function readSyncWindow(ask: SyncWindowAsk): SyncLogEffect<SyncWindow> {
   return findWindow({
     past: ask.past,
@@ -140,7 +244,20 @@ export function readSyncWindow(ask: SyncWindowAsk): SyncLogEffect<SyncWindow> {
     topics: JSON.stringify(ask.topics),
     most: SYNC_LOG.MOST,
   }).pipe(
-    Effect.map(({ floor, rows, txids }) => ({ floor: floor ?? undefined, rows, txids })),
+    Effect.map(({ floor, rows }) => ({ floor: floor ?? undefined, ...syncWindowOf(rows, ask) })),
+    Effect.catchTag("NoSuchElementError", (error) => Effect.die(error)),
+  );
+}
+
+export function readSyncTail(ask: SyncTailAsk): SyncLogEffect<SyncTail> {
+  return findTail({ past: ask.past ?? null, most: ask.most }).pipe(
+    Effect.map(({ settled, behind, floor, rows }) => ({
+      settled,
+      behind,
+      floor: floor ?? undefined,
+      rows: rows.slice(0, ask.most),
+      overflowed: rows.length > ask.most,
+    })),
     Effect.catchTag("NoSuchElementError", (error) => Effect.die(error)),
   );
 }
