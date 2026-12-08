@@ -12,7 +12,7 @@ import {
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
 import type { AgentAttachment } from "@repo/features/agent-wire";
-import { type InboxFields, inboxRowOf } from "@repo/features/inbox-digest";
+import { type InboxFields, inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
 import { awaitsNod } from "@repo/features/inbox-list-model";
 import {
@@ -373,6 +373,8 @@ function fresh(
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
+const NO_FED: readonly InboxItem[] = [];
+
 function fedItemsOf(
   fed: AppInboxItems | undefined,
   taskId: string | undefined,
@@ -382,7 +384,7 @@ function fedItemsOf(
 
   if (taskId !== undefined) return fed[INBOX_SCOPE_KIND.TASK][taskId];
 
-  return agentId === undefined ? undefined : fed.agents?.[agentId];
+  return agentId === undefined ? undefined : (fed.agents?.[agentId] ?? NO_FED);
 }
 
 export interface InboxImageReads {
@@ -786,7 +788,7 @@ export function useHeldTaskInbox(input: {
 
   const onMessage = useCallback(
     (item: InboxItem, draft: InboxDraft, taken?: () => void) => {
-      const message = inboxThreadSend(item.thread ?? [], draft);
+      const message = inboxThreadSend(inboxAskingThread(item), draft);
 
       if (message === undefined || out.current.has(item.id)) return;
 

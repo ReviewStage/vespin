@@ -190,7 +190,7 @@ const diskIn = (directory: string): CollectionsDisk => ({
     await mkdir(dirname(file), { recursive: true });
 
     return keptCollectionsOver(
-      await keptSqliteStore(nodeSqlitePrimitives(file), Number.MAX_SAFE_INTEGER),
+      await keptSqliteStore(nodeSqlitePrimitives(file), { budgetBytes: Number.MAX_SAFE_INTEGER }),
     );
   },
 });

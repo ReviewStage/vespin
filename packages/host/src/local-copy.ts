@@ -141,7 +141,7 @@ const keptOpened = (
       scope,
     );
 
-    settle({ collections: { keep: keep.keep, scope } }, keep.words);
+    settle({ collections: { keep: keep.keep, scope, heldRows: keep.heldRows } }, keep.words);
   });
 
 export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalStoreBackendSeam) {

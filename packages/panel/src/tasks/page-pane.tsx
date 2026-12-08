@@ -86,7 +86,7 @@ import {
   useKeptDraft,
 } from "../composer-drafts.js";
 import { useCopyToast } from "../copy-feedback.js";
-import { useLinkWorkspace } from "../copy-link-item.js";
+import { useLinkItems, useLinkWorkspace } from "../copy-link-item.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { PAGE_COMMENTS_WIDTH, usePageCommentsWidth } from "../desktop/folded-groups.js";
 import { useTabActions } from "../desktop/strip-tabs.js";
@@ -864,15 +864,13 @@ export function PagePane({
   const settings = useViewSettingsSheet({ kind: VIEW_SETTINGS_SCOPE.LINES });
   const workspace = useLinkWorkspace();
 
-  const inBrowser =
-    workspace === undefined
-      ? []
-      : [
-          openPageInBrowserItem(
-            { ...place, kind: LINK_DESTINATION.PAGE, pageId: page.id },
-            workspace,
-          ),
-        ];
+  const linkedPlace = { ...place, kind: LINK_DESTINATION.PAGE, pageId: page.id } as const;
+
+  const copyLink = useLinkItems()(linkedPlace).slice(0, 1);
+
+  const inBrowser = workspace === undefined ? [] : [openPageInBrowserItem(linkedPlace, workspace)];
+
+  const linkActions = [...copyLink, ...inBrowser];
 
   const versionWords = `Version ${version} of ${page.version}`;
   const zoom = showingSource ? [] : zoomActions(pageZoom.zoom, pageZoom.zoomBy);
@@ -908,7 +906,7 @@ export function PagePane({
           ],
           zoom,
           showingSource ? [settings.action, copySource] : [],
-          inBrowser,
+          linkActions,
         ].filter((group) => group.length > 0)
       : [versionSteps, inBrowser, showingSource ? [copySource] : [], zoom, [reloadAction]].filter(
           (group) => group.length > 0,
@@ -927,13 +925,11 @@ export function PagePane({
         ) : (
           <PaneBar
             {...("agentId" in place ? { title: page.title } : { path: beside })}
+            menu={linkActions.length === 0 ? undefined : { thing: "Page", groups: [linkActions] }}
             actions={
               <>
                 {page.version > 1 ? (
-                  <div
-                    className="page-view-versions mr-page-versions-end flex items-center gap-list-gap"
-                    data-beside={beside === undefined ? undefined : "true"}
-                  >
+                  <div className="page-view-versions mr-page-versions-end flex items-center gap-list-gap">
                     <VersionStep
                       label="Earlier version"
                       to={version > 1 ? version - 1 : undefined}
