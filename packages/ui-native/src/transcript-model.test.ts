@@ -1,5 +1,5 @@
 import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
-import type { ChatThreadAsk } from "@repo/features/manager-chat-ask";
+import { type ChatThreadAsk, SETTLED_SAID } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatLiveMessage,
@@ -7,7 +7,12 @@ import {
 } from "@repo/features/manager-chat-live";
 import { managerChatView } from "@repo/features/manager-chat-view";
 import { describe, expect, it } from "vitest";
-import { managerChatItems, TRANSCRIPT_ITEM, type TranscriptItem } from "./transcript-model.js";
+import {
+  managerChatItems,
+  managerThreadItems,
+  TRANSCRIPT_ITEM,
+  type TranscriptItem,
+} from "./transcript-model.js";
 
 const MANAGER_ID = "5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5";
 
@@ -101,6 +106,7 @@ function rowsOf(
       readonly summary: { count: number; lastAt: number; asked: readonly string[] };
     };
   },
+  threadReasons?: ReadonlyMap<string, { readonly words: string; readonly needsReader: boolean }>,
 ) {
   const view = managerChatView(messages, [], { running: undefined });
 
@@ -112,6 +118,7 @@ function rowsOf(
     pullRequests: [],
     asks,
     readerThreads: threads,
+    threadReasons,
   }).filter((item) => item.kind === TRANSCRIPT_ITEM.SAID);
 }
 
@@ -135,6 +142,13 @@ describe("a Manager's chat read by its own messages", () => {
       expect(thread?.words).toBe(repliesSaid(count));
       expect(thread?.repliers.map(({ name }) => name)).toEqual(count === 0 ? [] : [TEAMMATE.name]);
     });
+  });
+
+  it("says no words for a thread with no replies yet, even one that asks the reader", () => {
+    const reason = { words: "Asked you", needsReader: true };
+    const rows = rowsOf([said(300)], [], undefined, new Map([[idOf(300), reason]]));
+
+    expect(threadOf(rows, 300)).toMatchObject({ replies: 0, words: "", reason });
   });
 
   it("counts an answer given in the Inbox to an ask on a reply the row's summary names, its writer's face after the teammate who replied first", () => {
@@ -191,5 +205,186 @@ describe("a Manager's chat read by its own messages", () => {
     expect(threadOf(rowsOf(messages, [], readerThreads(true, 400, 12)), 400)?.words).toBe(
       "1 reply",
     );
+  });
+});
+
+const GREETING = "Hi, I'm your Chief of Staff.";
+
+function headsDrawn(
+  newestFirst: readonly ManagerChatLiveMessage[],
+  greeting: string | undefined,
+): readonly string[] {
+  const view = managerChatView(newestFirst, [], { running: undefined });
+
+  const items = managerChatItems(view, [], {
+    writing: false,
+    readerId: undefined,
+    toggles: { folds: new Map(), calls: new Set(), thoughts: new Map(), liveWork: false },
+    now: new Date(2026, 11, 6, 12, 0).getTime(),
+    pullRequests: [],
+    greeting,
+  });
+
+  return items.map((item) => {
+    if (item.kind === TRANSCRIPT_ITEM.RULE) return item.words;
+
+    if (item.kind !== TRANSCRIPT_ITEM.SAID) return item.kind;
+
+    return item.stamp?.replace(/\s/gu, " ") ?? "joined";
+  });
+}
+
+describe("a Manager's chat parted by day", () => {
+  it("heads the Chief's greeting with its first message's time, joins that message under it, and opens each day with one rule", () => {
+    const wednesday = new Date(2026, 11, 2, 11, 34).getTime();
+    const sunday = new Date(2026, 11, 6, 9, 31).getTime();
+
+    const drawn = headsDrawn(
+      [
+        { ...said(3), createdAt: sunday + 60_000 },
+        { ...said(2), createdAt: sunday },
+        { ...said(1), createdAt: wednesday },
+      ],
+      GREETING,
+    );
+
+    expect(drawn).toEqual(["Wednesday, Dec 2", "11:34 AM", "joined", "Today", "9:31 AM", "joined"]);
+  });
+
+  it("opens a new day's first message with its own head and rule, even a minute after the same writer's last", () => {
+    const drawn = headsDrawn(
+      [
+        { ...said(2), createdAt: new Date(2026, 11, 6, 0, 1).getTime() },
+        { ...said(1), createdAt: new Date(2026, 11, 5, 23, 58).getTime() },
+      ],
+      undefined,
+    );
+
+    expect(drawn).toEqual(["Yesterday", "11:58 PM", "Today", "12:01 AM"]);
+  });
+
+  it("keeps a first message mirrored from Slack under its own head beside the greeting", () => {
+    const at = new Date(2026, 11, 6, 9, 31).getTime();
+
+    const drawn = headsDrawn([{ ...said(1), createdAt: at, slackMirrored: true }], GREETING);
+
+    expect(drawn).toEqual(["Today", "9:31 AM", "9:31 AM"]);
+  });
+});
+
+describe("a member's picture in a Manager's chat", () => {
+  it("reserves its box from the size it was kept at", () => {
+    const message: ManagerChatLiveMessage = {
+      ...said(10),
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: TEAMMATE.userId,
+      authorName: TEAMMATE.name,
+      text: "Here's the screen.",
+      attachments: [
+        { id: "picture-1", mediaType: "image/png", name: "screen.png", width: 1280, height: 800 },
+      ],
+    };
+
+    const [row] = rowsOf([message]);
+    const pictures = row?.kind === TRANSCRIPT_ITEM.SAID ? row.wordPictures : undefined;
+
+    expect(pictures?.get("screen.png")?.size).toEqual({ width: 1280, height: 800 });
+  });
+});
+
+describe("a Manager's thread on an ask a member resolved", () => {
+  it("draws a resolve with no words as the member's own message saying it resolved, with no resolved line beside it", () => {
+    const ask = said(300);
+
+    const note = {
+      id: "0b0e0f0a-0000-4000-8000-000000000003",
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      member: ANSWERER,
+      text: "",
+      createdAt: 301_000,
+    } as const;
+
+    const resolved: ManagerChatLiveMessage = {
+      ...said(301),
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ANSWERER.userId,
+      authorName: ANSWERER.name,
+      text: "",
+      threadRoot: ask.id,
+      inboxMessageId: note.id,
+    };
+
+    const items = managerThreadItems(
+      managerChatView([ask, resolved], [], { running: undefined }),
+      ask.id,
+      [],
+      {
+        writing: false,
+        readerId: undefined,
+        toggles: { folds: new Map(), calls: new Set(), thoughts: new Map(), liveWork: false },
+        now: 500_000,
+        pullRequests: [],
+        asks: [
+          {
+            item: { id: "item-1", key: ask.id },
+            thread: [note],
+            resolves: [{ key: ask.id, id: note.id, closer: ANSWERER, note, at: note.createdAt }],
+          },
+        ],
+      },
+    );
+
+    expect(
+      items?.flatMap((item): readonly object[] =>
+        item.kind === TRANSCRIPT_ITEM.SAID
+          ? [{ words: item.words, answer: item.answer, settled: item.settled }]
+          : item.kind === TRANSCRIPT_ITEM.NOTICE
+            ? [{ notice: item.notice }]
+            : [],
+      ),
+    ).toEqual([
+      { words: "Step 300.", answer: undefined, settled: undefined },
+      { words: "", answer: undefined, settled: SETTLED_SAID.RESOLVED },
+    ]);
+  });
+
+  it("names a bare resolve whose closer is unknown as someone, not as no one", () => {
+    const ask = said(300);
+
+    const items = managerThreadItems(
+      managerChatView([ask], [], { running: undefined }),
+      ask.id,
+      [],
+      {
+        writing: false,
+        readerId: undefined,
+        toggles: { folds: new Map(), calls: new Set(), thoughts: new Map(), liveWork: false },
+        now: 500_000,
+        pullRequests: [],
+        asks: [
+          {
+            item: { id: "item-1", key: ask.id },
+            thread: [],
+            resolves: [
+              {
+                key: ask.id,
+                id: "0b0e0f0a-0000-4000-8000-000000000004",
+                closer: undefined,
+                note: undefined,
+                at: 301_000,
+              },
+            ],
+          },
+        ],
+      },
+    );
+
+    expect(
+      items?.flatMap((item): readonly object[] =>
+        item.kind === TRANSCRIPT_ITEM.SAID && item.settled !== undefined
+          ? [{ name: item.channel?.name, sender: item.sender }]
+          : [],
+      ),
+    ).toEqual([{ name: "Someone", sender: "Someone" }]);
   });
 });

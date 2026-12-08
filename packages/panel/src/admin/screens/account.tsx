@@ -73,6 +73,8 @@ const ENLARGED_PHOTO_PIXELS = 512;
 
 const PHOTO_MEDIA_TYPE = "image/*";
 
+const CALENDAR_WHOSE = "This account's";
+
 const USAGE_LABEL = "This account's calls per day";
 
 const ACTIVITY_TITLE = "Activity";
@@ -374,6 +376,7 @@ function AccountSections({
           <ActivityCalendarSkeleton measure={CALENDAR_MEASURE.ACTIONS} />
         ) : (
           <ActivityCalendar
+            whose={CALENDAR_WHOSE}
             daily={detail.actions.calendarDaily}
             measure={CALENDAR_MEASURE.ACTIONS}
             generatedAt={detail.generatedAt}
@@ -406,6 +409,7 @@ function AccountSections({
           <ActivityCalendarSkeleton measure={CALENDAR_MEASURE.HOSTED_CALLS} />
         ) : (
           <ActivityCalendar
+            whose={CALENDAR_WHOSE}
             daily={detail.activity.calendarDaily.map((day) => ({ day: day.day, count: day.calls }))}
             measure={CALENDAR_MEASURE.HOSTED_CALLS}
             generatedAt={detail.generatedAt}

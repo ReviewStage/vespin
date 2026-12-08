@@ -16,7 +16,7 @@ export const MENTION_FROM = {
   SERVER: "server",
 } as const;
 
-export type MentionFrom = (typeof MENTION_FROM)[keyof typeof MENTION_FROM];
+type MentionFrom = (typeof MENTION_FROM)[keyof typeof MENTION_FROM];
 
 export const MENTION_BROWSE = "Browse";
 

@@ -1,12 +1,69 @@
+import { AGENT_USER } from "@repo/agent-runner/pins";
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { SandboxRunning, SandboxService } from "@repo/sandbox";
+import type { CommandAsk, CommandRun, SandboxRunning, SandboxService } from "@repo/sandbox";
 import { Context, Effect, Option, Tracer } from "effect";
-import type { RepositoryFirewall, RepositorySandbox } from "../repository-shell.js";
+import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
+import type {
+  RepositoryFirewall,
+  RepositorySandbox,
+  SandboxRunOptions,
+} from "../repository-shell.js";
 import {
   type FirewallSession,
   type FirewallSources,
   sandboxFirewall,
 } from "../sandbox-firewall.js";
+
+const WORKSPACE = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE;
+
+const FOLDERS_TO_AGENT = [
+  `for folder in ${WORKSPACE}/*; do`,
+  `  if [ ! -e "$folder" ] || [ -L "$folder" ] || [ "$folder" = ${WORKSPACE}/lost+found ] || [ "$(stat -c %U "$folder")" = ${AGENT_USER} ]; then continue; fi`,
+  `  if find "$folder" -xdev -mindepth 1 ! -user ${AGENT_USER} -exec chown -h ${AGENT_USER} {} +; then chown -h ${AGENT_USER} "$folder"; else echo "$folder was not wholly handed to ${AGENT_USER}" >&2; fi`,
+  "done",
+];
+
+export const WORKSPACE_TO_AGENT: CommandAsk = {
+  command: "sudo",
+  args: [
+    "-n",
+    "bash",
+    "-c",
+    [
+      "set -e",
+      `chown ${AGENT_USER} ${WORKSPACE}`,
+      "git config --system --add safe.directory '*'",
+      ...FOLDERS_TO_AGENT,
+    ].join("\n"),
+  ],
+};
+
+export const handoverWarned = (ran: CommandRun) =>
+  ran.stderr.trim() === ""
+    ? Effect.void
+    : Effect.logWarning(
+        `a sandbox's workspace was not wholly handed to its agent: ${ran.stderr.trim()}`,
+      );
+
+function asAgent(ask: SandboxRunOptions): CommandAsk {
+  const names = Object.keys(ask.env ?? {});
+
+  return {
+    command: "sudo",
+    args: [
+      "-n",
+      "-u",
+      AGENT_USER,
+      ...(names.length === 0 ? [] : [`--preserve-env=${names.join(",")}`]),
+      "--",
+      "bash",
+      "-c",
+      ask.command,
+    ],
+    ...(ask.workingDirectory === undefined ? undefined : { cwd: ask.workingDirectory }),
+    ...(ask.env === undefined ? undefined : { env: ask.env }),
+  };
+}
 
 export type SandboxRunner = <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
 
@@ -61,15 +118,11 @@ export function repositorySandboxOver(
       runUnder(
         run,
         Option.fromNullishOr(parent),
-        Effect.map(
-          api.run(place, {
-            command: "bash",
-            args: ["-c", ask.command],
-            ...(ask.workingDirectory === undefined ? undefined : { cwd: ask.workingDirectory }),
-            ...(ask.env === undefined ? undefined : { env: ask.env }),
-          }),
-          (ran) => ({ exitCode: ran.exitCode, stdout: ran.stdout, stderr: ran.stderr }),
-        ),
+        Effect.map(api.run(place, asAgent(ask)), (ran) => ({
+          exitCode: ran.exitCode,
+          stdout: ran.stdout,
+          stderr: ran.stderr,
+        })),
       ),
     firewall,
   };

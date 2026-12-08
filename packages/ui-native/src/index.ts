@@ -191,7 +191,9 @@ export {
 export { NOTICE_KIND, type NoticeAsk, type NoticeKind } from "./failure-notice-model.js";
 
 export {
+  FeedAskFoot,
   FeedCard,
+  type FeedCardStanding,
   type FeedCardThread,
   FeedList,
   type FeedListSection,
@@ -396,6 +398,8 @@ export {
 } from "./offer-tree.js";
 
 export { ServiceReached, useServiceReached } from "./offline-read-model.js";
+
+export { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
 
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 
@@ -780,6 +784,7 @@ export {
 
 export {
   adminAction,
+  BarLeadTitle,
   newWorkspaceAction,
   SWITCHER_LOOK,
   SWITCHER_SETTINGS,

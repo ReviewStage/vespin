@@ -14,8 +14,8 @@ import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
   FEED_ENTRY,
   FEED_SECTION,
-  FEED_VIEW,
-  type FeedView,
+  FEED_SECTIONS_OPEN_AT_FIRST,
+  type FeedSection,
   INBOX_FEED_WORDS,
 } from "@repo/features/inbox-feed-model";
 import {
@@ -41,7 +41,6 @@ import {
   isDone,
   isUnread,
   knownAsk,
-  MARK_ALL_READ,
   READING_INBOX,
 } from "@repo/features/inbox-list-model";
 import {
@@ -63,7 +62,7 @@ import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
-import { managerAskMessage } from "@repo/features/manager-chat-ask";
+import { inboxNoteSaid, managerAskMessage } from "@repo/features/manager-chat-ask";
 import {
   heldThreadRootOf,
   rootOfThreadRead,
@@ -74,7 +73,6 @@ import { agentName as agentNameOf, providerOf } from "@repo/features/model-label
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { cardTitle } from "@repo/features/plain-words";
-import { READ_MARK } from "@repo/features/read-mark";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import {
@@ -97,7 +95,6 @@ import {
   ActivityRow,
   agentLead,
   BAR_TITLE,
-  type BarAction,
   type BarMenu,
   BUTTON_LOOK,
   CHIP_MARK,
@@ -107,7 +104,6 @@ import {
   GLYPH,
   GlassDock,
   glyphSymbol,
-  type ListScopes,
   type MarkdownVideo,
   menuWithout,
   NewerAskCard,
@@ -118,10 +114,9 @@ import {
   ROW_ACTION_TONE,
   RowForEach,
   type RowSubmenu,
-  SCOPE_LOOK,
-  type ScopeLook,
   Screen,
   StackSubtitle,
+  type ThreadEvent,
   type ThreadMessage,
   ThreadPage,
   TRY_AGAIN_WORDS,
@@ -144,7 +139,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -155,13 +149,7 @@ import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
-import {
-  type FeedViewChoice,
-  useFeedView,
-  useInboxPinnedFirst,
-  useInboxScope,
-  useInboxWhose,
-} from "../inbox/inbox-view-choices.js";
+import { useInboxPinnedFirst, useInboxScope, useInboxWhose } from "../inbox/inbox-view-choices.js";
 import {
   carriedSize,
   messageFiles,
@@ -220,14 +208,12 @@ import {
   threadMenu,
   undeliveredOf,
 } from "./inbox-ask.js";
-import { clearDue, dueItemIds, InboxFeedList } from "./inbox-feed.js";
+import { InboxFeedList } from "./inbox-feed.js";
 import { useRemind } from "./inbox-remind.js";
 
 const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
 const INBOX_TITLE = IOS_PLACE_WORDS.INBOX;
-
-const INBOX_FEED_OPTIONS = { title: INBOX_TITLE, headerLargeTitleEnabled: true };
 
 const READING_THREAD = readingWords("the thread");
 
@@ -672,6 +658,8 @@ function ThreadDetail({
     [item, agentName, readerId, memberFace],
   );
 
+  const noteSaid = useMemo(() => inboxNoteSaid(item), [item]);
+
   const media = useMemo(
     () => [...messagesMedia(messages), ...openAskMedia(item)],
     [messages, item],
@@ -835,6 +823,14 @@ function ThreadDetail({
 
   const undeliveredLines = new Map(undelivered.lines.map((line) => [line.key, line]));
 
+  const eventsOf = (at: number): readonly ThreadEvent[] | undefined =>
+    events.get(at)?.map((event) => ({
+      ...event,
+      who: event.who.agent
+        ? { ...event.who, harness, manager: writerManager }
+        : { ...event.who, picture: pictureOf(event.who.id) },
+    }));
+
   const drawn: readonly ThreadMessage[] = messages.map((message, index) => {
     const answered = settledAsks.answered.get(message.id);
     const held = settledAsks.held.get(message.id);
@@ -843,7 +839,8 @@ function ThreadDetail({
 
     return {
       ...message,
-      after: events.get(index),
+      settles: noteSaid.get(message.id),
+      after: eventsOf(index),
       ...answeredParts(message, answered, { title: cardTitle(item.title), links }),
       held:
         held !== undefined ? (
@@ -939,7 +936,7 @@ function ThreadDetail({
       messages={drawn}
       replies={replies}
       older={olderLine(older, carried)}
-      opening={events.get(-1)}
+      opening={eventsOf(-1)}
       repository={holderRepository(holder)}
       onOpenLink={openLink}
       pictureSource={pictureSource}
@@ -1074,34 +1071,14 @@ function ThreadColumn({
 type InboxHeld = {
   readonly agent?: string | undefined;
   readonly remind: ReturnType<typeof useRemind>;
-  readonly feedView: FeedViewChoice;
 };
 
 const THREADS_NOT_READ = readFailedWords("your Manager threads");
 
-function useSteadyMarkAll(markAll: () => void, disabled: boolean): BarAction {
-  const latest = useRef(markAll);
-
-  useLayoutEffect(() => {
-    latest.current = markAll;
-  });
-
-  return useMemo(
-    () => ({
-      label: MARK_ALL_READ,
-      symbol: GLYPH.MARK_ALL_READ,
-      disabled,
-      onPress: () => latest.current(),
-    }),
-    [disabled],
-  );
-}
-
-function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
-  const { view, chooseView } = held.feedView;
-  const shown = useInboxFeed(view, held.agent);
+function useInboxFeedScreen(held: InboxHeld) {
+  const shown = useInboxFeed(held.agent);
   const acts = useInboxActs();
-  const hostActs = useHostActs();
+  const [sectionsOpen, setSectionsOpen] = useState(FEED_SECTIONS_OPEN_AT_FIRST);
 
   useAppReadyCount(
     shown.held > 0 || standingHolds(shown.inbox),
@@ -1110,59 +1087,12 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
     shown.inbox === HELD_STANDING.NEVER_FAILED,
   );
 
-  const markAll = () => {
-    const items = shown.unread.flatMap((entry) =>
-      entry.kind === FEED_ENTRY.TASK_THREAD
-        ? [entry.item]
-        : entry.kind === FEED_ENTRY.MANAGER_THREAD
-          ? entry.asks.map(({ item }) => item)
-          : [],
-    );
+  const foldOf = (section: FeedSection) => ({
+    folded: !sectionsOpen[section],
+    onFold: (folded: boolean) => setSectionsOpen((held) => ({ ...held, [section]: !folded })),
+  });
 
-    acts.markAll(items);
-    clearDue(shown.unread.flatMap(dueItemIds), acts.remindMany);
-
-    for (const entry of shown.unread) {
-      const marked =
-        entry.kind === FEED_ENTRY.MANAGER_THREAD
-          ? { agentId: entry.thread.agentId, readMark: READ_MARK.READ, thread: entry.thread.rootId }
-          : entry.kind === FEED_ENTRY.AGENT_FAILED
-            ? { agentId: entry.agent.id, readMark: READ_MARK.READ }
-            : undefined;
-
-      if (marked !== undefined)
-        hostActs[ACT_KIND.AGENTS_MARK_READ](marked).catch((cause: unknown) =>
-          console.error("A feed entry was not marked read.", cause),
-        );
-    }
-
-    shown.layRead();
-  };
-
-  const counts = {
-    [FEED_VIEW.INBOX]: shown.counted,
-    [FEED_VIEW.ALL]: undefined,
-  } as const satisfies Record<FeedView, number | undefined>;
-
-  const viewWords = {
-    [FEED_VIEW.INBOX]: INBOX_FEED_WORDS.INBOX,
-    [FEED_VIEW.ALL]: INBOX_FEED_WORDS.ALL,
-  } as const satisfies Record<FeedView, string>;
-
-  const scopes: ListScopes = {
-    label: INBOX_FEED_WORDS.LIST,
-    look,
-    scopes: Object.values(FEED_VIEW).map((each) => ({
-      label: viewWords[each],
-      count: counts[each],
-      selected: each === view,
-      onPress: () => chooseView(each),
-    })),
-  };
-
-  const markAllAct = useSteadyMarkAll(markAll, shown.unread.length === 0);
-
-  return { shown, markAllAct, scopes, view, chooseView, refresh: acts.refresh };
+  return { shown, foldOf, refresh: acts.refresh };
 }
 
 function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeedScreen> }) {
@@ -1217,36 +1147,29 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
     );
   }
 
-  if (screen.view === FEED_VIEW.INBOX) {
-    return (
-      <EmptyState
-        title={INBOX_FEED_EMPTY.CAUGHT_UP}
-        description={INBOX_FEED_EMPTY.CAUGHT_UP_LINE}
-        symbol={words.glyph}
-        action={{
-          label: INBOX_FEED_EMPTY.SHOW_ALL,
-          onPress: () => screen.chooseView(FEED_VIEW.ALL),
-        }}
-      />
-    );
-  }
-
-  return <EmptyState title={INBOX_FEED_EMPTY.NOTHING} symbol={words.glyph} />;
+  return (
+    <EmptyState
+      title={INBOX_FEED_EMPTY.CAUGHT_UP}
+      description={INBOX_FEED_EMPTY.CAUGHT_UP_LINE}
+      symbol={words.glyph}
+    />
+  );
 }
 
 function feedSections(
   screen: ReturnType<typeof useInboxFeedScreen>,
 ): readonly FeedListSection<PhoneFeedEntry>[] {
-  const { shown } = screen;
-
-  if (screen.view === FEED_VIEW.ALL) return [{ key: FEED_VIEW.ALL, entries: shown.entries }];
+  const { shown, foldOf } = screen;
+  const needsFold = foldOf(FEED_SECTION.NEEDS_YOU);
+  const earlierFold = foldOf(FEED_SECTION.EARLIER);
 
   const needs = {
     key: FEED_SECTION.NEEDS_YOU,
     title: INBOX_FEED_WORDS.NEEDS_YOU,
     count: shown.needsYou.filter((entry) => entry.need !== undefined).length,
     entries: shown.needsYou,
-    quiet: INBOX_FEED_EMPTY.CAUGHT_UP_LINE,
+    quiet: needsFold.folded ? undefined : INBOX_FEED_EMPTY.CAUGHT_UP_LINE,
+    fold: needsFold,
   };
 
   const fresh = {
@@ -1254,9 +1177,31 @@ function feedSections(
     title: INBOX_FEED_WORDS.NEW,
     count: shown.fresh.filter((entry) => entry.unread).length,
     entries: shown.fresh,
+    fold: foldOf(FEED_SECTION.NEW),
   };
 
-  return shown.fresh.length === 0 ? [needs] : [needs, fresh];
+  const earlier = {
+    key: FEED_SECTION.EARLIER,
+    title: INBOX_FEED_WORDS.EARLIER,
+    count: earlierFold.folded ? shown.earlier.length : undefined,
+    entries: shown.earlier,
+    fold: earlierFold,
+  };
+
+  const handled = {
+    key: FEED_SECTION.HANDLED,
+    title: INBOX_FEED_WORDS.HANDLED,
+    count: shown.handled.length,
+    entries: shown.handled,
+    fold: foldOf(FEED_SECTION.HANDLED),
+  };
+
+  return [
+    needs,
+    ...(shown.fresh.length === 0 ? [] : [fresh]),
+    ...(shown.earlier.length === 0 ? [] : [earlier]),
+    ...(shown.handled.length === 0 ? [] : [handled]),
+  ];
 }
 
 function feedView(
@@ -1274,8 +1219,6 @@ function feedView(
       workspaceId={shown.workspaceId}
       onOpenItem={onOpenItem}
       onRefresh={screen.refresh}
-      narrowing={screen.view === FEED_VIEW.INBOX}
-      scopes={screen.scopes}
       messageMenu={held.remind.messageMenu}
       removeDue={held.remind.removeDue}
       failure={
@@ -1297,7 +1240,7 @@ function inboxFeedColumn(
   return {
     chosen: false,
     view: feedView(screen, held, select),
-    bar: { title: INBOX_TITLE, action: screen.markAllAct },
+    bar: { title: INBOX_TITLE },
   };
 }
 
@@ -1311,9 +1254,9 @@ function useFeedPush(
   return (id) => {
     handedOrders.set(
       id,
-      screen.shown.entries.flatMap((entry) =>
-        entry.kind === FEED_ENTRY.TASK_THREAD ? [entry.item.id] : [],
-      ),
+      feedSections(screen)
+        .flatMap((section) => (section.fold?.folded === true ? [] : section.entries))
+        .flatMap((entry) => (entry.kind === FEED_ENTRY.TASK_THREAD ? [entry.item.id] : [])),
     );
 
     const route = onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id }));
@@ -1324,54 +1267,50 @@ function useFeedPush(
   };
 }
 
-const InboxFeedBar = memo(function InboxFeedBar({
-  markAllAct,
-}: {
-  readonly markAllAct: BarAction;
-}) {
+const InboxFeedBar = memo(function InboxFeedBar() {
+  const colors = useColors();
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
 
+  const options = useMemo(
+    () => ({
+      title: INBOX_TITLE,
+      headerLargeTitleEnabled: false,
+      headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
+    }),
+    [colors.TEXT],
+  );
+
   return (
     <>
-      <Stack.Screen options={INBOX_FEED_OPTIONS} />
+      <Stack.Screen options={options} />
       <SettingsBarButton switcher={switcher} />
-      <Stack.Toolbar placement="right">
-        {railSwitcher}
-        <Stack.Toolbar.Button
-          icon={markAllAct.symbol === undefined ? undefined : glyphSymbol(markAllAct.symbol)}
-          accessibilityLabel={markAllAct.label}
-          disabled={markAllAct.disabled === true}
-          onPress={markAllAct.onPress}
-        >
-          {markAllAct.label}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+      <Stack.Toolbar placement="right">{railSwitcher}</Stack.Toolbar>
     </>
   );
 });
 
 function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
-  const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
+  const screen = useInboxFeedScreen(held);
   const open = useFeedPush(screen);
 
   return (
     <>
-      <InboxFeedBar markAllAct={screen.markAllAct} />
+      <InboxFeedBar />
       <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
 }
 
 function InboxFeedPage({ held }: { readonly held: InboxHeld }) {
-  const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
+  const screen = useInboxFeedScreen(held);
   const open = useFeedPush(screen);
   const showSidebar = useShowSidebarAct();
   const lead = showSidebar === undefined ? [] : [showSidebar];
 
   return (
     <>
-      <StackColumnBar bar={{ title: INBOX_TITLE, action: screen.markAllAct, lead }} />
+      <StackColumnBar bar={{ title: INBOX_TITLE, lead }} />
       <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
@@ -1386,7 +1325,7 @@ function InboxFeedSplitScreen({
   readonly select: (id: string) => void;
   readonly held: InboxHeld;
 }) {
-  const screen = useInboxFeedScreen(held, SCOPE_LOOK.MENU);
+  const screen = useInboxFeedScreen(held);
   const { remind } = held;
 
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.THREAD, selected);
@@ -1470,10 +1409,9 @@ function InboxLayouts({ held }: { readonly held: InboxHeld }) {
 }
 
 function useInboxHeld(agent?: string): InboxHeld {
-  const feedView = useFeedView();
   const remind = useRemind();
 
-  return { agent, remind, feedView };
+  return { agent, remind };
 }
 
 function AgentFeedStack({
@@ -1485,14 +1423,14 @@ function AgentFeedStack({
   readonly agentId: string;
   readonly views?: ManagerViews | undefined;
 }) {
-  const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
+  const screen = useInboxFeedScreen(held);
   const open = useFeedPush(screen, STAYS_PAGE.PAGE);
 
   useOpenDrawnCount(PRODUCT_SURFACE.INBOX, screen.shown.entries.length > 0);
 
   return (
     <>
-      <AgentFeedBar agentId={agentId} views={views} markAllAct={screen.markAllAct} />
+      <AgentFeedBar agentId={agentId} views={views} />
       <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
@@ -1501,11 +1439,9 @@ function AgentFeedStack({
 const AgentFeedBar = memo(function AgentFeedBar({
   agentId,
   views,
-  markAllAct,
 }: {
   readonly agentId: string;
   readonly views: ManagerViews | undefined;
-  readonly markAllAct: BarAction;
 }) {
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const { name, face, harness } = useAgentLabel(agentId);
@@ -1519,21 +1455,13 @@ const AgentFeedBar = memo(function AgentFeedBar({
         leading={regular}
         face={{ title: name, face, harness, working: false }}
       />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          icon={markAllAct.symbol === undefined ? undefined : glyphSymbol(markAllAct.symbol)}
-          accessibilityLabel={markAllAct.label}
-          disabled={markAllAct.disabled === true}
-          onPress={markAllAct.onPress}
-        >
-          {markAllAct.label}
-        </Stack.Toolbar.Button>
-        {views === undefined ? null : (
+      {views === undefined ? null : (
+        <Stack.Toolbar placement="right">
           <Stack.Toolbar.View hidesSharedBackground>
             <ManagerViewsSwitch views={views} />
           </Stack.Toolbar.View>
-        )}
-      </Stack.Toolbar>
+        </Stack.Toolbar>
+      )}
     </>
   );
 });

@@ -1,3 +1,4 @@
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   LINK_DESTINATION,
   type ReadLink,
@@ -17,10 +18,12 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { AutomationsRoute } from "../automations-route.js";
+import { useManagerStep } from "../desktop/manager-page-held.js";
 import type { InboxRoute } from "../inbox-route.js";
 import { useRouteAccess } from "../route-gates.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoors } from "../steady-door.js";
+import { useTaskListCollections } from "../task-list-collections.js";
 import type { MainTab } from "../tasks/use-main-tabs.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
@@ -56,6 +59,7 @@ import {
   routedPlace,
   STEP_WRITE,
   type StepEntry,
+  type StepRouting,
   type StepTitle,
   type StepWrite,
   samePage,
@@ -63,6 +67,7 @@ import {
   sameReading,
   sameStep,
   savedStepOf,
+  stepRoutingOf,
   type Titled,
   taskPlace,
   useStepNames,
@@ -104,12 +109,10 @@ export interface NavigationHistory {
   onGoTo: (number: number) => void;
 }
 
-export interface RecentStep {
+export interface RecentStep extends StepRouting {
   readonly place: Place;
   readonly standing: boolean;
   readonly title: StepTitle | undefined;
-  readonly routed: RoutedPlace | undefined;
-  readonly params: PlaceParams;
 }
 
 export interface RecentSteps {
@@ -131,8 +134,7 @@ export interface HistoryBehind {
 export interface TaskVisits {
   onVisitTask: (at: TaskAt, step: LinkStep) => boolean;
   onOpenTask: (at: TaskAt, taskId: string) => boolean;
-  onStartStands: () => void;
-  onLeaveStart: () => boolean;
+  onLandIn: (workspaceId: string) => boolean;
 }
 
 type StepsHeard = { readonly moved: false } | { readonly moved: true; readonly from: number };
@@ -143,8 +145,8 @@ interface StepRecord {
   standing: number;
   state: HistoryLocation["state"];
   known: KnownSteps;
-  standIn: number | undefined;
   recent: readonly Place[];
+  stood: readonly Place[];
   readonly listeners: Set<(heard: StepsHeard) => void>;
 }
 
@@ -159,9 +161,11 @@ function knownOf(record: StepRecord): KnownSteps {
 function tell(record: StepRecord, heard: StepsHeard): void {
   record.known = knownOf(record);
 
-  if (record.standIn !== record.standing) record.standIn = undefined;
-
   for (const listener of [...record.listeners]) listener(heard);
+}
+
+function stoodOn(record: StepRecord, place: Place): void {
+  record.stood = recentAfter(record.stood, place, undefined);
 }
 
 function standAlone(record: StepRecord, location: HistoryLocation, number: number): void {
@@ -218,6 +222,7 @@ function hear(
     const replaced = pushed ? undefined : record.steps.get(number)?.place;
     record.steps.set(number, { number, address: location.href, place: saved.place });
     record.recent = recentAfter(record.recent, saved.place, replaced);
+    stoodOn(record, saved.place);
     tell(record, { moved: false });
 
     return;
@@ -253,12 +258,15 @@ function recordOf(history: RouterHistory): StepRecord {
     standing: 0,
     state: history.location.state,
     known: { entries: [], at: -1 },
-    standIn: undefined,
     recent: [],
+    stood: [],
     listeners: new Set(),
   };
 
   standAlone(record, history.location, 0);
+  const first = standingStep(record);
+
+  if (first !== undefined) stoodOn(record, first.place);
   record.known = knownOf(record);
   history.subscribe(({ location, action }) => hear(record, location, action));
   records.set(history, record);
@@ -327,8 +335,6 @@ function useWindowSteps(input: {
   away: AwayStep | undefined;
   stepAway: () => boolean;
   visit: (to: Place, pushOnly?: boolean) => boolean;
-  standIn: () => void;
-  leaveStandIn: () => boolean;
   recent: () => readonly Place[];
   standingPlace: () => Place | undefined;
   visitStep: (to: Place) => void;
@@ -439,6 +445,7 @@ function useWindowSteps(input: {
         if (returned) return;
 
         if (canReach(landed.place)) {
+          stoodOn(record, landed.place);
           stand(landed.place);
 
           return;
@@ -550,15 +557,6 @@ function useWindowSteps(input: {
     stepAway: () =>
       goTo(numberAt(record.known, awayFrom(record.known, latest.current.reachable, samePlace))),
     visit,
-    standIn: () => {
-      record.standIn = standingStep(record) === undefined ? undefined : record.standing;
-    },
-    leaveStandIn: () => {
-      const standsIn = record.standIn !== undefined && record.standIn === record.standing;
-      record.standIn = undefined;
-
-      return standsIn;
-    },
     recent: () => record.recent.filter((each) => latest.current.reachable(each)),
     standingPlace: () => standingStep(record)?.place,
     visitStep,
@@ -595,6 +593,8 @@ export function useWindowHistory(input: {
     | "workspaces"
     | "agentsCarried"
     | "agentThreads"
+    | "managerPages"
+    | "onStepIn"
   >;
 }): WindowHistory & TaskVisits & HistoryBehind & RecentSteps {
   const { tasks, rows } = input;
@@ -626,7 +626,18 @@ export function useWindowHistory(input: {
   const router = useRouter();
   const { automations, inbox } = input;
 
-  const { reachable, historyTaskOf } = useStepReach({
+  const agentShown =
+    routed?.place === ROUTED_PLACE.AGENT && !narrow ? routed.params.agentId : undefined;
+
+  const heldStep = useManagerStep(tasks.managerPages, agentShown);
+  const listedAgents = useTaskListCollections().agents;
+
+  const managerStep =
+    agentShown !== undefined && listedAgents.get(agentShown)?.kind === AGENT_KIND.MANAGER
+      ? heldStep
+      : undefined;
+
+  const { reachable, workspaceOf, historyTaskOf } = useStepReach({
     access,
     tasks,
     rows,
@@ -692,9 +703,12 @@ export function useWindowHistory(input: {
     if (routedAddress !== undefined) {
       const side = inboxOpen && (inboxChosen !== undefined || besideFeed) ? sideHeld : undefined;
 
-      return side === undefined
-        ? routedPlace(routedAddress)
-        : { ...routedPlace(routedAddress), side };
+      const here =
+        managerStep === undefined
+          ? routedPlace(routedAddress)
+          : { ...routedPlace(routedAddress), manager: managerStep };
+
+      return side === undefined ? here : { ...here, side };
     }
 
     if (linkedStands && openNow !== boundFor) return undefined;
@@ -731,6 +745,7 @@ export function useWindowHistory(input: {
     inboxOpen,
     inboxChosen,
     besideFeed,
+    managerStep,
     linkedStands,
     openNow,
   ]);
@@ -776,6 +791,9 @@ export function useWindowHistory(input: {
 
   const stand = (to: Place) => {
     setFeedAsked(undefined);
+    const home = workspaceOf(to);
+
+    if (home !== undefined && home !== tasks.workspace?.id) tasks.onStepIn(home, to);
 
     if (isTaskPlace(to)) {
       goToTask(to.task);
@@ -786,7 +804,12 @@ export function useWindowHistory(input: {
     const matches = matchesAt(router, to.address);
 
     if (routedPlaceOf(matches, access)?.overThePlan !== true) return;
-    const { itemId } = placeParamsOf(matches);
+    const { itemId, agentId } = placeParamsOf(matches);
+
+    if (agentId !== undefined && to.manager !== undefined) {
+      tasks.managerPages.of(agentId).stand(to.manager);
+    }
+
     const chosen = itemId === undefined ? undefined : inbox.choiceOf(itemId);
     const holder = chosen === undefined ? undefined : choiceHolder(chosen);
 
@@ -865,30 +888,19 @@ export function useWindowHistory(input: {
     [router, access],
   );
 
-  const {
-    backTo,
-    upTo,
-    stepBack,
-    stepAway,
-    visit,
-    standIn,
-    leaveStandIn,
-    recent,
-    standingPlace,
-    visitStep,
-    ...history
-  } = useWindowSteps({
-    record,
-    place,
-    address: routedAddress ?? taskAddress ?? NO_LINK_ADDRESS,
-    reachable,
-    named,
-    stand,
-    placeLeave: tasks.placeLeave,
-    opened: tasks.sidePanel.opened,
-    onTaskRoute,
-    samePlace,
-  });
+  const { backTo, upTo, stepBack, stepAway, visit, recent, standingPlace, visitStep, ...history } =
+    useWindowSteps({
+      record,
+      place,
+      address: routedAddress ?? taskAddress ?? NO_LINK_ADDRESS,
+      reachable,
+      named,
+      stand,
+      placeLeave: tasks.placeLeave,
+      opened: tasks.sidePanel.opened,
+      onTaskRoute,
+      samePlace,
+    });
 
   const placeOf = (to: BackStep): Place => {
     if ("task" in to) return taskPlace(taskAddress ?? NO_LINK_ADDRESS, to.task);
@@ -905,17 +917,12 @@ export function useWindowHistory(input: {
     recent: () => {
       const standingNow = standingPlace();
 
-      return recent().map((place) => {
-        const matches = matchesAt(router, place.address);
-
-        return {
-          place,
-          standing: place === standingNow,
-          title: named(place),
-          routed: routedPlaceOf(matches, access),
-          params: placeParamsOf(matches),
-        };
-      });
+      return recent().map((place) => ({
+        ...stepRoutingOf(router, access, place),
+        place,
+        standing: place === standingNow,
+        title: named(place),
+      }));
     },
     standingStep: standingPlace,
     onVisitStep: visitStep,
@@ -966,16 +973,21 @@ export function useWindowHistory(input: {
       upTo: (to, stand) => upTo(placeOf(to), stand),
       stepBack,
     },
-    onStartStands: standIn,
-    onLeaveStart: leaveStandIn,
+    onLandIn: (workspaceId: string) => {
+      const last = record.stood.find(
+        (each) => workspaceOf(each) === workspaceId && reachable(each),
+      );
+
+      if (last !== undefined) visitStep(last);
+
+      return last !== undefined;
+    },
   });
 }
 
-export function useHistoryMouseButtons(history: NavigationHistory, enabled: boolean): void {
+export function useHistoryMouseButtons(history: NavigationHistory): void {
   const { onBack, onForward } = history;
   useEffect(() => {
-    if (!enabled) return;
-
     const handleUp = (event: MouseEvent) => {
       if (event.button !== MOUSE_BUTTON.BACK && event.button !== MOUSE_BUTTON.FORWARD) return;
       event.preventDefault();
@@ -987,5 +999,5 @@ export function useHistoryMouseButtons(history: NavigationHistory, enabled: bool
     window.addEventListener("mouseup", handleUp);
 
     return () => window.removeEventListener("mouseup", handleUp);
-  }, [enabled, onBack, onForward]);
+  }, [onBack, onForward]);
 }

@@ -1,6 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
-import { HOSTED_SERVICE_PATH } from "@repo/features";
 import type { integrationStatusesReadSchema } from "@repo/features/contract";
 import {
   INTEGRATION_ACCOUNTS_MAX,
@@ -51,9 +50,9 @@ import {
 import type { IntegrationAccountKey, IntegrationConnectionRow } from "./integration-store.js";
 import { type AccountNameRead, INTEGRATION, type IntegrationDefinition } from "./integrations.js";
 import {
-  INTEGRATION_CALLBACK_QUERY,
   type IntegrationAccountSeams,
   type IntegrationsAppSeams,
+  integrationBeginUrl,
   signInStands,
 } from "./integrations-app.js";
 import {
@@ -536,13 +535,6 @@ const toolsToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 });
 
-function callbackUrl(requestUrl: string, state: string): string {
-  const url = new URL(HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS_CONNECTED, requestUrl);
-  url.searchParams.set(INTEGRATION_CALLBACK_QUERY.STATE, state);
-
-  return url.toString();
-}
-
 const signInAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationAccountSeams,
   connector: ConnectorService,
@@ -653,29 +645,15 @@ export const beginConnect = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (!connector.configured) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   const account = yield* signInAccount(seams, connector, userId, asked, adding);
   const state = seams.mintState();
-  const prompt = adding ? connector.addAccountPrompt : undefined;
-
-  const { url } = yield* connector
-    .authorize(
-      account.connectSubject,
-      callbackUrl(serviceUrl, state),
-      prompt !== undefined ? { prompt } : undefined,
-    )
-    .pipe(
-      Effect.tapError((failure) =>
-        Effect.logWarning(
-          `Vercel Connect could not begin a ${INTEGRATION_NAME[asked.provider]} sign-in`,
-          failure.message,
-        ),
-      ),
-      Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
-    );
-
   const txid = yield* hostedStoreOrUnavailable(seams.beginSignIn(userId, account, state));
 
   if (txid === undefined) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
-  return { url, connection: account.connectionName, txid };
+  return {
+    url: integrationBeginUrl(serviceUrl, state, adding),
+    connection: account.connectionName,
+    txid,
+  };
 });
 
 export const disconnectAccount = /* @__PURE__ */ Effect.fnUntraced(function* (

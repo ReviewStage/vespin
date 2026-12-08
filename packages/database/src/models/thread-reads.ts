@@ -22,6 +22,7 @@ export interface ThreadReadMark {
   readonly remindAt: Date | null;
   readonly remindThrough: Date | null;
   readonly remindMessageId: string | null;
+  readonly doneThrough: Date | null;
 }
 
 const ThreadKindSchema = Schema.Literals(Object.values(THREAD_KIND));
@@ -140,6 +141,25 @@ const clearReminder = SqlSchema.findAll({
     ),
 });
 
+const DONE_KEPT = sql`case when excluded.done_through is null then null else greatest(${threadRead.doneThrough}, excluded.done_through) end`;
+
+const setDone = SqlSchema.findAll({
+  Request: Schema.Struct({ ...ThreadRequestSchema.fields, through: Schema.NullOr(Schema.Date) }),
+  Result: TxidRowSchema,
+  execute: ({ userId, agentId, kind, threadId, through }) =>
+    Database.use((db) =>
+      db
+        .insert(threadRead)
+        .values({ userId, agentId, threadKind: kind, threadId, doneThrough: through })
+        .onConflictDoUpdate({
+          target: THREAD_KEY,
+          set: { doneThrough: DONE_KEPT },
+          setWhere: sql`${threadRead.doneThrough} is distinct from ${DONE_KEPT}`,
+        })
+        .returning(TXID_RETURNING),
+    ),
+});
+
 const MarksRequestSchema = Schema.Struct({
   userId: Schema.String,
   kind: ThreadKindSchema,
@@ -157,6 +177,7 @@ const findThreadMarks = SqlSchema.findAll({
     remindAt: Schema.NullOr(InstantColumnSchema),
     remindThrough: Schema.NullOr(InstantColumnSchema),
     remindMessageId: Schema.NullOr(Schema.String),
+    doneThrough: Schema.NullOr(InstantColumnSchema),
   }),
   execute: ({ userId, kind, agentIds, threadIds }) =>
     Database.use((db) =>
@@ -169,6 +190,7 @@ const findThreadMarks = SqlSchema.findAll({
           remindAt: threadRead.remindAt,
           remindThrough: threadRead.remindThrough,
           remindMessageId: threadRead.remindMessageId,
+          doneThrough: threadRead.doneThrough,
         })
         .from(threadRead)
         .where(
@@ -250,6 +272,30 @@ export function clearThreadReminder(
   return Effect.map(clearReminder(threadRequest(userId, thread)), txidOf);
 }
 
+export interface ThreadDoneKept {
+  readonly doneThrough: Date | null;
+  readonly txid?: string | undefined;
+}
+
+export function markThreadDone(
+  userId: string,
+  thread: ThreadRef,
+  through: Date | null,
+): AgentStoreEffect<ThreadDoneKept> {
+  return Effect.flatMap(setDone({ ...threadRequest(userId, thread), through }), (rows) => {
+    const txid = txidOf(rows);
+
+    if (txid !== undefined) return Effect.succeed({ doneThrough: through, txid });
+
+    return Effect.map(
+      readThreadMarks(userId, thread.kind, [
+        { agentId: thread.agentId, threadId: thread.threadId },
+      ]),
+      ([kept]) => ({ doneThrough: kept?.doneThrough ?? null }),
+    );
+  });
+}
+
 export function readThreadMarks(
   userId: string,
   kind: ThreadKind,
@@ -274,6 +320,7 @@ export function readThreadMarks(
         remindAt: own?.remindAt ?? null,
         remindThrough: own?.remindThrough ?? null,
         remindMessageId: own?.remindMessageId ?? null,
+        doneThrough: own?.doneThrough ?? null,
       };
     });
   });

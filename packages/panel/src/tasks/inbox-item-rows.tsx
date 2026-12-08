@@ -23,14 +23,12 @@ export function InboxItemRows({
   tasks,
   needsYouShown = false,
   joinsWalk = false,
-  moves = false,
 }: {
   label: string;
   listed: readonly InboxListed<InboxAnyHolder>[];
   tasks: TasksControl;
   needsYouShown?: boolean;
   joinsWalk?: boolean;
-  moves?: boolean;
 }): React.JSX.Element {
   const drafts = useInboxRowDrafts();
   const rows = useInboxRowPresses();

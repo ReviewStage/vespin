@@ -10,6 +10,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { workspaceMarkUrl } from "./workspace-logo.js";
 
 const PENDING = "pending";
 
@@ -76,10 +77,15 @@ function roleOfRow(role: string | null): WorkspaceInvitation["role"] {
   return role === INVITATION_ROLE.ADMIN ? INVITATION_ROLE.ADMIN : INVITATION_ROLE.MEMBER;
 }
 
+function withPicture<Face extends object>(face: Face, pictureUrl: string | undefined) {
+  return pictureUrl === undefined ? face : { ...face, pictureUrl };
+}
+
 export const invitationOffer = Effect.fn("web/invitationOffer")(function* (
   userId: string,
   id: string,
   now: number,
+  origin: string,
 ) {
   const found = yield* findInvitation(id);
 
@@ -90,8 +96,10 @@ export const invitationOffer = Effect.fn("web/invitationOffer")(function* (
     });
 
     if (Option.isSome(joined)) {
+      const pictureUrl = yield* workspaceMarkUrl(origin, found.value.organizationId);
+
       return {
-        member: { workspaceName: found.value.workspaceName },
+        member: withPicture({ workspaceName: found.value.workspaceName }, pictureUrl),
       } satisfies InvitationOfferAnswer;
     }
   }
@@ -120,11 +128,12 @@ export const invitationOffer = Effect.fn("web/invitationOffer")(function* (
     organizationId: offered.organizationId,
   });
 
-  const offer = {
-    id: offered.id,
-    workspaceName: offered.workspaceName,
-    role: roleOfRow(offered.role),
-  };
+  const pictureUrl = yield* workspaceMarkUrl(origin, offered.organizationId);
+
+  const offer = withPicture(
+    { id: offered.id, workspaceName: offered.workspaceName, role: roleOfRow(offered.role) },
+    pictureUrl,
+  );
 
   const answer: InvitationOfferAnswer = {
     offer: Option.isNone(inviter) ? offer : { ...offer, inviter: inviter.value },

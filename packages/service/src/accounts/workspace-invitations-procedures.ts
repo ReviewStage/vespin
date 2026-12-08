@@ -48,7 +48,9 @@ export function workspaceInvitationsProcedures(seams: WorkspaceInvitationsProced
     offer: session.offer.effect(function* ({ input, context }) {
       const now = yield* Clock.currentTimeMillis;
 
-      return yield* hostedStoreOrUnavailable(invitationOffer(context.userId, input.id, now));
+      return yield* hostedStoreOrUnavailable(
+        invitationOffer(context.userId, input.id, now, originOf(context.request)),
+      );
     }),
   };
 }

@@ -1,6 +1,6 @@
 import { Schema as EffectSchema } from "effect";
 
-export const MAX_GLYPH_CHARS = 64;
+const MAX_GLYPH_CHARS = 64;
 
 export const glyphSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(MAX_GLYPH_CHARS),

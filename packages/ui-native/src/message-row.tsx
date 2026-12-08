@@ -1,3 +1,4 @@
+import { SETTLED_DID, type SettledSaid } from "@repo/features/manager-chat-ask";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
@@ -9,13 +10,13 @@ import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { type MessageReminded, NativeReminderMark } from "./reminder-mark.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, RADIUS_OFF_GRID, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import { GLYPH_GAP, RADIUS_OFF_GRID, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatSender } from "./transcript-model.js";
 
 export const MESSAGE_SEAT = SPACE.S12;
 
-const NAME_REACH = { top: SPACE_OFF_GRID.S2_5, bottom: SPACE_OFF_GRID.S2_5 } as const;
+const NAME_REACH = { top: SPACE.S3, bottom: SPACE.S3 } as const;
 
 const FACE_REACH = SPACE.S1;
 
@@ -35,10 +36,16 @@ const styles = StyleSheet.create({
   seat: { width: MESSAGE_SEAT, alignSelf: "stretch" },
   face: { position: "absolute", top: 0, start: 0 },
   body: { flex: 1, minWidth: 0, gap: SPACE.S1 },
-  head: { flexDirection: "row", alignItems: "baseline", gap: GLYPH_GAP.ROW },
+  head: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    columnGap: GLYPH_GAP.ROW,
+  },
   stackedHead: { alignItems: "flex-start" },
   name: { flexShrink: 1, fontWeight: "700" },
   sender: { flexShrink: 1 },
+  time: { fontSize: ROLE_SIZE.TIME },
 });
 
 export interface MessageFaces {
@@ -144,11 +151,13 @@ export function MessageRow({
   mark,
   onOpenLink,
   reminded,
+  settled,
   children,
 }: {
   readonly name: string;
   readonly face: ReactNode;
   readonly opens: boolean;
+  readonly settled?: SettledSaid | undefined;
   readonly address?: string | undefined;
   readonly onOpenLink?: ((address: string) => void) | undefined;
   readonly stamp?: string | undefined;
@@ -182,8 +191,15 @@ export function MessageRow({
                 {name}
               </Text>
             </SenderPress>
+            {settled === undefined ? null : (
+              <Text style={{ fontSize: ROLE_SIZE.WRITER, color: colors.TEXT_MUTED }}>
+                {SETTLED_DID[settled]}
+              </Text>
+            )}
             {stamp === undefined ? null : (
-              <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{stamp}</Text>
+              <Text numberOfLines={1} style={[styles.time, { color: colors.TEXT_MUTED }]}>
+                {stamp}
+              </Text>
             )}
             {mark}
           </View>
@@ -194,7 +210,7 @@ export function MessageRow({
   );
 
   return (
-    <View style={{ paddingTop: opens ? SPACE_OFF_GRID.S7 : SPACE.S1 }}>
+    <View style={{ paddingTop: opens ? SPACE.S6 : SPACE.S1 }}>
       {reminded === undefined ? (
         seated
       ) : (

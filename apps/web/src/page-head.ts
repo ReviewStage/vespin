@@ -1,19 +1,10 @@
+import { escapeHtml, escapeHtmlText } from "@repo/features/text-escape";
 import type { PageHead } from "./changelog-releases";
 
 export interface ImageSize {
   readonly width: number;
   readonly height: number;
 }
-
-const escapeAttribute = (value: string) =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-
-const escapeText = (value: string) =>
-  value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 function withMeta(
   html: string,
@@ -29,7 +20,7 @@ function withMeta(
 
   return html.replace(
     tag,
-    (_, open: string, close: string) => `${open}${escapeAttribute(content)}${close}`,
+    (_, open: string, close: string) => `${open}${escapeHtml(content)}${close}`,
   );
 }
 
@@ -38,17 +29,14 @@ function withCanonical(html: string, url: string): string {
 
   if (!tag.test(html)) throw new Error('the page template has no <link rel="canonical">');
 
-  return html.replace(
-    tag,
-    (_, open: string, close: string) => `${open}${escapeAttribute(url)}${close}`,
-  );
+  return html.replace(tag, (_, open: string, close: string) => `${open}${escapeHtml(url)}${close}`);
 }
 
 function withHeadAdditions(html: string, head: PageHead): string {
   const additions = [
     ...(head.markdown === undefined
       ? []
-      : [`<link rel="alternate" type="text/markdown" href="${escapeAttribute(head.markdown)}" />`]),
+      : [`<link rel="alternate" type="text/markdown" href="${escapeHtml(head.markdown)}" />`]),
     ...(head.structuredData ?? []).map(
       (json) => `<script type="application/ld+json">${json}</script>`,
     ),
@@ -69,7 +57,7 @@ export function withPageHead(
   const title = /<title>[^<]*<\/title>/;
 
   if (!title.test(html)) throw new Error("the page template has no <title>");
-  let rewritten = html.replace(title, () => `<title>${escapeText(head.title)}</title>`);
+  let rewritten = html.replace(title, () => `<title>${escapeHtmlText(head.title)}</title>`);
   rewritten = withMeta(rewritten, "name", "description", head.description);
   rewritten = withMeta(rewritten, "property", "og:title", head.title);
   rewritten = withMeta(rewritten, "name", "twitter:title", head.title);

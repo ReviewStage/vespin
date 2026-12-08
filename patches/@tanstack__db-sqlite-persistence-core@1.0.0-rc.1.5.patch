@@ -1,0 +1,454 @@
+diff --git a/dist/cjs/persisted.cjs b/dist/cjs/persisted.cjs
+index 0609cf1484880f1dfb24d2904197904862b1220d..391f11dc3b283faa0f527b4f09806225dae65e9c 100644
+--- a/dist/cjs/persisted.cjs
++++ b/dist/cjs/persisted.cjs
+@@ -2738,7 +2738,10 @@ var PersistedCollectionRuntime = class {
+ 	}
+ 	buildPersistedIndexSpec(index) {
+ 		return {
+-			expressionSql: [stableSerialize(index.expression)],
++			expressionSql: [stableSerialize(index.expression), ...(index.options?.persistedWith ?? []).map((path) => stableSerialize({
++				type: `ref`,
++				path
++			}))],
+ 			metadata: {
+ 				name: index.name ?? null,
+ 				resolver: toStableSerializable(index.resolver),
+diff --git a/dist/cjs/sqlite-core-adapter.cjs b/dist/cjs/sqlite-core-adapter.cjs
+index 1b63e4ce985519bd5c8047a598ebc62f3abffdf9..2ef65460f833cea771f68b1a52d1de6d3f2fe02e 100644
+--- a/dist/cjs/sqlite-core-adapter.cjs
++++ b/dist/cjs/sqlite-core-adapter.cjs
+@@ -1218,7 +1218,15 @@ var SQLiteCorePersistenceAdapter = class {
+ 		if (!require_committed_tx_anchor.isValidCommittedTxAnchor(anchor)) throw new Error(`Cannot reconcile a committed transaction without a valid durable anchor`);
+ 		return this.applyCommittedTxInternal(target, tx, anchor);
+ 	}
+-	async applyCommittedTxInternal(target, tx, anchor) {
++	async applyCommittedTxInternal(...args) {
++		this.rowsChanged();
++		try {
++			return await this.applyCommittedTxInternalWatched(...args);
++		} finally {
++			this.rowsChanged();
++		}
++	}
++	async applyCommittedTxInternalWatched(target, tx, anchor) {
+ 		const access = require_persisted.resolvePersistedStorageTarget(target, tx.cacheGenerationClaimId);
+ 		const collectionId = access.collectionId;
+ 		tx = {
+@@ -1771,7 +1779,155 @@ var SQLiteCorePersistenceAdapter = class {
+ 			};
+ 		});
+ 	}
++	pushableFieldOf(expression) {
++		if (expression?.type !== `ref` || expression.path.length === 0) return void 0;
++		if (!expression.path.every((segment) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(segment))) return void 0;
++		const compiled = compileSqlExpression(expression, `index-expression`);
++		if (!compiled.supported || compiled.params.length > 0) return void 0;
++		return { jsonPath: `$.${expression.path.join(`.`)}`, sql: compiled.sql };
++	}
++	rowsChanged() {
++		this.rowsEpoch = (this.rowsEpoch ?? 0) + 1;
++		this.valueKinds?.clear();
++	}
++	async valueKindsOf(table, field, driver) {
++		const epoch = this.rowsEpoch ?? 0;
++		const known = this.valueKinds?.get(table)?.get(field.jsonPath);
++		if (known?.epoch === epoch) return known.found;
++		const found = await this.valueKindsRead(table, field, driver);
++		if ((this.rowsEpoch ?? 0) !== epoch) return found;
++		this.valueKinds ??= new Map();
++		const paths = this.valueKinds.get(table) ?? new Map();
++		paths.set(field.jsonPath, { epoch, found });
++		this.valueKinds.set(table, paths);
++		return found;
++	}
++	async valueKindsRead(table, field, driver) {
++		const [found = {}] = await driver.query(`SELECT
++         MAX(kind = 'integer' OR kind = 'real') AS numbers,
++         MAX(kind = 'text') AS texts,
++         MAX(kind = 'null') AS nulls,
++         MAX(kind = 'blob') AS others,
++         MAX(kind = 'text' AND field GLOB '[[{]*') AS bracketed,
++         MAX((kind = 'integer' OR kind = 'real') AND (field > 9007199254740991 OR field < -9007199254740991)) AS unsafe,
++         MAX(kind = 'text' AND (instr(bytes, x'EE') > 0 OR instr(bytes, x'EF') > 0 OR hex(bytes) GLOB '*ED[AB]*')) AS upper,
++         MAX(kind = 'text' AND (instr(bytes, x'F0') > 0 OR instr(bytes, x'F1') > 0 OR instr(bytes, x'F2') > 0 OR instr(bytes, x'F3') > 0 OR instr(bytes, x'F4') > 0)) AS astral
++       FROM (SELECT typeof(${field.sql}) AS kind, ${field.sql} AS field, CAST(${field.sql} AS BLOB) AS bytes FROM ${table})`);
++		const [container] = found.bracketed ? await driver.query(`SELECT 1 AS container FROM ${table} WHERE ((${field.sql} >= '[' AND ${field.sql} < char(92)) OR (${field.sql} >= '{' AND ${field.sql} < '|')) AND json_type(value, ?) IN ('object', 'array') LIMIT 1`, [field.jsonPath]) : [];
++		const [tagged] = found.nulls ? await driver.query(`SELECT 1 AS tagged FROM ${table} WHERE ${field.sql} IS NULL AND json_type(value, ?) NOT IN ('null') LIMIT 1`, [field.jsonPath]) : [];
++		return container || tagged ? { ...found, others: 1 } : found;
++	}
++	async ordersLikeMemory(table, field, compareOptions, driver) {
++		const found = await this.valueKindsOf(table, field, driver);
++		if (found.others || found.numbers && found.texts) return false;
++		if (found.numbers) return !found.unsafe;
++		if (!found.texts) return true;
++		const lexical = compareOptions.stringSort !== `locale` && compareOptions.stringSort !== `custom`;
++		return lexical && !(found.upper && found.astral);
++	}
++	async loadWindowTies(table, field, head, reach, driver) {
++		const last = head.at(-1);
++		if (head.length < reach || last === void 0) return [];
++		if (last.window_boundary === null) return driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE ${field.sql} IS NULL`);
++		return driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE ${field.sql} = ?`, [last.window_boundary]);
++	}
++	async loadOrderedWindow(tableMapping, options, driver) {
++		if (options.where || options.limit === void 0 || options.orderBy?.length !== 1) return void 0;
++		const field = this.pushableFieldOf(options.orderBy[0].expression);
++		if (!field) return void 0;
++		const table = quoteIdentifier(tableMapping.tableName);
++		const { compareOptions } = options.orderBy[0];
++		if (!await this.ordersLikeMemory(table, field, compareOptions, driver)) return void 0;
++		const descending = compareOptions.direction === `desc`;
++		const nullsLead = compareOptions.nulls === `first` !== descending;
++		const reach = (options.offset ?? 0) + options.limit;
++		const head = await driver.query(`SELECT key, value, metadata, row_version, ${field.sql} AS window_boundary FROM ${table} ORDER BY ${field.sql} ${descending ? `DESC` : `ASC`} ${nullsLead ? `NULLS FIRST` : `NULLS LAST`} LIMIT ?`, [reach]);
++		const byKey = new Map(head.map((row) => [row.key, row]));
++		for (const row of await this.loadWindowTies(table, field, head, reach, driver)) byKey.set(row.key, row);
++		const orderedRows = this.applyInMemoryOrderBy(decodeStoredSqliteRows([...byKey.values()]), options.orderBy);
++		return this.applyInMemoryPagination(orderedRows, options.limit, options.offset);
++	}
++	numberEqualityOf(where) {
++		if (where?.type !== `func` || where.name !== `eq` || where.args.length !== 2) return void 0;
++		const [left, right] = where.args;
++		const [field, literal] = left?.type === `ref` ? [left, right] : [right, left];
++		if (literal?.type !== `val` || typeof literal.value !== `number` || !Number.isFinite(literal.value)) return void 0;
++		const pushable = this.pushableFieldOf(field);
++		return pushable && { field: pushable, value: literal.value };
++	}
++	async loadNumberEqualRows(tableMapping, options, driver) {
++		const equality = this.numberEqualityOf(options.where);
++		if (!equality) return void 0;
++		const table = quoteIdentifier(tableMapping.tableName);
++		const found = await this.valueKindsOf(table, equality.field, driver);
++		if (found.others || found.texts || found.unsafe) return void 0;
++		const rows = await driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE ${equality.field.sql} = ?`, [equality.value]);
++		const matched = this.applyInMemoryWhere(decodeStoredSqliteRows(rows), options.where);
++		return this.applyInMemoryPagination(this.applyInMemoryOrderBy(matched, options.orderBy), options.limit, options.offset);
++	}
++	equalityClausesOf(where) {
++		if (where?.type !== `func`) return void 0;
++		if (where.name === `and`) {
++			const clauses = where.args.map((arg) => this.equalityClausesOf(arg));
++			return clauses.every((clause) => clause !== void 0) ? clauses.flat() : void 0;
++		}
++		if (where.name !== `eq` || where.args.length !== 2) return void 0;
++		const [left, right] = where.args;
++		const [ref, literal] = left?.type === `ref` ? [left, right] : [right, left];
++		const field = this.pushableFieldOf(ref);
++		if (!field || literal?.type !== `val`) return void 0;
++		const { value } = literal;
++		const key = `${field.sql} = ?`;
++		if (typeof value === `string`) return !value.isWellFormed() ? void 0 : [{ key, keyParams: [value], sql: `${key} AND json_type(value, ?) = 'text'`, params: [value, field.jsonPath] }];
++		if (typeof value === `boolean`) return [{ key, keyParams: [value ? 1 : 0], sql: `${key} AND json_type(value, ?) = ?`, params: [value ? 1 : 0, field.jsonPath, value ? `true` : `false`] }];
++		if (typeof value === `number` && Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER) return [{ key, keyParams: [value], sql: `${key} AND json_type(value, ?) IN ('integer', 'real')`, params: [value, field.jsonPath] }];
++		return void 0;
++	}
++	async selectionOrdersLikeMemory(table, selection, field, driver) {
++		const sort = field.sql;
++		const [mixed] = await driver.query(`SELECT 1 AS mixed FROM ${table} WHERE ${selection.keyWhere} AND (typeof(${sort}) NOT IN ('integer', 'real', 'null') OR ${sort} NOT BETWEEN -9007199254740991 AND 9007199254740991 OR (${sort} IS NULL AND json_type(value, ?) = 'object')) LIMIT 1`, [...selection.keyParams, field.jsonPath]);
++		return mixed === void 0;
++	}
++	async loadEqualWindowRows(table, selection, order, reach, driver) {
++		const { where, params } = selection;
++		const field = this.pushableFieldOf(order.expression);
++		if (!field || !await this.selectionOrdersLikeMemory(table, selection, field, driver)) return void 0;
++		const columns = `SELECT key, value, metadata, row_version FROM ${table}`;
++		const descending = order.compareOptions.direction === `desc`;
++		const nullsLead = order.compareOptions.nulls === `first` !== descending;
++		const nullsOf = () => driver.query(`${columns} WHERE ${where} AND ${field.sql} IS NULL`, params);
++		const leading = nullsLead ? await nullsOf() : [];
++		const room = Math.max(0, reach - leading.length);
++		const head = room === 0 ? [] : await driver.query(`SELECT key, value, metadata, row_version, ${field.sql} AS window_boundary FROM ${table} WHERE ${where} AND ${field.sql} IS NOT NULL ORDER BY ${field.sql} ${descending ? `DESC` : `ASC`} LIMIT ?`, [...params, room]);
++		const last = head.at(-1);
++		const ties = head.length < room || last === void 0 ? [] : await driver.query(`${columns} WHERE ${where} AND ${field.sql} = ?`, [...params, last.window_boundary]);
++		const trailing = nullsLead || head.length >= room ? [] : await nullsOf();
++		return [...new Map([...leading, ...head, ...ties, ...trailing].map((row) => [row.key, row])).values()];
++	}
++	async equalRowsOf(table, selection, options, driver) {
++		if (options.limit === void 0) return driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE ${selection.where}`, selection.params);
++		const [order, ...more] = options.orderBy ?? [];
++		if (order === void 0 || more.length > 0) return void 0;
++		return this.loadEqualWindowRows(table, selection, order, (options.offset ?? 0) + options.limit, driver);
++	}
++	async loadEqualRows(tableMapping, options, driver) {
++		const clauses = options.where && this.equalityClausesOf(options.where);
++		if (!clauses || clauses.length === 0) return void 0;
++		const table = quoteIdentifier(tableMapping.tableName);
++		const selection = {
++			where: clauses.map((clause) => `(${clause.sql})`).join(` AND `),
++			params: clauses.flatMap((clause) => clause.params),
++			keyWhere: clauses.map((clause) => `(${clause.key})`).join(` AND `),
++			keyParams: clauses.flatMap((clause) => clause.keyParams)
++		};
++		const rows = await this.equalRowsOf(table, selection, options, driver);
++		if (!rows) return void 0;
++		const matched = this.applyInMemoryWhere(decodeStoredSqliteRows(rows), options.where);
++		return this.applyInMemoryPagination(this.applyInMemoryOrderBy(matched, options.orderBy), options.limit, options.offset);
++	}
+ 	async loadSubsetInternal(tableMapping, options, driver = this.driver) {
++		const pushedDown = await this.loadOrderedWindow(tableMapping, options, driver) ?? await this.loadEqualRows(tableMapping, options, driver) ?? await this.loadNumberEqualRows(tableMapping, options, driver);
++		if (pushedDown) return pushedDown;
+ 		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
+ 		const whereCompiled = options.where ? compileSqlExpression(options.where) : {
+ 			supported: false,
+@@ -1889,7 +2045,15 @@ var SQLiteCorePersistenceAdapter = class {
+        WHERE collection_id = ?
+        LIMIT 1`, [collectionId]))[0];
+ 	}
+-	async ensureCollectionReadyInternal(collectionId, cacheGenerationClaimId) {
++	async ensureCollectionReadyInternal(...args) {
++		this.rowsChanged();
++		try {
++			return await this.ensureCollectionReadyInternalWatched(...args);
++		} finally {
++			this.rowsChanged();
++		}
++	}
++	async ensureCollectionReadyInternalWatched(collectionId, cacheGenerationClaimId) {
+ 		const managedAtAdmission = cacheGenerationClaimId !== void 0 || hasCacheGenerationIdPrefix(collectionId) && (await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0] !== void 0;
+ 		let registration = await this.loadCollectionRegistration(collectionId);
+ 		if (!registration) {
+@@ -2024,7 +2188,15 @@ var SQLiteCorePersistenceAdapter = class {
+          WHERE collection_id = ${collectionIdLiteral};
+        END`);
+ 	}
+-	async handleSchemaMismatch(collectionId, previousSchemaVersion, nextSchemaVersion, tableName, tombstoneTableName, cacheGenerationClaimId) {
++	async handleSchemaMismatch(...args) {
++		this.rowsChanged();
++		try {
++			return await this.handleSchemaMismatchWatched(...args);
++		} finally {
++			this.rowsChanged();
++		}
++	}
++	async handleSchemaMismatchWatched(collectionId, previousSchemaVersion, nextSchemaVersion, tableName, tombstoneTableName, cacheGenerationClaimId) {
+ 		if (this.schemaMismatchPolicy === `sync-absent-error`) throw new require_errors.InvalidPersistedCollectionConfigError(`Schema version mismatch for collection "${collectionId}": found ${previousSchemaVersion}, expected ${nextSchemaVersion}. Set schemaMismatchPolicy to "sync-present-reset" or "reset" to allow automatic reset.`);
+ 		const collectionTableSql = quoteIdentifier(tableName);
+ 		const tombstoneTableSql = quoteIdentifier(tombstoneTableName);
+diff --git a/dist/esm/persisted.js b/dist/esm/persisted.js
+index fa04f8e7230198d74bc6bdf2754fea7b3a0945dd..aeeb2880cfc85d9324f90e2f1be9d04e8c700bec 100644
+--- a/dist/esm/persisted.js
++++ b/dist/esm/persisted.js
+@@ -2738,7 +2738,10 @@ var PersistedCollectionRuntime = class {
+ 	}
+ 	buildPersistedIndexSpec(index) {
+ 		return {
+-			expressionSql: [stableSerialize(index.expression)],
++			expressionSql: [stableSerialize(index.expression), ...(index.options?.persistedWith ?? []).map((path) => stableSerialize({
++				type: `ref`,
++				path
++			}))],
+ 			metadata: {
+ 				name: index.name ?? null,
+ 				resolver: toStableSerializable(index.resolver),
+diff --git a/dist/esm/sqlite-core-adapter.js b/dist/esm/sqlite-core-adapter.js
+index 905a24a7cfc9f594c1ce5d3e342c0e57003ea308..4b8a6500e7a3aa8cf83de353405778e2636a0703 100644
+--- a/dist/esm/sqlite-core-adapter.js
++++ b/dist/esm/sqlite-core-adapter.js
+@@ -1218,7 +1218,15 @@ var SQLiteCorePersistenceAdapter = class {
+ 		if (!isValidCommittedTxAnchor(anchor)) throw new Error(`Cannot reconcile a committed transaction without a valid durable anchor`);
+ 		return this.applyCommittedTxInternal(target, tx, anchor);
+ 	}
+-	async applyCommittedTxInternal(target, tx, anchor) {
++	async applyCommittedTxInternal(...args) {
++		this.rowsChanged();
++		try {
++			return await this.applyCommittedTxInternalWatched(...args);
++		} finally {
++			this.rowsChanged();
++		}
++	}
++	async applyCommittedTxInternalWatched(target, tx, anchor) {
+ 		const access = resolvePersistedStorageTarget(target, tx.cacheGenerationClaimId);
+ 		const collectionId = access.collectionId;
+ 		tx = {
+@@ -1771,7 +1779,155 @@ var SQLiteCorePersistenceAdapter = class {
+ 			};
+ 		});
+ 	}
++	pushableFieldOf(expression) {
++		if (expression?.type !== `ref` || expression.path.length === 0) return void 0;
++		if (!expression.path.every((segment) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(segment))) return void 0;
++		const compiled = compileSqlExpression(expression, `index-expression`);
++		if (!compiled.supported || compiled.params.length > 0) return void 0;
++		return { jsonPath: `$.${expression.path.join(`.`)}`, sql: compiled.sql };
++	}
++	rowsChanged() {
++		this.rowsEpoch = (this.rowsEpoch ?? 0) + 1;
++		this.valueKinds?.clear();
++	}
++	async valueKindsOf(table, field, driver) {
++		const epoch = this.rowsEpoch ?? 0;
++		const known = this.valueKinds?.get(table)?.get(field.jsonPath);
++		if (known?.epoch === epoch) return known.found;
++		const found = await this.valueKindsRead(table, field, driver);
++		if ((this.rowsEpoch ?? 0) !== epoch) return found;
++		this.valueKinds ??= new Map();
++		const paths = this.valueKinds.get(table) ?? new Map();
++		paths.set(field.jsonPath, { epoch, found });
++		this.valueKinds.set(table, paths);
++		return found;
++	}
++	async valueKindsRead(table, field, driver) {
++		const [found = {}] = await driver.query(`SELECT
++         MAX(kind = 'integer' OR kind = 'real') AS numbers,
++         MAX(kind = 'text') AS texts,
++         MAX(kind = 'null') AS nulls,
++         MAX(kind = 'blob') AS others,
++         MAX(kind = 'text' AND field GLOB '[[{]*') AS bracketed,
++         MAX((kind = 'integer' OR kind = 'real') AND (field > 9007199254740991 OR field < -9007199254740991)) AS unsafe,
++         MAX(kind = 'text' AND (instr(bytes, x'EE') > 0 OR instr(bytes, x'EF') > 0 OR hex(bytes) GLOB '*ED[AB]*')) AS upper,
++         MAX(kind = 'text' AND (instr(bytes, x'F0') > 0 OR instr(bytes, x'F1') > 0 OR instr(bytes, x'F2') > 0 OR instr(bytes, x'F3') > 0 OR instr(bytes, x'F4') > 0)) AS astral
++       FROM (SELECT typeof(${field.sql}) AS kind, ${field.sql} AS field, CAST(${field.sql} AS BLOB) AS bytes FROM ${table})`);
++		const [container] = found.bracketed ? await driver.query(`SELECT 1 AS container FROM ${table} WHERE ((${field.sql} >= '[' AND ${field.sql} < char(92)) OR (${field.sql} >= '{' AND ${field.sql} < '|')) AND json_type(value, ?) IN ('object', 'array') LIMIT 1`, [field.jsonPath]) : [];
++		const [tagged] = found.nulls ? await driver.query(`SELECT 1 AS tagged FROM ${table} WHERE ${field.sql} IS NULL AND json_type(value, ?) NOT IN ('null') LIMIT 1`, [field.jsonPath]) : [];
++		return container || tagged ? { ...found, others: 1 } : found;
++	}
++	async ordersLikeMemory(table, field, compareOptions, driver) {
++		const found = await this.valueKindsOf(table, field, driver);
++		if (found.others || found.numbers && found.texts) return false;
++		if (found.numbers) return !found.unsafe;
++		if (!found.texts) return true;
++		const lexical = compareOptions.stringSort !== `locale` && compareOptions.stringSort !== `custom`;
++		return lexical && !(found.upper && found.astral);
++	}
++	async loadWindowTies(table, field, head, reach, driver) {
++		const last = head.at(-1);
++		if (head.length < reach || last === void 0) return [];
++		if (last.window_boundary === null) return driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE ${field.sql} IS NULL`);
++		return driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE ${field.sql} = ?`, [last.window_boundary]);
++	}
++	async loadOrderedWindow(tableMapping, options, driver) {
++		if (options.where || options.limit === void 0 || options.orderBy?.length !== 1) return void 0;
++		const field = this.pushableFieldOf(options.orderBy[0].expression);
++		if (!field) return void 0;
++		const table = quoteIdentifier(tableMapping.tableName);
++		const { compareOptions } = options.orderBy[0];
++		if (!await this.ordersLikeMemory(table, field, compareOptions, driver)) return void 0;
++		const descending = compareOptions.direction === `desc`;
++		const nullsLead = compareOptions.nulls === `first` !== descending;
++		const reach = (options.offset ?? 0) + options.limit;
++		const head = await driver.query(`SELECT key, value, metadata, row_version, ${field.sql} AS window_boundary FROM ${table} ORDER BY ${field.sql} ${descending ? `DESC` : `ASC`} ${nullsLead ? `NULLS FIRST` : `NULLS LAST`} LIMIT ?`, [reach]);
++		const byKey = new Map(head.map((row) => [row.key, row]));
++		for (const row of await this.loadWindowTies(table, field, head, reach, driver)) byKey.set(row.key, row);
++		const orderedRows = this.applyInMemoryOrderBy(decodeStoredSqliteRows([...byKey.values()]), options.orderBy);
++		return this.applyInMemoryPagination(orderedRows, options.limit, options.offset);
++	}
++	numberEqualityOf(where) {
++		if (where?.type !== `func` || where.name !== `eq` || where.args.length !== 2) return void 0;
++		const [left, right] = where.args;
++		const [field, literal] = left?.type === `ref` ? [left, right] : [right, left];
++		if (literal?.type !== `val` || typeof literal.value !== `number` || !Number.isFinite(literal.value)) return void 0;
++		const pushable = this.pushableFieldOf(field);
++		return pushable && { field: pushable, value: literal.value };
++	}
++	async loadNumberEqualRows(tableMapping, options, driver) {
++		const equality = this.numberEqualityOf(options.where);
++		if (!equality) return void 0;
++		const table = quoteIdentifier(tableMapping.tableName);
++		const found = await this.valueKindsOf(table, equality.field, driver);
++		if (found.others || found.texts || found.unsafe) return void 0;
++		const rows = await driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE ${equality.field.sql} = ?`, [equality.value]);
++		const matched = this.applyInMemoryWhere(decodeStoredSqliteRows(rows), options.where);
++		return this.applyInMemoryPagination(this.applyInMemoryOrderBy(matched, options.orderBy), options.limit, options.offset);
++	}
++	equalityClausesOf(where) {
++		if (where?.type !== `func`) return void 0;
++		if (where.name === `and`) {
++			const clauses = where.args.map((arg) => this.equalityClausesOf(arg));
++			return clauses.every((clause) => clause !== void 0) ? clauses.flat() : void 0;
++		}
++		if (where.name !== `eq` || where.args.length !== 2) return void 0;
++		const [left, right] = where.args;
++		const [ref, literal] = left?.type === `ref` ? [left, right] : [right, left];
++		const field = this.pushableFieldOf(ref);
++		if (!field || literal?.type !== `val`) return void 0;
++		const { value } = literal;
++		const key = `${field.sql} = ?`;
++		if (typeof value === `string`) return !value.isWellFormed() ? void 0 : [{ key, keyParams: [value], sql: `${key} AND json_type(value, ?) = 'text'`, params: [value, field.jsonPath] }];
++		if (typeof value === `boolean`) return [{ key, keyParams: [value ? 1 : 0], sql: `${key} AND json_type(value, ?) = ?`, params: [value ? 1 : 0, field.jsonPath, value ? `true` : `false`] }];
++		if (typeof value === `number` && Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER) return [{ key, keyParams: [value], sql: `${key} AND json_type(value, ?) IN ('integer', 'real')`, params: [value, field.jsonPath] }];
++		return void 0;
++	}
++	async selectionOrdersLikeMemory(table, selection, field, driver) {
++		const sort = field.sql;
++		const [mixed] = await driver.query(`SELECT 1 AS mixed FROM ${table} WHERE ${selection.keyWhere} AND (typeof(${sort}) NOT IN ('integer', 'real', 'null') OR ${sort} NOT BETWEEN -9007199254740991 AND 9007199254740991 OR (${sort} IS NULL AND json_type(value, ?) = 'object')) LIMIT 1`, [...selection.keyParams, field.jsonPath]);
++		return mixed === void 0;
++	}
++	async loadEqualWindowRows(table, selection, order, reach, driver) {
++		const { where, params } = selection;
++		const field = this.pushableFieldOf(order.expression);
++		if (!field || !await this.selectionOrdersLikeMemory(table, selection, field, driver)) return void 0;
++		const columns = `SELECT key, value, metadata, row_version FROM ${table}`;
++		const descending = order.compareOptions.direction === `desc`;
++		const nullsLead = order.compareOptions.nulls === `first` !== descending;
++		const nullsOf = () => driver.query(`${columns} WHERE ${where} AND ${field.sql} IS NULL`, params);
++		const leading = nullsLead ? await nullsOf() : [];
++		const room = Math.max(0, reach - leading.length);
++		const head = room === 0 ? [] : await driver.query(`SELECT key, value, metadata, row_version, ${field.sql} AS window_boundary FROM ${table} WHERE ${where} AND ${field.sql} IS NOT NULL ORDER BY ${field.sql} ${descending ? `DESC` : `ASC`} LIMIT ?`, [...params, room]);
++		const last = head.at(-1);
++		const ties = head.length < room || last === void 0 ? [] : await driver.query(`${columns} WHERE ${where} AND ${field.sql} = ?`, [...params, last.window_boundary]);
++		const trailing = nullsLead || head.length >= room ? [] : await nullsOf();
++		return [...new Map([...leading, ...head, ...ties, ...trailing].map((row) => [row.key, row])).values()];
++	}
++	async equalRowsOf(table, selection, options, driver) {
++		if (options.limit === void 0) return driver.query(`SELECT key, value, metadata, row_version FROM ${table} WHERE ${selection.where}`, selection.params);
++		const [order, ...more] = options.orderBy ?? [];
++		if (order === void 0 || more.length > 0) return void 0;
++		return this.loadEqualWindowRows(table, selection, order, (options.offset ?? 0) + options.limit, driver);
++	}
++	async loadEqualRows(tableMapping, options, driver) {
++		const clauses = options.where && this.equalityClausesOf(options.where);
++		if (!clauses || clauses.length === 0) return void 0;
++		const table = quoteIdentifier(tableMapping.tableName);
++		const selection = {
++			where: clauses.map((clause) => `(${clause.sql})`).join(` AND `),
++			params: clauses.flatMap((clause) => clause.params),
++			keyWhere: clauses.map((clause) => `(${clause.key})`).join(` AND `),
++			keyParams: clauses.flatMap((clause) => clause.keyParams)
++		};
++		const rows = await this.equalRowsOf(table, selection, options, driver);
++		if (!rows) return void 0;
++		const matched = this.applyInMemoryWhere(decodeStoredSqliteRows(rows), options.where);
++		return this.applyInMemoryPagination(this.applyInMemoryOrderBy(matched, options.orderBy), options.limit, options.offset);
++	}
+ 	async loadSubsetInternal(tableMapping, options, driver = this.driver) {
++		const pushedDown = await this.loadOrderedWindow(tableMapping, options, driver) ?? await this.loadEqualRows(tableMapping, options, driver) ?? await this.loadNumberEqualRows(tableMapping, options, driver);
++		if (pushedDown) return pushedDown;
+ 		const collectionTableSql = quoteIdentifier(tableMapping.tableName);
+ 		const whereCompiled = options.where ? compileSqlExpression(options.where) : {
+ 			supported: false,
+@@ -1889,7 +2045,15 @@ var SQLiteCorePersistenceAdapter = class {
+        WHERE collection_id = ?
+        LIMIT 1`, [collectionId]))[0];
+ 	}
+-	async ensureCollectionReadyInternal(collectionId, cacheGenerationClaimId) {
++	async ensureCollectionReadyInternal(...args) {
++		this.rowsChanged();
++		try {
++			return await this.ensureCollectionReadyInternalWatched(...args);
++		} finally {
++			this.rowsChanged();
++		}
++	}
++	async ensureCollectionReadyInternalWatched(collectionId, cacheGenerationClaimId) {
+ 		const managedAtAdmission = cacheGenerationClaimId !== void 0 || hasCacheGenerationIdPrefix(collectionId) && (await this.driver.query(`SELECT physical_id FROM cache_generation WHERE physical_id = ?`, [collectionId]))[0] !== void 0;
+ 		let registration = await this.loadCollectionRegistration(collectionId);
+ 		if (!registration) {
+@@ -2024,7 +2188,15 @@ var SQLiteCorePersistenceAdapter = class {
+          WHERE collection_id = ${collectionIdLiteral};
+        END`);
+ 	}
+-	async handleSchemaMismatch(collectionId, previousSchemaVersion, nextSchemaVersion, tableName, tombstoneTableName, cacheGenerationClaimId) {
++	async handleSchemaMismatch(...args) {
++		this.rowsChanged();
++		try {
++			return await this.handleSchemaMismatchWatched(...args);
++		} finally {
++			this.rowsChanged();
++		}
++	}
++	async handleSchemaMismatchWatched(collectionId, previousSchemaVersion, nextSchemaVersion, tableName, tombstoneTableName, cacheGenerationClaimId) {
+ 		if (this.schemaMismatchPolicy === `sync-absent-error`) throw new InvalidPersistedCollectionConfigError(`Schema version mismatch for collection "${collectionId}": found ${previousSchemaVersion}, expected ${nextSchemaVersion}. Set schemaMismatchPolicy to "sync-present-reset" or "reset" to allow automatic reset.`);
+ 		const collectionTableSql = quoteIdentifier(tableName);
+ 		const tombstoneTableSql = quoteIdentifier(tombstoneTableName);

@@ -74,6 +74,7 @@ import { useAutomationsRoute } from "../automations-route.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { useChosenWorkspace } from "../desktop/chosen-workspace.js";
 import { showAgentsColumn } from "../desktop/main-tabs.js";
+import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
 import { keptItemHome, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
 import {
   heldTaskQuery,
@@ -98,6 +99,7 @@ import type { PlaceLeave } from "../places/place-leave.js";
 import { versionHistoryAddressOf } from "../places/routed-doors.js";
 import { ROUTED_PLACE, type RoutedPlace } from "../places/routed-places.js";
 import { type LinkStep, type TaskAt, taskAtOf, taskOfAt } from "../places/task-step.js";
+import { isTaskPlace, type Place } from "../places/window-steps.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
@@ -145,7 +147,7 @@ import {
 import {
   COLUMN,
   type Column,
-  type ColumnKeys,
+  type ColumnKeysHeard,
   pressTab,
   TAB_PRESS,
   useColumnKeys,
@@ -270,6 +272,7 @@ export interface TasksControl {
   workspaces: readonly Workspace[];
   workspace: Workspace | undefined;
   onChooseWorkspace: (workspaceId: string) => void;
+  onStepIn: (workspaceId: string, to: Place) => void;
   onLeftWorkspace: (workspaceId: string) => void;
   activeTaskId: string | undefined;
   boundFor: string | undefined;
@@ -296,7 +299,7 @@ export interface TasksControl {
   onShowAgent: (taskId: string, agentId: string) => void;
   onShowColumnTab: (taskId: string, tab: MainTab, over?: boolean) => void;
   onShowPanelTab: (taskId: string, tab: SidePanelTab, over?: boolean) => void;
-  tabKeys: ColumnKeys | undefined;
+  tabKeys: ColumnKeysHeard;
   onTabKeys: (column: Column) => void;
   takeTabKeys: (ask: number) => boolean;
   onShowSource: (taskId: string, source: RevisionSource) => void;
@@ -324,6 +327,7 @@ export interface TasksControl {
   inboxView: InboxViewControl;
   onThreadsShown: (agentId: string | undefined) => void;
   agentThreads: AgentThreadViews;
+  managerPages: ManagerPagesHeld;
   agentView: AgentViewControl;
   onOpenPerson: (userId: string, name?: string, workspaceId?: string) => void;
   onAutomationRuns: (shown: boolean) => void;
@@ -470,8 +474,7 @@ export function useTasksTab(input: {
   linkReads: LinkRead;
   visitTask: (at: TaskAt, step: LinkStep) => boolean;
   openTask: (at: TaskAt, taskId: string) => boolean;
-  startStands: () => void;
-  leaveStart: () => boolean;
+  landIn: (workspaceId: string) => boolean;
 }): TasksTab {
   const { shown, placeLeave } = input;
   const queryClient = useQueryClient();
@@ -1038,6 +1041,7 @@ export function useTasksTab(input: {
   }, [draftInView, blankDraft, columnSettled]);
   const [threadsShown, setThreadsShown] = useState<string | undefined>(undefined);
   const agentThreads = useAgentThreadViews();
+  const [managerPages] = useState(() => new ManagerPagesHeld());
 
   const inboxTranscript =
     stateShown &&
@@ -1316,11 +1320,9 @@ export function useTasksTab(input: {
     const step = linking.current;
 
     if (step !== undefined && step.taskId === toward && input.visitTask(at, step)) return true;
-    const inPlace = input.leaveStart();
+    const written = placeLeave.free() && input.openTask(at, toward);
 
-    const written = !inPlace && placeLeave.free() && input.openTask(at, toward);
-
-    if (!written) input.taskView.onOpen(at, takesStepless, inPlace);
+    if (!written) input.taskView.onOpen(at, takesStepless);
 
     return true;
   };
@@ -1465,24 +1467,40 @@ export function useTasksTab(input: {
       } else if (standTaskPlace(last)) return false;
     }
 
-    const target = workspacesNow.find((each) => each.id === workspaceId);
-
-    if (target === undefined) return false;
-    const step = stepOf(target);
-
-    if (routedBoard.open) turnBoard(step);
-    else if (routedAutomations.standingIn !== undefined) turnAutomations(step);
-    else if (routedInbox.standingIn !== undefined) turnInbox(step);
-    else if (input.homeView.open && boundFor === undefined) turnHome(step);
+    turnListPage(workspaceId);
 
     return false;
   };
 
+  const turnListPage = (workspaceId: string) => {
+    const target = workspacesNow.find((each) => each.id === workspaceId);
+
+    if (target === undefined) return;
+    const step = stepOf(target);
+
+    if (routedBoard.open) turnBoard(step, true);
+    else if (routedAutomations.standingIn !== undefined) turnAutomations(step, true);
+    else if (routedInbox.standingIn !== undefined) turnInbox(step, true);
+    else if (input.homeView.open && boundFor === undefined) turnHome(step, true);
+  };
+
+  const stepIn = (workspaceId: string, to: Place) => {
+    navigations.current += 1;
+    chooseListed(workspaceId);
+
+    const open = standingNow.current.open;
+    const openIn = open === undefined ? undefined : listedRows.task(open)?.workspaceId;
+
+    if (!isTaskPlace(to) && openIn !== undefined && openIn !== workspaceId) unbindTask();
+  };
+
   const chooseWorkspace = (workspaceId: string) => {
+    if (workspaceId !== listedId && input.landIn(workspaceId)) return;
     let left = false;
     placeLeave.arrive(
       (free) => {
-        if (!free) left = switchMove(workspaceId);
+        if (free) turnListPage(workspaceId);
+        else left = switchMove(workspaceId);
       },
       () => switchWorkspace(workspaceId, left),
     );
@@ -1843,6 +1861,7 @@ export function useTasksTab(input: {
 
     if (workspace === undefined) return;
     input.agentView.onOpen(agentId, workspace);
+    linkedHome(workspace).list();
   };
 
   const inboxIn = (workspaceId: string | undefined): string | undefined => {
@@ -2721,6 +2740,7 @@ export function useTasksTab(input: {
     workspaces: viewed.workspaces,
     workspace: listedWorkspace,
     onChooseWorkspace: chooseWorkspace,
+    onStepIn: stepIn,
     onLeftWorkspace: (workspaceId) => {
       const others = viewed.workspaces.filter((each) => each.id !== workspaceId);
       const next = others.find((each) => each.personal === true) ?? others[0];
@@ -2777,6 +2797,7 @@ export function useTasksTab(input: {
     inboxShown: shownInbox,
     onThreadsShown: setThreadsShown,
     agentThreads,
+    managerPages,
     inboxView: {
       onClear: () => backs.list(ROUTED_PLACE.INBOX, routedInbox.listAddress, routedInbox.onClear),
       single: inboxView !== undefined && inboxSingle,

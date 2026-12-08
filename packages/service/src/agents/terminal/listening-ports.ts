@@ -14,12 +14,15 @@ const LISTEN_STATE = "0A";
 
 const ROOT_UID = "0";
 
+const PUBLISHERS: ReadonlySet<string> = new Set(["docker-proxy", "rootlesskit"]);
+
 const OWN_PORTS: ReadonlySet<number> = new Set([SANDBOX_BROWSER.DEVTOOLS_PORT]);
 
 const LISTENERS_MARK = "vespin-listeners";
 
 const LISTENERS_SOURCE = String.raw`"use strict";
 const fs = require("node:fs");
+const { execFileSync } = require("node:child_process");
 const SHELLS = new Set(["bash", "sh", "zsh", "dash", "fish"]);
 const read = (file) => { try { return fs.readFileSync(file, "utf8"); } catch { return ""; } };
 const parentOf = (pid) => Number(read("/proc/" + pid + "/stat").replace(/^.*\) /s, "").split(" ")[1]);
@@ -29,7 +32,7 @@ const wanted = new Set();
 for (const table of ["/proc/net/tcp", "/proc/net/tcp6"]) {
   for (const line of read(table).split("\n").slice(1)) {
     const cells = line.trim().split(/\s+/);
-    if (cells[3] === "0A" && cells[7] !== "0") wanted.add(cells[9]);
+    if (cells[3] === "0A") wanted.add(cells[9]);
   }
 }
 const found = new Map();
@@ -44,11 +47,29 @@ for (const pid of fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name))) 
     if (inode !== undefined && wanted.has(inode) && !found.has(inode)) found.set(inode, Number(pid));
   }
 }
+let published;
+const containerOf = (argv) => {
+  const at = argv.indexOf("-host-port");
+  if (at === -1) return undefined;
+  if (published === undefined) {
+    published = new Map();
+    let rows = "";
+    try { rows = execFileSync("docker", ["ps", "--format", "{{.Names}}\t{{.Ports}}"], { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] }); } catch {}
+    for (const row of rows.split("\n")) {
+      const [name, ports = ""] = row.split("\t");
+      for (const [, first, last = first] of ports.matchAll(/:(\d+)(?:-(\d+))?->[^,]*\/tcp/g)) {
+        for (let port = Number(first); port <= Number(last); port++) published.set(String(port), name);
+      }
+    }
+  }
+  return published.get(argv[at + 1]);
+};
 for (const [inode, listener] of found) {
   let pid = listener;
   for (let parent = parentOf(pid); parent > 1 && !SHELLS.has(nameOf(parent)); parent = parentOf(pid)) pid = parent;
   if (!SHELLS.has(nameOf(parentOf(pid)))) pid = listener;
-  console.log(JSON.stringify({ inode, command: argvOf(pid), listener: argvOf(listener) }));
+  const container = nameOf(listener) === "docker-proxy" ? containerOf(argvOf(listener)) : undefined;
+  console.log(JSON.stringify({ inode, command: argvOf(pid), listener: argvOf(listener), container }));
 }
 `;
 
@@ -57,6 +78,7 @@ const ListenerLine = Schema.fromJsonString(
     inode: Schema.String,
     command: Schema.Array(Schema.String),
     listener: Schema.Array(Schema.String),
+    container: Schema.optional(Schema.String),
   }),
 );
 
@@ -67,6 +89,7 @@ const readListenerLine = Schema.decodeUnknownResult(ListenerLine);
 interface KeptSocket {
   readonly port: number;
   readonly inode: string;
+  readonly byRoot: boolean;
 }
 
 export function readSocketTables(): CommandAsk {
@@ -83,10 +106,16 @@ export function readSocketTables(): CommandAsk {
 function keptSocket(row: string): KeptSocket | undefined {
   const columns = row.trim().split(/\s+/);
 
-  if (columns[COLUMN.STATE] !== LISTEN_STATE || columns[COLUMN.UID] === ROOT_UID) return undefined;
+  if (columns[COLUMN.STATE] !== LISTEN_STATE) return undefined;
   const port = Number.parseInt(columns[COLUMN.LOCAL_ADDRESS]?.split(":").at(-1) ?? "", 16);
 
-  return OWN_PORTS.has(port) ? undefined : { port, inode: columns[COLUMN.INODE] ?? "" };
+  return OWN_PORTS.has(port)
+    ? undefined
+    : { port, inode: columns[COLUMN.INODE] ?? "", byRoot: columns[COLUMN.UID] === ROOT_UID };
+}
+
+function publishes(listener: Listener | undefined): boolean {
+  return PUBLISHERS.has(listener?.listener[0]?.split("/").at(-1) ?? "");
 }
 
 function listenersOf(lines: readonly string[]): Map<string, Listener> {
@@ -111,8 +140,8 @@ function labelsOf(
     const listener = listeners.get(inode);
 
     if (listener === undefined || made.has(port)) continue;
-    const own = labelOf(listener.listener);
-    const ran = labelOf(listener.command) ?? own;
+    const own = listener.container ?? labelOf(listener.listener);
+    const ran = listener.container ?? labelOf(listener.command) ?? own;
 
     if (ran !== undefined) made.set(port, { ran, own });
   }
@@ -135,8 +164,14 @@ export function listeningPortsOf(
   const printed = mark === -1 ? "" : run.stdout.slice(mark + LISTENERS_MARK.length + 1);
 
   if (!tables.includes(TABLE_HEADER)) return undefined;
-  const sockets = tables.split("\n").flatMap((row) => keptSocket(row) ?? []);
+  const listeners = listenersOf(printed.split("\n"));
+
+  const sockets = tables
+    .split("\n")
+    .flatMap((row) => keptSocket(row) ?? [])
+    .filter(({ inode, byRoot }) => !byRoot || publishes(listeners.get(inode)));
+
   const ports = [...new Set(sockets.map(({ port }) => port))].sort((a, b) => a - b);
 
-  return { ports, labels: labelsOf(sockets, listenersOf(printed.split("\n"))) };
+  return { ports, labels: labelsOf(sockets, listeners) };
 }

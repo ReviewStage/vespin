@@ -145,6 +145,7 @@
           "packages/ui-native/src/dock-chips.tsx",
           "packages/ui-native/src/failure-notice.tsx",
           "packages/ui-native/src/feed-card.tsx",
+          "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/split-view.tsx",
           "packages/ui-native/src/start-page.tsx",
@@ -162,7 +163,7 @@
     },
     {
       "paths": ["apps/mobile/src/split-columns.tsx", "apps/mobile/src/thread-panel.tsx"],
-      "flows": ["manager-chat-dock"]
+      "flows": ["manager-chat-dock", "settings-skills", "portrait-detail"]
     },
     {
       "paths": ["apps/mobile/modules/keyboard-dock/"],
@@ -203,19 +204,23 @@
     {
       "paths": [
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/_layout.tsx",
+        "apps/mobile/src/router-kept-while-hidden.tsx",
         "packages/ui-native/src/frozen-when-hidden.tsx",
         "apps/mobile/src/tab-prepare.ts",
-        "apps/mobile/maestro/tabs-frozen-keep.yaml"
+        "apps/mobile/maestro/tabs-frozen-keep.yaml",
+        "apps/mobile/maestro/tabs-frozen-page-kept.yaml"
       ],
       "flows": [
         "tabs-frozen-keep",
+        "tabs-frozen-page-kept",
         "skeleton",
         "navigation",
         "transcript-open",
         "search",
         "tasks",
         "tabs-turn-keeps",
-        "tab-bar-conversation"
+        "tab-bar-conversation",
+        "settings-skills"
       ]
     },
     {
@@ -377,6 +382,10 @@
         "packages/ui-native/src/feed-card"
       ],
       "flows": ["inbox-feed", "inbox-feed-large", "inbox-feed-landing-focus", "sign-in"]
+    },
+    {
+      "paths": ["packages/ui-native/src/glass-bar.tsx"],
+      "flows": ["answer", "thread-latest", "compose", "inbox-feed", "inbox-feed-large"]
     },
     {
       "paths": [
@@ -849,6 +858,17 @@
     {
       "paths": ["packages/ui-native/src/new-above.tsx"],
       "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus", "home-first-read"]
+    },
+    {
+      "paths": [
+        "patches/@tanstack__db-sqlite-persistence-core",
+        "patches/@tanstack__expo-db-sqlite-persistence"
+      ],
+      "flows": ["inbox", "inbox-feed", "inbox-feed-open", "inbox-feed-large"]
+    },
+    {
+      "paths": ["packages/host/src/local-copy.ts"],
+      "flows": ["inbox", "inbox-feed", "inbox-feed-open", "inbox-feed-large"]
     },
     {
       "paths": ["patches/@expo__ui@"],

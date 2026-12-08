@@ -8,9 +8,11 @@ import {
   accessibilityLabel,
   background,
   buttonStyle,
+  fixedSize,
   foregroundStyle,
   frame,
   labelStyle,
+  layoutPriority,
   lineLimit,
   listRowBackground,
   listRowInsets,
@@ -19,7 +21,6 @@ import {
   onAppear,
   onDisappear,
   onGeometryChange,
-  opacity,
   overlay,
   padding,
   refreshable,
@@ -33,11 +34,9 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import {
-  createContext,
   type ReactElement,
   type ReactNode,
   useCallback,
-  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -46,51 +45,42 @@ import {
 } from "react";
 import { useWindowDimensions } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
-import {
-  Button as ActButton,
-  BUTTON_LOOK,
-  BUTTON_SIZE,
-  type ListScopes,
-  ScopeControl,
-} from "./button.js";
+import { AskNote } from "./ask-note.js";
+import { Button as ActButton, BUTTON_LOOK, BUTTON_SIZE, CHIP_LOOK, CHIP_SIZE } from "./button.js";
+import { rowsHoldingField } from "./feed-card-model.js";
+import { type FieldRow, FieldRowContext } from "./field-row.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
-import { MessageWashProvider, PictureSetProvider } from "./held-menu.js";
+import { PictureSetProvider } from "./held-menu.js";
 import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js";
 import { useRowSwipes } from "./list-row.js";
+import { MARKDOWN_LOOK } from "./markdown.js";
 import { AgentTile, FailedMark, TaskStatusMark } from "./marks.js";
 import { MetaReasonText } from "./meta-reason.js";
-import { NewAbovePill, useListNewAbove } from "./new-above.js";
+import { type ListNarrowing, NewAbovePill, useListNewAbove } from "./new-above.js";
 import { useServiceReached } from "./offline-read-model.js";
+import { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
 import { ProblemLine } from "./problem-line.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type MessageReminded, REMINDER_MARK_TONE, ReminderMark } from "./reminder-mark.js";
-import { RunEnd, SectionHeadRow } from "./row-list.js";
+import { RunEnd, type SectionFold, SectionHeadRow } from "./row-list.js";
 import type { RowSwipe } from "./row-menu-model.js";
 import { InsidePageScroll } from "./scroll.js";
 import { Text } from "./text.js";
 import {
   EventLine,
   MessageView,
+  MessageWordsLookProvider,
   THREAD_WORDS_INSET,
   type ThreadDrawing,
   type ThreadMessage,
 } from "./thread-page.js";
 import { useColors } from "./tokens/colors.js";
-import {
-  GLYPH_GAP,
-  LAYOUT_SIZE,
-  MARK_SIZE,
-  READING_WIDTH,
-  SPACE,
-  SPACE_OFF_GRID,
-} from "./tokens/space.js";
+import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const PLACE_HINT = "Opens where the thread stands";
-
-const BAND_INSET = SPACE_OFF_GRID.S1_5;
 
 const EARLIER_HINT = "Opens the whole thread";
 
@@ -115,128 +105,6 @@ const PLAIN_ROW = [
   listRowBackground("clear"),
 ];
 
-const FIRST_SCREEN_CARD_HEIGHT = 400;
-
-interface OpeningVeil {
-  frame: number | undefined;
-  readonly appeared: Set<() => void>;
-  readonly lifts: Set<() => void>;
-}
-
-interface ShownFeet {
-  opening: boolean;
-  frame: number | undefined;
-  veil: OpeningVeil | undefined;
-  readonly heights: Map<string, number>;
-  readonly waiting: Set<() => void>;
-}
-
-interface FootPlace {
-  readonly feet: ShownFeet;
-  readonly first: boolean;
-}
-
-const FootPlaceContext = createContext<FootPlace | undefined>(undefined);
-
-function boxNextFoot(feet: ShownFeet) {
-  feet.frame = undefined;
-
-  const [next] = feet.waiting;
-
-  if (next === undefined) return;
-
-  feet.waiting.delete(next);
-  next();
-
-  if (feet.waiting.size > 0) feet.frame = requestAnimationFrame(() => boxNextFoot(feet));
-}
-
-function waitToBoxFoot(feet: ShownFeet, box: () => void): () => void {
-  feet.waiting.add(box);
-  feet.frame ??= requestAnimationFrame(() => boxNextFoot(feet));
-
-  return () => {
-    feet.waiting.delete(box);
-  };
-}
-
-function liftVeil(feet: ShownFeet) {
-  const { veil } = feet;
-
-  if (veil === undefined) return;
-
-  feet.veil = undefined;
-
-  for (const box of veil.appeared) box();
-
-  for (const lift of veil.lifts) lift();
-}
-
-function liftVeilOnceDrawn(feet: ShownFeet) {
-  const { veil } = feet;
-
-  if (veil === undefined || veil.frame !== undefined) return;
-
-  veil.frame = requestAnimationFrame(() => {
-    veil.frame = requestAnimationFrame(() => liftVeil(feet));
-  });
-}
-
-function boxWhenShown(feet: ShownFeet, box: () => void) {
-  if (feet.veil === undefined) box();
-  else feet.veil.appeared.add(box);
-}
-
-function veiledAtOpening(place: FootPlace | undefined): boolean {
-  if (place === undefined) return false;
-
-  return place.feet.opening && !place.first && place.feet.veil !== undefined;
-}
-
-function useFootPlaces(keys: readonly string[], drawn: boolean) {
-  const { height: viewport } = useWindowDimensions();
-
-  const [feet] = useState<ShownFeet>(() => ({
-    opening: true,
-    frame: undefined,
-    veil: { frame: undefined, appeared: new Set(), lifts: new Set() },
-    heights: new Map(),
-    waiting: new Set(),
-  }));
-
-  const places = useMemo(
-    () => ({ first: { feet, first: true }, later: { feet, first: false } }),
-    [feet],
-  );
-
-  const firstKeys = useMemo(
-    () => new Set(keys.slice(0, Math.ceil(viewport / FIRST_SCREEN_CARD_HEIGHT))),
-    [keys, viewport],
-  );
-
-  useEffect(() => {
-    if (drawn) feet.opening = false;
-  }, [feet, drawn]);
-
-  useEffect(
-    () => () => {
-      if (feet.frame !== undefined) cancelAnimationFrame(feet.frame);
-
-      if (feet.veil?.frame !== undefined) cancelAnimationFrame(feet.veil.frame);
-
-      feet.frame = undefined;
-
-      if (feet.veil !== undefined) feet.veil.frame = undefined;
-    },
-    [feet],
-  );
-
-  return useCallback(
-    (key: string): FootPlace => (firstKeys.has(key) ? places.first : places.later),
-    [firstKeys, places],
-  );
-}
-
 function FeedRow({
   swipes,
   children,
@@ -245,35 +113,11 @@ function FeedRow({
   readonly children: ReactNode;
 }) {
   const swiped = useRowSwipes(swipes.trailing, swipes.leading);
-  const place = useContext(FootPlaceContext);
-  const [veiled, lift] = useRecycledRowState(() => veiledAtOpening(place));
-
-  useLayoutEffect(() => {
-    const veil = place?.feet.veil;
-
-    if (!veiled) return;
-
-    if (veil === undefined) {
-      lift(false);
-
-      return;
-    }
-
-    const lifted = () => lift(false);
-
-    veil.lifts.add(lifted);
-
-    return () => {
-      veil.lifts.delete(lifted);
-    };
-  }, [veiled, place, lift]);
 
   return (
     <HStack
       modifiers={[
         ...(swiped === undefined ? [] : [swiped]),
-        ...(place?.feet.veil === undefined ? [] : [onAppear(() => liftVeilOnceDrawn(place.feet))]),
-        ...(veiled ? [opacity(0)] : []),
         ...PLAIN_ROW,
         padding({ bottom: CARD_GAP }),
         frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
@@ -294,7 +138,7 @@ export interface FeedReadFailure {
 function FeedFailedRow({ failure }: { readonly failure: FeedReadFailure }) {
   return (
     <HStack
-      spacing={SPACE_OFF_GRID.S2_5}
+      spacing={SPACE.S2}
       modifiers={[
         ...PLAIN_ROW,
         padding({ horizontal: SPACE.S4, bottom: CARD_GAP }),
@@ -320,6 +164,7 @@ export interface FeedListSection<Entry> {
   readonly count?: number | undefined;
   readonly entries: readonly Entry[];
   readonly quiet?: string | undefined;
+  readonly fold?: SectionFold | undefined;
 }
 
 const FEED_ROW = {
@@ -347,10 +192,40 @@ function feedRows<Entry>(
     ...(section.title === undefined
       ? []
       : [{ kind: FEED_ROW.HEAD, key: section.key, section } as const]),
-    ...section.entries.map(
+    ...(section.fold?.folded === true ? [] : section.entries).map(
       (entry) => ({ kind: FEED_ROW.ENTRY, key: keyOf(entry), entry }) as const,
     ),
   ]);
+}
+
+interface HeldField {
+  readonly key: string;
+  readonly scope: string | undefined;
+}
+
+const NOT_AT_END = () => undefined;
+
+function heldAfter(
+  was: HeldField | undefined,
+  held: HeldField,
+  holds: boolean,
+): HeldField | undefined {
+  if (holds) return was?.key === held.key ? was : held;
+
+  return was?.key === held.key ? undefined : was;
+}
+
+function useRowsHoldingField<Row extends { readonly key: string }>(
+  next: readonly Row[],
+  holding: string | undefined,
+): readonly Row[] {
+  const [drawn, setDrawn] = useState({ next, holding, rows: next });
+
+  if (drawn.next === next && drawn.holding === holding) return drawn.rows;
+  const rows = rowsHoldingField(drawn.rows, next, holding);
+  setDrawn({ next, holding, rows });
+
+  return rows;
 }
 
 function FeedSectionHead<Entry>({ section }: { readonly section: FeedListSection<Entry> }) {
@@ -358,7 +233,7 @@ function FeedSectionHead<Entry>({ section }: { readonly section: FeedListSection
   const quiet = section.entries.length === 0 ? section.quiet : undefined;
 
   return (
-    <SectionHeadRow title={section.title ?? ""} count={section.count}>
+    <SectionHeadRow title={section.title ?? ""} count={section.count} fold={section.fold}>
       {quiet === undefined ? null : (
         <Text
           modifiers={[
@@ -382,28 +257,39 @@ export function FeedList<Entry>({
   swipesOf,
   onRefresh,
   empty,
-  narrowing,
-  scopes,
   lead,
   leadShown,
   failure,
   onAtEnd,
+  scope,
 }: {
   readonly sections: readonly FeedListSection<Entry>[];
   readonly lead?: ReactNode | undefined;
   readonly leadShown?: boolean | undefined;
   readonly failure?: FeedReadFailure | undefined;
-  readonly narrowing?: boolean | undefined;
-  readonly scopes?: ListScopes | undefined;
   readonly keyOf: (entry: Entry) => string;
   readonly card: (entry: Entry) => ReactElement;
   readonly swipesOf?: ((entry: Entry) => FeedSwipes) | undefined;
   readonly onRefresh?: (() => Promise<void>) | undefined;
   readonly empty?: ReactNode | undefined;
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
+  readonly scope?: string | undefined;
 }) {
   const colors = useColors();
-  const rows = useMemo(() => feedRows(sections, keyOf), [sections, keyOf]);
+  const listed = useMemo(() => feedRows(sections, keyOf), [sections, keyOf]);
+  const [holding, setHolding] = useState<HeldField | undefined>(undefined);
+  const rows = useRowsHoldingField(listed, holding?.key);
+  const holds = holding !== undefined && rows.some((row) => row.key === holding.key);
+  const lettingGo = holding !== undefined && holding.scope !== scope ? holding.key : undefined;
+
+  const fieldRowOf = useCallback(
+    (key: string): FieldRow => ({
+      heard: (focused: boolean) => setHolding((was) => heldAfter(was, { key, scope }, focused)),
+      letGo: key === lettingGo,
+    }),
+    [scope, lettingGo],
+  );
+
   const rowKeys = useMemo(() => rows.map(feedRowKey), [rows]);
 
   const keys = useMemo(
@@ -411,20 +297,31 @@ export function FeedList<Entry>({
     [rows],
   );
 
-  const lastKey = keys.at(-1);
-  const narrowed = useMemo(() => [narrowing === true], [narrowing]);
-  const landed = useListNewAbove(keys, narrowed, undefined);
-  const shown = empty === undefined || empty === null;
-  const placeOf = useFootPlaces(keys, shown && keys.length > 0);
+  const folds: ListNarrowing = useMemo(
+    () => sections.map((section) => section.fold?.folded),
+    [sections],
+  );
+
+  const lastKey = rowKeys.at(-1);
+  const landed = useListNewAbove(keys, folds, undefined);
+  const shown = empty === undefined || empty === null || holds;
   const reached = useServiceReached();
   const failed = reached ? failure : undefined;
 
   const draw = useCallback(
     ({ item: row }: { readonly item: FeedRowOf<Entry> }) => {
       if (row.kind === FEED_ROW.HEAD) {
+        const head = <FeedSectionHead section={row.section} />;
+
         return (
           <RecycledRow value={row.key}>
-            <FeedSectionHead section={row.section} />
+            {onAtEnd === undefined || row.key !== lastKey ? (
+              head
+            ) : (
+              <RunEnd key={row.key} onAtEnd={onAtEnd}>
+                {head}
+              </RunEnd>
+            )}
           </RecycledRow>
         );
       }
@@ -433,20 +330,20 @@ export function FeedList<Entry>({
       const drawn = <FeedRow swipes={swipesOf?.(entry) ?? NO_SWIPES}>{card(entry)}</FeedRow>;
 
       return (
-        <FootPlaceContext value={placeOf(key)}>
-          <RecycledRow value={key}>
-            {onAtEnd !== undefined && key === lastKey ? (
-              <RunEnd key={key} onAtEnd={onAtEnd}>
+        <RecycledRow value={key}>
+          <FieldRowContext value={fieldRowOf(key)}>
+            {onAtEnd === undefined ? (
+              drawn
+            ) : (
+              <RunEnd key={key} onAtEnd={key === lastKey ? onAtEnd : NOT_AT_END}>
                 {drawn}
               </RunEnd>
-            ) : (
-              drawn
             )}
-          </RecycledRow>
-        </FootPlaceContext>
+          </FieldRowContext>
+        </RecycledRow>
       );
     },
-    [card, swipesOf, onAtEnd, lastKey, placeOf],
+    [card, swipesOf, onAtEnd, lastKey, fieldRowOf],
   );
 
   return (
@@ -463,10 +360,7 @@ export function FeedList<Entry>({
               shown
                 ? {
                     keys: rowKeys,
-                    lead:
-                      (scopes === undefined ? 0 : 1) +
-                      (leadShown === true ? 1 : 0) +
-                      (failed === undefined ? 0 : 1),
+                    lead: (leadShown === true ? 1 : 0) + (failed === undefined ? 0 : 1),
                   }
                 : undefined,
             ),
@@ -476,11 +370,6 @@ export function FeedList<Entry>({
           ]}
         >
           {lead === undefined ? null : lead}
-          {scopes === undefined ? null : (
-            <HStack modifiers={[...PLAIN_ROW, padding({ bottom: CARD_GAP })]}>
-              <ScopeControl {...scopes} />
-            </HStack>
-          )}
           {failed === undefined ? null : <FeedFailedRow failure={failed} />}
           {!shown ? (
             <HStack modifiers={PLAIN_ROW}>
@@ -523,8 +412,38 @@ function PlaceMark({ mark }: { readonly mark: FeedPlaceMark }) {
   return <AgentTile face={mark.face} harness={mark.harness} size={size} />;
 }
 
+export interface FeedCardStanding {
+  readonly status: TaskStatus;
+  readonly label: string;
+  readonly settled?: string | undefined;
+  readonly onPress?: (() => void) | undefined;
+}
+
+function StandingMark({ standing }: { readonly standing: FeedCardStanding }) {
+  const mark = <TaskStatusMark status={standing.status} />;
+
+  if (standing.onPress === undefined) {
+    return (
+      <HStack modifiers={[accessibilityElement("ignore"), accessibilityLabel(standing.label)]}>
+        {mark}
+      </HStack>
+    );
+  }
+
+  return (
+    <Button
+      onPress={standing.onPress}
+      modifiers={[buttonStyle("plain"), accessibilityLabel(standing.label)]}
+    >
+      {mark}
+    </Button>
+  );
+}
+
 function FeedHead({
   place,
+  title,
+  standing,
   mark,
   onOpenPlace,
   unread,
@@ -532,6 +451,8 @@ function FeedHead({
   reminder,
 }: {
   readonly place: string;
+  readonly title?: string | undefined;
+  readonly standing?: FeedCardStanding | undefined;
   readonly mark?: FeedPlaceMark | undefined;
   readonly onOpenPlace: () => void;
   readonly unread: boolean;
@@ -540,18 +461,18 @@ function FeedHead({
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
-  const asks = need !== undefined || reminder !== undefined;
 
   return (
     <VStack alignment="leading" spacing={0}>
+      <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
       <HStack
-        spacing={SPACE_OFF_GRID.S2_5}
+        spacing={SPACE.S2}
         modifiers={[
-          padding({ horizontal: SPACE.S4, vertical: BAND_INSET }),
+          padding({ horizontal: SPACE.S4, vertical: SPACE.S2 }),
           frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-          background(asks ? colors.ATTENTION_TINT : colors.CARD),
         ]}
       >
+        {standing === undefined ? null : <StandingMark standing={standing} />}
         <Button
           onPress={onOpenPlace}
           modifiers={[
@@ -559,6 +480,7 @@ function FeedHead({
             accessibilityElement("combine"),
             accessibilityAddTraits(["isLink"]),
             accessibilityHint(PLACE_HINT),
+            layoutPriority(1),
           ]}
         >
           <HStack spacing={GLYPH_GAP.COMPACT}>
@@ -574,6 +496,18 @@ function FeedHead({
             </Text>
           </HStack>
         </Button>
+        {title === undefined ? null : (
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE }),
+              foregroundStyle(colors.TEXT),
+              lineLimit(large ? 3 : 1),
+            ]}
+          >
+            <Text modifiers={[foregroundStyle(colors.TEXT_MUTED)]}>{"· "}</Text>
+            {title}
+          </Text>
+        )}
         {reminder === undefined ? null : (
           <HStack spacing={GLYPH_GAP.COMPACT}>
             <Text
@@ -591,9 +525,11 @@ function FeedHead({
         {need === undefined || reminder !== undefined ? null : (
           <MetaReasonText reason={{ words: need, needsReader: true }} />
         )}
+        {standing?.settled === undefined || need !== undefined || reminder !== undefined ? null : (
+          <MetaReasonText reason={{ words: standing.settled, needsReader: false }} />
+        )}
         <Spacer />
       </HStack>
-      <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
     </VStack>
   );
 }
@@ -612,7 +548,7 @@ function NewRule() {
 
   return (
     <HStack
-      spacing={SPACE_OFF_GRID.S2_5}
+      spacing={SPACE.S2}
       modifiers={[
         padding({ horizontal: SPACE.S4 }),
         accessibilityElement("ignore"),
@@ -643,6 +579,8 @@ export type FeedCardThread = {
 
 export function FeedCard({
   place,
+  title,
+  standing,
   mark,
   onOpenPlace,
   unread,
@@ -655,6 +593,8 @@ export function FeedCard({
   drawing,
 }: {
   readonly place: string;
+  readonly title?: string | undefined;
+  readonly standing?: FeedCardStanding | undefined;
   readonly mark?: FeedPlaceMark | undefined;
   readonly onOpenPlace: () => void;
   readonly unread: boolean;
@@ -662,7 +602,7 @@ export function FeedCard({
   readonly reminder?: MessageReminded | undefined;
   readonly thread: FeedCardThread;
   readonly onOpenThread: () => void;
-  readonly foot?: ((shown: boolean) => ReactNode) | undefined;
+  readonly foot?: ((onScreen: boolean) => ReactNode) | undefined;
   readonly onInView?: ((inView: boolean) => void) | undefined;
   readonly drawing: ThreadDrawing;
 }) {
@@ -671,24 +611,22 @@ export function FeedCard({
   const viewed = useInViewModifiers(onInView);
   const row = useRecycledRow();
 
-  const body = [
-    padding({ top: SPACE_OFF_GRID.S2_5 }),
-    frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-    ...(need === undefined ? [] : [background(colors.ATTENTION_WASH)]),
-  ];
+  const body = [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })];
 
   return (
     <VStack alignment="leading" spacing={0} modifiers={viewed}>
       <FeedHead
         place={place}
+        title={title}
+        standing={standing}
         mark={mark}
         onOpenPlace={onOpenPlace}
         unread={unread}
         need={need}
         reminder={reminder}
       />
-      <MessageWashProvider color={need === undefined ? undefined : colors.ATTENTION_WASH}>
-        <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5} modifiers={body}>
+      <MessageWordsLookProvider look={MARKDOWN_LOOK.FEED}>
+        <VStack alignment="leading" spacing={SPACE.S2} modifiers={body}>
           {root === undefined ? null : <MessageView message={root} head {...drawing} />}
           {(root?.after ?? []).map((event) => (
             <EventLine key={event.key} event={event} />
@@ -715,7 +653,7 @@ export function FeedCard({
             </WordsLine>
           )}
           {replies.map((reply, at) => (
-            <VStack key={reply.id} alignment="leading" spacing={SPACE_OFF_GRID.S2_5}>
+            <VStack key={reply.id} alignment="leading" spacing={SPACE.S2}>
               {at === newAt ? <NewRule /> : null}
               <MessageView message={reply} head {...drawing} />
               {(reply.after ?? []).map((event) => (
@@ -725,7 +663,7 @@ export function FeedCard({
           ))}
           {foot === undefined ? null : <CardFoot key={row} foot={foot} />}
         </VStack>
-      </MessageWashProvider>
+      </MessageWordsLookProvider>
     </VStack>
   );
 }
@@ -770,46 +708,36 @@ function useInViewModifiers(onInView: ((inView: boolean) => void) | undefined) {
   );
 }
 
-function CardFoot({ foot }: { readonly foot: (shown: boolean) => ReactNode }) {
-  const place = useContext(FootPlaceContext);
-  const row = useRecycledRow();
-  const [boxed, box] = useState(() => place === undefined || (place.feet.opening && place.first));
-  const [held] = useState(() => (row === undefined ? undefined : place?.feet.heights.get(row)));
+function CardFoot({ foot }: { readonly foot: (onScreen: boolean) => ReactNode }) {
+  const [onScreen, show] = useState(false);
 
-  useEffect(() => {
-    if (boxed || place === undefined) return;
-
-    return waitToBoxFoot(place.feet, () => box(true));
-  }, [boxed, place]);
-
-  const modifiers = useMemo(() => {
-    const feet = place?.feet;
-
-    return [
+  const modifiers = useMemo(
+    () => [
       padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.S4 }),
-      ...(boxed || held === undefined ? [] : [frame({ height: held, alignment: "top" })]),
-      ...(boxed && feet !== undefined && row !== undefined
-        ? [onGeometryChange(({ height }) => feet.heights.set(row, height))]
-        : []),
-      ...(boxed || feet === undefined ? [] : [onAppear(() => boxWhenShown(feet, () => box(true)))]),
-    ];
-  }, [boxed, held, place, row]);
+      onAppear(() => show(true)),
+      onDisappear(() => show(false)),
+    ],
+    [],
+  );
 
-  return <HStack modifiers={modifiers}>{foot(boxed)}</HStack>;
+  return <HStack modifiers={modifiers}>{foot(onScreen)}</HStack>;
 }
 
 export function FeedReplyPress({
   words,
   glyph = GLYPH.REPLY,
   asks = false,
+  act,
   onPress,
 }: {
   readonly words: string;
   readonly glyph?: Glyph | undefined;
   readonly asks?: boolean | undefined;
+  readonly act?: string | undefined;
   readonly onPress: () => void;
 }) {
   const colors = useColors();
+  const large = useAccessibilitySize();
 
   return (
     <Button
@@ -821,7 +749,7 @@ export function FeedReplyPress({
           colors.WELL,
           SwiftModifiers.shapes.roundedRectangle({ cornerRadius: FOOT_RADIUS }),
         ),
-        accessibilityLabel(words),
+        accessibilityLabel(act === undefined ? words : `${words}, ${act}`),
       ]}
     >
       <HStack spacing={GLYPH_GAP.COMPACT} modifiers={[padding({ horizontal: SPACE.S3 })]}>
@@ -834,14 +762,60 @@ export function FeedReplyPress({
           modifiers={[
             font({ textStyle: TYPE_ROLE.ROW_LINE }),
             foregroundStyle(asks ? colors.TEXT : colors.TEXT_MUTED),
-            lineLimit(1),
+            lineLimit(large ? 3 : 1),
           ]}
         >
           {words}
         </Text>
         <Spacer />
+        {act === undefined ? null : (
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE }),
+              foregroundStyle(colors.TEXT_MUTED),
+              lineLimit(1),
+              fixedSize(),
+            ]}
+          >
+            {act}
+          </Text>
+        )}
       </HStack>
     </Button>
+  );
+}
+
+export function FeedAskFoot({
+  words,
+  glyph,
+  act,
+  options,
+  send,
+  note,
+  onOpen,
+}: {
+  readonly words: string;
+  readonly glyph: Glyph;
+  readonly act: string;
+  readonly options: readonly ChipOption[];
+  readonly send?: ChipAct | undefined;
+  readonly note: string | undefined;
+  readonly onOpen: () => void;
+}) {
+  const press = <FeedReplyPress words={words} glyph={glyph} asks act={act} onPress={onOpen} />;
+
+  const more =
+    send === undefined ? { label: act, onPress: onOpen } : { ...send, look: CHIP_LOOK.SEND };
+
+  return (
+    <VStack alignment="leading" spacing={SPACE.S2}>
+      {options.length === 0 ? (
+        press
+      ) : (
+        <OptionChips options={options} more={more} fallback={press} size={CHIP_SIZE.SMALL} />
+      )}
+      {note === undefined ? null : <AskNote words={note} />}
+    </VStack>
   );
 }
 
@@ -869,7 +843,7 @@ export function FeedNotice({
   const viewed = useInViewModifiers(onInView);
 
   return (
-    <VStack alignment="leading" spacing={SPACE_OFF_GRID.S2_5} modifiers={viewed}>
+    <VStack alignment="leading" spacing={SPACE.S2} modifiers={viewed}>
       <FeedHead place={place} mark={mark} onOpenPlace={onOpenPlace} unread={false} />
       <Button
         onPress={onOpen}

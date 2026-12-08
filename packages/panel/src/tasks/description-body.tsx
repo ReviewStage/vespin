@@ -24,6 +24,7 @@ import {
   EDITABLE_BLOCK_CLASS,
   ErrorState,
   IconButton,
+  QuietWords,
   SavedTick,
   STATUS_TONE,
   TEXT_BUTTON_LINES,
@@ -96,6 +97,12 @@ import {
   descriptionAtRestMutation,
   descriptionEditMutation,
 } from "./description-edit-mutation.js";
+import {
+  type DescriptionOutlineDoor,
+  DescriptionOutlineMargin,
+  revealMargin,
+  useDescriptionOutline,
+} from "./description-outline.js";
 import { DescriptionPictures, useDescriptionPictureDrawer } from "./description-pictures.js";
 import {
   UNIT_ATTRIBUTED_CLASS,
@@ -145,14 +152,6 @@ interface LinkedTask {
   readonly taskId: string;
   readonly step: string;
   readonly place: MentionPlace;
-}
-
-const REVEAL_MARGIN = 16;
-
-function revealMargin(scroller: HTMLElement): number {
-  const padding = Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop);
-
-  return Number.isNaN(padding) ? REVEAL_MARGIN : Math.max(padding, REVEAL_MARGIN);
 }
 
 interface UnitView {
@@ -242,6 +241,8 @@ function EmptyDescriptionWords(): React.JSX.Element {
   );
 }
 
+const WAITING_TO_SAVE = "Waiting to save";
+
 const editedLabel = (ago: string): string => `Edited ${ago}. Show version history`;
 
 function Ago({ at }: { at: number }): React.JSX.Element {
@@ -254,6 +255,7 @@ function DescriptionByline({
   datedFrom,
   place,
   saves,
+  waiting,
   onShowHistory,
   onPreloadHistory,
   comments,
@@ -263,6 +265,7 @@ function DescriptionByline({
   edit: DescriptionLastEdit | undefined;
   place: EditPlace;
   saves: number | undefined;
+  waiting: boolean;
   onShowHistory: ShowHistory | undefined;
   onPreloadHistory: (() => void) | undefined;
   comments: boolean;
@@ -308,7 +311,13 @@ function DescriptionByline({
           </>
         )
       }
-      saved={saves === undefined ? undefined : <SavedTick saves={saves} />}
+      saved={
+        waiting ? (
+          <QuietWords>{WAITING_TO_SAVE}</QuietWords>
+        ) : saves === undefined ? undefined : (
+          <SavedTick saves={saves} />
+        )
+      }
       end={comments ? <CommentsToggle /> : undefined}
     />
   );
@@ -917,6 +926,7 @@ export const DescriptionBody = memo(function DescriptionBody({
   intro,
   titleActions = true,
   shown = true,
+  outline,
 }: {
   task: Task;
   onShowHistory?: ShowHistory;
@@ -928,12 +938,13 @@ export const DescriptionBody = memo(function DescriptionBody({
   looks?: TaskLooks;
   sectionLinks?: SectionLinks;
   reader?: TaskReader;
-  agents?: EditAgents;
+  agents?: EditAgents | undefined;
   standing?: TaskStandingDoor;
   head?: ((room: DescriptionRoom) => React.ReactNode) | undefined;
   intro?: React.ReactNode;
   titleActions?: boolean;
   shown?: boolean;
+  outline?: DescriptionOutlineDoor | undefined;
 }): React.JSX.Element {
   const units = useDrawnUnits(task);
   const { views, sections: textSections } = units;
@@ -942,12 +953,11 @@ export const DescriptionBody = memo(function DescriptionBody({
   const text = editable ? task.description.body : undefined;
   const editReader = useEditReader(reader);
   const sectionEdits = task.sectionEdits ?? NO_SECTION_EDITS;
-  const agentsControl = agents?.control;
   const openAgent = useSteadyDoor(agents?.onOpen);
 
   const steadyAgents = useMemo<EditAgents | undefined>(
-    () => (agentsControl === undefined ? undefined : { control: agentsControl, onOpen: openAgent }),
-    [agentsControl, openAgent],
+    () => (agents === undefined ? undefined : { ...agents, onOpen: openAgent }),
+    [agents, openAgent],
   );
 
   const place = useMemo<EditPlace>(
@@ -984,6 +994,7 @@ export const DescriptionBody = memo(function DescriptionBody({
     [editedLinks],
   );
 
+  useDescriptionOutline(outline, scroller, body, task.id);
   const editorHandle = useRef<DescriptionEditorHandle | undefined>(undefined);
   const closedOn = useWordsKeptOnClose(task.id, editing.editor !== undefined, body, scroller);
   useTextRoom({
@@ -1342,6 +1353,7 @@ export const DescriptionBody = memo(function DescriptionBody({
             datedFrom={datedFrom}
             place={place}
             saves={editing.saves}
+            waiting={editing.waiting}
             onShowHistory={onShowHistory}
             onPreloadHistory={onPreloadHistory}
             comments={commentsHere}
@@ -1404,6 +1416,7 @@ export const DescriptionBody = memo(function DescriptionBody({
       editable={editable}
     >
       {column}
+      {outline === undefined ? null : <DescriptionOutlineMargin key={task.id} door={outline} />}
     </DescriptionPictures>
   );
 });

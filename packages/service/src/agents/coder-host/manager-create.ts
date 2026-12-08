@@ -27,6 +27,7 @@ import {
   startRefusalWords,
 } from "../agent-tools.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
+import { MANAGER_MAKER } from "./manager-intro.js";
 import { startManager } from "./manager-start.js";
 import { acceptedAgentChoice } from "./start.js";
 
@@ -71,7 +72,7 @@ const CREATE_MANAGER_INPUT = Schema.Struct({
   model: Schema.optionalKey(
     describeWire(
       modelChoiceSchema.fields.model,
-      `The model it runs on, by its catalog id, as ${AGENT_TOOL.LIST_MODELS} lists it; left out with effort, the asking member's default.`,
+      `The model it runs on, by its catalog id, as ${AGENT_TOOL.LIST_MODELS} lists it; left out with effort, the default of the member who started you.`,
     ),
   ),
   effort: Schema.optionalKey(
@@ -172,16 +173,21 @@ export function runCreateManager(
 
       if (Result.isFailure(choice)) return agentToolRejected(choice.failure);
 
-      const started = yield* startManager(Effect.succeed(call.agentSessions), userId, {
-        idempotencyKey: call.clientKey,
-        workspaceId: workspace.value,
-        name: made.name,
-        runsOn: { machine: AGENT_MACHINE.VERCEL },
-        model: choice.success.model,
-        effort: choice.success.effort,
-        ...(made.face === undefined ? undefined : { face: made.face }),
-        ...(made.instructions === undefined ? undefined : { instructions: made.instructions }),
-      }).pipe(Effect.result);
+      const started = yield* startManager(
+        Effect.succeed(call.agentSessions),
+        userId,
+        {
+          idempotencyKey: call.clientKey,
+          workspaceId: workspace.value,
+          name: made.name,
+          runsOn: { machine: AGENT_MACHINE.VERCEL },
+          model: choice.success.model,
+          effort: choice.success.effort,
+          ...(made.face === undefined ? undefined : { face: made.face }),
+          ...(made.instructions === undefined ? undefined : { instructions: made.instructions }),
+        },
+        MANAGER_MAKER.MANAGER,
+      ).pipe(Effect.result);
 
       if (Result.isFailure(started)) return agentToolRejected(startRefusalWords(started.failure));
       const { id } = started.success.agent;

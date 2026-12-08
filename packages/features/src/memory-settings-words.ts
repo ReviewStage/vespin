@@ -53,6 +53,7 @@ const MEMORY_SAVE_REFUSAL = {
   [MEMORY_SAVE_FAILURE.MEMORY_FULL]: `This workspace holds ${MEMORY_BOUNDS.MAX_MEMORIES.toLocaleString("en-US")} memories, the most it can. Delete one first.`,
   [MEMORY_SAVE_FAILURE.UNANSWERED]: MEMORY_SAVE_FAILED,
   [MEMORY_SAVE_FAILURE.METHOD_NOT_ALLOWED]: MEMORY_SAVE_FAILED,
+  [MEMORY_SAVE_FAILURE.ID_TAKEN]: MEMORY_SAVE_FAILED,
 } as const satisfies Record<(typeof MEMORY_SAVE_FAILURE)[keyof typeof MEMORY_SAVE_FAILURE], string>;
 
 export function memorySaveRefusal(answer: MemorySaveAnswerView): string | undefined {
@@ -104,7 +105,7 @@ export const MEMORY_VIEW_WORDS = {
   [MEMORY_VIEW.UNUSED]: "Unused",
 } as const satisfies Record<MemoryView, string>;
 
-export const MEMORY_NEW_DAYS = 7;
+const MEMORY_NEW_DAYS = 7;
 
 function inView(memory: MemorySummary, view: MemoryView, now: number): boolean {
   if (view === MEMORY_VIEW.NEW) return memory.createdAt > now - MEMORY_NEW_DAYS * DAY_MS;

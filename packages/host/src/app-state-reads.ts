@@ -1,13 +1,9 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { agentDefaultOf } from "@repo/features/account-preferences-live";
-import {
-  type AgentTranscriptKey,
-  INBOX_SCOPE_KIND,
-  type SendingMessage,
-} from "@repo/features/agent-view";
+import { type AgentTranscriptKey, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import type { GitHubRepositoriesAnswer } from "@repo/features/github-repositories-wire";
-import type { InboxFields, InboxItemReads } from "@repo/features/inbox-digest";
+import type { InboxFields, InboxItemReads, InboxRow } from "@repo/features/inbox-digest";
 import {
   agentHolder,
   type InboxAgentHolder,
@@ -68,6 +64,8 @@ import {
   withAppStateDelivery,
 } from "./app-state.js";
 import { HELD_STANDING, type HeldStanding, heldRead } from "./held-read.js";
+import type { PlacedInboxRow } from "./inbox-collections.js";
+import { POOL_INDEX, POOL_KIND, type PoolRow } from "./pool-rows.js";
 
 function adoptAppStateDelivery(
   held: AppStateSnapshot,
@@ -273,6 +271,9 @@ export const selectInboxOn = (state: AppState): boolean => state.settings?.store
 export const selectNewAgentServersOff = (state: AppStateSnapshot): readonly string[] =>
   newAgentServersOffFrom(state.settings?.stored.newAgentServersOff);
 
+export const selectWorkspaceOrder = (state: AppStateSnapshot): string | undefined =>
+  state.settings?.stored.workspaceOrder;
+
 export const selectStoredExperimentChoices = (state: AppState): ExperimentChoices =>
   state.settings?.experiments ?? NO_EXPERIMENTS;
 
@@ -309,6 +310,10 @@ export function supportAccessStanding(state: AppStateSnapshot, now: number): Sup
 }
 
 const experimentSelects = new Map<AccountExperiment, (state: AppState) => boolean>();
+
+export function selectAccountId(state: AppStateSnapshot): string | undefined {
+  return signedInAccountId(state.account);
+}
 
 export function selectExperiment(experiment: AccountExperiment): (state: AppState) => boolean {
   const held = experimentSelects.get(experiment);
@@ -398,6 +403,8 @@ export function shareAppState<T>(held: T, next: T, depth = 0): T {
   const array = isPlainArray(held) && isPlainArray(next);
 
   if (!array && !(isPlainObject(held) && isPlainObject(next))) return next;
+
+  if (!array && itemId(held) !== itemId(next)) return next;
   // SAFETY: both are plain arrays or plain objects, each read by its own keys.
   const before = held as ReadonlyRecord<string, unknown>;
   // SAFETY: both are plain arrays or plain objects, each read by its own keys.
@@ -523,13 +530,44 @@ export const selectInboxHoldings = memoizedSelect(
   },
 );
 
+const NO_POOLED: readonly PoolRow[] = [];
+
+function attentionByHolder(pooled: readonly PoolRow[]): ReadonlyMap<string, readonly InboxRow[]> {
+  const byHolder = new Map<string, InboxRow[]>();
+
+  for (const each of pooled) {
+    // SAFETY: the pool lays an inboxThread key's rows from that kind alone (`heldPoolRows`).
+    const { taskId, ...row } = each as PlacedInboxRow;
+    const holder = taskId ?? row.agentId;
+    const rows = byHolder.get(holder) ?? [];
+    rows.push(row);
+    byHolder.set(holder, rows);
+  }
+
+  return byHolder;
+}
+
+export const selectInboxAttention = memoizedSelect(
+  (state: AppState) => [
+    selectInboxReader(state),
+    state[LIVE_READ.INBOX_ITEMS].stored === true,
+    state[LIVE_READ.POOL_ROWS],
+  ],
+  (readerId, stored, pool): ReadonlyMap<string, readonly InboxRow[]> | undefined =>
+    readerId === undefined || !stored
+      ? undefined
+      : attentionByHolder(
+          pool[POOL_KIND.INBOX_THREAD]?.[POOL_INDEX.ATTENTION]?.[readerId]?.rows ?? NO_POOLED,
+        ),
+);
+
 const NO_OLDER: AppInboxItems = { [INBOX_SCOPE_KIND.TASK]: {} };
 
 export function selectInboxOlder(state: AppStateSnapshot): AppInboxItems {
   return state[LIVE_READ.INBOX_OLDER].rows ?? NO_OLDER;
 }
 
-export function selectInboxFound(
+function selectInboxFound(
   state: AppStateSnapshot,
   place: InboxSearchPlace,
 ): AppInboxItems | undefined {
@@ -840,23 +878,12 @@ export function selectTranscript(
     state[LIVE_READ.TRANSCRIPT][transcript.agentId]?.[transcript.callId ?? OWN_TRANSCRIPT];
 }
 
-function refusedSends(state: AppStateSnapshot): readonly SendingMessage[] {
-  return Object.values(state[LIVE_READ.TRANSCRIPT]).flatMap(
-    (held) =>
-      held[OWN_TRANSCRIPT]?.rows?.sending?.filter((message) => message.refused !== undefined) ?? [],
-  );
-}
-
 export function selectRefusedAgents(state: AppStateSnapshot): readonly string[] {
   return Object.entries(state[LIVE_READ.TRANSCRIPT]).flatMap(([agentId, held]) =>
     held[OWN_TRANSCRIPT]?.rows?.sending?.some((message) => message.refused !== undefined) === true
       ? [agentId]
       : [],
   );
-}
-
-export function selectTaskSendRefused(taskId: string): (state: AppStateSnapshot) => boolean {
-  return (state) => refusedSends(state).some((message) => message.taskId === taskId);
 }
 
 export function selectTaskHistory(

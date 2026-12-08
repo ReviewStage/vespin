@@ -39,6 +39,7 @@ import {
   type AgentDefaultAnswer,
   type AgentDefaultMachineAnswerView,
   type AgentDeleteAnswerView,
+  type AgentDoneThreadView,
   type AgentGitHubImageView,
   type AgentInboxAnsweredView,
   type AgentInboxAttachmentView,
@@ -90,6 +91,7 @@ import {
   type MachineAskAnsweredView,
   type MachineChangeParams,
   type ManagerChatEditAnswerView,
+  type ManagerChatPinAnswerView,
   type ManagerChatReactAnswerView,
   type MemoriesAnswerView,
   type MemoryForgetParams,
@@ -213,8 +215,10 @@ import { TRANSCRIPT_NOW_QUERY, type TranscriptNowAnswer } from "./live-wire.js";
 import type { MachineAskAnswerRequest } from "./machine-ask-wire.js";
 import {
   type ManagerChatEditRequest,
+  type ManagerChatPinRequest,
   type ManagerChatReactRequest,
   managerChatEditRequestSchema,
+  managerChatPinRequestSchema,
   managerChatReactRequestSchema,
 } from "./manager-chat-live.js";
 import { type ManagerCreateRequest, managerCreateRequestSchema } from "./manager-wire.js";
@@ -1075,6 +1079,22 @@ export class HostedAgentClient {
     );
   }
 
+  chatPin(
+    agentId: string,
+    messageId: string,
+    request: ManagerChatPinRequest,
+  ): Effect.Effect<ManagerChatPinAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(managerChatPinRequestSchema)(request));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(
+      this.#hosted.messages.chatPin,
+      { params: { id: agentId, message: messageId }, body: admitted },
+      { deadline: HOSTED_DEADLINE.STEER },
+    );
+  }
+
   chatEdit(
     agentId: string,
     messageId: string,
@@ -1302,6 +1322,22 @@ export class HostedAgentClient {
       hostedCall(
         this.#hosted.agents.remindThread,
         { params: { id: agentId, thread }, body: reminder },
+        inboxWrite(HOSTED_DEADLINE.USUAL, key),
+      ),
+      writtenAlreadyKept,
+    );
+  }
+
+  doneThread(
+    agentId: string,
+    thread: string,
+    done: boolean,
+    key?: string,
+  ): Effect.Effect<AgentDoneThreadView, never, HttpClient.HttpClient> {
+    return Effect.map(
+      hostedCall(
+        this.#hosted.agents.doneThread,
+        { params: { id: agentId, thread }, body: { done } },
         inboxWrite(HOSTED_DEADLINE.USUAL, key),
       ),
       writtenAlreadyKept,

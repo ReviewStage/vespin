@@ -365,10 +365,19 @@ export function liveRead<
   };
 }
 
-export const [liveRowsMeta, getLiveRows] = defineMeta(
+const [liveRowsMeta, getLiveRows] = defineMeta(
   "liveRows",
   (incoming: LiveParts, _current: LiveParts | undefined) => incoming,
 );
+
+export { getLiveRows };
+
+const [liveModeMeta, getLiveMode] = defineMeta(
+  "liveMode",
+  (incoming: LiveMode, _current: LiveMode | undefined) => incoming,
+);
+
+export { getLiveMode };
 
 export function liveProcedure<Read extends AnyLiveRead>(read: Read) {
   return declaredProcedure
@@ -378,6 +387,7 @@ export function liveProcedure<Read extends AnyLiveRead>(read: Read) {
     )
     .meta(openapi({ method: HTTP_METHOD.GET, path: read.path }))
     .meta(liveRowsMeta(read.parts))
+    .meta(liveModeMeta(read.mode))
     .input(
       // SAFETY: a query's fields decode with no services, so it is the codec from its `Encoded` to its `Type`.
       read.input as Schema.Codec<Read["input"]["Type"], Read["input"]["Encoded"]>,

@@ -10,7 +10,7 @@ appId: dev.vespin.ios
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - pressKey: Home
 - waitForAnimationToEnd
@@ -41,8 +41,10 @@ appId: dev.vespin.ios
     commands:
       - waitForAnimationToEnd
       - takeScreenshot: live-activity-one-compact
-      - longPressOn:
-          point: "50%,4%"
+      - swipe:
+          start: "50%,4%"
+          end: "50%,4%"
+          duration: 1000
       - extendedWaitUntil:
           visible: "Resend expired invites"
           timeout: 5000
@@ -58,5 +60,5 @@ appId: dev.vespin.ios
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*"
+    visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000

@@ -1,10 +1,7 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { Schema } from "effect";
 
 import { guardSuppressionLines } from "./press-guard.ts";
+import { readPluginFile } from "./repository-path.ts";
 
 /**
  * cycle-guard.ts -- which import cycles may stand: oxlint's `import/no-cycle`
@@ -20,8 +17,6 @@ export const CYCLE_GUARD_RULE = "import/no-cycle";
 
 export const CYCLE_GUARD_PLUGIN = "import";
 
-const PLUGIN_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-
 export type CycleBaseline = Readonly<Record<string, readonly string[]>>;
 
 const CycleBaselineSchema = Schema.Record(
@@ -31,7 +26,7 @@ const CycleBaselineSchema = Schema.Record(
 
 export const CYCLE_BASELINE: CycleBaseline = Schema.decodeUnknownSync(
   Schema.fromJsonString(CycleBaselineSchema),
-)(readFileSync(path.join(PLUGIN_DIRECTORY, "cycle-baseline.json"), "utf8"));
+)(readPluginFile("cycle-baseline.json"));
 
 const BASELINED_DIRECTIVE = /^\s*\/\/\s*oxlint-disable-next-line\s+import\/no-cycle(?:\s+--.*)?$/u;
 

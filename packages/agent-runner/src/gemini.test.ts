@@ -9,11 +9,13 @@ import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { agyPath } from "./agy-install.js";
 import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
+import { AGY_PIN } from "./pins.js";
 import {
   GEMINI_EVENT,
   GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_UPDATE,
   GEMINI_TOOLS_MISSING_DETAIL,
+  GEMINI_UPDATE,
   type GeminiConfig,
   INPUT_LINE,
   type InputLine,
@@ -29,7 +31,9 @@ import { FAKE_SESSION, type FakeAgyScript, fakeAgy, receivedParams } from "./tes
 import { fakeCheckoutSnapshots, fakeSnapshotOf } from "./testing/fake-checkout-snapshots.js";
 import { fakeClaudeCode } from "./testing/fake-claude-code.js";
 import { fakeProbe } from "./testing/fake-probe.js";
+import { fakeSentry, SENTRY_TRACE, sentSpan } from "./testing/fake-sentry.js";
 import { makeFakeService } from "./testing/fake-service.js";
+import { RUNNER_SPAN } from "./trace.js";
 
 const BEARER = "runner-bearer-for-tests";
 
@@ -452,6 +456,160 @@ it.effect.each([
     assert.deepEqual(
       [yield* Fiber.join(run), messagesOf(service.applied).at(-1)],
       [end.reason, end],
+    );
+  }),
+);
+
+function tracedConfig(dsn: string): GeminiConfig {
+  return {
+    ...CONFIG,
+    trace: { dsn, environment: "test", sentryTrace: SENTRY_TRACE },
+  };
+}
+
+it.effect(
+  "times agy's first streamed chunk: the launch's first request and the prompt's own first-chunk span both end there, before the turn does, the span carrying the session's input tokens",
+  () =>
+    Effect.gen(function* () {
+      const sentry = yield* fakeSentry;
+      const service = fakeService(GEMINI_UPDATE.AGENT_THOUGHT_CHUNK);
+
+      const { write, run } = yield* launch(
+        [
+          {
+            prompts: [
+              {
+                updates: [
+                  { sessionUpdate: GEMINI_UPDATE.USAGE_UPDATE, used: 182_000, size: 1_048_576 },
+                  RECORDED_TURN[0] ?? {},
+                ],
+                hang: true,
+              },
+            ],
+          },
+        ],
+        service,
+      );
+
+      yield* write(tracedConfig(sentry.dsn));
+      yield* write(message("Still there?", LINE.FIRST));
+      yield* service.seen;
+      const stoppedAt = (performance.timeOrigin + performance.now()) / 1000;
+      yield* write({ type: INPUT_LINE.STOP });
+      yield* Fiber.join(run);
+
+      const endOf = (name: string) => sentSpan(sentry.spans, name)?.end ?? Number.POSITIVE_INFINITY;
+
+      assert.ok(endOf(RUNNER_SPAN.FIRST_REQUEST) <= stoppedAt);
+      assert.ok(endOf(RUNNER_SPAN.FIRST_CHUNK) <= stoppedAt);
+      assert.equal(
+        sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK)?.attributes.input_tokens,
+        182_000,
+      );
+    }),
+);
+
+it.effect(
+  "marks a prompt agy refuses before streaming as unanswered on the launch's first request and the prompt's first chunk",
+  () =>
+    Effect.gen(function* () {
+      const sentry = yield* fakeSentry;
+      const service = fakeService();
+
+      const { write, run } = yield* launch(
+        [{ prompts: [{ error: { code: -32603, message: "the model is unavailable" } }] }],
+        service,
+      );
+
+      yield* write(tracedConfig(sentry.dsn));
+      yield* write(message("Still there?", LINE.FIRST));
+      yield* Fiber.join(run);
+
+      assert.deepEqual(
+        [
+          sentSpan(sentry.spans, RUNNER_SPAN.FIRST_REQUEST)?.status,
+          sentSpan(sentry.spans, RUNNER_SPAN.FIRST_CHUNK)?.status,
+        ],
+        ["error", "error"],
+      );
+    }),
+);
+
+const UNSAMPLED_TRACE = SENTRY_TRACE.replace(/-1$/u, "-0");
+
+const TOOL_HELD = { toolCallId: "call-start-1", kind: "other" } as const;
+
+it.effect.each([
+  {
+    name: "a call agy holds pending before it runs, as its monitors do",
+    call: { ...TOOL_HELD, title: "Run mcp_team_chat_send" },
+    statuses: ["pending", "in_progress", "completed"],
+    tool: "mcp",
+  },
+  {
+    name: "an MCP call agy starts, then holds pending for its permission, then runs",
+    call: { ...TOOL_HELD, name: "call_mcp_tool", title: "MCP Tool read_task" },
+    statuses: ["in_progress", "pending", "in_progress", "completed"],
+    tool: "mcp",
+  },
+  {
+    name: "a built-in call agy runs at once",
+    call: { ...TOOL_HELD, name: "read_file", title: "File src/index.ts" },
+    statuses: ["in_progress", "completed"],
+    tool: "built_in",
+  },
+])(
+  "times how long agy holds each tool call before running it, naming whether the tool is an MCP tool: $name",
+  ({ call, statuses, tool }) =>
+    Effect.gen(function* () {
+      const sentry = yield* fakeSentry;
+      const service = fakeService();
+
+      const updates = statuses.map((status, index) => ({
+        sessionUpdate: index === 0 ? GEMINI_UPDATE.TOOL_CALL : GEMINI_UPDATE.TOOL_CALL_UPDATE,
+        status,
+        ...call,
+      }));
+
+      const { write, run } = yield* launch([{ prompts: [{ updates }] }], service);
+
+      yield* write(tracedConfig(sentry.dsn));
+      yield* write(message("Still there?", LINE.FIRST));
+      yield* Fiber.join(run);
+
+      const started = sentSpan(sentry.spans, RUNNER_SPAN.TOOL_START);
+
+      assert.deepEqual(
+        [
+          started?.status,
+          started?.attributes.tool,
+          started?.attributes.tool_reached,
+          started?.attributes.harness_version,
+        ],
+        ["ok", tool, "in_progress", AGY_PIN.VERSION],
+      );
+    }),
+);
+
+it.effect("traces a Gemini launch whose caller's trace was not sampled", () =>
+  Effect.gen(function* () {
+    const sentry = yield* fakeSentry;
+    const service = fakeService();
+
+    const { write, run } = yield* launch([{ prompts: [{ updates: RECORDED_TURN }] }], service);
+
+    yield* write({
+      ...CONFIG,
+      trace: { dsn: sentry.dsn, environment: "test", sentryTrace: UNSAMPLED_TRACE },
+    });
+    yield* write(message("Run the tests.", LINE.FIRST));
+    yield* Fiber.join(run);
+
+    assert.deepEqual(
+      [RUNNER_SPAN.STARTUP, RUNNER_SPAN.FIRST_CHUNK].map(
+        (name) => sentSpan(sentry.spans, name)?.status,
+      ),
+      ["ok", "ok"],
     );
   }),
 );

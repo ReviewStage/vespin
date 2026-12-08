@@ -11,10 +11,12 @@ import {
 } from "./account-call.js";
 import type {
   BillingActivityAnswer,
+  BillingActivityRequest,
   BillingBreakdownAnswer,
   BillingDailyUsageAnswer,
   BillingMemberUsageAnswer,
   BillingMonthRequest,
+  BillingRangeRequest,
   BillingStatusAnswer,
   BillingTokensAnswer,
 } from "./billing-wire.js";
@@ -632,22 +634,14 @@ export class HostedWorkspaceClient {
   }
 
   billingTokens(
-    workspaceId: string,
-    month: string | undefined,
+    request: BillingRangeRequest,
   ): Effect.Effect<WorkspaceCallResult<BillingTokensAnswer>, never, HttpClient.HttpClient> {
-    const request: BillingMonthRequest =
-      month === undefined ? { workspaceId } : { workspaceId, month };
-
     return resultOf(hostedCall(this.#hosted.billing.tokens, request), (answer) => answer);
   }
 
   billingActivity(
-    workspaceId: string,
-    month: string | undefined,
+    request: BillingActivityRequest,
   ): Effect.Effect<WorkspaceCallResult<BillingActivityAnswer>, never, HttpClient.HttpClient> {
-    const request: BillingMonthRequest =
-      month === undefined ? { workspaceId } : { workspaceId, month };
-
     return resultOf(hostedCall(this.#hosted.billing.activity, request), (answer) => answer);
   }
 

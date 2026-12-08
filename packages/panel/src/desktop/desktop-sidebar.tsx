@@ -54,6 +54,7 @@ import { useAppCommand } from "../app-commands.js";
 import { useAutomationsPlaceOf } from "../automations-route.js";
 import { LinkWorkspaceProvider, openInTabOf } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { StepGlyph } from "../entities/step-glyph.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { useInboxOn } from "../inbox-on.js";
@@ -77,7 +78,14 @@ import {
 } from "../places/routed-doors.js";
 import { ROUTED_PLACE, useWindowPlaceOf } from "../places/routed-places.js";
 import type { NavigationHistory } from "../places/window-history.js";
-import { type HistoryPage, type HistoryStep, sameHistoryPage } from "../places/window-steps.js";
+import {
+  type HistoryPage,
+  type HistoryStep,
+  type Place,
+  type StepRouting,
+  sameHistoryPage,
+  useStepRouting,
+} from "../places/window-steps.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { stateEndMark } from "../state-glyph.js";
 import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
@@ -192,6 +200,7 @@ const UNNAMED_STEP = "Earlier page";
 
 function historyGroups(
   steps: readonly HistoryStep[],
+  routing: (place: Place) => StepRouting,
   onGoTo: (number: number) => void,
 ): (readonly MenuAction[])[] {
   const groups: MenuAction[][] = [];
@@ -200,6 +209,7 @@ function historyGroups(
   for (const step of steps) {
     const item: MenuAction = {
       key: step.number,
+      icon: <StepGlyph step={{ ...step, ...routing(step.place) }} />,
       label: step.title?.label ?? UNNAMED_STEP,
       detail: step.title?.detail,
       replayMasked: true,
@@ -233,6 +243,7 @@ function HistoryButton({
 }): React.JSX.Element {
   const menu = useMenu(able);
   const button = useRef<HTMLButtonElement>(null);
+  const routing = useStepRouting();
 
   const openList = () => {
     const element = button.current;
@@ -270,7 +281,7 @@ function HistoryButton({
           label={`${label} history`}
           replayUnmasked
           menu={menu.drawn}
-          groups={historyGroups(steps, onGoTo)}
+          groups={historyGroups(steps, routing, onGoTo)}
           onClose={menu.close}
         />
       )}
@@ -653,7 +664,6 @@ function SidebarColumn({
   const lists = useSidebarAgents({
     tasks,
     folds,
-    staged: sidebar.staged,
     sectionsShown,
     chief,
     onOpen: openAgent,

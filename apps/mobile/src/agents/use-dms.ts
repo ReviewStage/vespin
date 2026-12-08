@@ -1,11 +1,8 @@
-import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { LIST_READ, type ListRead } from "@repo/features/list-read-model";
 import {
-  type AgentHolds,
   agentRowUnread,
   groupedTasksOf,
-  OPEN_PULL_REQUEST_STATES,
   type SidebarAgentList,
   sidebarAgentList,
   sidebarAgentsDrawn,
@@ -13,8 +10,8 @@ import {
 } from "@repo/features/sidebar-agents-model";
 import { NO_TASK_SECTIONS } from "@repo/features/task-sections-model";
 import { foldsPressed } from "@repo/features/view-choice-folds";
-import { isManager } from "@repo/features/workspace-managers-model";
 import type { AppStateSnapshot } from "@repo/host/app-state";
+import { selectAccountId } from "@repo/host/app-state-reads";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { type HeldValue, heldValue, useHeldValue } from "@repo/ui-native";
@@ -32,11 +29,7 @@ import { useDeviceFold } from "../device-folds.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { SIDEBAR_FOLD } from "../sidebar-folds.js";
 import { useDrawnSections } from "../tasks/sidebar-drawn.js";
-import {
-  useAgentPullRequestsOf,
-  useAgentWindowRead,
-  useTaskRowsOf,
-} from "../tasks/task-windows.js";
+import { useAgentWindowRead, useTaskRowsOf } from "../tasks/task-windows.js";
 import { useListRead } from "../tasks/use-list-read.js";
 import { useTasksWorkspace, useWaiting } from "../tasks/use-tasks.js";
 import { useDrawnAgentPins } from "./agent-pins-drawn.js";
@@ -47,10 +40,6 @@ import { useChiefOfStaff, useWorkspaceManagersRead } from "./use-managers.js";
 const NO_GROUPS: readonly (string | null)[] = [];
 
 const NO_SECTIONS: readonly string[] = [];
-
-function selectAccountId(state: AppStateSnapshot): string | undefined {
-  return signedInAccountId(state.account);
-}
 
 function selectSections(state: AppStateSnapshot) {
   return state.tasks.taskSections ?? NO_TASK_SECTIONS;
@@ -151,13 +140,7 @@ function useAgentListRead(shown: string | undefined): DmsShown {
     [agents],
   );
 
-  const agentIds = useMemo(
-    () => agents.flatMap((agent) => (isManager(agent) ? [] : [agent.id])),
-    [agents],
-  );
-
   const tasks = useTaskRowsOf(taskIds);
-  const pullRequests = useAgentPullRequestsOf(agentIds);
   const pins = useDrawnAgentPins();
   const { byAgent } = useWaiting(workspaceId);
   const sorting = useSteadySorting(workspaceId);
@@ -184,23 +167,6 @@ function useAgentListRead(shown: string | undefined): DmsShown {
   );
 
   const list = useMemo(() => {
-    const agentById = new Map(agents.map((agent) => [agent.id, agent]));
-
-    const holds: AgentHolds = {
-      unread: (agent) => {
-        const listedAgent = agentById.get(agent.id);
-
-        return listedAgent !== undefined && rowUnread(listedAgent);
-      },
-      waiting: new Set(byAgent.keys()),
-      pullRequestOpen: new Set(
-        pullRequests.flatMap(({ agentId, pullRequest }) =>
-          OPEN_PULL_REQUEST_STATES.has(pullRequest.state) ? [agentId] : [],
-        ),
-      ),
-      shown,
-    };
-
     return sidebarAgentList({
       workspaceId,
       agents,
@@ -211,23 +177,8 @@ function useAgentListRead(shown: string | undefined): DmsShown {
       sort,
       taskById: groupedTasksOf(tasks),
       readerId,
-      holds,
     });
-  }, [
-    workspaceId,
-    agents,
-    managers,
-    chief.agent,
-    pins,
-    sections,
-    sort,
-    tasks,
-    rowUnread,
-    readerId,
-    byAgent,
-    pullRequests,
-    shown,
-  ]);
+  }, [workspaceId, agents, managers, chief.agent, pins, sections, sort, tasks, readerId]);
 
   const windowsRead = listed.read && chief.read && agentsRead.status !== WINDOW_READ.READING;
   const read = windowsRead ? listRead : LIST_READ.READING;

@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { Effect, Layer, Predicate } from "effect";
+import { Effect, Fiber, Layer, Predicate } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
 import { Sandbox } from "../sandbox.js";
 import type { SandboxError } from "../vocabulary.js";
 import {
   commandAnswered,
+  commandRunStreamed,
+  driveAnswered,
   fixtureToken,
   sandboxFetchOver,
   sandboxFound,
+  sessionAnswered,
 } from "./testing/vercel-sandbox-fake.js";
 import { vercelSandboxLayer } from "./vercel-sdk.js";
 
@@ -41,6 +45,112 @@ function apiOver(respond: Responder) {
 
   return Effect.provide(Effect.service(Sandbox), Layer.provide(vercelSandboxLayer, under));
 }
+
+function resumableSandbox(first: string) {
+  const state = { current: first, stopped: new Set<string>() };
+  const asked: string[] = [];
+
+  const respond: Responder = (url) => {
+    const path = new URL(url).pathname;
+    asked.push(path);
+    const session = /\/sandboxes\/sessions\/([^/]+)\//u.exec(path)?.[1];
+
+    if (session === undefined && !path.endsWith(`/${NAME}`)) {
+      return Response.json(
+        { error: { code: "not_found", message: "no such sandbox" } },
+        { status: 404 },
+      );
+    }
+
+    if (session === undefined) {
+      return Response.json(sandboxFound({ ...RUNNING_SANDBOX, currentSessionId: state.current }));
+    }
+
+    if (state.stopped.has(session)) {
+      return Response.json(
+        { error: { code: "sandbox_stopped", message: "the session stopped" } },
+        { status: 410 },
+      );
+    }
+
+    if (path.endsWith("/stop")) {
+      state.stopped.add(session);
+
+      return Response.json(sessionAnswered({ id: session, status: "stopped" }));
+    }
+
+    return commandRunStreamed(
+      { id: "cmd_fixture", sessionId: session },
+      { exitCode: 0, stdout: "", stderr: "" },
+    );
+  };
+
+  const resumedAs = (next: string) => {
+    state.stopped.add(state.current);
+    state.current = next;
+  };
+
+  const lookups = () => asked.filter((path) => !path.includes("/sessions/")).length;
+  const sentTo = (session: string) => asked.filter((path) => path.includes(`/${session}/`)).length;
+
+  return { respond, asked, resumedAs, lookups, sentTo };
+}
+
+const SOURCE = "luke-native-source";
+
+const FORK_ASK = {
+  ...CREATE_ASK,
+  drive: { fork: { ownedBy: SOURCE }, at: "/workspace" },
+} as const;
+
+function detachingSource(attachedOn: (read: number) => boolean) {
+  const forkedWhileHeld: boolean[] = [];
+  const state = { reads: 0, forkedWhileHeld };
+  const waiting = new Map<number, () => void>();
+
+  const respond: Responder = (url, init) => {
+    const path = new URL(url).pathname;
+    const drive = /\/drives\/([^/]+)(\/fork)?$/u.exec(path);
+    const held = attachedOn(state.reads);
+
+    if (drive?.[1] === `${SOURCE}-drive` && drive[2] !== undefined) {
+      state.forkedWhileHeld.push(held);
+
+      return Response.json(driveAnswered({ id: "drv_fork", name: `${NAME}-drive` }));
+    }
+
+    if (drive?.[1] === `${SOURCE}-drive`) {
+      state.reads += 1;
+      waiting.get(state.reads)?.();
+      const answered = driveAnswered({ id: "drv_source", name: drive[1] });
+
+      return Response.json(
+        attachedOn(state.reads)
+          ? { drive: { ...answered.drive, currentSessionId: "sbs_source" } }
+          : answered,
+      );
+    }
+
+    if (init.method === "POST" && path.endsWith("/sandboxes")) {
+      return Response.json(sandboxFound(RUNNING_SANDBOX));
+    }
+
+    return Response.json({ error: { code: "not_found", message: "none" } }, { status: 404 });
+  };
+
+  const read = (count: number) =>
+    Effect.promise(
+      () =>
+        new Promise<void>((resolve) => {
+          if (state.reads >= count) resolve();
+          else waiting.set(count, resolve);
+        }),
+    );
+
+  return { respond, read, state };
+}
+
+const TRUE = { command: "true", args: [] } as const;
 
 function detailOf(failure: SandboxError): string | undefined {
   return Predicate.isTagged(failure, "SandboxUnavailable") ? failure.detail : undefined;
@@ -144,5 +254,105 @@ it.effect("a command started as a user carries its env's values outside its argu
     assert.ok(command !== undefined);
     assert.equal(JSON.stringify([command.command, command.args]).includes(SECRET_ENV), false);
     assert.equal(command.env?.SECRET, SECRET_ENV);
+  }),
+);
+
+it.effect("commands on one running session look its sandbox up only once", () =>
+  Effect.gen(function* () {
+    const sandbox = resumableSandbox(SESSION);
+    const api = yield* apiOver(sandbox.respond);
+    const running = { name: NAME, running: SESSION };
+
+    yield* api.run(running, TRUE);
+    yield* api.run(running, TRUE);
+
+    assert.equal(sandbox.lookups(), 1);
+    assert.equal(sandbox.sentTo(SESSION), 2);
+  }),
+);
+
+it.effect("a session's handle never reaches the session a stop and resume made", () =>
+  Effect.gen(function* () {
+    const sandbox = resumableSandbox("sbs_first");
+    const api = yield* apiOver(sandbox.respond);
+    yield* api.run({ name: NAME, running: "sbs_first" }, TRUE);
+    sandbox.resumedAs("sbs_second");
+    const toFirst = sandbox.sentTo("sbs_first");
+
+    yield* api.run({ name: NAME, running: "sbs_second" }, TRUE);
+
+    assert.equal(sandbox.sentTo("sbs_first"), toFirst);
+    assert.equal(sandbox.sentTo("sbs_second"), 1);
+    const stale = yield* Effect.flip(api.run({ name: NAME, running: "sbs_first" }, TRUE));
+    assert.equal(stale._tag, "SandboxGone");
+    const elsewhere = { name: "another-sandbox", running: "sbs_second" };
+    const misnamed = yield* Effect.flip(api.run(elsewhere, TRUE));
+    assert.equal(misnamed._tag, "SandboxGone");
+    assert.equal(sandbox.sentTo("sbs_second"), 1);
+    yield* api.stop({ name: NAME, running: "sbs_second" });
+    sandbox.resumedAs("sbs_third");
+    const stopped = yield* Effect.flip(api.run({ name: NAME, running: "sbs_second" }, TRUE));
+    assert.equal(stopped._tag, "SandboxGone");
+    yield* api.run({ name: NAME, running: "sbs_third" }, TRUE);
+    assert.equal(sandbox.sentTo("sbs_third"), 1);
+  }),
+);
+
+it.effect("a drive is forked only once Vercel no longer holds it attached to a sandbox", () =>
+  Effect.gen(function* () {
+    const heldReads = 2;
+    const source = detachingSource((read) => read <= heldReads);
+    const api = yield* apiOver(source.respond);
+    const opening = yield* Effect.forkChild(api.getOrCreate(FORK_ASK));
+
+    for (let read = 1; read <= heldReads; read += 1) {
+      yield* Effect.raceFirst(source.read(read), Fiber.await(opening));
+      yield* TestClock.adjust("1 second");
+    }
+
+    yield* Fiber.join(opening);
+    assert.deepEqual(source.state.forkedWhileHeld, [false]);
+  }),
+);
+
+it.effect("a drive Vercel never lets go of is not forked, and the open may be taken again", () =>
+  Effect.gen(function* () {
+    const source = detachingSource(() => true);
+    const api = yield* apiOver(source.respond);
+    const opening = yield* Effect.forkChild(Effect.flip(api.getOrCreate(FORK_ASK)));
+
+    yield* source.read(1);
+    yield* TestClock.adjust("2 minutes");
+
+    const failure = yield* Fiber.join(opening);
+    assert.equal(failure._tag, "SandboxUnavailable");
+    assert.equal(Predicate.isTagged(failure, "SandboxUnavailable") && failure.retryable, true);
+    assert.deepEqual(source.state.forkedWhileHeld, []);
+  }),
+);
+
+it.effect(
+  "a drive that reattaches after the wait is not forked, and the open may be taken again",
+  () =>
+    Effect.gen(function* () {
+      const source = detachingSource((read) => read === 2);
+      const api = yield* apiOver(source.respond);
+
+      const failure = yield* Effect.flip(api.getOrCreate(FORK_ASK));
+      assert.equal(Predicate.isTagged(failure, "SandboxUnavailable") && failure.retryable, true);
+      assert.deepEqual(source.state.forkedWhileHeld, []);
+    }),
+);
+
+it.effect("a standing sandbox is resumed though the drive it would fork from is gone", () =>
+  Effect.gen(function* () {
+    const api = yield* apiOver((url) =>
+      new URL(url).pathname.includes("/drives/")
+        ? Response.json({ error: { code: "not_found", message: "gone" } }, { status: 404 })
+        : Response.json(sandboxFound(RUNNING_SANDBOX)),
+    );
+
+    const opened = yield* api.getOrCreate(FORK_ASK);
+    assert.equal(opened.name, NAME);
   }),
 );

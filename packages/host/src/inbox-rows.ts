@@ -192,6 +192,10 @@ export function inboxRowsWhere(
   }
 }
 
+export function inboxRowAttends(row: PlacedInboxRow): boolean {
+  return row.status === INBOX_STATUS.OPEN || row.unread === true || row.remindAt !== undefined;
+}
+
 export function inboxRowsMerged(
   kept: readonly PlacedInboxRow[],
   drawn: readonly PlacedInboxRow[],

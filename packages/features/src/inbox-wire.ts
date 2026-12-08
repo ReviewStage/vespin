@@ -25,7 +25,7 @@ import { commitShaSchema } from "./link-grammar.js";
 import { fenceOpened } from "./markdown-fence.js";
 import { linkLabels } from "./mention-link.js";
 import { pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
-import { countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
+import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { CODE_PATH_MAX_CHARS, codeLineSchema, workspaceIdSchema } from "./task-wire.js";
 import { boundedText, filledText } from "./text-schema.js";
 import { MAX_VIDEO_BYTES, MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
@@ -166,6 +166,14 @@ export const INBOX_ASK_STATUS_MOVES = {
   [INBOX_ASK_STATUS.REPLACED]: [],
   [INBOX_ASK_STATUS.WITHDRAWN]: [INBOX_ASK_STATUS.OPEN],
 } as const satisfies Record<InboxAskStatus, readonly InboxAskStatus[]>;
+
+export const INBOX_SETTLED_REASON = {
+  TASK_DONE: "Its task is done.",
+  TASK_CANCELED: "Its task was canceled.",
+  AGENT_ARCHIVED: "Its agent was archived.",
+} as const;
+
+export type InboxSettledReason = (typeof INBOX_SETTLED_REASON)[keyof typeof INBOX_SETTLED_REASON];
 
 export function statusesMovingTo<Status extends string>(
   moves: Readonly<Record<Status, readonly Status[]>>,
@@ -1033,13 +1041,19 @@ export const inboxAnsweredSchema = EffectSchema.Struct({
 const INBOX_ANSWER_LEAD = "Thread answer";
 
 export const inboxCloseRequestSchema = EffectSchema.Struct({
+  id: EffectSchema.optionalKey(chosenIdSchema),
   revision: countedNumber,
   clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
   text: EffectSchema.optionalKey(
     EffectSchema.Trim.check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_MESSAGE_CHARS)),
   ),
   attachments: agentMessageRequestSchema.fields.attachments,
-});
+}).check(
+  EffectSchema.makeFilter(
+    ({ id, clientKey, text, attachments }) =>
+      id === undefined || (id === clientKey && hasWordsOrFiles(text ?? "", attachments)),
+  ),
+);
 
 export type InboxCloseRequest = typeof inboxCloseRequestSchema.Type;
 
@@ -1070,6 +1084,7 @@ export function inboxClosedMessage(item: Pick<InboxItem, "key" | "title">, note 
 }
 
 export const inboxMessageRequestSchema = EffectSchema.Struct({
+  id: EffectSchema.optionalKey(chosenIdSchema),
   text: EffectSchema.Trim.check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_MESSAGE_CHARS)),
   attachments: agentMessageRequestSchema.fields.attachments,
   clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
@@ -1078,7 +1093,9 @@ export const inboxMessageRequestSchema = EffectSchema.Struct({
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
 }).check(
   EffectSchema.makeFilter(
-    ({ text, attachments, answers }) => answers !== undefined || hasWordsOrFiles(text, attachments),
+    ({ id, text, clientKey, attachments, answers }) =>
+      (answers !== undefined || hasWordsOrFiles(text, attachments)) &&
+      (id === undefined || id === clientKey),
   ),
 );
 
@@ -1097,7 +1114,13 @@ export const inboxStartRequestSchema = EffectSchema.Struct({
   text: inboxMessageRequestSchema.fields.text,
   attachments: inboxMessageRequestSchema.fields.attachments,
   clientKey: inboxMessageRequestSchema.fields.clientKey,
-}).check(EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments)));
+  id: EffectSchema.optionalKey(chosenIdSchema),
+}).check(
+  EffectSchema.makeFilter(
+    ({ id, clientKey, text, attachments }) =>
+      hasWordsOrFiles(text, attachments) && (id === undefined || id === clientKey),
+  ),
+);
 
 export type InboxStartRequest = typeof inboxStartRequestSchema.Type;
 
@@ -1238,31 +1261,106 @@ function valueLines(values: InboxFormValues): string {
   return values.map(({ label, value }) => `- ${label}: ${fieldValueWords(value)}`).join("\n");
 }
 
-function replyWords(reply: InboxReply): string {
-  switch (reply.reply) {
-    case INBOX_REPLY.CHOSE: {
-      const choices = reply.choices ?? [];
+interface AnsweredPick {
+  readonly label: string;
+  readonly recommended: boolean;
+}
 
-      if (choices.length === 0) return `Chose ${NONE_OF_THESE.toLowerCase()}.`;
+interface AnsweredStep {
+  readonly words: string;
+  readonly ticked: boolean;
+}
 
-      return `Chose ${choices.map((choice) => `"${choice}"`).join(", ")}.`;
-    }
+export interface AnsweredAsk {
+  readonly reply: InboxReplyKind;
+  readonly picks: readonly AnsweredPick[];
+  readonly values: InboxFormValues;
+  readonly steps: readonly AnsweredStep[];
+  readonly ticked: number;
+  readonly total: number | undefined;
+}
 
+interface AnswerParts {
+  readonly reply: InboxReplyKind;
+  readonly choices?: readonly string[] | undefined;
+  readonly values?: InboxFormValues | undefined;
+  readonly steps?: readonly number[] | undefined;
+}
+
+interface AskAnswered {
+  readonly type: string;
+  readonly options?: readonly { readonly label: string }[];
+  readonly recommended?: string;
+  readonly recommendations?: readonly string[];
+  readonly steps?: readonly string[];
+}
+
+function askSteps(ask: AskAnswered | undefined): readonly string[] {
+  return ask === undefined || !("steps" in ask) ? [] : (ask.steps ?? []);
+}
+
+export function answeredAsk(ask: AskAnswered | undefined, answers: AnswerParts): AnsweredAsk {
+  const recommended = ask !== undefined && "options" in ask ? recommendedLabels(ask) : [];
+  const ticked = new Set(answers.steps ?? []);
+  const steps = askSteps(ask);
+
+  return {
+    reply: answers.reply,
+    picks: (answers.choices ?? []).map((label) => ({
+      label,
+      recommended: recommended.includes(label),
+    })),
+    values: answers.values ?? [],
+    steps: steps.map((words, at) => ({ words, ticked: ticked.has(at) })),
+    ticked: ticked.size,
+    total: steps.length === 0 ? undefined : steps.length,
+  };
+}
+
+export function threadAnswered(
+  thread: readonly InboxMessage[],
+  answers: InboxAnswers,
+): AnsweredAsk {
+  return answeredAsk(thread.find((message) => message.id === answers.ask)?.ask, answers);
+}
+
+function stepsWord(count: number): string {
+  return count === 1 ? "step" : "steps";
+}
+
+function tickedWords({ ticked, total }: AnsweredAsk): string {
+  return total === undefined
+    ? `Ticked ${ticked} ${stepsWord(ticked)}`
+    : `Ticked ${ticked} of ${total} ${stepsWord(total)}`;
+}
+
+export function answerWords(answered: AnsweredAsk): string {
+  switch (answered.reply) {
+    case INBOX_REPLY.CHOSE:
+      return answered.picks.length === 0
+        ? `Chose ${NONE_OF_THESE.toLowerCase()}`
+        : `Chose ${answered.picks.map((pick) => `"${pick.label}"`).join(", ")}`;
     case INBOX_REPLY.APPROVED:
-      return "Approved.";
+      return "Approved";
     case INBOX_REPLY.DECLINED:
-      return "Declined.";
+      return "Declined";
     case INBOX_REPLY.ANSWERED:
-      return "Answered in their own words.";
+      return answered.ticked === 0 ? "Answered in their own words" : tickedWords(answered);
     case INBOX_REPLY.DONE:
-      return "Done.";
+      return "Done";
     case INBOX_REPLY.NOT_DONE:
-      return "Not done.";
+      return "Couldn't do it";
     case INBOX_REPLY.SUBMITTED:
-      return "Filled in the form.";
+      return "Filled in the form";
     case INBOX_REPLY.ACKNOWLEDGED:
-      return "Acknowledged.";
+      return "Acknowledged";
   }
+}
+
+export function answerCopyWords(answered: AnsweredAsk, note: string): string {
+  return [`${answerWords(answered)}.`, valueLines(answered.values), note.trim()]
+    .filter((part) => part !== "")
+    .join("\n\n");
 }
 
 type AnswerFiles = readonly (AgentAttachment | InboxAnswerFile)[];
@@ -1280,14 +1378,13 @@ export interface InboxTodoTicks {
   readonly ticked: readonly number[];
 }
 
-function answerHeadWords(reply: InboxReply, todo: InboxTodoTicks | undefined): string {
-  if (reply.reply !== INBOX_REPLY.ANSWERED || todo === undefined || todo.ticked.length === 0) {
-    return replyWords(reply);
-  }
-
-  const total = todo.steps.length;
-
-  return `Ticked ${todo.ticked.length} of ${total} ${total === 1 ? "step" : "steps"}.`;
+function replyAnswered(reply: InboxReply, todo: InboxTodoTicks | undefined): AnsweredAsk {
+  return answeredAsk(todo === undefined ? undefined : { type: INBOX_ASK.DO, steps: todo.steps }, {
+    reply: reply.reply,
+    choices: reply.choices,
+    values: reply.values,
+    steps: todo?.ticked,
+  });
 }
 
 function checklistLines(todo: InboxTodoTicks | undefined): string {
@@ -1312,18 +1409,44 @@ export function inboxTodoTicks(
   return steps.length === 0 ? undefined : { steps, ticked: answers.steps ?? [] };
 }
 
+function answerLines(header: string, reply: InboxReply, todo: InboxTodoTicks | undefined): string {
+  const checklist = checklistLines(todo);
+  const values = reply.values === undefined ? "" : valueLines(reply.values);
+  const note = reply.note?.trim() ?? "";
+
+  return [header, checklist, values, note].filter((part) => part !== "").join("\n\n");
+}
+
 export function inboxAnswerMessage(
   item: Pick<InboxItem, "key" | "title">,
   reply: InboxReply,
   todo?: InboxTodoTicks,
 ): string {
   const title = item.title.replace(/\s+/gu, " ").trim();
-  const header = `${INBOX_ANSWER_LEAD} on "${title}" (key ${item.key}): ${answerHeadWords(reply, todo)}`;
-  const checklist = checklistLines(todo);
-  const values = reply.values === undefined ? "" : valueLines(reply.values);
-  const note = reply.note?.trim() ?? "";
+  const header = `${INBOX_ANSWER_LEAD} on "${title}" (key ${item.key}): ${answerWords(replyAnswered(reply, todo))}.`;
 
-  return [header, checklist, values, note].filter((part) => part !== "").join("\n\n");
+  return answerLines(header, reply, todo);
+}
+
+export function chatAnswerMessage(
+  item: Pick<InboxItem, "title">,
+  reply: InboxReply,
+  todo?: InboxTodoTicks,
+): string {
+  const title = item.title.replace(/\s+/gu, " ").trim();
+
+  return answerLines(
+    `Answering your ask "${title}": ${answerWords(replyAnswered(reply, todo))}.`,
+    reply,
+    todo,
+  );
+}
+
+export function chatClosedMessage(item: Pick<InboxItem, "title">, note: string): string {
+  const title = item.title.replace(/\s+/gu, " ").trim();
+  const header = `Resolved your ask "${title}" without an answer.`;
+
+  return note.trim() === "" ? header : `${header}\n\n${note.trim()}`;
 }
 
 function fieldTakes(field: InboxField, value: InboxFieldValue): boolean {

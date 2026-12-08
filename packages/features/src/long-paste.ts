@@ -31,7 +31,7 @@ function opensPair(words: string, at: number): boolean {
   return unit >= HIGH_SURROGATE.FIRST && unit <= HIGH_SURROGATE.LAST;
 }
 
-export function pastedName(used: Iterable<string>): string {
+function pastedName(used: Iterable<string>): string {
   let highest = 0;
 
   for (const name of used) {

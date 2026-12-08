@@ -40,12 +40,15 @@ function placeIn(
   anchor: Box,
   room: Box,
   side: PopoverSide,
+  least: number | undefined,
 ): FloatPlace {
   const size = { width: drawn.offsetWidth, height: drawn.offsetHeight };
-  const place = popoverPlace({ anchor, room, ...size, align: POPOVER_ALIGN.START, side });
+  const place = popoverPlace({ anchor, room, ...size, align: POPOVER_ALIGN.START, side, least });
   const own = frame.getBoundingClientRect();
   const margin = getComputedStyle(drawn);
-  const edge = place.side === POPOVER_SIDE.ABOVE ? anchor.top : anchor.bottom;
+
+  const edge =
+    place.side === POPOVER_SIDE.ABOVE ? anchor.top + place.shift : anchor.bottom - place.shift;
 
   return {
     side: place.side,
@@ -72,6 +75,7 @@ export function RectFloat({
   anchor,
   side = POPOVER_SIDE.ABOVE,
   width,
+  least,
   onPressAway,
   holds,
   onExited,
@@ -81,6 +85,7 @@ export function RectFloat({
   anchor: () => Box | undefined;
   side?: PopoverSide | undefined;
   width?: PopoverWidth | undefined;
+  least?: number | undefined;
   onExited?: (() => void) | undefined;
   children: React.ReactNode;
 }): React.JSX.Element | null {
@@ -107,7 +112,8 @@ export function RectFloat({
     const box = anchor();
 
     if (element === null || !(frame instanceof HTMLElement) || box === undefined) return;
-    const next = placeIn(element, frame, box, cutTo(visibleViewport(), clipsAround(element)), side);
+    const room = cutTo(visibleViewport(), clipsAround(element));
+    const next = placeIn(element, frame, box, room, side, least);
     setPlace((was) => (samePlace(was, next) ? was : next));
   };
 

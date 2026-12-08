@@ -1,3 +1,4 @@
+import { repositoryParts } from "@repo/wire";
 import { type ComputerApps, computerAppNamed } from "./agent-parts.js";
 import { fileName } from "./code-ref-words.js";
 import {
@@ -10,10 +11,11 @@ import {
 import { descriptionSections } from "./description-sections.js";
 import type { MachineAllowedAppsAnswer } from "./host-wire.js";
 import { INTEGRATION_PROVIDER, type IntegrationProvider } from "./integration-wire.js";
-import { LINK_DESTINATION, linkOf, linkTarget } from "./link-grammar.js";
+import { GITHUB_ORIGIN, LINK_DESTINATION, linkOf, linkTarget } from "./link-grammar.js";
 import { machineName, THIS_MAC, type ThisMac } from "./machine-name.js";
 import { MENTION_BROWSE, MENTION_FROM, narrowingQuery, typedMentionKind } from "./mention-kind.js";
 import {
+  decodeMention,
   encodeMention,
   isMentionableTool,
   MENTION_KIND,
@@ -28,7 +30,7 @@ import { sinceText } from "./time-format.js";
 import { MCP_SERVER_LABEL, noMatchWords, showMoreWords, TERM } from "./words.js";
 import { namesTaskKey } from "./workspace-key.js";
 
-export const MENTION_OFFER_GROUP = {
+const MENTION_OFFER_GROUP = {
   SUGGESTED: "Suggested",
   DATES: "Dates",
   AGENTS: "Agents",
@@ -166,7 +168,7 @@ export interface MentionCandidate {
   readonly written?: string | undefined;
 }
 
-export type MentionNarrow =
+type MentionNarrow =
   | { readonly from: MentionOfferFrom }
   | {
       readonly from: typeof MENTION_FROM.SERVER;
@@ -243,7 +245,7 @@ export type MentionServer =
     }
   | { readonly provider?: undefined; readonly connection: string; readonly name: string };
 
-export interface MentionWalked {
+interface MentionWalked {
   readonly path: string;
   readonly entry: string;
 }
@@ -419,27 +421,100 @@ export interface RepositoryPath {
 export function pathCandidates(
   paths: readonly RepositoryPath[],
   place: MentionPlace,
+  within?: string,
 ): readonly MentionCandidate[] {
   if (place.repository === null) return [];
 
   return paths.map(({ path, folder }): MentionCandidate => {
     const name = fileName(path);
+    const shown = within === undefined ? path : `${within}/${path}`;
 
     const mention: Mention = folder
       ? { kind: MENTION_KIND.FOLDER, path }
       : { kind: MENTION_KIND.FILE, path };
 
     return {
-      id: path,
+      id: shown,
       kind: folder ? MENTION_OFFER_KIND.FOLDER : MENTION_OFFER_KIND.FILE,
       name: folder ? `${name}/` : name,
-      detail: path.slice(0, -name.length - 1) || undefined,
-      terms: [path],
-      walk: folder ? narrowingQuery(MENTION_FROM.FILES, `${path}/`) : undefined,
+      detail: shown.slice(0, -name.length - 1) || undefined,
+      terms: [shown],
+      walk: folder ? narrowingQuery(MENTION_FROM.FILES, `${shown}/`) : undefined,
       target: encodeMention(mention, place),
       mention,
     };
   });
+}
+
+export interface RepositoryPaths {
+  readonly repository: string;
+  readonly paths: readonly RepositoryPath[];
+}
+
+function repositoryFolder(
+  id: string,
+  address: string,
+  name: string,
+  detail?: string,
+): MentionCandidate {
+  const target = `${GITHUB_ORIGIN}/${address}`;
+
+  return {
+    id,
+    kind: MENTION_OFFER_KIND.FOLDER,
+    name: `${name}/`,
+    detail,
+    terms: [id],
+    walk: narrowingQuery(MENTION_FROM.FILES, `${id}/`),
+    target,
+    mention: decodeMention(target, null),
+  };
+}
+
+function ownerFolder(owner: string): MentionCandidate {
+  return { ...repositoryFolder(owner, owner, owner), target: "", mention: undefined };
+}
+
+function rootFolders(
+  repositories: readonly RepositoryPaths[],
+  qualified: boolean,
+): readonly MentionCandidate[] {
+  const folders = repositories.map(({ repository }) => {
+    const { owner, repo } = repositoryParts(repository);
+
+    return qualified
+      ? repositoryFolder(repository, repository, repo, owner)
+      : repositoryFolder(repo, repository, repo);
+  });
+
+  if (!qualified) return folders;
+  const owners = new Set(repositories.map(({ repository }) => repositoryParts(repository).owner));
+
+  return [...[...owners].map(ownerFolder), ...folders];
+}
+
+export function repositoriesPathCandidates(
+  repositories: readonly RepositoryPaths[],
+  workspace: string,
+): readonly MentionCandidate[] {
+  const [only] = repositories;
+
+  if (repositories.length === 1 && only !== undefined) {
+    return pathCandidates(only.paths, { workspace, repository: only.repository });
+  }
+
+  const names = repositories.map(({ repository }) => repositoryParts(repository).repo);
+  const qualified = new Set(names).size < names.length;
+
+  const files = repositories.flatMap(({ repository, paths }) =>
+    pathCandidates(
+      paths,
+      { workspace, repository },
+      qualified ? repository : repositoryParts(repository).repo,
+    ),
+  );
+
+  return [...rootFolders(repositories, qualified), ...files];
 }
 
 interface PathsFound<Row> {
@@ -1067,7 +1142,12 @@ function fileRows<Row extends MentionCandidate>(
     folder === undefined
       ? []
       : paths.rows
-          .filter((row) => row.kind === MENTION_OFFER_KIND.FOLDER && row.id === folder)
+          .filter(
+            (row) =>
+              row.kind === MENTION_OFFER_KIND.FOLDER &&
+              row.id === folder &&
+              row.mention !== undefined,
+          )
           .map((row) => ({ ...row, walk: undefined }));
 
   return [...itself, ...entries].slice(0, PER_KIND);

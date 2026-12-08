@@ -43,7 +43,7 @@ type UseRemindResult = {
   readonly sheet: ReactNode;
 };
 
-export type ChatThreadReminder = {
+type ChatThreadReminder = {
   readonly agentId: string;
   readonly rootId: string;
   readonly remindAt: number | undefined;

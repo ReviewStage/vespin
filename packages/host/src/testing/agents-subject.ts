@@ -287,7 +287,7 @@ function fakeService() {
       "owner",
       "followers",
     ]),
-    managerChat: polledLive<ChatPart, { readonly failure: string; readonly cause: FailureFacts }>(
+    managerChat: polledLive<ChatPart, { readonly failure: string; readonly cause?: FailureFacts }>(
       CHAT_PARTS,
       noAsks,
     ),
@@ -727,6 +727,12 @@ function fakeService() {
 
         return { messages: SAID.messages, before: "3" };
       }),
+    chatPin: (agentId, messageId, request) =>
+      Effect.sync(() => {
+        asked.push(`chatPin:${agentId}:${messageId}:${request.pinned}`);
+
+        return { changed: true };
+      }),
     chatReact: (agentId, messageId, request) =>
       Effect.sync(() => {
         asked.push(`chatReact:${agentId}:${messageId}:${request.kind}:${request.reacted}`);
@@ -883,6 +889,12 @@ function fakeService() {
         );
 
         return { thread, remindAt: until };
+      }),
+    doneThread: (agentId, thread, done) =>
+      Effect.sync(() => {
+        asked.push(`doneThread:${agentId}:${thread}:${done}`);
+
+        return { thread, doneThrough: done ? 0 : null };
       }),
     agent: (agentId) =>
       Effect.andThen(
@@ -1373,7 +1385,7 @@ const TRANSCRIPT_PARTS = [
 
 const SCOPE_PARTS = ["items", "messages", "files"] as const;
 const ACCOUNT_PARTS = ["items", "taskless", "tasks", "automations", "failedRuns"] as const;
-export const ITEMS_PARTS = ["stamps", "items", "messages", "files"] as const;
+const ITEMS_PARTS = ["stamps", "items", "messages", "files"] as const;
 
 const ITEMS_PAGED_AT = "50";
 const MEMORIES_PARTS = ["memories"] as const;
@@ -1481,7 +1493,7 @@ function bySyncId(
 
 const UNANSWERED_CALL = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-export interface OlderPage {
+interface OlderPage {
   readonly stamps: readonly unknown[];
   readonly items: readonly unknown[];
   readonly tasks?: readonly unknown[];
@@ -1572,7 +1584,7 @@ export function subject(
     tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
-    inboxKeeping?: InboxKeeping;
+    inboxKeeping?: () => InboxKeeping;
     drawsGaps?: boolean;
     keptWords?: KeptWords;
     keptModels?: KeptModels;
@@ -1709,7 +1721,7 @@ export function subject(
       focus,
       acts,
       client: service.client,
-      queueable: composer.queueable,
+      queueable: composer.queueable(),
       refused: composer.refused,
       transcripts,
       held: (transcript?: { readonly agentId: string; readonly callId?: string }) =>

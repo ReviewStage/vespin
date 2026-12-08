@@ -11,6 +11,7 @@ import {
 } from "@repo/settings/settings-views";
 import { DisplayIcon, KeyboardIcon, LaptopIcon, PlugIcon, ProductMark } from "@repo/ui";
 import {
+  ChartColumnIcon,
   CloudCogIcon,
   CreditCardIcon,
   FlaskConicalIcon,
@@ -29,6 +30,7 @@ const SETTINGS_PAGE_ICON = {
   [SETTINGS_VIEW.ACCOUNT]: <GLYPH.PERSON />,
   [SETTINGS_VIEW.PREFERENCES]: <SlidersHorizontalIcon />,
   [SETTINGS_VIEW.WORKSPACE]: <GLYPH.PEOPLE />,
+  [SETTINGS_VIEW.USAGE]: <ChartColumnIcon />,
   [SETTINGS_VIEW.BILLING]: <CreditCardIcon />,
   [SETTINGS_VIEW.ENVIRONMENT]: <CloudCogIcon />,
   [SETTINGS_VIEW.AGENTS]: <GLYPH.AGENT />,

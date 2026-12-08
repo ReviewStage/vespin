@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/client";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import type { FailureFacts } from "@repo/features/failure-facts";
+import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import {
   FAILURE_CONDITION,
   FAILURE_KIND,
@@ -100,6 +100,14 @@ function namesRefusal(cause: unknown): boolean {
   return Predicate.isString(cause.failure) && !UNANSWERED_FAILURES.has(cause.failure);
 }
 
+function refusedAsGone(cause: unknown): boolean {
+  return (
+    Predicate.isTagged(cause, FAILURE_FACT.HOSTED_REFUSED) &&
+    Predicate.hasProperty(cause, "refusal") &&
+    cause.refusal === AGENT_CALL_FAILURE.NOT_FOUND
+  );
+}
+
 function kindOf(failure: ShownFailure): FailureKind {
   const { cause } = failure;
   const answered = Predicate.hasProperty(cause, "status") && REFUSED_ANSWERS.has(cause.status);
@@ -108,7 +116,13 @@ function kindOf(failure: ShownFailure): FailureKind {
     return kindOf({ ...failure, cause: cause.cause });
   }
 
-  if (failure.refused === true || answered || namesRefusal(cause) || carriesRefusal(cause)) {
+  if (
+    failure.refused === true ||
+    answered ||
+    namesRefusal(cause) ||
+    refusedAsGone(cause) ||
+    carriesRefusal(cause)
+  ) {
     return FAILURE_KIND.REFUSED;
   }
 

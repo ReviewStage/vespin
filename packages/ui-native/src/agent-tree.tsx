@@ -1,7 +1,14 @@
 import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
 import { type ComponentProps, Fragment, type ReactElement } from "react";
 import type { Glyph } from "./glyph.js";
-import { type FoldWords, type LongPressGroup, RowDisclosure, type RowFold } from "./list-row.js";
+import {
+  type FoldWords,
+  type LongPressGroup,
+  ROW_HEAD_LOOK,
+  RowDisclosure,
+  type RowFold,
+  TaskRowLookContext,
+} from "./list-row.js";
 import { ListSection, PartedSections, RowForEach, SECTION_LOOK } from "./row-list.js";
 import { LEAD_COLUMN } from "./tokens/space.js";
 
@@ -42,7 +49,12 @@ function AgentTreeRows<Agent>({
   const fold = { open: top.open, onToggle: () => top.onOpenChange(!top.open) };
 
   return (
-    <RowDisclosure open={top.open} onOpenChange={top.onOpenChange} label={row(top.agent, fold)}>
+    <RowDisclosure
+      open={top.open}
+      onOpenChange={top.onOpenChange}
+      label={row(top.agent, fold)}
+      sidebarVertical={ROW_HEAD_LOOK.AGENTS.sidebarVertical}
+    >
       {top.nested.map((agent) => (
         <Fragment key={keyOf(agent)}>{row(agent, undefined)}</Fragment>
       ))}
@@ -60,33 +72,35 @@ export function AgentTree<Agent>({
   readonly row: AgentRowDraw<Agent>;
 }) {
   return (
-    <PartedSections>
-      {groups.map((group) => {
-        const count = group.tops.length;
-        const headed = group.title !== undefined;
+    <TaskRowLookContext value={ROW_HEAD_LOOK.AGENTS}>
+      <PartedSections>
+        {groups.map((group) => {
+          const count = group.tops.length;
+          const headed = group.title !== undefined;
 
-        return (
-          <ListSection
-            key={group.key}
-            title={group.title}
-            glyph={group.glyph}
-            glyphColor={group.glyphColor}
-            emoji={group.emoji}
-            leadColumn={LEAD_COLUMN.TASK}
-            look={SECTION_LOOK.GROUP}
-            count={headed ? count : undefined}
-            foldable={headed && count > 0}
-            folded={group.folded}
-            onFold={group.onFold}
-            add={group.add}
-            menu={group.menu}
-          >
-            <RowForEach data={group.tops} keyOf={(top) => keyOf(top.agent)}>
-              {(top) => <AgentTreeRows top={top} keyOf={keyOf} row={row} />}
-            </RowForEach>
-          </ListSection>
-        );
-      })}
-    </PartedSections>
+          return (
+            <ListSection
+              key={group.key}
+              title={group.title}
+              glyph={group.glyph}
+              glyphColor={group.glyphColor}
+              emoji={group.emoji}
+              leadColumn={LEAD_COLUMN.TASK}
+              look={SECTION_LOOK.HOME}
+              count={headed ? count : undefined}
+              foldable={headed && count > 0}
+              folded={group.folded}
+              onFold={group.onFold}
+              add={group.add}
+              menu={group.menu}
+            >
+              <RowForEach data={group.tops} keyOf={(top) => keyOf(top.agent)}>
+                {(top) => <AgentTreeRows top={top} keyOf={keyOf} row={row} />}
+              </RowForEach>
+            </ListSection>
+          );
+        })}
+      </PartedSections>
+    </TaskRowLookContext>
   );
 }

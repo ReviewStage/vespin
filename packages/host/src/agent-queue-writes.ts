@@ -1,5 +1,9 @@
 import { bootHolds } from "@repo/features/agent-boot";
-import type { AgentQueue, QueuedMessage } from "@repo/features/agent-queue-wire";
+import {
+  type AgentQueue,
+  type QueuedMessage,
+  queueReordered,
+} from "@repo/features/agent-queue-wire";
 import {
   AGENT_CALL_FAILURE,
   type AgentAgentAnswer,
@@ -67,6 +71,8 @@ interface OutboxChange {
 }
 
 const NO_QUEUE: AgentQueue = { messages: [], revision: -1 };
+
+const NO_PAGE: AppTranscript = { messages: [], pages: 0 };
 
 const AGENT_OUTBOX: RowKind<OutboxRow, OutboxChange> = {
   key: (row) => row.agentId,
@@ -212,19 +218,11 @@ function drawnChange({ change, pictures, queuedBy }: QueueWrite, sentAt: number)
         ...queue,
         messages: queue.messages.filter((message) => !names(message, change.messageId)),
       }));
-    case QUEUE_CHANGE.REORDER: {
-      const at = new Map(change.order.map((id, index) => [id, index]));
-
-      const placed = (message: QueuedMessage) =>
-        at.get(message.id) ??
-        (message.sendKey === undefined ? undefined : at.get(message.sendKey)) ??
-        change.order.length;
-
+    case QUEUE_CHANGE.REORDER:
       return queueChanged((queue) => ({
         ...queue,
-        messages: queue.messages.toSorted((one, other) => placed(one) - placed(other)),
+        messages: queueReordered(queue.messages, change.order),
       }));
-    }
 
     case QUEUE_CHANGE.RESUME:
       return queueChanged(({ paused: _paused, ...queue }) => queue);
@@ -545,9 +543,14 @@ export function agentQueues(
           const redraw = Effect.sync(() => {
             const rows = answers.rows();
 
-            if (rows !== undefined) {
-              answers.redrawn(laid(rows, outboxes.row(agentId), refusedOf(agentId), accountId()));
-            }
+            const drawn = laid(
+              rows ?? NO_PAGE,
+              outboxes.row(agentId),
+              refusedOf(agentId),
+              accountId(),
+            );
+
+            if (rows !== undefined || drawn.sending !== undefined) answers.redrawn(drawn);
           });
 
           const outboxes = yield* pool.stand(AGENT_OUTBOX, {

@@ -2,7 +2,7 @@ import { Config, Context, Data, Effect, Layer, Option, type Redacted } from "eff
 import { text } from "../core.js";
 import { presentSecret } from "../environment.js";
 
-export const SLACK_APP_ENVIRONMENT = {
+const SLACK_APP_ENVIRONMENT = {
   CLIENT_ID: "SLACK_APP_CLIENT_ID",
   CLIENT_SECRET: "SLACK_APP_CLIENT_SECRET",
   SIGNING_SECRET: "SLACK_APP_SIGNING_SECRET",

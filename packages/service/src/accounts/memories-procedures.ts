@@ -47,6 +47,8 @@ function saveAnswer(answer: WorkspaceMemorySaveAnswer) {
       return Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
     case WORKSPACE_MEMORY_SAVE.CREDENTIAL:
       return Effect.fail(HOSTED_REFUSAL.MEMORY_CREDENTIAL);
+    case WORKSPACE_MEMORY_SAVE.ID_TAKEN:
+      return Effect.fail(HOSTED_REFUSAL.ID_TAKEN);
     case WORKSPACE_MEMORY_SAVE.SAVED:
       return Effect.succeed({ outcome: answer.outcome, memory: answer.memory });
   }
@@ -86,7 +88,7 @@ export function memoriesProcedures(seams: MemoriesProcedureSeams) {
     }),
 
     saveMemory: signedIn.saveMemory.effect(function* ({ context, input }) {
-      const { workspaceId, text, replaces, managerId } = input;
+      const { id, workspaceId, text, replaces, managerId } = input;
 
       return yield* saveAnswer(
         yield* hostedStoreOrUnavailable(
@@ -97,6 +99,7 @@ export function memoriesProcedures(seams: MemoriesProcedureSeams) {
             replaces,
             undefined,
             scopeOf(managerId),
+            id,
           ),
         ),
       );

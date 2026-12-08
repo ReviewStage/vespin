@@ -633,7 +633,6 @@
   --spacing-actor-badge-glyph: 8px;
   --spacing-actor-overlap: 5px;
   --spacing-sidebar-row-age: 3.5ch;
-  --spacing-sidebar-row-repository: 7em;
   --spacing-sidebar-slot-start: calc(
     var(--ui-row-inset) +
     var(--ui-control-icon) +
@@ -839,6 +838,7 @@
   --spacing-description-changed-note: 22px;
   --color-description-changed: color-mix(in srgb, var(--accent) 9%, transparent);
   --color-message-open: color-mix(in srgb, var(--ui-color-accent) 14%, transparent);
+  --color-message-pinned: var(--ui-color-attention-wash);
   --spacing-content-inset: var(--content-inset);
   --spacing-bubble: 85%;
   --spacing-chat-bubble: 75%;
@@ -869,6 +869,11 @@
   --spacing-image-diff-side: 200px;
   --spacing-snippet-pending: calc(var(--snippet-rows) * var(--snippet-row));
   --spacing-picture-held: var(--picture-held-height);
+  --spacing-picture-box: min(
+    var(--picture-box-width),
+    calc(var(--spacing-picture-most) * var(--picture-box-ratio))
+  );
+  --aspect-picture-box: var(--picture-box-ratio);
   --color-status-letter: color-mix(in srgb, currentcolor 14%, transparent);
   --color-voice-app: var(--voice-app);
   --spacing-pull-request-page: max(

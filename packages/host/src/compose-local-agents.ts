@@ -63,7 +63,12 @@ import * as FileSystem from "effect/FileSystem";
 import type * as HttpClient from "effect/http/HttpClient";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import type { Composer } from "./composer.js";
-import { Environment, LocalAgentPlatform, Reporter } from "./effect/seams.js";
+import {
+  Environment,
+  LocalAgentClisUnavailable,
+  LocalAgentPlatform,
+  Reporter,
+} from "./effect/seams.js";
 import type { HostKernel } from "./host-kernel.js";
 import { agentOnBox } from "./local-agent-box.js";
 import { LAUNCH_NOTE, notedFirstLines, sessionResumed } from "./local-agent-first-lines.js";
@@ -90,6 +95,10 @@ const RETRY_AFTER = {
 const RETRY = cappedExponential(RETRY_AFTER.FIRST, RETRY_AFTER.LONGEST);
 
 const SETUP_RETRY = Duration.minutes(1);
+
+const SETUP_DEADLINE = Duration.minutes(45);
+
+const SETUP_OVERDUE = `Setting up the agents' tools didn't finish in ${Duration.toMinutes(SETUP_DEADLINE)} minutes`;
 
 const BEAT_EVERY = Duration.millis(DEVICE_BEAT.EVERY_MS);
 
@@ -344,7 +353,14 @@ export function composeLocalAgents(
                 Effect.asVoid,
               );
 
-              return yield* Effect.result(platform.clis.ready(preparing));
+              return yield* Effect.result(
+                platform.clis.ready(preparing).pipe(
+                  Effect.timeoutOrElse({
+                    duration: SETUP_DEADLINE,
+                    orElse: () => new LocalAgentClisUnavailable({ detail: SETUP_OVERDUE }),
+                  }),
+                ),
+              );
             }),
           );
 

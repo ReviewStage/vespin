@@ -8,6 +8,7 @@ import {
 import { listTaskFollowers } from "@repo/database/models/task-follower-store";
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
 import { turnAsker } from "@repo/database/models/turn-asker";
+import { readAccountNames } from "@repo/database/models/workspace-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { DEVICE_PLATFORM, type DevicePlatform } from "@repo/features/device-agent-wire";
 import {
@@ -30,11 +31,15 @@ export const MACHINE_ROUTE = {
   REFUSED: "refused",
 } as const;
 
+export type MachinePerson = { readonly userId: string; readonly name: string };
+
 export type RoutedMachine = {
   readonly id: string;
   readonly name: string;
-  readonly owner: { readonly userId: string; readonly name: string };
+  readonly owner: MachinePerson;
 };
+
+export type MacConnectNeed = { readonly owner: MachinePerson };
 
 export type MachineRoute =
   | { readonly kind: typeof MACHINE_ROUTE.MACHINE; readonly machine: RoutedMachine }
@@ -45,6 +50,7 @@ export type MachineRoute =
       readonly why: MachineUnreached;
       readonly others: readonly RoutedMachine[];
       readonly machine?: RoutedMachine;
+      readonly owner?: MachinePerson;
     };
 
 interface Candidate extends CommandMachine {
@@ -155,7 +161,7 @@ function refusal(
   why: { readonly code: MachineUnreached; readonly words: string },
   reachable: readonly CommandMachine[],
   refused?: CommandMachine,
-): MachineRoute {
+): Extract<MachineRoute, { readonly kind: typeof MACHINE_ROUTE.REFUSED }> {
   const rest = othersThan(reachable, refused);
 
   return {
@@ -238,6 +244,44 @@ function unknownMachineWords(machine: string, matched: number): string {
   return `Not run: ${why}. Leave \`machine\` out to send it where your calls go by default.`;
 }
 
+function noMacWords(owner: MachinePerson): string {
+  return `Not run: ${macConnectWords(owner)} Carry on with what you can do without it, and try again once they say it's connected.`;
+}
+
+function needOf(
+  routing: MachineRouting,
+  candidates: readonly Candidate[],
+  accountListening: (userId: string) => TaskStoreEffect<boolean>,
+): TaskStoreEffect<Option.Option<MacConnectNeed>> {
+  return Effect.gen(function* () {
+    const { userId } = routing;
+
+    const hasMac = candidates.some(
+      (machine) => machine.userId === userId && machine.platform === DEVICE_PLATFORM.DARWIN,
+    );
+
+    if (hasMac || (yield* accountListening(userId))) return Option.none();
+    const name = (yield* readAccountNames([userId])).get(userId);
+
+    return name === undefined ? Option.none() : Option.some({ owner: { userId, name } });
+  });
+}
+
+export function macConnectWords(owner: MachinePerson): string {
+  return `${owner.name} has no Mac connected to ${PRODUCT_NAME}. This conversation now shows them a card to get the Mac app, so don't explain how to install it.`;
+}
+
+export function macConnectNeedOf(
+  target: ConversationTarget,
+  accountListening: (userId: string) => TaskStoreEffect<boolean>,
+): TaskStoreEffect<Option.Option<MacConnectNeed>> {
+  return Effect.gen(function* () {
+    const routing = yield* machineRoutingOf(target);
+
+    return yield* needOf(routing, yield* candidatesOf(routing), accountListening);
+  });
+}
+
 export interface RouteAsk {
   readonly kind: MachineCommandKind;
   readonly machine?: string | undefined;
@@ -252,6 +296,7 @@ export function routeOf(
   return Effect.gen(function* () {
     const routing = yield* machineRoutingOf(target);
     const candidates = yield* candidatesOf(routing);
+    const ownerListening = yield* Effect.cached(accountListening(routing.userId));
     const whyNotHere = (machine: Candidate) => whyNot(machine, kind);
     const reachable = candidates.filter((machine) => whyNotHere(machine) === undefined);
 
@@ -324,7 +369,7 @@ export function routeOf(
       (machine) => machine.userId === routing.userId && machine.online,
     );
 
-    if (!ownersOnline && (yield* accountListening(routing.userId))) {
+    if (!ownersOnline && (yield* ownerListening)) {
       return { kind: MACHINE_ROUTE.ACCOUNT, userId: routing.userId };
     }
 
@@ -336,6 +381,15 @@ export function routeOf(
       const words = noCommandsWords(owners.map((machine) => machine.name));
 
       return refusal({ code: MACHINE_UNREACHED.NO_COMMANDS, words }, reachable);
+    }
+
+    const need = yield* needOf(routing, candidates, () => ownerListening);
+
+    if (Option.isSome(need)) {
+      const { owner } = need.value;
+      const words = noMacWords(owner);
+
+      return { ...refusal({ code: MACHINE_UNREACHED.NO_MAC, words }, reachable), owner };
     }
 
     return refusal({ code: MACHINE_UNREACHED.NO_MACHINE, words: noMachine }, reachable);

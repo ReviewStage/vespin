@@ -840,10 +840,6 @@ export function useDraftsOwner(
   }, []);
 }
 
-function draftedPlans(drafts: readonly KeptDraft[]): readonly (string | null)[] {
-  return drafts.flatMap(({ place }) => ("taskId" in place ? [place.taskId] : []));
-}
-
 function draftedAgents(drafts: readonly KeptDraft[]): readonly string[] {
   return drafts.flatMap(({ place }) => (place.kind === DRAFT_PLACE.AGENT ? [place.agentId] : []));
 }
@@ -869,7 +865,7 @@ export function useDraft(place: DraftPlace): DraftControl {
   return { draft, update: (next) => changeOwned({ place, next }) };
 }
 
-export type DraftBeside = Omit<Draft, "text">;
+type DraftBeside = Omit<Draft, "text">;
 
 export interface DraftBesideControl {
   readonly draft: DraftBeside;
@@ -1124,10 +1120,6 @@ export function useDraftWriter(): DraftWriter {
   useStoreOnLeave();
 
   return DRAFT_WRITER;
-}
-
-export function useDescriptionDrafted(taskId: string): boolean {
-  return useSelector(draftsStore, (drafts) => draftedPlans(drafts).includes(taskId));
 }
 
 export function useDraftedAgents(): readonly string[] {

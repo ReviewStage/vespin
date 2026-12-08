@@ -83,6 +83,7 @@ export const tasksContract = {
         HOSTED_API_ERROR.TASK_PARENT_CYCLE,
         HOSTED_API_ERROR.TASK_PARENT_HELD,
         HOSTED_API_ERROR.TASK_BLOCK_CYCLE,
+        HOSTED_API_ERROR.ID_TAKEN,
       ),
     )
     .meta(bodyCap(START_BODY_BYTES))
@@ -166,7 +167,7 @@ export const tasksContract = {
     .input(EffectSchema.Struct(taskParams))
     .output(EffectSchema.flip(taskDeleteAnswerSchema)),
   editDescription: declaredProcedure
-    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
+    .errors(refuses(HOSTED_API_ERROR.ALREADY_WRITTEN, HOSTED_API_ERROR.NOT_FOUND))
     .meta(bodyCap(EDIT_BODY_BYTES))
     .meta(openapi({ method: HTTP_METHOD.POST, path: DESCRIPTION, inputStructure: "detailed" }))
     .input(exactBodyInput(EffectSchema.Struct(taskParams), descriptionEditRequestSchema))
@@ -184,7 +185,7 @@ export const tasksContract = {
     .input(EffectSchema.Struct({ ...taskParams, seq: revisionSeqText }))
     .output(EffectSchema.flip(descriptionRevisionAnswerSchema)),
   restoreDescription: declaredProcedure
-    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
+    .errors(refuses(HOSTED_API_ERROR.ALREADY_WRITTEN, HOSTED_API_ERROR.NOT_FOUND))
     .meta(openapi({ method: HTTP_METHOD.POST, path: `${REVISION}/restore` }))
     .input(EffectSchema.Struct({ ...taskParams, seq: revisionSeqText }))
     .output(EffectSchema.flip(taskRestoreAnswerSchema)),

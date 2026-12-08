@@ -8,7 +8,7 @@
 # digest of what it staged, and pushes it to the project's registry, waiting until Vercel has it
 # ready, before any deploy names that tag. It builds on Vercel's own Node image: Ubuntu with Node,
 # pnpm, git, and sudo, and the `ubuntu` user the sandbox's API runs commands as. The `agent` user each harness runs as is the SDK's, made as a
-# sandbox opens (`packages/service/src/agents/machine/vercel-machine.ts`).
+# sandbox opens (`packages/service/src/agents/machine/sandbox-machine.ts`).
 #
 # The versions and paths are `@repo/agent-runner/pins`'s, whose versions
 # `tools/oxlint/vespin/guards/agent-pins.ts` holds these `ARG`s to.
@@ -45,11 +45,20 @@ COPY tmux.conf /etc/tmux.conf
 # containers runs them here as on a laptop. Its daemon is started by the `docker` below on first use
 # rather than at every launch, since no process outlives a sandbox's stop and most repositories never
 # ask for it. The default user, every Terminal shell's, joins the `docker` group here; the `agent`
-# user, made as a sandbox opens, joins it at each launch (`vercel-machine.ts`'s `readyScript`).
+# user, made as a sandbox opens, joins it at each launch (`sandbox-machine.ts`'s `readyScript`).
+# Its data root, images, build cache, containers, and volumes alike (the containerd its daemon runs
+# keeps its store beneath it), is on the agent's own drive under its state folder, which outlives
+# the sandbox: a stopped agent's sandbox is made again from this image with only that drive kept, so
+# a root on the sandbox's own disk would be pulled, built, and seeded again on every wake.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends docker.io docker-compose-v2 docker-buildx \
  && usermod -aG docker ubuntu \
  && rm -rf /var/lib/apt/lists/*
+COPY --chmod=0644 <<'EOF' /etc/docker/daemon.json
+{
+  "data-root": "/workspace/.agent/docker"
+}
+EOF
 
 # Playwright and its full Chromium beside the headless shell, so a coding agent screenshots what it
 # built, and the agent's own browser runs headful under Xvfb, where a sign-in sees an ordinary Chrome.
@@ -113,16 +122,19 @@ EOF
 # `docker` with its daemon started first where none runs, detached as root in a session of its own so
 # it outlives the command that asked, and waited on until it answers on every call, since a call
 # beside the one that started it may find it running before it answers; the CLI's plugins,
-# `compose` among them, all run through it. Note that a call naming another daemon than the local
-# socket, by `DOCKER_HOST` or `DOCKER_CONTEXT`, is left alone, and the CLI runs even where the
-# daemon never answers, because a command that asks no daemon, `--version` or `context use` among
-# them, must still work.
+# `compose` among them, all run through it. The drive's state folder is made first where a launch
+# has not yet made it, owned as a launch makes it, because the daemon would otherwise make its data
+# root's missing parents itself, root's alone, and lock the agent out of the folder. Note that a
+# call naming another daemon than the local socket, by `DOCKER_HOST` or `DOCKER_CONTEXT`, is left
+# alone, and the CLI runs even where the daemon never answers, because a command that asks no
+# daemon, `--version` or `context use` among them, must still work.
 COPY --chmod=0755 <<'EOF' /usr/local/bin/docker
 #!/usr/bin/env bash
 case "${DOCKER_HOST:-}" in "" | unix:///var/run/docker.sock | unix:///run/docker.sock) local_host=1 ;; *) local_host= ;; esac
 case "${DOCKER_CONTEXT:-}" in "" | default) local_context=1 ;; *) local_context= ;; esac
 if [ -n "$local_host" ] && [ -n "$local_context" ]; then
   if ! pgrep -x dockerd > /dev/null; then
+    [ -d /workspace/.agent ] || sudo -n install -d -o "$(stat -c %u /workspace)" -g "$(stat -c %g /workspace)" -m 0775 /workspace/.agent
     sudo -n sh -c 'setsid -f dockerd >> /var/log/dockerd.log 2>&1 < /dev/null'
   fi
   if ! timeout 30 sh -c 'until /usr/bin/docker info > /dev/null 2>&1; do sleep 0.2; done'; then

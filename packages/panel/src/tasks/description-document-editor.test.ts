@@ -351,6 +351,43 @@ test("a press while a tick is out waits its turn, and both land, the second over
   assert.equal(newestToastSays(), undefined, "nothing is said of ticks that saved");
 });
 
+test("a save the service has not answered says it waits once it has waited, and not before", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+  try {
+    let answer: (answered: TasksEditAnswer) => void = () => undefined;
+
+    const door = () =>
+      new Promise<TasksEditAnswer>((resolve) => {
+        answer = resolve;
+      });
+
+    const { container, render } = mount();
+    render(DOCUMENT_TASK, door);
+    act(() => block(container, "Goal").click());
+    act(() => open().onDraft(`${BODY}Mine.\n`));
+    act(() => vi.advanceTimersByTime(1_000));
+    await settle();
+    const says = () => container.textContent?.includes("Waiting to save") === true;
+    const early = says();
+
+    for (const _second of [1, 2, 3, 4, 5]) {
+      act(() => vi.advanceTimersByTime(1_000));
+      await settle();
+    }
+
+    const waited = says();
+    answer({ saved: true });
+    await settle();
+
+    assert.equal(early, false, "a save just sent says nothing");
+    assert.equal(waited, true);
+    assert.equal(says(), false, "the words go once the save lands");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("words handed over and not yet saved are sent when the developer leaves the description", async () => {
   const { container, sent, unmount } = mount();
   act(() => block(container, "Goal").click());

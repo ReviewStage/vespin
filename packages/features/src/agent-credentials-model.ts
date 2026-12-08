@@ -257,7 +257,7 @@ export function harnessReady(answer: ProviderKeysAnswer, provider: CredentialPro
   );
 }
 
-export function limitWords(plan: Pick<ProviderKeySummary, "limitResetsAt">, now: number): string {
+function limitWords(plan: Pick<ProviderKeySummary, "limitResetsAt">, now: number): string {
   return plan.limitResetsAt === undefined
     ? CREDENTIAL_WORDS.AT_LIMIT
     : `${CREDENTIAL_WORDS.AT_LIMIT}, ${CREDENTIAL_WORDS.BACK_AT} ${dueText(plan.limitResetsAt, now)}`;

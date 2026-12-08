@@ -8,13 +8,12 @@ import {
   SENTRY_TRIGGER_EVENT,
   TRIGGER_PROVIDER,
 } from "@repo/features/trigger-catalog";
-import { EXCESS_KEYS, type UnparsedWireValue } from "@repo/wire";
-import { readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
 import {
   boundedSummary,
   hmacVerifier,
   type NormalizedEvent,
+  readDelivery,
   TRIGGER_VERIFICATION,
   type TriggerDelivery,
   type TriggerSource,
@@ -127,13 +126,6 @@ type EventAlert = typeof EventAlertSchema.Type;
 type Issue = typeof IssueSchema.Type;
 
 type Frame = typeof FrameSchema.Type;
-
-function readDelivery<S extends Schema.ConstraintDecoder<unknown>>(
-  schema: S,
-  payload: UnparsedWireValue,
-) {
-  return readEither(schema, { excess: EXCESS_KEYS.DROP })(payload);
-}
 
 function present(value: string | number | null | undefined): string | undefined {
   if (value === null || value === undefined) return undefined;

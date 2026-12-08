@@ -5,7 +5,6 @@ import { it } from "@effect/vitest";
 import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import type { Task } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
-import { DRAFT_WORD } from "@repo/ui";
 import { agentTab } from "@repo/ui/tab-strip-model";
 import { serveEffectsOn } from "@repo/ui/testing/effect-services";
 import { Clock, Context, Effect, Schema } from "effect";
@@ -27,7 +26,6 @@ import {
 import { withQueryClient } from "./testing/copy-feedback.js";
 import { resetOutbox } from "./testing/outbox.js";
 import { installScrollIntoView } from "./testing/scroll-into-view.js";
-import { sidebarTaskRow } from "./testing/sidebar-task.js";
 import { agentsControl, taskAgentsOf, tasksControl } from "./testing/tasks-control.js";
 import { windowRouter } from "./testing/window-router.js";
 
@@ -159,15 +157,6 @@ function openWindow() {
       ),
     });
 
-    const rows = [INVITES.plan, BILLING.plan].map((summary) =>
-      sidebarTaskRow(tasks, summary, {
-        key: summary.id,
-        current: summary.id === open.plan.id,
-        now: 3,
-        onOpen: () => undefined,
-      }),
-    );
-
     await act(async () =>
       root.render(
         windowRouter().provide(
@@ -176,7 +165,6 @@ function openWindow() {
               Fragment,
               null,
               createElement(SignedIn, { account }),
-              createElement("ul", null, rows),
               createElement(DesktopTasks, {
                 looks: NO_LOOKS,
                 tasks: tasks,
@@ -189,25 +177,10 @@ function openWindow() {
     await settle();
   };
 
-  const row = (name: string) =>
-    [...container.querySelectorAll<HTMLElement>("ul > li")].find((each) =>
-      each.textContent?.includes(name),
-    ) ?? assert.fail(`the sidebar lists ${name}`);
-
   return {
     container,
     show,
     box: () => composerEditor(container).textContent,
-    rowDrafted: (name: string) =>
-      row(name).querySelector(`[role="img"][aria-label="${DRAFT_WORD}"]`) !== null,
-    tabDrafted: (label: string) => {
-      const tab =
-        [...container.querySelectorAll<HTMLElement>(".ui-tab")].find(
-          (each) => each.querySelector(".ui-tab-label")?.textContent === label,
-        ) ?? assert.fail(`the column draws ${label}'s tab`);
-
-      return tab.querySelector(`.ui-tab-end-mark [aria-label="${DRAFT_WORD}"]`) !== null;
-    },
   };
 }
 
@@ -235,7 +208,7 @@ it.effect("words not yet written reach storage at once as the window is closed",
   }),
 );
 
-test("a draft outlasts a reload of the window, words and mark alike", async () => {
+test("a draft outlasts a reload of the window", async () => {
   const before = openWindow();
   await before.show(INVITES);
   typeInComposer(before.container, "Expire invites after a week");
@@ -243,8 +216,6 @@ test("a draft outlasts a reload of the window, words and mark alike", async () =
   closeWindow();
 
   const after = openWindow();
-  await after.show(BILLING);
-  assert.equal(after.rowDrafted(INVITES.plan.name), true);
   await after.show(INVITES);
   assert.equal(after.box(), "Expire invites after a week");
 });
@@ -321,8 +292,6 @@ test("a draft is its account's: another signing in on the same Mac meets none of
 
   await app.show(INVITES, { account: SAM });
   assert.equal(app.box(), "");
-  await app.show(BILLING, { account: SAM });
-  assert.equal(app.rowDrafted(INVITES.plan.name), false);
   closeWindow();
 
   const relaunched = openWindow();
@@ -330,8 +299,6 @@ test("a draft is its account's: another signing in on the same Mac meets none of
   assert.equal(relaunched.box(), "", "nor after a relaunch");
   await relaunched.show(INVITES, { account: DEAN });
   assert.equal(relaunched.box(), "Expire invites after a week");
-  await relaunched.show(BILLING, { account: DEAN });
-  assert.equal(relaunched.rowDrafted(INVITES.plan.name), true);
 });
 
 function keptEntry(accountId: string, taskId: string, agentId: string, text: string) {

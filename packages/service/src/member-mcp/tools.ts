@@ -266,6 +266,7 @@ import {
 } from "../agents/machines-tool.js";
 import {
   type MemoryCall,
+  NEW_MEMORY,
   runListMemories,
   runRecall,
   runRemember,
@@ -2317,7 +2318,7 @@ const SetWorkspacePhotoInputSchema = Schema.Struct({
     workspacePhotoSetRequestSchema.fields.photo,
     `The photo as a base64 \`data:\` URL of a PNG, JPEG, or WebP image ` +
       `(${Object.values(WORKSPACE_PHOTO_TYPE).join(", ")}), at most ${WORKSPACE_PHOTO_BOUNDS.MAX_BYTES} bytes decoded, such as a 256-pixel ` +
-      "square; null removes it, and the member's own first workspace then shows their sign-in picture.",
+      "square; null removes it, and a personal workspace then shows its owner's sign-in picture to every member.",
   ),
 });
 
@@ -3993,11 +3994,11 @@ const MEMBER_SAVE_MEMORY_TOOL = memberMcpTool({
     "Settings › Memory lists it as the member's. Keep only what the member settled and what " +
     "will still hold next time: a decision, how the team builds, tests, or ships, or a " +
     "constraint they stated; never a guess, a remark about one member, or anything that would " +
-    "be a credential, key, token, or password, which is refused. When what the member said " +
-    `contradicts a memory ${MEMBER_MCP_TOOL.SEARCH_MEMORY} answered, pass that memory's id as ` +
-    "replaces, in the workspace it answered it in, with the corrected statement, so the old " +
-    "one is rewritten rather than kept beside it, now in the member's words, or folded into " +
-    "another memory that already holds the corrected words. A workspace holds at most " +
+    "be a credential, key, token, or password, which is refused. Call " +
+    `${MEMBER_MCP_TOOL.SEARCH_MEMORY} first: where a memory it answers says the same thing or ` +
+    "something this changes, pass its id as replaces, in the workspace it answered it in, so " +
+    "it is rewritten rather than kept beside it, now in the member's words; pass " +
+    `"${NEW_MEMORY.NEW}" only where none does. A workspace holds at most ` +
     `${MEMORY_BOUNDS.MAX_MEMORIES} memories. ${WORKSPACE_WORDS} Answers \`accepted\` with the ` +
     "outcome (kept, already_kept, corrected) and the memory, or `rejected` and why.",
   input: SaveMemoryInputSchema,

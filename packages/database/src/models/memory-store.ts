@@ -7,10 +7,10 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
 import { agentTable } from "../schemas/agent.js";
-import { organization } from "../schemas/auth.js";
 import { memory, memoryRecall } from "../schemas/memory.js";
 import { task } from "../schemas/task.js";
 import { InstantColumnSchema } from "./columns.js";
+import { lockOrganizationRow } from "./organization-store.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 export type MemoryStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -20,6 +20,7 @@ export const MEMORY_OUTCOME = {
   ALREADY_KEPT: "already_kept",
   CORRECTED: "corrected",
   NOT_FOUND: "not_found",
+  ID_TAKEN: "id_taken",
 } as const;
 
 export const MEMORY_FORGET = {
@@ -83,7 +84,8 @@ export type MemoryOutcome =
       readonly memory: StoredMemory;
       readonly evicted: readonly StoredMemory[];
     }
-  | { readonly kind: typeof MEMORY_OUTCOME.NOT_FOUND };
+  | { readonly kind: typeof MEMORY_OUTCOME.NOT_FOUND }
+  | { readonly kind: typeof MEMORY_OUTCOME.ID_TAKEN };
 
 export type MemorySourceRead = MemorySource &
   (
@@ -191,6 +193,18 @@ const deleteMemories = SqlSchema.findAll({
     ),
 });
 
+const findMemoryHoldingId = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ ...MemoryRowSchema.fields, organizationId: Schema.String }),
+  execute: (id) =>
+    Database.use((db) =>
+      db
+        .select({ ...ROW_COLUMNS, organizationId: memory.organizationId })
+        .from(memory)
+        .where(eq(memory.id, id)),
+    ),
+});
+
 const findMemory = SqlSchema.findOneOption({
   Request: MemoryKeySchema,
   Result: MemoryRowSchema,
@@ -227,21 +241,9 @@ const findManager = SqlSchema.findOneOption({
     ),
 });
 
-const lockWorkspace = SqlSchema.findOneOption({
-  Request: Schema.String,
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: (organizationId) =>
-    Database.use((db) =>
-      db
-        .select({ id: organization.id })
-        .from(organization)
-        .where(eq(organization.id, organizationId))
-        .for("update"),
-    ),
-});
-
 const insertMemory = SqlSchema.findOneOption({
   Request: Schema.Struct({
+    id: Schema.optionalKey(Schema.String),
     organizationId: Schema.String,
     ...MemoryWriterFields,
     managerId: Schema.NullOr(Schema.String),
@@ -254,6 +256,7 @@ const insertMemory = SqlSchema.findOneOption({
       db
         .insert(memory)
         .values({
+          ...(write.id === undefined ? undefined : { id: write.id }),
           organizationId: write.organizationId,
           userId: write.userId,
           agentId: write.agentId,
@@ -440,6 +443,7 @@ export function rememberMemory(
   replaces: string | undefined,
   source?: MemorySource,
   scope: MemoryKeepScope = WORKSPACE_MEMORIES,
+  id?: string,
 ): MemoryStoreEffect<MemoryOutcome> {
   const writer = {
     userId,
@@ -452,7 +456,7 @@ export function rememberMemory(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        const workspace = yield* lockWorkspace(organizationId);
+        const workspace = yield* lockOrganizationRow(organizationId);
 
         if (Option.isNone(workspace)) return { kind: MEMORY_OUTCOME.NOT_FOUND } as const;
 
@@ -460,6 +464,19 @@ export function rememberMemory(
           const manager = yield* findManager({ organizationId, managerId: key.managerId });
 
           if (Option.isNone(manager)) return { kind: MEMORY_OUTCOME.NOT_FOUND } as const;
+        }
+
+        const held = id === undefined ? Option.none() : yield* findMemoryHoldingId(id);
+
+        if (Option.isSome(held)) {
+          const own =
+            held.value.organizationId === organizationId &&
+            held.value.userId === userId &&
+            held.value.managerId === key.managerId;
+
+          return own
+            ? outcomeOf(MEMORY_OUTCOME.ALREADY_KEPT, held)
+            : ({ kind: MEMORY_OUTCOME.ID_TAKEN } as const);
         }
 
         const every = (yield* findMemories({ organizationId, scope: key })).map(storedOf);
@@ -507,6 +524,7 @@ export function rememberMemory(
         const evicted = yield* makeRoom(organizationId);
 
         const kept = yield* insertMemory({
+          ...(id === undefined ? undefined : { id }),
           organizationId,
           ...writer,
           managerId: key.managerId,
@@ -546,7 +564,7 @@ export function forgetMemory(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        if (Option.isNone(yield* lockWorkspace(organizationId))) {
+        if (Option.isNone(yield* lockOrganizationRow(organizationId))) {
           return { outcome: MEMORY_FORGET.FORGOTTEN };
         }
 

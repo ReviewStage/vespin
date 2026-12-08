@@ -1,4 +1,5 @@
 import { AGENT_CALL_FAILURE, type InboxScopeKind } from "@repo/features/agent-view";
+import { refusedFacts } from "@repo/features/failure-facts";
 import {
   inboxInOrder,
   inboxOfLiveRows,
@@ -411,7 +412,7 @@ export function holderInboxes(
       followInbox(inboxes, scope, (told) =>
         Effect.sync(() => {
           if ("failure" in told) {
-            if (told.forgets) answers.refused();
+            if (told.forgets) answers.refused(refusedFacts(told.failure, undefined));
             else answers.unanswered();
 
             return;

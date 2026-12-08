@@ -11,21 +11,24 @@ import type { AutomationsRoute } from "../automations-route.js";
 import { liveStepTitle, type NamedStep } from "../history-titles.js";
 import type { InboxRoute } from "../inbox-route.js";
 import { inboxItemsQuery, workspaceMembersQuery } from "../live-reads.js";
-import type { RouteAccess } from "../route-gates.js";
+import { type RouteAccess, useRouteAccess } from "../route-gates.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
 import type { HistoryRows } from "./history-rows.js";
-import { placeParamsOf } from "./place-params.js";
+import { type PlaceParams, placeParamsOf } from "./place-params.js";
 import {
   type PlaceThere,
   ROUTED_PLACE,
+  type RoutedPlace,
   type RouteMatchSeen,
   routedPlaceOf,
   routedStepStands,
   stepPlaceOf,
+  stepWorkspaceOf,
 } from "./routed-places.js";
 import {
+  type ManagerStep,
   type SideStep,
   STEP_WITHIN,
   type StepShown,
@@ -54,6 +57,7 @@ export interface Place {
   readonly address: string;
   readonly side?: SideStep;
   readonly task?: TaskStep | undefined;
+  readonly manager?: ManagerStep | undefined;
 }
 
 type TaskPlace = Place & { readonly task: TaskStep };
@@ -151,14 +155,14 @@ export function samePage(one: Place, other: Place): boolean {
 }
 
 function shownOf(place: Place): StepShown {
-  return place.task ?? { side: place.side };
+  return place.task ?? { side: place.side, manager: place.manager };
 }
 
 export function sameStep(one: Place | undefined, other: Place): boolean {
   return one !== undefined && samePage(one, other) && sameStepShown(shownOf(one), shownOf(other));
 }
 
-export function sameScreen(one: Place, other: Place): boolean {
+function sameScreen(one: Place, other: Place): boolean {
   return samePage(one, other) && stoodAlike(shownOf(one), shownOf(other));
 }
 
@@ -307,8 +311,14 @@ export interface HistoryPage {
   readonly of: string | undefined;
 }
 
+export interface StepRouting {
+  readonly routed: RoutedPlace | undefined;
+  readonly params: PlaceParams;
+}
+
 export interface HistoryStep {
   readonly number: number;
+  readonly place: Place;
   readonly title: StepTitle | undefined;
   readonly page: HistoryPage;
 }
@@ -344,7 +354,12 @@ function listedSteps(
     const entry = at === undefined ? undefined : steps.entries[at];
 
     if (at === undefined || entry === undefined) break;
-    listed.push({ number: entry.number, title: named(entry.place), page: pageOf(entry.place) });
+    listed.push({
+      number: entry.number,
+      place: entry.place,
+      title: named(entry.place),
+      page: pageOf(entry.place),
+    });
     from = at;
   }
 
@@ -504,6 +519,7 @@ type RouteMatches = readonly RouteMatchSeen[];
 
 export interface StepReach {
   readonly reachable: (to: Place) => boolean;
+  readonly workspaceOf: (to: Place) => string | undefined;
   readonly historyTaskOf: (matches: RouteMatches) => string | undefined;
 }
 
@@ -511,7 +527,7 @@ export function useStepReach(input: {
   readonly access: RouteAccess;
   readonly tasks: Pick<
     TasksControl,
-    "boundFor" | "listFailed" | "mainTabs" | "workspace" | "workspaces" | "agentsCarried"
+    "boundFor" | "listFailed" | "mainTabs" | "workspaces" | "agentsCarried"
   >;
   readonly rows: HistoryRows;
   readonly columnSeen: boolean;
@@ -526,8 +542,6 @@ export function useStepReach(input: {
   if (columnSeen && boundFor !== undefined) {
     knownColumns.set(boundFor, new Set(tasks.mainTabs.tabs.map(tabKey)));
   }
-
-  const listedWorkspace = tasks.workspace?.id;
 
   const historyTaskOf = (matches: RouteMatches) => {
     if (routedPlaceOf(matches, access) !== ROUTED_PLACE.VERSION_HISTORY) return undefined;
@@ -566,8 +580,6 @@ export function useStepReach(input: {
     columnStands,
     automationStands: (automationId: string) => !automations.deletedNow(automationId),
     agentOnNoTask,
-    listed: (workspace: string) =>
-      workspaceOfSlug(tasks.workspaces, workspace)?.id === listedWorkspace,
   });
 
   const reachable = (to: Place) => {
@@ -576,7 +588,33 @@ export function useStepReach(input: {
     return routedStepStands(matches, searchOf(to.address), access, thereOf(matches, to.task));
   };
 
-  return { reachable, historyTaskOf };
+  const workspaceOf = (to: Place) => {
+    const moved = to.task === undefined ? undefined : rows.task(to.task.taskId)?.workspaceId;
+
+    if (moved !== undefined) return moved;
+    const workspace = stepWorkspaceOf(matchesAt(router, to.address), access, to.task);
+
+    return workspace === undefined ? undefined : workspaceOfSlug(tasks.workspaces, workspace)?.id;
+  };
+
+  return { reachable, workspaceOf, historyTaskOf };
+}
+
+export function stepRoutingOf(
+  router: Pick<ReturnType<typeof useRouter>, "matchRoutes">,
+  access: RouteAccess,
+  place: Place,
+): StepRouting {
+  const matches = matchesAt(router, place.address);
+
+  return { routed: routedPlaceOf(matches, access), params: placeParamsOf(matches) };
+}
+
+export function useStepRouting(): (place: Place) => StepRouting {
+  const router = useRouter();
+  const access = useRouteAccess();
+
+  return (place) => stepRoutingOf(router, access, place);
 }
 
 export function useStepNames(input: {
@@ -626,7 +664,13 @@ export function useStepNames(input: {
 
   const routedNamed = (to: Place): NamedStep | undefined => {
     const matches = matchesAt(router, to.address);
-    const naming = { historyTask: historyTaskOf(matches), itemTask, taskStep: to.task };
+
+    const naming = {
+      historyTask: historyTaskOf(matches),
+      itemTask,
+      taskStep: to.task,
+      managerStep: to.manager,
+    };
 
     return stepPlaceOf(matches, access, to.task)?.named(
       placeParamsOf(matches),

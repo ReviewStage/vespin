@@ -423,7 +423,7 @@ const NO_PAGES: readonly string[] = [];
 
 const NO_CHANGES: readonly ChangesKindTab[] = [];
 
-const NO_FILES: readonly string[] = [];
+const NO_OPEN_FILES: readonly OpenFile[] = [];
 
 const NO_INBOX_THREADS: readonly InboxThreadStripTab[] = [];
 
@@ -1580,13 +1580,13 @@ export function useSidePanel(
   const { files: fileReads, pages: pagePlace } = task;
   const state = stage === undefined ? kept : (moved ?? stage);
 
-  const taskFiles = useMemo(
+  const filesHere = useMemo(
     () =>
-      place === undefined
-        ? NO_FILES
-        : state.files.flatMap((each) => (each.browsedOn === place ? [each.path] : [])),
+      place === undefined ? NO_OPEN_FILES : state.files.filter((each) => each.browsedOn === place),
     [state.files, place],
   );
+
+  const taskFiles = useMemo(() => filesHere.map((each) => each.path), [filesHere]);
 
   const pagesHere = useMemo(() => {
     const beside = state.pages.flatMap((each) =>
@@ -2067,7 +2067,7 @@ export function useSidePanel(
     lastTerminal: place === undefined ? undefined : state.lastTerminals[place],
     pullRequestViews: state.pullRequestViews,
     onPullRequestView,
-    files: state.files,
+    files: filesHere,
     tab: shownTabNow,
     width: state.width,
     opened,

@@ -6,7 +6,6 @@ import {
   unnamedStep,
 } from "@repo/features/inbox-ask-words";
 import {
-  answeredDraft,
   askNumberedPick,
   doDecision,
   EMPTY_INBOX_DRAFT,
@@ -28,8 +27,9 @@ import {
   type InboxKnownAsk,
   RECOMMENDED,
 } from "@repo/features/inbox-list-model";
-import { askHasControls } from "@repo/features/inbox-settled-asks";
+import { askHasControls, threadAnsweredAsk } from "@repo/features/inbox-settled-asks";
 import {
+  answerWords,
   INBOX_ASK,
   INBOX_BOUNDS,
   INBOX_FIELD,
@@ -40,11 +40,13 @@ import {
   type InboxField,
   type InboxForm,
   type InboxItem,
+  type InboxMessage,
   type InboxPerson,
   type InboxReadAsk,
   NONE_OF_THESE,
   optionsCarryMedia,
   recommendedLabels,
+  threadAnswered,
 } from "@repo/features/inbox-wire";
 import { FIELD_WORDS } from "@repo/features/words";
 import {
@@ -937,23 +939,40 @@ function stepsOf(ask: Extract<InboxAsk, { type: typeof INBOX_ASK.DO }>, title: s
   return title === undefined ? [] : [title];
 }
 
-export function AnsweredCard({
-  ask,
-  title,
+function AnswerWordsOf({
+  thread,
   answers,
 }: {
-  ask: InboxAsk;
-  title: string | undefined;
+  thread: readonly InboxMessage[];
   answers: InboxAnswers;
 }): React.JSX.Element | null {
-  if (!askHasControls(ask)) return null;
+  const said = threadAnswered(thread, answers);
+
+  if (said.reply === INBOX_REPLY.ANSWERED && said.ticked === 0) return null;
+
+  return <Text>{answerWords(said)}</Text>;
+}
+
+export function ThreadAnswer({
+  thread,
+  answers,
+  title,
+}: {
+  thread: readonly InboxMessage[];
+  answers: InboxAnswers | undefined;
+  title?: string | undefined;
+}): React.JSX.Element | null {
+  if (answers === undefined) return null;
+  const answered = threadAnsweredAsk(thread, answers);
+
+  if (answered === undefined) return <AnswerWordsOf thread={thread} answers={answers} />;
 
   return (
     <div
       className="inbox-ask-answered mb-tight-gap flex min-w-0 flex-col gap-block-gap"
       data-inbox-answered=""
     >
-      <HeldControls ask={ask} title={title} draft={answeredDraft(ask, answers)} />
+      <HeldControls ask={answered.ask} title={title} draft={answered.draft} />
     </div>
   );
 }

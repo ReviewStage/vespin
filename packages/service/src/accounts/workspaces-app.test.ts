@@ -8,6 +8,7 @@ import { account, invitation, member, organization, user } from "@repo/database/
 import { GITHUB_INSTALL_STATUS, HOSTED_SERVICE_PATH } from "@repo/features";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import {
+  invitationOfferAnswerSchema,
   workspaceInvitationAnswerSchema,
   workspaceInvitationsAnswerSchema,
 } from "@repo/features/workspace-invitation-wire";
@@ -68,6 +69,7 @@ import {
   type WorkspaceInvitationsProcedureSeams,
   workspaceInvitationsProcedures,
 } from "./workspace-invitations-procedures.js";
+import { WORKSPACE_LOGO_ROUTE, workspaceLogoApp } from "./workspace-logo.js";
 import { workspacesApp } from "./workspaces-app.js";
 import { workspacesProcedures } from "./workspaces-procedures.js";
 
@@ -230,6 +232,7 @@ const answered = <A>(
 
     const routes = Layer.mergeAll(
       workspacesApp({ resolveUserId: bearerUserId }),
+      workspaceLogoApp(),
       githubInstallApp({ resolveSessionUserId: session.resolveSessionUserId }),
     );
 
@@ -1769,4 +1772,81 @@ it.effect(
         );
       }).pipe(Effect.provide(plugin.database));
     }),
+);
+
+const offeredPicture = (plugin: WorkspacePlugin, userId: string, invitationId: string) =>
+  Effect.map(readInSession(plugin, userId, offerAt(invitationId)), (answer) => {
+    const read = readAs(answer, invitationOfferAnswerSchema, HOSTED_HTTP_STATUS.OK);
+    const picture = "offer" in read ? read.offer.pictureUrl : undefined;
+
+    return picture ?? assert.fail(`the offer carries no picture: ${JSON.stringify(read)}`);
+  });
+
+const readLogo = (seams: WorkspaceSeams, address: string) =>
+  answered(seams, NO_GITHUB_TO_READ, new Request(address), NO_SESSION, async (response) => ({
+    status: response.status,
+    contentType: response.headers.get("content-type"),
+    base64: Buffer.from(await response.arrayBuffer()).toString("base64"),
+  }));
+
+const offerOfLogo = (plugin: WorkspacePlugin, logo: string) =>
+  Effect.gen(function* () {
+    const ada = yield* openGithubAccount("Ada Lovelace");
+    const alan = yield* openGithubAccount("Alan Turing");
+    const acme = yield* openTeam(plugin.api, ada, []);
+    yield* Database.use((db) =>
+      db.update(organization).set({ logo }).where(eq(organization.id, acme)),
+    );
+
+    const made = readAs(
+      yield* inviting(plugin, ada, acme, yield* verified(alan)),
+      workspaceInvitationAnswerSchema,
+      HOSTED_HTTP_STATUS.CREATED,
+    ).invitation;
+
+    return { acme, address: yield* offeredPicture(plugin, alan, made.id) };
+  });
+
+it.effect(
+  "the invitation's offer and its email carry the workspace's photo at an address anyone may load",
+  () =>
+    Effect.gen(function* () {
+      const plugin = yield* openWorkspacePlugin;
+      yield* Effect.gen(function* () {
+        const png = "iVBORw0KGgo=";
+        const mailed = RESEND.requests.length;
+        const { address } = yield* offerOfLogo(plugin, `data:image/png;base64,${png}`);
+        const email = String(JSON.parse(String(RESEND.requests[mailed]?.body)).html);
+
+        assert.equal(new URL(address).pathname, WORKSPACE_LOGO_ROUTE.PATH);
+        assert.ok(email.includes(`src="${address.replaceAll("&", "&amp;")}"`), email);
+        assert.deepEqual(yield* readLogo(plugin.seams, address), {
+          status: HOSTED_HTTP_STATUS.OK,
+          contentType: "image/png",
+          base64: png,
+        });
+      }).pipe(Effect.provide(plugin.database));
+    }),
+);
+
+it.effect("the photo's address is not found once the photo it names is replaced or removed", () =>
+  Effect.gen(function* () {
+    const plugin = yield* openWorkspacePlugin;
+    yield* Effect.gen(function* () {
+      const { acme, address } = yield* offerOfLogo(plugin, "data:image/png;base64,iVBORw0KGgo=");
+
+      const keepLogo = (logo: string | null) =>
+        Database.use((db) =>
+          db.update(organization).set({ logo }).where(eq(organization.id, acme)),
+        );
+
+      yield* keepLogo("data:image/webp;base64,UklGRgAAAABXRUJQ");
+      const stale = yield* readLogo(plugin.seams, address);
+      yield* keepLogo(null);
+      const removed = yield* readLogo(plugin.seams, address);
+
+      assert.equal(stale.status, HOSTED_HTTP_STATUS.NOT_FOUND);
+      assert.equal(removed.status, HOSTED_HTTP_STATUS.NOT_FOUND);
+    }).pipe(Effect.provide(plugin.database));
+  }),
 );

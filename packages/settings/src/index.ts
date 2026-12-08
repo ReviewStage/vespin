@@ -42,6 +42,7 @@ export {
   CUSTOM_MCP_SERVERS_GRADUATED_AT,
   DESCRIPTIONS_GRADUATED_AT,
   EXPERIMENT,
+  EXPERIMENT_LIST,
   EXPERIMENT_SCOPE,
   EXPERIMENTS,
   type Experiment,
@@ -211,8 +212,10 @@ export {
   joinedTeamOf,
   SETUP_GATE,
   SETUP_STEP,
+  SETUP_SURFACE,
   type SetupGate,
   type SetupStep,
+  type SetupSurface,
   setupAtOf,
   setupGate,
   setupInvitedOf,
@@ -240,9 +243,18 @@ export {
   type SoundWhen,
 } from "./sound-when.js";
 
+export { syncFamiliesOn } from "./sync-families.js";
+
 export { isTheme, THEME, THEME_LIST, type Theme } from "./theme.js";
 
 export { voiceSamplePath } from "./voice-choice.js";
+
+export {
+  inWorkspaceOrder,
+  isWorkspaceOrderJson,
+  workspaceOrderFrom,
+  workspaceOrderMoved,
+} from "./workspace-order.js";
 
 export {
   isZoomPercent,

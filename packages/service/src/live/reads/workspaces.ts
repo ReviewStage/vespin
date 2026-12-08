@@ -6,6 +6,7 @@ import {
   INVITED_BY_NAME,
   LIVE_PHOTO_VERSION,
   WORKSPACE_NAME,
+  WORKSPACE_OWNER_IMAGE,
 } from "@repo/database/models/workspace-store";
 import { member, organization, user } from "@repo/database/schemas/auth";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
@@ -51,7 +52,7 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
           role: member.role,
           memberCount: sql<number>`(select count(*)::int from ${member} as "members" where "members"."organization_id" = ${organization.id})`,
           photoVersion: LIVE_PHOTO_VERSION,
-          ownerImage: sql<string | null>`${user.image}`,
+          ownerImage: WORKSPACE_OWNER_IMAGE,
           formerSlugs: FORMER_SLUGS,
           inviterName: INVITED_BY_NAME,
         },
@@ -68,7 +69,6 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
               eq(personalWorkspace.userId, userId),
             ),
           )
-          .leftJoin(user, eq(user.id, personalWorkspace.userId))
           .where(eq(member.userId, userId)),
     ),
     installations: liveRowsStatement(
@@ -78,6 +78,9 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
         columns: {
           workspaceId: githubInstallation.organizationId,
           installationId: sql<number>`${githubInstallation.installationId}::float8`,
+          accountId: sql<
+            number | null
+          >`case when ${githubInstallation.status} <> ${GITHUB_INSTALLATION_STATUS.DELETED} then ${githubInstallation.accountId}::float8 end`,
           login: githubInstallation.accountLogin,
           active: sql<boolean>`${githubInstallation.status} = ${GITHUB_INSTALLATION_STATUS.ACTIVE}`,
         },

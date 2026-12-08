@@ -81,6 +81,7 @@ export const ACCOUNT_PREFERENCE_FIELDS = [
   APP_SETTING_SCHEMA.introsSeen.field,
   APP_SETTING_SCHEMA.githubWakesOff.field,
   APP_SETTING_SCHEMA.newAgentServersOff.field,
+  APP_SETTING_SCHEMA.workspaceOrder.field,
   APP_SETTING_SCHEMA.inbox.field,
   ...DIFF_DISPLAY_FIELDS,
 ] as const satisfies readonly AppSettingField[];

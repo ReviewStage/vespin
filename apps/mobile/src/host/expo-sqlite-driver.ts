@@ -1,10 +1,11 @@
-import type {
-  KeptCollectionsDatabase,
-  KeptWordsDatabase,
-  LocalDatabaseConnection,
-  LocalDatabaseDriverSeam,
-  LocalDatabaseRow,
-  LocalDatabaseValue,
+import {
+  KEPT_KINDS,
+  type KeptCollectionsDatabase,
+  type KeptWordsDatabase,
+  type LocalDatabaseConnection,
+  type LocalDatabaseDriverSeam,
+  type LocalDatabaseRow,
+  type LocalDatabaseValue,
 } from "@repo/host/local-database";
 import {
   createExpoSQLitePersistence,
@@ -118,7 +119,7 @@ export function expoSqliteDriver(
 ): LocalDatabaseDriverSeam {
   return {
     open: (file) => openAt(openDatabase, file),
-    collections: (file) => collectionsAt(openDatabaseAsync, file),
+    collections: { open: (file) => collectionsAt(openDatabaseAsync, file), kept: KEPT_KINDS.EVERY },
     words: (file) => wordsAt(openDatabaseAsync, file),
   };
 }

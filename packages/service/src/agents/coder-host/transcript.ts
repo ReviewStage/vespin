@@ -112,6 +112,7 @@ export const CURSOR_START: MessageCursor = cursorOfWire(AGENT_CURSOR_START);
 
 export type TranscriptMessage = StoredUIMessage &
   TurnRecord & {
+    readonly seq?: number;
     readonly startedAt?: number;
     readonly finishedAt?: number;
     readonly clientId?: string;
@@ -330,6 +331,14 @@ function transcriptMessageOf(
   journalTurns: ReadonlyMap<string, JournalTurn>,
   { senders, places }: LinesRead,
 ): TranscriptMessage {
+  return { ...placedMessageOf(record, journalTurns, { senders, places }), seq: record.seq };
+}
+
+function placedMessageOf(
+  record: StoredMessageRecord,
+  journalTurns: ReadonlyMap<string, JournalTurn>,
+  { senders, places }: LinesRead,
+): TranscriptMessage {
   if (record.message.role === MESSAGE_ROLE.USER) {
     const sent = senders.get(record.id);
     const place = places.get(record.id);
@@ -511,7 +520,7 @@ const withUsage = (
 
     const priced = usageOfTurns(rows, offered);
     const usage = priced === undefined || payer === null ? priced : { ...priced, payer };
-    const context = contextOf(held, routing, withGeminiModels(offered, true));
+    const context = contextOf(held, routing, withGeminiModels(offered));
 
     return {
       ...page,

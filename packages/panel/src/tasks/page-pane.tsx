@@ -738,11 +738,13 @@ export function PagePane({
   place,
   page,
   findActive,
+  beside,
   comments,
 }: {
   place: PagePlace;
   page: PageLine;
   findActive: boolean;
+  beside?: ReactNode;
   comments?:
     | {
         readonly control: DescriptionCommentsControl;
@@ -876,27 +878,31 @@ export function PagePane({
 
   const versionWords = `Version ${version} of ${page.version}`;
   const zoom = showingSource ? [] : zoomActions(pageZoom.zoom, pageZoom.zoomBy);
+
+  const versionSteps: MenuAction[] =
+    page.version > 1
+      ? [
+          versionStepAction(
+            "Earlier version",
+            version > 1 ? version - 1 : undefined,
+            <ChevronLeftIcon aria-hidden="true" />,
+            step,
+            versionWords,
+          ),
+          versionStepAction(
+            "Later version",
+            version < page.version ? version + 1 : undefined,
+            <ChevronRightIcon aria-hidden="true" />,
+            step,
+            versionWords,
+          ),
+        ]
+      : [];
+
   useTabActions(
     phone
       ? [
-          page.version > 1
-            ? [
-                versionStepAction(
-                  "Earlier version",
-                  version > 1 ? version - 1 : undefined,
-                  <ChevronLeftIcon aria-hidden="true" />,
-                  step,
-                  versionWords,
-                ),
-                versionStepAction(
-                  "Later version",
-                  version < page.version ? version + 1 : undefined,
-                  <ChevronRightIcon aria-hidden="true" />,
-                  step,
-                  versionWords,
-                ),
-              ]
-            : [],
+          versionSteps,
           [
             ...commentsAction,
             { label: toggleLabel, icon: <CodeXmlIcon aria-hidden="true" />, onSelect: toggleView },
@@ -906,7 +912,7 @@ export function PagePane({
           showingSource ? [settings.action, copySource] : [],
           inBrowser,
         ].filter((group) => group.length > 0)
-      : [inBrowser, showingSource ? [copySource] : [], zoom, [reloadAction]].filter(
+      : [versionSteps, inBrowser, showingSource ? [copySource] : [], zoom, [reloadAction]].filter(
           (group) => group.length > 0,
         ),
   );
@@ -922,11 +928,14 @@ export function PagePane({
           settings.sheet
         ) : (
           <PaneBar
-            title={page.title}
+            {...("agentId" in place ? { title: page.title } : { path: beside })}
             actions={
               <>
                 {page.version > 1 ? (
-                  <div className="mr-page-versions-end flex items-center gap-list-gap">
+                  <div
+                    className="page-view-versions mr-page-versions-end flex items-center gap-list-gap"
+                    data-beside={beside === undefined ? undefined : "true"}
+                  >
                     <VersionStep
                       label="Earlier version"
                       to={version > 1 ? version - 1 : undefined}

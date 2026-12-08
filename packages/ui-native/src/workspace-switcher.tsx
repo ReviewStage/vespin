@@ -12,6 +12,7 @@ import {
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
+  accessibilityAddTraits,
   accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
@@ -275,6 +276,25 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher(props: Workspac
   return (
     <Host matchContents>
       <WorkspaceSwitcherItem {...props} look={SWITCHER_LOOK.TILE} />
+    </Host>
+  );
+});
+
+export const BarLeadTitle = memo(function BarLeadTitle({ title }: { readonly title: string }) {
+  const colors = useColors();
+
+  return (
+    <Host matchContents>
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.BAR_TITLE, weight: "bold" }),
+          foregroundStyle(colors.TEXT),
+          lineLimit(1),
+          accessibilityAddTraits(["isHeader"]),
+        ]}
+      >
+        {title}
+      </Text>
     </Host>
   );
 });

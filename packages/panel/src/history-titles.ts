@@ -1,7 +1,9 @@
+import { MANAGER_VIEW_WORDS } from "@repo/features/manager-overview-model";
 import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { agentOfTab } from "@repo/ui/tab-strip-model";
 import type { HistoryRows } from "./places/history-rows.js";
 import type { RoutedPlace } from "./places/routed-places.js";
+import type { ManagerStep } from "./places/task-step.js";
 import type { StepTitle } from "./places/window-steps.js";
 import { agentName } from "./tasks/agent-model.js";
 import {
@@ -31,9 +33,13 @@ export const NEW_AUTOMATION_WORDS = "New automation";
 
 export const HOME_WORDS = "Home";
 
-export const DESCRIPTION_WORDS = "Description";
+const DESCRIPTION_WORDS = "Description";
 
-export const THREADS_WORDS = "Threads";
+const THREADS_WORDS = "Threads";
+
+const THREAD_WORDS = "Thread";
+
+const PANES_JOIN = ", ";
 
 type StepNameTasks = Pick<TasksControl, "typedNames" | "activeTaskId" | "agents" | "pages"> & {
   readonly rows: HistoryRows;
@@ -66,7 +72,7 @@ function columnTabLabel(tab: MainTab, taskId: string, tasks: StepNameTasks): str
 }
 
 function withThreads(column: string, threads: boolean): string {
-  return threads ? `${column} · ${THREADS_WORDS}` : column;
+  return threads ? [column, THREADS_WORDS].join(PANES_JOIN) : column;
 }
 
 function sideTabLabel(tab: SidePanelTab, taskId: string, tasks: StepNameTasks): string | undefined {
@@ -139,7 +145,7 @@ function stateStepTitle(tasks: StepTitleTasks): StepTitle | undefined {
 
   if (shown.length === 0) return { label: name, detail: undefined };
 
-  return { label: name, detail: shown.join(" · "), panes: { column, side } };
+  return { label: name, detail: shown.join(PANES_JOIN), panes: { column, side } };
 }
 
 export const NAMED_STEP = {
@@ -147,6 +153,7 @@ export const NAMED_STEP = {
   VERSION_HISTORY: "version-history",
   INBOX: "inbox",
   PERSON: "person",
+  MANAGER: "manager",
 } as const;
 
 export type NamedStep =
@@ -163,7 +170,12 @@ export type NamedStep =
       readonly taskId: string | undefined;
       readonly itemId: string | undefined;
     }
-  | { readonly kind: typeof NAMED_STEP.PERSON; readonly userId: string };
+  | { readonly kind: typeof NAMED_STEP.PERSON; readonly userId: string }
+  | {
+      readonly kind: typeof NAMED_STEP.MANAGER;
+      readonly agentId: string;
+      readonly step: ManagerStep;
+    };
 
 function memberName(
   members: readonly WorkspaceMember[] | undefined,
@@ -196,7 +208,22 @@ function liveTaskTitle(
   if (columnName === undefined || sideName === undefined) return { label, detail: kept?.detail };
   const shown = [columnName, sideName].filter((part) => part !== null);
 
-  return { label, detail: shown.length === 0 ? undefined : shown.join(" · ") };
+  return { label, detail: shown.length === 0 ? undefined : shown.join(PANES_JOIN) };
+}
+
+function managerStepDetail(step: ManagerStep): string {
+  return step.threads?.itemId === undefined ? MANAGER_VIEW_WORDS[step.view] : THREAD_WORDS;
+}
+
+function liveManagerTitle(
+  step: Extract<NamedStep, { kind: typeof NAMED_STEP.MANAGER }>,
+  kept: StepTitle | undefined,
+  tasks: StepNameTasks,
+): StepTitle | undefined {
+  const listed = tasks.rows.agent(step.agentId);
+  const label = listed === undefined ? kept?.label : agentName(listed, tasks.agents.models);
+
+  return label === undefined ? undefined : { label, detail: managerStepDetail(step.step) };
 }
 
 export function liveStepTitle(
@@ -219,14 +246,13 @@ export function liveStepTitle(
     case NAMED_STEP.INBOX: {
       const task = kept?.detail === undefined ? undefined : taskName(tasks, step.taskId);
       const thread = step.itemId === undefined ? undefined : tasks.itemTitle?.(step.itemId);
-      const shown = [thread, task ?? kept?.detail].filter((part) => part !== undefined);
+      const said = thread === undefined || thread.length === 0 ? undefined : thread;
 
-      return {
-        label: kept?.label ?? INBOX_WORDS,
-        detail: shown.length === 0 ? undefined : shown.join(" · "),
-      };
+      return { label: kept?.label ?? INBOX_WORDS, detail: said ?? task ?? kept?.detail };
     }
 
+    case NAMED_STEP.MANAGER:
+      return liveManagerTitle(step, kept, tasks);
     case NAMED_STEP.PERSON: {
       const label = memberName(members, step.userId) ?? kept?.label;
 

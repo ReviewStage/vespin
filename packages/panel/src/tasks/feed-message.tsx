@@ -1,27 +1,45 @@
-import { knownAsk } from "@repo/features/inbox-list-model";
-import { INBOX_MESSAGE_AUTHOR, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
+import {
+  answerCopyWords,
+  INBOX_MESSAGE_AUTHOR,
+  type InboxItem,
+  type InboxMessage,
+  threadAnswered,
+} from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import type { ChatAskResolve } from "@repo/features/manager-chat-ask";
+import {
+  type ChatAskQuiet,
+  type ChatAskResolve,
+  type ChatLineAnswer,
+  chatAskQuietShown,
+  chatLineSettled,
+  SETTLED_SAID,
+  type SettledSaid,
+} from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { chatPinnedWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { ChannelMessage, TIME_LOOK, Time } from "@repo/ui";
+import { AskEventLines, ChannelMessage, TIME_LOOK, Time } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import type { ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
-import { usePerson } from "../member-directory.js";
+import { namedCloser, useMemberDirectory, usePerson } from "../member-directory.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
 import { type ChatMessageActions, useMessageActions } from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import { filesByName } from "./file-chips.js";
-import { AnsweredCard } from "./inbox-ask-controls.js";
+import { ThreadAnswer } from "./inbox-ask-controls.js";
 import { MessageWords, useMessageFiles } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import type { MessageRemind } from "./inbox-remind.js";
-import { ResolvedComment } from "./inbox-resolved.js";
+import { useChatAsks } from "./manager-chat-ask.js";
+import { chatPinnedBy } from "./manager-chat-pins.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
+import type { SentMessageBody } from "./skill-chip.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
+
+const NO_ANSWER: ChatLineAnswer = {};
 
 export const FEED_WRITER = {
   AGENT: "agent",
@@ -100,21 +118,29 @@ export function FeedMessage({
   messageId,
   writer,
   at,
+  continues = false,
   edited = false,
   reminded = false,
   remindedAt,
   onRemoveReminder,
+  pinned,
+  pinnedBy,
   actions,
   under,
+  settled,
   children,
 }: {
   messageId: string;
   writer: FeedWriter;
   at: number;
+  settled?: SettledSaid | undefined;
+  continues?: boolean | undefined;
   edited?: boolean | undefined;
   reminded?: boolean | undefined;
   remindedAt?: number | undefined;
   onRemoveReminder?: (() => void) | undefined;
+  pinned?: string | undefined;
+  pinnedBy?: ReactNode;
   actions: ChatMessageActions;
   under?: ReactNode;
   children: ReactNode;
@@ -128,6 +154,9 @@ export function FeedMessage({
         avatar={avatar}
         name={name}
         at={<Time at={at} look={TIME_LOOK.DAY} />}
+        sentAt={at}
+        continues={continues}
+        settled={settled}
         actions={actions.bar}
         contextMenu={actions.contextMenu}
         held={actions.held}
@@ -136,6 +165,8 @@ export function FeedMessage({
         reminded={reminded}
         remindedAt={remindedAt}
         onRemoveReminder={onRemoveReminder}
+        pinned={pinned}
+        pinnedBy={pinnedBy}
       >
         {children}
       </ChannelMessage>
@@ -144,21 +175,12 @@ export function FeedMessage({
   );
 }
 
-function AnswerHead({
-  item,
-  message,
-}: {
-  item: InboxItem;
-  message: InboxMessage;
-}): React.JSX.Element | null {
+function copiedWords(item: InboxItem, message: InboxMessage): string {
   const { answers } = message;
 
-  if (answers === undefined) return null;
-  const asked = item.thread?.find((each) => each.id === answers.ask)?.ask;
-
-  if (asked === undefined || !knownAsk(asked)) return null;
-
-  return <AnsweredCard ask={asked} title={item.title} answers={answers} />;
+  return answers === undefined
+    ? message.text
+    : answerCopyWords(threadAnswered(item.thread ?? [], answers), message.text);
 }
 
 export function AskAnswerMessage({
@@ -167,17 +189,21 @@ export function AskAnswerMessage({
   images,
   onView,
   onRemoveDue,
+  continues = false,
+  settled,
 }: {
   item: InboxItem;
   message: InboxMessage;
   images: InboxImageReads;
+  settled?: SettledSaid | undefined;
   onRemoveDue?: (() => void) | undefined;
+  continues?: boolean | undefined;
   onView: (() => void) | undefined;
 }): React.JSX.Element {
   const { chips } = useMessageFiles(item.id, message, images);
 
   const actions = useMessageActions({
-    words: message.text,
+    words: copiedWords(item, message),
     files: filesByName(chips),
     onThread: onView,
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
@@ -192,9 +218,11 @@ export function AskAnswerMessage({
         messageId={message.id}
         writer={{ kind: FEED_WRITER.PERSON, who: message.member }}
         at={message.createdAt}
+        continues={continues}
+        settled={settled}
         actions={actions}
       >
-        <AnswerHead item={item} message={message} />
+        <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title} />
         {words}
       </FeedMessage>
     </InboxPictures>
@@ -210,17 +238,84 @@ export function AskResolvedMessage({
   resolve: ChatAskResolve;
   images: InboxImageReads;
 }): React.JSX.Element {
+  const directory = useMemberDirectory();
+  const closer = namedCloser(resolve.closer, directory);
+
+  const message: InboxMessage = resolve.note ?? {
+    id: resolve.id,
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    text: "",
+    createdAt: resolve.at,
+    ...(closer === undefined ? undefined : { member: closer }),
+  };
+
   return (
-    <InboxPictures itemId={item.id} control={images}>
-      <div className="py-ui-4" data-message-id={resolve.id}>
-        <ResolvedComment closer={resolve.closer} noteId={resolve.note?.id} at={resolve.at}>
-          {resolve.note === undefined ? undefined : (
-            <MessageWords itemId={item.id} message={resolve.note} images={images} />
-          )}
-        </ResolvedComment>
-      </div>
+    <AskAnswerMessage
+      item={item}
+      message={message}
+      images={images}
+      onView={undefined}
+      settled={SETTLED_SAID.RESOLVED}
+    />
+  );
+}
+
+function AskedPictures({
+  itemId,
+  control,
+  children,
+}: {
+  itemId: string | undefined;
+  control: InboxImageReads | undefined;
+  children: ReactNode;
+}): React.JSX.Element {
+  if (itemId === undefined || control === undefined) return <>{children}</>;
+
+  return (
+    <InboxPictures itemId={itemId} control={control}>
+      {children}
     </InboxPictures>
   );
+}
+
+export function ChatRowAnswered({
+  line,
+  body,
+}: {
+  line: ChatLineAnswer & { readonly message: ManagerChatLiveMessage };
+  body: SentMessageBody;
+}): React.JSX.Element {
+  const asks = useChatAsks();
+  const answers = line.message.answers ?? undefined;
+
+  if (answers === undefined) {
+    return (
+      <>
+        {body.files}
+        {body.words}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <AskedPictures itemId={line.askItem?.id} control={asks?.inbox.images}>
+        <ThreadAnswer thread={line.askThread ?? []} answers={answers} title={line.askItem?.title} />
+      </AskedPictures>
+      {body.words}
+      {body.files}
+    </>
+  );
+}
+
+export function AskEvents({
+  quiet,
+  agentName,
+}: {
+  quiet: readonly ChatAskQuiet[];
+  agentName: string;
+}): React.JSX.Element {
+  return <AskEventLines lines={quiet.map((each) => chatAskQuietShown(each, agentName))} />;
 }
 
 export interface ItemWriter {
@@ -243,6 +338,8 @@ export function HeldItemMessage({
   reminded = false,
   remindedAt,
   onRemoveReminder,
+  continues = false,
+  settled,
 }: {
   item: InboxItem;
   message: InboxMessage;
@@ -255,13 +352,15 @@ export function HeldItemMessage({
   reminded?: boolean | undefined;
   remindedAt?: number | undefined;
   onRemoveReminder?: (() => void) | undefined;
+  continues?: boolean | undefined;
+  settled?: SettledSaid | undefined;
 }): React.JSX.Element {
   const byAgent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
 
   const { chips } = useMessageFiles(item.id, message, images);
 
   const actions = useMessageActions({
-    words: message.text,
+    words: copiedWords(item, message),
     files: filesByName(chips),
     onThread: onView,
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
@@ -278,13 +377,15 @@ export function HeldItemMessage({
       messageId={message.id}
       writer={writer}
       at={message.createdAt}
+      continues={continues}
+      settled={settled}
       reminded={reminded}
       remindedAt={remindedAt}
       onRemoveReminder={onRemoveReminder}
       actions={actions}
       under={under}
     >
-      <AnswerHead item={item} message={message} />
+      <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title} />
       <MessageWords itemId={item.id} message={message} images={images} />
     </FeedMessage>
   );
@@ -292,7 +393,9 @@ export function HeldItemMessage({
 
 export function ChatThreadMessage({
   message,
+  answer = NO_ANSWER,
   writer,
+  continues = false,
   reminded = false,
   remindedAt,
   onRemoveReminder,
@@ -300,7 +403,9 @@ export function ChatThreadMessage({
   under,
 }: {
   message: ManagerChatLiveMessage;
+  answer?: ChatLineAnswer | undefined;
   writer: FeedWriter;
+  continues?: boolean | undefined;
   reminded?: boolean | undefined;
   remindedAt?: number | undefined;
   onRemoveReminder?: (() => void) | undefined;
@@ -314,19 +419,29 @@ export function ChatThreadMessage({
           messageId={message.id}
           writer={writer}
           at={message.createdAt}
+          continues={continues}
+          settled={chatLineSettled(answer)}
           edited={message.editedAt !== null}
           reminded={reminded}
           remindedAt={remindedAt}
           onRemoveReminder={onRemoveReminder}
+          pinned={chatPinnedWords(message)}
+          pinnedBy={chatPinnedBy(message)}
           actions={actions}
           under={under}
         >
-          {body.files}
-          {body.words === null ? null : (
-            <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
-              {body.words}
-            </div>
-          )}
+          <ChatRowAnswered
+            line={{ ...answer, message }}
+            body={{
+              files: body.files,
+              words:
+                body.words === null ? null : (
+                  <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+                    {body.words}
+                  </div>
+                ),
+            }}
+          />
         </FeedMessage>
       )}
     </ChatMessageBody>

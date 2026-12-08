@@ -1,4 +1,4 @@
-export const SANDBOX_VCPUS = {
+const SANDBOX_VCPUS = {
   TWO: 2,
   FOUR: 4,
   EIGHT: 8,

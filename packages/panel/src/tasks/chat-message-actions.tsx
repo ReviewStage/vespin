@@ -3,7 +3,7 @@ import { REMIND_WORDS } from "@repo/features/inbox-remind-times";
 import type { LinkDestination } from "@repo/features/link-grammar";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { chatWorkWords } from "@repo/features/manager-chat-view";
-import type { ContextMenuProps } from "@repo/ui";
+import type { ContextMenuProps, MenuPlacement } from "@repo/ui";
 import {
   BUTTON_SIZE,
   CopyIcon,
@@ -15,7 +15,7 @@ import {
   useMenu,
 } from "@repo/ui";
 import { AlarmClockIcon, GLYPH, ListTreeIcon, MessageSquareTextIcon } from "@repo/ui/icons";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { MessageAction } from "../ai-elements/message.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { useMenuCopy } from "../copy-feedback.js";
@@ -29,7 +29,9 @@ import {
   messageRemindEntries,
   messageRemindGroups,
   removeDueEntries,
+  useRemindPicker,
 } from "./inbox-remind.js";
+import { type ChatPin, chatPinItem } from "./manager-chat-pins.js";
 import {
   type ChatReact,
   ReactMessageActions,
@@ -62,6 +64,7 @@ export interface MessageOffers {
   readonly files?: Pick<WordFiles, "file"> | undefined;
   readonly reactions?: MessageReactions | undefined;
   readonly onThread?: (() => void) | undefined;
+  readonly pin?: MenuAction | undefined;
   readonly link?: LinkDestination | undefined;
   readonly onEdit?: (() => void) | undefined;
   readonly onMarkUnread?: (() => void) | undefined;
@@ -71,9 +74,11 @@ export interface MessageOffers {
   readonly removeDue?: (() => void) | undefined;
 }
 
-export interface ChatMessageOffers extends Omit<MessageOffers, "words" | "files" | "reactions"> {
+export interface ChatMessageOffers
+  extends Omit<MessageOffers, "words" | "files" | "reactions" | "pin"> {
   readonly message: ManagerChatLiveMessage;
   readonly react?: ChatReact | undefined;
+  readonly pin?: ChatPin | undefined;
 }
 
 export interface ChatMessageActions {
@@ -88,6 +93,7 @@ export function useMessageActions({
   files,
   reactions,
   onThread,
+  pin,
   link,
   onEdit,
   onMarkUnread,
@@ -101,6 +107,8 @@ export function useMessageActions({
   const more = useMenu(true);
   const reminding = useMenu(remind !== undefined);
   const menu = useMenu(true);
+  const room = useRef<HTMLElement | null>(typeof document === "undefined" ? null : document.body);
+  const picker = useRemindPicker(room);
   const linkItemsOf = useLinkItems();
   const linkItems = link === undefined ? [] : linkItemsOf(link);
 
@@ -146,16 +154,26 @@ export function useMessageActions({
 
   const leading = [
     reactions?.items ?? [],
-    [...present(threadItem, copyItem), ...linkItems],
+    [...present(threadItem, pin, copyItem), ...linkItems],
     present(editItem),
     present(readItem),
     resolve === undefined ? [] : [resolve],
   ];
 
+  const pickFrom = (placement: MenuPlacement | undefined) =>
+    remind === undefined || placement === undefined
+      ? undefined
+      : () =>
+          picker.pick({ left: placement.x, top: placement.y, bottom: placement.y }, (at) =>
+            remind.onRemind(at),
+          );
+
   const groups = () =>
     [
       ...leading,
-      remind === undefined ? removeDueEntries(removeDue) : messageRemindEntries(remind),
+      remind === undefined
+        ? removeDueEntries(removeDue)
+        : messageRemindEntries(remind, pickFrom(menu.open?.placement)),
       present(workItem),
     ].filter((group) => group.length > 0);
 
@@ -175,6 +193,7 @@ export function useMessageActions({
       ["copy", copyItem],
       ["work", workItem],
       ["edit", editItem],
+      ["pin", pin],
     ] as const
   ).flatMap(([key, item]) => (item === undefined ? [] : [{ key, item }]));
 
@@ -219,6 +238,7 @@ export function useMessageActions({
       reactions?.picking === true,
     menu: (
       <>
+        {picker.popover}
         {!moreOffered || more.drawn === undefined ? null : (
           <ActionMenu
             label={moreLabel(ACTION_WORDS.THING)}
@@ -232,7 +252,7 @@ export function useMessageActions({
           <ActionMenu
             label={remindLabel}
             menu={reminding.drawn}
-            groups={messageRemindGroups(remind)}
+            groups={messageRemindGroups(remind, pickFrom(reminding.open?.placement))}
             replayUnmasked
             onClose={reminding.close}
           />
@@ -254,6 +274,7 @@ export function useMessageActions({
 export function useChatMessageActions({
   message,
   react,
+  pin,
   ...offers
 }: ChatMessageOffers): ChatMessageActions {
   const [picking, setPicking] = useState(false);
@@ -262,6 +283,7 @@ export function useChatMessageActions({
   return useMessageActions({
     ...offers,
     words: message.text,
+    pin: chatPinItem(message, pin),
     reactions:
       react === undefined
         ? undefined

@@ -113,6 +113,7 @@ function seededDrawn(ask: number, standing: Standing): readonly TranscriptItem[]
         ],
         allMember: false,
         withdrawn: false,
+        asked: true,
       },
     },
   );
@@ -171,7 +172,8 @@ describe("a Manager chat's thread read on its own", () => {
     const root = said(ROOT);
     const kept = drawn({ messages: replies(99, 90, ROOT), before: 90, root }, standing);
 
-    expect(rowsDrawn(kept).slice(0, 4)).toEqual([
+    expect(rowsDrawn(kept).slice(0, 5)).toEqual([
+      `${TRANSCRIPT_ITEM.RULE} ${idOf(ROOT)}`,
       `${TRANSCRIPT_ITEM.SAID} ${idOf(ROOT)}`,
       `${TRANSCRIPT_ITEM.RULE} ${idOf(ROOT)}`,
       `${TRANSCRIPT_ITEM.GAP} ${String(ROOT)}`,
@@ -206,6 +208,7 @@ describe("a Manager chat's thread read on its own", () => {
     const seeded = seededDrawn(97, standing);
 
     expect(rowsDrawn(seeded)).toEqual([
+      `${TRANSCRIPT_ITEM.RULE} ${idOf(ROOT)}`,
       `${TRANSCRIPT_ITEM.SAID} ${idOf(ROOT)}`,
       `${TRANSCRIPT_ITEM.RULE} ${idOf(ROOT)}`,
       `${TRANSCRIPT_ITEM.GAP} ${String(ROOT)}`,
@@ -218,7 +221,7 @@ describe("a Manager chat's thread read on its own", () => {
     expect(anchored, "the newest page holds the ask").toBeDefined();
     const landed = drawn(anchored ?? thread, standing);
     expectStill(seeded, landed);
-    expect(rowsDrawn(landed).slice(0, 4), "nothing lands over the ask").toEqual(rowsDrawn(seeded));
+    expect(rowsDrawn(landed).slice(0, 5), "nothing lands over the ask").toEqual(rowsDrawn(seeded));
 
     const gapOf = (items: readonly TranscriptItem[] | undefined) =>
       items?.find((item) => item.kind === TRANSCRIPT_ITEM.GAP);

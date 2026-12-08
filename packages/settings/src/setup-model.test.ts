@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   SETUP_AUDIENCE,
   SETUP_STEP,
+  SETUP_SURFACE,
   type SetupPlace,
+  setupAtOf,
   setupPlaceOf,
   setupSteps,
   setupStepsOn,
@@ -45,12 +47,25 @@ describe("setupPlaceOf", () => {
 
 describe("setupStepsOn", () => {
   it.each(Object.values(SETUP_AUDIENCE))(
-    "on a Mac adds Permissions last, so every other step keeps the place a phone keeps for %s",
+    "in a Mac browser ends %s's setup on the Mac app, so every other step keeps the place a phone keeps",
     (audience) => {
-      const onMac = setupStepsOn(audience, true);
+      const steps = setupStepsOn(audience, SETUP_SURFACE.MAC_BROWSER);
+      const last: SetupPlace = { audience, at: steps.length - 1 };
 
-      expect(onMac.at(-1)).toBe(SETUP_STEP.PERMISSIONS);
-      expect(onMac.slice(0, -1)).toEqual(setupStepsOn(audience, false));
+      expect(steps.at(-1)).toBe(SETUP_STEP.MAC);
+      expect(steps.slice(0, -1)).toEqual(setupSteps(audience));
+      expect(steps[setupAtOf(last, SETUP_SURFACE.MAC_BROWSER)]).toBe(SETUP_STEP.MAC);
+    },
+  );
+});
+
+describe("setupAtOf", () => {
+  it.each([SETUP_AUDIENCE.ME, SETUP_AUDIENCE.TEAM])(
+    "lands %s's setup kept past its end on GitHub, the last step",
+    (audience) => {
+      const place: SetupPlace = { audience, at: 6 };
+
+      expect(setupSteps(audience)[setupAtOf(place)]).toBe(SETUP_STEP.GITHUB);
     },
   );
 });

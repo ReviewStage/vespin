@@ -32,7 +32,7 @@ export interface InboxRoute {
   readonly onHold: (chosen: InboxChoice) => void;
   readonly onClear: () => void;
   readonly onClose: () => void;
-  readonly onTurn: (workspace: string) => void;
+  readonly onTurn: (workspace: string, pushes?: boolean) => void;
 }
 
 export interface InboxView {
@@ -200,9 +200,9 @@ export function useInboxRoute(): InboxRoute {
       if (list !== undefined && itemId !== undefined) void navigate({ ...list, replace: true });
     },
     onClose: () => exits.leave(),
-    onTurn: (workspace) => {
+    onTurn: (workspace, pushes = false) => {
       if (standingIn === undefined || standingIn === workspace) return;
-      void navigate({ to: "/$workspace/inbox", params: { workspace }, replace: true });
+      void navigate({ to: "/$workspace/inbox", params: { workspace }, replace: !pushes });
     },
   };
 }

@@ -39,6 +39,7 @@ import {
   strikethrough,
 } from "@expo/ui/swift-ui/modifiers";
 import type { LinkStanding } from "@repo/features/link-standing-model";
+import { SETTLED_DID, type SettledSaid } from "@repo/features/manager-chat-ask";
 import { repliesWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -46,9 +47,11 @@ import { PENDING_WORD } from "@repo/features/pending-review";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import {
+  createContext,
   Fragment,
   type ReactNode,
   useCallback,
+  useContext,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -77,7 +80,7 @@ import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { font } from "./font.js";
 import { useDockRoom } from "./glass-bar.js";
-import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
+import { GLYPH, glyphImage } from "./glyph.js";
 import {
   CopyWordsSwiftMenu,
   MessageWords,
@@ -88,6 +91,7 @@ import { HostedRoom, HostedViews } from "./hosted-views.js";
 import {
   MARKDOWN_LOOK,
   Markdown,
+  type MarkdownLook,
   type MarkdownVideo,
   type MarkdownWordPicture,
   Picture,
@@ -198,12 +202,15 @@ export type ThreadMedia =
       readonly size: string | undefined;
     };
 
+type ThreadWriter = Face & {
+  readonly agent: boolean;
+  readonly harness?: ModelProvider | undefined;
+  readonly manager?: { readonly face: ManagerFaceValue; readonly working: boolean } | undefined;
+};
+
 export type ThreadMessage = {
   readonly id: string;
-  readonly writer: Face & {
-    readonly agent: boolean;
-    readonly harness?: ModelProvider | undefined;
-    readonly manager?: { readonly face: ManagerFaceValue; readonly working: boolean } | undefined;
+  readonly writer: ThreadWriter & {
     readonly onOpen?: (() => void) | undefined;
   };
   readonly at: number;
@@ -218,6 +225,7 @@ export type ThreadMessage = {
   readonly answered?: ReactNode | undefined;
   readonly held?: ReactNode | undefined;
   readonly settled?: string | undefined;
+  readonly settles?: SettledSaid | undefined;
   readonly values?: readonly { readonly label: string; readonly words: string }[] | undefined;
   readonly undelivered?: UndeliveredLine | undefined;
   readonly pending?: boolean | undefined;
@@ -237,11 +245,10 @@ type ThreadOlderLine = {
 
 export type ThreadEvent = {
   readonly key: string;
-  readonly who: { readonly name: string; readonly agent: boolean };
+  readonly who: ThreadWriter;
   readonly did: string;
   readonly at: number | undefined;
   readonly reason?: string | undefined;
-  readonly glyph?: Glyph | undefined;
 };
 
 type ThreadPageProps = {
@@ -446,6 +453,12 @@ function MediaView({ media }: { readonly media: ThreadMedia }) {
 
 const STAMP_HEARD = { AHEAD: "Went ahead", HELD: "Held back" } as const;
 
+function stampLook(stamp: NonNullable<ThreadMessage["stamp"]>) {
+  return stamp.ahead
+    ? { glyph: GLYPH.CHECK, heard: STAMP_HEARD.AHEAD }
+    : { glyph: GLYPH.UNDO, heard: STAMP_HEARD.HELD };
+}
+
 function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
   return (
     <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.S4 })]}>
@@ -457,14 +470,15 @@ function ReminderLine({ reminded }: { readonly reminded: MessageReminded }) {
 
 function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["stamp"]> }) {
   const colors = useColors();
+  const look = stampLook(stamp);
 
   return (
     <HStack spacing={GLYPH_GAP.COMPACT}>
       <Image
-        {...glyphImage(stamp.ahead ? GLYPH.CHECK : GLYPH.UNDO)}
+        {...glyphImage(look.glyph)}
         size={MARK_SIZE.INLINE_GLYPH}
         color={stamp.ahead ? colors.COMPLETE : colors.TEXT_MUTED}
-        modifiers={[accessibilityLabel(stamp.ahead ? STAMP_HEARD.AHEAD : STAMP_HEARD.HELD)]}
+        modifiers={[accessibilityLabel(look.heard)]}
       />
       <Text
         modifiers={[
@@ -479,6 +493,34 @@ function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["sta
   );
 }
 
+function WriterFace({ writer }: { readonly writer: ThreadWriter }) {
+  return writer.agent ? (
+    <AgentTile
+      harness={writer.harness}
+      face={writer.manager?.face}
+      working={writer.manager?.working}
+      size={MARK_SIZE.MESSAGE_FACE}
+    />
+  ) : (
+    <Avatar
+      name={writer.name}
+      id={writer.id}
+      picture={writer.picture}
+      size={MARK_SIZE.MESSAGE_FACE}
+    />
+  );
+}
+
+function SettledDid({ settles }: { readonly settles: SettledSaid }) {
+  const colors = useColors();
+
+  return (
+    <Text modifiers={[font({ textStyle: TYPE_ROLE.WRITER }), foregroundStyle(colors.TEXT_MUTED)]}>
+      {SETTLED_DID[settles]}
+    </Text>
+  );
+}
+
 export function EventLine({
   event,
   now,
@@ -487,7 +529,6 @@ export function EventLine({
   readonly now?: number | undefined;
 }) {
   const colors = useColors();
-  const glyph = event.glyph ?? (event.who.agent ? GLYPH.UNDO : GLYPH.RESOLVED);
   const moment = now ?? Date.now();
   const when = event.at === undefined ? undefined : sinceText(event.at, moment);
   const heard = `${event.who.name} ${event.did}${event.at === undefined ? "" : `, ${sinceHeard(event.at, moment)}`}${event.reason === undefined ? "" : `. ${event.reason}`}`;
@@ -502,31 +543,47 @@ export function EventLine({
         accessibilityLabel(heard),
       ]}
     >
-      <HStack spacing={GLYPH_GAP.MESSAGE} alignment="firstTextBaseline">
-        <Image
-          {...glyphImage(glyph)}
-          size={MARK_SIZE.INLINE_GLYPH}
-          color={colors.TEXT_MUTED}
-          modifiers={[frame({ width: MARK_SIZE.MESSAGE_FACE }), accessibilityHidden()]}
-        />
-        <Text
-          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
-        >
-          {`${event.who.name} ${event.did}${when === undefined ? "" : ` · ${when}`}`}
-        </Text>
-        <Spacer />
+      <HStack spacing={GLYPH_GAP.MESSAGE} alignment="top">
+        <WriterFace writer={event.who} />
+        <VStack alignment="leading" spacing={SPACE.S1}>
+          <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
+                foregroundStyle(colors.TEXT),
+                lineLimit(1),
+              ]}
+            >
+              {event.who.name}
+            </Text>
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.WRITER }),
+                foregroundStyle(colors.TEXT_MUTED),
+              ]}
+            >
+              {event.did}
+            </Text>
+            {when === undefined ? null : (
+              <Text
+                modifiers={[
+                  font({ textStyle: TYPE_ROLE.TIME }),
+                  monospacedDigit(),
+                  foregroundStyle(colors.TEXT_MUTED),
+                ]}
+              >
+                {when}
+              </Text>
+            )}
+            <Spacer />
+          </HStack>
+          {event.reason === undefined ? null : (
+            <Text modifiers={[font({ textStyle: TYPE_ROLE.WRITER }), foregroundStyle(colors.TEXT)]}>
+              {event.reason}
+            </Text>
+          )}
+        </VStack>
       </HStack>
-      {event.reason === undefined ? null : (
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_LINE }),
-            foregroundStyle(colors.TEXT_MUTED),
-            padding({ leading: MESSAGE_SEAT }),
-          ]}
-        >
-          {event.reason}
-        </Text>
-      )}
     </VStack>
   );
 }
@@ -646,6 +703,18 @@ export function MessageAnswer({
   );
 }
 
+const MessageWordsLook = createContext<MarkdownLook>(MARKDOWN_LOOK.CONVERSATION);
+
+export function MessageWordsLookProvider({
+  look,
+  children,
+}: {
+  readonly look: MarkdownLook;
+  readonly children: ReactNode;
+}) {
+  return <MessageWordsLook value={look}>{children}</MessageWordsLook>;
+}
+
 export function MessageBody({
   message,
   drawing,
@@ -661,6 +730,7 @@ export function MessageBody({
   readonly style?: StyleProp<ViewStyle> | undefined;
 }) {
   const scoped = message.pictureScope ?? ownScope;
+  const look = useContext(MessageWordsLook);
 
   return scoped(
     <View style={[styles.body, style]}>
@@ -674,7 +744,7 @@ export function MessageBody({
       {message.words.trim() === "" ? null : (
         <MessageWords>
           <Markdown
-            look={MARKDOWN_LOOK.CONVERSATION}
+            look={look}
             words={message.words}
             repository={drawing.repository}
             githubWords={drawing.githubWords}
@@ -751,7 +821,7 @@ export function MessageView({
   const { writer } = message;
   const moment = now ?? Date.now();
 
-  const name = (
+  const named = (
     <Text
       modifiers={[
         font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
@@ -762,6 +832,16 @@ export function MessageView({
       {writer.name}
     </Text>
   );
+
+  const name =
+    message.settles === undefined ? (
+      named
+    ) : (
+      <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
+        {named}
+        <SettledDid settles={message.settles} />
+      </HStack>
+    );
 
   const time = (
     <Text
@@ -775,21 +855,7 @@ export function MessageView({
     </Text>
   );
 
-  const face = writer.agent ? (
-    <AgentTile
-      harness={writer.harness}
-      face={writer.manager?.face}
-      working={writer.manager?.working}
-      size={MARK_SIZE.MESSAGE_FACE}
-    />
-  ) : (
-    <Avatar
-      name={writer.name}
-      id={writer.id}
-      picture={writer.picture}
-      size={MARK_SIZE.MESSAGE_FACE}
-    />
-  );
+  const face = <WriterFace writer={writer} />;
 
   const pending = message.pending === true ? <PendingTag /> : null;
 
@@ -807,7 +873,10 @@ export function MessageView({
     </HStack>
   );
 
-  const who = message.pending === true ? `${writer.name}, ${PENDING_WORD}` : writer.name;
+  const heard =
+    message.settles === undefined ? writer.name : `${writer.name} ${SETTLED_DID[message.settles]}`;
+
+  const who = message.pending === true ? `${heard}, ${PENDING_WORD}` : heard;
 
   const writerHeard = [
     accessibilityElement("ignore"),

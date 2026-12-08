@@ -61,7 +61,8 @@ import { AudioClip } from "./audio-clip.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { CALL_GROUP_EDGE, CallGroup } from "./call-group.js";
 import { CallMarkRule } from "./call-mark.js";
-import { NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
+import { useCardStyle } from "./card.js";
+import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
 import { ChipMarkView } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
 import { LATEST_REACH, useLandedBelow, useOfferLatest } from "./dock-latest.js";
@@ -123,6 +124,7 @@ import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js"
 import { useTickingNow } from "./ticking-now.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import {
+  CARD_SIZE,
   GLYPH_GAP,
   LAYOUT_SIZE,
   MARK_SIZE,
@@ -267,23 +269,16 @@ const styles = StyleSheet.create({
   undelivered: { alignSelf: "flex-start", paddingTop: SPACE.S1 },
   turnActs: { alignSelf: "flex-start", marginStart: -SPACE_OFF_GRID.S3_5 },
   originBody: { alignSelf: "stretch", gap: SPACE.S1 },
-  openingCard: {
-    alignSelf: "stretch",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: RADIUS.L,
-    overflow: "hidden",
-  },
   openingHead: {
     flexDirection: "row",
     alignItems: "center",
     gap: SPACE.S2,
-    paddingHorizontal: SPACE.S3,
-    paddingVertical: SPACE_OFF_GRID.S2_5,
+    padding: CARD_SIZE.PADDING,
   },
   openingWords: {
-    gap: SPACE_OFF_GRID.S2_5,
-    paddingHorizontal: SPACE.S3,
-    paddingBottom: SPACE_OFF_GRID.S2_5,
+    gap: CARD_SIZE.GAP,
+    paddingHorizontal: CARD_SIZE.PADDING,
+    paddingBottom: CARD_SIZE.PADDING,
   },
   callLine: {
     flexDirection: "row",
@@ -323,11 +318,7 @@ const styles = StyleSheet.create({
   page: {
     flexDirection: "row",
     alignItems: "center",
-    gap: SPACE_OFF_GRID.S2_5,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: RADIUS.L,
-    paddingHorizontal: SPACE.S3,
-    paddingVertical: SPACE_OFF_GRID.S2_5,
+    gap: SPACE.S3,
   },
   headLine: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S1_5 },
   older: { alignItems: "center", gap: SPACE.S2, paddingVertical: SPACE_OFF_GRID.S2_5 },
@@ -635,6 +626,7 @@ function ChannelSaid({
     <MessageRow
       name={sender.name}
       face={<SenderFace sender={sender} faces={faces} size={MARK_SIZE.MESSAGE_FACE} />}
+      settled={item.settled}
       address={sender.address}
       opens={!item.joinsAbove}
       stamp={item.stamp}
@@ -651,6 +643,7 @@ function ChannelSaid({
               key: picture.key,
               source: picture.url ?? saidSource(drawing, picture.pictureId),
               alt: picture.name,
+              size: picture.size,
               onRetry:
                 picture.pictureId === undefined ? undefined : retryOf(drawing, picture.pictureId),
             }))}
@@ -669,6 +662,11 @@ function ChannelSaid({
           />
         ))}
       </HeldLeadProvider>
+      {item.answer === undefined ? null : (
+        <InlineHost matchContents={{ vertical: true }}>
+          <MessageAnswer message={item.answer} />
+        </InlineHost>
+      )}
       {inboxReply === undefined ? null : (
         <InboxReplyBody reply={inboxReply} at={item.at} width={width} drawing={drawing} />
       )}
@@ -1447,14 +1445,10 @@ function OpeningCard({
   const glyph = useScaledSize(MARK_SIZE.GLYPH);
   const { open } = card;
   const look = CARD_LOOK[card.lead];
+  const cardStyle = useCardStyle();
 
   return (
-    <View
-      style={[
-        styles.openingCard,
-        { backgroundColor: colors.SURFACE, borderColor: colors.CHIP_EDGE },
-      ]}
-    >
+    <View style={cardStyle}>
       <CardMenu
         words={item.words}
         link={drawing.messageLink?.(item.place.row)}
@@ -1783,6 +1777,7 @@ function ShownMediaView({
           source={source}
           alt={shown.label}
           caption={shown.caption}
+          size={shown.size}
           onRetry={onRetry}
         />
       );
@@ -2009,6 +2004,7 @@ function LineSaid({
             key: picture.key,
             source: picture.url ?? saidSource(drawing, picture.pictureId),
             alt: picture.name,
+            size: picture.size,
             onRetry:
               picture.pictureId === undefined ? undefined : retryOf(drawing, picture.pictureId),
           }))}
@@ -2151,6 +2147,7 @@ function RowBody({
   const large = useAccessibilitySize();
   const pageMark = useScaledSize(MARK_SIZE.WRITER);
   const pageChevron = useScaledSize(MARK_SIZE.CHEVRON);
+  const pageCard = useCardStyle(true);
   const copyWords = useCopyWords();
 
   switch (item.kind) {
@@ -2209,6 +2206,13 @@ function RowBody({
         />
       );
     case TRANSCRIPT_ITEM.RULE:
+      if (item.look === RULE_LOOK.DAY)
+        return (
+          <View style={[styles.row, { paddingTop: SPACE.S6 }]}>
+            <DayRule words={item.words} />
+          </View>
+        );
+
       return (
         <View style={[styles.row, { paddingVertical: SPACE_OFF_GRID.S2_5 }]}>
           {item.look === RULE_LOOK.NEW ? (
@@ -2294,10 +2298,7 @@ function RowBody({
             accessibilityRole="button"
             accessibilityLabel={`${item.title}, ${PAGE_WORD}`}
             accessibilityHint="Opens the page"
-            style={[
-              styles.page,
-              { backgroundColor: colors.SURFACE, borderColor: colors.CHIP_EDGE },
-            ]}
+            style={[...pageCard, styles.page]}
           >
             <SymbolView
               name={glyphSymbol(GLYPH.PAGE)}

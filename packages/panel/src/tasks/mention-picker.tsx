@@ -12,7 +12,7 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { machineName, type ThisMac } from "@repo/features/machine-name";
 import type { MentionHolder } from "@repo/features/mention-holder";
 import { MENTION_FROM, MENTION_WIDEN, narrowingQuery } from "@repo/features/mention-kind";
-import type { Mention, MentionPlace } from "@repo/features/mention-link";
+import { type Mention, type MentionPlace, pageRepositoryOf } from "@repo/features/mention-link";
 import {
   agentCandidate,
   appCandidates,
@@ -39,10 +39,8 @@ import {
   offeredTasks,
   offeredThreads,
   pageCandidate,
-  pathCandidates,
   personCandidate,
   pullRequestCandidate,
-  type RepositoryPath,
   serverCandidates,
   skillCandidate,
   taskCandidate,
@@ -53,7 +51,7 @@ import { hitRangesIn, searchHit } from "@repo/features/search-score";
 import { searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { SkillOption } from "@repo/features/skill-mention";
-import { TASK_TREE_ENTRY, type TaskSummary, type TaskTreeAnswer } from "@repo/features/task-wire";
+import type { TaskSummary } from "@repo/features/task-wire";
 import { readFailedWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import { managersFirst } from "@repo/features/workspace-managers-model";
@@ -115,14 +113,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { type IntegrationToolsReads, useIntegrationTools } from "../integration-tools.js";
-import {
-  inboxItemsQuery,
-  inboxItemsRetryMutation,
-  repositoryPathsQuery,
-  repositoryPathsRetryMutation,
-  repositoryReadPlace,
-  useHeld,
-} from "../live-reads.js";
+import { inboxItemsQuery, inboxItemsRetryMutation, useHeld } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
@@ -148,6 +139,7 @@ import {
 import { InboxItemChipCard } from "./inbox-item-chip.js";
 import { inboxItemGlyph } from "./inbox-item-parts.js";
 import { useAllowedApps, useMacApps, useMacAppsReadable } from "./mac-apps.js";
+import { useMentionPathsRead } from "./mention-paths-read.js";
 import { PageCard } from "./page-card.js";
 import { PullRequestMark } from "./pull-request-mark.js";
 import { skillOption } from "./skill-ref.js";
@@ -548,6 +540,10 @@ function rowKey(row: MentionRow): string {
 
   if (row.kind === MENTION_OFFER_KIND.SKILL || row.automation !== undefined) return row.id;
 
+  if (row.kind === MENTION_OFFER_KIND.FILE || row.kind === MENTION_OFFER_KIND.FOLDER) {
+    return row.id;
+  }
+
   if (row.thread !== undefined) return JSON.stringify(row.thread.place);
 
   return JSON.stringify(row.mention);
@@ -829,6 +825,7 @@ export interface MentionSource {
   readonly taskName: string;
   readonly workspace: string;
   readonly repository: string | null;
+  readonly everyRepository?: boolean | undefined;
   readonly workspaceId?: string | undefined;
   readonly text: () => string;
   readonly askText?: (() => void) | undefined;
@@ -836,29 +833,6 @@ export interface MentionSource {
   readonly agents?: readonly MentionableAgent[] | undefined;
   readonly readAgents?: MentionAgentsReader | undefined;
   readonly pullRequests?: readonly MentionablePullRequest[] | undefined;
-}
-
-function treeKey(
-  taskId: string | undefined,
-  workspaceId: string | undefined,
-  repository: string | null,
-): { taskId: string } | { workspaceId: string; repository: string } | undefined {
-  if (taskId !== undefined) return { taskId: taskId };
-
-  if (workspaceId === undefined || repository === null) return undefined;
-
-  return { workspaceId, repository };
-}
-
-function pathsOfAnswer(
-  answer: TaskTreeAnswer | { readonly failure: unknown },
-): readonly RepositoryPath[] | undefined {
-  if (!("folder" in answer)) return undefined;
-
-  return answer.folder.entries.map((entry) => ({
-    path: entry.name,
-    folder: entry.kind === TASK_TREE_ENTRY.FOLDER,
-  }));
 }
 
 function heldKinds(
@@ -873,9 +847,10 @@ function heldKinds(
     readonly machines: number;
     readonly apps: number;
     readonly servers: number;
+    readonly files: boolean;
   },
 ): ReadonlySet<MentionOfferFrom> {
-  const { holder, repository } = source;
+  const { holder } = source;
   const taskId = holder?.taskId;
 
   const agents =
@@ -888,10 +863,7 @@ function heldKinds(
     [MENTION_FROM.PEOPLE, held.people > 0],
     [MENTION_FROM.DESCRIPTION, taskId !== undefined],
     [MENTION_FROM.PAGES, holder !== undefined && (source.pages ?? NO_PAGES).length > 0],
-    [
-      MENTION_FROM.FILES,
-      repository !== null && treeKey(taskId, source.workspaceId, repository) !== undefined,
-    ],
+    [MENTION_FROM.FILES, held.files],
     [MENTION_FROM.THREADS, held.threads > 0],
     [MENTION_FROM.AUTOMATIONS, held.automations > 0],
     [MENTION_FROM.PULL_REQUESTS, (source.pullRequests ?? NO_PULL_REQUESTS).length > 0],
@@ -1020,35 +992,20 @@ export function useMentionPicker({
 
   const tasksWorkspace = workspaces.find((each) => each.id === tasksWorkspaceId);
 
-  const pathsKey = treeKey(taskId, workspaceId, repository);
-  const heldPlace = pathsKey === undefined ? undefined : repositoryReadPlace(pathsKey, repository);
-  const heldPaths = useHeld({ ...repositoryPathsQuery(heldPlace), enabled: open });
-  const retryHeldPaths = useMutation(repositoryPathsRetryMutation());
-  const heldAnswer = heldValue(heldPaths);
-
-  const heldRows = useMemo(
-    () => (heldAnswer === undefined ? undefined : pathsOfAnswer(heldAnswer)),
-    [heldAnswer],
+  const paths = useMentionPathsRead(
+    {
+      taskId,
+      workspace: place.workspace,
+      workspaceId,
+      repository,
+      everyRepository: source?.everyRepository === true,
+    },
+    open,
   );
 
-  const read = heldRows;
   const slug = place.workspace;
-
-  const pathsSearched = useMemo(
-    () =>
-      mentionPaths(
-        read === undefined ? NO_ROWS : pathCandidates(read, { workspace: slug, repository }),
-      ),
-    [read, slug, repository],
-  );
-
-  const pathsFailed =
-    heldPaths.standing === HELD_STANDING.NEVER_FAILED ||
-    (heldAnswer !== undefined && heldRows === undefined);
-
-  const readPathsAgain = (): void => {
-    if (heldPlace !== undefined) retryHeldPaths.mutate(heldPlace);
-  };
+  const pathRows = paths.rows;
+  const pathsSearched = useMemo(() => mentionPaths(pathRows ?? NO_ROWS), [pathRows]);
 
   const { data: workspaceTasks } = useLiveQuery((q) =>
     !open || tasksWorkspaceId === undefined
@@ -1164,6 +1121,7 @@ export function useMentionPicker({
           machines: machineRowsOffered.length,
           apps: appRowsOffered.length,
           servers: servers.length,
+          files: paths.offered,
         }),
         servers,
       )
@@ -1293,9 +1251,7 @@ export function useMentionPicker({
     open &&
     (directory.reading ||
       (readAgents !== undefined && wantsAgents) ||
-      (read === undefined &&
-        !pathsFailed &&
-        treeKey(taskId, workspaceId, repository) !== undefined) ||
+      (paths.reading && !paths.failed) ||
       (skills !== undefined && skills.known === undefined && !skills.unread) ||
       (threadsAsked && feedRead.standing === HELD_STANDING.NEVER) ||
       (automationsAsked && automationsRead === undefined) ||
@@ -1310,7 +1266,7 @@ export function useMentionPicker({
         ...(readAgents !== undefined && agentsFailed
           ? [{ read: MENTION_READ.AGENTS, retry: () => void agentsQuery.refetch() }]
           : []),
-        ...(pathsFailed ? [{ read: MENTION_READ.FILES, retry: readPathsAgain }] : []),
+        ...(paths.failed ? [{ read: MENTION_READ.FILES, retry: paths.retry }] : []),
         ...(skills?.unread === true ? [{ read: MENTION_READ.SKILLS, retry: skills.ask }] : []),
         ...(threadsAsked && feedRead.standing === HELD_STANDING.NEVER_FAILED
           ? [{ read: MENTION_READ.THREADS, retry: () => retryFeed.mutate() }]
@@ -1432,6 +1388,7 @@ export function useMentionPicker({
     if (isPickDate(row)) {
       if (trigger !== undefined) pickNewDate(trigger);
     } else if (isKindChoice(row)) openRow(row);
+    else if (row.kind === MENTION_OFFER_KIND.FOLDER && row.mention === undefined) openRow(row);
     else if (row.kind === MENTION_OFFER_KIND.SKILL) skills?.onChoose(row.id);
     else onChoose({ name: row.written ?? row.name, target: row.target });
   };
@@ -1506,17 +1463,18 @@ export function useMentionPicker({
   const rowGlyph: RowGlyphOf = (row) => <RowGlyph row={row} workspace={place.workspace} />;
 
   const rowCard: RowCardOf = (row) => {
-    const mention = candidateOf(row)?.mention;
+    const candidate = candidateOf(row);
+    const mention = candidate?.mention;
 
-    if (mention === undefined) return undefined;
+    if (candidate === undefined || mention === undefined) return undefined;
 
     return entityCard(entityOfMention(mention), {
       own: undefined,
       glyph: rowGlyph(row),
-      name: candidateOf(row)?.written ?? row.name,
+      name: candidate.written ?? row.name,
       workspace: place.workspace,
       wordsWorkspaceId: tasksWorkspaceId,
-      repository: repository ?? undefined,
+      repository: pageRepositoryOf(candidate.target) ?? repository ?? undefined,
       gone: undefined,
     });
   };

@@ -12,97 +12,133 @@ import {
   Shortcut,
   TileColumn,
   TileColumnAction,
+  TileColumnItem,
+  TileColumnList,
   TitleSearch,
   Tooltip,
   WorkspaceTilePress,
 } from "@repo/ui";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
-import type { PointerEventHandler, ReactNode } from "react";
+import { memo, type PointerEventHandler, type ReactNode } from "react";
 import { runAppCommand } from "../app-commands.js";
+import { MemberDirectory } from "../member-directory.js";
 import type { NavigationHistory } from "../places/window-history.js";
 import { SHELL_ROOM } from "../shell-room.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { HistoryButtons } from "./desktop-sidebar.js";
 import { useOpenNewWorkspace } from "./new-workspace.js";
-import { useWorkspacesWaiting } from "./places-waiting.js";
+import { useWorkspacesWaiting, type WaitingReader } from "./places-waiting.js";
+import { useRowMoveKeys } from "./row-moves.js";
+import { useRowDrag } from "./use-row-drag.js";
 import { useWorkspaceChords } from "./workspace-keys.js";
+import { useWorkspaceOrder } from "./workspace-order.js";
 import { TILE_SIZE, WorkspaceTile } from "./workspace-tile.js";
 
 function searchWords(name: string | undefined): ReactNode {
   return name === undefined ? "Search" : <ReplayMask>{`Search ${name}`}</ReplayMask>;
 }
 
-export function WindowTitleBar({
+function openPalette(): void {
+  runAppCommand(APP_COMMAND.COMMAND_PALETTE);
+}
+
+const TitleBarSearch = memo(function TitleBarSearch({
+  workspaceName,
+}: {
+  workspaceName: string | undefined;
+}): React.JSX.Element {
+  return (
+    <ReplayUnmask>
+      <TitleSearch
+        shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.COMMAND_PALETTE].chord} />}
+        onPress={openPalette}
+      >
+        {searchWords(workspaceName)}
+      </TitleSearch>
+    </ReplayUnmask>
+  );
+});
+
+export const WindowTitleBar = memo(function WindowTitleBar({
   lead,
   history,
-  workspaceName,
+  workspace,
+  me,
   onPointerLeave,
 }: {
   lead: ReactNode;
   history: NavigationHistory;
-  workspaceName: string | undefined;
+  workspace: TasksControl["workspace"];
+  me: TasksControl["me"];
   onPointerLeave: PointerEventHandler<HTMLElement>;
 }): React.JSX.Element {
   return (
     <header className="window-title-bar" onPointerLeave={onPointerLeave}>
       <div className="window-title-bar-start">
         {lead}
-        <HistoryButtons history={history} room={SHELL_ROOM.WIDE} />
+        <MemberDirectory workspace={workspace} readerId={me}>
+          <HistoryButtons history={history} room={SHELL_ROOM.WIDE} />
+        </MemberDirectory>
       </div>
-      <ReplayUnmask>
-        <TitleSearch
-          shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.COMMAND_PALETTE].chord} />}
-          onPress={() => runAppCommand(APP_COMMAND.COMMAND_PALETTE)}
-        >
-          {searchWords(workspaceName)}
-        </TitleSearch>
-      </ReplayUnmask>
+      <TitleBarSearch workspaceName={workspace?.name} />
     </header>
   );
-}
+});
 
-export function WorkspaceColumn({
-  tasks,
+export const WorkspaceColumn = memo(function WorkspaceColumn({
+  workspaces,
+  listed,
+  waitingFor,
+  onChooseWorkspace,
   onPointerLeave,
 }: {
-  tasks: TasksControl;
+  workspaces: TasksControl["workspaces"];
+  listed: string | undefined;
+  waitingFor: WaitingReader;
+  onChooseWorkspace: TasksControl["onChooseWorkspace"];
   onPointerLeave: PointerEventHandler<HTMLElement>;
 }): React.JSX.Element {
-  const listed = tasks.workspace?.id;
-  const waiting = useWorkspacesWaiting(tasks);
+  const waiting = useWorkspacesWaiting(waitingFor);
   const chords = useWorkspaceChords();
   const onNewWorkspace = useOpenNewWorkspace();
-  const first = tasks.workspaces[0]?.id;
+  const first = workspaces[0]?.id;
+  const order = useWorkspaceOrder(workspaces);
+  const drag = useRowDrag(order.move);
+  const keys = useRowMoveKeys(order.move);
 
   return (
     <div className="window-workspaces" onPointerLeave={onPointerLeave}>
       <TileColumn label="Workspaces">
-        {tasks.workspaces.map((workspace, index) => {
-          const shared = workspaceSharedWords(workspace.memberCount, workspace.id === first);
-          const count = workspace.id === listed ? 0 : (waiting.get(workspace.id) ?? 0);
+        <TileColumnList onPointerDown={drag} {...keys}>
+          {order.workspaces.map((workspace, index) => {
+            const shared = workspaceSharedWords(workspace.memberCount, workspace.id === first);
+            const count = workspace.id === listed ? 0 : (waiting.get(workspace.id) ?? 0);
 
-          return (
-            <Tooltip key={workspace.id} label={workspace.name} chord={chords[index]}>
-              <WorkspaceTilePress
-                label={workspaceTileWords(workspace.name, shared, count)}
-                current={workspace.id === listed}
-                onPress={() => {
-                  if (workspace.id !== listed) tasks.onChooseWorkspace(workspace.id);
-                }}
-              >
-                <ReplayMask>
-                  <CornerDot
-                    shown={count > 0}
-                    tone={CORNER_DOT_TONE.ATTENTION}
-                    place={CORNER_DOT_PLACE.CUTOUT}
+            return (
+              <TileColumnItem key={workspace.id}>
+                <Tooltip label={workspace.name} chord={chords[index]}>
+                  <WorkspaceTilePress
+                    label={workspaceTileWords(workspace.name, shared, count)}
+                    current={workspace.id === listed}
+                    onPress={() => {
+                      if (workspace.id !== listed) onChooseWorkspace(workspace.id);
+                    }}
                   >
-                    <WorkspaceTile workspace={workspace} size={TILE_SIZE.HEAD} />
-                  </CornerDot>
-                </ReplayMask>
-              </WorkspaceTilePress>
-            </Tooltip>
-          );
-        })}
+                    <ReplayMask>
+                      <CornerDot
+                        shown={count > 0}
+                        tone={CORNER_DOT_TONE.ATTENTION}
+                        place={CORNER_DOT_PLACE.CUTOUT}
+                      >
+                        <WorkspaceTile workspace={workspace} size={TILE_SIZE.HEAD} />
+                      </CornerDot>
+                    </ReplayMask>
+                  </WorkspaceTilePress>
+                </Tooltip>
+              </TileColumnItem>
+            );
+          })}
+        </TileColumnList>
         <Tooltip label={WORKSPACE_SWITCHER_WORDS.NEW_WORKSPACE}>
           <TileColumnAction
             label={WORKSPACE_SWITCHER_WORDS.NEW_WORKSPACE}
@@ -113,4 +149,4 @@ export function WorkspaceColumn({
       </TileColumn>
     </div>
   );
-}
+});

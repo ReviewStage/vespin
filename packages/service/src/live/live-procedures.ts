@@ -77,7 +77,8 @@ import { machineAsksRead } from "./reads/machine-asks.js";
 import { machineCommandsRead } from "./reads/machine-commands.js";
 import { machinesRead } from "./reads/machines.js";
 import { managerChatRead, managerChatThreadRead } from "./reads/manager-chat.js";
-import { managerThreadsRead } from "./reads/manager-threads.js";
+import { managerChatPinsRead, managerThreadsRead } from "./reads/manager-threads.js";
+import { messagesRead } from "./reads/messages.js";
 import { agentPagesRead, taskPagesRead } from "./reads/pages.js";
 import {
   pullRequestChaptersRead,
@@ -782,7 +783,14 @@ function answerBoundRead<Read extends AnyLiveRead>(read: BoundLiveRead<Read>) {
     const bound = { ...params, ...served } as LiveReadParams<Read>;
 
     if (read.admit !== undefined) yield* read.admit(bound, asked);
-    const sealed = yield* boundParts(read, bound, asked, context.request);
+    const parts = Effect.result(boundParts(read, bound, asked, context.request));
+
+    const [, partsRead] = yield* Effect.all(
+      [read.admitBeside === undefined ? Effect.void : read.admitBeside(bound, asked), parts],
+      { concurrency: 2 },
+    );
+
+    const sealed = yield* Effect.fromResult(partsRead);
 
     if (read.answered !== undefined) yield* read.answered(sealed.queries);
 
@@ -837,7 +845,9 @@ export function liveProcedures(
     taskComments: signedIn.taskComments.effect(answerBoundRead(taskCommentsRead)),
     managerChat: signedIn.managerChat.effect(answerBoundRead(managerChatRead)),
     managerChatThread: signedIn.managerChatThread.effect(answerBoundRead(managerChatThreadRead)),
+    managerChatPins: signedIn.managerChatPins.effect(answerBoundRead(managerChatPinsRead)),
     managerThreads: signedIn.managerThreads.effect(answerBoundRead(managerThreadsRead)),
+    messages: signedIn.messages.effect(answerBoundRead(messagesRead)),
     agentFollowers: signedIn.agentFollowers.effect(answerBoundRead(agentFollowersRead)),
     taskBrowserTabs: signedIn.taskBrowserTabs.effect(answerBoundRead(taskBrowserTabsRead)),
     agentBrowserTabs: signedIn.agentBrowserTabs.effect(answerBoundRead(agentBrowserTabsRead)),

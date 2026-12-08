@@ -1,3 +1,4 @@
+import { SURFACE_PLATFORM } from "@repo/features/surface-open";
 import { ACT_PORT, type PreloadBridge } from "@repo/host/bridge";
 import type { TaskListCollections } from "@repo/host/task-list-following";
 import { actPort, installActPort, installAppBridge, openPushStream } from "@repo/panel/app-bridge";
@@ -13,6 +14,7 @@ import {
 } from "@repo/panel/panel-spans";
 import { queryClient } from "@repo/panel/query-client";
 import { installSendTracer } from "@repo/panel/send-traces";
+import { installSurfaceOpenRecorder } from "@repo/panel/surface-open-span";
 import { followAppState } from "@repo/panel/use-app-state";
 import { liftBootFrame } from "@repo/ui/boot-frame";
 import { RELOAD_ROOM, ReloadState } from "@repo/ui/error-boundary";
@@ -42,6 +44,7 @@ export function mountWindow(
 
   const sentry = startDesktopSentry();
   installPanelSpanRecorder(sentry.recordSpan);
+  installSurfaceOpenRecorder(sentry.recordSpan, SURFACE_PLATFORM.DESKTOP);
   installSendTracer(sentry.traceSend);
   installShownFailureReporter(sentry.reportShownFailure, queryClient);
 

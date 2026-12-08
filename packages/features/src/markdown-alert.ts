@@ -8,7 +8,7 @@ export const ALERT_KIND = {
 
 export type AlertKind = (typeof ALERT_KIND)[keyof typeof ALERT_KIND];
 
-export const ALERT_MARKER = /^\s*\[!(note|tip|important|warning|caution)\][^\S\n]*(?:\n|$)/iu;
+const ALERT_MARKER = /^\s*\[!(note|tip|important|warning|caution)\][^\S\n]*(?:\n|$)/iu;
 
 export const ALERT_TITLE = {
   [ALERT_KIND.NOTE]: "Note",

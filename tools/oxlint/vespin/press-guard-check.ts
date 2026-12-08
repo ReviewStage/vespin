@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { ARCHIVE_WRITE_GUARD_RULE, namesArchiveWrite } from "./shared/archive-write-guard.ts";
 import { ARROW_KEY_GUARD_RULE, NAMES_ARROW_KEY } from "./shared/arrow-key-guard.ts";
 import { BAR_ITEM_GUARD_RULE } from "./shared/bar-item-guard.ts";
@@ -27,6 +26,7 @@ import { isOutsideUiNative, NATIVE_PRESS_GUARD_RULE } from "./shared/native-pres
 import { isNativeStyleSource, NATIVE_SIZE_GUARD_RULE } from "./shared/native-size-guard.ts";
 import { namesObjectKeys, OBJECT_KEYS_GUARD_RULE } from "./shared/object-keys-guard.ts";
 import { OPEN_PAGE_GUARD_RULE } from "./shared/open-page-guard.ts";
+import { isOverlayWatched, OVERLAY_GUARD_RULE } from "./shared/overlay-guard.ts";
 import { namesEllipsisPlaceholder, PLACEHOLDER_GUARD_RULE } from "./shared/placeholder-guard.ts";
 import {
   configWeakensGuard,
@@ -38,7 +38,7 @@ import {
 } from "./shared/press-guard.ts";
 import { PRESS_LISTENER_GUARD_RULE } from "./shared/press-listener-guard.ts";
 import { QUERY_STATUS_GUARD_RULE, watchesQueryStatus } from "./shared/query-status-guard.ts";
-import { TYPESCRIPT_SOURCE } from "./shared/repository-path.ts";
+import { REPOSITORY_ROOT, TYPESCRIPT_SOURCE } from "./shared/repository-path.ts";
 import { namesRetired, RETIRED_GUARD_RULE } from "./shared/retired.ts";
 import { ROW_BEHAVIOR_GUARD_RULE } from "./shared/row-behavior-guard.ts";
 import { namesSandboxDelete, SANDBOX_DELETE_GUARD_RULE } from "./shared/sandbox-delete-guard.ts";
@@ -56,13 +56,6 @@ import {
   TEST_SOURCE,
 } from "./shared/test-guard.ts";
 import { WRITE_MUTATION_GUARD_RULE } from "./shared/write-mutation-guard.ts";
-
-const REPOSITORY_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-);
 
 function sourceFiles(): readonly string[] {
   const listed = spawnSync(
@@ -318,6 +311,13 @@ const GUARDS = [
     watches: (absolute: string) => isWatchedSource(path.relative(REPOSITORY_ROOT, absolute)),
     remedy:
       "Send the write through `useMutation(actMutation(…))` or `pressMutation` (packages/panel/src/act-mutations.ts) and draw its `variables` while it is pending",
+  },
+  {
+    rule: OVERLAY_GUARD_RULE,
+    sources: TYPESCRIPT_SOURCE,
+    watches: (absolute: string) => isOverlayWatched(path.relative(REPOSITORY_ROOT, absolute)),
+    remedy:
+      "Write through a `WriteDeclaration` (packages/sync/src/entity-pool.ts) or lay the overlay with `layOverlay` (packages/sync/src/overlay.ts)",
   },
   {
     rule: RETIRED_GUARD_RULE,

@@ -3,6 +3,7 @@ import { selectAccount } from "@repo/host/app-state-reads";
 import {
   AccountButton,
   type BarAccount,
+  BarLeadTitle,
   useColors,
   useSideRail,
   WorkspaceSwitcher,
@@ -72,24 +73,42 @@ export function useSettingsAccount(): BarAccount | undefined {
   };
 }
 
-export function SettingsBarButton({ switcher }: { readonly switcher?: SwitcherProps | undefined }) {
+function useBarLead(switcher: SwitcherProps | undefined): ReactElement | undefined {
   const account = useSettingsAccount();
   const rail = useSideRail();
 
-  const lead =
-    switcher !== undefined ? (
-      rail ? undefined : (
-        <WorkspaceSwitcher {...switcher} />
-      )
-    ) : account !== undefined ? (
-      <AccountButton {...account} />
-    ) : undefined;
+  if (switcher !== undefined) return rail ? undefined : <WorkspaceSwitcher {...switcher} />;
+
+  return account === undefined ? undefined : <AccountButton {...account} />;
+}
+
+export function SettingsBarButton({ switcher }: { readonly switcher?: SwitcherProps | undefined }) {
+  const lead = useBarLead(switcher);
 
   if (lead === undefined) return null;
 
   return (
     <Stack.Toolbar placement="left">
       <Stack.Toolbar.View>{lead}</Stack.Toolbar.View>
+    </Stack.Toolbar>
+  );
+}
+
+export function TitledBarLead({
+  title,
+  switcher,
+}: {
+  readonly title: string;
+  readonly switcher: SwitcherProps | undefined;
+}) {
+  const lead = useBarLead(switcher);
+
+  return (
+    <Stack.Toolbar placement="left">
+      {lead === undefined ? null : <Stack.Toolbar.View>{lead}</Stack.Toolbar.View>}
+      <Stack.Toolbar.View hidesSharedBackground>
+        <BarLeadTitle title={title} />
+      </Stack.Toolbar.View>
     </Stack.Toolbar>
   );
 }

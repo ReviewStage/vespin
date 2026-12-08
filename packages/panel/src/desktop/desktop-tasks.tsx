@@ -77,6 +77,11 @@ import {
 } from "../tasks/description-body.js";
 import { CommentFocusScope } from "../tasks/description-comments.js";
 import { useDescriptionEdit, useDescriptionRetry } from "../tasks/description-doors.js";
+import {
+  DescriptionOutlineButton,
+  useDescriptionOutlineDoor,
+} from "../tasks/description-outline.js";
+import { useEditAgents } from "../tasks/edit-ref.js";
 import { keyedItem } from "../tasks/inbox-model.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
@@ -453,6 +458,7 @@ function DescriptionDocument({
   const { onArea: setArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
   const [column, setColumn] = useState<HTMLElement | null>(null);
   const [documentBox, setDocumentBox] = useState<HTMLElement | null>(null);
+  const outline = useDescriptionOutlineDoor();
   const headingTask = region.kind === TASK_REGION.READY ? region.task.id : undefined;
   const columnHeld = useMemo(() => ({ current: column }), [column]);
 
@@ -778,7 +784,7 @@ function DescriptionDocument({
   }, [tabAgent, boardOpen, boardSettled, waitingOf, openWaitingThread]);
 
   const reader = useMemo(() => ({ readerId: tasks.me }), [tasks.me]);
-  const editAgents = useMemo(() => ({ control: agents, onOpen: openAgent }), [agents, openAgent]);
+  const editAgents = useEditAgents(agents, openAgent);
   const taskMenuHand = useRef<TaskMenuItems | undefined>(undefined);
 
   const descriptionMenu = useMemo<DocumentMenu>(
@@ -1191,6 +1197,7 @@ function DescriptionDocument({
           intro={OVERVIEW_INTRO}
           titleActions={!phone}
           shown={overviewShown}
+          outline={outline}
         />
       )}
     </Fill>
@@ -1283,12 +1290,17 @@ function DescriptionDocument({
         },
       }}
       actions={
-        <PlaceMore
-          thing={PHONE_THING[pane]}
-          shown={tasks.shown}
-          groups={(opener) => [...phoneFindGroups(), ...shownGroups(opener)]}
-          ends={() => (pane === TASK_PANE.OVERVIEW ? descriptionMenu : undefined)}
-        />
+        <>
+          {pane === TASK_PANE.OVERVIEW ? (
+            <DescriptionOutlineButton key={task.id} door={outline} />
+          ) : null}
+          <PlaceMore
+            thing={PHONE_THING[pane]}
+            shown={tasks.shown}
+            groups={(opener) => [...phoneFindGroups(), ...shownGroups(opener)]}
+            ends={() => (pane === TASK_PANE.OVERVIEW ? descriptionMenu : undefined)}
+          />
+        </>
       }
     />
   ) : null;
@@ -1364,6 +1376,9 @@ function DescriptionDocument({
                               onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
                             />
                           )}
+                          {overviewShown ? (
+                            <DescriptionOutlineButton key={task.id} door={outline} />
+                          ) : null}
                           <CopyChord copy={tasks.copy} />
                           {terminalDoors.terminals ? (
                             <TerminalCommands

@@ -1,3 +1,4 @@
+import { bySyncSwitch } from "@repo/features/sync-families";
 import { EXPERIMENT, type Experiment } from "./experiments.js";
 
 export const SETTINGS_SEARCH_ANCHOR_ATTRIBUTE = "data-search-anchor";
@@ -40,11 +41,9 @@ export const SETTINGS_SEARCH_ROW = {
   BILLING_DAILY: "billing-daily",
   BILLING_REPOSITORIES: "billing-repositories",
   BILLING_AGENTS: "billing-agents",
-  BILLING_TOKENS: "billing-tokens",
-  BILLING_TOKEN_MEMBERS: "billing-token-members",
-  BILLING_ACTIVITY: "billing-activity",
-  BILLING_ACTIVITY_MEMBERS: "billing-activity-members",
-  BILLING_ACTIVITY_REPOSITORIES: "billing-activity-repositories",
+  USAGE_OVERVIEW: "usage-overview",
+  USAGE_BREAKDOWN: "usage-breakdown",
+  USAGE_ACTIVITY: "usage-activity",
   BILLING_OWN: "billing-own",
   BILLING_STATUS: "billing-status",
   ENVIRONMENT_SANDBOX: "environment-sandbox",
@@ -59,4 +58,5 @@ export const EXPERIMENT_ANCHOR = {
   [EXPERIMENT.TURN_CHANGES]: "experiment-turn-changes",
   [EXPERIMENT.REPLY_BUTTONS]: "experiment-reply-buttons",
   [EXPERIMENT.CURSOR]: "experiment-cursor",
+  ...bySyncSwitch((family) => family.anchor),
 } as const satisfies Record<Experiment, string>;

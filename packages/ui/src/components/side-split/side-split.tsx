@@ -8,7 +8,7 @@ import {
 
 export interface SideSplitBounds {
   readonly MIN: number;
-  readonly MAX: number;
+  readonly MAX?: number;
   readonly DEFAULT: number;
 }
 

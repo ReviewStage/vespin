@@ -1,4 +1,8 @@
-import type { AgentQueue, QueuedMessage } from "@repo/features/agent-queue-wire";
+import {
+  type AgentQueue,
+  type QueuedMessage,
+  queueReordered,
+} from "@repo/features/agent-queue-wire";
 import { QUEUE_LEFT_WORDS, QUEUE_REFUSED_WORDS } from "@repo/features/agent-queue-words";
 import { AGENT_CALL_FAILURE, type AgentQueueAnswerView } from "@repo/features/agent-view";
 import {
@@ -10,6 +14,7 @@ import {
   hasWordsOrFiles,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import {
   QUEUE_EDIT_SEND,
   type QueueEditSend,
@@ -21,6 +26,7 @@ import {
 import { SENTRY_SEND_SPAN } from "@repo/features/sentry-tracing";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
+import { type AppStateSnapshot, OWN_TRANSCRIPT } from "@repo/host/app-state";
 import { STATUS_TONE } from "@repo/ui";
 import { PICTURE_STATE } from "@repo/ui/picture-read";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
@@ -30,17 +36,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { sendMutation } from "../act-mutations.js";
 import { keepPictureRead, pictureNow, pictureQuery } from "../picture-query.js";
 import { useToast } from "../toast.js";
+import { drawAhead } from "../use-app-state.js";
 import type { AgentPictureDoor } from "./agent-pictures.js";
 import { putBackRefused } from "./refused-send.js";
-import type { HeldComposer } from "./use-agent-composer.js";
+import { fileUrl, type HeldComposer } from "./use-agent-composer.js";
 
 const UNANSWERED: AgentQueueAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
 
 const NO_MESSAGES: readonly QueuedMessage[] = [];
-
-function fileUrl(file: AgentAttachment): string {
-  return `data:${file.mediaType};base64,${file.data}`;
-}
 
 function filesOf(change: AgentQueueChange): readonly AgentAttachment[] {
   if (change.change !== QUEUE_CHANGE.ADD && change.change !== QUEUE_CHANGE.EDIT) return [];
@@ -72,6 +75,29 @@ function keepLandedFiles(
       keepPictureRead(client, owner, file.id, fileUrl(held));
     }
   }
+}
+
+function withQueueOrder(
+  state: AppStateSnapshot,
+  agentId: string,
+  order: readonly string[],
+): AppStateSnapshot {
+  const transcripts = state[LIVE_READ.TRANSCRIPT];
+  const held = transcripts[agentId];
+  const own = held?.[OWN_TRANSCRIPT];
+  const word = own?.rows?.word;
+
+  if (held === undefined || own?.rows === undefined || word?.queue === undefined) return state;
+  const queue = { ...word.queue, messages: queueReordered(word.queue.messages, order) };
+  const rows = { ...own.rows, word: { ...word, queue } };
+
+  return {
+    ...state,
+    [LIVE_READ.TRANSCRIPT]: {
+      ...transcripts,
+      [agentId]: { ...held, [OWN_TRANSCRIPT]: { ...own, rows } },
+    },
+  };
 }
 
 export interface AgentQueueControl {
@@ -151,7 +177,8 @@ export function useAgentQueue(agentId: string, queue: AgentQueue | undefined): A
 
     if (taken === undefined) return;
     ids.splice(to, 0, taken);
-    void change({ change: QUEUE_CHANGE.REORDER, order: ids });
+    const asked = change({ change: QUEUE_CHANGE.REORDER, order: ids });
+    drawAhead(queryClient, (state) => withQueueOrder(state, agentId, ids), asked);
   };
 
   const remove = (message: QueuedMessage) => {

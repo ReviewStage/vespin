@@ -268,6 +268,7 @@ export const WORKSPACE_MEMORY_SAVE = {
   NOT_MEMBER: "not_member",
   CREDENTIAL: "credential",
   NOT_FOUND: "not_found",
+  ID_TAKEN: "id_taken",
 } as const;
 
 export type WorkspaceMemorySaveAnswer =
@@ -305,6 +306,7 @@ export function saveWorkspaceMemory(
   replaces: string | undefined,
   source?: MemorySource,
   scope: MemoryKeepScope = WORKSPACE_MEMORIES,
+  id?: string,
 ): WorkspaceStoreEffect<WorkspaceMemorySaveAnswer> {
   return Effect.gen(function* () {
     const role = yield* roleIn(userId, workspaceId, scope);
@@ -312,11 +314,13 @@ export function saveWorkspaceMemory(
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY_SAVE.NOT_MEMBER } as const;
 
     if (looksLikeCredential(text)) return { kind: WORKSPACE_MEMORY_SAVE.CREDENTIAL } as const;
-    const outcome = yield* rememberMemory(workspaceId, userId, text, replaces, source, scope);
+    const outcome = yield* rememberMemory(workspaceId, userId, text, replaces, source, scope, id);
 
     switch (outcome.kind) {
       case MEMORY_OUTCOME.NOT_FOUND:
         return { kind: WORKSPACE_MEMORY_SAVE.NOT_FOUND } as const;
+      case MEMORY_OUTCOME.ID_TAKEN:
+        return { kind: WORKSPACE_MEMORY_SAVE.ID_TAKEN } as const;
       default: {
         const kept = outcome.memory;
         const readings = yield* readingsOf(userId, workspaceId, [kept]);

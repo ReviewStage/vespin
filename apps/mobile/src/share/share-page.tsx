@@ -34,7 +34,7 @@ import {
 } from "@repo/ui-native/share-sheet";
 import { type ComponentType, useMemo, useState } from "react";
 
-export const SHARE_PAGE_TEST_ID = {
+const SHARE_PAGE_TEST_ID = {
   FIELD: "share-field",
   ADD: "share-add",
   TO: "share-to",

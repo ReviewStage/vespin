@@ -15,10 +15,12 @@ import {
   type Answered,
   type Confirmation,
   type EntityPool,
+  type FieldChange,
   fieldKind,
   type HeldRows,
   KEPT_BY_SCOPE,
   type PoolRead,
+  type RowKind,
   scopedCollection,
 } from "@repo/sync";
 import {
@@ -32,6 +34,7 @@ import { KEPT_LIST } from "./kept-lists.js";
 import { keyedListLog } from "./list-moves.js";
 import { drawnAtEdges, drawnPerTick } from "./live-collection.js";
 import { confirmWrite, type SyncStanding, syncIdOf, type TxWait } from "./live-follow.js";
+import { SWITCHED_STORED } from "./sync-switches.js";
 import { archivedAgents, heldApart, mergedByStart } from "./task-list-archived.js";
 import { taskListContinuations } from "./task-list-continuations.js";
 import { taskListPullRequests } from "./task-list-pull-requests.js";
@@ -44,9 +47,17 @@ const RECHECKS = 3;
 
 const KEPT_COLD_TASKS = 200;
 
-export const PLAN = fieldKind((row: PlanRow) => row.id);
+export const PLAN: RowKind<PlanRow, FieldChange<PlanRow>> = {
+  ...fieldKind((row: PlanRow) => row.id),
+  stored: SWITCHED_STORED.PLAN,
+  keptOffDisk: true,
+};
 
-export const AGENT = fieldKind((row: AgentRow) => row.id);
+export const AGENT: RowKind<AgentRow, FieldChange<AgentRow>> = {
+  ...fieldKind((row: AgentRow) => row.id),
+  stored: SWITCHED_STORED.AGENT,
+  keptOffDisk: true,
+};
 
 export interface LiveTaskList {
   readonly list: TaskListAnswer;
@@ -238,6 +249,8 @@ export function taskListCollections(
       confirmation,
       adopts: () => true,
       kept: KEPT_LIST.TASK_LIST_PLANS,
+      owns: true,
+      restores: true,
     });
 
     const agentsDrawn = (keys: readonly string[]) => {
@@ -291,6 +304,8 @@ export function taskListCollections(
       redraw: agentsRedraw,
       confirmation,
       kept: KEPT_LIST.TASK_LIST_AGENTS,
+      owns: true,
+      restores: true,
     });
 
     let keptCold: ReadonlySet<string> = new Set();
@@ -299,6 +314,7 @@ export function taskListCollections(
       kept: { ...KEPT_LIST.COLD_PLANS, keeps: (row) => keptCold.has(row.id) },
       redraw: plansRedraw,
       confirmation: () => undefined,
+      restores: true,
     });
 
     const coldAgents: HeldRows<AgentRow> = yield* pool.stand(AGENT, {
@@ -308,6 +324,7 @@ export function taskListCollections(
       },
       redraw: agentsRedraw,
       confirmation: () => undefined,
+      restores: true,
     });
 
     const answering = (yield* Semaphore.make(1)).withPermits(1);

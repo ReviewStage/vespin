@@ -320,6 +320,7 @@ export const RUNS_ON_WORDS = {
   UNKNOWN: "Can't check status",
   CHECKING: "Checking",
   SETTING_UP: "Setting up",
+  SETUP_INTERRUPTED: "Setup interrupted",
   FAILED: "Failed",
   REMOVED: "Removed device",
   NO_MATCH: "No devices match",

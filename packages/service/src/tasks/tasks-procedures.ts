@@ -58,7 +58,12 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { logStoreFailure, logStoreFailureAmong } from "../http/store-failure.js";
-import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
+import {
+  accountMiddleware,
+  hosted,
+  savedReceiptMiddleware,
+  writeReceiptMiddleware,
+} from "../orpc/base.js";
 import {
   DESCRIPTION_SAVE_REFUSAL,
   DESCRIPTION_SAVE_STATUS,
@@ -272,7 +277,7 @@ function createRefused(
   )
     return Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
-  if (Predicate.isTagged(failure, "TaskIdTaken")) return Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  if (Predicate.isTagged(failure, "TaskIdTaken")) return Effect.fail(HOSTED_REFUSAL.ID_TAKEN);
 
   return relationRefused(failure);
 }
@@ -468,7 +473,10 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
       return { deleted: true as const, txid };
     }),
 
-    editDescription: tasks.editDescription.effect(function* ({ input, context }) {
+    editDescription: tasks.editDescription.use(savedReceiptMiddleware).effect(function* ({
+      input,
+      context,
+    }) {
       const taskId = yield* pathUuid(input.params.id);
       const saved = yield* saveDeveloperEdit({ userId: context.userId, taskId }, input.body);
 
@@ -512,7 +520,10 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
       return { revision: revision.value };
     }),
 
-    restoreDescription: tasks.restoreDescription.effect(function* ({ input, context }) {
+    restoreDescription: tasks.restoreDescription.use(writeReceiptMiddleware).effect(function* ({
+      input,
+      context,
+    }) {
       const taskId = yield* pathUuid(input.id);
       const restored = yield* restoreRevision({ userId: context.userId, taskId }, input.seq);
 

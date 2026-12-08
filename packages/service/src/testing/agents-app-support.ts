@@ -55,6 +55,7 @@ import { type SandboxDeleteReach, sessionSandboxesLayer } from "../agents/sessio
 import {
   type AgentSessions,
   MACHINE_UP,
+  type PlanRefusal,
   SESSION_CANCEL_OUTCOME,
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
@@ -154,7 +155,7 @@ const AGENT_APPROVAL_PATH = /^\/api\/agents\/[^/]+\/approvals\/[^/]+$/u;
 const AGENT_BUTTON_PATH = /^\/api\/agents\/[^/]+\/buttons\/[^/]+(?:\/press)?$/u;
 
 const CHAT_MESSAGE_PATH =
-  /^\/api\/agents\/[^/]+\/(?:chat-messages\/[^/]+(?:\/reactions)?|chat-threads\/[^/]+\/remind)$/u;
+  /^\/api\/agents\/[^/]+\/(?:chat-messages\/[^/]+(?:\/reactions|\/pin)?|chat-threads\/[^/]+\/(?:remind|done))$/u;
 
 export const RELAY = { owner: "Acme", name: "Relay" } as const;
 export const RELAY_FULL_NAME = `${RELAY.owner}/${RELAY.name}`;
@@ -258,6 +259,7 @@ export function fakeAgentSessions(
     readonly resetSees?: Effect.Effect<boolean>;
     readonly canceling?: Effect.Effect<void>;
     readonly answers?: RunnerAnswer;
+    readonly refusing?: () => PlanRefusal | undefined;
   } = {},
 ) {
   const together = Latch.makeUnsafe(options.cancelsTogether === undefined);
@@ -323,6 +325,12 @@ export function fakeAgentSessions(
             sessionId,
             deliveryId: `delivery-${deliveries}`,
           } as const;
+        }
+
+        const planRefusal = options.refusing?.();
+
+        if (planRefusal !== undefined) {
+          return { outcome: SESSION_SEND_OUTCOME.FAILED, status: 403, planRefusal };
         }
 
         sent.push({ authorization, sessionId, message });
@@ -615,11 +623,17 @@ const ID_SEGMENT = "{id}";
 export const chatReactionPath = (messageId: string) =>
   `/api/agents/${ID_SEGMENT}/chat-messages/${encodeURIComponent(messageId)}/reactions`;
 
+export const chatPinPath = (messageId: string) =>
+  `/api/agents/${ID_SEGMENT}/chat-messages/${encodeURIComponent(messageId)}/pin`;
+
 export const chatMessagePath = (messageId: string) =>
   `/api/agents/${ID_SEGMENT}/chat-messages/${encodeURIComponent(messageId)}`;
 
 export const chatThreadRemindPath = (thread: string) =>
   `/api/agents/${ID_SEGMENT}/chat-threads/${encodeURIComponent(thread)}/remind`;
+
+export const chatThreadDonePath = (thread: string) =>
+  `/api/agents/${ID_SEGMENT}/chat-threads/${encodeURIComponent(thread)}/done`;
 
 export function request(
   path: string,

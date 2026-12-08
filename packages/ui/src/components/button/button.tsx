@@ -12,7 +12,7 @@ import {
 } from "react";
 import { cn } from "../../cn.js";
 import { ArrowUpIcon, ArrowUpRightIcon, CheckIcon, StopIcon } from "../../icons/lucide-glyphs.js";
-import { middlePressOf } from "../../middle-press.js";
+import { middlePressOf, preventFocusMove } from "../../middle-press.js";
 import { replayMotion } from "../../replay-motion.js";
 import { buttonVariants, Button as ShadcnButton } from "../../shadcn/button.js";
 import { useDisclosure } from "../../use-disclosure.js";
@@ -214,10 +214,6 @@ function BusyRing(): React.JSX.Element {
 }
 
 const WORDS = "ui-button-words overflow-hidden text-ellipsis";
-
-function preventFocusMove(event: MouseEvent<HTMLButtonElement>): void {
-  event.preventDefault();
-}
 
 const DENIED_ATTRIBUTE = "data-denied";
 

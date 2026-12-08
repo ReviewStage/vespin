@@ -24,6 +24,8 @@ import {
   threadNeedsReader,
 } from "./inbox-digest.js";
 import {
+  answeredAsk,
+  answerWords,
   fieldValueWords,
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -37,7 +39,6 @@ import {
   type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
-  type InboxReplyKind,
   inboxWaitsOn,
   optionFileIds,
   optionsCarryMedia,
@@ -65,7 +66,6 @@ export const INBOX_FEED_EMPTY = {
   NOTHING_UNREAD: "Nothing unread",
   CAUGHT_UP: "You're all caught up",
   CAUGHT_UP_LINE: "Nothing is waiting on you.",
-  SHOW_ALL: "Show all",
 } as const;
 
 export const INBOX_READ_MARK = {
@@ -128,16 +128,7 @@ export interface AnswerStamp {
   readonly words: string;
 }
 
-const DONE_WORDS: ReadonlyMap<string, string> = new Map([
-  ["Approve", "Approved"],
-  ["Decline", "Declined"],
-  ["Request changes", "Changes requested"],
-]);
-
-function buttonPick(
-  answers: InboxAnswers,
-  ask: InboxReadAsk | undefined,
-): { readonly label: string; readonly tone: AnswerTone } | undefined {
+function buttonTone(answers: InboxAnswers, ask: InboxReadAsk | undefined): AnswerTone | undefined {
   if (ask === undefined || !knownAsk(ask) || ask.type !== INBOX_ASK.DECIDE) return undefined;
 
   if (!decideButtons(ask) || answers.reply !== INBOX_REPLY.CHOSE) return undefined;
@@ -146,67 +137,21 @@ function buttonPick(
 
   if (label === undefined || at < 0) return undefined;
 
-  return { label, tone: at === 0 ? ANSWER_TONE.AHEAD : ANSWER_TONE.BACK };
-}
-
-function stepCount(answers: InboxAnswers, ask: InboxReadAsk | undefined): string | undefined {
-  if (ask === undefined || !knownAsk(ask) || ask.type !== INBOX_ASK.DO) return undefined;
-
-  if (ask.steps.length === 0) return undefined;
-
-  return `${(answers.steps ?? []).length}/${ask.steps.length}`;
-}
-
-function counting(words: string, count: string | undefined): string {
-  return count === undefined ? words : `${words} ${count}`;
+  return at === 0 ? ANSWER_TONE.AHEAD : ANSWER_TONE.BACK;
 }
 
 function toneOf(answers: InboxAnswers, ask: InboxReadAsk | undefined): AnswerTone {
-  const pick = buttonPick(answers, ask);
+  const button = buttonTone(answers, ask);
 
-  if (pick !== undefined) return pick.tone;
+  if (button !== undefined) return button;
 
   return answers.reply === INBOX_REPLY.NOT_DONE || answers.reply === INBOX_REPLY.DECLINED
     ? ANSWER_TONE.BACK
     : ANSWER_TONE.AHEAD;
 }
 
-const SENT_WORDS = {
-  [INBOX_REPLY.CHOSE]: "chose",
-  [INBOX_REPLY.APPROVED]: "approved",
-  [INBOX_REPLY.DECLINED]: "declined",
-  [INBOX_REPLY.ANSWERED]: "answered",
-  [INBOX_REPLY.DONE]: "done",
-  [INBOX_REPLY.NOT_DONE]: "couldn't do it",
-  [INBOX_REPLY.SUBMITTED]: "submitted",
-  [INBOX_REPLY.ACKNOWLEDGED]: "got it",
-} as const satisfies Record<InboxReplyKind, string>;
-
 export function sentStamp(answers: InboxAnswers, ask: InboxReadAsk | undefined): AnswerStamp {
-  const tone = toneOf(answers, ask);
-  const pick = buttonPick(answers, ask);
-  const chose = `Chose ${(answers.choices ?? []).join(", ")}`;
-
-  const words = (() => {
-    switch (answers.reply) {
-      case INBOX_REPLY.CHOSE:
-        return pick === undefined ? chose : (DONE_WORDS.get(pick.label) ?? chose);
-      case INBOX_REPLY.DONE:
-        return counting("Done", stepCount(answers, ask));
-      case INBOX_REPLY.NOT_DONE:
-        return counting("Couldn't do it", stepCount(answers, ask));
-      case INBOX_REPLY.ANSWERED: {
-        const count = answers.steps === undefined ? undefined : stepCount(answers, ask);
-
-        return count === undefined ? sentenceCased(SENT_WORDS[answers.reply]) : `Ticked ${count}`;
-      }
-
-      default:
-        return sentenceCased(SENT_WORDS[answers.reply]);
-    }
-  })();
-
-  return { tone, words };
+  return { tone: toneOf(answers, ask), words: answerWords(answeredAsk(ask, answers)) };
 }
 
 function closedByMember(item: InboxFields): boolean {
@@ -230,10 +175,6 @@ function filesWords(files: readonly unknown[] | undefined): string | undefined {
   if (count === 0) return undefined;
 
   return count === 1 ? "Sent a file" : `Sent ${count} files`;
-}
-
-function sentenceCased(words: string): string {
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
 export function inboxPreview(
@@ -700,7 +641,7 @@ export function inboxMessageWords(message: InboxMessage): readonly string[] {
 
 const itemWords = new WeakMap<InboxItem, readonly string[]>();
 
-export function inboxItemWords(item: InboxItem): readonly string[] {
+function inboxItemWords(item: InboxItem): readonly string[] {
   const kept = itemWords.get(item);
 
   if (kept !== undefined) return kept;
@@ -905,7 +846,7 @@ export const INBOX_RUN_LABEL = {
   [INBOX_RUN.REST]: "Everything else",
 } as const satisfies Record<InboxRun, string>;
 
-export interface InboxRunsView {
+interface InboxRunsView {
   readonly counts: Readonly<Record<InboxRun, number>>;
   readonly folded: ReadonlySet<InboxRun>;
 }
@@ -1035,7 +976,7 @@ export function threadsWords(count: number): string {
   return countWords(count, TERM.THREAD);
 }
 
-export const AGENT_THREADS_WAITING_WORDS = "Inbox";
+const AGENT_THREADS_WAITING_WORDS = "Inbox";
 
 export interface AgentThreadsLine {
   readonly words: string;
@@ -1415,7 +1356,7 @@ const NOTHING_OPEN = "Nothing open";
 
 const NOTHING_QUESTIONS = "No questions wait on you";
 
-export const INBOX_SHOW_INSTEAD = {
+const INBOX_SHOW_INSTEAD = {
   [INBOX_SHOW.OPEN]: "Show open",
   [INBOX_SHOW.ALL]: "Show all",
 } as const;
@@ -1553,12 +1494,12 @@ export interface InboxThreadMessage {
   readonly values?: readonly InboxAnswerValue[] | undefined;
 }
 
-export interface InboxAnswerValue {
+interface InboxAnswerValue {
   readonly label: string;
   readonly words: string;
 }
 
-export interface InboxDrawnMedia extends CarriedSize {
+interface InboxDrawnMedia extends CarriedSize {
   readonly kind: Exclude<InboxMediaKind, typeof INBOX_MEDIA.FILE>;
   readonly attachmentId: string;
 }
@@ -1727,7 +1668,7 @@ export const INBOX_THREAD_EVENT = {
 
 export const INBOX_EVENT_WORDS = {
   RESOLVED: "resolved this without an answer",
-  WITHDREW: "withdrew this",
+  WITHDREW: "withdrew this ask",
   REPLACED_BY_QUESTION: "replaced this with a newer question",
   REPLACED_BY_MESSAGE: "replaced this with a newer message",
   REPLACED: "replaced this",
@@ -1748,6 +1689,7 @@ export type InboxThreadEventLine = { readonly key: string } & (
   | {
       readonly kind: typeof INBOX_THREAD_EVENT.WITHDRAWN;
       readonly reason: string;
+      readonly note: InboxMessage | undefined;
       readonly at: number | undefined;
     }
   | {
@@ -1785,6 +1727,23 @@ function closeNote(
       message.answers === undefined &&
       message.createdAt === at &&
       (closerId === undefined || message.member?.userId === closerId),
+  );
+}
+
+function withdrawNote(
+  thread: readonly InboxMessage[],
+  reason: string,
+  at: number | undefined,
+): InboxMessage | undefined {
+  if (at === undefined) return undefined;
+
+  return thread.find(
+    (message) =>
+      message.author === INBOX_MESSAGE_AUTHOR.AGENT &&
+      message.ask === undefined &&
+      message.answers === undefined &&
+      message.createdAt === at &&
+      message.text === reason,
   );
 }
 
@@ -1847,7 +1806,9 @@ function askEvent(
 
   if (ask.withdrawnReason !== undefined) {
     const reason = ask.withdrawnReason;
-    const line = { key, kind: INBOX_THREAD_EVENT.WITHDRAWN, reason, at: ask.withdrawnAt } as const;
+    const at = ask.withdrawnAt;
+    const note = withdrawNote(thread, reason, at);
+    const line = { key, kind: INBOX_THREAD_EVENT.WITHDRAWN, reason, note, at } as const;
 
     return { after: standsAfter(thread, index, ask.withdrawnAt), line };
   }
@@ -1906,22 +1867,40 @@ export function inboxThreadEvents(
   return events;
 }
 
-export function inboxCloseNotes(events: InboxThreadEventsAfter): ReadonlySet<string> {
+function eventNotes(
+  events: InboxThreadEventsAfter,
+  kind: typeof INBOX_THREAD_EVENT.RESOLVED | typeof INBOX_THREAD_EVENT.WITHDRAWN,
+): ReadonlySet<string> {
   const notes = new Set<string>();
 
   for (const lines of events.values()) {
     for (const line of lines) {
-      if (line.kind === INBOX_THREAD_EVENT.RESOLVED && line.note !== undefined)
-        notes.add(line.note.id);
+      if (line.kind === kind && line.note !== undefined) notes.add(line.note.id);
     }
   }
 
   return notes;
 }
 
+export function inboxCloseNotes(events: InboxThreadEventsAfter): ReadonlySet<string> {
+  return eventNotes(events, INBOX_THREAD_EVENT.RESOLVED);
+}
+
+export function inboxWithdrawNotes(events: InboxThreadEventsAfter): ReadonlySet<string> {
+  return eventNotes(events, INBOX_THREAD_EVENT.WITHDRAWN);
+}
+
+export function inboxEventStands(line: InboxThreadEventLine): boolean {
+  return line.kind === INBOX_THREAD_EVENT.REPLACED || line.note === undefined;
+}
+
 export interface InboxThreadEventShown {
   readonly key: string;
-  readonly who: { readonly name: string; readonly agent: boolean };
+  readonly who: {
+    readonly name: string;
+    readonly agent: boolean;
+    readonly id?: string | undefined;
+  };
   readonly did: string;
   readonly at: number | undefined;
   readonly reason?: string | undefined;
@@ -1958,7 +1937,11 @@ export function inboxEventShown(
     case INBOX_THREAD_EVENT.RESOLVED:
       return {
         key: line.key,
-        who: { name: closerName(line.closer, names.readerId, names.memberName), agent: false },
+        who: {
+          name: closerName(line.closer, names.readerId, names.memberName),
+          agent: false,
+          id: line.closer?.userId,
+        },
         did: INBOX_EVENT_WORDS.RESOLVED,
         at,
       };
@@ -1992,10 +1975,13 @@ export function inboxThreadEventsShown(
   const shown = new Map<number, readonly InboxThreadEventShown[]>();
 
   for (const [after, lines] of inboxThreadEvents(item, item.thread ?? [])) {
-    shown.set(
-      after,
-      lines.map((line) => inboxEventShown(line, names)),
-    );
+    const standing = lines.filter(inboxEventStands);
+
+    if (standing.length > 0)
+      shown.set(
+        after,
+        standing.map((line) => inboxEventShown(line, names)),
+      );
   }
 
   return shown;

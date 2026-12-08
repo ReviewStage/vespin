@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { pinnedPictureUrl } from "@repo/features/account-picture";
+import { pinnedPictureUrl, soleGitHubAccountAvatarUrl } from "@repo/features/account-picture";
 import { AGENT_MACHINE, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
@@ -66,7 +66,13 @@ const PHOTO_VERSION_CHARS = 16;
 
 export type Workspace = WireWorkspace;
 
+export type WorkspaceMark = Pick<Workspace, "photoVersion" | "pictureUrl">;
+
 export const WORKSPACE_NAME = sql<string>`coalesce((select "owner"."name" from ${personalWorkspace} as "personal" inner join ${user} as "owner" on "owner"."id" = "personal"."user_id" where "personal"."organization_id" = ${organization.id}), ${organization.name})`;
+
+export const WORKSPACE_OWNER_IMAGE = sql<
+  string | null
+>`(select "owner"."image" from ${personalWorkspace} as "personal" inner join ${user} as "owner" on "owner"."id" = "personal"."user_id" where "personal"."organization_id" = ${organization.id})`;
 
 export const FORMER_SLUGS = sql<string>`coalesce((select string_agg("former"."slug", ' ' order by "former"."slug") from ${workspaceFormerSlug} as "former" where "former"."organization_id" = ${organization.id}), '')`;
 
@@ -344,6 +350,39 @@ const findWorkspaceLogo = SqlSchema.findOneOption({
     ),
 });
 
+const findOrganizationLogo = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({
+    logo: Schema.NullOr(Schema.String),
+    ownerImage: Schema.NullOr(Schema.String),
+  }),
+  execute: (organizationId) =>
+    Database.use((db) =>
+      db
+        .select({ logo: organization.logo, ownerImage: WORKSPACE_OWNER_IMAGE })
+        .from(organization)
+        .where(eq(organization.id, organizationId))
+        .limit(1),
+    ),
+});
+
+const findOrganizationAccounts = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ accountId: Schema.Number }),
+  execute: (organizationId) =>
+    Database.use((db) =>
+      db
+        .select({ accountId: githubInstallation.accountId })
+        .from(githubInstallation)
+        .where(
+          and(
+            eq(githubInstallation.organizationId, organizationId),
+            ne(githubInstallation.status, GITHUB_INSTALLATION_STATUS.DELETED),
+          ),
+        ),
+    ),
+});
+
 const WorkspaceFaceSchema = Schema.Struct({ name: Schema.String, createdAt: Schema.Date });
 
 const findWorkspaceFace = SqlSchema.findOneOption({
@@ -370,7 +409,7 @@ function workspaceRows(db: DatabaseClient, userId: string, organizationId?: stri
       role: member.role,
       memberCount: sql<number>`(select count(*)::int from ${member} as "members" where "members"."organization_id" = ${organization.id})`,
       logo: organization.logo,
-      ownerImage: user.image,
+      ownerImage: WORKSPACE_OWNER_IMAGE,
       formerSlugs: FORMER_SLUGS,
       invitedByName: INVITED_BY_NAME,
     })
@@ -383,7 +422,6 @@ function workspaceRows(db: DatabaseClient, userId: string, organizationId?: stri
         eq(personalWorkspace.userId, userId),
       ),
     )
-    .leftJoin(user, eq(user.id, personalWorkspace.userId))
     .where(
       and(
         eq(member.userId, userId),
@@ -509,18 +547,34 @@ function photoOfLogo(logo: string | null): WorkspacePhoto | undefined {
   return logo === null ? undefined : workspacePhotoOfDataUrl(logo);
 }
 
-function faceOfRow(
-  row: typeof WorkspaceRowSchema.Type,
-): Pick<Workspace, "photoVersion" | "pictureUrl"> {
-  if (row.logo !== null && photoOfLogo(row.logo) !== undefined) {
-    const digest = createHash("sha256").update(row.logo).digest("hex");
+function photoVersionOf(logo: string): string {
+  return createHash("sha256").update(logo).digest("hex").slice(0, PHOTO_VERSION_CHARS);
+}
 
-    return { photoVersion: digest.slice(0, PHOTO_VERSION_CHARS) };
+function markOf(
+  logo: string | null,
+  installations: readonly { readonly accountId: number }[],
+  ownerPicture: string | undefined,
+): WorkspaceMark {
+  if (logo !== null && photoOfLogo(logo) !== undefined) {
+    return { photoVersion: photoVersionOf(logo) };
   }
 
-  const pictureUrl = row.personalOf === null ? undefined : pinnedPictureUrl(row.ownerImage);
+  const pictureUrl =
+    soleGitHubAccountAvatarUrl(installations.map((one) => one.accountId)) ?? ownerPicture;
 
   return pictureUrl === undefined ? {} : { pictureUrl };
+}
+
+function faceOfRow(
+  row: typeof WorkspaceRowSchema.Type,
+  installations: readonly InstallationRow[],
+): WorkspaceMark {
+  return markOf(
+    row.logo,
+    installations.filter((one) => one.status !== GITHUB_INSTALLATION_STATUS.DELETED),
+    pinnedPictureUrl(row.ownerImage),
+  );
 }
 
 function workspaceOfRow(
@@ -544,7 +598,7 @@ function workspaceOfRow(
     github: first === undefined ? null : { login: first.login, active: first.active },
     githubInstallations,
     memberCount: row.memberCount,
-    ...faceOfRow(row),
+    ...faceOfRow(row, installations),
     ...formerSlugsOf(row.formerSlugs),
     ...(row.invitedByName === null ? undefined : { invitedBy: { name: row.invitedByName } }),
     ...(experiments.length === 0 ? undefined : { experiments: experiments.map(experimentOfRow) }),
@@ -884,15 +938,32 @@ export function workspaceOf(
   });
 }
 
-export function workspaceGitHubAccountId(
-  userId: string,
+export function readWorkspaceMark(
   organizationId: string,
-): WorkspaceStoreEffect<Option.Option<number>> {
-  return Effect.map(findInstallations({ userId, organizationId }), (installations) => {
-    const active = installations.find((one) => one.status === GITHUB_INSTALLATION_STATUS.ACTIVE);
+): WorkspaceStoreEffect<Option.Option<WorkspaceMark>> {
+  return Effect.gen(function* () {
+    const found = yield* findOrganizationLogo(organizationId);
 
-    return Option.fromNullishOr((active ?? installations[0])?.accountId);
+    if (Option.isNone(found)) return Option.none();
+    const installations = yield* findOrganizationAccounts(organizationId);
+
+    return Option.some(
+      markOf(found.value.logo, installations, pinnedPictureUrl(found.value.ownerImage)),
+    );
   });
+}
+
+export function readVersionedWorkspacePhoto(
+  organizationId: string,
+  photoVersion: string,
+): WorkspaceStoreEffect<Option.Option<WorkspacePhoto>> {
+  return Effect.map(findOrganizationLogo(organizationId), (found) =>
+    Option.flatMap(found, ({ logo }) =>
+      logo === null || photoVersionOf(logo) !== photoVersion
+        ? Option.none()
+        : Option.fromNullishOr(photoOfLogo(logo)),
+    ),
+  );
 }
 
 export function readWorkspacePhoto(

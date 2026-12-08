@@ -27,6 +27,7 @@ import {
 import { readTaskWorkspace } from "@repo/database/models/task-store";
 import {
   clearThreadReminder,
+  markThreadDone,
   markThreadRead,
   markThreadSeen,
   markThreadUnread,
@@ -45,6 +46,7 @@ import {
   type AgentPullRequest,
   type AgentReadRequest,
   type AgentSummary,
+  type AgentThreadDoneAnswer,
   type AgentThreadRemindAnswer,
 } from "@repo/features/agent-wire";
 import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract";
@@ -87,6 +89,7 @@ import { askedPullRequest, githubReadRefusal, pullRequestNumberOf } from "./aske
 import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { answeredApproval } from "./coder-host/approval-answer.js";
 import { retryBoot } from "./coder-host/boot.js";
+import { MANAGER_MAKER } from "./coder-host/manager-intro.js";
 import { startManager } from "./coder-host/manager-start.js";
 import { harnessTakesMode } from "./coder-host/permission-mode.js";
 import {
@@ -296,6 +299,33 @@ const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { thread: root, remindAt: until, ...(txid === undefined ? undefined : { txid }) };
 });
 
+const doneThread = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agentId: string,
+  root: string,
+  done: boolean,
+): Effect.fn.Return<AgentThreadDoneAnswer, HostedRefusal, DatabaseServices> {
+  const messages = yield* reachedThread(userId, agentId, root);
+
+  const through = done
+    ? messages.reduce((latest, each) => Math.max(latest, each.createdAt.getTime()), 0)
+    : null;
+
+  const { doneThrough, txid } = yield* hostedStoreOrUnavailable(
+    markThreadDone(
+      userId,
+      managerThread(agentId, root),
+      through === null ? null : new Date(through),
+    ),
+  );
+
+  return {
+    thread: root,
+    doneThrough: doneThrough === null ? null : doneThrough.getTime(),
+    ...(txid === undefined ? undefined : { txid }),
+  };
+});
+
 const reachedSession = (userId: string, id: string) =>
   Effect.map(reachedAgentSession(userId, id), ({ sessionId }) => sessionId);
 
@@ -432,6 +462,7 @@ export function agentsProcedures(
         routedSessions<TypedTurn>(context.userId),
         context.userId,
         input,
+        MANAGER_MAKER.MEMBER,
       );
 
       return startAnswer(started);
@@ -643,6 +674,14 @@ export function agentsProcedures(
         input.body.until,
         input.body.messageId ?? null,
       );
+    }),
+    doneThread: signedIn.doneThread.use(writeReceiptMiddleware).effect(function* ({
+      input,
+      context,
+    }) {
+      const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
+
+      return yield* doneThread(userId, agent.id, input.params.thread, input.body.done);
     }),
     delete: signedIn.delete.effect(function* ({ input, context }) {
       return yield* deletedAgent(writer, context.userId, input.id);

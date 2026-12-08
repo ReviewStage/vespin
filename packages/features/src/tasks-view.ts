@@ -134,7 +134,7 @@ export const codeLinesSchema = EffectSchema.Array(EffectSchema.Array(codeTokenSc
 
 export type CodeLines = typeof codeLinesSchema.Type;
 
-export const tasksViewSchema = EffectSchema.Struct({
+const tasksViewSchema = EffectSchema.Struct({
   taskAgentPins: EffectSchema.optionalKey(EffectSchema.Array(taskAgentPinSchema)),
   pendingTasks: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   listStatus: tasksReadSchema,
@@ -157,7 +157,7 @@ export const tasksViewSchema = EffectSchema.Struct({
 
 export type TasksView = typeof tasksViewSchema.Type;
 
-export const taskListPartsSchema = EffectSchema.Struct({
+const taskListPartsSchema = EffectSchema.Struct({
   tasks: EffectSchema.Array(taskSummarySchema),
   taskAgents: EffectSchema.optionalKey(EffectSchema.Array(listedAgentSchema)),
   taskPullRequests: EffectSchema.optionalKey(EffectSchema.Array(taskPullRequestsSchema)),
@@ -715,6 +715,8 @@ export const tasksRestoreAnswerSchema = EffectSchema.Struct({
   replaced: EffectSchema.optionalKey(descriptionRevisionSeqSchema),
 });
 
+export type TasksRestoreAnswer = typeof tasksRestoreAnswerSchema.Type;
+
 export const tasksRevisionAnswerSchema = EffectSchema.Union([
   descriptionRevisionAnswerSchema,
   EffectSchema.Struct({ failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED) }),
@@ -958,6 +960,9 @@ export const tasksCommentActParamsSchema = EffectSchema.Struct({
 
 export type TasksCommentActParams = typeof tasksCommentActParamsSchema.Type;
 
-export const tasksCommentAnswerSchema = answerView(descriptionCommentsContract.act);
+export const tasksCommentAnswerSchema = EffectSchema.Union([
+  answerView(descriptionCommentsContract.act),
+  answerView(descriptionCommentsContract.start),
+]);
 
 export type TasksCommentAnswer = typeof tasksCommentAnswerSchema.Type;

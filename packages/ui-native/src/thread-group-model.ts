@@ -9,6 +9,7 @@ type Grouped = {
   readonly at: number;
   readonly pending?: boolean | undefined;
   readonly after?: readonly unknown[] | undefined;
+  readonly settles?: string | undefined;
 };
 
 function sameWriter(last: Grouped["writer"], next: Grouped["writer"]): boolean {
@@ -21,6 +22,8 @@ function sameWriter(last: Grouped["writer"], next: Grouped["writer"]): boolean {
 
 function joins(last: Grouped, next: Grouped): boolean {
   if ((last.after?.length ?? 0) > 0) return false;
+
+  if (last.settles !== undefined || next.settles !== undefined) return false;
 
   if ((last.pending === true) !== (next.pending === true)) return false;
 

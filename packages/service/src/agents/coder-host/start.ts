@@ -1,13 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { type DatabaseServices, READ_CONCURRENCY } from "@repo/database/core/query";
+import {
+  type DatabaseServices,
+  READ_CONCURRENCY,
+  type StoreFailure,
+} from "@repo/database/core/query";
 import { readAccountPreferences } from "@repo/database/models/account-store";
 import {
   type Agent,
+  type AgentIdTaken,
   type AgentPlace,
   type AgentStarted,
   createAgent,
   discardAgent,
   readAgentByKey,
+  readChosenIdHolder,
   readNewestAgentPlace,
   taskNamesOf,
 } from "@repo/database/models/agent-store";
@@ -38,6 +44,7 @@ import {
   type StartNoteHeading,
 } from "@repo/features/agent-replay";
 import {
+  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_SOURCE,
   type AgentAttachment,
@@ -70,7 +77,7 @@ import {
   START_LINE_BRIEF,
   type SuggestedBy,
 } from "@repo/wire";
-import { Cause, Effect, Option, Result } from "effect";
+import { Cause, Effect, Option, Predicate, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { cloudStartGate } from "../../billing/billing-gate.js";
 import {
@@ -137,6 +144,7 @@ import {
   type Inherited,
   inheritedPlaceOf,
   landedInheriting,
+  madeInPlace,
   openedTakingOver,
   type ReplayFitter,
   type StartWhere,
@@ -160,6 +168,7 @@ export type StartPlace = StartWhere & {
 };
 
 export type StartAsk = StartPlace & {
+  readonly id?: string | undefined;
   readonly idempotencyKey: string;
   readonly choice: ModelChoice | undefined;
   readonly attachments?: readonly AgentAttachment[] | undefined;
@@ -265,10 +274,7 @@ const modelChoicesRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   const offered = yield* hostedStoreOrUnavailable(
     markedUnconnected(
       userId,
-      withGeminiModels(
-        withCursorModels(offeredToAccount(read, fastOffer), cursor, cursorModels),
-        true,
-      ),
+      withGeminiModels(withCursorModels(offeredToAccount(read, fastOffer), cursor, cursorModels)),
       keys,
     ),
   );
@@ -327,6 +333,35 @@ interface StartLanding {
   readonly mover: string | undefined;
   readonly place: AgentPlace;
   readonly startedFrom: StoredStartedFrom | undefined;
+}
+
+const startedUnderId = Effect.fnUntraced(function* (
+  userId: string,
+  id: string,
+  ask: StartAsk,
+): Effect.fn.Return<Option.Option<Agent>, HostedRefusal, DatabaseServices> {
+  const held = yield* hostedStoreOrUnavailable(readChosenIdHolder(id));
+
+  if (Option.isNone(held)) return held;
+  const made = held.value;
+
+  const again =
+    made.userId === userId &&
+    made.kind === (ask.kind ?? AGENT_KIND.CODER) &&
+    made.startedFrom?.agentId === ask.from?.agentId &&
+    (yield* madeInPlace(userId, made, ask));
+
+  if (!again) return yield* Effect.fail(HOSTED_REFUSAL.ID_TAKEN);
+
+  return held;
+});
+
+function agentCreateRefused(
+  failure: StoreFailure | AgentIdTaken,
+): Effect.Effect<never, HostedRefusal> {
+  if (Predicate.isTagged(failure, "AgentIdTaken")) return Effect.fail(HOSTED_REFUSAL.ID_TAKEN);
+
+  return hostedStoreOrUnavailable(Effect.fail(failure));
 }
 
 const confirmedBranch = Effect.fnUntraced(function* (
@@ -792,11 +827,19 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 ): Effect.fn.Return<AgentStarted, HostedRefusal | ModelChoiceRefused, StartServices> {
   const startedAs = yield* startedAsOf(userId, ask);
 
+  if (startedAs !== userId && ask.id !== undefined) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
+
   if (startedAs !== userId) {
     const { reached: _reached, ...asOwner } = ask;
 
     return yield* startAgent(agentSessions, startedAs, { ...asOwner, forTeammate: true });
   }
+
+  const held = ask.id === undefined ? Option.none() : yield* startedUnderId(userId, ask.id, ask);
+
+  if (Option.isSome(held)) return { agent: held.value, created: false };
 
   const taken = yield* takeoverOf(userId, ask);
 
@@ -882,37 +925,36 @@ export const startAgent = /* @__PURE__ */ Effect.fn("web/startAgent")(function* 
 
   if (placed.machine === AGENT_MACHINE.VERCEL) yield* cloudStartGate(userId, landing.workspaceId);
 
-  const started = yield* hostedStoreOrUnavailable(
-    createAgent(userId, {
-      ...brief,
-      automationId: ask.automationId,
-      automationOrigin: ask.automationOrigin,
-      automationRunId: ask.automationRunId,
-      startedFrom: landing.startedFrom,
-      source: sourceOf(ask.carried),
-      startedByAgentId: ask.startedBy?.id,
-      title: rules.title,
-      kind: ask.kind,
-      face: ask.face,
-      instructions: ask.instructions,
-      idempotencyKey: ask.idempotencyKey,
-      model: choice.model,
-      effort: choice.effort,
-      contextWindow: choice.contextWindow,
-      repository: landing.repository,
-      runtime: runtime.runtime,
-      payer: runtime.payer,
-      machine: placed.machine,
-      deviceId: placed.deviceId,
-      permissionMode: startingMode,
-      githubAccess: reached?.access,
-      startBranch: branch,
-      extraRepositories,
-      disabledServers: rules.disabledServers ?? newAgentServersOff,
-      mentionedServers:
-        serverWords === undefined ? [] : mentionedServers(serverWords, landing.repository),
-    }),
-  );
+  const started = yield* createAgent(userId, {
+    ...brief,
+    automationId: ask.automationId,
+    automationOrigin: ask.automationOrigin,
+    automationRunId: ask.automationRunId,
+    startedFrom: landing.startedFrom,
+    source: sourceOf(ask.carried),
+    startedByAgentId: ask.startedBy?.id,
+    title: rules.title,
+    kind: ask.kind,
+    face: ask.face,
+    instructions: ask.instructions,
+    id: ask.id,
+    idempotencyKey: ask.idempotencyKey,
+    model: choice.model,
+    effort: choice.effort,
+    contextWindow: choice.contextWindow,
+    repository: landing.repository,
+    runtime: runtime.runtime,
+    payer: runtime.payer,
+    machine: placed.machine,
+    deviceId: placed.deviceId,
+    permissionMode: startingMode,
+    githubAccess: reached?.access,
+    startBranch: branch,
+    extraRepositories,
+    disabledServers: rules.disabledServers ?? newAgentServersOff,
+    mentionedServers:
+      serverWords === undefined ? [] : mentionedServers(serverWords, landing.repository),
+  }).pipe(Effect.catch(agentCreateRefused));
 
   if (Option.isNone(started)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
   const { agent, created, txid } = started.value;
@@ -1098,6 +1140,7 @@ export const startRequestedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const { agent, created, txid } = yield* startAgent(agentSessions, userId, {
     ...whereOf(where),
+    id: request.id,
     idempotencyKey: request.idempotencyKey,
     choice,
     prompt: request.prompt,

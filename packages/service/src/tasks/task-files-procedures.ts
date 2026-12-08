@@ -6,7 +6,7 @@ import {
   DESCRIPTION_ATTACHMENT_STATUS,
   descriptionFileOfDataUrl,
 } from "@repo/features/description-attachment-wire";
-import { pageVersionNumberSchema, taskPageOwner } from "@repo/features/page-wire";
+import { taskPageOwner } from "@repo/features/page-wire";
 import {
   type TaskFileRequest,
   type TaskTreeRequest,
@@ -25,7 +25,7 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
-import { pageFrameAnswer } from "../pages/page-frame.js";
+import { pageFrameAnswer, pageVersionOf } from "../pages/page-frame.js";
 import { keepDescriptionFileBytes } from "../storage/attachment-keeps.js";
 import { readTaskFile } from "./task-file.js";
 import { readTaskSkills } from "./task-skills.js";
@@ -73,14 +73,6 @@ function folderOf(query: {
       ...(query.recursive === undefined ? undefined : { recursive: true }),
     }),
   );
-
-  return Result.isFailure(read)
-    ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)
-    : Effect.succeed(read.success);
-}
-
-function pageVersionOf(version: string): Effect.Effect<number, HostedRefusal> {
-  const read = readEither(pageVersionNumberSchema)(unparsedWire(Number(version)));
 
   return Result.isFailure(read)
     ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)

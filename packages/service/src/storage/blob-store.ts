@@ -11,7 +11,7 @@ import {
 import { Clock, Config, Context, Data, Effect, Layer, Option } from "effect";
 import { present } from "../environment.js";
 
-export const BLOB_STORE_ENVIRONMENT = {
+const BLOB_STORE_ENVIRONMENT = {
   STORE_ID: "BLOB_STORE_ID",
 } as const;
 
@@ -33,7 +33,7 @@ export const BLOB_STORE_FAILURE = {
 
 export type BlobStoreFailureReason = (typeof BLOB_STORE_FAILURE)[keyof typeof BLOB_STORE_FAILURE];
 
-export const BLOB_PRESIGN_MAX_SECONDS = 7 * 24 * 60 * 60;
+const BLOB_PRESIGN_MAX_SECONDS = 7 * 24 * 60 * 60;
 
 const RANGE_NOT_SATISFIABLE = "416";
 
@@ -56,19 +56,19 @@ export class BlobStoreFailure extends Data.TaggedError("BlobStoreFailure")<{
   readonly cause?: unknown;
 }> {}
 
-export interface BlobObjectHead {
+interface BlobObjectHead {
   readonly size: number;
   readonly contentType: string;
   readonly etag: string;
 }
 
-export interface BlobObjectStream {
+interface BlobObjectStream {
   readonly stream: ReadableStream<Uint8Array>;
   readonly size: number;
   readonly contentType: string;
 }
 
-export interface PresignGetOptions {
+interface PresignGetOptions {
   readonly validForSeconds: number;
 }
 
@@ -77,7 +77,7 @@ export interface PresignedUpload {
   readonly headers: Readonly<Record<string, string>>;
 }
 
-export interface PresignPutOptions {
+interface PresignPutOptions {
   readonly contentType: string;
   readonly maxBytes: number;
   readonly validForSeconds: number;

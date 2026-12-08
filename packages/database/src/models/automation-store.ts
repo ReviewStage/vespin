@@ -225,7 +225,7 @@ export type AutomationAccess = (typeof AUTOMATION_ACCESS)[keyof typeof AUTOMATIO
 
 const automationAccessSchema = Schema.Literals(Object.values(AUTOMATION_ACCESS));
 
-export function memberOfAutomationWorkspace(
+function memberOfAutomationWorkspace(
   userId: string | typeof automation.userId,
   managing = false,
 ): SQL {

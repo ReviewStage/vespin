@@ -10,27 +10,25 @@ import {
   type InboxAnyHolder,
   type InboxThreadEventLine,
   type InboxThreadEventsAfter,
-  inboxCloseNotes,
+  inboxEventStands,
   inboxThreadEvents,
   knownAsk,
   readersItem,
-  sentStamp,
 } from "@repo/features/inbox-list-model";
 import {
   filesLost,
   UNDELIVERED_FILES_LOST,
   UNDELIVERED_WORDS,
   UNHEARD_UNDELIVERED,
+  type UndeliveredFailure,
   type UndeliveredReply,
+  undeliveredCause,
 } from "@repo/features/inbox-undelivered";
 import {
-  fieldValueWords,
   INBOX_ASK,
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   INBOX_STATUS,
-  type InboxAnswers,
-  type InboxFormValue,
   type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
@@ -39,8 +37,14 @@ import {
   inboxWaitsOn,
   openAskOf,
 } from "@repo/features/inbox-wire";
+import {
+  inboxEventNoteSaid,
+  SETTLED_DID,
+  SETTLED_SAID,
+  type SettledSaid,
+} from "@repo/features/manager-chat-ask";
 import { cardTitle } from "@repo/features/plain-words";
-import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { VERB } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -55,17 +59,14 @@ import {
   type Crumb,
   ErrorState,
   Fill,
-  GAP,
   INLINE_REF_FIT,
   INLINE_REF_LOOK,
   InlineRef,
-  LAYOUT_ELEMENT,
   MessageFailedMark,
   MoreButton,
   moreLabel,
   SidePanelIcon,
   STATUS_TONE,
-  Stack,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -85,7 +86,6 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { VirtualRowPlace, VirtualRowsHandle } from "@repo/ui/virtual-rows";
-import { isWireString } from "@repo/wire";
 
 import { CheckIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -118,7 +118,6 @@ import {
 } from "./inbox-answer-box.js";
 import {
   ANSWERED,
-  AnsweredCard,
   AskControls,
   DraftQuestion,
   HeldAsk,
@@ -127,6 +126,7 @@ import {
   INBOX_ASK_STANDING,
   QuestionResolve,
   sendFromPane,
+  ThreadAnswer,
   useOptionNumbers,
   WaitingMarker,
   WithdrawnWhy,
@@ -150,9 +150,7 @@ import {
 import { type InboxPager, InboxPagerControls } from "./inbox-pager.js";
 import type { InboxReminder } from "./inbox-remind.js";
 import { ResolvedComment } from "./inbox-resolved.js";
-import { InboxStamp } from "./inbox-stamp.js";
 import { REPLY_SCOPE, ReplyDoorProvider } from "./reply-to-selection.js";
-import { SentWords } from "./skill-chip.js";
 import { TAB_KIND, tabLook } from "./tab-look.js";
 import type { AgentsControl } from "./use-agents.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
@@ -201,11 +199,13 @@ function DraftReply({
 function PendingReply({
   readerId,
   reply,
+  thread,
   now,
   place,
 }: {
   readerId: string | undefined;
   reply: PendingInboxReply;
+  thread: readonly InboxMessage[];
   now: number;
   place: VirtualRowPlace;
 }): React.JSX.Element {
@@ -225,6 +225,7 @@ function PendingReply({
         </Text>
       }
     >
+      <ThreadAnswer thread={thread} answers={reply.answers} />
       <SendingReplyWords text={reply.text} attachments={reply.attachments} />
     </InboxComment>
   );
@@ -240,7 +241,6 @@ function UndeliveredReplyRow({
   itemId,
   readerId,
   reply,
-  title,
   thread,
   now,
   place,
@@ -249,15 +249,12 @@ function UndeliveredReplyRow({
   itemId: string;
   readerId: string | undefined;
   reply: UndeliveredReply;
-  title: string;
   thread: readonly InboxMessage[];
   now: number;
   place: VirtualRowPlace;
   doors: UndeliveredDoors;
 }): React.JSX.Element {
   const reader = useReader(readerId);
-  const { answers } = reply;
-  const answered = answers === undefined ? undefined : answeredAsk(thread, answers);
 
   return (
     <InboxComment
@@ -305,59 +302,20 @@ function UndeliveredReplyRow({
             ]}
             failure={failureShown({
               surface: FAILURE_SURFACE.INBOX_ANSWER,
-              cause: FAILURE_CONDITION.NOT_KEPT,
+              cause: undeliveredCause(reply),
               about: { inboxItemId: itemId },
             })}
           />
         </>
       }
     >
-      {answers === undefined ? null : answered !== undefined && knownAsk(answered) ? (
-        <AnsweredCard ask={answered} title={title} answers={answers} />
-      ) : (
-        <>
-          <InboxStamp stamp={sentStamp(answers, answered)} />
-          <AnswerValues values={answers.values ?? []} texts={NO_TEXT_LABELS} />
-        </>
-      )}
+      <ThreadAnswer thread={thread} answers={reply.answers} />
       <SendingReplyWords text={reply.text} attachments={reply.attachments} uploading={false} />
     </InboxComment>
   );
 }
 
 const NO_MESSAGES: readonly InboxMessage[] = [];
-
-function AnswerValues({
-  values,
-  texts,
-}: {
-  values: readonly InboxFormValue[];
-  texts: ReadonlySet<string>;
-}): React.JSX.Element | null {
-  if (values.length === 0) return null;
-
-  return (
-    <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.TIGHT} className="inbox-values" data-inbox-values="">
-      {values.map(({ label, value }) => (
-        <li
-          key={label}
-          className="inbox-value flex min-w-0 flex-wrap items-baseline gap-x-control-gap gap-y-list-gap"
-        >
-          <span className="inbox-value-label min-w-0 max-w-full flex-none text-muted-foreground wrap-anywhere">
-            {label}
-          </span>
-          <div className="inbox-value-words m-0 min-w-0 flex-[1_1_16ch] wrap-anywhere select-text">
-            {texts.has(label) && isWireString(value) ? (
-              <SentWords text={value} />
-            ) : (
-              fieldValueWords(value)
-            )}
-          </div>
-        </li>
-      ))}
-    </Stack>
-  );
-}
 
 function ThreadOlderRow({
   older,
@@ -425,6 +383,7 @@ type ThreadRow =
       readonly kind: typeof THREAD_ROW.MESSAGE;
       readonly key: string;
       readonly message: InboxMessage;
+      readonly settled: SettledSaid | undefined;
     }
   | { readonly kind: typeof THREAD_ROW.OLDER; readonly key: string }
   | {
@@ -451,10 +410,10 @@ function threadRows(
   undelivered: readonly UndeliveredReply[],
   earlier: ThreadEarlier | undefined,
 ): readonly ThreadRow[] {
-  const notes = inboxCloseNotes(events);
+  const noteSaid = inboxEventNoteSaid(events);
 
   const eventsAt = (after: number): ThreadRow[] =>
-    (events.get(after) ?? []).map((line) => ({
+    (events.get(after) ?? []).filter(inboxEventStands).map((line) => ({
       kind: THREAD_ROW.EVENT,
       key: `${line.key}/${line.kind}`,
       line,
@@ -463,7 +422,12 @@ function threadRows(
   const rows: ThreadRow[] = eventsAt(-1);
 
   for (const [at, message] of thread.entries()) {
-    if (!notes.has(message.id)) rows.push({ kind: THREAD_ROW.MESSAGE, key: message.id, message });
+    rows.push({
+      kind: THREAD_ROW.MESSAGE,
+      key: message.id,
+      message,
+      settled: noteSaid.get(message.id),
+    });
 
     if (at === 0 && earlier !== undefined) rows.push({ kind: earlier, key: earlier });
 
@@ -484,34 +448,18 @@ function threadRows(
 }
 
 function ThreadEvent({
-  itemId,
   line,
   by,
   now,
-  images,
   place,
 }: {
-  itemId: string;
   line: InboxThreadEventLine;
   by: ItemAgent;
   now: number;
-  images: InboxImageReads;
   place: VirtualRowPlace;
 }): React.JSX.Element {
   if (line.kind === INBOX_THREAD_EVENT.RESOLVED) {
-    return (
-      <ResolvedComment
-        closer={line.closer}
-        noteId={line.note?.id}
-        at={line.at}
-        now={now}
-        place={place}
-      >
-        {line.note === undefined ? undefined : (
-          <MessageWords itemId={itemId} message={line.note} images={images} />
-        )}
-      </ResolvedComment>
-    );
+    return <ResolvedComment closer={line.closer} at={line.at} now={now} place={place} />;
   }
 
   const agent = { author: commentAuthor(by.subject.tile), nameRef: <AgentName by={by} /> };
@@ -521,8 +469,9 @@ function ThreadEvent({
       <InboxComment
         place={place}
         kind={COMMENT.WITHDRAWN}
-        {...agent}
-        said={INBOX_EVENT_WORDS.WITHDREW}
+        author={agent.author}
+        nameRef={agent.nameRef}
+        said={SETTLED_DID[SETTLED_SAID.WITHDREW]}
         at={line.at}
         now={now}
       >
@@ -609,20 +558,12 @@ function AskBox({
   );
 }
 
-function answeredAsk(
-  thread: readonly InboxMessage[],
-  answers: InboxAnswers,
-): InboxReadAsk | undefined {
-  return thread.find((message) => message.id === answers.ask)?.ask;
-}
-
-const NO_TEXT_LABELS: ReadonlySet<string> = new Set();
-
 const ThreadMessage = memo(function ThreadMessage({
   itemId,
   title,
   threadAddressedTo,
   message,
+  settled,
   thread,
   by,
   now,
@@ -634,6 +575,7 @@ const ThreadMessage = memo(function ThreadMessage({
   title: string;
   threadAddressedTo: InboxItem["waitsOn"];
   message: InboxMessage;
+  settled: SettledSaid | undefined;
   thread: readonly InboxMessage[];
   by: ItemAgent;
   now: number;
@@ -648,8 +590,6 @@ const ThreadMessage = memo(function ThreadMessage({
     message.addressedTo ??
     (message.ask?.status === INBOX_ASK_STATUS.OPEN ? threadAddressedTo : undefined);
 
-  const answered = answers === undefined ? undefined : answeredAsk(thread, answers);
-
   return (
     <InboxComment
       place={place}
@@ -657,18 +597,12 @@ const ThreadMessage = memo(function ThreadMessage({
       messageId={message.id}
       author={writer.author}
       nameRef={writer.nameRef}
+      said={settled === undefined ? undefined : SETTLED_DID[settled]}
       at={message.createdAt}
       now={now}
       trailing={addressedTo === undefined ? undefined : <AddressedTo to={addressedTo} />}
     >
-      {answers === undefined ? null : answered !== undefined && knownAsk(answered) ? (
-        <AnsweredCard ask={answered} title={title} answers={answers} />
-      ) : (
-        <>
-          <InboxStamp stamp={sentStamp(answers, answered)} />
-          <AnswerValues values={answers.values ?? []} texts={NO_TEXT_LABELS} />
-        </>
-      )}
+      <ThreadAnswer thread={thread} answers={answers} title={title} />
       <MessageWords itemId={itemId} message={message} images={images} />
       {message.ask === undefined ? null : (
         <AskBox
@@ -886,9 +820,10 @@ export interface InboxPaneDoors {
   readonly keys?: boolean | undefined;
 }
 
-export interface NewThreadRefused {
+interface NewThreadRefused {
   readonly words: string;
   readonly unheard: boolean;
+  readonly failed: UndeliveredFailure;
 }
 
 export interface InboxNewThread {
@@ -907,7 +842,10 @@ function startThread(
 ): Promise<string | undefined> {
   return offer.onStart(item, { ...start, instantIn }).then((refused) => {
     if (refused === undefined) return undefined;
-    control.onUndeliveredStart(item, start, refused.unheard ? UNHEARD_UNDELIVERED : refused.words);
+    control.onUndeliveredStart(item, start, {
+      why: refused.unheard ? UNHEARD_UNDELIVERED : refused.words,
+      failed: refused.failed,
+    });
 
     return refused.unheard ? undefined : refused.words;
   });
@@ -1348,16 +1286,7 @@ export function InboxPane({
 
                     switch (row?.kind) {
                       case THREAD_ROW.EVENT:
-                        return (
-                          <ThreadEvent
-                            itemId={item.id}
-                            line={row.line}
-                            by={by}
-                            now={now}
-                            images={images}
-                            place={place}
-                          />
-                        );
+                        return <ThreadEvent line={row.line} by={by} now={now} place={place} />;
                       case THREAD_ROW.MESSAGE:
                         return (
                           <ThreadMessage
@@ -1365,6 +1294,7 @@ export function InboxPane({
                             title={askTitle}
                             threadAddressedTo={inboxAddressedTo(item)}
                             message={row.message}
+                            settled={row.settled}
                             thread={thread}
                             by={by}
                             now={now}
@@ -1383,7 +1313,6 @@ export function InboxPane({
                             itemId={item.id}
                             readerId={readerId}
                             reply={row.reply}
-                            title={askTitle}
                             thread={thread}
                             now={now}
                             place={place}
@@ -1401,6 +1330,7 @@ export function InboxPane({
                           <PendingReply
                             readerId={readerId}
                             reply={row.reply}
+                            thread={thread}
                             now={now}
                             place={place}
                           />

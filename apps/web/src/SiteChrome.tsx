@@ -1,3 +1,4 @@
+import { DESKTOP_DOWNLOAD_URL, REPOSITORY_URL } from "@repo/features/desktop-download";
 import { PANEL_PATH } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
@@ -19,10 +20,6 @@ import {
   type TextLinkCurrent,
 } from "@repo/ui";
 import { captureSiteEvent, SITE_EVENT } from "./analytics";
-
-export const REPOSITORY_URL = "https://github.com/ReviewStage/vespin";
-
-export const DMG_URL = `${REPOSITORY_URL}/releases/latest/download/${PRODUCT_NAME}.dmg`;
 
 export const DOCS_URL = "/docs";
 
@@ -110,7 +107,7 @@ export function SiteDownload({
   return (
     <ButtonLink
       variant={variant}
-      href={DMG_URL}
+      href={DESKTOP_DOWNLOAD_URL}
       endIcon={<DownloadIcon />}
       onClick={() => captureSiteEvent(SITE_EVENT.DOWNLOAD_PRESS)}
     >
@@ -124,7 +121,7 @@ export function SiteBarDownload(): React.JSX.Element {
     <ButtonLink
       variant={BUTTON_VARIANT.PRIMARY}
       corners={BUTTON_CORNERS.ROUND}
-      href={DMG_URL}
+      href={DESKTOP_DOWNLOAD_URL}
       label="Download for Mac"
       onClick={() => captureSiteEvent(SITE_EVENT.DOWNLOAD_PRESS)}
     >

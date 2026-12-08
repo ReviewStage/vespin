@@ -286,6 +286,12 @@
   display: none;
 }
 
+@container side-panel (width < 480px) {
+  .page-view-versions[data-beside="true"] {
+    display: none;
+  }
+}
+
 @container side-panel (width < 360px) {
   .page-view-version-words {
     display: none;
@@ -357,21 +363,31 @@
 }
 
 .page-comment-float {
+  --page-comment-card-height: min(
+    var(--ui-popover-room, var(--comment-card-most-height)),
+    var(--comment-card-most-height)
+  );
+  display: flex;
   width: var(--comment-card-width);
   max-width: 100%;
-}
-
-.page-comment-threads {
-  display: flex;
-  max-height: var(--ui-popover-room);
+  max-height: var(--page-comment-card-height);
   flex-direction: column;
 }
 
-.page-comment-threads .comment-card[data-open="true"] {
+.page-comment-float .comment-card[data-open="true"] {
   display: flex;
   min-height: 0;
-  max-height: var(--ui-popover-room);
+  max-height: var(--page-comment-card-height);
   flex-direction: column;
+}
+
+.page-comment-float .comment-field .agent-composer-field {
+  --agent-composer-field-cap: calc(var(--page-comment-card-height) * 0.3);
+}
+
+.page-comment-float .comment-field .ui-composer-files {
+  max-height: calc(var(--page-comment-card-height) * 0.25);
+  overflow-y: auto;
 }
 
 :where(:root):not([data-ui-room="narrow"]) :is(.page-view-room, .file-view-body) {
@@ -1666,12 +1682,14 @@ svg.lucide {
   width: 100%;
 }
 
-.transcript-pictures > .picture-block:not(:only-child) .picture-frame:has(> .picture-image) {
+.transcript-pictures
+  > .picture-block:not(:only-child)
+  .picture-frame:is(:has(> .picture-image), .picture-pending) {
   max-height: calc(100cqw * 4 / 3);
   overflow: clip;
 }
 
-.transcript-pictures > .picture-block:not(:only-child) .picture-image {
+.transcript-pictures > .picture-block:not(:only-child) :is(.picture-image, .picture-pending) {
   width: 100%;
   min-height: calc(100cqw / 2);
   object-fit: cover;
@@ -1987,10 +2005,6 @@ svg.lucide {
 
 .agent-log-row-continued {
   padding-block-start: var(--ui-control-gap);
-}
-
-blockquote.comment-quote {
-  margin-bottom: var(--ui-control-gap);
 }
 
 .agent-tab-foot {

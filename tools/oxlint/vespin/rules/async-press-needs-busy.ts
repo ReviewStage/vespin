@@ -8,7 +8,6 @@ import {
   BUSY_BUTTONS,
   BUSY_PROP,
   HANDLER_HOOKS,
-  isTestFile,
   isUiModule,
   PRESS_PROPS,
   PROMISE_CHAIN,
@@ -16,6 +15,7 @@ import {
 import { attributeName, calleeName, isFunction, isNode } from "../shared/jsx.ts";
 import { JSX_SOURCE } from "../shared/press-guard.ts";
 import { repositoryPathOf } from "../shared/repository-path.ts";
+import { isTestFile } from "../shared/test-guard.ts";
 
 const FOLLOW_DEPTH = 4;
 

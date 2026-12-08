@@ -5,11 +5,12 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_MACHINE, MAC_PRESENCE } from "@repo/features/agent-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { machineName } from "@repo/features/machine-name";
-import { Clock, Effect, Result, Schema } from "effect";
+import { Clock, Effect, Option, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, type WireRecord } from "../core.js";
 import { agentToolRejected, orStoreRefusal } from "./agent-tools.js";
 import { teammateMacOffers } from "./coder-host/agent-runtime-choice.js";
-import { defaultMachinesOf } from "./machine-routing.js";
+import { macConnectNeed } from "./machine-command.js";
+import { defaultMachinesOf, macConnectWords } from "./machine-routing.js";
 
 const MACHINE_KIND = {
   MAC: "mac",
@@ -45,7 +46,9 @@ export const LIST_MACHINES_TOOL = {
     "agents use its apps (on, off, or decided-on-the-mac). Pass a machine's id or name as " +
     "`machine` to those tools to run there; left out, they go to this agent's machine a member " +
     "picked in its composer, else the Mac you run on, else the default of your task's assignee " +
-    "(your starter's where it has none).",
+    "(your starter's where it has none). Where that assignee or starter has no Mac connected at " +
+    "all, connectMac names them and says what they need; carry on with what you can do " +
+    "without their Mac.",
   inputSchema: LIST_MACHINES_INPUT,
 } as const;
 
@@ -120,10 +123,16 @@ export function runAgentListMachines(
 
   return orStoreRefusal(
     Effect.gen(function* () {
+      const need = yield* macConnectNeed(target);
+
       const answer: WireRecord = {
         status: ACTION_RESULT_STATUS.ACCEPTED,
         runsOn: yield* runsOnOf(starterId),
         macTools: yield* macToolsOf(target),
+        ...Option.match(need, {
+          onNone: () => undefined,
+          onSome: ({ owner }) => ({ connectMac: { owner, words: macConnectWords(owner) } }),
+        }),
       };
 
       return answer;

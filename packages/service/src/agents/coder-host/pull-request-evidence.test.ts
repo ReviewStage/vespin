@@ -212,6 +212,33 @@ const post = (
   );
 
 it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_evidence", (it) => {
+  it.effect("a 500-character line is written, and a longer one is refused by its place", () =>
+    Effect.gen(function* () {
+      const opened = yield* openAgent(44);
+      const github = repository(ASSETS.STANDS);
+
+      const written = yield* post(opened, github, {
+        repository: RELAY_FULL_NAME,
+        number: NUMBER,
+        lines: [LINES[0], "a".repeat(500)],
+      });
+
+      assert.equal(written.status, ACTION_RESULT_STATUS.ACCEPTED);
+
+      const refused = yield* post(opened, repository(ASSETS.STANDS), {
+        repository: RELAY_FULL_NAME,
+        number: NUMBER,
+        lines: [LINES[0], "a".repeat(501)],
+      });
+
+      assert.deepEqual(refused, {
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason:
+          "Not written: line 2 is 501 characters, past the 500 a line may hold. Shorten it to fit.",
+      });
+    }),
+  );
+
   it.effect(
     "a picture this transcript did not show with show_media, another transcript's, a sound clip, or a teammate's pull request writes nothing",
     () =>

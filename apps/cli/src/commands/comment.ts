@@ -16,6 +16,7 @@ import {
 import { locatedPhrase } from "@repo/features/description-notes";
 import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+import { taskArgument } from "../flags.js";
 import { answer, CommandFailed, readInput } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveTaskId } from "../tasks.js";
@@ -36,10 +37,6 @@ const REFUSAL_WORDS: Record<DescriptionCommentRefusal, string> = {
   [DESCRIPTION_COMMENT_REFUSAL.TOO_MANY_FILES]:
     "The comment would carry more files, or more bytes of them, than one message may.",
 };
-
-const taskArgument = Argument.String("task").pipe(
-  Argument.withDescription("The task, by its id, its number, or its key such as ACME-42"),
-);
 
 const threadArgument = Argument.String("thread").pipe(
   Argument.withDescription("The thread's id, as comment list prints it"),

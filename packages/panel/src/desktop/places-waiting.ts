@@ -70,7 +70,12 @@ function waitingByWorkspace(
   return counted;
 }
 
-export function useWorkspacesWaiting(tasks: SidebarTasksControl): ReadonlyMap<string, number> {
+export type WaitingReader = Pick<
+  SidebarTasksControl,
+  "me" | "signedIn" | "agentsCarried" | "agents"
+>;
+
+export function useWorkspacesWaiting(tasks: WaitingReader): ReadonlyMap<string, number> {
   const now = useMinute();
   const waiting = useInboxWaitingTasks();
   const rows = useTaskListRows();

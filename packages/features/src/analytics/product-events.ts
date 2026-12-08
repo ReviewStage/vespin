@@ -13,6 +13,7 @@ import {
   type MirrorFailure,
   type MirrorStep,
 } from "../mirror-steps.js";
+import { SYNC_SWITCHES, type SyncSwitch } from "../sync-families.js";
 
 export const PRODUCT_EVENT = {
   APP_LAUNCH: "app:launch",
@@ -247,6 +248,7 @@ export const PRODUCT_SETTINGS_VIEW = {
   PLAN_TEMPLATE: "plan_template",
   WORKSPACE: "workspace",
   ENVIRONMENT: "environment",
+  USAGE: "usage",
   BILLING: "billing",
   CLOUD_SETUP: "cloud_setup",
   ACCOUNT: "account",
@@ -366,7 +368,9 @@ export const PRODUCT_EXPERIMENT = {
   STARTER_TASKS: "starter-tasks",
 } as const;
 
-export type ProductExperiment = (typeof PRODUCT_EXPERIMENT)[keyof typeof PRODUCT_EXPERIMENT];
+export type ProductExperiment =
+  | (typeof PRODUCT_EXPERIMENT)[keyof typeof PRODUCT_EXPERIMENT]
+  | SyncSwitch;
 
 export const PRODUCT_EXPERIMENT_SCOPE = {
   WORKSPACE: "workspace",
@@ -1058,7 +1062,7 @@ const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.PERMISSION_RESULT]: Object.values(PRODUCT_PERMISSION_RESULT),
   [PRODUCT_EVENT_PROPERTY.SETTING_ID]: Object.values(APP_SETTING_ID),
   [PRODUCT_EVENT_PROPERTY.SETTING_VALUE]: Object.values(PRODUCT_SETTING_VALUE),
-  [PRODUCT_EVENT_PROPERTY.EXPERIMENT]: Object.values(PRODUCT_EXPERIMENT),
+  [PRODUCT_EVENT_PROPERTY.EXPERIMENT]: [...Object.values(PRODUCT_EXPERIMENT), ...SYNC_SWITCHES],
   [PRODUCT_EVENT_PROPERTY.MIRROR_STEP]: Object.values(MIRROR_STEP),
   [PRODUCT_EVENT_PROPERTY.MIRROR_FAILURE]: Object.values(MIRROR_FAILURE),
   [PRODUCT_EVENT_PROPERTY.REPLY_KIND]: Object.values(PRODUCT_REPLY_KIND),

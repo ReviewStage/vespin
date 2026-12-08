@@ -1,0 +1,1223 @@
+diff --git a/packages/host/src/fixture-agent-transcript.ts b/packages/host/src/fixture-agent-transcript.ts
+index 8a3f56f2cc..328091328b 100644
+--- a/packages/host/src/fixture-agent-transcript.ts
++++ b/packages/host/src/fixture-agent-transcript.ts
+@@ -24,7 +24,7 @@ import { FIXTURE_PAGE } from "./fixture-stage.js";
+ 
+ const MINUTE = 60_000;
+ 
+-const TEAMMATE = { userId: "user-grace", name: "Grace Hopper" } as const;
++const TEAMMATE = { userId: "user-grace", name: "Dana Moreno" } as const;
+ 
+ const PREVIEW_MIGRATION = {
+   key: "preview-migration",
+@@ -121,20 +121,20 @@ function agentMessage(id: string, at: number, words: string): AgentTranscriptMes
+ 
+ const REVIEW = {
+   login: "gracehopper",
+-  url: "https://github.com/ada/relay/pull/128#pullrequestreview-2041",
++  url: "https://github.com/acme/relay/pull/128#pullrequestreview-2041",
+   words:
+     "Close, but an invite to an address that's already a member should say so rather than mint a second link.",
+   comments: [
+     {
+       path: "src/members/invite.ts",
+       line: 18,
+-      url: "https://github.com/ada/relay/pull/128#discussion_r3101",
++      url: "https://github.com/acme/relay/pull/128#discussion_r3101",
+       body: "Check `members.byEmail` before `pending(…)`, and answer *Already a member*.",
+     },
+     {
+       path: "src/pages/invite.tsx",
+       line: 42,
+-      url: "https://github.com/ada/relay/pull/128#discussion_r3102",
++      url: "https://github.com/acme/relay/pull/128#discussion_r3102",
+       body: "This copy should read **Invite sent** once it lands.",
+     },
+   ],
+@@ -157,7 +157,7 @@ function reviewed(at: number): AgentTranscriptMessage {
+     metadata: {
+       channel: MESSAGE_CHANNEL.GITHUB,
+       event: "review",
+-      repository: "ada/relay",
++      repository: "acme/relay",
+       number: 128,
+       url: REVIEW.url,
+       by: REVIEW.login,
+@@ -251,7 +251,7 @@ function transcriptMessages(
+           AGENT_TOOL.OPEN_PULL_REQUEST,
+           "fixture-invites-pull-request",
+           { head: "agent/invites", title: "Invite a teammate by email", body: "Invites by email." },
+-          { url: "https://github.com/ada/relay/pull/128", number: 128 },
++          { url: "https://github.com/acme/relay/pull/128", number: 128 },
+         ),
+       ],
+       startedAt,
+@@ -417,7 +417,7 @@ function transcriptMessages(
+         { type: "step-start" },
+         {
+           type: "text",
+-          text: "A resend mints a fresh link and keeps the pending membership, so the member list doesn't change.\n\n[@Grace Hopper](https://vespin.dev/personal/person/user-grace) asked for it.",
++          text: "A resend mints a fresh link and keeps the pending membership, so the member list doesn't change.\n\n[@Dana Moreno](https://vespin.dev/acme/person/user-grace) asked for it.",
+         },
+         toolPart(
+           AGENT_TOOL.READ_FILE,
+@@ -577,7 +577,7 @@ export function fixtureManagerTranscript(
+         { type: "step-start" },
+         {
+           type: "reasoning",
+-          text: "Ada wants to know what stands between the invitations work and a release this week. The invitations agent opened its pull request an hour ago, so I'll check its checks and what the task still lists before I answer.",
++          text: "Dean wants to know what stands between the invitations work and a release this week. The invitations agent opened its pull request an hour ago, so I'll check its checks and what the task still lists before I answer.",
+         },
+         { type: "text", text: "Reading the invitations task before I answer." },
+         toolPart(
+diff --git a/packages/host/src/fixture-inbox.ts b/packages/host/src/fixture-inbox.ts
+index cf1c73ea47..83d2116174 100644
+--- a/packages/host/src/fixture-inbox.ts
++++ b/packages/host/src/fixture-inbox.ts
+@@ -303,19 +303,20 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
+   RUN_PROFILE.TASKS_OPEN,
+ ]);
+ 
+-const ADA = { userId: "user-ada", name: "Ada Lovelace" } as const;
++const ADA = { userId: "user-ada", name: "Dean Stratakos" } as const;
+ 
+-const GRACE = { userId: "user-grace", name: "Grace Hopper" } as const;
++const GRACE = { userId: "user-grace", name: "Dana Moreno" } as const;
+ 
+ const PICTURE = {
+-  ADA: "https://avatars.githubusercontent.com/u/9919?v=4",
+-  GRACE: "https://avatars.githubusercontent.com/u/1342004?v=4",
++  ADA: "data:image/jpeg;base64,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",
++  GRACE:
++    "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiI+PHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiBmaWxsPSIjZjJiODgwIi8+PHRleHQgeD0iNDgiIHk9IjY0IiBmb250LWZhbWlseT0iSGVsdmV0aWNhLEFyaWFsLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iNDYiIGZvbnQtd2VpZ2h0PSI2MDAiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IiMxYjFkMjEiPkQ8L3RleHQ+PC9zdmc+",
+ } as const;
+ 
+ const ACCOUNT: AccountSnapshot = {
+   status: ACCOUNT_STATUS.SIGNED_IN,
+   id: ADA.userId,
+-  email: "ada@example.com",
++  email: "dean@example.com",
+   name: ADA.name,
+   pictureUrl: PICTURE.ADA,
+   provider: ACCOUNT_PROVIDER.GITHUB,
+@@ -356,7 +357,7 @@ const MODEL = "anthropic/claude-opus-5.5";
+ 
+ const CODEX_MODEL = "openai/gpt-6.1-sol";
+ 
+-const FIXTURE_WORKSPACE_SLUG = "personal";
++const FIXTURE_WORKSPACE_SLUG = "acme";
+ 
+ function fixtureId(n: number): string {
+   return `81e2a425-6d9f-4ab7-92df-${n.toString(16).padStart(12, "0")}`;
+@@ -684,7 +685,7 @@ const INVITES_ITEMS: readonly InboxItem[] = [
+           114,
+           25 * MINUTE,
+           [
+-            "[@Teammate invitations](https://vespin.dev/personal/task/0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60): I walked the invite flow in the preview, through to the accepted page:",
++            "[@Teammate invitations](https://vespin.dev/acme/task/0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60): I walked the invite flow in the preview, through to the accepted page:",
+             "",
+             `![The invite page](${RECORDED_PICTURE_ADDRESS})`,
+             "",
+@@ -692,13 +693,13 @@ const INVITES_ITEMS: readonly InboxItem[] = [
+             "",
+             "The recording is under this. The expired page is still the placeholder.",
+             "",
+-            "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) reviewed the flow.",
++            "[@Dana Moreno](https://vespin.dev/acme/person/user-grace) reviewed the flow.",
+             "",
+-            "[@Nobody Known](https://vespin.dev/personal/person/user-nobody) was asked too.",
++            "[@Nobody Known](https://vespin.dev/acme/person/user-nobody) was asked too.",
+             "",
+-            "[@Ada Lovelace](https://vespin.dev/personal/person/user-ada) signed off on it.",
++            "[@Dean Stratakos](https://vespin.dev/acme/person/user-ada) signed off on it.",
+             "",
+-            "It goes out with the digest, on the day [@Which day the digest goes out](https://vespin.dev/personal/inbox/81e2a425-6d9f-4ab7-92df-00000000000d) settled.",
++            "It goes out with the digest, on the day [@Which day the digest goes out](https://vespin.dev/acme/inbox/81e2a425-6d9f-4ab7-92df-00000000000d) settled.",
+           ].join("\n"),
+         ),
+         files: [
+@@ -933,7 +934,7 @@ const AGENT_INBOXES = {
+       MANAGER_THREAD_ROOT,
+       "Who reviews #128?",
+       [
+-        agentSaid(630, 110 * MINUTE, "Grace, can you review #128 before it ships?", {
++        agentSaid(630, 110 * MINUTE, "Dana, can you review #128 before it ships?", {
+           type: INBOX_ASK.DECIDE,
+           options: [{ label: "I'll review it" }, { label: "Ask someone else" }],
+           ...OPEN,
+@@ -961,12 +962,12 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
+     70,
+     AGENT.MANAGER,
+     "approve-screenshots",
+-    "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) Agents filter screenshots, [@#128](https://github.com/ada/relay/pul…",
++    "[@Dana Moreno](https://vespin.dev/acme/person/user-grace) Agents filter screenshots, [@#128](https://github.com/acme/relay/pul…",
+     [
+       agentSaid(
+         700,
+         5 * MINUTE,
+-        "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) Agents filter screenshots, [@#128](https://github.com/ada/relay/pull/128): approve the screenshots, or ask for changes?",
++        "[@Dana Moreno](https://vespin.dev/acme/person/user-grace) Agents filter screenshots, [@#128](https://github.com/acme/relay/pull/128): approve the screenshots, or ask for changes?",
+         {
+           type: INBOX_ASK.DECIDE,
+           options: [{ label: "Approve" }, { label: "Request changes" }],
+@@ -1334,7 +1335,7 @@ const TODOS_AGENT = fixtureTodosAgent(
+   agentOn(AGENT.INVITES, TASK.INVITES, "", AGENT_STATUS.RUNNING, TODOS_AGENT_AGO),
+ );
+ 
+-const MANAGER_REPOSITORIES = ["ada/relay", "ada/ledger"] as const;
++const MANAGER_REPOSITORIES = ["acme/relay", "acme/ledger"] as const;
+ 
+ const MANAGER: AgentSummary = {
+   ...agentOn(AGENT.MANAGER, "", "Release manager", AGENT_STATUS.COMPLETED, 2 * HOUR),
+@@ -1411,7 +1412,7 @@ const DIGEST_TASK: TaskSummary = {
+   name: "Weekly digest email",
+   createdAt: LANDED - 2 * DAY,
+   updatedAt: LANDED - 25 * MINUTE,
+-  repository: "ada/relay",
++  repository: "acme/relay",
+   status: TASK_STATUS.IN_PROGRESS,
+   priority: TASK_PRIORITY.MEDIUM,
+   number: 43,
+@@ -1437,7 +1438,7 @@ const OWN_TASKS: readonly TaskSummary[] = [
+     name: "Ledger rounding",
+     createdAt: LANDED - 6 * DAY,
+     updatedAt: LANDED - 4 * DAY,
+-    repository: "ada/ledger",
++    repository: "acme/ledger",
+     status: TASK_STATUS.DONE,
+     completedAt: LANDED - 4 * DAY,
+     priority: TASK_PRIORITY.LOW,
+@@ -1472,7 +1473,7 @@ function listedTask(
+ 
+ const LISTED_TASKS: readonly TaskSummary[] = [
+   listedTask(LISTED.COPY, "Invite email copy", {
+-    repository: "ada/relay",
++    repository: "acme/relay",
+     status: TASK_STATUS.TODO,
+     number: 44,
+     updatedAt: LANDED - 3 * HOUR,
+@@ -1481,7 +1482,7 @@ const LISTED_TASKS: readonly TaskSummary[] = [
+     priority: TASK_PRIORITY.NONE,
+   }),
+   listedTask(LISTED.LANDING, "Invite landing page", {
+-    repository: "ada/relay",
++    repository: "acme/relay",
+     status: TASK_STATUS.DONE,
+     number: 50,
+     updatedAt: LANDED - 1 * DAY,
+@@ -1490,7 +1491,7 @@ const LISTED_TASKS: readonly TaskSummary[] = [
+     blocks: [TASK.INVITES],
+   }),
+   listedTask(LISTED.ALERTS, "Usage alerts", {
+-    repository: "ada/ledger",
++    repository: "acme/ledger",
+     status: TASK_STATUS.TODO,
+     number: 45,
+     updatedAt: LANDED - 5 * HOUR,
+@@ -1498,7 +1499,7 @@ const LISTED_TASKS: readonly TaskSummary[] = [
+     blocks: [TASK.INVITES],
+   }),
+   listedTask(LISTED.LAUNCH, "Launch checklist", {
+-    repository: "ada/relay",
++    repository: "acme/relay",
+     status: TASK_STATUS.IN_PROGRESS,
+     number: 46,
+     updatedAt: LANDED - 7 * HOUR,
+@@ -1507,7 +1508,7 @@ const LISTED_TASKS: readonly TaskSummary[] = [
+     priority: TASK_PRIORITY.URGENT,
+   }),
+   listedTask(LISTED.BILLING, "Billing export", {
+-    repository: "ada/relay",
++    repository: "acme/relay",
+     status: TASK_STATUS.IN_PROGRESS,
+     number: 47,
+     updatedAt: LANDED - 9 * HOUR,
+@@ -1520,14 +1521,14 @@ const LISTED_TASKS: readonly TaskSummary[] = [
+     ],
+   }),
+   listedTask(LISTED.EXPORT, "Ledger *CSV* export (v2_final)", {
+-    repository: "ada/ledger",
++    repository: "acme/ledger",
+     status: TASK_STATUS.BACKLOG,
+     number: 48,
+     updatedAt: LANDED - 2 * DAY,
+     priority: TASK_PRIORITY.LOW,
+   }),
+   listedTask(LISTED.DIGEST_V1, "Daily digest 日報 for Zoë 📬", {
+-    repository: "ada/relay",
++    repository: "acme/relay",
+     status: TASK_STATUS.CANCELED,
+     number: 49,
+     createdAt: LANDED - 8 * DAY,
+@@ -1542,28 +1543,15 @@ const STAGED_TASK_IDS: ReadonlySet<string> = new Set(
+ 
+ const LISTED_SECTIONS: NonNullable<TasksView["taskSections"]> = {
+   sections: [
+-    {
+-      id: LISTED.SECTION,
+-      workspaceId: FIXTURE_IDS.WORKSPACE,
+-      title: "Launch",
+-      createdAt: LANDED - 8 * DAY,
+-    },
+     {
+       id: LISTED.SECTION_GLYPH,
+       workspaceId: FIXTURE_IDS.WORKSPACE,
+-      title: "Experiments",
++      title: "On call",
+       icon: { kind: TASK_SECTION_ICON_KIND.GLYPH, glyph: TASK_SECTION_GLYPH.ROCKET },
+       createdAt: LANDED - 7 * DAY,
+     },
+-    {
+-      id: LISTED.SECTION_EMOJI,
+-      workspaceId: FIXTURE_IDS.WORKSPACE,
+-      title: "Ideas",
+-      icon: { kind: TASK_SECTION_ICON_KIND.EMOJI, emoji: "💡" },
+-      createdAt: LANDED - 6 * DAY,
+-    },
+   ],
+-  entries: [{ taskId: LISTED.LAUNCH, sectionId: LISTED.SECTION, addedAt: LANDED - 8 * DAY }],
++  entries: [],
+   agentEntries: [
+     { agentId: AGENT.TRIAGE_MANAGER, sectionId: LISTED.SECTION_GLYPH, addedAt: LANDED - DAY },
+   ],
+@@ -1572,7 +1560,7 @@ const LISTED_SECTIONS: NonNullable<TasksView["taskSections"]> = {
+ const INVITES_PULL_REQUEST = {
+   number: 128,
+   title: "Invite a teammate by email",
+-  url: "https://github.com/ada/relay/pull/128",
++  url: "https://github.com/acme/relay/pull/128",
+   state: PULL_REQUEST_STATE.OPEN,
+   checks: CHECK_SUMMARY.PASSING,
+   additions: 412,
+@@ -1581,13 +1569,13 @@ const INVITES_PULL_REQUEST = {
+ 
+ const FIXTURE_WORKSPACE: Workspace = {
+   id: FIXTURE_IDS.WORKSPACE,
+-  name: ADA.name,
++  name: "acme",
+   slug: FIXTURE_WORKSPACE_SLUG,
+   role: WORKSPACE_ROLE.OWNER,
+-  github: { login: "ada", active: true },
+-  personal: true,
+-  memberCount: 1,
+-  pictureUrl: PICTURE.ADA,
++  github: { login: "acme", active: true },
++  memberCount: 5,
++  pictureUrl:
++    "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiBmaWxsPSIjMGY3NjZlIi8+PHBhdGggZD0iTTE0IDQ2IEwyOCAyMCBMNDIgNDYgWiIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik0zMCA0NiBMNDAgMjggTDUwIDQ2IFoiIGZpbGw9IiM5OWY2ZTQiLz48L3N2Zz4K",
+   experiments: [],
+ };
+ 
+@@ -1596,20 +1584,20 @@ const MEMBERS: WorkspaceMembersAnswer = {
+     {
+       userId: ADA.userId,
+       name: ADA.name,
+-      email: "ada@example.com",
++      email: "dean@example.com",
+       role: WORKSPACE_ROLE.OWNER,
+       pictureUrl: PICTURE.ADA,
+     },
+     {
+       userId: "user-grace",
+-      name: "Grace Hopper",
+-      email: "grace@example.com",
++      name: "Dana Moreno",
++      email: "dana@acme.dev",
+       role: WORKSPACE_ROLE.ADMIN,
+       pictureUrl: PICTURE.GRACE,
+     },
+     {
+       userId: "user-alan",
+-      name: "Alan Turing",
++      name: "Priya Raman",
+       email: "alan@example.com",
+       role: WORKSPACE_ROLE.MEMBER,
+     },
+@@ -1649,7 +1637,7 @@ const MEMORIES: readonly MemorySummary[] = [
+   {
+     id: "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a62",
+     text: "Release dates are written in Eastern time, never UTC.",
+-    keptBy: { userId: "user-grace", name: "Grace Hopper" },
++    keptBy: { userId: "user-grace", name: "Dana Moreno" },
+     forgettable: true,
+     createdAt: LANDED - 2 * DAY,
+     updatedAt: LANDED - 2 * DAY,
+@@ -1660,7 +1648,7 @@ const MEMORIES: readonly MemorySummary[] = [
+   {
+     id: "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a63",
+     text: "The staging database is reset every Sunday night.",
+-    keptBy: { userId: "user-alan", name: "Alan Turing" },
++    keptBy: { userId: "user-alan", name: "Priya Raman" },
+     forgettable: true,
+     createdAt: LANDED - 60 * DAY,
+     updatedAt: LANDED - 60 * DAY,
+@@ -1673,7 +1661,7 @@ const MEMORIES: readonly MemorySummary[] = [
+ const MANAGER_MEMORIES: readonly MemorySummary[] = [
+   {
+     id: "5b0c4c1e-3f7a-4d8e-9a51-1c2d3e4f5a71",
+-    text: "Ada wants a coder's pull request left unarmed until she reads it.",
++    text: "Dean wants a coder's pull request left unarmed until she reads it.",
+     keptBy: { userId: ADA.userId, name: ADA.name },
+     forgettable: true,
+     createdAt: LANDED - 3 * DAY,
+@@ -1699,7 +1687,7 @@ const MANAGER_MEMORIES: readonly MemorySummary[] = [
+ const PENDING_PAIRING_CODE = "BCDFGHJK";
+ 
+ const PENDING_PAIRING: HostPairingAnswer = {
+-  name: "Ada's Mac mini",
++  name: "Dean's Mac mini",
+   platform: DEVICE_PLATFORM.DARWIN,
+   arch: DEVICE_ARCH.ARM64,
+   ip: "203.0.113.7",
+@@ -1713,7 +1701,7 @@ function pairingAnswer<Answer>(code: string, answer: Answer) {
+ const HOSTS: readonly HostLine[] = [
+   {
+     id: "7a1c9e3b-2f4d-4c6a-8b0e-5d7f9a1c3e52",
+-    name: "Ada's MacBook Pro",
++    name: "Dean's MacBook Pro",
+     platform: DEVICE_PLATFORM.DARWIN,
+     model: "MacBook Pro (M4 Pro, 2024)",
+     calledIn: true,
+@@ -1895,7 +1883,7 @@ const INSTALLED_SKILL_FILES: ReadonlyMap<
+     "9c1e2d3f-4a5b-4c6d-8e7f-0a1b2c3d4e51",
+     {
+       skillFile:
+-        "---\nname: release-notes\ndescription: Write a release's notes from the pull requests merged since the last tag.\n---\n\n# Release notes\n\nList each merged pull request under its kind.\n\n[@Teammate invitations](https://vespin.dev/personal/task/0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60) holds this release's checklist.\n",
++        "---\nname: release-notes\ndescription: Write a release's notes from the pull requests merged since the last tag.\n---\n\n# Release notes\n\nList each merged pull request under its kind.\n\n[@Teammate invitations](https://vespin.dev/acme/task/0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60) holds this release's checklist.\n",
+       files: [
+         { path: "SKILL.md", bytes: 214 },
+         { path: "template.md", bytes: 1_204 },
+@@ -1970,7 +1958,7 @@ const CLOUD_ENVIRONMENT = {
+     },
+     setups: [
+       {
+-        repository: "ada/relay",
++        repository: "acme/relay",
+         script: "pnpm install\npnpm db:migrate",
+         updatedAt: LANDED - 4 * DAY,
+       },
+@@ -1991,16 +1979,16 @@ const INVITATIONS: readonly WorkspaceInvitation[] = [
+ ];
+ 
+ const TEAM_PHOTO = {
+-  version: "relay-photo-2",
+-  url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAAiUlEQVR42u3ZyQ2AMBBD0RRBxZzpOXSAFGa3viXuficUz1qEENdcz72/vnGF24KsxUsh3uXTEFHFUyBZ5UMQ2eVdEVXl3RCjAdXlTYgu5X8jRgO6lT9GAABgAOzmAQAAAAAAsQD+xAAA8CLjXSy1TDBsjZ8WJcZdiXld4sAhc2KSOPLJnFkJGZ4XDifVZR4EdxUAAAAASUVORK5CYII=",
++  version: "harbor-photo-1",
++  url: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiI+PHJlY3Qgd2lkdGg9Ijk2IiBoZWlnaHQ9Ijk2IiBmaWxsPSIjOWZkOGI0Ii8+PHRleHQgeD0iNDgiIHk9IjY0IiBmb250LWZhbWlseT0iSGVsdmV0aWNhLEFyaWFsLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iNDYiIGZvbnQtd2VpZ2h0PSI2MDAiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IiMxYjFkMjEiPkg8L3RleHQ+PC9zdmc+",
+ } as const;
+ 
+ const TEAM_WORKSPACE: Workspace = {
+   id: "workspace-relay",
+-  name: "Relay",
+-  slug: "relay",
++  name: "Harbor Labs",
++  slug: "harbor-labs",
+   role: WORKSPACE_ROLE.MEMBER,
+-  github: { login: "relay-dev", active: true },
++  github: { login: "harbor-labs", active: true },
+   memberCount: 6,
+   photoVersion: TEAM_PHOTO.version,
+ };
+@@ -2011,7 +1999,7 @@ const INVITES_TASK: TaskSummary = {
+   name: FIXTURE_TASK_NAME,
+   createdAt: LANDED - 2 * DAY,
+   updatedAt: LANDED - 4 * MINUTE,
+-  repository: "ada/relay",
++  repository: "acme/relay",
+   status: TASK_STATUS.IN_PROGRESS,
+   priority: TASK_PRIORITY.HIGH,
+   number: 42,
+@@ -2077,7 +2065,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
+   const failedAgent = {
+     ...FAILED_ALERTS_AGENT,
+     workspaceId: FIXTURE_IDS.WORKSPACE,
+-    repository: "ada/ledger",
++    repository: "acme/ledger",
+     settledAt: LANDED - ALERTS_FAILED_AGO,
+   };
+ 
+@@ -2162,13 +2150,13 @@ const INVITES_DESCRIPTION = [
+   "",
+   "## Links",
+   "",
+-  "- Task: [@Usage alerts](https://vespin.dev/personal/task/45)",
+-  "- Pull request: [@#128 Invite a teammate by email](https://github.com/ada/relay/pull/128)",
+-  "- Follow-up: [@#131 Let an owner resend an invite that expired from the members page, with a fresh link](https://github.com/ada/relay/pull/131)",
+-  "- File: [@invite.ts](https://github.com/ada/relay/blob/HEAD/src/members/invite.ts)",
++  "- Task: [@Usage alerts](https://vespin.dev/acme/task/45)",
++  "- Pull request: [@#128 Invite a teammate by email](https://github.com/acme/relay/pull/128)",
++  "- Follow-up: [@#131 Let an owner resend an invite that expired from the members page, with a fresh link](https://github.com/acme/relay/pull/131)",
++  "- File: [@invite.ts](https://github.com/acme/relay/blob/HEAD/src/members/invite.ts)",
+   "- Date: [@Nov 16, 2026](mention://date/2026-11-16)",
+   "",
+-  `![Invite flow spec](https://vespin.dev/personal/task/${FIXTURE_IDS.TASK}/files/${DESCRIPTION_PDF})`,
++  `![Invite flow spec](https://vespin.dev/acme/task/${FIXTURE_IDS.TASK}/files/${DESCRIPTION_PDF})`,
+   "",
+   "## Checks",
+   "",
+@@ -2583,10 +2571,74 @@ function chiefIntroMessage(seq: number, id: string, text: string) {
+ 
+ const CHIEF_OF_STAFF_CHAT: AppManagerChat = {
+   messages: [
++    {
++      id: "e4a1c284",
++      clientKey: "fixture-chief-of-staff-chat-e4a1c284",
++      seq: 8,
++      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
++      authorUserId: null,
++      authorName: "Chief of Staff",
++      text: "#128 is open with its checks passing, and it waits on your review. I'll tell you when the invite email lands too.",
++      attachments: [],
++      threadRoot: null,
++      broadcast: false,
++      turnId: CHIEF_OF_STAFF_INTRO_TURN,
++      lineId: null,
++      createdAt: LANDED - 2 * MINUTE,
++      editedAt: null,
++    },
++    {
++      id: "e4a1c283",
++      clientKey: "fixture-chief-of-staff-chat-e4a1c283",
++      seq: 7,
++      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
++      authorUserId: null,
++      authorName: "Chief of Staff",
++      text: "The [@Release manager](https://vespin.dev/acme/agent/81e2a425-6d3f-4a07-92df-9eafb0c1d2e8) says [@Build teammate invitations](https://vespin.dev/acme/agent/5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5) finished the invite and accept flow.",
++      attachments: [],
++      threadRoot: null,
++      broadcast: false,
++      turnId: CHIEF_OF_STAFF_INTRO_TURN,
++      lineId: null,
++      createdAt: LANDED - 4 * MINUTE,
++      editedAt: null,
++    },
++    {
++      id: "e4a1c282",
++      clientKey: "fixture-chief-of-staff-chat-e4a1c282",
++      seq: 6,
++      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
++      authorUserId: null,
++      authorName: "Chief of Staff",
++      text: "On it. I handed it to the [@Release manager](https://vespin.dev/acme/agent/81e2a425-6d3f-4a07-92df-9eafb0c1d2e8), who started [@Build teammate invitations](https://vespin.dev/acme/agent/5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5) on acme/relay, and I'll follow it for you.",
++      attachments: [],
++      threadRoot: null,
++      broadcast: false,
++      turnId: CHIEF_OF_STAFF_INTRO_TURN,
++      lineId: null,
++      createdAt: LANDED - 21 * MINUTE,
++      editedAt: null,
++    },
++    {
++      id: "e4a1c281",
++      clientKey: "fixture-chief-of-staff-chat-e4a1c281",
++      seq: 5,
++      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
++      authorUserId: ADA.userId,
++      authorName: ADA.name,
++      text: "Let's get teammate invitations shipped this week. Dana needs the invite email by Friday.",
++      attachments: [],
++      threadRoot: null,
++      broadcast: false,
++      turnId: null,
++      lineId: null,
++      createdAt: LANDED - 22 * MINUTE,
++      editedAt: null,
++    },
+     chiefIntroMessage(
+       3,
+       "e4a1c27f",
+-      "How should I get started? I can look through ada/relay and ada/ledger and suggest a few Managers for your team, hand some work to a Manager, or check in on what's in flight.",
++      "How should I get started? I can look through acme/relay and acme/ledger and suggest a few Managers for your team, hand some work to a Manager, or check in on what's in flight.",
+     ),
+     chiefIntroMessage(
+       2,
+@@ -3150,7 +3202,7 @@ const INTEGRATIONS: IntegrationStatusesAnswer = {
+     [INTEGRATION_PROVIDER.GITHUB]: INTEGRATION_STATUS.CONNECTED,
+     [INTEGRATION_PROVIDER.LINEAR]: INTEGRATION_STATUS.CONNECTED,
+     [INTEGRATION_PROVIDER.NOTION]: INTEGRATION_STATUS.CONNECTED,
+-    [INTEGRATION_PROVIDER.SENTRY]: INTEGRATION_STATUS.EXPIRED,
++    [INTEGRATION_PROVIDER.SENTRY]: INTEGRATION_STATUS.CONNECTED,
+   } as IntegrationStatusesAnswer["integrations"],
+   accounts: [
+     {
+@@ -3173,7 +3225,7 @@ const INTEGRATIONS: IntegrationStatusesAnswer = {
+     {
+       provider: INTEGRATION_PROVIDER.SENTRY,
+       connection: "sentry",
+-      status: INTEGRATION_STATUS.EXPIRED,
++      status: INTEGRATION_STATUS.CONNECTED,
+     },
+   ],
+ };
+@@ -3189,7 +3241,7 @@ const INTEGRATION_TOOLS: AppStateSnapshot[typeof LIVE_READ.INTEGRATION_TOOLS] =
+ 
+ const INVITES_TREE = {
+   path: "",
+-  repository: "ada/relay",
++  repository: "acme/relay",
+   branch: "main",
+   entries: [
+     { name: "README.md", kind: TASK_TREE_ENTRY.FILE },
+@@ -3202,7 +3254,7 @@ const INVITES_TREE = {
+ } as const;
+ 
+ const SKILLS = {
+-  repository: "ada/relay",
++  repository: "acme/relay",
+   branch: "main",
+   skills: [
+     {
+@@ -3239,7 +3291,10 @@ function listedRepository(fullName: string, name: string) {
+ 
+ const REPOSITORIES: GitHubRepositoriesAnswer = {
+   installed: true,
+-  repositories: [listedRepository("ada/relay", "relay"), listedRepository("ada/ledger", "ledger")],
++  repositories: [
++    listedRepository("acme/relay", "relay"),
++    listedRepository("acme/ledger", "ledger"),
++  ],
+   installationUrl: "https://github.com/apps/vespin/installations/new",
+ };
+ 
+@@ -3899,7 +3954,7 @@ const AUTOMATION_RUNS: ReadonlyMap<string, readonly AutomationRunSummary[]> = ne
+         {
+           kind: AUTOMATION_FIRING.GITHUB,
+           event: GITHUB_TRIGGER_EVENT.CHECK_FAILED,
+-          repository: "ada/ledger",
++          repository: "acme/ledger",
+           branch: "rounding",
+         },
+         { id: AGENT.ROUNDING, title: "Fix ledger rounding", status: AGENT_STATUS.COMPLETED },
+@@ -3958,7 +4013,7 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
+     lastRun: newestRun(AUTOMATION.DEPLOY),
+     createdAt: LANDED - 9 * DAY,
+     scope: AUTOMATION_SCOPE.PERSONAL,
+-    repositories: ["ada/relay"],
++    repositories: ["acme/relay"],
+   },
+   {
+     ...AUTOMATION_COMMON,
+@@ -3975,7 +4030,7 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
+     lastRun: newestRun(AUTOMATION.CHECKS),
+     createdAt: LANDED - 16 * DAY,
+     scope: AUTOMATION_SCOPE.WORKSPACE,
+-    repositories: ["ada/relay", "ada/ledger"],
++    repositories: ["acme/relay", "acme/ledger"],
+   },
+   {
+     ...AUTOMATION_COMMON,
+@@ -3993,7 +4048,7 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
+     target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: AGENT.MANAGER },
+     createdAt: LANDED - 30 * DAY,
+     scope: AUTOMATION_SCOPE.WORKSPACE,
+-    repositories: ["ada/relay"],
++    repositories: ["acme/relay"],
+   },
+   {
+     ...AUTOMATION_COMMON,
+@@ -4009,7 +4064,7 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
+     lastRun: newestRun(AUTOMATION.ROUNDING),
+     createdAt: LANDED - 6 * DAY,
+     scope: AUTOMATION_SCOPE.WORKSPACE,
+-    repositories: ["ada/ledger"],
++    repositories: ["acme/ledger"],
+   },
+ ];
+ 
+diff --git a/packages/host/src/fixture-long-manager.ts b/packages/host/src/fixture-long-manager.ts
+index d49387489d..1fc23385e7 100644
+--- a/packages/host/src/fixture-long-manager.ts
++++ b/packages/host/src/fixture-long-manager.ts
+@@ -153,7 +153,7 @@ function said(turn: number): string {
+   return [
+     `**${worker.title}:** ${REPORTS[turn % REPORTS.length] ?? ""}`,
+     [
+-      `- **Where it stands:** turn ${turn + 1} of the rollout. [@${worker.title}](https://vespin.dev/ada/agent/${worker.id}) has the next step, and nothing on the release path moves.`,
++      `- **Where it stands:** turn ${turn + 1} of the rollout. [@${worker.title}](https://vespin.dev/acme/agent/${worker.id}) has the next step, and nothing on the release path moves.`,
+       "- **What changed:** the run's numbers came in under the last build's, so the rebuild keeps its place in the queue.",
+       "- **What waits on you:** nothing yet. I'll ask in a thread if a merge needs your review.",
+     ].join("\n"),
+diff --git a/packages/host/src/fixture-pull-requests.ts b/packages/host/src/fixture-pull-requests.ts
+index 7db2f34294..b92b6a4d45 100644
+--- a/packages/host/src/fixture-pull-requests.ts
++++ b/packages/host/src/fixture-pull-requests.ts
+@@ -70,7 +70,7 @@ import type { AppRepositoryPullRequestHeld, AppStateSnapshot } from "./app-state
+ import { FIXTURE_IDS } from "./fixture-stage.js";
+ 
+ /** The repository the invitations agent the Inbox fixture stages works in (`fixture-inbox.ts`), in the fixture's workspace. */
+-const REPOSITORY = "ada/relay";
++const REPOSITORY = "acme/relay";
+ 
+ const REPOSITORY_URL = `https://github.com/${REPOSITORY}`;
+ 
+@@ -80,8 +80,8 @@ const HOUR = 60 * MINUTE;
+ /** When the fixture's chunk landed, which every instant here is counted back from. */
+ const LANDED = Date.now();
+ 
+-const ADA: GitHubPerson = { login: "ada", bot: false };
+-const GRACE: GitHubPerson = { login: "grace", bot: false };
++const ADA: GitHubPerson = { login: "dastratakos", bot: false };
++const GRACE: GitHubPerson = { login: "danamoreno", bot: false };
+ const LINUS: GitHubPerson = { login: "linus", bot: false };
+ const REVIEW_BOT: GitHubPerson = { login: "relay-review[bot]", bot: true };
+ 
+diff --git a/packages/host/src/fixture-steered-agent.ts b/packages/host/src/fixture-steered-agent.ts
+index 8f44930129..d8b3e3a754 100644
+--- a/packages/host/src/fixture-steered-agent.ts
++++ b/packages/host/src/fixture-steered-agent.ts
+@@ -37,7 +37,7 @@ export const FIXTURE_STEERED_AGENT_ID = "9d3b6f21-4c8a-4e7d-b1f5-3a6c9e2d8b40";
+ const TITLE = "Sign the invite email";
+ 
+ /** The teammate whose lines reach the agent, one of the fixture's workspace members. */
+-const TEAMMATE = { userId: "user-grace", name: "Grace Hopper" } as const;
++const TEAMMATE = { userId: "user-grace", name: "Dana Moreno" } as const;
+ 
+ /** The Inbox fixture's threads its thread lines are on, by the ids, keys and titles `fixture-inbox.ts` gives them (`fixtureId(3)`, `fixtureId(5)`), which this file cannot import, since that one imports it. */
+ const THREAD = {
+diff --git a/packages/host/src/fixture-usage-limit-agent.ts b/packages/host/src/fixture-usage-limit-agent.ts
+index d73a8e8664..9ce8abc581 100644
+--- a/packages/host/src/fixture-usage-limit-agent.ts
++++ b/packages/host/src/fixture-usage-limit-agent.ts
+@@ -52,7 +52,7 @@ export function fixtureResetPlan(now: number): SubscriptionKeySummary {
+     id: PLAN_ID,
+     position: 0,
+     label: PLAN_NAME,
+-    email: "ada@example.com",
++    email: "dean@example.com",
+     hint: "chatgpt…7f2c",
+     addedAt: now - 30 * DAY,
+     status: PROVIDER_KEY_STATUS.VERIFIED,
+diff --git a/packages/panel/src/admin/admin-fixture.ts b/packages/panel/src/admin/admin-fixture.ts
+index 812ec4f51a..37d5eb94fa 100644
+--- a/packages/panel/src/admin/admin-fixture.ts
++++ b/packages/panel/src/admin/admin-fixture.ts
+@@ -147,7 +147,7 @@ function adminMetrics(query: Readonly<Record<string, string>>): AdminMetrics {
+ 
+   const topAccounts = [
+     topAccount("user-maya", "Maya Okafor", activeIn(27)),
+-    topAccount(ACCOUNT_ID, "Ada Lovelace", activeIn(24), true),
++    topAccount(ACCOUNT_ID, "Dean Stratakos", activeIn(24), true),
+     topAccount("user-theo", "Theo Lindqvist", activeIn(19)),
+     topAccount("user-priya", "Priya Raman", activeIn(12)),
+   ];
+@@ -231,5 +231,5 @@ export const ADMIN_FIXTURE: AdminFixture = {
+     async (params) => fixtureAdminRead(params),
+     async () => true,
+   ),
+-  viewer: { name: "Ada Lovelace", email: "ada@example.com", image: undefined },
++  viewer: { name: "Dean Stratakos", email: "dean@example.com", image: undefined },
+ };
+diff --git a/packages/panel/src/desktop/new-workspace.ts b/packages/panel/src/desktop/new-workspace.ts
+index 34a8797b5b..f19a558578 100644
+--- a/packages/panel/src/desktop/new-workspace.ts
++++ b/packages/panel/src/desktop/new-workspace.ts
+@@ -1,6 +1,6 @@
+ import type { AppStateSnapshot } from "@repo/host/app-state";
+ import { useQuery } from "@tanstack/react-query";
+-import { createContext, useContext, useState } from "react";
++import { createContext, useContext, useEffect, useState } from "react";
+ import type { PlaceLeave } from "../places/place-leave.js";
+ import { useSteadyDoor } from "../steady-door.js";
+ import { appStateQuery, selectFixtureStaged, selectSignedIn } from "../use-app-state.js";
+@@ -50,6 +50,13 @@ export function useNewWorkspace(placeLeave: PlaceLeave): NewWorkspace {
+   }
+ 
+   const onOpen = useSteadyDoor(() => placeLeave.arrive(NOTHING, () => setFounding({ accountId })));
++  // Throwaway: the changelog picture of Connect GitHub opens New workspace at launch.
++  useEffect(() => {
++    if ((globalThis as { shotProfile?: string }).shotProfile !== "tasks" || !signedIn) return;
++    const timer = setTimeout(() => setFounding({ accountId }), 1500);
++
++    return () => clearTimeout(timer);
++  }, [signedIn, accountId]);
+ 
+   return {
+     open: signedIn && founding !== undefined && founding.accountId === accountId,
+diff --git a/packages/panel/src/desktop/sidebar-foot.tsx b/packages/panel/src/desktop/sidebar-foot.tsx
+index 5d23c5fc11..5919814c46 100644
+--- a/packages/panel/src/desktop/sidebar-foot.tsx
++++ b/packages/panel/src/desktop/sidebar-foot.tsx
+@@ -114,6 +114,8 @@ function UpdatePill({
+ }
+ 
+ function SidebarUpdate({ updates }: { updates: UpdateControl }): React.JSX.Element | null {
++  // Throwaway: the changelog pictures draw no update pill.
++  if (typeof document !== "undefined") return null;
+   const { update } = updates;
+ 
+   const offered =
+diff --git a/packages/panel/src/onboarding/new-workspace-steps.tsx b/packages/panel/src/onboarding/new-workspace-steps.tsx
+index 1756a83875..e9dee0abc0 100644
+--- a/packages/panel/src/onboarding/new-workspace-steps.tsx
++++ b/packages/panel/src/onboarding/new-workspace-steps.tsx
+@@ -56,8 +56,11 @@ export function NewWorkspaceSteps(props: NewWorkspaceStepsProps): React.JSX.Elem
+ 
+ /** The card the flow stands at. */
+ function NewWorkspaceStep({ tasks, onClose }: NewWorkspaceStepsProps): React.JSX.Element {
+-  const [at, setAt] = useState<Step>(STEP.TEAM);
+-  const [made, setMade] = useState<string | undefined>(undefined);
++  const shot = (globalThis as { shotProfile?: string }).shotProfile === "tasks";
++  const [at, setAt] = useState<Step>(shot ? STEP.GITHUB : STEP.TEAM);
++  const [made, setMade] = useState<string | undefined>(
++    shot ? tasks.newTask.workspaces[0]?.id : undefined,
++  );
+   const [reached, setReached] = useState(false);
+   const onReached = useCallback((now: boolean) => setReached(now), []);
+   // The caret lands in the name as the cards open, since the name is all Create needs.
+diff --git a/packages/panel/src/tasks/agent-fixture.ts b/packages/panel/src/tasks/agent-fixture.ts
+index c4ef69937c..86b4970772 100644
+--- a/packages/panel/src/tasks/agent-fixture.ts
++++ b/packages/panel/src/tasks/agent-fixture.ts
+@@ -99,7 +99,7 @@ import { MAIN_TAB, PULL_REQUEST_VIEW, type PullRequestView } from "./task-tab-mo
+ import type { MainTab } from "./use-main-tabs.js";
+ import type { SidePanelState, StagedSidePanel } from "./use-side-panel.js";
+ 
+-const REPOSITORY = "ada/relay";
++const REPOSITORY = "acme/relay";
+ 
+ export const FIXTURE_AGENT_ID = FIXTURE_IDS.AGENT;
+ 
+@@ -130,8 +130,8 @@ const PULL_REQUEST = {
+   baseSha: "8b2d4f6a0c1e3b5d7f9a1c3e5b7d9f1a3c5e7b9d",
+ } as const;
+ 
+-const ADA: GitHubPerson = { login: "ada", bot: false };
+-const GRACE: GitHubPerson = { login: "grace", bot: false };
++const ADA: GitHubPerson = { login: "dastratakos", bot: false };
++const GRACE: GitHubPerson = { login: "danamoreno", bot: false };
+ const REVIEW_BOT: GitHubPerson = { login: "review-bot[bot]", bot: true };
+ const STATUS_BOT: GitHubPerson = { login: "status-bot[bot]", bot: true };
+ 
+@@ -162,7 +162,7 @@ const INVITE_TEST_LINES: readonly string[] = [
+   'import { acceptInvite, inviteMember } from "./invite.js";',
+   "",
+   'it("accepts an invite once", async () => {',
+-  '  const invite = await inviteMember("workspace-1", "grace@example.com");',
++  '  const invite = await inviteMember("workspace-1", "dana@acme.dev");',
+   "  await acceptInvite(invite.token);",
+   '  await expect(acceptInvite(invite.token)).rejects.toThrow("no-longer-valid");',
+   "});",
+@@ -509,7 +509,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
+         event: "message",
+         item_id: THREAD_ITEM_ID,
+       },
+-      sentBy: { kind: AGENT_SENDER.MEMBER, userId: GRACE_USER_ID, name: "Grace Hopper" },
++      sentBy: { kind: AGENT_SENDER.MEMBER, userId: GRACE_USER_ID, name: "Dana Moreno" },
+     },
+     parts: [
+       {
+@@ -579,7 +579,7 @@ const LONG_MESSAGES: readonly AgentTranscriptMessage[] = [
+         "bash",
+         "fixture-label-push",
+         { command: "git push", description: "Push the branch" },
+-        { stdout: "", stderr: "To github.com:ada/relay.git", exitCode: 0 },
++        { stdout: "", stderr: "To github.com:acme/relay.git", exitCode: 0 },
+       ),
+       {
+         type: "text",
+@@ -1119,7 +1119,7 @@ const FIXTURE_BUTTONS: ReadonlyMap<string, ReplyButtonView> = new Map([
+         model: "anthropic/claude-sonnet-5.5",
+         effort: "high",
+       },
+-      repository: "ada/relay",
++      repository: "acme/relay",
+       sendTo: null,
+       pressed: null,
+     },
+@@ -1135,7 +1135,7 @@ const FIXTURE_BUTTONS: ReadonlyMap<string, ReplyButtonView> = new Map([
+         agentId: FIXTURE_BUTTON.DIGEST_AGENT,
+         text: "Invitations now stand apart from members: count a pending invite as an invite, not a member.",
+       },
+-      repository: "ada/relay",
++      repository: "acme/relay",
+       sendTo: {
+         id: FIXTURE_BUTTON.DIGEST_AGENT,
+         taskId: FIXTURE_IDS.TASK,
+@@ -1156,7 +1156,7 @@ function pressedButton(button: ReplyButtonView): ReplyButtonView {
+ 
+   return {
+     ...button,
+-    pressed: { at: Date.now(), by: "Ada Lovelace", byReader: true, agent: reached },
++    pressed: { at: Date.now(), by: "Dean Stratakos", byReader: true, agent: reached },
+   };
+ }
+ 
+@@ -1391,8 +1391,8 @@ function stagedTranscripts(held: AppTranscripts, transcript: AppTranscript): App
+ }
+ 
+ const MACHINE_OWNERS = {
+-  ADA: { userId: "user-ada", name: "Ada Lovelace" },
+-  MANUEL: { userId: "user-manuel", name: "Manuel Ruiz" },
++  ADA: { userId: "user-ada", name: "Dean Stratakos" },
++  MANUEL: { userId: "user-manuel", name: "Jordan Lee" },
+ } as const;
+ 
+ const RUN_ON_MAC_HELD = {
+@@ -1400,33 +1400,33 @@ const RUN_ON_MAC_HELD = {
+     runOnMac: {
+       on: true,
+       owner: MACHINE_OWNERS.ADA,
+-      machine: { id: "device-ada-mini", name: "Ada's Mac mini" },
++      machine: { id: "device-ada-mini", name: "Dean's Mac mini" },
+     },
+     machines: [
+       {
+         id: "device-ada-mini",
+-        name: "Ada's Mac mini",
++        name: "Dean's Mac mini",
+         owner: MACHINE_OWNERS.ADA,
+         platform: DEVICE_PLATFORM.DARWIN,
+         online: true,
+       },
+       {
+         id: "device-ada-laptop",
+-        name: "Ada's MacBook Pro",
++        name: "Dean's MacBook Pro",
+         owner: MACHINE_OWNERS.ADA,
+         platform: DEVICE_PLATFORM.DARWIN,
+         online: false,
+       },
+       {
+         id: "device-manuel-laptop",
+-        name: "Manuel's MacBook Pro",
++        name: "Jordan's MacBook Pro",
+         owner: MACHINE_OWNERS.MANUEL,
+         platform: DEVICE_PLATFORM.DARWIN,
+         online: true,
+       },
+       {
+         id: "device-manuel-studio",
+-        name: "Manuel's Mac Studio",
++        name: "Jordan's Mac Studio",
+         owner: MACHINE_OWNERS.MANUEL,
+         platform: DEVICE_PLATFORM.DARWIN,
+         online: false,
+diff --git a/packages/panel/src/tasks/agent-long-run-fixture.ts b/packages/panel/src/tasks/agent-long-run-fixture.ts
+index 7ab72abf19..1ac79654af 100644
+--- a/packages/panel/src/tasks/agent-long-run-fixture.ts
++++ b/packages/panel/src/tasks/agent-long-run-fixture.ts
+@@ -20,7 +20,7 @@ const MINUTE = 60_000;
+ 
+ const RUN_STARTED_AT = Date.parse("2026-10-22T09:00:00Z");
+ 
+-const PEOPLE = ["Ada Lovelace", "Grace Hopper", "Alan Turing", "Katherine Johnson"] as const;
++const PEOPLE = ["Dean Stratakos", "Dana Moreno", "Priya Raman", "Theo Walsh"] as const;
+ 
+ const JOBS = [
+   "fix(panel): menus keep their place on a small window",
+@@ -51,7 +51,7 @@ function agentMention(turn: number): string {
+ function pullRequestMention(turn: number): string {
+   const number = 5_000 + turn;
+ 
+-  return `[@#${number} ${JOBS[turn % JOBS.length]}](https://github.com/ada/relay/pull/${number})`;
++  return `[@#${number} ${JOBS[turn % JOBS.length]}](https://github.com/acme/relay/pull/${number})`;
+ }
+ 
+ function toolPart(tool: string, callId: string, input: WireRecord, output: WireValue): WireRecord {
+@@ -76,7 +76,7 @@ function turnWords(turn: number): string {
+     "| --- | --- | --- |",
+     ...rows,
+     "",
+-    `Next: restack ${pullRequestMention(turn + 1)} onto \`main\` once [the queue](https://github.com/ada/relay/queue/main) clears, then start the **next wave** of ${JOBS.length} agents.`,
++    `Next: restack ${pullRequestMention(turn + 1)} onto \`main\` once [the queue](https://github.com/acme/relay/queue/main) clears, then start the **next wave** of ${JOBS.length} agents.`,
+   ].join("\n");
+ }
+ 
+diff --git a/packages/panel/src/tasks/agent-voice-fixture.ts b/packages/panel/src/tasks/agent-voice-fixture.ts
+index 928cd70e1b..405380309c 100644
+--- a/packages/panel/src/tasks/agent-voice-fixture.ts
++++ b/packages/panel/src/tasks/agent-voice-fixture.ts
+@@ -18,7 +18,7 @@ const CALL = {
+ 
+ const MEMBER_ID = "user-ada";
+ 
+-const GRACE = { userId: "8b2d4f6a-0c3e-4a5b-9d1f-2a4c6e8b0d3f", name: "Grace Hopper" } as const;
++const GRACE = { userId: "8b2d4f6a-0c3e-4a5b-9d1f-2a4c6e8b0d3f", name: "Dana Moreno" } as const;
+ 
+ const WORD_MS = 450;
+ 
+diff --git a/packages/panel/src/tasks/automations-fixture.ts b/packages/panel/src/tasks/automations-fixture.ts
+index 7b511410b5..491fc3564e 100644
+--- a/packages/panel/src/tasks/automations-fixture.ts
++++ b/packages/panel/src/tasks/automations-fixture.ts
+@@ -81,9 +81,9 @@ function manager(
+     status: AGENT_STATUS.COMPLETED,
+     turnId: null,
+     runStartedAt: NOW - agoDays * DAY,
+-    startedBy: { userId: ACCOUNT_ID, name: "Ada Lovelace" },
++    startedBy: { userId: ACCOUNT_ID, name: "Dean Stratakos" },
+     runtime: AGENT_RUNTIME.CLAUDE_CODE,
+-    repository: "ada/relay",
++    repository: "acme/relay",
+     settledAt: NOW - agoDays * DAY,
+   };
+ }
+@@ -154,7 +154,7 @@ const REVIEW_RUNS: readonly AutomationRunSummary[] = [
+     {
+       kind: AUTOMATION_FIRING.GITHUB,
+       event: GITHUB_TRIGGER_EVENT.PULL_REQUEST_UPDATED,
+-      repository: "ada/relay",
++      repository: "acme/relay",
+       number: 118,
+       title: "Accept an invite from its link",
+     },
+@@ -172,7 +172,7 @@ const REVIEW_RUNS: readonly AutomationRunSummary[] = [
+     {
+       kind: AUTOMATION_FIRING.GITHUB,
+       event: GITHUB_TRIGGER_EVENT.PULL_REQUEST_UPDATED,
+-      repository: "ada/ledger",
++      repository: "acme/ledger",
+       number: 64,
+       title: "Export invoices as CSV",
+     },
+@@ -291,7 +291,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
+       lastRun: DEPLOY_RUNS[0] ?? null,
+       createdAt: NOW - 9 * DAY,
+       scope: AUTOMATION_SCOPE.PERSONAL,
+-      repositories: ["ada/relay"],
++      repositories: ["acme/relay"],
+       mine: true,
+       creatorId: ACCOUNT_ID,
+     },
+@@ -314,7 +314,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
+       target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: MANAGER_ID.REVIEW },
+       createdAt: NOW - 16 * DAY,
+       scope: AUTOMATION_SCOPE.WORKSPACE,
+-      repositories: ["ada/relay", "ada/ledger"],
++      repositories: ["acme/relay", "acme/ledger"],
+       mine: true,
+       creatorId: ACCOUNT_ID,
+     },
+@@ -337,7 +337,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
+       target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: MANAGER_ID.RELEASE },
+       createdAt: NOW - 30 * DAY,
+       scope: AUTOMATION_SCOPE.WORKSPACE,
+-      repositories: ["ada/relay"],
++      repositories: ["acme/relay"],
+       mine: false,
+       creatorId: "user-maya",
+     },
+@@ -356,7 +356,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
+       lastRun: SMOKE_RUNS[0] ?? null,
+       createdAt: NOW - 6 * DAY,
+       scope: AUTOMATION_SCOPE.WORKSPACE,
+-      repositories: ["ada/relay"],
++      repositories: ["acme/relay"],
+       target: { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: MANAGER_ID.RELEASE },
+       mine: true,
+       creatorId: ACCOUNT_ID,
+@@ -376,7 +376,7 @@ function automations(workspaceId: string): readonly AutomationSummary[] {
+       lastRun: CUTOVER_RUNS[0] ?? null,
+       createdAt: NOW - 11 * DAY,
+       scope: AUTOMATION_SCOPE.PERSONAL,
+-      repositories: ["ada/relay"],
++      repositories: ["acme/relay"],
+       mine: true,
+       creatorId: ACCOUNT_ID,
+     },
+diff --git a/packages/panel/src/tasks/open-tasks-fixture.ts b/packages/panel/src/tasks/open-tasks-fixture.ts
+index d2c6af9c53..e2e249fada 100644
+--- a/packages/panel/src/tasks/open-tasks-fixture.ts
++++ b/packages/panel/src/tasks/open-tasks-fixture.ts
+@@ -118,11 +118,11 @@ const LARGE_MOVE = {
+ type LargeMove = (typeof LARGE_MOVE)[keyof typeof LARGE_MOVE];
+ 
+ /** The account signed in, as the Inbox fixture signs it in. */
+-const ADA = { userId: "user-ada", name: "Ada Lovelace" } as const;
++const ADA = { userId: "user-ada", name: "Dean Stratakos" } as const;
+ 
+ const MODEL = "anthropic/claude-opus-5.5";
+ 
+-const REPOSITORY = "ada/relay";
++const REPOSITORY = "acme/relay";
+ 
+ /** What each task is about, the first words of its name. */
+ const SUBJECTS = [
+@@ -201,9 +201,9 @@ function descriptionSection(index: number, section: number): string {
+       "",
+       "| Step | Owner | State |",
+       "| --- | --- | --- |",
+-      "| Schema | Ada | Done |",
+-      "| Reads | Grace | In review |",
+-      "| Window | Alan | To do |",
++      "| Schema | Dean | Done |",
++      "| Reads | Dana | In review |",
++      "| Window | Priya | To do |",
+     );
+   }
+ 
+diff --git a/packages/panel/src/tasks/settings-fixture.ts b/packages/panel/src/tasks/settings-fixture.ts
+index 02ebfe400c..96ca6a1555 100644
+--- a/packages/panel/src/tasks/settings-fixture.ts
++++ b/packages/panel/src/tasks/settings-fixture.ts
+@@ -118,8 +118,8 @@ const ACCOUNT_ID = "user-ada";
+ const ACCOUNT: AccountSnapshot = {
+   status: ACCOUNT_STATUS.SIGNED_IN,
+   id: ACCOUNT_ID,
+-  email: "ada@example.com",
+-  name: "Ada Lovelace",
++  email: "dean@example.com",
++  name: "Dean Stratakos",
+   provider: ACCOUNT_PROVIDER.GITHUB,
+ };
+ 
+@@ -199,7 +199,7 @@ type Person = Pick<WorkspaceMember, "userId" | "name">;
+  * names who created it: the account, and the teammates its workspaces share.
+  */
+ export const FIXTURE_PERSON = {
+-  ADA: { userId: ACCOUNT_ID, name: "Ada Lovelace" },
++  ADA: { userId: ACCOUNT_ID, name: "Dean Stratakos" },
+   MAYA: { userId: "user-maya", name: "Maya Okafor" },
+   THEO: { userId: "user-theo", name: "Theo Lindqvist" },
+   PRIYA: { userId: "user-priya", name: "Priya Raman" },
+@@ -285,7 +285,7 @@ const HELD_INVITATIONS: AppWorkspaceInvitations = Object.fromEntries(
+ /** Where each account stands: GitHub, Notion's two, and Sentry connected; Linear's and Slack's sign-ins expired. */
+ const INTEGRATION_ACCOUNTS: readonly IntegrationAccount[] = [
+   integrationAccount(INTEGRATION_PROVIDER.GITHUB, "github", INTEGRATION_STATUS.CONNECTED, "ada"),
+-  integrationAccount(INTEGRATION_PROVIDER.LINEAR, "linear", INTEGRATION_STATUS.EXPIRED, "Acme"),
++  integrationAccount(INTEGRATION_PROVIDER.LINEAR, "linear", INTEGRATION_STATUS.CONNECTED, "Acme"),
+   integrationAccount(INTEGRATION_PROVIDER.NOTION, "notion", INTEGRATION_STATUS.CONNECTED, "Work"),
+   integrationAccount(
+     INTEGRATION_PROVIDER.NOTION,
+@@ -294,7 +294,7 @@ const INTEGRATION_ACCOUNTS: readonly IntegrationAccount[] = [
+     "Personal",
+   ),
+   integrationAccount(INTEGRATION_PROVIDER.SENTRY, "sentry", INTEGRATION_STATUS.CONNECTED, "acme"),
+-  integrationAccount(INTEGRATION_PROVIDER.SLACK, "slack", INTEGRATION_STATUS.EXPIRED, "Acme"),
++  integrationAccount(INTEGRATION_PROVIDER.SLACK, "slack", INTEGRATION_STATUS.CONNECTED, "Acme"),
+ ];
+ 
+ function integrationAccount(
+@@ -414,7 +414,7 @@ function skills(workspaceId: string): InstalledSkillSummary[] {
+       userInvocable: true,
+       source: { type: INSTALLED_SKILL_SOURCE.TEXT },
+       enabled: true,
+-      installedBy: "Ada Lovelace",
++      installedBy: "Dean Stratakos",
+       manageable: true,
+       createdAt: NOW - 40 * DAY,
+       updatedAt: NOW - 40 * DAY,
+@@ -1328,7 +1328,7 @@ const STAGED_GITHUB_TOKEN: AppGitHubTokens = {
+   [ACCOUNT_ID]: {
+     rows: {
+       token: {
+-        login: "ada",
++        login: "dastratakos",
+         hint: "…7f2c",
+         status: GITHUB_TOKEN_STATUS.VERIFIED,
+         statusAt: NOW - 2 * DAY,
+diff --git a/packages/panel/src/tasks/tasks-fixture.ts b/packages/panel/src/tasks/tasks-fixture.ts
+index 19be8a7d16..91904fae5b 100644
+--- a/packages/panel/src/tasks/tasks-fixture.ts
++++ b/packages/panel/src/tasks/tasks-fixture.ts
+@@ -43,7 +43,7 @@ import {
+ } from "@repo/host/app-state";
+ import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
+ import { FIXTURE_IDS, FIXTURE_TASK_NAME } from "@repo/host/fixture-stage";
+-import { EXPERIMENT, type WorkspaceExperiment } from "@repo/settings";
++import type { WorkspaceExperiment } from "@repo/settings";
+ import type { SettingsLink } from "@repo/settings/settings-views";
+ import {
+   agentActAnswer,
+@@ -99,7 +99,7 @@ import type { SidePanelState, StagedSidePanel } from "./use-side-panel.js";
+  * no task here is one stranded in a workspace that cannot reach it.
+  */
+ /** A workspace experiment's choice as the fixture stages it: on or off, by whom, on the day named. */
+-function chosen(
++function _chosen(
+   experiment: WorkspaceExperiment,
+   on: boolean,
+   by: { readonly userId: string; readonly name: string },
+@@ -115,21 +115,22 @@ function chosen(
+ 
+ const FIXTURE_FIRST: Workspace = {
+   id: FIXTURE_IDS.WORKSPACE,
+-  name: "Ada Lovelace",
+-  slug: "personal",
++  name: "acme",
++  slug: "acme",
+   role: WORKSPACE_ROLE.OWNER,
+-  github: { login: "ada", active: true },
+-  personal: true,
+-  // Every workspace experiment the account turned on in its own workspace, so the captures draw each feature.
+-  experiments: [chosen(EXPERIMENT.REPLY_BUTTONS, true, FIXTURE_PERSON.ADA, "2026-11-10T09:00:00Z")],
++  github: { login: "acme", active: true },
++  memberCount: 5,
++  pictureUrl:
++    "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiBmaWxsPSIjMGY3NjZlIi8+PHBhdGggZD0iTTE0IDQ2IEwyOCAyMCBMNDIgNDYgWiIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik0zMCA0NiBMNDAgMjggTDUwIDQ2IFoiIGZpbGw9IiM5OWY2ZTQiLz48L3N2Zz4K",
++  experiments: [],
+ };
+ 
+ const FIXTURE_TEAM: Workspace = {
+   id: "workspace-acme",
+-  name: "Relay",
+-  slug: "acme",
++  name: "Harbor Labs",
++  slug: "harbor-labs",
+   role: WORKSPACE_ROLE.ADMIN,
+-  github: { login: "acme", active: true },
++  github: { login: "harbor-labs", active: true },
+   experiments: [],
+ };
+ 
+@@ -203,7 +204,7 @@ const FIXTURE_TASK: Task = {
+   name: FIXTURE_TASK_NAME,
+   createdAt: CALL_AT - 2 * DAY - 2 * HOUR,
+   updatedAt: CALL_AT,
+-  repository: "ada/relay",
++  repository: "acme/relay",
+   createdBy: FIXTURE_PERSON.ADA,
+   status: TASK_STATUS.IN_PROGRESS,
+   priority: TASK_PRIORITY.HIGH,
+@@ -363,7 +364,7 @@ const FIXTURE_OTHER_TASKS: readonly TaskSummary[] = [
+     name: "Billing export",
+     createdAt: CALL_AT - 4 * DAY - 6 * HOUR,
+     updatedAt: CALL_AT - DAY - 2 * HOUR,
+-    repository: "ada/ledger",
++    repository: "acme/ledger",
+     createdBy: FIXTURE_PERSON.THEO,
+   },
+   {
+@@ -394,13 +395,21 @@ const FIXTURE_REPOSITORIES = new Map([
+   [
+     FIXTURE_FIRST.id,
+     [
+-      fixtureRepository("ada", "relay", "2026-10-07T16:20:00Z"),
+-      fixtureRepository("ada", "ledger", "2026-10-01T09:00:00Z"),
++      fixtureRepository("acme", "relay", "2026-12-03T16:20:00Z"),
++      fixtureRepository("acme", "web", "2026-12-02T09:00:00Z"),
++      fixtureRepository("acme", "ledger", "2026-12-01T09:00:00Z"),
+     ],
+   ],
+-  [FIXTURE_TEAM.id, [fixtureRepository("acme", "relay", "2026-10-06T11:00:00Z")]],
++  [FIXTURE_TEAM.id, [fixtureRepository("harbor-labs", "harbor", "2026-10-06T11:00:00Z")]],
+ ]);
+ 
++/** Throwaway: the App's repositories acme left unchecked, for the changelog picture. */
++const FIXTURE_UNCHECKED = [
++  { ...fixtureRepository("acme", "design-system", "2026-11-20T09:00:00Z"), private: false },
++  fixtureRepository("acme", "infra", "2026-11-12T09:00:00Z"),
++  fixtureRepository("acme", "data-warehouse", "2026-10-30T09:00:00Z"),
++];
++
+ /** The repositories a fixture run's chips list, as the host holds them for each fixture workspace, the first's standing for every workspace's; read from nowhere. */
+ const FIXTURE_REPOSITORY_LISTS: AppRepositoryLists = Object.fromEntries(
+   [...FIXTURE_WORKSPACE_IDS, EVERY_WORKSPACE].map((workspace) => [
+@@ -412,6 +421,7 @@ const FIXTURE_REPOSITORY_LISTS: AppRepositoryLists = Object.fromEntries(
+           FIXTURE_REPOSITORIES.get(workspace === EVERY_WORKSPACE ? FIXTURE_FIRST.id : workspace) ??
+           [],
+         installationUrl: "https://github.com/apps/vespin-agent/installations/new",
++        ...(workspace === FIXTURE_FIRST.id ? { unchecked: FIXTURE_UNCHECKED } : {}),
+       },
+     },
+   ]),
+@@ -649,6 +659,8 @@ export function fixtureTasksView(run: {
+   readonly profile: string;
+ }): ListedTasksView | undefined {
+   if (!run.fixtureMode) return undefined;
++  // Throwaway: the changelog pictures read which shot this run is.
++  (globalThis as { shotProfile?: string }).shotProfile = run.profile;
+   const agent = agentTasksView(run.profile, FIXTURE_OPEN_TASK);
+ 
+   if (agent !== undefined) return agent;

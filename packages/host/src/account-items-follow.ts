@@ -60,7 +60,7 @@ export interface AccountItemsDependencies {
   readonly accountWide: AccountWideReads;
   readonly tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
   readonly dropped?: (part: AccountItemsPart, count: number) => void;
-  readonly inboxKeeping?: InboxKeeping;
+  readonly inboxKeeping?: () => InboxKeeping;
   readonly keptWords?: KeptWords;
   readonly carried?: (ids: readonly string[]) => void;
 }
@@ -330,7 +330,7 @@ export function followAccountItems(
           return toldNow;
         });
 
-      if (dependencies.inboxKeeping === INBOX_KEEPING.LEAN) {
+      if (dependencies.inboxKeeping?.() === INBOX_KEEPING.LEAN) {
         const threads = yield* dependencies.pool.stand(INBOX_THREAD, {
           redraw: () => Effect.void,
           confirmation: () => {

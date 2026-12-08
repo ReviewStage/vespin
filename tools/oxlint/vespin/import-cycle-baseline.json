@@ -104,7 +104,6 @@
   ],
   "packages/panel/src/desktop/task-actions.tsx": [
     "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/desktop/task-card.tsx",
     "packages/panel/src/desktop/task-row-parts.tsx",
     "packages/panel/src/tasks/description-body.tsx",
     "packages/panel/src/tasks/edit-ref.tsx",

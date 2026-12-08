@@ -15,6 +15,7 @@ import { deletingAttachments } from "./attachment-blob-tombstones.js";
 import { EpochMillisColumnSchema, InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { transactionArmingDueChecks } from "./due-checks.js";
+import { settleManagerChatLines } from "./manager-chat-messages.js";
 import { agentVisibleTo } from "./workspace-store.js";
 
 type VoiceCallEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -368,6 +369,7 @@ export function endVoiceCall(callerId: string, id: string): VoiceCallEffect<bool
 
       if (Option.isNone(ended)) return false;
       const { agentId } = ended.value;
+      yield* settleManagerChatLines(agentId);
       const blank = yield* lockBlank({ callerId, agentId });
 
       if (Option.isNone(blank)) return true;

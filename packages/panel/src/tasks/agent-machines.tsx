@@ -54,7 +54,7 @@ function useAgentTools(agentId: string | undefined): WorkspaceToolsAnswer | unde
   return useQuery(workspaceToolsQuery(agentId)).data;
 }
 
-export interface CallRouteMachine {
+interface CallRouteMachine {
   readonly id: string;
   readonly name: string;
 }

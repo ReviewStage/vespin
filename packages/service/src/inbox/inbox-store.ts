@@ -32,8 +32,7 @@ import { member, organization, user } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
-import { inboxMessage } from "@repo/database/schemas/inbox-message";
-import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
+import { chatColumnsOf, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { task } from "@repo/database/schemas/task";
 import { INBOX_ATTACHMENT_KIND } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
@@ -125,7 +124,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { type AnyPgColumn, type AnyPgTable, alias } from "drizzle-orm/pg-core";
-import { DateTime, Effect, Option, Result, Schema } from "effect";
+import { Data, DateTime, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { type AnswerReach, answersWhere, REACHED_ROW } from "../agents/answer-reach.js";
 import { columnAs, liveRowsStatement, outerJoined } from "../live/live-read-binding.js";
@@ -175,7 +174,7 @@ export interface StoredInboxItem {
   readonly answerKey: string | null;
 }
 
-export interface InboxImage {
+interface InboxImage {
   readonly contentType: ConversationMediaType;
   readonly bytes: Uint8Array;
   readonly mp4Bytes?: Uint8Array | undefined;
@@ -548,7 +547,7 @@ function itemReachableBy(userId: string): SQL {
   return sql`(${workspaceReachableBy(userId, ITEM_WORKSPACE)} and ${itemAgentSeenBy(userId)})`;
 }
 
-function itemVisibleTo(userId: string): SQL {
+export function itemVisibleTo(userId: string): SQL {
   const taskReached = exists(
     queryBuilder
       .select({ one: task.id })
@@ -599,6 +598,7 @@ const PostWriteSchema = Schema.Struct({
 });
 
 const MessageWriteSchema = Schema.Struct({
+  id: Schema.optionalKey(Schema.String),
   itemId: Schema.String,
   author: Schema.Literals(Object.values(INBOX_MESSAGE_AUTHOR)),
   userId: Schema.NullOr(Schema.String),
@@ -1007,13 +1007,14 @@ const closeItem = SqlSchema.findOneOption({
 
 const REPLACED_IN_THREAD = "Asked again later in this thread.";
 
-const CHAT_NAMED = alias(managerChatMessage, "chat_named_message");
-const CHAT_SIBLING = alias(managerChatMessage, "chat_sibling_message");
+const CHAT_NAMED_TABLE = alias(inboxMessage, "chat_named_message");
 
-function chatThreadOf(message: {
-  readonly threadRoot: AnyPgColumn;
-  readonly id: AnyPgColumn;
-}): SQL {
+const CHAT_NAMED = chatColumnsOf(CHAT_NAMED_TABLE);
+const CHAT_SIBLING_TABLE = alias(inboxMessage, "chat_sibling_message");
+
+const CHAT_SIBLING = chatColumnsOf(CHAT_SIBLING_TABLE);
+
+function chatThreadOf(message: { readonly threadRoot: SQL; readonly id: SQL }): SQL {
   return sql`coalesce(${message.threadRoot}, ${message.id})`;
 }
 
@@ -1024,9 +1025,9 @@ const closeThreadAsks = SqlSchema.findAll({
     Database.use((db) => {
       const siblings = db
         .select({ id: CHAT_SIBLING.id })
-        .from(CHAT_SIBLING)
+        .from(CHAT_SIBLING_TABLE)
         .innerJoin(
-          CHAT_NAMED,
+          CHAT_NAMED_TABLE,
           and(
             eq(CHAT_NAMED.agentId, CHAT_SIBLING.agentId),
             sql`${chatThreadOf(CHAT_NAMED)} = ${chatThreadOf(CHAT_SIBLING)}`,
@@ -1088,6 +1089,7 @@ const PostersSchema = Schema.Struct({
   ownAgentId: Schema.String,
   ownTaskId: Schema.NullOr(Schema.String),
   scope: Schema.UndefinedOr(Schema.Struct({ ownerId: Schema.String, repository: Schema.String })),
+  soleReader: Schema.UndefinedOr(Schema.String),
 });
 
 const ScopeSchema = Schema.Struct({
@@ -2173,7 +2175,7 @@ export function chatAskLiveStatements(userId: string, agentId: string, messageId
     userId,
     and(
       inScope({ userId, scope: INBOX_SCOPE.AGENT_OF_WORKSPACE, id: agentId }),
-      inArray(inboxItem.key, messageIds),
+      sql`${inboxItem.key} = any(array(${messageIds}))`,
     ),
   );
 }
@@ -3298,66 +3300,82 @@ export function closeInboxItemAsMember(
   itemId: string,
   revision: number,
   closeKey: string,
-  note: { readonly text: string; readonly files: readonly AgentAttachment[] } = {
+  note: {
+    readonly text: string;
+    readonly files: readonly AgentAttachment[];
+    readonly id?: string | undefined;
+  } = {
     text: "",
     files: [],
   },
 ): InboxFileWriteEffect<Option.Option<InboxItemWritten>> {
   return withAttachmentUploads(
     Effect.flatMap(memberFilesOf(note.files), (files) =>
-      closeAsMember(userId, itemId, revision, closeKey, { text: note.text, files }),
+      closeAsMember(userId, itemId, revision, closeKey, { text: note.text, files, id: note.id }),
     ),
   );
 }
+
+class CloseNoteTaken extends Data.TaggedError("CloseNoteTaken") {}
 
 function closeAsMember(
   userId: string,
   itemId: string,
   revision: number,
   closeKey: string,
-  note: { readonly text: string; readonly files: readonly MessageFile[] },
+  note: {
+    readonly text: string;
+    readonly files: readonly MessageFile[];
+    readonly id?: string | undefined;
+  },
 ): InboxStoreEffect<Option.Option<InboxItemWritten>> {
   const noted = note.text !== "" || note.files.length > 0;
+  const { id } = note;
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        const now = yield* DateTime.nowAsDate;
+    client
+      .withTransaction(
+        Effect.gen(function* () {
+          const now = yield* DateTime.nowAsDate;
 
-        if (yield* keyTaken(itemId, closeKey)) return Option.none();
-        const closed = yield* memberCloseItem({ userId, itemId, revision, closeKey, now });
+          if (yield* keyTaken(itemId, closeKey)) return Option.none();
+          const closed = yield* memberCloseItem({ userId, itemId, revision, closeKey, now });
 
-        if (Option.isNone(closed)) return Option.none();
+          if (Option.isNone(closed)) return Option.none();
 
-        if (noted) {
-          yield* keepMemberMessage({
-            userId,
+          const kept =
+            !noted ||
+            (yield* keptMemberMessage({
+              userId,
+              itemId,
+              clientKey: closeKey,
+              words: note.text,
+              files: note.files,
+              answers: null,
+              now,
+              id,
+            }));
+
+          if (!kept) return yield* new CloseNoteTaken();
+
+          yield* settleOpenAsks({
             itemId,
-            clientKey: closeKey,
-            words: note.text,
-            files: note.files,
-            answers: null,
-            now,
+            except: null,
+            status: INBOX_ASK_STATUS.WITHDRAWN,
+            withdrawnReason: null,
+            withdrawnAt: now.getTime(),
+            withdrawnBy: userId,
           });
-        }
+          yield* upsertRead({ userId, itemId });
+          const { txid } = closed.value;
 
-        yield* settleOpenAsks({
-          itemId,
-          except: null,
-          status: INBOX_ASK_STATUS.WITHDRAWN,
-          withdrawnReason: null,
-          withdrawnAt: now.getTime(),
-          withdrawnBy: userId,
-        });
-        yield* upsertRead({ userId, itemId });
-        const { txid } = closed.value;
-
-        return Option.map(yield* findItem({ userId, itemId }), (row) => ({
-          ...storedItem(row, userId).item,
-          txid,
-        }));
-      }),
-    ),
+          return Option.map(yield* findItem({ userId, itemId }), (row) => ({
+            ...storedItem(row, userId).item,
+            txid,
+          }));
+        }),
+      )
+      .pipe(Effect.catchTag("CloseNoteTaken", () => Effect.succeedNone)),
   );
 }
 
@@ -3456,19 +3474,7 @@ interface AnswerWrite {
   readonly now: Date;
 }
 
-function answeringMessage(
-  message: typeof MessageWriteSchema.Type,
-): InboxStoreEffect<Option.Some<{ readonly id: string }>> {
-  return insertMessage(message).pipe(
-    Effect.flatMap((written) =>
-      Option.isSome(written)
-        ? Effect.succeed(written)
-        : Effect.die(new Error("a message took the key while it was written")),
-    ),
-  );
-}
-
-function keepMemberMessage(write: {
+interface MemberMessageWrite {
   readonly userId: string;
   readonly itemId: string;
   readonly clientKey: string;
@@ -3476,11 +3482,21 @@ function keepMemberMessage(write: {
   readonly files: readonly MessageFile[];
   readonly answers: InboxAnswers | null;
   readonly now: Date;
-}): InboxStoreEffect<void> {
+  readonly id?: string | undefined;
+}
+
+function keepMemberMessage(write: MemberMessageWrite): InboxStoreEffect<void> {
+  return Effect.flatMap(keptMemberMessage(write), (kept) =>
+    kept ? Effect.void : Effect.die(new Error("a message took the key while it was written")),
+  );
+}
+
+function keptMemberMessage(write: MemberMessageWrite): InboxStoreEffect<boolean> {
   return Effect.gen(function* () {
     const { itemId, now } = write;
 
-    const written = yield* answeringMessage({
+    const written = yield* insertMessage({
+      ...(write.id === undefined ? undefined : { id: write.id }),
       itemId,
       author: INBOX_MESSAGE_AUTHOR.MEMBER,
       userId: write.userId,
@@ -3492,7 +3508,9 @@ function keepMemberMessage(write: {
       now,
     });
 
-    if (write.files.length === 0) return;
+    if (Option.isNone(written)) return false;
+
+    if (write.files.length === 0) return true;
     const scope = yield* itemScope({ itemId });
     yield* writeMessageFiles(
       write.files.map((file, position) => ({
@@ -3504,6 +3522,8 @@ function keepMemberMessage(write: {
         now,
       })),
     );
+
+    return true;
   });
 }
 
@@ -3688,6 +3708,7 @@ type InboxMessageWriter =
       readonly userId: string;
       readonly clientKey: string;
       readonly revision?: number | undefined;
+      readonly id?: string | undefined;
     }
   | {
       readonly author: typeof INBOX_MESSAGE_AUTHOR.AGENT;
@@ -3828,6 +3849,7 @@ function writeInboxMessage(
         const now = yield* DateTime.nowAsDate;
 
         const written = yield* insertMessage({
+          ...(member?.id === undefined ? undefined : { id: member.id }),
           itemId,
           author: writer.author,
           userId: member?.userId ?? null,
@@ -3875,6 +3897,36 @@ function repeatOutcome(
   );
 }
 
+const findMessageHolder = SqlSchema.findOneOption({
+  Request: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({
+    itemId: Schema.NullOr(Schema.String),
+    userId: Schema.NullOr(Schema.String),
+    clientKey: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ id }) =>
+    Database.use((db) =>
+      db
+        .select({
+          itemId: inboxMessage.itemId,
+          userId: inboxMessage.userId,
+          clientKey: inboxMessage.clientKey,
+        })
+        .from(inboxMessage)
+        .where(eq(inboxMessage.id, id)),
+    ),
+});
+
+export function readInboxMessageHolder(id: string): InboxStoreEffect<
+  Option.Option<{
+    readonly itemId: string | null;
+    readonly userId: string | null;
+    readonly clientKey: string | null;
+  }>
+> {
+  return findMessageHolder({ id });
+}
+
 export function postInboxMessage(
   userId: string,
   itemId: string,
@@ -3883,9 +3935,10 @@ export function postInboxMessage(
     readonly clientKey: string;
     readonly files?: readonly AgentAttachment[] | undefined;
     readonly revision?: number | undefined;
+    readonly id?: string | undefined;
   },
 ): InboxFileWriteEffect<Option.Option<InboxMessageWritten>> {
-  const { clientKey, revision } = message;
+  const { clientKey, revision, id } = message;
 
   return withAttachmentUploads(
     Effect.gen(function* () {
@@ -3897,7 +3950,7 @@ export function postInboxMessage(
       return yield* writeInboxMessage(
         userId,
         itemId,
-        { author: INBOX_MESSAGE_AUTHOR.MEMBER, userId, clientKey, revision },
+        { author: INBOX_MESSAGE_AUTHOR.MEMBER, userId, clientKey, revision, id },
         message.text,
         files,
       );
@@ -3996,6 +4049,7 @@ const insertStartedItem = SqlSchema.findOne({
     memberId: Schema.String,
     clientKey: Schema.String,
     now: Schema.Date,
+    id: Schema.optionalKey(Schema.String),
   }),
   Result: Schema.Struct({ id: Schema.String }),
   execute: ({ memberId, clientKey, now, ...item }) =>
@@ -4051,6 +4105,7 @@ export function startInboxThread(
     readonly text: string;
     readonly clientKey: string;
     readonly files?: readonly AgentAttachment[] | undefined;
+    readonly id?: string | undefined;
   },
 ): InboxFileWriteEffect<Option.Option<InboxMessageWritten>> {
   return withAttachmentUploads(
@@ -4063,10 +4118,15 @@ export function startInboxThread(
 function startThread(
   userId: string,
   agent: InboxAgent,
-  thread: { readonly title: string; readonly text: string; readonly clientKey: string },
+  thread: {
+    readonly title: string;
+    readonly text: string;
+    readonly clientKey: string;
+    readonly id?: string | undefined;
+  },
   files: readonly MessageFile[],
 ): InboxStoreEffect<Option.Option<InboxMessageWritten>> {
-  const { title, text, clientKey } = thread;
+  const { title, text, clientKey, id } = thread;
 
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
@@ -4103,6 +4163,7 @@ function startThread(
           memberId: userId,
           clientKey,
           now,
+          ...(id === undefined ? undefined : { id }),
         }).pipe(Effect.catchTag("NoSuchElementError", Effect.die));
 
         const message = yield* writtenMessage({
@@ -4155,6 +4216,46 @@ export function retitleInboxThread(
   title: string,
 ): InboxStoreEffect<void> {
   return title === standing ? Effect.void : retitleItem({ itemId, standing, title });
+}
+
+const findThreadHolder = SqlSchema.findOneOption({
+  Request: Schema.Struct({ id: Schema.String }),
+  Result: Schema.Struct({
+    agentId: Schema.String,
+    userId: Schema.NullOr(Schema.String),
+    clientKey: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ id }) =>
+    Database.use((db) =>
+      db
+        .select({
+          agentId: inboxItem.agentId,
+          userId: inboxMessage.userId,
+          clientKey: inboxMessage.clientKey,
+        })
+        .from(inboxItem)
+        .leftJoin(
+          inboxMessage,
+          and(
+            eq(inboxMessage.itemId, inboxItem.id),
+            eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
+            eq(inboxMessage.createdAt, inboxItem.postedAt),
+            eq(inboxMessage.clientKey, id),
+          ),
+        )
+        .where(eq(inboxItem.id, id))
+        .limit(1),
+    ),
+});
+
+export function readInboxThreadHolder(id: string): InboxStoreEffect<
+  Option.Option<{
+    readonly agentId: string;
+    readonly userId: string | null;
+    readonly clientKey: string | null;
+  }>
+> {
+  return findThreadHolder({ id });
 }
 
 export function withdrawInboxThread(

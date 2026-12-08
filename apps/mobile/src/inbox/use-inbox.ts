@@ -621,7 +621,6 @@ export function useInboxActs(): {
   readonly mark: (item: InboxRow, unread: boolean) => void;
   readonly remind: (itemId: string, until: number | null, messageId?: string) => void;
   readonly resolve: (item: InboxFields) => void;
-  readonly markAll: (items: readonly InboxRow[]) => void;
   readonly markMany: (items: readonly InboxRow[], unread: boolean) => void;
   readonly readEach: (items: readonly InboxRow[]) => void;
   readonly remindMany: (itemIds: readonly string[], until: number | null) => void;
@@ -802,18 +801,6 @@ export function useInboxActs(): {
           },
         ).then((went) => {
           if (!went) withdraw();
-        });
-      },
-      markAll: (items) => {
-        nodRead(items);
-        const itemIds = items.flatMap((item) => (isUnread(item) ? [item.id] : []));
-
-        if (itemIds.length === 0) return;
-        write(() => acts[ACT_KIND.AGENTS_INBOX_READ_ALL]({ itemIds: [...itemIds] }), {
-          refused: (answer) =>
-            "failure" in answer ? markedNote(false, 0, itemIds.length) : undefined,
-          retry: true,
-          went: BUZZ.SUCCESS,
         });
       },
       markMany,

@@ -8,11 +8,22 @@ export const SETUP_STEP = {
   TEAM: "team",
   AGENT: "agent",
   GITHUB: "github",
-  TOOLS: "tools",
-  PERMISSIONS: "permissions",
+  MAC: "mac",
 } as const;
 
 export type SetupStep = (typeof SETUP_STEP)[keyof typeof SETUP_STEP];
+
+export const SETUP_SURFACE = {
+  MAC_BROWSER: "mac-browser",
+  ELSEWHERE: "elsewhere",
+} as const;
+
+export type SetupSurface = (typeof SETUP_SURFACE)[keyof typeof SETUP_SURFACE];
+
+const SURFACE_STEPS: Record<SetupSurface, readonly SetupStep[]> = {
+  [SETUP_SURFACE.MAC_BROWSER]: [SETUP_STEP.MAC],
+  [SETUP_SURFACE.ELSEWHERE]: [],
+};
 
 const SETUP_START: SetupPlace = { audience: SETUP_AUDIENCE.ME, at: 0 };
 
@@ -21,12 +32,6 @@ const INVITED_STEP_OF: Partial<Record<SetupStep, SetupStep>> = {
 };
 
 type JoinedReading = Pick<Workspace, "personal" | "role">;
-
-export function setupStepsOn(audience: SetupAudience, onMac: boolean): readonly SetupStep[] {
-  const steps = setupSteps(audience);
-
-  return onMac ? [...steps, SETUP_STEP.PERMISSIONS] : steps;
-}
 
 export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
   switch (audience) {
@@ -37,23 +42,23 @@ export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
         SETUP_STEP.TEAM,
         SETUP_STEP.AGENT,
         SETUP_STEP.GITHUB,
-        SETUP_STEP.TOOLS,
       ];
     case SETUP_AUDIENCE.INVITED:
       return [SETUP_STEP.JOINING, SETUP_STEP.SURVEY, SETUP_STEP.AGENT];
     case SETUP_AUDIENCE.ME:
-      return [
-        SETUP_STEP.SURVEY,
-        SETUP_STEP.WELCOME,
-        SETUP_STEP.AGENT,
-        SETUP_STEP.GITHUB,
-        SETUP_STEP.TOOLS,
-      ];
+      return [SETUP_STEP.SURVEY, SETUP_STEP.WELCOME, SETUP_STEP.AGENT, SETUP_STEP.GITHUB];
   }
 }
 
-export function setupAtOf(place: SetupPlace, onMac = false): number {
-  return Math.min(Math.max(place.at, 0), setupStepsOn(place.audience, onMac).length - 1);
+export function setupStepsOn(audience: SetupAudience, surface: SetupSurface): readonly SetupStep[] {
+  return [...setupSteps(audience), ...SURFACE_STEPS[surface]];
+}
+
+export function setupAtOf(
+  place: SetupPlace,
+  surface: SetupSurface = SETUP_SURFACE.ELSEWHERE,
+): number {
+  return Math.min(Math.max(place.at, 0), setupStepsOn(place.audience, surface).length - 1);
 }
 
 export function joinedTeamOf<Listed extends JoinedReading>(

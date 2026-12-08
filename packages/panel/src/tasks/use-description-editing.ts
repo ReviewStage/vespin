@@ -45,6 +45,8 @@ import { conflictWords, type EditPlace } from "./edit-ref.js";
 
 const SAVE_PAUSE = Duration.seconds(1);
 
+const WAITING_SHOWN = Duration.seconds(3);
+
 type LeftSave = (request: DescriptionEditRequest) => Promise<TasksEditAnswer>;
 
 const leftUnsavedStore = createStore<ReadonlyMap<string, DocumentEditor>>(new Map());
@@ -207,6 +209,7 @@ export interface DescriptionEditing {
   readonly conflict: ConflictWords | undefined;
   readonly retry: () => void;
   readonly saves: number;
+  readonly waiting: boolean;
   readonly history: EditorHistory | undefined;
   readonly step: HistoryStep | undefined;
   readonly keepHistory: (history: EditorHistory) => void;
@@ -255,6 +258,8 @@ export function useDescriptionEditing(
   const [selecting, setSelecting] = useState<EditorHost | undefined>(undefined);
   const [cursor, setCursor] = useState<EditorHost | undefined>(undefined);
   const [saves, setSaves] = useState(0);
+  const [waiting, setWaiting] = useState(false);
+  const waitShown = useWait();
   const [holding, setHolding] = useState(false);
   const [closedWith, setClosedWith] = useState<KeptHistory | undefined>(undefined);
   const [step, setStep] = useState<HistoryStep | undefined>(undefined);
@@ -317,6 +322,21 @@ export function useDescriptionEditing(
       ),
     );
   };
+
+  const sendingNow = editor?.sending !== undefined;
+  useEffect(() => {
+    setWaiting(false);
+
+    if (!sendingNow) return undefined;
+    waitShown.start(
+      Effect.andThen(
+        Effect.sleep(WAITING_SHOWN),
+        Effect.sync(() => setWaiting(true)),
+      ),
+    );
+
+    return waitShown.stop;
+  }, [sendingNow, waitShown]);
 
   const unsaved = editor !== undefined && (holding || editor.draft !== editor.base);
   useEffect(() => {
@@ -457,6 +477,7 @@ export function useDescriptionEditing(
       send();
     },
     saves,
+    waiting,
     history,
     step,
     keepHistory: (left) => {

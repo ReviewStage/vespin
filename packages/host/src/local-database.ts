@@ -194,7 +194,7 @@ export interface KeptCollectionsDatabase {
   readonly generations?: CacheGenerations | undefined;
 }
 
-export interface CacheGenerations {
+interface CacheGenerations {
   readonly claimCacheGeneration?: (collectionId: string) => Promise<{ readonly claimId: string }>;
   readonly rotateCacheGeneration?: (
     collectionId: string,
@@ -205,16 +205,35 @@ export interface CacheGenerations {
 
 const RETIRED_STORED = ["inboxItem"] as const;
 
+export const KEPT_KINDS = { EVERY: "every" } as const;
+
+export type KeptKinds = ReadonlySet<StoredKind["name"]> | typeof KEPT_KINDS.EVERY;
+
+export interface KeptCollectionsDriver {
+  readonly open: (file: string) => Promise<KeptCollectionsDatabase>;
+  readonly kept: KeptKinds;
+}
+
+export type KeepsKind = (name: StoredKind["name"]) => boolean;
+
+export const KEEPS_EVERY_KIND: KeepsKind = () => true;
+
+export const keepsKind = (kept: KeptKinds, stored: StoredKind) =>
+  kept === KEPT_KINDS.EVERY || kept.has(stored.name);
+
+export const keepsNoKind = (kept: KeptKinds, keeps: KeepsKind) =>
+  kept !== KEPT_KINDS.EVERY && ![...kept].some(keeps);
+
 export interface LocalDatabaseDriverSeam {
   readonly open: (file: string) => LocalDatabaseConnection;
-  readonly collections?: (file: string) => Promise<KeptCollectionsDatabase>;
+  readonly collections?: KeptCollectionsDriver | undefined;
   readonly words?: (file: string) => Promise<KeptWordsDatabase>;
 }
 
 export type { KeptWordsDatabase } from "./kept-words.js";
 
 export interface KeptCollections {
-  readonly keep: KeptCollectionsDatabase["keep"];
+  readonly keep: (stored: StoredKind) => KeepCollection | undefined;
   readonly words: KeptWords;
   readonly retired: Effect.Effect<void, LocalDatabaseFailed>;
 }
@@ -422,9 +441,33 @@ function retiredCollectionsDropped(
   });
 }
 
+export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
+  collections: KeptCollectionsDriver,
+  place: string,
+  accountId: string,
+): Effect.fn.Return<KeptCollections, LocalDatabaseFailed, Scope.Scope> {
+  const opened = yield* Effect.acquireRelease(
+    Effect.tryPromise({
+      try: () => collections.open(place),
+      catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
+    }),
+    (database) => Effect.promise(() => database.close()),
+  );
+
+  const keep = (stored: StoredKind) =>
+    keepsKind(collections.kept, stored) ? opened.keep(stored) : undefined;
+
+  return {
+    keep,
+    words: keptWordsInMemory(),
+    retired: retiredCollectionsDropped(opened.generations, accountId),
+  };
+});
+
 export const openKeptCollections = Effect.fn("host/openKeptCollections")(function* (
   stateRoot: string,
   accountId: string,
+  keeps: KeepsKind,
 ): Effect.fn.Return<
   KeptCollections | undefined,
   LocalDatabaseFailed,
@@ -432,7 +475,7 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
 > {
   const { collections, words } = yield* LocalDatabaseDriver;
 
-  if (collections === undefined) return undefined;
+  if (collections === undefined || keepsNoKind(collections.kept, keeps)) return undefined;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const folder = yield* accountFolder(stateRoot, accountId);
@@ -450,18 +493,12 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
     }).pipe(Effect.mapError(failed));
 
   const file = yield* placedFile(COLLECTIONS_FILE);
+  const kept = yield* keptCollectionsAt(collections, file, accountId);
 
-  const opened = yield* Effect.acquireRelease(
-    Effect.tryPromise({ try: () => collections(file), catch: failed }),
-    (database) => Effect.promise(() => database.close()),
-  );
-
-  const retired = retiredCollectionsDropped(opened.generations, accountId);
-
-  if (words === undefined) return { keep: opened.keep, words: keptWordsInMemory(), retired };
+  if (words === undefined) return kept;
   const wordsFile = yield* placedFile(WORDS_FILE).pipe(Effect.option);
 
-  if (Option.isNone(wordsFile)) return { keep: opened.keep, words: keptWordsInMemory(), retired };
+  if (Option.isNone(wordsFile)) return kept;
 
   const wordsDatabase = words(wordsFile.value);
   wordsDatabase.catch(() => undefined);
@@ -477,7 +514,7 @@ export const openKeptCollections = Effect.fn("host/openKeptCollections")(functio
 
   const keptWords = wordsDatabase.then(keptWordsIn);
 
-  return { keep: opened.keep, words: keptWordsOnceOpen(keptWords), retired };
+  return { ...kept, words: keptWordsOnceOpen(keptWords) };
 });
 
 export const forgetLocalDatabase = Effect.fn("host/forgetLocalDatabase")(function* (
