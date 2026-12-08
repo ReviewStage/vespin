@@ -171,7 +171,7 @@ import {
   type TaskHolds,
   useSidePanel,
 } from "./use-side-panel.js";
-import { useTaskDocument } from "./use-task-document.js";
+import { useTaskDocument, useTaskOpenSpan } from "./use-task-document.js";
 import { useTaskPullRequests } from "./use-task-work.js";
 import { useEndTerminalTab, useHeldTerminalTabs } from "./use-terminal-session.js";
 import { useWarmAgent, warmableAgent } from "./use-warm-agent.js";
@@ -707,7 +707,8 @@ export function useTasksTab(input: {
   const page = tasksPage(viewed);
   const openedTaskId = viewed.activeTaskId;
   const openListed = useTaskListRow(listCollections.tasks, openedTaskId);
-  const openDocumentRead = useTaskDocument(openedTaskId, openListed);
+  const openTaskDocument = useTaskDocument(openedTaskId, openListed);
+  const openDocumentRead = openTaskDocument.read;
 
   const region = useMemo(
     () => renamedRegion(documentRegion({ activeTaskId: openedTaskId }, openDocumentRead), drafts),
@@ -2547,6 +2548,7 @@ export function useTasksTab(input: {
   );
 
   const taskOnScreen = stateShown && page === TASKS_PAGE.TASK && !overPlan && !historyRoute.open;
+  useTaskOpenSpan(openedTaskId, taskOnScreen, openTaskDocument);
 
   const pinnedHere = (tab: StripTab) => {
     const pin = stripTabPin(tab);

@@ -322,7 +322,12 @@ function followed(
         ? Effect.sync(() => answers.answered([]))
         : headsOf(pool, turns, key.value, answers);
     case POOL_KIND.TASK_RECORD:
-      return indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers);
+      return Effect.scoped(
+        Effect.andThen(
+          Effect.forkScoped(dependencies.taskHeld?.(key.value) ?? Effect.void),
+          indexedOf(pool, POOL_KINDS[key.kind], key.index, key.value, answers),
+        ),
+      );
     case POOL_KIND.MESSAGE:
       return messages === undefined
         ? Effect.sync(() => answers.answered([]))
@@ -338,6 +343,7 @@ export interface PoolRowsDependencies {
   readonly pool: EntityPool;
   readonly messages?: MessagesPool | undefined;
   readonly turns?: TurnsPool | undefined;
+  readonly taskHeld?: ((taskId: string) => Effect.Effect<void, never, Scope.Scope>) | undefined;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly tell: (held: AppPoolRows) => void;

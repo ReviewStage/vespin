@@ -367,3 +367,33 @@ it.effect("a task's description kept on one launch draws by its task at the next
     assert.deepEqual(yield* drawn(), [kept]);
   }),
 );
+
+it.effect("a task's kept description stops drawing once the task's own read finds it gone", () =>
+  Effect.gen(function* () {
+    const kept = task("task-a", "Invites", "Links are single use.", 2);
+    const { pool, close } = yield* poolOn(join(yield* folder, "pool.sqlite"));
+    yield* Effect.addFinalizer(() => close);
+    const descriptions = yield* pooledDescriptions(pool, NOT_STORED);
+    yield* descriptions.keep(kept.id, { task: kept });
+    const told = yield* Queue.unbounded<AppPoolRows>();
+
+    const reads = yield* heldPoolRows({
+      accountId: () => ACCOUNT,
+      pool,
+      taskHeld: (taskId) => descriptions.forget(taskId),
+      gate: () => true,
+      tell: (held) => void Queue.offerUnsafe(told, held),
+    });
+
+    yield* reads.hold({ kind: POOL_KIND.TASK_RECORD, index: POOL_INDEX.TASK, value: kept.id });
+
+    const emptied = (): Effect.Effect<void> =>
+      Effect.flatMap(Queue.take(told), (held) =>
+        held[POOL_KIND.TASK_RECORD]?.[POOL_INDEX.TASK]?.[kept.id]?.rows?.length === 0
+          ? Effect.void
+          : emptied(),
+      );
+
+    yield* emptied();
+  }),
+);

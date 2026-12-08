@@ -2,17 +2,25 @@
 
 import assert from "node:assert/strict";
 import { LIVE_READ } from "@repo/features/live-wire";
+import {
+  SURFACE_OPEN_ATTRIBUTE,
+  SURFACE_PLACEHOLDER,
+  SURFACE_PLATFORM,
+  SURFACE_SOURCE,
+} from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { Task } from "@repo/features/task-wire";
 import { POOL_INDEX, POOL_KIND } from "@repo/host/pool-rows";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, test, vi } from "vitest";
+import type { PanelSpan } from "../panel-spans.js";
+import { installSurfaceOpenRecorder } from "../surface-open-span.js";
 import { fakeActPort, fakeAppBridge } from "../testing/app-bridge.js";
 import { stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { DOCUMENT_TASK } from "../testing/document-task.js";
-import { useTaskDocument } from "./use-task-document.js";
+import { type TaskDocument, useTaskDocument, useTaskOpenSpan } from "./use-task-document.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -26,6 +34,8 @@ const ANSWERED = "Answered by the service";
 
 let root: Root | undefined;
 
+let uninstall: (() => void) | undefined;
+
 beforeAll(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 });
@@ -33,6 +43,8 @@ beforeAll(() => {
 afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
+  uninstall?.();
+  uninstall = undefined;
   vi.restoreAllMocks();
 });
 
@@ -61,7 +73,7 @@ function mountDocument(applied: boolean, held: Task | undefined) {
   fakeActPort({});
 
   function Document() {
-    const { rows } = useTaskDocument(DOCUMENT_TASK.id, undefined);
+    const { rows } = useTaskDocument(DOCUMENT_TASK.id, undefined).read;
 
     return createElement(
       "p",
@@ -80,12 +92,95 @@ function mountDocument(applied: boolean, held: Task | undefined) {
 test.each([
   { applied: true, held: undefined, drawn: KEPT },
   { applied: false, held: undefined, drawn: READING },
-  { applied: true, held: described(ANSWERED, 3), drawn: ANSWERED },
+  { applied: true, held: described(ANSWERED, 2), drawn: ANSWERED },
 ])(
-  "a task's description draws the row the device keeps before its held read answers, once the host applied sync-tasks, and a newer answer over it (applied: $applied, drawn: $drawn)",
+  "a task's description draws the row the device keeps before its held read answers, once the host applied sync-tasks, and its held read's answer over it unless the kept row is newer (applied: $applied, drawn: $drawn)",
   async ({ applied, held, drawn }) => {
     const shown = mountDocument(applied, held);
 
     await vi.waitFor(() => assert.equal(shown.textContent, drawn));
+  },
+);
+
+const READING_DOCUMENT: TaskDocument = { read: {}, local: false, applied: true };
+
+const KEPT_DOCUMENT: TaskDocument = {
+  read: { rows: { task: described(KEPT, 2) } },
+  local: true,
+  applied: true,
+};
+
+const ANSWERED_DOCUMENT: TaskDocument = {
+  read: { rows: { task: described(ANSWERED, 3) } },
+  local: false,
+  applied: true,
+};
+
+const FAILED_DOCUMENT: TaskDocument = { read: { failed: true }, local: false, applied: true };
+
+function Opening({ onScreen, document }: { onScreen: boolean; document: TaskDocument }): null {
+  useTaskOpenSpan(DOCUMENT_TASK.id, onScreen, document);
+
+  return null;
+}
+
+test.each([
+  {
+    opened: "with its kept row drawn",
+    draws: [{ onScreen: true, document: KEPT_DOCUMENT }],
+    recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE }],
+  },
+  {
+    opened: "reading, then answered by the service",
+    draws: [
+      { onScreen: true, document: READING_DOCUMENT },
+      { onScreen: true, document: ANSWERED_DOCUMENT },
+    ],
+    recorded: [{ source: SURFACE_SOURCE.NETWORK, placeholder: SURFACE_PLACEHOLDER.SKELETON }],
+  },
+  {
+    opened: "behind another view until it is shown",
+    draws: [
+      { onScreen: false, document: KEPT_DOCUMENT },
+      { onScreen: true, document: KEPT_DOCUMENT },
+    ],
+    recorded: [{ source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE }],
+  },
+  {
+    opened: "reading, then failed, then answered on a retry",
+    draws: [
+      { onScreen: true, document: READING_DOCUMENT },
+      { onScreen: true, document: FAILED_DOCUMENT },
+      { onScreen: true, document: ANSWERED_DOCUMENT },
+    ],
+    recorded: [],
+  },
+])(
+  "a task page opened $opened times its open only once it is shown and drawn",
+  async ({ draws, recorded }) => {
+    const spans: PanelSpan[] = [];
+    uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);
+    vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
+      frame(performance.now());
+
+      return 0;
+    });
+    root = createRoot(window.document.createElement("div"));
+
+    for (const drawn of draws) {
+      await act(async () => root?.render(createElement(Opening, drawn)));
+    }
+
+    assert.deepEqual(
+      spans.map((span) => {
+        const each = span.attributes();
+
+        return {
+          source: each?.[SURFACE_OPEN_ATTRIBUTE.SOURCE],
+          placeholder: each?.[SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER],
+        };
+      }),
+      recorded,
+    );
   },
 );

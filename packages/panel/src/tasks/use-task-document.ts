@@ -15,72 +15,55 @@ import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
 
 const SELECT_TASKS_APPLIED = selectSyncApplied(SYNC_FAMILY.TASKS.switch);
 
-interface DocumentDrawn {
+const DOCUMENT_DRAW = {
+  READING: "reading",
+  DRAWN: "drawn",
+  ENDED: "ended",
+} as const;
+
+type DocumentDraw = (typeof DOCUMENT_DRAW)[keyof typeof DOCUMENT_DRAW];
+
+export interface TaskDocument {
   readonly read: HeldDocumentRead;
-  readonly stored: boolean;
+  readonly local: boolean;
+  readonly applied: boolean;
 }
 
 function drawnDocument(
   held: HeldTask | undefined,
-  stored: Task | undefined,
+  heldLive: boolean,
   heldFailed: boolean,
-): DocumentDrawn {
-  if (held !== undefined && "gone" in held) return { read: { rows: held }, stored: false };
+  stored: Task | undefined,
+  applied: boolean,
+): TaskDocument {
+  if (held !== undefined && "gone" in held) return { read: { rows: held }, local: false, applied };
 
   const fromDevice =
-    stored !== undefined && (held === undefined || stored.updatedAt >= held.task.updatedAt);
+    stored !== undefined && (held === undefined || stored.updatedAt > held.task.updatedAt);
 
-  if (fromDevice) return { read: { rows: { task: stored } }, stored: true };
+  if (fromDevice) return { read: { rows: { task: stored } }, local: true, applied };
 
-  return { read: { rows: held, failed: held === undefined && heldFailed }, stored: false };
+  return {
+    read: { rows: held, failed: held === undefined && heldFailed },
+    local: held !== undefined && heldLive,
+    applied,
+  };
 }
 
-function drawsTask(read: HeldDocumentRead, taskId: string): boolean {
+function drawOf(read: HeldDocumentRead, taskId: string): DocumentDraw {
   const { rows } = read;
 
-  return rows !== undefined && "task" in rows && rows.task.id === taskId;
-}
+  if (rows !== undefined && "gone" in rows) return DOCUMENT_DRAW.ENDED;
 
-function useTaskOpenSpan(taskId: string | undefined, applied: boolean, drawn: DocumentDrawn): void {
-  const opening = useRef<SurfaceOpening | undefined>(undefined);
-  const drawnNow = useRef(drawn);
-  drawnNow.current = drawn;
+  if (rows !== undefined && rows.task.id === taskId) return DOCUMENT_DRAW.DRAWN;
 
-  useEffect(() => {
-    if (taskId === undefined) return;
-    const { read, stored } = drawnNow.current;
-    const some = drawsTask(read, taskId);
-
-    opening.current = beginSurfaceOpen(
-      {
-        family: SURFACE_FAMILY.TASKS,
-        kind: SURFACE_KIND.TASK,
-        switched: applied,
-        heldSome: some,
-        heldNewest: some && stored,
-        placeholder: some ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.SKELETON,
-      },
-      taskId,
-    );
-
-    return () => {
-      opening.current = undefined;
-    };
-  }, [taskId, applied]);
-
-  useEffect(() => {
-    const begun = opening.current;
-
-    if (begun === undefined || taskId === undefined || !drawsTask(drawn.read, taskId)) return;
-    opening.current = undefined;
-    endSurfaceOpen(begun, 1);
-  }, [drawn, taskId]);
+  return read.failed === true ? DOCUMENT_DRAW.ENDED : DOCUMENT_DRAW.READING;
 }
 
 export function useTaskDocument(
   taskId: string | undefined,
   listed: TaskSummary | undefined,
-): HeldDocumentRead {
+): TaskDocument {
   const held = useHeld(heldTaskQuery(taskId));
   const applied = useQuery({ ...appStateQuery, select: SELECT_TASKS_APPLIED }).data === true;
   const kept = usePoolRows(POOL_KIND.TASK_RECORD, POOL_INDEX.TASK, applied ? taskId : undefined);
@@ -92,14 +75,57 @@ export function useTaskDocument(
   );
 
   const heldRows = heldValue(held);
+  const heldLive = held.standing === HELD_STANDING.LIVE;
   const heldFailed = held.standing === HELD_STANDING.NEVER_FAILED;
 
-  const drawn = useMemo(
-    () => drawnDocument(heldRows, stored, heldFailed),
-    [heldRows, stored, heldFailed],
+  return useMemo(
+    () => drawnDocument(heldRows, heldLive, heldFailed, stored, applied),
+    [heldRows, heldLive, heldFailed, stored, applied],
   );
+}
 
-  useTaskOpenSpan(taskId, applied, drawn);
+export function useTaskOpenSpan(
+  taskId: string | undefined,
+  onScreen: boolean,
+  document: TaskDocument,
+): void {
+  const opening = useRef<SurfaceOpening | undefined>(undefined);
+  const documentNow = useRef(document);
+  documentNow.current = document;
 
-  return drawn.read;
+  useEffect(() => {
+    if (taskId === undefined || !onScreen) return;
+    const { read, local, applied } = documentNow.current;
+    const some = drawOf(read, taskId) === DOCUMENT_DRAW.DRAWN;
+
+    opening.current = beginSurfaceOpen(
+      {
+        family: SURFACE_FAMILY.TASKS,
+        kind: SURFACE_KIND.TASK,
+        switched: applied,
+        heldSome: some,
+        heldNewest: some && local,
+        placeholder: some ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.SKELETON,
+      },
+      taskId,
+    );
+
+    return () => {
+      opening.current = undefined;
+    };
+  }, [taskId, onScreen]);
+
+  const { read } = document;
+
+  useEffect(() => {
+    const begun = opening.current;
+
+    if (begun === undefined || taskId === undefined) return;
+    const draw = drawOf(read, taskId);
+
+    if (draw === DOCUMENT_DRAW.READING) return;
+    opening.current = undefined;
+
+    if (draw === DOCUMENT_DRAW.DRAWN) endSurfaceOpen(begun, 1);
+  }, [read, taskId, onScreen]);
 }
