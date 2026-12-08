@@ -1390,3 +1390,24 @@ it.effect(
       assert.equal(collection.indexes.size, 1);
     }).pipe(Effect.scoped),
 );
+
+it.effect("an index a kind builds later still builds when the first draw dies", () =>
+  Effect.gen(function* () {
+    const pool = yield* entityPool({
+      mintKey: () => "key",
+      replayRefused: Effect.void,
+      drawn: Effect.die("the window went away"),
+    });
+
+    const NAMED: RowKind<Row, FieldChange<Row>> = {
+      ...ROW,
+      indexed: [{ field: (row) => row.name, later: true }],
+    };
+
+    const collection = yield* pool.collection(NAMED);
+
+    yield* TestClock.adjust(Duration.seconds(5));
+    yield* settled;
+    assert.equal(collection.indexes.size, 1);
+  }).pipe(Effect.scoped),
+);
