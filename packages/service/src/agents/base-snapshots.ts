@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { LINUX_ARCH } from "@repo/agent-runner/pins";
 import { BASE_SNAPSHOT_STATE } from "@repo/database/base-snapshot-vocabulary";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
@@ -286,7 +287,7 @@ const builtSnapshot = (
 ) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
-    const runner = yield* files.runner;
+    const runner = yield* files.runner(LINUX_ARCH.X64);
 
     const created = yield* api.create({
       label: buildSandboxName(key, claimedAt),

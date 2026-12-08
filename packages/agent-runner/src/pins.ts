@@ -27,20 +27,41 @@ export const SANDBOX_TOOLS_DIRECTORY_BEFORE_RENAME = "/opt/luke";
 
 export const RUNNER_DIRECTORY = `${SANDBOX_TOOLS_DIRECTORY}/agent-runner`;
 
+export const LINUX_ARCH = {
+  X64: "x64",
+  ARM64: "arm64",
+} as const;
+
+export type LinuxArch = (typeof LINUX_ARCH)[keyof typeof LINUX_ARCH];
+
 export const RUNNER_UNIT = {
   BUNDLE: "agent-runner.mjs",
-  PROFILER: "sentry_cpu_profiler-linux-x64-glibc-137.node",
+  PROFILER: {
+    [LINUX_ARCH.X64]: "sentry_cpu_profiler-linux-x64-glibc-137.node",
+    [LINUX_ARCH.ARM64]: "sentry_cpu_profiler-linux-arm64-glibc-137.node",
+  },
 } as const;
+
+export const runnerUnitFiles = (arch: LinuxArch): readonly string[] => [
+  RUNNER_UNIT.BUNDLE,
+  RUNNER_UNIT.PROFILER[arch],
+];
 
 export const CLAUDE_CODE_PIN = {
   SDK_VERSION: "0.3.337",
   VERSION: "2.1.337",
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/claude-agent-sdk`,
-  BINARY: "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+  BINARY: {
+    [LINUX_ARCH.X64]: "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+    [LINUX_ARCH.ARM64]: "node_modules/@anthropic-ai/claude-agent-sdk-linux-arm64/claude",
+  },
   LINK: "/usr/local/bin/claude",
 } as const;
 
-export const CLAUDE_EXECUTABLE = `${CLAUDE_CODE_PIN.DIRECTORY}/${CLAUDE_CODE_PIN.BINARY}`;
+export const CLAUDE_EXECUTABLE = {
+  [LINUX_ARCH.X64]: `${CLAUDE_CODE_PIN.DIRECTORY}/${CLAUDE_CODE_PIN.BINARY.x64}`,
+  [LINUX_ARCH.ARM64]: `${CLAUDE_CODE_PIN.DIRECTORY}/${CLAUDE_CODE_PIN.BINARY.arm64}`,
+} as const;
 
 export const CODEX_PIN = {
   VERSION: "0.174.0",

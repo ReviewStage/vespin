@@ -46,7 +46,7 @@ export interface MachineLayout {
   readonly skillsUpload: string | undefined;
   readonly attachments: string;
   readonly sharedFiles: string;
-  readonly claudeExecutable: string | undefined;
+  readonly claudeExecutable: string;
   readonly codexExecutable: string | undefined;
   readonly cursorSdk: string | undefined;
   readonly codexHome: string | undefined;

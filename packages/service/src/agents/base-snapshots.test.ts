@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
-import { RUNNER_UNIT } from "@repo/agent-runner/pins";
+import { LINUX_ARCH, runnerUnitFiles } from "@repo/agent-runner/pins";
 import { Database } from "@repo/database/core/query";
 import {
   type BaseSnapshotKey,
@@ -78,7 +78,7 @@ const deployed = (t: TestContext, provisioning: string) =>
       ...PROVISION_FILES.map((name) =>
         writeFile(join(directory, PROVISION_FOLDER, name), `${name} ${provisioning}`),
       ),
-      ...Object.values(RUNNER_UNIT).map((name) =>
+      ...runnerUnitFiles(LINUX_ARCH.X64).map((name) =>
         writeFile(join(directory, AGENT_RUNNER_FOLDER, name), `${name} at ${provisioning}`),
       ),
     ]);

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { RUNNER_UNIT } from "@repo/agent-runner/pins";
+import { LINUX_ARCH, type LinuxArch, runnerUnitFiles } from "@repo/agent-runner/pins";
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { ImageNotReady, Sandbox, SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { Context, Data, Effect, type Ref } from "effect";
@@ -38,7 +38,7 @@ export interface AgentSnapshotSource {
 }
 
 export interface AgentImageFiles {
-  readonly runner: Effect.Effect<readonly ImageFile[], AgentImageMissing>;
+  readonly runner: (arch: LinuxArch) => Effect.Effect<readonly ImageFile[], AgentImageMissing>;
   readonly provision: Effect.Effect<Provision, AgentImageMissing>;
 }
 
@@ -102,11 +102,13 @@ const imageRead = <A>(read: () => Promise<A>) =>
   Effect.tryPromise({ try: read, catch: () => new AgentImageMissing() });
 
 export function agentImageFilesAt(directory: string): AgentImageFiles {
-  const runner = filesIn(join(directory, AGENT_RUNNER_FOLDER), Object.values(RUNNER_UNIT));
+  const runnerFolder = join(directory, AGENT_RUNNER_FOLDER);
+  const x64 = filesIn(runnerFolder, runnerUnitFiles(LINUX_ARCH.X64));
+  const arm64 = filesIn(runnerFolder, runnerUnitFiles(LINUX_ARCH.ARM64));
   const provision = filesIn(join(directory, PROVISION_FOLDER), PROVISION_FILES);
 
   return {
-    runner: imageRead(runner),
+    runner: (arch) => imageRead(arch === LINUX_ARCH.ARM64 ? arm64 : x64),
     provision: Effect.map(imageRead(provision), (files) => ({
       hash: provisionHashOf(files),
       files,

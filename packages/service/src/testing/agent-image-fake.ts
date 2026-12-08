@@ -5,7 +5,7 @@ export const FIXTURE_BASE_SNAPSHOT = "snap_base_fixture";
 
 export function fixtureAgentImage(runner: readonly ImageFile[] = []): AgentImageService {
   return {
-    runner: Effect.succeed(runner),
+    runner: () => Effect.succeed(runner),
     provision: Effect.succeed({ hash: "fixture", files: [] }),
     base: () => Effect.succeed({ snapshotId: FIXTURE_BASE_SNAPSHOT }),
     baseGone: () => Effect.void,

@@ -143,7 +143,7 @@ const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
 const RUNNER_FILES = [
   { name: RUNNER_UNIT.BUNDLE, contents: new TextEncoder().encode("// the deploy's runner") },
-  { name: RUNNER_UNIT.PROFILER, contents: new TextEncoder().encode("the deploy's profiler") },
+  { name: RUNNER_UNIT.PROFILER.x64, contents: new TextEncoder().encode("the deploy's profiler") },
 ];
 
 const EVENTS_URL = "https://app.test/api/agents/runner/events";

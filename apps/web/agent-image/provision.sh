@@ -8,7 +8,10 @@ readonly CLAUDE_CODE_VERSION=2.1.337
 readonly CODEX_VERSION=0.174.0
 readonly CURSOR_SDK_VERSION=1.5.5
 readonly GH_STACK_VERSION=v0.2.1
-readonly GH_STACK_SHA256=ffe9d48b6342faffc3b0cb420202ff1df32e24faf32693debd7423274bbdf859
+readonly -A GH_STACK_SHA256=(
+  [amd64]=ffe9d48b6342faffc3b0cb420202ff1df32e24faf32693debd7423274bbdf859
+  [arm64]=25ec261a391261a1462d38f85c230b0e0b14ae3547926130996541f62f25f78b
+)
 readonly NODE_VERSION=v24.23.0
 readonly PNPM_VERSION=11.29.0
 readonly DOCKER_APT_KEY_SHA256=1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570
@@ -30,11 +33,17 @@ readonly DEFAULT_HOME=/vercel
 readonly AGENT_USER=agent
 readonly AGENT_HOME_FOLDERS=(.codex)
 
+case "$(uname -m)" in
+  x86_64) readonly NODE_ARCH=x64 DEBIAN_ARCH=amd64 ;;
+  aarch64) readonly NODE_ARCH=arm64 DEBIAN_ARCH=arm64 ;;
+  *) echo "provision.sh: no pins for $(uname -m)" >&2; exit 2 ;;
+esac
+
 SOURCE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly SOURCE
 readonly PLAYWRIGHT_BROWSERS=/usr/local/lib/node_modules/playwright/node_modules/playwright-core/.local-browsers
-readonly CLAUDE_BINARY=/opt/agent/claude-agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude
-readonly CURSOR_PLATFORM_MANIFEST=/opt/agent/cursor-sdk/node_modules/@cursor/sdk-linux-x64/package.json
+readonly CLAUDE_BINARY=/opt/agent/claude-agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk-linux-${NODE_ARCH}/claude
+readonly CURSOR_PLATFORM_MANIFEST=/opt/agent/cursor-sdk/node_modules/@cursor/sdk-linux-${NODE_ARCH}/package.json
 readonly SERVICE_START_POLICY=/usr/sbin/policy-rc.d
 
 export DEBIAN_FRONTEND=noninteractive
@@ -131,7 +140,7 @@ npm_runs_under_node() {
 provision_pinned_node() {
   local work bundled
   work="$(mktemp -d)"
-  local archive="node-${NODE_VERSION}-linux-x64.tar.xz"
+  local archive="node-${NODE_VERSION}-linux-${NODE_ARCH}.tar.xz"
   curl --fail --silent --show-error --location --output "$work/$archive" "https://nodejs.org/dist/${NODE_VERSION}/${archive}"
   curl --fail --silent --show-error --location --output "$work/SHASUMS256.txt" "https://nodejs.org/dist/${NODE_VERSION}/SHASUMS256.txt"
   (cd "$work" && grep " ${archive}\$" SHASUMS256.txt | sha256sum --check --status)
@@ -322,8 +331,8 @@ EOF
   local work
   work="$(mktemp -d)"
   curl --fail --silent --show-error --location --output "$work/gh-stack" \
-    "https://github.com/github/gh-stack/releases/download/${GH_STACK_VERSION}/linux-amd64"
-  echo "${GH_STACK_SHA256}  $work/gh-stack" | sha256sum --check --status
+    "https://github.com/github/gh-stack/releases/download/${GH_STACK_VERSION}/linux-${DEBIAN_ARCH}"
+  echo "${GH_STACK_SHA256[$DEBIAN_ARCH]}  $work/gh-stack" | sha256sum --check --status
   install -D -m 0755 "$work/gh-stack" /usr/local/lib/gh-stack/gh-stack
   rm -rf "$work"
   runuser -u nobody -- env HOME=/tmp GH_STACK_NO_UPDATE_NOTIFIER=1 gh stack --help > /dev/null
