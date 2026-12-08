@@ -28,6 +28,7 @@ export const SANDBOX_REQUEST_KIND = {
   WRITE_FILES: "write_files",
   SET_BRANCH_POINT: "set_branch_point",
   REPORT: "report",
+  BATCH: "batch",
 } as const;
 
 export type SandboxRequestKind = (typeof SANDBOX_REQUEST_KIND)[keyof typeof SANDBOX_REQUEST_KIND];
@@ -122,7 +123,7 @@ const wantedVmSchema = EffectSchema.Struct({
   state: EffectSchema.Literals(Object.values(SANDBOX_VM_WANTED)),
 });
 
-export const sandboxRequestSchema = EffectSchema.Union([
+const sandboxStepSchema = EffectSchema.Union([
   request(SANDBOX_REQUEST_KIND.CREATE, {
     image: imageDigestSchema,
     vcpus: positiveInt,
@@ -153,6 +154,7 @@ export const sandboxRequestSchema = EffectSchema.Union([
   }),
   request(SANDBOX_REQUEST_KIND.WRITE_STDIN, {
     ...commandIdField,
+    seq: positiveInt,
     data: EffectSchema.Uint8ArrayFromBase64,
   }),
   request(SANDBOX_REQUEST_KIND.COMMAND_EXIT, {
@@ -175,9 +177,18 @@ export const sandboxRequestSchema = EffectSchema.Union([
   request(SANDBOX_REQUEST_KIND.REPORT, { vms: EffectSchema.Array(heldVmSchema) }),
 ]);
 
+export type SandboxStep = typeof sandboxStepSchema.Type;
+
+export const sandboxRequestSchema = EffectSchema.Union([
+  ...sandboxStepSchema.members,
+  request(SANDBOX_REQUEST_KIND.BATCH, {
+    steps: EffectSchema.Array(sandboxStepSchema).check(EffectSchema.isMinLength(1)),
+  }),
+]);
+
 export type SandboxRequest = typeof sandboxRequestSchema.Type;
 
-const sandboxAnswerSchema = EffectSchema.Union([
+const stepAnswerSchema = EffectSchema.Union([
   answer(SANDBOX_REQUEST_KIND.CREATE, { arch: EffectSchema.Literals(Object.values(DEVICE_ARCH)) }),
   answer(SANDBOX_REQUEST_KIND.START, nothing),
   answer(SANDBOX_REQUEST_KIND.STOP, nothing),
@@ -201,6 +212,31 @@ const sandboxAnswerSchema = EffectSchema.Union([
   answer(SANDBOX_REQUEST_KIND.REPORT, { wanted: EffectSchema.Array(wantedVmSchema) }),
 ]);
 
+const unsupportedSchema = EffectSchema.Struct({
+  outcome: EffectSchema.Literal(SANDBOX_OUTCOME.UNSUPPORTED),
+});
+
+const failedSchema = EffectSchema.Struct({
+  outcome: EffectSchema.Literal(SANDBOX_OUTCOME.FAILED),
+  reason: EffectSchema.String.check(EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.REASON_CHARS)),
+});
+
+const stepOutcomeSchema = EffectSchema.Union([
+  EffectSchema.Struct({
+    outcome: EffectSchema.Literal(SANDBOX_OUTCOME.DONE),
+    answer: stepAnswerSchema,
+  }),
+  unsupportedSchema,
+  failedSchema,
+]);
+
+export type SandboxStepOutcome = typeof stepOutcomeSchema.Type;
+
+const sandboxAnswerSchema = EffectSchema.Union([
+  ...stepAnswerSchema.members,
+  answer(SANDBOX_REQUEST_KIND.BATCH, { outcomes: EffectSchema.Array(stepOutcomeSchema) }),
+]);
+
 export type SandboxAnswer = typeof sandboxAnswerSchema.Type;
 
 export const sandboxOutcomeSchema = EffectSchema.Union([
@@ -208,13 +244,8 @@ export const sandboxOutcomeSchema = EffectSchema.Union([
     outcome: EffectSchema.Literal(SANDBOX_OUTCOME.DONE),
     answer: sandboxAnswerSchema,
   }),
-  EffectSchema.Struct({ outcome: EffectSchema.Literal(SANDBOX_OUTCOME.UNSUPPORTED) }),
-  EffectSchema.Struct({
-    outcome: EffectSchema.Literal(SANDBOX_OUTCOME.FAILED),
-    reason: EffectSchema.String.check(
-      EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.REASON_CHARS),
-    ),
-  }),
+  unsupportedSchema,
+  failedSchema,
 ]);
 
 export type SandboxOutcome = typeof sandboxOutcomeSchema.Type;

@@ -11,6 +11,7 @@ const SMOLVM_PATH = {
 const HTTP_METHOD = {
   GET: "GET",
   POST: "POST",
+  PUT: "PUT",
   DELETE: "DELETE",
 } as const;
 
@@ -18,8 +19,12 @@ type HttpMethod = (typeof HTTP_METHOD)[keyof typeof HTTP_METHOD];
 
 const HTTP = {
   OK: 200,
+  CREATED: 201,
+  NO_CONTENT: 204,
   NOT_FOUND: 404,
 } as const;
+
+const OCTAL = 8;
 
 export const SMOLVM_MACHINE_STATE = {
   CREATED: "created",
@@ -51,12 +56,38 @@ const SmolvmExecSchema = Schema.Struct({
 
 export type SmolvmExec = typeof SmolvmExecSchema.Type;
 
+export const SMOLVM_STREAM = {
+  STDOUT: "stdout",
+  STDERR: "stderr",
+} as const;
+
+const SmolvmOutputChunkSchema = Schema.Struct({
+  stream: Schema.String,
+  offset: Schema.Int,
+  data: Schema.String,
+});
+
+const SmolvmExecSessionSchema = Schema.Struct({
+  done: Schema.Boolean,
+  exitCode: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  error: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  next: Schema.Int,
+  output: Schema.Array(SmolvmOutputChunkSchema),
+});
+
+export type SmolvmExecSession = typeof SmolvmExecSessionSchema.Type;
+
 const SmolvmErrorSchema = Schema.Struct({ error: Schema.String });
 
 const decodeHealth = Schema.decodeUnknownEffect(Schema.fromJsonString(SmolvmHealthSchema));
 const decodeMachine = Schema.decodeUnknownEffect(Schema.fromJsonString(SmolvmMachineSchema));
 const decodeMachines = Schema.decodeUnknownEffect(Schema.fromJsonString(SmolvmMachinesSchema));
 const decodeExec = Schema.decodeUnknownEffect(Schema.fromJsonString(SmolvmExecSchema));
+
+const decodeExecSession = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(SmolvmExecSessionSchema),
+);
+
 const decodeError = Schema.decodeUnknownOption(Schema.fromJsonString(SmolvmErrorSchema));
 
 class SmolvmUnanswered extends Data.TaggedError("SmolvmUnanswered")<{
@@ -86,18 +117,57 @@ export interface SmolvmCreate {
 export interface SmolvmExecAsk {
   readonly command: readonly string[];
   readonly user?: string | undefined;
+  readonly env?: Readonly<Record<string, string>> | undefined;
+  readonly cwd?: string | undefined;
+  readonly timeoutSeconds?: number | undefined;
 }
 
-type SmolvmBody = SmolvmCreate | SmolvmExecAsk;
+export interface SmolvmExecSessionAsk extends SmolvmExecAsk {
+  readonly execId: string;
+}
+
+interface SmolvmStdinFrame {
+  readonly seq: number;
+  readonly data: string;
+}
+
+export interface SmolvmFileWrite {
+  readonly path: string;
+  readonly contents: Uint8Array;
+  readonly mode: number;
+  readonly uid: number;
+  readonly gid: number;
+}
+
+interface SmolvmExecSessionBody extends SmolvmExecSessionAsk {
+  readonly interactive: boolean;
+}
+
+type SmolvmBody =
+  | SmolvmCreate
+  | SmolvmExecAsk
+  | SmolvmExecSessionBody
+  | SmolvmStdinFrame
+  | Uint8Array;
+
+const payloadOf = (body: SmolvmBody | undefined) => {
+  if (body === undefined) return undefined;
+
+  if (body instanceof Uint8Array) {
+    return { bytes: body, type: "application/octet-stream" };
+  }
+
+  return { bytes: Buffer.from(JSON.stringify(body)), type: "application/json" };
+};
 
 const called = (socket: string, method: HttpMethod, path: string, body?: SmolvmBody) =>
   Effect.callback<SmolvmAnswer, SmolvmUnanswered>((resume, signal) => {
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = payloadOf(body);
 
     const headers =
       payload === undefined
         ? undefined
-        : { "content-type": "application/json", "content-length": Buffer.byteLength(payload) };
+        : { "content-type": payload.type, "content-length": payload.bytes.byteLength };
 
     const sent = request({ socketPath: socket, path, method, headers, signal }, (response) => {
       const chunks: Buffer[] = [];
@@ -114,7 +184,7 @@ const called = (socket: string, method: HttpMethod, path: string, body?: SmolvmB
     });
 
     sent.on("error", (cause) => resume(Effect.fail(new SmolvmUnanswered({ cause }))));
-    sent.end(payload);
+    sent.end(payload?.bytes);
   });
 
 const refusedBy = (answer: SmolvmAnswer) =>
@@ -138,6 +208,33 @@ const read =
 
 const machinePath = (name: string, action?: string) =>
   `${SMOLVM_PATH.MACHINES}/${encodeURIComponent(name)}${action === undefined ? "" : `/${action}`}`;
+
+const execPath = (name: string, execId: string, action?: string) =>
+  machinePath(
+    name,
+    `execs/${encodeURIComponent(execId)}${action === undefined ? "" : `/${action}`}`,
+  );
+
+const filePath = (name: string, file: SmolvmFileWrite) => {
+  const query = new URLSearchParams({
+    mode: file.mode.toString(OCTAL).padStart(4, "0"),
+    uid: String(file.uid),
+    gid: String(file.gid),
+  });
+
+  const inVm = file.path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+
+  return `${machinePath(name, `files/${inVm}`)}?${query.toString()}`;
+};
+
+const execBody = (ask: SmolvmExecAsk) => ({
+  command: ask.command,
+  autoStart: false,
+  ...(ask.user === undefined ? undefined : { user: ask.user }),
+  ...(ask.env === undefined ? undefined : { env: ask.env }),
+  ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
+  ...(ask.timeoutSeconds === undefined ? undefined : { timeoutSeconds: ask.timeoutSeconds }),
+});
 
 export const smolvmHealth = (socket: string): Effect.Effect<SmolvmHealth, SmolvmFailure> =>
   Effect.flatMap(okBody(socket, HTTP_METHOD.GET, SMOLVM_PATH.HEALTH), read(decodeHealth));
@@ -190,9 +287,80 @@ export const smolvmExec = (
   ask: SmolvmExecAsk,
 ): Effect.Effect<SmolvmExec, SmolvmFailure> =>
   Effect.flatMap(
-    okBody(socket, HTTP_METHOD.POST, machinePath(name, "exec"), {
-      command: ask.command,
-      ...(ask.user === undefined ? undefined : { user: ask.user }),
-    }),
+    okBody(socket, HTTP_METHOD.POST, machinePath(name, "exec"), execBody(ask)),
     read(decodeExec),
   );
+
+export const smolvmExecSessionStart = (
+  socket: string,
+  name: string,
+  ask: SmolvmExecSessionAsk,
+): Effect.Effect<void, SmolvmFailure> =>
+  Effect.flatMap(
+    called(socket, HTTP_METHOD.POST, machinePath(name, "execs"), {
+      ...execBody(ask),
+      execId: ask.execId,
+      interactive: true,
+    }),
+    (answer) =>
+      answer.status === HTTP.OK || answer.status === HTTP.CREATED
+        ? Effect.void
+        : Effect.fail(refusedBy(answer)),
+  );
+
+export const smolvmExecSessionRead = (
+  socket: string,
+  name: string,
+  execId: string,
+  from: { readonly after: number; readonly waitSeconds: number },
+): Effect.Effect<SmolvmExecSession | undefined, SmolvmFailure> =>
+  Effect.flatMap(
+    called(
+      socket,
+      HTTP_METHOD.GET,
+      `${execPath(name, execId)}?after=${from.after}&wait=${from.waitSeconds}`,
+    ),
+    (answer): Effect.Effect<SmolvmExecSession | undefined, SmolvmFailure> => {
+      if (answer.status === HTTP.NOT_FOUND) return Effect.succeed(undefined);
+
+      return answer.status === HTTP.OK
+        ? Effect.mapError(
+            decodeExecSession(answer.body),
+            (cause) => new SmolvmUnanswered({ cause }),
+          )
+        : Effect.fail(refusedBy(answer));
+    },
+  );
+
+export const smolvmExecSessionStdin = (
+  socket: string,
+  name: string,
+  execId: string,
+  frame: { readonly seq: number; readonly data: Uint8Array },
+): Effect.Effect<void, SmolvmFailure> =>
+  Effect.asVoid(
+    okBody(socket, HTTP_METHOD.POST, execPath(name, execId, "stdin"), {
+      seq: frame.seq,
+      data: Buffer.from(frame.data).toString("base64"),
+    }),
+  );
+
+export const smolvmExecSessionKill = (
+  socket: string,
+  name: string,
+  execId: string,
+): Effect.Effect<void, SmolvmFailure> =>
+  Effect.flatMap(called(socket, HTTP_METHOD.DELETE, execPath(name, execId)), (answer) =>
+    answer.status === HTTP.NO_CONTENT ||
+    answer.status === HTTP.OK ||
+    answer.status === HTTP.NOT_FOUND
+      ? Effect.void
+      : Effect.fail(refusedBy(answer)),
+  );
+
+export const smolvmFileWrite = (
+  socket: string,
+  name: string,
+  file: SmolvmFileWrite,
+): Effect.Effect<void, SmolvmFailure> =>
+  Effect.asVoid(okBody(socket, HTTP_METHOD.PUT, filePath(name, file), file.contents));
