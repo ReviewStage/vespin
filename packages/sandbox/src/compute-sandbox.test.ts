@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
-import { Duration, Effect, Predicate } from "effect";
+import { Duration, Effect, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import type { SandboxService } from "./sandbox.js";
 import { MEMORY_CALL, type MemoryCommand } from "./testing/memory-provider.js";
@@ -282,6 +282,25 @@ it.effect("a snapshot is taken only once the stale secret files are gone", () =>
     yield* memory.service.snapshot(opened);
 
     assert.deepEqual(atSnapshot, [FILES_LEFT]);
+  }),
+);
+
+it.effect("a sweep the provider never answers holds a reopen for ten seconds at most", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      run: (command) => (command.ask.command === "find" ? new Promise(() => {}) : undefined),
+    });
+
+    yield* memory.service.create(CREATE_ASK);
+
+    const reopening = yield* Effect.forkChild(
+      memory.service.getOrCreate({ ...CREATE_ASK, id: NAME }),
+    );
+
+    yield* TestClock.adjust(Duration.seconds(10));
+    const again = yield* Fiber.join(reopening);
+
+    assert.equal(again.created, false);
   }),
 );
 
