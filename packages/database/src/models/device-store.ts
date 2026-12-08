@@ -4,11 +4,13 @@ import {
   DEVICE_CAPABILITY,
   DEVICE_PLATFORM,
   DEVICE_SETUP,
+  DEVICE_VMS_UNAVAILABLE,
   type DeviceArch,
   type DeviceCapability,
   type DeviceMachine,
   type DevicePlatform,
   type DeviceSetup,
+  type DeviceVmsUnavailable,
   deviceSetupSchema,
   HOST_UPDATE,
   type HostUpdate,
@@ -138,6 +140,7 @@ export type DeviceRegistration = Omit<
     readonly capabilities?: readonly DeviceCapability[] | undefined;
     readonly setup?: DeviceSetup | undefined;
     readonly setupFailure?: string | undefined;
+    readonly vmsUnavailable?: DeviceVmsUnavailable | undefined;
   };
 
 const hostStandsOnline: SQL | undefined = and(
@@ -156,6 +159,7 @@ const upsertDevice = SqlSchema.findAll({
     ...MachineColumnsSchema.fields,
     setup: Schema.NullOr(deviceSetupSchema),
     setupFailure: Schema.NullOr(Schema.String),
+    vmsUnavailable: Schema.NullOr(Schema.Literals(Object.values(DEVICE_VMS_UNAVAILABLE))),
     now: Schema.Date,
   }),
   Result: Schema.Struct({ id: Schema.String }),
@@ -177,6 +181,7 @@ const upsertDevice = SqlSchema.findAll({
     capabilities,
     setup,
     setupFailure,
+    vmsUnavailable,
     now,
   }) =>
     Database.use((db) =>
@@ -199,6 +204,7 @@ const upsertDevice = SqlSchema.findAll({
           capabilities: [...capabilities],
           setup,
           setupFailure,
+          vmsUnavailable,
           lastSeenAt: now,
           awayAt: null,
         })
@@ -219,6 +225,7 @@ const upsertDevice = SqlSchema.findAll({
             capabilities: [...capabilities],
             setup,
             setupFailure,
+            vmsUnavailable,
             lastSeenAt: now,
             awayAt: null,
           },
@@ -843,6 +850,7 @@ export function registerDevice(
         setup: registered.setup ?? null,
         setupFailure:
           registered.setup === DEVICE_SETUP.FAILED ? (registered.setupFailure ?? null) : null,
+        vmsUnavailable: registered.vmsUnavailable ?? null,
         now,
       }),
       (rows) =>
