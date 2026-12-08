@@ -1,4 +1,8 @@
-import { type IdleAgentSandbox, idleAgentSandboxes } from "@repo/database/models/agent-sandboxes";
+import {
+  agentSandboxRelease,
+  type IdleAgentSandbox,
+  idleAgentSandboxes,
+} from "@repo/database/models/agent-sandboxes";
 import { SANDBOX_IDLE, SANDBOX_STOP_AFTER, Sandbox } from "@repo/sandbox";
 import { Array as Arr, Clock, Duration, Effect, Exit, Option, Scope } from "effect";
 import { afterResponse } from "../../http/after-response.js";
@@ -12,6 +16,11 @@ const PUT_AWAY_SWEEP = {
   CONCURRENCY: 10,
   CLEANUP_MARGIN: Duration.seconds(30),
 } as const;
+
+interface SweepBounds {
+  readonly usedBy: Date;
+  readonly until: number;
+}
 
 interface ClaimedSandbox {
   readonly sandbox: IdleAgentSandbox;
@@ -28,9 +37,16 @@ const claimedIn = (leases: Scope.Scope) => (sandbox: IdleAgentSandbox) =>
       : Option.none<ClaimedSandbox>();
   });
 
-const putAwayBefore = (claimed: ClaimedSandbox, until: number) =>
+const stillIdle = (sandbox: IdleAgentSandbox, usedBy: Date) =>
+  Effect.map(
+    agentSandboxRelease(sandbox.sandboxName),
+    Option.exists((row) => row.usedAt <= usedBy),
+  );
+
+const putAwayBefore = (claimed: ClaimedSandbox, bounds: SweepBounds) =>
   Effect.gen(function* () {
-    const left = Math.max(0, until - (yield* Clock.currentTimeMillis));
+    if (!(yield* stillIdle(claimed.sandbox, bounds.usedBy))) return false;
+    const left = Math.max(0, bounds.until - (yield* Clock.currentTimeMillis));
 
     const done = yield* sandboxPutAwayClaimed(claimed.sandbox).pipe(
       Effect.timeoutOption(Duration.millis(left)),
@@ -51,9 +67,9 @@ const putAwayBefore = (claimed: ClaimedSandbox, until: number) =>
     Effect.annotateLogs({ sandboxName: claimed.sandbox.sandboxName }),
   );
 
-const claimedPutAway = (claimed: readonly ClaimedSandbox[], until: number) =>
+const claimedPutAway = (claimed: readonly ClaimedSandbox[], bounds: SweepBounds) =>
   Effect.gen(function* () {
-    const done = yield* Effect.forEach(claimed, (each) => putAwayBefore(each, until), {
+    const done = yield* Effect.forEach(claimed, (each) => putAwayBefore(each, bounds), {
       concurrency: PUT_AWAY_SWEEP.CONCURRENCY,
     });
 
@@ -71,9 +87,11 @@ export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSa
         ? undefined
         : new Date(now - Duration.toMillis(Duration.sum(lifetime, SANDBOX_STOP_AFTER)));
 
+    const usedBy = new Date(now - Duration.toMillis(SANDBOX_IDLE));
+
     const idle = yield* idleAgentSandboxes(
       yield* sandboxHome,
-      new Date(now - Duration.toMillis(SANDBOX_IDLE)),
+      usedBy,
       usedAfter,
       PUT_AWAY_SWEEP.LIMIT,
     );
@@ -82,6 +100,8 @@ export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSa
       Duration.seconds(MAINTENANCE_SWEEP.MAX_DURATION_SECONDS),
       PUT_AWAY_SWEEP.CLEANUP_MARGIN,
     );
+
+    const bounds = { usedBy, until: now + Duration.toMillis(sweepEnds) };
 
     const leases = yield* Scope.make();
 
@@ -95,7 +115,7 @@ export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSa
 
         yield* afterResponse(
           "the sweep's put-aways",
-          restore(claimedPutAway(claimed, now + Duration.toMillis(sweepEnds))).pipe(
+          restore(claimedPutAway(claimed, bounds)).pipe(
             Effect.onExit((exit) => Scope.close(leases, exit)),
           ),
         );
