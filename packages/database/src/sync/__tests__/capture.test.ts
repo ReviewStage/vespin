@@ -332,10 +332,12 @@ it.layer(getTestDB())("a browser tab's capture", (it) => {
       const owner = yield* openAccount;
       const workspaceId = yield* openWorkspace(owner);
       const conversationId = yield* openAgentConversation(owner, workspaceId);
+
       const [agent] = yield* sql<{
         agentId: string;
         taskId: string;
       }>`select id as "agentId", task_id as "taskId" from agent where conversation_id = ${conversationId}`;
+
       const { agentId, taskId } = agent ?? assert.fail("no agent");
       const tabId = randomUUID();
 
