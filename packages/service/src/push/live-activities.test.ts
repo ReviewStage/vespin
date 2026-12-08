@@ -14,6 +14,7 @@ import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openInboxItem, startTask } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { agentsPushStateOf } from "@repo/features/inbox-push-wire";
 import { liveActivityContentStateSchema } from "@repo/features/live-activity-wire";
 import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -285,9 +286,11 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         sender.sent
           .filter((notification) => notification.pushType === APNS_PUSH_TYPE.BACKGROUND)
           .map((notification) => {
+            const { aps, ...data } = notification.payload;
             const { running, waiting } = Schema.decodeUnknownSync(liveActivityContentStateSchema)(
-              notification.payload["state"],
+              agentsPushStateOf(data),
             );
+            assert.deepEqual(aps, { "content-available": 1, badge: waiting });
 
             return [running, waiting];
           });
