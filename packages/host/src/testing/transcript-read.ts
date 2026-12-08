@@ -97,13 +97,16 @@ export function transcriptRead() {
     moved = Deferred.makeUnsafe<void>();
   };
 
-  const turned = new Map<string, string>();
+  const turned = new Map<string, readonly string[]>();
   const heads = new Map<string, TranscriptHead>();
 
   const turnsOf = (agentId: string) => {
-    const status = turned.get(agentId);
-
-    return status === undefined ? [] : [{ status, rows: 1, stopped: 0, changedAt: 0 }];
+    return (turned.get(agentId) ?? []).map((status) => ({
+      status,
+      rows: 1,
+      stopped: 0,
+      changedAt: 0,
+    }));
   };
 
   const answer = (
@@ -262,8 +265,8 @@ export function transcriptRead() {
       else heads.set(agentId, head);
       wake(agentId);
     },
-    turn: (agentId: string, status: string) => {
-      turned.set(agentId, status);
+    turn: (agentId: string, ...statuses: readonly string[]) => {
+      turned.set(agentId, statuses);
       wake(agentId);
     },
     refuseCall: (callId: string) => {
