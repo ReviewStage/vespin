@@ -1,6 +1,5 @@
-import { inboxDigestThread } from "@repo/features/inbox-digest";
-import type { InboxMessage } from "@repo/features/inbox-wire";
-import { type EntityPool, type RowCollection, rowOf } from "@repo/sync";
+import type { InboxItem } from "@repo/features/inbox-wire";
+import { type EntityPool, ROW_GONE, type RowCollection, type RowKind, rowOf } from "@repo/sync";
 import { createLiveQueryCollection, eq, inArray } from "@tanstack/db";
 import { Effect, Exit, Queue, Scope } from "effect";
 import {
@@ -12,36 +11,91 @@ import {
 import { MESSAGE, type MessagesPool, type PooledMessage } from "./messages-pool.js";
 import { UNSEQUENCED } from "./pool-rows.js";
 
+type Heard = (moved: () => void) => () => void;
+
+type ItemTouched = Pick<InboxItem, "id" | "touched">;
+
 interface OutboxLandedDependencies {
   readonly pool: EntityPool;
-  readonly messages: Pick<MessagesPool, "lay">;
+  readonly messages: Pick<MessagesPool, "lay" | "itemHeld" | "heldMoved">;
   readonly on: () => boolean;
+  readonly answered: () => boolean;
+  readonly moved: readonly Heard[];
+}
+
+export interface OutboxShown {
+  readonly shown: (rows: readonly PooledMessage[]) => readonly PooledMessage[];
+  readonly heard: Heard;
+}
+
+export interface InboxAnswers {
+  readonly told: (userId: string, answered: boolean) => void;
+  readonly answered: (userId: string | undefined) => boolean;
+  readonly heard: Heard;
+}
+
+interface Hearing {
+  readonly heard: Heard;
+  readonly told: () => void;
+}
+
+interface Left {
+  current: ReadonlySet<string>;
 }
 
 interface Delivered {
   readonly id: string;
   readonly itemId: string;
-  readonly clientKey: string;
+  readonly takenAt: number | undefined;
 }
 
-interface Collections {
-  readonly messages: RowCollection<PooledMessage, string>;
-  readonly threads: RowCollection<PlacedInboxRow, string>;
-  readonly items: RowCollection<PlacedInboxItem, string>;
+interface Followed {
+  readonly toArray: readonly object[];
+  readonly preload: () => Promise<void>;
+  readonly cleanup: () => Promise<void>;
+  readonly subscribeChanges: (
+    heard: () => void,
+    options: { readonly includeInitialState: boolean },
+  ) => { readonly unsubscribe: () => void };
+}
+
+interface KindStanding {
+  readonly collection: object;
+  readonly pending: () => ReadonlyMap<string, ItemTouched | typeof ROW_GONE> | undefined;
+  readonly query: (ids: ReadonlySet<string>) => Followed;
+}
+
+interface KindWatched {
+  readonly standing: KindStanding;
+  readonly rows: () => readonly ItemTouched[];
 }
 
 interface Watched {
   readonly ids: ReadonlySet<string>;
   readonly scope: Scope.Closeable;
-  readonly threads: () => readonly PlacedInboxRow[];
-  readonly items: () => readonly PlacedInboxItem[];
+  readonly kinds: readonly KindWatched[];
+}
+
+function heardSet(): Hearing {
+  const hearing = new Set<() => void>();
+
+  return {
+    heard: (moved) => {
+      hearing.add(moved);
+
+      return () => {
+        hearing.delete(moved);
+      };
+    },
+    told: () => {
+      for (const moved of hearing) moved();
+    },
+  };
 }
 
 function deliveredOf(rows: readonly PooledMessage[]): readonly Delivered[] {
-  return rows.flatMap(({ id, seq, delivered, itemId, clientKey }) =>
-    seq === UNSEQUENCED && delivered === true && itemId !== null && clientKey !== null
-      ? [{ id, itemId, clientKey }]
-      : [],
+  return rows.flatMap(({ id, seq, delivered, itemId, takenAt }) =>
+    seq === UNSEQUENCED && delivered === true && itemId !== null ? [{ id, itemId, takenAt }] : [],
   );
 }
 
@@ -49,32 +103,13 @@ function sameIds(was: ReadonlySet<string>, now: ReadonlySet<string>): boolean {
   return was.size === now.size && [...now].every((id) => was.has(id));
 }
 
-function heldKeys(
-  threads: readonly PlacedInboxRow[],
-  items: readonly PlacedInboxItem[],
-): ReadonlyMap<string, ReadonlySet<string>> {
-  const held = new Map<string, Set<string>>();
+function landed(delivered: Delivered, rows: readonly ItemTouched[], answered: boolean): boolean {
+  const { takenAt } = delivered;
 
-  const add = (itemId: string, messages: readonly InboxMessage[]) => {
-    const keys = held.get(itemId) ?? new Set<string>();
+  if (rows.length === 0) return answered;
 
-    for (const { clientKey } of messages) if (clientKey !== undefined) keys.add(clientKey);
-    held.set(itemId, keys);
-  };
-
-  for (const row of threads) add(row.id, inboxDigestThread(row.digest));
-
-  for (const item of items) add(item.id, item.thread ?? []);
-
-  return held;
-}
-
-function landedIn(
-  delivered: readonly Delivered[],
-  held: ReadonlyMap<string, ReadonlySet<string>>,
-): readonly string[] {
-  return delivered.flatMap(({ id, itemId, clientKey }) =>
-    held.get(itemId)?.has(clientKey) === true ? [id] : [],
+  return (
+    takenAt !== undefined && rows.some(({ touched }) => touched !== undefined && touched >= takenAt)
   );
 }
 
@@ -103,16 +138,6 @@ function itemsQuery(collection: RowCollection<PlacedInboxItem, string>, ids: Rea
   });
 }
 
-interface Followed {
-  readonly toArray: readonly object[];
-  readonly preload: () => Promise<void>;
-  readonly cleanup: () => Promise<void>;
-  readonly subscribeChanges: (
-    heard: () => void,
-    options: { readonly includeInitialState: boolean },
-  ) => { readonly unsubscribe: () => void };
-}
-
 function followed<Query extends Followed>(
   made: () => Query,
   wake: () => void,
@@ -132,65 +157,109 @@ function followed<Query extends Followed>(
   });
 }
 
+function kindStanding<Row extends ItemTouched, Change>(
+  pool: EntityPool,
+  kind: RowKind<Row, Change>,
+  query: (collection: RowCollection<Row, string>, ids: ReadonlySet<string>) => Followed,
+): readonly KindStanding[] {
+  const standing = pool.standing(kind);
+
+  return standing === undefined
+    ? []
+    : [
+        {
+          collection: standing.collection,
+          pending: () => pool.standing(kind)?.pending,
+          query: (ids) => query(standing.collection, ids),
+        },
+      ];
+}
+
+function standingKinds(pool: EntityPool): readonly KindStanding[] {
+  return [
+    ...kindStanding(pool, INBOX_THREAD, threadsQuery),
+    ...kindStanding(pool, INBOX_ITEM, itemsQuery),
+  ];
+}
+
+function sameKinds(watched: readonly KindWatched[], standing: readonly KindStanding[]): boolean {
+  return (
+    watched.length === standing.length &&
+    watched.every((each, at) => standing[at]?.collection === each.standing.collection)
+  );
+}
+
 function watching(
-  collections: Collections,
+  parent: Scope.Scope,
+  standing: readonly KindStanding[],
   ids: ReadonlySet<string>,
   wake: () => void,
 ): Effect.Effect<Watched> {
   return Effect.gen(function* () {
-    const scope = yield* Scope.make();
+    const scope = yield* Scope.fork(parent);
 
-    const [threads, items] = yield* Scope.provide(scope)(
-      Effect.all([
-        followed(() => threadsQuery(collections.threads, ids), wake),
-        followed(() => itemsQuery(collections.items, ids), wake),
-      ]),
+    const kinds = yield* Scope.provide(scope)(
+      Effect.forEach(standing, (kind) =>
+        Effect.map(
+          followed(() => kind.query(ids), wake),
+          (query): KindWatched => ({
+            standing: kind,
+            rows: () => query.toArray.map((row) => rowOf<ItemTouched, object>(row)),
+          }),
+        ),
+      ),
     );
 
-    return {
-      ids,
-      scope,
-      threads: () => threads.toArray.map((row) => rowOf<PlacedInboxRow, object>(row)),
-      items: () => items.toArray.map((row) => rowOf<PlacedInboxItem, object>(row)),
-    };
+    return { ids, scope, kinds };
   });
 }
 
-function moved(pool: EntityPool, collections: Collections): boolean {
-  return (
-    pool.standing(MESSAGE)?.collection !== collections.messages ||
-    pool.standing(INBOX_THREAD)?.collection !== collections.threads ||
-    pool.standing(INBOX_ITEM)?.collection !== collections.items
-  );
+function itemRows(watched: Watched | undefined) {
+  const byItem = new Map<string, ItemTouched[]>();
+
+  for (const { standing, rows } of watched?.kinds ?? []) {
+    const pending = standing.pending();
+    const held = new Map(rows().map((row) => [row.id, row]));
+
+    for (const [id, row] of pending ?? []) {
+      if (!watched?.ids.has(id)) continue;
+
+      if (row === ROW_GONE) held.delete(id);
+      else held.set(id, row);
+    }
+
+    for (const [id, row] of held) byItem.set(id, [...(byItem.get(id) ?? []), row]);
+  }
+
+  return byItem;
 }
 
-function landingOnce(dependencies: OutboxLandedDependencies): Effect.Effect<void> {
+function landingOnce(
+  dependencies: OutboxLandedDependencies,
+  left: Left,
+  told: () => void,
+): Effect.Effect<void> {
   const { pool, messages } = dependencies;
 
   return Effect.scoped(
     Effect.gen(function* () {
-      const collections: Collections = {
-        messages: yield* pool.collection(MESSAGE),
-        threads: yield* pool.collection(INBOX_THREAD),
-        items: yield* pool.collection(INBOX_ITEM),
-      };
-
+      const scope = yield* Effect.scope;
+      const collection = yield* pool.collection(MESSAGE);
       const wakes = yield* Queue.sliding<void>(1);
       const wake = () => Queue.offerUnsafe(wakes, undefined);
-      const locals = yield* followed(() => localsQuery(collections.messages), wake);
+      const locals = yield* followed(() => localsQuery(collection), wake);
       let watched: Watched | undefined;
 
-      yield* Effect.addFinalizer(() =>
-        watched === undefined ? Effect.void : Scope.close(watched.scope, Exit.void),
-      );
-      yield* Effect.acquireRelease(
-        Effect.sync(() => pool.watch(wake)),
-        (stop) => Effect.sync(stop),
-      );
+      for (const heard of [pool.watch, messages.heldMoved, ...dependencies.moved]) {
+        yield* Effect.acquireRelease(
+          Effect.sync(() => heard(wake)),
+          (stop) => Effect.sync(stop),
+        );
+      }
 
       const woken = Effect.andThen(
         Queue.take(wakes),
-        Effect.sync(() => !moved(pool, collections)),
+        Effect.sync(() => pool.standing(MESSAGE)?.collection === collection),
       );
 
       const pass = Effect.gen(function* () {
@@ -199,20 +268,38 @@ function landingOnce(dependencies: OutboxLandedDependencies): Effect.Effect<void
           : [];
 
         const ids = new Set(delivered.map(({ itemId }) => itemId));
+        const standing = standingKinds(pool);
 
-        if (watched === undefined || !sameIds(watched.ids, ids)) {
+        if (
+          watched === undefined ||
+          !sameIds(watched.ids, ids) ||
+          !sameKinds(watched.kinds, standing)
+        ) {
           const was = watched;
           watched = undefined;
 
           if (was !== undefined) yield* Scope.close(was.scope, Exit.void);
 
-          if (ids.size > 0) watched = yield* watching(collections, ids, wake);
+          if (ids.size > 0) watched = yield* watching(scope, standing, ids, wake);
         }
 
-        const gone =
-          watched === undefined
-            ? []
-            : landedIn(delivered, heldKeys(watched.threads(), watched.items()));
+        const byItem = itemRows(watched);
+        const answered = dependencies.answered();
+
+        const leaving = new Set(
+          delivered.flatMap((each) =>
+            landed(each, byItem.get(each.itemId) ?? [], answered) ? [each.id] : [],
+          ),
+        );
+
+        if (!sameIds(left.current, leaving)) {
+          left.current = leaving;
+          told();
+        }
+
+        const gone = delivered.flatMap(({ id, itemId, takenAt }) =>
+          !messages.itemHeld(itemId) && (takenAt === undefined || leaving.has(id)) ? [id] : [],
+        );
 
         if (gone.length > 0) {
           yield* messages.lay({
@@ -232,8 +319,37 @@ function landingOnce(dependencies: OutboxLandedDependencies): Effect.Effect<void
   );
 }
 
+export function inboxAnswers(): InboxAnswers {
+  const { heard, told } = heardSet();
+  let answeredFor: string | undefined;
+
+  return {
+    told: (userId, answered) => {
+      const was = answeredFor;
+
+      if (answered) answeredFor = userId;
+      else if (answeredFor === userId) answeredFor = undefined;
+
+      if (was !== answeredFor) told();
+    },
+    answered: (userId) => userId !== undefined && answeredFor === userId,
+    heard,
+  };
+}
+
 export function outboxLanded(
   dependencies: OutboxLandedDependencies,
-): Effect.Effect<void, never, Scope.Scope> {
-  return Effect.asVoid(Effect.forkScoped(Effect.forever(landingOnce(dependencies))));
+): Effect.Effect<OutboxShown, never, Scope.Scope> {
+  return Effect.gen(function* () {
+    const { heard, told } = heardSet();
+    const left: Left = { current: new Set() };
+
+    yield* Effect.forkScoped(Effect.forever(landingOnce(dependencies, left, told)));
+
+    return {
+      shown: (rows) =>
+        left.current.size === 0 ? rows : rows.filter(({ id }) => !left.current.has(id)),
+      heard,
+    };
+  });
 }

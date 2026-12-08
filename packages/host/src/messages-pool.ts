@@ -89,6 +89,7 @@ export type PooledMessage = MessageRow & {
   readonly topLevel: boolean;
   readonly refused?: MessageRefusal | undefined;
   readonly delivered?: true | undefined;
+  readonly takenAt?: number | undefined;
   readonly startedFrom?: StartedFrom | undefined;
 };
 
@@ -102,11 +103,13 @@ const MESSAGE_FIELDS = fieldKind<PooledMessage>((message) => message.id);
 
 function sentOver(sent: PooledMessage, row: PooledMessage | undefined) {
   if (row === undefined) return sent;
-  const delivered = row.seq === UNSEQUENCED ? sent.delivered : row.delivered;
+  const local = row.seq === UNSEQUENCED;
+  const delivered = local ? sent.delivered : row.delivered;
+  const takenAt = local ? sent.takenAt : row.takenAt;
 
-  return row.refused === sent.refused && row.delivered === delivered
+  return row.refused === sent.refused && row.delivered === delivered && row.takenAt === takenAt
     ? undefined
-    : { ...row, refused: sent.refused, delivered };
+    : { ...row, refused: sent.refused, delivered, takenAt };
 }
 
 export const MESSAGE: RowKind<PooledMessage, MessageChange> = {
@@ -184,6 +187,8 @@ export interface MessagesPool {
   readonly kept: (ids: readonly string[]) => Effect.Effect<ReadonlySet<string>>;
   readonly stood: Effect.Effect<void>;
   readonly forget: Effect.Effect<void>;
+  readonly itemHeld: (itemId: string) => boolean;
+  readonly heldMoved: (heard: () => void) => () => void;
 }
 
 interface ByHome {
@@ -1625,7 +1630,13 @@ export function messagesPool(
     );
 
     const holds = byHome();
+    const holdsHeard = new Set<() => void>();
     const heldHome = (key: ThreadKey) => () => countOf(holds, key) > 0;
+
+    const holdsMoved = () => {
+      for (const heard of holdsHeard) heard();
+    };
+
     const spared = dependencies.spared ?? (() => Effect.succeed(NONE_SPARED));
 
     const cappedUnheld = (stood: Stood, key: ThreadKey) =>
@@ -1633,13 +1644,17 @@ export function messagesPool(
 
     const holding = (key: ThreadKey) =>
       Effect.acquireRelease(
-        Effect.sync(() => counted(holds, key, 1)),
-        () =>
-          counted(holds, key, -1) > 0
-            ? Effect.void
-            : Effect.flatMap(standing, (held) =>
-                countOf(held.owed, key) > 0 ? cappedUnheld(held, key) : Effect.void,
-              ),
+        Effect.sync(() => {
+          if (counted(holds, key, 1) === 1) holdsMoved();
+        }),
+        () => {
+          if (counted(holds, key, -1) > 0) return Effect.void;
+          holdsMoved();
+
+          return Effect.flatMap(standing, (held) =>
+            countOf(held.owed, key) > 0 ? cappedUnheld(held, key) : Effect.void,
+          );
+        },
       );
 
     const attempt = (key: ThreadKey) =>
@@ -1964,6 +1979,14 @@ export function messagesPool(
       kept,
       stood: Effect.asVoid(standing),
       forget,
+      itemHeld: (itemId) => holds.items.has(itemId),
+      heldMoved: (heard) => {
+        holdsHeard.add(heard);
+
+        return () => {
+          holdsHeard.delete(heard);
+        };
+      },
     };
   });
 }

@@ -470,6 +470,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   pool: EntityPool;
   messagesOn?: () => boolean;
   messagesStood?: Effect.Effect<void>;
+  inboxAnswered?: (userId: string, answered: boolean) => void;
   turns?: TurnsPool;
   agentListed?: (
     agentId: string,
@@ -901,6 +902,14 @@ export function composeAgents(
     const followItems = (userId: string) =>
       Effect.scoped(Effect.andThen(older.stand, followAccount(userId)));
 
+    const toldAnswered = (userId: string, read: AppInboxRead) =>
+      Effect.sync(() =>
+        dependencies.inboxAnswered?.(
+          userId,
+          read.rows !== undefined && read.kept !== true && read.failed !== true,
+        ),
+      );
+
     const followAccount = (userId: string) =>
       followAccountItems(
         {
@@ -933,7 +942,7 @@ export function composeAgents(
             : { tasksListed: dependencies.tasksListed }),
         },
         userId,
-        tellItems,
+        (read) => Effect.andThen(tellItems(read), toldAnswered(userId, read)),
       );
 
     const preferences = yield* heldAccountPreferences({
