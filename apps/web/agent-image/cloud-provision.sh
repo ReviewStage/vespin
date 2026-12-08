@@ -11,6 +11,17 @@ readonly GH_STACK_VERSION=v0.2.1
 readonly GH_STACK_SHA256=ffe9d48b6342faffc3b0cb420202ff1df32e24faf32693debd7423274bbdf859
 readonly NODE_VERSION=v24.23.0
 readonly PNPM_VERSION=11.29.0
+readonly DOCKER_APT_KEY_SHA256=1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570
+
+readonly REQUIRED_PACKAGES=(
+  python3 python3-pip python-is-python3 tmux gh
+  curl jq ripgrep unzip zstd procps bind9-dnsutils ffmpeg
+  poppler-utils libheif-examples
+  xdotool openbox x11-utils wmctrl xclip dbus-daemon dbus-x11
+)
+readonly OPTIONAL_PACKAGES=(libheif-plugin-libde265)
+readonly GTK_PACKAGES=(libgtk-3-0t64 libgtk-3-0)
+readonly DOCKER_CE_PACKAGES=(docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)
 
 readonly DEFAULT_USER=ubuntu
 readonly DEFAULT_HOME=/vercel
@@ -55,6 +66,36 @@ hold_service_starts() {
   printf '#!/bin/sh\nexit 101\n' > "$SERVICE_START_POLICY"
   chmod 0755 "$SERVICE_START_POLICY"
   trap 'rm -f "$SERVICE_START_POLICY"' EXIT
+}
+
+provision_hostname() {
+  local name
+  name="$(uname -n)"
+  if ! grep -Eq "[[:space:]]${name}([[:space:]]|\$)" /etc/hosts; then
+    printf '127.0.1.1 %s\n' "$name" >> /etc/hosts
+  fi
+}
+
+apt_locatable() {
+  local policy
+  policy="$(apt-cache policy "$1" 2> /dev/null)"
+  grep -Eq '^[[:space:]]+Candidate: [^(]' <<< "$policy"
+}
+
+apt_candidate_major() {
+  apt-cache policy "$1" 2> /dev/null | sed -nE 's/^[[:space:]]+Candidate: ([0-9]+:)?([0-9]+).*/\2/p'
+}
+
+apt_first_locatable() {
+  local package
+  for package in "$@"; do
+    if apt_locatable "$package"; then
+      echo "$package"
+      return
+    fi
+  done
+  echo "provision.sh: apt can locate none of: $*" >&2
+  return 1
 }
 
 apt_install() {
@@ -112,10 +153,16 @@ provision_base() {
 }
 
 provision_packages() {
-  apt_install \
-    python3 python3-pip python-is-python3 tmux gh \
-    curl jq ripgrep unzip zstd procps bind9-dnsutils ffmpeg \
-    poppler-utils libheif-examples libheif-plugin-libde265
+  apt-get update
+  local optional=() package
+  for package in "${OPTIONAL_PACKAGES[@]}"; do
+    if apt_locatable "$package"; then
+      optional+=("$package")
+    else
+      echo "provision.sh: optional package $package is not in this machine's apt sources, skipped"
+    fi
+  done
+  apt_install "${REQUIRED_PACKAGES[@]}" "${optional[@]}"
   install -m 0644 "$SOURCE/tmux.conf" /etc/tmux.conf
   provision_docker
 }
@@ -132,19 +179,45 @@ provision_docker_ce_plugins() {
   if [ "${#missing[@]}" -gt 0 ]; then apt_install "${missing[@]}"; fi
 }
 
+distribution_compose() {
+  if apt_locatable docker-compose-v2; then
+    echo docker-compose-v2
+  elif [ "$(apt_candidate_major docker-compose)" -ge 2 ] 2> /dev/null; then
+    echo docker-compose
+  fi
+}
+
 provision_distribution_docker() {
-  local compose=docker-compose-v2
-  apt-get update
-  if ! apt-cache show "$compose" > /dev/null 2>&1; then compose=docker-compose; fi
+  local compose
+  compose="$(distribution_compose)"
   apt_install docker.io "$compose" docker-buildx
   if [ ! -x /usr/bin/docker ]; then apt_install docker-cli; fi
+}
+
+provision_docker_repository() {
+  local id codename
+  id="$(. /etc/os-release && echo "$ID")"
+  codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
+  install -d -m 0755 /etc/apt/keyrings
+  curl --fail --silent --show-error --location --output /etc/apt/keyrings/docker.asc \
+    "https://download.docker.com/linux/${id}/gpg"
+  echo "${DOCKER_APT_KEY_SHA256}  /etc/apt/keyrings/docker.asc" | sha256sum --check --status
+  chmod 0644 /etc/apt/keyrings/docker.asc
+  printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/%s %s stable\n' \
+    "$(dpkg --print-architecture)" "$id" "$codename" > /etc/apt/sources.list.d/docker.list
+  apt_install "${DOCKER_CE_PACKAGES[@]}"
 }
 
 provision_docker() {
   if package_installed docker-ce || package_installed containerd.io; then
     provision_docker_ce_plugins
   else
-    provision_distribution_docker
+    apt-get update
+    if apt_locatable docker-buildx && [ -n "$(distribution_compose)" ]; then
+      provision_distribution_docker
+    else
+      provision_docker_repository
+    fi
   fi
   /usr/bin/docker buildx version > /dev/null
   /usr/bin/docker compose version > /dev/null
@@ -157,7 +230,10 @@ provision_docker() {
 provision_playwright() {
   npm install --global --prefix /usr/local --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
   PLAYWRIGHT_BROWSERS_PATH=0 playwright install --with-deps chromium
-  apt_install libgtk-3-0t64 xdotool openbox x11-utils wmctrl xclip dbus-daemon dbus-x11
+  apt-get update
+  local gtk
+  gtk="$(apt_first_locatable "${GTK_PACKAGES[@]}")"
+  apt_install "$gtk"
   chmod -R a+rX "$PLAYWRIGHT_BROWSERS"
   ls -d "$PLAYWRIGHT_BROWSERS"/chromium-*
   npm cache clean --force
@@ -260,6 +336,7 @@ provision_workspace() {
 }
 
 hold_service_starts
+step provision_hostname
 step provision_base
 step provision_packages
 step provision_playwright
