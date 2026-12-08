@@ -49,6 +49,7 @@ const closeOpenItems = SqlSchema.findAll({
           closedBy: null,
           settledAt: now,
           openAskMessageId: null,
+          touched: sql`${inboxItem.touched} + 1`,
         })
         .where(
           and(
