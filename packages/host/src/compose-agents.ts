@@ -664,7 +664,7 @@ export function composeAgents(
               const borrowed = turns?.borrowed(key) ?? Option.none();
 
               return turns !== undefined && Option.isSome(borrowed)
-                ? followKeptTranscript(borrowed.value, turns.kept(key.agentId), held)
+                ? followKeptTranscript(borrowed.value, turns.kept(key), held)
                 : besidePlatform(
                     followTranscript(
                       transcripts,

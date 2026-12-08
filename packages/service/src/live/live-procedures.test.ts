@@ -30,6 +30,7 @@ import {
   pollHostPairing,
 } from "@repo/database/models/host-pairing-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
+import { childConversationId } from "@repo/database/models/ids";
 import {
   type InstalledSkillOwner,
   installSkill,
@@ -71,7 +72,7 @@ import {
 import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { accountViewChoice } from "@repo/database/schemas";
-import { agentTable } from "@repo/database/schemas/agent";
+import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
 import { agentBrowserTab } from "@repo/database/schemas/agent-browser-tab";
 import { attachment } from "@repo/database/schemas/attachment";
 import { member, user } from "@repo/database/schemas/auth";
@@ -81,11 +82,12 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { repositoryPin } from "@repo/database/schemas/repository-pin";
-import { turns } from "@repo/database/schemas/storage";
+import { conversations, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { taskBlock } from "@repo/database/schemas/task-block";
 import { taskSection } from "@repo/database/schemas/task-section";
 import {
+  CONVERSATION_KIND,
   CONVERSATION_RUNTIME,
   INBOX_ATTACHMENT_KIND,
   SLACK_THREAD_ORIGIN,
@@ -1191,7 +1193,7 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
   );
 
   it.effect(
-    "an agent's own transcript is answered with the agent's head beside its rows where the reader asks for it, and a worker's with none",
+    "an agent's own transcript and a worker's are each answered with their own head beside their rows where the reader asks for it, a worker not yet delegated as starting",
     () =>
       Effect.gen(function* () {
         const owner = yield* openUser;
@@ -1220,17 +1222,71 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
 
         const asked = { bearer: owner, agentId: agent.id, head: TRANSCRIPT_HEAD.ASKED };
         const own = yield* headOf(askTranscript(asked));
-        const worker = askTranscript({ ...asked, call: "call-7" });
         const unasked = askTranscript({ bearer: owner, agentId: agent.id });
+        const delegated = childConversationId(agent.conversationId, "call-8");
+        const db = yield* Database;
+
+        yield* db.insert(conversations).values({
+          id: delegated,
+          userId: owner,
+          kind: CONVERSATION_KIND.CHILD,
+          parentConversationId: agent.conversationId,
+          title: "Run the tests",
+        });
+        yield* db
+          .insert(agentDelegationTable)
+          .values({ childConversationId: delegated, callId: "call-8", model: "m", effort: "high" });
+
+        const undelegated = yield* headOf(askTranscript({ ...asked, call: "call-7" }));
+        const worker = yield* headOf(askTranscript({ ...asked, call: "call-8" }));
 
         assert.equal(own?.title, "Invite flow");
         assert.equal(own?.payer, AGENT_PAYER.API_KEY);
         assert.equal(own?.status, AGENT_STATUS.STARTING);
         assert.ok((own?.wakeIn ?? 0) > 0);
-        assert.equal(yield* headOf(worker), undefined);
+        assert.equal(undelegated?.status, AGENT_STATUS.STARTING);
+        assert.equal(undelegated?.title, null);
+        assert.ok((undelegated?.wakeIn ?? 0) > 0);
+        assert.equal(worker?.title, "Run the tests");
+        assert.equal(worker?.payer, undefined);
         assert.equal(yield* headOf(unasked), undefined);
+
+        const blank = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: null,
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const idle = Option.getOrThrow(blank).agent;
+        const idleWorker = askTranscript({ ...asked, agentId: idle.id, call: "call-7" });
+        assert.equal(yield* headOf(idleWorker), undefined);
       }),
   );
+
+  const delegatedAt = (agent: { readonly conversationId: string; readonly userId: string }) =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const now = yield* Clock.currentTimeMillis;
+      const id = childConversationId(agent.conversationId, "call-8");
+
+      return yield* Effect.andThen(
+        db.insert(conversations).values({
+          id,
+          userId: agent.userId,
+          kind: CONVERSATION_KIND.CHILD,
+          parentConversationId: agent.conversationId,
+          createdAt: new Date(now),
+        }),
+        db
+          .insert(agentDelegationTable)
+          .values({ childConversationId: id, callId: "call-8", model: "m", effort: "high" }),
+      );
+    });
 
   const HEAD_MOVES = [
     {
@@ -1250,11 +1306,23 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
       seen: (head?: TranscriptHead) => head?.status,
       expected: AGENT_STATUS.FAILED,
     },
+    {
+      moves: "a delegated worker's starting grace runs out with no turn begun",
+      call: "call-8",
+      before: (agent: { readonly conversationId: string; readonly userId: string }) =>
+        Effect.andThen(
+          delegatedAt(agent),
+          TestClock.adjust(Duration.millis(STARTING_GRACE_MILLIS - 10_000)),
+        ),
+      after: () => Effect.void,
+      seen: (head?: TranscriptHead) => head?.status,
+      expected: AGENT_STATUS.FAILED,
+    },
   ] as const;
 
   it.effect.each(HEAD_MOVES)(
     "a held poll of an agent's transcript answers once $moves, though none of its rows moved",
-    ({ before, after: moved, seen, expected }) =>
+    (row) =>
       Effect.gen(function* () {
         const owner = yield* openUser;
         const task = yield* startTask(owner, { name: "Teammate invitations" });
@@ -1272,8 +1340,16 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         });
 
         const { agent } = Option.getOrThrow(started);
-        yield* before();
-        const asked = { bearer: owner, agentId: agent.id, head: TRANSCRIPT_HEAD.ASKED, poll: true };
+        const { after: moved, seen, expected } = row;
+        yield* row.before(agent);
+
+        const asked = {
+          bearer: owner,
+          agentId: agent.id,
+          head: TRANSCRIPT_HEAD.ASKED,
+          poll: true,
+          ...("call" in row ? { call: row.call } : undefined),
+        };
 
         const read = (polled: ReturnType<typeof askTranscript>) =>
           Effect.map(polled, ({ body }) =>

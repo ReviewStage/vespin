@@ -1,5 +1,6 @@
 import type { Task } from "@repo/features/task-wire";
 import { Schema } from "effect";
+import { OWN_TRANSCRIPT } from "./app-state.js";
 import type { CommentThreadRow } from "./description-comment-reads.js";
 import type { DescriptionDraft } from "./description-drafts.js";
 import type { PlacedInboxRow } from "./inbox-collections.js";
@@ -86,12 +87,6 @@ const descriptionDraftKey = Schema.Struct({
   value: Schema.NonEmptyString,
 });
 
-const turnKey = Schema.Struct({
-  kind: Schema.Literal(POOL_KIND.TURN),
-  index: Schema.Literal(POOL_INDEX.AGENT),
-  value: Schema.NonEmptyString,
-});
-
 const managerThreadKey = Schema.Struct({
   kind: Schema.Literal(POOL_KIND.MANAGER_THREAD),
   index: Schema.Literal(POOL_INDEX.WHOLE),
@@ -127,7 +122,6 @@ const poolRowsKeySchema = Schema.Union([
   inboxMessageKey,
   messageKey,
   descriptionDraftKey,
-  turnKey,
   managerThreadKey,
   managerPinKey,
   transcriptHeadKey,
@@ -146,7 +140,6 @@ export const poolRowsFollowSchema = Schema.Union([
   inboxMessageKey,
   Schema.Struct({ ...messageKey.fields, shows: Schema.optional(shownSchema) }),
   descriptionDraftKey,
-  Schema.Struct({ ...turnKey.fields, shows: Schema.optional(shownSchema) }),
   Schema.Struct({ ...managerThreadKey.fields, shows: Schema.optional(shownSchema) }),
   Schema.Struct({ ...managerPinKey.fields, shows: Schema.optional(shownSchema) }),
   transcriptHeadKey,
@@ -156,7 +149,7 @@ export const poolRowsFollowSchema = Schema.Union([
 
 export type PoolRowsFollow = typeof poolRowsFollowSchema.Type;
 
-export const poolRowsOlderSchema = Schema.Union([messageKey, turnKey, managerThreadKey]);
+export const poolRowsOlderSchema = Schema.Union([messageKey, managerThreadKey]);
 
 export const poolThreadKeySchema = Schema.Struct({
   agentId: Schema.NonEmptyString,
@@ -164,6 +157,22 @@ export const poolThreadKeySchema = Schema.Struct({
 });
 
 export type PoolThreadKey = typeof poolThreadKeySchema.Type;
+
+export const poolTurnsKeySchema = Schema.Struct({
+  agentId: Schema.NonEmptyString,
+  call: Schema.optionalKey(
+    Schema.NonEmptyString.check(Schema.makeFilter((call) => call !== OWN_TRANSCRIPT)),
+  ),
+});
+
+export type PoolTurnsKey = typeof poolTurnsKeySchema.Type;
+
+export const poolTurnsFollowSchema = Schema.Struct({
+  ...poolTurnsKeySchema.fields,
+  shows: Schema.optional(shownSchema),
+});
+
+export type PoolTurnsFollow = typeof poolTurnsFollowSchema.Type;
 
 export type PoolRowsOlder = typeof poolRowsOlderSchema.Type;
 
