@@ -122,7 +122,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { type IntegrationToolsReads, useIntegrationTools } from "../integration-tools.js";
-import { inboxItemsQuery, inboxItemsRetryMutation, pagesQuery, useHeld } from "../live-reads.js";
+import { inboxItemsRetryMutation, pagesQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
@@ -153,6 +153,7 @@ import { PageCard } from "./page-card.js";
 import { PullRequestMark } from "./pull-request-mark.js";
 import { skillOption } from "./skill-ref.js";
 import { TaskKey } from "./task-standing.js";
+import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 import { useKnownNames } from "./use-known-names.js";
 import { useServiceTaskSearch } from "./use-service-task-search.js";
 import { MachineGlyph, MachineOwnerFace, useWorkspaceMachines } from "./workspace-machines.js";
@@ -1062,10 +1063,10 @@ export function useMentionPicker({
     [open, taskId, tasksWorkspace, workspaceTasks, slug],
   );
 
-  const feedRead = useHeld(inboxItemsQuery());
+  const threadsAsked = open && tasksWorkspace !== undefined;
+  const feedRead = useInboxItems(INBOX_ITEMS_REACH.WHOLE, threadsAsked);
   const feed = { data: heldValue(feedRead) };
   const retryFeed = useMutation(inboxItemsRetryMutation());
-  const threadsAsked = open && tasksWorkspace !== undefined;
 
   const threadRowsOffered = useMemo(
     () =>
