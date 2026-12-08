@@ -945,7 +945,7 @@ importers:
         version: 5.4.1(rollup@4.62.4)
       '@tanstack/db':
         specifier: 'catalog:'
-        version: 1.0.0-rc.1.5(patch_hash=aedfc14cba2dc65a1d37d22cadf0cf3e6c487dd23050853daeda2e8677d40c3f)(typescript@7.0.2)
+        version: 1.0.0-rc.1.5(patch_hash=9d292c9f2e0b7cefedb905390cb24478078810123ac09216f1a2fa0bd7297e53)(typescript@7.0.2)
       '@types/jsdom':
         specifier: ^30.0.0
         version: 30.0.0
