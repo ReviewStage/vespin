@@ -8,6 +8,7 @@ import {
   workspaceDriveFailures,
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
+import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import {
   forgetWorkspaceSeed,
   type WorkspaceSeed,
@@ -21,7 +22,7 @@ import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { AgentImage } from "./coder-host/agent-image.js";
-import { sandboxHome } from "./sandbox-home.js";
+import { offeredVcpus, sandboxHome } from "./sandbox-home.js";
 
 const WORKSPACE_DRIVE = {
   BUILDER_PREFIX: "agent-workspace-seed-",
@@ -88,12 +89,26 @@ function ageOf(seed: WorkspaceSeed, now: number): Duration.Duration {
   return Duration.millis(now - seed.builtAt.getTime());
 }
 
+export const workspaceSeedVcpus = (workspaceId: string) =>
+  Effect.gen(function* () {
+    const unchosen = offeredVcpus((yield* Sandbox).defaultVcpus);
+
+    return yield* readWorkspaceSandboxVcpus(workspaceId, unchosen).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(`a workspace's sandbox size was not read: ${failure._tag}`),
+          unchosen,
+        ),
+      ),
+    );
+  });
+
 export const seedStanding = (workspaceId: string) =>
   Effect.gen(function* () {
     const stored = yield* workspaceSeedOf(workspaceId, yield* sandboxHome);
 
     if (Option.isNone(stored)) return NO_SEED;
-    const base = yield* (yield* AgentImage).base((yield* Sandbox).defaultVcpus);
+    const base = yield* (yield* AgentImage).base(yield* workspaceSeedVcpus(workspaceId));
     const age = ageOf(stored.value, yield* Clock.currentTimeMillis);
 
     if (
