@@ -5,6 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { panelBuild } from "./scripts/panel-build";
+import { panelPreload } from "./scripts/panel-preload";
 import { siteMarkdown } from "./scripts/site-markdown";
 import { skewProtection } from "./scripts/skew-protection";
 import { vendorChunks } from "./scripts/vendor-chunks";
@@ -46,6 +47,7 @@ export default defineConfig({
     siteMarkdown(),
     pageInMacAppAtCleanPath(),
     vendorChunks(),
+    panelPreload(),
     skewProtection({
       deployment: SKEW_PROTECTED_DEPLOYMENT,
       commit: process.env.VERCEL_GIT_COMMIT_SHA,
