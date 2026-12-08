@@ -1,0 +1,118 @@
+  27.2 ms  PRAGMA auto_vacuum = INCREMENTAL
+   0.6 ms  PRAGMA journal_mode = WAL
+   0.3 ms  PRAGMA synchronous = NORMAL
+   1.5 ms   CREATE TABLE IF NOT EXISTS kind_opened ( name TEXT PRIMARY KEY, at INTEGER NOT NULL ) WITHOUT ROWID; 
+   1.7 ms  SELECT name FROM kind_opened ORDER BY at
+   1.2 ms  PRAGMA page_count
+   1.0 ms  PRAGMA freelist_count
+   0.3 ms  PRAGMA page_size
+--- store opened ---
+  12.1 ms   INSERT OR REPLACE INTO kind_opened (name, at) VALUES (?, (SELECT COALESCE(MAX(at), 0) + 1 FROM kind_opened)) 
+   4.5 ms  SELECT (SELECT COUNT(*) FROM sqlite_master WHERE (type = 'table' AND name IN ( 'cache_generation', 'cache_generation_sequence', 'cache_generation_claim', 'collection_regi
+   0.8 ms  BEGIN IMMEDIATE
+   1.2 ms  INSERT INTO cache_generation (logical_id, generation, physical_id, retired) SELECT ?, 0, ?, 0 WHERE NOT EXISTS ( SELECT 1 FROM cache_generation WHERE logical_id = ? )
+   0.7 ms  SELECT physical_id FROM cache_generation WHERE logical_id = ? AND retired = 0
+   5.4 ms  INSERT INTO cache_generation_claim (claim_id, logical_id, physical_id, expires_at_ms) VALUES (?, ?, ?, ?)
+   0.8 ms  DELETE FROM cache_generation_claim WHERE expires_at_ms <= ?
+   0.5 ms  SELECT generation.physical_id, registry.table_name, registry.tombstone_table_name FROM cache_generation AS generation LEFT JOIN collection_registry AS registry ON registr
+   5.7 ms  COMMIT
+   2.3 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   5.7 ms  SELECT table_name, tombstone_table_name, schema_version, (SELECT COUNT(*) FROM sqlite_master WHERE (type = 'table' AND name IN (table_name, tombstone_table_name)) OR (typ
+   1.2 ms  SELECT physical_id FROM cache_generation WHERE physical_id = ?
+   0.9 ms  BEGIN IMMEDIATE
+   0.5 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   0.3 ms  SELECT schema_version FROM collection_registry WHERE collection_id = ? LIMIT 1
+   0.9 ms  SELECT latest_row_version, key_set_evidence_available, key_set_evidence_incompatible AS key_set_incompatible, source_progress_incompatible FROM collection_version WHERE c
+   2.0 ms  SELECT key, value FROM collection_metadata WHERE collection_id = ?
+   1.2 ms  SELECT latest_term FROM leader_term WHERE collection_id = ? LIMIT 1
+   1.9 ms  SELECT MAX(seq) AS max_seq FROM applied_tx WHERE collection_id = ? AND term = ( SELECT latest_term FROM leader_term WHERE collection_id = ? LIMIT 1 )
+   0.7 ms  SELECT reset_epoch FROM collection_reset_epoch WHERE collection_id = ? LIMIT 1
+   0.2 ms  COMMIT
+  10.1 ms   INSERT OR REPLACE INTO kind_opened (name, at) VALUES (?, (SELECT COALESCE(MAX(at), 0) + 1 FROM kind_opened)) 
+   0.9 ms  BEGIN IMMEDIATE
+   0.5 ms  INSERT INTO cache_generation (logical_id, generation, physical_id, retired) SELECT ?, 0, ?, 0 WHERE NOT EXISTS ( SELECT 1 FROM cache_generation WHERE logical_id = ? )
+   0.3 ms  SELECT physical_id FROM cache_generation WHERE logical_id = ? AND retired = 0
+   4.3 ms  INSERT INTO cache_generation_claim (claim_id, logical_id, physical_id, expires_at_ms) VALUES (?, ?, ?, ?)
+   0.2 ms  DELETE FROM cache_generation_claim WHERE expires_at_ms <= ?
+   0.2 ms  SELECT generation.physical_id, registry.table_name, registry.tombstone_table_name FROM cache_generation AS generation LEFT JOIN collection_registry AS registry ON registr
+   4.9 ms  COMMIT
+   1.1 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   1.7 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   0.9 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   0.7 ms  BEGIN IMMEDIATE
+   0.3 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   0.2 ms  SELECT schema_version FROM collection_registry WHERE collection_id = ? LIMIT 1
+   1.0 ms  SELECT index_name, expression_sql, where_sql FROM persisted_index_registry WHERE collection_id = ? AND signature = ? LIMIT 1
+   4.2 ms  INSERT INTO persisted_index_registry ( collection_id, signature, index_name, expression_sql, where_sql, removed, created_at, updated_at, last_used_at ) VALUES (?, ?, ?, ?
+   0.2 ms  CREATE INDEX IF NOT EXISTS "idx_c_dqfltm4_3x_expression_path_updateda" ON "c_4ehioi_1i" ((CASE json_extract(value, '$.updatedAt.__tanstack_db_persisted_type__') WHEN 'big
+   4.3 ms  COMMIT
+   0.9 ms  BEGIN IMMEDIATE
+   0.4 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   0.2 ms  SELECT schema_version FROM collection_registry WHERE collection_id = ? LIMIT 1
+   0.4 ms  SELECT index_name, expression_sql, where_sql FROM persisted_index_registry WHERE collection_id = ? AND signature = ? LIMIT 1
+   2.7 ms  INSERT INTO persisted_index_registry ( collection_id, signature, index_name, expression_sql, where_sql, removed, created_at, updated_at, last_used_at ) VALUES (?, ?, ?, ?
+   0.2 ms  CREATE INDEX IF NOT EXISTS "idx_c_cbtoxnd_3w_expression_path_pinnedat" ON "c_4ehioi_1i" ((CASE json_extract(value, '$.pinnedAt.__tanstack_db_persisted_type__') WHEN 'bigi
+   4.2 ms  COMMIT
+   1.2 ms  SELECT table_name, tombstone_table_name, schema_version, (SELECT COUNT(*) FROM sqlite_master WHERE (type = 'table' AND name IN (table_name, tombstone_table_name)) OR (typ
+   0.9 ms  SELECT physical_id FROM cache_generation WHERE physical_id = ?
+   0.9 ms  BEGIN IMMEDIATE
+   0.4 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   0.2 ms  SELECT schema_version FROM collection_registry WHERE collection_id = ? LIMIT 1
+   0.2 ms  SELECT latest_row_version, key_set_evidence_available, key_set_evidence_incompatible AS key_set_incompatible, source_progress_incompatible FROM collection_version WHERE c
+   2.2 ms  SELECT key, value FROM collection_metadata WHERE collection_id = ?
+   0.3 ms  SELECT latest_term FROM leader_term WHERE collection_id = ? LIMIT 1
+   0.4 ms  SELECT MAX(seq) AS max_seq FROM applied_tx WHERE collection_id = ? AND term = ( SELECT latest_term FROM leader_term WHERE collection_id = ? LIMIT 1 )
+   0.2 ms  SELECT reset_epoch FROM collection_reset_epoch WHERE collection_id = ? LIMIT 1
+   1.2 ms  COMMIT
+   1.3 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   1.0 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   0.9 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   1.1 ms  BEGIN IMMEDIATE
+   0.3 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   0.3 ms  SELECT schema_version FROM collection_registry WHERE collection_id = ? LIMIT 1
+   0.2 ms  SELECT index_name, expression_sql, where_sql FROM persisted_index_registry WHERE collection_id = ? AND signature = ? LIMIT 1
+   3.0 ms  INSERT INTO persisted_index_registry ( collection_id, signature, index_name, expression_sql, where_sql, removed, created_at, updated_at, last_used_at ) VALUES (?, ?, ?, ?
+   0.3 ms  CREATE INDEX IF NOT EXISTS "idx_c_7j3qin_3u_expression_path_taskid_t" ON "c_dk6yez3_1i" ((CASE json_extract(value, '$.taskId.__tanstack_db_persisted_type__') WHEN 'bigint
+   4.2 ms  COMMIT
+   0.8 ms  BEGIN IMMEDIATE
+   0.3 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   0.2 ms  SELECT schema_version FROM collection_registry WHERE collection_id = ? LIMIT 1
+   0.2 ms  SELECT index_name, expression_sql, where_sql FROM persisted_index_registry WHERE collection_id = ? AND signature = ? LIMIT 1
+   2.8 ms  INSERT INTO persisted_index_registry ( collection_id, signature, index_name, expression_sql, where_sql, removed, created_at, updated_at, last_used_at ) VALUES (?, ?, ?, ?
+   0.2 ms  CREATE INDEX IF NOT EXISTS "idx_c_zosdvu_3x_expression_path_createda" ON "c_dk6yez3_1i" ((CASE json_extract(value, '$.createdAt.__tanstack_db_persisted_type__') WHEN 'big
+   4.2 ms  COMMIT
+   0.9 ms  BEGIN IMMEDIATE
+   0.3 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   0.2 ms  SELECT schema_version FROM collection_registry WHERE collection_id = ? LIMIT 1
+   0.3 ms  UPDATE persisted_index_registry SET last_used_at = CAST(strftime('%s', 'now') AS INTEGER), updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE collection_id = ? AND
+   0.3 ms  UPDATE persisted_index_registry SET last_used_at = CAST(strftime('%s', 'now') AS INTEGER), updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE collection_id = ? AND
+   5.1 ms  SELECT MAX(kind = 'integer' OR kind = 'real') AS numbers, MAX(kind = 'text') AS texts, MAX(kind = 'null') AS nulls, MAX(kind = 'blob') AS others, MAX(kind = 'text' AND fi
+   6.7 ms  SELECT key, value, metadata, row_version, (CASE json_extract(value, '$.updatedAt.__tanstack_db_persisted_type__') WHEN 'bigint' THEN CAST(json_extract(value, '$.updatedAt
+   0.4 ms  SELECT key, value, metadata, row_version FROM "c_4ehioi_1i" WHERE (CASE json_extract(value, '$.updatedAt.__tanstack_db_persisted_type__') WHEN 'bigint' THEN CAST(json_ext
+   0.3 ms  COMMIT
+   3.4 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   0.9 ms  BEGIN IMMEDIATE
+   0.2 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   0.2 ms  SELECT schema_version FROM collection_registry WHERE collection_id = ? LIMIT 1
+   0.3 ms  UPDATE persisted_index_registry SET last_used_at = CAST(strftime('%s', 'now') AS INTEGER), updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE collection_id = ? AND
+   0.2 ms  UPDATE persisted_index_registry SET last_used_at = CAST(strftime('%s', 'now') AS INTEGER), updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE collection_id = ? AND
+  30.8 ms  SELECT key, value, metadata, row_version FROM "c_4ehioi_1i" WHERE ((CASE json_extract(value, '$.pinnedAt.__tanstack_db_persisted_type__') WHEN 'bigint' THEN CAST(json_ext
+   0.4 ms  COMMIT
+   1.4 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   0.8 ms  BEGIN IMMEDIATE
+   0.4 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   0.2 ms  SELECT schema_version FROM collection_registry WHERE collection_id = ? LIMIT 1
+   0.3 ms  UPDATE persisted_index_registry SET last_used_at = CAST(strftime('%s', 'now') AS INTEGER), updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE collection_id = ? AND
+   0.3 ms  UPDATE persisted_index_registry SET last_used_at = CAST(strftime('%s', 'now') AS INTEGER), updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE collection_id = ? AND
+   0.6 ms  SELECT key, value, metadata, row_version FROM "c_4ehioi_1i" WHERE ((CASE json_extract(value, '$.updatedAt.__tanstack_db_persisted_type__') WHEN 'bigint' THEN CAST(json_ex
+   0.3 ms  COMMIT
+   2.6 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   1.1 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   1.0 ms  BEGIN IMMEDIATE
+   0.2 ms  SELECT claim.claim_id FROM cache_generation_claim AS claim JOIN cache_generation AS generation ON generation.physical_id = claim.physical_id WHERE claim.claim_id = ? AND 
+   0.2 ms  SELECT schema_version FROM collection_registry WHERE collection_id = ? LIMIT 1
+   0.3 ms  UPDATE persisted_index_registry SET last_used_at = CAST(strftime('%s', 'now') AS INTEGER), updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE collection_id = ? AND
+   0.3 ms  UPDATE persisted_index_registry SET last_used_at = CAST(strftime('%s', 'now') AS INTEGER), updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE collection_id = ? AND
+  25.5 ms  SELECT key, value, metadata, row_version FROM "c_dk6yez3_1i" WHERE ((CASE json_extract(value, '$.taskId.__tanstack_db_persisted_type__') WHEN 'bigint' THEN CAST(json_extr
+   2.6 ms  COMMIT
+--- list drawn ---
