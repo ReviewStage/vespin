@@ -1,22 +1,18 @@
-import {
-  DocumentOutline,
-  DocumentOutlineButton,
-  OUTLINE_LEVEL,
-  type OutlineHeading,
-  Text,
-} from "@repo/ui";
+import { DocumentOutline, DocumentOutlineButton, type OutlineHeading, Text } from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
 const HEADINGS: readonly OutlineHeading[] = [
-  { key: "context", words: "Context", level: OUTLINE_LEVEL.SECTION },
-  { key: "goal", words: "Goal", level: OUTLINE_LEVEL.SECTION },
-  { key: "approach", words: "Approach", level: OUTLINE_LEVEL.SECTION },
-  { key: "schema", words: "Invite rows in the memberships table", level: OUTLINE_LEVEL.SUB },
-  { key: "email", words: "The invite email", level: OUTLINE_LEVEL.SUB },
-  { key: "testing", words: "Testing", level: OUTLINE_LEVEL.SECTION },
-  { key: "questions", words: "Open questions", level: OUTLINE_LEVEL.SECTION },
+  { key: "context", words: "Context", level: 2 },
+  { key: "goal", words: "Goal", level: 2 },
+  { key: "approach", words: "Approach", level: 2 },
+  { key: "schema", words: "Invite rows in the memberships table", level: 3 },
+  { key: "token", words: "The token", level: 4 },
+  { key: "email", words: "The invite email", level: 3 },
+  { key: "later", words: "Later", level: 1 },
+  { key: "testing", words: "Testing", level: 2 },
+  { key: "questions", words: "Open questions", level: 2 },
 ];
 
 const LABEL = "Sections";
@@ -36,6 +32,7 @@ function DocumentOutlines(): React.JSX.Element {
             headings={HEADINGS}
             current={current}
             label={LABEL}
+            fold={{ defaultOpen: true }}
             onJump={setCurrent}
           />
           <Text>Jumped to {wordsOf(current)}</Text>

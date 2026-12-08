@@ -85,6 +85,7 @@ import {
 import { skillWord } from "@repo/features/skill-word";
 import { GOAL_LINE } from "@repo/features/slash-command";
 import { sentOf } from "@repo/features/suggestion-model";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { TOOL_BLOCK, TOOL_STATE } from "@repo/features/tool-call-block";
 import {
@@ -3343,6 +3344,7 @@ export function AgentTab(props: AgentTabProps): React.JSX.Element {
   const transcript = useAgentTranscript({
     transcript: useMemo(() => ({ kind: TRANSCRIPT_KIND.AGENT, agentId }), [agentId]),
     shown,
+    timesOpen: SURFACE_KIND.TRANSCRIPT,
   });
 
   const { messages, pageStatus, runStartedAt, subagentTitles } = transcript;

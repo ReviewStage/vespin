@@ -11,7 +11,7 @@ import { CHAT_THREAD_WORDS, type ManagerChatLine } from "@repo/features/manager-
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { SlackThreadMark, ThreadReplies, ThreadRule } from "@repo/ui";
+import { SlackThreadMark, STATUS_TONE, ThreadReplies, ThreadRule } from "@repo/ui";
 import type { ConversationPlace } from "@repo/ui/conversation";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { useQuery } from "@tanstack/react-query";
@@ -106,7 +106,7 @@ export function ThreadSummary({
   const mark = useThreadMark(agentId, messages);
   const { count, lastAt, repliers } = useThreadReplies(root, answered, fresh);
 
-  if (count === 0) return null;
+  if (count === 0 && mark?.tone !== STATUS_TONE.ATTENTION) return null;
 
   return (
     <ThreadReplies

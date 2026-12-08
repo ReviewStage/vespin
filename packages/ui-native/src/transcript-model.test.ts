@@ -1,5 +1,5 @@
 import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
-import { CHAT_STAMP_MARK, type ChatThreadAsk } from "@repo/features/manager-chat-ask";
+import { type ChatThreadAsk, SETTLED_SAID } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatLiveMessage,
@@ -293,7 +293,7 @@ describe("a member's picture in a Manager's chat", () => {
 });
 
 describe("a Manager's thread on an ask a member resolved", () => {
-  it("draws a resolve with no words as the member's own message stamped resolved, with no resolved line beside it", () => {
+  it("draws a resolve with no words as the member's own message saying it resolved, with no resolved line beside it", () => {
     const ask = said(300);
 
     const note = {
@@ -337,23 +337,54 @@ describe("a Manager's thread on an ask a member resolved", () => {
     expect(
       items?.flatMap((item): readonly object[] =>
         item.kind === TRANSCRIPT_ITEM.SAID
-          ? [{ words: item.words, answer: item.answer }]
+          ? [{ words: item.words, answer: item.answer, settled: item.settled }]
           : item.kind === TRANSCRIPT_ITEM.NOTICE
             ? [{ notice: item.notice }]
             : [],
       ),
     ).toEqual([
-      { words: "Step 300.", answer: undefined },
-      {
-        words: "",
-        answer: {
-          stamp: {
-            words: "Resolved without an answer",
-            ahead: false,
-            mark: CHAT_STAMP_MARK.RESOLVED,
-          },
-        },
-      },
+      { words: "Step 300.", answer: undefined, settled: undefined },
+      { words: "", answer: undefined, settled: SETTLED_SAID.RESOLVED },
     ]);
+  });
+
+  it("names a bare resolve whose closer is unknown as someone, not as no one", () => {
+    const ask = said(300);
+
+    const items = managerThreadItems(
+      managerChatView([ask], [], { running: undefined }),
+      ask.id,
+      [],
+      {
+        writing: false,
+        readerId: undefined,
+        toggles: { folds: new Map(), calls: new Set(), thoughts: new Map(), liveWork: false },
+        now: 500_000,
+        pullRequests: [],
+        asks: [
+          {
+            item: { id: "item-1", key: ask.id },
+            thread: [],
+            resolves: [
+              {
+                key: ask.id,
+                id: "0b0e0f0a-0000-4000-8000-000000000004",
+                closer: undefined,
+                note: undefined,
+                at: 301_000,
+              },
+            ],
+          },
+        ],
+      },
+    );
+
+    expect(
+      items?.flatMap((item): readonly object[] =>
+        item.kind === TRANSCRIPT_ITEM.SAID && item.settled !== undefined
+          ? [{ name: item.channel?.name, sender: item.sender }]
+          : [],
+      ),
+    ).toEqual([{ name: "Someone", sender: "Someone" }]);
   });
 });

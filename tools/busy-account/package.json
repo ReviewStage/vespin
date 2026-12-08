@@ -16,6 +16,7 @@
     "@repo/host": "workspace:*",
     "@repo/sync": "workspace:*",
     "@repo/wire": "workspace:*",
+    "@tanstack/db": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {

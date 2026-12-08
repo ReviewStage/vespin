@@ -194,6 +194,33 @@ export const MANAGER_CHAT_REACTION_FACES = {
 
 export const CHAT_REACTION_REFUSED_WORDS = "Could not react to the message.";
 
+export const CHAT_PIN_WORDS = {
+  PIN: "Pin message",
+  UNPIN: "Unpin message",
+  PINNED: "Pinned",
+  PIN_REFUSED: "Could not pin the message.",
+  UNPIN_REFUSED: "Could not unpin the message.",
+} as const;
+
+export const CHAT_PINS_TAB_WORDS = {
+  TAB: "Pinned",
+  EMPTY_TITLE: "No pinned messages",
+  EMPTY: "Pin a message from its menu to keep it here for everyone who opens this Manager.",
+  UNPIN: "Unpin thread",
+} as const;
+
+export function chatPinnedWords(message: {
+  readonly pinnedAt?: number | null | undefined;
+  readonly pinnedByName?: string | null | undefined;
+}): string | undefined {
+  if (message.pinnedAt === undefined || message.pinnedAt === null) return undefined;
+  const name = message.pinnedByName;
+
+  return name === null || name === undefined || name === ""
+    ? CHAT_PIN_WORDS.PINNED
+    : `Pinned by ${name}`;
+}
+
 export const CHAT_EDIT_WORDS = {
   EDITED: "(edited)",
   SAVE: "Save",

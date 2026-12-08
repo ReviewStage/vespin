@@ -26,7 +26,7 @@ import {
   TASK_BROWSER_TABS_READ,
 } from "@repo/features/browser-tabs-live";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
-import { sameFailureFacts } from "@repo/features/failure-facts";
+import { type FailureFacts, refusedFacts, sameFailureFacts } from "@repo/features/failure-facts";
 import {
   type GitHubRepositoriesAnswer,
   githubRepositoriesAnswerSchema,
@@ -48,6 +48,7 @@ import {
 import { pinStampsAfter } from "@repo/features/pin-order";
 import { markedAs, readMarkOf } from "@repo/features/read-mark";
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
+import { SYNC_FAMILY, type SyncSwitch } from "@repo/features/sync-families";
 import { revisionsOfLiveRows, TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import {
   PERSON_PAGE_READ,
@@ -99,6 +100,7 @@ import {
   type TasksChangeRelationAnswer,
   type TasksChangeRelationParams,
   type TasksCommentAnswer,
+  type TasksEditAnswer,
   type TasksFollowersAnswer,
   type TasksFollowParams,
   type TasksMarkReadParams,
@@ -153,6 +155,7 @@ import {
   Predicate,
   PubSub,
   Queue,
+  RcMap,
   Schema,
   Scope,
   Semaphore,
@@ -184,6 +187,7 @@ import {
   descriptionCommentReads,
 } from "./description-comment-reads.js";
 import { descriptionCommentWrites } from "./description-comment-writes.js";
+import { descriptionWrites } from "./description-writes.js";
 import { droppedRowsCount } from "./dropped-rows.js";
 import { lateService } from "./effect/kernel.js";
 import { fixtureNewestPage, fixturePage } from "./fixture-stage.js";
@@ -221,7 +225,9 @@ import {
 } from "./live-follow.js";
 import { pushLive } from "./live-push.js";
 import { pageVersionsKept } from "./page-versions-kept.js";
+import { pooledPages } from "./pages-kept.js";
 import { keptPersonPages, PersonPageKey } from "./person-page-reads.js";
+import { switchedKept } from "./pooled-kept.js";
 import {
   type ListDrawing,
   type PullRequestListing,
@@ -241,6 +247,7 @@ import { PLAN, type TaskListCollections, taskListCollections } from "./task-list
 import { followTaskList } from "./task-list-follow.js";
 import { type TaskListDrawn, type TaskListMoved, taskListMoved } from "./task-list-moved.js";
 import type { PlanRow } from "./task-list-rows.js";
+import { TASK_RECORD } from "./task-record-kept.js";
 import type { WindowFocus } from "./window-focus.js";
 import { followSidebarRows } from "./workspaces-follow.js";
 
@@ -382,10 +389,27 @@ const OPENED_EARLIER: StartOpened = { asked: -1, drawn: true, before: undefined 
 interface LiveUnsealed {
   readonly failure: string;
   readonly gone: boolean;
+  readonly cause?: FailureFacts;
 }
 
-function unsealed(sealed: unknown): sealed is { readonly failure: string } {
+function unsealed(
+  sealed: unknown,
+): sealed is { readonly failure: string; readonly cause?: FailureFacts } {
   return Predicate.isObjectOrArray(sealed) && "failure" in sealed;
+}
+
+function liveUnsealed(sealed: {
+  readonly failure: string;
+  readonly cause?: FailureFacts;
+}): LiveUnsealed {
+  const gone =
+    sealed.failure === TASK_CALL_FAILURE.NOT_FOUND || sealed.failure === LIVE_SIGNED_OUT.failure;
+
+  return {
+    failure: sealed.failure,
+    gone,
+    ...(sealed.cause === undefined ? undefined : { cause: sealed.cause }),
+  };
 }
 
 export type TasksClient = Pick<
@@ -450,6 +474,7 @@ export interface TasksDependencies {
   recordProductEvent: RecordProductEvent;
   held?: HeldKeptStore | undefined;
   keptPageVersions?: HeldKeptStore | undefined;
+  syncs?: (family: SyncSwitch) => boolean;
 }
 
 const TASK_LIST_ROW_KIND = {
@@ -754,14 +779,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     Effect.map(
       served(client.liveRead(read, params, poll ? { after } : undefined)),
       (sealed): LiveReadAnswer<Read> | LiveUnsealed =>
-        unsealed(sealed)
-          ? {
-              failure: sealed.failure,
-              gone:
-                sealed.failure === TASK_CALL_FAILURE.NOT_FOUND ||
-                sealed.failure === LIVE_SIGNED_OUT.failure,
-            }
-          : sealed,
+        unsealed(sealed) ? liveUnsealed(sealed) : sealed,
     );
 
   const idleView = (): ListedTasksView => ({ ...IDLE_TASKS_VIEW, ...NO_TASK_LIST });
@@ -989,14 +1007,14 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     const seal = (poll: boolean, after?: string) =>
       gate() && userId !== undefined
         ? sealedLive(TASK_HISTORY_READ, { id: taskId, userId }, poll, after)
-        : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true });
+        : Effect.succeed<LiveUnsealed>({ ...LIVE_SIGNED_OUT, gone: true });
 
     const attempt = Effect.gen(function* () {
       const first = yield* firstRead(seal(false));
 
       if ("failure" in first && first.failure === TASK_CALL_FAILURE.NOT_FOUND) {
         historiesAnswered.delete(taskId);
-        answers.refused();
+        answers.refused(refusedFacts(first.failure, first.cause));
 
         if (keptVersions !== undefined) yield* keptVersions.forget(taskId);
 
@@ -1004,7 +1022,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       }
 
       if ("failure" in first) {
-        answers.unanswered();
+        answers.unanswered(first.cause);
 
         return first.gone !== true;
       }
@@ -1129,14 +1147,21 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             )
           : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
       decode: (rows) => Option.map(decodePages(rows), pagesOfLiveRows),
-      publish: (pages) =>
+      publish: (pages, cause) =>
         Effect.sync(() => {
           if (pages !== undefined) return answers.answered(pages);
 
-          return refused ? answers.refused() : answers.unanswered();
+          return refused
+            ? answers.refused(refusedFacts(TASK_CALL_FAILURE.NOT_FOUND, cause))
+            : answers.unanswered(cause);
         }),
     });
   }
+
+  const syncsTasks = () => dependencies.syncs?.(SYNC_FAMILY.TASKS.switch) === true;
+
+  const legacyPages: HeldKeeping<PageOwnerKey, readonly PageLine[]> =
+    dependencies.held === undefined ? NOT_STORED : keptPages(dependencies.held);
 
   const heldPageReads = yield* heldSlice<typeof LIVE_READ.PAGES, PageOwnerKey>({
     empty: NO_PAGES,
@@ -1144,7 +1169,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     gate,
     follow: followPages,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PAGES_FOLLOW),
-    kept: dependencies.held === undefined ? NOT_STORED : keptPages(dependencies.held),
+    kept: switchedKept(syncsTasks, yield* pooledPages(dependencies.pool, legacyPages), legacyPages),
   });
 
   const heldBrowserTabs = yield* heldSlice<typeof LIVE_READ.BROWSER_TABS, BrowserTabsOwnerKey>({
@@ -1174,6 +1199,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     gate,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_COMMENTS_FOLLOW),
     held: dependencies.held,
+    synced: { on: syncsTasks },
   });
 
   const commentWrites = descriptionCommentWrites({
@@ -1198,6 +1224,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     listed: asListed,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_HELD_FOLLOW),
     held: dependencies.held,
+    synced: {
+      pool: dependencies.pool,
+      on: syncsTasks,
+    },
     gone: (taskId) =>
       Effect.all(
         [
@@ -1212,6 +1242,100 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   });
 
   const editWaits = yield* FiberMap.make<string>();
+
+  const laidBodies = new Map<string, string>();
+
+  function bodyLaid(taskId: string, body: string): void {
+    documents.written(taskId, (held) =>
+      held === undefined || held.description.body === body
+        ? held
+        : { ...held, description: { ...held.description, body } },
+    );
+  }
+
+  function drawPending(taskId: string): void {
+    const pending = dependencies.pool.standing(TASK_RECORD)?.pending.get(taskId);
+
+    if (pending === undefined || pending === ROW_GONE) return;
+    laidBodies.set(taskId, pending.description.body);
+    bodyLaid(taskId, pending.description.body);
+  }
+
+  function takenBackTo(taskId: string, answer: TasksEditAnswer): string | undefined {
+    const laid = laidBodies.get(taskId);
+    laidBodies.delete(taskId);
+
+    if ("saved" in answer) return undefined;
+
+    if ("conflict" in answer) return answer.conflict.current;
+    const base = dependencies.pool.row(TASK_RECORD, taskId);
+
+    return documents.heldTask(taskId)?.description.body === laid
+      ? base?.description.body
+      : undefined;
+  }
+
+  function takenBack(taskId: string, answer: TasksEditAnswer): void {
+    if (dependencies.pool.standing(TASK_RECORD)?.pending.has(taskId) === true) return;
+    const body = takenBackTo(taskId, answer);
+
+    if (body !== undefined) bodyLaid(taskId, body);
+  }
+
+  const editsDrawn = yield* RcMap.make({
+    lookup: (taskId: string) =>
+      Effect.gen(function* () {
+        const held = documents.heldTask(taskId);
+
+        if (held === undefined) return;
+
+        const rows = yield* dependencies.pool.stand(TASK_RECORD, {
+          redraw: (keys) =>
+            Effect.sync(() => (keys.includes(taskId) ? drawPending(taskId) : undefined)),
+          confirmation: () => undefined,
+          kept: ephemeral(NOT_KEPT.POOL),
+          owns: true,
+        });
+
+        yield* rows.answer([held], { gone: [] });
+      }),
+  });
+
+  function drawnWhileWritten<Refusal>(
+    taskId: string,
+    write: Effect.Effect<TasksEditAnswer, Refusal>,
+  ): Effect.Effect<TasksEditAnswer, Refusal> {
+    return Effect.scoped(
+      Effect.andThen(
+        RcMap.get(editsDrawn, taskId),
+        Effect.tap(write, (answer) => Effect.sync(() => takenBack(taskId, answer))),
+      ),
+    );
+  }
+
+  const descriptionWritten = descriptionWrites({
+    edit: (taskId, edit, key) =>
+      gate()
+        ? serial(served(client.edit(taskId, edit, key)))
+        : Effect.succeed({ ok: false, failure: TASK_CALL_FAILURE.UNANSWERED }),
+    reread: (taskId) =>
+      Effect.map(served(client.open(taskId)), (opened) => (opened.ok ? opened.answer : undefined)),
+    saved: (task, txid) =>
+      Effect.suspend(() => {
+        const held = takeAnswered(task);
+
+        return Effect.asVoid(
+          FiberMap.run(
+            editWaits,
+            task.id,
+            Effect.all(
+              [documents.confirmed(task.id, txid), heldOverList(held.taskId, held.fields, txid)],
+              { concurrency: "unbounded" },
+            ),
+          ),
+        );
+      }),
+  });
 
   function withoutAssignee<T extends { readonly assignee?: unknown; readonly manager?: unknown }>(
     standing: T,
@@ -1939,12 +2063,14 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
     if (listed === undefined) return task;
     const { agents: _agents, ...row } = listed;
-    const { updatedAt, description, agentEdits, lastEdit, sectionEdits, blockedBy, blocks } = task;
+    const { updatedAt, description, fileTypes, agentEdits, lastEdit, sectionEdits } = task;
+    const { blockedBy, blocks } = task;
 
     return {
       ...row,
       updatedAt,
       description,
+      ...(fileTypes === undefined ? undefined : { fileTypes }),
       ...(agentEdits === undefined ? undefined : { agentEdits }),
       ...(lastEdit === undefined ? undefined : { lastEdit }),
       ...(sectionEdits === undefined ? undefined : { sectionEdits }),
@@ -3054,43 +3180,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           reach: relationReachOf(read.taskId, read.relation.taskId),
         })),
     }),
-    TASKS_EDIT: ({ taskId, edit }) =>
-      Effect.gen(function* () {
-        if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };
-
-        const edited = yield* serial(
-          Effect.gen(function* () {
-            const written = yield* served(client.edit(taskId, edit));
-
-            if (!written.ok) return { answer: { failure: written.failure } };
-            const answer = written.answer;
-
-            if ("conflict" in answer) return { answer: { conflict: answer.conflict } };
-
-            if ("refused" in answer) return { answer: { failure: answer.refused } };
-
-            return {
-              answer: { saved: true } as const,
-              held: takeAnswered(answer.task),
-              txid: answer.txid,
-            };
-          }),
-        );
-
-        if (edited.held !== undefined) {
-          const { held, txid } = edited;
-          yield* FiberMap.run(
-            editWaits,
-            taskId,
-            Effect.all(
-              [documents.confirmed(taskId, txid), heldOverList(held.taskId, held.fields, txid)],
-              { concurrency: "unbounded" },
-            ),
-          );
-        }
-
-        return edited.answer;
-      }),
+    TASKS_EDIT: declaredWrite(dependencies.pool, descriptionWritten.edited, {
+      within: ({ taskId }, write) => drawnWhileWritten(taskId, write),
+    }),
   };
 
   const methods: HostMethodTable = {
@@ -3201,6 +3293,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     queueable: [
       anyWrite(started),
       anyWrite(renamed),
+      anyWrite(descriptionWritten.edited),
       anyWrite(stood),
       anyWrite(pinned),
       anyWrite(sidebarWritten.pinned),

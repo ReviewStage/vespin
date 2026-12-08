@@ -1,3 +1,4 @@
+import { SETTLED_SAID } from "@repo/features/manager-chat-ask";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import {
   AVATAR_SIZE,
@@ -23,6 +24,7 @@ import {
   MessageLine,
   MessageNotSent,
   MetaReason,
+  MetaReasonWords,
   NewMessagesRule,
   REMINDER_MARK_TONE,
   ReminderDue,
@@ -304,6 +306,45 @@ function Messages(): React.JSX.Element {
         </div>
       </CatalogSection>
       <CatalogSection
+        id="channel-message-settled"
+        title="A resolve and a withdraw as their writer's line: what they did muted after the name, the note under it, and never a run's continuation; a bare resolve and one with a note"
+      >
+        <div className="catalog-frame">
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+          >
+            <Text>Should I cut the tag tonight?</Text>
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={MANAGER_AVATAR}
+            name="Iris"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            settled={SETTLED_SAID.WITHDREW}
+            continues
+          >
+            <Text>The changelog landed on its own, so the tag can wait.</Text>
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={<Avatar name="Ada Lovelace" size={AVATAR_SIZE.CARD} decorative />}
+            name="Ada Lovelace"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            settled={SETTLED_SAID.RESOLVED}
+          >
+            {null}
+          </ChannelMessage>
+          <ChannelMessage
+            avatar={<Avatar name="Grace Hopper" size={AVATAR_SIZE.CARD} decorative />}
+            name="Grace Hopper"
+            at={<Time at={SENT_AT} look={TIME_LOOK.DAY} />}
+            settled={SETTLED_SAID.RESOLVED}
+          >
+            <Text>Covered in standup; no tag this week.</Text>
+          </ChannelMessage>
+        </div>
+      </CatalogSection>
+      <CatalogSection
         id="reminder-mark"
         title="A reminder as every surface says it: the clock alone in a run's gutter; the mark after a message's time, muted; at a card's head, in the attention ink; without a known time; and the Inbox row's time it comes back at, in the accent's ink"
       >
@@ -385,13 +426,19 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="message-thread-asks"
-        title="Slack's thread bar, and why a thread needs the reader inside it and after its rule, a MetaReason: Asked you, Mentioned you, or Reminder in the attention ink, and where its ask stands, muted, once it waits on someone else or was answered"
+        title="Slack's thread bar, and why a thread needs the reader inside it and after its rule, a MetaReason: Asked you, Mentioned you, or Reminder in the attention ink, and where its ask stands, muted, once it waits on someone else or was answered; a root asking before anyone answered says its reason alone"
       >
         <div className="catalog-frame">
           <ThreadReplies
             count={2}
             faces={[]}
             lastAt={SENT_AT}
+            mark={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }}
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={0}
+            faces={[]}
             mark={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }}
             onOpen={() => {}}
           />
@@ -414,6 +461,7 @@ function Messages(): React.JSX.Element {
           />
           <ThreadRule count={3} mark={{ words: "Answered", tone: STATUS_TONE.NEUTRAL }} />
           <MetaReason reason={{ words: "Reminder", tone: STATUS_TONE.ATTENTION }} />
+          <MetaReasonWords reason={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }} />
         </div>
       </CatalogSection>
       <CatalogSection

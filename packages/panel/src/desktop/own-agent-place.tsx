@@ -1,4 +1,4 @@
-import type { ListedAgent } from "@repo/features/agent-wire";
+import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import { dictationKeywords } from "@repo/features/dictation-keywords";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { useQueryClient } from "@tanstack/react-query";
@@ -52,7 +52,12 @@ export function useOwnAgentPlace(
   );
 
   const mentions = useTasklessMentions(
-    { workspace: linkWorkspace, workspaceId, repository },
+    {
+      workspace: linkWorkspace,
+      workspaceId,
+      repository,
+      everyRepository: agent.kind === AGENT_KIND.MANAGER,
+    },
     { typedNames: tasks.typedNames, models },
     tasks.onShowMention,
     onOpenFile,

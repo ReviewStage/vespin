@@ -67,6 +67,7 @@ import {
 import { machineAskAnswerRequestSchema } from "./machine-ask-wire.js";
 import {
   managerChatEditRequestSchema,
+  managerChatPinRequestSchema,
   managerChatReactRequestSchema,
 } from "./manager-chat-live.js";
 import {
@@ -244,6 +245,7 @@ const AGENT_MESSAGE_CALLS = {
     agent: messagesContract.agent,
     agentWorker: messagesContract.agentWorker,
     send: messagesContract.send,
+    chatSend: messagesContract.chatSend,
     queue: messagesContract.queue,
     agentNewest: messagesContract.agentNewest,
     agentWorkerNewest: messagesContract.agentWorkerNewest,
@@ -700,6 +702,19 @@ export const managerChatReactAnswerViewSchema = answerView(messagesContract.chat
 
 export type ManagerChatReactAnswerView = typeof managerChatReactAnswerViewSchema.Type;
 
+export const managerChatPinParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+  ...managerChatPinRequestSchema.fields,
+  pinnedByName: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type ManagerChatPinParams = typeof managerChatPinParamsSchema.Type;
+
+export const managerChatPinAnswerViewSchema = answerView(messagesContract.chatPin);
+
+export type ManagerChatPinAnswerView = typeof managerChatPinAnswerViewSchema.Type;
+
 export const managerChatEditParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,
   messageId: EffectSchema.NonEmptyString,
@@ -956,7 +971,15 @@ export const agentRemindThreadViewSchema = answerView(agentsContract.remindThrea
 
 export type AgentRemindThreadView = typeof agentRemindThreadViewSchema.Type;
 
-const agentDoneThreadViewSchema = answerView(agentsContract.doneThread, {
+export const agentDoneThreadParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  thread: EffectSchema.NonEmptyString,
+  done: EffectSchema.Boolean,
+});
+
+export type AgentDoneThreadParams = typeof agentDoneThreadParamsSchema.Type;
+
+export const agentDoneThreadViewSchema = answerView(agentsContract.doneThread, {
   as: AGENT_INBOX_WRITE_RENAMES,
 });
 
@@ -1137,7 +1160,7 @@ export const agentInboxAnswerParamsSchema = EffectSchema.Struct({
 export type AgentInboxAnswerParams = typeof agentInboxAnswerParamsSchema.Type;
 
 export const agentInboxAnsweredViewSchema = factsUnheard(
-  answerView(inboxContract.answer, { as: AGENT_INBOX_WRITE_RENAMES }),
+  answerView(inboxContract.close, { as: AGENT_INBOX_WRITE_RENAMES }),
 );
 
 export type AgentInboxAnsweredView = typeof agentInboxAnsweredViewSchema.Type;

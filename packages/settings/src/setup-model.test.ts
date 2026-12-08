@@ -58,3 +58,14 @@ describe("setupStepsOn", () => {
     },
   );
 });
+
+describe("setupAtOf", () => {
+  it.each([SETUP_AUDIENCE.ME, SETUP_AUDIENCE.TEAM])(
+    "lands %s's setup kept past its end on GitHub, the last step",
+    (audience) => {
+      const place: SetupPlace = { audience, at: 6 };
+
+      expect(setupSteps(audience)[setupAtOf(place)]).toBe(SETUP_STEP.GITHUB);
+    },
+  );
+});

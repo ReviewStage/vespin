@@ -232,8 +232,6 @@ function mountTab(listed: TasksView = LISTED) {
       linkReads: useLinkReads(),
       visitTask: () => false,
       openTask: () => false,
-      startStands: () => undefined,
-      leaveStart: () => false,
       landIn: () => false,
     }).control;
     inbox = useInboxRoute();
@@ -249,6 +247,7 @@ function mountTab(listed: TasksView = LISTED) {
   act(draw);
 
   return {
+    router,
     control: () => control ?? assert.fail("the tab stands"),
     inbox: () => inbox ?? assert.fail("the Inbox's route stands"),
     list: (next: TasksView) => {
@@ -306,6 +305,25 @@ test("a link to a kept Inbox item whose task the list no longer carries opens in
     opened: true,
   });
   assert.equal(tab.control().workspace?.id, ACME.id);
+});
+
+test("switching workspace from a list page keeps the list page it left as a step back", async () => {
+  handState({}, { tasks: LISTED });
+  fakeActPort(fakeActPortCalls());
+
+  const tab = mountTab();
+  await settle();
+  act(() => tab.control().onChooseWorkspace(PERSONAL.id));
+  await settle();
+  act(() => tab.router.history.push(`/${PERSONAL.slug}/automations`));
+  await settle();
+  act(() => tab.control().onChooseWorkspace(ACME.id));
+  await settle();
+
+  assert.deepEqual(tab.router.addresses().slice(-2), [
+    `/${PERSONAL.slug}/automations`,
+    `/${ACME.slug}/automations`,
+  ]);
 });
 
 test("a task opened from a list in a wide room lands on its details, not on an agent's tab", async () => {

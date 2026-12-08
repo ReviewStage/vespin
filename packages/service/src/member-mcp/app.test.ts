@@ -44,6 +44,7 @@ import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { DateTime, Effect, Option, Predicate, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { recordMemberDescriptionNotes } from "../agents/coder-host/description-edit.js";
+import { NEW_MEMORY } from "../agents/memory-tools.js";
 import { DESKTOP_OAUTH_CLIENT } from "../auth/oauth-clients.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { readInboxItem } from "../inbox/inbox-store.js";
@@ -506,7 +507,7 @@ it.effect(
           [MEMBER_MCP_TOOL.REPLY_TO_COMMENT, { taskId, thread: threadId, words: "Planted." }],
           [MEMBER_MCP_TOOL.UPDATE_COMMENT, { taskId, thread: threadId, resolved: true }],
           [MEMBER_MCP_TOOL.SEARCH_MEMORY, { workspace, query: "planted" }],
-          [MEMBER_MCP_TOOL.SAVE_MEMORY, { workspace, text: "Planted." }],
+          [MEMBER_MCP_TOOL.SAVE_MEMORY, { workspace, text: "Planted.", replaces: NEW_MEMORY.NEW }],
           [
             MEMBER_MCP_TOOL.SAVE_MEMORY,
             { workspace: `workspace-${rows.own}`, text: "Planted.", replaces: memoryId },

@@ -727,6 +727,12 @@ function fakeService() {
 
         return { messages: SAID.messages, before: "3" };
       }),
+    chatPin: (agentId, messageId, request) =>
+      Effect.sync(() => {
+        asked.push(`chatPin:${agentId}:${messageId}:${request.pinned}`);
+
+        return { changed: true };
+      }),
     chatReact: (agentId, messageId, request) =>
       Effect.sync(() => {
         asked.push(`chatReact:${agentId}:${messageId}:${request.kind}:${request.reacted}`);
@@ -883,6 +889,12 @@ function fakeService() {
         );
 
         return { thread, remindAt: until };
+      }),
+    doneThread: (agentId, thread, done) =>
+      Effect.sync(() => {
+        asked.push(`doneThread:${agentId}:${thread}:${done}`);
+
+        return { thread, doneThrough: done ? 0 : null };
       }),
     agent: (agentId) =>
       Effect.andThen(

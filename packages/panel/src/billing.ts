@@ -84,7 +84,10 @@ export function billingActivityQuery(
   workspaceId: string,
   range: DayRange | undefined,
   manages: boolean,
+  member?: string | undefined,
 ) {
+  const asked = rangeAsked(workspaceId, range);
+
   return queryOptions({
     queryKey: [
       QUERY_ROOT.WORKSPACE_BILLING_ACTIVITY,
@@ -92,8 +95,13 @@ export function billingActivityQuery(
       range?.from ?? null,
       range?.to ?? null,
       manages,
+      member ?? null,
     ],
-    queryFn: () => askAct(ACT_KIND.WORKSPACE_BILLING_ACTIVITY, rangeAsked(workspaceId, range)),
+    queryFn: () =>
+      askAct(
+        ACT_KIND.WORKSPACE_BILLING_ACTIVITY,
+        member === undefined ? asked : { ...asked, userId: member },
+      ),
     retry: false,
     refetchOnWindowFocus: true,
     placeholderData: keepPreviousData,

@@ -193,6 +193,7 @@ export function startFailureWords(failure: AgentCallFailure): string {
     case AGENT_CALL_FAILURE.UPSTREAM_ERROR:
     case AGENT_CALL_FAILURE.PERMISSION_MODE_REFUSED:
     case AGENT_CALL_FAILURE.CHECKOUT_SNAPSHOT_MISSING:
+    case AGENT_CALL_FAILURE.ID_TAKEN:
       return "The agent could not be started.";
     case AGENT_CALL_FAILURE.AGENT_RETIRED:
       return START_RETIRED;
@@ -251,6 +252,7 @@ export function chooseFailureNote(failure: AgentCallFailure): string {
     case AGENT_CALL_FAILURE.PERMISSION_MODE_REFUSED:
     case AGENT_CALL_FAILURE.BILLING_REQUIRED:
     case AGENT_CALL_FAILURE.CHECKOUT_SNAPSHOT_MISSING:
+    case AGENT_CALL_FAILURE.ID_TAKEN:
       return MODEL_CHANGE_FAILED;
   }
 }
@@ -280,6 +282,8 @@ export function messageFailureWords(failure: AgentCallFailure): string {
       return HOST_REMOVED;
     case AGENT_CALL_FAILURE.CHECKOUT_SNAPSHOT_MISSING:
       return FILES_NOT_RESTORED;
+    case AGENT_CALL_FAILURE.ID_TAKEN:
+      return MESSAGE_NOT_SENT;
     case AGENT_CALL_FAILURE.GITHUB_UNANSWERED:
       return `${SHARED_FAILURE_NOTE[failure]} Try again.`;
     case AGENT_CALL_FAILURE.REPOSITORY_NOT_REACHABLE:

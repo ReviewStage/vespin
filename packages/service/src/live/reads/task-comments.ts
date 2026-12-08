@@ -1,7 +1,7 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { taskReachableBy, taskReachedByJoin } from "@repo/database/models/workspace-store";
+import { taskReachedByJoin } from "@repo/database/models/workspace-store";
 import { attachment } from "@repo/database/schemas/attachment";
 import { member, user } from "@repo/database/schemas/auth";
 import {
@@ -27,6 +27,7 @@ import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
+import { lostTask, TASK_ADMISSION_TABLES } from "./task-reach.js";
 
 const DESCRIPTION_THREADS = "";
 
@@ -192,17 +193,6 @@ function withheldOf(subject: TaskCommentsSubject, moved: SyncMoved) {
   };
 }
 
-function lostTask(userId: string, taskId: string, moved: SyncMoved) {
-  if (!moved.keys(taskSync, task.id).includes(taskId)) return undefined;
-
-  return liveStatementOf(
-    queryBuilder
-      .select({ id: task.id })
-      .from(task)
-      .where(and(eq(task.id, taskId), not(taskReachableBy(userId)))),
-  );
-}
-
 export const taskCommentsRead = bindLiveRead(TASK_COMMENTS_READ, {
   reads: [
     descriptionCommentThreadSync,
@@ -228,7 +218,7 @@ export const taskCommentsRead = bindLiveRead(TASK_COMMENTS_READ, {
     };
   },
   delta: {
-    whole: [memberSync, githubPersonalTokenSync, githubRepositoryReadSync],
+    whole: TASK_ADMISSION_TABLES,
     anyTopic: [],
     own: {
       threads: descriptionCommentThreadSync,

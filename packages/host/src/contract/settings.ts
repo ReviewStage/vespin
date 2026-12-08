@@ -3,7 +3,7 @@ import {
   APP_SETTING_SCHEMA,
   type AppSettingField,
   type AppSettingValue,
-  EXPERIMENT,
+  EXPERIMENT_LIST,
   SETTINGS_RESET_SCOPE,
 } from "@repo/settings";
 import { settingsUpdateResultSchema } from "@repo/settings/wire";
@@ -63,7 +63,7 @@ export const SETTINGS_ACTS = declaredActs({
   }),
   EXPERIMENT_SET: hostAct({
     input: EffectSchema.Struct({
-      experiment: EffectSchema.Literals(Object.values(EXPERIMENT)),
+      experiment: EffectSchema.Literals(EXPERIMENT_LIST),
       on: EffectSchema.Boolean,
     }),
     output: settingsUpdateResultSchema,

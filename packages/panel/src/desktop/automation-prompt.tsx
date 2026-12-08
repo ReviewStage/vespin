@@ -110,7 +110,7 @@ export function AutomationPrompt({
   const mentions = useTasklessMentions(
     workspaceId === undefined
       ? undefined
-      : { workspace: slug ?? workspaceId, workspaceId, repository },
+      : { workspace: slug ?? workspaceId, workspaceId, repository, everyRepository: false },
     { typedNames: NO_NAMES_TYPED, models: useMentionedPlace().models },
     onOpenTask,
   );

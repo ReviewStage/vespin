@@ -1,4 +1,4 @@
-import { BasicIndex } from "@tanstack/db";
+import { BasicIndex, createLiveQueryCollection } from "@tanstack/db";
 import {
   Deferred,
   Effect,
@@ -20,6 +20,7 @@ import {
   type KeepCollection,
   type RowCollection,
   rowChanges,
+  rowOf,
   type SyncedCollection,
   syncedCollection,
 } from "./synced-collection.js";
@@ -35,10 +36,22 @@ export interface StoredKind {
 
 type IndexedField<Row extends object> = Parameters<RowCollection<Row, string>["createIndex"]>[0];
 
+interface Indexed<Row extends object> {
+  readonly field: IndexedField<Row>;
+  readonly after?: readonly (keyof Row & string)[];
+}
+
+export interface HeldWindow {
+  readonly preload: () => Promise<void>;
+  readonly cleanup: () => Promise<void>;
+}
+
 export interface RowKind<Row extends object, Change> {
   readonly key: (row: Row) => string;
   readonly stored?: StoredKind;
-  readonly indexed?: readonly IndexedField<Row>[];
+  readonly keptOffDisk?: true;
+  readonly indexed?: readonly Indexed<Row>[];
+  readonly first?: (rows: RowCollection<Row, string>) => HeldWindow;
   readonly drawn: (change: Change, row: Row | undefined) => Row | typeof ROW_GONE | undefined;
 }
 
@@ -133,6 +146,7 @@ export interface PoolRead<Row, Change = unknown> {
   };
   readonly kept: KeptRead<Row> | Ephemeral;
   readonly owns?: true;
+  readonly restores?: true;
 }
 
 export interface HeldRows<Row extends object, Change = unknown> {
@@ -218,7 +232,7 @@ export interface OutboxStore {
 }
 
 export interface CollectionsStore {
-  readonly keep: (stored: StoredKind) => KeepCollection;
+  readonly keep: (stored: StoredKind) => KeepCollection | undefined;
   readonly scope: Scope.Scope;
 }
 
@@ -226,6 +240,7 @@ export interface PoolStore {
   readonly outbox?: OutboxStore | undefined;
   readonly rows?: RowsStore | undefined;
   readonly collections?: (() => CollectionsStore | undefined) | undefined;
+  readonly settled?: Effect.Effect<void> | undefined;
 }
 
 export interface PoolOptions {
@@ -254,6 +269,7 @@ export interface EntityPool {
   readonly collection: <Row extends object, Change>(
     kind: RowKind<Row, Change>,
   ) => Effect.Effect<RowCollection<Row, string>>;
+  readonly warm: <Row extends object, Change>(kind: RowKind<Row, Change>) => Effect.Effect<void>;
   readonly standing: <Row extends object, Change>(
     kind: RowKind<Row, Change>,
   ) => StandingRows<Row> | undefined;
@@ -564,7 +580,7 @@ function movedOnly<Row extends object, Change>(
   keyed: ReadonlyMap<string, Row>,
   gone: readonly string[],
   at: bigint | undefined,
-  mark: CollectionMark | undefined,
+  marks: readonly CollectionMark[],
 ): Effect.Effect<readonly string[]> {
   const placed: string[] = [];
   const deleted: string[] = [];
@@ -590,7 +606,7 @@ function movedOnly<Row extends object, Change>(
     rows.takenAt.delete(key);
   }
 
-  const written = rows.synced.patch(upserted, deleted, mark);
+  const written = rows.synced.patch(upserted, deleted, marks);
   unreported(rows, [...written, ...placed]);
 
   return Effect.as(redrawn(holdersOf(rows.reads, written, holding), written), [
@@ -641,14 +657,14 @@ function answeredWhole<Row extends object, Change>(
   holding: Holding<Row, Change>,
   taken: ReadonlyMap<string, Row>,
   keys: Set<string>,
-  mark?: CollectionMark,
+  marks: readonly CollectionMark[] = [],
   laid: readonly string[] = [],
 ): Effect.Effect<readonly string[]> {
   const was = holding.held;
   holding.held = keys;
   holding.reportsWhole = true;
 
-  if (rows.synced.kept) return keptWhole(rows, holding, taken, was, mark);
+  if (rows.synced.kept) return keptWhole(rows, holding, taken, was, marks);
   const next = new Map(rows.synced.held());
 
   for (const [key, row] of taken) next.set(key, row);
@@ -677,7 +693,7 @@ function keptWhole<Row extends object, Change>(
   holding: Holding<Row, Change>,
   taken: ReadonlyMap<string, Row>,
   was: ReadonlySet<string>,
-  mark: CollectionMark | undefined,
+  marks: readonly CollectionMark[],
 ): Effect.Effect<readonly string[]> {
   const keys = holding.held;
 
@@ -687,7 +703,7 @@ function keptWhole<Row extends object, Change>(
   ];
 
   const written = Effect.suspend(() => {
-    if (holding.read.owns !== true) return Effect.succeed(rows.synced.patch(taken, [], mark));
+    if (holding.read.owns !== true) return Effect.succeed(rows.synced.patch(taken, [], marks));
     const synced = rows.synced.held();
     const others = new Set([...rows.reads].filter((each) => each !== holding));
     const next = new Map<string, Row>();
@@ -705,7 +721,7 @@ function keptWhole<Row extends object, Change>(
 
       for (const key of deleted) rows.takenAt.delete(key);
 
-      return Effect.succeed(rows.synced.patch(next, deleted, mark));
+      return Effect.succeed(rows.synced.patch(next, deleted, marks));
     }
 
     for (const [key, row] of synced) {
@@ -714,7 +730,7 @@ function keptWhole<Row extends object, Change>(
 
     for (const key of synced.keys()) if (!next.has(key)) rows.takenAt.delete(key);
 
-    return Effect.succeed(rows.synced.replace(next, mark));
+    return Effect.succeed(rows.synced.replace(next, marks));
   });
 
   return Effect.flatMap(written, (moved) => {
@@ -734,6 +750,21 @@ type KeptCursors = typeof keptCursorsSchema.Type;
 
 const decodeKeptCursors = Schema.decodeUnknownOption(keptCursorsSchema);
 
+const HELD_MARK = "held";
+
+const heldKeysSchema = Schema.Record(
+  Schema.String,
+  Schema.Record(Schema.String, Schema.Array(Schema.String)),
+);
+
+const decodeHeldKeys = Schema.decodeUnknownOption(heldKeysSchema);
+
+type HeldReads = typeof heldKeysSchema.Type;
+
+function heldReads<Row extends object>(synced: SyncedCollection<Row, string>): HeldReads {
+  return Option.getOrElse(decodeHeldKeys(synced.mark(HELD_MARK)?.value), (): HeldReads => ({}));
+}
+
 function keptCursors<Row extends object>(
   synced: SyncedCollection<Row, string>,
   kept: KeptRead<Row>,
@@ -745,13 +776,52 @@ function cursorMark<Row extends object>(
   synced: SyncedCollection<Row, string>,
   kept: KeptRead<Row> | undefined,
   how: Answered,
-): CollectionMark | undefined {
-  if (!synced.kept || kept === undefined || how.cursor === undefined) return undefined;
+): readonly CollectionMark[] {
+  if (!synced.kept || kept === undefined || how.cursor === undefined) return [];
 
-  return {
-    name: kept.name,
-    value: { ...keptCursors(synced, kept), [kept.workspace ?? NO_WORKSPACE]: how.cursor },
+  return [
+    {
+      name: kept.name,
+      value: { ...keptCursors(synced, kept), [kept.workspace ?? NO_WORKSPACE]: how.cursor },
+    },
+  ];
+}
+
+function heldKeys<Row extends object>(
+  synced: SyncedCollection<Row, string>,
+  kept: KeptRead<Row>,
+): readonly string[] | undefined {
+  return heldReads(synced)[kept.name]?.[kept.workspace ?? NO_WORKSPACE];
+}
+
+function heldMark<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  kept: KeptRead<Row>,
+  next: ReadonlySet<string>,
+  taken: ReadonlyMap<string, Row>,
+  at: bigint | undefined,
+): readonly CollectionMark[] {
+  const current = (key: string): Row | undefined => {
+    const takenAt = rows.takenAt.get(key);
+    const stale = at !== undefined && takenAt !== undefined && takenAt > at;
+
+    return (stale ? undefined : taken.get(key)) ?? rows.synced.row(key);
   };
+
+  const all = [...next].flatMap((key) => current(key) ?? []);
+  const keys = cut(kept, all).map((row) => rows.kind.key(row));
+  const was = heldKeys(rows.synced, kept);
+
+  if (was?.length === keys.length && keys.every((key, place) => was[place] === key)) return [];
+  const reads = heldReads(rows.synced);
+  const workspace = kept.workspace ?? NO_WORKSPACE;
+
+  return [
+    {
+      name: HELD_MARK,
+      value: { ...reads, [kept.name]: { ...reads[kept.name], [workspace]: keys } },
+    },
+  ];
 }
 
 function loadedFrom<Row extends object, Change>(
@@ -864,6 +934,45 @@ function unreportedOf<Row extends object, Change>(
   return { upserted, deleted, held: { appended } };
 }
 
+function keptRestored<Row extends object, Change>(
+  rows: KindRows<Row, Change>,
+  holding: Holding<Row, Change>,
+  kept: KeptRead<Row>,
+): Effect.Effect<void> {
+  const keys = heldKeys(rows.synced, kept) ?? [];
+
+  if (keys.length === 0) return Effect.void;
+
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const query = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          createLiveQueryCollection({
+            query: (q) => q.from({ row: rows.synced.collection }),
+            startSync: true,
+            gcTime: 0,
+          }),
+        ),
+        (made) => Effect.promise(() => made.cleanup()),
+      );
+
+      yield* Effect.promise(() => query.preload());
+
+      const loaded = new Map(
+        query.toArray.map((each) => {
+          const row = rowOf<Row, object>(each);
+
+          return [rows.kind.key(row), row] as const;
+        }),
+      );
+
+      const restored = keys.flatMap((key) => loaded.get(key) ?? []);
+
+      for (const key of rows.synced.adopt(restored)) holding.held.add(key);
+    }),
+  );
+}
+
 function stood<Row extends object, Change>(
   rows: KindRows<Row, Change>,
   read: PoolRead<Row, Change>,
@@ -894,7 +1003,7 @@ function stood<Row extends object, Change>(
         reported: new Map(),
         reportsWhole: true,
         unreported: new Set(),
-        showsAll: rows.synced.kept && read.owns === true,
+        showsAll: rows.synced.kept && read.owns === true && read.restores !== true,
       };
 
       rows.reads.add(holding);
@@ -908,14 +1017,26 @@ function stood<Row extends object, Change>(
     release,
   );
 
-  const rowsStore = rows.kind.stored === undefined ? store : undefined;
+  const rowsStore =
+    rows.kind.stored === undefined || rows.kind.keptOffDisk === true ? store : undefined;
+
+  const restoring = read.restores === true ? keptOf(read.kept) : undefined;
+
+  if (keptOf(read.kept)?.name === HELD_MARK) {
+    return Effect.die(new Error("A kept read cannot be named as the pool's held-keys mark."));
+  }
 
   return Effect.map(
     Effect.flatMap(acquired, (holding) =>
       Effect.map(
-        rowsStore === undefined || rows.synced.kept
-          ? Effect.undefined
-          : loadedFrom(rows, holding, rowsStore),
+        rows.synced.kept
+          ? Effect.as(
+              restoring === undefined ? Effect.void : keptRestored(rows, holding, restoring),
+              undefined,
+            )
+          : rowsStore === undefined
+            ? Effect.undefined
+            : loadedFrom(rows, holding, rowsStore),
         (load) => ({ holding, load }),
       ),
     ),
@@ -927,7 +1048,12 @@ function stood<Row extends object, Change>(
           ? undefined
           : keptCursors(rows.synced, keptRead)[keptRead.workspace ?? NO_WORKSPACE];
 
-      const stored = rows.synced.kept ? marked : load?.cursor;
+      const unrestorable =
+        rows.synced.kept &&
+        restoring !== undefined &&
+        heldKeys(rows.synced, restoring) === undefined;
+
+      const stored = unrestorable ? undefined : rows.synced.kept ? marked : load?.cursor;
 
       return {
         answer: (answered, how = {}) => {
@@ -938,11 +1064,25 @@ function stood<Row extends object, Change>(
             taken: ReadonlyMap<string, Row>,
             laid: readonly string[],
           ): Effect.Effect<readonly string[]> => {
-            const mark = cursorMark(rows.synced, keptRead, how);
+            const whole = new Set(held ?? keyed.keys());
 
-            if (gone !== undefined) return movedOnly(rows, holding, keyed, gone, at, mark);
+            const heldNext = (): ReadonlySet<string> => {
+              if (gone === undefined) return whole;
+              const left = new Set(gone);
 
-            return answeredWhole(rows, holding, taken, new Set(held ?? keyed.keys()), mark, laid);
+              return new Set([...holding.held, ...keyed.keys()].filter((key) => !left.has(key)));
+            };
+
+            const marks = [
+              ...cursorMark(rows.synced, keptRead, how),
+              ...(rows.synced.kept && restoring !== undefined
+                ? heldMark(rows, restoring, heldNext(), taken, at)
+                : []),
+            ];
+
+            if (gone !== undefined) return movedOnly(rows, holding, keyed, gone, at, marks);
+
+            return answeredWhole(rows, holding, taken, whole, marks, laid);
           };
 
           return Effect.uninterruptibleMask((restore) =>
@@ -978,7 +1118,7 @@ function stood<Row extends object, Change>(
         },
         standing: () => rows.standing.map((write) => write.change),
         stored,
-        loaded: rows.synced.kept ? marked !== undefined : load !== undefined,
+        loaded: rows.synced.kept ? stored !== undefined : load !== undefined,
         onDisk: rows.synced.kept,
       };
     },
@@ -1240,6 +1380,8 @@ function written<Row extends object, Change, Input, Answer>(
           });
         }
 
+        let accepted: Effect.Effect<void> = Effect.void;
+
         if (kept.settled !== true) {
           yield* Effect.forEach(
             holdersOf(rows.reads, keys),
@@ -1253,9 +1395,11 @@ function written<Row extends object, Change, Input, Answer>(
               ),
             { concurrency: "unbounded", discard: true },
           );
+          accepted = rows.synced.accepted();
         }
 
         yield* awaitEach(before, (each) => each.dropped);
+        yield* accepted;
       }).pipe(Effect.ensuring(drop));
 
     const takenBack = (refused: Refused<Answer, Change>) =>
@@ -1483,15 +1627,19 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
 
     const placeOf = (stored: StoredKind | undefined): KindPlace => {
       const collections = stored === undefined ? undefined : options?.store?.collections?.();
+      const keep = stored === undefined ? undefined : collections?.keep(stored);
 
-      if (stored === undefined || collections === undefined) return { kinds: memoryKinds, scope };
+      if (collections === undefined || keep === undefined) return { kinds: memoryKinds, scope };
       const kinds = storedKinds.get(collections) ?? new Map<object, unknown>();
       storedKinds.set(collections, kinds);
 
-      return { kinds, scope: collections.scope, keep: collections.keep(stored) };
+      return { kinds, scope: collections.scope, keep };
     };
 
-    const rowsOf = <Row extends object, Change>(
+    const settledFor = (stored: StoredKind | undefined) =>
+      stored === undefined ? Effect.void : (options?.store?.settled ?? Effect.void);
+
+    const madeRowsOf = <Row extends object, Change>(
       kind: RowKind<Row, Change>,
     ): Effect.Effect<KindRows<Row, Change>> =>
       Effect.suspend(() => {
@@ -1516,8 +1664,13 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
             Effect.gen(function* () {
               const synced = yield* syncedCollection(kind.key, place.keep);
 
-              for (const field of kind.indexed ?? []) {
-                synced.collection.createIndex(field, { indexType: BasicIndex });
+              for (const { field, after } of kind.indexed ?? []) {
+                const persisted =
+                  after === undefined
+                    ? {}
+                    : { options: { persistedWith: after.map((name) => [name]) } };
+
+                synced.collection.createIndex(field, { indexType: BasicIndex, ...persisted });
               }
 
               const drawn = yield* syncedCollection(kind.key);
@@ -1561,6 +1714,36 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
         );
       });
 
+    const rowsOf = <Row extends object, Change>(
+      kind: RowKind<Row, Change>,
+    ): Effect.Effect<KindRows<Row, Change>> =>
+      Effect.andThen(settledFor(kind.stored), madeRowsOf(kind));
+
+    const warmed = new WeakSet<object>();
+
+    const warm = <Row extends object, Change>(kind: RowKind<Row, Change>) =>
+      Effect.gen(function* () {
+        const { first, stored } = kind;
+
+        if (first === undefined) return;
+        yield* settledFor(stored);
+        const place = placeOf(stored);
+
+        if (place.keep === undefined) return;
+        const rows = yield* madeRowsOf(kind);
+
+        if (warmed.has(rows)) return;
+        warmed.add(rows);
+        const window = first(rows.synced.collection);
+        const cleanedUp = Effect.ignore(Effect.tryPromise(() => window.cleanup()));
+        yield* Scope.addFinalizer(place.scope, cleanedUp);
+        const loaded = yield* Effect.result(Effect.tryPromise(() => window.preload()));
+
+        if (Result.isSuccess(loaded)) return;
+        warmed.delete(rows);
+        yield* cleanedUp;
+      });
+
     return {
       stand: (kind, read) =>
         Effect.flatMap(rowsOf(kind), (rows) => stood(rows, read, options?.store?.rows)),
@@ -1569,6 +1752,7 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
           written(rows, queue, declaration, input),
         ),
       collection: (kind) => Effect.map(rowsOf(kind), (rows) => rows.synced.collection),
+      warm,
       standing: <Row extends object, Change>(kind: RowKind<Row, Change>) => {
         // SAFETY: the map is keyed by the kind itself, so what it holds for `kind` is of `kind`'s row and change.
         const rows = placeOf(kind.stored).kinds.get(kind) as KindRows<Row, Change> | undefined;

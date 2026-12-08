@@ -2,17 +2,22 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { readAgent } from "@repo/database/models/agent-store";
 import {
   readManagerChatPage,
   readManagerChatThread,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import { readManagerChatPins } from "@repo/database/models/manager-chat-pins";
 import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
 import { removeProviderKey } from "@repo/database/models/provider-key-store";
 import { createTask, readTask } from "@repo/database/models/task-store";
-import { readThreadMarks } from "@repo/database/models/thread-reads";
+import { markThreadDone, readThreadMarks } from "@repo/database/models/thread-reads";
+import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
+import { agentBootTable } from "@repo/database/schemas/agent-boot";
+import { queuedMessage } from "@repo/database/schemas/agent-queue";
 import { task as taskTable } from "@repo/database/schemas/task";
 import {
   getTestDB,
@@ -23,6 +28,7 @@ import {
 } from "@repo/database/testing";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { HOSTED_API_ERROR } from "@repo/features";
+import { BOOT_PHASE } from "@repo/features/agent-boot";
 import { endLineParts } from "@repo/features/agent-end-line";
 import {
   AGENT_BOUNDS,
@@ -46,6 +52,7 @@ import {
   MANAGER_CHAT_REACTION,
   type ManagerChatAuthor,
   managerChatEditAnswerSchema,
+  managerChatPinAnswerSchema,
   managerChatReactAnswerSchema,
 } from "@repo/features/manager-chat-live";
 import { MENTION_KIND, mentionMarkdown } from "@repo/features/mention-link";
@@ -54,6 +61,7 @@ import { taskDeleteAnswerSchema } from "@repo/features/task-wire";
 import { RUN_ON_MAC_OFF, workspaceToolsAnswerSchema } from "@repo/features/workspace-tools-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
+import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -68,6 +76,7 @@ import {
   AGENT_WORKSPACE_TOOLS,
   agentStartedOn,
   chatMessagePath,
+  chatPinPath,
   chatReactionPath,
   chatThreadDonePath,
   chatThreadRemindPath,
@@ -87,6 +96,7 @@ import {
   userTexts,
 } from "../testing/agents-app-support.js";
 import { harnessFor } from "../testing/native-harness-fake.js";
+import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { PLAN_REFUSAL, type PlanRefusal } from "./sessions/agent-sessions.js";
 
 const TRANSCRIPT_ANSWER = Schema.Struct({
@@ -198,6 +208,30 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual([handedOnResend.length, handed().length], [1, 1]);
         assert.deepEqual(yield* said(), [SNAPSHOT, text]);
       }),
+  );
+
+  it.effect("a retry of a message its failed turn never took hands it over again", () =>
+    Effect.gen(function* () {
+      const agentSessions = fakeAgentSessions();
+      const { owner, agent, ask } = yield* messagedAgent(agentSessions, { running: false });
+      const clientKey = randomUUID();
+      const send = (body: WireBoundaryInput) => ask(messageAs(owner, agent.id, body));
+
+      yield* send({ text: "Ship the invite links.", clientKey });
+      const stored = yield* readAgent(owner, agent.id);
+
+      assert.ok(Option.isSome(stored));
+      const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+      const now = yield* Clock.currentTimeMillis;
+      yield* settleRunnerLostTurns(writer, stored.value.conversationId, now, "the sandbox failed");
+      const retried = yield* send({ text: "Ship the invite links.", clientKey, retry: true });
+
+      assert.equal(retried.status, HOSTED_HTTP_STATUS.ACCEPTED);
+      assert.deepEqual(
+        agentSessions.sent.map((each) => each.message.lineId),
+        [sentLineId(clientKey), sentLineId(clientKey)],
+      );
+    }),
   );
 
   it.effect(
@@ -734,6 +768,218 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
+    "a Manager chat message a member names its own id lands under it once however often it is sent; a teammate naming that id is refused as taken and an account outside the workspace finds nothing, neither one reading or changing the member's words",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+
+        const { owner, other, task, agent, ask } = yield* messagedAgent(agentSessions, {
+          running: false,
+        });
+
+        yield* (yield* Database)
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        const id = randomUUID();
+
+        const sendAs = (userId: string, text: string) =>
+          ask(
+            request(AGENT_CHAT_MESSAGES, userId, {
+              method: "POST",
+              id: agent.id,
+              body: { id, text, clientKey: id },
+            }),
+          );
+
+        const landedId = (text: string) =>
+          Effect.map(
+            sendAs(owner, text),
+            (answered) =>
+              readAnswer(agentChatSendAnswerSchema, HOSTED_HTTP_STATUS.ACCEPTED, answered)
+                .messageId,
+          );
+
+        const handed = agentSessions.sent.length;
+        const landed = [yield* landedId("Cut the release."), yield* landedId("Cut it now.")];
+
+        assert.deepEqual(landed, [id, id]);
+        assert.deepEqual(
+          yield* ask(
+            request(AGENT_CHAT_MESSAGES, owner, {
+              method: "POST",
+              id: agent.id,
+              body: { id, text: "Cut it later.", clientKey: randomUUID() },
+            }),
+          ),
+          refusal(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST),
+        );
+        assert.equal(agentSessions.sent.length, handed + 1, "the retry hands the harness nothing");
+
+        assert.deepEqual(
+          yield* sendAs(other, "Hold the release."),
+          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+        );
+        yield* joinWorkspace(task.workspaceId, other);
+        assert.deepEqual(
+          yield* sendAs(other, "Hold the release."),
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ID_TAKEN),
+        );
+        assert.equal(
+          agentSessions.sent.length,
+          handed + 1,
+          "the teammate's words reach no harness",
+        );
+
+        assert.deepEqual(
+          (yield* readManagerChatPage(owner, agent.id, { limit: 10 })).map((message) => [
+            message.id,
+            message.authorUserId,
+            message.text,
+          ]),
+          [[id, owner, "Cut the release."]],
+        );
+      }),
+  );
+
+  it.effect(
+    "a Manager chat message held while its Manager boots keeps its id: a teammate naming it, or a send naming the key of one queued under another id, is refused as taken, and its sender's resend queues nothing more",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+
+        const { owner, other, task, agent, ask } = yield* messagedAgent(agentSessions, {
+          running: false,
+        });
+
+        const db = yield* Database;
+        const now = yield* Clock.currentTimeMillis;
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+        yield* joinWorkspace(task.workspaceId, other);
+        yield* db
+          .insert(agentBootTable)
+          .values({
+            agentId: agent.id,
+            phase: BOOT_PHASE.STARTING,
+            phaseAt: new Date(now),
+            deadlineAt: new Date(now + 60_000),
+          })
+          .onConflictDoUpdate({
+            target: agentBootTable.agentId,
+            set: { phase: BOOT_PHASE.STARTING },
+          });
+
+        const id = randomUUID();
+
+        const sendAs = (userId: string, text: string) =>
+          ask(
+            request(AGENT_CHAT_MESSAGES, userId, {
+              method: "POST",
+              id: agent.id,
+              body: { id, text, clientKey: id },
+            }),
+          );
+
+        const queued = () =>
+          db
+            .select({ userId: queuedMessage.userId, text: queuedMessage.text })
+            .from(queuedMessage)
+            .where(eq(queuedMessage.agentId, agent.id));
+
+        const held = readAnswer(
+          agentChatSendAnswerSchema,
+          HOSTED_HTTP_STATUS.ACCEPTED,
+          yield* sendAs(owner, "Cut the release."),
+        );
+
+        assert.equal(held.messageId, id);
+        assert.deepEqual(
+          yield* sendAs(other, "Hold the release."),
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ID_TAKEN),
+        );
+        assert.equal(
+          (yield* sendAs(owner, "Cut the release.")).status,
+          HOSTED_HTTP_STATUS.ACCEPTED,
+        );
+        assert.deepEqual(yield* queued(), [{ userId: owner, text: "Cut the release." }]);
+
+        const unnamed = randomUUID();
+
+        const queueUnnamed = yield* ask(
+          request(AGENT_CHAT_MESSAGES, owner, {
+            method: "POST",
+            id: agent.id,
+            body: { text: "Tag it.", clientKey: unnamed },
+          }),
+        );
+
+        assert.equal(queueUnnamed.status, HOSTED_HTTP_STATUS.ACCEPTED);
+        assert.deepEqual(
+          yield* ask(
+            request(AGENT_CHAT_MESSAGES, owner, {
+              method: "POST",
+              id: agent.id,
+              body: { id: unnamed, text: "Tag it.", clientKey: unnamed },
+            }),
+          ),
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ID_TAKEN),
+        );
+      }),
+  );
+
+  it.effect(
+    "a Manager chat message sent as a retry lands under its own id even when the retry hands over another message that was lost",
+    () =>
+      Effect.gen(function* () {
+        let refusing: PlanRefusal | undefined = PLAN_REFUSAL.UNREADABLE;
+        const agentSessions = fakeAgentSessions({ refusing: () => refusing });
+        const { owner, agent, ask } = yield* messagedAgent(agentSessions, { running: false });
+
+        yield* (yield* Database)
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        const send = (id: string, text: string, retry?: true) =>
+          ask(
+            request(AGENT_CHAT_MESSAGES, owner, {
+              method: "POST",
+              id: agent.id,
+              body: { id, text, clientKey: id, ...(retry === undefined ? undefined : { retry }) },
+            }),
+          );
+
+        const lost = randomUUID();
+        const next = randomUUID();
+
+        assert.deepEqual(
+          yield* send(lost, "Cut the release."),
+          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.AGENT_PLAN_SIGNED_OUT),
+        );
+        refusing = undefined;
+
+        const landed = readAnswer(
+          agentChatSendAnswerSchema,
+          HOSTED_HTTP_STATUS.ACCEPTED,
+          yield* send(next, "Tag it v2.", true),
+        );
+
+        const chat = yield* readManagerChatPage(owner, agent.id, { limit: 10 });
+
+        assert.equal(landed.messageId, next);
+        assert.ok(
+          chat.some((message) => message.id === next && message.text === "Tag it v2."),
+          JSON.stringify(chat.map((message) => [message.id, message.text])),
+        );
+      }),
+  );
+
+  it.effect(
     "a member's reminder on a thread of a Manager's chat stands on their own mark of it, on a message of that thread alone; an account outside the workspace sets none",
     () =>
       Effect.gen(function* () {
@@ -875,6 +1121,23 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           [repliedAt, [repliedAt], [undefined]],
         );
 
+        const again = readAnswer(
+          agentThreadDoneAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* done(owner, true),
+        );
+
+        const stale = yield* markThreadDone(
+          owner,
+          { agentId: agent.id, kind: THREAD_KIND.MANAGER_CHAT, threadId: release },
+          new Date(0),
+        );
+
+        assert.deepEqual(
+          [again.txid, stale.doneThrough?.getTime(), yield* doneMarks(owner)],
+          [undefined, repliedAt, [repliedAt]],
+        );
+
         yield* done(owner, false);
 
         assert.deepEqual(yield* doneMarks(owner), [undefined]);
@@ -991,6 +1254,73 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(yield* react(other, "m1", true), notFound);
         assert.deepEqual(yield* react(owner, "nope", true), notFound);
         assert.equal((yield* readManagerChatReactions(owner, agent.id, ["m1"])).size, 0);
+        assert.equal(agentSessions.sent.length, sends);
+      }),
+  );
+
+  it.effect(
+    "a member pins a Manager's chat message for everyone and unpins it, opening no turn; none pins from outside the workspace or a message the chat holds none of",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const opened = yield* openTask({ agentSessions });
+        const { owner, other, ask } = opened;
+        const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
+        const db = yield* Database;
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        yield* writeManagerChatMessage(owner, {
+          agentId: agent.id,
+          id: "m1",
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+          authorUserId: null,
+          authorName: "Manager",
+          text: "The invites are out.",
+          attachments: [],
+          inReplyTo: null,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now: new Date(yield* Clock.currentTimeMillis),
+        });
+
+        const sends = agentSessions.sent.length;
+
+        const pin = (bearer: string, messageId: string, pinned: boolean) =>
+          ask(
+            request(chatPinPath(messageId), bearer, {
+              method: "POST",
+              id: agent.id,
+              body: { pinned },
+            }),
+          );
+
+        const changed = (pinned: boolean) =>
+          Effect.map(
+            pin(owner, "m1", pinned),
+            (answered) =>
+              readAnswer(managerChatPinAnswerSchema, HOSTED_HTTP_STATUS.OK, answered).changed,
+          );
+
+        const pinnedTwice = [yield* changed(true), yield* changed(true)];
+
+        const standing = (yield* readManagerChatPins(owner, agent.id)).map(
+          (given) => given.messageId,
+        );
+
+        const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
+
+        assert.deepEqual(pinnedTwice, [true, false]);
+        assert.deepEqual(standing, ["m1"]);
+        assert.deepEqual(yield* pin(other, "m1", false), notFound);
+        assert.deepEqual(yield* pin(owner, "nope", true), notFound);
+        assert.deepEqual(yield* changed(false), true);
+        assert.deepEqual(yield* readManagerChatPins(owner, agent.id), []);
         assert.equal(agentSessions.sent.length, sends);
       }),
   );

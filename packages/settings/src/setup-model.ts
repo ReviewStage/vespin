@@ -8,7 +8,6 @@ export const SETUP_STEP = {
   TEAM: "team",
   AGENT: "agent",
   GITHUB: "github",
-  TOOLS: "tools",
   MAC: "mac",
 } as const;
 
@@ -43,18 +42,11 @@ export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
         SETUP_STEP.TEAM,
         SETUP_STEP.AGENT,
         SETUP_STEP.GITHUB,
-        SETUP_STEP.TOOLS,
       ];
     case SETUP_AUDIENCE.INVITED:
       return [SETUP_STEP.JOINING, SETUP_STEP.SURVEY, SETUP_STEP.AGENT];
     case SETUP_AUDIENCE.ME:
-      return [
-        SETUP_STEP.SURVEY,
-        SETUP_STEP.WELCOME,
-        SETUP_STEP.AGENT,
-        SETUP_STEP.GITHUB,
-        SETUP_STEP.TOOLS,
-      ];
+      return [SETUP_STEP.SURVEY, SETUP_STEP.WELCOME, SETUP_STEP.AGENT, SETUP_STEP.GITHUB];
   }
 }
 

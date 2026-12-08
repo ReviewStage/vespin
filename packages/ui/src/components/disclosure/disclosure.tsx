@@ -4,12 +4,14 @@ import {
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
+  type RefObject,
   type SyntheticEvent,
   useContext,
   useState,
 } from "react";
 import { cn } from "../../cn.js";
 import { FoldChevronDownIcon, FoldChevronIcon } from "../../icons/lucide-glyphs.js";
+import { useUntilFound } from "../../use-until-found.js";
 import { CARD_CORNER, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
 
 export const DISCLOSURE_BODY = {
@@ -34,6 +36,12 @@ export interface DisclosureDetailsProps {
 export interface DisclosureControl {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+}
+
+export interface DisclosureFound<Element extends HTMLElement> {
+  readonly state: DisclosureState;
+  readonly drawn: boolean;
+  readonly rest: RefObject<Element | null>;
 }
 
 export interface DisclosureFold {
@@ -129,6 +137,20 @@ export function DisclosureFind({
 
 export function useDisclosureFinding(): boolean {
   return useContext(FindContext);
+}
+
+export function useDisclosureFound<Element extends HTMLElement>(
+  state: DisclosureState,
+  folds: boolean,
+): DisclosureFound<Element> {
+  const finding = useContext(FindContext);
+  const [found, setFound] = useState(false);
+
+  if (found && !finding) setFound(false);
+  const shown = found ? { open: true, toggle: () => setFound(false) } : state;
+  const rest = useUntilFound<Element>(folds && finding && !shown.open, () => setFound(true));
+
+  return { state: shown, drawn: !folds || shown.open || finding, rest };
 }
 
 export function useDisclosureSummaryClick(): (event: MouseEvent<HTMLElement>) => void {

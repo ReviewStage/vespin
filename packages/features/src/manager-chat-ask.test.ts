@@ -11,13 +11,13 @@ import {
 import {
   CHAT_THREAD_LINE,
   type ChatThreadAsk,
-  chatAnswerShown,
-  chatLineAnswer,
   chatLineOpens,
+  chatLineSettled,
   chatThreadAsk,
   chatThreadLines,
   chatThreadLinesWithQuiet,
   chatThreadSummaryReplies,
+  SETTLED_SAID,
 } from "./manager-chat-ask.js";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
 
@@ -163,7 +163,7 @@ const WITHDRAWN_ITEM: Omit<InboxItem, "thread"> = {
 const WITHDRAWN = chatThreadAsk(WITHDRAWN_ITEM, [WITHDRAWN_ASK, WITHDRAW_NOTE]);
 
 describe("an agent's withdraw of its ask in a Manager's chat", () => {
-  it("draws the agent's own chat row stamped as the withdraw, with no quiet line beside it", () => {
+  it("draws the agent's own chat row saying it withdrew, with its reason, and no quiet line beside it", () => {
     const root = chatRow(ASK_ROW, { createdAt: 500 });
 
     const row = chatRow("c41d7a20", {
@@ -178,33 +178,36 @@ describe("an agent's withdraw of its ask in a Manager's chat", () => {
     expect(
       lines.map((line) =>
         line.kind === CHAT_THREAD_LINE.CHAT
-          ? chatAnswerShown({ ...chatLineAnswer(line), message: line.message })?.stamp.words
+          ? { settled: chatLineSettled(line), text: line.message.text }
           : line.kind,
       ),
-    ).toEqual([undefined, "Withdrew this ask"]);
+    ).toEqual([
+      { settled: undefined, text: "" },
+      { settled: SETTLED_SAID.WITHDREW, text: REASON },
+    ]);
   });
 
-  it("opens the withdraw's row under its own head even right after the agent's own reply", () => {
+  it("stands the withdraw apart, so the agent's next words open a message of their own", () => {
     const root = chatRow(ASK_ROW, { createdAt: 500 });
 
-    const said = chatRow("b7e2f913", {
-      text: "Checking the runbook.",
-      threadRoot: ASK_ROW,
-      createdAt: 2_900,
-    });
-
-    const row = chatRow("c41d7a20", {
+    const withdrew = chatRow("c41d7a20", {
       text: REASON,
       threadRoot: ASK_ROW,
       inboxMessageId: WITHDRAW_NOTE.id,
       createdAt: 3_000,
     });
 
-    const lines = chatThreadLines([root, said, row], [WITHDRAWN]);
+    const next = chatRow("c41d7a21", {
+      text: "Merging now.",
+      threadRoot: ASK_ROW,
+      createdAt: 3_060,
+    });
+
+    const lines = chatThreadLinesWithQuiet([root, withdrew, next], [WITHDRAWN]);
 
     expect(lines.map((line, at) => chatLineOpens(line, lines[at - 1]))).toEqual([
       false,
-      false,
+      true,
       true,
     ]);
   });

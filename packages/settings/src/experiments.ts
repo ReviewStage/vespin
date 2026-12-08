@@ -1,3 +1,4 @@
+import { SYNC_FAMILY_LIST, SYNC_SWITCHES, type SyncSwitch } from "@repo/features/sync-families";
 import type { UnparsedWireValue } from "@repo/wire";
 import { Option, Schema } from "effect";
 
@@ -8,7 +9,7 @@ export const EXPERIMENT = {
   CURSOR: "cursor",
 } as const;
 
-export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
+export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
 
 export const GRADUATED_WORKSPACE_EXPERIMENT = {
   DESCRIPTIONS: "descriptions",
@@ -59,7 +60,14 @@ export interface ExperimentEntry {
   readonly since: string;
 }
 
+const SYNC_EXPERIMENTS = SYNC_FAMILY_LIST.map((family) => {
+  const { switch: key, name, detail, owner, since } = family;
+
+  return { key, scope: EXPERIMENT_SCOPE.ACCOUNT, listed: false, name, detail, owner, since };
+});
+
 export const EXPERIMENTS = [
+  ...SYNC_EXPERIMENTS,
   {
     key: EXPERIMENT.CURSOR,
     scope: EXPERIMENT_SCOPE.ACCOUNT,
@@ -133,7 +141,13 @@ export type ExperimentChoices = Readonly<Partial<Record<Experiment, boolean>>>;
 
 export const NO_EXPERIMENTS: ExperimentChoices = {};
 
-export const isExperiment = Schema.is(Schema.Literals(Object.values(EXPERIMENT)));
+export const EXPERIMENT_LIST: readonly Experiment[] = [
+  ...Object.values(EXPERIMENT),
+  ...SYNC_SWITCHES,
+];
+
+export const isExperiment = Schema.is(Schema.Literals(EXPERIMENT_LIST));
+
 const isChoice = Schema.is(Schema.Boolean);
 const choicesRecord = Schema.Record(Schema.String, Schema.Unknown);
 

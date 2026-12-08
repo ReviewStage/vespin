@@ -23,7 +23,7 @@ export interface HomeRoute {
   readonly open: boolean;
   readonly standingIn: string | undefined;
   readonly onOpen: () => void;
-  readonly onTurn: (workspace: string) => void;
+  readonly onTurn: (workspace: string, pushes?: boolean) => void;
 }
 
 export function useHomeRoute(input: { listed: () => string | undefined }): HomeRoute {
@@ -40,9 +40,9 @@ export function useHomeRoute(input: { listed: () => string | undefined }): HomeR
     else void navigate({ to: "/$workspace", params: { workspace } });
   };
 
-  const onTurn = (workspace: string) => {
+  const onTurn = (workspace: string, pushes = false) => {
     if (standingIn === workspace) return;
-    void navigate({ to: "/$workspace", params: { workspace }, replace: true });
+    void navigate({ to: "/$workspace", params: { workspace }, replace: !pushes });
   };
 
   return { open, standingIn, onOpen, onTurn };
@@ -52,7 +52,7 @@ export interface BoardRoute {
   readonly open: boolean;
   readonly standingIn: string | undefined;
   readonly onOpen: (workspace: string) => void;
-  readonly onTurn: (workspace: string) => void;
+  readonly onTurn: (workspace: string, pushes?: boolean) => void;
   readonly onPreload: (workspace: string) => void;
 }
 
@@ -89,9 +89,9 @@ export function useBoardRoute(): BoardRoute {
     void navigate({ to: "/$workspace/tasks", params: { workspace } });
   };
 
-  const onTurn = (workspace: string) => {
+  const onTurn = (workspace: string, pushes = false) => {
     if (standingIn === workspace) return;
-    void navigate({ to: "/$workspace/tasks", params: { workspace }, replace: true });
+    void navigate({ to: "/$workspace/tasks", params: { workspace }, replace: !pushes });
   };
 
   const onPreload = (workspace: string) => {

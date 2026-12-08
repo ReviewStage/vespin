@@ -1,4 +1,5 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
+import { SETTLED_DID, type SettledSaid } from "@repo/features/manager-chat-ask";
 import {
   CHAT_EDIT_WORDS,
   CHAT_NEW_WORDS,
@@ -6,10 +7,11 @@ import {
   repliesWords,
 } from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
+import { GLYPH } from "../../icons/glyph-registry.js";
 import { ChevronRightIcon } from "../../icons/lucide-glyphs.js";
 import { ReplayUnmask } from "../../session-replay-marks.js";
 import { type ContextMenuProps, withContextMenu } from "../menu/context-menu.js";
-import { MetaReason, type MetaReasonValue } from "../meta-reason/meta-reason.js";
+import { MetaReason, type MetaReasonValue, MetaReasonWords } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
 import { TIME_LOOK, Time } from "../time/time.js";
 import { MessageActions, MessageFrame } from "./message.js";
@@ -41,6 +43,15 @@ function ContinuedGutter({
   );
 }
 
+function PinnedLine({ words }: { words: string }): React.JSX.Element {
+  return (
+    <span className="ui-channel-message-pinned flex min-w-0 items-center gap-icon-gap-compact text-caption text-muted-foreground [&_svg]:size-ui-12 [&_svg]:flex-none">
+      <GLYPH.PIN aria-hidden="true" />
+      <OneLine>{words}</OneLine>
+    </span>
+  );
+}
+
 export function ChannelMessage({
   avatar,
   name,
@@ -59,6 +70,8 @@ export function ChannelMessage({
   reminded = false,
   remindedAt,
   onRemoveReminder,
+  settled,
+  pinned,
   children,
 }: {
   avatar: ReactNode;
@@ -78,28 +91,42 @@ export function ChannelMessage({
   reminded?: boolean | undefined;
   remindedAt?: number | undefined;
   onRemoveReminder?: (() => void) | undefined;
+  settled?: SettledSaid | undefined;
+  pinned?: string | undefined;
   children: ReactNode;
 }): React.JSX.Element {
+  const joined = continues && settled === undefined;
+
   return (
     <MessageFrame
       revealActionsOnTap
       className="ui-channel-message relative -mx-ui-8 flex min-w-0 gap-ui-8 rounded-ui-6 px-ui-8 py-ui-4 hover:bg-muted data-[held]:bg-muted data-[open]:bg-message-open data-[open]:hover:bg-message-open data-[reminded]:bg-attention-tint"
-      data-continues={continues ? "" : undefined}
+      data-continues={joined ? "" : undefined}
+      data-settled={settled}
       data-reminded={reminded ? "" : undefined}
       data-held={held ? "" : undefined}
       data-open={open ? "" : undefined}
+      data-pinned={pinned === undefined ? undefined : ""}
       data-message-id={messageId}
     >
       <span className="ui-channel-message-avatar inline-flex w-channel-avatar flex-none items-start justify-center">
-        {continues ? <ContinuedGutter reminded={reminded} sentAt={sentAt} /> : avatar}
+        {joined ? <ContinuedGutter reminded={reminded} sentAt={sentAt} /> : avatar}
       </span>
       <div
         className="ui-channel-message-body flex min-w-0 flex-1 flex-col gap-ui-4"
         {...withContextMenu<HTMLDivElement>(contextMenu, {})}
       >
-        {continues ? null : (
-          <div className="ui-channel-message-head flex min-w-0 items-baseline gap-ui-6">
+        {pinned === undefined ? null : <PinnedLine words={pinned} />}
+        {joined ? null : (
+          <div
+            className={`ui-channel-message-head flex min-w-0 items-baseline gap-ui-6 ${settled === undefined ? "" : "flex-wrap gap-y-0"}`}
+          >
             <OneLine className="font-ui-semibold text-body text-foreground">{name}</OneLine>
+            {settled === undefined ? null : (
+              <span className="ui-channel-message-did min-w-0 text-body text-muted-foreground">
+                {SETTLED_DID[settled]}
+              </span>
+            )}
             {at === undefined ? null : (
               <span className="flex-none text-caption text-muted-foreground">{at}</span>
             )}
@@ -110,7 +137,7 @@ export function ChannelMessage({
           </div>
         )}
         <div
-          className={`ui-channel-message-words min-w-0 text-body leading-reading text-foreground data-[faded]:opacity-unsent ${edited ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline" : ""}`}
+          className={`ui-channel-message-words min-w-0 empty:hidden text-body leading-reading text-foreground data-[faded]:opacity-unsent ${edited ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline" : ""}`}
           data-faded={faded ? "" : undefined}
         >
           {children}
@@ -168,13 +195,22 @@ export function ThreadReplies({
       )}
       <span className="flex min-w-0 flex-1 items-center gap-ui-8">
         <span className="flex min-w-0 shrink items-center gap-icon-gap-compact">
-          <span className="ui-thread-replies-count flex-none font-ui-semibold text-accent-ink">
-            {repliesWords(count)}
-          </span>
-          {mark === undefined ? null : (
-            <span className="min-w-0 overflow-hidden whitespace-nowrap">
-              <MetaReason reason={mark} />
+          {count === 0 && mark !== undefined ? (
+            <span className="ui-thread-replies-reason min-w-0 overflow-hidden whitespace-nowrap">
+              <span className="sr-only">{`${CHAT_THREAD_WORDS.REPLY}, `}</span>
+              <MetaReasonWords reason={mark} />
             </span>
+          ) : (
+            <>
+              <span className="ui-thread-replies-count flex-none font-ui-semibold text-accent-ink">
+                {count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count)}
+              </span>
+              {mark === undefined ? null : (
+                <span className="min-w-0 overflow-hidden whitespace-nowrap">
+                  <MetaReason reason={mark} />
+                </span>
+              )}
+            </>
           )}
         </span>
         {lastAt === undefined ? null : (

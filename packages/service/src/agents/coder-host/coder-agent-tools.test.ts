@@ -59,6 +59,8 @@ import {
   AGENT_RUNTIME,
   AGENT_STATUS,
   agentMessageReplyLine,
+  MANAGER_ROLE,
+  type ManagerRole,
 } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
@@ -145,6 +147,7 @@ import {
 } from "../agent-tools.js";
 import { AUTOMATION_TOOL_REFUSAL } from "../automation-tools.js";
 import { AgentBrowser } from "../browser/agent-browser.js";
+import { NEW_MEMORY } from "../memory-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import {
   type AgentSessions,
@@ -945,7 +948,11 @@ test("list_agents and read_agent say an agent whose turn its usage limit holds i
   assert.deepEqual(tailTexts(read), [held]);
 });
 
-async function managerOn(userId: string, workspaceId: string): Promise<CallingAgent> {
+async function managerOn(
+  userId: string,
+  workspaceId: string,
+  managerRole?: ManagerRole,
+): Promise<CallingAgent> {
   const started = await database.run(
     createAgent(userId, {
       ...AGENT_CHOICE,
@@ -957,6 +964,7 @@ async function managerOn(userId: string, workspaceId: string): Promise<CallingAg
       prompt: null,
       runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
       kind: AGENT_KIND.MANAGER,
+      managerRole,
     }),
   );
 
@@ -986,7 +994,13 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
 
   assert.equal((await storedStart(owner, started)).userId, owner);
   assert.equal(agentSessions.sent.at(-1)?.headers.get(HEADER.ACCOUNT), owner);
-  const kept = await call(AGENT_TOOL.SAVE_MEMORY, { text: "Deploys go out from main." }, "keep");
+
+  const kept = await call(
+    AGENT_TOOL.SAVE_MEMORY,
+    { text: "Deploys go out from main.", replaces: NEW_MEMORY.NEW },
+    "keep",
+  );
+
   assert.equal(kept.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(kept));
   assert.deepEqual(
     (await database.run(listMemories(workspaceId))).map((memory) => memory.userId),
@@ -3209,6 +3223,7 @@ test("a coding agent remembers for its workspace, as its starter's words: a team
 
   const kept = await asCaller(AGENT_TOOL.SAVE_MEMORY, {
     text: fact,
+    replaces: NEW_MEMORY.NEW,
     workspaceId: elsewhere,
     userId: agents.strangers.userId,
   });
@@ -3238,7 +3253,12 @@ test("a teammate's agent corrects a memory in place as its own starter's words, 
   const host = hostOf();
   const asCaller = await peerCaller(host, agents.caller, agentSessions.services);
   const asTeammate = await peerCaller(host, agents.teammates, agentSessions.services);
-  const kept = await asCaller(AGENT_TOOL.SAVE_MEMORY, { text: "Deploys go out from main." });
+
+  const kept = await asCaller(AGENT_TOOL.SAVE_MEMORY, {
+    text: "Deploys go out from main.",
+    replaces: NEW_MEMORY.NEW,
+  });
+
   assert.ok(isRecord(kept.memory) && isWireString(kept.memory.id));
 
   const corrected = await asTeammate(AGENT_TOOL.SAVE_MEMORY, {
@@ -3248,6 +3268,7 @@ test("a teammate's agent corrects a memory in place as its own starter's words, 
 
   const refused = await asTeammate(AGENT_TOOL.SAVE_MEMORY, {
     text: `The deploy key is ${["ghp", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"].join("_")}.`,
+    replaces: NEW_MEMORY.NEW,
   });
 
   assert.equal(corrected.outcome, "corrected");
@@ -3280,9 +3301,15 @@ test("list_memories answers only the memories of the agent's own workspace kept 
   const host = hostOf();
   const asCaller = await peerCaller(host, agents.caller, agentSessions.services);
   const asOtherWorkspace = await peerCaller(host, agents.otherWorkspaces, agentSessions.services);
-  await asCaller(AGENT_TOOL.SAVE_MEMORY, { text: "Deploys go out from main." });
+  await asCaller(AGENT_TOOL.SAVE_MEMORY, {
+    text: "Deploys go out from main.",
+    replaces: NEW_MEMORY.NEW,
+  });
   await keepLastMonth(workspaceId, agents.caller.userId, "Tests run on PGlite.");
-  await asOtherWorkspace(AGENT_TOOL.SAVE_MEMORY, { text: "Docs build with Astro." });
+  await asOtherWorkspace(AGENT_TOOL.SAVE_MEMORY, {
+    text: "Docs build with Astro.",
+    replaces: NEW_MEMORY.NEW,
+  });
 
   const listed = await asCaller(AGENT_TOOL.LIST_MEMORIES, {
     since: weekAgo(),
@@ -3304,7 +3331,12 @@ test("forget_memory is refused for a memory in another member's words where the 
   const host = hostOf();
   const asCaller = await peerCaller(host, agents.caller, agentSessions.services);
   const asTeammate = await peerCaller(host, agents.teammates, agentSessions.services);
-  const kept = await asCaller(AGENT_TOOL.SAVE_MEMORY, { text: "Deploys go out from main." });
+
+  const kept = await asCaller(AGENT_TOOL.SAVE_MEMORY, {
+    text: "Deploys go out from main.",
+    replaces: NEW_MEMORY.NEW,
+  });
+
   assert.ok(isRecord(kept.memory) && isWireString(kept.memory.id));
 
   const refused = await asTeammate(AGENT_TOOL.FORGET_MEMORY, { memoryId: kept.memory.id });
@@ -3386,6 +3418,35 @@ test("list_agents, read_agent, and read_agent_changes never name an agent its st
 
   const listed = listedIds(await call(AGENT_TOOL.LIST_AGENTS, {}), "agents");
   assert.ok(!listed.includes(hidden.agent.id) && !listed.includes(sibling.agent.id));
+});
+
+test("a Chief of Staff, whose transcript its owner alone reads, lists and reads an agent its owner started on their own GitHub token, which a shared Manager and a teammate's Chief of Staff never name", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const alice = agents.caller.userId;
+  const hidden = await openTokenTask(alice, workspaceId, "acme/private");
+  const noAgent = { status: ACTION_RESULT_STATUS.REJECTED, reason: AGENT_TOOL_REFUSAL.NO_AGENT };
+
+  const callerOn = async (userId: string, managerRole?: ManagerRole) =>
+    peerCaller(hostOf(), await managerOn(userId, workspaceId, managerRole), agentSessions.services);
+
+  const chief = await callerOn(alice, MANAGER_ROLE.CHIEF_OF_STAFF);
+
+  assert.ok(listedIds(await chief(AGENT_TOOL.LIST_AGENTS, {}), "agents").includes(hidden.agent.id));
+  assert.equal(
+    (await chief(AGENT_TOOL.READ_AGENT, { agentId: hidden.agent.id })).status,
+    ACTION_RESULT_STATUS.ACCEPTED,
+  );
+
+  for (const blind of [
+    await callerOn(alice),
+    await callerOn(agents.teammates.userId, MANAGER_ROLE.CHIEF_OF_STAFF),
+  ]) {
+    assert.ok(
+      !listedIds(await blind(AGENT_TOOL.LIST_AGENTS, {}), "agents").includes(hidden.agent.id),
+    );
+    assert.deepEqual(await blind(AGENT_TOOL.READ_AGENT, { agentId: hidden.agent.id }), noAgent);
+  }
 });
 
 test("list_tasks, read_task, read_page, and update_task's blocks never name a task its starter reached on their own GitHub token to an agent whose transcript every teammate reads, while an agent on it reads it and its repository's other tasks", async () => {

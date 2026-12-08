@@ -160,6 +160,7 @@ export const LIVE_READ = {
   HISTORY: "taskHistory",
   MANAGER_CHAT: "managerChat",
   MANAGER_CHAT_THREAD: "managerChatThread",
+  MANAGER_CHAT_PINS: "managerChatPins",
   MANAGER_THREADS: "managerThreads",
   BROWSER_TABS: "browserTabs",
   REPOSITORY_LISTS: "repositoryLists",
@@ -189,6 +190,7 @@ export const LIVE_READ = {
   AUTOMATION_WORKSPACE_RUNS: "automationWorkspaceRuns",
   AUTOMATION_RUNS: "automationRuns",
   HELD_TASK: "heldTask",
+  POOL_ROWS: "poolRows",
 } as const;
 
 export type LiveRead = (typeof LIVE_READ)[keyof typeof LIVE_READ];

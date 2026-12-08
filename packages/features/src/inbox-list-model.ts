@@ -66,7 +66,6 @@ export const INBOX_FEED_EMPTY = {
   NOTHING_UNREAD: "Nothing unread",
   CAUGHT_UP: "You're all caught up",
   CAUGHT_UP_LINE: "Nothing is waiting on you.",
-  SHOW_ALL: "Show all",
 } as const;
 
 export const INBOX_READ_MARK = {
@@ -1669,7 +1668,7 @@ export const INBOX_THREAD_EVENT = {
 
 export const INBOX_EVENT_WORDS = {
   RESOLVED: "resolved this without an answer",
-  WITHDREW: "withdrew this",
+  WITHDREW: "withdrew this ask",
   REPLACED_BY_QUESTION: "replaced this with a newer question",
   REPLACED_BY_MESSAGE: "replaced this with a newer message",
   REPLACED: "replaced this",
@@ -1892,12 +1891,16 @@ export function inboxWithdrawNotes(events: InboxThreadEventsAfter): ReadonlySet<
 }
 
 export function inboxEventStands(line: InboxThreadEventLine): boolean {
-  return line.kind !== INBOX_THREAD_EVENT.WITHDRAWN || line.note === undefined;
+  return line.kind === INBOX_THREAD_EVENT.REPLACED || line.note === undefined;
 }
 
 export interface InboxThreadEventShown {
   readonly key: string;
-  readonly who: { readonly name: string; readonly agent: boolean };
+  readonly who: {
+    readonly name: string;
+    readonly agent: boolean;
+    readonly id?: string | undefined;
+  };
   readonly did: string;
   readonly at: number | undefined;
   readonly reason?: string | undefined;
@@ -1934,7 +1937,11 @@ export function inboxEventShown(
     case INBOX_THREAD_EVENT.RESOLVED:
       return {
         key: line.key,
-        who: { name: closerName(line.closer, names.readerId, names.memberName), agent: false },
+        who: {
+          name: closerName(line.closer, names.readerId, names.memberName),
+          agent: false,
+          id: line.closer?.userId,
+        },
         did: INBOX_EVENT_WORDS.RESOLVED,
         at,
       };
@@ -1968,9 +1975,7 @@ export function inboxThreadEventsShown(
   const shown = new Map<number, readonly InboxThreadEventShown[]>();
 
   for (const [after, lines] of inboxThreadEvents(item, item.thread ?? [])) {
-    const standing = lines.filter(
-      (line) => line.kind === INBOX_THREAD_EVENT.REPLACED || line.note === undefined,
-    );
+    const standing = lines.filter(inboxEventStands);
 
     if (standing.length > 0)
       shown.set(
@@ -1980,8 +1985,4 @@ export function inboxThreadEventsShown(
   }
 
   return shown;
-}
-
-export function inboxNoteSays(note: Pick<InboxMessage, "text" | "files">): boolean {
-  return note.text.trim() !== "" || (note.files?.length ?? 0) > 0;
 }

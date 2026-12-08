@@ -50,11 +50,7 @@ export function StepGlyph({ step }: { step: GlyphStep }): React.JSX.Element {
   if (place.task !== undefined) return <TaskStepGlyph taskId={place.task.taskId} />;
 
   if (routed === ROUTED_PLACE.AGENT && params.agentId !== undefined) {
-    return place.manager?.threads?.itemId === undefined ? (
-      <AgentStepGlyph agentId={params.agentId} />
-    ) : (
-      <GLYPH.THREAD />
-    );
+    return <AgentStepGlyph agentId={params.agentId} />;
   }
 
   if (routed === ROUTED_PLACE.PERSON && params.userId !== undefined) {

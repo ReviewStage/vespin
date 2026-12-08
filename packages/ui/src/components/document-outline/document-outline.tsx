@@ -1,41 +1,41 @@
 import { useState } from "react";
+import { cssCustomProperties } from "../../css.js";
 import { FoldChevronIcon, OutlineIcon } from "../../icons/lucide-glyphs.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
+import {
+  GROUP_HEADING,
+  GROUP_LOOK,
+  type GroupFold,
+  GroupHeader,
+} from "../group-header/group-header.js";
 import { OneLine } from "../one-line/one-line.js";
 import { PopoverIconButton } from "../popover-icon-button/popover-icon-button.js";
-
-export const OUTLINE_LEVEL = {
-  SECTION: "section",
-  SUB: "sub",
-} as const;
-
-export type OutlineLevel = (typeof OUTLINE_LEVEL)[keyof typeof OUTLINE_LEVEL];
 
 export interface OutlineHeading {
   readonly key: string;
   readonly words: string;
-  readonly level: OutlineLevel;
+  readonly level: number;
 }
 
-interface OutlineSection {
+interface OutlineEntry {
   readonly heading: OutlineHeading;
-  readonly subs: readonly OutlineHeading[];
+  readonly parts: OutlineEntry[];
 }
 
 const LIST =
   "ui-document-outline-list m-0 flex min-w-0 list-none flex-col border-0 border-l border-solid border-border p-0";
 
-const SUBS = "m-0 flex min-w-0 list-none flex-col p-0";
+const PARTS = "m-0 flex min-w-0 list-none flex-col p-0";
 
 const LINE = "flex min-w-0 items-center gap-ui-2";
 
 const ROW =
-  "ui-document-outline-row relative m-0 flex min-w-0 flex-1 cursor-press items-center rounded-ui-6 border-0 bg-transparent py-ui-4 pe-ui-4 text-left font-sans text-muted-foreground no-underline transition-[background-color,color] duration-(--ui-duration-hover) ease-plain hover:bg-secondary hover:text-foreground aria-[current=location]:font-label aria-[current=location]:text-foreground aria-[current=location]:before:absolute aria-[current=location]:before:inset-y-ui-4 aria-[current=location]:before:-left-px aria-[current=location]:before:w-ui-2 aria-[current=location]:before:rounded-ui-full aria-[current=location]:before:bg-foreground aria-[current=location]:before:content-['']";
+  "ui-document-outline-row relative m-0 flex min-w-0 flex-1 cursor-press items-center rounded-ui-6 border-0 bg-transparent py-ui-4 pe-ui-4 ps-[calc(var(--ui-space-12)*(var(--ui-outline-depth)+1))] text-left font-sans text-muted-foreground no-underline transition-[background-color,color] duration-(--ui-duration-hover) ease-plain hover:bg-secondary hover:text-foreground aria-[current=location]:font-label aria-[current=location]:text-foreground aria-[current=location]:before:absolute aria-[current=location]:before:inset-y-ui-4 aria-[current=location]:before:-left-px aria-[current=location]:before:w-ui-2 aria-[current=location]:before:rounded-ui-full aria-[current=location]:before:bg-foreground aria-[current=location]:before:content-['']";
 
-const ROW_LEVEL = {
-  [OUTLINE_LEVEL.SECTION]: "ps-ui-12 text-label",
-  [OUTLINE_LEVEL.SUB]: "ps-ui-24 text-caption",
-} as const satisfies Record<OutlineLevel, string>;
+const ROW_TYPE = {
+  TOP: "text-label",
+  NESTED: "text-caption",
+} as const;
 
 const WORDS = "min-w-0 flex-1";
 
@@ -50,17 +50,19 @@ const OUTLINE_WORDS = {
   fold: (words: string) => `Hide the parts of ${words}`,
 } as const;
 
-function sectionsOf(headings: readonly OutlineHeading[]): readonly OutlineSection[] {
-  const sections: { heading: OutlineHeading; subs: OutlineHeading[] }[] = [];
+function entriesOf(headings: readonly OutlineHeading[]): readonly OutlineEntry[] {
+  const top: OutlineEntry[] = [];
+  const open: OutlineEntry[] = [];
 
   for (const heading of headings) {
-    const open = sections.at(-1);
+    const entry: OutlineEntry = { heading, parts: [] };
 
-    if (heading.level === OUTLINE_LEVEL.SUB && open !== undefined) open.subs.push(heading);
-    else sections.push({ heading, subs: [] });
+    while ((open.at(-1)?.heading.level ?? 0) >= heading.level) open.pop();
+    (open.at(-1)?.parts ?? top).push(entry);
+    open.push(entry);
   }
 
-  return sections;
+  return top;
 }
 
 interface OutlineFolds {
@@ -70,30 +72,37 @@ interface OutlineFolds {
 
 const NO_FOLDS: OutlineFolds = { reading: undefined, open: new Map() };
 
-function holds(section: OutlineSection, current: string | undefined): boolean {
-  return section.heading.key === current || section.subs.some((sub) => sub.key === current);
+function holds(entry: OutlineEntry, current: string | undefined): boolean {
+  return entry.heading.key === current || entry.parts.some((part) => holds(part, current));
 }
 
 function readingOf(
-  sections: readonly OutlineSection[],
+  entries: readonly OutlineEntry[],
   current: string | undefined,
 ): string | undefined {
-  return sections.find((section) => holds(section, current))?.heading.key;
+  const holding = entries.find((entry) => holds(entry, current));
+
+  if (holding === undefined || holding.heading.key === current) return undefined;
+
+  return readingOf(holding.parts, current) ?? holding.heading.key;
 }
 
 function OutlineRow({
   heading,
+  depth,
   current,
   onJump,
 }: {
   heading: OutlineHeading;
+  depth: number;
   current: string | undefined;
   onJump: (key: string) => void;
 }): React.JSX.Element {
   return (
     <button
       type="button"
-      className={`${ROW} ${ROW_LEVEL[heading.level]}`}
+      className={`${ROW} ${depth === 0 ? ROW_TYPE.TOP : ROW_TYPE.NESTED}`}
+      style={cssCustomProperties({ "--ui-outline-depth": String(depth) })}
       aria-current={heading.key === current ? "location" : undefined}
       onClick={() => onJump(heading.key)}
     >
@@ -102,63 +111,109 @@ function OutlineRow({
   );
 }
 
+function OutlineEntries({
+  entries,
+  depth,
+  current,
+  open,
+  onFold,
+  onJump,
+}: {
+  entries: readonly OutlineEntry[];
+  depth: number;
+  current: string | undefined;
+  open: ReadonlyMap<string, boolean>;
+  onFold: (key: string, open: boolean) => void;
+  onJump: (key: string) => void;
+}): React.JSX.Element {
+  return (
+    <ol className={depth === 0 ? LIST : PARTS}>
+      {entries.map((entry) => {
+        const { key, words } = entry.heading;
+        const opened = open.get(key) ?? holds(entry, current);
+        const folding = entry.parts.length > 0;
+
+        return (
+          <li key={key} className="min-w-0">
+            <div className={LINE}>
+              <OutlineRow heading={entry.heading} depth={depth} current={current} onJump={onJump} />
+              {folding ? (
+                <IconButton
+                  size={BUTTON_SIZE.COMPACT}
+                  icon={
+                    <span className={CHEVRON} data-open={opened}>
+                      <FoldChevronIcon />
+                    </span>
+                  }
+                  label={opened ? OUTLINE_WORDS.fold(words) : OUTLINE_WORDS.open(words)}
+                  aria-expanded={opened}
+                  onClick={() => onFold(key, !opened)}
+                />
+              ) : null}
+            </div>
+            {folding && opened ? (
+              <OutlineEntries
+                entries={entry.parts}
+                depth={depth + 1}
+                current={current}
+                open={open}
+                onFold={onFold}
+                onJump={onJump}
+              />
+            ) : null}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export function DocumentOutline({
   headings,
   current,
   label,
+  fold,
   onJump,
 }: {
   headings: readonly OutlineHeading[];
   current: string | undefined;
   label: string;
+  fold?: GroupFold | undefined;
   onJump: (key: string) => void;
 }): React.JSX.Element {
   const [folds, setFolds] = useState<OutlineFolds>(NO_FOLDS);
-  const sections = sectionsOf(headings);
-  const reading = readingOf(sections, current);
+  const entries = entriesOf(headings);
+  const reading = readingOf(entries, current);
   const chosen = folds.reading === reading ? folds.open : NO_FOLDS.open;
 
   if (folds.reading !== reading && folds.open.size > 0) setFolds(NO_FOLDS);
 
+  const list = (
+    <OutlineEntries
+      entries={entries}
+      depth={0}
+      current={current}
+      open={chosen}
+      onFold={(key, open) => setFolds({ reading, open: new Map(chosen).set(key, open) })}
+      onJump={onJump}
+    />
+  );
+
   return (
     <nav aria-label={label} className="ui-document-outline min-w-0">
-      <ol className={LIST}>
-        {sections.map((section) => {
-          const { key, words } = section.heading;
-          const open = chosen.get(key) ?? holds(section, current);
-          const folding = section.subs.length > 0;
-
-          return (
-            <li key={key} className="min-w-0">
-              <div className={LINE}>
-                <OutlineRow heading={section.heading} current={current} onJump={onJump} />
-                {folding ? (
-                  <IconButton
-                    size={BUTTON_SIZE.COMPACT}
-                    icon={
-                      <span className={CHEVRON} data-open={open}>
-                        <FoldChevronIcon />
-                      </span>
-                    }
-                    label={open ? OUTLINE_WORDS.fold(words) : OUTLINE_WORDS.open(words)}
-                    aria-expanded={open}
-                    onClick={() => setFolds({ reading, open: new Map(chosen).set(key, !open) })}
-                  />
-                ) : null}
-              </div>
-              {folding && open ? (
-                <ol className={SUBS}>
-                  {section.subs.map((sub) => (
-                    <li key={sub.key} className="min-w-0">
-                      <OutlineRow heading={sub} current={current} onJump={onJump} />
-                    </li>
-                  ))}
-                </ol>
-              ) : null}
-            </li>
-          );
-        })}
-      </ol>
+      {fold === undefined ? (
+        list
+      ) : (
+        <GroupHeader
+          label={label}
+          glyph={<OutlineIcon />}
+          look={GROUP_LOOK.HEADING}
+          heading={GROUP_HEADING.NONE}
+          fold={fold}
+        >
+          {list}
+        </GroupHeader>
+      )}
     </nav>
   );
 }

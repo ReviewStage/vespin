@@ -282,6 +282,71 @@ it.layer(getTestDB())(
       );
 
       it.effect(
+        "a thread started under an id its starter chose answers the starter's retry, and refuses a teammate as taken",
+        () =>
+          Effect.gen(function* () {
+            const { owner, teammate, taskId } = yield* openSharedTask;
+            const id = randomUUID();
+
+            const asked = {
+              ...startOn(DESCRIPTION_TEXT, "email", "Or a link?"),
+              id,
+              clientKey: id,
+            };
+
+            const started = threadOf(
+              yield* startDescriptionCommentThread(member(owner), taskId, asked),
+            );
+
+            assert.equal(started.id, id);
+            assert.equal(
+              threadOf(yield* startDescriptionCommentThread(member(owner), taskId, asked)).id,
+              id,
+            );
+            assert.deepEqual(
+              yield* startDescriptionCommentThread(member(teammate), taskId, {
+                ...asked,
+                words: "Mine now",
+              }),
+              { status: DESCRIPTION_COMMENT_OUTCOME.ID_TAKEN },
+            );
+            assert.deepEqual(
+              yield* startDescriptionCommentThread(member(teammate), taskId, {
+                ...asked,
+                clientKey: randomUUID(),
+              }),
+              { status: DESCRIPTION_COMMENT_OUTCOME.ID_TAKEN },
+            );
+
+            const theirs = startOn(DESCRIPTION_TEXT, "invite", "Mine");
+
+            const their = threadOf(
+              yield* startDescriptionCommentThread(member(teammate), taskId, theirs),
+            );
+
+            const replyKey = randomUUID();
+
+            yield* actOnDescriptionCommentThread(member(owner), taskId, their.id, {
+              action: DESCRIPTION_COMMENT_ACTION.REPLY,
+              clientKey: replyKey,
+              words: "Agreed.",
+            });
+            assert.deepEqual(
+              yield* startDescriptionCommentThread(member(teammate), taskId, { ...theirs, id }),
+              { status: DESCRIPTION_COMMENT_OUTCOME.ID_TAKEN },
+            );
+            assert.deepEqual(
+              yield* startDescriptionCommentThread(member(owner), taskId, {
+                ...asked,
+                id: replyKey,
+                clientKey: replyKey,
+              }),
+              { status: DESCRIPTION_COMMENT_OUTCOME.ID_TAKEN },
+            );
+          }),
+      );
+
+      it.effect(
         "any member resolves and reopens a thread, each said in it, and only a comment's writer edits or deletes it",
         () =>
           Effect.gen(function* () {
@@ -768,6 +833,38 @@ it.layer(getTestDB())(
 
       const wordsOf = (workspaceId: string) =>
         Effect.map(listMemories(workspaceId), (memories) => memories.map((kept) => kept.text));
+
+      it.effect(
+        "a memory kept under an id its keeper chose answers the keeper's retry, and refuses a teammate or another workspace as taken",
+        () =>
+          Effect.gen(function* () {
+            const { owner, teammate, workspaceId } = yield* openTeam;
+            const elsewhere = yield* openWorkspace(owner);
+            const id = randomUUID();
+
+            const keep = (userId: string, workspace: string, words: string) =>
+              Effect.map(
+                rememberMemory(workspace, userId, words, undefined, undefined, undefined, id),
+                (outcome) => [outcome.kind, "memory" in outcome ? outcome.memory.id : undefined],
+              );
+
+            assert.deepEqual(
+              [
+                yield* keep(owner, workspaceId, DEPLOYS),
+                yield* keep(owner, workspaceId, DEPLOYS),
+                yield* keep(teammate, workspaceId, TESTS_RUN),
+                yield* keep(owner, elsewhere, TESTS_RUN),
+              ],
+              [
+                [MEMORY_OUTCOME.KEPT, id],
+                [MEMORY_OUTCOME.ALREADY_KEPT, id],
+                [MEMORY_OUTCOME.ID_TAKEN, undefined],
+                [MEMORY_OUTCOME.ID_TAKEN, undefined],
+              ],
+            );
+            assert.deepEqual(yield* wordsOf(workspaceId), [DEPLOYS]);
+          }),
+      );
 
       it.effect(
         "where a memory came from is read, with its agent's task, only by a member of its workspace who may open that task",

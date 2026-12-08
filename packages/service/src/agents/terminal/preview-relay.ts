@@ -18,6 +18,8 @@ export const NOT_RUNNING_HEADER = "x-vespin-preview-not-running";
 
 export const PREVIEW_ORIGIN_HEADER = "x-vespin-preview-origin";
 
+export const PREVIEW_ORIGIN_VARIABLE = "VESPIN_PREVIEW_ORIGIN";
+
 const RELAY_SOURCE = `"use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -63,7 +65,7 @@ const record = (port) => {
     cwd: fs.readlinkSync("/proc/" + pid + "/cwd"),
     uid: idOf(pid, "Uid"),
     gid: idOf(pid, "Gid"),
-    env: { PATH: environ.PATH || process.env.PATH, HOME: environ.HOME || "/" },
+    env: { PATH: environ.PATH || process.env.PATH, HOME: environ.HOME || "/", ...(environ.${PREVIEW_ORIGIN_VARIABLE} ? { ${PREVIEW_ORIGIN_VARIABLE}: environ.${PREVIEW_ORIGIN_VARIABLE} } : {}) },
   };
   // A state folder the relay makes is handed to the workspace's owner, who writes the checkout's record in it.
   const made = fs.mkdirSync(path.dirname(recordPath), { recursive: true });
@@ -89,15 +91,27 @@ else {
   restore(kept);
 }
 const host = "localhost:" + port;
+const NAMING_ORIGIN = new Set(["origin", "referer"]);
+const localOf = (value, origin) => {
+  let url;
+  try { url = new URL(value); } catch { return value; }
+  if (url.origin !== origin.origin) return value;
+  url.protocol = "http:";
+  url.host = host;
+  return value === origin.origin ? url.origin : url.href;
+};
 const headersOf = (raw) => {
   const named = raw.findIndex((name, at) => at % 2 === 0 && name.toLowerCase() === "${PREVIEW_ORIGIN_HEADER}");
   let origin;
   try { origin = named < 0 ? undefined : new URL(raw[named + 1]); } catch {}
   const replaced = new Set(["host", "${PREVIEW_ORIGIN_HEADER}", ...(origin ? ["x-forwarded-host", "x-forwarded-proto"] : [])]);
   const kept = [];
-  for (let at = 0; at < raw.length; at += 2) if (!replaced.has(raw[at].toLowerCase())) kept.push(raw[at], raw[at + 1]);
+  for (let at = 0; at < raw.length; at += 2) {
+    const name = raw[at].toLowerCase();
+    if (replaced.has(name)) continue;
+    kept.push(raw[at], origin && NAMING_ORIGIN.has(name) ? localOf(raw[at + 1], origin) : raw[at + 1]);
+  }
   kept.push("Host", host);
-  if (origin) kept.push("X-Forwarded-Host", origin.host, "X-Forwarded-Proto", origin.protocol.slice(0, -1));
   return kept;
 };
 const server = http.createServer((req, res) => {

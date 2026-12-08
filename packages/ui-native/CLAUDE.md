@@ -265,7 +265,7 @@ builds a control of its own.
   Slack's channel rows stand; its status ring, or a Manager's or an agent's
   tile with its `KindBadge`, MANAGER or AGENT, after its name, but
   without the badge under a heading that already names its kind, such as
-  Managers, or in an iPad's sidebar, as the desktop's sidebar draws none; its name,
+  Managers, on Home's Agents list, or in an iPad's sidebar, as the desktop's sidebar draws none; its name,
   set in bold while it has news with no unread dot; and at its end the
   stop sign of a blocked task, the count of its threads that need you
   (`NeedsYouDot`'s count, in the attention fill), its sub-tasks as a
@@ -345,7 +345,10 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   Nov 20, 2026). A tab's root (Tasks, Search) names itself in the
   stack's large title under its bar, collapsing into the bar as its list
   scrolls, as Mail, Notes and Reminders do, its photo, switcher, ⋯ and View
-  options staying in the bar above it. A split view's list stands its title
+  options staying in the bar above it. Home, the Agents tab's root, names
+  itself in its bar instead, in title 2 bold at the bar's leading edge,
+  a glassless item of its own after the workspace switcher's glass button
+  (`BarLeadTitle`, Dean, Dec 7, 2026), as Slack's Home does. A split view's list stands its title
   large under its bar too (`toolbarTitleDisplayMode("large")`), never
   leading it, since its bar also holds the switcher, ⋯ and the sidebar
   button, which a leading title folds into an overflow, and its search
@@ -510,11 +513,11 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   (`ScopePicker`), so another scope is one tap away. The Inbox's list stands
   its scopes in its ⋯ menu instead, the one shown checked over its other
   acts, as Mail's filter does, the checked one saying which is shown; the
-  Inbox feed stands its title inline and the panel's views, Inbox with its
-  count and All, as the segmented control in its one bar (`BarScopes`, the
-  Slack polish, Dec 6, 2026), Inbox standing as its Needs you and New
-  sections (`FeedList`'s `sections`), and Mark all as read as the panel's ✓✓
-  in its bar (Dean, Dec 4, 2026). A feed card's open ask ends in its options
+  Inbox feed stands its title inline and one view, as the panel's: its
+  Needs you and New sections, then Earlier for what is read but not done,
+  then Handled, what is done, folded under its header
+  (`FeedList`'s `sections`, a section's `fold`), with no switch of views
+  and no Mark all as read (Dean, Dec 7, 2026). A feed card's open ask ends in its options
   as small chips answered in place in two taps, where the list's rows draw
   them (`inboxActivity`'s `decide`) and they fit one line, else in one line
   of the ask's summary: a tap picks a chip, filling it in copper, and turns

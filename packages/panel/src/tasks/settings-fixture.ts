@@ -176,6 +176,18 @@ const SIGNED_IN_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.AUTOMATIONS_RUNS,
 ]);
 
+const PERSON_USAGE_KINDS: ReadonlySet<PortActKind> = new Set<PortActKind>([
+  ACT_KIND.WORKSPACE_BILLING_TOKENS,
+  ACT_KIND.WORKSPACE_BILLING_ACTIVITY,
+]);
+
+function answersAct(profile: string, kind: PortActKind): boolean {
+  return (
+    SIGNED_IN_PROFILES.has(profile) ||
+    (profile === RUN_PROFILE.PERSON && PERSON_USAGE_KINDS.has(kind))
+  );
+}
+
 const ACCOUNT_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.AGENT_VOICE,
   RUN_PROFILE.AGENT_VOICE_LIVE,
@@ -959,7 +971,7 @@ function stagedCalendarCount(at: number, day: number): number {
   return Math.round(((weekend ? 0.2 : 1.4) + noise * (weekend ? 0.15 : 0.7)) * ramp);
 }
 
-function stagedCalendar(): BillingActivityAnswer["calendar"] {
+function stagedCalendar(seed: number): BillingActivityAnswer["calendar"] {
   const today = Math.floor(NOW / DAY) * DAY;
 
   return Array.from({ length: CALENDAR_DAYS }, (_, at) => {
@@ -967,12 +979,12 @@ function stagedCalendar(): BillingActivityAnswer["calendar"] {
 
     return {
       day: new Date(day).toISOString().slice(0, 10),
-      agentsStarted: stagedCalendarCount(at, day),
+      agentsStarted: stagedCalendarCount(at + seed, day),
     };
   });
 }
 
-function stagedActivityAnswer(range: DayRange): BillingActivityAnswer {
+function stagedActivityAnswer(range: DayRange, member: string | undefined): BillingActivityAnswer {
   const scale = rangeScale(rangeDays(range));
   const scaled = (count: number) => Math.round(count * scale);
 
@@ -981,18 +993,25 @@ function stagedActivityAnswer(range: DayRange): BillingActivityAnswer {
     pullRequestsMerged: scaled(pullRequestsMerged),
   });
 
+  const members = [
+    { userId: FIXTURE_PERSON.MAYA.userId, ...counts(17, 11) },
+    { userId: FIXTURE_PERSON.ADA.userId, ...counts(14, 8) },
+    { userId: FIXTURE_PERSON.THEO.userId, ...counts(7, 3) },
+  ];
+
+  const at = members.findIndex((each) => each.userId === member);
+  const theirs = members[at];
+  const shown = theirs ?? counts(38, 21);
+
   return {
     month: range.to.slice(0, 7),
     from: range.from,
     to: range.to,
-    ...counts(38, 21),
+    agentsStarted: shown.agentsStarted,
+    pullRequestsMerged: shown.pullRequestsMerged,
     generatedAt: NOW,
-    calendar: stagedCalendar(),
-    members: [
-      { userId: FIXTURE_PERSON.MAYA.userId, ...counts(17, 11) },
-      { userId: FIXTURE_PERSON.ADA.userId, ...counts(14, 8) },
-      { userId: FIXTURE_PERSON.THEO.userId, ...counts(7, 3) },
-    ],
+    calendar: stagedCalendar(at + 1),
+    members: theirs === undefined ? members : [theirs],
     repositories: [
       { repository: "acme/relay", ...counts(19, 12) },
       { repository: "acme/web", ...counts(11, 6) },
@@ -1345,7 +1364,8 @@ const ANSWERS: StagedAnswers = {
     ],
   }),
   [ACT_KIND.WORKSPACE_BILLING_TOKENS]: (asked) => stagedTokensAnswer(stagedRange(asked)),
-  [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: (asked) => stagedActivityAnswer(stagedRange(asked)),
+  [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: (asked) =>
+    stagedActivityAnswer(stagedRange(asked), asked.userId),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => {
     acmeSandboxSize = { ...acmeSandboxSize, vcpus };
@@ -1865,7 +1885,7 @@ export function settingsActAnswer(
   kind: PortActKind,
   payload: PortActPayload<PortActKind>,
 ): { readonly answer: PortActResult<PortActKind> } | undefined {
-  if (!SIGNED_IN_PROFILES.has(profile)) return undefined;
+  if (!answersAct(profile, kind)) return undefined;
   // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
   const answer = ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;
 

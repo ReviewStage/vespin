@@ -80,6 +80,7 @@ export const chatOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Agent,
   line: Pick<SteerLine, "sender" | "metadata" | "adopts">,
   threadRoot?: string,
+  id: string = mintedChatId(),
 ) {
   if (agent.kind !== AGENT_KIND.MANAGER || !isPersonsOwn(line)) return undefined;
   const root = yield* threadRootOf(userId, agent.id, threadRoot);
@@ -87,7 +88,7 @@ export const chatOfLine = /* @__PURE__ */ Effect.fnUntraced(function* (
   const words = chatWordsOf(line.metadata);
 
   const chat: SteerChat = {
-    id: mintedChatId(),
+    id,
     threadRoot: root,
     ...(words === undefined ? undefined : { text: words }),
   };
