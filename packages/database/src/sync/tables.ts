@@ -70,7 +70,31 @@ import { defineSyncTable, LOG, type SyncTable, TOPIC_ON } from "./sync-table.js"
 export const taskSync = defineSyncTable(task, {
   topics: [
     { kind: TOPIC.TASK, column: task.id },
-    { kind: TOPIC.WORKSPACE, column: task.organizationId },
+    {
+      kind: TOPIC.WORKSPACE,
+      column: task.organizationId,
+      on: TOPIC_ON.CHANGE,
+      changes: [
+        task.userId,
+        task.name,
+        task.number,
+        task.parentTaskId,
+        task.mode,
+        task.status,
+        task.priority,
+        task.assigneeId,
+        task.managerAgentId,
+        task.creatorActor,
+        task.creatorAgentId,
+        task.repository,
+        task.githubAccess,
+        task.brief,
+        task.completedAt,
+        task.createdAt,
+        task.readThrough,
+        task.fromMessage,
+      ],
+    },
     { kind: TOPIC.TASK_PARENT, column: task.parentTaskId },
     {
       kind: TOPIC.REACH,
