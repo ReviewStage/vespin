@@ -45,7 +45,19 @@ function inOrder(
   return Object.fromEntries([...lists].map(([holder, items]) => [holder, inboxInOrder(items)]));
 }
 
+const groupedRows = new WeakMap<readonly PlacedInboxRow[], AppInboxItems>();
+
 function itemsOfRows(rows: readonly PlacedInboxRow[]): AppInboxItems {
+  const kept = groupedRows.get(rows);
+
+  if (kept !== undefined) return kept;
+  const grouped = groupedOf(rows);
+  groupedRows.set(rows, grouped);
+
+  return grouped;
+}
+
+function groupedOf(rows: readonly PlacedInboxRow[]): AppInboxItems {
   const tasks = new Map<string, InboxItem[]>();
   const agents = new Map<string, InboxItem[]>();
 

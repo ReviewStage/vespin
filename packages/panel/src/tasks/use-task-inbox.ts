@@ -148,7 +148,7 @@ function startsByItem(
 }
 
 function holdsSent(item: InboxItem, key: string): boolean {
-  return (item.thread ?? []).some((message) => message.clientKey === key);
+  return (item.thread ?? inboxRowOf(item).digest.tail).some((message) => message.clientKey === key);
 }
 
 const OVERLAY_OWNER = {
@@ -165,13 +165,15 @@ const REPLY_OVERLAY: OverlayKind<InboxItem, ReplyLaid> = {
   settledBy: (item, laid) =>
     item === undefined ? laid.message !== undefined : holdsSent(item, laid.reply.key),
   lay: (item, laid) => {
+    if (item.thread === undefined) return item;
+
     const lacking = laid.flatMap(({ reply, message }) =>
       message === undefined || holdsSent(item, reply.key) ? [] : [message],
     );
 
     if (lacking.length === 0) return item;
 
-    return { ...item, thread: [...(item.thread ?? []), ...lacking].toSorted(inboxThreadOrder) };
+    return { ...item, thread: [...item.thread, ...lacking].toSorted(inboxThreadOrder) };
   },
 };
 
@@ -875,7 +877,7 @@ export function useHeldTaskInbox(input: {
 
   return {
     board,
-    reading: active && !held.drawn && !failed,
+    reading: (active || byFeed) && !held.drawn && !failed,
     read,
     drawn: held.drawn,
     failed,
