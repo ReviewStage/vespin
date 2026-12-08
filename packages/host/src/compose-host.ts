@@ -137,6 +137,7 @@ import { type ManagerPinsPool, managerPinsPool } from "./manager-pins-pool.js";
 import { type ManagerThreadsPool, managerThreadsPool } from "./manager-threads-pool.js";
 import { messagesParams, messagesPool } from "./messages-pool.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
+import { outboxLanded } from "./outbox-landed.js";
 import {
   OLDER_PAGE,
   type OlderPage,
@@ -583,6 +584,11 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const poolRows = yield* heldPoolRows({
       pool,
       messages,
+      outboxHeld: outboxLanded({
+        pool,
+        messages,
+        on: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
+      }),
       turns,
       threads: threadsPool,
       pins: pinsPool,

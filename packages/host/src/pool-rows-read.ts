@@ -125,7 +125,7 @@ function pageThreadsOf(pageId: string): Chosen<CommentThreadRow> {
 
 const UNSENT_INBOX: Chosen<PooledMessage> = {
   where: (row) => eq(fieldOf(row, "seq"), UNSEQUENCED),
-  matches: (row) => row.seq === UNSEQUENCED && row.itemId !== null && row.delivered !== true,
+  matches: (row) => row.seq === UNSEQUENCED && row.itemId !== null,
 };
 
 const OUTBOX: PoolKindDeclaration<PooledMessage, typeof POOL_INDEX.OUTBOX> = {
@@ -424,15 +424,18 @@ function followed(
     case POOL_KIND.MESSAGE:
       if (key.index === POOL_INDEX.OUTBOX) {
         return key.value === dependencies.accountId()
-          ? followedOf<PooledMessage>(
-              (answered) =>
-                Effect.andThen(
-                  messages?.stood ?? Effect.void,
-                  followedOnce(pool, OUTBOX, UNSENT_INBOX, (rows) =>
-                    answered(rows.filter(UNSENT_INBOX.matches)),
+          ? heldBeside(
+              dependencies.outboxHeld,
+              followedOf<PooledMessage>(
+                (answered) =>
+                  Effect.andThen(
+                    messages?.stood ?? Effect.void,
+                    followedOnce(pool, OUTBOX, UNSENT_INBOX, (rows) =>
+                      answered(rows.filter(UNSENT_INBOX.matches)),
+                    ),
                   ),
-                ),
-              answers,
+                answers,
+              ),
             )
           : Effect.sync(() => answers.answered([]));
       }
@@ -465,6 +468,7 @@ export interface PoolRowsDependencies {
   readonly threads?: ManagerThreadsPool | undefined;
   readonly pins?: ManagerPinsPool | undefined;
   readonly tasksHeld?: TasksHeld | undefined;
+  readonly outboxHeld?: Effect.Effect<void, never, Scope.Scope> | undefined;
   readonly accountId: () => string | undefined;
   readonly gate: () => boolean;
   readonly tell: (held: AppPoolRows) => void;
