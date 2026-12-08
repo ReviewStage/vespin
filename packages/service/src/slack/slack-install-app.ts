@@ -38,7 +38,7 @@ import {
 } from "../http/http-effect.js";
 import { hostedKeyRing } from "../orpc/base.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
-import { SLACK_BOT_SCOPES, SlackApp, type SlackAppSettings } from "./slack-app.js";
+import { SlackApp, type SlackAppSettings } from "./slack-app.js";
 
 const SLACK_ORIGIN = "https://slack.com";
 
@@ -51,7 +51,7 @@ const AUTHORIZE_QUERY = {
   STATE: "state",
 } as const;
 
-const CALLBACK_QUERY = {
+export const SLACK_CALLBACK_QUERY = {
   CODE: "code",
   STATE: "state",
   ERROR: "error",
@@ -68,7 +68,7 @@ const SLACK_ACCESS_DENIED = "access_denied";
 
 const SLACK_CODE_PATTERN = /^[a-z][a-z0-9_]{0,62}$/u;
 
-const GRANT_CODE = /^[A-Za-z0-9._-]{1,256}$/u;
+export const SLACK_GRANT_CODE = /^[A-Za-z0-9._-]{1,256}$/u;
 
 const SEE_OTHER = 303;
 
@@ -93,7 +93,7 @@ type SlackAccess = typeof AccessSchema.Type;
 
 const AuthTestSchema = Schema.Struct({ bot_id: Schema.String });
 
-class SlackInstallFailure extends Data.TaggedError("SlackInstallFailure")<{
+export class SlackInstallFailure extends Data.TaggedError("SlackInstallFailure")<{
   readonly method: SlackMethod;
   readonly answered: boolean;
   readonly code?: string;
@@ -107,12 +107,14 @@ function codeOf(error: string | undefined): string | undefined {
   return error !== undefined && SLACK_CODE_PATTERN.test(error) ? error : undefined;
 }
 
+type SlackClientCredentials = Pick<SlackAppSettings, "clientId" | "clientSecret">;
+
 type CallAuth = (
   request: HttpClientRequest.HttpClientRequest,
 ) => HttpClientRequest.HttpClientRequest;
 
 const CALL_AUTH = {
-  client: (settings: SlackAppSettings): CallAuth =>
+  client: (settings: SlackClientCredentials): CallAuth =>
     HttpClientRequest.basicAuth(settings.clientId, Redacted.value(settings.clientSecret)),
   bot: (token: Redacted.Redacted<string>): CallAuth =>
     HttpClientRequest.bearerToken(Redacted.value(token)),
@@ -161,20 +163,21 @@ export function slackInstallCallback(origin: string): string {
 }
 
 export function slackAuthorizeUrl(
-  settings: SlackAppSettings,
+  clientId: string,
+  scopes: readonly string[],
   state: string,
   redirectUri: string,
 ): string {
   const url = new URL(AUTHORIZE_PATH, SLACK_ORIGIN);
-  url.searchParams.set(AUTHORIZE_QUERY.CLIENT_ID, settings.clientId);
-  url.searchParams.set(AUTHORIZE_QUERY.SCOPE, SLACK_BOT_SCOPES.join(","));
+  url.searchParams.set(AUTHORIZE_QUERY.CLIENT_ID, clientId);
+  url.searchParams.set(AUTHORIZE_QUERY.SCOPE, scopes.join(","));
   url.searchParams.set(AUTHORIZE_QUERY.REDIRECT_URI, redirectUri);
   url.searchParams.set(AUTHORIZE_QUERY.STATE, state);
 
   return url.toString();
 }
 
-const landedOnSlackError = Effect.fn("web/slackInstallError")(function* (error: string) {
+export const landedOnSlackError = Effect.fn("web/slackInstallError")(function* (error: string) {
   if (error === SLACK_ACCESS_DENIED) return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
   yield* Effect.logWarning(
     "Slack returned an install with an error",
@@ -184,7 +187,7 @@ const landedOnSlackError = Effect.fn("web/slackInstallError")(function* (error: 
   return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
 });
 
-function exchangeCode(settings: SlackAppSettings, code: string, redirectUri: string) {
+function exchangeCode(settings: SlackClientCredentials, code: string, redirectUri: string) {
   return slackCall(
     SLACK_METHOD.OAUTH_V2_ACCESS,
     { code, redirect_uri: redirectUri },
@@ -229,6 +232,41 @@ const keepInstall = Effect.fn("web/slackKeepInstall")(function* (
   return yield* hostedStoreOrUnavailable(kept);
 });
 
+interface GrantedSlackBot {
+  readonly access: SlackAccess;
+  readonly team: { readonly id: string; readonly name: string };
+  readonly botId: string;
+}
+
+export const grantedSlackBot = Effect.fn("web/grantedSlackBot")(function* (
+  credentials: SlackClientCredentials,
+  code: string,
+  redirectUri: string,
+): Effect.fn.Return<Option.Option<GrantedSlackBot>, SlackInstallFailure, HttpClient.HttpClient> {
+  const access = yield* exchangeCode(credentials, code, redirectUri);
+
+  if (access.team === null || access.is_enterprise_install) {
+    yield* Effect.logWarning("Slack returned an org-wide install, which is not kept");
+
+    return Option.none();
+  }
+
+  const token = Redacted.make(access.access_token);
+  const bot = yield* slackCall(SLACK_METHOD.AUTH_TEST, {}, AuthTestSchema, CALL_AUTH.bot(token));
+
+  return Option.some({ access, team: access.team, botId: bot.bot_id });
+});
+
+export const slackInstallFailureLanding = Effect.fn("web/slackInstallFailureLanding")(function* (
+  failure: SlackInstallFailure,
+) {
+  yield* Effect.logWarning("Slack did not grant an install", failure.message);
+
+  return failure.answered
+    ? INTEGRATION_LANDING_STATUS.NOT_COMPLETED
+    : INTEGRATION_LANDING_STATUS.UNAVAILABLE;
+});
+
 const grantedLanding = Effect.fn("web/slackGrantedLanding")(function* (
   settings: SlackAppSettings,
   userId: string,
@@ -240,18 +278,12 @@ const grantedLanding = Effect.fn("web/slackGrantedLanding")(function* (
   SlackInstallFailure | HostedRefusal,
   DatabaseServices | HttpClient.HttpClient | HostedEnvironment
 > {
-  const access = yield* exchangeCode(settings, code, redirectUri);
+  const granted = yield* grantedSlackBot(settings, code, redirectUri);
 
-  if (access.team === null || access.is_enterprise_install) {
-    yield* Effect.logWarning("Slack returned an org-wide install, which is not kept");
+  if (Option.isNone(granted)) return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
+  const { access, team, botId } = granted.value;
 
-    return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
-  }
-
-  const token = Redacted.make(access.access_token);
-  const bot = yield* slackCall(SLACK_METHOD.AUTH_TEST, {}, AuthTestSchema, CALL_AUTH.bot(token));
-
-  const saved = yield* keepInstall(userId, organizationId, access, access.team, bot.bot_id);
+  const saved = yield* keepInstall(userId, organizationId, access, team, botId);
 
   return saved ? INTEGRATION_LANDING_STATUS.CONNECTED : INTEGRATION_LANDING_STATUS.UNAVAILABLE;
 });
@@ -266,7 +298,7 @@ const callbackLanding = Effect.fn("web/slackCallbackLanding")(function* (
   DatabaseServices | SlackApp | HttpClient.HttpClient | HostedEnvironment
 > {
   const query = new URL(request.url).searchParams;
-  const state = query.get(CALLBACK_QUERY.STATE);
+  const state = query.get(SLACK_CALLBACK_QUERY.STATE);
 
   if (state === null) return INTEGRATION_LANDING_STATUS.EXPIRED;
 
@@ -286,12 +318,13 @@ const callbackLanding = Effect.fn("web/slackCallbackLanding")(function* (
     return yield* refusedInitiatorLanding(seams, request, userId, INTEGRATION_REFUSED_LANDING);
   }
 
-  const error = query.get(CALLBACK_QUERY.ERROR);
+  const error = query.get(SLACK_CALLBACK_QUERY.ERROR);
 
   if (error !== null) return yield* landedOnSlackError(error);
-  const code = query.get(CALLBACK_QUERY.CODE);
+  const code = query.get(SLACK_CALLBACK_QUERY.CODE);
 
-  if (code === null || !GRANT_CODE.test(code)) return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
+  if (code === null || !SLACK_GRANT_CODE.test(code))
+    return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
   const settings = yield* Effect.result((yield* SlackApp).settings);
 
   if (Result.isFailure(settings)) return INTEGRATION_LANDING_STATUS.UNAVAILABLE;
@@ -304,11 +337,8 @@ const callbackLanding = Effect.fn("web/slackCallbackLanding")(function* (
   const failure = granted.failure;
 
   if (!(failure instanceof SlackInstallFailure)) return yield* Effect.fail(failure);
-  yield* Effect.logWarning("Slack did not grant an install", failure.message);
 
-  return failure.answered
-    ? INTEGRATION_LANDING_STATUS.NOT_COMPLETED
-    : INTEGRATION_LANDING_STATUS.UNAVAILABLE;
+  return yield* slackInstallFailureLanding(failure);
 });
 
 const callbackEndpoint = (seams: InstallCallbackSeams) =>

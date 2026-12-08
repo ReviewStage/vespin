@@ -17,6 +17,7 @@ export type IntegrationInstallationStatus =
 export const INSTALL_INTENT_PROVIDER = {
   ...TRIGGER_PROVIDER,
   SLACK: INTEGRATION_PROVIDER.SLACK,
+  SLACK_MANAGER: "slack_manager",
 } as const;
 
 export type InstallIntentProvider =

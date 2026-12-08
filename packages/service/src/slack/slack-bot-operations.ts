@@ -29,7 +29,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { SlackApp } from "./slack-app.js";
+import { SLACK_BOT_SCOPES, SlackApp } from "./slack-app.js";
 import { SlackBot, type SlackWorkspaceBot, slackBotConfigured } from "./slack-bot.js";
 import { slackAuthorizeUrl, slackInstallCallback } from "./slack-install-app.js";
 
@@ -171,7 +171,14 @@ export const installSlackBot = Effect.fn("web/installSlackBot")(function* (
     openIntegrationInstallIntent(INSTALL_INTENT_PROVIDER.SLACK, userId, workspace.id),
   );
 
-  return { url: slackAuthorizeUrl(settings, state, slackInstallCallback(origin)) };
+  return {
+    url: slackAuthorizeUrl(
+      settings.clientId,
+      SLACK_BOT_SCOPES,
+      state,
+      slackInstallCallback(origin),
+    ),
+  };
 });
 
 export const disconnectSlackBot = Effect.fn("web/disconnectSlackBot")(function* (

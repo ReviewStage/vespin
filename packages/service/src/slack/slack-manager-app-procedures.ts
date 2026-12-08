@@ -1,5 +1,4 @@
-import type { DatabaseServices } from "@repo/database/core/query";
-import { type Agent, readVisibleAgent } from "@repo/database/models/agent-store";
+import type { Agent } from "@repo/database/models/agent-store";
 import type { KeyRing } from "@repo/database/models/provider-key-seal";
 import { workspaceSlackInstallation } from "@repo/database/models/slack-installation-store";
 import {
@@ -7,28 +6,25 @@ import {
   type SlackManagerApp,
   slackManagerAppOfAgent,
 } from "@repo/database/models/slack-manager-app-store";
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   SLACK_MANAGER_APP_FAILURE,
   type SlackManagerAppCreateAnswer,
   type SlackManagerAppFailure,
 } from "@repo/features/slack-manager-app-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { Data, Duration, Effect, Option, Redacted, Result, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { answeredWorkspace } from "../accounts/workspace-access.js";
 import { listMembers } from "../accounts/workspace-members.js";
-import { experimentOnIn } from "../agents/workspace-experiment-on.js";
 import {
   HOSTED_REFUSAL,
-  type HostedRefusal,
   hostedStoreOrUnavailable,
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
 import { managerFacePictureUrl } from "./manager-face-picture-app.js";
 import { SLACK_CONFIG_TOKEN_UNUSABLE, usableConfigToken } from "./slack-config-token.js";
+import { slackManagerAuthorizeUrl } from "./slack-manager-app-install.js";
 import { slackManagerAppManifest } from "./slack-manager-app-manifest.js";
+import { readManagerApp, workspaceManager } from "./slack-manager-app-reach.js";
 
 const SLACK_MANIFEST_CREATE_URL = "https://slack.com/api/apps.manifest.create";
 
@@ -212,27 +208,6 @@ export function setIcon(
   });
 }
 
-const workspaceManager = Effect.fn("web/slackManagerAppManager")(function* (
-  userId: string,
-  workspaceId: string,
-  agentId: string,
-): Effect.fn.Return<Agent, HostedRefusal, DatabaseServices> {
-  const workspace = yield* answeredWorkspace(userId, workspaceId);
-
-  if (!(yield* experimentOnIn(workspace.id, EXPERIMENT.MANAGER_SLACK_APPS))) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  }
-
-  const agent = Option.filter(
-    yield* hostedStoreOrUnavailable(readVisibleAgent(userId, agentId)),
-    (found) => found.organizationId === workspace.id && found.kind === AGENT_KIND.MANAGER,
-  );
-
-  if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-  return agent.value;
-});
-
 const createManagerSlackApp = Effect.fn("web/createManagerSlackApp")(function* (
   ring: KeyRing,
   userId: string,
@@ -315,6 +290,18 @@ export function slackManagerAppProcedures(seams: SlackManagerAppProcedureSeams) 
           Effect.succeed(failedAnswer(failure, detail)),
         ),
       );
+    }),
+    installUrl: held.installUrl.effect(function* ({ context, input }) {
+      const app = yield* readManagerApp(context.ring, {
+        userId: context.userId,
+        organizationId: input.workspaceId,
+        agentId: input.agentId,
+      });
+
+      if (Option.isNone(app)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      const { origin } = new URL(context.request.url);
+
+      return { url: yield* slackManagerAuthorizeUrl(context.userId, app.value, origin) };
     }),
   };
 }

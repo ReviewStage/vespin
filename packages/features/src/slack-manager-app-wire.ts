@@ -43,3 +43,7 @@ export const slackManagerAppCreateAnswerSchema = EffectSchema.Struct({
 });
 
 export type SlackManagerAppCreateAnswer = typeof slackManagerAppCreateAnswerSchema.Type;
+
+export const slackManagerAppInstallUrlAnswerSchema = EffectSchema.Struct({
+  url: EffectSchema.String,
+});
