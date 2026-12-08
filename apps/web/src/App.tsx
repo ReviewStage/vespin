@@ -141,7 +141,7 @@ export function App(): React.JSX.Element {
       />
       <LandingSection
         title="Bring your own subscriptions and keys."
-        lead="Run agents on your Codex or Claude plan, or bring your own API keys."
+        lead="Run agents on your Claude, Codex, or Google AI plan, or bring your own API keys."
         scene={LANDING_SCENE.KEYS}
       />
       <LandingSection
