@@ -81,6 +81,12 @@ const LAID_UNDER_KEY: ChatThreadAsk<{ readonly key: string }> = {
   resolves: [],
 };
 
+const KEYED_ONLY: ChatThreadAsk<{ readonly key: string }> = {
+  item: { key: ASK_ROW },
+  thread: [ASK, { ...SAID, clientKey: REPLY, answers: ANSWERS }],
+  resolves: [],
+};
+
 const RESOLVED: ChatThreadAsk<{ readonly key: string }> = {
   item: { key: ASK_ROW },
   thread: [ASK, SAID],
@@ -104,6 +110,12 @@ describe("a member's chat row on a Manager's ask", () => {
         askThread: LAID_UNDER_KEY.thread,
         resolve: undefined,
       },
+    },
+    {
+      said: "an answer whose chat row shares only its send's client key",
+      asks: KEYED_ONLY,
+      row: { answers: ANSWERS },
+      drawn: { kind: CHAT_THREAD_LINE.CHAT, askThread: KEYED_ONLY.thread, resolve: undefined },
     },
     {
       said: "a resolve's note",
