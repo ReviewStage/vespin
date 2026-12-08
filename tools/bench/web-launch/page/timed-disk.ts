@@ -13,7 +13,7 @@ import {
 } from "@tanstack/browser-db-sqlite-persistence";
 import type { CollectionsDisk } from "../../../../apps/web/src/app/web-kept-collections.js";
 
-export const DATABASE_OPENED = "<database opened>";
+const DATABASE_OPENED = "<database opened>";
 
 export interface SqlCall {
   readonly file: string;

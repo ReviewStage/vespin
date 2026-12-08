@@ -1044,6 +1044,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     view = { ...kept, ...lists };
     published = view;
     kernel.emit(GATEWAY_EVENT.TASKS_CHANGED, carried(view));
+
+    if (view.listStatus === TASKS_READ.READY) laid();
   }
 
   function laid(): void {
@@ -1053,8 +1055,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   function write(next: Partial<ListedTasksView>): void {
     view = { ...view, ...next };
     publish();
-
-    if (view.listStatus === TASKS_READ.READY) laid();
   }
 
   function closeActive(): void {
