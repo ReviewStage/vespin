@@ -1200,11 +1200,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             yield* poolThreads.open;
             yield* poolTurns.open;
 
-            if (opened && opening === capabilitiesOpened) {
-              publishSyncApplied(switches.applied());
-              keptOpenedAt = opening;
-              PubSub.publishUnsafe(familiesRechecked, undefined);
-            }
+            if (opened && opening === capabilitiesOpened) publishSyncApplied(switches.applied());
 
             yield* passed(GATE_STEP.LOCAL);
 
@@ -1228,6 +1224,11 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
             yield* integrations.open;
             yield* installedSkills.open;
             yield* passed(GATE_STEP.OPEN);
+
+            if (opened && opening === capabilitiesOpened) {
+              keptOpenedAt = opening;
+              PubSub.publishUnsafe(familiesRechecked, undefined);
+            }
           }
 
           yield* settings.emitSettings();
@@ -1276,10 +1277,13 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         return undefined;
       }
 
-      const chosen = yield* Effect.orElseSucceed(settings.store.snapshot(), () => undefined);
+      const chosen = yield* Effect.option(settings.store.snapshot());
 
-      if (opened !== keptOpenedAt || opened !== capabilitiesOpened) return undefined;
-      const wanted = syncFamiliesOn(chosen?.experiments ?? NO_EXPERIMENTS);
+      if (Option.isNone(chosen) || opened !== keptOpenedAt || opened !== capabilitiesOpened) {
+        return undefined;
+      }
+
+      const wanted = syncFamiliesOn(chosen.value.experiments ?? NO_EXPERIMENTS);
       const applied = switches.applied();
 
       return wanted.size === applied.length && applied.every((family) => wanted.has(family))
