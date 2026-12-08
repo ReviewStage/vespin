@@ -216,10 +216,9 @@ const openPageSchema = storedStripTab(STRIP_TAB_KIND.PAGE, {
   shownOn: Schema.optional(Schema.String),
 });
 
-const openFileSchema = Schema.Struct({
+const fileVisitFields = {
   path: Schema.String,
   range: Schema.optional(Schema.Struct({ startLine: Schema.Number, endLine: Schema.Number })),
-  opened: Schema.Number,
   browsedOn: Schema.optional(Schema.String),
   reads: Schema.optional(
     Schema.Struct({
@@ -231,6 +230,15 @@ const openFileSchema = Schema.Struct({
     }),
   ),
   commit: Schema.optional(Schema.String),
+};
+
+const fileVisitSchema = Schema.Struct(fileVisitFields);
+
+const openFileSchema = Schema.Struct({
+  ...fileVisitFields,
+  opened: Schema.Number,
+  back: Schema.optional(Schema.Array(fileVisitSchema)),
+  forward: Schema.optional(Schema.Array(fileVisitSchema)),
 });
 
 const anyTabSchema = Schema.Union([sidePanelTabSchema, changesKindTabSchema]);
@@ -1465,6 +1473,22 @@ function heldPin(pin: KeptPin): PinnedTab[] {
   return [{ ...fields, task: pin.task }];
 }
 
+type KeptFile = NonNullable<SessionSidePanel["files"]>[number];
+
+function heldVisit<Visit extends Pick<KeptFile, "range">>(
+  visit: Visit,
+): Visit & Pick<OpenFile, "range"> {
+  return { ...visit, range: visit.range };
+}
+
+function heldFile({ back, forward, ...file }: KeptFile): OpenFile {
+  return {
+    ...heldVisit(file),
+    ...(back === undefined ? undefined : { back: back.map(heldVisit) }),
+    ...(forward === undefined ? undefined : { forward: forward.map(heldVisit) }),
+  };
+}
+
 function settled(state: SessionSidePanel): HeldState {
   const { tab } = state;
   const pins: readonly KeptPin[] = state.pins ?? [];
@@ -1478,7 +1502,7 @@ function settled(state: SessionSidePanel): HeldState {
     transcripts: state.transcripts ?? [],
     threads: state.threads ?? [],
     inboxThreads: state.inboxThreads ?? [],
-    files: (state.files ?? []).map((file) => ({ ...file, range: file.range })),
+    files: (state.files ?? []).map(heldFile),
     pages: state.pages ?? [],
     terminals: [],
     locals: [],
@@ -1613,13 +1637,53 @@ function storedText(): string | null {
   }
 }
 
-function readStored(): HeldState {
-  const kept = Option.orElse(
-    decodeSession(readSidePanelSession()),
-    (): Option.Option<SessionSidePanel> => decodeStored(storedText()),
-  );
+function withSessionTabs(shared: SidePanelState, session: SessionSidePanel): SessionSidePanel {
+  const tasks = Object.fromEntries([
+    ...Object.entries(session.tasks ?? {}),
+    ...Object.entries(shared.tasks ?? {}).map(([task, tabs]) => {
+      const own = session.tasks?.[task];
 
-  return settled(Option.getOrElse(kept, () => FIRST_LAUNCH));
+      return [
+        task,
+        own === undefined
+          ? tabs
+          : {
+              ...tabs,
+              recent: own.recent,
+              order: own.order,
+              viewedAt: own.viewedAt,
+              owners: own.owners,
+            },
+      ] as const;
+    }),
+  ]);
+
+  const { tab, subagents, transcripts, threads, inboxThreads, files, pages } = session;
+
+  return {
+    ...shared,
+    ...(tab === undefined ? undefined : { tab }),
+    tasks,
+    subagents,
+    transcripts,
+    threads,
+    inboxThreads,
+    files,
+    pages,
+    openedCloudBrowsers: session.openedCloudBrowsers,
+  };
+}
+
+function readStored(): HeldState {
+  const shared = Option.getOrElse(decodeStored(storedText()), () => FIRST_LAUNCH);
+  const session = decodeSession(readSidePanelSession());
+
+  return settled(
+    Option.match(session, {
+      onNone: () => shared,
+      onSome: (kept) => withSessionTabs(shared, kept),
+    }),
+  );
 }
 
 function shownTab(
