@@ -1,8 +1,8 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "9700759b-e214-4917-94f2-ef0ea6d1544a",
-  "prevIds": ["4bca5e79-053b-41a2-abf2-1682daba488b", "ef1b8804-31bb-4df4-8e1b-7ac7e5b20097"],
+  "id": "968e4136-144d-4050-93f1-922db15b6304",
+  "prevIds": ["1f10d20d-a554-4624-8ec6-cfd6786ffff8"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -282,7 +282,31 @@
     },
     {
       "isRlsEnabled": false,
+      "name": "claude_session_blob",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "claude_session_blob_backfill",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
       "name": "claude_session_entries",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "conversation_usage",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "conversation_usage_models",
       "entityType": "tables",
       "schema": "public"
     },
@@ -432,6 +456,12 @@
     },
     {
       "isRlsEnabled": false,
+      "name": "inbox_message_alias",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
       "name": "installed_skill",
       "entityType": "tables",
       "schema": "public"
@@ -457,6 +487,12 @@
     {
       "isRlsEnabled": false,
       "name": "integration_installation",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "later_item",
       "entityType": "tables",
       "schema": "public"
     },
@@ -498,12 +534,6 @@
     },
     {
       "isRlsEnabled": false,
-      "name": "manager_chat_message",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
       "name": "manager_chat_pin",
       "entityType": "tables",
       "schema": "public"
@@ -529,6 +559,18 @@
     {
       "isRlsEnabled": false,
       "name": "native_call_key",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "origin",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "origin_link",
       "entityType": "tables",
       "schema": "public"
     },
@@ -2302,6 +2344,19 @@
       "table": "agent"
     },
     {
+      "type": "jsonb",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "from_message",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent"
+    },
+    {
       "type": "uuid",
       "typeSchema": null,
       "notNull": true,
@@ -3917,19 +3972,6 @@
       "table": "attachment"
     },
     {
-      "type": "bytea",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "bytes",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "attachment"
-    },
-    {
       "type": "text",
       "typeSchema": null,
       "notNull": false,
@@ -3938,19 +3980,6 @@
       "generated": null,
       "identity": null,
       "name": "blob_key",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "attachment"
-    },
-    {
-      "type": "bytea",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "mp4_bytes",
       "entityType": "columns",
       "schema": "public",
       "table": "attachment"
@@ -6829,6 +6858,110 @@
       "table": "claude_broken_sessions"
     },
     {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "key",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "claude_session_blob"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "name": "refs",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "claude_session_blob"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "claude_session_blob"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "1",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "claude_session_blob_backfill"
+    },
+    {
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "name": "after",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "claude_session_blob_backfill"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "1",
+      "generated": null,
+      "identity": null,
+      "name": "pass",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "claude_session_blob_backfill"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 1,
+      "default": "'{}'",
+      "generated": null,
+      "identity": null,
+      "name": "passed",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "claude_session_blob_backfill"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "leased_until",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "claude_session_blob_backfill"
+    },
+    {
       "type": "bigserial",
       "typeSchema": null,
       "notNull": true,
@@ -6959,6 +7092,32 @@
       "table": "claude_session_entries"
     },
     {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 1,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "blob_keys",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "claude_session_entries"
+    },
+    {
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "blob_bytes",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "claude_session_entries"
+    },
+    {
       "type": "timestamp with time zone",
       "typeSchema": null,
       "notNull": true,
@@ -6970,6 +7129,175 @@
       "entityType": "columns",
       "schema": "public",
       "table": "claude_session_entries"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "conversation_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "conversation_usage"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "conversation_usage"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "turns",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "conversation_usage"
+    },
+    {
+      "type": "double precision",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "input_tokens",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "conversation_usage"
+    },
+    {
+      "type": "double precision",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "output_tokens",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "conversation_usage"
+    },
+    {
+      "type": "double precision",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "cached_input_tokens",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "conversation_usage"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "gen_random_uuid()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "conversation_usage_models"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "conversation_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "conversation_usage_models"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "model",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "conversation_usage_models"
+    },
+    {
+      "type": "double precision",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "input_tokens",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "conversation_usage_models"
+    },
+    {
+      "type": "double precision",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "output_tokens",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "conversation_usage_models"
+    },
+    {
+      "type": "double precision",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "cached_input_tokens",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "conversation_usage_models"
+    },
+    {
+      "type": "double precision",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "cache_write_tokens",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "conversation_usage_models"
     },
     {
       "type": "uuid",
@@ -9724,6 +10052,19 @@
       "table": "inbox_item"
     },
     {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "name": "touched",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_item"
+    },
+    {
       "type": "timestamp with time zone",
       "typeSchema": null,
       "notNull": false,
@@ -9914,6 +10255,19 @@
       "generated": null,
       "identity": null,
       "name": "text",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_message"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "item_text",
       "entityType": "columns",
       "schema": "public",
       "table": "inbox_message"
@@ -10160,6 +10514,32 @@
       "entityType": "columns",
       "schema": "public",
       "table": "inbox_message"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "twin_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_message_alias"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "message_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_message_alias"
     },
     {
       "type": "uuid",
@@ -10712,6 +11092,110 @@
       "typeSchema": null,
       "notNull": true,
       "dimensions": 0,
+      "default": "gen_random_uuid()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "subject_kind",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "message_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "saved_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "remind_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "completed_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "notified_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
       "default": null,
       "generated": null,
       "identity": null,
@@ -10807,6 +11291,32 @@
       "generated": null,
       "identity": null,
       "name": "refresh_due_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "live_activity"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "widget_sent_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "live_activity"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "widget_sent_state",
       "entityType": "columns",
       "schema": "public",
       "table": "live_activity"
@@ -11206,217 +11716,13 @@
       "typeSchema": null,
       "notNull": true,
       "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "agent_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
+      "default": "gen_random_uuid()",
       "generated": null,
       "identity": null,
       "name": "id",
       "entityType": "columns",
       "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "type": "bigint",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": {
-        "type": "always",
-        "name": "manager_chat_message_seq_seq",
-        "increment": "1",
-        "startWith": "1",
-        "minValue": "1",
-        "maxValue": "9223372036854775807",
-        "cache": 1,
-        "cycle": false
-      },
-      "name": "seq",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "author_kind",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "author_user_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "author_name",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "text",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "type": "jsonb",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "'[]'",
-      "generated": null,
-      "identity": null,
-      "name": "attachments",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "thread_root",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "type": "boolean",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "false",
-      "generated": null,
-      "identity": null,
-      "name": "broadcast",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "turn_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "line_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "type": "uuid",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "inbox_message_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "client_key",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "edited_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "manager_chat_message"
+      "table": "manager_chat_pin"
     },
     {
       "type": "uuid",
@@ -11434,12 +11740,25 @@
     {
       "type": "text",
       "typeSchema": null,
-      "notNull": true,
+      "notNull": false,
       "dimensions": 0,
       "default": null,
       "generated": null,
       "identity": null,
       "name": "message_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "manager_chat_pin"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "inbox_message_id",
       "entityType": "columns",
       "schema": "public",
       "table": "manager_chat_pin"
@@ -11499,12 +11818,25 @@
     {
       "type": "text",
       "typeSchema": null,
-      "notNull": true,
+      "notNull": false,
       "dimensions": 0,
       "default": null,
       "generated": null,
       "identity": null,
       "name": "message_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "manager_chat_reaction"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "inbox_message_id",
       "entityType": "columns",
       "schema": "public",
       "table": "manager_chat_reaction"
@@ -11833,6 +12165,292 @@
       "entityType": "columns",
       "schema": "public",
       "table": "native_call_key"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "gen_random_uuid()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "organization_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "kind",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "chat_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "slack_channel",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "slack_ts",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "automation_run_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "requester_user_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "gen_random_uuid()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "origin_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "subject_kind",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "task_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agent_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "repository",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "pull_request_number",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "inbox_message_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "automation_run_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "how",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "position",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "origin_link"
     },
     {
       "type": "text",
@@ -15402,6 +16020,19 @@
       "table": "task"
     },
     {
+      "type": "jsonb",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "from_message",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "task"
+    },
+    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -17741,6 +18372,34 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "(\"from_message\"->>'agentId')",
+          "isExpression": true,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "(\"from_message\"->>'chatId')",
+          "isExpression": true,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"from_message\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "agent_from_message",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "agent"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "runner_token_hash",
           "isExpression": false,
           "asc": true,
@@ -19258,6 +19917,27 @@
           "asc": true,
           "nullsFirst": false,
           "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "conversation_usage_user",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "conversation_usage"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
         },
         {
           "value": "name",
@@ -20373,6 +21053,76 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "message_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"message_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "later_item_message",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "later_item_user",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "remind_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"remind_at\" is not null and \"completed_at\" is null and \"notified_at\" is null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "later_item_due",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "refresh_due_at",
           "isExpression": false,
           "asc": true,
@@ -20450,7 +21200,7 @@
           "opclass": null
         },
         {
-          "value": "client_key",
+          "value": "message_id",
           "isExpression": false,
           "asc": true,
           "nullsFirst": false,
@@ -20458,98 +21208,35 @@
         }
       ],
       "isUnique": true,
-      "where": null,
+      "where": "\"message_id\" is not null",
       "with": "",
       "method": "btree",
       "concurrently": false,
-      "name": "manager_chat_message_client_key",
+      "name": "manager_chat_pin_chat_message",
       "entityType": "indexes",
       "schema": "public",
-      "table": "manager_chat_message"
+      "table": "manager_chat_pin"
     },
     {
       "nameExplicit": true,
       "columns": [
         {
-          "value": "agent_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "seq",
+          "value": "inbox_message_id",
           "isExpression": false,
           "asc": true,
           "nullsFirst": false,
           "opclass": null
         }
       ],
-      "isUnique": false,
-      "where": null,
+      "isUnique": true,
+      "where": "\"inbox_message_id\" is not null",
       "with": "",
       "method": "btree",
       "concurrently": false,
-      "name": "manager_chat_message_agent_seq",
+      "name": "manager_chat_pin_inbox_message",
       "entityType": "indexes",
       "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "agent_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "thread_root",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "seq",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": false,
-      "where": "\"thread_root\" is not null",
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "manager_chat_message_thread_seq",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "turn_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": false,
-      "where": "\"turn_id\" is not null",
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "manager_chat_message_turn",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "manager_chat_message"
+      "table": "manager_chat_pin"
     },
     {
       "nameExplicit": true,
@@ -20624,6 +21311,90 @@
       "method": "btree",
       "concurrently": false,
       "name": "manager_chat_reaction_of_message",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "manager_chat_reaction"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "inbox_message_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"inbox_message_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "manager_chat_reaction_of_inbox_message",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "manager_chat_reaction"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "inbox_message_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "kind",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "reactor_user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"inbox_message_id\" is not null and \"reactor_user_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "manager_chat_reaction_message_member",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "manager_chat_reaction"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "inbox_message_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "kind",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"inbox_message_id\" is not null and \"reactor_user_id\" is null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "manager_chat_reaction_message_manager",
       "entityType": "indexes",
       "schema": "public",
       "table": "manager_chat_reaction"
@@ -20872,6 +21643,328 @@
       "entityType": "indexes",
       "schema": "public",
       "table": "memory_recall"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "organization_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "origin_organization",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "agent_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"agent_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "origin_agent",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "agent_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "chat_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"chat_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "origin_member_message",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "organization_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "slack_channel",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "slack_ts",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"slack_ts\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "origin_slack_message",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "automation_run_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"automation_run_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "origin_automation_run",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "requester_user_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"requester_user_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "origin_requester",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "origin_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "origin_link_origin",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "task_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "origin_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"task_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "origin_link_task",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "agent_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "origin_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"agent_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "origin_link_agent",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "repository",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "pull_request_number",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "origin_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"pull_request_number\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "origin_link_pull_request",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "inbox_message_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "subject_kind",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "origin_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"inbox_message_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "origin_link_message",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "automation_run_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "origin_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"automation_run_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "origin_link_run",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "origin_link"
     },
     {
       "nameExplicit": true,
@@ -21730,6 +22823,34 @@
       "method": "btree",
       "concurrently": false,
       "name": "task_parent",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "task"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "(\"from_message\"->>'agentId')",
+          "isExpression": true,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "(\"from_message\"->>'chatId')",
+          "isExpression": true,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"from_message\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "task_from_message",
       "entityType": "indexes",
       "schema": "public",
       "table": "task"
@@ -23451,6 +24572,45 @@
     },
     {
       "nameExplicit": false,
+      "columns": ["conversation_id"],
+      "schemaTo": "public",
+      "tableTo": "conversations",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "conversation_usage_conversation_id_conversations_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "conversation_usage"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "conversation_usage_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "conversation_usage"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["conversation_id"],
+      "schemaTo": "public",
+      "tableTo": "conversation_usage",
+      "columnsTo": ["conversation_id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "conversation_usage_models_Ct6TPzsYnfvw_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "conversation_usage_models"
+    },
+    {
+      "nameExplicit": false,
       "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "user",
@@ -24218,6 +25378,32 @@
     },
     {
       "nameExplicit": false,
+      "columns": ["user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "later_item_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["message_id"],
+      "schemaTo": "public",
+      "tableTo": "inbox_message",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "later_item_message_id_inbox_message_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "nameExplicit": false,
       "columns": ["push_device_id"],
       "schemaTo": "public",
       "tableTo": "push_device",
@@ -24354,46 +25540,20 @@
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "manager_chat_message_agent_id_agent_id_fkey",
+      "name": "manager_chat_pin_agent_id_agent_id_fkey",
       "entityType": "fks",
       "schema": "public",
-      "table": "manager_chat_message"
+      "table": "manager_chat_pin"
     },
     {
       "nameExplicit": false,
-      "columns": ["author_user_id"],
+      "columns": ["inbox_message_id"],
       "schemaTo": "public",
-      "tableTo": "user",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "name": "manager_chat_message_author_user_id_user_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["turn_id"],
-      "schemaTo": "public",
-      "tableTo": "turns",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "name": "manager_chat_message_turn_id_turns_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "nameExplicit": false,
-      "columns": ["agent_id"],
-      "schemaTo": "public",
-      "tableTo": "agent",
+      "tableTo": "inbox_message",
       "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "manager_chat_pin_agent_id_agent_id_fkey",
+      "name": "manager_chat_pin_inbox_message_id_inbox_message_id_fkey",
       "entityType": "fks",
       "schema": "public",
       "table": "manager_chat_pin"
@@ -24433,6 +25593,19 @@
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "manager_chat_reaction_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "manager_chat_reaction"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["inbox_message_id"],
+      "schemaTo": "public",
+      "tableTo": "inbox_message",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "manager_chat_reaction_inbox_message_id_inbox_message_id_fkey",
       "entityType": "fks",
       "schema": "public",
       "table": "manager_chat_reaction"
@@ -24579,6 +25752,136 @@
       "entityType": "fks",
       "schema": "public",
       "table": "native_call_key"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["organization_id"],
+      "schemaTo": "public",
+      "tableTo": "organization",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "origin_organization_id_organization_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "origin_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["automation_run_id"],
+      "schemaTo": "public",
+      "tableTo": "automation_run",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "origin_automation_run_id_automation_run_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["requester_user_id"],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "origin_requester_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "nameExplicit": true,
+      "columns": ["agent_id", "chat_id"],
+      "schemaTo": "public",
+      "tableTo": "inbox_message",
+      "columnsTo": ["agent_id", "chat_id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "origin_member_message_line",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["origin_id"],
+      "schemaTo": "public",
+      "tableTo": "origin",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "origin_link_origin_id_origin_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["task_id"],
+      "schemaTo": "public",
+      "tableTo": "task",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "origin_link_task_id_task_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["agent_id"],
+      "schemaTo": "public",
+      "tableTo": "agent",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "origin_link_agent_id_agent_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["inbox_message_id"],
+      "schemaTo": "public",
+      "tableTo": "inbox_message",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "origin_link_inbox_message_id_inbox_message_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "nameExplicit": false,
+      "columns": ["automation_run_id"],
+      "schemaTo": "public",
+      "tableTo": "automation_run",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "origin_link_automation_run_id_automation_run_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "origin_link"
     },
     {
       "nameExplicit": false,
@@ -25913,22 +27216,6 @@
       "table": "mac_app_icon"
     },
     {
-      "columns": ["agent_id", "id"],
-      "nameExplicit": false,
-      "name": "manager_chat_message_pkey",
-      "entityType": "pks",
-      "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "columns": ["agent_id", "message_id"],
-      "nameExplicit": false,
-      "name": "manager_chat_pin_pkey",
-      "entityType": "pks",
-      "schema": "public",
-      "table": "manager_chat_pin"
-    },
-    {
       "columns": ["user_id", "conversation_id", "digest"],
       "nameExplicit": false,
       "name": "native_call_key_pkey",
@@ -26369,11 +27656,43 @@
       "entityType": "pks"
     },
     {
+      "columns": ["key"],
+      "nameExplicit": false,
+      "name": "claude_session_blob_pkey",
+      "schema": "public",
+      "table": "claude_session_blob",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["id"],
+      "nameExplicit": false,
+      "name": "claude_session_blob_backfill_pkey",
+      "schema": "public",
+      "table": "claude_session_blob_backfill",
+      "entityType": "pks"
+    },
+    {
       "columns": ["id"],
       "nameExplicit": false,
       "name": "claude_session_entries_pkey",
       "schema": "public",
       "table": "claude_session_entries",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["conversation_id"],
+      "nameExplicit": false,
+      "name": "conversation_usage_pkey",
+      "schema": "public",
+      "table": "conversation_usage",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["id"],
+      "nameExplicit": false,
+      "name": "conversation_usage_models_pkey",
+      "schema": "public",
+      "table": "conversation_usage_models",
       "entityType": "pks"
     },
     {
@@ -26529,6 +27848,14 @@
       "entityType": "pks"
     },
     {
+      "columns": ["twin_id"],
+      "nameExplicit": false,
+      "name": "inbox_message_alias_pkey",
+      "schema": "public",
+      "table": "inbox_message_alias",
+      "entityType": "pks"
+    },
+    {
       "columns": ["id"],
       "nameExplicit": false,
       "name": "installed_skill_pkey",
@@ -26558,6 +27885,14 @@
       "name": "integration_install_intent_pkey",
       "schema": "public",
       "table": "integration_install_intent",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["id"],
+      "nameExplicit": false,
+      "name": "later_item_pkey",
+      "schema": "public",
+      "table": "later_item",
       "entityType": "pks"
     },
     {
@@ -26603,6 +27938,14 @@
     {
       "columns": ["id"],
       "nameExplicit": false,
+      "name": "manager_chat_pin_pkey",
+      "schema": "public",
+      "table": "manager_chat_pin",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["id"],
+      "nameExplicit": false,
       "name": "memory_pkey",
       "schema": "public",
       "table": "memory",
@@ -26614,6 +27957,22 @@
       "name": "memory_recall_pkey",
       "schema": "public",
       "table": "memory_recall",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["id"],
+      "nameExplicit": false,
+      "name": "origin_pkey",
+      "schema": "public",
+      "table": "origin",
+      "entityType": "pks"
+    },
+    {
+      "columns": ["id"],
+      "nameExplicit": false,
+      "name": "origin_link_pkey",
+      "schema": "public",
+      "table": "origin_link",
       "entityType": "pks"
     },
     {
@@ -26893,6 +28252,15 @@
     },
     {
       "nameExplicit": true,
+      "columns": ["conversation_id", "model"],
+      "nullsNotDistinct": true,
+      "name": "conversation_usage_models_conversation_model",
+      "entityType": "uniques",
+      "schema": "public",
+      "table": "conversation_usage_models"
+    },
+    {
+      "nameExplicit": true,
       "columns": ["agent_id", "chat_id"],
       "nullsNotDistinct": false,
       "name": "inbox_message_chat",
@@ -27076,14 +28444,14 @@
       "table": "attachment"
     },
     {
-      "value": "(\"mp4_bytes\" is null and \"phone_blob_key\" is null and \"phone_byte_count\" is null) or (\"content_type\" in ('video/webm', 'audio/ogg') and \"phone_byte_count\" <= 4000000)",
+      "value": "(\"phone_blob_key\" is null and \"phone_byte_count\" is null) or (\"content_type\" in ('video/webm', 'audio/ogg') and \"phone_byte_count\" <= 4000000)",
       "name": "attachment_phone_copy",
       "entityType": "checks",
       "schema": "public",
       "table": "attachment"
     },
     {
-      "value": "num_nonnulls(\"bytes\", \"blob_key\") = 1 and (\"blob_key\" is null or \"mp4_bytes\" is null) and (\"phone_blob_key\" is null or (\"blob_key\" is not null and \"phone_byte_count\" is not null)) and (\"phone_byte_count\" is null or \"mp4_bytes\" is not null or \"phone_blob_key\" is not null)",
+      "value": "\"blob_key\" is not null and (\"phone_blob_key\" is null) = (\"phone_byte_count\" is null)",
       "name": "attachment_storage",
       "entityType": "checks",
       "schema": "public",
@@ -27102,6 +28470,20 @@
       "entityType": "checks",
       "schema": "public",
       "table": "attachment"
+    },
+    {
+      "value": "\"refs\" >= 0",
+      "name": "claude_session_blob_refs",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "claude_session_blob"
+    },
+    {
+      "value": "\"id\" = 1",
+      "name": "claude_session_blob_backfill_one",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "claude_session_blob_backfill"
     },
     {
       "value": "(\"page_id\" is null) = (\"page_version\" is null) and (\"page_element\" is null or \"page_id\" is not null)",
@@ -27167,6 +28549,20 @@
       "table": "installed_skill_file"
     },
     {
+      "value": "\"subject_kind\" in ('message')",
+      "name": "later_item_kind",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
+      "value": "num_nonnulls(\"message_id\") = 1 and (\"subject_kind\" = 'message') = (\"message_id\" is not null)",
+      "name": "later_item_subject",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "later_item"
+    },
+    {
       "value": "char_length(\"app\") between 1 and 255",
       "name": "mac_app_icon_app_bound",
       "entityType": "checks",
@@ -27195,18 +28591,11 @@
       "table": "machine_command"
     },
     {
-      "value": "\"author_kind\" in ('person', 'agent') and (\"author_kind\" = 'person' or \"author_user_id\" is null)",
-      "name": "manager_chat_message_author",
+      "value": "\"message_id\" is not null or \"inbox_message_id\" is not null",
+      "name": "manager_chat_pin_target",
       "entityType": "checks",
       "schema": "public",
-      "table": "manager_chat_message"
-    },
-    {
-      "value": "(\"thread_root\" is null or \"thread_root\" <> \"id\") and (\"broadcast\" = false or \"thread_root\" is not null)",
-      "name": "manager_chat_message_thread",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "manager_chat_message"
+      "table": "manager_chat_pin"
     },
     {
       "value": "\"pinned_by_kind\" in ('person', 'agent') and (\"pinned_by_kind\" = 'person' or \"pinned_by_user_id\" is null)",
@@ -27223,11 +28612,60 @@
       "table": "manager_chat_reaction"
     },
     {
+      "value": "\"message_id\" is not null or \"inbox_message_id\" is not null",
+      "name": "manager_chat_reaction_target",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "manager_chat_reaction"
+    },
+    {
       "value": "\"kind\" <> '' and \"emoji\" <> ''",
       "name": "manager_chat_reaction_kind",
       "entityType": "checks",
       "schema": "public",
       "table": "manager_chat_reaction"
+    },
+    {
+      "value": "\"kind\" in ('member_message', 'slack_message', 'automation_run', 'initiative')",
+      "name": "origin_kind",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "value": "(\"kind\" = 'member_message') = (\"chat_id\" is not null) and (\"kind\" in ('member_message', 'initiative')) = (\"agent_id\" is not null) and (\"kind\" = 'slack_message') = (\"slack_channel\" is not null) and (\"slack_channel\" is null) = (\"slack_ts\" is null) and (\"kind\" = 'automation_run') = (\"automation_run_id\" is not null)",
+      "name": "origin_source",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "origin"
+    },
+    {
+      "value": "\"subject_kind\" in ('task', 'agent', 'pull_request', 'message', 'ask', 'run')",
+      "name": "origin_link_kind",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "value": "\"how\" in ('named', 'only', 'inferred', 'inherited')",
+      "name": "origin_link_how",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "value": "\"position\" >= 0",
+      "name": "origin_link_position",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "origin_link"
+    },
+    {
+      "value": "num_nonnulls(\"task_id\", \"agent_id\", \"pull_request_number\", \"inbox_message_id\", \"automation_run_id\") = 1 and (\"repository\" is null) = (\"pull_request_number\" is null) and \"repository\" = lower(\"repository\") and (\"subject_kind\" = 'task') = (\"task_id\" is not null) and (\"subject_kind\" = 'agent') = (\"agent_id\" is not null) and (\"subject_kind\" = 'pull_request') = (\"pull_request_number\" is not null) and (\"subject_kind\" in ('message', 'ask')) = (\"inbox_message_id\" is not null) and (\"subject_kind\" = 'run') = (\"automation_run_id\" is not null)",
+      "name": "origin_link_subject",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "origin_link"
     },
     {
       "value": "num_nonnulls(\"bot_key_version\", \"bot_sealed_data_key\", \"bot_sealed_token\", \"bot_user_id\", \"bot_scopes\", \"bot_id\", \"app_id\") in (0, 7)",

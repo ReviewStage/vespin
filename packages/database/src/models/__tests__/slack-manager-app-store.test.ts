@@ -7,7 +7,13 @@ import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { slackManagerApp } from "../../schemas/slack-manager-app.js";
 import { SLACK_MANAGER_APP_STATE } from "../../storage-vocabulary.js";
-import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "../../testing/index.js";
+import {
+  getTestDB,
+  openAccount,
+  openAgentOnOwnTask,
+  openManagerAgent,
+  openWorkspace,
+} from "../../testing/index.js";
 import { parseKeyRing } from "../provider-key-seal.js";
 import {
   createSlackManagerApp,
@@ -121,22 +127,33 @@ it.layer(getTestDB())("a Manager's own Slack app", (it) => {
       }),
   );
 
-  it.effect("one workspace neither reads nor installs another workspace's Manager app", () =>
+  it.effect("one workspace neither creates, reads, nor installs an app for another's agents", () =>
     Effect.gen(function* () {
       const ours = yield* openManager;
       const theirs = yield* openManager;
+      const coderId = yield* openAgentOnOwnTask(ours.userId, ours.organizationId);
+
+      const appOf = (organizationId: string, agentId: string, appId: string) => ({
+        organizationId,
+        agentId,
+        appId,
+        teamId: "T0001",
+        clientId: "3.4",
+        clientSecret: Redacted.make(CLIENT_SECRET),
+        signingSecret: Redacted.make(SIGNING_SECRET),
+        createdByUserId: ours.userId,
+      });
 
       assert.equal(
-        yield* createSlackManagerApp(ring, {
-          organizationId: ours.organizationId,
-          agentId: ours.agentId,
-          appId: "A0003",
-          teamId: "T0001",
-          clientId: "3.4",
-          clientSecret: Redacted.make(CLIENT_SECRET),
-          signingSecret: Redacted.make(SIGNING_SECRET),
-          createdByUserId: ours.userId,
-        }),
+        yield* createSlackManagerApp(ring, appOf(theirs.organizationId, ours.agentId, "A0004")),
+        false,
+      );
+      assert.equal(
+        yield* createSlackManagerApp(ring, appOf(ours.organizationId, coderId, "A0005")),
+        false,
+      );
+      assert.equal(
+        yield* createSlackManagerApp(ring, appOf(ours.organizationId, ours.agentId, "A0003")),
         true,
       );
 

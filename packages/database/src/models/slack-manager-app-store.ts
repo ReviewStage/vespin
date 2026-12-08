@@ -1,7 +1,9 @@
-import { and, eq } from "drizzle-orm";
+import { AGENT_KIND } from "@repo/features/agent-wire";
+import { and, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, type Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
+import { agentTable } from "../schemas/agent.js";
 import { slackManagerApp } from "../schemas/slack-manager-app.js";
 import { SLACK_MANAGER_APP_STATE, type SlackManagerAppState } from "../storage-vocabulary.js";
 import {
@@ -97,19 +99,32 @@ const insertApp = SqlSchema.findAll({
     Database.use((db) =>
       db
         .insert(slackManagerApp)
-        .values({
-          agentId: row.agentId,
-          organizationId: row.organizationId,
-          teamId: row.teamId,
-          appId: row.appId,
-          clientId: row.clientId,
-          sealedClientSecret: row.sealedClientSecret,
-          sealedSigningSecret: row.sealedSigningSecret,
-          state: SLACK_MANAGER_APP_STATE.CREATED,
-          createdByUserId: row.createdByUserId,
-          createdAt: row.now,
-          updatedAt: row.now,
-        })
+        .select(
+          db
+            .select({
+              agentId: agentTable.id,
+              organizationId: agentTable.organizationId,
+              teamId: sql<string>`${row.teamId}`.as("team_id"),
+              appId: sql<string>`${row.appId}`.as("app_id"),
+              clientId: sql<string>`${row.clientId}`.as("client_id"),
+              sealedClientSecret: sql<string>`${row.sealedClientSecret}`.as("sealed_client_secret"),
+              sealedSigningSecret: sql<string>`${row.sealedSigningSecret}`.as(
+                "sealed_signing_secret",
+              ),
+              state: sql<SlackManagerAppState>`${SLACK_MANAGER_APP_STATE.CREATED}`.as("state"),
+              createdByUserId: sql<string>`${row.createdByUserId}`.as("created_by_user_id"),
+              createdAt: sql<Date>`${row.now.toISOString()}::timestamptz`.as("created_at"),
+              updatedAt: sql<Date>`${row.now.toISOString()}::timestamptz`.as("updated_at"),
+            })
+            .from(agentTable)
+            .where(
+              and(
+                eq(agentTable.id, row.agentId),
+                eq(agentTable.organizationId, row.organizationId),
+                eq(agentTable.kind, AGENT_KIND.MANAGER),
+              ),
+            ),
+        )
         .onConflictDoNothing()
         .returning({ agentId: slackManagerApp.agentId }),
     ),
