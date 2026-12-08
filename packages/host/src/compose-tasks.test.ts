@@ -807,6 +807,69 @@ it.effect(
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
+it.effect.each([
+  ["saves itself when nothing moved the description", false],
+  ["opens as a draft over the teammate's words when one edited it", true],
+] as const)("words typed while a save waited, kept through a quit mid-outage, %s", ([, edited]) =>
+  Effect.gen(function* () {
+    const directory = yield* temporaryDirectoryScoped("tasks-waiting-");
+    const service = fakeService([task(INVITES, "Teammate invitations", INVITES_TEXT, 10)]);
+
+    const quit = yield* Scope.make();
+    const before = yield* Scope.provide(quit)(launchedOver(directory, "edit-key"));
+
+    const first = yield* Scope.provide(quit)(
+      subject(service, { pool: before.pool, drafts: before.drafts }),
+    );
+
+    yield* first.openTask(INVITES);
+    yield* followSettled;
+    const base = first.description(INVITES)?.description.body ?? "";
+    const typed = `${base}\n\nInvites expire.`;
+    const typedMore = `${typed}\n\nAdmins can resend them.`;
+    const theirs = `${base}\n\nOnly owners invite.`;
+    service.editUntaken = TASK_CALL_FAILURE.UNANSWERED;
+
+    yield* Effect.forkIn(
+      first.call("TASKS_EDIT", { taskId: INVITES, edit: { description: { base, value: typed } } }),
+      quit,
+    );
+    yield* followSettled;
+    yield* first.call("TASKS_DESCRIPTION_DRAFT_KEEP", {
+      taskId: INVITES,
+      edit: { description: { base: typed, value: typedMore } },
+    });
+    yield* Scope.close(quit, Exit.void);
+
+    const again = yield* Scope.make();
+    const relaunch = yield* Scope.provide(again)(launchedOver(directory, "draft-key"));
+
+    const relaunched = yield* Scope.provide(again)(
+      subject(service, { pool: relaunch.pool, drafts: relaunch.drafts }),
+    );
+
+    service.editUntaken = undefined;
+
+    if (edited) service.editAnswer = { conflict: { current: theirs } };
+    yield* relaunched.tasks.draftsOpened;
+    yield* relaunch.pool.requeue(relaunch.waiting, relaunched.tasks.queueable);
+    yield* relaunched.tasks.draftsResent;
+    yield* relaunch.pool.resend;
+    yield* followSettled;
+
+    assert.deepEqual(
+      relaunch.pool.row(DESCRIPTION_DRAFT, INVITES),
+      edited ? { id: INVITES, draft: typedMore, base, current: theirs } : undefined,
+    );
+
+    if (!edited) {
+      assert.equal(service.tasks.find((each) => each.id === INVITES)?.description.body, typedMore);
+    }
+
+    yield* Scope.close(again, Exit.void);
+  }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
 it.effect(
   "an edit kept through a relaunch that conflicts once sent is kept on the device as the task's draft, with the body it met, through another relaunch",
   () =>

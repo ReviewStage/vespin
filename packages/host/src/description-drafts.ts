@@ -34,6 +34,8 @@ const isDraft = Schema.is(descriptionDraftSchema);
 export interface DescriptionDrafts {
   readonly kept: (draft: DescriptionDraft) => Effect.Effect<boolean>;
   readonly settled: (taskId: string, words: string) => Effect.Effect<void>;
+  readonly waiting: (draft: WaitingDraft) => Effect.Effect<boolean>;
+  readonly waited: Effect.Effect<readonly DescriptionDraft[]>;
   readonly opened: Effect.Effect<void>;
   readonly forgotten: Effect.Effect<void>;
 }
@@ -50,8 +52,21 @@ const HELD_IN_MEMORY: DraftStore = {
   restored: Effect.succeed([]),
 };
 
+export type WaitingDraft = Omit<DescriptionDraft, "current" | "by">;
+
+function waitsOnSave(draft: DescriptionDraft): boolean {
+  return draft.current === draft.base;
+}
+
 function laterOver(earlier: DescriptionDraft | undefined, later: DescriptionDraft) {
-  return earlier === undefined ? later : { ...later, base: earlier.base };
+  if (earlier === undefined) return later;
+
+  if (!waitsOnSave(earlier) || earlier.base !== later.draft)
+    return { ...later, base: earlier.base };
+  const { anchors: _anchors, ...words } = later;
+  const over = { ...words, draft: earlier.draft };
+
+  return earlier.anchors === undefined ? over : { ...over, anchors: earlier.anchors };
 }
 
 export function descriptionDrafts(
@@ -106,6 +121,26 @@ export function descriptionDrafts(
             return true;
           }),
         ),
+      waiting: (draft) =>
+        turns.withPermits(1)(
+          Effect.gen(function* () {
+            const waits = { ...draft, current: draft.base };
+
+            if (!(yield* store.kept(waits))) return false;
+            const rows = yield* standing;
+            yield* rows.answer([waits], { gone: [] });
+            laid = [...new Set([...laid, waits.id])];
+
+            return true;
+          }),
+        ),
+      waited: Effect.sync(() =>
+        laid.flatMap((id) => {
+          const row = pool.row(DESCRIPTION_DRAFT, id);
+
+          return isDraft(row) && waitsOnSave(row) ? [row] : [];
+        }),
+      ),
       settled: (taskId, words) =>
         turns.withPermits(1)(
           Effect.gen(function* () {

@@ -18,6 +18,7 @@ import {
   editorTyped,
   leavingSave,
   pendingSave,
+  waitingWords,
 } from "@repo/features/description-edit-model";
 import { type ConflictWords, KEEP_MINE } from "@repo/features/description-edit-words";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -29,7 +30,7 @@ import { MutationObserver, useMutation, useQuery, useQueryClient } from "@tansta
 import { createStore, type Store, useCreateStore, useSelector } from "@tanstack/react-store";
 import { Duration, Effect } from "effect";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { pressMutation } from "../act-mutations.js";
+import { actMutation, pressMutation } from "../act-mutations.js";
 import type {
   DescriptionEditorPlacement,
   EditorHistory,
@@ -286,6 +287,9 @@ export function useDescriptionEditing(
 
   const takesUp = useRef(true);
   const settlesOnSave = useRef<string | undefined>(undefined);
+  const keptWaiting = useRef<string | undefined>(undefined);
+
+  const { mutate: keepWords } = useMutation(pressMutation(ACT_KIND.TASKS_DESCRIPTION_DRAFT_KEEP));
   const stamp = useRef(0);
   const opening = useRef(0);
   const flight = useRef<Promise<TasksEditAnswer> | undefined>(undefined);
@@ -300,10 +304,19 @@ export function useDescriptionEditing(
     const held = latest.current;
 
     if (held === undefined || !sameAccount(signedInNow(), wroteAs.current)) return;
+    const waiting = waitingWords(held);
+
+    if (waiting !== undefined && keptWaiting.current !== waiting.description.value) {
+      keptWaiting.current = waiting.description.value;
+      settlesOnSave.current = waiting.description.value;
+      keepWords({ taskId, edit: waiting });
+    }
+
     const request = pendingSave(held);
 
     if (request === undefined) return;
     const sentFrom = opening.current;
+    const settles = settlesOnSave.current;
 
     const landed = (next: (now: DocumentEditor) => DocumentEditor) =>
       setEditor((now) => (now !== undefined && opening.current === sentFrom ? next(now) : now));
@@ -317,10 +330,11 @@ export function useDescriptionEditing(
 
         if (!("saved" in answered) || opening.current !== sentFrom) return;
         setSaves((count) => count + 1);
-        const kept = settlesOnSave.current;
-        settlesOnSave.current = undefined;
 
-        if (kept !== undefined) settleDraft({ taskId, draft: kept });
+        if (settles === undefined) return;
+
+        if (settlesOnSave.current === settles) settlesOnSave.current = undefined;
+        settleDraft({ taskId, draft: settles });
       },
       (refused: Error) => landed((now) => editorRefused(now, refused.message)),
     );
@@ -411,6 +425,7 @@ export function useDescriptionEditing(
     setStep(undefined);
     takesUp.current = kept === undefined;
     settlesOnSave.current = undefined;
+    keptWaiting.current = undefined;
 
     return () => {
       heldWords.current?.();
@@ -432,6 +447,15 @@ export function useDescriptionEditing(
         saveLeft(left, held);
 
         return;
+      }
+
+      const waiting = waitingWords(held);
+
+      if (waiting !== undefined && sameAccount(signedInNow(), wroteAs.current)) {
+        new MutationObserver(
+          queryClient,
+          actMutation(ACT_KIND.TASKS_DESCRIPTION_DRAFT_KEEP),
+        ).mutate({ taskId, edit: waiting });
       }
 
       const saving = Symbol(taskId);

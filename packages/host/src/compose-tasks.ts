@@ -26,6 +26,7 @@ import {
   TASK_BROWSER_TABS_READ,
 } from "@repo/features/browser-tabs-live";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
+import type { DescriptionEditRequest } from "@repo/features/description-edit";
 import { type FailureFacts, refusedFacts, sameFailureFacts } from "@repo/features/failure-facts";
 import {
   type GitHubRepositoriesAnswer,
@@ -187,9 +188,9 @@ import {
   descriptionCommentReads,
 } from "./description-comment-reads.js";
 import { descriptionCommentWrites } from "./description-comment-writes.js";
-import type { DraftStore } from "./description-drafts.js";
+import type { DescriptionDraft, DraftStore } from "./description-drafts.js";
 import { descriptionDrafts } from "./description-drafts.js";
-import { descriptionWrites } from "./description-writes.js";
+import { descriptionWrites, draftOf } from "./description-writes.js";
 import { droppedRowsCount } from "./dropped-rows.js";
 import { lateService } from "./effect/kernel.js";
 import { fixtureNewestPage, fixturePage } from "./fixture-stage.js";
@@ -507,6 +508,7 @@ export interface TasksComposer extends Composer {
   listed: (txid: string | undefined) => Effect.Effect<void>;
   queueable: readonly AnyWrite[];
   draftsOpened: Effect.Effect<void>;
+  draftsResent: Effect.Effect<void>;
   draftsForgotten: Effect.Effect<void>;
   pullRequestListings: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   agentsListed: () => readonly ListedAgent[] | undefined;
@@ -1376,6 +1378,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   }
 
   const drafts = yield* descriptionDrafts(dependencies.pool, dependencies.drafts);
+  const draftsScope = yield* Effect.scope;
 
   const descriptionWritten = descriptionWrites({
     conflicted: drafts.kept,
@@ -3037,6 +3040,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       }),
     TASKS_OFFLINE_REFUSED_CLEAR: () => Effect.sync(() => dependencies.offlineRefused.clear()),
     TASKS_DESCRIPTION_DRAFT_SETTLE: ({ taskId, draft }) => drafts.settled(taskId, draft),
+    TASKS_DESCRIPTION_DRAFT_KEEP: ({ taskId, edit }) =>
+      drafts.waiting({
+        id: taskId,
+        draft: edit.description.value,
+        base: edit.description.base,
+        ...(edit.comments !== undefined && { anchors: edit.comments }),
+      }),
     TASKS_SELECT: ({ taskId }) =>
       Effect.gen(function* () {
         if (!gate()) return false;
@@ -3291,6 +3301,24 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     }),
   };
 
+  function resentDraft(draft: DescriptionDraft): Effect.Effect<void> {
+    const { id: taskId, draft: value, base, anchors } = draft;
+    const description = { base, value };
+
+    const edit: DescriptionEditRequest =
+      anchors === undefined
+        ? { description, exactBase: true }
+        : { description, comments: anchors, exactBase: true };
+
+    return Effect.ignore(
+      Effect.flatMap(taskActs.TASKS_EDIT({ taskId, edit }), (answer) =>
+        "conflict" in answer
+          ? Effect.asVoid(drafts.kept(draftOf(taskId, edit, answer.conflict)))
+          : Effect.void,
+      ),
+    );
+  }
+
   const methods: HostMethodTable = {
     [GATEWAY_METHOD.TASKS_RESYNC]: () =>
       Effect.gen(function* () {
@@ -3397,6 +3425,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     }),
     listed,
     draftsOpened: drafts.opened,
+    draftsResent: Effect.flatMap(drafts.waited, (waiting) =>
+      Effect.forEach(waiting, (draft) => Effect.forkIn(resentDraft(draft), draftsScope), {
+        discard: true,
+      }),
+    ),
     draftsForgotten: drafts.forgotten,
     queueable: [
       anyWrite(started),

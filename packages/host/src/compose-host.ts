@@ -878,6 +878,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
         yield* tasks.draftsOpened;
         yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable()]);
+        yield* tasks.draftsResent;
       });
 
     const openLocal = (session: KeepingSession) =>

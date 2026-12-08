@@ -6,6 +6,7 @@ import type { DescriptionCommentThread } from "@repo/features/description-commen
 import type { DescriptionEditRequest } from "@repo/features/description-edit";
 import { DESCRIPTION_ACTOR, type Task } from "@repo/features/task-wire";
 import { TASK_CALL_FAILURE, type TasksEditAnswer } from "@repo/features/tasks-view";
+import { ACT_KIND } from "@repo/host/acts";
 import { NO_EXPERIMENTS } from "@repo/settings";
 import {
   type DescriptionCommentsControl,
@@ -24,6 +25,7 @@ import type {
   EditorHistory,
   PlacedWords,
 } from "../description-editor/contract.js";
+import { fakeActPort } from "../testing/app-bridge.js";
 import { stateWith, writeExperiments } from "../testing/app-state.js";
 import {
   settledWrites,
@@ -383,6 +385,110 @@ test("a save the service has not answered says it waits once it has waited, and 
     assert.equal(early, false, "a save just sent says nothing");
     assert.equal(waited, true);
     assert.equal(says(), false, "the words go once the save lands");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+function keptAndSettled() {
+  const kept: DescriptionEditRequest[] = [];
+  const settled: string[] = [];
+  fakeActPort({
+    [ACT_KIND.TASKS_DESCRIPTION_DRAFT_KEEP]: ({ edit }) => {
+      kept.push(edit);
+
+      return Promise.resolve(true);
+    },
+    [ACT_KIND.TASKS_DESCRIPTION_DRAFT_SETTLE]: ({ draft }) => {
+      settled.push(draft);
+
+      return Promise.resolve();
+    },
+  });
+
+  return { kept, settled };
+}
+
+function heldDoor() {
+  const sent: DescriptionEditRequest[] = [];
+  const waiting: (() => void)[] = [];
+
+  const door = (request: DescriptionEditRequest) => {
+    sent.push(request);
+
+    return new Promise<TasksEditAnswer>((answer) => waiting.push(() => answer({ saved: true })));
+  };
+
+  const answered = async () => {
+    for (const answer of waiting.splice(0)) answer();
+    await settle();
+  };
+
+  const allAnswered = async () => {
+    while (waiting.length > 0) await answered();
+  };
+
+  return { sent, door, answered, allAnswered };
+}
+
+async function paused(): Promise<void> {
+  for (const _second of [1, 2]) {
+    act(() => vi.advanceTimersByTime(1_000));
+    await settle();
+  }
+}
+
+test("words typed while a save waits are kept on the device, then saved after it and set aside once they land", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+  try {
+    const { kept, settled } = keptAndSettled();
+    const { sent, door, answered } = heldDoor();
+    const { container, render } = mount();
+    render(DOCUMENT_TASK, door);
+    act(() => block(container, "Goal").click());
+    act(() => open().onDraft(`${BODY}Mine.\n`));
+    await paused();
+    act(() => open().onDraft(`${BODY}Mine.\nMore.\n`));
+    await paused();
+
+    assert.equal(sent.length, 1, "one save at a time");
+    assert.deepEqual(kept, [
+      { description: { base: `${BODY}Mine.\n`, value: `${BODY}Mine.\nMore.\n` } },
+    ]);
+
+    await answered();
+    await paused();
+    await answered();
+
+    assert.deepEqual(sent.at(-1), {
+      description: { base: `${BODY}Mine.\n`, value: `${BODY}Mine.\nMore.\n` },
+    });
+    assert.deepEqual(settled, [`${BODY}Mine.\nMore.\n`]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("words typed while a save waits are kept on the device when the developer leaves", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+  try {
+    const { kept } = keptAndSettled();
+    const { door, allAnswered } = heldDoor();
+    const { container, render, unmount } = mount();
+    render(DOCUMENT_TASK, door);
+    act(() => block(container, "Goal").click());
+    act(() => open().onDraft(`${BODY}Mine.\n`));
+    await paused();
+    act(() => open().onDraft(`${BODY}Mine.\nMore.\n`));
+    unmount();
+    await settle();
+
+    assert.deepEqual(kept, [
+      { description: { base: `${BODY}Mine.\n`, value: `${BODY}Mine.\nMore.\n` } },
+    ]);
+    await allAnswered();
   } finally {
     vi.useRealTimers();
   }

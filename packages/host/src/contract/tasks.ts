@@ -148,6 +148,14 @@ export const TASKS_ACTS = declaredActs({
     door: ACT.LOCAL_WRITE,
     unanswered: undefined,
   }),
+  TASKS_DESCRIPTION_DRAFT_KEEP: hostAct({
+    input: tasksEditParamsSchema,
+    output: EffectSchema.Boolean,
+    refusal: "Could not keep those description words on this system.",
+    panelOnly: true,
+    door: ACT.LOCAL_WRITE,
+    unanswered: false,
+  }),
   TASKS_OFFLINE_REFUSED_CLEAR: hostAct({
     input: EffectSchema.Undefined,
     output: EffectSchema.Void,

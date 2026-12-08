@@ -100,7 +100,7 @@ function editsCoalesced(
   return { ...queued, edit: { description: { base, value: outcome.applied }, exactBase: true } };
 }
 
-function draftOf(
+export function draftOf(
   taskId: string,
   edit: DescriptionEditRequest,
   conflict: DescriptionEditConflict,
