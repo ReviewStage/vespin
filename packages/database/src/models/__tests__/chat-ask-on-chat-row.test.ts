@@ -25,6 +25,9 @@ const MOVES = ["INSERT INTO", "UPDATE", "DELETE FROM"];
 
 const ASKED_AT = new Date("2026-12-07T12:00:00Z");
 
+const INBOX_WORDS =
+  "Here's the icon for sign-off.\n\n![The icon](https://vespin.dev/acme/agent/a/inbox/i/files/f)";
+
 const ASK = {
   type: INBOX_ASK.DECIDE,
   options: [{ label: "Approve the icon" }, { label: "Request changes" }],
@@ -71,7 +74,7 @@ const askedTwice = (userId: string) =>
 
     const [twin] = yield* sql<{ readonly id: string }>`insert into inbox_message
       (item_id, author, text, ask, addressee_id, created_at)
-      values (${item.id}, ${INBOX_MESSAGE_AUTHOR.AGENT}, 'Here''s the icon for sign-off.', ${JSON.stringify(ASK)}::jsonb, ${userId}, ${ASKED_AT})
+      values (${item.id}, ${INBOX_MESSAGE_AUTHOR.AGENT}, ${INBOX_WORDS}, ${JSON.stringify(ASK)}::jsonb, ${userId}, ${ASKED_AT})
       returning id`;
 
     assert.ok(twin !== undefined);
@@ -108,7 +111,8 @@ const standingOf = (asked: Effect.Success<ReturnType<typeof askedTwice>>) =>
       readonly chatId: string | null;
       readonly asks: boolean;
       readonly addressed: boolean;
-    }>`select id, chat_id as "chatId", ask is not null as asks, addressee_id is not null as addressed
+      readonly itemText: string | null;
+    }>`select id, chat_id as "chatId", ask is not null as asks, addressee_id is not null as addressed, item_text as "itemText"
       from inbox_message where item_id = ${asked.itemId} and author = ${INBOX_MESSAGE_AUTHOR.AGENT}`;
 
     const [row] = rows;
@@ -152,7 +156,7 @@ it.layer(getTestDB())("keeping a Manager's chat ask on its chat row", (it) => {
         const [row] = once.rows;
         assert.ok(row !== undefined);
         assert.deepEqual(once.rows, [
-          { id: row.id, chatId: asked.chatId, asks: true, addressed: true },
+          { id: row.id, chatId: asked.chatId, asks: true, addressed: true, itemText: INBOX_WORDS },
         ]);
         assert.deepEqual(once.pointers, {
           openAsk: row.id,

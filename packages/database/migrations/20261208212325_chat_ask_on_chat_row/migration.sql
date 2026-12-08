@@ -41,6 +41,7 @@ FOR UPDATE;
 --> statement-breakpoint
 UPDATE "inbox_message" "chat"
 SET "item_id" = "twin"."item_id",
+	"item_text" = "twin"."text",
 	"ask" = "twin"."ask",
 	"addressee_id" = "twin"."addressee_id",
 	"slack_dm" = coalesce("chat"."slack_dm", "twin"."slack_dm")
