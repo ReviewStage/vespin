@@ -343,6 +343,12 @@ function reported(build: Build): void {
 
   say(`\n${build.label} (${launches.length} launches)`);
 
+  if (launches.length === 0) {
+    say(`  no launch settled, so there is nothing to report`);
+
+    return;
+  }
+
   if (unsettled > 0) {
     say(
       `  ${unsettled} launches never said ${FIRST_USABLE} and settled within ${SETTLE_DEADLINE_MS} ms, and are left out: a checkout from before the panel marked it never does`,
@@ -383,6 +389,9 @@ function reported(build: Build): void {
     `  frames over ${LONG_FRAME_MS} ms: p50 ${percentile(
       long.map((frames) => frames.length),
       0.5,
+    )}, p90 ${percentile(
+      long.map((frames) => frames.length),
+      0.9,
     )}`,
   );
 
@@ -395,6 +404,15 @@ function reported(build: Build): void {
   }
 }
 
+function wholeNumber(name: string, written: string): number {
+  const number = Number(written);
+
+  if (!Number.isInteger(number) || number < 0)
+    throw new Error(`--${name} must be a whole number, not ${written}`);
+
+  return number;
+}
+
 async function main(): Promise<void> {
   const [buildRoot, buildOut] = values["build-only"] ?? [];
 
@@ -404,42 +422,46 @@ async function main(): Promise<void> {
     return;
   }
 
-  mkdirSync(path.resolve(values.work), { recursive: true });
-  const work = mkdtempSync(path.join(path.resolve(values.work), "run-"));
+  const warm = wholeNumber("warm", values.warm);
+  const runs = wholeNumber("runs", values.runs);
   const checkouts = labeled(values.build ?? ["here=."]);
 
-  const builds: Build[] = [...checkouts].map(([label, root]) => ({
-    label,
-    root,
-    dist: path.join(work, label, "dist"),
-    launches: [],
-    origin: "",
-  }));
+  mkdirSync(path.resolve(values.work), { recursive: true });
+  const work = mkdtempSync(path.join(path.resolve(values.work), "run-"));
+  const servers: Server[] = [];
 
-  for (const build of builds) {
-    say(`building ${build.label} from ${build.root}`);
-    builtInChild(build.root, build.dist);
-  }
+  try {
+    const builds: Build[] = [...checkouts].map(([label, root]) => ({
+      label,
+      root,
+      dist: path.join(work, label, "dist"),
+      launches: [],
+      origin: "",
+    }));
 
-  const servers = await Promise.all(builds.map(served));
-  const chrome = chromePath();
-  const warm = Number(values.warm);
-  const runs = Number(values.runs);
-
-  for (let round = 0; round < warm + runs; round++) {
     for (const build of builds) {
-      const profileDir = path.join(work, build.label, `profile-${round}`);
-      const launch = await launched(chrome, build, profileDir);
-      rmSync(profileDir, { recursive: true, force: true });
-
-      if (round >= warm) build.launches.push(launch);
+      say(`building ${build.label} from ${build.root}`);
+      builtInChild(build.root, build.dist);
     }
+
+    for (const build of builds) servers.push(await served(build));
+    const chrome = chromePath();
+
+    for (let round = 0; round < warm + runs; round++) {
+      for (const build of builds) {
+        const profileDir = path.join(work, build.label, `profile-${round}`);
+        const launch = await launched(chrome, build, profileDir);
+        rmSync(profileDir, { recursive: true, force: true });
+
+        if (round >= warm) build.launches.push(launch);
+      }
+    }
+
+    for (const build of builds) reported(build);
+  } finally {
+    for (const server of servers) server.close();
+    rmSync(work, { recursive: true, force: true });
   }
-
-  for (const server of servers) server.close();
-
-  for (const build of builds) reported(build);
-  rmSync(work, { recursive: true, force: true });
 }
 
 await main();
