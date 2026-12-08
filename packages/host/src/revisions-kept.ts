@@ -4,7 +4,7 @@ import {
   descriptionRevisionLineSchema,
   descriptionRevisionSeqSchema,
 } from "@repo/features/task-wire";
-import { type EntityPool, type RowCollection, type RowKind, rowOf } from "@repo/sync";
+import { type EntityPool, type RowCollection, type RowKind, readByField, rowOf } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import { Effect, Option, Schema, type Scope, Semaphore } from "effect";
 import { type HeldKeeping, type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
@@ -52,6 +52,7 @@ function revisionsWindow(collection: RowCollection<PooledRevisions, string>, tas
 export const REVISION: RowKind<PooledRevisions, never> = {
   key: (row) => row.id,
   stored: SWITCHED_STORED.REVISION,
+  byKeys: readByField<PooledRevisions>("id"),
   indexed: [{ field: (row) => row.id }],
   drawn: () => undefined,
   first: (rows) => revisionsWindow(rows, WARMED_TASK),

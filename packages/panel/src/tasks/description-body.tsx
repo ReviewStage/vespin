@@ -33,8 +33,10 @@ import {
   Text,
   TextButton,
   Tooltip,
+  useKeptShown,
   useMinute,
   VisuallyHidden,
+  whileKeptShown,
 } from "@repo/ui";
 import { actorName } from "@repo/ui/actor-model";
 import { commentSpansIn, useDescriptionCommentsControl } from "@repo/ui/description-comments";
@@ -936,17 +938,22 @@ function DescriptionHistoryKeys({
   }, [scroller]);
 
   const [focusOnPage, setFocusOnPage] = useState(onPage);
+  const pageShown = useKeptShown();
   useEffect(() => {
-    if (!editable) return;
-    const heard = () => setFocusOnPage(onPage());
-    document.addEventListener("focusin", heard);
-    document.addEventListener("focusout", heard);
+    if (!editable) return undefined;
 
-    return () => {
-      document.removeEventListener("focusin", heard);
-      document.removeEventListener("focusout", heard);
-    };
-  }, [editable, onPage]);
+    return whileKeptShown(pageShown, () => {
+      const heard = () => setFocusOnPage(onPage());
+      heard();
+      document.addEventListener("focusin", heard);
+      document.addEventListener("focusout", heard);
+
+      return () => {
+        document.removeEventListener("focusin", heard);
+        document.removeEventListener("focusout", heard);
+      };
+    });
+  }, [editable, onPage, pageShown]);
 
   const stepping =
     editable && shown && focusOnPage && editing.editor === undefined ? editing.history : undefined;
@@ -1078,37 +1085,40 @@ export const DescriptionBody = memo(function DescriptionBody({
   const { link, doors: mentionDoors } = useMentionChips(linked, anchors, sectionLinks);
   const writes = useRef<DescriptionWrites>({ saved: undefined });
 
+  const pageShown = useKeptShown();
   useEffect(() => {
-    if (!editable) return;
+    if (!editable) return undefined;
 
-    const select = (event: KeyboardEvent) => {
-      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    return whileKeptShown(pageShown, () => {
+      const select = (event: KeyboardEvent) => {
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
 
-      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      const element = scroller.current;
+        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        const element = scroller.current;
 
-      if (element === null || document.activeElement !== document.body) return;
-      const shown = element.getBoundingClientRect();
+        if (element === null || document.activeElement !== document.body) return;
+        const shown = element.getBoundingClientRect();
 
-      const blocks = [...element.querySelectorAll<HTMLElement>(`.${EDITABLE_BLOCK_CLASS}`)].filter(
-        (block) => {
+        const blocks = [
+          ...element.querySelectorAll<HTMLElement>(`.${EDITABLE_BLOCK_CLASS}`),
+        ].filter((block) => {
           const at = block.getBoundingClientRect();
 
           return at.bottom > shown.top && at.top < shown.bottom;
-        },
-      );
+        });
 
-      const chosen = event.key === "ArrowDown" ? blocks[0] : blocks.at(-1);
+        const chosen = event.key === "ArrowDown" ? blocks[0] : blocks.at(-1);
 
-      if (chosen === undefined) return;
-      event.preventDefault();
-      chosen.focus({ preventScroll: true });
-    };
+        if (chosen === undefined) return;
+        event.preventDefault();
+        chosen.focus({ preventScroll: true });
+      };
 
-    window.addEventListener("keydown", select);
+      window.addEventListener("keydown", select);
 
-    return () => window.removeEventListener("keydown", select);
-  }, [editable]);
+      return () => window.removeEventListener("keydown", select);
+    });
+  }, [editable, pageShown]);
 
   const revealed = useRef<number | undefined>(undefined);
   useEffect(() => {

@@ -1,6 +1,6 @@
 import { Predicate } from "effect";
 import type { ReadonlyRecord } from "effect/Record";
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 
 export function useSteadyDoor<Args extends readonly unknown[], Answer>(
   door: (...args: Args) => Answer,
@@ -204,4 +204,31 @@ export function useSteadyList<Item>(list: readonly Item[]): readonly Item[] {
     kept.current = list;
 
   return kept.current;
+}
+
+const KEPT_SUBJECTS = 8;
+
+interface MadeFor<Value> {
+  readonly deps: readonly unknown[];
+  readonly value: Value;
+}
+
+function sameDeps(kept: readonly unknown[], deps: readonly unknown[]): boolean {
+  return kept.length === deps.length && kept.every((dep, at) => Object.is(dep, deps[at]));
+}
+
+export function useMadePer<Value>(
+  subject: string | undefined,
+  make: () => Value,
+  deps: readonly unknown[],
+): Value {
+  const [made] = useState(() => new Map<string | undefined, MadeFor<Value>>());
+  const kept = made.get(subject);
+  const held = kept !== undefined && sameDeps(kept.deps, deps) ? kept : { deps, value: make() };
+  made.delete(subject);
+  made.set(subject, held);
+
+  for (const gone of [...made.keys()].slice(0, -KEPT_SUBJECTS)) made.delete(gone);
+
+  return held.value;
 }

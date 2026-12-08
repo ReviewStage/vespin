@@ -49,6 +49,7 @@ import {
 import { managerGreeting } from "@repo/features/manager-greeting";
 import { MANAGER_VIEW, type ManagerView } from "@repo/features/manager-overview-model";
 import { agentName, providerOf } from "@repo/features/model-label";
+import type { PagePlace } from "@repo/features/page-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import {
@@ -1399,7 +1400,7 @@ const AgentConversation = memo(function AgentConversation({
     resolveOf,
   });
 
-  const reminders = useChatReminders({ agentId: id, chatMessages, rows: chatPage?.messages });
+  const reminders = useChatReminders({ agentId: id, chatMessages });
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
 
@@ -1939,6 +1940,10 @@ export function AgentPageScreen() {
   return <AgentPage agentId={id} pageId={page} version={openedVersion(version)} title={title} />;
 }
 
+function pageHomeOf(agentId: string, taskId: string | undefined): PagePlace {
+  return taskId === undefined ? { agentId } : { taskId };
+}
+
 function AgentPage({
   agentId,
   pageId,
@@ -1952,12 +1957,19 @@ function AgentPage({
 }) {
   const { agent, settled, failed, retry } = useShownAgentRead(agentId);
   const taskId = agent?.taskId ?? undefined;
-  const lost = (settled || failed) && taskId === undefined;
+  const known = agent !== undefined;
+
+  const place = useMemo(
+    () => (known ? pageHomeOf(agentId, taskId) : undefined),
+    [known, agentId, taskId],
+  );
+
+  const lost = (settled || failed) && place === undefined;
 
   return (
     <PageScreen
       workspaceId={agent?.workspaceId}
-      taskId={taskId}
+      place={place}
       pageId={pageId}
       version={version}
       title={title}

@@ -138,15 +138,19 @@ test("a reply the host refused that the overlay does not hold draws neither pend
   );
 });
 
-test("a sending reply's pool row draws its pictures", () => {
+test("a reply the service took that has not landed draws as sending from its pool row, pictures included, and an unsent row draws only from the outbox", () => {
   const sending = message("reply", UNSEQUENCED, {
     clientKey: "key-shot",
+    delivered: true,
     attachments: [
       { name: "shot.png", mediaType: "image/png", url: "data:image/png;base64,iVBORw0KGgo=" },
     ],
   });
 
-  const drawn = itemThreadDrawn([sending], ITEM, { pending: [], undelivered: [] });
+  const drawn = itemThreadDrawn([sending, reply(UNSEQUENCED)], ITEM, {
+    pending: [],
+    undelivered: [],
+  });
 
   assert.deepEqual(
     drawn.pending.map((each) => each.attachments.map(({ name, data }) => [name, data])),

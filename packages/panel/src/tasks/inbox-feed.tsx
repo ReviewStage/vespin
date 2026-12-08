@@ -127,6 +127,7 @@ import {
   Skeleton,
   SkeletonRegion,
   STATUS_TONE,
+  StandingMark,
   TEXT_BUTTON_TONE,
   TextButton,
   Tooltip,
@@ -3289,5 +3290,102 @@ export function PinnedThreadCards({
         />
       ))}
     </FeedCards>
+  );
+}
+
+const THREAD_PANE = "[data-thread-pane]";
+
+function entryRoot(entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>): string | undefined {
+  switch (entry.kind) {
+    case FEED_ENTRY.TASK_THREAD:
+      return chatAskMessage(entry.item);
+    case FEED_ENTRY.MANAGER_THREAD:
+      return entry.thread.rootId;
+    case FEED_ENTRY.AGENT_FAILED:
+      return undefined;
+  }
+}
+
+function paneHoldsFocus(mark: HTMLElement | null): boolean {
+  const pane = mark?.closest(THREAD_PANE);
+  const focused = document.activeElement;
+
+  return pane != null && focused !== null && pane.contains(focused);
+}
+
+function EntryStanding({
+  entry,
+  doors,
+  keys,
+}: {
+  entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
+  doors: CardDoors;
+  keys: boolean;
+}): React.JSX.Element | null {
+  const mark = useRef<HTMLSpanElement>(null);
+  const { standing } = useCardStanding(entry, doors);
+  const press = standing?.press?.onPress;
+  const holds = () => paneHoldsFocus(mark.current);
+
+  useAppCommand(
+    APP_COMMAND.RESOLVE,
+    keys && press !== undefined ? () => (holds() ? press() : undefined) : undefined,
+    holds,
+  );
+
+  return standing === undefined ? null : (
+    <span ref={mark} className="contents">
+      <StandingMark standing={standing} />
+    </span>
+  );
+}
+
+export function ThreadStanding({
+  tasks,
+  agents,
+  inbox,
+  holder,
+  managerId,
+  workspaceId,
+  root,
+  keys,
+}: {
+  tasks: TasksControl;
+  agents: AgentsControl;
+  inbox: Pick<HeldTaskInboxControl, "board">;
+  holder: InboxAnyHolder;
+  managerId: string;
+  workspaceId: string;
+  root: string;
+  keys: boolean;
+}): React.JSX.Element | null {
+  const readerId = tasks.me;
+  const now = useMinute();
+  const marks = useInboxReadMarks({ workspaceId, readerId });
+  const acts = useFeedActs(marks);
+  const resolve = useInboxResolver();
+  const { threads } = useFeedThreads(readerId, workspaceId);
+  const groups = useManagerFeedGroups(holder, inbox.board.open, inbox.board.settled);
+
+  const entry = useMemo(
+    () =>
+      inboxFeedEntries({
+        groups,
+        threads,
+        agents: NO_FAILED_AGENTS,
+        readerId,
+        now,
+        managerId,
+      }).find((each) => entryRoot(each) === root),
+    [threads, groups, readerId, now, managerId, root],
+  );
+
+  const doors: CardDoors = useMemo(
+    () => ({ tasks, agents, acts, resolve, onViewThread: undefined }),
+    [tasks, agents, acts, resolve],
+  );
+
+  return entry === undefined ? null : (
+    <EntryStanding key={entry.key} entry={entry} doors={doors} keys={keys} />
   );
 }

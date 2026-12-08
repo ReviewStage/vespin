@@ -155,7 +155,6 @@ import type { AppTranscriptGap } from "@repo/host/app-state";
 import { EXPERIMENT } from "@repo/settings";
 import {
   ANNOUNCE,
-  announce,
   CarryOnLine,
   CHAT_RUN,
   CHAT_SIDE,
@@ -185,6 +184,7 @@ import {
   Text,
   USAGE_LIMIT_NOTICE_LOOK,
   UsageLimitNotice,
+  useKeptAnnounce,
 } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import {
@@ -243,6 +243,7 @@ import { useConnected } from "../connection.js";
 import { copyThroughShell, useCopyToast } from "../copy-feedback.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { FIND_DETAIL, FindDetailFolds, useFindDetails, useFindOpen } from "../find-in-tab.js";
+import { useShownWhileKept } from "../kept-pool.js";
 import { agentOriginQuery } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
@@ -2256,6 +2257,7 @@ function useReplySaid({
 }): void {
   const writing = useRef<boolean | undefined>(undefined);
   const said = useRef<string | undefined>(undefined);
+  const say = useKeptAnnounce();
   useEffect(() => {
     if (status === undefined || statusKept) return;
     const was = writing.current;
@@ -2268,8 +2270,8 @@ function useReplySaid({
     said.current = reply.messageId;
     const log = tab.current?.querySelector('[role="log"]');
     const reading = log?.contains(document.activeElement) === true;
-    announce(ANNOUNCE.POLITE, replyFromWords(name, reading ? undefined : reply.lead));
-  }, [messages, status, statusKept, name, tab]);
+    say(ANNOUNCE.POLITE, replyFromWords(name, reading ? undefined : reply.lead));
+  }, [messages, status, statusKept, name, tab, say]);
 }
 
 function transcriptPlacing(
@@ -3426,6 +3428,7 @@ function AgentTabBody({
   agent: AgentSummary;
   transcript: AgentTranscriptControl;
 }): React.JSX.Element {
+  const drawsShown = useShownWhileKept(shown);
   const { messages } = transcript;
 
   const run = useQuery(
@@ -3562,8 +3565,8 @@ function AgentTabBody({
           openPullRequest: onOpenPullRequest,
         }}
         startedAt={agent.runStartedAt}
-        counts={shown}
-        delegationStarts={shown ? transcript.delegations : undefined}
+        counts={drawsShown}
+        delegationStarts={drawsShown ? transcript.delegations : undefined}
         onStop={() => control.onStop(agent.id)}
         onRetry={() => control.onRetry(agent.id, RETRY_LINE)}
         onUnarchive={unarchive}

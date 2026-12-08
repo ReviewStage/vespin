@@ -55,6 +55,7 @@ import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { EntityGlyph, TaskStatusGlyph } from "../entities/entity-glyph.js";
 import { failureShown, unreadShown } from "../failure-report.js";
 import { FindScope } from "../find-in-tab.js";
+import { useShownWhileKept } from "../kept-pool.js";
 import { MemberDirectory } from "../member-directory.js";
 import { PageIntro } from "../page-intro.js";
 import { useBackToOr } from "../places/narrow-backs.js";
@@ -440,7 +441,7 @@ function DescriptionDocument({
 
   const descriptionShown = isOverviewTab(tasks.mainTabs.tab) && !tasks.sidePanel.fullScreen;
 
-  const commentsTaskId = tasks.shown ? tasks.activeTaskId : undefined;
+  const commentsTaskId = useShownWhileKept(tasks.shown) ? tasks.activeTaskId : undefined;
 
   const comments = useDescriptionComments(
     useMemo(
@@ -454,9 +455,10 @@ function DescriptionDocument({
   const commentsRead = comments?.read === true;
   const { onCommentRevealed } = tasks;
   useEffect(() => {
-    if (commentAsk === undefined || inboxTaskId === undefined || !commentsRead) return;
+    if (commentAsk === undefined || inboxTaskId === undefined || !commentsRead || !tasks.shown)
+      return;
     onCommentRevealed(commentAsk.ask);
-  }, [commentAsk, inboxTaskId, commentsRead, onCommentRevealed]);
+  }, [commentAsk, inboxTaskId, commentsRead, tasks.shown, onCommentRevealed]);
   const { onArea: setArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
   const [column, setColumn] = useState<HTMLElement | null>(null);
   const [documentBox, setDocumentBox] = useState<HTMLElement | null>(null);
@@ -770,12 +772,13 @@ function DescriptionDocument({
       ? undefined
       : tabAgent;
 
-  const { onThreadsShown } = tasks;
+  const { onThreadsShown, onThreadsLeft, shown: pageShown } = tasks;
   useEffect(() => {
+    if (!pageShown || threadsAgent === undefined) return;
     onThreadsShown(threadsAgent);
 
-    return () => onThreadsShown(undefined);
-  }, [threadsAgent, onThreadsShown]);
+    return () => onThreadsLeft(threadsAgent);
+  }, [pageShown, threadsAgent, onThreadsShown, onThreadsLeft]);
   const { open: boardOpen, settled: boardSettled } = inbox.board;
 
   const threads = useMemo(() => {
@@ -1007,6 +1010,8 @@ function DescriptionDocument({
 
   const listedCard = listedOpen ?? opened;
   const sideTab = sidePanel.tab;
+  const { onShowAgent, onSelect, me, workspaces, typedNames } = tasks;
+  const cardModels = tasks.agents.models;
 
   const cards = useMemo(
     () =>
@@ -1021,10 +1026,34 @@ function DescriptionDocument({
             task: {
               name: listedCard.name,
               status: listedCard.status,
-              card: taskCardOf(tasks, listedCard, now),
+              card: taskCardOf(
+                {
+                  onShowAgent,
+                  onSelect,
+                  me,
+                  workspaces,
+                  typedNames,
+                  agents: { models: cardModels },
+                },
+                listedCard,
+                now,
+              ),
             },
           }),
-    [agents, views.held, tab, sideTab, listedCard, tasks, now],
+    [
+      agents,
+      views.held,
+      tab,
+      sideTab,
+      listedCard,
+      onShowAgent,
+      onSelect,
+      me,
+      workspaces,
+      typedNames,
+      cardModels,
+      now,
+    ],
   );
 
   const openHere = useSteadyDoor(
@@ -1403,7 +1432,7 @@ function DescriptionDocument({
                               pins.taskAgentPins.some((pin) => pin.agentId === agentId),
                             onPin: pins.onPinAgent,
                           }}
-                          keys={!phone && tasks.shown && !sideFocused}
+                          keys={!phone && !sideFocused}
                           shown={tasks.shown}
                           onOpenTerminal={terminalDoors.onOpenTerminal}
                           onOpenLocal={terminalDoors.onOpenLocal}

@@ -37,8 +37,6 @@ export type RemindMenu = RowSubmenu & BarMenu & { readonly actions: readonly Row
 type UseRemindResult = {
   readonly menu: (items: readonly InboxFields[], after?: () => void) => RemindMenu;
   readonly itemMenu: (item: InboxFields) => RemindMenu;
-  readonly threadMenu: (thread: ChatThreadReminder) => RemindMenu;
-  readonly messageMenu: (message: MessageReminder) => RemindMenu;
   readonly removeDue: (on: ReminderTarget) => RowAction;
   readonly sheet: ReactNode;
 };
@@ -55,42 +53,25 @@ type ReminderTarget = {
   readonly thread?: ChatThreadReminder | undefined;
 };
 
-type MessageStanding = {
-  readonly messageId: string;
-  readonly holds: boolean;
-  readonly removedElsewhere?: boolean | undefined;
-};
-
-type MessageReminder =
-  | (MessageStanding & { readonly item: InboxFields })
-  | (MessageStanding & { readonly thread: ChatThreadReminder });
-
 type Held = {
   readonly send: (until: number) => void;
   readonly at: number;
+  readonly opensAt?: number | undefined;
 };
 
-export function useRemind(): UseRemindResult {
-  const { remind, remindMany } = useInboxActs();
-  const acts = useHostActs();
-  const write = useWrite();
+type Clearing = { readonly has: boolean; readonly words: string };
+
+export type RemindPick = {
+  readonly menuOf: (
+    sendAt: (until: number | null) => void,
+    clearing: Clearing,
+    standing?: number | undefined,
+  ) => RemindMenu;
+  readonly sheet: ReactNode;
+};
+
+export function useRemindPick(): RemindPick {
   const [held, setHeld] = useState<Held>();
-
-  const send = useCallback(
-    (items: readonly InboxFields[], until: number | null, after?: () => void) => {
-      const [only] = items;
-
-      if (items.length === 1 && only !== undefined) remind(only.id, until);
-      else
-        remindMany(
-          items.map((item) => item.id),
-          until,
-        );
-      after?.();
-    },
-    [remind, remindMany],
-  );
-
   const today = useToday();
 
   const details = useMemo(
@@ -100,7 +81,7 @@ export function useRemind(): UseRemindResult {
   );
 
   const menuOf = useCallback(
-    (sendAt: (until: number | null) => void, clearing: { has: boolean; words: string }) => {
+    (sendAt: (until: number | null) => void, clearing: Clearing, standing?: number) => {
       const times: RowAction[] = REMIND_TIMES.map((time, at) => ({
         label: time.label,
         heard: `${REMIND_WORDS.REMIND_ME} ${time.label.toLowerCase()}`,
@@ -115,7 +96,7 @@ export function useRemind(): UseRemindResult {
         heard: REMIND_WORDS.PICK,
         symbol: GLYPH.TIME,
         tone: ROW_ACTION_TONE.NEUTRAL,
-        onPress: () => setHeld({ send: sendAt, at: Date.now() }),
+        onPress: () => setHeld({ send: sendAt, at: Date.now(), opensAt: standing }),
       };
 
       const clear: RowAction[] = clearing.has
@@ -138,6 +119,51 @@ export function useRemind(): UseRemindResult {
       };
     },
     [details],
+  );
+
+  const openedAt = held?.at ?? Date.now();
+  const standingAt = held?.opensAt;
+
+  const sheet = (
+    <RemindPickSheet
+      presented={held !== undefined}
+      pick={{
+        opensAt:
+          standingAt !== undefined && standingAt > openedAt
+            ? standingAt
+            : remindPickOpensAt(openedAt),
+        earliest: openedAt,
+      }}
+      onPick={(at) => {
+        held?.send(at);
+        setHeld(undefined);
+      }}
+      onDismiss={() => setHeld(undefined)}
+    />
+  );
+
+  return { menuOf, sheet };
+}
+
+export function useRemind(): UseRemindResult {
+  const { remind, remindMany } = useInboxActs();
+  const acts = useHostActs();
+  const write = useWrite();
+  const { menuOf, sheet } = useRemindPick();
+
+  const send = useCallback(
+    (items: readonly InboxFields[], until: number | null, after?: () => void) => {
+      const [only] = items;
+
+      if (items.length === 1 && only !== undefined) remind(only.id, until);
+      else
+        remindMany(
+          items.map((item) => item.id),
+          until,
+        );
+      after?.();
+    },
+    [remind, remindMany],
   );
 
   const menu = useCallback(
@@ -196,36 +222,6 @@ export function useRemind(): UseRemindResult {
     [acts, write, remind, remindMany],
   );
 
-  const threadMenu = useCallback(
-    (thread: ChatThreadReminder): RemindMenu =>
-      menuOf(threadSender(thread), {
-        has: thread.remindAt !== undefined || thread.asks.some(hasReminder),
-        words: REMIND_WORDS.REMOVE,
-      }),
-    [menuOf, threadSender],
-  );
-
-  const messageMenu = useCallback(
-    (message: MessageReminder): RemindMenu => {
-      const sendAt =
-        "item" in message
-          ? (until: number | null) => remind(message.item.id, until, message.messageId)
-          : (until: number | null) =>
-              until === null
-                ? threadSender({ ...message.thread, asks: [] }, message.messageId)(null)
-                : threadSender(message.thread, message.messageId)(until);
-
-      return {
-        ...menuOf(sendAt, {
-          has: message.holds && message.removedElsewhere !== true,
-          words: REMIND_WORDS.REMOVE,
-        }),
-        label: message.holds ? REMIND_WORDS.CHANGE : REMIND_WORDS.ABOUT_THIS,
-      };
-    },
-    [menuOf, remind, threadSender],
-  );
-
   const removeDue = useCallback(
     (on: ReminderTarget): RowAction => ({
       label: REMIND_WORDS.REMOVE,
@@ -244,19 +240,5 @@ export function useRemind(): UseRemindResult {
     [remind, remindMany, threadSender],
   );
 
-  const openedAt = held?.at ?? Date.now();
-
-  const sheet = (
-    <RemindPickSheet
-      presented={held !== undefined}
-      pick={{ opensAt: remindPickOpensAt(openedAt), earliest: openedAt }}
-      onPick={(at) => {
-        held?.send(at);
-        setHeld(undefined);
-      }}
-      onDismiss={() => setHeld(undefined)}
-    />
-  );
-
-  return { menu, itemMenu, threadMenu, messageMenu, removeDue, sheet };
+  return { menu, itemMenu, removeDue, sheet };
 }

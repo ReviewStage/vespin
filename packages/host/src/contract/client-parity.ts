@@ -188,10 +188,6 @@ const PANEL_PAGE_FRAME = byDesign("The panel frames a page through the service (
 
 const EVERYWHERE: ClientParityRow = { desktop: YES, web: YES, ios: YES };
 
-const LATER_ON_IOS = notYet(
-  "The panel reminds and saves any message through the account's Later items; the iOS app's message actions come next",
-);
-
 const panel = (ios: ClientGapCell): ClientParityRow => ({ desktop: YES, web: YES, ios });
 
 const desktopOnly = (web: ClientGapCell, ios: ClientGapCell): ClientParityRow => ({
@@ -283,11 +279,11 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.VIEW_CHOICES_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.VIEW_CHOICES_RETRY]: panel(IOS.VIEW_CHOICES_RETRY),
   [PORT_ACT_KIND.VIEW_CHOICE_WRITE]: EVERYWHERE,
-  [PORT_ACT_KIND.LATER_FOLLOW]: panel(LATER_ON_IOS),
-  [PORT_ACT_KIND.LATER_RETRY]: panel(LATER_ON_IOS),
-  [PORT_ACT_KIND.LATER_PUT]: panel(LATER_ON_IOS),
-  [PORT_ACT_KIND.LATER_CHANGE]: panel(LATER_ON_IOS),
-  [PORT_ACT_KIND.LATER_REMOVE]: panel(LATER_ON_IOS),
+  [PORT_ACT_KIND.LATER_FOLLOW]: EVERYWHERE,
+  [PORT_ACT_KIND.LATER_RETRY]: EVERYWHERE,
+  [PORT_ACT_KIND.LATER_PUT]: EVERYWHERE,
+  [PORT_ACT_KIND.LATER_CHANGE]: EVERYWHERE,
+  [PORT_ACT_KIND.LATER_REMOVE]: EVERYWHERE,
   [PORT_ACT_KIND.MACHINE_ASK_ANSWER]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_THIS_MAC_SET]: desktopOnly(
     byDesign("Runs agents on the Mac the app is on, which a tab is not"),
@@ -344,6 +340,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_WARM]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_UNSEND]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_UNSEND]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_INBOX_UNSEND]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_REPLY_BUTTON]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_REPLY_BUTTON_PRESS]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_PORTS]: EVERYWHERE,

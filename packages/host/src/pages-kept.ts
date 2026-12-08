@@ -4,7 +4,7 @@ import {
   type PageOwner,
   pageLineSchema,
 } from "@repo/features/page-wire";
-import { type EntityPool, type RowCollection, type RowKind, rowOf } from "@repo/sync";
+import { type EntityPool, type RowCollection, type RowKind, readByField, rowOf } from "@repo/sync";
 import { createLiveQueryCollection, eq } from "@tanstack/db";
 import { Effect, Order, Schema, type Scope } from "effect";
 import type { HeldKeeping, HeldKept } from "./held-kept.js";
@@ -37,6 +37,7 @@ function taskPagesWindow(collection: RowCollection<PooledPage, string>, taskId: 
 export const PAGE: RowKind<PooledPage, never> = {
   key: (page) => page.id,
   stored: SWITCHED_STORED.PAGE,
+  byKeys: readByField<PooledPage>("id"),
   indexed: [{ field: (page) => page.taskId }, { field: (page) => page.agentId }],
   drawn: () => undefined,
   first: (rows) => taskPagesWindow(rows, WARMED_TASK),

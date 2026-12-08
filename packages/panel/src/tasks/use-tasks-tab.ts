@@ -317,7 +317,8 @@ export interface TasksControl {
   }) => void;
   inboxShown: string | null;
   inboxView: InboxViewControl;
-  onThreadsShown: (agentId: string | undefined) => void;
+  onThreadsShown: (agentId: string) => void;
+  onThreadsLeft: (agentId: string) => void;
   agentThreads: AgentThreadViews;
   managerPages: ManagerPagesHeld;
   agentView: AgentViewControl;
@@ -1032,6 +1033,12 @@ export function useTasksTab(input: {
     }
   }, [draftInView, blankDraft, columnSettled]);
   const [threadsShown, setThreadsShown] = useState<string | undefined>(undefined);
+
+  const onThreadsLeft = useCallback(
+    (agentId: string) => setThreadsShown((shown) => (shown === agentId ? undefined : shown)),
+    [],
+  );
+
   const agentThreads = useAgentThreadViews();
   const [managerPages] = useState(() => new ManagerPagesHeld());
 
@@ -2794,6 +2801,7 @@ export function useTasksTab(input: {
     takeTabKeys: takeKeys,
     inboxShown: shownInbox,
     onThreadsShown: setThreadsShown,
+    onThreadsLeft,
     agentThreads,
     managerPages,
     inboxView: {

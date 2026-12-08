@@ -3546,17 +3546,15 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       );
     });
 
-  const newestPageRead = (read: {
-    readonly taskId: string;
-    readonly pageId: string;
-  }): Effect.Effect<TasksPageAnswer> =>
+  const newestPageRead = (place: PagePlace, pageId: string): Effect.Effect<TasksPageAnswer> =>
     Effect.gen(function* () {
-      if (!kernel.runMode.sendsNetwork) return fixtureNewestPage(read.pageId);
+      if (!kernel.runMode.sendsNetwork) return fixtureNewestPage(pageId);
 
-      if (!gate()) return { failure: TASK_CALL_FAILURE.UNANSWERED };
+      if (!gate() || !("taskId" in place)) return { failure: TASK_CALL_FAILURE.UNANSWERED };
+      const read = { taskId: place.taskId, pageId };
 
       const asked = Effect.map(
-        served(client.readNewestPage({ taskId: read.taskId }, read.pageId)),
+        served(client.readNewestPage(place, pageId)),
         (page): TasksPageAnswer =>
           page === undefined ? { failure: TASK_CALL_FAILURE.UNANSWERED } : { page },
       );
@@ -3564,16 +3562,20 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return yield* pagesKept === undefined ? asked : pagesKept.read(read, undefined, asked);
     });
 
-  const keptPageRead = (read: {
-    readonly taskId: string;
-    readonly pageId: string;
-  }): Effect.Effect<TasksPageAnswer> =>
+  const keptPageRead = (place: PagePlace, pageId: string): Effect.Effect<TasksPageAnswer> =>
     Effect.gen(function* () {
-      if (!kernel.runMode.sendsNetwork || pagesKept === undefined || !gate()) {
+      if (
+        !kernel.runMode.sendsNetwork ||
+        pagesKept === undefined ||
+        !gate() ||
+        !("taskId" in place)
+      ) {
         return { failure: TASK_CALL_FAILURE.UNANSWERED };
       }
 
-      return (yield* pagesKept.standing(read)) ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
+      const standing = yield* pagesKept.standing({ taskId: place.taskId, pageId });
+
+      return standing ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
     });
 
   const taskActs: Omit<HostActTable<typeof TASKS_ACTS>, WorkspacesTasksAct> = {
@@ -3728,12 +3730,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         (answer): TasksPageSourceAnswer =>
           "page" in answer ? { lines: pageSourceLines(answer.page.html) } : answer,
       ),
-    TASKS_PAGE_HTML: ({ version, kept: keptOnly, ...read }) =>
+    TASKS_PAGE_HTML: ({ place, pageId, version, kept: keptOnly }) =>
       keptOnly === true
-        ? keptPageRead(read)
+        ? keptPageRead(place, pageId)
         : version === undefined
-          ? newestPageRead(read)
-          : pageRead({ ...read, version }),
+          ? newestPageRead(place, pageId)
+          : pageRead({ ...place, pageId, version }),
     TASKS_PICTURE_READ: (read) =>
       gate()
         ? kept.answer(

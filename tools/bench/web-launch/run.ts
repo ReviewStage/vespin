@@ -51,7 +51,17 @@ interface SqlCall {
 }
 
 interface Launched {
-  readonly result?: { openMs: number; listedMs: number; tasks: number; agents: number };
+  readonly result?: {
+    openMs: number;
+    listedMs: number;
+    tasks: number;
+    agents: number;
+    blocks?: {
+      settledMs: number | null;
+      worstGapMs: number | null;
+      worstGapBeforeListedMs: number;
+    };
+  };
   readonly sql?: readonly SqlCall[];
   readonly failure?: string;
 }
@@ -138,6 +148,9 @@ interface Run {
   readonly statements: number;
   readonly tasks: number;
   readonly agents: number;
+  readonly settledMs: number;
+  readonly worstGapMs: number;
+  readonly worstGapBeforeListedMs: number;
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -358,7 +371,12 @@ function runOf(
   const sql = launched.sql ?? [];
   const opening = marks[MARK.OPENING] ?? 0;
   const drawnAt = marks[MARK.DRAWN] ?? 0;
-  const databaseOpened = sql.find((call) => call.sql === DATABASE_OPENED)?.end ?? opening;
+
+  const databaseOpened = Math.max(
+    sql.find((call) => call.sql === DATABASE_OPENED)?.end ?? opening,
+    opening,
+  );
+
   const before = sql.filter((call) => call.sql !== DATABASE_OPENED && call.end <= drawnAt);
   const after = before.filter((call) => call.start >= databaseOpened);
 
@@ -373,6 +391,9 @@ function runOf(
     statements: before.length,
     tasks: launched.result.tasks,
     agents: launched.result.agents,
+    settledMs: launched.result.blocks?.settledMs ?? Number.NaN,
+    worstGapMs: launched.result.blocks?.worstGapMs ?? Number.NaN,
+    worstGapBeforeListedMs: launched.result.blocks?.worstGapBeforeListedMs ?? Number.NaN,
   };
 }
 
@@ -489,7 +510,7 @@ for (let round = 0; round < rounds; round += 1) {
 
     if (round >= warm) runs.push(run);
     say(
-      `${build.label} ${round < warm ? "warm" : round - warm}: listed ${run.listedMs.toFixed(1)} ms, after the database opened ${run.listedAfterDatabaseMs.toFixed(1)} ms, ${run.statements} statements`,
+      `${build.label} ${round < warm ? "warm" : round - warm}: listed ${run.listedMs.toFixed(1)} ms, after the database was ready ${run.listedAfterDatabaseMs.toFixed(1)} ms, ${run.statements} statements`,
     );
 
     if (values.statements && round === rounds - 1)
@@ -501,11 +522,14 @@ for (const server of servers) server.close();
 
 const COLUMNS = [
   ["listedMs", "store opened → list drawn"],
-  ["databaseOpenedMs", "store opening → database opened"],
-  ["listedAfterDatabaseMs", "database opened → list drawn"],
+  ["databaseOpenedMs", "store opening → database ready"],
+  ["listedAfterDatabaseMs", "database ready → list drawn"],
   ["sqlWaitedMs", "  of it, awaiting SQL"],
   ["lastSqlToListedMs", "  of it, last SQL → list drawn"],
   ["statements", "statements before the draw"],
+  ["worstGapBeforeListedMs", "longest main-thread gap to the draw"],
+  ["worstGapMs", "longest main-thread gap to settled"],
+  ["settledMs", "store opened → list settled"],
 ] as const;
 
 say("");
@@ -513,8 +537,14 @@ say("");
 say(`${"".padEnd(36)}${builds.map((build) => `${build.label} p50 / p90`.padStart(24)).join("")}`);
 
 for (const [key, words] of COLUMNS) {
+  if (runs.every((run) => Number.isNaN(run[key]))) continue;
+
   const cells = builds.map((build) => {
-    const of = runs.flatMap((run) => (run.label === build.label ? [run[key]] : []));
+    const of = runs.flatMap((run) =>
+      run.label === build.label && !Number.isNaN(run[key]) ? [run[key]] : [],
+    );
+
+    if (of.length === 0) return "—".padStart(24);
 
     return `${percentile(of, 0.5).toFixed(1)} / ${percentile(of, 0.9).toFixed(1)}`.padStart(24);
   });

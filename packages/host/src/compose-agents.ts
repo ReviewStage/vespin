@@ -469,6 +469,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   pool: EntityPool;
   messagesOn?: () => boolean;
+  messagesStood?: Effect.Effect<void>;
   turns?: TurnsPool;
   agentListed?: (
     agentId: string,
@@ -2243,12 +2244,17 @@ function composed(
     };
   };
 
+  const messagesStood = dependencies.messagesStood ?? Effect.void;
+
   const threadStarts = inboxStarts({
     pool: dependencies.pool,
     send: (request) => asked(client.startInboxThread(request)),
     confirm: accountWide.confirm,
     tell: (told) => kernel.emit(GATEWAY_EVENT.INBOX_STARTS_CHANGED, carried(told)),
     now: () => kernel.now(),
+    on: () => dependencies.messagesOn?.() === true,
+    sender: () => dependencies.reader?.(),
+    stood: messagesStood,
   });
 
   const leanWrites = inboxWritesOn(INBOX_THREAD, threadItemOf);
@@ -2274,6 +2280,7 @@ function composed(
     messageBeside: (params) => (keptLean() ? leanWrites : wholeWrites).messageBeside(params),
     sender: () => dependencies.reader?.(),
     now: kernel.now,
+    stood: messagesStood,
   });
 
   const acts: AgentsActs = {
@@ -2360,6 +2367,10 @@ function composed(
     ),
     AGENTS_CHAT_UNSEND: (params) =>
       Effect.andThen(messageWritten.unsent(params), managerChats.unsend(params)),
+    AGENTS_INBOX_UNSEND: (params) =>
+      Effect.andThen(messageWritten.inboxUnsent(params), (letGo) =>
+        letGo ? threadStarts.letGo(params.clientKey) : Effect.void,
+      ),
     AGENTS_CHAT_REACT: managerChats.reacting(messageWritten.reacted),
     AGENTS_CHAT_PIN: managerChats.pinning(messageWritten.pinned),
     AGENTS_CHAT_EDIT: managerChats.editing(messageWritten.edited),
@@ -2748,7 +2759,7 @@ function composed(
       anyWrite(pinned),
       ...(keptLean() ? leanWrites : wholeWrites).queueable,
       ...messageWritten.queueable,
-      threadStarts.queueable,
+      ...threadStarts.queueable,
     ],
   };
 }

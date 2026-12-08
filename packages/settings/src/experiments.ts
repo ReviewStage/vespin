@@ -63,7 +63,7 @@ export interface ExperimentEntry {
 const SYNC_EXPERIMENTS = SYNC_FAMILY_LIST.map((family) => {
   const { switch: key, name, detail, owner, since } = family;
 
-  return { key, scope: EXPERIMENT_SCOPE.ACCOUNT, listed: false, name, detail, owner, since };
+  return { key, scope: EXPERIMENT_SCOPE.ACCOUNT, listed: true, name, detail, owner, since };
 });
 
 export const EXPERIMENTS = [

@@ -1160,12 +1160,12 @@ export function InboxPane({
 
     if (filesLost(reply)) return undefined;
 
-    if (reply.startsThread !== true) return () => control.onRetryUndelivered(item, key);
+    if (reply.startsThread !== true) return () => control.onRetryUndelivered(item, reply);
 
     if (newThread === undefined) return undefined;
 
     return () => {
-      control.onDropUndelivered(key);
+      if (!fromDevice) control.onDropUndelivered(key);
       void startThread(newThread, control, item, { text, attachments, clientKey: key }, instantIn);
     };
   };
@@ -1343,7 +1343,7 @@ export function InboxPane({
                             place={place}
                             doors={{
                               onRetry: retryOf(row.reply),
-                              onEdit: () => control.onEditUndelivered(item, key),
+                              onEdit: () => control.onEditUndelivered(item, row.reply),
                               onDelete: () => control.onDropUndelivered(key),
                             }}
                           />
