@@ -1,6 +1,6 @@
 {
-  "id": "b255aa45-8706-4216-a978-9da6d88b5825",
-  "prevIds": ["bac21c07-8089-4cc7-a67d-e6dc40f0f56a", "cea191cf-249c-48cb-9ba5-18c88cfe2f46"],
+  "id": "36b28657-3a2b-43e4-8eb5-5c0912a494fd",
+  "prevIds": ["a82f48d1-55bc-4769-86a3-4aed21102fbc"],
   "version": "8",
   "dialect": "postgres",
   "ddl": [
@@ -27395,6 +27395,73 @@
     },
     {
       "isRlsEnabled": false,
+      "name": "inbox_message_alias",
+      "schema": "public",
+      "entityType": "tables"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "twin_id",
+      "schema": "public",
+      "table": "inbox_message_alias",
+      "entityType": "columns"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "message_id",
+      "schema": "public",
+      "table": "inbox_message_alias",
+      "entityType": "columns"
+    },
+    {
+      "columns": ["twin_id"],
+      "nameExplicit": false,
+      "name": "inbox_message_alias_pkey",
+      "schema": "public",
+      "table": "inbox_message_alias",
+      "entityType": "pks"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "item_text",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "inbox_message"
+    },
+    {
+      "value": "(\"phone_blob_key\" is null and \"phone_byte_count\" is null) or (\"content_type\" in ('video/webm', 'audio/ogg') and \"phone_byte_count\" <= 4000000)",
+      "name": "attachment_phone_copy",
+      "schema": "public",
+      "table": "attachment",
+      "entityType": "checks"
+    },
+    {
+      "value": "\"blob_key\" is not null and (\"phone_blob_key\" is null) = (\"phone_byte_count\" is null)",
+      "name": "attachment_storage",
+      "schema": "public",
+      "table": "attachment",
+      "entityType": "checks"
+    },
+    {
+      "isRlsEnabled": false,
       "name": "origin",
       "schema": "public",
       "entityType": "tables"
@@ -28199,20 +28266,6 @@
       "name": "origin_link_subject",
       "schema": "public",
       "table": "origin_link",
-      "entityType": "checks"
-    },
-    {
-      "value": "(\"phone_blob_key\" is null and \"phone_byte_count\" is null) or (\"content_type\" in ('video/webm', 'audio/ogg') and \"phone_byte_count\" <= 4000000)",
-      "name": "attachment_phone_copy",
-      "schema": "public",
-      "table": "attachment",
-      "entityType": "checks"
-    },
-    {
-      "value": "\"blob_key\" is not null and (\"phone_blob_key\" is null) = (\"phone_byte_count\" is null)",
-      "name": "attachment_storage",
-      "schema": "public",
-      "table": "attachment",
       "entityType": "checks"
     }
   ],
