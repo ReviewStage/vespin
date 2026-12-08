@@ -107,3 +107,29 @@ test("A page open in the side panel stands open again after a reload, beside a w
   assert.notDeepEqual(panel?.tab, pageTab(PAGE));
   act(() => relaunched.unmount());
 });
+
+test("The side panel stands as each task left it across a switch", () => {
+  let panel: SidePanelControl | undefined;
+
+  function Probe({ task, pages }: { task: OpenTask; pages: readonly string[] }): null {
+    panel = useSidePanel(undefined, task, undefined, [], pages);
+
+    return null;
+  }
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+
+  const stand = (task: OpenTask, pages: readonly string[] = []) =>
+    act(() => root.render(createElement(Probe, { task, pages })));
+
+  stand({ id: LINKED, holds: {} }, [PAGE]);
+  act(() => panel?.onOpen(pageTab(PAGE)));
+  stand({ id: BEFORE, holds: {} }, [PAGE]);
+
+  assert.equal(panel?.open, false);
+
+  stand({ id: LINKED, holds: {} }, [PAGE]);
+
+  assert.equal(panel?.open, true);
+  act(() => root.unmount());
+});
