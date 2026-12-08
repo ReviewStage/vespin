@@ -160,7 +160,12 @@ test("the widget counts what the Inbox calls needs you: an ask, a mention, and a
     now: NOW,
   });
 
-  const snapshot = inboxWidgetSnapshot({ workspace: "Stage", workspaces: 2, entries });
+  const snapshot = inboxWidgetSnapshot({
+    workspace: "Stage",
+    workspaceId: "workspace",
+    workspaces: 2,
+    entries,
+  });
 
   assert.equal(snapshot.waiting, 3);
   assert.deepEqual(
