@@ -6,6 +6,8 @@ import { installShownFailureReporter } from "@repo/panel/failure-report";
 import { PanelRoot } from "@repo/panel/panel-root";
 import {
   createPanelRouter,
+  type LandingRoute,
+  landRoute,
   loadRouteChunksAt,
   PanelRouterProvider,
 } from "@repo/panel/panel-router";
@@ -20,8 +22,9 @@ import { queryClient } from "@repo/panel/query-client";
 import { installSendTracer } from "@repo/panel/send-traces";
 import { installSurfaceOpenRecorder } from "@repo/panel/surface-open-span";
 import { followAppState } from "@repo/panel/use-app-state";
-import { liftBootFrame } from "@repo/ui/boot-frame";
+import { liftBootFrameOnFirstDraw } from "@repo/ui/boot-frame";
 import type { RouterHistory } from "@tanstack/react-router";
+import { startTransition } from "react";
 import { createRoot } from "react-dom/client";
 import { withLoadLink } from "./load-link";
 import { WebAppearance } from "./web-appearance";
@@ -80,7 +83,10 @@ export function startWebPanel(
   hiddenBeforePanel: boolean,
 ): WebPanel {
   const router = createPanelRouter(history, queryClient);
-  void loadRouteChunksAt(router, history.location.pathname);
+  let chunksIn = false;
+  void loadRouteChunksAt(router, history.location.pathname).then(() => {
+    chunksIn = true;
+  });
 
   const installed: (() => void)[] = [
     timeTabFromNavigation(hiddenBeforePanel),
@@ -102,17 +108,33 @@ export function startWebPanel(
   };
 
   const drawn = (rootElement: HTMLElement, taskList: TaskListCollections): (() => void) => {
-    liftBootFrame(rootElement);
+    const leaveBootFrame = liftBootFrameOnFirstDraw(rootElement);
     endWindowSpanOnFirstDraw(rootElement, PANEL_SPAN.WINDOW_FIRST_PAINT);
     const root = createRoot(rootElement, { onCaughtError: reportCaught });
-    root.render(
-      <PanelRoot failure={TAB_FAILED} onReload={reloadTab} taskList={taskList}>
-        <WebAppearance />
-        <PanelRouterProvider router={router} />
-      </PanelRoot>,
-    );
+    const landing = chunksIn ? landRoute(router) : undefined;
+    let unmounted = false;
 
-    return () => root.unmount();
+    const render = (landed: LandingRoute | undefined) => {
+      if (unmounted) return;
+      startTransition(() =>
+        root.render(
+          <PanelRoot failure={TAB_FAILED} onReload={reloadTab} taskList={taskList}>
+            <WebAppearance />
+            <PanelRouterProvider router={router} landing={landed} />
+          </PanelRoot>,
+        ),
+      );
+    };
+
+    if (landing === undefined) render(undefined);
+    else landing.loaded.finally(() => render(landing));
+
+    return () => {
+      unmounted = true;
+      landing?.release();
+      leaveBootFrame();
+      root.unmount();
+    };
   };
 
   const uninstall = (): void => {
