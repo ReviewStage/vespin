@@ -8,7 +8,7 @@ import { openURL } from "expo-linking";
 import { openDatabaseAsync, openDatabaseSync } from "expo-sqlite";
 import { AppState } from "react-native";
 import { keepHostLine } from "../crash-reports.js";
-import { foregroundClock, launchBeganAway } from "../launch-state.js";
+import { foregroundClock, launchActiveAt, launchBeganAway } from "../launch-state.js";
 import { liveActivityModule } from "../live-activity/live-activity-module.js";
 import { openSheetUntilClosed, openSignInSheet, webAuthSession } from "./auth-session.js";
 import type { DeviceSeams } from "./compose-mobile.js";
@@ -19,6 +19,8 @@ import { openRelaySocket } from "./relay-socket.js";
 import { keepShareToken } from "./share-token-module.js";
 
 const RENEWAL_HOLD = "account-renewal";
+
+const KEPT_PARKING_HOLD = "kept-store-parking";
 
 const REFUSED_HOLD = 0;
 
@@ -36,6 +38,30 @@ function onAppActiveChanged(listener: (active: boolean) => void): () => void {
 
 function onMemoryWarning(listener: () => void): () => void {
   const subscription = AppState.addEventListener("memoryWarning", listener);
+
+  return () => subscription.remove();
+}
+
+function onAwayChanged(changed: (away: boolean) => Promise<void>): () => void {
+  let wasAway = AppState.currentState === "background";
+
+  const moved = (away: boolean) => {
+    const hold = away ? liveActivityModule.beginBackgroundTask(KEPT_PARKING_HOLD) : REFUSED_HOLD;
+
+    changed(away).finally(() => {
+      if (hold !== REFUSED_HOLD) liveActivityModule.endBackgroundTask(hold);
+    });
+  };
+
+  const subscription = AppState.addEventListener("change", (state) => {
+    const away = state === "background";
+
+    if (away === wasAway) return;
+    wasAway = away;
+    moved(away);
+  });
+
+  if (wasAway && launchActiveAt() !== undefined) moved(true);
 
   return () => subscription.remove();
 }
@@ -86,7 +112,7 @@ export function deviceSeams(): DeviceSeams {
     tokenVault: keychainTokens,
     authSession: webAuthSession,
     keepShareToken,
-    localDatabaseDriver: expoSqliteDriver(openDatabaseSync, openDatabaseAsync),
+    localDatabaseDriver: expoSqliteDriver(openDatabaseSync, openDatabaseAsync, onAwayChanged),
     keepLine: keepHostLine,
     renewalWindow,
   };

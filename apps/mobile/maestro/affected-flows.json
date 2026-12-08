@@ -874,8 +874,15 @@
       "flows": ["inbox", "inbox-feed", "inbox-feed-open", "inbox-feed-large"]
     },
     {
-      "paths": ["packages/host/src/local-copy.ts"],
-      "flows": ["inbox", "inbox-feed", "inbox-feed-open", "inbox-feed-large"]
+      "paths": [
+        "packages/host/src/local-copy.ts",
+        "packages/host/src/local-database.ts",
+        "packages/host/src/kept-parking.ts",
+        "packages/host/src/kept-words.ts",
+        "apps/mobile/src/host/expo-sqlite-driver.ts",
+        "apps/mobile/src/host/device-seams.ts"
+      ],
+      "flows": ["inbox", "inbox-feed", "inbox-feed-open", "inbox-feed-large", "inbox-background"]
     },
     {
       "paths": ["patches/@expo__ui@"],

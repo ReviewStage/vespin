@@ -135,6 +135,7 @@ interface Opened {
   readonly collections: CollectionsStore | undefined;
   readonly words: KeptWords;
   readonly settled: Effect.Effect<void>;
+  readonly unparked: Effect.Effect<void>;
   readonly scope: Scope.Closeable;
 }
 
@@ -149,7 +150,7 @@ const keptOpened = (
   collections: LocalStoreOpened["collections"],
   scope: Scope.Scope,
   drawn: Effect.Effect<void>,
-  settle: (keep: Pick<Opened, "collections">, words: KeptWords) => void,
+  settle: (keep: Pick<Opened, "collections" | "unparked">, words: KeptWords) => void,
 ) =>
   Effect.gen(function* () {
     const kept = yield* Effect.result(collections.pipe(Scope.provide(scope)));
@@ -177,7 +178,13 @@ const keptOpened = (
       scope,
     );
 
-    settle({ collections: { keep: keep.keep, scope, heldRows: keep.heldRows } }, keep.words);
+    settle(
+      {
+        collections: { keep: keep.keep, scope, heldRows: keep.heldRows },
+        unparked: keep.unparked ?? Effect.void,
+      },
+      keep.words,
+    );
   });
 
 export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalStoreBackendSeam) {
@@ -190,7 +197,9 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
     const standing = opened;
     opened = undefined;
 
-    return standing === undefined ? Effect.void : Scope.close(standing.scope, Exit.void);
+    return standing === undefined
+      ? Effect.void
+      : Effect.andThen(standing.unparked, Scope.close(standing.scope, Exit.void));
   });
 
   yield* Effect.addFinalizer(() => close);
@@ -294,6 +303,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
         collections: undefined,
         words: keptWordsOnceOpen(wordsOpening),
         settled: Deferred.await(settling),
+        unparked: Effect.void,
         scope,
       };
 

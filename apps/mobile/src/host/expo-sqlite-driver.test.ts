@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import {
   existsSync,
   mkdirSync,
@@ -156,4 +157,44 @@ it.effect("keeps a row written through the driver for the next open", () =>
 
     expect(rows).toEqual([{ kind: "plan", key: "p1", row: '{"title":"Ship"}' }]);
   }).pipe(Effect.scoped, Effect.provide(device)),
+);
+
+it.effect(
+  "the kept collections let go of their file while the app is in the background, and a read asked there finishes once it reopens",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped().pipe(Effect.provide(NodeFileSystem.layer));
+      let open = 0;
+
+      const counted: Parameters<typeof expoSqliteDriver>[1] = async (name, options, directory) => {
+        const database = await nodeOpenDatabaseAsync(name, options, directory);
+        open += 1;
+
+        return {
+          ...database,
+          closeAsync: async () => {
+            open -= 1;
+            await database.closeAsync();
+          },
+        };
+      };
+
+      const { collections } = expoSqliteDriver(nodeOpenDatabase, counted);
+      assert.ok(collections !== undefined);
+      const kept = yield* Effect.promise(() => collections.open(`${root}/collections.sqlite`));
+      const { parking, generations } = kept;
+      assert.ok(parking !== undefined && generations?.claimCacheGeneration !== undefined);
+      yield* Effect.promise(() => parking.park());
+      const whileAway = open;
+      const claiming = generations.claimCacheGeneration("inboxThread");
+      yield* Effect.promise(() => parking.resume());
+      const claimed = yield* Effect.promise(() => claiming);
+      yield* Effect.promise(() => kept.close());
+
+      expect({ whileAway, claimed: claimed.claimId.length > 0, afterClose: open }).toEqual({
+        whileAway: 0,
+        claimed: true,
+        afterClose: 0,
+      });
+    }),
 );
