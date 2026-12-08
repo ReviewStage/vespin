@@ -40,6 +40,10 @@ JOIN "inbox_message" "twin"
 ORDER BY "item"."id", "twin"."created_at", "twin"."id"
 ON CONFLICT DO NOTHING;
 --> statement-breakpoint
+SELECT "twin"."id" FROM "inbox_message" "twin"
+WHERE "twin"."id" IN (SELECT "twin_id" FROM "inbox_message_alias")
+FOR UPDATE;
+--> statement-breakpoint
 UPDATE "inbox_message" "chat"
 SET "item_id" = "twin"."item_id",
 	"ask" = "twin"."ask",
