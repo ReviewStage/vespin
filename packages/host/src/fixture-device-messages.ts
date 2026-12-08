@@ -130,21 +130,19 @@ function deviceRow(
   message: InboxMessage,
   seq: number,
   staged: DeviceMarksStaged,
+  chat: PooledMessage | undefined,
 ): PooledMessage {
-  const asked = chatAskOf([item], item.agentId, item.key);
-  const onChat = asked?.twin.id === message.id;
-
   return {
     id: message.id,
     itemId: item.id,
-    agentId: onChat ? item.agentId : null,
-    chatId: onChat ? item.key : null,
+    agentId: chat?.agentId ?? null,
+    chatId: chat?.chatId ?? null,
     seq,
     clientKey: null,
     author: message.author,
     userId: message.member?.userId ?? null,
     name: message.member?.name ?? null,
-    text: message.text,
+    text: chat?.text ?? message.text,
     ask: askOf(item, message),
     answers: message.answers ?? null,
     addresseeId: null,
@@ -300,15 +298,6 @@ export function deviceMessagesAppState(
   const pooled = state[LIVE_READ.POOL_ROWS];
   const messages = pooled[POOL_KIND.MESSAGE] ?? {};
 
-  const threads = Object.fromEntries(
-    items.map((item) => [
-      item.id,
-      {
-        rows: (item.thread ?? []).map((message, at) => deviceRow(item, message, at + 1, staged)),
-      },
-    ]),
-  );
-
   const chats = Object.entries(state[LIVE_READ.MANAGER_CHAT]).flatMap(([agentId, read]) =>
     read.rows === undefined
       ? []
@@ -320,6 +309,21 @@ export function deviceMessagesAppState(
               .map((message) => chatRow(agentId, message, items)),
           },
         ],
+  );
+
+  const asking = new Map(
+    chats.flatMap(({ rows }) => rows.flatMap((row) => (row.ask === null ? [] : [[row.id, row]]))),
+  );
+
+  const threads = Object.fromEntries(
+    items.map((item) => [
+      item.id,
+      {
+        rows: (item.thread ?? []).map((message, at) =>
+          deviceRow(item, message, at + 1, staged, asking.get(message.id)),
+        ),
+      },
+    ]),
   );
 
   return {
