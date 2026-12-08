@@ -51,7 +51,13 @@ function reloadTab(): void {
   location.reload();
 }
 
+function leaveWindowSpans(): void {
+  leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_PAINT);
+  leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
+}
+
 function reportCaught(cause: unknown): void {
+  leaveWindowSpans();
   console.error("The tab's panel failed to render.", cause);
   reportError(cause);
 }
@@ -64,18 +70,24 @@ function hiddenSinceNavigation(): boolean {
 }
 
 function timeTabFromNavigation(): () => void {
-  if (hiddenSinceNavigation()) return () => undefined;
+  if (hiddenSinceNavigation()) {
+    leaveWindowSpans();
+
+    return () => undefined;
+  }
+
   markWindowStart(Date.now() - performance.now());
 
   const leftWhenHidden = () => {
-    if (document.visibilityState !== "hidden") return;
-    leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_PAINT);
-    leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
+    if (document.visibilityState === "hidden") leaveWindowSpans();
   };
 
   document.addEventListener("visibilitychange", leftWhenHidden);
 
-  return () => document.removeEventListener("visibilitychange", leftWhenHidden);
+  return () => {
+    document.removeEventListener("visibilitychange", leftWhenHidden);
+    leaveWindowSpans();
+  };
 }
 
 export interface WebApp {
