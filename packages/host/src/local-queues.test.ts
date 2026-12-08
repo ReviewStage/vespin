@@ -21,6 +21,7 @@ const RENAME = {
 
 const PIN = { name: "pinTask", key: "k2", input: { taskId: "t2", pinned: true }, laidAt: 2_000 };
 const MOVE = { name: "moveTask", key: "k3", input: { taskId: "t3", status: "done" }, laidAt: 0 };
+const RENAMED = { ...RENAME, input: { taskId: "t1", name: "First, then second" } };
 
 it.effect("reads the waiting writes back oldest first after a reopen, less those removed", () =>
   Effect.gen(function* () {
@@ -49,7 +50,7 @@ it.effect("reads the waiting writes back oldest first after a reopen, less those
 );
 
 it.effect(
-  "reads each waiting write back with when it was laid, however old, and one kept before that was stored as laid at the reopen",
+  "reads each waiting write back with when it was laid, however old or rewritten since, and one kept before that was stored as laid at the reopen",
   () =>
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped();
@@ -71,11 +72,17 @@ it.effect(
       );
 
       yield* TestClock.adjust(Duration.days(30));
+      yield* Effect.scoped(
+        Effect.flatMap(open, ({ outbox }) =>
+          Effect.andThen(outbox.added(PIN), outbox.replaced(RENAMED)),
+        ),
+      );
       const waiting = yield* Effect.scoped(Effect.flatMap(open, ({ outbox }) => outbox.restored));
 
       assert.deepEqual(waiting, [
-        RENAME,
+        RENAMED,
         { ...MOVE, laidAt: Duration.toMillis(Duration.days(30)) },
+        PIN,
       ]);
     }).pipe(Effect.scoped, Effect.provide(platform)),
 );

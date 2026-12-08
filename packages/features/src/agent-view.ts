@@ -707,6 +707,7 @@ export const managerChatPinParamsSchema = EffectSchema.Struct({
   messageId: EffectSchema.NonEmptyString,
   ...managerChatPinRequestSchema.fields,
   pinnedByName: EffectSchema.optionalKey(EffectSchema.String),
+  pinnedById: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type ManagerChatPinParams = typeof managerChatPinParamsSchema.Type;

@@ -88,6 +88,10 @@ const PINNED_AT = sql<Date | null>`(
   select ${managerChatPin.pinnedAt} from ${managerChatPin} where ${PIN_OF_ROW}
 )`;
 
+const PINNED_BY_ID = sql<string | null>`(
+  select ${managerChatPin.pinnedByUserId} from ${managerChatPin} where ${PIN_OF_ROW}
+)`;
+
 const PINNED_BY_NAME = sql<string | null>`(
   select coalesce(${user.name}, ${agentTable.title})
   from ${managerChatPin}
@@ -142,6 +146,7 @@ export function managerChatMessageColumns(userId: string) {
       reactorNames: reactorListOf(userId, REACTOR_LIST.NAMES),
       reactorUserIds: reactorListOf(userId, REACTOR_LIST.USER_IDS),
       pinnedByName: PINNED_BY_NAME,
+      pinnedById: PINNED_BY_ID,
     },
     instants: {
       createdAt: chatColumns.createdAt,

@@ -2,6 +2,7 @@ import { inboxRowOf } from "@repo/features/inbox-digest";
 import { waitsOnReaderNow } from "@repo/features/inbox-list-model";
 import { MANAGER_CARD_WORDS, managerCardCounts } from "@repo/features/manager-overview-model";
 import type { CatalogModel } from "@repo/features/models-wire";
+import { heldValue } from "@repo/host/held-read";
 import {
   HoverCard,
   type HoverCardFigure,
@@ -10,13 +11,12 @@ import {
   useMinute,
 } from "@repo/ui";
 import { eq, useLiveQuery } from "@tanstack/react-db";
-import { useQuery } from "@tanstack/react-query";
-import { inboxItemsQuery } from "../live-reads.js";
 import { useMemberDirectory } from "../member-directory.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import type { AgentSubject } from "./agent-ref.js";
 import { AgentCardHead, CARD_CORNER, type CardCorner, StartedBy } from "./agent-tab-card.js";
 import { useMentionedReader } from "./mentioned-place.js";
+import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 
 function managerCorner(corner: CardCorner): CardCorner {
   return corner.kind === CARD_CORNER.ENDED && corner.state === undefined
@@ -26,7 +26,7 @@ function managerCorner(corner: CardCorner): CardCorner {
 
 function useWaitingOnReader(agentId: string, readerId: string | undefined): number {
   const now = useMinute();
-  const items = useQuery(inboxItemsQuery()).data?.agents?.[agentId];
+  const items = heldValue(useInboxItems(INBOX_ITEMS_REACH.ATTENTION))?.agents?.[agentId];
 
   return (items ?? []).filter((item) => waitsOnReaderNow(inboxRowOf(item), readerId, now)).length;
 }

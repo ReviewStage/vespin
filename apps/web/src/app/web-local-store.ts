@@ -698,6 +698,18 @@ function outboxRemoved(database: IDBDatabase, key: string): Promise<void> {
   });
 }
 
+function outboxReplaced(database: IDBDatabase, entry: QueuedEntry): Promise<void> {
+  return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
+    const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
+    const seq = await requested(outbox.index(OUTBOX_KEY_INDEX).getKey(entry.key));
+
+    if (seq === undefined) return;
+    const record = await requested(outbox.get(seq));
+
+    if (record !== undefined) outbox.put({ ...record, input: JSON.stringify(entry.input) });
+  });
+}
+
 function outboxRestored(database: IDBDatabase): Promise<readonly QueuedEntry[]> {
   return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
     const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
@@ -779,6 +791,7 @@ function tabQueues(standing: Standing, rows: Standing): LocalQueues {
     outbox: {
       added: (entry) => written(LOCAL_QUEUE.OUTBOX, () => outboxAdded(database, entry)),
       removed: (entry) => written(LOCAL_QUEUE.OUTBOX, () => outboxRemoved(database, entry.key)),
+      replaced: (entry) => written(LOCAL_QUEUE.OUTBOX, () => outboxReplaced(database, entry)),
       restored: read(LOCAL_QUEUE.OUTBOX, () => outboxRestored(database)),
     },
     refused: {

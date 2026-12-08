@@ -34,6 +34,7 @@ import { MessageWords, useMessageFiles } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import type { MessageRemind } from "./inbox-remind.js";
 import { useChatAsks } from "./manager-chat-ask.js";
+import { chatPinnedBy } from "./manager-chat-pins.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import type { SentMessageBody } from "./skill-chip.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
@@ -123,6 +124,7 @@ export function FeedMessage({
   remindedAt,
   onRemoveReminder,
   pinned,
+  pinnedBy,
   actions,
   under,
   settled,
@@ -138,6 +140,7 @@ export function FeedMessage({
   remindedAt?: number | undefined;
   onRemoveReminder?: (() => void) | undefined;
   pinned?: string | undefined;
+  pinnedBy?: ReactNode;
   actions: ChatMessageActions;
   under?: ReactNode;
   children: ReactNode;
@@ -163,6 +166,7 @@ export function FeedMessage({
         remindedAt={remindedAt}
         onRemoveReminder={onRemoveReminder}
         pinned={pinned}
+        pinnedBy={pinnedBy}
       >
         {children}
       </ChannelMessage>
@@ -422,6 +426,7 @@ export function ChatThreadMessage({
           remindedAt={remindedAt}
           onRemoveReminder={onRemoveReminder}
           pinned={chatPinnedWords(message)}
+          pinnedBy={chatPinnedBy(message)}
           actions={actions}
           under={under}
         >

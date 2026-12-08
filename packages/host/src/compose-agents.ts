@@ -453,6 +453,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   drawsGaps?: boolean;
   threadsApart?: boolean;
   inboxKeeping?: () => InboxKeeping;
+  retryInboxRows?: Effect.Effect<void>;
   keptWords?: KeptWords;
   listed?: (txid: string | undefined) => Effect.Effect<void>;
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
@@ -1733,6 +1734,10 @@ function composed(
     });
   });
 
+  const chatSentOnce = queues.inTurn(({ agentId, ...request }: AgentChatSendParams) =>
+    asked(client.chatSend(agentId, request)),
+  );
+
   const chatReacted = queues.inTurn(
     ({ agentId, messageId, kind, reacted }: ManagerChatReactParams) =>
       asked(client.chatReact(agentId, messageId, { kind, reacted })),
@@ -1750,6 +1755,7 @@ function composed(
     pool: dependencies.pool,
     on: () => dependencies.messagesOn?.() === true,
     send: declaredWrite(dependencies.pool, chatSent),
+    sendOnce: declaredWrite(dependencies.pool, chatSentOnce),
     sender: () => dependencies.reader?.(),
     now: kernel.now,
   });
@@ -1889,7 +1895,7 @@ function composed(
     ),
     pinned: threadWrite<ManagerChatPinParams, ManagerChatPinAnswerView>(
       ({ messageId }) => messageId,
-      ({ agentId, messageId, pinned, pinnedByName }) =>
+      ({ agentId, messageId, pinned, pinnedByName, pinnedById }) =>
         (page) =>
           threadsWithMessages(page, agentId, (messages) =>
             withPinPress(messages, {
@@ -1897,6 +1903,7 @@ function composed(
               pinned,
               pinnedAt: kernel.now(),
               pinnedByName: pinnedByName ?? null,
+              pinnedById: pinnedById ?? null,
             }),
           ),
       declaredWrite(dependencies.pool, chatPinned),
@@ -2312,7 +2319,9 @@ function composed(
     AGENTS_INBOX_ANSWER: declaredEither(keptLean, leanWrites.answer, wholeWrites.answer),
     AGENTS_INBOX_CLOSE: declaredEither(keptLean, leanWrites.close, wholeWrites.close),
     AGENTS_INBOX_TAKE_BACK: declaredEither(keptLean, leanWrites.takeBack, wholeWrites.takeBack),
-    AGENTS_INBOX_MESSAGE: declaredEither(keptLean, leanWrites.message, wholeWrites.message),
+    AGENTS_INBOX_MESSAGE: messageWritten.messaged(
+      declaredEither(keptLean, leanWrites.message, wholeWrites.message),
+    ),
     AGENTS_INBOX_START: ({ from, ...start }) =>
       from !== undefined
         ? threadStarts.start({ ...start, from })
@@ -2421,7 +2430,11 @@ function composed(
       hold: (scope) => holders.hold(new InboxScopeKey({ kind: scope.kind, id: scope.id })),
       retry: (scope) => holders.retry(new InboxScopeKey({ kind: scope.kind, id: scope.id })),
     },
-    AGENTS_INBOX_ITEMS_RETRY: () => sessionReads.reopen(LIVE_READ.INBOX_ITEMS, followItems),
+    AGENTS_INBOX_ITEMS_RETRY: () =>
+      Effect.andThen(
+        sessionReads.reopen(LIVE_READ.INBOX_ITEMS, followItems),
+        dependencies.retryInboxRows ?? Effect.void,
+      ),
     AGENTS_PREFERENCES_RETRY: () =>
       Effect.suspend(() => {
         const userId = dependencies.accountId();
@@ -2596,6 +2609,7 @@ function composed(
       anyWrite(renamed),
       anyWrite(pinned),
       ...(keptLean() ? leanWrites : wholeWrites).queueable,
+      ...messageWritten.queueable,
       threadStarts.queueable,
     ],
   };

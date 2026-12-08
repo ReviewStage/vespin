@@ -198,6 +198,7 @@ export const CHAT_PIN_WORDS = {
   PIN: "Pin message",
   UNPIN: "Unpin message",
   PINNED: "Pinned",
+  PINNED_BY: "Pinned by",
   PIN_REFUSED: "Could not pin the message.",
   UNPIN_REFUSED: "Could not unpin the message.",
 } as const;
@@ -218,7 +219,7 @@ export function chatPinnedWords(message: {
 
   return name === null || name === undefined || name === ""
     ? CHAT_PIN_WORDS.PINNED
-    : `Pinned by ${name}`;
+    : CHAT_PIN_WORDS.PINNED_BY;
 }
 
 export const CHAT_EDIT_WORDS = {
