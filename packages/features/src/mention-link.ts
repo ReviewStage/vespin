@@ -419,9 +419,7 @@ function placeFields(place: LinkDestination, hash: string) {
     case LINK_DESTINATION.SECTION:
       return { kind: MENTION_KIND.SECTION, taskId: place.taskId, anchor: place.anchor };
     case LINK_DESTINATION.PAGE:
-      return "taskId" in place
-        ? { kind: MENTION_KIND.PAGE, taskId: place.taskId, pageId: place.pageId }
-        : { kind: MENTION_KIND.PAGE, agentId: place.agentId, pageId: place.pageId };
+      return { ...place, kind: MENTION_KIND.PAGE };
     case LINK_DESTINATION.AGENT:
       return { kind: MENTION_KIND.AGENT, agentId: place.agentId };
     case LINK_DESTINATION.PERSON:
@@ -690,15 +688,7 @@ export function encodeMention(mention: Mention, place: MentionPlace): string {
     case MENTION_KIND.LINK:
       return linkTarget(mention.url);
     case MENTION_KIND.PAGE:
-      return "agentId" in mention
-        ? linkOf(
-            { kind: LINK_DESTINATION.PAGE, agentId: mention.agentId, pageId: mention.pageId },
-            workspace,
-          )
-        : linkOf(
-            { kind: LINK_DESTINATION.PAGE, taskId: mention.taskId, pageId: mention.pageId },
-            workspace,
-          );
+      return linkOf({ ...mention, kind: LINK_DESTINATION.PAGE }, workspace);
     case MENTION_KIND.AGENT:
       return linkOf({ kind: LINK_DESTINATION.AGENT, agentId: mention.agentId }, workspace);
     case MENTION_KIND.PERSON:

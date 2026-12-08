@@ -25,6 +25,14 @@ export const SYNC_FAMILY = {
     owner: "Charles",
     since: "2026-12-07",
   },
+  TRANSCRIPTS: {
+    switch: "sync-transcripts",
+    anchor: "experiment-sync-transcripts",
+    name: "Transcripts from this device",
+    detail: "Open an agent's transcript from what this device keeps, refreshed as it changes.",
+    owner: "Charles",
+    since: "2026-12-08",
+  },
 } as const satisfies Record<string, SyncFamilyDeclaration>;
 
 export type SyncFamily = (typeof SYNC_FAMILY)[keyof typeof SYNC_FAMILY];

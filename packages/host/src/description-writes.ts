@@ -2,6 +2,7 @@ import type { TaskCallResult } from "@repo/features";
 import {
   applyDocumentEdit,
   type DescriptionEditAnswer,
+  type DescriptionEditConflict,
   type DescriptionEditRequest,
 } from "@repo/features/description-edit";
 import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
@@ -14,6 +15,7 @@ import {
 } from "@repo/features/tasks-view";
 import type { FieldChange, Refused, WriteDeclaration, Written } from "@repo/sync";
 import { Effect, Schema } from "effect";
+import type { DescriptionDraft } from "./description-drafts.js";
 import { TASK_QUEUED_WRITE } from "./queued-writes.js";
 import { TASK_RECORD } from "./task-record-kept.js";
 
@@ -43,6 +45,7 @@ export interface DescriptionWritesDependencies {
     key: string | undefined,
   ) => Effect.Effect<TaskCallResult<DescriptionEditAnswer, EditFailure>>;
   readonly saved: (task: Task, txid: string | undefined) => Effect.Effect<void>;
+  readonly conflicted: (draft: DescriptionDraft) => Effect.Effect<boolean>;
   readonly reread: (taskId: string) => Effect.Effect<Task | undefined>;
   readonly restore: (
     taskId: string,
@@ -72,6 +75,36 @@ function editedBody(edit: DescriptionEditRequest): FieldChange<Task> {
       ? { description: { ...task.description, body: outcome.applied } }
       : {};
   };
+}
+
+function editsCoalesced(
+  queued: EditParams,
+  next: EditParams,
+  { sent }: { readonly sent: boolean },
+): EditParams | undefined {
+  if (sent || queued.edit.comments !== undefined || next.edit.comments !== undefined) {
+    return undefined;
+  }
+
+  const outcome = applyDocumentEdit(queued.edit.description.value, next.edit);
+
+  if ("conflict" in outcome) return undefined;
+  const { base } = queued.edit.description;
+
+  return { ...queued, edit: { description: { base, value: outcome.applied }, exactBase: true } };
+}
+
+function draftOf(
+  taskId: string,
+  edit: DescriptionEditRequest,
+  conflict: DescriptionEditConflict,
+): DescriptionDraft {
+  const { base, value } = edit.description;
+  const { current, by } = conflict;
+  const draft = { id: taskId, draft: value, base, current };
+  const anchored = edit.comments === undefined ? draft : { ...draft, anchors: edit.comments };
+
+  return by === undefined ? anchored : { ...anchored, by };
 }
 
 function untakenEdit(
@@ -107,7 +140,7 @@ export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
     kind: TASK_RECORD,
     keys: ({ taskId }) => [taskId],
     change: ({ edit }) => editedBody(edit),
-    send: ({ taskId, edit }, { key }) =>
+    send: ({ taskId, edit }, { key, waited }) =>
       Effect.flatMap(
         dependencies.edit(taskId, edit, key),
         (written): Effect.Effect<EditWritten> => {
@@ -118,8 +151,16 @@ export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
           if (!written.ok) return Effect.succeed(untakenEdit(written));
           const { answer } = written;
 
-          if ("conflict" in answer)
-            return Effect.succeed({ refused: { conflict: answer.conflict } });
+          if ("conflict" in answer) {
+            const refused = { refused: { conflict: answer.conflict } };
+
+            if (!waited) return Effect.succeed(refused);
+
+            return Effect.map(
+              dependencies.conflicted(draftOf(taskId, edit, answer.conflict)),
+              (kept): EditWritten => (kept ? refused : { refused: UNANSWERED, unanswered: true }),
+            );
+          }
 
           if ("refused" in answer) return Effect.succeed({ refused: { failure: answer.refused } });
 
@@ -135,6 +176,7 @@ export function descriptionWrites(dependencies: DescriptionWritesDependencies) {
       input: tasksEditParamsSchema,
       queued: () => UNANSWERED,
       holds: () => true,
+      coalesced: editsCoalesced,
     },
   };
 

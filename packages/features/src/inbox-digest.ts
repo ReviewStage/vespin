@@ -63,6 +63,10 @@ export function inboxRowOf(item: InboxItem): InboxRow {
   return row;
 }
 
+export function inboxAskingThread(item: InboxItem): readonly InboxMessage[] {
+  return item.thread ?? inboxRowOf(item).digest.openAsks;
+}
+
 const items = new WeakMap<InboxRow, InboxItem>();
 
 export function inboxItemOfRow(row: InboxRow): InboxItem {

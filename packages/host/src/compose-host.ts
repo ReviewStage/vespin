@@ -15,6 +15,7 @@ import {
   HostedTaskClient,
   HostedTerminalClient,
   HostedWorkspaceClient,
+  IDEMPOTENCY_KEY,
 } from "@repo/features";
 import { agentAtWork } from "@repo/features/agent-status";
 import {
@@ -71,7 +72,7 @@ import { composeThisMacHost } from "./compose-this-mac-host.js";
 import { composeWorkspaces } from "./compose-workspaces.js";
 import type { Composer, DuplicateGatewayMethod, DuplicateHostAct } from "./composer.js";
 import type { ComputerUseHelperSeam } from "./computer-use-helper.js";
-import { POOL_FOLLOWS } from "./contract/index.js";
+import { type POOL_ACTS, POOL_FOLLOWS } from "./contract/index.js";
 import { DrawsGaps, ReadsThreadsApart } from "./draws-gaps.js";
 import { mergedActs, mergedMethods } from "./effect/composer.js";
 import { type HostAssembly, HostAssemblyTag, hostDrain } from "./effect/host.js";
@@ -83,6 +84,7 @@ import {
   type Environment,
   LoopbackListener,
   MirrorPlatform,
+  PlatformMemoryWarnings,
   Reporter,
   ShutdownSignal,
   TerminalSocket,
@@ -118,7 +120,7 @@ import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { MESSAGE, messagesParams, messagesPool } from "./messages-pool.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
-import { POOL_INDEX, POOL_KIND } from "./pool-rows.js";
+import { OLDER_PAGE, POOL_INDEX, POOL_KIND } from "./pool-rows.js";
 import { heldPoolRows } from "./pool-rows-read.js";
 import { offlineRefusedCount } from "./queued-writes.js";
 import { createGatewayService } from "./service.js";
@@ -131,6 +133,7 @@ import {
   type ThisMachineDevice,
 } from "./this-machine-device.js";
 import { keepTimeZone } from "./time-zone-keeper.js";
+import { TURN, turnsPool } from "./turns-pool.js";
 import { windowFocus } from "./window-focus.js";
 
 const HOST_START_ORDER: readonly HostConcern[] = [
@@ -265,6 +268,7 @@ interface PlatformConcernRequirements {
 
 const FIRST_OPENED: readonly ((pool: EntityPool) => Effect.Effect<void>)[] = [
   (pool) => pool.warm(MESSAGE),
+  (pool) => pool.warm(TURN),
   (pool) => pool.warm(PLAN),
   (pool) => pool.warm(AGENT),
 ];
@@ -300,6 +304,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const { report } = yield* Reporter;
     const localDriver = yield* Effect.serviceOption(LocalDatabaseDriver);
     const localBackend = yield* Effect.serviceOption(LocalStoreBackend);
+    const memoryWarnings = yield* Effect.serviceOption(PlatformMemoryWarnings);
     const fileSystemContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
     yield* Effect.provideContext(forgetRetiredEntityFile(kernel.stateRoot), fileSystemContext);
 
@@ -392,6 +397,15 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const memoryWords = keptWordsInMemory();
     const keptWords = local?.words ?? heardWords(() => memoryWords);
 
+    let wordsMoved = 0;
+
+    const wordsUnheard = keptWords.heard(() => {
+      wordsMoved += 1;
+      kernel.emit(GATEWAY_EVENT.INBOX_WORDS_MOVED, carried({ moved: wordsMoved }));
+    });
+
+    yield* Effect.addFinalizer(() => Effect.sync(wordsUnheard));
+
     const switches = syncSwitches();
     const composedKeeping = inboxKeepingOf(local?.keepsInbox ?? KEEPS_INBOX.NEVER, false);
     let inboxKeeping: InboxKeeping = composedKeeping;
@@ -400,6 +414,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       kernel.runMode.requiresAccount
         ? {
             mintKey: kernel.createId,
+            replayedForMs: IDEMPOTENCY_KEY.REPLAYED_FOR_MS,
             replayRefused: Effect.sync(() => offlineRefused.raise()),
             holder: accountId,
             store: local === undefined ? undefined : switches.kept(local.store),
@@ -407,7 +422,13 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         : undefined,
     );
 
+    if (Option.isSome(memoryWarnings)) {
+      yield* Effect.forkScoped(Stream.runForEach(memoryWarnings.value, () => pool.relieve));
+    }
+
     const held = local?.held;
+
+    const turns = yield* turnsPool(pool);
 
     const messages = yield* messagesPool({
       pool,
@@ -441,6 +462,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const poolRows = yield* heldPoolRows({
       pool,
       messages,
+      turns,
       accountId,
       gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
       tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_ROWS_FOLLOW),
@@ -491,6 +513,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         held,
         keptPageVersions: held,
         syncs: switches.on,
+        drafts: local?.drafts,
         client: new HostedTaskClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -586,6 +609,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         reaches: tasks.reaches,
         pool,
         messagesOn: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
+        turns,
+        turnsOn: () => switches.on(SYNC_FAMILY.TRANSCRIPTS.switch),
         agentListed,
       }),
     );
@@ -842,6 +867,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         keeps: switches.keeps,
       });
 
+      yield* tasks.draftsOpened;
       yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable()]);
     });
 
@@ -849,6 +875,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* pool.letGoQueued;
       yield* agents.refused.forgotten;
       offlineRefused.clear();
+      yield* tasks.draftsForgotten;
       yield* Effect.provideContext(forgetRetiredEntityFile(kernel.stateRoot), fileSystemContext);
 
       if (local !== undefined) yield* local.forget;
@@ -922,6 +949,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       yield* workspaces.reset;
       yield* tasks.reset;
       yield* agents.reset;
+      yield* turns.forget;
       yield* accountAsks.reset;
       yield* integrations.reset;
       yield* automations.reset;
@@ -988,8 +1016,14 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       bootstrapMethods,
     ]);
 
-    const poolActs: HostActTable<typeof POOL_FOLLOWS> = {
-      POOL_ROWS_FOLLOW: { hold: poolRows.hold },
+    const poolActs: HostActTable<typeof POOL_ACTS & typeof POOL_FOLLOWS> = {
+      POOL_ROWS_FOLLOW: { hold: poolRows.hold, retry: poolRows.retry },
+      POOL_ROWS_OLDER: ({ index, value }) =>
+        Effect.flatMap(messages.older(index, value), (page) =>
+          page === OLDER_PAGE.FAILED
+            ? Effect.fail(new ActRefused({}))
+            : Effect.succeed({ more: page === OLDER_PAGE.MORE }),
+        ),
     };
 
     const acts: HostActTable = yield* mergedActs([

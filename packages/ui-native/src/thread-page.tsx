@@ -136,6 +136,8 @@ const WRITER_ID = "thread-writer";
 
 const WRITER_GAP = GLYPH_GAP.ROW;
 
+const EVENT_TIME_GAP = "  ";
+
 const FIRST_DRAWN = 10;
 
 const RUN_GAP = SPACE.S2;
@@ -546,24 +548,18 @@ export function EventLine({
       <HStack spacing={GLYPH_GAP.MESSAGE} alignment="top">
         <WriterFace writer={event.who} />
         <VStack alignment="leading" spacing={SPACE.S1}>
-          <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
+          <Text
+            modifiers={[font({ textStyle: TYPE_ROLE.WRITER }), foregroundStyle(colors.TEXT_MUTED)]}
+          >
             <Text
               modifiers={[
                 font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
                 foregroundStyle(colors.TEXT),
-                lineLimit(1),
               ]}
             >
               {event.who.name}
             </Text>
-            <Text
-              modifiers={[
-                font({ textStyle: TYPE_ROLE.WRITER }),
-                foregroundStyle(colors.TEXT_MUTED),
-              ]}
-            >
-              {event.did}
-            </Text>
+            {` ${event.did}`}
             {when === undefined ? null : (
               <Text
                 modifiers={[
@@ -572,11 +568,10 @@ export function EventLine({
                   foregroundStyle(colors.TEXT_MUTED),
                 ]}
               >
-                {when}
+                {`${EVENT_TIME_GAP}${when}`}
               </Text>
             )}
-            <Spacer />
-          </HStack>
+          </Text>
           {event.reason === undefined ? null : (
             <Text modifiers={[font({ textStyle: TYPE_ROLE.WRITER }), foregroundStyle(colors.TEXT)]}>
               {event.reason}

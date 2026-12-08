@@ -13,6 +13,7 @@ const PART = " · ";
 const GLYPHS = {
   [CHAT_ASK_QUIET.WITHDRAWN]: <GLYPH.WITHDRAWN aria-hidden="true" />,
   [CHAT_ASK_QUIET.CLOSED]: <CircleSlashIcon aria-hidden="true" />,
+  [CHAT_ASK_QUIET.REPLACED]: <GLYPH.REPLACED aria-hidden="true" />,
 } as const satisfies Record<ChatAskQuietKind, ReactNode>;
 
 function AskEventLine({ line }: { line: ChatAskQuietShown }): React.JSX.Element {

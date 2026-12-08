@@ -1025,28 +1025,26 @@ function DescriptionDocument({
     [agents, views.held, tab, sideTab, listedCard, tasks, now],
   );
 
-  const openHere = useMemo(
-    () =>
-      openPullRequestsHere(
-        {
-          kind: HERE.TASK,
-          taskId: openedId ?? "",
-          workspaceId: openedWorkspace,
-          repository: openedRepository,
-          agentIds: agents.agentIds,
-          heldIds: agents.heldIds,
-        },
-        openPullRequestDoor,
-        openPageBeside,
-      ),
-    [agents, openPullRequestDoor, openPageBeside, openedRepository, openedId, openedWorkspace],
+  const openHere = useSteadyDoor(
+    openPullRequestsHere(
+      {
+        kind: HERE.TASK,
+        taskId: openedId ?? "",
+        workspaceId: openedWorkspace,
+        repository: openedRepository,
+        agentIds: agents.agentIds,
+        heldIds: agents.heldIds,
+      },
+      openPullRequestDoor,
+      openPageBeside,
+    ),
   );
 
   const mentions = useHeldTaskMentions(
     opened,
     workspace,
     read?.description.body,
-    { pages: tasks.pages, agents },
+    { agents },
     { typedNames: tasks.typedNames, models: tasks.agents.models },
     {
       onOpenTask: openMention,

@@ -1,4 +1,9 @@
-import { AGENT_KIND, AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  AGENT_MACHINE,
+  type AgentMachineKind,
+  type FromMessage,
+} from "@repo/features/agent-wire";
 import {
   type DescriptionAgentEdit,
   descriptionAgentEditSchema,
@@ -62,7 +67,7 @@ import { taskRead } from "../schemas/task-read.js";
 import { taskSectionEntry } from "../schemas/task-section.js";
 import { agentAutomationNameSql } from "./agent-name.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
-import { ArchivedByColumnSchema, InstantColumnSchema } from "./columns.js";
+import { ArchivedByColumnSchema, FromMessageColumnSchema, InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
 import { readDescriptionFileTypes } from "./description-attachments.js";
 import { readLastEdit, readSectionWriters } from "./description-revisions.js";
@@ -86,6 +91,7 @@ import {
   readAccountNames,
   taskReachableBy,
 } from "./workspace-store.js";
+import { writeReceiptKept } from "./write-receipts.js";
 
 export type TaskStoreFailure = StoreFailure;
 
@@ -165,6 +171,7 @@ export interface NewTask {
   readonly managerAgentId?: string;
   readonly inheritedManagerAgentId?: string;
   readonly origin?: TaskOrigin;
+  readonly fromMessage?: FromMessage;
   readonly parentTaskId?: string;
   readonly text?: string;
 }
@@ -803,6 +810,7 @@ const TaskInsertSchema = Schema.Struct({
   managerAgentId: Schema.NullOr(Schema.String),
   creatorActor: TaskCreatorActorSchema,
   creatorAgentId: Schema.NullOr(Schema.String),
+  fromMessage: FromMessageColumnSchema,
   repository: Schema.NullOr(Schema.String),
   githubAccess: GitHubAccessSchema,
   parentTaskId: Schema.NullOr(Schema.String),
@@ -832,6 +840,7 @@ function taskValues(write: typeof TaskInsertSchema.Type) {
     managerAgentId: write.managerAgentId,
     creatorActor: write.creatorActor,
     creatorAgentId: write.creatorAgentId,
+    fromMessage: write.fromMessage,
     repository: write.repository,
     githubAccess: write.githubAccess,
     parentTaskId: write.parentTaskId,
@@ -1170,6 +1179,7 @@ const insertOf = (userId: string, started: NewTask & { readonly id?: string }) =
       managerAgentId: defaults.managerAgentId,
       creatorActor: started.origin?.actor ?? DESCRIPTION_ACTOR.DEVELOPER,
       creatorAgentId: started.origin?.agentId ?? null,
+      fromMessage: started.fromMessage ?? null,
       number: yield* nextTaskNumber(started.organizationId),
       now,
     };
@@ -1297,6 +1307,7 @@ export function createTaskCommitted(
         );
 
         yield* followStartedTask({ taskId: row.id, starterId: userId, assigneeId: row.assigneeId });
+        yield* writeReceiptKept;
 
         return { task: yield* storedTaskOf(userId, row), txid };
       }),
@@ -1342,6 +1353,7 @@ export function createTaskCommittedOnce(
             starterId: userId,
             assigneeId: row.assigneeId,
           });
+          yield* writeReceiptKept;
 
           return { task: yield* storedTaskOf(userId, row), txid, made: true };
         }
@@ -1971,6 +1983,7 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
 
         const changed = yield* taskOf(userId, row);
         const statusMoved = columns.status !== undefined;
+        yield* writeReceiptKept;
 
         return Option.some(
           txid === undefined

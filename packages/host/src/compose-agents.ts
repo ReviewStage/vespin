@@ -145,9 +145,11 @@ import {
   type Refused,
   ROW_GONE,
   type RowKind,
+  rowOf,
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
+import { createLiveQueryCollection, eq } from "@tanstack/db";
 import {
   Clock,
   Data,
@@ -256,6 +258,7 @@ import {
   inboxSent,
   itemOf,
   type PlacedInboxFields,
+  type PlacedInboxRow,
   placedItem,
   threadItemOf,
 } from "./inbox-collections.js";
@@ -341,6 +344,7 @@ import {
   transcriptFollows,
   windowsPage,
 } from "./transcript-follow.js";
+import type { TurnsPool } from "./turns-pool.js";
 import { sentUntilAnswered } from "./unanswered-resend.js";
 import type { WindowFocus } from "./window-focus.js";
 
@@ -461,6 +465,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   pool: EntityPool;
   messagesOn?: () => boolean;
+  turns?: TurnsPool;
+  turnsOn?: () => boolean;
   agentListed?: (
     agentId: string,
   ) => (AgentSummary & { readonly workspaceId?: string | undefined }) | undefined;
@@ -610,6 +616,12 @@ export function composeAgents(
         onSome: (stalls) => Effect.provideService(follow, PlatformLoopStalls, stalls),
       });
 
+    const turnsOn = () =>
+      dependencies.turnsOn?.() === true && dependencies.accountId() !== undefined;
+
+    const turnsForgotten = (agentId: string) =>
+      dependencies.turns?.forgetAgent(agentId) ?? Effect.void;
+
     const transcripts = yield* transcriptFollows({
       seal: (key, poll, userId, after, cursor) =>
         asked(
@@ -625,6 +637,9 @@ export function composeAgents(
           ),
         ),
       accountId: dependencies.accountId,
+      landed: (key, window) =>
+        turnsOn() ? (dependencies.turns?.landed(key, window) ?? Effect.void) : Effect.void,
+      refused: (key) => turnsForgotten(key.agentId),
     });
 
     const gate = gateOf(dependencies);
@@ -1049,6 +1064,8 @@ interface PlaceSearches {
 }
 
 const SEARCH_REPLACED = { replaced: true } as const;
+
+const NO_KEPT_THREADS = { threads: [] } as const;
 
 interface LiveFollows {
   readonly repositoryChapters: HeldSlice<RepositoryPullRequestKey>;
@@ -1510,6 +1527,62 @@ function composed(
       });
     });
 
+  const keptThreadsSaying = (tokens: readonly string[]) => {
+    const words = dependencies.keptWords;
+    const userId = dependencies.accountId();
+
+    if (userId === undefined) return Effect.succeed(olderUnanswered);
+
+    if (words === undefined) return Effect.succeed(NO_KEPT_THREADS);
+
+    return Effect.tryPromise(() => words.threadsSaying(tokens)).pipe(
+      Effect.map((saying) =>
+        dependencies.accountId() === userId
+          ? { threads: [...saying].map(([threadId, said]) => ({ threadId, said })) }
+          : olderUnanswered,
+      ),
+      Effect.orElseSucceed(() => olderUnanswered),
+    );
+  };
+
+  const keptThreadRow = (itemId: string) =>
+    Effect.flatMap(dependencies.pool.collection(INBOX_THREAD), (collection) =>
+      Effect.acquireUseRelease(
+        Effect.sync(() =>
+          createLiveQueryCollection({
+            query: (q) =>
+              q.from({ thread: collection }).where(({ thread }) => eq(thread.id, itemId)),
+            startSync: true,
+            gcTime: 0,
+          }),
+        ),
+        (query) =>
+          Effect.promise(async () => {
+            await query.preload();
+            const [found] = query.toArray;
+
+            return found === undefined
+              ? undefined
+              : (dependencies.pool.row(INBOX_THREAD, itemId) ??
+                  rowOf<PlacedInboxRow, object>(found));
+          }),
+        (query) => Effect.promise(() => query.cleanup()),
+      ),
+    );
+
+  const keptThreadNow = (itemId: string) => {
+    const userId = dependencies.accountId();
+
+    if (userId === undefined) return Effect.succeed(olderUnanswered);
+    const held = dependencies.pool.row(INBOX_THREAD, itemId);
+
+    return Effect.map(held === undefined ? keptThreadRow(itemId) : Effect.succeed(held), (row) => {
+      if (dependencies.accountId() !== userId) return olderUnanswered;
+
+      return row === undefined ? {} : { item: threadItemOf(row) };
+    });
+  };
+
   let placeSearches = new Map<InboxSearchPlace, PlaceSearches>();
 
   const stillAsked = (at: InboxSearchPlace, searches: PlaceSearches, query: string) =>
@@ -1772,6 +1845,7 @@ function composed(
 
         if (!("deleted" in answer)) return { refused: answer };
         yield* kept.forget(keptOfAgent(agentId));
+        yield* dependencies.turns?.forgetAgent(agentId) ?? Effect.void;
         yield* transcriptSlice.forget(new TranscriptKey({ agentId, callId: undefined }));
         yield* managerChats.forget(agentId);
         yield* shownAgents.forget(agentId, agentGoneFacts(undefined));
@@ -2181,6 +2255,9 @@ function composed(
     on: () => dependencies.messagesOn?.() === true,
     send: declaredWrite(dependencies.pool, chatSent),
     sendOnce: declaredWrite(dependencies.pool, chatSentOnce),
+    edit: declaredWrite(dependencies.pool, chatEdited),
+    react: threadWritten.reacted,
+    pin: threadWritten.pinned,
     messageOnce: (params) => (keptLean() ? leanWrites : wholeWrites).messageOnce(params),
     messageBeside: (params) => (keptLean() ? leanWrites : wholeWrites).messageBeside(params),
     sender: () => dependencies.reader?.(),
@@ -2271,11 +2348,9 @@ function composed(
     ),
     AGENTS_CHAT_UNSEND: (params) =>
       Effect.andThen(messageWritten.unsent(params), managerChats.unsend(params)),
-    AGENTS_CHAT_REACT: messageWritten.reacted(managerChats.reacting(threadWritten.reacted)),
-    AGENTS_CHAT_PIN: messageWritten.pinned(managerChats.pinning(threadWritten.pinned)),
-    AGENTS_CHAT_EDIT: messageWritten.edited(
-      managerChats.editing(declaredWrite(dependencies.pool, chatEdited)),
-    ),
+    AGENTS_CHAT_REACT: managerChats.reacting(messageWritten.reacted),
+    AGENTS_CHAT_PIN: managerChats.pinning(messageWritten.pinned),
+    AGENTS_CHAT_EDIT: managerChats.editing(messageWritten.edited),
     AGENTS_CHOOSE: declaredWrite(dependencies.pool, chosen),
     AGENTS_RENAME: declaredWrite(dependencies.pool, renamed),
     AGENTS_SERVERS: declaredWrite(dependencies.pool, switched),
@@ -2389,6 +2464,8 @@ function composed(
         );
       }),
     AGENTS_INBOX_SEARCH: ({ place, query }) => inboxSearch(place, query),
+    AGENTS_INBOX_KEPT_WORDS: ({ tokens }) => keptThreadsSaying(tokens),
+    AGENTS_INBOX_KEPT_THREAD: ({ itemId }) => keptThreadNow(itemId),
     AGENTS_INBOX_READ_ALL: declaredEither(keptLean, leanWrites.readAll, wholeWrites.readAll),
     AGENTS_INBOX_ATTACHMENT: ({ itemId, attachmentId, playable = PLAYABLE_VIDEO_TYPE.WEBM }) =>
       keptAsked(

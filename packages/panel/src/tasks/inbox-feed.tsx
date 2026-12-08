@@ -62,6 +62,7 @@ import {
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
+  CHAT_ASK_QUIET,
   CHAT_THREAD_LINE,
   type ChatAskQuiet,
   type ChatAskResolve,
@@ -94,7 +95,6 @@ import {
 import {
   type NewLine,
   type NewLineHolds,
-  type NewLineMark,
   type NewLineMessage,
   newLineAt,
   newLineHolds,
@@ -152,7 +152,6 @@ import {
   inboxThreadTab,
   TAB_WORDS,
   type ThreadStripTab,
-  threadTab,
 } from "@repo/ui/tab-strip-model";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Store, useSelector } from "@tanstack/react-store";
@@ -240,7 +239,7 @@ import {
 import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
 import { type ChatReact, ChatReactions, useChatReact } from "./manager-chat-reactions.js";
 import { ManagerThreadBox, ManagerThreadTab, type ThreadOpening } from "./manager-chat-tab.js";
-import { THREAD_WORDS } from "./manager-chat-threads.js";
+import { THREAD_WORDS, useThreadDoors } from "./manager-chat-threads.js";
 import { useManagerFeedGroups } from "./manager-inbox-count.js";
 import {
   AgentPlaceMentions,
@@ -882,9 +881,8 @@ function useCardStanding(
 }
 
 export interface ViewedThread {
-  readonly tab: InboxThreadStripTab | ThreadStripTab;
+  readonly tab: InboxThreadStripTab;
   readonly unread: boolean;
-  readonly mark?: NewLineMark | undefined;
 }
 
 function itemInboxInput(
@@ -1190,7 +1188,13 @@ function TaskThreadBody({
     for (const event of quiet ?? []) {
       if (event.note !== undefined && withdrawNotes.has(event.note.id)) continue;
 
-      const stands = drawnThread.findLast((each) => each.createdAt <= event.at) ?? drawnThread[0];
+      const asked =
+        event.kind === CHAT_ASK_QUIET.REPLACED
+          ? drawnThread.find((each) => each.id === event.key)
+          : undefined;
+
+      const stands =
+        asked ?? drawnThread.findLast((each) => each.createdAt <= event.at) ?? drawnThread[0];
 
       if (stands !== undefined) after.set(stands.id, [...(after.get(stands.id) ?? []), event]);
     }
@@ -1753,7 +1757,7 @@ function ManagerThreadCard({
   near: boolean;
   pinned?: CardPinned | undefined;
 }): React.JSX.Element {
-  const { tasks, agents, acts, onViewThread } = doors;
+  const { tasks, agents, acts } = doors;
   const readerId = tasks.me;
   const now = useMinute();
   const current = useCurrentCard(entry.key);
@@ -1796,11 +1800,13 @@ function ManagerThreadCard({
   const drafted: ItemDrafted =
     asks === undefined ? undefined : (item) => holdsDraft(asks.inbox.draftOf(item));
 
+  const opener = useThreadDoors();
+
   const viewThread = () => {
-    if (onViewThread !== undefined) {
-      onViewThread({
-        tab: threadTab(thread.rootId, thread.agentId),
-        unread: entry.unread,
+    if (opener !== undefined) {
+      opener.onOpen({
+        agentId: thread.agentId,
+        root: thread.rootId,
         mark: { unread: thread.unread, readThrough: thread.readThrough },
       });
       readEntry(entry, acts, drafted);

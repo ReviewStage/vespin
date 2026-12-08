@@ -10,6 +10,7 @@ export const SWITCHED_STORED = {
   COMMENT_THREAD: { name: "commentThread", version: 1 },
   PLAN: { name: "plan", version: 1 },
   AGENT: { name: "agent", version: 1 },
+  TURN: { name: "turn", version: 1 },
 } as const satisfies Record<string, StoredKind>;
 
 const FAMILY_STORED = {
@@ -21,6 +22,7 @@ const FAMILY_STORED = {
     SWITCHED_STORED.AGENT,
   ],
   [SYNC_FAMILY.MESSAGES.switch]: [SWITCHED_STORED.MESSAGE, SWITCHED_STORED.PIN],
+  [SYNC_FAMILY.TRANSCRIPTS.switch]: [SWITCHED_STORED.TURN],
 } as const satisfies Record<SyncSwitch, readonly StoredKind[]>;
 
 const FAMILY_OF_STORED: ReadonlyMap<string, SyncSwitch> = new Map(
@@ -56,6 +58,7 @@ export function syncSwitches(): SyncSwitches {
     const kept: CollectionsStore = {
       keep: (stored) => (keeps(stored.name) ? collections.keep(stored) : undefined),
       scope: collections.scope,
+      heldRows: collections.heldRows,
     };
 
     switched.set(collections, kept);

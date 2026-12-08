@@ -2,12 +2,20 @@ import { literalsReadingUnknown, readingUnknownAs } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { refuses } from "./contract/base.js";
 import { SCOPE_INBOX_PARTS } from "./inbox-live.js";
-import { inboxAnswersSchema, inboxMessageSchema, inboxReadAskSchema } from "./inbox-wire.js";
+import {
+  INBOX_MESSAGE_AUTHOR,
+  inboxAnswersSchema,
+  inboxMessageSchema,
+  inboxReadAskSchema,
+} from "./inbox-wire.js";
 import { LIVE_MODE, LIVE_PARAM, liveRead, liveRows, ORDER } from "./live-read.js";
 import { LIVE_USER_QUERY } from "./live-wire.js";
 import {
   MANAGER_CHAT_AUTHOR,
+  type ManagerChatLiveMessage,
+  type ManagerChatThreadSummary,
   managerChatAttachmentSchema,
+  managerChatMessageOf,
   managerChatReactionKindSchema,
 } from "./manager-chat-live.js";
 import { MANAGER_CHAT_PINS_SHOWN } from "./manager-threads-live.js";
@@ -97,3 +105,56 @@ export const MESSAGES_READ = liveRead({
   },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
+
+function threadOfRow(thread: MessageRow["thread"]): ManagerChatThreadSummary | undefined {
+  if (thread === null) return undefined;
+
+  return {
+    count: thread.count,
+    lastAt: thread.lastAt,
+    asked: thread.asked,
+    repliers: thread.repliers.map(({ kind, userId, name, firstAt }) =>
+      kind === MANAGER_CHAT_AUTHOR.AGENT
+        ? { kind, name, firstAt }
+        : { kind, userId, name, firstAt },
+    ),
+  };
+}
+
+export function chatMessageOfRow(row: MessageRow): ManagerChatLiveMessage {
+  const member = row.author === INBOX_MESSAGE_AUTHOR.MEMBER;
+
+  const message = managerChatMessageOf({
+    id: row.chatId ?? row.id,
+    seq: row.seq,
+    clientKey: row.clientKey ?? row.id,
+    authorKind: member ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: row.userId,
+    authorName: row.name ?? "",
+    text: row.text,
+    attachments: row.attachments,
+    threadRoot: row.threadRoot,
+    broadcast: row.broadcast,
+    turnId: row.turnId,
+    lineId: row.lineId,
+    inboxMessageId: row.itemId !== null && member ? row.id : null,
+    answers: row.answers,
+    createdAt: row.createdAt,
+    editedAt: row.editedAt,
+    reactionKinds: row.reactionKinds,
+    reactionCounts: row.reactionCounts,
+    reactionsReacted: row.reactionsReacted,
+    reactionEmoji: row.reactionEmoji,
+    reactorKinds: row.reactorKinds,
+    reactorNames: row.reactorNames,
+    reactorUserIds: row.reactorUserIds,
+    pinnedAt: row.pinnedAt,
+    pinnedByName: row.pinnedByName,
+    pinnedById: row.pinnedById ?? null,
+    slackMirrored: row.slackMirrored,
+  });
+
+  const thread = threadOfRow(row.thread);
+
+  return thread === undefined ? message : { ...message, thread };
+}

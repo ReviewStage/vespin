@@ -13,7 +13,7 @@ import {
   openKeptCollections,
   openLocalDatabase,
 } from "./local-database.js";
-import { localOutbox, localRefused } from "./local-queues.js";
+import { localDrafts, localOutbox, localRefused } from "./local-queues.js";
 import { localRows } from "./local-rows.js";
 
 const INBOX_KINDS = [INBOX_THREAD, INBOX_MESSAGE];
@@ -43,7 +43,11 @@ export const sqliteBackend = Effect.fn("host/sqliteBackend")(function* (stateRoo
     open: (accountId, keeps) =>
       Effect.map(openLocalDatabase(stateRoot, accountId), (connection) => ({
         rows: localRows(connection),
-        queues: { outbox: localOutbox(connection), refused: localRefused(connection) },
+        queues: {
+          outbox: localOutbox(connection),
+          refused: localRefused(connection),
+          drafts: localDrafts(connection),
+        },
         held: localHeldKept(connection),
         collections: openKeptCollections(stateRoot, accountId, keeps).pipe(
           Effect.provideContext(context),

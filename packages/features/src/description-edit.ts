@@ -25,6 +25,8 @@ export const descriptionEditConflictSchema = EffectSchema.Struct({
   by: EffectSchema.optionalKey(descriptionLastEditSchema),
 });
 
+export type DescriptionEditConflict = typeof descriptionEditConflictSchema.Type;
+
 export const DESCRIPTION_EDIT_REFUSAL = {
   TOO_LONG: "too-long",
 } as const;

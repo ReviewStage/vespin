@@ -22,7 +22,7 @@ export const TASK_BROWSER_TABS_READ = liveRead({
   name: "taskBrowserTabs",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_BROWSER_TABS,
   params: { id: LIVE_PARAM.ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: { tabs: TABS },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
@@ -31,7 +31,7 @@ export const AGENT_BROWSER_TABS_READ = liveRead({
   name: "agentBrowserTabs",
   path: HOSTED_SERVICE_PATH.LIVE_AGENT_BROWSER_TABS,
   params: { id: LIVE_PARAM.ID, [LIVE_USER_QUERY]: LIVE_PARAM.USER },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: { tabs: TABS },
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });

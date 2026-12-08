@@ -17,7 +17,6 @@ import {
 export interface InboxAnsweredAsk {
   readonly ask: InboxKnownAsk;
   readonly draft: InboxDraft;
-  readonly stamped: boolean;
 }
 
 export function askHasControls(ask: InboxAsk): boolean {
@@ -69,7 +68,7 @@ function answeredAskOf(
 
   if (ask === undefined || !knownAsk(ask) || !askHasControls(ask)) return undefined;
 
-  return { ask, draft: answeredDraft(ask, answers), stamped: ask.type === INBOX_ASK.DO };
+  return { ask, draft: answeredDraft(ask, answers) };
 }
 
 export function threadAnsweredAsk(

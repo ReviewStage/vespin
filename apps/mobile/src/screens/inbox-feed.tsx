@@ -44,6 +44,7 @@ import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_THREAD_LINE,
+  type ChatAnswerShown,
   type ChatAskResolve,
   chatAnswerShown,
   chatAskMessage,
@@ -73,6 +74,7 @@ import { selectManagerChat, selectWorkspaces } from "@repo/host/app-state-reads"
 import {
   ASK_GLYPH,
   type ChatCardPicture,
+  chatAnswerParts,
   chatCardPictures,
   FEED_FOOT,
   FEED_REPLIES_SHOWN,
@@ -962,6 +964,9 @@ function ManagerThreadCard({
 
   const askLinks = { repository: drawing.repository ?? null, openLink: doors.drawing.onOpenLink };
 
+  const chatAnswerOf = (answer: ChatAnswerShown | undefined) =>
+    answer === undefined ? undefined : chatAnswerParts(answer, askLinks);
+
   const reminder = {
     agentId,
     rootId,
@@ -1059,7 +1064,7 @@ function ManagerThreadCard({
 
     const answer =
       line.kind === CHAT_THREAD_LINE.CHAT
-        ? chatAnswerShown({ ...chatLineAnswer(line), message: line.message })
+        ? chatAnswerOf(chatAnswerShown({ ...chatLineAnswer(line), message: line.message }))
         : undefined;
 
     const settles =

@@ -6,16 +6,16 @@ import { markedNote, REMIND_REFUSED } from "@repo/features/inbox-write-words";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
-import { KEPT, type Kept, notKept } from "../act.js";
+import { askAct, KEPT, type Kept, notKept } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { type PressedRows, pressRows, type RowWrite } from "../undo-stack.js";
 import { appStateIn } from "../use-app-state.js";
+import { keptInboxItemIn } from "./use-inbox-items.js";
 
-type InboxRows = AppStateSnapshot | undefined;
+type InboxRows = QueryClient;
 
 interface MarkFields {
   readonly unread: boolean;
@@ -26,9 +26,10 @@ interface RemindFields {
   readonly remindMessageId: string | null;
 }
 
-function inboxItemIn(rows: InboxRows, itemId: string): InboxItem | undefined {
-  const fed = rows?.[LIVE_READ.INBOX_ITEMS].rows;
-  const held = rows?.[LIVE_READ.HOLDER_INBOX];
+function inboxItemIn(client: InboxRows, itemId: string): InboxItem | undefined {
+  const document = appStateIn(client);
+  const fed = document?.[LIVE_READ.INBOX_ITEMS].rows;
+  const held = document?.[LIVE_READ.HOLDER_INBOX];
 
   const lists = [
     ...Object.values(fed?.[INBOX_SCOPE_KIND.TASK] ?? {}),
@@ -43,7 +44,23 @@ function inboxItemIn(rows: InboxRows, itemId: string): InboxItem | undefined {
     if (item !== undefined) return item;
   }
 
-  return undefined;
+  return keptInboxItemIn(client, itemId)?.item;
+}
+
+function keptThreadNow(itemId: string): Promise<InboxItem | undefined> {
+  return askAct(ACT_KIND.AGENTS_INBOX_KEPT_THREAD, { itemId }).then((answer) =>
+    "failure" in answer ? undefined : answer.item,
+  );
+}
+
+function markOf(item: InboxItem | undefined): MarkFields | undefined {
+  return item === undefined ? undefined : { unread: isUnread(item) };
+}
+
+function remindOf(item: InboxItem | undefined): RemindFields | undefined {
+  return item === undefined
+    ? undefined
+    : { remindAt: item.remindAt ?? null, remindMessageId: item.remindMessageId ?? null };
 }
 
 function inboxKept(asked: Promise<object>): Promise<Kept> {
@@ -52,11 +69,8 @@ function inboxKept(asked: Promise<object>): Promise<Kept> {
 
 const INBOX_WRITE = {
   MARK: {
-    read: (rows, itemId) => {
-      const item = inboxItemIn(rows, itemId);
-
-      return item === undefined ? undefined : { unread: isUnread(item) };
-    },
+    read: (rows, itemId) => markOf(inboxItemIn(rows, itemId)),
+    readNow: (itemId) => keptThreadNow(itemId).then(markOf),
     holds: (now, wanted) => now.unread === wanted.unread,
     kind: ACT_KIND.AGENTS_INBOX_READ_STATE,
     send: (send, itemId, { unread }) => inboxKept(send({ itemId, unread })),
@@ -65,13 +79,8 @@ const INBOX_WRITE = {
     refused: (_itemId, { unread }, kept, refused) => ({ words: markedNote(unread, kept, refused) }),
   } satisfies RowWrite<InboxRows, MarkFields, typeof ACT_KIND.AGENTS_INBOX_READ_STATE>,
   REMIND: {
-    read: (rows, itemId) => {
-      const item = inboxItemIn(rows, itemId);
-
-      return item === undefined
-        ? undefined
-        : { remindAt: item.remindAt ?? null, remindMessageId: item.remindMessageId ?? null };
-    },
+    read: (rows, itemId) => remindOf(inboxItemIn(rows, itemId)),
+    readNow: (itemId) => keptThreadNow(itemId).then(remindOf),
     holds: (now, wanted) =>
       now.remindAt === wanted.remindAt && now.remindMessageId === wanted.remindMessageId,
     kind: ACT_KIND.AGENTS_INBOX_REMIND,
@@ -105,7 +114,7 @@ export function useInboxPresses(): InboxPresses {
   const client = useQueryClient();
   const { mutateAsync: sendMark } = useMutationCalls(actMutation(ACT_KIND.AGENTS_INBOX_READ_STATE));
   const { mutateAsync: sendRemind } = useMutationCalls(actMutation(ACT_KIND.AGENTS_INBOX_REMIND));
-  const rows = useCallback(() => appStateIn(client), [client]);
+  const rows = useCallback(() => client, [client]);
 
   return useMemo(
     () => ({

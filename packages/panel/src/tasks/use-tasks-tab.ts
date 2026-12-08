@@ -112,7 +112,6 @@ import {
 } from "../task-list-collections.js";
 import type { TaskRoute } from "../task-route.js";
 import { useToast } from "../toast.js";
-import { appStateIn } from "../use-app-state.js";
 import { useVersionHistoryRoute } from "../version-history-route.js";
 import {
   type HomeRoute,
@@ -2141,7 +2140,7 @@ export function useTasksTab(input: {
       if ("taskId" in standing) return;
     }
 
-    const kept = keptItemHome(appStateIn(queryClient), place.itemId);
+    const kept = keptItemHome(queryClient, place.itemId);
 
     const keptHome =
       kept === undefined

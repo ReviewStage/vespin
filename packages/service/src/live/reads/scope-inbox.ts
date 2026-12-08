@@ -11,6 +11,7 @@ import {
   inboxItemReadSync,
   inboxItemSync,
   inboxMessageSync,
+  laterItemSync,
   memberSync,
   taskSync,
   userSync,
@@ -33,6 +34,7 @@ export const SCOPE_INBOX_READS = [
   inboxItemSync,
   inboxMessageSync,
   inboxItemReadSync,
+  laterItemSync,
   attachmentSync,
   taskSync,
   agentSync,
@@ -48,7 +50,10 @@ function found<A, R>(read: Effect.Effect<Option.Option<A>, StoreFailure, R>) {
 
 export const taskInboxRead = bindLiveRead(TASK_INBOX_READ, {
   reads: SCOPE_INBOX_READS,
-  topics: ({ id }) => [[TOPIC.TASK, id]],
+  topics: ({ userId, id }) => [
+    [TOPIC.TASK, id],
+    [TOPIC.ACCOUNT, userId],
+  ],
   statements: ({ userId, id }) => taskInboxLiveStatements(userId, id),
   admit: ({ userId, id }) => found(readTaskHeader(userId, id)),
   delta: {
@@ -69,7 +74,10 @@ export const taskInboxRead = bindLiveRead(TASK_INBOX_READ, {
 
 export const agentInboxRead = bindLiveRead(AGENT_INBOX_READ, {
   reads: SCOPE_INBOX_READS,
-  topics: ({ id }) => [[TOPIC.AGENT, id]],
+  topics: ({ userId, id }) => [
+    [TOPIC.AGENT, id],
+    [TOPIC.ACCOUNT, userId],
+  ],
   statements: ({ userId, id }) => memberAgentInboxLiveStatements(userId, id),
   admit: ({ userId, id }) => found(readVisibleAgent(userId, id)),
 });

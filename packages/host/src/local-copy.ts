@@ -8,6 +8,7 @@ import type {
   RowsStore,
 } from "@repo/sync";
 import { Context, Deferred, Effect, Exit, Result, Scope, Stream } from "effect";
+import type { DraftStore } from "./description-drafts.js";
 import type { HeldKeptStore } from "./held-kept.js";
 import { INBOX_KEEPING, type InboxKeeping } from "./inbox-collections.js";
 import {
@@ -23,13 +24,19 @@ import {
   type KeptCollections,
   type LocalDatabaseFailed,
 } from "./local-database.js";
-import type { LocalOutbox, LocalQueueReadFailed, LocalRefused } from "./local-queues.js";
+import type {
+  LocalDrafts,
+  LocalOutbox,
+  LocalQueueReadFailed,
+  LocalRefused,
+} from "./local-queues.js";
 
 const LOCAL_DATABASE_REPORT = {
   OPEN_FAILED: "host.localDatabase.openFailed",
   COLLECTIONS_FAILED: "host.localDatabase.collectionsFailed",
   RETIRE_FAILED: "host.localDatabase.retireFailed",
   OUTBOX_UNREAD: "host.localDatabase.outboxUnread",
+  DRAFTS_UNREAD: "host.localDatabase.draftsUnread",
   REFUSED_UNREAD: "host.localDatabase.refusedUnread",
   FORGET_FAILED: "host.localDatabase.forgetFailed",
 } as const;
@@ -43,6 +50,7 @@ export interface RefusedMessages {
 export interface LocalQueues {
   readonly outbox: LocalOutbox;
   readonly refused: LocalRefused;
+  readonly drafts: LocalDrafts;
 }
 
 export interface LocalStoreOpened {
@@ -88,7 +96,7 @@ export interface LocalOpening {
   readonly keeps?: KeepsKind;
 }
 
-export interface LocalCopy {
+interface LocalCopy {
   readonly store: PoolStore;
   readonly open: (
     accountId: string,
@@ -99,11 +107,13 @@ export interface LocalCopy {
   readonly keepsInbox: KeepsInbox;
   readonly words: HeardWords;
   readonly held: HeldKeptStore;
+  readonly drafts: DraftStore;
 }
 
 interface Opened {
   readonly rows: RowsStore;
   readonly outbox: OutboxStore | undefined;
+  readonly drafts: LocalDrafts | undefined;
   readonly held: HeldKeptStore | undefined;
   readonly collections: CollectionsStore | undefined;
   readonly words: KeptWords;
@@ -141,7 +151,7 @@ const keptOpened = (
       scope,
     );
 
-    settle({ collections: { keep: keep.keep, scope } }, keep.words);
+    settle({ collections: { keep: keep.keep, scope, heldRows: keep.heldRows } }, keep.words);
   });
 
 export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalStoreBackendSeam) {
@@ -184,6 +194,20 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
 
       return (held.stored ?? held.loaded)(name);
     },
+  };
+
+  const drafts: DraftStore = {
+    kept: (draft) => opened?.drafts?.kept(draft.id, JSON.stringify(draft)) ?? Effect.succeed(true),
+    settled: (taskId) => opened?.drafts?.settled(taskId) ?? Effect.succeed(true),
+    restored: Effect.suspend(() => {
+      const stored = opened?.drafts;
+
+      if (stored === undefined) return Effect.succeed([]);
+
+      return Effect.catch(stored.restored, (failure) =>
+        Effect.as(reported(LOCAL_DATABASE_REPORT.DRAFTS_UNREAD, failure), []),
+      );
+    }),
   };
 
   const open = (
@@ -239,6 +263,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
       const standing: Opened = {
         rows,
         outbox: queues?.outbox,
+        drafts: queues?.drafts,
         held: store.success.held,
         collections: undefined,
         words: keptWordsOnceOpen(wordsOpening),
@@ -293,5 +318,5 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
 
   const words = heardWords(() => opened?.words ?? unopenedWords);
 
-  return { store, open, forget, keepsInbox, words, held } satisfies LocalCopy;
+  return { store, open, forget, keepsInbox, words, held, drafts } satisfies LocalCopy;
 });

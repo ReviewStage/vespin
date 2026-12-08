@@ -45,15 +45,20 @@ function EditAgentsOf({
   return null;
 }
 
-test("an edit's agents door handed out for one task still names that task's agents once another task is open", () => {
+test("an edit's agents door handed out for one task names that task's agents as they last stood once another task is open", () => {
   root = createRoot(document.createElement("div"));
   const drawn: (EditAgents | undefined)[] = [];
-  const invites = taskAgentsOf(agentsControl({ agents: [INVITES_WRITER] }), "task-invites");
+  const renamed = { ...INVITES_WRITER, title: "Invite sender" };
+
+  const invites = (writer: AgentSummary) =>
+    taskAgentsOf(agentsControl({ agents: [writer] }), "task-invites");
+
   const seats = taskAgentsOf(agentsControl({ agents: [SEATS_WRITER] }), "task-seats");
 
-  act(() => root?.render(createElement(EditAgentsOf, { control: invites, drawn })));
+  act(() => root?.render(createElement(EditAgentsOf, { control: invites(INVITES_WRITER), drawn })));
   const opened = drawn.at(-1);
+  act(() => root?.render(createElement(EditAgentsOf, { control: invites(renamed), drawn })));
   act(() => root?.render(createElement(EditAgentsOf, { control: seats, drawn })));
 
-  assert.equal(opened?.agentNow(INVITES_WRITER.id), INVITES_WRITER);
+  assert.equal(opened?.agentNow(INVITES_WRITER.id), renamed);
 });

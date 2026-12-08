@@ -106,6 +106,7 @@ export interface HostOperator {
   onInboxOlderChanged(listener: (read: AppHostRead<AppInboxItems>) => void): () => void;
   onInboxFoundChanged(listener: (found: AppInboxFoundPlaces) => void): () => void;
   onInboxStartsChanged(listener: (starts: AppInboxStarts) => void): () => void;
+  onInboxWordsMoved(listener: (moved: number) => void): () => void;
   onAccountPreferencesChanged(listener: (held: AppAccountPreferences) => void): () => void;
   onSettingsChanged(listener: (change: HostSettingsChange) => void): () => void;
   onAccountChanged(listener: (account: AccountSnapshot) => void): () => void;
@@ -301,6 +302,12 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
           isRecord(payload) && Array.isArray(payload.starts)
             ? answered<AppInboxStarts>(payload)
             : undefined,
+        listener,
+      ),
+    onInboxWordsMoved: (listener) =>
+      on(
+        GATEWAY_EVENT.INBOX_WORDS_MOVED,
+        (payload) => (isRecord(payload) && isWireNumber(payload.moved) ? payload.moved : undefined),
         listener,
       ),
     onSettingsChanged: (listener) =>

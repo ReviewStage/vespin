@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { inboxItemOfRow, inboxRowOf } from "./inbox-digest.js";
+import { inboxAskingThread, inboxItemOfRow, inboxRowOf } from "./inbox-digest.js";
+import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "./inbox-draft.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -15,6 +16,7 @@ import {
   CHAT_THREAD_LINE,
   type ChatThreadAsk,
   chatAskOf,
+  chatAskQuietShown,
   chatLineOpens,
   chatLineSettled,
   chatThreadAsk,
@@ -244,7 +246,44 @@ describe("an agent's withdraw of its ask in a Manager's chat", () => {
   });
 });
 
-it("a Manager's open question kept on the device as its digest alone still offers its answer controls", () => {
+describe("an agent's replace of its ask", () => {
+  it("says the agent replaced it with its newer question, at the newer question's time", () => {
+    const replaced: InboxMessage = {
+      ...ASK,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Merge now" }, { label: "Wait" }],
+        status: INBOX_ASK_STATUS.REPLACED,
+      },
+    };
+
+    const newer: InboxMessage = {
+      id: "0b0e0f0a-0000-4000-8000-000000000004",
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: "Merge #129 instead?",
+      createdAt: 4_000,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Yes" }, { label: "No" }],
+        status: INBOX_ASK_STATUS.OPEN,
+      },
+    };
+
+    const { quiet } = chatThreadAsk(WITHDRAWN_ITEM, [replaced, newer]);
+
+    expect(quiet?.map((each) => chatAskQuietShown(each, "Release manager"))).toEqual([
+      {
+        key: ASK.id,
+        kind: "replaced",
+        words: "Release manager replaced this with a newer question",
+        reason: undefined,
+        at: 4_000,
+      },
+    ]);
+  });
+});
+
+it("a Manager's open question kept on the device as its digest alone still offers its answer controls, and sends a choice as its answer", () => {
   const asked: InboxMessage = {
     ...ASK,
     ask: {
@@ -272,5 +311,14 @@ it("a Manager's open question kept on the device as its digest alone still offer
 
   const ask = chatAskOf(kept, ADA.userId);
 
-  expect({ kind: ask?.kind, ask: ask?.ask }).toEqual({ kind: CHAT_ASK.READER, ask: asked.ask });
+  const sent = inboxThreadSend(inboxAskingThread(kept), {
+    ...EMPTY_INBOX_DRAFT,
+    choices: ["Merge now"],
+  });
+
+  expect({ kind: ask?.kind, ask: ask?.ask, answers: sent?.answers }).toEqual({
+    kind: CHAT_ASK.READER,
+    ask: asked.ask,
+    answers: { ask: asked.id, reply: INBOX_REPLY.CHOSE, choices: ["Merge now"] },
+  });
 });

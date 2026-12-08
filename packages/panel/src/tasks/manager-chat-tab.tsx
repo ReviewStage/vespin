@@ -67,6 +67,7 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { ACT_KIND } from "@repo/host/acts";
 import type { ManagerChatGap } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { POOL_INDEX } from "@repo/host/pool-rows";
 import {
   ChannelMessage,
   EmptyState,
@@ -194,6 +195,7 @@ import {
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
+import { type ThreadOlder, useMessagesFromDevice, useThreadRows } from "./thread-rows.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
@@ -208,6 +210,11 @@ import { useAgentEndDoors } from "./use-agent-end-doors.js";
 import { useAgentQueue, useQueueEditing } from "./use-agent-queue.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
+
+interface ChatReadFailure {
+  readonly cause: unknown;
+  readonly retry: () => void;
+}
 
 interface ChatManagerLook {
   readonly agentId: string;
@@ -1036,12 +1043,26 @@ function useManagerChatBox({
     shown,
   });
 
-  const read = useHeld(managerChatQuery(agent.id));
+  const fromDevice = useMessagesFromDevice() && thread === undefined;
+  const pooled = useThreadRows(POOL_INDEX.CHAT, fromDevice ? agent.id : undefined);
+  const read = useHeld(managerChatQuery(fromDevice ? undefined : agent.id));
   const threadRead = useHeld(managerChatThreadQuery(agent.id, thread));
   const threadPage = heldValue(threadRead);
   const { mutateAsync: sendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_SEND));
   const { mutateAsync: unsendChat } = useMutation(actMutation(ACT_KIND.AGENTS_CHAT_UNSEND));
-  const chat = heldValue(read);
+  const heldOlder = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
+  const chat = fromDevice ? pooled.chat : heldValue(read);
+  const older: ThreadOlder = fromDevice ? pooled.older : heldOlder;
+  const { mutate: retryChat } = useMutation(managerChatRetryMutation());
+
+  const failure: ChatReadFailure | undefined = (() => {
+    if (fromDevice) return pooled.failed ? { cause: undefined, retry: pooled.retry } : undefined;
+
+    return read.standing === HELD_STANDING.NEVER_FAILED
+      ? { cause: read.cause, retry: () => retryChat({ agentId: agent.id }) }
+      : undefined;
+  })();
+
   const starter = teammateStarter(agent.startedBy, control.me);
   const approvals = useAgentApprovals({ agent, write: control.onAnswerApproval });
 
@@ -1258,7 +1279,9 @@ function useManagerChatBox({
     transcript,
     read,
     threadRead,
+    failure,
     chat,
+    older,
     starter,
     approvals,
     composer,
@@ -1296,8 +1319,8 @@ export function ManagerChatTab({
     thread: undefined,
   });
 
-  const { transcript, read, chat, starter, approvals, composer, box, pictures, ends } = chatBox;
-  const { marks, standing, name, view, delegation, drawLine, callRoute } = chatBox;
+  const { transcript, failure, chat, older, starter, approvals, composer, box, pictures } = chatBox;
+  const { ends, marks, standing, name, view, delegation, drawLine, callRoute } = chatBox;
   const { members, former } = useMemberDirectory();
   const macOwner = useKept(macOwnerOf(agent.startedBy, members, control.me, former), sameFields);
   const [appsRoom, setAppsRoom] = useState(0);
@@ -1323,7 +1346,7 @@ export function ManagerChatTab({
     isError: olderErred,
     variables: olderAsked,
     data: olderAnswer,
-  } = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
+  } = older;
 
   const queue = useAgentQueue(agent.id, transcript.queue);
   const queueEditing = useQueueEditing(composer, queue, pictures);
@@ -1334,6 +1357,10 @@ export function ManagerChatTab({
   const { endPress, endTrail, continuable } = ends;
 
   const opener = useThreadDoors();
+
+  const openRoot =
+    opener === undefined ? undefined : (root: string) => opener.onOpen({ agentId: agent.id, root });
+
   const live = useMemo(() => newestChatPage(chat?.messages), [chat?.messages]);
   const place = useChatPlace();
 
@@ -1344,9 +1371,14 @@ export function ManagerChatTab({
         : {
             ...chatBox.doors,
             markUnread,
-            thread: { replies: view.threads, open: opener.open, onOpen: opener.onOpen, live },
+            thread: {
+              replies: view.threads,
+              open: opener.open,
+              onOpen: (root: string) => opener.onOpen({ agentId: agent.id, root }),
+              live,
+            },
           },
-    [chatBox.doors, view.threads, opener, markUnread, live],
+    [chatBox.doors, view.threads, opener, markUnread, live, agent.id],
   );
 
   const ended =
@@ -1433,7 +1465,7 @@ export function ManagerChatTab({
         ? asked?.messageId
         : undefined;
 
-  const openAsked = useSteadyDoor((thread: string) => opener?.onOpen(thread));
+  const openAsked = useSteadyDoor((thread: string) => openRoot?.(thread));
   useEffect(() => {
     if (askedRoot !== undefined) openAsked(askedRoot);
   }, [asked?.ask, askedRoot, openAsked]);
@@ -1465,8 +1497,8 @@ export function ManagerChatTab({
         return rowsHandle.current?.bringIn(key, then) ?? false;
       }
 
-      if (landing.kind !== CHAT_LANDING.THREAD || opener === undefined) return false;
-      opener.onOpen(landing.root);
+      if (landing.kind !== CHAT_LANDING.THREAD || openRoot === undefined) return false;
+      openRoot(landing.root);
 
       return true;
     },
@@ -1593,12 +1625,12 @@ export function ManagerChatTab({
   };
 
   const log = (() => {
-    if (read.standing === HELD_STANDING.NEVER_FAILED) {
+    if (failure !== undefined) {
       return (
         <TranscriptReadFailed
-          failedWith={read.cause}
+          failedWith={failure.cause}
           agentId={agent.id}
-          onRetry={() => retryChat({ agentId: agent.id })}
+          onRetry={failure.retry}
           centered
         />
       );

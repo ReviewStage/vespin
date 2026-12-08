@@ -1185,7 +1185,7 @@ export const inboxReadMarkRequestSchema = EffectSchema.Struct({
 
 export type InboxReadMarkRequest = typeof inboxReadMarkRequestSchema.Type;
 
-const LATEST_INSTANT = 8_640_000_000_000_000;
+export const LATEST_INSTANT = 8_640_000_000_000_000;
 
 export const inboxRemindRequestSchema = EffectSchema.Struct({
   until: EffectSchema.NullOr(countedNumber.check(EffectSchema.isLessThanOrEqualTo(LATEST_INSTANT))),
@@ -1575,19 +1575,17 @@ export function inboxAnswersRefusal(
         return stepsRefusal(ask, answers);
       }
 
-      if (answers.reply === INBOX_REPLY.ANSWERED && (answers.steps ?? []).length > 0) {
-        return stepsRefusal(ask, answers);
-      }
+      if (answers.reply !== INBOX_REPLY.ANSWERED) return NOT_TAKEN;
 
-      return NOT_TAKEN;
+      return (answers.steps ?? []).length > 0
+        ? stepsRefusal(ask, answers)
+        : ownWordsRefusal(words, files);
     case INBOX_ASK.ANSWER:
-      if (ask.fields !== undefined) {
-        return answers.reply === INBOX_REPLY.SUBMITTED
-          ? formRefusal({ fields: ask.fields }, answers.values, saysAny(words, files))
-          : NOT_TAKEN;
-      }
+      if (answers.reply === INBOX_REPLY.ANSWERED) return ownWordsRefusal(words, files);
 
-      return answers.reply === INBOX_REPLY.ANSWERED ? ownWordsRefusal(words, files) : NOT_TAKEN;
+      return ask.fields !== undefined && answers.reply === INBOX_REPLY.SUBMITTED
+        ? formRefusal({ fields: ask.fields }, answers.values, saysAny(words, files))
+        : NOT_TAKEN;
   }
 }
 

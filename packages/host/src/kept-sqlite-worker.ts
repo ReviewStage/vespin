@@ -70,7 +70,7 @@ export function serveKeptStore(
       case KEPT_STORE_CALL.OPEN: {
         const [file, budgetBytes] = request.args;
 
-        store ??= keptSqliteStore(open(file), budgetBytes);
+        store ??= keptSqliteStore(open(file), { budgetBytes });
         await store;
 
         return undefined;

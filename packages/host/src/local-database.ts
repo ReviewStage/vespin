@@ -71,6 +71,10 @@ CREATE TABLE IF NOT EXISTS refused (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   entry TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS draft (
+  task TEXT PRIMARY KEY,
+  draft TEXT NOT NULL
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS held_read (
   read TEXT NOT NULL,
   key TEXT NOT NULL,
@@ -212,6 +216,7 @@ export type KeptKinds = ReadonlySet<StoredKind["name"]> | typeof KEPT_KINDS.EVER
 export interface KeptCollectionsDriver {
   readonly open: (file: string) => Promise<KeptCollectionsDatabase>;
   readonly kept: KeptKinds;
+  readonly heldRows?: number | undefined;
 }
 
 export type KeepsKind = (name: StoredKind["name"]) => boolean;
@@ -236,6 +241,7 @@ export interface KeptCollections {
   readonly keep: (stored: StoredKind) => KeepCollection | undefined;
   readonly words: KeptWords;
   readonly retired: Effect.Effect<void, LocalDatabaseFailed>;
+  readonly heldRows?: number | undefined;
 }
 
 export class LocalDatabaseDriver extends Context.Service<
@@ -461,6 +467,7 @@ export const keptCollectionsAt = Effect.fn("host/keptCollectionsAt")(function* (
     keep,
     words: keptWordsInMemory(),
     retired: retiredCollectionsDropped(opened.generations, accountId),
+    heldRows: collections.heldRows,
   };
 });
 

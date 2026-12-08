@@ -207,6 +207,13 @@ import {
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
 } from "./inbox-wire.js";
+import type {
+  LaterChangeParams,
+  LaterIdParams,
+  LaterPutParams,
+  LaterRemovedView,
+  LaterWrittenView,
+} from "./later-view.js";
 import {
   liveActivityEndedRequestSchema,
   liveActivityTokenRequestSchema,
@@ -609,6 +616,27 @@ export class HostedAgentClient {
     params: ViewChoiceWriteParams,
   ): Effect.Effect<ViewChoiceWrittenView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.account.writeViewChoice, params);
+  }
+
+  putLater(
+    params: LaterPutParams,
+    key?: string,
+  ): Effect.Effect<LaterWrittenView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.later.put, params, keyed(key));
+  }
+
+  changeLater(
+    { id, ...change }: LaterChangeParams,
+    key?: string,
+  ): Effect.Effect<LaterWrittenView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.later.change, { params: { id }, body: change }, keyed(key));
+  }
+
+  removeLater(
+    { id }: LaterIdParams,
+    key?: string,
+  ): Effect.Effect<LaterRemovedView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.later.remove, { id }, keyed(key));
   }
 
   readProviderKeys(): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {

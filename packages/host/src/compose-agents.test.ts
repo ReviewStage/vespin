@@ -48,7 +48,7 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type EntityPool, entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
-import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
+import { isRecord, MESSAGE_ROLE, type WireRecord, type WireValue } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Deferred, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -59,9 +59,10 @@ import {
   type AppTranscript,
   OWN_TRANSCRIPT,
 } from "./app-state.js";
+import type { AgentsComposer } from "./compose-agents.js";
 import { INBOX_KEEPING, INBOX_THREAD } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
-import { type LocalCopy, localCopy } from "./local-copy.js";
+import { localCopy } from "./local-copy.js";
 import { KEPT_KINDS, LocalDatabaseDriver, openLocalDatabase } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
@@ -86,6 +87,7 @@ import {
 import { localPlatform, localStore } from "./testing/local-store.js";
 import { memoryKept } from "./testing/memory-kept.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
+import { TURN, turnsPool } from "./turns-pool.js";
 
 function transcriptRows(live: { readonly transcript: TranscriptLive }, seq: number, turns = 1) {
   live.transcript.set({
@@ -1067,12 +1069,17 @@ function keptUnread(pool: EntityPool) {
   );
 }
 
-function keptLaunch(root: string, account = "user-dana") {
+function keptLaunch(
+  root: string,
+  account = "user-dana",
+  signedIn: () => string | undefined = () => account,
+) {
   return Effect.gen(function* () {
     const local = yield* localCopy(yield* sqliteBackend(root));
 
     const pool = yield* entityPool({
       mintKey: () => "key",
+      replayedForMs: Number.POSITIVE_INFINITY,
       replayRefused: Effect.void,
       store: local.store,
     });
@@ -1081,6 +1088,7 @@ function keptLaunch(root: string, account = "user-dana") {
       pool,
       inboxKeeping: () => INBOX_KEEPING.LEAN,
       keptWords: local.words,
+      accountId: signedIn,
     });
 
     yield* local.open(account, {
@@ -1094,9 +1102,12 @@ function keptLaunch(root: string, account = "user-dana") {
   });
 }
 
-function searchedThreads(launch: { readonly local: LocalCopy }, tokens: readonly string[]) {
-  return Effect.promise(async () =>
-    [...(await launch.local.words.threadsSaying(tokens)).keys()].sort(),
+function searchedThreads(
+  launch: { readonly acts: Pick<AgentsComposer["acts"], "AGENTS_INBOX_KEPT_WORDS"> },
+  tokens: readonly string[],
+) {
+  return Effect.map(launch.acts.AGENTS_INBOX_KEPT_WORDS({ tokens }), (answer) =>
+    "failure" in answer ? [] : answer.threads.map(({ threadId }) => threadId).sort(),
   );
 }
 
@@ -1119,7 +1130,8 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped("compose-agents-stored-isolated-");
-      const first = yield* keptLaunch(root);
+      let signedIn: string | undefined = "user-dana";
+      const first = yield* keptLaunch(root, "user-dana", () => signedIn);
       first.sealItems(LIVE_ANSWERED);
       yield* first.open;
       yield* settled;
@@ -1133,7 +1145,10 @@ it.effect(
 
       yield* toldTimes(first.accountItems, 1);
       const said = yield* searchedThreads(first, ["said"]);
+      signedIn = undefined;
+      const signingOut = yield* searchedThreads(first, ["said"]);
       yield* first.local.forget;
+      signedIn = "user-sam";
 
       yield* first.local.open("user-sam", {
         kept: () => [],
@@ -1144,8 +1159,8 @@ it.effect(
       assert.equal(existsSync(join(root, "accounts", "user-dana")), false);
       assert.deepEqual(yield* keptItemIds(first.pool), []);
       assert.deepEqual(
-        { before: said, after: yield* searchedThreads(first, ["said"]) },
-        { before: [HELD_ITEM.id], after: [] },
+        { before: said, signingOut, after: yield* searchedThreads(first, ["said"]) },
+        { before: [HELD_ITEM.id], signingOut: [], after: [] },
         "the next account's search finds none of the first's messages' words",
       );
     }).pipe(Effect.provide(keptPlatform)),
@@ -1301,6 +1316,7 @@ function inboxLaunch(stateRoot: string) {
 
     const pool = yield* entityPool({
       mintKey: () => "key",
+      replayedForMs: Number.POSITIVE_INFINITY,
       replayRefused: Effect.void,
       store: store.local.store,
     });
@@ -1380,7 +1396,12 @@ it.effect(
   "an inbox write queued on disk by an older build under its Gateway method's name is laid back and sent on relaunch, a reminder under Snooze's",
   () =>
     Effect.gen(function* () {
-      const pool = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const pool = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const { asked, queueable } = yield* subject({ pool });
 
       const waiting = [
@@ -1393,18 +1414,31 @@ it.effect(
             reply: INBOX_REPLY.ACKNOWLEDGED,
             clientKey: "a-1",
           },
+          laidAt: 0,
         },
         {
           name: "agents.inboxClose",
           key: "k-2",
           input: { itemId: ITEM.id, revision: 2, clientKey: "c-1" },
+          laidAt: 0,
         },
-        { name: "agents.inboxReadState", key: "k-3", input: { itemId: ITEM.id, unread: true } },
-        { name: "agents.inboxSnooze", key: "k-4", input: { itemId: ITEM.id, until: 5_000 } },
+        {
+          name: "agents.inboxReadState",
+          key: "k-3",
+          input: { itemId: ITEM.id, unread: true },
+          laidAt: 0,
+        },
+        {
+          name: "agents.inboxSnooze",
+          key: "k-4",
+          input: { itemId: ITEM.id, until: 5_000 },
+          laidAt: 0,
+        },
         {
           name: "agents.inboxReadAll",
           key: "k-5",
           input: { workspaceId: WORKSPACE_ID, itemIds: [ITEM.id] },
+          laidAt: 0,
         },
       ];
 
@@ -1439,7 +1473,12 @@ it.effect(
         from: { itemId: ITEM.id, workspaceId: WORKSPACE_ID },
       };
 
-      const before = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const before = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const first = yield* subject({ pool: before });
       first.leaveWritesUnanswered(true);
 
@@ -1453,7 +1492,13 @@ it.effect(
       );
 
       const kept = before.queued();
-      const after = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+
+      const after = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const relaunched = yield* subject({ pool: after });
       yield* Effect.forkChild(Effect.scoped(Effect.andThen(relaunched.lifetime, Effect.never)));
       yield* settled;
@@ -1491,13 +1536,23 @@ it.effect(
         from: { itemId: ITEM.id, workspaceId: WORKSPACE_ID },
       };
 
-      const before = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const before = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const first = yield* subject({ pool: before });
       first.leaveWritesUnanswered(true);
       yield* Effect.forkChild(first.acts.AGENTS_INBOX_START(start));
       yield* settled;
 
-      const after = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const after = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const relaunched = yield* subject({ pool: after });
 
       vi.spyOn(relaunched.client, "startInboxThread").mockReturnValue(
@@ -2846,7 +2901,12 @@ it.effect(
   "a model choice whose call went unanswered stands where the agent read again carries it, since the service may have taken it",
   () =>
     Effect.gen(function* () {
-      const pool = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const pool = yield* entityPool({
+        mintKey: () => "write-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const harness = yield* subject({ pool });
 
       const rows = yield* pool.stand(AGENT_KIND, {
@@ -2884,6 +2944,62 @@ it.effect(
         { failed: false, model: choice.model, effort: choice.effort },
       );
     }),
+);
+
+it.effect(
+  "a thread kept on disk is read by its id after a relaunch, before any read holds it, with a mark still sending laid over it, and neither another account nor a reader signed out reads it",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("compose-agents-kept-thread-");
+      const quit = yield* Scope.make();
+      const first = yield* Scope.provide(quit)(keptLaunch(root));
+      first.sealItems(LIVE_ANSWERED);
+      yield* first.open;
+      yield* settled;
+
+      first.live.items.set({
+        stamps: [stampOf(HELD_ITEM, TASK_ID, { unread: true })],
+        items: [{ ...ITEM_ROW, ...HELD_ITEM, unread: true }],
+        messages: [],
+        files: [],
+      });
+
+      yield* toldTimes(first.accountItems, 1);
+      yield* Scope.close(quit, Exit.void);
+
+      const elsewhere = yield* Scope.make();
+      const other = yield* Scope.provide(elsewhere)(keptLaunch(root, "user-other"));
+      const otherRead = yield* other.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: HELD_ITEM.id });
+      yield* Scope.close(elsewhere, Exit.void);
+
+      let signedIn: string | undefined = "user-dana";
+      const next = yield* keptLaunch(root, "user-dana", () => signedIn);
+      next.answerMarks(false);
+      yield* next.acts.AGENTS_INBOX_READ_STATE({ itemId: HELD_ITEM.id, unread: false });
+      yield* settled;
+      const pending = yield* next.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: HELD_ITEM.id });
+      const missing = yield* next.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: OTHER_ITEM.id });
+      signedIn = undefined;
+      const signedOut = yield* next.acts.AGENTS_INBOX_KEPT_THREAD({ itemId: HELD_ITEM.id });
+
+      const unreadOf = (answer: typeof pending) =>
+        "item" in answer ? { id: answer.item?.id, unread: answer.item?.unread } : answer;
+
+      assert.deepEqual(
+        {
+          missing,
+          pending: unreadOf(pending),
+          otherRead,
+          signedOut,
+        },
+        {
+          missing: {},
+          pending: { id: HELD_ITEM.id, unread: false },
+          otherRead: {},
+          signedOut: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+        },
+      );
+    }).pipe(Effect.provide(keptPlatform)),
 );
 
 it.effect(
@@ -2977,4 +3093,87 @@ it.effect(
 
       assert.deepEqual(yield* keptUnread(next.pool), { [unread.id]: false });
     }).pipe(Effect.provide(keptPlatform)),
+);
+
+it.effect(
+  "an agent the reader loses after its transcript opened, or deletes, has its kept turns forgotten",
+  () =>
+    Effect.gen(function* () {
+      const pool = yield* entityPool();
+      const turns = yield* turnsPool(pool);
+
+      const keptTurns = Effect.gen(function* () {
+        const collection = yield* pool.collection(TURN);
+
+        const query = createLiveQueryCollection({
+          query: (q) => q.from({ turn: collection }),
+          startSync: true,
+          gcTime: 0,
+        });
+
+        yield* Effect.promise(() => query.preload());
+        const rows = query.toArray.map(({ id }) => id);
+        yield* Effect.promise(() => query.cleanup());
+
+        return rows;
+      });
+
+      const kept = (agentId: string) =>
+        turns.landed(
+          { agentId, callId: undefined },
+          {
+            messages: [{ id: `${agentId}-1`, seq: 1, role: MESSAGE_ROLE.ASSISTANT, parts: [] }],
+            answered: 1,
+          },
+        );
+
+      const lost = yield* subject({ pool, turns });
+      yield* kept(AGENT_ID);
+      lost.sealTranscript(LIVE_ANSWERED);
+      lost.pageNow(pageNow("1:0", { holds: true }));
+      yield* lost.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      lost.sealTranscript({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
+      lost.live.transcript.move();
+      yield* nextPoll;
+      yield* nextPoll;
+      assert.deepEqual(yield* keptTurns, []);
+
+      yield* kept("agent-deleted");
+      yield* lost.acts.AGENTS_DELETE({ agentId: "agent-deleted" });
+      yield* settled;
+      assert.deepEqual(yield* keptTurns, []);
+    }),
+);
+
+it.effect("a kept turn the store cannot write leaves the transcript drawing as it moves", () =>
+  Effect.gen(function* () {
+    const pool = yield* entityPool();
+    const stand = pool.stand;
+    vi.spyOn(pool, "stand").mockImplementation((kind, read) =>
+      Effect.map(stand(kind, read), (rows) =>
+        kind === TURN ? { ...rows, answer: () => Effect.die(new Error("disk full")) } : rows,
+      ),
+    );
+    const turns = yield* turnsPool(pool);
+    const followed = yield* subject({ pool, turns });
+    followed.sealTranscript(LIVE_ANSWERED);
+    followed.pageNow(pageNow("1:0", { holds: true, text: "One." }));
+    yield* followed.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+    yield* settled;
+    transcriptRows(followed.live, 1);
+    yield* settled;
+    followed.pageNow(pageNow("2:0", { holds: true, text: "Two." }));
+    transcriptRows(followed.live, 2, 2);
+    yield* settled;
+    yield* TestClock.adjust("3 seconds");
+    yield* settled;
+    assert.deepEqual(
+      followed
+        .held()
+        .at(-1)
+        ?.messages.map((message) => message.id),
+      ["m-1", "m-1:0", "m-2:0"],
+    );
+  }),
 );
