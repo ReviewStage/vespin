@@ -46,7 +46,9 @@ type Served =
   | ({ readonly file: string | undefined; readonly forced?: number } & AnswerHeaders)
   | { readonly status: number; readonly location: string };
 
-const WEB_ROUTES: readonly WebRoute[] = vercel.services[SERVICE.WEB].routes;
+const WEB_ROUTES: readonly WebRoute[] = vercel.services[SERVICE.WEB].routes.flatMap((route) =>
+  "src" in route ? [route] : [],
+);
 
 function servedBy(path: string, host = APP_HOST): Served {
   const headers = new Map<string, string>();

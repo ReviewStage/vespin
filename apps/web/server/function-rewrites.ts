@@ -239,6 +239,8 @@ const HeaderConditionSchema = Schema.Struct({
 
 const NOT_FOUND_STATUS = 404;
 
+const ROUTE_PHASE = { HIT: "hit" } as const;
+
 const WebRouteSchema = Schema.Union([
   Schema.Struct({
     src: Schema.String,
@@ -261,6 +263,7 @@ const WebRouteSchema = Schema.Union([
     headers: Schema.Record(Schema.String, Schema.String),
     continue: Schema.Literal(true),
   }),
+  Schema.Struct({ handle: Schema.Literal(ROUTE_PHASE.HIT) }),
 ]);
 
 export async function readApiRewritesTable(web: string): Promise<readonly Rewrite[]> {
@@ -347,10 +350,11 @@ const PUBLIC_REWRITE_SOURCES: ReadonlySet<string> = new Set(
   PUBLIC_REWRITES.map(({ path }) => escapePattern(path)),
 );
 
-const isTableRewrite = (rewrite: { readonly src: string }) =>
-  rewrite.src.startsWith(API_ROUTE_PREFIX) ||
-  rewrite.src.startsWith(POSTHOG_PROXY_PREFIX) ||
-  PUBLIC_REWRITE_SOURCES.has(rewrite.src);
+const isTableRewrite = (rewrite: { readonly src?: string }) =>
+  rewrite.src !== undefined &&
+  (rewrite.src.startsWith(API_ROUTE_PREFIX) ||
+    rewrite.src.startsWith(POSTHOG_PROXY_PREFIX) ||
+    PUBLIC_REWRITE_SOURCES.has(rewrite.src));
 
 const sameRewrites = (a: readonly { readonly src: string }[], b: readonly Rewrite[]) =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -364,7 +368,7 @@ export async function rewritesDrifted(web: string): Promise<boolean> {
 }
 
 const isHostLocked = (route: VercelConfig["services"]["web"]["routes"][number]): boolean =>
-  "has" in route;
+  "has" in route && (route.has ?? []).some((condition) => condition.type === "host");
 
 export async function vercelConfigSource(web: string): Promise<string> {
   const config = await readVercelConfig(web);
