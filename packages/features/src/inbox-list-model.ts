@@ -1787,7 +1787,7 @@ export function inboxReplacedSaid(by: InboxMessage | undefined): SettledSaid {
     : SETTLED_SAID.REPLACED_BY_QUESTION;
 }
 
-export function inboxReplacedDid(by: InboxMessage | undefined): string {
+function inboxReplacedDid(by: InboxMessage | undefined): string {
   return SETTLED_DID[inboxReplacedSaid(by)];
 }
 
