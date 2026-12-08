@@ -9,6 +9,7 @@ import type {
 } from "@repo/sync";
 import { Context, Deferred, Effect, Exit, Result, Scope, Stream } from "effect";
 import type { HeldKeptStore } from "./held-kept.js";
+import { INBOX_KEEPING, type InboxKeeping } from "./inbox-collections.js";
 import {
   type HeardWords,
   heardWords,
@@ -55,13 +56,27 @@ export interface LocalStoreOpened {
   >;
 }
 
+export const KEEPS_INBOX = {
+  ALWAYS: "always",
+  ON_SWITCH: "on-switch",
+  NEVER: "never",
+} as const;
+
+export type KeepsInbox = (typeof KEEPS_INBOX)[keyof typeof KEEPS_INBOX];
+
+export function inboxKeepingOf(keeps: KeepsInbox, switchedOn: boolean): InboxKeeping {
+  return keeps === KEEPS_INBOX.ALWAYS || (keeps === KEEPS_INBOX.ON_SWITCH && switchedOn)
+    ? INBOX_KEEPING.LEAN
+    : INBOX_KEEPING.WHOLE;
+}
+
 export interface LocalStoreBackendSeam {
   readonly open: (
     accountId: string,
     keeps: KeepsKind,
   ) => Effect.Effect<LocalStoreOpened, LocalDatabaseFailed, Scope.Scope>;
   readonly forget: (accountId: string) => Effect.Effect<void, LocalDatabaseFailed>;
-  readonly keepsInbox: boolean;
+  readonly keepsInbox: KeepsInbox;
 }
 
 export class LocalStoreBackend extends Context.Service<LocalStoreBackend, LocalStoreBackendSeam>()(
@@ -81,7 +96,7 @@ export interface LocalCopy {
     opening?: LocalOpening,
   ) => Effect.Effect<readonly QueuedEntry[]>;
   readonly forget: Effect.Effect<void>;
-  readonly keepsInbox: boolean;
+  readonly keepsInbox: KeepsInbox;
   readonly words: HeardWords;
   readonly held: HeldKeptStore;
 }

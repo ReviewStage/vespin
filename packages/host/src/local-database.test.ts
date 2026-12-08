@@ -9,7 +9,7 @@ import { afterEach, vi } from "vitest";
 import { localHeldKept } from "./held-kept.js";
 import { INBOX_THREAD } from "./inbox-collections.js";
 import { KEPT_LIST } from "./kept-lists.js";
-import { localCopy } from "./local-copy.js";
+import { KEEPS_INBOX, localCopy } from "./local-copy.js";
 import { type LocalDatabaseConnection, openLocalDatabase } from "./local-database.js";
 import { localRows } from "./local-rows.js";
 import { sqliteBackend } from "./local-sqlite.js";
@@ -385,7 +385,7 @@ it.effect(
             inboxKept: local.keepsInbox,
             onDisk: pool.standing(INBOX_THREAD)?.onDisk,
           },
-          { storeOpened: false, inboxKept: false, onDisk: false },
+          { storeOpened: false, inboxKept: KEEPS_INBOX.NEVER, onDisk: false },
         );
       }),
     ).pipe(Effect.provide(platform)),

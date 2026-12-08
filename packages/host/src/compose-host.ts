@@ -97,13 +97,18 @@ import {
   NOT_ON_THIS_PLATFORM,
   unavailableConcern,
 } from "./host-concerns.js";
-import { INBOX_KEEPING } from "./inbox-collections.js";
+import { INBOX_KEEPING, type InboxKeeping } from "./inbox-collections.js";
 import { inboxRowsSource } from "./inbox-rows.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "./kept-content.js";
 import { heardWords, keptWordsInMemory } from "./kept-words.js";
 import { shutdownStepsFlushingEvents } from "./lifecycle.js";
 import { liveSocketClient } from "./live-socket.js";
-import { LocalStoreBackend, type LocalStoreBackendSeam, localCopy } from "./local-copy.js";
+import {
+  inboxKeepingOf,
+  LocalStoreBackend,
+  type LocalStoreBackendSeam,
+  localCopy,
+} from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { MESSAGE, messagesParams, messagesPool } from "./messages-pool.js";
@@ -377,6 +382,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const keptWords = local?.words ?? heardWords(() => memoryWords);
 
     const switches = syncSwitches();
+    let inboxKeeping: InboxKeeping = INBOX_KEEPING.WHOLE;
 
     const pool = yield* entityPool(
       kernel.runMode.requiresAccount
@@ -423,6 +429,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const poolRows = yield* heldPoolRows({
       pool,
       messages,
+      accountId,
       gate: () => !kernel.runMode.requiresAccount || account.signedIn(),
       tell: liveTold(kernel.emit, POOL_FOLLOWS.POOL_ROWS_FOLLOW),
     });
@@ -522,7 +529,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         kernel,
         drawsGaps: yield* DrawsGaps,
         threadsApart: yield* ReadsThreadsApart,
-        inboxKeeping: local?.keepsInbox === true ? INBOX_KEEPING.LEAN : INBOX_KEEPING.WHOLE,
+        inboxKeeping: () => inboxKeeping,
         keptWords,
         account,
         accountId,
@@ -796,17 +803,19 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
     const openLocal = Effect.gen(function* () {
       const signedInId = account.signedIn() ? accountId() : undefined;
+      inboxKeeping = INBOX_KEEPING.WHOLE;
 
       if (signedInId === undefined || local === undefined) return;
       const chosen = yield* Effect.orElseSucceed(settings.store.snapshot(), () => undefined);
       switches.opened(chosen?.experiments ?? NO_EXPERIMENTS);
+      inboxKeeping = inboxKeepingOf(local.keepsInbox, switches.on(SYNC_FAMILY.MESSAGES.switch));
 
       const waiting = yield* local.open(signedInId, agents.refused, {
         warm: warmFirstOpened,
         keeps: switches.keeps,
       });
 
-      yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable]);
+      yield* pool.requeue(waiting, [...tasks.queueable, ...agents.queueable()]);
     });
 
     const forgetEntities = Effect.gen(function* () {
@@ -830,7 +839,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         yield* poolRows.open;
         yield* passed(GATE_STEP.LOCAL);
 
-        if (local?.keepsInbox === true) yield* agents.openInbox;
+        if (inboxKeeping === INBOX_KEEPING.LEAN) yield* agents.openInbox;
 
         yield* workspaces.laid;
         yield* accountAsks.laid;

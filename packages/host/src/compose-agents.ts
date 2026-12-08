@@ -452,7 +452,7 @@ export interface AgentsDependencies extends AccountGateDependencies {
   reader?: () => InboxReader | undefined;
   drawsGaps?: boolean;
   threadsApart?: boolean;
-  inboxKeeping?: InboxKeeping;
+  inboxKeeping?: () => InboxKeeping;
   keptWords?: KeptWords;
   listed?: (txid: string | undefined) => Effect.Effect<void>;
   pullRequestListings?: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
@@ -509,7 +509,7 @@ export interface AgentsComposer extends Composer {
   readonly open: Effect.Effect<void>;
   readonly openInbox: Effect.Effect<void>;
   readonly reset: Effect.Effect<void>;
-  readonly queueable: readonly AnyWrite[];
+  readonly queueable: () => readonly AnyWrite[];
   readonly refused: {
     readonly kept: () => readonly unknown[];
     readonly moves: Stream.Stream<void>;
@@ -2127,10 +2127,9 @@ function composed(
     now: () => kernel.now(),
   });
 
-  const inboxWrites =
-    dependencies.inboxKeeping === INBOX_KEEPING.LEAN
-      ? inboxWritesOn(INBOX_THREAD, threadItemOf)
-      : inboxWritesOn(INBOX_ITEM, itemOf);
+  const leanWrites = inboxWritesOn(INBOX_THREAD, threadItemOf);
+  const wholeWrites = inboxWritesOn(INBOX_ITEM, itemOf);
+  const keptLean = () => dependencies.inboxKeeping?.() === INBOX_KEEPING.LEAN;
 
   const acts: AgentsActs = {
     CHAPTERS_REPOSITORY_GENERATE: (key) => asked(pullRequests.generateChapters(key)),
@@ -2307,18 +2306,18 @@ function composed(
     },
     AGENTS_PART: ({ agentId, messageId, index, callId }) =>
       asked(client.agentPart(agentId, messageId, index, callId)),
-    AGENTS_INBOX_ANSWER: inboxWrites.answer,
-    AGENTS_INBOX_CLOSE: inboxWrites.close,
-    AGENTS_INBOX_TAKE_BACK: inboxWrites.takeBack,
-    AGENTS_INBOX_MESSAGE: inboxWrites.message,
+    AGENTS_INBOX_ANSWER: declaredEither(keptLean, leanWrites.answer, wholeWrites.answer),
+    AGENTS_INBOX_CLOSE: declaredEither(keptLean, leanWrites.close, wholeWrites.close),
+    AGENTS_INBOX_TAKE_BACK: declaredEither(keptLean, leanWrites.takeBack, wholeWrites.takeBack),
+    AGENTS_INBOX_MESSAGE: declaredEither(keptLean, leanWrites.message, wholeWrites.message),
     AGENTS_INBOX_START: ({ from, ...start }) =>
       from !== undefined
         ? threadStarts.start({ ...start, from })
         : Effect.tap(asked(client.startInboxThread(start)), (answer) =>
             accountWide.confirm("failure" in answer ? undefined : answer.txid),
           ),
-    AGENTS_INBOX_READ_STATE: inboxWrites.readState,
-    AGENTS_INBOX_REMIND: inboxWrites.remind,
+    AGENTS_INBOX_READ_STATE: declaredEither(keptLean, leanWrites.readState, wholeWrites.readState),
+    AGENTS_INBOX_REMIND: declaredEither(keptLean, leanWrites.remind, wholeWrites.remind),
     AGENTS_INBOX_ITEM_HOME: ({ itemId }) => asked(client.inboxItemHome(itemId)),
     AGENTS_INBOX_OLDER_PAGE: ({ before }) => olderPage(before),
     AGENTS_INBOX_THREAD_OLDER: ({ itemId, before, workspaceId, continues }) =>
@@ -2330,7 +2329,7 @@ function composed(
         );
       }),
     AGENTS_INBOX_SEARCH: ({ place, query }) => inboxSearch(place, query),
-    AGENTS_INBOX_READ_ALL: inboxWrites.readAll,
+    AGENTS_INBOX_READ_ALL: declaredEither(keptLean, leanWrites.readAll, wholeWrites.readAll),
     AGENTS_INBOX_ATTACHMENT: ({ itemId, attachmentId, playable = PLAYABLE_VIDEO_TYPE.WEBM }) =>
       keptAsked(
         new InboxAttachmentKey({ itemId, attachmentId, playable }),
@@ -2589,11 +2588,11 @@ function composed(
         ),
       forgotten: queues.refusedForgotten,
     },
-    queueable: [
+    queueable: () => [
       anyWrite(started),
       anyWrite(renamed),
       anyWrite(pinned),
-      ...inboxWrites.queueable,
+      ...(keptLean() ? leanWrites : wholeWrites).queueable,
       threadStarts.queueable,
     ],
   };
