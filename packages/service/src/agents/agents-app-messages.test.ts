@@ -20,12 +20,14 @@ import { storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentBootTable } from "@repo/database/schemas/agent-boot";
 import { queuedMessage } from "@repo/database/schemas/agent-queue";
+import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { task as taskTable } from "@repo/database/schemas/task";
 import {
   getTestDB,
   joinWorkspace,
   madeChiefOfStaffInPlace,
+  openInboxItem,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
@@ -48,7 +50,13 @@ import {
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { INBOX_ASK, INBOX_CURSOR_START, inboxAnswerSchema } from "@repo/features/inbox-wire";
+import {
+  INBOX_ASK,
+  INBOX_CURSOR_START,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
+  inboxAnswerSchema,
+} from "@repo/features/inbox-wire";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -1313,6 +1321,88 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         assert.deepEqual(yield* react(owner, "nope", true), notFound);
         assert.equal((yield* readManagerChatReactions(owner, agent.id, ["m1"])).size, 0);
         assert.equal(agentSessions.sent.length, sends);
+      }),
+  );
+
+  it.effect(
+    "a member's reaction on their answer to a Manager's chat ask lands on it before the answer has reached the chat, and the answer stands in the ask's thread; a teammate's lands on no answer of the member's",
+    () =>
+      Effect.gen(function* () {
+        const agentSessions = fakeAgentSessions();
+        const opened = yield* openTask({ agentSessions });
+        const { owner, other, task, ask } = opened;
+        const { agent } = yield* agentStartedOn(opened, agentSessions, { running: false });
+        const db = yield* Database;
+        const now = new Date(yield* Clock.currentTimeMillis);
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, agent.id));
+
+        yield* writeManagerChatMessage(owner, {
+          agentId: agent.id,
+          id: "a5c0ffee",
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+          authorUserId: null,
+          authorName: "Manager",
+          text: "Ship the invites today?",
+          attachments: [],
+          inReplyTo: null,
+          broadcast: false,
+          turnId: null,
+          lineId: null,
+          now,
+        });
+
+        const itemId = yield* openInboxItem(owner, task.workspaceId, null, agent.id, true);
+        yield* db.update(inboxItem).set({ key: "a5c0ffee" }).where(eq(inboxItem.id, itemId));
+
+        const [answer] = yield* db
+          .insert(inboxMessage)
+          .values({
+            itemId,
+            author: INBOX_MESSAGE_AUTHOR.MEMBER,
+            userId: owner,
+            text: "Ship it",
+            answers: { ask: randomUUID(), reply: INBOX_REPLY.APPROVED },
+            clientKey: randomUUID(),
+            createdAt: now,
+          })
+          .returning({ id: inboxMessage.id });
+
+        const answerId = answer?.id ?? assert.fail("the answer was not written");
+        yield* joinWorkspace(task.workspaceId, other);
+
+        const react = (bearer: string) =>
+          ask(
+            request(chatReactionPath(answerId), bearer, {
+              method: "POST",
+              id: agent.id,
+              body: { kind: MANAGER_CHAT_REACTION.THUMBS_UP, reacted: true },
+            }),
+          );
+
+        const teammate = yield* react(other);
+        const answered = yield* react(owner);
+
+        const thread = yield* readManagerChatThread(owner, agent.id, "a5c0ffee");
+        const twin = thread.find((message) => message.inboxMessageId === answerId);
+        const reactions = yield* readManagerChatReactions(owner, agent.id, [twin?.id ?? ""]);
+
+        assert.deepEqual(
+          teammate,
+          refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
+        );
+        assert.equal(
+          readAnswer(managerChatReactAnswerSchema, HOSTED_HTTP_STATUS.OK, answered).changed,
+          true,
+        );
+        assert.deepEqual(
+          { text: twin?.text, reactions: reactions.get(twin?.id ?? "")?.map(({ kind }) => kind) },
+          { text: "Ship it", reactions: ["thumbsup"] },
+        );
       }),
   );
 

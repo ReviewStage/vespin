@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatAttachment,
   managerChatAttachmentSchema,
 } from "@repo/features/manager-chat-live";
 import { agentName } from "@repo/features/model-label";
+import { isUuid } from "@repo/wire";
 import { wellFormedSoFar, wellFormedText } from "@repo/wire/well-formed";
 import {
   and,
@@ -26,6 +28,8 @@ import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
+import { user } from "../schemas/auth.js";
+import { inboxItem } from "../schemas/inbox.js";
 import { CHAT_AUTHOR_STORED, chatColumns, inboxMessage } from "../schemas/inbox-message.js";
 import { managerChatPin } from "../schemas/manager-chat-pin.js";
 import { managerChatReaction } from "../schemas/manager-chat-reaction.js";
@@ -251,6 +255,48 @@ const findMessages = SqlSchema.findAll({
 
       return limit === undefined ? query : query.limit(limit);
     }),
+});
+
+const findOwnInboxReply = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    inboxMessageId: Schema.String,
+  }),
+  Result: Schema.Struct({
+    chatId: Schema.NullOr(Schema.String),
+    clientKey: Schema.NullOr(Schema.String),
+    text: Schema.String,
+    attachments: Schema.Array(managerChatAttachmentSchema),
+    askedIn: Schema.String,
+    authorUserId: Schema.NullOr(Schema.String),
+    authorName: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ userId, agentId, inboxMessageId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          chatId: inboxMessage.chatId,
+          clientKey: inboxMessage.clientKey,
+          text: inboxMessage.text,
+          attachments: inboxMessage.attachments,
+          askedIn: inboxItem.key,
+          authorUserId: inboxMessage.userId,
+          authorName: user.name,
+        })
+        .from(inboxMessage)
+        .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+        .leftJoin(user, eq(user.id, inboxMessage.userId))
+        .where(
+          and(
+            eq(inboxMessage.id, inboxMessageId),
+            eq(inboxMessage.author, INBOX_MESSAGE_AUTHOR.MEMBER),
+            eq(inboxItem.userId, userId),
+            eq(inboxItem.agentId, agentId),
+          ),
+        )
+        .limit(1),
+    ),
 });
 
 function keptAttachment(attachment: ManagerChatAttachment): ManagerChatAttachment {
@@ -757,6 +803,52 @@ export function editManagerChatMessage(
   return Effect.map(editOwnText({ userId, agentId, id: messageId, text, now }), (rows) =>
     Option.fromNullishOr(rows[0]),
   );
+}
+
+interface InboxReplyChat {
+  readonly agentId: string;
+  readonly inboxMessageId: string;
+  readonly id: string;
+  readonly now: Date;
+}
+
+export function chatOfInboxReply(
+  userId: string,
+  reply: InboxReplyChat,
+): AgentStoreEffect<Option.Option<string>> {
+  const { agentId, inboxMessageId, id, now } = reply;
+
+  if (!isUuid(inboxMessageId)) return Effect.succeed(Option.none());
+
+  return Effect.gen(function* () {
+    const found = yield* findOwnInboxReply({ userId, agentId, inboxMessageId });
+
+    if (Option.isNone(found)) return Option.none();
+    const { chatId, clientKey, text, attachments, askedIn, authorUserId, authorName } = found.value;
+
+    if (chatId !== null) return Option.some(chatId);
+
+    const written = yield* writeManagerChatMessage(userId, {
+      agentId,
+      id,
+      clientKey: clientKey ?? inboxMessageId,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId,
+      authorName: authorName ?? "",
+      text,
+      attachments,
+      inReplyTo: askedIn,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      inboxMessageId,
+      now,
+    });
+
+    return written.status === MANAGER_CHAT_OUTCOME.DONE
+      ? Option.some(written.message.id)
+      : Option.none();
+  });
 }
 
 export function readManagerChatMessageByKey(

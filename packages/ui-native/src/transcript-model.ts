@@ -2983,13 +2983,19 @@ export function managerChatItems(
   );
 }
 
+const UNREACTED: readonly ManagerChatReactionCount[] = [];
+
 function inboxReplyItem(
   item: Pick<InboxItem, "id">,
   message: InboxMessage,
   reading: ItemsReading,
-  settled?: SettledSaid,
-  named?: string,
+  said: {
+    readonly reactions: readonly ManagerChatReactionCount[] | undefined;
+    readonly settled?: SettledSaid;
+    readonly named?: string;
+  },
 ): TranscriptItem {
+  const { reactions, settled, named } = said;
   const userId = message.member?.userId;
   const own = userId !== undefined && userId === reading.readerId;
   const name = message.member?.name ?? named ?? "";
@@ -3017,6 +3023,7 @@ function inboxReplyItem(
     sender: own ? undefined : name,
     received: !own,
     by: own ? undefined : userId,
+    reactions,
   };
 }
 
@@ -3027,7 +3034,11 @@ function resolvedItems(
 ): readonly TranscriptItem[] {
   const { note, closer } = resolve;
 
-  if (note !== undefined) return [inboxReplyItem(item, note, reading, SETTLED_SAID.RESOLVED)];
+  if (note !== undefined) {
+    return [
+      inboxReplyItem(item, note, reading, { reactions: UNREACTED, settled: SETTLED_SAID.RESOLVED }),
+    ];
+  }
 
   const name = chatResolveShown(resolve, {
     agentName: "",
@@ -3043,7 +3054,13 @@ function resolvedItems(
     ...(closer === undefined ? undefined : { member: { userId: closer.userId, name } }),
   };
 
-  return [inboxReplyItem(item, bare, reading, SETTLED_SAID.RESOLVED, name)];
+  return [
+    inboxReplyItem(item, bare, reading, {
+      reactions: undefined,
+      settled: SETTLED_SAID.RESOLVED,
+      named: name,
+    }),
+  ];
 }
 
 export function managerThreadItems(
@@ -3081,7 +3098,7 @@ export function managerThreadItems(
 
   const lines = laid.flatMap((line) => {
     if (line.kind === CHAT_THREAD_LINE.INBOX)
-      return [inboxReplyItem(line.item, line.message, read)];
+      return [inboxReplyItem(line.item, line.message, read, { reactions: UNREACTED })];
 
     if (line.kind === CHAT_THREAD_LINE.RESOLVED)
       return resolvedItems(line.item, line.resolve, read);

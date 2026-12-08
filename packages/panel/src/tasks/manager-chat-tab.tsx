@@ -2027,6 +2027,8 @@ export function ManagerThreadTab({
           item={row.item}
           message={row.message}
           images={asks.inbox.images}
+          react={doors.react}
+          pin={doors.pin}
           onView={undefined}
         />
       );
@@ -2034,7 +2036,13 @@ export function ManagerThreadTab({
 
     if (row.kind === CHAT_ROW.RESOLVED) {
       return asks === undefined ? null : (
-        <AskResolvedMessage item={row.item} resolve={row.resolve} images={asks.inbox.images} />
+        <AskResolvedMessage
+          item={row.item}
+          resolve={row.resolve}
+          images={asks.inbox.images}
+          react={doors.react}
+          pin={doors.pin}
+        />
       );
     }
 

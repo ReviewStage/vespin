@@ -59,7 +59,11 @@ import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } fro
 import { postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
-import { chatEditLine, chatOfLine } from "./coder-host/manager-chat-line.js";
+import {
+  chatEditLine,
+  chatIdOfReplyOrMessage,
+  chatOfLine,
+} from "./coder-host/manager-chat-line.js";
 import { cutMessage, wholePartOf } from "./coder-host/part-cut.js";
 import { changeAgentQueue } from "./coder-host/queue-change.js";
 import { spokenLineMetadata } from "./coder-host/spoken-line.js";
@@ -467,15 +471,24 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
 
         if (reaction === undefined) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
+        const now = yield* DateTime.nowAsDate;
+
+        const messageId = yield* chatIdOfReplyOrMessage(
+          context.userId,
+          agent.id,
+          input.params.message,
+          now,
+        );
+
         const outcome = yield* hostedStoreOrUnavailable(
           reactManagerChat(context.userId, {
             agentId: agent.id,
-            messageId: input.params.message,
+            messageId,
             by: MANAGER_CHAT_AUTHOR.PERSON,
             kind: reaction.name,
             emoji: reaction.emoji,
             reacted: input.body.reacted,
-            now: yield* DateTime.nowAsDate,
+            now,
           }),
         );
 
@@ -494,13 +507,22 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
 
       if (agent.kind !== AGENT_KIND.MANAGER) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
+      const now = yield* DateTime.nowAsDate;
+
+      const messageId = yield* chatIdOfReplyOrMessage(
+        context.userId,
+        agent.id,
+        input.params.message,
+        now,
+      );
+
       const outcome = yield* hostedStoreOrUnavailable(
         pinManagerChat(context.userId, {
           agentId: agent.id,
-          messageId: input.params.message,
+          messageId,
           by: MANAGER_CHAT_AUTHOR.PERSON,
           pinned: input.body.pinned,
-          now: yield* DateTime.nowAsDate,
+          now,
         }),
       );
 

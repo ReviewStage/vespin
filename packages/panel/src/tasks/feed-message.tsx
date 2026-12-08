@@ -10,12 +10,13 @@ import {
   type ChatAskQuiet,
   type ChatAskResolve,
   type ChatLineAnswer,
+  chatAskMessage,
   chatAskQuietShown,
   chatLineSettled,
   SETTLED_SAID,
   type SettledSaid,
 } from "@repo/features/manager-chat-ask";
-import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { chatPinnedWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
@@ -26,7 +27,11 @@ import type { ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { namedCloser, useMemberDirectory, usePerson } from "../member-directory.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
-import { type ChatMessageActions, useMessageActions } from "./chat-message-actions.js";
+import {
+  type ChatMessageActions,
+  useChatMessageActions,
+  useMessageActions,
+} from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import { filesByName } from "./file-chips.js";
 import { ThreadAnswer } from "./inbox-ask-controls.js";
@@ -34,7 +39,8 @@ import { MessageWords, useMessageFiles } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import type { MessageRemind } from "./inbox-remind.js";
 import { useChatAsks } from "./manager-chat-ask.js";
-import { chatPinnedBy } from "./manager-chat-pins.js";
+import { type ChatPin, chatPinnedBy } from "./manager-chat-pins.js";
+import type { ChatReact } from "./manager-chat-reactions.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import type { SentMessageBody } from "./skill-chip.js";
 import type { InboxImageReads } from "./use-task-inbox.js";
@@ -183,10 +189,32 @@ function copiedWords(item: InboxItem, message: InboxMessage): string {
     : answerCopyWords(threadAnswered(item.thread ?? [], answers), message.text);
 }
 
+function chatMessageOfReply(item: InboxItem, message: InboxMessage): ManagerChatLiveMessage {
+  return {
+    id: message.id,
+    seq: 0,
+    clientKey: message.clientKey ?? message.id,
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: message.member?.userId ?? null,
+    authorName: message.member?.name ?? "",
+    text: message.text,
+    attachments: [],
+    threadRoot: chatAskMessage(item) ?? null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    inboxMessageId: message.id,
+    createdAt: message.createdAt,
+    editedAt: null,
+  };
+}
+
 export function AskAnswerMessage({
   item,
   message,
   images,
+  react,
+  pin,
   onView,
   onRemoveDue,
   continues = false,
@@ -195,16 +223,17 @@ export function AskAnswerMessage({
   item: InboxItem;
   message: InboxMessage;
   images: InboxImageReads;
+  react: ChatReact | undefined;
+  pin: ChatPin | undefined;
   settled?: SettledSaid | undefined;
   onRemoveDue?: (() => void) | undefined;
   continues?: boolean | undefined;
   onView: (() => void) | undefined;
 }): React.JSX.Element {
-  const { chips } = useMessageFiles(item.id, message, images);
-
-  const actions = useMessageActions({
-    words: copiedWords(item, message),
-    files: filesByName(chips),
+  const actions = useChatMessageActions({
+    message: chatMessageOfReply(item, message),
+    react,
+    pin,
     onThread: onView,
     link: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: item.id },
     removeDue: onRemoveDue,
@@ -233,10 +262,14 @@ export function AskResolvedMessage({
   item,
   resolve,
   images,
+  react,
+  pin,
 }: {
   item: InboxItem;
   resolve: ChatAskResolve;
   images: InboxImageReads;
+  react: ChatReact | undefined;
+  pin: ChatPin | undefined;
 }): React.JSX.Element {
   const directory = useMemberDirectory();
   const closer = namedCloser(resolve.closer, directory);
@@ -254,6 +287,8 @@ export function AskResolvedMessage({
       item={item}
       message={message}
       images={images}
+      react={resolve.note === undefined ? undefined : react}
+      pin={resolve.note === undefined ? undefined : pin}
       onView={undefined}
       settled={SETTLED_SAID.RESOLVED}
     />

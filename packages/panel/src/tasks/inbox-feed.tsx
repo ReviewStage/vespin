@@ -1370,7 +1370,14 @@ function TaskThreadBody({
       {item === undefined
         ? null
         : (resolvedAfter.get(each.id) ?? []).map((resolve) => (
-            <AskResolvedMessage key={resolve.id} item={item} resolve={resolve} images={images} />
+            <AskResolvedMessage
+              key={resolve.id}
+              item={item}
+              resolve={resolve}
+              images={images}
+              react={undefined}
+              pin={undefined}
+            />
           ))}
       {quietAfter.has(each.id) ? (
         <AskEvents quiet={quietAfter.get(each.id) ?? []} agentName={writer.name} />
@@ -1974,6 +1981,8 @@ function ManagerThreadCard({
                   item={each.item}
                   resolve={each.resolve}
                   images={asks.inbox.images}
+                  react={react}
+                  pin={pin}
                 />
               );
             }
@@ -1985,6 +1994,8 @@ function ManagerThreadCard({
                   item={each.item}
                   message={each.message}
                   images={asks.inbox.images}
+                  react={react}
+                  pin={pin}
                   onView={viewThread}
                   onRemoveDue={onRemoveDue}
                 />

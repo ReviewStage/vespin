@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
+  chatOfInboxReply,
   type ManagerChatMessage,
   readManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
@@ -118,6 +119,20 @@ export function inboxReplyChat(
     ),
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => undefined),
+  );
+}
+
+export function chatIdOfReplyOrMessage(
+  userId: string,
+  agentId: string,
+  messageId: string,
+  now: Date,
+) {
+  return Effect.map(
+    hostedStoreOrUnavailable(
+      chatOfInboxReply(userId, { agentId, inboxMessageId: messageId, id: mintedChatId(), now }),
+    ),
+    (chat) => Option.getOrElse(chat, () => messageId),
   );
 }
 

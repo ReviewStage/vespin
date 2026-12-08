@@ -292,6 +292,46 @@ describe("a member's picture in a Manager's chat", () => {
   });
 });
 
+describe("a Manager's thread on an ask a member answered in the Inbox", () => {
+  it("offers reactions on the answer before it reaches the chat, as on any message", () => {
+    const ask = said(300);
+
+    const answer = {
+      id: "0b0e0f0a-0000-4000-8000-000000000005",
+      author: INBOX_MESSAGE_AUTHOR.MEMBER,
+      member: ANSWERER,
+      text: "Ship it",
+      answers: { ask: "0b0e0f0a-0000-4000-8000-000000000006", reply: INBOX_REPLY.APPROVED },
+      createdAt: 301_000,
+    } as const;
+
+    const items = managerThreadItems(
+      managerChatView([ask], [], { running: undefined }),
+      ask.id,
+      [],
+      {
+        writing: false,
+        readerId: undefined,
+        toggles: { folds: new Map(), calls: new Set(), thoughts: new Map(), liveWork: false },
+        now: 500_000,
+        pullRequests: [],
+        asks: [{ item: { id: "item-1", key: ask.id }, thread: [answer], resolves: [] }],
+      },
+    );
+
+    expect(
+      items?.flatMap((item): readonly object[] =>
+        item.kind === TRANSCRIPT_ITEM.SAID
+          ? [{ words: item.words, reactable: item.reactions !== undefined }]
+          : [],
+      ),
+    ).toEqual([
+      { words: "Step 300.", reactable: true },
+      { words: "Ship it", reactable: true },
+    ]);
+  });
+});
+
 describe("a Manager's thread on an ask a member resolved", () => {
   it("draws a resolve with no words as the member's own message saying it resolved, with no resolved line beside it", () => {
     const ask = said(300);
