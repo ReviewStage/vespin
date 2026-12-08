@@ -99,6 +99,7 @@ export {
   productEventBuildFromWire,
   productEventFromWire,
   productEventsAnswerSchema,
+  productKeptMegabytes,
   productLagMilliseconds,
   productLaunchSeconds,
   productLoadCount,

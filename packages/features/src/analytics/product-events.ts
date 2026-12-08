@@ -50,6 +50,7 @@ export const PRODUCT_EVENT = {
   KEY_LAG: "key:lag",
   MENU_SHOWN: "menu:shown",
   KEPT_OPEN: "kept:open",
+  KEPT_SIZE: "kept:size",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -144,6 +145,8 @@ export const PRODUCT_EVENT_PROPERTY = {
   DELIVERIES: "deliveries",
   INBOX_THREADS: "inbox_threads",
   KEPT_STORE: "kept_store",
+  KEPT_MB: "kept_mb",
+  EVICTED_KINDS: "evicted_kinds",
   ROW_KIND: "row_kind",
   DROPPED: "dropped",
   APP_BUILD: "app_build",
@@ -675,6 +678,34 @@ export function productThreadCount(count: number): ProductThreadCount {
   return PRODUCT_THREAD_COUNT_LADDER.find((rung) => count >= rung) ?? PRODUCT_THREAD_COUNT.NONE;
 }
 
+const PRODUCT_KEPT_MEGABYTES = {
+  NONE: 0,
+  ONE: 1,
+  TEN: 10,
+  QUARTER_HUNDRED: 25,
+  HALF_HUNDRED: 50,
+  HUNDRED: 100,
+  TWO_HUNDRED: 200,
+  FOUR_HUNDRED: 400,
+  EIGHT_HUNDRED: 800,
+} as const;
+
+export type ProductKeptMegabytes =
+  (typeof PRODUCT_KEPT_MEGABYTES)[keyof typeof PRODUCT_KEPT_MEGABYTES];
+
+const PRODUCT_KEPT_MEGABYTES_LADDER: readonly ProductKeptMegabytes[] = Object.values(
+  PRODUCT_KEPT_MEGABYTES,
+).sort((left, right) => right - left);
+
+export function productKeptMegabytes(bytes: number): ProductKeptMegabytes {
+  if (!Number.isFinite(bytes)) return PRODUCT_KEPT_MEGABYTES.NONE;
+  const megabytes = bytes / (1024 * 1024);
+
+  return (
+    PRODUCT_KEPT_MEGABYTES_LADDER.find((rung) => megabytes >= rung) ?? PRODUCT_KEPT_MEGABYTES.NONE
+  );
+}
+
 export function productResumeCounted(leftAt: number, launchWindowEnd: number): boolean {
   return leftAt >= launchWindowEnd;
 }
@@ -965,6 +996,8 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.DELIVERIES]: ProductSessionCountBucket;
   [PRODUCT_EVENT_PROPERTY.INBOX_THREADS]: ProductThreadCount;
   [PRODUCT_EVENT_PROPERTY.KEPT_STORE]: ProductKeptStore;
+  [PRODUCT_EVENT_PROPERTY.KEPT_MB]: ProductKeptMegabytes;
+  [PRODUCT_EVENT_PROPERTY.EVICTED_KINDS]: ProductSessionCountBucket;
   [PRODUCT_EVENT_PROPERTY.ROW_KIND]: ProductRowKind;
   [PRODUCT_EVENT_PROPERTY.DROPPED]: ProductSessionCountBucket;
   [PRODUCT_EVENT_PROPERTY.APP_BUILD]: string;
@@ -1062,6 +1095,8 @@ type EnumeratedProductEventProperty = Exclude<
   | typeof PRODUCT_EVENT_PROPERTY.DELIVERIES
   | typeof PRODUCT_EVENT_PROPERTY.INBOX_THREADS
   | typeof PRODUCT_EVENT_PROPERTY.DROPPED
+  | typeof PRODUCT_EVENT_PROPERTY.KEPT_MB
+  | typeof PRODUCT_EVENT_PROPERTY.EVICTED_KINDS
   | typeof PRODUCT_EVENT_PROPERTY.APP_BUILD
   | typeof PRODUCT_EVENT_PROPERTY.LONG_TASKS
   | typeof PRODUCT_EVENT_PROPERTY.LONG_TASK_MS
@@ -1231,6 +1266,7 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.PROTECTED_DATA,
     PRODUCT_EVENT_PROPERTY.KEPT_OPENED,
   ],
+  [PRODUCT_EVENT.KEPT_SIZE]: [PRODUCT_EVENT_PROPERTY.KEPT_MB, PRODUCT_EVENT_PROPERTY.EVICTED_KINDS],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
@@ -1436,6 +1472,12 @@ function openReader(value: UnparsedWireValue): ProductOpenMilliseconds | undefin
 
 const isProductThreadCount = Schema.is(Schema.Literals(Object.values(PRODUCT_THREAD_COUNT)));
 
+const isProductKeptMegabytes = Schema.is(Schema.Literals(Object.values(PRODUCT_KEPT_MEGABYTES)));
+
+function keptMegabytesReader(value: UnparsedWireValue): ProductKeptMegabytes | undefined {
+  return isProductKeptMegabytes(value) ? value : undefined;
+}
+
 function threadCountReader(value: UnparsedWireValue): ProductThreadCount | undefined {
   return isProductThreadCount(value) ? value : undefined;
 }
@@ -1527,6 +1569,8 @@ const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {
   [PRODUCT_EVENT_PROPERTY.DELIVERIES]: bucketReader,
   [PRODUCT_EVENT_PROPERTY.INBOX_THREADS]: threadCountReader,
   [PRODUCT_EVENT_PROPERTY.DROPPED]: bucketReader,
+  [PRODUCT_EVENT_PROPERTY.KEPT_MB]: keptMegabytesReader,
+  [PRODUCT_EVENT_PROPERTY.EVICTED_KINDS]: bucketReader,
   [PRODUCT_EVENT_PROPERTY.APP_BUILD]: buildNumberReader,
   [PRODUCT_EVENT_PROPERTY.LONG_TASKS]: loadCountReader,
   [PRODUCT_EVENT_PROPERTY.LONG_TASK_MS]: loadMillisecondsReader,

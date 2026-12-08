@@ -21,6 +21,7 @@ import {
   productDrawnMilliseconds,
   productEventBuildFromWire,
   productEventFromWire,
+  productKeptMegabytes,
   productLagMilliseconds,
   productLaunchSeconds,
   productLoadCount,
@@ -305,6 +306,31 @@ test("rows a read dropped travel as their kind and a count on a rung, never a ra
       name: PRODUCT_EVENT.ROWS_DROPPED,
       at: AT,
       properties: { ...dropped, [PRODUCT_EVENT_PROPERTY.ROW_KIND]: "agents of task-1" },
+    }),
+    undefined,
+  );
+});
+
+test("a kept store's size travels as megabytes on a rung and its evictions as a count, never raw bytes", () => {
+  assert.equal(productKeptMegabytes(0), 0);
+  assert.equal(productKeptMegabytes(512 * 1024), 0);
+  assert.equal(productKeptMegabytes(103 * 1024 * 1024), 100);
+  assert.equal(productKeptMegabytes(900 * 1024 * 1024), 800);
+
+  const size = {
+    [PRODUCT_EVENT_PROPERTY.KEPT_MB]: 100,
+    [PRODUCT_EVENT_PROPERTY.EVICTED_KINDS]: 2,
+  };
+
+  assert.deepEqual(
+    productEventFromWire({ name: PRODUCT_EVENT.KEPT_SIZE, at: AT, properties: size }),
+    { name: PRODUCT_EVENT.KEPT_SIZE, at: AT, properties: size },
+  );
+  assert.equal(
+    productEventFromWire({
+      name: PRODUCT_EVENT.KEPT_SIZE,
+      at: AT,
+      properties: { ...size, [PRODUCT_EVENT_PROPERTY.KEPT_MB]: 107_941_888 },
     }),
     undefined,
   );

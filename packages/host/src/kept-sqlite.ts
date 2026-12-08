@@ -5,9 +5,24 @@ import {
   SingleProcessCoordinator,
   type SQLiteDriver,
 } from "@tanstack/db-sqlite-persistence-core";
-import type { KeptCollectionsDatabase } from "./local-database.js";
+import type { KeptCollectionsDatabase, KeptStoreSize } from "./local-database.js";
 
-export const DESKTOP_COLLECTIONS_BUDGET_BYTES = 512 * 1024 * 1024;
+const MEBIBYTE = 1024 * 1024;
+
+const BUSIEST_ACCOUNT_KEPT_BYTES = 103 * MEBIBYTE;
+
+const BUSIEST_ACCOUNTS_KEPT = 4;
+
+const PHONE_AND_TAB_CAP_BYTES = 256 * MEBIBYTE;
+
+export const DESKTOP_COLLECTIONS_BUDGET_BYTES = BUSIEST_ACCOUNTS_KEPT * BUSIEST_ACCOUNT_KEPT_BYTES;
+
+export const IOS_COLLECTIONS_BUDGET_BYTES = Math.min(
+  DESKTOP_COLLECTIONS_BUDGET_BYTES,
+  PHONE_AND_TAB_CAP_BYTES,
+);
+
+export const WEB_COLLECTIONS_BUDGET_BYTES = IOS_COLLECTIONS_BUDGET_BYTES;
 
 export const DESKTOP_HELD_ROWS = 40_000;
 
@@ -32,6 +47,7 @@ export interface SqlitePrimitives {
   readonly all: (sql: string, params: readonly SqliteValue[]) => Promise<readonly SqliteRow[]>;
   readonly run: (sql: string, params: readonly SqliteValue[]) => Promise<void>;
   readonly close: () => Promise<void>;
+  readonly held?: <A>(step: (primitives: SqlitePrimitives) => Promise<A>) => Promise<A>;
 }
 
 interface SizeRow {
@@ -67,71 +83,77 @@ function requeued(opening: Set<string>, recorded: readonly string[]): void {
 function queuedSqliteDriver(primitives: SqlitePrimitives, opening: Set<string>): SQLiteDriver {
   let queue: Promise<unknown> = Promise.resolve();
   let savepoints = 0;
+  const holding = primitives.held ?? ((step) => step(primitives));
 
-  const inTurn = <T>(step: () => Promise<T> | T): Promise<T> => {
-    const next = queue.then(step, step);
+  const inTurn = <T>(step: (held: SqlitePrimitives) => Promise<T>): Promise<T> => {
+    const turn = () => holding(step);
+    const next = queue.then(turn, turn);
     queue = next.catch(() => undefined);
 
     return next;
   };
 
-  const direct: SQLiteDriver = {
-    exec: (sql) => primitives.exec(sql),
-    // SAFETY: each statement the persistence reads names the columns of the row type it asks for, which is what a row SQLite answers holds.
-    query: ((sql: string, params: readonly unknown[] = []) =>
-      primitives.all(sql, bound(params))) as SQLiteDriver["query"],
-    run: (sql, params = []) => primitives.run(sql, bound(params)),
-    transaction: async (fn) => {
-      savepoints += 1;
-      const name = `sp_${savepoints}`;
-      await primitives.exec(`SAVEPOINT ${name}`);
-
-      try {
-        const result = await fn(direct);
-        await primitives.exec(`RELEASE SAVEPOINT ${name}`);
-
-        return result;
-      } catch (cause) {
-        await primitives.exec(`ROLLBACK TO SAVEPOINT ${name}`);
-        await primitives.exec(`RELEASE SAVEPOINT ${name}`);
-        throw cause;
-      }
-    },
-  };
-
-  return {
-    exec: (sql) => inTurn(() => direct.exec(sql)),
-    query: (sql, params) => inTurn(() => direct.query(sql, params)),
-    run: (sql, params) => inTurn(() => direct.run(sql, params)),
-    readTransaction: (fn) =>
-      inTurn(async () => {
-        await primitives.exec("BEGIN");
+  const directOver = (held: SqlitePrimitives): SQLiteDriver => {
+    const direct: SQLiteDriver = {
+      exec: (sql) => held.exec(sql),
+      // SAFETY: each statement the persistence reads names the columns of the row type it asks for, which is what a row SQLite answers holds.
+      query: ((sql: string, params: readonly unknown[] = []) =>
+        held.all(sql, bound(params))) as SQLiteDriver["query"],
+      run: (sql, params = []) => held.run(sql, bound(params)),
+      transaction: async (fn) => {
+        savepoints += 1;
+        const name = `sp_${savepoints}`;
+        await held.exec(`SAVEPOINT ${name}`);
 
         try {
           const result = await fn(direct);
-          await primitives.exec("COMMIT");
+          await held.exec(`RELEASE SAVEPOINT ${name}`);
 
           return result;
         } catch (cause) {
-          await primitives.exec("ROLLBACK");
+          await held.exec(`ROLLBACK TO SAVEPOINT ${name}`);
+          await held.exec(`RELEASE SAVEPOINT ${name}`);
+          throw cause;
+        }
+      },
+    };
+
+    return direct;
+  };
+
+  return {
+    exec: (sql) => inTurn((held) => held.exec(sql)),
+    query: (sql, params) => inTurn((held) => directOver(held).query(sql, params)),
+    run: (sql, params) => inTurn((held) => directOver(held).run(sql, params)),
+    readTransaction: (fn) =>
+      inTurn(async (held) => {
+        await held.exec("BEGIN");
+
+        try {
+          const result = await fn(directOver(held));
+          await held.exec("COMMIT");
+
+          return result;
+        } catch (cause) {
+          await held.exec("ROLLBACK");
           throw cause;
         }
       }),
     transaction: (fn) =>
-      inTurn(async () => {
-        await primitives.exec("BEGIN IMMEDIATE");
+      inTurn(async (held) => {
+        await held.exec("BEGIN IMMEDIATE");
         const recorded = [...opening];
         opening.clear();
 
         try {
-          for (const name of recorded) await primitives.run(KIND_OPENED, [name]);
-          const result = await fn(direct);
-          await primitives.exec("COMMIT");
+          for (const name of recorded) await held.run(KIND_OPENED, [name]);
+          const result = await fn(directOver(held));
+          await held.exec("COMMIT");
 
           return result;
         } catch (cause) {
           requeued(opening, recorded);
-          await primitives.exec("ROLLBACK");
+          await held.exec("ROLLBACK");
           throw cause;
         }
       }),
@@ -159,33 +181,37 @@ async function evictedOverBudget(
   driver: SQLiteDriver,
   generations: Generations,
   budgetBytes: number,
-): Promise<void> {
+): Promise<number> {
   const oldestFirst = await driver.query<OpenedRow>("SELECT name FROM kind_opened ORDER BY at");
-  let evicted = false;
+  let evictedKinds = 0;
 
   for (const { name } of oldestFirst) {
     if ((await usedBytes(driver)) <= budgetBytes) break;
     await dropped(generations, name);
     await driver.run("DELETE FROM kind_opened WHERE name = ?", [name]);
-    evicted = true;
+    evictedKinds += 1;
   }
 
-  if (!evicted) return;
+  if (evictedKinds === 0) return evictedKinds;
   await driver.exec("PRAGMA incremental_vacuum");
   await driver.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+
+  return evictedKinds;
 }
 
 async function prepared(
   driver: SQLiteDriver,
   generations: Generations,
   sizes: KeptSqliteSizes,
-): Promise<void> {
+): Promise<KeptStoreSize> {
   if (sizes.pageBytes !== undefined) await driver.exec(`PRAGMA page_size = ${sizes.pageBytes}`);
   await driver.exec("PRAGMA auto_vacuum = INCREMENTAL");
   await driver.exec("PRAGMA journal_mode = WAL");
   await driver.exec("PRAGMA synchronous = NORMAL");
   await driver.exec(OPENED_TABLE);
-  await evictedOverBudget(driver, generations, sizes.budgetBytes);
+  const evictedKinds = await evictedOverBudget(driver, generations, sizes.budgetBytes);
+
+  return { usedBytes: await usedBytes(driver), evictedKinds };
 }
 
 export interface KeptSqliteSizes {
@@ -195,6 +221,7 @@ export interface KeptSqliteSizes {
 
 export interface KeptSqliteStore {
   readonly adapter: PersistenceAdapter;
+  readonly size?: KeptStoreSize | undefined;
   readonly opened: (name: string) => Promise<void>;
   readonly close: () => Promise<void>;
   readonly words?: (file: string) => Promise<SqlitePrimitives>;
@@ -208,13 +235,14 @@ export async function keptSqliteStore(
   const driver = queuedSqliteDriver(primitives, opening);
   const adapter = createSQLiteCorePersistenceAdapter({ driver });
 
-  await prepared(driver, adapter, sizes).catch(async (cause: unknown) => {
+  const size = await prepared(driver, adapter, sizes).catch(async (cause: unknown) => {
     await primitives.close();
     throw cause;
   });
 
   return {
     adapter,
+    size,
     opened: (name) => {
       opening.delete(name);
       opening.add(name);
@@ -249,5 +277,6 @@ export function keptCollectionsOver(store: KeptSqliteStore): KeptCollectionsData
     close: store.close,
     generations: store.adapter,
     words: store.words,
+    size: store.size,
   };
 }

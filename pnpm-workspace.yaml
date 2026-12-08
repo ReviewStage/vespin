@@ -47,7 +47,6 @@ catalog:
   "@tanstack/browser-db-sqlite-persistence": 1.0.0-rc.1.5
   "@tanstack/db": 1.0.0-rc.1.5
   "@tanstack/db-sqlite-persistence-core": 1.0.0-rc.1.5
-  "@tanstack/expo-db-sqlite-persistence": 1.0.0-rc.1.5
   "@tanstack/react-db": 1.0.0-rc.1.5
   "@tanstack/react-query": 5.108.5
   "@types/hast": 3.0.5

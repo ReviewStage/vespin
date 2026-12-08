@@ -344,7 +344,7 @@ it.effect(
 );
 
 it.effect(
-  "a store opened over its budget drops whole kinds, the one opened longest ago first, until it fits on disk, and keeps the rest",
+  "a store opened over its budget drops whole kinds, the one opened longest ago first, until it fits on disk, keeps the rest, and says how many it dropped and what it now holds",
   () =>
     Effect.gen(function* () {
       const file = join(yield* temporaryDirectoryScoped("kept-sqlite-"), "collections.sqlite");
@@ -364,14 +364,27 @@ it.effect(
         }),
       );
 
+      const size = yield* Effect.scoped(
+        Effect.map(opened(file, MEGABYTE), (database) => database.size),
+      );
+
       const kept = {
         oldest: yield* keptCount(file, MEGABYTE, OLDEST),
         large: yield* keptCount(file, MEGABYTE, LARGE),
         newest: yield* keptCount(file, MEGABYTE, NEWEST),
         fitsOnDisk: statSync(file).size <= MEGABYTE,
+        evictedKinds: size?.evictedKinds,
+        holdsWithinBudget: size !== undefined && size.usedBytes > 0 && size.usedBytes <= MEGABYTE,
       };
 
-      assert.deepEqual(kept, { oldest: 0, large: 0, newest: 10, fitsOnDisk: true });
+      assert.deepEqual(kept, {
+        oldest: 0,
+        large: 0,
+        newest: 10,
+        fitsOnDisk: true,
+        evictedKinds: 2,
+        holdsWithinBudget: true,
+      });
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 

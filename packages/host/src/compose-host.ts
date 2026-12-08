@@ -20,6 +20,11 @@ import {
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
 import {
+  PRODUCT_EVENT,
+  productKeptMegabytes,
+  productSessionCountBucket,
+} from "@repo/features/analytics";
+import {
   CLIENT_PLATFORM,
   type ClientIdentity,
   clientNamedOnService,
@@ -922,6 +927,13 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
 
         const waiting = yield* local.open(signedInId, agents.refused, {
           drawn: firstDrawn,
+          sized: ({ usedBytes, evictedKinds }) =>
+            Effect.sync(() =>
+              settings.recordProductEvent(PRODUCT_EVENT.KEPT_SIZE, {
+                kept_mb: productKeptMegabytes(usedBytes),
+                evicted_kinds: productSessionCountBucket(evictedKinds),
+              }),
+            ),
           warm: warmFirstOpened,
           keeps: switches.keeps,
         });

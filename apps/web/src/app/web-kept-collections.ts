@@ -11,8 +11,6 @@ import {
 } from "@repo/host/local-database";
 import { Duration, Effect, Option, type Scope } from "effect";
 
-const WEB_COLLECTIONS_SIZES = { budgetBytes: 256 * 1024 * 1024, pageBytes: 16 * 1024 } as const;
-
 const WEB_HELD_ROWS = 20_000;
 
 const ACCOUNTS_FOLDER = "vespin-collections";
@@ -63,7 +61,7 @@ export const OPFS_DISK: CollectionsDisk = {
     const opening = opfs.opfsDatabase(path);
     warmStringCollation();
 
-    return opfs.keptCollectionsIn(await opening, WEB_COLLECTIONS_SIZES);
+    return opfs.keptCollectionsIn(await opening);
   },
   words: async (path) => {
     const opfs = await import("./web-kept-sqlite");
