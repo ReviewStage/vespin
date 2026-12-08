@@ -52,13 +52,12 @@ it.effect("a namespace refuses another deployment's sandbox before the provider 
         namespaced.snapshot(production.name),
         namespaced.delete(production.name),
         namespaced.run(production.name, { command: "true", args: [] }),
-        namespaced.touch(production.name),
       ].map(Effect.flip),
     );
 
     assert.deepEqual(
       refusals.map((refusal) => [refusal._tag, "retryable" in refusal && refusal.retryable]),
-      Array.from({ length: 5 }, () => ["SandboxUnavailable", false]),
+      Array.from({ length: 4 }, () => ["SandboxUnavailable", false]),
     );
     assert.deepEqual(asked, []);
     assert.deepEqual(memory.state.deleted, []);

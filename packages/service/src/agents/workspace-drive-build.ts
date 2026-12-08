@@ -372,7 +372,6 @@ export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
     return { ...round, done: true, builderGone: true } satisfies DriveRound;
   }
 
-  yield* api.touch(builder.name);
   const now = (yield* DateTime.nowAsDate).getTime();
   const renewed = now - round.credentialsAt >= Duration.toMillis(DRIVE_BUILD.RENEW_AFTER);
 

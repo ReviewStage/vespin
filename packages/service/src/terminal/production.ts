@@ -13,7 +13,7 @@ import { recordedSandboxName } from "../agents/agent-sandbox-open.js";
 import type { AgentImage } from "../agents/coder-host/agent-image.js";
 import { agentRepositoryToken, repositoryCredentialOf } from "../agents/coder-host/checkout.js";
 import { workspaceEnvironmentOf } from "../agents/coder-host/runner-sessions.js";
-import { touchedAgentSandbox } from "../agents/sandbox-use.js";
+import { recordedSandboxUse } from "../agents/sandbox-use.js";
 import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
 import { relayReachedAgent } from "../agents/terminal/sandbox-reach.js";
 import type { HostedEnvironment } from "../environment.js";
@@ -72,7 +72,7 @@ export const relayDependencies: Effect.Effect<RelayDependencies, never, RelaySer
       touch: (sessionId) =>
         run(
           Effect.flatMap(recordedSandboxName(sessionId), (sandboxName) =>
-            sandboxName === undefined ? Effect.void : touchedAgentSandbox(sandboxName),
+            sandboxName === undefined ? Effect.void : recordedSandboxUse(sandboxName),
           ),
         ),
       claimRenewal: (conversationId, sandboxSessionId, now, renewedBefore) =>
