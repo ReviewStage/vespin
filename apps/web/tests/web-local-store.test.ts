@@ -10,7 +10,7 @@ import { nodeSqlitePrimitives } from "@repo/host/node";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type KeptAnswer, type KeptLoad, type QueuedEntry, syncedCollection } from "@repo/sync";
 import { createLiveQueryCollection } from "@tanstack/db";
-import { Effect, Exit, Fiber, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
@@ -144,12 +144,6 @@ const metaWritten = (on: Browser, name: string, record: { key: string; value: st
           transaction.onerror = () => reject(transaction.error);
         };
       }),
-  );
-
-const settled = (on: Browser, until: (names: readonly string[]) => boolean) =>
-  Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
-    Effect.andThen(databaseNames(on)),
-    Effect.repeat({ until, times: 100 }),
   );
 
 it.effect("deletes the account's store, its waiting writes and its drafts at a sign-out", () =>
@@ -298,13 +292,13 @@ it.effect(
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("web-kept-");
       const onDisk = diskIn(directory);
-      let opened = false;
+      const opened = yield* Deferred.make<void>();
 
       const disk: CollectionsDisk = {
         ...onDisk,
         open: (path) =>
           onDisk.open(path).then((database) => {
-            opened = true;
+            setImmediate(() => Deferred.doneUnsafe(opened, Effect.void));
 
             return database;
           }),
@@ -314,9 +308,7 @@ it.effect(
       const store = webLocalStore({ ...browser(), kept: new Set([KEPT_TURN.name]), disk });
       const saying = yield* Effect.forkChild(keptSaying(store, ACCOUNT, true));
 
-      yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
-        Effect.repeat({ until: () => opened, times: 100 }),
-      );
+      yield* Deferred.await(opened);
       yield* TestClock.adjust("10 seconds");
 
       assert.deepEqual(yield* Fiber.join(saying), [SAID.threadId]);
@@ -396,8 +388,27 @@ it.effect(
       const open = yield* tabOpened(on);
       yield* open.held.kept(chat, '{"messages":[]}', bound);
       yield* (yield* queuesOf(open)).outbox.added(RENAME);
-      yield* deleted(on, "vespin.local:user-dana");
-      yield* settled(on, (names) => names.length === 0);
+      const rows = "vespin.local:user-dana";
+      const beside = (yield* databaseNames(on)).filter((name) => name !== rows);
+      const gone = yield* Effect.forEach(beside, () => Deferred.make<void>());
+      const deleting = on.databases.deleteDatabase.bind(on.databases);
+
+      const watched = vi.spyOn(on.databases, "deleteDatabase").mockImplementation((name) => {
+        const request = deleting(name);
+        const at = beside.indexOf(name);
+        const done = gone[at];
+
+        if (done !== undefined) {
+          request.addEventListener("success", () => Deferred.doneUnsafe(done, Effect.void));
+        }
+
+        return request;
+      });
+
+      yield* deleted(on, rows);
+      yield* Effect.forEach(gone, Deferred.await).pipe(
+        Effect.ensuring(Effect.sync(() => watched.mockRestore())),
+      );
       assert.deepEqual(yield* databaseNames(on), []);
       yield* open.close;
 
