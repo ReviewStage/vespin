@@ -1,0 +1,264 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { it } from "@effect/vitest";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { registerDevice } from "@repo/database/models/device-store";
+import { parseKeyRing } from "@repo/database/models/provider-key-seal";
+import {
+  answerSandboxRequest,
+  claimSandboxRequest,
+  sandboxRequestsWaiting,
+} from "@repo/database/models/sandbox-request-store";
+import { sandboxRequest } from "@repo/database/schemas/device-agent";
+import { DEVICE_LAYOUT, getTestDB, openAccount } from "@repo/database/testing";
+import { DEVICE_ARCH, DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
+import {
+  SANDBOX_OUTCOME,
+  SANDBOX_REQUEST_KIND,
+  SANDBOX_VM_STATE,
+  type SandboxOutcome,
+} from "@repo/features/sandbox-request-wire";
+import { SANDBOX_PLACEMENT, sandboxRegistry } from "@repo/sandbox";
+import { memorySandbox } from "@repo/sandbox/testing";
+import { SANDBOX_PROVIDER } from "@repo/wire";
+import type { Provider } from "computesdk";
+import { eq } from "drizzle-orm";
+import { Duration, Effect, Fiber, Redacted, Result, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import { hostSandboxEntry } from "./host-provider.js";
+
+const KEYS = Redacted.make(`1:${randomBytes(32).toString("base64")}`);
+
+const RING = Result.getOrThrow(parseKeyRing(KEYS));
+
+const DIGEST = `sha256:${"ab".repeat(32)}`;
+
+const SECRET = "fixture-secret-7c41e9";
+
+const ENV_FOLDER = "/tmp/.sandbox-env";
+
+const DEVICE_POLL = Duration.millis(250);
+
+const WrittenSchema = Schema.Struct({
+  files: Schema.Array(Schema.Struct({ path: Schema.String, contents: Schema.String })),
+});
+
+const RunSchema = Schema.Struct({ command: Schema.Array(Schema.String) });
+
+interface Seen {
+  readonly kind: string;
+  readonly args: unknown;
+  readonly row: string;
+}
+
+const writtenOf = Schema.decodeUnknownSync(WrittenSchema);
+
+const runOf = Schema.decodeUnknownSync(RunSchema);
+
+const plainOf = (base64: string) => Buffer.from(base64, "base64").toString("utf8");
+
+const storedRow = (id: string) =>
+  Effect.map(
+    Database.use((db) =>
+      db
+        .select({ args: sandboxRequest.sealedArgs })
+        .from(sandboxRequest)
+        .where(eq(sandboxRequest.id, id)),
+    ),
+    (rows) => rows[0]?.args ?? "",
+  );
+
+async function leftBehind(
+  provider: Provider,
+  name: string,
+  paths: readonly string[],
+): Promise<readonly string[]> {
+  const sandbox = await provider.sandbox.getById(name);
+  const left: string[] = [];
+
+  for (const path of paths) {
+    if (sandbox === null || (await sandbox.filesystem.exists(path))) left.push(path);
+  }
+
+  return left;
+}
+
+async function answerFrom(
+  provider: Provider,
+  name: string,
+  kind: string,
+  args: unknown,
+): Promise<SandboxOutcome> {
+  if (kind === SANDBOX_REQUEST_KIND.CREATE) {
+    await provider.sandbox.create({ name });
+
+    return {
+      outcome: SANDBOX_OUTCOME.DONE,
+      answer: { kind: SANDBOX_REQUEST_KIND.CREATE, arch: DEVICE_ARCH.ARM64 },
+    };
+  }
+
+  const sandbox = await provider.sandbox.getById(name);
+
+  if (sandbox === null) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "no such VM" };
+
+  if (kind === SANDBOX_REQUEST_KIND.GET) {
+    return {
+      outcome: SANDBOX_OUTCOME.DONE,
+      answer: { kind: SANDBOX_REQUEST_KIND.GET, state: SANDBOX_VM_STATE.RUNNING },
+    };
+  }
+
+  if (kind === SANDBOX_REQUEST_KIND.WRITE_FILES) {
+    for (const file of writtenOf(args).files) {
+      await sandbox.filesystem.writeFile(file.path, plainOf(file.contents));
+    }
+
+    return { outcome: SANDBOX_OUTCOME.DONE, answer: { kind: SANDBOX_REQUEST_KIND.WRITE_FILES } };
+  }
+
+  if (kind === SANDBOX_REQUEST_KIND.RUN) {
+    const ran = await sandbox.runCommand(runOf(args).command.at(-1) ?? "");
+
+    return {
+      outcome: SANDBOX_OUTCOME.DONE,
+      answer: {
+        kind: SANDBOX_REQUEST_KIND.RUN,
+        exitCode: ran.exitCode,
+        stdout: ran.stdout,
+        stderr: ran.stderr,
+      },
+    };
+  }
+
+  return { outcome: SANDBOX_OUTCOME.UNSUPPORTED };
+}
+
+const deviceAnswered = (userId: string, deviceId: string, provider: Provider, seen: Seen[]) =>
+  Effect.gen(function* () {
+    for (const waiting of yield* sandboxRequestsWaiting(userId, deviceId)) {
+      const row = yield* storedRow(waiting.id);
+      const claimed = yield* claimSandboxRequest(RING, userId, deviceId, waiting.id);
+
+      if (claimed._tag === "None") continue;
+      seen.push({ kind: waiting.kind, args: claimed.value.args, row });
+
+      const outcome = yield* Effect.promise(() =>
+        answerFrom(provider, waiting.sandboxName, waiting.kind, claimed.value.args),
+      );
+
+      yield* answerSandboxRequest(RING, userId, deviceId, waiting.id, outcome);
+    }
+  });
+
+const answeredUntilDone = <A, E>(
+  asked: Effect.Effect<A, E>,
+  answering: Effect.Effect<void, unknown, DatabaseServices>,
+) =>
+  Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(asked);
+
+    while (fiber.pollUnsafe() === undefined) {
+      yield* answering;
+      yield* TestClock.adjust(DEVICE_POLL);
+    }
+
+    return yield* Fiber.join(fiber);
+  });
+
+const openHostDevice = Effect.gen(function* () {
+  const userId = yield* openAccount;
+  const deviceId = randomUUID();
+
+  yield* registerDevice(userId, {
+    id: deviceId,
+    name: "Studio",
+    ...DEVICE_LAYOUT,
+    capabilities: [DEVICE_CAPABILITY.RUNS_VMS],
+  });
+
+  return { userId, deviceId };
+});
+
+it.layer(getTestDB())("a host VM reached through its device's requests", (it) => {
+  it.effect(
+    "hands a command's secret env only in a sealed file body it removes, never in a command or a row",
+    () =>
+      Effect.gen(function* () {
+        const { userId, deviceId } = yield* openHostDevice;
+        const memory = memorySandbox();
+        const seen: Seen[] = [];
+        const context = yield* Effect.context<DatabaseServices>();
+        const answering = Effect.orDie(deviceAnswered(userId, deviceId, memory.provider, seen));
+
+        const registry = sandboxRegistry(
+          [hostSandboxEntry({ context, keys: KEYS, image: Effect.succeed(DIGEST) })],
+          { deploymentDefault: undefined, unextendedCap: Duration.hours(5) },
+        );
+
+        const service = yield* registry.open({
+          kind: SANDBOX_PLACEMENT.DEVICE,
+          provider: SANDBOX_PROVIDER.HOST,
+          userId,
+          deviceId,
+          arch: DEVICE_ARCH.ARM64,
+        });
+
+        const env = { TOKEN: SECRET };
+
+        const opened = yield* answeredUntilDone(
+          Effect.gen(function* () {
+            const made = yield* service.create({
+              label: `agent-sandbox-${randomUUID()}`,
+              from: { blank: true },
+              tags: {},
+              env: {},
+            });
+
+            yield* service.run(made, { command: "printenv", args: ["TOKEN"], env });
+            yield* service.start(made, { command: "sleep", args: ["1"], env, sudo: false });
+
+            return made;
+          }),
+          answering,
+        );
+
+        const written = seen
+          .filter((each) => each.kind === SANDBOX_REQUEST_KIND.WRITE_FILES)
+          .flatMap((each) => writtenOf(each.args).files);
+
+        const envHanded = written.filter((file) => plainOf(file.contents).includes(ENV_FOLDER));
+        assert.equal(envHanded.length, 2, "the run and the start each hand their env in a file");
+
+        for (const each of seen) {
+          assert.ok(!each.row.includes(SECRET), `a ${each.kind} row holds the secret`);
+
+          for (const file of written) {
+            assert.ok(!each.row.includes(file.contents), `a ${each.kind} row holds a file body`);
+          }
+
+          if (each.kind !== SANDBOX_REQUEST_KIND.WRITE_FILES) {
+            assert.ok(!JSON.stringify(each.args).includes(SECRET), `a ${each.kind} names it`);
+          }
+        }
+
+        assert.deepEqual(
+          memory.state.files.filter((each) => each.file.path.startsWith(ENV_FOLDER)),
+          [],
+          "an env file is left behind",
+        );
+
+        assert.deepEqual(
+          yield* Effect.promise(() =>
+            leftBehind(
+              memory.provider,
+              opened.name,
+              written.map((file) => file.path),
+            ),
+          ),
+          [],
+          "an upload script is left behind",
+        );
+      }),
+  );
+});

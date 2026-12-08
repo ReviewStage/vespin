@@ -596,10 +596,13 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
   };
 
   const uploadOf = (record: MemorySandboxRecord, command: string) => {
-    const path = UPLOAD_RUN.exec(command)?.[1];
-    const script = path === undefined ? undefined : filesOf(record).get(wordOf(path));
+    const word = UPLOAD_RUN.exec(command)?.[1];
+    const path = word === undefined ? undefined : wordOf(word);
+    const script = path === undefined ? undefined : filesOf(record).get(path);
 
-    return script?.startsWith(UPLOAD_SCRIPT_START) === true ? script : undefined;
+    return path !== undefined && script?.startsWith(UPLOAD_SCRIPT_START) === true
+      ? { path, script }
+      : undefined;
   };
 
   const uploaded = (record: MemorySandboxRecord, script: string) => {
@@ -663,8 +666,9 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
 
     if (upload !== undefined) {
       refused(MEMORY_CALL.WRITE, record.name);
+      filesOf(record).delete(upload.path);
 
-      return uploaded(record, upload);
+      return uploaded(record, upload.script);
     }
 
     return ran(record, command, options);

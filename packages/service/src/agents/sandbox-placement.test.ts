@@ -2,12 +2,19 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { registerDevice } from "@repo/database/models/device-store";
 import { setWorkspaceSandboxProvider } from "@repo/database/models/workspace-sandbox-provider-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
 import { workspaceSandboxProvider } from "@repo/database/schemas/workspace-sandbox-provider";
-import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import {
+  DEVICE_LAYOUT,
+  getTestDB,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { SANDBOX_PLACEMENT, SandboxRegistry, sandboxRegistry } from "@repo/sandbox";
 import { memorySandbox, memorySandboxEntry } from "@repo/sandbox/testing";
@@ -51,8 +58,24 @@ const openPlacedWorkspace = Effect.gen(function* () {
   const userId = yield* openAccount;
   const workspace = yield* openWorkspace(userId);
 
-  return { workspace, agent: () => openAgentOnOwnTask(userId, workspace) };
+  return { userId, workspace, agent: () => openAgentOnOwnTask(userId, workspace) };
 });
+
+const openDevice = (userId: string) =>
+  Effect.gen(function* () {
+    const deviceId = randomUUID();
+    yield* registerDevice(userId, { id: deviceId, name: "Studio", ...DEVICE_LAYOUT });
+
+    return deviceId;
+  });
+
+const onDevice = (agentId: string, deviceId: string, provider: SandboxProviderKey | null) =>
+  Database.use((db) =>
+    db
+      .update(agentTable)
+      .set({ machine: AGENT_MACHINE.DEVICE, deviceId, sandboxProvider: provider })
+      .where(eq(agentTable.id, agentId)),
+  );
 
 it.layer(getTestDB())("an agent's sandbox placement", (it) => {
   it.effect("keeps the provider it was placed on when its workspace's default changes", () =>
@@ -164,5 +187,30 @@ it.layer(getTestDB())("an agent's sandbox placement", (it) => {
           [true, true],
         );
       }),
+  );
+
+  it.effect("places a host agent on its own device's VMs, never on another account's", () =>
+    Effect.gen(function* () {
+      const { userId, agent } = yield* openPlacedWorkspace;
+      const stranger = yield* openPlacedWorkspace;
+      const own = yield* openDevice(userId);
+      const theirs = yield* openDevice(stranger.userId);
+      const placed = yield* agent();
+      const strayed = yield* agent();
+      yield* onDevice(placed, own, SANDBOX_PROVIDER.HOST);
+      yield* onDevice(strayed, theirs, SANDBOX_PROVIDER.HOST);
+
+      assert.deepEqual(yield* placedUnder(DEFAULT_VERCEL, placed), {
+        kind: SANDBOX_PLACEMENT.DEVICE,
+        provider: SANDBOX_PROVIDER.HOST,
+        userId,
+        deviceId: own,
+        arch: DEVICE_LAYOUT.arch,
+      });
+      assert.equal(
+        (yield* Effect.flip(placedUnder(DEFAULT_VERCEL, strayed)))._tag,
+        "SandboxUnavailable",
+      );
+    }),
   );
 });
