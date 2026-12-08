@@ -96,12 +96,12 @@ const page = (
   drawn: boolean,
   standing: HeldStanding = NEVER,
   rows = 0,
-  failed = false,
+  missing = false,
 ): PersonDrawn => ({
   userId,
   shown: true,
   drawn,
-  failed,
+  missing,
   standing,
   kept: false,
   rows,
@@ -122,6 +122,11 @@ test.each([
     first: "the kept list while it is still laid",
     steps: [page(DANA, false), { ...page(DANA, true, NEVER, 4), kept: true }],
     attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.SKELETON },
+  },
+  {
+    first: "rows in memory, and is shown again",
+    steps: [page(DANA, true, LIVE, 4), { ...page(DANA, true, LIVE, 4), shown: false }],
+    attributes: { source: SURFACE_SOURCE.LOCAL, placeholder: SURFACE_PLACEHOLDER.NONE },
   },
   {
     first: "the service's answer",
@@ -147,13 +152,17 @@ test.each([
     when: "its list fails before it draws",
     steps: [
       page(DANA, false),
-      page(DANA, false, HELD_STANDING.NEVER_FAILED, 0, true),
+      page(DANA, false, HELD_STANDING.NEVER_FAILED),
       page(DANA, true, LIVE, 3),
     ],
   },
   {
     when: "its list fails as its rows draw",
-    steps: [page(DANA, false), page(DANA, true, HELD_STANDING.NEVER_FAILED, 3, true)],
+    steps: [page(DANA, false), page(DANA, true, HELD_STANDING.NEVER_FAILED, 3)],
+  },
+  {
+    when: "its person cannot be read",
+    steps: [page(DANA, false), page(DANA, false, LIVE, 0, true), page(DANA, true, LIVE, 3)],
   },
   {
     when: "it is never on screen",

@@ -945,7 +945,7 @@ function PersonColumn({
     userId,
     shown: tasks.shown,
     drawn: !unnamed && (tasks.listRead || !personPageEmpty(page)),
-    failed: tasks.listFailed || notFound,
+    missing: notFound || (refused && unnamed),
     standing: tasks.listStanding,
     kept: tasks.listKept,
     rows: personRows(page),

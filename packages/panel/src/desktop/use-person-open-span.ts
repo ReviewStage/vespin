@@ -17,7 +17,7 @@ export interface PersonDrawn {
   readonly userId: string;
   readonly shown: boolean;
   readonly drawn: boolean;
-  readonly failed: boolean;
+  readonly missing: boolean;
   readonly standing: HeldStanding;
   readonly kept: boolean;
   readonly rows: number;
@@ -30,15 +30,18 @@ function drawnFrom(standing: HeldStanding, kept: boolean) {
 }
 
 export function usePersonOpenSpan(person: PersonDrawn): void {
-  const { userId, shown, drawn, failed, standing, kept, rows } = person;
+  const { userId, shown, drawn, missing, standing, kept, rows } = person;
+  const failed = missing || standing === HELD_STANDING.NEVER_FAILED;
   const applied = useQuery({ ...appStateQuery, select: SELECT_TASKS_APPLIED }).data === true;
   const opening = useRef<SurfaceOpening | undefined>(undefined);
+  const settledFor = useRef<string | undefined>(undefined);
   const drawnNow = useRef({ drawn, applied });
   drawnNow.current = { drawn, applied };
 
   useEffect(() => {
-    if (!shown) return;
+    if (!shown || settledFor.current === userId) return;
     const now = drawnNow.current;
+    settledFor.current = userId;
 
     opening.current = beginSurfaceOpen(
       {
