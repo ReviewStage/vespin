@@ -1734,6 +1734,10 @@ function composed(
     });
   });
 
+  const chatSentOnce = queues.inTurn(({ agentId, ...request }: AgentChatSendParams) =>
+    asked(client.chatSend(agentId, request)),
+  );
+
   const chatReacted = queues.inTurn(
     ({ agentId, messageId, kind, reacted }: ManagerChatReactParams) =>
       asked(client.chatReact(agentId, messageId, { kind, reacted })),
@@ -1751,6 +1755,7 @@ function composed(
     pool: dependencies.pool,
     on: () => dependencies.messagesOn?.() === true,
     send: declaredWrite(dependencies.pool, chatSent),
+    sendOnce: declaredWrite(dependencies.pool, chatSentOnce),
     sender: () => dependencies.reader?.(),
     now: kernel.now,
   });
@@ -2604,6 +2609,7 @@ function composed(
       anyWrite(renamed),
       anyWrite(pinned),
       ...(keptLean() ? leanWrites : wholeWrites).queueable,
+      ...messageWritten.queueable,
       threadStarts.queueable,
     ],
   };

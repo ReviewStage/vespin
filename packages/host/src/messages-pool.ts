@@ -20,7 +20,7 @@ import {
   rowOf,
 } from "@repo/sync";
 import { and, createLiveQueryCollection, eq, isNull, not, type Ref } from "@tanstack/db";
-import { Deferred, Effect, Option, Queue, Schema, Scope, Semaphore } from "effect";
+import { Deferred, Effect, Option, Predicate, Queue, Schema, Scope, Semaphore } from "effect";
 import {
   type FirstRead,
   firstRead,
@@ -77,8 +77,28 @@ export type PooledMessage = MessageRow & {
 
 export const UNSEQUENCED = Number.MAX_SAFE_INTEGER;
 
-export const MESSAGE: RowKind<PooledMessage, FieldChange<PooledMessage>> = {
-  ...fieldKind<PooledMessage>((message) => message.id),
+interface SentChange {
+  readonly sent: PooledMessage;
+}
+
+export type MessageChange = FieldChange<PooledMessage> | SentChange;
+
+const MESSAGE_FIELDS = fieldKind<PooledMessage>((message) => message.id);
+
+function sentOver(sent: PooledMessage, row: PooledMessage | undefined) {
+  if (row === undefined) return sent;
+
+  return row.refused === undefined && sent.refused === undefined
+    ? undefined
+    : { ...row, refused: sent.refused };
+}
+
+export const MESSAGE: RowKind<PooledMessage, MessageChange> = {
+  key: MESSAGE_FIELDS.key,
+  drawn: (change, row) =>
+    Predicate.isFunction(change) || "made" in change
+      ? MESSAGE_FIELDS.drawn(change, row)
+      : sentOver(change.sent, row),
   stored: SWITCHED_STORED.MESSAGE,
   indexed: [
     { field: (message) => message.agentId, after: ["topLevel", "seq"] },
