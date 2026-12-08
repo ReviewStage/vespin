@@ -1862,9 +1862,8 @@ function written<Row extends object, Change, Input, Answer>(
       );
     });
 
-    yield* keep;
-
     if (stood !== undefined) interrupted.undo = Effect.andThen(undrawn, unkeep);
+    yield* keep;
 
     const turnsOn = [
       { keys, lastWrites: rows.lastWrites },
@@ -1917,6 +1916,8 @@ function written<Row extends object, Change, Input, Answer>(
         ),
       ),
     );
+
+    if (stood !== undefined) interrupted.undo = Effect.andThen(drop, unkeep);
 
     const joinable = { now: false, letGo: false, sent: restored !== undefined };
 

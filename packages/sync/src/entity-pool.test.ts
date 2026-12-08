@@ -402,19 +402,28 @@ const OUTBOX_UNHEARD = {
   replaced: () => Effect.void,
 };
 
-it.effect("a write drawn before the store stood and then let go leaves nothing drawn", () =>
-  Effect.gen(function* () {
-    const { pool, rename, list } = yield* renamedOver({
-      outbox: { ...OUTBOX_UNHEARD, added: () => Effect.never },
-      stood: Effect.void,
-    });
+it.effect(
+  "a write drawn before the store stood and let go while it is kept leaves nothing drawn or kept",
+  () =>
+    Effect.gen(function* () {
+      const removed: string[] = [];
 
-    const renamed = yield* Effect.forkChild(pool.write(rename, "Invitations"));
-    yield* settled;
-    yield* Fiber.interrupt(renamed);
+      const { pool, rename, list } = yield* renamedOver({
+        outbox: {
+          ...OUTBOX_UNHEARD,
+          added: () => Effect.never,
+          removed: (entry) => Effect.sync(() => void removed.push(entry.key)),
+        },
+        stood: Effect.void,
+      });
 
-    assert.deepEqual(list.rows.rows(), [{ id: "1", name: "Triage", runs: 0 }]);
-  }).pipe(Effect.scoped),
+      const renamed = yield* Effect.forkChild(pool.write(rename, "Invitations"));
+      yield* settled;
+      yield* Fiber.interrupt(renamed);
+
+      assert.deepEqual(list.rows.rows(), [{ id: "1", name: "Triage", runs: 0 }]);
+      assert.deepEqual(removed, ["key-new"]);
+    }).pipe(Effect.scoped),
 );
 
 it.effect(

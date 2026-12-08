@@ -1135,41 +1135,46 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       capabilitiesOpened += 1;
       const opening = capabilitiesOpened;
 
-      if (account.signedIn()) {
-        yield* settings.reconcileAccountPreferences();
-        yield* account.refreshAccess;
-        yield* passed(GATE_STEP.ACCESS);
-        const opened = yield* openLocal(session, stand);
-        yield* poolRows.open;
-        yield* poolThreads.open;
-        yield* poolTurns.open;
+      yield* Effect.ensuring(
+        Effect.gen(function* () {
+          if (account.signedIn()) {
+            yield* settings.reconcileAccountPreferences();
+            yield* account.refreshAccess;
+            yield* passed(GATE_STEP.ACCESS);
+            const opened = yield* openLocal(session, stand);
+            yield* poolRows.open;
+            yield* poolThreads.open;
+            yield* poolTurns.open;
 
-        if (opened && opening === capabilitiesOpened) publishSyncApplied(switches.applied());
-        yield* passed(GATE_STEP.LOCAL);
+            if (opened && opening === capabilitiesOpened) publishSyncApplied(switches.applied());
+            yield* passed(GATE_STEP.LOCAL);
 
-        if (inboxKeeping === INBOX_KEEPING.LEAN) {
-          yield* agents.openInbox;
+            if (inboxKeeping === INBOX_KEEPING.LEAN) {
+              yield* agents.openInbox;
 
-          if (BADGE_DRAWN_ON.has(identity.platform)) yield* holdAttention;
-        }
+              if (BADGE_DRAWN_ON.has(identity.platform)) yield* holdAttention;
+            }
 
-        yield* workspaces.laid;
-        yield* accountAsks.laid;
-        yield* automations.open;
-        yield* passed(GATE_STEP.LAID);
-        yield* tasks.open;
-        yield* passed(GATE_STEP.TASKS);
-        yield* workspaces.open;
-        yield* passed(GATE_STEP.WORKSPACES);
-        yield* agents.open;
-        yield* passed(GATE_STEP.AGENTS);
-        yield* accountAsks.open;
-        yield* integrations.open;
-        yield* installedSkills.open;
-        yield* passed(GATE_STEP.OPEN);
-      }
+            yield* workspaces.laid;
+            yield* accountAsks.laid;
+            yield* automations.open;
+            yield* passed(GATE_STEP.LAID);
+            yield* tasks.open;
+            yield* passed(GATE_STEP.TASKS);
+            yield* workspaces.open;
+            yield* passed(GATE_STEP.WORKSPACES);
+            yield* agents.open;
+            yield* passed(GATE_STEP.AGENTS);
+            yield* accountAsks.open;
+            yield* integrations.open;
+            yield* installedSkills.open;
+            yield* passed(GATE_STEP.OPEN);
+          }
 
-      yield* settings.emitSettings();
+          yield* settings.emitSettings();
+        }),
+        stand,
+      );
     });
 
     const closeCapabilities = Effect.gen(function* () {
