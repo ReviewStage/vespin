@@ -41,7 +41,7 @@ const SANDBOX_PROVIDERS = {
 
 export type SandboxProviderKey = keyof typeof SANDBOX_PROVIDERS;
 
-export const ACTIVE_SANDBOX_PROVIDER: SandboxProviderKey = "vercel";
+export const ACTIVE_SANDBOX_PROVIDER: SandboxProviderKey = "sail";
 
 export const ACTIVE_SANDBOX_VCPUS: number = SANDBOX_PROVIDERS[ACTIVE_SANDBOX_PROVIDER].vcpus;
 
