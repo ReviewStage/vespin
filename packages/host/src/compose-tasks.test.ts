@@ -115,7 +115,7 @@ const SYNCED_PLATFORM = Layer.mergeAll(
   ).pipe(Layer.provide(nodeSqliteDriverLayer)),
 );
 
-const WHOLE_KIND_READ = /^SELECT key, value, metadata, row_version FROM "[^"]+"\s*$/;
+const ROW_READ = /^SELECT key, value, metadata, row_version FROM "[^"]+"/;
 
 interface RestoreGate {
   readonly arrive: () => void;
@@ -132,8 +132,8 @@ const heldRestores = (primitives: SqlitePrimitives): SqlitePrimitives => ({
 
     const restoring =
       gate !== undefined &&
-      (WHOLE_KIND_READ.test(sql.trim()) ||
-        params.some((param) => String(param).includes(gate.key)));
+      ROW_READ.test(sql.trim()) &&
+      params.some((param) => String(param).includes(gate.key));
 
     if (gate !== undefined && restoring) {
       gate.arrive();
