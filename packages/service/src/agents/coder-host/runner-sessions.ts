@@ -161,6 +161,7 @@ import {
 } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
 import { runsInSandbox, runsOnHostVm, takesWorkspaceSetup } from "../machine/in-sandbox.js";
+import { LAUNCH_STEP, launchStepTimed } from "../machine/launch-steps.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { recordedSandboxStopped, touchAgentSandbox } from "../sandbox-use.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
@@ -877,7 +878,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
     };
 
     const writeInstalledSkills = (place: MachinePlace, files: readonly SandboxFile[]) =>
-      (files.length === 0 ? Effect.void : machine.writeFiles(place, files)).pipe(
+      (files.length === 0
+        ? Effect.void
+        : machine.writeFiles(place, files).pipe(launchStepTimed(LAUNCH_STEP.SKILLS_UPLOAD))
+      ).pipe(
         Effect.catch((failure) =>
           Effect.logWarning(
             `The installed skills of a ${HARNESS_SPEC[harness.harness].name} agent were not written: ${keptFailureWords(failureWords(failure))}`,
@@ -1085,8 +1089,12 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             layout.linesRead ? clearRunnerLines(userId, agent.id) : Effect.void,
             made.homeFiles.length === 0
               ? Effect.void
-              : machine.writeHomeFiles(place.running, made.homeFiles),
-            machine.writeGitHubCredential(place.running, made.github),
+              : machine
+                  .writeHomeFiles(place.running, made.homeFiles)
+                  .pipe(launchStepTimed(LAUNCH_STEP.HOME_FILES)),
+            machine
+              .writeGitHubCredential(place.running, made.github)
+              .pipe(launchStepTimed(LAUNCH_STEP.GITHUB_TOKEN)),
           ],
           { concurrency: "unbounded", discard: true },
         ).pipe(Effect.withSpan("web/runnerLaunchReady"));
