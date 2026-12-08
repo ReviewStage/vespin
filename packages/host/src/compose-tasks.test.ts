@@ -1588,7 +1588,13 @@ it.effect(
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
       const history = polledLive<"revisions", HistoryRefusal>(["revisions"]);
       service.historyLives[INVITES] = history;
-      const pool = yield* entityPool({ mintKey: () => "restore-key", replayRefused: Effect.void });
+
+      const pool = yield* entityPool({
+        mintKey: () => "restore-key",
+        replayedForMs: Number.POSITIVE_INFINITY,
+        replayRefused: Effect.void,
+      });
+
       const harness = yield* subject(service, { held: memoryKept(), pool });
       yield* harness.call("TASKS_REFRESH", undefined);
       yield* harness.listed();
