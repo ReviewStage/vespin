@@ -1,6 +1,8 @@
+import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import type { ReactNode } from "react";
 import { cn } from "../../cn.js";
 import { ShadcnSpinner } from "../../shadcn/spinner.js";
+import { usePlaceholderDrawn } from "../placeholder-scope/placeholder-scope.js";
 import { useSettled } from "./settle-wait.js";
 
 export const SPINNER_SIZE = {
@@ -47,10 +49,12 @@ export function Spinner({
   delay?: boolean;
 }): React.JSX.Element {
   const settled = useSettled(delay);
+  const drawn = !delay || settled;
+  usePlaceholderDrawn(SURFACE_PLACEHOLDER.SPINNER, drawn);
 
   return (
     <span className={SPINNER_BOX} data-size={size} data-ink={ink} role="status">
-      {delay && !settled ? null : <SpinnerRing />}
+      {drawn ? <SpinnerRing /> : null}
       <span className="ui-visually-hidden">{label}</span>
     </span>
   );

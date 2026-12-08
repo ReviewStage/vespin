@@ -29,6 +29,7 @@ import {
   pageZoomWords,
 } from "@repo/features/page-zoom";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { CodeLines, TasksPageSourceAnswer } from "@repo/features/tasks-view";
 import { readingWords } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
@@ -43,6 +44,7 @@ import {
   Fill,
   IconButton,
   PaneBar,
+  PlaceholderScope,
   RESIZE_EDGE_SIDE,
   ResizeEdge,
   SidePanelIcon,
@@ -69,6 +71,7 @@ import { pageTab } from "@repo/ui/tab-strip-model";
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Equal, Option, Schema } from "effect";
 import {
+  type ComponentProps,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -127,6 +130,8 @@ import { pageSourceQueryOptions, pageSourcesKey } from "./repository-reads.js";
 import { opensAsLink, useOpenLink } from "./use-open-link.js";
 import { useViewSettingsSheet, VIEW_SETTINGS_SCOPE, ViewSettingsButton } from "./view-settings.js";
 import { WholeFile, type WholeFileNote, WholeFileSkeleton } from "./whole-file.js";
+
+const PAGE_SURFACES = [SURFACE_KIND.PAGE, SURFACE_KIND.COMMENTS] as const;
 
 export const PAGE_SANDBOX = "allow-scripts";
 
@@ -734,7 +739,15 @@ function threadMarks(
   );
 }
 
-export function PagePane({
+export function PagePane(props: ComponentProps<typeof PagePaneBody>): React.JSX.Element {
+  return (
+    <PlaceholderScope surfaces={PAGE_SURFACES}>
+      <PagePaneBody {...props} />
+    </PlaceholderScope>
+  );
+}
+
+function PagePaneBody({
   place,
   page,
   findActive,

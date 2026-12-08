@@ -21,6 +21,7 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import { type PageLine, type PagePlace, pagePlaceId } from "@repo/features/page-wire";
 import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { cardTitle } from "@repo/features/plain-words";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskPullRequestLine, TaskSummary } from "@repo/features/task-wire";
 import type { TaskNames } from "@repo/features/tasks-model";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
@@ -50,6 +51,7 @@ import {
   type MenuRow,
   MenuRowList,
   ONE_LINE_END,
+  PlaceholderScope,
   POPOVER_ALIGN,
   POPOVER_BOUNDS,
   RESIZE_EDGE_SIDE,
@@ -255,6 +257,8 @@ import { LOOK_STRIP, useStripLooks } from "./switcher-looks.js";
 import { type CardSubject, tabCard } from "./tab-card.js";
 import { TabStrip } from "./tab-strip.js";
 import { type TranscriptCopier, useTranscriptCopier } from "./transcript-copier.js";
+
+const UNLISTED_PAGE_SURFACES = [SURFACE_KIND.PAGE] as const;
 
 interface StripActivity {
   readonly slot: HTMLElement | null;
@@ -2009,7 +2013,11 @@ function UnlistedPageTab({
     if (gone) goneNow();
   }, [gone, goneNow]);
 
-  return <SpinnerRegion delay label={readingWords("the page")} />;
+  return (
+    <PlaceholderScope surfaces={UNLISTED_PAGE_SURFACES}>
+      <SpinnerRegion delay label={readingWords("the page")} />
+    </PlaceholderScope>
+  );
 }
 
 function TabContent({

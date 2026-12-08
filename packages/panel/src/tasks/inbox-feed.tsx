@@ -126,6 +126,7 @@ import {
   NEW_ITEMS_TOWARD,
   NewItemsPill,
   NewMessagesRule,
+  PlaceholderScope,
   QuietWords,
   SCROLL_ANCHOR,
   SKELETON_KIND,
@@ -267,6 +268,8 @@ import {
 } from "./use-task-inbox.js";
 import type { TasksControl } from "./use-tasks-tab.js";
 import { type ThreadOlder, useThreadOlder } from "./use-thread-older.js";
+
+const INBOX_FEED_SURFACES = [SURFACE_KIND.THREADS, SURFACE_KIND.INBOX] as const;
 
 const FEED_WORDS = {
   ...INBOX_FEED_WORDS,
@@ -2813,13 +2816,15 @@ export function InboxFeed(props: InboxFeedProps): React.JSX.Element {
   useInboxFeedAsked(props.managerId === undefined && props.shown ? bringUpToDate : undefined);
 
   return (
-    <Fragment key={props.tasks.me}>
-      <Fragment key={holderId}>
-        <Fragment key={openings}>
-          <InboxOpening {...props} layings={layings} session={session} onLayAfresh={layAfresh} />
+    <PlaceholderScope surfaces={INBOX_FEED_SURFACES}>
+      <Fragment key={props.tasks.me}>
+        <Fragment key={holderId}>
+          <Fragment key={openings}>
+            <InboxOpening {...props} layings={layings} session={session} onLayAfresh={layAfresh} />
+          </Fragment>
         </Fragment>
       </Fragment>
-    </Fragment>
+    </PlaceholderScope>
   );
 }
 

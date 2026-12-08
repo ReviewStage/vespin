@@ -37,12 +37,13 @@ type SurfaceSource = (typeof SURFACE_SOURCE)[keyof typeof SURFACE_SOURCE];
 
 export const SURFACE_PLACEHOLDER = {
   NONE: "none",
-  BLANK: "blank",
   SKELETON: "skeleton",
   SPINNER: "spinner",
 } as const;
 
 export type SurfacePlaceholder = (typeof SURFACE_PLACEHOLDER)[keyof typeof SURFACE_PLACEHOLDER];
+
+export type DrawnPlaceholder = Exclude<SurfacePlaceholder, typeof SURFACE_PLACEHOLDER.NONE>;
 
 export const SURFACE_PLATFORM = {
   DESKTOP: "desktop",
@@ -69,7 +70,6 @@ export interface SurfaceOpenStart {
   readonly kind: SurfaceKind;
   readonly heldSome: boolean;
   readonly heldNewest: boolean;
-  readonly placeholder: SurfacePlaceholder;
   readonly visited: boolean;
   readonly switched: boolean;
 }
@@ -90,7 +90,14 @@ export interface SurfaceOpenDrawn {
   readonly rows: number;
   readonly cold: boolean;
   readonly platform: SurfacePlatform;
+  readonly placeholder: SurfacePlaceholder;
 }
+
+export interface PlaceholderMarks {
+  readonly drawnAt: Record<DrawnPlaceholder, number>;
+}
+
+const marksByKind = new Map<SurfaceKind, PlaceholderMarks>();
 
 function surfaceSource(start: Pick<SurfaceOpenStart, "heldSome" | "heldNewest">) {
   if (start.heldNewest) return SURFACE_SOURCE.LOCAL;
@@ -110,7 +117,7 @@ export function surfaceOpenAttributes(
     [SURFACE_OPEN_ATTRIBUTE.COLD]: drawn.cold,
     [SURFACE_OPEN_ATTRIBUTE.SWITCH]: start.switched,
     [SURFACE_OPEN_ATTRIBUTE.PLATFORM]: drawn.platform,
-    [SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER]: start.placeholder,
+    [SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER]: drawn.placeholder,
     [SURFACE_OPEN_ATTRIBUTE.VISITED]: start.visited,
   };
 }
@@ -137,4 +144,35 @@ export function visitedOpens(): (kind: SurfaceKind, subject: string) => boolean 
 
     return before;
   };
+}
+
+export function surfacePlaceholderMarks(kind: SurfaceKind): PlaceholderMarks {
+  const standing = marksByKind.get(kind);
+
+  if (standing !== undefined) return standing;
+
+  const marks: PlaceholderMarks = {
+    drawnAt: {
+      [SURFACE_PLACEHOLDER.SKELETON]: Number.NEGATIVE_INFINITY,
+      [SURFACE_PLACEHOLDER.SPINNER]: Number.NEGATIVE_INFINITY,
+    },
+  };
+
+  marksByKind.set(kind, marks);
+
+  return marks;
+}
+
+export function markPlaceholderDrawn(marks: PlaceholderMarks, drawn: DrawnPlaceholder): void {
+  marks.drawnAt[drawn] = performance.now();
+}
+
+export function placeholderDrawnSince(kind: SurfaceKind, startedAt: number): SurfacePlaceholder {
+  const { drawnAt } = surfacePlaceholderMarks(kind);
+
+  if (drawnAt[SURFACE_PLACEHOLDER.SKELETON] >= startedAt) return SURFACE_PLACEHOLDER.SKELETON;
+
+  return drawnAt[SURFACE_PLACEHOLDER.SPINNER] >= startedAt
+    ? SURFACE_PLACEHOLDER.SPINNER
+    : SURFACE_PLACEHOLDER.NONE;
 }

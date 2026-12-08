@@ -63,7 +63,7 @@ import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
 import { RUN_ACTION_WORDS, runActionMenuLabel } from "@repo/features/run-actions-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { MESSAGE_SUGGESTION_REFUSAL, sentOf } from "@repo/features/suggestion-model";
-import { SURFACE_FAMILY, SURFACE_KIND, SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
+import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS, VERB } from "@repo/features/words";
@@ -105,6 +105,7 @@ import {
   NO_GROUND,
   NO_TOGGLES,
   openCuts,
+  PlaceholderScope,
   rowsNear,
   Screen,
   SettingsForm,
@@ -254,6 +255,8 @@ import { useAgentTalk, useStandingCallCard } from "../voice-call.js";
 import { AgentInboxList } from "./inbox-screens.js";
 import { ManagerOverviewPage } from "./manager-screens.js";
 import { openedVersion, PageScreen } from "./page-screens.js";
+
+const TRANSCRIPT_SURFACES = [SURFACE_KIND.TRANSCRIPT] as const;
 
 const MEDIA_REACH = 5;
 
@@ -779,12 +782,14 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
   if (views?.view === MANAGER_VIEW.OVERVIEW) return <ManagerOverviewPage id={id} views={views} />;
 
   return (
-    <AgentConversation
-      id={id}
-      {...opening}
-      message={switched ? undefined : message}
-      views={views}
-    />
+    <PlaceholderScope surfaces={TRANSCRIPT_SURFACES}>
+      <AgentConversation
+        id={id}
+        {...opening}
+        message={switched ? undefined : message}
+        views={views}
+      />
+    </PlaceholderScope>
   );
 }
 
@@ -880,8 +885,6 @@ const AgentConversation = memo(function AgentConversation({
     {
       heldSome: (transcript?.messages.length ?? 0) > 0 || (transcript?.pages ?? 0) > 0,
       heldNewest: transcript?.word?.caughtUp === true,
-      placeholder:
-        transcript?.messages === undefined ? SURFACE_PLACEHOLDER.SPINNER : SURFACE_PLACEHOLDER.NONE,
     },
     timesTranscript ? TRANSCRIPT_OPEN : undefined,
     timesTranscript

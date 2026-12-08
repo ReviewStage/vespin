@@ -25,7 +25,7 @@ import {
 } from "@repo/features/agent-wire";
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
 import { OLDER_READ, olderAskedHere, olderAskHeldOff } from "@repo/features/older-reads";
-import { SURFACE_FAMILY, SURFACE_PLACEHOLDER, type SurfaceKind } from "@repo/features/surface-open";
+import { SURFACE_FAMILY, type SurfaceKind } from "@repo/features/surface-open";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -375,7 +375,6 @@ export function useAgentTranscript(input: {
                   switched: fromDevice,
                   heldSome: drawn.some,
                   heldNewest: drawn.newest,
-                  placeholder: drawn.some ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.BLANK,
                 },
                 agentId,
               ),

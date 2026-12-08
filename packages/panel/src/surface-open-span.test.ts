@@ -4,10 +4,14 @@ import assert from "node:assert/strict";
 import {
   SURFACE_FAMILY,
   SURFACE_KIND,
+  SURFACE_OPEN_ATTRIBUTE,
   SURFACE_PLACEHOLDER,
   SURFACE_PLATFORM,
 } from "@repo/features/surface-open";
-import { afterEach, test, vi } from "vitest";
+import { PlaceholderScope, Skeleton, Spinner } from "@repo/ui";
+import { act, createElement, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, test, vi } from "vitest";
 import type { PanelSpan } from "./panel-spans.js";
 import {
   beginSurfaceOpen,
@@ -16,11 +20,39 @@ import {
   noteSurfaceNavigation,
 } from "./surface-open-span.js";
 
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
 const PRESSED_AT = 1_000_000;
+
+const DRAWN = {
+  SKELETON: "skeleton",
+  SPINNER: "spinner",
+} as const;
+
+type Drawn = (typeof DRAWN)[keyof typeof DRAWN];
+
+const WHEN = {
+  BEFORE_THE_OPEN: "before",
+  DURING_THE_OPEN: "during",
+} as const;
+
+type When = (typeof WHEN)[keyof typeof WHEN];
 
 let uninstall: (() => void) | undefined;
 
+let root: Root | undefined;
+
+let clock = PRESSED_AT;
+
+beforeAll(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+});
+
 afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
   vi.useRealTimers();
   uninstall?.();
   uninstall = undefined;
@@ -36,11 +68,88 @@ function opened(kind: typeof SURFACE_KIND.TASK | typeof SURFACE_KIND.COMMENTS) {
       switched: true,
       heldSome: true,
       heldNewest: true,
-      placeholder: SURFACE_PLACEHOLDER.NONE,
     },
     "task-a",
   );
 }
+
+function placeholderOf(drawn: Drawn): ReactNode {
+  return drawn === DRAWN.SKELETON
+    ? createElement(Skeleton)
+    : createElement(Spinner, { label: "Reading", delay: false });
+}
+
+function drawScoped(surface: typeof SURFACE_KIND.TASK | typeof SURFACE_KIND.SIDEBAR, drawn: Drawn) {
+  const host = window.document.createElement("div");
+  window.document.body.append(host);
+  root = createRoot(host);
+  act(() =>
+    root?.render(
+      createElement(PlaceholderScope, { surfaces: [surface], children: placeholderOf(drawn) }),
+    ),
+  );
+}
+
+test.each([
+  {
+    name: "a skeleton the task's own scope draws after the press reads as a skeleton",
+    surface: SURFACE_KIND.TASK,
+    drawn: DRAWN.SKELETON,
+    when: WHEN.DURING_THE_OPEN,
+    placeholder: SURFACE_PLACEHOLDER.SKELETON,
+  },
+  {
+    name: "a spinner the task's own scope draws after the press reads as a spinner",
+    surface: SURFACE_KIND.TASK,
+    drawn: DRAWN.SPINNER,
+    when: WHEN.DURING_THE_OPEN,
+    placeholder: SURFACE_PLACEHOLDER.SPINNER,
+  },
+  {
+    name: "a skeleton another surface draws during the open reads as none",
+    surface: SURFACE_KIND.SIDEBAR,
+    drawn: DRAWN.SKELETON,
+    when: WHEN.DURING_THE_OPEN,
+    placeholder: SURFACE_PLACEHOLDER.NONE,
+  },
+  {
+    name: "a skeleton the task's scope drew before the press reads as none",
+    surface: SURFACE_KIND.TASK,
+    drawn: DRAWN.SKELETON,
+    when: WHEN.BEFORE_THE_OPEN,
+    placeholder: SURFACE_PLACEHOLDER.NONE,
+  },
+] as const satisfies readonly {
+  name: string;
+  surface: typeof SURFACE_KIND.TASK | typeof SURFACE_KIND.SIDEBAR;
+  drawn: Drawn;
+  when: When;
+  placeholder: string;
+}[])("$name", ({ surface, drawn, when, placeholder }) => {
+  const spans: PanelSpan[] = [];
+  uninstall = installSurfaceOpenRecorder((span) => spans.push(span), SURFACE_PLATFORM.WEB);
+  vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
+    frame(performance.now());
+
+    return 0;
+  });
+  const now = vi.spyOn(performance, "now");
+  clock += 1_000;
+  now.mockReturnValue(clock);
+
+  if (when === WHEN.BEFORE_THE_OPEN) drawScoped(surface, drawn);
+  clock += 1_000;
+  now.mockReturnValue(clock);
+  const page = opened(SURFACE_KIND.TASK);
+  assert.ok(page !== undefined);
+  clock += 1_000;
+  now.mockReturnValue(clock);
+
+  if (when === WHEN.DURING_THE_OPEN) drawScoped(surface, drawn);
+  endSurfaceOpen(page, 1);
+
+  assert.equal(spans[0]?.attributes()?.[SURFACE_OPEN_ATTRIBUTE.PLACEHOLDER], placeholder);
+});
 
 test("one press that opens a task's page and its comments together times both from the press", () => {
   const spans: PanelSpan[] = [];

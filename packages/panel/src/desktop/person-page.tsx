@@ -26,6 +26,7 @@ import {
   personWords,
 } from "@repo/features/person-page-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { type Noun, readingWords, TERM } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
@@ -57,6 +58,7 @@ import {
   NoteLine,
   NotFound,
   PAGE_FRAME,
+  PlaceholderScope,
   STATUS_TONE,
   Stack,
   TEXT_ELEMENT,
@@ -150,6 +152,8 @@ import { RecentTasks, RecentTasksSkeleton } from "./recent-tasks.js";
 import type { ChosenRows } from "./tasks-selection.js";
 import { useAutomations } from "./use-automations.js";
 import { usePersonOpenSpan } from "./use-person-open-span.js";
+
+const PERSON_SURFACES = [SURFACE_KIND.PERSON] as const;
 
 function headLine(person: Actor): ReactNode {
   if (person.kind === ACTOR_KIND.PERSON) {
@@ -1206,8 +1210,10 @@ export function PersonPage({
   away?: TaskHeadBack | undefined;
 }): React.JSX.Element {
   return (
-    <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
-      <PersonColumn tasks={tasks} userId={userId} name={name} staged={staged} away={away} />
-    </MemberDirectory>
+    <PlaceholderScope surfaces={PERSON_SURFACES}>
+      <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
+        <PersonColumn tasks={tasks} userId={userId} name={name} staged={staged} away={away} />
+      </MemberDirectory>
+    </PlaceholderScope>
   );
 }

@@ -1,5 +1,6 @@
 import {
   coldOpens,
+  placeholderDrawnSince,
   type SurfaceOpenStart,
   type SurfacePlatform,
   surfaceOpenAttributes,
@@ -161,6 +162,7 @@ export function endSurfaceOpen(opening: SurfaceOpening, rows: number, first?: Fi
   if (standing === undefined) return;
   requestAnimationFrame(() => {
     const endedAt = performance.now();
+    const placeholder = placeholderDrawnSince(opening.start.kind, opening.startedAt);
     standing.record({
       name: PANEL_SPAN.SURFACE_OPEN,
       startedAt: epochOf(opening.startedAt),
@@ -170,6 +172,7 @@ export function endSurfaceOpen(opening: SurfaceOpening, rows: number, first?: Fi
           rows,
           cold: opening.cold,
           platform: standing.platform,
+          placeholder,
         }),
     });
   });
