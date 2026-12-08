@@ -144,33 +144,44 @@ export function transcriptRead() {
     });
 
   const pages: string[] = [];
+  const unreadable = new Set<string>();
+  let held: Deferred.Deferred<void> | undefined;
+
+  const paged = (agentId: string, from: string): AgentOlderAnswer | LiveFailure => {
+    if (refused.has(agentId)) return { failure: HOSTED_API_ERROR.NOT_FOUND, gone: true };
+
+    if (unreadable.has(agentId)) return { messages: [], before: String(Number(from) - 1) };
+
+    const below = (served.get(agentId) ?? [])
+      .map(({ row }) => row)
+      .filter((row) => row.seq < Number(from))
+      .toSorted((one, other) => other.seq - one.seq);
+
+    const page = below.slice(0, PAGE);
+
+    const messages = keptWindowMessages()(
+      page,
+      page.map((row) => partRow(row.id)),
+    );
+
+    const lowest = page.at(-1);
+
+    return below.length > PAGE && lowest !== undefined
+      ? { messages, before: String(lowest.seq) }
+      : { messages };
+  };
 
   const before = (
     { agentId }: PageKey,
     from: string,
   ): Effect.Effect<AgentOlderAnswer | LiveFailure> =>
-    Effect.sync(() => {
+    Effect.suspend(() => {
       pages.push(from);
+      const answered = paged(agentId, from);
 
-      if (refused.has(agentId)) return { failure: HOSTED_API_ERROR.NOT_FOUND, gone: true };
-
-      const below = (served.get(agentId) ?? [])
-        .map(({ row }) => row)
-        .filter((row) => row.seq < Number(from))
-        .toSorted((one, other) => other.seq - one.seq);
-
-      const page = below.slice(0, PAGE);
-
-      const messages = keptWindowMessages()(
-        page,
-        page.map((row) => partRow(row.id)),
-      );
-
-      const lowest = page.at(-1);
-
-      return below.length > PAGE && lowest !== undefined
-        ? { messages, before: String(lowest.seq) }
-        : { messages };
+      return held === undefined
+        ? Effect.succeed(answered)
+        : Effect.as(Deferred.await(held), answered);
     });
 
   const revised = (agentId: string) =>
@@ -209,6 +220,18 @@ export function transcriptRead() {
     },
     rewind: (agentId: string) => {
       rewound.add(agentId);
+    },
+    unreadable: (agentId: string) => {
+      unreadable.add(agentId);
+    },
+    holdPages: () => {
+      const release = Deferred.makeUnsafe<void>();
+      held = release;
+
+      return Effect.sync(() => {
+        held = undefined;
+        Deferred.doneUnsafe(release, Effect.void);
+      });
     },
     refuse: (agentId: string) => {
       refused.add(agentId);

@@ -162,7 +162,12 @@ type Page = (typeof PAGE)[keyof typeof PAGE];
 
 interface Drawn {
   readonly transcript: Transcript;
-  readonly paged: (held: number) => void;
+  readonly paged: () => void;
+}
+
+interface Asked {
+  readonly page: Page;
+  readonly before: number | undefined;
 }
 
 const LANDED = { WHOLE: "whole", PARTIAL: "partial", STALE: "stale" } as const;
@@ -408,6 +413,19 @@ export function turnsPool(
       return count;
     };
 
+    let landings = 0;
+    const stamps = new Map<string, Map<string, number>>();
+
+    const stampOf = (transcript: Transcript) =>
+      stamps.get(transcript.agentId)?.get(transcript.call) ?? 0;
+
+    const stamped = (transcript: Transcript) => {
+      landings += 1;
+      const calls = stamps.get(transcript.agentId) ?? new Map<string, number>();
+      calls.set(transcript.call, landings);
+      stamps.set(transcript.agentId, calls);
+    };
+
     const keptOf = (transcript: Transcript) =>
       holdsOf(transcript) > 0 ? Number.POSITIVE_INFINITY : TURNS_KEPT;
 
@@ -487,6 +505,7 @@ export function turnsPool(
             );
 
             held.marks = marks;
+            stamped(transcript);
             yield* held.rows.answer(landing.rows, {
               gone: [...landing.gone, ...outGone.flat()],
               cursor: held.marks,
@@ -605,6 +624,7 @@ export function turnsPool(
     const pageLanded = (
       transcript: Transcript,
       before: number,
+      stamp: number,
       answer: AgentOlderAnswer,
     ): Effect.Effect<Page> =>
       guarded(
@@ -612,9 +632,13 @@ export function turnsPool(
           Effect.gen(function* () {
             const held = yield* standing;
 
+            if (stampOf(transcript) !== stamp) return PAGE.STALE;
+
             if ((yield* beforeOf(held, transcript)) !== before) return PAGE.STALE;
             const opened = openedOf(held.marks, transcript);
             const answered = pooledOf(transcript, answer.messages);
+
+            if (answered.length === 0 && answer.before !== undefined) return PAGE.FAILED;
             const kept = yield* heldOf(held.collection, transcript);
 
             const landing = pageLandingOf(
@@ -627,10 +651,9 @@ export function turnsPool(
 
             held.marks = withGaps(held.marks, transcript, landing.gaps);
             yield* held.rows.answer(answered, { gone: landing.gone, cursor: held.marks });
-            const count = kept.length + answered.length - landing.gone.length;
 
             for (const drawn of drawns) {
-              if (sameTranscript(drawn.transcript, transcript)) drawn.paged(count);
+              if (sameTranscript(drawn.transcript, transcript)) drawn.paged();
             }
 
             return answer.before !== undefined || landing.gaps.length > 0 ? PAGE.MORE : PAGE.DONE;
@@ -639,34 +662,39 @@ export function turnsPool(
         PAGE.FAILED,
       );
 
-    const olderPage = (key: TurnsKey): Effect.Effect<Page> =>
+    const olderPage = (key: TurnsKey): Effect.Effect<Asked> =>
       Effect.gen(function* () {
         const transcript = transcriptOf(key);
+        const stamp = stampOf(transcript);
         const before = yield* beforeOf(yield* standing, transcript);
 
-        if (before === undefined) return PAGE.DONE;
+        if (before === undefined) return { page: PAGE.DONE, before };
         const answer = yield* dependencies.before(key, String(before));
 
         if ("failure" in answer) {
-          if (answer.gone !== true) return PAGE.FAILED;
+          if (answer.gone !== true) return { page: PAGE.FAILED, before };
 
-          return yield* Effect.as(forgetAgent(key.agentId), PAGE.DONE);
+          return yield* Effect.as(forgetAgent(key.agentId), { page: PAGE.DONE, before });
         }
 
-        return yield* pageLanded(transcript, before, answer);
+        return { page: yield* pageLanded(transcript, before, stamp, answer), before };
       });
 
     const olderOf = (key: TurnsKey): Effect.Effect<OlderPage> =>
       !dependencies.on()
         ? Effect.succeed(PAGE.DONE)
         : Effect.gen(function* () {
-            let page: Page = PAGE.STALE;
+            const transcript = transcriptOf(key);
+            let asked: Asked = { page: PAGE.STALE, before: undefined };
 
-            while (page === PAGE.STALE) page = yield* olderPage(key);
+            while (asked.page === PAGE.STALE) asked = yield* olderPage(key);
 
-            yield* capped(transcriptOf(key));
+            yield* capped(transcript);
 
-            return page;
+            if (asked.page !== PAGE.MORE) return asked.page;
+            const next = yield* beforeOf(yield* standing, transcript);
+
+            return next === asked.before ? PAGE.DONE : PAGE.MORE;
           });
 
     const older: TurnsPool["older"] = (agentId) => olderOf({ agentId, callId: undefined });
@@ -732,7 +760,7 @@ export function turnsPool(
             );
             const gap = newestGap(opened?.gaps ?? []);
 
-            if (gap !== undefined && gap.above !== prefetched) {
+            if (gap !== undefined && gap.above > (prefetched ?? Number.NEGATIVE_INFINITY)) {
               prefetched = gap.above;
               Queue.offerUnsafe(prefetches, undefined);
             }
@@ -751,8 +779,9 @@ export function turnsPool(
 
           const drawing: Drawn = {
             transcript,
-            paged: (count) => {
-              Queue.offerUnsafe(widens, count);
+            paged: () => {
+              Queue.offerUnsafe(widens, Number.MAX_SAFE_INTEGER);
+              lay();
             },
           };
 
