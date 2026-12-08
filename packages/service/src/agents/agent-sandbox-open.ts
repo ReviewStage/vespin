@@ -341,7 +341,7 @@ export const putAwaySnapshotOf = (
     return standing === undefined ? recorded.savedAs : undefined;
   });
 
-export const isPutAway = (
+const isPutAway = (
   sessionId: string,
   sandbox: ListedSandbox,
 ): Effect.Effect<boolean, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
@@ -466,6 +466,52 @@ const hostNameResolved = (api: SandboxService, place: SandboxRunning) =>
       Effect.logWarning(`A sandbox's host name was not added to its hosts: ${failure._tag}`),
     ),
   );
+
+const isPausing = (api: SandboxService) =>
+  api.putAway.pipe(
+    Effect.map((putAway) => putAway === PUT_AWAY.PAUSE),
+    Effect.catchTag("SandboxUnsupported", () => Effect.succeed(false)),
+  );
+
+const pausedResumed = (api: SandboxService, sessionId: string) =>
+  sessionSandboxLocked(
+    sessionId,
+    Effect.gen(function* () {
+      if (!(yield* isPausing(api))) return undefined;
+      const recorded = yield* recordedIn(homeOf(api), sessionId);
+
+      if (recorded === undefined || recorded.savedAs !== undefined) return undefined;
+      const id = providerIdOf(api, recorded.name);
+
+      return id === undefined ? undefined : yield* api.resume(id);
+    }),
+  ).pipe(
+    Effect.mapError((failure) =>
+      isSandboxError(failure)
+        ? failure
+        : new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNSETTLED }),
+    ),
+  );
+
+const resumedBeforeImage = (of: AgentSandboxOf) =>
+  Effect.gen(function* () {
+    const api = yield* agentPlacedSandbox(of.agentId);
+    const stepAnnotations = { agentId: of.agentId, provider: api.provider };
+
+    const sandbox = yield* pausedResumed(api, of.sessionId).pipe(
+      launchStepTimed(LAUNCH_STEP.SANDBOX_OPENED),
+      Effect.annotateLogs(stepAnnotations),
+    );
+
+    if (sandbox === undefined) return undefined;
+
+    yield* hostNameResolved(api, sandbox).pipe(
+      launchStepTimed(LAUNCH_STEP.HOST_NAME),
+      Effect.annotateLogs(stepAnnotations),
+    );
+
+    return { sandbox, created: false, replaced: undefined } satisfies OpenedAgentSandbox;
+  });
 
 const openedOnPlacement = (
   api: SandboxService,
@@ -612,7 +658,7 @@ const openedFromSaved = (of: AgentSandboxOf, snapshot: AgentSnapshotSource, save
     Effect.catchTag("SnapshotGone", () => savedWorkForgotten(of.sessionId, savedAs)),
   );
 
-export const savedSandboxRunning = (
+const savedSandboxRunning = (
   sessionId: string,
   standing: AgentSandbox,
 ): Effect.Effect<SandboxRunning, SandboxError, SandboxRegistry | DatabaseServices> =>
@@ -628,6 +674,30 @@ export const savedSandboxRunning = (
     return { name: sandbox.name, running: sandbox.running };
   });
 
+function runningOf(sandbox: ListedSandbox): SandboxRunning | undefined {
+  return sandbox.status === SANDBOX_STATUS.RUNNING && sandbox.running !== undefined
+    ? { name: sandbox.name, running: sandbox.running }
+    : undefined;
+}
+
+export const recordedSandboxRunning = (
+  api: SandboxService,
+  sessionId: string,
+  sandbox: AgentSandbox,
+): Effect.Effect<SandboxRunning | undefined, SandboxError, SandboxRegistry | DatabaseServices> =>
+  Effect.gen(function* () {
+    const running = runningOf(sandbox);
+
+    if (running !== undefined) return running;
+
+    if (sandbox.status !== SANDBOX_STATUS.STOPPED) return undefined;
+
+    if (yield* isPutAway(sessionId, sandbox)) return yield* savedSandboxRunning(sessionId, sandbox);
+    const resumed = yield* pausedResumed(api, sessionId);
+
+    return resumed === undefined ? undefined : { name: resumed.name, running: resumed.running };
+  });
+
 const openedOnce = (
   of: AgentSandboxOf,
   published: Ref.Ref<boolean>,
@@ -639,11 +709,15 @@ const openedOnce = (
   const { snapshot, savedAs } = of;
 
   if (snapshot === undefined) {
-    return Effect.flatMap(AgentImage, (image) =>
-      onAgentSandbox(
-        of.agentId,
-        image.fromBase(of.vcpus, published)((base) => createdFrom(of, base)),
-      ),
+    return Effect.flatMap(resumedBeforeImage(of), (resumed) =>
+      resumed === undefined
+        ? Effect.flatMap(AgentImage, (image) =>
+            onAgentSandbox(
+              of.agentId,
+              image.fromBase(of.vcpus, published)((base) => createdFrom(of, base)),
+            ),
+          )
+        : Effect.succeed(resumed),
     );
   }
 
