@@ -1105,6 +1105,7 @@ test.each([MANAGER_VIEW.CHAT_PINS, MANAGER_VIEW.INBOX])(
       latestSeq: 70,
       replyCount: 5,
       managerTitle: MANAGER.title,
+      managerFace: null,
       lastActivityAt: 70_000,
       unread: true,
       readThrough: null,
