@@ -94,7 +94,7 @@ export function laterEntry(
       };
 }
 
-export function laterGroups(later: MessageLater, onPick: (() => void) | undefined): MenuAction[][] {
+function laterGroups(later: MessageLater, onPick: (() => void) | undefined): MenuAction[][] {
   return [
     [...timeActions(later.onLater), ...pickAction(onPick)],
     removeAction(later.held, later.onRemove),
