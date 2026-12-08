@@ -10,27 +10,129 @@ import {
   FAILURE_SURFACE,
   type FailureSurface,
 } from "@repo/features/shown-failure";
+import { SURFACE_FAMILY, SURFACE_KIND, SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
+import { SYNC_FAMILY } from "@repo/features/sync-families";
 import {
   DESCRIPTION_COMMENT_CALL_FAILURE,
   type TasksCommentAnswer,
 } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING } from "@repo/host/held-read";
+import { POOL_INDEX, POOL_KIND, type PoolKindRows } from "@repo/host/pool-rows";
+import { windowRows } from "@repo/host/read-window";
 import { STATUS_TONE } from "@repo/ui";
 import type { DescriptionCommentsControl } from "@repo/ui/description-comments";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { DRAFT_PLACE, useDraftWriter } from "../composer-drafts.js";
 import {
   type CommentSubject,
   descriptionCommentsQuery,
   descriptionCommentsRetryMutation,
+  useHeld,
 } from "../live-reads.js";
+import { usePoolRows } from "../pool-rows.js";
+import { beginSurfaceOpen, endSurfaceOpen, type SurfaceOpening } from "../surface-open-span.js";
 import { useToast } from "../toast.js";
+import { appStateQuery, selectSyncApplied } from "../use-app-state.js";
 
 const UNANSWERED = { failure: DESCRIPTION_COMMENT_CALL_FAILURE.UNANSWERED } as const;
 
 const NO_THREADS: readonly DescriptionCommentThread[] = [];
+
+const SELECT_TASKS_APPLIED = selectSyncApplied(SYNC_FAMILY.TASKS.switch);
+
+type StoredThread = PoolKindRows[typeof POOL_KIND.COMMENT_THREAD];
+
+interface DrawnComments {
+  readonly threads: readonly DescriptionCommentThread[] | undefined;
+  readonly read: boolean;
+  readonly failed: boolean;
+  readonly local: boolean;
+  readonly applied: boolean;
+}
+
+function oldestFirst(left: StoredThread, right: StoredThread): number {
+  if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
+
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
+
+function storedThreads(
+  rows: readonly StoredThread[],
+  taskId: string | undefined,
+): readonly DescriptionCommentThread[] | undefined {
+  const own = rows.filter((row) => row.taskId === taskId);
+
+  if (own.length === 0) return undefined;
+
+  return [...own].sort(oldestFirst).map(({ taskId: _taskId, ...thread }) => thread);
+}
+
+function useDrawnComments(subject: CommentSubject | undefined): DrawnComments {
+  const read = useQuery(descriptionCommentsQuery(subject));
+  const held = useHeld(descriptionCommentsQuery(subject));
+  const applied = useQuery({ ...appStateQuery, select: SELECT_TASKS_APPLIED }).data === true;
+  const taskId = subject?.taskId;
+  const described = applied && subject?.pageId === undefined ? taskId : undefined;
+  const kept = usePoolRows(POOL_KIND.COMMENT_THREAD, POOL_INDEX.TASK, described);
+  const keptRows = windowRows(kept);
+  const stored = useMemo(() => storedThreads(keptRows, described), [keptRows, described]);
+  const rows = read.data;
+  const { isSuccess, isError } = read;
+  const heldLive = held.standing === HELD_STANDING.LIVE;
+
+  return useMemo(
+    () =>
+      rows === undefined && stored !== undefined
+        ? { threads: stored, read: true, failed: false, local: true, applied }
+        : { threads: rows, read: isSuccess, failed: isError, local: heldLive, applied },
+    [rows, stored, isSuccess, isError, heldLive, applied],
+  );
+}
+
+function useCommentsOpenSpan(
+  taskId: string | undefined,
+  onScreen: boolean,
+  drawn: DrawnComments,
+): void {
+  const opening = useRef<SurfaceOpening | undefined>(undefined);
+  const drawnNow = useRef(drawn);
+  drawnNow.current = drawn;
+
+  useEffect(() => {
+    if (taskId === undefined || !onScreen) return;
+    const { read, local, applied } = drawnNow.current;
+
+    opening.current = beginSurfaceOpen(
+      {
+        family: SURFACE_FAMILY.TASKS,
+        kind: SURFACE_KIND.COMMENTS,
+        switched: applied,
+        heldSome: read,
+        heldNewest: read && local,
+        placeholder: read ? SURFACE_PLACEHOLDER.NONE : SURFACE_PLACEHOLDER.BLANK,
+      },
+      taskId,
+    );
+
+    return () => {
+      opening.current = undefined;
+    };
+  }, [taskId, onScreen]);
+
+  const { read, failed, threads } = drawn;
+
+  useEffect(() => {
+    const begun = opening.current;
+
+    if (begun === undefined || (!read && !failed)) return;
+    opening.current = undefined;
+
+    if (read) endSurfaceOpen(begun, threads?.length ?? 0);
+  }, [read, failed, threads, onScreen]);
+}
 
 function unsentWords(answer: TasksCommentAnswer): string | undefined {
   const unsent = "thread" in answer ? (answer.unsent ?? []) : [];
@@ -56,8 +158,10 @@ function surfaceOf(action: DescriptionCommentActionRequest["action"]): FailureSu
 
 export function useDescriptionComments(
   subject: CommentSubject | undefined,
+  onScreen: boolean,
 ): DescriptionCommentsControl | undefined {
-  const read = useQuery(descriptionCommentsQuery(subject));
+  const drawn = useDrawnComments(subject);
+  useCommentsOpenSpan(subject?.pageId === undefined ? subject?.taskId : undefined, onScreen, drawn);
   const { mutate: retryComments } = useMutation(descriptionCommentsRetryMutation());
   const { mutateAsync: sendStart } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_START));
   const { mutateAsync: sendCommentAct } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_ACT));
@@ -159,8 +263,7 @@ export function useDescriptionComments(
     [taskId, sendCommentAct, note, takenBack, drafts],
   );
 
-  const rows = read.data;
-  const { isSuccess, isError } = read;
+  const { threads: rows, read: isSuccess, failed: isError } = drawn;
   const pageId = subject?.pageId;
 
   const retry = useCallback(() => {

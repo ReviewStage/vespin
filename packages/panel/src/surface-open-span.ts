@@ -27,6 +27,8 @@ let lastPressAt: number | undefined;
 
 let lastOpenAt = Number.NEGATIVE_INFINITY;
 
+let ledThisTurn: number | undefined;
+
 const isCold = coldOpens();
 
 const wasVisited = visitedOpens();
@@ -38,9 +40,15 @@ function epochOf(pageTime: number): number {
 function pressLeading(now: number): number | undefined {
   const pressed = lastPressAt;
 
-  if (pressed === undefined || pressed <= lastOpenAt || now - pressed > PRESS_LEADS_WITHIN_MS) {
-    return undefined;
-  }
+  if (pressed === undefined || now - pressed > PRESS_LEADS_WITHIN_MS) return undefined;
+
+  if (pressed === ledThisTurn) return pressed;
+
+  if (pressed <= lastOpenAt) return undefined;
+  ledThisTurn = pressed;
+  queueMicrotask(() => {
+    ledThisTurn = undefined;
+  });
 
   return pressed;
 }

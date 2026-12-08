@@ -1919,6 +1919,7 @@ function TaskPagePane({
 
   const control = useDescriptionComments(
     useMemo(() => (taskId === undefined ? undefined : { taskId, pageId }), [taskId, pageId]),
+    true,
   );
 
   return <PagePane {...pane} comments={control === undefined ? undefined : { control, doors }} />;

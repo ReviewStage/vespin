@@ -47,10 +47,21 @@ import { SWITCHED_STORED } from "./sync-switches.js";
 
 export type CommentThreadRow = DescriptionCommentThread & { readonly taskId: string };
 
+const WARMED_TASK = "";
+
+function taskThreadsWindow(collection: RowCollection<CommentThreadRow, string>, taskId: string) {
+  return createLiveQueryCollection({
+    query: (q) => q.from({ thread: collection }).where(({ thread }) => eq(thread.taskId, taskId)),
+    startSync: true,
+    gcTime: 0,
+  });
+}
+
 export const COMMENT_THREAD: RowKind<CommentThreadRow, FieldChange<CommentThreadRow>> = {
   ...fieldKind((row: CommentThreadRow) => row.id),
   stored: SWITCHED_STORED.COMMENT_THREAD,
   indexed: [{ field: (row) => row.taskId }],
+  first: (rows) => taskThreadsWindow(rows, WARMED_TASK),
 };
 
 const isCommentThreadRow = Schema.is(

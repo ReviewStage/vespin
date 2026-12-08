@@ -3,6 +3,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
+import {
+  DESCRIPTION_COMMENT_SCOPE,
+  DESCRIPTION_COMMENT_STATUS,
+} from "@repo/features/description-comment-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
 import {
   type CollectionsStore,
@@ -16,6 +20,7 @@ import { Duration, Effect, Exit, Fiber, Queue, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import type { AppPoolRows } from "./app-state.js";
+import { COMMENT_THREAD, type CommentThreadRow } from "./description-comment-reads.js";
 import { descriptionDrafts } from "./description-drafts.js";
 import { NOT_STORED } from "./held-kept.js";
 import {
@@ -27,6 +32,7 @@ import {
 } from "./inbox-collections.js";
 import { POOL_INDEX, POOL_KIND, type PoolRowsKey } from "./pool-rows.js";
 import { heldPoolRows } from "./pool-rows-read.js";
+import { ownedRows } from "./pooled-kept.js";
 import { pooledDescriptions } from "./task-record-kept.js";
 import { ITEM } from "./testing/agents-subject.js";
 import { task } from "./testing/tasks-subject.js";
@@ -380,7 +386,7 @@ it.effect("a task's kept description stops drawing once the task's own read find
     const reads = yield* heldPoolRows({
       accountId: () => ACCOUNT,
       pool,
-      taskHeld: (taskId) => descriptions.forget(taskId),
+      tasksHeld: { task: (taskId) => descriptions.forget(taskId), comments: () => Effect.void },
       gate: () => true,
       tell: (held) => void Queue.offerUnsafe(told, held),
     });
@@ -395,5 +401,64 @@ it.effect("a task's kept description stops drawing once the task's own read find
       );
 
     yield* emptied();
+  }),
+);
+
+function commentThread(id: string, pageId?: string): CommentThreadRow {
+  return {
+    id,
+    taskId: "task-a",
+    scope: DESCRIPTION_COMMENT_SCOPE.BLOCK,
+    quote: "Invites expire.",
+    ...(pageId === undefined ? undefined : { page: { id: pageId, version: 1 } }),
+    section: "Goal",
+    status: DESCRIPTION_COMMENT_STATUS.OPEN,
+    entries: [],
+    createdAt: 1,
+    updatedAt: 1,
+    revision: 1,
+  };
+}
+
+it.effect("a task's description threads kept on one launch draw by its task at the next", () =>
+  Effect.gen(function* () {
+    const file = join(yield* folder, "pool.sqlite");
+    const described = commentThread("0f9b5f6e-6a8e-4c51-9a0e-2c1f2f0b7a11");
+
+    const onPage = commentThread(
+      "7c2d9e41-3b5a-4f8e-a1c6-0d4b8f2e9a37",
+      "5b1e0c2a-8d4f-4e6b-9a3c-1f7d2e8b6a40",
+    );
+
+    const before = yield* poolOn(file);
+
+    yield* Effect.scoped(
+      Effect.flatMap(ownedRows(before.pool, COMMENT_THREAD), ({ rows }) =>
+        rows.answer([described, onPage], { gone: [] }),
+      ),
+    );
+    yield* before.close;
+
+    const { pool, close } = yield* poolOn(file);
+    yield* Effect.addFinalizer(() => close);
+    const told = yield* Queue.unbounded<AppPoolRows>();
+
+    const reads = yield* heldPoolRows({
+      accountId: () => ACCOUNT,
+      pool,
+      gate: () => true,
+      tell: (held) => void Queue.offerUnsafe(told, held),
+    });
+
+    yield* reads.hold({ kind: POOL_KIND.COMMENT_THREAD, index: POOL_INDEX.TASK, value: "task-a" });
+
+    const drawn = (): Effect.Effect<unknown> =>
+      Effect.flatMap(Queue.take(told), (held) => {
+        const rows = held[POOL_KIND.COMMENT_THREAD]?.[POOL_INDEX.TASK]?.["task-a"]?.rows;
+
+        return rows !== undefined && rows.length > 0 ? Effect.succeed(rows) : drawn();
+      });
+
+    assert.deepEqual(yield* drawn(), [described]);
   }),
 );

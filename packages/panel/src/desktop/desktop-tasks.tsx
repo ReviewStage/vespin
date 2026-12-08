@@ -445,6 +445,7 @@ function DescriptionDocument({
       () => (commentsTaskId === undefined ? undefined : { taskId: commentsTaskId }),
       [commentsTaskId],
     ),
+    tasks.taskOnScreen,
   );
 
   const commentAsk = tasks.commentReveal?.taskId === inboxTaskId ? tasks.commentReveal : undefined;

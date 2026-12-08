@@ -1,5 +1,6 @@
 import type { Task } from "@repo/features/task-wire";
 import { Schema } from "effect";
+import type { CommentThreadRow } from "./description-comment-reads.js";
 import type { DescriptionDraft } from "./description-drafts.js";
 import type { PlacedInboxRow } from "./inbox-collections.js";
 import type { ThreadMessage } from "./inbox-messages.js";
@@ -16,6 +17,7 @@ export const POOL_KIND = {
   MANAGER_THREAD: "managerThread",
   TRANSCRIPT_HEAD: "transcriptHead",
   TASK_RECORD: "taskRecord",
+  COMMENT_THREAD: "commentThread",
 } as const;
 
 export type PoolKind = (typeof POOL_KIND)[keyof typeof POOL_KIND];
@@ -40,6 +42,7 @@ export interface PoolKindRows {
   readonly [POOL_KIND.MANAGER_THREAD]: PooledManagerThread;
   readonly [POOL_KIND.TRANSCRIPT_HEAD]: TranscriptHeadRow;
   readonly [POOL_KIND.TASK_RECORD]: Task;
+  readonly [POOL_KIND.COMMENT_THREAD]: CommentThreadRow;
 }
 
 export type PoolRow = PoolKindRows[PoolKind];
@@ -105,6 +108,12 @@ const taskRecordKey = Schema.Struct({
   value: Schema.NonEmptyString,
 });
 
+const commentThreadKey = Schema.Struct({
+  kind: Schema.Literal(POOL_KIND.COMMENT_THREAD),
+  index: Schema.Literal(POOL_INDEX.TASK),
+  value: Schema.NonEmptyString,
+});
+
 const poolRowsKeySchema = Schema.Union([
   inboxThreadKey,
   inboxMessageKey,
@@ -114,6 +123,7 @@ const poolRowsKeySchema = Schema.Union([
   managerThreadKey,
   transcriptHeadKey,
   taskRecordKey,
+  commentThreadKey,
 ]);
 
 export type PoolRowsKey = typeof poolRowsKeySchema.Type;
@@ -131,6 +141,7 @@ export const poolRowsFollowSchema = Schema.Union([
   Schema.Struct({ ...managerThreadKey.fields, shows: Schema.optional(shownSchema) }),
   transcriptHeadKey,
   taskRecordKey,
+  commentThreadKey,
 ]);
 
 export type PoolRowsFollow = typeof poolRowsFollowSchema.Type;
